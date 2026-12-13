@@ -27,21 +27,19 @@ pub struct SymbolPlan<'a> {
     /// Each common symbol's (offset, size) in `common_out`.
     pub common_spans: Vec<(u64, u64)>,
 }
-/// Prefer a nonzero weak, MinGW driver, leading underscore, GNU ld,
-/// MSVC weak defaults and strict MSVC absolutes.
-type Flags = (bool, bool, bool, bool, bool, bool);
-/// `stdcall`: select the driver's common alignment and MinGW list policy.
-#[expect(clippy::too_many_arguments, reason = "the link's parallelism and the planning inputs")]
+
 pub fn plan<'a>(
     par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
-    script: Option<&'a bald_script_sections::Sections>,
+    opts: &'a bald_pe_write_plan::PeOptions,
     sections: &mut SectionPlan<'a>,
     imports: &[ShortImport],
-    stdcall: bald_pe_write_types::StdcallExports,
-    (prefer_nonzero_weak, mingw_driver, leading_underscore, gnu_ld, msvc_weak, strict_msvc_absolutes): Flags,
     names: bald_coff::Names<'a>,
 ) -> Result<SymbolPlan<'a>> {
+    let script = opts.script_sections.as_ref();
+    let stdcall = opts.stdcall;
+    let gnu_ld = opts.gnu_ld;
+    let prefer_nonzero_weak = opts.prefer_nonzero_weak();
     let bald_pe_symbol_declarations::Definitions {
         mut defined,
         ctor: references_ctor_list,
@@ -54,11 +52,17 @@ pub fn plan<'a>(
         objects,
         &sections.placements,
         |oi, si, name| sections.comdats[oi][si].is_some_and(|role| role.replaces_name(name)),
-        !stdcall.msvc || stdcall.mingw,
-        mingw_driver,
-        leading_underscore,
+        opts.mingw_symbols(),
+        !opts.lld_link,
+        opts.leading_underscore(),
         names,
     );
+    // GNU/MinGW runtime lists need sentinels even when empty; i386 uses decorated 4-byte lists.
+    let i386 = objects.iter().any(|object| object.header.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386);
+    let (ctor, dtor): (&'static [u8], &'static [u8]) =
+        if i386 { (b"___CTOR_LIST__", b"___DTOR_LIST__") } else { (b"__CTOR_LIST__", b"__DTOR_LIST__") };
+    let mut script_ctor = false;
+    let mut script_dtor = false;
     if let Some(script) = script {
         for command in script.commands() {
             match command {
@@ -67,11 +71,14 @@ pub fn plan<'a>(
                 }
                 bald_script_sections::Command::Output(output) => {
                     for body in &output.body {
-                        if let bald_script_sections::SecCommand::Assign(a) = body
-                            && !a.is_dot()
-                            && !a.provide
-                        {
-                            defined.insert(a.name.as_bytes(), ());
+                        if let bald_script_sections::SecCommand::Assign(a) = body {
+                            let name = a.name.as_bytes();
+                            // Even PROVIDE inside an output section supplies its own list.
+                            script_ctor |= name == ctor;
+                            script_dtor |= name == dtor;
+                            if !a.is_dot() && !a.provide {
+                                defined.insert(name, ());
+                            }
                         }
                     }
                 }
@@ -82,39 +89,23 @@ pub fn plan<'a>(
         }
     }
     let mut directive_aliases = bald_coff::alternate_names(objects)?;
-    let mut choices = bald_pe_weak::Selection::for_link(gnu_ld, prefer_nonzero_weak, msvc_weak);
+    let mut choices = bald_pe_weak::Selection::for_link(gnu_ld, prefer_nonzero_weak, opts.msvc_weak);
     if kinds.weak {
         choices.add_objects::<true>(par, objects, prefer_nonzero_weak, Some(imports))?;
     }
-    // GNU/MinGW runtime lists need sentinels even when empty; i386 uses decorated 4-byte lists.
-    let i386 = objects.iter().any(|object| object.header.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386);
-    let (ctor, dtor): (&'static [u8], &'static [u8]) =
-        if i386 { (b"___CTOR_LIST__", b"___DTOR_LIST__") } else { (b"__CTOR_LIST__", b"__DTOR_LIST__") };
     let width = if i386 { 4 } else { 8 };
-    // MinGW's lists are linker-defined, ahead of libgcc's .bss fallbacks.
-    // MSVC links retain explicit definitions; GNU scripts supply the lists.
-    let linker_lists = stdcall.msvc && stdcall.mingw;
-    let gnu_default = gnu_ld && script.is_none_or(|script| !script.inserts.is_empty());
-    let ctor_needed = !script.is_some_and(|s| {
-        s.commands().iter().filter_map(bald_script_sections::Command::output).any(|o| {
-            o.body.iter().any(|b| matches!(b, bald_script_sections::SecCommand::Assign(a) if a.name.as_bytes()==ctor))
-        })
-    }) && (!stdcall.msvc || stdcall.mingw)
-        && (references_ctor_list || gnu_default || !gnu_ld && (!stdcall.msvc || linker_lists));
-    let dtor_needed = !script.is_some_and(|s| {
-        s.commands().iter().filter_map(bald_script_sections::Command::output).any(|o| {
-            o.body.iter().any(|b| matches!(b, bald_script_sections::SecCommand::Assign(a) if a.name.as_bytes()==dtor))
-        })
-    }) && (!stdcall.msvc || stdcall.mingw)
-        && (references_dtor_list || gnu_default || !gnu_ld && (!stdcall.msvc || linker_lists));
-    let ctor_list_out = (ctor_needed
-        && (linker_lists || !stdcall.msvc || !(defined.contains_key(ctor) || absolute_names.contains(ctor))))
-    .then(|| synthesize_runtime_list(sections, &mut defined, b".ctors", ctor, width))
-    .flatten();
-    let dtor_list_out = (dtor_needed
-        && (linker_lists || !stdcall.msvc || !(defined.contains_key(dtor) || absolute_names.contains(dtor))))
-    .then(|| synthesize_runtime_list(sections, &mut defined, b".dtors", dtor, width))
-    .flatten();
+    // MinGW's lists precede libgcc's .bss fallbacks. With a custom GNU
+    // script, synthesize a missing list only if something references it.
+    let default_lists = !gnu_ld || opts.gnu_default_layout();
+    let mut runtime_list = |section, name, scripted: bool, referenced: bool| {
+        if opts.mingw_symbols() && !scripted && (default_lists || referenced) {
+            synthesize_runtime_list(sections, &mut defined, section, name, width)
+        } else {
+            None
+        }
+    };
+    let ctor_list_out = runtime_list(b".ctors", ctor, script_ctor, references_ctor_list);
+    let dtor_list_out = runtime_list(b".dtors", dtor, script_dtor, references_dtor_list);
     let (common_place, common_out, common_spans) = if kinds.common {
         allocate_commons(
             par,
@@ -124,7 +115,7 @@ pub fn plan<'a>(
             script.and_then(bald_script_sections::Sections::common_place),
             if stdcall.msvc { 32 } else { 16 },
             !gnu_ld,
-            strict_msvc_absolutes,
+            opts.strict_msvc_absolutes,
         )?
     } else {
         Default::default()
