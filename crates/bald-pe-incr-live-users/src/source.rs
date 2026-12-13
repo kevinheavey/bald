@@ -57,70 +57,112 @@ impl Sources {
         Ok(self.maps.get(path).unwrap())
     }
 
-    pub fn replay<'a, D: AsRef<[u8]>>(
+    /// Read each of `batch`'s users into `expanded`. Their archives are mapped
+    /// and their directories read once, serially; the users' bytes are then
+    /// copied and checked in parallel (one at a time, a ruff replay of a few
+    /// hundred Debug codegen units took 1.7 s a round).
+    pub fn replay<'a, D: AsRef<[u8]> + Sync>(
         &mut self,
+        par: &bald_par::Par,
         batch: bald_pe_incr_budget::BudgetedReplay<Input>,
         changed: &BTreeMap<String, D>,
         resolve: &dyn Fn(&str) -> String,
         expanded: &mut BTreeMap<String, std::borrow::Cow<'a, [u8]>>,
     ) -> Result<(), String> {
-        for input in batch.inputs() {
-            let bytes = self.load(&input, changed, resolve)?;
-            expanded.insert(input.name, std::borrow::Cow::Owned(bytes));
+        let inputs: Vec<Input> = batch.inputs().collect();
+        let places = inputs.iter().map(|input| self.locate(input, changed, resolve)).collect::<Result<Vec<_>, _>>()?;
+        use rayon::prelude::*;
+        let this = &*self;
+        let loaded: Vec<Result<Vec<u8>, String>> =
+            par.iter(&inputs).zip(&places).map(|(input, place)| this.load(input, place, changed)).collect();
+        for (input, bytes) in inputs.into_iter().zip(loaded) {
+            expanded.insert(input.name, std::borrow::Cow::Owned(bytes?));
         }
         Ok(())
     }
 
-    fn load<D: AsRef<[u8]>>(
+    /// Where `input`'s bytes are, mapping its file and reading its archive's
+    /// directory if they are not yet.
+    fn locate<D: AsRef<[u8]>>(
         &mut self,
         input: &Input,
         changed: &BTreeMap<String, D>,
         resolve: &dyn Fn(&str) -> String,
+    ) -> Result<Place, String> {
+        if changed.contains_key(&input.name) {
+            return Ok(Place::Changed);
+        }
+        let Some(archive) = &input.archive else {
+            let path = resolve(&input.name);
+            self.mapped(&path)?;
+            return Ok(Place::Loose(path));
+        };
+        let actual = resolve(archive);
+        let name = input.name.get(archive.len() + 1..input.name.len() - 1).ok_or("invalid recorded member name")?;
+        if !self.directories.contains_key(&actual) {
+            let bytes = match changed.get(archive) {
+                Some(bytes) => bytes.as_ref(),
+                None => self.mapped(&actual)?,
+            };
+            let directory = directory(bytes).ok_or("the affected archive has malformed member headers")?;
+            self.directories.insert(actual.clone(), directory);
+        }
+        let entry = (self.directories.get(&actual).and_then(|d| d.get(name)).and_then(Option::as_ref).cloned())
+            .ok_or("the affected archive user cannot be located uniquely")?;
+        Ok(match entry {
+            Entry::Body { at, len } => {
+                if !changed.contains_key(archive) {
+                    self.mapped(&actual)?;
+                }
+                Place::Member { archive: archive.clone(), actual, at, len }
+            }
+            Entry::Thin(path) => Place::Thin(
+                std::path::Path::new(&actual).parent().unwrap_or_else(|| std::path::Path::new(".")).join(path),
+            ),
+        })
+    }
+
+    /// `input`'s bytes, from where `locate` found them, checked against its
+    /// recorded digest.
+    fn load<D: AsRef<[u8]>>(
+        &self,
+        input: &Input,
+        place: &Place,
+        changed: &BTreeMap<String, D>,
     ) -> Result<Vec<u8>, String> {
-        let bytes = if let Some(bytes) = changed.get(&input.name) {
-            bytes.as_ref().to_vec()
-        } else if let Some(archive) = &input.archive {
-            let actual = resolve(archive);
-            let name = input.name.get(archive.len() + 1..input.name.len() - 1).ok_or("invalid recorded member name")?;
-            if !self.directories.contains_key(&actual) {
+        let map = |path: &str| self.maps.get(path).map(|map| &map[..]).ok_or_else(|| format!("{path} is not mapped"));
+        let bytes = match place {
+            Place::Changed => changed.get(&input.name).ok_or("a changed user went")?.as_ref().to_vec(),
+            Place::Loose(path) => map(path)?.to_vec(),
+            Place::Member { archive, actual, at, len } => {
                 let bytes = match changed.get(archive) {
                     Some(bytes) => bytes.as_ref(),
-                    None => self.mapped(&actual)?,
+                    None => map(actual)?,
                 };
-                let directory = directory(bytes).ok_or("the affected archive has malformed member headers")?;
-                self.directories.insert(actual.clone(), directory);
+                bald_ar::member_body(bytes, *at, *len)
+                    .ok_or("the affected archive member is outside its file")?
+                    .to_vec()
             }
-            let entry = self
-                .directories
-                .get(&actual)
-                .and_then(|d| d.get(name))
-                .and_then(Option::as_ref)
-                .cloned()
-                .ok_or("the affected archive user cannot be located uniquely")?;
-            match entry {
-                Entry::Body { at, len } => {
-                    let bytes = match changed.get(archive) {
-                        Some(bytes) => bytes.as_ref(),
-                        None => self.mapped(&actual)?,
-                    };
-                    bald_ar::member_body(bytes, at, len)
-                        .ok_or("the affected archive member is outside its file")?
-                        .to_vec()
-                }
-                Entry::Thin(path) => {
-                    let path =
-                        std::path::Path::new(&actual).parent().unwrap_or_else(|| std::path::Path::new(".")).join(path);
-                    std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?
-                }
-            }
-        } else {
-            self.mapped(&resolve(&input.name))?.to_vec()
+            Place::Thin(path) => std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?,
         };
         if bald_pe_write_plan::coff_bytes_digest(&bytes) != Some(input.digest) {
             return Err(format!("{}: an affected unchanged user's contents changed", input.name));
         }
         Ok(bytes)
     }
+}
+
+/// Where a user's bytes are (`Sources::locate`).
+enum Place {
+    /// Among the patch's changed inputs, by its own name.
+    Changed,
+    /// A loose object, mapped at this path.
+    Loose(String),
+    /// A body in an archive: changed (by its recorded path) or mapped (at
+    /// its actual path).
+    Member { archive: String, actual: String, at: usize, len: usize },
+    /// A thin archive's member file.
+    Thin(std::path::PathBuf),
 }
 
 #[derive(Clone)]

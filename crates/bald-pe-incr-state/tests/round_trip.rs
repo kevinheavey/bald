@@ -138,6 +138,8 @@ fn fixture() -> State<'static> {
             0u16.to_le_bytes().to_vec(),
         ]),
         owners: Default::default(),
+        load_ranks: Default::default(),
+        order_stable: Default::default(),
         placed: Default::default(),
     }
 }

@@ -9,9 +9,14 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-coff.workspace = true
+bald-coff-types.workspace = true
 bald-env.workspace = true
 bald-input-cache-state.workspace = true
+bald-pe-comdat.workspace = true
 bald-pe-incr-files.workspace = true
+bald-pe-incr-model.workspace = true
+bald-pe-incr-state.workspace = true
 bald-relink-reason.workspace = true
 
 [lints]

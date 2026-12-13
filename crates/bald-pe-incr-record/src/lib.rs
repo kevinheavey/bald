@@ -435,6 +435,8 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
         guid_imports: bald_pe_guid_policy::records(inputs.guid_imports, inputs.options),
         guid_imports_updated: false,
         owners: Default::default(),
+        load_ranks: Default::default(),
+        order_stable: Default::default(),
         placed: Default::default(),
         referenced: Vec::new(),
         undefined: Vec::new(),
