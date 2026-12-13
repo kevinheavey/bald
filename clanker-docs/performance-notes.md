@@ -2107,6 +2107,28 @@ with equal link CPU the machine does 32 s more work beside Bald's links
 than LLD's (249 s against 217 a scratch build): rustc's own CPU rises
 beside Bald.
 
+**Bald slows its neighbours through the shared cache (2026-12-13).** Traced
+(one scratch build each), rustc retired the same instructions beside both
+linkers but took 42% more cycles beside Bald, its own L1 and last-level
+misses up only 3% and 13%: each miss cost more. Bald's links took 1.8x
+LLD's L1 data misses and 1.4x its last-level ones (IPC 0.75 against 1.23),
+and the System process 2.3x the cycles. What it is not (scratch builds,
+medians of 4-5, rustc G cycles; Bald 279, LLD 207):
+
+- Bandwidth from Bald's width: one thread per link, 276.
+- The cache's writes: `BALD_CACHE=0`, 271.
+- The PDB's final copy into its mapping with streaming stores
+  (`copy_nontemporal`, not landed): 273.5, wall unchanged.
+
+A rustc compile pinned to CPU 0 beside a one-thread link loop (`ty_test`)
+pinned to its SMT sibling slowed alike (Bald +39%, LLD +36%), but pinned
+to another core Bald's slowed it 6.8% and LLD's 2.6%: what Bald costs
+others is in the cache all cores share, and about seven link threads run
+at once in this build. Peak commit of one link, the whole process tree,
+no cache: `ty_test` 1597 MiB one thread, 1896 all (LLD 710 and 858);
+`ruff_python_semantic` 311 and 447 (LLD 182 and 292). Bald touches about
+twice LLD's memory for the same link; that footprint is the lever.
+
 **Correction: the edit loop is a tie, and shared cores are not the cause.**
 The comparison below (Bald 26.62 s against LLD's 25.45) came from one run in
 one block order. Two runs in opposite orders, 12 kept edits each, Bald
