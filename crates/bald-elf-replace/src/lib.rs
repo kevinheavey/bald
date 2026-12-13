@@ -6,8 +6,8 @@ use bald_elf_replace_headers as headers;
 use bald_elf_replace_image::Image;
 use bald_elf_replace_object::Object;
 use bald_elf_replace_plan::{Areas, Old};
-use bald_elf_replace_spans::cursor::Cursor;
-use bald_elf_replace_state::{Area, State};
+use bald_elf_replace_spans::cursor::{Area, Cursor};
+use bald_elf_replace_state::State;
 pub struct Changed<'a> {
     pub key: String,
     /// The key the cache knows a renamed input by from this link on, which
@@ -80,9 +80,6 @@ pub struct Patched {
     pub build_id: Option<(u64, usize)>,
     pub state: State,
     pub unexported: Vec<Vec<u8>>,
-}
-fn cursor(area: Area) -> Result<Cursor, &'static str> {
-    Cursor::new(area.vaddr, area.used, area.capacity)
 }
 /// Cached placements cannot prove which observable GC table records
 /// died: an image with a table a program walks, or one ordered by other
@@ -177,32 +174,34 @@ pub fn patch(
     if first && image.spare_segments().len() < 3 {
         return Err("the image has no spare program headers".into());
     }
-    let mut state =
-        state.unwrap_or_else(|| bald_elf_replace_first::first(image, generation, data.len() as u64, options.room));
+    let mut state = state
+        .or_else(|| bald_elf_replace_first::first(image, generation, data.len() as u64, options.room))
+        .ok_or("the patch segments exceed the address space")?;
     let replaced = changed.iter().flat_map(|c| c.old.replaced()).map(|&(start, size, _)| (start, size));
     let keys: rustc_hash::FxHashSet<&str> = changed.iter().map(|c| c.key.as_str()).collect();
     state.overlaps(|key| keys.contains(key), replaced)?;
     let rodata_end = bald_elf_replace_dynsym::rodata_limit(&state)?;
-    let rodata = Area { capacity: rodata_end - state.rodata.vaddr, ..state.rodata };
+    let mut rodata = state.rodata.cursor();
+    rodata.take_tail(rodata.end() - rodata_end, 1)?;
     // A previous template may occupy the tail of either writable area.
     // Keep the segment's full capacity for file layout, but bound both
     // ends of the free space for this patch by the active PT_TLS.
     let writable = |area: Area| -> Result<Cursor, String> {
-        let mut free = cursor(area)?;
+        let mut free = area.cursor();
         if !first
             && let Some(tls) = image.tls
-            && (area.vaddr..free.end()).contains(&tls.start)
+            && (area.vaddr()..free.end()).contains(&tls.start)
         {
             free.take_tail(free.end() - tls.start, 1)?;
         }
         Ok(free)
     };
     let mut areas = Areas {
-        code: cursor(state.code)?,
-        rodata: cursor(rodata)?,
+        code: state.code.cursor(),
+        rodata,
         data: writable(state.data)?,
         relro: writable(state.relro)?,
-        room: state.relro.vaddr,
+        room: state.relro.vaddr(),
     };
     let objects: Vec<_> = changed.iter().map(|c| (&c.object, &c.old)).collect();
     if machine == Machine::Riscv64 {
@@ -320,10 +319,17 @@ pub fn patch(
             laid.live[section] = false;
         }
     }
-    state.code.used = areas.code.next() - state.code.vaddr;
-    state.rodata.used = areas.rodata.next() - state.rodata.vaddr;
-    state.data.used = areas.data.next() - state.data.vaddr;
-    state.relro.used = areas.relro.next() - state.relro.vaddr;
+    let finish = |area: Area, cursor: Cursor| {
+        cursor
+            .next()
+            .checked_sub(area.vaddr())
+            .and_then(|used| area.with_used(used))
+            .ok_or("a patch segment exceeds its reservation")
+    };
+    state.code = finish(state.code, areas.code)?;
+    state.rodata = finish(state.rodata, areas.rodata)?;
+    state.data = finish(state.data, areas.data)?;
+    state.relro = finish(state.relro, areas.relro)?;
     let bindings = bald_elf_replace_symtab::Bindings {
         rebound: options.rebound,
         hidden: options.hidden,

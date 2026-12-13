@@ -383,7 +383,7 @@ fn view<'a, 'link>(
 ) -> EndbrLayout<'a, 'link> {
     EndbrLayout {
         arch: layout.target.arch,
-        incremental: layout.image.slots,
+        incremental: layout.image.incremental.uses_slots(),
         global_flags: &layout.relocations.global_flags,
         files,
         resolution,

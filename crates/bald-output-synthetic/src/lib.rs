@@ -152,7 +152,7 @@ impl<'a> VeneerLayout<'a> {
     fn purecode(&self, veneer: &Veneer) -> bool {
         veneer
             .section()
-            .and_then(|s| self.outsecs.get(s as usize))
+            .and_then(|s| self.outsecs.get(s.index()))
             .or_else(|| {
                 self.outsecs.iter().find(|s| {
                     s.flags & (SHF_ALLOC | SHF_EXECINSTR) == SHF_ALLOC | SHF_EXECINSTR
@@ -204,7 +204,7 @@ fn code_offset(outsecs: &[OutputSection], addr: u64) -> Option<usize> {
 /// OVERLAY members share addresses.
 pub fn veneer_offset(outsecs: &[OutputSection], veneer: &Veneer) -> Option<usize> {
     match veneer.section() {
-        Some(section) => offset_in(outsecs, section, veneer.address),
+        Some(section) => offset_in(outsecs, section.get(), veneer.address),
         None => code_offset(outsecs, veneer.address),
     }
 }

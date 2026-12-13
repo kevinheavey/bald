@@ -31,8 +31,8 @@ pub fn rewrite(
     let hdr = Segment {
         kind: PT_GNU_EH_FRAME,
         flags: PF_R,
-        offset: state.eh_frame_hdr.offset,
-        vaddr: state.eh_frame_hdr.vaddr,
+        offset: state.eh_frame_hdr.offset(),
+        vaddr: state.eh_frame_hdr.vaddr(),
         filesz: hdr_size,
         memsz: hdr_size,
         align: 4,
@@ -46,8 +46,8 @@ pub fn rewrite(
         let index = (0..image.elf.segments.len()).find(|&i| image.elf.segments[i].kind == bald_elf_types::PT_TLS);
         let index = index.ok_or("the image has no thread-local segment")?;
         let offset = image.elf.offset_of(template.start).or_else(|| {
-            let within = template.start.checked_sub(state.data.vaddr).filter(|&at| at < state.data.capacity)?;
-            Some(state.data.offset + within)
+            let within = template.start.checked_sub(state.data.vaddr()).filter(|&at| at < state.data.capacity())?;
+            Some(state.data.offset() + within)
         });
         let offset = offset.ok_or("the thread-local template is not in the file")?;
         let segment = Segment {
@@ -62,7 +62,7 @@ pub fn rewrite(
         writes.put(segment_at(image, index), segment.encode().to_vec());
         // The protected reserve belongs to .got until the template
         // takes a suffix. No file byte may also belong to .tdata.
-        if (state.relro.vaddr..state.relro.end()).contains(&template.start) {
+        if (state.relro.vaddr()..state.relro.end()).contains(&template.start) {
             let got = image.elf.sections[image.elf.find(b".got").ok_or("missing protected GOT")?];
             let size = template.start.checked_sub(got.addr).ok_or("template precedes the GOT")?;
             if size > got.size || got.offset.checked_add(size) != Some(offset) {
@@ -90,10 +90,10 @@ pub fn rewrite(
             let load = Segment {
                 kind: PT_LOAD,
                 flags,
-                offset: area.offset,
-                vaddr: area.vaddr,
-                filesz: area.capacity,
-                memsz: area.capacity,
+                offset: area.offset(),
+                vaddr: area.vaddr(),
+                filesz: area.capacity(),
+                memsz: area.capacity(),
                 align,
             };
             writes.put(segment_at(image, spare[n]), load.encode().to_vec());
@@ -139,17 +139,19 @@ fn rela_dyn(
     let made = writes.bytes.len();
     let plain = exports.is_none() && plan.template.is_none();
     let changed = plain.then(|| in_place(par, image, state, &in_old, &new, writes)).flatten();
-    if let Some((size, relative)) = changed {
+    if let Some((updated, relative)) = changed {
+        let size = updated.used();
         if cfg!(debug_assertions) {
             // A debug build makes the table whole too, and compares them.
             let relative_kind = image.machine.ok_or("the image's machine is not re-placed")?.kinds().relative;
             let current = image.rela_dyn().map(|(_, records)| records).unwrap_or_default();
             let kept = current.into_iter().filter(|r| !in_old(r.offset));
             let mut whole: Vec<Rela> = kept.chain(new.iter().copied()).collect();
-            let mut bytes = image.elf.data[state.rela_dyn.offset as usize..][..state.rela_dyn.used as usize].to_vec();
+            let mut bytes =
+                image.elf.data[state.rela_dyn.offset() as usize..][..state.rela_dyn.used() as usize].to_vec();
             bytes.resize(size as usize, 0);
             for (at, put) in &writes.bytes[made..] {
-                let at = (at - state.rela_dyn.offset) as usize;
+                let at = (at - state.rela_dyn.offset()) as usize;
                 let end = (at + put.len()).min(bytes.len());
                 bytes[at.min(end)..end].copy_from_slice(&put[..end - at.min(end)]);
             }
@@ -163,7 +165,7 @@ fn rela_dyn(
             patched.sort_unstable_by_key(order);
             assert!(whole == patched, "the dynamic relocations differ");
         }
-        state.rela_dyn.used = size;
+        state.rela_dyn = updated;
         set(writes, DT_RELASZ, size)?;
         set(writes, DT_RELACOUNT, relative)?;
         return Ok((Some(LoadedTable::from_area(state.rela_dyn, size)), relr));
@@ -207,12 +209,9 @@ fn rela_dyn(
     let ordered = Ordered::new(&mut records, kinds.relative);
     let bytes: Vec<u8> = ordered.records.iter().flat_map(|r| r.encode()).collect();
     let size = bytes.len() as u64;
-    if size > state.rela_dyn.capacity {
-        return Err("the moved .rela.dyn is full".into());
-    }
-    state.rela_dyn.used = size;
-    writes.put(state.rela_dyn.offset, bytes);
-    set(writes, DT_RELA, state.rela_dyn.vaddr)?;
+    state.rela_dyn = state.rela_dyn.with_used(size).ok_or("the moved .rela.dyn is full")?;
+    writes.put(state.rela_dyn.offset(), bytes);
+    set(writes, DT_RELA, state.rela_dyn.vaddr())?;
     set(writes, DT_RELASZ, size)?;
     if dynamic.get(DT_RELACOUNT as u64).is_some() {
         set(writes, DT_RELACOUNT, ordered.prefix().len() as u64)?;
@@ -235,13 +234,13 @@ fn in_place(
     gone: &(dyn Fn(u64) -> bool + Sync),
     new: &[Rela],
     writes: &mut Writes,
-) -> Option<(u64, u64)> {
+) -> Option<(bald_elf_replace_spans::cursor::Area, u64)> {
     const SIZE: usize = bald_elf_replace_elf::RELA_SIZE;
     let dynamic = image.dynamic.as_ref()?;
     let relative = image.machine?.kinds().relative;
     let (area, tagged) = (state.rela_dyn, (dynamic.get(DT_RELA as u64)?.1, dynamic.get(DT_RELASZ as u64)?.1));
-    let table = bald_elf_replace_elf::span(image.elf.data, area.offset, area.used)
-        .filter(|_| tagged == (area.vaddr, area.used))?;
+    let table = bald_elf_replace_elf::span(image.elf.data, area.offset(), area.used())
+        .filter(|_| tagged == (area.vaddr(), area.used()))?;
     let (count, split) = (table.len() / SIZE, usize::try_from(image.relative_count()?).ok()?);
     // The others are few: a link binds what it can itself.
     if split > count || count - split > 1 << 12 {
@@ -252,7 +251,7 @@ fn in_place(
     let holes: Vec<usize> = par.into_iter(0..split).with_min_len(1 << 12).filter(goes).collect();
     let (coming, mut others): (Vec<Rela>, Vec<Rela>) = new.iter().partition(|record| record.kind == relative);
     let relatives = split - holes.len() + coming.len();
-    let mut put = |at: usize, record: &Rela| writes.put(area.offset + (at * SIZE) as u64, record.encode().to_vec());
+    let mut put = |at: usize, record: &Rela| writes.put(area.offset() + (at * SIZE) as u64, record.encode().to_vec());
     // A new record in each hole, and the rest after the last.
     let filled = holes.len().min(coming.len());
     holes.iter().zip(&coming).for_each(|(&hole, record)| put(hole, record));
@@ -266,8 +265,8 @@ fn in_place(
     others.splice(0..0, kept);
     let size = ((relatives + others.len()) * SIZE) as u64;
     let bytes: Vec<u8> = others.iter().flat_map(|record| record.encode()).collect();
-    writes.put(area.offset + (relatives * SIZE) as u64, bytes);
-    (size <= area.capacity).then_some((size, relatives as u64))
+    writes.put(area.offset() + (relatives * SIZE) as u64, bytes);
+    Some((area.with_used(size)?, relatives as u64))
 }
 
 /// A stable partition and its split point. Only immutable projections escape.

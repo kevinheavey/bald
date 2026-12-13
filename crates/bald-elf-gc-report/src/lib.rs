@@ -1,15 +1,14 @@
 //! `--print-gc-sections` lines for merge sections garbage collection emptied.
 use anyhow::Result;
 use bald_args_elf::LinkArgs;
-use bald_input_types::{FileRef, InputSectionId};
-use bald_layout_merge_types::FragMap;
+use bald_input_types::FileRef;
+use bald_layout_placement::merge::MergeRows;
 use std::io::Write;
 pub fn merge_sections(
     args: &LinkArgs<'_, '_>,
     files: &[FileRef<'_>],
     discarded: &[Option<Vec<bool>>],
-    inputs: &[InputSectionId],
-    maps: &[FragMap<'_>],
+    merge: &MergeRows<'_>,
 ) -> Result<()> {
     if !args.elf.linking.gc_report.enabled() || !args.elf.layout.gc_sections {
         return Ok(());
@@ -18,7 +17,7 @@ pub fn merge_sections(
         Some(path) => Box::new(std::io::BufWriter::new(std::fs::OpenOptions::new().append(true).open(path)?)),
         None => Box::new(std::io::stderr().lock()),
     };
-    for (input, map) in inputs.iter().zip(maps) {
+    for (input, map) in merge.rows() {
         let (file, section) = (input.file().index(), input.section().index());
         let object = files[file];
         if object.sections[section].sh_flags & bald_elf_types::SHF_ALLOC != 0

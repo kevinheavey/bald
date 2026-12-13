@@ -3,6 +3,7 @@ use bald_dynamic::SharedObject;
 use bald_input_storage::{ArenaAlloc, LinkStorage};
 use bald_input_types::DsoId;
 use bald_layout_dyn_demand::DemandState;
+use bald_layout_dyn_demand::ranks::{DsoRanks, FileRanks, InputRanks};
 use bald_resolve_types::{Definition, DynamicSource, NSHARDS, PositionalHistory, Resolution, Shard, intern_extra};
 use bald_test_support_elf_images::shared_image;
 use bald_test_support_resolution::empty_resolution;
@@ -40,12 +41,13 @@ fn cached_confirmations_follow_definition_order_after_an_edit() {
 fn positions_preserve_kind_and_generated_tail_gaps() {
     use bald_dso_selection_policy::order::InputOrder;
     use bald_input_types::FileId;
-    let order = InputOrder { positional: true, file_positions: &[6, 1, 11], dso_positions: &[2, 4] };
+    let order =
+        InputOrder { positional: true, ranks: InputRanks { files: FileRanks(&[6, 1, 11]), dsos: DsoRanks(&[2, 4]) } };
     assert_eq!(order.file_position(FileId::from_u32(0)), Some(6));
     assert_eq!(order.dso_position(DsoId::from_u32(0)), Some(2));
     assert_eq!(order.file_position(FileId::from_u32(2)), Some(11));
     assert_eq!(order.dso_position(DsoId::from_u32(2)), None);
-    let empty = InputOrder { positional: false, file_positions: &[], dso_positions: &[] };
+    let empty = InputOrder { positional: false, ranks: InputRanks { files: FileRanks(&[]), dsos: DsoRanks(&[]) } };
     assert_eq!(empty.file_position(FileId::from_u32(0)), None);
     assert_eq!(empty.dso_position(DsoId::from_u32(0)), None);
 }

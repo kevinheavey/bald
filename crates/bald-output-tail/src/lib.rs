@@ -66,18 +66,32 @@ impl ShndxTable {
     }
 }
 
+/// A header plan borrows one complete section-name table.
+#[cfg_attr(doctest, doc = include_str!("../tests/sections.md"))]
 pub struct SectionHeaderPlan<'a> {
-    pub shstrtab_off: u64,
-    pub shoff: u64,
-    pub no_shdrs: bool,
-    pub shstrtab: &'a [u8],
-    pub name_offsets: &'a [u32],
+    shstrtab_off: u64,
+    shoff: u64,
+    no_shdrs: bool,
+    shstrtab: &'a [u8],
+    name_offsets: &'a [u32],
     /// `.symtab`'s and `.strtab`'s names, or `None` under `-s`, which
     /// leaves both headers out as GNU ld and lld do.
-    pub symtab_name: Option<u32>,
-    pub strtab_name: Option<u32>,
-    pub symtab_shndx: Option<ShndxTable>,
-    pub shstrtab_name: u32,
+    symtab_name: Option<u32>,
+    strtab_name: Option<u32>,
+    symtab_shndx: Option<ShndxTable>,
+    shstrtab_name: u32,
+}
+
+impl SectionHeaderPlan<'_> {
+    #[inline]
+    pub fn shoff(&self) -> u64 {
+        self.shoff
+    }
+
+    #[inline]
+    pub fn has_symtab_shndx(&self) -> bool {
+        self.symtab_shndx.is_some()
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -171,12 +185,12 @@ impl SectionNumbering {
 
 /// `.shstrtab`'s bytes and the offsets of the names the headers use.
 pub struct SectionNames {
-    pub bytes: Vec<u8>,
-    pub offsets: Vec<u32>,
-    pub symtab: Option<u32>,
-    pub strtab: Option<u32>,
-    pub symtab_shndx: Option<u32>,
-    pub shstrtab: u32,
+    bytes: Vec<u8>,
+    offsets: Vec<u32>,
+    symtab: Option<u32>,
+    strtab: Option<u32>,
+    symtab_shndx: Option<u32>,
+    shstrtab: u32,
 }
 
 impl SectionNames {
@@ -864,41 +878,5 @@ pub fn write_tail(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
-    #[test]
-    fn section_links_follow_header_order_and_preserve_missing_targets() {
-        let section = OutputSectionId::from_u32;
-        let order = [section(3), section(0), section(2), section(3), section(5), section(1)];
-        let relocation =
-            |from, to| OutputRelocationSection { section: section(from), target: section(to), entries: Vec::new() };
-        let ordered = |from, to| LinkOrderTarget { section: section(from), target: section(to) };
-        let links = index_section_links(
-            7,
-            &order,
-            SectionNumbering::new(order.len()).unwrap(),
-            &[relocation(0, 5), relocation(2, 3), relocation(0, 2), relocation(4, 99), relocation(99, 0)],
-            &[ordered(0, 1), ordered(0, 5), ordered(5, 6), ordered(99, 0)],
-        );
-        // Relocation records keep their last association; link-order records
-        // keep their first. Both use header positions rather than output IDs.
-        assert_eq!(links[0].relocation_target, Some(3));
-        assert_eq!(links[0].order_target, Some(6));
-        assert_eq!(links[2].relocation_target, Some(1));
-        assert_eq!(links[2].order_target, None);
-        // An absent target still has a relationship with index zero; it must
-        // not turn into a section without the relocation/link-order metadata.
-        assert_eq!(links[4].relocation_target, Some(0));
-        assert_eq!(links[5].order_target, Some(0));
-        assert_eq!(links[1].relocation_target, None);
-        assert_eq!(links[1].order_target, None);
-    }
-
-    #[test]
-    fn ordinary_sections_need_no_link_index() {
-        assert!(
-            index_section_links(1, &[OutputSectionId::from_u32(0)], SectionNumbering::new(1).unwrap(), &[], &[])
-                .is_empty()
-        );
-    }
+    include!("../tests/unit/sections.rs");
 }

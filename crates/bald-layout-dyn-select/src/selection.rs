@@ -69,7 +69,7 @@ pub fn select_needed<'link>(
     if !options.lld {
         schedule.events.extend(bald_dso_selection_policy::forced::script_events(
             resolution,
-            options.order.file_positions,
+            options.order.ranks.files.0,
             files,
         ));
     }
@@ -135,7 +135,7 @@ fn collect_initial_demands<'link>(
                         let map = forced_files
                             .get_or_insert_with(|| bald_dso_selection_policy::forced::files(files, resolution));
                         match map.get(global.name()) {
-                            Some(&file) => order.file_positions.get(file).copied().unwrap_or(0),
+                            Some(&file) => order.ranks.files.0.get(file).copied().unwrap_or(0),
                             // `-u` needs no library, but makes the objects'
                             // weak references strong: GNU ld reports theirs
                             // once every input has had its turn to define it.
@@ -194,7 +194,7 @@ fn collect_initial_demands<'link>(
                 None => continue,
             };
             schedule.events.push((
-                order.file_positions.get(file).copied().unwrap_or(0),
+                order.ranks.files.0.get(file).copied().unwrap_or(0),
                 RegularEvent::Demand(global.name(), false),
             ));
         } else if lld || bald_dso_selection_policy::regular_demand(global, files, resolution) {
@@ -235,7 +235,7 @@ fn walk_occurrences<'link>(
     bald_layout_dyn_common::groups::walk(
         files,
         dsos,
-        (order.file_positions, order.dso_positions),
+        order.ranks,
         order.positional,
         |rank| lld || !resolution.has_common || required(files, dsos, resolution, order, rank),
         |event| {

@@ -2,7 +2,7 @@ use bald_elf_abi::{Phdr, Rela, Sym};
 use bald_elf_types::Arch;
 use bald_got_types::{GotOffset, GotTable, GotTarget};
 use bald_input_types::{DynamicSymbolId, GlobalId, InputSectionId, InputSymbolId, SectionRelocationId, SymbolValue};
-use bald_layout_merge_types::{FragMap, LinkOrderTarget, MergeWritePlan, OutputSection, OutputSectionId};
+use bald_layout_merge_types::{LinkOrderTarget, MergeWritePlan, OutputSection, OutputSectionId};
 use bald_layout_placement::{Deletions, Placement, Segment};
 use bald_layout_script_types::EhFrames;
 use bald_layout_script_types::{MemoryRegionUsage, ScriptWrite};
@@ -742,9 +742,7 @@ pub struct SectionLayout<'link> {
     pub icf_folded: bald_folded_sections::FoldedSections,
     /// Fragment maps for SHF_MERGE inputs, indexed by the corresponding
     /// MERGE_SEC placement's otherwise-unused `offset` field.
-    pub merge: Vec<FragMap<'link>>,
-    /// Input keys parallel to `merge`, for whole-map iteration in the writer.
-    pub merge_inputs: Vec<InputSectionId>,
+    pub merge: bald_layout_placement::merge::MergeRows<'link>,
     /// For large SHF_MERGE populations, unique fragments in the exact order the content shards
     /// assigned their output offsets. Each group streams one contiguous shard of one output
     /// section; small links leave this empty and use the fragment maps directly.
@@ -894,9 +892,7 @@ pub struct ImageLayout {
     pub phdr: bool,
     /// `--filler`: the byte for file gaps between sections.
     pub filler: Option<u8>,
-    /// `--incremental`, and whether executable `.text` sections sit in growth slots.
-    pub incremental: bool,
-    pub slots: bool,
+    pub incremental: bald_layout_control::Incremental,
 }
 
 pub struct SymbolLayout<'link> {

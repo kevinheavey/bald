@@ -49,8 +49,7 @@ pub struct PreparedImage {
     pub relro_size: u64,
     pub stack_exec: bool,
     pub filler: Option<u8>,
-    /// `--incremental`, and whether it gave `.text` sections slots.
-    pub incremental: (bool, bool),
+    pub incremental: bald_layout_control::Incremental,
 }
 
 #[derive(Default)]

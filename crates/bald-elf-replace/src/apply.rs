@@ -9,7 +9,8 @@ use bald_elf_replace_image::Image;
 use bald_elf_replace_object::Object;
 use bald_elf_replace_plan::{Areas, Old, Plan, Slot};
 use bald_elf_replace_reloc::{Context, Dynamic};
-use bald_elf_replace_state::{Area, Name, State};
+use bald_elf_replace_spans::cursor::Area;
+use bald_elf_replace_state::{Name, State};
 use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_NOBITS};
 
 pub struct Applied {
@@ -29,7 +30,7 @@ struct Span {
 
 impl Span {
     fn new(area: Area, end: u64, fill: u8) -> Self {
-        let start = area.vaddr + area.used;
+        let start = area.vaddr() + area.used();
         Self { area, start, bytes: vec![fill; usize::try_from(end - start).unwrap_or(0)] }
     }
     fn holds(&self, address: u64) -> bool {
@@ -65,7 +66,7 @@ pub fn apply(
         Span::new(state.code, areas.code.next(), machine.trap()),
         Span::new(state.rodata, areas.rodata.next(), 0),
         Span::new(state.data, areas.data.next(), 0),
-        Span::new(Area { used: tail - state.data.vaddr, ..state.data }, tail + size, 0),
+        Span::new(state.data.with_used(tail - state.data.vaddr()).ok_or("invalid TLS template start")?, tail + size, 0),
     ];
     // What the patch writes (start, size), which `pads` leaves alone.
     let mut written: Vec<(u64, u64)> = spans.iter().map(|span| (span.start, span.bytes.len() as u64)).collect();
@@ -215,7 +216,7 @@ pub fn apply(
         put(writes, at, &bald_elf_replace_pads::kind(machine).pad())?;
     }
     for span in spans {
-        let offset = span.area.offset + (span.start - span.area.vaddr);
+        let offset = span.area.offset() + (span.start - span.area.vaddr());
         writes.put(offset, span.bytes);
     }
     Ok(Applied { dynamic: dynamics, unfolded })

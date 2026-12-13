@@ -2,7 +2,7 @@
 //! relocation retyping for assembler-made fixtures.
 use bald_binary_read::endian::Endian;
 use bald_elf_abi::layout::Layout;
-use bald_elf_section_table::{format::Format, write_shdr};
+use bald_elf_section_table::{WireShdr, format::Format};
 use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR, SHT_NULL, SHT_PROGBITS, SHT_REL, SHT_RELA, SHT_STRTAB, SHT_SYMTAB};
 
 pub fn fixture(is64: bool, endian: Endian, rela: bool, relocations: usize, debug_size: usize) -> Vec<u8> {
@@ -74,28 +74,31 @@ pub fn fixture(is64: bool, endian: Endian, rela: bool, relocations: usize, debug
     out.resize(out.len().next_multiple_of(word), 0);
     let shoff = out.len() as u64;
     for i in 0..bodies.len() {
-        let (kind, flags, link, info, align, entry) = match i {
-            0 => (SHT_NULL, 0, 0, 0, 0, 0),
-            1 => (SHT_PROGBITS, SHF_ALLOC | SHF_EXECINSTR, 0, 0, 4, 0),
-            2 => (SHT_PROGBITS, 0, 0, 0, 1, 0),
-            3 => (SHT_SYMTAB, 0, 4, 513, word as u64, symbol_size as u64),
-            5 => (if rela { SHT_RELA } else { SHT_REL }, 0, 3, 1, word as u64, entry_size as u64),
-            _ => (SHT_STRTAB, 0, 0, 0, 1, 0),
-        };
-        write_shdr(
-            format,
-            &mut out,
-            name_offsets[i],
-            kind,
-            flags,
-            0,
-            offsets[i],
-            bodies[i].len() as u64,
-            link,
-            info,
-            align,
-            entry,
-        )
+        let row =
+            WireShdr { name: name_offsets[i], offset: offsets[i], size: bodies[i].len() as u64, ..WireShdr::default() };
+        match i {
+            0 => WireShdr { sh_type: SHT_NULL, ..row },
+            1 => WireShdr { sh_type: SHT_PROGBITS, flags: SHF_ALLOC | SHF_EXECINSTR, align: 4, ..row },
+            2 => WireShdr { sh_type: SHT_PROGBITS, align: 1, ..row },
+            3 => WireShdr {
+                sh_type: SHT_SYMTAB,
+                link: 4,
+                info: 513,
+                align: word as u64,
+                entsize: symbol_size as u64,
+                ..row
+            },
+            5 => WireShdr {
+                sh_type: if rela { SHT_RELA } else { SHT_REL },
+                link: 3,
+                info: 1,
+                align: word as u64,
+                entsize: entry_size as u64,
+                ..row
+            },
+            _ => WireShdr { sh_type: SHT_STRTAB, align: 1, ..row },
+        }
+        .append(format, &mut out)
         .unwrap();
     }
     format.patch_header(&mut out, shoff, bodies.len() as u16, 6).unwrap();

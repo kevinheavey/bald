@@ -13,7 +13,7 @@ anyhow.workspace = true
 bald-args-elf.workspace = true
 bald-elf-types.workspace = true
 bald-input-types.workspace = true
-bald-layout-merge-types.workspace = true
+bald-layout-placement.workspace = true
 
 [lints]
 workspace = true

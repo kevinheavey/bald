@@ -15,7 +15,6 @@ use bald_layout_bin_merge_finish::{MergeDedupContext, finish_merge_dedup};
 use bald_layout_bin_merge_scan::scan_merge_sections_dispatch;
 use bald_layout_bin_names::{discarded_note, mark_metadata_storage};
 use bald_layout_bin_types::{Bin, BinCore};
-use bald_layout_merge_types::FragMap;
 use bald_layout_placement::Deletions;
 use bald_layout_script_merge as script_merge;
 use bald_layout_script_types::ScriptItem;
@@ -297,7 +296,7 @@ pub fn bin_finish<'link>(
     if !opts.lld && !scripted && !relocatable {
         ordering::sort_small_data(files, deletions, &mut outsecs, &mut placements);
     }
-    let mut merge: Vec<FragMap<'link>> = Vec::with_capacity(merge_inputs.len());
+    let merge;
     let many_merge_frags;
     let merge_writes;
     {
@@ -315,9 +314,9 @@ pub fn bin_finish<'link>(
             naming: core_options.naming(),
             gc_sections: opts.gc_sections,
             script: opts.script,
-            merge_inputs: &merge_inputs,
+            merge_inputs,
         };
-        (many_merge_frags, merge_writes) = match pd {
+        (merge, many_merge_frags, merge_writes) = match pd {
             PreDedup::Small(pd) => {
                 finish_merge_dedup::<SMALL_MERGE_SHARDS, SMALL_MERGE_OFFSETS>(
                     par,
@@ -325,7 +324,6 @@ pub fn bin_finish<'link>(
                     context,
                     &mut outsecs,
                     &mut placements,
-                    &mut merge,
                 )
             }?,
             PreDedup::Large(pd) => {
@@ -335,7 +333,6 @@ pub fn bin_finish<'link>(
                     context,
                     &mut outsecs,
                     &mut placements,
-                    &mut merge,
                 )
             }?,
         };
@@ -698,16 +695,9 @@ pub fn bin_finish<'link>(
         bald_layout_script_pass::initialize_attribute_hosts(&mut script_plans, &mut outsecs.secs, &own, opts.script)?;
     }
     hosted::restore_own(&mut outsecs, own);
-    let (mut merge, mut merge_inputs, mut merge_writes) = (merge, merge_inputs, merge_writes);
-    let script_merge = script_merge::finish(
-        storage,
-        pending,
-        &replayed.merged,
-        &outsecs.secs,
-        &mut merge,
-        &mut merge_inputs,
-        &mut merge_writes,
-    )?;
+    let (mut merge, mut merge_writes) = (merge, merge_writes);
+    let script_merge =
+        script_merge::finish(storage, pending, &replayed.merged, &outsecs.secs, &mut merge, &mut merge_writes)?;
     if metadata.gnu_property.is_none() && !property_inputs.is_empty() {
         bald_layout_bin_names::clear_absent_property_storage(&script_plans, &mut outsecs.secs);
     }
@@ -717,7 +707,6 @@ pub fn bin_finish<'link>(
         placement_candidates,
         script_plans,
         merge,
-        merge_inputs,
         merge_writes,
         many_merge_frags,
         common_offsets,

@@ -183,7 +183,7 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
     let compare_reused = mode.compare_reused;
     let serial = rayon::current_num_threads() == 1;
     let symtab_off = tail_plan.symbols.symtab_off;
-    let shoff = tail_plan.sections.shoff;
+    let shoff = tail_plan.sections.shoff();
     let shnum = tail_plan.shnum;
     let (content, tail) = out.split_at_mut(symtab_off as usize);
     let boundary_chunk = symtab_off as usize / DIGEST_CHUNK;
@@ -207,7 +207,7 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
         .is_some_and(|state| state.section.is_some());
     let early_digest_discard = hash_id && mode.streaming_write() && !image_edits.outside_code() && !auth_edits;
     // An `--incremental` link's room after its debug sections is a hole.
-    let rooms = if layout.image.incremental {
+    let rooms = if layout.image.incremental.enabled() {
         bald_layout_unloaded::rooms(&layout.sections.outsecs, &layout.sections.order, symtab_off)
     } else {
         Vec::new()
@@ -246,7 +246,7 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
                 compare_reused,
                 thunk_targets: &thunk_targets,
                 cet: reuse
-                    .filter(|_| image_edits.rewrite_endbr && layout.image.slots)
+                    .filter(|_| image_edits.rewrite_endbr && layout.image.incremental.uses_slots())
                     .map(|reuse| reuse.session.as_ref()),
                 layout,
             },
@@ -277,7 +277,7 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
                 copy: bald_output_content::CopyRequest {
                     inputs: bald_output_content::CopyInputs {
                         record_a53: image_edits.record_a53,
-                        slots: layout.image.slots,
+                        slots: layout.image.incremental.uses_slots(),
                         reuse,
                         cache,
                         files,
@@ -543,7 +543,7 @@ fn write_inner(
                 files,
                 job_layout: bald_output_build::JobLayout::of(layout),
                 file_data_end: layout.image.file_data_end,
-                slots: layout.image.slots
+                slots: layout.image.incremental.uses_slots()
                     && matches!(layout.target.arch, bald_elf_types::Arch::X86_64 | bald_elf_types::Arch::X86),
                 merge_writes: &layout.sections.merge_writes,
                 prepared_output,
@@ -583,7 +583,7 @@ fn write_inner(
     // place, and a renamed input (rustc's codegen units, every link) its
     // FILE name. Only standalone objects with cache records keep theirs.
     let record = |par: &bald_par::Par| {
-        if layout.image.slots {
+        if layout.image.incremental.uses_slots() {
             cache::record_text_slots(cache);
         }
         if !(cache.is_enabled() && !strip) {
@@ -656,13 +656,11 @@ fn write_inner(
     // tables are already gone and the file ends where the data does.
     let no_shdrs = layout.image.no_section_headers;
     let headers = section_names.headers(strtab_off + strtab_size, symbol_count, no_shdrs);
-    let shoff = headers.shoff;
+    let shoff = headers.shoff();
     let shnum = if no_shdrs {
         0
     } else {
-        layout.sections.order.len() as u64
-            + if symbol_tables { 4 } else { 2 }
-            + u64::from(headers.symtab_shndx.is_some())
+        layout.sections.order.len() as u64 + if symbol_tables { 4 } else { 2 } + u64::from(headers.has_symtab_shndx())
     };
     let total_size = if no_shdrs { symtab_off } else { shoff + shnum * shdr_size(layout.target.arch) };
     let compare_reused = bald_output_compare_policy::enabled(total_size as usize, reused);

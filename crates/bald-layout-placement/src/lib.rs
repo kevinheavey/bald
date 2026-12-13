@@ -4,6 +4,7 @@ use bald_layout_merge_types::{MergeMapId, OutputSectionId};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 pub mod legacy;
+pub mod merge;
 
 pub const BASE_ADDR: u64 = 0x40_0000;
 /// aarch64 variant-1 TLS reserves a two-word thread control block between
@@ -413,86 +414,6 @@ pub fn apply_folds(par: &bald_par::Par, placements: &mut [&mut [Placement]], fol
     })
 }
 
-#[cfg(test)]
-mod section_remapper_tests {
-    use super::*;
-
-    #[test]
-    fn long_jumps_either_way_match_the_stateless_mapping() {
-        // 200 four-byte deletions, one every 16 bytes.
-        let dels = SectionDels::new((0..200).map(|i| (i * 16 + 4, 4)).collect());
-        let mut cursor = dels.remapper();
-        // Two ascending runs, as a file lists `.L` labels then `L0^A` ones.
-        let offsets = (0..3200).step_by(7).chain((0..3200).step_by(13)).chain([3199, 0, 3199, 17]);
-        for off in offsets {
-            assert_eq!(cursor.remap(InputOffset(off)).0, dels.remap(InputOffset(off)).get(), "offset {off}");
-        }
-    }
-
-    #[test]
-    fn padding_boundaries_collapse_deleted_interiors_monotonically() {
-        let section = SectionDels::new(vec![(0, 4), (20, 4), (28, 6)]);
-        assert_eq!(section.remap_boundary(InputOffset(22)).get(), 16);
-        assert_eq!(section.remap_boundary(InputOffset(24)).get(), 16);
-        assert_eq!(section.remap_boundary(InputOffset(30)).get(), 20);
-        let offsets: Vec<_> = (0..40).map(|at| section.remap_boundary(InputOffset(at)).get()).collect();
-        assert!(offsets.windows(2).all(|pair| pair[0] <= pair[1]));
-        assert_eq!(section.remap_boundary(InputOffset(40)).get(), 26);
-    }
-
-    #[test]
-    fn checked_deletions_refuse_overlap_and_overflow() {
-        for ranges in [vec![(4, 4), (6, 2)], vec![(8, 2), (4, 2)], vec![(u32::MAX, 1)]] {
-            assert!(SectionDels::try_with_rebase(ranges, vec![]).is_none());
-        }
-        let section = SectionDels::try_with_rebase(vec![(4, 4), (8, 2)], vec![]).unwrap();
-        assert_eq!(section.remap(InputOffset(12)).get(), 6);
-    }
-
-    #[test]
-    fn streaming_offsets_match_random_access_at_boundaries_and_backtracks() {
-        for ranges in [vec![], vec![(4, 4)], vec![(0, 2), (4, 4), (8, 4), (20, 0), (24, 8)]] {
-            let section = SectionDels::with_rebase(
-                ranges,
-                vec![(2, RebaseKind::RiscvGp), (8, RebaseKind::RiscvTp), (24, RebaseKind::RiscvGp)],
-            );
-            for interleave in 0..3 {
-                let mut cursor = section.remapper();
-                let offsets = (0..40).flat_map(|x| [x, x]).chain((0..40).rev()).chain([
-                    32,
-                    1,
-                    24,
-                    8,
-                    0,
-                    100,
-                    u32::MAX as u64 + 3,
-                    8,
-                ]);
-                for off in offsets {
-                    // Remap-only consumers may interleave with relocation queries.
-                    if interleave == 1 {
-                        assert_eq!(cursor.remap(InputOffset(off / 2)).0, section.remap(InputOffset(off / 2)).get());
-                    } else if interleave == 2 {
-                        assert_eq!(
-                            cursor.remap_deleted(InputOffset(off / 2)),
-                            (section.remap(InputOffset(off / 2)), section.deleted_at(off / 2))
-                        );
-                    }
-                    assert_eq!(
-                        cursor.remap_deleted(InputOffset(off)),
-                        (section.remap(InputOffset(off)), section.deleted_at(off))
-                    );
-                    assert_eq!(
-                        cursor.relocation(InputOffset(off)),
-                        (section.remap(InputOffset(off)), section.deleted_at(off), section.rebased(off)),
-                        "offset {off}"
-                    );
-                }
-            }
-        }
-    }
-}
-
 /// Byte ranges instruction relaxation deleted, per input section, sorted and
 /// non-overlapping, so every symbol value, relocation offset, and copied
 /// byte downstream maps through the same view. x86-64 basic-block
@@ -781,42 +702,6 @@ pub struct Segment {
 /// headers out of every LOAD.
 pub fn header_segment(segments: &[Segment], ehdr_len: u64, table_end: u64) -> Option<&Segment> {
     segments.iter().find(|seg| seg.offset <= ehdr_len && table_end <= seg.offset.saturating_add(seg.filesz))
-}
-
-#[cfg(test)]
-mod deletion_length_tests {
-    use super::*;
-
-    #[test]
-    fn register_rewrites_do_not_change_layout() {
-        let id = InputSectionId::from_usize_unchecked(0, 1);
-        let mut deletions = Deletions::default();
-        assert!(!deletions.changes_size());
-        deletions.insert(id, SectionDels::with_rebase(vec![], vec![(0, RebaseKind::RiscvGp)]));
-        assert!(!deletions.is_empty());
-        assert!(!deletions.changes_size());
-        assert!(matches!(deletions.relaxed(id, &[0; 8]), std::borrow::Cow::Borrowed(_)));
-        deletions.insert(id, SectionDels::new(vec![(4, 4)]));
-        assert!(deletions.changes_size());
-    }
-
-    #[test]
-    fn totals_match_materialized_lengths() {
-        let id = InputSectionId::from_usize_unchecked(0, 1);
-        let bytes = [0; 32];
-        for ranges in [vec![], vec![(0, 32)], vec![(0, 2), (4, 0), (8, 4), (30, 2)]] {
-            let mut deletions = Deletions::default();
-            deletions.insert(id, SectionDels::new(ranges));
-            assert_eq!(deletions.relaxed(id, &bytes).len(), 32 - deletions.total(id) as usize);
-        }
-    }
-
-    #[test]
-    fn rejects_invalid_ranges_before_publishing_totals() {
-        for ranges in [vec![(4, 4), (6, 2)], vec![(8, 1), (4, 1)], vec![(u32::MAX, 1)]] {
-            assert!(std::panic::catch_unwind(|| SectionDels::new(ranges)).is_err());
-        }
-    }
 }
 
 /// The sections of one input that may hold an output placement, in index

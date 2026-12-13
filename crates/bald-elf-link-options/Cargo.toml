@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-layout-dyn-demand.workspace = true
 bald-riscv-eflags.workspace = true
 bald-args-targets.workspace = true
 bald-section-class.workspace = true
@@ -49,6 +50,9 @@ bald-par.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-input-parse.workspace = true
+bald-input-storage.workspace = true
+bald-test-support-elf-images = { path = "../bald-test-support-elf-images" }
 bald-test-support-par.workspace = true
 bald-args = { path = "../bald-args" }
 bald-binary-read.workspace = true

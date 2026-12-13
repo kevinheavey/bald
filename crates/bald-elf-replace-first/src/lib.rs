@@ -1,12 +1,13 @@
 use bald_elf_replace_image::Image;
 use bald_elf_replace_room::Room;
-use bald_elf_replace_state::{Area, Region, State};
+use bald_elf_replace_spans::cursor::Area;
+use bald_elf_replace_state::{Region, State};
 use bald_elf_types::{PT_LOAD, SHF_ALLOC, SHT_NOBITS, SHT_NULL};
 
 const MIB: u64 = 1 << 20;
 
-fn align(value: u64, to: u64) -> u64 {
-    value.div_ceil(to) * to
+fn align(value: u64, to: u64) -> Option<u64> {
+    value.div_ceil(to).checked_mul(to)
 }
 
 fn section_size(image: &Image<'_>, name: &[u8]) -> u64 {
@@ -17,12 +18,12 @@ fn section_size(image: &Image<'_>, name: &[u8]) -> u64 {
 struct At(u64, u64);
 
 impl At {
-    fn take(&mut self, capacity: u64, align_to: u64) -> Area {
-        let capacity = align(capacity, align_to);
-        let area = Area { vaddr: self.0, offset: self.1, used: 0, capacity };
-        self.0 += capacity;
+    fn take(&mut self, capacity: u64, align_to: u64) -> Option<Area> {
+        let capacity = align(capacity, align_to)?;
+        let area = Area::new(self.0, self.1, 0, capacity)?;
+        self.0 = area.end();
         self.1 += capacity;
-        area
+        Some(area)
     }
 }
 
@@ -34,55 +35,75 @@ impl At {
 /// of the image's own global offset table. And the room it left after the
 /// unwind records, their table and the dynamic relocations, which then
 /// stay where they are.
-pub fn first(image: &Image<'_>, generation: [u8; 16], file_len: u64, room: Room) -> State {
-    let protected = (room.protected).and_then(|p| {
-        Some(Area { vaddr: p.address, offset: image.elf.offset_of(p.address)?, used: 0, capacity: p.capacity })
-    });
+pub fn first(image: &Image<'_>, generation: [u8; 16], file_len: u64, room: Room) -> Option<State> {
+    let relro = if let Some(p) = room.protected
+        && let Some(offset) = image.elf.offset_of(p.address)
+    {
+        Area::new(p.address, offset, 0, p.capacity)?
+    } else {
+        Area::default()
+    };
     let unwind = room.unwind.and_then(|capacities| unwind(image, capacities));
-    let page =
-        image.elf.segments.iter().filter(|s| s.kind == PT_LOAD).map(|s| s.align).max().unwrap_or(0x1000).max(0x1000);
+    let mut page = 0x1000;
+    let mut loaded = 0;
+    for segment in image.elf.segments.iter().filter(|s| s.kind == PT_LOAD) {
+        page = page.max(segment.align);
+        loaded = loaded.max(segment.vaddr.checked_add(segment.memsz)?);
+    }
     // The names grow where they are when nothing a patch keeps follows them.
     let names = names(image);
-    let reserved = names.as_ref().map_or(0, |region| region.offset + region.capacity);
-    let mut at = At(align(image.loaded_end(), page) + page, align(file_len.max(reserved), page));
+    let reserved = names.as_ref().map_or(Some(0), |region| region.offset.checked_add(region.capacity))?;
+    let mut at = At(align(loaded, page)?.checked_add(page)?, align(file_len.max(reserved), page)?);
     let text = section_size(image, b".text");
     // An object without function sections moves its whole text.
-    let code = at.take((text / 2).max(2 * MIB), page);
+    let code = at.take((text / 2).max(2 * MIB), page)?;
     // The read-only segment: the moved tables, then constants.
     let start = (at.0, at.1);
-    let (eh_frame, eh_frame_hdr) = unwind.unwrap_or_else(|| {
-        let eh_frame = at.take(section_size(image, b".eh_frame") * 2 + MIB / 4, 16);
-        (eh_frame, at.take(section_size(image, b".eh_frame_hdr") * 2 + MIB / 16, 16))
-    });
-    let rela_dyn = (room.relocations.and_then(|capacity| in_room(image, b".rela.dyn", capacity.0.get())))
-        .unwrap_or_else(|| at.take(section_size(image, b".rela.dyn") * 2 + MIB / 16, 16));
+    let doubled = |size: u64, slack| size.checked_mul(2)?.checked_add(slack);
+    let (eh_frame, eh_frame_hdr) = match unwind {
+        Some(areas) => areas,
+        None => (
+            at.take(doubled(section_size(image, b".eh_frame"), MIB / 4)?, 16)?,
+            at.take(doubled(section_size(image, b".eh_frame_hdr"), MIB / 16)?, 16)?,
+        ),
+    };
+    let rela_dyn = match room.relocations.and_then(|capacity| in_room(image, b".rela.dyn", capacity.0.get())) {
+        Some(area) => area,
+        None => at.take(doubled(section_size(image, b".rela.dyn"), MIB / 16)?, 16)?,
+    };
     // The packed ones, where the image has any: small, and rewritten whole.
     let packed = section_size(image, b".relr.dyn");
-    let relr = (room.packed.and_then(|capacity| in_room(image, b".relr.dyn", capacity.0.get())))
-        .unwrap_or_else(|| at.take(if packed == 0 { 0 } else { packed * 2 + MIB / 16 }, 16));
+    let relr = match room.packed.and_then(|capacity| in_room(image, b".relr.dyn", capacity.0.get())) {
+        Some(area) => area,
+        None => at.take(if packed == 0 { 0 } else { doubled(packed, MIB / 16)? }, 16)?,
+    };
     // A later dynamic-table rewrite takes room from the constants' tail.
     // Ordinary patches keep the original segment sizes and file geometry.
-    let dynamic = bald_elf_replace_dynsym::NAMES.map(|_| at.take(0, 16));
+    let dynamic = [at.take(0, 16)?; bald_elf_replace_dynsym::NAMES.len()];
     // Leave twice the moved tables' size when they exceed the constants' reserve.
     // Exception tables are constants too: most of them, in unwinding code.
-    let read = section_size(image, b".rodata") + section_size(image, b".gcc_except_table");
+    let read = section_size(image, b".rodata").checked_add(section_size(image, b".gcc_except_table"))?;
     let reserve = (read / 4).max(MIB);
     let sizes = bald_elf_replace_dynsym::NAMES.map(|name| section_size(image, name));
-    let tables: u64 = sizes.iter().filter(|&&size| size != 0).map(|size| size * 2 + MIB / 8).sum();
-    let constants = at.take(if tables > reserve / 2 { reserve + tables } else { reserve }, 16);
-    let read_only = align(at.0 - start.0, page);
-    at = At(start.0 + read_only, start.1 + read_only);
+    let tables = sizes
+        .into_iter()
+        .filter(|&size| size != 0)
+        .try_fold(0u64, |sum, size| sum.checked_add(doubled(size, MIB / 8)?))?;
+    let constants = at.take(if tables > reserve / 2 { reserve.checked_add(tables)? } else { reserve }, 16)?;
+    let read_only = align(at.0 - start.0, page)?;
+    // Constants follow the tables: their space counts as used.
+    let rodata = Area::new(start.0, start.1, constants.vaddr() - start.0, read_only)?;
+    at = At(rodata.end(), start.1 + read_only);
     // And what only the loader writes is most of some programs' data.
     let written = [b".data".as_slice(), b".data.rel.ro", b".bss"].map(|name| section_size(image, name));
-    let data = at.take((written.iter().sum::<u64>() / 4).max(MIB / 4), page);
-    State {
+    let data = at.take((written.into_iter().try_fold(0u64, u64::checked_add)? / 4).max(MIB / 4), page)?;
+    Some(State {
         generation,
         output_size: file_len,
         code,
-        // Constants follow the tables: their space counts as used.
-        rodata: Area { vaddr: start.0, offset: start.1, used: constants.vaddr - start.0, capacity: read_only },
+        rodata,
         data,
-        relro: protected.unwrap_or_default(),
+        relro,
         eh_frame,
         eh_frame_hdr,
         rela_dyn,
@@ -97,7 +118,7 @@ pub fn first(image: &Image<'_>, generation: [u8; 16], file_len: u64, room: Room)
         objects: Vec::new(),
         selected_members: None,
         unchanged: std::sync::Arc::default(),
-    }
+    })
 }
 
 /// A table as an area where the full link wrote it, with the room to
@@ -116,13 +137,10 @@ fn checked_room(
     file_len: u64,
 ) -> Option<Area> {
     let table = sections.get(index)?;
-    let end = table.addr.checked_add(capacity)?;
-    let file_end = table.offset.checked_add(capacity)?;
-    if table.flags & SHF_ALLOC == 0
-        || matches!(table.kind, SHT_NOBITS | SHT_NULL)
-        || table.size > capacity
-        || file_end > file_len
-    {
+    let area = Area::new(table.addr, table.offset, table.size, capacity)?;
+    let end = area.end();
+    let file_end = table.offset + capacity;
+    if table.flags & SHF_ALLOC == 0 || matches!(table.kind, SHT_NOBITS | SHT_NULL) || file_end > file_len {
         return None;
     }
     let mapped = segments.iter().any(|s| {
@@ -140,12 +158,7 @@ fn checked_room(
             && (s.flags & SHF_ALLOC != 0 && overlaps(table.addr, end, s.addr, s.size)
                 || s.kind != SHT_NOBITS && overlaps(table.offset, file_end, s.offset, s.size))
     };
-    (mapped && (capacity == 0 || !sections.iter().enumerate().any(occupied))).then_some(Area {
-        vaddr: table.addr,
-        offset: table.offset,
-        used: table.size,
-        capacity,
-    })
+    (mapped && (capacity == 0 || !sections.iter().enumerate().any(occupied))).then_some(area)
 }
 
 #[cfg(kani)]
@@ -157,10 +170,10 @@ mod proofs;
 fn unwind(image: &Image<'_>, capacities: bald_elf_replace_room::Unwind) -> Option<(Area, Area)> {
     let elf = &image.elf;
     let frame = elf.find(b".eh_frame")?;
-    let mut records = checked_room(&elf.segments, &elf.sections, frame, capacities.frame, elf.data.len() as u64)?;
+    let records = checked_room(&elf.segments, &elf.sections, frame, capacities.frame, elf.data.len() as u64)?;
     let table = in_room(image, b".eh_frame_hdr", capacities.header)?;
     let bytes = elf.bytes(frame)?;
-    records.used = bald_elf_replace_eh::end(bytes)? as u64;
+    let records = records.with_used(bald_elf_replace_eh::end(bytes)? as u64)?;
     Some((records, table))
 }
 
@@ -171,7 +184,7 @@ fn unwind(image: &Image<'_>, capacities: bald_elf_replace_room::Unwind) -> Optio
 fn names(image: &Image<'_>) -> Option<Region> {
     let elf = &image.elf;
     let names = *elf.sections.get(usize::try_from(elf.sections[image.symtab?].link).ok()?)?;
-    let end = names.offset + names.size;
+    let end = names.offset.checked_add(names.size)?;
     let follows = |(i, s): (usize, &bald_elf_replace_elf::Section)| {
         i != elf.header.shstrndx && s.kind != SHT_NOBITS && s.size != 0 && s.offset >= end
     };
@@ -182,7 +195,7 @@ fn names(image: &Image<'_>) -> Option<Region> {
         name: b".strtab".to_vec(),
         offset: names.offset,
         size: names.size,
-        capacity: names.size + names.size / 4 + (64 << 10),
+        capacity: names.size.checked_add(names.size / 4)?.checked_add(64 << 10)?,
         origin: names.offset,
         origin_size: names.size,
     })

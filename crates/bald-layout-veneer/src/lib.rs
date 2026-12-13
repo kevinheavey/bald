@@ -1,3 +1,4 @@
+#![cfg_attr(doctest, doc = include_str!("../tests/section.md"))]
 use bald_elf_types::SHF_ALLOC;
 use bald_input_types::FileRef;
 use bald_layout_bin_types::Bin;
@@ -929,7 +930,7 @@ pub fn finalize(
             }
         }
         redirects.push(group_redirects);
-        veneers.extend(group_veneers.into_iter().map(|v| v.in_section(output.index())));
+        veneers.extend(group_veneers.into_iter().map(|v| v.in_section(output)));
     }
     let mut pad_stubs: Vec<Veneer> = Vec::with_capacity(pads.len());
     for (&target, &pad) in &pads {

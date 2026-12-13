@@ -1,6 +1,6 @@
 mod copy;
 use anyhow::Result;
-use bald_input_types::{FileRef, InputSectionId};
+use bald_input_types::FileRef;
 use bald_layout_merge_types::{MergeWritePlan, OutputSectionId};
 use bald_layout_types::{Layout, MetadataSection};
 use bald_output_apply_types::{Job, JobGap, JobSpan, RelocationLayout, UnappliedPlaces};
@@ -38,7 +38,7 @@ pub struct CopyInputs<'a, 'link> {
 #[derive(Clone, Copy)]
 pub struct ContentLayout<'a, 'link> {
     relocation: RelocationLayout<'a, 'link>,
-    merge_inputs: &'a [InputSectionId],
+    merge: &'a bald_layout_placement::merge::MergeRows<'link>,
     merge_writes: &'a MergeWritePlan<'a>,
     image: &'a bald_layout_types::ImageLayout,
     stubs: VeneerLayout<'a>,
@@ -77,7 +77,7 @@ impl<'a, 'link> ContentLayout<'a, 'link> {
         let metadata = &layout.metadata;
         Self {
             relocation,
-            merge_inputs: &layout.sections.merge_inputs,
+            merge: &layout.sections.merge,
             merge_writes: &layout.sections.merge_writes,
             image: &layout.image,
             linker_contents: &layout.sections.linker_contents,
@@ -248,8 +248,7 @@ pub fn write_content(par: &bald_par::Par, request: ContentRequest<'_, '_>, outpu
                         par,
                         output_view,
                         copy.inputs.files,
-                        layout.merge_inputs,
-                        layout.relocation.merge,
+                        layout.merge,
                         layout.relocation.outsecs,
                     )?;
                 } else if !copy_run.overlapped_merge() {

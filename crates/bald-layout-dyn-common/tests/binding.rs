@@ -323,3 +323,43 @@ fn gnu_protected_word_binding_is_local_on_every_target() {
         }
     }
 }
+
+#[test]
+fn first_typed_declaration_uses_separate_regular_and_shared_positions() {
+    use bald_dynamic::{DsoRef, DsoRefKind, SharedObject};
+    use bald_layout_dyn_common::undefined::lld_type;
+    use bald_layout_dyn_demand::ranks::{DsoRanks, FileRanks, InputRanks};
+    use bald_test_support_elf_images::shared_image;
+
+    assert_eq!(size_of::<InputRanks>(), size_of::<(&[usize], &[usize])>());
+    let storage = LinkStorage::new();
+    let mut bytes = object(EM_AARCH64, STB_GLOBAL, STT_FUNC);
+    Le::put_at(&mut bytes, 422, 0u16); // SHN_UNDEF
+    let image = shared_image(0x11);
+    let regular = bald_test_support_par::par(|par| parse_object(par, &storage, "decl.o", &bytes)).unwrap();
+    let mut shared = bald_test_support_par::par(|par| {
+        SharedObject::parse(par, &storage, "decl.so".into(), "decl.so", &image, false)
+    })
+    .unwrap();
+    shared.refs.push(DsoRef {
+        variant_cc: false,
+        name: b"kept",
+        kind: DsoRefKind::Strong,
+        sym_type: STT_OBJECT,
+        versioned: false,
+        symbol_index: 1,
+    });
+    let id = GlobalId::from_u32(0);
+    let mut globals = [id];
+    let mut symbols = resolution(storage.name_hash().keys(), Definition::WeakUndef, 0);
+    symbols.file_globals.push(&mut globals);
+    let dsos = [shared];
+    let selected = |files: &[usize], providers: &[usize]| {
+        lld_type(&[regular], &dsos, &symbols, id, InputRanks { files: FileRanks(files), dsos: DsoRanks(providers) })
+    };
+    assert_eq!(selected(&[1], &[2]), STT_FUNC);
+    assert_eq!(selected(&[2], &[1]), STT_OBJECT);
+    assert_eq!(selected(&[], &[1]), STT_FUNC);
+    assert_eq!(selected(&[1], &[]), STT_OBJECT);
+    assert_eq!(selected(&[], &[]), STT_OBJECT);
+}

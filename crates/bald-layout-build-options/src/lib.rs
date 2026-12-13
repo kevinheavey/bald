@@ -61,7 +61,7 @@ where
             opts.sections.unique_orphans,
             opts.script.orphan_handling == bald_args_elf::OrphanHandling::Discard,
         ),
-        incremental: opts.image.slots,
+        incremental: opts.image.incremental.uses_slots(),
         page_size: opts.target.page_size,
         zero_to_bss: opts.sections.zero_to_bss,
         relocatable_merge_sections: opts.sections.relocatable_merge_sections,
@@ -213,8 +213,7 @@ where
             gc_sections: opts.sections.gc_sections,
             order: bald_dso_selection_policy::order::InputOrder {
                 positional: opts.dynamic.positional_input_order,
-                file_positions: opts.dynamic.file_input_indices,
-                dso_positions: opts.dynamic.dso_input_indices,
+                ranks: opts.dynamic.ranks,
             },
             unresolved: bald_layout_dyn_select::UnresolvedPolicy {
                 undef_action: opts.dynamic.undef_action,
@@ -230,7 +229,7 @@ where
             ignore_data_address_equality: opts.symbols.ignore_data_address_equality,
             ignore_function_address_equality: opts.symbols.ignore_function_address_equality,
             script: opts.script.sections,
-            dso_positions: opts.dynamic.dso_input_indices,
+            dso_positions: opts.dynamic.ranks.dsos.0,
             arch: opts.target.arch,
             lld: opts.dynamic.lld_exports,
             noinhibit_exec: opts.image.noinhibit_exec,

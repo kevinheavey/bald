@@ -5,7 +5,7 @@ use bald_input_storage::LinkStorage;
 use bald_input_types::{FileId, InputSectionId, SectionId};
 use bald_layout_merge_types::{FragMap, MergeFrag, OutputSection, OutputSectionId};
 use bald_layout_placement::{MERGE_SEC, Placement};
-use bald_output_apply_merge::{MergeLayout, MergeState};
+use bald_output_apply_merge::{LazyMerge, MergeLayout, MergeSlot};
 use bald_output_apply_types::{Job, OutputRange};
 
 fn exercise<const PREPARED: bool>(base: u64, shift: u32) {
@@ -64,21 +64,38 @@ fn exercise<const PREPARED: bool>(base: u64, shift: u32) {
         output: unsafe { OutputRange::new_unchecked(0, 0) },
         addr: 0,
     };
-    let mut state = MergeState::<PREPARED>::new(&job, obj, &layout);
+    let other_maps = [
+        FragMap::new(&storage, OutputSectionId::from_u32(0), &fragments[2..], true),
+        FragMap::new(&storage, OutputSectionId::from_u32(0), &fragments[..2], false),
+    ];
+    let other = MergeLayout { merge: &other_maps, ..layout };
+    let mut slot = MergeSlot::<PREPARED>::empty();
+    let mut state = slot.bind(&job, obj, &layout);
     for _ in 0..2 {
         for (symbol, addend, expected) in
             [(0, 0, 10), (0, 9, 31), (1, 1, 31), (1, -1, 17), (2, 1, 81), (2, 9, 91), (0, 1, 11), (0, 16, 38)]
         {
             // SAFETY: every test symbol has a valid merge-section placement.
-            assert_eq!(
-                unsafe { state.resolve(&job, obj, &layout, symbol, addend) }.unwrap(),
-                base + u64::from(shift) + expected
-            );
+            assert_eq!(unsafe { state.resolve(symbol, addend) }.unwrap(), base + u64::from(shift) + expected);
         }
         // Errors must not publish a memo value, including the zero-key sentinel.
         for addend in [-1, 17, i64::MAX] {
             // SAFETY: symbol zero has a valid merge-section placement.
-            assert!(unsafe { state.resolve(&job, obj, &layout, 0, addend) }.is_err());
+            assert!(unsafe { state.resolve(0, addend) }.is_err());
+        }
+    }
+    // Prime the last-symbol cache, then reuse the slot with the maps
+    // exchanged. Both layouts and both maps are alive throughout.
+    for (context, expected) in [(&layout, 10), (&other, 80), (&layout, 10)] {
+        let mut state = slot.bind(&job, obj, context);
+        let lazy = LazyMerge::new(&job, obj, context);
+        assert!(!state.cached_symbol(0));
+        for _ in 0..2 {
+            let value = base + u64::from(shift) + expected;
+            // SAFETY: symbol zero has a valid placement in both layouts.
+            assert_eq!(unsafe { state.resolve(0, 0) }.unwrap(), value);
+            assert_eq!(unsafe { lazy.resolve(0, 0) }.unwrap(), value);
+            assert_eq!(state.cached_symbol(0), PREPARED);
         }
     }
 }

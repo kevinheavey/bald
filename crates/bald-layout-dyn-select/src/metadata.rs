@@ -44,8 +44,7 @@ pub(super) fn effective_dynamic(
                     dsos,
                     resolution,
                     global_index,
-                    options.order.file_positions,
-                    options.order.dso_positions,
+                    options.order.ranks,
                 );
             }
             (selected != original).then_some(selected)

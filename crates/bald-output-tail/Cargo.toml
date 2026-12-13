@@ -30,6 +30,7 @@ bald-output-digest.workspace = true
 bald-parallel-write.workspace = true
 
 [dev-dependencies]
+bald-test-support-output-section = { path = "../bald-test-support-output-section" }
 bald-test-support-par.workspace = true
 
 [lints]

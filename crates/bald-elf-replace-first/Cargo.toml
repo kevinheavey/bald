@@ -14,6 +14,7 @@ bald-elf-replace-elf.workspace = true
 bald-elf-replace-room.workspace = true
 bald-elf-replace-dynsym.workspace = true
 bald-elf-replace-image.workspace = true
+bald-elf-replace-spans.workspace = true
 bald-elf-replace-state.workspace = true
 bald-elf-types.workspace = true
 

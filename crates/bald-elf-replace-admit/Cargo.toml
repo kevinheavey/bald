@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-layout-control.workspace = true
 bald-fast-relink-plan.workspace = true
 bald-args-common.workspace = true
 rustc-hash.workspace = true

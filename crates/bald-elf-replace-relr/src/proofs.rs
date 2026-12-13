@@ -126,7 +126,7 @@ const BASE: u64 = 0x1000;
 const A: u64 = BASE + 288;
 const B: u64 = A + 8;
 const C: u64 = B + 8;
-const DEST: Area = Area { vaddr: BASE + 264, offset: 264, capacity: 16, used: 0 };
+const DEST: Area = Area::new(BASE + 264, 264, 0, 16).unwrap();
 
 fn dynamic(address: u64) -> Dynamic {
     Dynamic {
@@ -148,7 +148,7 @@ fn expect_word(writes: &mut Writes, offset: u64, value: u64) {
 // This keeps the next edit's input length concrete for the verifier.
 fn pair(mut writes: Writes, inserted: Rela, first: u64, last: u64) -> Vec<u64> {
     let (at, bytes) = writes.bytes.pop().unwrap();
-    assert_eq!(at, DEST.offset);
+    assert_eq!(at, DEST.offset());
     assert_eq!(bytes.len(), 16);
     let bitmap = 1u64 | (1 << ((last - first) / 8));
     assert_eq!(u64::from_le_bytes(bytes[..8].try_into().unwrap()), first);
@@ -159,7 +159,7 @@ fn pair(mut writes: Writes, inserted: Rela, first: u64, last: u64) -> Vec<u64> {
     assert_eq!(places[0], first);
     assert_eq!(places[1], last);
     expect_word(&mut writes, 200, 16);
-    expect_word(&mut writes, 184, DEST.vaddr);
+    expect_word(&mut writes, 184, DEST.vaddr());
     expect_word(&mut writes, inserted.offset - BASE, inserted.addend as u64);
     assert!(writes.bytes.is_empty());
     places
@@ -220,17 +220,17 @@ fn two_edits_replace_the_sites_and_addends_seen_by_the_next_image() {
     let file = |site: u64| site.checked_sub(BASE);
     let (other, extent) = table.rewrite(DEST, file, |site| site == B, &[c], RELATIVE, &mut writes).unwrap();
     assert!(other.is_empty());
-    assert_eq!(extent, (DEST.vaddr, DEST.offset, 16));
+    assert_eq!(extent, DEST.with_used(16).unwrap());
     let places = pair(writes, c, A, C);
 
-    let table = Table { places, dynamic: &dynamic(extent.0) };
+    let table = Table { places, dynamic: &dynamic(extent.vaddr()) };
     let mut writes = Writes::default();
     writes.bytes = Vec::with_capacity(4);
     let b = Rela { kind: RELATIVE, offset: B, sym: 0, addend: kani::any() };
-    let area = Area { used: 16, ..DEST };
+    let area = DEST.with_used(16).unwrap();
     let (other, extent) = table.rewrite(area, file, |site| site == A, &[b], RELATIVE, &mut writes).unwrap();
     assert!(other.is_empty());
-    assert_eq!(extent, (DEST.vaddr, DEST.offset, 16));
+    assert_eq!(extent, DEST.with_used(16).unwrap());
     pair(writes, b, B, C);
     kani::cover!(b.addend == i64::MIN && c.addend == i64::MAX, "signed limits across both edits");
 }
@@ -241,7 +241,7 @@ fn two_edits_replace_the_sites_and_addends_seen_by_the_next_image() {
 #[kani::stub(std::vec::Vec::push, reserved_push)]
 #[kani::unwind(3)]
 fn removing_all_sites_retains_unpacked_rela() {
-    let table = Table { places: vec![A, C], dynamic: &dynamic(DEST.vaddr) };
+    let table = Table { places: vec![A, C], dynamic: &dynamic(DEST.vaddr()) };
     let mut writes = Writes::default();
     writes.bytes = Vec::with_capacity(4);
     let class: u8 = kani::any();
@@ -256,9 +256,9 @@ fn removing_all_sites_retains_unpacked_rela() {
     let (other, extent) = table.rewrite(DEST, file, |_| true, &[record], RELATIVE, &mut writes).unwrap();
     assert_eq!(other.len(), 1);
     assert!(other[0] == record);
-    assert_eq!(extent, (DEST.vaddr, DEST.offset, 0));
+    assert_eq!(extent, DEST);
     expect_word(&mut writes, 200, 0);
-    expect_word(&mut writes, 184, DEST.vaddr);
+    expect_word(&mut writes, 184, DEST.vaddr());
     assert!(writes.bytes.is_empty());
     kani::cover!(class == 0, "odd site");
     kani::cover!(class == 1, "symbolic relative");

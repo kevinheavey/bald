@@ -146,7 +146,7 @@ fn publish(
     assert_eq!(redirects.get_at(site, || site - BASE), Some(slot));
     assert_eq!(redirects.get_at(site + 4, || site + 4 - BASE), indirect.then_some(slot + 16));
     assert_eq!(veneers.len(), 1 + usize::from(indirect));
-    let emitted = |at, to| veneers.iter().any(|v| v.section() == Some(0) && v.address == at && v.target == to);
+    let emitted = |at, to| veneers.iter().any(|v| v.section() == Some(OUTPUT) && v.address == at && v.target == to);
     assert!(emitted(slot, BASE + 0x800));
     assert_eq!(emitted(slot + 16, target), indirect);
 }

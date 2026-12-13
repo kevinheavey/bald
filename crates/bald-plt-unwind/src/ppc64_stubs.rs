@@ -22,14 +22,12 @@ fn local_stubs(layout: &Layout<'_>) -> Vec<Stub> {
     }
     let mut stubs = Vec::with_capacity(layout.relocations.veneers.len());
     for veneer in &layout.relocations.veneers {
-        let section = if let Some(section) = veneer.section() {
-            Some(OutputSectionId::from_u32(section))
-        } else {
+        let section = veneer.section().or_else(|| {
             layout.sections.order.iter().copied().find(|&id| {
                 let s = &layout.sections.outsecs[id];
                 s.addr <= veneer.address && veneer.address < s.addr + s.size
             })
-        };
+        });
         let Some(section) = section else { continue };
         let (target, kind) = bald_elf_ppc64::thunk_parts(veneer.target);
         let policy = bald_elf_ppc64::ThunkPolicy {

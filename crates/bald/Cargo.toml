@@ -37,6 +37,7 @@ bald-memory-advice.workspace = true
 bald-elf-replace-elf.workspace = true
 bald-elf-replace-image.workspace = true
 bald-elf-replace-relr.workspace = true
+bald-elf-replace-spans.workspace = true
 bald-elf-replace-state.workspace = true
 bald-input-generation-note = { path = "../bald-input-generation-note" }
 bald-test-support-installed-lto = { path = "../bald-test-support-installed-lto" }

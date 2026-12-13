@@ -61,6 +61,18 @@ fn emit(bytes: &mut [u8], sections: &[OutputSection], stubs: VeneerLayout<'_>) {
     .unwrap();
 }
 #[test]
+fn overlay_veneers_follow_their_section_before_falling_back_to_address() {
+    use bald_output_synthetic::veneer_offset;
+    let sections = [section(0x1000, 0x80, 64, false), section(0x1000, 0x200, 64, true)];
+    let stub = Veneer::new(0x1010, 0x2000);
+    assert_eq!(veneer_offset(&sections, &stub), Some(0x90));
+    for (id, offset) in [(0, 0x90), (1, 0x210)] {
+        let placed = stub.in_section(OutputSectionId::from_u32(id));
+        assert_eq!(veneer_offset(&sections, &placed), Some(offset));
+    }
+}
+
+#[test]
 fn instruction_only_far_stubs_have_exact_extents_and_survive_script_fill() {
     for arch in [Arch::Aarch64, Arch::Aarch64Be] {
         for pic in [false, true] {
@@ -194,7 +206,7 @@ fn absolute_lld_thunks_have_exact_literal_or_instruction_only_extents() {
             for target in [address + 0x1000, address + (1 << 33)] {
                 for pure in [false, true] {
                     let sections = [section(address, 16, 64, pure)];
-                    let veneers = [Veneer::new(address, target).in_section(0)];
+                    let veneers = [Veneer::new(address, target).in_section(OutputSectionId::from_u32(0))];
                     let mut layout = view(&sections, &veneers, arch, false);
                     layout.aarch64_absolute = true;
                     let size = if pure { 20 } else { 16 };

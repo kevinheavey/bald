@@ -49,10 +49,9 @@ pub struct Bin<'link> {
     /// (classification's active words, `shndx << 8 | class`), or `None` when
     /// any can: later passes visit these instead of every section.
     pub placement_candidates: Vec<Option<&'link [u32]>>,
-    /// Fragment maps for SHF_MERGE inputs, in `merge_inputs` order. Each
+    /// Fragment maps for SHF_MERGE inputs, in placement order. Each
     /// input's otherwise-unused MERGE_SEC placement offset stores its index.
-    pub merge: Vec<FragMap<'link>>,
-    pub merge_inputs: Vec<InputSectionId>,
+    pub merge: bald_layout_placement::merge::MergeRows<'link>,
     pub merge_writes: MergeWritePlan<'link>,
     pub many_merge_frags: bool,
     /// (global, offset) per common symbol: relative to the replayed COMMON
@@ -105,8 +104,8 @@ pub struct HostedInputs {
     pub contents: u64,
 }
 
-fn merge_slots_match(inputs: &[InputSectionId], placements: &[&mut [Placement]]) -> bool {
-    inputs.iter().enumerate().all(|(index, section)| {
+fn merge_slots_match(inputs: impl Iterator<Item = InputSectionId>, placements: &[&mut [Placement]]) -> bool {
+    inputs.enumerate().all(|(index, section)| {
         placements
             .get(section.file().index())
             .and_then(|table| table.get(section.section().index()))
@@ -115,20 +114,15 @@ fn merge_slots_match(inputs: &[InputSectionId], placements: &[&mut [Placement]])
     })
 }
 
-fn merge_rows<'a, 'link>(
-    inputs: &'a [InputSectionId],
-    maps: &'a [FragMap<'link>],
-) -> Option<impl ExactSizeIterator<Item = (InputSectionId, &'a FragMap<'link>)>> {
-    (inputs.len() == maps.len()).then(|| inputs.iter().copied().zip(maps))
-}
-
 impl<'link> Bin<'link> {
+    fn merge_placements_match(&self) -> bool {
+        merge_slots_match(self.merge.rows().map(|(&input, _)| input), &self.placements)
+    }
+
     /// The input and fragment map of every merge section in placement order.
-    /// Never let a short column silently truncate relocatable output.
-    pub fn merge_rows(&self) -> Option<impl ExactSizeIterator<Item = (InputSectionId, &FragMap<'link>)>> {
-        let rows = merge_rows(&self.merge_inputs, &self.merge)?;
-        debug_assert!(merge_slots_match(&self.merge_inputs, &self.placements));
-        Some(rows)
+    pub fn merge_rows(&self) -> impl ExactSizeIterator<Item = (InputSectionId, &FragMap<'link>)> {
+        debug_assert!(self.merge_placements_match());
+        self.merge.rows().map(|(&input, map)| (input, map))
     }
 
     /// Default-script LINKER_VERSION is nonallocated data, independent of script layout.
@@ -149,17 +143,16 @@ impl<'link> Bin<'link> {
     /// whichever duplicate becomes final.
     pub fn duplicate(&self, par: &bald_par::Par, storage: &'link bald_input_storage::LinkStorage) -> Self {
         use rayon::prelude::*;
-        debug_assert!(self.merge_rows().is_some());
+        debug_assert!(self.merge_placements_match());
         let (placements, merge) = par.join(
             |par| par.iter(&self.placements).map(|table| storage.with_arena(|arena| arena.copy_slice(table))).collect(),
-            |par| par.iter(&self.merge).map(|map| map.duplicate(storage)).collect(),
+            |par| self.merge.duplicate(par, storage),
         );
         Self {
             outsecs: self.outsecs.clone(),
             placements,
             placement_candidates: self.placement_candidates.clone(),
             merge,
-            merge_inputs: self.merge_inputs.clone(),
             merge_writes: MergeWritePlan::default(),
             many_merge_frags: self.many_merge_frags,
             common_offsets: self.common_offsets.clone(),
@@ -399,13 +392,11 @@ pub struct BinCore<'link> {
 }
 
 #[test]
-fn merge_columns_require_matching_lengths_and_placement_order() {
+fn merge_columns_require_placement_order() {
     use bald_layout_placement::MERGE_SEC;
     let inputs = [InputSectionId::from_u32(0, 0), InputSectionId::from_u32(0, 1)];
-    assert!(merge_rows(&inputs, &[]).is_none());
-    assert_eq!(merge_rows(&[], &[]).unwrap().len(), 0);
     let mut row = [0, 1].map(|offset| Placement { out_sec: MERGE_SEC, offset });
     let placements = [&mut row[..]];
-    assert!(merge_slots_match(&inputs, &placements));
-    assert!(!merge_slots_match(&[inputs[1], inputs[0]], &placements));
+    assert!(merge_slots_match(inputs.into_iter(), &placements));
+    assert!(!merge_slots_match(inputs.into_iter().rev(), &placements));
 }

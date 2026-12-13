@@ -69,8 +69,7 @@ pub fn owners(
     files: &[FileRef<'_>],
     resolution: &Resolution<'_>,
     dsos: &[SharedObject<'_>],
-    file_positions: &[usize],
-    dso_positions: &[usize],
+    ranks: bald_layout_dyn_demand::ranks::InputRanks<'_>,
     discarded: &[Option<Vec<bool>>],
 ) -> FxHashMap<GlobalId, InputSymbolId> {
     let mut events: FxHashMap<GlobalId, Vec<(usize, Event<InputSymbolId>)>> = FxHashMap::default();
@@ -98,13 +97,13 @@ pub fn owners(
             } else {
                 continue;
             };
-            events.entry(id).or_default().push((file_positions[file_index], event));
+            events.entry(id).or_default().push((ranks.files.0[file_index], event));
         }
     }
     for (&id, rows) in &mut events {
         for (index, dso) in dsos.iter().enumerate() {
             if let Some(symbol) = dso.definition(resolution.globals[id.index()].name()) {
-                rows.push((dso_positions[index], Event::Shared(symbol.size)));
+                rows.push((ranks.dsos.0[index], Event::Shared(symbol.size)));
             }
         }
     }

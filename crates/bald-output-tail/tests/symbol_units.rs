@@ -1,18 +1,32 @@
 use bald_elf_abi::Sym;
 use bald_elf_types::{Arch, SHN_XINDEX, STT_TLS};
-use bald_output_tail::{SectionHeaderPlan, ShndxTable, SymbolTablePlan, TailLayout, TailMode, TailRequest, write_tail};
+use bald_layout_merge_types::{OutputSection, OutputSectionId};
+use bald_output_tail::{SymbolTablePlan, TailLayout, TailMode, TailRequest, section_names, write_tail};
+use bald_test_support_output_section::section;
 
 fn render(arch: Arch, entries: &[(Sym, &[u8])], extended: bool, reused: bool, tail: &mut [u8]) -> anyhow::Result<()> {
+    let fixture = [section(b"x", 0, 1, 0, 1, 0)];
+    let count = if extended { usize::from(bald_elf_types::SHN_LORESERVE) } else { 0 };
+    let order = vec![OutputSectionId::from_u32(0); count];
+    render_tables(arch, entries, (&fixture, &order), (false, true), reused, tail)?;
+    Ok(())
+}
+
+fn render_tables(
+    arch: Arch,
+    entries: &[(Sym, &[u8])],
+    (outsecs, order): (&[OutputSection], &[OutputSectionId]),
+    (strip, no_shdrs): (bool, bool),
+    reused: bool,
+    tail: &mut [u8],
+) -> anyhow::Result<(usize, bool)> {
     let stride = if arch.is_32bit() { 16 } else { 24 };
-    let symbol_bytes = (entries.len() + 1) * stride;
-    let string_bytes = 1 + entries.iter().map(|(_, name)| name.len() + 1).sum::<usize>();
+    let symbol_bytes = if strip { 0 } else { (entries.len() + 1) * stride };
+    let string_bytes = usize::from(!strip) + entries.iter().map(|(_, name)| name.len() + 1).sum::<usize>();
     let strings_end = (symbol_bytes + string_bytes) as u64;
-    let indices = extended.then(|| ShndxTable {
-        name: 0,
-        offset: strings_end.next_multiple_of(4),
-        size: (entries.len() as u64 + 1) * 4,
-    });
-    let end = indices.map_or(strings_end, |table| table.end());
+    let names = section_names(outsecs, order, !strip);
+    let sections = names.headers(strings_end, (symbol_bytes / stride) as u64, no_shdrs);
+    let geometry = (sections.shoff() as usize, sections.has_symtab_shndx());
     let first = entries.len() / 3;
     let second = first * 2;
     let locals = [&entries[..first], &entries[first..second]];
@@ -29,8 +43,8 @@ fn render(arch: Arch, entries: &[(Sym, &[u8])], extended: bool, reused: bool, ta
                     lld: false,
                     dynamic_tables: None,
                     plt_relocations: None,
-                    outsecs: &[],
-                    order: &[],
+                    outsecs,
+                    order,
                     emit_relocs: &[],
                     link_order_targets: &[],
                     verneed_count: 0,
@@ -42,24 +56,14 @@ fn render(arch: Arch, entries: &[(Sym, &[u8])], extended: bool, reused: bool, ta
                     local_meta: &local_meta,
                     global_meta: &global_meta,
                     gchunk: 2,
-                    strip: false,
+                    strip,
                     symtab_off: 0,
                     symtab_size: symbol_bytes as u64,
                     strtab_off: symbol_bytes as u64,
                     strtab_size: string_bytes as u64,
                     first_global: second as u32 + 1,
                 },
-                sections: SectionHeaderPlan {
-                    shstrtab_off: end,
-                    shoff: end,
-                    no_shdrs: true,
-                    shstrtab: &[],
-                    name_offsets: &[],
-                    symtab_name: None,
-                    strtab_name: None,
-                    symtab_shndx: indices,
-                    shstrtab_name: 0,
-                },
+                sections,
                 mode: TailMode {
                     compare_reused: reused,
                     hash_id: false,
@@ -72,7 +76,7 @@ fn render(arch: Arch, entries: &[(Sym, &[u8])], extended: bool, reused: bool, ta
             tail,
         )
     })?;
-    Ok(())
+    Ok(geometry)
 }
 
 // Independent ELF field encoding, including the SHN_XINDEX side table.
@@ -252,29 +256,62 @@ fn retained_section_symbols_have_no_name_in_every_encoding_and_reuse_path() {
 }
 
 #[test]
-fn section_plan_borrows_one_name_table_including_extended_indices() {
-    use bald_output_tail::SectionNames;
-    for name in [b"foo", b"bar"] {
-        for indices in [None, Some(2)] {
-            let names = SectionNames {
-                bytes: name.to_vec(),
-                offsets: vec![0],
-                symtab: Some(1),
-                strtab: Some(2),
-                symtab_shndx: indices,
-                shstrtab: 0,
+fn headers_use_their_own_offsets_for_equal_length_name_tables() {
+    use bald_elf_types::{SHN_LORESERVE, SHT_PROGBITS};
+    let threshold = usize::from(SHN_LORESERVE);
+    for (count, strip) in [(2, true), (threshold - 1, false), (threshold, false), (threshold, true)] {
+        let extended = count >= threshold && !strip;
+        let mut order = vec![OutputSectionId::from_u32(1); count];
+        order[0] = OutputSectionId::from_u32(0);
+        // Keep the table length fixed while moving the second name.
+        for (first, second) in [(b"a".as_slice(), b"bcd".as_slice()), (b"abc", b"d")] {
+            let outputs = [
+                section(first, 0, SHT_PROGBITS, 0, 1, 0),
+                section(second, 0, SHT_PROGBITS, 0, 1, 0),
+                section(b"", 0, SHT_PROGBITS, 0, 1, 0),
+            ];
+            order[2..].fill(OutputSectionId::from_u32(2));
+            let mut names = vec![0];
+            names.extend_from_slice(first);
+            names.push(0);
+            let second_offset = names.len() as u32;
+            names.extend_from_slice(second);
+            names.resize(names.len() + count - 1, 0);
+            if !strip {
+                names.extend_from_slice(b".symtab\0.strtab\0");
+                if extended {
+                    names.extend_from_slice(b".symtab_shndx\0");
+                }
+            }
+            let last_offset = names.len() as u32;
+            names.extend_from_slice(b".shstrtab\0");
+            // ELF64 null symbol, empty string and optional aligned SHNDX word.
+            let start = if strip {
+                0
+            } else if extended {
+                32
+            } else {
+                25
             };
-            let plan = names.headers(11, 3, false);
-            assert_eq!(plan.shstrtab, name);
-            assert!(std::ptr::eq(plan.shstrtab, names.bytes.as_slice()));
-            assert!(std::ptr::eq(plan.name_offsets, names.offsets.as_slice()));
-            assert_eq!(plan.symtab_shndx.map(|table| table.name), indices);
-            assert_eq!(plan.shstrtab_off, if indices.is_some() { 24 } else { 11 });
-            assert_eq!(plan.shoff, if indices.is_some() { 32 } else { 16 });
+            let shoff = (start + names.len()).next_multiple_of(8);
+            let headers = count + if strip { 2 } else { 4 } + usize::from(extended);
+            let mut tail = vec![0xa5; shoff + headers * 64];
+            let geometry =
+                render_tables(Arch::X86_64, &[], (&outputs, &order), (strip, false), false, &mut tail).unwrap();
+            assert_eq!(geometry, (shoff, extended));
+            assert_eq!(&tail[start..start + names.len()], names);
+            let header = |index: usize| &tail[shoff + index * 64..shoff + (index + 1) * 64];
+            for (index, offset) in [(1, 1u32), (2, second_offset)] {
+                let mut expected = [0; 64];
+                expected[..4].copy_from_slice(&offset.to_le_bytes());
+                expected[4..8].copy_from_slice(&SHT_PROGBITS.to_le_bytes());
+                expected[48] = 1;
+                assert_eq!(header(index), expected);
+            }
+            assert_eq!(&header(headers - 1)[..4], &last_offset.to_le_bytes());
+            if extended {
+                assert_eq!(&header(headers - 2)[4..8], &bald_elf_types::SHT_SYMTAB_SHNDX.to_le_bytes());
+            }
         }
     }
-    let stripped = bald_output_tail::section_names(&[], &[], false);
-    let plan = stripped.headers(0, 0, true);
-    assert_eq!(plan.shoff, 0);
-    assert!(plan.symtab_name.is_none() && plan.strtab_name.is_none() && plan.symtab_shndx.is_none());
 }

@@ -2905,7 +2905,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-control"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "anyhow",
  "bald-elf-types",
@@ -2953,6 +2953,7 @@ version = "10.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-types",
+ "bald-input-storage",
  "bald-input-types",
  "bald-layout-merge-types",
  "bald-par",
@@ -2964,7 +2965,10 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-records"
-version = "2.0.0"
+version = "3.0.0"
+dependencies = [
+ "bald-layout-merge-types",
+]
 
 [[package]]
 name = "bald-layout-script-empty"
@@ -3069,6 +3073,7 @@ dependencies = [
  "bald-got-types",
  "bald-id",
  "bald-input-types",
+ "bald-layout-control",
  "bald-layout-dynamic-inputs",
  "bald-layout-merge-types",
  "bald-layout-placement",

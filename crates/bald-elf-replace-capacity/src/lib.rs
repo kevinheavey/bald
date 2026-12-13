@@ -45,11 +45,12 @@ pub fn check(
     let state = match state {
         Some(state) => state,
         None => {
-            initial = bald_elf_replace_first::first(image, [0; 16], image.elf.data.len() as u64, Default::default());
+            initial = bald_elf_replace_first::first(image, [0; 16], image.elf.data.len() as u64, Default::default())
+                .ok_or("the patch segments exceed the address space")?;
             &initial
         }
     };
-    let room = state.data.capacity.saturating_sub(state.data.used);
+    let room = state.data.capacity() - state.data.used();
     let mut required = 0u64;
     for input in &changes.files {
         // Archive membership and pinning need the full proof. A loose object

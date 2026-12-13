@@ -45,14 +45,19 @@ fn property_records_encode_payload_width_byte_order_and_padding() {
 
 #[test]
 fn veneer_section_distinguishes_zero_last_and_absent() {
+    assert_eq!(size_of::<bald_layout_records::Veneer>(), 24);
     let inferred = bald_layout_records::Veneer::new(8, 16);
     assert_eq!(inferred.section(), None);
-    assert_eq!(inferred.in_section(0).section(), Some(0));
-    assert_eq!(inferred.in_section(u32::MAX as usize - 1).section(), Some(u32::MAX - 1));
+    for id in [0, u32::MAX - 1].map(bald_layout_merge_types::OutputSectionId::from_u32) {
+        assert_eq!(inferred.in_section(id).section(), Some(id));
+    }
 }
 
 #[test]
 #[should_panic(expected = "veneer section index")]
 fn explicit_section_cannot_alias_the_absent_marker() {
-    bald_layout_records::Veneer::new(8, 16).in_section(u32::MAX as usize).section().unwrap();
+    bald_layout_records::Veneer::new(8, 16)
+        .in_section(bald_layout_merge_types::OutputSectionId::from_u32(u32::MAX))
+        .section()
+        .unwrap();
 }

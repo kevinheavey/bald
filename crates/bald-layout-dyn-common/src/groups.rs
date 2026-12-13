@@ -20,7 +20,7 @@ pub enum Event {
 pub fn walk(
     files: &[FileRef<'_>],
     dsos: &[SharedObject<'_>],
-    positions: (&[usize], &[usize]),
+    ranks: bald_layout_dyn_demand::ranks::InputRanks<'_>,
     positional: bool,
     rescan: impl Fn(u32) -> bool,
     mut visit: impl FnMut(Event) -> (usize, usize),
@@ -32,12 +32,11 @@ pub fn walk(
         }
         return;
     }
-    let (file_positions, dso_positions) = positions;
     let mut ends = FxHashMap::<u32, usize>::default();
-    for (file, &position) in files.iter().zip(file_positions) {
+    for (file, &position) in files.iter().zip(ranks.files.0) {
         ends.entry(file.origin.rank()).and_modify(|end| *end = (*end).max(position)).or_insert(position);
     }
-    for (dso, &position) in dsos.iter().zip(dso_positions) {
+    for (dso, &position) in dsos.iter().zip(ranks.dsos.0) {
         ends.entry(dso.rank).and_modify(|end| *end = (*end).max(position)).or_insert(position);
     }
     let mut first = 0;

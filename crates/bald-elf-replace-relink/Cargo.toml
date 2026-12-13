@@ -53,6 +53,7 @@ bald-elf-replace-ctf.workspace = true
 bald-elf-replace-plan.workspace = true
 bald-elf-replace-reach.workspace = true
 bald-elf-replace-resolve-kept.workspace = true
+bald-elf-replace-spans.workspace = true
 bald-elf-replace-state.workspace = true
 bald-elf-types.workspace = true
 bald-elf-replace-folds.workspace = true

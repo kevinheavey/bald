@@ -45,7 +45,7 @@ pub fn bind(
     files: &[FileRef<'_>],
     input: &super::CommonInputs<'_>,
 ) -> anyhow::Result<()> {
-    let (file_positions, dso_positions, arrivals) = (input.file_positions, input.dso_positions, None);
+    let (ranks, arrivals) = (input.ranks, None);
     let original: FxHashMap<&[u8], &CommonProvider> =
         input.common_bindings.iter().map(|fact| (fact.name.as_slice(), &fact.provider)).collect();
     let mut candidates = Vec::new();
@@ -62,7 +62,7 @@ pub fn bind(
             .enumerate()
             .filter(|(_, dso)| dso.defs.contains_key(global.name()))
             .map(|(provider, _)| {
-                (position(dso_positions.get(provider).copied().unwrap_or(0), arrivals), 0, Event::Provider(provider))
+                (position(ranks.dsos.0.get(provider).copied().unwrap_or(0), arrivals), 0, Event::Provider(provider))
             })
             .collect();
         if !events.is_empty() {
@@ -77,7 +77,7 @@ pub fn bind(
     // Only COMMON/weak declarations of collision candidates need replay.
     // Walk each file once, rather than rescanning all symbols per COMMON.
     for (file_index, file) in files.iter().enumerate() {
-        let at = position(file_positions.get(file_index).copied().unwrap_or(file_index), arrivals);
+        let at = position(ranks.files.0.get(file_index).copied().unwrap_or(file_index), arrivals);
         for (local, &global) in resolution.file_globals[file_index].iter().enumerate() {
             let symbol_index = file.first_global + local;
             let symbol = &file.symbols[symbol_index];
@@ -129,7 +129,7 @@ pub fn bind(
                     undefined_glob: &[],
                     undefined: &[],
                     gc_sections: false,
-                    order: InputOrder { positional: true, file_positions, dso_positions },
+                    order: InputOrder { positional: true, ranks },
                     unresolved: UnresolvedPolicy {
                         undef_action: bald_args_elf::UndefAction::Fail,
                         shared: true,

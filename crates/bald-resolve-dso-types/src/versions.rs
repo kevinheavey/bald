@@ -9,7 +9,7 @@ pub(super) fn filter(
     resolution: &mut Resolution<'_>,
     files: &[FileRef<'_>],
     (dsos, needed): (&[SharedObject<'_>], &[SharedObject<'_>]),
-    (file_positions, dso_positions, arrivals): (&[usize], &[usize], Option<&[u32]>),
+    (ranks, arrivals): (bald_layout_dyn_demand::ranks::InputRanks<'_>, Option<&[u32]>),
     script: &VersionScript,
 ) {
     let mut slot = 0;
@@ -34,8 +34,8 @@ pub(super) fn filter(
             {
                 continue;
             }
-            let before = super::position(file_positions.get(file).copied().unwrap_or(file), arrivals);
-            let after = super::position(dso_positions.get(library).copied().unwrap_or(usize::MAX), arrivals);
+            let before = super::position(ranks.files.0.get(file).copied().unwrap_or(file), arrivals);
+            let after = super::position(ranks.dsos.0.get(library).copied().unwrap_or(usize::MAX), arrivals);
             if before >= after {
                 continue;
             }

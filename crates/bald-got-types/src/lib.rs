@@ -200,6 +200,15 @@ fn missing_got_entry() -> anyhow::Error {
     .into_anyhow()
 }
 
+/// Narrowest m68k GOT field that must reach an entry, ordered by width.
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum M68kWidth {
+    Byte,
+    Word,
+    Long,
+}
+
 impl GotTable {
     pub fn new(arch: Arch) -> GotTable {
         GotTable { word: arch.word_size(), ..Default::default() }
@@ -227,30 +236,21 @@ impl GotTable {
     }
     /// m68k's narrow references must reach their slot even beside wide code.
     /// Three stable buckets preserve encounter order within each field width.
+    ///
+    /// ```compile_fail,E0308
+    /// fn invalid(table: &mut bald_got_types::GotTable) {
+    ///     table.arrange_m68k(|_| 3);
+    /// }
+    /// ```
     #[cold]
     #[expect(clippy::wildcard_enum_match_arm, reason = "only the two indexed GOT namespaces bypass hashing")]
-    pub fn arrange_m68k(&mut self, width: impl Fn(GotEntry) -> u8) {
-        #[derive(Clone, Copy, PartialEq, Eq)]
-        enum Width {
-            Byte,
-            Word,
-            Long,
-        }
+    pub fn arrange_m68k(&mut self, width: impl Fn(GotEntry) -> M68kWidth) {
         assert!(self.word == 4 && self.addends.is_none() && self.authenticated.is_none());
         let Some(&(_, mut next)) = self.entries.first() else { return };
-        // Validate every answer before mutating either offset directory.
-        let widths: Vec<_> = self
-            .entries
-            .iter()
-            .map(|(entry, _)| match width(*entry) {
-                1 => Width::Byte,
-                2 => Width::Word,
-                4 => Width::Long,
-                other => panic!("invalid m68k GOT width {other}"),
-            })
-            .collect();
+        // Call the classifier once per entry before mutating either offset directory.
+        let widths: Vec<_> = self.entries.iter().map(|(entry, _)| width(*entry)).collect();
         let mut ordered = Vec::with_capacity(self.entries.len());
-        for bucket in [Width::Byte, Width::Word, Width::Long] {
+        for bucket in [M68kWidth::Byte, M68kWidth::Word, M68kWidth::Long] {
             for (&(entry, _), &width) in self.entries.iter().zip(&widths) {
                 if width != bucket {
                     continue;

@@ -92,7 +92,7 @@ pub(super) fn symbols<'link>(
             let target = if ppc32 { veneer.target } else { bald_elf_ppc64::thunk_parts(veneer.target).0 };
             let fallback = format!("0x{target:x}");
             let name = targets.get(&target).and_then(|n| *n).unwrap_or(fallback.as_bytes());
-            let section = if let Some(index) = veneer.section().map(|s| s as usize).filter(|&s| s < indices.len()) {
+            let section = if let Some(index) = veneer.section().map(|s| s.index()).filter(|&s| s < indices.len()) {
                 index
             } else if let Some(i) =
                 layout.sections.outsecs.iter().position(|s| (s.addr..s.addr + s.size).contains(&veneer.address))

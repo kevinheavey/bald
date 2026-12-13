@@ -8,6 +8,7 @@
 use bald_args_elf::{Bsymbolic, LinkArgs, OutputKind};
 use bald_elf_types::{Arch, SHT_X86_64_UNWIND};
 use bald_input_types::FileRef;
+use bald_layout_control::Incremental;
 
 /// The names the link itself refers to: the entry, the initializers and
 /// finalizers, `-u` names and `--defsym` aliases' targets.
@@ -51,21 +52,13 @@ pub fn refusal(args: &LinkArgs<'_, '_>) -> Option<&'static str> {
     None
 }
 
-/// How a full link reserves space for updates to its output.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Incremental {
-    Off,
-    Replace,
-    Slots,
-}
-
 /// Whether an `--incremental` link of `files` for `arch` gives each
 /// `.text` section a slot: where its edits cannot be re-placed. A patch
 /// re-places only in an image with unwind tables, which no input without
 /// an `.eh_frame` makes. Slots double the code of a debug build, and edits
 /// to one were never seen to patch.
 pub fn slots(args: &LinkArgs<'_, '_>, arch: Arch, files: &[FileRef<'_>]) -> bool {
-    incremental(args, arch, files) == Incremental::Slots
+    incremental(args, arch, files).uses_slots()
 }
 
 pub fn incremental(args: &LinkArgs<'_, '_>, arch: Arch, files: &[FileRef<'_>]) -> Incremental {

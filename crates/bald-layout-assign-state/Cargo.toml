@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-layout-control.workspace = true
 bald-script-type-choices.workspace = true
 bald-script-expr.workspace = true
 bald-layout-placement.workspace = true

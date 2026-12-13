@@ -2,6 +2,7 @@ use bald_dso_selection_policy::order::InputOrder;
 use bald_dynamic::SharedObject;
 use bald_input_storage::{ArenaAlloc, LinkStorage};
 use bald_input_types::DsoId;
+use bald_layout_dyn_demand::ranks::{DsoRanks, FileRanks, InputRanks};
 use bald_layout_dyn_select::{ImportFlags, SelectionOptions, UnresolvedPolicy, selection::select_needed};
 use bald_resolve_types::{
     Definition, DynamicSource, IR_COMMON_PROVIDER, NSHARDS, PositionalHistory, Resolution, Shard, StrongReference,
@@ -63,7 +64,10 @@ fn settled_ir_common_keeps_its_strong_provider_without_retaining_an_earlier_weak
                     undefined_glob: &[],
                     undefined: &[],
                     gc_sections: false,
-                    order: InputOrder { positional: true, file_positions: &[], dso_positions: &[1, 2] },
+                    order: InputOrder {
+                        positional: true,
+                        ranks: InputRanks { files: FileRanks(&[]), dsos: DsoRanks(&[1, 2]) },
+                    },
                     unresolved: UnresolvedPolicy {
                         shared: true,
                         no_undefined: false,
@@ -154,8 +158,7 @@ fn original_ir_common_provider_survives_undefined_codegen_and_both_selection_ord
                 &[],
                 &bald_resolve_dso_commons::CommonInputs {
                     common_bindings: &native.common_bindings,
-                    file_positions: &[],
-                    dso_positions: &[1, 2],
+                    ranks: InputRanks { files: FileRanks(&[]), dsos: DsoRanks(&[1, 2]) },
                     discarded: &[],
                 },
                 false,
@@ -177,7 +180,10 @@ fn original_ir_common_provider_survives_undefined_codegen_and_both_selection_ord
                     undefined_glob: &[],
                     undefined: &[],
                     gc_sections: false,
-                    order: InputOrder { positional, file_positions: &[], dso_positions: &[1, 2] },
+                    order: InputOrder {
+                        positional,
+                        ranks: InputRanks { files: FileRanks(&[]), dsos: DsoRanks(&[1, 2]) },
+                    },
                     unresolved: UnresolvedPolicy {
                         shared: true,
                         no_undefined: false,
@@ -229,8 +235,7 @@ fn original_dynamic_common_binding_cannot_restore_a_late_local_import() {
                     &[],
                     &bald_resolve_dso_commons::CommonInputs {
                         common_bindings: &bindings,
-                        file_positions: &[],
-                        dso_positions: &[provider_at],
+                        ranks: InputRanks { files: FileRanks(&[]), dsos: DsoRanks(&[provider_at]) },
                         discarded: &[],
                     },
                     false,

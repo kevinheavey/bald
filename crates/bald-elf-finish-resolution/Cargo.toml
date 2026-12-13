@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-layout-dyn-demand.workspace = true
 bald-dso-selection-policy.workspace = true
 bald-resolve-dso-types.workspace = true
 bald-elf-lto-diagnostics.workspace = true

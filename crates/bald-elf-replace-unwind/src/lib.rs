@@ -60,8 +60,8 @@ pub fn rewrite(
 ) -> Result<(u64, u64), String> {
     // The full link's own records and table, where it left room after
     // them, are as good as ones a patch moved.
-    let here = image.elf.find(b".eh_frame").is_some_and(|i| image.elf.sections[i].addr == state.eh_frame.vaddr);
-    let table = span(image.elf.data, state.eh_frame_hdr.offset, state.eh_frame_hdr.used);
+    let here = image.elf.find(b".eh_frame").is_some_and(|i| image.elf.sections[i].addr == state.eh_frame.vaddr());
+    let table = span(image.elf.data, state.eh_frame_hdr.offset(), state.eh_frame_hdr.used());
     let Some(table) = table.filter(|table| (!first || here) && table.starts_with(&TABLE)) else {
         return rebuild(par, image, state, first, objects, plan, writes);
     };
@@ -74,7 +74,7 @@ pub fn rewrite(
     let sizes = update(image, state, objects, plan, table, writes)?;
     if let Some(whole) = whole {
         let (all, rebuilt, other) = whole?;
-        let regions = [(state.eh_frame.offset, sizes.0), (state.eh_frame_hdr.offset, sizes.1)];
+        let regions = [(state.eh_frame.offset(), sizes.0), (state.eh_frame_hdr.offset(), sizes.1)];
         let regions = regions.into_iter().chain(original(image).map(|section| (section.offset, section.size)));
         for (offset, size) in regions {
             let written = |puts: &[(u64, Vec<u8>)]| {
@@ -94,8 +94,8 @@ pub fn rewrite(
             assert!(written(&writes.bytes[made..]) == written(&other.bytes), "unwind records at {offset:#x} differ");
         }
         assert_eq!(
-            (all, rebuilt.eh_frame.used, rebuilt.eh_frame_hdr.used),
-            (sizes, state.eh_frame.used, state.eh_frame_hdr.used)
+            (all, rebuilt.eh_frame.used(), rebuilt.eh_frame_hdr.used()),
+            (sizes, state.eh_frame.used(), state.eh_frame_hdr.used())
         );
     }
     Ok(sizes)
@@ -153,11 +153,12 @@ fn rebuild(
     // The records as they are, moved where they can grow on a first patch.
     let mut records = if first {
         let (section, frames) = own.as_ref().ok_or("the image has no .eh_frame")?;
-        let mut moved = moved(frames, section.addr, state.eh_frame.vaddr).ok_or("the image's .eh_frame cannot move")?;
+        let mut moved =
+            moved(frames, section.addr, state.eh_frame.vaddr()).ok_or("the image's .eh_frame cannot move")?;
         moved.truncate(frames.end());
         moved
     } else {
-        let records = span(image.elf.data, state.eh_frame.offset, state.eh_frame.used);
+        let records = span(image.elf.data, state.eh_frame.offset(), state.eh_frame.used());
         records.ok_or("the moved .eh_frame is gone")?.to_vec()
     };
     // Movement adjusts fields without changing record positions. Consume the
@@ -167,33 +168,28 @@ fn rebuild(
         None => parse(&records)?.into_fdes(),
     };
     for fde in &fdes {
-        let begin = initial_location(&records, fde, state.eh_frame.vaddr).ok_or("an FDE is malformed")?;
+        let begin = initial_location(&records, fde, state.eh_frame.vaddr()).ok_or("an FDE is malformed")?;
         if old_code(begin) {
             empty(&mut records, fde).ok_or("an FDE is malformed")?;
         }
     }
     for laid in &plan.objects {
         if let Some(selected) = &laid.eh {
-            let base = state.eh_frame.vaddr.checked_add(records.len() as u64).ok_or("the FDE address overflows")?;
+            let base = state.eh_frame.vaddr().checked_add(records.len() as u64).ok_or("the FDE address overflows")?;
             records.extend_from_slice(&relocated(image, laid, selected, base)?);
         }
     }
     let used = records.len() as u64;
     records.extend_from_slice(&[0; 4]);
-    if records.len() as u64 > state.eh_frame.capacity {
-        return Err("the moved .eh_frame is full".into());
-    }
+    let moved = state.eh_frame.with_trailer(used, 4).ok_or("the moved .eh_frame is full")?;
     let frames = parse(&records)?;
-    let header = header(par, &frames, state.eh_frame.vaddr, state.eh_frame_hdr.vaddr)
+    let header = header(par, &frames, state.eh_frame.vaddr(), state.eh_frame_hdr.vaddr())
         .ok_or("the .eh_frame_hdr table cannot be built")?;
-    if header.len() as u64 > state.eh_frame_hdr.capacity {
-        return Err("the moved .eh_frame_hdr is full".into());
-    }
-    state.eh_frame.used = used;
-    state.eh_frame_hdr.used = header.len() as u64;
+    state.eh_frame_hdr = state.eh_frame_hdr.with_used(header.len() as u64).ok_or("the moved .eh_frame_hdr is full")?;
+    state.eh_frame = moved;
     let sizes = (records.len() as u64, header.len() as u64);
-    writes.put(state.eh_frame.offset, records);
-    writes.put(state.eh_frame_hdr.offset, header);
+    writes.put(state.eh_frame.offset(), records);
+    writes.put(state.eh_frame_hdr.offset(), header);
     Ok(sizes)
 }
 
@@ -208,8 +204,8 @@ fn update(
     writes: &mut Writes,
 ) -> Result<(u64, u64), String> {
     let malformed = || "the moved .eh_frame_hdr is malformed".to_owned();
-    let (frame, at) = (state.eh_frame, state.eh_frame_hdr.vaddr);
-    let records = span(image.elf.data, frame.offset, frame.used).ok_or("the moved .eh_frame is gone")?;
+    let (frame, at) = (state.eh_frame, state.eh_frame_hdr.vaddr());
+    let records = span(image.elf.data, frame.offset(), frame.used()).ok_or("the moved .eh_frame is gone")?;
     let (entries, rest) = table.get(12..).ok_or_else(malformed)?.as_chunks::<8>();
     if !rest.is_empty() || table[8..12] != (entries.len() as u32).to_le_bytes() {
         return Err(malformed());
@@ -220,7 +216,7 @@ fn update(
     let original = original(image);
     for &(start, size, _) in objects.iter().flat_map(|(_, old)| old.replaced()).filter(|range| range.2) {
         for (index, record) in retired_rows(entries, at, start, size) {
-            let within = usize::try_from(record.wrapping_sub(frame.vaddr)).map_err(|_| malformed())?;
+            let within = usize::try_from(record.wrapping_sub(frame.vaddr())).map_err(|_| malformed())?;
             let fde = fde_at(records, within).ok_or("an FDE is malformed")?;
             // A record with its address range emptied, as `bytes` have it.
             let emptied = |bytes: &[u8]| {
@@ -236,7 +232,7 @@ fn update(
             if let Some((section, bytes)) = copy.filter(|(_, bytes)| same(bytes)) {
                 writes.put(section.offset + fde.start as u64, emptied(bytes).ok_or("an original FDE is malformed")?);
             }
-            writes.put(frame.offset + fde.start as u64, emptied(records).ok_or("an FDE is malformed")?);
+            writes.put(frame.offset() + fde.start as u64, emptied(records).ok_or("an FDE is malformed")?);
             gone.push(index);
         }
     }
@@ -246,37 +242,28 @@ fn update(
     let (mut tail, mut added) = (Vec::new(), Vec::new());
     for laid in &plan.objects {
         if let Some(selected) = &laid.eh {
-            let base = frame
-                .vaddr
-                .checked_add(frame.used)
-                .and_then(|at| at.checked_add(tail.len() as u64))
-                .ok_or_else(malformed)?;
+            let base = (frame.vaddr() + frame.used()).checked_add(tail.len() as u64).ok_or_else(malformed)?;
             let bytes = relocated(image, laid, selected, base)?;
             append_header_entries(&parse(&bytes)?, base, &mut added).ok_or("an FDE is malformed")?;
             tail.extend_from_slice(&bytes);
         }
     }
-    let used = frame.used + tail.len() as u64;
+    let used = frame.used().checked_add(tail.len() as u64).ok_or("the moved .eh_frame is full")?;
+    let moved = frame.with_trailer(used, 4).ok_or("the moved .eh_frame is full")?;
     tail.extend_from_slice(&[0; 4]);
-    if used + 4 > frame.capacity {
-        return Err("the moved .eh_frame is full".into());
-    }
     added.sort_unstable();
     let count = entries.len() - gone.len() + added.len();
     let mut built = Vec::with_capacity(12 + count * 8);
     merge_table(&table[..8], entries, &gone, &added, at, |bytes| built.extend_from_slice(bytes))
         .ok_or_else(malformed)?;
-    if built.len() as u64 > state.eh_frame_hdr.capacity {
-        return Err("the moved .eh_frame_hdr is full".into());
-    }
+    state.eh_frame_hdr = state.eh_frame_hdr.with_used(built.len() as u64).ok_or("the moved .eh_frame_hdr is full")?;
     let sizes = (used + 4, built.len() as u64);
-    writes.put(frame.offset + frame.used, tail);
-    state.eh_frame.used = used;
-    state.eh_frame_hdr.used = built.len() as u64;
+    writes.put(frame.offset() + frame.used(), tail);
+    state.eh_frame = moved;
     // Written from the first entry that differs.
     let same = built.iter().zip(table).skip(12).take_while(|(new, old)| new == old).count() / 8 * 8;
-    writes.put(state.eh_frame_hdr.offset, built[..12].to_vec());
-    writes.put(state.eh_frame_hdr.offset + 12 + same as u64, built[12 + same..].to_vec());
+    writes.put(state.eh_frame_hdr.offset(), built[..12].to_vec());
+    writes.put(state.eh_frame_hdr.offset() + 12 + same as u64, built[12 + same..].to_vec());
     Ok(sizes)
 }
 

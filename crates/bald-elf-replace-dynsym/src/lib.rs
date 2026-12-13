@@ -328,24 +328,24 @@ pub fn rewrite(
     let table_bytes = shape.map(|shape| shape.build(&hashes)).unwrap_or_default();
     let strings = names.len() as u64 + appended.len() as u64;
     let sizes = [dynsym.len() as u64, strings, table_bytes.len() as u64, versions.len() as u64, required.len() as u64];
-    arena::reserve(state, sizes)?;
+    let areas = arena::reserve(state, sizes)?;
     relocations(image, table, &index, writes)?;
     // The names the image has are in the file: they move once.
-    let strings_at = state.dynamic[1];
-    if strings_at.used == 0 {
+    let strings_at = areas[1];
+    if state.dynamic[1].used() == 0 {
         writes.copy(
             bald_elf_replace_elf::OriginalOffset(image.elf.sections[names_at].offset),
-            bald_elf_replace_elf::OutputOffset(strings_at.offset),
+            bald_elf_replace_elf::OutputOffset(strings_at.offset()),
             names.len() as u64,
         );
-    } else if image.elf.sections[names_at].offset != strings_at.offset {
+    } else if image.elf.sections[names_at].offset != strings_at.offset() {
         return Err("the moved .dynstr is not where the last patch left it".into());
     }
-    writes.put(strings_at.offset + names.len() as u64, appended);
-    writes.put(state.dynamic[0].offset, dynsym);
-    writes.put(state.dynamic[2].offset, table_bytes);
-    writes.put(state.dynamic[3].offset, versions);
-    writes.put(state.dynamic[4].offset, required);
+    writes.put(strings_at.offset() + names.len() as u64, appended);
+    writes.put(areas[0].offset(), dynsym);
+    writes.put(areas[2].offset(), table_bytes);
+    writes.put(areas[3].offset(), versions);
+    writes.put(areas[4].offset(), required);
     let dynamic = image.dynamic.as_ref().ok_or("the image has no .dynamic")?;
     let mut set = |tag: i64, value: u64, required: bool| -> Result<(), String> {
         match dynamic.get(tag as u64) {
@@ -355,22 +355,20 @@ pub fn rewrite(
         }
         Ok(())
     };
-    set(DT_SYMTAB, state.dynamic[0].vaddr, true)?;
-    set(DT_STRTAB, state.dynamic[1].vaddr, true)?;
+    set(DT_SYMTAB, areas[0].vaddr(), true)?;
+    set(DT_STRTAB, areas[1].vaddr(), true)?;
     set(DT_STRSZ, strings, true)?;
-    set(DT_GNU_HASH, state.dynamic[2].vaddr, sizes[2] != 0)?;
-    set(DT_VERSYM, state.dynamic[3].vaddr, sizes[3] != 0)?;
+    set(DT_GNU_HASH, areas[2].vaddr(), sizes[2] != 0)?;
+    set(DT_VERSYM, areas[3].vaddr(), sizes[3] != 0)?;
     if sizes[4] != 0 {
-        set(bald_elf_types::DT_VERNEED, state.dynamic[4].vaddr, true)?;
+        set(bald_elf_types::DT_VERNEED, areas[4].vaddr(), true)?;
         set(bald_elf_types::DT_VERNEEDNUM, u64::from(versioned), true)?;
     }
     let mut sections = Vec::with_capacity(NAMES.len());
-    for (n, size) in sizes.into_iter().enumerate().filter(|&(n, size)| n != 4 || size != 0) {
-        state.dynamic[n].used = size;
-        if size != 0 {
-            sections.push((NAMES[n], (state.dynamic[n].vaddr, state.dynamic[n].offset, size)));
-        }
+    for (n, size) in sizes.into_iter().enumerate().filter(|&(_, size)| size != 0) {
+        sections.push((NAMES[n], (areas[n].vaddr(), areas[n].offset(), size)));
     }
+    state.dynamic = areas;
     let versioned = (sizes[4] != 0).then_some(versioned);
     Ok(Some(Rebuilt { sections, index, removed, versioned, unimported: gone }))
 }

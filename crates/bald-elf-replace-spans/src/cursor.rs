@@ -1,3 +1,56 @@
+/// An address and file reservation with representable ends and a used prefix.
+///
+/// ```compile_fail,E0616
+/// use bald_elf_replace_spans::cursor::Area;
+/// let mut area = Area::default();
+/// area.used = 1;
+/// ```
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Area {
+    vaddr: u64,
+    offset: u64,
+    used: u64,
+    capacity: u64,
+}
+
+impl Area {
+    #[inline]
+    pub const fn new(vaddr: u64, offset: u64, used: u64, capacity: u64) -> Option<Self> {
+        if used > capacity || vaddr.checked_add(capacity).is_none() || offset.checked_add(capacity).is_none() {
+            return None;
+        }
+        Some(Self { vaddr, offset, used, capacity })
+    }
+    pub const fn vaddr(self) -> u64 {
+        self.vaddr
+    }
+    pub const fn offset(self) -> u64 {
+        self.offset
+    }
+    pub const fn used(self) -> u64 {
+        self.used
+    }
+    pub const fn capacity(self) -> u64 {
+        self.capacity
+    }
+    pub const fn end(self) -> u64 {
+        self.vaddr + self.capacity
+    }
+    #[inline]
+    pub fn with_used(self, used: u64) -> Option<Self> {
+        (used <= self.capacity).then_some(Self { used, ..self })
+    }
+    /// Reserve a trailer that is emitted but replaced by the next append.
+    #[inline]
+    pub fn with_trailer(self, used: u64, trailer: u64) -> Option<Self> {
+        (used.checked_add(trailer)? <= self.capacity).then_some(Self { used, ..self })
+    }
+    #[inline]
+    pub fn cursor(self) -> Cursor {
+        Cursor { next: self.vaddr + self.used, end: self.end() }
+    }
+}
+
 /// The unused part of a patch segment, with a representable exclusive end.
 #[derive(Clone, Copy, Debug)]
 pub struct Cursor {

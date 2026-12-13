@@ -175,8 +175,7 @@ fn thunks(layout: MapLayout<'_, '_>) -> Vec<(OutputSectionId, u64, u64)> {
         .veneers
         .iter()
         .filter_map(|veneer| {
-            let section =
-                veneer.section().map(OutputSectionId::from_u32).or_else(|| address_output(layout, veneer.address))?;
+            let section = veneer.section().or_else(|| address_output(layout, veneer.address))?;
             Some((section, veneer.address, shape.veneer_len(veneer)))
         })
         .collect()

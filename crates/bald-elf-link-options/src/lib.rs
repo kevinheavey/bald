@@ -18,8 +18,7 @@ pub struct LinkOptionsInputs<'a> {
     pub files: &'a [FileRef<'a>],
     pub dsos: &'a [SharedObject<'a>],
     pub needed: &'a bald_layout_dyn_common::needed::NeededLibraries<'a>,
-    pub file_indices: &'a [usize],
-    pub dso_indices: &'a [usize],
+    pub ranks: bald_layout_dyn_demand::ranks::InputRanks<'a>,
     pub excluded_lto_symbols: &'a FxHashSet<Vec<u8>>,
     pub has_lto: bool,
     pub rpath: Option<&'a str>,
@@ -71,8 +70,7 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
         files,
         dsos,
         needed,
-        file_indices,
-        dso_indices,
+        ranks,
         excluded_lto_symbols,
         has_lto,
         rpath,
@@ -405,7 +403,7 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
     } else {
         0
     };
-    let osabi = bald_elf_target_defaults::osabi(args, files, dsos, file_indices, dso_indices);
+    let osabi = bald_elf_target_defaults::osabi(args, files, dsos, ranks);
     let bare = !args.elf.linking.ld_lld
         && args.elf.optimization.arm.bare_metal
         && args.elf.script.script_sections.as_ref().is_none_or(|s| s.insert().is_some());
@@ -537,8 +535,7 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
         gnu_stack: (!args.elf.linking.z_flags.nognustack && gnu_stack.is_none_or(|stack| stack.header()))
             .then(|| args.elf.linking.z_flags.stack_size.unwrap_or(0)),
         shared: args.elf.output_kind.is_shared(),
-        incremental: incremental != bald_elf_replace_admit::Incremental::Off,
-        slots: incremental == bald_elf_replace_admit::Incremental::Slots,
+        incremental,
         relocatable: args.elf.output_kind.is_relocatable(),
         image_base: args
             .common
@@ -645,8 +642,7 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
         android_packed_relocs: args.elf.layout.android_packed_relocs,
         mark_plt: args.elf.layout.mark_plt && (args.elf.linking.ld_lld || matches!(arch, Arch::X86 | Arch::X86_64)),
         hash_style: args.elf.layout.hash_style,
-        file_input_indices: file_indices,
-        dso_input_indices: dso_indices,
+        ranks,
         positional_input_order: !has_lto && !args.elf.linking.ld_lld,
         unresolved: args.elf.linking.unresolved,
         no_undefined: args.elf.linking.no_undefined,

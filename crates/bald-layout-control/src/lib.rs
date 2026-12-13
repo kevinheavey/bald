@@ -1,5 +1,27 @@
 use anyhow::{Result, bail};
 
+/// How a full link reserves space for updates to its output.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Incremental {
+    Off,
+    Replace,
+    Slots,
+}
+
+impl Incremental {
+    /// Reserve room for updates, including in images that can re-place code.
+    #[inline]
+    pub const fn enabled(self) -> bool {
+        !matches!(self, Self::Off)
+    }
+
+    /// Give individual executable `.text` contributions room to grow.
+    #[inline]
+    pub const fn uses_slots(self) -> bool {
+        matches!(self, Self::Slots)
+    }
+}
+
 /// An invalid numeric operand retained until the frontend decides whether to report it.
 #[derive(Debug, PartialEq, Eq)]
 pub struct InvalidSectionAddress(pub Box<str>);
