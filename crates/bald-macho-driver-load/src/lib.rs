@@ -53,6 +53,9 @@ pub fn load<'link>(
     let loader_names: FxHashSet<_> = loader_exports.iter().map(Vec::as_slice).collect();
     let flags = (request.options.objc_load, request.options.arch_errors_fatal);
     let mut loaded = load_resolved_inputs(par, input_context, &paths, target, flags, diagnostics)?;
+    if request.options.why_load {
+        print_forced_loads(&request.common.inputs, &loaded);
+    }
     let mut duplicate_archives = Vec::new();
     if request.options.warn_duplicate_libraries {
         let mut seen = FxHashSet::default();
@@ -481,6 +484,34 @@ fn resolve_input_path(
 enum ArchiveLoad {
     First { whole: bool },
     Repeated,
+}
+
+/// `-why_load` for members loaded without a symbol, before those a symbol
+/// loads, as ld64.lld reports them while reading its command line.
+#[cold]
+fn print_forced_loads(inputs: &[bald_args_common::Input<'_>], loaded: &[LoadedInput<'_>]) {
+    for (input, loaded) in inputs.iter().zip(loaded) {
+        let (objects, bitcode, whole) = match loaded {
+            LoadedInput::WholeArchive(objects) => (objects, &[][..], true),
+            LoadedInput::ObjcArchive(objects, _) => (objects, &[][..], false),
+            LoadedInput::ArchiveBitcode { forced, bitcode, whole, .. } => {
+                (forced, if *whole { &bitcode[..] } else { &[][..] }, *whole)
+            }
+            LoadedInput::Object(_) | LoadedInput::Dylib(..) | LoadedInput::Archive(_) | LoadedInput::Bitcode(..) => {
+                continue;
+            }
+        };
+        let reason = match (whole, input.whole_archive) {
+            (false, _) => "-ObjC",
+            (true, true) => "-force_load",
+            (true, false) => "-all_load",
+        };
+        let names =
+            objects.iter().map(|object| object.name.as_str()).chain(bitcode.iter().map(|(name, ..)| name.as_str()));
+        for name in names {
+            println!("{reason} forced load of {name}");
+        }
+    }
 }
 
 fn load_resolved_inputs<'link>(
