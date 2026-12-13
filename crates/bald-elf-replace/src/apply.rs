@@ -346,7 +346,8 @@ pub fn record(
         names,
         undefined,
         weak_undefined,
-        debug: if present.is_some() { changed.old.debug.clone() } else { debug },
+        // An unchanged object keeps its units, unless the patch described it afresh.
+        debug: if present.is_some() && debug.is_empty() { changed.old.debug.clone() } else { debug },
         present,
         used: Vec::new(),
         spare: (object.symbols.iter().enumerate())

@@ -65,11 +65,18 @@ fn output<'n>(
     Ok(outputs.len() - 1)
 }
 
-/// The debug contributions a patch empties: an unchanged object keeps its
-/// own as they are. (The state records an object's others too, where a
-/// quiet edit of it writes: `bald_elf_replace_again`.)
-fn gone(old: &Old) -> impl Iterator<Item = &(Vec<u8>, u64, u64)> {
-    let all = if old.present.is_some() { &[][..] } else { &old.debug };
+/// Whether a patch describes the object laid out as `laid` afresh: one it
+/// lays out again, and an unchanged object it adds sections to, whose old
+/// units describe those as the full link dropped them (at no address).
+fn described(old: &Old, laid: &bald_elf_replace_plan::Laid) -> bool {
+    old.present.is_none() || laid.live.iter().any(|&live| live)
+}
+
+/// The debug contributions a patch empties: an object it does not describe
+/// afresh keeps its own as they are. (The state records an object's others
+/// too, where a quiet edit of it writes: `bald_elf_replace_again`.)
+fn gone(old: &Old, described: bool) -> impl Iterator<Item = &(Vec<u8>, u64, u64)> {
+    let all = if described { &old.debug[..] } else { &[][..] };
     all.iter().filter(|(name, _, _)| RECORDED.contains(&name.as_slice()))
 }
 
@@ -86,10 +93,11 @@ pub fn rewrite(
     lld: bool,
     dead_reloc: &[(String, u64)],
 ) -> Result<Vec<Contributions>, String> {
+    let afresh: Vec<bool> = objects.iter().zip(&plan.objects).map(|((_, old), laid)| described(old, laid)).collect();
     let mut sections: Vec<Vec<usize>> = Vec::with_capacity(objects.len());
-    for (object, old) in objects {
+    for ((object, _), &afresh) in objects.iter().zip(&afresh) {
         let mut own = Vec::new();
-        for i in (0..object.elf.sections.len()).filter(|_| old.present.is_none()) {
+        for i in (0..object.elf.sections.len()).filter(|_| afresh) {
             let name = object.section_name(i);
             let section = object.elf.sections[i];
             // An allocated one (rustc's `.debug_gdb_scripts`) is laid out
@@ -108,7 +116,7 @@ pub fn rewrite(
         }
         sections.push(own);
     }
-    let emptied = objects.iter().any(|(_, old)| gone(old).next().is_some());
+    let emptied = objects.iter().zip(&afresh).any(|((_, old), &afresh)| gone(old, afresh).next().is_some());
     if !emptied && sections.iter().all(Vec::is_empty) {
         return Ok(vec![Vec::new(); objects.len()]);
     }
@@ -116,8 +124,8 @@ pub fn rewrite(
         return Err("the image's debug index would name old units".into());
     }
     let mut outputs = Vec::new();
-    for (_, old) in objects {
-        for (name, _, _) in gone(old) {
+    for ((_, old), &afresh) in objects.iter().zip(&afresh) {
+        for (name, _, _) in gone(old, afresh) {
             output(&mut outputs, image, state, name)?;
         }
     }
@@ -177,8 +185,8 @@ pub fn rewrite(
     }
     let abbreviations =
         u32::try_from(abbreviations.unwrap_or(0)).map_err(|_| "the emptied units' abbreviations are out of range")?;
-    for (_, old) in objects {
-        for (name, at, size) in gone(old) {
+    for ((_, old), &afresh) in objects.iter().zip(&afresh) {
+        for (name, at, size) in gone(old, afresh) {
             let o = output(&mut outputs, image, state, name)?;
             let (from, length) = outputs[o].from;
             if at + size > length {
@@ -201,7 +209,7 @@ pub fn rewrite(
     let tls = (image.elf.segments.iter()).find(|s| s.kind == PT_TLS).map(|s| s.vaddr);
     let tls = plan.template.map(|template| template.start).or(tls);
     let mut recorded = Vec::with_capacity(objects.len());
-    for (k, (object, _)) in objects.iter().enumerate() {
+    for (k, (object, old)) in objects.iter().enumerate() {
         let laid = &plan.objects[k];
         let resolve = |s: usize| -> Result<Resolved, String> {
             let symbol = (object.symbols.get(s)).ok_or("a debug relocation names no symbol")?;
@@ -209,6 +217,10 @@ pub fn rewrite(
             if symbol.in_section() {
                 if let Some(j) = sections[k].iter().position(|&i| i == section) {
                     return Ok(Resolved::Offset(starts[k][j].1 + symbol.value));
+                }
+                // What an unchanged object has in the image stays where it is.
+                if let Some(&address) = old.present.as_ref().and_then(|present| present.get(&section)) {
+                    return Ok(Resolved::Address(address + symbol.value));
                 }
                 // A section that stays folded is where its twin is, as a
                 // full link describes it, though the patch writes none of it.
