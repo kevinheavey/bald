@@ -150,8 +150,7 @@ mod tests {
             alignment_offset: 0,
             input_section: InputSectionId::from_usize_unchecked(0),
             relocs: Vec::new(),
-            reloc_values: Vec::new(),
-            rewritten: None,
+            extras: None,
         }
     }
 

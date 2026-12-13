@@ -6,7 +6,7 @@ pub fn direct_section(object: &MachoObject<'_>, section: &MachoSection) -> bool 
     section.size >= 1 << 20
         && section.flags == 0
         && section.relocs.is_empty()
-        && section.rewritten.is_none()
+        && section.rewritten().is_none()
         && object.optimization_hints.is_empty()
         && matches!(section.segname.as_str(), "__DATA" | "__DATA_CONST")
         && matches!(section.sectname.as_str(), "__data" | "__const")

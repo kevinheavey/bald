@@ -145,8 +145,7 @@ pub fn convert(
                     .ok_or_else(|| missing("initializer table size overflow"))?;
                 section.align_pow2 = 2;
                 section.alignment_offset = 0;
-                section.rewritten = Some(vec![0; section.size as usize]);
-                section.reloc_values.clear();
+                section.extras_mut().rewritten = Some(vec![0; section.size as usize]);
                 section.relocs = relocations
                     .iter()
                     .enumerate()
@@ -178,7 +177,6 @@ impl Plan {
         for section in &self.sections {
             let sec = &mut objects[section.atom.object().index()].sections[section.atom.section().index()];
             sec.relocs.clear();
-            sec.reloc_values.clear();
         }
     }
     pub fn write(

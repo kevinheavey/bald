@@ -278,5 +278,8 @@ pub fn normalize_arm(relocs: &mut [bald_macho_types::RelocationInfo], name: &str
             }
         }
     }
+    if reloc_values.iter().all(|&v| v == 0) {
+        return Ok(Vec::new());
+    }
     Ok(reloc_values)
 }

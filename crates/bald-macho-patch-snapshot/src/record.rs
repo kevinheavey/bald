@@ -267,7 +267,7 @@ pub fn placed_object_record(object: &MachoObject<'_>, placed: impl Fn(usize) -> 
             return unpatchable;
         };
         let record = &mut sections[home];
-        if atom.rewritten.is_some() || matches!(place, AtomPlacement::Shared(_)) {
+        if atom.rewritten().is_some() || matches!(place, AtomPlacement::Shared(_)) {
             record.patchable = false;
         }
         record.atoms.push(AtomRecord { start: u64::from(atom.offset - section.offset), size: atom.size, output });

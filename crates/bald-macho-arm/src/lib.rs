@@ -59,18 +59,23 @@ pub fn arm_set_branch_disp(word: u32, thumb: bool, blx: bool, disp: i128) -> Opt
     }
 }
 
-// Imported calls use BLX to enter the ARM code directly. A Thumb tail
-// jump must preserve LR, so B.W enters an extra pair of instructions.
-pub const IMPORT_STUB_SIZE: usize = 16 + 8;
-pub const OBJC_STUB_SIZE: usize = 32 + 8;
+pub const IMPORT_STUB_SIZE: usize = 16;
+pub const OBJC_STUB_SIZE: usize = 32;
+pub const THUMB_TAIL_SIZE: usize = 8;
 
-pub fn thumb_tail_entry(stub: &mut [u8]) {
-    let offset = stub.len() - 8;
-    // BX PC switches to ARM at the next word. Its branch sees PC at
-    // offset + 4 + 8, and returns to the start of the stub.
-    stub[offset..offset + 4].copy_from_slice(&[0x78, 0x47, 0x00, 0xbf]);
-    let branch = 0xea00_0000 | ((0u32.wrapping_sub((offset as u32 + 12) / 4)) & 0x00ff_ffff);
-    stub[offset + 4..].copy_from_slice(&branch.to_le_bytes());
+/// B.W, unlike BL, has no interworking equivalent that preserves LR.
+pub fn is_thumb_tail(word: u32) -> bool {
+    word & 0xd000_0000 == 0x9000_0000
+}
+
+/// BX PC switches to ARM at the next word. Its non-linking branch sees
+/// PC at the veneer address + 12 and jumps to the ordinary ARM stub.
+pub fn thumb_tail_entry(address: u64, stub: u64) -> Option<[u8; THUMB_TAIL_SIZE]> {
+    let disp = i128::from(stub) - i128::from(address) - 12;
+    let branch = arm_set_branch_disp(0xea00_0000, false, false, disp)?;
+    let mut bytes = [0x78, 0x47, 0x00, 0xbf, 0, 0, 0, 0];
+    bytes[4..].copy_from_slice(&branch.to_le_bytes());
+    Some(bytes)
 }
 
 /// Switch BL/BLX when a call crosses instruction sets. B.W and B cannot

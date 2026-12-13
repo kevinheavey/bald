@@ -8,7 +8,7 @@ use bald_macho_types::{
 
 use super::{RelocContext, reloc_target, relocation_field, section_in_addr};
 use bald_macho_arm::{
-    IMPORT_STUB_SIZE, OBJC_STUB_SIZE, arm_branch_disp, arm_mov_imm, arm_set_branch_disp, arm_set_mov_imm, branch_opcode,
+    arm_branch_disp, arm_mov_imm, arm_set_branch_disp, arm_set_mov_imm, branch_opcode, is_thumb_tail,
 };
 
 pub fn apply(
@@ -155,13 +155,6 @@ pub fn apply(
                 let thumb = kind != ARM_RELOC_BR24;
                 let old_disp = arm_branch_disp(raw, thumb);
                 let bias = if thumb { 4 } else { 8 };
-                let stub = name.and_then(|n| {
-                    let imports = ctx.imports;
-                    if let Some(&addr) = imports.objc_stub.get(&n) {
-                        return Some((addr, OBJC_STUB_SIZE));
-                    }
-                    imports.weak_stub.get(&n).or_else(|| imports.stub.get(&n)).map(|&addr| (addr, IMPORT_STUB_SIZE))
-                });
                 let was_blx = if thumb { raw & 0xd000_0000 == 0xc000_0000 } else { raw >> 28 == 15 };
                 let old_pc = if thumb && was_blx { (input_p + bias) & !3 } else { input_p + bias };
                 let operand = old_pc + old_disp;
@@ -173,10 +166,16 @@ pub fn apply(
                     let source = input_p as u32;
                     let wrap = if source > limit { source.wrapping_add(limit - 1) & mask } else { 0 };
                     let addend = i64::from((operand as u32).wrapping_sub(wrap) as i32);
-                    if let Some((addr, size)) = stub {
-                        let tail = thumb && raw & 0xd000_0000 == 0x9000_0000;
-                        let entry = if tail { size as i64 - 8 } else { 0 };
-                        (addr as i64 + entry + addend, tail)
+                    let n = ctx.symbol_name(object, id);
+                    let imports = ctx.imports;
+                    if let Some(&addr) = imports.objc_stub.get(&n).or_else(|| imports.stub.get(&n)) {
+                        let tail = thumb && is_thumb_tail(raw);
+                        let entry = if tail {
+                            *imports.thumb_tails.get(&n).context("missing Thumb tail veneer")?
+                        } else {
+                            addr
+                        };
+                        (entry as i64 + addend, tail)
                     } else {
                         (target()? + addend, thumb_symbol(id))
                     }
