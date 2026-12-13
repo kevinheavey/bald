@@ -406,7 +406,6 @@ pub struct Sections {
 /// script.decide_constraints(&[]);
 /// script.edit_commands(Vec::clear);
 /// ```
-///
 /// ```compile_fail,E0596
 /// let script = std::sync::Arc::new(bald_script_sections::Sections::default());
 /// let mut frozen = script.freeze_shared();
@@ -422,6 +421,17 @@ impl<S: std::borrow::Borrow<Sections>> std::ops::Deref for Frozen<S> {
         self.0.borrow()
     }
 }
+impl<S: std::borrow::Borrow<Sections>> Frozen<S> {
+    /// One writable input drops an `ONLY_IF_RO` description. No writable inputs drop an `ONLY_IF_RW`.
+    /// Inputs of a dropped description fall through to later descriptions or become orphans.
+    /// Each input supplies its writability and the result of [`Sections::constrained_matches`].
+    pub fn decide_constraints(&self, met: &[(bool, Vec<u32>)]) {
+        self.decide_in::<false>(met);
+    }
+    pub fn decide_live_constraints(&self, met: &[(bool, Vec<u32>)]) {
+        self.decide_in::<true>(met);
+    }
+}
 impl Frozen {
     pub fn resolve_types<E>(&mut self, eval: impl FnMut(&Expr) -> Result<u32, E>) -> Result<(), E> {
         self.0.resolve_types(eval)
@@ -432,8 +442,7 @@ impl Sections {
     pub fn freeze(self) -> Frozen {
         Frozen(self)
     }
-    /// The ELF driver already shares this allocation between GC and layout.
-    /// Borrow it for resolution without cloning commands or the Arc.
+    /// Borrow the same commands for resolution, GC and layout without cloning the Arc.
     pub fn freeze_shared(self: &std::sync::Arc<Self>) -> Frozen<&Self> {
         Frozen(self)
     }
@@ -475,17 +484,14 @@ impl Sections {
         self.has_output_addresses =
             outputs().any(|os| os.addr.is_some() || os.region.is_some() || os.lma_region.is_some() || os.at.is_some());
     }
-    /// The commands in document order; [`Self::edit_commands`] changes them.
     pub fn commands(&self) -> &bald_script_assignments::commands::Commands<Command> {
         &self.commands
     }
-    /// Edit during argument preparation and rebuild all derived caches.
-    /// Callers maintain INSERT positions. Panics after `decide_constraints`,
-    /// whose input facts cannot be recollected here.
+    /// Edit and rebuild derived caches. Callers maintain INSERT positions.
+    /// A recovered Arc owner still cannot edit after decisions, whose inputs are no longer available.
     pub fn edit_commands<R>(&mut self, edit: impl FnOnce(&mut Vec<Command>) -> R) -> R {
         assert!(self.dropped.get().is_none(), "cannot change script commands after deciding constraints");
-        // A caller that catches an unwind must never see command indices
-        // from before the edit, even if the edit only partially completed.
+        // A caught unwind must not expose indices from before a partial edit.
         struct Rebuild<'a>(&'a mut Sections);
         impl Drop for Rebuild<'_> {
             fn drop(&mut self) {
@@ -643,10 +649,8 @@ impl Sections {
             Command::Assign(_) | Command::Assert(..) => None,
         }
     }
-    /// The `ONLY_IF_RO`/`ONLY_IF_RW` descriptions an input section meets,
-    /// in document order, before the description that claims it whatever
-    /// its flags; None for a section that meets none. Feed every input's
-    /// answer to [`Self::decide_constraints`].
+    /// Matching `ONLY_IF_RO`/`ONLY_IF_RW` descriptions before an unconditional claim, in order.
+    /// Feed each matching input's indices to [`Frozen::decide_constraints`].
     pub fn constrained_matches<'f>(&self, file: impl Into<Source<'f>>, section: &[u8], flags: u64) -> Option<Vec<u32>> {
         let file = file.into();
         if !self.constrained
@@ -675,16 +679,11 @@ impl Sections {
         }
         (!met.is_empty()).then_some(met)
     }
-    /// Keep or drop each `ONLY_IF_RO`/`ONLY_IF_RW` description as ld does,
-    /// for the description as a whole: one writable input among those it
-    /// would take drops an `ONLY_IF_RO`, and none drops an `ONLY_IF_RW`.
-    /// A dropped description's inputs fall to the descriptions after it,
-    /// or become orphans. `met` holds, for each input section that meets a
-    /// constrained description, whether it is writable and the answer of
-    /// [`Self::constrained_matches`].
+    #[deprecated(note = "Freeze the script before deciding constraints. Use Frozen::decide_constraints.")]
     pub fn decide_constraints(&self, met: &[(bool, Vec<u32>)]) {
         self.decide_in::<false>(met);
     }
+    #[deprecated(note = "Freeze the script before deciding constraints. Use Frozen::decide_live_constraints.")]
     pub fn decide_live_constraints(&self, met: &[(bool, Vec<u32>)]) {
         self.decide_in::<true>(met);
     }
