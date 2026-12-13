@@ -27,6 +27,22 @@ fn single_dash_elf_options_reach_the_same_handlers() {
     }
 }
 
+/// ld.lld keeps the size in an int: LLD 23 refuses 2147483648 and
+/// 4294967295 as negative, takes 4294967296 as 0, and needs a 64-bit number.
+#[test]
+fn split_stack_adjust_size_is_an_int() {
+    let parse = |value: &str| {
+        let flag = format!("--split-stack-adjust-size={value}");
+        bald_test_support_par::par(|par| bald_args::parse(par, ["ld.lld", flag.as_str(), "a.o"].into_iter()).map(drop))
+    };
+    for value in ["0", "16384", "2147483647", "4294967296"] {
+        assert!(parse(value).is_ok(), "{value}");
+    }
+    for value in ["-1", "+1", "2147483648", "4294967295", "9223372036854775808", "x"] {
+        assert!(parse(value).is_err(), "{value}");
+    }
+}
+
 #[test]
 fn save_temps_keeps_macho_lto_diagnostic() {
     for argv in [["-arch", "arm64", "-save-temps", "a.o"], ["-save-temps", "-arch", "arm64", "a.o"]] {
