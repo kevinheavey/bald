@@ -716,6 +716,48 @@ fn packed_relocations(behaviour: &str) {
     }
 }
 
+/// A stride of ten keeps each site even but prevents a bitmap run.
+/// The new data fits the data segment's 256 KiB reserve. The 9,000
+/// direct entries exceed the small initial table's 64 KiB of extra room.
+#[test]
+fn exhausted_relr_room_discards_the_patch_before_publication() {
+    use std::io::Read as _;
+
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let main = t.pie("main.c", "#include <stdio.h>\nint pick(void); int main(void) { printf(\"%d\\n\", pick()); }");
+    let table = |count: usize| {
+        format!(
+            ".text\n.globl pick\n.type pick,@function\npick:\n movq .Ltable(%rip), %rax\n movl (%rax), %eax\n ret\n\
+             .size pick,.-pick\n.data\n.p2align 3\n.Ltable:\n.rept {count}\n.quad .Lcount\n.short 0\n.endr\n\
+             .Lcount:\n.long {count}\n.section .note.GNU-stack,\"\",@progbits\n"
+        )
+    };
+    let inputs = [main, t.object("table.s", &table(4))];
+    let link =
+        |t: &TestDir, image: &str| checked_log(&mut pie_command(t, image, &["-Wl,-z,pack-relative-relocs"], &inputs));
+    assert_eq!(route(&link(&t, "out")), "full");
+    let image = t.path("out");
+    assert_eq!(stdout(&image, &[]), "4\n");
+
+    // Keep an independent reader so that the full link publishes a new
+    // inode. Any addend writes leaked to the old file remain visible.
+    let mut previous = std::fs::File::open(&image).unwrap();
+    let before = std::fs::read(&image).unwrap();
+    t.object("table.s", &table(9000));
+    let log = link(&t, "out");
+    assert!(log.contains("the packed relocations' room is full"), "{log}");
+    assert_eq!(route(&log), "full", "{log}");
+    assert!(!log.contains("replace-plan"), "{log}");
+    assert!(!t.path("cache.elf-replace").exists());
+    let mut after = Vec::new();
+    previous.read_to_end(&mut after).unwrap();
+    assert!(before == after, "a refused patch changed the old image");
+    link(&t, "fresh");
+    assert!(std::fs::read(&image).unwrap() == std::fs::read(t.path("fresh")).unwrap());
+    assert_eq!(stdout(&image, &[]), "9000\n");
+    assert_eq!(route(&link(&t, "out")), "null");
+}
+
 /// A load through the global offset table that no link relaxes reads the
 /// slot the image has for the address: a patch adds none for it, patch
 /// after patch, and adds one for an address the table lacks.
