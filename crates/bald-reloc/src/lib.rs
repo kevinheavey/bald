@@ -639,6 +639,22 @@ pub fn relr_words_of(
     let mut addresses = relr_addresses(par, files, resolution, layout)?;
     Ok(bald_elf_relr::encode(&mut addresses, size))
 }
+// Keep the section test outside the per-site loop in the dense walk.
+#[inline]
+fn relr_section<const CAPPED: bool>(output: &OutputSection, natural: u64) -> bool {
+    (if CAPPED { relr_input_alignment(output, natural) } else { natural }) >= 2
+}
+
+#[inline]
+fn relr_coordinates(pack: bool, offset: u64, address: u64, address_mask: u64) -> bool {
+    pack && offset & 1 == 0 && address & address_mask == 0
+}
+
+#[cfg(test)]
+mod packing {
+    include!("../tests/packing/check.rs");
+}
+
 // Select the deletion-aware loop once per link. Ordinary RELR tables can
 // contain millions of sites and must not probe the empty map at each one.
 fn relr_input_addresses<const RELAXED: bool, const CAPPED: bool, const TAGGED: bool>(
@@ -678,7 +694,7 @@ fn relr_input_addresses<const RELAXED: bool, const CAPPED: bool, const TAGGED: b
                 let osec = &layout.outsecs[pl.out_sec.output_index()];
                 let relas = obj.relas_for(shndx)?;
                 let natural = obj.sections[shndx].sh_addralign;
-                let pack = (if CAPPED { relr_input_alignment(osec, natural) } else { natural }) >= 2;
+                let pack = relr_section::<CAPPED>(osec, natural);
                 let legacy = if matches!(osec.name.as_ref(), b".init_array" | b".fini_array") {
                     bald_layout_placement::legacy::Array::for_section(obj, shndx, osec, layout.lld)?
                 } else {
@@ -701,7 +717,7 @@ fn relr_input_addresses<const RELAXED: bool, const CAPPED: bool, const TAGGED: b
                         layout,
                         tags,
                         rela,
-                        pack && offset & 1 == 0 && address & address_mask == 0,
+                        relr_coordinates(pack, offset, address, address_mask),
                     ) {
                         addrs.push(address);
                     }
@@ -759,7 +775,7 @@ fn relr_sparse_addresses<const RELAXED: bool, const CAPPED: bool, const TAGGED: 
         let output = &layout.outsecs[pl.out_sec.output_index()];
         let rela = &obj.relas_for(shndx)?.at(site.relocation().index());
         let natural = obj.sections[shndx].sh_addralign;
-        let pack = (if CAPPED { relr_input_alignment(output, natural) } else { natural }) >= 2;
+        let pack = relr_section::<CAPPED>(output, natural);
         let offset = if RELAXED {
             let id = InputSectionId::new(FileId::from_usize_unchecked(fi), section);
             layout.deletions.remap(id, rela.r_offset.into()).get()
@@ -779,7 +795,7 @@ fn relr_sparse_addresses<const RELAXED: bool, const CAPPED: bool, const TAGGED: 
             layout,
             tags,
             rela,
-            pack && offset & 1 == 0 && address & address_mask == 0,
+            relr_coordinates(pack, offset, address, address_mask),
         ) {
             addrs.push(address);
         }

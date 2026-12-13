@@ -19193,6 +19193,7 @@ dependencies = [
  "bald-rayon",
  "bald-reloc-scan",
  "bald-resolve-types",
+ "bald-test-support-output-section",
  "rustc-hash",
 ]
 
