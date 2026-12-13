@@ -91,7 +91,7 @@ jobs:
           TMPDIR: /tmp
           CARGO_PROFILE_DEV_DEBUG: '0'
         run: |
-          cargo test --locked -p bald-validate-coff --tests
+          cargo test --locked -p bald-validate-coff -p bald-validate-coff-policy --tests
           cargo build --locked --no-default-features -p bald-pe -p bald-validate-pe
           python3 scripts/check-validator-dependencies.py --built-pe target/debug/bald-validate-pe target/debug/bald-pe
           pe=(--linker target/debug/bald-pe --validator target/debug/bald-validate-pe)

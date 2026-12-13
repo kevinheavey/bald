@@ -690,11 +690,21 @@ route, three verified retained ones. The incremental sequence includes
 four patches, two full relinks and a no-op after the initial link.
 
 The [native Windows job](../.github/workflows/validator-windows.yml)
-runs the same campaign. The filter uses minimal startup with system CRT
-calls. Next expand to compiler-driver links with SDK startup objects,
-default libraries, weak aliases and CRT initialization, then GC, ICF,
-C++ exception handling and larger application captures. ARM64 and
-i386 remain separate targets.
+runs both the explicit gzip campaign and a compiler-driven variant.
+Clang in clang-cl mode supplies three direct objects and six default
+libraries via directives. Eleven extracted members include MinGW-w64's
+compiled cinitexe.o, fixture startup code and a COFF weak alias.
+The checker follows both that alias and a directive fallback, including
+a strong override, and checks the order of two C++ constructors before
+and after rebasing. MSVCRT runs the SDK arrays. The additional history
+requires 24 accepted EXE/PDB pairs, 18 stale rejections, 16 targeted
+controls and 120 executions. The incremental run has six full links,
+one patch and one no-op. The checker trusts the supplied resolution of
+library basenames to files. The complete Microsoft startup libraries
+and arbitrary compiler driver search paths remain open.
+
+Next expand to GC, ICF, C++ exception handling and larger application
+captures. ARM64 and i386 remain separate targets.
 
 Start a second format only after A2 and the first end-to-end ELF
 application, unless a concrete regression warrants pulling one forward.

@@ -11,7 +11,7 @@ Use a Linux host with Clang and lld-link on PATH. From the repository root run
 
 ```sh
 cargo build --locked --no-default-features -p bald-pe -p bald-validate-pe
-cargo test --locked -p bald-validate-coff --tests
+cargo test --locked -p bald-validate-coff -p bald-validate-coff-policy --tests
 python3 scripts/check-validator-dependencies.py --built-pe target/debug/bald-validate-pe target/debug/bald-pe
 python3 scripts/verify-validator-pe.py --linker target/debug/bald-pe --validator target/debug/bald-validate-pe
 ```
@@ -160,13 +160,58 @@ bald-validate-pe zip.exe --entry mainCRTStartup --pdb zip.pdb start.obj zip.obj 
   directives and initializer sections are unsupported in this case. The
   caller supplies the previous input and is responsible for its provenance.
 
+## Compiler-selected libraries and startup
+
+Add `--mingw /path/to/mingw.deb` to the gzip campaign to run a second
+eight-revision history. Use the pinned
+[MinGW-w64 12 package](https://deb.debian.org/debian/pool/main/m/mingw-w64/mingw-w64-x86-64-dev_12.0.0-5_all.deb)
+with llvm-ar and llvm-objcopy on PATH. The harness checks SHA-256 before
+extracting the SDK's cinitexe.o and strips its DWARF. The fixture supplies
+a small startup function that passes both SDK arrays to MSVCRT's
+`_initterm` before calling main. It packages that function and the SDK
+object in startup.lib. The named system imports and oldnames library
+are generated for this test.
+
+Clang in clang-cl mode links three direct objects. It gets no explicit
+entry point or library paths on the link line. To check the resulting
+image, pass the resolved files in first-request order, including imports.
+
+```sh
+bald-validate-pe zip.exe --defaults --pdb zip.pdb config.obj second.obj zip.obj \
+  --system msvcrt.dll msvcrt.lib --archive oldnames.lib --archive startup.lib \
+  --system kernel32.dll kernel32.lib --archive codec.lib --archive auxil.lib
+```
+
+* `--defaults` assumes an x64 console application with main and
+  mainCRTStartup. The checker reads literal `/DEFAULTLIB` basenames from
+  direct COFF objects and compares them with the supplied paths. It
+  never opens a path from a directive. The caller establishes search
+  paths and file provenance. Selected members can repeat requests.
+  Static and import providers must be disjoint.
+* The checker follows a single `/alternatename` fallback or indexed
+  COFF weak alias to a concrete definition. A strong definition takes
+  priority. Switching either alias alone leaves the original instruction
+  bytes and PDB contributions unchanged. Stale calls must still fail.
+* The checker derives the two null-bounded arrays from the SDK's
+  `.CRT$XC*` and `.CRT$XI*` sections and the C++ objects' `.CRT$XCU`
+  entries. Each constructor gets a checked 64-bit relocation in input
+  order, including after rebasing. A reserved incremental gap must stay
+  zero. Swapping two valid function pointers must fail even when both
+  loader fixups are still correct.
+* Two constructors compute the gzip level in an order-dependent way.
+  The edits change a seed, redirect a fallback, supply a strong override,
+  retarget the weak archive alias, reverse constructor order, restore
+  and repeat. The incremental run requires six full links including the
+  initial one, one patch and a byte-identical no-op.
+
 ## Limits
 
-Use `/nodefaultlib /opt:noref,noicf /dynamicbase /fixed:no`, default bases
-and alignments, and a console entry or a no-entry DLL. The application
+For explicit inputs use `/nodefaultlib /opt:noref,noicf /dynamicbase /fixed:no`, default bases
+and alignments, and a console entry or a no-entry DLL. The explicit application
 uses minimal startup code with the real MSVCRT argument, allocation and
-exit functions, and Kernel32 file I/O. Full SDK startup libraries, the C++
-standard library, exception handling, LTO, weak externals, arbitrary
+exit functions, and Kernel32 file I/O. The defaults profile uses the same optimization and image settings with
+implicit libraries. Full SDK startup libraries, the C++
+standard library, exception handling, LTO, other weak search modes, arbitrary
 section merges, delay imports, forwarded exports, resources, ARM64 and
 i386 remain outside the profile.
 

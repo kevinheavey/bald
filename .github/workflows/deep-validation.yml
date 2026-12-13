@@ -144,7 +144,8 @@ jobs:
           cargo build --locked --profile ci-test --no-default-features -p bald-pe -p bald-validate-pe
           WINEPREFIX="$probes/wine" python3 scripts/verify-validator-pe.py --debug --wine wine \
             --linker target/ci-test/bald-pe --validator target/ci-test/bald-validate-pe --zlib "$probes/zlib.tar.gz"
-          WINEPREFIX="$probes/wine" python3 scripts/verify-validator-pe-app.py --wine wine \
+          curl -fsSL --retry 3 -o "$probes/mingw.deb" https://deb.debian.org/debian/pool/main/m/mingw-w64/mingw-w64-x86-64-dev_12.0.0-5_all.deb
+          WINEPREFIX="$probes/wine" python3 scripts/verify-validator-pe-app.py --wine wine --mingw "$probes/mingw.deb" \
             --linker target/ci-test/bald-pe --validator target/ci-test/bald-validate-pe --zlib "$probes/zlib.tar.gz"
       - name: Full differential and semantic campaign
         env:

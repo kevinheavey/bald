@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - 'crates/bald-validate-coff/**'
+      - 'crates/bald-validate-coff-policy/**'
       - 'crates/bald-validate-pe/**'
       - 'scripts/validator-pe/**'
       - 'scripts/verify-validator-pe-app.py'
@@ -43,5 +44,8 @@ jobs:
           # The harness checks the archive digest before extracting any source.
           curl.exe -fsSL --retry 3 -o $source https://deb.debian.org/debian/pool/main/z/zlib/zlib_1.3.dfsg+really1.3.1.orig.tar.gz
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python scripts/verify-validator-pe-app.py --native --zlib $source `
+          $sdk = Join-Path $env:RUNNER_TEMP mingw.deb
+          curl.exe -fsSL --retry 3 -o $sdk https://deb.debian.org/debian/pool/main/m/mingw-w64/mingw-w64-x86-64-dev_12.0.0-5_all.deb
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python scripts/verify-validator-pe-app.py --native --zlib $source --mingw $sdk `
             --linker target/debug/bald-pe.exe --validator target/debug/bald-validate-pe.exe

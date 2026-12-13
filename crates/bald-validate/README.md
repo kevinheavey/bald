@@ -625,7 +625,9 @@ memory64 function links. Use the per-target instructions and entry points.
 The [Windows x64 checker](../bald-validate-pe) follows a compiled DLL,
 its import library, client EXE and PDB through fresh and incremental edits.
 It also checks static archive selection and a C++ gzip program that calls
-MSVCRT and Kernel32.
+MSVCRT and Kernel32. A second history drives the link through clang-cl
+and checks default libraries, alias targets and ordered C++ constructors
+with MinGW-w64 startup tables.
 The x86-64 ELF command does not select these profiles automatically.
 
 ## Separate checks for hosted C++ and LTO

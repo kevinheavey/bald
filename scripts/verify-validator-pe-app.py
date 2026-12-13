@@ -1,4 +1,4 @@
-"""Validate and execute eight revisions of an x64 C++ gzip filter."""
+"""Validate and execute x64 C++ gzip edits with explicit inputs and clang-cl defaults."""
 import argparse
 from collections import Counter
 import gzip
@@ -91,7 +91,7 @@ def edit(work, stage):
         compile_one(work, "zip", *(["-DDECODE_ONLY"] if stage == "decode" else []))
 
 
-def execute(work, runner, stage):
+def execute(work, runner, stage, expected_xfl=None):
     payload = bytes(range(256))*71 + b"link verification\n"*5000 + hashlib.shake_256(b"bald").digest(8193)
     count = 0
 
@@ -119,6 +119,8 @@ def execute(work, runner, stage):
             # Check the independent gzip header indication of level as well
             # as content. The backup library deliberately uses level six.
             xfl = {"fast": 4, "priority": 0}.get(stage, 2)
+            if expected_xfl is not None:
+                xfl = expected_xfl
             if gzip.decompress(packed) != data or packed[8] != xfl:
                 raise ValueError(("compression mismatch", stage))
     if stage == "decode":
@@ -191,8 +193,7 @@ def retained_controls(work, check):
     return 3
 
 
-def link_history(work, args, mode):
-    incremental = mode == "incremental"
+def driver_path(work, args, mode):
     driver = "lld-link"
     if mode != "lld":
         alias = work/("lld-link.exe" if os.name == "nt" else "lld-link")
@@ -201,6 +202,12 @@ def link_history(work, args, mode):
         else:
             alias.symlink_to(args.linker)
         driver = str(alias)
+    return driver
+
+
+def link_history(work, args, mode):
+    incremental = mode == "incremental"
+    driver = driver_path(work, args, mode)
     totals = Counter()
     artifacts = [work/"zip.exe", work/"zip.pdb"]
     for stage, route in zip(STAGES, ROUTES, strict=True):
@@ -257,10 +264,161 @@ def link_history(work, args, mode):
     return totals
 
 
+# Compiler-driven campaign. Clang infers mainCRTStartup and supplies the
+# default libraries via .drectve. Only the three application objects appear
+# on the command line. The checker gets the exact resolved files separately.
+MINGW_SHA256 = "0bf89cf7454cccb49cd2a46a6f7b33896f6ae3a1a2fe33e02c40be6155bbb385"
+DRIVER_STAGES = ("initial", "seed", "alternate", "strong", "weak", "reverse", "restore", "repeat")
+XFL = (4, 2, 0, 4, 2, 0, 4, 4)
+CL = ["clang", "--driver-mode=cl", "/nologo"]
+
+
+def startup(work, package):
+    if hashlib.sha256(package.read_bytes()).hexdigest() != MINGW_SHA256:
+        raise ValueError("wrong MinGW-w64 SDK package")
+    run(work, ["llvm-ar", "x", package.resolve(), "data.tar.xz"])
+    with tarfile.open(work/"data.tar.xz") as tar:
+        archive_path = "./usr/x86_64-w64-mingw32/lib/libmingw32.a"
+        (work/"libmingw32.a").write_bytes(tar.extractfile(archive_path).read())
+    (work/"data.tar.xz").unlink()
+    member = "lib64_libmingw32_a-cinitexe.o"
+    run(work, ["llvm-ar", "x", "libmingw32.a", member])
+    run(work, ["llvm-objcopy", "--strip-debug", member, "init.obj"])
+    for name in ("config.cpp", "second.cpp"):
+        shutil.copyfile(SOURCES/name, work/name)
+    with (work/"msvcrt.def").open("a") as file:
+        file.write("_initterm\n")
+    run(work, ["llvm-dlltool", "-m", "i386:x86-64", "-d", "msvcrt.def", "-l", "msvcrt.lib"])
+    compile_cl(work, "start.c", "/DINITIALIZERS")
+    compile_cl(work, "zip.cpp")
+    archive(work, "startup", ("start", "init"))
+
+
+def compile_cl(work, src, *options):
+    run(work, [*CL, "/c", "/MD", "/GS-", "/O2", "/Gy-", "/Z7", "/GR-", "/DZ_SOLO",
+               "/clang:-fno-builtin", "/clang:-funwind-tables", *options, src])
+
+
+def driver_edit(work, stage):
+    if stage in ("initial", "seed", "alternate", "restore"):
+        flags = ["/DSEED=3" if stage in ("initial", "restore") else "/DSEED=4"]
+        if stage == "alternate":
+            flags.append("/DTUNED")
+        compile_cl(work, "config.cpp", *flags)
+    if stage in ("initial", "strong", "restore"):
+        compile_cl(work, "second.cpp", *(["/DOVERRIDE"] if stage == "strong" else []))
+    if stage in ("initial", "weak", "restore"):
+        target = "replacement" if stage == "weak" else "seed"
+        (work/"weak.s").write_text(f".weak alias\n.set alias, {target}\n")
+        run(work, ["clang", "-target", "x86_64-windows-msvc", "-c", "weak.s", "-o", "weak.obj"])
+        archive(work, "oldnames", ("weak",))
+
+
+def driver_controls(work, check):
+    raw = (work/"zip.exe").read_bytes()
+    header = struct.unpack_from("<I", raw, 60)[0]
+    sections = struct.unpack_from("<H", raw, header+6)[0]
+    rows = (struct.unpack_from("<8s4I", raw, header+264+40*i) for i in range(sections))
+    _, size, _, _, pos = next(r for r in rows if r[0].rstrip(b"\0") == b".CRT")
+    if size not in (48, 304):
+        raise ValueError(("CRT length", size))
+    # Two perfectly valid executable addresses, with DIR64 entries intact.
+    # They must be called in input order. The sentinel must stay null.
+    bad = bytearray(raw)
+    bad[pos+8:pos+24] = raw[pos+16:pos+24]+raw[pos+8:pos+16]
+    image_check = [check[0], "bad.exe", *check[2:]]
+    (work/"bad.exe").write_bytes(bad)
+    run(work, image_check, ".CRT$XCU+0x0 relocation")
+    bad = bytearray(raw)
+    bad[pos+size-24] = 1
+    (work/"bad.exe").write_bytes(bad)
+    run(work, image_check, "literal bytes")
+    if size == 304:
+        bad = bytearray(raw)
+        bad[pos+24:pos+32] = raw[pos+8:pos+16]
+        (work/"bad.exe").write_bytes(bad)
+        run(work, image_check, "unclaimed .CRT")
+    wrong = check.copy()
+    i, j = wrong.index("codec.lib"), wrong.index("auxil.lib")
+    wrong[i], wrong[j] = wrong[j], wrong[i]
+    run(work, wrong, "expected default library codec.lib")
+    # Change the weak target to an auxiliary record and independently
+    # change its search policy. Neither affects archive indexes or code.
+    weak = (work/"weak.obj").read_bytes()
+    at, count = struct.unpack_from("<II", weak, 8)
+    index, = [i for i in range(count) if weak[at+i*18:at+i*18+8] == b"alias\0\0\0"]
+    original = (work/"oldnames.lib").read_bytes()
+    if original.count(weak) != 1:
+        raise ValueError("expected one weak member")
+    for offset, reason in ((0, "invalid weak target index"), (4, "unsupported weak search")):
+        changed = bytearray(weak)
+        struct.pack_into("<I", changed, at+(index+1)*18+offset, 1)
+        (work/"wrong.lib").write_bytes(original.replace(weak, changed))
+        run(work, ["wrong.lib" if arg == "oldnames.lib" else arg for arg in check], reason)
+    return 5 + int(size == 304)
+
+
+def driver_history(work, args, mode):
+    incremental = mode == "incremental"
+    driver = driver_path(work, args, mode)
+    command = [*CL, "-fuse-ld=lld", "/Fezip.exe"]
+    if mode != "lld":
+        command.append("/clang:-B"+Path(driver).parent.as_posix()+"/")
+    options = ["/debug", "/pdb:zip.pdb", "/opt:noref,noicf", "/subsystem:console"]
+    options.append("/incremental" if incremental else "/incremental:no")
+    if mode != "lld":
+        options.extend(["--stats", "--no-fork"])
+    totals = Counter()
+    for stage, xfl in zip(DRIVER_STAGES, XFL, strict=True):
+        driver_edit(work, stage)
+        objects = ["config.obj", "second.obj", "zip.obj"]
+        if stage == "reverse":
+            objects[:2] = reversed(objects[:2])
+        check = [args.validator, "zip.exe", "--defaults", "--pdb", "zip.pdb", *objects,
+                 "--system", "msvcrt.dll", "msvcrt.lib", "--archive", "oldnames.lib",
+                 "--archive", "startup.lib", "--system", "kernel32.dll", "kernel32.lib",
+                 "--archive", "codec.lib", "--archive", "auxil.lib"]
+        if mode == "lld":
+            check.append("--lld")
+        if incremental:
+            check.append("--incremental")
+        if stage not in ("initial", "repeat"):
+            # Merely changing the alias target preserves all code bytes
+            # and DBI contributions. Only the resolved call is stale.
+            reason = "relocation" if stage in ("alternate", "weak") else (
+                "literal bytes", "relocation", "PDB module", "contribution order")
+            run(work, check, reason)
+            totals["stale"] += 1
+        if stage == "repeat":
+            before = [(work/name).read_bytes() for name in ("zip.exe", "zip.pdb")]
+        log = run(work, [*command, *objects, "/link", *options])
+        if mode == "fresh" and "pe-link:" not in log:
+            raise ValueError(("expected Bald from clang-cl", stage, log))
+        if incremental:
+            route = {"seed": "patch-link", "repeat": "null-link"}.get(stage, "pe-link")
+            if route+":" not in log:
+                raise ValueError(("wrong incremental route", stage, route, log))
+            totals[route] += 1
+            if stage == "repeat" and before != [(work/name).read_bytes() for name in ("zip.exe", "zip.pdb")]:
+                raise ValueError("no-op changed EXE or PDB bytes")
+        report = run(work, check)
+        for field in ("pdb=1", "imports=8", "extracted=11", "defaults=6", "aliases=2", "constructors=2"):
+            if field not in report.split():
+                raise ValueError((stage, field, report))
+        totals["accepted"] += 1
+        if stage == "initial":
+            print(mode, report.strip(), flush=True)
+            totals["controls"] += driver_controls(work, check)
+        if args.wine or args.native:
+            totals["executed"] += execute(work, [args.wine] if args.wine else [], stage, xfl)
+    return totals
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for flag in ("--linker", "--validator", "--zlib"):
         parser.add_argument(flag, type=Path, required=True)
+    parser.add_argument("--mingw", type=Path, help="also run clang-cl startup histories with the pinned SDK")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--wine")
     group.add_argument("--native", action="store_true")
@@ -281,6 +439,20 @@ def main():
             work = base.parent/mode
             shutil.copytree(base, work)
             totals.update(link_history(work, args, mode))
+        if args.mingw:
+            startup(base, args.mingw)
+            driver_totals = Counter()
+            for mode in ("lld", "fresh", "incremental"):
+                work = base.parent/("driver-"+mode)
+                shutil.copytree(base, work)
+                driver_totals.update(driver_history(work, args, mode))
+            expected = Counter(accepted=24, controls=16, stale=18)
+            expected.update({"pe-link": 6, "patch-link": 1, "null-link": 1})
+            if args.native or args.wine:
+                expected["executed"] = 120
+            if driver_totals != expected:
+                raise ValueError((driver_totals, expected))
+            print("Windows clang-cl gzip", dict(driver_totals))
     expected = Counter(accepted=24, stale=15, controls=18, unused=3)
     expected.update({"pe-link": 3, "patch-link": 4, "null-link": 1})
     if args.native or args.wine:
