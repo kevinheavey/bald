@@ -1,7 +1,7 @@
 //! GNU provider preference follows references forward through the input scan.
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use bald_pe_extract_types::names::ArchiveNames;
-use bald_pe_extract_types::{ArchiveSymbols, CachedArchive, ProviderRows};
+use bald_pe_extract_types::{ArchiveSymbols, CachedArchive, ParsedCoff, ProviderRows};
 use rustc_hash::FxHashMap;
 use std::{cell::RefCell, path::PathBuf, sync::Arc};
 type Member = (usize, u64);
@@ -12,14 +12,76 @@ pub type Candidates = bald_pe_extract_types::ProviderCandidates;
 #[derive(Clone, Copy)]
 struct LoadOrder(std::num::NonZeroU32);
 impl LoadOrder {
-    fn append(events: &mut Vec<u64>, event: u64) -> Self {
-        let order = u32::try_from(events.len()).ok().and_then(|n| n.checked_add(1)).expect("too many PE loads");
+    fn append(events: &mut Vec<u64>, event: u64) -> Result<Self> {
+        ensure!(events.len() < i32::MAX as usize, "PE load order exceeds 31 bits");
+        let order = (events.len() + 1) as u32;
         events.push(event);
-        Self(std::num::NonZeroU32::new(order).unwrap())
+        Ok(Self(std::num::NonZeroU32::new(order).unwrap()))
     }
 
-    fn event(self, events: &[u64]) -> Option<u64> {
-        events.get(self.0.get() as usize - 1).copied()
+    fn event(self, events: &[u64]) -> Option<&u64> {
+        events.get(self.0.get() as usize - 1)
+    }
+}
+
+/// A load ordinal only identifies an event within this walk. Borrow the
+/// restored directory for the whole sort or insertion search.
+///
+/// ```compile_fail,E0502
+/// use bald_pe_extract_scan::providers::Providers;
+/// fn replace(walk: &mut Providers, replacement: &mut Vec<u64>) {
+///     let loads = walk.loads();
+///     walk.restore_events(replacement);
+///     let _ = loads.key(0, 1);
+/// }
+/// ```
+pub struct LoadEvents<'a> {
+    ranks: &'a [usize],
+    events: &'a [u64],
+}
+
+impl LoadEvents<'_> {
+    #[inline]
+    pub fn key(&self, slot: usize, arrival: u32) -> Option<(u64, u32)> {
+        let event = match std::num::NonZeroU32::new(arrival) {
+            None => {
+                let rank = *self.ranks.get(slot)?;
+                ((rank as u64) << 32) | (slot - rank) as u64
+            }
+            Some(order) => *LoadOrder(order).event(self.events)?,
+        };
+        Some((event, arrival))
+    }
+
+    fn arrival(&self, object: &ParsedCoff<'_>) -> Option<(u64, u32)> {
+        self.key(object.origin.rank() as usize, object.origin.load_order())
+    }
+
+    /// Keep a compact comparator key. Missing events sort last even when a
+    /// valid event is u64::MAX because Origin only stores 31-bit ordinals.
+    /// Checking the last key also covers the single-object case.
+    pub fn order(&self, objects: &mut [ParsedCoff<'_>]) -> Result<()> {
+        let key = |object: &ParsedCoff<'_>| self.arrival(object).unwrap_or((u64::MAX, u32::MAX));
+        if !objects.is_sorted_by_key(key) {
+            objects.sort_by_key(key);
+        }
+        if let Some(last) = objects.last() {
+            self.arrival(last).context("missing PE load event")?;
+        }
+        Ok(())
+    }
+
+    pub fn insertion(&self, objects: &[ParsedCoff<'_>], object: &ParsedCoff<'_>) -> Option<usize> {
+        let key = self.arrival(object)?;
+        let mut valid = true;
+        let at = objects.partition_point(|other| match self.arrival(other) {
+            Some(other) => other <= key,
+            None => {
+                valid = false;
+                false
+            }
+        });
+        valid.then_some(at)
     }
 }
 
@@ -231,15 +293,20 @@ impl Providers {
     pub fn restore_events(&self, events: &mut Vec<u64>) {
         std::mem::swap(&mut *self.events.borrow_mut(), events);
     }
-    pub fn loaded(&self, event: u64) -> u32 {
-        LoadOrder::append(&mut self.events.borrow_mut(), event).0.get()
+    pub fn loaded(&self, event: u64) -> Result<u32> {
+        Ok(LoadOrder::append(&mut self.events.borrow_mut(), event)?.0.get())
     }
-    pub fn key(&self, slot: usize, arrival: u32) -> (u64, u32) {
-        let event = match std::num::NonZeroU32::new(arrival) {
-            None => self.event(slot),
-            Some(order) => LoadOrder(order).event(&self.events.borrow()).expect("missing PE load event"),
-        };
-        (event, arrival)
+
+    /// This borrow excludes appends and restoring a different event directory.
+    pub fn loads(&mut self) -> LoadEvents<'_> {
+        LoadEvents { ranks: &self.ranks, events: self.events.get_mut() }
+    }
+
+    pub fn load_event(&self, slot: usize, arrival: u32) -> Result<u64> {
+        let events = self.events.borrow();
+        let loads = LoadEvents { ranks: &self.ranks, events: &events };
+        let (event, _) = loads.key(slot, arrival).context("missing PE load event")?;
+        Ok(event)
     }
     pub fn resolve(&self, id: usize, fallback: &[Option<Member>]) -> Option<Member> {
         let direct = self.resolve_provider(id, id, fallback);
@@ -332,10 +399,10 @@ fn pairs(names: &ArchiveNames<'_>, archives: &FxHashMap<usize, CachedArchive<'_>
 #[test]
 fn load_order_requires_a_matching_restored_event() {
     let mut events = vec![];
-    let order = LoadOrder::append(&mut events, 0);
+    let order = LoadOrder::append(&mut events, 0).unwrap();
     assert_eq!(order.event(&[]), None);
-    assert_eq!(order.event(&events), Some(0));
-    let next = LoadOrder::append(&mut events, u64::MAX);
+    assert_eq!(order.event(&events), Some(&0));
+    let next = LoadOrder::append(&mut events, u64::MAX).unwrap();
     assert_eq!(next.event(&events[..1]), None);
-    assert_eq!(next.event(&events), Some(u64::MAX));
+    assert_eq!(next.event(&events), Some(&u64::MAX));
 }

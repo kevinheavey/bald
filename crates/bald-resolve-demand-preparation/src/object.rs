@@ -3,7 +3,7 @@ use bald_elf_types::STB_WEAK;
 use bald_input_name::{NameHashKeys, name_confirm};
 use bald_input_types::ObjectFile;
 use bald_resolve_demand_state::catalog::Names;
-use bald_resolve_extract_types::demand::Kind as DemandKind;
+use bald_resolve_extract_types::demand::{DemandSlot, Hit, Kind as DemandKind};
 use rustc_hash::FxHashMap;
 
 /// Wrapped names' (hash, length) identities, from the reference to its target.
@@ -14,12 +14,12 @@ pub fn scan_object(
     name_hash_keys: &NameHashKeys,
     object: &ObjectFile<'_>,
     (names, renames): (&Names, &Renames),
-    hits: &mut Vec<(usize, DemandKind)>,
+    hits: &mut Vec<Hit>,
 ) {
     let first_global = object.first_global.min(object.symbols.len());
     let globals = object.symbols.len() - first_global;
     let metadata = object.gsym_meta_all();
-    let mut note = |index: usize, slot: usize| {
+    let mut note = |index: usize, slot: DemandSlot| {
         let symbol = &object.symbols[index];
         let kind = if symbol.is_undef() {
             if symbol.st_other & 3 != 0 {

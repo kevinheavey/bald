@@ -124,10 +124,10 @@ pub fn extract<'a>(
         Cow::Borrowed(object_slots)
     } else {
         let mut slots = object_slots.clone();
-        for (loc, object) in retained_native_members.iter() {
-            anyhow::ensure!(*loc != direct_object_key(loc.0), "retained PE member has a direct object key");
-            cached_objects.insert(*loc, object.clone());
-            summaries.push(cached_archive_symbols(object, *loc, names, symbol_cache, exports.gnu));
+        for (member, object) in retained_native_members.iter() {
+            let loc = member.location();
+            cached_objects.insert(loc, object.clone());
+            summaries.push(cached_archive_symbols(object, loc, names, symbol_cache, exports.gnu));
             slots.push(loc.0);
             objects.push(object.clone());
         }
@@ -136,12 +136,10 @@ pub fn extract<'a>(
     // Generated definitions and alias references (LTO output, `<...>`
     // inputs such as GNU `<auto-import>`) stand for the command line that
     // caused them, so they reach members as a command-line reference would.
-    let mut definition_slots = Vec::with_capacity(slots.len());
-    for &slot in slots.iter() {
-        anyhow::ensure!(slot < datas.len(), "PE object slot {slot} exceeds the input list");
-        let generated = lto.is_generated(datas[slot]) || paths[slot].as_os_str().as_encoded_bytes().starts_with(b"<");
-        definition_slots.push(if generated { 0 } else { slot });
-    }
+    let definition_slots = bald_pe_extract_types::DefinitionSlots::derive(&slots, datas.len(), |slot| {
+        lto.is_generated(datas[slot]) || paths[slot].as_os_str().as_encoded_bytes().starts_with(b"<")
+    })
+    .map_err(|slot| anyhow::anyhow!("PE object slot {slot} exceeds the input list"))?;
     // GNU ld treats a weak external as no definition and pulls a member that
     // defines the name; only lld-link lets the alias keep the member out.
     let weak_defined = if !exports.gnu {
@@ -178,8 +176,11 @@ pub fn extract<'a>(
     let mut decorated_roots = export_roots::Ordered::default();
     // A corrupt archive index can claim a name a member does not define:
     // remember location and claim across rounds, or it is appended again.
-    let mut loaded_archive_members: rustc_hash::FxHashSet<(usize, u64)> =
-        imports.iter().map(|import| import.member).chain(retained_native_members.iter().map(|(loc, _)| *loc)).collect();
+    let mut loaded_archive_members: rustc_hash::FxHashSet<(usize, u64)> = imports
+        .iter()
+        .map(|import| import.member)
+        .chain(retained_native_members.iter().map(|(member, _)| member.location()))
+        .collect();
     let mut archive_claims: rustc_hash::FxHashSet<usize> = Default::default();
     let mut previous_state: Option<archive_extract::IdState> = None;
     // Fetches lld-link mode leaves out where lld-link would report a duplicate.
@@ -215,13 +216,13 @@ pub fn extract<'a>(
     };
     let mut replay: rustc_hash::FxHashMap<(usize, u64), Arc<bald_pe_extract_queue::Parsed>> = Default::default();
     for (index, (loc, object)) in retained_native_members.iter().enumerate() {
-        replay.insert(*loc, Arc::new(parsed(object, &summaries[eager_count + index], names)));
+        replay.insert(loc.location(), Arc::new(parsed(object, &summaries[eager_count + index], names)));
     }
     // Each object's member location, and the last pass's selection: a pass
     // replays the queue, so its members, not every pass's, are the result.
     let mut object_locs: Vec<Option<(usize, u64)>> = vec![None; objects.len()];
     for (index, (loc, _)) in retained_native_members.iter().enumerate() {
-        object_locs[eager_count + index] = Some(*loc);
+        object_locs[eager_count + index] = Some(loc.location());
     }
     let mut selection: Option<Vec<(usize, u64)>> = None;
     let keep_out: rustc_hash::FxHashSet<usize> =
@@ -230,7 +231,14 @@ pub fn extract<'a>(
         .gnu
         .then(|| {
             let candidates = gnu::Providers::cached_candidates(provider_candidates, archives.len(), provider_entries);
-            gnu::Providers::new(paths, scan_groups, candidates, names, &summaries[..eager_count], &definition_slots)
+            gnu::Providers::new(
+                paths,
+                scan_groups,
+                candidates,
+                names,
+                &summaries[..eager_count],
+                definition_slots.as_slice(),
+            )
         })
         .transpose()?;
     if let Some(gnu) = &mut gnu {
@@ -240,8 +248,9 @@ pub fn extract<'a>(
         }
         gnu.restore_events(gnu_member_events);
         for (index, (loc, object)) in retained_native_members.iter().enumerate() {
-            let arrival = gnu.key(loc.0, object.origin.load_order()).0;
-            gnu.references_at(&summaries[eager_count + index], loc.0, arrival);
+            let slot = loc.location().0;
+            let arrival = gnu.load_event(slot, object.origin.load_order())?;
+            gnu.references_at(&summaries[eager_count + index], slot, arrival);
         }
     }
     let gnu_exports =
@@ -365,7 +374,7 @@ pub fn extract<'a>(
                 &eager,
                 command_line,
                 &timed,
-            );
+            )?;
             PreparedWalk::Gnu(g, reads)
         } else {
             let known = &*names;
@@ -493,7 +502,7 @@ pub fn extract<'a>(
                 let mut steps: Vec<(usize, queue::Step<'_>)> = (0..eager_count)
                     .map(|i| {
                         (
-                            if lto_output[i] { slots[i] } else { definition_slots[i] },
+                            if lto_output[i] { slots[i] } else { definition_slots.as_slice()[i] },
                             queue::Step::Object(&eager_parsed[i]),
                         )
                     })
@@ -686,11 +695,8 @@ pub fn extract<'a>(
         previous_state = Some(live_state);
     }
     let walked = (passes == 1 && !lto.has_ir() && loads.is_some()).then(|| objects.clone()).zip(end_state);
-    if let Some(gnu) = gnu {
-        let arrival = |object: &ParsedCoff<'_>| gnu.key(object.origin.rank() as usize, object.origin.load_order());
-        if objects.windows(2).any(|pair| arrival(&pair[0]) > arrival(&pair[1])) {
-            objects.sort_by_key(arrival);
-        }
+    if let Some(mut gnu) = gnu {
+        gnu.loads().order(&mut objects)?;
         gnu.restore_events(gnu_member_events);
         if let (Some(loads), Some((walked, state))) = (loads, walked) {
             let (inputs, providers) = (datas.len(), gnu);

@@ -252,65 +252,8 @@ fn symbol_ids(words: &[u32]) -> &[SymbolId] {
     unsafe { std::slice::from_raw_parts(words.as_ptr().cast(), words.len()) }
 }
 
-/// Cursor-only writer for an edge table sized from the parser's relocation
-/// count.
-struct EdgeWriter<'a> {
-    edges: &'a mut [GcEdge],
-    initialized: usize,
-}
-
-impl<'a> EdgeWriter<'a> {
-    fn new(edges: &'a mut [GcEdge]) -> Self {
-        Self { edges, initialized: 0 }
-    }
-
-    #[inline]
-    fn len(&self) -> usize {
-        self.initialized
-    }
-
-    #[inline]
-    fn push(&mut self, edge: GcEdge) {
-        debug_assert!(self.initialized < self.edges.len());
-        // SAFETY: the parser's `alloc_rela_count` reserves one slot for every
-        // relocation this pass can emit; this cursor advances exactly once
-        // per emitted edge and never exposes the uninitialized suffix.
-        unsafe { *self.edges.get_unchecked_mut(self.initialized) = edge };
-        self.initialized += 1;
-    }
-}
-
-/// Sequential writer for the section-offset table. It owns the section
-/// cursor, so call sites cannot accidentally publish offsets out of order.
-struct OffsetWriter<'a> {
-    offsets: &'a mut [u32],
-    next: usize,
-}
-
-impl<'a> OffsetWriter<'a> {
-    fn new(offsets: &'a mut [u32], section_count: usize) -> Self {
-        assert_eq!(offsets.len(), section_count + 1);
-        Self { offsets, next: 0 }
-    }
-
-    #[inline]
-    fn begin_section(&mut self, edge_count: usize) {
-        debug_assert!(self.next + 1 < self.offsets.len());
-        // SAFETY: `next` begins at zero, advances once per input section, and
-        // construction reserves one additional sentinel entry.
-        unsafe { *self.offsets.get_unchecked_mut(self.next) = edge_count as u32 };
-        self.next += 1;
-    }
-
-    fn finish(self, edge_count: usize) -> Result<()> {
-        // The final count bounds all earlier starts, including chunk-local
-        // starts. Check it once before publishing the directory.
-        let end = u32::try_from(edge_count).context("GC edge count exceeds u32")?;
-        debug_assert_eq!(self.next + 1, self.offsets.len());
-        self.offsets[self.next] = end;
-        Ok(())
-    }
-}
+mod directory;
+use directory::{EdgeWriter, OffsetWriter};
 
 /// Bitset whose logical bit capacity was checked once at construction.
 struct PackedBitmapMut<'a> {
@@ -416,15 +359,15 @@ unsafe fn rank_and_renumber_popcnt(referenced: &[u64], rank: &mut [u32], edges: 
 }
 
 /// The ordinary single-pass sink: the file's final tables.
-struct Writers<'w, 'a> {
-    edges: &'w mut EdgeWriter<'a>,
+struct Writers<'w, 'a, 'arena> {
+    edges: &'w mut EdgeWriter<'arena>,
     referenced: &'w mut PackedBitmapMut<'a>,
     collectable: &'w mut PackedBitmapMut<'a>,
     pinned: &'w mut Vec<u32>,
     fdes: &'w mut Vec<u32>,
     personalities: &'w mut Vec<u32>,
 }
-impl Sink for Writers<'_, '_> {
+impl Sink for Writers<'_, '_, '_> {
     #[inline(always)]
     fn edge(&mut self, edge: GcEdge) {
         self.edges.push(edge);
@@ -563,7 +506,7 @@ fn file_pre<'link>(
         let mut pinned: Vec<u32> = Vec::new();
         // SAFETY: one u64 covers 64 entries of the section slice above.
         let collectable = unsafe { arena.slice_zeroed_trusted_len::<u64>(nsec.div_ceil(64)) };
-        let n = {
+        let directory = {
             let mut offset_writer = OffsetWriter::new(offsets, nsec);
             let mut referenced_bits = PackedBitmapMut::new(referenced, obj.symbols.len());
             let mut edge_writer = EdgeWriter::new(edges);
@@ -622,9 +565,7 @@ fn file_pre<'link>(
                     )?;
                 }
             }
-            let n = edge_writer.len();
-            offset_writer.finish(n)?;
-            n
+            offset_writer.finish(edge_writer)?
         };
         group_companions(obj, collectable);
         // Renumber global edges to DENSE per-file indices (the rank of
@@ -633,12 +574,9 @@ fn file_pre<'link>(
         // SAFETY: the output is at most half the byte length of the
         // already-valid referenced slice, plus one u32 sentinel.
         let rank = unsafe { arena.slice_zeroed_trusted_len::<u32>(referenced.len() + 1) };
-        rank_and_renumber(referenced, rank, &mut edges[..n]);
+        let file_edges = directory.renumber(referenced, rank);
         let fdes_flat = arena_copy(arena, &fdes);
         let pinned_flat = arena_copy(arena, &pinned);
-        // SAFETY: the per-section scan above builds complete offsets and
-        // resolves local targets against the input section table.
-        let file_edges = unsafe { GcFileEdges::built(&edges[..n], offsets, nsec) };
         let fp = FilePre {
             edges: file_edges,
             referenced: &*referenced,
@@ -795,22 +733,39 @@ mod tests {
         edge_writer.push(GcEdge::local(SectionId::from_u32(1)));
         offset_writer.begin_section(edge_writer.len());
         edge_writer.push(GcEdge::local(SectionId::from_u32(0)));
-        offset_writer.finish(edge_writer.len()).unwrap();
+        let complete = offset_writer.finish(edge_writer).unwrap();
+        let graph = complete.renumber(&[], &mut [0]);
+        assert_eq!(graph.edges(), [GcEdge::local(SectionId::from_u32(1)), GcEdge::local(SectionId::from_u32(0))]);
         assert_eq!(offsets, [0, 1, 2]);
     }
 
     #[test]
-    fn edge_end_is_checked_before_offsets_are_published() {
-        let mut offsets = [0; 2];
-        let mut finish = |count| {
-            let mut writer = OffsetWriter::new(&mut offsets, 1);
-            writer.begin_section(0);
-            writer.finish(count)
-        };
-        finish(u32::MAX as usize).unwrap();
-        #[cfg(target_pointer_width = "64")]
-        assert!(finish(u32::MAX as usize + 1).is_err());
-        assert_eq!(offsets, [0, u32::MAX]);
+
+    fn chunk_offsets_and_global_ranks_keep_the_written_prefix() {
+        let mut edges = [GcEdge(0); 6];
+        let mut offsets = [0; 5];
+        let mut writer = EdgeWriter::new(&mut edges);
+        let mut directory = OffsetWriter::new(&mut offsets, 4);
+        for (starts, chunk) in [
+            ([0, 0], [GcEdge::global_symbol(SymbolId::from_u32(5)), GcEdge::local(SectionId::from_u32(2))]),
+            ([0, 1], [GcEdge::global_symbol(SymbolId::from_u32(1)), GcEdge::local(SectionId::from_u32(0))]),
+        ] {
+            for start in starts {
+                directory.begin_section(writer.len() + start);
+            }
+            for edge in chunk {
+                writer.push(edge);
+            }
+        }
+        let graph = directory.finish(writer).unwrap().renumber(&[0b100010], &mut [0; 2]);
+        assert_eq!(graph.offsets(), [0, 0, 2, 3, 4]);
+        assert_eq!(graph.edges().len(), 4);
+        assert_eq!(graph.edges()[0].global_index(), Some(1));
+        assert_eq!(graph.edges()[1], GcEdge::local(SectionId::from_u32(2)));
+        assert_eq!(graph.edges()[2].global_index(), Some(0));
+        assert_eq!(graph.edges().as_ptr(), edges.as_ptr());
+        let unfinished = OffsetWriter::new(&mut offsets, 4);
+        assert!(unfinished.finish(EdgeWriter::new(&mut edges)).is_err());
     }
 
     #[test]

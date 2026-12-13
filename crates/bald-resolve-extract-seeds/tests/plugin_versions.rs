@@ -269,8 +269,8 @@ fn version_alias_only_defers_unneeded_plugin_archive_shadows() {
 
 #[test]
 fn default_alias_policy_preserves_every_native_plugin_position_order() {
-    use bald_resolve_demand_state::{DemandSlot, FirstSeen};
-    use bald_resolve_extract_types::demand::Kind;
+    use bald_resolve_demand_state::FirstSeen;
+    use bald_resolve_extract_types::demand::{DemandSlot, Kind};
     let storage = LinkStorage::new();
     let image = library_image(None);
     let library = parse_dso(&storage, "provider.so", &image, true);
@@ -341,8 +341,8 @@ fn demand_boundary_distinguishes_native_plugin_and_explicit_aliases() {
 
 #[test]
 fn dependency_history_respects_each_library_first_read_and_default_alias_flags() {
-    use bald_resolve_demand_state::{DemandSlot, FirstSeen};
-    use bald_resolve_extract_types::demand::Kind;
+    use bald_resolve_demand_state::FirstSeen;
+    use bald_resolve_extract_types::demand::{DemandSlot, Kind};
     let storage = LinkStorage::new();
     let image = library_image(None);
     let library = parse_dso(&storage, "provider.so", &image, true);
@@ -366,8 +366,8 @@ fn dependency_history_respects_each_library_first_read_and_default_alias_flags()
 
 #[test]
 fn weak_arrival_ordering_deduplicates_and_preserves_a_library_already_kept() {
-    use bald_resolve_demand_state::{DemandSlot, FirstSeen};
-    use bald_resolve_extract_types::demand::Kind;
+    use bald_resolve_demand_state::FirstSeen;
+    use bald_resolve_extract_types::demand::{DemandSlot, Kind};
     let storage = LinkStorage::new();
     let image = library_image(None);
     let library = parse_dso(&storage, "provider.so", &image, true);

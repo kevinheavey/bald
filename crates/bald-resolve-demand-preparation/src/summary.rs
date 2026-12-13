@@ -2,7 +2,7 @@
 use bald_input_name::{NameHashKeys, name_confirm};
 use bald_input_types::{GsymMeta, LazySym};
 use bald_resolve_demand_state::catalog::Names;
-use bald_resolve_extract_types::demand::Kind as DemandKind;
+use bald_resolve_extract_types::demand::Hit;
 use rustc_hash::FxHashMap;
 
 pub fn scan<const PLUGIN: bool>(
@@ -11,7 +11,7 @@ pub fn scan<const PLUGIN: bool>(
     meta: &[GsymMeta],
     names: &Names,
     renames: &FxHashMap<(u64, usize), (u64, usize)>,
-    hits: &mut Vec<(usize, DemandKind)>,
+    hits: &mut Vec<Hit>,
 ) {
     let mixed = PLUGIN && meta.first().is_some_and(|m| m.flags & GsymMeta::NATIVE_PLUGIN_SUMMARY != 0);
     for (meta, symbol) in meta.iter().zip(syms) {

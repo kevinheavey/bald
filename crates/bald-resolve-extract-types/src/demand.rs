@@ -11,7 +11,18 @@ pub enum Kind {
     PluginDefinition,
     Common,
 }
-const _: [(); 16] = [(); std::mem::size_of::<(usize, Kind)>()];
+/// A name's position in the demand catalog, independent of input arrival order.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DemandSlot(pub usize);
+
+/// ```compile_fail,E0308
+/// use bald_resolve_extract_types::demand::{Hit, Kind};
+/// let arrival = 2usize;
+/// let hit: Hit = (arrival, Kind::Reference);
+/// ```
+pub type Hit = (DemandSlot, Kind);
+const _: [(); 16] = [(); std::mem::size_of::<Hit>()];
 
 /// Summaries distinguish native weak referrers from plugin-only weak hints.
 #[inline(always)]
@@ -44,7 +55,7 @@ pub fn summary_kind<const PLUGIN: bool>(
     })
 }
 
-pub fn plugin_references(hits: &mut [(usize, Kind)]) {
+pub fn plugin_references(hits: &mut [Hit]) {
     for (_, kind) in hits {
         match kind {
             Kind::Reference => *kind = Kind::PluginReference,

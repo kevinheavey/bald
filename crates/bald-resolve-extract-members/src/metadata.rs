@@ -3,16 +3,13 @@ use bald_input_materialize::PreParsed;
 use bald_input_types::{GsymMeta, LazySym};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
 use rayon::prelude::*;
-pub fn collect_lazy_metadata<'link, T: ExtractionInput<'link>>(
-    par: &bald_par::Par,
-    files: &[T],
-    pre: Option<&PreParsed<'link>>,
-) -> Vec<(&'link [GsymMeta], usize)> {
-    try_collect_lazy_metadata(par, files, pre).expect("lazy summary and metadata lengths agree")
-}
 
 /// Return the first mismatched lazy input before building a table that
 /// would silently truncate one column. Eager summaries need no metadata.
+///
+/// ```compile_fail,E0432
+/// use bald_resolve_extract_members::metadata::collect_lazy_metadata;
+/// ```
 pub fn try_collect_lazy_metadata<'link, T: ExtractionInput<'link>>(
     par: &bald_par::Par,
     files: &[T],

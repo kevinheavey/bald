@@ -1,5 +1,5 @@
-use bald_resolve_demand_state::{DemandSlot, FirstSeen, PluginRescan};
-use bald_resolve_extract_types::demand::Kind;
+use bald_resolve_demand_state::{FirstSeen, PluginRescan};
+use bald_resolve_extract_types::demand::{DemandSlot, Kind};
 
 #[test]
 fn only_pre_codegen_queries_can_use_arrivals_as_first_pass_settlement() {

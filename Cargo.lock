@@ -5329,6 +5329,7 @@ dependencies = [
  "bald-reloc",
  "bald-reloc-records",
  "bald-resolve-types",
+ "bald-test-support-par",
  "bald-x86-got-relax",
  "memmap2",
  "rustc-hash",

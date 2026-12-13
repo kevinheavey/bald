@@ -70,31 +70,40 @@ fn serial_and_parallel_merges_preserve_order_causes_and_held_libraries() {
                     seed.names.clear();
                 }
             }
-            let held = [HeldReferences { library: 1, seed: &seeds[1] }];
-            let mut queue = Vec::new();
-            let mut causes = Vec::new();
-            bald_test_support_par::par(|par| {
-                queue_file_seeds(
-                    par,
-                    &seeds,
-                    &DsoShadows::default(),
-                    &Default::default(),
-                    &lazy,
-                    want_why,
-                    &held,
-                    &mut queue,
-                    &mut causes,
-                )
-            });
-            assert_eq!(queue.len(), count * 2);
-            assert_eq!(causes.len(), if want_why { queue.len() } else { 0 });
-            for (index, entry) in queue.iter().enumerate() {
-                let file = if index < count { 0 } else { 2 };
-                assert_eq!(entry.entry.key(), entries[file].key());
-                if want_why {
-                    let (name, referrer) = causes[index];
-                    assert_eq!(name, if report { names[file] } else { &[][..] });
-                    assert!(matches!(referrer, WhyReferrer::File(id) if id.index() == file));
+            for reverse in [false, true] {
+                if reverse {
+                    seeds.reverse();
+                }
+                let held = [HeldReferences { library: 1, seed: &seeds[1] }];
+                let mut queue = Vec::new();
+                let mut causes = Vec::new();
+                bald_test_support_par::par(|par| {
+                    queue_file_seeds(
+                        par,
+                        &seeds,
+                        &DsoShadows::default(),
+                        &Default::default(),
+                        &lazy,
+                        want_why,
+                        &held,
+                        &mut queue,
+                        &mut causes,
+                    )
+                });
+                assert_eq!(queue.len(), count * 2);
+                assert_eq!(causes.len(), if want_why { queue.len() } else { 0 });
+                for (index, entry) in queue.iter().enumerate() {
+                    let file = if index < count { 0 } else { 2 };
+                    let source = if reverse { 2 - file } else { file };
+                    assert_eq!(entry.entry.key(), entries[source].key());
+                    if want_why {
+                        let (name, referrer) = causes[index];
+                        assert_eq!(name, if report { names[source] } else { &[][..] });
+                        assert!(matches!(referrer, WhyReferrer::File(id) if id.index() == file));
+                    }
+                }
+                if reverse {
+                    seeds.reverse();
                 }
             }
         }

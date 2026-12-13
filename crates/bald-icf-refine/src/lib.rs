@@ -1,8 +1,8 @@
 use bald_elf_types::Arch;
 use bald_icf_relocations::{field, preserved};
 use bald_icf_types::target_record::{CompactTarget, TargetContext};
-use bald_icf_types::{Cand, FdeRef, fde_identity_end, h};
-use bald_icf_unwind::FdeIndex;
+use bald_icf_types::{FdeRef, fde_identity_end, h};
+use bald_icf_unwind::{Cand, FdeIndex};
 use bald_input_types::{FileRef, ObjectFile, SectionId};
 
 pub fn refine_classes(
@@ -207,10 +207,12 @@ fn candidates_equal(
     right: &Cand,
     target_context: &TargetContext,
 ) -> bool {
-    let left_object = &files[left.section.file().index()];
-    let right_object = &files[right.section.file().index()];
-    let left_section = &left_object.sections[left.section.section().index()];
-    let right_section = &right_object.sections[right.section.section().index()];
+    let a = left.frames.section();
+    let b = right.frames.section();
+    let left_object = &files[a.file().index()];
+    let right_object = &files[b.file().index()];
+    let left_section = &left_object.sections[a.section().index()];
+    let right_section = &right_object.sections[b.section().index()];
     if left_section.sh_size != right_section.sh_size
         || (left_section.sh_flags ^ right_section.sh_flags)
             & !(bald_elf_types::SHF_GROUP | bald_elf_types::SHF_INFO_LINK)
@@ -220,7 +222,7 @@ fn candidates_equal(
     {
         return false;
     }
-    if !streams_equal(left_object, left.section.section(), right_object, right.section.section(), arch) {
+    if !streams_equal(left_object, a.section(), right_object, b.section(), arch) {
         return false;
     }
     if let (Some(left_lsda), Some(right_lsda)) = (left.lsda, right.lsda)
@@ -228,13 +230,7 @@ fn candidates_equal(
     {
         return false;
     }
-    let (Some(left_index), Some(right_index)) =
-        (&fde_indexes[left.section.file().index()], &fde_indexes[right.section.file().index()])
-    else {
-        return false;
-    };
-    let (Some(left_fdes), Some(right_fdes)) =
-        (left_index.checked_records(&left.fdes), right_index.checked_records(&right.fdes))
+    let Some(((left_index, left_fdes), (right_index, right_fdes))) = left.frames.pair(&right.frames, fde_indexes)
     else {
         return false;
     };

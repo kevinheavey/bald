@@ -205,17 +205,17 @@ pub fn resume<'a>(
         };
         drop(object);
         let cached = cache.objects.get_mut(&member).context("a loaded member is cached")?;
-        let order = u32::try_from(first + loaded + at - snapshot.eager + 1)?;
-        Arc::make_mut(cached).origin = cached.origin.with_load_order(order, true);
+        let order = first + loaded + at - snapshot.eager + 1;
+        Arc::make_mut(cached).origin =
+            cached.origin.try_with_load_order(order, true).context("PE load order exceeds 31 bits")?;
         snapshot.objects.push(cached.clone());
     }
     let mut objects: Vec<_> = order.into_iter().map(|at| snapshot.objects[at].clone()).collect();
     // The restart's order: GNU sorts its objects by arrival.
     providers.restore_events(&mut cache.gnu_member_events);
-    let arrival = |object: &ParsedCoff<'_>| providers.key(object.origin.rank() as usize, object.origin.load_order());
-    let key = arrival(&object);
-    let at = objects.partition_point(|other| arrival(other) <= key);
+    let at = providers.loads().insertion(&objects, &object);
     providers.restore_events(&mut cache.gnu_member_events);
+    let at = at.context("missing PE load event")?;
     objects.insert(at, object.clone());
     snapshot.objects.insert(snapshot.eager, object);
     snapshot.summaries.insert(snapshot.eager, symbols);

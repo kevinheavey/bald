@@ -1,4 +1,4 @@
-use bald_pe_extract_types::{ArchiveSymbols, names::ArchiveNames};
+use bald_pe_extract_types::{ArchiveSymbols, DefinitionSlots, names::ArchiveNames};
 use bald_pe_extract_weak::WeakInputs;
 use std::sync::Arc;
 
@@ -13,11 +13,23 @@ fn generated_references_arrive_after_their_original_definitions() {
     let summaries = [Arc::new(weak), Arc::new(ArchiveSymbols { undefined: vec![0], ..Default::default() })];
     let mut names = ArchiveNames::default();
     let definers = [Some((1, 8))];
-    let inputs = WeakInputs::new(&objects, &summaries, &[3, 0], &[3, 4]).unwrap();
+    let generated = DefinitionSlots::derive(&[3, 4], 5, |slot| slot == 4).unwrap();
+    let early_generated = DefinitionSlots::derive(&[3, 2], 5, |slot| slot == 2).unwrap();
+    let extra = DefinitionSlots::derive(&[3, 4, 4], 5, |slot| slot == 4).unwrap();
+    assert_eq!(generated.as_slice(), [3, 0]);
+    assert_eq!(
+        DefinitionSlots::derive(&[3, 5], 5, |s| {
+            assert!(s < 5);
+            false
+        })
+        .err(),
+        Some(5)
+    );
+    let inputs = WeakInputs::new(&objects, &summaries, &generated, &[3, 4]).unwrap();
     assert_eq!(inputs.definitions(&definers, &mut names), [0]);
-    let early = WeakInputs::new(&objects, &summaries, &[3, 0], &[3, 2]).unwrap();
+    let early = WeakInputs::new(&objects, &summaries, &early_generated, &[3, 2]).unwrap();
     assert!(early.definitions(&definers, &mut names).is_empty());
-    assert!(WeakInputs::new(&objects, &summaries[..1], &[3, 0], &[3, 4]).is_none());
-    assert!(WeakInputs::new(&objects, &summaries, &[3, 0], &[3]).is_none());
-    assert!(WeakInputs::new(&objects, &summaries, &[3, 0, 0], &[3, 4]).is_none());
+    assert!(WeakInputs::new(&objects, &summaries[..1], &generated, &[3, 4]).is_none());
+    assert!(WeakInputs::new(&objects, &summaries, &generated, &[3]).is_none());
+    assert!(WeakInputs::new(&objects, &summaries, &extra, &[3, 4]).is_none());
 }

@@ -1,33 +1,19 @@
 //! Which names lld-link's archive extraction treats as given by the input
 //! objects' COFF weak externals.
 use bald_pe_extract_types::names::ArchiveNames;
-use bald_pe_extract_types::{ArchiveSymbols, ParsedCoff};
+use bald_pe_extract_types::{ArchiveSymbols, DefinitionSlots, ParsedCoff};
 use std::sync::Arc;
-
-/// The names the input objects' weak externals satisfy for lld-link's
-/// archive extraction. lld-link pulls no member for a name an object already gives a
-/// weak alias, even when another object references it strongly. Only when
-/// both the strong reference and the defining archive precede the first weak
-/// alias on the command line was the member already queued.
-///
-/// # Panics
-/// Panics if the objects, summaries and both slot lists differ in length.
-/// Use [`WeakInputs::new`] to handle a mismatch.
-pub fn weak_definitions(
-    objects: &[ParsedCoff<'_>],
-    summaries: &[Arc<ArchiveSymbols>],
-    slots: &[usize],
-    reference_slots: &[usize],
-    definers: &[Option<(usize, u64)>],
-    names: &mut ArchiveNames<'_>,
-) -> Vec<usize> {
-    WeakInputs::new(objects, summaries, slots, reference_slots)
-        .expect("one summary and two positions per object")
-        .definitions(definers, names)
-}
 
 /// Two passes over the same objects. Generated references can arrive later
 /// than definitions, but both passes must cover all the objects.
+///
+/// ```compile_fail,E0308
+/// use bald_pe_extract_types::DefinitionSlots;
+/// use bald_pe_extract_weak::WeakInputs;
+/// let refs = [3, 4];
+/// let defs = DefinitionSlots::derive(&refs, 5, |slot| slot == 4).unwrap();
+/// let _ = WeakInputs::new(&[], &[], &refs, &defs);
+/// ```
 pub struct WeakInputs<'r, 'a> {
     objects: &'r [ParsedCoff<'a>],
     summaries: &'r [Arc<ArchiveSymbols>],
@@ -39,9 +25,10 @@ impl<'r, 'a> WeakInputs<'r, 'a> {
     pub fn new(
         objects: &'r [ParsedCoff<'a>],
         summaries: &'r [Arc<ArchiveSymbols>],
-        definitions: &'r [usize],
+        definitions: &'r DefinitionSlots,
         references: &'r [usize],
     ) -> Option<Self> {
+        let definitions = definitions.as_slice();
         let count = objects.len();
         (summaries.len() == count && definitions.len() == count && references.len() == count).then_some(Self {
             objects,
@@ -51,6 +38,9 @@ impl<'r, 'a> WeakInputs<'r, 'a> {
         })
     }
 
+    /// lld-link pulls no member for a name an object already gives a
+    /// weak alias. Only when both the strong reference and defining archive
+    /// precede the first weak alias was the member already queued.
     pub fn definitions(self, definers: &[Option<(usize, u64)>], names: &mut ArchiveNames<'_>) -> Vec<usize> {
         let rows = self.objects.iter().zip(self.summaries);
         // Each weak name's earliest command-line position.

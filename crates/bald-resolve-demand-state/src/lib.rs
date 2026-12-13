@@ -4,12 +4,7 @@ pub mod definers;
 pub mod hits;
 
 use bald_dso_definitions::DsoSym;
-use bald_resolve_extract_types::demand::Kind as DemandKind;
-
-/// A name's position in the demand catalog, independent of input arrival order.
-#[repr(transparent)]
-#[derive(Clone, Copy)]
-pub struct DemandSlot(pub usize);
+use bald_resolve_extract_types::demand::{DemandSlot, Kind as DemandKind};
 
 /// Keep the dense columns separate for demand queries. Definitions and their
 /// stronger classifications must always be updated together.

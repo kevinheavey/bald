@@ -41,3 +41,21 @@ fn the_lazy_object_at_offset_zero_is_distinct_from_a_direct_object() {
     assert_eq!(cache.summary((4, 8)).unwrap().defined, [2]);
     assert_eq!(cache.summary(direct_object_key(4)).unwrap().defined, [3]);
 }
+
+#[test]
+fn retained_members_exclude_direct_inputs_and_preserve_selection_order() {
+    use bald_pe_extract_types::{RetainedMember, direct_object_key};
+    assert_eq!(size_of::<RetainedMember>(), size_of::<(usize, u64)>());
+    let mut bytes = [0; 20];
+    bytes[..2].copy_from_slice(&0x8664u16.to_le_bytes());
+    let object = || Arc::new(bald_coff::CoffObject::parse("test.obj", &bytes).unwrap());
+    let (direct, first, second, speculative) = (object(), object(), object(), object());
+    let mut cache = ExtractionCache::default();
+    cache.objects.insert(direct_object_key(4), direct.clone());
+    cache.objects.insert((4, 0), first.clone());
+    cache.objects.insert((4, 8), second.clone());
+    cache.objects.insert((4, 16), speculative);
+    cache.reset_after_lto(&[second, direct, first], &[], |_| true);
+    let locations: Vec<_> = cache.retained_native_members.iter().map(|(member, _)| member.location()).collect();
+    assert_eq!(locations, [(4, 8), (4, 0)]);
+}

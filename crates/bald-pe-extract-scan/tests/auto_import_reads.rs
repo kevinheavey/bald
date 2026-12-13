@@ -26,8 +26,15 @@ fn selected(local_slot: usize, enabled: bool) -> Vec<u64> {
             &index,
         );
     }
-    let reads =
-        Reads::new(&providers, &summaries, (&slots, &[], &slots, 2), &Symbols::default(), &[(public, false)], &[]);
+    let reads = Reads::new(
+        &providers,
+        &summaries,
+        (&slots, &[], &bald_pe_extract_types::DefinitionSlots::derive(&slots, paths.len(), |_| false).unwrap(), 2),
+        &Symbols::default(),
+        &[(public, false)],
+        &[],
+    )
+    .unwrap();
     let mut selected = Vec::new();
     walk::extend(
         IdState::new(2).unwrap(),
@@ -82,8 +89,15 @@ fn archive_providers(import_slot: usize, direct_slot: usize, reference_slot: usi
         &bald_test_support_par::par(|par| bald_pe_extract_types::auto_import::aliases(par, &mut names)),
         &index,
     );
-    let reads =
-        Reads::new(&providers, &summaries, (&slots, &[], &slots, 1), &Symbols::default(), &[(public, false)], &[]);
+    let reads = Reads::new(
+        &providers,
+        &summaries,
+        (&slots, &[], &bald_pe_extract_types::DefinitionSlots::derive(&slots, paths.len(), |_| false).unwrap(), 1),
+        &Symbols::default(),
+        &[(public, false)],
+        &[],
+    )
+    .unwrap();
     let mut selected = Vec::new();
     walk::extend_with_retry(
         IdState::new(2).unwrap(),
