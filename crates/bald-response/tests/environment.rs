@@ -50,30 +50,104 @@ fn environment_and_nested_responses_preserve_literal_argv_order() {
     assert!(String::from_utf8_lossy(&output.stdout).contains(&format!("EXPANDED={expected:?}")));
 }
 
+/// A response file's text, and its word under POSIX and Windows quoting.
+/// Each holds backslashes that the two quotings read differently.
+#[derive(Clone, Copy, PartialEq)]
+enum File {
+    /// No colon: the first file read can pick POSIX without probing.
+    Plain,
+    /// A colon that selects nothing: the first file read probes Windows
+    /// quoting and falls back to POSIX.
+    Colon,
+    /// lld-link's output option, which selects MSVC.
+    Msvc,
+}
+
+impl File {
+    fn text(self) -> &'static str {
+        match self {
+            File::Plain => r"p\\q",
+            File::Colon => r"c:\\d",
+            File::Msvc => r#""/out:x\\y""#,
+        }
+    }
+
+    fn word(self, windows: bool) -> &'static str {
+        match (self, windows) {
+            (File::Plain, false) => r"p\q",
+            (File::Plain, true) => r"p\\q",
+            (File::Colon, false) => r"c:\d",
+            (File::Colon, true) => r"c:\\d",
+            (File::Msvc, false) => r"/out:x\y",
+            (File::Msvc, true) => r"/out:x\\y",
+        }
+    }
+}
+
+/// Every arrangement of up to three response files, directly on the command
+/// line or named by an outer file, with and without LINK defaults: an
+/// automatic link reads all of them with Windows quoting exactly when one
+/// selects MSVC, as lld-link does, whatever their order.
 #[test]
-fn automatic_msvc_response_files_use_windows_quoting_in_any_order() {
+fn automatic_response_files_share_the_quoting_their_command_selects() {
+    use File::{Colon, Msvc, Plain};
     let dir = std::env::temp_dir().join(format!("bald-auto-rsp-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let first = dir.join("first.rsp");
-    let second = dir.join("second.rsp");
-    std::fs::write(&first, "main.obj /entry:main").unwrap();
-    std::fs::write(&second, r#""/out:x\\y.exe" /subsystem:console"#).unwrap();
-    let output = Command::new(std::env::current_exe().unwrap())
-        .arg0("bald")
-        .args(["--exact", "child_dump", "--nocapture"])
-        .arg(format!("@{}", first.display()))
-        .arg(format!("@{}", second.display()))
-        .env("BALD_RESPONSE_ENV_CHILD", "1")
-        .env_remove("LINK")
-        .env_remove("_LINK_")
-        .output()
-        .unwrap();
+    let mut sequences: Vec<Vec<File>> = Vec::new();
+    for first in [Plain, Colon, Msvc] {
+        for second in [Plain, Colon, Msvc] {
+            sequences.push(vec![first, second]);
+            for third in [Plain, Colon, Msvc] {
+                sequences.push(vec![first, second, third]);
+            }
+        }
+    }
+    sequences.retain(|files| files.iter().filter(|&&file| file == Msvc).count() <= 1);
+    let mut failures = Vec::new();
+    let mut cases = 0;
+    for files in &sequences {
+        let paths: Vec<_> = (files.iter().enumerate())
+            .map(|(i, file)| {
+                let path = dir.join(format!("{i}.rsp"));
+                std::fs::write(&path, file.text()).unwrap();
+                format!("@{}", path.display())
+            })
+            .collect();
+        // Every file on the command line; all of them inside one outer file;
+        // and the first on the command line with the rest in an outer file.
+        let outer = dir.join("outer.rsp");
+        let nested = format!("@{}", outer.display());
+        let shapes: [(Vec<String>, &[String]); 3] =
+            [(paths.clone(), &[]), (vec![nested.clone()], &paths), (vec![paths[0].clone(), nested], &paths[1..])];
+        for (command, inside) in shapes {
+            std::fs::write(&outer, inside.join(" ")).unwrap();
+            for defaults in [false, true] {
+                cases += 1;
+                let mut child = Command::new(std::env::current_exe().unwrap());
+                child.arg0("bald").args(["--exact", "child_dump", "--nocapture"]).args(&command);
+                child.env("BALD_RESPONSE_ENV_CHILD", "1").env_remove("_LINK_");
+                if defaults {
+                    child.env("LINK", "/nologo");
+                } else {
+                    child.env_remove("LINK");
+                }
+                let output = child.output().unwrap();
+                assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+                let windows = files.contains(&Msvc);
+                let mut expected = Vec::new();
+                if windows && defaults {
+                    expected.push("/nologo");
+                }
+                expected.extend(["--exact", "child_dump", "--nocapture"]);
+                expected.extend(files.iter().map(|file| file.word(windows)));
+                let stdout = String::from_utf8_lossy(&output.stdout);
+                if !stdout.contains(&format!("EXPANDED={expected:?}")) {
+                    failures.push(format!("{command:?} ({inside:?}, LINK {defaults}): {stdout}"));
+                }
+            }
+        }
+    }
     std::fs::remove_dir_all(&dir).unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    // Without LINK defaults, the later file's /out: still selects lld-link's
-    // Windows quoting for both files, which keeps both backslashes.
-    let expected =
-        ["--exact", "child_dump", "--nocapture", "main.obj", "/entry:main", r"/out:x\\y.exe", "/subsystem:console"];
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains(&format!("EXPANDED={expected:?}")), "{stdout}");
+    assert!(cases == 168, "{cases}");
+    assert!(failures.is_empty(), "{} of {cases} cases:\n{}", failures.len(), failures.join("\n"));
 }
