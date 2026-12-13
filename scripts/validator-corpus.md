@@ -109,14 +109,20 @@ text and the incremental GOT reserve. This campaign covers patch and fallback
 on the three project programs. It does not cover re-placement or claim an
 edit history for any of the seven benchmark workloads.
 
-## Capture a Cargo CLI or the Bald self-link
+## Capture a Rust panic probe, a Cargo CLI or the Bald self-link
 
 These local runs require trusted workspace code, Linux x86-64, GNU tools and
 the offline dependencies for the requested package. Build the validator and
 snapshot example first. Keep several GiB free for the full self-link. The
-first command exercises a smaller workspace CLI with Rust's standard library.
+first command builds a standalone Rust program with the standard library,
+runs its normal and caught-panic paths and checks that a destructor runs
+exactly once on each. It uses a literal build ID so that the
+`hosted_rust` test can check targeted changes to code, exception tables,
+unwind records, the personality function pointer and import versions.
 
 ```sh
+python3 scripts/capture-validator-cargo.py --package validator-std --linker "$ld" \
+    --snapshot "$snapshot" --validator "$validator" --destination /tmp/std-link --json /tmp/std.json
 python3 scripts/capture-validator-cargo.py --package bald-lto-build --linker "$ld" \
     --snapshot "$snapshot" --validator "$validator" --destination /tmp/cli-link --json /tmp/cli.json
 python3 scripts/capture-validator-cargo.py --package bald \

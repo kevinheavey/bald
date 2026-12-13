@@ -97,7 +97,8 @@ pub fn check(
     // A forced provider is needed even before an edit adds the
     // first import. Local pointers can still require loader writes.
     // A client with only absolute imported pointers may also lack a GOT.
-    if count == 0 && image.entry != 0 || trailing > 0 && got.is_none() && split.is_none() {
+    let empty_reserve = reserved && split.is_some() && got.is_some() && global_rows.is_empty() && local_count == 0;
+    if count == 0 && image.entry != 0 && !empty_reserve || trailing > 0 && got.is_none() && split.is_none() {
         if [got, split, jumps, plt, indirect].iter().any(Option::is_some)
             || !global_rows.is_empty()
             || tls_resolver.is_some()
@@ -113,18 +114,28 @@ pub fn check(
         return Err("excess local GOT slots".into());
     }
     let global_bytes = (global_rows.len() as u64 + local_count as u64) * 8;
-    let capacity = if reserved && global_bytes != 0 { global_bytes.next_multiple_of(16) + 16384 } else { global_bytes };
-    if split.is_none() && (!now || reserved)
+    let capacity = if reserved && got.is_some() { global_bytes.next_multiple_of(16) + 16384 } else { global_bytes };
+    // A data-only client can have just GLOB_DAT words, without a PLT
+    // or a resolver prefix. Require the exact extent, sites and spare.
+    let bare = reserved && split.is_none() && !global_rows.is_empty() && plt.is_none() && jumps.is_none();
+    let header_size = if bare {
+        capacity
+    } else if split.is_some() {
+        prefix
+    } else {
+        prefix + global_bytes
+    };
+    if !bare && split.is_none() && (!now || reserved)
         || got.is_some_and(|s| s.size == 0)
         || jumps.is_some_and(|s| s.size == 0)
         || data.is_some_and(|s| s.size == 0)
         || indirect.is_some_and(|s| s.size == 0)
-        || header.size != prefix + if split.is_some() { 0 } else { global_bytes }
+        || header.size != header_size
         || split.is_some() && got.map_or(0, |s| s.size) != capacity
     {
         return Err("wrong GOT or relocation table dimensions".into());
     }
-    if long(header.data) != dynamic.addr || header.data[8..24] != [0; 16] {
+    if !bare && (long(header.data) != dynamic.addr || header.data[8..24] != [0; 16]) {
         return Err("wrong PLT GOT prefix".into());
     }
     let protected = image.segments.iter().find(|p| p.kind == elf::PT_GNU_RELRO).ok_or("missing PLT RELRO")?;
@@ -158,9 +169,9 @@ pub fn check(
         return Err("missing .plt".into());
     }
     let mut globals = BTreeMap::new();
-    if !global_rows.is_empty() || local_count != 0 {
+    if !global_rows.is_empty() || local_count != 0 || empty_reserve {
         let got = got.ok_or("missing .got")?;
-        let first = got.addr + if split.is_some() { 0 } else { prefix };
+        let first = got.addr + if split.is_some() || bare { 0 } else { prefix };
         let end = first + global_bytes;
         if reserved && got.data[global_bytes as usize..].iter().any(|&b| b != 0) {
             return Err("nonzero incremental GOT spare".into());
@@ -191,7 +202,11 @@ pub fn check(
             // The loader overwrites this field. Bald can prefill the
             // symbol's PLT address when a call also takes the PLT route.
             let initial = long(&got.data[(slot - got.addr) as usize..]);
-            if initial != 0 && (tls || Some(initial) != slots[symbol - 1].plt) {
+            // GNU-mode Bald can prefill a DSO's own data address.
+            // The input-derived export must justify that exact value.
+            let record = &view.symbols.data[24 * symbol..];
+            let own = record[4] & 15 == elf::STT_OBJECT && record[6..8] != [0; 2] && long(&record[8..]) == initial;
+            if initial != 0 && !own && (tls || Some(initial) != slots[symbol - 1].plt) {
                 return Err(format!("wrong GLOB_DAT or TPOFF64 initial value at {slot:#x}").into());
             }
         }

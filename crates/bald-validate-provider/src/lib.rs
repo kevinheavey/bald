@@ -3,6 +3,7 @@
 //! reader does not establish how the DSO itself was linked or loaded.
 #![forbid(unsafe_code)]
 
+pub mod binding;
 pub mod copy;
 pub mod executable;
 

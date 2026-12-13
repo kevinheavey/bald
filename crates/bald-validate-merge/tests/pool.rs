@@ -555,3 +555,47 @@ fn rip_relative_subword_needs_the_same_atom_on_both_sides_of_the_bias() {
     objects[0].sections[2].data = &[0x8b, 0x0c, 0, 0, 0, 0];
     assert!(matches!(mixed(&objects, bytes), Err(Error::Unsupported(_))));
 }
+
+#[test]
+fn zero_extended_integers_require_one_unique_alignment_assignment() {
+    let one = 1u64.to_le_bytes();
+    let wide = 1u128.to_le_bytes();
+    let mut objects = [fixed(&one, 8), fixed(&wide, 16), input(b"a\0"), input(b"b\0"), input(b"c\0")];
+    objects[3].sections[1].align = 16;
+    objects[0].relas.push(reference(0));
+    objects[1].relas.push(reference(0));
+    let mut bytes = [0u8; 52];
+    for (i, b) in [(0, 1), (16, b'a'), (32, 1), (48, b'b'), (50, b'c')] {
+        bytes[i] = b;
+    }
+    // Both integer spellings match both sites. Only the longer value
+    // can precede a byte-aligned string without excess internal fill.
+    let p = mixed(&objects, &bytes).unwrap();
+    assert_eq!(p.resolve(0, &reference(0)), Some(BASE + 32));
+    assert_eq!(p.resolve(1, &reference(0)), Some(BASE));
+    objects[2].sections[1].align = 16;
+    assert!(matches!(mixed(&objects, &bytes), Err(Error::Unsupported(_))));
+    objects[2].sections[1].align = 1;
+    bytes[15] = 1;
+    assert!(mixed(&objects, &bytes).is_err());
+}
+
+#[test]
+fn candidate_index_cannot_borrow_a_prefix_or_accept_a_partial_match() {
+    // All but two bytes are identical across many strings. A copy
+    // straddling the checked ordinary prefix cannot own pooled bytes.
+    let mut constants = fixed(b"AAAXXXXX", 8);
+    constants.sections[1].align = 1;
+    let inputs = [input(b"AAAAXXXXX\0AAAAAXXXXX\0"), constants];
+    let run = |data: &[u8]| {
+        let mut out = output(data);
+        out.sections[1] = Section { flags: 2, entsize: 0, ..out.sections[1] };
+        check(&inputs, &out, &BTreeSet::new(), 1, false)
+    };
+    let bytes = b"?AAAAXXXXX\0AAAAAXXXXX\0AAAXXXXX";
+    assert!(run(bytes).is_ok());
+    let mut bad = *bytes;
+    bad[bytes.len() - 1] ^= 1;
+    assert!(run(&bad).is_err());
+    assert!(run(b"AAAAXXXXX\0AAAAAXXXXX\0AAAXXXXX").is_err());
+}

@@ -7,7 +7,19 @@ use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::process::Command;
 
+#[allow(dead_code)]
 pub fn link(cc: impl AsRef<OsStr>, driver: &str, source: &str, extra: &[&str], expected: &[u8]) -> Replay {
+    link_with_input(cc, driver, source, extra, b"", expected)
+}
+
+pub fn link_with_input(
+    cc: impl AsRef<OsStr>,
+    driver: &str,
+    source: &str,
+    extra: &[&str],
+    input: &[u8],
+    expected: &[u8],
+) -> Replay {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     let linker = format!("ld.{driver}");
@@ -32,7 +44,9 @@ pub fn link(cc: impl AsRef<OsStr>, driver: &str, source: &str, extra: &[&str], e
         .status()
         .unwrap();
     assert!(status.success());
-    let result = Command::new(dir.join("app")).output().unwrap();
+    let stdin = dir.join("stdin");
+    fs::write(&stdin, input).unwrap();
+    let result = Command::new(dir.join("app")).stdin(fs::File::open(stdin).unwrap()).output().unwrap();
     assert!(result.status.success());
     assert_eq!(result.stdout, expected);
 

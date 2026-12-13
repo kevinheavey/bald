@@ -144,7 +144,7 @@ impl<'a> Copies<'a> {
         Ok(())
     }
 
-    fn claim(&mut self, occupied: &mut Occupied<'a>, out: &Section<'_>, plain: u64) -> Result<(), Error> {
+    fn claim(&mut self, occupied: &mut Occupied<'a>, index: &Index<'_>) -> Result<(), Error> {
         for (&atom, alignments) in self.origins.iter().filter(|(_, align)| align.len() == 2) {
             let data = atom.data;
             let low = *alignments.keys().next().unwrap();
@@ -152,10 +152,8 @@ impl<'a> Copies<'a> {
             if data.iter().all(|&b| b == 0) {
                 continue;
             }
-            let first = plain.checked_next_multiple_of(low).unwrap_or(out.size);
-            let mut available = (first..out.size).step_by(low as usize).filter(|&at| {
-                !at.is_multiple_of(high) && out.data[at as usize..].starts_with(data) && free(occupied, at, data)
-            });
+            let mut available =
+                index.find(data, low).filter(|&at| !at.is_multiple_of(high) && free(occupied, at, data));
             let Some(mut start) = available.next() else { continue };
             if let Some(other) = available.next() {
                 // A fixed-width value can be the prefix of a required
@@ -183,7 +181,7 @@ impl<'a> Copies<'a> {
                 start = matching.next().unwrap();
             }
             occupied.insert(start, atom);
-            self.lower.insert((atom, low), out.addr + start);
+            self.lower.insert((atom, low), index.addr + start);
         }
         Ok(())
     }
@@ -194,24 +192,96 @@ fn free(occupied: &Occupied<'_>, start: u64, data: &[u8]) -> bool {
     occupied.range(..end).next_back().is_none_or(|(&at, other)| at + other.data.len() as u64 <= start)
 }
 
+// Two integer constants can differ only by a zero extension. Inside
+// a run, the next independently owned value fixes the end modulo its
+// own alignment. Require a unique assignment of both disjoint slots.
+fn assign_prefix_pair<'a>(
+    pending: &[(Atom<'a>, Vec<u64>)],
+    occupied: &mut Occupied<'a>,
+    requirements: &Locations<'a>,
+    copies: &Copies<'a>,
+) -> bool {
+    let [(small, first), (large, second)] = pending else {
+        return false;
+    };
+    if !small.constant
+        || !large.constant
+        || !large.data.strip_prefix(small.data).is_some_and(|tail| !tail.is_empty() && tail.iter().all(|&b| b == 0))
+    {
+        return false;
+    }
+    let slots = |atom: Atom<'a>, positions: &[u64]| {
+        positions.iter().copied().filter(|&p| free(occupied, p, atom.data)).collect::<Vec<_>>()
+    };
+    let candidates = slots(*small, first);
+    let [a, b] = candidates.as_slice() else {
+        return false;
+    };
+    if candidates != slots(*large, second) || b - a < large.data.len() as u64 {
+        return false;
+    }
+    let fits = |at, atom: Atom<'a>| {
+        let Some((&end, &next)) = occupied.range(at..).next() else {
+            return false;
+        };
+        let align = requirements[&next];
+        copies.origin(atom, at) < copies.origin(next, end)
+            && end.is_multiple_of(align)
+            && (at + atom.data.len() as u64).checked_next_multiple_of(align) == Some(end)
+    };
+    let (a, b) = match (fits(*a, *small) && fits(*b, *large), fits(*b, *small) && fits(*a, *large)) {
+        (true, false) => (*a, *b),
+        (false, true) => (*b, *a),
+        _ => return false,
+    };
+    occupied.insert(a, *small);
+    occupied.insert(b, *large);
+    true
+}
+
+// Every nonzero atom has at least two bytes. Index adjacent pairs once,
+// then try the least frequent pair in each atom. The index only narrows
+// the search. Check every candidate's complete bytes and alignment.
+struct Index<'a> {
+    addr: u64,
+    plain: u64,
+    bytes: &'a [u8],
+    pairs: Vec<Vec<u64>>,
+}
+
+fn pair(data: &[u8]) -> usize {
+    usize::from(u16::from_le_bytes([data[0], data[1]]))
+}
+
+impl<'a> Index<'a> {
+    fn new(out: &Section<'a>, plain: u64) -> Self {
+        let mut pairs = vec![Vec::new(); 1 << 16];
+        for (offset, bytes) in out.data.windows(2).enumerate().skip(plain as usize) {
+            pairs[pair(bytes)].push(offset as u64);
+        }
+        Self { addr: out.addr, bytes: out.data, plain, pairs }
+    }
+
+    fn find<'b>(&'b self, data: &'b [u8], align: u64) -> impl Iterator<Item = u64> + 'b {
+        let (prefix, sites) =
+            data.windows(2).map(|p| &self.pairs[pair(p)]).enumerate().min_by_key(|(_, s)| s.len()).unwrap();
+        sites.iter().filter_map(move |pos| pos.checked_sub(prefix as u64)).filter(move |&at| {
+            at >= self.plain && at.is_multiple_of(align) && self.bytes[at as usize..].starts_with(data)
+        })
+    }
+}
+
 fn locate_nonzero<'a>(
     requirements: &Locations<'a>,
     copies: &mut Copies<'a>,
-    out: &Section<'_>,
-    plain: u64,
+    index: &Index<'_>,
 ) -> Result<Occupied<'a>, Error> {
     let mut pending = Vec::new();
     for (&atom, &alignment) in requirements {
         if atom.data.iter().all(|&b| b == 0) {
             continue;
         }
-        let first = plain.checked_next_multiple_of(alignment).unwrap_or(out.size);
-        let mut options = vec![];
-        for offset in (first..out.size).step_by(alignment as usize) {
-            if out.data[offset as usize..].starts_with(atom.data) {
-                options.push(offset);
-            }
-        }
+        let options: Vec<_> = index.find(atom.data, alignment).collect();
         if options.is_empty() {
             return Err(Error::Contradiction(format!("missing aligned {}-byte atom", atom.data.len())));
         }
@@ -238,8 +308,11 @@ fn locate_nonzero<'a>(
             // A shorter string can appear inside a second whole copy
             // of a longer one with weaker alignment.
             let before = occupied.len();
-            copies.claim(&mut occupied, out, plain)?;
+            copies.claim(&mut occupied, index)?;
             if before == occupied.len() {
+                if assign_prefix_pair(&pending, &mut occupied, requirements, copies) {
+                    break;
+                }
                 return Err(Error::Unsupported("ambiguous aligned atoms".into()));
             }
         }
@@ -253,8 +326,9 @@ fn locate<'a>(
     out: &Section<'_>,
     plain: u64,
 ) -> Result<Locations<'a>, Error> {
-    let mut occupied = locate_nonzero(requirements, copies, out, plain)?;
-    copies.claim(&mut occupied, out, plain)?;
+    let index = &Index::new(out, plain);
+    let mut occupied = locate_nonzero(requirements, copies, index)?;
+    copies.claim(&mut occupied, index)?;
     let alignments: BTreeSet<_> =
         requirements.values().chain(copies.origins.values().flat_map(|m| m.keys())).copied().collect();
     let mut zeroes: Locations<'_> =

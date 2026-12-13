@@ -470,7 +470,7 @@ fn check<'a>(
             &merged,
             previous.map(|p| (&p.elf, &p.forwarding)),
             lld,
-            |name| request.is_some() && bald_validate_client::generated(name),
+            |name| request.is_some() && (bald_validate_client::generated(name) || bald_validate_tls::generated(name)),
         )?;
         forwarding = stubs;
         locations
@@ -500,7 +500,7 @@ fn check<'a>(
         locations.extend(plan.locations);
     }
     let tls = bald_validate_tls::locate(&objects, &out, &dead, &mut locations).map_err(output_error)?;
-    if tls.is_some() && (dynamic && request.is_none() || options.replaced || options.reserved) {
+    if tls.is_some() && request.is_none() && (dynamic || options.replaced || options.reserved) {
         return Err(Error::Unsupported("expected static TLS module".into()));
     }
     let mut startup = bald_validate_startup::locate(&objects, &out, &groups.discarded).map_err(output_error)?;

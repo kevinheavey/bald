@@ -21715,6 +21715,7 @@ dependencies = [
  "bald-validate-client",
  "bald-validate-dynsym",
  "bald-validate-invocation",
+ "bald-validate-pie",
  "bald-validate-provider",
  "libc",
  "regex-lite",

@@ -24,6 +24,7 @@ bald-validate = { path = "../bald-validate" }
 bald-validate-client = { path = "../bald-validate-client" }
 bald-validate-dynsym = { path = "../bald-validate-dynsym" }
 bald-validate-invocation = { path = "../bald-validate-invocation" }
+bald-validate-pie = { path = "../bald-validate-pie" }
 bald-validate-provider = { path = "../bald-validate-provider" }
 bald-par.workspace = true
 regex-lite = "0.1"

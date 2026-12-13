@@ -499,6 +499,28 @@ fn shared_self_call_respects_interposition_symbolic_binding_and_protection() {
                 assert_eq!(result.code(), Some(if indirect && source == 1 { 9 } else { 7 }));
             }
         }
+        if visibility.is_empty() {
+            let deps = [this];
+            let req = Request { search: Some(Search::Runpath(b"$ORIGIN")), ..request(&deps) };
+            let (input, app) = build(
+                dir,
+                "call caller@PLT; mov %eax,%edi; mov $60,%eax; syscall\n.globl target\n.type target,@function\ntarget: mov $19,%eax; ret\n.size target,.-target",
+                req,
+            );
+            let options = Options { driver: Some(bald_validate_invocation::Driver::Gnu), ..Options::default() };
+            let (_, client) = bald_validate::validate_client_with_layout(&[&input], &app, req, &options).unwrap();
+            assert!(client.provider_calls().is_empty());
+            assert_eq!(client.provider_overrides().len(), usize::from(indirect));
+            if indirect {
+                let over = client.provider_overrides()[0];
+                assert_eq!(over.reference, (0, library.lookup(b"target", None).unwrap().row));
+                assert_eq!(over.executable_row, 2);
+            }
+            if cfg!(target_env = "gnu") && Path::new(INTERP).exists() {
+                let status = Command::new(INTERP).arg(dir.join("app")).env_clear().status().unwrap();
+                assert_eq!(status.code(), Some(if indirect { 19 } else { 7 }));
+            }
+        }
         if indirect {
             // Bypass the correct PLT slot and jump straight to the matching
             // in-library definition. That changes behavior with libfirst first.
@@ -1134,4 +1156,104 @@ fn copied_data_must_match_each_provider_object_and_every_use() {
         bad[at..at + 8].copy_from_slice(&data.addr.to_le_bytes());
     }
     assert!(matches!(validate_client(&[&input], &bad, req, false), Err(Error::Contradiction(_))));
+}
+
+#[test]
+fn shared_data_can_bind_a_copy_or_an_earlier_definition() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let first = assemble(dir, ".text\nnop\n.data\n.balign 4\n.globl b\n.type b,@object\nb: .long 11\n.size b,4");
+    run(dir, linker().args(["-shared", "-soname", "libfirst.so", "-o", "libfirst.so", "input.o"]));
+    let bytes = fs::read(dir.join("libfirst.so")).unwrap();
+    let earlier = provider_call(&first, &bytes, "libfirst.so", Binding::Preemptible).unwrap();
+    for (binding, protected) in [
+        (Binding::Preemptible, false),
+        (Binding::SymbolicFunctions, false),
+        (Binding::Symbolic, false),
+        (Binding::Preemptible, true),
+    ] {
+        let visibility = if protected { r#"__attribute__((visibility("protected")))"# } else { "" };
+        let source = format!("{visibility} int a=5,b=7; int sum(void){{return a+b;}}");
+        fs::write(dir.join("input.c"), source).unwrap();
+        run(
+            dir,
+            Command::new("gcc").args([
+                "-O2",
+                "-fno-asynchronous-unwind-tables",
+                "-fno-stack-protector",
+                "-fPIC",
+                "-c",
+                "input.c",
+            ]),
+        );
+        let input = fs::read(dir.join("input.o")).unwrap();
+        let mut ld = linker();
+        match binding {
+            Binding::Preemptible => {}
+            Binding::Symbolic => {
+                ld.arg("-Bsymbolic");
+            }
+            Binding::SymbolicFunctions => {
+                ld.arg("-Bsymbolic-functions");
+            }
+        }
+        run(dir, ld.args(["-shared", "-soname", "libsum.so", "-o", "libsum.so", "input.o"]));
+        let image = fs::read(dir.join("libsum.so")).unwrap();
+        let library = provider_call(&input, &image, "libsum.so", binding).unwrap();
+        let indirect = !protected && binding != Binding::Symbolic;
+        assert_eq!(library.preemptible().len(), if indirect { 2 } else { 0 });
+        if indirect {
+            let elf = parse_pie(&image).unwrap();
+            let at = section(&elf, b".rela.dyn").offset as usize;
+            let mut bad = image.clone();
+            for byte in 12..16 {
+                bad.swap(at + byte, at + 24 + byte);
+            }
+            assert!(provider_call(&input, &bad, "libsum.so", binding).is_err());
+            // Even a well-formed LEA of the provider's actual definition
+            // would bypass interposition. It is correct under -Bsymbolic.
+            let mut bad = image.clone();
+            let text = section(&elf, b".text");
+            let field = *bald_validate_elf::parse(&input).unwrap().relas.first().unwrap();
+            let symbol = bald_validate_elf::parse(&input).unwrap().symbols[field.symbol];
+            let target = library.lookup(symbol.name, None).unwrap().symbol.value;
+            let at = (text.offset + field.offset) as usize;
+            assert_eq!(bad[at - 2], 0x8b);
+            bad[at - 2] = 0x8d;
+            let disp = i32::try_from(target - text.addr - field.offset - 4).unwrap();
+            bad[at..at + 4].copy_from_slice(&disp.to_le_bytes());
+            assert!(matches!(provider_call(&input, &bad, "libsum.so", binding), Err(Error::Contradiction(_))));
+        }
+        let deps =
+            [Dependency { library: &earlier, as_needed: false }, Dependency { library: &library, as_needed: true }];
+        let req = Request { search: Some(Search::Runpath(b"$ORIGIN")), ..request(&deps) };
+        let calls = if protected {
+            "call sum@PLT; mov %eax,%edi; mov $60,%eax; syscall"
+        } else {
+            "mov a(%rip),%ebx; mov $23,%ecx; mov %ecx,a(%rip); call sum@PLT; add %ebx,%eax; mov %eax,%edi; mov $60,%eax; syscall"
+        };
+        let (obj, app) = build(dir, calls, req);
+        let client = validate(&obj, &app, req).unwrap();
+        assert_eq!(client.provider_data().len(), usize::from(indirect));
+        assert_eq!(client.provider_overrides().len(), usize::from(indirect));
+        if indirect {
+            let data = client.provider_data()[0];
+            assert_eq!(data.reference, (1, library.lookup(b"b", None).unwrap().row));
+            assert_eq!(data.definition, (0, earlier.lookup(b"b", None).unwrap().row));
+            let over = client.provider_overrides()[0];
+            assert_eq!(over.reference, (1, library.lookup(b"a", None).unwrap().row));
+            assert_eq!(client.imports()[over.executable_row - 1].name, b"a");
+        }
+        if cfg!(target_env = "gnu") && Path::new(INTERP).exists() {
+            let status = Command::new(INTERP).arg(dir.join("app")).env_clear().status().unwrap();
+            let expected = if indirect {
+                5 + 23 + 11
+            } else if protected {
+                5 + 7
+            } else {
+                5 + 5 + 7
+            };
+            assert_eq!(status.code(), Some(expected));
+        }
+    }
 }

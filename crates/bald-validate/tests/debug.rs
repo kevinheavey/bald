@@ -118,3 +118,42 @@ fn exclusion_is_conditional_on_the_original_relocation_table() {
         assert!(matches!(validate(&options, &[&bad], &output), Err(Error::Unsupported(_))));
     }
 }
+
+#[test]
+fn allocated_debugger_script_reference_is_live_read_only_data() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    let script = |path| {
+        format!(
+            r#"
+.section .debug_gdb_scripts,"aMS",@progbits,1
+.weak __rustc_debug_gdb_scripts_section__
+.type __rustc_debug_gdb_scripts_section__,@object
+__rustc_debug_gdb_scripts_section__:
+.byte 1
+.asciz "{path}"
+.size __rustc_debug_gdb_scripts_section__, .-__rustc_debug_gdb_scripts_section__
+"#
+        )
+    };
+    let entry = ".globl _start\n_start: .quad __rustc_debug_gdb_scripts_section__\n";
+    let good = assemble(dir, "a.o", &format!("{entry}{}", script("pretty.py")));
+    let losing = assemble(dir, "b.o", &script("losing.py"));
+    let options = Options { gc_sections: true, ..Options::default() };
+    let output = link(dir, &["a.o", "b.o"], true, false);
+    let report = validate(&options, &[&good, &losing], &output).unwrap();
+    assert_eq!(report.excluded_debug.sections, 0);
+    assert_eq!((report.sections, report.fields, report.bytes), (2, 1, 19));
+    let image = parse(&output).unwrap();
+    let s = image.sections.iter().find(|s| s.name == b".debug_gdb_scripts").unwrap();
+    assert_eq!(s.data, b"\x01pretty.py\0");
+    let mut bad = output.clone();
+    bad[s.offset as usize + 1..s.offset as usize + 7].copy_from_slice(b"losing");
+    assert!(
+        matches!(validate(&options, &[&good, &losing], &bad), Err(Error::Contradiction(s)) if s.contains("unrelocated byte"))
+    );
+    let mut malformed = good.clone();
+    let s = parse(&good).unwrap().sections.into_iter().find(|s| s.name == b".debug_gdb_scripts").unwrap();
+    malformed[s.offset as usize + 2] = 0;
+    assert!(matches!(validate(&options, &[&malformed, &losing], &output), Err(Error::Unsupported(_))));
+}

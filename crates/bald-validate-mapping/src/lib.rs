@@ -167,6 +167,7 @@ fn check_loads(
 ) -> Result<(), Error> {
     let Profile { shared, client, frames: frame_header } = profile;
     let dynamic = elf.kind == 3 || client;
+    let tls = !dynamic || shared || client || matches!(padding, Padding::Reserved(_));
     if elf.sections.is_empty() {
         return Err(Unsupported("expected section headers".into()));
     }
@@ -184,7 +185,7 @@ fn check_loads(
         .iter()
         // The separately checked TLS module zero-fills .tbss. It can
         // overlap ordinary data and does not occupy space in a PT_LOAD.
-        .filter(|s| !((!dynamic || shared || client) && s.name == b".tbss" && s.kind == 8 && s.flags == 0x403))
+        .filter(|s| !(tls && s.name == b".tbss" && s.kind == 8 && s.flags == 0x403))
         .filter(|s| s.flags & 2 != 0 && (s.size != 0 || replaced.is_some() && s.name.starts_with(b".bald.")))
         .collect();
     sections.sort_unstable_by_key(|s| s.addr);
@@ -227,7 +228,7 @@ fn check_loads(
                 continue;
             }
             GNU_RELRO => continue,
-            7 if !dynamic || shared || client => continue, // PT_TLS is checked against the input module.
+            7 if tls => continue, // PT_TLS is checked against the input module.
             // Separate note checkers match payloads and their headers.
             NOTE if properties || other_notes => continue,
             GNU_PROPERTY if properties => continue,
@@ -273,6 +274,10 @@ fn check_loads(
             let unwind_sections = match group {
                 [ro, rest @ ..] if ro.name == b".rodata" => rest,
                 _ => group,
+            };
+            let unwind_sections = match unwind_sections {
+                [gdb, rest @ ..] if client && gdb.name == b".debug_gdb_scripts" => rest,
+                _ => unwind_sections,
             };
             // GNU may place the ABI note after the unwind pair.
             let unwind_sections = match unwind_sections {
@@ -394,6 +399,7 @@ fn check_contents(
             b".rela.iplt" if !dynamic => 4,
             b".igot" if !dynamic => 6,
             b".stapsdt.base" if !dynamic => 4,
+            b".debug_gdb_scripts" if (!dynamic || client) && s.kind == 1 && s.flags == 0x32 => 4,
             b".gcc_except_table" | b".note.ABI-tag" | b"rodata.cst32" if !dynamic || client => 4,
             b".rodata" | b".eh_frame" | b".note.gnu.property" | b".note.gnu.build-id" => 4,
             b".gnu.version" | b".gnu.version_d" | b".hash" | b".gnu.hash" | b".dynsym" | b".dynstr" | b".rela.dyn"
@@ -405,7 +411,13 @@ fn check_contents(
             b".gnu.version_r" | b".rela.plt" if dynamic => 4,
             b".plt" | b".plt.got" if dynamic && s.kind == 1 && s.flags == 6 => 5,
             b".dynamic" if dynamic => 6,
-            b".tdata" if (!dynamic || client || elf.entry == 0) && s.kind == 1 && s.flags == 0x403 => 6,
+            b".tdata"
+                if (!dynamic || client || elf.entry == 0 || matches!(padding, Padding::Reserved(_)))
+                    && s.kind == 1
+                    && s.flags == 0x403 =>
+            {
+                6
+            }
             b".preinit_array" | b".init_array" | b".fini_array" if !dynamic || client => 6,
             b".got" | b".got.plt" if s.kind == 1 && s.flags == 3 => 6,
             b".data.rel.ro" if s.kind == 1 && s.flags == 3 => 6,

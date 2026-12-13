@@ -46,8 +46,10 @@ second reads [frozen inputs](../bald-validate-capture/README.md), including
 response files, missing earlier library candidates and external thin archive
 members. Replay reconstructs the invocation using only those recorded
 lookups. Both forms reject output options that were recorded only for
-inventory. The command profile expects an explicit `--no-incremental`
-and a disabled build ID.
+inventory. Choose the layout explicitly. The static GNU profile also
+checks `--incremental --eh-frame-hdr` and the supported build ID notes.
+A valid digest alone cannot establish that the current inputs produced
+the executable.
 
 ## Contract
 
@@ -281,7 +283,7 @@ BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/debug/bald-elf" \
 ```
 
 The [dynamic generator replay](../bald-test-support-fuzz/examples/fuzz-incremental-dynamic/validation.rs)
-checks twelve saved prefixes with GCC and Clang. It uses the original
+checks twenty-one saved prefixes with GCC and Clang. It uses the original
 compiler options and link commands. The generated DSO is a trusted input
 whose lookup tables are checked. Its unconditional dependency must remain
 present before the program imports its first symbol. Verify each cached
@@ -290,7 +292,14 @@ inputs as well. A hidden symbol changing from strong to weak with the
 same body and no competing definition still has a legal prior placement.
 All other previous images in the saved prefixes must fail. The replay
 covers import addition and removal, data via the
-GOT, function calls via the PLT and ordinary byte changes.
+GOT, function calls via the PLT, ordinary byte changes and packed C
+function-pointer tables. Independently corrupt an encoded loader site
+and the pointer stored at the site. Four prefixes also edit the
+executable’s own TLS module, including a zero-filled variable becoming
+initialized and GD pairs becoming local-exec sequences. Check the
+template, thread offsets, and any unused resolver declaration. These
+checks only cover contiguous TLS layouts. An overlapping reserved
+section and TLS template fail the independent ELF file extent check.
 
 ```sh
 BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/debug/bald-elf" \
@@ -308,6 +317,33 @@ lookup through the requested GNU or SysV tables. The API
 `validate_library` returns the checked library for client tests.
 The claim covers dynamic exports. It excludes the static symbol table's
 naming convention for private aliases.
+
+## Hosted executables
+
+The [C and C++ tests](tests/hosted_dynamic.rs) and [Cargo
+test](tests/hosted_rust.rs) check complete native links from captured
+compiler invocations. They exercise CRT startup, archive selection,
+GC, executable exports, interposition, symbol versions, exception
+tables and dynamic relocations. The Cargo fixture catches a Rust panic.
+See [capture instructions](../../scripts/validator-corpus.md) for larger
+targets and measurement runs. A separate execution probe supplements
+the byte and relocation checks.
+
+These cases trust the compiler, the supplied shared libraries and the
+runtime loader. The validator uses the captured lookup scope. It cannot
+predict a different search path, an injected library or the result of an
+IFUNC resolver. The reported byte count excludes out-of-scope debug data.
+Support depends on the compiler and system library versions.
+
+```sh
+cargo build --locked --profile ci-test -p bald-elf -p bald-validate
+cargo build --locked --profile ci-test -p bald-validate-capture --example link_snapshot
+export BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/ci-test/bald-elf"
+export BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/ci-test/examples/link_snapshot"
+cargo test --locked --profile ci-test -p bald-validate \
+  --test hosted_totals --test hosted_rust --test hosted_dynamic --test static_cpp --test hosted_vtables \
+  --test glibc --test executable_exports --test pie_local -- --ignored
+```
 
 ## Separate checks for hosted C++ and LTO
 

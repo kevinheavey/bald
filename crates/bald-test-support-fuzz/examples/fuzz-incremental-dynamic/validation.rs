@@ -8,11 +8,33 @@ use bald_validate::{Error, Options, validate_client_history};
 use bald_validate_client::{Dependency, Request};
 use bald_validate_dynsym::HashStyle;
 use bald_validate_invocation::Driver;
+use bald_validate_pie::Mode;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
 const PREFIXES: &[(u64, &[&str], &[usize])] = &[
+    (
+        6210,
+        &["constant+add_call", "add_call+binding", "add_tls_use+binding", "tls_init+skip", "add_import"],
+        &[0, 0, 0, 0, 0, 1],
+    ),
+    (19721, &["tls_size", "tls_size", "add_import", "constant"], &[0, 0, 0, 1, 1]),
+    (
+        20277,
+        &["drop_call+add_tls_use", "add_import+tls_size", "add_tls_use+add_tls_use", "add_tls_use+skip", "add_tls_use"],
+        &[0, 0, 1, 1, 1, 1],
+    ),
+    (49454, &["drop_call", "add_func", "body+add_tls_use", "add_import", "skip+add_call"], &[0, 0, 0, 0, 1, 1]),
+    (51988, &["skip+add_pointer", "add_table_use", "add_import+skip", "skip+body"], &[0, 0, 0, 1, 1]),
+    (
+        62108,
+        &["add_pointer+add_pointer", "add_import", "body+add_call", "constant", "skip+add_func"],
+        &[0, 0, 1, 1, 1, 1],
+    ),
+    (92889, &["add_import+add_call", "drop_call", "add_pointer", "add_call", "add_pointer"], &[0, 1, 1, 1, 1, 1]),
+    (94653, &["add_import", "skip+add_pointer", "body"], &[0, 1, 1, 1]),
+    (145441, &["add_import", "binding", "add_pointer+skip", "drop_call"], &[0, 1, 1, 1, 1]),
     (63036, &["add_import", "constant", "body", "body+skip"], &[0, 1, 1, 1, 1]),
     (70003, &["constant+constant", "add_import", "body", "constant"], &[0, 0, 1, 1, 1]),
     (435882, &["add_import", "binding", "add_call", "constant"], &[0, 1, 1, 1, 1]),
@@ -33,16 +55,11 @@ fn sequence(seed: u64, edits: &[&str], mut visit: impl FnMut(usize, &Program, &S
     let shape = Shape::draw(&mut rng, true);
     // No reordering, dropping flags or adjusting compilation. The fixed
     // -ll before the direct objects is unconditional, even without imports.
-    assert!(
-        !shape.archived
-            && matches!(
-                shape.options.as_slice(),
-                ["--incremental"]
-                    | ["--incremental", "--hash-style=gnu"]
-                    | ["--incremental", "-z", "now"]
-                    | ["--incremental", "-z", "now", "--hash-style=gnu"]
-            )
-    );
+    assert!(!shape.archived);
+    let flags = shape.options.strip_prefix(&["--incremental"]).expect("explicit incremental mode");
+    let flags = flags.strip_prefix(&["-z", "pack-relative-relocs"]).unwrap_or(flags);
+    let flags = flags.strip_prefix(&["-z", "now"]).unwrap_or(flags);
+    assert!(flags.is_empty() || flags == ["--hash-style=gnu"]);
     let mut steps = std::iter::once("cold").chain(edits.iter().copied());
     let mut next = |n, edit: &str, p: &Program| {
         assert_eq!(steps.next(), Some(edit), "seed {seed}, step {n}");
@@ -103,7 +120,14 @@ fn replay(linker: &Path, seed: u64, edits: &[&str], counts: &[usize]) -> Result<
             now: shape.options.contains(&"now"),
         };
         let frames = !shape.flags.contains(&"-fno-asynchronous-unwind-tables");
-        let opts = Options { driver: Some(Driver::Lld), reserved: !frames, replaced: frames, ..Options::default() };
+        let packed = shape.options.contains(&"pack-relative-relocs");
+        let opts = Options {
+            driver: Some(Driver::Lld),
+            reserved: !frames,
+            replaced: frames,
+            pie: Some(if packed { Mode::Relr } else { Mode::Rela }),
+            ..Options::default()
+        };
         let validate = |image: &[u8], with_prior: bool| {
             let prior = history
                 .iter()
@@ -117,7 +141,49 @@ fn replay(linker: &Path, seed: u64, edits: &[&str], counts: &[usize]) -> Result<
         let scratch = fs::read(c.dir.join("scratch.bin"))?;
         for (image, prior) in [(&current, true), (&scratch, false)] {
             let got = validate(image, prior).with_context(|| format!("seed {seed} step {step} {route}"))?;
-            assert_eq!(got, (counts[step], counts[step], vec![0], frames));
+            // Fully relaxed GD pairs can leave an inert declaration.
+            // One re-placement kept its prior declarations unchanged.
+            let helper =
+                matches!(seed, 6210 | 49454) && step >= 3 || seed == 20277 && (step >= 2 || step == 1 && !prior);
+            assert_eq!(got, (counts[step] + p.pointers(), counts[step] + usize::from(helper), vec![0], frames));
+        }
+        if (seed, step) == (6210, 4) {
+            let image = Image::read(&c.dir.join("out"));
+            let text = image.expect(".text");
+            let code = &current[text.offset as usize..(text.offset + text.size) as usize];
+            let pc = code
+                .windows(9)
+                .position(|w| w == [0x64, 0x48, 0x8b, 4, 0x25, 0, 0, 0, 0])
+                .context("no thread-pointer load")?;
+            let tls = image.segments.iter().position(|p| p.kind == 7).context("no TLS template")?;
+            for (at, reason) in [
+                (64 + tls * 56 + 40, "invalid PT_TLS"),
+                (image.expect(".tdata").offset as usize, "unrelocated byte"),
+                (text.offset as usize + pc + 12, "TLS rewrite"),
+                (image.expect(".dynsym").offset as usize + 24 + 8, "wrong client symbol metadata"),
+                (image.expect(".got").offset as usize, "nonzero incremental GOT spare"),
+            ] {
+                let mut bad = current.clone();
+                bad[at] ^= 1;
+                let result = validate(&bad, true);
+                ensure!(
+                    matches!(&result,Err(Error::Contradiction(msg)) if msg.contains(reason)),
+                    "expected {reason}, got {result:?}"
+                );
+            }
+        }
+        if packed && p.pointers() > 0 {
+            let image = Image::read(&c.dir.join("out"));
+            let relr = image.expect(".relr.dyn");
+            let mut bad = current.clone();
+            let at = relr.offset as usize;
+            bad[at] ^= 2;
+            ensure!(matches!(validate(&bad,true),Err(Error::Contradiction(msg)) if msg.contains("RELR site")));
+            // Preserve all loader metadata while changing the unbiased
+            // pointer. This must fail the ordinary relocation check.
+            let mut bad = current.clone();
+            bad[image.expect(".data.rel.ro").offset as usize] ^= 1;
+            ensure!(matches!(validate(&bad,true),Err(Error::Contradiction(msg)) if msg.contains("relocation type 1")));
         }
         if let Some((old, _)) = history.last() {
             let result = validate(old, true);
