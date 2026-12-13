@@ -465,6 +465,9 @@ pub struct Rebuilt {
     /// The initialized part's size, and where the zero-filled part begins.
     pub initialized: u64,
     pub zeroed: u64,
+    /// The output section alignments can differ from PT_TLS.p_align.
+    pub initialized_align: u64,
+    pub zeroed_align: u64,
     pub size: u64,
     pub align: u64,
 }
@@ -510,13 +513,15 @@ impl Rebuilt {
         };
         fill(false, &mut at);
         let initialized = at;
+        let initialized_align = strictest(false);
+        let zeroed_align = strictest(true);
         if sections.iter().any(|s| s.0) {
-            at = at.next_multiple_of(strictest(true));
+            at = at.next_multiple_of(zeroed_align);
         }
         let zeroed = at;
         fill(true, &mut at);
-        let align = strictest(false).max(strictest(true));
-        (offsets, Rebuilt { start: 0, initialized, zeroed, size: at, align })
+        let align = initialized_align.max(zeroed_align);
+        (offsets, Rebuilt { start: 0, initialized, zeroed, initialized_align, zeroed_align, size: at, align })
     }
 }
 
@@ -532,6 +537,7 @@ mod tests {
         let sections = [(false, 8, 4), (true, 0x43, 64), (false, 4, 4), (true, 0x24, 32)];
         let (offsets, template) = Rebuilt::lay_out(&sections);
         assert_eq!(offsets, [0, 0x40, 8, 0xa0]);
+        assert_eq!((template.initialized_align, template.zeroed_align), (4, 64));
         assert_eq!((template.initialized, template.zeroed, template.size, template.align), (0xc, 0x40, 0xc4, 64));
         assert_eq!(Rebuilt { start: 0x1000, ..template }.end(), 0x1100);
     }

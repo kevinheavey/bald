@@ -105,6 +105,7 @@ pub fn rewrite(
         rela_dyn,
         relr,
         dynamic: moved,
+        tls_align: plan.template.map(|t| (t.initialized_align, t.zeroed_align)),
         versioned: exports.and_then(|e| e.versioned),
     })
 }
