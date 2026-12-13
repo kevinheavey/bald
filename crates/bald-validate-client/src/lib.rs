@@ -237,7 +237,7 @@ pub fn check<'a>(
     live: impl Fn(usize, usize) -> bool,
     request: Request<'_>,
 ) -> Result<Client<'a>, ReadError> {
-    let (needed, mut expected) = providers::resolve(objects, live, request.libraries)?;
+    let providers::Scope { needed, mut expected, resolver } = providers::resolve(objects, live, request.libraries)?;
     let mut view = dynamic::read(image, generated)?;
     let mut names = BTreeSet::new();
     interpreter(image, &view, request.interpreter)?;
@@ -250,8 +250,11 @@ pub fn check<'a>(
     view.tags.require(elf::DT_DEBUG, 0)?;
     let versions = versions::read(&mut view, request.libraries, &expected)?;
     let mut uses = Vec::new();
-    let dynamic_fields =
-        [b".rela.plt", b".rela.dyn"].iter().filter_map(|&name| view.section(name)).map(|s| s.data.len() / 24).sum();
+    let dynamic_fields = [b".rela.plt", b".rela.dyn"]
+        .iter()
+        .filter_map(|&name| view.section(name))
+        .map(|s| s.data.as_chunks::<24>().0.iter().filter(|row| **row != [0; 24]).count())
+        .sum();
     let provider_calls = providers::calls(&needed, request.libraries)?;
     let mut client =
         Client { needed, imports: Vec::new(), references: BTreeMap::new(), dynamic_fields, provider_calls };
@@ -292,7 +295,7 @@ pub fn check<'a>(
     if view.strings.data.split(|&b| b == 0).any(|s| !s.is_empty() && !names.contains(s)) {
         return Err("unexplained client dynamic string".into());
     }
-    let slots = dispatch::check(image, &mut view, request.now)?;
+    let slots = dispatch::check(image, &mut view, request.now, resolver)?;
     for (import, slot) in client.imports.iter_mut().zip(slots) {
         import.plt = slot.plt;
         import.got = slot.got;

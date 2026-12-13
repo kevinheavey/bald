@@ -4,6 +4,7 @@
 
 pub mod fields;
 mod instruction;
+pub mod tls;
 
 use bald_validate_elf::{Elf, Rela, Section};
 use std::collections::BTreeSet;
@@ -32,10 +33,19 @@ pub struct Table<'a> {
     plt: bool,
     incremental: bool,
     referenced: bool,
+    dynamic_tls: bool,
+    helper_reservation: bool,
+    helper_removed: bool,
     slots: BTreeSet<usize>,
 }
 
 impl<'a> Table<'a> {
+    /// Paired GD and TLSDESC inputs must use a verified dynamic TLS
+    /// slot rather than a fixed displacement.
+    pub fn client() -> Self {
+        Self { dynamic_tls: true, ..Self::default() }
+    }
+
     /// Check the generated metadata. Load permissions and RELRO are checked
     /// independently by the ELF mapping validator.
     pub fn new(out: &Elf<'a>, incremental: bool) -> Result<Self, Error> {
@@ -45,10 +55,15 @@ impl<'a> Table<'a> {
     pub fn with_driver(out: &Elf<'a>, incremental: bool, gnu: bool) -> Result<Self, Error> {
         let mut got = None;
         let mut plt = None;
+        let mut helper_reservation = false;
         for (index, &s) in out.sections.iter().enumerate().filter(|(_, s)| generated(s.name)) {
             if out.kind != 2 {
                 return Err(Error::Unsupported("dynamic GOT".into()));
             }
+            // GNU ld can reserve just one unused word for a GD
+            // -fno-plt helper. No actual slot may use this reservation.
+            let reserved = gnu && !incremental && s.name == b".got" && s.data == [0; 8] && s.entsize == 0;
+            helper_reservation |= reserved;
             if s.kind != 1
                 || s.flags != 3
                 || s.align != 8
@@ -57,7 +72,7 @@ impl<'a> Table<'a> {
                 || s.size != s.data.len() as u64
                 || !s.size.is_multiple_of(8)
                 || s.addr.checked_add(s.size).is_none()
-                || s.entsize != if gnu { 8 } else { 0 }
+                || s.entsize != if gnu && !reserved { 8 } else { 0 }
                 || s.link != 0
                 || s.info != 0
             {
@@ -86,7 +101,7 @@ impl<'a> Table<'a> {
         if got.is_some() && plt.is_none() {
             return Err(Error::Contradiction("missing static .got.plt".into()));
         }
-        Ok(Self { got, plt: plt.is_some(), incremental, ..Self::default() })
+        Ok(Self { got, plt: plt.is_some(), incremental, helper_reservation, ..Self::default() })
     }
 
     /// A live local-exec TLS relocation can request the static GOT PLT
@@ -137,7 +152,11 @@ impl<'a> Table<'a> {
         if self.plt && !self.referenced {
             return Err(Error::Contradiction("unrequested static GOT".into()));
         }
-        if let Some(got) = self.got {
+        if self.helper_reservation {
+            if !self.helper_removed || !self.slots.is_empty() {
+                return Err(Error::Contradiction("unexpected static TLS resolver word".into()));
+            }
+        } else if let Some(got) = self.got {
             let used = self.slots.len();
             let capacity = if self.incremental { used.next_multiple_of(2) + 2048 } else { used };
             if got.data.len() / 8 != capacity

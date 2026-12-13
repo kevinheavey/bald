@@ -30,7 +30,12 @@ fn decode(stub: &[u8; 16], entry: u64, header: u64) -> Option<(u64, usize)> {
 /// A split layout keeps the reserved words and JUMP_SLOT rows in
 /// .got.plt, with GLOB_DAT or TPOFF64 slots in .got. GNU ld may concatenate those
 /// regions into .got when all slots are bound before RELRO protection.
-pub fn check(image: &Elf<'_>, view: &mut dynamic::Tables<'_>, now: bool) -> Result<Vec<Slots>, ReadError> {
+pub fn check(
+    image: &Elf<'_>,
+    view: &mut dynamic::Tables<'_>,
+    now: bool,
+    tls_resolver: Option<u32>,
+) -> Result<Vec<Slots>, ReadError> {
     let count = (view.symbols.data.len() / 24).checked_sub(1).ok_or("missing dynamic symbol sentinel")?;
     let mut slots = vec![Slots::default(); count];
     let plt = view.section(b".plt");
@@ -75,7 +80,14 @@ pub fn check(image: &Elf<'_>, view: &mut dynamic::Tables<'_>, now: bool) -> Resu
         if plt.size != (prefix / 8 - 2) * 16 || (jumps.is_none() && indirect.is_none()) {
             return Err("wrong PLT dimensions".into());
         }
-        check_stubs(plt, header, jumps.map_or(&[][..], |s| s.data), prefix, &mut slots)?;
+        // GNU ld can reserve a zero PLT entry for a removed GD helper.
+        // glibc's lazy resolver rejects R_X86_64_NONE in DT_JMPREL.
+        let rows = jumps.map_or(&[][..], |s| s.data);
+        let empty = tls_resolver == Some(elf::R_X86_64_PLT32) && rows == [0; 24];
+        if empty && (!now || plt.data[16..] != [0; 16] || header.data[24..32] != [0; 8]) {
+            return Err("invalid or lazy empty TLS resolver slot".into());
+        }
+        check_stubs(plt, header, rows, prefix, &mut slots, empty)?;
     } else if jumps.is_some() || indirect.is_some() {
         return Err("missing .plt".into());
     }
@@ -90,7 +102,10 @@ pub fn check(image: &Elf<'_>, view: &mut dynamic::Tables<'_>, now: bool) -> Resu
         if first < protected.vaddr || end > limit {
             return Err("unprotected GLOB_DAT slots".into());
         }
-        for row in reloc.data.as_chunks::<24>().0 {
+        // With -fno-plt an eliminated helper may leave one empty
+        // RELA at the front. Its GOT word can be anywhere in .got.
+        let empty = tls_resolver == Some(elf::R_X86_64_GOTPCRELX) && reloc.data.starts_with(&[0; 24]);
+        for row in &reloc.data.as_chunks::<24>().0[usize::from(empty)..] {
             let slot = long(row);
             let symbol = word(&row[12..]) as usize;
             if !(1..=slots.len()).contains(&symbol) {
@@ -112,6 +127,14 @@ pub fn check(image: &Elf<'_>, view: &mut dynamic::Tables<'_>, now: bool) -> Resu
             let initial = long(&got.data[(slot - got.addr) as usize..]);
             if initial != 0 && (tls || Some(initial) != slots[symbol - 1].plt) {
                 return Err(format!("wrong GLOB_DAT or TPOFF64 initial value at {slot:#x}").into());
+            }
+        }
+        if empty {
+            // The dimension check and distinct sites leave exactly one
+            // unused aligned word. Neither the loader nor a stub uses it.
+            let slot = (first..end).step_by(8).find(|s| !globals.contains_key(s)).ok_or("missing TLS resolver word")?;
+            if long(&got.data[(slot - got.addr) as usize..]) != 0 {
+                return Err("nonzero unused TLS resolver word".into());
             }
         }
     }
@@ -137,6 +160,7 @@ fn check_stubs(
     reloc: &[u8],
     prefix: u64,
     slots: &mut [Slots],
+    empty: bool,
 ) -> Result<(), ReadError> {
     let first = &plt.data[..16];
     if first[..2] != [0xff, 0x35]
@@ -146,6 +170,9 @@ fn check_stubs(
         || (first[12..] != [0x90; 4] && first[12..] != [0x0f, 0x1f, 0x40, 0])
     {
         return Err("wrong PLT resolver entry".into());
+    }
+    if empty {
+        return Ok(());
     }
     let mut jumps = BTreeMap::new();
     let mut symbols = BTreeSet::new();

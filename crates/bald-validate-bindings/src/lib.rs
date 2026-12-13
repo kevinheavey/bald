@@ -42,6 +42,7 @@ pub struct Bindings<'a> {
     // A reference can make a definition in a different object less visible.
     visibility: BTreeMap<&'a [u8], u8>,
     required: BTreeSet<&'a [u8]>,
+    tls_helpers: BTreeSet<(usize, usize)>,
     special: bool,
     absolute: BTreeMap<&'a [u8], (u64, u64, u8)>,
     commons: BTreeMap<&'a [u8], common::Common>,
@@ -104,7 +105,13 @@ impl<'a> Bindings<'a> {
     }
 
     pub fn add(&mut self, file: usize, obj: &Elf<'a>, discarded: &Discarded) -> Result<(), Error> {
+        if let Some(row) = bald_validate_got::tls::resolver(obj).map_err(|s| Error::Unsupported(s.into()))? {
+            self.tls_helpers.insert((file, row));
+        }
         for (row, &s) in obj.symbols.iter().enumerate().skip(1) {
+            if self.tls_helpers.contains(&(file, row)) {
+                continue;
+            }
             if s.bind == 0 && s.kind == 4 && s.section == 0xfff1 {
                 continue;
             } // STT_FILE
@@ -208,6 +215,9 @@ impl<'a> Bindings<'a> {
     }
 
     pub fn complete(&mut self, defer_unresolved: bool) -> Result<(), Error> {
+        if !self.tls_helpers.is_empty() && self.defs.contains_key(b"__tls_get_addr".as_slice()) {
+            return Err(Error::Unsupported("user-defined TLS resolver".into()));
+        }
         self.resolve_commons();
         if !defer_unresolved && let Some(&name) = self.required.iter().find(|name| !self.defs.contains_key(**name)) {
             return Err(Error::Contradiction(format!("unresolved strong name {:?}", label(name))));

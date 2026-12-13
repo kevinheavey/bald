@@ -13,7 +13,7 @@ pub(super) enum Reference {
 // Never treat the end of a different instruction's immediate as an opcode.
 // Use only the length decoder here. The rewrite must independently
 // satisfy the opcode, register, field range and target checks below.
-fn boundary(bytes: &[u8]) -> bool {
+pub(super) fn boundary(bytes: &[u8]) -> bool {
     iced_x86::Decoder::new(64, bytes, iced_x86::DecoderOptions::NONE).into_iter().all(|i| !i.is_invalid())
 }
 

@@ -499,7 +499,7 @@ fn check<'a>(
         .map_err(output_error)?;
     let mut iplt = ifunc::Table::new(&out).map_err(output_error)?;
     let mut got = if dynamic {
-        bald_validate_got::Table::default()
+        bald_validate_got::Table::client()
     } else {
         bald_validate_got::Table::with_driver(
             &out,
@@ -550,7 +550,13 @@ fn check<'a>(
                     }
                 }
                 coverage.fields += fields::check::<Error>(s.data, actual, loc.address, &relas, &mut got, |r| {
+                    let paired = bald_validate_got::tls::paired(r.kind);
                     if let Some(client) = &client {
+                        if paired {
+                            return client
+                                .got(file, r.symbol)
+                                .ok_or_else(|| Error::Unsupported("missing paired TLS import".into()));
+                        }
                         if !matches!(r.kind, 2 | 4 | 24) {
                             return Err(Error::Unsupported("non-PC-relative client field".into()));
                         }
@@ -566,18 +572,17 @@ fn check<'a>(
                         let chosen = objects[owner].symbols[row];
                         objects[owner].sections.get(chosen.section).is_some_and(bald_validate_tls::is_tls)
                     });
-                    if bald_validate_tls::is_tpoff(r.kind) || r.kind == bald_validate_got::GOTTPOFF {
-                        if r.kind == bald_validate_got::GOTTPOFF && (dynamic || s.flags & 4 == 0) {
-                            return Err(Error::Unsupported("expected static GOTTPOFF code".into()));
+                    let indirect_tls = paired || r.kind == bald_validate_got::GOTTPOFF;
+                    if bald_validate_tls::is_tpoff(r.kind) || indirect_tls {
+                        if indirect_tls && (dynamic || s.flags & 4 == 0) {
+                            return Err(Error::Unsupported("expected static TLS code".into()));
                         }
-                        // GOTTPOFF's -4 is the RIP bias for the input GOT
-                        // load, never an addend to the thread displacement.
-                        let offset = if r.kind == bald_validate_got::GOTTPOFF {
-                            bald_validate_elf::Rela { kind: 23, addend: 0, ..*r }
-                        } else {
-                            *r
-                        };
+                        // -4 is the RIP bias for the input GOT reference,
+                        // never an addend to the thread displacement.
+                        let offset =
+                            if indirect_tls { bald_validate_elf::Rela { kind: 23, addend: 0, ..*r } } else { *r };
                         if !dynamic
+                            && !paired
                             && target.is_none()
                             && (sym.section, sym.bind, sym.kind, sym.value, sym.size) == (0, 2, 6, 0, 0)
                         {
