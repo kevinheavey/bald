@@ -154,3 +154,16 @@ fn four_alignment_nops_can_be_trimmed_only_at_a_known_instruction_boundary() {
     compact[41..44].copy_from_slice(&padded[41..44]);
     assert!(matches!(verify(&padded, &compact), Err(Error::Contradiction(_))));
 }
+
+#[test]
+fn llvm_unwind_sections_require_the_same_fde_provenance() {
+    let input = [&CIE[..], &FDE].concat();
+    let mut objects = [object(&input), object(&input)];
+    objects[0].sections[0].kind = 0x7000_0001;
+    let mut good = records();
+    assert_eq!(check(&objects, &output(&good, None), address, false), Ok(2));
+    good[36] ^= 1;
+    assert!(matches!(check(&objects, &output(&good, None), address, false), Err(Error::Contradiction(_))));
+    objects[0].sections[0].kind += 1;
+    assert!(matches!(check(&objects, &output(&records(), None), address, false), Err(Error::Unsupported(_))));
+}

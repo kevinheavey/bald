@@ -338,3 +338,60 @@ fn comdat_exports_and_their_associations_must_agree_before_coalescing() {
     let conflict = archive(dir, "conflict.a", &["left.o", "right.o"]);
     assert!(matches!(select(&[&entry,&conflict]),Err(Error::Contradiction(s)) if s.contains("duplicate strong")));
 }
+
+#[test]
+fn rust_metadata_is_never_an_alternate_provider() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let entry = object(dir, "caller.o", ".globl _start\n_start: .quad f\n");
+    let provider = object(dir, "café.o", ".globl f\nf: ret\n");
+    fs::write(dir.join("lib.rmeta"), b"rust\0\0\0\x08payload").unwrap();
+    let mut lib = archive(dir, "lib.rlib", &["lib.rmeta", "café.o"]);
+    let inputs = [file(&entry), file(&lib)];
+    assert_eq!(select_with(Mode::BaldLld, &inputs, None).unwrap(), [&entry[..], &provider]);
+    let whole = [file(&entry), Input { whole_archive: true, ..file(&lib) }];
+    assert!(matches!(select_with(Mode::BaldLld, &whole, None), Err(Error::Unsupported(_))));
+    // Member names are byte strings, including for non-UTF8 inputs.
+    let header = u32::from_be_bytes(lib[72..76].try_into().unwrap()) as usize;
+    lib[header] = 0xff;
+    assert_eq!(select(&[&entry, &lib]).unwrap(), [&entry[..], &provider]);
+    let metadata = lib.windows(9).position(|s| s == b"lib.rmeta").unwrap();
+    for at in [metadata, metadata + 60] {
+        let mut bad = lib.clone();
+        bad[at] ^= 1;
+        assert!(matches!(select(&[&entry, &bad]), Err(Error::Unsupported(_))));
+    }
+    lib[72..76].copy_from_slice(&(metadata as u32).to_be_bytes());
+    assert!(matches!(select(&[&entry, &lib]), Err(Error::Unsupported(_))));
+    let named = object(dir, "lib.rmeta", ".globl f\nf: .byte 1\n");
+    let deceptive = archive(dir, "named.rlib", &["lib.rmeta", "café.o"]);
+    assert_eq!(select(&[&entry, &deceptive]).unwrap(), [&entry[..], &named]);
+}
+
+#[test]
+fn embedded_bitcode_requires_excluded_section_on_native_object() {
+    use bald_validate_archive::excluded_metadata;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let entry = object(dir, "caller.o", ".globl _start\n_start: .quad f\n");
+    let asm = ".section .llvmbc,\"e\",@progbits\n.byte 0x42,0x43,0xc0,0xde\n.section .llvmcmd,\"e\",@progbits\n";
+    let provider = object(dir, "rust.o", &format!(".globl f\nf: ret\n{asm}"));
+    let mut obj = bald_validate_elf::parse(&provider).unwrap();
+    let bc = obj.sections.iter().position(|s| s.name == b".llvmbc").unwrap();
+    let cmd = obj.sections.iter().position(|s| s.name == b".llvmcmd").unwrap();
+    assert!(excluded_metadata(&obj, bc) && excluded_metadata(&obj, cmd));
+    let good = obj.sections[bc];
+    obj.sections[bc].flags |= 2;
+    assert!(!excluded_metadata(&obj, bc));
+    obj.sections[bc] = good;
+    obj.sections[bc].data = b"junk";
+    assert!(!excluded_metadata(&obj, bc));
+    obj.sections[bc] = good;
+    obj.symbols[1].section = bc;
+    assert!(!excluded_metadata(&obj, bc));
+    for magic in [b"BC\xc0\xde", b"\xde\xc0\x17\x0b"] {
+        fs::write(dir.join("bitcode.o"), magic).unwrap();
+        let lib = archive(dir, "lib.rlib", &["bitcode.o", "rust.o"]);
+        assert!(matches!(select(&[&entry, &lib]), Err(Error::Unsupported(reason)) if reason.contains("bitcode-only")));
+    }
+}

@@ -189,3 +189,18 @@ fn only_canonical_descriptors_and_sections_are_in_scope() {
         assert!(matches!(check(&[elf(&good, false)], &output), Err(ReadError::Malformed(_))));
     }
 }
+
+#[test]
+fn nonallocated_rust_input_note_still_participates() {
+    let left = note(false, 3);
+    let right = note(false, 1);
+    let mut objects = [elf(&left, false), elf(&right, false)];
+    objects[1].sections[0].flags = 0;
+    let mut image = elf(&right, true);
+    check(&objects, &image).unwrap();
+    assert!(matches!(check(&objects, &elf(&left, true)), Err(ReadError::Malformed(_))));
+    image.sections[0].flags = 0;
+    assert!(matches!(check(&objects, &image), Err(ReadError::Malformed(_))));
+    objects[1].sections[0].flags = 1;
+    assert!(matches!(check(&objects, &elf(&right, true)), Err(ReadError::Unsupported(_))));
+}

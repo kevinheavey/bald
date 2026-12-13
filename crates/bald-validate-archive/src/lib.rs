@@ -2,7 +2,7 @@
 //! This stage sees only ordered input snapshots, before section collection.
 #![forbid(unsafe_code)]
 
-use bald_validate_elf::parse;
+use bald_validate_elf::{Elf, parse};
 use object::archive::{Header, MAGIC, THIN_MAGIC};
 use object::read::archive::{ArchiveFile, ArchiveKind};
 use std::collections::{BTreeMap, BTreeSet};
@@ -20,6 +20,37 @@ pub enum Error {
 impl From<object::Error> for Error {
     fn from(error: object::Error) -> Self {
         Self::Unsupported(error.to_string())
+    }
+}
+
+fn bitcode(data: &[u8]) -> bool {
+    data.starts_with(b"BC\xc0\xde") || data.starts_with(&[0xde, 0xc0, 0x17, 0x0b])
+}
+
+/// Match inert metadata of native Rust/LLVM input objects. Do not treat
+/// labels, referenced bytes or linker-plugin bitcode as opaque metadata.
+pub fn excluded_metadata(obj: &Elf<'_>, index: usize) -> bool {
+    use object::elf;
+    let Some(s) = obj.sections.get(index) else { return false };
+    if s.flags != u64::from(elf::SHF_EXCLUDE)
+        || s.kind != elf::SHT_PROGBITS
+        || s.align != 1
+        || s.addr != 0
+        || s.link != 0
+        || s.info != 0
+        || s.entsize != 0
+        || s.data.len() as u64 != s.size
+        || obj.symbols.iter().any(|sym| sym.section == index)
+        || obj.relas.iter().any(|r| r.section == index)
+    {
+        return false;
+    }
+    match s.name {
+        b".rmeta" => s.data.starts_with(b"rust\0\0\0"),
+        b".rmeta-link" => s.data.ends_with(b"rust-end-file"),
+        b".llvmbc" => bitcode(s.data),
+        b".llvmcmd" => s.data.is_empty() && obj.sections.iter().any(|section| section.name == b".llvmbc"),
+        _ => false,
     }
 }
 
@@ -186,6 +217,19 @@ fn members<'a>(input: &Input<'a>) -> Result<Vec<Object<'a>>, Error> {
                 .ok_or_else(|| Error::Unsupported("invalid archive member offset".into()))?;
             (at, member.data(bytes)?)
         };
+        if bitcode(data) {
+            return Err(Error::Unsupported(format!("bitcode-only archive member at {offset:#x}")));
+        }
+        // Older rlibs store raw, non-object Rust metadata. The index must
+        // still describe only the ELF providers. A metadata filename alone
+        // can never hide an actual object. Whole-archive requires objects.
+        if !input.whole_archive
+            && matches!(member.name(), b"lib.rmeta" | b"rust.metadata.bin")
+            && data.starts_with(b"rust\0\0\0")
+            && data.len() > 8
+        {
+            continue;
+        }
         let obj = Object::read(data).map_err(|error| match error {
             Error::Unsupported(reason) => Error::Unsupported(format!(
                 "archive member {:?} at {offset:#x}: {reason}",

@@ -349,3 +349,16 @@ fn compiler_interpreter_and_unwind_requests_are_explicit() {
     assert_eq!(link.interpreter.as_deref(), Some("/lib/ld-musl-x86_64.so.1"));
     assert!(link.eh_frame_hdr);
 }
+
+#[test]
+fn static_rust_flags_retain_their_image_obligations() {
+    let cwd = Path::new("/test");
+    let mut raw = args(&["ld.lld", "--no-incremental", "-z", "relro", "-z", "now", "-O1", "entry.o"]);
+    let cmd = capture_with(cwd, &raw, |_| Ok(vec![0])).unwrap();
+    assert_eq!(cmd.unchecked, ["-z relro", "-z now", "-O1"]);
+    for other in ["-pie", "-shared", "-zlazy", "-O2"] {
+        raw.push(other.into());
+        assert!(matches!(capture_with(cwd, &raw, |_| Ok(vec![0])), Err(Error::Unsupported(_))), "{other}");
+        raw.pop();
+    }
+}

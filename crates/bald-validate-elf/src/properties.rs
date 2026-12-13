@@ -16,7 +16,9 @@ fn note<'a>(image: &Elf<'a>, output: bool) -> Result<Option<(Section<'a>, Proper
     let Some((index, s)) = notes.next() else { return Ok(None) };
     if notes.next().is_some()
         || s.kind != elf::SHT_NOTE
-        || s.flags != u64::from(elf::SHF_ALLOC)
+        // Rust emits a non-allocated property note in its symbol-only
+        // object. It still participates in the feature intersection.
+        || s.flags != u64::from(elf::SHF_ALLOC) && (output || s.flags != 0)
         || s.align != 8
         || !s.addr.is_multiple_of(8)
         || !s.offset.is_multiple_of(8)
