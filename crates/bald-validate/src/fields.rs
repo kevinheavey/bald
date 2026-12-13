@@ -58,14 +58,15 @@ pub(crate) fn check(
     actual: &[u8],
     base: u64,
     relocs: &[Rela],
-    resolve: impl Fn(usize) -> Result<u64, Error>,
+    resolve: impl Fn(&Rela) -> Result<u64, Error>,
 ) -> Result<usize, Error> {
     if original.len() != actual.len() {
         return Err(Error::Contradiction("contribution length changed".into()));
     }
     let mut cursor = 0;
     let mut checked = 0;
-    for &Rela { offset, kind, symbol, addend, .. } in relocs {
+    for r in relocs {
+        let Rela { offset, kind, symbol, addend, .. } = *r;
         let Some(size) = width(kind) else {
             return Err(Error::Unsupported(format!("relocation type {kind} at {offset:#x}")));
         };
@@ -73,7 +74,7 @@ pub(crate) fn check(
             return Err(Error::Unsupported(format!("overlapping or out-of-bounds relocation at {offset:#x}")));
         };
         unchanged(original, actual, run)?;
-        let address = resolve(symbol)?;
+        let address = resolve(r)?;
         let place = base.checked_add(offset).ok_or_else(|| Error::Contradiction("field address overflow".into()))?;
         let bytes = &actual[field.clone()];
         if decode(kind, place, addend, bytes) != Some(address) {
@@ -167,7 +168,8 @@ mod tests {
         actual[1..5].copy_from_slice(&(-5i32).to_le_bytes());
         actual[5..13].copy_from_slice(&0x2003u64.to_le_bytes());
         actual[14..22].copy_from_slice(&0xff1u64.to_le_bytes());
-        let test = |image: &[u8], fields: &[Rela]| check(&original, image, 0x1000, fields, |i| Ok(i as u64 * 0x1000));
+        let test =
+            |image: &[u8], fields: &[Rela]| check(&original, image, 0x1000, fields, |r| Ok(r.symbol as u64 * 0x1000));
         assert!(matches!(test(&actual, &rows), Ok(3)));
         for i in 0..actual.len() {
             actual[i] ^= 1;

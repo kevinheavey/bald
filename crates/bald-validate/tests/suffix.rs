@@ -98,8 +98,8 @@ fn special_sections_are_unsupported_even_when_unreachable() {
         ".textual,\"ax\"",
         ".text.hot.worker,\"ax\"",
         ".text.unlikely.worker,\"ax\"",
-        ".data.rel.ro.ptr,\"aw\"",
-        ".rodata.str1.1,\"aMS\",@progbits,1",
+        ".data.rel.local,\"aw\"",
+        ".rodata.str1.1,\"aMS\",@progbits,2",
     ] {
         let extra = assemble(dir, "extra.o", &format!(".section {spec}\n.byte 0\n"));
         assert!(matches!(validate(&gc, &[&start, &extra], &image), Err(Error::Unsupported(_))), "{spec}");

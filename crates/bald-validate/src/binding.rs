@@ -145,6 +145,16 @@ impl<'a> Bindings<'a> {
         let mut globals = BTreeMap::new();
         let mut locals = BTreeMap::new();
         for s in &out.symbols {
+            if out.kind == 3
+                && local(s)
+                && s.name == b"_DYNAMIC"
+                && s.size == 0
+                && s.kind == 0
+                && s.vis == 2
+                && out.sections.get(s.section).is_some_and(|t| t.name == b".dynamic" && s.value == t.addr)
+            {
+                continue;
+            }
             // The GNU driver adds a local anchor for the unwind search table.
             if local(s)
                 && s.name == b"__GNU_EH_FRAME_HDR"

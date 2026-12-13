@@ -1,11 +1,11 @@
 #![forbid(unsafe_code)]
-use bald_validate::{Error, Options, validate};
+use bald_validate::{Error, Options, validate, validate_history};
+use bald_validate_pie::Mode;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-const USAGE: &str =
-    "bald-validate [--gc-sections] [--stripped] [--reserved|--replaced] [--text ADDR] [--data ADDR] IMAGE OBJECT...";
+const USAGE: &str = "bald-validate [--gc-sections] [--stripped] [--reserved|--replaced [--history TSV]|--pie|--pie-relr] [--text ADDR] [--data ADDR] IMAGE OBJECT...";
 
 fn address(word: Option<OsString>) -> Result<u64, String> {
     let Some(s) = word.as_deref().and_then(|v| v.to_str()) else {
@@ -22,12 +22,16 @@ fn run() -> Result<u8, String> {
     let mut args = std::env::args_os().skip(1);
     let mut options = Options::default();
     let mut paths = Vec::new();
+    let mut history = None;
     while let Some(arg) = args.next() {
         match arg.to_str() {
             Some("--help") => {
                 println!("{USAGE}");
                 return Ok(0);
             }
+            Some("--history") if history.is_none() => history = Some(PathBuf::from(args.next().ok_or(USAGE)?)),
+            Some("--pie") if options.pie.is_none() => options.pie = Some(Mode::Rela),
+            Some("--pie-relr") if options.pie.is_none() => options.pie = Some(Mode::Relr),
             Some("--gc-sections") => options.gc_sections = true,
             Some("--replaced") => options.replaced = true,
             Some("--reserved") => options.reserved = true,
@@ -45,16 +49,37 @@ fn run() -> Result<u8, String> {
     if paths.len() < 2 {
         return Err(USAGE.into());
     }
-    let files = paths
-        .iter()
-        .map(|p| std::fs::read(p).map_err(|e| format!("{}: {e}", p.display())))
-        .collect::<Result<Vec<_>, _>>()?;
+    let read = |paths: &[PathBuf]| {
+        paths
+            .iter()
+            .map(|p| std::fs::read(p).map_err(|e| format!("{}: {e}", p.display())))
+            .collect::<Result<Vec<_>, _>>()
+    };
+    let files = read(&paths)?;
     let objects: Vec<_> = files[1..].iter().map(Vec::as_slice).collect();
-    Ok(match validate(&options, &objects, &files[0]) {
+    let result = if let Some(path) = history {
+        let rows = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let root = path.parent().ok_or(USAGE)?;
+        let mut stages = Vec::new();
+        for row in rows.lines() {
+            if row.split('\t').any(str::is_empty) || !row.contains('\t') {
+                return Err("expected IMAGE<TAB>OBJECT...".into());
+            }
+            stages.push(read(&row.split('\t').map(|s| root.join(s)).collect::<Vec<_>>())?);
+        }
+        if stages.is_empty() {
+            return Err("empty history".into());
+        }
+        let prior = stages.iter().map(|stage| (stage[0].as_slice(), stage[1..].iter().map(Vec::as_slice).collect()));
+        validate_history(&options, prior, &objects, &files[0])
+    } else {
+        validate(&options, &objects, &files[0])
+    };
+    Ok(match result {
         Ok(c) => {
             println!(
-                "verified {} contributions, {} relocation fields, {} bytes, {} unwind records",
-                c.sections, c.fields, c.bytes, c.frames
+                "verified {} contributions, {} relocation fields, {} bytes, {} unwind records, {} dynamic fields",
+                c.sections, c.fields, c.bytes, c.frames, c.dynamic_fields
             );
             0
         }
