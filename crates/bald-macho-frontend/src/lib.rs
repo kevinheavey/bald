@@ -40,6 +40,7 @@ impl NativeBackend for Backend {
                 incremental: args.elf.linking.incremental,
                 // Both dylib passes share the stubs either one locates.
                 reexports: &Default::default(),
+                print_symbol_order: args.elf.diagnostics.print_symbol_order.as_deref(),
             },
             output_transaction,
             force_common: args.elf.linking.force_common,

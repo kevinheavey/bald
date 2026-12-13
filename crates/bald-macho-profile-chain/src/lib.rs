@@ -27,7 +27,8 @@ enum Atom {
 /// C3 necessarily merges each equal-sized monotone path fitting the cap.
 /// Forward, non-overlapping input indices also preserve profile discovery
 /// order for head-density ties. Other inputs return before changing `visit`.
-pub fn order(object: &MachoObject<'_>, visit: &mut [AtomId], cap: u64) -> Option<()> {
+/// Returns how many atoms, now at the front of `visit`, the profile placed.
+pub fn order(object: &MachoObject<'_>, visit: &mut [AtomId], cap: u64) -> Option<usize> {
     let mut profiles = object.sections.iter().filter(|s| {
         s.in_segment(bald_macho_types::Segment::Llvm) && s.is_section(bald_macho_types::SectionKind::CgProfile)
     });
@@ -101,7 +102,7 @@ pub fn order(object: &MachoObject<'_>, visit: &mut [AtomId], cap: u64) -> Option
         at += range.len();
     }
     visit[at..].copy_from_slice(&fallback);
-    Some(())
+    Some(at)
 }
 fn target(object: &MachoObject<'_>, index: u32) -> Option<usize> {
     let symbol = object.symbols.get(index as usize)?;

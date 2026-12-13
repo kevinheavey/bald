@@ -681,3 +681,48 @@ fn an_unwritable_dependency_info_is_a_warning() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("warning: cannot write -dependency_info"));
     assert!(out.exists());
 }
+
+/// ld64.lld's `--print-symbol-order` lists, in the order the call-graph
+/// profile placed them, the symbols of each profiled atom; LLD 23 prints
+/// exactly these lines for these inputs. A path it cannot create fails
+/// the link, and without a profile sort it writes nothing.
+#[test]
+fn print_symbol_order_lists_the_profiled_order() {
+    skip_unless!(have_arm64_clang(), "skipping: no arm64 Mach-O clang");
+    let t = Md::new();
+    let first = t.cc(
+        "first.s",
+        "\t.text\n\t.globl _main\n_main: ret\n\t.globl _a\n_a: ret\n\t.globl _b\n_b: ret\n_local_c: ret\n\
+         \t.cg_profile _a, _b, 100\n\t.cg_profile _b, _local_c, 50\n\t.cg_profile _main, _a, 30\n\
+         \t.subsections_via_symbols\n",
+    );
+    let second = t.cc(
+        "second.s",
+        "\t.text\n\t.globl _x\n_x: ret\n\t.globl _y\n_y: ret\n\t.space 64\n\t.globl _z\n_z: ret\n\
+         \t.cg_profile _x, _a, 500\n\t.cg_profile _z, _y, 70\n\t.cg_profile _main, _z, 90\n\
+         \t.subsections_via_symbols\n",
+    );
+    let order = t.path("order.txt");
+    let flag = format!("--print-symbol-order={}", order.display());
+    let (_, output) = t.link_to("ordered.out", &[&first, &second], &[&flag, "-e", "_main", "-static"]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let text = std::fs::read_to_string(&order).unwrap();
+    assert_eq!(text.split_whitespace().collect::<Vec<_>>(), [
+        "ltmp0", "_x", "_a", "_b", "_local_c", "ltmp0", "_main", "_z", "_y"
+    ]);
+
+    let unsorted = t.path("unsorted.txt");
+    let flag = format!("--print-symbol-order={}", unsorted.display());
+    let (_, output) = t.link_to(
+        "unsorted.out",
+        &[&first, &second],
+        &[&flag, "--no-call-graph-profile-sort", "-e", "_main", "-static"],
+    );
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(!unsorted.exists());
+
+    let flag = format!("--print-symbol-order={}", t.path("missing-dir/order.txt").display());
+    let (_, output) = t.link_to("failed.out", &[&first], &[&flag, "-e", "_main", "-static"]);
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("cannot open"));
+}

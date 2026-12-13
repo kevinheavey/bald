@@ -38,6 +38,8 @@ pub struct Prepared<'link> {
     pub weak_imports: FxHashSet<NameId>,
     pub resolved_imports: Vec<NameId>,
     pub hidden_weak: FxHashSet<NameId>,
+    /// `--print-symbol-order`'s text, when asked for.
+    pub symbol_order: Option<Vec<u8>>,
 }
 
 pub fn prepare<'link>(
@@ -203,7 +205,7 @@ pub fn prepare<'link>(
         |par| {
             sections::merge(
                 par,
-                (opts.order_file, profiled),
+                (opts.order_file, profiled, opts.print_symbol_order && opts.header.call_graph_profile_sort),
                 &objects,
                 &folds,
                 live.as_ref(),
@@ -233,7 +235,7 @@ pub fn prepare<'link>(
             )
         },
     );
-    let sections::Plan { output: mut out_secs, placements } = merged?;
+    let sections::Plan { output: mut out_secs, placements, symbol_order } = merged?;
     phase("macho-merge");
     let symbols::Plan {
         alias_warnings: mut warnings,
@@ -387,6 +389,7 @@ pub fn prepare<'link>(
         weak_imports,
         resolved_imports,
         hidden_weak,
+        symbol_order,
     })
 }
 
