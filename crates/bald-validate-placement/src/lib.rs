@@ -243,14 +243,24 @@ pub fn locate_with_history(
             }
             return Err(Error::Unsupported(format!("input {file}, section {idx}: no unique placement anchor")));
         };
-        let Some(out) = outputs.get_mut(&output).filter(|o| o.family == family) else {
+        let out = outputs
+            .get_mut(&output)
+            .ok_or_else(|| Error::Contradiction(format!("input {file}, section {idx}: missing placement section")))?;
+        // A data initializer changed to zero may be compiled to NOBITS.
+        // A patch may keep that object in writable file-backed data. In
+        // this direction alone, require every materialized byte to be zero.
+        let materialized = family == b".bss" && s.kind == 8 && out.family == b".data";
+        if family != out.family && !materialized {
             return Err(Error::Contradiction(format!("input {file}, section {idx}: wrong output family")));
-        };
+        }
         let dest = image.sections[output];
         let align = s.align.max(1);
         let offset = address.wrapping_sub(dest.addr);
         if offset > dest.size || s.size > dest.size - offset || !address.is_multiple_of(align) {
             return Err(Error::Contradiction(format!("input {file}, section {idx}: invalid contribution range")));
+        }
+        if materialized && dest.data[offset as usize..(offset + s.size) as usize].iter().any(|&b| b != 0) {
+            return Err(Error::Contradiction(format!("input {file}, section {idx}: nonzero materialized BSS")));
         }
         if s.size != 0 {
             out.ranges.push((offset, offset + s.size, align));

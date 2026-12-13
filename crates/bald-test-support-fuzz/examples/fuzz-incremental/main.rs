@@ -1,5 +1,7 @@
 //! Compare cached incremental links to scratch links after each edit.
 mod model;
+#[cfg(all(test, target_arch = "x86_64", target_os = "linux"))]
+mod validation;
 use anyhow::{Context, Result, ensure};
 use bald_test_support_fuzz::{Case, Rng, checked, ensure_candidate, finding, interrupt, root, run, semantic_native};
 use bald_test_support_host_tools::elf_image::{Image, SHT_NOBITS};
@@ -283,87 +285,4 @@ fn replacement_route_and_null_history_are_preserved() {
         replaced
     });
     assert_eq!(history, [false, false, false, true, true, true, true, false, false, false, true, false]);
-}
-
-/// Exercise the validator on deterministic, code-only histories drawn from
-/// the same generator as the general incremental differential campaign.
-#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
-#[test]
-#[ignore = "requires Bald, bald-validate, GCC and an executable temporary filesystem"]
-fn validate_generated_edits() -> Result<()> {
-    use std::process::Command;
-    let linker = fs::canonicalize(std::env::var("BALD_INTERNAL_TEST_GC_LINKER")?)?;
-    let validator = fs::canonicalize(std::env::var("BALD_INTERNAL_TEST_VALIDATOR")?)?;
-    for seed in [22, 38, 68] {
-        let mut rng = Rng::new(seed);
-        let (mut units, entries) = generate(&mut rng);
-        assert!(units.iter().all(|u| u.data.is_empty()));
-        let dir = tempfile::tempdir()?;
-        let objects: Vec<_> = (0..=units.len()).map(|i| format!("{i}.o")).collect();
-        let gcc = |i: usize, source: String| -> Result<()> {
-            let file = format!("{i}.c");
-            fs::write(dir.path().join(&file), source)?;
-            checked(
-                Command::new("gcc").current_dir(dir.path()).args([
-                    "-O0",
-                    "-c",
-                    "-ffunction-sections",
-                    "-fno-stack-protector",
-                    "-fasynchronous-unwind-tables",
-                    "-fcf-protection=none",
-                    &file,
-                ]),
-                30,
-                false,
-            )?;
-            Ok(())
-        };
-        for (i, unit) in units.iter().enumerate() {
-            gcc(i, unit.source())?;
-        }
-        gcc(units.len(), entry_source(&entries))?;
-        for step in 0..3 {
-            if step == 1 {
-                let (changed, edit) = add_foreign_call(&mut units, &mut rng);
-                assert_eq!(edit, "foreign_call");
-                gcc(changed, units[changed].source())?;
-            } else if step == 2 {
-                gcc(units.len(), entry_source(&entries[..1]))?;
-            }
-            let run = checked(
-                Command::new(&linker)
-                    .current_dir(dir.path())
-                    .env("BALD_CACHE", dir.path().join("cache"))
-                    .env("BALD_INTERNAL_REPLACE_SPACING", "0")
-                    .args([
-                        "--no-fork",
-                        "--incremental",
-                        "--stats",
-                        "--threads=1",
-                        "-static",
-                        "-e",
-                        "_start",
-                        "--gc-sections",
-                        "--eh-frame-hdr",
-                        "--build-id=none",
-                        "-o",
-                        "out",
-                    ])
-                    .args(&objects),
-                30,
-                false,
-            )?;
-            let route = verdict(&run.stderr);
-            assert_eq!(route, if step == 0 { "full" } else { "replace" }, "seed {seed} step {step}");
-            checked(
-                Command::new(&validator)
-                    .current_dir(dir.path())
-                    .args(["--gc-sections", "--replaced", "out"])
-                    .args(&objects),
-                30,
-                false,
-            )?;
-        }
-    }
-    Ok(())
 }
