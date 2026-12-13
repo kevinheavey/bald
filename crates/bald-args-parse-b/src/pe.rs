@@ -109,7 +109,9 @@ fn handle_option<'arg, I: Iterator<Item = &'arg str>>(
         }
         "--exclude-symbols" | "--exclude-modules-for-implib" => {
             let names = if option == "--exclude-symbols" { &mut pe.excluded_symbols } else { &mut pe.excluded_modules };
-            names.extend(operand()?.split([',', ':']).filter(|s| !s.is_empty()).map(str::to_owned));
+            // GNU ld also separates names with `:`; lld-link's /exclude-symbols only with `,`.
+            let separators: &[char] = if lld { &[','] } else { &[',', ':'] };
+            names.extend(operand()?.split(separators).filter(|s| !s.is_empty()).map(str::to_owned));
         }
         "--export" => {
             let value = operand()?;
