@@ -440,8 +440,12 @@ pub fn load<'link>(
         .map(String::as_bytes)
         .chain(undefined.iter().map(|name| name.as_bytes()))
         .collect();
+    // GNU ld roots every `-u` definition for --gc-sections; LLD's MinGW
+    // driver passes `-u` as /includeoptional, which roots library members only.
+    let object_roots: Vec<&[u8]> =
+        if lld { Vec::new() } else { undefined.iter().map(|name| name.as_bytes()).collect() };
     let mut late_includes = Vec::new();
-    for name in inputs::optional_includes(par, &optional, &pe_args.include_glob, &datas)? {
+    for name in inputs::optional_includes(par, (&optional, &object_roots), &pe_args.include_glob, &datas)? {
         if lld {
             late_includes.push(name);
         } else {
