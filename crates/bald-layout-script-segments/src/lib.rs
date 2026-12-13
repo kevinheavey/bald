@@ -102,6 +102,24 @@ pub fn layout(
     layout_retained(outsecs, order, headers_size, base, policy, &Default::default())
 }
 
+// The cursor includes the LOAD's header prefix and may already be past
+// the address space. Keep that error distinct from file offset overflow.
+#[inline(always)]
+fn declared_offset(
+    section: &mut OutputSection,
+    lma_end: &mut u128,
+    paddr: u64,
+    offset: u64,
+) -> Result<Option<u64>, std::num::TryFromIntError> {
+    section.lma = Lma::new(u64::try_from(u128::from(section.lma.get()).max(*lma_end))?);
+    // TLS NOBITS occupies only the thread block. Neither its aligned
+    // start nor its size advances the load cursor.
+    if !is_tbss(section) {
+        *lma_end = u128::from(section.lma.get()) + u128::from(section.size);
+    }
+    Ok(offset.checked_add(section.lma.get().wrapping_sub(paddr)))
+}
+
 fn layout_retained(
     outsecs: &mut [OutputSection],
     order: &[OutputSectionId],
@@ -497,17 +515,8 @@ fn layout_retained(
                     let name = String::from_utf8_lossy(&o.name);
                     address_diagnostics.push((false, format!("section {name}: lma adjusted to {lma_end:#x}")));
                 }
-                let lma = u64::try_from(u128::from(o.lma.get()).max(lma_end));
-                o.lma =
-                    Lma::new(lma.map_err(|_| {
-                        bald_error::invalid_invocation("section load address exceeds the address space")
-                    })?);
-                // `.tbss` takes no room in the load image: neither its aligned
-                // start nor its size moves the load cursor.
-                if !is_tbss(o) {
-                    lma_end = u128::from(o.lma.get()) + u128::from(o.size);
-                }
-                segment.offset.checked_add(o.lma.get().wrapping_sub(segment.paddr))
+                declared_offset(o, &mut lma_end, segment.paddr, segment.offset)
+                    .map_err(|_| bald_error::invalid_invocation("section load address exceeds the address space"))?
             } else {
                 o.addr.checked_sub(segment.vaddr).and_then(|delta| segment.offset.checked_add(delta))
             }
@@ -648,3 +657,6 @@ pub fn finish(
 fn unallocatable(name: &[u8]) -> anyhow::Error {
     bald_error::invalid_invocation(format!("section `{}' can't be allocated in its segment", name.escape_ascii()))
 }
+
+#[cfg(all(kani, test))]
+mod proofs;
