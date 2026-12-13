@@ -35,6 +35,21 @@ fn narrow_and_general_edits_preserve_the_state_and_count_extents() {
     assert_eq!(view.counts().unwrap()[0].len(), 42);
     assert_eq!(payload(&bytes).unwrap().0, state);
 }
+
+#[test]
+fn owned_snapshot_moves_into_the_same_prefix_write() {
+    let mut bytes = pack(&state(), b"old", None, 0).unwrap();
+    let view = View::parse(&bytes).unwrap();
+    let snapshot = b"new".to_vec();
+    let original = snapshot.as_ptr();
+    let update = view.update_with_snapshot(Some(snapshot.into()), None).unwrap();
+    assert_eq!(update.writes[0].1.as_ptr(), original);
+    assert_eq!(update.writes, view.update(Some(b"new"), None).unwrap().writes);
+    assert!(view.update_with_snapshot(Some(vec![0; 4].into()), None).is_none());
+    apply(&mut bytes, update.writes);
+    assert_eq!(View::parse(&bytes).unwrap().snapshot(), Some(b"new".as_slice()));
+}
+
 #[test]
 fn growing_counts_spill_without_moving_or_copying_the_state() {
     let mut bytes = pack(&state(), b"old", Some(&[vec![2; 40], vec![3; 48]]), 0).unwrap();

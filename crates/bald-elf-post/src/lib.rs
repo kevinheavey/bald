@@ -134,7 +134,7 @@ fn build_gdb_index<'a>(
         return Ok(None);
     }
     // GCC's pubtypes omit class-nested types; a fresh index adds them.
-    if !no_pubs && let Some(nested) = nested(par, &sections, image, storage)? {
+    if !no_pubs && let Some(nested) = nested(par, &sections, DiscoverySections::read(image)?, storage)? {
         let mut pubs = rust::pubs(&sections, input_pubs)?;
         push_nested(&mut pubs, nested);
         return Ok(bald_output_gdb_index::prepare(par, &sections, Some(&pubs), size_hint)?
@@ -143,26 +143,42 @@ fn build_gdb_index<'a>(
     bald_output_gdb_reuse::prepare(par, &sections, input_pubs, size_hint, reuse)
 }
 
+// Rust and nested C++ discovery can run on the same image. Keep each
+// inflated section alive across both walks, borrowing uncompressed bytes.
+struct DiscoverySections<'a> {
+    strings: Cow<'a, [u8]>,
+    offsets: Cow<'a, [u8]>,
+    line_strings: Cow<'a, [u8]>,
+    lines: Cow<'a, [u8]>,
+}
+
+impl<'a> DiscoverySections<'a> {
+    fn read(image: &'a [u8]) -> Result<Self> {
+        Ok(Self {
+            strings: debug_section(image, b".debug_str")?.unwrap_or_default(),
+            offsets: debug_section(image, b".debug_str_offsets")?.unwrap_or_default(),
+            line_strings: debug_section(image, b".debug_line_str")?.unwrap_or_default(),
+            lines: debug_section(image, b".debug_line")?.unwrap_or_default(),
+        })
+    }
+}
+
 /// Pubtypes for the class-nested C++ types GCC leaves out of its GNU
 /// pubtypes (see `bald_output_gdb_nested`), if there are any.
 fn nested<'a>(
     par: &bald_par::Par,
     sections: &DebugSections<'_>,
-    image: &[u8],
+    source: DiscoverySections<'_>,
     storage: &'a LinkStorage,
 ) -> Result<Option<&'a [bald_output_gdb_nested::Contribution]>> {
-    let strings = debug_section(image, b".debug_str")?.unwrap_or_default();
-    let offsets = debug_section(image, b".debug_str_offsets")?.unwrap_or_default();
-    let line_strings = debug_section(image, b".debug_line_str")?.unwrap_or_default();
-    let lines = debug_section(image, b".debug_line")?.unwrap_or_default();
     let nested = bald_output_gdb_nested::discover(
         par,
         sections,
         &bald_output_gdb_nested::Strings {
-            strings: &strings,
-            offsets: &offsets,
-            line_strings: &line_strings,
-            lines: &lines,
+            strings: &source.strings,
+            offsets: &source.offsets,
+            line_strings: &source.line_strings,
+            lines: &source.lines,
         },
     )?;
     // The link owner keeps the names alive through serialization.

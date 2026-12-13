@@ -12,6 +12,42 @@ use bald_input_types::{DynamicSymbolId, SectionId, SymbolId, SymbolTableId};
 use bald_input_window_proof::WindowProofs;
 use rustc_hash::FxHashMap;
 use std::num::NonZeroU32;
+
+/// Match the first output slot for each input FDE. Slots follow output
+/// order, which can differ from the input order after layout.
+fn write_fdes(
+    count: usize,
+    slots: &[FdeOutputSlot],
+    input: impl Fn(usize) -> Option<u32>,
+    mut write: impl FnMut(usize, u64) -> Option<()>,
+) -> Option<()> {
+    if count <= 8 || slots.len() <= 8 || !slots.is_sorted_by_key(|s| s.input_offset) {
+        for i in 0..count {
+            let at = input(i)?;
+            let slot = slots.iter().find(|s| s.input_offset == at);
+            write(i, slot.map_or(u64::MAX, |s| s.output_offset))?;
+        }
+        return Some(());
+    }
+    let mut remaining = slots;
+    let mut last = 0;
+    for i in 0..count {
+        let at = input(i)?;
+        if at < last {
+            remaining = slots;
+        }
+        last = at;
+        // Keep an equal slot for repeated queries. A missing slot denotes
+        // a discarded function, even if later functions survived.
+        while remaining.first().is_some_and(|s| s.input_offset < at) {
+            remaining = &remaining[1..];
+        }
+        let slot = remaining.first().filter(|s| s.input_offset == at);
+        write(i, slot.map_or(u64::MAX, |s| s.output_offset))?;
+    }
+    Some(())
+}
+
 #[derive(Clone, Copy)]
 pub struct PatchBlobInputs<'a> {
     pub fingerprint: &'a Fingerprint,
@@ -253,16 +289,17 @@ impl<'a> PatchBlobPlan<'a> {
             append(buf, &mut next.dynsym_slots, &slot.output.get().to_le_bytes())?;
         }
         if let Some(eh) = fp.eh.as_ref().filter(|_| incremental) {
-            for f in &eh.fdes {
-                // Where this FDE landed in the output, when its function survived.
-                let out_off = fde_slots
-                    .iter()
-                    .find(|slot| slot.input_offset == f.in_off)
-                    .map_or(u64::MAX, |slot| slot.output_offset);
-                append(buf, &mut next.fdes, &f.in_off.to_le_bytes())?;
-                append(buf, &mut next.fdes, &f.len.to_le_bytes())?;
-                append(buf, &mut next.fdes, &out_off.to_le_bytes())?;
-            }
+            write_fdes(
+                eh.fdes.len(),
+                fde_slots,
+                |i| Some(eh.fdes[i].in_off),
+                |i, out_off| {
+                    let f = &eh.fdes[i];
+                    append(buf, &mut next.fdes, &f.in_off.to_le_bytes())?;
+                    append(buf, &mut next.fdes, &f.len.to_le_bytes())?;
+                    append(buf, &mut next.fdes, &out_off.to_le_bytes())
+                },
+            )?;
         }
         for job in jobs {
             if job.output_offset == u64::MAX {

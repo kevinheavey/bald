@@ -64,11 +64,6 @@ fn seal(mut bytes: Vec<u8>) -> Vec<u8> {
 /// name, which survives a rebuild that moves members), its short-import
 /// records and its bitcode. Native members the link left out may change
 /// freely as long as this does not.
-fn archive_digest(par: &bald_par::Par, data: &[u8]) -> Option<[u8; 16]> {
-    archive_digest_of(&bald_coff_archive::Archive::parse(par, data).ok()?)
-}
-
-/// `archive_digest` of an archive already parsed.
 pub fn archive_digest_of(archive: &bald_coff_archive::Archive<'_>) -> Option<[u8; 16]> {
     let has_objects = archive.members.iter().any(|(_, member)| matches!(member, bald_coff_archive::Member::Coff(_)));
     if archive.index.is_empty() && has_objects {
@@ -542,14 +537,19 @@ fn prepare_recorded<'a, D: AsRef<[u8]>>(
         let Some(data) = changed.get(path) else {
             continue;
         };
-        let data = data.as_ref();
-        if digest == [0; 16] || archive_digest(par, data) != Some(digest) {
-            return Err(bald_relink_reason::Decline::because(
+        let may_reselect = || {
+            bald_relink_reason::Decline::because(
                 bald_relink_reason::Cause::ArchiveMayReselect,
                 format!("{path} may now select different members"),
-            ));
+            )
+        };
+        if digest == [0; 16] {
+            return Err(may_reselect());
         }
-        let archive = bald_coff_archive::Archive::parse(par, data).map_err(|_| CORRUPT)?;
+        let archive = bald_coff_archive::Archive::parse(par, data.as_ref()).map_err(|_| may_reselect())?;
+        if archive_digest_of(&archive) != Some(digest) {
+            return Err(may_reselect());
+        }
         for ((_, member), name) in archive.members.iter().zip(&archive.names) {
             if let bald_coff_archive::Member::Coff(body) = member
                 && !name.is_empty()

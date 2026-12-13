@@ -52,18 +52,15 @@ pub(super) fn supplement<'a>(
     hint: &(dyn Fn(usize) + Sync),
     storage: &'a LinkStorage,
 ) -> Result<Supplement<'a>> {
-    let strings = super::debug_section(image, b".debug_str")?.unwrap_or_default();
-    let offsets = super::debug_section(image, b".debug_str_offsets")?.unwrap_or_default();
-    let line_strings = super::debug_section(image, b".debug_line_str")?.unwrap_or_default();
-    let lines = super::debug_section(image, b".debug_line")?.unwrap_or_default();
+    let source = super::DiscoverySections::read(image)?;
     let discovered = bald_output_gdb_rust::discover(
         par,
         sections,
         &bald_output_gdb_rust::Strings {
-            strings: &strings,
-            offsets: &offsets,
-            line_strings: &line_strings,
-            lines: &lines,
+            strings: &source.strings,
+            offsets: &source.offsets,
+            line_strings: &source.line_strings,
+            lines: &source.lines,
         },
         missing,
     )?;
@@ -82,7 +79,7 @@ pub(super) fn supplement<'a>(
         pubs.names.push(PubUnit { bytes: &unit.names, unit_offset: unit.unit_offset });
         pubs.types.push(PubUnit { bytes: &unit.types, unit_offset: unit.unit_offset });
     }
-    if let Some(nested) = super::nested(par, sections, image, storage)? {
+    if let Some(nested) = super::nested(par, sections, source, storage)? {
         super::push_nested(&mut pubs, nested);
     }
     // No retained plan can omit these additional string-section dependencies.

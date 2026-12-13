@@ -138,7 +138,7 @@ pub struct Final<'a, 'b> {
     /// The constructors by priority, as `__wasm_call_ctors` calls them.
     pub constructors: &'a [(u32, Ref)],
 }
-impl Final<'_, '_> {
+impl<'a> Final<'a, '_> {
     pub fn append(&self, output: &mut Vec<u8>) -> Result<()> {
         let objects = self.inputs.objects();
         // The ABI definitions precede every input, whether their first use is
@@ -530,8 +530,8 @@ impl Final<'_, '_> {
         custom(output, "linking", &linking);
         drop(linking);
         drop(info);
-        let mut groups: BTreeMap<(u32, String), Vec<Reloc>> = BTreeMap::new();
-        let mut add = |oi: usize, rel: &Reloc, section: u32, label: &str, offset: usize| -> Result<()> {
+        let mut groups: BTreeMap<(u32, &str), Vec<Reloc>> = BTreeMap::new();
+        let mut add = |oi: usize, rel: &Reloc, section: u32, label: &'a str, offset: usize| -> Result<()> {
             let mut new = rel.clone();
             new.offset = offset;
             if let Some(index) = rel.type_index() {
@@ -605,7 +605,7 @@ impl Final<'_, '_> {
                     }
                 }
             }
-            groups.entry((section, label.into())).or_default().push(new);
+            groups.entry((section, label)).or_default().push(new);
             Ok(())
         };
         for &(oi, ci) in self.functions {
