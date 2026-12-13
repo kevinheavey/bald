@@ -48,6 +48,22 @@ impl Module {
         Self::checked(i128::from(address) - i128::from(tp), r)
     }
 
+    /// TLSLD replaces the helper with TP minus a driver-dependent
+    /// bias. DTPOFF32 must then add S - TP + bias, using the same module.
+    pub fn local_dynamic(&self, address: u64, lld: bool, r: &Rela) -> Result<u64, ReadError> {
+        if !(self.base..self.end).contains(&address) {
+            return Err(Unsupported("TLSLD reference outside the module".into()));
+        }
+        let tp = self.thread_pointer.ok_or_else(|| Unsupported("nonstatic TLSLD module".into()))?;
+        let origin = if lld { self.base } else { tp };
+        let (offset, addend) = match r.kind {
+            20 => (i128::from(tp - origin), 0),
+            21 => (i128::from(address) - i128::from(origin), r.addend),
+            _ => return Err(Unsupported("expected TLSLD or DTPOFF32".into())),
+        };
+        Self::checked(offset, &Rela { kind: 23, addend, ..*r })
+    }
+
     /// The GNU static relocation uses S = 0 for an unresolved weak TLS
     /// symbol. LLD instead substitutes zero for the displacement itself.
     /// Both conventions still apply the field addend and signed range.

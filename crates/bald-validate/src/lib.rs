@@ -519,6 +519,16 @@ fn check<'a>(
                         let chosen = objects[owner].symbols[row];
                         objects[owner].sections.get(chosen.section).is_some_and(bald_validate_tls::is_tls)
                     });
+                    if matches!(r.kind, 20 | 21) {
+                        if dynamic || !is_tls || sym.kind != 6 || s.flags & 4 == 0 {
+                            return Err(Error::Unsupported("expected static TLSLD code".into()));
+                        }
+                        return tls
+                            .as_ref()
+                            .ok_or_else(|| Error::Unsupported("missing TLSLD module".into()))?
+                            .local_dynamic(bindings.address(&objects, &locations, file, r.symbol)?, lld, r)
+                            .map_err(output_error);
+                    }
                     let indirect_tls = paired || r.kind == bald_validate_got::GOTTPOFF;
                     if bald_validate_tls::is_tpoff(r.kind) || indirect_tls {
                         if indirect_tls && (dynamic || s.flags & 4 == 0) {

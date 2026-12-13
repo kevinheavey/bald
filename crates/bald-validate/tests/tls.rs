@@ -173,3 +173,58 @@ ret
         assert!(matches!(validate(&options, &inputs, &bad), Err(Error::Contradiction(_))));
     }
 }
+
+#[test]
+fn local_dynamic_relaxation_checks_both_the_base_and_its_uses() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let source = r#"
+        static __thread volatile int empty;
+        static __thread volatile int initialized = 40;
+        int _start(void) { return empty + initialized; }
+    "#;
+    fs::write(dir.join("ld.c"), source).unwrap();
+    for mode in ["-fplt", "-fno-plt"] {
+        run(
+            dir,
+            Command::new("gcc").args([
+                "-O2",
+                "-fPIC",
+                "-fno-asynchronous-unwind-tables",
+                "-ftls-model=local-dynamic",
+                mode,
+                "-c",
+                "ld.c",
+            ]),
+        );
+        let input = fs::read(dir.join("ld.o")).unwrap();
+        let obj = parse(&input).unwrap();
+        assert_eq!(
+            obj.relas.iter().map(|r| r.kind).collect::<Vec<_>>(),
+            [20, if mode == "-fplt" { 4 } else { 41 }, 21, 21]
+        );
+        for gc in [false, true] {
+            let options =
+                Options { gc_sections: gc, driver: Some(bald_validate_invocation::Driver::Gnu), ..Options::default() };
+            let output = link(dir, &["ld.o"], gc, false);
+            let report = validate(&options, &[&input], &output).unwrap();
+            assert_eq!(report.fields, 4);
+            let elf = parse(&output).unwrap();
+            let text = elf.sections.iter().find(|s| s.name == b".text").unwrap();
+            for index in 0..text.data.len() {
+                let mut bad = output.clone();
+                bad[text.offset as usize + index] ^= 1;
+                assert!(
+                    matches!(validate(&options, &[&input], &bad), Err(Error::Contradiction(_))),
+                    "{mode} byte {index}"
+                );
+            }
+            // Lose the relation to the module base despite keeping
+            // both referenced TLS declarations.
+            let relas = obj.sections.iter().find(|s| s.name == b".rela.text").unwrap();
+            let mut bad = input.clone();
+            bad[relas.offset as usize + 8] = 19;
+            assert!(matches!(validate(&options, &[&bad], &output), Err(Error::Unsupported(_))));
+        }
+    }
+}

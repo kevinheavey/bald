@@ -6,19 +6,27 @@ use bald_validate_elf::{Elf, Rela};
 use std::ops::Range;
 
 const TLSGD: u32 = 19;
+const TLSLD: u32 = 20;
+const DTPOFF32: u32 = 21;
 const GOTPC32_TLSDESC: u32 = 34;
 pub const TLSDESC_CALL: u32 = 35;
 const PLT32: u32 = 4;
 const GOTPCRELX: u32 = 41;
 
 pub fn paired(kind: u32) -> bool {
-    matches!(kind, TLSGD | GOTPC32_TLSDESC)
+    matches!(kind, TLSGD | TLSLD | GOTPC32_TLSDESC)
 }
 
 fn follows(first: &Rela, call: &Rela) -> bool {
     first.section == call.section
         && first.addend == -4
         && match first.kind {
+            TLSLD => {
+                let distance = if call.kind == GOTPCRELX { 6 } else { 5 };
+                first.offset.checked_add(distance) == Some(call.offset)
+                    && matches!(call.kind, PLT32 | GOTPCRELX)
+                    && call.addend == -4
+            }
             TLSGD => {
                 first.offset.checked_add(8) == Some(call.offset)
                     && matches!(call.kind, PLT32 | GOTPCRELX)
@@ -35,13 +43,27 @@ fn follows(first: &Rela, call: &Rela) -> bool {
 }
 
 /// The undefined helper can disappear only when *all* its uses belong
-/// to canonical GD pairs. Validate the symbol identity before resolution
+/// to canonical GD or LD pairs. Validate the symbol identity before resolution
 /// or section GC. The field pass then checks each live pair in place.
 pub fn resolver(obj: &Elf<'_>) -> Result<Option<usize>, &'static str> {
+    let mut local = std::collections::BTreeMap::new();
     let mut helper = None;
     let mut calls = 0;
     let mut rows = obj.relas.iter();
     while let Some(first) = rows.next() {
+        if matches!(first.kind, TLSLD | DTPOFF32) {
+            if obj.symbols.get(first.symbol).is_none_or(|s| s.kind != 6 || s.section == 0 || s.bind != 0 && s.vis != 2)
+            {
+                return Err("expected defined local dynamic TLS symbol");
+            }
+            if first.kind == DTPOFF32 {
+                let (end, seen) = local.get_mut(&first.section).ok_or("DTPOFF32 without a TLSLD base")?;
+                if first.offset < *end {
+                    return Err("DTPOFF32 before its TLSLD base");
+                }
+                *seen = true;
+            }
+        }
         if first.kind == TLSDESC_CALL {
             return Err("unpaired TLSDESC_CALL");
         }
@@ -55,7 +77,13 @@ pub fn resolver(obj: &Elf<'_>) -> Result<Option<usize>, &'static str> {
         {
             return Err("invalid TLS relocation pair");
         }
-        if first.kind == TLSGD {
+        if first.kind == TLSLD {
+            let end = call.offset.checked_add(4).ok_or("TLSLD offset overflow")?;
+            if local.insert(first.section, (end, false)).is_some_and(|(_, seen)| !seen) {
+                return Err("unused TLSLD base");
+            }
+        }
+        if matches!(first.kind, TLSGD | TLSLD) {
             let s = obj.symbols.get(call.symbol).ok_or("missing TLS resolver")?;
             if s.name != b"__tls_get_addr"
                 || (s.bind, s.kind, s.vis, s.section, s.value, s.size) != (1, 0, 0, 0, 0, 0)
@@ -65,6 +93,9 @@ pub fn resolver(obj: &Elf<'_>) -> Result<Option<usize>, &'static str> {
             }
             calls += 1;
         }
+    }
+    if local.values().any(|&(_, seen)| !seen) {
+        return Err("missing DTPOFF32 reference after TLSLD");
     }
     if let Some(row) = helper
         && obj.relas.iter().filter(|r| r.symbol == row).count() != calls
@@ -100,6 +131,12 @@ pub(super) fn check(
     dynamic: bool,
     target: u64,
 ) -> Result<Range<usize>, Error> {
+    if first.kind == TLSLD {
+        if dynamic || !follows(first, call) {
+            return Err(Error::Unsupported("unexpected TLSLD pair".into()));
+        }
+        return local_dynamic(original, actual, first.offset, call.kind == GOTPCRELX, target);
+    }
     let gd = first.kind == TLSGD;
     let bad = || Error::Unsupported(format!("unexpected TLS sequence at {:#x}", first.offset));
     let offset = usize::try_from(first.offset).map_err(|_| bad())?;
@@ -160,4 +197,41 @@ fn paired_rewrite_recovers_signed_offset_or_exact_got_address() {
         kani::cover!(gd && dynamic && immediate < 0, "backward GD-to-IE slot");
         kani::cover!(!gd && !dynamic && immediate == i32::MIN, "TLSDESC-to-LE at signed limit");
     }
+}
+
+// Seven-byte LEA plus either a direct PLT call or an indirect GOT call.
+// BFD uses redundant prefixes on MOV fs:0. Bald zeroes the index before
+// loading fs:(rax), then subtracts a checked signed immediate.
+fn local_dynamic(
+    original: &[u8],
+    actual: &[u8],
+    offset: u64,
+    indirect: bool,
+    bias: u64,
+) -> Result<Range<usize>, Error> {
+    let bad = || Error::Unsupported("unexpected TLSLD instruction sequence".into());
+    let start = usize::try_from(offset).ok().and_then(|n| n.checked_sub(3)).ok_or_else(bad)?;
+    let extra = usize::from(indirect);
+    let end = start.checked_add(12 + extra).ok_or_else(bad)?;
+    let code = original.get(start..end).ok_or_else(bad)?;
+    if !crate::instruction::boundary(&original[..start])
+        || code[..3] != [0x48, 0x8d, 0x3d]
+        || if indirect { code[7..9] != [0xff, 0x15] } else { code[7] != 0xe8 }
+    {
+        return Err(bad());
+    }
+    let out = &actual[start..end];
+    let direct =
+        out[..3 + extra] == [0x66; 4][..3 + extra] && out[3 + extra..] == [0x64, 0x48, 0x8b, 4, 0x25, 0, 0, 0, 0];
+    let observed = if direct {
+        Some(0)
+    } else if out[..8 + extra] == [0x48, 0x31, 0xc0, 0x64, 0x48, 0x8b, 0, 0x48, 0x2d][1 - extra..] {
+        Some(i64::from(i32::from_le_bytes(out[8 + extra..].try_into().unwrap())) as u64)
+    } else {
+        None
+    };
+    if observed != Some(bias) {
+        return Err(Error::Contradiction(format!("TLSLD rewrite at {start:#x}, expected bias {bias:#x}")));
+    }
+    Ok(start..end)
 }

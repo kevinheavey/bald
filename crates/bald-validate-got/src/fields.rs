@@ -7,6 +7,7 @@ use std::ops::Range;
 // AMD64 psABI, relocation types. PLT32 here binds directly to its definition.
 const TPOFF64: u32 = 18;
 const TPOFF32: u32 = 23;
+const DTPOFF32: u32 = 21;
 const ABS64: u32 = 1;
 const PC32: u32 = 2;
 const PLT32: u32 = 4;
@@ -19,7 +20,7 @@ pub fn width(kind: u32) -> Option<usize> {
         ABS64 | TPOFF64 | PC64 => Some(8),
         kind if crate::is_got(kind) || crate::tls::paired(kind) => Some(4),
         crate::tls::TLSDESC_CALL => Some(2),
-        PC32 | PLT32 | ABS32 | ABS32S | TPOFF32 => Some(4),
+        PC32 | PLT32 | ABS32 | ABS32S | TPOFF32 | DTPOFF32 => Some(4),
         _ => None,
     }
 }
@@ -31,7 +32,7 @@ fn decode(kind: u32, place: u64, addend: i64, field: &[u8]) -> Option<u64> {
     let absolute = match kind {
         ABS64 | TPOFF64 => u64::from_le_bytes(field.try_into().ok()?),
         ABS32 => u64::from(u32::from_le_bytes(field.try_into().ok()?)),
-        ABS32S | TPOFF32 => i64::from(i32::from_le_bytes(field.try_into().ok()?)) as u64,
+        ABS32S | TPOFF32 | DTPOFF32 => i64::from(i32::from_le_bytes(field.try_into().ok()?)) as u64,
         PC64 => return Some(origin.wrapping_add(u64::from_le_bytes(field.try_into().ok()?))),
         PC32 | PLT32 => return Some(origin.wrapping_add_signed(i64::from(i32::from_le_bytes(field.try_into().ok()?)))),
         _ => return None,
