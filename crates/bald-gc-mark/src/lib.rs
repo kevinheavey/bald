@@ -486,6 +486,19 @@ fn activate_group(graph: GcGraphView<'_, '_>, live: &Live, group: &ArmedFdeGroup
     )
 }
 
+// Multiple groups enqueue the newly marked dependents themselves.
+// This path defers all ordinary expansion until after the join.
+fn activate_groups(par: &bald_par::Par, live: &Live, groups: &[ArmedFdeGroup]) -> Vec<InputSectionId> {
+    #[cfg(all(test, kani))]
+    let par = closure::Worker(par);
+    par.iter(groups)
+        .flat_map_iter(|group| {
+            let marked = |&(source, target): &(InputSectionId, InputSectionId)| live.mark_from(target, source);
+            live_dependents(group, |func| live.get(func)).filter(marked).map(|(_, target)| target)
+        })
+        .collect()
+}
+
 /// Apply the conditional FDE edges (live function -> its LSDA chain) and
 /// re-drain until nothing changes.
 fn fde_fixpoint(
@@ -503,12 +516,7 @@ fn fde_fixpoint(
             activated = changed;
             found
         } else {
-            par.iter(&fdes.groups)
-                .flat_map_iter(|group| {
-                    let marked = |&(source, target): &(InputSectionId, InputSectionId)| live.mark_from(target, source);
-                    live_dependents(group, |func| live.get(func)).filter(marked).map(|(_, target)| target)
-                })
-                .collect()
+            activate_groups(par, live, &fdes.groups)
         };
         if found.is_empty() && !activated {
             break;

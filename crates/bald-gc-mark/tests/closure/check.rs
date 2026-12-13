@@ -1,9 +1,12 @@
+#[cfg(kani)]
+use super::activate_groups;
 use super::{
     ArmedFdeGroup, ArmedFdes, Fde, GcEdge, GcFileEdges, GcGraphView, GcPre, GcTarget, InputSectionId, Live, SectionId,
     activate_group, drain_pre, fde_fixpoint, group_ring,
 };
 
 include!("file.rs");
+include!("groups.rs");
 #[cfg(kani)]
 include!("serial.rs");
 
@@ -40,19 +43,31 @@ fn least_closed_set(roots: u8, global: bool, local: bool) -> u8 {
     reached
 }
 
-// Every nonempty invocation has either one fresh root or a queued B
-// reached from D after C activated D, with C's global unresolved.
+// A and B form the only ordinary cycle. Every ordinary edge goes
+// directly into it, so any incoming reference closes the entire pair.
 fn ordinary(roots: u8, global: bool, local: bool) -> u8 {
-    match roots {
-        A | B => A | B,
-        C if global => A | B | C,
-        D if local => A | B | D,
-        C | D => roots,
-        _ => {
-            assert_eq!(roots, B | C | D);
-            A | B | C | D
+    if roots & (A | B) != 0 || global && roots & C != 0 || local && roots & D != 0 { roots | A | B } else { roots }
+}
+
+// Unqueued live nodes must already have all their immediate ordinary
+// successors marked. Pending nodes are listed in section order.
+fn admissible(live: u8, pending: u8, global: bool, local: bool) -> bool {
+    let done = live & !pending;
+    pending & !live == 0
+        && (done & A == 0 || live & B != 0)
+        && (done & B == 0 || live & A != 0)
+        && (done & C == 0 || !global || live & A != 0)
+        && (done & D == 0 || !local || live & B != 0)
+}
+
+fn frontier_ids(mask: u8) -> Vec<InputSectionId> {
+    let mut ids = Vec::new();
+    for i in 0..4 {
+        if mask & (1 << i) != 0 {
+            ids.push(node(i + 1));
         }
     }
+    ids
 }
 
 // One serial scan can activate either C -> D or B -> C, never both.
@@ -93,9 +108,10 @@ fn bits(live: &Live) -> u8 {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Phase {
-    Ordinary,
+    Ordinary(u8),
     Activation,
     Complete,
+    Split(bool),
 }
 
 fn check(roots: u8, global: bool, local: bool, phase: Phase) -> u8 {
@@ -127,14 +143,18 @@ fn check(roots: u8, global: bool, local: bool, phase: Phase) -> u8 {
     let graph = GcGraphView::new(&pre, &tables, &rings, &files);
     // Reverse the conditional chain. Reaching C via B requires another
     // activation pass even when expanding C adds nothing to the queue.
-    let fdes = ArmedFdes {
-        groups: vec![ArmedFdeGroup {
-            fdes: vec![
-                Fde { func: node(3), lsda_start: 0, lsda_len: 1 },
-                Fde { func: node(2), lsda_start: 1, lsda_len: 1 },
-            ],
-            lsdas: vec![node(4), node(3)],
-        }],
+    let fdes = if let Phase::Split(reverse) = phase {
+        partition(reverse)
+    } else {
+        ArmedFdes {
+            groups: vec![ArmedFdeGroup {
+                fdes: vec![
+                    Fde { func: node(3), lsda_start: 0, lsda_len: 1 },
+                    Fde { func: node(2), lsda_start: 1, lsda_len: 1 },
+                ],
+                lsdas: vec![node(4), node(3)],
+            }],
+        }
     };
     assert_eq!(graph.targets[0][0].section().is_some(), global);
     assert_eq!(graph.files[0].edges().len() == 2, local);
@@ -150,22 +170,15 @@ fn check(roots: u8, global: bool, local: bool, phase: Phase) -> u8 {
         assert_eq!(bits(&live), after);
         return after;
     }
-    let mut queue = if phase == Phase::Ordinary && roots == (B | C | D) {
-        vec![node(2)]
-    } else if roots.count_ones() == 1 {
-        vec![node(roots.trailing_zeros() + 1)]
+    let (mut queue, expected) = if let Phase::Ordinary(pending) = phase {
+        (frontier_ids(pending), ordinary(roots, global, local))
     } else {
-        #[cfg(kani)]
-        unreachable!("the proofs start with one queued section");
-        #[cfg(not(kani))]
-        (0..4).filter(|i| roots & (1 << i) != 0).map(|i| node(i + 1)).collect()
+        (frontier_ids(roots), least_closed_set(roots, global, local))
     };
-    let expected =
-        if phase == Phase::Ordinary { ordinary(roots, global, local) } else { least_closed_set(roots, global, local) };
     bald_test_support_par::par(|par| {
         drain_pre(par, graph, &live, &mut queue);
         assert!(queue.is_empty());
-        if phase == Phase::Complete {
+        if matches!(phase, Phase::Complete | Phase::Split(_)) {
             fde_fixpoint(par, graph, &live, &fdes, &mut queue);
         }
         assert!(queue.is_empty());
@@ -191,29 +204,55 @@ fn marked_and_swept_sections_match_transitive_closure() {
             for local in [false, true] {
                 check(roots, global, local, Phase::Complete);
                 check(roots, global, local, Phase::Activation);
-                if roots.count_ones() == 1 || roots == B | C | D {
-                    check(roots, global, local, Phase::Ordinary);
+                check(roots, global, local, Phase::Split(false));
+                check(roots, global, local, Phase::Split(true));
+                for pending in 0..16 {
+                    if admissible(roots, pending, global, local) {
+                        check(roots, global, local, Phase::Ordinary(pending));
+                    }
                 }
             }
         }
     }
 }
 
+#[cfg(not(kani))]
+#[test]
+fn worker_count_does_not_change_the_sweep() {
+    for workers in [1, 4] {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
+        bald_test_support_par::install(&pool, |_| {
+            for roots in 0..16 {
+                for global in [false, true] {
+                    for local in [false, true] {
+                        for phase in [Phase::Complete, Phase::Split(false), Phase::Split(true)] {
+                            check(roots, global, local, phase);
+                        }
+                    }
+                }
+            }
+        });
+    }
+}
+
 #[cfg(kani)]
 #[kani::proof]
 #[kani::stub(rayon::in_blocking_section, outside_blocking_section)]
-#[kani::stub(rayon::iter::ParallelIterator::collect, SingleGroup::unexpected_parallel_collect)]
 #[kani::stub(std::thread::LocalKey::<std::cell::Cell<(u64, u64)>>::with, FixtureKeys::<std::cell::Cell<(u64, u64)>>::read)]
 #[kani::stub(std::vec::Vec::new, frontier)]
 #[kani::stub(std::vec::Vec::push, enqueue)]
+#[kani::stub(<[InputSectionId]>::to_vec, copy_batch)]
 #[kani::unwind(6)]
 fn ordinary_drain_consumes_every_reachable_seed() {
-    let roots = if kani::any() { B | C | D } else { 1u8 << (kani::any::<u8>() & 3) };
+    let roots = kani::any::<u8>() & 15;
+    let pending = kani::any::<u8>() & 15;
     let global = kani::any();
     let local = kani::any();
-    let live = check(roots, global, local, Phase::Ordinary);
-    kani::cover!(roots == (B | C | D) && live == (A | B | C | D), "queued B pulls in the missing group peer");
+    kani::assume(admissible(roots, pending, global, local));
+    let live = check(roots, global, local, Phase::Ordinary(pending));
+    kani::cover!(roots == (B | C | D) && pending == B && live == 15, "queued B pulls in the missing group peer");
     kani::cover!(roots == C && global && live == (A | B | C), "ordinary global reaches the group");
+    kani::cover!(pending == C | D && global && local && live == 15, "two roots pull in both peers");
 }
 
 // Both proofs build the same graph with the same two independent choices.
@@ -223,28 +262,27 @@ fn ordinary_drain_consumes_every_reachable_seed() {
 #[cfg(kani)]
 #[allow(dead_code, reason = "called through kani::stub")]
 fn verified_drain(_: &Par, graph: GcGraphView<'_, '_>, live: &Live, queue: &mut Vec<InputSectionId>) {
-    if queue.is_empty() {
-        return; // identical early return in drain_pre
-    }
     let before = bits(live);
-    assert_eq!(queue.len(), 1);
-    if before == (B | C | D) {
-        assert!(queue[0] == node(2));
-    } else {
-        assert_eq!(before.count_ones(), 1);
-        assert!(queue[0] == node(1 + before.trailing_zeros()));
-    }
     let global = graph.targets[0][0].section().is_some();
     let local = graph.files[0].edges().len() == 2;
+    let mut pending = 0u8;
+    for &section in queue.iter() {
+        let i = section.section().index();
+        assert!((1..=4).contains(&i) && section.file().index() == 0);
+        let bit = 1u8 << (i - 1);
+        assert!(pending < bit);
+        pending |= bit;
+    }
+    assert!(admissible(before, pending, global, local));
     let after = ordinary(before, global, local);
     mark(live, after & !before);
-    queue.clear();
+    // drain_pre takes the seed buffer. Keep the next frontier separate.
+    *queue = Vec::new();
 }
 
 #[cfg(kani)]
 #[kani::proof]
 #[kani::stub(rayon::in_blocking_section, outside_blocking_section)]
-#[kani::stub(rayon::iter::ParallelIterator::collect, SingleGroup::unexpected_parallel_collect)]
 #[kani::stub(std::thread::LocalKey::<std::cell::Cell<(u64, u64)>>::with, FixtureKeys::<std::cell::Cell<(u64, u64)>>::read)]
 #[kani::stub(std::vec::Vec::new, frontier)]
 #[kani::stub(std::vec::Vec::push, enqueue)]
@@ -288,20 +326,18 @@ fn verified_activation(graph: GcGraphView<'_, '_>, live: &Live, group: &ArmedFde
 #[kani::proof]
 #[kani::stub(drain_pre, verified_drain)]
 #[kani::stub(activate_group, verified_activation)]
+#[kani::stub(activate_groups, unexpected_split)]
 #[kani::stub(rayon::in_blocking_section, outside_blocking_section)]
-#[kani::stub(rayon::iter::ParallelIterator::collect, SingleGroup::unexpected_parallel_collect)]
 #[kani::stub(std::thread::LocalKey::<std::cell::Cell<(u64, u64)>>::with, FixtureKeys::<std::cell::Cell<(u64, u64)>>::read)]
 #[kani::stub(std::vec::Vec::new, frontier)]
 #[kani::stub(std::vec::Vec::push, enqueue)]
 #[kani::unwind(6)]
 fn grouped_and_conditional_drain_matches_transitive_closure() {
-    // One root per proof run. Each node has at most one unconditional
-    // successor (either a group peer or a relocation). Native tests
-    // additionally enumerate every multiple-root input.
-    let roots = 1u8 << (kani::any::<u8>() & 3);
+    let roots = kani::any::<u8>() & 15;
     let global = kani::any();
     let local = kani::any();
     let live = check(roots, global, local, Phase::Complete);
+    kani::cover!(roots == B | C && live == 15, "two roots close the chain");
     kani::cover!(roots == A && live == (A | B | C | D), "group arms a reverse chain without a queued successor");
     kani::cover!(roots == C && !global && local && live == (A | B | C | D), "conditional dependency queues a group");
     kani::cover!(roots == C && !global && !local && live == (C | D), "unresolved global leaves the group dead");

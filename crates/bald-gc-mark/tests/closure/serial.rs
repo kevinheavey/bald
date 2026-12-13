@@ -4,19 +4,19 @@ use bald_par::Par;
 pub(super) struct Worker<'a>(pub(super) &'a Par);
 pub(super) struct Scope<'a> {
     worker: &'a Par,
-    nested: bool,
+    spawned: std::cell::Cell<bool>,
 }
 
 impl<'a> Worker<'a> {
     pub(super) fn scope(self, f: impl FnOnce(&Par, &Scope<'a>)) {
-        f(self.0, &Scope { worker: self.0, nested: false });
+        f(self.0, &Scope { worker: self.0, spawned: std::cell::Cell::new(false) });
     }
 }
 
 impl Scope<'_> {
     pub(super) fn spawn(&self, f: impl FnOnce(&Par, &Self)) {
-        assert!(!self.nested, "a four-node batch must never spawn a second batch");
-        f(self.worker, &Self { worker: self.worker, nested: true });
+        assert!(!self.spawned.replace(true), "four nodes must fit in a single batch");
+        f(self.worker, self);
     }
 }
 
@@ -25,13 +25,37 @@ fn outside_blocking_section() -> bool {
     false
 }
 
-#[allow(dead_code, reason = "called through kani::stub")]
-trait SingleGroup: rayon::iter::ParallelIterator {
-    fn unexpected_parallel_collect<C>(self) -> C {
-        unreachable!("one armed group must run the serial activation loop");
+// Use the same filter, mark and target extraction as the parallel
+// collector. The fixture tries both orders of the two groups.
+impl Worker<'_> {
+    pub(super) fn iter<'a>(self, groups: &'a [ArmedFdeGroup]) -> Groups<'a> {
+        Groups(groups)
     }
 }
-impl<I: rayon::iter::ParallelIterator> SingleGroup for I {}
+
+pub(super) struct Groups<'a>(&'a [ArmedFdeGroup]);
+pub(super) struct Found(Vec<InputSectionId>);
+
+impl<'a> Groups<'a> {
+    pub(super) fn flat_map_iter<I>(self, visit: impl Fn(&'a ArmedFdeGroup) -> I) -> Found
+    where
+        I: Iterator<Item = InputSectionId>,
+    {
+        let mut found = Vec::new();
+        for group in self.0 {
+            for id in visit(group) {
+                found.push(id);
+            }
+        }
+        Found(found)
+    }
+}
+
+impl Found {
+    pub(super) fn collect(self) -> Vec<InputSectionId> {
+        self.0
+    }
+}
 
 // LinkStorage owns an empty archive lookup table. Its hash seed is incidental
 // to the GC drain, which never looks up or inserts an archive member.
@@ -59,4 +83,15 @@ fn frontier<T>() -> Vec<T> {
 #[allow(dead_code, reason = "called through kani::stub")]
 fn enqueue<T, A: std::alloc::Allocator>(pending: &mut Vec<T, A>, value: T) {
     assert!(pending.push_within_capacity(value).is_ok());
+}
+
+// Keep the allocation size concrete even when the seed count is symbolic.
+// The walk still sees the exact input length and order.
+#[allow(dead_code, reason = "called through kani::stub")]
+fn copy_batch<T: Clone>(chunk: &[T]) -> Vec<T> {
+    let mut batch = Vec::with_capacity(4);
+    for section in chunk {
+        assert!(batch.push_within_capacity(section.clone()).is_ok());
+    }
+    batch
 }
