@@ -7991,13 +7991,21 @@ dependencies = [
 name = "bald-layout-dyn-gnu-order"
 version = "9.0.0"
 dependencies = [
+ "anyhow",
+ "bald-dso-gnu-hash",
+ "bald-elf-abi",
  "bald-elf-hash",
+ "bald-elf-types",
  "bald-input-types",
+ "bald-layout-merge-types",
  "bald-layout-types",
+ "bald-output-dyn-meta",
  "bald-par",
  "bald-parallel-write",
  "bald-rayon",
+ "bald-test-support-output-section",
  "bald-test-support-par",
+ "bytemuck",
 ]
 
 [[package]]
