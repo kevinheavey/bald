@@ -33,6 +33,7 @@ rustc-hash.workspace = true
 bald-input-storage.workspace = true
 bald-test-support-par.workspace = true
 bald-test-support-codecs = { path = "../bald-test-support-codecs" }
+bald-test-support-pe = { path = "../bald-test-support-pe" }
 
 [lints]
 workspace = true

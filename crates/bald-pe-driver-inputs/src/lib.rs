@@ -190,10 +190,11 @@ fn import_helper(bytes: &[u8]) -> bool {
         })
 }
 
-/// Names defined by a library or matched by `/INCLUDEGLOB`.
+/// Names defined by a library or matched by `/INCLUDEGLOB`, and the
+/// `object_roots` (GNU ld's `-u`) that a plain object defines.
 pub fn optional_includes(
     par: &bald_par::Par,
-    optional: &[&[u8]],
+    (optional, object_roots): (&[&[u8]], &[&[u8]]),
     globs: &[String],
     datas: &[&[u8]],
 ) -> Result<Vec<Vec<u8>>> {
@@ -204,8 +205,8 @@ pub fn optional_includes(
     let mut library = rustc_hash::FxHashSet::default();
     let mut matched = Vec::new();
     let mut seen = rustc_hash::FxHashSet::default();
-    let mut consider = |name: &[u8], matched: &mut Vec<Vec<u8>>| {
-        if patterns.iter().any(|pattern| pattern.matches(name)) && seen.insert(name.to_vec()) {
+    let mut consider = |name: &[u8], root: bool, matched: &mut Vec<Vec<u8>>| {
+        if (root || patterns.iter().any(|pattern| pattern.matches(name))) && seen.insert(name.to_vec()) {
             matched.push(name.to_vec());
         }
     };
@@ -213,15 +214,16 @@ pub fn optional_includes(
         if coff_archive::is_archive(data) {
             for (name, _) in coff_archive::Archive::parse(par, data)?.index {
                 library.insert(name.to_vec());
-                consider(name, &mut matched);
+                consider(name, false, &mut matched);
             }
-        } else if !patterns.is_empty()
+        } else if (!patterns.is_empty() || !object_roots.is_empty())
             && bald_coff::is_coff(data)
             && let Ok(object) = bald_coff::CoffObject::parse("", data)
         {
             for symbol in &object.symbols {
                 if symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number != 0 {
-                    consider(object.symbol_name(symbol), &mut matched);
+                    let name = object.symbol_name(symbol);
+                    consider(name, object_roots.contains(&name), &mut matched);
                 }
             }
         }
