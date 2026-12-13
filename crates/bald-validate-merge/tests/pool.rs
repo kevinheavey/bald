@@ -344,3 +344,97 @@ fn separate_constant_pool_cannot_borrow_identical_primary_storage() {
     out.sections[3].data = &[0x54; 32];
     assert!(matches!(run(&out), Err(Error::Contradiction(_))));
 }
+
+#[test]
+fn same_string_can_require_separate_addresses_at_different_alignments() {
+    let mut low = input(b"x\0foo\0");
+    low.relas.push(reference(2));
+    let mut high = input(b"foo\0");
+    high.sections[1].align = 8;
+    high.relas.push(reference(0));
+    let objects = [low, high];
+    for (bytes, first, last) in [(b"x\0foo\0\0\0foo\0".as_slice(), 2, 8), (b"foo\0x\0foo\0", 6, 0), (b"foo\0x\0", 0, 0)]
+    {
+        let p = mixed(&objects, bytes).unwrap();
+        assert_eq!(p.resolve(0, &reference(2)).unwrap() + 2, BASE + first);
+        assert_eq!(p.resolve(1, &reference(0)).unwrap(), BASE + last);
+    }
+    assert!(matches!(mixed(&objects, b"foo\0x\0foo\0foo\0"), Err(Error::Unsupported(_))));
+}
+
+#[test]
+fn named_zero_proposal_must_fill_a_disjoint_aligned_gap() {
+    let mut constant = fixed(&[0; 4], 4);
+    let name = Symbol { name: b"bucket", kind: 1, bind: 0, vis: 0, section: 1, value: 0, size: 4 };
+    constant.symbols.push(name);
+    let mut objects = [constant, wide(&[0; 4]), wide(&[0; 4]), input(b"xy\0abcdefg\0z\0")];
+    objects[2].sections[1].align = 8;
+    for obj in &mut objects[..3] {
+        obj.relas.push(reference(0));
+    }
+    let bytes = b"xy\0\0\0\0\0\0abcdefg\0\0\0\0\0z\0";
+    let run = |data: &[u8], offset| {
+        let mut out = output(data);
+        out.sections[1] = Section { flags: 2, align: 8, entsize: 0, ..out.sections[1] };
+        out.symbols.push(Symbol { value: BASE + offset, ..name });
+        check(&objects, &out, &BTreeSet::new(), 0, false)
+    };
+    let p = run(bytes, 4).unwrap();
+    for (file, offset) in [4, 4, 16].into_iter().enumerate() {
+        assert_eq!(p.resolve(file, &reference(0)), Some(BASE + offset));
+    }
+    for wrong in [0, 2, 8, 12, 20, 24] {
+        assert!(matches!(run(bytes, wrong), Err(Error::Contradiction(_))), "{wrong}");
+    }
+    let mut bad = *bytes;
+    bad[4] = 1;
+    assert!(matches!(run(&bad, 4), Err(Error::Contradiction(_))));
+}
+
+#[test]
+fn weaker_copy_cannot_also_own_a_distinct_whole_string() {
+    let mut high = input(b"long\0");
+    high.sections[1].align = 8;
+    let mut low = input(b"x\0long\0");
+    low.relas.push(reference(2));
+    let mut tail = input(b"ng\0");
+    tail.relas.push(reference(0));
+    let objects = [high, low, tail];
+    let p = mixed(&objects, b"x\0long\0\0long\0ng\0").unwrap();
+    assert_eq!(p.resolve(1, &reference(2)).unwrap() + 2, BASE + 2);
+    assert_eq!(p.resolve(2, &reference(0)), Some(BASE + 13));
+}
+
+#[test]
+fn named_zero_in_alignment_fill_requires_a_position_witness() {
+    let mut high = input(b"end\0");
+    high.sections[1].align = 16;
+    let mut c = fixed(&[0; 8], 8);
+    let name = Symbol { name: b"lock", kind: 1, bind: 0, vis: 0, section: 1, value: 0, size: 8 };
+    c.symbols.push(name);
+    let objects = [high, input(b"xy\0"), c];
+    let data = b"xy\0\0\0\0\0\0\0\0\0\0\0\0\0\0end\0";
+    // Without an independent symbol proposal the gap is pure padding.
+    assert!(matches!(mixed(&objects, data), Err(Error::Unsupported(_))));
+    let mut out = output(data);
+    out.sections[1] = Section { flags: 2, align: 16, entsize: 0, ..out.sections[1] };
+    out.symbols.push(Symbol { value: BASE + 8, ..name });
+    let run = |elf: &Elf<'_>| check(&objects, elf, &BTreeSet::new(), 0, false);
+    assert_eq!(run(&out).unwrap().symbols[&(2, 1, 0)], (1, BASE + 8));
+    out.symbols.last_mut().unwrap().value = BASE;
+    assert!(matches!(run(&out), Err(Error::Contradiction(_))));
+}
+
+#[test]
+fn retained_constant_flags_require_a_uniform_natural_width() {
+    let objects = [fixed(b"1234", 4), fixed(b"abcd", 4)];
+    let mut out = output(b"abcd1234");
+    out.sections[1] = Section { flags: 0x12, entsize: 4, align: 4, ..out.sections[1] };
+    let run = |elf: &Elf<'_>, inputs: &[Elf<'_>]| check(inputs, elf, &BTreeSet::new(), 0, false);
+    assert_eq!(run(&out, &objects).unwrap().bytes, 8);
+    assert!(matches!(run(&out, &[fixed(b"1234", 4), fixed(b"abcd", 2)]), Err(Error::Contradiction(_))));
+    for size in [0, 1, 2, 8, 16] {
+        out.sections[1].entsize = size;
+        assert!(matches!(run(&out, &objects), Err(Error::Contradiction(_))));
+    }
+}

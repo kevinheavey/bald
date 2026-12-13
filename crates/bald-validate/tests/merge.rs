@@ -130,3 +130,32 @@ fn mixed_object_symbols_and_cross_object_fields_have_independent_addresses() {
         );
     }
 }
+
+#[test]
+fn constant_only_read_only_data_keeps_its_named_references() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = assemble(
+        dir.path(),
+        "entry.o",
+        r#"
+        .section .rodata.cst4,"aM",@progbits,4
+        .balign 4
+        .globl _IO_stdin_used
+        .type _IO_stdin_used,@object
+        _IO_stdin_used: .long 0x20001
+        .size _IO_stdin_used,4
+        .text
+        .globl _start
+        _start: lea _IO_stdin_used(%rip),%rax
+        ret
+    "#,
+    );
+    let mut image = link(dir.path(), &["entry.o"], false, false);
+    let options = Options::default();
+    let coverage = validate(&options, &[&input], &image).unwrap();
+    assert_eq!((coverage.sections, coverage.fields), (2, 1));
+    let out = parse(&image).unwrap();
+    let at = out.sections.iter().find(|s| s.name == b".rodata").unwrap().offset as usize;
+    image[at] ^= 1;
+    assert!(matches!(validate(&options, &[&input], &image), Err(Error::Contradiction(_))));
+}
