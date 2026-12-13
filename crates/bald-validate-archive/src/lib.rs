@@ -1,11 +1,15 @@
-//! Independent positional extraction for regular GNU archives.
+//! Independent selection of regular and thin GNU archive members.
 //! This stage sees only ordered input snapshots, before section collection.
 #![forbid(unsafe_code)]
 
 use bald_validate_elf::parse;
 use object::archive::{Header, MAGIC, THIN_MAGIC};
 use object::read::archive::{ArchiveFile, ArchiveKind};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
+use std::ops::Range;
+use std::sync::Arc;
+
+mod policy;
 
 #[derive(Debug)]
 pub enum Error {
@@ -17,6 +21,33 @@ impl From<object::Error> for Error {
     fn from(error: object::Error) -> Self {
         Self::Unsupported(error.to_string())
     }
+}
+
+/// Paths of external members, in physical order, for the invocation
+/// snapshotter. A regular archive or direct object has no such dependencies.
+/// GNU encodes references into nested archives with an additional ":offset";
+/// those do not name a standalone file and are outside this profile.
+pub fn thin_members(bytes: &[u8]) -> Result<Vec<&[u8]>, Error> {
+    if !bytes.starts_with(&THIN_MAGIC) || bytes == THIN_MAGIC {
+        return Ok(Vec::new());
+    }
+    let archive = ArchiveFile::parse(bytes)?;
+    if !matches!(archive.kind(), ArchiveKind::Gnu | ArchiveKind::Gnu64) {
+        return Err(Error::Unsupported("expected a GNU thin archive".into()));
+    }
+    let mut paths = Vec::new();
+    for member in archive.members() {
+        let member = member?;
+        let simple_offset = member.header().is_some_and(|h| {
+            let name = h.name.trim_ascii_end();
+            name.len() > 1 && name[0] == b'/' && name[1..].iter().all(u8::is_ascii_digit)
+        });
+        if !member.is_thin() || !simple_offset || member.name().is_empty() || member.name().contains(&0) {
+            return Err(Error::Unsupported("malformed or nested thin member".into()));
+        }
+        paths.push(member.name());
+    }
+    Ok(paths)
 }
 
 type Name<'a> = &'a [u8];
@@ -61,8 +92,13 @@ impl<'a> Object<'a> {
 // Only accept archives whose index names every definition in member order.
 // This permits a direct scan of ordinary members without trusting an index
 // to omit a provider, redirect a name or reorder competing definitions.
-fn members(bytes: &[u8]) -> Result<Vec<Object<'_>>, Error> {
-    if bytes == MAGIC {
+fn members<'a>(input: &Input<'a>) -> Result<Vec<Object<'a>>, Error> {
+    let bytes = input.bytes;
+    let thin = thin_members(bytes)?;
+    if thin.len() != input.thin.len() {
+        return Err(Error::Unsupported("wrong number of thin member snapshots".into()));
+    }
+    if bytes == MAGIC || bytes == THIN_MAGIC {
         return Ok(Vec::new());
     }
     let archive = ArchiveFile::parse(bytes)?;
@@ -71,18 +107,33 @@ fn members(bytes: &[u8]) -> Result<Vec<Object<'_>>, Error> {
     }
     let mut index = archive.symbols()?.ok_or_else(|| Error::Unsupported("missing archive index".into()))?;
     let mut objects = Vec::new();
-    for member in archive.members() {
+    for (i, member) in archive.members().enumerate() {
         let member = member?;
         // The GNU index points to a member header, not the start of ELF data.
         if member.header().is_none_or(|h| h.name.starts_with(b"#1/")) {
             return Err(Error::Unsupported("non-GNU member header".into()));
         }
-        let offset = member
-            .file_range()
-            .0
-            .checked_sub(size_of::<Header>() as u64)
-            .ok_or_else(|| Error::Unsupported("invalid archive member offset".into()))?;
-        let obj = Object::read(member.data(bytes)?)?;
+        let (offset, data) = if member.is_thin() {
+            // External members have no in-archive payload or padding.
+            // Their headers occupy the final contiguous run of the file.
+            let distance = (thin.len() - i).checked_mul(size_of::<Header>());
+            let at = distance
+                .and_then(|n| bytes.len().checked_sub(n))
+                .ok_or_else(|| Error::Unsupported("invalid thin member offset".into()))?;
+            let data = input.thin[i].as_ref();
+            if member.size() != data.len() as u64 {
+                return Err(Error::Unsupported(format!("thin member {i} size mismatch")));
+            }
+            (at as u64, data)
+        } else {
+            let at = member
+                .file_range()
+                .0
+                .checked_sub(size_of::<Header>() as u64)
+                .ok_or_else(|| Error::Unsupported("invalid archive member offset".into()))?;
+            (at, member.data(bytes)?)
+        };
+        let obj = Object::read(data)?;
         for &(name, _) in &obj.definitions {
             let advertised = index.next().transpose()?;
             if !advertised.is_some_and(|s| s.offset().0 == offset && s.name() == name) {
@@ -97,79 +148,82 @@ fn members(bytes: &[u8]) -> Result<Vec<Object<'_>>, Error> {
     Ok(objects)
 }
 
-#[derive(Default)]
-struct Selection<'a> {
-    selected: Vec<&'a [u8]>,
-    defined: BTreeMap<Name<'a>, bool>,
-    needed: BTreeSet<Name<'a>>,
-    skipped: BTreeSet<Name<'a>>,
+/// Select the contract from the invocation, never from an image's contents.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Mode {
+    /// Positional GNU lookup. Decline otherwise unresolved backward pulls.
+    Gnu,
+    /// Positional lookup with Bald's fallback for an isolated chain of
+    /// otherwise unresolved demands. Mixed group rescans and interleaving
+    /// backward pulls are outside this contract.
+    BaldGnu,
+    /// Bald's default lazy archive mode.
+    BaldLld,
 }
 
-impl<'a> Selection<'a> {
-    fn take(&mut self, obj: Object<'a>) -> Result<(), Error> {
-        for (name, strong) in obj.definitions {
-            let already_strong = self.defined.entry(name).or_default();
-            if *already_strong && strong {
-                return Err(Error::Contradiction(format!(
-                    "duplicate strong definition {:?}",
-                    String::from_utf8_lossy(name)
-                )));
-            }
-            *already_strong |= strong;
-            self.needed.remove(name);
-        }
-        self.needed.extend(obj.demands.into_iter().filter(|name| !self.defined.contains_key(name)));
-        self.selected.push(obj.bytes);
-        Ok(())
-    }
-
-    fn archive(&mut self, mut remaining: Vec<Object<'a>>) -> Result<(), Error> {
-        // Continue the scan after each pull. A demand for an earlier member
-        // waits until the next pass. Every nonfinal pass removes a member.
-        loop {
-            let before = remaining.len();
-            let mut deferred = Vec::new();
-            for obj in remaining {
-                if obj.definitions.iter().any(|(name, _)| self.needed.contains(name)) {
-                    self.take(obj)?;
-                } else {
-                    deferred.push(obj);
-                }
-            }
-            if deferred.len() == before {
-                for obj in deferred {
-                    self.skipped.extend(obj.definitions.into_iter().map(|(name, _)| name));
-                }
-                return Ok(());
-            }
-            remaining = deferred;
-        }
-    }
+/// An argument occurrence, including the state in force at that position.
+/// Capture thin snapshots in the order returned by [`thin_members`].
+#[derive(Clone, Copy, Default)]
+pub struct Input<'a> {
+    pub bytes: &'a [u8],
+    pub whole_archive: bool,
+    pub group: Option<usize>,
+    pub thin: &'a [Arc<[u8]>],
 }
 
-/// Return the direct objects and extracted member slices in GNU load order.
-/// Caller supplies the exact command operands for a static link with -e _start.
-/// The ordinary binding and GC checks decide which remaining demands are live.
-pub fn select<'a>(inputs: &[&'a [u8]]) -> Result<Vec<&'a [u8]>, Error> {
-    let mut state = Selection::default();
-    state.needed.insert(b"_start");
-    for (pos, &bytes) in inputs.iter().enumerate() {
-        let result = if bytes.starts_with(&MAGIC) {
-            members(bytes).and_then(|objects| state.archive(objects))
-        } else if bytes.starts_with(&THIN_MAGIC) {
-            Err(Error::Unsupported("thin archive".into()))
-        } else {
-            Object::read(bytes).and_then(|obj| state.take(obj))
-        };
-        result.map_err(|e| match e {
-            Error::Unsupported(reason) => Error::Unsupported(format!("input {pos}: {reason}")),
-            Error::Contradiction(reason) => Error::Contradiction(format!("input {pos}: {reason}")),
+struct Operand {
+    objects: Range<usize>,
+    lazy: bool,
+    group: Option<usize>,
+}
+
+fn read<'a>(input: &Input<'a>, objects: &mut Vec<Object<'a>>) -> Result<Operand, Error> {
+    let start = objects.len();
+    let archive = input.bytes.starts_with(&MAGIC) || input.bytes.starts_with(&THIN_MAGIC);
+    if archive {
+        objects.extend(members(input)?);
+    } else {
+        if !input.thin.is_empty() {
+            return Err(Error::Unsupported("thin snapshots on a direct object".into()));
+        }
+        objects.push(Object::read(input.bytes)?);
+    }
+    Ok(Operand { objects: start..objects.len(), lazy: archive && !input.whole_archive, group: input.group })
+}
+
+/// Return the checked ordered object slices, preserving repeated occurrences.
+/// A group identifier denotes one contiguous, non-nested --start-group block.
+/// Undefined demands left by selection are checked for liveness after GC.
+pub fn select_with<'a>(mode: Mode, inputs: &[Input<'a>], entry: Option<&'a [u8]>) -> Result<Vec<&'a [u8]>, Error> {
+    let entry = entry.unwrap_or(b"_start");
+    if entry.is_empty() || entry.contains(&0) {
+        return Err(Error::Unsupported("invalid archive entry name".into()));
+    }
+    let mut groups = BTreeSet::new();
+    let mut objects = Vec::new();
+    let mut operands = Vec::new();
+    for (i, input) in inputs.iter().enumerate() {
+        if let Some(id) = input.group
+            && (i == 0 || inputs[i - 1].group != Some(id))
+            && !groups.insert(id)
+        {
+            return Err(Error::Unsupported(format!("discontiguous group {id}")));
+        }
+        let operand = read(input, &mut objects).map_err(|e| match e {
+            Error::Unsupported(reason) => Error::Unsupported(format!("input {i}: {reason}")),
+            Error::Contradiction(reason) => Error::Contradiction(format!("input {i}: {reason}")),
         })?;
+        operands.push(operand);
     }
-    // Bald's GNU driver has an extension for otherwise unresolved names.
-    // Demand satisfied by a later operand or a repeated archive is ordinary.
-    if let Some(name) = state.needed.intersection(&state.skipped).next() {
-        return Err(Error::Unsupported(format!("backward archive demand {:?}", String::from_utf8_lossy(name))));
+    let selected = policy::order(mode, &operands, &objects, entry)?;
+    Ok(selected.into_iter().map(|i| objects[i].bytes).collect())
+}
+
+/// Original positional contract: regular GNU archives, -e _start, no groups.
+pub fn select<'a>(inputs: &[&'a [u8]]) -> Result<Vec<&'a [u8]>, Error> {
+    if inputs.iter().any(|bytes| bytes.starts_with(&THIN_MAGIC)) {
+        return Err(Error::Unsupported("thin archive without invocation".into()));
     }
-    Ok(state.selected)
+    let files: Vec<_> = inputs.iter().map(|&bytes| Input { bytes, ..Input::default() }).collect();
+    select_with(Mode::Gnu, &files, None)
 }

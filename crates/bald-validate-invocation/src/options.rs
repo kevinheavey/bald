@@ -1,0 +1,143 @@
+use crate::{Driver, Error, Error::Unsupported, HashStyle, State};
+use std::ffi::OsString;
+use std::path::Path;
+
+pub(crate) fn driver(argv: &[OsString]) -> Result<(Driver, &[OsString]), Error> {
+    let Some((program, args)) = argv.split_first() else { return Err(Unsupported("missing driver".into())) };
+    let name = Path::new(program).file_name().and_then(|v| v.to_str());
+    let driver = match name {
+        Some("bald" | "bald-elf") if args.first().is_some_and(|s| s == "--flavor") => {
+            let driver = match args.get(1).and_then(|s| s.to_str()) {
+                Some("ld.bfd") => Driver::Gnu,
+                Some("ld.lld") => Driver::Lld,
+                _ => return Err(Unsupported("expected ELF driver after --flavor".into())),
+            };
+            return Ok((driver, &args[2..]));
+        }
+        Some("ld.bfd" | "x86_64-linux-gnu-ld.bfd") => Driver::Gnu,
+        Some("bald" | "bald-elf" | "ld" | "ld.lld" | "x86_64-linux-gnu-ld" | "x86_64-linux-gnu-ld.lld") => Driver::Lld,
+        _ => return Err(Unsupported(format!("unknown linker personality {program:?}"))),
+    };
+    Ok((driver, args))
+}
+
+pub(crate) struct Operand<'a> {
+    pub name: &'a str,
+    pub library: bool,
+    pub state: State,
+    pub group: Option<usize>,
+}
+
+#[derive(Default)]
+pub(crate) struct Flags<'a> {
+    pub sysroot: Option<&'a str>,
+    pub directories: Vec<&'a str>,
+    pub operands: Vec<Operand<'a>>,
+    pub output: Option<&'a str>,
+    pub entry: Option<&'a str>,
+    pub gc_sections: bool,
+    pub stripped: bool,
+    pub no_incremental: bool,
+    pub build_id: bool,
+    pub pie: bool,
+    pub shared: bool,
+    pub hash_style: Option<HashStyle>,
+    pub relr: bool,
+    pub execstack: Option<bool>,
+    pub unchecked: Vec<String>,
+}
+
+// No abbreviation, arbitrary option clusters, or plugin options. Unknown
+// switches can change the set of inputs or the meaning of the whole link.
+pub(crate) fn parse(words: &[String]) -> Result<Flags<'_>, Error> {
+    let mut flags = Flags::default();
+    let mut stack = Vec::new();
+    let mut state = State::default();
+    let mut group = None;
+    let mut args = words.iter().map(String::as_str).enumerate();
+    while let Some((pos, arg)) = args.next() {
+        let mut next = || {
+            args.next()
+                .map(|(_, v)| v)
+                .filter(|v| !v.starts_with('-'))
+                .ok_or_else(|| Unsupported(format!("expected operand after {arg}")))
+        };
+        match arg {
+            "-static" | "--static" | "-Bstatic" => state.static_only = true,
+            "-Bdynamic" => state.static_only = false,
+            "--as-needed" => state.as_needed = true,
+            "--no-as-needed" => state.as_needed = false,
+            "--whole-archive" => state.whole_archive = true,
+            "--no-whole-archive" => state.whole_archive = false,
+            "--push-state" => stack.push(state),
+            "--pop-state" => state = stack.pop().ok_or_else(|| Unsupported("unmatched --pop-state".into()))?,
+            "--start-group" | "-(" if group.is_none() => group = Some(pos),
+            "--end-group" | "-)" if group.is_some() => group = None,
+            "--sysroot" => flags.sysroot = Some(next()?),
+            _ if let Some(value) = arg.strip_prefix("--sysroot=") => flags.sysroot = Some(value),
+            "-L" | "--library-path" => flags.directories.push(next()?),
+            _ if let Some(dir) = arg.strip_prefix("-L").or_else(|| arg.strip_prefix("--library-path=")) => {
+                flags.directories.push(dir)
+            }
+            "-o" | "--output" => flags.output = Some(next()?),
+            _ if let Some(value) = arg.strip_prefix("--output=") => flags.output = Some(value),
+            "-e" | "--entry" => flags.entry = Some(next()?),
+            _ if let Some(value) = arg.strip_prefix("--entry=") => flags.entry = Some(value),
+            "--gc-sections" => flags.gc_sections = true,
+            "--no-gc-sections" => flags.gc_sections = false,
+            "-s" | "--strip-all" => flags.stripped = true,
+            "--no-incremental" => flags.no_incremental = true,
+            "--incremental" => flags.no_incremental = false,
+            "--build-id" => flags.build_id = true,
+            "--build-id=none" => flags.build_id = false,
+            "-pie" | "--pie" if !flags.shared => flags.pie = true,
+            "-no-pie" | "--no-pie" if !flags.shared => flags.pie = false,
+            "-shared" | "--shared" if !flags.pie => flags.shared = true,
+            "--hash-style=gnu" => flags.hash_style = Some(HashStyle::Gnu),
+            "--hash-style=sysv" => flags.hash_style = Some(HashStyle::Sysv),
+            "--hash-style=both" => flags.hash_style = Some(HashStyle::Both),
+            "--pack-dyn-relocs=relr" => flags.relr = true,
+            "-z" => match next()? {
+                "pack-relative-relocs" => flags.relr = true,
+                opt @ ("execstack" | "noexecstack") => {
+                    flags.execstack = Some(opt == "execstack");
+                    flags.unchecked.push(format!("-z {opt}"));
+                }
+                opt @ ("relro" | "now") => flags.unchecked.push(format!("-z {opt}")),
+                opt => return Err(Unsupported(format!("linker option -z {opt}"))),
+            },
+            "-dynamic-linker" | "--dynamic-linker" => flags.unchecked.push(format!("{arg} {}", next()?)),
+            "--eh-frame-hdr" | "-O1" => flags.unchecked.push(arg.to_owned()),
+            "-m" if next()? == "elf_x86_64" => {}
+            "--no-fork" | "--threads=1" | "-nostdlib" | "--no-dynamic-linker" => {}
+            _ => {
+                let (name, library) = match arg {
+                    "-l" | "--library" => (next()?, true),
+                    // Some single-dash long options collide with -lNAME.
+                    _ if arg.starts_with("-library") || arg.starts_with("-lto-") => {
+                        return Err(Unsupported(format!("ambiguous option {arg}")));
+                    }
+                    _ if let Some(name) = arg.strip_prefix("-l").or_else(|| arg.strip_prefix("--library=")) => {
+                        (name, true)
+                    }
+                    _ if arg.starts_with('-') => return Err(Unsupported(format!("linker option {arg}"))),
+                    _ => (arg, false),
+                };
+                flags.operands.push(Operand { name, library, state, group });
+            }
+        }
+    }
+    if !stack.is_empty() || group.is_some() {
+        return Err(Unsupported("unclosed group or input state".into()));
+    }
+    if flags.directories.contains(&"") || flags.output == Some("") || flags.entry == Some("") {
+        return Err(Unsupported("empty option value".into()));
+    }
+    if flags.operands.is_empty() {
+        return Err(Unsupported("expected at least one link input".into()));
+    }
+    if flags.relr && !flags.pie {
+        return Err(Unsupported("RELR outside PIE".into()));
+    }
+    Ok(flags)
+}

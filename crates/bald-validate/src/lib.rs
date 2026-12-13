@@ -119,6 +119,61 @@ fn inventory(objects: &[Elf<'_>], options: &Options, dead: &gc::Discarded) -> Re
 
 type Locations = BTreeMap<(usize, usize), Location>;
 
+fn archive_error(error: bald_validate_archive::Error) -> Error {
+    match error {
+        bald_validate_archive::Error::Unsupported(s) => Error::Unsupported(s),
+        bald_validate_archive::Error::Contradiction(s) => Error::Contradiction(s),
+    }
+}
+
+/// Validate a link with frozen arguments, resolved search order and per-operand options.
+pub fn validate_invocation(cmd: &bald_validate_invocation::Invocation, image: &[u8]) -> Result<Coverage, Error> {
+    use bald_validate_archive::{Input, Mode, select_with};
+    use bald_validate_invocation::Driver;
+    if !cmd.unchecked.is_empty() {
+        return Err(Error::Unsupported(format!("unchecked output options {:?}", cmd.unchecked)));
+    }
+    if cmd.shared || cmd.build_id || !cmd.no_incremental || cmd.entry.as_deref().is_some_and(|s| s != "_start") {
+        return Err(Error::Unsupported("expected a nonincremental executable with _start and no build ID".into()));
+    }
+    let mode = match cmd.driver {
+        Driver::Gnu => Mode::BaldGnu,
+        Driver::Lld => Mode::BaldLld,
+    };
+    let files: Vec<_> = cmd
+        .inputs
+        .iter()
+        .map(|arg| Input {
+            bytes: &arg.bytes,
+            thin: &arg.thin,
+            group: arg.group,
+            whole_archive: arg.state.whole_archive,
+        })
+        .collect();
+    let selected = select_with(mode, &files, cmd.entry.as_deref().map(str::as_bytes)).map_err(archive_error)?;
+    let options = Options {
+        stripped: cmd.stripped,
+        gc_sections: cmd.gc_sections,
+        pie: cmd.pie.then_some(if cmd.relr { bald_validate_pie::Mode::Relr } else { bald_validate_pie::Mode::Rela }),
+        ..Options::default()
+    };
+    let coverage = validate(&options, &selected, image)?;
+    if cmd.pie
+        && let Some(hashes) = cmd.hash_style
+    {
+        use bald_validate_invocation::HashStyle;
+        let elf = bald_validate_elf::parse_pie(image).map_err(|e| Error::Contradiction(e.to_string()))?;
+        for (name, required) in
+            [(b".hash".as_slice(), hashes != HashStyle::Gnu), (b".gnu.hash", hashes != HashStyle::Sysv)]
+        {
+            if elf.sections.iter().any(|s| s.name == name) != required {
+                return Err(Error::Contradiction("PIE hash tables disagree with invocation".into()));
+            }
+        }
+    }
+    Ok(coverage)
+}
+
 /// Verify an image for the specified invocation. The input order includes repeated files.
 pub fn validate(options: &Options, inputs: &[&[u8]], image: &[u8]) -> Result<Coverage, Error> {
     check(options, inputs, image, None).map(|(c, _)| c)
@@ -160,10 +215,7 @@ fn check<'a>(
     }
     let selected;
     let inputs = if inputs.iter().any(|b| b.starts_with(b"!<arch>\n")) {
-        selected = bald_validate_archive::select(inputs).map_err(|error| match error {
-            bald_validate_archive::Error::Unsupported(s) => Error::Unsupported(s),
-            bald_validate_archive::Error::Contradiction(s) => Error::Contradiction(s),
-        })?;
+        selected = bald_validate_archive::select(inputs).map_err(archive_error)?;
         &selected[..]
     } else {
         inputs
