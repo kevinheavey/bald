@@ -9,6 +9,7 @@ mod versions;
 
 use bald_validate_dynsym::{HashStyle, Library, dispatch};
 use bald_validate_elf::{Elf, ReadError, dynamic};
+use bald_validate_provider::binding;
 use bald_validate_provider::executable;
 use object::elf;
 use std::collections::{BTreeMap, BTreeSet};
@@ -55,24 +56,6 @@ pub struct Import<'a> {
     pub got: Option<u64>,
 }
 
-/// A provider's own exported function may be interposed by an earlier
-/// definition in this executable's frozen search scope. Both identities
-/// use the dependency index in Request and the dynamic symbol table row.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct ProviderCall {
-    pub reference: (usize, usize),
-    pub definition: (usize, usize),
-}
-
-/// Binding of a DSO's preemptible TLS access. The module is the
-/// defining dependency, which need not be the referencing dependency.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct ProviderTls {
-    pub reference: (usize, usize),
-    pub definition: (usize, usize),
-    pub offset: u64,
-}
-
 #[derive(Debug)]
 pub struct Client<'a> {
     needed: Vec<usize>,
@@ -82,8 +65,7 @@ pub struct Client<'a> {
     dynamic_fields: usize,
     pie: bool,
     local: BTreeMap<u64, u64>,
-    provider_calls: Vec<ProviderCall>,
-    provider_tls: Vec<ProviderTls>,
+    scope: binding::Scope,
 }
 
 impl<'a> Client<'a> {
@@ -103,12 +85,22 @@ impl<'a> Client<'a> {
         self.dynamic_fields
     }
 
-    pub fn provider_calls(&self) -> &[ProviderCall] {
-        &self.provider_calls
+    /// Calls between dependencies. Calls overridden by the executable
+    /// itself appear in provider_overrides().
+    pub fn provider_calls(&self) -> &[binding::Binding] {
+        &self.scope.calls
     }
 
-    pub fn provider_tls(&self) -> &[ProviderTls] {
-        &self.provider_tls
+    pub fn provider_tls(&self) -> &[binding::Tls] {
+        &self.scope.tls
+    }
+
+    pub fn provider_data(&self) -> &[binding::Binding] {
+        &self.scope.data
+    }
+
+    pub fn provider_overrides(&self) -> &[binding::Override] {
+        &self.scope.overrides
     }
 
     pub fn imports(&self) -> &[Import<'a>] {
@@ -262,6 +254,7 @@ pub fn check<'a>(
         image.kind == elf::ET_EXEC,
         lld,
         gc,
+        reserved,
     )?;
     exports.check_scope(&needed)?;
     let mut published = Vec::new();
@@ -288,6 +281,11 @@ pub fn check<'a>(
     if let Some((_, name)) = abi {
         names.insert(name);
     }
+    // All uses of the helper must form canonical GD/LD pairs. After
+    // relaxation an unprovided helper can leave a single unversioned
+    // declaration with no PLT/GOT slot or loader write.
+    let helper = b"__tls_get_addr".as_slice();
+    let mut eliminated = reserved && resolver.is_some() && !expected.keys().any(|(name, _)| *name == helper);
     let mut uses = Vec::new();
     let mut copies = bald_validate_provider::copy::Copies::default();
     let dynamic_fields = [b".rela.plt", b".rela.dyn"]
@@ -295,7 +293,6 @@ pub fn check<'a>(
         .filter_map(|&name| view.section(name))
         .map(|s| s.data.as_chunks::<24>().0.iter().filter(|row| **row != [0; 24]).count())
         .sum::<usize>();
-    let (provider_calls, provider_tls) = providers::bindings(&needed, request.libraries)?;
     let mut client = Client {
         needed,
         imports: Vec::new(),
@@ -304,8 +301,7 @@ pub fn check<'a>(
         dynamic_fields,
         local,
         pie: image.kind == elf::ET_DYN,
-        provider_calls,
-        provider_tls,
+        scope: binding::Scope::default(),
     };
     for (row, record) in view.symbols.data.as_chunks::<24>().0.iter().enumerate().skip(1) {
         let name = string(view.strings.data, u64::from(word(record)))?;
@@ -316,7 +312,12 @@ pub fn check<'a>(
             published.push((name, true));
             continue;
         }
-        let Some(symbol) = expected.remove(&(name, version)) else {
+        let symbol = if name == helper && eliminated && version.is_none() {
+            eliminated = false;
+            providers::Expected { info: elf::STB_GLOBAL << 4, ..providers::Expected::default() }
+        } else if let Some(symbol) = expected.remove(&(name, version)) {
+            symbol
+        } else {
             return Err(format!("unexpected import or version at row {row}").into());
         };
         let direct = symbol
@@ -409,6 +410,7 @@ pub fn check<'a>(
         .chain(published)
         .collect::<Vec<_>>();
     executable::hashes(&view, request.hashes, &rows)?;
+    client.scope = binding::check(&client.needed, |i| request.libraries[i].library, &view, &rows)?;
     for (import, expected) in client.imports.iter().zip(uses) {
         if (import.plt.is_some(), import.got.is_some()) != expected {
             return Err(format!("wrong PLT or GOT use for import {}", import.row).into());

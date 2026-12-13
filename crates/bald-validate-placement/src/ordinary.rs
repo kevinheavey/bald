@@ -28,6 +28,7 @@ pub fn code_alignment_padding(gap: &[u8]) -> bool {
 // Reject special ordering classes before computing placement.
 pub fn family(name: &[u8]) -> Option<&'static [u8]> {
     match name {
+        b".debug_gdb_scripts" => return Some(b".debug_gdb_scripts"),
         b".note.ABI-tag" => return Some(b".note.ABI-tag"),
         b".stapsdt.base" => return Some(b".stapsdt.base"),
         b".note.stapsdt" => return Some(b".note.stapsdt"),
@@ -56,6 +57,16 @@ pub fn family(name: &[u8]) -> Option<&'static [u8]> {
 }
 
 fn ordinary(section: &Section<'_>, gc: bool, name: &[u8]) -> bool {
+    if name == b".debug_gdb_scripts" {
+        return gc
+            && section.kind == 1
+            && section.flags == 0x32
+            && section.align == 1
+            && section.entsize == 1
+            && section.info == 0
+            && section.link == 0
+            && matches!(section.data, [1, path @ .., 0] if !path.is_empty() && !path.contains(&0));
+    }
     if name == b".note.stapsdt" {
         return section.kind == 7
             && section.flags == 0
@@ -159,6 +170,9 @@ impl Layout {
     fn add(&mut self, id: Input, s: &Section<'_>, name: &'static [u8], reserved: bool) -> Result<(), Error> {
         let align = s.align.max(1);
         let end = self.sizes.entry(name).or_default();
+        if name == b".debug_gdb_scripts" && *end != 0 {
+            return Err(Error::Unsupported("multiple live debugger-script references".into()));
+        }
         let start =
             end.checked_next_multiple_of(align).ok_or_else(|| Error::Unsupported("alignment overflow".into()))?;
         // CRT fragments fall through into one another. Only support

@@ -23,7 +23,7 @@ pub fn check(
     }
     let mut fields = 0;
     let mut checked = 0;
-    let mut got = bald_validate_got::Table::default();
+    let mut got = bald_validate_got::Table::client_with_locals(true, &BTreeMap::new());
     for (&(file, idx), loc) in locations {
         let s = objects[file].sections[idx];
         if s.size == 0 {
@@ -40,6 +40,13 @@ pub fn check(
             let mut rows = relas.remove(&(file, idx)).unwrap_or_default();
             rows.sort_by_key(|r| r.offset);
             fields += exports.tls().fields(file, &mut rows);
+            for r in &mut rows {
+                if bald_validate_got::is_got(r.kind) && exports.through_got(file, r.symbol) {
+                    // A preemptible GOT load must still reach its checked
+                    // slot. All instruction bytes outside disp32 must match.
+                    r.kind = 2;
+                }
+            }
             fields += fields::check::<Error>(s.data, data, loc.address, &rows, &mut got, |r| {
                 exports
                     .tls()

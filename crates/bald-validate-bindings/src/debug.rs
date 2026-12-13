@@ -38,6 +38,11 @@ pub fn is_debug(s: &Section<'_>) -> bool {
 fn inspect(obj: &Elf<'_>, excluded: &mut Exclusions) -> Result<(), &'static str> {
     let mut records = 0;
     for s in &obj.sections {
+        // rustc emits a separate *allocated* debugger-script reference.
+        // Leave it and its users in the ordinary GC, binding and byte checks.
+        if s.name == b".debug_gdb_scripts" && s.kind == 1 && s.flags == 0x32 {
+            continue;
+        }
         if s.name.starts_with(b".debug_") {
             if !is_debug(s) {
                 return Err("unrecognized or allocated DWARF section");
@@ -86,6 +91,7 @@ fn inspect(obj: &Elf<'_>, excluded: &mut Exclusions) -> Result<(), &'static str>
         let width = match r.kind {
             1 => 8,                                                                      // R_X86_64_64
             10 => 4,                                                                     // R_X86_64_32
+            17 if symbol.kind == 6 && target.is_some_and(|s| s.flags & 0x400 != 0) => 8, // DTPOFF64
             21 if symbol.kind == 6 && target.is_some_and(|s| s.flags & 0x400 != 0) => 4, // DTPOFF32
             _ => return Err("unsupported DWARF relocation kind"),
         };

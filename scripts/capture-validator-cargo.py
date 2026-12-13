@@ -20,11 +20,13 @@ survey = load_script("validator-corpus.py")
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def cargo(package, env, driver_flags=()):
+def cargo(package, env, driver_flags=(), manifest=None):
     # cargo rustc passes the driver options only to this package's binary.
     # Dependency and build-script links do not go through the capture shim.
     command = ["cargo", "rustc" if driver_flags else "build", "--locked", "--offline", "--quiet",
                "--message-format=json-render-diagnostics", "--package", package, "--bin", package]
+    if manifest:
+        command.extend(["--manifest-path", str(manifest)])
     if driver_flags:
         command.extend(["--", *driver_flags])
     output = subprocess.check_output(command, cwd=ROOT, env=env, text=True, timeout=3600)
@@ -32,6 +34,17 @@ def cargo(package, env, driver_flags=()):
     app, = [Path(row["executable"]) for row in records if row["reason"] == "compiler-artifact"
             and row["target"]["name"] == package and row["executable"]]
     return app
+
+
+def std_fixture(work, env):
+    # A standalone Cargo package with no registry or workspace dependencies.
+    manifest = work / "Cargo.toml"
+    manifest.write_text('[workspace]\n[package]\nname = "validator-std"\nversion = "0.1.0"\nedition = "2024"\n')
+    (work / "src").mkdir()
+    shutil.copyfile(ROOT / "crates/bald-validate/tests/fixtures/validator-std.rs", work / "src/main.rs")
+    subprocess.run(["cargo", "generate-lockfile", "--offline", "--manifest-path", str(manifest)],
+                   cwd=ROOT, env=env, check=True, timeout=60)
+    return manifest
 
 
 def compare(work, driver, app):
@@ -81,7 +94,12 @@ def capture(args):
         flags = ["-Clink-self-contained=-linker", "-Clinker=cc", "-Clink-arg=-B" + str(shim) + "/",
                  "-Clink-arg=-Wl,--no-incremental,--no-fork", "-Clink-arg=-fno-use-linker-plugin",
                  "-Clink-arg=-fuse-ld=bfd"]
-        app = cargo(args.package, env, flags)
+        manifest = None
+        if args.package == "validator-std":
+            manifest = std_fixture(work, env)
+            # Keep controls independent of the digest of the complete file.
+            flags.append("-Clink-arg=-Wl,--build-id=0x1234abcd")
+        app = cargo(args.package, env, flags, manifest)
         pin = pin_file.read_text().strip()
         require(pin == sha256_file(frozen / "manifest.json"), "manifest pin mismatch")
         saved = json.loads((frozen / "manifest.json").read_bytes())
@@ -92,6 +110,10 @@ def capture(args):
         require(args.package in version, version)
         evidence = dict(bootstrap=args.linker is None, std_sha256=std, version=version,
                         rustc=subprocess.check_output(["rustc", "-V"], cwd=ROOT, text=True).strip())
+        if args.package == "validator-std":
+            require(version == "validator-std 42", version)
+            evidence["unwind"] = subprocess.check_output([app, "--panic"], text=True, timeout=30).strip()
+            require(evidence["unwind"] == "caught panic", evidence["unwind"])
         if args.package == "bald":
             require(sha256_file(driver) == seed, "seed changed before probe")
             evidence["probe_sha256"] = compare(work, driver, app)
@@ -102,7 +124,7 @@ def capture(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--package", choices=["bald-lto-build", "bald"], required=True)
+    parser.add_argument("--package", choices=["validator-std", "bald-lto-build", "bald"], required=True)
     parser.add_argument("--linker", type=Path, help="existing Bald binary, omit to bootstrap for --package bald")
     parser.add_argument("--target-dir", type=Path, help="reuse a dedicated scratch Cargo target between runs")
     parser.add_argument("--snapshot", type=Path, required=True, help="link_snapshot example binary")
@@ -113,7 +135,7 @@ def main():
     parser.set_defaults(timeout=300, max_ms=None, max_rss_kib=None)
     args = parser.parse_args()
     if args.package != "bald" and not args.linker:
-        parser.error("--linker required for the CLI probe")
+        parser.error("--linker required for non-bootstrap probes")
     if args.runs < 0:
         parser.error("--runs must be nonnegative")
     if args.json.resolve().is_relative_to(args.destination.resolve()):

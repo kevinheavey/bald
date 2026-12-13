@@ -195,7 +195,20 @@ Forking and incremental mode are disabled for these full links.
 [Static exception tests](../crates/bald-validate/tests/exceptions.rs)
 check the personality, code ranges, cleanup and catch tables including
 indirect type references. Their freestanding runtime exercises a normal
-return. The hosted throw and catch program remains a separate goal.
+return. [Compiler-driven tests](../crates/bald-validate/tests/static_cpp.rs)
+also exercise actual unwinding.
+
+**S7 executable results.** Both musl examples above verify. The
+[glibc suite](../crates/bald-validate/tests/glibc.rs) adds a plain
+executable, a section-collected one and a heap/TLS program. A frozen
+GCC 14.2 static link selected 436 objects and checked 857 contributions,
+10,352 fields, 1,084 unwind records and 22 IFUNC resolver writes.
+The three-translation-unit static G++ program uses templates, a constructor,
+a cleanup during unwinding, a typed catch and a catch-all. It passes
+with 1,253 contributions and 1,255 unwind records. Corruptions change
+the template body, startup slot, personality, type information and
+exception metadata. These are compiler/SDK-specific results. Additional
+script syntax and alternate runtime layouts still require evidence.
 
 
 | ID | Depends on | Deliverable and decisive check |
@@ -231,13 +244,26 @@ A TLS case deliberately puts two definitions at the same offset in
 different modules. System DSOs, arbitrary search scopes and a dynamically
 linked CRT are outside this result.
 
-A local inventory of three small compiler-driver outputs illustrates the
-jump from a freestanding executable. A GCC `puts` program already had
-symbol versions, hash tables, startup arrays and `RELATIVE`, `GLOB_DAT`
-and `JUMP_SLOT` relocations. A G++ iostream program added `COPY`. A Rust
-`println!` program had `.tdata`, `.tbss`, `.data.rel.ro` and
-`.gcc_except_table`. These observations guide the order of work. They
-are neither required encodings on other toolchains nor validator passes.
+**D6 hosted executables.** The [compiler-driver suite](../crates/bald-validate/tests/hosted_dynamic.rs)
+first checked six links of a libc caller. GCC used the GNU driver and
+Clang used GNU and LLD, each with PIE and fixed addressing. Additional
+cases cover startup priorities, boundaries, local and imported GOT slots,
+eager binding, executable TLS and the glibc packed-relocation ABI marker.
+A mutation changing a pointer and its RELATIVE addend together fails against
+the original field. Frozen system libraries are trusted inputs. The checker
+reconstructs the ordered lookup scope and verifies the interface used by
+the executable. [Constructed providers](../crates/bald-validate/tests/client.rs)
+have a separate check from their own objects. Still extend cross-library
+interposition, versions, TLS and provider replacement histories.
+
+**D7 histories.** [The hand-written cases](../crates/bald-validate/tests/dynamic_history.rs)
+exercise fixed slots, lazy/eager binding and RELA/RELR together with real
+imports. [Generated cases](../crates/bald-test-support-fuzz/examples/fuzz-incremental-dynamic/validation.rs)
+check the incremental and fresh results independently at each selected stage.
+A stale image can remain correct after a change with no observable effect.
+A smaller active unwind search table may require previously validated bytes
+to account for retired rows. The remaining matrix includes changing TLS
+layouts, provider identity and driver-level applications.
 
 **State the loader assumptions.** For a shared object, check the contract
 it publishes to a future loader. For a program with a frozen dependency
@@ -273,6 +299,18 @@ Partial-link and retained-relocation profiles are documented in the
 A [fast build ID collision](../crates/bald-validate-build-id/README.md)
 shows why matching an identifier cannot replace checking the live bytes.
 
+**T4 and T5 checkpoints.** The three-file G++ case passes with PIC
+imports and with ordinary PIE typeinfo COPY relocations. The
+[virtual dispatch case](../crates/bald-validate/tests/hosted_vtables.rs)
+adds RTTI and writable and protected pointer tables. A frozen Rust
+standard-library executable passed with 1,266 contributions, 5,876 fields
+and 535 unwind records. A workspace `bald-lto-build` replay passed
+with 7,362 contributions, 22,050 fields and 4,209 unwind records.
+These counts exclude debug metadata. See the [Cargo capture procedure](../scripts/validator-corpus.md).
+A local self-link experiment produced two byte-identical Bald executables
+of 531,494,032 bytes and executed a probe with each. That is execution
+evidence. The independent semantic replay remains a separate checkpoint.
+
 | ID | Depends on | Deliverable and decisive check |
 | --- | --- | --- |
 | T1 | S2–S5 | Admit ordinary Rust rlibs, C++ groups and associated metadata. Check prevailing definitions, boundary symbols, exception and unwind references. Prevent a discarded group's data from providing a live pointer. |
@@ -298,6 +336,15 @@ to define the trusted compiler boundary.
 | C3 | C2, required D/T rows | Require one release application end to end, starting with Clang. Add its debug build, then each remaining workload below. Retain the original features. Removing an option creates a diagnostic variant and leaves the original open. |
 | C4 | C3, D7 | For a rebuildable application, replay no-op, leaf, dependency and structural edits through the compiler driver. Capture a restart and fallback. Require every successful image in the declared sequence, including the one following fallback. Frozen final-link captures alone cannot close this. |
 | C5 | C1, A2 | Measure validator wall time, peak memory and bytes examined on small and large cases. Set per-job budgets from repeated runs before making large jobs required. Stream tables or use checked file-backed ranges where needed. Keep validation outside timed linker runs. |
+
+**C1, C4 and C5 local evidence.** The three [repository floor programs](../scripts/verify-validator-floors.py)
+ran under two musl SDKs with GCC 14.2. Six cold images and 42 incremental
+images passed. The history includes restart, real leaf and dependency
+edits, changed-command fallback and the next publication. It rejects 24
+stale images and 12 incorrect layout invocations in addition to the 18
+cold controls. Five release runs per incremental stage gave a median of
+stage medians of 14.24 ms and a maximum RSS of 11,304 KiB on one shared
+machine. Measure again on intended runners before setting budgets.
 
 Keep seven separate rows in the result ledger for **Clang debug, Clang
 release, ClickHouse release, Firefox debug, Firefox release, Godot release
@@ -391,12 +438,13 @@ rejection behavior.
 
 ### Next three reviews
 
-1. **Static runtime coverage.** Replay a full glibc executable, including
-   the actual library members, IFUNC dispatch, TLS and unwind tables.
-   Exercise live C++ unwinding and preserve all unsupported cases.
-2. **System imports.** Check ordinary GCC and Clang programs against their
-   frozen system libraries. Establish exactly which inputs are trusted,
-   then exercise imports and TLS across edits and restarts.
+1. **Self-link.** Drive the complete frozen Bald link through selection,
+   export rooting, placement, loader and unwind checks. Record CPU, memory
+   and the first unsupported obligation. Repeat after a leaf edit and a
+   shared dependency edit.
+2. **Incremental programs.** Extend the current C histories and Rust
+   workspace sample through mixed TLS, provider changes, re-placement and
+   crash recovery. Keep old images as controls when their semantics change.
 3. **Application evidence.** Replay captured project links with their
    original flags and report blockers, validation costs and mutations
    separately from any benchmark times. Keep all seven application

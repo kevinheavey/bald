@@ -124,30 +124,29 @@ fn symbols<'a>(
     if table.info == 0 || table.info > rows.len() || table.data.get(..24) != Some(&[0; 24]) {
         return Err("invalid symbol table prefix".into());
     }
-    rows.iter()
-        .enumerate()
-        .map(|(index, row)| {
-            let section = row.st_shndx.get(Le);
-            if section == elf::SHN_XINDEX || row.st_other > 3 {
-                return Err(ReadError::Unsupported(format!("metadata on symbol {index}")));
-            }
-            if !matches!(section, elf::SHN_ABS | elf::SHN_COMMON) && usize::from(section) >= headers.len() {
-                return Err(format!("invalid section on symbol {index}").into());
-            }
-            if (index < table.info) != (row.st_bind() == elf::STB_LOCAL) {
-                return Err(format!("symbol {index} contradicts the first global index").into());
-            }
-            Ok(Symbol {
-                name: name(names, row.st_name.get(Le))?,
-                bind: row.st_bind(),
-                kind: row.st_type(),
-                vis: row.st_visibility(),
-                section: usize::from(section),
-                value: row.st_value.get(Le),
-                size: row.st_size.get(Le),
-            })
-        })
-        .collect()
+    let mut result = Vec::with_capacity(rows.len());
+    for (index, row) in rows.iter().enumerate() {
+        let section = row.st_shndx.get(Le);
+        if section == elf::SHN_XINDEX || row.st_other > 3 {
+            return Err(ReadError::Unsupported(format!("metadata on symbol {index}")));
+        }
+        if !matches!(section, elf::SHN_ABS | elf::SHN_COMMON) && usize::from(section) >= headers.len() {
+            return Err(format!("invalid section on symbol {index}").into());
+        }
+        if (index < table.info) != (row.st_bind() == elf::STB_LOCAL) {
+            return Err(format!("symbol {index} contradicts the first global index").into());
+        }
+        result.push(Symbol {
+            name: name(names, row.st_name.get(Le))?,
+            bind: row.st_bind(),
+            kind: row.st_type(),
+            vis: row.st_visibility(),
+            section: usize::from(section),
+            value: row.st_value.get(Le),
+            size: row.st_size.get(Le),
+        });
+    }
+    Ok(result)
 }
 
 fn relocations(
@@ -156,12 +155,17 @@ fn relocations(
     symtab: Option<usize>,
     symbol_count: usize,
 ) -> Result<Vec<Rela>, String> {
-    let mut result = Vec::new();
-    for table in sections.iter().filter(|s| s.kind == elf::SHT_RELA) {
+    // The caller already proved these extents are disjoint in the file.
+    // Avoid geometric growth when retaining many input objects at once.
+    let tables = sections.iter().filter(|s| s.kind == elf::SHT_RELA);
+    let iplt =
+        |s: &Section| kind == elf::ET_EXEC && s.name == b".rela.iplt" && s.flags == 2 && s.link == 0 && s.info == 0;
+    let count = tables.clone().filter(|s| !iplt(s)).map(|s| s.data.len() / 24).sum();
+    let mut result = Vec::with_capacity(count);
+    for table in tables {
         // Static IRELATIVE rows have no symbol table. The IPLT checker
         // consumes every such row directly from its allocated payload.
-        if kind == elf::ET_EXEC && table.name == b".rela.iplt" && table.flags == 2 && table.link == 0 && table.info == 0
-        {
+        if iplt(table) {
             if !table.size.is_multiple_of(24) {
                 return Err("partial IPLT record".into());
             }

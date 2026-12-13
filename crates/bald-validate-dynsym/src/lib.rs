@@ -52,6 +52,7 @@ pub struct Library<'a> {
     storage: BTreeMap<usize, storage::Object>,
     targets: BTreeMap<(usize, usize), u64>,
     preemptible: BTreeSet<usize>,
+    got: BTreeSet<(usize, usize)>,
     tls: bald_validate_tls::shared::Plan,
 }
 
@@ -70,6 +71,7 @@ impl<'a> Library<'a> {
             storage: BTreeMap::new(),
             targets: BTreeMap::new(),
             preemptible: BTreeSet::new(),
+            got: BTreeSet::new(),
             tls: Default::default(),
         }
     }
@@ -98,7 +100,11 @@ impl<'a> Library<'a> {
         self.targets.get(&(file, row)).copied()
     }
 
-    /// The loader decides the provider for each of these internal calls.
+    pub fn through_got(&self, file: usize, symbol: usize) -> bool {
+        self.got.contains(&(file, symbol))
+    }
+
+    /// The loader decides the provider for each of these calls or data accesses.
     pub fn preemptible(&self) -> impl ExactSizeIterator<Item = Export<'a>> + '_ {
         let first = 1 + usize::from(self.tls.calls_helper());
         self.preemptible.iter().map(move |&row| self.exports[row - first])
@@ -251,7 +257,12 @@ pub fn check_with_binding<'a>(
     let script = Script::parse(request.version_script)?;
     let tls_base = image.segments.iter().find(|p| p.kind == elf::PT_TLS).map(|p| p.vaddr);
     let mut expected = definitions(objects, &location, &script, request.version_symbols, tls_base)?;
-    let tables = tables::read(image, request, &script, binding)?;
+    let got = |kind| matches!(kind, elf::R_X86_64_GOTPCREL | elf::R_X86_64_GOTPCRELX | elf::R_X86_64_REX_GOTPCRELX);
+    let got_input = objects
+        .iter()
+        .enumerate()
+        .any(|(file, o)| o.relas.iter().any(|r| got(r.kind) && location(file, r.section).is_some()));
+    let tables = tables::read(image, request, &script, binding, got_input)?;
     let mut exports = Vec::new();
     let mut names = BTreeSet::from([tables.soname]);
     names.extend(tables.nodes.iter().copied());
@@ -332,7 +343,7 @@ pub fn check_with_binding<'a>(
             if location(file, r.section).is_none() || library.tls.target(file, r).is_some() {
                 continue;
             }
-            if !matches!(r.kind, elf::R_X86_64_PLT32 | elf::R_X86_64_PC32 | elf::R_X86_64_PC64) {
+            if !got(r.kind) && !matches!(r.kind, elf::R_X86_64_PLT32 | elf::R_X86_64_PC32 | elf::R_X86_64_PC64) {
                 return Err(Unsupported("non-PC-relative shared field".into()));
             }
             let s = object.symbols.get(r.symbol).ok_or("missing shared relocation symbol")?;
@@ -349,19 +360,29 @@ pub fn check_with_binding<'a>(
                 || binding == Binding::Symbolic
                 || binding == Binding::SymbolicFunctions && s.kind == elf::STT_FUNC;
             let target = if !local && let Some(export) = library.lookup(s.name, None) {
-                if r.kind != elf::R_X86_64_PLT32 || s.kind != elf::STT_FUNC || export.version.is_some() {
-                    return Err(Unsupported("preemptible field outside unversioned PLT profile".into()));
+                if export.version.is_some() {
+                    return Err(Unsupported("versioned preemptible DSO access".into()));
                 }
+                let slot = tables.slots.get(export.row - 1).ok_or("missing preemptible dispatch")?;
                 library.preemptible.insert(export.row);
-                tables.slots.get(export.row - 1).and_then(|s| s.plt).ok_or("missing preemptible PLT entry")?
+                if r.kind == elf::R_X86_64_PLT32 && s.kind == elf::STT_FUNC {
+                    slot.plt.ok_or("missing preemptible PLT entry")?
+                } else if got(r.kind) && r.addend == -4 && s.kind == elf::STT_OBJECT {
+                    library.got.insert((file, r.symbol));
+                    slot.got.ok_or("missing preemptible GOT entry")?
+                } else {
+                    return Err(Unsupported("unsupported preemptible DSO reference".into()));
+                }
             } else {
                 base.checked_add(s.value).ok_or("shared target overflow")?
             };
             library.targets.insert((file, r.symbol), target);
         }
     }
-    if tables.slots.iter().filter(|s| s.plt.is_some()).count() != library.preemptible.len() {
-        return Err("unexpected shared PLT entry".into());
+    if tables.slots.iter().map(|s| usize::from(s.plt.is_some()) + usize::from(s.got.is_some())).sum::<usize>()
+        != library.preemptible.len()
+    {
+        return Err("unexpected shared dispatch entry".into());
     }
     Ok(library)
 }

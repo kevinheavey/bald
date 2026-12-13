@@ -165,3 +165,55 @@ fn inventory_retains_unchecked_switches_and_seals_unused_thin_members() {
     fs::remove_file(dir.join(hash(&member))).unwrap();
     assert!(replay(&dir, &pin).is_err());
 }
+
+#[test]
+fn binary_input_tails_are_sealed_and_rechecked_even_for_repeated_digests() {
+    let source = tempfile::tempdir().unwrap();
+    let root = source.path();
+    let mut record = fixture(root);
+    let mut object = vec![0; 3 * 65536 + 1];
+    object[..4].copy_from_slice(b"\x7fELF");
+    object[2 * 65536] = 123;
+    let mut archive = object.clone();
+    archive[..8].copy_from_slice(b"!<arch>\n");
+    record.argv.push("twin.o".into());
+    for name in ["entry.o", "twin.o", "app"] {
+        fs::write(root.join(name), &object).unwrap();
+    }
+    fs::write(root.join("late/libpick.a"), &archive).unwrap();
+    let retry = Record { cwd: root.into(), argv: record.argv.clone(), environment: Default::default() };
+    let prepared = record.prepare(&root.join("ld.bfd")).unwrap();
+    let mut changed = object.clone();
+    *changed.last_mut().unwrap() = 1;
+    fs::write(root.join("twin.o"), &changed).unwrap();
+    let stale = root.join("stale");
+    assert!(prepared.seal(&stale).is_err());
+    assert!(!stale.join("manifest.json").exists());
+    fs::write(root.join("twin.o"), &object).unwrap();
+
+    let dir = root.join("sealed");
+    let pin = retry.prepare(&root.join("ld.bfd")).unwrap().seal(&dir).unwrap();
+    let frozen = replay(&dir, &pin).unwrap();
+    assert_eq!(frozen.image, object);
+    assert_eq!(frozen.invocation.inputs[1].bytes.as_ref(), archive);
+    assert_eq!(frozen.invocation.inputs[2].bytes.as_ref(), object);
+    assert!(!dir.join("output.tmp").exists());
+    fs::write(dir.join(hash(&object)), changed).unwrap();
+    assert!(replay(&dir, &pin).is_err());
+}
+
+#[test]
+fn an_archive_magic_prefix_alone_cannot_shorten_a_response_file() {
+    let source = tempfile::tempdir().unwrap();
+    let root = source.path();
+    let mut record = fixture(root);
+    record.argv = vec!["@outer".into()];
+    fs::write(root.join("!<arch>"), b"\x7fELF\0").unwrap();
+    let text = format!("!<arch>\n{} -o app", " ".repeat(70000));
+    fs::write(root.join("outer"), &text).unwrap();
+    let dir = root.join("sealed");
+    let pin = record.prepare(&root.join("ld.bfd")).unwrap().seal(&dir).unwrap();
+    let saved = replay(&dir, &pin).unwrap();
+    assert_eq!(saved.invocation.responses[0].1.as_ref(), text.as_bytes());
+    assert_eq!(saved.invocation.output, root.join("app"));
+}

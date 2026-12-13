@@ -70,6 +70,8 @@ jobs:
           cargo test --locked --profile ci-test -p bald-validate --tests
           BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/ci-test/examples/link_snapshot" \
             cargo test --locked --profile ci-test -p bald-validate --test musl -- --ignored
+          python3 scripts/verify-validator-floors.py --linker "$BALD_INTERNAL_TEST_GC_LINKER" \
+            --snapshot "$PWD/target/ci-test/examples/link_snapshot" --validator "$BALD_INTERNAL_TEST_VALIDATOR" --edits --runs 0
           python3 scripts/verify-static-link-core.py --linker target/release/bald-elf --validator target/ci-test/bald-validate
           python3 scripts/verify-validator-edits.py --linker target/release/bald-elf --validator target/ci-test/bald-validate
           python3 scripts/verify-static-relink-closure.py --binary "$BALD_INTERNAL_TEST_GC_LINKER" --validator "$BALD_INTERNAL_TEST_VALIDATOR"
@@ -85,6 +87,7 @@ jobs:
           BALD_INTERNAL_TEST_LIBRARY_SURVEY="$probes/moved" \
             cargo test --locked --profile ci-test -p bald-validate --test inventory -- --ignored
           cargo test --locked --profile ci-test -p bald-test-support-fuzz --example fuzz-incremental validate_generated_edits -- --ignored
+          cargo test --locked --profile ci-test -p bald-test-support-fuzz --example fuzz-incremental-dynamic -- --include-ignored
       - name: Check published images across interrupted commits
         run: |
           cargo build --locked --profile ci-test -p bald-elf -p bald-env --no-default-features --features bald-env/test-hooks

@@ -16,7 +16,7 @@ pub(super) enum Access {
     DynamicPointer,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(super) struct Expected {
     pub info: u8,
     pub definition: Option<(usize, usize)>,
@@ -198,14 +198,13 @@ fn demands<'a>(
     // resolution against the glibc loader precedes that relaxation.
     // The versioned import retains its provider without a PLT/GOT use.
     let helper = b"__tls_get_addr".as_slice();
-    if resolver.is_some() && libraries.iter().any(|d| d.library.lookup(helper, None).is_some()) {
+    if resolver.is_some() {
         if local.contains(helper) || demands.contains_key(helper) {
             return Err(Unsupported("mixed TLS resolver demands".into()));
         }
-        demands.insert(helper, Demand { name: helper, kind: elf::STT_FUNC, ..Demand::default() });
-    }
-    if demands.is_empty() && (fixed || resolver.is_some() || !libraries.iter().any(|d| !d.as_needed)) {
-        return Err(Unsupported("client without imports".into()));
+        if libraries.iter().any(|d| d.library.lookup(helper, None).is_some()) {
+            demands.insert(helper, Demand { name: helper, kind: elf::STT_FUNC, ..Demand::default() });
+        }
     }
     Ok((demands.into_values().collect(), resolver))
 }
@@ -240,8 +239,12 @@ pub(super) fn resolve<'a>(
     fixed: bool,
     lld: bool,
     gc: bool,
+    reserved: bool,
 ) -> Result<Scope<'a>, ReadError> {
     let (mut unresolved, resolver) = demands(objects, live, libraries, fixed, lld, gc)?;
+    if unresolved.is_empty() && (fixed || resolver.is_some() && !reserved || !libraries.iter().any(|d| !d.as_needed)) {
+        return Err(Unsupported("client without imports".into()));
+    }
     let mut needed = Vec::new();
     let mut names = BTreeSet::new();
     for (index, dependency) in libraries.iter().enumerate() {
@@ -303,57 +306,6 @@ pub(super) fn resolve<'a>(
         symbol.references.extend(d.references);
     }
     Ok(Scope { needed, expected, resolver })
-}
-
-pub(super) fn bindings(
-    needed: &[usize],
-    libraries: &[Dependency<'_>],
-) -> Result<(Vec<crate::ProviderCall>, Vec<crate::ProviderTls>), ReadError> {
-    let mut calls = Vec::new();
-    let mut accesses = Vec::new();
-    for &source in needed {
-        let own = libraries[source].library;
-        if own.tls().calls_helper() {
-            // Merely setting PT_INTERP does not make the loader a
-            // searchable provider for this unversioned DSO import.
-            let (index, helper) = needed
-                .iter()
-                .find_map(|&index| libraries[index].library.lookup(b"__tls_get_addr", None).map(|h| (index, h)))
-                .ok_or("no provider for __tls_get_addr")?;
-            if libraries[index].library.soname() != b"ld-linux-x86-64.so.2"
-                || helper.version != Some(b"GLIBC_2.3")
-                || helper.symbol.kind != elf::STT_FUNC
-            {
-                return Err(Unsupported("expected glibc's TLS helper in the direct scope".into()));
-            }
-            calls.push(crate::ProviderCall { reference: (source, 1), definition: (index, helper.row) });
-        }
-        let tls = own.exports().iter().copied().filter(|e| own.tls().preemptible().contains(&e.row));
-        for export in own.preemptible().chain(tls) {
-            let name = export.symbol.name;
-            for &index in needed {
-                let library = libraries[index].library;
-                if library.exports().iter().any(|e| e.symbol.name == name && e.version.is_some()) {
-                    return Err(Unsupported("versioned interposition within a provider".into()));
-                }
-                if let Some(definition) = library.lookup(name, None) {
-                    if definition.symbol.kind != export.symbol.kind {
-                        return Err(Unsupported("incompatible interposition".into()));
-                    }
-                    let reference = (source, export.row);
-                    let offset = definition.symbol.value;
-                    let definition = (index, definition.row);
-                    if export.symbol.kind == elf::STT_TLS {
-                        accesses.push(crate::ProviderTls { reference, definition, offset });
-                    } else {
-                        calls.push(crate::ProviderCall { reference, definition });
-                    }
-                    break;
-                }
-            }
-        }
-    }
-    Ok((calls, accesses))
 }
 
 #[cfg(kani)]

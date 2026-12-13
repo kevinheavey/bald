@@ -87,27 +87,46 @@ fn digest(bytes: &[u8]) -> String {
     hex(&Sha256::digest(bytes))
 }
 
-fn driver_digest(path: &Path) -> io::Result<String> {
-    let mut driver = File::open(path)?;
-    if !driver.metadata()?.is_file() {
-        return Err(invalid("expected a linker executable"));
+fn stream(path: &Path, mut consume: impl FnMut(&[u8]) -> io::Result<()>) -> io::Result<String> {
+    if !path.metadata()?.is_file() {
+        return Err(invalid(format!("not a regular file: {}", path.display())));
     }
+    let mut file = File::open(path)?;
     let mut hash = Sha256::new();
     let mut buffer = vec![0; 65536];
     loop {
-        let n = driver.read(&mut buffer)?;
+        let n = file.read(&mut buffer)?;
         if n == 0 {
             return Ok(hex(&hash.finalize()));
         }
         hash.update(&buffer[..n]);
+        consume(&buffer[..n])?;
     }
 }
 
-fn read(path: &Path) -> io::Result<Vec<u8>> {
-    if !path.metadata()?.is_file() {
-        return Err(invalid(format!("not a regular file: {}", path.display())));
-    }
-    fs::read(path)
+fn driver_digest(path: &Path) -> io::Result<String> {
+    stream(path, |_| Ok(()))
+}
+
+// Only for discovering paths before the link. ELF inputs and regular
+// archives introduce no additional paths. Retain a prefix only if it
+// contains a NUL (so it cannot be a valid response file). Keep all thin
+// archives, scripts and text intact. Always hash every byte.
+fn observe(path: &Path, files: &mut Vec<Observation>) -> io::Result<Vec<u8>> {
+    let mut data = Vec::new();
+    let mut binary = false;
+    let hash = stream(path, |chunk| {
+        if !binary {
+            let prefix = &chunk[..128.min(chunk.len())];
+            binary = data.is_empty()
+                && prefix.contains(&0)
+                && (prefix.starts_with(b"\x7fELF") || prefix.starts_with(b"!<arch>\n"));
+            data.extend_from_slice(if binary { prefix } else { chunk });
+        }
+        Ok(())
+    });
+    files.push(Observation { path: path.into(), sha256: hash.as_ref().ok().cloned() });
+    hash.map(|_| data)
 }
 
 impl Record {
@@ -126,12 +145,7 @@ impl Record {
     pub fn prepare(self, driver: &Path) -> io::Result<Prepared> {
         let argv = self.arguments(driver)?;
         let mut files = Vec::new();
-        let link = inventory_with(&self.cwd, &argv, |path| {
-            let result = read(path);
-            files.push(Observation { path: path.into(), sha256: result.as_ref().ok().map(|bytes| digest(bytes)) });
-            result
-        })
-        .map_err(io::Error::other)?;
+        let link = inventory_with(&self.cwd, &argv, |path| observe(path, &mut files)).map_err(io::Error::other)?;
         // An unexpanded script can introduce more files than we observed.
         for input in &link.inputs {
             if !input.bytes.starts_with(b"\x7fELF")
@@ -154,13 +168,6 @@ impl Record {
     }
 }
 
-fn store(dir: &Path, written: &mut BTreeSet<String>, hash: &str, data: &[u8]) -> io::Result<()> {
-    if written.insert(hash.into()) {
-        File::create_new(dir.join(hash))?.write_all(data)?;
-    }
-    Ok(())
-}
-
 impl Prepared {
     /// Accept a successful result, rechecking every earlier absence as well
     /// as the bytes actually copied. Publish the manifest last in a new dir.
@@ -172,15 +179,29 @@ impl Prepared {
         fs::create_dir(dir)?;
         let mut written = BTreeSet::new();
         for row in &manifest.files {
-            match (read(&row.path), &row.sha256) {
-                (Err(e), None) if e.kind() == io::ErrorKind::NotFound => {}
-                (Ok(bytes), Some(hash)) if digest(&bytes) == *hash => store(dir, &mut written, hash, &bytes)?,
-                _ => return Err(invalid(format!("input or search result changed: {}", row.path.display()))),
+            let Some(expected) = &row.sha256 else {
+                if !row.path.metadata().is_err_and(|e| e.kind() == io::ErrorKind::NotFound) {
+                    return Err(invalid(format!("search result changed: {}", row.path.display())));
+                }
+                continue;
+            };
+            // Recheck duplicates too. Only the first copy needs storage.
+            let mut dest = written.insert(expected).then(|| File::create_new(dir.join(expected))).transpose()?;
+            let actual = stream(&row.path, |data| dest.as_mut().map_or(Ok(()), |f| f.write_all(data)))?;
+            if &actual != expected {
+                return Err(invalid(format!("input changed: {}", row.path.display())));
             }
         }
-        let output = read(&self.output)?;
-        manifest.output_sha256 = digest(&output);
-        store(dir, &mut written, &manifest.output_sha256, &output)?;
+        // The output's digest is unknown until its last byte has been copied.
+        let pending = dir.join("output.tmp");
+        let mut output = File::create_new(&pending)?;
+        manifest.output_sha256 = stream(&self.output, |data| output.write_all(data))?;
+        drop(output);
+        if written.contains(&manifest.output_sha256) {
+            fs::remove_file(pending)?;
+        } else {
+            fs::rename(pending, dir.join(&manifest.output_sha256))?;
+        }
         let bytes = serde_json::to_vec_pretty(manifest)?;
         File::create_new(dir.join("manifest.json"))?.write_all(&bytes)?;
         Ok(digest(&bytes))
@@ -192,11 +213,14 @@ fn hash_name(name: &str) -> bool {
 }
 
 fn verified_file(path: &Path, expected: &str) -> io::Result<Vec<u8>> {
-    if !hash_name(expected) || !path.symlink_metadata()?.is_file() {
+    let metadata = path.symlink_metadata()?;
+    if !hash_name(expected) || !metadata.is_file() {
         return Err(invalid("expected a regular file and SHA-256 digest"));
     }
-    let bytes = fs::read(path)?;
-    if digest(&bytes) != expected {
+    let mut bytes = Vec::new();
+    let size = usize::try_from(metadata.len()).map_err(|_| invalid("snapshot exceeds address space"))?;
+    bytes.try_reserve_exact(size).map_err(io::Error::other)?;
+    if stream(path, |data| bytes.write_all(data))? != expected {
         return Err(invalid(format!("SHA-256 mismatch: {}", path.display())));
     }
     Ok(bytes)

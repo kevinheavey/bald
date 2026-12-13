@@ -58,6 +58,7 @@ pub(super) fn read<'a>(
     request: Request<'_>,
     script: &Script<'_>,
     binding: Binding,
+    got_input: bool,
 ) -> Result<Tables<'a>, ReadError> {
     if image.entry != 0 {
         return Err(Unsupported("shared library with entry point".into()));
@@ -102,7 +103,10 @@ pub(super) fn read<'a>(
     } else if view.section(b".gnu.version").is_some() || view.section(b".gnu.version_d").is_some() {
         return Err("unexpected symbol version tables".into());
     }
-    if view.section(b".got").is_some() || view.section(b".rela.dyn").is_some() {
+    let globals = view.section(b".rela.dyn").is_some_and(|s| {
+        !s.data.is_empty() && s.data.as_chunks::<24>().0.iter().all(|r| word(&r[8..]) == elf::R_X86_64_GLOB_DAT)
+    });
+    if !globals && (view.section(b".got").is_some() || view.section(b".rela.dyn").is_some()) {
         if binding != Binding::Preemptible {
             return Err(Unsupported("symbolic dynamic TLS".into()));
         }
@@ -123,8 +127,12 @@ pub(super) fn read<'a>(
     } else if view.tags.take(elf::DT_SYMBOLIC).is_some() || view.tags.take(elf::DT_FLAGS).is_some() {
         return Err("unexpected shared object binding flags".into());
     }
-    if view.section(b".plt").is_some() || view.section(b".got.plt").is_some() || view.section(b".rela.plt").is_some() {
-        if view.section(b".rela.plt").is_none() {
+    if globals
+        || view.section(b".plt").is_some()
+        || view.section(b".got.plt").is_some()
+        || view.section(b".rela.plt").is_some()
+    {
+        if view.section(b".rela.plt").is_none() && !got_input {
             return Err("unused shared object PLT".into());
         }
         tables.slots = dispatch::check(image, &mut view, false, None, false, (0, 0), 0)?;

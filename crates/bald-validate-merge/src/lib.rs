@@ -42,7 +42,9 @@ impl Pool {
 }
 
 pub fn is_merge(s: &Section<'_>) -> bool {
-    s.flags & 0x12 == 0x12
+    // A single live rustc debugger-script string has its own output
+    // section. Ordinary placement checks its bytes and sole ownership.
+    s.flags & 0x12 == 0x12 && s.name != b".debug_gdb_scripts"
 }
 
 const RETAIN: u64 = 0x20_0000;
