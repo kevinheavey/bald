@@ -2127,7 +2127,32 @@ others is in the cache all cores share, and about seven link threads run
 at once in this build. Peak commit of one link, the whole process tree,
 no cache: `ty_test` 1597 MiB one thread, 1896 all (LLD 710 and 858);
 `ruff_python_semantic` 311 and 447 (LLD 182 and 292). Bald touches about
-twice LLD's memory for the same link; that footprint is the lever.
+twice LLD's memory for the same link.
+
+Footprint is not the lever after all. The process's commit by phase
+(`ty_test`, one thread, 1594 MiB peak) grows through the PDB without
+falling: module collection +372 MiB, merged types +172, module streams
++384, global records +200. With the system allocator in place of
+`bald-bumpalloc` the peak was 1090 MiB (the rest is freed memory the
+allocator keeps but cannot reuse for other sizes) and the link 26% slower,
+yet rustc took 277 G cycles in the busy build against 284: a third less
+memory a link, 2.5% fewer neighbour cycles.
+
+What does explain it, from a trace with context switches (`BaldCpu.Sibling`
+on the host: what ran on each rustc sample's SMT sibling, and on how many
+other CPUs the linker ran): rustc's IPC is lower beside Bald in every state.
+0.61 against 0.81 overall, 1.02 against 1.24 with its sibling idle, 0.53
+against 0.74 beside a linker thread, and it falls with the linker threads
+running elsewhere (none: 1.14 against 1.22; six or more: 0.53 against 0.73).
+Co-running differs less (a linker on the sibling for 56% of rustc's cycles
+against 50%). rustc's misses per instruction rise 11%; each costs more.
+Bald's links make 43% more last-level misses than LLD's (3.8 G against
+2.6 G a build, ~70 GB more traffic): memory queueing, not cache capacity
+or core sharing, and spread over the link. Removing pieces of it moved
+rustc a few percent each, wall within noise: no input hashing 276 -> 276 G,
+the type grouping's slot table 281 -> 274, streaming stores for the PDB's
+copy 284 -> 275. Closing the gap means Bald moving about as many bytes
+through memory as LLD for a link, not one fix.
 
 **Correction: the edit loop is a tie, and shared cores are not the cause.**
 The comparison below (Bald 26.62 s against LLD's 25.45) came from one run in
