@@ -401,7 +401,7 @@ fn try_persist(
         if let Some(loaded) = stored {
             let file = open_loaded_cache(path, loaded.file)
                 .ok_or_else(|| std::io::Error::other("cache changed before generation publication"))?;
-            if loaded.code_root != pending.code_root {
+            if loaded.code_root != pending.code_root.bytes() {
                 let invalid = CacheHeader::output_identity_patch(loaded.output().disowned());
                 write_at(&file, invalid.bytes(), invalid.offset() as u64)?;
                 let patch = CacheHeader::code_root_patch(pending.code_root);
@@ -768,12 +768,12 @@ fn try_persist(
         let weight = |&(r, hash, _): &(&Record<'_>, Option<u64>, u32)| if hash.is_some() { 0 } else { r.data.len() };
         let hashes = parallel_map(threads, &members, weight, |(r, hash, _)| hash.unwrap_or_else(|| probe_hash(r.data)));
         let named: Vec<(&str, u64)> = members.iter().map(|(r, _, _)| r.path).zip(hashes.iter().copied()).collect();
-        let scope = [&generation[..], CacheHeader::output_identity_patch(output).bytes()].concat();
+        let scope = [&generation.0[..], CacheHeader::output_identity_patch(output).bytes()].concat();
         bald_input_member_hashes::save(path, &scope, &named);
         // For the next full link, past null links and patches.
         let checked: Vec<_> =
             members.iter().zip(&hashes).map(|(&(r, _, check), &hash)| (r.path, hash, check)).collect();
-        bald_input_member_hashes::records::save(path, &generation, &notes, &checked);
+        bald_input_member_hashes::records::save(path, &generation.0, &notes, &checked);
     }
     if notes.len() >= 64 && read.input_snapshots_enabled() {
         let _ = bald_input_snapshots::store::publish(path, read.input_snapshots(), hashed_notes);

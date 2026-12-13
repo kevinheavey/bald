@@ -41,7 +41,7 @@ impl ImageEdits {
                 bald_relink_state_map::initial
             })(session, items)
         {
-            cache.record_code_root(bald_input_cache_state::CodeRoot::state_map(root));
+            cache.record_code_root(bald_input_cache_format::CodeRoot::state_map(root));
         }
     }
     pub fn any(self) -> bool {

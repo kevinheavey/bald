@@ -30,6 +30,7 @@ pub fn fixture(count: usize, sources: usize) -> Discovered<'static> {
     for name in [b"a".as_slice(), b"b", b"c", b"d", b"e", b"f", b"g", b"h", b"target", b"unmoved"] {
         let id = OutputSectionId::from_usize_unchecked(outsecs.len());
         outsecs.push(OutSec {
+            number: None,
             name: name.to_vec(),
             chars: 0x40000040,
             align: 16,

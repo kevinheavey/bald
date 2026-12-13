@@ -1,21 +1,21 @@
 use bald_pe_write_plan::{OutSec, section_at_rva};
+use std::num::NonZeroU16;
 
 #[test]
-fn a_truncated_number_table_cannot_choose_the_wrong_parent() {
-    let sections = [8, 4, 4].map(|rva| OutSec {
-        name: vec![],
-        chars: 0,
-        align: 1,
-        size: 12,
-        rva,
-        file_off: 0,
-        has_raw: false,
-        initialized_size: None,
+fn section_numbers_follow_their_ranges_including_hidden_and_merged_sections() {
+    let sections = [8, 4, 4].map(|rva| {
+        let mut section = OutSec::unplaced(b".data", 0, 1, 12, false);
+        section.rva = rva;
+        section
     });
-    let parent = |numbers: &[u16]| section_at_rva(&sections, numbers, 10).map(|id| id.index());
-    assert_eq!(parent(&[1, 0]), None);
-    assert_eq!(parent(&[1, 0, 1, 2]), None);
-    assert_eq!(parent(&[1, 0, 1]), Some(2));
-    assert_eq!(parent(&[1, 1, 1]), Some(1));
-    assert_eq!(parent(&[0, 0, 0]), None);
+    let parent = |rows: &[OutSec]| section_at_rva(rows, 10).map(|id| id.index());
+    let mut sections = sections;
+    assert_eq!(parent(&sections), None);
+    sections[0].number = NonZeroU16::new(1);
+    sections[2].number = NonZeroU16::new(1);
+    assert_eq!(parent(&sections), Some(2));
+    sections.swap(1, 2);
+    assert_eq!(parent(&sections), Some(1));
+    sections[2].number = NonZeroU16::new(2);
+    assert_eq!(parent(&sections), Some(1));
 }

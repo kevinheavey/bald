@@ -180,7 +180,7 @@ pub(crate) fn prepare(
     let managed: BTreeSet<u128> = if let Some(view) = state.pseudo.as_deref().and_then(View::parse) {
         view.aliases().rows().map(|alias| alias.source).collect()
     } else {
-        let Some(bytes) = session.retained(key(state.generation, b"common-managed", 0)) else {
+        let Some(bytes) = session.retained(key(state.generation.0, b"common-managed", 0)) else {
             return Ok(Prepared::default());
         };
         if !bytes.len().is_multiple_of(16) {
@@ -203,7 +203,7 @@ pub(crate) fn prepare(
         let fixed = fixed(object, managed);
         let aligned = facts::alignments(object, managed);
         let old_guard = state.objects[*owner].invariants;
-        let old = if let Some(bytes) = session.retained(key(state.generation, b"owner", *owner as u128)) {
+        let old = if let Some(bytes) = session.retained(key(state.generation.0, b"owner", *owner as u128)) {
             let old = Owner::decode(&bytes).ok_or("unreadable absolute provider owner")?;
             if old.guard != old_guard || old.fixed != fixed {
                 return Err("absolute provider source proof is stale or its fixed bindings changed".into());
@@ -226,10 +226,10 @@ pub(crate) fn prepare(
         changed_alignments.insert(*owner, aligned.clone());
         let next = Owner { guard, fixed, bindings: current, alignments: aligned };
         rows.extend(
-            next.indexed(state.generation, u32::try_from(*owner).map_err(|_| "provider owner exceeds u32")?)
+            next.indexed(state.generation.0, u32::try_from(*owner).map_err(|_| "provider owner exceeds u32")?)
                 .ok_or("invalid provider index facts")?,
         );
-        rows.push((key(state.generation, b"owner", *owner as u128), next.encode()));
+        rows.push((key(state.generation.0, b"owner", *owner as u128), next.encode()));
         changed.insert(
             *owner,
             definitions(object, u32::try_from(*owner).map_err(|_| "absolute owner exceeds u32")?, managed, guard),
@@ -238,7 +238,7 @@ pub(crate) fn prepare(
     if changed.is_empty() {
         return Ok(Prepared::default());
     }
-    let policy = session.retained(key(state.generation, b"policy", 0)).ok_or("missing absolute selection policy")?;
+    let policy = session.retained(key(state.generation.0, b"policy", 0)).ok_or("missing absolute selection policy")?;
     let allow_multiple = match policy.as_ref() {
         [0] => false,
         [1] => true,
@@ -250,7 +250,7 @@ pub(crate) fn prepare(
     let spellings = std::cell::OnceCell::new();
     for name in affected {
         let selection = codec::decode_selection(
-            &session.retained(key(state.generation, b"definers", name)).ok_or("missing exact nonsection definers")?,
+            &session.retained(key(state.generation.0, b"definers", name)).ok_or("missing exact nonsection definers")?,
         )
         .ok_or("unreadable exact nonsection definers")?;
         let mut definers = selection.rows;
@@ -264,7 +264,7 @@ pub(crate) fn prepare(
             if row.guard == owner.invariants {
                 continue;
             }
-            if bald_pe_incr_provider_facts::lookup(state.generation, row.owner, owner.invariants, name, 4, |key| {
+            if bald_pe_incr_provider_facts::lookup(state.generation.0, row.owner, owner.invariants, name, 4, |key| {
                 session.retained(key)
             }) == Some(row.value)
             {
@@ -273,7 +273,7 @@ pub(crate) fn prepare(
             }
             let proof = Owner::decode(
                 &session
-                    .retained(key(state.generation, b"owner", u128::from(row.owner)))
+                    .retained(key(state.generation.0, b"owner", u128::from(row.owner)))
                     .ok_or("missing COMMON alignment owner proof")?,
             )
             .ok_or("unreadable COMMON alignment owner proof")?;
@@ -322,7 +322,7 @@ pub(crate) fn prepare(
                 continue;
             }
             if bald_pe_incr_provider_facts::lookup(
-                state.generation,
+                state.generation.0,
                 row.owner,
                 owner.invariants,
                 name,
@@ -335,7 +335,7 @@ pub(crate) fn prepare(
             }
             let proof = Owner::decode(
                 &session
-                    .retained(key(state.generation, b"owner", u128::from(row.owner)))
+                    .retained(key(state.generation.0, b"owner", u128::from(row.owner)))
                     .ok_or("missing unchanged absolute owner proof")?,
             )
             .ok_or("unreadable unchanged absolute owner proof")?;
@@ -356,7 +356,7 @@ pub(crate) fn prepare(
         if definers.is_empty() && !had_real {
             // An alignment-only declaration cannot retire a generated import.
             rows.push((
-                key(state.generation, b"definers", name),
+                key(state.generation.0, b"definers", name),
                 codec::encode_selection(alignment, &definers, &aligners),
             ));
             continue;
@@ -393,12 +393,12 @@ pub(crate) fn prepare(
             let spelling = names
                 .get(&name)
                 .cloned()
-                .or_else(|| session.retained(key(state.generation, b"spelling", name)).map(|b| b.to_vec()))
+                .or_else(|| session.retained(key(state.generation.0, b"spelling", name)).map(|b| b.to_vec()))
                 .ok_or("a selected COMMON has no proven spelling")?;
             if name_key(&spelling) != name {
                 return Err("COMMON spelling identity differs from its binding".into());
             }
-            rows.push((key(state.generation, b"spelling", name), spelling.clone()));
+            rows.push((key(state.generation.0, b"spelling", name), spelling.clone()));
             common.push(plan::Request {
                 key: name,
                 name: spelling,
@@ -412,7 +412,10 @@ pub(crate) fn prepare(
                 common_changes.push(bald_pe_incr_common::Change::Removed(before));
             }
         }
-        rows.push((key(state.generation, b"definers", name), codec::encode_selection(alignment, &definers, &aligners)));
+        rows.push((
+            key(state.generation.0, b"definers", name),
+            codec::encode_selection(alignment, &definers, &aligners),
+        ));
     }
     // Update only after every owner, competing definition and directive proves.
     for ((owner, object), &digest) in objects.iter() {

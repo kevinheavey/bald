@@ -547,7 +547,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-pe"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "bald-call-graph-types",
  "bald-llvm-lto-types",
@@ -595,7 +595,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-pe-gnu"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "bald-args-common",
  "bald-args-pe",
@@ -655,7 +655,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-pe-values"
-version = "11.0.0"
+version = "12.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -4012,7 +4012,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-definition"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "anyhow",
  "bald-args-spelling",
@@ -4030,7 +4030,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-pe-definition-types"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "bald-pe-export-request",
  "bstr",
@@ -4038,7 +4038,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-export-request"
-version = "8.1.0"
+version = "9.0.0"
 dependencies = [
  "anyhow",
  "bald-args-spelling",
@@ -4094,7 +4094,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-write-types"
-version = "5.1.0"
+version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-arithmetic",

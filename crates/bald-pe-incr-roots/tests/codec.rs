@@ -103,17 +103,16 @@ fn exact_private_directories_and_sparse_source_updates_round_trip() {
 
 #[test]
 fn sealed_defaults_stay_borrowed_and_only_changed_values_enter_the_tail() {
-    let mut roots = Roots::record((0..4096u128).flat_map(|i| {
-        [
-            Root { key: i * 2, action: Action::PrivateSection { owner: 0, section: i } },
-            Root { key: i * 2 + 1, action: Action::SectionBoundary { owner: 0, section: i, symbol: None } },
-        ]
-    }));
-    for i in 0..4096u128 {
-        roots.set_private_size(i * 2, 100);
-        roots.set_boundary(i * 2 + 1, 100, 100);
-    }
-    roots.seal();
+    let roots = Roots::record_seeded(
+        (0..4096u128).flat_map(|i| {
+            [
+                Root { key: i * 2, action: Action::PrivateSection { owner: 0, section: i } },
+                Root { key: i * 2 + 1, action: Action::SectionBoundary { owner: 0, section: i, symbol: None } },
+            ]
+        }),
+        (0..4096u128).map(|i| (i * 2, 100)),
+        (0..4096u128).map(|i| (i * 2 + 1, 100, 100)),
+    );
     let mut prefix = Vec::new();
     roots.encode(&mut prefix);
     let mut cursor = Cursor::new(&prefix);
@@ -128,7 +127,19 @@ fn sealed_defaults_stay_borrowed_and_only_changed_values_enter_the_tail() {
     decoded.set_private_size(8190, 200);
     tail.clear();
     decoded.encode_updates(&mut tail);
-    assert_eq!(tail.len(), 24 + 24 + 20);
+    let mut expected = Vec::new();
+    expected.extend_from_slice(&0u64.to_le_bytes());
+    expected.extend_from_slice(&1u64.to_le_bytes());
+    expected.extend_from_slice(&8191u128.to_le_bytes());
+    expected.extend_from_slice(&200u32.to_le_bytes());
+    expected.extend_from_slice(&200u32.to_le_bytes());
+    expected.extend_from_slice(&1u64.to_le_bytes());
+    expected.extend_from_slice(&8190u128.to_le_bytes());
+    expected.extend_from_slice(&200u32.to_le_bytes());
+    assert_eq!(tail, expected);
+    let mut encoded = Vec::new();
+    decoded.encode(&mut encoded);
+    assert_eq!(encoded, prefix);
     let mut roundtrip = Roots::parse(&mut Cursor::new(&prefix)).unwrap();
     let mut cursor = Cursor::new(&tail);
     roundtrip.read_updates(&mut cursor).unwrap();
@@ -140,7 +151,10 @@ fn sealed_defaults_stay_borrowed_and_only_changed_values_enter_the_tail() {
     roundtrip.set_private_size(8190, 100);
     tail.clear();
     roundtrip.encode_updates(&mut tail);
-    assert_eq!(tail.len(), 24);
+    assert_eq!(tail, [0; 24]);
+    encoded.clear();
+    roundtrip.encode(&mut encoded);
+    assert_eq!(encoded, prefix);
 }
 
 #[test]

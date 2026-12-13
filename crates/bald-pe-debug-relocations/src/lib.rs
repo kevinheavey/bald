@@ -29,7 +29,6 @@ pub struct Context<'a, 'data> {
     pub output_sections: &'a [OutSec],
     pub image_base: u64,
     pub fallback: &'a Fallback<'a>,
-    pub pe_section_numbers: &'a [u16],
 }
 
 impl<'a> Context<'a, '_> {
@@ -65,6 +64,7 @@ pub fn relocate(
     // symbol. Keep the immediately preceding resolution so the second half of
     // each pair need not repeat symbol, placement, and definition lookups.
     let mut cached_target = None;
+    let mut absolute_number = None;
     for reloc in object.relocs(section_index) {
         let target = if let Some((symbol, target)) = cached_target
             && symbol == reloc.symbol
@@ -111,23 +111,15 @@ pub fn relocate(
         let at = reloc.virtual_address as usize;
         let out = target.out().or_else(|| {
             (!target.absolute())
-                .then(|| {
-                    bald_pe_write_plan::section_at_rva(context.output_sections, context.pe_section_numbers, target.rva)
-                })
+                .then(|| bald_pe_write_plan::section_at_rva(context.output_sections, target.rva))
                 .flatten()
         });
-        let (section_number, section_offset) = match out {
-            Some(out) => (
-                context.pe_section_numbers[out.index()],
-                Some(
-                    target
-                        .rva
-                        .checked_sub(context.output_sections[out.index()].rva)
-                        .context("debug relocation target precedes its PE section")?,
-                ),
-            ),
-            None => (context.pe_section_numbers.iter().copied().max().unwrap_or(0).wrapping_add(1), None),
-        };
+        let output = out.map(|id| &context.output_sections[id.index()]);
+        let section_offset = output
+            .map(|section| {
+                target.rva.checked_sub(section.rva).context("debug relocation target precedes its PE section")
+            })
+            .transpose()?;
         match (object.header.machine, reloc.rtype) {
             (IMAGE_FILE_MACHINE_AMD64, IMAGE_REL_AMD64_SECREL)
             | (IMAGE_FILE_MACHINE_ARM64, IMAGE_REL_ARM64_SECREL)
@@ -144,6 +136,14 @@ pub fn relocate(
             (IMAGE_FILE_MACHINE_AMD64, IMAGE_REL_AMD64_SECTION)
             | (IMAGE_FILE_MACHINE_ARM64, IMAGE_REL_ARM64_SECTION)
             | (IMAGE_FILE_MACHINE_I386, IMAGE_REL_I386_SECTION) => {
+                // Absolute and header symbols use the same sentinel throughout
+                // this debug section. Find it once, only if a SECTION needs it.
+                let section_number = match output {
+                    Some(section) => section.number(),
+                    None => *absolute_number.get_or_insert_with(|| {
+                        context.output_sections.iter().map(OutSec::number).max().unwrap_or(0).wrapping_add(1)
+                    }),
+                };
                 let mut field = relocation_field::<2>(debug, at, &object.name, "SECTION")?;
                 field.write_le(field.read_le().wrapping_add(section_number));
             }
@@ -183,7 +183,6 @@ pub fn record_missing(
     object: &CoffObject<'_>,
     context: &bald_pe_resolve_target::RelocTargetContext<'_, '_>,
     outputs: &[OutSec],
-    numbers: &[u16],
     definitions: &mut [Option<(u64, OutputSectionId)>],
 ) -> Option<()> {
     for (si, _) in object.sections.iter().enumerate() {
@@ -207,9 +206,7 @@ pub fn record_missing(
             let out = target
                 .out()
                 .or_else(|| {
-                    (!target.absolute())
-                        .then(|| bald_pe_write_plan::section_at_rva(outputs, numbers, target.rva))
-                        .flatten()
+                    (!target.absolute()).then(|| bald_pe_write_plan::section_at_rva(outputs, target.rva)).flatten()
                 })
                 .unwrap_or_else(|| {
                     OutputSectionId::from_u32(if target.absolute() { ABSOLUTE_OUT } else { HEADER_OUT })

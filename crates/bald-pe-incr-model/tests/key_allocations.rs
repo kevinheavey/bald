@@ -1,6 +1,5 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_coff::CoffObject;
-use bald_coff_types::IMAGE_COMDAT_SELECT_ANY;
 use bald_pe_comdat::Comdat;
 use bald_pe_incr_model::keys::section_keys;
 use bald_pe_write_types::InputSectionId;
@@ -86,8 +85,7 @@ fn main() {
             for shape in ["plain", "leaders", "star", "chain", "forward", "self", "cycle"] {
                 let roles: Vec<_> = (0..count)
                     .map(|i| {
-                        let leader =
-                            Some(Comdat::Leader { key: b"entry", selection: IMAGE_COMDAT_SELECT_ANY, autortfm: false });
+                        let leader = Some(Comdat::Leader { key: b"entry", selection: bald_pe_comdat::LeaderMode::ANY });
                         match shape {
                             "plain" => None,
                             "leaders" => leader,

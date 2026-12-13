@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_pe_guid::GuidHash;
+use bald_pe_guid::{GuidHash, codec::PolicyDigest};
 use bald_pe_write_plan::{DebugPlan, PeOptions};
 use std::hash::{Hash, Hasher};
 struct PolicyHash(GuidHash);
@@ -31,7 +31,7 @@ impl Hasher for PolicyHash {
 /// The exhaustive destructuring forces every new option to receive an explicit
 /// policy decision. Cache generations, receivers and separate reports are not
 /// image/PDB contents; mutable version-script memo tables are not hashed.
-pub fn fingerprint(opts: &PeOptions) -> [u8; 16] {
+pub fn fingerprint(opts: &PeOptions) -> PolicyDigest {
     let PeOptions {
         image:
             bald_pe_write_plan::ImageOptions {
@@ -84,7 +84,6 @@ pub fn fingerprint(opts: &PeOptions) -> [u8; 16] {
         order,
         separate_debug_directory,
         build_id,
-        build_id_guid,
         gnu_debug_directory,
         debug_record,
         require_entry,
@@ -175,6 +174,9 @@ pub fn fingerprint(opts: &PeOptions) -> [u8; 16] {
         "ifc-debug-records".hash(&mut hash);
         ifcs.digests().hash(&mut hash);
     }
+    // Keep the original field names, types and order in persisted fingerprints.
+    let build_id_guid = build_id.fixed_guid();
+    let build_id = build_id.enabled();
     "pe-image-pdb-policy".hash(&mut hash);
     macro_rules! fields {
         ($($field:ident),* $(,)?) => { $(stringify!($field).hash(&mut hash); $field.hash(&mut hash);)* };
@@ -314,15 +316,15 @@ pub fn fingerprint(opts: &PeOptions) -> [u8; 16] {
             }
         }
     }
-    hash.0.finish()
+    PolicyDigest(hash.0.finish())
 }
 pub fn apply(debug: Option<&mut DebugPlan>, opts: &PeOptions) {
     if let Some(debug) = debug
         && debug.record_size != 0
         && !debug.unsigned_record
-        && opts.build_id_guid.is_none()
+        && opts.build_id.fixed_guid().is_none()
     {
-        debug.guid = bald_pe_guid::codec::PolicyDigest(fingerprint(opts)).mix_into(debug.guid);
+        debug.guid = fingerprint(opts).mix_into(debug.guid);
     }
 }
 pub fn records(imports: Option<&[bald_coff_archive::ShortImport]>, opts: &PeOptions) -> Option<Vec<Vec<u8>>> {

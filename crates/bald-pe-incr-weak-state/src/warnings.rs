@@ -33,7 +33,7 @@ pub fn unchanged<'a>(
     changed: impl IntoIterator<Item = (&'a str, &'a [u8])>,
     warnings: impl IntoIterator<Item = (&'a str, &'a str)>,
 ) -> Option<()> {
-    if state.revision == [0; 16] || cache.loaded()?.code_root != state.revision {
+    if state.revision == Default::default() || cache.loaded()?.pe_identity().1 != state.revision {
         return None;
     }
     let session = Session::open_proven(cache, bald_relink_reuse::ReuseStore::Pe)?;

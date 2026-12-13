@@ -39,7 +39,7 @@ fn capture(cache: CacheCommit<'_>) -> Option<(PathBuf, CacheOutputIdentity)> {
         // after its successful commit and before the compiler is released.
         let map = unsafe { memmap2::Mmap::map(&file) }.ok()?;
         let header = CacheHeader::decode(&map)?;
-        (header.generation == loaded.generation
+        (header.generation.0 == loaded.generation
             && header.build_id_kind == 1
             && header.build_id_len as usize == OUTPUT_DIGEST_LEN)
             .then_some(header.build_id_offset)?

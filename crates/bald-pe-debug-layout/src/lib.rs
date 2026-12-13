@@ -19,13 +19,11 @@ pub struct Contexts<'a, 'link> {
 
 /// Loaded input and synthetic sections have produced every base-relocation
 /// site. Place that exact table first, then write the deferred debug inputs.
-#[expect(clippy::too_many_arguments, reason = "the parallel-work token beside the layout's contexts")]
 pub fn finish(
     par: &bald_par::Par,
     file: &mut bald_pe_image_buf::ImageBuf,
     prepared: &mut Prepared<'_>,
     symbols: &mut symbols::Symbols<'_>,
-    numbers: &mut Vec<u16>,
     sites: &[(u64, u16)],
     applied: &mut relocations::Applied,
     context: Contexts<'_, '_>,
@@ -35,9 +33,9 @@ pub fn finish(
         && prepared.script_reloc.is_none()
         && let Some(first) = layout::debug_tail(prepared, context.objects)
     {
-        insert(par, file, prepared, symbols, numbers, sites, context.layout, context.objects, first)?
+        insert(par, file, prepared, symbols, sites, context.layout, context.objects, first)?
     } else {
-        layout::append_base_relocations(par, file, prepared, context.layout, numbers, sites)?
+        layout::append_base_relocations(par, file, prepared, context.layout, sites)?
     };
     relocations::finish_deferred(
         par,
@@ -48,7 +46,6 @@ pub fn finish(
         prepared,
         symbols,
         context.imports,
-        numbers,
         applied,
     )?;
     Ok(result)
@@ -60,7 +57,6 @@ fn insert(
     file: &mut bald_pe_image_buf::ImageBuf,
     prepared: &mut Prepared<'_>,
     symbols: &mut symbols::Symbols<'_>,
-    numbers: &mut Vec<u16>,
     sites: &[(u64, u16)],
     original: &layout::ImageLayout,
     objects: &[CoffObject<'_>],
@@ -85,7 +81,7 @@ fn insert(
     // DWARF inputs have not written their data yet. Reuse the original
     // allocation without reserving an oversized relocation table or copying it.
     file.truncate(usize::try_from(offset).map_err(|e| int_context(e, "PE prefix exceeds usize"))?);
-    let mut result = layout::append_base_relocations(par, file, prepared, &prefix, numbers, sites)?;
+    let mut result = layout::append_base_relocations(par, file, prepared, &prefix, sites)?;
     rva = result.directory[0].checked_add(result.directory[1]).context("PE relocation end overflows")?;
     offset = u64::try_from(file.len()).map_err(|e| int_context(e, "PE image exceeds u64"))?;
     let mut shifts = vec![0; prepared.outsecs.len()];
@@ -104,14 +100,10 @@ fn insert(
                 .context("PE debug file size overflows")?;
         }
         prepared.order.push(id);
-        numbers[id.index()] =
-            u16::try_from(prepared.order.len()).map_err(|e| int_context(e, "too many PE sections"))?;
+        let number = u16::try_from(prepared.order.len()).map_err(|e| int_context(e, "too many PE sections"))?;
+        section.number = std::num::NonZeroU16::new(number);
     }
-    for (id, merged) in prepared.merged.iter().enumerate() {
-        if let Some(merged) = merged {
-            numbers[id] = numbers[merged.target.index()];
-        }
-    }
+    layout::number_merged(prepared);
     bald_pe_directory_merge::place_virtual(prepared)?;
     result.image_end = aligned_size(rva, prepared.sect_align)?;
     u32::try_from(result.image_end).map_err(|e| int_context(e, "PE debug image exceeds 32-bit format"))?;

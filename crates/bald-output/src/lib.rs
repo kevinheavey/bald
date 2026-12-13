@@ -598,7 +598,7 @@ fn write_inner(
             let calls = layout.dynamic.info.as_ref().and_then(|info| info.metadata.gnu_hidden_calls.as_deref());
             bald_elf_replace_state::calls::write(
                 path,
-                cache.next_generation(),
+                cache.next_generation().0,
                 calls.into_iter().flatten().map(|&(target, source, fixed)| {
                     let object = files[source.file.index()];
                     let name = object.sym_name(&object.symbols[source.sym.index()]);
@@ -636,7 +636,7 @@ fn write_inner(
                     &sections.icf_folded,
                 )
             };
-            bald_elf_replace_folds::Folds::new(held, symbols, names).write(path, cache.next_generation());
+            bald_elf_replace_folds::Folds::new(held, symbols, names).write(path, cache.next_generation().0);
             // And which sections keep a collecting link's tables as they are.
             bald_output_kept::record_placements(
                 par,
@@ -644,7 +644,7 @@ fn write_inner(
                 layout,
                 resolution.gc_parents.as_deref(),
                 path,
-                cache.next_generation(),
+                cache.next_generation().0,
             );
         }
     };

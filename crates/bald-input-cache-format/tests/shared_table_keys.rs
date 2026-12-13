@@ -13,9 +13,9 @@ fn image() -> (Vec<u8>, usize) {
     let base = CacheHeader::data_offset(3).unwrap();
     let mut data = vec![0; base + 3 * 256];
     CacheHeader {
-        generation: [19; 16],
+        generation: bald_input_cache_format::Generation([19; 16]),
         elf_state: None,
-        code_root: [0; 16],
+        code_root: bald_input_cache_format::CodeRoot::state_map([0; 16]),
         entry_count: 3,
         args_hash: 1,
         rename_args_hash: 2,

@@ -75,7 +75,7 @@ pub fn record_inputs<'a>(
                 guid_imports: (prepared.debug_plan.as_ref())
                     .is_some_and(|d| d.record_size != 0 && !d.unsigned_record)
                     .then_some(imports)
-                    .filter(|_| opts.build_id_guid.is_none()),
+                    .filter(|_| opts.build_id.fixed_guid().is_none()),
             },
         );
         (prepared.local_weak.is_empty() || state.binding_root != [0; 16]).then_some(state)
@@ -89,7 +89,6 @@ pub fn snapshot<'a>(
     recorded: Option<Inputs>,
     (objects, imports, opts): (&'a [CoffObject<'a>], &[ShortImport], &PeOptions),
     (prepared, symbols, import_addresses): Link<'_, 'a>,
-    section_numbers: &[u16],
     (file, protected, pseudo_state): (&[u8], Option<usize>, Option<Vec<u8>>),
     (patches, states, crcs): PdbRecords<'_>,
 ) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
@@ -127,7 +126,6 @@ pub fn snapshot<'a>(
                     &archives.digests,
                     symbols,
                     import_addresses,
-                    section_numbers,
                     opts,
                     states,
                     crcs,

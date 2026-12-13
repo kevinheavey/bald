@@ -96,6 +96,7 @@ pub fn merge_fixture(count: usize, shape: MergeShape) -> Prepared<'static> {
         let id = OutputSectionId::from_usize_unchecked(p.outsecs.len());
         p.out_index.insert(name, id);
         p.outsecs.push(OutSec {
+            number: None,
             name: name.to_vec(),
             chars: 0x40000040,
             align: 16,

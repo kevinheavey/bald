@@ -5,7 +5,7 @@ use bald_input_load::{InputContext, mmap_input};
 use bald_pe_definition_types::override_sizes;
 use bald_pe_driver_directives as directives;
 use bald_pe_driver_lld_options as lld_options;
-use bald_pe_driver_types::{GnuBuildId, LinkRequest, LoadedInputs};
+use bald_pe_driver_types::{LinkRequest, LoadedInputs};
 use bald_pe_implib::{driver_definition_file, lld_link_import_library};
 use bald_pe_incr_files as relink_files;
 use bald_pe_resources::resources;
@@ -14,31 +14,6 @@ use bald_pe_write_plan::{PeOptions, SUBSYSTEM_CONSOLE};
 use bstr::BString;
 use rayon::iter::ParallelIterator as _;
 const MAX_DETAILED_LOOSE_OBJECTS: usize = 4096;
-// None disables the record. Both LLD frontends generate their own GUID.
-fn build_id(requested: bool, gnu: Option<GnuBuildId>, lld_link: bool, ld_lld: bool) -> Option<GnuBuildId> {
-    if lld_link {
-        requested.then_some(GnuBuildId::Hashed)
-    } else if ld_lld {
-        (requested || gnu.is_some()).then_some(GnuBuildId::Hashed)
-    } else {
-        gnu.or(requested.then_some(GnuBuildId::Hashed))
-    }
-}
-
-#[test]
-fn explicit_build_ids_only_fix_gnu_guids() {
-    use GnuBuildId::{Fixed, Hashed};
-    let guid = Some(Fixed([0xa5; 16]));
-    assert_eq!(build_id(false, guid, false, false), guid);
-    assert_eq!(build_id(false, guid, false, true), Some(Hashed));
-    assert_eq!(build_id(false, guid, true, false), None);
-    assert_eq!(build_id(true, guid, true, false), Some(Hashed));
-    for lld in [false, true] {
-        assert_eq!(build_id(false, None, lld, false), None);
-        assert_eq!(build_id(true, None, lld, false), Some(Hashed));
-    }
-}
-
 pub fn finish<'link>(
     par: &bald_par::Par,
     input_context: &InputContext<'link>,
@@ -311,13 +286,13 @@ pub fn finish<'link>(
         && function_pad_min == 0;
     // A MinGW link auto-imports where a reference needed it.
     let auto_import = pe_args.eager_auto_import() || !auto_import_names.is_empty();
-    let build_id = build_id(pe_args.build_id, gnu_build_id, pe_args.lld_link, ld_lld);
     // As in lld-link, skip unreadable PDB inputs with a warning.
     let mut read_pdb_input = |path: &std::path::Path| {
         std::fs::read(path)
             .inspect_err(|_| warnings.push(format!("Cannot open input file: {}", path.display()).into()))
             .ok()
     };
+    let generation = input_context.cache_recorder().next_generation();
     let mut opts = PeOptions {
         image: bald_pe_write_plan::ImageOptions {
             base: bald_pe_write_plan::DEFAULT_EXE_BASE,
@@ -360,7 +335,7 @@ pub fn finish<'link>(
         auto_import_symbols: auto_import_names,
         incremental,
         incremental_record: record_patches,
-        incremental_generation: input_context.cache_recorder().next_generation(),
+        incremental_generation: generation,
         // Loose objects, and the archive members recent patches found
         // changed, get growth slots and patch records.
         incremental_inputs: incremental.then(|| {
@@ -422,8 +397,7 @@ pub fn finish<'link>(
         duplicate_weak: request.diagnose_duplicate_weak().then_some(pe_args.force_multiple),
         order: pe_args.order.clone(),
         separate_debug_directory: pe_args.no_dbg_dir_merge,
-        build_id: build_id.is_some(),
-        build_id_guid: build_id.and_then(GnuBuildId::guid),
+        build_id: request.build_id(),
         gnu_debug_directory: !pe_args.lld_link || pe_args.lld_mingw,
         debug_record: (ld_lld
             && (!common.strip_all && !common.strip_debug || pe_args.pdb.is_some() || gnu_build_id.is_some()))
@@ -829,7 +803,7 @@ pub fn finish<'link>(
         };
         let bald_pe_write_plan::Recorded { incremental: patch, state } = recorded;
         if state.is_some() || patch.is_some() {
-            let root = bald_input_cache_state::CodeRoot::pe_generation(opts.incremental_generation);
+            let root = bald_input_cache_format::CodeRoot::pe_generation(generation);
             context.cache_recorder().record_code_root(root);
         }
         let saved = state.as_ref().map(|s| {

@@ -32,7 +32,7 @@ pub struct Commit<'r, 'c, 'k, 'v, 'a> {
     pub identity: bald_input_name::MetadataIdentity,
     pub pdb: Option<(&'r PathBuf, bald_input_name::MetadataIdentity, bald_pe_incremental::incremental::PdbPlan)>,
     pub writes: Vec<(usize, Vec<u8>)>,
-    pub revision: [u8; 16],
+    pub revision: bald_input_cache_format::PeRevision,
     /// The image's new length, if it changes.
     pub len: Option<u64>,
     /// Patch state files to write, and to remove, once the image is written.

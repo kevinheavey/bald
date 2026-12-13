@@ -176,8 +176,25 @@ fn root(row: &[u8]) -> Root {
     }
 }
 impl Roots<'static> {
-    #[expect(clippy::wildcard_enum_match_arm)]
     pub fn record(roots: impl Iterator<Item = Root>) -> Self {
+        Self::record_seeded(roots, [], [])
+    }
+
+    /// Only a new record can install immutable defaults. Parsed roots carry
+    /// subsequent changes separately, in the updates stream.
+    ///
+    /// ```compile_fail,E0599
+    /// use bald_pe_incr_roots::Roots;
+    /// fn reseal(cursor: &mut bald_cache_codec::Cursor<'_>) {
+    ///     Roots::parse(cursor).unwrap().seal();
+    /// }
+    /// ```
+    #[expect(clippy::wildcard_enum_match_arm)]
+    pub fn record_seeded(
+        roots: impl Iterator<Item = Root>,
+        sizes: impl IntoIterator<Item = (u128, u32)>,
+        boundaries: impl IntoIterator<Item = (u128, u32, u32)>,
+    ) -> Self {
         let mut rows: Vec<[u8; 40]> = roots
             .map(|r| {
                 let (tag, value) = match r.action {
@@ -239,8 +256,19 @@ impl Roots<'static> {
         aliases.sort_unstable_by_key(|row| (key(row), index(row)));
         let private = owners::record::<7>(&rows);
         let sources = owners::record::<8>(&rows);
-        let initial_boundaries = seeds::zeros::<{ seeds::BOUNDARY_WIDTH }>(&rows, |tag| matches!(tag, 8 | 9));
-        let initial_sizes = seeds::zeros::<{ seeds::SIZE_WIDTH }>(&rows, |tag| tag == 7);
+        let mut initial_boundaries = seeds::zeros::<{ seeds::BOUNDARY_WIDTH }>(&rows, |tag| matches!(tag, 8 | 9));
+        let mut initial_sizes = seeds::zeros::<{ seeds::SIZE_WIDTH }>(&rows, |tag| tag == 7);
+        for (key, size) in sizes {
+            for row in seeds::matching::<{ seeds::SIZE_WIDTH }>(&mut initial_sizes, key) {
+                Le::put_at::<u32>(row, 16, size);
+            }
+        }
+        for (key, symbol, offset) in boundaries {
+            for row in seeds::matching::<{ seeds::BOUNDARY_WIDTH }>(&mut initial_boundaries, key) {
+                Le::put_at::<u32>(row, 16, symbol);
+                Le::put_at::<u32>(row, 20, offset);
+            }
+        }
         Self {
             initial_boundaries: Bytes::Owned(initial_boundaries),
             initial_sizes: Bytes::Owned(initial_sizes),

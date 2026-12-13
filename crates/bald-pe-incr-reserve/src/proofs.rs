@@ -82,6 +82,7 @@ fn all_consumers_receive_one_aligned_shift() {
     let prepared = &mut Prepared {
         reserves: vec![],
         outsecs: [OutSec {
+            number: None,
             name: b".data".to_vec(),
             chars: 0,
             align: alignment,

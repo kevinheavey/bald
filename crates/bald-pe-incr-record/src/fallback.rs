@@ -53,7 +53,7 @@ fn needs_legacy(object: &CoffObject<'_>, roles: &[Option<bald_pe_comdat::Comdat<
     }
     for (index, role) in roles.iter().enumerate() {
         if matches!(role, Some(bald_pe_comdat::Comdat::Leader { selection, .. })
-            if !matches!(*selection, bald_coff_types::IMAGE_COMDAT_SELECT_ANY | bald_coff_types::IMAGE_COMDAT_SELECT_NODUPLICATES))
+            if selection.content_sensitive())
         {
             return true;
         }

@@ -134,14 +134,14 @@ impl Prepared<'_> {
     }
     fn autortfm_comdats(&self, machine: u16, objects: &[CoffObject<'_>]) -> bool {
         machine == bald_coff_types::IMAGE_FILE_MACHINE_AMD64
-            && (self
-                .comdats
+            && (self.comdats.iter().flatten().any(|role| {
+                matches!(
+                    role,
+                    Some(bald_pe_comdat::Comdat::Leader { selection: bald_pe_comdat::LeaderMode::AUTO_RTFM_ANY, .. })
+                )
+            }) || objects
                 .iter()
-                .flatten()
-                .any(|role| matches!(role, Some(bald_pe_comdat::Comdat::Leader { autortfm: true, .. })))
-                || objects
-                    .iter()
-                    .any(|object| !object.selected_comdats.is_empty() && bald_pe_comdat::has_autortfm_prefix(object)))
+                .any(|object| !object.selected_comdats.is_empty() && bald_pe_comdat::has_autortfm_prefix(object)))
     }
     pub fn thunk_offset(&self, index: usize) -> Option<u64> {
         self.thunk_offsets.get(index).copied().or_else(|| (index as u64).checked_mul(self.thunk_size))

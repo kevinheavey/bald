@@ -2,7 +2,7 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_pe_coff_symtab::{Inputs, append};
 use bald_pe_names::names::NameMap;
 use bald_pe_write_plan::{Def, OutSec};
-use bald_pe_write_types::{OutputSectionId, RangeThunk, RelocationSite};
+use bald_pe_write_types::{BranchAddend, OutputSectionId, RangeThunk, RelocationSite};
 use bstr::BString;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -11,10 +11,11 @@ fn public_symtab_preserves_distinct_thunk_addresses_and_symbol_policy() {
     let text = OutputSectionId::from_usize_unchecked(0);
     let data = OutputSectionId::from_usize_unchecked(1);
     let definitions: NameMap<'_, Def> = bald_test_support_par::par(|par| NameMap::from_groups(par, &[], |_, _| {}));
-    let outsecs: Vec<_> = [b".text".as_slice(), b".idata"]
+    let mut outsecs: Vec<_> = [b".text".as_slice(), b".idata"]
         .iter()
         .enumerate()
         .map(|(i, name)| OutSec {
+            number: std::num::NonZeroU16::new((i + 1) as u16),
             name: name.to_vec(),
             chars: 0x60000020,
             align: 16,
@@ -27,12 +28,16 @@ fn public_symtab_preserves_distinct_thunk_addresses_and_symbol_policy() {
         .collect();
     let mut range_thunks = FxHashMap::default();
     for (i, off, writes) in [(0, 0x20, true), (1, 0x20, false), (2, 0x40, true)] {
-        range_thunks.insert(RelocationSite::from_indices_unchecked(0, 0, i), RangeThunk::new(text, off, 0, writes));
+        range_thunks.insert(
+            RelocationSite::from_indices_unchecked(0, 0, i),
+            RangeThunk::from_addend(text, off, BranchAddend::default(), writes),
+        );
     }
     for symbols in [false, true] {
         for referenced_only in [false, true] {
             for discard_locals in [false, true] {
                 for included_section in [false, true] {
+                    outsecs[0].number = std::num::NonZeroU16::new(u16::from(included_section));
                     for paired_imports in [false, true] {
                         for retain in [
                             None,
@@ -58,7 +63,6 @@ fn public_symtab_preserves_distinct_thunk_addresses_and_symbol_policy() {
                                 placements: &[],
                                 outsecs: &outsecs,
                                 order: &[text, data],
-                                section_numbers: &[u16::from(included_section), 2],
                                 local_rvas: &[],
                                 definitions: &definitions,
                                 alias_publics: &[],

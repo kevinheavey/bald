@@ -244,17 +244,22 @@ fn place_sections_impl<const EXPLICIT: bool>(
     })
 }
 
-pub fn section_numbers(prepared: &Prepared<'_>) -> Result<Vec<u16>> {
-    let mut numbers = vec![0; prepared.outsecs.len()];
+/// Assign header numbers in place, retaining hidden ranges as unnumbered.
+pub fn number_sections(prepared: &mut Prepared<'_>) -> Result<()> {
     for (index, &out) in prepared.order.iter().enumerate() {
-        numbers[out.index()] = u16::try_from(index + 1).map_err(|e| int_context(e, "too many PE output sections"))?;
+        let number = u16::try_from(index + 1).map_err(|e| int_context(e, "too many PE output sections"))?;
+        prepared.outsecs[out.index()].number = std::num::NonZeroU16::new(number);
     }
+    number_merged(prepared);
+    Ok(())
+}
+
+pub fn number_merged(prepared: &mut Prepared<'_>) {
     for (id, merged) in prepared.merged.iter().enumerate() {
         if let Some(merged) = merged {
-            numbers[id] = numbers[merged.target.index()];
+            prepared.outsecs[id].number = prepared.outsecs[merged.target.index()].number;
         }
     }
-    Ok(numbers)
 }
 
 pub fn append_base_relocations(
@@ -262,7 +267,6 @@ pub fn append_base_relocations(
     file: &mut bald_pe_image_buf::ImageBuf,
     prepared: &mut Prepared<'_>,
     layout: &ImageLayout,
-    section_numbers: &mut Vec<u16>,
     sites: &[(u64, u16)],
 ) -> Result<RelocLayout> {
     let bytes = build_reloc(par, sites)?;
@@ -317,7 +321,9 @@ pub fn append_base_relocations(
     checked_pe_size(image_end, "image size")?;
     let output_size = usize::try_from(file_size).map_err(|e| int_context(e, "PE file size exceeds usize"))?;
     let output_offset = usize::try_from(file_offset).map_err(|e| int_context(e, "PE file offset exceeds usize"))?;
+    let number = u16::try_from(prepared.order.len() + 1).map_err(|e| int_context(e, "too many PE output sections"))?;
     prepared.outsecs.push(OutSec {
+        number: std::num::NonZeroU16::new(number),
         name: b".reloc".to_vec(),
         chars: IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_DISCARDABLE,
         align: 4.max(layout.reloc_alignment),
@@ -328,8 +334,6 @@ pub fn append_base_relocations(
         initialized_size: None,
     });
     prepared.order.push(OutputSectionId::from_usize_unchecked(prepared.outsecs.len() - 1));
-    section_numbers
-        .push(u16::try_from(prepared.order.len()).map_err(|e| int_context(e, "too many PE output sections"))?);
     file.resize::<0>(output_size.max(file.len()));
     let end = output_offset.checked_add(bytes.len()).context("PE relocation output range overflows usize")?;
     file.get_mut(output_offset..end).context("PE relocation output range exceeds the image")?.copy_from_slice(&bytes);
@@ -352,4 +356,9 @@ mod tests {
         checked_pe_size(u64::from(u32::MAX), "test").unwrap();
         assert!(checked_pe_size(u64::from(u32::MAX) + 1, "test").is_err());
     }
+}
+
+#[cfg(test)]
+mod numbering_tests {
+    include!("../tests/unit/numbering.rs");
 }

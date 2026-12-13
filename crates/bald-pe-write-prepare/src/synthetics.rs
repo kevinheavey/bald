@@ -231,8 +231,8 @@ fn add_debug_section(
     opts: SyntheticOptions<'_>,
 ) -> Result<Option<DebugPlan>> {
     let ex = opts.ex_dll_characteristics;
-    let unsigned_record = opts.pdb_path.is_none() && !opts.build_id && opts.debug_record;
-    let build_id_only = opts.pdb_path.is_none() && opts.build_id || unsigned_record;
+    let unsigned_record = opts.pdb_path.is_none() && !opts.build_id.enabled() && opts.debug_record;
+    let build_id_only = opts.pdb_path.is_none() && opts.build_id.enabled() || unsigned_record;
     if opts.pdb_path.is_none() && !build_id_only && ex == 0 && !opts.repro {
         return Ok(None);
     }
@@ -273,7 +273,7 @@ fn add_debug_section(
     output.has_raw = true;
     output.initialized_size = None;
     let (hashed, object_digests) = codeview_guid_and_digests(par, objects, imports);
-    let guid = opts.build_id_guid.unwrap_or(hashed);
+    let guid = opts.build_id.fixed_guid().unwrap_or(hashed);
     Ok(Some(DebugPlan {
         directory_size,
         cet_off,

@@ -18,8 +18,8 @@ fn restored_null_commits_the_new_file_identity() {
     let mut bytes = vec![0; CacheHeader::data_offset(0).unwrap()];
     CacheHeader {
         elf_state: None,
-        code_root: [0; 16],
-        generation: [0x19; 16],
+        code_root: bald_input_cache_format::CodeRoot::state_map([0; 16]),
+        generation: bald_input_cache_format::Generation([0x19; 16]),
         entry_count: 0,
         args_hash: 1,
         rename_args_hash: 1,

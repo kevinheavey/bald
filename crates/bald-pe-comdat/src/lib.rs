@@ -33,8 +33,7 @@ pub enum Comdat<'a> {
     },
     Leader {
         key: &'a [u8],
-        selection: u8,
-        autortfm: bool,
+        selection: LeaderMode,
     },
     Associative {
         parent: InputSectionId,
@@ -86,12 +85,12 @@ pub fn lto_roles<'a>(objects: &'a [CoffObject<'_>], probes: &[usize]) -> Result<
             let Some(section) = usize::try_from(target.section_number).ok().and_then(|n| n.checked_sub(1)) else {
                 continue;
             };
-            if let Some(Comdat::Leader { key, selection, autortfm }) = roles[index][section]
-                && selection != IMAGE_COMDAT_SELECT_NODUPLICATES
+            if let Some(Comdat::Leader { key, selection }) = roles[index][section]
+                && selection != LeaderMode::NO_DUPLICATES
                 && key == object.symbol_name(target)
                 && key.starts_with(b".weak.")
             {
-                roles[index][section] = Some(Comdat::Leader { key: object.symbol_name(symbol), selection, autortfm });
+                roles[index][section] = Some(Comdat::Leader { key: object.symbol_name(symbol), selection });
             }
         }
     }
@@ -139,7 +138,7 @@ pub fn comdat_info<'a>(o: &'a CoffObject) -> Result<Vec<Option<Comdat<'a>>>> {
                 bail!("{}: COMDAT section {} has invalid associative parent {}", o.name, sidx + 1, parent);
             }
             info[sidx] = Some(Comdat::Associative { parent: InputSectionId::from_usize_unchecked(parent - 1) });
-        } else if let Some(selection) = LeaderSelection::decode(selection) {
+        } else if let Some(selection) = LeaderMode::decode(selection) {
             // LLVM/MSVC normally place the external leader immediately after
             // the section-definition symbol and its aux record. GNU COFF puts
             // all section definitions in one block and the external leaders
@@ -180,9 +179,13 @@ pub fn comdat_info<'a>(o: &'a CoffObject) -> Result<Vec<Option<Comdat<'a>>>> {
                 });
                 (leaders[sidx].0 != u32::MAX).then(|| &o.symbols[leaders[sidx].0 as usize])
             };
-            let (key, autortfm) = if let Some(leader) = leader {
-                let autortfm = selection == LeaderSelection::Any && autortfm::has_prefix(o, sidx, leader);
-                (o.symbol_name(leader), autortfm)
+            let (key, selection) = if let Some(leader) = leader {
+                let mode = if selection == LeaderMode::ANY && autortfm::has_prefix(o, sidx, leader) {
+                    LeaderMode::AUTO_RTFM_ANY
+                } else {
+                    selection
+                };
+                (o.symbol_name(leader), mode)
             } else if o.symbols.get(leader_idx).is_some_and(|leader| {
                 leader.section_number as usize == sidx + 1
                     && matches!(leader.storage_class, IMAGE_SYM_CLASS_STATIC | bald_coff_types::IMAGE_SYM_CLASS_LABEL)
@@ -201,14 +204,14 @@ pub fn comdat_info<'a>(o: &'a CoffObject) -> Result<Vec<Option<Comdat<'a>>>> {
                 // function.
                 name if name.starts_with(b".gnu.linkonce.") || name.contains(&b'$') && !name.starts_with(b".text$")
             ) {
-                (o.section_name_at(sidx), false)
+                (o.section_name_at(sidx), selection)
             } else {
                 bail!("{}: COMDAT section {} has no external leader symbol", o.name, sidx + 1);
             };
             if key.is_empty() {
                 bail!("{}: COMDAT section {} has an empty key", o.name, sidx + 1);
             }
-            info[sidx] = Some(Comdat::Leader { key, selection: selection as u8, autortfm });
+            info[sidx] = Some(Comdat::Leader { key, selection });
         } else {
             return Err(bald_error::unsupported(format!(
                 "{}: COMDAT section {} has unsupported selection {}",
@@ -272,7 +275,7 @@ pub fn comdat_info<'a>(o: &'a CoffObject) -> Result<Vec<Option<Comdat<'a>>>> {
             *role = Some(Comdat::Associative { parent: InputSectionId::from_usize_unchecked(parent) });
         } else if role.is_none() && gnu_fragment {
             // GNU ld's link-once rule: one section of each name survives.
-            *role = Some(Comdat::Leader { key: name, selection: 2, autortfm: false });
+            *role = Some(Comdat::Leader { key: name, selection: LeaderMode::ANY });
         }
     }
     for (section, (header, role)) in o.sections.iter().zip(&info).enumerate() {
@@ -293,9 +296,18 @@ pub fn has_autortfm_prefix(object: &CoffObject<'_>) -> bool {
     autortfm::in_object(object)
 }
 
-// Keep the wire byte in public and recorded roles. Only validated leaders
-// reach duplicate resolution. Associative sections have a parent instead.
-#[derive(Clone, Copy, PartialEq, Eq)]
+/// Only ANY leaders can have the AutoRTFM prefix. The private tag can
+/// never be cast directly to a COFF byte.
+///
+/// ```compile_fail,E0308
+/// use bald_pe_comdat::Comdat;
+/// let role = Comdat::Leader { key: b"bad", selection: 255u8 };
+/// ```
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LeaderMode(LeaderSelection);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 enum LeaderSelection {
     NoDuplicates = IMAGE_COMDAT_SELECT_NODUPLICATES,
@@ -304,20 +316,36 @@ enum LeaderSelection {
     ExactMatch = IMAGE_COMDAT_SELECT_EXACT_MATCH,
     Largest = IMAGE_COMDAT_SELECT_LARGEST,
     Newest = 7,
-    // Only the candidate map may tag an ANY copy for the slow path.
     AutoRtfmAny = u8::MAX,
 }
 
-impl LeaderSelection {
-    fn decode(raw: u8) -> Option<Self> {
+impl LeaderMode {
+    pub const ANY: Self = Self(LeaderSelection::Any);
+    pub const AUTO_RTFM_ANY: Self = Self(LeaderSelection::AutoRtfmAny);
+    pub const NO_DUPLICATES: Self = Self(LeaderSelection::NoDuplicates);
+
+    pub fn is_any(self) -> bool {
+        matches!(self, Self::ANY | Self::AUTO_RTFM_ANY)
+    }
+
+    pub fn content_sensitive(self) -> bool {
+        !self.is_any() && self != Self::NO_DUPLICATES
+    }
+
+    /// The selection byte stored in incremental keys and digests.
+    pub fn wire(self) -> u8 {
+        if self == Self::AUTO_RTFM_ANY { IMAGE_COMDAT_SELECT_ANY } else { self.0 as u8 }
+    }
+
+    pub fn decode(raw: u8) -> Option<Self> {
         match raw {
-            IMAGE_COMDAT_SELECT_NODUPLICATES => Some(Self::NoDuplicates),
-            IMAGE_COMDAT_SELECT_ANY => Some(Self::Any),
-            IMAGE_COMDAT_SELECT_SAME_SIZE => Some(Self::SameSize),
-            IMAGE_COMDAT_SELECT_EXACT_MATCH => Some(Self::ExactMatch),
+            IMAGE_COMDAT_SELECT_NODUPLICATES => Some(Self(LeaderSelection::NoDuplicates)),
+            IMAGE_COMDAT_SELECT_ANY => Some(Self(LeaderSelection::Any)),
+            IMAGE_COMDAT_SELECT_SAME_SIZE => Some(Self(LeaderSelection::SameSize)),
+            IMAGE_COMDAT_SELECT_EXACT_MATCH => Some(Self(LeaderSelection::ExactMatch)),
             // link.exe accepts zero as LARGEST in some vendor libraries.
-            0 | IMAGE_COMDAT_SELECT_LARGEST => Some(Self::Largest),
-            7 => Some(Self::Newest),
+            0 | IMAGE_COMDAT_SELECT_LARGEST => Some(Self(LeaderSelection::Largest)),
+            7 => Some(Self(LeaderSelection::Newest)),
             _ => None,
         }
     }
@@ -533,8 +561,7 @@ fn select_comdats_policy(
     gnu: Option<&mut Vec<bald_pe_warning::Warning>>,
     displaced: Option<&mut Vec<InputSectionRef>>,
 ) -> Result<Vec<Vec<bool>>> {
-    // Decode public roles and record the candidates in the same walk that
-    // initializes kept. Invalid selections must fail even without duplicates.
+    // Reject NEWEST outside GNU mode even without duplicates.
     let mut groups = vec![Vec::new(); info.len()];
     let mut kept: Vec<Vec<bool>> = par
         .iter(info)
@@ -545,24 +572,22 @@ fn select_comdats_policy(
                 .iter()
                 .enumerate()
                 .map(|(section, role)| {
-                    if let Some(Comdat::Leader { key, selection, autortfm }) = role {
-                        let Some(kind) = LeaderSelection::decode(*selection)
-                            .filter(|&kind| kind != LeaderSelection::Newest || gnu.is_some())
-                        else {
+                    if let Some(Comdat::Leader { key, selection }) = role {
+                        if selection.0 == LeaderSelection::Newest && gnu.is_none() {
                             return Err(bald_error::unsupported(format!(
                                 "{}: COMDAT section {} has unsupported selection {}",
                                 objects[object].name,
                                 section + 1,
-                                selection
+                                selection.wire()
                             )));
-                        };
-                        let autortfm = !mingw && *autortfm;
+                        }
+                        let autortfm = *selection == LeaderMode::AUTO_RTFM_ANY;
                         group.push((
                             *key,
                             ComdatWinner {
                                 input: InputSectionRef::from_indices_unchecked(object, section),
-                                selection: if autortfm { LeaderSelection::AutoRtfmAny } else { kind },
-                                autortfm,
+                                selection: if mingw && autortfm { LeaderSelection::Any } else { selection.0 },
+                                autortfm: !mingw && autortfm,
                                 mixed: false,
                             },
                         ));

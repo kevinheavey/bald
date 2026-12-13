@@ -57,3 +57,22 @@ fn image_flags_affect_identity_but_side_outputs_do_not() {
     opts.image.large_address_aware = false;
     assert_ne!(default, fingerprint(&opts));
 }
+
+#[test]
+fn build_id_policy_preserves_full_and_incremental_fingerprints() {
+    use bald_pe_guid::codec::{PolicyDigest, split_policy};
+    use bald_pe_write_types::BuildId;
+    // Recorded before merging the presence flag and optional GUID.
+    for (build_id, bytes) in [
+        (BuildId::Disabled, [213, 59, 79, 7, 153, 2, 94, 223, 191, 27, 151, 121, 26, 68, 10, 96]),
+        (BuildId::Hashed, [15, 30, 151, 176, 220, 11, 45, 230, 94, 178, 170, 241, 207, 215, 156, 202]),
+        (BuildId::Fixed([0xa5; 16]), [236, 133, 54, 152, 50, 68, 166, 4, 93, 227, 141, 174, 186, 107, 72, 34]),
+    ] {
+        let opts = PeOptions { build_id, ..Default::default() };
+        let digest = fingerprint(&opts);
+        assert_eq!(digest, PolicyDigest(bytes));
+        let records = bald_pe_guid_policy::records(Some(&[]), &opts).unwrap();
+        let (_, decoded) = split_policy(&records).unwrap();
+        assert_eq!(decoded, Some(digest));
+    }
+}

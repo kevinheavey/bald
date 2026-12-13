@@ -148,20 +148,7 @@ impl<'link> CacheRead<'link> {
     }
 }
 
-/// The committed repair-state identity. Only PE uses the full recording's
-/// generation as its state identity.
-#[derive(Clone, Copy)]
-#[repr(transparent)]
-pub struct CodeRoot([u8; 16]);
-
-impl CodeRoot {
-    pub fn state_map(root: [u8; 16]) -> Self {
-        Self(root)
-    }
-    pub fn pe_generation(generation: [u8; 16]) -> Self {
-        Self(generation)
-    }
-}
+use bald_input_cache_format::{CodeRoot, Generation};
 
 impl<'link> CacheRecorder<'link> {
     pub fn enable_copy_hash(self) {
@@ -173,8 +160,10 @@ impl<'link> CacheRecorder<'link> {
         self.0.filter(|_| self.is_enabled()).map(|s| &s.recording.copy_hashes)
     }
     /// Identity for this full recording, shared with its format-specific proofs.
-    pub fn next_generation(self) -> [u8; 16] {
-        self.0.map_or([0; 16], |s| *s.recording.generation.get_or_init(bald_cache_generation::fresh))
+    pub fn next_generation(self) -> Generation {
+        self.0.map_or_else(Generation::default, |s| {
+            *s.recording.generation.get_or_init(|| Generation(bald_cache_generation::fresh()))
+        })
     }
     /// The input-name identity used by this recording's format-specific proofs.
     pub fn name_hash_keys(self) -> Option<&'link NameHashKeys> {
@@ -185,7 +174,7 @@ impl<'link> CacheRecorder<'link> {
         if let Some(session) = self.0 {
             if session.recording.finished.load(Ordering::Acquire) {
                 session.record_invariant(CacheInvariantError::RecordingAlreadyFinished);
-            } else if session.recording.code_root.set(root.0).is_err() {
+            } else if session.recording.code_root.set(root).is_err() {
                 session.record_invariant(CacheInvariantError::DuplicateCodeRoot);
             }
         }
@@ -263,8 +252,8 @@ const _: [(); std::mem::size_of::<Option<&CacheSession<'_>>>()] = [(); std::mem:
 
 /// Parallel full-link recording, consumed once by the teardown child.
 struct CacheRecording<'link> {
-    generation: Once<[u8; 16]>,
-    code_root: Once<[u8; 16]>,
+    generation: Once<Generation>,
+    code_root: Once<CodeRoot>,
     pending_records: Mutex<PendingRecords<'link>>,
     notes: Mutex<Vec<Note<'link>>>,
     copy_hashes: CopyHashesCell<'link>,
@@ -884,8 +873,8 @@ pub fn finish_recording<'link>(
         return Ok(FinalizedCache {
             cache,
             pending: PendingCacheData {
-                generation: [0; 16],
-                code_root: [0; 16],
+                generation: Generation::default(),
+                code_root: CodeRoot::default(),
                 records: Vec::new(),
                 notes: Vec::new(),
                 dependency_order: Vec::new(),
@@ -912,7 +901,7 @@ pub fn finish_recording<'link>(
         pending: PendingCacheData {
             code_root: session.recording.code_root.get().copied().unwrap_or_default(),
             generation: if fast_relink_committed(cache.read()) {
-                [0; 16]
+                Generation::default()
             } else {
                 CacheRecorder(Some(session)).next_generation()
             },

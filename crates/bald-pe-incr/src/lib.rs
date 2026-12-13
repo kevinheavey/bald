@@ -57,7 +57,7 @@ impl From<&str> for Miss {
 pub struct Patched {
     pub extra_inputs: Vec<bald_input_cache_manifest::Note>,
     pub absolute: Option<bald_pe_incr_source_state::Pending>,
-    pub revision: [u8; 16],
+    pub revision: bald_input_cache_format::PeRevision,
     /// The image's changed ranges, and its new length.
     pub writes: Vec<(usize, Vec<u8>)>,
     pub len: usize,
@@ -215,7 +215,7 @@ fn once<'d, D: AsRef<[u8]>>(
     let pdb = pdb.map(|pdb| bald_pe_incr_pdb::PdbInput { servers: &servers, ..pdb });
     if changes == Changes::Unchanged {
         // Rebuilt inputs whose objects are all unchanged: nothing to write.
-        state.revision = bald_cache_generation::fresh();
+        state.revision = bald_input_cache_format::PeRevision(bald_cache_generation::fresh());
         return Ok(Patched {
             extra_inputs: Vec::new(),
             absolute: None,
@@ -821,7 +821,7 @@ fn finish(
     let _ = image.refresh_pe_checksum()?;
     state.image_hash = image.digest(par, tables.chunks);
     let (writes, len) = image.into_writes();
-    state.revision = bald_cache_generation::fresh();
+    state.revision = bald_input_cache_format::PeRevision(bald_cache_generation::fresh());
     Ok(Patched {
         extra_inputs: Vec::new(),
         absolute: tables.absolute.pending,

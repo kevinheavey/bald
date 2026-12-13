@@ -28,6 +28,7 @@ bald-coff-archive.workspace = true
 bald-output-io.workspace = true
 bald-pe-driver-directives.workspace = true
 bald-pe-write-plan.workspace = true
+bald-pe-write-types.workspace = true
 bald-pool-policy.workspace = true
 bald-version-script.workspace = true
 

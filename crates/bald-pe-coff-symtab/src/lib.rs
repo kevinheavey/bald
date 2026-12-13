@@ -28,7 +28,6 @@ pub struct Inputs<'a> {
     pub outsecs: &'a [OutSec],
     pub order: &'a [OutputSectionId],
     /// Section number of each output section (1-based, 0 for none).
-    pub section_numbers: &'a [u16],
     /// Each input symbol's RVA (`u64::MAX` for none).
     pub local_rvas: &'a [Vec<u64>],
     /// The definitions resolution chose: an input's external symbol is
@@ -112,7 +111,7 @@ fn section_at(inputs: &Inputs<'_>, rva: u64) -> Option<(u64, i16)> {
     inputs.order.iter().find_map(|&id| {
         let out = &inputs.outsecs[id.index()];
         (out.rva <= rva && rva < out.rva + out.size.max(1))
-            .then(|| (out.rva, inputs.section_numbers[id.index()] as i16))
+            .then(|| (out.rva, inputs.outsecs[id.index()].number() as i16))
     })
 }
 
@@ -264,7 +263,7 @@ fn symbols<'a>(par: &bald_par::Par, inputs: &'a Inputs<'_>, table: &mut Table<'_
                         });
                         if let Some((rva, out)) = resolved {
                             let section = out
-                                .map(|id| (inputs.outsecs[id.index()].rva, inputs.section_numbers[id.index()] as i16))
+                                .map(|id| (inputs.outsecs[id.index()].rva, inputs.outsecs[id.index()].number() as i16))
                                 .or_else(|| section_at(inputs, rva));
                             if let Some((base, number)) = section
                                 && number != 0
@@ -301,7 +300,7 @@ fn symbols<'a>(par: &bald_par::Par, inputs: &'a Inputs<'_>, table: &mut Table<'_
                 }
                 let placement = inputs.placements[oi][symbol.section_number as usize - 1];
                 let out = &inputs.outsecs[placement.out.index()];
-                let number = inputs.section_numbers[placement.out.index()];
+                let number = inputs.outsecs[placement.out.index()].number();
                 if number == 0 || bald_coff_types::section_family::is_dwarf(&out.name) {
                     continue;
                 }
@@ -322,7 +321,7 @@ fn symbols<'a>(par: &bald_par::Par, inputs: &'a Inputs<'_>, table: &mut Table<'_
     let mut thunks: Vec<_> = inputs.range_thunks.values().filter(|thunk| thunk.writes()).collect();
     thunks.sort_unstable_by_key(|thunk| (thunk.out, thunk.off));
     for thunk in thunks {
-        let number = inputs.section_numbers[thunk.out.index()];
+        let number = inputs.outsecs[thunk.out.index()].number();
         if number != 0 {
             table.push(b"range_extension_thunk", thunk.off, number as i16, FUNCTION, IMAGE_SYM_CLASS_EXTERNAL);
         }
@@ -352,7 +351,7 @@ fn symbols<'a>(par: &bald_par::Par, inputs: &'a Inputs<'_>, table: &mut Table<'_
     let mut linker: Vec<LinkerSymbol<'a>> = weak_symbols;
     let mut place = |name: Cow<'a, [u8]>, rva: u64, out: Option<OutputSectionId>, kind: u16| {
         let in_out = out
-            .map(|id| (inputs.outsecs[id.index()].rva, inputs.section_numbers[id.index()] as i16))
+            .map(|id| (inputs.outsecs[id.index()].rva, inputs.outsecs[id.index()].number() as i16))
             .filter(|&(base, number)| number != 0 && rva >= base);
         if let Some((base, number)) = in_out.or_else(|| section_at(inputs, rva)) {
             linker.push((name, rva - base, number, kind));
@@ -484,8 +483,8 @@ fn lld_inputs<'a>(inputs: &'a Inputs<'_>, table: &mut Table<'_>, aliases: &mut F
                     };
                     let id = definition.out.index();
                     let base = inputs.outsecs[id].rva;
-                    let section = (definition.rva >= base && inputs.section_numbers[id] != 0)
-                        .then_some((base, inputs.section_numbers[id] as i16))
+                    let section = (definition.rva >= base && inputs.outsecs[id].number() != 0)
+                        .then_some((base, inputs.outsecs[id].number() as i16))
                         .or_else(|| section_at(inputs, definition.rva));
                     if let Some((base, number)) = section {
                         table.push(name, definition.rva - base, number, kind, storage);
@@ -517,7 +516,7 @@ fn lld_inputs<'a>(inputs: &'a Inputs<'_>, table: &mut Table<'_>, aliases: &mut F
                     let rva = inputs.local_rvas[oi][at];
                     let placement = inputs.placements[oi][symbol.section_number as usize - 1];
                     let out = &inputs.outsecs[placement.out.index()];
-                    let number = inputs.section_numbers[placement.out.index()];
+                    let number = inputs.outsecs[placement.out.index()].number();
                     if rva != u64::MAX && number != 0 && !bald_coff_types::section_family::is_dwarf(&out.name) {
                         table.push(name, rva - out.rva, number as i16, symbol.sym_type, class);
                     }
@@ -557,7 +556,7 @@ fn paired_imports(
                 at,
                 section.rva,
                 end,
-                inputs.section_numbers[id.index()] as i16,
+                inputs.outsecs[id.index()].number() as i16,
             ))
         })
     };
@@ -629,7 +628,7 @@ fn paired_imports(
     let mut ordinary = Vec::<LinkerSymbol<'_>>::new();
     for (name, definition) in inputs.definitions.par_iter(par).filter(|(_, d)| d.source().is_none()).collect::<Vec<_>>()
     {
-        let number = inputs.section_numbers[definition.out.index()] as i16;
+        let number = inputs.outsecs[definition.out.index()].number() as i16;
         let (base, number) = if number != 0 {
             (inputs.outsecs[definition.out.index()].rva, number)
         } else if let Some(found) = section_at(inputs, definition.rva) {
@@ -825,6 +824,7 @@ mod tests {
             }
             let outsecs = [
                 OutSec {
+                    number: std::num::NonZeroU16::new(1),
                     name: if warned { b".text_warning".to_vec() } else { b".text".to_vec() },
                     chars: 0x60000020,
                     align: 16,
@@ -835,6 +835,7 @@ mod tests {
                     initialized_size: None,
                 },
                 OutSec {
+                    number: std::num::NonZeroU16::new(2),
                     name: if warned { b".idata_warning".to_vec() } else { b".idata".to_vec() },
                     chars: 0xc0000040,
                     align: 8,
@@ -858,7 +859,6 @@ mod tests {
                 placements: &[],
                 outsecs: &outsecs,
                 order: &order,
-                section_numbers: &[1, 2],
                 local_rvas: &[],
                 definitions: &definitions,
                 absolutes: &absolutes,
@@ -949,7 +949,8 @@ mod tests {
         });
         // LLD places section names before symbol names. Make the first
         // section name large too, so the second header needs base-64 digits.
-        let outsecs = [name.as_bytes().to_vec(), b".longsection".to_vec()].map(|name| OutSec {
+        let outsecs = [(1, name.as_bytes().to_vec()), (2, b".longsection".to_vec())].map(|(number, name)| OutSec {
+            number: std::num::NonZeroU16::new(number),
             name,
             chars: 0x40000040,
             align: 1,
@@ -964,7 +965,6 @@ mod tests {
             placements: &[],
             outsecs: &outsecs,
             order: &[id, OutputSectionId::from_usize_unchecked(1)],
-            section_numbers: &[1, 2],
             local_rvas: &[],
             definitions: &definitions,
             absolutes: &FxHashMap::default(),

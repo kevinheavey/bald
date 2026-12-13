@@ -57,8 +57,8 @@ impl<'link> PendingRecords<'link> {
 
 /// What recording gathered, handed to the teardown child to write.
 pub struct PendingCacheData<'link> {
-    pub generation: [u8; 16],
-    pub code_root: [u8; 16],
+    pub generation: bald_input_cache_format::Generation,
+    pub code_root: bald_input_cache_format::CodeRoot,
     pub records: Vec<Record<'link>>,
     pub notes: Vec<Note<'link>>,
     pub dependency_order: Vec<PathBuf>,

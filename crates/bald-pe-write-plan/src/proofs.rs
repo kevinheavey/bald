@@ -3,7 +3,8 @@
 fn earliest_numbered_section() {
     let rows: [(u64, u64, u16); 3] = kani::any();
     let query: u64 = kani::any();
-    let sections = rows.map(|(rva, size, _)| super::OutSec {
+    let sections = rows.map(|(rva, size, number)| super::OutSec {
+        number: std::num::NonZeroU16::new(number),
         rva,
         size,
         name: Vec::new(),
@@ -13,8 +14,7 @@ fn earliest_numbered_section() {
         has_raw: false,
         initialized_size: None,
     });
-    let numbers = rows.map(|r| r.2);
-    let result = super::section_at_rva(&sections, &numbers, query).map(|x| x.index());
+    let result = super::section_at_rva(&sections, query).map(|x| x.index());
     let contains = |(base, size, n): (u64, u64, u16)| {
         n != 0 && base <= query && u128::from(query) < u128::from(base) + u128::from(size)
     };

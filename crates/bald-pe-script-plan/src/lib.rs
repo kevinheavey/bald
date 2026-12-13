@@ -285,6 +285,7 @@ mod tests {
     #[test]
     fn script_storage_permissions_and_mixed_contents() {
         let mut out = OutSec {
+            number: None,
             name: b".heap".to_vec(),
             chars: 0,
             align: 1,

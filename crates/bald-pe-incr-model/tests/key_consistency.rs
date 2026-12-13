@@ -1,6 +1,5 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_coff::CoffObject;
-use bald_coff_types::{IMAGE_COMDAT_SELECT_ANY, IMAGE_COMDAT_SELECT_NODUPLICATES};
 use bald_pe_comdat::Comdat;
 use bald_pe_incr_model::keys::{numbered, section_key, section_keys};
 use bald_pe_write_types::InputSectionId;
@@ -26,11 +25,11 @@ fn single_keys_match_complete_keys_for_arbitrary_forward_and_cyclic_associations
                         4 => Some(Comdat::Discarded),
                         5..=7 => Some(Comdat::Leader {
                             key: b"entry",
-                            autortfm: false,
+
                             selection: if seed & 1 == 0 {
-                                IMAGE_COMDAT_SELECT_ANY
+                                bald_pe_comdat::LeaderMode::ANY
                             } else {
-                                IMAGE_COMDAT_SELECT_NODUPLICATES
+                                bald_pe_comdat::LeaderMode::NO_DUPLICATES
                             },
                         }),
                         _ => Some(Comdat::Associative {

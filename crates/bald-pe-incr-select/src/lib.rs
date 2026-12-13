@@ -52,8 +52,8 @@ pub fn selection(
         // A new rustc unit's unique function moved from a unit that left,
         // where it was unique too: rustc makes only unique and ANY COMDATs,
         // and the name was no ANY one.
-        if let Some(Comdat::Leader { key, selection, .. }) = roles[si]
-            && selection == bald_coff_types::IMAGE_COMDAT_SELECT_NODUPLICATES
+        if let Some(Comdat::Leader { key, selection }) = roles[si]
+            && selection == bald_pe_comdat::LeaderMode::NO_DUPLICATES
             && !old.contains_key(keys[si].as_slice())
             && own.contains(&leader_key(si, key))
             && !(born && !was_any(leader_key(si, key)))

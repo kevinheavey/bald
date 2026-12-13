@@ -44,13 +44,13 @@ pub fn new_objects_fit(
     state: &bald_pe_incr_state::state::State<'_>,
     objects: &[(usize, bald_coff::CoffObject<'_>)],
 ) -> Result<(), Decline> {
-    use bald_coff_types::{IMAGE_COMDAT_SELECT_ANY, IMAGE_SCN_LNK_INFO, IMAGE_SCN_LNK_REMOVE};
+    use bald_coff_types::{IMAGE_SCN_LNK_INFO, IMAGE_SCN_LNK_REMOVE};
     use bald_pe_comdat::Comdat;
     let mut needs = vec![0u64; state.outputs.len()];
     for (_, object) in objects.iter().filter(|(oi, _)| state.objects[*oi].is_unrecorded()) {
         let Ok(roles) = bald_pe_comdat::comdat_info(object) else { continue };
         let leader_counts = |si: usize| match roles[si] {
-            Some(Comdat::Leader { selection, .. }) => selection != IMAGE_COMDAT_SELECT_ANY,
+            Some(Comdat::Leader { selection, .. }) => !selection.is_any(),
             None | Some(Comdat::Unique) => true,
             _ => false,
         };

@@ -2,6 +2,7 @@
 fn alias_keeps_raw_intersection() {
     let (rva, file, raw, size, offset): (u64, u64, u64, u64, u64) = kani::any();
     let mut source = super::OutSec {
+        number: None,
         name: Vec::new(),
         chars: 0,
         align: 1,

@@ -1,4 +1,5 @@
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_input_cache_format::{Generation, PeRevision};
 use bald_pe_incr_model::{ObjectDetail, ObjectState, OutputState, Pinned, Resolved, SectionState};
 use bald_pe_incr_state::state::{PATCHED, State, name_key};
 
@@ -6,8 +7,8 @@ fn fixture() -> State<'static> {
     State {
         binding_root: [0; 16],
         pseudo: None,
-        revision: [0x53; 16],
-        generation: [0; 16],
+        revision: PeRevision([0x53; 16]),
+        generation: Generation([0; 16]),
         overflow_users: Vec::new(),
         symbol_shapes: Vec::new(),
         symtab_policy: Vec::new(),
@@ -296,10 +297,35 @@ fn few_users_also_retire_after_their_references_are_replaced() {
 }
 
 #[test]
+fn bundle_keeps_the_generation_across_two_revisions() {
+    let mut state = fixture();
+    state.machine = 0x14c;
+    state.generation = Generation(state.revision.0);
+    let mut packed = bald_pe_incr_container::pack(&state.encode(), b"snapshot", None, 0).unwrap();
+    let start = State::decode(&packed).unwrap().rest_at;
+    let prefix = packed[..start].to_vec();
+    for new in [PeRevision([0x54; 16]), PeRevision([0x55; 16])] {
+        let mut current = State::decode(&packed).unwrap();
+        let stale = current.revision;
+        assert_eq!(State::recorded_revision(&packed), Some(stale));
+        current.revision = new;
+        let (_, updated) = splice_tail(&packed, &current);
+        packed = updated;
+        assert_eq!(packed[..start], prefix);
+        assert_eq!(packed[start + 32..start + 48], new.0);
+        assert_eq!(State::recorded_generation(&packed), Some(state.generation));
+        assert_eq!(State::recorded_revision(&packed), Some(new));
+        assert_ne!(State::recorded_revision(&packed), Some(stale));
+        assert_eq!(State::recorded_revision(&packed[..start + 47]), None);
+        assert!(State::decode(&packed[..start + 47]).is_none());
+    }
+}
+
+#[test]
 fn pe32_state_is_packable_and_round_trips() {
     let mut state = fixture();
     state.machine = 0x14c;
-    state.generation = [0x53; 16];
+    state.generation = Generation([0x53; 16]);
     let bytes = state.encode();
     let packed = bald_pe_incr_container::pack(&bytes, b"snapshot", None, 0).unwrap();
     let decoded = State::decode(&packed).unwrap();

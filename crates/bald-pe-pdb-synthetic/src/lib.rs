@@ -26,7 +26,6 @@ pub struct Inputs<'a> {
     /// Each import thunk's RVA, by its name.
     pub thunks: &'a FxHashMap<BString, u64>,
     pub image: &'a [u8],
-    pub section_numbers: &'a [u16],
     /// The objects' contributions: a table an input provides is not the
     /// linker's.
     pub inputs: &'a [Contribution],
@@ -172,7 +171,7 @@ fn groups(par: &bald_par::Par, inputs: &Inputs<'_>, image: &Image<'_>, chunks: &
                 if placement.dropped() || placement.folded {
                     continue;
                 }
-                let section = inputs.section_numbers[placement.out.index()];
+                let section = prepared.outsecs[placement.out.index()].number();
                 let name = object.section_name_at(si);
                 // Debug and directive sections are no image contributions.
                 if section == 0

@@ -4,10 +4,8 @@
 use bald_cache_codec::{Cursor, write_blob as blob, write_usize as put};
 use bald_coff::CoffObject;
 use bald_coff_archive::ShortImport;
-use bald_coff_types::{
-    IMAGE_COMDAT_SELECT_ANY, IMAGE_COMDAT_SELECT_NODUPLICATES, IMAGE_SCN_CNT_CODE, IMAGE_SCN_CNT_UNINITIALIZED_DATA,
-    IMAGE_SCN_MEM_DISCARDABLE,
-};
+use bald_coff_types::{IMAGE_SCN_CNT_CODE, IMAGE_SCN_CNT_UNINITIALIZED_DATA, IMAGE_SCN_MEM_DISCARDABLE};
+use bald_input_cache_format::PeRevision;
 use bald_pe_guid::{GuidHash, GuidImports};
 use bald_pe_incremental_debug as advanced;
 use bald_pe_incremental_proof::{DebugSlot, Slot, contribution_crcs, shape, write_slot};
@@ -15,28 +13,27 @@ use bald_pe_write_plan::coff_content_digest;
 use bald_pe_write_prepare::Prepared;
 use std::collections::BTreeMap;
 const MAGIC: &[u8; 8] = b"BPEPATCH";
-/// Historical spelling. This is the committed patch revision, which
-/// equals the full generation only on the initial link.
-pub fn recorded_generation(bytes: &[u8]) -> Option<[u8; 16]> {
-    recorded_revision(bytes).map(|r| r.0)
-}
-
-/// Identity of one committed patch. A generation can span many revisions.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct Revision([u8; 16]);
-impl Revision {
-    pub fn new(value: [u8; 16]) -> Self {
-        Self(value)
-    }
-}
-pub fn recorded_revision(bytes: &[u8]) -> Option<Revision> {
+/// A full recording spans multiple PE revisions.
+///
+/// ```compile_fail,E0308
+/// use bald_input_cache_format::{Generation, PeRevision};
+/// fn stale(generation: Generation, revision: PeRevision) -> bool {
+///     generation != revision
+/// }
+/// ```
+pub fn recorded_revision(bytes: &[u8]) -> Option<PeRevision> {
     (bytes.get(..8)? == MAGIC).then_some(())?;
-    bytes.get(64..80)?.try_into().ok().map(Revision)
+    bytes.get(64..80)?.try_into().ok().map(PeRevision)
 }
 /// Set an unsealed plan's revision before `finish_snapshot` seals its checksum.
-pub fn bind_revision(bytes: &mut [u8], revision: [u8; 16]) -> Option<()> {
+///
+/// ```compile_fail,E0308
+/// use bald_input_cache_format::Generation;
+/// bald_pe_incremental::incremental::bind_revision(&mut [0; 80], Generation([0; 16]));
+/// ```
+pub fn bind_revision(bytes: &mut [u8], revision: PeRevision) -> Option<()> {
     recorded_revision(bytes)?;
-    bytes.get_mut(64..80)?.copy_from_slice(&revision);
+    bytes.get_mut(64..80)?.copy_from_slice(&revision.0);
     Some(())
 }
 fn hash(bytes: &[u8]) -> u128 {
@@ -120,7 +117,6 @@ pub fn record(
     archives: &[(String, [u8; 16])],
     symbols: &crate::symbols::Symbols<'_>,
     imports_at: &crate::symbols::ImportAddresses,
-    numbers: &[u16],
     options: &bald_pe_write_plan::PeOptions,
     states: &[Vec<u8>],
     crcs: &[Vec<(usize, u32, [usize; 2])>],
@@ -142,10 +138,10 @@ pub fn record(
         out.extend_from_slice(&[0; 16]);
     }
     out.extend_from_slice(&image_digest.unwrap_or_else(|| bald_pe_incr_image::image::digest(par, image)));
-    out.extend_from_slice(&options.incremental_generation);
+    out.extend_from_slice(&options.incremental_generation.0);
     // A GUID `--build-id` fixed stays as it is across relinks, in the image
     // and the PDB.
-    put(&mut out, usize::from(options.build_id_guid.is_some()));
+    put(&mut out, usize::from(options.build_id.fixed_guid().is_some()));
     put(&mut out, archives.len());
     for (path, digest) in archives {
         blob(&mut out, path.as_bytes());
@@ -168,7 +164,6 @@ pub fn record(
                 inputs,
                 symbols,
                 imports_at,
-                numbers,
                 options,
                 states,
                 crcs.get(oi).map_or(&[], Vec::as_slice),
@@ -195,7 +190,7 @@ pub fn record(
             blob(&mut out, bytes);
         }
     }
-    out.extend_from_slice(&bald_pe_guid_policy::fingerprint(options));
+    out.extend_from_slice(&bald_pe_guid_policy::fingerprint(options).0);
     seal(out)
 }
 
@@ -211,7 +206,6 @@ fn record_object(
     inputs: (Option<&rustc_hash::FxHashSet<String>>, Option<&rustc_hash::FxHashSet<String>>),
     symbols: &crate::symbols::Symbols<'_>,
     imports_at: &crate::symbols::ImportAddresses,
-    numbers: &[u16],
     options: &bald_pe_write_plan::PeOptions,
     states: &[Vec<u8>],
     crcs: &[(usize, u32, [usize; 2])],
@@ -235,7 +229,7 @@ fn record_object(
     let unique = object.header.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386 && image.len() <= 1 << 20;
     for (si, sh) in object.sections.iter().enumerate() {
         let placement = prepared.placements[oi][si];
-        if matches!(prepared.comdats[oi][si], Some(bald_pe_comdat::Comdat::Leader { selection, .. }) if selection != IMAGE_COMDAT_SELECT_ANY && !(unique && selection == IMAGE_COMDAT_SELECT_NODUPLICATES))
+        if matches!(prepared.comdats[oi][si], Some(bald_pe_comdat::Comdat::Leader { selection, .. }) if !selection.is_any() && !(unique && selection == bald_pe_comdat::LeaderMode::NO_DUPLICATES))
         {
             continue;
         }
@@ -311,7 +305,6 @@ fn record_object(
                 prepared,
                 symbols,
                 imports_at,
-                numbers,
                 options,
                 image,
                 protected,
@@ -525,7 +518,7 @@ fn prepare_recorded<'a, D: AsRef<[u8]>>(
     // once its objects' proofs hold: a hash of the whole image costs more
     // than the proofs that decline most edits.
     let image_hash = cur.array::<16>().ok_or(CORRUPT)?;
-    let generation = cur.array::<16>().ok_or(CORRUPT)?;
+    let revision = PeRevision(cur.array::<16>().ok_or(CORRUPT)?);
     let fixed_guid = cur.flag().ok_or(CORRUPT)?;
     let mut snapshot = Vec::with_capacity(encoded.len());
     snapshot.extend_from_slice(MAGIC);
@@ -533,7 +526,7 @@ fn prepare_recorded<'a, D: AsRef<[u8]>>(
     put(&mut snapshot, guid_offset.as_ref().map_or(usize::MAX, |site| site.0));
     snapshot.extend_from_slice(&old_guid);
     snapshot.extend_from_slice(&image_hash);
-    snapshot.extend_from_slice(&generation);
+    snapshot.extend_from_slice(&revision.0);
     put(&mut snapshot, usize::from(fixed_guid));
     // A changed archive contributes its changed members, by object name, if
     // it still selects the same members.

@@ -621,6 +621,7 @@ mod tests {
     #[test]
     fn flat_mapped_bss_header_retains_its_rva_pointer_without_raw_bytes() {
         let sections = [OutSec {
+            number: None,
             name: b".bss".to_vec(),
             chars: IMAGE_SCN_CNT_UNINITIALIZED_DATA,
             align: 4,
@@ -676,6 +677,7 @@ mod tests {
     fn rejects_unencodable_section_and_aggregate_sizes() {
         let options = PeOptions::default();
         let oversized = [OutSec {
+            number: None,
             name: b".text".to_vec(),
             chars: IMAGE_SCN_CNT_CODE,
             align: 1,
@@ -691,6 +693,7 @@ mod tests {
 
         let sections: Vec<OutSec> = (0..2)
             .map(|_| OutSec {
+                number: None,
                 name: b".text".to_vec(),
                 chars: IMAGE_SCN_CNT_CODE,
                 align: 1,

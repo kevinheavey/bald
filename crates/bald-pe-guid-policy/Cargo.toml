@@ -14,5 +14,8 @@ bald-pe-guid.workspace = true
 bald-pe-write-plan.workspace = true
 bald-coff-archive.workspace = true
 
+[dev-dependencies]
+bald-pe-write-types.workspace = true
+
 [lints]
 workspace = true

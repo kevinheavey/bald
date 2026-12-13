@@ -34,7 +34,7 @@ pub fn record(cache: CacheRecorder<'_>, sources: Vec<Source<'_>>, session: Optio
     let Some(session) = session else {
         return;
     };
-    let generation = cache.next_generation();
+    let generation = cache.next_generation().0;
     let sources = sources
         .into_iter()
         .map(|mut source| {

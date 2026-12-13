@@ -47,7 +47,7 @@ pub fn patch<D: AsRef<[u8]>>(
     }
     let mut state = State::decode(encoded)?;
     if state.machine != machine
-        || incremental::recorded_revision(snapshot) != Some(incremental::Revision::new(state.revision))
+        || incremental::recorded_revision(snapshot) != Some(state.revision)
         || snapshot.get(48..64)? != state.image_hash
     {
         return None;
@@ -117,7 +117,7 @@ pub fn patch<D: AsRef<[u8]>>(
     if !plan.writes.is_empty() {
         state.image_hash = image.digest(par, if gc { chunks_of() } else { &[] });
     }
-    state.revision = bald_cache_generation::fresh();
+    state.revision = bald_input_cache_format::PeRevision(bald_cache_generation::fresh());
     let mut snapshot = plan.snapshot;
     incremental::bind_revision(&mut snapshot, state.revision)?;
     let snapshot = incremental::finish_snapshot_digest(snapshot, state.image_hash);

@@ -1,5 +1,6 @@
 use bald_fast_relink_plan::pe::{InPlacePermit, PatchPermission};
 use bald_fast_relink_plan::{FastRelinkMiss, FastVerdict};
+use bald_input_cache_format::{Generation, PeRevision};
 use bald_input_cache_io::stat_path;
 use bald_input_cache_state::{CacheCommit, veto_null};
 use bald_input_load::InputContext;
@@ -23,7 +24,7 @@ type Carried = (bald_input_name::MetadataIdentity, InputBytes, bald_input_name::
 /// retry reuses an input only at the same identity and revision, and the
 /// proofs only when it reuses every input, whose bytes they point into.
 struct Carry {
-    revision: [u8; 16],
+    revision: PeRevision,
     inputs: std::collections::BTreeMap<String, Carried>,
     proved: std::sync::Arc<bald_pe_incr_expand::Proved>,
     /// The output's chunk hashes, for the output of this identity.
@@ -264,6 +265,7 @@ fn patch(
         return Err("/brepro, /release and /order links are always full".into());
     }
     let loaded = context.cache_read().loaded().ok_or(CACHE)?;
+    let (generation, revision) = loaded.pe_identity();
     let args = bald_input_cache_state::args_identity(context.cache_read()).ok_or(CACHE)?;
     let preserve_geometry = request.map_files().next().is_some() || request.options.base_file.is_some();
     if preserve_geometry && loaded.args_hash != args.args_hash() {
@@ -307,7 +309,7 @@ fn patch(
     let mut repairs = Vec::new();
     let mut budget = 0u64;
     let first = selected.is_none();
-    let mut carried = take_carry().filter(|carry| !first && carry.revision == loaded.code_root);
+    let mut carried = take_carry().filter(|carry| !first && carry.revision == revision);
     let carried_chunks = carried.as_mut().and_then(|carry| carry.chunks.take());
     // Whether every carried input this attempt meets is reused as it was.
     let mut reused = carried.is_some();
@@ -563,11 +565,9 @@ fn patch(
         )
         .into());
     }
-    if loaded.code_root == [0; 16]
-        || !(recorded.as_deref().and_then(bald_pe_incr_state::state::State::recorded_revision)
-            == Some(loaded.code_root)
-            || encoded.as_deref().and_then(incremental::recorded_revision)
-                == Some(incremental::Revision::new(loaded.code_root)))
+    if revision == PeRevision::default()
+        || !(recorded.as_deref().and_then(bald_pe_incr_state::state::State::recorded_revision) == Some(revision)
+            || encoded.as_deref().and_then(incremental::recorded_revision) == Some(revision))
     {
         return Err(bald_relink_reason::Decline::new(
             bald_relink_reason::Kind::State,
@@ -598,7 +598,7 @@ fn patch(
                 identity,
                 pdb: None,
                 writes: Vec::new(),
-                revision: loaded.code_root,
+                revision,
                 len: None,
                 saves: Vec::new(),
                 tails: Vec::new(),
@@ -643,7 +643,7 @@ fn patch(
                 })
                 .collect();
             let chunks = Some((identity, chunks));
-            let carry = Carry { revision: loaded.code_root, inputs, proved, chunks };
+            let carry = Carry { revision, inputs, proved, chunks };
             CARRY.with(|carried| *carried = Some(carry));
         }
         return Err(replace_miss);
@@ -666,9 +666,7 @@ fn patch(
     let Some(encoded) = &encoded else {
         return Err(both("the patch snapshot is missing or larger than 128 MiB".into()));
     };
-    if loaded.generation == [0; 16]
-        || incremental::recorded_revision(encoded) != Some(incremental::Revision::new(loaded.code_root))
-    {
+    if generation == Generation::default() || incremental::recorded_revision(encoded) != Some(revision) {
         return Err(both(
             bald_relink_reason::Decline::new(
                 bald_relink_reason::Kind::State,
@@ -727,7 +725,7 @@ fn patch(
             .ok_or("a patch write is outside the output")?
             .copy_from_slice(bytes);
     }
-    let revision = bald_cache_generation::fresh();
+    let revision = PeRevision(bald_cache_generation::fresh());
     let mut snapshot = plan.snapshot;
     incremental::bind_revision(&mut snapshot, revision).ok_or("cannot commit the patch snapshot revision")?;
     let snapshot = incremental::finish_snapshot(par, snapshot, &image);

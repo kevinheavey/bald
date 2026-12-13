@@ -98,13 +98,6 @@ pub struct RangeThunk {
     addend_and_write: i32,
 }
 impl RangeThunk {
-    /// # Panics
-    /// Panics for an addend that isn't a multiple of four. Use
-    /// [`BranchAddend::new`] to validate an untrusted value first.
-    #[inline]
-    pub fn new(out: OutputSectionId, off: u64, addend: i32, write: bool) -> Self {
-        Self::from_addend(out, off, BranchAddend::new(addend).expect("unaligned ARM64 branch addend"), write)
-    }
     #[inline]
     pub fn from_addend(out: OutputSectionId, off: u64, addend: BranchAddend, write: bool) -> Self {
         Self { out, off, addend_and_write: addend.bytes() | i32::from(write) }
@@ -549,6 +542,29 @@ mod tests {
     }
 }
 
+/// CodeView build ID policy, independent of PDB and unsigned record requests.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BuildId {
+    #[default]
+    Disabled,
+    Hashed,
+    /// The GUID fixed by GNU `--build-id=0x<hex>` or `uuid`.
+    Fixed([u8; 16]),
+}
+
+impl BuildId {
+    pub fn enabled(self) -> bool {
+        !matches!(self, Self::Disabled)
+    }
+
+    pub fn fixed_guid(self) -> Option<[u8; 16]> {
+        match self {
+            Self::Fixed(guid) => Some(guid),
+            Self::Disabled | Self::Hashed => None,
+        }
+    }
+}
+
 /// What section planning adds of its own: debug records, guard tables,
 /// padding and the requested section order.
 #[derive(Clone, Copy)]
@@ -556,8 +572,7 @@ pub struct SyntheticOptions<'a> {
     /// The extended DLL characteristics record (CET_COMPAT is 1); zero writes none.
     pub ex_dll_characteristics: u32,
     /// `/BUILD-ID`: a CodeView record even without a PDB.
-    pub build_id: bool,
-    pub build_id_guid: Option<[u8; 16]>,
+    pub build_id: BuildId,
     /// GNU ld's `.buildid` section for the debug directory.
     pub gnu_debug_directory: bool,
     /// lld-link's `/DEBUG:DWARF`: a CodeView record of zeros.

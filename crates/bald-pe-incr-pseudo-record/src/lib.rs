@@ -60,7 +60,7 @@ pub fn record(
     if let Some(session) = &opts.replan {
         bald_pe_incr_absolute::import_order::record(
             session,
-            opts.incremental_generation,
+            opts.incremental_generation.0,
             objects,
             candidates,
             opts.gnu_ld,
@@ -68,13 +68,13 @@ pub fn record(
         let _ = bald_pe_incr_absolute::record(
             par,
             session,
-            opts.incremental_generation,
+            opts.incremental_generation.0,
             objects,
             states,
             view,
             opts.allow_multiple_definition || opts.force_multiple,
         );
-        let _ = bald_pe_incr_common::record(session, opts.incremental_generation, prepared);
+        let _ = bald_pe_incr_common::record(session, opts.incremental_generation.0, prepared);
     }
     let mut real = std::collections::BTreeSet::new();
     let scopes = objects

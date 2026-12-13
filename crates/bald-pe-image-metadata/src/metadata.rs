@@ -301,7 +301,6 @@ pub fn pdb<'a>(
     prepared: &Prepared<'a>,
     symbols: &Symbols<'_>,
     (imports, short_imports): (&ImportAddresses, &[ShortImport]),
-    section_numbers: &[u16],
     image: &[u8],
     phase: &mut dyn FnMut(&str),
     writer: Option<bald_pdb_model::OutputWriters<'_, '_>>,
@@ -346,7 +345,6 @@ pub fn pdb<'a>(
         &symbols.definitions,
         &symbols.local_rvas,
         &prepared.outsecs,
-        section_numbers,
         ModuleMetadata {
             record_patches: patches.enabled(),
             relocation_target: &debug_target,
@@ -405,7 +403,7 @@ pub fn pdb<'a>(
         .collect();
     // Linker-defined publics include import slots/thunks and allocated
     // COMMONs, which have no ordinary input-section symbol record.
-    let import_publics = import_publics(objects, prepared, symbols, imports, section_numbers);
+    let import_publics = import_publics(objects, prepared, symbols, imports);
     let linker_publics: Vec<_> = import_publics
         .iter()
         .map(|(name, section, offset, function)| bald_pdb_model::PublicSymbol {
@@ -420,7 +418,7 @@ pub fn pdb<'a>(
     // runs independently. The first contribution still identifies its module.
     let contributes = |object: usize, index: usize| {
         let placement = &prepared.placements[object][index];
-        !placement.dropped() && !placement.folded && section_numbers[placement.out.index()] != 0
+        !placement.dropped() && !placement.folded && prepared.outsecs[placement.out.index()].number() != 0
     };
     let grouped: Vec<Result<Vec<bald_pdb_model::Contribution>>> = par
         .iter(&pdb_objects)
@@ -434,7 +432,7 @@ pub fn pdb<'a>(
                 }
                 let placement = &prepared.placements[object_index][index];
                 let size = section.contribution_size();
-                let number = section_numbers[placement.out.index()];
+                let number = prepared.outsecs[placement.out.index()].number();
                 // The relocation pass took the CRC of each section it
                 // copied: all but those of sections with no bytes in the
                 // file.
@@ -487,7 +485,6 @@ pub fn pdb<'a>(
             imports: short_imports,
             thunks: &imports.thunks,
             image,
-            section_numbers,
             inputs: &contributions,
             library: &library,
             groups: !options.gnu_symbols,
@@ -625,13 +622,12 @@ fn import_publics(
     prepared: &Prepared<'_>,
     symbols: &Symbols<'_>,
     imports: &ImportAddresses,
-    section_numbers: &[u16],
 ) -> Vec<(Vec<u8>, u16, u32, bool)> {
     let place = |rva: u64| {
         prepared.order.iter().find_map(|out| {
             let section = &prepared.outsecs[out.index()];
             (section.rva <= rva && rva - section.rva < section.size)
-                .then(|| (section_numbers[out.index()], (rva - section.rva) as u32))
+                .then(|| (section.number(), (rva - section.rva) as u32))
         })
     };
     let slots = imports.slots.iter().map(|(name, &rva)| {
@@ -705,7 +701,7 @@ fn import_publics(
             return None;
         }
         let section = prepared.outsecs.get(definition.out.index())?;
-        let number = *section_numbers.get(definition.out.index())?;
+        let number = section.number();
         if number == 0 || definition.rva < section.rva || definition.rva - section.rva > section.size {
             return None;
         }
