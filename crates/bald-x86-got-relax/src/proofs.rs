@@ -1,7 +1,8 @@
 use super::{GotReach, GotUse};
 fn compare<const M: i64>() {
     let (s, a, p): (i64, i64, i64) = kani::any();
-    let (pic, abs): (bool, bool) = kani::any();
+    let (pic, abs, legacy): (bool, bool, bool) = kani::any();
+    let rtype = if legacy { super::R_X86_64_GOTPCREL } else { super::R_X86_64_REX_GOTPCRELX };
     let k = match kani::any::<u8>() {
         0 => GotUse::RelaxMovToLea,
         1 => GotUse::RelaxMov32ToLea,
@@ -15,6 +16,7 @@ fn compare<const M: i64>() {
     let signed = |v| (-edge..edge).contains(&v);
     let direct = signed(delta) && !matches!(k, GotUse::RelaxAluToImmediate | GotUse::RelaxAlu32ToImmediate);
     let constant = !pic
+        && !legacy
         && match k {
             GotUse::RelaxMovToLea | GotUse::RelaxAluToImmediate => signed(s),
             GotUse::RelaxMov32ToLea | GotUse::RelaxAlu32ToImmediate => (0..=0xffff_ffff).contains(&s),
@@ -25,7 +27,7 @@ fn compare<const M: i64>() {
         (true, _, _) => GotReach::PcRelative,
         _ => GotReach::Slot,
     };
-    assert!(super::gotpcrel_reach::<M>(k, pic, abs, (s, a, p)) == expected);
+    assert!(super::gotpcrel_reach::<M>(k, rtype, pic, abs, (s, a, p)) == expected);
     kani::cover!(direct && constant && abs && delta == -edge, "absolute MOV wins on the negative boundary");
 }
 #[kani::proof]

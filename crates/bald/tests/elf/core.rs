@@ -198,6 +198,48 @@ local_data:
 }
 
 #[test]
+fn legacy_gotpcrel_mov32_keeps_previous_instruction() {
+    // A legacy GOTPCREL `movl` has no REX prefix: the byte before its opcode
+    // ends `movb $0x4c, %dl`. Relaxing it to `movl $imm32` used to rewrite
+    // that byte as if it were REX (0x4c became 0x49). GNU ld relaxes the
+    // legacy form only to `lea`, which leaves the byte alone.
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let obj = t.compile(
+        "legacy-mov32.s",
+        r"
+    .globl _start
+    .text
+_start:
+    xor %edx, %edx
+    movb $0x4c, %dl
+    movl data@GOTPCREL(%rip), %ecx
+    mov (%rcx), %edi
+    add %edx, %edi
+    xor %edx, %edx
+    movb $0x44, %dl
+    movl abs@GOTPCREL(%rip), %ecx
+    add %edx, %edi
+    add %ecx, %edi
+    mov $60, %eax
+    syscall
+
+    .set abs, 3
+    .globl abs
+    .data
+data:
+    .long 1
+",
+        &["-Wa,-mrelax-relocations=no"],
+    );
+    assert!(
+        readelf_stdout(&["-r", "-W"], &obj).contains("R_X86_64_GOTPCREL "),
+        "fixture did not contain legacy GOTPCREL"
+    );
+    let exe = t.link_ok(&[]);
+    assert_eq!(run(&exe).status.code(), Some(1 + 0x4c + 0x44 + 3));
+}
+
+#[test]
 fn legacy_gotpcrel_weak_undefined_keeps_slot() {
     // A weak undefined symbol's GOT slot must remain zero. Rewriting this mov
     // to lea would produce the image base instead and defeat the null guard.

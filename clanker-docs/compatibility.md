@@ -103,7 +103,10 @@ reference linkers and known limitations.
   both ELF drivers, as GNU ld and Wild do (LLD relaxes only GOTPCRELX). No GOT
   slot or dynamic relocation is left for such a reference. rustc emits the plain
   form for calls into other crates: Zed's debug build keeps 1.44M fewer GOT
-  slots and relative relocations than LLD's.
+  slots and relative relocations than LLD's. The plain form never becomes
+  `mov $imm32`, as in GNU ld: without the GOTPCRELX promise the byte before the
+  opcode may end the previous instruction rather than be a REX prefix, and the
+  immediate rewrite would change it.
 - Large code model: GNU ld's GOTPCREL64 and GOTPLT64 are accepted in both
   ELF drivers (LLD 23 and mold refuse them).
 - GOT32 and SIZE32/SIZE64: SIZE32 is range-checked as signed, as in lld (GNU
