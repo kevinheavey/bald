@@ -1,3 +1,4 @@
+#![cfg_attr(kani, feature(allocator_api, vec_push_within_capacity))]
 //! Order a program's functions by its call graph, so that functions which
 //! call each other share pages: [`c3`] is lld's default heuristic and
 //! [`cdsort`] its `--call-graph-profile-sort=cdsort`. Both take each node's

@@ -179,6 +179,15 @@ archive. Each edit is still applied and verified separately.
 
 ## Verification runs
 
+- Based on `8a515d15c3`, Kani 0.68.0. OPT1 passed in 202 s with
+  all five covers. The new proof uses six independently ranked keys and
+  a fresh replacement (signed ten-bit score, three bits each for source
+  and destination). A symbolic slot checks the entire flat-list relation
+  by universal quantification. The push stub asserts spare capacity.
+  Arbitrary initial ID permutations, reallocation and longer histories
+  are outside the claim. Popping the tail, skipping the replacement sift
+  and recording an ID as a position each failed its intended assertion.
+
 - Based on `314cd62d1b`, Kani 0.68.0. OPT3 passed 5/5 covers across
   CPUs 62–65 with both cross-word pairings, every affinity subset,
   every positive cap and a probe over all 1,024 Linux mask positions.
@@ -1007,7 +1016,7 @@ does not exhaust Unicode strings.
 
 | ID | Tier | State | Production code | Kani evidence | Claim and completion test |
 | --- | --- | --- | --- | --- | --- |
-| OPT1 | B | Partial | [call-graph-sort::remove_at](../crates/bald-call-graph-sort/src/cdsort/queue.rs#L73) | [remove_preserves_queue_and_positions](../crates/bald-call-graph-sort/tests/proofs/queue.rs#L4) | One valid six-edge heap is already covered. Extend to a removal followed by a replacement and a pop, comparing survivors and reverse indices to a flat list. Take this only when queue update code changes. |
+| OPT1 | B | Sufficient | [call-graph-sort::remove_at](../crates/bald-call-graph-sort/src/cdsort/queue.rs#L73) | [remove_preserves_queue_and_positions](../crates/bald-call-graph-sort/tests/proofs/queue.rs#L4) · [replacing_an_edge_preserves_survivors_and_pops_the_minimum](../crates/bald-call-graph-sort/tests/proofs/queue.rs#L82) | Remove any member of a valid six-edge heap, replace it under the same ID and pop the minimum. Compare survivors, reverse indices and heap order after each step against a flat list with IDs assigned by initial position. |
 | OPT2 | B | Partial | [input-cache-merge-scan::encode_into](../crates/bald-input-cache-merge-scan/src/lib.rs#L54) | [two_section_layout](../crates/bald-input-cache-merge-scan/src/proofs.rs#L3) | The existing fixture fixes two sections and a padded offset field. Compare actual decode of a mixed zero-fragment and nonempty pair across the alignment boundary if the wire format changes. |
 | OPT3 | B | Sufficient | [pool-topology::distinct_core_mask](../crates/bald-pool-topology/src/lib.rs#L503) | [allowed_representatives](../crates/bald-pool-topology/tests/proofs/lib.rs#L4) · [invalid_sibling_groups](../crates/bald-pool-topology/tests/proofs/lib.rs#L38) · [capped_representatives_across_words](../crates/bald-pool-topology/tests/proofs/lib.rs#L70) | For two sibling classes across a machine-word boundary, compare every selected bit to the capped list of lowest allowed members. Retain the six-CPU checks including malformed groups. |
 | OPT4 | B | Sufficient | [pdb-index::compare](../crates/bald-pdb-index/src/index.rs#L72) | [first_folded_difference_wins](../crates/bald-pdb-index/src/index/proofs.rs#L3) · [long_names_compare_length_before_folded_bytes](../crates/bald-pdb-index/tests/proofs/folded.rs#L36) · [folded_tails_follow_the_first_word](../crates/bald-pdb-index/tests/proofs/folded.rs#L17) | Check length precedence at the folded comparator's public caller and the first differing byte after a shared word prefix. Include unequal tails with one full word and retain the nine-byte case. |
