@@ -23,16 +23,16 @@ fn changing_grammar_rechecks_the_source() {
 
 #[test]
 fn edits_refresh_memo_and_indexes_without_changing_shared_nodes() {
-    let globals = [1u8, 2];
+    let globals = [b"a".as_slice(), b"b".as_slice()];
     for lld in [false, true] {
         let mut script = VersionScript::parse_with("A { global: a; };", lld).unwrap();
         let original = script.clone();
         assert_eq!(original.nodes().as_ptr(), script.nodes().as_ptr());
-        let cached = |s: &VersionScript| s.classify_global::<_, true>(&globals, 0, b"a");
+        let cached = |s: &VersionScript| s.classify_global::<true>(&globals, 0);
         assert_eq!(cached(&script), Some(ExportVersion::Node(0)));
         script = script.with_default_version("default");
         assert_eq!(cached(&script), Some(ExportVersion::Node(1)));
-        let next = |s: &VersionScript| s.classify_global::<_, true>(&globals, 1, b"b");
+        let next = |s: &VersionScript| s.classify_global::<true>(&globals, 1);
         assert_eq!(next(&script), Some(ExportVersion::Node(0)));
         script.append_text(r#"B { global: b; extern "C++" { "f()"; }; local: hidden; };"#).unwrap();
         assert_eq!(next(&script), Some(ExportVersion::Node(2)));

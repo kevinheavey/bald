@@ -208,10 +208,13 @@ fn localize_script_records(
         name,
     ) {
         Some(class) => {
-            debug_assert_eq!(class, script.classify_global::<_, false>(globals, index, name));
+            debug_assert_eq!(class, script.classify_global::<false>(globals, index));
             class
         }
-        None => script.classify_global::<_, false>(globals, index, name),
+        // LLD can strip @@VERSION from a .symtab record. That spelling
+        // has its own classification, independent of the global's memo.
+        None if !std::ptr::eq(name, globals[index].name()) => script.classify(name),
+        None => script.classify_global::<false>(globals, index),
     };
     let localize = |index: usize, symbol: &mut Sym, name: &[u8]| {
         // Compaction already makes every hidden or internal record local

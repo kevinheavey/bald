@@ -288,6 +288,13 @@ impl GlobalValues {
     }
 }
 
+impl bald_version_script::GlobalName for Global<'_> {
+    #[inline]
+    fn global_name(&self) -> &[u8] {
+        self.name()
+    }
+}
+
 impl<'link> Global<'link> {
     /// The address `value` (its entry in `GlobalValues`) gives this global,
     /// unless every reference must have relaxed away.

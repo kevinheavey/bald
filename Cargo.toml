@@ -951,7 +951,7 @@ bald-pdb-type-merge = { path = "crates/bald-pdb-type-merge", version = "4.0.0" }
 bald-pdb-type-parallel = { path = "crates/bald-pdb-type-parallel", version = "4.0.1" }
 bald-pdb-type-server = { path = "crates/bald-pdb-type-server", version = "5.1.0" }
 bald-pdb-uses = { path = "crates/bald-pdb-uses", version = "5.0.0" }
-bald-pe-auto-export = { path = "crates/bald-pe-auto-export", version = "7.0.0" }
+bald-pe-auto-export = { path = "crates/bald-pe-auto-export", version = "8.0.0" }
 bald-pe-auto-import-loader = { path = "crates/bald-pe-auto-import-loader", version = "1.0.0" }
 bald-pe-binary-input = { path = "crates/bald-pe-binary-input", version = "1.0.0" }
 bald-pe-coff-symtab = { path = "crates/bald-pe-coff-symtab", version = "2.0.0" }
@@ -975,7 +975,7 @@ bald-pe-driver-inputs = { path = "crates/bald-pe-driver-inputs", version = "2.0.
 bald-pe-driver-lld-options = { path = "crates/bald-pe-driver-lld-options", version = "3.0.0" }
 bald-pe-driver-load = { path = "crates/bald-pe-driver-load", version = "1.0.0" }
 bald-pe-driver-lto = { path = "crates/bald-pe-driver-lto", version = "1.0.0" }
-bald-pe-driver-lto-roots = { path = "crates/bald-pe-driver-lto-roots", version = "3.0.0" }
+bald-pe-driver-lto-roots = { path = "crates/bald-pe-driver-lto-roots", version = "4.0.0" }
 bald-pe-asan-libs = { path = "crates/bald-pe-asan-libs", version = "2.0.0" }
 bald-pe-driver-paths = { path = "crates/bald-pe-driver-paths", version = "2.0.0" }
 bald-pe-library-machine = { path = "crates/bald-pe-library-machine", version = "1.1.0" }
@@ -1097,7 +1097,7 @@ bald-pe-lto-support = { path = "crates/bald-pe-lto-support", version = "7.0.0" }
 bald-pe-map = { path = "crates/bald-pe-map", version = "1.0.0" }
 bald-pe-msvc-dirs = { path = "crates/bald-pe-msvc-dirs", version = "1.1.0" }
 bald-pe-names = { path = "crates/bald-pe-names", version = "3.0.0" }
-bald-pe-option-files = { path = "crates/bald-pe-option-files", version = "7.0.0" }
+bald-pe-option-files = { path = "crates/bald-pe-option-files", version = "7.0.1" }
 bald-pe-option-warnings = { path = "crates/bald-pe-option-warnings", version = "1.0.0" }
 bald-pe-pdb = { path = "crates/bald-pe-pdb", version = "5.0.0" }
 bald-pe-pdb-chunks = { path = "crates/bald-pe-pdb-chunks", version = "3.0.0" }
@@ -1358,7 +1358,7 @@ bald-veneer-pads = { path = "crates/bald-veneer-pads", version = "1.0.0" }
 bald-veneer-ranges = { path = "crates/bald-veneer-ranges", version = "5.0.0" }
 bald-veneer-routes = { path = "crates/bald-veneer-routes", version = "2.0.0" }
 bald-version-collating = { path = "crates/bald-version-collating", version = "4.0.0" }
-bald-version-script = { path = "crates/bald-version-script", version = "6.0.0" }
+bald-version-script = { path = "crates/bald-version-script", version = "7.0.0" }
 bald-version-script-exact = { path = "crates/bald-version-script-exact", version = "5.0.0" }
 bald-version-script-lex = { path = "crates/bald-version-script-lex", version = "4.0.0" }
 bald-cache-domain = { path = "crates/bald-cache-domain", version = "1.0.0" }

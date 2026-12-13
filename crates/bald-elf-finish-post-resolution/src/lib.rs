@@ -246,9 +246,9 @@ fn exported_sections(
     let section_of = |id: bald_input_types::GlobalId| {
         let global = &resolution.globals[id.index()];
         if !matches!(global.visibility(), 0 | 3)
-            || options.version_script.is_some_and(|script| {
-                script.classify_global::<_, false>(&resolution.globals, id.index(), global.name()).is_none()
-            })
+            || options
+                .version_script
+                .is_some_and(|script| script.classify_global::<false>(&resolution.globals, id.index()).is_none())
         {
             return None;
         }
