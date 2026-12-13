@@ -20,7 +20,7 @@ pub struct Changed<'a> {
 pub struct Options<'a> {
     pub rebound: Option<&'a rustc_hash::FxHashMap<&'a [u8], bald_elf_replace_plan::WeakBinding>>,
     pub name_keys: &'a bald_input_name::NameHashKeys,
-    pub hidden_call_targets: &'a bald_elf_replace_state::calls::Proof,
+    pub hidden_call_targets: &'a bald_elf_replace_state::calls::Session,
     pub gc: bool,
     pub relax: bool,
     pub lld: bool,
@@ -76,8 +76,6 @@ pub type Stands<'a> = &'a dyn Fn(&[u8]) -> Result<bool, String>;
 use bald_elf_replace_refused::Refused;
 pub struct Patched {
     pub writes: Writes,
-    pub gnu_call_deltas: Vec<(u32, i32, Option<bald_elf_replace_state::calls::Identity>)>,
-    pub gnu_calls_changed: bool,
     pub length: u64,
     pub build_id: Option<(u64, usize)>,
     pub state: State,
@@ -127,6 +125,27 @@ fn aarch64(image: &Image<'_>, changed: &[Changed<'_>]) -> Result<(), String> {
     }
     Ok(())
 }
+/// A refused patch never stages its proposed hidden-call changes.
+/// A successful patch stages them on the exact session it resolved against.
+///
+/// A proposal cannot be applied to another proof.
+///
+/// ```compile_fail,E0624
+/// use bald_elf_replace_state::calls::Proof;
+/// let session = Proof::default().session();
+/// let proposal = session.changes(&[((1, 2, 3), 1)]).unwrap().0;
+/// Proof::default().apply(&proposal);
+/// ```
+///
+/// Each accepted update is committed at most once.
+///
+/// ```compile_fail,E0382
+/// use bald_elf_replace_state::calls::Update;
+/// fn twice(update: Update) {
+///     update.commit();
+///     update.commit();
+/// }
+/// ```
 pub fn patch(
     par: &bald_par::Par,
     image: &Image<'_>,
@@ -261,7 +280,7 @@ pub fn patch(
         }
         return Err(refused);
     }
-    bald_elf_replace_resolve::resolve(par, image, &objects, &mut areas, &options, &mut plan)?;
+    let calls = bald_elf_replace_resolve::resolve(par, image, &objects, &mut areas, &options, &mut plan)?;
     let loads = options_stands.map(|stands| bald_elf_replace_riscv::exports(par, image, &objects, &plan, stands));
     let loads = loads.transpose()?.unwrap_or_default();
     // An AArch64 link says of its procedure linkage table, in dynamic
@@ -386,13 +405,8 @@ pub fn patch(
     let length = state.end().max(data.len() as u64);
     state.output_size = length;
     let unexported = exported.map(|e| e.removed).unwrap_or_default();
-    Ok(Patched {
-        writes,
-        gnu_call_deltas: plan.gnu_call_deltas,
-        gnu_calls_changed: plan.gnu_calls_changed,
-        length,
-        build_id: headers.build_id,
-        state,
-        unexported,
-    })
+    if let Some(calls) = calls {
+        calls.accept()?;
+    }
+    Ok(Patched { writes, length, build_id: headers.build_id, state, unexported })
 }

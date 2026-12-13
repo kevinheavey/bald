@@ -5,14 +5,13 @@ use bald_elf_replace_churn::commit_changes_with_state as commit;
 use bald_elf_replace_complete as complete;
 use bald_elf_replace_inputs::{Held, Seen, Shelf};
 use bald_elf_replace_population::DefaultHooks;
-mod calls;
 mod exports;
 use bald_args_elf::{LinkArgs, OutputKind};
 use bald_elf_replace::{Changed, Options};
 use bald_elf_replace_object::Object;
 use bald_elf_replace_old::changed_objects;
 use bald_elf_replace_refused::Refused;
-use bald_elf_replace_state::{State, beside as state_path};
+use bald_elf_replace_state::{State, beside as state_path, calls::Proof};
 use bald_fast_relink_plan::{FastRelinkMiss, FastVerdict, ForeignChanges, ForeignVerdict};
 use bald_input_cache_state::{CacheCommit, CacheRead};
 use bald_input_load::InputContext;
@@ -268,7 +267,7 @@ fn place(
     let hidden_call_proof = bald_par::Once::new();
     let load_hidden_calls = || {
         hidden_call_proof
-            .get_or_init(|| bald_elf_replace_state::calls::read(cache_path, &loaded.generation).map(calls::Calls::new))
+            .get_or_init(|| bald_elf_replace_state::calls::read(cache_path, &loaded.generation).map(Proof::session))
     };
     let has_hidden_calls = || load_hidden_calls().as_ref().is_ok_and(|calls| !calls.proof().is_empty());
     // A full link can rewrite individual landing pads even when another
@@ -332,7 +331,7 @@ fn place(
     }
     let (inputs, verified) =
         changed_objects(par, loaded, &parsed, state.as_ref(), &attempt.changes, (&remembered, &shelf.recorded))?;
-    let empty = calls::Calls::new(Default::default());
+    let empty = Proof::default().session();
     let mut calls = if call_metadata && !inputs.is_empty() {
         // Retain the original admission/error order, including state-only edits.
         load_hidden_calls().as_ref().map_err(Clone::clone)?
@@ -462,7 +461,6 @@ fn place(
     if call_metadata && named == 0 {
         calls = load_hidden_calls().as_ref().map_err(Clone::clone)?;
     }
-    let hidden_call_targets = calls.proof();
     if attempt.gc.enabled() && !matches!(gc, complete::gc::Collection::Archive(_)) {
         competitors(par, &parsed, &mut changed, &shelf)?;
     }
@@ -488,7 +486,7 @@ fn place(
             complete::gc::Collection::Archive(s) => Some(s.rebound()),
             complete::gc::Collection::Unknown | complete::gc::Collection::Direct(_) => None,
         };
-        checked.apply(par, &parsed, &shelf, &gc, &mut unused, hidden_call_targets)?;
+        checked.apply(par, &parsed, &shelf, &gc, &mut unused, calls.proof())?;
         let changed = checked.changes();
         bald_elf_replace_imports::defined(&hidden, changed)?;
         visibility.kept(
@@ -612,7 +610,7 @@ fn place(
             let options = Options {
                 rebound,
                 name_keys: shelf.keys,
-                hidden_call_targets,
+                hidden_call_targets: calls,
                 hidden,
                 localized: localized.into_iter().collect(),
                 scripted,
@@ -638,7 +636,8 @@ fn place(
             };
             // Data that must move is read by objects the relink did not change:
             // with those laid out again too, the patch is made.
-            let patched = calls.patch(par, &parsed, state.clone(), changed, options, loaded.generation, &replan);
+            let patched =
+                bald_elf_replace::patch(par, &parsed, state.clone(), changed, &options, loaded.generation, &replan);
             break 'plan match patched {
                 Ok(patched) => break 'round (patched, bounds_unused),
                 Err(Refused::GnuProperties) if !parsed.properties_verified() => {
@@ -754,7 +753,7 @@ fn place(
     if saved.is_some()
         && let Some(update) = update
     {
-        update.save(cache_path, loaded.generation);
+        update.commit().save(cache_path, loaded.generation);
     }
     bald_input_cache_state::set_recent_fast_relink_best_effort(cache, true);
     timer.phase("replace-link");

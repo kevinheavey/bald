@@ -94,7 +94,7 @@ pub enum WeakBinding {
 
 pub struct Options<'a> {
     pub name_keys: &'a bald_input_name::NameHashKeys,
-    pub hidden_call_targets: &'a bald_elf_replace_state::calls::Proof,
+    pub hidden_call_targets: &'a bald_elf_replace_state::calls::Session,
     pub fixed_local: &'a FxHashSet<Vec<u8>>,
     pub call_all_fixed: bool,
     pub gc: bool,
@@ -167,8 +167,6 @@ pub enum Slot {
 }
 pub struct Plan {
     pub gnu_calls: Vec<Vec<(u32, u64, u64)>>,
-    pub gnu_call_deltas: Vec<(u32, i32, Option<bald_elf_replace_state::calls::Identity>)>,
-    pub gnu_calls_changed: bool,
     pub gnu_called: Vec<(Vec<u8>, bool)>,
     /// A pinned name changed objects: later edits must prove storage ownership.
     pub shared_ownership: bool,
@@ -433,8 +431,6 @@ pub fn plan(
     let mut plan = Plan {
         shared_ownership: false,
         gnu_calls: Vec::new(),
-        gnu_call_deltas: Vec::new(),
-        gnu_calls_changed: false,
         gnu_called: Vec::new(),
         objects: Vec::new(),
         thunks: Vec::new(),
