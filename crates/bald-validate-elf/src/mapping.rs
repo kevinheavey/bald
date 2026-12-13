@@ -218,7 +218,7 @@ fn protected_prefix(
         matches!(
             s.name,
             b".preinit_array" | b".init_array" | b".fini_array" | b".data.rel.ro" | b".dynamic" | b".got" | b".tdata"
-        ) || pie
+        ) || (pie || s.size == 24)
             && s.name == b".got.plt"
             && relro_end.is_some_and(|end| s.addr.checked_add(s.size).is_some_and(|limit| limit <= end))
     };

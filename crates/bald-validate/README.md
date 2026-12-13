@@ -62,7 +62,8 @@ or prove it received the correct files.
   section-to-file mapping, BSS zero fill and entry. Check all unchanged input
   bytes and all non-overlapping RELA fields. Padding bytes are unconstrained.
 * For each ordinary global name require the unique strong definition or the
-  first weak definition. Undefined weak references resolve to zero. Local
+  first weak definition. Combine default, hidden and protected visibility
+  from references and definitions. Undefined weak references resolve to zero. Local
   references use the defining file and symbol index. In unstripped images
   check input global definitions and retained named local symbols, including
   repeated names. Extra linker-defined names are outside the claim.
@@ -79,8 +80,9 @@ or prove it received the correct files.
 * Require a read-only-after-relocation prefix for `.data.rel.ro`, including
   page rounding and no ordinary writable data in the protected range.
 
-* For static defined targets, check GOTPCREL, GOTPCRELX and REX_GOTPCRELX
-  at recognized instruction boundaries with addend −4. Check the original
+* For static targets including unresolved weak names, check GOTPCREL, GOTPCRELX and REX_GOTPCRELX
+  at instruction boundaries decoded with iced-x86. Accept addend −4 and
+  the CRT's unrelaxed −5 compare with a trailing immediate. Check the original
   instruction, its direct rewrite or indirect slot, exact effective target
   and every unaffected byte. Account for all generated slots including
   incremental spare capacity. Other rewrites are unsupported.
@@ -90,6 +92,28 @@ LTO, custom scripts, unlisted generated sections, dynamic imports and sectionles
 images. A pass does not certify arbitrary ELF metadata, loader behavior or
 execution. The binary reader uses the low-level ELF API of `object`. No
 validator package uses Bald's parsers, resolver, layout or relocation code.
+
+## Static musl executable
+
+Run this on x86-64 Linux with musl-tools installed. Override
+`BALD_INTERNAL_TEST_MUSL_CC` for another musl-gcc location.
+
+```sh
+cargo build --locked --profile ci-test -p bald-validate-capture --example link_snapshot
+BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/release/bald-elf" \
+BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/ci-test/examples/link_snapshot" \
+    cargo test --locked --profile ci-test -p bald-validate --test musl -- --ignored
+```
+
+The test compiles a C program with GCC, musl's normal startup files, the
+compiler runtime and libc. The link runs once in GNU mode with the plugin,
+fork and incremental paths disabled. Replay uses the captured temporary
+object after the compiler has removed it. GNU placement handles exit code
+before startup code before ordinary text, and writable `.data.rel.local`.
+Check GCC's empty clone table markers and the final unwind terminator.
+Mutations change the entry, a live libc instruction, a string, a GOT word
+and the destination of the call to `puts`. Execution is a separate smoke
+test. Coverage depends on the SDK's generated inputs.
 
 ## Section garbage collection
 
@@ -224,7 +248,7 @@ body. Without the required evidence the checker declines the link.
 
 ```sh
 cargo test --locked -p 'bald-validate*'
-python3 scripts/kani.py bald-validate
+python3 scripts/kani.py bald-validate-got
 python3 scripts/kani.py bald-validate-bindings
 python3 scripts/kani.py bald-validate-pie
 python3 scripts/kani.py bald-validate-dynsym

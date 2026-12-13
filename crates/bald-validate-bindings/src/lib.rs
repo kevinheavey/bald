@@ -39,6 +39,8 @@ fn select(previous: Option<Definition>, next: Definition) -> Option<Definition> 
 #[derive(Default)]
 pub struct Bindings<'a> {
     defs: BTreeMap<&'a [u8], Definition>,
+    // A reference can make a definition in a different object less visible.
+    visibility: BTreeMap<&'a [u8], u8>,
     required: BTreeSet<&'a [u8]>,
     special: bool,
     absolute: BTreeMap<&'a [u8], (u64, u64, u8)>,
@@ -79,11 +81,15 @@ impl<'a> Bindings<'a> {
                 continue;
             }
             if s.bind > 2
-                || s.vis != 0
+                || s.vis != 0 && (s.bind == 0 || !matches!(s.vis, 2 | 3))
                 || s.kind > 3 && s.kind != 6
                 || s.bind != 0 && (s.kind == 3 || s.name.is_empty())
             {
                 return Err(Error::Unsupported(format!("symbol {row} metadata")));
+            }
+            if s.vis != 0 {
+                // STV_HIDDEN (2) is more restrictive than STV_PROTECTED (3).
+                self.visibility.entry(s.name).and_modify(|v| *v = (*v).min(s.vis)).or_insert(s.vis);
             }
             // GNU ld -r emits section labels even on nonallocated metadata.
             if (s.bind, s.kind, s.size, s.value) == (0, 3, 0, 0)
@@ -96,7 +102,7 @@ impl<'a> Bindings<'a> {
                 continue;
             }
             if s.name == b"_GLOBAL_OFFSET_TABLE_" {
-                if (s.section, s.bind, s.kind, s.size, s.value) != (0, 1, 0, 0, 0)
+                if (s.section, s.bind, s.kind, s.size, s.value, s.vis) != (0, 1, 0, 0, 0, 0)
                     || !obj
                         .relas
                         .iter()
@@ -209,6 +215,9 @@ impl<'a> Bindings<'a> {
         stripped: bool,
         dead: &Discarded,
     ) -> Result<(), Error> {
+        if out.kind != 2 && !self.visibility.is_empty() {
+            return Err(Error::Unsupported("dynamic symbol visibility".into()));
+        }
         let (file, row) = self.root();
         let sym = objects[file].symbols[row];
         let input = objects[file].sections[sym.section];
@@ -283,10 +292,11 @@ impl<'a> Bindings<'a> {
                 }
                 continue;
             }
+            let vis = self.visibility.get(name).copied().unwrap_or_default();
             let (section, address) = placed(expected, d.file)?;
             if !globals.get(name).is_some_and(|s| {
                 (s.section, s.value, s.size, s.kind, s.bind, s.vis)
-                    == (section, address, expected.size, expected.kind, expected.bind, expected.vis)
+                    == (section, address, expected.size, expected.kind, expected.bind, vis)
             }) {
                 return Err(Error::Contradiction(format!("wrong output definition {:?}", label(name))));
             }
@@ -295,6 +305,13 @@ impl<'a> Bindings<'a> {
         for (file, obj) in objects.iter().enumerate() {
             for &s in obj.symbols.iter().filter(|s| local(s)) {
                 if obj.sections.get(s.section).is_some_and(|s| s.kind == 17) || dead.contains(&(file, s.section)) {
+                    continue;
+                }
+                // GNU omits the local begin marker of an empty clone table.
+                // Its location is still required by PC-relative references.
+                if s.name == b"__TMC_LIST__"
+                    && obj.sections.get(s.section).is_some_and(|s| s.name == b".tm_clone_table")
+                {
                     continue;
                 }
                 let (section, address) = placed(s, file)?;

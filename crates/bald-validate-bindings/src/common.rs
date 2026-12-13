@@ -89,7 +89,8 @@ impl<'a> Bindings<'a> {
                 .filter(|s| s.name == b".bss" && s.kind == 8 && s.flags == 3)
                 .ok_or_else(|| Error::Contradiction(format!("COMMON {:?} outside .bss", label(name))))?;
             if gc && !live.contains(name)
-                || (s.bind, s.kind, s.vis, s.size) != (1, 1, 0, c.size)
+                || (s.bind, s.kind, s.vis, s.size)
+                    != (1, 1, self.visibility.get(name).copied().unwrap_or_default(), c.size)
                 || bss.align < c.align
                 || !s.value.is_multiple_of(c.align)
             {

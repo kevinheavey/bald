@@ -97,7 +97,7 @@ fn records(bytes: &[u8], require_terminator: bool) -> Result<Vec<Record<'_>>, &'
         offset = base + size;
     }
     if require_terminator && !terminated {
-        return Err("missing terminator before reserved storage");
+        return Err("missing terminator");
     }
     if common.values().any(|(_, used)| !used) {
         return Err("unreferenced common record");
@@ -240,7 +240,8 @@ pub fn check_header(
     };
 
     let mut index = BTreeMap::new();
-    for Record { offset, initial, frame } in records(s.data, replaced).map_err(bad)? {
+    let crt_end = objects.iter().flat_map(|obj| &obj.symbols).any(|s| s.name == b"__FRAME_END__");
+    for Record { offset, initial, frame } in records(s.data, replaced || crt_end).map_err(bad)? {
         if replaced && frame.range == 0 {
             continue;
         }

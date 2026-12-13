@@ -11,24 +11,10 @@ pub(super) enum Reference {
 
 // Establish the instruction boundary from the start of the contribution.
 // Never treat the end of a different instruction's immediate as an opcode.
-// Admit common compiler prologues and consecutive RIP-relative instructions.
-fn boundary(mut bytes: &[u8]) -> bool {
-    while !bytes.is_empty() {
-        bytes = match bytes {
-            [0xf3, 0x0f, 0x1e, 0xfa, rest @ ..] | [0x48, 0x83, 0xec | 0xc4, _, rest @ ..] => rest,
-            [0x48, 0x89, 0xe5, rest @ ..] => rest,
-            [0x55 | 0x53 | 0x90 | 0xc3, rest @ ..] => rest,
-            [0x31, 0xc0, rest @ ..] => rest,
-            [0xff, 0x15 | 0x25, _, _, _, _, rest @ ..] => rest,
-            [0x44 | 0x48 | 0x4c, 0x8b, m, _, _, _, _, rest @ ..] | [0x8b, m, _, _, _, _, rest @ ..]
-                if m & 0xc7 == 5 =>
-            {
-                rest
-            }
-            _ => return false,
-        };
-    }
-    true
+// Use only the length decoder here. The rewrite must independently
+// satisfy the opcode, register, field range and target checks below.
+fn boundary(bytes: &[u8]) -> bool {
+    iced_x86::Decoder::new(64, bytes, iced_x86::DecoderOptions::NONE).into_iter().all(|i| !i.is_invalid())
 }
 
 fn input(original: &[u8], at: usize, kind: u32) -> Option<(usize, u8, u8, u8)> {
@@ -69,8 +55,8 @@ fn immediate(header: &[u8], rex: u8, op: u8, mode: u8) -> bool {
 }
 
 pub(super) fn check(original: &[u8], actual: &[u8], base: u64, r: &Rela) -> Result<(Range<usize>, Reference), Error> {
-    if !is_got(r.kind) || r.addend != -4 {
-        return Err(Error::Unsupported("expected GOTPCREL(X) with addend -4".into()));
+    if !is_got(r.kind) || !(r.addend == -4 || r.kind == 9 && r.addend == -5) {
+        return Err(Error::Unsupported("unexpected GOTPCREL(X) kind or addend".into()));
     }
     if original.len() != actual.len() {
         return Err(Error::Contradiction("GOT contribution length changed".into()));
@@ -80,6 +66,21 @@ pub(super) fn check(original: &[u8], actual: &[u8], base: u64, r: &Rela) -> Resu
         .checked_add(4)
         .filter(|&end| end <= original.len())
         .ok_or_else(|| Error::Unsupported("GOT field outside input".into()))?;
+    // GCC CRT: cmpq $imm8, symbol@GOTPCREL(%rip). The trailing
+    // immediate shifts P + 4 by one. No rewrite is admitted here.
+    if r.addend == -5 {
+        let start = at
+            .checked_sub(3)
+            .filter(|&start| {
+                original[start..at] == [0x48, 0x83, 0x3d] && end < original.len() && boundary(&original[..start])
+            })
+            .ok_or_else(|| Error::Unsupported("unexpected GOTPCREL comparison".into()))?;
+        if actual[start..at] != original[start..at] || actual[end] != original[end] {
+            return Err(Error::Contradiction("changed GOTPCREL comparison".into()));
+        }
+        let slot = relative(base, end + 1, &actual[at..end])?;
+        return Ok((start..end + 1, Reference::Slot(slot)));
+    }
     let (start, rex, op, mode) =
         input(original, at, r.kind).ok_or_else(|| Error::Unsupported(format!("GOT instruction at offset {at:#x}")))?;
     let header = &actual[start..at];

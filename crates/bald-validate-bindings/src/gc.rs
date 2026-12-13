@@ -29,6 +29,7 @@ pub fn discarded(
                 dead.insert((file, idx));
                 if (bald_validate_startup::is_array(s)
                     || matches!(s.name, b".init" | b".fini")
+                    || s.name == b".eh_frame" && s.data == [0; 4]
                     || s.flags & RETAIN != 0)
                     && !groups.discarded.contains(&(file, idx))
                 {

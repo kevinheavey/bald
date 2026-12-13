@@ -2,7 +2,7 @@
 //! See the package README for the exact input contract.
 #![forbid(unsafe_code)]
 
-mod fields;
+use bald_validate_got::fields;
 use bald_validate_placement::{Location, ordinary::Layout};
 
 use bald_validate_bindings::{Bindings, debug, gc};
@@ -106,7 +106,7 @@ fn inventory(
     dead: &gc::Discarded,
     common: u64,
 ) -> Result<(Layout, Coverage), Error> {
-    let mut layout = Layout::with_bss_prefix(common);
+    let mut ordinary = Vec::new();
     let mut expected = Coverage::default();
     for (file, obj) in objects.iter().enumerate() {
         if obj.kind != 1 || obj.sections.is_empty() || !obj.segments.is_empty() {
@@ -130,13 +130,13 @@ fn inventory(
                 }
                 return Err(Error::Unsupported(format!("metadata section {idx}")));
             }
-            if matches!(s.name, b".eh_frame" | b".note.gnu.property") {
+            if matches!(s.name, b".eh_frame" | b".note.gnu.property" | b".tm_clone_table") {
                 continue; // Checked separately below.
             }
             let discarded = dead.contains(&(file, idx));
             if !bald_validate_tls::is_tls(s) && !bald_validate_startup::is_array(s) && !bald_validate_merge::is_merge(s)
             {
-                layout.add((file, idx), s, discarded, options.gc_sections, options.reserved)?;
+                ordinary.push(((file, idx), s, discarded));
             }
             if !discarded && s.size != 0 {
                 expected.sections += 1;
@@ -147,6 +147,8 @@ fn inventory(
             }
         }
     }
+    let gnu = options.driver == Some(bald_validate_invocation::Driver::Gnu) && !options.reserved && !options.replaced;
+    let layout = Layout::from_inputs(ordinary, common, gnu, options.gc_sections, options.reserved)?;
     Ok((layout, expected))
 }
 
@@ -396,9 +398,10 @@ fn check<'a>(
     if tls.is_some() && (dynamic || options.replaced || options.reserved) {
         return Err(Error::Unsupported("expected static TLS module".into()));
     }
-    let startup = bald_validate_startup::locate(&objects, &out, &groups.discarded).map_err(output_error)?;
+    let mut startup = bald_validate_startup::locate(&objects, &out, &groups.discarded).map_err(output_error)?;
+    startup.extend(bald_validate_startup::crt::locate(&objects, &out, options.driver, &dead).map_err(output_error)?);
     if !startup.is_empty() && options.replaced {
-        return Err(Error::Unsupported("re-placed startup arrays".into()));
+        return Err(Error::Unsupported("re-placed startup contributions".into()));
     }
     for (id, output, address) in startup {
         if locations.insert(id, Location { output, address }).is_some() {
@@ -418,7 +421,11 @@ fn check<'a>(
     let mut got = if dynamic {
         bald_validate_got::Table::default()
     } else {
-        bald_validate_got::Table::new(&out, options.replaced || options.reserved)?
+        bald_validate_got::Table::with_driver(
+            &out,
+            options.replaced || options.reserved,
+            options.driver == Some(bald_validate_invocation::Driver::Gnu),
+        )?
     };
     let mut coverage = Coverage { sections: pool.sections, bytes: pool.bytes, ..Coverage::default() };
     for (file, obj) in objects.iter().enumerate() {
@@ -462,7 +469,7 @@ fn check<'a>(
                         }
                     }
                 }
-                coverage.fields += fields::check(s.data, actual, loc.address, &relas, &mut got, |r| {
+                coverage.fields += fields::check::<Error>(s.data, actual, loc.address, &relas, &mut got, |r| {
                     if let Some(client) = &client {
                         if !matches!(r.kind, 2 | 4 | 24) {
                             return Err(Error::Unsupported("non-PC-relative client field".into()));
@@ -492,8 +499,12 @@ fn check<'a>(
                     if is_tls || sym.kind == 6 {
                         return Err(Error::Unsupported("unexpected TLS relocation".into()));
                     }
-                    if bald_validate_got::is_got(r.kind) && (dynamic || s.flags & 4 == 0 || target.is_none()) {
-                        return Err(Error::Unsupported("GOT relocation outside defined static code references".into()));
+                    if bald_validate_got::is_got(r.kind)
+                        && (dynamic
+                            || s.flags & 4 == 0
+                            || target.is_none() && sym.bind != 2 && !bounds.contains_key(sym.name))
+                    {
+                        return Err(Error::Unsupported("GOT relocation outside static code references".into()));
                     }
                     if let Some(&v) = bounds.get(obj.symbols[r.symbol].name) {
                         return Ok(v);
