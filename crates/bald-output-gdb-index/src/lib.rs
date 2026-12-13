@@ -77,8 +77,7 @@ pub struct Index<'a> {
     /// The header and the unit tables, already serialized.
     units: Vec<u8>,
     address_batches: Vec<Vec<(u64, u64, u32)>>,
-    symbols: Vec<(&'a [u8], bald_output_gdb_cu_vector::CuVector)>,
-    plan: table::Plan,
+    plan: table::Plan<'a>,
     sym_offset: usize,
     pool_offset: usize,
     size: usize,
@@ -128,7 +127,7 @@ impl Index<'_> {
 
     /// Serialize into `out`, exactly [`Self::len`] bytes, whatever it held.
     pub fn write(self, par: &bald_par::Par, out: &mut [u8]) {
-        let Index { units, address_batches, symbols, plan, sym_offset, pool_offset, size, main } = self;
+        let Index { units, address_batches, plan, sym_offset, pool_offset, size, main } = self;
         assert_eq!(out.len(), size, ".gdb_index buffer has the wrong size");
         let (units_out, rest) = out.split_at_mut(units.len());
         units_out.copy_from_slice(&units);
@@ -164,11 +163,11 @@ impl Index<'_> {
                     }
                 })
             },
-            |par| table::write(par, &plan, &symbols, table_out, pool_out),
+            |par| plan.write(par, table_out, pool_out),
         );
         // Long CU vectors live on the heap; freeing a few million of them on
         // the returning thread took 5 ms of libmergedlo debug's serial tail.
-        par.into_iter(symbols).with_min_len(4096).for_each(drop);
+        par.into_iter(plan.into_symbols()).with_min_len(4096).for_each(drop);
     }
 }
 
@@ -254,7 +253,7 @@ fn prepare_in<'a>(
     // Unit range decoding and the symbol table are independent. Range work is
     // parallel per compilation unit; indexed collect and the final flatten
     // preserve the exact CU order used by the serialized table.
-    let (address_batches, symbols) = par.join(
+    let (address_batches, plan) = par.join(
         |par| {
             par.iter(&cus)
                 .enumerate()
@@ -274,7 +273,7 @@ fn prepare_in<'a>(
                 pubs.extend(read_pubs(sections.pubtypes, sections.endian)?);
                 pubs
             };
-            let mut symbols = bald_output_gdb_symbols::collect(
+            let symbols = bald_output_gdb_symbols::collect(
                 par,
                 &bald_output_gdb_pub_reuse::ReusingUnits {
                     encoded: bald_output_gdb_symbols::units::EncodedUnits { units: &pubs, endian: sections.endian },
@@ -286,12 +285,11 @@ fn prepare_in<'a>(
             // Names and slots are now fixed; the CU vectors still shrink.
             let names: usize = par.iter(&symbols).map(|(name, _)| name.len() + 1).sum();
             size_hint(names + table::table_size(symbols.len())? * 8);
-            let plan = table::plan(par, &mut symbols)?;
-            anyhow::Ok((symbols, plan))
+            table::plan(par, symbols)
         },
     );
     let address_batches = address_batches?;
-    let (symbols, plan) = symbols?;
+    let plan = plan?;
 
     const HEADER: usize = 6 * 4;
     let cu_offset = HEADER;
@@ -336,7 +334,7 @@ fn prepare_in<'a>(
         put(&ty.signature.to_le_bytes());
     }
     debug_assert_eq!(units.len(), addr_offset);
-    Ok(Some(Index { units, address_batches, symbols, plan, sym_offset, pool_offset, size: total_size, main: None }))
+    Ok(Some(Index { units, address_batches, plan, sym_offset, pool_offset, size: total_size, main: None }))
 }
 
 #[cfg(test)]

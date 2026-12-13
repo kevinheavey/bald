@@ -60,7 +60,20 @@ impl NameOffset {
 }
 
 /// Slot table and pool offsets for symbols in first-occurrence order.
-pub struct Plan {
+///
+/// A plan can only emit the symbols it hashed and sized, even if a
+/// replacement has the same number of symbols and the same name lengths.
+///
+/// ```compile_fail,E0061
+/// use bald_output_gdb_symbols::table::Plan;
+/// use bald_output_gdb_cu_vector::CuVector;
+/// fn substitute(par: &bald_par::Par, plan: &Plan<'_>, other: &[(&[u8], CuVector)],
+///               table: &mut [u8], pool: &mut [u8]) {
+///     plan.write(par, other, table, pool);
+/// }
+/// ```
+pub struct Plan<'a> {
+    symbols: Vec<(&'a [u8], CuVector)>,
     /// Symbol index plus one, or zero for an empty slot.
     slots: Vec<u32>,
     /// Exclusive prefix sums of CU-vector bytes, including the total.
@@ -72,7 +85,12 @@ pub struct Plan {
     canonical: Vec<u32>,
 }
 
-impl Plan {
+impl<'a> Plan<'a> {
+    /// Discard the offsets before reusing or dropping the CU vectors in parallel.
+    pub fn into_symbols(self) -> Vec<(&'a [u8], CuVector)> {
+        self.symbols
+    }
+
     pub fn table_size(&self) -> usize {
         self.slots.len()
     }
@@ -84,11 +102,11 @@ impl Plan {
 
 /// Size the table as lld does, so both produce the same slots for the same
 /// symbols, deduplicate each CU vector, and assign every pool offset.
-pub fn plan(par: &Par, symbols: &mut [(&[u8], CuVector)]) -> Result<Plan> {
+pub fn plan<'a>(par: &Par, mut symbols: Vec<(&'a [u8], CuVector)>) -> Result<Plan<'a>> {
     let count = u32::try_from(symbols.len()).map_err(|e| int_context(e, ".gdb_index has too many symbols"))?;
     let table_size = table_size(symbols.len())?;
     let mask = u32::try_from(table_size - 1).map_err(|e| int_context(e, ".gdb_index hash table exceeds u32 slots"))?;
-    let hashes: Vec<u32> = par.iter(&*symbols).map(|(name, _)| symbol_hash(name)).collect();
+    let hashes: Vec<u32> = par.iter(&symbols).map(|(name, _)| symbol_hash(name)).collect();
     // Slot placement is serial and needs only the name hashes, so the CU
     // vectors are deduplicated beside it rather than before it. Names
     // occurring in most units cluster, so short runs let idle workers take
@@ -97,14 +115,14 @@ pub fn plan(par: &Par, symbols: &mut [(&[u8], CuVector)]) -> Result<Plan> {
         |_| place(&hashes, table_size, mask),
         |par| {
             let vector_hashes: Vec<u64> = par
-                .iter_mut(symbols)
+                .iter_mut(&mut symbols)
                 .with_max_len(64)
                 .map_init(rustc_hash::FxHashSet::default, |seen, (_, vector)| {
                     vector.dedup(seen);
                     vector_hash(vector.as_slice())
                 })
                 .collect();
-            let symbols = &*symbols;
+            let symbols = symbols.as_slice();
             let canonical = canonical_vectors(par, symbols, &vector_hashes, count);
             let starts = par.join(
                 |par| {
@@ -123,7 +141,7 @@ pub fn plan(par: &Par, symbols: &mut [(&[u8], CuVector)]) -> Result<Plan> {
     let name_total = u64::from(name_starts.total().0);
     u32::try_from(vector_total + name_total).map_err(|e| int_context(e, ".gdb_index constant pool exceeds u32"))?;
     let vector_offsets = par.iter(&canonical).map(|&first| vector_starts.at(first as usize)).collect();
-    Ok(Plan { slots, vector_starts, vector_offsets, name_starts, canonical })
+    Ok(Plan { symbols, slots, vector_starts, vector_offsets, name_starts, canonical })
 }
 
 /// The slot count lld gives `count` symbols: the power of two above
@@ -240,51 +258,54 @@ fn prefix_sums(par: &Par, len: usize, size: impl Fn(usize) -> u64 + Sync) -> Res
     Ok(starts)
 }
 
-/// Serialize the slot table into `table` and the constant pool into `pool`,
-/// both exactly sized by the plan, overwriting every byte.
-pub fn write(par: &Par, plan: &Plan, symbols: &[(&[u8], CuVector)], table: &mut [u8], pool: &mut [u8]) {
-    let Plan { slots, vector_starts, vector_offsets, name_starts, canonical } = plan;
-    let vector_total = vector_starts.total();
-    par.chunks_mut(table, 8 * CHUNK).zip(par.chunks(slots, CHUNK)).for_each(|(out, slots)| {
-        for (entry, &slot) in out.as_chunks_mut::<8>().0.iter_mut().zip(slots) {
-            if let Some(i) = (slot as usize).checked_sub(1) {
-                Le::put_at::<u32>(entry, 0, name_starts.at(i).in_pool(vector_total));
-                entry[4..].copy_from_slice(&vector_offsets[i].0.to_le_bytes());
-            } else {
-                *entry = [0; 8];
+impl Plan<'_> {
+    /// Serialize the slot table into `table` and the constant pool into `pool`,
+    /// both exactly sized by the plan, overwriting every byte.
+    pub fn write(&self, par: &Par, table: &mut [u8], pool: &mut [u8]) {
+        let Self { symbols, slots, vector_starts, vector_offsets, name_starts, canonical } = self;
+        let symbols = symbols.as_slice();
+        let vector_total = vector_starts.total();
+        par.chunks_mut(table, 8 * CHUNK).zip(par.chunks(slots, CHUNK)).for_each(|(out, slots)| {
+            for (entry, &slot) in out.as_chunks_mut::<8>().0.iter_mut().zip(slots) {
+                if let Some(i) = (slot as usize).checked_sub(1) {
+                    Le::put_at::<u32>(entry, 0, name_starts.at(i).in_pool(vector_total));
+                    entry[4..].copy_from_slice(&vector_offsets[i].0.to_le_bytes());
+                } else {
+                    *entry = [0; 8];
+                }
             }
-        }
-    });
-    let (vectors, names) = pool.split_at_mut(vector_total.0 as usize);
-    par.join(
-        |par| {
-            par.into_iter(ranges(symbols.len(), |i| vector_starts.at(i).0, vectors)).for_each(|(range, mut out)| {
-                for i in range {
-                    if canonical[i] as usize != i {
-                        continue;
+        });
+        let (vectors, names) = pool.split_at_mut(vector_total.0 as usize);
+        par.join(
+            |par| {
+                par.into_iter(ranges(symbols.len(), |i| vector_starts.at(i).0, vectors)).for_each(|(range, mut out)| {
+                    for i in range {
+                        if canonical[i] as usize != i {
+                            continue;
+                        }
+                        let values = symbols[i].1.as_slice();
+                        let (entry, rest) = out.split_at_mut(4 * (values.len() + 1));
+                        Le::put_at(entry, 0, values.len() as u32);
+                        for (field, value) in entry[4..].as_chunks_mut::<4>().0.iter_mut().zip(values) {
+                            field.copy_from_slice(&value.to_le_bytes());
+                        }
+                        out = rest;
                     }
-                    let values = symbols[i].1.as_slice();
-                    let (entry, rest) = out.split_at_mut(4 * (values.len() + 1));
-                    Le::put_at(entry, 0, values.len() as u32);
-                    for (field, value) in entry[4..].as_chunks_mut::<4>().0.iter_mut().zip(values) {
-                        field.copy_from_slice(&value.to_le_bytes());
+                })
+            },
+            |par| {
+                par.into_iter(ranges(symbols.len(), |i| name_starts.at(i).0, names)).for_each(|(range, mut out)| {
+                    for i in range {
+                        let name = symbols[i].0;
+                        let (entry, rest) = out.split_at_mut(name.len() + 1);
+                        entry[..name.len()].copy_from_slice(name);
+                        entry[name.len()] = 0;
+                        out = rest;
                     }
-                    out = rest;
-                }
-            })
-        },
-        |par| {
-            par.into_iter(ranges(symbols.len(), |i| name_starts.at(i).0, names)).for_each(|(range, mut out)| {
-                for i in range {
-                    let name = symbols[i].0;
-                    let (entry, rest) = out.split_at_mut(name.len() + 1);
-                    entry[..name.len()].copy_from_slice(name);
-                    entry[name.len()] = 0;
-                    out = rest;
-                }
-            })
-        },
-    );
+                })
+            },
+        );
+    }
 }
 
 /// Split `area` into the byte ranges owned by consecutive symbol chunks.

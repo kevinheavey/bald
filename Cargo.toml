@@ -876,7 +876,7 @@ bald-output-gdb-nested = { path = "crates/bald-output-gdb-nested", version = "2.
 bald-output-gdb-pub-reuse = { path = "crates/bald-output-gdb-pub-reuse", version = "5.0.0" }
 bald-output-gdb-reuse = { path = "crates/bald-output-gdb-reuse", version = "1.0.0" }
 bald-output-gdb-rust = { path = "crates/bald-output-gdb-rust", version = "2.0.0" }
-bald-output-gdb-symbols = { path = "crates/bald-output-gdb-symbols", version = "2.0.1" }
+bald-output-gdb-symbols = { path = "crates/bald-output-gdb-symbols", version = "3.0.0" }
 bald-output-gdb-units = { path = "crates/bald-output-gdb-units", version = "5.0.0" }
 bald-output-header-layout = { path = "crates/bald-output-header-layout", version = "1.0.0" }
 bald-output-image-edits = { path = "crates/bald-output-image-edits", version = "1.0.0" }

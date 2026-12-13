@@ -1,6 +1,6 @@
 //! Time public symbol planning, with input construction outside the timer.
 use bald_output_gdb_cu_vector::CuVector;
-use bald_output_gdb_symbols::table::{plan, write};
+use bald_output_gdb_symbols::table::plan;
 use std::hint::black_box;
 use std::time::Instant;
 
@@ -13,7 +13,7 @@ fn main() {
     let shape = fields[2];
     let iterations = args[2].parse::<usize>().unwrap();
     let names: Vec<_> = (0..count).map(|i| format!("symbol_{i:08}")).collect();
-    let mut symbols: Vec<_> = names
+    let symbols: Vec<_> = names
         .iter()
         .enumerate()
         .map(|(i, name)| {
@@ -32,17 +32,18 @@ fn main() {
         .collect();
     let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
     bald_test_support_par::install(&pool, |par| {
-        let p = plan(par, &mut symbols).unwrap();
+        let p = plan(par, symbols).unwrap();
         let mut table = vec![0; p.table_size() * 8];
         let mut bytes = vec![0; p.pool_size()];
-        write(par, &p, &symbols, &mut table, &mut bytes);
+        p.write(par, &mut table, &mut bytes);
+        let mut symbols = p.into_symbols();
         let fingerprint = table.iter().chain(&bytes).fold(0u64, |h, &v| h.wrapping_mul(31).wrapping_add(u64::from(v)));
         for _ in 0..3 {
-            black_box(plan(par, black_box(&mut symbols)).unwrap());
+            symbols = black_box(plan(par, black_box(symbols)).unwrap()).into_symbols();
         }
         let start = Instant::now();
         for _ in 0..iterations {
-            black_box(plan(par, black_box(&mut symbols)).unwrap());
+            symbols = black_box(plan(par, black_box(symbols)).unwrap()).into_symbols();
         }
         println!("case={case} iterations={iterations} fingerprint={fingerprint} ns={}", start.elapsed().as_nanos());
     });

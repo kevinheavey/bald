@@ -1,7 +1,7 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_output_gdb_cu_vector::CuVector;
 use bald_output_gdb_hash::symbol_hash;
-use bald_output_gdb_symbols::table::{plan, table_size, write};
+use bald_output_gdb_symbols::table::{plan, table_size};
 use std::collections::BTreeMap;
 
 fn check(count: usize, shape: usize) {
@@ -61,7 +61,7 @@ fn check(count: usize, shape: usize) {
     for threads in [1, 4] {
         let executor = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
         bald_test_support_par::install(&executor, |par| {
-            let mut symbols: Vec<_> = names
+            let symbols: Vec<_> = names
                 .iter()
                 .zip(&vectors)
                 .map(|(name, values)| {
@@ -72,12 +72,15 @@ fn check(count: usize, shape: usize) {
                     (name.as_bytes(), v)
                 })
                 .collect();
-            let p = plan(par, &mut symbols).unwrap();
+            let storage = symbols.as_ptr();
+            let p = plan(par, symbols).unwrap();
             let mut actual_table = vec![0xab; p.table_size() * 8];
             let mut actual_pool = vec![0xab; p.pool_size()];
-            write(par, &p, &symbols, &mut actual_table, &mut actual_pool);
+            p.write(par, &mut actual_table, &mut actual_pool);
             assert_eq!(actual_table, table, "count={count} shape={shape} threads={threads}");
             assert_eq!(actual_pool, pool);
+            let symbols = p.into_symbols();
+            assert_eq!(storage, symbols.as_ptr());
             for ((_, values), expected) in symbols.iter().zip(&deduped) {
                 assert_eq!(values.as_slice(), expected);
             }
