@@ -98,7 +98,12 @@ fn target(bytes: &[u8], pc: u64) -> Result<u64, Error> {
     pc.checked_add_signed(i64::from(((word << 1) as i32) >> 1)).ok_or("PREL31 overflow".into())
 }
 
-pub(super) fn check(inputs: &[Elf<'_>], image: &mut Elf<'_>, places: &Places) -> Result<Vec<bool>, Error> {
+pub(super) fn check(
+    inputs: &[Elf<'_>],
+    image: &mut Elf<'_>,
+    places: &Places,
+    reserved: bool,
+) -> Result<Vec<bool>, Error> {
     let mut states = Vec::new();
     let mut begin = None;
     let mut text_end = 0;
@@ -113,7 +118,13 @@ pub(super) fn check(inputs: &[Elf<'_>], image: &mut Elf<'_>, places: &Places) ->
             source_index(obj, text)?;
             let address = places.get(&(file, text)).ok_or("missing ARM placement")?.address;
             begin = Some(address);
-            text_end = address + obj.sections[text].size;
+            let bytes = obj.sections[text].size;
+            let extent = if reserved {
+                bald_validate_placement::ordinary::reserved_size(bytes).map_err(crate::placement)?
+            } else {
+                bytes
+            };
+            text_end = address + extent;
         } else if attributes(obj)? || obj.sections.iter().any(|s| s.kind == elf::SHT_ARM_EXIDX) {
             return Err(Unsupported("expected assembly prefix without unwind tables".into()));
         }
@@ -135,9 +146,6 @@ pub(super) fn check(inputs: &[Elf<'_>], image: &mut Elf<'_>, places: &Places) ->
     let start = target(&index.data[..8], index.addr)?;
     if (start != begin && start != code.addr) || target(&index.data[8..], index.addr + 8)? != text_end {
         return Err("wrong ARM index bounds".into());
-    }
-    if image.segments.iter().any(|p| p.kind == elf::PT_NULL) {
-        return Err("unexpected ARM PT_NULL".into());
     }
     let p = only(image.segments.iter_mut().filter(|p| p.kind == elf::PT_ARM_EXIDX), "expected one PT_ARM_EXIDX")?;
     if (p.flags, p.align, p.filesz, p.memsz, p.vaddr, p.offset) != (4, 4, 16, 16, index.addr, index.offset) {

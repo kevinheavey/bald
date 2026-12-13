@@ -43,6 +43,13 @@ and PT_ARM_EXIDX separately from the reported ordinary field count.
 General EHABI merging, personalities and exception handling are outside
 this profile.
 
+## Incremental images
+
+Use `--reserved` after the optional `--arm` for layouts with text slots
+and four trailing unused program headers. The validator checks slot size,
+fill bytes, zeroed headers and the ARM index bound at the end of the last
+reservation. Moved sections and archives are outside this profile.
+
 ## Cross-toolchain controls
 
 The ignored i386 test needs Clang and GCC with i386 support, `ld.lld`, a Bald
@@ -54,6 +61,12 @@ The ARM test uses Clang with ARMv7 support and `qemu-arm` to execute all
 eight combinations of ARM and Thumb code for the entry, bridge and C body,
 linked separately with Bald and LLD. Each image must reject changed state,
 callback, immediate, index and attribute bytes.
+
+The edit test uses both emulators on an executable tmpfs. Set `TMPDIR`
+accordingly. It changes a data initializer, repeats the same link, then
+changes the i386 call target or the ARM bridge instruction set. Check the
+reported paths independently of the bytes. On these fixtures the i386
+data edit patches in place and the ARM data edit falls back to a full link.
 
 ```sh
 BALD_INTERNAL_TEST_GC_LINKER="$ld" cargo test --release -p bald-validate-elf32 -- --include-ignored

@@ -31,6 +31,7 @@ pub(super) fn check(
     places: &Places,
     globals: &Globals<'_>,
     states: Option<&[bool]>,
+    reserved: bool,
 ) -> Result<Report, Error> {
     let mut records = BTreeMap::<_, Vec<&elf::Rel32<Le>>>::new();
     for (file, obj) in inputs.iter().enumerate() {
@@ -42,6 +43,7 @@ pub(super) fn check(
             records.entry((file, s.info)).or_insert_with(Vec::new).extend(entries.iter());
         }
     }
+    let reservation = |gap: &[u8]| gap.iter().all(|&b| b == if states.is_some() { 0xd4 } else { 0xcc });
     let mut report = Report::default();
     let mut cursors = vec![0; image.sections.len()];
     for (&id @ (file, index), loc) in places {
@@ -58,7 +60,9 @@ pub(super) fn check(
         let start = (loc.address - dest.addr) as usize;
         let end = start + source.data.len();
         let gap = &dest.data[cursors[loc.output]..start];
-        let padding = if source.flags == 6 {
+        let padding = if source.flags == 6 && reserved {
+            reservation(gap)
+        } else if source.flags == 6 {
             if states.is_some() { gap.is_empty() } else { ordinary::code_alignment_padding(gap) }
         } else {
             gap.iter().all(|&b| b == 0)
@@ -108,6 +112,13 @@ pub(super) fn check(
             cursor = at + 4;
         }
         unchanged(&source.data[cursor..], &bytes[cursor..])?;
+    }
+    if reserved {
+        let (idx, text) =
+            image.sections.iter().enumerate().find(|(_, s)| s.name == b".text").ok_or("missing ELF32 text")?;
+        if !reservation(&text.data[cursors[idx]..]) {
+            return Err("invalid ELF32 final text reservation".into());
+        }
     }
     if !records.is_empty() {
         return Err(Unsupported("unconsumed ELF32 REL table".into()));

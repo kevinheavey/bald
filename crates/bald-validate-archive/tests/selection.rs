@@ -436,3 +436,17 @@ unique: .zero 8
     assert_eq!(select(&[&entry, &lib]).unwrap(), [&entry[..]]);
     assert_eq!(select(&[&entry, &demand, &lib]).unwrap(), [&entry[..], &demand, &provider]);
 }
+
+#[test]
+fn backward_pull_stays_with_its_requester_after_an_independent_member() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let entry = object(dir, "entry.o", ".globl _start\n_start: .quad b,c\n");
+    let a = object(dir, "a.o", ".globl a\na: .byte 1\n");
+    let b = object(dir, "b.o", ".globl b\nb: .byte 2\n");
+    let c = object(dir, "c.o", ".globl c\nc: .quad a\n");
+    let lib = archive(dir, "batch.a", &["a.o", "b.o", "c.o"]);
+    let inputs = [file(&entry), file(&lib)];
+    assert_eq!(select_with(Mode::BaldLld, &inputs, None).unwrap(), [&entry[..], &b, &a, &c]);
+    assert_eq!(select_with(Mode::BaldGnu, &inputs, None).unwrap(), [&entry[..], &b, &c, &a]);
+}

@@ -52,12 +52,12 @@ def build(args, cc, source):
     return work, root / "capture", env
 
 
-def exercise(work):
-    exe = work / "ninja"
+def exercise(work, name="ninja"):
+    exe = work / name
     version = subprocess.check_output([exe, "--version"], cwd=work, timeout=10)
     require(version.strip() == b"1.12.1", f"wrong version {version!r}")
     subprocess.run([exe, "-n", "ninja"], cwd=work, timeout=10, check=True)
-    demo = work / "demo"
+    demo = work / f"demo-{name}"
     demo.mkdir()
     (demo / "build.ninja").write_text(
         "rule copy\n  command = cp $in $out\nbuild mid: copy src\nbuild result: copy mid\ndefault result\n")
@@ -109,11 +109,23 @@ def mutate(work, name, data):
         return "unrelocated byte"
     # Change the exact selected archive member in place without touching
     # the archive index, the set of imported names or member lengths.
-    obj = bytearray((work / "build/lexer.o").read_bytes())
-    require(data.count(obj) == 1, "expected a unique lexer.o member")
+    member = "gtest-all.o" if name == "rtti" else "build/lexer.o"
+    obj = bytearray((work / member).read_bytes())
+    require(data.count(obj) == 1, f"expected a unique {member} member")
     at = data.index(obj)
     elf = Elf(obj)
-    if name == "switch":
+    if name == "rtti":
+        # Swap two packed exception type pointers, preserving alignment,
+        # all declarations, and the set of references.
+        rela = section(elf, ".rela.data")
+        symbols = elf.symbols(section(elf, ".symtab"))
+        rows = elf.relocations(rela)[:2]
+        require([(at, kind, add) for at, kind, _, add in rows] == [(0, 1, 0), (8, 1, 0)]
+                and all(symbols[i]["name"].startswith("_ZTI") for _, _, i, _ in rows), "expected indirect RTTI array")
+        for i, (_, _, symbol, _) in enumerate(reversed(rows)):
+            struct.pack_into("<I", obj, rela["offset"] + i * 24 + 12, symbol)
+        reason = "relocation type 1 at"
+    elif name == "switch":
         swap_rows(elf, obj)
         reason = "relocation type 2 at"
     else:
@@ -134,7 +146,7 @@ def reject(validator, work, capture, name):
         record = json.loads((capture / "manifest.json").read_bytes())
         entry, key = record, "output_sha256"
         if name != "version":
-            filename = "ninja.o" if name == "code" else "libninja.a"
+            filename = {"code": "ninja.o", "rtti": "libgtest.a"}.get(name, "libninja.a")
             entry, = (f for f in record["files"] if f["sha256"] and Path(f["path"]).name == filename)
             key = "sha256"
         data = bytearray((capture / entry[key]).read_bytes())
@@ -240,13 +252,84 @@ def history(args, cc, work, env):
         previous = dest / digest
 
 
+def lld_link(args, work, env):
+    # Reuse the exact Clang objects. LLD places backward archive pulls
+    # differently and interleaves imported pointer writes with GOT slots.
+    root = work.parent
+    capture = root / "capture-lld"
+    (root / "shim/ld.lld").symlink_to("ld.bfd")
+    (root / "ld.lld").symlink_to(args.linker)
+    env = dict(env, DRIVER=str(root / "ld.lld"), DEST=str(capture))
+    subprocess.run(["clang++", "-B../shim/", "-fuse-ld=lld", "-Wl,--no-incremental,--no-fork",
+                    "-o", "ninja-lld", "build/ninja.o", "build/libninja.a"],
+                   cwd=work, env=env, check=True, timeout=120)
+    manifest = json.loads((capture / "manifest.json").read_bytes())
+    require(not manifest["unchecked"] and sha256_file(work / "ninja-lld") == manifest["output_sha256"],
+            "wrong ld.lld capture")
+    print("clang++ ld.lld", replay(args.validator, capture), flush=True)
+    exercise(work, "ninja-lld")
+    for name in ("code", "switch", "string"):
+        reject(args.validator, work, capture, name)
+
+
+def google_test(args, work, env):
+    # Use Ninja's upstream Linux ninja_test target, with the same hidden
+    # symbols and disabled RTTI as its library. Leave exceptions enabled.
+    data = args.gtest.read_bytes()
+    require(hashlib.sha256(data).hexdigest() == "2f54382b5d13d6cd0be2afc524f1e510d37f8ba78c2d439c5bea64ef37e30d01",
+            "wrong GoogleTest 1.16.0 source archive")
+    root = work.parent / "gtest"
+    root.mkdir()
+    with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+        archive.extractall(root, filter="data")
+    lib = root / "googletest-1.16.0/googletest"
+    listing = (work / "CMakeLists.txt").read_text().split("add_executable(ninja_test", 1)[1].split(")", 1)[0]
+    sources = re.findall(r"^    (src/[a-z_]+\.cc)$", listing, re.M)
+    require(len(sources) == 20, "unexpected Ninja test sources")
+    env = dict(env, DEST=str(root / "capture"))
+
+    def compile_object(path):
+        obj = root / (path.stem + ".o")
+        subprocess.run(["clang++", "-std=c++17", "-I", lib / "include", "-I", lib, "-I.", "-O1",
+                        "-fno-rtti", "-fvisibility=hidden", "-DUSE_PPOLL", "-c", path, "-o", obj],
+                       cwd=work, env=env, check=True, timeout=120)
+        return obj
+
+    static = root / "libgtest.a"
+    subprocess.run(["ar", "crs", static, compile_object(lib / "src/gtest-all.cc")], check=True, timeout=30)
+    objects = [compile_object(Path(src)) for src in sources]
+    exe = root / "ninja_test"
+    subprocess.run(["clang++", *env["LDFLAGS"].split(), "-o", exe, *objects, "build/libninja.a", static, "-pthread"],
+                   cwd=work, env=env, check=True, timeout=120)
+    capture = root / "capture"
+    manifest = json.loads((capture / "manifest.json").read_bytes())
+    require(not manifest["unchecked"] and sha256_file(exe) == manifest["output_sha256"], "wrong test capture")
+    print("ninja_test", replay(args.validator, capture), flush=True)
+    reject(args.validator, root, capture, "rtti")
+    # Omit the subprocess suite with its intentional signals and 1024+
+    # simultaneous child processes. Require the remaining suites to run.
+    with (root / "tests.log").open("xb") as log:
+        subprocess.run([exe, "--gtest_filter=-SubprocessTest.*", "--gtest_output=json:tests.json"],
+                       cwd=root, env=env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=120)
+    result = json.loads((root / "tests.json").read_bytes())
+    cases = [case for suite in result["testsuites"] for case in suite["testsuite"]]
+    require(len(cases) == 381 and not result["failures"] and all(case["result"] == "COMPLETED" for case in cases),
+            "incomplete Ninja tests")
+    print("ninja_test passed 381 tests (excluding SubprocessTest)", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("source", "snapshot", "linker", "validator", "ninja", "destination"):
         parser.add_argument(f"--{name}", type=Path, required=True)
     parser.add_argument("--compiler", choices=("g++", "clang++"), action="append")
     parser.add_argument("--edits", action="store_true", help="also check a leaf edit and an archive edit")
+    parser.add_argument("--lld", action="store_true", help="also link the cold Clang inputs via ld.lld")
+    parser.add_argument("--gtest", type=Path,
+                        help="also build ninja_test with clang++ and googletest_1.16.0.orig.tar.gz")
     args = parser.parse_args()
+    if (args.gtest or args.lld) and args.compiler and "clang++" not in args.compiler:
+        parser.error("--gtest and --lld need the clang++ profile")
     args.linker = args.linker.resolve(strict=True)
     args.snapshot = args.snapshot.resolve(strict=True)
     args.ninja = args.ninja.resolve(strict=True)
@@ -262,6 +345,10 @@ def main():
             reject(args.validator, work, capture, name)
         if cc == "g++":
             weak_version(args.validator, work, env)
+        if cc == "clang++" and args.lld:
+            lld_link(args, work, env)
+        if cc == "clang++" and args.gtest:
+            google_test(args, work, env)
         if args.edits:
             history(args, cc, work, env)
 

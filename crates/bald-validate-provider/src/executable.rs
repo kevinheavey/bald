@@ -30,6 +30,7 @@ impl<'a> Exports<'a> {
     ) -> Result<Self, ReadError> {
         let explicit: BTreeSet<_> = requested.collect();
         let mut providers = BTreeMap::<_, Vec<_>>::new();
+        let mut weak_objects = BTreeMap::new();
         for (i, library) in libraries.enumerate() {
             // A retained DSO's import also causes a matching executable
             // definition to be exported, even for an indirect supplier.
@@ -39,6 +40,11 @@ impl<'a> Exports<'a> {
             for e in library.exports() {
                 if e.default {
                     providers.entry(e.symbol.name).or_default().push(i);
+                    if (e.symbol.kind, e.symbol.bind, e.symbol.vis)
+                        == (elf::STT_OBJECT, elf::STB_WEAK, elf::STV_DEFAULT)
+                    {
+                        weak_objects.insert(e.symbol.name, e.symbol.size);
+                    }
                 }
             }
         }
@@ -49,7 +55,15 @@ impl<'a> Exports<'a> {
             if symbol.vis == elf::STV_HIDDEN || !explicit && !providers.contains_key(name) {
                 continue;
             }
+            // Clang's C++ RTTI can shadow a default-version weak DSO
+            // object. Require one compatible provider. The regular object
+            // is published at its own mapped address, always unversioned.
+            let weak_object = !explicit
+                && (symbol.kind, symbol.bind) == (elf::STT_OBJECT, elf::STB_WEAK)
+                && providers[name].len() == 1
+                && weak_objects.get(name) == Some(&symbol.size);
             if !(symbol.kind == elf::STT_FUNC
+                || weak_object
                 || soname.is_some() && matches!(symbol.kind, elf::STT_OBJECT | elf::STT_GNU_IFUNC | elf::STT_TLS))
                 || !matches!(symbol.bind, elf::STB_GLOBAL | elf::STB_WEAK)
                 || symbol.vis != elf::STV_DEFAULT

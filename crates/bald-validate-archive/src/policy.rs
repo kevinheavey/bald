@@ -211,13 +211,13 @@ impl<'a> Selection<'a> {
         Ok(())
     }
 
-    // Bald places newly pulled lazy members in archive occurrence order
-    // at the argument that made them eligible. A direct object or whole
-    // member precedes the lazy members pulled by its references.
+    // Each admitted member starts its own placement batch. Include
+    // earlier lazy members pulled by this member, in archive occurrence
+    // order, without moving them across a previous independent demand.
+    // A direct object or whole-archive member always precedes its pulls.
     fn lld(&mut self, operands: &[Operand], objects: &[Object<'a>], entry: Option<Name<'a>>) -> Result<(), Error> {
         let mut providers = Providers::new();
         for op in operands {
-            let start = self.order.len();
             for i in op.objects.clone() {
                 let obj = &objects[i];
                 if op.lazy && !self.eligible(obj, Mode::BaldLld) {
@@ -225,16 +225,11 @@ impl<'a> Selection<'a> {
                         providers.entry(name).or_insert(i);
                     }
                 } else {
+                    let first = self.order.len() + usize::from(!op.lazy);
                     self.take(i, obj)?;
-                    let first = self.order.len();
                     self.demand(&obj.demands, &providers, objects)?;
-                    if !op.lazy {
-                        self.place_lazy(first, objects)?;
-                    }
+                    self.place_lazy(first, objects)?;
                 }
-            }
-            if op.lazy {
-                self.place_lazy(start, objects)?;
             }
         }
         // Unlike GNU, the LLD driver forces the entry after regular inputs.
