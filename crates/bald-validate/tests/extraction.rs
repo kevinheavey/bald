@@ -58,11 +58,11 @@ fn archive_extraction_follows_the_driver_even_when_the_argv_otherwise_matches() 
         check(driver, inputs, 0);
     };
     let competing = ["early.a", "start.o", "late.a"];
-    for (driver, other) in [("ld.bfd", "ld.lld"), ("ld.lld", "ld.bfd")] {
+    for driver in ["ld.bfd", "ld.lld"] {
         link(driver, &competing);
-        // Equal lengths, equal symbols, valid fields. Only the implementation
-        // distinguishes this image from the other driver's correct image.
-        check(other, &competing, 1);
+        // Exchange the two potential winners under the *same* driver. This
+        // preserves stack policy and leaves only the member bytes wrong.
+        check(driver, &["late.a", "start.o", "early.a"], 1);
         for operands in [
             &["early.a", "start.o"][..],
             &["start.o", "--start-group", "tail.a", "chain.a", "--end-group"],

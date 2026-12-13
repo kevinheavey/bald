@@ -208,7 +208,7 @@ def verify(binary, work, count, reverse, compiled=False, history=False, validato
                 and re.search("duplicate|multiple definition", result.stderr, flags=re.I), result.stderr)
 
 
-def verify_got_fallback(binary, work):
+def verify_got_fallback(binary, work, validator=None):
     inputs(work, 1)
     assemble(work, "c0", ".text\n.globl c0\nc0: mov target@GOTPCREL(%rip),%rdx\ncall *%rdx\nadd %eax,%eax\nret")
     provider(work, "left", "weak", 3, 0)
@@ -216,8 +216,12 @@ def verify_got_fallback(binary, work):
     objects = ["entry.o", "left.o", "right.o", "c0.o"]
     args, env = incremental(binary, work, objects)
     subprocess.run(args, cwd=work, env=env, capture_output=True, check=True)
+    if validator:
+        validate(work, validator, objects, None)
     provider(work, "right", "globl", 7, 128)
     log = subprocess.run(args, cwd=work, env=env, capture_output=True, text=True, check=True).stderr
+    if validator:
+        validate(work, validator, objects, None)
     require("a reference to the promoted function needs another relocation form" in log
             and not re.search(r"bald: (replace|patch)-link:", log), log)
     subprocess.run(["ld.bfd", "-static", "-e", "_start", "-o", "oracle", *objects], cwd=work, check=True)
@@ -305,7 +309,7 @@ if __name__ == "__main__":
     if validator:
         print("Validator checked 37 ordinary images and rejected 14 stale pointers.")
     with tempfile.TemporaryDirectory(dir=args.work_dir) as work:
-        verify_got_fallback(binary, Path(work))
+        verify_got_fallback(binary, Path(work), validator)
     print("Checked the GOT fallback, 37 images, including 30 incremental edits, and seven duplicate-definition refusals.")
     if args.benchmark_against:
         with tempfile.TemporaryDirectory(dir=args.work_dir) as work:

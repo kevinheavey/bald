@@ -15,10 +15,20 @@ fn end(start: u64, len: u64) -> Result<u64, Error> {
 }
 
 pub fn check(elf: &Elf<'_>, text: Option<u64>, data: Option<u64>, replaced: Option<&[u8]>) -> Result<(), Error> {
+    check_static(elf, text, data, replaced, replaced.is_some())
+}
+
+pub fn check_static(
+    elf: &Elf<'_>,
+    text: Option<u64>,
+    data: Option<u64>,
+    replaced: Option<&[u8]>,
+    frame_header: bool,
+) -> Result<(), Error> {
     if elf.kind != 2 {
         return Err(Contradiction("expected ET_EXEC".into()));
     }
-    check_loads(elf, text, data, replaced)
+    check_loads(elf, text, data, replaced, false, frame_header)
 }
 
 /// Check the mapping part of the PIE profile. The dynamic checker must
@@ -27,10 +37,25 @@ pub fn check_pie(elf: &Elf<'_>) -> Result<(), Error> {
     if elf.kind != 3 {
         return Err(Contradiction("expected ET_DYN".into()));
     }
-    check_loads(elf, None, None, None)
+    check_loads(elf, None, None, None, false, false)
 }
 
-fn check_loads(elf: &Elf<'_>, text: Option<u64>, data: Option<u64>, replaced: Option<&[u8]>) -> Result<(), Error> {
+/// A shared library has no executable entry in this profile.
+pub fn check_shared(elf: &Elf<'_>) -> Result<(), Error> {
+    if elf.kind != 3 || elf.entry != 0 {
+        return Err(Contradiction("expected shared ET_DYN with no entry".into()));
+    }
+    check_loads(elf, None, None, None, true, false)
+}
+
+fn check_loads(
+    elf: &Elf<'_>,
+    text: Option<u64>,
+    data: Option<u64>,
+    replaced: Option<&[u8]>,
+    shared: bool,
+    frame_header: bool,
+) -> Result<(), Error> {
     let pie = elf.kind == 3;
     if elf.sections.is_empty() {
         return Err(Unsupported("expected section headers".into()));
@@ -63,7 +88,7 @@ fn check_loads(elf: &Elf<'_>, text: Option<u64>, data: Option<u64>, replaced: Op
         match p.kind {
             0 => continue,
             GNU_STACK if p.filesz == 0 && p.memsz == 0 => continue,
-            0x6474_e550 if replaced.is_some() => {
+            0x6474_e550 if frame_header => {
                 let matches = elf
                     .sections
                     .iter()
@@ -131,9 +156,9 @@ fn check_loads(elf: &Elf<'_>, text: Option<u64>, data: Option<u64>, replaced: Op
                 [ro, rest @ ..] if ro.name == b".rodata" => rest,
                 _ => group,
             };
-            let frames = replaced.is_some()
+            let frames = frame_header
                 && matches!(unwind_sections, [h, f] if h.name == b".eh_frame_hdr" && f.name == b".eh_frame");
-            if replaced.is_some() && !frames && group.iter().any(|s| s.name == b".eh_frame_hdr") {
+            if frame_header && !frames && group.iter().any(|s| s.name == b".eh_frame_hdr") {
                 return Err(Unsupported("expected adjacent read-only unwind sections".into()));
             }
             check_contents(p, group, prefix, frames, pie, &mut relro)?;
@@ -143,7 +168,7 @@ fn check_loads(elf: &Elf<'_>, text: Option<u64>, data: Option<u64>, replaced: Op
     if relro.is_some() {
         return Err(Contradiction("unexpected PT_GNU_RELRO".into()));
     }
-    if unwind != replaced.is_some() {
+    if unwind != frame_header {
         return Err(Contradiction("missing unwind program header".into()));
     }
     if !spares.is_empty() && spares != [b".bald.text".as_slice(), b".bald.rodata", b".bald.data"] {
@@ -160,11 +185,13 @@ fn check_loads(elf: &Elf<'_>, text: Option<u64>, data: Option<u64>, replaced: Op
     if text.is_some_and(|addr| base(b".text") != Some(addr)) || data.is_some_and(|addr| base(b".data") != Some(addr)) {
         return Err(Contradiction("wrong requested section address".into()));
     }
-    if !sections.iter().any(|s| {
-        (s.name == b".text" || replaced.is_some() && s.name == b".bald.text")
-            && elf.entry >= s.addr
-            && elf.entry - s.addr < s.size
-    }) {
+    if !shared
+        && !sections.iter().any(|s| {
+            (s.name == b".text" || replaced.is_some() && s.name == b".bald.text")
+                && elf.entry >= s.addr
+                && elf.entry - s.addr < s.size
+        })
+    {
         return Err(Contradiction("entry outside .text".into()));
     }
     Ok(())
@@ -177,7 +204,9 @@ fn protected_prefix(
     sections: &[&Section<'_>],
     relro: &mut Option<&Segment>,
 ) -> Result<(usize, u64), Error> {
-    let protected = |s: &&Section<'_>| matches!(s.name, b".data.rel.ro" | b".dynamic");
+    let protected = |s: &&Section<'_>| {
+        matches!(s.name, b".preinit_array" | b".init_array" | b".fini_array" | b".data.rel.ro" | b".dynamic" | b".got")
+    };
     let count = sections.iter().take_while(|s| protected(s)).count();
     if sections[count..].iter().any(protected) {
         return Err(Contradiction("RELRO sections must precede writable data".into()));
@@ -220,9 +249,17 @@ fn check_contents(
     for (index, s) in sections.iter().enumerate() {
         let permissions = match s.name {
             b".text" => 5,
+            b".init" | b".fini" if !pie => 5,
             b".rodata" | b".eh_frame" | b".note.gnu.property" => 4,
-            b".hash" | b".gnu.hash" | b".dynsym" | b".dynstr" | b".rela.dyn" | b".relr.dyn" | b".interp" if pie => 4,
+            b".gnu.version" | b".gnu.version_d" | b".hash" | b".gnu.hash" | b".dynsym" | b".dynstr" | b".rela.dyn"
+            | b".relr.dyn" | b".interp"
+                if pie =>
+            {
+                4
+            }
             b".dynamic" if pie => 6,
+            b".preinit_array" | b".init_array" | b".fini_array" if !pie => 6,
+            b".got" | b".got.plt" if !pie && s.kind == 1 && s.flags == 3 => 6,
             b".data.rel.ro" if s.kind == 1 && s.flags == 3 => 6,
             b".eh_frame_hdr" if frames => 4,
             b".data" | b".bss" => 6,

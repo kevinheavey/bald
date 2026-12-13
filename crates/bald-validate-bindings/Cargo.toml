@@ -1,0 +1,18 @@
+[package]
+name = "bald-validate-bindings"
+version = "0.1.0"
+publish = false
+license.workspace = true
+repository.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bald-validate-got = { path = "../bald-validate-got" }
+bald-validate-groups = { path = "../bald-validate-groups" }
+bald-validate-startup = { path = "../bald-validate-startup" }
+bald-validate-placement = { path = "../bald-validate-placement" }
+bald-validate-elf = { path = "../bald-validate-elf" }

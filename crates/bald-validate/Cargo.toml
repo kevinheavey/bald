@@ -11,6 +11,13 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+bald-validate-capture = { path = "../bald-validate-capture" }
+bald-validate-dynsym = { path = "../bald-validate-dynsym" }
+bald-validate-relocatable = { path = "../bald-validate-relocatable" }
+bald-validate-got = { path = "../bald-validate-got" }
+bald-validate-groups = { path = "../bald-validate-groups" }
+bald-validate-startup = { path = "../bald-validate-startup" }
+bald-validate-bindings = { path = "../bald-validate-bindings" }
 bald-validate-invocation = { path = "../bald-validate-invocation" }
 bald-validate-pie = { path = "../bald-validate-pie" }
 bald-validate-placement = { path = "../bald-validate-placement" }

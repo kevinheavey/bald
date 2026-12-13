@@ -1,4 +1,16 @@
-use crate::{Error, Locations, gc::Discarded};
+//! Static symbol resolution and reachability from the selected input objects.
+#![forbid(unsafe_code)]
+pub mod gc;
+use bald_validate_placement::{Location, ordinary::family};
+use gc::Discarded;
+
+type Locations = BTreeMap<(usize, usize), Location>;
+#[derive(Debug, PartialEq, Eq)]
+pub enum Error {
+    Unsupported(String),
+    Contradiction(String),
+}
+
 use bald_validate_elf::{Elf, Symbol};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -21,7 +33,7 @@ fn select(previous: Option<Definition>, next: Definition) -> Option<Definition> 
 }
 
 #[derive(Default)]
-pub(super) struct Bindings<'a> {
+pub struct Bindings<'a> {
     defs: BTreeMap<&'a [u8], Definition>,
     required: BTreeSet<&'a [u8]>,
 }
@@ -45,13 +57,38 @@ fn local(s: &Symbol<'_>) -> bool {
 }
 
 impl<'a> Bindings<'a> {
-    pub(super) fn add(&mut self, file: usize, obj: &Elf<'a>) -> Result<(), Error> {
+    pub fn add(&mut self, file: usize, obj: &Elf<'a>, discarded: &Discarded) -> Result<(), Error> {
         for (row, &s) in obj.symbols.iter().enumerate().skip(1) {
             if s.bind == 0 && s.kind == 4 && s.section == 0xfff1 {
                 continue;
             } // STT_FILE
+            if obj.sections.get(s.section).is_some_and(|s| s.kind == 17) || discarded.contains(&(file, s.section)) {
+                continue;
+            }
+            if s.section == 0 && bald_validate_startup::is_boundary(s.name) {
+                continue;
+            }
             if s.bind > 2 || s.vis != 0 || s.kind > 3 || s.bind != 0 && (s.kind == 3 || s.name.is_empty()) {
                 return Err(Error::Unsupported(format!("symbol {row} metadata")));
+            }
+            // GNU ld -r emits section labels even on nonallocated metadata.
+            if (s.bind, s.kind, s.size, s.value) == (0, 3, 0, 0)
+                && s.name.is_empty()
+                && obj
+                    .sections
+                    .get(s.section)
+                    .is_some_and(|s| s.flags & 2 == 0 && matches!(s.name, b".note.GNU-stack" | b".comment"))
+                && !obj.relas.iter().any(|r| r.symbol == row)
+            {
+                continue;
+            }
+            if s.name == b"_GLOBAL_OFFSET_TABLE_" {
+                if (s.section, s.bind, s.kind, s.size, s.value) != (0, 1, 0, 0, 0)
+                    || !obj.relas.iter().any(|r| bald_validate_got::is_got(r.kind))
+                {
+                    return Err(Error::Unsupported("unexpected GOT symbol".into()));
+                }
+                continue;
             }
             if s.section == 0 {
                 if s.bind == 1 {
@@ -78,7 +115,7 @@ impl<'a> Bindings<'a> {
         Ok(())
     }
 
-    pub(super) fn complete(&self, gc: bool) -> Result<(), Error> {
+    pub fn complete(&self, gc: bool) -> Result<(), Error> {
         if !gc && let Some(&name) = self.required.iter().find(|name| !self.defs.contains_key(**name)) {
             return Err(Error::Contradiction(format!("unresolved strong name {:?}", label(name))));
         }
@@ -88,37 +125,31 @@ impl<'a> Bindings<'a> {
         Ok(())
     }
 
-    pub(super) fn root(&self) -> (usize, usize) {
+    pub fn root(&self) -> (usize, usize) {
         let d = self.defs[b"_start".as_slice()];
         (d.file, d.row)
     }
 
     // Reachability and field checks must use the same input symbol identity.
-    pub(super) fn target(&self, file: usize, row: usize, s: Symbol<'_>) -> Result<Option<(usize, usize)>, Error> {
+    pub fn target(&self, file: usize, row: usize, s: Symbol<'_>) -> Result<Option<(usize, usize)>, Error> {
         if s.bind == 0 {
             return Ok((row != 0).then_some((file, row)));
         }
         match self.defs.get(s.name) {
             Some(d) => Ok(Some((d.file, d.row))),
-            None if s.bind == 2 => Ok(None),
+            None if s.bind == 2 || bald_validate_startup::is_boundary(s.name) => Ok(None),
             None => Err(Error::Contradiction(format!("unresolved {:?}", label(s.name)))),
         }
     }
 
-    pub(super) fn address(
-        &self,
-        objects: &[Elf<'_>],
-        locations: &Locations,
-        file: usize,
-        row: usize,
-    ) -> Result<u64, Error> {
+    pub fn address(&self, objects: &[Elf<'_>], locations: &Locations, file: usize, row: usize) -> Result<u64, Error> {
         match self.target(file, row, objects[file].symbols[row])? {
             Some((owner, index)) => Ok(value(objects[owner].symbols[index], locations, owner)?.1),
             None => Ok(0),
         }
     }
 
-    pub(super) fn check_symbols(
+    pub fn check_symbols(
         &self,
         objects: &[Elf<'_>],
         locations: &Locations,
@@ -129,7 +160,7 @@ impl<'a> Bindings<'a> {
         let (file, row) = self.root();
         let sym = objects[file].symbols[row];
         let input = objects[file].sections[sym.section];
-        if crate::family(input.name) != Some(b".text") || sym.value >= input.size {
+        if family(input.name) != Some(b".text") || sym.value >= input.size {
             return Err(Error::Unsupported("entry outside input code".into()));
         }
         if out.entry != value(sym, locations, file)?.1 {
@@ -145,6 +176,12 @@ impl<'a> Bindings<'a> {
         let mut globals = BTreeMap::new();
         let mut locals = BTreeMap::new();
         for s in &out.symbols {
+            if bald_validate_startup::is_boundary(s.name) {
+                continue;
+            }
+            if local(s) && s.name == b"_GLOBAL_OFFSET_TABLE_" && out.kind == 2 {
+                continue; // Required and checked against .got.plt by the GOT table checker.
+            }
             if out.kind == 3
                 && local(s)
                 && s.name == b"_DYNAMIC"
@@ -189,7 +226,7 @@ impl<'a> Bindings<'a> {
         // Match repeated local names across files as a multiset.
         for (file, obj) in objects.iter().enumerate() {
             for &s in obj.symbols.iter().filter(|s| local(s)) {
-                if dead.contains(&(file, s.section)) {
+                if obj.sections.get(s.section).is_some_and(|s| s.kind == 17) || dead.contains(&(file, s.section)) {
                     continue;
                 }
                 let (section, address) = value(s, locations, file)?;

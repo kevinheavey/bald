@@ -32,6 +32,23 @@ or hexadecimal with a `0x` prefix. The library takes the same facts in
 
 Treat every other outcome, including a timeout, as a failed check.
 
+## Checking an actual linker command
+
+```sh
+# Run in the original working directory with unchanged files.
+target/debug/bald-validate --invocation ld.bfd --no-incremental --build-id=none -static -e _start -o app start.o -Lfirst -Lsecond -lprovider
+# The digest is the separately preserved SHA-256 of the snapshot manifest.
+target/debug/bald-validate --replay-capture moved "$pin"
+```
+
+The first command interprets the arguments without invoking the linker. The
+second reads [frozen inputs](../bald-validate-capture/README.md), including
+response files, missing earlier library candidates and external thin archive
+members. Replay reconstructs the invocation using only those recorded
+lookups. Both forms reject output options that were recorded only for
+inventory. The command profile expects an explicit `--no-incremental`
+and a disabled build ID.
+
 ## Contract
 
 Use little-endian ELF64 ET_REL inputs, static ET_EXEC output by default, ordinary
@@ -62,7 +79,13 @@ or prove it received the correct files.
 * Require a read-only-after-relocation prefix for `.data.rel.ro`, including
   page rounding and no ordinary writable data in the protected range.
 
-This profile excludes general code folding, instruction rewriting, TLS,
+* For static defined targets, check GOTPCREL, GOTPCRELX and REX_GOTPCRELX
+  at recognized instruction boundaries with addend −4. Check the original
+  instruction, its direct rewrite or indirect slot, exact effective target
+  and every unaffected byte. Account for all generated slots including
+  incremental spare capacity. Other rewrites are unsupported.
+
+This profile excludes general code folding, TLS,
 LTO, custom scripts, unlisted generated sections, dynamic imports and sectionless
 images. A pass does not certify arbitrary ELF metadata, loader behavior or
 execution. The binary reader uses the low-level ELF API of `object`. No
@@ -83,9 +106,15 @@ the resulting live set. Unstripped images must also omit discarded definitions.
 Ordinary inputs may use per-function and per-data suffixes such as
 `.text.stage0` and `.rodata.table`. Group surviving inputs by output family
 in object and section-table order, respecting individual alignments.
-Special ordering classes such as `.text.hot` are outside this rule. Use the stated roots. Extra roots from
-command options, special hooks, section groups and fragment-level GC are outside
-this profile. Input section identities use object occurrence and section
+Special ordering classes such as `.text.hot` remain out of scope.
+Before resolving symbols the checker selects the first COMDAT group per
+signature. It checks group membership, associated relocations, reachability
+of the entire winning group and supported link-order metadata.
+The supported startup roots include `.init`, `.fini`, winning hook
+definitions and preinit, init and fini arrays. Verify pointer order by
+priority and input order, generated bounds and stack declarations. The
+invocation profile also checks the driver's stack convention and explicit
+stack overrides. Fragment-level GC remains outside this profile. Input section identities use object occurrence and section
 index. A stripped image can establish only observable equivalence when two
 different inputs would produce the same bytes and addresses.
 
@@ -123,6 +152,32 @@ ranges, common records and instruction bytes. An unwind record describes
 code and never makes it live. The report counts these records separately.
 Compiler correctness and general exception handling are outside this check.
 
+## Shared library providers
+
+A captured `-shared` link requires a SONAME, explicit hash style, no
+entry and direct objects with ordinary, relocation-free code and data.
+Check every contributed byte, the dynamic symbol table, visibility,
+version aliases, the supported exact-name version script, and loader
+lookup through the requested GNU or SysV tables. The API
+`validate_library` returns the checked library for client tests.
+The claim covers dynamic exports. It excludes the static symbol table's
+naming convention for private aliases.
+
+## Relocatable and retained records
+
+```sh
+target/debug/bald-validate --relocatable combined.o a.o b.o
+target/debug/bald-validate app entry.o combined.o
+target/debug/bald-validate --emit-relocs retained entry.o combined.o
+```
+
+Check a partial link and its consumer separately. A later link can
+correctly implement an already wrong addend. Partial-link checking matches
+contributions, symbols and RELA sites across renumbering. The retained
+profile checks final relocation rows independently of the applied fields,
+including initial PCs in supported unwind records. It requires a full
+unstripped static image without GC.
+
 ## Regular archives
 
 Supply archive paths in their original positions. Use GNU mode
@@ -130,8 +185,13 @@ Supply archive paths in their original positions. Use GNU mode
 indexed archives. The validator checks index names and member offsets
 against the objects and derives extraction from unresolved strong names
 before GC. A demand in later-discarded code can still pull a member.
-Repeated archive occurrences are distinct. Groups, thin archives and
-Bald's fallback for otherwise unresolved backward references are unsupported.
+Repeated archive occurrences are distinct. The path-only mode does not
+infer a driver. Use `--invocation` for the GNU backward-demand extension
+or Bald's default lazy extraction order, scoped options, groups,
+whole archives and thin member snapshots. Ambiguous interleaved or
+reordered providers remain unsupported. The input-script reader handles
+a narrow set of input lists, groups, as-needed lists and x86-64 format
+declarations. It rejects unaccounted assignments.
 
 ## Incremental images
 
@@ -165,7 +225,9 @@ body. Without the required evidence the checker declines the link.
 ```sh
 cargo test --locked -p 'bald-validate*'
 python3 scripts/kani.py bald-validate
+python3 scripts/kani.py bald-validate-bindings
 python3 scripts/kani.py bald-validate-pie
+python3 scripts/kani.py bald-validate-dynsym
 ```
 
 The integration tests use GNU as and ld.bfd on x86-64 Linux. The GC unit
@@ -208,8 +270,8 @@ a separate `bald-elf` built from `8a8ff1c81f` with default features disabled.
 The driver checks the final broken image without executing it.
 
 The mixed caller driver validates 37 images and rejects 14 stale saved
-pointers after a move or a change of winner. The GOT fallback is a
-separate execution check. The `mixed` test validates eight stages of
+pointers after a move or a change of winner. The driver also validates the two GOT images spanning a full fallback. The generated driver runs nine histories with one and four workers.
+The `mixed` test validates eight stages of
 growth, shrinkage, removal, restoration and reuse.
 
 ## GNU publication checks

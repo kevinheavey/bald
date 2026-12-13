@@ -3,9 +3,35 @@ use crate::{Error, Input, Location, Locations};
 use bald_validate_elf::{Elf, Section};
 use std::collections::BTreeMap;
 
+// Canonical multi-byte x86 NOPs up to 10 bytes, with the largest first.
+const NOPS: [&[u8]; 11] = [
+    &[],
+    &[0x90],
+    &[0x66, 0x90],
+    &[0x0f, 0x1f, 0],
+    &[0x0f, 0x1f, 0x40, 0],
+    &[0x0f, 0x1f, 0x44, 0, 0],
+    &[0x66, 0x0f, 0x1f, 0x44, 0, 0],
+    &[0x0f, 0x1f, 0x80, 0, 0, 0, 0],
+    &[0x0f, 0x1f, 0x84, 0, 0, 0, 0, 0],
+    &[0x66, 0x0f, 0x1f, 0x84, 0, 0, 0, 0, 0],
+    &[0x66, 0x2e, 0x0f, 0x1f, 0x84, 0, 0, 0, 0, 0],
+];
+
+/// A caller-proved x86-64 alignment gap can be filled with INT3 or
+/// canonical NOPs. This does not establish the length of the gap.
+pub fn code_alignment_padding(gap: &[u8]) -> bool {
+    gap.iter().all(|&b| b == 0xcc) || gap.chunks(10).all(|c| c == NOPS[c.len()])
+}
+
 // A suffix changes the input identity, never its output permissions.
 // Reject special ordering classes before computing placement.
 pub fn family(name: &[u8]) -> Option<&'static [u8]> {
+    match name {
+        b".init" => return Some(b".init"),
+        b".fini" => return Some(b".fini"),
+        _ => {}
+    }
     for base in [b".text".as_slice(), b".rodata", b".data.rel.ro", b".data", b".bss"] {
         if name == base {
             return Some(base);
@@ -29,7 +55,10 @@ fn ordinary(section: &Section<'_>, gc: bool, name: &[u8]) -> bool {
     let flags = if gc { section.flags & !0x20_0000 } else { section.flags };
     matches!(
         (name, section.kind, flags),
-        (b".text", 1, 6) | (b".rodata", 1, 2) | (b".data" | b".data.rel.ro", 1, 3) | (b".bss", 8, 3)
+        (b".text" | b".init" | b".fini", 1, 6)
+            | (b".rodata", 1, 2 | 0x82)
+            | (b".data" | b".data.rel.ro", 1, 3)
+            | (b".bss", 8, 3)
     )
 }
 
@@ -56,7 +85,7 @@ impl Layout {
     pub fn add(&mut self, id: Input, s: &Section<'_>, dead: bool, gc: bool, reserved: bool) -> Result<(), Error> {
         let align = s.align.max(1);
         let name = family(s.name).unwrap_or_default();
-        if !ordinary(s, gc, name) || !align.is_power_of_two() {
+        if !ordinary(&Section { flags: s.flags & !0x200, ..*s }, gc, name) || !align.is_power_of_two() {
             return Err(Error::Unsupported(format!("input section {id:?} {:?}", String::from_utf8_lossy(s.name))));
         }
         if dead {
@@ -65,6 +94,11 @@ impl Layout {
         let end = self.sizes.entry(name).or_default();
         let start =
             end.checked_next_multiple_of(align).ok_or_else(|| Error::Unsupported("alignment overflow".into()))?;
+        // CRT fragments fall through into one another. Only support
+        // concatenation with no unverified executable padding between them.
+        if matches!(name, b".init" | b".fini") && start != *end {
+            return Err(Error::Unsupported("padding between startup code fragments".into()));
+        }
         let extent = if reserved && name == b".text" { reserved_size(s.size)? } else { s.size };
         *end = start.checked_add(extent).ok_or_else(|| Error::Unsupported("section extent overflow".into()))?;
         self.offsets.insert(id, (name, start));

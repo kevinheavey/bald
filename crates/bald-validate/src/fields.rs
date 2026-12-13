@@ -15,6 +15,7 @@ const PC64: u32 = 24;
 pub(super) fn width(kind: u32) -> Option<usize> {
     match kind {
         ABS64 | PC64 => Some(8),
+        kind if bald_validate_got::is_got(kind) => Some(4),
         PC32 | PLT32 | ABS32 | ABS32S => Some(4),
         _ => None,
     }
@@ -58,6 +59,7 @@ pub(crate) fn check(
     actual: &[u8],
     base: u64,
     relocs: &[Rela],
+    got: &mut bald_validate_got::Table<'_>,
     resolve: impl Fn(&Rela) -> Result<u64, Error>,
 ) -> Result<usize, Error> {
     if original.len() != actual.len() {
@@ -67,6 +69,16 @@ pub(crate) fn check(
     let mut checked = 0;
     for r in relocs {
         let Rela { offset, kind, symbol, addend, .. } = *r;
+        if bald_validate_got::is_got(kind) {
+            let insn = got.check(original, actual, base, r, resolve(r)?)?;
+            if insn.start < cursor || insn.end > original.len() || insn.is_empty() {
+                return Err(Error::Unsupported("overlapping or truncated GOT instruction".into()));
+            }
+            unchanged(original, actual, cursor..insn.start)?;
+            cursor = insn.end;
+            checked += 1;
+            continue;
+        }
         let Some(size) = width(kind) else {
             return Err(Error::Unsupported(format!("relocation type {kind} at {offset:#x}")));
         };
@@ -146,14 +158,16 @@ mod tests {
         for (kind, address) in [(ABS32, u32::MAX as u64), (ABS32S, u64::MAX)] {
             let field = [0xff; 4];
             let rows = [row(0, kind, 1, 0)];
-            assert!(check(&[0; 4], &field, 0, &rows, |_| Ok(address)).is_ok());
-            assert!(check(&[0; 4], &field, 0, &rows, |_| Ok(address ^ (u64::MAX << 32))).is_err());
+            assert!(check(&[0; 4], &field, 0, &rows, &mut Default::default(), |_| Ok(address)).is_ok());
+            assert!(
+                check(&[0; 4], &field, 0, &rows, &mut Default::default(), |_| Ok(address ^ (u64::MAX << 32))).is_err()
+            );
         }
         for kind in [PC32, PLT32] {
             for delta in [i64::from(i32::MIN) - 1, i64::from(i32::MIN), i64::from(i32::MAX), i64::from(i32::MAX) + 1] {
                 let rows = [row(0, kind, 1, -4)];
                 let bytes = (delta as i32).to_le_bytes();
-                let answer = check(&[0; 4], &bytes, 0, &rows, |_| Ok((delta + 4) as u64));
+                let answer = check(&[0; 4], &bytes, 0, &rows, &mut Default::default(), |_| Ok((delta + 4) as u64));
                 assert_eq!(answer.is_ok(), i32::try_from(delta).is_ok());
             }
         }
@@ -168,8 +182,9 @@ mod tests {
         actual[1..5].copy_from_slice(&(-5i32).to_le_bytes());
         actual[5..13].copy_from_slice(&0x2003u64.to_le_bytes());
         actual[14..22].copy_from_slice(&0xff1u64.to_le_bytes());
-        let test =
-            |image: &[u8], fields: &[Rela]| check(&original, image, 0x1000, fields, |r| Ok(r.symbol as u64 * 0x1000));
+        let test = |image: &[u8], fields: &[Rela]| {
+            check(&original, image, 0x1000, fields, &mut Default::default(), |r| Ok(r.symbol as u64 * 0x1000))
+        };
         assert!(matches!(test(&actual, &rows), Ok(3)));
         for i in 0..actual.len() {
             actual[i] ^= 1;

@@ -6,6 +6,7 @@
 
 mod options;
 mod response;
+mod script;
 mod search;
 
 use std::collections::BTreeMap;
@@ -42,8 +43,16 @@ pub struct Input {
     pub thin: Vec<Arc<[u8]>>,
     pub state: State,
     pub group: Option<usize>,
-    /// For -l, all higher-priority candidates in search order.
+    /// All higher-priority candidates in library or script search order.
     pub missing: Vec<PathBuf>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Script {
+    /// Keep the script's snapshot and the search that selected it.
+    pub file: Input,
+    /// Its expansion, including nested scripts, in Invocation::inputs.
+    pub inputs: std::ops::Range<usize>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,10 +68,13 @@ pub struct Invocation {
     pub directories: Vec<PathBuf>,
     /// One record per occurrence. Never deduplicate arguments by file name.
     pub inputs: Vec<Input>,
+    /// Input-only scripts, in first-visit order for each occurrence.
+    pub scripts: Vec<Script>,
     pub output: PathBuf,
     pub entry: Option<String>,
     pub gc_sections: bool,
     pub stripped: bool,
+    pub emit_relocs: bool,
     pub no_incremental: bool,
     pub build_id: bool,
     pub pie: bool,
@@ -70,6 +82,10 @@ pub struct Invocation {
     pub hash_style: Option<HashStyle>,
     pub relr: bool,
     pub execstack: Option<bool>,
+    pub eh_frame_hdr: bool,
+    pub interpreter: Option<String>,
+    pub soname: Option<String>,
+    pub version_script: Option<(PathBuf, Arc<[u8]>)>,
     /// Only populated by inventory_with. Always refuse an image verdict
     /// if any command option still needs an output-side check.
     pub unchecked: Vec<String>,
@@ -132,13 +148,17 @@ pub fn inventory_with(
     let (driver, args) = options::driver(argv)?;
     let mut responses = Vec::new();
     let expanded = response::expand(cwd, args, &mut responses, &mut files)?;
-    let flags = options::parse(&expanded)?;
+    let mut flags = options::parse(&expanded)?;
+    let version_script = if let Some(name) = flags.version_script {
+        let path = cwd.join(name);
+        let bytes = files.require(&path)?;
+        Some((path, bytes))
+    } else {
+        None
+    };
     let directories =
         flags.directories.iter().map(|dir| search::expand(cwd, driver, flags.sysroot, dir, true)).collect::<Vec<_>>();
-    let mut inputs = Vec::new();
-    for operand in flags.operands {
-        inputs.push(search::resolve(cwd, driver, flags.sysroot, &directories, operand, &mut files)?);
-    }
+    let (inputs, scripts) = script::discover(cwd, driver, &directories, &mut flags, &mut files)?;
     Ok(Invocation {
         cwd: cwd.into(),
         argv: argv.into(),
@@ -147,10 +167,12 @@ pub fn inventory_with(
         sysroot: flags.sysroot.map(PathBuf::from),
         directories,
         inputs,
+        scripts,
         output: cwd.join(flags.output.unwrap_or("a.out")),
         entry: flags.entry.map(String::from),
         gc_sections: flags.gc_sections,
         stripped: flags.stripped,
+        emit_relocs: flags.emit_relocs,
         no_incremental: flags.no_incremental,
         build_id: flags.build_id,
         pie: flags.pie,
@@ -158,6 +180,10 @@ pub fn inventory_with(
         hash_style: flags.hash_style,
         relr: flags.relr,
         execstack: flags.execstack,
+        eh_frame_hdr: flags.eh_frame_hdr,
+        interpreter: flags.interpreter.map(String::from),
+        soname: flags.soname.map(String::from),
+        version_script,
         unchecked: flags.unchecked,
         expanded,
     })

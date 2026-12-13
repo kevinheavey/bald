@@ -1,39 +1,51 @@
 //! Compute the least live set from inputs alone, before consulting the image.
-use crate::binding::Bindings;
-use crate::{Error, fields};
+use crate::{Bindings, Error};
 use bald_validate_elf::Elf;
 use std::collections::{BTreeMap, BTreeSet};
 
-pub(super) const RETAIN: u64 = 0x20_0000;
+pub const RETAIN: u64 = 0x20_0000;
 type Id = (usize, usize);
-pub(super) type Discarded = BTreeSet<Id>;
+pub type Discarded = BTreeSet<Id>;
 
-pub(super) fn discarded(objects: &[Elf<'_>], bindings: &Bindings<'_>) -> Result<Discarded, Error> {
+pub fn discarded(
+    objects: &[Elf<'_>],
+    bindings: &Bindings<'_>,
+    groups: &bald_validate_groups::Selection,
+    width: impl Fn(u32) -> Option<usize>,
+) -> Result<Discarded, Error> {
     let (file, row) = bindings.root();
     let mut pending = vec![(file, objects[file].symbols[row].section)];
+    for name in [b"_init", b"_fini"] {
+        if let Some(def) = bindings.defs.get(name.as_slice()) {
+            let symbol = objects[def.file].symbols[def.row];
+            pending.push((def.file, symbol.section));
+        }
+    }
     let mut dead = Discarded::new();
     let mut refs = BTreeMap::<Id, Vec<usize>>::new();
     for (file, obj) in objects.iter().enumerate() {
         for (idx, s) in obj.sections.iter().enumerate() {
             if s.flags & 2 != 0 {
                 dead.insert((file, idx));
-                if s.flags & RETAIN != 0 {
+                if (bald_validate_startup::is_array(s)
+                    || matches!(s.name, b".init" | b".fini")
+                    || s.flags & RETAIN != 0)
+                    && !groups.discarded.contains(&(file, idx))
+                {
                     pending.push((file, idx));
                 }
             }
         }
-        for sym in &obj.symbols {
-            if sym.bind != 0 && sym.section != 0 && matches!(sym.name, b"_init" | b"_fini") {
-                return Err(Error::Unsupported("special initialization or termination root".into()));
-            }
-        }
         for r in &obj.relas {
             let from = (file, r.section);
+            if groups.discarded.contains(&from) {
+                continue;
+            }
             let src = obj.sections[r.section];
             if matches!(src.name, b".eh_frame" | b".note.gnu.property") {
                 continue;
             }
-            let width = fields::width(r.kind).ok_or_else(|| Error::Unsupported(format!("GC edge type {}", r.kind)))?;
+            let width = width(r.kind).ok_or_else(|| Error::Unsupported(format!("GC edge type {}", r.kind)))?;
             if !dead.contains(&from) || src.kind == 8 || r.offset > src.size || src.size - r.offset < width as u64 {
                 return Err(Error::Unsupported(format!("input {file}: invalid GC edge in section {}", r.section)));
             }
@@ -44,9 +56,10 @@ pub(super) fn discarded(objects: &[Elf<'_>], bindings: &Bindings<'_>) -> Result<
     // Removing a reached section once also bounds visits through a cycle.
     // Resolve only live references. An undefined name in dead code is harmless.
     while let Some(id @ (file, _)) = pending.pop() {
-        if !dead.remove(&id) {
+        if groups.discarded.contains(&id) || !dead.remove(&id) {
             continue;
         }
+        pending.extend(groups.associated(id));
         for &index in refs.get(&id).into_iter().flatten() {
             let sym = objects[file].symbols[index];
             if let Some((owner, row)) = bindings.target(file, index, sym)? {
@@ -94,7 +107,7 @@ fn every_three_node_graph_matches_simple_paths() {
     obj.sections[1].flags = 6;
     obj.symbols[1] = Symbol { name: b"_start", bind: 1, kind: 2, section: 1, ..local };
     let mut bindings = Bindings::default();
-    bindings.add(0, &obj).unwrap();
+    bindings.add(0, &obj, &Discarded::new()).unwrap();
     for mask in 0..4096usize {
         let edge = |a: usize, b: usize| mask & (1 << ((a - 1) * 3 + b - 2)) != 0;
         obj.relas.clear();
@@ -103,7 +116,9 @@ fn every_three_node_graph_matches_simple_paths() {
                 obj.relas.push(Rela { section, symbol, offset: 8 * (symbol - 2) as u64, kind: 1, addend: 0 });
             }
         }
-        let dead = discarded(std::slice::from_ref(&obj), &bindings).unwrap();
+        let dead =
+            discarded(std::slice::from_ref(&obj), &bindings, &bald_validate_groups::Selection::default(), |_| Some(8))
+                .unwrap();
         for b in 2..=4 {
             let live = edge(1, b)
                 || (2..=4).any(|a| edge(1, a) && (edge(a, b) || (2..=4).any(|mid| edge(a, mid) && edge(mid, b))));

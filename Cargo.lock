@@ -22093,12 +22093,19 @@ name = "bald-validate"
 version = "0.1.0"
 dependencies = [
  "bald-validate-archive",
+ "bald-validate-bindings",
+ "bald-validate-capture",
+ "bald-validate-dynsym",
  "bald-validate-elf",
  "bald-validate-frames",
+ "bald-validate-got",
+ "bald-validate-groups",
  "bald-validate-invocation",
  "bald-validate-merge",
  "bald-validate-pie",
  "bald-validate-placement",
+ "bald-validate-relocatable",
+ "bald-validate-startup",
  "tempfile",
 ]
 
@@ -22108,6 +22115,28 @@ version = "0.1.0"
 dependencies = [
  "bald-validate-elf",
  "object",
+ "tempfile",
+]
+
+[[package]]
+name = "bald-validate-bindings"
+version = "0.1.0"
+dependencies = [
+ "bald-validate-elf",
+ "bald-validate-got",
+ "bald-validate-groups",
+ "bald-validate-placement",
+ "bald-validate-startup",
+]
+
+[[package]]
+name = "bald-validate-capture"
+version = "0.1.0"
+dependencies = [
+ "bald-validate-invocation",
+ "serde",
+ "serde_json",
+ "sha2",
  "tempfile",
 ]
 
@@ -22132,6 +22161,22 @@ name = "bald-validate-frames"
 version = "0.1.0"
 dependencies = [
  "bald-validate-elf",
+]
+
+[[package]]
+name = "bald-validate-got"
+version = "0.1.0"
+dependencies = [
+ "bald-validate-elf",
+]
+
+[[package]]
+name = "bald-validate-groups"
+version = "0.1.0"
+dependencies = [
+ "bald-validate-elf",
+ "object",
+ "tempfile",
 ]
 
 [[package]]
@@ -22163,6 +22208,24 @@ name = "bald-validate-placement"
 version = "0.1.0"
 dependencies = [
  "bald-validate-elf",
+]
+
+[[package]]
+name = "bald-validate-relocatable"
+version = "0.1.0"
+dependencies = [
+ "bald-validate-elf",
+ "bald-validate-frames",
+ "bald-validate-placement",
+]
+
+[[package]]
+name = "bald-validate-startup"
+version = "0.1.0"
+dependencies = [
+ "bald-validate-elf",
+ "bald-validate-invocation",
+ "object",
 ]
 
 [[package]]
