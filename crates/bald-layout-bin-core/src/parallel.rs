@@ -4,7 +4,7 @@ use bald_elf_types::SHT_NOBITS;
 use bald_input_storage::{LinkStorage, par_collect_ok};
 use bald_input_types::{FileId, FileRef, InputSectionId};
 use bald_layout_bin_chunks::SecClass;
-use bald_layout_bin_classify::{FileBin, PreClass, classify_file, pack_file};
+use bald_layout_bin_classify::{FileBin, Packing, PreClass, classify_file, pack_file};
 use bald_layout_bin_merge_dedup::{PreDedup, record_and_dedup};
 use bald_layout_bin_merge_scan::{scan_merge_sections_dispatch, scan_merge_sections_dispatch_pipelined};
 use bald_layout_bin_names::{incremental_pad_eligible, incremental_slot};
@@ -29,7 +29,6 @@ pub(super) fn bin<'link>(
     pre: Option<&PreClass<'link>>,
     prescanned_in: Option<MergePreparation<'_, 'link>>,
 ) -> Result<BinCore<'link>> {
-    let strip_debug = opts.debug;
     let execstack = opts.notes.execstack();
     let script = opts.script;
     let orphan_classes = script.map(|sc| bald_layout_script_flags::orphans::Classes::new(sc, files, discarded));
@@ -44,39 +43,30 @@ pub(super) fn bin<'link>(
     let mut priority_inputs = Vec::new();
     let mut link_order_inputs = Vec::new();
     let mut link_warnings = Vec::new();
+    let packing = Packing { storage, script, fragment: opts.fragment, deletions, incremental: opts.incremental };
     let mut file_bins: Vec<&'link mut FileBin<'link>> = match pre {
         Some(p) => par_collect_ok(
             par,
             par.iter(files).enumerate().map(|(fi, obj)| {
-                let pf = p.per_file[fi];
-                pack_file(
-                    storage,
-                    FileId::from_usize_unchecked(fi),
-                    obj,
-                    (script, opts.fragment),
-                    pf,
-                    discarded[fi].as_deref(),
-                    deletions,
-                    opts.incremental,
-                )
+                pack_file(&packing, FileId::from_usize_unchecked(fi), obj, p.per_file[fi], discarded[fi].as_deref())
             }),
         )?,
-        None => par_collect_ok(
-            par,
-            par.iter(files).enumerate().map(|(fi, obj)| {
-                classify_file(
-                    storage,
-                    FileId::from_usize_unchecked(fi),
-                    obj,
-                    discarded[fi].as_deref(),
-                    strip_debug,
-                    deletions,
-                    opts.incremental,
-                    (script, opts.fragment),
-                    opts.naming(),
-                )
-            }),
-        )?,
+        None => {
+            let naming = opts.naming();
+            par_collect_ok(
+                par,
+                par.iter(files).enumerate().map(|(fi, obj)| {
+                    classify_file(
+                        &packing,
+                        FileId::from_usize_unchecked(fi),
+                        obj,
+                        discarded[fi].as_deref(),
+                        opts.debug,
+                        naming,
+                    )
+                }),
+            )?
+        }
     };
     let stack_exec = execstack.unwrap_or_else(|| file_bins.iter().any(|fb| fb.stack_exec));
     let mut maximum_file_names = 0;

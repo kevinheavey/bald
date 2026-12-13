@@ -176,138 +176,159 @@ pub fn apply_section_ordering(
     bald_layout_bin_order::place_last(&wanted, files, deletions, &mut placements[..], &mut outsecs.secs, incremental);
     Ok(())
 }
-#[expect(clippy::too_many_arguments, reason = "symbol ordering keeps phase state and independent policies explicit")]
-pub fn apply_symbol_order(
-    diagnostics: &bald_args_diagnostics::Diagnostics,
-    files: &[FileRef],
-    dsos: &[bald_dynamic::SharedObject],
-    resolution: &Resolution,
-    relocatable: bool,
-    scripted: bool,
-    lld: bool,
-    plans: &mut [ScriptSecPlan],
-    symbol_order: &[Vec<u8>],
-    folded: &FxHashMap<InputSectionId, InputSectionId>,
-    warn_missing: bool,
-    deletions: &Deletions,
-    outsecs: &mut OutSecs,
-    placements: &mut [&mut [Placement]],
-    incremental: bool,
-) -> Result<()> {
-    if !symbol_order.is_empty() && !relocatable && (!scripted || !plans.is_empty()) {
-        let wanted = bald_symbol_order::collect(
-            diagnostics,
-            files,
-            resolution,
-            (lld, dsos, placements),
-            symbol_order,
-            folded,
-            warn_missing,
-        );
-        place_ranked(&wanted, plans, files, deletions, &mut placements[..], &mut outsecs.secs, incremental)?;
-        if lld && !scripted {
-            bald_layout_bin_order::place_arrays(&wanted, files, deletions, placements, &mut outsecs.secs, incremental);
-        }
-    }
-    Ok(())
+/// Symbol lists and call-graph profiles rank the same input sections.
+pub struct CodeOrder<'a, 'link> {
+    pub diagnostics: &'a bald_args_diagnostics::Diagnostics,
+    pub output_transaction: &'a bald_output_io::OutputTransaction,
+    pub files: &'a [FileRef<'link>],
+    pub dsos: &'a [bald_dynamic::SharedObject<'link>],
+    pub resolution: &'a Resolution<'link>,
+    pub relocatable: bool,
+    pub scripted: bool,
+    pub lld: bool,
+    pub folded: &'a FxHashMap<InputSectionId, InputSectionId>,
+    pub deletions: &'a Deletions,
+    pub incremental: bool,
+    pub symbol_order: &'a [Vec<u8>],
+    pub warn_missing: bool,
+    pub profile_sort: CallGraphProfileSort,
+    pub text_edges: &'a [NamedCallGraphEdge],
+    pub print_order: Option<&'a std::path::Path>,
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "call-graph ordering keeps phase state and independent policies explicit"
-)]
-pub fn apply_call_graph_order(
-    par: &bald_par::Par,
-    diagnostics: &bald_args_diagnostics::Diagnostics,
-    output_transaction: &bald_output_io::OutputTransaction,
-    files: &[FileRef],
-    resolution: &Resolution,
-    relocatable: bool,
-    scripted: bool,
-    plans: &mut [ScriptSecPlan],
-    profile_sort: CallGraphProfileSort,
-    text_edges: &[NamedCallGraphEdge],
-    folded: &FxHashMap<InputSectionId, InputSectionId>,
-    print_order: Option<&std::path::Path>,
-    mut prefix: Vec<InputSectionId>,
-    deletions: &Deletions,
-    outsecs: &mut OutSecs,
-    placements: &mut [&mut [Placement]],
-    incremental: bool,
-) -> Result<()> {
-    if relocatable || (scripted && plans.is_empty()) {
-        return Ok(());
+impl CodeOrder<'_, '_> {
+    pub fn symbols(&self, placements: &[&mut [Placement]]) -> Vec<InputSectionId> {
+        bald_symbol_order::collect(
+            self.diagnostics,
+            self.files,
+            self.resolution,
+            (self.lld, self.dsos, placements),
+            self.symbol_order,
+            self.folded,
+            self.warn_missing,
+        )
     }
-    let object_profiles = text_edges.is_empty();
-    let any_profile =
-        profile_sort.enabled() && object_profiles && files.iter().any(|f| f.section_features.has_cg_profile());
-    let profile_work = profile_sort.enabled() && (any_profile || !text_edges.is_empty());
-    if !profile_work && prefix.is_empty() {
-        return Ok(());
+
+    fn plans<'p>(&self, plans: &'p mut [ScriptSecPlan]) -> Option<&'p mut [ScriptSecPlan]> {
+        let plans = if self.lld { plans } else { &mut [] };
+        (!self.relocatable && (!self.scripted || !plans.is_empty())).then_some(plans)
     }
-    let prefix_len = prefix.len();
-    let prefix_set: FxHashSet<_> = if profile_work { prefix.iter().copied().collect() } else { FxHashSet::default() };
-    let mut order = Vec::new();
-    if profile_work {
-        let edges =
-            collect_call_graph(diagnostics, files, resolution, object_profiles, text_edges, folded, placements)?;
-        let covered = !prefix.is_empty()
-            && print_order.is_none()
-            && edges.iter().all(|edge| prefix_set.contains(&edge.from) && prefix_set.contains(&edge.to));
-        if !edges.is_empty() && !covered {
-            if edges.len() > u32::MAX as usize / 2 {
-                return Err(bald_error::unsupported("call graph has too many edges for u32 node IDs"));
+
+    pub fn apply_symbols(
+        &self,
+        plans: &mut [ScriptSecPlan],
+        outsecs: &mut OutSecs,
+        placements: &mut [&mut [Placement]],
+    ) -> Result<()> {
+        if !self.symbol_order.is_empty()
+            && let Some(plans) = self.plans(plans)
+        {
+            let Self { files, deletions, incremental, .. } = *self;
+            let wanted = self.symbols(placements);
+            place_ranked(&wanted, plans, files, deletions, placements, &mut outsecs.secs, incremental)?;
+            if self.lld && !self.scripted {
+                bald_layout_bin_order::place_arrays(
+                    &wanted,
+                    files,
+                    deletions,
+                    placements,
+                    &mut outsecs.secs,
+                    incremental,
+                );
             }
-            let mut index: FxHashMap<InputSectionId, cgsort::NodeId> = FxHashMap::default();
-            let mut nodes: Vec<InputSectionId> = Vec::new();
-            let mut sizes: Vec<u64> = Vec::new();
-            // Two nodes per edge at most, so the bound above keeps every index in u32.
-            let mut node_of =
-                |sec: InputSectionId, index: &mut FxHashMap<InputSectionId, cgsort::NodeId>| -> cgsort::NodeId {
-                    *index.entry(sec).or_insert_with(|| {
-                        let id = cgsort::NodeId::new(nodes.len() as u32);
-                        nodes.push(sec);
-                        let (size, _) = files[sec.file().index()].section_geometry(sec.section().index());
-                        sizes.push(size);
-                        id
-                    })
-                };
-            let mut graph: Vec<cgsort::Edge> = Vec::with_capacity(edges.len());
-            for edge in &edges {
-                let from = node_of(edge.from, &mut index);
-                let to = node_of(edge.to, &mut index);
-                graph.push(cgsort::Edge::new(from, to, edge.weight));
-            }
-            let node_order = match profile_sort {
-                CallGraphProfileSort::Cdsort => cgsort::cdsort::sort(&sizes, &graph),
-                CallGraphProfileSort::None | CallGraphProfileSort::Hfsort => cgsort::c3::sort(&sizes, &graph),
-            };
-            let graph_order: Vec<InputSectionId> = node_order.into_iter().map(|node| nodes[node.index()]).collect();
-            if let Some(path) = print_order {
-                write_symbol_order(par, path, output_transaction, &graph_order, files, resolution)?;
-            }
-            order = graph_order;
         }
+        Ok(())
     }
-    if !prefix.is_empty() {
-        prefix.reserve_exact(order.len());
-        prefix.extend(order.into_iter().filter(|section| !prefix_set.contains(section)));
-        order = prefix;
+
+    pub fn apply_call_graph(
+        &self,
+        par: &bald_par::Par,
+        plans: &mut [ScriptSecPlan],
+        mut prefix: Vec<InputSectionId>,
+        outsecs: &mut OutSecs,
+        placements: &mut [&mut [Placement]],
+    ) -> Result<()> {
+        let Some(plans) = self.plans(plans) else { return Ok(()) };
+        let Self { files, resolution, deletions, incremental, text_edges, profile_sort, .. } = *self;
+        let object_profiles = text_edges.is_empty();
+        let any_profile =
+            profile_sort.enabled() && object_profiles && files.iter().any(|f| f.section_features.has_cg_profile());
+        let profile_work = profile_sort.enabled() && (any_profile || !text_edges.is_empty());
+        if !profile_work && prefix.is_empty() {
+            return Ok(());
+        }
+        let prefix_len = prefix.len();
+        let prefix_set: FxHashSet<_> =
+            if profile_work { prefix.iter().copied().collect() } else { FxHashSet::default() };
+        let mut order = Vec::new();
+        if profile_work {
+            let edges = collect_call_graph(
+                self.diagnostics,
+                files,
+                resolution,
+                object_profiles,
+                text_edges,
+                self.folded,
+                placements,
+            )?;
+            let covered = !prefix.is_empty()
+                && self.print_order.is_none()
+                && edges.iter().all(|edge| prefix_set.contains(&edge.from) && prefix_set.contains(&edge.to));
+            if !edges.is_empty() && !covered {
+                if edges.len() > u32::MAX as usize / 2 {
+                    return Err(bald_error::unsupported("call graph has too many edges for u32 node IDs"));
+                }
+                let mut index: FxHashMap<InputSectionId, cgsort::NodeId> = FxHashMap::default();
+                let mut nodes: Vec<InputSectionId> = Vec::new();
+                let mut sizes: Vec<u64> = Vec::new();
+                // Two nodes per edge at most, so the bound above keeps every index in u32.
+                let mut node_of =
+                    |sec: InputSectionId, index: &mut FxHashMap<InputSectionId, cgsort::NodeId>| -> cgsort::NodeId {
+                        *index.entry(sec).or_insert_with(|| {
+                            let id = cgsort::NodeId::new(nodes.len() as u32);
+                            nodes.push(sec);
+                            let (size, _) = files[sec.file().index()].section_geometry(sec.section().index());
+                            sizes.push(size);
+                            id
+                        })
+                    };
+                let mut graph: Vec<cgsort::Edge> = Vec::with_capacity(edges.len());
+                for edge in &edges {
+                    let from = node_of(edge.from, &mut index);
+                    let to = node_of(edge.to, &mut index);
+                    graph.push(cgsort::Edge::new(from, to, edge.weight));
+                }
+                let node_order = match profile_sort {
+                    CallGraphProfileSort::Cdsort => cgsort::cdsort::sort(&sizes, &graph),
+                    CallGraphProfileSort::None | CallGraphProfileSort::Hfsort => cgsort::c3::sort(&sizes, &graph),
+                };
+                let graph_order: Vec<InputSectionId> = node_order.into_iter().map(|node| nodes[node.index()]).collect();
+                if let Some(path) = self.print_order {
+                    write_symbol_order(par, path, self.output_transaction, &graph_order, files, resolution)?;
+                }
+                order = graph_order;
+            }
+        }
+        if !prefix.is_empty() {
+            prefix.reserve_exact(order.len());
+            prefix.extend(order.into_iter().filter(|section| !prefix_set.contains(section)));
+            order = prefix;
+        }
+        if !order.is_empty() {
+            place_ranked(&order, plans, files, deletions, &mut placements[..], &mut outsecs.secs, incremental)?;
+        }
+        if prefix_len != 0 {
+            bald_layout_bin_order::place_arrays(
+                &order[..prefix_len],
+                files,
+                deletions,
+                placements,
+                &mut outsecs.secs,
+                incremental,
+            );
+        }
+        Ok(())
     }
-    if !order.is_empty() {
-        place_ranked(&order, plans, files, deletions, &mut placements[..], &mut outsecs.secs, incremental)?;
-    }
-    if prefix_len != 0 {
-        bald_layout_bin_order::place_arrays(
-            &order[..prefix_len],
-            files,
-            deletions,
-            placements,
-            &mut outsecs.secs,
-            incremental,
-        );
-    }
-    Ok(())
 }
 #[expect(clippy::too_many_arguments, reason = "section ordering keeps phase state and independent policies explicit")]
 pub fn apply_section_order(
@@ -426,26 +447,10 @@ pub fn apply_section_order(
         }
     }
 }
-#[expect(clippy::too_many_arguments, reason = "Independent layout phase inputs")]
-pub fn apply_link_order(
-    par: &bald_par::Par,
-    diagnostics: &bald_args_diagnostics::Diagnostics,
-    files: &[FileRef],
-    deletions: &Deletions,
-    ordered: (&[InputSectionId], &mut [ScriptSecPlan]),
-    outsecs: &mut [OutputSection],
-    placements: &mut [&mut [Placement]],
-    modes: (bool, bool, bool),
-    addresses: Option<&[u64]>,
-) -> Vec<LinkOrderTarget> {
-    apply_link_order_in(par, diagnostics, files, deletions, ordered, outsecs, placements, modes, addresses)
-}
-
 #[expect(clippy::wildcard_enum_match_arm)]
 #[expect(clippy::too_many_arguments, reason = "Independent layout phase inputs and the Par they run with")]
-fn apply_link_order_in(
+pub fn apply_link_order(
     par: &bald_par::Par,
-    _diagnostics: &bald_args_diagnostics::Diagnostics,
     files: &[FileRef],
     deletions: &Deletions,
     (link_order_inputs, plans): (&[InputSectionId], &mut [ScriptSecPlan]),
@@ -685,6 +690,20 @@ fn shuffle<T>(list: &mut [T], seed: u64, output_section: &[u8]) {
         list.swap(i, j);
     }
 }
+pub fn link_order_inputs(files: &[FileRef]) -> Vec<InputSectionId> {
+    files
+        .iter()
+        .enumerate()
+        .flat_map(|(fi, file)| {
+            file.sections
+                .iter()
+                .enumerate()
+                .filter(|(_, header)| header.sh_flags & bald_elf_types::SHF_LINK_ORDER != 0)
+                .map(move |(si, _)| InputSectionId::from_usize_unchecked(fi, si))
+        })
+        .collect()
+}
+
 fn place_ranked(
     wanted: &[InputSectionId],
     plans: &mut [ScriptSecPlan],
@@ -699,17 +718,7 @@ fn place_ranked(
         return Ok(());
     }
     let ranks = wanted.iter().copied().enumerate().map(|(rank, id)| (id, rank)).collect();
-    let link_order_inputs: Vec<_> = files
-        .iter()
-        .enumerate()
-        .flat_map(|(fi, file)| {
-            file.sections
-                .iter()
-                .enumerate()
-                .filter(|(_, header)| header.sh_flags & bald_elf_types::SHF_LINK_ORDER != 0)
-                .map(move |(si, _)| InputSectionId::from_usize_unchecked(fi, si))
-        })
-        .collect();
+    let link_order_inputs = link_order_inputs(files);
     bald_layout_bin_script::order_profile_inputs(files, &link_order_inputs, plans, &ranks, |id| {
         let file = files[id.file().index()];
         !matches!(file.section_name(&file.sections[id.section().index()]), b".init" | b".fini")

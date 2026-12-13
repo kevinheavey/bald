@@ -30,7 +30,10 @@ pub fn prepare<'link>(
         .link_order_targets
         .windows(2)
         .any(|pair| pair[0].section == pair[0].target && pair[0].section == pair[1].section);
-    if mixed && let Some((inputs, outputs)) = fixed_inputs(files, &bin, &shape, options, deletions) {
+    if !mixed {
+        return prepare_once(par, diagnostics, files, resolution, bin, shape, options, (deletions, folded));
+    }
+    if let Some((inputs, outputs)) = fixed_inputs(files, &bin, &shape, options, deletions) {
         // Whole aligned slots can move without changing any section geometry.
         bin.link_order_targets.retain(|target| !outputs[target.section.index()]);
         let mut prepared = prepare_once(par, diagnostics, files, resolution, bin, shape, options, (deletions, folded))?;
@@ -41,7 +44,6 @@ pub fn prepare<'link>(
         }
         let targets = bald_layout_bin_ordering::apply_link_order(
             par,
-            diagnostics,
             files,
             deletions,
             (&inputs, &mut []),
@@ -53,68 +55,47 @@ pub fn prepare<'link>(
         sections.link_order_targets.extend(targets);
         return Ok(prepared);
     }
-    let mut staged = None;
-    if mixed {
-        bin.link_order_targets.retain(|t| t.section != t.target);
-    }
-    if mixed {
-        let inputs: Vec<_> = files
-            .iter()
-            .enumerate()
-            .flat_map(|(fi, file)| {
-                file.sections.iter().enumerate().filter_map(move |(si, s)| {
-                    (s.sh_flags & bald_elf_types::SHF_LINK_ORDER != 0)
-                        .then_some(bald_input_types::InputSectionId::from_usize_unchecked(fi, si))
-                })
-            })
-            .collect();
-        for _ in 0..16 {
-            let mut candidate = prepare_once(
-                par,
-                diagnostics,
-                files,
-                resolution,
-                bin.duplicate(par, storage),
-                shape.duplicate(),
-                options,
-                (deletions, folded),
-            )?;
-            let mut addresses: Vec<_> = candidate.layout.sections.outsecs.iter().map(|s| s.addr).collect();
-            if options.lld {
-                for (rank, section) in candidate.layout.sections.order.iter().enumerate() {
-                    addresses[section.index()] = rank as u64;
-                }
-            }
-            let before: Vec<_> = bin.placements.iter().map(|p| p.to_vec()).collect();
-            let targets = bald_layout_bin_ordering::apply_link_order(
-                par,
-                diagnostics,
-                files,
-                deletions,
-                (&inputs, &mut bin.script_plans),
-                &mut bin.outsecs.secs,
-                &mut bin.placements,
-                (options.image.slots, options.lld, false),
-                Some(&addresses),
-            );
-            if before
-                .iter()
-                .zip(&bin.placements)
-                .all(|(a, b)| a.iter().zip(b.iter()).all(|(a, b)| a.out_sec == b.out_sec && a.offset == b.offset))
-            {
-                candidate.layout.sections.link_order_targets = targets;
-                candidate.layout.sections.merge_writes = std::mem::take(&mut bin.merge_writes);
-                staged = Some(candidate);
-                break;
+    bin.link_order_targets.retain(|t| t.section != t.target);
+    let inputs = bald_layout_bin_ordering::link_order_inputs(files);
+    for _ in 0..16 {
+        let mut candidate = prepare_once(
+            par,
+            diagnostics,
+            files,
+            resolution,
+            bin.duplicate(par, storage),
+            shape.duplicate(),
+            options,
+            (deletions, folded),
+        )?;
+        let mut addresses: Vec<_> = candidate.layout.sections.outsecs.iter().map(|s| s.addr).collect();
+        if options.lld {
+            for (rank, section) in candidate.layout.sections.order.iter().enumerate() {
+                addresses[section.index()] = rank as u64;
             }
         }
-        anyhow::ensure!(staged.is_some(), "mixed SHF_LINK_ORDER layout did not converge");
+        let before: Vec<_> = bin.placements.iter().map(|p| p.to_vec()).collect();
+        let targets = bald_layout_bin_ordering::apply_link_order(
+            par,
+            files,
+            deletions,
+            (&inputs, &mut bin.script_plans),
+            &mut bin.outsecs.secs,
+            &mut bin.placements,
+            (options.image.slots, options.lld, false),
+            Some(&addresses),
+        );
+        if before
+            .iter()
+            .zip(&bin.placements)
+            .all(|(a, b)| a.iter().zip(b.iter()).all(|(a, b)| a.out_sec == b.out_sec && a.offset == b.offset))
+        {
+            candidate.layout.sections.link_order_targets = targets;
+            candidate.layout.sections.merge_writes = std::mem::take(&mut bin.merge_writes);
+            return Ok(candidate);
+        }
     }
-    if let Some(prepared) = staged {
-        Ok(prepared)
-    } else {
-        prepare_once(par, diagnostics, files, resolution, bin, shape, options, (deletions, folded))
-    }
+    anyhow::bail!("mixed SHF_LINK_ORDER layout did not converge")
 }
 
 /// Only independent, input-only outputs made of whole aligned slots qualify.

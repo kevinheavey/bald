@@ -198,83 +198,51 @@ pub fn bin_finish<'link>(
                 && (!opts.call_graph_order.is_empty()
                     || files.iter().any(|file| file.section_features.has_cg_profile())));
     let folded = bald_layout_bin_order::folded_sections(if order_folds { folds } else { &[] });
-    let symbol_order = |outsecs: &mut _, placements: &mut [_], script_plans: &mut [_]| {
-        ordering::apply_symbol_order(
-            diagnostics,
-            files,
-            dsos,
-            resolution,
-            relocatable,
-            ordering_scripted,
-            opts.lld,
-            if opts.lld { script_plans } else { &mut [] },
-            opts.symbol_order,
-            &folded,
-            opts.warn_symbol_ordering,
-            deletions,
-            outsecs,
-            placements,
-            incremental,
-        )
+    let code_order = ordering::CodeOrder {
+        diagnostics,
+        output_transaction,
+        files,
+        dsos,
+        resolution,
+        relocatable,
+        scripted: ordering_scripted,
+        lld: opts.lld,
+        folded: &folded,
+        deletions,
+        incremental,
+        symbol_order: opts.symbol_order,
+        warn_missing: opts.warn_symbol_ordering,
+        profile_sort: opts.call_graph_profile_sort,
+        text_edges: opts.call_graph_order,
+        print_order: opts.print_symbol_order.filter(|_| !opts.balanced_order.enabled()),
     };
     let symbol_order_after_graph = opts.lld && !opts.symbol_order.is_empty();
     let combine_prefix =
         symbol_order_after_graph && !scripted && script_plans.is_empty() && !opts.balanced_order.enabled();
-    let prefix = if combine_prefix && !relocatable {
-        bald_symbol_order::collect(
-            diagnostics,
-            files,
-            resolution,
-            (opts.lld, dsos, &placements),
-            opts.symbol_order,
-            &folded,
-            opts.warn_symbol_ordering,
-        )
-    } else {
-        Vec::new()
-    };
+    let prefix = if combine_prefix && !relocatable { code_order.symbols(&placements) } else { Vec::new() };
     if !opts.balanced_order.enabled() && !symbol_order_after_graph {
-        symbol_order(&mut outsecs, &mut placements, &mut script_plans)?;
+        code_order.apply_symbols(&mut script_plans, &mut outsecs, &mut placements)?;
     }
     if !opts.balanced_order.orders_code() {
-        ordering::apply_call_graph_order(
-            par,
-            diagnostics,
-            output_transaction,
-            files,
-            resolution,
-            relocatable,
-            ordering_scripted,
-            if opts.lld { &mut script_plans } else { &mut [] },
-            opts.call_graph_profile_sort,
-            opts.call_graph_order,
-            &folded,
-            opts.print_symbol_order.filter(|_| !opts.balanced_order.enabled()),
-            prefix,
-            deletions,
-            &mut outsecs,
-            &mut placements,
-            incremental,
-        )?;
+        code_order.apply_call_graph(par, &mut script_plans, prefix, &mut outsecs, &mut placements)?;
     }
     if symbol_order_after_graph && !opts.balanced_order.enabled() && !combine_prefix {
-        symbol_order(&mut outsecs, &mut placements, &mut script_plans)?;
+        code_order.apply_symbols(&mut script_plans, &mut outsecs, &mut placements)?;
     }
     if !early_shuffle {
+        let script_controls_order = if matches!(
+            opts.section_order,
+            bald_args_elf::SectionOrder::SortByName | bald_args_elf::SectionOrder::SortByAlignment
+        ) {
+            opts.lld || opts.script.is_some_and(|sc| sc.insert().is_none() && sc.only_assignments().is_none())
+        } else {
+            scripted
+        };
         ordering::apply_section_order(
             diagnostics,
             files,
             relocatable,
-            (opts.lld
-                && matches!(
-                    opts.section_order,
-                    bald_args_elf::SectionOrder::SortByName | bald_args_elf::SectionOrder::SortByAlignment
-                ))
-                || scripted
-                    && (!matches!(
-                        opts.section_order,
-                        bald_args_elf::SectionOrder::SortByName | bald_args_elf::SectionOrder::SortByAlignment
-                    ) || opts.script.is_some_and(|sc| sc.insert().is_none() && sc.only_assignments().is_none())),
+            script_controls_order,
             opts.section_order,
             deletions,
             &mut outsecs,
@@ -306,11 +274,10 @@ pub fn bin_finish<'link>(
         }
     }
     if opts.balanced_order.enabled() {
-        symbol_order(&mut outsecs, &mut placements, &mut script_plans)?;
+        code_order.apply_symbols(&mut script_plans, &mut outsecs, &mut placements)?;
     }
     let link_order_targets = ordering::apply_link_order(
         par,
-        diagnostics,
         files,
         deletions,
         (&link_order_inputs, &mut script_plans),
