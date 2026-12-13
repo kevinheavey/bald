@@ -9,17 +9,19 @@ use std::path::Path;
 use bald_macho_discover::{Discovery, DiscoveryInputs, discover};
 use bald_macho_dylib::MachoDylib;
 use bald_macho_exports::{WeakDefinitionInputs, interposable_definitions, weak_definitions};
-use bald_macho_finish::{FinishContext, FinishDynamic, FinishFixups, FinishInput, finish};
-use bald_macho_finish_emit::{EmitCommandOptions, EmitConfig, EmitContext, EmitImage, EmitOptions, EmitSymbolOptions};
+use bald_macho_finish::{FinishContext, FinishDynamic, FinishInput, finish};
+use bald_macho_finish_emit::{
+    EmitCommandOptions, EmitConfig, EmitContext, EmitOptions, EmitSymbolOptions, IndirectTables,
+};
 use bald_macho_input::MachoObject;
-use bald_macho_layout::{ImageLayout, LayoutOptions, LayoutRequest, layout as layout_image};
+use bald_macho_layout::{LayoutOptions, LayoutRequest, layout as layout_image};
 use bald_macho_patch_snapshot::record::{IncrementalSource, PatchSource};
 use bald_macho_prepare::{Prepared, prepare};
 
 use bald_macho_core::{Arch, MachoOpts};
 
 use bald_macho_link_image::addresses::{AddressImage, AddressImports, AddressOptions, AddressRequest, AddressSymbols};
-use bald_macho_link_image::image::{BuiltImage, ImageLink, ImageOptions, ImageRequest, ImageSynthetics};
+use bald_macho_link_image::image::{ImageLink, ImageOptions, ImageRequest, ImageSynthetics};
 use bald_macho_link_synthetics::SyntheticRequest;
 
 pub struct LinkedImage<'link> {
@@ -376,21 +378,7 @@ pub fn link<'link>(
     };
     let mut original_extents = (arch == bald_macho_core::Arch::X86_64 && opts.header.incremental)
         .then(|| out_secs.iter().map(|s| s.extent).collect::<Vec<_>>());
-    let ImageLayout {
-        text_out,
-        data_out,
-        install_name,
-        sizeofcmds,
-        arm64e,
-        chained,
-        text_vmsize,
-        text_filesize,
-        data_vmaddr,
-        data_vmsize,
-        data_fileoff,
-        data_segs,
-        linkedit_fileoff,
-    } = loop {
+    let layout = loop {
         let image = layout_image(LayoutRequest {
             output,
             options: LayoutOptions {
@@ -446,11 +434,11 @@ pub fn link<'link>(
         }
     };
     // __PAGEZERO and __TEXT, then the data segments, for segment$ bounds.
-    let mut segments: Vec<(&str, u64, u64)> = vec![("__TEXT", base, text_vmsize)];
+    let mut segments: Vec<(&str, u64, u64)> = vec![("__TEXT", base, layout.text_vmsize)];
     if !dylib && base > 0 {
         segments.push(("__PAGEZERO", 0, base));
     }
-    segments.extend((data_segs.iter()).map(|segment| (segment.name.as_str(), segment.vmaddr, segment.vmsize)));
+    segments.extend(layout.data_segs.iter().map(|segment| (segment.name.as_str(), segment.vmaddr, segment.vmsize)));
     let addresses = bald_macho_link_image::addresses::resolve(AddressRequest {
         options: AddressOptions { mode, entry: opts.entry, demangle: args.demangle, stub_size },
         image: AddressImage { out_secs: &out_secs, placements: &placements, objects: &objects, synthetic: &synthetic },
@@ -469,20 +457,9 @@ pub fn link<'link>(
             segments: &segments,
             globals: &mut globals,
         },
-        section_order: (&text_out, &data_out),
+        section_order: (&layout.text_out, &layout.data_out),
     })?;
-    let BuiltImage {
-        output: mut image,
-        out_secs,
-        imports,
-        common_symbols,
-        section_order,
-        entry,
-        init_routine,
-        local_got_rebases,
-        tlvp_rebases,
-        tlvp_imports,
-    } = bald_macho_link_image::image::build(
+    let mut image = bald_macho_link_image::image::build(
         par,
         ImageRequest {
             options: ImageOptions {
@@ -492,7 +469,7 @@ pub fn link<'link>(
                 demangle: args.demangle,
                 sectcreate: opts.sectcreate,
                 stub_size,
-                linkedit_fileoff,
+                linkedit_fileoff: layout.linkedit_fileoff,
                 flat_ok,
             },
             link: ImageLink {
@@ -515,16 +492,16 @@ pub fn link<'link>(
         },
     )?;
     init_offsets.write(
-        &mut image,
+        &mut image.output,
         &bald_macho_reloc_target::RelocTargetContext {
-            out_secs: &out_secs,
+            out_secs: &image.out_secs,
             placements: &placements,
             objects: &objects,
             object_names: &object_names,
             globals: &globals,
             demangle: args.demangle,
         },
-        &imports,
+        &image.imports,
         base,
     )?;
     phase("macho-layout");
@@ -535,13 +512,13 @@ pub fn link<'link>(
     // A plain-byte patch keeps branch-thunk islands: they lie between atoms,
     // and it leaves every relocated field, so each branch keeps its route
     // and each thunk its code while no address moves.
-    let section_offsets = record_patch.then(|| PatchSource::offsets(&out_secs));
+    let section_offsets = record_patch.then(|| PatchSource::offsets(&image.out_secs));
     // Converted tables retain a plain-byte snapshot: unchanged initializer
     // inputs do not prevent patching an ordinary function body. Their input
     // and output shapes differ, so the general placer must not replay them.
     // The placer moves atoms, and cannot replan the islands between them.
     let incremental = (record_patch && thunks.is_empty() && opts.header.incremental && init_offsets.is_empty())
-        .then(|| (PatchSource::sections(&out_secs), imports.clone()));
+        .then(|| (PatchSource::sections(&image.out_secs), image.imports.clone()));
     let emitted = finish(
         par,
         FinishInput {
@@ -590,48 +567,24 @@ pub fn link<'link>(
                     imported_weak_defs: &imported_weak_defs,
                     import_ordinal: &import_ordinal,
                     weak_imports: &weak_imports,
-                    local_got_names: local_got.names(),
-                    tlvp_names: tlvp.names(),
                     pers_idx: &pers_idx,
-                    stub_names: &stub_names,
-                    got_names: &got_names,
+                    indirect: IndirectTables {
+                        synthetic: &synthetic,
+                        stub_names: &stub_names,
+                        got_names: &got_names,
+                        local_got_names: local_got.names(),
+                        tlvp_names: tlvp.names(),
+                    },
                     weak_defs: &weak_defs,
                     interposable: &interposable,
                     reexports: &reexports,
                     reexport_ordinals: reexport_ordinals.as_ref(),
                 },
             },
-            config: EmitConfig { arch, mode, page, chained, install_name, sizeofcmds, dylib_uses },
-            fixups: FinishFixups {
-                arm64e,
-                data_fileoff,
-                imports,
-                common_syms: common_symbols,
-                local_got_rebases,
-                tlvp_rebases,
-                tlvp_imports,
-                tlvp_sec: synthetic.tlvp,
-                unwind_sec: synthetic.unwind,
-                stubs_sec: synthetic.stubs,
-                got_sec: synthetic.got,
-                got_addr: bald_macho_link_image::addresses::section_addr(&out_secs, synthetic.got),
-                tlvp_addr: bald_macho_link_image::addresses::section_addr(&out_secs, synthetic.tlvp),
-                thunks,
-            },
-            image: EmitImage {
-                output: image,
-                sections: out_secs,
-                text_sections: text_out,
-                section_order,
-                entry_addr: entry,
-                init_routine,
-                text_filesize,
-                text_vmsize,
-                data_vmaddr,
-                data_vmsize,
-                data_segments: data_segs,
-                linkedit_fileoff,
-            },
+            config: EmitConfig { arch, mode, page, dylib_uses },
+            layout,
+            image,
+            thunks,
         },
     )?;
     let (incremental, object_names) = if let Some((sections, imports)) = incremental {
