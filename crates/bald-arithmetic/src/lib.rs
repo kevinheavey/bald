@@ -20,13 +20,27 @@ pub const fn wrapping_align_up_pow2(value: u64, alignment: u64) -> u64 {
 
 /// A nonzero power of two, validated once before repeated alignment operations.
 #[repr(transparent)]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct Pow2Alignment(u64);
 
 impl Pow2Alignment {
+    /// No padding, as for ELF sections with sh_addralign zero or one.
+    pub const ONE: Self = Self(1);
+
+    #[inline(always)]
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+
     #[inline(always)]
     pub const fn new(alignment: u64) -> Option<Self> {
         if alignment.is_power_of_two() { Some(Self(alignment)) } else { None }
+    }
+
+    /// Bytes from the preceding aligned address, including zero.
+    #[inline(always)]
+    pub const fn offset(self, value: u64) -> u64 {
+        value & (self.0 - 1)
     }
 
     #[inline(always)]
@@ -100,6 +114,8 @@ mod tests {
 
     #[test]
     fn validated_alignment_preserves_overflow_policy() {
+        assert_eq!(size_of::<Pow2Alignment>(), size_of::<u64>());
+        assert_eq!(Pow2Alignment::ONE.get(), 1);
         for bad in [0, 3, u64::MAX] {
             assert_eq!(Pow2Alignment::new(bad), None);
             assert_eq!(checked_align_up_pow2(0, bad), None);
@@ -107,8 +123,10 @@ mod tests {
         for shift in 0..u64::BITS {
             let size = 1_u64 << shift;
             let alignment = Pow2Alignment::new(size).unwrap();
+            assert_eq!(alignment.max(Pow2Alignment::ONE).get(), size);
             let last = u64::MAX - (size - 1);
             for value in [0, 1, size - 1, size, size + 1, last, last.saturating_add(1), u64::MAX] {
+                assert_eq!(alignment.offset(value), value % size);
                 assert_eq!(alignment.align_down(value), value / size * size);
                 assert_eq!(alignment.wrapping_align_up(value), wrapping_align_up_pow2(value, size));
                 assert_eq!(alignment.checked_align_up(value), checked_align_up(value, size));

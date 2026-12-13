@@ -92,7 +92,14 @@ pub struct Chunk<'link> {
     pub wx: u64,
     pub sh_type: u32,
     pub size: u64,
-    pub align: u64,
+    /// The fold can use the maximum without revalidating each file.
+    ///
+    /// ```compile_fail,E0308
+    /// fn set_raw(chunk: &mut bald_layout_bin_chunks::Chunk<'_>, raw: u64) {
+    ///     chunk.align = raw;
+    /// }
+    /// ```
+    pub align: bald_arithmetic::Pow2Alignment,
 }
 
 /// Files contribute to a handful of output names, so an inline array covers

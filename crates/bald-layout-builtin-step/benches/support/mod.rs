@@ -87,7 +87,7 @@ pub fn run() {
     let s = Step {
         section: &mut section,
         magic,
-        page: 0x1000,
+        page: bald_arithmetic::Pow2Alignment::new(0x1000).unwrap(),
         relro,
         segment_address: 0x401000,
         segment_offset: 0x1000,

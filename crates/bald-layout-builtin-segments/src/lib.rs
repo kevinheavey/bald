@@ -1,7 +1,8 @@
 use anyhow::{Context as _, Result};
 use bald_args_elf::Magic;
-use bald_arithmetic::{align_up_pow2 as align_up, checked_align_up_pow2 as checked_align_up};
+use bald_arithmetic::{Pow2Alignment, align_up_pow2 as align_up, checked_align_up_pow2 as checked_align_up};
 use bald_elf_types::{Arch, PF_R, PF_W, PF_X, SHF_EXECINSTR, SHF_TLS, SHF_WRITE};
+use bald_error::implementation::missing;
 use bald_layout_control::{LayoutControl, SeparateCode};
 use bald_layout_insert_contract as insert_contract;
 use bald_layout_insert_contract::{DATA_START_ORDER, default_order, output_position as insert_position};
@@ -189,7 +190,8 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
         0
     };
     let page = if headerless && control.ld_lld { 1 } else { page };
-    let relro_page = control.relro_page(arch, page);
+    let pages = Pow2Alignment::new(page).context("invalid LOAD page alignment")?;
+    let relro_page = Pow2Alignment::new(control.relro_page(arch, page)).context("invalid RELRO page alignment")?;
     let bss = (bss_word != 0).then(|| outsecs.iter().position(|s| s.name.as_ref() == b".bss" && s.size != 0)).flatten();
     let bss_size = bss.map_or(0, |id| outsecs[id].size);
     let data_start = gnu_insert
@@ -256,7 +258,7 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
         .collect();
     let low = user_placement::low_segments(&placed, &detached, *base, control.ld_lld);
     if !control.ld_lld && !headerless && magic == Magic::Normal && scriptless {
-        let skew = *base & (page - 1);
+        let skew = pages.offset(*base);
         *base -= skew;
         *off += skew;
     }
@@ -266,16 +268,15 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
         && magic == Magic::Normal
         && user_placement::embedded_text(outsecs, order, segments, section_start, *base);
     if text_prefix {
-        *base = base
-            .checked_sub(page)
-            .ok_or_else(|| bald_error::implementation::missing("ELF headers need a page below text"))?;
+        *base = base.checked_sub(page).ok_or_else(|| missing("ELF headers need a page below text"))?;
         *off += page;
     }
     let (initial_vaddr, initial_off) = (*vaddr, *off);
+    let aligned_headers = pages.wrapping_align_up(initial_off);
     let named_low = (!headerless && magic == Magic::Normal && !low.contains(&true))
         .then(|| user_placement::named_low_segment(&placed, &detached, *base))
         .flatten()
-        .filter(|&(addr, _)| align_up(initial_off, page) + (addr & (page - 1)) <= addr)
+        .filter(|&(addr, _)| aligned_headers + pages.offset(addr) <= addr)
         .map(|(_, i)| i);
     let mut rotation = named_low.map(|first| (first, true));
     let (initial_base, initial_relro) = (*base, (*relro_start, *relro_end));
@@ -300,7 +301,7 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
         (*relro_start, *relro_end) = initial_relro;
         let mut headers_taken = text_prefix
             || address_first && !headerless
-            || !control.ld_lld && placed.iter().flatten().any(|&addr| addr < align_up(initial_off, page));
+            || !control.ld_lld && placed.iter().flatten().any(|&addr| addr < aligned_headers);
         let mut resume = false;
         let mut prev_flags = 0;
         let mut previous_inserted = false;
@@ -316,11 +317,10 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
             let flags = segments[seg_idx].flags;
             if address_first && visit > 0 && placed[seg_idx].is_none() {
                 let alignment = outsecs[order[segments[seg_idx].first]].align.max(1);
-                *vaddr = checked_align_up(*vaddr, alignment).ok_or_else(|| {
-                    bald_error::implementation::missing("section segment address alignment overflows")
-                })?;
+                *vaddr = checked_align_up(*vaddr, alignment)
+                    .ok_or_else(|| missing("section segment address alignment overflows"))?;
                 *off = checked_align_up(*off, alignment)
-                    .ok_or_else(|| bald_error::implementation::missing("section segment file alignment overflows"))?;
+                    .ok_or_else(|| missing("section segment file alignment overflows"))?;
             }
             if visit == 0
                 && scriptless
@@ -332,24 +332,24 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
             {
                 *vaddr = user_placement::empty_data::Cursor { arch, magic, separate, page, common_page: page }
                     .at(*vaddr, PF_R);
-                *off += vaddr.wrapping_sub(*off) & (page - 1);
+                *off += pages.offset(vaddr.wrapping_sub(*off));
             }
             if !headers_taken && headers_apart && placed[seg_idx].is_none() {
                 headers_taken = true;
-                *vaddr = align_up(*vaddr, page);
-                *off = align_up(*off, page);
+                *vaddr = pages.wrapping_align_up(*vaddr);
+                *off = pages.wrapping_align_up(*off);
             }
             if seg_idx == 0 && rotation.is_some_and(|(_, restore)| restore) {
                 *vaddr = initial_vaddr;
                 if !control.ld_lld && magic == Magic::Normal && separate != SeparateCode::Off && flags & PF_X != 0 {
-                    *vaddr = align_up(*vaddr, page);
+                    *vaddr = pages.wrapping_align_up(*vaddr);
                 }
-                *off += vaddr.wrapping_sub(*off) & (page - 1);
+                *off += pages.offset(vaddr.wrapping_sub(*off));
             } else if std::mem::take(&mut resume) {
                 if !control.ld_lld && magic == Magic::Normal && separate != SeparateCode::Off && flags & PF_X != 0 {
-                    *vaddr = align_up(*vaddr, page);
+                    *vaddr = pages.wrapping_align_up(*vaddr);
                 }
-                *off += vaddr.wrapping_sub(*off) & (page - 1);
+                *off += pages.offset(vaddr.wrapping_sub(*off));
             } else if visit == 0
                 && headerless
                 && !control.ld_lld
@@ -358,7 +358,7 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
                 && flags & PF_X != 0
                 && placed[seg_idx].is_none()
             {
-                *vaddr = align_up(*vaddr, page);
+                *vaddr = pages.wrapping_align_up(*vaddr);
             } else if visit > 0
                 && !(magic != Magic::Normal
                     || control.ld_lld && raw_lld
@@ -366,7 +366,7 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
                     || previous_inserted && prev_flags == flags)
             {
                 (*vaddr, *off) = user_placement::next_segment_start(separate, prev_flags, flags, *vaddr, *off, page)
-                    .ok_or_else(|| bald_error::implementation::missing("LOAD segment address overflows"))?;
+                    .ok_or_else(|| missing("LOAD segment address overflows"))?;
             }
             if !script_segment {
                 prev_flags = flags;
@@ -385,31 +385,31 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
             {
                 data_placed = true;
                 *vaddr = user_placement::empty_data::page_saving_start(outsecs, &order[seg.first..], before.0, *vaddr);
-                *off += vaddr.wrapping_sub(*off) & (page - 1);
+                *off += pages.offset(vaddr.wrapping_sub(*off));
             }
             if ld_relro && gnu_insert.is_none() && seg.flags & PF_W != 0 && !data_placed {
                 data_placed = true;
                 *vaddr = relro_base(
                     outsecs,
                     &order[seg.first..=seg.last],
-                    align_up(before.0, page),
-                    page,
+                    pages.wrapping_align_up(before.0),
+                    pages,
                     (now, got_plt_header, arch),
                     None,
                 );
-                *off += vaddr.wrapping_sub(*off) & (page - 1);
+                *off += pages.offset(vaddr.wrapping_sub(*off));
             }
             if data_start == Some(seg.first) {
                 *vaddr = insert_data_base(
                     outsecs,
                     &order[seg.first..],
                     (before.0, *vaddr),
-                    page,
+                    pages,
                     (now, got_plt_header, arch, relro_pin),
                     relro_enabled,
                     gnu_insert.unwrap(),
                 );
-                *off += vaddr.wrapping_sub(*off) & (page - 1);
+                *off += pages.offset(vaddr.wrapping_sub(*off));
             }
             let placed_addr = placed[seg_idx];
             let detached = detached[seg_idx];
@@ -423,8 +423,8 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
                 && addr >= *base
                 && addr >= initial_off
             {
-                let delta = align_up(before.0, page).saturating_sub(addr & !(page - 1));
-                if delta > *base && rotation.is_none() && align_up(initial_off, page) + (addr & (page - 1)) <= addr {
+                let delta = pages.wrapping_align_up(before.0).saturating_sub(pages.align_down(addr));
+                if delta > *base && rotation.is_none() && aligned_headers + pages.offset(addr) <= addr {
                     rotation = Some((seg_idx, false));
                     continue 'attempt;
                 }
@@ -445,13 +445,10 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
             let unpaged = placed_first && !headerless && magic != Magic::Normal;
             let lld_carrier = address_first && visit == 0 && !headers_apart && !headerless && !compact;
             if let Some(addr) = placed_addr {
-                let in_page = addr & (page - 1);
+                let in_page = pages.offset(addr);
                 *off = if lld_carrier {
-                    addr.checked_sub(*base).ok_or_else(|| {
-                        bald_error::implementation::missing(
-                            "section address is smaller than image base; specify --image-base",
-                        )
-                    })?
+                    addr.checked_sub(*base)
+                        .ok_or_else(|| missing("section address is smaller than image base; specify --image-base"))?
                 } else if control.ld_lld && addr >= *base + initial_off && addr / page == *base / page {
                     addr - *base
                 } else if let Some(offset) = shared_offset {
@@ -466,7 +463,7 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
                 } else if (placed_first || visit == 0 && low[seg_idx]) && !headerless && in_page >= *off {
                     in_page
                 } else {
-                    align_up(*off, page) + in_page
+                    pages.wrapping_align_up(*off) + in_page
                 };
                 *vaddr = addr;
             }
@@ -532,8 +529,8 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
                     *vaddr = insert_data_base(
                         outsecs,
                         &order[position..],
-                        (*vaddr, align_up(*vaddr, page) + (*vaddr & (page - 1))),
-                        page,
+                        (*vaddr, pages.wrapping_align_up(*vaddr) + pages.offset(*vaddr)),
+                        pages,
                         (now, got_plt_header, arch, relro_pin),
                         relro_enabled,
                         gnu_insert.unwrap(),
@@ -557,13 +554,11 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
                         .iter()
                         .find_map(|(name, address)| (name.as_bytes() == outsecs[sec].name.as_ref()).then_some(*address))
                 {
-                    let gap = address.checked_sub(*vaddr).ok_or_else(|| {
-                        bald_error::implementation::missing("explicit section address overlaps an earlier section")
-                    })?;
+                    let gap = address
+                        .checked_sub(*vaddr)
+                        .ok_or_else(|| missing("explicit section address overlaps an earlier section"))?;
                     if !outsecs[sec].is_nobits() {
-                        *off = off.checked_add(gap).ok_or_else(|| {
-                            bald_error::implementation::missing("explicit section file offset overflows")
-                        })?;
+                        *off = off.checked_add(gap).ok_or_else(|| missing("explicit section file offset overflows"))?;
                     }
                     *vaddr = address;
                     wrote_writable |= outsecs[sec].flags & SHF_WRITE != 0;
@@ -589,20 +584,19 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
                     && (relro_enabled || ld_relro || control.nmagic_relro)
                 {
                     let start = vaddr
-                        .checked_add(if vaddr.is_multiple_of(page) { 0 } else { page })
-                        .ok_or_else(|| bald_error::implementation::missing("NMAGIC data address overflows"))?;
+                        .checked_add(if pages.offset(*vaddr) == 0 { 0 } else { page })
+                        .ok_or_else(|| missing("NMAGIC data address overflows"))?;
                     let address = relro_base(
                         outsecs,
                         &order[position..=seg.last],
                         start,
-                        page,
+                        pages,
                         (now, got_plt_header, arch),
                         gnu_insert,
                     );
                     if !outsecs[sec].is_nobits() {
-                        *off = off
-                            .checked_add(address - *vaddr)
-                            .ok_or_else(|| bald_error::implementation::missing("NMAGIC data offset overflows"))?;
+                        *off =
+                            off.checked_add(address - *vaddr).ok_or_else(|| missing("NMAGIC data offset overflows"))?;
                     }
                     *vaddr = address;
                     wrote_writable = true;
@@ -615,7 +609,7 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
                         |script| insert_relro(script, section, (now, arch), outsecs),
                     );
                 if control.ld_lld && relro && relro_start.is_none() && writable_prefix {
-                    let aligned = align_up(*vaddr, page);
+                    let aligned = pages.wrapping_align_up(*vaddr);
                     *off += aligned - *vaddr;
                     *vaddr = aligned;
                 }
@@ -630,12 +624,12 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
                     // can pad the file by megabytes before the writable lazy slots.
                     let end = vaddr
                         .checked_add(prefix)
-                        .and_then(|end| checked_align_up(end, relro_page))
-                        .ok_or_else(|| bald_error::implementation::missing("lazy GOT header address overflows"))?;
+                        .and_then(|end| relro_page.checked_align_up(end))
+                        .ok_or_else(|| missing("lazy GOT header address overflows"))?;
                     let start = end - prefix;
                     *off = off
                         .checked_add(start - *vaddr)
-                        .ok_or_else(|| bald_error::implementation::missing("lazy GOT header file offset overflows"))?;
+                        .ok_or_else(|| missing("lazy GOT header file offset overflows"))?;
                     *vaddr = start;
                     prev_relro = false;
                 }
@@ -644,12 +638,12 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
                         *vaddr
                     } else {
                         checked_align_up(*vaddr, section.align)
-                            .ok_or_else(|| bald_error::implementation::missing("GNU BSS start alignment overflow"))?
+                            .ok_or_else(|| missing("GNU BSS start alignment overflow"))?
                     };
                     let end = start
                         .checked_add(bss_size)
                         .and_then(|end| checked_align_up(end, bss_word))
-                        .ok_or_else(|| bald_error::implementation::missing("GNU BSS end alignment overflow"))?;
+                        .ok_or_else(|| missing("GNU BSS end alignment overflow"))?;
                     section.size = end - start;
                 }
                 let alignment = section.align;
@@ -661,7 +655,7 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
                     bald_layout_builtin_step::Step {
                         section: &mut *section,
                         magic: if raw_lld || control.ld_lld && magic == Magic::NMagic { Magic::OMagic } else { magic },
-                        page: if magic == Magic::Normal { relro_page } else { page },
+                        page: if magic == Magic::Normal { relro_page } else { pages },
                         relro,
                         segment_address: seg_vaddr,
                         segment_offset: seg_off,
@@ -699,13 +693,11 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
                 *off = (*off).max(offset);
             }
             if prev_relro {
-                *vaddr = checked_align_up(*vaddr, relro_page)
-                    .ok_or_else(|| bald_error::implementation::missing("RELRO segment address overflows"))?;
+                *vaddr =
+                    relro_page.checked_align_up(*vaddr).ok_or_else(|| missing("RELRO segment address overflows"))?;
             }
             seg.filesz = *off - seg_off;
-            seg.memsz = vaddr
-                .checked_sub(seg_vaddr)
-                .ok_or_else(|| bald_error::implementation::missing("LOAD segment address wraps"))?;
+            seg.memsz = vaddr.checked_sub(seg_vaddr).ok_or_else(|| missing("LOAD segment address wraps"))?;
             if detached {
                 (*vaddr, prev_flags) = before;
                 previous_inserted = inserted_before;
@@ -845,7 +837,7 @@ fn relro_base(
     outsecs: &[OutputSection],
     sections: &[OutputSectionId],
     base: u64,
-    page: u64,
+    pages: Pow2Alignment,
     (now, got_plt_header, arch): (bool, u64, Arch),
     insert: Option<&bald_script_sections::Sections>,
 ) -> u64 {
@@ -875,12 +867,12 @@ fn relro_base(
     let desired = if prefix != 0 {
         let section = next.unwrap();
         let start = align_up(end, section.align.max(1));
-        let Some(end) = start.checked_add(prefix).and_then(|end| checked_align_up(end, page)) else {
+        let Some(end) = start.checked_add(prefix).and_then(|end| pages.checked_align_up(end)) else {
             return base;
         };
         (end - prefix) & !(section.align.max(1) - 1)
     } else {
-        checked_align_up(end, page).unwrap_or(u64::MAX)
+        pages.checked_align_up(end).unwrap_or(u64::MAX)
     };
     relro.iter().rev().fold(desired, |desired, section| {
         if section.flags & SHF_TLS != 0 && section.is_nobits() {
@@ -934,14 +926,14 @@ fn insert_data_base(
     outsecs: &[OutputSection],
     order: &[OutputSectionId],
     (previous, current): (u64, u64),
-    page: u64,
+    pages: Pow2Alignment,
     (now, got_plt_header, arch, pin): (bool, u64, Arch, Option<u64>),
     relro: bool,
     script: &bald_script_sections::Sections,
 ) -> u64 {
-    let base = align_up(previous, page);
+    let base = pages.wrapping_align_up(previous);
     if relro && order.iter().any(|id| insert_relro(script, &outsecs[*id], (now, arch), outsecs)) {
-        relro_base(outsecs, order, base, page, (now, got_plt_header, arch), Some(script)).min(pin.unwrap_or(u64::MAX))
+        relro_base(outsecs, order, base, pages, (now, got_plt_header, arch), Some(script)).min(pin.unwrap_or(u64::MAX))
     } else {
         current
     }

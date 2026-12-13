@@ -1,6 +1,6 @@
 use crate::BinOptions;
 use anyhow::{Context, Result, bail};
-use bald_arithmetic::checked_align_up_pow2 as align_up;
+use bald_arithmetic::Pow2Alignment;
 use bald_elf_types::{SHF_EXCLUDE, SHF_EXECINSTR, SHF_LINK_ORDER, SHF_MERGE, SHT_GROUP, SHT_NOBITS, SHT_PROGBITS};
 use bald_input_policy::{is_linker_ir_section, warnings::Sections as WarningSections};
 use bald_input_storage::LinkStorage;
@@ -306,11 +306,11 @@ fn bin_impl<'link, const COMMON: bool, const ROUTING: bool>(
             }
             let (sec_size, align) = obj.section_geometry(shndx);
             let sec_size = sec_size - deletions.total(InputSectionId::from_usize_unchecked(file_idx, shndx));
-            if !align.is_power_of_two() {
+            let Some(align) = Pow2Alignment::new(align) else {
                 bail!("{}: section alignment {} is not a power of two", obj.name, align);
-            }
-            osec.align = osec.align.max(align);
-            osec.size = align_up(osec.size, align).context("output section alignment overflows u64")?;
+            };
+            osec.align = osec.align.max(align.get());
+            osec.size = align.checked_align_up(osec.size).context("output section alignment overflows u64")?;
             file_placements[shndx] = Placement { out_sec: idx.into(), offset: osec.size };
             let advance = if opts.incremental && incremental_pad_eligible(shdr.sh_type, shdr.sh_flags, &osec.name) {
                 incremental_slot(sec_size)
@@ -324,7 +324,7 @@ fn bin_impl<'link, const COMMON: bool, const ROUTING: bool>(
                     rank,
                     name: in_name,
                     section: InputSectionId::from_usize_unchecked(file_idx, shndx),
-                    align,
+                    align: align.get(),
                     advance,
                 });
             }

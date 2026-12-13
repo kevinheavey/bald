@@ -1,6 +1,6 @@
 pub mod gnu_text;
 use anyhow::{Context, Result, bail};
-use bald_arithmetic::checked_align_up_pow2 as align_up;
+use bald_arithmetic::Pow2Alignment;
 use bald_elf_section_contracts::{Contract, ContractOptions, FileContracts, NameKind, contract};
 use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR, SHF_LINK_ORDER, SHF_MERGE, SHF_TLS, SHF_WRITE};
 use bald_input_policy::warnings::Sections as WarningSections;
@@ -811,9 +811,9 @@ fn pack_section<'link>(
     let shdr = &obj.sections[shndx];
     let (sec_size, align) = obj.section_geometry(shndx);
     let sec_size = sec_size - deletions.total(section);
-    if !align.is_power_of_two() {
+    let Some(align) = Pow2Alignment::new(align) else {
         bail!("{}: section alignment {} is not a power of two", obj.name, align);
-    }
+    };
     let ci = match lookup.find(chunks, name, rank, shdr.sh_type, shdr.sh_flags) {
         Some(ci) => ci,
         None if let Some(ci) = lookup.find_default(chunks, name, rank, shdr.sh_type, shdr.sh_flags) => ci,
@@ -825,7 +825,7 @@ fn pack_section<'link>(
                 wx: 0,
                 sh_type: shdr.sh_type,
                 size: 0,
-                align: 1,
+                align: Pow2Alignment::ONE,
             });
             lookup.inserted(chunks, ci, shndx + 1, obj.sections.len());
             ci
@@ -841,7 +841,7 @@ fn pack_section<'link>(
     }
     lookup.merge_type(&mut c.sh_type, shdr.sh_type);
     c.align = c.align.max(align);
-    c.size = align_up(c.size, align).context("input section alignment overflows u64")?;
+    c.size = align.checked_align_up(c.size).context("input section alignment overflows u64")?;
     if c.size > u32::MAX as u64 {
         return Err(bald_error::unsupported(format!(
             "{}: sections named {} exceed 4GiB in one object",

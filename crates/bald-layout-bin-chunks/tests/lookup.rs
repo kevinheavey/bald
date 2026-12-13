@@ -1,3 +1,4 @@
+use bald_arithmetic::Pow2Alignment;
 use bald_elf_types::{SHT_NOTE, SHT_PROGBITS};
 use bald_layout_bin_chunks::lookup::ChunkLookup;
 use bald_layout_bin_chunks::{Chunk, Chunks};
@@ -19,7 +20,7 @@ fn hashed_chunks_preserve_name_equality_and_note_payload_class() {
                 wx: 0,
                 sh_type,
                 size: 0,
-                align: 1,
+                align: Pow2Alignment::ONE,
             });
             lookup.inserted(&chunks, inserted, (index + 1) * 2, 4096);
             assert_eq!(lookup.find(&chunks, name, ContribRank::ORPHAN, sh_type, 0), Some(inserted));
@@ -38,7 +39,15 @@ fn hashed_chunks_keep_script_ranks_distinct_from_note_classes() {
         let rank = ContribRank::named(InputSpecId::from_u32(spec)).unwrap();
         for sh_type in [SHT_NOTE, SHT_PROGBITS] {
             assert_eq!(lookup.find(&chunks, b"same", rank, sh_type, 0), None);
-            let index = chunks.push(Chunk { name: b"same", rank, first_flags: 0, wx: 0, sh_type, size: 0, align: 1 });
+            let index = chunks.push(Chunk {
+                name: b"same",
+                rank,
+                first_flags: 0,
+                wx: 0,
+                sh_type,
+                size: 0,
+                align: Pow2Alignment::ONE,
+            });
             lookup.inserted(&chunks, index, (spec as usize + 1) * 2, 4096);
             assert_eq!(lookup.find(&chunks, b"same", rank, sh_type, 0), Some(index));
         }
@@ -64,7 +73,7 @@ fn capacity_hints_preserve_chunks_after_growth_and_sparse_observations() {
                 wx: 0,
                 sh_type: kind,
                 size: 0,
-                align: 1,
+                align: Pow2Alignment::ONE,
             });
             lookup.inserted(&chunks, id, (index + 1) * stride, hint);
         }
@@ -103,7 +112,7 @@ fn compatibility_classes_survive_hash_promotion_and_lld_keeps_merging() {
                     wx: 0,
                     sh_type,
                     size: 1,
-                    align: 1,
+                    align: Pow2Alignment::ONE,
                 });
                 lookup.inserted(&chunks, index, n + 1, 4096);
             }

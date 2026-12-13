@@ -1,6 +1,5 @@
 use crate::{BinOptions, MergePreparation};
 use anyhow::{Context, Result};
-use bald_arithmetic::checked_align_up_pow2 as align_up;
 use bald_elf_types::SHT_NOBITS;
 use bald_input_storage::{LinkStorage, par_collect_ok};
 use bald_input_types::{FileId, FileRef, InputSectionId};
@@ -162,8 +161,8 @@ pub(super) fn bin<'link>(
                 if osec.sh_type == SHT_NOBITS && c.sh_type != SHT_NOBITS {
                     osec.sh_type = c.sh_type;
                 }
-                osec.align = osec.align.max(c.align);
-                osec.size = align_up(osec.size, c.align).context("output section alignment overflows u64")?;
+                osec.align = osec.align.max(c.align.get());
+                osec.size = c.align.checked_align_up(osec.size).context("output section alignment overflows u64")?;
                 places[ci] = (idx, osec.size);
                 osec.size = osec.size.checked_add(c.size).context("output section size overflows u64")?;
             }

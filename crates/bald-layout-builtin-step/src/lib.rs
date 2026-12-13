@@ -1,13 +1,13 @@
 use bald_address_domains::{FileOffset, Lma};
 use bald_args_elf::Magic;
-use bald_arithmetic::checked_align_up_pow2 as align_up;
+use bald_arithmetic::Pow2Alignment;
 use bald_elf_types::{SHF_TLS, SHF_WRITE};
 use bald_layout_merge_types::OutputSection;
 
 pub struct Step<'a> {
     pub section: &'a mut OutputSection,
     pub magic: Magic,
-    pub page: u64,
+    pub page: Pow2Alignment,
     pub relro: bool,
     pub segment_address: u64,
     pub segment_offset: u64,
@@ -44,10 +44,11 @@ pub fn place_label(mut s: Step<'_>, removed: bool) -> Option<()> {
 }
 
 fn place_inner(s: &mut Step<'_>) -> Option<()> {
+    let alignment = Pow2Alignment::new(s.section.align)?;
     let tbss = s.section.flags & SHF_TLS != 0 && s.section.is_nobits();
     let data_gap =
         if s.magic == Magic::NMagic && !*s.wrote_writable && s.section.flags & SHF_WRITE != 0 && s.section.size != 0 {
-            if s.address.is_multiple_of(s.page) { 0 } else { s.page }
+            if s.page.offset(*s.address) == 0 { 0 } else { s.page.get() }
         } else {
             0
         };
@@ -65,14 +66,14 @@ fn place_inner(s: &mut Step<'_>) -> Option<()> {
         *s.address = s.address.checked_add(data_gap)?;
     }
     if tbss {
-        s.section.addr = align_up(s.tbss_cursor.unwrap_or(s.address.checked_add(data_gap)?), s.section.align)?;
+        s.section.addr = alignment.checked_align_up(s.tbss_cursor.unwrap_or(s.address.checked_add(data_gap)?))?;
         *s.tbss_cursor = Some(s.section.addr.checked_add(s.section.size)?);
         s.section.lma = Lma::at_vma(s.section.addr);
         s.section.offset = FileOffset::new(*s.offset);
     } else {
         let this_relro = s.relro && (s.section.size > 0 || *s.previous_relro);
         if *s.previous_relro && !this_relro {
-            let aligned = align_up(*s.address, s.page)?;
+            let aligned = s.page.checked_align_up(*s.address)?;
             if !s.section.is_nobits() {
                 *s.offset = s.offset.checked_add(aligned - *s.address)?;
             }
@@ -86,7 +87,7 @@ fn place_inner(s: &mut Step<'_>) -> Option<()> {
         // run and still must not extend RELRO across an unmapped gap.
         let contiguous = *s.relro_end == *s.address || *s.previous_relro && s.segment_address <= *s.relro_end;
         *s.previous_relro = this_relro;
-        let pad = align_up(*s.address, s.section.align)? - *s.address;
+        let pad = alignment.checked_align_up(*s.address)? - *s.address;
         *s.address = s.address.checked_add(pad)?;
         s.section.addr = *s.address;
         s.section.lma = Lma::new(*s.address);
@@ -118,6 +119,7 @@ mod tests {
     use super::{Step, place};
     use bald_address_domains::{FileOffset, Lma};
     use bald_args_elf::Magic;
+    use bald_arithmetic::Pow2Alignment;
     use bald_elf_types::{SHF_ALLOC, SHF_TLS, SHF_WRITE, SHT_NOBITS, SHT_PROGBITS};
     use bald_layout_merge_types::OutputSection;
 
@@ -152,7 +154,7 @@ mod tests {
                 place(Step {
                     section,
                     magic: Magic::Normal,
-                    page: 0x1000,
+                    page: Pow2Alignment::new(0x1000).unwrap(),
                     relro: *relro,
                     segment_address: at,
                     segment_offset: at & 0xfff,
@@ -179,7 +181,7 @@ mod tests {
             place(Step {
                 section: &mut section(size),
                 magic: Magic::Normal,
-                page: 0x1000,
+                page: Pow2Alignment::new(0x1000).unwrap(),
                 relro,
                 segment_address: 0x403000,
                 segment_offset: 0,
@@ -214,7 +216,7 @@ mod tests {
             place(Step {
                 section: &mut section,
                 magic: Magic::Normal,
-                page: 0x1000,
+                page: Pow2Alignment::new(0x1000).unwrap(),
                 relro: false,
                 segment_address: 0x401000,
                 segment_offset: 0x1000,
@@ -241,7 +243,7 @@ mod tests {
         place(Step {
             section: &mut table,
             magic: Magic::Normal,
-            page: 0x1000,
+            page: Pow2Alignment::new(0x1000).unwrap(),
             relro: true,
             segment_address: 0x403000,
             segment_offset: 0x1000,
