@@ -14,6 +14,7 @@ fn a_missing_function_table_entry_returns_a_checked_error_for_each_form() {
         chunk.relocs = 0..1;
         let objects = [Object {
             symbols: vec![Symbol { kind: 0, flags: 2, index: 0, offset: 0, size: 0, alignment: 0, name: "f" }],
+            code: vec![chunk],
             relocations: Wide::finish(vec![relocation]),
             ..Object::default()
         }];
@@ -23,12 +24,13 @@ fn a_missing_function_table_entry_returns_a_checked_error_for_each_form() {
         let addresses = IndexedValues::new([0]);
         let offsets = IndexedValues::new([0]);
         let empty = HashMap::new();
+        let selected = bald_wasm_object::numbering::Selected::new(&objects, &[true]).unwrap();
+        let numbering = selected.intern(|_, _| {}).unwrap();
         let patcher = Patcher {
             replan: None,
-            objects: &objects,
+            inputs: numbering.view(),
             resolution: &resolution,
             symbol_ids: &ids,
-            type_maps: &[vec![]],
             got: &empty,
             values: &values,
             table_slots: &bald_wasm_partial_types::table::FunctionSlots::new(&[], 0, false).unwrap(),
@@ -38,7 +40,7 @@ fn a_missing_function_table_entry_returns_a_checked_error_for_each_form() {
             segment_offsets: &offsets,
             section_offsets: &HashMap::new(),
         };
-        let error = patcher.patch::<false>(0, &chunk, None, 0).unwrap_err();
+        let error = patcher.code(0, 0).unwrap_err();
         assert!(format!("{error:#}").contains("missing function table index"), "kind={kind}: {error:#}");
     }
 }

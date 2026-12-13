@@ -12,7 +12,6 @@ struct Fixture {
     objects: Vec<Object<'static>>,
     resolution: Resolution<'static>,
     ids: IndexedValues<u32>,
-    types: Vec<Vec<u32>>,
     got: HashMap<(usize, usize), u32>,
     values: IndexedValues<u32>,
     code: HashMap<(usize, usize), Location>,
@@ -27,7 +26,9 @@ struct Fixture {
 impl Fixture {
     fn new(kind: u8) -> Self {
         let symbol = Symbol { kind: 1, flags: 2, index: 0, offset: 4, size: 4, alignment: 2, name: "target" };
-        let object = Object { symbols: vec![symbol.clone(), symbol], ..Object::default() };
+        let mut object = Object { symbols: vec![symbol.clone(), symbol], ..Object::default() };
+        // The local type indices are aliases for the same signature.
+        object.type_info.read(&[2, 0x60, 0, 0, 0x60, 0, 0]).unwrap();
         let canonical = Default::default();
         // Type inference from Resolution keeps the defining table an implementation detail.
         let resolution = Resolution { canonical, cache: ResolutionCache::new([2]) };
@@ -35,7 +36,6 @@ impl Fixture {
             objects: vec![object],
             resolution,
             ids: IndexedValues::from_entries([2], [((0, 0), 7), ((0, 1), 7)]),
-            types: vec![vec![3, 3]],
             got: HashMap::new(),
             values: IndexedValues::from_entries([2], [((0, 0), 9), ((0, 1), 9)]),
             code: HashMap::new(),
@@ -62,16 +62,21 @@ impl Fixture {
         let bytes = vec![0; rel.width() + 2];
         let mut chunk = Chunk::new(&bytes, 0);
         chunk.relocs = 0..1;
+        let selected = bald_wasm_object::numbering::Selected::new(&self.objects, &[true]).unwrap();
+        let mut numbering = selected.intern(|_, _| {}).unwrap();
+        if numbering.groups().len() == 129 {
+            let reverse: Vec<_> = (0..=128).rev().collect();
+            numbering.reorder(&reverse, &reverse);
+        }
         let patcher = Patcher {
             table_slots: &bald_wasm_partial_types::table::FunctionSlots::new(&[9, 128, 4096], self.table_base, false)
                 .unwrap(),
             code_starts: &HashMap::new(),
             section_offsets: &self.sections,
             replan: None,
-            objects: &self.objects,
+            inputs: numbering.view(),
             resolution: &self.resolution,
             symbol_ids: &self.ids,
-            type_maps: &self.types,
             got: &self.got,
             values: &self.values,
             code_locations: &self.code,
@@ -145,7 +150,14 @@ fn equal_proofs_preserve_results_or_current_failures_for_every_form() {
                     edited.objects[0].symbols[0].flags |= 0x200;
                 }
                 14 => {
-                    edited.types[0][0] = 128;
+                    // Move the first signature across the ULEB width boundary.
+                    let mut extra = vec![0x80, 1];
+                    for index in 0..128 {
+                        extra.extend([0x60, 7]);
+                        extra.extend((0..7).map(|i| 0x7f - ((index >> i) & 1)));
+                        extra.push(0);
+                    }
+                    edited.objects[0].type_info.read(&extra).unwrap();
                 }
                 15 => {
                     edited.code_start(128);

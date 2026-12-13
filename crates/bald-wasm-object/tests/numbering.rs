@@ -40,3 +40,17 @@ fn incomplete_activity_is_rejected_before_interning() {
     assert!(Numbered::intern(vec![object("a", &[1, 0x60, 0, 0])], &[], &mut types).is_err());
     assert!(types.groups().is_empty());
 }
+
+#[test]
+fn partial_selection_interns_exactly_its_borrowed_inputs_in_order() {
+    let objects =
+        [object("a", &[1, 0x60, 0, 0]), object("b", &[1, 0x60, 1, 0x7f, 0]), object("c", &[1, 0x60, 1, 0x7e, 0])];
+    let selected = bald_wasm_object::numbering::Selected::new(&objects, &[true, false, true]).unwrap();
+    let mut visits = vec![];
+    let mut numbering = selected.intern(|i, o| visits.push((i, o.name.as_str()))).unwrap();
+    assert_eq!(visits, [(0, "a"), (2, "c")]);
+    assert_eq!(numbering.view().rows(), &[vec![0], vec![], vec![1]]);
+    numbering.reorder(&[1, 0], &[1, 0]);
+    assert_eq!(numbering.view().rows(), &[vec![1], vec![], vec![0]]);
+    assert_eq!(numbering.groups(), &[vec![0x60, 1, 0x7e, 0], vec![0x60, 0, 0]]);
+}
