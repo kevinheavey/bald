@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-layout-control.workspace = true
 bald-par.workspace = true
 bald-aarch64-memtag.workspace = true
 bald-layout-dynamic-inputs.workspace = true

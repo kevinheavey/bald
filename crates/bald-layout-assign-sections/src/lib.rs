@@ -172,7 +172,6 @@ pub fn prepare<'link>(
         mut placements,
         placement_candidates,
         merge,
-        merge_inputs,
         merge_writes,
         many_merge_frags,
         common_offsets,
@@ -207,7 +206,7 @@ pub fn prepare<'link>(
     );
     let OutSecs { secs: mut outsecs, mut by_name, .. } = outsecs;
     let patched = matches!(arch, Arch::X86_64 | Arch::Aarch64 | Arch::Riscv64);
-    let reserve = opts.image.incremental && opts.script.is_none() && patched;
+    let reserve = opts.image.incremental.enabled() && opts.script.is_none() && patched;
     bald_layout_unloaded::protected_room(reserve, arch, shape.got.size, &mut outsecs);
     if !opts.lld
         && let Some(text) = bald_layout_script_flags::special_text(&outsecs)
@@ -650,7 +649,7 @@ pub fn prepare<'link>(
     }
     let phnum = adjusted_phnum.unwrap_or(phnum);
     validate_elf_program_header_count(phnum)?;
-    let slack = opts.image.incremental && opts.script.is_none();
+    let slack = opts.image.incremental.enabled() && opts.script.is_none();
     let file_data_end = bald_layout_unloaded::add_room(slack, reserve, &mut outsecs, &order, file_data_end);
     if let Some(told) = opts.image.data_end {
         told(file_data_end);
@@ -790,7 +789,6 @@ pub fn prepare<'link>(
                 placements,
                 placement_candidates,
                 merge,
-                merge_inputs,
                 merge_writes,
                 many_merge_frags,
                 link_order_targets,
@@ -846,7 +844,7 @@ pub fn prepare<'link>(
                 relro_size: if relro_phdr { relro_size } else { 0 },
                 stack_exec,
                 filler: opts.image.control.filler,
-                incremental: (opts.image.incremental, opts.image.slots),
+                incremental: opts.image.incremental,
             },
             script,
         },

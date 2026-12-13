@@ -85,7 +85,7 @@ pub fn collect_history_events<'link>(
     }
     mark_referenced_dso_definitions(par, dsos, resolution, &after_reference, &mut relevant_globals);
     for (at, global) in
-        bald_dso_selection_policy::local_positions(par, files, resolution, order.file_positions, &relevant_globals)
+        bald_dso_selection_policy::local_positions(par, files, resolution, order.ranks.files.0, &relevant_globals)
     {
         schedule.events.push((at, RegularEvent::Definition(resolution.globals[global.index()].name())));
     }
@@ -109,7 +109,7 @@ pub fn collect_history_events<'link>(
             ));
         }
     }
-    schedule.events.extend(common_positions(files, resolution, order.file_positions, &common_globals).into_iter().map(
+    schedule.events.extend(common_positions(files, resolution, order.ranks.files.0, &common_globals).into_iter().map(
         |(at, global, local)| {
             (
                 at,

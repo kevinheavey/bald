@@ -10,6 +10,7 @@ use bald_elf_post::post_process_debug;
 use bald_error::implementation::integer_context as int_context;
 use bald_layout_common_storage::requires_all_storage;
 use bald_layout_dyn_common::binding::BindingPolicy;
+use bald_layout_dyn_demand::ranks::{DsoRanks, FileRanks, InputRanks};
 use bald_output_policy::memory::PRODUCTION;
 use bald_process_lifetime::{LinkLifetime, ProcessLifetime};
 use {bald_elf_memory as memory, bald_output as output};
@@ -192,6 +193,7 @@ pub fn finish_link_expanded<'link>(
     } else {
         None
     };
+    let ranks = InputRanks { files: FileRanks(&file_indices), dsos: DsoRanks(&dso_indices) };
     let rpath_joined = bald_elf_link_options::output_rpath(args);
     let opts = build_link_options(
         par,
@@ -203,8 +205,7 @@ pub fn finish_link_expanded<'link>(
             files: &files,
             dsos: &dsos,
             needed: &needed,
-            file_indices: &file_indices,
-            dso_indices: &dso_indices,
+            ranks,
             excluded_lto_symbols: &excluded_lto_symbols,
             has_lto: lto.is_some(),
             rpath: rpath_joined.as_deref(),
@@ -324,8 +325,7 @@ pub fn finish_link_expanded<'link>(
             dsos: &dsos,
             undefined: &undefined,
             force_undefined: force_undefined.as_deref().unwrap_or(&undefined),
-            file_indices: &file_indices,
-            dso_indices: &dso_indices,
+            ranks,
             merge_pipeline: merge_pipeline
                 .as_ref()
                 .map(|pipeline| (merge_indices.as_deref().unwrap_or(&file_indices), pipeline)),
@@ -465,8 +465,7 @@ pub fn finish_link_expanded<'link>(
                 files: &files,
                 dsos: &dsos,
                 needed: &needed,
-                file_indices: &file_indices,
-                dso_indices: &dso_indices,
+                ranks: InputRanks { files: FileRanks(&file_indices), dsos: DsoRanks(&dso_indices) },
                 excluded_lto_symbols: &excluded_lto_symbols,
                 has_lto: lto.is_some(),
                 rpath: rpath_joined.as_deref(),
@@ -573,13 +572,7 @@ pub fn finish_link_expanded<'link>(
     )?;
     required.finish(&resolution, &dsos, diagnostics).map_err(bald_error::resolution)?;
     timer.phase("layout");
-    bald_elf_gc_report::merge_sections(
-        args,
-        &files,
-        &discarded,
-        &layout.sections.merge_inputs,
-        &layout.sections.merge,
-    )?;
+    bald_elf_gc_report::merge_sections(args, &files, &discarded, &layout.sections.merge)?;
     let effective_interp = bald_elf_link_options::interpreter(args, arch, layout.target.e_flags, opts.dynamic.interp);
     if arch.is_aarch64() {
         bald_gnu_properties::report_dynamic(
@@ -677,7 +670,7 @@ pub fn finish_link_expanded<'link>(
                         ..bald_output_build::JobLayout::of(&layout)
                     },
                     relocation: bald_output_apply_types::RelocationLayout::from_layout(&layout, &files),
-                    merge_inputs: &layout.sections.merge_inputs,
+                    merge: &layout.sections.merge,
                 },
                 opts.sections.compress_debug,
                 &opts.sections.compress_sections,

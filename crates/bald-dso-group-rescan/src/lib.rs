@@ -25,11 +25,11 @@ pub fn required(
         if files[file.index()].origin.rank() != rank {
             return false;
         }
-        let position = order.file_positions[file.index()];
+        let position = order.ranks.files.0[file.index()];
         match global.def {
-            Definition::Section(origin) => order.file_positions[origin.file.index()] > position,
+            Definition::Section(origin) => order.ranks.files.0[origin.file.index()] > position,
             Definition::Dynamic { source, .. } => {
-                source.dso().is_none_or(|id| dsos[id.index()].as_needed || order.dso_positions[id.index()] > position)
+                source.dso().is_none_or(|id| dsos[id.index()].as_needed || order.ranks.dsos.0[id.index()] > position)
             }
             Definition::WeakUndef | Definition::DeferredUndef => true,
             Definition::Common { .. }

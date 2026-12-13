@@ -21,9 +21,11 @@ fn matching_unreadable_states_require_a_full_link() {
     let mut trailing = current.clone();
     trailing.push(0);
     // A valid checksum does not establish the restored area's bounds.
-    let mut overfull = state.clone();
-    overfull.dynamic[4].used = 1;
-    for bytes in [current[..32].to_vec(), trailing, overfull.encode()] {
+    let mut overfull = current.clone();
+    let (body, checksum) = overfull.split_at_mut(current.len() - 4);
+    body[32 + 12 * 32 + 16] = 1; // dynamic[4].used, capacity remains zero
+    checksum.copy_from_slice(&bald_input_cache_check::blob_identity(body).1.to_le_bytes());
+    for bytes in [current[..32].to_vec(), trailing, overfull] {
         std::fs::write(&path, &bytes).unwrap();
         assert!(blocked());
         assert!(load().is_err());

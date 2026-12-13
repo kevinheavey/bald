@@ -46,8 +46,7 @@ pub fn has_needed_libraries<'link>(
 ) -> Result<bool> {
     let order = bald_dso_selection_policy::order::InputOrder {
         positional: options.dynamic.positional_input_order,
-        file_positions: options.dynamic.file_input_indices,
-        dso_positions: options.dynamic.dso_input_indices,
+        ranks: options.dynamic.ranks,
     };
     let used = bald_layout_dyn_select::selection::select_needed(
         par,

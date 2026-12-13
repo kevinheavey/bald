@@ -156,15 +156,19 @@ pub fn arrange_got(
     got: &mut bald_got_types::GotTable,
     live: impl Fn(usize, usize) -> bool,
 ) -> Result<()> {
-    use bald_got_types::GotTarget;
-    let mut widths = rustc_hash::FxHashMap::<GotEntry, u8>::default();
+    use bald_got_types::{GotTarget, M68kWidth};
+    let mut widths = rustc_hash::FxHashMap::<GotEntry, M68kWidth>::default();
     for (file, object) in files.iter().enumerate() {
         for section in 0..object.sections.len() {
             if !live(file, section) {
                 continue;
             }
             for relocation in object.relas_for(section)? {
-                let Some((op, width @ (1 | 2))) = classify(relocation.rtype()) else { continue };
+                let (op, width) = match classify(relocation.rtype()) {
+                    Some((op, 1)) => (op, M68kWidth::Byte),
+                    Some((op, 2)) => (op, M68kWidth::Word),
+                    _ => continue,
+                };
                 let symbol = relocation.sym() as usize;
                 let target = if symbol < object.first_global {
                     GotTarget::Local(
@@ -183,16 +187,13 @@ pub fn arrange_got(
                     _ => continue,
                 };
                 if got.get(&entry).is_some() {
-                    widths
-                        .entry(entry)
-                        .and_modify(|current| *current = (*current).min(width as u8))
-                        .or_insert(width as u8);
+                    widths.entry(entry).and_modify(|current| *current = (*current).min(width)).or_insert(width);
                 }
             }
         }
     }
     if !widths.is_empty() {
-        got.arrange_m68k(|entry| widths.get(&entry).copied().unwrap_or(4));
+        got.arrange_m68k(|entry| widths.get(&entry).copied().unwrap_or(M68kWidth::Long));
     }
     Ok(())
 }

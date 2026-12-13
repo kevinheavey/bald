@@ -43,6 +43,7 @@ dependencies = [
  "bald-elf-replace-elf",
  "bald-elf-replace-image",
  "bald-elf-replace-relr",
+ "bald-elf-replace-spans",
  "bald-elf-replace-state",
  "bald-elf-types",
  "bald-elf64-view",
@@ -2211,6 +2212,7 @@ dependencies = [
  "bald-input-origin",
  "bald-input-types",
  "bald-layout-common-storage",
+ "bald-layout-dyn-demand",
  "bald-layout-dyn-select",
  "bald-layout-options",
  "bald-lld-common-owners",
@@ -2566,6 +2568,7 @@ dependencies = [
  "bald-layout-build-options",
  "bald-layout-common-storage",
  "bald-layout-dyn-common",
+ "bald-layout-dyn-demand",
  "bald-layout-options",
  "bald-output",
  "bald-output-apply-types",
@@ -2693,6 +2696,7 @@ dependencies = [
  "bald-layout-bin-types",
  "bald-layout-common-storage",
  "bald-layout-control",
+ "bald-layout-dyn-demand",
  "bald-layout-placement",
  "bald-par",
  "bald-rayon",
@@ -2755,7 +2759,7 @@ dependencies = [
  "bald-args-elf",
  "bald-elf-types",
  "bald-input-types",
- "bald-layout-merge-types",
+ "bald-layout-placement",
 ]
 
 [[package]]
@@ -2976,10 +2980,13 @@ dependencies = [
  "bald-elf-target-defaults",
  "bald-elf-types",
  "bald-error",
+ "bald-input-parse",
+ "bald-input-storage",
  "bald-input-types",
  "bald-layout-bin-names",
  "bald-layout-control",
  "bald-layout-dyn-common",
+ "bald-layout-dyn-demand",
  "bald-layout-options",
  "bald-par",
  "bald-ppc64-calls",
@@ -2989,6 +2996,7 @@ dependencies = [
  "bald-script-targets",
  "bald-section-class",
  "bald-symbol-pattern",
+ "bald-test-support-elf-images",
  "bald-test-support-par",
  "rustc-hash",
 ]
@@ -3427,6 +3435,7 @@ dependencies = [
  "bald-elf-types",
  "bald-fast-relink-plan",
  "bald-input-types",
+ "bald-layout-control",
  "rustc-hash",
 ]
 
@@ -3678,6 +3687,7 @@ dependencies = [
  "bald-elf-hash",
  "bald-elf-replace-elf",
  "bald-elf-replace-image",
+ "bald-elf-replace-spans",
  "bald-elf-replace-state",
  "bald-elf-types",
  "bald-par",
@@ -3724,6 +3734,7 @@ dependencies = [
  "bald-elf-replace-elf",
  "bald-elf-replace-image",
  "bald-elf-replace-room",
+ "bald-elf-replace-spans",
  "bald-elf-replace-state",
  "bald-elf-types",
 ]
@@ -3747,6 +3758,7 @@ version = "8.0.0"
 dependencies = [
  "bald-elf-replace-elf",
  "bald-elf-replace-image",
+ "bald-elf-replace-spans",
  "bald-elf-replace-state",
  "bald-elf-types",
 ]
@@ -4285,6 +4297,7 @@ dependencies = [
  "bald-elf-replace-room",
  "bald-elf-replace-routes",
  "bald-elf-replace-spaced",
+ "bald-elf-replace-spans",
  "bald-elf-replace-state",
  "bald-elf-replace-symtab",
  "bald-elf-replace-verified",
@@ -4310,7 +4323,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-reloc"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "bald-arithmetic",
  "bald-elf-replace-elf",
@@ -4353,6 +4366,7 @@ dependencies = [
  "bald-elf-relr",
  "bald-elf-replace-elf",
  "bald-elf-replace-image",
+ "bald-elf-replace-spans",
  "bald-elf-replace-state",
  "bald-elf-types",
 ]
@@ -4453,7 +4467,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-spans"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "bald-arithmetic",
 ]
@@ -4463,6 +4477,7 @@ name = "bald-elf-replace-state"
 version = "6.0.0"
 dependencies = [
  "bald-binary-read",
+ "bald-elf-replace-spans",
  "bald-input-cache-check",
  "bald-input-cache-io",
  "bald-par",
@@ -4501,6 +4516,7 @@ dependencies = [
  "bald-elf-replace-object",
  "bald-elf-replace-plan",
  "bald-elf-replace-relr",
+ "bald-elf-replace-spans",
  "bald-elf-replace-state",
  "bald-elf-replace-tls",
  "bald-elf-replace-unwind",
@@ -4748,7 +4764,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-section-table"
-version = "2.1.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -4796,6 +4812,7 @@ dependencies = [
  "bald-elf-loongarch",
  "bald-elf-types",
  "bald-input-types",
+ "bald-layout-dyn-demand",
  "bald-test-support-par",
 ]
 
@@ -7112,6 +7129,7 @@ version = "10.0.0"
 dependencies = [
  "bald-elf-abi",
  "bald-input-types",
+ "bald-layout-control",
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-script-types",
@@ -7811,7 +7829,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-control"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "anyhow",
  "bald-elf-types",
@@ -7962,8 +7980,10 @@ dependencies = [
  "bald-input-parse",
  "bald-input-storage",
  "bald-input-types",
+ "bald-layout-dyn-demand",
  "bald-resolve-types",
  "bald-script-sections",
+ "bald-test-support-elf-images",
  "bald-test-support-par",
  "bald-test-support-resolution",
  "bald-version-script",
@@ -8667,6 +8687,7 @@ dependencies = [
  "bald-input-types",
  "bald-layout-control",
  "bald-layout-dyn-common",
+ "bald-layout-dyn-demand",
  "bald-par",
  "bald-script-early",
  "bald-script-name",
@@ -8710,18 +8731,23 @@ version = "10.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-types",
+ "bald-input-storage",
  "bald-input-types",
  "bald-layout-merge-types",
  "bald-par",
  "bald-parallel-write",
  "bald-rayon",
+ "bald-test-support-par",
  "bytemuck",
  "rustc-hash",
 ]
 
 [[package]]
 name = "bald-layout-records"
-version = "2.0.0"
+version = "3.0.0"
+dependencies = [
+ "bald-layout-merge-types",
+]
 
 [[package]]
 name = "bald-layout-relax"
@@ -9528,6 +9554,7 @@ dependencies = [
  "bald-got-types",
  "bald-id",
  "bald-input-types",
+ "bald-layout-control",
  "bald-layout-dynamic-inputs",
  "bald-layout-merge-types",
  "bald-layout-placement",
@@ -9916,6 +9943,7 @@ dependencies = [
  "bald-elf-types",
  "bald-input-origin",
  "bald-input-types",
+ "bald-layout-dyn-demand",
  "bald-lto-abi",
  "bald-lto-resolution",
  "bald-resolve-types",
@@ -13538,6 +13566,7 @@ dependencies = [
  "bald-input-storage",
  "bald-input-types",
  "bald-layout-merge-types",
+ "bald-layout-placement",
  "bald-output-apply",
  "bald-output-apply-types",
  "bald-output-build",
@@ -13567,6 +13596,7 @@ dependencies = [
  "bald-input-cache-types",
  "bald-input-types",
  "bald-layout-merge-types",
+ "bald-layout-placement",
  "bald-layout-script-types",
  "bald-layout-types",
  "bald-output-apply-types",
@@ -13617,6 +13647,7 @@ dependencies = [
  "bald-input-copy-hash",
  "bald-input-types",
  "bald-layout-merge-types",
+ "bald-layout-placement",
  "bald-layout-types",
  "bald-output-apply-types",
  "bald-output-bytes",
@@ -14818,6 +14849,7 @@ dependencies = [
  "bald-par",
  "bald-parallel-write",
  "bald-rayon",
+ "bald-test-support-output-section",
  "bald-test-support-par",
  "bytemuck",
  "libc",
@@ -19818,6 +19850,7 @@ dependencies = [
  "bald-dynamic",
  "bald-elf-types",
  "bald-input-types",
+ "bald-layout-dyn-demand",
  "bald-layout-dyn-select",
  "bald-lto-abi",
  "bald-par",
@@ -19853,6 +19886,7 @@ dependencies = [
  "bald-error",
  "bald-input-storage",
  "bald-input-types",
+ "bald-layout-dyn-demand",
  "bald-layout-dyn-select",
  "bald-lto-abi",
  "bald-par",
@@ -24191,7 +24225,7 @@ dependencies = [
 
 [[package]]
 name = "bald-x86-got-relax"
-version = "2.1.0"
+version = "3.0.0"
 dependencies = [
  "bald-elf-types",
 ]

@@ -1,6 +1,7 @@
 //! What a re-placing patch leaves for the next one (`<cache>.elf-replace`):
 //! its segments, the tables it moved, and where each object it re-placed is.
 pub mod calls;
+use bald_elf_replace_spans::cursor::Area;
 
 /// The debug sections whose old contributions a patch empties: the state
 /// records where each object's are.
@@ -13,22 +14,6 @@ pub const EMPTIED: [&[u8]; 7] = [
     b".debug_pubnames",
     b".debug_pubtypes",
 ];
-
-/// A patch segment: where it loads, where its bytes are, how much of it
-/// patches use.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Area {
-    pub vaddr: u64,
-    pub offset: u64,
-    pub used: u64,
-    pub capacity: u64,
-}
-
-impl Area {
-    pub fn end(self) -> u64 {
-        self.vaddr + self.capacity
-    }
-}
 
 /// A table a patch moved to the end of the file, with room to grow.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -242,7 +227,7 @@ impl State {
     }
 
     pub fn end(&self) -> u64 {
-        let segments = [self.code, self.rodata, self.data].map(|a| a.offset + a.capacity);
+        let segments = [self.code, self.rodata, self.data].map(|a| a.offset() + a.capacity());
         (self.regions.iter()).map(|r| r.offset + r.capacity).chain(segments).max().unwrap_or(0)
     }
 
@@ -296,7 +281,7 @@ impl Writer {
         self.0.extend_from_slice(bytes);
     }
     fn area(&mut self, area: Area) {
-        for value in [area.vaddr, area.offset, area.used, area.capacity] {
+        for value in [area.vaddr(), area.offset(), area.used(), area.capacity()] {
             self.u64(value);
         }
     }
@@ -348,12 +333,7 @@ impl<'a> Reader<'a> {
         (count <= self.0.len() / 8).then_some(count)
     }
     fn area(&mut self) -> Option<Area> {
-        let area = Area { vaddr: self.u64()?, offset: self.u64()?, used: self.u64()?, capacity: self.u64()? };
-        // Re-establish the first placement's bounds before a cursor or
-        // Area::end uses the restored reservation.
-        area.vaddr.checked_add(area.capacity)?;
-        area.offset.checked_add(area.capacity)?;
-        (area.used <= area.capacity).then_some(area)
+        Area::new(self.u64()?, self.u64()?, self.u64()?, self.u64()?)
     }
 }
 

@@ -8,8 +8,7 @@ pub fn lld_type(
     dsos: &[SharedObject],
     resolution: &Resolution,
     global: GlobalId,
-    file_positions: &[usize],
-    dso_positions: &[usize],
+    ranks: bald_layout_dyn_demand::ranks::InputRanks<'_>,
 ) -> u8 {
     let symbol = &resolution.globals[global.index()];
     // LLD keeps an offered definition's type even if --as-needed drops its DSO.
@@ -27,7 +26,7 @@ pub fn lld_type(
             dso.refs
                 .iter()
                 .find(|reference| reference.kind != DsoRefKind::Needed && reference.name == symbol.name())
-                .map(|reference| (dso_positions.get(index).copied().unwrap_or(index), reference.sym_type))
+                .map(|reference| (ranks.dsos.0.get(index).copied().unwrap_or(index), reference.sym_type))
         })
         .min_by_key(|&(position, _)| position);
     let Some((position, sym_type)) = declaration else {
@@ -35,7 +34,7 @@ pub fn lld_type(
     };
     let mut first = (position, sym_type);
     for (file, object) in files.iter().enumerate() {
-        let position = file_positions.get(file).copied().unwrap_or(file);
+        let position = ranks.files.0.get(file).copied().unwrap_or(file);
         if position >= first.0 {
             continue;
         }

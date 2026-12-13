@@ -57,7 +57,7 @@ fn reserved_table_bytes_have_an_exclusive_file_backed_placement() {
     assert_eq!(area.is_some(), expected);
     if let Some(area) = area {
         assert_eq!(
-            (area.vaddr, area.offset, area.used, area.capacity),
+            (area.vaddr(), area.offset(), area.used(), area.capacity()),
             (table.addr, table.offset, table.size, capacity)
         );
     }

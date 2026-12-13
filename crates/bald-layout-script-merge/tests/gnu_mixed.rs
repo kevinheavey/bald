@@ -4,8 +4,9 @@ use bald_input_parse::parse_object;
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_merge_types::MergeWritePlan;
+use bald_layout_placement::merge::MergeRows;
 use bald_layout_placement::{DROPPED, Placement};
-use bald_layout_script_merge::{Policy, finish, plan};
+use bald_layout_script_merge::{Policy, finish, plan, rebase};
 use bald_layout_script_replay::replay_script_section;
 use bald_layout_script_types::OutSecs;
 use std::{fs, process::Command};
@@ -126,13 +127,18 @@ vector_table: .space 16
     assert_eq!(replayed.size, 48);
     assert_eq!(outsecs.secs[output].flags & SHF_MERGE, 0);
     outsecs.secs[output].size = replayed.size;
-    let mut maps = Vec::new();
-    let mut inputs = Vec::new();
-    finish(&storage, blocks, &replayed.merged, &outsecs.secs, &mut maps, &mut inputs, &mut MergeWritePlan::default())
-        .unwrap();
-    let string = |id| {
-        let index = inputs.iter().position(|input| *input == id).unwrap();
-        maps[index].map_offset(0).unwrap()
+    let mut maps = MergeRows::default();
+    let mut writes = MergeWritePlan::default();
+    let blocks = finish(&storage, blocks, &replayed.merged, &outsecs.secs, &mut maps, &mut writes).unwrap();
+    let string = |maps: &MergeRows<'_>, id| {
+        let (_, map) = maps.rows().find(|&(input, _)| *input == id).unwrap();
+        map.map_offset(0).unwrap()
     };
-    assert_eq!(string(strings[0]), string(strings[1]), "the common string is still deduplicated");
+    let first = string(&maps, strings[0]);
+    assert_eq!(first, string(&maps, strings[1]), "the common string is still deduplicated");
+    let moved: Vec<_> = replayed.merged.iter().map(|&(id, base)| (id, base + 16)).collect();
+    outsecs.secs[output].size += 16;
+    rebase(&storage, &blocks, &moved, &outsecs.secs, &mut maps, &mut writes).unwrap();
+    assert_eq!(string(&maps, strings[0]), first + 16);
+    assert_eq!(string(&maps, strings[1]), first + 16);
 }

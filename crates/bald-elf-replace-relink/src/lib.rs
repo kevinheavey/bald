@@ -740,7 +740,7 @@ fn place(
     timer.phase("replace-write");
     commit(par, cache, &attempt.changes, &dirty, saved.and_then(|record| record.revision));
     if attempt.stats {
-        let of = |area: bald_elf_replace_state::Area| format!("{} of {}", area.used, area.capacity);
+        let of = |area: bald_elf_replace_spans::cursor::Area| format!("{} of {}", area.used(), area.capacity());
         let (code, constants, data, relocated) = (of(state.code), of(state.rodata), of(state.data), of(state.relro));
         eprintln!("bald: patch segments: code {code}, read-only {constants}, data {data}, relocated {relocated} bytes");
     }

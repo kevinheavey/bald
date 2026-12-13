@@ -79,6 +79,12 @@ pub enum GotWrite {
 }
 
 /// The instruction family, prefix and value approved by the same reach check.
+/// Only a decision from [`GotWrite::decide`] permits an immediate rewrite.
+///
+/// ```compile_fail,E0603
+/// use bald_x86_got_relax::{GotUse, rewrite_immediate};
+/// rewrite_immediate(&mut [0; 8], 4, GotUse::Slot, 0);
+/// ```
 pub struct Immediate {
     kind: GotUse,
     rtype: u32,
@@ -230,7 +236,7 @@ fn alu(opcode: u8) -> bool {
 }
 
 /// Rewrite only a form already validated by `classify_gotpcrel`.
-pub fn rewrite_immediate(dst: &mut [u8], off: usize, kind: GotUse, rtype: u32) {
+fn rewrite_immediate(dst: &mut [u8], off: usize, kind: GotUse, rtype: u32) {
     let apx = rtype == R_X86_64_CODE_4_GOTPCRELX;
     let rex = rtype != R_X86_64_GOTPCRELX;
     if kind == GotUse::RelaxMovToLea {

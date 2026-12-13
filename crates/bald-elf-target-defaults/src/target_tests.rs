@@ -72,7 +72,7 @@ fn freebsd_output_format_brands_the_image() {
     elf.linking.ld_lld = true;
     elf.script.script_targets.push("elf64-littleaarch64-freebsd".into());
     let args = LinkArgs { common: &parsed.common, elf: &elf };
-    assert_eq!(super::osabi(&args, &[], &[], &[], &[]), 9);
+    assert_eq!(super::osabi(&args, &[], &[], Default::default()), 9);
 }
 
 #[test]

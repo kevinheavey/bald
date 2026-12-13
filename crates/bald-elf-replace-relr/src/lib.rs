@@ -16,7 +16,8 @@ use bald_elf_replace_elf::{Rela, Writes, span};
 /// A table's extent for its section header: address, offset and size.
 pub type Extent = (u64, u64, u64);
 use bald_elf_replace_image::{Dynamic, Image};
-use bald_elf_replace_state::{Area, State};
+use bald_elf_replace_spans::cursor::Area;
+use bald_elf_replace_state::State;
 use bald_elf_types::{DT_RELR, DT_RELRSZ};
 
 /// Set bits in a 63-word window whose exclusive end fits in an ELF64 address.
@@ -104,7 +105,10 @@ pub fn relatives(image: &Image<'_>, kind: u32) -> Vec<Rela> {
 /// segment the patch that is being made adds.
 fn offset(image: &Image<'_>, state: &State, address: u64) -> Option<u64> {
     let added = |area: &Area| {
-        address.checked_sub(area.vaddr).filter(|&within| within < area.capacity).map(|within| area.offset + within)
+        address
+            .checked_sub(area.vaddr())
+            .filter(|&within| within < area.capacity())
+            .map(|within| area.offset() + within)
     };
     image.elf.offset_of(address).or_else(|| [state.code, state.rodata, state.data].iter().find_map(added))
 }
@@ -126,9 +130,9 @@ pub fn rewrite(
     let Some(table) = table(image)? else {
         return Ok((new.to_vec(), None));
     };
-    let (other, extent) = table.rewrite(state.relr, |site| offset(image, state, site), gone, new, relative, writes)?;
-    state.relr.used = extent.2;
-    Ok((other, Some(extent)))
+    let (other, area) = table.rewrite(state.relr, |site| offset(image, state, site), gone, new, relative, writes)?;
+    state.relr = area;
+    Ok((other, Some((area.vaddr(), area.offset(), area.used()))))
 }
 
 impl Table<'_> {
@@ -140,7 +144,7 @@ impl Table<'_> {
         new: &[Rela],
         relative: u32,
         writes: &mut Writes,
-    ) -> Result<(Vec<Rela>, Extent), String> {
+    ) -> Result<(Vec<Rela>, Area), String> {
         let packs = |record: &&Rela| record.kind == relative && record.sym == 0 && record.offset & 1 == 0;
         let mut places: Vec<u64> = self.places.into_iter().filter(|&place| !gone(place)).collect();
         for record in new.iter().filter(packs) {
@@ -156,15 +160,13 @@ impl Table<'_> {
             bytes.extend_from_slice(&word.to_le_bytes());
         }
         let size = bytes.len() as u64;
-        if size > area.capacity {
-            return Err("the packed relocations' room is full".into());
-        }
-        for (tag, value) in [(DT_RELR, area.vaddr), (DT_RELRSZ, size)] {
+        let area = area.with_used(size).ok_or("the packed relocations' room is full")?;
+        for (tag, value) in [(DT_RELR, area.vaddr()), (DT_RELRSZ, size)] {
             let (at, _) = self.dynamic.get(tag as u64).ok_or("a dynamic entry is missing")?;
             writes.put(at + 8, value.to_le_bytes().to_vec());
         }
-        writes.put(area.offset, bytes);
-        Ok((new.iter().filter(|record| !packs(record)).copied().collect(), (area.vaddr, area.offset, size)))
+        writes.put(area.offset(), bytes);
+        Ok((new.iter().filter(|record| !packs(record)).copied().collect(), area))
     }
 }
 

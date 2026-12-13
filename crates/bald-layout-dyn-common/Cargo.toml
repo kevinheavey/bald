@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-layout-dyn-demand.workspace = true
 anyhow.workspace = true
 bald-binary-read.workspace = true
 bald-error.workspace = true
@@ -36,6 +37,7 @@ name = "symver"
 harness = false
 
 [dev-dependencies]
+bald-test-support-elf-images = { path = "../bald-test-support-elf-images" }
 bald-test-support-par.workspace = true
 bald-input-name = { path = "../bald-input-name" }
 bald-input-parse = { path = "../bald-input-parse" }

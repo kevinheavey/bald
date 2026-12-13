@@ -14,14 +14,12 @@ pub fn write_discovered(
     par: &Par,
     output: SharedMut<'_, u8>,
     files: &[FileRef],
-    merge_inputs: &[InputSectionId],
-    merge: &[FragMap<'_>],
+    merge: &bald_layout_placement::merge::MergeRows<'_>,
     outsecs: &[OutputSection],
 ) -> Result<()> {
-    let validated = validate_discovered(par, output.len(), files, merge_inputs, merge, outsecs)?;
-    let inputs: Vec<(&InputSectionId, &FragMap)> = merge_inputs
-        .iter()
-        .zip(merge.iter())
+    let validated = validate_discovered(par, output.len(), files, merge, outsecs)?;
+    let inputs: Vec<(&InputSectionId, &FragMap)> = merge
+        .rows()
         .filter(|(_, fragments)| {
             outsecs[fragments.outsec].flags & SHF_COMPRESSED == 0
                 && fragments.owns_fragments()
@@ -68,15 +66,11 @@ fn validate_discovered(
     par: &Par,
     output_len: usize,
     files: &[FileRef<'_>],
-    merge_inputs: &[InputSectionId],
-    merge: &[FragMap<'_>],
+    merge: &bald_layout_placement::merge::MergeRows<'_>,
     outsecs: &[OutputSection],
 ) -> Result<ValidatedMergeOutput> {
-    if merge_inputs.len() != merge.len() {
-        return Err(bald_error::internal("internal error: merge inputs and fragment maps differ in length"));
-    }
     let output_len = u64::try_from(output_len).map_err(|e| int_context(e, "output image exceeds 64-bit offsets"))?;
-    par.iter(merge_inputs).zip(par.iter(merge)).try_for_each(|(&section, fragments)| -> Result<()> {
+    merge.par_rows(par).try_for_each(|(&section, fragments)| -> Result<()> {
         let section_index = fragments.outsec.index();
         let output_section = outsecs.get(section_index).with_internal_context(|| {
             format!("internal error: merge fragments reference missing output section {section_index}")

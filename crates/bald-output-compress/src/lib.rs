@@ -7,7 +7,7 @@ use bald_elf_types::{ELFCOMPRESS_ZLIB, ELFCOMPRESS_ZSTD, SHF_ALLOC, SHF_COMPRESS
 use bald_error::InternalErrorExt as _;
 use bald_input_cache_state as cache;
 use bald_input_storage::LinkStorage;
-use bald_input_types::{FileRef, InputSectionId};
+use bald_input_types::FileRef;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_output_apply::apply_relocations;
 use bald_output_apply_types::{Job, RelocationLayout};
@@ -20,7 +20,7 @@ use rayon::prelude::*;
 pub struct CompressionLayout<'a, 'link> {
     pub jobs: JobLayout<'a, 'link>,
     pub relocation: RelocationLayout<'a, 'link>,
-    pub merge_inputs: &'a [InputSectionId],
+    pub merge: &'a bald_layout_placement::merge::MergeRows<'link>,
 }
 /// Compress non-allocated output sections into ELF `SHF_COMPRESSED` blobs.
 /// Runs after `compute` and before `write`; the caller commits the resulting
@@ -116,8 +116,7 @@ pub fn compress_sections<'link>(
     // Output sections that receive SHF_MERGE fragments (`.debug_str`,
     // `.debug_line_str`, `.comment`): these have no copy jobs, so they need
     // the merge path below to assemble their bytes.
-    let merge_targets: std::collections::HashSet<OutputSectionId> =
-        layout.relocation.merge.iter().map(|fm| fm.outsec).collect();
+    let merge_targets: std::collections::HashSet<OutputSectionId> = layout.merge.iter().map(|fm| fm.outsec).collect();
     // Even a candidate left raw can become compressible after an edit.
     // Record its current contributors while the uncompressed jobs still exist.
     if cache.0.read().is_enabled() && !candidates.is_empty() {
@@ -246,10 +245,7 @@ fn assemble<'link>(
         return Some(scratch);
     }
     // Merge strings carry no relocations.
-    if layout.merge_inputs.len() != layout.relocation.merge.len() {
-        return None;
-    }
-    for (&section, fm) in layout.merge_inputs.iter().zip(layout.relocation.merge.iter()) {
+    for (&section, fm) in layout.merge.rows() {
         if fm.outsec != output_section || !fm.owns_fragments() {
             continue;
         }

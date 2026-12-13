@@ -71,13 +71,49 @@ fn first_patch_relocates_both_unwind_tables_if_either_reservation_is_occupied() 
         let bytes = image_with_neighbor(neighbor);
         let image = Image::parse(&bytes).unwrap();
         let room = Room { unwind: Some(bald_elf_replace_room::Unwind { frame: 32, header: 32 }), ..Room::default() };
-        let state = first(&image, [0; 16], bytes.len() as u64, room);
+        let state = first(&image, [0; 16], bytes.len() as u64, room).unwrap();
         for (area, offset) in [(state.eh_frame, FRAME), (state.eh_frame_hdr, TABLE)] {
             if reuse {
-                assert_eq!((area.offset, area.vaddr, area.capacity), (offset, BASE + offset, 32));
+                assert_eq!((area.offset(), area.vaddr(), area.capacity()), (offset, BASE + offset, 32));
             } else {
-                assert!(area.offset >= bytes.len() as u64 && area.vaddr >= BASE + 256);
+                assert!(area.offset() >= bytes.len() as u64 && area.vaddr() >= BASE + 256);
             }
         }
     }
+}
+
+#[test]
+fn moved_frame_reuses_the_terminator_for_the_next_append() {
+    use bald_elf_replace_eh::{moved, parse};
+    use bald_elf_replace_spans::cursor::Area;
+
+    // zR CIE, one 16-bit PC-relative FDE, and the zero terminator.
+    let mut bytes = [0; 40];
+    bytes[..20].copy_from_slice(&[16, 0, 0, 0, 0, 0, 0, 0, 1, b'z', b'R', 0, 1, 0x78, 16, 1, 0x1a, 0, 0, 0]);
+    bytes[20] = 12;
+    bytes[24] = 24;
+    bytes[28..30].copy_from_slice(&512u16.to_le_bytes());
+    bytes[30] = 8;
+    let frames = parse(&bytes).unwrap();
+    let area = Area::new(0x1100, 0, 0, 40).unwrap();
+    let out = moved(&frames, 0x1000, area.vaddr()).unwrap();
+    assert_eq!(&out[28..30], &256u16.to_le_bytes());
+    let used = frames.end() as u64;
+    let stored = area.with_trailer(used, 4).unwrap();
+    assert_eq!(stored.used(), 36);
+    assert_eq!(stored.cursor().next(), area.vaddr() + 36);
+    assert_eq!(stored.cursor().end() - stored.cursor().next(), 4);
+    assert_eq!(stored.with_trailer(used + 1, 4), None);
+}
+
+#[test]
+fn first_declines_unrepresentable_file_and_address_reservations() {
+    let bytes = image_with_neighbor(Section::default());
+    let image = Image::parse(&bytes).unwrap();
+    assert!(first(&image, [0; 16], u64::MAX, Room::default()).is_none());
+    let room = Room {
+        protected: Some(bald_elf_replace_room::Protected { address: BASE + 16, capacity: u64::MAX }),
+        ..Room::default()
+    };
+    assert!(first(&image, [0; 16], bytes.len() as u64, room).is_none());
 }

@@ -50,11 +50,11 @@ fn aligned_body_converges_without_making_the_following_gap_section_contents() {
     let order = [OutputSectionId::from_u32(0), OutputSectionId::from_u32(1), OutputSectionId::from_u32(2)];
     let mut projection = Projection::new(&script, &[plan], &outputs, (4096, true, false, Arch::X86_64));
     for _ in 0..3 {
-        projection.apply(&mut outputs, &order);
-        // Inverse placement of .hooks and its preceding eight-byte array.
-        let hook_start = outputs[2].addr - outputs[1].size;
-        let array_start = hook_start - outputs[0].size;
-        projection.restore(&mut outputs);
+        let (hook_start, array_start) = projection.with_projection(&mut outputs, &order, |sections| {
+            // Inverse placement of .hooks and its preceding eight-byte array.
+            let hook_start = sections[2].addr - sections[1].size;
+            (hook_start, hook_start - sections[0].size)
+        });
         let replayed_end = hook_start.next_multiple_of(64);
         let replayed_size = replayed_end - hook_start;
         assert_eq!((array_start, hook_start, replayed_end), (0x3d88, 0x3d90, 0x3dc0));
@@ -69,9 +69,7 @@ fn a_page_gap_is_not_padding_from_the_body_align() {
     let (script, mut outputs, plan) = image(4096);
     let order = [OutputSectionId::from_u32(0), OutputSectionId::from_u32(1), OutputSectionId::from_u32(2)];
     let mut projection = Projection::new(&script, &[plan], &outputs, (4096, true, false, Arch::X86_64));
-    projection.apply(&mut outputs, &order);
-    assert_eq!(outputs[1].size, 0x30);
-    projection.restore(&mut outputs);
+    projection.with_projection(&mut outputs, &order, |sections| assert_eq!(sections[1].size, 0x30));
     assert_eq!(outputs[1].size, 0x30);
 }
 
@@ -81,6 +79,15 @@ fn failed_layout_restores_geometry_before_retry() {
     let order = [0, 1, 2].map(OutputSectionId::from_u32);
     let mut projection = Projection::new(&script, &[plan], &outputs, (4096, true, false, Arch::X86_64));
     projection.alignments.push((order[0], 8, 64));
+    let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        projection.with_projection(&mut outputs, &order, |sections| {
+            assert_eq!((sections[0].align, sections[1].size), (64, 0x38));
+            sections[0].addr = 0x2000;
+            panic!("interrupted layout");
+        });
+    }));
+    assert!(panic.is_err());
+    assert_eq!((outputs[0].align, outputs[1].size, outputs[0].addr), (8, 0x30, 0x2000));
     for result in [Err("layout"), Ok(())] {
         let actual = projection.with_projection(&mut outputs, &order, |sections| {
             assert_eq!((sections[0].align, sections[1].size), (64, 0x38));

@@ -1,0 +1,93 @@
+//! Finished SHF_MERGE maps and the inputs that supply their bytes.
+use bald_input_storage::LinkStorage;
+use bald_input_types::InputSectionId;
+use bald_layout_merge_types::{FragMap, MergeFrag, MergeMapId, OutputSectionId};
+use bald_par::Par;
+use rayon::prelude::*;
+
+use crate::Placement;
+
+/// Own both columns in placement order. Read-only map indexing needs no
+/// input loads, and writers cannot independently reorder either column.
+///
+/// ```compile_fail,E0596
+/// fn swap(rows: &mut bald_layout_placement::merge::MergeRows<'_>) {
+///     rows.swap(0, 1);
+/// }
+/// ```
+#[derive(Default)]
+pub struct MergeRows<'link> {
+    inputs: Vec<InputSectionId>,
+    maps: Vec<FragMap<'link>>,
+}
+
+impl<'link> MergeRows<'link> {
+    /// Build and place each map in the order of the original scan, reusing
+    /// the scan's input allocation. The slot is shared with its placement.
+    pub fn finish(
+        inputs: Vec<InputSectionId>,
+        placements: &mut [&mut [Placement]],
+        mut build: impl FnMut(usize) -> FragMap<'link>,
+    ) -> Self {
+        let mut maps = Vec::with_capacity(inputs.len());
+        for (index, section) in inputs.iter().enumerate() {
+            placements[section.file().index()][section.section().index()]
+                .set_merge_map(MergeMapId::from_usize_unchecked(index));
+            maps.push(build(index));
+        }
+        Self { inputs, maps }
+    }
+
+    /// The script planner has already assigned these slots in member order.
+    pub fn push_script(
+        &mut self,
+        section: InputSectionId,
+        storage: &'link LinkStorage,
+        output: OutputSectionId,
+        fragments: &'link [MergeFrag],
+    ) {
+        self.maps.push(FragMap::new(storage, output, fragments, false));
+        self.inputs.push(section);
+    }
+
+    #[inline]
+    pub fn rows(&self) -> impl ExactSizeIterator<Item = (&InputSectionId, &FragMap<'link>)> {
+        self.inputs.iter().zip(&self.maps)
+    }
+
+    #[inline]
+    pub fn par_rows(&self, par: &Par) -> impl IndexedParallelIterator<Item = (&InputSectionId, &FragMap<'link>)> {
+        par.iter(&self.inputs).zip(par.iter(&self.maps))
+    }
+
+    pub fn duplicate(&self, par: &Par, storage: &'link LinkStorage) -> Self {
+        let maps = par.iter(&self.maps).map(|map| map.duplicate(storage)).collect();
+        Self { inputs: self.inputs.clone(), maps }
+    }
+
+    /// Update only output offsets. Preserve the input, output section, and
+    /// whole-section alias status, rebuilding the lazy radix on first use.
+    pub fn rebase(&mut self, storage: &'link LinkStorage, index: usize, old: u32, new: u32) -> Option<()> {
+        let map = &mut self.maps[index];
+        let mut fragments = map.fragments().to_vec();
+        for fragment in &mut fragments {
+            fragment.out_off = fragment.out_off.checked_sub(old)?.checked_add(new)?;
+        }
+        let fragments = storage.with_arena(|arena| arena.copy_slice(&fragments));
+        *map = if map.owns_fragments() {
+            FragMap::new(storage, map.outsec, fragments, false)
+        } else {
+            FragMap::alias(storage, map.outsec, fragments, false)
+        };
+        Some(())
+    }
+}
+
+impl<'link> std::ops::Deref for MergeRows<'link> {
+    type Target = [FragMap<'link>];
+
+    #[inline]
+    fn deref(&self) -> &Self::Target {
+        &self.maps
+    }
+}

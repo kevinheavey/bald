@@ -1,6 +1,7 @@
 use bald_args_elf::LinkArgs;
 use bald_elf_link_options::{LinkOptionsInputs, build};
 use bald_elf_types::Arch;
+use bald_layout_dyn_demand::ranks::{DsoRanks, FileRanks, InputRanks};
 
 fn target(lld: bool, formats: &[&str], emulation: Option<Arch>) -> anyhow::Result<Arch> {
     let std::ops::ControlFlow::Continue(mut parsed) =
@@ -23,8 +24,7 @@ fn target(lld: bool, formats: &[&str], emulation: Option<Arch>) -> anyhow::Resul
                 files: &[],
                 dsos: &[],
                 needed: &Default::default(),
-                file_indices: &[],
-                dso_indices: &[],
+                ranks: InputRanks { files: FileRanks(&[]), dsos: DsoRanks(&[]) },
                 excluded_lto_symbols: &Default::default(),
                 has_lto: false,
                 rpath: None,
@@ -74,7 +74,8 @@ fn gnu_input_free_links_keep_the_default_machine() {
 
 #[test]
 fn slots_only_for_final_incremental_elf_images() {
-    use bald_elf_replace_admit::{Incremental, incremental, slots};
+    use bald_elf_replace_admit::{incremental, slots};
+    use bald_layout_control::Incremental;
     for (option, expected) in [
         ("-r", Incremental::Off),
         ("--oformat=binary", Incremental::Off),
@@ -93,7 +94,35 @@ fn slots_only_for_final_incremental_elf_images() {
                 let mode = incremental(&args, arch, &[]);
                 assert_eq!(mode, if enabled { expected } else { Incremental::Off });
                 assert_eq!(slots(&args, arch, &[]), mode == Incremental::Slots);
+                assert_eq!(mode.enabled(), mode != Incremental::Off);
+                assert_eq!(mode.uses_slots(), mode == Incremental::Slots);
             }
         }
+    }
+}
+
+#[test]
+fn unwind_metadata_allows_incremental_room_without_text_slots() {
+    use bald_layout_control::Incremental;
+    let std::ops::ControlFlow::Continue(mut parsed) =
+        bald_test_support_par::par(|par| bald_args::parse(par, ["--eh-frame-hdr", "input.o"].into_iter())).unwrap()
+    else {
+        panic!("expected link arguments")
+    };
+    parsed.elf.linking.incremental = true;
+    let args = LinkArgs { common: &parsed.common, elf: &parsed.elf };
+    for (unwinds, expected) in [(false, Incremental::Slots), (true, Incremental::Replace)] {
+        let storage = bald_input_storage::LinkStorage::new();
+        let mut bytes = bald_test_support_elf_images::object_bytes(&[]);
+        if unwinds {
+            // The first non-null section header in this ELF64 fixture.
+            bytes[132..136].copy_from_slice(&bald_elf_types::SHT_X86_64_UNWIND.to_le_bytes());
+        }
+        let file =
+            bald_test_support_par::par(|par| bald_input_parse::parse_object(par, &storage, "input.o", &bytes)).unwrap();
+        let mode = bald_elf_replace_admit::incremental(&args, Arch::X86_64, &[file]);
+        assert_eq!(mode, expected);
+        assert!(mode.enabled());
+        assert_eq!(mode.uses_slots(), !unwinds);
     }
 }

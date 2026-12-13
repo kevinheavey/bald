@@ -10,8 +10,7 @@ use bald_resolve_types::Resolution;
 /// Input positions are already normalized by load_order::positions.
 pub struct CommonInputs<'a> {
     pub common_bindings: &'a [bald_lto_abi::CommonBinding],
-    pub file_positions: &'a [usize],
-    pub dso_positions: &'a [usize],
+    pub ranks: bald_layout_dyn_demand::ranks::InputRanks<'a>,
     pub discarded: &'a [Option<Vec<bool>>],
 }
 
@@ -24,7 +23,7 @@ pub fn bind(
     lld: bool,
 ) -> anyhow::Result<()> {
     if lld {
-        lld::grow(resolution, dsos, files, (input.file_positions, input.dso_positions, None));
+        lld::grow(resolution, dsos, files, (input.ranks, None));
         return Ok(());
     }
     if input.common_bindings.is_empty() && simple::bind(resolution, dsos, files) {

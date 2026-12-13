@@ -466,7 +466,8 @@ fn relr_rewrite_checks_the_cursor_of_the_linked_image() {
     use bald_elf_replace_elf::Writes;
     use bald_elf_replace_image::Image as Input;
     use bald_elf_replace_relr::{relatives, rewrite};
-    use bald_elf_replace_state::{Area, State};
+    use bald_elf_replace_spans::cursor::Area;
+    use bald_elf_replace_state::State;
     use bald_elf_types::R_X86_64_RELATIVE;
     use bald_test_support_host_tools::elf_image::Image;
 
@@ -488,7 +489,7 @@ fn relr_rewrite_checks_the_cursor_of_the_linked_image() {
         assert_eq!(image.contents(relr), [base.to_le_bytes(), 3u64.to_le_bytes()].concat());
         let data = std::fs::read(path).unwrap();
         let parsed = Input::parse(&data).unwrap();
-        let area = Area { vaddr: relr.addr, offset: relr.offset, capacity: 16, used: 16 };
+        let area = Area::new(relr.addr, relr.offset, 16, 16).unwrap();
         let mut state = State { relr: area, ..State::default() };
         let mut writes = Writes::default();
         let result = rewrite(&parsed, &mut state, &|_| false, &[], R_X86_64_RELATIVE, &mut writes);
@@ -501,7 +502,7 @@ fn relr_rewrite_checks_the_cursor_of_the_linked_image() {
         } else {
             assert!(result.is_err());
             assert!(writes.bytes.is_empty());
-            assert_eq!(state.relr.used, 16);
+            assert_eq!(state.relr.used(), 16);
         }
     }
 }

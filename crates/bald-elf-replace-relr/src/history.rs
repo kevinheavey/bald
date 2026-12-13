@@ -1,6 +1,6 @@
 use super::{Image, Rela, State, Writes, relatives, rewrite};
 use bald_elf_replace_elf::Segment;
-use bald_elf_replace_state::Area;
+use bald_elf_replace_spans::cursor::Area;
 use bald_elf_types::{DT_RELR, DT_RELRENT, DT_RELRSZ, PF_R, PF_W, PT_DYNAMIC, PT_LOAD, R_X86_64_RELATIVE as RELATIVE};
 
 // One PT_LOAD and PT_DYNAMIC. The first rewrite moves the table from
@@ -9,7 +9,7 @@ const BASE: u64 = 0x1000;
 const A: u64 = BASE + 288;
 const B: u64 = A + 8;
 const C: u64 = B + 8;
-const DEST: Area = Area { vaddr: BASE + 264, offset: 264, capacity: 16, used: 0 };
+const DEST: Area = Area::new(BASE + 264, 264, 0, 16).unwrap();
 
 fn fixture(original: i64) -> [u8; 352] {
     let mut data = [0; 352];
@@ -59,8 +59,8 @@ fn apply(data: &mut [u8], state: &State, writes: Writes, expected: &[Rela]) {
         data[start..start + bytes.len()].copy_from_slice(&bytes);
     }
     let word = |at: usize| u64::from_le_bytes(data[at..at + 8].try_into().unwrap());
-    assert_eq!(word(184), DEST.vaddr);
-    assert_eq!(word(200), state.relr.used);
+    assert_eq!(word(184), DEST.vaddr());
+    assert_eq!(word(200), state.relr.used());
     assert_eq!(word(216), 8);
     if !expected.is_empty() {
         assert_eq!(word(264), expected[0].offset);
@@ -82,8 +82,8 @@ fn history(original: i64, first: i64, second: i64, shrink: bool) {
     let new = [relative(C, first)];
     let (other, extent) = rewrite(&image, &mut state, &|site| site == B, &new, RELATIVE, &mut writes).unwrap();
     assert!(other.is_empty());
-    assert_eq!(state.relr.used, 16);
-    assert_eq!(extent, Some((DEST.vaddr, DEST.offset, 16)));
+    assert_eq!(state.relr.used(), 16);
+    assert_eq!(extent, Some((DEST.vaddr(), DEST.offset(), 16)));
     drop(image);
     apply(&mut data, &state, writes, &[relative(A, original), relative(C, first)]);
 
@@ -95,8 +95,8 @@ fn history(original: i64, first: i64, second: i64, shrink: bool) {
         rewrite(&image, &mut state, &|site| shrink || site == A, insert, RELATIVE, &mut writes).unwrap();
     let size = if shrink { 0 } else { 16 };
     assert!(other.is_empty());
-    assert_eq!(state.relr.used, size);
-    assert_eq!(extent, Some((DEST.vaddr, DEST.offset, size)));
+    assert_eq!(state.relr.used(), size);
+    assert_eq!(extent, Some((DEST.vaddr(), DEST.offset(), size)));
     let expected = [relative(B, second), relative(C, first)];
     drop(image);
     apply(&mut data, &state, writes, if shrink { &[] } else { &expected });
@@ -121,7 +121,7 @@ fn only_even_symbol_free_relatives_leave_rela() {
     let new = [odd, packed, symbolic, absolute];
     let (other, extent) = rewrite(&image, &mut state, &|site| site == A, &new, RELATIVE, &mut writes).unwrap();
     assert_eq!(other, [odd, symbolic, absolute]);
-    assert_eq!(extent, Some((DEST.vaddr, DEST.offset, 16)));
+    assert_eq!(extent, Some((DEST.vaddr(), DEST.offset(), 16)));
     assert_eq!(writes.bytes.len(), 4);
     drop(image);
     apply(&mut data, &state, writes, &[relative(B, 17), packed]);
@@ -130,13 +130,13 @@ fn only_even_symbol_free_relatives_leave_rela() {
 #[test]
 fn capacity_error_does_not_publish_a_table() {
     let data = fixture(4);
-    let mut state = State { relr: Area { capacity: 8, ..DEST }, ..State::default() };
+    let mut state = State { relr: Area::new(DEST.vaddr(), DEST.offset(), 0, 8).unwrap(), ..State::default() };
     let image = Image::parse(&data).unwrap();
     let mut writes = Writes::default();
     let new = [relative(C, -5)];
     let error = rewrite(&image, &mut state, &|site| site == B, &new, RELATIVE, &mut writes).unwrap_err();
     assert_eq!(error, "the packed relocations' room is full");
-    assert_eq!(state.relr.used, 0);
+    assert_eq!(state.relr.used(), 0);
     // The caller must discard its local write queue on failure. There
     // can be an addend in it, but no tag updates or new table.
     for (offset, _) in writes.bytes {

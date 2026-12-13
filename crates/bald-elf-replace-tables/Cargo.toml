@@ -17,6 +17,7 @@ bald-elf-replace-image.workspace = true
 bald-elf-replace-object.workspace = true
 bald-elf-replace-plan.workspace = true
 bald-elf-replace-relr.workspace = true
+bald-elf-replace-spans.workspace = true
 bald-elf-replace-state.workspace = true
 bald-elf-replace-tls.workspace = true
 bald-elf-replace-unwind.workspace = true

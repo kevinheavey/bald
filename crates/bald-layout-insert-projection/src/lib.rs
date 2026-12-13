@@ -12,6 +12,17 @@ pub struct Projection {
     saved_sizes: Vec<(OutputSectionId, u64)>,
 }
 
+struct Applied<'a> {
+    projection: &'a Projection,
+    outputs: &'a mut [OutputSection],
+}
+
+impl Drop for Applied<'_> {
+    fn drop(&mut self) {
+        self.projection.restore(self.outputs);
+    }
+}
+
 impl Projection {
     #[expect(clippy::wildcard_enum_match_arm, reason = "only geometry-changing script items are projected")]
     pub fn new(
@@ -75,7 +86,13 @@ impl Projection {
     }
 
     /// Return the operation's result only after undoing temporary sizes and
-    /// alignments, including when the caller propagates a layout error.
+    /// alignments, including when the operation returns an error or unwinds.
+    ///
+    /// ```compile_fail,E0624
+    /// fn unscoped(projection: &mut bald_layout_insert_projection::Projection) {
+    ///     projection.apply(&mut [], &[]);
+    /// }
+    /// ```
     pub fn with_projection<T>(
         &mut self,
         outputs: &mut [OutputSection],
@@ -83,12 +100,11 @@ impl Projection {
         operation: impl FnOnce(&mut [OutputSection]) -> T,
     ) -> T {
         self.apply(outputs, order);
-        let result = operation(outputs);
-        self.restore(outputs);
-        result
+        let applied = Applied { projection: self, outputs };
+        operation(applied.outputs)
     }
 
-    pub fn apply(&mut self, outputs: &mut [OutputSection], order: &[OutputSectionId]) {
+    fn apply(&mut self, outputs: &mut [OutputSection], order: &[OutputSectionId]) {
         self.saved_sizes.clear();
         for &(id, alignment) in &self.padding_bodies {
             let section = &outputs[id];
@@ -126,7 +142,7 @@ impl Projection {
         }
     }
 
-    pub fn restore(&self, outputs: &mut [OutputSection]) {
+    fn restore(&self, outputs: &mut [OutputSection]) {
         for &(id, size) in &self.saved_sizes {
             outputs[id].size = size;
         }

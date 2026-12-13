@@ -2,6 +2,7 @@ use bald_args_elf::{ElfArgs, LinkArgs};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_dynamic::SharedObject;
 use bald_elf_link_options::{LinkOptionsInputs, build};
+use bald_layout_dyn_demand::ranks::{DsoRanks, FileRanks, InputRanks};
 use bald_layout_options::Options;
 
 #[repr(align(8))]
@@ -47,8 +48,7 @@ pub fn dso_link<T>(
                 files: &[],
                 dsos: &libraries,
                 needed: &Default::default(),
-                file_indices: &[],
-                dso_indices: &[0],
+                ranks: InputRanks { files: FileRanks(&[]), dsos: DsoRanks(&[0]) },
                 excluded_lto_symbols: &Default::default(),
                 has_lto: false,
                 rpath: None,

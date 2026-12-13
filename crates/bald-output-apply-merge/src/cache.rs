@@ -1,32 +1,106 @@
-/// A cache borrowing one immutable object and layout, with one lookup mode.
-/// Its map reference and prepared radix cannot outlive that layout. Context is
-/// passed explicitly to keep it in the caller's registers; reusing a cache
-/// with another context requires violating `resolve`'s safety contract.
+/// Reusable stack space. Binding installs a fresh cache, even when two
+/// layouts have the same lifetime and identical symbol ordinals. Keep this
+/// separate from the resolver so the context can stay in registers.
+pub struct MergeSlot<'a, 'link, const PREPARED: bool> {
+    cache: std::mem::MaybeUninit<Cache<'a, 'link, PREPARED>>,
+}
+
+impl<'a, 'link, const PREPARED: bool> MergeSlot<'a, 'link, PREPARED> {
+    #[inline(always)]
+    pub const fn empty() -> Self {
+        Self { cache: std::mem::MaybeUninit::uninit() }
+    }
+
+    #[inline(always)]
+    pub fn bind(
+        &mut self,
+        job: &'a Job,
+        obj: &'a ObjectFile<'link>,
+        layout: &'a MergeLayout<'a, 'link>,
+    ) -> MergeState<'_, 'a, 'link, PREPARED> {
+        MergeState { job, obj, layout, cache: self.cache.write(Cache::new()) }
+    }
+}
+
+/// A scoped merge resolver. Its cache and map references cannot be used with
+/// another job, object, or layout, even with identical lifetimes.
 ///
 /// Lookup mode belongs to the cache, so an ordinary lookup cannot publish a
 /// map reference that a later prepared lookup mistakes for an installed radix.
 /// ```compile_fail,E0308
 /// use bald_output_apply_merge::MergeState;
-/// fn change_mode(state: &mut MergeState<'_, '_, false>) {
-///     let _: &mut MergeState<'_, '_, true> = state;
+/// fn change_mode(state: &mut MergeState<'_, '_, '_, false>) {
+///     let _: &mut MergeState<'_, '_, '_, true> = state;
 /// }
 /// ```
 /// A cache also cannot escape a temporary layout, even when the input bytes
 /// themselves live longer:
 /// ```compile_fail,E0515
 /// use bald_input_types::ObjectFile;
-/// use bald_output_apply_merge::{MergeLayout, MergeState};
-/// use bald_output_apply_types::{Job, RelocationLayout};
-/// fn escape<'a, 'link>(job: &'a Job, obj: &'a ObjectFile<'link>,
-///                     layout: &'a MergeLayout<'a, 'link>) -> MergeState<'a, 'link, true> {
+/// use bald_output_apply_merge::{MergeLayout, MergeSlot, MergeState};
+/// use bald_output_apply_types::Job;
+/// fn escape<'a, 'link>(slot: &'a mut MergeSlot<'a, 'link, true>, job: &'a Job, obj: &'a ObjectFile<'link>,
+///                     layout: &'a MergeLayout<'a, 'link>) -> MergeState<'a, 'a, 'link, true> {
 ///     let maps = Vec::new();
 ///     let temporary = MergeLayout { merge: &maps, ..*layout };
-///     MergeState::new(job, obj, &temporary)
+///     slot.bind(job, obj, &temporary)
 /// }
 /// ```
 #[cfg_attr(doctest, doc = include_str!("../tests/context_lifetimes.md"))]
-pub struct MergeState<'a, 'link, const PREPARED: bool> {
-    context: std::marker::PhantomData<(&'a Job, &'a ObjectFile<'link>, &'a MergeLayout<'a, 'link>)>,
+pub struct MergeState<'cache, 'a, 'link, const PREPARED: bool> {
+    job: &'a Job,
+    obj: &'a ObjectFile<'link>,
+    layout: &'a MergeLayout<'a, 'link>,
+    cache: &'cache mut Cache<'a, 'link, PREPARED>,
+}
+
+impl<'cache, 'a, 'link, const PREPARED: bool> MergeState<'cache, 'a, 'link, PREPARED> {
+    #[inline(always)]
+    pub fn cached_symbol(&self, sym_idx: usize) -> bool {
+        self.cache.cached_symbol(sym_idx)
+    }
+
+    /// # Safety
+    /// `sym_idx` must identify a merge-section symbol in this object's symbol
+    /// table, and its placement must name a valid map in this layout.
+    /// ```compile_fail,E0133
+    /// fn unchecked(state: &mut bald_output_apply_merge::MergeState<'_, '_, '_, true>) {
+    ///     let _ = state.resolve(usize::MAX, 0);
+    /// }
+    /// ```
+    #[inline(always)]
+    pub unsafe fn resolve(&mut self, sym_idx: usize, addend: i64) -> Result<u64> {
+        // SAFETY: the stored context is fixed and the caller validates the symbol.
+        unsafe { self.cache.resolve(self.job, self.obj, self.layout, sym_idx, addend) }
+    }
+}
+
+/// RISC-V passes an immutable callback to the applier. Keep the cache lazy,
+/// independent of the references captured by the callback.
+pub struct LazyMerge<'a, 'link> {
+    job: &'a Job,
+    obj: &'a ObjectFile<'link>,
+    layout: &'a MergeLayout<'a, 'link>,
+    cache: std::cell::OnceCell<std::cell::RefCell<Cache<'a, 'link, false>>>,
+}
+
+impl<'a, 'link> LazyMerge<'a, 'link> {
+    #[inline(always)]
+    pub fn new(job: &'a Job, obj: &'a ObjectFile<'link>, layout: &'a MergeLayout<'a, 'link>) -> Self {
+        Self { job, obj, layout, cache: std::cell::OnceCell::new() }
+    }
+
+    /// # Safety
+    /// The symbol and its placement must be valid as for [`MergeState::resolve`].
+    #[inline(always)]
+    pub unsafe fn resolve(&self, sym_idx: usize, addend: i64) -> Result<u64> {
+        let state = self.cache.get_or_init(|| std::cell::RefCell::new(Cache::new()));
+        // SAFETY: this cache has one fixed context and the caller validates the symbol.
+        unsafe { state.borrow_mut().resolve(self.job, self.obj, self.layout, sym_idx, addend) }
+    }
+}
+
+struct Cache<'a, 'link, const PREPARED: bool> {
     last_shndx: CachedSection,
     last_map: Option<&'a FragMap<'link>>,
     last_base: u64,
@@ -137,18 +211,17 @@ impl CachedSymbol {
     }
 }
 
-impl<'a, 'link, const PREPARED: bool> MergeState<'a, 'link, PREPARED> {
+impl<'a, 'link, const PREPARED: bool> Cache<'a, 'link, PREPARED> {
     /// A symbol already resolved through this context's prepared merge map.
     /// Its merge marker is immutable, even when the next addend differs.
     #[inline(always)]
-    pub fn cached_symbol(&self, sym_idx: usize) -> bool {
+    fn cached_symbol(&self, sym_idx: usize) -> bool {
         PREPARED && self.last_sym.is(sym_idx)
     }
 
     #[inline(always)]
-    pub fn new(_job: &'a Job, _obj: &'a ObjectFile<'link>, _layout: &'a MergeLayout<'a, 'link>) -> Self {
+    fn new() -> Self {
         Self {
-            context: std::marker::PhantomData,
             last_shndx: CachedSection::EMPTY,
             last_map: None,
             last_base: 0,
@@ -158,26 +231,10 @@ impl<'a, 'link, const PREPARED: bool> MergeState<'a, 'link, PREPARED> {
         }
     }
 
-    /// Resolve `symbol + addend` through its fragment map. Always inline this
-    /// into the const-generic relocation loop so `PREPARED` erases the unused
-    /// cache path in ordinary links.
-    ///
-    /// # Safety
-    /// `job`, `obj`, and `layout` must be the same immutable context supplied
-    /// to `new`, on every call through this cache.
-    /// `sym_idx` must identify a merge-section symbol in this object's symbol
-    /// table, and its placement must name a valid map in this layout.
-    /// ```compile_fail,E0133
-    /// use bald_input_types::ObjectFile;
-    /// use bald_output_apply_merge::{MergeLayout, MergeState};
-    /// use bald_output_apply_types::{Job, RelocationLayout};
-    /// fn unchecked<'a, 'link>(state: &mut MergeState<'a, 'link, true>,
-    ///     job: &'a Job, obj: &'a ObjectFile<'link>, layout: &'a MergeLayout<'a, 'link>) {
-    ///     let _ = state.resolve(job, obj, layout, usize::MAX, 0);
-    /// }
-    /// ```
+    // SAFETY: always use the same job, object and layout for this cache.
+    // The symbol and its placement must belong to that context.
     #[inline(always)]
-    pub unsafe fn resolve(
+    unsafe fn resolve(
         &mut self,
         job: &'a Job,
         obj: &'a ObjectFile<'link>,

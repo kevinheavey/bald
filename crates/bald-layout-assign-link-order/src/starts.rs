@@ -3,7 +3,6 @@ use anyhow::Result;
 use bald_arithmetic::checked_align_up_pow2;
 use bald_input_storage::LinkStorage;
 use bald_layout_bin_types::Bin;
-use bald_layout_merge_types::{FragMap, MergeFrag};
 
 #[cold]
 pub fn pad<'link>(storage: &'link LinkStorage, bin: &mut Bin<'link>, starts: &[(String, u64)]) -> Result<()> {
@@ -45,22 +44,12 @@ pub fn pad<'link>(storage: &'link LinkStorage, bin: &mut Bin<'link>, starts: &[(
             }
         }
     }
-    for map in &mut bin.merge {
-        if let Some(&(_, pad)) = padding.iter().find(|&&(index, _)| index == map.outsec.index()) {
-            let pad = u32::try_from(pad)?;
-            let mut fragments = map.fragments().to_vec();
-            for fragment in &mut fragments {
-                fragment.out_off = fragment
-                    .out_off
-                    .checked_add(pad)
-                    .ok_or_else(|| anyhow::anyhow!("merged input padding overflows"))?;
-            }
-            let fragments: &'link [MergeFrag] = storage.with_arena(|arena| arena.copy_slice(&fragments));
-            *map = if map.owns_fragments() {
-                FragMap::new(storage, map.outsec, fragments, false)
-            } else {
-                FragMap::alias(storage, map.outsec, fragments, false)
-            };
+    for index in 0..bin.merge.len() {
+        let output = bin.merge[index].outsec.index();
+        if let Some(&(_, pad)) = padding.iter().find(|&&(id, _)| id == output) {
+            bin.merge
+                .rebase(storage, index, 0, u32::try_from(pad)?)
+                .ok_or_else(|| anyhow::anyhow!("merged input padding overflows"))?;
         }
     }
     for group in 0..bin.merge_writes.groups().len() {

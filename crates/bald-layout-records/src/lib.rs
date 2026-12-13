@@ -1,3 +1,5 @@
+use bald_layout_merge_types::OutputSectionId;
+
 /// One merged GNU property, including the 16-byte AArch64 PAuth core identity.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -113,8 +115,8 @@ impl Veneer {
 
     /// None selects the executable section containing this address.
     #[inline]
-    pub const fn section(&self) -> Option<u32> {
-        if self.section == u32::MAX { None } else { Some(self.section) }
+    pub const fn section(&self) -> Option<OutputSectionId> {
+        if self.section == u32::MAX { None } else { Some(OutputSectionId::from_u32(self.section)) }
     }
 
     /// This veneer, held by output section `section`.
@@ -123,9 +125,9 @@ impl Veneer {
     /// If the index cannot be represented separately from the absent marker.
     #[inline]
     #[must_use]
-    pub const fn in_section(self, section: usize) -> Self {
-        assert!(section < u32::MAX as usize, "veneer section index is not representable");
-        Self { section: section as u32, ..self }
+    pub const fn in_section(self, section: OutputSectionId) -> Self {
+        assert!(section.get() != u32::MAX, "veneer section index is not representable");
+        Self { section: section.get(), ..self }
     }
 }
 

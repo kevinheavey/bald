@@ -1,5 +1,5 @@
 use bald_elf_types::Arch;
-use bald_got_types::{GotEntry, GotTable, GotTarget};
+use bald_got_types::{GotEntry, GotTable, GotTarget, M68kWidth};
 use bald_input_types::{FileId, GlobalId, SectionRelocationId, SymbolId};
 
 fn sample() -> Vec<GotEntry> {
@@ -221,7 +221,41 @@ fn indexed_address_proof_keeps_manual_and_mixed_tables_conservative() {
 }
 
 #[test]
-fn invalid_m68k_width_leaves_the_entire_table_untouched() {
+fn m68k_widths_keep_stable_offsets_in_both_directories() {
+    use M68kWidth::{Byte, Long, Word};
+    let keys = sample();
+    assert_eq!(size_of::<M68kWidth>(), 1);
+    for dense in [false, true] {
+        for widths in [[Long, Byte, Word, Byte], [Long; 4]] {
+            let mut table = GotTable::new(Arch::M68k);
+            if dense {
+                table.reserve(&keys, keys.len());
+            }
+            assert_eq!(table.has_dense_global_addresses(keys.len()), dense);
+            for &key in &keys {
+                table.add(key);
+            }
+            let calls = std::cell::Cell::new(0);
+            table.arrange_m68k(|key| {
+                let i = calls.get();
+                assert!(key == keys[i]);
+                calls.set(i + 1);
+                widths[i % 4]
+            });
+            assert_eq!(calls.get(), keys.len());
+            let mut indices: Vec<_> = (0..keys.len()).collect();
+            indices.sort_by_key(|&i| widths[i % 4]);
+            for (slot, i) in indices.into_iter().enumerate() {
+                let offset = slot as u64 * 4;
+                assert!(table.entries[slot] == (keys[i], offset));
+                assert_eq!(table.get(&keys[i]), Some(&offset));
+            }
+        }
+    }
+}
+
+#[test]
+fn panicking_m68k_classifier_leaves_the_entire_table_untouched() {
     let keys = sample();
     for dense in [false, true] {
         let mut table = GotTable::new(Arch::M68k);
@@ -235,11 +269,11 @@ fn invalid_m68k_width_leaves_the_entire_table_untouched() {
         let invalid = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             table.arrange_m68k(|key| {
                 if key == keys[0] {
-                    4
+                    M68kWidth::Long
                 } else if key == keys[63] {
-                    3
+                    panic!("classification failed")
                 } else {
-                    1
+                    M68kWidth::Byte
                 }
             });
         }));

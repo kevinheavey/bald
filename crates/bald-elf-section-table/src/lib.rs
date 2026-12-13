@@ -188,25 +188,6 @@ impl WireShdr {
     }
 }
 
-/// Append one section header in the image's class and byte order.
-#[expect(clippy::too_many_arguments)]
-pub fn write_shdr(
-    format: Format,
-    out: &mut Vec<u8>,
-    name: u32,
-    sh_type: u32,
-    flags: u64,
-    addr: u64,
-    offset: u64,
-    size: u64,
-    link: u32,
-    info: u32,
-    align: u64,
-    entsize: u64,
-) -> Result<()> {
-    WireShdr { name, sh_type, flags, addr, offset, size, link, info, align, entsize }.append(format, out)
-}
-
 /// Append the headers a rewritten table ends with: the appended section's,
 /// if any, then the section-name table's. Each is `(name, offset, size)`.
 pub fn write_trailing_shdrs(
@@ -292,14 +273,14 @@ pub fn set_debug_names_metadata(data: &mut [u8], flags: u64, align: u64) -> Resu
 
 #[cfg(test)]
 mod tests {
-    use super::{Numbering, parse, write_shdr};
+    use super::{Numbering, WireShdr, parse};
     use crate::format::Format;
     use bald_binary_read::endian::Endian;
     use bald_elf_types::{SHT_NULL, SHT_STRTAB};
 
     #[test]
     fn wire_header_writes_named_fields_in_both_classes_and_orders() {
-        let row = super::WireShdr {
+        let row = WireShdr {
             name: 1,
             sh_type: 2,
             flags: 3,
@@ -325,7 +306,7 @@ mod tests {
                     }
                 }
                 assert_eq!(actual, expected);
-                let wide = super::WireShdr { offset: 1 << 32, ..row };
+                let wide = WireShdr { offset: 1 << 32, ..row };
                 assert_eq!(wide.append(format, &mut Vec::new()).is_ok(), is64);
             }
         }
@@ -358,10 +339,19 @@ mod tests {
         let shoff = elf.len() as u64;
         format.patch_header(&mut elf, shoff, numbering.e_shnum, numbering.e_shstrndx).unwrap();
         numbering.write_null(format, &mut elf).unwrap();
+        let mut expected = vec![0; format.shdr_size()];
+        let at = if format.is64 { 32 } else { 20 };
+        let mut fields = Vec::new();
+        format.append_word(&mut fields, count as u64).unwrap();
+        fields.extend_from_slice(&format.endian.bytes32((count - 1) as u32));
+        expected[at..at + fields.len()].copy_from_slice(&fields);
+        assert_eq!(&elf[shoff as usize..], expected);
         for _ in 1..count - 1 {
-            write_shdr(format, &mut elf, 0, SHT_NULL, 0, 0, 0, 0, 0, 0, 0, 0).unwrap();
+            WireShdr { sh_type: SHT_NULL, ..WireShdr::default() }.append(format, &mut elf).unwrap();
         }
-        write_shdr(format, &mut elf, 1, SHT_STRTAB, 0, 0, names, 11, 0, 0, 1, 0).unwrap();
+        WireShdr { name: 1, sh_type: SHT_STRTAB, offset: names, size: 11, align: 1, ..WireShdr::default() }
+            .append(format, &mut elf)
+            .unwrap();
         let image = parse(&elf).unwrap();
         assert_eq!(image.shdrs.len(), count);
         assert_eq!(image.shstrndx, count - 1);

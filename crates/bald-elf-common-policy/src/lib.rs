@@ -37,8 +37,7 @@ impl<'a> ArchiveVisibility<'a> {
 /// Original COMMON chronology is separate from generated object order.
 pub struct CommonOwners<'a> {
     pub dsos: &'a [bald_dynamic::SharedObject<'a>],
-    pub file_positions: &'a [usize],
-    pub dso_positions: &'a [usize],
+    pub ranks: bald_layout_dyn_demand::ranks::InputRanks<'a>,
     pub original: &'a [(Vec<u8>, bool)],
 }
 
@@ -70,14 +69,7 @@ pub fn hide_excluded(
         if commons.dsos.is_empty() {
             bald_layout_common_storage::owners(par, files, resolution)
         } else {
-            bald_lld_common_owners::owners(
-                files,
-                resolution,
-                commons.dsos,
-                commons.file_positions,
-                commons.dso_positions,
-                discarded,
-            )
+            bald_lld_common_owners::owners(files, resolution, commons.dsos, commons.ranks, discarded)
         }
     });
     for (index, file) in files.iter().enumerate() {

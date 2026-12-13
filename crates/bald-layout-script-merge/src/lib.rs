@@ -11,9 +11,7 @@ use bald_elf_types::{SHF_MERGE, SHF_STRINGS};
 use bald_error::InternalErrorExt as _;
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, InputSectionId};
-use bald_layout_merge_types::{
-    FragMap, MergeFrag, MergeMapId, MergeWrite, MergeWritePlan, OutputSection, OutputSectionId,
-};
+use bald_layout_merge_types::{MergeFrag, MergeMapId, MergeWrite, MergeWritePlan, OutputSection, OutputSectionId};
 use bald_layout_placement::{MERGE_SEC, Placement};
 use bald_layout_script_types::{ScriptItem, ScriptMergeBlock, ScriptSecPlan};
 use rayon::prelude::ParallelIterator;
@@ -394,8 +392,7 @@ pub fn finish<'link>(
     blocks: Vec<PendingBlock<'link>>,
     bases: &[(u32, u64)],
     outsecs: &[OutputSection],
-    merge: &mut Vec<FragMap<'link>>,
-    merge_inputs: &mut Vec<InputSectionId>,
+    merge: &mut bald_layout_placement::merge::MergeRows<'link>,
     merge_writes: &mut MergeWritePlan<'link>,
 ) -> Result<Vec<ScriptMergeBlock>> {
     let mut done = Vec::with_capacity(blocks.len());
@@ -414,8 +411,7 @@ pub fn finish<'link>(
                     .checked_add(shift)
                     .internal_context("internal error: merged fragment offset overflows")?;
             }
-            merge.push(FragMap::new(storage, block.out_sec, frags, false));
-            merge_inputs.push(section);
+            merge.push_script(section, storage, block.out_sec, frags);
         }
         let group = match block.writes.first() {
             Some(first) if !merge_writes.is_empty() => {
@@ -437,7 +433,7 @@ pub fn rebase<'link>(
     blocks: &[ScriptMergeBlock],
     bases: &[(u32, u64)],
     outsecs: &[OutputSection],
-    merge: &mut [FragMap<'link>],
+    merge: &mut bald_layout_placement::merge::MergeRows<'link>,
     merge_writes: &mut MergeWritePlan<'link>,
 ) -> Result<()> {
     for &(id, base) in bases {
@@ -446,10 +442,11 @@ pub fn rebase<'link>(
         if base == block.base {
             continue;
         }
-        for map in &mut merge[block.maps.clone()] {
-            let frags: Vec<MergeFrag> =
-                map.fragments().iter().map(|f| MergeFrag { out_off: f.out_off - block.base as u32, ..*f }).collect();
-            *map = rebased(storage, block.out_sec, frags, base)?;
+        let new = u32::try_from(base).internal_context("internal error: merged block offset overflows")?;
+        for index in block.maps.clone() {
+            merge
+                .rebase(storage, index, block.base as u32, new)
+                .internal_context("internal error: merged fragment offset overflows")?;
         }
         if let Some((group, first)) = block.group {
             let first = u32::try_from(base + u64::from(first))
@@ -458,20 +455,6 @@ pub fn rebase<'link>(
         }
     }
     Ok(())
-}
-
-fn rebased<'link>(
-    storage: &'link LinkStorage,
-    out_sec: OutputSectionId,
-    mut frags: Vec<MergeFrag>,
-    base: u64,
-) -> Result<FragMap<'link>> {
-    let base = u32::try_from(base).internal_context("internal error: merged block offset overflows")?;
-    for f in &mut frags {
-        f.out_off = f.out_off.checked_add(base).internal_context("internal error: merged fragment offset overflows")?;
-    }
-    let table = storage.with_arena(|arena| arena.copy_slice(&frags));
-    Ok(FragMap::new(storage, out_sec, table, false))
 }
 
 fn shifted(mut write: MergeWrite<'_>, base: u64) -> Result<MergeWrite<'_>> {

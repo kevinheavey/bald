@@ -1,15 +1,33 @@
-use bald_elf_replace_state::{Area, Name, Object, Region, State};
+use bald_elf_replace_spans::cursor::Area;
+use bald_elf_replace_state::{Name, Object, Region, State};
 
 #[test]
 fn restored_areas_have_representable_ends_and_fit_their_reservations() {
-    let full = Area { vaddr: u64::MAX - 8, offset: u64::MAX - 8, used: 8, capacity: 8 };
-    let mut state = State { code: full, ..State::default() };
-    assert_eq!(State::decode(&state.encode()), Some(state.clone()));
-    for invalid in
-        [Area { used: 9, ..full }, Area { vaddr: full.vaddr + 1, ..full }, Area { offset: full.offset + 1, ..full }]
-    {
-        state.code = invalid;
-        assert!(State::decode(&state.encode()).is_none());
+    let base = u64::MAX - 8;
+    let full = Area::new(base, base, 8, 8).unwrap();
+    assert_eq!(size_of::<Area>(), size_of::<[u64; 4]>());
+    assert_eq!(full.end(), u64::MAX);
+    assert_eq!(full.cursor().next(), u64::MAX);
+    assert_eq!(full.with_used(9), None);
+    assert_eq!(full.used(), 8);
+    assert_eq!(full.with_trailer(4, 4).unwrap().used(), 4);
+    assert_eq!(full.with_trailer(5, 4), None);
+    assert_eq!(full.with_trailer(u64::MAX, 4), None);
+    let state = State { code: full, ..State::default() };
+    let encoded = state.encode();
+    assert_eq!(State::decode(&encoded), Some(state));
+    let words = [base, base, 8, 8];
+    assert_eq!(&encoded[32..64], &words.map(u64::to_le_bytes).concat());
+    for (field, invalid) in [(0, base + 1), (1, base + 1), (2, 9)] {
+        let mut bad = words;
+        bad[field] = invalid;
+        let [vaddr, offset, used, capacity] = bad;
+        assert!(Area::new(vaddr, offset, used, capacity).is_none());
+        let mut bytes = encoded.clone();
+        bytes[32..64].copy_from_slice(&bad.map(u64::to_le_bytes).concat());
+        let (body, checksum) = bytes.split_at_mut(encoded.len() - 4);
+        checksum.copy_from_slice(&bald_input_cache_check::blob_identity(body).1.to_le_bytes());
+        assert!(State::decode(&bytes).is_none());
     }
 }
 
@@ -27,7 +45,7 @@ fn states_round_trip() {
         generation: [7; 16],
         output_size: 12345,
         original_symbols: [1, 2, 3, 4, 5],
-        code: Area { vaddr: 0x10_0000, offset: 0x2000, used: 64, capacity: 4096 },
+        code: Area::new(0x10_0000, 0x2000, 64, 4096).unwrap(),
         regions: vec![Region { name: b".symtab".to_vec(), offset: 1, size: 2, capacity: 3, origin: 4, origin_size: 5 }],
         objects: vec![Object {
             key: "lib.a(x.o)".into(),
@@ -61,7 +79,7 @@ fn states_round_trip() {
             notes: 9,
         }],
         empty_abbreviations: Some(8),
-        dynamic: [Area { vaddr: 0x100, offset: 0x200, used: 0x10, capacity: 0x100 }; 5],
+        dynamic: [Area::new(0x100, 0x200, 0x10, 0x100).unwrap(); 5],
         bounds_unused: true,
         shared_ownership: true,
         unchanged: std::sync::Arc::new(vec![("lib.rlib(a.o)".into(), 9)]),

@@ -9,20 +9,17 @@ use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_bin_merge_core::MergeInputId;
 use bald_layout_bin_merge_dedup::{PreDedupN, expand_ordered, expand_results, first_result};
 use bald_layout_bin_merge_names::MergeNameId;
-use bald_layout_merge_types::{
-    FragMap, LazyFrags, MergeFrag, MergeMapId, MergeWritePlan, MergeWritePlanBuilder, OutputSectionId,
-};
-use bald_layout_placement::Placement;
+use bald_layout_merge_types::{FragMap, LazyFrags, MergeFrag, MergeWritePlan, MergeWritePlanBuilder, OutputSectionId};
+use bald_layout_placement::{Placement, merge::MergeRows};
 use bald_layout_script_types::OutSecs;
 
-#[derive(Clone, Copy)]
 pub struct MergeDedupContext<'a, 'opts, 'link> {
     pub naming: bald_layout_bin_names::OrphanNaming,
     pub storage: &'link LinkStorage,
     pub files: &'a [FileRef<'link>],
     pub gc_sections: bool,
     pub script: Option<&'opts bald_script_sections::Sections>,
-    pub merge_inputs: &'a [InputSectionId],
+    pub merge_inputs: Vec<InputSectionId>,
 }
 
 /// `gc_done` carries `gc_prescanned`'s result when it already ran.
@@ -38,8 +35,7 @@ pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
     context: MergeDedupContext<'_, '_, 'link>,
     outsecs: &mut OutSecs,
     placements: &mut [&'link mut [Placement]],
-    merge: &mut Vec<FragMap<'link>>,
-) -> Result<(bool, MergeWritePlan<'link>)> {
+) -> Result<(MergeRows<'link>, bool, MergeWritePlan<'link>)> {
     let MergeDedupContext { storage, naming, files, gc_sections, script, merge_inputs } = context;
     const { assert!(OFFSETS == SHARDS + 1) }
     // Prove the u32 fragment-offset bound before GC compacts the shards.
@@ -96,7 +92,7 @@ pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
     let mut entry_sizes = vec![None; names.len()];
     let sec_out: Vec<OutputSectionId> = sec_ni
         .iter()
-        .zip(merge_inputs)
+        .zip(&merge_inputs)
         .map(|(&name, input)| {
             let id = osec_of[name.index()];
             {
@@ -226,17 +222,16 @@ pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
     };
 
     // Rebuild only GC-remapped names; wholly-live streams are already retained.
-    for (si, &rep) in representatives.iter().enumerate() {
-        let section = merge_inputs[si];
-        placements[section.file().index()][section.section().index()]
-            .set_merge_map(MergeMapId::from_usize_unchecked(merge.len()));
+    assert_eq!(merge_inputs.len(), representatives.len());
+    let merge = MergeRows::finish(merge_inputs, placements, |si| {
+        let rep = representatives[si];
         debug_assert_eq!(sec_out[si], sec_out[rep.index()]);
         let owner = rep.index() == si;
-        merge.push(match tables[frag_table_of[si].index()] {
+        match tables[frag_table_of[si].index()] {
             FinishedTable::Eager(frags) if owner => FragMap::new(storage, sec_out[si], frags, compact_merge_radix),
             FinishedTable::Eager(frags) => FragMap::alias(storage, sec_out[si], frags, compact_merge_radix),
             FinishedTable::Lazy(frags) => FragMap::lazy(storage, sec_out[si], frags, compact_merge_radix, owner),
-        });
-    }
-    Ok((many_merge_frags, merge_writes.finish()))
+        }
+    });
+    Ok((merge, many_merge_frags, merge_writes.finish()))
 }

@@ -62,7 +62,7 @@ pub(super) fn symbols<'link>(
             let mut name = Vec::new();
             for veneer in veneers {
                 let (address, target) = (veneer.address, veneer.target & !1);
-                let section = if let Some(index) = veneer.section().map(|s| s as usize).filter(|&s| s < outsecs.len()) {
+                let section = if let Some(index) = veneer.section().map(|s| s.index()).filter(|&s| s < outsecs.len()) {
                     index
                 } else if let Some(section) = outsecs.iter().position(|s| (s.addr..s.addr + s.size).contains(&address))
                 {

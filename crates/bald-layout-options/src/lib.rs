@@ -81,9 +81,7 @@ pub struct ImageOptions<'a> {
     /// `-z dead-reloc-in-nonalloc=GLOB=VALUE` rules, in order.
     pub dead_reloc: &'a [(String, u64)],
     pub shared: bool,
-    pub incremental: bool,
-    /// With `incremental`: each `.text` section sits in a slot to grow in.
-    pub slots: bool,
+    pub incremental: bald_layout_control::Incremental,
     pub relocatable: bool,
     pub image_base: Option<u64>,
     pub check_sections: bool,
@@ -149,8 +147,7 @@ pub struct DynamicOptions<'a> {
     pub android_packed_relocs: bool,
     pub mark_plt: bool,
     pub hash_style: bald_args_elf::HashStyle,
-    pub file_input_indices: &'a [usize],
-    pub dso_input_indices: &'a [usize],
+    pub ranks: bald_layout_dyn_demand::ranks::InputRanks<'a>,
     pub positional_input_order: bool,
     pub unresolved: bald_args_elf::Unresolved,
     pub undef_action: bald_args_elf::UndefAction,

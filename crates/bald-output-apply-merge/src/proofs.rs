@@ -92,7 +92,8 @@ fn check<const PREPARED: bool>(first: usize, off: u8) {
         outsecs: [Out { addr: 300 }, Out { addr: 100 }],
         placements: [[Index(0), Index(1), Index(0)]],
     };
-    let mut state = MergeState::<PREPARED>::new(&job, &obj, &layout);
+    let mut slot = MergeSlot::<PREPARED>::empty();
+    let mut state = slot.bind(&job, &obj, &layout);
     let x = u64::from(off);
     // Same key across sections, repeated hits, a colliding key, then a return.
     for (sym, offset, hit) in
@@ -102,14 +103,14 @@ fn check<const PREPARED: bool>(first: usize, off: u8) {
         let before = maps[1 - sym].calls.get();
         let addend = offset as i64 - symbols[sym].st_value as i64;
         // SAFETY: both local symbols identify valid maps in this one context.
-        let value = unsafe { state.resolve(&job, &obj, &layout, sym, addend) }.unwrap();
+        let value = unsafe { state.resolve(sym, addend) }.unwrap();
         assert!(value == offset + if sym == 0 { 329 } else { 113 });
         // Only the second query has both the same section and the same
         // full key. A collision in the same slot is still a cache miss.
         let cached = PREPARED && hit && offset == x;
         assert!(maps[1 - sym].calls.get() == before + usize::from(!cached));
         if PREPARED {
-            let cache = state.prepared.installed_mut();
+            let cache = state.cache.prepared.installed_mut();
             assert!(cache.keys[offset as usize & 31] == offset + 1);
             let installed = cache.bucket;
             assert!(installed.slots().as_ptr() == maps[1 - sym].prepare_offset_map().slots().as_ptr());

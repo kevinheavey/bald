@@ -3,7 +3,7 @@ use bald_elf_types::{Arch, R_X86_64_32, R_X86_64_64, R_X86_64_NONE};
 use bald_input_types::ObjectFile;
 use bald_output_apply_aarch64 as aarch64;
 use bald_output_apply_errors::reloc_err;
-use bald_output_apply_merge::{self as merge, MergeState};
+use bald_output_apply_merge::{self as merge, MergeSlot};
 use bald_output_apply_riscv64 as riscv64;
 use bald_output_apply_routing::{discarded, tls};
 use bald_output_apply_types::{Job, RelocationLayout};
@@ -88,14 +88,9 @@ fn apply_section<'link>(
     match layout.arch {
         Arch::Riscv64 | Arch::Riscv32 | Arch::Riscv64Be | Arch::Riscv32Be => {
             let merge_layout = merge::MergeLayout::new(layout, job, obj, resolution);
-            let state = std::cell::OnceCell::new();
-            // SAFETY: architecture appliers request only validated merge symbols, in this fixed context.
-            let merged = |sym, addend| unsafe {
-                state
-                    .get_or_init(|| std::cell::RefCell::new(MergeState::<false>::new(job, obj, &merge_layout)))
-                    .borrow_mut()
-                    .resolve(job, obj, &merge_layout, sym, addend)
-            };
+            let state = merge::LazyMerge::new(job, obj, &merge_layout);
+            // SAFETY: architecture appliers request only validated merge symbols.
+            let merged = |sym, addend| unsafe { state.resolve(sym, addend) };
             if layout.arch.big_endian() {
                 return riscv64::apply_section::<true>(job, dst, obj, resolution, layout, src, merged);
             }
@@ -106,9 +101,10 @@ fn apply_section<'link>(
         }
         Arch::Ppc32 | Arch::Sparc64 | Arch::LoongArch32 | Arch::LoongArch64 => {
             let merge_layout = merge::MergeLayout::new(layout, job, obj, resolution);
-            let mut state = MergeState::<false>::new(job, obj, &merge_layout);
+            let mut slot = MergeSlot::<false>::empty();
+            let mut state = slot.bind(job, obj, &merge_layout);
             // SAFETY: the appliers request only validated merge symbols, in this fixed context.
-            let merged = |sym, addend| unsafe { state.resolve(job, obj, &merge_layout, sym, addend) };
+            let merged = |sym, addend| unsafe { state.resolve(sym, addend) };
             if layout.arch == Arch::Ppc32 {
                 bald_output_apply_ppc32::apply_section(job, dst, obj, resolution, layout, merged)
             } else if layout.arch == Arch::Sparc64 {
@@ -420,7 +416,8 @@ fn apply_relocations_loop<
         .and_then(|routes| routes.lookup());
     let dtp = layout.tls_vaddr as i64;
     let merge_layout = merge::MergeLayout::new(layout, job, obj, resolution);
-    let mut merge_state = MergeState::<MERGE_FIRST>::new(job, obj, &merge_layout);
+    let mut slot = MergeSlot::<MERGE_FIRST>::empty();
+    let mut merge_state = slot.bind(job, obj, &merge_layout);
     let section_deletions = layout.deletions.section(job.section);
     let jump_flip = layout.x86_jump_flips.get(&job.section);
     let arm_debug = ARM && obj.sections[shndx].sh_flags & bald_elf_types::SHF_ALLOC == 0;
@@ -619,7 +616,7 @@ fn apply_relocations_loop<
         // A section symbol's merge fragment depends on S+A, not S alone.
         if is_merge {
             // SAFETY: this context is fixed; sym_idx is bounded and is_merge proves its placement.
-            let merged = unsafe { merge_state.resolve(job, obj, &merge_layout, sym_idx, a)? };
+            let merged = unsafe { merge_state.resolve(sym_idx, a)? };
             if MERGE_FIRST && !X86 && rtype == R_X86_64_32 {
                 if off + 4 > dst.len() {
                     return Err(reloc_err(obj, rtype, sym_idx, "has out-of-bounds offset"));

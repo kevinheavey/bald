@@ -1,4 +1,5 @@
 #![forbid(clippy::pub_use)]
+pub mod ranks;
 use bald_input_types::{DsoId, GlobalId};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::cmp::Reverse;

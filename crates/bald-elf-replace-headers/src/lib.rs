@@ -37,8 +37,8 @@ pub struct LoadedTable<K> {
     kind: std::marker::PhantomData<K>,
 }
 impl<K> LoadedTable<K> {
-    pub fn from_area(area: bald_elf_replace_state::Area, size: u64) -> Self {
-        Self::new(Address(area.vaddr), FileOffset(area.offset), ByteLen(size))
+    pub fn from_area(area: bald_elf_replace_spans::cursor::Area, size: u64) -> Self {
+        Self::new(Address(area.vaddr()), FileOffset(area.offset()), ByteLen(size))
     }
     pub fn new(address: Address, offset: FileOffset, len: ByteLen) -> Self {
         Self { address, offset, len, kind: std::marker::PhantomData }
@@ -84,7 +84,7 @@ pub fn section_of<'a>(image: &'a Image<'_>, state: &'a State) -> impl Fn(u64) ->
     let original = image.elf.find(b".bald.eh_frame.orig").map(|i| (i as u32, image.elf.sections[i])).or_else(|| {
         // The records a first patch moves leave their copy a section
         // of its own; those that stay where they are have theirs.
-        let moved = |i: usize| image.elf.sections[i].addr != state.eh_frame.vaddr;
+        let moved = |i: usize| image.elf.sections[i].addr != state.eh_frame.vaddr();
         (image.elf.find(b".eh_frame"))
             .map(|i| (if moved(i) { image.elf.sections.len() as u32 + 3 } else { i as u32 }, image.elf.sections[i]))
     });
@@ -96,7 +96,7 @@ pub fn section_of<'a>(image: &'a Image<'_>, state: &'a State) -> impl Fn(u64) ->
             return index;
         }
         for (n, area) in [state.code, state.rodata, state.data].iter().enumerate() {
-            if area.vaddr <= address && address < area.end() {
+            if area.vaddr() <= address && address < area.end() {
                 return areas[n];
             }
         }
@@ -196,16 +196,15 @@ pub fn rewrite(
     sections[strings].size = strtab_size;
     // The patch segments' own sections.
     // Its constants follow the tables a first patch moved there, if any.
-    let within =
-        |area: &&bald_elf_replace_state::Area| state.rodata.vaddr <= area.vaddr && area.vaddr < state.rodata.end();
+    let within = |area: &&bald_elf_replace_spans::cursor::Area| {
+        state.rodata.vaddr() <= area.vaddr() && area.vaddr() < state.rodata.end()
+    };
     let areas_moved = [state.eh_frame, state.eh_frame_hdr, state.rela_dyn, state.relr];
-    let constants = areas_moved.iter().filter(within).map(|area| area.vaddr.checked_add(area.capacity)).max();
-    let constants =
-        constants.unwrap_or(Some(state.rodata.vaddr)).ok_or("the replacement read-only arena is malformed")?;
+    let constants = areas_moved.iter().filter(within).map(|area| area.end()).max().unwrap_or(state.rodata.vaddr());
     let extents = [
-        (state.code, state.code.vaddr, SHF_ALLOC | SHF_EXECINSTR, 16),
+        (state.code, state.code.vaddr(), SHF_ALLOC | SHF_EXECINSTR, 16),
         (state.rodata, constants, SHF_ALLOC, 16),
-        (state.data, state.data.vaddr, SHF_ALLOC | SHF_WRITE, 8),
+        (state.data, state.data.vaddr(), SHF_ALLOC | SHF_WRITE, 8),
     ];
     if first {
         let mut names = image.elf.bytes(shstrndx).ok_or("bad .shstrtab")?.to_vec();
@@ -218,7 +217,7 @@ pub fn rewrite(
                 kind: SHT_PROGBITS,
                 flags,
                 addr: start,
-                offset: area.offset + (start - area.vaddr),
+                offset: area.offset() + (start - area.vaddr()),
                 size: 0,
                 align,
                 ..Section::default()
@@ -238,7 +237,7 @@ pub fn rewrite(
     let areas = area_sections(image);
     for (n, &(area, start, _, _)) in extents.iter().enumerate() {
         let section = &mut sections[areas[n] as usize];
-        section.size = (area.vaddr + area.used).saturating_sub(start);
+        section.size = (area.vaddr() + area.used()).saturating_sub(start);
     }
     let count = sections.len();
     let mut table_bytes = Vec::with_capacity(count * SECTION_SIZE);

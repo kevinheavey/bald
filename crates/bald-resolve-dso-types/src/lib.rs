@@ -123,7 +123,7 @@ pub fn finish_with_warnings(
     resolution: &mut Resolution<'_>,
     (files, discarded): (&[FileRef<'_>], &[Option<Vec<bool>>]),
     libraries: (&[SharedObject<'_>], &[SharedObject<'_>]),
-    positions: (&[usize], &[usize], Option<&[u32]>),
+    positions: (bald_layout_dyn_demand::ranks::InputRanks<'_>, Option<&[u32]>),
     (lld, shared): (bool, bool),
     version_script: Option<&bald_version_script::VersionScript>,
     warning: Option<&dyn Fn(&str)>,
@@ -136,12 +136,7 @@ pub fn finish_with_warnings(
                 resolution,
                 libraries.0,
                 files,
-                &bald_resolve_dso_commons::CommonInputs {
-                    common_bindings,
-                    file_positions: positions.0,
-                    dso_positions: positions.1,
-                    discarded,
-                },
+                &bald_resolve_dso_commons::CommonInputs { common_bindings, ranks: positions.0, discarded },
                 lld,
             )
         }?;
@@ -194,7 +189,7 @@ fn apply<'a>(
     files: &[FileRef<'_>],
     discarded: &[Option<Vec<bool>>],
     (dsos, needed): (&[SharedObject<'a>], &[SharedObject<'a>]),
-    (file_positions, dso_positions, arrivals): (&[usize], &[usize], Option<&[u32]>),
+    (ranks, arrivals): (bald_layout_dyn_demand::ranks::InputRanks<'_>, Option<&[u32]>),
     shared: bool,
     warning: Option<&dyn Fn(&str)>,
 ) -> anyhow::Result<()> {
@@ -204,10 +199,10 @@ fn apply<'a>(
     let native_tls =
         shared && resolution.globals.iter().any(|global| global.tls & bald_resolve_types::TLS_REFERENCE != 0);
     let diagnostic_replay = shared && warning.is_some() && {
-        let last = file_positions.iter().copied().map(|at| position(at, arrivals)).max().unwrap_or(0);
+        let last = ranks.files.0.iter().copied().map(|at| position(at, arrivals)).max().unwrap_or(0);
         dsos.iter()
             .enumerate()
-            .any(|(index, _)| position(dso_positions.get(index).copied().unwrap_or(usize::MAX), arrivals) < last)
+            .any(|(index, _)| position(ranks.dsos.0.get(index).copied().unwrap_or(usize::MAX), arrivals) < last)
             && may_change_type(par, files, &libraries)
     };
     if shared && !native_tls && !diagnostic_replay && !libraries.iter().any(|library| library.has_tls_definitions) {
@@ -341,7 +336,7 @@ fn apply<'a>(
                 undefined_glob: &[],
                 undefined: &[],
                 gc_sections: false,
-                order: bald_dso_selection_policy::order::InputOrder { positional: true, file_positions, dso_positions },
+                order: bald_dso_selection_policy::order::InputOrder { positional: true, ranks },
                 unresolved: bald_layout_dyn_select::UnresolvedPolicy {
                     undef_action: bald_args_elf::UndefAction::Fail,
                     shared: true,
@@ -370,7 +365,7 @@ fn apply<'a>(
         let regular: Vec<Vec<TargetedEvent>> = (par.iter(files).enumerate())
             .map(|(file, object)| {
                 let mut found = Vec::new();
-                let at = position(file_positions.get(file).copied().unwrap_or(file), arrivals);
+                let at = position(ranks.files.0.get(file).copied().unwrap_or(file), arrivals);
                 for (local, id) in resolution.file_globals[file].iter().enumerate() {
                     let Some(targets) = by_global.get(id) else {
                         continue;
@@ -418,7 +413,7 @@ fn apply<'a>(
         .collect();
     for (library, found) in shared_events.into_iter().enumerate() {
         let at = if library < dsos.len() {
-            position(dso_positions.get(library).copied().unwrap_or(usize::MAX), arrivals)
+            position(ranks.dsos.0.get(library).copied().unwrap_or(usize::MAX), arrivals)
         } else {
             usize::MAX
         };
@@ -434,7 +429,7 @@ fn apply<'a>(
             let global = &resolution.globals[id.index()];
             let at = match global.def {
                 Definition::Section(reference) => position(
-                    file_positions.get(reference.file.index()).copied().unwrap_or(reference.file.index()),
+                    ranks.files.0.get(reference.file.index()).copied().unwrap_or(reference.file.index()),
                     arrivals,
                 ),
                 Definition::Common { .. } => candidate
