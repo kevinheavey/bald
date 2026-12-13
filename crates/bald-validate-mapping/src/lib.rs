@@ -32,7 +32,7 @@ pub fn without_reserved<'a>(image: &'a Elf<'_>, output: &[u8]) -> Result<&'a [Se
 }
 
 pub fn check(elf: &Elf<'_>, text: Option<u64>, data: Option<u64>, replaced: Option<&[u8]>) -> Result<(), Error> {
-    check_static(elf, text, data, replaced, replaced.is_some(), false)
+    check_static(elf, text, data, replaced, replaced.is_some(), false, None)
 }
 
 /// Static ELF32 uses a shorter main header and shorter program headers.
@@ -51,6 +51,7 @@ pub fn check_static(
     replaced: Option<&[u8]>,
     frame_header: bool,
     clone_table: bool,
+    previous: Option<(&Elf<'_>, &[u8])>,
 ) -> Result<(), Error> {
     if elf.kind != 2 {
         return Err(Contradiction("expected ET_EXEC".into()));
@@ -62,7 +63,11 @@ pub fn check_static(
         replaced,
         Profile { frames: frame_header, ..Profile::default() },
         if clone_table { Padding::CloneTable(None) } else { Padding::Plain },
-    )
+    )?;
+    if let Some(image) = replaced {
+        unwind::frame_spare(elf, image, previous)?;
+    }
+    Ok(())
 }
 
 /// Static AArch64 links align the protected GOT to 64 KiB. LLD can

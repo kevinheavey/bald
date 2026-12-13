@@ -159,3 +159,75 @@ fn constant_only_read_only_data_keeps_its_named_references() {
     image[at] ^= 1;
     assert!(matches!(validate(&options, &[&input], &image), Err(Error::Contradiction(_))));
 }
+
+#[test]
+fn matching_pointers_cannot_promote_alignment_fill_to_a_zero_constant() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = assemble(
+        dir.path(),
+        "input.o",
+        r#"
+        .text
+        .globl _start
+        _start: ret
+        .section .rodata.a,"aMS",@progbits,1
+        .asciz "0098"
+        .section .rodata.b,"aM",@progbits,8
+        .balign 4
+        .Lzero: .quad 0
+        .section .rodata.c,"aM",@progbits,16
+        .balign 16
+        .ascii "0000000000000025"
+        .section .rodata.d,"aMS",@progbits,1
+        .asciz "0031"
+        .section .rodata.e,"aM",@progbits,16
+        .balign 16
+        .ascii "0000000000000045"
+        .section .rodata.f,"aM",@progbits,8
+        .balign 8
+        .Ldup: .quad 0
+        .data
+        .quad .Lzero, .Ldup+3
+        "#,
+    );
+    // Supply a concrete valid layout, regardless of how the installed
+    // linker orders its own mergeable sections.
+    assemble(
+        dir.path(),
+        "image.o",
+        r#"
+        .text
+        .globl _start
+        _start: ret
+        .section .rodata,"a",@progbits
+        .balign 16
+        .asciz "0098"
+        .balign 8
+        .Lzero: .quad 0
+        .ascii "0000000000000025"
+        .asciz "0031"
+        .balign 16
+        .ascii "0000000000000045"
+        .data
+        .quad .Lzero, .Lzero+3
+        "#,
+    );
+    let image = link(dir.path(), &["image.o"], false, true);
+    let options = Options { stripped: true, ..Options::default() };
+    validate(&options, &[&input], &image).unwrap();
+    let parsed = parse(&image).unwrap();
+    let data = parsed.sections.iter().find(|s| s.name == b".data").unwrap();
+    let ro = parsed.sections.iter().find(|s| s.name == b".rodata").unwrap();
+    assert_eq!(ro.data[8..16], ro.data[40..48]);
+    for mask in 1..4 {
+        let mut bad = image.clone();
+        for (i, offset) in [40, 43].into_iter().enumerate() {
+            if mask & (1 << i) != 0 {
+                let at = data.offset as usize + 8 * i;
+                bad[at..at + 8].copy_from_slice(&(ro.addr + offset).to_le_bytes());
+            }
+        }
+        let error = validate(&options, &[&input], &bad).unwrap_err();
+        assert!(matches!(&error, Error::Contradiction(s) if s.contains("expected target")), "{error}");
+    }
+}

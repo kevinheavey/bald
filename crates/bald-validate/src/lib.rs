@@ -422,13 +422,13 @@ fn check<'a>(
     let mut tls_spare = None;
     let moved =
         dynamic && options.reserved && options.driver.is_some() && options.eh_frame_hdr && mapping::hosted_spares(&out);
+    let predecessor = previous.map(|p| (&p.elf, p.bytes));
     if dynamic && options.reserved && options.driver.is_some() && options.eh_frame_hdr {
         tls_spare =
             mapping::check_incremental_client(&out, image, clone_table, initial.and_then(|i| i.tables.as_ref()))
                 .map_err(output_error)?;
     } else if dynamic && (options.reserved || options.replaced) {
-        mapping::check_reserved_pie(&out, image, options.replaced, previous.map(|p| (&p.elf, p.bytes)))
-            .map_err(output_error)?;
+        mapping::check_reserved_pie(&out, image, options.replaced, predecessor).map_err(output_error)?;
     } else if soname.is_some() {
         mapping::check_hosted_shared(&out, table_requested && has_frame, clone_table.then_some(image))
             .map_err(output_error)?;
@@ -445,6 +445,7 @@ fn check<'a>(
             options.replaced.then_some(image),
             options.replaced || options.eh_frame_hdr && has_frame,
             clone_table,
+            predecessor,
         )
         .map_err(output_error)?;
     }

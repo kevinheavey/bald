@@ -64,6 +64,7 @@ jobs:
           python3 scripts/check-validator-dependencies.py
           cargo build --locked --profile ci-test -p bald-validate
           cargo build --locked --profile ci-test -p bald-validate-capture --example link_snapshot
+          python3 scripts/check-validator-dependencies.py --built target/ci-test/bald-validate target/release/bald-elf
           cargo test --locked --profile ci-test -p 'bald-validate*'
           export BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/release/bald-elf"
           export BALD_INTERNAL_TEST_VALIDATOR="$PWD/target/ci-test/bald-validate"
@@ -120,6 +121,15 @@ jobs:
           python3 scripts/verify-validator-hosted-tls.py --commit-crash \
             --linker target/ci-test/bald-elf --validator target/ci-test/bald-validate \
             --snapshot target/ci-test/examples/link_snapshot
+          probes="$(mktemp -d)"
+          trap 'rm -rf "$probes"' EXIT
+          curl -fsSL --retry 3 -o "$probes/zlib.tar.gz" \
+            https://deb.debian.org/debian/pool/main/z/zlib/zlib_1.3.dfsg+really1.3.1.orig.tar.gz
+          # The harness verifies the pinned archive before extraction.
+          python3 scripts/verify-validator-minigzip.py --commit-crash \
+            --linker target/ci-test/bald-elf --validator target/ci-test/bald-validate \
+            --snapshot target/ci-test/examples/link_snapshot --zlib "$probes/zlib.tar.gz" \
+            --destination "$probes/minigzip"
       - name: Full differential and semantic campaign
         env:
           FUZZ_SECS: 20

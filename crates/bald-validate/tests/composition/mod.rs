@@ -149,3 +149,50 @@ fn two_imports_can_reorder_stubs_slots_and_records_without_changing_calls() {
     }
     assert_eq!(valid, 32);
 }
+
+#[test]
+fn a_zero_version_hash_changes_runtime_lookup_but_never_the_link_requirement() {
+    // The two version names differ by a single byte and have SysV hashes
+    // zero and one respectively. glibc treats zero as an unversioned use.
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    for (name, hash) in [("hxxxzd0", 0u32), ("hxxxzd1", 1)] {
+        assert_eq!(bald_validate_elf::hash::sysv(name.as_bytes()), hash);
+        for old_first in [true, false] {
+            let script = if old_first { format!("V1 {{}}; {name} {{}};") } else { format!("{name} {{}}; V1 {{}};") };
+            let provider = super::named_dual_provider(dir, &script, true, name);
+            let lib = provider.validate();
+            let deps = [Dependency { library: &lib, as_needed: true }];
+            for now in [false, true] {
+                let req = Request { now, search: Some(Search::Runpath(b"$ORIGIN")), ..request(&deps) };
+                for call in ["call public@PLT", "call *public@GOTPCREL(%rip)"] {
+                    let (input, app) = build(dir, &format!("{call}; mov %eax,%edi; mov $60,%eax; syscall"), req);
+                    let client = validate(&input, &app, req).unwrap();
+                    let [import] = client.imports() else { panic!("expected one import") };
+                    let compat = old_first && hash == 0;
+                    let expected = if compat { b"V1".as_slice() } else { name.as_bytes() };
+                    assert_eq!(import.version, Some(name.as_bytes()));
+                    assert_eq!(import.definition, Some((0, lib.lookup(b"public", Some(expected)).unwrap().row)));
+                    if cfg!(target_env = "gnu") && Path::new(INTERP).exists() {
+                        let status = Command::new(INTERP).arg(dir.join("app")).env_clear().status().unwrap();
+                        assert_eq!(status.code(), Some(if compat { 1 } else { 2 }), "{script} {call} now={now}");
+                    }
+
+                    // Change both the required name and its hash. The table
+                    // is self-consistent but no longer names this provider's version.
+                    let elf = parse_pie(&app).unwrap();
+                    let needs = section(&elf, b".gnu.version_r");
+                    assert_eq!(needs.size, 32);
+                    let index = u32::from_le_bytes(needs.data[24..28].try_into().unwrap());
+                    let start = section(&elf, b".dynstr").offset as usize + index as usize;
+                    let mut bad = app.clone();
+                    bad[start + name.len() - 1] ^= 1;
+                    bad[needs.offset as usize + 16] ^= 1;
+                    assert!(
+                        matches!(validate(&input, &bad, req), Err(Error::Contradiction(s)) if s.contains("version"))
+                    );
+                }
+            }
+        }
+    }
+}

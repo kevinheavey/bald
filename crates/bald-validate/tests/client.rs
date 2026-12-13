@@ -1264,16 +1264,22 @@ fn shared_data_can_bind_a_copy_or_an_earlier_definition() {
 }
 
 fn dual_provider(dir: &Path, versions: &str, default: bool) -> Provider {
+    named_dual_provider(dir, versions, default, "V2")
+}
+
+fn named_dual_provider(dir: &Path, versions: &str, default: bool, current: &str) -> Provider {
     let newest = if default {
-        r#"
+        format!(
+            r#"
         .globl current
         .type current,@function
         current: mov $2,%eax
         ret
-        .symver current,public@@V2,remove
+        .symver current,public@@{current},remove
     "#
+        )
     } else {
-        ""
+        String::new()
     };
     let obj = assemble(
         dir,
@@ -1289,7 +1295,7 @@ fn dual_provider(dir: &Path, versions: &str, default: bool) -> Provider {
         only_b: ret
         .type anchor,@function
         anchor: ret
-        .symver anchor,required@@V2,remove
+        .symver anchor,required@@{current},remove
         .data
         .long 1
     "#

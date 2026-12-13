@@ -53,7 +53,9 @@ pub struct Record {
 #[serde(deny_unknown_fields)]
 struct Observation {
     path: PathBuf,
-    /// None means this candidate was explicitly observed missing.
+    /// Require the field even for a missing candidate. Serde otherwise
+    /// treats an absent Option field as an explicitly recorded null.
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     sha256: Option<String>,
 }
 
@@ -436,19 +438,30 @@ pub fn replay_with(
         return Err(invalid("unsupported snapshot version or malformed driver digest"));
     }
     let argv = manifest.record.arguments(&manifest.driver)?;
-    let mut files = manifest.files.into_iter();
+    // Path equality folds redundant separators and "." but keeps "..",
+    // which may traverse a symlink. Check consistency separately from
+    // the exact spelling and order required for each lookup.
+    let mut observations = BTreeMap::from([(manifest.driver.as_path(), Some(manifest.driver_sha256.as_str()))]);
+    let mut files = manifest.files.iter();
     let mut read = |path: &Path| {
         let row = files
             .next()
             .filter(|row| row.path.as_os_str() == path.as_os_str())
             .ok_or_else(|| invalid(format!("unrecorded lookup: {}", path.display())))?;
-        match row.sha256 {
-            Some(hash) => blob(dir, &hash),
+        let digest = row.sha256.as_deref();
+        if observations.insert(&row.path, digest).is_some_and(|old| old != digest) {
+            return Err(invalid(format!("inconsistent observations of {}", path.display())));
+        }
+        match digest {
+            Some(hash) => blob(dir, hash),
             None => Err(io::ErrorKind::NotFound.into()),
         }
     };
     let (invocation, sidecars) = discover(&manifest.record, &argv, &mut read)?;
     let outputs = sidecars.iter().map(|p| read(p)).collect::<io::Result<Vec<_>>>()?;
+    if observations.get(invocation.output.as_path()).is_some_and(|&old| old != Some(manifest.output_sha256.as_str())) {
+        return Err(invalid("inconsistent observations of output path"));
+    }
     if files.next().is_some() || invocation.unchecked != manifest.unchecked {
         return Err(invalid("unexpected file observations or different output options"));
     }

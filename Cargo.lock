@@ -22462,6 +22462,7 @@ name = "bald-validate-pool"
 version = "0.1.0"
 dependencies = [
  "bald-validate-elf",
+ "rustc-hash",
 ]
 
 [[package]]

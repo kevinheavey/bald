@@ -1038,3 +1038,45 @@ fn a_run_boundary_before_a_zero_cannot_also_supply_trailing_fill() {
     objects.rotate_right(1);
     assert!(matches!(mixed(&objects, &bytes), Err(Error::Unsupported(_))));
 }
+
+#[test]
+fn a_zero_hidden_by_the_next_alignment_requires_the_whole_order() {
+    // Two equally aligned runs, each with enough ordinary fill for a zero.
+    // Their nonzero neighbours are in classes 15 and 30 respectively.
+    let mut objects = [
+        input(b"0098\0"),
+        fixed(&[0; 8], 8),
+        fixed(b"0000000000000025", 16),
+        input(b"0031\0"),
+        fixed(b"0000000000000045", 16),
+        fixed(&[0; 8], 8),
+    ];
+    objects[1].sections[1].align = 4;
+    let mut bytes = [0; 64];
+    bytes[..4].copy_from_slice(b"0098");
+    bytes[16..32].copy_from_slice(b"0000000000000025");
+    bytes[32..36].copy_from_slice(b"0031");
+    bytes[48..64].copy_from_slice(b"0000000000000045");
+    for i in [1, 5] {
+        objects[i].relas.push(reference(0));
+    }
+    let pool = mixed(&objects, &bytes).unwrap();
+    for i in [1, 5] {
+        assert_eq!(pool.resolve(i, &reference(0)), Some(BASE + 8));
+    }
+    for i in 0..bytes.len() {
+        let mut damaged = bytes;
+        damaged[i] ^= 0x80;
+        assert!(mixed(&objects, &damaged).is_err(), "{i}");
+    }
+    // A local witness in the first run alone is insufficient. The
+    // independent second run must still be ordered, even on an unused value.
+    objects.swap(3, 4);
+    assert!(matches!(mixed(&objects, &bytes), Err(Error::Unsupported(_))));
+    objects.swap(3, 4);
+    objects.swap(1, 2);
+    assert!(matches!(mixed(&objects, &bytes), Err(Error::Unsupported(_))));
+    objects.swap(1, 2);
+    // The smaller grouping must be ruled out by the observed order.
+    assert!(matches!(mixed(&objects[..3], &bytes[..32]), Err(Error::Unsupported(_))));
+}

@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import subprocess
 import tarfile
 import tempfile
@@ -49,41 +50,74 @@ def setup(args, cc, root):
     shim = root / "shim"
     shim.mkdir()
     wrapper = shim / "ld.bfd"
-    wrapper.write_text('#!/bin/sh\nexec "$SNAPSHOT" run "$DEST" "$DRIVER" "$@" >"$DEST.pin"\n')
+    wrapper.write_text('#!/bin/sh\nexec "$SNAPSHOT" run-edits "$DEST" "$DRIVER" "$@" >"$DEST.pin"\n')
     wrapper.chmod(0o700)
     return work
 
 
-def build(args, cc, root, work, stage):
+def interrupt(snapshot, driver, previous, dest, changed):
+    # Reuse exactly the previous compiler invocation, changing one input.
+    # link_snapshot intentionally strips crash hooks and rejects aborted
+    # links. Import the interrupted image before the next process can repair it.
+    manifest = previous / "manifest.json"
+    require(sha256_file(manifest) == previous.with_suffix(".pin").read_text().strip(), "changed predecessor")
+    expected = json.loads(manifest.read_bytes())
+    record = expected["record"]
+    work = changed.parent
+    require(record["cwd"] == str(work), "wrong replay directory")
+    digest = sha256_file(changed)
+    entry, = [row for row in expected["files"] if row["path"] == str(changed)]
+    require(entry["sha256"] != digest, "missing edit before interruption")
+    entry["sha256"] = digest
+    env = dict(record["environment"], BALD_INTERNAL_TEST_COMMIT_CRASH="1")
+    run = subprocess.run([driver, *record["argv"]], cwd=work, env=env, capture_output=True, timeout=60)
+    require(run.returncode == -signal.SIGABRT, f"expected interrupted commit: {run}")
+    require(sha256_file(changed) == digest, "input changed during interrupted link")
+    path = work / "record.json"
+    path.write_text(json.dumps(record))
+    pin = subprocess.check_output([snapshot, "import", dest, driver, path], cwd=work, timeout=60)
+    actual = json.loads((dest / "manifest.json").read_bytes())
+    require(expected["output_sha256"] != actual["output_sha256"], "interruption left stale image")
+    expected["output_sha256"] = actual["output_sha256"]
+    require(actual == expected, f"interruption changed more than {changed} and its linked image")
+    dest.with_suffix(".pin").write_bytes(pin)
+
+
+def build(args, root, work, stage, expected):
     source = work / "test" / "minigzip.c"
     if stage == 2:
         edit(source, '"wb6 "', '"wb1 "')
-    if stage == 3:
+    if stage in (3, 7):
         edit(work / "gzlib.c", DEFAULT, HUFFMAN)
     if stage == 4:
         start = "    prog = argv[0];"
         edit(source, start, '    if (argc > 1 && strcmp(argv[1], "--version") == 0) '
              '{ puts(zlibVersion()); return 0; }\n' + start)
-    if stage == 5:
+    if stage in (5, 10):
         edit(work / "gzlib.c", HUFFMAN, DEFAULT)
     dest = root / str(stage)
-    env = dict(environment(), BALD_CACHE=str(root / "cache"), BALD_INTERNAL_REPLACE_SPACING="0", DRIVER=str(root / "ld.bfd"),
+    env = dict(environment(), DRIVER=str(root / "ld.bfd"),
                DEST=str(dest), SNAPSHOT=str(args.snapshot))
     flags = f"-B{root}/shim/ -fuse-ld=bfd -Wl,--no-fork,--incremental,--stats"
     if stage >= 4 and not args.keep_binding:
         flags += ",-z,now"
-    # Restart with exactly the same objects even on no-op stages.
-    force = ["-W", "minigzip.o"] if stage in (1, 6) else []
+    if expected == "interrupted":
+        # Build only the changed dependency. Run the same recorded link
+        # directly so the compiler cannot remove the interrupted image.
+        subprocess.run(["make", "-j2", "libz.a"], cwd=work, env=env, check=True,
+                       stdout=subprocess.DEVNULL, timeout=120)
+        interrupt(args.snapshot, root / "ld.bfd", root / str(stage - 1), dest, work / "libz.a")
+        return dest
+    # Relink unchanged objects on recovery and no-op restarts.
+    force = ["-W", "minigzip.o"] if expected == "null-link" or stage == 8 else []
     result = subprocess.run(["make", "-j2", "minigzip", *force, f"LDFLAGS={flags}"], cwd=work,
                             env=env, capture_output=True, text=True, timeout=120)
     dest.with_suffix(".log").write_text(result.stdout + result.stderr)
     routes = re.findall(r"^bald:\s+(startup|null-link|patch-link|replace-link):", result.stderr, re.M)
-    expected = ["startup", "null-link", "patch-link" if cc == "gcc" else "replace-link",
-                "replace-link", "replace-link" if args.keep_binding else "startup", "replace-link", "null-link"]
-    require(result.returncode == 0 and routes == [expected[stage]], f"{dest}: expected {expected[stage]}\n{result.stderr}")
-    digest = json.loads((dest / "manifest.json").read_bytes())["output_sha256"]
-    require(sha256_file(work / "minigzip") == digest, f"{dest}: captured output mismatch")
-    return dest, digest, routes[0]
+    require(result.returncode == 0 and routes == [expected], f"{dest}: expected {expected}\n{result.stderr}")
+    if stage == 8:
+        require("bald: fast relink declined" in result.stderr, f"{dest}: missing recovery decline")
+    return dest
 
 
 def validate(validator, capture, history, expected=None):
@@ -151,14 +185,35 @@ def execute(exe, stage):
     return compressed
 
 
+def recovery_inputs(capture):
+    # Fresh layout is allowed on recovery. GCC also chooses a fresh path
+    # for its unused LTO resolution output on every native invocation.
+    manifest = json.loads((capture / "manifest.json").read_bytes())
+    del manifest["output_sha256"]
+    record = manifest["record"]
+    prefix = "-plugin-opt=-fresolution="
+    record["argv"] = [prefix if arg.startswith(prefix) else arg for arg in record["argv"]]
+    return manifest
+
+
 def history(args, cc):
     root = args.destination / cc
     work = setup(args, cc, root)
     previous = None
     after = []
     outputs = []
-    for stage in range(7):
-        dest, digest, route = build(args, cc, root, work, stage)
+    routes = ["startup", "null-link", "patch-link" if cc == "gcc" else "replace-link",
+              "replace-link", "replace-link" if args.keep_binding else "startup", "replace-link", "null-link"]
+    if args.commit_crash:
+        routes.extend(["interrupted", "startup", "null-link", "replace-link", "null-link"])
+    for stage, route in enumerate(routes):
+        dest = build(args, root, work, stage, route)
+        manifest = json.loads((dest / "manifest.json").read_bytes())
+        require(manifest["record"]["environment"]["BALD_INTERNAL_REPLACE_SPACING"] == "0", "wrong edit mode")
+        digest = manifest["output_sha256"]
+        require(sha256_file(work / "minigzip") == digest, f"{dest}: captured output mismatch")
+        if stage == 8:
+            require(recovery_inputs(after[-1]) == recovery_inputs(dest), "changed inputs on recovery")
         # A full publication starts a new chain. Preserve every intervening
         # image, including a patch or no-op, in publication order.
         if route == "startup":
@@ -168,6 +223,12 @@ def history(args, cc):
         print(cc, stage, route, len(outputs[-1]), message, flush=True)
         if route == "null-link":
             require(digest == previous.name, "null link rewrote image")
+        elif stage == 8:
+            # The interrupted image has the right semantics. Check the
+            # recovered image against the stale *inputs* from before the
+            # archive edit, independent of earlier layout history.
+            reject_stale(args.validator, root / "6", dest / digest, after)
+            reject_stale(args.validator, dest, None, after)
         else:
             # A full link starts a new history. Its contract must also
             # reject the old output without access to the prior snapshot.
@@ -191,6 +252,8 @@ def history(args, cc):
         previous = dest / digest
     require(outputs[0] == outputs[1] and outputs[2] == outputs[5] == outputs[6] and outputs[3] == outputs[4]
             and len(set(outputs)) == 3, f"{cc}: unexpected compression changes")
+    if args.commit_crash:
+        require(outputs[7:] == [outputs[3]] * 3 + [outputs[2]] * 2, f"{cc}: wrong results across recovery")
 
 
 def main():
@@ -199,6 +262,8 @@ def main():
         parser.add_argument(f"--{name}", type=Path, required=True)
     parser.add_argument("--keep-binding", action="store_true",
                         help="require replacement through the structural edit without changing -z now")
+    parser.add_argument("--commit-crash", action="store_true",
+                        help="interrupt an archive edit (requires bald-env/test-hooks)")
     args = parser.parse_args()
     args.linker = args.linker.resolve(strict=True)
     args.snapshot = args.snapshot.resolve(strict=True)

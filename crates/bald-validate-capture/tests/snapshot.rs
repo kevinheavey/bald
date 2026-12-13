@@ -112,6 +112,105 @@ fn a_pin_binds_every_path_and_digest_and_even_repinned_records_need_all_observat
     }
 }
 
+fn read_manifest(dir: &Path) -> Value {
+    serde_json::from_slice(&fs::read(dir.join("manifest.json")).unwrap()).unwrap()
+}
+
+fn reject_repinned(dir: &Path, manifest: &Value, reason: &str) {
+    let bytes = serde_json::to_vec(manifest).unwrap();
+    fs::write(dir.join("manifest.json"), &bytes).unwrap();
+    let error = replay(dir, &hash(&bytes)).err().expect("accepted incomplete or inconsistent observations");
+    assert!(error.to_string().contains(reason), "{error}");
+}
+
+#[test]
+fn earlier_library_lookups_require_an_explicit_negative_result() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let dir = root.join("snapshot");
+    let pin = fixture(root).prepare(&root.join("ld.bfd")).unwrap().seal(&dir).unwrap();
+    let saved = replay(&dir, &pin).unwrap();
+    assert_eq!(saved.invocation.inputs[1].missing, [root.join("early/libpick.a")]);
+    let mut manifest = read_manifest(&dir);
+    let row = manifest["files"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|row| row["path"] == json!(root.join("early/libpick.a")))
+        .unwrap();
+    assert_eq!(row.as_object_mut().unwrap().remove("sha256"), Some(Value::Null));
+    // The new digest authenticates a path but no outcome for the lookup.
+    reject_repinned(&dir, &manifest, "missing field `sha256`");
+}
+
+#[test]
+fn alias_lookups_cannot_disagree_about_which_library_exists() {
+    let source = tempfile::tempdir().unwrap();
+    let destination = tempfile::tempdir().unwrap();
+    let root = source.path();
+    let record = fixture(root);
+    fs::write(root.join("inner"), "-Learly -L./early -Llate entry.o -lpick").unwrap();
+    let dir = destination.path().join("snapshot");
+    let pin = record.prepare(&root.join("ld.bfd")).unwrap().seal(&dir).unwrap();
+    source.close().unwrap();
+    let saved = replay(&dir, &pin).unwrap();
+    assert_eq!(saved.invocation.inputs[1].missing.len(), 2);
+    let mut manifest = read_manifest(&dir);
+    let rows = manifest["files"].as_array_mut().unwrap();
+    // Claim a successful lookup through ./early, preserving the exact
+    // order and all bytes of the selected archive. Search now stops here.
+    let provider = rows.pop().unwrap();
+    let second = rows.last_mut().unwrap();
+    assert_eq!(second["sha256"], Value::Null);
+    second["sha256"] = provider["sha256"].clone();
+    reject_repinned(&dir, &manifest, "inconsistent observations");
+}
+
+#[test]
+fn aliases_preserve_input_occurrences_and_do_not_simplify_dot_dot() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let mut record = fixture(root);
+    fs::create_dir_all(root.join("deep/nested")).unwrap();
+    fs::write(root.join("deep/entry.o"), "\x7fELFother").unwrap();
+    std::os::unix::fs::symlink("deep/nested", root.join("through")).unwrap();
+    record.argv.extend(["./entry.o".into(), "through/../entry.o".into()]);
+    let dir = root.join("snapshot");
+    let pin = record.prepare(&root.join("ld.bfd")).unwrap().seal(&dir).unwrap();
+    let files = replay(&dir, &pin).unwrap().invocation.inputs;
+    assert_eq!(files.len(), 4);
+    assert_eq!(files[0].bytes, files[2].bytes);
+    assert_ne!(files[0].bytes, files[3].bytes);
+    let mut manifest = read_manifest(&dir);
+    let rows = manifest["files"].as_array_mut().unwrap();
+    let n = rows.len();
+    assert_eq!(rows[n - 2]["path"], json!(root.join("./entry.o")));
+    rows[n - 2]["sha256"] = rows[n - 1]["sha256"].clone();
+    reject_repinned(&dir, &manifest, "inconsistent observations");
+}
+
+#[test]
+fn reusing_a_path_for_the_driver_or_output_cannot_change_its_content() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let mut record = fixture(root);
+    fs::write(root.join("ld.bfd"), "\x7fELFdriver").unwrap();
+    record.argv.push("./ld.bfd".into());
+    let dir = root.join("snapshot");
+    let pin = record.prepare(&root.join("ld.bfd")).unwrap().seal(&dir).unwrap();
+    replay(&dir, &pin).unwrap();
+    let original = read_manifest(&dir);
+    for driver in [true, false] {
+        let mut bad = original.clone();
+        if driver {
+            bad["driver_sha256"] = json!(hash(b"other driver"));
+        } else {
+            bad["record"]["argv"].as_array_mut().unwrap().extend([json!("-o"), json!("./entry.o")]);
+        }
+        reject_repinned(&dir, &bad, "inconsistent observations");
+    }
+}
+
 #[test]
 fn replay_rejects_missing_blobs_even_when_original_files_still_exist() {
     let temp = tempfile::tempdir().unwrap();

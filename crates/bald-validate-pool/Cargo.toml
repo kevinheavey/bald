@@ -12,3 +12,4 @@ workspace = true
 
 [dependencies]
 bald-validate-elf = { path = "../bald-validate-elf" }
+rustc-hash.workspace = true
