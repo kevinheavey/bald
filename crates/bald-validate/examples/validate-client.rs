@@ -39,6 +39,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let libraries = checked.iter().map(|library| Dependency { library, as_needed: true }).collect::<Vec<_>>();
     let request = Request {
         libraries: &libraries,
+        now: false,
         interpreter: Some(b"/lib64/ld-linux-x86-64.so.2"),
         search: Some(Search::Runpath(b"$ORIGIN")),
         hashes: HashStyle::Both,

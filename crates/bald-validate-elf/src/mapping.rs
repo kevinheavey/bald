@@ -209,12 +209,18 @@ fn protected_prefix(
     load: &Segment,
     sections: &[&Section<'_>],
     relro: &mut Option<&Segment>,
+    pie: bool,
 ) -> Result<(usize, u64), Error> {
+    // A fully protected PLT GOT is allowed only when the client checker
+    // verifies eager binding or no lazily written slots are present.
+    let relro_end = relro.and_then(|p| p.vaddr.checked_add(p.memsz));
     let protected = |s: &&Section<'_>| {
         matches!(
             s.name,
             b".preinit_array" | b".init_array" | b".fini_array" | b".data.rel.ro" | b".dynamic" | b".got" | b".tdata"
-        )
+        ) || pie
+            && s.name == b".got.plt"
+            && relro_end.is_some_and(|end| s.addr.checked_add(s.size).is_some_and(|limit| limit <= end))
     };
     let count = sections.iter().take_while(|s| protected(s)).count();
     if sections[count..].iter().any(protected) {
@@ -254,7 +260,7 @@ fn check_contents(
     if sections.is_empty() && (prefix == 0 || p.flags != 4) {
         return Err(Contradiction(format!("unexplained PT_LOAD at {:#x}", p.vaddr)));
     }
-    let (protected, relro_size) = protected_prefix(p, sections, relro)?;
+    let (protected, relro_size) = protected_prefix(p, sections, relro, pie)?;
     for (index, s) in sections.iter().enumerate() {
         let permissions = match s.name {
             b".text" => 5,
@@ -267,12 +273,11 @@ fn check_contents(
                 4
             }
             b".gnu.version_r" | b".rela.plt" if pie => 4,
-            b".plt" if pie && s.kind == 1 && s.flags == 6 => 5,
-            b".got.plt" if pie && s.kind == 1 && s.flags == 3 => 6,
+            b".plt" | b".plt.got" if pie && s.kind == 1 && s.flags == 6 => 5,
             b".dynamic" if pie => 6,
             b".tdata" if !pie && s.kind == 1 && s.flags == 0x403 => 6,
             b".preinit_array" | b".init_array" | b".fini_array" if !pie => 6,
-            b".got" | b".got.plt" if !pie && s.kind == 1 && s.flags == 3 => 6,
+            b".got" | b".got.plt" if s.kind == 1 && s.flags == 3 => 6,
             b".data.rel.ro" if s.kind == 1 && s.flags == 3 => 6,
             b".eh_frame_hdr" if frames => 4,
             b".data" | b".bss" => 6,

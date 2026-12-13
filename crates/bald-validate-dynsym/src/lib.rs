@@ -203,7 +203,7 @@ pub fn check<'a>(
         hash::check_sysv(bytes, exports.len() + 1, |row| exports[row - 1].symbol.name)?;
     }
     if let Some(bytes) = tables.gnu {
-        hash::check_gnu(bytes, &exports)?;
+        hash::check_gnu(bytes, 1..exports.len() + 1, |row| exports[row - 1].symbol.name)?;
     }
     Ok(Library { soname: tables.soname, exports })
 }

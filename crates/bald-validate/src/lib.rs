@@ -40,7 +40,7 @@ pub struct Coverage {
     pub bytes: u64,
     /// Live unwind descriptions, checked separately from ordinary contributions.
     pub frames: usize,
-    /// Relative rebases required by the PIE's input fields.
+    /// Distinct loader writes required by the PIE's input fields.
     pub dynamic_fields: usize,
     pub retained_fields: usize,
     /// Non-allocated input DWARF outside the checked runtime image.
@@ -453,13 +453,24 @@ fn check<'a>(
                     .ok_or_else(|| Error::Contradiction("truncated output contribution".into()))?;
                 let mut relas = tables.remove(&idx).unwrap_or_default();
                 relas.sort_by_key(|r| r.offset);
+                if let Some(client) = &client {
+                    // A checked import GOT slot is an ordinary signed
+                    // PC-relative target. Never apply static relaxation.
+                    for r in &mut relas {
+                        if bald_validate_got::is_got(r.kind) && client.got(file, r.symbol).is_some() {
+                            r.kind = 2;
+                        }
+                    }
+                }
                 coverage.fields += fields::check(s.data, actual, loc.address, &relas, &mut got, |r| {
                     if let Some(client) = &client {
                         if !matches!(r.kind, 2 | 4 | 24) {
                             return Err(Error::Unsupported("non-PC-relative client field".into()));
                         }
-                        if let Some(plt) = client.target(file, r.symbol) {
-                            return Ok(plt);
+                        let address =
+                            if r.kind == 2 { client.got(file, r.symbol) } else { client.target(file, r.symbol) };
+                        if let Some(address) = address {
+                            return Ok(address);
                         }
                     }
                     let sym = obj.symbols[r.symbol];
@@ -516,7 +527,9 @@ fn check<'a>(
         bald_validate_frames::Error::Unsupported(s) => Error::Unsupported(s),
         bald_validate_frames::Error::Contradiction(s) => Error::Contradiction(s),
     })?;
-    if let Some(mode) = options.pie {
+    if let Some(client) = &client {
+        coverage.dynamic_fields = client.dynamic_fields();
+    } else if let Some(mode) = options.pie {
         coverage.dynamic_fields = bald_validate_pie::check(
             &objects,
             &out,

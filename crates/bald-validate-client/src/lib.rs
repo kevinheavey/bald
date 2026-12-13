@@ -30,6 +30,8 @@ pub struct Request<'a> {
     pub interpreter: Option<&'a [u8]>,
     pub search: Option<Search<'a>>,
     pub hashes: HashStyle,
+    /// True for -z now, false for the default lazy binding.
+    pub now: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -41,7 +43,8 @@ pub struct Import<'a> {
     /// (Dependency index in the request, provider dynamic symbol row).
     /// None denotes an unprovided weak symbol in this frozen scope.
     pub definition: Option<(usize, usize)>,
-    pub plt: u64,
+    pub plt: Option<u64>,
+    pub got: Option<u64>,
 }
 
 #[derive(Debug)]
@@ -49,11 +52,18 @@ pub struct Client<'a> {
     needed: Vec<usize>,
     imports: Vec<Import<'a>>,
     references: BTreeMap<(usize, usize), usize>,
+    dynamic_fields: usize,
 }
 
 impl<'a> Client<'a> {
     pub fn needed(&self) -> &[usize] {
         &self.needed
+    }
+
+    /// Distinct verified loader writes. A folded PLT stub and its GOT
+    /// address can share a GLOB_DAT relocation.
+    pub fn dynamic_fields(&self) -> usize {
+        self.dynamic_fields
     }
 
     pub fn imports(&self) -> &[Import<'a>] {
@@ -64,7 +74,13 @@ impl<'a> Client<'a> {
     /// location against this unbiased PLT address.
     pub fn target(&self, file: usize, symbol: usize) -> Option<u64> {
         let &row = self.references.get(&(file, symbol))?;
-        Some(self.imports[row - 1].plt)
+        self.imports[row - 1].plt
+    }
+
+    /// The GLOB_DAT slot used by a GOTPCREL-family input relocation.
+    pub fn got(&self, file: usize, symbol: usize) -> Option<u64> {
+        let &row = self.references.get(&(file, symbol))?;
+        self.imports[row - 1].got
     }
 }
 
@@ -81,6 +97,9 @@ pub fn generated(name: &[u8]) -> bool {
             | b".dynamic"
             | b".plt"
             | b".got.plt"
+            | b".got"
+            | b".plt.got"
+            | b".rela.dyn"
             | b".rela.plt"
     )
 }
@@ -170,6 +189,19 @@ fn hashes(view: &dynamic::Tables<'_>, expected: HashStyle, imports: &[Import<'_>
         hash::check_sysv(table.data, imports.len() + 1, |row| imports[row - 1].name)?;
     }
     if let Some(table) = view.gnu {
+        // GNU ld includes functions with a folded PLT GOT entry in the
+        // hashed suffix, even though their definitions live in a library.
+        if let Some(folded) = view.section(b".plt.got") {
+            let count = (folded.size / 8) as usize;
+            let first = (imports.len() + 1).checked_sub(count).ok_or("excess PLT GOT stubs")?;
+            for i in imports {
+                if i.plt.is_some_and(|va| (folded.addr..folded.addr + folded.size).contains(&va)) != (i.row >= first) {
+                    return Err("wrong hashed client rows".into());
+                }
+            }
+            hash::check_gnu(table.data, first..imports.len() + 1, |row| imports[row - 1].name)?;
+            return Ok(());
+        }
         // No exported symbols. GNU ld points at row one, Bald at the end.
         let data = table.data;
         if data.len() != 28
@@ -198,10 +230,17 @@ pub fn check<'a>(
     let mut names = BTreeSet::new();
     interpreter(image, &view, request.interpreter)?;
     search(&mut view, request, &needed, &mut names)?;
-    view.tags.require(elf::DT_FLAGS_1, u64::from(elf::DF_1_PIE))?;
+    if request.now {
+        view.tags.require(elf::DT_FLAGS, u64::from(elf::DF_BIND_NOW))?;
+    }
+    let flags = elf::DF_1_PIE | if request.now { elf::DF_1_NOW } else { 0 };
+    view.tags.require(elf::DT_FLAGS_1, u64::from(flags))?;
     view.tags.require(elf::DT_DEBUG, 0)?;
     let versions = versions::read(&mut view, request.libraries, &expected)?;
-    let mut client = Client { needed, imports: Vec::new(), references: BTreeMap::new() };
+    let mut uses = Vec::new();
+    let dynamic_fields =
+        [b".rela.plt", b".rela.dyn"].iter().filter_map(|&name| view.section(name)).map(|s| s.data.len() / 24).sum();
+    let mut client = Client { needed, imports: Vec::new(), references: BTreeMap::new(), dynamic_fields };
     for (row, record) in view.symbols.data.as_chunks::<24>().0.iter().enumerate().skip(1) {
         let name = string(view.strings.data, u64::from(word(record)))?;
         let (index, version) = versions.lookup(row)?;
@@ -220,11 +259,17 @@ pub fn check<'a>(
             version,
             weak: record[4] >> 4 == elf::STB_WEAK,
             definition: symbol.definition,
-            plt: 0,
+            plt: None,
+            got: None,
         });
-        for reference in symbol.references {
-            client.references.insert(reference, row);
+        let mut plt = false;
+        let mut got = false;
+        for (file, symbol, indirect) in symbol.references {
+            plt |= !indirect;
+            got |= indirect;
+            client.references.insert((file, symbol), row);
         }
+        uses.push((plt, got));
     }
     if !expected.is_empty() {
         return Err("missing client import".into());
@@ -232,8 +277,13 @@ pub fn check<'a>(
     if view.strings.data.split(|&b| b == 0).any(|s| !s.is_empty() && !names.contains(s)) {
         return Err("unexplained client dynamic string".into());
     }
+    dispatch::check(image, &mut view, &mut client.imports, request.now)?;
     hashes(&view, request.hashes, &client.imports)?;
-    dispatch::check(&mut view, &mut client.imports)?;
+    for (import, expected) in client.imports.iter().zip(uses) {
+        if (import.plt.is_some(), import.got.is_some()) != expected {
+            return Err(format!("wrong PLT or GOT use for import {}", import.row).into());
+        }
+    }
     view.tags.finish()?;
     Ok(client)
 }
