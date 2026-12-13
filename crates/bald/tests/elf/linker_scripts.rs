@@ -2653,14 +2653,15 @@ fn defined_holds_for_a_definition_in_a_dropped_section() {
 fn an_assert_inside_an_empty_output_section_checks_without_moving_dot() {
     // ld-scripts/assert.t: `ASSERT(. == ADDR(.empty), ..)` inside an output
     // section with no inputs. bald took the statement (`. = . + 0 * ASSERT`)
-    // for a move of the counter and refused the link; ld checks it, and a
-    // false one still fails.
+    // for a move of the counter and refused the link, or, asserting a symbol
+    // set in the section, read the value as an offset and moved `.` by the
+    // section's address. ld checks it, and a false one still fails.
     let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source("o.s", ".globl _start\n.text\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n");
     let body = |test: &str| {
         format!(
-            "SECTIONS {{ .text : {{ *(.text) }} .empty : {{ ASSERT({test}, \"dot\"); }} \
-             ASSERT(!SIZEOF(.empty), \"empty\") }}\n"
+            "SECTIONS {{ . = 0x1000; .text : {{ *(.text) }} .empty : {{ here = . == ADDR(.empty); \
+             ASSERT({test}, \"dot\"); ASSERT(here, \"here\"); }} ASSERT(!SIZEOF(.empty), \"empty\") }}\n"
         )
     };
     let good = t.write("good.ld", body(". == ADDR(.empty)"));
