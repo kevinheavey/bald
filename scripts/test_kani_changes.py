@@ -90,6 +90,46 @@ class Selection(unittest.TestCase):
                      after.replace("Sufficient", "Partial")):
             self.assertEqual(scope(paths, before, edit), paths)
 
+    def test_new_roadmap_evidence_must_belong_to_a_changed_file(self):
+        scope = selector["scope_roadmap"]
+        paths = ["clanker-docs/kani-roadmap.md", "crates/client/tests/kani.rs"]
+        before = "| X1 | B | Open | [src](../crates/client/src/lib.rs#L2) | — | claim |"
+        proof = "[check](../crates/client/tests/kani.rs#L10)"
+        after = before.replace("Open", "Sufficient").replace("—", proof).replace("#L2", "#L3")
+        self.assertEqual(scope(paths, before, after + "\nNew notes"), paths[1:])
+        self.assertEqual(scope(paths, before, before.replace("—", proof)), paths[1:])
+        self.assertEqual(scope(paths[:1], before, after), paths[:1])
+        self.assertEqual(scope(paths, after, before), paths)
+        self.assertEqual(scope(paths, "| X1 | malformed |", after), paths)
+        for edit in (after.replace(" B ", " A "), after.replace("[src]", "[other]"),
+                     after.replace("X1", "X2"), after.replace("kani.rs", "other.rs"),
+                     after.replace(proof, "—")):
+            self.assertEqual(scope(paths, before, edit), paths)
+
+    def test_catalog_selects_the_proof_crate_for_a_new_or_updated_case(self):
+        scope = selector["scope_catalog"]
+        file = "scripts/kani-mutations.tsv"
+        header = "case\tsource\tharness\tbefore\tafter\texpected assertion\n"
+        row = "X1.width\tbase\toutside\told\tnew\tcorrect\n"
+        after = header + row
+        for before in (header, after.replace("new", "different")):
+            paths = scope([file], before, after, file=file, cases=self.cases)
+            self.assertEqual(self.selected(*paths), {"crates": ["outside"], "mutations": ["X1.width"]})
+        for edit in (header, after.replace("outside", "client"), after.replace("base", "other"),
+                     after.replace("X1.width", "X1"), after.replace("source", "other")):
+            self.assertEqual(scope([file], after, edit, file=file, cases=self.cases), [file])
+
+    def test_composition_witness_edits_keep_all_other_changed_crates(self):
+        scope = selector["scope_catalog"]
+        file = "scripts/kani-compositions.tsv"
+        paths = [file, "crates/other/src/lib.rs"]
+        before = ("case\tsource\tproof\tharness\tbefore\tafter\texpected assertion\tcovers\n"
+                  "X1\tclient\tcrates/client/tests/kani.rs\tcheck\told\tnew\tcorrect\t1\n")
+        updated = scope(paths, before, before.replace("\t1\n", "\t2\n"), file=file, cases=self.cases)
+        self.assertEqual(self.selected(*updated), {"crates": ["client", "other"], "mutations": ["X1", "Y2"]})
+        moved = before.replace("kani.rs", "other.rs")
+        self.assertEqual(scope(paths, before, moved, file=file, cases=self.cases), paths)
+
     def test_workspace_versions_follow_only_the_corresponding_local_manifests(self):
         scope = selector["scope_workspace"]
         paths = ["Cargo.toml", "crates/base/Cargo.toml", "crates/via/Cargo.toml"]

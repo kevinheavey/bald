@@ -197,6 +197,12 @@ updated table belongs to a changed crate and no table was removed.
 Other workspace settings, external dependency changes and an unavailable
 base still call for a full run.
 
+New evidence in a changed proof file follows that suite. Adding a
+mutation or editing its replacement, assertion or witness count also
+selects the proof file and its consumers, even when only the catalog
+changed. Removing evidence or a case, moving an existing proof link or
+changing a case's source or harness triggers a full run.
+
 Main pushes share one running workflow and one replaceable pending
 workflow. Each run verifies its own checkout. To see the batch, pass the
 last successful main push SHA to `python3 scripts/kani-changes.py
