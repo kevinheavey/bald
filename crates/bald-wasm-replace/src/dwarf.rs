@@ -79,8 +79,9 @@ pub(crate) fn plan(
         .collect();
     ranges.sort_unstable();
     ranges.dedup();
-    let pool = sections.get(STR).map_or(&[][..], |s| &bytes[s.contents..s.end]);
-    let mut strings = bald_wasm_replace_image::strings::Strings::new(pool, ranges.iter().copied(), pool.len() as u64);
+    let mut strings = sections
+        .get(STR)
+        .map(|s| bald_wasm_replace_image::strings::Strings::new(&bytes[s.contents..s.end], ranges.iter().copied()));
     let mut out = Vec::with_capacity(placings.len());
     for (oi, placing) in placings.iter().enumerate() {
         let object = &placing.object;
@@ -114,8 +115,8 @@ pub(crate) fn plan(
                     9 => match object.custom.iter().find(|c| c.section == symbol.index as usize && c.name == STR) {
                         Some(pool) => {
                             let at = usize::try_from(r.addend).map_err(|_| "a debug string is out of range")?;
-                            let tail = &mut sections.get_mut(STR).ok_or("no .debug_str")?.tail;
-                            strings.place(pool.chunk.bytes, at, tail).ok_or("a debug string does not end")?
+                            let strings = strings.as_mut().ok_or("no .debug_str")?;
+                            strings.place(pool.chunk.bytes, at).ok_or("a debug string does not end")?
                         }
                         None => {
                             let base = bases.get(&(symbol.index as usize)).copied();
@@ -139,8 +140,13 @@ pub(crate) fn plan(
     }
     writes.extend(holes.blanks(filler_abbrev).ok_or("a unit is too short to blank")?);
     // Each placed input's strings are among the ones this patch drew on.
-    let (start, len) = strings.appended();
-    ranges.extend((len > 0).then_some((start, len)));
+    if let Some(strings) = strings {
+        let (start, tail) = strings.finish();
+        if !tail.is_empty() {
+            ranges.push((start, tail.len() as u64));
+            sections.get_mut(STR).ok_or("no .debug_str")?.tail = tail;
+        }
+    }
     for (records, placing) in out.iter_mut().zip(placings) {
         if placing.object.custom.iter().any(|c| c.name == STR) {
             records.extend(ranges.iter().map(|&(offset, len)| Custom { section: STR.into(), offset, len }));
