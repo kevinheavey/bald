@@ -108,3 +108,34 @@ unstripped executable with the checked CRT marker pair. It checks packed
 text and the incremental GOT reserve. This campaign covers patch and fallback
 on the three project programs. It does not cover re-placement or claim an
 edit history for any of the seven benchmark workloads.
+
+## Capture a Cargo CLI or the Bald self-link
+
+These local runs require trusted workspace code, Linux x86-64, GNU tools and
+the offline dependencies for the requested package. Build the validator and
+snapshot example first. Keep several GiB free for the full self-link. The
+first command exercises a smaller workspace CLI with Rust's standard library.
+
+```sh
+python3 scripts/capture-validator-cargo.py --package bald-lto-build --linker "$ld" \
+    --snapshot "$snapshot" --validator "$validator" --destination /tmp/cli-link --json /tmp/cli.json
+python3 scripts/capture-validator-cargo.py --package bald \
+    --snapshot "$snapshot" --validator "$validator" --destination /tmp/bald-link --json /tmp/bald.json
+```
+
+Omitting `--linker` for `bald` bootstraps the driver locally. Supply a trusted
+Bald executable to skip that build. Cargo uses the locked dev profile with
+debug information and Cargo incremental compilation disabled, retaining
+default features. Only the requested final link uses the capture shim. The
+`cc` driver selects Bald as `ld.bfd` with the GCC linker plugin, linker
+incremental mode and fork disabled. Dependency and build-script links remain
+outside the claim. Use a dedicated `--target-dir` to reuse scratch builds.
+
+The harness checks the Cargo artifact against the sealed image, executes
+`--version` and replays after moving the snapshot. For the self-link it also
+compares a small executable produced by both linkers and checks the exit
+status. Keep running [selfhost.sh](selfhost.sh) for the separate release
+comparison. These probes cannot turn an unsupported verdict into verified
+coverage. In particular exact allocator export requests are inventory-only.
+Exit 2 retains the unsupported capture, pin and measured cost up to the
+blocker. Replay later with `--replay-capture` and the report's `pin` field.

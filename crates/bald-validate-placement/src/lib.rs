@@ -26,8 +26,9 @@ type Input = (usize, usize);
 type Locations = BTreeMap<Input, Location>;
 type Families = BTreeMap<Input, &'static [u8]>;
 
-fn key<'a>(s: &Symbol<'a>) -> Option<(bool, &'a [u8])> {
-    let local = s.bind == 0;
+fn key<'a>(s: &Symbol<'a>, lld: bool) -> Option<(bool, &'a [u8])> {
+    // LLD localizes a hidden global and retains its visibility.
+    let local = s.bind == 0 && !(lld && s.vis == 2);
     (s.section != 0 && s.kind <= 2 && !s.name.is_empty() && !(local && s.name.starts_with(b".L")))
         .then_some((local, s.name))
 }
@@ -37,13 +38,13 @@ fn key<'a>(s: &Symbol<'a>) -> Option<(bool, &'a [u8])> {
 // definitions and repeated local names). Require all unambiguous hints
 // to agree on the base. The binding checker independently verifies the
 // rest of the symbol table, including selected definitions.
-fn anchors(objects: &[Elf<'_>], image: &Elf<'_>, live: &Families) -> Result<Locations, Error> {
+fn anchors(objects: &[Elf<'_>], image: &Elf<'_>, live: &Families, lld: bool) -> Result<Locations, Error> {
     let mut hints = BTreeMap::new();
     for (file, obj) in objects.iter().enumerate() {
         for s in &obj.symbols {
             let input = (file, s.section);
             if live.contains_key(&input)
-                && let Some(k) = key(s)
+                && let Some(k) = key(s, lld)
             {
                 hints.entry(k).and_modify(|candidate| *candidate = None).or_insert(Some((input, s)));
             }
@@ -51,7 +52,7 @@ fn anchors(objects: &[Elf<'_>], image: &Elf<'_>, live: &Families) -> Result<Loca
     }
     let mut emitted = BTreeMap::new();
     for s in &image.symbols {
-        if let Some(k) = key(s)
+        if let Some(k) = key(s, lld)
             && hints.get(&k).is_some_and(Option::is_some)
             && emitted.insert(k, s).is_some()
         {
@@ -70,7 +71,8 @@ fn anchors(objects: &[Elf<'_>], image: &Elf<'_>, live: &Families) -> Result<Loca
         };
         let address = sym.value.checked_sub(s.value).ok_or_else(|| Error::Contradiction("anchor underflow".into()))?;
         let location = Location { output: sym.section, address };
-        if (sym.bind, sym.kind, sym.size, sym.vis) != (s.bind, s.kind, s.size, s.vis)
+        let bind = if lld && s.vis == 2 { 0 } else { s.bind };
+        if (sym.bind, sym.kind, sym.size, sym.vis) != (bind, s.kind, s.size, s.vis)
             || locations.insert(id, location).is_some_and(|other| other != location)
         {
             return Err(Error::Contradiction(format!(
@@ -191,13 +193,29 @@ pub fn locate_with_history(
     merged: &[(usize, u64, u64)],
     previous: Option<&Elf<'_>>,
 ) -> Result<Locations, Error> {
+    locate_accounted(objects, image, live, merged, previous, false, |_| false)
+}
+
+/// The caller checks generated loader sections and verifies all selected
+/// definitions, including any hidden globals localized by the LLD driver.
+pub fn locate_accounted(
+    objects: &[Elf<'_>],
+    image: &Elf<'_>,
+    live: impl IntoIterator<Item = (Input, &'static [u8])>,
+    merged: &[(usize, u64, u64)],
+    previous: Option<&Elf<'_>>,
+    lld: bool,
+    generated: impl Fn(&[u8]) -> bool,
+) -> Result<Locations, Error> {
     let mut seen = BTreeSet::new();
     let mut outputs = BTreeMap::new();
     for (idx, s) in image.sections.iter().enumerate().filter(|(_, s)| s.flags & 2 != 0) {
-        if matches!(
-            s.name,
-            b".eh_frame" | b".eh_frame_hdr" | b".note.gnu.property" | b".note.gnu.build-id" | b".got" | b".got.plt"
-        ) {
+        if generated(s.name)
+            || matches!(
+                s.name,
+                b".eh_frame" | b".eh_frame_hdr" | b".note.gnu.property" | b".note.gnu.build-id" | b".got" | b".got.plt"
+            )
+        {
             continue;
         }
         if !seen.insert(s.name) {
@@ -219,7 +237,7 @@ pub fn locate_with_history(
             return Err(Error::Contradiction("duplicate live contribution".into()));
         }
     }
-    let locations = anchors(objects, image, &families)?;
+    let locations = anchors(objects, image, &families, lld)?;
     for (id @ (file, idx), family) in families {
         let s = objects
             .get(file)

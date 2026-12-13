@@ -95,6 +95,9 @@ fn reserved_size(size: u64) -> Result<u64, Error> {
 pub struct Layout {
     sizes: BTreeMap<&'static [u8], u64>,
     gnu: bool,
+    // Group live contributions by output family, script class and
+    // originating object. The first member can carry extra alignment.
+    groups: BTreeMap<(&'static [u8], usize, usize), Vec<usize>>,
     offsets: BTreeMap<Input, (&'static [u8], u64)>,
 }
 
@@ -138,11 +141,15 @@ impl Layout {
             inputs.sort_by_key(|(_, s, _)| class(s.name).0);
         }
         for (id, s, dead) in inputs {
-            let name = class(s.name).1.unwrap_or_default();
+            let (rank, name) = class(s.name);
+            let name = name.unwrap_or_default();
             if !ordinary(&Section { flags: s.flags & !0x200, ..*s }, gc, name) || !s.align.max(1).is_power_of_two() {
                 return Err(Error::Unsupported(format!("input section {id:?} {:?}", String::from_utf8_lossy(s.name))));
             }
             if !dead {
+                if gnu && gc && !reserved && matches!(name, b".text" | b".data" | b".rodata") {
+                    layout.groups.entry((name, rank, id.0)).or_default().push(id.1);
+                }
                 layout.add(id, s, name, reserved)?;
             }
         }
@@ -163,6 +170,52 @@ impl Layout {
         *end = start.checked_add(extent).ok_or_else(|| Error::Unsupported("section extent overflow".into()))?;
         self.offsets.insert(id, (name, start));
         Ok(())
+    }
+
+    /// A collected GNU client may align a file's contribution to its
+    /// strongest live member, even if the first section needs less. The
+    /// only alternative is minimum alignment. Check the entire intervening
+    /// interval and preserve member order. Symbols and relocations must
+    /// subsequently match the chosen placement, as for all other inputs.
+    pub fn aligned(mut self, objects: &[Elf<'_>], image: &Elf<'_>) -> Result<Self, Error> {
+        if !bald_validate_elf::dynamic::is_client(image) {
+            return Ok(self);
+        }
+        let mut current = &[][..];
+        let mut cursor = 0u64;
+        for ((name, _, file), members) in std::mem::take(&mut self.groups) {
+            if current != name {
+                current = name;
+                cursor = 0;
+            }
+            let input = &objects[file].sections;
+            let Some(out) = image.sections.iter().find(|s| s.name == name) else {
+                continue; // locate() rejects a missing nonempty output.
+            };
+            let strongest = members.iter().map(|&i| input[i].align).max().unwrap_or(1);
+            for (position, i) in members.into_iter().enumerate() {
+                let member = input[i];
+                let natural = member.align.max(1);
+                // Only a file/class boundary may use the stronger value.
+                let first = if position == 0 { strongest.max(natural) } else { natural };
+                let start = [first, natural]
+                    .into_iter()
+                    .filter_map(|align| cursor.checked_next_multiple_of(align))
+                    .find(|&end| {
+                        let Some(bytes) = out.data.get(cursor as usize..end as usize) else { return false };
+                        if name == b".text" { code_alignment_padding(bytes) } else { bytes.iter().all(|&b| b == 0) }
+                    })
+                    .ok_or_else(|| {
+                        Error::Contradiction(format!("invalid alignment padding before input {file}, section {i}"))
+                    })?;
+                cursor = start
+                    .checked_add(member.size)
+                    .ok_or_else(|| Error::Contradiction("section extent overflow".into()))?;
+                self.offsets.insert((file, i), (name, start));
+            }
+            self.sizes.insert(name, cursor);
+        }
+        Ok(self)
     }
 
     pub fn live(&self) -> impl Iterator<Item = (Input, &'static [u8])> + '_ {

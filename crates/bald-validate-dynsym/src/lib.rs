@@ -8,7 +8,7 @@ mod script;
 mod tables;
 
 use bald_validate_elf::ReadError::Unsupported;
-use bald_validate_elf::{Elf, ReadError, Symbol, hash};
+use bald_validate_elf::{Elf, ReadError, Symbol, hash, storage};
 use object::elf;
 use script::Script;
 use std::collections::{BTreeMap, BTreeSet};
@@ -49,6 +49,7 @@ pub struct Export<'a> {
 pub struct Library<'a> {
     soname: &'a [u8],
     exports: Vec<Export<'a>>,
+    storage: BTreeMap<usize, storage::Object>,
     targets: BTreeMap<(usize, usize), u64>,
     preemptible: BTreeSet<usize>,
     tls: bald_validate_tls::shared::Plan,
@@ -63,7 +64,25 @@ impl<'a> Library<'a> {
     /// The rows are original .dynsym indices, possibly sparse. No internal
     /// calls or preemption claims are inferred from the provider's exports.
     pub fn external(soname: &'a [u8], exports: Vec<Export<'a>>) -> Self {
-        Self { soname, exports, targets: BTreeMap::new(), preemptible: BTreeSet::new(), tls: Default::default() }
+        Self {
+            soname,
+            exports,
+            storage: BTreeMap::new(),
+            targets: BTreeMap::new(),
+            preemptible: BTreeSet::new(),
+            tls: Default::default(),
+        }
+    }
+
+    /// Keep mapped storage evidence when the external provider bytes
+    /// are available. An exports-only promise cannot justify a COPY.
+    pub fn external_image(soname: &'a [u8], exports: Vec<Export<'a>>, image: &Elf<'_>) -> Self {
+        let storage = exports.iter().filter_map(|e| Some((e.row, storage::mapped(image, e.symbol)?))).collect();
+        Self { storage, ..Self::external(soname, exports) }
+    }
+
+    pub fn storage(&self, row: usize) -> Option<storage::Object> {
+        self.storage.get(&row).copied()
     }
 
     pub fn soname(&self) -> &'a [u8] {
@@ -294,13 +313,7 @@ pub fn check_with_binding<'a>(
     if let Some(bytes) = tables.gnu {
         hash::check_gnu(bytes, first..exports.len() + first, |row| exports[row - first].symbol.name)?;
     }
-    let mut library = Library {
-        soname: tables.soname,
-        exports,
-        targets: BTreeMap::new(),
-        preemptible: BTreeSet::new(),
-        tls: Default::default(),
-    };
+    let mut library = Library::external_image(tables.soname, exports, image);
     if let Some(tls) = tables.tls {
         library.tls = tls.bind(
             objects,

@@ -48,6 +48,7 @@ pub struct Import<'a> {
     pub tls_offset: Option<u64>,
     /// A canonical address assigned by the executable. A function
     /// stays undefined, but its dynamic value must name its own PLT.
+    /// An object designates storage populated by its COPY relocation.
     pub address: Option<u64>,
     pub plt: Option<u64>,
     pub got: Option<u64>,
@@ -120,7 +121,7 @@ impl<'a> Client<'a> {
         self.imports[row - 1].plt
     }
 
-    /// The importer must leave the checked runtime pointer cell zero.
+    /// Bald stores just the input addend before the loader writes S + A.
     pub fn has_pointer(&self, file: usize, symbol: usize) -> bool {
         self.imported_pointers.contains_key(&(file, symbol))
     }
@@ -135,6 +136,11 @@ impl<'a> Client<'a> {
         let &row = self.references.get(&(file, symbol))?;
         self.imports[row - 1].got
     }
+}
+
+pub fn generated_for_client(image: &Elf<'_>) -> impl Fn(&[u8]) -> bool {
+    let copies = bald_validate_provider::copy::sections(image);
+    move |name| generated(name) || copies.contains(name)
 }
 
 pub fn generated(name: &[u8]) -> bool {
@@ -310,6 +316,7 @@ pub fn check<'a>(
         names.insert(name);
     }
     let mut uses = Vec::new();
+    let mut copies = bald_validate_provider::copy::Copies::default();
     let dynamic_fields = [b".rela.plt", b".rela.dyn"]
         .iter()
         .filter_map(|&name| view.section(name))
@@ -333,9 +340,19 @@ pub fn check<'a>(
         let Some(symbol) = expected.remove(&(name, version)) else {
             return Err(format!("unexpected import or version at row {row}").into());
         };
-        let direct = symbol.references.iter().any(|&(_, _, access)| access == providers::Access::Direct);
+        let direct = symbol
+            .references
+            .iter()
+            .any(|&(_, _, access)| matches!(access, providers::Access::Copy | providers::Access::Direct));
         let value = u64::from_le_bytes(record[8..16].try_into().unwrap());
-        if record[4] != symbol.info
+        let copy = direct && symbol.info & 15 == elf::STT_OBJECT;
+        if copy {
+            if index == 0 {
+                return Err("local COPY symbol".into());
+            }
+            let (provider, source) = symbol.definition.ok_or("unresolved COPY")?;
+            copies.register(row, record, request.libraries[provider].library, source)?;
+        } else if record[4] != symbol.info
             || record[5..8] != [0; 3]
             || record[16..] != [0; 8]
             || (value != 0) != direct
@@ -361,6 +378,9 @@ pub fn check<'a>(
         let mut got = false;
         for (file, symbol, access) in symbol.references {
             match access {
+                providers::Access::Copy => {}
+                providers::Access::Direct | providers::Access::DynamicPointer if copy => {}
+                providers::Access::Got if copy => return Err(ReadError::Unsupported("mixed COPY and GOT".into())),
                 providers::Access::Got => got = true,
                 providers::Access::Plt | providers::Access::Direct => plt = true,
                 providers::Access::DynamicPointer => {
@@ -379,11 +399,12 @@ pub fn check<'a>(
     }
     let (relatives, packed, trailing) =
         rebases::check(objects, image, &mut view, address, mode, &client.imported_pointers, &client.local)?;
+    let trailing = copies.check(image, &view, trailing, lld)?;
     client.dynamic_fields += packed;
     let slots =
         dispatch::check(image, &mut view, request.now, resolver, reserved, (relatives, trailing), client.local.len())?;
     for (import, slot) in client.imports.iter_mut().zip(slots) {
-        if import.address.is_some() && import.address != slot.plt {
+        if import.address.is_some() && !copies.contains(import.row) && import.address != slot.plt {
             return Err(format!("wrong canonical PLT address for import {}", import.row).into());
         }
         import.plt = slot.plt;

@@ -152,9 +152,12 @@ def replay(name, directory, pin, args):
             row["blockers"]["contradiction"] = "high"
             return row
         else:
-            for option in row["unchecked"]:
-                row["blockers"]["unchecked " + option] = "medium" if option == "--strip-debug" else "high"
-            if not row["unchecked"]:
+            # A frozen command can carry options the hosted profile checks.
+            # Only blame those options if Rust stopped at that boundary.
+            if row["unchecked"] and row["diagnostic"].startswith("unsupported: unchecked output options"):
+                for option in row["unchecked"]:
+                    row["blockers"]["unchecked " + option] = "medium" if option == "--strip-debug" else "high"
+            else:
                 row["blockers"][row["diagnostic"]] = "high"
         if args.runs:
             row["samples"] = samples = measure(command, code, args.runs, args.timeout, env)

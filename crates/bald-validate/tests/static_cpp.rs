@@ -55,6 +55,12 @@ fn hosted_pic_personality_and_typeinfo_imports() {
     check("-pie", "-fPIC");
 }
 
+#[test]
+#[ignore = "requires g++, libstdc++ and glibc, Bald and the link_snapshot example"]
+fn hosted_pie_copies_versioned_typeinfo() {
+    check("-pie", "-fPIE");
+}
+
 fn check(mode: &str, pic: &str) {
     let dir = tempfile::tempdir().unwrap();
     let unit = |name: &str, body: &str| {
@@ -129,11 +135,30 @@ fn check(mode: &str, pic: &str) {
         for (start, width) in [(0, 8), (12, 4)] {
             let mut bad = saved.image.clone();
             bad.copy_within(info + start..info + start + width, personality + start);
-            reject(&bad, "wrong DW.ref relocation");
+            reject(&bad, "wrong imported pointer relocation");
         }
-        change(personality as u64 + 16, "wrong DW.ref relocation");
+        change(personality as u64 + 16, "wrong imported pointer relocation");
         let row = u32::from_le_bytes(saved.image[info + 12..info + 16].try_into().unwrap());
         change(section(b".gnu.version").offset + u64::from(row) * 2, "version");
+    } else if mode == "-pie" {
+        // A PC-relative use in another object makes the int typeinfo
+        // canonical in the executable. Its DW.ref cell must use the
+        // executable copy too, even with a matching RELATIVE addend.
+        let rela = section(b".rela.dyn");
+        let records = rela.data.as_chunks::<24>().0;
+        let copy = records.iter().find(|r| r[8..12] == 5u32.to_le_bytes()).unwrap();
+        assert_eq!(records.iter().filter(|r| r[8..12] == 5u32.to_le_bytes()).count(), 2);
+        let row = u64::from(u32::from_le_bytes(copy[12..16].try_into().unwrap()));
+        change(section(b".dynsym").offset + row * 24 + 16, "COPY symbol metadata");
+        change(section(b".gnu.version").offset + row * 2, "version");
+        let cell = symbol(b"DW.ref._ZTIi").value;
+        let index = records.iter().position(|row| row[..8] == cell.to_le_bytes()).unwrap();
+        let other = symbol(b"_ZTIc@CXXABI_1.3").value;
+        let mut bad = saved.image.clone();
+        for at in [data.offset + cell - data.addr, rela.offset + index as u64 * 24 + 16] {
+            bad[at as usize..at as usize + 8].copy_from_slice(&other.to_le_bytes());
+        }
+        reject(&bad, "expected target");
     }
 
     // Redirect a typed handler to a different valid LSDA from the

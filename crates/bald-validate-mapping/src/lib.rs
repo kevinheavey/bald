@@ -57,11 +57,61 @@ enum Padding<'a> {
     Reserved(&'a [u8]),
 }
 
-pub fn check_reserved_pie(elf: &Elf<'_>, image: &[u8]) -> Result<(), Error> {
+pub fn check_reserved_pie(
+    elf: &Elf<'_>,
+    image: &[u8],
+    replaced: bool,
+    previous: Option<(&Elf<'_>, &[u8])>,
+) -> Result<(), Error> {
     if elf.kind != 3 {
         return Err(Contradiction("expected ET_DYN".into()));
     }
-    check_loads(elf, None, None, None, Profile::default(), Padding::Reserved(image))
+    let profile = Profile { frames: replaced, ..Profile::default() };
+    check_loads(elf, None, None, replaced.then_some(image), profile, Padding::Reserved(image))?;
+    if replaced {
+        frame_spare(elf, image, previous)?;
+    }
+    Ok(())
+}
+
+// The active table and FDEs are checked separately. Shrinking a search
+// table can leave its final rows in place beyond the advertised length.
+// Require exact identity with the prior verified range in that case.
+fn frame_spare(elf: &Elf<'_>, image: &[u8], previous: Option<(&Elf<'_>, &[u8])>) -> Result<(), Error> {
+    let section = |name: &[u8]| elf.sections.iter().find(|s| s.name == name).ok_or("missing incremental frame section");
+    let h = section(b".eh_frame_hdr")?;
+    let f = section(b".eh_frame")?;
+    let start = end(h.offset, h.size)?;
+    let gap = start as usize..f.offset as usize;
+    let bytes = image.get(gap.clone()).ok_or("invalid incremental frame gap")?;
+    if bytes.iter().any(|&v| v != 0) {
+        let Some((old, raw)) = previous else {
+            return Err(Unsupported("inactive unwind rows require prior image".into()));
+        };
+        if raw.get(gap) != Some(bytes)
+            || [h, f].iter().any(|s| {
+                !old.sections
+                    .iter()
+                    .any(|t| (t.name, t.addr, t.offset, t.kind, t.flags) == (s.name, s.addr, s.offset, s.kind, s.flags))
+            })
+        {
+            return Err("unexplained retired unwind rows".into());
+        }
+    }
+    let stop = end(f.offset, f.size)?;
+    let load = elf
+        .segments
+        .iter()
+        .find(|p| p.kind == LOAD && p.offset <= h.offset && p.offset.checked_add(p.filesz).is_some_and(|e| e >= stop))
+        .ok_or("missing unwind load")?;
+    let limit = end(load.offset, load.filesz)?;
+    if f.offset < end(h.offset, 0x10000 + 24)?
+        || limit < end(f.offset, 0x40000)?
+        || image.get(stop as usize..limit as usize).is_none_or(|b| b.iter().any(|&v| v != 0))
+    {
+        return Err("invalid incremental frame spare".into());
+    }
+    Ok(())
 }
 
 /// A shared library has no executable entry in this profile.
@@ -215,7 +265,8 @@ fn check_loads(
             && let [s] = group
             && s.name.starts_with(b".bald.")
         {
-            spare(p, s, image)?;
+            let reserved_rela = dynamic && sections.iter().any(|s| s.name == b".rela.dyn");
+            spare(p, s, image, reserved_rela)?;
             spares.push(s.name);
         } else {
             let unwind_sections = match group {
@@ -448,9 +499,12 @@ fn check_contents(
 
 // Incremental placement permits spare code, read-only and writable loads.
 // Each patch load has one section and its unused capacity is zero.
-fn spare(p: &Segment, s: &Section<'_>, image: &[u8]) -> Result<(), Error> {
+fn spare(p: &Segment, s: &Section<'_>, image: &[u8], reserved_rela: bool) -> Result<(), Error> {
     let (permissions, flags, prefix, capacity) = match s.name {
         b".bald.text" => (5, 6, 0, 0x20_0000),
+        // An existing .rela.dyn already has independently checked
+        // reserve in the main read-only segment.
+        b".bald.rodata" if reserved_rela => (4, 2, 0, 0x10_0000),
         b".bald.rodata" => (4, 2, 0x1_0000, 0x11_0000),
         b".bald.data" => (6, 3, 0, 0x4_0000),
         _ => return Err(Unsupported("unknown re-placement section".into())),

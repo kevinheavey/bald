@@ -435,3 +435,21 @@ fn incremental_crt_requires_an_explicit_static_driver_profile() {
     raw.extend(args(&["-Bdynamic", "another.o"]));
     assert!(!capture(&raw).incremental_crt());
 }
+
+#[test]
+fn exact_allocator_export_arguments_are_inventory_only() {
+    let cwd = Path::new("/test");
+    let exports = ["--export-dynamic-symbol=free", "--export-dynamic-symbol=malloc_usable_size"];
+    let mut raw = args(&["ld.bfd", "--no-incremental", "main.o"]);
+    raw.extend(args(&exports));
+    let inventory = |argv: &[_]| bald_validate_invocation::inventory_with(cwd, argv, |_| Ok(vec![0]));
+    let link = inventory(&raw).unwrap();
+    assert_eq!(link.unchecked, exports);
+    assert!(!link.checkable_options());
+    assert!(matches!(capture_with(cwd, &raw, |_| Ok(vec![0])), Err(Error::Unsupported(_))));
+    for suffix in ["=", "=*", "-list=exports.txt", "=free,calloc"] {
+        raw.push(format!("--export-dynamic-symbol{suffix}").into());
+        assert!(matches!(inventory(&raw), Err(Error::Unsupported(_))));
+        raw.pop();
+    }
+}

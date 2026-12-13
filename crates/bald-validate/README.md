@@ -240,13 +240,23 @@ handling are outside this check.
 Set `reserved` for fixed text slots and incremental GOT and relocation
 capacity. Use `pie: Some(bald_validate_pie::Mode::Relr)` for
 `-z pack-relative-relocs`. The default format is RELA. Each writable
-input pointer must have exactly one corresponding loader write. Packed bitmaps may coexist with a RELATIVE prefix for odd
+input pointer must have exactly one corresponding loader write.
+Packed bitmaps may coexist with a RELATIVE prefix for odd
 sites and a suffix of imported GOT writes in the same image.
 Pass `Options { reserved: true, ..Options::default() }` to
 `validate_library` for providers using fixed slots. The active dynamic
 rows must name the exact imports, slots and PLT entries. Check the
 zero-filled GOT tail and the reserved gaps after `.rela.dyn` and
-`.relr.dyn` separately. Re-placement and retired ranges are outside this
+`.relr.dyn` separately.
+
+For unstripped incremental PIEs with an unwind
+search table, use `replaced` in place of `reserved`. Every live contribution
+needs a checked symbol anchor. Verify any extra PT_LOADs and the unused
+space around the unwind tables. If a smaller table leaves retired rows, use
+`validate_client_history` with the older images and inputs in order. The
+provider set and options must be unchanged. The earlier stages must all
+pass before the validator accepts any unchanged bytes outside the active
+table. Forwarding jumps left in retired code slots remain outside this
 profile.
 
 The [history test](tests/dynamic_history.rs) uses a fresh process for
@@ -265,12 +275,15 @@ BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/debug/bald-elf" \
 ```
 
 The [dynamic generator replay](../bald-test-support-fuzz/examples/fuzz-incremental-dynamic/validation.rs)
-checks four saved prefixes with GCC and Clang. It uses the original
+checks nine saved prefixes with GCC and Clang. It uses the original
 compiler options and link commands. The generated DSO is a trusted input
 whose lookup tables are checked. Its unconditional dependency must remain
 present before the program imports its first symbol. Verify each cached
-and scratch image independently and reject the previous image against the
-new inputs. The replay covers import addition and removal, data via the
+and scratch image independently. Check the previous image against the new
+inputs as well. A hidden symbol changing from strong to weak with the
+same body and no competing definition still has a legal prior placement.
+All other previous images in the saved prefixes must fail. The replay
+covers import addition and removal, data via the
 GOT, function calls via the PLT and ordinary byte changes.
 
 ```sh

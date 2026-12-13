@@ -236,13 +236,28 @@ pub fn validate_history<'a>(
     if !options.replaced {
         return Err(Error::Unsupported("prior images require re-placement".into()));
     }
+    let previous = check_prior(options, history, None)?;
+    check(options, inputs, image, previous.as_ref(), None).map(|(c, ..)| c)
+}
+
+type Prior<'a> = (Elf<'a>, &'a [u8]);
+type ClientRequest<'a> = (bald_validate_client::Request<'a>, bool, bald_validate_pie::Mode);
+
+fn check_prior<'h>(
+    options: &Options,
+    history: impl IntoIterator<Item = (&'h [u8], Vec<&'h [u8]>)>,
+    request: Option<ClientRequest<'_>>,
+) -> Result<Option<Prior<'h>>, Error> {
     let mut previous = None;
     for (stage, (bytes, objects)) in history.into_iter().enumerate() {
-        let (_, verified, _) = check(options, &objects, bytes, previous.as_ref(), None)
-            .map_err(|e| e.context(&format!("history stage {stage}")))?;
-        previous = Some(verified);
+        if !options.replaced || request.is_some() && objects.iter().any(|b| b.starts_with(b"!<arch>\n")) {
+            return Err(Error::Unsupported("client history requires re-placement and direct objects".into()));
+        }
+        let (_, verified, _) = check(options, &objects, bytes, previous.as_ref(), request)
+            .map_err(|why| why.context(&format!("history stage {stage}")))?;
+        previous = Some((verified, bytes));
     }
-    check(options, inputs, image, previous.as_ref(), None).map(|(c, ..)| c)
+    Ok(previous)
 }
 
 /// Verify an uncollected PIE client against an ordered set of checked providers.
@@ -279,11 +294,22 @@ pub fn validate_client_with_layout<'a>(
     request: bald_validate_client::Request<'_>,
     options: &Options<'_>,
 ) -> Result<(Coverage, bald_validate_client::Client<'a>), Error> {
+    validate_client_history([], inputs, image, request, options)
+}
+
+/// Older stages share the current ordered providers and options. Validate
+/// them in order before using retired data or unwind search rows.
+pub fn validate_client_history<'a, 'h>(
+    history: impl IntoIterator<Item = (&'h [u8], Vec<&'h [u8]>)>,
+    inputs: &[&[u8]],
+    image: &'a [u8],
+    request: bald_validate_client::Request<'_>,
+    options: &Options<'_>,
+) -> Result<(Coverage, bald_validate_client::Client<'a>), Error> {
     if inputs.iter().any(|b| b.starts_with(b"!<arch>\n")) {
         return Err(Error::Unsupported("client requires direct objects".into()));
     }
-    if options.replaced
-        || options.emit_relocs
+    if options.emit_relocs
         || options.text.is_some()
         || options.data.is_some()
         || options.gc_sections
@@ -293,7 +319,9 @@ pub fn validate_client_with_layout<'a>(
     }
     let mode = options.pie.unwrap_or(bald_validate_pie::Mode::Rela);
     let opts = Options { pie: None, ..*options };
-    let (coverage, _, client) = check(&opts, inputs, image, None, Some((request, true, mode)))?;
+    let request = Some((request, true, mode));
+    let previous = check_prior(&opts, history, request)?;
+    let (coverage, _, client) = check(&opts, inputs, image, previous.as_ref(), request)?;
     Ok((coverage, client.ok_or_else(|| Error::Contradiction("missing client verdict".into()))?))
 }
 
@@ -303,8 +331,8 @@ fn check<'a>(
     options: &Options,
     inputs: &[&[u8]],
     image: &'a [u8],
-    previous: Option<&Elf<'_>>,
-    request: Option<(bald_validate_client::Request<'_>, bool, bald_validate_pie::Mode)>,
+    previous: Option<&Prior<'_>>,
+    request: Option<ClientRequest<'_>>,
 ) -> Result<Verdict<'a>, Error> {
     let fixed = matches!(request, Some((_, false, _)));
     let dynamic = options.pie.is_some() || request.is_some();
@@ -384,8 +412,9 @@ fn check<'a>(
         return Err(Error::Unsupported("PIE unwind search table".into()));
     }
     let has_frame = out.sections.iter().any(|s| s.name == b".eh_frame" && s.size != 0);
-    if dynamic && options.reserved {
-        mapping::check_reserved_pie(&out, image).map_err(output_error)?;
+    if dynamic && (options.reserved || options.replaced) {
+        mapping::check_reserved_pie(&out, image, options.replaced, previous.map(|(elf, b)| (elf, *b)))
+            .map_err(output_error)?;
     } else if request.is_some() && options.driver.is_some() {
         mapping::check_client(&out, !fixed, table_requested && has_frame).map_err(output_error)?;
     } else if dynamic {
@@ -406,6 +435,7 @@ fn check<'a>(
         .map_err(output_error)?;
     bald_validate_startup::stack_policy(&objects, &out, options.driver, options.execstack, options.emit_relocs)
         .map_err(output_error)?;
+    let layout = layout.aligned(&objects, &out)?;
     let plain = layout.rodata_size();
     let mut pool =
         bald_validate_merge::check(&objects, &out, &dead, plain, options.gc_sections).map_err(|error| match error {
@@ -417,6 +447,7 @@ fn check<'a>(
     if options.replaced && pool.separate {
         return Err(Error::Unsupported("re-placed separate constant pool".into()));
     }
+    let lld = options.driver == Some(bald_validate_invocation::Driver::Lld);
     let mut locations = if options.replaced {
         let merged: Vec<_> = out
             .sections
@@ -425,14 +456,23 @@ fn check<'a>(
             .filter(|(_, s)| pooled.is_some() && s.name == b".rodata" && s.flags & 2 != 0)
             .map(|(i, _)| (i, plain, pool.output_size))
             .collect();
-        bald_validate_placement::locate_with_history(&objects, &out, layout.live(), &merged, previous)?
+        bald_validate_placement::locate_accounted(
+            &objects,
+            &out,
+            layout.live(),
+            &merged,
+            previous.map(|(elf, _)| elf),
+            lld,
+            |name| request.is_some() && bald_validate_client::generated(name),
+        )?
     } else {
+        let generated = request.is_some().then(|| bald_validate_client::generated_for_client(&out));
         layout.locate(&objects, &out, options.gc_sections, pooled, |name| {
             pool.owns_separate(name)
                 || options.icf.is_some() && name == b".text"
                 || bald_validate_tls::generated(name)
                 || !dynamic && bald_validate_got::generated(name)
-                || request.is_some() && bald_validate_client::generated(name)
+                || generated.as_ref().is_some_and(|owns| owns(name))
                 || bald_validate_startup::generated(name)
                 || !dynamic && ifunc::generated(name)
                 || options.pie.is_some() && bald_validate_pie::generated(name)
@@ -465,7 +505,6 @@ fn check<'a>(
     groups.check_output(&out, |id| locations.get(&id).map(|p| (p.output, p.address))).map_err(output_error)?;
     let bounds =
         bald_validate_startup::boundaries(&objects, &out, options.driver, options.stripped).map_err(output_error)?;
-    let lld = options.driver == Some(bald_validate_invocation::Driver::Lld);
     bindings.check_symbols(&objects, &locations, &out, options.stripped, lld, &dead)?;
     let client = request
         .map(|(req, _, mode)| {
@@ -474,7 +513,7 @@ fn check<'a>(
                 &out,
                 |file, section| locations.get(&(file, section)).map(|l| l.address),
                 req,
-                options.reserved,
+                options.reserved || options.replaced,
                 lld,
                 mode,
             )
@@ -550,9 +589,9 @@ fn check<'a>(
                         }
                         let address = match r.kind {
                             1 if client.has_pointer(file, r.symbol) => Some(0),
-                            2 => client.got(file, r.symbol),
+                            2 => client.got(file, r.symbol).or_else(|| client.direct(file, r.symbol)),
                             4 => client.target(file, r.symbol),
-                            1 | 10 | 11 if fixed => client.direct(file, r.symbol),
+                            1 | 10 | 11 => client.direct(file, r.symbol),
                             _ => None,
                         };
                         if let Some(address) = address {

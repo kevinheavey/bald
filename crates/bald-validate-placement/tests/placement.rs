@@ -209,3 +209,56 @@ fn materializing_nobits_in_file_backed_data_requires_the_entire_zero_fill() {
     let data = [elf(1, &[section(b".data", 0, &[0; 8])], &[local(b"d", 1, 0)])];
     assert!(matches!(locate(&data, &out, [((0, 1), b".data".as_slice())], &[]), Err(Error::Contradiction(_))));
 }
+
+#[test]
+fn collected_clients_align_only_across_verified_gaps() {
+    use bald_validate_elf::Segment;
+    use bald_validate_placement::ordinary::Layout;
+
+    for name in [b".text".as_slice(), b".rodata", b".data"] {
+        let first = section(name, 0, &[1]);
+        let head = section(name, 0, &[2]);
+        let tail = Section { align: 8, ..section(name, 0, &[3]) };
+        let discarded = Section { align: 32, ..tail };
+        let objects = [elf(1, &[first], &[]), elf(1, &[head, tail, discarded], &[])];
+        let check = |bytes: &[u8]| {
+            let inputs = vec![
+                ((0, 1), &first, false),
+                ((1, 1), &head, false),
+                ((1, 2), &tail, false),
+                ((1, 3), &discarded, true),
+            ];
+            let layout = Layout::from_inputs(inputs, 0, true, false, true, false)?;
+            let mut image = elf(3, &[Section { align: 8, ..section(name, 0x1000, bytes) }], &[]);
+            for kind in [2, 3] {
+                image.segments.push(Segment { kind, flags: 4, offset: 0, vaddr: 0, filesz: 0, memsz: 0, align: 1 });
+            }
+            layout.aligned(&objects, &image)?.locate(&objects, &image, true, None, |_| false)
+        };
+        let pad = if name == b".text" { 0xcc } else { 0 };
+        for start in [1usize, 8] {
+            let end = (start + 1).next_multiple_of(8);
+            let mut data = vec![pad; end + 1];
+            data[0] = 1;
+            data[start] = 2;
+            data[end] = 3;
+            let locations = check(&data).unwrap();
+            assert_eq!(locations[&(1, 1)].address, 0x1000 + start as u64);
+            assert_eq!(locations[&(1, 2)].address, 0x1000 + end as u64);
+            for at in 1..end {
+                if at != start {
+                    data[at] = 0x41;
+                    assert!(check(&data).is_err());
+                    data[at] = pad;
+                }
+            }
+        }
+        // Neither dead-member alignment nor arbitrary extra whole words
+        // can justify an otherwise clean gap.
+        let mut bad = vec![pad; 41];
+        bad[0] = 1;
+        bad[32] = 2;
+        bad[40] = 3;
+        assert!(check(&bad).is_err());
+    }
+}

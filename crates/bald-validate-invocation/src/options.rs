@@ -136,6 +136,15 @@ pub(crate) fn parse(words: &[String]) -> Result<Flags<'_>, Error> {
             "--no-dynamic-linker" => no_interpreter = true,
             "--eh-frame-hdr" => flags.eh_frame_hdr = true,
             "--no-eh-frame-hdr" => flags.eh_frame_hdr = false,
+            // The Linux Bald binary asks for exact C allocator exports.
+            // Retain every spelling for replay. Until export checks exist,
+            // these captures are inventory only, even for an absent symbol.
+            _ if let Some(name) = arg.strip_prefix("--export-dynamic-symbol=")
+                && !name.is_empty()
+                && name.bytes().all(|c| c == b'_' || c.is_ascii_alphanumeric()) =>
+            {
+                flags.unchecked.push(arg.to_owned())
+            }
             "--strip-debug" | "-O1" => flags.unchecked.push(arg.to_owned()),
             "-m" if next()? == "elf_x86_64" => {}
             "--no-fork" | "--threads=1" | "--stats" | "-nostdlib" => {}
