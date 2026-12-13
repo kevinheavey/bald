@@ -190,15 +190,18 @@ impl Arguments {
         } else {
             options.windows_quoting
         };
-        let discovery =
-            (automatic && !msvc && has_defaults && spans.iter().any(|&span| self.text(span).starts_with('@')))
-                .then(|| (spans.clone(), self.buffers.len(), self.decoded.len(), self.native_argv));
+        // Without LINK defaults the first response file read still fixes the
+        // quoting, so a later one (or one it names) that selects MSVC must
+        // reread every file with Windows quoting.
+        let discovery = (automatic && !msvc && spans.iter().any(|&span| self.text(span).starts_with('@')))
+            .then(|| (spans.clone(), self.buffers.len(), self.decoded.len(), self.native_argv));
         self.set_quoting(msvc, explicit, gnu, quoting);
         self.expand_all(spans, 0)?;
         if let Some((mut spans, buffers, decoded, native)) = discovery
-            && self.response_options(&self.expanded, true, true).msvc
+            && (has_defaults || self.quoting != Quoting::Windows)
+            && self.response_options(&self.expanded, true, has_defaults).msvc
         {
-            // The response file selected MSVC. Apply its defaults before the
+            // The response files selected MSVC. Apply its defaults before the
             // original command line, including their response quoting.
             self.expanded.clear();
             self.buffers.truncate(buffers);
