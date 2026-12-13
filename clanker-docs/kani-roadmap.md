@@ -210,7 +210,11 @@ selection unchanged. The planner still validates the roadmap and catalog.
 
 The scheduled run checks every suite. To repeat the full review on a
 single revision, dispatch **Kani proofs** with mutation replay enabled.
-The six proof jobs and up to twelve mutation jobs each use that checkout.
+Full runs split the work across nine proof jobs and, when requested,
+nine mutation jobs on the same checkout. In runs 49110011036 and
+49113448224 the proofs used 250–269 runner minutes and the mutations
+245–248. With six proof jobs and twelve mutation jobs, the slowest proof
+job took 68–71 minutes while every mutation job finished in under 29 minutes.
 A replay job applies its edits in an isolated archive.
 
 ## Verification runs
