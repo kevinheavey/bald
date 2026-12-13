@@ -69,15 +69,14 @@ fn clear<const SPARC: bool, const M68K: bool>(
             (rela.rtype(), rela.r_addend),
         ) {
             layout.pie
-                && !(unapplied.relr
-                    && bald_reloc::relr_word_site(layout.arch, rela.rtype())
-                    && !bald_reloc::unaligned_dynamic_word(layout.arch, layout.lld, address)
-                    && bald_reloc::relr_input_packable(
-                        output,
-                        obj.sections[section.index()].sh_addralign,
-                        offset | address,
-                        layout.arch.word_size(),
-                    ))
+                && bald_reloc::relative_record(
+                    layout.arch,
+                    layout.lld,
+                    rela.rtype(),
+                    (output, obj.sections[section.index()].sh_addralign),
+                    (offset, address),
+                    unapplied.relr,
+                ) != bald_reloc::RelativeRecord::Packed
         } else {
             bald_reloc::symbolic_word_gidx(
                 obj,
@@ -110,13 +109,13 @@ fn clear<const SPARC: bool, const M68K: bool>(
             }
             continue;
         }
-        // `-z noreloc-overflow`'s R_X86_64_32 and R_X86_64_SIZE32 are the
-        // narrower words, and LoongArch's TLS_DTPREL32.
         if recorded && layout.arch.is_ppc64() && bald_elf_ppc64::halfword_field(rela.rtype()) {
             // Apply already encoded the addend into this halfword. The loader
             // overwrites that field, preserving neighboring opcode/DS bits.
             continue;
         }
+        // Only clear the relocation field. A narrow field such as
+        // R_PPC64_ADDR32 can share an aligned word with unrelated data.
         let width = if M68K {
             match rela.rtype() {
                 bald_elf_m68k::R_68K_8 => 1,
@@ -127,7 +126,8 @@ fn clear<const SPARC: bool, const M68K: bool>(
             8
         } else if layout.arch == Arch::X86_64 && matches!(rela.rtype(), R_X86_64_32 | R_X86_64_SIZE32)
             || layout.arch.is_loongarch() && rela.rtype() == bald_elf_loongarch::R_LARCH_TLS_DTPREL32
-            || layout.arch.is_ppc64() && rela.rtype() == bald_elf_ppc64::R_PPC64_REL32
+            || layout.arch.is_ppc64()
+                && matches!(rela.rtype(), bald_elf_ppc64::R_PPC64_REL32 | bald_elf_ppc64::R_PPC64_ADDR32)
             || layout.arch == Arch::S390x && rela.rtype() == bald_elf_s390x::R_390_PC32
         {
             4

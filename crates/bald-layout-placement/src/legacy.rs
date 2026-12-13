@@ -80,3 +80,8 @@ mod tests {
         }
     }
 }
+
+#[cfg(kani)]
+mod proofs {
+    include!("../tests/kani/legacy.rs");
+}

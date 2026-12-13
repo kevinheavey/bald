@@ -7,7 +7,7 @@ use bald_elf_types::{
     Arch, R_386_PC32, R_386_SIZE32, R_X86_64_PC32, R_X86_64_SIZE32, R_X86_64_SIZE64, SHF_WRITE, STT_GNU_IFUNC,
     STT_SECTION,
 };
-use bald_got_types::{GotEntry, GotTarget};
+use bald_got_types::GotTarget;
 use bald_input_types::{
     DynamicSymbolId, FileId, FileRef, GlobalId, InputSectionId, InputSymbolId, ObjectFile, SectionRelocationId,
     SymbolId, SymbolValue,
@@ -533,12 +533,43 @@ pub struct RelrLayout<'view, 'link> {
     pub deletions: &'view Deletions,
 }
 
-/// RELR writes a whole ABI word; x86-64's and sparc64's accepted narrow
-/// fields stay RELA.
+/// Width check after mode-specific typed relocations are accounted for.
 #[inline]
 pub fn relr_word_site(arch: Arch, rtype: u32) -> bool {
     (rtype != bald_elf_types::R_X86_64_32 || arch != Arch::X86_64)
         && (arch != Arch::Sparc64 || !bald_elf_arch_dynamic::typed_relative_site(arch, true, rtype))
+}
+
+/// How the dynamic writer represents a base-relative input relocation.
+#[derive(PartialEq, Eq)]
+pub enum RelativeRecord {
+    Typed,
+    Unaligned,
+    Ordinary,
+    Packed,
+}
+
+#[inline]
+pub fn relative_record(
+    arch: Arch,
+    lld: bool,
+    rtype: u32,
+    (output, natural): (&OutputSection, u64),
+    (offset, address): (u64, u64),
+    pack: bool,
+) -> RelativeRecord {
+    if bald_elf_arch_dynamic::typed_relative_site(arch, lld, rtype) {
+        RelativeRecord::Typed
+    } else if unaligned_dynamic_word(arch, lld, address) {
+        RelativeRecord::Unaligned
+    } else if pack
+        && relr_word_site(arch, rtype)
+        && relr_input_packable(output, natural, offset | address, arch.word_size())
+    {
+        RelativeRecord::Packed
+    } else {
+        RelativeRecord::Ordinary
+    }
 }
 
 /// GNU loaders require bytewise stores for misaligned SPARC/PowerPC words.
@@ -650,9 +681,22 @@ fn relr_coordinates(pack: bool, offset: u64, address: u64, address_mask: u64) ->
     pack && offset & 1 == 0 && address & address_mask == 0
 }
 
-#[cfg(test)]
-mod packing {
-    include!("../tests/packing/check.rs");
+// Dense and sparse collectors share this decision. GNU PowerPC fields
+// retain their original relocation type, even at word-aligned addresses.
+#[inline]
+fn relr_candidate(
+    arch: Arch,
+    lld: bool,
+    rtype: u32,
+    tagged: bool,
+    (pack, base, offset, mask): (bool, u64, u64, u64),
+) -> Option<u64> {
+    let address = base + offset;
+    (!tagged
+        && relr_coordinates(pack, offset, address, mask)
+        && relr_word_site(arch, rtype)
+        && (lld || !bald_elf_arch_dynamic::typed_relative_site(arch, lld, rtype)))
+    .then_some(address)
 }
 
 // Select the deletion-aware loop once per link. Ordinary RELR tables can
@@ -709,15 +753,15 @@ fn relr_input_addresses<const RELAXED: bool, const CAPPED: bool, const TAGGED: b
                 for site in run {
                     let rela = &relas.at(site.relocation().index());
                     let offset = deleted.map_or(rela.r_offset, |deleted| deleted.remap(rela.r_offset.into()).get());
-                    let address = base + legacy.as_ref().map_or(offset, |array| array.offset(offset));
-                    if relr_site::<TAGGED>(
+                    let offset = legacy.as_ref().map_or(offset, |array| array.offset(offset));
+                    if let Some(address) = relr_site::<TAGGED>(
                         fi,
                         files,
                         resolution,
                         layout,
                         tags,
                         rela,
-                        relr_coordinates(pack, offset, address, address_mask),
+                        (pack, base, offset, address_mask),
                     ) {
                         addrs.push(address);
                     }
@@ -728,8 +772,7 @@ fn relr_input_addresses<const RELAXED: bool, const CAPPED: bool, const TAGGED: b
         .collect::<Result<Vec<_>>>()?;
     Ok(per_file.concat())
 }
-// Whether one ABS64 site `offset` bytes into an input section aligned to
-// `align` becomes a RELR entry. Tagged globals keep their RELA records.
+// Tagged globals keep their RELA records.
 #[inline(always)]
 fn relr_site<const TAGGED: bool>(
     fi: usize,
@@ -738,21 +781,21 @@ fn relr_site<const TAGGED: bool>(
     layout: RelrLayout<'_, '_>,
     tags: &bald_aarch64_memtag::relocations::Tags,
     rela: &bald_elf_abi::Rela,
-    pack: bool,
-) -> bool {
+    coordinates: (bool, u64, u64, u64),
+) -> Option<u64> {
     let (rtype, target) =
         (rela.rtype(), InputSymbolId::new(FileId::from_usize_unchecked(fi), SymbolId::from_u32(rela.sym())));
-    (!TAGGED || tags.size(files, resolution, target).is_none())
-        && relr_word_site(layout.arch, rtype)
-        && pack
-        && base_relative_site(
-            files[fi],
-            resolution,
-            (layout.global_flags, Some(layout.iplt)),
-            target,
-            layout.arch,
-            (rtype, rela.r_addend),
-        )
+    let tagged = TAGGED && tags.size(files, resolution, target).is_some();
+    let address = relr_candidate(layout.arch, layout.lld, rtype, tagged, coordinates)?;
+    base_relative_site(
+        files[fi],
+        resolution,
+        (layout.global_flags, Some(layout.iplt)),
+        target,
+        layout.arch,
+        (rtype, rela.r_addend),
+    )
+    .then_some(address)
 }
 // A direct scan for objects with few relocation sites per input section.
 fn relr_sparse_addresses<const RELAXED: bool, const CAPPED: bool, const TAGGED: bool>(
@@ -787,24 +830,35 @@ fn relr_sparse_addresses<const RELAXED: bool, const CAPPED: bool, const TAGGED: 
         } else {
             offset
         };
-        let address = output.addr + pl.offset + offset;
-        if relr_site::<TAGGED>(
+        if let Some(address) = relr_site::<TAGGED>(
             fi,
             files,
             resolution,
             layout,
             tags,
             rela,
-            relr_coordinates(pack, offset, address, address_mask),
+            (pack, output.addr + pl.offset, offset, address_mask),
         ) {
             addrs.push(address);
         }
     }
     Ok(addrs)
 }
-/// Sorted R_*_RELATIVE site addresses admitted by [`relr_packable`]. Both RELR
-/// sizing and writing use this list, mirroring `write_dynamic`: apply already
-/// wrote S+A, and the loader adds the bias.
+// Only a slot with no addend can hold an IFUNC resolver.
+#[inline]
+fn relr_got_site(
+    slot: Option<(GotTarget, i64)>,
+    (base, offset): (u64, u64),
+    resolver: impl FnOnce(GotTarget) -> bool,
+    packable: impl FnOnce(GotTarget) -> bool,
+) -> Option<u64> {
+    let (target, addend) = slot?;
+    if addend == 0 && resolver(target) {
+        return None;
+    }
+    packable(target).then_some(base + offset)
+}
+/// Sorted R_*_RELATIVE site addresses shared by RELR sizing and writing.
 fn relr_addresses(
     par: &bald_par::Par,
     files: &[FileRef],
@@ -828,34 +882,24 @@ fn relr_addresses(
             (false, true, false) => relr_input_addresses::<true, true, true>(par, files, resolution, layout, tags)?,
         }
     };
-    // GOT `Addr` slots holding base-relative addresses (any PIC output).
+    // GOT address slots holding base-relative addresses (any PIC output).
     let glob_dat = GlobalSet::from_slice(layout.glob_dat, layout.global_flags.len());
-    for &(entry, goff) in &layout.got.entries {
-        let GotEntry::Addr(target) = entry else {
-            continue;
-        };
-        if ifunc_got_resolver(layout.arch, files, (layout.global_flags, layout.iplt), target) {
-            continue;
+    let resolver = |target| ifunc_got_resolver(layout.arch, files, (layout.global_flags, layout.iplt), target);
+    let packable = |target| match target {
+        GotTarget::Global(gidx) => {
+            layout.global_flags[gidx.index()] & GF_BASE_REL != 0
+                && !glob_dat.contains(&gidx)
+                && tags.global_size(files, resolution, gidx).is_none()
         }
-        let slot_at = layout.got_addr + goff;
-        match target {
-            GotTarget::Global(gidx) => {
-                if layout.global_flags[gidx.index()] & GF_BASE_REL != 0
-                    && !glob_dat.contains(&gidx)
-                    && tags.global_size(files, resolution, gidx).is_none()
-                {
-                    addrs.push(slot_at);
-                }
-            }
-            GotTarget::Local(f, sidx) => {
-                let sym = &files[f.index()].symbols[sidx.index()];
-                if !sym.is_abs()
-                    && !sym.is_undef()
-                    && tags.size(files, resolution, InputSymbolId::new(f, sidx)).is_none()
-                {
-                    addrs.push(slot_at);
-                }
-            }
+        GotTarget::Local(f, sidx) => {
+            let sym = &files[f.index()].symbols[sidx.index()];
+            !sym.is_abs() && !sym.is_undef() && tags.size(files, resolution, InputSymbolId::new(f, sidx)).is_none()
+        }
+    };
+    for &(entry, goff) in &layout.got.entries {
+        let slot = layout.got.address_entry(entry);
+        if let Some(address) = relr_got_site(slot, (layout.got_addr, goff), resolver, packable) {
+            addrs.push(address);
         }
     }
     par.sort_unstable(&mut addrs);
@@ -885,9 +929,7 @@ pub fn imports_ignored_strong(shared: bool, lld: bool, loader: bool) -> bool {
     shared || lld || loader
 }
 
-#[test]
-fn relr_recount_requires_one_site_row_per_file() {
-    let deleted = Deletions::default();
-    assert!(!relr_packability_changed(&[], &[], &deleted, 8).unwrap());
-    assert!(relr_packability_changed(&[], &[vec![]], &deleted, 8).unwrap());
+#[cfg(test)]
+mod packing {
+    include!("../tests/packing/check.rs");
 }

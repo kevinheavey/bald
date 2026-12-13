@@ -508,18 +508,18 @@ fn pie_file_relocations<C: Capture, const TAGGED: bool>(
                     }
                 }
             };
-            let rela = !relr_active
-                || TAGGED && tags.size(files, resolution, target).is_some()
-                || !bald_reloc::relr_word_site(layout.arch, relocation.rtype())
-                || !bald_reloc::relr_input_packable(
-                    output_section,
-                    object.sections[section_index].sh_addralign,
-                    r_offset | address,
-                    layout.arch.word_size(),
-                );
-            if bald_elf_arch_dynamic::typed_relative_site(layout.arch, layout.lld, relocation.rtype()) {
+            use bald_reloc::RelativeRecord;
+            let record = bald_reloc::relative_record(
+                layout.arch,
+                layout.lld,
+                relocation.rtype(),
+                (output_section, object.sections[section_index].sh_addralign),
+                (r_offset, address),
+                relr_active && (!TAGGED || tags.size(files, resolution, target).is_none()),
+            );
+            if record == RelativeRecord::Typed {
                 found.symbolic.push((address, u32::MAX - 1, relocation.rtype(), value as i64));
-            } else if bald_reloc::unaligned_dynamic_word(layout.arch, layout.lld, address) {
+            } else if record == RelativeRecord::Unaligned {
                 found.symbolic.push((
                     address,
                     u32::MAX - 1,
@@ -527,7 +527,7 @@ fn pie_file_relocations<C: Capture, const TAGGED: bool>(
                     value as i64,
                 ));
             } else {
-                let row = if rela {
+                let row = if record == RelativeRecord::Ordinary {
                     let index = RelaIndex(found.relative.len());
                     found.relative.push(Rela {
                         r_offset: address,
@@ -858,21 +858,54 @@ pub fn write_relr(
     let Some(words) = words else {
         bail!("internal error: layout did not encode .relr.dyn");
     };
-    // Entries are machine words: four bytes in an ELFCLASS32 image.
-    let size = layout.arch.word_size();
     let section = &layout.outsecs[relr_sec];
-    let (need, have) = (words.len() as u64 * size, section.size);
-    if need > have {
-        bail!("internal error: .relr.dyn needs {need:#x} bytes but has {have:#x}");
-    }
-    // Layout only grows it: pad, as lld does, with words relocating nothing.
-    let filler = std::iter::repeat_n(&1, ((have - need) / size) as usize);
-    let (size, mut offset) = (size as usize, section.offset.get() as usize);
-    for &word in words.iter().chain(filler) {
-        out[offset..offset + size].copy_from_slice(&word.to_le_bytes()[..size]);
-        offset += size;
+    let size = layout.arch.word_size() as usize;
+    let Some(table) = RelrSlots::checked(section.offset.get(), section.size, size, words.len(), out.len()) else {
+        bail!("internal error: invalid .relr.dyn reservation for {} words in {} bytes", words.len(), section.size);
+    };
+    for index in 0..table.slots {
+        table.emit(&mut out[table.range(index)], index, |i| words[i]);
     }
     Ok(())
+}
+
+// Validate the entire reservation before the first store. The final byte
+// order pass in bald-output-dyn swaps these canonical little-endian words.
+struct RelrSlots {
+    offset: usize,
+    size: usize,
+    count: usize,
+    slots: usize,
+}
+
+impl RelrSlots {
+    fn checked(offset: u64, have: u64, size: usize, count: usize, limit: usize) -> Option<Self> {
+        let offset = usize::try_from(offset).ok()?;
+        let bytes = usize::try_from(have).ok()?;
+        let slots = bytes / size;
+        if !bytes.is_multiple_of(size) || count > slots || offset.checked_add(bytes)? > limit {
+            return None;
+        }
+        Some(Self { offset, size, count, slots })
+    }
+
+    fn range(&self, index: usize) -> std::ops::Range<usize> {
+        let start = self.offset + index * self.size;
+        start..start + self.size
+    }
+
+    fn emit(&self, destination: &mut [u8], index: usize, word: impl FnOnce(usize) -> u64) {
+        // Layout only grows the section. Pad, as lld does, with words
+        // relocating nothing, including when the final table became empty.
+        let word = if index < self.count { word(index) } else { 1 };
+        let size = self.size;
+        destination.copy_from_slice(&word.to_le_bytes()[..size]);
+    }
+}
+
+#[cfg(kani)]
+mod relr_proofs {
+    include!("../tests/kani/emission.rs");
 }
 
 /// Authentication records are outside the ordinary RELACOUNT prefix.

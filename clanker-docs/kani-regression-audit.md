@@ -5,8 +5,8 @@ caught the selected fault in **10 of 100** cases. In 29 more, a related
 proof left out the relevant input, transition or observation. For 60 we
 found no applicable proof. One cache had already been removed.
 
-After the follow-up proofs, **19 of these same 100 faults** have direct
-counterexamples. A twentieth has a related check at a lower level.
+After the follow-up proofs, **20 of these same 100 faults** have direct
+counterexamples. A twenty-first has a related check at a lower level.
 
 Several misses occurred between stages. For example, the old COFF proof
 checked whether an entry fit in a sorted run. A section with two dollar
@@ -81,15 +81,16 @@ and an expected assertion failure. All bounds below are part of the result.
 | bb6c12a072 | Partial | The X50 mutation trusts the small pre-growth span. The planner discards a branch that will need a thunk |
 | e124118346 | Partial | The X51 mutation considers only pending references. A strong undefined signature then fails to extract its provider |
 | 44a4dcba35 | Partial | The X52 mutation restores acceptance of the reserved module stream index and fails at the constructor boundary |
+| 0c0fa26a97 | Partial | The [X74](relr-proof.md) mutation restores unconditional acceptance when the packed table is missing. The first packable record then fails the fallback assertion |
 
-Nine follow-up cases caught restored historical decisions.
+Ten follow-up cases caught restored historical decisions.
 X52 tests admission because the current type cannot hold the nil index.
 The catalog maps that input to 65534, which makes the admission check
 fail. Restoring raw 16-bit storage with unconditional acceptance in a
 separate run failed the same assertion.
 
 X45 caught an accepted short copy and a refused copy that changed
-bytes. We count that defensive check separately from the nine direct
+bytes. We count that defensive check separately from the ten direct
 replays. X38 also covers an earlier load-address fix outside the window.
 X42–X43 cover ARMv7 interworking from the second parent of merge
 32c8bf9b57, which falls outside the non-merge selection. The tables
