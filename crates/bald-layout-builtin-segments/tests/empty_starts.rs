@@ -227,3 +227,44 @@ fn low_code_keeps_headers_separate_when_a_page_is_available_below_it() {
         }
     }
 }
+
+#[test]
+fn invalid_page_cannot_reach_load_or_relro_rounding() {
+    use bald_args_elf::Magic;
+    use bald_elf_types::Arch;
+    use bald_layout_builtin_segments::{BuiltinLayout, layout};
+    use bald_layout_control::{LayoutControl, SeparateCode};
+    for page in [0, 3, 4097, u64::MAX] {
+        let mut base = 0x400001;
+        let error = layout(BuiltinLayout {
+            outsecs: &mut [],
+            order: &[],
+            segments: &mut Vec::new(),
+            section_start: &[],
+            control: &LayoutControl::default(),
+            arch: Arch::X86_64,
+            magic: Magic::Normal,
+            now: false,
+            got_plt_header: 0,
+            script_addresses: None,
+            scriptless: true,
+            base: &mut base,
+            page,
+            bss_word: 8,
+            relro_enabled: true,
+            headerless: false,
+            separate: SeparateCode::Code,
+            headers_apart: false,
+            ld_relro: false,
+            gnu_insert: None,
+            vaddr: &mut 0x4000b0,
+            off: &mut 0xb0,
+            relro_start: &mut None,
+            relro_end: &mut 0,
+            relro_pin: None,
+        })
+        .unwrap_err();
+        assert!(error.to_string().contains("invalid LOAD page alignment"));
+        assert_eq!(base, 0x400001);
+    }
+}

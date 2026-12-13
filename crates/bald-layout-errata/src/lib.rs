@@ -17,6 +17,7 @@
 use anyhow::Result;
 use bald_aarch64_errata::{mapping_symbol, scan_835769, scan_843419};
 use bald_aarch64_errata_types::{Errata, Patch, PatchKind, Stm32l4xxFix, Vfp11Fix};
+use bald_arithmetic::Pow2Alignment;
 use bald_elf_types::{SHF_EXECINSTR, SHT_PROGBITS};
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_bin_types::Bin;
@@ -245,9 +246,9 @@ impl Patches {
                 let (file, section) = (site.input.file().index(), site.input.section().index());
                 let size = files[file].section_geometry(section).0;
                 let capacity = pool_capacity(files, layout, file, section);
-                let used = bald_arithmetic::align_up_pow2(size, 4) - size + run.len() as u64 * self.stub_size;
+                let used = WORD.wrapping_align_up(size) - size + run.len() as u64 * self.stub_size;
                 let reachable = run.iter().enumerate().all(|(i, &(_, _, site))| {
-                    let stub = bald_arithmetic::align_up_pow2(size, 4) + i as u64 * self.stub_size;
+                    let stub = WORD.wrapping_align_up(size) + i as u64 * self.stub_size;
                     stub.abs_diff(u64::from(site.offset)) < reach
                 });
                 if let Some(capacity) = capacity.filter(|&capacity| reachable && used <= capacity - size) {
@@ -267,18 +268,19 @@ impl Patches {
             sites = ordinary;
         }
         for (output, last) in outputs.into_iter().zip(last) {
-            let osec = &layout.outsecs[output];
-            let padding = |position: u64| stub_padding(osec.align, position);
-            let bytes = |count: usize, position: u64| {
-                let size = padding(position) + count as u64 * self.stub_size;
-                bald_arithmetic::align_up_pow2(size, osec.align.max(4))
-            };
             let start = sites.partition_point(|&(o, ..)| o < output);
             let end = sites.partition_point(|&(o, ..)| o <= output);
             let here = &sites[start..end];
             if here.is_empty() {
                 continue;
             }
+            let osec = &layout.outsecs[output];
+            let alignment = stub_alignment(osec.align)?;
+            let padding = |position: u64| stub_padding(alignment, position);
+            let bytes = |count: usize, position: u64| {
+                let size = padding(position) + count as u64 * self.stub_size;
+                alignment.max(WORD).wrapping_align_up(size)
+            };
             let (anchor_end, anchor) =
                 last.ok_or_else(|| bald_error::internal("a Cortex-A53 erratum site has no input section after it"))?;
             // Nothing but script data and empty sections follows the last
@@ -413,7 +415,7 @@ impl Patches {
             .map(|group| {
                 let (file, section) = (group.anchor.file().index(), group.anchor.section().index());
                 let end = group.start_at(placements[file][section].offset);
-                (group.output, bald_arithmetic::align_up_pow2(end, 4))
+                (group.output, WORD.wrapping_align_up(end))
             })
             .collect()
     }
@@ -447,7 +449,7 @@ impl Patches {
             let (file, section) = (group.anchor.file().index(), group.anchor.section().index());
             let osec = &layout.outsecs[group.output];
             let start = osec.addr + group.start_at(layout.placements[file][section].offset);
-            let mut stub = bald_arithmetic::align_up_pow2(start, 4);
+            let mut stub = WORD.wrapping_align_up(start);
             if stub + group.sites.len() as u64 * self.stub_size > start + group.bytes {
                 return Err(bald_error::internal(format!(
                     "erratum stubs at {stub:#x} overrun the room laid out for them"
@@ -497,13 +499,20 @@ impl Patches {
     }
 }
 
+const WORD: Pow2Alignment = Pow2Alignment::new(4).unwrap();
+
+fn stub_alignment(raw: u64) -> Result<Pow2Alignment> {
+    Pow2Alignment::new(raw.max(1))
+        .ok_or_else(|| bald_error::internal(format!("erratum stub section alignment {raw} is not a power of two")))
+}
+
 /// Bytes before the first stub of a group opening `position` bytes into an
 /// output section aligned to `align`: stubs are word-aligned code, and a
 /// Thumb section may end on a halfword. A section aligned below a word may
 /// itself move by less than a word, so it keeps room for any padding;
 /// `resolve` aligns the final address within it.
-fn stub_padding(align: u64, position: u64) -> u64 {
-    if align >= 4 { position.wrapping_neg() & 3 } else { 3 }
+fn stub_padding(align: Pow2Alignment, position: u64) -> u64 {
+    if align >= WORD { position.wrapping_neg() & 3 } else { 3 }
 }
 
 /// Whether a 32-bit ARM stub at `stub` (of `size` bytes) is reached from
@@ -962,4 +971,19 @@ fn erratum_sites_are_ordered_by_file_then_section_then_offset() {
         [(1, 0, 4), (1, 0, 8), (1, 1, 0), (2, 0, 0)]
     );
     assert_eq!(size_of::<Site>(), size_of::<(u32, u32, u32, PatchKind)>());
+}
+
+#[test]
+fn stub_alignment_preserves_subword_padding_and_rejects_invalid_headers() {
+    for raw in [0, 1, 2] {
+        let align = stub_alignment(raw).unwrap();
+        assert_eq!(stub_padding(align, 2), 3);
+        assert_eq!(align.max(WORD).wrapping_align_up(9), 12);
+    }
+    for raw in [3, 6, u64::MAX] {
+        assert!(stub_alignment(raw).is_err());
+    }
+    let wide = stub_alignment(16).unwrap();
+    assert_eq!(stub_padding(wide, 2), 2);
+    assert_eq!(wide.max(WORD).wrapping_align_up(9), 16);
 }

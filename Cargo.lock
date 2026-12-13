@@ -998,7 +998,7 @@ dependencies = [
 
 [[package]]
 name = "bald-arithmetic"
-version = "1.2.0"
+version = "1.3.0"
 
 [[package]]
 name = "bald-arm-a8"
@@ -7269,6 +7269,7 @@ dependencies = [
 name = "bald-layout-bin-chunks"
 version = "1.0.0"
 dependencies = [
+ "bald-arithmetic",
  "bald-elf-types",
  "bald-id",
  "bald-layout-bin-script",
@@ -7736,7 +7737,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-builtin-segments"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "anyhow",
  "bald-args-elf",
@@ -7757,7 +7758,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-builtin-step"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "bald-address-domains",
  "bald-args-elf",

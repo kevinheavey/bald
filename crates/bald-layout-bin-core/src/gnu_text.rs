@@ -27,8 +27,7 @@ pub fn place(
     let mut size = 0;
     for (fi, ci) in groups.into_iter().flatten() {
         let chunk = &bins[fi].chunks.as_slice()[ci];
-        size = bald_arithmetic::checked_align_up_pow2(size, chunk.align)
-            .ok_or_else(|| missing("text group alignment overflows"))?;
+        size = chunk.align.checked_align_up(size).ok_or_else(|| missing("text group alignment overflows"))?;
         places[fi][ci].1 = size;
         size = size.checked_add(chunk.size).ok_or_else(|| missing("text group size overflows"))?;
     }
