@@ -1127,7 +1127,7 @@ They do not contribute to the Kani count.
   visible CPUs and a four-CPU quota. It cannot reach the 12-worker
   threshold. Release timings on the representative corpus across larger
   hosts remain open. The policy is unchanged.
-- **ALT6**. [Two waiting workers](../crates/bald-output-populate/src/lib.rs#L529)
+- **ALT6**. [Two waiting workers](../crates/bald-output-populate/src/lib.rs#L302)
   exercise a single stop or release signal before or after waiting,
   at both start and progress gates. A further 100 races exercise
   notification during entry to the wait. Waking only one blocked
@@ -1145,7 +1145,45 @@ preparation paths matched the previous implementations.
 | ALT3 | C | Unsuitable | [lto-index::claim_many](../crates/bald-lto-index/src/host.rs#L56) | — | Actual plugin process behavior belongs in local-versus-isolated LLVM integration tests. Compare outputs and failure reporting with a child exit. The pure ordering rule is tracked in DRV1. |
 | ALT4 | C | Unsuitable | [debug-compress::zstd](../crates/bald-debug-compress/src/lib.rs#L66) | — | Library compression behavior needs an independent decompressor over real frames and corrupt fixtures. Do not replace the codec by an identity function to count a proof. |
 | ALT5 | C | Unsuitable | [pool-policy::automatic_route](../crates/bald-pool-policy/src/lib.rs#L313) | — | The fastest worker policy depends on the host and workload. Measure representative links across core counts and cache states. Keep deterministic mask arithmetic separate. |
-| ALT6 | C | Unsuitable | [output-populate::wait_for_progress](../crates/bald-output-populate/src/lib.rs#L227) | — | Actual absence of lost wakeups depends on scheduling. Use interleaving tests for stop, resume and progress notification, including a notification before waiting. A single schedule cannot close this claim. |
+| ALT6 | C | Unsuitable | [output-populate::wait_for_progress](../crates/bald-output-populate/src/control.rs#L214) | — | Loom checks bounded interleavings for start, progress, file growth and cancellation. Native tests exercise the real condition variable. Scheduler fairness and arbitrary worker counts remain outside both checks. |
+
+### ALT6 worker wakeups under Loom
+
+The [Loom tests](../crates/bald-output-populate/tests/loom.rs) compile the
+[production controller](../crates/bald-output-populate/src/control.rs) with
+Loom atomics, mutexes and condition variables. The adapters implement
+`bald_par`'s closure interface and recheck the predicate after reacquiring
+the lock. The tests run as part of the Linux x86-64 workspace tests.
+To see the counts for each scenario, run
+
+```sh
+cargo test --locked -p bald-output-populate --test loom -- --nocapture
+```
+
+With Loom 0.7.3 on top of `6eabffa032`, eight scenarios completed 44,007
+executions. Each requires witnesses with zero, one and two waits. The
+search uses at most three threads with no preemption, duration or
+permutation cutoff. The tests check the witnesses independently of the execution count.
+
+- Two workers race one signal at the start gate (resume or stop), at
+  the byte limit (settle or stop) or at the file end (request growth).
+  Both must return with the right state. File extension waits until both
+  have joined so its second signal cannot hide a missed wake.
+- A reused page bypasses a hold. A fresh worker can wake on a range
+  update, find the hold still in place and sleep again until settlement.
+- After resume, the preparing thread can start a worker while the layout
+  thread advances the limit or stops preparation. Both gates can block
+  in one execution.
+
+In separate copies of the same tree, waking one waiter, dropping the
+notification lock, skipping the growth notification and replacing
+`fetch_max` with `fetch_min` in `reach` each caused a Loom deadlock.
+Ignoring the fast hold failed the fresh worker's release assertion.
+
+Loom models the controller's synchronization. It does not establish OS
+scheduler fairness, filesystem behavior, Rayon scheduling, arbitrary
+worker counts or all hardware memory reorderings. The native tests above
+still exercise the platform primitives.
 
 ## Additional initialization sites
 
