@@ -81,20 +81,35 @@ def moved_archive_debug_strings(work, driver):
     require(moved, "the debug section stayed in place for every edit")
 
 
-def verify_edit(work, linker, objects, env, stage, expected, mode="replace-link"):
+def publish(work, linker, objects, env, mode, checks, stale=None):
+    if checks:
+        inputs = [(name, (work / name).read_bytes()) for name in objects]
+        previous = (work / "out").read_bytes() if stale else None
+    interrupted = mode == "interrupted"
+    if interrupted:
+        env = dict(env, BALD_INTERNAL_TEST_COMMIT_CRASH="1")
     args = ["-static", "--gc-sections", "--eh-frame-hdr", "-e", "_start", *objects]
     result = subprocess.run([linker, "--incremental", "--stats", "--no-fork", "--threads=1",
                              "--build-id=none", "-o", "out", *args], cwd=work, env=env,
-                            capture_output=True, text=True, check=True)
-    if stage and mode is not None:
+                            capture_output=True, text=True, check=not interrupted)
+    if interrupted:
+        require(result.returncode == -signal.SIGABRT, f"expected an interrupted commit: {result.stderr}")
+    elif mode:
         require(f"bald: {mode}:" in result.stderr, result.stderr)
-    compare(work, objects, gc=True)
-    for image in ("out", "fresh"):
-        require(subprocess.run([work / image]).returncode == expected, image)
+    if checks:
+        checks.check(work, inputs, mode, result.stderr, stale, previous)
     return result.stderr
 
 
-def history(work, linker, layout):
+def verify_edit(work, linker, objects, env, stage, expected, mode="replace-link", checks=None, stale=None):
+    log = publish(work, linker, objects, env, mode if stage else None, checks, stale)
+    compare(work, objects, gc=True)
+    for image in ("out", "fresh"):
+        require(subprocess.run([work / image]).returncode == expected, image)
+    return log
+
+
+def history(work, linker, layout, checks=None):
     objects = ["entry.o", "choose.o"]
     a = function("a", "jmp b")
     b = function("b", "mov $7,%eax\nret\ncall a")
@@ -117,16 +132,16 @@ def history(work, linker, layout):
             temporary = work / "cache.elf-replace.tmp"
             temporary.mkdir()
             try:
-                diagnostic = verify_edit(work, linker, objects, env, stage, 7 if live else 9, mode=None)
+                diagnostic = verify_edit(work, linker, objects, env, stage, 7 if live else 9, mode=None, checks=checks)
                 require("the patched output or its state could not be written" in diagnostic, diagnostic)
                 require("bald: replace-link:" not in diagnostic, diagnostic)
             finally:
                 temporary.rmdir()
         else:
-            verify_edit(work, linker, objects, env, stage, 7 if live else 9)
+            verify_edit(work, linker, objects, env, stage, 7 if live else 9, checks=checks)
 
 
-def changed_archive(work, driver):
+def changed_archive(work, driver, checks=None):
     # All edits here rebuild the archive itself. The direct object is unchanged.
     assemble(work, "entry", function("_start", "call a\nmov %eax,%edi\nmov $60,%eax\nsyscall"))
     assemble(work, "hold", function("hold", "mov $11,%eax\nret"))
@@ -147,7 +162,7 @@ def changed_archive(work, driver):
         (work / "lib.a").unlink(missing_ok=True)
         subprocess.run(["ar", "rcs", "lib.a", *members], cwd=work, check=True)
         verify_edit(work, driver, objects, env, stage, value if calls else 9,
-                    "null-link" if stage == 3 else "replace-link")
+                    "null-link" if stage == 3 else "replace-link", checks)
 
     # b was just placed and recorded. Removing its body while a still
     # refers to it must diagnose the missing definition on both linkers.
@@ -161,7 +176,7 @@ def changed_archive(work, driver):
                 and re.search(r"undefined[^\n]*\bb\b", result.stderr, re.I), result.stderr)
 
 
-def transferred_member(work, linker):
+def transferred_member(work, linker, checks=None):
     assemble(work, "entry", function("_start", "call choose\nmov %eax,%edi\nmov $60,%eax\nsyscall"))
     objects = ["entry.o", "choose.o", "owners.a"]
     env = dict(os.environ, BALD_CACHE=str(work / "cache"), BALD_INTERNAL_REPLACE_SPACING="0")
@@ -174,21 +189,18 @@ def transferred_member(work, linker):
             assemble(work, member, function("pick", f"mov ${value},%eax\nret"))
             (work / "owners.a").unlink(missing_ok=True)
             subprocess.run(["ar", "rcs", "owners.a", member + ".o"], cwd=work, check=True)
-        verify_edit(work, linker, objects, env, stage, value if calls else 9)
+        verify_edit(work, linker, objects, env, stage, value if calls else 9, checks=checks,
+                    stale="pick" if stage in (2, 3, 4) else None)
 
     # The exclusive slot has the exact extent of the old function. A larger
     # successor must go through full placement.
     assemble(work, "choose", function("choose", "jmp pick"))
-    verify_edit(work, linker, objects, env, 6, 5)
+    verify_edit(work, linker, objects, env, 6, 5, checks=checks)
     assemble(work, "large", function("pick", "mov $13,%eax\nret\n.fill 48,1,0x90"))
     (work / "owners.a").unlink()
     subprocess.run(["ar", "rcs", "owners.a", "large.o"], cwd=work, check=True)
-    args = ["-o", "out", "-static", "--gc-sections", "--eh-frame-hdr", "-e", "_start", *objects]
-    result = subprocess.run([linker, "--incremental", "--stats", "--no-fork", "--threads=1", "--build-id=none", *args],
-                            cwd=work, env=env, check=True, capture_output=True, text=True)
-    require("a live symbol changed its defining object" in result.stderr, result.stderr)
-    compare(work, objects, gc=True)
-    require(subprocess.run([work / "out"]).returncode == 13, "larger successor")
+    log = verify_edit(work, linker, objects, env, 7, 13, mode=None, checks=checks)
+    require("a live symbol changed its defining object" in log, log)
 
 
 def two_archives(work, driver, interleaved):
@@ -247,7 +259,7 @@ def archive_dead_demand(work, driver):
         verify_edit(work, driver, ["entry.o", "choose.o", "lib.a"], env, stage, 7 if live else 9)
 
 
-def weak_archive(work, driver, cold_selected, fault=None):
+def weak_archive(work, driver, cold_selected, fault=None, checks=None):
     # The direct input reads an absolute address. A permanently selected
     # archive reader reconstructs that address from a PC32 field; it also
     # contains a PLT32 call after its return. BFD checks all three fields.
@@ -279,11 +291,7 @@ def weak_archive(work, driver, cold_selected, fault=None):
         if stage == 2 and fault:
             previous = ledger.read_bytes()
             if fault == "commit-crash":
-                args = ["--incremental", "--stats", "--no-fork", "--threads=1", "--build-id=none", "-o", "out",
-                        "-static", "--gc-sections", "--eh-frame-hdr", "-e", "_start", "entry.o", "choose.o", "lib.a"]
-                crash = subprocess.run([driver, *args], cwd=work, env=dict(env, BALD_INTERNAL_TEST_COMMIT_CRASH="1"),
-                                       capture_output=True)
-                require(crash.returncode == -signal.SIGABRT, f"expected an interrupted commit: {crash.stderr}")
+                publish(work, driver, ["entry.o", "choose.o", "lib.a"], env, "interrupted", checks)
                 recovery = "bald: fast relink declined"
             elif fault in ("missing", "quiet-missing"):
                 ledger.unlink()
@@ -295,7 +303,7 @@ def weak_archive(work, driver, cold_selected, fault=None):
             ledger.write_bytes(previous)
             recovery = "the archive ledger does not match the committed output"
         log = verify_edit(work, driver, ["entry.o", "choose.o", "lib.a"], env, stage, int(wanted),
-                          None if recovery else "replace-link")
+                          None if recovery else "replace-link", checks)
         if recovery:
             require(recovery in log and "bald: replace-link:" not in log, log)
         image = Elf((work / "out").read_bytes())

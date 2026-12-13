@@ -135,7 +135,25 @@ def incremental(binary, work, objects):
     return [binary, *flags, *objects], env
 
 
-def verify(binary, work, count, reverse, compiled=False, history=False):
+def validate(work, validator, objects, previous):
+    subprocess.run([validator, "--replaced", "out", *objects], cwd=work, check=True, capture_output=False)
+    if previous is None:
+        return
+    # Keep the new call, function bodies, public names and all other data.
+    # Only the unchanged caller's saved pointer still targets the old body.
+    image = bytearray((work / "out").read_bytes())
+    elf = Elf(image)
+    pointer = symbols(elf)["p0"]
+    data = elf.sections[pointer["shndx"]]
+    at = data["offset"] + pointer["value"] - data["addr"]
+    image[at:at + 8] = previous.to_bytes(8, "little")
+    (work / "stale").write_bytes(image)
+    result = subprocess.run([validator, "--replaced", "stale", *objects], cwd=work, text=True, capture_output=True)
+    require(result.returncode == 1 and "relocation type 1 at " in result.stderr
+            and f'VA {pointer["value"]:#x}' in result.stderr, f"stale pointer: {result}")
+
+
+def verify(binary, work, count, reverse, compiled=False, history=False, validator=None):
     inputs(work, count, compiled, history)
     provider(work, "left", "weak", 3, 0)
     provider(work, "right", None, 11, 16)
@@ -171,6 +189,8 @@ def verify(binary, work, count, reverse, compiled=False, history=False):
         target = compare(work, objects)["target"]
         if stage in (1, 2):
             require(target["value"] != previous, f"edit {stage} kept the public address")
+        if validator:
+            validate(work, validator, objects, previous if stage in (1, 2) else None)
         require(target["bind"] == (2 if stage < 2 else 1), "winner strength")
         if stage == 2 and count == 1 and not reverse:
             reject_corruptions(work, objects)
@@ -263,6 +283,7 @@ def benchmark(work, baseline, candidate, pairs, default_threads):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path)
+    parser.add_argument("--validator", type=Path, help="check the 37 ordinary images and reject stale caller pointers")
     parser.add_argument("--work-dir", type=Path, help="parent on a filesystem supporting incremental output")
     parser.add_argument("--proofs", action="store_true", help="also run the Kani and Z3 obligations")
     parser.add_argument("--benchmark-against", type=Path, help="also time paired links against this baseline binary")
@@ -274,12 +295,15 @@ if __name__ == "__main__":
     if args.proofs:
         proofs()
     binary = args.binary.resolve() if args.binary else build_linker()
+    validator = args.validator.resolve(strict=True) if args.validator else None
     for count, compiled in ((1, False), (12, False), (12, True)):
         for reverse in (False, True):
             with tempfile.TemporaryDirectory(dir=args.work_dir) as work:
-                verify(binary, Path(work), count, reverse, compiled)
+                verify(binary, Path(work), count, reverse, compiled, validator=validator)
     with tempfile.TemporaryDirectory(dir=args.work_dir) as work:
-        verify(binary, Path(work), 12, False, history=True)
+        verify(binary, Path(work), 12, False, history=True, validator=validator)
+    if validator:
+        print("Validator checked 37 ordinary images and rejected 14 stale pointers.")
     with tempfile.TemporaryDirectory(dir=args.work_dir) as work:
         verify_got_fallback(binary, Path(work))
     print("Checked the GOT fallback, 37 images, including 30 incremental edits, and seven duplicate-definition refusals.")
