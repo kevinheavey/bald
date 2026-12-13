@@ -114,6 +114,16 @@ pub(super) fn reaches_with_margin(
         Some(Destination::Import(offset)) => (imports.text, tail + offset),
         None => return false,
     };
+    reaches_output(site, source, out, at, margin)
+}
+
+fn reaches_output(
+    site: &Site<'_>,
+    source: bald_pe_write_plan::Placement,
+    out: Option<crate::OutputSectionId>,
+    at: u64,
+    margin: u64,
+) -> bool {
     if out != Some(source.out) {
         return false;
     }

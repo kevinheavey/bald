@@ -29,61 +29,84 @@ enum Binding {
 /// definition, and a later lazy member that offers it is extracted.
 #[derive(Default)]
 pub struct Variants {
-    variants: Vec<(u32, Binding)>,
+    variants: Vec<Entry>,
     primary: usize,
 }
-impl Variants {
-    pub fn add(&mut self, class: u32, called: bool, definition: bool, weak: bool) {
-        let new = if definition { Binding::Defined { weak } } else { Binding::Undefined { weak, called } };
-        let Some(&(primary_class, primary)) = self.variants.get(self.primary) else {
-            self.variants.push((class, new));
-            self.primary = self.variants.len() - 1;
-            return;
-        };
-        let find = |variants: &mut Vec<(u32, Binding)>| match variants.iter().position(|&(c, _)| c == class) {
-            Some(found) => (found, false),
-            None => {
-                variants.push((class, new));
-                (variants.len() - 1, true)
+
+type Entry = (u32, Binding);
+
+// One incoming symbol can append a signature and update at most one
+// existing entry. A direct reference can do both in the same step.
+struct Update {
+    primary: usize,
+    append: bool,
+    rewrite: Option<(usize, Entry)>,
+}
+
+#[inline]
+fn transition(
+    head: Option<(usize, Entry)>,
+    len: usize,
+    new @ (class, binding): Entry,
+    find: impl FnOnce() -> Option<usize>,
+) -> Update {
+    let Some((index, (primary_class, primary))) = head else {
+        return Update { primary: len, append: true, rewrite: None };
+    };
+    let mut update = Update { primary: index, append: false, rewrite: None };
+    let different = class != primary_class;
+    // Neither defined nor called directly: no signature to keep.
+    if matches!(primary, Binding::Undefined { called: false, .. })
+        && (matches!(binding, Binding::Defined { .. })
+            || (different && matches!(binding, Binding::Undefined { called: true, .. })))
+    {
+        update.rewrite = Some((index, new));
+        return update;
+    }
+
+    match binding {
+        Binding::Undefined { weak, called } => {
+            update.append = called && different && find().is_none();
+            if let Binding::Undefined { weak: was_weak, called: was_called } = primary {
+                let merged = Binding::Undefined { weak: was_weak && weak, called: was_called || called };
+                update.rewrite = Some((index, (primary_class, merged)));
             }
-        };
-        match primary {
-            // Neither defined nor called directly: no signature to keep.
-            Binding::Undefined { called: false, .. } if definition || (called && primary_class != class) => {
-                self.variants[self.primary] = (class, new);
-            }
-            Binding::Undefined { weak: was_weak, called: was_called } if !definition => {
-                if called && primary_class != class {
-                    find(&mut self.variants);
+        }
+        Binding::Defined { weak } => {
+            // wasm-ld checks replacement against the table symbol, not
+            // the matching signature. A weak definition can select an
+            // existing undefined variant without filling it.
+            let replace = matches!(primary, Binding::Undefined { .. }) || !weak;
+            if let Some(target) = if different { find() } else { Some(index) } {
+                update.primary = target;
+                if replace {
+                    update.rewrite = Some((target, new));
                 }
-                self.variants[self.primary].1 =
-                    Binding::Undefined { weak: was_weak && weak, called: was_called || called };
-            }
-            Binding::Defined { .. } if !definition => {
-                if called && primary_class != class {
-                    find(&mut self.variants);
-                }
-            }
-            Binding::Undefined { .. } | Binding::Defined { .. } => {
-                // wasm-ld checks whether the definition replaces the table's
-                // symbol, not the variant it matches. A weak definition never
-                // replaces a defined one, and two strong ones are a duplicate
-                // the link reports.
-                let replace = matches!(primary, Binding::Undefined { .. }) || !weak;
-                if primary_class == class {
-                    if replace {
-                        self.variants[self.primary] = (class, new);
-                    }
-                } else {
-                    let (variant, added) = find(&mut self.variants);
-                    if !added && replace {
-                        self.variants[variant] = (class, new);
-                    }
-                    self.primary = variant;
-                }
+            } else {
+                update.primary = len;
+                update.append = true;
             }
         }
     }
+    update
+}
+
+impl Variants {
+    pub fn add(&mut self, class: u32, called: bool, definition: bool, weak: bool) {
+        let binding = if definition { Binding::Defined { weak } } else { Binding::Undefined { weak, called } };
+        let head = self.variants.get(self.primary).copied().map(|entry| (self.primary, entry));
+        let update = transition(head, self.variants.len(), (class, binding), || {
+            self.variants.iter().position(|&(c, _)| c == class)
+        });
+        if update.append {
+            self.variants.push((class, binding));
+        }
+        if let Some((index, entry)) = update.rewrite {
+            self.variants[index] = entry;
+        }
+        self.primary = update.primary;
+    }
+
     /// Whether the table's symbol is a strong undefined one, which a lazy
     /// member offering the name extracts.
     pub fn undefined(&self) -> bool {
@@ -93,7 +116,30 @@ impl Variants {
 
 #[cfg(test)]
 mod tests {
-    use super::Variants;
+    use super::{Binding, Variants};
+
+    #[test]
+    fn reselecting_many_classes_preserves_unrelated_calls() {
+        let mut table = Variants::default();
+        table.add(u32::MAX, false, true, true);
+        for class in 0..257 {
+            table.add(class, true, false, class % 3 == 0);
+        }
+        // Each weak definition revives the pending call of just its
+        // own class. A strong definition then fills that variant.
+        for class in (0..257).rev() {
+            table.add(class, false, true, true);
+            assert_eq!(table.variants[table.primary].0, class);
+            assert_eq!(table.undefined(), class % 3 != 0);
+            table.add(class, false, true, false);
+            assert!(!table.undefined());
+        }
+        for class in 0..257 {
+            table.add(class, false, true, true);
+            assert!(table.variants[table.primary] == (class, Binding::Defined { weak: false }));
+        }
+        assert_eq!(table.variants.len(), 258);
+    }
 
     #[test]
     fn only_a_definition_replacing_the_table_symbol_fills_its_variant() {
@@ -118,3 +164,6 @@ mod tests {
         assert!(!uncalled.undefined());
     }
 }
+
+#[cfg(kani)]
+mod proofs;

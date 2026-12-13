@@ -623,25 +623,59 @@ impl Agreement {
 #[derive(Default)]
 struct Cuts {
     ranges: Vec<(u32, u32)>,
-    deleted: u64,
-    last_call: Option<usize>,
+    prefix: CutPrefix,
 }
 
 impl Cuts {
     fn delete(&mut self, site: u32, size: u32) {
-        self.ranges.push((site, size));
-        self.deleted += u64::from(size);
+        self.ranges.push(self.prefix.delete(site, size));
     }
 
     fn shorten_call(&mut self, site: u32, removed: u32) {
-        self.last_call = Some(self.ranges.len());
-        self.delete(site.saturating_add(8 - removed), removed);
+        self.ranges.push(self.prefix.shorten_call(self.ranges.len(), site, removed));
     }
 
     fn align(&mut self, base: u64, off: u64, padding_end: u64, align: u64) -> Result<(), &'static str> {
+        let previous_end = self.ranges.last().map_or(0, |&(site, size)| u64::from(site) + u64::from(size));
+        let trim = self.prefix.align(base, off, padding_end, align, previous_end, |i| self.ranges.remove(i).1)?;
+        if let Some(range) = trim {
+            self.ranges.push(range);
+        }
+        Ok(())
+    }
+}
+
+/// A prefix of the deletion log, summarized for the next relocation.
+/// Only the last call since the last alignment is eligible for restoration.
+#[derive(Default)]
+struct CutPrefix {
+    deleted: u64,
+    last_call: Option<usize>,
+}
+
+impl CutPrefix {
+    fn delete(&mut self, site: u32, size: u32) -> (u32, u32) {
+        self.deleted += u64::from(size);
+        (site, size)
+    }
+
+    fn shorten_call(&mut self, index: usize, site: u32, removed: u32) -> (u32, u32) {
+        self.last_call = Some(index);
+        self.delete(site.saturating_add(8 - removed), removed)
+    }
+
+    fn align(
+        &mut self,
+        base: u64,
+        off: u64,
+        padding_end: u64,
+        align: u64,
+        previous_end: u64,
+        undo: impl FnOnce(usize) -> u32,
+    ) -> Result<Option<(u32, u32)>, &'static str> {
         // An optional instruction may overlap the start of this
         // run; only the surviving suffix remains alignment padding.
-        let start = self.ranges.last().map_or(off, |&(start, size)| off.max(u64::from(start) + u64::from(size)));
+        let start = previous_end.max(off);
         let available = padding_end.saturating_sub(start);
         let pos = base + start - self.deleted;
         let mut keep = pos.wrapping_neg() & (align - 1);
@@ -653,7 +687,7 @@ impl Cuts {
             && keep > available
             && start == off
         {
-            let restored = u64::from(self.ranges.remove(index).1);
+            let restored = u64::from(undo(index));
             self.deleted -= restored;
             keep = keep.wrapping_sub(restored) & (align - 1);
         }
@@ -664,9 +698,9 @@ impl Cuts {
             if padding_end > u64::from(u32::MAX) {
                 return Err("overflowing");
             }
-            self.delete((start + keep) as u32, (available - keep) as u32);
+            return Ok(Some(self.delete((start + keep) as u32, (available - keep) as u32)));
         }
-        Ok(())
+        Ok(None)
     }
 }
 
@@ -785,7 +819,7 @@ impl Section<'_, '_, '_> {
                     // call moves back by the deletions already planned here.
                     let margin =
                         if layout.incremental && !(base..base + obj.sections[self.shndx].sh_size).contains(&target) {
-                            margin.saturating_add(cuts.deleted)
+                            margin.saturating_add(cuts.prefix.deleted)
                         } else {
                             margin
                         };
@@ -867,127 +901,26 @@ impl Section<'_, '_, '_> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use bald_elf_types::{R_RISCV_GOT_HI20, R_RISCV_TLS_GD_HI20, R_RISCV_TLS_GOT_HI20};
-
-    fn symbol(st_shndx: u16, st_value: u64) -> Sym {
-        Sym { st_name: 0, st_info: 0, st_other: 0, st_shndx, st_value, st_size: 0 }
-    }
-
-    fn rela(r_offset: u64, kind: u32, symbol: u32) -> Rela {
-        Rela { r_offset, r_info: (u64::from(symbol) << 32) | u64::from(kind), r_addend: 0 }
-    }
+    include!("../tests/unit/pcrel.rs");
 
     #[test]
-    fn pcrel_index_preserves_aliases_multiple_lows_and_section_boundaries() {
-        let symbols = [symbol(3, 8), symbol(3, 8), symbol(4, 8), symbol(3, 40)];
-        let mut relas = vec![
-            rela(8, R_RISCV_PCREL_HI20, 0),
-            rela(64, R_RISCV_GOT_HI20, 0),
-            rela(16, R_RISCV_TLS_GOT_HI20, 0),
-            rela(20, R_RISCV_TLS_GD_HI20, 0),
-            rela(24, R_RISCV_PCREL_LO12_I, 0),
-            rela(28, R_RISCV_PCREL_LO12_S, 1),
-            rela(32, R_RISCV_PCREL_LO12_I, 2),  // label in another section
-            rela(36, R_RISCV_PCREL_LO12_I, 99), // invalid symbol is not indexed
-            rela(44, R_RISCV_PCREL_LO12_I, 3),
-            rela(48, R_RISCV_LO12_I, 0), // absolute low part is unrelated
-        ];
-        for _ in 0..relas.len() {
-            relas.rotate_left(1);
-            let pairs = PcRelPairs::new(&Relocations::Full(&relas), (&symbols, &[]), 3);
-            let mut lows: Vec<_> = pairs.lows_at(8).collect();
-            lows.sort_unstable();
-            assert_eq!(lows, [24, 28]);
-            assert_eq!(pairs.lows_at(40).collect::<Vec<_>>(), [44]);
-            assert!(pairs.lows_at(0).next().is_none());
-            assert!(pairs.lows_at(9).next().is_none());
-            assert!(pairs.lows_at(41).next().is_none());
-        }
-    }
-    #[test]
-    fn dense_and_sparse_pairs_match_unindexed_lookup_at_boundaries() {
-        for labels in [
-            [8, 16, 24, 40],
-            [2, 12, 22, 32],
-            [4, 16, 28, 40],
-            [8, 24, 40, 56],
-            [9, 17, 25, 41],
-            [8, 16, 24, 1 << 40],
-            [u64::MAX - 25, u64::MAX - 17, u64::MAX - 9, u64::MAX - 1],
-            [u64::MAX - 13, u64::MAX - 1, u64::MAX - 9, u64::MAX - 5],
-        ] {
-            let symbols = labels.map(|value| symbol(3, value));
-            let mut relas = Vec::new();
-            for (symbol, &label) in labels.iter().enumerate() {
-                relas.push(rela(label, R_RISCV_PCREL_HI20, 0));
-                relas.push(rela(label.wrapping_add(4), R_RISCV_PCREL_LO12_I, symbol as u32));
+    fn repeated_alignment_restores_only_the_current_call_even_after_65536_cuts() {
+        let mut cuts = Cuts::default();
+        // Each group shortens three calls and deletes a non-call. With six
+        // bytes of gap, the next boundary needs six bytes but only four
+        // are marked. Undoing the third cut leaves two bytes to trim.
+        for group in 0..=16_384u32 {
+            let at = 38 * group;
+            let old = cuts.ranges.len();
+            for offset in [0, 8, 16] {
+                cuts.shorten_call(at + offset, 4);
             }
-            relas.push(rela(128, R_RISCV_PCREL_LO12_S, 0));
-            relas.push(rela(labels[1].wrapping_add(4), R_RISCV_GOT_HI20, 0));
-            for _ in 0..relas.len() {
-                relas.rotate_left(1);
-                let pairs = PcRelPairs::new(&Relocations::Full(&relas), (&symbols, &[]), 3);
-                if labels == [8, 24, 40, 56] {
-                    assert!(matches!(&pairs.lows, LabelIndex::Dense(_)));
-                }
-                for query in labels.into_iter().flat_map(|label| [label, label ^ 1]) {
-                    let collision =
-                        relas.iter().any(|r| r.r_offset == query.wrapping_add(4) && is_pcrel_hi20(r.rtype()));
-                    let mut expected: Vec<_> = relas
-                        .iter()
-                        .filter(|r| !collision && pcrel_low_label(r, (&symbols, &[]), 3) == Some(query))
-                        .map(|r| r.r_offset as u32)
-                        .collect();
-                    let mut actual: Vec<_> = pairs.lows_at(query).collect();
-                    expected.sort_unstable();
-                    actual.sort_unstable();
-                    assert_eq!(actual, expected, "labels={labels:?}, query={query}");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn small_and_indexed_pairs_share_alias_and_collision_rules() {
-        let symbols = [symbol(3, 8), symbol(3, 8), symbol(4, 8)];
-        for length in [8, 9] {
-            for collision in [
-                None,
-                Some(R_RISCV_PCREL_HI20),
-                Some(R_RISCV_GOT_HI20),
-                Some(R_RISCV_TLS_GOT_HI20),
-                Some(R_RISCV_TLS_GD_HI20),
-            ] {
-                let mut relas = vec![
-                    rela(8, R_RISCV_PCREL_HI20, 0),
-                    rela(16, R_RISCV_PCREL_LO12_I, 0),
-                    rela(20, R_RISCV_PCREL_LO12_S, 1),
-                    rela(24, R_RISCV_PCREL_LO12_I, 2),
-                    rela(28, R_RISCV_PCREL_LO12_I, 99),
-                ];
-                if let Some(kind) = collision {
-                    relas.push(rela(12, kind, 0));
-                }
-                relas.resize_with(length, || rela(40, R_RISCV_RELAX, 0));
-                let mut cache = None;
-                for _ in 0..2 {
-                    let mut rebases = Vec::new();
-                    assert_eq!(
-                        collect_pcrel_rebases(
-                            &Relocations::Full(&relas),
-                            (&symbols, &[]),
-                            3,
-                            8,
-                            &mut cache,
-                            &mut rebases
-                        ),
-                        collision.is_none()
-                    );
-                    rebases.sort_unstable_by_key(|e| e.0);
-                    assert_eq!(rebases, if collision.is_some() { vec![] } else { vec![(16, GP_REG), (20, GP_REG)] });
-                }
-            }
+            cuts.delete(at + 24, 4);
+            let end = u64::from(at) + 38;
+            cuts.align(0, end - 4, end, 8).unwrap();
+            assert_eq!(&cuts.ranges[old..], &[(at + 4, 4), (at + 12, 4), (at + 24, 4), (at + 36, 2)]);
+            assert_eq!(end - cuts.prefix.deleted, 24 * u64::from(group + 1));
+            assert!(cuts.prefix.last_call.is_none());
         }
     }
 }

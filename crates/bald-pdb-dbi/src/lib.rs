@@ -119,24 +119,39 @@ fn write_module_stream(record: &mut [u8], stream: Option<&ModuleStream>, strippe
     Le::put_at::<u32>(record, 44, stream.map_or(0, |s| s.c13_size));
 }
 
+// Build one complete header independently of the output prefix. The module
+// loop only appends, so no field offset can address an earlier record.
+fn module_header(
+    first: Option<&[u8; 28]>,
+    stream: Option<&ModuleStream>,
+    sources: usize,
+    ec_name: u32,
+    stripped: bool,
+) -> Result<[u8; 64], std::num::TryFromIntError> {
+    let mut record = [0; 64];
+    if let Some(first) = first {
+        record[4..32].copy_from_slice(first);
+    }
+    write_module_stream(&mut record, stream, stripped);
+    if !stripped {
+        Le::put_at::<u16>(&mut record, 48, u16::try_from(sources)?);
+        Le::put_at::<u32>(&mut record, 60, ec_name);
+    }
+    Ok(record)
+}
+
 fn write_dbi<R: Recipe>(machine: u16, modules: &[DbiModule<'_>], extra: &DbiExtra<'_>, recipe: R) -> Result<Vec<u8>> {
     let mut out = vec![0u8; 64];
     for module in modules {
-        let start = out.len();
-        out.resize(start + 64, 0);
-        if let Some(first) = &module.first {
-            out[start + 4..start + 32].copy_from_slice(first);
-        }
-        write_module_stream(&mut out[start..], module.stream.as_ref(), R::STRIPPED);
-        if !R::STRIPPED {
-            Le::put_at::<u16>(
-                &mut out,
-                start + 48,
-                u16::try_from(module.sources.len())
-                    .map_err(|e| int_context(e, "too many source files in one PDB module"))?,
-            );
-            Le::put_at::<u32>(&mut out, start + 60, module.ec_name);
-        }
+        let header = module_header(
+            module.first.as_ref(),
+            module.stream.as_ref(),
+            module.sources.len(),
+            module.ec_name,
+            R::STRIPPED,
+        )
+        .map_err(|e| int_context(e, "too many source files in one PDB module"))?;
+        out.extend_from_slice(&header);
         out.extend_from_slice(&bald_input_file_name::restore(module.module_name.as_bytes()));
         out.push(0);
         out.extend_from_slice(&bald_input_file_name::restore(module.obj_name.as_bytes()));

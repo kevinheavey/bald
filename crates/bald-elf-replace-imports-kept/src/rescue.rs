@@ -36,8 +36,43 @@ impl<F: Fn(&str) -> Option<Facts>> References for Inputs<'_, F> {
     }
 }
 
+type Section<'a> = (&'a str, u32, usize);
+
+// Each pending caller has a path to the original section. An intact
+// chain to that caller closes the path. Otherwise keep the exact caller
+// for a later lookup. Charge the search only for previously unseen pairs.
+struct Frontier<'a> {
+    pending: Vec<Section<'a>>,
+    remaining: u16,
+}
+
+impl<'a> Frontier<'a> {
+    fn new(start: Section<'a>) -> Self {
+        Self { pending: vec![start], remaining: 256 }
+    }
+
+    fn next(&mut self, first: &mut impl FnMut(u32, usize) -> bool) -> Option<Section<'a>> {
+        while let Some(section @ (_, owner, at)) = self.pending.pop() {
+            if first(owner, at) {
+                self.remaining = self.remaining.checked_sub(1)?;
+                return Some(section);
+            }
+        }
+        None
+    }
+
+    fn follow(&mut self, caller: Section<'a>, holds: &impl Fn(u32, usize) -> bool) -> bool {
+        let (_, owner, from) = caller;
+        if holds(owner, from) {
+            return true;
+        }
+        self.pending.push(caller);
+        false
+    }
+}
+
 pub(super) fn walk<'a>(
-    start: (&'a str, u32, usize),
+    start: Section<'a>,
     inputs: &mut impl References,
     used: impl Fn(&[u8]) -> bool,
     naming: impl Fn(&[u8]) -> &'a [&'a str],
@@ -45,25 +80,16 @@ pub(super) fn walk<'a>(
     holds: impl Fn(u32, usize) -> bool,
     mut first: impl FnMut(u32, usize) -> bool,
 ) -> bool {
-    let mut queue = vec![start];
-    let mut visited = 0;
-    while let Some((key, owner, at)) = queue.pop() {
-        if !first(owner, at) {
-            continue;
-        }
-        visited += 1;
-        if visited > 256 {
-            return false;
-        }
+    let mut frontier = Frontier::new(start);
+    while let Some((key, owner, at)) = frontier.next(&mut first) {
         let Some((defined, local)) = inputs.local(key, at) else { return false };
         if defined.iter().any(|name| used(name)) {
             return true;
         }
         for &from in local {
-            if holds(owner, from) {
+            if frontier.follow((key, owner, from), &holds) {
                 return true;
             }
-            queue.push((key, owner, from));
         }
         // A name many objects use is asked of in a few, each user's chain first.
         for name in &defined {
@@ -74,10 +100,9 @@ pub(super) fn walk<'a>(
                 }
                 let Some(users) = inputs.callers(other, name) else { return false };
                 for &from in users {
-                    if holds(other_owner, from) {
+                    if frontier.follow((other, other_owner, from), &holds) {
                         return true;
                     }
-                    queue.push((other, other_owner, from));
                 }
             }
         }
@@ -87,3 +112,6 @@ pub(super) fn walk<'a>(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(kani)]
+mod induction;

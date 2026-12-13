@@ -20,6 +20,8 @@ bald-output-dyn-relocs = 120
 bald-layout-settle = 80
 bald-elf-replace-imports-kept = 65
 bald-layout-veneer = 55
+# Includes X50 and the span and branch invariants, measured locally.
+bald-pe-range-thunks = 150
 # Rounded local timings for the slowest harness in each enlarged
 # suite. In parallel mode the other harnesses can run alongside it.
 bald-resolve-extract-onepass = 280
@@ -116,7 +118,6 @@ bald-output-apply-util = 8
 bald-pe-directory-merge = 8
 bald-pe-incr-place = 8
 bald-pe-incr-weak-frontier = 8
-bald-pe-range-thunks = 8
 bald-pe-write-types = 8
 bald-performance-policy = 8
 bald-resolve-binding = 8
@@ -309,6 +310,8 @@ spans_order_nonempty_sections_by_file_offset = 20
 split_runs_write_only_complete_export_lists = 115
 stale_fragment_edit_cannot_poison_a_retry = 20
 successive_materializations_retain_prior_slots = 60
+# X50 takes about a minute of solver time plus compilation locally.
+tail_growth_cannot_discard_an_out_of_range_branch = 75
 target_ranges_match_relocation_ordinals = 20
 terminal_prefix_lookup_follows_only_the_requested_offsets = 90
 three_claims_preserve_the_exact_disjoint_set = 50

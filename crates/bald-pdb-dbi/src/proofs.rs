@@ -252,3 +252,43 @@ fn module_index_survives_dbi_encoding_without_aliasing_nil() {
     kani::cover!(!stripped && !present, "streamless import module");
     kani::cover!(stripped && present && symbols_size != 0, "stripped private stream");
 }
+
+// Observe an arbitrary byte of the next record, independent of the number
+// and sizes of the records already appended. X52 checks raw index admission.
+#[kani::proof]
+#[kani::unwind(3)]
+fn module_header_preserves_every_field() {
+    use super::{ModuleStream, ModuleStreamIndex, module_header};
+
+    let first: Option<[u8; 28]> = kani::any();
+    let (sources, ec_name, stripped): (usize, u32, bool) = kani::any();
+    let (raw, symbols_size, c13_size): (u16, u32, u32) = kani::any();
+    let stream = ModuleStreamIndex::checked(raw).map(|index| ModuleStream { index, symbols_size, c13_size });
+    let header = module_header(first.as_ref(), stream.as_ref(), sources, ec_name, stripped);
+    assert!(header.is_ok() == (stripped || sources <= 65535));
+    kani::cover!(header.is_err(), "reject an oversized source count");
+    let Ok(bytes) = header else { return };
+
+    let i: usize = kani::any();
+    kani::assume(i < 64);
+    let expected = match i {
+        4..=31 => first.map_or(0, |data| data[i - 4]),
+        34..=35 => {
+            if stripped {
+                0xff
+            } else {
+                raw.to_le_bytes()[i - 34]
+            }
+        }
+        36..=39 if !stripped && raw != 65535 => symbols_size.to_le_bytes()[i - 36],
+        44..=47 if !stripped && raw != 65535 => c13_size.to_le_bytes()[i - 44],
+        48..=49 if !stripped => sources.to_le_bytes()[i - 48],
+        60..=63 if !stripped => ec_name.to_le_bytes()[i - 60],
+        _ => 0,
+    };
+    assert!(bytes[i] == expected);
+    kani::cover!(stripped && sources > 65535 && i == 31 && bytes[i] != 0, "stripping keeps the contribution");
+    kani::cover!(raw == 65535 && !stripped && i == 60 && bytes[i] != 0, "streamless module retains EC name");
+    kani::cover!(!stripped && sources == 65535 && i == 49, "maximum source count");
+    kani::cover!(raw == 65534 && !stripped && i == 47 && bytes[i] != 0, "last visible C13 size byte");
+}

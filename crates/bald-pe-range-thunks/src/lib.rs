@@ -164,59 +164,74 @@ pub fn sites<'a>(
     if sites.is_empty() {
         return Ok(sites);
     }
-    let thunk_bytes =
-        (sites.len() as u64).checked_mul(THUNK_SIZE * 2).context("too many ARM64 range-extension thunks")?;
-    let upper = image_span(&sections.outsecs, thunk_bytes.saturating_add(extra), section_align)
-        .context("PE virtual image size overflow")?;
-    prune_sites(&mut sites, sections, (upper, tail_reserves), unresolved, (imports, tail), |sites| {
+    let start = ImageSpan::start(sites.len() as u64, extra).context("too many ARM64 range-extension thunks")?;
+    let span = image_span(&sections.outsecs, start, section_align).context("PE virtual image size overflow")?;
+    prune_sites(&mut sites, sections, (span, tail_reserves), unresolved, (imports, tail), |sites| {
         known::targets(objects, sections, sites, imports)
     });
     Ok(sites)
 }
 
-fn image_span(outsecs: &[OutSec], initial: u64, section_align: u64) -> Option<u64> {
-    outsecs.iter().try_fold(initial, |span, section| {
-        span.checked_add(section.size)?.checked_add(section_align.max(section.align))
-    })
+// Count executable outputs in the same pass as the span. Only the distinction
+// between zero, one and multiple outputs matters, so saturation is exact here.
+#[derive(Clone, Copy)]
+struct ImageSpan {
+    bytes: u64,
+    code_outputs: u8,
+}
+
+impl ImageSpan {
+    fn start(branches: u64, extra: u64) -> Option<Self> {
+        let thunk_bytes = branches.checked_mul(THUNK_SIZE * 2)?;
+        Some(Self { bytes: thunk_bytes.saturating_add(extra), code_outputs: 0 })
+    }
+
+    fn append(self, size: u64, align: u64, chars: u32, section_align: u64) -> Option<Self> {
+        let bytes = self.bytes.checked_add(size)?.checked_add(section_align.max(align))?;
+        let executable = u8::from(chars & IMAGE_SCN_MEM_EXECUTE != 0);
+        let code_outputs = self.code_outputs.saturating_add(executable);
+        Some(Self { bytes, code_outputs })
+    }
+
+    fn upper(self, tail_reserves: bool) -> u64 {
+        // A tail can move one code output away from another by any amount.
+        if tail_reserves && self.code_outputs >= 2 { u64::MAX } else { self.bytes }
+    }
+}
+
+fn image_span(outsecs: &[OutSec], initial: ImageSpan, section_align: u64) -> Option<ImageSpan> {
+    outsecs
+        .iter()
+        .try_fold(initial, |span, section| span.append(section.size, section.align, section.chars, section_align))
+}
+
+impl Site<'_> {
+    fn needs_reservation(&self, upper: u64, margin: u64, unresolved: Unresolved<'_>) -> bool {
+        matches!(self.target, Target::Absolute(..))
+            || upper.saturating_add(u64::from(self.addend().unsigned_abs())).saturating_add(margin)
+                >= 1u64 << (self.bits - 1)
+            || unresolved.is_some_and(|unresolved| matches!(self.target, Target::Name(name, _) if unresolved(name)))
+    }
 }
 
 // Resolve only the surviving sites. Most small images need no symbol lookup.
 fn prune_sites<'a>(
     sites: &mut Vec<Site<'a>>,
     sections: &SectionPlan<'_>,
-    (upper, tail_reserves): (u64, bool),
+    (span, tail_reserves): (ImageSpan, bool),
     unresolved: Unresolved<'_>,
     (imports, tail): (&ImportThunks<'_>, u64),
     resolve: impl FnOnce(&[Site<'a>]) -> Vec<Option<known::Destination>>,
 ) {
-    // Tail reserves leave distances within an output section alone but put
-    // room of any size between output sections: with more than one holding
-    // code, a branch may cross it, so the span bounds nothing. The exact
-    // same-output check below still drops the branches that reach.
-    let upper = if tail_reserves
-        && sections.outsecs.iter().filter(|section| section.chars & IMAGE_SCN_MEM_EXECUTE != 0).nth(1).is_some()
-    {
-        u64::MAX
-    } else {
-        upper
-    };
+    let upper = span.upper(tail_reserves);
     // The span already charges each contribution a full alignment quantum,
     // which concatenating deferred merges cannot exceed. The safety margin
     // applies only once an actual out-of-range branch exists.
-    if !sites.iter().any(|site| {
-        matches!(site.target, Target::Absolute(..))
-            || upper.saturating_add(u64::from(site.addend().unsigned_abs())) >= 1u64 << (site.bits - 1)
-            || unresolved.is_some_and(|unresolved| matches!(site.target, Target::Name(name, _) if unresolved(name)))
-    }) {
+    if !sites.iter().any(|site| site.needs_reservation(upper, 0, unresolved)) {
         sites.clear();
         return;
     }
-    sites.retain(|site| {
-        matches!(site.target, Target::Absolute(..))
-            || upper.saturating_add(u64::from(site.addend().unsigned_abs())).saturating_add(THUNK_MARGIN)
-                >= 1u64 << (site.bits - 1)
-            || unresolved.is_some_and(|unresolved| matches!(site.target, Target::Name(name, _) if unresolved(name)))
-    });
+    sites.retain(|site| site.needs_reservation(upper, THUNK_MARGIN, unresolved));
     if !sites.is_empty() {
         let targets = resolve(sites);
         if sites.iter().zip(targets).all(|(site, target)| known::reaches(site, target, (sections, imports, tail))) {
@@ -449,146 +464,5 @@ fn thunk_bytes<'f>(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use bald_binary_read::endian::{ByteOrder, Le};
-    use bald_pe_write_plan::Placement;
-    #[test]
-    fn deferred_default_merges_do_not_force_unused_branch_islands() {
-        // One ARM64 BL relocation to an external name. Its input symbol may
-        // be an absolute declaration overridden by a real definition later.
-        let mut bytes = vec![0u8; 96];
-        Le::put_at::<u16>(&mut bytes, 0, 0xaa64u16);
-        Le::put_at(&mut bytes, 2, 1u16);
-        Le::put_at(&mut bytes, 8, 74u32);
-        Le::put_at(&mut bytes, 12, 1u32);
-        bytes[20..25].copy_from_slice(b".text");
-        Le::put_at(&mut bytes, 36, 4u32);
-        Le::put_at(&mut bytes, 40, 60u32);
-        Le::put_at(&mut bytes, 44, 64u32);
-        Le::put_at(&mut bytes, 52, 1u16);
-        Le::put_at::<u32>(&mut bytes, 56, 0x60300020u32);
-        Le::put_at::<u32>(&mut bytes, 60, 0x94000000u32);
-        Le::put_at(&mut bytes, 72, 3u16);
-        bytes[74..80].copy_from_slice(b"target");
-        Le::put_at(&mut bytes, 86, -1i16);
-        bytes[90] = IMAGE_SYM_CLASS_EXTERNAL;
-        Le::put_at(&mut bytes, 92, 4u32);
-        let objects = [CoffObject::parse("small-merged-image", &bytes).unwrap()];
-        let text = OutputSectionId::from_usize_unchecked(0);
-        let mut sections = SectionPlan {
-            script_outputs: Vec::new(),
-            contribution_order: Vec::new(),
-            comdats: Vec::new(),
-            out_index: FxHashMap::default(),
-            traditional_import: None,
-            warnings: Vec::new(),
-            deferred_merges: vec![(b".idata", b".rdata")],
-            placements: vec![vec![Placement { out: text, ..Placement::default() }]],
-            outsecs: vec![OutSec {
-                number: None,
-                name: b".text".to_vec(),
-                chars: 0x60000020,
-                align: 4,
-                size: 8,
-                rva: 0,
-                file_off: 0,
-                has_raw: true,
-                initialized_size: None,
-            }],
-        };
-        assert!(sites(&objects, &sections, (0, false), 4096, None, (&ImportThunks::default(), 0)).unwrap().is_empty());
-        // Incremental tail reserves grow output sections at their ends: only a
-        // second code output puts one between a branch and its target.
-        assert!(sites(&objects, &sections, (0, true), 4096, None, (&ImportThunks::default(), 0)).unwrap().is_empty());
-        sections.outsecs.push(OutSec {
-            number: None,
-            name: b".code1".to_vec(),
-            chars: 0x60000020,
-            align: 4,
-            size: 8,
-            rva: 0,
-            file_off: 0,
-            has_raw: true,
-            initialized_size: None,
-        });
-        assert_eq!(sites(&objects, &sections, (0, true), 4096, None, (&ImportThunks::default(), 0)).unwrap().len(), 1);
-        sections.outsecs.pop();
-        let unresolved = |name: &[u8]| name == b"target";
-        assert_eq!(
-            sites(&objects, &sections, (0, false), 4096, Some(&unresolved), (&ImportThunks::default(), 0))
-                .unwrap()
-                .len(),
-            1
-        );
-        sections.outsecs[0].size = 0x9000000;
-        assert_eq!(sites(&objects, &sections, (0, false), 4096, None, (&ImportThunks::default(), 0)).unwrap().len(), 1);
-        // A genuinely local absolute target still requires its island even
-        // for a small image: it is not bounded by the image's own span.
-        bytes[90] = 3;
-        let local = [CoffObject::parse("local-absolute", &bytes).unwrap()];
-        sections.outsecs[0].size = 8;
-        assert_eq!(sites(&local, &sections, (0, false), 4096, None, (&ImportThunks::default(), 0)).unwrap().len(), 1);
-    }
-
-    #[test]
-    fn islands_stay_in_each_callers_output_section() {
-        let mut bytes = vec![0u8; 116];
-        Le::put_at::<u16>(&mut bytes, 0, 0xaa64u16);
-        Le::put_at(&mut bytes, 2, 2u16);
-        for i in 0..2 {
-            let at = 20 + i * 40;
-            bytes[at..at + 5].copy_from_slice(if i == 0 { b".text" } else { b".far\0" });
-            Le::put_at(&mut bytes, at + 16, 8u32);
-            Le::put_at::<u32>(&mut bytes, at + 20, 100u32 + i as u32 * 8);
-            Le::put_at::<u32>(&mut bytes, at + 36, 0x60300020u32);
-        }
-        let objects = [CoffObject::parse("two-outputs", &bytes).unwrap()];
-        let ids = [OutputSectionId::from_usize_unchecked(0), OutputSectionId::from_usize_unchecked(1)];
-        let mut sections = SectionPlan {
-            script_outputs: Vec::new(),
-            contribution_order: Vec::new(),
-            comdats: Vec::new(),
-            out_index: FxHashMap::default(),
-            traditional_import: None,
-            warnings: Vec::new(),
-            deferred_merges: Vec::new(),
-            placements: vec![ids.iter().map(|&out| Placement { out, ..Placement::default() }).collect()],
-            outsecs: [b".text".as_slice(), b".far"]
-                .iter()
-                .enumerate()
-                .map(|(i, name)| OutSec {
-                    number: None,
-                    name: name.to_vec(),
-                    chars: 0x60000020,
-                    align: 4,
-                    size: 8,
-                    rva: 0x1000 + i as u64 * 0x9000000,
-                    file_off: 0,
-                    has_raw: true,
-                    initialized_size: None,
-                })
-                .collect(),
-        };
-        let sites = (0..2)
-            .map(|section| Site {
-                object: 0,
-                section,
-                relocation: 0,
-                offset: 0,
-                bits: 28,
-                #[cfg(target_pointer_width = "64")]
-                addend: BranchAddend::default(),
-                target: Target::Absolute(0, BranchAddend::default()),
-            })
-            .collect();
-        let mut tail = 8;
-        let thunks = place(&objects, &mut sections, ids[0], sites, &mut tail, &ImportThunks::default()).unwrap();
-        for (i, &id) in ids.iter().enumerate() {
-            let thunk = thunks[&RelocationSite::from_indices_unchecked(0, i, 0)];
-            assert_eq!(thunk.out, id);
-            assert_eq!(thunk.off, 8);
-            assert_eq!(sections.outsecs[i].size, 20);
-        }
-        assert_eq!(tail, 20);
-    }
+    include!("../tests/unit/sites.rs");
 }

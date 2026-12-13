@@ -234,14 +234,60 @@ enum Parse {
     Listed,
 }
 
+/// A provider can be referenced before its turn, and can extract at
+/// most once, even if its own parse refers back to it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Member {
+    Waiting,
+    Pending,
+    Lazy,
+    Extracted,
+}
+
+impl Member {
+    /// A strong reference extracts an offered member immediately.
+    fn reference(&mut self) -> bool {
+        match self {
+            Self::Waiting | Self::Pending => {
+                *self = Self::Pending;
+                false
+            }
+            Self::Lazy => true,
+            Self::Extracted => false,
+        }
+    }
+
+    fn begin_offer(&mut self) -> bool {
+        let pending = *self == Self::Pending;
+        *self = Self::Lazy;
+        pending
+    }
+
+    /// A definition can leave a directly called signature unfilled even
+    /// after the original reference has extracted an earlier provider.
+    fn triggers(self, pending: bool, name: Name, variants: Option<impl FnOnce() -> bool>) -> bool {
+        if self != Self::Lazy {
+            return false;
+        }
+        if !pending && variants.is_none() {
+            return false;
+        }
+        match name {
+            Name::Undefined => pending,
+            Name::Defined(_) => variants.is_some_and(|undefined| undefined()),
+            Name::Absent | Name::Provided => false,
+        }
+    }
+
+    fn extract(&mut self) -> bool {
+        std::mem::replace(self, Self::Extracted) != Self::Extracted
+    }
+}
+
 struct Replay<'x, const TRACE: bool> {
     input: &'x Input<'x>,
     state: Vec<Name>,
-    extracted: Vec<bool>,
-    /// Members offered so far, which are those before this index.
-    offered: usize,
-    /// Members whose names were strongly referenced before their offer.
-    pending: Vec<bool>,
+    members: Vec<Member>,
     /// Open parses: a file (objects, then bitcode files) and its next symbol.
     stack: Vec<(usize, usize)>,
     progress: Vec<Parse>,
@@ -350,18 +396,14 @@ impl<const TRACE: bool> Replay<'_, TRACE> {
         }
         self.state[id] = Name::Undefined;
         if let Some(member) = (self.input.provider)(id)
-            && !self.extracted[member]
+            && self.members[member].reference()
         {
-            if member < self.offered {
-                self.extract(member, id);
-            } else {
-                self.pending[member] = true;
-            }
+            self.extract(member, id);
         }
     }
 
     fn extract(&mut self, member: usize, id: usize) {
-        if std::mem::replace(&mut self.extracted[member], true) {
+        if !self.members[member].extract() {
             return;
         }
         if let Some(&(file, next)) = self.stack.last()
@@ -385,44 +427,25 @@ impl<const TRACE: bool> Replay<'_, TRACE> {
     }
 
     fn offer(&mut self, member: usize) {
-        self.offered = member + 1;
-        let pending = self.pending[member];
-        let definitions = self.input.definitions[member];
-        let variants = (!self.variants.is_empty()).then_some(|id| self.variants.get(&id));
-        let trigger = extraction_trigger(definitions, pending, &self.state, variants);
-        for (index, &id) in definitions.iter().enumerate() {
+        let pending = self.members[member].begin_offer();
+        let has_variants = !self.variants.is_empty();
+        for &id in self.input.definitions[member] {
             self.note_symbol(id);
-            if trigger == Some(index) {
+            // Once extracted, the rest of the offer only records symbol
+            // ranks. Nested parses cannot change the triggering name.
+            let variants = has_variants.then_some(|| self.variants.get(&id).is_some_and(Variants::undefined));
+            if self.members[member].triggers(pending, self.state[id], variants) {
                 self.extract(member, id);
                 self.drain();
             }
         }
-        if trigger.is_none() {
+        if self.members[member] == Member::Lazy {
             self.order.extractions.push((member, None));
             if TRACE {
                 self.order.trace.push(Trace::Lazy(member));
             }
         }
     }
-}
-
-/// The first name in this offer that needs the member. A definition
-/// can leave a different, directly called signature unfilled even when
-/// the pending reference was already handled by an earlier provider.
-fn extraction_trigger<'a>(
-    definitions: &[usize],
-    pending: bool,
-    state: &[Name],
-    variants: Option<impl Fn(usize) -> Option<&'a Variants>>,
-) -> Option<usize> {
-    if !pending && variants.is_none() {
-        return None;
-    }
-    definitions.iter().position(|&id| match state[id] {
-        Name::Undefined => pending,
-        Name::Defined(_) => variants.as_ref().and_then(|lookup| lookup(id)).is_some_and(Variants::undefined),
-        Name::Absent | Name::Provided => false,
-    })
 }
 
 pub fn order(input: &Input<'_>) -> Order {
@@ -433,9 +456,7 @@ fn order_impl<const TRACE: bool>(input: &Input<'_>) -> Order {
     let mut replay = Replay::<TRACE> {
         input,
         state: vec![Name::Absent; input.names],
-        extracted: vec![false; input.positions.len()],
-        offered: 0,
-        pending: vec![false; input.positions.len()],
+        members: vec![Member::Waiting; input.positions.len()],
         stack: Vec::new(),
         progress: vec![Parse::Unplaced; objects],
         contested: vec![false; input.names],
@@ -505,7 +526,7 @@ fn order_impl<const TRACE: bool>(input: &Input<'_>) -> Order {
         replay.begin::<false>(object);
         replay.drain();
     }
-    replay.order.unreached = unreached(input, &replay.extracted, &replay.state);
+    replay.order.unreached = unreached(input, &replay.members, &replay.state);
     // Objects the replay did not reach keep their relative order.
     for object in 0..objects {
         if replay.progress[object] == Parse::Unplaced {
@@ -535,12 +556,12 @@ fn order_impl<const TRACE: bool>(input: &Input<'_>) -> Order {
 /// Selected members wasm-ld does not extract: those selected for a name
 /// another file defines, and then those selected for a name only such
 /// members refer to, as the members they extract in turn.
-fn unreached(input: &Input<'_>, extracted: &[bool], state: &[Name]) -> Vec<usize> {
+fn unreached(input: &Input<'_>, providers: &[Member], state: &[Name]) -> Vec<usize> {
     use std::collections::HashMap;
     let objects = input.active.len();
     // Each loaded member's file: an object, or a bitcode file after them.
     let file = |member: usize| (input.members[member]).or_else(|| input.bitcode_members[member].map(|f| objects + f));
-    let loaded = |member: usize| !extracted[member] && file(member).is_some();
+    let loaded = |member: usize| providers[member] != Member::Extracted && file(member).is_some();
     let mut unreached: Vec<bool> = (0..input.positions.len())
         .map(|m| loaded(m) && input.selected_for[m].is_some_and(|id| state[id].defined()))
         .collect();
