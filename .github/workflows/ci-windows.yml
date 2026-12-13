@@ -61,10 +61,28 @@ jobs:
       # linker shards ran 12-13% longer under nextest's process per test.
       - uses: ./.github/actions/nextest
         if: matrix.job == 'windows-workspace'
-      - name: Install LLVM 22 tools
+      - name: Install LLVM 22 and build the Rust tools in parallel
+        shell: pwsh
+        env:
+          JOB: ${{ matrix.job }}
+        run: |
+          # The installer publishes its paths through GITHUB_ENV and GITHUB_PATH.
+          # Rustup, the SDK builder and the PDB test driver only need MSVC.
+          $llvm = Start-Process pwsh -NoNewWindow -PassThru -ArgumentList '-NoProfile', '-File', 'scripts/ci-install-windows-llvm.ps1'
+          try {
+            cargo build --locked -p bald-lto-build
+            if ($LASTEXITCODE) { throw "SDK builder compilation failed ($LASTEXITCODE)" }
+            if ($env:JOB -eq 'windows-release') {
+              cargo test --locked -p bald-test-support-drivers --test pdb_debugger --no-run
+              if ($LASTEXITCODE) { throw "PDB test compilation failed ($LASTEXITCODE)" }
+            }
+          } finally {
+            $llvm.WaitForExit()
+          }
+          if ($llvm.ExitCode -ne 0) { throw "LLVM installation failed ($($llvm.ExitCode))" }
+      - name: Check LLVM 22 tools
         shell: pwsh
         run: |
-          . .\scripts\ci-install-windows-llvm.ps1
           foreach ($tool in @('clang', 'llvm-readobj', 'llvm-dlltool', 'llvm-lib', 'lld-link')) {
             $command = Get-Command $tool -ErrorAction Stop
             Write-Host "$tool -> $($command.Source)"
