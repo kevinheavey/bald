@@ -375,6 +375,8 @@ fn human_size(bytes: u64) -> String {
     format!("{bytes} B")
 }
 
+/// This warning depends only on the command, even if the set of input objects changes.
+pub const EXPLICIT_EXECSTACK: &str = "enabling an executable stack because of -z execstack";
 fn check_exec_stack(
     files: &[FileRef<'_>],
     executable: bool,
@@ -395,13 +397,11 @@ fn check_exec_stack(
         .collect();
     let who = if culprits.is_empty() { "an input".to_string() } else { culprits.join(", ") };
     let what = if options.requested == Some(true) {
-        "enabling an executable stack because of -z execstack".to_owned()
+        EXPLICIT_EXECSTACK.to_owned()
     } else if let (true, Some(missing)) = (culprits.is_empty(), options.missing) {
         if options.error {
-            anyhow::bail!(
-                "{missing}: is triggering the generation of an executable stack \
-                 because it does not have a .note.GNU-stack section"
-            );
+            let cause = "because it does not have a .note.GNU-stack section";
+            anyhow::bail!("{missing}: is triggering the generation of an executable stack {cause}");
         }
         format!("{missing}: missing .note.GNU-stack section implies executable stack")
     } else {

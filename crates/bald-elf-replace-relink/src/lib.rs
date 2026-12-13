@@ -32,9 +32,15 @@ impl CodeTransformations {
     }
 }
 
+enum Replay {
+    AnyEdit,
+    UnchangedInputs,
+}
+
 pub struct Attempt<'a> {
     began: std::time::Instant,
     changes: ForeignChanges,
+    replay: Replay,
     state: Option<bald_elf_replace_state::Fetching>,
     gc: GcMode,
     default_hooks: DefaultHooks,
@@ -132,8 +138,18 @@ pub fn prepare<'cmd>(
         State::fetch_for_image(state_path(path), identity, args.common.threads != Some(1))
     };
     let state = read.loaded().zip(read.cache_path()).map(fetch);
-    let attempt = |changes| Attempt {
+    let attempt = |changes: ForeignChanges| Attempt {
         began,
+        // Cached diagnostics are text. Only the explicit stack request has
+        // a known input-independent message. In particular, a still-executable
+        // stack can have a different list of objects responsible for it.
+        replay: match changes.cache.warnings.as_slice() {
+            [] => Replay::AnyEdit,
+            [text] if elf.layout.execstack == Some(true) && text == bald_elf_diagnostics::EXPLICIT_EXECSTACK => {
+                Replay::AnyEdit
+            }
+            _ => Replay::UnchangedInputs,
+        },
         changes,
         state,
         gc: GcMode::of(args),
@@ -198,14 +214,17 @@ pub fn prepare<'cmd>(
         ForeignVerdict::Null(_) => Err(None),
     }
 }
-/// Patch the output and commit, or say why the link must run in full.
+/// Consume one attempt. A success includes replaying its retained diagnostics.
+/// On refusal the full link issues its own diagnostics instead.
+#[expect(clippy::too_many_arguments, reason = "The diagnostic sink accompanies the output transaction")]
 pub fn run(
     par: &bald_par::Par,
-    attempt: &Attempt<'_>,
+    attempt: Attempt<'_>,
     context: &InputContext<'_>,
     cache: CacheCommit<'_>,
     output: &std::path::Path,
     transaction: &bald_output_io::OutputTransaction,
+    diagnostics: &bald_args_diagnostics::Diagnostics,
     timer: &mut bald_timing::Timer,
 ) -> Result<(), String> {
     bald_elf_replace_elf::KEEPS_CALLS.store(attempt.shared, std::sync::atomic::Ordering::Relaxed);
@@ -218,12 +237,17 @@ pub fn run(
         .filter(|_| small && attempt.icf == IcfArg::None && !attempt.code.any())
         .and_then(|s| bald_elf_replace_again::schedule::QuietInput::single(&attempt.changes, s));
     let serial = quiet.is_some();
-    let run = |par: &bald_par::Par| place(par, attempt, context, cache, output, transaction, (state, quiet), timer);
+    let run = |par: &bald_par::Par| place(par, &attempt, context, cache, output, transaction, (state, quiet), timer);
     let placed = if serial { run(par) } else { bald_elf_replace_again::schedule::sized(par, output, run) };
     // Read now: the attempt may have noted something beside it.
     let spaced = bald_elf_replace_spaced::Record::of(context.cache_read().cache_path());
     match &placed {
-        Ok(()) => spaced.placed(attempt.began.elapsed()),
+        Ok(()) => {
+            spaced.placed(attempt.began.elapsed());
+            for warning in &attempt.changes.cache.warnings {
+                diagnostics.replay_warning(warning);
+            }
+        }
         Err(reason) => spaced.refused_for(attempt.began.elapsed(), reason),
     }
     placed
@@ -241,6 +265,11 @@ fn place(
     timer: &mut bald_timing::Timer,
 ) -> Result<(), String> {
     timer.phase("replace-prove");
+    const RECHECK: &str = "the edit needs fresh input diagnostics";
+    let null_only = matches!(attempt.replay, Replay::UnchangedInputs);
+    if null_only && (attempt.changes.churn.is_some() || attempt.changes.cache.rename.is_some()) {
+        return Err(RECHECK.into());
+    }
     let read = cache.read();
     let loaded = read.loaded().ok_or("the cache is unreadable")?;
     let size = std::fs::metadata(output).map_or(0, |meta| meta.len() as usize);
@@ -284,7 +313,8 @@ fn place(
     let mut precomputed = precomputed;
     // Only a previous selection on this exact command establishes unique
     // input positions without rebuilding the order map.
-    if let Some(s) = state.as_ref()
+    if !null_only
+        && let Some(s) = state.as_ref()
         && precomputed.as_ref().is_some_and(|input| input.keeps_selection())
         && attempt.gc == GcMode::Ordinary
         && attempt.exports.is_none()
@@ -366,6 +396,9 @@ fn place(
         bald_input_cache_state::set_recent_fast_relink_best_effort(cache, true);
         timer.phase("null-link");
         return Ok(());
+    }
+    if null_only {
+        return Err(RECHECK.into());
     }
     // A quiet edit of objects laid out before is written where they are, unless the link reads code.
     let read = attempt.icf != IcfArg::None || attempt.code.any() || attempt.changes.churn.is_some();

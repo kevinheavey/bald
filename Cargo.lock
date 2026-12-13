@@ -4259,9 +4259,11 @@ name = "bald-elf-replace-relink"
 version = "1.0.0"
 dependencies = [
  "bald-args-common",
+ "bald-args-diagnostics",
  "bald-args-elf",
  "bald-build-id-ledger",
  "bald-elf-ctf",
+ "bald-elf-diagnostics",
  "bald-elf-replace",
  "bald-elf-replace-admit",
  "bald-elf-replace-again",

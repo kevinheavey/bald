@@ -328,8 +328,8 @@ pub fn complete(
             }
         }
     }
-    if let Some(attempt) = &plan.replace {
-        match bald_elf_replace_relink::run(par, attempt, context, cache, output, transaction, timer) {
+    if let Some(attempt) = plan.replace {
+        match bald_elf_replace_relink::run(par, attempt, context, cache, output, transaction, diagnostics, timer) {
             Ok(()) => return Some(Ok(())),
             Err(reason) => {
                 // What the attempt cost before the full link.
