@@ -55,7 +55,7 @@ pub fn has_needed_libraries<'link>(
         dsos,
         resolution,
         SelectionOptions {
-            script_facts: options.script.early_defined.map(Vec::as_slice),
+            script_facts: options.script.early_defined.map(|facts| &facts[..]),
             order,
             gc_sections: true,
             lld: false,

@@ -22,13 +22,13 @@ fn first_layout_default_ignores_prior_pass_and_insert_source_facts() {
         (false, b"__stack_reserve".as_slice()),
         (true, b"__stack_reserve".as_slice()),
     ] {
-        let facts = vec![bald_script_early::Defined {
+        let facts = bald_script_early::SortedFacts::new(vec![bald_script_early::Defined {
             kind: bald_script_early::FactKind::Defined,
             assignment: Some(id),
             boundary: 1,
             name: name.to_vec(),
             value: recorded,
-        }];
+        }]);
         for previous in [0, 0x4000] {
             let previous = FxHashMap::from_iter([(name.to_vec(), previous)]);
             let empty = FxHashMap::default();

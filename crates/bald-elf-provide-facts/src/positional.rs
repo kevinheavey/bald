@@ -131,7 +131,7 @@ pub fn arithmetic_ready_with(
 /// Dynamic selection uses arrival ranks; readiness facts name between-input
 /// boundaries. Next eager input, not late members at earlier physical slots,
 /// supplies the same frontier without inspecting any input symbols.
-pub fn remap_readiness(facts: &mut [bald_script_early::Defined], ranks: &[u32], eager: impl Iterator<Item = usize>) {
+pub fn remap_readiness(facts: &mut bald_script_early::SortedFacts, ranks: &[u32], eager: impl Iterator<Item = usize>) {
     use bald_script_early::FactKind;
     if !facts.iter().any(|fact| fact.kind == FactKind::Assignment && fact.assignment.is_some()) {
         return;
@@ -150,7 +150,7 @@ pub fn remap_readiness(facts: &mut [bald_script_early::Defined], ranks: &[u32], 
         }
         *boundary = next;
     }
-    for fact in facts.iter_mut().filter(|fact| fact.kind == FactKind::Assignment && fact.assignment.is_some()) {
-        fact.boundary = boundaries.get(fact.boundary).copied().unwrap_or(end);
+    for boundary in facts.readiness_boundaries_mut() {
+        *boundary = boundaries.get(*boundary).copied().unwrap_or(end);
     }
 }

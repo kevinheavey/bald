@@ -25,7 +25,7 @@ pub struct PreparedLink<'link> {
     /// The lazy definitions that may spell `name@@V`.
     pub lazy_default_versions: Vec<&'link [u8]>,
     pub script_provided: Option<Vec<(Vec<u8>, usize)>>,
-    pub early_defined: Option<Box<Vec<bald_script_early::Defined>>>,
+    pub early_defined: Option<Box<bald_script_early::SortedFacts>>,
     /// `-u` names, with `--undefined-glob` patterns already expanded against
     /// the archive summaries.
     pub undefined: Vec<bald_script_name::Name>,

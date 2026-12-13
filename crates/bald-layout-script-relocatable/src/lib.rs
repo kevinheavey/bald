@@ -52,7 +52,7 @@ pub fn assign(
     resolution: &Resolution<'_>,
     files: &[bald_input_types::FileRef<'_>],
     arch: bald_elf_types::Arch,
-    early_defined: Option<&Vec<bald_script_early::Defined>>,
+    early_defined: Option<&bald_script_early::SortedFacts>,
 ) -> Result<Symbols> {
     let page = arch.default_max_page_size();
     // A PROVIDE takes effect where something referenced the name and

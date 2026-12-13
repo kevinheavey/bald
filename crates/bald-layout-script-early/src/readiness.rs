@@ -8,7 +8,7 @@
 //! division makes the proof inapplicable. Normal layout retains those cases.
 use bald_layout_merge_types::OutputSection;
 use bald_layout_script_state::{ObjSym, PassInputs};
-use bald_script_early::{Defined, FactKind};
+use bald_script_early::{FactKind, SortedFacts};
 use bald_script_expr::{Assign, AssignId, Expr};
 use bald_script_sections::{Command, SecCommand};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -115,7 +115,7 @@ fn assignment_supported(assignment: &Assign) -> bool {
 fn has_provider(expression: &Expr, providers: &FxHashSet<&[u8]>) -> bool {
     expression.any(&|node| matches!(node, Expr::Sym(name) if providers.contains(name.as_bytes())))
 }
-fn input_reference(facts: &[Defined], assignment: AssignId) -> Option<bool> {
+fn input_reference(facts: &SortedFacts, assignment: AssignId) -> Option<bool> {
     let first = facts.partition_point(|fact| (fact.kind, fact.assignment) < (FactKind::Reference, Some(assignment)));
     facts[first..]
         .iter()
@@ -221,7 +221,7 @@ pub(super) fn check(inputs: &PassInputs<'_>, outputs: &[OutputSection]) -> bald_
 fn prove<'a>(
     inputs: &'a PassInputs<'_>,
     outputs: &[OutputSection],
-    facts: &'a [Defined],
+    facts: &'a SortedFacts,
     providers: &FxHashSet<&[u8]>,
 ) -> bald_error_core::Result<()> {
     let script = inputs.layout.sections;

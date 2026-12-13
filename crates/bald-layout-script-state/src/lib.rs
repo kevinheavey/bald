@@ -15,7 +15,7 @@ use rustc_hash::FxHashMap;
 pub struct LayoutEnv<'a> {
     pub relocatable: bool,
     pub assignment: Option<&'a [u8]>,
-    pub defined_at: Option<(AssignId, &'a [bald_script_early::Defined])>,
+    pub defined_at: Option<(AssignId, &'a bald_script_early::SortedFacts)>,
     pub sc: &'a Sections,
     pub dot: u64,
     pub dot_section: Option<usize>,
@@ -575,7 +575,7 @@ impl BaseEnv for LayoutEnv<'_> {
 /// Script and symbol inputs shared by replacing and INSERT layout walks.
 #[derive(Clone, Copy)]
 pub struct ScriptLayoutInputs<'a> {
-    pub early_defined: Option<&'a Vec<bald_script_early::Defined>>,
+    pub early_defined: Option<&'a bald_script_early::SortedFacts>,
     pub sections: &'a Sections,
     pub order: &'a [OutputSectionId],
     /// `bald_layout_script_types::by_command` of the outputs at the walk's start.
@@ -767,8 +767,8 @@ impl PassInputs<'_> {
             .filter_map(bald_script_sections::SecCommand::assign)
             .any(|assignment| !assignment.is_dot() && !self.unused_provide(assignment))
     }
-    pub fn definition_facts(&self, id: Option<AssignId>) -> Option<(AssignId, &[bald_script_early::Defined])> {
-        self.layout.early_defined.zip(id).map(|(facts, id)| (id, facts.as_slice()))
+    pub fn definition_facts(&self, id: Option<AssignId>) -> Option<(AssignId, &bald_script_early::SortedFacts)> {
+        id.zip(self.layout.early_defined)
     }
     #[inline]
     pub fn resumes_counter(&self, index: usize, outputs: &[OutputSection]) -> bool {

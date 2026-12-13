@@ -62,7 +62,7 @@ pub fn add(
 pub fn provided(
     sc: &Sections,
     resolution: &Resolution,
-    facts: Option<&Vec<bald_script_early::Defined>>,
+    facts: Option<&bald_script_early::SortedFacts>,
 ) -> FxHashSet<bald_script_expr::AssignId> {
     if sc.lld || !sc.effective_assignments().any(|a| a.provide) {
         return sc
@@ -233,7 +233,7 @@ pub fn reads_headers(
     sc: &Sections,
     _resolution: &Resolution,
     _outputs: &[bald_layout_merge_types::OutputSection],
-    _facts: Option<&Vec<bald_script_early::Defined>>,
+    _facts: Option<&bald_script_early::SortedFacts>,
 ) -> bool {
     sc.default_precedes || sc.lld && sc.reads_headers_size()
 }

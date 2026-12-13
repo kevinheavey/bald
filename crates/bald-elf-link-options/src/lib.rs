@@ -12,7 +12,7 @@ use bald_layout_options::{
 use rustc_hash::FxHashSet;
 pub struct LinkOptionsInputs<'a> {
     pub diagnostics: &'a Diagnostics,
-    pub early_defined: Option<&'a Vec<bald_script_early::Defined>>,
+    pub early_defined: Option<&'a bald_script_early::SortedFacts>,
     pub tuning: Tuning,
     pub args: &'a LinkArgs<'a, 'a>,
     pub files: &'a [FileRef<'a>],

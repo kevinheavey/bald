@@ -1,4 +1,6 @@
-use bald_script_early::{DefaultPhase, Defined, FactKind, default_provided, input_provided, name_provided};
+use bald_script_early::{
+    DefaultPhase, Defined, FactKind, SortedFacts, default_provided, input_provided, name_provided,
+};
 use bald_script_expr::AssignId;
 
 #[test]
@@ -10,7 +12,7 @@ fn provide_queries_ignore_other_fact_kinds_and_preserve_values() {
         name: name.to_vec(),
         value,
     };
-    let mut facts = vec![
+    let facts = SortedFacts::new(vec![
         fact(FactKind::Reference, 7, b"p", true),
         fact(FactKind::Defined, 12, b"q", true),
         fact(FactKind::Provide, 11, b"p", false),
@@ -19,10 +21,7 @@ fn provide_queries_ignore_other_fact_kinds_and_preserve_values() {
         fact(FactKind::Default { command: 1, phase: DefaultPhase::After }, 7, b"p", true),
         fact(FactKind::Default { command: 2, phase: DefaultPhase::After }, 8, b"r", false),
         fact(FactKind::Default { command: 3, phase: DefaultPhase::Before }, 9, b"s", true),
-    ];
-    facts.sort_by(|a, b| {
-        a.kind.cmp(&b.kind).then_with(|| a.assignment.cmp(&b.assignment)).then_with(|| a.name.cmp(&b.name))
-    });
+    ]);
     for (id, expected) in [(7, false), (11, true), (12, false), (100, false)] {
         assert_eq!(input_provided(Some(&facts), AssignId::from_u32(id)), expected);
     }

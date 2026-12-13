@@ -24,7 +24,7 @@ pub struct RelocatableLink<'a, 'link> {
     pub icf_folds: &'a [SectionFold],
     pub arch: Arch,
     pub e_flags: u32,
-    pub early_defined: Option<&'a Vec<bald_script_early::Defined>>,
+    pub early_defined: Option<&'a bald_script_early::SortedFacts>,
     pub cross_ref_from: Option<(usize, &'a [usize])>,
     pub script_warnings: &'a ScriptWarningFlush<'a>,
     pub archive_members: Option<&'a Vec<u8>>,

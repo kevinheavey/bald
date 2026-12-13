@@ -35,18 +35,8 @@ impl bald_script_early::Inputs for Inputs<'_> {
         self.0
             .layout
             .early_defined
-            .and_then(|facts| {
-                facts
-                    .binary_search_by(|fact| {
-                        fact.kind
-                            .cmp(&bald_script_early::FactKind::Defined)
-                            .then_with(|| fact.assignment.cmp(&Some(assignment.id)))
-                            .then_with(|| fact.name.as_slice().cmp(name))
-                    })
-                    .ok()
-                    .map(|index| &facts[index])
-            })
-            .map_or_else(|| self.defined(name), |fact| fact.value)
+            .and_then(|facts| bald_script_early::observed_defined(facts, assignment.id, name))
+            .unwrap_or_else(|| self.defined(name))
     }
     fn observed_defined(&self, name: &[u8], id: bald_script_expr::AssignId) -> Option<bool> {
         self.0.layout.sections.lld.then_some(())?;

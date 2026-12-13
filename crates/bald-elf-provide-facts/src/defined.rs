@@ -40,7 +40,7 @@ pub fn record(
     } else {
         definitions
     };
-    let mut facts = bald_script_early::observe_definitions(sections, definitions, &|_, _| false);
+    let mut facts = bald_script_early::observe_definitions(sections, definitions, &|_, _| false).into_vec();
     if !args.elf.linking.ld_lld {
         let queried: rustc_hash::FxHashSet<_> =
             sections.effective_assignments().filter(|a| a.provide).map(|a| a.name.as_bytes()).collect();
@@ -135,9 +135,6 @@ pub fn record(
             first.get(&fact.name).is_some_and(|&(at, native)| native || args.elf.linking.ld_lld || at < fact.boundary);
     }
     if !facts.is_empty() {
-        facts.sort_unstable_by(|a, b| {
-            a.kind.cmp(&b.kind).then_with(|| a.assignment.cmp(&b.assignment)).then_with(|| a.name.cmp(&b.name))
-        });
-        prepared.early_defined = Some(Box::new(facts));
+        prepared.early_defined = Some(Box::new(bald_script_early::SortedFacts::new(facts)));
     }
 }

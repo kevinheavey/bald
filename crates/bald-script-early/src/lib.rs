@@ -293,7 +293,7 @@ pub enum DefaultPhase {
     After,
 }
 /// One typed input observation before an assignment is processed.
-/// Producers sort observations by kind, assignment, and name.
+/// Published observations are ordered by kind, assignment, and name.
 #[derive(Clone, Debug)]
 pub struct Defined {
     pub kind: FactKind,
@@ -303,7 +303,86 @@ pub struct Defined {
     pub value: bool,
 }
 
-pub fn observed_defined(facts: &[Defined], assignment: AssignId, name: &[u8]) -> Option<bool> {
+/// Only sorted facts may be searched or used as the initial observation prefix.
+/// Changes to a key require consuming the collection and publishing it again.
+///
+/// ```compile_fail,E0308
+/// use bald_script_early::{Defined, Observations};
+/// fn unsorted(rows: Vec<Defined>) {
+///     Observations::new(Some(Box::new(rows)));
+/// }
+/// ```
+///
+/// ```compile_fail,E0596
+/// use bald_script_early::SortedFacts;
+/// fn reorder(mut facts: SortedFacts) {
+///     facts.reverse();
+/// }
+/// ```
+#[derive(Clone, Debug)]
+pub struct SortedFacts(Vec<Defined>);
+
+impl SortedFacts {
+    pub fn new(mut facts: Vec<Defined>) -> Self {
+        facts.sort_unstable_by(|a, b| {
+            a.kind.cmp(&b.kind).then_with(|| a.assignment.cmp(&b.assignment)).then_with(|| a.name.cmp(&b.name))
+        });
+        Self(facts)
+    }
+
+    pub fn into_vec(self) -> Vec<Defined> {
+        self.0
+    }
+
+    /// Data commands capture DEFINED operands before switching to previous-pass symbols.
+    /// All rows share a kind and assignment, so the name alone determines their order.
+    pub fn for_expression(expr: &Expr, id: AssignId, defined: impl Fn(&[u8]) -> bool) -> Self {
+        let facts = RefCell::new(Vec::new());
+        expr.any(&|node| {
+            if let Expr::Defined(name) = node {
+                facts.borrow_mut().push(Defined {
+                    kind: FactKind::Defined,
+                    boundary: 0,
+                    assignment: Some(id),
+                    name: name.as_bytes().to_vec(),
+                    value: defined(name.as_bytes()),
+                });
+            }
+            false
+        });
+        let mut facts = facts.into_inner();
+        facts.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+        facts.dedup_by(|a, b| a.name == b.name);
+        Self(facts)
+    }
+
+    /// Native arrival ranks may change readiness boundaries, which are outside the search key.
+    pub fn readiness_boundaries_mut(&mut self) -> impl Iterator<Item = &mut usize> {
+        self.0.iter_mut().filter(|f| f.kind == FactKind::Assignment && f.assignment.is_some()).map(|f| &mut f.boundary)
+    }
+}
+
+impl std::ops::Deref for SortedFacts {
+    type Target = [Defined];
+    fn deref(&self) -> &[Defined] {
+        &self.0
+    }
+}
+
+impl<'a> IntoIterator for &'a SortedFacts {
+    type Item = &'a Defined;
+    type IntoIter = std::slice::Iter<'a, Defined>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+#[inline]
+pub fn observed_defined(facts: &SortedFacts, assignment: AssignId, name: &[u8]) -> Option<bool> {
+    search_defined(facts, assignment, name)
+}
+
+fn search_defined(facts: &[Defined], assignment: AssignId, name: &[u8]) -> Option<bool> {
     facts
         .binary_search_by(|fact| {
             fact.kind
@@ -323,9 +402,9 @@ pub fn observe_definitions(
     sections: &bald_script_sections::Sections,
     definitions: &[(Vec<u8>, usize, bool)],
     input: &dyn Fn(&[u8], usize) -> bool,
-) -> Vec<Defined> {
+) -> SortedFacts {
     if !needs_definitions(sections) {
-        return Vec::new();
+        return SortedFacts(Vec::new());
     }
     // Flat successor links avoid a per-name allocation or a quadratic scan
     // when an explicit script contains many assignments.
@@ -369,7 +448,7 @@ pub fn observe_definitions(
         }
     }
     facts.sort_unstable_by(|a, b| a.assignment.cmp(&b.assignment).then_with(|| a.name.cmp(&b.name)));
-    facts
+    SortedFacts(facts)
 }
 
 pub fn needs_definitions(sections: &bald_script_sections::Sections) -> bool {
@@ -379,12 +458,12 @@ pub fn needs_definitions(sections: &bald_script_sections::Sections) -> bool {
 /// Retained DSO definitions are visible to DEFINED regardless of input order.
 /// Clone only when a retained provider makes a previously false fact true.
 #[cold]
-pub fn with_dso_definitions(facts: Option<&Vec<Defined>>, definitions: &[(Vec<u8>, usize)]) -> Option<Vec<Defined>> {
+pub fn with_dso_definitions(facts: Option<&SortedFacts>, definitions: &[(Vec<u8>, usize)]) -> Option<SortedFacts> {
     if definitions.is_empty() {
         return None;
     }
     let facts = facts?;
-    let mut completed: Option<Vec<Defined>> = None;
+    let mut completed: Option<SortedFacts> = None;
     for (index, fact) in facts.iter().enumerate().filter(|(_, fact)| fact.kind == FactKind::Defined && !fact.value) {
         // A self-default observes its pre-assignment value even when opening
         // demand was inactive and only final DSO demand selects the PROVIDE.
@@ -398,18 +477,18 @@ pub fn with_dso_definitions(facts: Option<&Vec<Defined>>, definitions: &[(Vec<u8
             continue;
         }
         if definitions.binary_search_by(|(name, _)| name.cmp(&fact.name)).is_ok() {
-            completed.get_or_insert_with(|| facts.clone())[index].value = true;
+            completed.get_or_insert_with(|| facts.clone()).0[index].value = true;
         }
     }
     completed
 }
 
 /// A preceding undefined input has already activated this user PROVIDE.
-pub fn input_provided(facts: Option<&Vec<Defined>>, assignment: bald_script_expr::AssignId) -> bool {
+pub fn input_provided(facts: Option<&SortedFacts>, assignment: bald_script_expr::AssignId) -> bool {
     facts.is_some_and(|facts| provided_at(facts, assignment))
 }
-/// The same activation lookup for an evaluation environment's borrowed slice.
-pub fn provided_at(facts: &[Defined], assignment: bald_script_expr::AssignId) -> bool {
+/// Activation for a known set of published observations.
+pub fn provided_at(facts: &SortedFacts, assignment: bald_script_expr::AssignId) -> bool {
     let first = facts.partition_point(|fact| (fact.kind, fact.assignment) < (FactKind::Provide, Some(assignment)));
     facts[first..]
         .iter()
@@ -417,7 +496,7 @@ pub fn provided_at(facts: &[Defined], assignment: bald_script_expr::AssignId) ->
         .any(|fact| fact.value)
 }
 /// Whether an activated user PROVIDE supplies the final conditional name.
-pub fn name_provided(facts: Option<&Vec<Defined>>, name: &[u8]) -> bool {
+pub fn name_provided(facts: Option<&SortedFacts>, name: &[u8]) -> bool {
     facts.is_some_and(|facts| {
         let first = facts.partition_point(|fact| fact.kind < FactKind::Provide);
         facts[first..]
@@ -428,7 +507,7 @@ pub fn name_provided(facts: Option<&Vec<Defined>>, name: &[u8]) -> bool {
 }
 
 /// A deferred script observes a default definition that has already run.
-pub fn default_provided(facts: Option<&Vec<Defined>>, assignment: bald_script_expr::AssignId) -> bool {
+pub fn default_provided(facts: Option<&SortedFacts>, assignment: bald_script_expr::AssignId) -> bool {
     facts.is_some_and(|facts| {
         let first = facts.partition_point(|fact| !matches!(fact.kind, FactKind::Default { .. }));
         facts[first..].iter().any(|fact| {
@@ -441,42 +520,41 @@ pub fn default_provided(facts: Option<&Vec<Defined>>, assignment: bald_script_ex
 
 /// Final default nodes suppress a PROVIDE; an earlier input can activate a
 /// before-default node independently of the merged declaration summary.
-pub fn provide_used(facts: Option<&Vec<Defined>>, assignment: bald_script_expr::AssignId, selected: bool) -> bool {
+pub fn provide_used(facts: Option<&SortedFacts>, assignment: bald_script_expr::AssignId, selected: bool) -> bool {
     !default_provided(facts, assignment) && (selected || input_provided(facts, assignment))
 }
 
 /// Accumulate unsorted events while queries see only the initial sorted facts.
 /// Retain the driver's existing allocation and absence representation.
 pub struct Observations {
-    #[expect(
-        clippy::box_collection,
-        reason = "move PreparedLink's optional boxed vector in and out without reallocating"
-    )]
-    facts: Option<Box<Vec<Defined>>>,
+    // Reuse the box without ever storing pending rows in a SortedFacts.
+    storage: Option<Box<SortedFacts>>,
+    facts: Vec<Defined>,
     prefix: usize,
 }
 impl Observations {
-    pub fn new(facts: Option<Box<Vec<Defined>>>) -> Self {
-        let prefix = facts.as_ref().map_or(0, |facts| facts.len());
-        Self { facts, prefix }
+    pub fn new(mut storage: Option<Box<SortedFacts>>) -> Self {
+        let facts = storage.as_mut().map_or_else(Vec::new, |sorted| std::mem::take(&mut sorted.0));
+        let prefix = facts.len();
+        Self { storage, facts, prefix }
     }
     pub fn recorded(&self, assignment: AssignId, name: &[u8]) -> Option<bool> {
-        observed_defined(&self.facts.as_ref()?[..self.prefix], assignment, name)
+        search_defined(&self.facts[..self.prefix], assignment, name)
     }
-    pub fn append(&mut self, events: Vec<Defined>) {
-        if !events.is_empty() {
-            self.facts.get_or_insert_with(Default::default).extend(events);
-        }
+    pub fn append(&mut self, events: impl IntoIterator<Item = Defined>) {
+        self.facts.extend(events);
     }
     pub fn push(&mut self, event: Defined) {
-        self.facts.get_or_insert_with(Default::default).push(event);
+        self.facts.push(event);
     }
-    pub fn finish(mut self) -> Option<Box<Vec<Defined>>> {
-        if let Some(facts) = &mut self.facts {
-            facts.sort_unstable_by(|a, b| {
-                a.kind.cmp(&b.kind).then_with(|| a.assignment.cmp(&b.assignment)).then_with(|| a.name.cmp(&b.name))
-            });
+    pub fn finish(self) -> Option<Box<SortedFacts>> {
+        match self.storage {
+            Some(mut storage) => {
+                *storage = SortedFacts::new(self.facts);
+                Some(storage)
+            }
+            None if self.facts.is_empty() => None,
+            None => Some(Box::new(SortedFacts::new(self.facts))),
         }
-        self.facts
     }
 }

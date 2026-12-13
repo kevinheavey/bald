@@ -1,28 +1,13 @@
 //! Byte commands use sequential DEFINED visibility and driver-specific values.
 use bald_layout_script_state::LayoutEnv;
-use bald_script_early::{Defined, FactKind};
+use bald_script_early::SortedFacts;
 use bald_script_env::Env;
 use bald_script_expr::{AssignId, Expr};
 use std::cell::RefCell;
 
 fn eval(expression: &Expr, environment: LayoutEnv<'_>) -> bald_error_core::Result<u64> {
-    let facts = RefCell::new(Vec::new());
     let id = AssignId::from_u32(0);
-    expression.any(&|node| {
-        if let Expr::Defined(name) = node {
-            facts.borrow_mut().push(Defined {
-                kind: FactKind::Defined,
-                boundary: 0,
-                assignment: Some(id),
-                name: name.as_bytes().to_vec(),
-                value: environment.defined(name.as_bytes()),
-            });
-        }
-        false
-    });
-    let mut facts = facts.into_inner();
-    facts.sort_unstable_by(|a, b| a.name.cmp(&b.name));
-    facts.dedup_by(|a, b| a.name == b.name);
+    let facts = SortedFacts::for_expression(expression, id, |name| environment.defined(name));
     let mut environment = LayoutEnv { defined_at: Some((id, &facts)), ..environment };
     if environment.sc.lld
         && let Some(previous) = environment.previous
