@@ -131,6 +131,7 @@ pub fn generated(name: &[u8]) -> bool {
             | b".got"
             | b".plt.got"
             | b".rela.dyn"
+            | b".relr.dyn"
             | b".rela.plt"
     )
 }
@@ -253,6 +254,7 @@ pub fn check<'a>(
     request: Request<'_>,
     reserved: bool,
     lld: bool,
+    mode: bald_validate_pie::Mode,
 ) -> Result<Client<'a>, ReadError> {
     let providers::Scope { needed, mut expected, resolver } = providers::resolve(
         objects,
@@ -273,7 +275,7 @@ pub fn check<'a>(
     if flags != 0 {
         view.tags.require(elf::DT_FLAGS_1, u64::from(flags))?;
     }
-    let relatives = rebases::check(objects, image, &mut view, address)?;
+    let (relatives, packed) = rebases::check(objects, image, &mut view, address, mode)?;
     view.tags.require(elf::DT_DEBUG, 0)?;
     let versions = versions::read(&mut view, request.libraries, &expected)?;
     let mut uses = Vec::new();
@@ -281,7 +283,8 @@ pub fn check<'a>(
         .iter()
         .filter_map(|&name| view.section(name))
         .map(|s| s.data.as_chunks::<24>().0.iter().filter(|row| **row != [0; 24]).count())
-        .sum();
+        .sum::<usize>()
+        + packed;
     let (provider_calls, provider_tls) = providers::bindings(&needed, request.libraries)?;
     let mut client = Client {
         needed,

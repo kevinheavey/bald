@@ -61,7 +61,9 @@ fn demands<'a>(
                 continue;
             }
             let s = obj.symbols.get(r.symbol).ok_or("missing client symbol")?;
-            if s.section != 0 || local.contains(s.name) {
+            // The startup checker has already derived script boundaries
+            // from placed sections. Those names do not retain a provider.
+            if s.section != 0 || local.contains(s.name) || bald_validate_startup::is_boundary(s.name) {
                 continue;
             }
             // In fixed-address CRT code, a direct reference to a weak
@@ -231,6 +233,21 @@ pub(super) fn bindings(
     let mut accesses = Vec::new();
     for &source in needed {
         let own = libraries[source].library;
+        if own.tls().calls_helper() {
+            // Merely setting PT_INTERP does not make the loader a
+            // searchable provider for this unversioned DSO import.
+            let (index, helper) = needed
+                .iter()
+                .find_map(|&index| libraries[index].library.lookup(b"__tls_get_addr", None).map(|h| (index, h)))
+                .ok_or("no provider for __tls_get_addr")?;
+            if libraries[index].library.soname() != b"ld-linux-x86-64.so.2"
+                || helper.version != Some(b"GLIBC_2.3")
+                || helper.symbol.kind != elf::STT_FUNC
+            {
+                return Err(Unsupported("expected glibc's TLS helper in the direct scope".into()));
+            }
+            calls.push(crate::ProviderCall { reference: (source, 1), definition: (index, helper.row) });
+        }
         let tls = own.exports().iter().copied().filter(|e| own.tls().preemptible().contains(&e.row));
         for export in own.preemptible().chain(tls) {
             let name = export.symbol.name;

@@ -11,7 +11,7 @@ pub fn uses_dsos(cmd: &Invocation) -> bool {
 }
 
 pub fn with_client<R>(cmd: &Invocation, validate: impl FnOnce(&[&[u8]], Request<'_>) -> R) -> Result<R, ReadError> {
-    if cmd.relr || cmd.icf.is_some() || cmd.emit_relocs || cmd.gc_sections || !cmd.unchecked.is_empty() {
+    if cmd.relr && !cmd.pie || cmd.icf.is_some() || cmd.emit_relocs || cmd.gc_sections || !cmd.unchecked.is_empty() {
         return Err(Unsupported("dynamic executable flags outside the client profile".into()));
     }
     let interpreter = cmd.interpreter.as_deref().ok_or_else(|| Unsupported("client without interpreter".into()))?;

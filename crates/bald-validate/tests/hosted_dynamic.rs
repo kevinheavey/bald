@@ -78,7 +78,7 @@ fn mutations(saved: &Replay) {
     let rows = relas.data.as_chunks::<24>().0;
     let row = rows.iter().position(|r| r[..8] == init.addr.to_le_bytes() && r[8..16] == 8u64.to_le_bytes()).unwrap();
     let addend = relas.offset + row as u64 * 24 + 16;
-    change(addend, "rebase site or addend");
+    change(addend, "unexpected RELA site or addend");
     let mut bad = image.clone();
     for at in [init.offset as usize, addend as usize] {
         bad[at..at + 8].copy_from_slice(&fini.data[..8]);
@@ -139,4 +139,52 @@ fn mutations(saved: &Replay) {
     let sites = bald_validate_frames::initial_pc_sites(&out).unwrap();
     let (index, initial_pc) = sites[&plt.addr];
     change(out.sections[index].offset + initial_pc + 4, "wrong range");
+}
+
+#[test]
+#[ignore = "requires GCC, Clang, glibc, Bald and the link_snapshot example"]
+fn preinit_and_script_bounds_are_local_to_the_executable() {
+    let source = r#"
+#include <stdio.h>
+#include <stdint.h>
+typedef void (*hook)(void);
+__attribute__((visibility("protected"))) volatile int trace;
+static void first(void) { trace = 1; }
+static hook early __attribute__((section(".preinit_array"), used)) = first;
+__attribute__((constructor(210))) static void third(void) { trace += 4; }
+__attribute__((constructor(200))) static void second(void) { trace = 2 * trace + 1; }
+__attribute__((destructor(302))) static void last(void) { trace = 0; }
+__attribute__((visibility("hidden"))) extern hook __init_array_start[], __init_array_end[];
+int main(void) {
+    puts("Here");
+    uintptr_t bytes = (uintptr_t)__init_array_end - (uintptr_t)__init_array_start;
+    return trace != 7 || bytes != 3 * sizeof(hook);
+}
+"#;
+    for (cc, driver) in [("gcc", "bfd"), ("clang", "lld")] {
+        let flags = ["-fPIE", "-pie", "-Wl,--build-id=0x1234abcd"];
+        let saved = hosted::link(cc, driver, source, &flags, b"Here\n");
+        validate_invocation(&saved.invocation, &saved.image).unwrap();
+        let out = bald_validate_elf::parse_pie(&saved.image).unwrap();
+        let section = |name: &[u8]| out.sections.iter().find(|s| s.name == name).unwrap();
+        let symbol = |name: &[u8]| {
+            let index = out.symbols.iter().position(|s| s.name == name).unwrap();
+            section(b".symtab").offset + 24 * index as u64
+        };
+        let change = |at: u64, reason: &str| {
+            let mut bad = saved.image.clone();
+            bad[at as usize] ^= 1;
+            let err = validate_invocation(&saved.invocation, &bad).unwrap_err();
+            assert!(matches!(&err, Error::Contradiction(s) if s.contains(reason)), "{err}");
+        };
+        let dynamic = section(b".dynamic");
+        for tag in [32u64, 33] {
+            let rows = dynamic.data.as_chunks::<16>().0;
+            let slot = rows.iter().position(|r| r[..8] == tag.to_le_bytes()).unwrap();
+            change(dynamic.offset + 16 * slot as u64 + 8, "dynamic startup tags");
+        }
+        change(symbol(b"trace") + 5, "wrong output definition");
+        change(symbol(b"__init_array_start") + 8, "invalid output boundary");
+        change(symbol(b"__init_array_end") + 8, "invalid output boundary");
+    }
 }

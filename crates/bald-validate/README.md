@@ -236,22 +236,27 @@ handling are outside this check.
 
 ## Incremental PIE clients
 
-`validate_client_with_layout` accepts a final `reserved` flag. Set it
-for a client with fixed text slots and incremental GOT and RELA capacity.
+`validate_client_with_layout` accepts `reserved` and a `bald_validate_pie::Mode`.
+Set `reserved` for fixed text slots and incremental GOT and relocation
+capacity. Use `Mode::Relr` with `-z pack-relative-relocs` and `Mode::Rela`
+otherwise. Each writable input pointer must have exactly one corresponding
+loader write. Packed bitmaps may coexist with a RELATIVE prefix for odd
+sites and a suffix of imported GOT writes in the same image.
 Pass `Options { reserved: true, ..Options::default() }` to
 `validate_library` for providers using fixed slots. The active dynamic
 rows must name the exact imports, slots and PLT entries. Check the
-zero-filled GOT tail and the reserved gap between `.rela.dyn` and
-`.rela.plt` separately. Re-placement and retired ranges are outside this
+zero-filled GOT tail and the reserved gaps after `.rela.dyn` and
+`.relr.dyn` separately. Re-placement and retired ranges are outside this
 profile.
 
 The [history test](tests/dynamic_history.rs) uses a fresh process for
 each edit with two versioned providers. It checks every successful image,
 including full fallbacks, then executes each client as a separate loader
-probe. The two histories use lazy and immediate binding. They change
+probe. Two histories use lazy and immediate binding. They change
 a function pointer, an import, dependency order, a symbol version and a
-provider TLS size. Negative checks restore an old GOT word or GNU hash
-row and independently damage each spare area. Run on x86-64 Linux with
+provider TLS size. Two further histories move a pointer with and without
+packing. Negative checks restore an old GOT word, GNU hash row or RELR
+bitmap and independently damage each spare area. Run on x86-64 Linux with
 an executable temporary directory.
 
 ```sh
