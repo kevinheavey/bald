@@ -236,9 +236,19 @@ python3 scripts/verify-validator-cargo-edits.py --package bald \
     --validator "$validator" --replay-only "$history_pin" --json /tmp/replay.json
 ```
 
-The harness checks the history digest and requested stage pins before
-starting validation. It leaves `history.json` unchanged and writes any
-requested report outside the captures. Use `--through` to replay a prefix.
+Before running the Rust checker, replay verifies the history digest
+and all stage pins in the requested prefix. It also checks the transitions
+between incremental publications. The recorded command, driver and ordered
+lookups must stay fixed. Only `main.o` may change on the leaf edit and
+only the named rlib on the dependency edit. Each must change the output.
+A no-op must preserve the entire manifest. A recorded full restart may
+change the output with identical inputs. The driver reports which path
+it took. These comparisons cannot recover that fact from the image alone.
+
+Current histories also record all four prepared object and archive digests.
+Older histories without them permit comparing the changed operand and the
+surrounding unchanged records only. Replay leaves `history.json` unchanged
+and writes any requested report outside the captures. Use `--through` to replay a prefix.
 Adding `--stale-controls` creates temporary hard links beside the work
 directory and changes inode change times, so reserve that option for
 completed histories in a writable location.

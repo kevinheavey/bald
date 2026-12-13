@@ -194,18 +194,67 @@ def exercise(app, name, leaf, dependency):
 
 def check_route(label, stderr, share_inputs):
     route, = re.findall(r"^bald:\s+(startup|null-link|patch-link|replace-link):", stderr, re.M)
-    fallback = re.search(r"^bald: fast relink declined: (.+)$", stderr, re.M)
+    decline = re.search(r"^bald: fast relink declined: (.+)$", stderr, re.M)
+    fallback = decline.group(1) if decline else None
+    require(route_allowed(label, route, fallback, share_inputs), stderr)
+    return route, fallback
+
+
+def route_allowed(label, route, fallback, share_inputs):
     if label == "cold":
-        require(route == "startup", stderr)
-    elif label == "noop" or label == "restart" and not share_inputs:
-        require(route == "null-link", stderr)
-    elif route == "startup":
-        require(fallback, stderr)
-    elif label == "restart":
-        require(route == "null-link", stderr)
-    else:
-        require(route in ("patch-link", "replace-link"), stderr)
-    return route, fallback.group(1) if fallback else None
+        return route == "startup"
+    if label == "noop" or label == "restart" and not share_inputs:
+        return route == "null-link"
+    if route == "startup":
+        return bool(fallback)
+    if label == "restart":
+        return route == "null-link"
+    return route in ("patch-link", "replace-link")
+
+
+def check_publication(report, stage, current, previous):
+    """Check that the sequence of individually sealed links is the claimed experiment."""
+    label = stage["stage"]
+    if label == "original":
+        return
+    origin = report["origin"]
+    require(current["driver_sha256"] == origin["linker_sha256"], f"{label}: different linker")
+    # Older pinned histories omit the sharing flag and the decline text on
+    # a full edit. Their manifests still show exactly which operand changed.
+    legacy = "share_inputs" not in origin
+    decline = stage.get("fallback") or (legacy and label in ("leaf", "dependency"))
+    require(route_allowed(label, stage["route"], decline, origin.get("share_inputs", True)),
+            f"{label}: inconsistent link route")
+    prepared = report.get("prepared", {})
+    archive = prepared.get("archive", report.get("dependency"))
+    require(archive and Path(archive).name == archive, f"{label}: missing dependency name")
+    cwd = Path(current["record"]["cwd"])
+    # Use the recorded paths even after moving the capture. Never open those paths.
+    inputs = {}
+    for name in ("main.o", archive):
+        path = str(cwd / name)
+        matches = [f["sha256"] for f in current["files"] if f["path"] == path]
+        require(len(matches) == 1 and matches[0], f"{label}: missing or repeated input {name}")
+        inputs[path] = matches[0]
+    if prepared or not legacy:
+        hashes = prepared["artifacts"]
+        main = "base.o" if label in ("cold", "noop") else "edited.o"
+        lib = ("edited/" if label in ("dependency", "restart") else "libs/") + archive
+        require(inputs == {str(cwd / "main.o"): hashes[main], str(cwd / archive): hashes[lib]},
+                f"{label}: wrong edited inputs")
+    if label == "cold":
+        return
+    expected = previous.copy()
+    if label in ("leaf", "dependency"):
+        changed = str(cwd / ("main.o" if label == "leaf" else archive))
+        expected["files"] = [dict(f, sha256=inputs[changed]) if f["path"] == changed else f
+                             for f in previous["files"]]
+        require(expected["files"] != previous["files"], f"{label}: missing input change")
+        require(current["output_sha256"] != previous["output_sha256"], f"{label}: unchanged output")
+    # A full restart may choose a new layout. A no-op must preserve the image.
+    if stage["route"] != "null-link":
+        expected["output_sha256"] = current["output_sha256"]
+    require(current == expected, f"{label}: unexpected command, input or image change")
 
 
 def stable_inputs(args, redirects):
@@ -346,10 +395,15 @@ def run_stages(args):
         require(initial["package"] == args.package and initial["pin"] == args.pin, "wrong origin")
         require(len(report["stages"]) > STAGES.index(args.through), "missing requested stage")
         report["stages"] = report["stages"][:STAGES.index(args.through) + 1]
+        previous_manifest = None
         for label, stage in zip(STAGES, report["stages"]):
             require(stage["stage"] == label, "wrong stage order")
             directory = args.capture if label == "original" else args.work / label
-            require(stage["pin"] == sha256_file(directory / "manifest.json"), f"{label}: bad pin")
+            data = (directory / "manifest.json").read_bytes()
+            require(stage["pin"] == hashlib.sha256(data).hexdigest(), f"{label}: bad pin")
+            manifest = json.loads(data)
+            check_publication(report, stage, manifest, previous_manifest)
+            previous_manifest = manifest
             stage.pop("validation", None)
             stage.pop("stale", None)
         # Keep new observations separate from the externally pinned history.
@@ -369,6 +423,7 @@ def run_stages(args):
     original = json.loads(original_bytes)
     require(original["driver_sha256"] == initial["linker_sha256"], "expected the original Bald driver")
     previous = args.capture
+    previous_manifest = None
     result = 0
     for i, label in enumerate(STAGES[:STAGES.index(args.through) + 1]):
         if i == len(report["stages"]):
@@ -389,6 +444,9 @@ def run_stages(args):
             require(stage["pin"] == args.pin, "wrong origin pin")
         directory = args.capture if label == "original" else args.work / label
         if not args.replay_only:
+            manifest = json.loads((directory / "manifest.json").read_bytes())
+            check_publication(report, stage, manifest, previous_manifest)
+            previous_manifest = manifest
             save_json(check, report)
         after = baseline(args, report["stages"], label)
         row = survey.replay(label, directory, stage["pin"], args, after=after)
