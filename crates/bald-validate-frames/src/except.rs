@@ -1,4 +1,4 @@
-//! Translation of GCC/Clang x86-64 C++ exception references. For these
+//! Translation of GCC/Clang x86-64 C cleanup and C++ exception references. For these
 //! encodings the LSDA is ordinary read-only data. Only its type slots can
 //! be relocated. The enclosing field checker verifies their exact targets
 //! and all other bytes against the original contribution.
@@ -58,22 +58,33 @@ pub(super) fn target<'a>(obj: &Elf<'a>, field: &Rela, indirect: bool) -> Result<
 
 pub(super) fn references(obj: &Elf<'_>, personality: &Rela, table: &Rela, indirect: bool, range: u32) -> Result<usize> {
     let symbol = obj.symbols.get(personality.symbol).ok_or("missing personality")?;
-    let name = if indirect { b"DW.ref.__gxx_personality_v0".as_slice() } else { b"__gxx_personality_v0" };
-    if symbol.name != name || target(obj, personality, indirect)? != b"__gxx_personality_v0" || symbol.bind == 0 {
+    let handler = target(obj, personality, indirect)?;
+    if !matches!(handler, b"__gxx_personality_v0" | b"__gcc_personality_v0") || symbol.bind == 0 {
         return Err("unsupported personality reference");
     }
     let symbol = obj.symbols.get(table.symbol).ok_or("missing LSDA")?;
     let index = symbol.section;
     let section = obj.sections.get(index).ok_or("missing LSDA section")?;
     if (symbol.bind, symbol.kind, symbol.value) != (0, 3, 0)
-        || table.addend != 0
         || !(section.name == b".gcc_except_table" || section.name.starts_with(b".gcc_except_table."))
         || section.flags & !0x200 != 2
         || section.kind != 1
     {
-        return Err("expected an LSDA section symbol without offset");
+        return Err("expected an LSDA section symbol");
     }
     let fields = obj.relas.iter().filter(|r| r.section == index);
+    if handler == b"__gcc_personality_v0" {
+        if fields.count() != 0 {
+            return Err("relocation in cleanup table");
+        }
+        let offset = usize::try_from(table.addend).map_err(|_| "invalid cleanup offset")?;
+        let data = cleanup(section.data, offset)?;
+        lsda(data, std::iter::empty(), range, indirect)?;
+        return Ok(index);
+    }
+    if table.addend != 0 {
+        return Err("nonzero C++ LSDA addend");
+    }
     for field in fields.clone() {
         if !target(obj, field, indirect)?.starts_with(b"_ZTI") {
             return Err("expected C++ type information");
@@ -116,7 +127,25 @@ impl Reader<'_> {
     }
 }
 
-// One function per LSDA contribution. Omitted LPStart means that a
+// GCC can emit a second cleanup table for a split cold path. With
+// no action or type data, each table ends just after the call sites.
+// Never accept an offset into the middle of an existing record.
+fn cleanup(bytes: &[u8], offset: usize) -> Result<&[u8]> {
+    let mut input = Reader { bytes, at: 0 };
+    loop {
+        let start = input.at;
+        if start > offset || !bytes[start..].starts_with(&[0xff, 0xff, 1]) {
+            return Err("not a cleanup table boundary");
+        }
+        input.at += 3;
+        input.at = input.end()?;
+        if start == offset {
+            return Ok(&bytes[start..input.at]);
+        }
+    }
+}
+
+// One function per LSDA. Omitted LPStart means that a
 // landing pad and every protected interval are offsets from the FDE PC.
 fn lsda<'a>(bytes: &[u8], relocs: impl Iterator<Item = &'a Rela>, range: u32, indirect: bool) -> Result<()> {
     let mut input = Reader { bytes, at: 0 };
@@ -233,4 +262,18 @@ fn call_sites_actions_and_type_references_are_bounded_by_their_owner() {
     }
     assert!(check(&bytes, Rela { offset: 12, ..field }).is_err());
     assert!(check(&bytes, Rela { kind: 2, ..field }).is_err());
+}
+
+#[test]
+#[cfg(not(kani))]
+fn a_cold_cleanup_starts_after_the_previous_call_sites() {
+    let data = [0xff, 0xff, 1, 4, 1, 2, 4, 0, 0xff, 0xff, 1, 4, 0, 2, 0, 0];
+    assert_eq!(cleanup(&data, 0).unwrap(), &data[..8]);
+    assert_eq!(cleanup(&data, 8).unwrap(), &data[8..]);
+    for offset in [1, 3, 5, 9, 15, 16, usize::MAX] {
+        assert!(cleanup(&data, offset).is_err());
+    }
+    for end in 0..data.len() {
+        assert!(cleanup(&data[..end], 8).is_err());
+    }
 }

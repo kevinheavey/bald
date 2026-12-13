@@ -103,15 +103,23 @@ impl Layout {
         let class = |name: &[u8]| {
             let member =
                 |prefix: &[u8]| name == prefix || name.strip_prefix(prefix).is_some_and(|s| s.starts_with(b"."));
-            if gnu && member(b".text.exit") {
-                (0, Some(b".text".as_slice()))
-            } else if gnu && member(b".text.startup") {
-                (1, Some(b".text".as_slice()))
-            } else if gnu && member(b".data.rel.local") {
-                (2, Some(b".data".as_slice()))
-            } else {
-                (2, family(name))
+            if gnu {
+                for (rank, prefix) in [b".text.unlikely".as_slice(), b".text.exit", b".text.startup", b".text.hot"]
+                    .into_iter()
+                    .enumerate()
+                {
+                    if member(prefix) {
+                        return (rank, Some(b".text".as_slice()));
+                    }
+                }
+                if member(b".text.cold") {
+                    return (4, Some(b".text".as_slice()));
+                }
+                if member(b".data.rel.local") || name == b".data.rel" {
+                    return (4, Some(b".data".as_slice()));
+                }
             }
+            (4, family(name))
         };
         if gnu {
             inputs.sort_by_key(|(_, s, _)| class(s.name).0);

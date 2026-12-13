@@ -138,10 +138,16 @@ fn inventory(
                 return Err(Error::Unsupported("folding requires ordinary code and data".into()));
             }
             if s.flags & 2 == 0 {
+                if s.name == b".llvm_addrsig" {
+                    if options.icf.is_none() {
+                        bald_validate_icf::check_addrsig(obj).map_err(output_error)?;
+                    }
+                    continue;
+                }
                 if debug::is_debug(s)
                     || s.name == b".note.gnu.property"
                     || bald_validate_archive::excluded_metadata(obj, idx)
-                    || options.icf.is_some() && s.name == b".llvm_addrsig"
+                    || bald_validate_bindings::is_warning(obj, idx)
                     || matches!(s.kind, 0 | 2 | 3 | 4 | 17)
                     || matches!(s.name, b".note.GNU-stack" | b".comment") && s.kind == 1
                 {

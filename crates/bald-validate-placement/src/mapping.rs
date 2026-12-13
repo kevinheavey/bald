@@ -276,7 +276,7 @@ fn check_contents(
             b".init" | b".fini" | b".iplt" if !pie => 5,
             b".rela.iplt" if !pie => 4,
             b".igot" if !pie => 6,
-            b".gcc_except_table" | b".note.ABI-tag" if !pie => 4,
+            b".gcc_except_table" | b".note.ABI-tag" | b"rodata.cst32" if !pie => 4,
             b".rodata" | b".eh_frame" | b".note.gnu.property" | b".note.gnu.build-id" => 4,
             b".gnu.version" | b".gnu.version_d" | b".hash" | b".gnu.hash" | b".dynsym" | b".dynstr" | b".rela.dyn"
             | b".relr.dyn" | b".interp"

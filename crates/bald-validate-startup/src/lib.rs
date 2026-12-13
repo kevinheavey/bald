@@ -165,10 +165,10 @@ pub fn locate(objects: &[Elf<'_>], image: &Elf<'_>, discarded: &BTreeSet<Id>) ->
     Ok(placements)
 }
 
-/// Script-defined bounds for the default x86-64 startup arrays. Their
+/// Script-defined bounds for the default x86-64 startup sequence. Their
 /// names are exact, so similarly named user symbols still bind normally.
 pub fn is_boundary(name: &[u8]) -> bool {
-    boundary(name).is_some() || ifunc::boundary(name)
+    boundary(name).is_some() || ifunc::boundary(name) || name == b"__ehdr_start"
 }
 
 fn boundary(name: &[u8]) -> Option<(usize, bool)> {
@@ -227,7 +227,25 @@ fn bound(
     Ok(Bound { value, section: usize::from(elf::SHN_ABS), alternate: driver.is_none().then_some(last) })
 }
 
-/// Resolve requested symbols from the already checked array placements.
+// __ehdr_start addresses the mapped ELF header. Its section index is
+// the first allocated section, which may begin well after the header.
+fn header(image: &Elf<'_>) -> Result<Bound, ReadError> {
+    let load = image
+        .segments
+        .iter()
+        .find(|p| p.kind == elf::PT_LOAD && p.offset == 0 && p.filesz >= 64)
+        .ok_or("missing ELF header mapping")?;
+    let (section, _) = image
+        .sections
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| s.flags & 2 != 0 && s.size != 0)
+        .min_by_key(|(_, s)| s.addr)
+        .ok_or("missing ELF header anchor")?;
+    Ok(Bound { section, value: load.vaddr, alternate: None })
+}
+
+/// Resolve requested symbols from already checked mappings and placements.
 /// Never use the output symbol table to choose a relocation target.
 pub fn boundaries<'a>(
     objects: &[Elf<'a>],
@@ -250,6 +268,7 @@ pub fn boundaries<'a>(
         if let std::collections::btree_map::Entry::Vacant(entry) = expected.entry(symbol.name) {
             entry.insert(match boundary(symbol.name) {
                 Some((phase, end)) => bound(image, driver, phase, end)?,
+                None if symbol.name == b"__ehdr_start" => header(image)?,
                 None => ifunc::bound(image, symbol.name)?,
             });
         }

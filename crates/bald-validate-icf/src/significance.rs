@@ -44,12 +44,14 @@ fn index(bytes: &mut &[u8]) -> Result<usize, Error> {
     Err(Unsupported("malformed .llvm_addrsig ULEB128 index".into()))
 }
 
-fn significant(obj: &Elf<'_>) -> Result<BTreeSet<usize>, Error> {
-    let mut tables = obj.sections.iter().filter(|s| s.name == NAME || s.kind == ADDRSIG);
-    let Some(table) = tables.next() else {
+pub(super) fn significant(obj: &Elf<'_>) -> Result<BTreeSet<usize>, Error> {
+    let mut tables = obj.sections.iter().enumerate().filter(|(_, s)| s.name == NAME || s.kind == ADDRSIG);
+    let Some((idx, table)) = tables.next() else {
         return Ok(obj.symbols.iter().enumerate().skip(1).filter_map(|(i, s)| (s.kind != 4).then_some(i)).collect());
     };
     if tables.next().is_some()
+        || obj.symbols.iter().any(|s| s.section == idx)
+        || obj.relas.iter().any(|r| r.section == idx)
         || table.name != NAME
         || table.kind != ADDRSIG
         || table.flags != 0x8000_0000

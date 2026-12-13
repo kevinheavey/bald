@@ -1,4 +1,4 @@
-//! Translation checks for the compiler's x86-64 zR and zPLR unwind records.
+//! Translation checks for the compiler's x86-64 zR, zRS and zPLR unwind records.
 //! Compare instructions as bytes. We check that the linker preserved the
 //! compiler's rules. The correctness of the rules themselves is out of scope.
 #![forbid(unsafe_code)]
@@ -83,8 +83,11 @@ fn records(bytes: &[u8], require_terminator: bool, address: Option<u64>) -> Resu
             // x86-64 DWARF v1, code/data alignments 1/-8, RIP = 16,
             // PC-relative sdata4 PCs. zPLR also names a personality and
             // the encoding of the language-specific data pointer.
-            let (instructions, handler) = if let Some(cfi) = body[4..].strip_prefix(b"\x01zR\0\x01\x78\x10\x01\x1b") {
-                (cfi, None)
+            // S marks a signal trampoline. Preserve it in the comparison.
+            let (instructions, handler) = if body[4..].starts_with(b"\x01zR\0\x01\x78\x10\x01\x1b")
+                || body[4..].starts_with(b"\x01zRS\0\x01\x78\x10\x01\x1b")
+            {
+                (&body[4..], None)
             } else if body[4..].starts_with(b"\x01zPLR\0\x01\x78\x10\x07") && body.len() >= 21 {
                 let indirect = match (body[14], body[19], body[20]) {
                     (3, 3, 0x1b) => false,
@@ -162,7 +165,7 @@ fn sources<'a>(obj: &Elf<'a>) -> Result<Vec<Source<'a>>, &'static str> {
         relas.get(&(at as u64)).copied().filter(|r| r.kind == kind).ok_or("missing or incompatible frame relocation")
     };
     let mut result = Vec::new();
-    for Record { offset, cie, frame, .. } in records(s.data, false, None)? {
+    for Record { offset, cie, mut frame, .. } in records(s.data, false, None)? {
         let r = relocation(offset + 8, 2)?;
         let sym = obj.symbols.get(r.symbol).ok_or("missing symbol")?;
         let code = obj.sections.get(sym.section).ok_or("missing code section")?;
@@ -174,11 +177,12 @@ fn sources<'a>(obj: &Elf<'a>) -> Result<Vec<Source<'a>>, &'static str> {
         {
             return Err("expected a nonempty range within a local executable section");
         }
-        let refs = if let Some(h) = frame.handlers {
+        let refs = if let Some(h) = &mut frame.handlers {
             let kind = if h.indirect { 2 } else { 10 };
             let personality = relocation(cie + 19, kind)?;
             let table = relocation(offset + 17, kind)?;
             let index = except::references(obj, personality, table, h.indirect, frame.range)?;
+            h.lsda = u64::try_from(table.addend).map_err(|_| "negative LSDA offset")?;
             Some((personality.symbol, table.symbol, index))
         } else {
             None
@@ -216,7 +220,9 @@ fn inputs<'a>(
                 let pc = start.checked_add(delta).ok_or_else(|| bad("address overflow"))?;
                 if let (Some((personality, _, index)), Some(h)) = (refs, &mut frame.handlers) {
                     h.personality = symbol(file, personality)?;
-                    h.lsda = address(file, index).ok_or_else(|| Contradiction("missing live LSDA".into()))?;
+                    h.lsda = address(file, index)
+                        .and_then(|base| base.checked_add(h.lsda))
+                        .ok_or_else(|| Contradiction("missing or overflowing live LSDA".into()))?;
                 }
                 if expected.insert(pc, frame).is_some() {
                     return Err(bad("duplicate PC"));
