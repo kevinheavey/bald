@@ -218,6 +218,75 @@ fn dynamic_types(image: &Path, wide: bool) -> Vec<(u64, u64)> {
 }
 
 #[test]
+fn aarch64_relr_includes_the_got_slot_for_a_symbol_plus_an_addend() {
+    use bald_test_support_host_tools::elf_image::Image;
+
+    let dir = &scratch_dir();
+    assemble(
+        dir,
+        "aarch64-linux-gnu",
+        "addend",
+        ".data\n.balign 8\nx: .quad x, x, x\n.text\n.globl read\nread:\n\
+         adrp x0, :got:x+8\nldr x0, [x0,:got_lo12:x+8]\nret\n",
+    );
+    for pack in ["pack-relative-relocs", "nopack-relative-relocs"] {
+        linked(
+            dir,
+            "ld.bfd",
+            &["-m", "aarch64linux", "-shared", "--no-relax", "-z", pack, "addend.o", "-o", "addend.so"],
+        );
+        let path = dir.join("addend.so");
+        let image = Image::read(&path);
+        let x = image.symbol("x");
+        let got = image.expect(".got");
+        let slot = got.addr + 8;
+        let mut records = dynamic_types(&path, true);
+        records.sort_unstable();
+        let mut expected = [slot, x, x + 8, x + 16];
+        expected.sort_unstable();
+        assert_eq!(records, expected.map(|site| (site, 1027)), "{pack}");
+        if pack == "pack-relative-relocs" {
+            assert!(has_relr(&path));
+            assert!(relocations(&path).iter().all(|(section, _)| section == ".relr.dyn"));
+            let value = u64::from_le_bytes(image.contents(got)[8..16].try_into().unwrap());
+            assert_eq!(value, x + 8);
+        } else {
+            assert!(!has_relr(&path));
+            let record = image.records(".rela.dyn").into_iter().find(|r| r.offset == slot).unwrap();
+            assert_eq!(record.addend, x + 8);
+        }
+    }
+}
+
+#[test]
+fn ppc64_relr_applies_only_to_whole_words() {
+    let dir = &scratch_dir();
+    // GNU ADDR32 stays in RELA. A whole-word operation at its address
+    // would also touch the adjacent constant, even with packing disabled.
+    for (triple, emulation, sentinel) in
+        [("powerpc64le-linux-gnu", "elf64lppc", "bebafeca"), ("powerpc64-linux-gnu", "elf64ppc", "cafebabe")]
+    {
+        assemble(dir, triple, "mixed", ".data\n.balign 8\nx: .long x\n.long 0xcafebabe\n.quad x\n.quad x\n.quad x\n");
+        for pack in ["pack-relative-relocs", "nopack-relative-relocs"] {
+            linked(
+                dir,
+                "ld.bfd",
+                &["-m", emulation, "-shared", "--no-apply-dynamic-relocs", "-z", pack, "mixed.o", "-o", "mixed.so"],
+            );
+            let image = dir.join("mixed.so");
+            let mut entries = dynamic_types(&image, true);
+            entries.sort_unstable();
+            let base = entries[0].0;
+            assert_eq!(entries, [(base, 1), (base + 8, 22), (base + 16, 22), (base + 24, 22)], "{triple} {pack}");
+            let count = relocations(&image).iter().filter(|(section, _)| section == ".relr.dyn").count();
+            assert_eq!(count, if pack == "pack-relative-relocs" { 3 } else { 0 });
+            let data = readelf(&["-x", ".data"], &image);
+            assert!(data.contains(&format!("00000000 {sentinel}")), "{triple} {pack}: {data}");
+        }
+    }
+}
+
+#[test]
 fn gnu_mode_misaligned_dynamic_words_use_unaligned_relocation_types() {
     let dir = &scratch_dir();
     let source = ".text\n.globl gf\ngf: nop\n.data\n.p2align 3\nx: .zero 8\n.byte 0\nWORD x\nWORD gf\n";

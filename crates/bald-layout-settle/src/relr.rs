@@ -60,3 +60,43 @@ fn empty_or_removed_table_cannot_reuse_words() {
     kani::cover!(active, "active but empty");
     kani::cover!(!active, "section removed");
 }
+
+// A selected current word stands for any observation of the opaque payload.
+// The one transition must preserve the reservation invariant regardless of
+// how many earlier attempts ran or why the other tables declined.
+#[cfg(kani)]
+#[kani::proof]
+fn arbitrary_relr_pass_forwards_only_the_fitting_current_table() {
+    let (prior, available, count, observed): (u64, u64, usize, u64) = kani::any();
+    // Vec<u64> allocation size is at most isize::MAX.
+    kani::assume(count <= isize::MAX as usize / 8);
+    let (active, other_fit, elf32): (bool, bool, bool) = kani::any();
+    let width = if elf32 { 4 } else { 8 };
+    let payload = (count, observed);
+    let mut hints = SizeHints::NONE;
+    assert!(hints.relr == 0);
+    hints.relr = prior;
+    let pass = hints.settle_relr(active.then_some((available, payload)), width, other_fit, |p| p.0);
+    let need = count as u128 * u128::from(width);
+    let reserve = if active { u128::from(available).max(need) } else { u128::from(prior) };
+    assert!(u128::from(hints.relr) == reserve);
+    if active && available.is_multiple_of(width) {
+        assert!(hints.relr.is_multiple_of(width));
+    }
+    if available >= prior || !active {
+        assert!(hints.relr >= prior);
+    }
+    let ready = other_fit && (!active || count as u64 <= available / width);
+    assert!(matches!(pass, RelrPass::Ready(_)) == ready);
+    if let RelrPass::Ready(current) = pass {
+        assert!(current == active.then_some(payload));
+        if let Some((n, _)) = current {
+            assert!(n as u128 * u128::from(width) <= u128::from(available));
+        }
+    }
+    kani::cover!(active && ready && count > 65535 && elf32 && available > need as u64, "large table with padding");
+    kani::cover!(active && ready && !elf32 && count == isize::MAX as usize / 8, "maximum vector length");
+    kani::cover!(active && !ready && other_fit && available.checked_add(1) == Some(need as u64), "one byte short");
+    kani::cover!(active && !other_fit && available > need as u64, "spare capacity on retry");
+    kani::cover!(!active && ready && prior > 0, "reservation survives removal without words");
+}

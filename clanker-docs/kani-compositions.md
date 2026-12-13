@@ -3,10 +3,14 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current catalog covers 62 harnesses with 231 goals. Native
+goals. The current catalog covers 75 harnesses with 301 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
+
+[RELR loader equivalence across edits](relr-proof.md) connects X01–X09
+and X63–X75 to a Lean proof for arbitrary finite histories. It describes
+which steps are proved on Rust and which assumptions remain.
 
 ### Encoding and writing
 
@@ -494,12 +498,13 @@ does not unwind the entire linker over an unbounded input.
 ## Production fault replay
 
 The [composition catalog](../scripts/kani-compositions.tsv) assigns
-one production edit to each of the 62 harnesses. X01 through X21
+one production edit to each of the 75 harnesses. X01 through X21
 require 65 explicit witnesses, including two new GC cases. X22 through
 X24 require seven, X25 through X27 ten and X28 through X36 thirty.
 X37 and X38 require seven more witnesses and X39 through X41 twelve.
 X42 through X44 add seventeen and X45 through X47 thirteen.
 X48 through X52 add 26 and X53 through X62 add 44.
+X63 through X75 add 70.
 
 The sort equivalence proof now feeds two even addresses to the production
 ELF64 encoder and checks the reordered sites, first word and encoded

@@ -43,15 +43,28 @@ impl SizeHints {
 
 // A retry carries only the reservation. Even an unchanged word count
 // says nothing about which addresses the next layout will relocate.
-enum RelrPass {
+enum RelrPass<T> {
     Retry,
-    Ready(Option<Vec<u64>>),
+    Ready(Option<T>),
 }
 
 impl SizeHints {
-    fn relr_pass(&mut self, table: Option<(u64, Vec<u64>)>, word: u64, other_sizes_fit: bool) -> RelrPass {
+    fn relr_pass(&mut self, table: Option<(u64, Vec<u64>)>, word: u64, other_sizes_fit: bool) -> RelrPass<Vec<u64>> {
+        self.settle_relr(table, word, other_sizes_fit, Vec::len)
+    }
+
+    // The decision observes only this pass's length. Its contents must move
+    // unchanged to the writer, or be discarded in their entirety on retry.
+    fn settle_relr<T>(
+        &mut self,
+        table: Option<(u64, T)>,
+        word: u64,
+        other_sizes_fit: bool,
+        len: impl FnOnce(&T) -> usize,
+    ) -> RelrPass<T> {
         let words = if let Some((available, words)) = table {
-            let needed = words.len() as u64 * word;
+            let count = len(&words);
+            let needed = count as u64 * word;
             self.relr = available.max(needed);
             if needed > available {
                 return RelrPass::Retry;

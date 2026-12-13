@@ -79,47 +79,89 @@ pub fn encode_auth(addrs: &mut [u64]) -> Vec<u64> {
     out
 }
 
+// One window of not-yet-emitted loader slots. At the address limit the
+// exclusive end saturates to an odd sentinel, beyond every legal site.
+#[derive(Clone, Copy)]
+struct Window<const WORD: u64> {
+    cursor: u64,
+    end: u64,
+    bitmap: u64,
+}
+
+// One step over the literal's equal run, at any input position.
 #[inline(always)]
-fn encode_words<const WORD: u64>(addrs: &mut [u64]) -> Vec<u64> {
-    let bits = WORD * 8 - 1;
-    addrs.sort_unstable();
-    let mut out: Vec<u64> = Vec::new();
-    let mut i = 0usize;
-    while i < addrs.len() {
+fn after_duplicate(base: u64, candidate: Option<&u64>, at: usize) -> Option<usize> {
+    (candidate == Some(&base)).then(|| at + 1)
+}
+
+impl<const WORD: u64> Window<WORD> {
+    #[inline(always)]
+    fn new(cursor: u64) -> Self {
+        let bits = WORD * 8 - 1;
+        Self { cursor, end: cursor.saturating_add(bits * WORD), bitmap: 0 }
+    }
+
+    #[inline(always)]
+    fn literal(addrs: &[u64], i: usize) -> (u64, usize, Option<Self>) {
         let base = addrs[i];
         assert_eq!(base & 1, 0, "RELR address {base:#x} is odd");
-        out.push(base);
-        i += 1;
-        // A repeated base would sit below the bitmap's first slot; every
-        // later repeat lands on a bit already set.
-        while addrs.get(i) == Some(&base) {
-            i += 1;
+        // Repeated literals precede the first slot. Later repeats land
+        // on a bit already set and are consumed by insert.
+        let mut next = i + 1;
+        while let Some(after) = after_duplicate(base, addrs.get(next), next) {
+            next = after;
         }
-        let Some(mut cursor) = base.checked_add(WORD) else { continue };
+        (base, next, base.checked_add(WORD).map(Self::new))
+    }
+
+    #[inline(always)]
+    fn insert(&mut self, address: u64, index: &mut usize) -> bool {
+        // A different residue starts a new run, even in this window.
+        if address >= self.end || !address.wrapping_sub(self.cursor).is_multiple_of(WORD) {
+            return false;
+        }
+        let bit = (address - self.cursor) / WORD;
+        self.bitmap |= 1u64 << bit;
+        *index += 1;
+        true
+    }
+
+    #[inline(always)]
+    fn flush(&mut self) -> Option<u64> {
+        if self.bitmap == 0 {
+            return None;
+        }
+        let entry = (self.bitmap << 1) | 1;
+        *self = Self::new(self.end);
+        Some(entry)
+    }
+}
+
+#[inline(always)]
+fn encode_words<const WORD: u64>(addrs: &mut [u64]) -> Vec<u64> {
+    addrs.sort_unstable();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < addrs.len() {
+        let (base, next, window) = Window::<WORD>::literal(addrs, i);
+        out.push(base);
+        i = next;
+        let Some(mut window) = window else { continue };
         loop {
-            let mut bitmap: u64 = 0;
-            let window_end = cursor.saturating_add(bits * WORD);
-            while i < addrs.len() && addrs[i] < window_end {
-                let a = addrs[i];
-                // A direct address may have a different word residue. It
-                // starts the next run; bitmap slots retain the base residue.
-                if !a.wrapping_sub(cursor).is_multiple_of(WORD) {
+            while let Some(&address) = addrs.get(i) {
+                if !window.insert(address, &mut i) {
                     break;
                 }
-                let bit = (a - cursor) / WORD;
-                bitmap |= 1u64 << bit;
-                i += 1;
             }
-            if bitmap != 0 {
-                out.push((bitmap << 1) | 1);
-                cursor = window_end;
-            } else {
-                break;
-            }
+            let Some(entry) = window.flush() else { break };
+            out.push(entry);
         }
     }
     out
 }
+
+#[cfg(kani)]
+mod induction;
 
 #[cfg(test)]
 fn decode_relr32(words: &[u64]) -> Vec<u64> {
@@ -250,6 +292,40 @@ mod tests {
         for shift in [0x1000u64, 0x100000, 0x8, 0x800000] {
             let mut b: Vec<u64> = base.iter().map(|x| x + shift).collect();
             assert_eq!(encode_relr(&mut b).len(), n0);
+        }
+    }
+
+    #[test]
+    fn long_mixed_runs_relocate_each_site_once_in_order_up_to_the_last_even_address() {
+        for (width, limit) in [(4u64, u64::from(u32::MAX)), (8, u64::MAX)] {
+            let last = limit - 1;
+            let mut sites: Vec<_> = (0..=65_536).flat_map(|i| [i * width, i * width]).collect();
+            // Near the ceiling a residue change ends a nonempty bitmap,
+            // and a new literal resets a cursor already beyond the limit.
+            let high = last - width * 8;
+            sites.extend([high, high + width, high + width + 2, last - width, last, last]);
+            sites.reverse();
+            let mut expected = sites.clone();
+            expected.sort_unstable();
+            expected.dedup();
+            let mut decoded = Vec::new();
+            let mut cursor = 0u128;
+            for entry in encode(&mut sites, size(width)) {
+                assert!(entry <= limit);
+                if entry & 1 == 0 {
+                    decoded.push(entry);
+                    cursor = u128::from(entry) + u128::from(width);
+                } else {
+                    assert_ne!(entry, 1);
+                    for bit in 1..width * 8 {
+                        if entry & (1 << bit) != 0 {
+                            decoded.push(u64::try_from(cursor).unwrap());
+                        }
+                        cursor += u128::from(width);
+                    }
+                }
+            }
+            assert_eq!(decoded, expected);
         }
     }
 

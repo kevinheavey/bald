@@ -35,7 +35,9 @@ fn already_sorted<T: Ord>(places: &mut [T]) {
 
 #[kani::proof]
 #[kani::stub(<[u64]>::sort_unstable, already_sorted)]
-#[kani::unwind(3)]
+#[kani::stub(std::vec::Vec::new, empty)]
+#[kani::stub(std::vec::Vec::push, reserved_push)]
+#[kani::unwind(5)]
 fn adjacent_bitmaps_use_consecutive_63_word_windows() {
     let (first, second): (u8, u8) = kani::any();
     kani::assume(first < 63 && second < 63);
@@ -52,7 +54,9 @@ fn adjacent_bitmaps_use_consecutive_63_word_windows() {
 // 31 words, including clear slots after its final set bit.
 #[kani::proof]
 #[kani::stub(<[u64]>::sort_unstable, already_sorted)]
-#[kani::unwind(3)]
+#[kani::stub(std::vec::Vec::new, empty)]
+#[kani::stub(std::vec::Vec::push, reserved_push)]
+#[kani::unwind(5)]
 fn elf32_loader_recovers_exactly_three_sites() {
     let (a, b, c): (u32, u32, u32) = kani::any();
     kani::assume(a < b && b < c && (a | b | c) & 3 == 0);

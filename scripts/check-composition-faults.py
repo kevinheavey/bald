@@ -43,7 +43,7 @@ CLOSURE = "assert_eq!(bits(&live), expected);"
 
 CASES = (
     Case("bald-output-dyn-relocs", "emitted_sites_and_short_sections", "tests/relr.rs", (
-        Fault("repeat_n(&1,", "repeat_n(&0,", "assert_eq!(w, 1);"),
+        Fault("if index < self.count { word(index) } else { 1 }", "if index < self.count { word(index) } else { 0 }", "assert_eq!(w, 1);"),
     )),
     Case("bald-reloc", "packing::deletion_and_script_alignment_change_the_partition", "tests/packing/check.rs", (
         Fault("pack && offset & 1 == 0 && address & address_mask == 0",
@@ -55,7 +55,7 @@ CASES = (
     )),
     Case("bald-elf-replace-relr", "history::successive_moves_and_removal", "src/history.rs", (
         Fault("record.addend.to_le_bytes()", "0_i64.to_le_bytes()", "assert!(a == b);"),
-        Fault("filter(|&place| !gone(place))", "filter(|&place| !gone(place) || place.is_multiple_of(8))",
+        Fault("(!gone(place)).then_some(place)", "(!gone(place) || place.is_multiple_of(8)).then_some(place)",
               "assert_eq!(word(272), 1 | (1 << ((expected[1].offset - expected[0].offset) / 8)));"),
     )),
     Case("bald-pauth-relr", "partition::signed_limits_preserve_the_schema_and_update_the_bitmap", "src/partition.rs", (

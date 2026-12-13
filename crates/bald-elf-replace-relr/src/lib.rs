@@ -20,7 +20,8 @@ use bald_elf_replace_spans::cursor::Area;
 use bald_elf_replace_state::State;
 use bald_elf_types::{DT_RELR, DT_RELRSZ};
 
-/// Set bits in a 63-word window whose exclusive end fits in an ELF64 address.
+/// Sites named by one word. A direct address has just slot zero.
+/// The exclusive end of the entire window fits in an ELF64 address.
 struct Bitmap {
     base: u64,
     bits: u64,
@@ -47,25 +48,35 @@ impl Iterator for Bitmap {
     }
 }
 
+/// Exclusive end of the last decoded window. None before the first
+/// direct address. A later direct address always starts its own window.
+#[derive(Default)]
+struct Cursor(Option<u64>);
+
+impl Cursor {
+    fn read(&mut self, bytes: [u8; 8]) -> Option<Bitmap> {
+        let word = u64::from_le_bytes(bytes);
+        if word & 1 != 0 {
+            return Bitmap::take(self.0.as_mut()?, word);
+        }
+        self.0 = Some(word.checked_add(8)?);
+        Some(Bitmap { base: word, bits: 1 })
+    }
+}
+
 /// The places a table of 64-bit entries names, in its order.
 pub(crate) fn decode(table: &[u8]) -> Option<Vec<u64>> {
     let (words, rest) = table.as_chunks::<8>();
     rest.is_empty().then_some(())?;
-    let Some((first, remaining)) = words.split_first() else { return Some(Vec::new()) };
-    let first = u64::from_le_bytes(*first);
-    if first & 1 != 0 {
-        return None;
-    }
-    let mut next = first.checked_add(8)?;
+    let Some((&first, remaining)) = words.split_first() else { return Some(Vec::new()) };
+    let mut cursor = Cursor::default();
+    // The first accepted word is necessarily a direct singleton. Check
+    // it before reserving space proportional to the entire table.
+    let first = cursor.read(first)?.base;
     let mut places = Vec::with_capacity(words.len() * 8);
     places.push(first);
-    for word in remaining.iter().map(|word| u64::from_le_bytes(*word)) {
-        if word & 1 == 0 {
-            next = word.checked_add(8)?;
-            places.push(word);
-            continue;
-        }
-        for place in Bitmap::take(&mut next, word)? {
+    for &word in remaining {
+        for place in cursor.read(word)? {
             places.push(place);
         }
     }
@@ -113,6 +124,38 @@ fn offset(image: &Image<'_>, state: &State, address: u64) -> Option<u64> {
     image.elf.offset_of(address).or_else(|| [state.code, state.rodata, state.data].iter().find_map(added))
 }
 
+fn packable(record: &Rela, relative: u32) -> bool {
+    record.kind == relative && record.sym == 0 && record.offset & 1 == 0
+}
+
+// A link that packs omits the table until it has a use for it. A patch
+// cannot create the table when the first packable relocation arrives.
+fn without_table(asked: bool, new: &[Rela], relative: u32) -> Option<&[Rela]> {
+    let needs_table = asked && new.iter().any(|record| packable(record, relative));
+    (!needs_table).then_some(new)
+}
+
+fn retained(place: u64, gone: &impl Fn(u64) -> bool) -> Option<u64> {
+    (!gone(place)).then_some(place)
+}
+
+// Partition each new record once, in encounter order. Only the packed
+// path needs a mapped file location for the implicit addend.
+fn route(
+    record: &Rela,
+    relative: u32,
+    file_offset: &impl Fn(u64) -> Option<u64>,
+    packed: impl FnOnce(u64, &Rela),
+    other: impl FnOnce(Rela),
+) -> Option<()> {
+    if packable(record, relative) {
+        packed(file_offset(record.offset)?, record);
+    } else {
+        other(*record);
+    }
+    Some(())
+}
+
 /// The table without the places `gone` holds of and with those of the
 /// relative ones of `new` that can be packed, written where `state` has
 /// it; each new place's word holds its value. Returns the records of
@@ -130,13 +173,9 @@ pub fn rewrite(
     writes: &mut Writes,
 ) -> Result<(Vec<Rela>, Option<Extent>), String> {
     let Some(table) = table(image)? else {
-        // A link that packs leaves the table out while it has nothing to put
-        // there: with a relative relocation now, a full link makes one.
-        let packs = |record: &Rela| record.kind == relative && record.sym == 0 && record.offset & 1 == 0;
-        if asked && new.iter().any(packs) {
-            return Err("a relative relocation needs the packed table the full link had no use for".into());
-        }
-        return Ok((new.to_vec(), None));
+        let records = without_table(asked, new, relative)
+            .ok_or("a relative relocation needs the packed table the full link had no use for")?;
+        return Ok((records.to_vec(), None));
     };
     let (other, area) = table.rewrite(state.relr, |site| offset(image, state, site), gone, new, relative, writes)?;
     state.relr = area;
@@ -153,12 +192,20 @@ impl Table<'_> {
         relative: u32,
         writes: &mut Writes,
     ) -> Result<(Vec<Rela>, Area), String> {
-        let packs = |record: &&Rela| record.kind == relative && record.sym == 0 && record.offset & 1 == 0;
-        let mut places: Vec<u64> = self.places.into_iter().filter(|&place| !gone(place)).collect();
-        for record in new.iter().filter(packs) {
-            let at = file_offset(record.offset).ok_or("a packed relocation is outside the file")?;
-            writes.put(at, record.addend.to_le_bytes().to_vec());
-            places.push(record.offset);
+        let mut places: Vec<u64> = self.places.into_iter().filter_map(|place| retained(place, &gone)).collect();
+        let mut other = Vec::new();
+        for record in new {
+            route(
+                record,
+                relative,
+                &file_offset,
+                |at, record| {
+                    writes.put(at, record.addend.to_le_bytes().to_vec());
+                    places.push(record.offset);
+                },
+                |record| other.push(record),
+            )
+            .ok_or("a packed relocation is outside the file")?;
         }
         places.sort_unstable();
         places.dedup();
@@ -174,10 +221,12 @@ impl Table<'_> {
             writes.put(at + 8, value.to_le_bytes().to_vec());
         }
         writes.put(area.offset(), bytes);
-        Ok((new.iter().filter(|record| !packs(record)).copied().collect(), area))
+        Ok((other, area))
     }
 }
 
+#[cfg(kani)]
+mod induction;
 #[cfg(kani)]
 mod proofs;
 
@@ -196,6 +245,38 @@ mod tests {
         // A bitmap with no address before it, and a ragged table.
         assert_eq!(decode(&3u64.to_le_bytes()), None);
         assert_eq!(decode(&[0; 7]), None);
+    }
+
+    #[test]
+    fn repeated_direct_resets_and_empty_windows_keep_table_order() {
+        let mut bytes = Vec::new();
+        let mut expected = Vec::new();
+        for i in 0..2048u64 {
+            // Include unaligned, repeated and backward addresses. Each
+            // direct resets the cursor regardless of the preceding bitmap.
+            let address = (i % 31) * 34;
+            let bitmap = match i % 4 {
+                0 => u64::MAX,
+                1 => 1,
+                2 => (1 << 63) | 1,
+                _ => i.rotate_right(3) | 1,
+            };
+            for word in [address, 1, bitmap] {
+                bytes.extend_from_slice(&word.to_le_bytes());
+            }
+            expected.push(address);
+            for bit in 1..64 {
+                if bitmap & (1 << bit) != 0 {
+                    expected.push(address + 8 * (63 + bit));
+                }
+            }
+        }
+        assert_eq!(decode(&bytes), Some(expected));
+        assert!(decode(&bytes[..bytes.len() - 1]).is_none());
+        bytes.extend_from_slice(&(u64::MAX - 9).to_le_bytes());
+        assert!(decode(&bytes).is_some());
+        bytes.extend_from_slice(&1u64.to_le_bytes());
+        assert!(decode(&bytes).is_none());
     }
 
     #[test]

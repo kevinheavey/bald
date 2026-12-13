@@ -8,12 +8,10 @@ use bald_output_dyn_records::context::{RelocationInfo, RelocationLayout};
 use bald_output_dyn_relocs::write_relr;
 use bald_test_support_output_section::section;
 
-// Include one word on each side so an incorrect start or stride is observable.
-fn write(arch: Arch, words: &[u64], slots: usize) -> Option<[u8; 48]> {
-    let width = arch.word_size() as usize;
-    let len = slots * width;
-    let mut sec = section(b".relr.dyn", SHF_ALLOC, SHT_RELR, len as u64, width as u64, 0);
-    sec.offset = FileOffset::new(8);
+fn emit(arch: Arch, words: &[u64], offset: u64, len: u64, out: &mut [u8]) -> anyhow::Result<()> {
+    let width = arch.word_size();
+    let mut sec = section(b".relr.dyn", SHF_ALLOC, SHT_RELR, len, width, 0);
+    sec.offset = FileOffset::new(offset);
     let layout = RelocationLayout {
         compare_reused: false,
         cet: None,
@@ -56,8 +54,15 @@ fn write(arch: Arch, words: &[u64], slots: usize) -> Option<[u8; 48]> {
         dynsym_map: &Default::default(),
         loader: true,
     };
+    write_relr(out, layout, info, Some(words))
+}
+
+// Include one word on each side so an incorrect start or stride is observable.
+fn write(arch: Arch, words: &[u64], slots: usize) -> Option<[u8; 48]> {
+    let width = arch.word_size() as usize;
+    let len = slots * width;
     let mut out = [0xa5; 48];
-    if write_relr(&mut out, layout, info, Some(words)).is_err() {
+    if emit(arch, words, 8, len as u64, &mut out).is_err() {
         assert_eq!(out, [0xa5; 48]);
         return None;
     }
@@ -242,4 +247,48 @@ fn moving_a_site_preserves_size_but_changes_the_bitmap() {
     };
     assert_eq!(entry(&image(0x1008), 8, 1), 3);
     assert_eq!(entry(&image(0x1010), 8, 1), 5);
+}
+
+#[test]
+fn malformed_reservations_leave_the_file_untouched() {
+    for arch in [Arch::X86, Arch::X86_64] {
+        let width = arch.word_size();
+        for (offset, len) in [
+            (8, width),
+            (8, 2 * width + 1),
+            (8, 3 * width - 1),
+            (33 - 2 * width, 2 * width),
+            (u64::MAX - width, 2 * width),
+        ] {
+            let mut out = [0xa5; 32];
+            assert!(emit(arch, &[0x1000, 3], offset, len, &mut out).is_err());
+            assert_eq!(out, [0xa5; 32]);
+        }
+    }
+}
+
+#[test]
+fn every_slot_of_a_long_table_matches_the_payload_and_padding() {
+    for (arch, class) in [(Arch::X86, WordSize::Four), (Arch::X86_64, WordSize::Eight)] {
+        let width = arch.word_size();
+        let mut sites: Vec<_> = (1..=32_769).flat_map(|i| [i * 4096, i * 4096 + width]).collect();
+        let words = encode(&mut sites, class);
+        assert_eq!(words.len(), 65_538);
+        let size = width as usize;
+        let len = size * (words.len() + 65_537);
+        let mut out = vec![0xa5; len + 16];
+        emit(arch, &words, 8, len as u64, &mut out).unwrap();
+        for i in 0..len / size {
+            let expected = if i >= words.len() {
+                1
+            } else if i.is_multiple_of(2) {
+                (i as u64 / 2 + 1) * 4096
+            } else {
+                3
+            };
+            assert_eq!(entry(&out, size, i), expected);
+        }
+        assert_eq!(out[..8], [0xa5; 8]);
+        assert_eq!(out[8 + len..], [0xa5; 8]);
+    }
 }

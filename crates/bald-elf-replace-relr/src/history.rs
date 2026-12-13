@@ -163,3 +163,80 @@ fn the_last_padding_window_must_fit_even_if_it_names_nothing() {
         assert_eq!(super::decode(&encode(last)), (start < base).then_some(vec![start, last]));
     }
 }
+
+#[test]
+fn first_packable_record_after_a_long_unpacked_prefix_requires_a_table() {
+    let mut data = fixture(4);
+    data[176..224].fill(0); // PT_DYNAMIC has no packed relocation tags.
+    let image = Image::parse(&data).unwrap();
+    let mut state = State { relr: DEST, ..State::default() };
+    let mut writes = Writes::default();
+    let mut records: Vec<_> = (0..4096).map(|n| relative(A + 1, n)).collect();
+    let unchanged = rewrite(&image, &mut state, &|_| false, &records, RELATIVE, true, &mut writes).unwrap();
+    assert_eq!(unchanged, (records.clone(), None));
+    records.push(relative(A, -1));
+    let error = rewrite(&image, &mut state, &|_| false, &records, RELATIVE, true, &mut writes).unwrap_err();
+    assert_eq!(error, "a relative relocation needs the packed table the full link had no use for");
+    let disabled = rewrite(&image, &mut state, &|_| false, &records, RELATIVE, false, &mut writes).unwrap();
+    assert_eq!(disabled, (records, None));
+    assert!(writes.bytes.is_empty());
+    assert_eq!(state.relr, DEST);
+}
+
+#[test]
+fn long_rewrites_match_a_fresh_map_after_each_edit() {
+    use std::collections::BTreeMap;
+    const TABLE: u64 = 352;
+    const ROOM: u64 = 64 << 10;
+    const DATA: u64 = TABLE + ROOM;
+    const SIZE: u64 = DATA + 8192 * 8 + 2;
+    let mut data = fixture(-7).to_vec();
+    data.resize(SIZE as usize, 0);
+    let load =
+        Segment { kind: PT_LOAD, flags: PF_R | PF_W, offset: 0, vaddr: BASE, filesz: SIZE, memsz: SIZE, align: 4096 };
+    data[64..120].copy_from_slice(&load.encode());
+    let mut state = State { relr: Area::new(BASE + TABLE, TABLE, 0, ROOM).unwrap(), ..State::default() };
+    let mut expected = BTreeMap::from([(A, -7), (B, 17)]);
+    for round in 0..6u64 {
+        let gone = |site: u64| (site / 8 + round).is_multiple_of(3);
+        expected.retain(|&site, _| !gone(site));
+        let mut records = Vec::new();
+        let mut unpacked = Vec::new();
+        // Descending input, two even residues, dense bitmaps, duplicate
+        // addends and sparse replacements that overlap retained sites.
+        for i in (0..8192u64).rev() {
+            if round != 0 && (i + round) % 5 >= 2 {
+                continue;
+            }
+            let site = BASE + DATA + 8 * i + if i < 4096 { 0 } else { 2 };
+            let addend = (i + 8192 * round) as i64;
+            if i.is_multiple_of(63) {
+                records.push(relative(site, !addend));
+            }
+            records.push(relative(site, addend));
+            expected.insert(site, addend);
+            if i.is_multiple_of(17) {
+                let other = match i % 3 {
+                    0 => relative(site + 1, addend),
+                    1 => Rela { sym: 1, ..relative(site, addend) },
+                    _ => Rela { kind: bald_elf_types::R_X86_64_64, ..relative(site, addend) },
+                };
+                records.push(other);
+                unpacked.push(other);
+            }
+        }
+        let image = Image::parse(&data).unwrap();
+        let mut writes = Writes::default();
+        let (other, extent) = rewrite(&image, &mut state, &gone, &records, RELATIVE, true, &mut writes).unwrap();
+        assert_eq!(other, unpacked);
+        assert_eq!(extent, Some((BASE + TABLE, TABLE, state.relr.used())));
+        drop(image);
+        for (at, bytes) in writes.bytes {
+            data[at as usize..at as usize + bytes.len()].copy_from_slice(&bytes);
+        }
+        let image = Image::parse(&data).unwrap();
+        let actual = relatives(&image, RELATIVE);
+        let fresh: Vec<_> = expected.iter().map(|(&site, &value)| relative(site, value)).collect();
+        assert_eq!(actual, fresh);
+    }
+}

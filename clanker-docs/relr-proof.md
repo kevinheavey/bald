@@ -1,0 +1,112 @@
+# RELR loader equivalence across edits
+
+For any load bias, the model of a loader reading the last published RELR
+table produces the same word at **every address** as an independent model
+that never sees a table. The loader visits each live site once and every
+other site zero times. Counting visits matters even when the bias is zero.
+
+## What the theorem covers
+
+[Relr.History.wire_history_loader](../verification/RelrHistory.lean)
+quantifies over ELF32 and ELF64, both byte orders, arbitrary initial word
+values, and finite lists of sites, edits and records of **any length**.
+There is no bound on the number of bitmap windows, duplicate entries,
+gaps, changes of alignment residue, retries or spare words.
+
+* The physical side sorts and removes duplicates, packs a table, and
+  serializes it. Each successful edit reads the preceding bytes, drops
+  obsolete sites, adds eligible records, writes their implicit addends
+  in encounter order, and publishes another byte stream. An empty set
+  produces an empty stream. A refused attempt preserves the publication.
+* The reference side tracks a membership predicate and one value per
+  address. A surviving site stays live. A new eligible record revives its
+  address even if the edit removed that address. The last eligible addend
+  wins. The reference answers each query by looking for the last matching
+  record independently of physical write order, sorting or packing.
+* The loader interprets literal addresses and individual bitmap bits,
+  adding the bias modulo the target word size on each visit. The proof
+  establishes equality by induction on edits, using a separate induction
+  for the records within each edit. Every prefix is itself a history.
+
+[RelrCodec.lean](../verification/RelrCodec.lean) proves that a nonempty
+bitmap consumes at least one site, so input length always suffices for
+the recursion. The encoded word count never exceeds the site count.
+Given any fitting reservation, `settled` proves the padded output has
+exactly the reserved byte length, every byte is below 256, and decoding
+recovers the sites in order. It covers literal resets, runs of consecutive
+bitmaps and any number of trailing empty bitmap words.
+
+The incremental reader is stricter than the loader. For ELF64 little
+endian, `incrementalSpec` characterizes acceptance for arbitrary input
+bytes. The length must be a multiple of eight, a bitmap must follow a
+literal, and the exclusive end of every literal or bitmap must fit in
+64 bits. A literal at the last even address fails the cursor check. Even
+a padding word advances the cursor by 504 bytes. On success both readers
+agree. `checked_history_loader` applies this rule at each read and compares
+the published result to the reference over just the committed edits.
+A failed read leaves the prior image intact up to the point of fallback.
+
+## Where the Rust implementation enters
+
+Lean checks a mathematical model. Kani checks the following production
+decisions with symbolic inputs. The [catalog](../scripts/kani-compositions.tsv)
+records the assertion and minimum cover count for each mutation. X01–X09
+also exercise concrete combinations of these stages.
+
+| Proof | Rust boundary and assumptions |
+| --- | --- |
+| [X63](../crates/bald-reloc/tests/packing/check.rs) | Given a resolved base-relative site, the collector and dynamic writer agree on packed, ordinary, unaligned and typed fields across 21 architecture variants. Varies GNU and LLD modes, tags, relocation number, alignment, optional caps of 1, 2 or 4, and one deletion with representable coordinates. The oracle uses ABI numbers. Building a prefix of many deletions is outside this proof. |
+| [X64](../crates/bald-layout-placement/tests/kani/legacy.rs) | Reversing any whole-word legacy array twice restores every byte offset and preserves its residue for four- and eight-byte words. |
+| [X65–X67](../crates/bald-elf-relr/src/induction.rs) | A literal consumes its duplicate run one step at a time. Inserting a sorted site sets exactly its slot, and flushing a nonempty mask emits precisely the pending bits and advances. Varies the prior mask, observed bit and cursor, including saturation at the address limit. |
+| [X68](../crates/bald-layout-settle/src/relr.rs) | One settlement pass forwards the current table only on success and preserves a prior aligned reservation on retry. Other tables supply their fit decision. |
+| [X69–X70](../crates/bald-output-dyn-relocs/tests/kani/) | Refuse invalid, short or ragged reservations before writing. At any valid index the emitted word is the current entry or padding value one, with the correct byte range. The later target byte swap is separate. |
+| [X71–X74](../crates/bald-elf-replace-relr/src/induction.rs) | One checked cursor transition, one iteration over remaining bits, and per-record retention, routing, file mapping and fallback. X74 checks the first packable record when no table exists, given the prefix's packability. |
+| [X75](../crates/bald-reloc/tests/packing/check.rs) | Given GOT lookup, binding and resolver facts, an eligible address slot survives collection for arbitrary signed addends and representable slot addresses. A native test exercises the actual lookup. |
+
+The model assumes even, in-width seed addresses and representable new
+packed addresses. An eligible incremental record is relative, has symbol
+index zero and is even-addressed. Application words are independent, so
+overlapping fields at distinct addresses are outside the claim. The
+caller supplies removals, mapping and acceptance decisions apart from
+the checked reader. The theorem stops before applying residual RELA
+records. It does not establish convergence of the entire layout loop,
+correctness of symbol resolution, a refinement of all Rust control flow
+to Lean, or correctness of the operating system loader.
+
+## Executable checks
+
+[RelrCheck.lean](../verification/RelrCheck.lean) rejects unexpected axioms
+in the theorem dependencies. [The Rust generator](../verification/relr_cases.rs)
+runs the real encoder on 1,744 inputs and serializes the result by shifts.
+Lean checks exact bytes and recovered sites in both byte orders. Cases
+include all triples from a boundary set and every bitmap slot. This is
+a finite comparison between implementations.
+
+[The x86-64 Linux history](../crates/bald/tests/incremental_relinks/relr_history.rs)
+builds 13 states, each packed and unpacked, both incrementally and from
+scratch. The 52 images include 23 successful replacements and one mandatory
+fallback when packing is first needed without a table. It checks the dynamic
+tags, relocation multiplicities and values of 2,063 words per image at
+three simulated biases. With the system interpreter installed it also
+executes each image and checks the pointers reported by the running program.
+
+[Architecture regressions](../crates/bald/tests/elf_dynamic_links/packed_dynamic_relocations.rs)
+check that GNU PowerPC64 keeps narrow typed fields out of RELR in both
+byte orders, that clearing a four-byte field preserves its neighbor, and
+that the AArch64 GOT slot for `x + 8` receives the same relocation and
+addend with packing enabled or disabled.
+
+## Reproduction
+
+Use Lean 4.12.0 with its bundled standard library, Rust and Kani 0.68.0.
+The [Kani workflow](../.github/workflows/kani.yml) pins the Lean archive
+by checksum. The history test requires an executable scratch filesystem
+supporting incremental replacement. In an overlay workspace on Linux,
+set `TMPDIR` to a suitable tmpfs.
+
+```sh
+scripts/check-relr-proof.sh
+python3 scripts/kani.py --parallel bald-reloc bald-layout-placement bald-elf-relr bald-layout-settle bald-output-dyn-relocs bald-elf-replace-relr
+python3 scripts/kani-mutations.py --exact X63 X64 X65 X66 X67 X68 X69 X70 X71 X72 X73 X74 X75
+cargo test -p bald --test elf_dynamic_links --test incremental_relinks -- packed_dynamic_relocations relr_history
+```
