@@ -252,6 +252,49 @@ of free space. Any unsupported native link makes the overall command fail.
 Temporary snapshots are removed on exit. For a reusable capture of just
 the final application use the preceding section.
 
+## Follow a shared Rust dependency through a rebuild
+
+Run this campaign on Linux x86-64 with the same tools and cached
+dependencies as the fresh build. It copies the workspace sources to a
+temporary directory and executes trusted build scripts, macros and tools.
+
+```sh
+python3 scripts/verify-validator-cargo-graph.py --linker "$ld" \
+    --snapshot "$snapshot" --validator "$validator" --json /tmp/graph.json
+```
+
+Allow several GiB for scratch space. Bald needs a filesystem that permits
+in-place edits. If the default temporary directory uses OverlayFS, add
+`--output-dir /dev/shm` on a host with executable tmpfs and enough space.
+Only the temporary incremental outputs move there.
+
+The first build requests `bald-validate`, `link_snapshot`, `bald-bench`
+and `bald-elf-equiv` together. Every native link, including both
+`serde_derive` and `bytemuck_derive`, needs a verified capture and
+independently pinned negative controls. The harness checks Cargo's
+freshness flags against the observed links and published file digests.
+
+| Stage | Required Cargo rebuild |
+| --- | --- |
+| Cold | All native artifacts |
+| No change | None |
+| Change an address diagnostic in the CLI | Only `bald-validate` |
+| Change a digest diagnostic in `bald-validate-capture` | Four Rust libraries, then `bald-validate` and `link_snapshot` |
+| Restart without changes | None |
+
+The report separates Cargo's full links from Bald's incremental histories.
+The latter reuse the captured object and archive bytes under stable names
+and check the complete lookup sequence. Each consumer must report the
+current diagnostic when run. A full fallback clears the prior placement
+evidence. A null link must leave the image unchanged. The harness tests
+each changed image against its predecessor and separately pairs each
+new Cargo executable with the old shared archive. These deliberately
+mismatched captures are checked offline and never executed.
+
+The Rust compiler and Cargo remain trusted. This checks the native links
+and their observed inputs. It does not prove code generation, macro
+expansion or the correctness of the build scheduler.
+
 ## Exercise incremental final links from a Cargo capture
 
 Start from your own local `bald-lto-build` or `bald` capture above. Keep the

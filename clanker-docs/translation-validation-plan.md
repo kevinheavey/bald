@@ -505,6 +505,24 @@ exchange of two valid offsets. A separate capture of `serde_derive` 1.0.229
 passed 50,038 relocation fields, 7,961 unwind records and 2,557 dynamic
 fields. All three stale-object controls failed as expected on that library.
 
+The [joint Cargo build](../scripts/verify-validator-cargo-graph.py)
+checked three binaries, the snapshot example, 16 build scripts and both
+derive libraries in one build. Cargo invoked no linker on the unchanged
+build or restart. A CLI-only edit caused one link. The shared capture
+library edit rebuilt four archives and caused exactly two links. Both
+consumers used the same new archive digest. All **25 Cargo links** passed.
+
+Separate histories checked **nine incremental publications** from those
+inputs. The CLI-only edit used replacement. For the shared edit,
+`link_snapshot` used replacement and `bald-validate` fell back to a full
+link after the changed archives reached the linker's size threshold.
+Both subsequent null links preserved the current image. The checker
+rejected 52 individual object mutations, six stale images and two stale
+archives. Replacing just the shared archive in either current Cargo link
+produced a missing 21-byte constant. The [pool regression](../crates/bald-validate-merge/tests/pool.rs)
+covers a separate issue observed in these builds, where one zero
+constant satisfies several alignments before a second copy is required.
+
 An earlier executable-only campaign first passed 22 of 23 links.
 An anonymous eight-byte zero in `bald-args-spelling` looked like padding.
 The [pool check](../crates/bald-validate-pool/src/lib.rs) now verifies
@@ -801,9 +819,9 @@ rejection behavior.
 1. **Self-link.** Repeat the large structural histories on a dedicated
    runner. Measure retained memory and per-stage costs before setting
    budgets for scheduled checks.
-2. **Build coverage.** Repeat the native link inventory on a build with
-   several different proc macros. Extend the application recovery controls
-   to larger dependency graphs and measure costs on dedicated runners.
+2. **Build coverage.** Edit a procedural macro itself and follow a change
+   in expanded code into its downstream links. Exercise interruption and
+   recovery during the two-consumer rebuild.
 3. **Application evidence.** Replay captured project links with their
    original flags and report blockers, validation costs and mutations
    separately from any benchmark times. Keep all seven application

@@ -17,7 +17,7 @@ from static_elf_verification import require
 capture = load_script("capture-validator-cargo.py")
 
 
-def build(work, args):
+def setup(work, args):
     driver = work / "ld.bfd"
     driver.symlink_to(args.linker.resolve(strict=True))
     shim = work / "shim"
@@ -33,18 +33,27 @@ exec "$SNAPSHOT" run "$dir/image" "$REAL" "$@" > "$dir/pin"
              "-Clink-arg=-Wl,--no-incremental,--no-fork", "-Clink-arg=-fno-use-linker-plugin",
              "-Clink-arg=-fuse-ld=bfd"]
     env = {k: v for k, v in os.environ.items() if not k.startswith(("BALD_", "CARGO_PROFILE_"))}
-    links = work / "links"
-    links.mkdir()
     env.update(CARGO_INCREMENTAL="0", CARGO_PROFILE_DEV_DEBUG="0", CARGO_TARGET_DIR=str(work / "target"),
-               CARGO_ENCODED_RUSTFLAGS="\x1f".join(flags), REAL=str(driver), LINKS=str(links),
+               CARGO_ENCODED_RUSTFLAGS="\x1f".join(flags), REAL=str(driver),
                SNAPSHOT=str(args.snapshot.resolve(strict=True)))
-    command = ["cargo", "build", "--locked", "--offline", "--message-format=json-render-diagnostics",
-               "-p", args.package, "--bin", args.package]
-    records = subprocess.check_output(command, env=env, cwd=capture.ROOT, text=True, timeout=3600)
-    return driver, links, list(map(json.loads, records.splitlines()))
+    return driver, env
 
 
-def artifacts(records, *, require_macro=False):
+def compile_targets(root, links, env, targets):
+    links.mkdir()
+    command = ["cargo", "build", "--locked", "--offline", "--message-format=json-render-diagnostics", *targets]
+    records = subprocess.check_output(command, env=dict(env, LINKS=str(links)), cwd=root, text=True, timeout=3600)
+    return list(map(json.loads, records.splitlines()))
+
+
+def build(work, args):
+    driver, env = setup(work, args)
+    links = work / "links"
+    records = compile_targets(capture.ROOT, links, env, ["-p", args.package, "--bin", args.package])
+    return driver, links, records
+
+
+def native_artifacts(records, previous=None):
     programs = {}
     for row in records:
         if row["reason"] != "compiler-artifact":
@@ -53,13 +62,27 @@ def artifacts(records, *, require_macro=False):
         if kind in ("lib", "rlib"):
             continue
         file, = map(Path, row["filenames"])
-        require(not row["fresh"], f"cached native artifact {file}")
-        require(kind in ("bin", "custom-build", "proc-macro") and file not in programs,
+        require(previous is not None or not row["fresh"], f"cached native artifact {file}")
+        require(kind in ("bin", "custom-build", "proc-macro", "example") and file not in programs,
                 f"unexpected artifact {row}")
         digest = sha256_file(file)
-        if kind == "bin":
+        if kind in ("bin", "example"):
             require(digest == sha256_file(Path(row["executable"])), "published executable changed")
-        programs[file] = dict(package=row["package_id"], kind=kind, sha256=digest)
+        programs[file] = dict(package=row["package_id"], kind=kind, sha256=digest,
+                              target=row["target"]["name"], fresh=row["fresh"])
+    if previous is not None:
+        require(programs.keys() == previous.keys(), "native artifact set changed")
+        for file, artifact in programs.items():
+            old = previous[file]
+            require(all(artifact[k] == old[k] for k in ("package", "kind", "target")), f"changed identity {file}")
+            if artifact["fresh"]:
+                require(artifact["sha256"] == old["sha256"], f"cached artifact changed {file}")
+    return programs
+
+
+def artifacts(records, *, require_macro=False):
+    programs = native_artifacts(records)
+    require(not any(r["kind"] == "example" for r in programs.values()), "unexpected example")
     require(sum(r["kind"] == "bin" for r in programs.values()) == 1
             and any(r["kind"] == "custom-build" for r in programs.values()),
             "expected one application and at least one build script")
@@ -72,17 +95,22 @@ def artifact_key(programs, output, package):
     if output in programs:
         return output
     # Cargo publishes the binary under its package name, while rustc
-    # links the crate name in the per-unit output directory. Only allow
-    # this translation for the one requested application. check() still
-    # compares the captured image digest with the published artifact.
+    # links the crate name in the per-unit output directory. The graph
+    # campaign also publishes one named example in debug/examples.
+    # check() still compares every image digest with the published file.
     for file, artifact in programs.items():
-        if artifact["kind"] == "bin" and file.name == package:
-            root = file.parent / "build" / package
-            if output.is_relative_to(root):
-                parts = output.relative_to(root).parts
-                if (len(parts) == 3 and parts[0] not in (".", "..")
-                        and parts[1:] == ("out", package.replace("-", "_"))):
-                    return file
+        if artifact["kind"] == "bin" and file.name == (package or artifact["target"]):
+            root = file.parent / "build" / file.name
+        elif (package is None and artifact["kind"] == "example"
+              and file.parts[-2:] == ("examples", "link_snapshot")):
+            root = file.parent.parent / "build" / "bald-validate-capture"
+        else:
+            continue
+        if output.is_relative_to(root):
+            parts = output.relative_to(root).parts
+            if (len(parts) == 3 and parts[0] not in (".", "..")
+                    and parts[1:] == ("out", file.name.replace("-", "_"))):
+                return file
     raise ValueError(f"duplicate or unexpected native link {output}")
 
 
@@ -115,6 +143,7 @@ def proc_macro_controls(args, pin):
 
 
 def check(links, driver, programs, report, args):
+    captures = {}
     for directory in sorted(links.iterdir()):
         args.destination = directory / "image"
         pin = (directory / "pin").read_text().strip()
@@ -126,7 +155,9 @@ def check(links, driver, programs, report, args):
         argv = manifest["record"]["argv"]
         require(argv.count("-o") == 1, "missing or duplicate output argument")
         output = Path(argv[argv.index("-o") + 1])
-        expected = programs.pop(artifact_key(programs, output, args.package))
+        file = artifact_key(programs, output, args.package)
+        expected = programs.pop(file)
+        captures[file] = (args.destination, pin)
         require(expected["sha256"] == manifest["output_sha256"], f"artifact mismatch {output}")
         row = capture.survey.replay(expected["package"], args.destination, pin, args)
         row.update(expected)
@@ -136,6 +167,7 @@ def check(links, driver, programs, report, args):
             controls = proc_macro_controls if row["kind"] == "proc-macro" else capture.rust_main_controls
             row["controls"] = controls(args, pin)
     require(not programs, f"missing native links {list(programs)}")
+    return captures
 
 
 def main():

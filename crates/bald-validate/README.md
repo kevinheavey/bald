@@ -460,6 +460,15 @@ This validates the link. Rust metadata semantics, the macro's behavior
 and compiler code generation remain trusted. Arbitrary version scripts
 and unrelated shared libraries fall outside this profile.
 
+### Shared dependencies in Cargo builds
+
+The [multi-application campaign](../../scripts/validator-corpus.md#follow-a-shared-rust-dependency-through-a-rebuild)
+checks every native link in one build using both derive libraries. It
+tracks a private CLI edit and a shared archive edit across two executables.
+Each incremental link uses the Cargo capture's original codegen units.
+Independent replays check both the full and incremental images. The
+campaign also verifies that unrelated native artifacts keep their digests.
+
 ### Hosted GNU replacements
 
 The [replacement checks](../bald-validate-replacement/src/lib.rs) cover
