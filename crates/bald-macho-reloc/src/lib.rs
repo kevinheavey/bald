@@ -1,3 +1,5 @@
+pub mod arm;
+
 use anyhow::{Context, Result, bail};
 use rustc_hash::FxHashMap;
 
