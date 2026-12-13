@@ -186,8 +186,9 @@ pub fn handle(
         }
         "threads" => {
             let text = value.unwrap_or("");
-            match bald_args_spelling::numbers::llvm_unsigned(text, 0).and_then(|n| usize::try_from(n).ok()) {
-                Some(n) if n > 0 => state.common.threads = bald_args_threads::Threads::count(n),
+            // lld-link reads the count into a 32-bit unsigned.
+            match bald_args_spelling::numbers::llvm_unsigned(text, 0).and_then(|n| u32::try_from(n).ok()) {
+                Some(n) if n > 0 => state.common.threads = bald_args_threads::Threads::count(n as usize),
                 _ => bail!("/threads: expected a positive integer, but got '{text}'"),
             }
         }
