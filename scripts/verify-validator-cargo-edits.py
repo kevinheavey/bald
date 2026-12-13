@@ -1,0 +1,362 @@
+#!/usr/bin/env python3
+"""Replay a trusted Cargo capture, then test incremental Rust final links.
+
+The edit profile regenerates the application's code as one object and keeps
+the captured runtime, compiler support objects, libraries and argument order.
+After the cold link each snapshot can share unchanged predecessor blobs.
+Use only your own capture-validator-cargo.py output with a trusted driver,
+compiler, SDK and work directory. This script builds and executes programs.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+import tomllib
+
+from script_support import load_script, save_json, sha256_file
+from static_elf_verification import require
+
+survey = load_script("validator-corpus.py")
+ROOT = Path(__file__).resolve().parents[1]
+STAGES = ("original", "cold", "noop", "leaf", "dependency", "restart")
+EDITS = {
+    "bald": ("bald-args-gnu-defaults", "lib.rs", "Binutils compatible) 2.44", "Binutils compatible) 2.45"),
+    "bald-lto-build": ("bald-lto-build-lib", "options.rs", "unknown option {name}", "invalid option {name}"),
+}
+
+
+def members(path):
+    names = subprocess.check_output(["ar", "t", path], text=True, timeout=30).splitlines()
+    objects = [name for name in names if name.endswith(".o")]
+    require(objects and len(set(objects)) == len(objects), f"ambiguous native members: {path}")
+    return {name: hashlib.sha256(subprocess.check_output(["ar", "p", path, name], timeout=30)).hexdigest()
+            for name in objects}
+
+
+def cargo_identity(dep, libs, env, bootstrap_macros):
+    # Recover the Rust crate disambiguator using just this small dependency
+    # graph. Before trusting the spelling we compare the actual code members.
+    with tempfile.TemporaryDirectory() as tmp:
+        target = Path(tmp)
+        env = dict(env, CARGO_TARGET_DIR=tmp, CARGO_PROFILE_DEV_DEBUG="0", CARGO_INCREMENTAL="0")
+        flags = ["--offline", "--locked", "--lib", "--color", "never", "--package"]
+        if bootstrap_macros:
+            # This host tool is absent from the final native link.
+            subprocess.run(["cargo", "build", "--quiet", *flags, "bytemuck_derive"], cwd=ROOT, env=env,
+                           timeout=300, check=True)
+            macro, = target.rglob("libbytemuck_derive-*.so")
+            shutil.copy2(macro, libs / macro.name)
+        log = subprocess.check_output(["cargo", "rustc", "-vv", *flags, dep], cwd=ROOT, env=env,
+                                      stderr=subprocess.STDOUT, text=True, timeout=300)
+        crate = dep.replace("-", "_")
+        pattern = rf" --crate-name {crate} .*? -C metadata=([0-9a-f]+) -C extra-filename=(-[0-9a-f]+) "
+        identity, = re.findall(pattern, log)
+        return identity
+
+
+def prepare(args, original):
+    work = args.work
+    dep, filename, old, new = EDITS[args.package]
+    libs = work / "libs"
+    libs.mkdir()
+    for f in original["files"]:
+        path = Path(f["path"])
+        if f["sha256"] and path.suffix == ".rlib" and "rustlib" not in path.parts:
+            (libs / path.name).symlink_to(args.capture / f["sha256"])
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("CARGO_ENCODED_RUSTFLAGS", "RUSTFLAGS") and not k.startswith("BALD_")}
+    metadata, extra = cargo_identity(dep, libs, env, args.package == "bald")
+    shutil.copyfile(ROOT / "rust-toolchain.toml", work / "rust-toolchain.toml")
+
+    def compiler(package):
+        source = Path("crates") / package
+        shutil.copytree(ROOT / source / "src", work / source / "src")
+        manifest = tomllib.loads((ROOT / source / "Cargo.toml").read_text())
+        version = manifest["package"]["version"]
+        require(version == "1.0.0" or package == dep, f"update leaf version edit for {version}")
+        cmd = ["rustc", "--crate-name", package.replace("-", "_"), "--edition=2024",
+               "-Cembed-bitcode=no", "-Cstrip=debuginfo", "-Ldependency=" + str(libs)]
+        direct = list(manifest["dependencies"])
+        if package == "bald":
+            direct.extend(["libc", "mold-mimalloc-sys"])
+        for name in direct:
+            crate = name.replace("-", "_")
+            lib, = libs.glob("lib" + crate + "-*.rlib")
+            cmd.extend(["--extern", crate + "=" + str(lib)])
+        return cmd, dict(env, CARGO_PKG_VERSION=version), source / "src"
+
+    cmd, variables, src = compiler(args.package)
+    for label, version in [("base", "1.0.0"), ("edited", "1.0.1")]:
+        subprocess.run([*cmd, "--crate-type=bin", "--emit=obj", "-o", label + ".o", src / "main.rs"],
+                       cwd=work, env=dict(variables, CARGO_PKG_VERSION=version), check=True, timeout=120)
+    require(sha256_file(work / "base.o") != sha256_file(work / "edited.o"), "leaf edit did not change code")
+
+    cmd, variables, src = compiler(dep)
+    archive = "lib" + dep.replace("-", "_") + extra + ".rlib"
+    before = members(libs / archive)
+    for label in ["base", "edited"]:
+        if label == "edited":
+            path = work / src / filename
+            source = path.read_text()
+            require(old in source, "missing dependency edit site")
+            path.write_text(source.replace(old, new))
+        subprocess.run([*cmd, "--crate-type=lib", "--emit=metadata,link", "-Cmetadata=" + metadata,
+                        "-Cextra-filename=" + extra, "--out-dir", label, src / "lib.rs"],
+                       cwd=work, env=variables, check=True, timeout=120)
+        actual = members(work / label / archive)
+        require(before.keys() == actual.keys() and (actual == before) == (label == "base"),
+                f"{label} native members disagree with edit contract")
+    (work / "driver").mkdir()
+    (work / "driver/ld.bfd").symlink_to(args.linker)
+    names = ("base.o", "edited.o", "libs/" + archive, "edited/" + archive)
+    return dict(archive=archive, artifacts={name: sha256_file(work / name) for name in names})
+
+
+def arguments(args, original, archive):
+    # Collapse only the application's numbered codegen units. Keep symbols.o
+    # and rustc's allocation shim separate. Every other lookup is compared
+    # byte-for-byte by digest after capturing the new link.
+    words = original["record"]["argv"]
+    require(Path(original["driver"]).name == "ld.bfd" and words.count("-o") == 1
+            and words.count("--no-incremental") == words.count("--no-fork") == 1,
+            "expected the capture-validator-cargo.py profile")
+    output = "ld.bfd" if args.package == "bald" else args.package
+    prefix = args.package.replace("-", "_") + "."
+    files = {f["path"]: f["sha256"] for f in original["files"] if f["sha256"]}
+    # Admit only the expected cc driver vocabulary. Reconstruct the new
+    # command from checked operands and never use the captured executable.
+    options = set(("--build-id --eh-frame-hdr -m elf_x86_64 --hash-style=gnu --as-needed "
+                   "-dynamic-linker -pie -o -Bstatic -Bdynamic -lgcc_s -lutil -lrt -lpthread "
+                   "-lm -ldl -lc -z noexecstack --gc-sections relro now --strip-debug --no-fork").split())
+    sdk = {"ld-linux-x86-64.so.2", "Scrt1.o", "crti.o", "crtbeginS.o", "crtendS.o", "crtn.o"}
+    commands = []
+    redirects = {}
+    out = words.index("-o") + 1
+    for i, word in enumerate(words):
+        path = Path(word)
+        if i == out:
+            commands.append(output)
+        elif word == "--no-incremental":
+            commands.extend(["--incremental", "--stats"])
+        elif word in files and path.name.startswith(prefix) and re.search(r"-cgu\.\d+\.rcgu\.o$", path.name):
+            if "main.o" in commands:
+                redirects[word] = None
+                continue
+            commands.append("main.o")
+            redirects[word] = args.work / "main.o"
+        elif word in files and path.name == archive:
+            commands.append(archive)
+            redirects[word] = args.work / archive
+        elif word in files and (path.suffix == ".rlib" or path.name == "symbols.o" or path.name.endswith(".rcgu.o")):
+            redirects[word] = args.capture / files[word]
+            commands.append(str(redirects[word]))
+        else:
+            require(word in options or word.startswith("-L/")
+                    or (word in files and path.is_absolute() and path.name in sdk)
+                    or (args.package == "bald" and re.fullmatch("--export-dynamic-symbol=[a-z0-9_]+", word)),
+                    f"unexpected cc argument {word!r}")
+            commands.append(word)
+    require("main.o" in commands and commands.count(archive) == 1, "missing application or dependency")
+    return output, commands, redirects
+
+
+def check_observations(original, saved, redirects, expected):
+    rows = []
+    for f in original["files"]:
+        path = redirects.get(f["path"], f["path"])
+        # A script may probe cwd before its configured search path.
+        if f["sha256"] is None and Path(path).parent == Path(original["record"]["cwd"]):
+            path = Path(saved["record"]["cwd"]) / Path(path).name
+        if path is not None:
+            rows.append(dict(path=str(path), sha256=expected.get(path, f["sha256"])))
+    require(saved["files"] == rows, "changed input, missing candidate or search order")
+    require(saved["driver_sha256"] == original["driver_sha256"], "changed linker")
+
+
+def exercise(app, name, leaf, dependency):
+    version = "1.0.1" if leaf else "1.0.0"
+    text = subprocess.check_output([app, "--version"], text=True, timeout=30)
+    require(version in text, text)
+    if name == "bald":
+        require(("2.45" if dependency else "2.44") in text, text)
+    else:
+        probe = subprocess.run([app, "--bad-option"], capture_output=True, text=True, timeout=30)
+        reason = "invalid option" if dependency else "unknown option"
+        require(probe.returncode == 1 and reason in probe.stderr, str(probe))
+    return text.strip()
+
+
+def check_route(label, stderr, share_inputs):
+    route, = re.findall(r"^bald:\s+(startup|null-link|patch-link|replace-link):", stderr, re.M)
+    fallback = re.search(r"^bald: fast relink declined: (.+)$", stderr, re.M)
+    if label == "cold":
+        require(route == "startup", stderr)
+    elif label == "noop" or label == "restart" and not share_inputs:
+        require(route == "null-link", stderr)
+    elif route == "startup":
+        require(fallback, stderr)
+    elif label == "restart":
+        require(route == "null-link", stderr)
+    else:
+        require(route in ("patch-link", "replace-link"), stderr)
+    return route, fallback.group(1) if fallback else None
+
+
+def publish(args, original, prepared, label, previous):
+    work = args.work
+    archive = prepared["archive"]
+    output, words, redirects = arguments(args, original, archive)
+    leaf = label in ("leaf", "dependency", "restart")
+    dependency = label in ("dependency", "restart")
+    expected = {}
+    for path, source, changed in [
+        (work / "main.o", "edited.o" if leaf else "base.o", "leaf"),
+        (work / archive, ("edited/" if dependency else "libs/") + archive, "dependency"),
+    ]:
+        if label in ("cold", changed):
+            pending = work / "input.tmp"
+            with pending.open("xb") as target, (work / source).open("rb") as current:
+                shutil.copyfileobj(current, target)
+            pending.replace(path)
+        expected[path] = prepared["artifacts"][source]
+        require(not path.is_symlink() and sha256_file(path) == expected[path], f"{label}: stale {path}")
+    dest = work / label
+    driver = work / "driver/ld.bfd"
+    require(driver.resolve(strict=True) == args.linker, "changed driver path")
+    # A hard link changes the source inode's ctime. Keep the active
+    # inputs independent of the snapshot series by default.
+    mode = ["run", dest] if label == "cold" and not args.share_inputs else ["run-shared", dest, previous]
+    link = [args.snapshot, *mode, driver, *words]
+    run = subprocess.run(link, cwd=work, capture_output=True, text=True, timeout=600)
+    require(run.returncode == 0, f"{label}: {run.stderr}")
+    route, fallback = check_route(label, run.stderr, args.share_inputs)
+    pin = run.stdout.strip()
+    require(pin == sha256_file(dest / "manifest.json"), f"{label}: bad pin")
+    saved = json.loads((dest / "manifest.json").read_bytes())
+    check_observations(original, saved, redirects, expected)
+    require(saved["output_sha256"] == sha256_file(work / output), f"{label}: unsealed output")
+    text = exercise(work / output, args.package, leaf, dependency)
+    stage = dict(stage=label, route=route, pin=pin, version=text)
+    if fallback:
+        stage["fallback"] = fallback
+    if args.package == "bald":
+        with tempfile.TemporaryDirectory(dir=work) as tmp:
+            stage["probe_sha256"] = load_script("capture-validator-cargo.py").compare(Path(tmp), driver, work / output)
+    return stage
+
+
+def stale_control(args, previous, current):
+    # Re-pin the current inputs against the preceding output. Use another
+    # directory and never modify a hard-linked blob or the real manifest.
+    before = json.loads((previous / "manifest.json").read_bytes())
+    now = json.loads((current / "manifest.json").read_bytes())
+    old = before["output_sha256"]
+    require(old != now["output_sha256"], "unchanged image despite edit")
+    with tempfile.TemporaryDirectory(dir=args.work) as tmp:
+        stale = Path(tmp)
+        for digest in {f["sha256"] for f in now["files"] if f["sha256"]}:
+            os.link(current / digest, stale / digest)
+        os.link(previous / old, stale / old)
+        now["output_sha256"] = old
+        save_json(stale / "manifest.json", now)
+        pin = sha256_file(stale / "manifest.json")
+        return survey.replay(current.name + "-stale", stale, pin, args)
+
+
+def history(args):
+    # Serialise checkpoint updates with active publications on Linux.
+    import fcntl
+    require(not args.work.is_relative_to(args.capture), "keep work outside the immutable original")
+    if not args.resume:
+        args.work.mkdir()
+    with (args.work / ".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return run_stages(args)
+
+
+def run_stages(args):
+    check = args.work / "history.json"
+    initial = dict(package=args.package, pin=args.pin, linker_sha256=sha256_file(args.linker),
+                   share_inputs=args.share_inputs)
+    if args.resume:
+        report = json.loads(check.read_text())
+        require(report["origin"] == initial, "resume requires the original application, pin and driver")
+        require(len(report["stages"]) <= STAGES.index(args.through) + 1, "resume must cover all completed stages")
+    else:
+        report = dict(origin=initial, stages=[])
+    original_bytes = (args.capture / "manifest.json").read_bytes()
+    require(hashlib.sha256(original_bytes).hexdigest() == args.pin, "original pin mismatch")
+    original = json.loads(original_bytes)
+    require(original["driver_sha256"] == initial["linker_sha256"], "expected the original Bald driver")
+    previous = args.capture
+    result = 0
+    for i, label in enumerate(STAGES[:STAGES.index(args.through) + 1]):
+        if i == len(report["stages"]):
+            require(not (args.work / label).exists(), "unexpected unrecorded stage")
+            if label == "original":
+                stage = dict(stage=label, pin=args.pin)
+            else:
+                if label == "cold":
+                    report["prepared"] = prepare(args, original)
+                stage = publish(args, original, report["prepared"], label, previous)
+            report["stages"].append(stage)
+        stage = report["stages"][i]
+        require(stage["stage"] == label, "wrong stage order")
+        if label == "original":
+            require(stage["pin"] == args.pin, "wrong origin pin")
+        directory = args.capture if label == "original" else args.work / label
+        save_json(check, report)
+        row = survey.replay(label, directory, stage["pin"], args)
+        stage["validation"] = row
+        stage.pop("stale", None)
+        save_json(check, report)
+        print(label, stage.get("route", "original capture"), row["status"], row.get("diagnostic", ""), flush=True)
+        if row["status"] == "unsupported" and "error" not in row:
+            result = 2
+        elif row["status"] != "verified" or row["blockers"]:
+            return 1
+        elif args.stale_controls and label in ("leaf", "dependency"):
+            control = stage["stale"] = stale_control(args, previous, directory)
+            save_json(check, report)
+            print(label, "stale image", control["status"], control.get("diagnostic", ""), flush=True)
+            if control["status"] != "contradiction" or "error" in control:
+                return 1
+        previous = directory
+    if args.through in ("dependency", "restart"):
+        edits = [s for s in report["stages"] if s["stage"] in ("leaf", "dependency")]
+        require(any(s["route"] in ("patch-link", "replace-link") for s in edits), "both edits fell back")
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--capture", type=Path, required=True)
+    parser.add_argument("--pin", required=True)
+    parser.add_argument("--package", choices=EDITS, required=True)
+    parser.add_argument("--linker", type=Path, required=True)
+    parser.add_argument("--snapshot", type=Path, required=True)
+    parser.add_argument("--validator", type=Path, required=True)
+    parser.add_argument("--work", type=Path, required=True, help="new directory beside the frozen inputs")
+    parser.add_argument("--through", choices=STAGES, default=STAGES[-1])
+    parser.add_argument("--resume", action="store_true", help="recheck completed stages and continue the history")
+    parser.add_argument("--share-inputs", action="store_true",
+                        help="also hard-link the original input blobs, changing their ctime and possible cache routes")
+    parser.add_argument("--stale-controls", action="store_true", help="pair each verified edit with the old output")
+    parser.add_argument("--runs", type=int, default=0, help="timing samples per metric and stage, default untimed")
+    parser.set_defaults(timeout=600, max_ms=None, max_rss_kib=None)
+    args = parser.parse_args()
+    if args.runs < 0:
+        parser.error("--runs must be nonnegative")
+    args.work = args.work.resolve()
+    for field in ("capture", "linker", "snapshot", "validator"):
+        setattr(args, field, getattr(args, field).resolve(strict=True))
+    raise SystemExit(history(args))
+
+
+if __name__ == "__main__":
+    main()

@@ -21,12 +21,6 @@ pub(super) struct Tables<'a> {
     pub tls: Option<bald_validate_tls::shared::Slots>,
 }
 
-pub(super) fn string(data: &[u8], offset: u32) -> Result<&[u8], ReadError> {
-    let tail = data.get(offset as usize..).ok_or("offset outside .dynstr")?;
-    let end = tail.iter().position(|&b| b == 0).ok_or("unterminated dynamic name")?;
-    Ok(&tail[..end])
-}
-
 fn verify_nodes<'a>(tables: &mut Tables<'a>, expected: &[&[u8]], definitions: Section<'a>) -> Result<(), ReadError> {
     let records = definitions.data.as_chunks::<28>().0;
     if records.len() != expected.len() + 1 {
@@ -34,7 +28,7 @@ fn verify_nodes<'a>(tables: &mut Tables<'a>, expected: &[&[u8]], definitions: Se
     }
     let names = std::iter::once(tables.soname).chain(expected.iter().copied());
     for (i, (record, expected)) in records.iter().zip(names).enumerate() {
-        let name = string(tables.strings, word(&record[20..]))?;
+        let name = dynamic::string(tables.strings, word(&record[20..]))?;
         let flags = if i == 0 { elf::VER_FLG_BASE } else { 0 };
         let next = if i + 1 == records.len() { 0 } else { 28 };
         if name != expected
@@ -69,7 +63,7 @@ pub(super) fn read<'a>(
     }
     let mut view = dynamic::read(image, generated)?;
     let offset = view.tags.take(elf::DT_SONAME).ok_or("missing DT_SONAME")?;
-    let soname = string(view.strings.data, u32::try_from(offset).map_err(|_| "invalid DT_SONAME offset")?)?;
+    let soname = dynamic::string(view.strings.data, offset)?;
     if soname.is_empty() || soname != request.soname {
         return Err("wrong shared library SONAME".into());
     }

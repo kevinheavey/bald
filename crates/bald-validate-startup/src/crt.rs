@@ -1,7 +1,7 @@
 //! GNU and LLD CRT markers. Empty transactional-memory tables contribute
 //! no bytes, but references to both ends must resolve to the same address.
 use crate::{Id, Placement};
-use bald_validate_elf::{Elf, ReadError, dynamic};
+use bald_validate_elf::{Elf, ReadError};
 use bald_validate_invocation::Driver;
 use object::elf;
 use std::collections::BTreeSet;
@@ -111,7 +111,7 @@ pub fn locate(
         }
     }
     if (!tables.is_empty() || frame.is_some())
-        && !dynamic::is_client(image)
+        && !crate::hosted(image)
         && (image.kind != elf::ET_EXEC || driver == Some(Driver::Lld))
     {
         return Err(ReadError::Unsupported("expected static GNU or hosted CRT".into()));
@@ -125,7 +125,7 @@ pub fn locate(
             return Err(ReadError::Unsupported("expected live clone table pair".into()));
         }
         let (owner, addr) = table(image, driver)?;
-        if dynamic::is_client(image) && !image.symbols.is_empty() {
+        if crate::hosted(image) && !image.symbols.is_empty() {
             anchors(image, driver == Some(Driver::Lld))?;
         }
         result.extend(tables.into_iter().map(|id| (id, owner, addr)));

@@ -26,7 +26,7 @@ pub struct Location {
 }
 
 type Input = (usize, usize);
-type Locations = BTreeMap<Input, Location>;
+pub type Locations = BTreeMap<Input, Location>;
 type Families = BTreeMap<Input, &'static [u8]>;
 
 fn key<'a>(s: &Symbol<'a>, lld: bool) -> Option<(bool, &'a [u8])> {

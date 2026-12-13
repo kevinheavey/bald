@@ -38,6 +38,20 @@ fn link(dir: &Path, words: &str) -> Invocation {
 }
 
 #[test]
+fn shared_library_selection_has_no_implicit_start_symbol() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fixture(dir);
+    run(dir, "ar", &["crs", "libstart.a", "start.o"]);
+    for driver in ["ld.bfd", "ld.lld"] {
+        let cmd = link(dir, &format!("{driver} unused.o libstart.a thin.a libhello.so.1"));
+        assert_eq!(select_dynamic(&cmd).unwrap().objects.len(), 3);
+        let cmd = link(dir, &format!("{driver} -shared -soname libnew.so unused.o libstart.a thin.a libhello.so.1"));
+        assert_eq!(select_dynamic(&cmd).unwrap().objects, [cmd.inputs[0].bytes.as_ref()]);
+    }
+}
+
+#[test]
 fn keep_all_script_occurrences_and_apply_archive_state() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();

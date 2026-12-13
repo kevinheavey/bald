@@ -39,23 +39,34 @@ impl Forwarders {
     }
 
     pub(super) fn record(&mut self, pc: u64, bytes: &[u8], previous: Option<&Self>) -> Result<(), Error> {
-        let [0xe9, a, b, c, d, rest @ ..] = bytes else {
-            return Err(Error::Contradiction("unexplained bytes in re-placed code".into()));
-        };
-        let Some(old) = previous else {
-            return Err(Error::Unsupported("forwarding jump requires prior image".into()));
-        };
-        let target = pc
-            .checked_add(5)
-            .and_then(|next| next.checked_add_signed(i32::from_le_bytes([*a, *b, *c, *d]).into()))
-            .ok_or_else(|| Error::Contradiction("forwarding jump overflow".into()))?;
-        let prior = old.jumps.get(&pc).copied().unwrap_or(pc);
-        if rest.iter().any(|&v| v != 0xcc)
-            || !matches!((old.functions.get(&prior),self.functions.get(&target)),
-                (Some((before,_)),Some((after,true))) if before==after)
-            || self.jumps.insert(pc, target).is_some()
-        {
-            return Err(Error::Contradiction(format!("invalid forwarding jump at {pc:#x}")));
+        let mut i = 0;
+        while i < bytes.len() {
+            if bytes[i] == 0xcc {
+                i += 1;
+                continue;
+            }
+            // Adjacent retired functions can share one gap. Each jump
+            // independently needs a prior entry and a current body.
+            let [0xe9, a, b, c, d, ..] = &bytes[i..] else {
+                return Err(Error::Contradiction("unexplained bytes in re-placed code".into()));
+            };
+            let Some(old) = previous else {
+                return Err(Error::Unsupported("forwarding jump requires prior image".into()));
+            };
+            let overflow = || Error::Contradiction("forwarding jump overflow".into());
+            let site = pc.checked_add(i as u64).ok_or_else(overflow)?;
+            let target = site
+                .checked_add(5)
+                .and_then(|next| next.checked_add_signed(i32::from_le_bytes([*a, *b, *c, *d]).into()))
+                .ok_or_else(overflow)?;
+            let prior = old.jumps.get(&site).copied().unwrap_or(site);
+            if !matches!((old.functions.get(&prior),self.functions.get(&target)),
+                    (Some((before,_)),Some((after,true))) if before==after)
+                || self.jumps.insert(site, target).is_some()
+            {
+                return Err(Error::Contradiction(format!("invalid forwarding jump at {site:#x}")));
+            }
+            i += 5;
         }
         Ok(())
     }

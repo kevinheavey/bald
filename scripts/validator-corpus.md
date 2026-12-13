@@ -142,9 +142,56 @@ The harness checks the Cargo artifact against the sealed image, executes
 compares a small executable produced by both linkers and checks the exit
 status. Keep running [selfhost.sh](selfhost.sh) for the separate release
 comparison. These probes cannot turn an unsupported verdict into verified
-coverage. In particular exact allocator export requests are inventory-only.
+coverage.
 Exit 2 retains the unsupported capture, pin and measured cost up to the
 blocker. Replay later with `--replay-capture` and the report's `pin` field.
+
+## Exercise incremental final links from a Cargo capture
+
+Start from your own local `bald-lto-build` or `bald` capture above. Keep the
+trusted driver, matching source tree, Rust toolchain, offline Cargo cache
+and SDK. Use a new work directory on the same filesystem as the snapshot.
+These commands build and run executables. Never use imported captures
+or a work directory from someone else.
+
+```sh
+pin=$(python3 -c 'import json; print(json.load(open("/tmp/cli.json"))["pin"])')
+python3 scripts/verify-validator-cargo-edits.py --package bald-lto-build \
+    --capture /tmp/cli-link --pin "$pin" --linker "$ld" --snapshot "$snapshot" \
+    --validator "$validator" --work /tmp/cli-edits --stale-controls
+```
+
+For the self-link choose `--package bald`, its capture and pin, another work
+directory and the original driver matching the manifest digest. Provide
+that driver explicitly to both commands to keep it after the first capture.
+Reserve several GiB for Bald's output, cache, snapshots and replay memory.
+Use `--through original`, `cold`, `noop`, `leaf` or `dependency` to stop at a
+checkpoint. Add `--resume` to recheck the completed stages and continue.
+
+The first check replays the original Cargo link. The edit series is a
+separate test of the final linker. It rebuilds the binary crate into one
+object, keeping the compiler support objects, other libraries, SDK lookups
+and argument order. It runs a cold incremental link and a no-op, changes
+the displayed package version, changes one dependency's diagnostic or
+Binutils version, then repeats the link in a new process. Native members
+of the dependency must reproduce exactly before the edit. The driver
+checks every output's behavior. For Bald it also compares a small program
+linked by both the original and the newly built linker.
+
+Each stage stores a sealed capture. The first incremental capture keeps an
+independent copy of all active inputs. Later snapshots share equal blobs
+by hard link. On a constrained filesystem `--share-inputs` also hard-links
+the original inputs, saving one copy. This updates inode change times
+during the test. Bald may consequently inspect unchanged inputs and fall
+back to a full link at restart. The constrained profile records that reason.
+The default profile requires the restart to take the no-op route.
+
+Keep the snapshots immutable. The `history.json` report retains pins,
+link routes, runtime checks and the separate Rust verdicts. The optional
+`--stale-controls` checks each verified edit against its predecessor's
+image. Exit 2 indicates unsupported coverage. A failed runtime check,
+contradiction on a genuine image or missed control fails the campaign.
+Use `--runs N` to add wall-time and peak-RSS samples to each replay.
 
 ## Validate a Cargo workspace rebuild
 

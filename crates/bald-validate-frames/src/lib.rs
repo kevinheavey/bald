@@ -54,82 +54,110 @@ struct Record<'a> {
     frame: Frame<'a>,
 }
 
+impl Record<'_> {
+    fn addresses(&self, base: u64) -> Result<(u64, u64), &'static str> {
+        let record = base.checked_add(self.offset as u64).ok_or("record address overflow")?;
+        let pc = record.checked_add(8).and_then(|v| v.checked_add_signed(self.initial.into())).ok_or("PC overflow")?;
+        Ok((record, pc))
+    }
+}
+
 fn word(bytes: &[u8], at: usize) -> Result<u32, &'static str> {
     Ok(u32::from_le_bytes(bytes.get(at..at + 4).ok_or("truncated word")?.try_into().unwrap()))
 }
 
 // DWARF32 lengths. Each FDE points backwards from its CIE pointer field
 // to the start of a previously decoded CIE, never to a substring of one.
-fn records(bytes: &[u8], require_terminator: bool, address: Option<u64>) -> Result<Vec<Record<'_>>, &'static str> {
+// Stream the output. A self-link can have nearly a million FDEs even
+// when only one object's exception tables need new placements.
+fn records(
+    bytes: &[u8],
+    require_terminator: bool,
+    address: Option<u64>,
+) -> impl Iterator<Item = Result<Record<'_>, &'static str>> {
     let mut common = BTreeMap::new();
-    let mut frames = Vec::new();
-    let mut offset = 0;
+    let mut cursor = 0;
     let mut terminated = false;
-    while offset < bytes.len() {
-        let size = word(bytes, offset)? as usize;
-        let base = offset + 4;
-        if size == 0 {
-            if base != bytes.len() {
-                return Err("data after terminator");
-            }
-            terminated = true;
-            break;
-        }
-        if size >= 0xffff_fff0 || !size.is_multiple_of(4) {
-            return Err("unsupported length");
-        }
-        let body = bytes[base..].get(..size).ok_or("truncated record")?;
-        let id = word(body, 0)? as usize;
-        if id == 0 {
-            // x86-64 DWARF v1, code/data alignments 1/-8, RIP = 16,
-            // PC-relative sdata4 PCs. zPLR also names a personality and
-            // the encoding of the language-specific data pointer.
-            // S marks a signal trampoline. Preserve it in the comparison.
-            let (instructions, handler) = if body[4..].starts_with(b"\x01zR\0\x01\x78\x10\x01\x1b")
-                || body[4..].starts_with(b"\x01zRS\0\x01\x78\x10\x01\x1b")
-            {
-                (&body[4..], None)
-            } else if body[4..].starts_with(b"\x01zPLR\0\x01\x78\x10\x07") && body.len() >= 21 {
-                let indirect = match (body[14], body[19], body[20]) {
-                    (3, 3, 0x1b) => false,
-                    (0x9b, 0x1b, 0x1b) => true,
-                    _ => return Err("unsupported personality or LSDA encoding"),
-                };
-                let ptr = except::pointer(address, offset + 19, word(body, 15)?, indirect)?;
-                (&body[21..], Some((indirect, ptr)))
-            } else {
-                return Err("unsupported common record encoding");
-            };
-            common.insert(offset, (instructions, handler, false));
-        } else {
-            let target = base.checked_sub(id).ok_or("invalid common record pointer")?;
-            let (cie, handler, used) = common.get_mut(&target).ok_or("missing common record")?;
-            *used = true;
-            let initial = word(body, 4)? as i32;
-            let range = word(body, 8)?;
-            if range > i32::MAX as u32 {
-                return Err("invalid range");
-            }
-            let (handlers, instructions) = match (*handler, body.get(12)) {
-                (None, Some(0)) => (None, &body[13..]),
-                (Some((indirect, personality)), Some(4)) => {
-                    let lsda = except::pointer(address, offset + 17, word(body, 13)?, indirect)?;
-                    (Some(Handlers { indirect, personality, lsda }), &body[17..])
+    let mut read = move || {
+        while cursor < bytes.len() {
+            let offset = cursor;
+            let size = word(bytes, offset)? as usize;
+            let base = offset + 4;
+            if size == 0 {
+                if base != bytes.len() {
+                    return Err("data after terminator");
                 }
-                _ => return Err("invalid frame augmentation"),
-            };
-            let frame = Frame { common: cie, handlers, range, instructions };
-            frames.push(Record { offset, cie: target, initial, frame });
+                terminated = true;
+                break;
+            }
+            if size >= 0xffff_fff0 || !size.is_multiple_of(4) {
+                return Err("unsupported length");
+            }
+            let body = bytes[base..].get(..size).ok_or("truncated record")?;
+            cursor = base + size;
+            if require_terminator && cursor == bytes.len() {
+                return Err("missing terminator");
+            }
+            let id = word(body, 0)? as usize;
+            if id == 0 {
+                // x86-64 DWARF v1, code/data alignments 1/-8, RIP = 16,
+                // PC-relative sdata4 PCs. zPLR also names a personality and
+                // the encoding of the language-specific data pointer.
+                // S marks a signal trampoline. Preserve it in the comparison.
+                let (instructions, handler) = if body[4..].starts_with(b"\x01zR\0\x01\x78\x10\x01\x1b")
+                    || body[4..].starts_with(b"\x01zRS\0\x01\x78\x10\x01\x1b")
+                {
+                    (&body[4..], None)
+                } else if body[4..].starts_with(b"\x01zPLR\0\x01\x78\x10\x07") && body.len() >= 21 {
+                    let indirect = match (body[14], body[19], body[20]) {
+                        (3, 3, 0x1b) => false,
+                        (0x9b, 0x1b, 0x1b) => true,
+                        _ => return Err("unsupported personality or LSDA encoding"),
+                    };
+                    let ptr = except::pointer(address, offset + 19, word(body, 15)?, indirect)?;
+                    (&body[21..], Some((indirect, ptr)))
+                } else {
+                    return Err("unsupported common record encoding");
+                };
+                common.insert(offset, (instructions, handler, false));
+            } else {
+                let target = base.checked_sub(id).ok_or("invalid common record pointer")?;
+                let (cie, handler, used) = common.get_mut(&target).ok_or("missing common record")?;
+                *used = true;
+                let initial = word(body, 4)? as i32;
+                let range = word(body, 8)?;
+                if range > i32::MAX as u32 {
+                    return Err("invalid range");
+                }
+                let (handlers, instructions) = match (*handler, body.get(12)) {
+                    (None, Some(0)) => (None, &body[13..]),
+                    (Some((indirect, personality)), Some(4)) => {
+                        let lsda = except::pointer(address, offset + 17, word(body, 13)?, indirect)?;
+                        (Some(Handlers { indirect, personality, lsda }), &body[17..])
+                    }
+                    _ => return Err("invalid frame augmentation"),
+                };
+                let frame = Frame { common: cie, handlers, range, instructions };
+                return Ok(Some(Record { offset, cie: target, initial, frame }));
+            }
         }
-        offset = base + size;
-    }
-    if require_terminator && !terminated {
-        return Err("missing terminator");
-    }
-    if common.values().any(|(_, _, used)| !used) {
-        return Err("unreferenced common record");
-    }
-    Ok(frames)
+        if require_terminator && !terminated {
+            return Err("missing terminator");
+        }
+        if common.values().any(|(_, _, used)| !used) {
+            return Err("unreferenced common record");
+        }
+        Ok(None)
+    };
+    let mut done = false;
+    std::iter::from_fn(move || {
+        if done {
+            return None;
+        }
+        let result = read().transpose();
+        done = !matches!(result, Some(Ok(_)));
+        result
+    })
 }
 
 fn section<'a>(elf: &Elf<'a>, name: &[u8]) -> Result<Option<(usize, Section<'a>)>, &'static str> {
@@ -166,8 +194,9 @@ fn sources<'a>(obj: &Elf<'a>) -> Result<Vec<Source<'a>>, &'static str> {
         relas.get(&(at as u64)).copied().filter(|r| r.kind == kind).ok_or("missing or incompatible frame relocation")
     };
     let mut result = Vec::new();
-    let mut tables = bald_validate_lsda::Tables::default();
-    for Record { offset, cie, mut frame, .. } in records(s.data, false, None)? {
+    let mut tables = None;
+    for row in records(s.data, false, None) {
+        let Record { offset, cie, mut frame, .. } = row?;
         let r = relocation(offset + 8, 2)?;
         let sym = obj.symbols.get(r.symbol).ok_or("missing symbol")?;
         let code = obj.sections.get(sym.section).ok_or("missing code section")?;
@@ -183,7 +212,8 @@ fn sources<'a>(obj: &Elf<'a>) -> Result<Vec<Source<'a>>, &'static str> {
             let kind = if h.indirect { 2 } else { 10 };
             let personality = relocation(cie + 19, kind)?;
             let table = relocation(offset + 17, kind)?;
-            let index = tables.add(obj, personality, table, h.indirect, frame.range)?;
+            let tables = tables.get_or_insert_with(|| bald_validate_lsda::Tables::new(obj));
+            let index = tables.add(personality, table, h.indirect, frame.range)?;
             h.lsda = u64::try_from(table.addend).map_err(|_| "negative LSDA offset")?;
             Some((personality.symbol, table.symbol, index))
         } else {
@@ -191,7 +221,9 @@ fn sources<'a>(obj: &Elf<'a>) -> Result<Vec<Source<'a>>, &'static str> {
         };
         result.push(Source { code: sym.section, delta, frame, refs });
     }
-    tables.finish(obj)?;
+    if let Some(tables) = tables {
+        tables.finish()?;
+    }
     if used.len() != relas.len() {
         return Err("unexplained frame relocation");
     }
@@ -275,19 +307,69 @@ pub fn initial_pc_sites(image: &Elf<'_>) -> Result<BTreeMap<u64, (usize, u64)>, 
     let bad = |why: &str| Contradiction(format!(".eh_frame: {why}"));
     let mut sites = BTreeMap::new();
     if let Some((idx, s)) = section(image, b".eh_frame").map_err(bad)? {
-        for Record { offset, initial, frame, .. } in records(s.data, false, Some(s.addr)).map_err(bad)? {
-            let field = offset as u64 + 8;
-            let pc = s
-                .addr
-                .checked_add(field)
-                .and_then(|v| v.checked_add_signed(initial.into()))
-                .ok_or_else(|| bad("PC overflow"))?;
-            if frame.range == 0 || sites.insert(pc, (idx, field)).is_some() {
+        for row in records(s.data, false, Some(s.addr)) {
+            let row = row.map_err(bad)?;
+            let (_, pc) = row.addresses(s.addr).map_err(bad)?;
+            if row.frame.range == 0 || sites.insert(pc, (idx, row.offset as u64 + 8)).is_some() {
                 return Err(bad("inactive or duplicate initial PC"));
             }
         }
     }
     Ok(sites)
+}
+
+/// Recover candidate placements of an edited object’s exception tables.
+/// Match live frame records to independently placed code. A retired frame
+/// can have the same PC and a stale pointer, so never use it as an anchor.
+/// The caller must establish non-overlap, legal storage and all table bytes
+/// and relocations, then run `check_resolved` for full frame correspondence.
+pub fn lsda_anchors(
+    object: &Elf<'_>,
+    image: &Elf<'_>,
+    address: impl Fn(usize) -> Option<u64>,
+) -> Result<BTreeMap<usize, u64>, Error> {
+    let bad = |why: &str| Contradiction(format!(".eh_frame LSDA placement: {why}"));
+    let mut needed = BTreeMap::new();
+    for Source { code, delta, frame, refs } in
+        sources(object).map_err(|why| Unsupported(format!("input .eh_frame: {why}")))?
+    {
+        let (Some((_, _, index)), Some(handler)) = (refs, frame.handlers) else { continue };
+        let Some(start) = address(code) else { continue };
+        let pc = start.checked_add(delta).ok_or_else(|| bad("code address overflow"))?;
+        if needed.insert(pc, (index, handler, frame.range, false)).is_some() {
+            return Err(bad("duplicate input PC"));
+        }
+    }
+    let mut bases = BTreeMap::new();
+    if needed.is_empty() {
+        return Ok(bases);
+    }
+    let (_, unwind) = section(image, b".eh_frame").map_err(bad)?.ok_or_else(|| bad("missing output"))?;
+    for row in records(unwind.data, true, Some(unwind.addr)) {
+        let row = row.map_err(bad)?;
+        if row.frame.range == 0 {
+            continue;
+        }
+        let (_, pc) = row.addresses(unwind.addr).map_err(bad)?;
+        let Some((index, handler, range, seen)) = needed.get_mut(&pc) else { continue };
+        let actual = row.frame.handlers.ok_or_else(|| bad("missing handler"))?;
+        if *seen || row.frame.range != *range || actual.indirect != handler.indirect {
+            return Err(bad("duplicate or incompatible live frame"));
+        }
+        *seen = true;
+        let base = actual.lsda.checked_sub(handler.lsda).ok_or_else(|| bad("offset underflow"))?;
+        let table = object.sections[*index];
+        if !base.is_multiple_of(table.align.max(1)) || base.checked_add(table.size).is_none() {
+            return Err(bad("misaligned or overflowing contribution"));
+        }
+        if bases.insert(*index, base).is_some_and(|prior| prior != base) {
+            return Err(bad("inconsistent pointers into one table"));
+        }
+    }
+    if needed.values().any(|(_, _, _, seen)| !seen) {
+        return Err(bad("missing live frame"));
+    }
+    Ok(bases)
 }
 
 type Placement = ((usize, usize), usize, u64);
@@ -328,19 +410,18 @@ pub fn registration_start(
     }
     let mut value = output.addr;
     if !preceding.is_empty() {
-        for record in records(output.data, false, Some(output.addr)).map_err(bad)? {
-            let at = output.addr.checked_add(record.offset as u64).ok_or_else(|| bad("record overflow"))?;
-            let pc = at
-                .checked_add(8)
-                .and_then(|v| v.checked_add_signed(record.initial.into()))
-                .ok_or_else(|| bad("PC overflow"))?;
+        for row in records(output.data, false, Some(output.addr)) {
+            let record = row.map_err(bad)?;
+            if preceding.is_empty() {
+                continue;
+            }
+            let (at, pc) = record.addresses(output.addr).map_err(bad)?;
             if !preceding.remove(&pc) {
                 return Err(bad("unexpected record before marker"));
             }
             if preceding.is_empty() {
                 let size = word(output.data, record.offset).map_err(bad)?;
                 value = at.checked_add(4 + u64::from(size)).ok_or_else(|| bad("record overflow"))?;
-                break;
             }
         }
         if !preceding.is_empty() {
@@ -420,15 +501,13 @@ pub fn check_resolved(
     }
     let crt_end =
         objects.iter().flat_map(|obj| &obj.symbols).any(|s| matches!(s.name, b"__FRAME_END__" | b"__EH_FRAME_BEGIN__"));
-    for Record { offset, initial, frame, .. } in records(s.data, replaced || crt_end, Some(s.addr)).map_err(bad)? {
-        if replaced && frame.range == 0 {
+    for row in records(s.data, replaced || crt_end, Some(s.addr)) {
+        let row = row.map_err(bad)?;
+        if replaced && row.frame.range == 0 {
             continue;
         }
-        let record = s.addr.checked_add(offset as u64).ok_or_else(|| bad("record address overflow"))?;
-        let pc = record
-            .checked_add(8)
-            .and_then(|v| v.checked_add_signed(initial.into()))
-            .ok_or_else(|| bad("PC overflow"))?;
+        let (record, pc) = row.addresses(s.addr).map_err(bad)?;
+        let frame = row.frame;
         let Some(expected) = required.remove(&pc) else {
             return Err(Contradiction(format!(".eh_frame: unexpected or duplicate FDE at PC {pc:#x}")));
         };

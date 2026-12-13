@@ -781,3 +781,51 @@ fn an_ordered_interior_zero_can_coexist_with_a_forced_lower_copy() {
     objects.swap(3, 4);
     assert!(mixed(&objects[2..], &bytes).is_err());
 }
+
+#[test]
+fn copied_sections_rebind_live_symbols_and_fields_without_changing_shared_atoms() {
+    let mut obj = input(b"ge\0orange\0");
+    obj.symbols.push(Symbol { name: b"fruit", kind: 1, bind: 1, value: 3, size: 7, ..obj.symbols[1] });
+    let section = reference(4);
+    let named = Rela { symbol: 2, offset: 8, ..reference(1) };
+    obj.relas.extend([section, named]);
+    let mut other = input(b"ge\0");
+    other.relas.push(reference(0));
+    let objects = [obj, other];
+    let mut p = mixed(&objects, b"orange\0").unwrap();
+    assert_eq!(p.resolve(0, &section), Some(BASE - 3));
+    assert_eq!(p.symbols[&(0, 1, 3)], (1, BASE));
+    let base = BASE + 128;
+    p.redirect(&objects, &[((0, 1), (3, base))].into()).unwrap();
+    assert_eq!(p.resolve(0, &section), Some(base));
+    assert_eq!(p.resolve(0, &named), Some(base + 3));
+    assert_eq!(p.symbols[&(0, 1, 3)], (3, base + 3));
+    assert_eq!(p.resolve(1, &reference(0)), Some(BASE + 4));
+    assert_eq!((p.bytes, p.sections, p.output_size), (13, 2, 7));
+    assert!(mixed(&objects, b"orunge\0").is_err());
+}
+
+#[test]
+fn copied_constants_reject_bad_bases_and_do_not_revive_dead_fields() {
+    let mut obj = fixed(b"bbbbaaaa", 4);
+    obj.symbols.push(Symbol { name: b".Lconstant", kind: 0, value: 4, ..obj.symbols[1] });
+    obj.sections.push(obj.sections[2]);
+    let live = Rela { symbol: 2, ..reference(1) };
+    let dead = Rela { section: 3, ..live };
+    obj.relas.extend([dead, live]);
+    let objects = [obj];
+    let mut out = output(b"aaaabbbb");
+    out.sections[1] = Section { flags: 2, align: 4, entsize: 0, ..out.sections[1] };
+    let mut p = check(&objects, &out, &[(0, 3)].into(), 0, true).unwrap();
+    for (id, location) in
+        [((0, 2), (4, BASE)), ((0, 1), (4, u64::MAX - 3)), ((0, 1), (4, BASE + 3)), ((1, 1), (4, BASE))]
+    {
+        assert!(p.redirect(&objects, &[(id, location)].into()).is_err());
+    }
+    assert_eq!(p.resolve(0, &live), Some(BASE));
+    p.redirect(&objects, &[((0, 1), (4, BASE + 32))].into()).unwrap();
+    assert_eq!(p.resolve(0, &live), Some(BASE + 36));
+    assert_eq!(p.resolve(0, &dead), None);
+    let mut p = check(&objects, &out, &[(0, 2), (0, 3)].into(), 0, true).unwrap();
+    assert!(p.redirect(&objects, &[((0, 1), (4, BASE + 32))].into()).is_err());
+}

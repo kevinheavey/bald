@@ -1,6 +1,7 @@
 //! Derive the ordered scope from actual references. A weak undefined
 //! reference can bind to a retained provider, but never retains one.
 use crate::Dependency;
+use bald_validate_dispatch::versions::Version;
 use bald_validate_dynsym::Export;
 use bald_validate_elf::ReadError::Unsupported;
 use bald_validate_elf::{Elf, ReadError};
@@ -25,7 +26,6 @@ pub(super) struct Expected {
     pub references: BTreeSet<(usize, usize, Access)>,
 }
 
-pub(super) type Version<'a> = (usize, &'a [u8]);
 pub(super) type Imports<'a> = BTreeMap<(&'a [u8], Option<Version<'a>>), Expected>;
 
 #[derive(Default)]
@@ -121,7 +121,7 @@ fn demands<'a>(
             } else if r.kind == elf::R_X86_64_PLT32 {
                 Access::Plt
             } else if r.kind == elf::R_X86_64_PC32
-                && r.addend == -4
+                && matches!(r.addend, -4 | -8) // A movl immediate follows the disp32.
                 && section.flags & 4 != 0
                 && s.bind == elf::STB_GLOBAL
                 && s.kind != elf::STT_FUNC

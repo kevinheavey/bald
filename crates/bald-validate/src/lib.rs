@@ -178,19 +178,12 @@ pub fn validate_invocation(cmd: &bald_validate_invocation::Invocation, image: &[
         pie: cmd.pie.then_some(if cmd.relr { bald_validate_pie::Mode::Relr } else { bald_validate_pie::Mode::Rela }),
         ..Options::default()
     };
-    if !cmd.shared && cmd.uses_dsos() {
+    if cmd.uses_dsos() {
         let mode = options.pie.unwrap_or(bald_validate_pie::Mode::Rela);
         let options = Options { pie: None, ..options };
         return bald_validate_input::hosted::with_client(cmd, image, |objects, request| {
-            check(
-                &options,
-                objects,
-                image,
-                None,
-                Some((request, cmd.pie, mode)),
-                &cmd.exported_names().collect::<Vec<_>>(),
-            )
-            .map(|(c, ..)| c)
+            check(&options, objects, image, None, Some((request, cmd.pie || cmd.shared, mode)), Some(cmd))
+                .map(|(c, ..)| c)
         })
         .map_err(output_error)?;
     }
@@ -209,7 +202,7 @@ pub fn validate_invocation(cmd: &bald_validate_invocation::Invocation, image: &[
 
 /// Verify an image for the specified invocation. The input order includes repeated files.
 pub fn validate(options: &Options, inputs: &[&[u8]], image: &[u8]) -> Result<Coverage, Error> {
-    check(options, inputs, image, None, None, &[]).map(|(c, ..)| c)
+    check(options, inputs, image, None, None, None).map(|(c, ..)| c)
 }
 
 /// Each older image must pass in order before any of its bytes can be
@@ -224,7 +217,7 @@ pub fn validate_history<'a>(
         return Err(Error::Unsupported("prior images require re-placement".into()));
     }
     let previous = check_prior(options, history, None)?;
-    check(options, inputs, image, previous.as_ref(), None, &[]).map(|(c, ..)| c)
+    check(options, inputs, image, previous.as_ref(), None, None).map(|(c, ..)| c)
 }
 
 struct Prior<'a> {
@@ -244,7 +237,7 @@ fn check_prior<'h>(
         if !options.replaced || request.is_some() && objects.iter().any(|b| b.starts_with(b"!<arch>\n")) {
             return Err(Error::Unsupported("client history requires re-placement and direct objects".into()));
         }
-        let (_, verified, _) = check(options, &objects, bytes, previous.as_ref(), request, &[])
+        let (_, verified, _) = check(options, &objects, bytes, previous.as_ref(), request, None)
             .map_err(|why| why.context(&format!("history stage {stage}")))?;
         previous = Some(verified);
     }
@@ -273,7 +266,7 @@ pub fn validate_client_fixed<'a>(
     }
     let opts = Options { stripped, driver: Some(bald_validate_invocation::Driver::Gnu), ..Options::default() };
     let (coverage, _, client) =
-        check(&opts, inputs, image, None, Some((request, false, bald_validate_pie::Mode::Rela)), &[])?;
+        check(&opts, inputs, image, None, Some((request, false, bald_validate_pie::Mode::Rela)), None)?;
     Ok((coverage, client.ok_or_else(|| Error::Contradiction("missing client verdict".into()))?))
 }
 
@@ -303,7 +296,7 @@ pub fn validate_client_history<'a, 'h>(
     if options.emit_relocs
         || options.text.is_some()
         || options.data.is_some()
-        || options.gc_sections
+        || options.gc_sections && !(options.replaced || options.reserved)
         || options.eh_frame_hdr
     {
         return Err(Error::Unsupported("unsupported direct client layout".into()));
@@ -312,7 +305,7 @@ pub fn validate_client_history<'a, 'h>(
     let opts = Options { pie: None, ..*options };
     let request = Some((request, true, mode));
     let previous = check_prior(&opts, history, request)?;
-    let (coverage, _, client) = check(&opts, inputs, image, previous.as_ref(), request, &[])?;
+    let (coverage, _, client) = check(&opts, inputs, image, previous.as_ref(), request, None)?;
     Ok((coverage, client.ok_or_else(|| Error::Contradiction("missing client verdict".into()))?))
 }
 
@@ -324,8 +317,9 @@ fn check<'a>(
     image: &'a [u8],
     previous: Option<&Prior<'_>>,
     request: Option<ClientRequest<'_>>,
-    requested_exports: &[&[u8]],
+    invocation: Option<&bald_validate_invocation::Invocation>,
 ) -> Result<Verdict<'a>, Error> {
+    let soname = invocation.and_then(|c| c.soname.as_deref().map(str::as_bytes));
     let fixed = matches!(request, Some((_, false, _)));
     let dynamic = options.pie.is_some() || request.is_some();
     if options.icf.is_none() && !options.keep_unique.is_empty() {
@@ -369,12 +363,14 @@ fn check<'a>(
     for (file, obj) in objects.iter().enumerate() {
         bindings.add(file, obj, &groups.discarded).map_err(|e| Error::from(e).context(&format!("input {file}")))?;
     }
-    bindings.complete(options.gc_sections || request.is_some())?;
+    bindings.resolve(options.gc_sections || request.is_some(), soname.is_some())?;
     let exports = if let Some((req, _, _)) = request
         && options.driver.is_some()
     {
         bald_validate_provider::executable::Exports::derive(
-            requested_exports,
+            invocation.into_iter().flat_map(|c| c.exported_names()),
+            soname,
+            &objects,
             bindings.winners().map(|(f, r)| (f, objects[f].symbols[r])),
             req.libraries.iter().map(|d| d.library),
         )
@@ -421,6 +417,9 @@ fn check<'a>(
         mapping::check_incremental_client(&out, image, clone_table).map_err(output_error)?;
     } else if dynamic && (options.reserved || options.replaced) {
         mapping::check_reserved_pie(&out, image, options.replaced, previous.map(|p| (&p.elf, p.bytes)))
+            .map_err(output_error)?;
+    } else if soname.is_some() {
+        mapping::check_hosted_shared(&out, table_requested && has_frame, clone_table.then_some(image))
             .map_err(output_error)?;
     } else if request.is_some() && options.driver.is_some() {
         mapping::check_client(&out, !fixed, table_requested && has_frame, clone_table.then_some(image))

@@ -38,6 +38,7 @@ fn select(previous: Option<Definition>, next: Definition) -> Option<Definition> 
 
 #[derive(Default)]
 pub struct Bindings<'a> {
+    shared: bool,
     defs: BTreeMap<&'a [u8], Definition>,
     // A reference can make a definition in a different object less visible.
     visibility: BTreeMap<&'a [u8], u8>,
@@ -215,6 +216,13 @@ impl<'a> Bindings<'a> {
     }
 
     pub fn complete(&mut self, defer_unresolved: bool) -> Result<(), Error> {
+        self.resolve(defer_unresolved, false)
+    }
+
+    /// Shared links still resolve ordinary definitions, but have no
+    /// implicit executable entry point.
+    pub fn resolve(&mut self, defer_unresolved: bool, shared: bool) -> Result<(), Error> {
+        self.shared = shared;
         if !self.tls_helpers.is_empty() && self.defs.contains_key(b"__tls_get_addr".as_slice()) {
             return Err(Error::Unsupported("user-defined TLS resolver".into()));
         }
@@ -222,7 +230,7 @@ impl<'a> Bindings<'a> {
         if !defer_unresolved && let Some(&name) = self.required.iter().find(|name| !self.defs.contains_key(**name)) {
             return Err(Error::Contradiction(format!("unresolved strong name {:?}", label(name))));
         }
-        if !self.defs.contains_key(b"_start".as_slice()) {
+        if !shared && !self.defs.contains_key(b"_start".as_slice()) {
             return Err(Error::Unsupported("expected _start".into()));
         }
         Ok(())
@@ -275,20 +283,22 @@ impl<'a> Bindings<'a> {
         lld: bool,
         dead: &Discarded,
     ) -> Result<(), Error> {
-        let client = bald_validate_elf::dynamic::is_client(out);
+        let client = self.shared || bald_validate_elf::dynamic::is_client(out);
         if client && self.visibility.keys().any(|&name| !self.defs.contains_key(name))
             || !client && out.kind != 2 && !self.visibility.is_empty()
         {
             return Err(Error::Unsupported("dynamic symbol visibility".into()));
         }
-        let (file, row) = self.root();
-        let sym = objects[file].symbols[row];
-        let input = objects[file].sections[sym.section];
-        if family(input.name) != Some(b".text") || sym.value >= input.size {
-            return Err(Error::Unsupported("entry outside input code".into()));
-        }
-        if out.entry != self.value(sym, locations, file)?.1 {
-            return Err(Error::Contradiction("wrong entry address".into()));
+        if !self.shared {
+            let (file, row) = self.root();
+            let sym = objects[file].symbols[row];
+            let input = objects[file].sections[sym.section];
+            if family(input.name) != Some(b".text") || sym.value >= input.size {
+                return Err(Error::Unsupported("entry outside input code".into()));
+            }
+            if out.entry != self.value(sym, locations, file)?.1 {
+                return Err(Error::Contradiction("wrong entry address".into()));
+            }
         }
         if stripped != out.symbols.is_empty() {
             return Err(Error::Contradiction("symbol table disagrees with strip mode".into()));
@@ -355,11 +365,12 @@ impl<'a> Bindings<'a> {
                 return Err(Error::Contradiction(format!("duplicate output symbol {:?}", label(s.name))));
             }
         }
-        // GNU PIE PLT32 references can make a hidden definition a
-        // default-visibility local. Charge its exact tuple to the local
-        // multiset, preserving any other local with the same spelling.
+        // GNU library links localize hidden definitions with default
+        // visibility. GNU PIE does this only for PLT32 references. Charge
+        // the exact tuple to the local multiset, preserving any other
+        // local with the same spelling.
         let mut hidden_calls = BTreeSet::new();
-        if client && out.kind == 3 && !lld {
+        if !self.shared && client && out.kind == 3 && !lld {
             for (file, obj) in objects.iter().enumerate() {
                 for r in &obj.relas {
                     let s = obj.symbols[r.symbol];
@@ -386,9 +397,9 @@ impl<'a> Bindings<'a> {
             }
             let vis = self.visibility.get(name).copied().unwrap_or_default();
             let (section, address) = placed(expected, d.file)?;
-            if vis == 2 && hidden_calls.contains(name) {
+            if vis == 2 && (self.shared && !lld || hidden_calls.contains(name)) {
                 if globals.contains_key(name) {
-                    return Err(Error::Contradiction(format!("global hidden PIE call {:?}", label(name))));
+                    return Err(Error::Contradiction(format!("global hidden definition {:?}", label(name))));
                 }
                 let count = locals
                     .get_mut(&(name, expected.kind, expected.size, section, address, 0))

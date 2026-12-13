@@ -169,16 +169,12 @@ fn lines(c: &Case, image: &str, addresses: &[u64]) -> Result<Vec<String>> {
     Ok(text.lines().map(|line| line.rsplit('/').next().unwrap_or(line).to_owned()).collect())
 }
 
-/// verify-output.py's verdict, without the rules a patch's section
-/// headers break harmlessly. A patch lays changed thread-local data out
-/// again where it has room, and leaves `.tdata`, `.tbss` and `.got` headers
-/// describing their old extent and alignment: they overlap or claim more
-/// alignment than the data they hold now. The loader reads none of them;
-/// [`aligned`] checks what it does read.
+/// Check the section table as well as what the loader observes.
+/// A moved TLS template must leave current extents and alignments.
 fn verified(c: &Case, image: &str) -> Result<bool> {
     let mut verifier = c.cmd("python3");
     verifier.arg("-B").arg(root().join("scripts/verify-output.py")).arg(image);
-    verifier.env("BALD_VERIFY_STRICT", "1").env("BALD_VERIFY_SKIP", "section-overlap,section-addr-align,tls");
+    verifier.env("BALD_VERIFY_STRICT", "1").env_remove("BALD_VERIFY_SKIP");
     Ok(run(&mut verifier, 60)?.status.success())
 }
 

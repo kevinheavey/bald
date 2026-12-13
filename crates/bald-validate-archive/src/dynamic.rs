@@ -23,6 +23,16 @@ pub(super) struct Scope<'a> {
 }
 
 pub fn select<'a>(mode: Mode, inputs: &[Input<'a>], entry: Option<&'a [u8]>) -> Result<Selection<'a>, Error> {
+    selected(mode, inputs, Some(entry.unwrap_or(b"_start")))
+}
+
+/// Shared links have no implicit entry demand, even if an archive can
+/// supply _start. All ordinary strong references still participate.
+pub fn select_shared<'a>(mode: Mode, inputs: &[Input<'a>]) -> Result<Selection<'a>, Error> {
+    selected(mode, inputs, None)
+}
+
+fn selected<'a>(mode: Mode, inputs: &[Input<'a>], entry: Option<&'a [u8]>) -> Result<Selection<'a>, Error> {
     let mut scope = Scope::default();
     let objects = crate::ordered(mode, inputs, entry, Some(&mut scope))?;
     Ok(Selection { objects, shared: scope.indices })

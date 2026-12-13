@@ -301,14 +301,17 @@ BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/debug/bald-elf" \
 ```
 
 The [dynamic generator replay](../bald-test-support-fuzz/examples/fuzz-incremental-dynamic/validation.rs)
-checks twenty-two saved prefixes with GCC and Clang. It uses the original
+checks twenty-seven saved prefixes with GCC and Clang. It uses the original
 compiler options and link commands. The generated DSO is a trusted input
 whose lookup tables are checked. Its unconditional dependency must remain
 present before the program imports its first symbol. Verify each cached
 and scratch image independently. Check the previous image against the new
 inputs as well. A hidden symbol changing from strong to weak with the
 same body and no competing definition still has a legal prior placement.
-All other previous images in the saved prefixes must fail. The replay
+Two edits to discarded functions likewise leave the old image legal,
+even when one adds a reference to a new import. Setting SHF_GNU_RETAIN
+on the referring function makes that same image fail. All other
+previous images in the saved prefixes must fail. The replay
 covers import addition and removal, data via the
 GOT, function calls via the PLT, ordinary byte changes and packed C
 function-pointer tables. Independently corrupt an encoded loader site

@@ -126,11 +126,17 @@ fn inventory(objects: &[Elf<'_>], discarded: &BTreeSet<Id>) -> Result<[Vec<Contr
     Ok(arrays)
 }
 
+// Shared objects reaching startup validation have already passed the
+// dedicated hosted mapping check. No executable can have a null entry.
+fn hosted(image: &Elf<'_>) -> bool {
+    dynamic::is_client(image) || image.kind == elf::ET_DYN && image.entry == 0
+}
+
 /// The discarded set here contains COMDAT losers only. Every surviving
 /// input array must be accounted for even when GC is enabled. Return
 /// (input ID, output section, address) for the ordinary field checker.
 pub fn locate(objects: &[Elf<'_>], image: &Elf<'_>, discarded: &BTreeSet<Id>) -> Result<Vec<Placement>, ReadError> {
-    if dynamic::is_client(image) {
+    if hosted(image) {
         // Only the default .init/.fini entry convention is supported.
         // Rule out a displaced _init or _fini even in a stripped client.
         for (symbol, section) in [(b"_init", b".init"), (b"_fini", b".fini")] {
@@ -165,7 +171,7 @@ pub fn locate(objects: &[Elf<'_>], image: &Elf<'_>, discarded: &BTreeSet<Id>) ->
             }
             return Err(format!("missing {}", String::from_utf8_lossy(name)).into());
         };
-        if image.kind != elf::ET_EXEC && !dynamic::is_client(image) {
+        if image.kind != elf::ET_EXEC && !hosted(image) {
             return Err(ReadError::Unsupported("startup arrays require an executable".into()));
         }
         if parts.is_empty()

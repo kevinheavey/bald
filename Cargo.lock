@@ -22124,6 +22124,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-validate-aarch64"
+version = "0.1.0"
+dependencies = [
+ "bald-validate-elf",
+ "bald-validate-mapping",
+ "bald-validate-placement",
+ "object",
+ "tempfile",
+]
+
+[[package]]
 name = "bald-validate-archive"
 version = "0.1.0"
 dependencies = [

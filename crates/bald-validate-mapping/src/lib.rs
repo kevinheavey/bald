@@ -4,6 +4,7 @@
 use bald_validate_elf::ReadError::{Malformed as Contradiction, Unsupported};
 use bald_validate_elf::{Elf, ReadError as Error, Section, Segment};
 
+mod hosted;
 mod retired;
 
 const PAGE: u64 = 4096;
@@ -141,10 +142,26 @@ pub fn check_client(elf: &Elf<'_>, pie: bool, frame_header: bool, clone_image: O
     client_loads(elf, pie, frame_header, padding)
 }
 
+/// Require hosted segment conventions, no interpreter and no entry point.
+/// The client checker additionally requires a matching SONAME.
+pub fn check_hosted_shared(elf: &Elf<'_>, frames: bool, clone_image: Option<&[u8]>) -> Result<(), Error> {
+    if elf.kind != 3 || elf.entry != 0 || elf.segments.iter().any(|p| p.kind == 3) {
+        return Err(Contradiction("expected shared ET_DYN with no interpreter or entry".into()));
+    }
+    let padding = clone_image.map_or(Padding::Plain, |bytes| Padding::CloneTable(Some(bytes)));
+    check_loads(elf, None, None, None, Profile { shared: true, client: true, frames, ..Profile::default() }, padding)
+}
+
 /// A GNU incremental CRT link reserves loader and unwind tables even
 /// when ordinary functions are still laid out contiguously.
 pub fn check_incremental_client(elf: &Elf<'_>, image: &[u8], clone_table: bool) -> Result<(), Error> {
     client_loads(elf, true, true, Padding::Hosted(image, clone_table))
+}
+
+/// This is only a layout proposal. The complete ordered set of patch
+/// loads, their capacities and their contents must be checked separately.
+pub fn hosted_spares(elf: &Elf<'_>) -> bool {
+    elf.sections.iter().any(|s| s.name.starts_with(b".bald.") && s.flags & 2 != 0)
 }
 
 fn client_loads(elf: &Elf<'_>, pie: bool, frame_header: bool, padding: Padding<'_>) -> Result<(), Error> {
@@ -169,7 +186,11 @@ fn client_loads(elf: &Elf<'_>, pie: bool, frame_header: bool, padding: Padding<'
         }
     }
     let profile = Profile { client: true, frames: frame_header, ..Profile::default() };
-    check_loads(elf, None, None, None, profile, padding)
+    let replacement = match padding {
+        Padding::Hosted(image, _) if hosted_spares(elf) => Some(image),
+        Padding::Plain | Padding::CloneTable(_) | Padding::Reserved(_) | Padding::Hosted(..) => None,
+    };
+    check_loads(elf, None, None, replacement, profile, padding)
 }
 
 fn check_loads(
@@ -283,7 +304,11 @@ fn check_loads(
             && s.name.starts_with(b".bald.")
         {
             let reserved_rela = dynamic && sections.iter().any(|s| s.name == b".rela.dyn");
-            spare(p, s, image, reserved_rela)?;
+            if client {
+                hosted::spare(elf, p, s, image)?;
+            } else {
+                spare(p, s, image, reserved_rela)?;
+            }
             spares.push(s.name);
         } else {
             let unwind_sections = match group {
@@ -318,6 +343,9 @@ fn check_loads(
     }
     if unwind != frame_header {
         return Err(Contradiction("missing unwind program header".into()));
+    }
+    if client && replaced.is_some() && !sections.iter().any(|s| s.name.starts_with(b".bald.") && s.size > 0) {
+        return Err(Contradiction("empty hosted replacement".into()));
     }
     if !spares.is_empty() && spares != [b".bald.text".as_slice(), b".bald.rodata", b".bald.data"] {
         return Err(Contradiction("incomplete or repeated re-placement loads".into()));
@@ -516,7 +544,11 @@ fn check_contents(
                 _ => None,
             };
             if let Some((image, extra)) = reserve {
-                let capacity = end(s.size, extra)?;
+                let capacity = if s.name == b".eh_frame" && hosted_spares(elf) {
+                    hosted::frame_padding(elf, s)?
+                } else {
+                    end(s.size, extra)?
+                };
                 let start = end(s.offset, s.size)?;
                 let limit = end(start, capacity)?;
                 if image.get(start as usize..limit as usize).is_none_or(|b| b.iter().any(|&v| v != 0)) {

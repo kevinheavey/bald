@@ -11,7 +11,10 @@ pub fn with_client<R>(
     image: &[u8],
     validate: impl FnOnce(&[&[u8]], Request<'_>) -> R,
 ) -> Result<R, ReadError> {
-    if cmd.soname.is_some()
+    if cmd.shared && (cmd.interpreter.is_some() || cmd.entry.is_some() || cmd.gc_sections || cmd.pie) {
+        return Err(Unsupported("hosted shared object must have no interpreter, entry or GC".into()));
+    }
+    if cmd.soname.is_some() != cmd.shared
         || cmd.version_script.is_some()
         || !(cmd.no_incremental || cmd.incremental_client())
         || cmd.entry.as_deref().is_some_and(|s| s != "_start")
@@ -28,7 +31,10 @@ pub fn with_client<R>(
     if cmd.relr && !cmd.pie || cmd.icf.is_some() || cmd.emit_relocs || !cmd.checkable_options() {
         return Err(Unsupported("dynamic executable flags outside the client profile".into()));
     }
-    let interpreter = cmd.interpreter.as_deref().ok_or_else(|| Unsupported("client without interpreter".into()))?;
+    let interpreter = cmd.interpreter.as_deref().map(str::as_bytes);
+    if !cmd.shared && interpreter.is_none() {
+        return Err(Unsupported("client without interpreter".into()));
+    }
     let hashes = match cmd.hash_style {
         Some(Style::Gnu) => HashStyle::Gnu,
         Some(Style::Both) => HashStyle::Both,
@@ -64,7 +70,7 @@ pub fn with_client<R>(
     let request = Request {
         libraries: &libraries,
         hashes,
-        interpreter: Some(interpreter.as_bytes()),
+        interpreter,
         search: None,
         now: cmd.unchecked.iter().any(|f| f == "-z now"),
     };
@@ -72,6 +78,9 @@ pub fn with_client<R>(
 }
 
 pub fn library_request(cmd: &Invocation) -> Result<bald_validate_dynsym::Request<'_>, ReadError> {
+    if cmd.gcc_plugin.is_some() {
+        return Err(Unsupported("GCC shared objects require native input selection".into()));
+    }
     use bald_validate_invocation::HashStyle;
     let hashes = match cmd.hash_style {
         Some(HashStyle::Gnu) => bald_validate_dynsym::HashStyle::Gnu,
