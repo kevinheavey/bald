@@ -519,27 +519,36 @@ fn ordered_padding<'a>(
         let variants = &copies.origins[&z];
         let mut origins: Vec<_> = variants.iter().map(|(&a, &o)| (o, a)).collect();
         origins.sort_unstable();
+        let mut satisfied = 0;
         for (origin, required) in origins {
+            // One copy can already satisfy later, stronger alignments.
+            if required <= satisfied {
+                continue;
+            }
             let key = (group(z), origin);
             let i = rows.partition_point(|row| row.2 < key);
             let &(end, _, next) = rows.get(i)?;
-            // Require an independently located right neighbour for each
-            // copy, including any weaker copy forced by input order.
             if i == 0 || next <= key || next.0 != key.0 {
                 return None;
             }
-            let at = end.checked_sub(z.data.len() as u64)?;
-            if !at.is_multiple_of(required) || holes.insert(i, (at, z, key)).is_some() {
+            // Within a group the left neighbour forces the start.
+            // At a boundary require an exact fit against the right.
+            // Check both sides, including any trailing fill, below.
+            let (before, left, prev) = rows[i - 1];
+            let at = if prev.0 == key.0 {
+                before.checked_add(left.data.len() as u64)?.checked_next_multiple_of(required)?
+            } else {
+                end.checked_sub(z.data.len() as u64)?
+            };
+            if !at.is_multiple_of(required) || at >= end || holes.insert(i, (at, z, key)).is_some() {
                 return None;
             }
-            if at.is_multiple_of(align) {
+            satisfied = copies.class(z, at);
+            if satisfied == align {
                 result.insert(z, at);
                 break;
             }
-            if variants.len() != 2 {
-                return None;
-            }
-            lower.insert((z, required), out.addr + at);
+            lower.insert((z, satisfied), out.addr.checked_add(at)?);
         }
     }
 
