@@ -462,7 +462,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-parse-c"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "anyhow",
  "bald-args-build-id",
@@ -898,7 +898,7 @@ dependencies = [
 
 [[package]]
 name = "bald-build-id-ledger"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "bald-input-cache-io",
  "bald-output-digest",

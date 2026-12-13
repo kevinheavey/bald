@@ -76,7 +76,7 @@ bald-args-ordering-fragment = { path = "crates/bald-args-ordering-fragment", ver
 bald-args-package-metadata = { path = "crates/bald-args-package-metadata", version = "3.0.0" }
 bald-args-parse-a = { path = "crates/bald-args-parse-a", version = "9.0.0" }
 bald-args-parse-b = { path = "crates/bald-args-parse-b", version = "14.0.0" }
-bald-args-parse-c = { path = "crates/bald-args-parse-c", version = "13.0.0" }
+bald-args-parse-c = { path = "crates/bald-args-parse-c", version = "14.0.0" }
 bald-args-parse-macho = { path = "crates/bald-args-parse-macho", version = "11.0.0" }
 bald-args-parser = { path = "crates/bald-args-parser", version = "1.0.0" }
 bald-args-pe = { path = "crates/bald-args-pe", version = "10.0.0" }
@@ -128,7 +128,7 @@ bald-binary-write = { path = "crates/bald-binary-write", version = "1.0.0" }
 bald-bitcode-blob = { path = "crates/bald-bitcode-blob", version = "1.0.0" }
 bald-branch-chain = { path = "crates/bald-branch-chain", version = "6.0.0" }
 bald-bucket-sort = { path = "crates/bald-bucket-sort", version = "2.1.0" }
-bald-build-id-ledger = { path = "crates/bald-build-id-ledger", version = "2.0.1" }
+bald-build-id-ledger = { path = "crates/bald-build-id-ledger", version = "2.0.2" }
 bald-build-runtime = { path = "crates/bald-build-runtime", version = "1.0.0" }
 bald-bumpalloc = { path = "crates/bald-bumpalloc", version = "1.0.0" }
 bald-bumpalloc-classes = { path = "crates/bald-bumpalloc-classes", version = "1.0.0" }
@@ -178,7 +178,7 @@ bald-driver-reports = { path = "crates/bald-driver-reports", version = "2.0.0" }
 bald-dso-aliases = { path = "crates/bald-dso-aliases", version = "3.0.0" }
 bald-dso-definitions = { path = "crates/bald-dso-definitions", version = "5.1.0" }
 bald-dso-gnu-hash = { path = "crates/bald-dso-gnu-hash", version = "1.0.0" }
-bald-dso-group-rescan = { path = "crates/bald-dso-group-rescan", version = "11.0.0" }
+bald-dso-group-rescan = { path = "crates/bald-dso-group-rescan", version = "12.0.0" }
 bald-dso-selection-policy = { path = "crates/bald-dso-selection-policy", version = "15.0.0" }
 bald-dwarf-read = { path = "crates/bald-dwarf-read", version = "2.0.1" }
 bald-dynamic = { path = "crates/bald-dynamic", version = "3.0.3" }
@@ -205,7 +205,7 @@ bald-elf-byteorder = { path = "crates/bald-elf-byteorder", version = "3.0.0" }
 bald-elf-code-fill = { path = "crates/bald-elf-code-fill", version = "2.0.0" }
 bald-elf-common-policy = { path = "crates/bald-elf-common-policy", version = "1.0.0" }
 bald-elf-crel = { path = "crates/bald-elf-crel", version = "1.2.0" }
-bald-elf-cross-reference = { path = "crates/bald-elf-cross-reference", version = "7.0.0" }
+bald-elf-cross-reference = { path = "crates/bald-elf-cross-reference", version = "8.0.0" }
 bald-elf-cross-refs = { path = "crates/bald-elf-cross-refs", version = "1.0.0" }
 bald-elf-ctf = { path = "crates/bald-elf-ctf", version = "1.0.0" }
 bald-elf-diagnostics = { path = "crates/bald-elf-diagnostics", version = "1.0.0" }
@@ -216,7 +216,7 @@ bald-elf-driver-state = { path = "crates/bald-elf-driver-state", version = "1.0.
 bald-elf-error-policy = { path = "crates/bald-elf-error-policy", version = "3.0.0" }
 bald-elf-estimate = { path = "crates/bald-elf-estimate", version = "4.0.1" }
 bald-elf-expression-demand = { path = "crates/bald-elf-expression-demand", version = "12.0.0" }
-bald-elf-extraction-dependencies = { path = "crates/bald-elf-extraction-dependencies", version = "12.0.0" }
+bald-elf-extraction-dependencies = { path = "crates/bald-elf-extraction-dependencies", version = "13.0.0" }
 bald-elf-finish = { path = "crates/bald-elf-finish", version = "1.0.0" }
 bald-elf-finish-post-resolution = { path = "crates/bald-elf-finish-post-resolution", version = "1.0.0" }
 bald-elf-finish-relocatable = { path = "crates/bald-elf-finish-relocatable", version = "1.0.0" }
@@ -280,7 +280,7 @@ bald-elf-replace-dynsym = { path = "crates/bald-elf-replace-dynsym", version = "
 bald-elf-replace-eh = { path = "crates/bald-elf-replace-eh", version = "9.0.0" }
 bald-elf-replace-elf = { path = "crates/bald-elf-replace-elf", version = "9.0.0" }
 bald-elf-replace-first = { path = "crates/bald-elf-replace-first", version = "4.0.0" }
-bald-elf-replace-folds = { path = "crates/bald-elf-replace-folds", version = "2.0.1" }
+bald-elf-replace-folds = { path = "crates/bald-elf-replace-folds", version = "2.0.2" }
 bald-elf-replace-headers = { path = "crates/bald-elf-replace-headers", version = "8.0.0" }
 bald-elf-replace-image = { path = "crates/bald-elf-replace-image", version = "6.0.0" }
 bald-elf-replace-imports = { path = "crates/bald-elf-replace-imports", version = "1.0.0" }
@@ -298,15 +298,15 @@ bald-elf-replace-live = { path = "crates/bald-elf-replace-live", version = "7.0.
 bald-elf-replace-loads = { path = "crates/bald-elf-replace-loads", version = "1.0.0" }
 bald-elf-replace-localized = { path = "crates/bald-elf-replace-localized", version = "3.0.0" }
 bald-elf-replace-needed = { path = "crates/bald-elf-replace-needed", version = "1.0.0" }
-bald-elf-replace-notes = { path = "crates/bald-elf-replace-notes", version = "8.0.0" }
+bald-elf-replace-notes = { path = "crates/bald-elf-replace-notes", version = "9.0.0" }
 bald-elf-replace-object = { path = "crates/bald-elf-replace-object", version = "10.0.0" }
 bald-elf-replace-old = { path = "crates/bald-elf-replace-old", version = "5.0.0" }
 bald-elf-replace-others = { path = "crates/bald-elf-replace-others", version = "8.0.0" }
 bald-elf-replace-own = { path = "crates/bald-elf-replace-own", version = "10.0.0" }
 bald-elf-replace-plan = { path = "crates/bald-elf-replace-plan", version = "7.0.0" }
 bald-elf-replace-properties = { path = "crates/bald-elf-replace-properties", version = "1.0.0" }
-bald-elf-replace-quiet = { path = "crates/bald-elf-replace-quiet", version = "2.0.1" }
-bald-elf-replace-reach = { path = "crates/bald-elf-replace-reach", version = "8.0.0" }
+bald-elf-replace-quiet = { path = "crates/bald-elf-replace-quiet", version = "2.0.2" }
+bald-elf-replace-reach = { path = "crates/bald-elf-replace-reach", version = "9.0.0" }
 bald-elf-replace-refused = { path = "crates/bald-elf-replace-refused", version = "7.0.0" }
 bald-elf-replace-replan = { path = "crates/bald-elf-replace-replan", version = "5.0.0" }
 bald-elf-replace-relay = { path = "crates/bald-elf-replace-relay", version = "1.0.0" }
@@ -1370,7 +1370,7 @@ bald-resolve-name-keys = { path = "crates/bald-resolve-name-keys", version = "7.
 bald-resolve-extract-onepass = { path = "crates/bald-resolve-extract-onepass", version = "1.0.0" }
 bald-resolve-extract-pipeline = { path = "crates/bald-resolve-extract-pipeline", version = "1.0.0" }
 bald-elf-gc-report = { path = "crates/bald-elf-gc-report", version = "13.0.0" }
-bald-version-codes = { path = "crates/bald-version-codes", version = "10.0.0" }
+bald-version-codes = { path = "crates/bald-version-codes", version = "11.0.0" }
 bald-version-script-quoted = { path = "crates/bald-version-script-quoted", version = "1.0.0" }
 bald-version-script-scope = { path = "crates/bald-version-script-scope", version = "1.0.0" }
 bald-script-bytes = { path = "crates/bald-script-bytes", version = "1.0.0" }
