@@ -42,7 +42,7 @@ fn apply_repairs(cache: CacheRead<'_>, verdict: FastVerdict, repairs: Vec<FieldW
                 build_id: (loaded.bid_kind == 1)
                     .then_some(BuildIdDescriptor { output_offset: loaded.bid_off, len: loaded.bid_len }),
             };
-            FastVerdict::Patch(FastPatchPlan { cache: plan, output })
+            FastVerdict::Patch(FastPatchPlan { cache: plan.into_update(), output })
         }
         full @ FastVerdict::Full(_) => full,
     }
@@ -169,7 +169,7 @@ fn a_failed_rename_proof_is_distinct_from_an_earlier_miss() {
         prepare(cache, FastVerdict::Full(FastRelinkMiss::CommandChanged)),
         FastVerdict::Full(FastRelinkMiss::CommandChanged)
     ));
-    let unchanged = bald_fast_relink_plan::CacheUpdatePlan::default();
+    let unchanged = bald_fast_relink_plan::NullUpdatePlan::default();
     assert!(matches!(prepare(cache, FastVerdict::Null(unchanged)), FastVerdict::Null(_)));
     let rename = bald_fast_relink_plan::CacheRenamePlan {
         key_checks: vec![],
@@ -178,6 +178,6 @@ fn a_failed_rename_proof_is_distinct_from_an_earlier_miss() {
         args_hash: 0,
         rename_args_hash: 0,
     };
-    let changed = bald_fast_relink_plan::CacheUpdatePlan { rename: Some(rename), ..Default::default() };
+    let changed = bald_fast_relink_plan::NullUpdatePlan::new(Vec::new(), Some(rename), false, Vec::new());
     assert!(matches!(prepare(cache, FastVerdict::Null(changed)), FastVerdict::Full(FastRelinkMiss::InputProofFailed)));
 }

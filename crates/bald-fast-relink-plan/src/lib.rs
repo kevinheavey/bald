@@ -8,7 +8,7 @@ pub enum FastVerdict {
     Full(FastRelinkMiss),
     /// The existing output is correct once these cache bookkeeping writes
     /// and the observable output-mtime bump are committed.
-    Null(CacheUpdatePlan),
+    Null(NullUpdatePlan),
     /// Shape-preserving input drift can be applied to the existing output.
     Patch(FastPatchPlan),
 }
@@ -161,6 +161,55 @@ pub struct CacheUpdatePlan {
     pub warnings: Vec<String>,
 }
 
+/// Cache bookkeeping before a patch is chosen. A null verdict can never
+/// carry a replacement code root. Only a patch takes the mutable plan.
+///
+/// ```compile_fail,E0594
+/// let mut plan = bald_fast_relink_plan::NullUpdatePlan::default();
+/// plan.code_root = Some([1; 16]);
+/// ```
+#[repr(transparent)]
+#[derive(Default)]
+pub struct NullUpdatePlan(CacheUpdatePlan);
+
+impl NullUpdatePlan {
+    #[inline]
+    pub fn new(
+        repairs: Vec<CacheMtimeRepair>,
+        rename: Option<CacheRenamePlan>,
+        output_restored: bool,
+        warnings: Vec<String>,
+    ) -> Self {
+        Self(CacheUpdatePlan { code_root: None, repairs, rename, output_restored, warnings })
+    }
+
+    #[inline]
+    pub fn into_update(self) -> CacheUpdatePlan {
+        self.0
+    }
+}
+
+impl std::ops::Deref for NullUpdatePlan {
+    type Target = CacheUpdatePlan;
+
+    #[inline]
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+#[test]
+fn promoting_a_null_plan_preserves_bookkeeping() {
+    let null = NullUpdatePlan::new(Vec::new(), None, true, vec!["warning".into()]);
+    assert_eq!(null.code_root, None);
+    let mut patch = null.into_update();
+    assert_eq!(patch.code_root, None);
+    assert!(patch.output_restored);
+    assert_eq!(patch.warnings, ["warning"]);
+    patch.code_root = Some([1; 16]);
+    assert_eq!(patch.code_root, Some([1; 16]));
+}
+
 /// A content-proven input whose cached timestamp can be refreshed.
 pub struct CacheMtimeRepair {
     pub path: String,
@@ -245,6 +294,6 @@ pub struct ChangedInput {
 
 pub enum ForeignVerdict {
     Full(FastRelinkMiss),
-    Null(CacheUpdatePlan),
+    Null(NullUpdatePlan),
     Changed(ForeignChanges),
 }
