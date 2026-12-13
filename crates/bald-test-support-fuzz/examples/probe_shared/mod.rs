@@ -5,7 +5,7 @@ mod image;
 
 use crate::probe_cli::Options;
 use anyhow::Result;
-use bald_test_support_fuzz::{Rng, checked, run, which};
+use bald_test_support_fuzz::{Rng, checked, reference_gnu_ld, run, which};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use generate::{Object, sources};
 use serde_json::{Value, json};
@@ -39,7 +39,13 @@ fn compare(reference: &Outcome, candidate: &Outcome, gnu_pie: bool) -> Vec<Value
         if left.starts_with("ABNORMAL:") || right.starts_with("ABNORMAL:") {
             return vec![json!(["rc", left, right])];
         }
-        if reference.is_err() == candidate.is_err() || left.contains("non-copyable protected") {
+        // Bald refuses a PC-relative reference to a locally bound undefined
+        // weak in PIC output, which lld links to the load address
+        // (clanker-docs/compatibility.md).
+        if reference.is_err() == candidate.is_err()
+            || left.contains("non-copyable protected")
+            || right.contains("(undefined weak, so 0) in PIC output")
+        {
             return vec![];
         }
         return vec![json!(["rc", left, right])];
@@ -294,7 +300,7 @@ pub fn campaign(fmt: Format, modes: &'static [(&'static str, &'static str)]) -> 
     };
     let reference = reference_lld_path(linker);
     let gnu = match options.arch.as_str() {
-        "x86_64" if fmt == Format::Elf => which("ld"),
+        "x86_64" if fmt == Format::Elf => reference_gnu_ld(),
         "aarch64" | "riscv64" => which(&format!("{}-linux-gnu-ld", options.arch)),
         _ => None,
     };

@@ -10,6 +10,12 @@
 # CI can run the release checks, workspace tests, and deep tests independently.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
+# Every redirect from /dev/null fails once something replaces it with a
+# regular file: test binaries then fail to start and tools look missing.
+if [ ! -c /dev/null ]; then
+  echo "error: /dev/null is not a character device; restore it (as root: rm -f /dev/null && mknod -m 666 /dev/null c 1 3)" >&2
+  exit 2
+fi
 
 # Tests inspect local fixtures; inherited debug servers can stall objdump.
 export DEBUGINFOD_URLS=

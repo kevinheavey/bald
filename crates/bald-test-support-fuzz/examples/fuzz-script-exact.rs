@@ -1,14 +1,14 @@
 //! Differential SECTIONS layout comparison and symbol-directed reduction.
 mod probe_cli;
 use anyhow::{Context, Result, ensure};
-use bald_test_support_fuzz::{Rng, checked, run, which};
+use bald_test_support_fuzz::{Rng, checked, reference_gnu_ld, run};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use probe_cli::Options;
 use regex_lite::Regex;
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    env, fs,
+    fs,
     path::{Path, PathBuf},
     process::{Command, ExitCode},
 };
@@ -228,12 +228,7 @@ fn changes(a: &Table, b: &Table, limit: usize) -> Table {
 }
 fn linkers(driver: &str, dir: &Path) -> Result<[PathBuf; 2]> {
     Ok(if driver == "gnu" {
-        let gnu = env::var_os("BALD_REFERENCE_GNU_LD")
-            .filter(|s| !s.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| which("ld"))
-            .context("missing GNU ld")?;
-        [std::path::absolute(gnu)?, dir.join("ld.bfd")]
+        [reference_gnu_ld().context("missing GNU ld")?, dir.join("ld.bfd")]
     } else {
         [reference_lld_path(Flavor::LdLld), dir.join("ld.lld")]
     })
