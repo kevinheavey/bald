@@ -350,6 +350,14 @@ fn command_bloom(cmd: &Command) -> u64 {
     (cmd.input_specs()).flat_map(|spec| spec.sections.iter()).fold(0, |bits, pattern| bits | pattern_bits(pattern))
 }
 pub type Classes = rustc_hash::FxHashMap<Name, bald_script_class_state::Class<InputSpec>>;
+/// Editable commands. Freeze them before deciding constraints.
+///
+/// ```compile_fail,E0599
+/// bald_script_sections::Sections::default().decide_constraints(&[]);
+/// ```
+/// ```compile_fail,E0599
+/// bald_script_sections::Sections::default().decide_live_constraints(&[]);
+/// ```
 #[derive(Clone, Debug, Default)]
 pub struct Sections {
     outputs: bald_par::Once<rustc_hash::FxHashMap<Name, Vec<usize>>>,
@@ -422,7 +430,7 @@ impl<S: std::borrow::Borrow<Sections>> std::ops::Deref for Frozen<S> {
     }
 }
 impl<S: std::borrow::Borrow<Sections>> Frozen<S> {
-    /// One writable input drops an `ONLY_IF_RO` description. No writable inputs drop an `ONLY_IF_RW`.
+    /// A writable input drops an `ONLY_IF_RO` description. `ONLY_IF_RW` requires a writable input.
     /// Inputs of a dropped description fall through to later descriptions or become orphans.
     /// Each input supplies its writability and the result of [`Sections::constrained_matches`].
     pub fn decide_constraints(&self, met: &[(bool, Vec<u32>)]) {
@@ -430,6 +438,14 @@ impl<S: std::borrow::Borrow<Sections>> Frozen<S> {
     }
     pub fn decide_live_constraints(&self, met: &[(bool, Vec<u32>)]) {
         self.decide_in::<true>(met);
+    }
+    fn decide_in<const AFTER_GC: bool>(&self, met: &[(bool, Vec<u32>)]) {
+        let wanted = self.commands.iter().map(|command| match command {
+            Command::Output(output) => output.only_if_write,
+            Command::Assign(_) | Command::Discard(_) | Command::Assert(..) => None,
+        });
+        let decision = bald_script_clause_policy::constraints::decide(wanted, met, AFTER_GC);
+        let _ = self.dropped.set(Box::new(decision));
     }
 }
 impl Frozen {
@@ -678,22 +694,6 @@ impl Sections {
             }
         }
         (!met.is_empty()).then_some(met)
-    }
-    #[deprecated(note = "Freeze the script before deciding constraints. Use Frozen::decide_constraints.")]
-    pub fn decide_constraints(&self, met: &[(bool, Vec<u32>)]) {
-        self.decide_in::<false>(met);
-    }
-    #[deprecated(note = "Freeze the script before deciding constraints. Use Frozen::decide_live_constraints.")]
-    pub fn decide_live_constraints(&self, met: &[(bool, Vec<u32>)]) {
-        self.decide_in::<true>(met);
-    }
-    fn decide_in<const AFTER_GC: bool>(&self, met: &[(bool, Vec<u32>)]) {
-        let wanted = self.commands.iter().map(|command| match command {
-            Command::Output(output) => output.only_if_write,
-            Command::Assign(_) | Command::Discard(_) | Command::Assert(..) => None,
-        });
-        let decision = bald_script_clause_policy::constraints::decide(wanted, met, AFTER_GC);
-        let _ = self.dropped.set(Box::new(decision));
     }
     /// Whether the link dropped this command, an `ONLY_IF_RO`/`ONLY_IF_RW`
     /// description whose inputs did not qualify: ld then acts as though
