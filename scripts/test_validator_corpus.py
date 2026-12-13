@@ -91,6 +91,31 @@ class Corpus(unittest.TestCase):
         ):
             return survey.replay("case", self.root, pin, args)
 
+    def test_after_rechecks_initial_pin_and_measures_both_snapshots(self):
+        pin, size = self.snapshot([])
+        initial = self.root / "cold"
+        initial.mkdir()
+        for file in self.root.iterdir():
+            if file.is_file():
+                shutil.copyfile(file, initial / file.name)
+        args = SimpleNamespace(validator=Path(__file__), timeout=1, runs=3, max_ms=None, max_rss_kib=None)
+        result = subprocess.CompletedProcess([], 0, "verified 1 contributions, 2 relocation fields, 40 bytes,", "")
+        with patch.object(subprocess, "run", return_value=result) as run, patch.object(
+            survey, "measure", return_value={}
+        ) as measure:
+            row = survey.replay("case", self.root, pin, args, after=(initial, pin))
+            command = [str(args.validator.absolute()), "--replay-capture", str(self.root), pin,
+                       "--after", str(initial), pin]
+            self.assertEqual(run.call_args.args[0], command)
+            self.assertEqual(measure.call_args.args[0], command)
+            self.assertEqual(row["after"]["pin"], pin)
+            self.assertEqual(row["after"]["replay_bytes"], size + 12)
+            self.assertEqual(row["replay_bytes"], 2 * (size + 12))
+            bad = survey.replay("case", self.root, pin, args, after=(initial, "0" * 64))
+            self.assertEqual(bad["status"], "blocked")
+            self.assertIn("snapshot changed", bad["error"])
+            measure.assert_called_once()
+
     def test_separate_rust_status_and_budgets(self):
         result = self.check(0, "verified 1 contributions, 2 relocation fields, 40 bytes, 0 unwind records")
         self.assertEqual(result["status"], "verified")

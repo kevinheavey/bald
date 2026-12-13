@@ -180,11 +180,15 @@ linked by both the original and the newly built linker.
 
 Each stage stores a sealed capture. The first incremental capture keeps an
 independent copy of all active inputs. Later snapshots share equal blobs
-by hard link. On a constrained filesystem `--share-inputs` also hard-links
-the original inputs, saving one copy. This updates inode change times
-during the test. Bald may consequently inspect unchanged inputs and fall
-back to a full link at restart. The constrained profile records that reason.
-The default profile requires the restart to take the no-op route.
+by hard link. The default profile requires the restart to take the no-op
+route. On a constrained filesystem `--share-inputs` also hard-links the
+original inputs, saving one copy. The harness reserves those links for
+all stages and stale controls before the cold link. Setup changes inode
+change times once. Publication checks that the active frozen inputs keep
+the same inode and timestamps between links. Avoid deleting or moving
+individual stages until the history is complete. This constrained profile
+allows a full restart only with an explicit fast-relink decline and records
+the reason in the report.
 
 Keep the snapshots immutable. The `history.json` report retains pins,
 link routes, runtime checks and the separate Rust verdicts. The optional
@@ -192,6 +196,34 @@ link routes, runtime checks and the separate Rust verdicts. The optional
 image. Exit 2 indicates unsupported coverage. A failed runtime check,
 contradiction on a genuine image or missed control fails the campaign.
 Use `--runs N` to add wall-time and peak-RSS samples to each replay.
+
+For a Bald dependency replacement and a subsequent no-op, the harness
+appends `--after COLD_DIR COLD_SHA256` to `--replay-capture`, including for
+the stale dependency control. Rust checks the initial incremental link
+first to account for any retired atoms in the merged pool. The report
+includes the cold pin and counts both snapshots in replay bytes, time
+and peak memory. Startup fallbacks and the small CLI use one snapshot.
+
+### Replay an existing history
+
+Record the SHA-256 digest of `history.json` at collection time and retain
+it independently. To replay later, copy the original capture, that history
+and its sealed stage directories. Use the trusted digests for the history
+and original capture. The following command requires only the validator
+and Python harness. It never invokes Cargo, a linker or a saved executable.
+
+```sh
+python3 scripts/verify-validator-cargo-edits.py --package bald \
+    --capture /tmp/bald-link --pin "$original_pin" --work /tmp/bald-edits \
+    --validator "$validator" --replay-only "$history_pin" --json /tmp/replay.json
+```
+
+The harness checks the history digest and requested stage pins before
+starting validation. It leaves `history.json` unchanged and writes any
+requested report outside the captures. Use `--through` to replay a prefix.
+Adding `--stale-controls` creates temporary hard links beside the work
+directory and changes inode change times, so reserve that option for
+completed histories in a writable location.
 
 ## Validate a Cargo workspace rebuild
 

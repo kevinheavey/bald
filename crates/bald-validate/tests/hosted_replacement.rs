@@ -1,5 +1,5 @@
-//! Two unchanged SHF_MERGE strings leave their initial pool when their
-//! owning objects are replaced. Only the original images are executed.
+//! Whole-section SHF_MERGE copies in replacement images. Only unmodified
+//! linker outputs are executed.
 #![cfg(all(target_arch = "x86_64", target_os = "linux", not(kani)))]
 #![forbid(unsafe_code)]
 
@@ -19,14 +19,14 @@ fn assemble(dir: &Path, name: &str, source: &str) {
     assert!(status.success());
 }
 
-fn getter(dir: &Path, first: bool, edited: bool) {
-    // Change a single immediate and the local symbol's spelling. The
-    // section names, sizes, string bytes and relocation sites are stable.
+fn getter(dir: &Path, first: bool, edited: bool, byte_delta: u8) {
+    // Change the immediate and label spelling independently of string bytes.
     let (obj, function, tail, byte) = if first {
         ("x.o", "getx", "movl %eax,%edi; jmp gety", 20)
     } else {
         ("y.o", "gety", "addl %edi,%eax; ret", 10)
     };
+    let byte = byte + byte_delta;
     let label = if edited { "other" } else { "value" };
     let add = if edited { 7 } else { 6 };
     let source = format!(
@@ -136,9 +136,7 @@ fn controls(saved: &Replay, previous: &[u8], edits: usize) {
     }
 }
 
-#[test]
-#[ignore = "requires GCC, glibc, Bald and the link_snapshot example"]
-fn hosted_replacement_keeps_the_edited_objects_and_unwind_records_consistent() {
+fn setup() -> tempfile::TempDir {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     symlink(fs::canonicalize(env::var_os("BALD_INTERNAL_TEST_GC_LINKER").unwrap()).unwrap(), dir.join("ld.bfd"))
@@ -166,12 +164,20 @@ fn hosted_replacement_keeps_the_edited_objects_and_unwind_records_consistent() {
         .long 0
     "#,
     );
-    getter(dir, true, false);
-    getter(dir, false, false);
+    getter(dir, true, false, 0);
+    getter(dir, false, false, 0);
+    temp
+}
+
+#[test]
+#[ignore = "requires GCC, glibc, Bald and the link_snapshot example"]
+fn hosted_replacement_keeps_the_edited_objects_and_unwind_records_consistent() {
+    let temp = setup();
+    let dir = temp.path();
     let mut previous = Vec::new();
     for edits in 0..=2 {
         if edits != 0 {
-            getter(dir, edits == 1, true);
+            getter(dir, edits == 1, true, 0);
         }
         let saved = link(dir, edits);
         let checked = validate_invocation(&saved.invocation, &saved.image).unwrap();
@@ -181,4 +187,47 @@ fn hosted_replacement_keeps_the_edited_objects_and_unwind_records_consistent() {
         }
         previous = saved.image;
     }
+}
+
+#[test]
+#[ignore = "requires GCC, glibc, Bald and the link_snapshot example"]
+fn changing_only_a_local_merged_string_needs_the_verified_initial_pool() {
+    let temp = setup();
+    let dir = temp.path();
+    let initial = link(dir, 0);
+    let baseline = validate_invocation(&initial.invocation, &initial.image).unwrap();
+
+    // Keep the local .Lvalue label, instructions, and references identical.
+    // Even the object file must differ in exactly this one string byte.
+    let mut before = fs::read(dir.join("x.o")).unwrap();
+    let obj = bald_validate_elf::parse(&before).unwrap();
+    let strings = obj.sections.iter().find(|s| s.name == b".rodata.str1.1").unwrap();
+    assert_eq!(strings.data, [20, 0]);
+    let at = strings.offset as usize;
+    before[at] = 21;
+    getter(dir, true, false, 1);
+    assert_eq!(fs::read(dir.join("x.o")).unwrap(), before);
+
+    let mut edit = link(dir, 1);
+    let elf = parse_pie(&edit.image).unwrap();
+    let section = |name: &[u8]| elf.sections.iter().find(|s| s.name == name).unwrap();
+    let old = section(b".rodata");
+    let new = section(b".bald.rodata");
+    assert_eq!(old.data, [20, 0, 10, 0]);
+    assert_eq!(new.data, [21, 0]);
+    // The superseded string has no justification in the new inputs.
+    assert!(validate_invocation(&edit.invocation, &edit.image).is_err());
+    let function = elf.symbols.iter().find(|s| s.name == b"getx").unwrap();
+    let text = elf.sections[function.section];
+    let place = (text.offset + function.value - text.addr + 3) as usize;
+    let stale = i32::try_from(i128::from(old.addr) - i128::from(function.value + 7)).unwrap();
+    let changed = [old.offset as usize, new.offset as usize];
+    assert_eq!(bald_validate::validate_after(&initial, &edit).unwrap(), baseline);
+    for at in changed {
+        edit.image[at] ^= 1;
+        assert!(bald_validate::validate_after(&initial, &edit).is_err());
+        edit.image[at] ^= 1;
+    }
+    edit.image[place..place + 4].copy_from_slice(&stale.to_le_bytes());
+    assert!(bald_validate::validate_after(&initial, &edit).is_err());
 }

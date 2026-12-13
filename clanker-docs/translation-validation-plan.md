@@ -7,11 +7,10 @@ Ultimately a developer should be able to replay a captured Clang or Cargo
 link, find out exactly which claims were checked, and trace a wrong call
 back to the input reference and the provider it should have used.
 
-The first active-library campaign now passes. The main
-target is ordinary Linux x86-64 C, C++ and Rust builds, including Bald
-linking itself. The longer horizon covers other ELF targets, Mach-O,
-PE/COFF and Wasm. See the [current contract](../crates/bald-validate/README.md)
-for what the validator supports today.
+The validator now checks complete native links on Linux x86-64, including
+Bald linking itself. Each profile still has limits. Use the
+[current contract](../crates/bald-validate/README.md) to choose a profile
+and the evidence below to see which applications have actually passed.
 
 [Start here](#next-three-reviews) · [Link requirements](#contract-for-every-milestone) ·
 [Work queue](#work-queue) · [Other targets](#7-other-architectures-and-formats) ·
@@ -28,11 +27,11 @@ comparison with another linker can support that claim. None alone closes it.
 | 0. Static ELF pilot | Compiler fixture, code-only edits, ordinary GNU archives and the historical weak-caller regression | Demonstrated within the [pilot limits](translation-validation-pilot.md) |
 | 1. Active libraries | Two cold GNU links using installed zlib and Brotli, including their original merged constants | Demonstrated on both probes, including damage controls |
 | 2. Structural incremental ELF | The 14 GNU library images, the mixed code/data moved-function histories and recovery after edits | All 14, the mixed moves and GNU publication cases pass. See limits below |
-| 3. Complete static programs | A musl C executable built by the compiler driver, then a multi-file C++ program with templates, constructors and unwinding | Static musl programs pass, including printf. Freestanding C++ catch records pass. Full C++ runtime open |
-| 4. Dynamic ELF | A PIE and its own shared library, then ordinary GCC and Clang programs linked against the system runtime | RELA and RELR PIE and clients of two verified libraries pass in restricted profiles. System runtime open |
-| 5. Real toolchains | Cargo rebuilds, a Rust CLI, a C++ application and a self-hosted Bald link, including incremental dynamic edits | Cargo static `no_std` with a dependency passes. Hosted and self-hosted links open |
-| 6. Application corpus | Replay and validate the seven Linux application links below, with the original settings | Open. No coverage inferred from benchmark success |
-| 7. Other targets and formats | Independent per-target application and edit-history results | Open. See the target matrix |
+| 3. Complete static programs | A musl C executable built by the compiler driver, then a multi-file C++ program with templates, constructors and unwinding | Static musl and glibc programs pass. A three-file static G++ program throws, unwinds, runs cleanup and catches the exception |
+| 4. Dynamic ELF | A PIE and its own shared library, then ordinary GCC and Clang programs linked against the system runtime | Hosted GCC and Clang executables, versioned providers and glibc client edits pass in the profiles below |
+| 5. Real toolchains | Cargo rebuilds, a Rust CLI, a C++ application and a self-hosted Bald link, including incremental dynamic edits | Cargo workspace, ripgrep dev and release, hosted C++ and the native Bald self-link pass. See the separate edit results below |
+| 6. Application corpus | Replay and validate the seven Linux application links below, with the original settings | Seven manifests inventoried. None of those seven original captures replayed here |
+| 7. Other targets and formats | Independent per-target application and edit-history results | First AArch64 application and edit checks pass under QEMU. See the target matrix |
 
 Milestone numbers give the preferred delivery order. Some work can
 proceed in parallel. Start dynamic binding on small libraries as
@@ -52,8 +51,7 @@ fixtures. They give no estimate of the fraction of customer links covered.
 
 Keep the [Linux deep validation job](../.github/workflows/deep-validation.yml)
 green. Use the [reproduction commands](../crates/bald-validate/README.md#checks)
-before and after changing a rule. The current bounded proofs cover three
-small predicates. Image validation only covers the declared properties
+before and after changing a rule. The pilot's three bounded proofs covered small predicates. Image validation only covers the declared properties
 of the individual invocation.
 
 ## Contract for every milestone
@@ -168,7 +166,15 @@ with test hooks enabled. Six stale same-address images failed. The
 ordinary run covers 47 links without hooks. These are GNU profile results
 on an executable tmpfs using x86-64 Bald and GNU binutils 2.44.
 The separate ordered-archive live-loser case still takes the full route
-where its harness demands re-placement. It remains outside this passing set.
+where its harness demands re-placement. The [companion](../scripts/validator-corpus.md#check-removal-of-a-live-weak-alias)
+requires that guarded fallback with anonymous assembly and re-placement
+with the same entry given a file identity. Both drivers pass 12 images
+in total and reject six controls. This leaves the original route assertion open.
+
+**I5 at `15f5ad14c3`.** Nine saved generated histories ran with one and
+four workers. Of 62 images, 20 were full links, 34 were replacements,
+six were patches and two were no-ops. Forty previous images contradicted
+the edit. Four remained valid after a no-op or a change to discarded code.
 
 Cache integrity, publication atomicity, performance and deterministic
 output remain separate tests. A checker that never reads the cache cannot
@@ -253,8 +259,13 @@ A mutation changing a pointer and its RELATIVE addend together fails against
 the original field. Frozen system libraries are trusted inputs. The checker
 reconstructs the ordered lookup scope and verifies the interface used by
 the executable. [Constructed providers](../crates/bald-validate/tests/client.rs)
-have a separate check from their own objects. Still extend cross-library
-interposition, versions, TLS and provider replacement histories.
+have a separate check from their own objects. The [shared library tests](../crates/bald-validate/tests/hosted_shared.rs)
+also check the compilation of real providers and two clients. Additional
+[provider edits](../crates/bald-validate/tests/hosted_service.rs) cover
+changing required versions and SONAMEs, unchanged clients after a change
+to the provider body, and TLS imports with the same offset in two modules.
+Swapping the module identities is an error even at equal offsets.
+Wider symbol lookup and arbitrary runtime search paths remain open.
 
 **D7 histories.** [The hand-written cases](../crates/bald-validate/tests/dynamic_history.rs)
 exercise fixed slots, lazy/eager binding and RELA/RELR together with real
@@ -262,8 +273,17 @@ imports. [Generated cases](../crates/bald-test-support-fuzz/examples/fuzz-increm
 check the incremental and fresh results independently at each selected stage.
 A stale image can remain correct after a change with no observable effect.
 A smaller active unwind search table may require previously validated bytes
-to account for retired rows. The remaining matrix includes changing TLS
-layouts, provider identity and driver-level applications.
+to account for retired rows. At `4a18f3c4b2`, 27 saved histories
+covered 137 stages, 274 fresh and incremental validations and 107
+required stale rejections. Three old images remained legal. At
+`86f01a8115`, the extended set includes regular and thin archive edits,
+32 histories and 165 stages. Continue expanding generated
+coverage separately from the compiler-driven client histories.
+
+**Two production corrections.** TLS resizing exposed overlapping initialized
+data and stale section alignment. The linker fixes are `204637fdff` and
+`615b1e9e73`. The dynamic fuzz harness now checks overlap, section
+alignment and TLS layout without blanket exceptions for these failures.
 
 **State the loader assumptions.** For a shared object, check the contract
 it publishes to a future loader. For a program with a frozen dependency
@@ -299,6 +319,14 @@ Partial-link and retained-relocation profiles are documented in the
 A [fast build ID collision](../crates/bald-validate-build-id/README.md)
 shows why matching an identifier cannot replace checking the live bytes.
 
+**T6 and T7.** [Full and ThinLTO cases](../crates/bald-validate-lto)
+check the native plugin boundary and prevailing definitions. Changing
+an import and replaying the old native result is a separate control.
+Compiler optimization and code generation remain trusted. The
+[split debug campaign](../crates/bald-validate-debug) checks two-unit
+GCC and Clang programs, including companion identity, CRC, DWARF fields
+and function ranges. An ordinary native check still excludes these bytes.
+
 **T4 and T5 checkpoints.** The three-file G++ case passes with PIC
 imports and with ordinary PIE typeinfo COPY relocations. The
 [virtual dispatch case](../crates/bald-validate/tests/hosted_vtables.rs)
@@ -323,9 +351,27 @@ sections (4,104,335 bytes). One optimized run took 104 seconds and
 3,550,328 KiB peak RSS on a shared machine. Re-pin after changing the
 first instruction of the input defining Rust `main`, keeping the output
 and build ID untouched. The checker rejected the stale byte in input 5,
-section 124. This covers the final native executable only. The build
-driver, intermediate links and incremental self-link stages need separate
-evidence.
+section 124.
+
+**Incremental T5.** The [Cargo edit harness](../scripts/verify-validator-cargo-edits.py)
+keeps the original runtime and SDK, regenerates the binary crate into a
+single object and first reproduces the edited dependency's native members.
+The startup, no-op, leaf replacement, dependency replacement and restart
+images passed. The two edits changed the package and Binutils versions
+printed by the resulting linkers. Each also linked a program returning
+42. The constrained storage run changed inode timestamps while sharing
+frozen input blobs. At restart the linker exhausted its inspection budget
+and did a full link. This run establishes fallback, not a no-op restart.
+
+The leaf check covered 1,249,269 contributions, 3,876,900 fields,
+175,208,440 bytes, 913,119 unwind records and 174,428 dynamic fields
+in 73 seconds. Checking the dependency edit and its initial link took
+105 seconds and 6,088,076 KiB peak RSS in one local run. Both counts
+exclude the same non-allocated DWARF as the cold build. Replaying the preceding
+executables against the new inputs failed at the leaf version byte and
+the missing current string placement, respectively. This covers
+the final native link. The build driver and intermediate links need
+separate evidence. Keep the existing release self-host comparison.
 
 | ID | Depends on | Deliverable and decisive check |
 | --- | --- | --- |
@@ -393,6 +439,14 @@ output kind. A port of the reader alone earns no application coverage.
 | M1 | Mach-O arm64 executable and dylib, then x86-64 | Check archive loading, coalescing, dead stripping, branch islands, load commands, symbol ordinals, chained fixups, compact unwind and requested signatures. Reject a correctly encoded bind to the wrong dylib. Use [macOS captures](../scripts/bench-macho-captures.py). |
 | P1 | PE/COFF x86-64 EXE and DLL, then ARM64 and i386 | Check COMDAT selection, section ordering, imports, exports, base relocations, unwind and TLS directories. Reject a wrong IAT slot after rebasing. Validate PDB identity and ranges separately. Use [Windows application edits](../scripts/bench-incremental-windows-apps.py). |
 
+**X1 evidence.** The [AArch64 profile](../crates/bald-validate-aarch64)
+uses Clang and both Bald and LLD. Freestanding links check branch
+protection, address pairs, long branches via veneers and relaxation.
+The edit series has seven executable stages, including two patches,
+one no-op and three full fallbacks after the initial link. QEMU verifies
+the expected return values separately. This does not cover a hosted
+AArch64 runtime or untested targets.
+
 Start a second format only after A2 and the first end-to-end ELF
 application, unless a concrete regression warrants pulling one forward.
 Use [Mach-O and Wasm histories](../crates/bald-test-support-fuzz/examples/fuzz-incremental-foreign)
@@ -454,10 +508,10 @@ rejection behavior.
 
 ### Next three reviews
 
-1. **Self-link.** Drive the complete frozen Bald link through selection,
-   export rooting, placement, loader and unwind checks. Record CPU, memory
-   and the first unsupported obligation. Repeat after a leaf edit and a
-   shared dependency edit.
+1. **Self-link.** Repeat the two replacements with a no-op restart,
+   then change code size and archive membership. Validate intermediate
+   compiler and build-script links separately. Measure retained memory
+   before enabling a required CI run.
 2. **Incremental programs.** Extend the current C histories and Rust
    workspace sample through mixed TLS, provider changes, re-placement and
    crash recovery. Keep old images as controls when their semantics change.

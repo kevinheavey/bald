@@ -37,24 +37,38 @@ fn substitute(index: usize) -> u8 {
     (0..5).fold(0x63, |byte, bits| byte ^ x.rotate_left(bits))
 }
 
-fn round(state: [u8; 16], key: &[u8], table: &[u8; 256]) -> [u8; 16] {
+// A substituted byte's contribution to one MixColumns output. Its
+// coefficients [2,1,1,3] rotate by one row per successive input row.
+fn column(index: usize) -> u32 {
+    let x = substitute(index);
+    u32::from_le_bytes([product(x, 2), x, x, product(x, 3)])
+}
+
+fn round(state: [u8; 16], key: &[u8], table: &[u32; 256]) -> [u8; 16] {
     let mut out = [0; 16];
     out[..key.len()].copy_from_slice(key);
-    for column in 0..4 {
-        let mut rows = [0, 5, 10, 15].map(|i| table[state[(4 * column + i) % 16] as usize]);
-        for row in 0..4 {
-            let [a, b, c, d] = rows;
-            out[4 * column + row] ^= product(a, 2) ^ product(b, 3) ^ c ^ d;
-            rows.rotate_left(1);
-        }
+    for (col, word) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        // ShiftRows chooses one byte from each column before mixing.
+        let [a, b, c, d] = [0, 5, 10, 15].map(|i| table[state[(4 * col + i) % 16] as usize]);
+        *word =
+            (u32::from_le_bytes(*word) ^ a ^ b.rotate_left(8) ^ c.rotate_left(16) ^ d.rotate_left(24)).to_le_bytes();
     }
     out
 }
 
-pub(super) fn digest(data: &[u8]) -> [u8; 20] {
-    let table = std::array::from_fn(substitute);
+pub(super) fn digest(data: &[u8], descriptor: std::ops::Range<usize>) -> [u8; 20] {
+    let table = std::array::from_fn(column);
     let mut acc = PI;
-    for (number, chunk) in data.chunks(1 << 20).enumerate() {
+    const CHUNK: usize = 1 << 20;
+    for (number, chunk) in data.chunks(CHUNK).enumerate() {
+        // Only a chunk intersecting the descriptor needs a temporary
+        // copy. A descriptor can cross the boundary between two chunks.
+        let mut chunk = std::borrow::Cow::Borrowed(chunk);
+        let start = descriptor.start.saturating_sub(number * CHUNK);
+        let end = descriptor.end.saturating_sub(number * CHUNK).min(chunk.len());
+        if start < end {
+            chunk.to_mut()[start..end].fill(0);
+        }
         let seed = STEP.wrapping_mul(number as u64);
         for lane in 0..8u32 {
             let lo = PI[0] ^ A.wrapping_mul(lane.into()) ^ seed.rotate_left(7 * lane);
@@ -80,7 +94,7 @@ fn first_round_from_fips_197_aes128_example() {
     let state = 0x00102030405060708090a0b0c0d0e0f0u128;
     let key = 0xd6aa74fdd2af72fadaa678f1d6ab76feu128;
     let expected = 0x89d810e8855ace682d1843d8cb128fe4u128;
-    let result = round(state.to_be_bytes(), &key.to_be_bytes(), &std::array::from_fn(substitute));
+    let result = round(state.to_be_bytes(), &key.to_be_bytes(), &std::array::from_fn(column));
     assert_eq!(u128::from_be_bytes(result), expected);
 }
 
@@ -100,6 +114,35 @@ fn lane_and_chunk_boundaries() {
         (1_048_577, "e09a62c4081a307bc76e10b095bc501d432f8c5d"),
     ] {
         let expected = std::array::from_fn(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap());
-        assert_eq!(digest(&bytes[..n]), expected, "{n} bytes");
+        assert_eq!(digest(&bytes[..n], 0..0), expected, "{n} bytes");
+    }
+}
+
+#[test]
+fn each_input_row_agrees_with_the_fips_mix_columns_matrix() {
+    // All four rotations, all 256 field elements. Every other term in
+    // the column is combined solely by XOR.
+    let matrix = [[2, 3, 1, 1], [1, 2, 3, 1], [1, 1, 2, 3], [3, 1, 1, 2]];
+    for index in 0..256 {
+        let x = substitute(index);
+        for row in 0..4 {
+            let expected = matrix.map(|coefficients| product(x, coefficients[row]));
+            assert_eq!(column(index).rotate_left(8 * row as u32).to_le_bytes(), expected);
+        }
+    }
+}
+
+#[test]
+fn masking_across_a_chunk_boundary_preserves_both_neighbors() {
+    let edge = 1 << 20;
+    let descriptor = edge - 12..edge + 8;
+    let mut image = vec![0x5a; edge + 9];
+    let actual = digest(&image, descriptor.clone());
+    image[descriptor.clone()].fill(0);
+    assert_eq!(actual, digest(&image, 0..0));
+    for at in [descriptor.start - 1, descriptor.end] {
+        image[at] ^= 1;
+        assert_ne!(actual, digest(&image, descriptor.clone()));
+        image[at] ^= 1;
     }
 }

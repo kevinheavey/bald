@@ -11,14 +11,14 @@ pub(super) fn check(
     view: &mut Tables<'_>,
     address: impl Fn(usize, usize) -> Option<u64>,
     mode: Mode,
-    imports: &BTreeMap<(usize, usize), usize>,
-    local: &BTreeMap<u64, u64>,
+    client: &crate::Client<'_>,
 ) -> Result<(usize, usize, usize), ReadError> {
+    let tail = client.indirect.dyn_tail;
     if image.kind != elf::ET_DYN {
         if mode == Mode::Relr || view.section(b".relr.dyn").is_some() {
             return Err("unexpected packed relocations in fixed executable".into());
         }
-        return Ok((0, 0, 0));
+        return Ok((0, 0, tail));
     }
     let mut cells = BTreeMap::new();
     let mut pointers = Rebases::new(mode);
@@ -26,7 +26,10 @@ pub(super) fn check(
         for r in obj.relas.iter().filter(|r| r.kind == elf::R_X86_64_64) {
             let Some(base) = address(file, r.section) else { continue };
             let source = obj.sections.get(r.section).ok_or("missing client relocation source")?;
-            if let Some(&row) = imports.get(&(file, r.symbol)) {
+            if client.indirect.relocated((file, r.symbol)) {
+                continue;
+            }
+            if let Some(&row) = client.imported_pointers.get(&(file, r.symbol)) {
                 let name = source
                     .name
                     .strip_prefix(b".data.rel.local.DW.ref.")
@@ -46,16 +49,16 @@ pub(super) fn check(
             }
         }
     }
-    for (&place, &word) in local {
+    for (&place, &word) in &client.local {
         pointers.insert_got(place, word)?;
     }
     let (relatives, packed) = pointers.check_client(view)?;
     // The absolute relocations follow RELATIVE, GLOB_DAT and COPY. The
     // input cell and its provider's version jointly determine each write.
     let rows = view.section(b".rela.dyn").map_or(&[][..], |s| s.data.as_chunks::<24>().0);
-    let trailing = cells.len();
+    let trailing = cells.len() + tail;
     let start = rows.len().checked_sub(trailing).ok_or("missing imported pointer relocations")?;
-    for row in &rows[start..] {
+    for row in &rows[start..rows.len() - tail] {
         let place = u64::from_le_bytes(row[..8].try_into().unwrap());
         let index = u32::from_le_bytes(row[12..16].try_into().unwrap()) as usize;
         let addend = i64::from_le_bytes(row[16..].try_into().unwrap());

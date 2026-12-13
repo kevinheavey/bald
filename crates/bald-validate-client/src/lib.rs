@@ -70,6 +70,7 @@ pub struct Client<'a> {
     pie: bool,
     local: BTreeMap<u64, u64>,
     scope: binding::Scope,
+    indirect: bald_validate_startup::ifunc::hosted::Plan,
 }
 
 impl<'a> Client<'a> {
@@ -120,6 +121,9 @@ impl<'a> Client<'a> {
     /// The ordinary field checker must verify each call at its actual
     /// location against this unbiased PLT address.
     pub fn target(&self, file: usize, symbol: usize) -> Option<u64> {
+        if let Some(stub) = self.indirect.stub((file, symbol)) {
+            return Some(stub);
+        }
         if let Some(slot) = self.preemptible.get(&(file, symbol)) {
             return slot.plt;
         }
@@ -132,13 +136,23 @@ impl<'a> Client<'a> {
         self.imported_pointers.contains_key(&(file, symbol))
     }
 
+    pub fn indirect(&self) -> &bald_validate_startup::ifunc::hosted::Plan {
+        &self.indirect
+    }
+
     pub fn direct(&self, file: usize, symbol: usize) -> Option<u64> {
+        if let Some(stub) = self.indirect.stub((file, symbol)) {
+            return Some(stub);
+        }
         let &row = self.references.get(&(file, symbol))?;
         self.imports[row - 1].address
     }
 
     /// The GLOB_DAT or TPOFF64 slot used by a GOT input relocation.
     pub fn got(&self, file: usize, symbol: usize) -> Option<u64> {
+        if let Some(slot) = self.indirect.got((file, symbol)) {
+            return Some(slot);
+        }
         if let Some(slot) = self.preemptible.get(&(file, symbol)) {
             return slot.got;
         }
@@ -166,6 +180,8 @@ pub fn generated(name: &[u8]) -> bool {
             | b".got.plt"
             | b".got"
             | b".plt.got"
+            | b".iplt"
+            | b".igot"
             | b".rela.dyn"
             | b".relr.dyn"
             | b".rela.plt"
@@ -307,6 +323,7 @@ pub fn check<'a>(
         local,
         pie: image.kind == elf::ET_DYN,
         scope: binding::Scope::default(),
+        indirect: bald_validate_startup::ifunc::hosted::check(objects, image, &view, &address, lld, reserved)?,
     };
     for (row, record) in view.symbols.data.as_chunks::<24>().0.iter().enumerate().skip(1) {
         let name = dynamic::string(view.strings.data, word(record))?;
@@ -388,12 +405,18 @@ pub fn check<'a>(
     if view.strings.data.split(|&b| b == 0).any(|s| !s.is_empty() && !names.contains(s)) {
         return Err("unexplained client dynamic string".into());
     }
-    let (relatives, packed, trailing) =
-        rebases::check(objects, image, &mut view, &address, mode, &client.imported_pointers, &client.local)?;
+    let (relatives, packed, trailing) = rebases::check(objects, image, &mut view, &address, mode, &client)?;
     let trailing = copies.check(image, &view, trailing, lld, objects, &address)?;
     client.dynamic_fields += packed;
-    let slots =
-        dispatch::check(image, &mut view, request.now, resolver, reserved, (relatives, trailing), client.local.len())?;
+    let slots = dispatch::check(
+        image,
+        &mut view,
+        request.now,
+        resolver,
+        reserved,
+        (relatives, trailing, client.indirect.plt_tail),
+        client.local.len(),
+    )?;
     client.preemptible = dispatch::published::check(
         objects,
         |f, s| address(f, s).is_some(),

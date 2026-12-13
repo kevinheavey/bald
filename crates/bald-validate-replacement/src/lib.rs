@@ -5,6 +5,7 @@
 //! slots may be reused. No cache claims or linker-produced IDs are used.
 //! Check every consumed byte or field again at the recovered placement.
 #![forbid(unsafe_code)]
+pub mod retired;
 pub mod text;
 
 use bald_validate_elf::ReadError::{Malformed, Unsupported};
@@ -164,6 +165,7 @@ pub fn update(
     dead: &BTreeSet<Id>,
     locations: &mut Locations,
     pool: &mut Pool,
+    retired: &BTreeMap<Id, &[u8]>,
 ) -> Result<(), ReadError> {
     let (extra, ro) = output(image, b".bald.rodata")?;
     if ro.flags != 2 || output(image, b".bald.data")?.1.size != 0 {
@@ -246,6 +248,9 @@ pub fn update(
     }
     if !ext.is_empty() {
         return Err("unused read-only extension contribution".into());
+    }
+    if retired.keys().any(|id| !copies.contains_key(id)) {
+        return Err("retired atom lacks a checked current placement".into());
     }
     pool.redirect(objects, &copies).map_err(|e| match e {
         bald_validate_merge::Error::Unsupported(s) => Unsupported(s),

@@ -44,7 +44,7 @@ pub fn check(
                 return Err(ReadError::Unsupported("incompatible reference to shared export".into()));
             }
             match r.kind {
-                elf::R_X86_64_PLT32 if kind == elf::STT_FUNC => uses[i].0 = true,
+                elf::R_X86_64_PLT32 if matches!(kind, elf::STT_FUNC | elf::STT_GNU_IFUNC) => uses[i].0 = true,
                 elf::R_X86_64_GOTPCREL | elf::R_X86_64_GOTPCRELX | elf::R_X86_64_REX_GOTPCRELX => uses[i].1 = true,
                 _ => return Err(ReadError::Unsupported("non-PLT/GOT reference to shared export".into())),
             }

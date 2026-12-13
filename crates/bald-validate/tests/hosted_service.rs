@@ -82,9 +82,14 @@ int main(void) {{
     }
 
     fn provider(&self, version: u8, abi: u8, value: u8, route: &str) -> Replay {
-        let soname = format!("libservice.so.{abi}");
         self.compile("service.c", &format!("int answer(void){{return {value};}}"));
-        fs::write(self.dir.join("service.map"), format!("SERVICE_{version} {{ global: answer; }};")).unwrap();
+        self.shared("service", abi, &format!("SERVICE_{version} {{ global: answer; }};"), route)
+    }
+
+    fn shared(&self, name: &str, abi: u8, script: &str, route: &str) -> Replay {
+        let file = format!("lib{name}.so");
+        let soname = format!("{file}.{abi}");
+        fs::write(self.dir.join("service.map"), script).unwrap();
         let mut cmd = Command::new(&self.snapshot);
         cmd.args(["run", "frozen"]).arg(self.dir.join("ld.bfd")).args([
             "--no-fork",
@@ -97,30 +102,44 @@ int main(void) {{
             "--version-script=service.map",
             "service.o",
             "-o",
-            "libservice.so",
+            &file,
         ]);
         let saved = self.link(&mut cmd, route, true);
         let path = self.dir.join(soname);
         if !path.exists() {
-            symlink("libservice.so", path).unwrap();
+            symlink(file, path).unwrap();
         }
         saved
     }
 
     fn client(&self, provider: &Replay, now: bool, route: &str, value: u8) -> Replay {
+        self.with_libraries(&[("service", provider)], now, route, value)
+    }
+
+    fn with_libraries(&self, providers: &[(&str, &Replay)], now: bool, route: &str, value: u8) -> Replay {
         let mut cmd = Command::new(self.compiler);
         cmd.env("SNAPSHOT", &self.snapshot)
             .env("DRIVER", self.dir.join("ld.bfd"))
             .arg("-B")
             .arg(self.dir.join("shim"))
             .args(["-fuse-ld=bfd", "-fPIE", "-pie", "-Wl,--no-fork,--incremental,--stats"]);
+        if providers.len() > 1 {
+            // Exercise the TLS metadata checks after changing image bytes.
+            cmd.arg("-Wl,--build-id=0x1234abcd");
+        }
         if now {
             cmd.arg("-Wl,-z,now");
         }
-        cmd.args(["main.o", "leaf.o", "-L.", "-lservice", "-o", "app"]);
+        cmd.args(["main.o", "leaf.o", "-L.", "-o", "app"]);
+        for &(name, _) in providers {
+            cmd.arg(format!("-l{name}"));
+        }
         let saved = self.link(&mut cmd, route, false);
-        let input = saved.invocation.inputs.iter().find(|f| f.path.ends_with("libservice.so")).unwrap();
-        assert_eq!(input.bytes.as_ref(), provider.image);
+        for &(name, provider) in providers {
+            let file = format!("lib{name}.so");
+            let input = saved.invocation.inputs.iter().find(|f| f.path.ends_with(&file)).unwrap();
+            assert_eq!(input.bytes.as_ref(), provider.image);
+        }
         let run = Command::new(self.dir.join("app")).env_clear().env("LD_LIBRARY_PATH", self.dir).output().unwrap();
         assert!(run.status.success(), "{run:?}");
         assert_eq!(run.stdout, format!("value={value}\n").as_bytes());
@@ -178,5 +197,113 @@ fn hosted_provider_and_client_edits() {
         let last = build.client(&renamed, true, "patch-link:", 36);
         stale(&last, &eager, "unrelocated byte");
         assert_eq!(build.client(&renamed, true, "null-link:", 36).image, last.image);
+    }
+}
+
+fn tls_provider(build: &Build<'_>, name: &str, count: u8, align: u8, value: u8, route: &str) -> Replay {
+    let source = format!("_Thread_local int {name}[{count}] __attribute__((aligned({align}))) = {{{value}}};");
+    build.compile("service.c", &source);
+    let provider = build.shared(name, 1, &format!("TLS_1 {{ global: {name}; }};"), route);
+    let out = bald_validate_elf::parse_pie(&provider.image).unwrap();
+    let sym = out.symbols.iter().find(|s| s.name == name.as_bytes()).unwrap();
+    assert_eq!((sym.kind, sym.value, sym.size), (6, 0, u64::from(count) * 4));
+    let template = out.segments.iter().find(|p| p.kind == 7).unwrap();
+    assert_eq!(template.align, u64::from(align));
+    provider
+}
+
+fn imports_use(app: &Replay, kind: u32) {
+    let main = app.invocation.inputs.iter().find(|f| f.path.ends_with("main.o")).unwrap();
+    let input = bald_validate_elf::parse(&main.bytes).unwrap();
+    let imports: Vec<_> = input.relas.iter().filter(|r| r.kind == kind).map(|r| input.symbols[r.symbol].name).collect();
+    assert!(imports.contains(&b"left".as_slice()) && imports.contains(&b"right".as_slice()));
+}
+
+fn swap_tls_modules(app: &Replay) {
+    // The two providers both define their variable at TLS offset zero.
+    // Preserve the slots and the set of imported names but exchange the
+    // loader's TPOFF64 symbol indices. Do not execute the mutated image.
+    let out = bald_validate_elf::parse_pie(&app.image).unwrap();
+    let rela = out.sections.iter().find(|s| s.name == b".rela.dyn").unwrap();
+    let rows = rela.data.as_chunks::<24>().0;
+    let sites: Vec<_> = rows
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| row[8..12] == 18u32.to_le_bytes())
+        .map(|(i, _)| rela.offset as usize + 24 * i + 12)
+        .collect();
+    let [a, b] = sites[..] else { panic!("expected two TLS writes") };
+    let mut bad = app.image.clone();
+    bad[a..a + 4].copy_from_slice(&app.image[b..b + 4]);
+    bad[b..b + 4].copy_from_slice(&app.image[a..a + 4]);
+    let result = validate_invocation(&app.invocation, &bad);
+    assert!(matches!(&result,Err(Error::Contradiction(msg)) if msg.contains("expected target")), "{result:?}");
+}
+
+#[test]
+#[ignore = "requires GCC, Clang, glibc, Bald and the link_snapshot example"]
+fn hosted_imported_tls_edits() {
+    const GOTTPOFF: u32 = 22;
+    const TLSGD: u32 = 19;
+    const GOTPC32_TLSDESC: u32 = 34;
+    for compiler in ["gcc", "clang"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let build = Build::new(tmp.path(), compiler);
+        build.compile(
+            "main.c",
+            r#"
+#include <stdio.h>
+extern int leaf(void);
+extern _Thread_local int left[], right[];
+_Thread_local volatile int local = 3;
+int main(void) {
+    printf("value=%d\n", leaf() + local + 2 * left[0] + right[0]);
+}
+"#,
+        );
+        build.leaf(20);
+        let right = tls_provider(&build, "right", 1, 4, 5, "startup:");
+        let client =
+            |left, route, expected| build.with_libraries(&[("left", left), ("right", &right)], false, route, expected);
+        let first = tls_provider(&build, "left", 1, 4, 7, "startup:");
+        let start = client(&first, "startup:", 42);
+        imports_use(&start, GOTTPOFF);
+        swap_tls_modules(&start);
+        let edited = tls_provider(&build, "left", 1, 4, 9, "patch-link:");
+        stale(&edited, &first, "unrelocated byte");
+        let next = client(&edited, "startup:", 46);
+        assert_eq!(start.image, next.image);
+        let sized = tls_provider(&build, "left", 3, 4, 9, "startup:");
+        stale(&sized, &edited, "PT_TLS");
+        let grown = client(&sized, "startup:", 46);
+        validate_invocation(&grown.invocation, &next.image).unwrap();
+        let aligned = tls_provider(&build, "left", 3, 64, 9, "startup:");
+        stale(&aligned, &sized, "PT_TLS");
+        let large = client(&aligned, "startup:", 46);
+        validate_invocation(&large.invocation, &grown.image).unwrap();
+        build.leaf(21);
+        let changed = client(&aligned, "patch-link:", 47);
+        stale(&changed, &large, "unrelocated byte");
+        let reordered = build.with_libraries(&[("right", &right), ("left", &aligned)], false, "startup:", 47);
+        stale(&reordered, &changed, "DT_NEEDED");
+        swap_tls_modules(&reordered);
+        // Change just how the client addresses the same two modules.
+        // Confirm the compiler emitted each requested model.
+        let mut previous = reordered;
+        let models = if compiler == "gcc" { &[TLSGD, GOTPC32_TLSDESC][..] } else { &[TLSGD][..] };
+        for &kind in models {
+            let mut cc = Command::new(compiler);
+            cc.current_dir(tmp.path()).args(["-O2", "-fPIC", "-c", "main.c"]);
+            if kind == GOTPC32_TLSDESC {
+                cc.arg("-mtls-dialect=gnu2");
+            }
+            assert!(cc.status().unwrap().success());
+            let app = build.with_libraries(&[("right", &right), ("left", &aligned)], false, "startup:", 47);
+            imports_use(&app, kind);
+            let result = validate_invocation(&app.invocation, &previous.image);
+            assert!(matches!(result, Err(Error::Contradiction(_))), "{result:?}");
+            swap_tls_modules(&app);
+            previous = app;
+        }
     }
 }

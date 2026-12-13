@@ -36,6 +36,16 @@ check. A changed input or output gets a separate file. Never modify a shared
 blob in place, even for a negative control. Delete or move entire snapshot
 directories independently and keep each manifest digest outside them.
 
+If the linker reads the immutable blobs directly, reserve their hard
+links in a private directory for each stage before linking begins.
+Use `"$snapshot" run-prelinked staged prior "$ld" ...` to avoid changing
+inode change times between links. The staging directory may contain only
+regular input blobs named by digest. Publication checks their bytes and
+length against the current observations and rejects unexpected entries.
+It shares other matching blobs with the prior snapshot as usual. The
+[Cargo edit harness](../../scripts/validator-corpus.md) uses this mode
+with `--share-inputs`.
+
 ## Compiler-driven links
 
 For transient objects, use a small wrapper at the point where the compiler

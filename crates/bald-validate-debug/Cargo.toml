@@ -14,6 +14,8 @@ workspace = true
 bald-validate = { path = "../bald-validate" }
 bald-validate-bindings = { path = "../bald-validate-bindings" }
 bald-validate-elf = { path = "../bald-validate-elf" }
+bald-validate-build-id = { path = "../bald-validate-build-id" }
+bald-validate-frames = { path = "../bald-validate-frames" }
 bald-validate-invocation = { path = "../bald-validate-invocation" }
 crc32fast.workspace = true
 gimli.workspace = true

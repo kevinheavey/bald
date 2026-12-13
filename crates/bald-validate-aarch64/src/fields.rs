@@ -17,7 +17,7 @@ fn imm21(word: u32) -> i64 {
     i64::from(signed)
 }
 
-fn page_delta(word: u32) -> i64 {
+pub(super) fn page_delta(word: u32) -> i64 {
     imm21(word) << 12
 }
 
@@ -30,8 +30,10 @@ fn pair(source: &[u8], result: &[u8], place: u64, target: u64, low: u32, zero_ad
     if page & !31 != 0x9000_0000 || base == 31 || use_page >> 5 & 31 != base {
         return Err(Unsupported("expected ADRP and matching base register".into()));
     }
+    let got = low == elf::R_AARCH64_LD64_GOT_LO12_NC;
     let opcode = use_page & !0x3ff;
     let shift = match low {
+        elf::R_AARCH64_LD64_GOT_LO12_NC if opcode == 0xf940_0000 && base == use_page & 31 => 0,
         elf::R_AARCH64_ADD_ABS_LO12_NC if opcode == 0x9100_0000 => 0,
         elf::R_AARCH64_LDST32_ABS_LO12_NC if matches!(opcode, 0xb900_0000 | 0xb940_0000) => 2,
         elf::R_AARCH64_LDST64_ABS_LO12_NC if matches!(opcode, 0xf900_0000 | 0xf940_0000) => 3,
@@ -41,7 +43,7 @@ fn pair(source: &[u8], result: &[u8], place: u64, target: u64, low: u32, zero_ad
         // AAELF64 ADRP + ADD relaxation. The page register is no
         // longer written, so it must also be the final destination.
         // ADR uses the address of the second instruction as its PC.
-        if low != elf::R_AARCH64_ADD_ABS_LO12_NC
+        if !got && low != elf::R_AARCH64_ADD_ABS_LO12_NC
             || !zero_addend
             || use_page & 31 != base
             || lo & 0x9f00_001f != 0x1000_0000 | base
@@ -51,7 +53,14 @@ fn pair(source: &[u8], result: &[u8], place: u64, target: u64, low: u32, zero_ad
         }
         return Ok(true);
     }
-    if hi & !0x60ff_ffe0 != page || lo & !0x003f_fc00 != use_page {
+    let fixed_low = lo & !0x003f_fc00;
+    let valid_low = if got {
+        // Relax LDR to ADD, preserving both register operands.
+        fixed_low & !0x3ff == 0x9100_0000 && fixed_low & 0x3ff == use_page & 0x3ff
+    } else {
+        fixed_low == use_page
+    };
+    if hi & !0x60ff_ffe0 != page || !valid_low {
         return Err(Contradiction(format!("changed page pair opcode or register at {place:#x}")));
     }
     // Compare each component independently. A compensating scaled
@@ -61,7 +70,7 @@ fn pair(source: &[u8], result: &[u8], place: u64, target: u64, low: u32, zero_ad
     if actual != Some(target & !0xfff) || offset != target & 0xfff {
         return Err(Contradiction(format!("page pair at {place:#x}, expected target {target:#x}")));
     }
-    Ok(false)
+    Ok(got)
 }
 
 pub(super) fn check<'a>(
@@ -71,7 +80,7 @@ pub(super) fn check<'a>(
     result: &[u8],
     rows: &[Rela],
     globals: &Globals<'_>,
-    tail: &mut crate::Tail<'a>,
+    generated: &mut crate::Generated<'a>,
 ) -> Result<usize, Error> {
     let mut relaxed = 0;
     let plain = |range: std::ops::Range<usize>| {
@@ -84,11 +93,22 @@ pub(super) fn check<'a>(
         Ok(())
     };
     let mut cursor = 0;
-    let mut fields = rows.iter();
+    let mut pending = crate::got::Pending::default();
+    let mut fields = rows.iter().peekable();
     while let Some(r) = fields.next() {
         let start = usize::try_from(r.offset).map_err(|_| Unsupported("field offset".into()))?;
         let code = source.flags == 6;
+        let relaxed_load = r.kind == elf::R_AARCH64_ADR_GOT_PAGE
+            && fields.peek().is_some_and(|l| {
+                l.kind == elf::R_AARCH64_LD64_GOT_LO12_NC && r.offset.checked_add(4) == Some(l.offset)
+            })
+            && result.get(start..).and_then(|b| b.get(4..8)).is_some_and(|b| {
+                let op = u32::from_le_bytes(b.try_into().unwrap());
+                op & 0xffc0_0000 == 0x9100_0000 || op & 0x9f00_0000 == 0x1000_0000
+            });
         let width = match r.kind {
+            elf::R_AARCH64_ADR_GOT_PAGE if code && relaxed_load => 8,
+            elf::R_AARCH64_ADR_GOT_PAGE | elf::R_AARCH64_LD64_GOT_LO12_NC if code => 4,
             elf::R_AARCH64_CALL26 | elf::R_AARCH64_JUMP26 if code => 4,
             elf::R_AARCH64_ADR_PREL_PG_HI21 if code => 8,
             elf::R_AARCH64_ABS64 if !code => 8,
@@ -114,6 +134,9 @@ pub(super) fn check<'a>(
             .filter(|_| sym.bind == 1)
             .ok_or_else(|| Unsupported("expected defined global target".into()))?;
         let target = def.address.checked_add_signed(r.addend).ok_or_else(|| Unsupported("target overflow".into()))?;
+        if matches!(r.kind, elf::R_AARCH64_ADR_GOT_PAGE | elf::R_AARCH64_LD64_GOT_LO12_NC) && r.addend != 0 {
+            return Err(Unsupported("nonzero GOT addend".into()));
+        }
         match r.kind {
             elf::R_AARCH64_ABS64 => {
                 if old != [0; 8] {
@@ -123,11 +146,21 @@ pub(super) fn check<'a>(
                     return Err(Contradiction(format!("ABS64 at {place:#x}, expected target {target:#x}")));
                 }
             }
-            elf::R_AARCH64_ADR_PREL_PG_HI21 => {
+            elf::R_AARCH64_ADR_GOT_PAGE | elf::R_AARCH64_LD64_GOT_LO12_NC if !relaxed_load => {
+                let slot = generated.got.slot(target)?;
+                pending.check(r.kind == elf::R_AARCH64_ADR_GOT_PAGE, r.symbol, old, new, place, slot)?;
+            }
+            elf::R_AARCH64_ADR_PREL_PG_HI21 | elf::R_AARCH64_ADR_GOT_PAGE => {
                 let low = fields
                     .next()
                     .filter(|l| (l.offset, l.symbol, l.addend) == (r.offset + 4, r.symbol, r.addend))
                     .ok_or_else(|| Unsupported("expected adjacent page pair for the same symbol and addend".into()))?;
+                if relaxed_load != (low.kind == elf::R_AARCH64_LD64_GOT_LO12_NC) {
+                    return Err(Unsupported("mismatched high and low relocation families".into()));
+                }
+                if relaxed_load {
+                    generated.got.relaxed(target)?;
+                }
                 relaxed += usize::from(pair(old, new, place, target, low.kind, r.addend == 0)?);
             }
             _ => {
@@ -142,11 +175,12 @@ pub(super) fn check<'a>(
                     return Err(Contradiction(format!("branch at {place:#x}, expected target {target:#x}")));
                 }
                 if !direct {
-                    tail.claim(actual, sym.name, target)?;
+                    generated.tail.claim(actual, sym.name, target)?;
                 }
             }
         }
     }
+    pending.finish()?;
     plain(cursor..result.len())?;
     Ok(relaxed)
 }

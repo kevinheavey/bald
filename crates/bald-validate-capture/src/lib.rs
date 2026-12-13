@@ -212,11 +212,13 @@ impl Record {
 // Only immutable snapshot blobs may share storage. Never link to the
 // application or an original build input. Compare against the live stream
 // once more after creating the link, including the final length.
-fn share(prior: &Path, dir: &Path, name: &str, source: &Path) -> io::Result<bool> {
+fn share(prior: &Path, dir: &Path, name: &str, source: &Path, prelinked: bool) -> io::Result<bool> {
     let dest = dir.join(name);
-    match fs::hard_link(prior.join(name), &dest) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
-        result => result?,
+    if !prelinked {
+        match fs::hard_link(prior.join(name), &dest) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+            result => result?,
+        }
     }
     if !dest.symlink_metadata()?.is_file() {
         return Err(invalid("expected a regular shared blob"));
@@ -241,19 +243,26 @@ impl Prepared {
     /// Accept a successful result, rechecking every earlier absence as well
     /// as the bytes actually copied. Publish the manifest last in a new dir.
     pub fn seal(self, dir: &Path) -> io::Result<String> {
-        self.publish(dir, None)
+        self.publish(dir, None, false)
     }
 
     /// As in seal, recheck every lookup. Reuse equal blobs by hard link
     /// from a trusted immutable snapshot on the same filesystem.
     pub fn seal_shared(self, dir: &Path, prior: &Path) -> io::Result<String> {
-        if !prior.join("manifest.json").is_file() {
-            return Err(invalid("missing prior snapshot"));
-        }
-        self.publish(dir, Some(prior))
+        self.publish(dir, Some(prior), false)
     }
 
-    fn publish(mut self, dir: &Path, prior: Option<&Path>) -> io::Result<String> {
+    /// Like seal_shared, with a staged directory containing a subset of
+    /// the expected immutable input blobs. Preparing these links before
+    /// the entire history avoids changing input ctimes between stages.
+    pub fn seal_prelinked(self, dir: &Path, prior: &Path) -> io::Result<String> {
+        self.publish(dir, Some(prior), true)
+    }
+
+    fn publish(mut self, dir: &Path, prior: Option<&Path>, prelinked: bool) -> io::Result<String> {
+        if prior.is_some_and(|p| !p.join("manifest.json").is_file()) {
+            return Err(invalid("missing prior snapshot"));
+        }
         let manifest = &mut self.manifest;
         if driver_digest(&manifest.driver)? != manifest.driver_sha256 {
             return Err(invalid("linker changed during capture"));
@@ -267,7 +276,23 @@ impl Prepared {
             let sha256 = Some(stream(&path, |_| Ok(()))?);
             manifest.files.push(Observation { path, sha256 });
         }
-        fs::create_dir(dir)?;
+        let mut staged = BTreeSet::new();
+        if prelinked {
+            if !dir.symlink_metadata()?.is_dir() {
+                return Err(invalid("expected a staged input directory"));
+            }
+            let expected: BTreeSet<_> = manifest.files.iter().filter_map(|row| row.sha256.as_ref()).collect();
+            for entry in fs::read_dir(dir)? {
+                let file = entry?;
+                let key = file.file_name().into_string().map_err(|_| invalid("invalid blob name"))?;
+                if !file.file_type()?.is_file() || !expected.contains(&key) {
+                    return Err(invalid("unexpected staged entry"));
+                }
+                staged.insert(key);
+            }
+        } else {
+            fs::create_dir(dir)?;
+        }
         let mut written = BTreeSet::new();
         for row in &manifest.files {
             let Some(expected) = &row.sha256 else {
@@ -280,7 +305,7 @@ impl Prepared {
             let first = written.insert(expected);
             if first
                 && let Some(base) = prior
-                && share(base, dir, expected, &row.path)?
+                && share(base, dir, expected, &row.path, staged.contains(expected))?
             {
                 continue;
             }
@@ -294,7 +319,7 @@ impl Prepared {
             // Derive the key before storing a potentially large output.
             // A no-op needs no extra image even during publication.
             let expected = stream(&self.output, |_| Ok(()))?;
-            if !written.contains(&expected) && !share(base, dir, &expected, &self.output)? {
+            if !written.contains(&expected) && !share(base, dir, &expected, &self.output, false)? {
                 let mut dest = File::create_new(dir.join(&expected))?;
                 if stream(&self.output, |data| dest.write_all(data))? != expected {
                     return Err(invalid("output changed during capture"));

@@ -2,8 +2,11 @@
 //! See the package README for the exact input contract.
 #![forbid(unsafe_code)]
 
+use bald_validate_capture::Replay;
 use bald_validate_got::fields;
+use bald_validate_invocation::Invocation;
 use bald_validate_placement::{Location, forward::Forwarders, ordinary::Layout};
+use bald_validate_replacement::retired;
 
 use bald_validate_bindings::{Bindings, debug, gc};
 use bald_validate_elf::{Elf, ReadError, parse, properties};
@@ -97,6 +100,7 @@ convert_error!(bald_validate_bindings);
 convert_error!(bald_validate_frames);
 convert_error!(bald_validate_placement);
 convert_error!(bald_validate_merge);
+convert_error!(bald_validate_relocatable);
 convert_error!(bald_validate_archive);
 
 fn inventory(
@@ -133,7 +137,20 @@ fn output_error(error: ReadError) -> Error {
 }
 
 /// Validate a link with frozen arguments, resolved search order and per-operand options.
-pub fn validate_invocation(cmd: &bald_validate_invocation::Invocation, image: &[u8]) -> Result<Coverage, Error> {
+pub fn validate_invocation(cmd: &Invocation, image: &[u8]) -> Result<Coverage, Error> {
+    command(cmd, image, None)
+}
+
+/// Use a verified initial image to account for inactive string pool bytes.
+pub fn validate_after(initial: &Replay, edit: &Replay) -> Result<Coverage, Error> {
+    if !retired::compatible(&initial.invocation, &edit.invocation) {
+        return Err(Error::Unsupported("expected two hosted incremental GNU PIE links".into()));
+    }
+    validate_invocation(&initial.invocation, &initial.image).map_err(|e| e.context("initial link"))?;
+    command(&edit.invocation, &edit.image, Some(initial))
+}
+
+fn command(cmd: &Invocation, image: &[u8], initial: Option<&Replay>) -> Result<Coverage, Error> {
     if !cmd.checkable_options() {
         return Err(Error::Unsupported(format!("unchecked output options {:?}", cmd.unchecked)));
     }
@@ -159,7 +176,7 @@ pub fn validate_invocation(cmd: &bald_validate_invocation::Invocation, image: &[
         let mode = options.pie.unwrap_or(bald_validate_pie::Mode::Rela);
         let options = Options { pie: None, ..options };
         return bald_validate_input::hosted::with_client(cmd, image, |objects, request| {
-            check(&options, objects, image, None, Some((request, cmd.pie || cmd.shared, mode)), Some(cmd))
+            check(&options, objects, image, None, Some((request, cmd.pie || cmd.shared, mode)), Some((cmd, initial)))
                 .map(|(c, ..)| c)
         })
         .map_err(output_error)?;
@@ -294,8 +311,9 @@ fn check<'a>(
     image: &'a [u8],
     previous: Option<&Prior<'_>>,
     request: Option<ClientRequest<'_>>,
-    invocation: Option<&bald_validate_invocation::Invocation>,
+    commands: Option<(&Invocation, Option<&Replay>)>,
 ) -> Result<Verdict<'a>, Error> {
+    let (invocation, initial) = commands.map(|(c, i)| (Some(c), i)).unwrap_or_default();
     let soname = invocation.and_then(|c| c.soname.as_deref().map(str::as_bytes));
     let fixed = matches!(request, Some((_, false, _)));
     let dynamic = options.pie.is_some() || request.is_some();
@@ -369,7 +387,7 @@ fn check<'a>(
         parse(image)
     }
     .map_err(output_error)?;
-    if bindings.has_special_definitions()
+    if bindings.has_special_definitions(request.is_some())
         && (dynamic || options.reserved || options.replaced || options.emit_relocs || options.icf.is_some())
     {
         return Err(Error::Unsupported("absolute, COMMON and IFUNC definitions need a full static link".into()));
@@ -423,7 +441,8 @@ fn check<'a>(
         .map_err(output_error)?;
     let layout = layout.aligned(&objects, &out)?;
     let plain = layout.rodata_size();
-    let mut pool = bald_validate_merge::check(&objects, &out, &dead, plain, options.gc_sections)?;
+    let retired = retired::strings(initial, inputs, &objects, &out, moved, plain).map_err(output_error)?;
+    let mut pool = bald_validate_merge::check_pool(&objects, &out, &dead, plain, options.gc_sections, &retired)?;
     let pooled = (pool.output_size > plain).then_some(pool.output_size);
     if options.replaced && pool.separate {
         return Err(Error::Unsupported("re-placed separate constant pool".into()));
@@ -469,7 +488,8 @@ fn check<'a>(
         })?
     };
     if moved {
-        bald_validate_replacement::update(&objects, &out, &dead, &mut locations, &mut pool).map_err(output_error)?;
+        bald_validate_replacement::update(&objects, &out, &dead, &mut locations, &mut pool, &retired)
+            .map_err(output_error)?;
     }
     bindings.pooled = std::mem::take(&mut pool.symbols);
     let mut folded = 0;
@@ -501,7 +521,6 @@ fn check<'a>(
     groups.check_output(&out, |id| locations.get(&id).map(|p| (p.output, p.address))).map_err(output_error)?;
     let bounds =
         bald_validate_startup::boundaries(&objects, &out, options.driver, options.stripped).map_err(output_error)?;
-    bindings.check_symbols(&objects, &locations, &out, options.stripped, lld, &dead)?;
     let client = request
         .map(|(req, _, mode)| {
             bald_validate_client::check(
@@ -521,7 +540,9 @@ fn check<'a>(
         })
         .transpose()
         .map_err(output_error)?;
-    let mut iplt = ifunc::Table::new(&out).map_err(output_error)?;
+    let indirect = client.as_ref().map(|c| c.indirect());
+    bindings.check_symbols(&objects, &locations, &out, (options.stripped, lld), &dead, indirect)?;
+    let mut iplt = if dynamic { ifunc::Table::default() } else { ifunc::Table::new(&out).map_err(output_error)? };
     let mut got = if dynamic {
         client.as_ref().map_or_else(bald_validate_got::Table::client, bald_validate_client::Client::local_got)
     } else {
@@ -727,11 +748,7 @@ fn check<'a>(
         .map_err(output_error)?;
     }
     if options.emit_relocs {
-        coverage.retained_fields =
-            bald_validate_relocatable::retained(&objects, &out, &locations).map_err(|e| match e {
-                bald_validate_relocatable::Error::Unsupported(s) => Error::Unsupported(s),
-                bald_validate_relocatable::Error::Contradiction(s) => Error::Contradiction(s),
-            })?;
+        coverage.retained_fields = bald_validate_relocatable::retained(&objects, &out, &locations)?;
     }
     Ok((coverage, Prior { elf: out, bytes: image, forwarding }, client))
 }

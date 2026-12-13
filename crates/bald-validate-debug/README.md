@@ -33,10 +33,39 @@ terminator, padding and GNU CRC32, checks the stripped debug payload is
 absent from the program, and compares the companion's allocated-section
 mirrors, segment projection and symbol table with the checked executable.
 
+## GNU map and build ID
+
+When the link requests a map or build ID, give the checker those
+requirements explicitly. Run in the link directory with the original
+spellings and order of all object paths.
+
+```sh
+gcc -B/path/to/bald-ld-directory/ -fuse-ld=bfd -static -nostdlib \
+  -Wl,--no-incremental,--build-id=sha256,-Map=app.map,--separate-debug-file=app.debug,-e,_start \
+  entry.o library.o -o app
+/path/to/verify_split --build-id=sha256 --map=app.map app app.debug entry.o library.o
+```
+
+Bald stamps the ID before splitting the image. The verifier combines
+the loaded prefix from the program with aligned nonallocated payloads
+and section headers from the companion to recover the exact pre-split
+hash input. It applies the [requested digest](../bald-validate-build-id/README.md)
+and requires the same checked descriptor in both files. The regression
+compares these recovered bytes with a separate unsplit Bald link for both
+`sha1` and `sha256`. Ordinary verification never invokes a linker.
+
+The optional GNU map check parses fields independently of wrapping and
+column widths. It requires the complete ordered output sections, input
+rows, paths, function symbols and boundary addresses. Merged string rows
+give the first string's location and the original size. Unwind rows follow
+the actual checked FDE boundaries after CIE sharing. This profile requires
+one FDE per function for objects supplying unwind records, simple UTF-8
+paths without whitespace and the default memory configuration.
+
 ## Checked scope
 
 The profile is a fresh, statically linked x86-64 GNU-mode executable with
-default placement, no section GC and no build ID. Use direct objects with
+default placement and no section GC. Use direct objects with
 one complete DWARF 5 compilation unit each and a unique strong, named
 function occupying each nonempty code section. The ordinary runtime pass
 must succeed first. The companion must retain all ordinary DWARF sections
