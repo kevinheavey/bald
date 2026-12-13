@@ -1,0 +1,13 @@
+# Additional Kani proofs outside scripts/kani-compositions.tsv.
+# Use the full harness name and the exact number of reachable goals.
+# Earlier GNU ordering proofs also require every explicit witness.
+[bald-layout-dyn-gnu-order]
+"lookup::reordered_exports_resolve_to_original_definitions" = 3
+"lookup::colliding_exports_resolve_to_original_definitions" = 3
+
+[bald-validate-pie]
+unbiased_addend_iff_loaded_address_is_correct = 1
+relr_bitmap_emits_exactly_the_advertised_slots = 2
+
+[bald-timing]
+"proofs::trace_name_round_trips" = 3

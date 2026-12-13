@@ -206,14 +206,15 @@ class PushBatch(unittest.TestCase):
 
 
 class LoopBounds(unittest.TestCase):
-    def verify(self, reports, outputs, *, parallel=True):
+    def verify(self, reports, outputs, *, parallel=True, expected=None):
         listing = "".join(f"Checking harness {name}...\n{report}" for name, report in reports)
         n = len(reports)
         listing += f"Complete - {n} successfully verified harnesses, 0 failures, {n} total.\n"
         runs = [SimpleNamespace(returncode=0, stdout=log) for log in [listing, *outputs]]
         with patch("subprocess.run", side_effect=runs) as invoke, \
                 redirect_stdout(StringIO()), redirect_stderr(StringIO()):
-            status = verify_with_loop_bounds(["cargo", "kani"], {}, cbmc_args=("--arrays-uf-never",), parallel=parallel)
+            status = verify_with_loop_bounds(["cargo", "kani"], {}, expected=expected or {},
+                                             cbmc_args=("--arrays-uf-never",), parallel=parallel)
         self.assertNotIn("--jobs", invoke.call_args_list[0].args[0])
         return status, [call.args[0] for call in invoke.call_args_list[1:]]
 
@@ -250,35 +251,15 @@ class LoopBounds(unittest.TestCase):
         self.assertEqual(commands, [["cargo", "kani", "--exact", "--harness", name] for name, _ in reports])
         reports = [("lookup::reordered_exports_resolve_to_original_definitions", ""),
                    ("lookup::colliding_exports_resolve_to_original_definitions", "")]
-        covered = "3 of 3 cover properties satisfied\n" + complete
-        status, commands = self.verify(reports, [covered, complete])
+        expected = {name: 3 for name, _ in reports}
+        with patch("kani.verify", side_effect=[0, 1]) as checked:
+            status, commands = self.verify(reports, [], expected=expected)
         self.assertNotEqual(status, 0)
-        self.assertEqual(len(commands), 2)
-        for command in commands:
-            self.assertNotIn("--jobs", command)
-
-
-class RequiredCovers(unittest.TestCase):
-    def run_harness(self, harness, output):
-        complete = 'Complete - 1 successfully verified harnesses, 0 failures, 1 total.'
-        listing = SimpleNamespace(returncode=0, stdout=f"Checking harness {harness}...\n{complete}\n")
-        verification = SimpleNamespace(returncode=0, stdout=output)
-        with patch("subprocess.run", side_effect=[listing, verification]) as invoke, \
-                redirect_stdout(StringIO()), redirect_stderr(StringIO()):
-            status = verify_with_loop_bounds(["cargo", "kani"], {})
-        self.assertIn("--no-assertion-reach-checks", invoke.call_args.args[0])
-        return status
-
-    def test_require_every_witness_and_a_complete_proof(self):
-        for harness, count in (("proofs::directory_recovers_each_byte", 2),
-                               ("lookup::reordered_exports_resolve_to_original_definitions", 3)):
-            with self.subTest(harness=harness):
-                covers = f" ** {count} of {count} cover properties satisfied\n"
-                complete = "Complete - 1 successfully verified harnesses, 0 failures, 1 total.\n"
-                self.assertEqual(self.run_harness(harness, covers + complete), 0)
-                self.assertNotEqual(self.run_harness(harness, covers), 0)
-                self.assertNotEqual(self.run_harness(harness, "1 of 2 cover properties satisfied\n" + complete), 0)
-                self.assertNotEqual(self.run_harness(harness, "Out of memory\n" + covers + complete), 0)
+        self.assertEqual(commands, [])
+        self.assertEqual(checked.call_count, 2)
+        for (name, _), call in zip(reports, checked.call_args_list, strict=True):
+            self.assertNotIn("--jobs", call.args[0])
+            self.assertEqual(call.args[3], {name: 3})
 
 
 if __name__ == "__main__":

@@ -16,6 +16,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from kani_coverage import INCOMPLETE
 from kani import CRATE_SECONDS, KANI_VERSION, ROOT, harness_options, installed_version, kani_environment
 
 
@@ -87,7 +88,7 @@ def catalog(root):
                 raise ValueError(f"{name} missing or duplicate composition")
             targets.add((proof, harness))
             add(name, location, Path(proof), harness, before, after, assertion, int(covers))
-        if len(targets) != 24:
+        if len(targets) != 36:
             raise ValueError("Incomplete composition catalog")
     return cases
 
@@ -147,8 +148,7 @@ def select(cases, selectors, exact, index, count):
 def incomplete(log):
     # Kani can print a partial result with a normal summary after CBMC
     # exhausts memory. Never count that result on either side of the edit.
-    return re.search(r"out of memory|memory exhausted|CBMC failed with status|std::bad_alloc|SIGKILL|timed out",
-                     log, re.IGNORECASE)
+    return INCOMPLETE.search(log)
 
 
 def baseline_covers(status, log):

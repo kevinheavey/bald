@@ -6,6 +6,7 @@ A crate is checked when a Rust file under its src/ or tests/ contains a
 Stubbing is enabled because some harnesses replace production lookups.
 With --parallel, Kani runs harnesses on its worker pool with terse output
 and shares an invocation across selected small suites in the same shard.
+Both modes enforce witness counts from kani-compositions.tsv and kani-covers.toml.
 --shard INDEX COUNT distributes crates across CI jobs by estimated verification time.
 
 Install the pinned verifier first:
@@ -23,6 +24,7 @@ import time
 import tomllib
 from pathlib import Path
 
+from kani_coverage import COMPLETE, INCOMPLETE, REQUIRED, check_names, verify
 from static_elf_verification import kani_environment, verify_loader_string_harnesses, verify_output_conflict_harnesses
 
 KANI_VERSION = "0.68.0"
@@ -66,14 +68,14 @@ SHARED_RUN = {
 
 
 def verification_groups(selected: list[str], parallel: bool) -> list[list[str]]:
-    shared = [crate for crate in selected if crate in SHARED_RUN]
+    shared = [crate for crate in selected if crate in SHARED_RUN and crate not in REQUIRED]
     if not parallel or len(shared) < 2 or len(shared) != len(set(shared)):
         return [[crate] for crate in selected]
     groups = []
     for crate in selected:
         if crate == shared[0]:
             groups.append(shared)
-        elif crate not in SHARED_RUN:
+        elif crate not in shared:
             groups.append([crate])
     return groups
 
@@ -85,6 +87,9 @@ def crates_with_proofs() -> list[str]:
         sources = [path for sub in ("src", "tests") for path in (crate / sub).rglob("*.rs")]
         if any("kani::proof" in path.read_text(errors="replace") for path in sources):
             found.append(crate.name)
+    missing = REQUIRED.keys() - set(found)
+    if missing:
+        raise ValueError("no Kani proofs found in " + ", ".join(sorted(missing)))
     return found
 
 
@@ -105,9 +110,11 @@ def harness_options(harness, report, cbmc_args):
     args = []
     lookup = harness in ("lookup::reordered_exports_resolve_to_original_definitions",
                          "lookup::colliding_exports_resolve_to_original_definitions")
-    covers = 3 if lookup else 0
-    if harness == "proofs::directory_recovers_each_byte":
-        covers = 2
+    covers = 0
+    if lookup:
+        covers = REQUIRED["bald-layout-dyn-gnu-order"][harness]
+    elif harness == "proofs::directory_recovers_each_byte":
+        covers = REQUIRED["bald-pdb-msf"]["directory_recovers_each_byte"]
     if covers:
         # Automatic assertion reachability traces exceed 5 GiB on both
         # the eight-row lookup and the 4 KiB MSF image. Require every
@@ -123,14 +130,16 @@ def harness_options(harness, report, cbmc_args):
                 bounds.append(f"{loop}:2")
         elif harness in ("closure::grouped_and_conditional_drain_matches_transitive_closure",
                          "closure::one_group_scan_preserves_order_and_pending_frontier",
-                         "closure::ordinary_drain_consumes_every_reachable_seed"):
-            # One seed, at most one ordinary successor per section, two
-            # conditional edges. Each drain visits at most three batches.
+                         "closure::ordinary_drain_consumes_every_reachable_seed",
+                         "closure::two_group_activation_matches_the_new_frontier",
+                         "closure::two_groups_reach_the_same_least_closed_set"):
+            # Up to four seeds, at most one ordinary successor per section,
+            # two conditional edges. Each drain visits at most three batches.
             if function == "expand_pre" or function.startswith("drain_pre::{closure"):
                 bounds.append(f"{loop}:2")
             elif function.startswith("drain_pre::go"):
                 # Batch iteration, splitting (>64), then the outer walk.
-                limit = {"0": 2, "1": 1, "2": 4}[loop.rsplit(".", 1)[1]]
+                limit = {"0": 5, "1": 1, "2": 4}[loop.rsplit(".", 1)[1]]
                 bounds.append(f"{loop}:{limit}")
             elif function.startswith("bald_gc_unwind::expand_live_dependents") or "bald_gc_unwind::Fde" in function:
                 bounds.append(f"{loop}:3")
@@ -158,10 +167,11 @@ def harness_options(harness, report, cbmc_args):
     return args, covers
 
 
-def harness_groups(reports, cbmc_args, parallel):
+def harness_groups(reports, cbmc_args, parallel, expected):
     groups = {}
     for harness, report in reports:
-        options, covers = harness_options(harness, report, cbmc_args)
+        options, _ = harness_options(harness, report, cbmc_args)
+        covers = expected.get(harness, 0)
         if not parallel or covers:
             # Check required witness counts for each harness separately.
             yield [harness], options, covers
@@ -188,7 +198,7 @@ def same_bounds(report, bounds, combined):
     return {bound for bound in combined if bound.rsplit(":", 1)[0] in loops} == set(bounds)
 
 
-def verify_with_loop_bounds(command: list[str], env: dict[str, str], *, cbmc_args=(), parallel=False) -> int:
+def verify_with_loop_bounds(command: list[str], env: dict[str, str], *, expected, cbmc_args=(), parallel=False) -> int:
     # Discover the loop IDs for this compiler build. Unwinding assertions remain enabled.
     backend = ["-Z", "unstable-options"]
     listing = subprocess.run([*command, *backend, "--output-format", "old", "--cbmc-args", "--show-loops"],
@@ -197,32 +207,36 @@ def verify_with_loop_bounds(command: list[str], env: dict[str, str], *, cbmc_arg
         print(listing.stdout, file=sys.stderr)
         return listing.returncode
     parts = re.split(r"^Checking harness (.+?)\.\.\.$", listing.stdout, flags=re.MULTILINE)
-    summary = re.search(r"Complete - (\d+) successfully verified harnesses, 0 failures, (\d+) total", listing.stdout)
-    count = len(parts[1::2])
-    if not count or not summary or (count, count) != tuple(map(int, summary.groups())):
-        return subprocess.run(command, cwd=ROOT, env=env).returncode
+    try:
+        expected = check_names(parts[1::2], expected, COMPLETE.findall(listing.stdout))
+        if failure := INCOMPLETE.search(listing.stdout):
+            raise ValueError(f"incomplete loop discovery: {failure[0]}")
+    except ValueError as error:
+        print(listing.stdout, file=sys.stderr)
+        print(f"kani: cannot determine loop bounds: {error}", file=sys.stderr)
+        return 1
 
     reports = zip(parts[1::2], parts[2::2], strict=True)
-    for harnesses, options, covers in harness_groups(reports, cbmc_args, parallel):
+    for harnesses, options, covers in harness_groups(reports, cbmc_args, parallel, expected):
         args = [*command, "--exact"]
         if parallel and not covers:
             args.extend(["--jobs", "2", "--output-format=terse"])
         for harness in harnesses:
             args.extend(["--harness", harness])
         args.extend(options)
-        if covers or parallel:
+        if parallel and not covers:
             result = subprocess.run(args, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             print(result.stdout, end="", flush=True)
-            n = len(harnesses)
-            if ((covers and f"{covers} of {covers} cover properties satisfied" not in result.stdout)
-                    or f"Complete - {n} successfully verified harnesses, 0 failures, {n} total." not in result.stdout
-                    or "out of memory" in result.stdout.lower()):
+            count = str(len(harnesses))
+            if COMPLETE.findall(result.stdout) != [(count, count)] or INCOMPLETE.search(result.stdout):
                 print(f"kani: incomplete verification of {', '.join(harnesses)}", file=sys.stderr)
                 return 1
+            status = result.returncode
         else:
-            result = subprocess.run(args, cwd=ROOT, env=env)
-        if result.returncode:
-            return result.returncode
+            required = {harnesses[0]: covers} if covers else {}
+            status = verify(args, ROOT, env, required)
+        if status:
+            return status
     return 0
 
 
@@ -281,50 +295,56 @@ def main() -> int:
         for package in group:
             command.extend(["-p", package])
         crate = group[0] if len(group) == 1 else None
+        expected = REQUIRED.get(crate, {})
         if crate == "bald-args-parse-macho":
             # Compiling dylib_versions alone needs more than 7 GiB.
             # Serialize test binaries before checking their harnesses in pairs.
             jobs = ["--jobs", "2", "--output-format=terse"] if args.parallel else []
-            rc = subprocess.run([*command, *jobs], cwd=ROOT, env=dict(env, CARGO_BUILD_JOBS="1")).returncode
+            rc = verify([*command, *jobs], ROOT, dict(env, CARGO_BUILD_JOBS="1"), expected)
         elif crate == "bald-output-patch":
             # Use explicit arrays for the 202-byte field preview. Avoid
             # variable elimination over the possible overlapping reads.
-            rc = subprocess.run([*command, *flags, "--solver", "minisat", "-Z", "unstable-options",
-                                 "--cbmc-args", "--no-sat-preprocessor", "--arrays-uf-never"],
-                                cwd=ROOT, env=env).returncode
+            rc = verify([*command, *flags, "--solver", "minisat", "-Z", "unstable-options",
+                         "--cbmc-args", "--no-sat-preprocessor", "--arrays-uf-never"], ROOT, env, expected)
         elif crate == "bald-pe-incr-suffix-order":
             # CBMC 6.11's array field splitting loses the moved span when
             # Vec::retain removes the first of two owners. Model whole arrays.
-            rc = subprocess.run([*command, *flags, "-Z", "unstable-options", "--cbmc-args",
-                                 "--no-array-field-sensitivity"], cwd=ROOT, env=env).returncode
+            rc = verify([*command, *flags, "-Z", "unstable-options", "--cbmc-args",
+                         "--no-array-field-sensitivity"], ROOT, env, expected)
         elif crate == "bald-args-pe-options":
             # Compile these large binaries serially, then verify in pairs.
             rc = verify_with_loop_bounds([*command, "-Z", "restrict-vtable", "--solver", "minisat"],
-                                         dict(env, CARGO_BUILD_JOBS="1"), parallel=args.parallel,
+                                         dict(env, CARGO_BUILD_JOBS="1"), expected=expected, parallel=args.parallel,
                                          cbmc_args=("--object-bits", "12", "--arrays-uf-never"))
         elif crate == "bald-layout-dyn-gnu-order":
-            rc = verify_with_loop_bounds([*command, "--solver", "minisat"], env, cbmc_args=("--arrays-uf-never",))
+            rc = verify_with_loop_bounds([*command, "--solver", "minisat"], env, expected=expected,
+                                         cbmc_args=("--arrays-uf-never",))
         elif crate == "bald-gc-mark":
             # Variable elimination dominates solving the activation scan.
-            rc = verify_with_loop_bounds([*command, "--solver", "minisat"], env,
+            rc = verify_with_loop_bounds([*command, "--solver", "minisat"], env, expected=expected,
                                          cbmc_args=("--arrays-uf-never", "--no-sat-preprocessor"))
         elif crate in {"bald-elf-stack-policy", "bald-pdb-msf"}:
-            rc = verify_with_loop_bounds(command, env)
+            rc = verify_with_loop_bounds(command, env, expected=expected)
         elif crate in bounded_checks:
             try:
+                if expected:
+                    raise ValueError(f"{crate} has its own named-witness checks in static_elf_verification.py")
                 bounded_checks[crate](env)
                 rc = 0
             except (ValueError, subprocess.CalledProcessError) as error:
                 print(error, file=sys.stderr)
                 rc = 1
-        elif args.parallel and crate in {"bald-response", "bald-layout-bin-merge-scan", "bald-output-record-copy"}:
+        elif args.parallel and crate in {
+            "bald-response", "bald-layout-bin-merge-scan", "bald-output-record-copy", "bald-validate-history",
+        }:
             # The response frame and tokenizer each use several GiB.
             # Merge decoder checks peak near 2.2 GiB and the record
-            # queue harness alone needs more than 4 GiB.
+            # queue harness alone needs more than 4 GiB. Keep the eight
+            # history checks in pairs to bound concurrent solver memory.
             jobs = "1" if crate == "bald-response" else "2"
-            rc = subprocess.run([*command, "--jobs", jobs, "--output-format=terse"], cwd=ROOT, env=env).returncode
+            rc = verify([*command, "--jobs", jobs, "--output-format=terse"], ROOT, env, expected)
         else:
-            rc = subprocess.run([*command, *flags], cwd=ROOT, env=env).returncode
+            rc = verify([*command, *flags], ROOT, env, expected)
         results.append((label, rc, time.monotonic() - start))
         if github:
             print("::endgroup::", flush=True)
