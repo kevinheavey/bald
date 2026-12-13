@@ -127,7 +127,7 @@ cold = load_script("bench-cold-inputs.py")
 root, linker, report = data
 root = Path(root)
 args = Namespace(inputs=root/"inputs", arms={"first": linker, "second": linker},
-                 workload=["fixture"], rounds=2, output_root=root/"out", json=Path(report), fail_above=None)
+                 workload=["fixture"], workers=[], widths={}, warm_inputs=False, rounds=2, output_root=root/"out", json=Path(report), fail_above=None)
 with patch.object(cold, "parse_args", return_value=args), patch.object(cold, "filesystem", return_value="ext4"), redirect_stdout(sys.stderr):
     status = cold.main()
 result = [status, cold.MAX_RESIDENT_FRACTION]"#,
@@ -142,6 +142,61 @@ result = [status, cold.MAX_RESIDENT_FRACTION]"#,
         assert_eq!(seconds.len(), 2);
         for arm in ["first", "second"] {
             assert_eq!(seconds[arm].as_array().unwrap().len(), 2);
+        }
+    }
+
+    #[test]
+    #[ignore = "requires the validation Python toolchain"]
+    fn worker_sweep_checks_widths_residency_and_output_equality() {
+        let root = tempfile::tempdir().unwrap();
+        let result = evaluate(
+            r#"from contextlib import redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+cold = load_script("bench-cold-inputs.py")
+root = Path(data)
+directory = root / "inputs" / "fixture"
+directory.mkdir(parents=True)
+rsp = directory / "rsp"
+rsp.write_text("--icf=all main.o")
+report = root / "report.json"
+args = ["bench", "--inputs", str(root/"inputs"), "--workload", "fixture",
+        "--output-root", str(root/"out"), "--rounds", "3", "--linker", "one=/bin/false",
+        "--workers", "2", "--workers", "8", "--json", str(report)]
+def sweep(warm, resident, change=False):
+    widths = []
+    def link(command, **kwargs):
+        assert Path(command[0]).name == "ld.lld"
+        assert command[1] == "@rsp" and command[-2] == "-o"
+        widths.append(command[2:-2])
+        Path(command[-1]).write_bytes(b"wrong" if change and widths[-1] else b"linked")
+        return 1.0, 0, True, ""
+    with patch.object(sys, "argv", args + (["--warm-inputs"] if warm else [])), \
+         patch.object(cold, "resident", return_value=(resident, 100)), \
+         patch.object(cold, "evict") as evict, patch.object(cold.bench_exec, "run", link), \
+         redirect_stdout(sys.stderr):
+        try:
+            assert cold.main() == 0
+        except (ValueError, RuntimeError) as error:
+            return str(error)
+        assert evict.call_count == (0 if warm else len(widths))
+    assert widths[:3] == [[], ["--threads=2"], ["--threads=8"]]
+    assert all(widths.count(width) == 4 for width in widths[:3])
+    return json.loads(report.read_text())["warm_inputs"]
+result = [sweep(True, 100), sweep(False, 0), sweep(True, 94), sweep(False, 6), sweep(False, 0, True)]
+for flag in ("--threads=4", "-threads 4", "-no-threads", "@nested"):
+    rsp.write_text(flag + " main.o")
+    result.append(sweep(False, 0))"#,
+            json!(root.path()),
+        );
+        assert_eq!(result[0], true);
+        assert_eq!(result[1], false);
+        for i in [2, 3] {
+            assert!(result[i].as_str().unwrap().contains("residency"), "{result}");
+        }
+        assert!(result[4].as_str().unwrap().contains("output differs"), "{result}");
+        for i in 5..9 {
+            assert!(result[i].as_str().unwrap().contains("worker overrides"), "{result}");
         }
     }
 }
