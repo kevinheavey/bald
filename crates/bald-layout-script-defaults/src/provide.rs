@@ -62,8 +62,8 @@ pub fn enter(
     use bald_layout_script_state::Event;
     use bald_script_early::{DefaultPhase, FactKind};
     let command = match event {
-        Event::Command(command) | Event::Section(_, Some(command)) => command,
-        Event::Section(..) => return,
+        Event::Command(command) | Event::Section { command: Some(command), .. } => command,
+        Event::Section { .. } => return,
     };
     let (Some(cursor), Some(facts)) = (cursor, inputs.layout.early_defined) else {
         return;

@@ -2,6 +2,7 @@ pub mod bases;
 mod padding;
 use bald_address_domains::Lma;
 use bald_layout_script_phdr_expr as phdr_expr;
+use bald_script_symbol_types::snapshots::LoadAnchor;
 
 use anyhow::Result;
 use bald_elf_abi::Phdr;
@@ -36,7 +37,7 @@ pub struct LldLoadLmas {
     groups: Vec<Option<usize>>,
     /// Sections with their own `AT`/`AT>`, which keep that load address.
     explicit: Vec<bool>,
-    anchors: Vec<Option<(u64, u64)>>,
+    anchors: Vec<Option<LoadAnchor>>,
 }
 impl LldLoadLmas {
     pub fn for_pass(
@@ -91,19 +92,18 @@ impl LldLoadLmas {
             .collect();
         Ok(Some(Box::new(Self { groups, explicit, anchors: vec![None; sc.phdrs().len()] })))
     }
-    pub fn place(&mut self, section: usize, address: u64, proposed: u64) -> u64 {
+    pub fn place(&mut self, section: usize, proposed: LoadAnchor) -> Lma {
         let Some(group) = self.groups.get(section).copied().flatten() else {
-            return proposed;
+            return proposed.lma;
         };
         // A section's own load address holds even inside one segment, as in
         // GNU ld; LLD gave every section of a LOAD its first section's
         // LMA-VMA offset (LLD #222593). Later members continue from it.
         if self.explicit.get(section).copied().unwrap_or(false) {
-            self.anchors[group] = Some((address, proposed));
-            return proposed;
+            self.anchors[group] = Some(proposed);
+            return proposed.lma;
         }
-        let (vma, lma) = *self.anchors[group].get_or_insert((address, proposed));
-        lma.wrapping_add(address.wrapping_sub(vma))
+        self.anchors[group].get_or_insert(proposed).inherit(proposed.vma)
     }
 }
 fn load_binding(sc: &Sections, command: usize) -> Option<usize> {

@@ -223,7 +223,7 @@ pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
 
     // Rebuild only GC-remapped names; wholly-live streams are already retained.
     assert_eq!(merge_inputs.len(), representatives.len());
-    let merge = MergeRows::finish(merge_inputs, placements, |si| {
+    let merge = MergeRows::from_assigned(merge_inputs, placements, |si| {
         let rep = representatives[si];
         debug_assert_eq!(sec_out[si], sec_out[rep.index()]);
         let owner = rep.index() == si;

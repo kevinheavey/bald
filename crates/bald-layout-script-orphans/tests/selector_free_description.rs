@@ -42,7 +42,7 @@ fn check(memory: bool, name: &str, body: &str, after_description: bool) {
             description
         };
         outputs.secs[id].set_script_index(command);
-        by_command[command] = Some(id.index());
+        by_command[command] = Some(id);
     }
     for id in [text, description, dynsym, dynamic] {
         outputs.secs[id].size = 1;

@@ -102,3 +102,39 @@ fn dynamic_tables_precede_input_orphans_for_every_output_kind() {
         );
     }
 }
+
+#[test]
+fn reversed_repeated_descriptions_keep_their_sections_across_an_empty_command() {
+    use bald_layout_script_order::anchors;
+    use bald_layout_script_order::events::{events, section_events};
+    use bald_layout_script_state::Event;
+
+    let script = script(&[".same", ".empty", ".same", ".debug"]);
+    let mut out = OutSecs::default();
+    // Discovery order deliberately disagrees with both the command numbers
+    // and the later positions in the interleaved walk.
+    let second = out.get_script_sec(b".same", SHF_ALLOC, SHT_PROGBITS, 2);
+    let debug = out.get_script_sec(b".debug", 0, SHT_PROGBITS, 3);
+    let first = out.get_script_sec(b".same", SHF_ALLOC, SHT_PROGBITS, 0);
+    let orphan = out.get_sec(b".orphan", SHF_ALLOC, SHT_PROGBITS);
+    let keys = order_keys(Arch::X86_64, &script, &out.secs, &[true; 4], false, &[], &[]);
+    let mut by_output = anchors(&keys);
+    assert!(keys[first.index()] < keys[second.index()]);
+    assert_eq!([by_output[first.index()], by_output[second.index()], by_output[debug.index()]], [0, 2, 3]);
+
+    // Anchor the orphan immediately after the empty command.
+    by_output[orphan.index()] = 1;
+    let order = [first, orphan, second, debug];
+    let walk = events(Arch::X86_64, &script, false, &order, &out.secs, &by_output, &[]);
+    assert_eq!(
+        walk,
+        [
+            Event::Section { output: first, command: Some(0) },
+            Event::Command(1),
+            Event::Section { output: orphan, command: None },
+            Event::Section { output: second, command: Some(2) },
+            Event::Section { output: debug, command: Some(3) },
+        ]
+    );
+    assert_eq!(section_events(&walk).collect::<Vec<_>>(), [(0, first), (2, orphan), (3, second), (4, debug)]);
+}

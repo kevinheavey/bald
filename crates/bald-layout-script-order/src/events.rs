@@ -77,12 +77,9 @@ pub fn events(
     let mut events = Vec::new();
     let mut nonallocated: FxHashMap<_, _> = order
         .iter()
-        .filter_map(|section| {
-            let index = section.index();
-            outsecs[index]
-                .script_index()
-                .filter(|_| outsecs[index].flags & SHF_ALLOC == 0)
-                .map(|command| (command, index))
+        .filter_map(|&output| {
+            let section = &outsecs[output];
+            section.script_index().filter(|_| section.flags & SHF_ALLOC == 0).map(|command| (command, output))
         })
         .collect();
     // Each run's next command, and a way to run its commands up to one.
@@ -97,7 +94,7 @@ pub fn events(
             events.push(match &commands[command] {
                 Command::Output(_) => nonallocated
                     .remove(&command)
-                    .map_or(Event::Command(command), |section| Event::Section(section, Some(command))),
+                    .map_or(Event::Command(command), |output| Event::Section { output, command: Some(command) }),
                 Command::Assign(_) | Command::Discard(_) | Command::Assert(..) => Event::Command(command),
             });
             cursors[group] += 1;
@@ -112,50 +109,44 @@ pub fn events(
     for group in prefix.into_iter().chain(leading.filter(|_| !sections.lld || !relocatable)) {
         run_to(&mut events, &mut cursors, group, usize::MAX);
     }
-    for (position, &section) in order.iter().enumerate() {
+    for (position, &output) in order.iter().enumerate() {
         for group in (0..insert_ends.len()).filter(|&g| insert_ends[g] == Some(position)) {
             run_to(&mut events, &mut cursors, group, usize::MAX);
         }
-        let section = section.index();
-        if outsecs[section].flags & SHF_ALLOC == 0 {
-            if let Some(command) = output_command(&outsecs[section]).filter(|&ci| overwrite_orphan(ci)) {
-                late_orphans.push(Event::Section(section, Some(command)));
+        let section = &outsecs[output];
+        let command = section.script_index();
+        let event = Event::Section { output, command };
+        if section.flags & SHF_ALLOC == 0 {
+            if command.is_some_and(overwrite_orphan) {
+                late_orphans.push(event);
             }
             continue;
         }
-        match output_command(&outsecs[section]) {
-            Some(command) if overwrite_orphan(command) => {
-                if let Some(target) = anchors.get(section).and_then(|&a| usize::try_from(a).ok())
-                    && let Some(group) = group_of(target)
-                {
-                    run_to(&mut events, &mut cursors, group, target + 1);
-                }
-                events.push(Event::Section(section, Some(command)));
-            }
-            Some(command) => {
+        match command {
+            Some(command) if !overwrite_orphan(command) => {
                 if let Some(group) = group_of(command) {
                     run_to(&mut events, &mut cursors, group, command);
                     cursors[group] = cursors[group].max(command + 1);
                 }
-                events.push(Event::Section(section, Some(command)));
             }
-            None => {
-                if !sections.lld
-                    && sections.insert().is_none()
-                    && sections.overrides().section(&outsecs[section].name).is_some()
-                {
-                    late_orphans.push(Event::Section(section, None));
-                    continue;
-                }
-                let target = anchors.get(section).copied().unwrap_or(-1);
-                if let Ok(target) = usize::try_from(target)
+            None if !sections.lld
+                && sections.insert().is_none()
+                && sections.overrides().section(&section.name).is_some() =>
+            {
+                late_orphans.push(event);
+                continue;
+            }
+            // Both ordinary orphans and OVERWRITE_SECTIONS use the
+            // physical output's anchor, regardless of their walk position.
+            Some(_) | None => {
+                if let Some(target) = anchors.get(output.index()).and_then(|&a| usize::try_from(a).ok())
                     && let Some(group) = group_of(target)
                 {
                     run_to(&mut events, &mut cursors, group, target + 1);
                 }
-                events.push(Event::Section(section, None));
             }
         }
+        events.push(event);
     }
     for group in 0..groups.len() {
         run_to(&mut events, &mut cursors, group, usize::MAX);
@@ -165,7 +156,7 @@ pub fn events(
     result.extend(empty.iter().filter(|(_, after)| after.is_none()).map(|&(ci, _)| Event::Command(ci)));
     for event in events {
         let anchor = match &event {
-            Event::Section(oi, _) => OrphanAnchor::Section(*oi),
+            Event::Section { output, .. } => OrphanAnchor::Section(*output),
             Event::Command(ci) => OrphanAnchor::Command(*ci),
         };
         result.push(event);
@@ -179,7 +170,7 @@ pub fn events(
         && result
             .iter()
             .rposition(|event| match event {
-                Event::Section(..) => true,
+                Event::Section { .. } => true,
                 Event::Command(index) => matches!(commands[*index], Command::Output(_)),
             })
             .is_some_and(|last| {
@@ -208,9 +199,9 @@ pub fn events(
 }
 
 /// Section events with their position in the interleaved command stream.
-pub fn section_events(events: &[Event]) -> impl Iterator<Item = (usize, usize)> + '_ {
+pub fn section_events(events: &[Event]) -> impl Iterator<Item = (usize, OutputSectionId)> + '_ {
     events.iter().enumerate().filter_map(|(at, event)| match event {
-        Event::Section(index, _) => Some((at, *index)),
+        Event::Section { output, .. } => Some((at, *output)),
         Event::Command(_) => None,
     })
 }

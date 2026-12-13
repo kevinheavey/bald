@@ -1,6 +1,6 @@
 //! Demand-driven explicit AT queries, without recursive dependency evaluation.
 pub mod effects;
-use bald_script_env::{Env, SectionRef, SymbolOrigin};
+use bald_script_env::{DotProvenance, Env, SectionRef, SymbolOrigin};
 use bald_script_expr::Expr;
 use bald_script_relro_types::RelroAdjustment;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -209,7 +209,7 @@ impl Env for Context<'_, '_> {
     fn dot_section(&self) -> Option<SectionRef> {
         self.env.dot_section()
     }
-    fn dot_provenance(&self) -> (Option<SectionRef>, bool) {
+    fn dot_provenance(&self) -> DotProvenance {
         self.env.dot_provenance()
     }
     fn symbol(&self, name: &[u8]) -> Option<u64> {

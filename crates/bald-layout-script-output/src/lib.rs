@@ -310,9 +310,10 @@ pub fn advance_cursor(
     overlay: &mut bald_script_symbol_types::snapshots::Overlay,
     dot: &mut u64,
     group: Option<u32>,
-    (address, lma, size): (u64, u64, u64),
+    (anchor, size): (bald_script_symbol_types::snapshots::LoadAnchor, u64),
     advances: bool,
 ) -> anyhow::Result<()> {
+    let address = anchor.vma;
     let wraps =
         |what: &str, at: u64| anyhow::anyhow!("{what} {at:#x} plus size {size:#x} wraps around the address space");
     let end = address.checked_add(size).ok_or_else(|| wraps("address", address))?;
@@ -324,7 +325,7 @@ pub fn advance_cursor(
                 overlay.end = address;
             }
             overlay.interrupted = false;
-            overlay.lma = lma.checked_add(size).ok_or_else(|| wraps("load address", lma))?;
+            overlay.lma = anchor.lma.checked_add(size).ok_or_else(|| wraps("load address", anchor.lma.get()))?.get();
             overlay.end = overlay.end.max(end);
             if advances {
                 *dot = overlay.end;

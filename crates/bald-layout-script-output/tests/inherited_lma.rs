@@ -1,7 +1,7 @@
 use bald_address_domains::Lma;
 use bald_layout_merge_types::OutputSection;
 use bald_layout_script_output::pass::load_address;
-use bald_script_symbol_types::snapshots::Overlay;
+use bald_script_symbol_types::snapshots::{LoadAnchor, Overlay};
 
 #[test]
 fn lld_inherits_the_exact_delta_while_gnu_aligns_and_resets_backwards() {
@@ -18,10 +18,12 @@ fn lld_inherits_the_exact_delta_while_gnu_aligns_and_resets_backwards() {
                 &Overlay::default(),
                 &[],
                 (None, None, true),
-                (None, Some((0x8000, 0x1001)), None),
+                (None, Some(LoadAnchor { vma: 0x8000, lma: Lma::new(0x1001) }), None),
                 (false, true, false, false),
                 (0, 1),
-            ),
+            )
+            .lma
+            .get(),
             section.addr
         );
     }
@@ -35,10 +37,12 @@ fn lld_inherits_the_exact_delta_while_gnu_aligns_and_resets_backwards() {
                     &Overlay::default(),
                     &[],
                     (None, None, false),
-                    (None, Some((0x8000, 0x1001)), None),
+                    (None, Some(LoadAnchor { vma: 0x8000, lma: Lma::new(0x1001) }), None),
                     (false, flavor, false, false),
                     (0, 1)
-                ),
+                )
+                .lma
+                .get(),
                 expected
             );
             // Explicit AT retains precedence over both inherited policies.
@@ -48,10 +52,12 @@ fn lld_inherits_the_exact_delta_while_gnu_aligns_and_resets_backwards() {
                     &Overlay::default(),
                     &[],
                     (None, None, false),
-                    (Some(0x9001), Some((0x8000, 0x1001)), None),
+                    (Some(0x9001), Some(LoadAnchor { vma: 0x8000, lma: Lma::new(0x1001) }), None),
                     (false, flavor, false, false),
                     (0, 1)
-                ),
+                )
+                .lma
+                .get(),
                 0x9001
             );
         }
@@ -81,7 +87,9 @@ fn lld_inherits_the_exact_delta_while_gnu_aligns_and_resets_backwards() {
                     (None, None, None),
                     (false, false, false, false),
                     (3, 8),
-                ),
+                )
+                .lma
+                .get(),
                 if align_with_input { 0x8000036 } else { 0x8000038 },
             );
         }
@@ -97,23 +105,48 @@ fn backwards_warning_is_deduplicated_and_requires_inherited_non_overlay_placemen
     };
     let script = bald_script_sections::Sections::default();
     for _ in 0..3 {
-        warn_inherited_backwards(&script, (&section, None), &Overlay::default(), (None, None, Some((0x20008, 0x1108))));
+        warn_inherited_backwards(
+            &script,
+            (&section, None),
+            &Overlay::default(),
+            (None, None, Some(LoadAnchor { vma: 0x20008, lma: Lma::new(0x1108) })),
+        );
     }
     assert_eq!(script.lazy_warnings.take(), ["dot moved backwards before `.data'"]);
-    warn_inherited_backwards(&script, (&section, None), &Overlay::default(), (None, None, Some((0x20008, 0x20008))));
     warn_inherited_backwards(
         &script,
         (&section, None),
         &Overlay::default(),
-        (Some(0x30000), None, Some((0x20008, 0x1108))),
+        (None, None, Some(LoadAnchor { vma: 0x20008, lma: Lma::new(0x20008) })),
     );
-    warn_inherited_backwards(&script, (&section, None), &Overlay::default(), (None, Some(0), Some((0x20008, 0x1108))));
+    warn_inherited_backwards(
+        &script,
+        (&section, None),
+        &Overlay::default(),
+        (Some(0x30000), None, Some(LoadAnchor { vma: 0x20008, lma: Lma::new(0x1108) })),
+    );
+    warn_inherited_backwards(
+        &script,
+        (&section, None),
+        &Overlay::default(),
+        (None, Some(0), Some(LoadAnchor { vma: 0x20008, lma: Lma::new(0x1108) })),
+    );
     let output = bald_script_sections::OutputSection { overlay: Some(7), ..Default::default() };
     warn_inherited_backwards(
         &script,
         (&section, Some(&output)),
         &Overlay { group: Some(7), ..Default::default() },
-        (None, None, Some((0x20008, 0x1108))),
+        (None, None, Some(LoadAnchor { vma: 0x20008, lma: Lma::new(0x1108) })),
     );
     assert!(script.lazy_warnings.take().is_empty());
+}
+
+#[test]
+fn omitted_overlay_lead_preserves_wrapping_load_delta() {
+    let mut last = Some(LoadAnchor { vma: 0xffff_ffff_ffff_0000, lma: Lma::new(0x1000) });
+    let mut overlay = Overlay::default();
+    let end = bald_layout_script_output::pass::absent_overlay_member(&mut overlay, &mut last, 1, (0x40, None));
+    assert_eq!(end, 0x40);
+    assert_eq!(overlay.lma, 0x11040);
+    assert_eq!(last, Some(LoadAnchor { vma: 0x40, lma: Lma::new(0x11040) }));
 }

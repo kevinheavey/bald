@@ -1,5 +1,4 @@
 use anyhow::{Context, Result};
-use bald_address_domains::Lma;
 use bald_arithmetic::align_up_pow2 as align_up;
 use bald_elf_types::SHF_ALLOC;
 use bald_error::invalid_invocation as invalid;
@@ -116,7 +115,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
             if upcoming.peek().is_some_and(|&(index, _)| index <= at) {
                 upcoming.next();
             }
-            self.empty.next_section = upcoming.peek().map(|&(_, index)| index);
+            self.empty.next_section = upcoming.peek().map(|&(_, output)| output.index());
             self.handle_event(event, arch)?;
         }
         self.finish(defer_regions, arch)
@@ -173,7 +172,8 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
                 }
                 self.handle_command(index, arch)
             }
-            Event::Section(index, command) => {
+            Event::Section { output, command } => {
+                let index = output.index();
                 if let Some(command) = command {
                     self.dot = insert_entry(inputs, self.outsecs, command, self.dot)?;
                 }
@@ -821,7 +821,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
             &self.overlay,
             (at_value, lma_region, last),
         );
-        let lma = pass::load_address(
+        let proposed = pass::load_address(
             (&self.outsecs[section], output),
             &self.overlay,
             &self.regions,
@@ -831,21 +831,20 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
             (padding, declared_align),
         );
         if PROVISIONAL {
-            self.outsecs[section].lma = Lma::new(lma);
+            self.outsecs[section].lma = proposed.lma;
             return Ok(());
         }
         // A raw image keeps load addresses too, as GNU ld lays it out: LLD
         // used addresses there (LLD #62728, #114141).
-        self.outsecs[section].lma = Lma::new(
-            (self.load_lmas.as_mut()).filter(|_| size != 0).map_or(lma, |groups| groups.place(section, address, lma)),
-        );
+        let groups = self.load_lmas.as_mut().filter(|_| size != 0);
+        self.outsecs[section].lma = groups.map_or(proposed.lma, |groups| groups.place(section, proposed));
         let outsec = &self.outsecs[section];
         pass::note_input_load(
             (script, plan),
             &mut self.loads,
             outsec,
             (vma_region, tracking_region, lma_region),
-            (address, lma),
+            proposed,
         );
         if !(inputs.lld && overlay_group.is_some())
             && inputs.restore_empty_cursor((section, plan), outsec, |id| !self.body_assignments.contains_key(&id))
@@ -869,11 +868,11 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
             && (inputs.lld || !is_tbss(outsec))
             && (size != 0
                 || inputs.lld
-                || last.map_or(address != lma, |(last_vma, _)| address >= last_vma)
+                || last.map_or(address != proposed.lma.get(), |last| address >= last.vma)
                 || (overlay_group.is_some() && !in_overlay));
         if tracked && (inputs.lld || lma_region.is_none()) {
-            self.loads.last[region_slot(vma_region)] = Some((address, lma));
-            self.loads.last_end[region_slot(vma_region)] = Some(lma.wrapping_add(size));
+            self.loads.last[region_slot(vma_region)] = Some(proposed);
+            self.loads.last_end[region_slot(vma_region)] = Some(proposed.lma.wrapping_add(size).get());
         }
         if allocated || script.lld || output.is_some_and(|o| !o.nonalloc) {
             self.loads.previous = Some((tracking_region, lma_region));
@@ -888,7 +887,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
             output,
             (vma_region, lma_region),
             (inputs.lld, allocated),
-            (padding, lma),
+            (padding, proposed.lma),
         );
         self.current_region = vma_region;
         self.region_checks.assigned(&mut self.regions, vma_region, outsec, script.lld, overlay_group.is_some())?;
@@ -899,7 +898,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
             &mut self.overlay,
             &mut self.dot,
             overlay_group,
-            (address, lma, size),
+            (proposed, size),
             !bald_layout_script_output::cursor_tbss(outsec, inputs.lld),
         )
         .map_err(|error| bald_error::invalid_invocation(format!("{}: {error}", String::from_utf8_lossy(&outsec.name))))

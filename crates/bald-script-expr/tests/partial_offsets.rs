@@ -1,18 +1,18 @@
-use bald_script_env::{BaseEnv, SectionRef, SymbolOrigin};
+use bald_script_env::{BaseEnv, DotProvenance, SectionRef, SymbolOrigin};
 use bald_script_expr::Expr;
 use bald_script_expr::eval::{SymbolSection, eval_in_section};
 use bald_script_operators::BinOp;
 
-struct Prefix;
+struct Prefix(u64, SectionRef);
 impl BaseEnv for Prefix {
     fn lld(&self) -> bool {
         true
     }
     fn dot(&self) -> u64 {
-        5
+        self.0
     }
-    fn dot_provenance(&self) -> (Option<SectionRef>, bool) {
-        (Some(SectionRef::Output(0)), true)
+    fn dot_provenance(&self) -> DotProvenance {
+        DotProvenance::EarlyOffset(self.1.clone())
     }
     fn symbol(&self, _: &[u8]) -> Option<u64> {
         Some(7)
@@ -44,6 +44,7 @@ fn bin(op: BinOp, a: Expr, b: Expr) -> Expr {
 }
 #[test]
 fn aether_offsets_and_forced_offsets_keep_their_numeric_phase_through_arithmetic() {
+    let prefix = Prefix(5, SectionRef::Output(0));
     let sym = || Expr::Sym("prefix".into());
     let offset = SymbolSection::DotIn(SectionRef::Output(0));
     for (expr, value, kind) in [
@@ -58,7 +59,18 @@ fn aether_offsets_and_forced_offsets_keep_their_numeric_phase_through_arithmetic
         (bin(BinOp::Sub, sym(), sym()), 0, SymbolSection::Absolute),
         (bin(BinOp::Add, abs(sym()), Expr::Num(1)), 8, SymbolSection::Absolute),
     ] {
-        assert_eq!(eval_in_section(&expr, &Prefix, None).unwrap(), (value, kind));
+        assert_eq!(eval_in_section(&expr, &prefix, None).unwrap(), (value, kind));
     }
-    assert!(eval_in_section(&bin(BinOp::Add, sym(), sym()), &Prefix, None).is_err());
+    assert!(eval_in_section(&bin(BinOp::Add, sym(), sym()), &prefix, None).is_err());
+}
+
+#[test]
+fn early_end_marker_belongs_to_exactly_one_owner() {
+    use bald_script_env::values::offset_end;
+    assert!(size_of::<DotProvenance>() <= size_of::<(Option<SectionRef>, bool)>());
+    for owner in [SectionRef::Output(0), SectionRef::Undefined] {
+        let prefix = Prefix(u64::MAX, owner.clone());
+        assert_eq!(offset_end(&prefix, None, &SectionRef::Output(1)), 12);
+        assert_eq!(eval_in_section(&Expr::Dot, &prefix, None).unwrap(), (0, SymbolSection::DotIn(owner)));
+    }
 }

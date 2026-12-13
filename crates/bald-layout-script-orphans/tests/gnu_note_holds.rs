@@ -1,6 +1,7 @@
+use bald_layout_merge_types::OutputSectionId;
 use bald_layout_script_types::OutSecs;
 use bald_script_sections::Command;
-fn hosted(program: &str, kind: u32) -> (bald_script_sections::Sections, OutSecs, Vec<Option<usize>>) {
+fn hosted(program: &str, kind: u32) -> (bald_script_sections::Sections, OutSecs, Vec<Option<OutputSectionId>>) {
     let sc = bald_script_parse::parse(&format!("SECTIONS {{ {program} }}")).unwrap().sections.unwrap();
     let mut out = OutSecs::default();
     let mut by = vec![None; sc.commands().len()];
@@ -30,7 +31,7 @@ fn hosted(program: &str, kind: u32) -> (bald_script_sections::Sections, OutSecs,
             } else {
                 1
             };
-            by[i] = Some(id.index());
+            by[i] = Some(id);
         }
     }
     (sc, out, by)
@@ -43,11 +44,8 @@ fn notes_use_text_until_an_interp_or_rodata_hold_exists() {
         let n = out.add_unique(b".note.sample", SHF_ALLOC, SHT_NOTE);
         out.secs[n].size = 20;
         out.secs[n].align = 4;
-        let types = vec![
-            (bald_layout_merge_types::OutputSectionId::from_u32(0), SHT_PROGBITS),
-            (bald_layout_merge_types::OutputSectionId::from_u32(1), kind),
-            (n, SHT_NOTE),
-        ];
+        let types =
+            vec![(OutputSectionId::from_u32(0), SHT_PROGBITS), (OutputSectionId::from_u32(1), kind), (n, SHT_NOTE)];
         let pos = bald_layout_script_orphans::positions(
             &sc,
             &out.secs,
@@ -99,11 +97,7 @@ fn note_alignment_order_updates_the_shared_rodata_insertion_cursor() {
             out.secs[ro].size = 1;
             let rw = out.add_unique(b".orphan.rw", SHF_ALLOC | SHF_WRITE, SHT_PROGBITS);
             out.secs[rw].size = 1;
-            let mut types: Vec<_> = by
-                .iter()
-                .flatten()
-                .map(|&i| (bald_layout_merge_types::OutputSectionId::from_usize_unchecked(i), out.secs[i].sh_type))
-                .collect();
+            let mut types: Vec<_> = by.iter().flatten().map(|&i| (i, out.secs[i].sh_type)).collect();
             types.extend(if reverse { [(b, SHT_NOTE), (a, SHT_NOTE)] } else { [(a, SHT_NOTE), (b, SHT_NOTE)] });
             types.extend([(ro, SHT_PROGBITS), (rw, SHT_PROGBITS)]);
             let pos = bald_layout_script_orphans::positions(

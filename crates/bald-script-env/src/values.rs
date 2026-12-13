@@ -1,5 +1,5 @@
 //! Output-section coordinates at the current evaluation point.
-use crate::{Env, SectionRef};
+use crate::{DotProvenance, Env, SectionRef};
 
 #[inline]
 pub fn vma(env: &dyn Env, section: &SectionRef) -> u64 {
@@ -11,8 +11,10 @@ pub fn offset_end(env: &dyn Env, current_section: Option<&SectionRef>, section: 
     if current_section == Some(section) {
         return env.dot().wrapping_sub(address);
     }
-    let (current, offset) = env.dot_provenance();
-    if offset && current.as_ref() == Some(section) { 0 } else { size }
+    match env.dot_provenance() {
+        DotProvenance::EarlyOffset(owner) if &owner == section => 0,
+        DotProvenance::Absolute | DotProvenance::Address(_) | DotProvenance::EarlyOffset(_) => size,
+    }
 }
 
 /// `DATA_SEGMENT_RELRO_END(off, exp)` from its operand values, recording the

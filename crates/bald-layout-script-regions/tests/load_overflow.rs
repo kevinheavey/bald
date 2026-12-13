@@ -1,3 +1,4 @@
+use bald_address_domains::Lma;
 use bald_elf_types::{SHF_ALLOC, SHT_PROGBITS};
 use bald_layout_script_regions::{RegionChecks, advance_load_region};
 use bald_layout_script_types::OutSecs;
@@ -27,7 +28,7 @@ fn explicit_load_regions_check_full_empty_and_alignment_skipped_ranges() {
             Some(&output),
             (None, Some(0)),
             (false, true),
-            (0, lma),
+            (0, Lma::new(lma)),
         );
         assert_eq!(checks.finish(&regions, false).is_err(), fails, "length={length:#x}, lma={lma:#x}");
     }

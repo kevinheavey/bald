@@ -11,7 +11,7 @@ use bald_layout_bin_names::{incremental_pad_eligible, incremental_slot};
 use bald_layout_bin_script::{Contrib, apply_script_order};
 use bald_layout_bin_types::BinCore;
 use bald_layout_merge_types::OutputSectionId;
-use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, MERGE_SEC, Placement};
+use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, Placement};
 use bald_layout_script_types::OutSecs;
 use rayon::prelude::*;
 const SEC_CACHE_BITS: u32 = 6;
@@ -70,12 +70,10 @@ pub(super) fn bin<'link>(
     };
     let stack_exec = execstack.unwrap_or_else(|| file_bins.iter().any(|fb| fb.stack_exec));
     let mut maximum_file_names = 0;
-    for (fi, fb) in file_bins.iter().enumerate() {
+    for (fi, fb) in file_bins.iter_mut().enumerate() {
         maximum_file_names = maximum_file_names.max(fb.chunks.as_slice().len());
         let file = FileId::from_usize_unchecked(fi);
-        for &shndx in fb.merge_secs {
-            merge_inputs.push(InputSectionId::new(file, shndx));
-        }
+        fb.merge_secs.assign(file, &mut merge_inputs);
         priority_inputs.extend(fb.priority_secs.iter().map(|&shndx| InputSectionId::new(file, shndx)));
         link_order_inputs.extend(fb.link_order_secs.iter().map(|&shndx| InputSectionId::new(file, shndx)));
         link_warnings.extend(
@@ -327,12 +325,13 @@ pub(super) fn bin<'link>(
         .enumerate()
         .map(|(fi, fb)| {
             let places = &chunk_places[fi];
+            let merges = fb.merge_secs.assigned().expect("the serial fold assigned this file");
             let classes = std::mem::take(&mut fb.classes);
             let placement = |class: SecClass| match class {
                 SecClass::Dropped | SecClass::Property | SecClass::RiscvAttrs => {
                     Placement { out_sec: DROPPED, offset: 0 }
                 }
-                SecClass::Merge => Placement { out_sec: MERGE_SEC, offset: 0 },
+                SecClass::Merge(id) => Placement::merge(merges.map(id)),
                 SecClass::EhFrame => Placement { out_sec: EH_FRAME_SEC, offset: 0 },
                 SecClass::Normal { chunk, rel } => {
                     let (idx, base) = places[chunk.index()];

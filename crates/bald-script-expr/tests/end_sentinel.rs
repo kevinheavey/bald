@@ -1,4 +1,4 @@
-use bald_script_env::{BaseEnv, SectionRef, SymbolOrigin};
+use bald_script_env::{BaseEnv, DotProvenance, SectionRef, SymbolOrigin};
 use bald_script_expr::Expr;
 use bald_script_expr::eval::eval_in_section;
 use bald_script_operators::BinOp;
@@ -15,8 +15,8 @@ impl BaseEnv for Text {
     fn dot(&self) -> u64 {
         self.address
     }
-    fn dot_provenance(&self) -> (Option<SectionRef>, bool) {
-        (None, false)
+    fn dot_provenance(&self) -> DotProvenance {
+        DotProvenance::Absolute
     }
     fn symbol(&self, _: &[u8]) -> Option<u64> {
         None

@@ -7349,6 +7349,7 @@ dependencies = [
  "bald-layout-bin-script",
  "bald-layout-default-names",
  "bald-layout-input-placement",
+ "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-types",
  "bald-merge-eligibility",
@@ -8743,7 +8744,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-placement"
-version = "10.0.0"
+version = "10.1.0"
 dependencies = [
  "anyhow",
  "bald-elf-types",
@@ -9005,7 +9006,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-script-loadaddr"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-script-env",
  "bald-script-env-methods",
@@ -9171,13 +9172,14 @@ dependencies = [
  "bald-output-section-bits",
  "bald-script-parse",
  "bald-script-sections",
+ "bald-script-symbol-types",
  "bald-test-support-output-section",
  "rustc-hash",
 ]
 
 [[package]]
 name = "bald-layout-script-phdr-expr"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "bald-error",
  "bald-error-core",
@@ -9207,6 +9209,7 @@ name = "bald-layout-script-regions"
 version = "2.0.0"
 dependencies = [
  "anyhow",
+ "bald-address-domains",
  "bald-arithmetic",
  "bald-elf-types",
  "bald-error",
@@ -21035,7 +21038,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-env"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "bald-script-name",
  "bald-script-relro-types",
@@ -21043,7 +21046,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-env-methods"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "bald-script-env",
  "bald-script-env-methods",
@@ -21052,7 +21055,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-expr"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-error",
  "bald-error-core",
@@ -21456,6 +21459,7 @@ dependencies = [
 name = "bald-script-symbol-types"
 version = "10.0.0"
 dependencies = [
+ "bald-address-domains",
  "bald-elf-types",
  "bald-input-types",
  "bald-layout-merge-types",

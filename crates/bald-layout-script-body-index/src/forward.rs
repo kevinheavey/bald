@@ -27,7 +27,7 @@ fn assignment<'a>(sections: &'a Sections, event: &Event) -> Option<&'a Assign> {
             Command::Assign(a) if !a.is_dot() && !a.provide => Some(a),
             Command::Assign(_) | Command::Output(_) | Command::Discard(_) | Command::Assert(..) => None,
         },
-        Event::Section(..) => None,
+        Event::Section { .. } => None,
     }
 }
 
@@ -188,7 +188,7 @@ mod tests {
                 super::order(&script, &mut events);
                 let first = match events[0] {
                     Event::Command(index) => index,
-                    Event::Section(..) => unreachable!(),
+                    Event::Section { .. } => unreachable!(),
                 };
                 assert_eq!(
                     first,

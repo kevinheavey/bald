@@ -97,7 +97,7 @@ enum Entry {
     /// A script command, by index.
     Command(usize),
     /// An orphan, by output section index.
-    Orphan(usize),
+    Orphan(OutputSectionId),
 }
 
 /// What ld knows about an output section statement while placing orphans:
@@ -117,7 +117,7 @@ pub fn positions(
     sc: &Sections,
     outsecs: &[OutputSection],
     fed: &[bool],
-    command_sections: &[Option<usize>],
+    command_sections: &[Option<OutputSectionId>],
     lld: bool,
     input_types: &[(OutputSectionId, u32)],
     input_writable: &[OutputSectionId],
@@ -181,14 +181,11 @@ pub fn positions(
             })
         })
         .collect();
-    let input_type = |oi: usize| input_types.iter().find(|(section, _)| section.index() == oi).map(|(_, kind)| *kind);
-    let input_flags = |index: usize| {
+    let input_type =
+        |oi: OutputSectionId| input_types.iter().find(|(section, _)| *section == oi).map(|(_, kind)| *kind);
+    let input_flags = |index: OutputSectionId| {
         let flags = flags_of(&outsecs[index]);
-        if input_writable.binary_search(&OutputSectionId::from_usize_unchecked(index)).is_ok() {
-            flags & !READONLY
-        } else {
-            flags
-        }
+        if input_writable.binary_search(&index).is_ok() { flags & !READONLY } else { flags }
     };
     let statement_of = |entry: Entry| -> Option<Statement> {
         let (command, name, body, noload) = match entry {
@@ -209,7 +206,7 @@ pub fn positions(
             .get(command)
             .copied()
             .flatten()
-            .is_none_or(|oi| !fed.get(oi).copied().unwrap_or(false) && outsecs[oi].size == 0);
+            .is_none_or(|oi| !fed.get(oi.index()).copied().unwrap_or(false) && outsecs[oi].size == 0);
         if empty && matches!(name, b".rela.dyn" | b".rel.dyn") {
             return Some(Statement { flags: 0, sh_type: None, inputs: false });
         }
@@ -265,7 +262,7 @@ pub fn positions(
             return Some(Statement { flags: input_flags(oi), sh_type: Some(sh_type), inputs: true });
         }
         if named != 0
-            && !fed.get(oi).copied().unwrap_or(false)
+            && !fed.get(oi.index()).copied().unwrap_or(false)
             && !body.iter().any(|c| matches!(c, SecCommand::Data(_)))
             && !o.backend_metadata.produced()
         {
@@ -274,7 +271,7 @@ pub fn positions(
         // A body that only moves `.` (`.stack : { . += 0x40; }`) has no
         // flags yet when ld places orphans: no orphan follows it.
         if o.backend_metadata.produced()
-            || fed.get(oi).copied().unwrap_or(false)
+            || fed.get(oi.index()).copied().unwrap_or(false)
             || (o.size != 0
                 && !body.iter().any(|c| matches!(c, SecCommand::Data(_)))
                 && body.iter().any(|c| matches!(c, SecCommand::Input(_))))
@@ -318,7 +315,7 @@ pub fn positions(
             class
         };
         let ci = CLASSES.iter().position(|c| *c == class).unwrap_or(0);
-        let entry = Entry::Orphan(oi);
+        let entry = Entry::Orphan(OutputSectionId::from_usize_unchecked(oi));
         let mut after = class_last[ci].or(class_anchor[ci]).or_else(|| {
             let empty_hold = (class == Class::Bss).then(|| {
                 list.iter().copied().rev().find(|entry| {
@@ -410,7 +407,7 @@ pub fn positions(
                 position = 0;
             }
             Entry::Orphan(oi) => {
-                out[oi] = Some((anchor, position));
+                out[oi.index()] = Some((anchor, position));
                 position += 1;
             }
         }
@@ -423,7 +420,7 @@ fn note_anchor(
     list: &[Entry],
     statement_of: &impl Fn(Entry) -> Option<Statement>,
     outsecs: &[OutputSection],
-    command_sections: &[Option<usize>],
+    command_sections: &[Option<OutputSectionId>],
     alignment: u64,
 ) -> Option<Option<Entry>> {
     let mut first = None;
@@ -522,7 +519,7 @@ fn next_section(at: usize, dot_assignment: Option<usize>, next: Option<Statement
 /// A point in the interleaved script and physical-section walk.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum OrphanAnchor {
-    Section(usize),
+    Section(OutputSectionId),
     Command(usize),
 }
 
@@ -537,7 +534,7 @@ pub fn empty_overwrite_positions(
     let mut by_command = vec![None; sc.commands().len()];
     for (oi, output) in outsecs.iter().enumerate() {
         if let Some(ci) = output.script_index() {
-            by_command[ci] = Some(oi);
+            by_command[ci] = Some(OutputSectionId::from_usize_unchecked(oi));
         }
     }
     if !sc.commands().iter().enumerate().any(|(ci, command)| matches!(command, Command::Output(output) if output.overwrite_orphan && by_command[ci].is_none())) { return Vec::new(); }
