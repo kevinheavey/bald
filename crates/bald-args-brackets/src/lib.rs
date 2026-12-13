@@ -110,16 +110,14 @@ impl InputGroups {
 
     pub fn advance(&mut self, event: Bracket) -> Result<(), &'static str> {
         use Bracket::{EndGroup, EndLib, StartGroup, StartLib};
-        match &mut self.grouping {
-            Grouping::Lld if !self.lld.position.grouped() && matches!(event, StartGroup | StartLib) => {
-                self.ordinal = self.ordinal.checked_add(1).ok_or("too many archive groups")?;
-            }
-            Grouping::Gnu { depth } => match event {
-                StartLib => self.ordinal = self.ordinal.checked_add(1).ok_or("too many archive groups")?,
+        // Only an opener outside a group starts a new rescan range. In GNU
+        // mode --start-lib inside a group changes laziness alone.
+        if matches!(event, StartGroup | StartLib) && !self.grouped() {
+            self.ordinal = self.ordinal.checked_add(1).ok_or("too many archive groups")?;
+        }
+        if let Grouping::Gnu { depth } = &mut self.grouping {
+            match event {
                 StartGroup => {
-                    if *depth == 0 {
-                        self.ordinal = self.ordinal.checked_add(1).ok_or("too many archive groups")?;
-                    }
                     *depth = depth.checked_add(1).ok_or("archive groups nested too deeply")?;
                 }
                 EndGroup if *depth == 0 => {
@@ -127,9 +125,8 @@ impl InputGroups {
                     return Err("group ended before it began");
                 }
                 EndGroup => *depth -= 1,
-                EndLib => {}
-            },
-            Grouping::Lld => {}
+                StartLib | EndLib => {}
+            }
         }
         self.lld.advance(event);
         if matches!(event, StartLib | EndLib) {
@@ -146,12 +143,15 @@ impl InputGroups {
         self.coff_lazy.unwrap_or(self.lld.position.lazy())
     }
 
-    pub fn group(&self) -> u32 {
-        let grouped = match self.grouping {
+    fn grouped(&self) -> bool {
+        match self.grouping {
             Grouping::Gnu { depth } => depth != 0,
             Grouping::Lld => self.lld.position.grouped(),
-        };
-        if grouped { self.ordinal } else { 0 }
+        }
+    }
+
+    pub fn group(&self) -> u32 {
+        if self.grouped() { self.ordinal } else { 0 }
     }
 
     pub fn operand_group(&self) -> u32 {
