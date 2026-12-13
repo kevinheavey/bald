@@ -2750,6 +2750,33 @@ fn a_template_retry_does_not_consume_its_own_backoff() {
     assert_runs_like_fresh(&t, &inputs, &spaced_relink(&t, &inputs), "replace");
 }
 
+/// Growing one object's TLS also brings in the unchanged TLS owner. Only
+/// that second plan sees the owner's custom section and must refuse it.
+#[test]
+fn a_template_retry_can_refuse_an_adopted_owner() {
+    let Some((mut t, main)) = replacement_main() else { return };
+    let other = t.pie(
+        "other.c",
+        r#"
+        __thread int other_tls __attribute__((section(".private_tls"))) = 42;
+        int read_other(void) { return other_tls; }
+    "#,
+    );
+    let lib = |n| {
+        format!(
+            "int read_other(void); __thread int data[{n}] = {{7}};\n\
+             int value(int x) {{ return data[x % {n}] + read_other(); }}\n{GREET}"
+        )
+    };
+    let inputs = [main, t.pie("lib.c", &lib(1)), other];
+    link(&t, &inputs, false);
+    t.pie("lib.c", &lib(3));
+    let log = spaced_relink(&t, &inputs);
+    assert!(log.contains("1 objects changed, 1 added from unchanged inputs"), "{log}");
+    assert!(log.contains("thread-local data in a section of its own name needs a full link"), "{log}");
+    assert_runs_like_fresh(&t, &inputs, &log, "full");
+}
+
 #[test]
 fn a_thread_locals_alignment_is_the_blocks() {
     let Some((mut t, main)) = replacement_main() else { return };
