@@ -87,6 +87,10 @@ mod linux {
         fn open_named(name: &str, create: bool) -> Option<Table> {
             // SAFETY: getuid cannot fail.
             let uid = unsafe { libc::getuid() };
+            // Unit tests use the real shared mappings, but other links on
+            // the same runner must not be able to change their counts.
+            #[cfg(test)]
+            let name = format!("test-{}-{name}", std::process::id());
             let path = std::ffi::CString::new(format!("/dev/shm/bald-{name}-{uid}")).ok()?;
             let flags = libc::O_RDWR | libc::O_CLOEXEC | if create { libc::O_CREAT } else { 0 };
             // SAFETY: a NUL-terminated path; the descriptor is closed below.
@@ -94,6 +98,9 @@ mod linux {
             if fd < 0 {
                 return None;
             }
+            // Both test tables stay mapped for this process's lifetime.
+            #[cfg(test)]
+            std::fs::remove_file(path.to_str().unwrap()).unwrap();
             // Only the creator's size can be short; ftruncate never shrinks it.
             let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
             // SAFETY: `fd` is open and `stat` has room for the result.
@@ -208,24 +215,13 @@ mod linux {
     }
 
     #[cfg(test)]
-    pub(super) fn register_in_for_test(name: &str, pid: u32) {
-        let table = Table::open_named(name, true).expect("a writable /dev/shm");
-        let free = table.slots().iter().find(|slot| slot.load(Ordering::Relaxed) == 0).expect("a free slot");
-        free.store(u64::from(pid) << 32, Ordering::Release);
-    }
-
-    #[cfg(test)]
-    pub(super) fn table_for_test() -> Table {
-        Table::open_named(EXITING, true).expect("a writable /dev/shm")
-    }
-
-    #[cfg(test)]
-    impl Table {
-        pub(super) fn insert(&self, pid: u32, threads: u64) {
+    pub(super) fn insert_child(name: &str, pid: u32, threads: u64) {
+        with_table::<_, true>(name, |table| {
             let entry = (u64::from(pid) << 32) | threads;
-            let free = self.slots().iter().find(|slot| slot.load(Ordering::Relaxed) == 0).expect("a free slot");
+            let free = table.slots().iter().find(|slot| slot.load(Ordering::Relaxed) == 0).expect("a free slot");
             free.store(entry, Ordering::Release);
-        }
+        })
+        .expect("a writable /dev/shm");
     }
 
     pub(super) fn tearing_down() -> Option<usize> {
@@ -261,40 +257,47 @@ mod linux {
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
-    #[test]
-    fn a_live_process_counts_and_a_dead_one_does_not() {
-        // This process's own entry is never counted by itself.
-        super::register();
-        let before = super::tearing_down();
-        // A child that registers and stays alive is counted; once reaped, not.
+    // Cargo can run all three tests under one PID. A call to register()
+    // removes every linking entry for that PID, including another test's.
+    static PROCESS: bald_par::Mutex<()> = bald_par::Mutex::new(());
+
+    fn while_alive<T>(name: &str, threads: u64, count: impl FnOnce() -> T) -> T {
         let mut child = std::process::Command::new("sleep").arg("5").spawn().unwrap();
-        let pid = child.id();
-        let table = super::linux::table_for_test();
-        table.insert(pid, 2);
-        assert_eq!(super::tearing_down(), before.map(|threads| threads + 2));
+        super::linux::insert_child(name, child.id(), threads);
+        let live = count();
         child.kill().unwrap();
         child.wait().unwrap();
-        assert_eq!(super::tearing_down(), before);
+        live
+    }
+
+    #[test]
+    fn a_live_process_counts_and_a_dead_one_does_not() {
+        PROCESS.with(|_| {
+            super::register();
+            assert_eq!(super::tearing_down(), Some(0));
+            assert_eq!(while_alive(super::linux::EXITING, 2, super::tearing_down), Some(2));
+            assert_eq!(super::tearing_down(), Some(0));
+        });
     }
 
     #[test]
     fn a_tearing_down_process_is_no_longer_a_link() {
-        super::register_linking();
-        assert!(super::linux::holds(super::linux::LINKING));
-        super::register();
-        assert!(super::linux::holds(super::linux::EXITING));
-        assert!(!super::linux::holds(super::linux::LINKING));
+        PROCESS.with(|_| {
+            super::register_linking();
+            assert!(super::linux::holds(super::linux::LINKING));
+            super::register();
+            assert!(super::linux::holds(super::linux::EXITING));
+            assert!(!super::linux::holds(super::linux::LINKING));
+        });
     }
 
     #[test]
     fn other_live_links_count_and_this_one_does_not() {
-        super::register_linking();
-        let before = super::other_links();
-        let mut child = std::process::Command::new("sleep").arg("5").spawn().unwrap();
-        super::linux::register_in_for_test(super::linux::LINKING, child.id());
-        assert_eq!(super::other_links(), before + 1);
-        child.kill().unwrap();
-        child.wait().unwrap();
-        assert_eq!(super::other_links(), before);
+        PROCESS.with(|_| {
+            super::register_linking();
+            assert_eq!(super::other_links(), 0);
+            assert_eq!(while_alive(super::linux::LINKING, 0, super::other_links), 1);
+            assert_eq!(super::other_links(), 0);
+        });
     }
 }
