@@ -8,10 +8,18 @@ ld-cdtest	cdtest
 ld-cdtest	cdtest with -Ur
 ld-checks	check sections 1
 ld-checks	check sections 2
+ld-ctf	Conflicting Enums
+ld-ctf	Conflicting Typedefs
+ld-ctf	Conflicting cycle 1.parent
+ld-ctf	Conflicting cycle 3
+ld-ctf	Diagnostics - Null type name
 ld-ctf	Enumerated types
 ld-ctf	Forwards
 ld-ctf	Forwards to enums
 ld-ctf	Nonrepresentable members
+ld-ctf	Nonrepresentable types
+ld-ctf	Overlapping enumerators
+ld-ctf	Semioverlapping enumerators
 ld-ctf	Super- and sub-cycles
 ld-discard	ld-discard/extern
 ld-discard	ld-discard/start
@@ -25,9 +33,12 @@ ld-dynamic	-u --export-dynamic-symbol-list foo bar archive
 ld-dynamic	-u --export-dynamic-symbol-list fstar archive
 ld-dynamic	Build libpr25910.a
 ld-elf	#
+ld-elf	--gc-sections on tls variable
 ld-elf	--interleave test byte 0
 ld-elf	--interleave test byte 4
-ld-elf	--rosegment (pr30907-2) (has at least one RX, one R and one RW segments)
+ld-elf	--no-add-needed -shared
+ld-elf	--no-copy-dt-needed-entries -shared
+ld-elf	--rosegment (pr30907-1) (does not have two read-only segments)
 ld-elf	--set-section-flags test 1 (sections)
 ld-elf	-Bno-symbolic
 ld-elf	-Bsymbolic-functions
@@ -41,7 +52,9 @@ ld-elf	Build hidden libar.so with versioned libfoo.so
 ld-elf	Build hidden libbar.so
 ld-elf	Build hidden libbar.so with libfoo.so
 ld-elf	Build indirect-extern-access-1.so
+ld-elf	Build indirect-extern-access-1a without PIE
 ld-elf	Build indirect-extern-access-2.so
+ld-elf	Build indirect-extern-access-2a without PIE
 ld-elf	Build indirect-extern-access-2b with PIE
 ld-elf	Build libar.so with versioned libfoo.so
 ld-elf	Build libbar.so
@@ -148,6 +161,8 @@ ld-elf	Build libpr9676-1.a
 ld-elf	Build libpr9676-2.a
 ld-elf	Build libpr9676-3.so
 ld-elf	Build libpr9676-4.so
+ld-elf	Build libpr9676-4a.so
+ld-elf	Build libpr9679.so
 ld-elf	Build librel.so
 ld-elf	Build libretain5.a
 ld-elf	Build libretain6.a
@@ -185,17 +200,25 @@ ld-elf	Build pr21964-3a.so
 ld-elf	Build pr22150
 ld-elf	Build pr22150.so
 ld-elf	Build pr22374 shared library
+ld-elf	Build pr22393-2
+ld-elf	Build pr22393-2 (PIE)
+ld-elf	Build pr22393-2 (static)
+ld-elf	Build pr22393-2a-now.so
+ld-elf	Build pr22393-2a.so
 ld-elf	Build pr22471
 ld-elf	Build pr22471a.so
 ld-elf	Build pr22471b.so
 ld-elf	Build pr22649-1.so
 ld-elf	Build pr22649-2a.so
 ld-elf	Build pr22649-2b.so
+ld-elf	Build pr22649-2c.so
+ld-elf	Build pr22649-2d.so
 ld-elf	Build pr23161a
 ld-elf	Build pr23161b
 ld-elf	Build pr23161c
 ld-elf	Build pr23162a
 ld-elf	Build pr23162b
+ld-elf	Build pr23658-2
 ld-elf	Build pr23658.so
 ld-elf	Build pr24920.so
 ld-elf	Build pr25458
@@ -236,6 +259,7 @@ ld-elf	Build pr25754-6a (-no-pie -fno-PIE -w)
 ld-elf	Build pr25754-6b (-pie -fpie -w)
 ld-elf	Build pr26094-1.so
 ld-elf	Build pr26302a.so
+ld-elf	Build pr26302b.so
 ld-elf	Build pr26391-1
 ld-elf	Build pr26391-2
 ld-elf	Build pr26391-3
@@ -271,11 +295,14 @@ ld-elf	Common symbol override test
 ld-elf	Common symbol override test (auxiliary shared object build)
 ld-elf	Common symbol override test 3a
 ld-elf	Common symbol override test 3b
+ld-elf	DT_TEXTREL in shared lib
+ld-elf	Discarded dynamic relocation section
 ld-elf	Dump pr21978.so
 ld-elf	Ensure that the RWX warning can be suppressed
 ld-elf	Generate undefweak-1.a
-ld-elf	Generate undefweak-1.o
 ld-elf	Guess the target size from eh-group1size.o
+ld-elf	Handle no DWARF information
+ld-elf	Link -r with zlib compressed debug output
 ld-elf	Link -r with zlib-gabi compressed debug output
 ld-elf	Link eh-group.o to eh-group
 ld-elf	Link with --add-needed
@@ -292,18 +319,30 @@ ld-elf	PIE fini array
 ld-elf	PIE init array
 ld-elf	PIE init array mixed
 ld-elf	PIE preinit array
+ld-elf	PR 22319 - required undefined symbols in output
 ld-elf	PR ld/13195
 ld-elf	PR ld/14170
 ld-elf	PR ld/20828 dynamic symbols with section GC (auxiliary shared library)
 ld-elf	PR ld/20828 dynamic symbols with section GC (plain)
 ld-elf	PR ld/20828 dynamic symbols with section GC (version script)
+ld-elf	PR ld/20828 forcibly exported symbol version with section GC
+ld-elf	PR ld/20828 forcibly exported symbol version without section GC
+ld-elf	PR ld/21233 dynamic symbols with section GC (--require-defined)
+ld-elf	PR ld/21233 dynamic symbols with section GC (--undefined)
+ld-elf	PR ld/21233 dynamic symbols with section GC (EXTERN)
 ld-elf	PR ld/21233 dynamic symbols with section GC (auxiliary shared library)
 ld-elf	PR ld/21703
 ld-elf	PR ld/22269
+ld-elf	PR ld/22269 (-z dynamic-undefined-weak)
 ld-elf	PR ld/29072 (suppress warnings about executable stack)
 ld-elf	PR ld/29072 (warn about an executable .note.GNU-stack)
 ld-elf	PROVIDE_HIDDEN test (auxiliary shared object)
+ld-elf	PROVIDE_HIDDEN test 10
+ld-elf	PROVIDE_HIDDEN test 3
+ld-elf	PROVIDE_HIDDEN test 4
+ld-elf	PROVIDE_HIDDEN test 9
 ld-elf	PT_GNU_PROPERTY alignment
+ld-elf	Place orphan sections (map file check)
 ld-elf	Run PR ld/23428 test
 ld-elf	Run dl1a with --dynamic-list=dl1.list and dlopen on libdl1.so
 ld-elf	Run dl1b with --dynamic-list-data and dlopen on libdl1.so
@@ -328,6 +367,12 @@ ld-elf	Run indirect-extern-access-1a without PIE
 ld-elf	Run indirect-extern-access-1b with PIE
 ld-elf	Run indirect-extern-access-2a without PIE
 ld-elf	Run indirect-extern-access-2b with PIE
+ld-elf	Run indirect5 2
+ld-elf	Run indirect5 4
+ld-elf	Run indirect6 2
+ld-elf	Run indirect6 4
+ld-elf	Run mbind2a
+ld-elf	Run mbind2b
 ld-elf	Run normal libbar.so with libfoo.so
 ld-elf	Run normal libbar.so with versioned libfoo.so
 ld-elf	Run normal with libfoo.so
@@ -358,10 +403,16 @@ ld-elf	Run pr19719pie fun defined
 ld-elf	Run pr19719pie fun undefined
 ld-elf	Run pr21964-1
 ld-elf	Run pr21964-2
+ld-elf	Run pr21964-3
 ld-elf	Run pr21964-4
+ld-elf	Run pr21964-5
 ld-elf	Run pr22393-2
 ld-elf	Run pr22393-2 (PIE)
 ld-elf	Run pr22393-2 (static)
+ld-elf	Run pr2404
+ld-elf	Run pr2404 with PIE
+ld-elf	Run pr2404 with PIE (-z now)
+ld-elf	Run pr2404n
 ld-elf	Run pr25617-1 (-z nosectionheader, none)
 ld-elf	Run pr25617-1 (-z nosectionheader, objcopy)
 ld-elf	Run pr25617-1 (-z nosectionheader, strip)
@@ -416,6 +467,8 @@ ld-elf	Run protected with versioned libfoo.so
 ld-elf	Run relmain
 ld-elf	Run with --depaudit=audit.so
 ld-elf	Run with -Paudit.so
+ld-elf	Run with -lusesaudit
+ld-elf	Run with -lusesaudit -lusesaudit2
 ld-elf	Run with -paudit.so
 ld-elf	Run with comm1.o libfunc1.so
 ld-elf	Run with libdata1.so
@@ -470,6 +523,7 @@ ld-elf	SHF_GNU_RETAIN 4 (keep orphaned sections when not discarding)
 ld-elf	SHF_GNU_RETAIN 5 (don't pull SHF_GNU_RETAIN section out of lib)
 ld-elf	SHF_GNU_RETAIN 6a (pull section out of lib required by SHF_GNU_RETAIN section)
 ld-elf	SHF_GNU_RETAIN 6b (pull section out of lib required by SHF_GNU_RETAIN section)
+ld-elf	SHF_GNU_RETAIN 7a
 ld-elf	SHF_GNU_RETAIN 7b
 ld-elf	Static PIE PR ld/14525
 ld-elf	Static PIE fini array
@@ -481,11 +535,15 @@ ld-elf	Symbol export class test (auxiliary shared object)
 ld-elf	Symbol export class test (initial static object)
 ld-elf	Update pr25617-1a-no-sec-hdr.so (objcopy)
 ld-elf	Update pr25617-1a-no-sec-hdr.so (strip)
+ld-elf	Update pr25617-1a-now-no-sec-hdr.so (objcopy)
+ld-elf	Update pr25617-1a-now-no-sec-hdr.so (strip)
 ld-elf	Weak symbols in dynamic objects 1 (main test)
 ld-elf	Weak symbols in dynamic objects 1 (support)
 ld-elf	__patchable_function_entries section 2
 ld-elf	__patchable_function_entries section 3
+ld-elf	__patchable_function_entries section 4
 ld-elf	__patchable_function_entries section 5
+ld-elf	__patchable_function_entries section 6
 ld-elf	assignment of ELF sections to segments (adjacent pages)
 ld-elf	assignment of ELF sections to segments (disjoint pages)
 ld-elf	assignment of ELF sections to segments (same page)
@@ -497,6 +555,14 @@ ld-elf	elfedit --enable-x86-feature ibt
 ld-elf	elfedit --enable-x86-feature ibt --disable-x86-feature shstk
 ld-elf	elfedit --enable-x86-feature ibt --enable-x86-feature shstk
 ld-elf	fini array
+ld-elf	indirect5a dynsym
+ld-elf	indirect5b dynsym
+ld-elf	indirect5c dynsym
+ld-elf	indirect5d dynsym
+ld-elf	indirect6a dynsym
+ld-elf	indirect6b dynsym
+ld-elf	indirect6c dynsym
+ld-elf	indirect6d dynsym
 ld-elf	init array
 ld-elf	init array mixed
 ld-elf	ld don't exclude symbols from archive - --exclude-libs foo:bar
@@ -508,6 +574,8 @@ ld-elf	ld exclude symbols from archive - --exclude-libs libexclude.a
 ld-elf	ld export symbols from archive
 ld-elf	ld link shared library
 ld-elf	ld link shared library with --exclude-libs
+ld-elf	ld-elf/64ksec
+ld-elf	ld-elf/anno-sym
 ld-elf	ld-elf/comm-data4
 ld-elf	ld-elf/comm-data5
 ld-elf	ld-elf/commonpage1
@@ -523,6 +591,7 @@ ld-elf	ld-elf/dt-relr-1b
 ld-elf	ld-elf/dt-relr-1c
 ld-elf	ld-elf/dt-relr-2a
 ld-elf	ld-elf/dt-relr-2b
+ld-elf	ld-elf/dt-relr-2c
 ld-elf	ld-elf/dt-relr-2d
 ld-elf	ld-elf/dt-relr-2f
 ld-elf	ld-elf/dt-relr-2g
@@ -533,26 +602,35 @@ ld-elf	ld-elf/dt-relr-3b
 ld-elf	ld-elf/dynamic1
 ld-elf	ld-elf/dynsym1
 ld-elf	ld-elf/eh-frame-hdr
+ld-elf	ld-elf/eh4
 ld-elf	ld-elf/ehdr_start
 ld-elf	ld-elf/ehdr_start-shared
 ld-elf	ld-elf/ehdr_start-userdef
+ld-elf	ld-elf/ehdr_start-weak
 ld-elf	ld-elf/empty
 ld-elf	ld-elf/empty2
+ld-elf	ld-elf/endsym
 ld-elf	ld-elf/exclude3a
 ld-elf	ld-elf/exclude3b
 ld-elf	ld-elf/exclude3c
 ld-elf	ld-elf/fatal-warnings-2a
 ld-elf	ld-elf/fatal-warnings-2b
+ld-elf	ld-elf/fatal-warnings-3a
+ld-elf	ld-elf/fatal-warnings-4a
 ld-elf	ld-elf/global1
+ld-elf	ld-elf/group1
 ld-elf	ld-elf/group10
 ld-elf	ld-elf/group11
 ld-elf	ld-elf/group12
 ld-elf	ld-elf/group2
+ld-elf	ld-elf/group3a
+ld-elf	ld-elf/group3b
 ld-elf	ld-elf/group4
 ld-elf	ld-elf/group5
 ld-elf	ld-elf/group6
 ld-elf	ld-elf/group7
 ld-elf	ld-elf/group8a
+ld-elf	ld-elf/group8b
 ld-elf	ld-elf/group9a
 ld-elf	ld-elf/group9b
 ld-elf	ld-elf/hash-2
@@ -560,17 +638,21 @@ ld-elf	ld-elf/header
 ld-elf	ld-elf/init-fini-arrays
 ld-elf	ld-elf/linkonce1
 ld-elf	ld-elf/linkonce2
+ld-elf	ld-elf/linkoncerdiff
 ld-elf	ld-elf/loadaddr1
 ld-elf	ld-elf/loadaddr2
 ld-elf	ld-elf/loadaddr3a
 ld-elf	ld-elf/loadaddr3b
+ld-elf	ld-elf/local1
 ld-elf	ld-elf/maxpage1
 ld-elf	ld-elf/maxpage2
 ld-elf	ld-elf/maxpage3a
 ld-elf	ld-elf/maxpage3b
 ld-elf	ld-elf/maxpage3c
 ld-elf	ld-elf/maxpage4
+ld-elf	ld-elf/maxpage5
 ld-elf	ld-elf/merge
+ld-elf	ld-elf/merge2
 ld-elf	ld-elf/merge3
 ld-elf	ld-elf/multibss1
 ld-elf	ld-elf/nobits-1
@@ -578,15 +660,26 @@ ld-elf	ld-elf/noload-1
 ld-elf	ld-elf/noload-2
 ld-elf	ld-elf/noload-3
 ld-elf	ld-elf/nosectionheader-1
+ld-elf	ld-elf/nosectionheader-2
+ld-elf	ld-elf/note-1
+ld-elf	ld-elf/note-2
 ld-elf	ld-elf/now-1
 ld-elf	ld-elf/now-2
+ld-elf	ld-elf/now-3
+ld-elf	ld-elf/now-4
 ld-elf	ld-elf/orphan
+ld-elf	ld-elf/orphan-10
 ld-elf	ld-elf/orphan-11
 ld-elf	ld-elf/orphan-12
+ld-elf	ld-elf/orphan-9
+ld-elf	ld-elf/orphan-region
 ld-elf	ld-elf/orphan2
+ld-elf	ld-elf/orphan3
 ld-elf	ld-elf/orphan4
+ld-elf	ld-elf/page-size-1
 ld-elf	ld-elf/pie
 ld-elf	ld-elf/pr11304
+ld-elf	ld-elf/pr12851
 ld-elf	ld-elf/pr12975
 ld-elf	ld-elf/pr13177
 ld-elf	ld-elf/pr13195
@@ -605,8 +698,16 @@ ld-elf	ld-elf/pr17550d
 ld-elf	ld-elf/pr17615
 ld-elf	ld-elf/pr19005
 ld-elf	ld-elf/pr19162
+ld-elf	ld-elf/pr19617a
+ld-elf	ld-elf/pr19617b
 ld-elf	ld-elf/pr19617c
 ld-elf	ld-elf/pr19789
+ld-elf	ld-elf/pr20513a
+ld-elf	ld-elf/pr20513b
+ld-elf	ld-elf/pr20513c
+ld-elf	ld-elf/pr20513d
+ld-elf	ld-elf/pr20528a
+ld-elf	ld-elf/pr20528b
 ld-elf	ld-elf/pr21389a
 ld-elf	ld-elf/pr21389b
 ld-elf	ld-elf/pr21389c
@@ -619,6 +720,7 @@ ld-elf	ld-elf/pr21562f
 ld-elf	ld-elf/pr21562g
 ld-elf	ld-elf/pr21562h
 ld-elf	ld-elf/pr21884
+ld-elf	ld-elf/pr21903a
 ld-elf	ld-elf/pr21903b
 ld-elf	ld-elf/pr21903c
 ld-elf	ld-elf/pr21903d
@@ -636,21 +738,52 @@ ld-elf	ld-elf/pr22677
 ld-elf	ld-elf/pr22836-1a
 ld-elf	ld-elf/pr22836-1b
 ld-elf	ld-elf/pr22836-2
+ld-elf	ld-elf/pr23591
+ld-elf	ld-elf/pr23648
+ld-elf	ld-elf/pr23658-1a
+ld-elf	ld-elf/pr23658-1b
+ld-elf	ld-elf/pr23658-1c
+ld-elf	ld-elf/pr23658-3
+ld-elf	ld-elf/pr23900-1
 ld-elf	ld-elf/pr23900-2a
 ld-elf	ld-elf/pr23900-2b
 ld-elf	ld-elf/pr24511
+ld-elf	ld-elf/pr24526
+ld-elf	ld-elf/pr24718-1
 ld-elf	ld-elf/pr24819
+ld-elf	ld-elf/pr25021
+ld-elf	ld-elf/pr25022
 ld-elf	ld-elf/pr25207
+ld-elf	ld-elf/pr25708
+ld-elf	ld-elf/pr26256-1a
 ld-elf	ld-elf/pr26256-1b
+ld-elf	ld-elf/pr26256-2a
+ld-elf	ld-elf/pr26256-2b
+ld-elf	ld-elf/pr26256-3b
+ld-elf	ld-elf/pr26681
 ld-elf	ld-elf/pr26907
+ld-elf	ld-elf/pr26936
+ld-elf	ld-elf/pr26978a
+ld-elf	ld-elf/pr26978b
 ld-elf	ld-elf/pr26979a
 ld-elf	ld-elf/pr26979b
+ld-elf	ld-elf/pr27128a
+ld-elf	ld-elf/pr27128b
+ld-elf	ld-elf/pr27128c
+ld-elf	ld-elf/pr27128d
+ld-elf	ld-elf/pr27128e
 ld-elf	ld-elf/pr27590a
 ld-elf	ld-elf/pr27590b
 ld-elf	ld-elf/pr27825-1
 ld-elf	ld-elf/pr27825-2
+ld-elf	ld-elf/pr28597
+ld-elf	ld-elf/pr29259
 ld-elf	ld-elf/pr29435
+ld-elf	ld-elf/pr30508
 ld-elf	ld-elf/pr30791a
+ld-elf	ld-elf/pr30791b
+ld-elf	ld-elf/pr32341
+ld-elf	ld-elf/pr349
 ld-elf	ld-elf/property-1_needed-1a
 ld-elf	ld-elf/property-1_needed-1b
 ld-elf	ld-elf/property-1_needed-1c
@@ -662,19 +795,34 @@ ld-elf	ld-elf/property-or-1
 ld-elf	ld-elf/property-or-2
 ld-elf	ld-elf/property-or-3
 ld-elf	ld-elf/property-or-4
+ld-elf	ld-elf/property-seal-1
+ld-elf	ld-elf/property-seal-2
+ld-elf	ld-elf/property-seal-3
+ld-elf	ld-elf/property-seal-4
+ld-elf	ld-elf/property-seal-5
+ld-elf	ld-elf/property-seal-6
+ld-elf	ld-elf/property-seal-7
+ld-elf	ld-elf/property-seal-8
 ld-elf	ld-elf/rpath-1
 ld-elf	ld-elf/rpath-2
 ld-elf	ld-elf/runpath-1
 ld-elf	ld-elf/runpath-2
 ld-elf	ld-elf/size-1
+ld-elf	ld-elf/sizeofa
 ld-elf	ld-elf/sizeofb
+ld-elf	ld-elf/sizeofc
+ld-elf	ld-elf/stab
 ld-elf	ld-elf/startofb
-ld-elf	ld-elf/strtab
 ld-elf	ld-elf/textaddr1
+ld-elf	ld-elf/textaddr2
+ld-elf	ld-elf/textaddr3
 ld-elf	ld-elf/textaddr4
+ld-elf	ld-elf/textaddr5
+ld-elf	ld-elf/textaddr6
 ld-elf	ld-elf/textaddr7
 ld-elf	ld-elf/unknown
 ld-elf	ld-elf/unknown2
+ld-elf	ld-elf/var1
 ld-elf	ld-elf/warn3
 ld-elf	libpr26580-1.so
 ld-elf	libpr26580-2.so
@@ -688,38 +836,38 @@ ld-elf	objcopy -shared -z noseparate-code (tdata1)
 ld-elf	objcopy -shared -z relro (tdata1)
 ld-elf	objcopy -shared -z separate-code (tdata1)
 ld-elf	objcopy -z max-page-size=0x100000 (tbss1)
-ld-elf	objcopy -z max-page-size=0x100000 (tbss2)
-ld-elf	objcopy -z max-page-size=0x100000 (tbss3)
 ld-elf	objcopy -z max-page-size=0x100000 (tdata1)
 ld-elf	objcopy -z max-page-size=0x100000 -z common-page-size=0x1000 (tbss1)
-ld-elf	objcopy -z max-page-size=0x100000 -z common-page-size=0x1000 (tbss2)
-ld-elf	objcopy -z max-page-size=0x100000 -z common-page-size=0x1000 (tbss3)
 ld-elf	objcopy -z max-page-size=0x100000 -z common-page-size=0x1000 (tdata1)
 ld-elf	objcopy -z noseparate-code (tbss1)
-ld-elf	objcopy -z noseparate-code (tbss2)
 ld-elf	objcopy -z noseparate-code (tdata1)
 ld-elf	objcopy -z relro (relro1)
 ld-elf	objcopy -z relro (tbss1)
-ld-elf	objcopy -z relro (tbss2)
-ld-elf	objcopy -z relro (tbss3)
 ld-elf	objcopy -z relro (tdata1)
 ld-elf	objcopy -z relro -shared (relro1)
 ld-elf	objcopy -z relro -shared (relro2)
 ld-elf	objcopy -z separate-code (tbss1)
-ld-elf	objcopy -z separate-code (tbss2)
-ld-elf	objcopy -z separate-code (tbss3)
 ld-elf	objcopy -z separate-code (tdata1)
 ld-elf	package-note.o
+ld-elf	package-note1b.o
+ld-elf	package-note1c.o
+ld-elf	package-note2.o
+ld-elf	package-note2b.o
 ld-elf	pr17068 link --as-needed lib in group
+ld-elf	pr20995
+ld-elf	pr20995-2
 ld-elf	pr22263-1 -z text
 ld-elf	pr22263-1 tprel optimisation
 ld-elf	pr22269-1 (static pie undefined weak)
 ld-elf	pr22374 function pointer initialization
 ld-elf	pr26580-1
+ld-elf	pr26580-2
 ld-elf	pr26580-3
+ld-elf	pr26580-4
 ld-elf	pr28639a
 ld-elf	pr28639a.o
 ld-elf	pr28639a.o deadbeef
+ld-elf	pr28639b
 ld-elf	pr28639b.o
 ld-elf	preinit array
 ld-elf	read-only .eh_frame section -z noseparate-code
@@ -727,6 +875,9 @@ ld-elf	read-only .eh_frame section -z separate-code
 ld-elf	read-only .gcc_except_table section -z noseparate-code
 ld-elf	read-only .gcc_except_table section -z separate-code
 ld-elf	relocatable with script
+ld-elf	stack exec
+ld-elf	stack noexec
+ld-elf	stack size
 ld-elf	static fini array
 ld-elf	static init array
 ld-elf	static init array mixed
@@ -745,24 +896,72 @@ ld-elf	strip -z relro (relro1)
 ld-elf	strip -z relro -shared (relro1)
 ld-elf	strip -z relro -shared (relro2)
 ld-elf	that
+ld-elf	tls_common
 ld-elfcomm	--sort-common (ascending)
 ld-elfcomm	--sort-common (descending)
+ld-elfcomm	Build common-3a.o
+ld-elfcomm	Build common-3b.o
+ld-elfcomm	Build common-3c.o
+ld-elfcomm	Build common-3d.o
+ld-elfcomm	Build common-3e.o
+ld-elfcomm	Build common-3f.o
+ld-elfcomm	Build common-3x.o
+ld-elfcomm	Build common-3y.o
+ld-elfcomm	ld-elfcomm/common-1a
+ld-elfcomm	ld-elfcomm/common-1b
+ld-elfcomm	ld-elfcomm/common-1c
+ld-elfcomm	ld-elfcomm/common-1d
+ld-elfcomm	ld-elfcomm/common-1e
+ld-elfcomm	ld-elfcomm/common-1f
+ld-elfcomm	ld-elfcomm/common-2a
+ld-elfcomm	ld-elfcomm/common-2b
+ld-elfcomm	ld-elfcomm/common-2c
+ld-elfcomm	ld-elfcomm/common-2d
+ld-elfcomm	ld-elfcomm/common-2e
+ld-elfcomm	ld-elfcomm/common-2f
+ld-elfcomm	position independent link of common symbols
+ld-elfcomm	shared link of common symbols
+ld-elfcomm	size/alignment change of common symbols (change 1)
+ld-elfcomm	size/alignment change of common symbols (change 2)
+ld-elfcomm	size/alignment change of common symbols (warning 1)
+ld-elfcomm	size/alignment change of common symbols (warning 2)
+ld-elfcomm	static link of common symbols
+ld-elfvers	ar with versioned solib
+ld-elfvers	vers1
 ld-elfvers	vers10
 ld-elfvers	vers11
 ld-elfvers	vers12
+ld-elfvers	vers14
 ld-elfvers	vers16
+ld-elfvers	vers16a
+ld-elfvers	vers17
+ld-elfvers	vers18
+ld-elfvers	vers19
+ld-elfvers	vers2
+ld-elfvers	vers20
+ld-elfvers	vers20a
+ld-elfvers	vers21
 ld-elfvers	vers22
+ld-elfvers	vers22a
+ld-elfvers	vers22b
 ld-elfvers	vers24a
 ld-elfvers	vers24b
 ld-elfvers	vers24c
+ld-elfvers	vers26a
 ld-elfvers	vers26b1
 ld-elfvers	vers26b2
 ld-elfvers	vers28a
+ld-elfvers	vers28b
 ld-elfvers	vers28c
 ld-elfvers	vers29
+ld-elfvers	vers3
+ld-elfvers	vers30
+ld-elfvers	vers31
+ld-elfvers	vers32a
 ld-elfvers	vers4
 ld-elfvers	vers4b
 ld-elfvers	vers5
+ld-elfvers	vers8
 ld-elfweak	ELF DSO big bar (size)
 ld-elfweak	ELF DSO foo with small bar (size)
 ld-elfweak	ELF DSO small bar (size)
@@ -796,9 +995,13 @@ ld-gc	--gc-sections with __start_SECTIONNAME
 ld-gc	--gc-sections with groups and start/stop syms
 ld-gc	--gc-sections with note section
 ld-gc	--gc-sections with other syms and start/stop syms
+ld-gc	--gc-sections with relocations in debug section
+ld-gc	--gc-sections with shared library
 ld-gc	Build libpr20306.so
 ld-gc	Check --gc-section
 ld-gc	Check --gc-section/-q
+ld-gc	Check --gc-section/-r/-e
+ld-gc	Check --gc-section/-r/-u
 ld-gc	Check --no-print-map-discarded linker option (map file check)
 ld-gc	ld-gc/pr19167
 ld-gc	ld-gc/pr20022
@@ -812,13 +1015,18 @@ ld-i386	Build pr19827a.o
 ld-i386	Build pr19827b.so
 ld-i386	Build pr21626
 ld-i386	Build pr21626.so
+ld-i386	Build pr27193a.so
+ld-i386	Build pr27193b.so
 ld-i386	Helper shared library
 ld-i386	Helper shared library (basic PLT test)
+ld-i386	PCREL16 absolute reloc
 ld-i386	PCREL16 overflow
 ld-i386	PR ld/12570
 ld-i386	PR ld/12627
 ld-i386	PR ld/12718
 ld-i386	PR ld/12921
+ld-i386	PR ld/13302
+ld-i386	PR ld/14215
 ld-i386	PR ld/17306 (1)
 ld-i386	PR ld/17306 (2)
 ld-i386	PR ld/17313 (1)
@@ -826,21 +1034,64 @@ ld-i386	PR ld/17313 (2)
 ld-i386	PR ld/17709 (1)
 ld-i386	PR ld/18815
 ld-i386	TLS @indntpoff with %eax
+ld-i386	TLS IE->LE transition
 ld-i386	TLS LE with kmovd
 ld-i386	TLS in debug sections
 ld-i386	TLS with PIE (1 x86)
 ld-i386	basic PLT generation (PIC)
 ld-i386	basic PLT generation (non-PIC)
+ld-i386	i386 R_386_PC16 reloc in 16-bit mode
+ld-i386	ld-i386/branch1
+ld-i386	ld-i386/call3a
+ld-i386	ld-i386/call3b
+ld-i386	ld-i386/call3d
+ld-i386	ld-i386/call3e
+ld-i386	ld-i386/call3f
+ld-i386	ld-i386/call3g
+ld-i386	ld-i386/call3h
+ld-i386	ld-i386/dt-relr-1a
 ld-i386	ld-i386/hidden2
 ld-i386	ld-i386/ifunc-textrel-2a
 ld-i386	ld-i386/ifunc-textrel-2b
+ld-i386	ld-i386/lea1a
+ld-i386	ld-i386/lea1b
+ld-i386	ld-i386/lea1c
+ld-i386	ld-i386/lea1d
+ld-i386	ld-i386/lea1e
+ld-i386	ld-i386/lea1f
+ld-i386	ld-i386/load1
+ld-i386	ld-i386/load4b
+ld-i386	ld-i386/load5b
+ld-i386	ld-i386/load6
+ld-i386	ld-i386/load7
+ld-i386	ld-i386/mov2a
+ld-i386	ld-i386/mov2b
 ld-i386	ld-i386/mov3
 ld-i386	ld-i386/nogot1
+ld-i386	ld-i386/nogot2
+ld-i386	ld-i386/pr19609-1a
+ld-i386	ld-i386/pr19609-1b
+ld-i386	ld-i386/pr19609-1c
+ld-i386	ld-i386/pr19609-1d
+ld-i386	ld-i386/pr19609-1e
+ld-i386	ld-i386/pr19609-1f
+ld-i386	ld-i386/pr19609-1g
+ld-i386	ld-i386/pr19609-1h
+ld-i386	ld-i386/pr19609-1i
+ld-i386	ld-i386/pr19609-2a
+ld-i386	ld-i386/pr19609-2b
+ld-i386	ld-i386/pr19609-2c
 ld-i386	ld-i386/pr19615
+ld-i386	ld-i386/pr19636-1a
+ld-i386	ld-i386/pr19636-1b
 ld-i386	ld-i386/pr19636-1c
 ld-i386	ld-i386/pr19636-1e
 ld-i386	ld-i386/pr19636-1f
+ld-i386	ld-i386/pr19636-1g
+ld-i386	ld-i386/pr19636-1h
 ld-i386	ld-i386/pr19636-1i
+ld-i386	ld-i386/pr19636-1j
+ld-i386	ld-i386/pr19636-1k
 ld-i386	ld-i386/pr19636-3a
 ld-i386	ld-i386/pr19636-3b
 ld-i386	ld-i386/pr19636-3c
@@ -853,15 +1104,32 @@ ld-i386	ld-i386/pr19636-3i
 ld-i386	ld-i386/pr19636-4a
 ld-i386	ld-i386/pr19636-4b
 ld-i386	ld-i386/pr19636-4c
+ld-i386	ld-i386/pr19636-4d
 ld-i386	ld-i386/pr19645
+ld-i386	ld-i386/pr19939a
 ld-i386	ld-i386/pr19939b
+ld-i386	ld-i386/pr20117
+ld-i386	ld-i386/pr20244-1b
+ld-i386	ld-i386/pr20253-4b
+ld-i386	ld-i386/pr20253-4c
+ld-i386	ld-i386/pr21884
+ld-i386	ld-i386/pr22115-1a
+ld-i386	ld-i386/pr22115-1b
+ld-i386	ld-i386/pr22115-1c
+ld-i386	ld-i386/pr22115-1d
+ld-i386	ld-i386/pr22135
 ld-i386	ld-i386/pr22782
 ld-i386	ld-i386/pr22929
+ld-i386	ld-i386/pr23194
+ld-i386	ld-i386/pr23372a
 ld-i386	ld-i386/pr23372b
 ld-i386	ld-i386/pr23372c
 ld-i386	ld-i386/pr23372d
+ld-i386	ld-i386/pr23486a
+ld-i386	ld-i386/pr23486b
 ld-i386	ld-i386/pr23486c
 ld-i386	ld-i386/pr23486d
+ld-i386	ld-i386/pr23854
 ld-i386	ld-i386/pr23930
 ld-i386	ld-i386/pr24322a
 ld-i386	ld-i386/pr24322b
@@ -870,15 +1138,21 @@ ld-i386	ld-i386/pr26263
 ld-i386	ld-i386/pr26711-1
 ld-i386	ld-i386/pr26711-2
 ld-i386	ld-i386/pr26711-3
+ld-i386	ld-i386/pr26869
+ld-i386	ld-i386/pr27491-1a
 ld-i386	ld-i386/pr27491-1b
+ld-i386	ld-i386/pr27491-1c
 ld-i386	ld-i386/pr28870
 ld-i386	ld-i386/pr30787
 ld-i386	ld-i386/pr31047
 ld-i386	ld-i386/property-x86-3
+ld-i386	ld-i386/property-x86-4a
+ld-i386	ld-i386/property-x86-4b
 ld-i386	ld-i386/property-x86-5
 ld-i386	ld-i386/property-x86-6
 ld-i386	ld-i386/property-x86-cet1
 ld-i386	ld-i386/property-x86-cet5a
+ld-i386	ld-i386/property-x86-cet5b
 ld-i386	ld-i386/property-x86-ibt1a
 ld-i386	ld-i386/property-x86-ibt1b
 ld-i386	ld-i386/property-x86-ibt2
@@ -926,10 +1200,12 @@ ld-ifunc	Build libpr23169b.so
 ld-ifunc	Build pr18808a.o
 ld-ifunc	Build pr18841a.o
 ld-ifunc	Build pr23169a
+ld-ifunc	Build pr23169b
 ld-ifunc	Build pr23169c
 ld-ifunc	Build pr23169d
 ld-ifunc	Build pr23169f
 ld-ifunc	Building ifunc binaries
+ld-ifunc	Checking ifunc binaries
 ld-ifunc	Common symbol override ifunc test 1a
 ld-ifunc	Common symbol override ifunc test 1b
 ld-ifunc	Reloc against IFUNC symbol in NOTE section
@@ -941,6 +1217,10 @@ ld-ifunc	Run pr16467
 ld-ifunc	Run pr16467 (-z now)
 ld-ifunc	Run pr18808
 ld-ifunc	Run pr18808 (-z now)
+ld-ifunc	Run pr18841 with libpr18841b.so
+ld-ifunc	Run pr18841 with libpr18841bn.so (-z now)
+ld-ifunc	Run pr18841 with libpr18841c.so
+ld-ifunc	Run pr18841 with libpr18841cn.so (-z now)
 ld-ifunc	Run pr23169a
 ld-ifunc	Run pr23169b
 ld-ifunc	Run pr23169c
@@ -974,6 +1254,8 @@ ld-ifunc	ld-ifunc/ifunc-17a-i386
 ld-ifunc	ld-ifunc/ifunc-17a-x86-64
 ld-ifunc	ld-ifunc/ifunc-17b-i386
 ld-ifunc	ld-ifunc/ifunc-17b-x86-64
+ld-ifunc	ld-ifunc/ifunc-23b-x86
+ld-ifunc	ld-ifunc/ifunc-23c-x86
 ld-ifunc	ld-ifunc/ifunc-25c-x86
 ld-ifunc	ld-ifunc/ifunc-26
 ld-ifunc	ld-ifunc/ifunc-3b-x86
@@ -990,11 +1272,15 @@ ld-libs	-l: test
 ld-libs	-l: test (preparation)
 ld-linkonce	Build sym.a
 ld-linkonce	pr26103
+ld-misc	--remap-inputs (simple)
+ld-misc	--remap-inputs (wildcard)
 ld-misc	Executable for --just-symbols test
 ld-misc	Executable with --just-symbols test
 ld-misc	Object for --just-symbols test
 ld-misc	Object with --just-symbols test
+ld-misc	ld-misc/defsym1
 ld-pie	missing entry symbol
+ld-pie	non-zero p_vaddr
 ld-pie	weak undefined
 ld-pie	weak undefined data
 ld-pie	zero p_vaddr
@@ -1002,6 +1288,9 @@ ld-scripts	--sort-section alignment
 ld-scripts	--sort-section name
 ld-scripts	ASSERT
 ld-scripts	DEFINED (PRMS 5699)
+ld-scripts	EXTERN
+ld-scripts	MEMORY
+ld-scripts	MEMORY with symbols
 ld-scripts	PHDRS
 ld-scripts	PHDRS headers 3a
 ld-scripts	PHDRS2
@@ -1023,22 +1312,33 @@ ld-scripts	SORT_BY_NAME(SORT_BY_NAME()) --sort-section name
 ld-scripts	align1
 ld-scripts	binary logarithm
 ld-scripts	dynamic sections
+ld-scripts	extract symbols
 ld-scripts	include-1
 ld-scripts	ld-scripts/asciz
 ld-scripts	ld-scripts/assert2
 ld-scripts	ld-scripts/assign-loc
+ld-scripts	ld-scripts/data
+ld-scripts	ld-scripts/default-script1
+ld-scripts	ld-scripts/default-script2
+ld-scripts	ld-scripts/default-script3
+ld-scripts	ld-scripts/default-script4
 ld-scripts	ld-scripts/defined4
+ld-scripts	ld-scripts/defined6
 ld-scripts	ld-scripts/empty-address-1
 ld-scripts	ld-scripts/empty-address-2a
+ld-scripts	ld-scripts/empty-address-2b
 ld-scripts	ld-scripts/empty-address-3a
+ld-scripts	ld-scripts/empty-address-3b
 ld-scripts	ld-scripts/empty-address-3c
+ld-scripts	ld-scripts/empty-address-4
 ld-scripts	ld-scripts/empty-aligned
 ld-scripts	ld-scripts/empty-orphan
-ld-scripts	ld-scripts/exclude-file-3 (map file check)
 ld-scripts	ld-scripts/expr1
 ld-scripts	ld-scripts/expr2
 ld-scripts	ld-scripts/fill
 ld-scripts	ld-scripts/fill16
+ld-scripts	ld-scripts/fill2
+ld-scripts	ld-scripts/pr14962
 ld-scripts	ld-scripts/pr14962-2
 ld-scripts	ld-scripts/pr20302
 ld-scripts	ld-scripts/pr22267
@@ -1051,6 +1351,8 @@ ld-scripts	ld-scripts/provide-4
 ld-scripts	ld-scripts/provide-5
 ld-scripts	ld-scripts/provide-6
 ld-scripts	ld-scripts/provide-7
+ld-scripts	ld-scripts/provide-8
+ld-scripts	ld-scripts/rgn-at11
 ld-scripts	ld-scripts/rgn-at7
 ld-scripts	ld-scripts/sane1
 ld-scripts	ld-scripts/section-match-1
@@ -1062,6 +1364,8 @@ ld-scripts	ld-scripts/sort-sections-reversed-3
 ld-scripts	ld-scripts/subalign
 ld-scripts	no SORT_BY_NAME/SORT_BY_ALIGNMENT/SORT
 ld-scripts	overlay size
+ld-scripts	print-memory-usage-1
+ld-scripts	print-memory-usage-3
 ld-scripts	rgn-at2
 ld-scripts	rgn-at3
 ld-scripts	rgn-at5
@@ -1120,6 +1424,7 @@ ld-size	Run size-4a
 ld-size	Run size-4b
 ld-size	Run size-5a
 ld-size	Run size-5b
+ld-size	Run size-6
 ld-size	Run size-8
 ld-size	Run size-9
 ld-size	ld-size/size32-1-i386
@@ -1130,6 +1435,7 @@ ld-size	ld-size/size32-3-i386
 ld-size	ld-size/size32-3-x86-64
 ld-size	ld-size/size64-1-x86-64
 ld-size	ld-size/size64-2-x86-64
+ld-undefined	--entry 0x0
 ld-undefined	--entry foo
 ld-undefined	--entry foo -u foo
 ld-undefined	--entry foo -u foo archive
@@ -1142,6 +1448,10 @@ ld-undefined	Check require-defined can require a symbol from an archive
 ld-undefined	Check require-defined can require a symbol from an object
 ld-undefined	Check require-defined can require two symbols
 ld-undefined	Check require-defined does no error on a defined symbol
+ld-undefined	Check require-defined with an undefined symbol
+ld-undefined	undefined
+ld-undefined	undefined function
+ld-undefined	undefined line
 ld-undefined	undefined symbols in shared lib (dyn reloc)
 ld-undefined	undefined symbols in shared lib (dyn sym)
 ld-undefined	weak undefined data symbols
@@ -1162,6 +1472,8 @@ ld-vsb	ld-vsb/internal0-elf
 ld-vsb	ld-vsb/internal1-elf
 ld-vsb	ld-vsb/protected0-elf
 ld-vsb	ld-vsb/protected1-elf
+ld-vsb	visibility (hidden)
+ld-vsb	visibility (hidden) (PIC main)
 ld-vsb	visibility (hidden_normal)
 ld-vsb	visibility (hidden_normal) (PIC main)
 ld-vsb	visibility (hidden_weak)
@@ -1177,6 +1489,7 @@ ld-vsb	visibility (protected_weak) (PIC main)
 ld-vsb	weak hidden symbol DSO first
 ld-vsb	weak hidden symbol DSO last
 ld-x86-64	32-bit relocs w/ index but no base
+ld-x86-64	Absolute non-overflowing relocs
 ld-x86-64	Absolute non-overflowing relocs in ljmp segments
 ld-x86-64	Build copyreloc-lib.so
 ld-x86-64	Build copyreloc-main with PIE without -fPIE (1)
@@ -1185,6 +1498,7 @@ ld-x86-64	Build dwarfreloc1xa.o
 ld-x86-64	Build dwarfreloc1xb.o
 ld-x86-64	Build dwarfreloc2a.o
 ld-x86-64	Build dwarfreloc2b.o
+ld-x86-64	Build gotpcrel1
 ld-x86-64	Build gotpcrel1a.o gotpcrel1b.o gotpcrel1c.o
 ld-x86-64	Build gotpcrel1d.so
 ld-x86-64	Build lam-u48.so
@@ -1246,6 +1560,11 @@ ld-x86-64	Build pr21997-1.so
 ld-x86-64	Build pr22001-1.so
 ld-x86-64	Build pr22064.so
 ld-x86-64	Build pr22064a.o
+ld-x86-64	Build pr22393-3
+ld-x86-64	Build pr22393-3 (PIE)
+ld-x86-64	Build pr22393-3 (static)
+ld-x86-64	Build pr22393-3a-now.so
+ld-x86-64	Build pr22393-3a.so
 ld-x86-64	Build pr22791-1.so
 ld-x86-64	Build pr22791-2
 ld-x86-64	Build pr22791-2.so
@@ -1253,6 +1572,29 @@ ld-x86-64	Build pr22791-2a.o
 ld-x86-64	Build pr22842
 ld-x86-64	Build pr22842.so
 ld-x86-64	Build pr24276.so
+ld-x86-64	Build pr27587
+ld-x86-64	Build pr32067
+ld-x86-64	Build property 1
+ld-x86-64	Build property 1 (.o)
+ld-x86-64	Build property 1 (.so)
+ld-x86-64	Build property 2
+ld-x86-64	Build property 2 (.o)
+ld-x86-64	Build property 2 (.so)
+ld-x86-64	Build property 3
+ld-x86-64	Build property 3 (.o)
+ld-x86-64	Build property 3 (.so)
+ld-x86-64	Build property 4
+ld-x86-64	Build property 4 (-z stack-size=0)
+ld-x86-64	Build property 4 (.o)
+ld-x86-64	Build property 4 (.so)
+ld-x86-64	Build property 5
+ld-x86-64	Build property 5 (.o)
+ld-x86-64	Build property 5 (.so)
+ld-x86-64	Build property 7a (.o)
+ld-x86-64	Build property 7b (.o)
+ld-x86-64	Build property-6
+ld-x86-64	Build property-6.o
+ld-x86-64	Build property-6.so
 ld-x86-64	Build textrel-1.so
 ld-x86-64	Build tls-def1.o tls-main1.o
 ld-x86-64	Build tls-gd1.o tls-ld1.o
@@ -1278,15 +1620,20 @@ ld-x86-64	No PLT (dynamic 1b)
 ld-x86-64	No PLT (dynamic 1c)
 ld-x86-64	No PLT (static 1d)
 ld-x86-64	PCREL16 overflow
+ld-x86-64	PIE with undefined symbol
+ld-x86-64	PR ld/12570 (PLT)
 ld-x86-64	PR ld/12570 (no PLT)
 ld-x86-64	PR ld/12718
 ld-x86-64	PR ld/12921
 ld-x86-64	PR ld/13082-3 (c)
 ld-x86-64	PR ld/13082-3 (d)
+ld-x86-64	PR ld/14215
 ld-x86-64	PR ld/17306 (1)
 ld-x86-64	PR ld/17306 (2)
 ld-x86-64	PR ld/17313 (1)
+ld-x86-64	PR ld/17313 (2)
 ld-x86-64	PR ld/17709 (1)
+ld-x86-64	PR ld/18176
 ld-x86-64	PR ld/18815
 ld-x86-64	Run copyreloc-main with PIE without -fPIE
 ld-x86-64	Run gotpcrel1
@@ -1352,6 +1699,10 @@ ld-x86-64	Run tlsdesc1
 ld-x86-64	Run tlsdesc1 (-z now)
 ld-x86-64	Run tlsdesc1 with PIE
 ld-x86-64	Run tlsdesc1 with PIE (-z now)
+ld-x86-64	SFrame for IBT PLT .plt.sec
+ld-x86-64	SFrame for plt0 and pltN
+ld-x86-64	SFrame simple link
+ld-x86-64	STB_GNU_UNIQUE with -Bsymbolic
 ld-x86-64	TLS -mcmodel=large GD->IE transition
 ld-x86-64	TLS -mcmodel=large GD->IE transition with r15 as GOT base
 ld-x86-64	TLS -mcmodel=large GD->LE transition
@@ -1379,6 +1730,7 @@ ld-x86-64	Undefined weak symbol (-fPIE -pie -Wl,-z,nodynamic-undefined-weak)
 ld-x86-64	Undefined weak symbol (-fPIE -pie)
 ld-x86-64	Undefined weak symbol (-fno-PIE -no-pie)
 ld-x86-64	build 64-bit object
+ld-x86-64	ld-x86-64/apx-load1a
 ld-x86-64	ld-x86-64/call1a
 ld-x86-64	ld-x86-64/call1b
 ld-x86-64	ld-x86-64/call1d
@@ -1386,24 +1738,50 @@ ld-x86-64	ld-x86-64/call1e
 ld-x86-64	ld-x86-64/call1f
 ld-x86-64	ld-x86-64/call1g
 ld-x86-64	ld-x86-64/call1h
+ld-x86-64	ld-x86-64/dt-relr-1a
 ld-x86-64	ld-x86-64/gotplt1
 ld-x86-64	ld-x86-64/hidden2
 ld-x86-64	ld-x86-64/ia32-1
 ld-x86-64	ld-x86-64/ifunc-textrel-2a
 ld-x86-64	ld-x86-64/ifunc-textrel-2b
+ld-x86-64	ld-x86-64/largecomm-1a
+ld-x86-64	ld-x86-64/largecomm-1b
+ld-x86-64	ld-x86-64/largecomm-1c
+ld-x86-64	ld-x86-64/largecomm-1d
+ld-x86-64	ld-x86-64/largecomm-1e
+ld-x86-64	ld-x86-64/largecomm-1f
+ld-x86-64	ld-x86-64/lea1a
+ld-x86-64	ld-x86-64/lea1b
+ld-x86-64	ld-x86-64/lea1c
+ld-x86-64	ld-x86-64/lea1g
+ld-x86-64	ld-x86-64/lea1h
+ld-x86-64	ld-x86-64/lea1i
+ld-x86-64	ld-x86-64/load1a
+ld-x86-64	ld-x86-64/load2
 ld-x86-64	ld-x86-64/lp64-1
+ld-x86-64	ld-x86-64/mark-plt-1a
+ld-x86-64	ld-x86-64/mark-plt-1b
+ld-x86-64	ld-x86-64/mark-plt-1c
+ld-x86-64	ld-x86-64/mark-plt-1d
 ld-x86-64	ld-x86-64/mov2a
 ld-x86-64	ld-x86-64/mov2b
 ld-x86-64	ld-x86-64/nogot1
+ld-x86-64	ld-x86-64/nogot2
 ld-x86-64	ld-x86-64/pr13947
 ld-x86-64	ld-x86-64/pr18591
+ld-x86-64	ld-x86-64/pr19162
 ld-x86-64	ld-x86-64/pr19609-1c
 ld-x86-64	ld-x86-64/pr19609-1e
 ld-x86-64	ld-x86-64/pr19609-1m
 ld-x86-64	ld-x86-64/pr19609-2c
+ld-x86-64	ld-x86-64/pr19609-3a
+ld-x86-64	ld-x86-64/pr19609-4e
 ld-x86-64	ld-x86-64/pr19609-5b
 ld-x86-64	ld-x86-64/pr19609-5c
 ld-x86-64	ld-x86-64/pr19609-5e
+ld-x86-64	ld-x86-64/pr19609-6a
+ld-x86-64	ld-x86-64/pr19609-6b
+ld-x86-64	ld-x86-64/pr19609-7b
 ld-x86-64	ld-x86-64/pr19615
 ld-x86-64	ld-x86-64/pr19636-1a
 ld-x86-64	ld-x86-64/pr19636-1b
@@ -1415,30 +1793,50 @@ ld-x86-64	ld-x86-64/pr19636-1g
 ld-x86-64	ld-x86-64/pr19636-1h
 ld-x86-64	ld-x86-64/pr19636-1i
 ld-x86-64	ld-x86-64/pr19636-1j
+ld-x86-64	ld-x86-64/pr19636-2a
+ld-x86-64	ld-x86-64/pr19636-2b
 ld-x86-64	ld-x86-64/pr19636-2c
 ld-x86-64	ld-x86-64/pr19636-2e
 ld-x86-64	ld-x86-64/pr19636-2f
+ld-x86-64	ld-x86-64/pr19636-2g
+ld-x86-64	ld-x86-64/pr19636-2h
 ld-x86-64	ld-x86-64/pr19636-2i
+ld-x86-64	ld-x86-64/pr19636-2j
+ld-x86-64	ld-x86-64/pr19636-2k
+ld-x86-64	ld-x86-64/pr19636-2m
 ld-x86-64	ld-x86-64/pr19636-3a
 ld-x86-64	ld-x86-64/pr19636-3b
 ld-x86-64	ld-x86-64/pr19636-3c
 ld-x86-64	ld-x86-64/pr19645
+ld-x86-64	ld-x86-64/pr19807-1a
 ld-x86-64	ld-x86-64/pr19807-2d
 ld-x86-64	ld-x86-64/pr19807-2e
+ld-x86-64	ld-x86-64/pr19939a
 ld-x86-64	ld-x86-64/pr19939b
+ld-x86-64	ld-x86-64/pr20253-1c
+ld-x86-64	ld-x86-64/pr20253-1e
+ld-x86-64	ld-x86-64/pr20253-4b
+ld-x86-64	ld-x86-64/pr20253-4c
 ld-x86-64	ld-x86-64/pr21884
+ld-x86-64	ld-x86-64/pr22071
 ld-x86-64	ld-x86-64/pr22115-1a
 ld-x86-64	ld-x86-64/pr22115-1b
 ld-x86-64	ld-x86-64/pr22115-1c
 ld-x86-64	ld-x86-64/pr22115-1d
+ld-x86-64	ld-x86-64/pr22135
 ld-x86-64	ld-x86-64/pr22782a
 ld-x86-64	ld-x86-64/pr22929
+ld-x86-64	ld-x86-64/pr23194
 ld-x86-64	ld-x86-64/pr23324a
+ld-x86-64	ld-x86-64/pr23372a
 ld-x86-64	ld-x86-64/pr23372b
 ld-x86-64	ld-x86-64/pr23372c
 ld-x86-64	ld-x86-64/pr23372d
+ld-x86-64	ld-x86-64/pr23486a
+ld-x86-64	ld-x86-64/pr23486b
 ld-x86-64	ld-x86-64/pr23486c
 ld-x86-64	ld-x86-64/pr23486d
+ld-x86-64	ld-x86-64/pr23854
 ld-x86-64	ld-x86-64/pr23930
 ld-x86-64	ld-x86-64/pr24151a
 ld-x86-64	ld-x86-64/pr24322a
@@ -1454,15 +1852,19 @@ ld-x86-64	ld-x86-64/pr26711-1
 ld-x86-64	ld-x86-64/pr26711-2
 ld-x86-64	ld-x86-64/pr26711-3
 ld-x86-64	ld-x86-64/pr26939
+ld-x86-64	ld-x86-64/pr27016b
 ld-x86-64	ld-x86-64/pr27491-1b
 ld-x86-64	ld-x86-64/pr29820
 ld-x86-64	ld-x86-64/pr30787
 ld-x86-64	ld-x86-64/pr31047
 ld-x86-64	ld-x86-64/property-x86-3
+ld-x86-64	ld-x86-64/property-x86-4a
+ld-x86-64	ld-x86-64/property-x86-4b
 ld-x86-64	ld-x86-64/property-x86-5
 ld-x86-64	ld-x86-64/property-x86-6
 ld-x86-64	ld-x86-64/property-x86-cet1
 ld-x86-64	ld-x86-64/property-x86-cet5a
+ld-x86-64	ld-x86-64/property-x86-cet5b
 ld-x86-64	ld-x86-64/property-x86-ibt1a
 ld-x86-64	ld-x86-64/property-x86-ibt1b
 ld-x86-64	ld-x86-64/property-x86-ibt2
@@ -1506,8 +1908,11 @@ ld-x86-64	ld-x86-64/protected7a
 ld-x86-64	ld-x86-64/protected7b
 ld-x86-64	ld-x86-64/protected8
 ld-x86-64	ld-x86-64/tlspie2a
+ld-x86-64	undefined line
+ld-x86-64	undefined symbol with compressed debug sections
 ld-x86-64	x86-64 32 symbol export class test (auxiliary shared object)
 ld-x86-64	x86-64 32 symbol export class test (initial static object)
 ld-x86-64	x86-64 64 symbol export class test (auxiliary shared object)
 ld-x86-64	x86-64 64 symbol export class test (initial static object)
+ld-x86-64	x86-64 R_X86_64_PC16 reloc in 16-bit mode
 ld-x86-64	x86-64 rela relocs w/ non-zero relocated fields
