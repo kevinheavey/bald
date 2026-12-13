@@ -58,6 +58,15 @@ pub struct ProviderCall {
     pub definition: (usize, usize),
 }
 
+/// Binding of a DSO's preemptible TLS access. The module is the
+/// defining dependency, which need not be the referencing dependency.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ProviderTls {
+    pub reference: (usize, usize),
+    pub definition: (usize, usize),
+    pub offset: u64,
+}
+
 #[derive(Debug)]
 pub struct Client<'a> {
     needed: Vec<usize>,
@@ -65,6 +74,7 @@ pub struct Client<'a> {
     references: BTreeMap<(usize, usize), usize>,
     dynamic_fields: usize,
     provider_calls: Vec<ProviderCall>,
+    provider_tls: Vec<ProviderTls>,
 }
 
 impl<'a> Client<'a> {
@@ -80,6 +90,10 @@ impl<'a> Client<'a> {
 
     pub fn provider_calls(&self) -> &[ProviderCall] {
         &self.provider_calls
+    }
+
+    pub fn provider_tls(&self) -> &[ProviderTls] {
+        &self.provider_tls
     }
 
     pub fn imports(&self) -> &[Import<'a>] {
@@ -256,9 +270,15 @@ pub fn check<'a>(
         .filter_map(|&name| view.section(name))
         .map(|s| s.data.as_chunks::<24>().0.iter().filter(|row| **row != [0; 24]).count())
         .sum();
-    let provider_calls = providers::calls(&needed, request.libraries)?;
-    let mut client =
-        Client { needed, imports: Vec::new(), references: BTreeMap::new(), dynamic_fields, provider_calls };
+    let (provider_calls, provider_tls) = providers::bindings(&needed, request.libraries)?;
+    let mut client = Client {
+        needed,
+        imports: Vec::new(),
+        references: BTreeMap::new(),
+        dynamic_fields,
+        provider_calls,
+        provider_tls,
+    };
     for (row, record) in view.symbols.data.as_chunks::<24>().0.iter().enumerate().skip(1) {
         let name = string(view.strings.data, u64::from(word(record)))?;
         let (index, version) = versions.lookup(row)?;

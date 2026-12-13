@@ -13,3 +13,4 @@ workspace = true
 [dependencies]
 bald-validate-elf = { path = "../bald-validate-elf" }
 bald-validate-placement = { path = "../bald-validate-placement" }
+object = { version = "0.38.1", default-features = false, features = ["elf"] }

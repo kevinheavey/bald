@@ -179,3 +179,92 @@ fn dynamic_coverage_is_distinct_from_correct_static_fields() {
         }
     }
 }
+
+#[test]
+fn incremental_pointer_history_rejects_stale_relocation_rows() {
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let linker = fs::canonicalize(linker).unwrap();
+    // Same-size executable and data contributions. Change a pointer,
+    // repeat the link, then move one aligned relocation site. A second,
+    // unaligned pointer exercises the RELA exception to RELR packing.
+    for mode in [Mode::Rela, Mode::Relr] {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let function =
+            assemble(dir, OBJECTS[1], ".globl f,g\nf: ret\ng: ret\n.section .note.GNU-stack,\"\",@progbits\n");
+        let mut previous = Vec::new();
+        let mut entry = Vec::new();
+        for (stage, (target, pair)) in [("f", "f,0"), ("g", "f,0"), ("g", "f,0"), ("g", "0,f")].into_iter().enumerate()
+        {
+            if stage != 2 {
+                entry = assemble(
+                    dir,
+                    OBJECTS[0],
+                    &format!(
+                        r#"
+.text
+.globl _start
+_start:
+  lea table(%rip),%rax
+  xor %edi,%edi
+  mov $60,%eax
+  syscall
+.data
+.balign 8
+table: .quad {target},g,{pair},g
+.byte 0
+.quad {target}
+.section .note.GNU-stack,"",@progbits
+"#
+                    ),
+                );
+            }
+            let mut command = Command::new(&linker);
+            command.current_dir(dir).env_remove("BALD_CACHE").args([
+                "--no-fork",
+                "--incremental",
+                "--threads=1",
+                "--stats",
+                "-pie",
+                "--build-id=none",
+                "-e",
+                "_start",
+                "-o",
+                "out",
+            ]);
+            if mode == Mode::Relr {
+                command.arg("--pack-dyn-relocs=relr");
+            }
+            let run = command.args(OBJECTS).output().unwrap();
+            assert!(run.status.success(), "{run:?}");
+            let route = String::from_utf8(run.stderr).unwrap();
+            if stage == 2 {
+                assert!(route.contains("bald: null-link"), "{route}");
+            }
+            let image = fs::read(dir.join("out")).unwrap();
+            let opts = Options { pie: Some(mode), reserved: true, ..Options::default() };
+            let check = |bytes: &[u8]| validate(&opts, &[&entry, &function], bytes);
+            let coverage = check(&image).unwrap();
+            assert_eq!((coverage.fields, coverage.dynamic_fields), (6, 5));
+            let out = parse_pie(&image).unwrap();
+            for s in out.sections.iter().filter(|s| matches!(s.name, b".rela.dyn" | b".relr.dyn")) {
+                let mut bad = image.clone();
+                bad[(s.offset + s.size) as usize] = 1;
+                assert!(matches!(check(&bad),Err(Error::Contradiction(s)) if s.contains("spare")));
+            }
+            if stage == 1 || stage == 3 && mode == Mode::Relr {
+                let old = parse_pie(&previous).unwrap();
+                let (name, reason) =
+                    if stage == 1 { (b".rela.dyn", "unexpected RELA") } else { (b".relr.dyn", "unexpected RELR") };
+                let rows = section(&out, name);
+                let stale = section(&old, name);
+                assert_ne!(rows.data, stale.data);
+                let mut bad = image.clone();
+                bad[rows.offset as usize..(rows.offset + rows.size) as usize].copy_from_slice(stale.data);
+                let result = check(&bad);
+                assert!(matches!(&result,Err(Error::Contradiction(msg)) if msg.contains(reason)), "{result:?}");
+            }
+            previous = image;
+        }
+    }
+}

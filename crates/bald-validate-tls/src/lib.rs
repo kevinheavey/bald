@@ -5,6 +5,8 @@
 //! padding, the separate zero-filled extent, and thread-pointer offsets.
 #![forbid(unsafe_code)]
 
+pub mod shared;
+
 use bald_validate_elf::ReadError::{Malformed, Unsupported};
 use bald_validate_elf::{Elf, ReadError, Rela, Section};
 use bald_validate_placement::Location;

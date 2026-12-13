@@ -73,3 +73,20 @@ after measuring on the target host. Limits require at least three samples.
 BALD_INTERNAL_TEST_GC_LINKER="$ld" BALD_INTERNAL_TEST_SNAPSHOT="$snapshot" \
     BALD_INTERNAL_TEST_VALIDATOR="$validator" python3 scripts/test_validator_corpus.py
 ```
+
+## Exercise the project’s three Linux floor programs
+
+```sh
+python3 scripts/verify-validator-floors.py --linker "$ld" --snapshot "$snapshot" \
+    --validator "$validator" --cc musl-gcc --runs 5 --json /tmp/floors.json
+```
+
+Repeat `--cc` for additional SDKs. Each program builds with `-O2 -pthread`
+and a static, nonincremental native link without the GCC plugin. The script
+compares the new compiler probe against the original link, runs the good
+program with one thread, and checks its frozen image after the temporary
+link inputs disappear. Three re-pinned negative controls change a worker
+instruction, change code from the selected libc member and redirect a real
+`pthread_create` call to `pthread_join`. Only the unmodified snapshot is timed.
+Use `--runs 0` for the same checks without GNU time. These programs are
+separate from the seven application workloads.
