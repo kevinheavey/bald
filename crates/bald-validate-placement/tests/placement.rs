@@ -187,3 +187,25 @@ fn every_alignment_and_retired_code_byte_is_checked() {
         assert!(matches!(check(&changed), Err(Error::Contradiction(_))), "byte {i}");
     }
 }
+
+#[test]
+fn materializing_nobits_in_file_backed_data_requires_the_entire_zero_fill() {
+    let bss = Section { kind: 8, size: 8, ..section(b".bss", 0, &[]) };
+    let live = [((0, 1), b".bss".as_slice())];
+    let inputs = [elf(1, &[bss], &[local(b"d", 1, 0)])];
+    for name in [b".data".as_slice(), b".bald.data"] {
+        let check = |bytes: &[u8]| {
+            let out = elf(2, &[section(name, 0x5000, bytes)], &[local(b"d", 1, 0x5000)]);
+            locate(&inputs, &out, live, &[])
+        };
+        assert!(check(&[0; 8]).is_ok());
+        for i in 0..8 {
+            let mut changed = [0; 8];
+            changed[i] = 1;
+            assert!(matches!(check(&changed), Err(Error::Contradiction(s)) if s.contains("nonzero materialized BSS")));
+        }
+    }
+    let out = elf(2, &[Section { addr: 0x5000, ..bss }], &[local(b"d", 1, 0x5000)]);
+    let data = [elf(1, &[section(b".data", 0, &[0; 8])], &[local(b"d", 1, 0)])];
+    assert!(matches!(locate(&data, &out, [((0, 1), b".data".as_slice())], &[]), Err(Error::Contradiction(_))));
+}

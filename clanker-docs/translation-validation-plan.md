@@ -7,7 +7,7 @@ Ultimately a developer should be able to replay a captured Clang or Cargo
 link, find out exactly which claims were checked, and trace a wrong call
 back to the input reference and the provider it should have used.
 
-The next target is zlib and Brotli with their code in use. The main
+The first active-library campaign now passes. The main
 target is ordinary Linux x86-64 C, C++ and Rust builds, including Bald
 linking itself. The longer horizon covers other ELF targets, Mach-O,
 PE/COFF and Wasm. See the [current contract](../crates/bald-validate/README.md)
@@ -26,10 +26,10 @@ comparison with another linker can support that claim. None alone closes it.
 | Milestone | What must pass | Status |
 | --- | --- | --- |
 | 0. Static ELF pilot | Compiler fixture, code-only edits, ordinary GNU archives and the historical weak-caller regression | Demonstrated within the [pilot limits](translation-validation-pilot.md) |
-| 1. Active libraries | Two cold GNU links using installed zlib and Brotli, including their original merged constants | Open. Both cold probes unsupported |
-| 2. Structural incremental ELF | The 14 GNU library images, the mixed code/data moved-function histories and recovery after edits | Partial. 2/14, both with the zlib member retired |
-| 3. Complete static programs | A musl C executable built by the compiler driver, then a multi-file C++ program with templates, constructors and unwinding | Open |
-| 4. Dynamic ELF | A PIE and its own shared library, then ordinary GCC and Clang programs linked against the system runtime | Open |
+| 1. Active libraries | Two cold GNU links using installed zlib and Brotli, including their original merged constants | Demonstrated on both probes, including damage controls |
+| 2. Structural incremental ELF | The 14 GNU library images, the mixed code/data moved-function histories and recovery after edits | All 14, the mixed moves and GNU publication cases pass. See limits below |
+| 3. Complete static programs | A musl C executable built by the compiler driver, then a multi-file C++ program with templates, constructors and unwinding | Compiler-driven freestanding links pass. Runtime and C++ program open |
+| 4. Dynamic ELF | A PIE and its own shared library, then ordinary GCC and Clang programs linked against the system runtime | Import-free RELA and RELR PIE pass. Client and runtime open |
 | 5. Real toolchains | Cargo rebuilds, a Rust CLI, a C++ application and a self-hosted Bald link, including incremental dynamic edits | Open |
 | 6. Application corpus | Replay and validate the seven Linux application links below, with the original settings | Open. No coverage inferred from benchmark success |
 | 7. Other targets and formats | Independent per-target application and edit-history results | Open. See the target matrix |
@@ -128,18 +128,25 @@ simplified builds cannot close the original cases.
 | A6 | A1 | Resolve any remaining observed blockers individually, including visibility, section alignment, multiple functions in one contribution and frame coverage. Preserve real flags. Document new unsupported neighbors. |
 | A7 | A2–A6 | Require both cold links with active members. For each, change an observable referenced byte or field while keeping the shape valid. Require a contradiction. Keep the same programs linked by GNU ld as a semantics cross-check. |
 
-**First change to land.** Extend the existing survey with a cold mode.
-Use the same C sources, installed archive paths and driver personality
-as the original cases. Record every allocated input section family,
-relocation kind, symbol policy, program header and generated output
-section even when the validator stops at one of them. Keep this inventory
-outside the verdict. Add the cold command and a compact result table to
-the [validator README](../crates/bald-validate/README.md).
+**A1–A7 evidence.** The cold command, capture and replay steps and counts
+are in the [library checks](../crates/bald-validate/README.md#active-library-checks).
+At `e60f6550d4` the strict survey required all 16 cases. GCC 14.2 on
+x86-64 Debian 13 passed with the installed libraries and with Ubuntu 24.04
+base and updated archives supplied separately. Each cold image failed for
+a changed member byte and a redirected call. The replay also rejected a
+changed retired table byte. The original C sources and merging options
+were preserved. Archive digests are recorded per run. These results cover
+the tested calls, objects and execution modes, not the complete library APIs.
 
-**Parallel start.** Assign A1/A2 to the harness owner, A3 to input
-mapping, A4 to ELF metadata and A5 to load mappings. Use the same
-snapshots. Integrate zlib as soon as its own requirements pass. Wait
-for both libraries to close A7.
+* [Capture tests](../scripts/test_validator_library_survey.py) cover missing
+  members, digests, history, case sets and regressions.
+* [Property](../crates/bald-validate-elf/tests/properties.rs) and
+  [mapping](../crates/bald-validate-elf/tests/mapping.rs) controls at
+  `1dee7fbff1` check feature reduction and RELRO pages.
+* [Pool tests](../crates/bald-validate-merge/tests/pool.rs) and
+  [field checks](../crates/bald-validate/tests/merge.rs) at `9c4b71eed7`
+  include a pointer into another valid string and Ubuntu's fixed-width
+  constant layout.
 
 ### 2. Incremental links including mixed data
 
@@ -151,12 +158,33 @@ for both libraries to close A7.
 | I4 | I1 | Replay null, in-place patch, re-placement, refusal, full fallback and retry. Interrupt publication in the existing test harness, restart, then edit again. Validate every successfully published image from that step's immutable inputs. A required patch that falls back remains open. |
 | I5 | I2, I4 | Extend [generated histories](../crates/bald-test-support-fuzz/examples/fuzz-incremental/main.rs) one edit class at a time. Persist minimal seeds for failures. Re-run a sequence in a new process and with different worker counts. Reject old images after changes that must be observable. |
 
+**I1–I4 evidence.** The [mixed test](../crates/bald-validate/tests/mixed.rs)
+at `9c4b71eed7` validates eight stages and seven replacements. It rejects
+overlap, stale fields, stale unwind lookup, changed retired bytes and a
+bad first stage. At `e60f6550d4` the caller driver checked 37 images and
+14 stale pointer controls. The [publication runs](../crates/bald-validate/README.md#gnu-publication-checks)
+covered 52 successful links and both images left after a deliberate abort
+with test hooks enabled. Six stale same-address images failed. The
+ordinary run covers 47 links without hooks. These are GNU profile results
+on an executable tmpfs using x86-64 Bald and GNU binutils 2.44.
+The separate ordered-archive live-loser case still takes the full route
+where its harness demands re-placement. It remains outside this passing set.
+
 Cache integrity, publication atomicity, performance and deterministic
 output remain separate tests. A checker that never reads the cache cannot
 attest to its internal state. Use [fixed-layout evidence](fixed-layout-elf-relinks.md)
 and [archive and GC histories](static-archive-gc.md) for those claims.
 
 ### 3. From direct objects to normal static programs
+
+**S1/S2 progress at `f5761a4416`.** [GCC 14.2](../crates/bald-validate/tests/invocation.rs)
+invokes Bald via a GNU driver. Replacing the result with a lower-priority
+library's code fails. [Archive tests](../crates/bald-validate/tests/extraction.rs)
+exercise both Bald personalities, backward lookup, groups, rescans, whole
+and thin archives and a changed external member. The restricted profile
+excludes unmodeled GNU interleaving and ambiguous reordered providers.
+Ordinary runtime startup and compiler plugins remain separate obligations.
+
 
 | ID | Depends on | Deliverable and decisive check |
 | --- | --- | --- |
@@ -175,6 +203,13 @@ cases. Admit each option's semantics explicitly. A second general CLI
 parser would add a large untested dependency.
 
 ### 4. Dynamic ELF and the loader boundary
+
+**D1 evidence at `9c4b71eed7`.** The [two-base test](../crates/bald-validate/tests/pie.rs)
+and [loader controls](../crates/bald-validate-pie/tests/loader.rs) passed
+with Bald and GNU ld 2.44. The imported symbol set must be empty.
+Tests include mixed RELA/RELR, changed addends and duplicated or missing
+sites. Two bounded checks cover bias arithmetic and bitmap expansion.
+
 
 A local inventory of three small compiler-driver outputs illustrates the
 jump from a freestanding executable. A GCC `puts` program already had
@@ -325,13 +360,11 @@ rejection behavior.
 
 ### Next three reviews
 
-1. **Inventory review.** Land A1 and A2. Pin the two cold probes and the
-   14 GNU history images. Publish a baseline with the other 12 still
-   visible. Start S1 and C1 on one ordinary compiler link in parallel.
-2. **Active-code review.** Land A3–A7. Demonstrate both active libraries,
-   with one reduced wrong image for each. Start I1 and the independent
-   D1/D2 experiments as their prerequisites become available.
-3. **Application review.** Require the 14 history images, exercise mixed
-   data and code after a move, and produce the first compiler-driven
-   static C result. Review the dynamic C and C++ inventory before committing
-   to the next sequence. Keep every unfinished gate listed above open.
+1. **Compiler inputs.** Preserve exact invocation evidence through replay.
+   State the first missing obligations for an installed musl toolchain.
+2. **Runtime entry.** Check startup arrays, grouped templates, GOT access,
+   linker-defined boundaries and the static TLS needed by that program.
+   Require a counterexample for each rule.
+3. **Runtime imports.** Validate both sides of one shared-library call,
+   including the requested version and the loader lookup. Then broaden
+   from the small clients to the compiler's ordinary startup and imports.
