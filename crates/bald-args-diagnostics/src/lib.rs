@@ -94,6 +94,21 @@ pub fn color_from<'a>(args: impl Iterator<Item = &'a str>) -> bool {
     args.filter_map(color_value).filter_map(ColorMode::parse).last().is_some_and(ColorMode::enabled)
 }
 
+/// Which facts a structural ELF relink must preserve to repeat a warning.
+/// Messages without an explicit dependency require unchanged inputs.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WarningDependency {
+    Unknown,
+    Command,
+    StackContributors,
+    CommonResolution,
+}
+
+pub struct RetainedDiagnostic {
+    pub text: String,
+    pub dependency: WarningDependency,
+}
+
 /// Per-link warning and diagnostic policy.
 pub struct Diagnostics {
     warnings: AtomicU64,
@@ -101,7 +116,7 @@ pub struct Diagnostics {
     /// lld's `--fatal-warnings` (`/WX`): warnings are reported as errors.
     fatal: AtomicBool,
     recoverable_errors: AtomicBool,
-    retained: Mutex<Option<Vec<String>>>,
+    retained: Mutex<Option<Vec<RetainedDiagnostic>>>,
     color: AtomicU8,
     quiet: AtomicBool,
     // Bit 0 enables demangling; bit 1 selects LLVM rather than GNU spelling.
@@ -140,12 +155,16 @@ impl Diagnostics {
     /// Report something the link survived. `--fatal-warnings` relies on every
     /// warning going through this value.
     pub fn warn(&self, what: std::fmt::Arguments<'_>) {
-        self.emit::<true>(what);
+        self.warn_with_dependency(what, WarningDependency::Unknown);
+    }
+
+    pub fn warn_with_dependency(&self, what: std::fmt::Arguments<'_>, dependency: WarningDependency) {
+        self.emit::<true>(what, dependency);
     }
 
     /// GNU's retained error is suppressible, but is not a fatal-warning input.
     pub fn recovered_error(&self, what: std::fmt::Arguments<'_>) {
-        self.emit::<false>(what);
+        self.emit::<false>(what, WarningDependency::Unknown);
     }
 
     pub fn replay_warning(&self, text: &str) {
@@ -157,7 +176,7 @@ impl Diagnostics {
     }
 
     #[cold]
-    fn emit<const WARNING: bool>(&self, what: std::fmt::Arguments<'_>) {
+    fn emit<const WARNING: bool>(&self, what: std::fmt::Arguments<'_>, dependency: WarningDependency) {
         let warning = WARNING;
         if self.quiet.load(Ordering::Relaxed) {
             return;
@@ -171,7 +190,7 @@ impl Diagnostics {
             let message = if warning { what.to_string() } else { format!("{RECOVERED_ERROR}{what}") };
             self.retained.with(|retained| {
                 if let Some(messages) = retained.as_mut() {
-                    messages.push(message);
+                    messages.push(RetainedDiagnostic { text: message, dependency });
                 }
             });
         }
@@ -205,6 +224,10 @@ impl Diagnostics {
     }
 
     pub fn take_retained_warnings(&self) -> Vec<String> {
+        self.take_retained_diagnostics().into_iter().map(|message| message.text).collect()
+    }
+
+    pub fn take_retained_diagnostics(&self) -> Vec<RetainedDiagnostic> {
         self.retained.with(|retained| retained.take()).unwrap_or_default()
     }
 

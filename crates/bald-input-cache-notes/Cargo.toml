@@ -4,11 +4,12 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "3.1.0"
+version = "3.2.0"
 edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-args-diagnostics.workspace = true
 bald-par.workspace = true
 bald-input-generation-note.workspace = true
 bald-env.workspace = true

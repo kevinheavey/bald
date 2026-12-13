@@ -2021,6 +2021,71 @@ fn structural_relinks_replay_the_stack_warning_once() {
 }
 
 #[test]
+fn structural_edits_preserve_only_proven_warnings() {
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let common = [FLAGS, &["-fcommon"]].concat();
+    let stack = [FLAGS, &["-Wa,--execstack"]].concat();
+    let inputs = [
+        t.obj(
+            "main.c",
+            "int shared; int value(int); int main(int argc, char **argv) { return value(argc) + shared; }",
+            &common,
+        ),
+        t.obj("other.c", "int shared;", &common),
+        t.obj("value.c", "int value(int x) { return x * 5; }", &stack),
+    ];
+    let warnings = |t: &TestDir, image, expected| {
+        let mut command = pie_command(t, image, &["-Wl,--warn-common,--warn-execstack"], &inputs);
+        let log = expect_route(checked_log(command.env("BALD_INTERNAL_REPLACE_SPACING", "0")), expected);
+        log.lines().filter(|line| line.contains("warning:")).map(str::to_owned).collect::<Vec<_>>()
+    };
+    let initial = warnings(&t, "out", "full");
+    assert_eq!(initial.len(), 2, "{initial:?}");
+    assert!(initial.iter().any(|w| w.contains("multiple common of")), "{initial:?}");
+    assert!(initial.iter().any(|w| w.contains("value.o")), "{initial:?}");
+    t.obj("value.c", "int value(int x) { return x * 5 + (x > 3 ? x * x : 7); }", &stack);
+    assert_eq!(warnings(&t, "out", "replace"), initial);
+    assert_eq!(warnings(&t, "out", "null"), initial);
+    assert_eq!(warnings(&t, "fresh", "full"), initial);
+    assert_eq!(Command::new(t.path("out")).status().unwrap().code(), Some(12));
+
+    // The same contributor still requests an executable stack, but symbol
+    // resolution now selects a strong definition from the edited object.
+    t.obj("value.c", "int shared = 7; int value(int x) { return x * 9; }", &stack);
+    let fresh = warnings(&t, "fresh", "full");
+    assert!(fresh.iter().any(|w| w.contains("overridden by definition")), "{fresh:?}");
+    assert_eq!(warnings(&t, "out", "full"), fresh);
+    assert_eq!(warnings(&t, "out", "null"), fresh);
+
+    // An override is deliberately unclassified. One unproven warning
+    // requires a fresh link even when its companion can be replayed.
+    t.obj("value.c", "int shared = 7; int value(int x) { return x * 9 + (x > 5 ? x * x : 8); }", &stack);
+    assert_eq!(warnings(&t, "out", "full"), fresh);
+}
+
+#[test]
+fn loose_object_edits_refresh_stack_contributors() {
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let stack = [FLAGS, &["-Wa,--execstack"]].concat();
+    let inputs = [
+        t.obj("main.c", "int value(int); int main(void) { return value(1); }", &stack),
+        t.pie("value.c", "int value(int x) { return x * 5; }"),
+    ];
+    let warning = |t: &TestDir, image, expected| {
+        let mut command = pie_command(t, image, &["-Wl,--warn-execstack"], &inputs);
+        let log = expect_route(checked_log(command.env("BALD_INTERNAL_REPLACE_SPACING", "0")), expected);
+        assert_eq!(log.matches("requires executable stack").count(), 1, "{log}");
+        log.lines().find(|line| line.contains("requires executable stack")).unwrap().to_owned()
+    };
+    let first = warning(&t, "out", "full");
+    assert!(first.contains("main.o") && !first.contains("value.o"), "{first}");
+    t.obj("value.c", "int value(int x) { return x * 9 + 2; }", &stack);
+    let fresh = warning(&t, "fresh", "full");
+    assert!(fresh.contains("main.o") && fresh.contains("value.o"), "{fresh}");
+    assert_eq!(warning(&t, "out", "full"), fresh);
+}
+
+#[test]
 fn changed_objects_refresh_the_list_of_stack_warning_sources() {
     bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     let mut t = TestDir::new();

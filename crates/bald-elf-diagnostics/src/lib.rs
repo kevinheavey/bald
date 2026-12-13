@@ -1,7 +1,7 @@
 pub mod weak_objects;
 use anyhow::Result;
 use bald_address_domains::FileOffset;
-use bald_args_diagnostics::Diagnostics;
+use bald_args_diagnostics::{Diagnostics, WarningDependency};
 use bald_dynamic::SharedObject;
 use bald_elf_driver_inputs::check_shlib_undefined_with_action;
 use bald_elf_map::{MapLayout, render_map};
@@ -396,21 +396,22 @@ fn check_exec_stack(
         .map(|obj| obj.name)
         .collect();
     let who = if culprits.is_empty() { "an input".to_string() } else { culprits.join(", ") };
-    let what = if options.requested == Some(true) {
-        EXPLICIT_EXECSTACK.to_owned()
+    let (what, dependency) = if options.requested == Some(true) {
+        (EXPLICIT_EXECSTACK.to_owned(), WarningDependency::Command)
     } else if let (true, Some(missing)) = (culprits.is_empty(), options.missing) {
         if options.error {
             let cause = "because it does not have a .note.GNU-stack section";
             anyhow::bail!("{missing}: is triggering the generation of an executable stack {cause}");
         }
-        format!("{missing}: missing .note.GNU-stack section implies executable stack")
+        (format!("{missing}: missing .note.GNU-stack section implies executable stack"), WarningDependency::Unknown)
     } else {
-        format!("{who}: requires executable stack (because the .note.GNU-stack section is executable)")
+        let text = format!("{who}: requires executable stack (because the .note.GNU-stack section is executable)");
+        (text, WarningDependency::StackContributors)
     };
     if options.error {
         anyhow::bail!("{what}");
     }
-    diagnostics.warn(format_args!("{what}"));
+    diagnostics.warn_with_dependency(format_args!("{what}"), dependency);
     Ok(())
 }
 
