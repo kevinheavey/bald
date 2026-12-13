@@ -406,8 +406,8 @@ bald-icf-partition = { path = "crates/bald-icf-partition", version = "5.0.0" }
 bald-icf-prefilter = { path = "crates/bald-icf-prefilter", version = "7.0.0" }
 bald-icf-refine = { path = "crates/bald-icf-refine", version = "2.0.0" }
 bald-icf-relocations = { path = "crates/bald-icf-relocations", version = "2.0.0" }
-bald-icf-types = { path = "crates/bald-icf-types", version = "7.0.0" }
-bald-icf-unwind = { path = "crates/bald-icf-unwind", version = "7.0.0" }
+bald-icf-types = { path = "crates/bald-icf-types", version = "8.0.0" }
+bald-icf-unwind = { path = "crates/bald-icf-unwind", version = "8.0.0" }
 bald-id = { path = "crates/bald-id", version = "1.0.0" }
 bald-indexed-names = { path = "crates/bald-indexed-names", version = "1.1.0" }
 bald-input = { path = "crates/bald-input", version = "1.0.0" }
