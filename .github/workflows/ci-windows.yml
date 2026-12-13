@@ -51,6 +51,26 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-windows
+      - name: Start LLVM 22 installation and Rust tool builds
+        id: tools
+        shell: python
+        env:
+          JOB: ${{ matrix.job }}
+        run: |
+          import os
+          from pathlib import Path
+          import subprocess
+
+          # The SDK builder and debugger driver use target/debug, separate
+          # from D:/b. Close inherited handles so this step can finish while
+          # they run. The Windows runner waits on any open output pipes.
+          with (Path(os.environ["RUNNER_TEMP"]) / "toolchain.log").open("wb") as log:
+              tools = subprocess.Popen(
+                  ["pwsh", "-NoProfile", "-File", "scripts/ci/windows-toolchain.ps1"],
+                  stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, close_fds=True,
+              )
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"pid={tools.pid}", file=output)
       - name: Install uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
@@ -62,56 +82,6 @@ jobs:
       # linker shards ran 12-13% longer under nextest's process per test.
       - uses: ./.github/actions/nextest
         if: matrix.job == 'windows-workspace'
-      - name: Install LLVM 22 and build the Rust tools in parallel
-        shell: pwsh
-        env:
-          JOB: ${{ matrix.job }}
-        run: |
-          # The installer publishes its paths through GITHUB_ENV and GITHUB_PATH.
-          # Rustup, the SDK builder and the PDB test driver only need MSVC.
-          $llvm = Start-Process pwsh -NoNewWindow -PassThru -ArgumentList '-NoProfile', '-File', 'scripts/ci-install-windows-llvm.ps1'
-          try {
-            cargo build --locked -p bald-lto-build
-            if ($LASTEXITCODE) { throw "SDK builder compilation failed ($LASTEXITCODE)" }
-            if ($env:JOB -eq 'windows-release') {
-              cargo test --locked -p bald-test-support-drivers --test pdb_debugger --no-run
-              if ($LASTEXITCODE) { throw "PDB test compilation failed ($LASTEXITCODE)" }
-            }
-          } finally {
-            $llvm.WaitForExit()
-          }
-          if ($llvm.ExitCode -ne 0) { throw "LLVM installation failed ($($llvm.ExitCode))" }
-      - name: Check LLVM 22 tools
-        shell: pwsh
-        run: |
-          foreach ($tool in @('clang', 'llvm-readobj', 'llvm-dlltool', 'llvm-lib', 'lld-link')) {
-            $command = Get-Command $tool -ErrorAction Stop
-            Write-Host "$tool -> $($command.Source)"
-          }
-          llvm-readobj --version | Select-Object -First 1
-      - name: Windows PowerShell development environment
-        shell: powershell
-        run: |
-          [Environment]::SetEnvironmentVariable('BALD_NATIVE_LLVM', $env:BALD_NATIVE_LLVM, 'User')
-          . .\scripts\windows-env.ps1 -Quiet
-          . .\scripts\windows-env.ps1 -Quiet
-          foreach ($tool in @('cl.exe', 'link.exe', 'clang.exe', 'lld-link.exe')) {
-            Get-Command $tool -ErrorAction Stop
-          }
-          if ((Get-Command clang.exe).Source -ne (Join-Path $env:BALD_NATIVE_LLVM 'bin\clang.exe')) {
-            throw 'windows-env.ps1 did not prioritize the configured native LLVM'
-          }
-      - uses: ./.github/actions/windows-pe-lto
-        with:
-          save: ${{ matrix.job == 'windows' }}
-      - name: Toolchain
-        run: |
-          rustup show active-toolchain
-          rustc --version --verbose
-          uv run --managed-python --script scripts/reference_lld.py lld-link
-      - name: Clippy
-        if: matrix.job == 'windows-clippy'
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
       # Keep large Cargo builds in artifacts. Only the run ID goes
       # into the branch-scoped cache, alongside the existing compiler cache.
       - name: Identify compatible Windows Cargo builds
@@ -119,6 +89,8 @@ jobs:
         id: snapshot
         shell: bash
         env:
+          # Match the path windows-pe-lto publishes after setup.
+          LLVM_CONFIG: ${{ runner.temp }}\pe-lto-llvm\install\bin\llvm-config.exe
           SUITE: ${{ matrix.shard && 'linker' || matrix.job == 'windows-release' && 'release' || 'workspace' }}
           CONFIG: ${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', '.github/windows-native-tests.toml', '.github/actions/pinned-windows/**', '.github/actions/windows-pe-lto/**', 'scripts/ci-install-windows-llvm.ps1', 'scripts/build-pe-llvm-sdk.py', 'scripts/windows-env.ps1', 'scripts/ci/windows-test-inputs.py') }}
         run: &identify_windows_build |
@@ -190,6 +162,50 @@ jobs:
             fi
           fi
           python scripts/ci/windows-test-inputs.py D:/b/inputs.json
+      - name: Wait for LLVM 22 and Rust tools
+        shell: pwsh
+        run: |
+          # A completed installer is usually gone by the time the large
+          # workspace download finishes. Require success in either case.
+          $ready = "$env:RUNNER_TEMP\toolchain.ready"
+          if (!(Test-Path $ready)) {
+            Get-Process -Id ${{ steps.tools.outputs.pid }} -ErrorAction SilentlyContinue | Wait-Process
+          }
+          Get-Content "$env:RUNNER_TEMP\toolchain.log"
+          if (!(Test-Path $ready)) { throw 'Windows toolchain setup failed' }
+          Get-Content "$env:RUNNER_TEMP\toolchain.env" >> $env:GITHUB_ENV
+          Get-Content "$env:RUNNER_TEMP\toolchain.path" >> $env:GITHUB_PATH
+      - name: Check LLVM 22 tools
+        shell: pwsh
+        run: |
+          foreach ($tool in @('clang', 'llvm-readobj', 'llvm-dlltool', 'llvm-lib', 'lld-link')) {
+            $command = Get-Command $tool -ErrorAction Stop
+            Write-Host "$tool -> $($command.Source)"
+          }
+          llvm-readobj --version | Select-Object -First 1
+      - name: Windows PowerShell development environment
+        shell: powershell
+        run: |
+          [Environment]::SetEnvironmentVariable('BALD_NATIVE_LLVM', $env:BALD_NATIVE_LLVM, 'User')
+          . .\scripts\windows-env.ps1 -Quiet
+          . .\scripts\windows-env.ps1 -Quiet
+          foreach ($tool in @('cl.exe', 'link.exe', 'clang.exe', 'lld-link.exe')) {
+            Get-Command $tool -ErrorAction Stop
+          }
+          if ((Get-Command clang.exe).Source -ne (Join-Path $env:BALD_NATIVE_LLVM 'bin\clang.exe')) {
+            throw 'windows-env.ps1 did not prioritize the configured native LLVM'
+          }
+      - uses: ./.github/actions/windows-pe-lto
+        with:
+          save: ${{ matrix.job == 'windows' }}
+      - name: Toolchain
+        run: |
+          rustup show active-toolchain
+          rustc --version --verbose
+          uv run --managed-python --script scripts/reference_lld.py lld-link
+      - name: Clippy
+        if: matrix.job == 'windows-clippy'
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - &check_llvm_inputs
         name: Check LLVM inputs for Windows Cargo builds
         if: steps.snapshot.outputs.name
@@ -308,7 +324,10 @@ jobs:
         id: stats
         shell: bash
         env:
-          MIN_REBUILT: ${{ matrix.job == 'windows-linker-2' && '300' || '1000' }}
+          # The shared linker snapshot takes ~12s to pack and upload. Refresh
+          # it after a broad relink (shard 2 has 120 test executables) so
+          # all three jobs can reuse the libraries. Workspace builds are 10x larger.
+          MIN_REBUILT: ${{ matrix.job == 'windows-linker-2' && '100' || '1000' }}
         run: |
           # inputs.json is written after extraction. Count only libraries
           # and executables Cargo has rebuilt since then, on both architectures.
