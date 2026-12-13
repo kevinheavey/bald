@@ -270,36 +270,43 @@ fn preserved_shapes_refine_exactly_after_reference_rewrites_and_appends() {
             ty(Kind::Const(TypeId(1))),
         ],
     };
-    let (_, mut shapes) = crate::partition_recording_shapes(&graph, Limits::default()).unwrap();
-    graph.types.push(Type { name: b"node".to_vec(), root: true, kind: Kind::Forward { kind: 6 } });
-    shapes.append_unique();
-    graph.types[2].kind = Kind::Pointer(TypeId(6));
-    graph.types[3].kind = Kind::Pointer(TypeId(6));
-    graph.types.push(ty(Kind::Const(TypeId(6))));
-    shapes.append_alias(4).unwrap();
-    let check = |graph: &Graph| {
-        let cached = crate::partition_from_shapes(graph, Limits::default(), &shapes).unwrap();
-        let fresh = partition(graph, Limits::default()).unwrap();
+    for cycle in [false, true] {
+        let (_, mut edits) = crate::partition_recording_shapes(&mut graph, Limits::default()).unwrap();
+        let forward = edits.forward(6, b"node".to_vec()).unwrap();
+        assert_eq!(forward, TypeId(6));
+        assert_eq!(edits.forward(6, b"node".to_vec()).unwrap(), forward);
+        edits.redirect(2, 0, if cycle { TypeId(3) } else { forward }).unwrap();
+        edits.redirect(3, 0, forward).unwrap();
+        let first = edits.alias(4, forward).unwrap();
+        let second = edits.alias(4, forward).unwrap();
+        assert_ne!(first, second);
+        assert!(edits.alias(usize::MAX, forward).is_err());
+        assert!(edits.alias(0, forward).is_err());
+        assert!(edits.alias(4, TypeId(0)).is_err());
+        assert!(edits.redirect(2, 0, TypeId(0)).is_err());
+        assert!(edits.redirect(2, 1, forward).is_err());
+        let cached = edits.refine(Limits::default()).unwrap();
+        let fresh = partition(&graph, Limits::default()).unwrap();
         assert_eq!(cached.class_of, fresh.class_of);
         assert_eq!(cached.classes, fresh.classes);
-    };
-    check(&graph);
-    graph.types[2].kind = Kind::Pointer(TypeId(3));
-    check(&graph);
+    }
+    let (_, edits) = crate::partition_recording_shapes(&mut graph, Limits::default()).unwrap();
     let too_few = Limits { max_references: 3, ..Limits::default() };
-    assert!(crate::partition_from_shapes(&graph, too_few, &shapes).is_err());
-    graph.types[2].kind = Kind::Pointer(TypeId(99));
-    assert!(crate::partition_from_shapes(&graph, Limits::default(), &shapes).is_err());
-    assert!(shapes.append_alias(usize::MAX).is_err());
+    assert!(edits.refine(too_few).is_err());
+    let (_, mut edits) = crate::partition_recording_shapes(&mut graph, Limits::default()).unwrap();
+    edits.redirect(2, 0, TypeId(99)).unwrap();
+    assert!(edits.refine(Limits::default()).is_err());
 }
 
 #[test]
-fn preserved_shape_counts_are_checked_and_empty_graphs_work() {
+fn empty_graphs_and_void_slots() {
     let mut graph = Graph::default();
-    let (_, shapes) = crate::partition_recording_shapes(&graph, Limits::default()).unwrap();
-    assert!(crate::partition_from_shapes(&graph, Limits::default(), &shapes).unwrap().classes.is_empty());
-    graph.types.push(integer(1));
-    assert!(crate::partition_from_shapes(&graph, Limits::default(), &shapes).is_err());
+    let (_, edits) = crate::partition_recording_shapes(&mut graph, Limits::default()).unwrap();
+    assert!(edits.refine(Limits::default()).unwrap().classes.is_empty());
+    graph.types.push(ty(Kind::Pointer(TypeId(0))));
+    let (_, mut edits) = crate::partition_recording_shapes(&mut graph, Limits::default()).unwrap();
+    assert!(edits.redirect(0, 0, TypeId(1)).is_err());
+    assert_eq!(edits.graph().types[0].kind, Kind::Pointer(TypeId(0)));
 }
 
 fn original_refinement(graph: &Graph) -> (Partition, Vec<usize>) {

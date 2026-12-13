@@ -4,7 +4,7 @@ use hashbrown::HashTable;
 
 /// One offset per distinct name in the string table.
 #[derive(Default)]
-pub struct InternedNames {
+struct InternedNames {
     // The caller already computed the name hash; use it directly for routing
     // and retain it beside the packed offset/length for table growth.
     primary: HashTable<(u64, Location)>,
@@ -12,7 +12,7 @@ pub struct InternedNames {
 }
 
 impl InternedNames {
-    pub fn reserve(&mut self, count: usize) {
+    fn reserve(&mut self, count: usize) {
         self.primary.reserve(count, |&(hash, _)| hash);
     }
 
@@ -55,45 +55,102 @@ struct NameCollision {
     len: u32,
 }
 
-pub fn intern(strtab: &mut Vec<u8>, names: &mut InternedNames, name: &[u8]) -> Result<u32> {
-    if name.is_empty() {
-        return Ok(0);
-    }
-    intern_hashed(strtab, names, name, bald_name_table::hash_bytes(name))
+/// Committed strings and the index whose offsets address them.
+pub struct StringTable {
+    bytes: Vec<u8>,
+    names: InternedNames,
 }
 
-pub fn intern_hashed(strtab: &mut Vec<u8>, names: &mut InternedNames, name: &[u8], hash: u64) -> Result<u32> {
-    if let Some(offset) = names.find(hash, name, |start, len| &strtab[start..start + len]) {
-        return Ok(offset);
+impl Default for StringTable {
+    fn default() -> Self {
+        Self { bytes: vec![0], names: InternedNames::default() }
     }
-    let offset = u32::try_from(strtab.len()).map_err(|e| int_context(e, "Mach-O string table exceeds 4 GiB"))?;
-    let name_len = u32::try_from(name.len()).map_err(|e| int_context(e, "Mach-O symbol name exceeds 4 GiB"))?;
-    let new_size = strtab
-        .len()
-        .checked_add(name.len())
-        .and_then(|size| size.checked_add(1))
-        .context("Mach-O string-table size overflows usize")?;
-    u32::try_from(new_size).map_err(|e| int_context(e, "Mach-O string table exceeds 4 GiB"))?;
-    strtab.extend_from_slice(name);
-    strtab.push(0);
-    names.insert(hash, offset, name_len);
-    Ok(offset)
+}
+
+impl StringTable {
+    pub fn reserve_names(&mut self, count: usize) {
+        self.names.reserve(count);
+    }
+
+    pub fn reserve_bytes(&mut self, bound: usize) {
+        if self.bytes.capacity() < bound {
+            self.bytes.reserve(bound - self.bytes.len());
+        }
+    }
+
+    pub fn into_bytes(self) -> Vec<u8> {
+        self.bytes
+    }
+
+    pub fn intern(&mut self, name: &[u8]) -> Result<u32> {
+        if name.is_empty() {
+            return Ok(0);
+        }
+        self.intern_hashed(name, bald_name_table::hash_bytes(name))
+    }
+
+    pub fn intern_hashed(&mut self, name: &[u8], hash: u64) -> Result<u32> {
+        if let Some(offset) = self.names.find(hash, name, |start, len| &self.bytes[start..start + len]) {
+            return Ok(offset);
+        }
+        let len = u32::try_from(name.len()).map_err(|e| int_context(e, "Mach-O symbol name exceeds 4 GiB"))?;
+        let offset = self.append(name)?;
+        self.names.insert(hash, offset, len);
+        Ok(offset)
+    }
+
+    /// Append without recording, used for the final import symbols.
+    pub fn append(&mut self, name: &[u8]) -> Result<u32> {
+        let strtab = &mut self.bytes;
+        let offset = u32::try_from(strtab.len()).map_err(|e| int_context(e, "Mach-O string table exceeds 4 GiB"))?;
+        let new_size = strtab
+            .len()
+            .checked_add(name.len())
+            .and_then(|size| size.checked_add(1))
+            .context("Mach-O string-table size overflows usize")?;
+        u32::try_from(new_size).map_err(|e| int_context(e, "Mach-O string table exceeds 4 GiB"))?;
+        strtab.extend_from_slice(name);
+        strtab.push(0);
+        Ok(offset)
+    }
+
+    /// Move the entire table into a batch. Cancellation drops both the
+    /// strings and the index, including any uncommitted offsets.
+    pub fn defer<'s>(self) -> Pending<'s> {
+        let committed = self.bytes.len();
+        Pending { table: self, batch: Batch { committed, end: committed, strings: Vec::new() } }
+    }
+}
+
+/// A batch can only commit to the table it started with.
+///
+/// ```compile_fail,E0061
+/// use bald_macho_strtab::{Pending, StringTable};
+/// fn foreign(par: &bald_par::Par, batch: Pending<'_>, other: StringTable) {
+///     batch.commit(par, other);
+/// }
+/// ```
+///
+/// ```compile_fail,E0382
+/// let table = bald_macho_strtab::StringTable::default();
+/// let batch = table.defer();
+/// drop(batch);
+/// let _ = table.into_bytes();
+/// ```
+pub struct Pending<'s> {
+    table: StringTable,
+    batch: Batch<'s>,
 }
 
 /// Strings `emit` has placed but not yet copied: their offsets run on from
 /// the committed table, in order, so a lookup is a binary search.
-pub struct Pending<'s> {
+struct Batch<'s> {
     committed: usize,
     end: usize,
     strings: Vec<(u32, &'s [u8])>,
 }
 
-impl<'s> Pending<'s> {
-    /// Nothing pending yet, after a table `committed` bytes long.
-    pub fn new(committed: usize) -> Self {
-        Self { committed, end: committed, strings: Vec::new() }
-    }
-
+impl Batch<'_> {
     fn bytes<'t>(&'t self, strtab: &'t [u8], offset: usize, len: usize) -> &'t [u8] {
         if offset < self.committed {
             return &strtab[offset..offset + len];
@@ -106,30 +163,32 @@ impl<'s> Pending<'s> {
     }
 }
 
-/// `intern_hashed`, placing a new string after the pending ones instead of
-/// copying it now: the same offsets, in the same order.
-pub fn intern_deferred<'s, const RECORD: bool>(
-    strtab: &[u8],
-    names: &mut InternedNames,
-    pending: &mut Pending<'s>,
-    name: &'s [u8],
-    hash: u64,
-) -> Result<u32> {
-    if let Some(offset) = names.find(hash, name, |start, len| pending.bytes(strtab, start, len)) {
-        return Ok(offset);
+impl<'s> Pending<'s> {
+    pub fn commit(mut self, par: &bald_par::Par) -> StringTable {
+        commit_pending(par, &mut self.table.bytes, self.batch);
+        self.table
     }
-    let offset = u32::try_from(pending.end).map_err(|e| int_context(e, "Mach-O string table exceeds 4 GiB"))?;
-    let name_len = u32::try_from(name.len()).map_err(|e| int_context(e, "Mach-O symbol name exceeds 4 GiB"))?;
-    let end = (pending.end).checked_add(name.len() + 1).context("Mach-O string-table size overflows usize")?;
-    u32::try_from(end).map_err(|e| int_context(e, "Mach-O string table exceeds 4 GiB"))?;
-    pending.end = end;
-    pending.strings.push((offset, name));
-    if RECORD {
-        names.insert(hash, offset, name_len);
-    }
-    Ok(offset)
-}
 
+    /// Place the name after the pending ones, preserving insertion order.
+    #[inline]
+    pub fn intern<const RECORD: bool>(&mut self, name: &'s [u8], hash: u64) -> Result<u32> {
+        let StringTable { bytes: strtab, names } = &mut self.table;
+        let pending = &mut self.batch;
+        if let Some(offset) = names.find(hash, name, |start, len| pending.bytes(strtab, start, len)) {
+            return Ok(offset);
+        }
+        let offset = u32::try_from(pending.end).map_err(|e| int_context(e, "Mach-O string table exceeds 4 GiB"))?;
+        let name_len = u32::try_from(name.len()).map_err(|e| int_context(e, "Mach-O symbol name exceeds 4 GiB"))?;
+        let end = (pending.end).checked_add(name.len() + 1).context("Mach-O string-table size overflows usize")?;
+        u32::try_from(end).map_err(|e| int_context(e, "Mach-O string table exceeds 4 GiB"))?;
+        pending.end = end;
+        pending.strings.push((offset, name));
+        if RECORD {
+            names.insert(hash, offset, name_len);
+        }
+        Ok(offset)
+    }
+}
 include!("commit.rs");
 
 #[cfg(kani)]
@@ -154,40 +213,49 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "pending strings must follow the committed prefix")]
-    fn pending_rejects_a_changed_prefix_length() {
-        let mut bytes = vec![0];
-        let pending = Pending::new(bytes.len());
-        bytes.push(0);
-        bald_test_support_par::par(|par| commit_pending(par, &mut bytes, pending));
+    fn rejected_insert_does_not_publish_a_name_or_move_the_pending_end() {
+        fn check<const RECORD: bool>() {
+            let mut table = StringTable::default();
+            assert_eq!(table.intern_hashed(b"x", 7).unwrap(), 1);
+            let mut batch = table.defer();
+            batch.batch.end = u32::MAX as usize;
+            for hash in [7, 42] {
+                assert!(batch.intern::<RECORD>(b"y", hash).is_err());
+            }
+            assert_eq!(batch.batch.end, u32::MAX as usize);
+            assert!(batch.batch.strings.is_empty());
+            assert!(batch.table.names.collisions.is_empty());
+            assert_eq!(batch.table.names.primary.len(), 1);
+        }
+        check::<true>();
+        check::<false>();
     }
 
     #[test]
     fn hits_do_not_grow_a_full_primary_table() {
-        let mut bytes = vec![0];
-        let mut names = InternedNames::default();
-        names.reserve(3);
-        let capacity = names.primary.capacity();
+        let mut table = StringTable::default();
+        table.reserve_names(3);
+        let capacity = table.names.primary.capacity();
         for i in 0..capacity {
-            intern_hashed(&mut bytes, &mut names, &[i as u8], i as u64).unwrap();
+            table.intern_hashed(&[i as u8], i as u64).unwrap();
         }
         for _ in 0..10 {
-            assert_eq!(intern_hashed(&mut bytes, &mut names, &[0], 0).unwrap(), 1);
-            let mut pending = super::Pending::new(bytes.len());
-            assert_eq!(super::intern_deferred::<true>(&bytes, &mut names, &mut pending, &[0], 0).unwrap(), 1);
+            assert_eq!(table.intern_hashed(&[0], 0).unwrap(), 1);
+            let mut pending = table.defer();
+            assert_eq!(pending.intern::<true>(&[0], 0).unwrap(), 1);
+            table = bald_test_support_par::par(|par| pending.commit(par));
         }
-        assert_eq!(names.primary.capacity(), capacity);
+        assert_eq!(table.names.primary.capacity(), capacity);
     }
 
     #[test]
     fn symbol_name_interning_handles_hash_collisions() {
-        let mut strtab = vec![0];
-        let mut names = InternedNames::default();
+        let mut table = StringTable::default();
 
-        assert_eq!(intern_hashed(&mut strtab, &mut names, b"first", 7).unwrap(), 1);
-        assert_eq!(intern_hashed(&mut strtab, &mut names, b"second", 7).unwrap(), 7);
-        assert_eq!(intern_hashed(&mut strtab, &mut names, b"first", 7).unwrap(), 1);
-        assert_eq!(intern_hashed(&mut strtab, &mut names, b"second", 7).unwrap(), 7);
-        assert_eq!(strtab, b"\0first\0second\0");
+        assert_eq!(table.intern_hashed(b"first", 7).unwrap(), 1);
+        assert_eq!(table.intern_hashed(b"second", 7).unwrap(), 7);
+        assert_eq!(table.intern_hashed(b"first", 7).unwrap(), 1);
+        assert_eq!(table.intern_hashed(b"second", 7).unwrap(), 7);
+        assert_eq!(table.into_bytes(), b"\0first\0second\0");
     }
 }

@@ -1,29 +1,27 @@
 //! Full string-table batches; input names and hashes are prepared outside timing.
-use bald_macho_strtab::{InternedNames, Pending, commit_pending, intern_deferred, intern_hashed};
+use bald_macho_strtab::StringTable;
 use std::{hint::black_box, time::Instant};
 
 type Batch = fn(&str, &[(Vec<u8>, u64)]) -> (Vec<u8>, u64);
 
 fn batch<const RECORD: bool>(case: &str, inputs: &[(Vec<u8>, u64)]) -> (Vec<u8>, u64) {
-    let mut bytes = vec![0];
-    let mut names = InternedNames::default();
+    let mut table = StringTable::default();
     if !case.ends_with("growth") {
-        names.reserve(inputs.len());
+        table.reserve_names(inputs.len());
     }
     let mut offsets = 0u64;
     if case.starts_with("deferred") {
-        let mut pending = Pending::new(bytes.len());
+        let mut pending = table.defer();
         for (name, hash) in inputs {
-            offsets = offsets
-                .wrapping_add(intern_deferred::<RECORD>(&bytes, &mut names, &mut pending, name, *hash).unwrap() as u64);
+            offsets = offsets.wrapping_add(pending.intern::<RECORD>(name, *hash).unwrap() as u64);
         }
-        bald_test_support_par::par(|par| commit_pending(par, &mut bytes, pending));
+        table = bald_test_support_par::par(|par| pending.commit(par));
     } else {
         for (name, hash) in inputs {
-            offsets = offsets.wrapping_add(intern_hashed(&mut bytes, &mut names, name, *hash).unwrap() as u64);
+            offsets = offsets.wrapping_add(table.intern_hashed(name, *hash).unwrap() as u64);
         }
     }
-    (bytes, offsets)
+    (table.into_bytes(), offsets)
 }
 
 fn main() {

@@ -14,7 +14,7 @@ use std::collections::{HashMap, VecDeque};
 use std::hash::{BuildHasher, RandomState};
 
 use anyhow::{Result, bail, ensure};
-use bald_ctf_types::{Graph, Limits, Partition};
+use bald_ctf_types::{CHILD_BIT, Graph, Kind, Limits, Partition, Type, TypeId};
 
 /// Partition types by their complete recursive structure. Type names, member
 /// order and offsets, encodings, and qualifiers all participate. Root visibility
@@ -27,71 +27,152 @@ pub fn partition(graph: &Graph, limits: Limits) -> Result<Partition> {
     partition_with_hasher(graph, limits, RandomState::new()).map(|(part, _)| part)
 }
 
-/// Exact local-shape classes retained across reference-only graph edits.
-/// Existing names, kinds, sizes, and void versus nonvoid slots must remain unchanged.
-/// Append a clone's original shape or a genuinely new shape before refinement.
-pub struct InitialShapes {
+/// A graph and its local-shape classes for a reference-only rewrite.
+/// Refinement consumes the recording and cannot be redirected to another graph.
+///
+/// ```compile_fail,E0061
+/// use bald_ctf_dedup::Recording;
+/// use bald_ctf_types::{Graph, Limits};
+/// fn exchange(recording: Recording<'_>, other: &Graph) {
+///     let _ = recording.refine(other, Limits::default());
+/// }
+/// ```
+pub struct Recording<'a> {
+    graph: &'a mut Graph,
     classes: Vec<usize>,
     count: usize,
+    forwards: HashMap<(u8, Vec<u8>), TypeId>,
 }
 
-impl InitialShapes {
+impl Recording<'_> {
+    pub fn graph(&self) -> &Graph {
+        self.graph
+    }
+
     pub fn same_local_shape(&self, a: usize, b: usize) -> bool {
         self.classes[a] == self.classes[b]
     }
 
-    pub fn append_alias(&mut self, source: usize) -> Result<()> {
-        let class = *self.classes.get(source).ok_or_else(|| anyhow::anyhow!("CTF shape alias outside graph"))?;
-        self.classes.push(class);
+    pub fn forwards(&self) -> impl Iterator<Item = &(u8, Vec<u8>)> {
+        self.forwards.keys()
+    }
+
+    /// Reuse existing forwards, including ones recorded earlier in this session.
+    pub fn forward(&mut self, kind: u8, name: Vec<u8>) -> Result<TypeId> {
+        let key = (kind, name);
+        if let Some(&id) = self.forwards.get(&key) {
+            return Ok(id);
+        }
+        ensure!(self.classes.len() + 1 < CHILD_BIT as usize, "too many CTF pointer forwards");
+        self.graph.types.push(Type { name: key.1.clone(), root: true, kind: Kind::Forward { kind } });
+        self.classes.push(self.count);
+        self.count += 1;
+        let id = TypeId(self.classes.len() as u32);
+        self.forwards.insert(key, id);
+        Ok(id)
+    }
+
+    /// Clone a unary citation with a new target, retaining its exact local shape.
+    pub fn alias(&mut self, source: usize, target: TypeId) -> Result<TypeId> {
+        let ty = self.graph.types.get(source).ok_or_else(|| anyhow::anyhow!("CTF shape alias outside graph"))?;
+        let (Kind::Typedef(old) | Kind::Const(old) | Kind::Volatile(old) | Kind::Restrict(old)) = ty.kind else {
+            bail!("CTF alias requires a typedef or qualifier");
+        };
+        if target == old {
+            return Ok(TypeId(source as u32 + 1));
+        }
+        ensure!(old.0 != 0 && target.0 != 0, "CTF alias changes void reference");
+        ensure!(self.classes.len() + 1 < CHILD_BIT as usize, "too many CTF pointer aliases");
+        let mut alias = ty.clone();
+        alias.kind.map_refs(|_| target);
+        self.graph.types.push(alias);
+        self.classes.push(self.classes[source]);
+        Ok(TypeId(self.classes.len() as u32))
+    }
+
+    /// Change one nonvoid citation, leaving every other part of the shape intact.
+    pub fn redirect(&mut self, node: usize, slot: usize, target: TypeId) -> Result<()> {
+        let ty = self.graph.types.get_mut(node).ok_or_else(|| anyhow::anyhow!("CTF citation outside graph"))?;
+        let id = match &mut ty.kind {
+            Kind::Pointer(id)
+            | Kind::Typedef(id)
+            | Kind::Const(id)
+            | Kind::Volatile(id)
+            | Kind::Restrict(id)
+            | Kind::Slice { base: id, .. } => (slot == 0).then_some(id),
+            Kind::Function { returns, .. } if slot == 0 => Some(returns),
+            Kind::Function { args, .. } => args.get_mut(slot - 1),
+            Kind::Array { element, index, .. } => [element, index].into_iter().nth(slot),
+            Kind::Struct { members, .. } | Kind::Union { members, .. } => members.get_mut(slot).map(|m| &mut m.ty),
+            Kind::Unknown | Kind::Integer { .. } | Kind::Float { .. } | Kind::Enum { .. } | Kind::Forward { .. } => {
+                None
+            }
+        }
+        .ok_or_else(|| anyhow::anyhow!("CTF citation outside type"))?;
+        ensure!(id.0 != 0 && target.0 != 0, "CTF citation changes void reference");
+        *id = target;
         Ok(())
     }
 
-    pub fn append_unique(&mut self) {
-        self.classes.push(self.count);
-        self.count += 1;
+    pub fn refine(self, limits: Limits) -> Result<Partition> {
+        let incoming = incoming(self.graph, limits)?;
+        if self.count == self.classes.len() {
+            return Ok(singleton(self.count));
+        }
+        if let Some((partition, _)) = dag::partition(self.graph, &incoming, &self.classes) {
+            return Ok(partition);
+        }
+        let mut blocks = vec![Vec::new(); self.count];
+        for (node, &class) in self.classes.iter().enumerate() {
+            blocks[class].push(node);
+        }
+        Ok(refine(incoming, self.classes, blocks).0)
     }
 }
 
 /// Partition and preserve initial shapes for a later reference-only rewrite.
-pub fn partition_recording_shapes(graph: &Graph, limits: Limits) -> Result<(Partition, InitialShapes)> {
-    let (part, _, shapes) = partition_with_shapes(graph, limits, RandomState::new(), |classes, count| InitialShapes {
-        classes: classes.to_vec(),
-        count,
+pub fn partition_recording_shapes(graph: &mut Graph, limits: Limits) -> Result<(Partition, Recording<'_>)> {
+    let mut forwards = HashMap::new();
+    let mut forward_slots = 0;
+    let incoming = incoming_with(graph, limits, |ty| {
+        forward_slots += usize::from(matches!(ty.kind, Kind::Forward { .. }));
     })?;
-    Ok((part, shapes))
-}
-
-/// Refine preserved local shapes against the complete current reference graph.
-/// The caller must preserve existing shapes and account for every appended node.
-pub fn partition_from_shapes(graph: &Graph, limits: Limits, shapes: &InitialShapes) -> Result<Partition> {
-    let incoming = incoming(graph, limits)?;
-    ensure!(shapes.classes.len() == graph.types.len(), "CTF initial shape count differs from graph");
-    if shapes.count == graph.types.len() {
-        return Ok(singleton(graph.types.len()));
-    }
-    if let Some((partition, _)) = dag::partition(graph, &incoming, &shapes.classes) {
-        return Ok(partition);
-    }
-    let mut blocks = vec![Vec::new(); shapes.count];
-    for (node, &class) in shapes.classes.iter().enumerate() {
-        blocks[class].push(node);
-    }
-    Ok(refine(incoming, shapes.classes.clone(), blocks).0)
+    forwards.reserve(forward_slots);
+    let (part, _, (classes, count)) = partition_with_shapes(
+        graph,
+        incoming,
+        RandomState::new(),
+        graph.types.len() - forward_slots,
+        |node, ty| {
+            let Kind::Forward { kind } = ty.kind else { return None };
+            let id = forwards.entry((kind, ty.name.clone())).or_insert(TypeId(node as u32 + 1));
+            Some((id.0 - 1) as usize)
+        },
+        |classes, count| (classes.to_vec(), count),
+    );
+    Ok((part, Recording { graph, classes, count, forwards }))
 }
 
 fn partition_with_hasher<S: BuildHasher>(graph: &Graph, limits: Limits, hasher: S) -> Result<(Partition, usize)> {
-    partition_with_shapes(graph, limits, hasher, |_, _| ()).map(|(part, visits, _)| (part, visits))
+    let incoming = incoming(graph, limits)?;
+    let (part, visits, _) = partition_with_shapes(graph, incoming, hasher, graph.types.len(), |_, _| None, |_, _| ());
+    Ok((part, visits))
 }
 
 type Incoming = Vec<Vec<(usize, usize)>>;
 
 fn incoming(graph: &Graph, limits: Limits) -> Result<Incoming> {
+    incoming_with(graph, limits, |_| {})
+}
+
+fn incoming_with(graph: &Graph, limits: Limits, mut visit: impl FnMut(&Type)) -> Result<Incoming> {
     let n = graph.types.len();
     ensure!(n <= limits.max_types, "CTF graph exceeds type limit");
     ensure!(n <= u32::MAX as usize, "CTF graph exceeds type ID range");
     let mut incoming = vec![Vec::new(); n];
     let mut reference_count = 0usize;
     for (source, ty) in graph.types.iter().enumerate() {
+        visit(ty);
         let mut slot = 0usize;
         let mut invalid = None;
         ty.kind.for_each_ref(|id| {
@@ -122,22 +203,33 @@ fn incoming(graph: &Graph, limits: Limits) -> Result<Incoming> {
 
 fn partition_with_shapes<S: BuildHasher, T>(
     graph: &Graph,
-    limits: Limits,
+    incoming: Incoming,
     hasher: S,
+    seed_capacity: usize,
+    mut first_forward: impl FnMut(usize, &Type) -> Option<usize>,
     record: impl FnOnce(&[usize], usize) -> T,
-) -> Result<(Partition, usize, T)> {
-    let incoming = incoming(graph, limits)?;
+) -> (Partition, usize, T) {
     let n = graph.types.len();
     // Hashing only indexes candidates: HashMap also compares every complete
     // shape for equality, so even deliberate hash collisions cannot merge types.
-    let mut seeds = HashMap::with_capacity_and_hasher(n, hasher);
+    let mut seeds = HashMap::with_capacity_and_hasher(seed_capacity, hasher);
     let mut class_of = Vec::with_capacity(n);
-    for ty in &graph.types {
-        let next = seeds.len();
-        let block = *seeds.entry(ty.shape()).or_insert(next);
+    let mut forward_count = 0;
+    for (node, ty) in graph.types.iter().enumerate() {
+        let next = seeds.len() + forward_count;
+        // A recording needs forward identities later. Use its index to
+        // seed those shapes directly instead of hashing each name twice.
+        let block = match first_forward(node, ty) {
+            Some(first) if first != node => class_of[first],
+            Some(_) => {
+                forward_count += 1;
+                next
+            }
+            None => *seeds.entry(ty.shape()).or_insert(next),
+        };
         class_of.push(block);
     }
-    let count = seeds.len();
+    let count = seeds.len() + forward_count;
     drop(seeds);
     let shapes = record(&class_of, count);
     let (part, visits) = if count == n {
@@ -151,7 +243,7 @@ fn partition_with_shapes<S: BuildHasher, T>(
         }
         refine(incoming, class_of, blocks)
     };
-    Ok((part, visits, shapes))
+    (part, visits, shapes)
 }
 
 fn singleton(count: usize) -> Partition {
@@ -244,8 +336,8 @@ fn refine(incoming: Incoming, mut class_of: Vec<usize>, blocks: Vec<Vec<usize>>)
 
 #[test]
 fn recording_empty_graph_still_returns_shapes() {
-    let graph = Graph::default();
-    let (part, shapes) = partition_recording_shapes(&graph, Limits::default()).unwrap();
+    let mut graph = Graph::default();
+    let (part, shapes) = partition_recording_shapes(&mut graph, Limits::default()).unwrap();
     assert!(shapes.classes.is_empty());
     assert_eq!(shapes.count, 0);
     assert_eq!(part.classes, partition(&graph, Limits::default()).unwrap().classes);

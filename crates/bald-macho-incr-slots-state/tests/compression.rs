@@ -1,6 +1,6 @@
 #![cfg(kani)]
 
-use bald_macho_incr_slots_state::selector_refs::{SelectorRefs, valid};
+use bald_macho_incr_slots_state::selector_refs::{Runs, SelectorRefs};
 
 // Compute the three order statistics independently of sort and dedup.
 // The median survives only when it differs from both endpoints.
@@ -12,7 +12,7 @@ fn selector_runs_recover_exactly_the_sorted_unique_addresses() {
     let mid = c.clamp(a.min(b), a.max(b));
     let hi = a.max(b).max(c);
     let encoded = SelectorRefs::from_values(input.into_iter());
-    assert!(valid(encoded.encoded()));
+    assert!(Runs::parse(encoded.encoded()).is_some());
     let mut values = encoded.values();
     assert_eq!(values.next(), Some(lo));
     if lo < mid && mid < hi {

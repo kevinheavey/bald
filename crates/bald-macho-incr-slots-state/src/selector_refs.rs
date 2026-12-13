@@ -26,9 +26,8 @@ impl SelectorRefs {
         }
         Self(bytes)
     }
-    pub fn copy_from(bytes: &[u8]) -> Self {
-        assert!(bytes.len().is_multiple_of(WIDTH));
-        Self(bytes.to_vec())
+    pub fn copy_from(runs: Runs<'_>) -> Self {
+        Self(runs.encoded().to_vec())
     }
     pub fn encoded(&self) -> &[u8] {
         &self.0
@@ -40,16 +39,43 @@ impl SelectorRefs {
         self.0.is_empty()
     }
     pub fn values(&self) -> impl Iterator<Item = u64> + '_ {
-        values(&self.0)
+        values(self.0.as_chunks::<WIDTH>().0)
     }
 }
-pub fn valid(bytes: &[u8]) -> bool {
-    let (rows, tail) = bytes.as_chunks::<WIDTH>();
-    tail.is_empty()
-        && rows.iter().all(|row| {
-            let (start, count, stride) = run(row);
-            count != 0 && start.checked_add(u64::from(count - 1) * u64::from(stride)).is_some()
-        })
+/// Complete selector runs, each with a nonzero count and a representable last address.
+///
+/// ```compile_fail,E0308
+/// use bald_macho_incr_slots_state::selector_refs::Runs;
+/// let _ = Runs::values(&[0u8; 16]);
+/// ```
+#[derive(Clone, Copy, Default)]
+pub struct Runs<'a>(&'a [[u8; WIDTH]]);
+
+impl<'a> Runs<'a> {
+    pub fn parse(bytes: &'a [u8]) -> Option<Self> {
+        let (rows, tail) = bytes.as_chunks::<WIDTH>();
+        (tail.is_empty()
+            && rows.iter().all(|row| {
+                let (start, count, stride) = run(row);
+                count != 0 && start.checked_add(u64::from(count - 1) * u64::from(stride)).is_some()
+            }))
+        .then_some(Self(rows))
+    }
+    pub fn len(self) -> usize {
+        self.0.len()
+    }
+    pub fn is_empty(self) -> bool {
+        self.0.is_empty()
+    }
+    pub fn rows(self, range: std::ops::Range<usize>) -> Self {
+        Self(&self.0[range])
+    }
+    pub fn encoded(self) -> &'a [u8] {
+        self.0.as_flattened()
+    }
+    pub fn values(self) -> impl Iterator<Item = u64> + 'a {
+        values(self.0)
+    }
 }
 fn run(row: &[u8; WIDTH]) -> (u64, u32, u32) {
     (
@@ -58,8 +84,8 @@ fn run(row: &[u8; WIDTH]) -> (u64, u32, u32) {
         u32::from_le_bytes(row[12..16].try_into().unwrap()),
     )
 }
-pub fn values(bytes: &[u8]) -> impl Iterator<Item = u64> + '_ {
-    bytes.as_chunks::<WIDTH>().0.iter().flat_map(|row| {
+fn values(rows: &[[u8; WIDTH]]) -> impl Iterator<Item = u64> + '_ {
+    rows.iter().flat_map(|row| {
         let (start, count, stride) = run(row);
         (0..count).map(move |index| start + u64::from(index) * u64::from(stride))
     })
@@ -68,19 +94,19 @@ pub fn values(bytes: &[u8]) -> impl Iterator<Item = u64> + '_ {
 #[test]
 fn runs_must_be_complete_nonempty_and_bounded() {
     let encoded = SelectorRefs::from_values([1, 3, 5].into_iter());
-    assert!(valid(encoded.encoded()));
+    assert!(Runs::parse(encoded.encoded()).is_some());
     assert_eq!(encoded.values().collect::<Vec<_>>(), [1, 3, 5]);
     for len in 1..WIDTH {
-        assert!(!valid(&encoded.encoded()[..len]));
+        assert!(Runs::parse(&encoded.encoded()[..len]).is_none());
     }
     let mut malformed = encoded.encoded().to_vec();
     malformed.push(0);
-    assert!(!valid(&malformed));
+    assert!(Runs::parse(&malformed).is_none());
     malformed.pop();
     malformed[..8].copy_from_slice(&u64::MAX.to_le_bytes());
-    assert!(!valid(&malformed));
+    assert!(Runs::parse(&malformed).is_none());
     malformed[8..12].copy_from_slice(&1u32.to_le_bytes());
-    assert!(valid(&malformed));
+    assert!(Runs::parse(&malformed).is_some());
     malformed[8..12].fill(0);
-    assert!(!valid(&malformed));
+    assert!(Runs::parse(&malformed).is_none());
 }

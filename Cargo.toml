@@ -159,8 +159,8 @@ bald-coff-directives = { path = "crates/bald-coff-directives", version = "1.0.0"
 bald-coff-tail-merge = { path = "crates/bald-coff-tail-merge", version = "2.0.0" }
 bald-coff-types = { path = "crates/bald-coff-types", version = "3.1.0" }
 bald-comdat-twins = { path = "crates/bald-comdat-twins", version = "10.0.0" }
-bald-ctf-dedup = { path = "crates/bald-ctf-dedup", version = "1.0.1" }
-bald-ctf-link = { path = "crates/bald-ctf-link", version = "1.0.1" }
+bald-ctf-dedup = { path = "crates/bald-ctf-dedup", version = "2.0.0" }
+bald-ctf-link = { path = "crates/bald-ctf-link", version = "1.0.2" }
 bald-ctf-read = { path = "crates/bald-ctf-read", version = "1.0.1" }
 bald-ctf-relabel = { path = "crates/bald-ctf-relabel", version = "1.0.0" }
 bald-ctf-types = { path = "crates/bald-ctf-types", version = "1.1.0" }
@@ -743,8 +743,8 @@ bald-macho-incr-record = { path = "crates/bald-macho-incr-record", version = "1.
 bald-macho-incr-refs = { path = "crates/bald-macho-incr-refs", version = "1.0.0" }
 bald-macho-incr-sign = { path = "crates/bald-macho-incr-sign", version = "1.0.0" }
 bald-macho-incr-slots = { path = "crates/bald-macho-incr-slots", version = "1.0.0" }
-bald-macho-incr-slots-state = { path = "crates/bald-macho-incr-slots-state", version = "1.1.1" }
-bald-macho-incr-state = { path = "crates/bald-macho-incr-state", version = "3.0.1" }
+bald-macho-incr-slots-state = { path = "crates/bald-macho-incr-slots-state", version = "2.0.0" }
+bald-macho-incr-state = { path = "crates/bald-macho-incr-state", version = "4.0.0" }
 bald-macho-incr-tables = { path = "crates/bald-macho-incr-tables", version = "1.0.0" }
 bald-macho-incr-thunks = { path = "crates/bald-macho-incr-thunks", version = "1.0.0" }
 bald-macho-incremental-fits = { path = "crates/bald-macho-incremental-fits", version = "1.0.0" }
@@ -785,7 +785,7 @@ bald-macho-section-name = { path = "crates/bald-macho-section-name", version = "
 bald-macho-section-renames = { path = "crates/bald-macho-section-renames", version = "1.0.0" }
 bald-macho-sign = { path = "crates/bald-macho-sign", version = "2.0.0" }
 bald-macho-sign-reuse = { path = "crates/bald-macho-sign-reuse", version = "5.0.0" }
-bald-macho-strtab = { path = "crates/bald-macho-strtab", version = "4.0.0" }
+bald-macho-strtab = { path = "crates/bald-macho-strtab", version = "5.0.0" }
 bald-macho-symbol-plan = { path = "crates/bald-macho-symbol-plan", version = "1.0.0" }
 bald-macho-symtab-events = { path = "crates/bald-macho-symtab-events", version = "2.0.0" }
 bald-macho-tbd-cache = { path = "crates/bald-macho-tbd-cache", version = "6.0.0" }

@@ -27,30 +27,30 @@ pub fn merge_with_usage(inputs: Vec<Input>, limits: Limits) -> Result<(Container
     let usage = usage_many(inputs.iter().map(|input| &input.container), limits).context("invalid CTF linker inputs")?;
     let (mut graph, mut units, model) = flatten(inputs, limits)?;
     resolve_forwards(&mut graph, &mut units, limits)?;
-    let (mut partition, mut shapes) = if graph.types.iter().any(|ty| {
+    let (mut partition, shapes) = if graph.types.iter().any(|ty| {
         let mut nominal = false;
         ty.kind.for_each_ref(|id| {
             nominal |= id.0 != 0 && nominal_tag(&graph.types[id.0 as usize - 1]).is_some();
         });
         nominal
     }) {
-        let (part, shapes) = bald_ctf_dedup::partition_recording_shapes(&graph, limits)?;
+        let (part, shapes) = bald_ctf_dedup::partition_recording_shapes(&mut graph, limits)?;
         (part, Some(shapes))
     } else {
         (partition(&graph, limits)?, None)
     };
     let mut private;
-    if let Some(shapes) = shapes.as_mut()
-        && let Some(candidates) = nominal_forwards(&mut graph, &partition, shapes)?
+    if let Some(mut shapes) = shapes
+        && let Some(candidates) = nominal_forwards(&mut shapes, &partition)?
     {
         // Synthetic nodes charge only the output budget, not input accounting.
         let mut references = Some(0_usize);
-        for ty in &graph.types {
+        for ty in &shapes.graph().types {
             ty.kind.for_each_ref(|_| references = references.and_then(|count| count.checked_add(1)));
         }
         let references = references.context("CTF pointer alias reference count overflow")?;
-        let internal = Limits { max_types: graph.types.len(), max_references: references, ..limits };
-        partition = bald_ctf_dedup::partition_from_shapes(&graph, internal, shapes)?;
+        let internal = Limits { max_types: shapes.graph().types.len(), max_references: references, ..limits };
+        partition = shapes.refine(internal)?;
         private = private_classes(&graph, &units, &partition);
         // Re-resolve recursive tags only when nominal citations remove their ambiguity.
         if candidates.iter().any(|&node| !private[partition.class_of[node]]) {
@@ -312,25 +312,8 @@ fn nominal_tag(ty: &Type) -> Option<(Nominal, &[u8])> {
     let (kind @ (6 | 7), name) = ty.tag()? else { return None };
     Some((Nominal(kind), name))
 }
-struct NominalEdits<'a> {
-    graph: &'a mut Graph,
-    shapes: &'a mut bald_ctf_dedup::InitialShapes,
-}
-impl NominalEdits<'_> {
-    fn append(&mut self, ty: Type, source: Option<usize>) -> Result<TypeId> {
-        match source {
-            Some(index) => self.shapes.append_alias(index)?,
-            None => self.shapes.append_unique(),
-        }
-        self.graph.types.push(ty);
-        Ok(TypeId(self.graph.types.len() as u32))
-    }
-}
-fn nominal_forwards(
-    graph: &mut Graph,
-    partition: &Partition,
-    shapes: &mut bald_ctf_dedup::InitialShapes,
-) -> Result<Option<Vec<usize>>> {
+fn nominal_forwards(edits: &mut bald_ctf_dedup::Recording<'_>, partition: &Partition) -> Result<Option<Vec<usize>>> {
+    let graph = edits.graph();
     let mut terminals = vec![None; graph.types.len()];
     let mut needed = BTreeSet::new();
     let mut citers = vec![false; graph.types.len()];
@@ -371,15 +354,13 @@ fn nominal_forwards(
     }
     let mut tags = HashMap::new();
     let mut ambiguous = [BTreeSet::new(), BTreeSet::new()];
-    let mut forwards = HashMap::new();
     for (node, ty) in graph.types.iter().enumerate() {
         if let Some((kind, name)) = nominal_tag(ty)
+            && !matches!(ty.kind, Kind::Forward { .. })
             && needed.contains(&(kind, name))
         {
-            let key = (kind, name.to_vec());
-            if matches!(ty.kind, Kind::Forward { .. }) {
-                forwards.entry(key).or_insert(TypeId(node as u32 + 1));
-            } else if let Some((previous, _)) = tags.insert(key.clone(), (partition.class_of[node], node))
+            let key = (kind.0, name.to_vec());
+            if let Some((previous, _)) = tags.insert(key.clone(), (partition.class_of[node], node))
                 && previous != partition.class_of[node]
             {
                 ambiguous[usize::from(kind.0 - 6)].insert(key.1);
@@ -416,7 +397,7 @@ fn nominal_forwards(
                     .filter(|id| id.0 != 0)
                     .and_then(|id| graph.types[id.0 as usize - 1].tag())
             };
-            if !shapes.same_local_shape(node, previous)
+            if !edits.same_local_shape(node, previous)
                 || (matches!(ty.kind, Kind::Typedef(_)) && terminal(node) != terminal(previous))
             {
                 protected.insert(key);
@@ -430,8 +411,7 @@ fn nominal_forwards(
         .iter()
         .map(|ty| protected.contains(&(ty.tag().map_or(0, |(kind, _)| kind), ty.name.as_slice())))
         .collect();
-    let mut edits = NominalEdits { graph, shapes };
-    let original_count = edits.graph.types.len();
+    let original_count = edits.graph().types.len();
     let mut aliases = vec![None; original_count];
     let mut changed = false;
     for node in 0..original_count {
@@ -439,7 +419,7 @@ fn nominal_forwards(
             continue;
         }
         let mut slot = 0;
-        while let Some(target) = citation(&edits.graph.types[node].kind, slot) {
+        while let Some(target) = citation(&edits.graph().types[node].kind, slot) {
             let current_slot = slot;
             slot += 1;
             if target.0 == 0 || terminals.get(target.0 as usize - 1) == Some(&Some(TypeId(0))) {
@@ -459,7 +439,7 @@ fn nominal_forwards(
                 if let Some(id) = aliases[index] {
                     break id;
                 }
-                let ty = &edits.graph.types[index];
+                let ty = &edits.graph().types[index];
                 if let Kind::Typedef(id) | Kind::Const(id) | Kind::Volatile(id) | Kind::Restrict(id) = ty.kind {
                     path.push(index);
                     current = id;
@@ -470,71 +450,25 @@ fn nominal_forwards(
                     && let Some((kind, name)) = nominal_tag(ty)
                     && ambiguous[usize::from(kind.0 - 6)].contains(name)
                 {
-                    let key = (kind, name.to_vec());
-                    id = if let Some(&id) = forwards.get(&key) {
-                        id
-                    } else {
-                        ensure!(edits.graph.types.len() + 1 < CHILD_BIT as usize, "too many CTF pointer forwards");
-                        let forward = Type { name: key.1.clone(), root: true, kind: Kind::Forward { kind: kind.0 } };
-                        let id = edits.append(forward, None)?;
-                        forwards.insert(key, id);
-                        id
-                    };
+                    id = edits.forward(kind.0, name.to_vec())?;
                 }
                 aliases[index] = Some(id);
                 break id;
             };
             for index in path.into_iter().rev() {
-                let mut alias = edits.graph.types[index].clone();
-                let mut old = TypeId(0);
-                alias.kind.for_each_ref(|id| old = id);
-                if replacement == old {
-                    replacement = TypeId(index as u32 + 1);
-                } else {
-                    ensure!(edits.graph.types.len() + 1 < CHILD_BIT as usize, "too many CTF pointer aliases");
-                    alias.kind.map_refs(|_| replacement);
-                    replacement = edits.append(alias, Some(index))?;
-                }
+                replacement = edits.alias(index, replacement)?;
                 aliases[index] = Some(replacement);
             }
             if replacement != target {
-                let id = match &mut edits.graph.types[node].kind {
-                    Kind::Pointer(id)
-                    | Kind::Typedef(id)
-                    | Kind::Const(id)
-                    | Kind::Volatile(id)
-                    | Kind::Restrict(id) => id,
-                    Kind::Function { returns, args, .. } => {
-                        if current_slot == 0 {
-                            returns
-                        } else {
-                            &mut args[current_slot - 1]
-                        }
-                    }
-                    Kind::Array { element, index, .. } => {
-                        if current_slot == 0 {
-                            element
-                        } else {
-                            index
-                        }
-                    }
-                    Kind::Struct { members, .. } | Kind::Union { members, .. } => &mut members[current_slot].ty,
-                    Kind::Slice { base, .. } => base,
-                    Kind::Unknown
-                    | Kind::Integer { .. }
-                    | Kind::Float { .. }
-                    | Kind::Enum { .. }
-                    | Kind::Forward { .. } => unreachable!(),
-                };
-                *id = replacement;
+                edits.redirect(node, current_slot, replacement)?;
                 changed = true;
             }
         }
     }
     Ok(changed.then(|| {
-        forwards
-            .keys()
-            .filter(|(kind, name)| ambiguous[usize::from(kind.0 - 6)].contains(name))
+        edits
+            .forwards()
+            .filter(|(kind, name)| matches!(kind, 6 | 7) && ambiguous[usize::from(*kind - 6)].contains(name))
             .filter_map(|tag| tags.get(tag).map(|&(_, node)| node))
             .collect()
     }))

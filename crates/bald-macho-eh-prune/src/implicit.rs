@@ -49,6 +49,13 @@ impl Field {
     }
 }
 
+fn check_ordinals(count: usize) -> anyhow::Result<()> {
+    if count > 0x00ff_ffff {
+        anyhow::bail!("too many Mach-O sections for a 24-bit frame relocation");
+    }
+    Ok(())
+}
+
 /// Give each FDE pointer the assembler stored as a resolved pc-relative
 /// value, with no relocation, an explicit SUBTRACTOR/UNSIGNED pair.
 ///
@@ -63,21 +70,8 @@ impl Field {
 /// exactly what a section-based pair's field holds.
 ///
 /// Runs after atom splitting, so the target is named by the atom that
-/// holds it. Panics if a frame-bearing object exceeds the 24-bit section
-/// limit. For untrusted input use [`try_explicit_frame_pointers`].
-pub fn explicit_frame_pointers(par: &bald_par::Par, objects: &mut [MachoObject]) {
-    try_explicit_frame_pointers(par, objects).expect("Mach-O section ordinal overflow");
-}
-
-fn check_ordinals(count: usize) -> anyhow::Result<()> {
-    if count > 0x00ff_ffff {
-        anyhow::bail!("too many Mach-O sections for a 24-bit frame relocation");
-    }
-    Ok(())
-}
-
-/// Check the actual post-split count in the same traversal that creates
-/// pairs. Discard the partially processed objects if the operation fails.
+/// holds it. A frame-bearing object with more than 24 bits of section
+/// ordinals is rejected. Discard partially processed objects on error.
 pub fn try_explicit_frame_pointers(par: &bald_par::Par, objects: &mut [MachoObject]) -> anyhow::Result<()> {
     par.iter_mut(objects).try_for_each(|object| {
         let Some(index) = (object.sections.iter()).position(|s| s.is_section(bald_macho_types::SectionKind::EhFrame))
@@ -109,7 +103,7 @@ pub fn validate_frame_targets(object: &MachoObject) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The pairs `explicit_frame_pointers` adds to section `index`, and the
+/// The pairs `try_explicit_frame_pointers` adds to section `index`, and the
 /// first FDE (its offset and `pc_begin`) whose function lies in no section.
 fn implicit_pairs(object: &MachoObject, index: usize) -> (Vec<RelocationInfo>, Option<(usize, u64)>) {
     let section = &object.sections[index];

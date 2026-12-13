@@ -247,19 +247,18 @@ fn selectors(mini: &Mini, object: usize) -> bald_macho_incr_slots_state::selecto
 fn selector_edits<'a>(
     previous: impl Iterator<Item = Option<usize>>,
     removed: &[usize],
-    recorded: impl Fn(usize) -> &'a [u8],
+    recorded: impl Fn(usize) -> bald_macho_incr_slots_state::selector_refs::Runs<'a>,
     selectors: impl Fn(usize) -> bald_macho_incr_slots_state::selector_refs::SelectorRefs,
     mut emit: impl FnMut(u64, i64),
 ) {
-    use bald_macho_incr_slots_state::selector_refs::values;
     for (oi, old) in previous.enumerate() {
         let next = selectors(oi);
         if let Some(old) = old {
-            let bytes = recorded(old);
-            if same_selectors(next.encoded(), bytes) {
+            let runs = recorded(old);
+            if same_selectors(next.encoded(), runs.encoded()) {
                 continue;
             }
-            for stub in values(bytes) {
+            for stub in runs.values() {
                 emit(stub, -1);
             }
         }
@@ -268,7 +267,7 @@ fn selector_edits<'a>(
         }
     }
     for &old in removed {
-        for stub in values(recorded(old)) {
+        for stub in recorded(old).values() {
             emit(stub, -1);
         }
     }
@@ -515,3 +514,11 @@ pub fn replace_placed_records(snapshot: &mut Snapshot, mini: &Mini) {
 
 #[cfg(kani)]
 mod proofs;
+
+#[test]
+fn unchanged_selectors_emit_no_edits() {
+    use bald_macho_incr_slots_state::selector_refs::{Runs, SelectorRefs};
+    let previous = SelectorRefs::from_values([2, 4, 6, 9, 13].into_iter());
+    let runs = Runs::parse(previous.encoded()).unwrap();
+    selector_edits([Some(0)].into_iter(), &[], |_| runs, |_| SelectorRefs::copy_from(runs), |_, _| panic!("unchanged"));
+}

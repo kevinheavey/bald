@@ -152,12 +152,30 @@ fn prepared_pages_follow_the_directory_shift_after_growth() {
     let mut blob = layout(&[Some(&[8]), Some(&[16])]);
     let second = 32 + field(&blob, 40);
     Le::put_at(&mut blob, second + 8, 0x14000u64);
-    let directory = super::prepare(&mut blob, &image, std::iter::once(0x10000)).unwrap();
-    let mut page = super::lookup(&directory, image.base());
-    assert_eq!(page(0x10000).unwrap().1, 2);
-    assert_eq!(page(0x10008).unwrap().1, 2);
-    let (index, num) = page(0x14000).unwrap();
-    assert_eq!(index.index(), 1);
-    assert_eq!(directory[index.index()].chains(&blob, num).unwrap().next().unwrap().unwrap(), 16);
-    assert!(directory[index.index()].starts > second + 22);
+    Le::put_at(&mut blob, 20, bald_macho_chain_encoding::DYLD_CHAINED_IMPORT);
+    let mut directory = super::prepare(&mut blob, &image, std::iter::once(0x10000)).unwrap();
+    let imports_at = field(directory.blob, 8);
+    let prefix = directory.blob[28..imports_at].to_vec();
+    let (index, num) = {
+        let (segments, imports) = directory.parts();
+        let mut page = super::lookup(segments, image.base());
+        assert_eq!(page(0x10000).unwrap().1, 2);
+        let request = bald_macho_incr_chain_imports::Request {
+            name: b"new_import",
+            ordinal: 1,
+            weak: false,
+            record_addend: i64::MAX,
+        };
+        assert_eq!(imports.extend(&[request]).unwrap(), [0]);
+        assert_eq!(page(0x10008).unwrap().1, 2);
+        let (index, num) = page(0x14000).unwrap();
+        assert_eq!(index.index(), 1);
+        (index, num)
+    };
+    assert_eq!(directory.blob[28..imports_at], prefix);
+    assert_eq!(field(directory.blob, 12), imports_at + 16);
+    assert!(directory.segment(index).starts > second + 22);
+    assert_eq!(directory.chains(index, num).unwrap().next().unwrap().unwrap(), 16);
+    directory.set_start(index, num, 24);
+    assert_eq!(directory.chains(index, num).unwrap().next().unwrap().unwrap(), 24);
 }

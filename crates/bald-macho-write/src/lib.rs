@@ -16,7 +16,7 @@ use bald_macho_types::{
 mod records;
 use bald_macho_symtab_events::{Event, Name};
 
-use bald_macho_strtab::{InternedNames, Pending, commit_pending, intern, intern_deferred, intern_hashed};
+use bald_macho_strtab::{Pending, StringTable};
 
 pub struct BuiltSymtab {
     pub nlists: Vec<Nlist64>,
@@ -28,7 +28,7 @@ pub struct BuiltSymtab {
 
 pub fn build_symtab(par: &Par, input: &SymtabInputs<'_>) -> Result<BuiltSymtab> {
     let input = &View::new(input);
-    let mut builder = SymtabBuilder::new();
+    let builder = SymtabBuilder::new();
     let header_name = input.header_symbol;
     let text_section = input
         .out_secs
@@ -65,7 +65,7 @@ pub fn build_symtab(par: &Par, input: &SymtabInputs<'_>) -> Result<BuiltSymtab> 
     // one worker by its build's job slots, whose gated workers would wait
     // for the gate's stall check (50 ms) before gathering.
     let (debug_map, later) = if !input.debug_map {
-        (Ok(()), gather_later(par))
+        (Ok(builder), gather_later(par))
     } else if rayon::current_num_threads() < 2 || bald_execution::parallelism() < 2 {
         let common_owners = input.common_syms.iter().map(|s| (s.name, s.object)).collect();
         let events =
@@ -110,10 +110,10 @@ pub fn build_symtab(par: &Par, input: &SymtabInputs<'_>) -> Result<BuiltSymtab> 
         });
         (placed, later.into_inner().context("Mach-O symbol gathering did not finish")?)
     };
-    debug_map?;
+    let mut builder = debug_map?;
     let (local_events, defined_events) = later?;
     if let Some(events) = local_events {
-        builder.emit(par, input.names, events)?;
+        builder = builder.emit(par, input.names, events)?;
     }
     // Selector stubs are linker-defined private symbols, independent of the
     // undefined selector names in the input objects.
@@ -130,7 +130,7 @@ pub fn build_symtab(par: &Par, input: &SymtabInputs<'_>) -> Result<BuiltSymtab> 
         let number = output_section_number(input, OutputSectionId::from_usize_unchecked(section))?;
         for (&name, &address) in objc {
             builder.nlists.push(Nlist64 {
-                n_strx: intern(&mut builder.strtab, &mut builder.interned, &input.names[name])?,
+                n_strx: builder.strtab.intern(&input.names[name])?,
                 n_type: N_SECT,
                 n_sect: number,
                 n_desc: 0,
@@ -145,7 +145,7 @@ pub fn build_symtab(par: &Par, input: &SymtabInputs<'_>) -> Result<BuiltSymtab> 
     let mut nlocal =
         u32::try_from(builder.nlists.len()).map_err(|e| int_context(e, "too many local Mach-O symbols"))?;
 
-    builder.emit(par, input.names, defined_events)?;
+    builder = builder.emit(par, input.names, defined_events)?;
     builder.write_common_symbols::<false>(input)?;
     if !header_is_local {
         builder.write_header_symbol::<true>(header_name, text_section, input.base)?;
@@ -162,32 +162,31 @@ pub fn build_symtab(par: &Par, input: &SymtabInputs<'_>) -> Result<BuiltSymtab> 
         input.names,
     )?;
 
-    Ok(BuiltSymtab { nlists: builder.nlists, strtab: builder.strtab, import_index, nlocal, ndef })
+    Ok(BuiltSymtab { nlists: builder.nlists, strtab: builder.strtab.into_bytes(), import_index, nlocal, ndef })
 }
 
-struct SymtabBuilder<'data> {
+struct SymtabBuilder<'data, Table = StringTable> {
     nlists: Vec<Nlist64>,
-    strtab: Vec<u8>,
-    interned: InternedNames,
+    strtab: Table,
     /// String-table offset of each name already interned, by `NameId`; zero
     /// until then (a nonempty name never lands at offset zero).
     named: Vec<u32>,
     defined_at: FxHashMap<&'data [u8], Nlist64>,
 }
 
+impl<'data, Table> SymtabBuilder<'data, Table> {
+    fn map_table<T>(self, f: impl FnOnce(Table) -> T) -> SymtabBuilder<'data, T> {
+        SymtabBuilder { strtab: f(self.strtab), nlists: self.nlists, named: self.named, defined_at: self.defined_at }
+    }
+}
+
 impl<'data> SymtabBuilder<'data> {
     fn new() -> Self {
-        Self {
-            nlists: Vec::new(),
-            strtab: vec![0],
-            interned: InternedNames::default(),
-            named: Vec::new(),
-            defined_at: FxHashMap::default(),
-        }
+        Self { nlists: Vec::new(), strtab: StringTable::default(), named: Vec::new(), defined_at: FxHashMap::default() }
     }
 
     fn push_ast(&mut self, path: &[u8]) -> Result<()> {
-        let n_strx = intern(&mut self.strtab, &mut self.interned, path)?;
+        let n_strx = self.strtab.intern(path)?;
         self.nlists.push(Nlist64 { n_strx, n_type: bald_macho_types::N_AST, n_sect: 0, n_desc: 0, n_value: 0 });
         Ok(())
     }
@@ -204,7 +203,7 @@ impl<'data> SymtabBuilder<'data> {
         if bytes.is_empty() {
             return Ok(0);
         }
-        let offset = intern_hashed(&mut self.strtab, &mut self.interned, bytes, names.hash(name))?;
+        let offset = self.strtab.intern_hashed(bytes, names.hash(name))?;
         if self.named.len() <= name.index() {
             self.named.resize(names.len().max(name.index() + 1), 0);
         }
@@ -212,7 +211,7 @@ impl<'data> SymtabBuilder<'data> {
         Ok(offset)
     }
 
-    fn write_debug_map(&mut self, par: &Par, input: &View<'_, 'data>, events: Vec<Vec<Event<'data>>>) -> Result<()> {
+    fn write_debug_map(mut self, par: &Par, input: &View<'_, 'data>, events: Vec<Vec<Event<'data>>>) -> Result<Self> {
         for path in input.ast_paths {
             self.push_ast(path.as_bytes())?;
         }
@@ -223,26 +222,26 @@ impl<'data> SymtabBuilder<'data> {
     /// every earlier object's are gathered; `gathered` signals each one.
     /// Gives, besides its own errors, the index of the first object whose
     /// events are missing or failed to gather.
-    fn write_debug_map_streamed<'s>(
-        &mut self,
+    fn write_debug_map_streamed(
+        mut self,
         par: &Par,
         input: &View<'_, 'data>,
-        slots: &'s [Once<Result<Vec<Event<'data>>>>],
+        slots: &[Once<Result<Vec<Event<'data>>>>],
         gathered: &std::sync::mpsc::Receiver<()>,
-    ) -> Result<std::result::Result<(), usize>> {
+    ) -> Result<std::result::Result<Self, usize>> {
         for path in input.ast_paths {
             self.push_ast(path.as_bytes())?;
         }
         let names = input.names;
         // Each input symbol yields about one debug-map entry.
         self.reserve(names, input.objects.iter().map(|object| object.symbols.len()).sum());
-        let mut pending = Pending::new(self.strtab.len());
+        let mut pending = self.map_table(StringTable::defer);
         let mut next = 0;
         while next < slots.len() {
             match slots[next].get() {
                 Some(Ok(events)) => {
                     for event in events {
-                        self.emit_event(names, event, &mut pending)?;
+                        pending.emit_event(names, event)?;
                     }
                     next += 1;
                 }
@@ -253,8 +252,7 @@ impl<'data> SymtabBuilder<'data> {
                 None => {}
             }
         }
-        commit_pending(par, &mut self.strtab, pending);
-        Ok(Ok(()))
+        Ok(Ok(pending.map_table(|batch| batch.commit(par))))
     }
 
     /// Room for `count` more symbols and every name of `names`. The
@@ -266,9 +264,7 @@ impl<'data> SymtabBuilder<'data> {
         // Every distinct name, NUL-terminated, bounds the symbol names the
         // table can hold; the slack covers debug-map paths. Reserve once.
         let bound = names.name_bytes() + names.len() + (1 << 20);
-        if self.strtab.capacity() < bound {
-            self.strtab.reserve(bound - self.strtab.len());
-        }
+        self.strtab.reserve_bytes(bound);
         if self.named.len() < names.len() {
             self.named.resize(names.len(), 0);
         }
@@ -276,75 +272,13 @@ impl<'data> SymtabBuilder<'data> {
 
     /// Intern and append each object's events in object order. Names are
     /// placed in order but copied into the table afterwards, in parallel.
-    fn emit(&mut self, par: &Par, names: &NameTable, events: Vec<Vec<Event<'data>>>) -> Result<()> {
+    fn emit(mut self, par: &Par, names: &NameTable, events: Vec<Vec<Event<'data>>>) -> Result<Self> {
         self.reserve(names, events.iter().map(Vec::len).sum());
-        let mut pending = Pending::new(self.strtab.len());
+        let mut pending = self.map_table(StringTable::defer);
         for event in events.iter().flatten() {
-            self.emit_event(names, event, &mut pending)?;
+            pending.emit_event(names, event)?;
         }
-        commit_pending(par, &mut self.strtab, pending);
-        Ok(())
-    }
-
-    #[inline]
-    fn emit_event<'s>(
-        &mut self,
-        names: &'s NameTable<'s>,
-        event: &'s Event<'data>,
-        pending: &mut Pending<'s>,
-    ) -> Result<()> {
-        match event {
-            Event::Symbol { name, n_type, n_sect, n_desc, n_value } => {
-                let n_strx = self.intern_pending(names, name, pending)?;
-                self.nlists.push(Nlist64 {
-                    n_strx,
-                    n_type: *n_type,
-                    n_sect: *n_sect,
-                    n_desc: *n_desc,
-                    n_value: *n_value,
-                });
-            }
-            Event::Intern(name) => {
-                self.intern_pending(names, name, pending)?;
-            }
-            Event::Defined(name, definition) => {
-                self.defined_at.insert(name, *definition);
-            }
-        }
-        Ok(())
-    }
-
-    fn intern_pending<'s>(
-        &mut self,
-        names: &'s NameTable<'s>,
-        name: &'s Name<'_>,
-        pending: &mut Pending<'s>,
-    ) -> Result<u32> {
-        let (bytes, hash) = match name {
-            Name::Bytes(bytes) => (*bytes, bald_name_table::hash_bytes(bytes)),
-            Name::Owned(text) => (text.as_slice(), bald_name_table::hash_bytes(text)),
-            Name::Named(id) => {
-                let offset = self.named[id.index()];
-                if offset != 0 {
-                    return Ok(offset);
-                }
-                let bytes = names.get(*id);
-                if bytes.is_empty() {
-                    return Ok(0);
-                }
-                // The name table holds each name once, so no later name can
-                // repeat this one: it is looked up, against earlier paths,
-                // but not recorded.
-                let offset =
-                    intern_deferred::<false>(&self.strtab, &mut self.interned, pending, bytes, names.hash(*id))?;
-                self.named[id.index()] = offset;
-                return Ok(offset);
-            }
-        };
-        if bytes.is_empty() {
-            return Ok(0);
-        }
-        intern_deferred::<true>(&self.strtab, &mut self.interned, pending, bytes, hash)
+        Ok(pending.map_table(|batch| batch.commit(par)))
     }
 
     fn write_common_symbols<const LOCAL: bool>(&mut self, input: &View<'_, 'data>) -> Result<()> {
@@ -372,7 +306,7 @@ impl<'data> SymtabBuilder<'data> {
 
     fn write_header_symbol<const EXTERNAL: bool>(&mut self, name: &[u8], section: u8, address: u64) -> Result<()> {
         self.nlists.push(Nlist64 {
-            n_strx: intern(&mut self.strtab, &mut self.interned, name)?,
+            n_strx: self.strtab.intern(name)?,
             n_type: (if section == 0 { N_ABS } else { N_SECT }) | if EXTERNAL { N_EXT } else { 0 },
             n_sect: section,
             n_desc: REFERENCED_DYNAMICALLY,
@@ -390,7 +324,7 @@ impl<'data> SymtabBuilder<'data> {
         );
         let mut locals = Vec::new();
         for (name, mut symbol) in aliases {
-            symbol.n_strx = intern(&mut self.strtab, &mut self.interned, name)?;
+            symbol.n_strx = self.strtab.intern(name)?;
             if symbol.n_type & N_EXT == 0 {
                 locals.push(symbol);
             } else {
@@ -415,17 +349,7 @@ impl<'data> SymtabBuilder<'data> {
         let mut import_index = FxHashMap::default();
         for &name in imports {
             let bytes = &names[name];
-            let n_strx =
-                u32::try_from(self.strtab.len()).map_err(|e| int_context(e, "Mach-O string table exceeds 4 GiB"))?;
-            let new_size = self
-                .strtab
-                .len()
-                .checked_add(bytes.len())
-                .and_then(|size| size.checked_add(1))
-                .context("Mach-O string-table size overflows usize")?;
-            u32::try_from(new_size).map_err(|e| int_context(e, "Mach-O string table exceeds 4 GiB"))?;
-            self.strtab.extend_from_slice(bytes);
-            self.strtab.push(0);
+            let n_strx = self.strtab.append(bytes)?;
             let ordinal = match import_ordinals.get(&name).copied().unwrap_or(DylibOrdinal::SELF).raw() {
                 // n_desc holds an 8-bit ordinal and 0xfe/0xff are special, so
                 // a dylib past MAX_LIBRARY_ORDINAL (0xfd) is named as
@@ -451,6 +375,58 @@ impl<'data> SymtabBuilder<'data> {
             });
         }
         Ok(import_index)
+    }
+}
+
+impl<'data, 's> SymtabBuilder<'data, Pending<'s>> {
+    #[inline]
+    fn emit_event(&mut self, names: &'s NameTable<'s>, event: &'s Event<'data>) -> Result<()> {
+        match event {
+            Event::Symbol { name, n_type, n_sect, n_desc, n_value } => {
+                let n_strx = self.intern_pending(names, name)?;
+                self.nlists.push(Nlist64 {
+                    n_strx,
+                    n_type: *n_type,
+                    n_sect: *n_sect,
+                    n_desc: *n_desc,
+                    n_value: *n_value,
+                });
+            }
+            Event::Intern(name) => {
+                self.intern_pending(names, name)?;
+            }
+            Event::Defined(name, definition) => {
+                self.defined_at.insert(name, *definition);
+            }
+        }
+        Ok(())
+    }
+
+    fn intern_pending(&mut self, names: &'s NameTable<'s>, name: &'s Name<'_>) -> Result<u32> {
+        let (bytes, hash) = match name {
+            Name::Bytes(bytes) => (*bytes, bald_name_table::hash_bytes(bytes)),
+            Name::Owned(text) => (text.as_slice(), bald_name_table::hash_bytes(text)),
+            Name::Named(id) => {
+                let offset = self.named[id.index()];
+                if offset != 0 {
+                    return Ok(offset);
+                }
+                let bytes = names.get(*id);
+                if bytes.is_empty() {
+                    return Ok(0);
+                }
+                // The name table holds each name once, so no later name can
+                // repeat this one: it is looked up, against earlier paths,
+                // but not recorded.
+                let offset = self.strtab.intern::<false>(bytes, names.hash(*id))?;
+                self.named[id.index()] = offset;
+                return Ok(offset);
+            }
+        };
+        if bytes.is_empty() {
+            return Ok(0);
+        }
+        self.strtab.intern::<true>(bytes, hash)
     }
 }
 
@@ -549,6 +525,6 @@ mod tests {
         let empty_cached = builder.intern_named(&names, empty).unwrap();
         let offsets = [builder.nlists[0].n_strx, first_cached, second_cached, builder.nlists[1].n_strx, empty_cached];
         assert_eq!(offsets, [1, 1, 8, 8, 0]);
-        assert_eq!(builder.strtab, b"\0_first\0_second\0");
+        assert_eq!(builder.strtab.into_bytes(), b"\0_first\0_second\0");
     }
 }

@@ -3,7 +3,6 @@
 // old ones go, and their new ones join the page's chain.
 
 use crate::relocate::Fixup;
-use bald_binary_read::endian::{ByteOrder, Le};
 use bald_macho_chain_encoding::{
     DYLD_CHAINED_PTR_START_NONE, ImportRecordId, PreparedFixupKind, Stride, inline_bind_addend_fits, join_link, pack,
     pack_arm64e, split_link,
@@ -12,21 +11,6 @@ use bald_macho_incr_image::image::OutputImage;
 use bald_macho_incr_image::overlay::Overlay;
 use rustc_hash::FxHashMap;
 use std::collections::BTreeMap;
-
-// Prepared offsets belong to this blob. Extending the imports suffix
-// cannot move the preceding page directories.
-struct Directory<'a> {
-    segments: Vec<bald_macho_incr_chain_pages::SegmentStarts>,
-    blob: &'a mut Vec<u8>,
-}
-impl Directory<'_> {
-    fn chains(&self, index: usize, page: u64) -> Result<bald_macho_incr_chain_pages::PageChains<'_>, String> {
-        self.segments[index].chains(self.blob, page)
-    }
-    fn set_start(&mut self, index: usize, page: u64, start: u16) {
-        Le::put_at::<u16>(self.blob, self.segments[index].starts + page as usize * 2, start);
-    }
-}
 
 /// Rewrite `blob`'s page starts and `overlay`'s pages so that every pointer
 /// in `freed` (address ranges the changed objects held) leaves its page's
@@ -41,10 +25,9 @@ pub fn rechain(
 ) -> Result<(), String> {
     bald_macho_incr_chain_imports::set_strengths(blob, strengths)?;
     let base = image.base();
-    let segments = bald_macho_incr_chain_pages::prepare(blob, image, fixups.iter().map(|(at, _)| *at))?;
-    let mut directory = Directory { segments, blob };
+    let mut directory = bald_macho_incr_chain_pages::prepare(blob, image, fixups.iter().map(|(at, _)| *at))?;
     let pages = {
-        let segments = &directory.segments;
+        let (segments, imports) = directory.parts();
         let mut page_of = bald_macho_incr_chain_pages::lookup(segments, base);
         // One request per semantic import record, not one per pointer site.
         // A dense pointer array can contain millions of identical bindings.
@@ -74,7 +57,7 @@ pub fn rechain(
                 binding_requests.push(index);
             }
         }
-        let bindings = bald_macho_incr_chain_imports::extend(directory.blob, &requests)?;
+        let bindings = imports.extend(&requests)?;
         let mut binding_requests = binding_requests.into_iter();
         let mut pages: BTreeMap<(bald_macho_incr_chain_pages::StartsIndex, u64), Vec<(u64, u64)>> = BTreeMap::new();
         for &(start, end) in freed {
@@ -126,7 +109,7 @@ pub fn rechain(
     let freed = bald_macho_incr_image::ranges::Ranges::new(freed);
     let freed_contains = |address: u64| freed.contains(address);
     for ((segment_index, page), added) in pages {
-        let segment = &directory.segments[segment_index.index()];
+        let segment = directory.segment(segment_index);
         let stride = if segment.arm64e { 8 } else { 4 };
 
         let page_address = base + segment.offset + page * segment.page_size;
@@ -141,7 +124,7 @@ pub fn rechain(
         // The chain is walked as the file holds it: a new atom in a freed
         // slot may already have overwritten a link.
         let mut entries: BTreeMap<u64, u64> = BTreeMap::new();
-        for start in directory.chains(segment_index.index(), page)? {
+        for start in directory.chains(segment_index, page)? {
             let mut offset = u64::from(start?);
             if offset >= segment.page_size {
                 return Err("chain start lies outside its page".into());
@@ -172,7 +155,7 @@ pub fn rechain(
             |offset| entries[&offset],
             |offset, value| overlay.write(file + offset, &value.to_le_bytes()),
         )?;
-        directory.set_start(segment_index.index(), page, start);
+        directory.set_start(segment_index, page, start);
     }
     Ok(())
 }
