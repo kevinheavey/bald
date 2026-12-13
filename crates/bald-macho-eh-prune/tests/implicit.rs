@@ -15,6 +15,7 @@ fn section(name: &str, addr: u64, bytes: Vec<u8>) -> MachoSection {
         flags: 0,
         input_section: InputSectionId::from_u32(0),
         relocs: Vec::new(),
+        reloc_values: Vec::new(),
         rewritten: Some(bytes),
     }
 }

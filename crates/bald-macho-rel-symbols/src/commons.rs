@@ -45,6 +45,7 @@ pub fn allocate(objects: &mut [MachoObject], demangle: bool, max_default_align: 
                     alignment_offset: 0,
                     input_section: InputSectionId::from_usize_unchecked(index),
                     relocs: Vec::new(),
+                    reloc_values: Vec::new(),
                     rewritten: None,
                 });
                 sections.insert(id.object(), index);

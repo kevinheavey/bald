@@ -42,6 +42,11 @@ pub struct MachoSection {
     /// Atoms from one original section share an output segment and section name.
     pub input_section: InputSectionId,
     pub relocs: Vec<RelocationInfo>,
+    /// Parallel to `relocs`: the second word of a scattered 32-bit ARM
+    /// relocation (the target or subtrahend in-object address, per entry
+    /// kind), or the subtrahend address a non-scattered PAIR carried in its
+    /// own `r_address`. Zero for ordinary entries; empty means all zero.
+    pub reloc_values: Vec<i32>,
     /// Bytes that REPLACE the object's own, when the linker has rewritten the
     /// section. `__eh_frame` pruning is the only user: dropping the FDEs of
     /// stripped functions changes the contents, not just which of them are
@@ -50,7 +55,13 @@ pub struct MachoSection {
 }
 
 #[cfg(target_pointer_width = "64")]
-const _: [(); 120] = [(); std::mem::size_of::<MachoSection>()];
+const _: [(); 144] = [(); std::mem::size_of::<MachoSection>()];
+
+/// 32-bit ARM pair-lead relocation types: SECTDIFF, LOCAL_SECTDIFF, HALF
+/// and HALF_SECTDIFF each pair with the PAIR entry that follows them.
+const fn is_arm_pair_lead(rtype: u8) -> bool {
+    matches!(rtype, 2 | 3 | 8 | 9) // SECTDIFF, LOCAL_SECTDIFF, HALF, HALF_SECTDIFF
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct MachoLoh {
@@ -58,6 +69,12 @@ pub struct MachoLoh {
     pub args: [u64; 3],
 }
 impl MachoSection {
+    /// The scattered second word for `relocs[index]`, or zero.
+    #[inline]
+    pub fn reloc_value(&self, index: usize) -> i32 {
+        self.reloc_values.get(index).copied().unwrap_or(0)
+    }
+
     /// Whether the section is in `segment`, by its segment name.
     #[inline]
     pub fn in_segment(&self, segment: bald_macho_types::Segment) -> bool {
@@ -264,8 +281,11 @@ impl<'link> MachoObject<'link> {
         const HEADER: &[u8] = b"\xcf\xfa\xed\xfe\x0c\0\0\x01\0\0\0\0\x01\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0";
         let mut object = parse_bytes("<linker>".into(), HEADER).expect("valid empty Mach-O object");
         object.cputype = cputype;
-        object.cpusubtype =
-            if cputype == bald_macho_types::CPU_TYPE_X86_64 { bald_macho_types::CPU_SUBTYPE_X86_64_ALL } else { 0 };
+        object.cpusubtype = match cputype {
+            bald_macho_types::CPU_TYPE_X86_64 => bald_macho_types::CPU_SUBTYPE_X86_64_ALL,
+            bald_macho_types::CPU_TYPE_ARM => bald_macho_types::CPU_SUBTYPE_ARM_V7,
+            _ => 0,
+        };
         object.sections.push(MachoSection {
             segname: SectionName::literal("__TEXT"),
             sectname: SectionName::literal("__text"),
@@ -275,8 +295,9 @@ impl<'link> MachoObject<'link> {
             align_pow2: 0,
             flags: S_ATTR_PURE_INSTRUCTIONS,
             alignment_offset: 0,
-            input_section: InputSectionId::from_u32(0),
+            input_section: InputSectionId::from_u32(1),
             relocs: Vec::new(),
+            reloc_values: Vec::new(),
             rewritten: None,
         });
         object
@@ -413,11 +434,15 @@ pub fn parse_bytes(name: String, data: &[u8]) -> bald_error_core::Result<MachoOb
 }
 
 fn parse_bytes_impl(name: String, data: &[u8]) -> Result<MachoObject<'_>> {
-    if !is_macho(data) || data.len() < 32 {
-        bail!("{name}: not a 64-bit Mach-O object");
+    if !is_macho(data) || data.len() < 28 {
+        bail!("{name}: not a Mach-O object");
     }
-    // Unaligned: a universal file's slice may start at any offset.
-    let hdr: MachHeader64 = bytemuck::pod_read_unaligned(&data[..32]);
+    // Unaligned: a universal file's slice may start at any offset. A 32-bit
+    // header is 28 bytes; pad it so the shared 64-bit layout reads.
+    let mut padded = [0u8; 32];
+    padded[..data.len().min(32)].copy_from_slice(&data[..data.len().min(32)]);
+    let hdr: MachHeader64 = bytemuck::pod_read_unaligned(&padded);
+    let is32 = hdr.magic == MH_MAGIC;
     if hdr.filetype != MH_OBJECT {
         bail!("{name}: not a Mach-O relocatable object (filetype {})", hdr.filetype);
     }
@@ -432,6 +457,10 @@ fn parse_bytes_impl(name: String, data: &[u8]) -> Result<MachoObject<'_>> {
     let mut has_symtab = false;
     let mut platform = 0;
     let mut minimum_os = 0;
+    // Per-section `reserved1`: the indirect-symbol table index for the
+    // pointer sections a 32-bit object binds through `__nl_symbol_ptr`.
+    let mut sect_reserved1: Vec<u32> = Vec::new();
+    let mut indirect_table: Option<(u32, u32)> = None;
 
     let commands = command_iter(data, &hdr)?;
     for (off, lc, command) in commands {
@@ -458,18 +487,106 @@ fn parse_bytes_impl(name: String, data: &[u8]) -> Result<MachoObject<'_>> {
                     _ => unreachable!(),
                 };
             }
-            LC_SEGMENT_64 => {
-                let seg: SegmentCommand64 = read_at(command, 0, "LC_SEGMENT_64")?;
-                array_bounds::<80>(command, 72, seg.nsects as usize, "section headers")?;
-                let mut so = off + 72;
-                for _ in 0..seg.nsects {
-                    let sc: Section64 = read_at(command, so - off, "Mach-O section header")?;
+            LC_SEGMENT_64 | LC_SEGMENT if (lc.cmd == LC_SEGMENT_64) != is32 => {
+                // One section list per object in practice; 32-bit segment
+                // and section records are the u32 forms of the 64-bit ones.
+                struct RawSection {
+                    segname: [u8; 16],
+                    sectname: [u8; 16],
+                    addr: u64,
+                    size: u64,
+                    offset: u32,
+                    align: u32,
+                    reloff: u32,
+                    nreloc: u32,
+                    flags: u32,
+                    reserved1: u32,
+                }
+                let (seg_hdr, stride, nsects) = if is32 {
+                    let seg: SegmentCommand = read_at(command, 0, "LC_SEGMENT")?;
+                    (56usize, 68usize, seg.nsects as usize)
+                } else {
+                    let seg: SegmentCommand64 = read_at(command, 0, "LC_SEGMENT_64")?;
+                    (72usize, 80usize, seg.nsects as usize)
+                };
+                let Some(sect_bytes) = nsects.checked_mul(stride) else {
+                    bail!("{name}: section headers overflow");
+                };
+                array_bounds::<1>(command, seg_hdr, sect_bytes, "section headers")?;
+                let mut so = off + seg_hdr;
+                for _ in 0..nsects {
+                    let sc: RawSection = if is32 {
+                        let s: Section = read_at(command, so - off, "Mach-O section header")?;
+                        RawSection {
+                            segname: s.segname,
+                            sectname: s.sectname,
+                            addr: u64::from(s.addr),
+                            size: u64::from(s.size),
+                            offset: s.offset,
+                            align: s.align,
+                            reloff: s.reloff,
+                            nreloc: s.nreloc,
+                            flags: s.flags,
+                            reserved1: s.reserved1,
+                        }
+                    } else {
+                        let s: Section64 = read_at(command, so - off, "Mach-O section header")?;
+                        RawSection {
+                            segname: s.segname,
+                            sectname: s.sectname,
+                            addr: s.addr,
+                            size: s.size,
+                            offset: s.offset,
+                            align: s.align,
+                            reloff: s.reloff,
+                            nreloc: s.nreloc,
+                            flags: s.flags,
+                            reserved1: s.reserved1,
+                        }
+                    };
                     let nreloc = sc.nreloc as usize;
                     let ro = sc.reloff as usize;
                     array_bounds::<8>(data, ro, nreloc, "relocations")?;
                     let mut relocs = Vec::with_capacity(nreloc);
                     for k in 0..nreloc {
                         relocs.push(read_at::<RelocationInfo>(data, ro + k * 8, "relocation")?);
+                    }
+                    // 32-bit ARM scattered words pack type/length/pcrel and a
+                    // 24-bit address in the first word and the pair value in
+                    // the second; normalize them into ordinary entries and
+                    // park the second word in `reloc_values`. A PAIR then
+                    // takes its lead's site as its own address (its filed
+                    // address is either garbage or the subtrahend, which the
+                    // non-scattered form keeps in `reloc_values` instead).
+                    let mut reloc_values: Vec<i32> = Vec::new();
+                    if is32 && !relocs.is_empty() {
+                        let mut scattered = vec![false; relocs.len()];
+                        reloc_values = vec![0; relocs.len()];
+                        for (index, r) in relocs.iter_mut().enumerate() {
+                            if r.r_address < 0 {
+                                let word1 = r.r_address as u32;
+                                let rtype = ((word1 >> 24) & 0xf) as u8;
+                                if rtype >= 10 || matches!(rtype, 4..=7) {
+                                    bail!("{name}: unsupported scattered relocation type {rtype} at index {index}");
+                                }
+                                reloc_values[index] = r.r_info as i32;
+                                scattered[index] = true;
+                                r.r_info = (u32::from(rtype) << 28)
+                                    | (((word1 >> 28) & 0x3) << 25)
+                                    | (((word1 >> 30) & 0x1) << 24);
+                                r.r_address = (word1 & 0x00ff_ffff) as i32;
+                            }
+                        }
+                        for index in 1..relocs.len() {
+                            if relocs[index].r_type() == ARM_RELOC_PAIR
+                                && is_arm_pair_lead(relocs[index - 1].r_type())
+                            {
+                                if !scattered[index] {
+                                    reloc_values[index] = relocs[index].r_address;
+                                }
+                                relocs[index].r_address = relocs[index - 1].r_address;
+                            }
+                        }
                     }
                     // A non-zerofill section's bytes must lie within the file so
                     // section_bytes() can slice them without a bounds check.
@@ -492,6 +609,7 @@ fn parse_bytes_impl(name: String, data: &[u8]) -> Result<MachoObject<'_>> {
                     if sc.align >= 32 {
                         bail!("{name}: alignment {} of section {segname},{sectname} is too large", sc.align);
                     }
+                    sect_reserved1.push(sc.reserved1);
                     sections.push(MachoSection {
                         segname,
                         sectname,
@@ -512,9 +630,10 @@ fn parse_bytes_impl(name: String, data: &[u8]) -> Result<MachoObject<'_>> {
                             u32::try_from(sections.len()).map_err(|e| int_context(e, "too many Mach-O sections"))?,
                         ),
                         relocs,
+                        reloc_values,
                         rewritten: None,
                     });
-                    so += 80;
+                    so += stride;
                 }
             }
             LC_LINKER_OPTION => {
@@ -612,14 +731,26 @@ fn parse_bytes_impl(name: String, data: &[u8]) -> Result<MachoObject<'_>> {
                 array_bounds::<8>(data, start, size / 8, "data-in-code entries")?;
                 data_in_code = (start as u32, (size / 8) as u32);
             }
+            LC_DYSYMTAB => {
+                let ds: DysymtabCommand = read_at(command, 0, "LC_DYSYMTAB")?;
+                indirect_table = Some((ds.indirectsymoff, ds.nindirectsyms));
+            }
             LC_SYMTAB => {
                 let st: SymtabCommand = read_at(command, 0, "LC_SYMTAB")?;
                 let nsyms = st.nsyms as usize;
                 let sy = st.symoff as usize;
-                array_bounds::<16>(data, sy, nsyms, "symbol table")?;
-                symbols.reserve(nsyms);
-                for k in 0..nsyms {
-                    symbols.push(read_at::<Nlist64>(data, sy + k * 16, "symbol")?);
+                if is32 {
+                    array_bounds::<12>(data, sy, nsyms, "symbol table")?;
+                    symbols.reserve(nsyms);
+                    for k in 0..nsyms {
+                        symbols.push(Nlist64::from(&read_at::<Nlist>(data, sy + k * 12, "symbol")?));
+                    }
+                } else {
+                    array_bounds::<16>(data, sy, nsyms, "symbol table")?;
+                    symbols.reserve(nsyms);
+                    for k in 0..nsyms {
+                        symbols.push(read_at::<Nlist64>(data, sy + k * 16, "symbol")?);
+                    }
                 }
                 strtab_off = st.stroff as usize;
                 strtab_len = st.strsize as usize;
@@ -628,6 +759,59 @@ fn parse_bytes_impl(name: String, data: &[u8]) -> Result<MachoObject<'_>> {
                 has_symtab = true;
             }
             _ => {}
+        }
+    }
+
+    // A 32-bit object's `__nl_symbol_ptr` slots are bound through the
+    // LC_DYSYMTAB indirect table (section `reserved1` is the first slot's
+    // index), with no relocation of their own. Synthesize the VANILLA
+    // relocs the rest of the pipeline expects, skipping slots an explicit
+    // relocation already covers.
+    if is32 {
+        let needs_indirect = sections
+            .iter()
+            .any(|sec| sec.size != 0 && matches!(sec.flags & SECTION_TYPE, S_NON_LAZY_SYMBOL_POINTERS | S_LITERAL_POINTERS));
+        let indirect: Vec<u32> = match indirect_table {
+            Some((off, count)) => {
+                array_bounds::<4>(data, off as usize, count as usize, "indirect symbols")?;
+                (0..count as usize)
+                    .map(|k| read_at::<u32>(data, off as usize + k * 4, "indirect symbol"))
+                    .collect::<Result<_>>()?
+            }
+            None if needs_indirect => {
+                bail!("{name}: pointer section without LC_DYSYMTAB indirect symbols");
+            }
+            None => Vec::new(),
+        };
+        for (si, sec) in sections.iter_mut().enumerate() {
+            if sec.size == 0
+                || !matches!(sec.flags & SECTION_TYPE, S_NON_LAZY_SYMBOL_POINTERS | S_LITERAL_POINTERS)
+            {
+                continue;
+            }
+            if !sec.size.is_multiple_of(4) {
+                bail!("{name}: pointer section {} is not a whole number of 4-byte slots", sec.sectname);
+            }
+            let first = sect_reserved1[si] as usize;
+            sec.reloc_values.resize(sec.relocs.len(), 0);
+            for slot in 0..(sec.size / 4) as usize {
+                let offset = (slot * 4) as i32;
+                if sec.relocs.iter().any(|r| r.r_address == offset) {
+                    continue;
+                }
+                let Some(&symbolnum) = indirect.get(first + slot) else {
+                    bail!("{name}: indirect symbol index {} out of range", first + slot);
+                };
+                if symbolnum as usize >= symbols.len() {
+                    bail!("{name}: indirect symbol {symbolnum} out of range");
+                }
+                sec.relocs.push(RelocationInfo {
+                    r_address: offset,
+                    // VANILLA, length 2 (4 bytes), extern (bit 27), symbol in the low 24 bits.
+                    r_info: (2 << 25) | (1 << 27) | symbolnum,
+                });
+                sec.reloc_values.push(0);
+            }
         }
     }
 
@@ -684,23 +868,36 @@ fn parse_bytes_impl(name: String, data: &[u8]) -> Result<MachoObject<'_>> {
         }
     }
     let is_arm64 = hdr.cputype == CPU_TYPE_ARM64;
+    let is_arm32 = hdr.cputype == CPU_TYPE_ARM;
     for sec in &sections {
         if sec.is_zerofill() && !sec.relocs.is_empty() {
             bail!("{name}: zerofill section cannot contain relocations");
         }
         for (index, r) in sec.relocs.iter().enumerate() {
-            validate_relocation_pair(&name, is_arm64, &sec.relocs, index)?;
+            validate_relocation_pair(&name, hdr.cputype, &sec.relocs, index)?;
+            if is_arm32 && r.r_type() == ARM_RELOC_PAIR {
+                let follows_lead = index > 0 && is_arm_pair_lead(sec.relocs[index - 1].r_type());
+                if !follows_lead {
+                    bail!("{name}: invalid paired relocation at index {index}");
+                }
+            }
             // Prove the complete field here. Relocation application can then
             // use direct fixed-width loads and stores without repeating a
             // bounds branch in the hot loop.
             let Some(field_start) = u64::try_from(r.r_address).ok() else {
                 bail!("{name}: relocation address {:#x} outside its section", r.r_address);
             };
-            let width = relocation_write_width(is_arm64, *r)
+            let width = relocation_write_width(hdr.cputype, *r)
                 .with_context(|| format!("{name}: invalid relocation at {:#x}", r.r_address))?;
             if field_start.checked_add(width).is_none_or(|field_end| field_end > sec.size) {
                 bail!("{name}: relocation field at {:#x} exceeds its section", r.r_address);
             }
+            // A normalized scattered entry (and every PAIR) names no symbol
+            // or section in its symbolnum: the address rides in reloc_values.
+            let arm_scattered = is_arm32
+                && !r.is_extern()
+                && r.symbolnum() == 0
+                && matches!(r.r_type(), 0 | 1 | 2 | 3 | 8 | 9);
             if r.is_extern() {
                 if r.symbolnum() >= nsyms {
                     bail!("{name}: relocation symbol index {} out of range", r.symbolnum());
@@ -709,6 +906,8 @@ fn parse_bytes_impl(name: String, data: &[u8]) -> Result<MachoObject<'_>> {
                 // A PSEUDO-relocation: its r_symbolnum field is a 24-bit
                 // addend for the following relocation, not a symbol or section
                 // index, so the range check below does not apply to it.
+            } else if arm_scattered {
+                // Resolved from its reloc_values address at apply time.
             } else if r.symbolnum() == 0 || r.symbolnum() > nsects {
                 bail!("{name}: relocation section index {} out of range", r.symbolnum());
             }
@@ -814,5 +1013,99 @@ mod optimization_hint_tests {
             };
             assert_eq!(error.to_string(), format!("{reason} ULEB in linker optimization hints"));
         }
+    }
+}
+
+#[cfg(test)]
+mod armv7_parse_tests {
+    use super::*;
+
+    fn put(b: &mut [u8; 400], off: usize, v: u32) {
+        b[off..off + 4].copy_from_slice(&v.to_le_bytes());
+    }
+    fn put_name(b: &mut [u8; 400], off: usize, s: &str) {
+        b[off..off + s.len()].copy_from_slice(s.as_bytes());
+    }
+
+    /// A minimal armv7 object: one BR22 to an import, one scattered
+    /// HALF_SECTDIFF/PAIR, and a `__nl_symbol_ptr` slot bound indirectly.
+    #[test]
+    fn parses_32_bit_object_scattered_pairs_and_indirect_slots() {
+        let mut b = [0u8; 400];
+        put(&mut b, 0, MH_MAGIC);
+        put(&mut b, 4, CPU_TYPE_ARM as u32);
+        put(&mut b, 8, 9); // CPU_SUBTYPE_ARM_V7
+        put(&mut b, 12, MH_OBJECT);
+        put(&mut b, 16, 3); // ncmds
+        put(&mut b, 20, 296); // sizeofcmds: 192 + 24 + 80
+        put(&mut b, 24, 0x2000);
+        // LC_SEGMENT with two sections.
+        put(&mut b, 28, LC_SEGMENT);
+        put(&mut b, 32, 192);
+        put(&mut b, 28 + 48, 2); // nsects
+        // Section 1: __TEXT,__text, 3 relocations.
+        put_name(&mut b, 84, "__text");
+        put_name(&mut b, 100, "__TEXT");
+        put(&mut b, 84 + 36, 8); // size
+        put(&mut b, 84 + 40, 324); // offset
+        put(&mut b, 84 + 44, 2); // align
+        put(&mut b, 84 + 48, 336); // reloff
+        put(&mut b, 84 + 52, 3); // nreloc
+        put(&mut b, 84 + 56, 0x8000_0400); // flags
+        // Section 2: __DATA,__nl_symbol_ptr.
+        put_name(&mut b, 152, "__nl_symbol_ptr");
+        put_name(&mut b, 168, "__DATA");
+        put(&mut b, 152 + 32, 8); // addr
+        put(&mut b, 152 + 36, 4); // size
+        put(&mut b, 152 + 40, 332); // offset
+        put(&mut b, 152 + 44, 2); // align
+        put(&mut b, 152 + 56, 0x6); // flags: S_NON_LAZY_SYMBOL_POINTERS
+        // LC_SYMTAB.
+        put(&mut b, 220, LC_SYMTAB);
+        put(&mut b, 224, 24);
+        put(&mut b, 228, 360); // symoff
+        put(&mut b, 232, 2); // nsyms
+        put(&mut b, 236, 388); // stroff
+        put(&mut b, 240, 9); // strsize
+        // LC_DYSYMTAB: one indirect symbol at 384.
+        put(&mut b, 244, LC_DYSYMTAB);
+        put(&mut b, 248, 80);
+        put(&mut b, 244 + 56, 384);
+        put(&mut b, 244 + 60, 1);
+        // Relocations at 336: BR22, scattered HALF_SECTDIFF, scattered PAIR.
+        put(&mut b, 336, 0);
+        put(&mut b, 340, (6 << 28) | (2 << 25) | (1 << 24) | (1 << 27) | 1);
+        put(&mut b, 344, 0x8000_0000 | (2 << 28) | (9 << 24) | 4);
+        put(&mut b, 348, 0); // S_in = __text start
+        put(&mut b, 352, 0x8000_0000 | (2 << 28) | (1 << 24) | 0xbeef);
+        put(&mut b, 356, 8); // B_in
+        // Symbols at 360 (12-byte nlists), indirect table, string table.
+        put(&mut b, 364, 0x0000_010f); // _main: N_SECT|N_EXT in section 1
+        put(&mut b, 372, 1); // _ext_fn name offset
+        put(&mut b, 376, 0x01); // N_UNDF|N_EXT
+        put(&mut b, 384, 1);
+        b[388..397].copy_from_slice(b"\0_ext_fn\0");
+
+        let obj = parse_bytes("armv7.o".into(), &b).unwrap();
+        assert_eq!(obj.cputype, CPU_TYPE_ARM);
+        assert_eq!(obj.cpusubtype, 9);
+        assert_eq!(obj.sym_name(&obj.symbols[1]), b"_ext_fn");
+        let text = &obj.sections[0];
+        assert_eq!(text.relocs.len(), 3);
+        assert_eq!(text.relocs[0].r_type(), 6);
+        assert!(text.relocs[0].is_extern());
+        assert_eq!(text.relocs[0].symbolnum(), 1);
+        assert_eq!(text.relocs[1].r_type(), 9);
+        assert_eq!(text.relocs[1].symbolnum(), 0);
+        assert_eq!(text.reloc_value(1), 0);
+        assert_eq!(text.relocs[2].r_type(), ARM_RELOC_PAIR);
+        assert_eq!(text.relocs[2].r_address, 4);
+        assert_eq!(text.reloc_value(2), 8);
+        let slots = &obj.sections[1];
+        assert_eq!(slots.relocs.len(), 1);
+        assert_eq!(slots.relocs[0].r_type(), 0);
+        assert_eq!(slots.relocs[0].field_width(), 4);
+        assert!(slots.relocs[0].is_extern());
+        assert_eq!(slots.relocs[0].symbolnum(), 1);
     }
 }
