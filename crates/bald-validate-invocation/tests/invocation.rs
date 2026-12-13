@@ -383,6 +383,10 @@ fn gcc_plugin_requires_its_driver_protocol_and_matching_operands() {
     ];
     let read = |path: &Path| Ok(path.as_os_str().as_encoded_bytes().to_vec());
     let cmd = capture_with(cwd, &args(&valid), read).unwrap();
+    let mut pie = valid;
+    pie[7] = "-pie";
+    let executable = capture_with(cwd, &args(&pie), read).unwrap();
+    assert!(executable.pie && executable.gcc_plugin.is_some());
     let toolchain = cmd.gcc_plugin.unwrap();
     assert_eq!(toolchain.plugin.1.as_ref(), b"/gcc/liblto_plugin.so");
     assert_eq!(toolchain.wrapper.1.as_ref(), b"/gcc/lto-wrapper");

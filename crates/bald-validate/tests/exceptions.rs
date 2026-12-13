@@ -245,3 +245,95 @@ void _start(void) {
         matches!(validate_invocation(&cmd, &bad), Err(Error::Contradiction(s)) if s.contains("wrong personality or LSDA"))
     );
 }
+
+#[test]
+fn hosted_throw_typed_catch_and_catch_all_have_matching_metadata() {
+    use bald_validate_elf::parse_pie;
+    use bald_validate_frames::hosted::check_handler;
+    use std::os::unix::fs::symlink;
+
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    symlink(fs::canonicalize(linker).unwrap(), dir.join("ld.bfd")).unwrap();
+    // Exercise both the typed action and the catch-all with the real
+    // C++ unwinder. Execution complements the scoped translation check.
+    compile(
+        dir,
+        "g++",
+        "-fpic",
+        "throw",
+        r#"
+extern "C" int run(int);
+void may_throw(int x) {
+    if (x > 0) throw x;
+    if (x < 0) throw 'x';
+}
+int main() { return run(0) + run(11) + run(-1); }
+"#,
+    );
+    for compiler in ["g++", "clang++"] {
+        compile(dir, compiler, "-fpic", "handler", HANDLER);
+        run(
+            dir,
+            Command::new("g++").arg("-B").arg(dir).args([
+                "-fuse-ld=bfd",
+                "-fno-use-linker-plugin",
+                "-pie",
+                "-Wl,--build-id=none,--no-incremental,--no-fork",
+                "-o",
+                "app",
+                "handler.o",
+                "throw.o",
+            ]),
+        );
+        assert_eq!(Command::new(dir.join("app")).status().unwrap().code(), Some(131));
+        let input = fs::read(dir.join("handler.o")).unwrap();
+        let output = fs::read(dir.join("app")).unwrap();
+        check_handler(&input, &output, b"run").unwrap();
+        let elf = parse_pie(&output).unwrap();
+        let section = |name: &[u8]| *elf.sections.iter().find(|s| s.name == name).unwrap();
+        let frame = section(b".eh_frame");
+        let cie = frame.data.windows(4).position(|w| w == b"zPLR").unwrap() - 9;
+        let fde = cie + 4 + u32::from_le_bytes(frame.data[cie..cie + 4].try_into().unwrap()) as usize;
+        let table = section(b".gcc_except_table");
+        let original = parse(&input).unwrap();
+        let type_field =
+            original.relas.iter().find(|r| original.sections[r.section].name == b".gcc_except_table.run").unwrap();
+        let mut sites = vec![
+            frame.offset as usize + cie + 19,
+            frame.offset as usize + fde + 17,
+            frame.offset as usize + fde + 21,
+            section(b".eh_frame_hdr").offset as usize + 16,
+            table.offset as usize + 7,
+            table.offset as usize + type_field.offset as usize,
+        ];
+        let pc32 = |s: bald_validate_elf::Section<'_>, at: usize| {
+            let disp = i32::from_le_bytes(s.data[at..at + 4].try_into().unwrap());
+            (s.addr + at as u64).checked_add_signed(disp.into()).unwrap()
+        };
+        let personality = pc32(frame, cie + 19);
+        let ty = pc32(table, type_field.offset as usize);
+        let relas = section(b".rela.dyn");
+        for (i, r) in relas.data.as_chunks::<24>().0.iter().enumerate() {
+            let addr = u64::from_le_bytes(r[..8].try_into().unwrap());
+            if [personality, ty].contains(&addr) && r[8..12] == 1u32.to_le_bytes() {
+                // R_X86_64_64
+                let field = relas.offset as usize + 24 * i;
+                sites.extend([field, field + 12, field + 16]);
+            }
+        }
+        assert_eq!(sites.len(), 12);
+        // Keep both handler cells and their relocations intact, then
+        // direct an unrelated PLT write at one of the same locations.
+        let mut bad = output.clone();
+        let write = section(b".rela.plt").offset as usize;
+        bad[write..write + 8].copy_from_slice(&personality.to_le_bytes());
+        assert!(check_handler(&input, &bad, b"run").is_err());
+        for at in sites {
+            let mut bad = output.clone();
+            bad[at] ^= 1;
+            assert!(check_handler(&input, &bad, b"run").is_err(), "{compiler}: {at:#x}");
+        }
+    }
+}

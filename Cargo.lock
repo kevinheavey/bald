@@ -22227,6 +22227,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-validate-lto"
+version = "0.1.0"
+dependencies = [
+ "bald-validate",
+ "bald-validate-elf",
+ "tempfile",
+]
+
+[[package]]
 name = "bald-validate-merge"
 version = "0.1.0"
 dependencies = [
