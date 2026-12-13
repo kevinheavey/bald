@@ -1,11 +1,11 @@
 #![forbid(unsafe_code)]
-use bald_validate::{Error, Options, validate, validate_history};
+use bald_validate::{Coverage, Error, Options, validate, validate_history, validate_invocation};
 use bald_validate_pie::Mode;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-const USAGE: &str = "bald-validate [--gc-sections] [--stripped] [--reserved|--replaced [--history TSV]|--pie|--pie-relr] [--text ADDR] [--data ADDR] IMAGE OBJECT...";
+const USAGE: &str = "bald-validate [--gc-sections] [--stripped] [--reserved|--replaced [--history TSV]|--pie|--pie-relr] [--text ADDR] [--data ADDR] IMAGE OBJECT...\nbald-validate --invocation DRIVER LINKER-ARG...";
 
 fn address(word: Option<OsString>) -> Result<u64, String> {
     let Some(s) = word.as_deref().and_then(|v| v.to_str()) else {
@@ -19,7 +19,19 @@ fn address(word: Option<OsString>) -> Result<u64, String> {
 }
 
 fn run() -> Result<u8, String> {
-    let mut args = std::env::args_os().skip(1);
+    let mut args = std::env::args_os().skip(1).peekable();
+    if args.next_if(|s| s == "--invocation").is_some() {
+        let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
+        let invocation = match bald_validate_invocation::capture(&cwd, &args.collect::<Vec<_>>()) {
+            Ok(command) => command,
+            Err(bald_validate_invocation::Error::Unsupported(reason)) => {
+                return Ok(report(Err(Error::Unsupported(reason))));
+            }
+            Err(e) => return Err(e.to_string()),
+        };
+        let image = std::fs::read(&invocation.output).map_err(|e| format!("{}: {e}", invocation.output.display()))?;
+        return Ok(report(validate_invocation(&invocation, &image)));
+    }
     let mut options = Options::default();
     let mut paths = Vec::new();
     let mut history = None;
@@ -75,7 +87,11 @@ fn run() -> Result<u8, String> {
     } else {
         validate(&options, &objects, &files[0])
     };
-    Ok(match result {
+    Ok(report(result))
+}
+
+fn report(result: Result<Coverage, Error>) -> u8 {
+    match result {
         Ok(c) => {
             println!(
                 "verified {} contributions, {} relocation fields, {} bytes, {} unwind records, {} dynamic fields",
@@ -90,7 +106,7 @@ fn run() -> Result<u8, String> {
                 Error::Unsupported(_) => 2,
             }
         }
-    })
+    }
 }
 
 fn main() -> ExitCode {

@@ -22094,6 +22094,7 @@ dependencies = [
  "bald-validate-archive",
  "bald-validate-elf",
  "bald-validate-frames",
+ "bald-validate-invocation",
  "bald-validate-merge",
  "bald-validate-pie",
  "bald-validate-placement",
@@ -22121,6 +22122,14 @@ name = "bald-validate-frames"
 version = "0.1.0"
 dependencies = [
  "bald-validate-elf",
+]
+
+[[package]]
+name = "bald-validate-invocation"
+version = "0.1.0"
+dependencies = [
+ "bald-validate-archive",
+ "tempfile",
 ]
 
 [[package]]

@@ -1,7 +1,7 @@
 #![cfg(all(target_arch = "x86_64", target_os = "linux", not(kani)))]
 #![forbid(unsafe_code)]
 
-use bald_validate_archive::{Error, select};
+use bald_validate_archive::{Error, Input, Mode, select, select_with, thin_members};
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -96,4 +96,151 @@ fn index_must_match_even_unused_members_and_offsets_disambiguate_equal_names() {
     run(dir, "ar", &["rcS", "no-index.a", "b.o"]);
     let no_index = fs::read(dir.join("no-index.a")).unwrap();
     assert!(matches!(select(&[&caller, &no_index]), Err(Error::Unsupported(_))));
+}
+
+fn file(bytes: &[u8]) -> Input<'_> {
+    Input { bytes, ..Input::default() }
+}
+
+#[test]
+fn the_same_arguments_do_not_imply_the_same_winner() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let entry = object(dir, "root.o", ".globl _start\n_start: .quad f\n");
+    let early = object(dir, "early.o", ".weak f\nf: .byte 1\n");
+    let late = object(dir, "late.o", ".globl f\nf: .byte 2\n");
+    let a = archive(dir, "a.a", &["early.o"]);
+    let b = archive(dir, "b.a", &["late.o"]);
+    let inputs = [file(&a), file(&entry), file(&b)];
+    for mode in [Mode::Gnu, Mode::BaldGnu] {
+        assert_eq!(select_with(mode, &inputs, None).unwrap(), [&entry[..], &late]);
+    }
+    assert_eq!(select_with(Mode::BaldLld, &inputs, None).unwrap(), [&entry[..], &early]);
+    assert!(matches!(select_with(Mode::Gnu, &inputs[..2], None), Err(Error::Unsupported(_))));
+    for mode in [Mode::BaldGnu, Mode::BaldLld] {
+        assert_eq!(select_with(mode, &inputs[..2], None).unwrap(), [&entry[..], &early]);
+    }
+    // A provider loaded by force later still supersedes an extracted weak.
+    // Its bytes cannot erase the earlier member's retained contribution.
+    let direct = [file(&a), file(&entry), file(&late)];
+    assert_eq!(select_with(Mode::BaldLld, &direct, None).unwrap(), [&entry[..], &early, &late]);
+    assert_eq!(select_with(Mode::BaldGnu, &direct, None).unwrap(), [&entry[..], &late]);
+}
+
+#[test]
+fn group_rescans_lazy_back_edges_and_repeated_occurrences() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let entry = object(dir, "root.o", ".globl _start\n_start: .quad a\n");
+    let a = object(dir, "a.o", ".globl a\na: .quad b\n");
+    let b = object(dir, "b.o", ".globl b\nb: .quad c\n");
+    let c = object(dir, "c.o", ".globl c\nc: .quad a\n");
+    let first = archive(dir, "c.a", &["c.o"]);
+    let second = archive(dir, "b.a", &["b.o"]);
+    let third = archive(dir, "a.a", &["a.o"]);
+    let inputs = [file(&entry), file(&first), file(&second), file(&third)];
+    assert!(matches!(select_with(Mode::Gnu, &inputs, None), Err(Error::Unsupported(_))));
+    let mut group = inputs;
+    for op in &mut group[1..] {
+        op.group = Some(12);
+    }
+    let repeated = [inputs[0], inputs[1], inputs[2], inputs[3], inputs[2], inputs[1]];
+    let gnu = [&entry[..], &a, &b, &c];
+    for mode in [Mode::Gnu, Mode::BaldGnu] {
+        assert_eq!(select_with(mode, &group, None).unwrap(), gnu);
+        assert_eq!(select_with(mode, &repeated, None).unwrap(), gnu);
+    }
+    assert_eq!(select_with(Mode::BaldGnu, &inputs, None).unwrap(), gnu);
+    for args in [&inputs[..], &group, &repeated] {
+        assert_eq!(select_with(Mode::BaldLld, args, None).unwrap(), [&entry[..], &c, &b, &a]);
+    }
+    group[2].group = None;
+    assert!(matches!(select_with(Mode::BaldGnu, &group, None), Err(Error::Unsupported(_))));
+}
+
+#[test]
+fn whole_archives_and_entry_demand_obey_driver_order() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let first = object(dir, "one.o", ".globl one\none: ret\n");
+    let second = object(dir, "two.o", ".globl two\ntwo: ret\n");
+    let direct = object(dir, "direct.o", ".globl _start\n_start: ret\n");
+    let lib = archive(dir, "lib.a", &["one.o", "two.o"]);
+    let whole = Input { whole_archive: true, ..file(&lib) };
+    for mode in [Mode::Gnu, Mode::BaldGnu, Mode::BaldLld] {
+        assert_eq!(select_with(mode, &[whole, file(&direct)], None).unwrap(), [&first[..], &second, &direct]);
+        assert!(matches!(select_with(mode, &[whole, whole], None), Err(Error::Contradiction(_))));
+        let args = [file(&lib), file(&direct)];
+        assert_eq!(select_with(mode, &args, None).unwrap(), [&direct[..]]);
+        let expected = if mode == Mode::BaldLld { [&direct[..], &second[..]] } else { [&second[..], &direct[..]] };
+        assert_eq!(select_with(mode, &args, Some(b"two")).unwrap(), expected);
+    }
+}
+
+#[test]
+fn lazy_lookup_uses_the_first_provider_already_seen() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let entry = object(dir, "entry.o", ".globl _start\n_start: .quad a\n");
+    let first = object(dir, "first.o", ".weak b\nb: .byte 1\n");
+    let request = object(dir, "request.o", ".globl a\na: .quad b\n");
+    let last = object(dir, "last.o", ".globl b\nb: .byte 2\n");
+    let lib = archive(dir, "providers.a", &["first.o", "request.o", "last.o"]);
+    let inputs = [file(&entry), file(&lib)];
+    assert_eq!(select_with(Mode::BaldLld, &inputs, None).unwrap(), [&entry[..], &first, &request]);
+    assert_eq!(select_with(Mode::BaldGnu, &inputs, None).unwrap(), [&entry[..], &request, &last]);
+}
+
+#[test]
+fn thin_index_binds_external_snapshots_without_reading_the_files_again() {
+    use std::sync::Arc;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let root = object(dir, "entry.o", ".globl _start\n_start: .quad a\n");
+    let a = object(dir, "a.o", ".globl a\na: nop\n");
+    let b = object(dir, "other-object-with-long-name.o", ".globl b\nb: nop\n");
+    run(dir, "ar", &["rcsT", "thin.a", "a.o", "other-object-with-long-name.o"]);
+    let lib = fs::read(dir.join("thin.a")).unwrap();
+    assert_eq!(thin_members(&lib).unwrap(), [b"a.o".as_slice(), b"other-object-with-long-name.o"]);
+    assert!(thin_members(&root).unwrap().is_empty());
+    let snapshots: [Arc<[u8]>; 2] = [Arc::from(a.as_slice()), Arc::from(b.as_slice())];
+    drop(tmp);
+    let select = |bytes: &[u8], thin: &[Arc<[u8]>]| {
+        let args = [file(&root), Input { thin, ..file(bytes) }];
+        select_with(Mode::BaldGnu, &args, None).map(|picked| picked == [&root[..], &a])
+    };
+    assert!(select(&lib, &snapshots).unwrap());
+    assert!(matches!(select(&lib, &[]), Err(Error::Unsupported(_))));
+    assert!(matches!(select(&lib, &[snapshots[1].clone(), snapshots[0].clone()]), Err(Error::Unsupported(_))));
+    assert!(matches!(select(&lib, &[snapshots[0].clone(), Arc::from(&b[..b.len() - 1])]), Err(Error::Unsupported(_))));
+    let mut bad = lib.clone();
+    bad[79] ^= 1; // offset of the unused second member in the GNU32 index
+    assert!(matches!(select(&bad, &snapshots), Err(Error::Unsupported(_))));
+    let mut nested = lib.clone();
+    let first = u32::from_be_bytes(lib[72..76].try_into().unwrap()) as usize;
+    nested[first..first + 4].copy_from_slice(b"/0:8");
+    assert!(matches!(thin_members(&nested), Err(Error::Unsupported(_))));
+}
+
+#[test]
+fn ambiguous_fallback_orders_are_outside_the_profile() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let entry = object(dir, "root.o", ".globl _start\n_start: .quad a\n");
+    let both = object(dir, "both.o", ".globl _start\n_start: .quad a,b\n");
+    object(dir, "a.o", ".globl a\na: .quad b\n");
+    object(dir, "b.o", ".globl b\nb: .byte 1\n");
+    object(dir, "late.o", ".globl b\nb: .byte 2\n");
+    let a = archive(dir, "a.a", &["a.o"]);
+    let b = archive(dir, "b.a", &["b.o"]);
+    let late = archive(dir, "late.a", &["late.o"]);
+    // The fallback for a introduces demand for b with both an earlier and
+    // a later candidate. A global first-match scan would choose the wrong one.
+    let crossing = [file(&b), file(&a), file(&entry), file(&late)];
+    let competing = [file(&b), file(&a), file(&both)];
+    let interleaved = [file(&b), file(&a), file(&entry)].map(|op| Input { group: Some(1), ..op });
+    for args in [&crossing[..], &competing, &interleaved] {
+        assert!(matches!(select_with(Mode::BaldGnu, args, None), Err(Error::Unsupported(_))));
+    }
+    assert!(select_with(Mode::Gnu, &interleaved, None).is_ok());
 }

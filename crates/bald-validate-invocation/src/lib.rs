@@ -1,0 +1,189 @@
+//! Derive a Bald Linux x86-64 link from the final linker's argv, before
+//! inspecting its output. The caller supplies its actual argv[0] spelling,
+//! absolute working directory, unchanged files and a controlled environment
+//! with no linker overrides. Only explicit search directories are in scope.
+#![forbid(unsafe_code)]
+
+mod options;
+mod response;
+mod search;
+
+use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Driver {
+    Gnu,
+    Lld,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HashStyle {
+    Gnu,
+    Sysv,
+    Both,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct State {
+    pub static_only: bool,
+    pub whole_archive: bool,
+    pub as_needed: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Input {
+    pub path: PathBuf,
+    pub bytes: Arc<[u8]>,
+    /// External member bytes in archive order, including repeated members.
+    pub thin: Vec<Arc<[u8]>>,
+    pub state: State,
+    pub group: Option<usize>,
+    /// For -l, all higher-priority candidates in search order.
+    pub missing: Vec<PathBuf>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Invocation {
+    pub cwd: PathBuf,
+    /// Includes the spelling of argv[0], even when the driver was a symlink.
+    pub argv: Vec<OsString>,
+    pub driver: Driver,
+    /// Arguments after the driver and any leading --flavor selection.
+    pub expanded: Vec<String>,
+    pub responses: Vec<(PathBuf, Arc<[u8]>)>,
+    pub sysroot: Option<PathBuf>,
+    pub directories: Vec<PathBuf>,
+    /// One record per occurrence. Never deduplicate arguments by file name.
+    pub inputs: Vec<Input>,
+    pub output: PathBuf,
+    pub entry: Option<String>,
+    pub gc_sections: bool,
+    pub stripped: bool,
+    pub no_incremental: bool,
+    pub build_id: bool,
+    pub pie: bool,
+    pub shared: bool,
+    pub hash_style: Option<HashStyle>,
+    pub relr: bool,
+    pub execstack: Option<bool>,
+    /// Only populated by inventory_with. Always refuse an image verdict
+    /// if any command option still needs an output-side check.
+    pub unchecked: Vec<String>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Error {
+    Unsupported(String),
+    Io(String),
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unsupported(s) => write!(f, "unsupported: {s}"),
+            Self::Io(s) => f.write_str(s),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+/// Snapshot the linker's inputs and search failures. No output is opened.
+pub fn capture(cwd: &Path, argv: &[OsString]) -> Result<Invocation, Error> {
+    capture_with(cwd, argv, |path| {
+        if !path.metadata()?.is_file() {
+            return Err(io::Error::other("expected a regular file"));
+        }
+        std::fs::read(path)
+    })
+}
+
+/// Use an immutable snapshot instead of the host filesystem. Return
+/// ErrorKind::NotFound only for an observed absence. An unrecorded candidate
+/// must be an error, since it might have won the search.
+pub fn capture_with(
+    cwd: &Path,
+    argv: &[OsString],
+    read: impl FnMut(&Path) -> io::Result<Vec<u8>>,
+) -> Result<Invocation, Error> {
+    let cmd = inventory_with(cwd, argv, read)?;
+    if !cmd.unchecked.is_empty() {
+        return Err(Error::Unsupported(format!("output options {:?}", cmd.unchecked)));
+    }
+    Ok(cmd)
+}
+
+/// Resolve the same inputs while retaining additional output-only switches
+/// used by compiler drivers. For capture surveys only. These flags are
+/// outside the image validator's contract and listed under `unchecked`.
+pub fn inventory_with(
+    cwd: &Path,
+    argv: &[OsString],
+    read: impl FnMut(&Path) -> io::Result<Vec<u8>>,
+) -> Result<Invocation, Error> {
+    if !cwd.is_absolute() {
+        return Err(Error::Unsupported("expected an absolute working directory".into()));
+    }
+    let mut files = Files { read, cache: BTreeMap::new() };
+    let (driver, args) = options::driver(argv)?;
+    let mut responses = Vec::new();
+    let expanded = response::expand(cwd, args, &mut responses, &mut files)?;
+    let flags = options::parse(&expanded)?;
+    let directories =
+        flags.directories.iter().map(|dir| search::expand(cwd, driver, flags.sysroot, dir, true)).collect::<Vec<_>>();
+    let mut inputs = Vec::new();
+    for operand in flags.operands {
+        inputs.push(search::resolve(cwd, driver, flags.sysroot, &directories, operand, &mut files)?);
+    }
+    Ok(Invocation {
+        cwd: cwd.into(),
+        argv: argv.into(),
+        driver,
+        responses,
+        sysroot: flags.sysroot.map(PathBuf::from),
+        directories,
+        inputs,
+        output: cwd.join(flags.output.unwrap_or("a.out")),
+        entry: flags.entry.map(String::from),
+        gc_sections: flags.gc_sections,
+        stripped: flags.stripped,
+        no_incremental: flags.no_incremental,
+        build_id: flags.build_id,
+        pie: flags.pie,
+        shared: flags.shared,
+        hash_style: flags.hash_style,
+        relr: flags.relr,
+        execstack: flags.execstack,
+        unchecked: flags.unchecked,
+        expanded,
+    })
+}
+
+struct Files<F> {
+    read: F,
+    // Preserve the exact spelling, including trailing slashes.
+    cache: BTreeMap<OsString, Option<Arc<[u8]>>>,
+}
+
+impl<F: FnMut(&Path) -> io::Result<Vec<u8>>> Files<F> {
+    fn lookup(&mut self, path: &Path) -> Result<Option<Arc<[u8]>>, Error> {
+        if let Some(value) = self.cache.get(path.as_os_str()) {
+            return Ok(value.clone());
+        }
+        let bytes = match (self.read)(path) {
+            Ok(bytes) => Some(Arc::from(bytes)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            Err(e) => return Err(Error::Io(format!("{}: {e}", path.display()))),
+        };
+        self.cache.insert(path.into(), bytes.clone());
+        Ok(bytes)
+    }
+
+    fn require(&mut self, path: &Path) -> Result<Arc<[u8]>, Error> {
+        self.lookup(path)?.ok_or_else(|| Error::Io(format!("missing input {}", path.display())))
+    }
+}

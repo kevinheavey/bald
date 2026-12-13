@@ -1,0 +1,213 @@
+//! Selection depends on the argument and symbol orders, before GC.
+//! Object indices identify occurrences, even for equal bytes or repeated paths.
+
+use crate::{Error, Mode, Name, Object, Operand};
+use std::collections::{BTreeMap, BTreeSet};
+
+type Providers<'a> = BTreeMap<Name<'a>, usize>;
+
+#[derive(Default)]
+struct Selection<'a> {
+    order: Vec<usize>,
+    loaded: BTreeSet<usize>,
+    defined: BTreeMap<Name<'a>, bool>,
+    needed: BTreeSet<Name<'a>>,
+}
+
+impl<'a> Selection<'a> {
+    fn take(&mut self, i: usize, obj: &Object<'a>) -> Result<(), Error> {
+        for &(name, strong) in &obj.definitions {
+            let already_strong = self.defined.entry(name).or_default();
+            if *already_strong && strong {
+                return Err(Error::Contradiction(format!(
+                    "duplicate strong definition {:?}",
+                    String::from_utf8_lossy(name)
+                )));
+            }
+            *already_strong |= strong;
+            self.needed.remove(name);
+        }
+        self.needed.extend(obj.demands.iter().copied().filter(|name| !self.defined.contains_key(name)));
+        self.loaded.insert(i);
+        self.order.push(i);
+        Ok(())
+    }
+
+    fn eligible(&self, obj: &Object<'_>) -> bool {
+        obj.definitions.iter().any(|(name, _)| self.needed.contains(name))
+    }
+
+    // GNU continues the current pass before rescanning earlier members.
+    // Revisit a whole group only after finishing its last operand. Every
+    // nonfinal pass selects at least one previously unloaded occurrence.
+    fn gnu(&mut self, mode: Mode, operands: &[Operand], objects: &[Object<'a>]) -> Result<(), Error> {
+        for block in operands.chunk_by(|a, b| a.group.is_some() && a.group == b.group) {
+            let initial = self.order.len();
+            loop {
+                let before_group = self.order.len();
+                for op in block {
+                    loop {
+                        let before_file = self.order.len();
+                        for i in op.objects.clone() {
+                            if !self.loaded.contains(&i) && (!op.lazy || self.eligible(&objects[i])) {
+                                self.take(i, &objects[i])?;
+                            }
+                        }
+                        if !op.lazy || before_file == self.order.len() {
+                            break;
+                        }
+                    }
+                }
+                if block.len() == 1 || before_group == self.order.len() {
+                    break;
+                }
+                if mode == Mode::BaldGnu && before_group != initial && block.windows(2).any(|p| p[0].lazy && !p[1].lazy)
+                {
+                    return Err(Error::Unsupported("rescan across interleaved direct arguments".into()));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    // Positional lookup takes priority, including later weak providers
+    // and repeated archives. Only remaining demands can use this extension.
+    fn backward(&mut self, mode: Mode, operands: &[Operand], objects: &[Object<'a>]) -> Result<(), Error> {
+        if self.needed.is_empty() {
+            return Ok(());
+        }
+        let mut providers = BTreeMap::<Name<'a>, Vec<usize>>::new();
+        for (i, obj) in objects.iter().enumerate().filter(|(i, _)| !self.loaded.contains(i)) {
+            for &(name, _) in &obj.definitions {
+                providers.entry(name).or_default().push(i);
+            }
+        }
+        let next = |state: &Self| {
+            let mut candidates = state.needed.iter().copied().filter(|name| providers.contains_key(name));
+            let first = candidates.next();
+            if candidates.next().is_some() {
+                return Err(Error::Unsupported("competing backward archive demands".into()));
+            }
+            Ok(first)
+        };
+        let Some(name) = next(self)? else { return Ok(()) };
+        if mode == Mode::Gnu {
+            return Err(Error::Unsupported(format!("backward archive demand {:?}", String::from_utf8_lossy(name))));
+        }
+        let Some(at) = self.order.iter().position(|&i| objects[i].demands.contains(&name)) else {
+            return Err(Error::Unsupported("unidentified backward archive requester".into()));
+        };
+        // One serial dependency chain, with no interleaving forward pulls.
+        // More general fallback placement can depend on groups, earlier
+        // direct arguments or other pending requests.
+        let requester = self.order[at];
+        let first = providers[name][0];
+        let explicit = |i| operands.iter().any(|op| !op.lazy && op.objects.contains(&i));
+        if operands.iter().any(|op| op.group.is_some())
+            || explicit(requester) && self.order[..at].iter().any(|&i| i < first)
+            || self.order[at + 1..].iter().any(|&i| !explicit(i) || !objects[i].demands.is_empty())
+        {
+            return Err(Error::Unsupported("interleaved backward archive request".into()));
+        }
+        let boundary = self.order.len();
+        let mut current = first;
+        loop {
+            let obj = &objects[current];
+            if current >= requester || obj.definitions.iter().any(|(name, _)| self.defined.contains_key(name)) {
+                return Err(Error::Unsupported("nonisolated backward archive demand".into()));
+            }
+            self.take(current, obj)?;
+            let Some(name) = next(self)? else { break };
+            let [i] = providers[name].as_slice() else {
+                return Err(Error::Unsupported("competing providers in backward archive chain".into()));
+            };
+            current = *i;
+        }
+        let pulled = self.order.len() - boundary;
+        self.order[at + 1..].rotate_right(pulled);
+        Ok(())
+    }
+
+    // LLD consults previously seen lazy definitions immediately, in the
+    // referring object's symbol order. Use an explicit stack for long chains.
+    fn demand(&mut self, names: &[Name<'a>], providers: &Providers<'a>, objects: &[Object<'a>]) -> Result<(), Error> {
+        let mut pending: Vec<_> = names.iter().rev().copied().collect();
+        while let Some(name) = pending.pop() {
+            if self.needed.contains(name)
+                && let Some(&i) = providers.get(name)
+            {
+                self.take(i, &objects[i])?;
+                pending.extend(objects[i].demands.iter().rev().copied());
+            }
+        }
+        Ok(())
+    }
+
+    fn place_lazy(&mut self, start: usize, objects: &[Object<'a>]) -> Result<(), Error> {
+        let batch = &mut self.order[start..];
+        if !batch.is_sorted() {
+            let mut names = BTreeSet::new();
+            for &i in batch.iter() {
+                if objects[i].definitions.iter().any(|(name, _)| !names.insert(name)) {
+                    return Err(Error::Unsupported("overlapping providers in reordered lazy members".into()));
+                }
+            }
+            batch.sort_unstable();
+        }
+        Ok(())
+    }
+
+    // Bald places newly pulled lazy members in archive occurrence order
+    // at the argument that made them eligible. A direct object or whole
+    // member precedes the lazy members pulled by its references.
+    fn lld(&mut self, operands: &[Operand], objects: &[Object<'a>], entry: Name<'a>) -> Result<(), Error> {
+        let mut providers = Providers::new();
+        for op in operands {
+            let start = self.order.len();
+            for i in op.objects.clone() {
+                let obj = &objects[i];
+                if op.lazy && !self.eligible(obj) {
+                    for &(name, _) in &obj.definitions {
+                        providers.entry(name).or_insert(i);
+                    }
+                } else {
+                    self.take(i, obj)?;
+                    let first = self.order.len();
+                    self.demand(&obj.demands, &providers, objects)?;
+                    if !op.lazy {
+                        self.place_lazy(first, objects)?;
+                    }
+                }
+            }
+            if op.lazy {
+                self.place_lazy(start, objects)?;
+            }
+        }
+        // Unlike GNU, the LLD driver forces the entry after regular inputs.
+        if !self.defined.contains_key(entry) {
+            self.needed.insert(entry);
+            let start = self.order.len();
+            self.demand(&[entry], &providers, objects)?;
+            self.place_lazy(start, objects)?;
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn order<'a>(
+    mode: Mode,
+    operands: &[Operand],
+    objects: &[Object<'a>],
+    entry: Name<'a>,
+) -> Result<Vec<usize>, Error> {
+    let mut selection = Selection::default();
+    match mode {
+        Mode::Gnu | Mode::BaldGnu => {
+            selection.needed.insert(entry);
+            selection.gnu(mode, operands, objects)?;
+            selection.backward(mode, operands, objects)?;
+        }
+        Mode::BaldLld => selection.lld(operands, objects, entry)?,
+    }
+    Ok(selection.order)
+}
