@@ -30,7 +30,7 @@ pub(super) fn discarded(objects: &[Elf<'_>], bindings: &Bindings<'_>) -> Result<
         for r in &obj.relas {
             let from = (file, r.section);
             let src = obj.sections[r.section];
-            if src.name == b".eh_frame" {
+            if matches!(src.name, b".eh_frame" | b".note.gnu.property") {
                 continue;
             }
             let width = fields::width(r.kind).ok_or_else(|| Error::Unsupported(format!("GC edge type {}", r.kind)))?;
@@ -74,6 +74,7 @@ fn every_three_node_graph_matches_simple_paths() {
         offset: 0,
         size: 24,
         align: 1,
+        entsize: 0,
         data: &[0; 24],
         link: 0,
         info: 0,

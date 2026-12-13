@@ -6,6 +6,9 @@ const PAGE: u64 = 4096;
 const LOAD: u32 = 1;
 const PHDR: u32 = 6;
 const GNU_STACK: u32 = 0x6474_e551;
+const GNU_RELRO: u32 = 0x6474_e552;
+const GNU_PROPERTY: u32 = 0x6474_e553;
+const NOTE: u32 = 4;
 
 fn end(start: u64, len: u64) -> Result<u64, Error> {
     start.checked_add(len).ok_or_else(|| Contradiction(format!("address overflow at {start:#x} + {len:#x}")))
@@ -15,6 +18,20 @@ pub fn check(elf: &Elf<'_>, text: Option<u64>, data: Option<u64>, replaced: Opti
     if elf.kind != 2 {
         return Err(Contradiction("expected ET_EXEC".into()));
     }
+    check_loads(elf, text, data, replaced)
+}
+
+/// Check the mapping part of the PIE profile. The dynamic checker must
+/// separately verify PT_INTERP and PT_DYNAMIC and their associated sections.
+pub fn check_pie(elf: &Elf<'_>) -> Result<(), Error> {
+    if elf.kind != 3 {
+        return Err(Contradiction("expected ET_DYN".into()));
+    }
+    check_loads(elf, None, None, None)
+}
+
+fn check_loads(elf: &Elf<'_>, text: Option<u64>, data: Option<u64>, replaced: Option<&[u8]>) -> Result<(), Error> {
+    let pie = elf.kind == 3;
     if elf.sections.is_empty() {
         return Err(Unsupported("expected section headers".into()));
     }
@@ -33,6 +50,12 @@ pub fn check(elf: &Elf<'_>, text: Option<u64>, data: Option<u64>, replaced: Opti
         .filter(|s| s.flags & 2 != 0 && (s.size != 0 || replaced.is_some() && s.name.starts_with(b".bald.")))
         .collect();
     sections.sort_unstable_by_key(|s| s.addr);
+    let properties = sections.iter().any(|s| s.name == b".note.gnu.property");
+    let mut protections = elf.segments.iter().filter(|p| p.kind == GNU_RELRO);
+    let mut relro = protections.next();
+    if protections.next().is_some() {
+        return Err(Contradiction("duplicate PT_GNU_RELRO".into()));
+    }
     let mut pending = sections.as_slice();
     let mut next_page = 0;
     let mut ranges = Vec::new();
@@ -64,6 +87,10 @@ pub fn check(elf: &Elf<'_>, text: Option<u64>, data: Option<u64>, replaced: Opti
                 phdr = Some(p.vaddr);
                 continue;
             }
+            GNU_RELRO => continue,
+            // The property checker matches note payloads and their headers.
+            NOTE | GNU_PROPERTY if properties => continue,
+            2 | 3 if pie => continue,
             2 | 3 => return Err(Contradiction("unexpected dynamic segment or interpreter".into())),
             LOAD => {}
             kind => return Err(Unsupported(format!("program header type {kind:#x}"))),
@@ -100,14 +127,21 @@ pub fn check(elf: &Elf<'_>, text: Option<u64>, data: Option<u64>, replaced: Opti
             spare(p, s, image)?;
             spares.push(s.name);
         } else {
-            let frames =
-                replaced.is_some() && matches!(group, [h, f] if h.name == b".eh_frame_hdr" && f.name == b".eh_frame");
+            let unwind_sections = match group {
+                [ro, rest @ ..] if ro.name == b".rodata" => rest,
+                _ => group,
+            };
+            let frames = replaced.is_some()
+                && matches!(unwind_sections, [h, f] if h.name == b".eh_frame_hdr" && f.name == b".eh_frame");
             if replaced.is_some() && !frames && group.iter().any(|s| s.name == b".eh_frame_hdr") {
-                return Err(Unsupported("expected a separate read-only unwind load".into()));
+                return Err(Unsupported("expected adjacent read-only unwind sections".into()));
             }
-            check_contents(p, group, prefix, frames)?;
+            check_contents(p, group, prefix, frames, pie, &mut relro)?;
         }
         pending = &pending[count..];
+    }
+    if relro.is_some() {
+        return Err(Contradiction("unexpected PT_GNU_RELRO".into()));
     }
     if unwind != replaced.is_some() {
         return Err(Contradiction("missing unwind program header".into()));
@@ -136,17 +170,60 @@ pub fn check(elf: &Elf<'_>, text: Option<u64>, data: Option<u64>, replaced: Opti
     Ok(())
 }
 
-fn check_contents(p: &Segment, sections: &[&Section<'_>], prefix: u64, frames: bool) -> Result<(), Error> {
+// Only the initial protected sections of a writable load may be rounded
+// up to the end of their page. No ordinary writable data can share it.
+fn protected_prefix(
+    load: &Segment,
+    sections: &[&Section<'_>],
+    relro: &mut Option<&Segment>,
+) -> Result<(usize, u64), Error> {
+    let protected = |s: &&Section<'_>| matches!(s.name, b".data.rel.ro" | b".dynamic");
+    let count = sections.iter().take_while(|s| protected(s)).count();
+    if sections[count..].iter().any(protected) {
+        return Err(Contradiction("RELRO sections must precede writable data".into()));
+    }
+    if count == 0 {
+        return Ok((0, 0));
+    }
+    let segment = relro.take().ok_or_else(|| Contradiction("missing PT_GNU_RELRO".into()))?;
+    let last = sections[count - 1];
+    let limit = end(last.addr, last.size)?
+        .checked_next_multiple_of(PAGE)
+        .ok_or_else(|| Contradiction("RELRO page overflow".into()))?;
+    if segment.flags != 4
+        || load.flags != 6
+        || segment.offset != load.offset
+        || segment.vaddr != load.vaddr
+        || segment.filesz != load.filesz.min(segment.memsz)
+        || end(segment.vaddr, segment.memsz)? != limit
+    {
+        return Err(Contradiction("invalid PT_GNU_RELRO".into()));
+    }
+    Ok((count, segment.memsz))
+}
+
+fn check_contents(
+    p: &Segment,
+    sections: &[&Section<'_>],
+    prefix: u64,
+    frames: bool,
+    pie: bool,
+    relro: &mut Option<&Segment>,
+) -> Result<(), Error> {
     let header_end = end(p.vaddr, prefix)?;
     let mut cursor = header_end;
     let mut initialized = prefix;
     if sections.is_empty() && (prefix == 0 || p.flags != 4) {
         return Err(Contradiction(format!("unexplained PT_LOAD at {:#x}", p.vaddr)));
     }
-    for s in sections {
+    let (protected, relro_size) = protected_prefix(p, sections, relro)?;
+    for (index, s) in sections.iter().enumerate() {
         let permissions = match s.name {
             b".text" => 5,
-            b".rodata" | b".eh_frame" => 4,
+            b".rodata" | b".eh_frame" | b".note.gnu.property" => 4,
+            b".hash" | b".gnu.hash" | b".dynsym" | b".dynstr" | b".rela.dyn" | b".relr.dyn" | b".interp" if pie => 4,
+            b".dynamic" if pie => 6,
+            b".data.rel.ro" if s.kind == 1 && s.flags == 3 => 6,
             b".eh_frame_hdr" if frames => 4,
             b".data" | b".bss" => 6,
             _ => return Err(Unsupported(format!("allocated section {:?}", String::from_utf8_lossy(s.name)))),
@@ -154,7 +231,8 @@ fn check_contents(p: &Segment, sections: &[&Section<'_>], prefix: u64, frames: b
         let align = s.align.max(1);
         // GNU ld may share the header load with data at the next page.
         let after_headers = prefix != 0 && cursor == header_end && s.addr.is_multiple_of(PAGE);
-        let alignment = if after_headers { align.max(PAGE) } else { align };
+        let after_relro = index != 0 && index == protected;
+        let alignment = if after_headers || after_relro { align.max(PAGE) } else { align };
         // A shrinking search table can leave unused entries before .eh_frame.
         let placement = if frames && s.name == b".eh_frame" {
             s.addr >= cursor && s.addr.is_multiple_of(align)
@@ -183,14 +261,18 @@ fn check_contents(p: &Segment, sections: &[&Section<'_>], prefix: u64, frames: b
     if frames && p.filesz == p.memsz && initialized <= p.filesz {
         return Ok(()); // Reserved read-only capacity after the frame terminator.
     }
-    if cursor - p.vaddr != p.memsz || initialized != p.filesz {
+    // A RELRO prefix may include the page tail explicitly in memory
+    // and/or on disk, even if only BSS (or nothing) follows.
+    let page_tail = protected == sections.len() && p.memsz == relro_size;
+    let file_tail = protected != 0 && p.filesz == relro_size;
+    if (!page_tail && cursor - p.vaddr != p.memsz) || (!file_tail && initialized != p.filesz) {
         return Err(Contradiction(format!("wrong PT_LOAD extent at {:#x}", p.vaddr)));
     }
     Ok(())
 }
 
-// Code-only incremental profile. Only .bald.text may hold new content.
-// Each patch load has one section and unused executable capacity is zero.
+// Incremental placement permits spare code, read-only and writable loads.
+// Each patch load has one section and its unused capacity is zero.
 fn spare(p: &Segment, s: &Section<'_>, image: &[u8]) -> Result<(), Error> {
     let (permissions, flags, prefix, capacity) = match s.name {
         b".bald.text" => (5, 6, 0, 0x20_0000),
@@ -209,10 +291,12 @@ fn spare(p: &Segment, s: &Section<'_>, image: &[u8]) -> Result<(), Error> {
     {
         return Err(Contradiction("invalid re-placement segment".into()));
     }
-    let tail = end(s.offset, s.size)? as usize;
-    let limit = end(p.offset, p.filesz)? as usize;
-    if permissions == 5 && image.get(tail..limit).is_none_or(|bytes| bytes.iter().any(|&b| b != 0)) {
-        return Err(Contradiction("unexplained bytes in reserved code".into()));
+    let tail = end(s.offset, s.size)?;
+    let limit = end(p.offset, p.filesz)?;
+    for range in [p.offset..s.offset, tail..limit] {
+        if image.get(range.start as usize..range.end as usize).is_none_or(|bytes| bytes.iter().any(|&b| b != 0)) {
+            return Err(Contradiction(format!("unexplained bytes outside {}", String::from_utf8_lossy(s.name))));
+        }
     }
     Ok(())
 }

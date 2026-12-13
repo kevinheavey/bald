@@ -129,3 +129,26 @@ fn reads_a_sectionless_image_and_checks_the_advertised_load() {
         assert!(parse(&damaged).is_err(), "accepted modification at {at}");
     }
 }
+
+#[test]
+fn separate_pie_records_from_static_relocation_obligations() {
+    use bald_validate_elf::parse_pie;
+    let mut bytes = object();
+    assert!(parse_pie(&bytes).is_err());
+    assert_eq!(parse(&bytes).unwrap().sections[4].entsize, 24);
+    bytes[16] = 3;
+    assert!(parse(&bytes).is_err());
+    for (kind, width) in [(4, 24), (11, 24), (19, 8)] {
+        bytes[RELA + 4] = kind;
+        bytes[RELA + 56] = width;
+        let image = parse_pie(&bytes).unwrap();
+        assert_eq!(image.sections[4].data, &bytes[FIELD..]);
+        assert!(image.relas.is_empty());
+        bytes[RELA + 56] -= 1;
+        assert!(parse_pie(&bytes).is_err());
+        bytes[RELA + 56] = width;
+        bytes[RELA + 32] = 23;
+        assert!(parse_pie(&bytes).is_err());
+        bytes[RELA + 32] = 24;
+    }
+}

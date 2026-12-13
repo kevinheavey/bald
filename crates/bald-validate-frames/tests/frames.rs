@@ -10,7 +10,19 @@ const CIE: [u8; 24] = [20, 0, 0, 0, 0, 0, 0, 0, 1, b'z', b'R', 0, 1, 0x78, 16, 1
 const FDE: [u8; 20] = [16, 0, 0, 0, 28, 0, 0, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 0x41, 0x0e, 0x10];
 
 fn section<'a>(name: &'a [u8], addr: u64, data: &'a [u8]) -> Section<'a> {
-    Section { name, kind: 1, flags: 2, addr, size: data.len() as u64, data, align: 4, offset: 0, info: 0, link: 0 }
+    Section {
+        name,
+        kind: 1,
+        flags: 2,
+        addr,
+        size: data.len() as u64,
+        data,
+        align: 4,
+        entsize: 0,
+        offset: 0,
+        info: 0,
+        link: 0,
+    }
 }
 
 fn output<'a>(records: &'a [u8], header: Option<&'a [u8]>) -> Elf<'a> {
