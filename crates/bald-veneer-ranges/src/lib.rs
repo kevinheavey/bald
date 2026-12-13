@@ -33,6 +33,18 @@ impl AllocatedRanges {
         Self { starts, ends, isolated: isolated(&ranges, outsecs.len()) }
     }
 
+    /// Two ordered, allocated sections for the island placement proof.
+    /// Use the sorted input contract of isolation_and_point_counts.
+    #[cfg(kani)]
+    pub fn ordered_pair([a, b]: &[OutputSection; 2]) -> Self {
+        assert!(a.flags & b.flags & SHF_ALLOC != 0 && a.size != 0 && b.size != 0);
+        let x = a.addr + a.size;
+        let y = b.addr + b.size;
+        assert!(a.addr < b.addr && x <= y);
+        let isolated = isolated(&[(a.addr, x, 0), (b.addr, y, 1)], 2);
+        Self { starts: vec![a.addr, b.addr], ends: vec![x, y], isolated }
+    }
+
     fn unique(&self, target: u64) -> bool {
         let begun = self.starts.partition_point(|&start| start <= target);
         let ended = self.ends.partition_point(|&end| end <= target);

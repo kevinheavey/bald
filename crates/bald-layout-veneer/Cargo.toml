@@ -34,3 +34,7 @@ rustc-hash.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+bald-test-support-output-section = { path = "../bald-test-support-output-section" }
+bald-test-support-par.workspace = true

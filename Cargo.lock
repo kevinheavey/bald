@@ -9593,6 +9593,8 @@ dependencies = [
  "bald-parallel-write",
  "bald-rayon",
  "bald-reloc-scan-ppc64-calls",
+ "bald-test-support-output-section",
+ "bald-test-support-par",
  "bald-veneer-bins",
  "bald-veneer-boundaries",
  "bald-veneer-calls",
