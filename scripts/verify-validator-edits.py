@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check x86-64 GC images from current objects after real incremental edits."""
+"""Check x86-64 static images from current objects after real incremental edits."""
 
 import argparse
 from collections import Counter
@@ -10,6 +10,7 @@ import tempfile
 
 from elf_facts import Elf
 from static_elf_verification import require, section
+from validator_edit_history import field_history, link
 
 
 def entry(expression, prefix=""):
@@ -33,9 +34,26 @@ def lost_callee():
         "b": callee + "int f18(int x) { return f19(x) * 2; }",
         "entry": declarations + entry("f10(1) + f18(2) + 0", pad),
     }, 21, "full"
-    yield {"entry": declarations + entry("f10(1) + f18(2) + 1")}, 22, "replace"
+    both = declarations + entry("f10(1) + f18(2) + 1")
+    yield {"entry": both}, 22, "replace"
     # The unchanged weak f10 still calls f19, even after the other caller stops using it.
     yield {"b": callee + "int f18(int x) { return x * 2; }"}, 12, "replace"
+
+    def resize(padding, addend):
+        body = f'__asm__ volatile(".fill {padding},1,0x90"); return x + {addend};'
+        return {"b": f"int f19(int x) {{ {body} }}\nint f18(int x) {{ return x * 2; }}"}
+
+    # Force the callee out of its slot, move it again, then shrink it.
+    # The first move leaves the return value unchanged.
+    yield resize(64, 5), 12, "replace"
+    yield resize(128, 8), 15, "replace"
+    yield resize(0, 9), 16, "replace"
+    # Drop the last root of f10 and f19, edit the dead callee, restore
+    # the weak caller, then move its newly live target again.
+    yield {"entry": declarations + entry("f18(2) + 1")}, 5, "replace"
+    yield resize(512, 11), 5, "full"
+    yield {"entry": both}, 18, "full"
+    yield resize(1024, 12), 19, "replace"
 
 
 def detached_cycle():
@@ -76,18 +94,30 @@ def transfer():
     yield {"b": "int target(void) { return 13; }"}, 13, "patch"
 
 
-def wrong_call(work):
-    # Change just the call. The fixed linker can preserve f19 in its old
-    # slot, so replaying that displacement would still be correct.
+def wrong_call(work, previous=None):
     obj = Elf((work / "a.o").read_bytes())
     (offset, kind, symbol, addend), = obj.relocations(section(obj, ".rela.text.f10"))
     require(kind == 4 and addend == -4 and obj.symbols(section(obj, ".symtab"))[symbol]["name"] == "f19",
             "expected a PLT32 call to f19")
+
+    def call(image):
+        elf = Elf(image)
+        symbols = {s["name"]: s for s in elf.symbols(section(elf, ".symtab"))}
+        caller = symbols["f10"]
+        text = elf.sections[caller["shndx"]]
+        at = text["offset"] + caller["value"] - text["addr"] + offset
+        return at, caller["value"], symbols["f19"]["value"]
+
     current = bytearray((work / "out").read_bytes())
-    elf = Elf(current)
-    f10, = (s for s in elf.symbols(section(elf, ".symtab")) if s["name"] == "f10")
-    text = elf.sections[f10["shndx"]]
-    current[text["offset"] + f10["value"] - text["addr"] + offset] ^= 1
+    at, caller, target = call(current)
+    if previous is None:
+        # The historical two edits can leave f19 at its old address.
+        current[at] ^= 1
+    else:
+        old, old_caller, old_target = call(previous)
+        require(old_caller == caller and old_target != target, "expected f19 to move under an unchanged f10")
+        require(current[at:at + 4] != previous[old:old + 4], "unchanged call displacement after move")
+        current[at:at + 4] = previous[old:old + 4]
     return current
 
 
@@ -95,8 +125,11 @@ def validate(work, validator, objects, image="out", reason=None):
     run = subprocess.run([validator, "--replaced", "--gc-sections", image, *objects],
                          cwd=work, capture_output=True, text=True, timeout=30)
     expected = 1 if reason else 0
-    require(run.returncode == expected and (not reason or reason in run.stderr),
+    verdict = (run.stderr.startswith("contradiction:") and reason in run.stderr
+               if reason else run.stdout.startswith("verified "))
+    require(run.returncode == expected and verdict,
             f"{image}: expected {expected} {reason or ''}, got {run.returncode}: {run.stdout}{run.stderr}")
+    return run.stdout
 
 
 def check_placement(work, validator, objects, counts):
@@ -141,29 +174,45 @@ def replay(work, history, linker, validator, counts, broken=False):
         if "member" in edits:
             subprocess.run(["ar", "rcs", "member.a", "member.o"], cwd=work, check=True, timeout=30)
         previous = (work / "out").read_bytes() if step else None
-        run = subprocess.run([linker, "--incremental", "--no-fork", "--stats", "--threads=1", *flags,
-                              "-o", "out", *objects], cwd=work, env=env, capture_output=True, text=True, timeout=30)
-        marker = "bald:  startup:" if route == "full" else f"bald: {route}-link:"
-        require(run.returncode == 0 and marker in run.stderr, f"{history.__name__} {step}: expected {route}\n{run.stderr}")
+        common = ["--no-fork", "--stats", "--threads=1", *flags]
+        link(work, [linker, "--incremental", *common, "-o", "out", *objects], env, route)
         if broken and step == 2:
             # Never run the historical bad executable.
             validate(work, validator, objects, reason="relocation type 4")
             counts["historical call rejected"] += 1
             return
-        validate(work, validator, objects)
+        coverage = validate(work, validator, objects)
         counts[route] += 1
         if history is lost_callee and step == 2:
             check_placement(work, validator, objects, counts)
             (work / "stale").write_bytes(wrong_call(work))
             validate(work, validator, objects, "stale", "relocation type 4")
             counts["wrong call rejected"] += 1
+        if history is lost_callee and step in (3, 4, 9):
+            # The weak-caller Kani fixture supplies a moved f19. Here
+            # require a real move and restore only the pre-move PLT32 field.
+            (work / "stale").write_bytes(wrong_call(work, previous))
+            validate(work, validator, objects, "stale", "relocation type 4")
+            counts["stale call rejected"] += 1
         if (history is transfer and step) or (history in (detached_cycle, archive_member) and step == 3):
             (work / "stale").write_bytes(previous)
             validate(work, validator, objects, "stale", "unrelocated byte")
             counts["stale member rejected" if history is archive_member else "stale body rejected"] += 1
+        # A cold link uses its own cache and the ordinary layout. Compare
+        # verified live coverage, since addresses and spare capacity differ.
+        images = ["out", "fresh"]
+        if not broken:
+            cold = [linker, "--no-incremental", *common, "-o", "cold", *objects]
+            link(work, cold, dict(env, BALD_CACHE=str(work / f"cold-cache-{step}")), "full")
+            check = subprocess.run([validator, "--invocation", *cold], cwd=work,
+                                   capture_output=True, text=True, timeout=30)
+            require(check.returncode == 0 and check.stdout == coverage,
+                    f"{history.__name__} {step}: expected {coverage}, got {check.stdout}{check.stderr}")
+            counts["cold verified"] += 1
+            images.append("cold")
         # Execution is an independent cross-check after artifact validation.
         subprocess.run(["ld.bfd", *flags, "-o", "fresh", *objects], cwd=work, check=True, timeout=30)
-        for image in ("out", "fresh"):
+        for image in images:
             code = subprocess.run([work / image], timeout=3).returncode
             require(code == status, f"{history.__name__} {step} {image}: expected {status}, got {code}")
 
@@ -178,6 +227,8 @@ if __name__ == "__main__":
     for case in (lost_callee, detached_cycle, transfer, archive_member):
         with tempfile.TemporaryDirectory(prefix=case.__name__) as directory:
             replay(Path(directory), case, args.linker.resolve(), args.validator.resolve(), totals)
+    with tempfile.TemporaryDirectory(prefix="fields") as directory:
+        totals.update(field_history(args.linker.resolve(), args.validator.resolve(), Path(directory)))
     if args.broken_linker:
         with tempfile.TemporaryDirectory(prefix="before-fix") as directory:
             replay(Path(directory), lost_callee, args.broken_linker.resolve(), args.validator.resolve(), totals, broken=True)
