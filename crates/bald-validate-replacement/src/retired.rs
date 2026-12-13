@@ -149,6 +149,9 @@ pub struct Inputs<'a> {
     step: Option<Step<'a>>,
     pub(crate) main: Option<Id>,
     pub prior: Prior,
+    /// Old payloads for plain, relocation-free read-only sections that
+    /// grew. Only these sizes describe the slots in the original file.
+    pub grown: BTreeMap<Id, &'a [u8]>,
     pub atoms: BTreeMap<Id, &'a [u8]>,
 }
 
@@ -193,6 +196,15 @@ pub fn inputs<'a>(step: Option<Step<'a>>, current: &[&[u8]], objects: &[Elf<'_>]
                     return Err(Unsupported("ambiguous changed main function".into()));
                 }
                 retired.prior.text.insert((file, i), a.size);
+            }
+            if initial.gc_sections && a.name.starts_with(b".rodata.") && a.flags == 2 && a.size != b.size {
+                if (a.kind, b.kind, b.name, b.flags, b.align) != (1, 1, a.name, a.flags, a.align)
+                    || !(1..b.size).contains(&a.size)
+                    || prior.relas.iter().chain(&obj.relas).any(|r| r.section == i)
+                {
+                    return Err(Unsupported("changed read-only section shape".into()));
+                }
+                retired.grown.insert((file, i), a.data);
             }
             if !is_merge(&a) && !is_merge(&b) || is_merge(&a) && is_merge(&b) && a.data == b.data {
                 continue;

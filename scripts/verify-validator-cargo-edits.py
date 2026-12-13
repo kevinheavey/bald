@@ -92,7 +92,8 @@ def prepare(args, original):
         return cmd, dict(env, CARGO_PKG_VERSION=version), source / "src"
 
     cmd, variables, src = compiler(args.package)
-    for label, version in [("base", "1.0.0"), ("edited", "1.0.1")]:
+    new_version = "1.0.1+incremental.validation.20261213" if args.grow_leaf else "1.0.1"
+    for label, version in [("base", "1.0.0"), ("edited", new_version)]:
         subprocess.run([*cmd, "--crate-type=bin", "--emit=obj", "-o", label + ".o", src / "main.rs"],
                        cwd=work, env=dict(variables, CARGO_PKG_VERSION=version), check=True, timeout=120)
     require(sha256_file(work / "base.o") != sha256_file(work / "edited.o"), "leaf edit did not change code")
@@ -115,7 +116,7 @@ def prepare(args, original):
     (work / "driver").mkdir()
     (work / "driver/ld.bfd").symlink_to(args.linker)
     names = ("base.o", "edited.o", "libs/" + archive, "edited/" + archive)
-    return dict(archive=archive, artifacts={name: sha256_file(work / name) for name in names})
+    return dict(archive=archive, version=new_version, artifacts={name: sha256_file(work / name) for name in names})
 
 
 def arguments(args, original, archive):
@@ -179,8 +180,7 @@ def check_observations(original, saved, redirects, expected):
     require(saved["driver_sha256"] == original["driver_sha256"], "changed linker")
 
 
-def exercise(app, name, leaf, dependency):
-    version = "1.0.1" if leaf else "1.0.0"
+def exercise(app, name, version, dependency):
     text = subprocess.check_output([app, "--version"], text=True, timeout=30)
     require(version in text, text)
     if name == "bald":
@@ -321,7 +321,8 @@ def publish(args, original, prepared, label, previous):
     saved = json.loads((dest / "manifest.json").read_bytes())
     check_observations(original, saved, redirects, expected)
     require(saved["output_sha256"] == sha256_file(work / output), f"{label}: unsealed output")
-    text = exercise(work / output, args.package, leaf, dependency)
+    version = prepared.get("version", "1.0.1") if leaf else "1.0.0"
+    text = exercise(work / output, args.package, version, dependency)
     stage = dict(stage=label, route=route, pin=pin, version=text)
     if fallback:
         stage["fallback"] = fallback
@@ -360,16 +361,21 @@ def stale_control(args, previous, current, *, after=None):
         return survey.replay(current.name + "-stale", stale, sha256_file(manifest), args, after=after)
 
 
-def baseline(args, stages, label):
-    # A replaced dependency can leave the old atom in a still-live
-    # merged pool. Check it against the initial incremental publication.
+def baseline(args, stages, label, *, growing=False):
+    # A growing version string releases its previous read-only slot.
+    # A replaced self-link dependency can leave an old merged atom.
+    if label not in ("leaf", "dependency", "restart"):
+        return None
+    cold = args.work / "cold", stages[STAGES.index("cold")]["pin"]
+    if growing and stages[STAGES.index("leaf")]["route"] == "replace-link":
+        return cold
     if args.package != "bald" or label not in ("dependency", "restart"):
         return None
     if stages[STAGES.index("dependency")]["route"] != "replace-link":
         return None
     if label == "restart" and stages[STAGES.index("restart")]["route"] != "null-link":
         return None
-    return args.work / "cold", stages[STAGES.index("cold")]["pin"]
+    return cold
 
 
 def history(args):
@@ -412,6 +418,8 @@ def run_stages(args):
     else:
         initial = dict(package=args.package, pin=args.pin, linker_sha256=sha256_file(args.linker),
                        share_inputs=args.share_inputs)
+        if args.grow_leaf:
+            initial["grow_leaf"] = True
         if args.resume:
             report = json.loads(check.read_text())
             require(report["origin"] == initial, "resume requires the original application, pin and driver")
@@ -448,7 +456,7 @@ def run_stages(args):
             check_publication(report, stage, manifest, previous_manifest)
             previous_manifest = manifest
             save_json(check, report)
-        after = baseline(args, report["stages"], label)
+        after = baseline(args, report["stages"], label, growing=initial.get("grow_leaf", False))
         row = survey.replay(label, directory, stage["pin"], args, after=after)
         stage["validation"] = row
         stage.pop("stale", None)
@@ -483,6 +491,7 @@ def main():
     parser.add_argument("--validator", type=Path, required=True)
     parser.add_argument("--work", type=Path, required=True, help="new directory beside the frozen inputs")
     parser.add_argument("--through", choices=STAGES, default=STAGES[-1])
+    parser.add_argument("--grow-leaf", action="store_true", help="increase the linked version string by 32 bytes")
     parser.add_argument("--resume", action="store_true", help="recheck completed stages and continue the history")
     parser.add_argument("--replay-only", metavar="HISTORY_SHA256",
                         help="validate frozen stages with an externally pinned history.json, without relinking")
@@ -499,7 +508,7 @@ def main():
     if args.replay_only is not None:
         if not re.fullmatch("[0-9a-f]{64}", args.replay_only):
             parser.error("--replay-only requires a trusted SHA-256 digest of history.json")
-        if args.resume or args.share_inputs or args.linker or args.snapshot:
+        if args.resume or args.share_inputs or args.linker or args.snapshot or args.grow_leaf:
             parser.error("--replay-only takes no link or resume options")
     elif not args.linker or not args.snapshot or args.json:
         parser.error("linking requires --linker and --snapshot, and writes its report to WORK/history.json")

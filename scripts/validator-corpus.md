@@ -196,6 +196,14 @@ of the dependency must reproduce exactly before the edit. The driver
 checks every output's behavior. For Bald it also compares a small program
 linked by both the original and the newly built linker.
 
+Add `--grow-leaf` to increase the version string by 32 bytes. Keep
+the same option on resume. Replay reads this choice from the pinned
+history. After a replacement, validation uses the initial incremental
+capture to recover the released read-only slot length. It checks the
+old bytes against the original contribution and checks the larger live
+copy using its own anchors, extent and bytes. The local positive case
+uses `bald-lto-build`. This does not cover adding or removing sections.
+
 Each stage stores a sealed capture. The first incremental capture keeps an
 independent copy of all active inputs. Later snapshots share equal blobs
 by hard link. The default profile requires the restart to take the no-op

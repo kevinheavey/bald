@@ -297,6 +297,14 @@ pub fn update(
     let mut ext = extension(objects, dead, image, ro, locations, previous)?;
     let boundaries: BTreeSet<_> = ext.iter().map(|(&(f, i), &addr)| (f, addr + objects[f].sections[i].size)).collect();
     let changed: Vec<_> = ext.keys().map(|id| id.0).collect::<BTreeSet<_>>().into_iter().collect();
+    // Only the files with an identified extension release their old
+    // read-only slots. The new, larger value can use another released
+    // slot or the extension. Both require an independent anchor below.
+    for id in previous.grown.keys() {
+        if !locations.contains_key(id) || changed.binary_search(&id.0).is_err() {
+            return Err(Unsupported("growing read-only input needs a re-placed object".into()));
+        }
+    }
     if previous.prior.text.keys().any(|id| changed.binary_search(&id.0).is_err()) {
         // An older image can have no copy for the newly grown file.
         // A unique global main with the wrong size independently refutes
@@ -332,7 +340,8 @@ pub fn update(
                 if s.size == 0 {
                     continue;
                 }
-                let limit = old.address.checked_add(s.size).ok_or("slot overflow")?;
+                let size = previous.grown.get(&id).map_or(s.size, |old| old.len() as u64);
+                let limit = old.address.checked_add(size).ok_or("slot overflow")?;
                 // A code edit can change both a table's target and its
                 // addends. Never replace verified cold words with values
                 // reconstructed from the current input.
@@ -340,7 +349,11 @@ pub fn update(
                 let original = if out.name == b".rodata"
                     && let Some((addr, data)) = previous.original_rodata()
                 {
-                    Cow::Borrowed(read(Section { addr, data, ..out }, old.address, s.size)?)
+                    let bytes = read(Section { addr, data, ..out }, old.address, size)?;
+                    if previous.grown.get(&id).is_some_and(|&old| old != bytes) {
+                        return Err(Unsupported("missing prior read-only copy".into()));
+                    }
+                    Cow::Borrowed(bytes)
                 } else {
                     switch_words(id, obj, old.address, locations).map_or_else(|| Cow::Borrowed(s.data), Cow::Owned)
                 };
