@@ -55,6 +55,8 @@ pub struct Tables {
     pub relr: Option<LoadedTable<Relr>>,
     /// The dynamic symbol tables a patch that changed the exports moved.
     pub dynamic: Vec<Moved>,
+    /// Current .tdata and .tbss alignment after a template rebuild.
+    pub tls_align: Option<(u64, u64)>,
     /// How many libraries `.gnu.version_r` names, if the patch rebuilt it.
     pub versioned: Option<u32>,
 }
@@ -164,6 +166,13 @@ pub fn rewrite(
     }
     for &(name, extent) in &tables.dynamic {
         set(name, extent);
+    }
+    if let Some((data, zero)) = tables.tls_align {
+        for (name, align) in [(b".tdata".as_slice(), data), (b".tbss", zero)] {
+            if let Some(i) = image.elf.find(name) {
+                sections[i].align = align;
+            }
+        }
     }
     if let (Some(count), Some(i)) = (tables.versioned, image.elf.find(b".gnu.version_r")) {
         sections[i].info = count;

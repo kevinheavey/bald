@@ -5749,3 +5749,56 @@ thing: .fill {n},8,5
         }
     }
 }
+
+/// Changing alignment alone rebuilds the template. The section table
+/// must follow the active layout, including each driver's convention
+/// for the first section when .tbss has stricter alignment.
+#[test]
+fn moved_tls_sections_have_current_alignments() {
+    use bald_test_support_host_tools::elf_image::{Image, PT_TLS};
+    for name in ["ld.bfd", "ld.lld"] {
+        let Some(mut t) = TestDir::x86_64_quiet() else { return };
+        let linker = bald_as(t.dir.path(), name);
+        for (i, (data, zero)) in [(4, 64), (16, 32), (8, 4)].into_iter().enumerate() {
+            let input = t.obj(
+                "unit.s",
+                &format!(
+                    r#".file "unit.c"
+.globl _start
+_start:
+.cfi_startproc
+mov $60,%eax
+xor %edi,%edi
+syscall
+.cfi_endproc
+.section .tdata,"awT",@progbits
+.balign {data}
+.long 3
+.section .tbss,"awT",@nobits
+.balign {zero}
+.zero 32
+.section .note.GNU-stack,"",@progbits
+"#
+                ),
+                &[],
+            );
+            let output = t.path("out");
+            let log = checked_log(
+                Command::new(&linker)
+                    .args(["--no-fork", "-static", "--incremental", "--stats", "-o"])
+                    .arg(&output)
+                    .arg(input),
+            );
+            assert_eq!(route(&log), if i == 0 { "full" } else { "replace" }, "{log}");
+            let image = Image::read(&output);
+            let block = data.max(zero);
+            assert_eq!(image.segments.iter().find(|p| p.kind == PT_TLS).unwrap().align, block);
+            let first = if name == "ld.bfd" { block } else { data };
+            for (section, expected) in [(".tdata", first), (".tbss", zero)] {
+                let s = image.expect(section);
+                assert_eq!(s.align, expected, "{name} {s:?}");
+                assert!(s.addr.is_multiple_of(s.align));
+            }
+        }
+    }
+}

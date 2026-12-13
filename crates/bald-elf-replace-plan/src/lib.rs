@@ -475,7 +475,7 @@ pub fn plan(
     let lives = liveness(par, objects, discarded_sections, &definitions, options, image.pie)?;
     let mut reused = bald_elf_replace_spans::Taken::default();
     if let Some(order) = &options.template {
-        template(image, objects, order, &lives, areas, &mut plan)?;
+        template(image, objects, order, &lives, areas, &mut plan, options.lld)?;
     }
     // A section rustc moved to another codegen unit may stay where it was
     // while the unit it left is laid out again too: that unit's places are
@@ -530,6 +530,7 @@ fn template(
     lives: &[Live],
     areas: &mut Areas,
     plan: &mut Plan,
+    lld: bool,
 ) -> Result<(), String> {
     if image.tls.is_none() {
         return Err("the image has no thread-local segment to lay out again".into());
@@ -562,12 +563,14 @@ fn template(
     // The template has its own .tdata section. Keep it above every
     // ordinary allocation, which .got or .bald.data must still describe
     // as one contiguous prefix. Leave the GOT a whole number of words.
-    let old_align = image.elf.find(b".tdata").map_or(1, |i| image.elf.sections[i].align);
-    let start = area.take_tail(laid.initialized.max(1), laid.align.max(old_align).max(8))?;
+    let start = area.take_tail(laid.initialized.max(1), laid.align.max(8))?;
     for (&((_, i), k, _), offset) in sections.iter().zip(offsets) {
         plan.thread_local.insert((k, i), start + offset);
     }
-    plan.template = Some(bald_elf_replace_tls::Rebuilt { start, ..laid });
+    // A GNU link raises the first TLS section's alignment to that of
+    // the whole block. LLD keeps each section's own alignment.
+    let initialized_align = if lld { laid.initialized_align } else { laid.align };
+    plan.template = Some(bald_elf_replace_tls::Rebuilt { start, initialized_align, ..laid });
     Ok(())
 }
 /// An object's live sections, and its unwind records for them.
