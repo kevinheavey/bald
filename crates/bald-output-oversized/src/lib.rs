@@ -8,6 +8,13 @@
 //! is kept: its excess extents are freed in 1-3 ms beside the writes, where a
 //! new file would allocate the whole image serially (Blender release's
 //! 805 MiB estimate for a 249 MiB image: 14-20 ms).
+//!
+//! A prepared file is replaced only when the image is a small part of it.
+//! The new file must allocate and fault the whole image again on the
+//! critical path, which grows with the image, while the excess the
+//! replacement avoids grows with the estimate. With prepared pages, Blender
+//! release (3.1x) took 279 ms replaced against 158 ms kept, and libmergedlo
+//! release (4x) 256 against 188, on a 96-CPU EPYC with ext4.
 use bald_output_io::OutputTransaction;
 use bald_output_prepare::OpenedOutput;
 use std::path::Path;
@@ -15,7 +22,7 @@ use std::path::Path;
 /// Whether an estimate of `prepared` bytes for an image of `image` bytes is
 /// worth replacing rather than cutting to size.
 pub fn oversized(prepared: u64, image: u64) -> bool {
-    prepared >= image.saturating_mul(2) && prepared - image >= 32 << 20
+    prepared >= image.saturating_mul(16) && prepared - image >= 32 << 20
 }
 
 /// Swap `opened`'s fresh, oversized working file for a new empty one under
