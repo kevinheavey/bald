@@ -68,6 +68,7 @@ pub struct BuiltImage {
 }
 
 struct LinkView<'a> {
+    arch: Arch,
     names: &'a NameTable<'a>,
     globals: &'a FxHashMap<NameId, Def>,
     placements: &'a MachoPlacements,
@@ -119,7 +120,7 @@ pub fn build(par: &bald_par::Par, request: ImageRequest<'_>) -> Result<BuiltImag
         let end = offset.checked_add(data.len()).context("created-section size exceeds usize")?;
         output.get_mut(offset..end).context("created-section bytes exceed output")?.copy_from_slice(data);
     }
-    let linked = LinkView { names, globals, placements, objects, out_secs: &out_secs };
+    let linked = LinkView { arch, names, globals, placements, objects, out_secs: &out_secs };
     let init_routine = init_address(init, demangle, &linked)?;
     write_stubs(
         &mut output,
@@ -299,7 +300,7 @@ fn write_objc(
             .copied()
             .or_else(|| linked.globals.get(&objc_msg_send).map(|&def| linked.address(def)))
             .context("compact Objective-C stub has no dispatcher")?,
-        ObjcEncoding::Arm64Full | ObjcEncoding::X86 => msg_send_got,
+        ObjcEncoding::Arm64Full | ObjcEncoding::X86 | ObjcEncoding::Arm => msg_send_got,
     };
     let plan = ObjcStubs {
         names,
@@ -341,6 +342,7 @@ fn emit_objc(plan: ObjcStubs<'_>, output: &mut [u8], name_table: &NameTable, out
         target,
     } = plan;
     let stride = encoding.stride();
+    let width = if encoding == ObjcEncoding::Arm { 4 } else { 8 };
     let mut rebases = Vec::with_capacity(names.len());
     let mut meth_offset = 0usize;
     for (index, &name) in names.iter().enumerate() {
@@ -348,9 +350,13 @@ fn emit_objc(plan: ObjcStubs<'_>, output: &mut [u8], name_table: &NameTable, out
         let meth_field = out_secs[methname.index()].offset as usize + method_base as usize + meth_offset;
         output[meth_field..meth_field + selector.len()].copy_from_slice(selector);
         let meth_address = out_secs[methname.index()].addr + method_base + meth_offset as u64;
-        let selref_address = out_secs[selrefs.index()].addr + selector_base + (index * 8) as u64;
-        let selref_field = out_secs[selrefs.index()].offset as usize + selector_base as usize + index * 8;
-        Le::put_at::<u64>(output, selref_field, meth_address);
+        let selref_address = out_secs[selrefs.index()].addr + selector_base + (index * width) as u64;
+        let selref_field = out_secs[selrefs.index()].offset as usize + selector_base as usize + index * width;
+        if width == 4 {
+            Le::put_at(output, selref_field, u32::try_from(meth_address)?);
+        } else {
+            Le::put_at(output, selref_field, meth_address);
+        }
         rebases.push(selref_address);
         let stub_address = stubs_address + (index * stride) as u64;
         let stub_field = out_secs[stubs.index()].offset as usize + stub_base as usize + index * stride;
@@ -367,6 +373,24 @@ fn emit_objc(plan: ObjcStubs<'_>, output: &mut [u8], name_table: &NameTable, out
                 bald_macho_core::write_objc_stub_small(output, stub_field, stub_address, selref_address, target)?;
             }
             ObjcEncoding::Arm64Full => write_objc_stub(output, stub_field, stub_address, selref_address, target),
+            ObjcEncoding::Arm => {
+                // Materialize PC-relative addresses for the selector and dispatcher slots.
+                for (word, value) in [
+                    0xe59f_1010,
+                    0xe08f_1001,
+                    0xe591_1000,
+                    0xe59f_c008,
+                    0xe08f_c00c,
+                    0xe59c_f000,
+                    selref_address.wrapping_sub(stub_address + 12) as u32,
+                    target.wrapping_sub(stub_address + 24) as u32,
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    Le::put_at(output, stub_field + word * 4, value);
+                }
+            }
         }
         meth_offset += selector.len() + 1;
     }
@@ -395,17 +419,22 @@ fn write_local_got(
     let Some(section) = section else {
         return;
     };
-    let base_offset = linked.out_secs[section.index()].offset as u64 + (imported * 8) as u64;
+    let width = linked.arch.ptr_size();
+    let base_offset = linked.out_secs[section.index()].offset as u64 + imported as u64 * width;
     for (index, (name, def, owner)) in entries.slots().enumerate() {
         let Some(definition) = linked.definition(name, def, owner) else {
             continue;
         };
         let address = linked.address(definition);
-        let field = (base_offset + (index * 8) as u64) as usize;
-        Le::put_at::<u64>(output, field, address);
+        let field = (base_offset + index as u64 * width) as usize;
+        if linked.arch.is_64() {
+            Le::put_at(output, field, address);
+        } else {
+            Le::put_at(output, field, address as u32);
+        }
         // An absolute value does not move with the image.
         if !matches!(definition, Def::Absolute { .. }) {
-            rebases.push(local_base + (index * 8) as u64);
+            rebases.push(local_base + index as u64 * width);
         }
     }
 }

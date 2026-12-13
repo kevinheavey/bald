@@ -11775,6 +11775,7 @@ dependencies = [
  "bald-macho-link-synthetics",
  "bald-macho-names",
  "bald-macho-reloc-target",
+ "bald-macho-types",
  "bald-par",
  "bald-parallel-write",
  "bald-rayon",

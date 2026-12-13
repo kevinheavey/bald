@@ -162,7 +162,7 @@ pub fn link<'link>(
         anyhow::bail!("weak import of symbol '{name}' not supported because of option: -no_weak_imports");
     }
     let dylib = mode.is_dylib_like();
-    let base = opts.header.base(mode);
+    let base = opts.header.base_for(mode, arch);
     let dylib_weak_exports: FxHashSet<&[u8]> = (dylibs.iter())
         .flat_map(|dylib| dylib.weak_exports.iter().map(Vec::as_slice))
         .chain(opts.loader_weak_exports.iter().map(Vec::as_slice))
@@ -467,7 +467,7 @@ pub fn link<'link>(
     segments.extend((data_segs.iter()).map(|segment| (segment.name.as_str(), segment.vmaddr, segment.vmsize)));
     let tlvp = bald_macho_link_image::addresses::TlvpSlots::new(&tlvp_names, &tlvp_local, &tlvp_owner)?;
     let addresses = bald_macho_link_image::addresses::resolve(AddressRequest {
-        options: AddressOptions { mode, entry: opts.entry, demangle: opts.demangle, stub_size },
+        options: AddressOptions { mode, entry: opts.entry, demangle: opts.demangle, stub_size, arch },
         image: AddressImage { out_secs: &out_secs, placements: &placements, objects: &objects, synthetic: &synthetic },
         imports: AddressImports {
             stub_names: &stub_names,

@@ -88,7 +88,7 @@ pub fn prepare<'link>(
         anyhow::bail!("an executable must link with libSystem (-lSystem); pass -static for a static executable");
     }
     let dylib = mode.is_dylib_like();
-    let base = opts.header.base(mode);
+    let base = opts.header.base_for(mode, arch);
 
     // Interning reads only names, and atom splitting rewrites only sections
     // and each symbol's section index, so the two run concurrently; so do
