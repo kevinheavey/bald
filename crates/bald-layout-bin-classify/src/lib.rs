@@ -163,43 +163,29 @@ pub fn classify_all<'link>(
     if !force && !bald_performance_policy::merge::PRODUCTION.parallel_bin(total_sections) {
         return Ok(None);
     }
-    let per_file = {
-        par_collect_ok(
-            par,
-            par.iter(files).enumerate().map(|(fi, obj)| {
-                let discarded = discarded[fi].as_deref();
-                prepass_file(storage, obj, discarded, strip_debug, (script, fragment), naming)
-            }),
-        )
-    }?;
+    let walk = Walk { storage, strip_debug, naming, script, fragment };
+    let per_file = par_collect_ok(
+        par,
+        par.iter(files).enumerate().map(|(fi, obj)| {
+            let discarded = discarded[fi].as_deref();
+            if obj.common_storage.is_some() {
+                prepass_file::<true>(&walk, obj, discarded)
+            } else {
+                prepass_file::<false>(&walk, obj, discarded)
+            }
+        }),
+    )?;
     Ok(Some(PreClass { per_file, naming }))
 }
 
 /// The name-heavy half of classify: decide each section's PreSec. Reads
 /// only the parsed object, the COMDAT mask, and --strip-debug.
-fn prepass_file<'link>(
-    storage: &'link LinkStorage,
+fn prepass_file<'link, const COMMON: bool>(
+    walk: &Walk<'_, 'link>,
     obj: &ObjectFile<'link>,
     comdat_mask: Option<&[bool]>,
-    strip_debug: DebugOutput,
-    (script, fragment): (Option<&bald_script_sections::Sections>, Option<&bald_script_sections::Sections>),
-    naming: OrphanNaming,
 ) -> Result<PreFile<'link>> {
-    if obj.common_storage.is_some() {
-        prepass_file_impl::<true>(storage, obj, comdat_mask, strip_debug, (script, fragment), naming)
-    } else {
-        prepass_file_impl::<false>(storage, obj, comdat_mask, strip_debug, (script, fragment), naming)
-    }
-}
-
-fn prepass_file_impl<'link, const COMMON: bool>(
-    storage: &'link LinkStorage,
-    obj: &ObjectFile<'link>,
-    comdat_mask: Option<&[bool]>,
-    strip_debug: DebugOutput,
-    (script, fragment): (Option<&bald_script_sections::Sections>, Option<&bald_script_sections::Sections>),
-    naming: OrphanNaming,
-) -> Result<PreFile<'link>> {
+    let Walk { storage, strip_debug, naming, script, .. } = *walk;
     const PACKED_SECTION_LIMIT: usize = 1 << 24;
     enum ActiveBuffer<'a> {
         Packed(&'a mut [std::mem::MaybeUninit<u32>]),
@@ -245,7 +231,6 @@ fn prepass_file_impl<'link, const COMMON: bool>(
     let hints = (naming.lld && script.is_none() && !naming.relocatable && obj.place_hints.len() == obj.sections.len())
         .then_some(obj.place_hints)
         .filter(|_| storage.section_hinter().is_some_and(|(keep, _)| *keep == naming.keep_text_prefix));
-    let walk = Walk { storage, strip_debug, naming, script, fragment };
     // Per distinct hint (`bald_section_hints::key`): None until decided,
     // then the Place index, or None for a section left unplaced.
     let mut by_hint: [Option<Option<u8>>; bald_section_hints::KEYS] = [None; bald_section_hints::KEYS];
@@ -490,41 +475,53 @@ fn hint_agrees(
         && !is_eh_frame_section(name)
 }
 
-/// Pack precomputed classes with current discard masks; GC only adds drops.
-/// Chunk keys use interned output names without decoding them again.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the per-file worker intentionally receives eight independent narrow inputs"
-)]
-pub fn pack_file<'link>(
+/// Placement inputs shared by the preclassified and single-pass workers.
+pub struct Packing<'script, 'link> {
+    pub storage: &'link LinkStorage,
+    pub script: Option<&'script bald_script_sections::Sections>,
+    pub fragment: Option<&'script bald_script_sections::Sections>,
+    pub deletions: &'script Deletions,
+    pub incremental: bool,
+}
+
+#[inline]
+fn allocate_bin<'link>(
     storage: &'link LinkStorage,
-    file: FileId,
-    obj: &ObjectFile<'link>,
-    (script, fragment): (Option<&bald_script_sections::Sections>, Option<&bald_script_sections::Sections>),
-    pre: PreFile<'link>,
-    comdat_mask: Option<&[bool]>,
-    deletions: &Deletions,
-    incremental: bool,
-) -> Result<&'link mut FileBin<'link>> {
-    let PreFile { active, stack_exec, names, priority_secs, link_order_secs, warning_secs, naming, contracts: _ } = pre;
-    let (classes, fb) = storage.with_arena(|arena| {
-        let classes = arena.slice_zeroed::<PackedClass>(obj.sections.len());
+    len: usize,
+    pre: Option<&PreFile<'link>>,
+) -> (&'link mut [PackedClass], &'link mut FileBin<'link>) {
+    storage.with_arena(|arena| {
+        let classes = arena.slice_zeroed::<PackedClass>(len);
         let fb = unsafe {
             arena.boxed_borrowed(FileBin {
                 classes: &mut [],
-                active_secs: Some(active),
+                active_secs: pre.map(|p| p.active),
                 chunks: Chunks::new(),
-                stack_exec,
+                stack_exec: pre.is_some_and(|p| p.stack_exec),
                 merge_secs: &[],
                 special_secs: &[],
-                priority_secs,
-                link_order_secs,
-                warning_secs,
+                priority_secs: pre.map_or(&[], |p| p.priority_secs),
+                link_order_secs: pre.map_or(&[], |p| p.link_order_secs),
+                warning_secs: pre.map_or(&[], |p| p.warning_secs),
                 has_eh_frame: false,
             })
         };
         (classes, fb)
-    });
+    })
+}
+
+/// Pack precomputed classes with current discard masks; GC only adds drops.
+/// Chunk keys use interned output names without decoding them again.
+pub fn pack_file<'link>(
+    packing: &Packing<'_, 'link>,
+    file: FileId,
+    obj: &ObjectFile<'link>,
+    pre: PreFile<'link>,
+    comdat_mask: Option<&[bool]>,
+) -> Result<&'link mut FileBin<'link>> {
+    let Packing { storage, script, fragment, deletions, incremental } = *packing;
+    let PreFile { active, names, naming, .. } = pre;
+    let (classes, fb) = allocate_bin(storage, obj.sections.len(), Some(&pre));
     // Few sections per file merge or are special: lists of exactly those,
     // not section-count buffers, which spread a file's pages out.
     let (mut merge, mut special) = (Vec::new(), Vec::new());
@@ -573,29 +570,14 @@ pub fn pack_file<'link>(
                         Some(bald_script_sections::Place::Into { name, rank, .. }) => {
                             (storage.with_arena(|arena| arena.aligned_copy(name)), ContribRank::named(rank)?)
                         }
-                        _ if bald_layout_input_placement::ordering_fragment_name(
+                        _ if let Some(name) = bald_layout_input_placement::ordering_fragment_name(
                             fragment,
                             obj,
                             in_name,
                             obj.sections[shndx].sh_flags,
-                        )
-                        .is_some() =>
+                        ) =>
                         {
-                            (
-                                storage
-                                    .retain(
-                                        bald_layout_input_placement::ordering_fragment_name(
-                                            fragment,
-                                            obj,
-                                            in_name,
-                                            obj.sections[shndx].sh_flags,
-                                        )
-                                        .unwrap()
-                                        .to_vec(),
-                                    )
-                                    .as_slice(),
-                                ContribRank::ORPHAN,
-                            )
+                            (storage.retain(name.to_vec()).as_slice(), ContribRank::ORPHAN)
                         }
                         _ => (
                             scripted_orphan_name(obj, in_name, &obj.sections[shndx], naming),
@@ -654,78 +636,31 @@ pub struct FileBin<'link> {
 
 /// Classify one file's sections and pack its placed sections into per-output-
 /// name chunks. Pure per-file work — runs in parallel across files.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the per-file worker intentionally receives nine independent narrow inputs"
-)]
 pub fn classify_file<'link>(
-    storage: &'link LinkStorage,
+    packing: &Packing<'_, 'link>,
     file: FileId,
     obj: &ObjectFile<'link>,
     comdat_mask: Option<&[bool]>,
     strip_debug: DebugOutput,
-    deletions: &Deletions,
-    incremental: bool,
-    (script, fragment): (Option<&bald_script_sections::Sections>, Option<&bald_script_sections::Sections>),
     naming: OrphanNaming,
 ) -> Result<&'link mut FileBin<'link>> {
     if obj.common_storage.is_some() {
-        classify_file_impl::<true>(
-            storage,
-            file,
-            obj,
-            comdat_mask,
-            strip_debug,
-            deletions,
-            incremental,
-            (script, fragment),
-            naming,
-        )
+        classify_file_impl::<true>(packing, file, obj, comdat_mask, strip_debug, naming)
     } else {
-        classify_file_impl::<false>(
-            storage,
-            file,
-            obj,
-            comdat_mask,
-            strip_debug,
-            deletions,
-            incremental,
-            (script, fragment),
-            naming,
-        )
+        classify_file_impl::<false>(packing, file, obj, comdat_mask, strip_debug, naming)
     }
 }
 
-#[expect(clippy::too_many_arguments, reason = "same inputs as the per-file dispatcher")]
 fn classify_file_impl<'link, const COMMON: bool>(
-    storage: &'link LinkStorage,
+    packing: &Packing<'_, 'link>,
     file: FileId,
     obj: &ObjectFile<'link>,
     comdat_mask: Option<&[bool]>,
     strip_debug: DebugOutput,
-    deletions: &Deletions,
-    incremental: bool,
-    (script, fragment): (Option<&bald_script_sections::Sections>, Option<&bald_script_sections::Sections>),
     naming: OrphanNaming,
 ) -> Result<&'link mut FileBin<'link>> {
-    let (classes, fb) = storage.with_arena(|arena| {
-        let classes = arena.slice_zeroed::<PackedClass>(obj.sections.len());
-        let fb = unsafe {
-            arena.boxed_borrowed(FileBin {
-                classes: &mut [],
-                active_secs: None,
-                chunks: Chunks::new(),
-                stack_exec: false,
-                merge_secs: &[],
-                special_secs: &[],
-                priority_secs: &[],
-                link_order_secs: &[],
-                warning_secs: &[],
-                has_eh_frame: false,
-            })
-        };
-        (classes, fb)
-    });
+    let Packing { storage, script, fragment, deletions, incremental } = *packing;
+    let (classes, fb) = allocate_bin(storage, obj.sections.len(), None);
     let mut script_names = rustc_hash::FxHashMap::default();
     // Few sections per file merge or are special: lists of exactly those,
     // not section-count buffers, which spread a file's pages out.
