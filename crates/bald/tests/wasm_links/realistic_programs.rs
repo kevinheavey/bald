@@ -26,6 +26,25 @@ fn type_section_follows_first_type_relocation() {
     assert_eq!(section(&bald, 1, ""), expected, "type section");
 }
 
+/// This object defines just one symbol. Its indirect calls reference type
+/// indices 1, 2 and 3, all of them outside that object's symbol table.
+#[test]
+fn dynamic_imports_skip_indirect_call_types() {
+    let Some(temp) = setup_with_ar() else { return };
+    let dir = temp.path();
+    let object = compile(
+        dir,
+        "types",
+        "int run(unsigned x) { ((void (*)(int))x)(1); ((void (*)(void))x)(); return ((int (*)(int, int))x)(1, 2); }",
+        &["-O2"],
+    );
+    let (reference, bald) =
+        link_both(dir, &["--no-entry", "--export=run", "--unresolved-symbols=import-dynamic"], &[object]);
+    assert_eq!(imports(&bald), imports(&reference));
+    assert_eq!(section(&bald, 1, ""), section(&reference, 1, ""));
+    assert_eq!(section(&bald, 10, ""), section(&reference, 10, ""));
+}
+
 /// In a shared library, a called function that the library defines but may be
 /// preempted (a default-visibility weak definition, such as a C++ inline method
 /// or a C weak hook) is imported from `env` like an undefined one. wasm-ld 23

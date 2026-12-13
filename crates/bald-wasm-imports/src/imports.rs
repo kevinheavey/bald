@@ -576,12 +576,13 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                     18 => "TABLE_INDEX_SLEB64",
                     _ => continue,
                 };
-                if opts.pic() || imported(resolve((oi, rel.index()))) {
+                let Some(index) = rel.symbol_index() else { continue };
+                if opts.pic() || imported(resolve((oi, index.0 as usize))) {
                     errors.push(format!(
                         "{}: relocation R_WASM_{kind} cannot be used against symbol `{}`; \
                          recompile with -fPIC",
                         member(&objects[oi].name),
-                        display_name(objects[oi].symbols[rel.index()].name, opts.diagnostics.demangle)
+                        display_name(objects[oi].symbols[index.0 as usize].name, opts.diagnostics.demangle)
                     ));
                 }
             }
@@ -614,7 +615,8 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                 if !matches!(rel.kind, 2 | 5 | 7 | 13 | 16 | 19) {
                     continue;
                 }
-                let r = resolve((oi, rel.index()));
+                let Some(index) = rel.symbol_index() else { continue };
+                let r = resolve((oi, index.0 as usize));
                 let s = &objects[r.0].symbols[r.1];
                 // bald defines these functions itself, so like any local
                 // definition they need a GOT.func import only when a shared
@@ -710,9 +712,13 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             .chain(live_data.iter().map(|(oi, di)| (oi, &objects[oi].data[di])))
         {
             for rel in objects[oi].relocs(chunk) {
-                let r = resolve((oi, rel.index()));
+                if !matches!(rel.kind, 2 | 7 | 13 | 19) {
+                    continue;
+                }
+                let Some(index) = rel.symbol_index() else { continue };
+                let r = resolve((oi, index.0 as usize));
                 let s = &objects[r.0].symbols[r.1];
-                if s.kind != 0 || !s.undefined() || values.get(&r).is_none() || !matches!(rel.kind, 2 | 7 | 13 | 19) {
+                if s.kind != 0 || !s.undefined() || values.get(&r).is_none() {
                     continue;
                 }
                 let index = *global_import_ids
