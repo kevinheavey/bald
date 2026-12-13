@@ -1989,6 +1989,67 @@ fn repack_null_proof_archive(t: &TestDir, marker: u8) {
     std::thread::sleep(std::time::Duration::from_millis(50));
 }
 
+#[test]
+fn structural_relinks_replay_the_stack_warning_once() {
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
+    let mut t = TestDir::new();
+    let inputs = [rustc_main(&mut t), t.path("libproof.rlib")];
+    t.pie("value.c", "int value(int x) { return x * 5; }\n");
+    t.pie("greet.c", GREET);
+    let check = |t: &TestDir, image, expected, structural| {
+        let mut command = pie_command(t, image, &["-Wl,-z,execstack,--warn-execstack"], &inputs);
+        let log = expect_route(checked_log(command.env("BALD_INTERNAL_REPLACE_SPACING", "0")), expected);
+        assert_eq!(log.contains("replace-prove:"), structural, "{log}");
+        assert_eq!(log.matches("executable stack").count(), 1, "{log}");
+    };
+    repack_null_proof_archive(&t, 1);
+    check(&t, "out", "full", false);
+    check(&t, "out", "null", false);
+    repack_null_proof_archive(&t, 2);
+    check(&t, "out", "null", true);
+    assert!(t.path("cache.elf-verified").is_file());
+    // Match the output's stack policy so the code edit can be re-placed.
+    t.obj("value.c", "int value(int x) { return x * 9 + 2; }\n", &[FLAGS, &["-Wa,--execstack"]].concat());
+    repack_null_proof_archive(&t, 3);
+    check(&t, "out", "replace", true);
+    check(&t, "out", "null", false);
+    // A mismatch declines the next attempt. Only the full link should warn.
+    t.pie("value.c", "int value(int x) { return x * 8 + 1; }\n");
+    repack_null_proof_archive(&t, 4);
+    check(&t, "out", "full", true);
+    check(&t, "fresh", "full", false);
+}
+
+#[test]
+fn changed_objects_refresh_the_list_of_stack_warning_sources() {
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
+    let mut t = TestDir::new();
+    let inputs = [rustc_main(&mut t), t.path("libproof.rlib")];
+    let flags = [FLAGS, &["-Wa,--execstack"]].concat();
+    t.pie("value.c", "int value(int x) { return x * 5; }\n");
+    t.obj("greet.c", GREET, &flags);
+    let link = |t: &TestDir, image, expected| {
+        let mut command = pie_command(t, image, &["-Wl,--warn-execstack"], &inputs);
+        let log = expect_route(checked_log(command.env("BALD_INTERNAL_REPLACE_SPACING", "0")), expected);
+        let mut warnings = log.lines().filter(|line| line.contains("requires executable stack"));
+        let warning = warnings.next().expect("expected stack warning").to_owned();
+        assert!(warnings.next().is_none(), "{log}");
+        warning
+    };
+    repack_null_proof_archive(&t, 1);
+    let first = link(&t, "out", "full");
+    assert!(first.contains("greet.o") && !first.contains("value.o"), "{first}");
+    repack_null_proof_archive(&t, 2);
+    assert_eq!(link(&t, "out", "null"), first);
+    // The stack remains executable, but both members now require it.
+    t.obj("value.c", "int value(int x) { return x * 9 + 2; }\n", &flags);
+    repack_null_proof_archive(&t, 3);
+    let fresh = link(&t, "fresh", "full");
+    assert!(fresh.contains("greet.o") && fresh.contains("value.o"), "{fresh}");
+    assert_eq!(link(&t, "out", "full"), fresh);
+    assert_eq!(link(&t, "out", "null"), fresh);
+}
+
 fn first_null_proof_fixture() -> (TestDir, Vec<PathBuf>) {
     let mut t = TestDir::new();
     deletes_outputs(&t);
