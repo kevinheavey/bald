@@ -6,16 +6,16 @@ and flags any run that crashes (signal), panics (Rust unwind, exit 101), or
 hangs. Builds its own corpus with clang's Apple cross target; skips cleanly if
 that target is unavailable.
 
-Usage:  uv run --script scripts/fuzz-macho.py [seconds] [random-seed]
+Usage:  uv run --script scripts/fuzz-macho.py [seconds] [random-seed] [--bald PATH]
 """
 
 import os, sys, random, struct, subprocess, tempfile, shutil
 
 
-from fuzz_support import MACHO_PLATFORM, macho_companions, run_mutations, mutation_settings, mutate_bytes
+from fuzz_support import bald_binary, MACHO_PLATFORM, macho_companions, run_mutations, mutation_settings, mutate_bytes
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BALD = os.path.join(ROOT, "target", "release", "bald")
+BALD = bald_binary(sys.argv, os.path.join(ROOT, "target", "release", "bald"))
 WORK = tempfile.mkdtemp(prefix="bald-machofuzz-")
 
 SRC = "extern int ext(int);\n__thread int tv = 3;\nint cv;\n" \

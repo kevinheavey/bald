@@ -4,15 +4,15 @@ seeds: a versioned DSO (.gnu.version_d / verdef), the system libc (a heavily
 versioned DSO), and a C++ object carrying rich .eh_frame / .gcc_except_table /
 COMDAT groups. Exercises dynamic.rs and eh_frame.rs. Flags panic/signal/hang.
 
-Usage:  uv run --script scripts/fuzz-dso.py [seconds] [random-seed]
+Usage:  uv run --script scripts/fuzz-dso.py [seconds] [random-seed] [--bald PATH]
 """
 
 import os, sys, random, struct, subprocess, tempfile, time, shutil
 
-from fuzz_support import check_seeds, finish_mutations, mutation_settings, run_mutation
+from fuzz_support import bald_binary, check_seeds, finish_mutations, mutation_settings, run_mutation
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BALD = os.path.join(ROOT, "target", "release", "bald")
+BALD = bald_binary(sys.argv, os.path.join(ROOT, "target", "release", "bald"))
 WORK = tempfile.mkdtemp(prefix="bald-dsofuzz-")
 
 CPP = """

@@ -5,15 +5,15 @@ bald's relocation-apply, GOT/PLT, and TLS-relaxation logic with adversarial-but-
 valid input — the paths a purely structural fuzzer rarely reaches because its
 mutations fail at parse. Flags panic/signal/hang.
 
-Usage:  uv run --script scripts/fuzz-semantic.py [seconds] [random-seed]
+Usage:  uv run --script scripts/fuzz-semantic.py [seconds] [random-seed] [--bald PATH]
 """
 import os, sys, random, struct, subprocess, tempfile, shutil
 
 
-from fuzz_support import run_mutations, mutation_settings
+from fuzz_support import bald_binary, run_mutations, mutation_settings
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BALD = os.path.join(ROOT, "target", "release", "bald")
+BALD = bald_binary(sys.argv, os.path.join(ROOT, "target", "release", "bald"))
 WORK = tempfile.mkdtemp(prefix="bald-semfuzz-")
 
 # A TU rich in relocation kinds: TLS (TLSGD/GOTTPOFF), GOT (REX_GOTPCRELX),

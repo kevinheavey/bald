@@ -18,15 +18,15 @@ object to link against, or the import path is never entered and the .lib is
 just an archive nobody reads. Both arms skip loudly when their tools are
 missing rather than passing silently.
 
-Usage:  uv run --script scripts/fuzz-coff.py [seconds] [random-seed]
+Usage:  uv run --script scripts/fuzz-coff.py [seconds] [random-seed] [--bald PATH]
 """
 
 import os, sys, random, struct, subprocess, tempfile, time, shutil
 
-from fuzz_support import check_seeds, finish_mutations, mutation_settings, run_mutation, mutate_bytes
+from fuzz_support import bald_binary, check_seeds, finish_mutations, mutation_settings, run_mutation, mutate_bytes
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BALD = os.path.join(ROOT, "target", "release", "bald" + (".exe" if os.name == "nt" else ""))
+BALD = bald_binary(sys.argv, os.path.join(ROOT, "target", "release", "bald" + (".exe" if os.name == "nt" else "")))
 WORK = tempfile.mkdtemp(prefix="bald-fuzzcoff-")
 
 SRC = """

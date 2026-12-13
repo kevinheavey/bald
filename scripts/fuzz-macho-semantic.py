@@ -4,15 +4,15 @@ packed fields (type / length / pcrel / extern) and r_address, plus symbol
 values, to drive apply_relocs_arm64 / apply_relocs_x86_64. Builds its own corpus
 with clang's Apple cross target; skips cleanly if unavailable.
 
-Usage:  uv run --script scripts/fuzz-macho-semantic.py [seconds] [random-seed]
+Usage:  uv run --script scripts/fuzz-macho-semantic.py [seconds] [random-seed] [--bald PATH]
 """
 
 import os, sys, random, struct, subprocess, tempfile, shutil
 
-from fuzz_support import MACHO_PLATFORM, macho_companions, run_mutations, mutation_settings
+from fuzz_support import bald_binary, MACHO_PLATFORM, macho_companions, run_mutations, mutation_settings
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BALD = os.path.join(ROOT, "target", "release", "bald")
+BALD = bald_binary(sys.argv, os.path.join(ROOT, "target", "release", "bald"))
 WORK = tempfile.mkdtemp(prefix="bald-msemfuzz-")
 
 SRC = ("extern int ext_fn(int);\nextern int ext_data;\n__thread int tv = 1;\n"
