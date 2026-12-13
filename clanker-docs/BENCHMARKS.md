@@ -880,6 +880,40 @@ Things the runner does that are easy to get wrong by hand:
 
 [scripts/README.md](../scripts/README.md) catalogs the rest.
 
+## Automatic workers with warm and evicted inputs
+
+On Linux, compare one release binary against explicit worker limits on
+the same Mold README captures. Set `BENCH_ROOT` to the corpus directory
+and `OUT` to a separate directory with room for the largest output.
+
+```sh
+sweep_workers() {
+    uv run --script scripts/bench-cold-inputs.py --inputs "$BENCH_ROOT" \
+        --output-root "$OUT" --linker bald=target/release/bald \
+        --workers 8 --workers 12 --workers 16 --rounds 16 "$@"
+}
+sweep_workers --json "$OUT/evicted.json"
+sweep_workers --warm-inputs --json "$OUT/warm.json"
+```
+
+The reference omits the worker option. Every other arm appends its
+`--threads` limit to a flat response file with no worker override. Each
+ratio divides the explicit setting's time by the automatic time. Values
+below one favor the explicit limit. Compare each workload separately.
+
+Both runs disable Bald's cache, use fresh output paths and verify the
+same output digest across all settings. Check that the two reports also
+agree on the digest. The harness reads or evicts the input files before
+each sample and requires at least 95% or at most 5% resident bytes,
+respectively. This controls file data in the OS page cache. It leaves
+metadata and the linker binary warm.
+
+Repeat on hosts with different available CPU counts. Inspect affinity
+and CPU quota in each report. The production automatic route requires
+capacity for at least 12 workers and also depends on workload shape.
+A smaller machine exercises the fallback. Use ext4 for performance
+decisions. Other filesystems support diagnostic sweeps only.
+
 ## Incremental coverage and cold setup costs
 
 Measure cache-disabled, cache-producing, null, edited warm and declined paths

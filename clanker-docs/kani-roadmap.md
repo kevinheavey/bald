@@ -1047,6 +1047,14 @@ They do not contribute to the Kani count.
   streams with truncation, checksum or magic errors. Keeping just the
   first frame failed on the first multi-frame input. Hosts without
   the CLI skip this independent check.
+- **ALT5**. The [worker sweep](BENCHMARKS.md#automatic-workers-with-warm-and-evicted-inputs)
+  compares automatic selection to explicit widths under identical flags.
+  The local smoke test used an existing debug binary and a 4 MiB ELF
+  input with automatic, one and two workers. Both runs produced the same
+  bytes, with 100% and 0% measured input residency. This host has five
+  visible CPUs and a four-CPU quota. It cannot reach the 12-worker
+  threshold. Release timings on the representative corpus across larger
+  hosts remain open. The policy is unchanged.
 - **ALT6**. [Two waiting workers](../crates/bald-output-populate/src/lib.rs#L529)
   exercise a single stop or release signal before or after waiting,
   at both start and progress gates. A further 100 races exercise
