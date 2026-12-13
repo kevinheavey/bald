@@ -50,7 +50,10 @@ fn replace_describes_a_section_it_adds_to_an_unchanged_object() {
     let stats = link("out", cache, &["--stats"]);
     assert!(stats.contains("1 added from unchanged inputs"), "{stats}");
     link("fresh", "0", &[]);
-    assert_eq!(line_of(dir, "fresh", "f1"), "u0.c:1");
-    assert_eq!(line_of(dir, "out", "f1"), "u0.c:1", "after:\n{stats}");
-    assert_eq!(line_of(dir, "out", "f2"), "u0.c:4", "after:\n{stats}");
+    // GCC can attribute the entry address to the declaration or the first statement.
+    for (name, lines) in [("f1", ["u0.c:1", "u0.c:2"]), ("f2", ["u0.c:4", "u0.c:5"])] {
+        let fresh = line_of(dir, "fresh", name);
+        assert!(lines.contains(&fresh.as_str()), "unexpected location for {name}: {fresh}");
+        assert_eq!(line_of(dir, "out", name), fresh, "{name} after:\n{stats}");
+    }
 }
