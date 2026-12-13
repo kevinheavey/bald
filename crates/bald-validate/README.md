@@ -1,6 +1,6 @@
 # bald-validate
 
-Check one static x86-64 ELF executable against its ordered objects and regular GNU archives.
+Check one x86-64 ELF executable against its ordered objects and regular GNU archives.
 Supply the exact objects in command order, including repeated objects. Keep
 the files unchanged between linking and checking. The checker reads bytes
 and never runs the executable. Neither the library nor the command invokes
@@ -12,6 +12,8 @@ target/debug/bald-validate app start.o left.o right.o
 target/debug/bald-validate --gc-sections app start.o left.o right.o
 target/debug/bald-validate --reserved relinked-app start.o left.o right.o
 target/debug/bald-validate --gc-sections --replaced app entry.o provider.o
+target/debug/bald-validate --replaced --history earlier.tsv app entry.o provider.o
+target/debug/bald-validate --pie-relr app start.o pointers.o
 target/debug/bald-validate --stripped --text 0x420000 --data 0x480000 app start.o left.o right.o
 ```
 
@@ -32,13 +34,13 @@ Treat every other outcome, including a timeout, as a failed check.
 
 ## Contract
 
-Use little-endian ELF64 ET_REL inputs, static ET_EXEC output, ordinary
+Use little-endian ELF64 ET_REL inputs, static ET_EXEC output by default, ordinary
 input-order layout, separate page mappings and `_start` in text. For Bald
 use `--no-incremental --build-id=none -static -e _start`. The test driver
 must supply the intended mode. The checker cannot infer all original flags
 or prove it received the correct files.
 
-* Only ordinary output families `.text`, `.rodata`, `.data` and `.bss` are in
+* Ordinary output families `.text`, `.rodata`, `.data.rel.ro`, `.data` and `.bss` are in
   scope. Check aligned contribution placement, load permissions and extents,
   section-to-file mapping, BSS zero fill and entry. Check all unchanged input
   bytes and all non-overlapping RELA fields. Padding bytes are unconstrained.
@@ -52,8 +54,16 @@ or prove it received the correct files.
   reconstructed target with the input-derived definition. A matching output
   symbol cannot excuse a misdirected call.
 
-This profile excludes folding, instruction rewriting, TLS,
-LTO, custom scripts, generated sections, dynamic binding and sectionless
+* Check x86 GNU property reduction across the selected input objects before
+  section GC. FEATURE_1_AND intersects, including absent masks as zero.
+  GNU_PROPERTY_1_NEEDED indirect access combines by union. Require the
+  resulting note or its omission and matching note and property headers.
+  Forced features, other note kinds and ISA properties are unsupported.
+* Require a read-only-after-relocation prefix for `.data.rel.ro`, including
+  page rounding and no ordinary writable data in the protected range.
+
+This profile excludes general code folding, instruction rewriting, TLS,
+LTO, custom scripts, unlisted generated sections, dynamic imports and sectionless
 images. A pass does not certify arbitrary ELF metadata, loader behavior or
 execution. The binary reader uses the low-level ELF API of `object`. No
 validator package uses Bald's parsers, resolver, layout or relocation code.
@@ -73,12 +83,37 @@ the resulting live set. Unstripped images must also omit discarded definitions.
 Ordinary inputs may use per-function and per-data suffixes such as
 `.text.stage0` and `.rodata.table`. Group surviving inputs by output family
 in object and section-table order, respecting individual alignments.
-Special ordering classes such as `.text.hot`, RELRO and mergeable
-constants are outside this rule. Use the stated roots. Extra roots from
-command options, special hooks, section groups and mergeable fragments are outside
+Special ordering classes such as `.text.hot` are outside this rule. Use the stated roots. Extra roots from
+command options, special hooks, section groups and fragment-level GC are outside
 this profile. Input section identities use object occurrence and section
 index. A stripped image can establish only observable equivalence when two
 different inputs would produce the same bytes and addresses.
+
+## Merged read-only data
+
+The checker accepts a string pool after ordinary `.rodata`. Input strings
+use one-byte characters and one common alignment. Check NUL terminators,
+duplicates, unambiguous aligned suffixes, interior offsets and each
+reference. An address into a different valid string is a contradiction.
+Local labels and section offsets have different addend rules. Executable
+PC-relative references to a pooled section symbol are unsupported because
+the instruction bias is ambiguous.
+
+A dense tail can hold naturally aligned fixed constants of one width
+(2, 4, 8, 16 or 32 bytes). Require exactly one copy per distinct value.
+Empty strings mixed with these constants are unsupported. Report the
+original input bytes including duplicates, even when they share storage.
+
+## PIE without imports
+
+Use `--pie` for RELA or `--pie-relr` for packed relative relocations with
+unaligned exceptions in RELA. This profile assumes a loader rebases
+the image before entry. It requires ET_DYN without a PT_INTERP, dependencies,
+external symbols, fixed bases or incremental layout. The checker verifies
+the dynamic tables and pairs each relative write with one retained input
+pointer. It checks both the pre-bias field and the RELA addend or expanded
+RELR site. The dynamic count reports these same pointers separately.
+Tests model two load bases. The checker does not run a loader.
 
 ## Ordinary unwind records
 
@@ -107,27 +142,30 @@ address. It ignores unused slot tails and reads no cache. A different layout
 that preserves old addresses outside those slots is outside this profile.
 The result certifies neither the route taken nor cache publication.
 
-Use `--replaced --gc-sections` for Bald's unstripped, code-only
-`--incremental --gc-sections --eh-frame-hdr` links with individual
-function sections. This profile also accepts the initial link before
-spare segments appear. Each live section must contain one named global
-or weak function that spans it. Its output symbol proposes a placement.
-The validator requires all live placements to fit without overlap, checks
-their contents, calls and entry, and checks gaps for the supported trap
-fill and alignment padding. The placement need not match a fresh link.
+Use `--replaced` for unstripped incremental links with an unwind search
+table. Add `--gc-sections` when requested. A unique local or global name
+inside each live contribution proposes a placement. Require the proposals
+to agree, fit the right output family, meet alignment and avoid overlap.
+Check copied bytes, calls, saved pointers, entry, trap fill, alignment
+padding, spare loads, unwind records and the search table in PC order.
+Zero-range records may remain outside that table. Unused read-only frame
+capacity remains outside the claim.
 
-The checker verifies the patch load geometry, the read-only unwind mapping,
-the search table in PC order and its program header. It allows retired
-zero-range records outside the search table. It does not certify unused
-read-only capacity or reconstruct the edit history. Mixed data and code
-re-placement, stripped re-placement and other padding policies remain
-outside this profile.
+When deleted code leaves **initialized data** behind, use
+`--history earlier.tsv`. Each line contains a previous image path followed
+by that step's ordered inputs, separated by tabs, relative to the TSV
+directory. List prior stages oldest first, excluding the current stage.
+Use the same options for the chain. The validator checks every stage
+before allowing a nonzero data gap to match the identical range in its
+immediate predecessor. This never justifies a current pointer or executable
+body. Without the required evidence the checker declines the link.
 
 ## Checks
 
 ```sh
-cargo test --locked -p bald-validate -p bald-validate-elf -p bald-validate-archive -p bald-validate-frames
+cargo test --locked -p 'bald-validate*'
 python3 scripts/kani.py bald-validate
+python3 scripts/kani.py bald-validate-pie
 ```
 
 The integration tests use GNU as and ld.bfd on x86-64 Linux. The GC unit
@@ -148,8 +186,9 @@ such as `/dev/shm` can serve as `TMPDIR`.
 cargo build --locked --no-default-features -p bald-elf -p bald-validate
 export BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/debug/bald-elf"
 export BALD_INTERNAL_TEST_VALIDATOR="$PWD/target/debug/bald-validate"
-cargo test --locked -p bald-validate --test gc --test suffix --test archive
+cargo test --locked -p bald-validate --tests
 python3 scripts/verify-static-link-core.py --linker target/debug/bald-elf --validator target/debug/bald-validate
+python3 scripts/verify-static-relink-closure.py --binary target/debug/bald-elf --validator target/debug/bald-validate
 python3 scripts/verify-validator-edits.py --linker target/debug/bald-elf --validator target/debug/bald-validate
 cargo test --locked -p bald-test-support-fuzz --example fuzz-incremental validate_generated_edits -- --ignored
 ```
@@ -168,10 +207,54 @@ reproduce the historical bad call, add `--broken-linker PATH` pointing to
 a separate `bald-elf` built from `8a8ff1c81f` with default features disabled.
 The driver checks the final broken image without executing it.
 
-With zlib and Brotli development archives installed, survey additional
-GNU-mode workloads with the following command. Unsupported cases are
-printed separately. Any contradiction fails the survey.
+The mixed caller driver validates 37 images and rejects 14 stale saved
+pointers after a move or a change of winner. The GOT fallback is a
+separate execution check. The `mixed` test validates eight stages of
+growth, shrinkage, removal, restoration and reuse.
+
+## GNU publication checks
+
+The [recovery driver](../../scripts/verify-validator-publication.py) freezes
+each step before invoking the linker. It requires the requested patch,
+replacement, null or full route and checks the published bytes. It rejects
+six stale same-address images. The default run covers 47 successful links.
+To also check the output left after two interrupted commits and the links
+after restart, use a test-hooks build in a separate directory.
 
 ```sh
-python3 scripts/verify-static-gc-libraries.py target/debug/bald-elf --survey-validator target/debug/bald-validate
+python3 scripts/verify-validator-publication.py --linker "$BALD_INTERNAL_TEST_GC_LINKER" --validator "$BALD_INTERNAL_TEST_VALIDATOR"
+cargo build --locked --target-dir target/hooks --no-default-features -p bald-elf -p bald-env --features bald-env/test-hooks
+python3 scripts/verify-validator-publication.py --linker target/hooks/debug/bald-elf --validator "$BALD_INTERNAL_TEST_VALIDATOR" --commit-crash
 ```
+
+## Active library checks
+
+Install zlib and Brotli development archives. Use a new capture directory
+outside the repository. The replay can run after moving it, without the
+linker, SDK or original source tree.
+
+```sh
+python3 scripts/test_validator_library_survey.py
+probes="$(mktemp -d)/probes"
+python3 scripts/verify-static-gc-libraries.py target/debug/bald-elf \
+  --survey-validator "$BALD_INTERNAL_TEST_VALIDATOR" --require-all --capture "$probes"
+python3 scripts/verify-static-gc-libraries.py \
+  --survey-validator "$BALD_INTERNAL_TEST_VALIDATOR" --require-all --replay "$probes"
+```
+
+With GCC 14.2 on Debian 13, using the installed archives and the original
+compiler options, the GNU driver produced the following results.
+
+| Probe | Cold | Byte edits including baseline | Selection including retirement and restoration |
+| --- | --- | --- | --- |
+| zlib | 1/1 | 3/3 | 4/4 |
+| Brotli | 1/1 | 3/3 | 4/4 |
+
+The harness separately checks execution against GNU ld. It damages a
+member byte and a call in each cold image and one retired Brotli table
+byte. All five must contradict the inputs. The capture records SHA-256
+digests, driver arguments, tool versions, member inventories and routes.
+Keep the manifest trusted. Replay verifies artifact identities against it
+and never runs its commands. Omit `--require-all` to survey unfamiliar
+toolchains. Unsupported cases are reported separately and replay still
+requires all previously verified cases.

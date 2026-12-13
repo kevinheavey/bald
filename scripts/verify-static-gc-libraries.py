@@ -10,6 +10,7 @@ from elf_facts import Elf
 from elf_verify import Checker
 from static_elf_verification import require, section
 from static_relink_benchmark import timings
+from validator_library_survey import Survey, replay
 
 ENTRY = """.globl _start
 .type _start,@function
@@ -48,18 +49,23 @@ def global_definitions(path):
             if s["bind"] != 0 and s["shndx"] != 0}
 
 
-def survey(work, validator, archive, edit, stage):
-    """Record the first unsupported feature without counting it as a successful check."""
-    result = subprocess.run([validator, "--replaced", "--gc-sections", "out", "entry.o", "probe.o", archive],
-                            cwd=work, capture_output=True, text=True, timeout=30)
-    label = f"{archive.name} {edit} stage {stage}"
-    require((result.returncode == 0 and result.stdout.startswith("verified ")) or
-            (result.returncode == 2 and result.stderr.startswith("unsupported:")),
-            f"{label}: validator exit {result.returncode}: {result.stdout}{result.stderr}")
-    print(f"Rust survey {label}: {(result.stderr if result.returncode else result.stdout).strip()}")
+def cold(history, driver, archive, api, survey, env):
+    """Use exactly the unedited C inputs from the GNU byte-edit history."""
+    work = history / "cold"
+    work.mkdir()
+    for name in ("entry.o", "probe.o"):
+        (work / name).write_bytes((history / name).read_bytes())
+    args = ["-static", "--gc-sections", "--build-id=none", "-e", "_start", "entry.o", "probe.o", archive]
+    command = [driver, "--no-incremental", "--no-fork", "--threads=1", "-o", "out", *args]
+    survey.link(work, command, env, api, "cold", 0)
+    subprocess.run(["ld.bfd", "-o", "fresh", *args], cwd=work, check=True, timeout=30)
+    for name in ("out", "fresh"):
+        path = work / name
+        require(api in global_definitions(path), f"{archive}: {api} missing in cold {name}")
+        require(subprocess.run([path], timeout=30).returncode == 17, f"{archive}: wrong cold {name} result")
 
 
-def history(work, linker, cc, archive, source, api, baseline, pairs, calibration_pairs, threads, validator=None):
+def history(work, linker, cc, archive, source, api, baseline, pairs, calibration_pairs, threads, survey=None):
     run = lambda args, **kw: subprocess.run(args, cwd=work, check=True, capture_output=True, text=True, **kw)
     env = dict(os.environ, BALD_CACHE=str(work / "cache"), BALD_INTERNAL_REPLACE_SPACING="0")
     run(["as", "-o", "entry.o"], input=ENTRY)
@@ -72,12 +78,16 @@ def history(work, linker, cc, archive, source, api, baseline, pairs, calibration
              "-fno-pie", "-fno-pic", "-c", "-o", "probe.o"], input=program)
         variants.append(("probe.o", (work / "probe.o").read_bytes()))
         args = ["-static", "--gc-sections", "--eh-frame-hdr", "-e", "_start", "entry.o", "probe.o", archive]
-        linked = run([linker, "--incremental", "--stats", "--no-fork", "--threads=1", "-o", "out", *args], env=env)
+        command = [linker, "--incremental", "--stats", "--no-fork", "--threads=1", "-o", "out", *args]
+        if survey:
+            if stage == 0:
+                cold(work, linker, archive, api, survey, env)
+            linked = survey.link(work, command, env, api, "byte", stage)
+        else:
+            linked = run(command, env=env)
         run(["ld.bfd", "-o", "fresh", *args])
         if stage:
             require("bald: patch-link:" in linked.stderr or "bald: replace-link:" in linked.stderr, linked.stderr)
-        if validator:
-            survey(work, validator, archive, "byte", stage)
         observed = []
         for image in ("out", "fresh"):
             require(subprocess.run([work / image]).returncode == 17 + delta, f"{archive.name} stage {stage}: {image}")
@@ -91,7 +101,7 @@ def history(work, linker, cc, archive, source, api, baseline, pairs, calibration
                 variants, stages, pairs, archive.name, calibration_pairs=calibration_pairs)
 
 
-def structural(work, driver, archive, api, baseline, pairs, calibration_pairs, threads, validator=None):
+def structural(work, driver, archive, api, baseline, pairs, calibration_pairs, threads, survey=None):
     env = dict(os.environ, BALD_CACHE=str(work / "cache"), BALD_INTERNAL_REPLACE_SPACING="0")
     def run(args, **kwargs):
         return subprocess.run(args, cwd=work, check=True, capture_output=True, text=True, **kwargs)
@@ -113,11 +123,13 @@ def structural(work, driver, archive, api, baseline, pairs, calibration_pairs, t
             '.section .text.probe,"ax",@progbits\n.globl probe\n.type probe,@function\nprobe:\n.cfi_startproc\n' +
             body + '\n.fill 80-(.-probe),1,0x90\n.cfi_endproc\n.size probe,.-probe\n.section .note.GNU-stack,"",@progbits\n'))
         variants.append(("probe.o", (work / "probe.o").read_bytes()))
-        result = run([driver, "--incremental", "--stats", "--no-fork", "--threads=1", "--build-id=none", "-o", "out", *args], env=env)
+        command = [driver, "--incremental", "--stats", "--no-fork", "--threads=1", "--build-id=none", "-o", "out", *args]
+        if survey and driver.name == "ld.bfd":
+            result = survey.link(work, command, env, api, "selection", stage)
+        else:
+            result = run(command, env=env)
         if stage:
             require("bald: replace-link:" in result.stderr, result.stderr)
-        if validator and driver.name == "ld.bfd":
-            survey(work, validator, archive, "selection", stage)
         run([driver.name, "--build-id=none", "-o", "fresh", *args])
         observations = []
         for name in ("out", "fresh"):
@@ -181,15 +193,29 @@ def changed_features(work, driver):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("linker", type=Path)
+    parser.add_argument("linker", type=Path, nargs="?")
     parser.add_argument("--cc", default="cc")
     parser.add_argument("--survey-validator", type=Path, help="report Rust validator coverage of GNU archive histories")
+    snapshots = parser.add_mutually_exclusive_group()
+    snapshots.add_argument("--capture", type=Path, help="save all 16 GNU cases and their ELF inventories in a new directory")
+    snapshots.add_argument("--replay", type=Path, help="revalidate saved cases without linking or executing their images")
+    parser.add_argument("--require-all", action="store_true", help="fail if any survey case is unsupported")
     parser.add_argument("--benchmark-against", type=Path)
     parser.add_argument("--calibrate", nargs="?", type=int, const=0, dest="calibration_pairs", metavar="PAIRS",
                         help="measure baseline repeatability first (default: as many pairs as the comparison)")
     parser.add_argument("--benchmark-default-threads", action="store_true", help="time the default worker policy")
     parser.add_argument("--pairs", type=int, default=60)
     args = parser.parse_args()
+    if (args.capture or args.replay or args.require_all) and not args.survey_validator:
+        parser.error("--capture, --replay and --require-all need --survey-validator")
+    validator = args.survey_validator.resolve(strict=True) if args.survey_validator else None
+    if args.replay:
+        if args.linker or args.benchmark_against:
+            parser.error("--replay takes no linker or benchmark baseline")
+        replay(args.replay, validator, args.require_all)
+        return
+    if not args.linker:
+        parser.error("linker is required unless using --replay")
     if args.calibration_pairs is not None and args.calibration_pairs < 0:
         parser.error("calibration pair count must be nonnegative")
     if args.pairs < 1:
@@ -197,20 +223,26 @@ def main():
     threads = [] if args.benchmark_default_threads else ["--threads=1"]
     baseline = args.benchmark_against.resolve(strict=True) if args.benchmark_against else None
     linker = args.linker.resolve(strict=True)
-    validator = args.survey_validator.resolve(strict=True) if args.survey_validator else None
+    with tempfile.TemporaryDirectory() as temporary:
+        capture = args.capture or Path(temporary) / "survey"
+        survey = Survey(validator, capture, args.cc, linker, args.require_all) if validator else None
+        verify(args, linker, baseline, threads, survey)
+
+
+def verify(args, linker, baseline, threads, survey):
     for name, source, api in [("libz.a", ADLER, "adler32"), ("libbrotlicommon.a", BROTLI, "BrotliGetTransforms")]:
         result = subprocess.check_output([args.cc, "-print-file-name=" + name], text=True).strip()
         archive = Path(result).resolve(strict=True)
         with tempfile.TemporaryDirectory() as directory:
             history(Path(directory), linker, args.cc, archive, source, api, baseline, args.pairs, args.calibration_pairs, threads)
-        if validator:
+        if survey:
             # The validator covers GNU positional extraction. Run that driver
             # explicitly without changing the existing benchmark or LLD links.
             with tempfile.TemporaryDirectory() as directory:
                 driver = Path(directory) / "ld.bfd"
                 driver.symlink_to(linker)
                 history(Path(directory), driver, args.cc, archive, source, api, None, args.pairs,
-                        args.calibration_pairs, threads, validator)
+                        args.calibration_pairs, threads, survey)
         for flavor in ("ld.bfd", "ld.lld"):
             with tempfile.TemporaryDirectory() as directory:
                 work = Path(directory)
@@ -221,13 +253,15 @@ def main():
                     (work / "baseline").mkdir()
                     old = work / "baseline" / flavor
                     old.symlink_to(baseline)
-                structural(work, candidate, archive, api, old, args.pairs, args.calibration_pairs, threads, validator)
+                structural(work, candidate, archive, api, old, args.pairs, args.calibration_pairs, threads, survey)
     for flavor in ("ld.bfd", "ld.lld"):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
             driver = work / flavor
             driver.symlink_to(linker)
             changed_features(work, driver)
+    if survey:
+        survey.finish()
     print("Verified zlib and Brotli calls, six byte-edit images and sixteen archive-selection images, including twelve structural patches.")
 
 
