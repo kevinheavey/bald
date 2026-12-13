@@ -1,3 +1,5 @@
+mod common;
+
 use bald_pe_extract_scan::providers::Providers;
 use bald_pe_extract_types::names::ArchiveNames;
 use bald_pe_extract_types::{ArchiveSymbols, CachedArchive};
@@ -102,6 +104,44 @@ fn a_repeated_archive_joins_only_its_later_group_occurrence() {
     assert_eq!(providers.event(0), 0);
     assert_eq!(providers.event(2), 2 << 32);
     assert_eq!(providers.resolve(id, &fallback), Some((2, 42)));
+}
+
+#[test]
+fn live_and_cached_candidate_ranges_expand_repeats_after_direct_providers() {
+    let first = common::archive(vec![(b"g", 8), (b"f", 9)], vec![0, 2]);
+    // A second definition of f in one library must not become a second candidate.
+    let second = common::archive(vec![(b"f", 10), (b"f", 20)], vec![2, 2]);
+    let repeat = |archive: &CachedArchive<'static>| CachedArchive {
+        index: archive.index.clone(),
+        index_ids: archive.index_ids.clone(),
+        ..common::archive(vec![], vec![])
+    };
+    let archives = [
+        (4, repeat(&first)),
+        (5, repeat(&second)),
+        (6, repeat(&second)),
+        (0, first),
+        (1, second),
+        (2, common::archive(vec![(b"g", 11)], vec![0])),
+        (3, common::archive(vec![(b"f", 12)], vec![2])),
+    ]
+    .into_iter()
+    .collect();
+    let fallback = [Some((0, 8)), None, Some((0, 9))];
+    let live = Providers::candidates(&archives, &fallback);
+    let entries = vec![(2, (1, 10)), (0, (2, 11)), (2, (3, 12))];
+    let repeats = [(0, vec![4]), (1, vec![5, 6])].into_iter().collect();
+    let recorded = (entries, vec![2, usize::MAX, 3], repeats);
+    let mut cache = None;
+    let cached = Providers::cached_candidates(&mut cache, archives.len(), &recorded);
+    let reused = Providers::cached_candidates(&mut cache, archives.len(), &recorded);
+    assert!(Arc::ptr_eq(&cached, &reused));
+    for rows in [&live, cached.as_ref()] {
+        assert_eq!(rows.providers(0, fallback[0]).collect::<Vec<_>>(), [(2, 11), (4, 8)]);
+        assert_eq!(rows.providers(1, None).next(), None);
+        assert_eq!(rows.providers(2, fallback[2]).collect::<Vec<_>>(), [(1, 10), (3, 12), (4, 9), (5, 10), (6, 10)]);
+        assert_eq!(rows.providers(3, None).next(), None);
+    }
 }
 
 /// A repeat that shares its library's index provides what that library

@@ -15293,7 +15293,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-auto-import-aliases"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -16039,7 +16039,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-queue"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -16053,7 +16053,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-resume"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -16080,7 +16080,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-scan"
-version = "19.1.0"
+version = "20.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -16125,7 +16125,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-types"
-version = "17.1.0"
+version = "18.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -16151,7 +16151,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-weak"
-version = "2.1.0"
+version = "3.0.0"
 dependencies = [
  "bald-pe-extract-types",
  "rustc-hash",
@@ -17695,7 +17695,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-library-index"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "bald-coff-archive",
  "bald-par",
