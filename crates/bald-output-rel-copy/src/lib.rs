@@ -3,7 +3,7 @@ pub mod image;
 pub mod tombstones;
 use anyhow::{Context, Result};
 use bald_elf_types::{Arch, SHF_EXECINSTR};
-use bald_input_types::{FileRef, InputSectionId, SectionId};
+use bald_input_types::{FileRef, SectionId};
 use bald_layout_bin_types::Bin;
 use bald_layout_placement::{DROPPED, MERGE_SEC};
 use bounds::{add, output_range};
@@ -27,8 +27,9 @@ pub fn copy(
     let mut contents = Vec::new();
     let mut unwind = Vec::new();
     let bridge_unwind = !lld || !deletions.is_empty();
-    for (file_index, object) in files.iter().enumerate() {
-        let placements = bin.placements.get(file_index).ok_or_else(|| {
+    for input in bald_output_rel_metadata::unwind::inputs(files) {
+        let object = input.object();
+        let placements = bin.placements.get(input.file().index()).ok_or_else(|| {
             bald_error::implementation::missing_message(format!(
                 "{}: relocatable output is missing placement state",
                 object.name
@@ -55,12 +56,8 @@ pub fn copy(
             if skip && !is_unwind {
                 continue;
             }
-            let bytes = bald_output_rel_metadata::unwind::bytes(
-                object,
-                section_index,
-                InputSectionId::from_usize_unchecked(file_index, section_index),
-                deletions,
-            )?;
+            let section = SectionId::from_usize_unchecked(section_index);
+            let bytes = input.bytes(section, deletions)?;
             if !skip {
                 let section_offset = *offsets.get(output_index).ok_or_else(|| {
                     bald_error::implementation::missing_message(format!(
@@ -91,9 +88,9 @@ pub fn copy(
                     contents.push((output_index, destination.clone()));
                 }
                 out.copy::<false>(destination, &bytes);
-                if record && deletions.total(InputSectionId::from_usize_unchecked(file_index, section_index)) == 0 {
+                if record && deletions.total(input.id(section)) == 0 {
                     jobs.push(bald_input_cache_types::SectionCopyRecord::new(
-                        SectionId::from_usize_unchecked(section_index),
+                        section,
                         destination_offset,
                         bytes.len() as u64,
                     ));
@@ -101,7 +98,7 @@ pub fn copy(
             }
             if is_unwind {
                 let (size, align) = object.section_geometry(section_index);
-                let size = size - deletions.total(InputSectionId::from_usize_unchecked(file_index, section_index));
+                let size = size - deletions.total(input.id(section));
                 if size != 0 {
                     unwind.push(bald_output_rel_metadata::unwind::BridgeSpan {
                         section: output_index,
