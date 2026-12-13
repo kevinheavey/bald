@@ -3,7 +3,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current catalog covers 47 harnesses with 161 goals. Native
+goals. The current catalog covers 52 harnesses with 187 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -369,15 +369,59 @@ baseline, individual faults and remaining gaps.
   contribution can be present or removed. A separate proof checks the
   first split, every recovered byte and exemptions for names up to eight
   bytes. Both allow arbitrary bytes including NUL.
+* [X48](../crates/bald-elf-replace-imports-kept/src/rescue/tests.rs)
+  starts after an edit breaks the recorded path to f12. The production
+  reverse walk must agree with reachability from the surviving roots
+  in two unchanged objects. The proof varies a reference from f4,
+  whether its owner is recorded and whether a live local section calls
+  f12. A name match alone cannot keep f12 alive. Kani starts with
+  decoded facts and intact parent chains for the potential callers.
+  A native test varies the call, root, local ancestor and return edge
+  through the mapped parent table and rescue cache. Its 16 cases include
+  a detached cycle and a transitive rescue (51df698201).
+* [X49](../crates/bald-layout-relax/tests/proofs/lib.rs) compares the
+  RISC-V deletion plan with the next aligned address computed from
+  surviving instruction lengths. Three calls each lose four or six
+  bytes. A further four-byte deletion can overlap marked padding.
+  With even bases from 0 to 510 and four or eight marked bytes at
+  offset 26 or 30, the proof checks refusal or the exact ordered cuts
+  and final address. This includes the six-byte gap with only four
+  marked bytes that requires restoring the last shortened call
+  (9e2f8c0545).
+* [X50](../crates/bald-pe-range-thunks/src/known/proofs.rs) runs both
+  ARM64 pruning checks on one branch in three 4 KiB outputs, with code
+  on either side of data. It supplies the resolved input symbol and
+  varies the branch width, direction, aligned offsets, addend and
+  page-aligned growth. An independent displacement check requires a
+  surviving thunk candidate whenever growth puts the branch out of
+  range. It also checks same-output and fixed-image pruning. The
+  [native test](../crates/bald/tests/pe/arm64_branches.rs) decodes
+  the emitted branch and its thunk (bb6c12a072).
+* [X51](../crates/bald-wasm-load-order/src/load_order/proofs.rs) follows
+  a Wasm reference and two definitions with arbitrary signature classes
+  through variant selection and the decision to extract a lazy member.
+  A direct call can remain undefined after two weak definitions. The
+  first name needing the member must trigger extraction, even without
+  a pending reference. Both offer orders and a competing ordinary
+  undefined name are covered. The native test exercises the actual
+  lookup table and selection across three members (e124118346).
+* [X52](../crates/bald-pdb-dbi/src/proofs.rs) checks every 16-bit
+  module stream index through the admission rule used by the public
+  constructor and the production field writer (44a4dcba35). In a
+  64-byte DBI record a visible stream must preserve its index, symbol
+  size and C13 size. Absent and stripped streams must have the nil
+  index and zero sizes. The native test enumerates the public constructor
+  separately, including the diagnostic path for 65535.
 
 ## Production fault replay
 
 The [composition catalog](../scripts/kani-compositions.tsv) assigns
-one production edit to each of the 47 harnesses. X01 through X21
+one production edit to each of the 52 harnesses. X01 through X21
 require 65 explicit witnesses, including two new GC cases. X22 through
 X24 require seven, X25 through X27 ten and X28 through X36 thirty.
 X37 and X38 require seven more witnesses and X39 through X41 twelve.
 X42 through X44 add seventeen and X45 through X47 thirteen.
+X48 through X52 add 26.
 
 The sort equivalence proof now feeds two even addresses to the production
 ELF64 encoder and checks the reordered sites, first word and encoded
@@ -403,6 +447,23 @@ the intended assertion or validator diagnostic. The Kani workflow
 runs it on schedule and on dispatch with mutations enabled.
 
 ## Reproducing the checks
+
+For X48–X52, run the symbolic checks, replay the five historical
+decisions and exercise the corresponding native paths with
+
+```sh
+python3 scripts/kani.py --parallel bald-elf-replace-imports-kept bald-layout-relax bald-pe-range-thunks bald-wasm-load-order bald-pdb-dbi
+python3 scripts/kani-mutations.py --exact X48 X49 X50 X51 X52
+cargo test --locked -p bald-elf-replace-imports-kept -p bald-layout-relax -p bald-pe-range-thunks -p bald-wasm-load-order -p bald-wasm-signature-variants -p bald-pdb-dbi
+cargo test --locked -p bald --test incremental_relinks --test riscv64 --test pe_arm64 --test wasm_links -- \
+    elf_replace_gc_survivors alignment_padding_can_undo_one_call_relaxation \
+    arm64_branches_across_incremental_tail_reserves_use_thunks arm64_random_branches_reach_their_targets \
+    unfilled_signature_variants_still_extract_lazy_members --nocapture
+```
+
+The linker regressions ran on Linux x86-64 with GCC, Clang, LLVM tools,
+Node and the pinned Rust toolchain's LLD. Check the test output for
+skips if any of these tools are missing.
 
 The writer landed in `7037658b15`, settlement in `19d214a42d` and the
 next eight changes in `34cbadd0ae` through `9efe255d02`. The GC and PDB

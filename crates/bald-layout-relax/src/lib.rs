@@ -620,6 +620,56 @@ impl Agreement {
     }
 }
 
+#[derive(Default)]
+struct Cuts {
+    ranges: Vec<(u32, u32)>,
+    deleted: u64,
+    last_call: Option<usize>,
+}
+
+impl Cuts {
+    fn delete(&mut self, site: u32, size: u32) {
+        self.ranges.push((site, size));
+        self.deleted += u64::from(size);
+    }
+
+    fn shorten_call(&mut self, site: u32, removed: u32) {
+        self.last_call = Some(self.ranges.len());
+        self.delete(site.saturating_add(8 - removed), removed);
+    }
+
+    fn align(&mut self, base: u64, off: u64, padding_end: u64, align: u64) -> Result<(), &'static str> {
+        // An optional instruction may overlap the start of this
+        // run; only the surviving suffix remains alignment padding.
+        let start = self.ranges.last().map_or(off, |&(start, size)| off.max(u64::from(start) + u64::from(size)));
+        let available = padding_end.saturating_sub(start);
+        let pos = base + start - self.deleted;
+        let mut keep = pos.wrapping_neg() & (align - 1);
+        // GAS can leave only four marked bytes for .balign 8 after
+        // a switch to norvc. If shortening a call leaves a six-byte
+        // gap, restore that call instead of consuming unmarked data.
+        // Never undo a deletion across an earlier alignment.
+        if let Some(index) = self.last_call.take()
+            && keep > available
+            && start == off
+        {
+            let restored = u64::from(self.ranges.remove(index).1);
+            self.deleted -= restored;
+            keep = keep.wrapping_sub(restored) & (align - 1);
+        }
+        if keep > available {
+            return Err("insufficient");
+        }
+        if keep < available {
+            if padding_end > u64::from(u32::MAX) {
+                return Err("overflowing");
+            }
+            self.delete((start + keep) as u32, (available - keep) as u32);
+        }
+        Ok(())
+    }
+}
+
 /// One executable input section being planned.
 struct Section<'s, 'a, 'link> {
     layout: &'s RelaxLayout<'a, 'link>,
@@ -670,13 +720,11 @@ impl Section<'_, '_, '_> {
             } else {
                 relas.in_offset_order(&mut sorted)
             };
-        let mut dels: Vec<(u32, u32)> = Vec::new();
+        let mut cuts = Cuts::default();
         // Low parts whose base register relaxation changed, with the
         // register: gp (x3) or tp (x4).
         let mut rebase: Vec<(u32, RebaseKind)> = Vec::new();
-        let mut deleted = 0u64;
         let mut padding_end = 0u64;
-        let mut last_call = None;
         let section_size = obj.section_geometry(self.shndx).0;
         // Repeated accesses often name the same datum; retain one exact
         // symbol/addend result without building another index.
@@ -737,7 +785,7 @@ impl Section<'_, '_, '_> {
                     // call moves back by the deletions already planned here.
                     let margin =
                         if layout.incremental && !(base..base + obj.sections[self.shndx].sh_size).contains(&target) {
-                            margin.saturating_add(deleted)
+                            margin.saturating_add(cuts.deleted)
                         } else {
                             margin
                         };
@@ -760,26 +808,14 @@ impl Section<'_, '_, '_> {
                     } else {
                         continue;
                     };
-                    last_call = Some(dels.len());
-                    dels.push((site()?.saturating_add(8 - removed), removed));
-                    deleted += u64::from(removed);
+                    cuts.shorten_call(site()?, removed);
                 }
-                R_RISCV_TPREL_HI20 | R_RISCV_TPREL_ADD if tls_ok(rela.sym()) => {
-                    dels.push((site()?, 4));
-                    deleted += 4;
-                }
-                R_RISCV_TPREL_LO12_I | R_RISCV_TPREL_LO12_S if tls_ok(rela.sym()) => {
-                    rebase.push((site()?, TP_REG));
-                }
+                R_RISCV_TPREL_HI20 | R_RISCV_TPREL_ADD if tls_ok(rela.sym()) => cuts.delete(site()?, 4),
+                R_RISCV_TPREL_LO12_I | R_RISCV_TPREL_LO12_S if tls_ok(rela.sym()) => rebase.push((site()?, TP_REG)),
                 // An absolute `lui`/`%lo` pair whose symbol sits in the
                 // small-data window: the high part goes.
-                R_RISCV_HI20 if gp_ok(rela.sym()) => {
-                    dels.push((site()?, 4));
-                    deleted += 4;
-                }
-                R_RISCV_LO12_I | R_RISCV_LO12_S if gp_ok(rela.sym()) => {
-                    rebase.push((site()?, GP_REG));
-                }
+                R_RISCV_HI20 if gp_ok(rela.sym()) => cuts.delete(site()?, 4),
+                R_RISCV_LO12_I | R_RISCV_LO12_S if gp_ok(rela.sym()) => rebase.push((site()?, GP_REG)),
                 R_RISCV_PCREL_HI20
                     if gp.gp.is_some()
                         && layout.pcrel_gp
@@ -794,8 +830,7 @@ impl Section<'_, '_, '_> {
                         &mut pairs,
                         &mut rebase,
                     ) {
-                        dels.push((site()?, 4));
-                        deleted += 4;
+                        cuts.delete(site()?, 4);
                     }
                 }
                 R_RISCV_ALIGN => {
@@ -810,38 +845,12 @@ impl Section<'_, '_, '_> {
                     if layout.outsecs[self.osec].script_input_policy.subalign().is_some() {
                         continue;
                     }
-                    // An optional instruction may overlap the start of this
-                    // run; only the surviving suffix remains alignment padding.
-                    let start = dels.last().map_or(off, |&(start, size)| off.max(u64::from(start) + u64::from(size)));
-                    let available = padding_end.saturating_sub(start);
-                    let pos = base + start - deleted;
-                    let mut keep = pos.wrapping_neg() & (align - 1);
-                    // GAS can leave only four marked bytes for .balign 8 after
-                    // a switch to norvc. If shortening a call leaves a six-byte
-                    // gap, restore that call instead of consuming unmarked data.
-                    // Never undo a deletion across an earlier alignment.
-                    if let Some(index) = last_call.take()
-                        && keep > available
-                        && start == off
-                    {
-                        let restored = u64::from(dels.remove(index).1);
-                        deleted -= restored;
-                        keep = keep.wrapping_sub(restored) & (align - 1);
-                    }
-                    if keep > available {
-                        return Err(padding_error(obj.name, off, "insufficient"));
-                    }
-                    if keep < available {
-                        if padding_end > u64::from(u32::MAX) {
-                            return Err(padding_error(obj.name, off, "overflowing"));
-                        }
-                        dels.push(((start + keep) as u32, (available - keep) as u32));
-                        deleted += available - keep;
-                    }
+                    cuts.align(base, off, padding_end, align).map_err(|reason| padding_error(obj.name, off, reason))?;
                 }
                 _ => {}
             }
         }
+        let mut dels = cuts.ranges;
         if dels.is_empty() && rebase.is_empty() {
             return Ok(None);
         }

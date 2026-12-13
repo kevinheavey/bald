@@ -152,6 +152,8 @@ impl<C: Fn(&[u8]) -> bool, R: Fn(&[u8]) -> bool> Uses<C, R> {
     }
 }
 
+mod rescue;
+
 #[cfg(test)]
 mod history;
 
@@ -325,63 +327,21 @@ pub fn settle(
         };
         // A weak definition counts where the walk can follow its name: to a use, or to another object.
         let wanted = |name: &[u8]| uses.wanted(name, || naming().contains_key(&name_key(name)));
-        // From the section, through those that refer to it: of its object, and of the unchanged objects
-        // that name what it defines (`f12`, which another object's `f4` calls, outlives the chain through
-        // `f9` that first reached it).
         let changed = |other: u32| moved.contains(&other);
-        let (mut queue, mut seen) = (vec![(key.clone(), owner, section)], FxHashSet::default());
-        while let Some((key, owner, at)) = queue.pop() {
-            if !seen.insert((owner, at)) {
-                continue;
-            }
-            if seen.len() > 256 || facts.len() > 32 {
-                return false;
-            }
-            let Some(of) = facts
-                .entry(key.clone())
-                .or_insert_with(|| bald_elf_replace_drops::Facts::of(par, shelf, &key, image, &wanted))
-            else {
-                return false;
-            };
-            let defined = of.defines.get(&at).cloned().unwrap_or_default();
-            if defined.iter().any(|name| uses.holds(name)) {
-                return true;
-            }
-            for &from in of.referred.get(&at).into_iter().flatten() {
-                if reach.holds(owner, from, &changed) {
-                    return true;
-                }
-                queue.push((key.clone(), owner, from));
-            }
-            if defined.is_empty() {
-                continue;
-            }
-            for name in &defined {
-                for &other in naming().get(&name_key(name)).into_iter().flatten() {
-                    let other_owner = recorded(other);
-                    if other_owner == u32::MAX || other == key {
-                        continue;
-                    }
-                    // A name many objects use is asked of in a few, each user's chain first.
-                    if facts.len() > 32 {
-                        return false;
-                    }
-                    let Some(of) = facts
-                        .entry(other.to_owned())
-                        .or_insert_with(|| bald_elf_replace_drops::Facts::of(par, shelf, other, image, &wanted))
-                    else {
-                        return false;
-                    };
-                    for &from in of.naming.get(name.as_slice()).into_iter().flatten() {
-                        if reach.holds(other_owner, from, &changed) {
-                            return true;
-                        }
-                        queue.push((other.to_owned(), other_owner, from));
-                    }
-                }
-            }
-        }
-        false
+        let mut seen = FxHashSet::default();
+        let mut inputs = rescue::Inputs {
+            facts: &mut facts,
+            load: |key: &str| bald_elf_replace_drops::Facts::of(par, shelf, key, image, &wanted),
+        };
+        rescue::walk(
+            (key, owner, section),
+            &mut inputs,
+            |name| uses.holds(name),
+            |name| naming().get(&name_key(name)).map(Vec::as_slice).unwrap_or_default(),
+            recorded,
+            |owner, at| reach.holds(owner, at, &changed),
+            |owner, at| seen.insert((owner, at)),
+        )
     };
     let held = |key: &str, section: usize| {
         let owner = *owners.borrow_mut().entry(key.to_owned()).or_insert_with(|| recorded(key));

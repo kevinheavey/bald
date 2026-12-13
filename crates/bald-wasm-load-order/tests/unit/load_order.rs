@@ -271,3 +271,53 @@ fn string_set_order_is_deterministic_and_deduplicated() {
     assert_eq!(sorted.len(), 100);
     assert_eq!(string_set_order(["only"]), ["only"]);
 }
+
+#[test]
+fn signature_miss_extracts_a_provider_without_a_pending_reference() {
+    // The main file needs names 1 and 0. Member 0 satisfies 1 and
+    // needs 2 from member 1. Both members also define 0. Member 2
+    // only offers 0, whose pending reference went to the first member.
+    for (called, weak_reference, weak_definition, extract) in [
+        (true, false, true, true),
+        (false, false, true, false),
+        (true, true, true, false),
+        (true, false, false, false),
+    ] {
+        let mut symbols = Symbols::default();
+        let mut main = symbols.start(0);
+        main.push(Symbol::new(1, 0, false));
+        main.push(Symbol::new(0, 1, false).with_weak(weak_reference));
+        let mut first = symbols.start(1);
+        first.push(Symbol::new(1, 0, true));
+        first.push(Symbol::new(0, 1, true).with_weak(true));
+        first.push(Symbol::new(2, 2, false));
+        let mut second = symbols.start(2);
+        second.push(Symbol::new(2, 0, true));
+        second.push(Symbol::new(0, 1, true).with_weak(weak_definition));
+        let replay = order(&Input {
+            trace: false,
+            eager: 1,
+            positions: &[1, 1, 1],
+            definitions: &[&[1, 0], &[2, 0], &[0]],
+            provider: &|id| Some([0, 0, 1][id]),
+            members: &[Some(1), Some(2), None],
+            symbols: &symbols,
+            bitcode: &Symbols::default(),
+            bitcode_positions: &[],
+            bitcode_members: &[None; 3],
+            selected_for: &[Some(1), Some(2), None],
+            roots: &[],
+            generated: &[],
+            active: &[true; 3],
+            names: 3,
+            libraries: &[],
+            variants: &[
+                Variant { file: 0, position: 1, class: 0, called },
+                Variant { file: 1, position: 1, class: 1, called: false },
+                Variant { file: 2, position: 1, class: 0, called: false },
+            ],
+        });
+        assert_eq!(replay.extractions, [(0, Some(1)), (1, Some(2)), (2, extract.then_some(0))]);
+        assert_eq!(replay.unselected, if extract { &[(2, 0)][..] } else { &[] });
+    }
+}
