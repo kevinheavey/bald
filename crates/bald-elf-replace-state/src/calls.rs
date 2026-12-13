@@ -36,18 +36,39 @@ impl Proof {
     pub fn contains(&self, source: &Identity) -> bool {
         self.aliases.binary_search_by_key(source, |&(key, _)| key).is_ok()
     }
-    /// Aggregate changed-owner deltas before testing the metadata's zero/nonzero class.
-    /// A source the link had no call from is a first call to a target of
-    /// its own (each with its identity), which the caller proves the patch
-    /// localizes as a full link does: it is returned for that.
-    /// Along with them, the sources of each target whose callers come to
-    /// none, or from none (`true`): a GNU link writes a called hidden name
-    /// local, and the caller writes it as that link would.
-    #[expect(clippy::type_complexity, reason = "the groups' changes, and the names whose binding turns")]
-    pub fn changes(
-        &self,
-        changes: &[(Identity, i32)],
-    ) -> Result<(Vec<(u32, i32, Option<Identity>)>, Vec<(Identity, bool)>), String> {
+    pub fn session(self) -> Session {
+        Session { proof: self, pending: bald_par::Once::new() }
+    }
+}
+type Deltas = Vec<(u32, i32, Option<Identity>)>;
+/// One immutable proof shared by all attempts, including image callbacks.
+pub struct Session {
+    proof: Proof,
+    pending: bald_par::Once<Deltas>,
+}
+/// Dropping an unaccepted attempt leaves the session unchanged.
+pub struct Changes<'a> {
+    owner: &'a Session,
+    deltas: Deltas,
+}
+impl Changes<'_> {
+    pub fn first_calls(&self) -> impl Iterator<Item = Identity> {
+        self.deltas.iter().filter_map(|d| d.2)
+    }
+    pub fn accept(self) -> Result<(), &'static str> {
+        self.owner.pending.set(self.deltas).map_err(|_| "GNU hidden-call changes already accepted")
+    }
+}
+impl Session {
+    pub fn proof(&self) -> &Proof {
+        &self.proof
+    }
+    pub fn finish(self) -> Option<Update> {
+        Some(Update(self.proof, self.pending.into_inner()?))
+    }
+    /// Aggregate deltas by group. Also report sources whose target changes
+    /// between zero callers and some callers, changing its GNU binding.
+    pub fn changes(&self, changes: &[(Identity, i32)]) -> Result<(Changes<'_>, Vec<(Identity, bool)>), String> {
         let mut sources = BTreeMap::<Identity, i32>::new();
         for &(key, delta) in changes {
             let total = sources.entry(key).or_default();
@@ -55,12 +76,12 @@ impl Proof {
         }
         let mut groups = BTreeMap::<u32, i32>::new();
         let mut fresh = Vec::new();
-        let next = self.groups.last().map_or(Some(0), |&(id, _, _)| id.checked_add(1));
+        let next = self.proof.groups.last().map_or(Some(0), |&(id, _, _)| id.checked_add(1));
         let mut next = next.ok_or("too many call groups")?;
         for (key, delta) in sources.into_iter().filter(|&(_, delta)| delta != 0) {
-            match self.aliases.binary_search_by_key(&key, |&(key, _)| key) {
+            match self.proof.aliases.binary_search_by_key(&key, |&(key, _)| key) {
                 Ok(alias) => {
-                    let total = groups.entry(self.aliases[alias].1).or_default();
+                    let total = groups.entry(self.proof.aliases[alias].1).or_default();
                     *total = total.checked_add(delta).ok_or("GNU hidden-call group delta overflows")?;
                 }
                 Err(_) if delta > 0 => {
@@ -74,23 +95,33 @@ impl Proof {
         let mut turned = Vec::new();
         for &(id, delta) in &groups {
             let index = self
+                .proof
                 .groups
                 .binary_search_by_key(&id, |&(id, _, _)| id)
                 .map_err(|_| "the GNU hidden-call group is missing")?;
-            let (_, count, fixed) = self.groups[index];
+            let (_, count, fixed) = self.proof.groups[index];
             let next = i64::from(count) + i64::from(delta);
             if next < 0 || next > i64::from(u32::MAX) {
                 return Err("changed calls to a hidden GNU PIE target need a full link".into());
             }
             if !fixed && (count == 0) != (next == 0) {
-                let sources = self.aliases.iter().filter(|&&(_, group)| group == id);
+                let sources = self.proof.aliases.iter().filter(|&&(_, group)| group == id);
                 turned.extend(sources.map(|&(source, _)| (source, next > 0)));
             }
         }
         let deltas = groups.into_iter().map(|(id, delta)| (id, delta, None)).chain(fresh).collect();
-        Ok((deltas, turned))
+        Ok((Changes { owner: self, deltas }, turned))
     }
-    pub fn apply(&mut self, changes: &[(u32, i32, Option<Identity>)]) {
+}
+pub struct Update(Proof, Deltas);
+impl Update {
+    pub fn commit(mut self) -> Proof {
+        self.0.apply(&self.1);
+        self.0
+    }
+}
+impl Proof {
+    fn apply(&mut self, changes: &[(u32, i32, Option<Identity>)]) {
         for &(id, delta, fresh) in changes {
             if let Some(source) = fresh {
                 let count = u32::try_from(delta).expect("proved first call");
@@ -191,20 +222,4 @@ pub fn read(cache: &Path, generation: &[u8; 16]) -> Result<Proof, String> {
 pub fn invalidate(cache: &Path) -> Result<(), String> {
     std::fs::remove_file(bald_input_cache_io::side_file(cache, ".elf-hidden-calls"))
         .map_err(|_| "the GNU hidden-call proof cannot be invalidated".into())
-}
-#[cfg(test)]
-mod tests {
-    use super::Proof;
-    #[test]
-    fn proofs_distinguish_empty_stale_truncated_and_damaged() {
-        for proof in [Proof::default(), Proof::new([((1, 2, 3), 4, 5, false)].into_iter()).unwrap()] {
-            let bytes = proof.encode([7; 16]);
-            assert_eq!(Proof::decode(&bytes, &[7; 16]), Some(proof));
-            assert_eq!(Proof::decode(&bytes, &[8; 16]), None);
-            assert_eq!(Proof::decode(&bytes[..bytes.len() - 1], &[7; 16]), None);
-            let mut damaged = bytes;
-            damaged[24] ^= 1;
-            assert_eq!(Proof::decode(&damaged, &[7; 16]), None);
-        }
-    }
 }

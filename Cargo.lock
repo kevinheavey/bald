@@ -3669,7 +3669,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-dynsym"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "bald-elf-hash",
  "bald-elf-replace-elf",
@@ -4364,6 +4364,7 @@ dependencies = [
  "bald-elf-replace-plan",
  "bald-elf-replace-reloc",
  "bald-elf-replace-relr",
+ "bald-elf-replace-state",
  "bald-elf-replace-tls",
  "bald-elf-reserved-symbols",
  "bald-elf-types",
@@ -4447,7 +4448,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-state"
-version = "5.0.1"
+version = "6.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-input-cache-check",

@@ -9,14 +9,16 @@ use bald_elf_replace_reloc::{Context, Target, ThreadUse};
 use bald_elf_types::{SHF_EXECINSTR, SHN_ABS, SHN_COMMON, SHN_UNDEF, STB_LOCAL, STB_WEAK, STT_GNU_IFUNC, STT_SECTION};
 use rustc_hash::{FxHashMap, FxHashSet};
 use slots::{ImportNames as _, LinkedImports, LinkedSlot, UnverifiedSlot, slot_for, slots_held};
-pub fn resolve(
+/// A successful resolution proposes call changes. Only the completed patch
+/// accepts them, so every later refusal leaves the same session reusable.
+pub fn resolve<'a>(
     par: &bald_par::Par,
     image: &Image<'_>,
     objects: &[(&Object<'_>, &Old)],
     areas: &mut Areas,
-    options: &Options,
+    options: &Options<'a>,
     plan: &mut Plan,
-) -> Result<(), String> {
+) -> Result<Option<bald_elf_replace_state::calls::Changes<'a>>, String> {
     let machine = image.machine.ok_or("the image's machine is not re-placed")?;
     let image_globals = std::mem::take(&mut plan.globals);
     let linked = slots::linked(image, areas);
@@ -79,6 +81,7 @@ pub fn resolve(
     // GNU uses loader-filled slots for exported TLS wherever possible.
     let call_metadata =
         !options.lld && options.pie && options.shared.is_none() && image.symtab.is_some() && !options.call_all_fixed;
+    let mut calls_changed = false;
     let mut call_deltas = Vec::new();
     // Track first calls that require localization.
     let mut called: FxHashMap<(u32, u64, u64), Vec<u8>> = FxHashMap::default();
@@ -205,7 +208,7 @@ pub fn resolve(
                     && object.symbols[index].binding() != STB_LOCAL
                     && machine.gnu_localizing_call(rela.kind)
                     && (target.gnu_hidden
-                        || target.gnu_localized && options.hidden_call_targets.contains(&identity(&name)))
+                        || target.gnu_localized && options.hidden_call_targets.proof().contains(&identity(&name)))
                     && !options.fixed_local.contains(&name)
                 {
                     calls.push(identity(&name));
@@ -342,7 +345,7 @@ pub fn resolve(
         calls.sort_unstable();
         calls.dedup();
         if call_metadata && old.gnu_calls != calls {
-            plan.gnu_calls_changed = true;
+            calls_changed = true;
             call_deltas
                 .extend(old.gnu_calls.iter().filter(|key| calls.binary_search(key).is_err()).map(|&key| (key, -1)));
             call_deltas
@@ -355,8 +358,8 @@ pub fn resolve(
     imports.restore_preemptible(plan);
     let (deltas, turned) = options.hidden_call_targets.changes(&call_deltas)?;
     // Localize new hidden calls only when this patch also rewrites the definition.
-    for &(_, _, first) in &deltas {
-        let Some(name) = first.and_then(|first| called.get(&first)) else { continue };
+    for first in deltas.first_calls() {
+        let Some(name) = called.get(&first) else { continue };
         if !plan.defined.iter().any(|defined| defined.contains_key(name)) {
             return Err("a first call to a hidden GNU PIE target needs a full link".into());
         }
@@ -381,11 +384,10 @@ pub fn resolve(
             plan.gnu_called.push((name.clone(), now));
         }
     }
-    plan.gnu_call_deltas = deltas;
     if options.shared.is_some() && plan.template.is_some() {
         plan.thread_own = refills.done(thread_slots.get_or_init(|| bald_elf_replace_tls::slots(par, image, &linked)));
     }
-    Ok(())
+    Ok(calls_changed.then_some(deltas))
 }
 /// Exported TLS names with their dynamic symbol index and possible offset slot.
 fn exported_thread_locals(
