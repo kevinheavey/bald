@@ -142,7 +142,7 @@ jobs:
             --snapshot target/ci-test/examples/link_snapshot --zlib "$probes/zlib.tar.gz" \
             --destination "$probes/minigzip"
           cargo build --locked --profile ci-test --no-default-features -p bald-pe -p bald-validate-pe
-          WINEPREFIX="$probes/wine" python3 scripts/verify-validator-pe.py --wine wine \
+          WINEPREFIX="$probes/wine" python3 scripts/verify-validator-pe.py --debug --wine wine \
             --linker target/ci-test/bald-pe --validator target/ci-test/bald-validate-pe --zlib "$probes/zlib.tar.gz"
       - name: Full differential and semantic campaign
         env:

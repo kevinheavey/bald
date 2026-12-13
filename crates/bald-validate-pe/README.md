@@ -16,7 +16,7 @@ python3 scripts/check-validator-dependencies.py --built-pe target/debug/bald-val
 python3 scripts/verify-validator-pe.py --linker target/debug/bald-pe --validator target/debug/bald-validate-pe
 ```
 
-Pass `--zlib PATH --wine wine` to the last command for the compiled zlib
+Pass `--debug --zlib PATH --wine wine` to the last command for the compiled zlib
 campaign with execution. Use Debian's zlib_1.3.dfsg+really1.3.1.orig.tar.gz.
 [The fixture helper](../../scripts/validator_adler.py) verifies its SHA-256
 and calculates expected checksums with Python. The small default case
@@ -72,13 +72,39 @@ The client check alone cannot say which DLL the operating system will load.
   match the object-derived set exactly. It applies those blocks to a
   private copy and checks every field and TLS address again at a second base.
 
+## Debug links
+
+The harness option `--debug` builds the EXE from CodeView objects with
+`/debug /pdb:app.pdb`. Add `--pdb app.pdb` to the Rust EXE command.
+The DLL command is unchanged. A CodeView input or PE debug directory
+without a supplied PDB fails validation.
+
+The [PDB reader](src/pdb.rs) checks the PE debug record's file offset,
+RVA, absolute path, RSDS GUID and age against the MSF 7 side file. It
+checks the DBI age and machine, module paths in object order, the section
+map and a copy of the PE section headers. For every live, nonempty input
+contribution it checks the module, section, offset, length and original
+COFF data CRC, including implicit addends before relocation. It checks
+bounds and overlap for generated contributions too. The PDB never chooses
+where an input was placed in the image.
+
+The debug campaign checks 15 side files. Each of the three link modes
+must reject ten malformed files and two stale ones whose GUID and ages
+were updated to match the new EXE. The harness uses a private copy with
+a same-length path so the side file stays untouched between edits.
+
+This covers unstripped DBI V70 with 4096-byte MSF pages and local paths
+in the original build tree. Type records, local variables, public symbol
+indexes and line tables remain unchecked. A CRC is a regression check,
+not a guarantee of provenance.
+
 ## Limits
 
 Use direct objects with `/nodefaultlib /opt:noref,noicf /dynamicbase /fixed:no`,
 default bases and alignments, and either a console entry or a no-entry DLL.
 The checked pair has one provider with short archive names and uses all
 its named exports via dllimport. No static libraries, CRT, LTO, arbitrary
-section merges, delay imports, forwarded exports, resources, PDBs, ARM64
+section merges, delay imports, forwarded exports, resources, ARM64
 or i386. The checker assumes valid compiler input. It checks translation
 of unwind data without proving that the compiler described the prologue
 correctly. The tests cover Wine on Linux. Native Windows application

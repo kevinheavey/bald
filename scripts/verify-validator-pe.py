@@ -74,13 +74,13 @@ def run(command, work, **kw):
     return result.stdout + result.stderr
 
 
-def compile_c(work, name, source):
+def compile_c(work, name, source, debug=False):
     path = work / (name + ".c")
     if path.exists() and path.read_text() == source:
         return
     path.write_text(source)
     run(["clang", "-target", "x86_64-pc-windows-msvc", "-ffreestanding", "-O2", "-fno-builtin",
-         "-funwind-tables", *(["-ffunction-sections"] if name == "main" else []), "-fno-stack-protector", "-DZ_SOLO", "-c", path.name, "-o", name+".obj"], work)
+         "-funwind-tables", *(["-g", "-gcodeview"] if debug else []), *(["-ffunction-sections"] if name == "main" else []), "-fno-stack-protector", "-DZ_SOLO", "-c", path.name, "-o", name+".obj"], work)
 
 
 def reject(work, command, reason):
@@ -195,6 +195,88 @@ def controls(work, check, raw, dll):
     return count + 5
 
 
+def pdb_pages(raw):
+    """Find the start of each MSF stream in the small fixture PDB."""
+    def get(at):
+        return struct.unpack_from("<I", raw, at)[0]
+
+    block = get(32)
+    if get(44) > block:
+        raise ValueError("expected one directory page in the fixture")
+    directory = get(get(52) * block) * block
+    count = get(directory)
+    at = directory + 4 + count*4
+    pages = []
+    for i in range(count):
+        size = get(directory + 4 + i*4)
+        if size in (0xffffffff, 0):
+            pages.append(None)
+            continue
+        pages.append(get(at) * block)
+        at += 4*((size+block-1)//block)
+    return pages
+
+
+def pdb_controls(work, check, raw, previous):
+    # Give the controls their own same-length path. Touching the published
+    # PDB would invalidate the linker's side-output identity for the next edit.
+    path = work/"bad.pdb"
+    image = (work/"app.exe").read_bytes()
+    pe = Pe(image)
+    rsds = pe.offset(pe.u32(pe.offset(pe.directory(6)) + 20))
+    filename = image.index(b"app.pdb\0", rsds+24)
+    (work/"bad.exe").write_bytes(image[:filename]+b"bad.pdb"+image[filename+7:])
+    check = ["bad.pdb" if arg == "app.pdb" else arg for arg in check]
+    check[1] = "bad.exe"
+    path.write_bytes(raw)
+    run(check, work)
+    pages = pdb_pages(raw)
+    info, dbi = pages[1], pages[3]
+
+    def get(at):
+        return struct.unpack_from("<I", raw, at)[0]
+
+    first = dbi + 64 + get(dbi+24)
+    section_map = first + get(dbi+28)
+    debug = section_map + sum(get(dbi+i) for i in (32, 36, 40, 52))
+    if debug+12 > dbi+4096:
+        raise ValueError("expected DBI headers on one page")
+    sections = pages[struct.unpack_from("<H", raw, debug+10)[0]]
+    live = next(p for p in range(first+4, section_map, 28) if get(p+8))
+    count = 0
+    if previous is None:
+        for offset, reason in [
+            (info+12, "PDB GUID or age"),
+            (info+8, "PDB GUID or age"),
+            (dbi+8, "DBI header or age"),
+            (dbi+128, "PDB module"),
+            (live+4, "PDB contribution"),
+            (live+16, "PDB contribution"),
+            (live+20, "PDB contribution"),
+            (section_map+4+16, "DBI section map"),
+            (sections+12, "PDB section headers"),
+        ]:
+            bad = bytearray(raw)
+            bad[offset] ^= 1
+            path.write_bytes(bad)
+            reject(work, check, reason)
+            count += 1
+        path.write_bytes(raw[:-1])
+        reject(work, check, "MSF extent")
+        count += 1
+    else:
+        # Preserve the new identity on an older, same-layout side file.
+        # Section attribution must still distinguish the original bytes.
+        old = bytearray(previous)
+        _, old_info, _, old_dbi = pdb_pages(old)[:4]
+        old[old_info+8:old_info+28] = raw[info+8:info+28]
+        old[old_dbi+8:old_dbi+12] = raw[dbi+8:dbi+12]
+        path.write_bytes(old)
+        reject(work, check, "PDB contribution owner, range or CRC")
+        count += 1
+    return count
+
+
 def campaign(args, work):
     incremental = work.name == "incremental"
     linker = "lld-link"
@@ -208,7 +290,7 @@ def campaign(args, work):
         compile_c(work, "adler", (work/"z/adler32.c").read_text())
     else:
         compile_c(work, "adler", SMALL)
-    compile_c(work, "tls", TLS)
+    compile_c(work, "tls", TLS, args.debug)
     options = [linker, "/machine:x64", "/nodefaultlib", "/subsystem:console", "/fixed:no",
                "/dynamicbase", "/opt:noref,noicf"]
     options += ["/incremental", "--stats", "--no-fork"] if incremental else ["/incremental:no"]
@@ -217,7 +299,7 @@ def campaign(args, work):
     links = [
         ("checks.dll", DLL, provider, ["/dll", "/noentry", "/implib:checks.lib",
                                      *["/export:"+s for s in EXPORTS], *provider]),
-        ("app.exe", EXE, client, ["/entry:start", *client, "checks.lib"]),
+        ("app.exe", EXE, client, ["/entry:start", *(["/debug", "/pdb:app.pdb"] if args.debug else []), *client, "checks.lib"]),
     ]
     totals = Counter()
     previous = {}
@@ -225,10 +307,12 @@ def campaign(args, work):
         (19, 7, False), (19, 7, True), (23, 9, True), (19, 7, False), (19, 7, False)
     ]):
         for name, source in sources(seed, version, swapped, args.zlib).items():
-            compile_c(work, name, source)
+            compile_c(work, name, source, args.debug and name != "version")
         for filename, spec, objects, args_link in links:
             dll = filename == "checks.dll"
             check = [args.validator, filename, "--implib", "checks.lib", *spec, *objects]
+            if args.debug and not dll:
+                check.extend(["--pdb", "app.pdb"])
             if incremental:
                 check.append("--incremental")
             changed = stage in ((2, 3) if dll else (1, 2, 3))
@@ -243,17 +327,30 @@ def campaign(args, work):
                 totals[route] += 1
             raw = (work/filename).read_bytes()
             report = run(check, work)
-            if not dll and ("discarded=1 " not in report or "unwind=1 " not in report):
+            if not dll and not all(field in report.split() for field in (
+                "discarded=1", "unwind=1", "tls=1", "dir64=6", f"pdb={int(args.debug)}",
+            )):
                 raise ValueError(report)
             if not stage:
                 print(work.name, report.strip(), flush=True)
                 totals["mutations"] += controls(work, check, raw, dll)
+            if args.debug and not dll:
+                pdb = (work/"app.pdb").read_bytes()
+                if stage in (0, 2, 3):
+                    totals["pdb_controls"] += pdb_controls(work, check, pdb, previous.get("app.pdb"))
+                if stage == 4 and incremental and pdb != previous["app.pdb"]:
+                    raise ValueError("no-op rewrote PDB bytes")
+                previous["app.pdb"] = pdb
+                totals["pdb"] += 1
             if stage == 4 and incremental and raw != previous[filename]:
                 raise ValueError("no-op rewrote image bytes")
             previous[filename] = raw
             totals["accepted"] += 1
         if args.wine:
-            run([args.wine, "app.exe"], work, env=dict(os.environ, WINEDEBUG="-all"))
+            # The Wine server can outlive this EXE and inherit its pipes.
+            # Wait for the client process, without waiting for server EOF.
+            subprocess.run([args.wine, "app.exe"], cwd=work, check=True, timeout=90,
+                           env=dict(os.environ, WINEDEBUG="-all"))
             totals["executed"] += 1
     print(work.name, dict(totals), flush=True)
     return totals
@@ -265,6 +362,7 @@ def main():
     parser.add_argument("--validator", type=Path, required=True)
     parser.add_argument("--zlib", type=Path)
     parser.add_argument("--wine")
+    parser.add_argument("--debug", action="store_true", help="build CodeView objects and validate EXE PDBs")
     args = parser.parse_args()
     args.linker = args.linker.resolve(strict=True)
     args.validator = args.validator.resolve(strict=True)
@@ -274,6 +372,14 @@ def main():
             work = Path(directory)/name
             work.mkdir()
             totals.update(campaign(args, work))
+    expected = Counter(accepted=30, mutations=75, stale=15)
+    expected.update({"patch-link": 5, "null-link": 3})
+    if args.wine:
+        expected["executed"] = 15
+    if args.debug:
+        expected.update(pdb=15, pdb_controls=36)
+    if totals != expected:
+        raise ValueError((totals, expected))
     print("PE x64", dict(totals))
 
 

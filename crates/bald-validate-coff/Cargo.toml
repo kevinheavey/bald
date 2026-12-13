@@ -12,4 +12,5 @@ workspace = true
 
 [dependencies]
 anyhow.workspace = true
+crc32fast.workspace = true
 object = { version = "0.38.1", default-features = false, features = ["read_core", "coff", "std", "unaligned"] }

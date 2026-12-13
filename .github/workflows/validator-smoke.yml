@@ -77,7 +77,9 @@ jobs:
           cargo test --locked -p bald-validate-coff --test fields
           cargo build --locked --no-default-features -p bald-pe -p bald-validate-pe
           python3 scripts/check-validator-dependencies.py --built-pe target/debug/bald-validate-pe target/debug/bald-pe
-          python3 scripts/verify-validator-pe.py --linker target/debug/bald-pe --validator target/debug/bald-validate-pe
+          pe=(--linker target/debug/bald-pe --validator target/debug/bald-validate-pe)
+          python3 scripts/verify-validator-pe.py "${pe[@]}"
+          python3 scripts/verify-validator-pe.py "${pe[@]}" --debug
       - name: Check actual Bald output and edits against the same validator
         env:
           TMPDIR: /tmp

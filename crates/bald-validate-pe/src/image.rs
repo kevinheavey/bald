@@ -45,7 +45,7 @@ impl Image {
         for (i, d) in dirs.iter_mut().enumerate() {
             *d = (word::<4>(raw, p + 112 + i * 8)?, word::<4>(raw, p + 116 + i * 8)?);
             ensure!((d.0 == 0) == (d.1 == 0), "incomplete directory {i}");
-            ensure!(d.0 == 0 || matches!(i, 0 | 1 | 3 | 5 | 9 | 12), "unsupported directory {i}");
+            ensure!(d.0 == 0 || matches!(i, 0 | 1 | 3 | 5 | 6 | 9 | 12), "unsupported directory {i}");
         }
         let n = word::<2>(raw, h + 6)?;
         ensure!((1..=96).contains(&n), "section count");
