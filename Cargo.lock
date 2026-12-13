@@ -5873,7 +5873,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-elf32"
-version = "3.0.1"
+version = "3.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
