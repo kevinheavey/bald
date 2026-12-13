@@ -85,3 +85,24 @@ fn no_rewrite_from_an_unknown_instruction_or_addend() {
         assert!(matches!(Table::default().check(&original, &original, 0, &r, 0), Err(Error::Unsupported(_))));
     }
 }
+
+#[test]
+fn an_ordinary_field_end_cannot_authorize_a_rewrite_inside_an_immediate() {
+    let mov = [0x4c, 0x8b, 0x2d, 0, 0, 0, 0];
+    let lea = [0x4c, 0x8d, 0x2d, 0, 0, 0, 0];
+    let check = |original: &[u8], actual: &[u8], rows: &[Rela]| {
+        bald_validate_got::fields::check::<Error>(original, actual, 0, rows, &mut Table::default(), |r| {
+            Ok(if r.kind == 10 { 0 } else { r.offset + 4 })
+        })
+    };
+    let rows = [rela(42, 3), rela(42, 10)];
+    assert_eq!(check(&mov.repeat(2), &lea.repeat(2), &rows), Ok(2));
+    // The second apparent MOV begins four bytes into a MOVABS immediate.
+    // The intervening ABS32 is valid as a field, but says nothing about
+    // the instruction boundary immediately after it.
+    let prefix = [0x48, 0xb8, 0, 0, 0, 0];
+    let original = [mov.as_slice(), &prefix, &mov].concat();
+    let actual = [lea.as_slice(), &prefix, &lea].concat();
+    let rows = [rela(42, 3), Rela { addend: 0, ..rela(10, 9) }, rela(42, 16)];
+    assert!(matches!(check(&original, &actual, &rows), Err(Error::Unsupported(_))));
+}

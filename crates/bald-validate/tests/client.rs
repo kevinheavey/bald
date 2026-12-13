@@ -1658,3 +1658,125 @@ fn transitive_plt_and_got_bind_in_breadth_first_order() {
         assert!(intermediate(&object, &bad, &[&p, &o]).is_err());
     }
 }
+
+fn versioned_middle<'a>(
+    object: &[u8],
+    image: &'a [u8],
+    leaf: &Library<'_>,
+    script: Option<&[u8]>,
+) -> Result<Library<'a>, Error> {
+    let request = bald_validate_dynsym::Request {
+        soname: b"libq.so",
+        hashes: HashStyle::Both,
+        version_script: script,
+        version_symbols: true,
+    };
+    let deps = bald_validate_dynsym::Dependencies { libraries: &[leaf], as_needed: true, runpath: Some(b"$ORIGIN") };
+    let (report, library) = bald_validate::validate_library_with_dependencies(
+        &Options::default(),
+        &[object],
+        image,
+        request,
+        Binding::Preemptible,
+        deps,
+    )?;
+    assert_eq!(report.dynamic_fields, 1);
+    Ok(library)
+}
+
+#[test]
+fn a_transitive_version_is_required_even_when_an_earlier_definition_wins() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let stale = Provider::build(dir, "b", 3);
+    let replacement = stale.validate();
+    let supplier = dual_provider(dir, "V1 {}; V2 {};", true);
+    let b = supplier.validate();
+    let obj = assemble(dir, ".globl public\n.type public,@function\npublic: mov $7,%eax; ret");
+    run(dir, linker().args(["-shared", "-soname", "libo.so", "-o", "libo.so", "input.o"]));
+    let bytes = fs::read(dir.join("libo.so")).unwrap();
+    let o = provider_call(&obj, &bytes, "libo.so", Binding::Preemptible).unwrap();
+    let script = b"API { global: caller; local: *; };";
+    fs::write(dir.join("api"), script).unwrap();
+    for own in [None, Some(script.as_slice())] {
+        let mut previous = None;
+        for (reference, version, result) in
+            [("jmp public@PLT", b"V2".as_slice(), 2), (".symver ref,public@V1\n jmp ref@PLT", b"V1", 1)]
+        {
+            let input = assemble(
+                dir,
+                &format!(".globl caller\n.type caller,@function\ncaller: {reference}\n.size caller,.-caller"),
+            );
+            let mut ld = linker();
+            if own.is_some() {
+                ld.arg("--version-script=api");
+            }
+            run(
+                dir,
+                ld.args([
+                    "-shared",
+                    "-soname",
+                    "libq.so",
+                    "-o",
+                    "libq.so",
+                    "input.o",
+                    "--enable-new-dtags",
+                    "-rpath",
+                    "$ORIGIN",
+                    "--as-needed",
+                    "libb.so",
+                ]),
+            );
+            let image = fs::read(dir.join("libq.so")).unwrap();
+            let q = versioned_middle(&input, &image, &b, own).unwrap();
+            let [import] = q.imports() else { panic!("expected a single import") };
+            assert_eq!(import.required, Some((b"libb.so".as_slice(), version)));
+            assert_eq!(q.lookup(b"caller", None).unwrap().version, own.map(|_| b"API".as_slice()));
+            if let Some(old) = previous.as_deref() {
+                let err = versioned_middle(&input, old, &b, own).unwrap_err();
+                assert!(matches!(&err,Error::Contradiction(s) if s.contains("wrong required version")), "{err}");
+            }
+            let elf = parse_pie(&image).unwrap();
+            let needs = section(&elf, b".gnu.version_r");
+            let versions = section(&elf, b".gnu.version");
+            for at in [needs.offset + 4, needs.offset + 16, needs.offset + 20, needs.offset + 22, versions.offset + 2] {
+                let mut bad = image.clone();
+                bad[at as usize] ^= 1;
+                assert!(matches!(versioned_middle(&input, &bad, &b, own), Err(Error::Contradiction(_))), "{at:#x}");
+            }
+            for override_first in [false, true] {
+                let libs = [
+                    Dependency { library: &q, as_needed: true },
+                    Dependency { library: &b, as_needed: true },
+                    Dependency { library: &o, as_needed: !override_first },
+                ];
+                let req = Request { search: Some(Search::Runpath(b"$ORIGIN")), ..request(&libs) };
+                let (start, app) = build(dir, "call caller@PLT; mov %eax,%edi; mov $60,%eax; syscall", req);
+                let client = validate(&start, &app, req).unwrap();
+                let [call] = client.provider_calls() else { panic!("expected a single DSO call") };
+                assert_eq!(call.reference, (0, import.row));
+                let (winner, value) = if override_first {
+                    ((2, o.lookup(b"public", None).unwrap().row), 7)
+                } else {
+                    ((1, b.lookup(b"public", Some(version)).unwrap().row), result)
+                };
+                assert_eq!(call.definition, winner);
+                let changed = [libs[0], Dependency { library: &replacement, ..libs[1] }, libs[2]];
+                let err = validate(&start, &app, Request { libraries: &changed, ..req }).unwrap_err();
+                assert!(err.to_string().contains("missing required transitive version"), "{err}");
+                if cfg!(target_env = "gnu") && Path::new(INTERP).exists() {
+                    let execute = || Command::new(INTERP).arg(dir.join("app")).env_clear().output().unwrap();
+                    assert_eq!(execute().status.code(), Some(value));
+                    fs::write(dir.join("libb.so"), &stale.image).unwrap();
+                    let failed = execute();
+                    assert!(
+                        !failed.status.success() && String::from_utf8_lossy(&failed.stderr).contains("not found"),
+                        "{failed:?}"
+                    );
+                    fs::write(dir.join("libb.so"), &supplier.image).unwrap();
+                }
+            }
+            previous = Some(image);
+        }
+    }
+}

@@ -5,20 +5,47 @@ use bald_validate_elf::ReadError;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    let Ok(files) = std::env::args_os().skip(1).map(std::fs::read).collect::<Result<Vec<_>, _>>() else {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let reserved = args.first().is_some_and(|s| s == "--reserved");
+    let no_relax = args.first().is_some_and(|s| s == "--no-relax");
+    let mut starts = Vec::new();
+    for arg in &args {
+        let Some(request) = arg.to_str().and_then(|s| s.strip_prefix("--section-start=")) else { break };
+        let Some((name, address)) =
+            request.split_once("=0x").and_then(|(name, n)| Some((name.as_bytes(), u64::from_str_radix(n, 16).ok()?)))
+        else {
+            eprintln!("expected --section-start=NAME=0xADDRESS");
+            return ExitCode::from(2);
+        };
+        starts.push((name, address));
+    }
+    let Ok(files) = args[starts.len() + usize::from(reserved || no_relax)..]
+        .iter()
+        .map(std::fs::read)
+        .collect::<Result<Vec<_>, _>>()
+    else {
         eprintln!("cannot read ELF files");
         return ExitCode::from(2);
     };
     let [image, objects @ ..] = files.as_slice() else {
-        eprintln!("usage: validate-aarch64 IMAGE OBJECT...");
+        eprintln!(
+            "usage: validate-aarch64 [--reserved | --no-relax | --section-start=NAME=0xADDRESS]... IMAGE OBJECT..."
+        );
         return ExitCode::from(2);
     };
     let inputs = objects.iter().map(Vec::as_slice).collect::<Vec<_>>();
-    match bald_validate_aarch64::validate(&inputs, image) {
+    let result = if reserved {
+        bald_validate_aarch64::validate_reserved(&inputs, image)
+    } else if no_relax {
+        bald_validate_aarch64::validate_unrelaxed(&inputs, image)
+    } else {
+        bald_validate_aarch64::validate_at(&inputs, image, &starts)
+    };
+    match result {
         Ok(r) => {
             println!(
-                "verified AArch64: {} contributions, {} fields, {} bytes, {} globals",
-                r.sections, r.fields, r.bytes, r.globals
+                "verified AArch64: {} contributions, {} fields, {} bytes, {} globals, {} veneers, {} relaxations",
+                r.sections, r.fields, r.bytes, r.globals, r.veneers, r.relaxations
             );
             ExitCode::SUCCESS
         }

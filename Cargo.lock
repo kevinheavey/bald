@@ -22120,6 +22120,7 @@ dependencies = [
  "bald-validate-placement",
  "bald-validate-provider",
  "bald-validate-relocatable",
+ "bald-validate-replacement",
  "bald-validate-startup",
  "bald-validate-tls",
  "serde_json",
@@ -22192,6 +22193,19 @@ dependencies = [
  "bald-validate-provider",
  "bald-validate-startup",
  "object",
+ "tempfile",
+]
+
+[[package]]
+name = "bald-validate-debug"
+version = "0.1.0"
+dependencies = [
+ "bald-validate",
+ "bald-validate-bindings",
+ "bald-validate-elf",
+ "bald-validate-invocation",
+ "crc32fast",
+ "gimli",
  "tempfile",
 ]
 
@@ -22361,6 +22375,16 @@ version = "0.1.0"
 dependencies = [
  "bald-validate-elf",
  "bald-validate-frames",
+ "bald-validate-placement",
+]
+
+[[package]]
+name = "bald-validate-replacement"
+version = "0.1.0"
+dependencies = [
+ "bald-validate-elf",
+ "bald-validate-frames",
+ "bald-validate-merge",
  "bald-validate-placement",
 ]
 

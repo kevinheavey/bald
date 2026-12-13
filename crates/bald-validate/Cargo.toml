@@ -11,6 +11,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+bald-validate-replacement = { path = "../bald-validate-replacement" }
 bald-validate-input = { path = "../bald-validate-input" }
 bald-validate-icf = { path = "../bald-validate-icf" }
 bald-validate-build-id = { path = "../bald-validate-build-id" }

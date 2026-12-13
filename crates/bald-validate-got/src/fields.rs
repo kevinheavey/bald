@@ -87,19 +87,20 @@ pub fn check_tls<E: From<Error>>(
     }
     let mut cursor = 0;
     let mut checked = 0;
+    let mut code = crate::instruction::Code::new(original);
     let mut rows = relocs.iter();
     while let Some(r) = rows.next() {
         let Rela { offset, kind, symbol, addend, .. } = *r;
         if crate::is_got(kind) || crate::tls::paired(kind) {
             let insn = if crate::tls::paired(kind) {
                 let call = rows.next().ok_or_else(|| Error::Unsupported("missing paired TLS call".into()))?;
-                let span = crate::tls::check(original, actual, base, r, call, imported(r), resolve(r)?)?;
+                let span = crate::tls::check(&mut code, actual, base, r, call, imported(r), resolve(r)?)?;
                 checked += 1;
                 got.helper_removed |= call.kind == 41;
                 got.local_exec();
                 span
             } else {
-                got.check(original, actual, base, r, resolve(r)?)?
+                got.check_next(&mut code, actual, base, r, resolve(r)?)?
             };
             if insn.start < cursor || insn.end > original.len() || insn.is_empty() {
                 return Err(E::from(Error::Unsupported("overlapping or truncated GOT instruction".into())));

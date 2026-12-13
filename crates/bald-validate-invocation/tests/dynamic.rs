@@ -161,3 +161,25 @@ fn public_function_pulled_before_a_shared_provider_must_be_checked_as_an_export(
     let reversed = link(dir, "ld.bfd start.o thin.a libhello.so.1 function.a");
     assert!(matches!(select_dynamic(&reversed),Err(Error::Unsupported(s)) if s.contains("nonisolated")));
 }
+
+#[test]
+fn an_unconditional_first_provider_cannot_affect_archive_pulls() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fixture(dir);
+    let prefix = "ld.lld --incremental -pie -dynamic-linker=/ld.so";
+    let cmd = link(dir, &format!("{prefix} libhello.so.1 start.o thin.a"));
+    assert_eq!(cmd.interpreter.as_deref(), Some("/ld.so"));
+    assert_eq!(select_dynamic(&cmd).unwrap().objects, [cmd.inputs[1].bytes.as_ref(), cmd.inputs[2].thin[0].as_ref()]);
+    for (tail, reason) in [
+        ("--as-needed libhello.so.1 start.o thin.a", "nonisolated input"),
+        ("libconsumer.so.1 start.o thin.a", "no imports"),
+        ("libhello.so.1 start.o thin.a libconsumer.so.1", "single leading provider"),
+        // Even unused archive definitions must be disjoint.
+        ("libhello.so.1 unused.o libhello.a", "competes with leading provider"),
+    ] {
+        let cmd = link(dir, &format!("{prefix} {tail}"));
+        let Err(Error::Unsupported(message)) = select_dynamic(&cmd) else { panic!("accepted {tail}") };
+        assert!(message.contains(reason), "{tail}: {message}");
+    }
+}

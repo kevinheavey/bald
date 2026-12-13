@@ -338,6 +338,14 @@ pub fn select_dynamic(cmd: &Invocation) -> Result<DynamicInputs<'_>, bald_valida
     let (mode, files) = archive_arguments(cmd);
     let selected = if cmd.shared {
         dynamic::select_shared(mode, &files)?
+    } else if cmd.incremental
+        && cmd.pie
+        && cmd.driver == Driver::Lld
+        && cmd.inputs.first().is_some_and(|a| {
+            !a.state.as_needed && a.bytes.starts_with(b"\x7fELF") && a.bytes.get(16..18) == Some(&[3, 0])
+        })
+    {
+        dynamic::select_prefixed(mode, &files, cmd.entry.as_deref().map(str::as_bytes))?
     } else {
         dynamic::select(mode, &files, cmd.entry.as_deref().map(str::as_bytes))?
     };

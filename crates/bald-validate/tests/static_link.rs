@@ -182,13 +182,18 @@ fn mappings_symbols_and_input_inventory_are_independent_obligations() {
     assert!(matches!(check(&image[..image.len() - 1]), Err(Error::Contradiction(_))));
     assert!(matches!(check(&link(dir.path(), &ORDER, 0x400000, true)), Err(Error::Contradiction(_))));
 
-    // Turn the second RELA into a duplicate of the first, preserving the count.
+    // Ordering within a relocation table is immaterial. Two rows owning
+    // the same bytes must still fail after sorting by field offset.
     let mut caller = inputs[0].to_vec();
     let rela = offset(&caller, b".rela.text");
-    caller.copy_within(rela..rela + 24, rela + 24);
-    let unsupported = |obj: &[u8]| validate(&Options::default(), &[obj, inputs[1], inputs[2]], &image);
-    assert!(matches!(unsupported(&caller), Err(Error::Unsupported(_))));
-    assert!(matches!(unsupported(&caller[..30]), Err(Error::Unsupported(_))));
+    let inspect = |obj: &[u8]| validate(&Options::default(), &[obj, inputs[1], inputs[2]], &image);
+    caller[rela..rela + 48].rotate_left(24);
+    assert_eq!(inspect(&caller).unwrap(), check(&image).unwrap());
+    caller.copy_within(rela + 24..rela + 48, rela);
+    assert!(
+        matches!(inspect(&caller), Err(Error::Unsupported(s)) if s.contains("overlapping or out-of-bounds relocation"))
+    );
+    assert!(matches!(inspect(&caller[..30]), Err(Error::Unsupported(_))));
 }
 
 #[test]

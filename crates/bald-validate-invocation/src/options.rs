@@ -132,6 +132,7 @@ pub(crate) fn parse(words: &[String]) -> Result<Flags<'_>, Error> {
                 opt => return Err(Unsupported(format!("linker option -z {opt}"))),
             },
             "-dynamic-linker" | "--dynamic-linker" => flags.interpreter = Some(next()?),
+            _ if let Some(name) = arg.strip_prefix("-dynamic-linker=") => flags.interpreter = Some(name),
             _ if let Some(name) = arg.strip_prefix("--dynamic-linker=") => flags.interpreter = Some(name),
             "--no-dynamic-linker" => no_interpreter = true,
             "--eh-frame-hdr" => flags.eh_frame_hdr = true,

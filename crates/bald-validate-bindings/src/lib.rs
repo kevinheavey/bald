@@ -258,19 +258,27 @@ impl<'a> Bindings<'a> {
     }
 
     pub fn address(&self, objects: &[Elf<'_>], locations: &Locations, file: usize, row: usize) -> Result<u64, Error> {
-        match self.target(file, row, objects[file].symbols[row])? {
-            Some((owner, index)) => {
-                let winner = objects[owner].symbols[index];
-                if winner.section == SHN_COMMON {
-                    self.commons
-                        .get(winner.name)
-                        .and_then(|c| c.address)
-                        .ok_or_else(|| Error::Contradiction("missing live COMMON location".into()))
-                } else {
-                    Ok(self.value(winner, locations, owner)?.1)
-                }
-            }
-            None => Ok(0),
+        let target = self.target(file, row, objects[file].symbols[row])?;
+        self.resolved_address(objects, locations, target)
+    }
+
+    /// The field checker has already selected this target to determine
+    /// TLS, IFUNC and weak-reference semantics. Use that same winner.
+    pub fn resolved_address(
+        &self,
+        objects: &[Elf<'_>],
+        locations: &Locations,
+        target: Option<(usize, usize)>,
+    ) -> Result<u64, Error> {
+        let Some((owner, index)) = target else { return Ok(0) };
+        let winner = objects[owner].symbols[index];
+        if winner.section == SHN_COMMON {
+            self.commons
+                .get(winner.name)
+                .and_then(|c| c.address)
+                .ok_or_else(|| Error::Contradiction("missing live COMMON location".into()))
+        } else {
+            Ok(self.value(winner, locations, owner)?.1)
         }
     }
 

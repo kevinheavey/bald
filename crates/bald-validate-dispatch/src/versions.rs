@@ -22,11 +22,17 @@ impl<'a> Versions<'a> {
         self.rows.is_none() || (index == elf::VER_NDX_LOCAL) == local
     }
 
+    /// Includes the hidden bit for a non-default definition.
+    pub fn index(&self, row: usize) -> Result<u16, ReadError> {
+        match self.rows {
+            None => Ok(elf::VER_NDX_GLOBAL),
+            Some(rows) => Ok(half(rows.get(row).ok_or("missing client version index")?)),
+        }
+    }
+
+    /// Imports may never name one of this same image's version definitions.
     pub fn lookup(&self, row: usize) -> Result<(u16, Option<Version<'a>>), ReadError> {
-        let index = match self.rows {
-            None => elf::VER_NDX_GLOBAL,
-            Some(rows) => half(rows.get(row).ok_or("missing client version index")?),
-        };
+        let index = self.index(row)?;
         let version = match index {
             elf::VER_NDX_LOCAL | elf::VER_NDX_GLOBAL => None,
             _ => Some(*self.names.get(&index).ok_or("unknown client version index")?),
@@ -42,6 +48,7 @@ pub fn read<'a, 'b>(
     provider: impl Fn(&[u8]) -> Option<usize>,
     requirements: impl Iterator<Item = (Version<'b>, bool)>,
     lld: bool,
+    definitions: usize,
 ) -> Result<Versions<'a>, ReadError> {
     let mut expected = BTreeMap::<_, bool>::new();
     for (version, weak) in requirements {
@@ -52,21 +59,27 @@ pub fn read<'a, 'b>(
     let mut versions = Versions { rows: None, names: BTreeMap::new() };
     let rows = view.section(b".gnu.version");
     let needs = view.section(b".gnu.version_r");
-    if expected.is_empty() {
+    if expected.is_empty() && definitions == 0 {
         if rows.is_some() || needs.is_some() {
             return Err("unexpected client version tables".into());
         }
         return Ok(versions);
     }
     let rows = rows.ok_or("missing client versions")?;
-    let needs = needs.ok_or("missing client version requirements")?;
     view.tags.require(elf::DT_VERSYM, rows.addr)?;
-    view.tags.require(elf::DT_VERNEED, needs.addr)?;
-    view.tags.require(elf::DT_VERNEEDNUM, needs.info as u64)?;
     if rows.size / 2 != view.symbols.size / 24 || rows.data.get(..2) != Some(&[0; 2]) {
         return Err("invalid client version index table".into());
     }
     versions.rows = Some(rows.data.as_chunks::<2>().0);
+    if expected.is_empty() && needs.is_none() {
+        return Ok(versions);
+    }
+    let needs = needs.ok_or("missing client version requirements")?;
+    if needs.info == 0 {
+        return Err("empty client version requirements".into());
+    }
+    view.tags.require(elf::DT_VERNEED, needs.addr)?;
+    view.tags.require(elf::DT_VERNEEDNUM, needs.info as u64)?;
     let strings = view.strings.data;
     let (records, tail) = needs.data.as_chunks::<16>();
     let mut entries = records.iter();
@@ -98,6 +111,7 @@ pub fn read<'a, 'b>(
                 || half(&aux[4..]) != flags
                 || word(&aux[12..]) != next
                 || !(2..=elf::VERSYM_VERSION).contains(&index)
+                || usize::from(index) - 2 < definitions
                 || versions.names.insert(index, (provider, name)).is_some()
             {
                 return Err("wrong required version or provider".into());

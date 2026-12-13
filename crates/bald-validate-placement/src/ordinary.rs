@@ -283,6 +283,11 @@ impl Layout {
         Ok(())
     }
 
+    /// Size derived from ordinary inputs before any generated veneers.
+    pub fn text_size(&self) -> u64 {
+        self.sizes.get(b".text".as_slice()).copied().unwrap_or_default()
+    }
+
     pub fn rodata_size(&self) -> u64 {
         self.sizes.get(b".rodata".as_slice()).copied().unwrap_or_default()
     }
