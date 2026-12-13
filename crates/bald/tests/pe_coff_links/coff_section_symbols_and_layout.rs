@@ -175,9 +175,11 @@ fn payload(image: &Image) -> Vec<(Vec<u8>, Vec<u8>, u32)> {
         .filter_map(|s| {
             let at = s.offset as usize;
             let bytes = &image.data[at..at + s.size.min(s.raw) as usize];
-            let keep = if s.name == b".text" { 1 } else { 16 };
-            (!bytes.is_empty())
-                .then(|| (s.name.clone(), bytes[..keep.min(bytes.len())].to_vec(), s.characteristics & 0xe200_0000))
+            // A warm link can keep the file space of a removed contribution.
+            // The fixture fills every live data byte with a nonzero marker.
+            let live =
+                if s.name == b".text" { bytes.get(..1)? } else { &bytes[..=bytes.iter().rposition(|&b| b != 0)?] };
+            Some((s.name.clone(), live.to_vec(), s.characteristics & 0xe200_0000))
         })
         .collect();
     sections.sort();
@@ -197,13 +199,15 @@ fn warm_debug_name_flag_and_strip_edits_match_fresh_and_lld() {
         (".debugme", DATA, "none"),
     ];
     for (name, chars, debug) in cases {
-        let object = f.object("editdebug", &[section(name, &[0; 16], chars, &[])], &[], 0x8664);
+        let object = f.object("editdebug", &[section(name, &[0xa5; 16], chars, &[])], &[], 0x8664);
         let debug = format!("/debug:{debug}");
         let options = ["/incremental", debug.as_str(), "/merge:.debugme=.data"];
         f.cache = Some(f.path("bald.exe.cache"));
         let cached = f.raw(Linker::Bald, &[&entry, &object], &options);
         f.cache = None;
-        let fresh = f.raw(Linker::Bald, &[&entry, &object], &options);
+        // Keep the cached image intact for the next edit.
+        let flags = [&["/nodefaultlib", "/opt:noref"][..], &options].concat();
+        let (fresh, _) = f.link(Linker::Bald, "fresh", &[&entry, &object], &flags);
         let reference = f.raw(Linker::Lld, &[&entry, &object], &options);
         assert_eq!(payload(&cached), payload(&fresh), "{name} {chars:#x} {debug}");
         assert_eq!(payload(&fresh), payload(&reference), "{name} {chars:#x} {debug}");
