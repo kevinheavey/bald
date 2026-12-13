@@ -184,3 +184,4 @@ WAS5	wasm-binary/binary.rs	heap_operand_obeys_signed_width_and_byte_limit	(-(1i6
 WAS6	wasm-memory-layout/common.rs	wide_common_sizes_and_alignment_obey_both_limits	if *size > u64::from(u32::MAX) {	if *size >= u64::from(u32::MAX) {	result.is_ok() == fits
 WAS7	wasm-partial-patch/reuse.rs	patch_body_and_row	checked_add(Reloc::width_for(kind))? > body.len()	checked_add(Reloc::width_for(kind))? >= body.len()	decoded.is_some() == valid
 WAS7.count	wasm-partial-patch/reuse.rs	incomplete_or_miscounted_rows	records.len() / 21 != count	records.len() / 21 < count	result.is_some() == (end == 26 && bytes[18] == 0) || (end == 47 && bytes[18] == 1)
+OPT5	timing	trace_name_round_trips	HEX[c as usize >> 4]	HEX[c as usize >> 5]	read(&mut chars) == c

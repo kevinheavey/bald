@@ -1062,15 +1062,20 @@ the fraction of all bugs ruled out.
 
 ## Optional refinements
 
-OPT5 is covered by a native property test. Its **Open** status tracks
-Kani only. The [trace test](../crates/bald-timing/tests/trace.rs) sends
-2,048 four-character names and an empty name through the real timer and
-output transaction. It rotates each ASCII control, quote, backslash
-and UTF-8 boundary cases, including both sides of the surrogate gap.
-An independent JSON parser checks the link event and every phase name
-in order. Emitting a raw quote failed parsing. Substituting a tab for
-a newline survived parsing and failed the name comparison. This sample
-does not exhaust Unicode strings.
+All six optional rows now have symbolic checks. For OPT5, the production
+writer streams the interior of a JSON string into a formatter. Kani passed
+four arbitrary Unicode scalars through the writer and an independent
+escape decoder. The sink has space for 24 characters, enough for four
+hexadecimal escapes. The three witnesses exercise that maximum, short
+escapes and all UTF-8 widths. Shifting the high hexadecimal digit by five
+instead of four failed the decoded character comparison. The proof took
+45 seconds on the shared four-core host.
+
+The [trace test](../crates/bald-timing/tests/trace.rs) checks actual UTF-8
+serialization through the timer and output transaction. A JSON parser
+recovers all 1,112,064 Unicode scalar values in 1,086 batches as well as
+2,049 short names including the empty name. This complements the
+four-character proof, which reasons about scalars at the formatter boundary.
 
 | ID | Tier | State | Production code | Kani evidence | Claim and completion test |
 | --- | --- | --- | --- | --- | --- |
@@ -1078,7 +1083,7 @@ does not exhaust Unicode strings.
 | OPT2 | B | Sufficient | [input-cache-merge-scan::encode_into](../crates/bald-input-cache-merge-scan/src/lib.rs#L54) | [two_section_layout](../crates/bald-input-cache-merge-scan/src/proofs.rs#L4) · [empty_first_matches_the_wire_image](../crates/bald-layout-bin-merge-scan/tests/proofs/mixed.rs#L140) · [decode_empty_after_populated](../crates/bald-layout-bin-merge-scan/tests/proofs/mixed.rs#L194) · [decode_empty_at_start](../crates/bald-layout-bin-merge-scan/tests/proofs/mixed.rs#L187) · [decode_populated_at_start](../crates/bald-layout-bin-merge-scan/tests/proofs/mixed.rs#L201) · [grouped_comparisons_cover_each_shard_boundary](../crates/bald-layout-bin-merge-scan/tests/proofs/mixed.rs#L41) · [populated_first_matches_the_wire_image](../crates/bald-layout-bin-merge-scan/tests/proofs/mixed.rs#L148) · [decode_populated_after_empty](../crates/bald-layout-bin-merge-scan/tests/proofs/mixed.rs#L180) | For 17 offsets, encode an empty section and a one-fragment section in either order. Check all bytes, decode both IDs against the same wire layout and reject a 33-offset reader. |
 | OPT3 | B | Sufficient | [pool-topology::distinct_core_mask](../crates/bald-pool-topology/src/lib.rs#L503) | [allowed_representatives](../crates/bald-pool-topology/tests/proofs/lib.rs#L4) · [invalid_sibling_groups](../crates/bald-pool-topology/tests/proofs/lib.rs#L38) · [capped_representatives_across_words](../crates/bald-pool-topology/tests/proofs/lib.rs#L70) | For two sibling classes across a machine-word boundary, compare every selected bit to the capped list of lowest allowed members. Retain the six-CPU checks including malformed groups. |
 | OPT4 | B | Sufficient | [pdb-index::compare](../crates/bald-pdb-index/src/index.rs#L72) | [first_folded_difference_wins](../crates/bald-pdb-index/src/index/proofs.rs#L3) · [long_names_compare_length_before_folded_bytes](../crates/bald-pdb-index/tests/proofs/folded.rs#L36) · [folded_tails_follow_the_first_word](../crates/bald-pdb-index/tests/proofs/folded.rs#L17) | Check length precedence at the folded comparator's public caller and the first differing byte after a shared word prefix. Include unequal tails with one full word and retain the nine-byte case. |
-| OPT5 | B | Open | [timing::json_escape](../crates/bald-timing/src/lib.rs#L312) | — | For four characters including a control character and a multibyte scalar, check trace string round-trip with an independent reader. Prefer the regular parser test unless trace validity becomes a release criterion. |
+| OPT5 | B | Sufficient | [timing::json_escape](../crates/bald-timing/src/lib.rs#L322) | [trace_name_round_trips](../crates/bald-timing/src/proofs.rs#L53) | For four characters including a control character and a multibyte scalar, check trace string round-trip with an independent reader. Prefer the regular parser test unless trace validity becomes a release criterion. |
 | OPT6 | B | Sufficient | [input-rank::scan_ranks](../crates/bald-input-rank/src/lib.rs#L17) | [one_step_per_group_run](../crates/bald-input-rank/src/proofs.rs#L27) | Five arbitrary group bytes and a base with room for five steps. Check prefix ranks including consecutive ungrouped inputs and a returning group. |
 
 ## Use other evidence

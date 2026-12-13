@@ -17,6 +17,12 @@ fn phase_names_round_trip_through_published_trace() {
             }
         }
     }
+    // Send every Unicode scalar through the real UTF-8 formatter and
+    // JSON parser. Batches keep a failed name comparison readable.
+    let mut scalars = char::MIN..=char::MAX;
+    while !scalars.is_empty() {
+        names.push(scalars.by_ref().take(1024).collect());
+    }
     for name in &names {
         timer.phase(name);
     }
