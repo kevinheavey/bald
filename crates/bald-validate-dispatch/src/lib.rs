@@ -91,6 +91,9 @@ pub fn local_slots(
             local.insert(got.addr.checked_add(offset).ok_or("GOT address overflow")?, long(bytes));
         }
     }
+    for slot in &prefix.module_words {
+        local.remove(slot).ok_or("TLS slot outside active GOT")?;
+    }
     if let Some(reloc) = prefix.data {
         for row in reloc.data.as_chunks::<24>().0 {
             // An eliminated TLS helper can leave a zero relocation and
@@ -252,7 +255,7 @@ pub fn check(
     if local_count > got.map_or(0, |s| s.data.len() / 8) {
         return Err("excess local GOT slots".into());
     }
-    let global_bytes = (global_rows.len() as u64 + local_count as u64) * 8;
+    let global_bytes = (global_rows.len() + local_count + layout.module_words.len()) as u64 * 8;
     let capacity = if reserved && got.is_some() {
         global_bytes.next_multiple_of(16) + tls_spare.unwrap_or_else(|| spare(image))
     } else {

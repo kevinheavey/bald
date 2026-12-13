@@ -15,9 +15,11 @@ pub fn discarded(
     client: bool,
     exports: impl Iterator<Item = Id>,
 ) -> Result<Discarded, Error> {
-    let (file, row) = bindings.root();
-    let mut pending = vec![(file, objects[file].symbols[row].section)];
-    pending.extend(exports);
+    let mut pending: Vec<_> = exports.collect();
+    if !bindings.shared {
+        let (file, row) = bindings.root();
+        pending.push((file, objects[file].symbols[row].section));
+    }
     for name in [b"_init", b"_fini"] {
         if let Some(def) = bindings.defs.get(name.as_slice()) {
             let symbol = objects[def.file].symbols[def.row];

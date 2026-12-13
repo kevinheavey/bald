@@ -98,21 +98,31 @@ def rust_main_controls(args, pin):
                for index, (at, kind, sym, addend) in enumerate(elf.relocations(table))
                if start <= at < start + entry["size"] and kind == 2 and addend == -4 and symbols[sym]["type"] == 2]
     field, = targets
+    return stale_objects(args, manifest, [
+        ("entry opcode", row, text["offset"] + start, "unrelocated byte"),
+        ("entry pointer", row, field, "expected target"),
+    ])
+
+
+def stale_objects(args, manifest, controls):
+    """Reseal each changed object independently against the original image."""
+    original = args.destination
     checks = []
     with tempfile.TemporaryDirectory(dir=original.parent) as temp:
         damaged = Path(temp)
         for blob in original.iterdir():
             if blob.name != "manifest.json":
                 os.link(blob, damaged / blob.name)
-        for label, offset, reason in [("entry opcode", text["offset"] + start, "unrelocated byte"),
-                                      ("entry pointer", field, "expected target")]:
-            altered = bytearray(data)
+        for label, row, offset, reason in controls:
+            digest = row["sha256"]
+            altered = bytearray((original / digest).read_bytes())
             altered[offset] ^= 1
             row["sha256"] = hashlib.sha256(altered).hexdigest()
             with (damaged / row["sha256"]).open("xb") as f:
                 f.write(altered)
             path = damaged / "manifest.json"
             path.write_text(json.dumps(manifest))
+            row["sha256"] = digest
             result = survey.replay(label, damaged, sha256_file(path), args)
             require(result["status"] == "contradiction" and reason in result["diagnostic"], str(result))
             checks.append(label)

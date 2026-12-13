@@ -1080,3 +1080,59 @@ fn a_zero_hidden_by_the_next_alignment_requires_the_whole_order() {
     // The smaller grouping must be ruled out by the observed order.
     assert!(matches!(mixed(&objects[..3], &bytes[..32]), Err(Error::Unsupported(_))));
 }
+
+#[test]
+fn a_late_private_constant_can_use_either_independently_verified_copy() {
+    let mut objects = [input(b"abc\0"), fixed(b"Some", 4), fixed(b"Some", 4), fixed(b"Some", 4)];
+    objects[2].sections[1].align = 8;
+    let r = Rela { kind: 2, ..reference(-4) };
+    for o in &mut objects[1..] {
+        o.sections[2].flags = 6;
+        o.symbols[1] = Symbol { name: b".Lanon.1", kind: 1, size: 4, ..o.symbols[1] };
+        o.relas.push(r);
+    }
+    let bytes = b"abc\0SomeSome";
+    let pool = mixed(&objects, bytes).unwrap();
+    let target = |file, delta: i32| pool.field(file, &r, BASE, &delta.to_le_bytes()).unwrap();
+    assert_eq!(target(1, 4), BASE + 4); // the second copy does not exist yet
+    assert_eq!(target(2, 0), BASE + 8); // the first one is misaligned
+    assert_eq!(target(3, 0), BASE + 4);
+    assert_eq!(target(3, 4), BASE + 8);
+    assert_ne!(target(3, 3), BASE + 7); // interior byte
+    assert!(mixed(&objects, b"abc\0SomeSoma").is_err());
+    objects[3].relas.push(Rela { offset: 4, ..r });
+    assert_eq!(mixed(&objects, bytes).unwrap().field(3, &r, BASE, &4i32.to_le_bytes()), Some(BASE + 4));
+}
+
+#[test]
+fn ordered_zero_copies_need_separate_aligned_witnesses() {
+    // The three strings and the zeroes belong to group 15. The last
+    // constant is in group 30, ruling out the 16-group ordering.
+    let mut objects = [
+        input(b"006\0"),
+        fixed(&[0; 8], 8),
+        input(b"031\0"),
+        fixed(&[0; 8], 8),
+        input(b"035\0"),
+        fixed(b"0000000000000045", 16),
+    ];
+    objects[1].sections[1].align = 4;
+    for i in [1, 3] {
+        objects[i].relas.push(reference(0));
+    }
+    let mut bytes = [0; 48];
+    bytes[..4].copy_from_slice(b"006\0");
+    bytes[12..16].copy_from_slice(b"031\0");
+    bytes[24..28].copy_from_slice(b"035\0");
+    bytes[32..].copy_from_slice(b"0000000000000045");
+    let pool = mixed(&objects, &bytes).unwrap();
+    assert_eq!(pool.resolve(1, &reference(0)), Some(BASE + 4));
+    assert_eq!(pool.resolve(3, &reference(0)), Some(BASE + 16));
+    for i in 0..bytes.len() {
+        let mut bad = bytes;
+        bad[i] ^= 0x80;
+        assert!(mixed(&objects, &bad).is_err(), "{i}");
+    }
+    objects[1].sections[1].align = 8;
+    assert!(mixed(&objects, &bytes).is_err());
+}

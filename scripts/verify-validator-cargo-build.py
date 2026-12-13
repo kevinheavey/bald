@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Validate each native executable in a fresh Cargo build, including build scripts.
+"""Validate each native link in a fresh Cargo build, including proc macros.
 
 Run only on trusted sources. Cargo executes intermediate programs before
-this offline check. Rust proc-macro DSOs are listed separately and unchecked.
+this offline check.
 """
 import argparse
 import json
@@ -25,11 +25,6 @@ def build(work, args):
     wrapper = shim / "ld.bfd"
     wrapper.write_text("""#!/bin/sh
 set -eu
-for arg do
-    if [ "$arg" = -shared ]; then
-        exec "$REAL" "$@"
-    fi
-done
 dir=$(mktemp -d "$LINKS/XXXXXXXX")
 exec "$SNAPSHOT" run "$dir/image" "$REAL" "$@" > "$dir/pin"
 """)
@@ -49,8 +44,8 @@ exec "$SNAPSHOT" run "$dir/image" "$REAL" "$@" > "$dir/pin"
     return driver, links, list(map(json.loads, records.splitlines()))
 
 
-def artifacts(records):
-    programs, excluded = {}, []
+def artifacts(records, *, require_macro=False):
+    programs = {}
     for row in records:
         if row["reason"] != "compiler-artifact":
             continue
@@ -59,17 +54,18 @@ def artifacts(records):
             continue
         file, = map(Path, row["filenames"])
         require(not row["fresh"], f"cached native artifact {file}")
-        if kind == "proc-macro":
-            excluded.append(dict(package=row["package_id"], kind=kind, sha256=sha256_file(file)))
-            continue
-        require(kind in ("bin", "custom-build") and file not in programs, f"unexpected artifact {row}")
+        require(kind in ("bin", "custom-build", "proc-macro") and file not in programs,
+                f"unexpected artifact {row}")
         digest = sha256_file(file)
         if kind == "bin":
             require(digest == sha256_file(Path(row["executable"])), "published executable changed")
         programs[file] = dict(package=row["package_id"], kind=kind, sha256=digest)
-    require(sum(r["kind"] == "bin" for r in programs.values()) == 1 and len(programs) > 1,
+    require(sum(r["kind"] == "bin" for r in programs.values()) == 1
+            and any(r["kind"] == "custom-build" for r in programs.values()),
             "expected one application and at least one build script")
-    return programs, excluded
+    if require_macro:
+        require(any(r["kind"] == "proc-macro" for r in programs.values()), "missing proc-macro library")
+    return programs
 
 
 def artifact_key(programs, output, package):
@@ -88,6 +84,34 @@ def artifact_key(programs, output, package):
                         and parts[1:] == ("out", package.replace("-", "_"))):
                     return file
     raise ValueError(f"duplicate or unexpected native link {output}")
+
+
+def proc_macro_controls(args, pin):
+    require(sha256_file(args.destination / "manifest.json") == pin, "capture changed before controls")
+    manifest = json.loads((args.destination / "manifest.json").read_bytes())
+    metadata, declarations = [], []
+    for row in manifest["files"]:
+        if not row["sha256"] or not row["path"].endswith((".rcgu.o", "/rmeta.o")):
+            continue
+        elf = capture.Elf((args.destination / row["sha256"]).read_bytes())
+        if row["path"].endswith("/rmeta.o"):
+            data = capture.section(elf, ".rustc")
+            metadata.append((row, data["offset"] + data["size"] - 1))
+            continue
+        for index, data in enumerate(elf.sections):
+            if not data["name"].startswith(".data.rel.ro.__rustc_proc_macro_decls_"):
+                continue
+            pointer, = [table["offset"] + 16 for table in elf.sections
+                        if table["type"] == 4 and table["info"] == index
+                        and [(at, kind) for at, kind, _, _ in elf.relocations(table)] == [(0, 1)]]
+            declarations.append((row, data["offset"] + 8, pointer))
+    (meta, payload), = metadata
+    (decl, count, pointer), = declarations
+    return capture.stale_objects(args, manifest, [
+        ("compiler metadata", meta, payload, "wrong .rustc metadata"),
+        ("declaration count", decl, count, "unrelocated byte"),
+        ("declaration pointer", decl, pointer, "expected target"),
+    ])
 
 
 def check(links, driver, programs, report, args):
@@ -109,7 +133,8 @@ def check(links, driver, programs, report, args):
         report["links"].append(row)
         print(row["package"], row["kind"], row.get("diagnostic") or row.get("error", row["status"]), flush=True)
         if row["status"] == "verified" and not row["blockers"]:
-            row["controls"] = capture.rust_main_controls(args, pin)
+            controls = proc_macro_controls if row["kind"] == "proc-macro" else capture.rust_main_controls
+            row["controls"] = controls(args, pin)
     require(not programs, f"missing native links {list(programs)}")
 
 
@@ -124,12 +149,12 @@ def main():
                   validator_sha256=sha256_file(args.validator))
     with tempfile.TemporaryDirectory() as temp:
         driver, links, records = build(Path(temp), args)
-        programs, report["excluded"] = artifacts(records)
+        programs = artifacts(records, require_macro=args.package == "bald-elf")
         check(links, driver, programs, report, args)
     require(report["validator_sha256"] == sha256_file(args.validator), "validator changed")
     save_json(args.json, report)
     verified = sum(bool(row.get("controls")) for row in report["links"])
-    print(f"{verified}/{len(report['links'])} executable links checked, {len(report['excluded'])} DSOs excluded")
+    print(f"{verified}/{len(report['links'])} native links checked")
     return 0 if verified == len(report["links"]) else 1
 
 

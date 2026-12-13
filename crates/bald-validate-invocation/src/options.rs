@@ -157,7 +157,7 @@ pub(crate) fn parse(words: &[String]) -> Result<Flags<'_>, Error> {
             {
                 flags.unchecked.push(arg.to_owned())
             }
-            "--strip-debug" | "-O1" => flags.unchecked.push(arg.to_owned()),
+            "--no-undefined-version" | "--strip-debug" | "-O1" => flags.unchecked.push(arg.to_owned()),
             "-m" if next()? == "elf_x86_64" => {}
             "--no-fork" | "--threads=1" | "--stats" | "-nostdlib" => {}
             _ => {

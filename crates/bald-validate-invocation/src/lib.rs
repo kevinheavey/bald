@@ -156,6 +156,18 @@ impl Invocation {
         self.unchecked.iter().filter_map(|s| s.strip_prefix("--export-dynamic-symbol=").map(str::as_bytes))
     }
 
+    /// Candidate for the anonymous Rust plugin profile. The input checker
+    /// still has to prove the exact script and both export definitions.
+    pub fn plugin(&self) -> bool {
+        self.shared
+            && self.soname.is_none()
+            && self.version_script.is_some()
+            && self.driver == Driver::Gnu
+            && self.gc_sections
+            && self.no_incremental
+            && self.unchecked.iter().any(|f| f == "--no-undefined-version")
+    }
+
     /// The hosted profile must check eager binding and the absence of
     /// stripped debug sections. Keep exact spellings in old captures.
     pub fn checkable_options(&self) -> bool {
@@ -164,10 +176,11 @@ impl Invocation {
         }
         self.unchecked.is_empty()
             || (self.no_incremental || self.incremental_client())
-                && (!self.shared || self.soname.is_some() && self.uses_dsos())
+                && (!self.shared || (self.soname.is_some() || self.plugin()) && self.uses_dsos())
                 && (!self.pie || self.interpreter.is_some() && self.uses_dsos())
                 && self.unchecked.iter().all(|flag| {
                     matches!(flag.as_str(), "-z relro" | "-z now" | "-O1")
+                        || self.plugin() && matches!(flag.as_str(), "--strip-debug" | "--no-undefined-version")
                         || (flag == "--strip-debug" || flag.starts_with("--export-dynamic-symbol="))
                             && self.interpreter.is_some()
                             && self.uses_dsos()

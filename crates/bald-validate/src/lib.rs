@@ -4,6 +4,7 @@
 
 use bald_validate_capture::Replay;
 use bald_validate_got::fields;
+use bald_validate_input::plugin;
 use bald_validate_invocation::Invocation;
 use bald_validate_placement::{Location, forward::Forwarders, ordinary::Layout};
 use bald_validate_slots as retired;
@@ -104,8 +105,10 @@ fn inventory(
     dead: &gc::Discarded,
     common: u64,
     prior: &bald_validate_placement::ordinary::Prior,
+    metadata: Option<(usize, usize)>,
 ) -> Result<(Layout, Coverage), Error> {
     let policy = bald_validate_input::Policy {
+        metadata,
         gc: options.gc_sections,
         fold: options.icf.is_some(),
         reserved: options.reserved,
@@ -319,7 +322,7 @@ fn check<'a>(
     commands: Option<(&Invocation, Option<retired::Pass<'_>>)>,
 ) -> Result<Verdict<'a>, Error> {
     let (invocation, step) = commands.map(|(c, i)| (Some(c), i)).unwrap_or_default();
-    let soname = invocation.and_then(|c| c.soname.as_deref().map(str::as_bytes));
+    let shared = invocation.is_some_and(|c| c.shared);
     let fixed = matches!(request, Some((_, false, _)));
     let dynamic = options.pie.is_some() || request.is_some();
     if options.icf.is_none() && !options.keep_unique.is_empty() {
@@ -342,19 +345,16 @@ fn check<'a>(
     if options.replaced && (options.reserved || options.stripped) {
         return Err(Error::Unsupported("re-placement needs unstripped output and no fixed slots".into()));
     }
-    let selected;
-    let inputs = if inputs.iter().any(|b| b.starts_with(b"!<arch>\n")) {
-        selected = bald_validate_archive::select(inputs)?;
-        &selected[..]
-    } else {
-        inputs
-    };
-    let mut objects = Vec::new();
+    let selected = inputs
+        .iter()
+        .any(|b| b.starts_with(b"!<arch>\n"))
+        .then(|| bald_validate_archive::select(inputs))
+        .transpose()?;
+    let inputs = selected.as_deref().unwrap_or(inputs);
+    let mut objects = bald_validate_input::objects(inputs)?;
     let mut bindings = Bindings::default();
-    for (file, bytes) in inputs.iter().enumerate() {
-        let obj = parse(bytes).map_err(|s| Error::Unsupported(format!("input {file}: {s}")))?;
-        objects.push(obj);
-    }
+    let plugin = plugin::read(invocation, &objects).map_err(output_error)?;
+    bindings.metadata = plugin.as_ref().map(|p| p.id);
     let excluded_debug = debug::exclude(&mut objects)?;
     if options.emit_relocs && excluded_debug.sections != 0 {
         return Err(Error::Unsupported("retained debug relocations".into()));
@@ -363,18 +363,14 @@ fn check<'a>(
     for (file, obj) in objects.iter().enumerate() {
         bindings.add(file, obj, &groups.discarded).map_err(|e| Error::from(e).context(&format!("input {file}")))?;
     }
-    bindings.resolve(options.gc_sections || request.is_some(), soname.is_some())?;
+    bindings.resolve(options.gc_sections || request.is_some(), shared)?;
+    if let Some(p) = &plugin {
+        bindings.localize_except(p.names)?;
+    }
     let exports = if let Some((req, _, _)) = request
         && options.driver.is_some()
     {
-        bald_validate_provider::executable::Exports::derive(
-            invocation.into_iter().flat_map(|c| c.exported_names()),
-            soname,
-            &objects,
-            bindings.winners().map(|(f, r)| (f, objects[f].symbols[r])),
-            req.libraries.iter().map(|d| d.library),
-        )
-        .map_err(output_error)?
+        plugin::exports(invocation, plugin.as_ref(), &objects, &bindings, req).map_err(output_error)?
     } else {
         Default::default()
     };
@@ -404,7 +400,7 @@ fn check<'a>(
     let step = step.map(|s| s.prepare(&out, image, inputs, &dead)).transpose().map_err(output_error)?.flatten();
     let initial = step.as_ref().map(|s| s.initial);
     let mut old = retired::inputs(step, inputs, &objects, &dead).map_err(output_error)?;
-    let (layout, expected) = inventory(&objects, options, &dead, common, &old.prior)?;
+    let (layout, expected) = inventory(&objects, options, &dead, common, &old.prior, bindings.metadata)?;
     if options.emit_relocs
         && (options.pie.is_some() || options.reserved || options.replaced || options.stripped || options.gc_sections)
     {
@@ -429,7 +425,7 @@ fn check<'a>(
                 .map_err(output_error)?;
     } else if dynamic && (options.reserved || options.replaced) {
         mapping::check_reserved_pie(&out, image, options.replaced, predecessor).map_err(output_error)?;
-    } else if soname.is_some() {
+    } else if shared {
         mapping::check_hosted_shared(&out, table_requested && has_frame, clone_table.then_some(image))
             .map_err(output_error)?;
     } else if request.is_some() && options.driver.is_some() {
@@ -454,7 +450,7 @@ fn check<'a>(
         .map_err(output_error)?;
     bald_validate_startup::stack_policy(&objects, &out, options.driver, options.execstack, options.emit_relocs)
         .map_err(output_error)?;
-    let layout = layout.aligned_for_edits(&objects, &out, &old.grown, &mut old.released)?;
+    let layout = layout.aligned_for_edits(&objects, &out, &old.grown, &mut old.released, plugin.is_some())?;
     let plain = layout.rodata_size();
     retired::check(initial, &out, moved, plain).map_err(output_error)?;
     let mut pool = bald_validate_merge::check_pool(&objects, &out, &dead, plain, options.gc_sections, &old.atoms)?;
@@ -533,6 +529,9 @@ fn check<'a>(
     if !startup.is_empty() && options.replaced {
         return Err(Error::Unsupported("re-placed startup contributions".into()));
     }
+    if let Some(p) = plugin {
+        startup.push(p.placement(&out).map_err(output_error)?);
+    }
     for (id, output, address) in startup {
         if locations.insert(id, Location { output, address }).is_some() {
             return Err(Error::Contradiction("duplicate startup placement".into()));
@@ -589,7 +588,7 @@ fn check<'a>(
             got.local_exec();
         }
         for (idx, s) in obj.sections.iter().enumerate() {
-            if s.flags & 2 == 0 && s.name != b".note.stapsdt"
+            if s.flags & 2 == 0 && s.name != b".note.stapsdt" && bindings.metadata != Some((file, idx))
                 || s.size == 0
                 || matches!(s.name, b".eh_frame" | b".note.gnu.property")
                 || bald_validate_merge::is_merge(s)
@@ -694,7 +693,7 @@ fn check<'a>(
                     if let Some(&v) = bounds.get(sym.name) {
                         return Ok(v);
                     }
-                    pool.resolve(file, r)
+                    pool.field(file, r, base, actual)
                         .map_or_else(|| address().map_err(Error::from), Ok)
                         .map(|canonical| handoff.route((file, idx), r, forwarding.route(&direct, r, canonical)))
                 })
@@ -797,11 +796,8 @@ pub fn validate_library_with_dependencies<'a>(
     {
         return Err(Error::Unsupported("expected direct, uncollected shared library inputs".into()));
     }
-    let objects = inputs
-        .iter()
-        .map(|b| parse(b).map_err(|e| Error::Unsupported(e.to_string())))
-        .collect::<Result<Vec<_>, _>>()?;
-    let (layout, mut coverage) = inventory(&objects, options, &gc::Discarded::new(), 0, &Default::default())?;
+    let objects = bald_validate_input::objects(inputs)?;
+    let (layout, mut coverage) = inventory(&objects, options, &gc::Discarded::new(), 0, &Default::default(), None)?;
     if objects.iter().flat_map(|o| &o.sections).any(|s| {
         debug::is_debug(s)
             || s.kind == 17

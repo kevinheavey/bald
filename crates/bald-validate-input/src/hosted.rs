@@ -17,11 +17,10 @@ pub fn check_output(cmd: &Invocation, out: &bald_validate_elf::Elf<'_>) -> Resul
 }
 
 pub fn with_client<R>(cmd: &Invocation, validate: impl FnOnce(&[&[u8]], Request<'_>) -> R) -> Result<R, ReadError> {
-    if cmd.shared && (cmd.interpreter.is_some() || cmd.entry.is_some() || cmd.gc_sections || cmd.pie) {
-        return Err(Unsupported("hosted shared object must have no interpreter, entry or GC".into()));
+    if cmd.shared && (cmd.interpreter.is_some() || cmd.entry.is_some() || cmd.gc_sections && !cmd.plugin() || cmd.pie) {
+        return Err(Unsupported("unsupported hosted shared object entry, interpreter, GC or PIE".into()));
     }
-    if cmd.soname.is_some() != cmd.shared
-        || cmd.version_script.is_some()
+    if !cmd.plugin() && (cmd.soname.is_some() != cmd.shared || cmd.version_script.is_some())
         || !(cmd.no_incremental || cmd.incremental_client())
         || cmd.entry.as_deref().is_some_and(|s| s != "_start")
     {

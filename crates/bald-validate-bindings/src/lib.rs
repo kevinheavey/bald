@@ -38,6 +38,7 @@ fn select(previous: Option<Definition>, next: Definition) -> Option<Definition> 
 
 #[derive(Default)]
 pub struct Bindings<'a> {
+    pub metadata: Option<(usize, usize)>,
     shared: bool,
     defs: BTreeMap<&'a [u8], Definition>,
     // A reference can make a definition in a different object less visible.
@@ -192,7 +193,7 @@ impl<'a> Bindings<'a> {
                 let section = obj
                     .sections
                     .get(s.section)
-                    .filter(|sec| sec.flags & 2 != 0)
+                    .filter(|sec| sec.flags & 2 != 0 || self.metadata == Some((file, s.section)))
                     .ok_or_else(|| Error::Unsupported(format!("symbol {row} outside ordinary sections")))?;
                 if s.kind != 3 && (s.kind == 6) != bald_validate_tls::is_tls(section) {
                     return Err(Error::Unsupported("symbol type disagrees with TLS storage".into()));
@@ -233,6 +234,22 @@ impl<'a> Bindings<'a> {
         }
         if !shared && !self.defs.contains_key(b"_start".as_slice()) {
             return Err(Error::Unsupported("expected _start".into()));
+        }
+        Ok(())
+    }
+
+    /// Apply the anonymous script after resolving the original names.
+    /// GNU publishes all other retained definitions as default-visible locals.
+    pub fn localize_except(&mut self, names: [&[u8]; 2]) -> Result<(), Error> {
+        for name in names {
+            if !self.defs.contains_key(name) || self.visibility.contains_key(name) {
+                return Err(Error::Contradiction(format!("missing visible plugin export {:?}", label(name))));
+            }
+        }
+        for &key in self.defs.keys() {
+            if !names.contains(&key) {
+                self.visibility.insert(key, 2);
+            }
         }
         Ok(())
     }

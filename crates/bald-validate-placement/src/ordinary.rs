@@ -280,7 +280,7 @@ impl Layout {
         image: &Elf<'_>,
         grown: &BTreeMap<Input, &[u8]>,
     ) -> Result<Self, Error> {
-        self.aligned_for_edits(objects, image, grown, &mut BTreeMap::new())
+        self.aligned_for_edits(objects, image, grown, &mut BTreeMap::new(), false)
     }
 
     pub fn aligned_for_edits(
@@ -289,8 +289,9 @@ impl Layout {
         image: &Elf<'_>,
         grown: &BTreeMap<Input, &[u8]>,
         text: &mut BTreeMap<usize, Released>,
+        plugin: bool,
     ) -> Result<Self, Error> {
-        if !bald_validate_elf::dynamic::is_client(image) {
+        if !plugin && !bald_validate_elf::dynamic::is_client(image) {
             return Ok(self);
         }
         // NOBITS has no file padding to inspect. Prefer ordinary placement
