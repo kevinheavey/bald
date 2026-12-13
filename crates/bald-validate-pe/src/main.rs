@@ -1,6 +1,7 @@
 //! Test-time checker for direct-object Windows x64 links.
 mod directories;
 mod image;
+mod pdb;
 
 use anyhow::{Context, Result, bail, ensure};
 use bald_validate_coff::{Id, Inputs, Part};
@@ -20,10 +21,15 @@ struct Contract {
 
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
-    let path=args.next().context("usage: bald-validate-pe IMAGE (--entry SYMBOL | --dll NAME) [--export NAME] [--implib LIB] [--provider DLL --import NAME] [--incremental] OBJECT...")?;
+    let path = args.next().context(concat!(
+        "usage: bald-validate-pe IMAGE (--entry SYMBOL | --dll NAME) [--export NAME] ",
+        "[--implib LIB] [--provider DLL --import NAME] [--incremental] [--pdb FILE] OBJECT..."
+    ))?;
     let mut library = None;
     let mut contract = Contract::default();
     let mut objects = Vec::new();
+    let mut paths = Vec::new();
+    let mut pdb = None;
     while let Some(arg) = args.next() {
         let mut value = || {
             args.next()
@@ -37,9 +43,13 @@ fn main() -> Result<()> {
             "--implib" => ensure!(library.replace(value()?).is_none(), "duplicate import library"),
             "--import" => ensure!(contract.imports.insert(value()?), "duplicate import"),
             "--export" => ensure!(contract.exports.insert(value()?), "duplicate export"),
+            "--pdb" => ensure!(pdb.replace(value()?).is_none(), "duplicate --pdb"),
             "--incremental" => contract.incremental = true,
             _ if arg.starts_with('-') => bail!("unknown option {arg}"),
-            _ => objects.push(fs::read(&arg).with_context(|| format!("reading {arg}"))?),
+            _ => {
+                objects.push(fs::read(&arg).with_context(|| format!("reading {arg}"))?);
+                paths.push(arg);
+            }
         }
     }
     ensure!(contract.entry.is_some() != contract.dll.is_some(), "specify --entry or --dll");
@@ -57,18 +67,22 @@ fn main() -> Result<()> {
     }
     let inputs = Inputs::parse(&objects)?;
     let dll = contract.dll.is_some();
-    let mut image = Image::parse(&fs::read(&path)?, dll, if dll { 0x180000000 } else { 0x140000000 })?;
-    let count = image.check(&contract, &inputs).with_context(|| format!("checking {path}"))?;
+    let raw = fs::read(&path)?;
+    let mut image = Image::parse(&raw, dll, if dll { 0x180000000 } else { 0x140000000 })?;
+    let debug = pdb.map(|path| pdb::Request { path, objects: paths, raw: &raw });
+    ensure!(debug.is_some() || (!inputs.codeview && image.dirs[6] == (0, 0)), "debug link requires --pdb");
+    let count = image.check(&contract, &inputs, debug.as_ref()).with_context(|| format!("checking {path}"))?;
     let fields: usize = inputs.parts.iter().map(Part::field_count).sum();
     println!(
-        "validated AMD64 PE {path} objects={} contributions={} discarded={} fields={fields} imports={} exports={} dir64={count} unwind={} tls={}",
+        "validated AMD64 PE {path} objects={} contributions={} discarded={} fields={fields} imports={} exports={} dir64={count} unwind={} tls={} pdb={}",
         objects.len(),
         inputs.parts.len(),
         inputs.discarded,
         contract.imports.len(),
         contract.exports.len(),
         image.dirs[3].1 / 12,
-        image.dirs[9].1 / 40
+        image.dirs[9].1 / 40,
+        usize::from(debug.is_some())
     );
     Ok(())
 }
@@ -110,7 +124,7 @@ impl Image {
         Ok(at)
     }
 
-    fn check(&mut self, c: &Contract, inputs: &Inputs<'_>) -> Result<usize> {
+    fn check(&mut self, c: &Contract, inputs: &Inputs<'_>, debug: Option<&pdb::Request<'_>>) -> Result<usize> {
         let mut places = BTreeMap::<Id, usize>::new();
         let mut place = |image: &mut Self, kind: &str| -> Result<()> {
             for part in inputs.parts.iter().filter(|p| p.kind() == kind) {
@@ -122,9 +136,13 @@ impl Image {
         for kind in [".text", ".data", ".bss", ".rdata", ".tls", ".pdata"] {
             place(self, kind)?;
         }
+        let debug = debug.map(|r| pdb::Debug::read(self, r.raw, &r.path, &r.objects)).transpose()?;
         let slots = self.imports(c.provider.as_deref(), &c.imports, inputs.imports())?;
         self.thunks(&slots)?;
         place(self, ".xdata")?;
+        if let Some(debug) = debug {
+            debug.ranges(self, inputs, &places)?;
+        }
         let mut defs = inputs.definitions(&places)?;
         if let Some(name) = &c.entry {
             ensure!(

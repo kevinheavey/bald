@@ -669,9 +669,15 @@ incremental Bald each published five DLL/EXE pairs. All 30 images passed
 and all 15 pairs ran under Wine. The checks rejected 75 negative controls
 and 15 stale images, including swapped calls with identical checksums.
 The incremental history used five patch links and three no-ops across
-both images. Next cover debug builds with independent PDB identity and
-range checks, then broader library and CRT inputs for native Windows
-application edits. ARM64 and i386 remain separate targets.
+both images.
+
+The [PDB check](../crates/bald-validate-pe/src/pdb.rs) passed the same
+15 EXE publications with CodeView enabled. It checks RSDS and DBI
+identity, PE section headers, section maps and attribution of direct
+object ranges and CRCs. All 36 PDB controls failed as required, including
+six stale files carrying the current GUID and ages. Debug symbols, types
+and lines remain open. Next cover static libraries and CRT inputs for
+native Windows application edits. ARM64 and i386 remain separate targets.
 
 Start a second format only after A2 and the first end-to-end ELF
 application, unless a concrete regression warrants pulling one forward.

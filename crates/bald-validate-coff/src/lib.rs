@@ -35,6 +35,7 @@ pub struct Part<'a> {
     pub name: &'a str,
     pub len: usize,
     pub alignment: usize,
+    pub checksum: u32,
     data: Cow<'a, [u8]>,
     fields: Vec<Field<'a>>,
 }
@@ -74,6 +75,7 @@ impl Part<'_> {
 pub struct Inputs<'a> {
     pub parts: Vec<Part<'a>>,
     pub discarded: usize,
+    pub codeview: bool,
     definitions: BTreeMap<&'a str, (Id, usize)>,
     selected: BTreeMap<&'a str, u8>,
 }
@@ -185,7 +187,6 @@ impl<'a> Inputs<'a> {
                 }
             }
         }
-        self.discarded += lost.len();
 
         for section in obj.sections() {
             let n = section.index().0;
@@ -196,6 +197,10 @@ impl<'a> Inputs<'a> {
                 "missing or unexpected COMDAT selection"
             );
             let kind = name.split('$').next().unwrap();
+            if matches!(name, ".debug$S" | ".debug$T") && flags & !pe::IMAGE_SCN_LNK_COMDAT == 0x42300040 {
+                self.codeview = true;
+                continue;
+            }
             if name == ".llvm_addrsig" && flags & pe::IMAGE_SCN_LNK_REMOVE != 0 {
                 continue;
             }
@@ -211,6 +216,7 @@ impl<'a> Inputs<'a> {
                 "unsupported flags for {name}"
             );
             if lost.contains(&n) {
+                self.discarded += 1;
                 continue;
             }
             let len = section.size() as usize;
@@ -249,6 +255,15 @@ impl<'a> Inputs<'a> {
                 name,
                 len,
                 alignment: section.align() as usize,
+                // DBI stores an uncomplemented CRC, seeded with zero, of the
+                // original contribution (including any implicit addends).
+                checksum: if kind == ".bss" {
+                    u32::MAX
+                } else {
+                    let mut crc = crc32fast::Hasher::new_with_initial(u32::MAX);
+                    crc.update(data);
+                    !crc.finalize()
+                },
                 data: data.into(),
                 fields,
             });
