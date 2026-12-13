@@ -105,8 +105,9 @@ fn interrupted_edit_discards_cached_output_indices() {
 
 #[test]
 fn edits_after_constraint_decisions_are_rejected_before_mutation() {
-    let mut sections = sections();
-    sections.decide_constraints(&[]);
+    let shared = std::sync::Arc::new(sections());
+    shared.freeze_shared().decide_constraints(&[]);
+    let mut sections = std::sync::Arc::try_unwrap(shared).unwrap();
     let rejected =
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| sections.edit_commands(|commands| commands.clear())));
     assert!(rejected.is_err());
@@ -163,8 +164,9 @@ fn argument_preparation_can_reorder_before_input_constraints() {
 
 #[test]
 fn reordering_after_constraint_decisions_is_rejected_before_mutation() {
-    let mut sections = sections();
-    sections.decide_constraints(&[]);
+    let shared = std::sync::Arc::new(sections());
+    shared.freeze_shared().decide_constraints(&[]);
+    let mut sections = std::sync::Arc::try_unwrap(shared).unwrap();
     assert!(sections.dropped(0));
     assert!(!sections.dropped(1));
     let mut reversed = sections.commands().to_vec();
