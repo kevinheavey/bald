@@ -1,6 +1,6 @@
 //! Prepare a frozen search scope from input DSOs. Treat the libraries as
 //! inputs to this link. Their own build and runtime environment are trusted.
-use bald_validate_client::{Dependency, Request};
+use bald_validate_client::{Dependency, Request, Search};
 use bald_validate_dynsym::HashStyle;
 use bald_validate_elf::ReadError::{self, Unsupported};
 use bald_validate_invocation::{HashStyle as Style, Invocation, select_dynamic};
@@ -70,7 +70,9 @@ pub fn with_client<R>(cmd: &Invocation, validate: impl FnOnce(&[&[u8]], Request<
         libraries: &libraries,
         hashes,
         interpreter,
-        search: None,
+        search: cmd.rpath.as_deref().map(|value| {
+            if cmd.legacy_rpath { Search::Rpath(value.as_bytes()) } else { Search::Runpath(value.as_bytes()) }
+        }),
         now: cmd.unchecked.iter().any(|f| f == "-z now"),
     };
     Ok(validate(&selected.objects, request))

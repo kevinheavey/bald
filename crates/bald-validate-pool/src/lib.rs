@@ -557,6 +557,35 @@ fn locate<'a>(
             }
         }
     }
+    // A second copy may also have natural padding on either side. Its
+    // input must occur between its two neighbours, in the same run.
+    // Only accept the unique possible split, never read a user of it.
+    if gaps.len() + interior.len() == zeroes.len() + 1 {
+        let mut splits = Vec::new();
+        for (i, &(start, end, next)) in gaps.iter().enumerate() {
+            let Some((&prev, &left)) = occupied.range(..start).next_back() else { continue };
+            let Some(&right) = occupied.get(&end) else { continue };
+            for (&atom, &high) in &zeroes {
+                let variants = &copies.origins[&atom];
+                let (&low, &origin) = variants.first_key_value().unwrap();
+                let Some(at) = start.checked_next_multiple_of(low) else { continue };
+                if variants.len() == 2
+                    && !at.is_multiple_of(high)
+                    && copies.origin(left, prev) < origin
+                    && origin < copies.origin(right, end)
+                    && at.checked_add(atom.data.len() as u64).and_then(|stop| stop.checked_next_multiple_of(next))
+                        == Some(end)
+                    && !copies.lower.contains_key(&(atom, low))
+                {
+                    splits.push((i, at, atom, low));
+                }
+            }
+        }
+        if let [(index, at, atom, low)] = splits.as_slice() {
+            copies.lower.insert((*atom, *low), out.addr + *at);
+            gaps.remove(*index);
+        }
+    }
     // Equal counts force exactly one zero value per remaining gap.
     if gaps.len() > zeroes.len() {
         return Err(Error::Contradiction("excess padding in mixed pool".into()));
@@ -579,6 +608,16 @@ fn locate<'a>(
         let n = gaps.len();
         for (start, end, next) in std::mem::take(&mut gaps) {
             let mut options = zero_options((start, end, next), &zeroes, &alignments, out.size);
+            // When the origin moves backwards at the zero, the one
+            // available run boundary has already been consumed. There
+            // cannot be additional boundary padding before the next value.
+            if let Some((&prev, &left)) = occupied.range(..start).next_back() {
+                let before = copies.origin(left, prev);
+                options.retain(|&(at, atom)| {
+                    before < copies.origin(atom, at)
+                        || (at + atom.data.len() as u64).checked_next_multiple_of(next) == Some(end)
+                });
+            }
             if options.is_empty() {
                 return Err(Error::Contradiction("unexplained zero atom gap".into()));
             }

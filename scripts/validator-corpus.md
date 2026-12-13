@@ -219,6 +219,32 @@ coverage.
 Exit 2 retains the unsupported capture, pin and measured cost up to the
 blocker. Replay later with `--replay-capture` and the report's `pin` field.
 
+## Check the executable links in a fresh Cargo build
+
+With the locked dependencies already cached, run
+
+```sh
+python3 scripts/verify-validator-cargo-build.py --package bald-lto-build \
+    --linker "$ld" --snapshot "$snapshot" --validator "$validator" \
+    --json /tmp/cli-executables.json
+```
+
+The driver starts with an empty target directory, uses the dev profile
+with incremental compilation and debug information disabled, and invokes
+the supplied Bald in GNU mode. It pairs every Cargo build-script executable
+and the final application with one independently sealed link. The output
+digest must match the published Cargo artifact. Every verified link must
+reject two independently pinned changes in the object defining Rust
+`main`. The harness runs after Cargo has already executed build scripts,
+so use trusted sources. It records proc-macro shared libraries separately
+and makes no claim about them or compiler code generation.
+
+The same command accepts `--package bald-elf` and `--package bald`.
+These larger builds need several GiB of free space. An unsupported script
+or application makes the overall command fail even if the rest pass.
+Temporary snapshots are removed on exit. For a reusable capture of just
+the final application use the preceding section.
+
 ## Exercise incremental final links from a Cargo capture
 
 Start from your own local `bald-lto-build` or `bald` capture above. Keep the
@@ -257,7 +283,32 @@ history. After a replacement, validation uses the initial incremental
 capture to recover the released read-only slot length. It checks the
 old bytes against the original contribution and checks the larger live
 copy using its own anchors, extent and bytes. The local positive case
-uses `bald-lto-build`. This does not cover adding or removing sections.
+uses `bald-lto-build`.
+
+For separate function addition and removal histories, introduce a
+non-inlined Rust helper on one side of the version edit. By default both
+directions require a replacement and exactly one more or one fewer live
+unwind record.
+Use the same edit options on resume. Frozen replay gets the direction from
+the pinned history and checks the frame-count change again.
+
+```sh
+for direction in add remove; do
+    python3 scripts/verify-validator-cargo-edits.py --package bald-lto-build \
+        --capture /tmp/cli-link --pin "$pin" --linker "$ld" --snapshot "$snapshot" \
+        --validator "$validator" --work "/tmp/cli-$direction" --stale-controls \
+        --edit-function "$direction" || exit 1
+done
+```
+
+The separate fallback case uses `--edit-function add --through leaf
+--expect-function-fallback`. It requires a recorded decline, a verified
+full link with the same change in unwind count, and a stale-image rejection.
+On the full Bald capture this changed the count from 913,119 to 913,120
+through a full link. The smaller CLI took the replacement path in both
+directions. Supply the expected fallback option again on replay or resume.
+For frozen replay the history already records the function edit direction.
+A later dependency replacement takes its baseline from the full leaf.
 
 Each stage stores a sealed capture. The first incremental capture keeps an
 independent copy of all active inputs. Later snapshots share equal blobs
@@ -283,7 +334,9 @@ appends `--after COLD_DIR COLD_SHA256` to `--replay-capture`, including for
 the stale dependency control. Rust checks the initial incremental link
 first to account for any retired atoms in the merged pool. The report
 includes the cold pin and counts both snapshots in replay bytes, time
-and peak memory. Startup fallbacks and the small CLI use one snapshot.
+and peak memory. A growing or structural leaf replacement also supplies
+the cold capture at the leaf and later stages, including on the small CLI.
+An independently verified fallback can establish a new baseline.
 
 ### Replay an existing history
 

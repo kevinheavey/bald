@@ -131,3 +131,33 @@ fn an_anchor_cannot_shorten_a_multi_function_section() {
     out.sections[1].size = 13;
     assert!(matches!(update_text(&inputs, &out, &[0], &mut cold(), &Default::default()), Err(ReadError::Malformed(_))));
 }
+
+#[test]
+fn newly_live_functions_and_retired_slots_have_independent_cardinalities() {
+    let mut previous = bald_validate_slots::Inputs::default();
+    let mut old = cold();
+    old.retain(|&(file, _), _| file != 0);
+    let main = [[0xcc; 4].as_slice(), &[1; 4], &[0xcc; 3], &[0x90], &[0xcc; 9], &[0; 3], &[4; 4]].concat();
+    let extra = [[2; 7].as_slice(), &[0xcc], &[3; 9]].concat();
+    let out = image(&main, &extra);
+    // The three current functions can use two vacated slots and the
+    // extension, or four slots and the extension. Vacated tail bytes
+    // cannot explain an unaccounted executable byte.
+    for addresses in [vec![(0x1000, 4), (0x1004, 7)], vec![(0x1000, 4), (0x1004, 7), (0x100c, 4), (0x1010, 5)]] {
+        previous.released.insert(
+            0,
+            bald_validate_placement::ordinary::Released { addresses, live: vec![0, 1, 2], ..Default::default() },
+        );
+        let mut locations = old.clone();
+        update_text(&objects(), &out, &[0], &mut locations, &previous).unwrap();
+        assert_eq!(locations.len(), 4);
+        assert_eq!(locations[&(0, 0)], at(0x1004));
+        assert_eq!(locations[&(0, 2)], Location { output: 1, address: 0x2008 });
+        let mut damaged = main.clone();
+        damaged[1] = 0x90;
+        assert!(update_text(&objects(), &image(&damaged, &extra), &[0], &mut old.clone(), &previous).is_err());
+        let mut missing = image(&main, &extra);
+        missing.symbols.remove(0);
+        assert!(update_text(&objects(), &missing, &[0], &mut old.clone(), &previous).is_err());
+    }
+}

@@ -2,11 +2,12 @@
 //!
 //! The ordinary layout gives disjoint candidate slots. A whole, live,
 //! read-only contribution in a patch load identifies a file whose cold
-//! slots may be reused. No cache claims or linker-produced IDs are used.
+//! slots may be reused. For a code-only structural edit, a checked pair
+//! of input sets identifies the owner. No cache claims or linker IDs are used.
 //! Check every consumed byte or field again at the recovered placement.
 #![forbid(unsafe_code)]
 mod anchor;
-pub mod retired;
+use bald_validate_slots::{self as retired, output};
 pub mod text;
 
 use bald_validate_elf::ReadError::{Malformed, Unsupported};
@@ -17,15 +18,6 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 type Id = (usize, usize);
-
-fn output<'a>(image: &Elf<'a>, name: &[u8]) -> Result<(usize, Section<'a>), ReadError> {
-    let mut list = image.sections.iter().copied().enumerate().filter(|(_, s)| s.name == name);
-    let Some((i, s)) = list.next() else { return Err("missing patch load".into()) };
-    if list.next().is_some() || s.data.len() as u64 != s.size || s.addr.checked_add(s.size).is_none() {
-        return Err("invalid patch load".into());
-    }
-    Ok((i, s))
-}
 
 fn read(s: Section<'_>, addr: u64, size: u64) -> Result<&[u8], ReadError> {
     let at = addr.checked_sub(s.addr).ok_or("placement before section")?;
@@ -192,7 +184,7 @@ fn extension(
         known.insert(id.0);
         current = offset.checked_add(input.data.len()).filter(|&v| v <= out.data.len()).ok_or("short extension")?;
     }
-    if proposals.is_empty() {
+    if proposals.is_empty() && (previous.released.is_empty() || out.size != 0) {
         return Err(Unsupported("hosted replacement needs a read-only extension".into()));
     }
     Ok(proposals)
@@ -296,10 +288,24 @@ pub fn update(
     }
     let mut ext = extension(objects, dead, image, ro, locations, previous)?;
     let boundaries: BTreeSet<_> = ext.iter().map(|(&(f, i), &addr)| (f, addr + objects[f].sections[i].size)).collect();
-    let changed: Vec<_> = ext.keys().map(|id| id.0).collect::<BTreeSet<_>>().into_iter().collect();
+    // A collected, code-only object has no read-only payload to anchor
+    // its identity. A verified cold/current pair supplies its slots.
+    let mut changed: BTreeSet<_> = ext.keys().map(|id| id.0).collect();
+    for &file in previous.released.keys() {
+        let obj = objects.get(file).ok_or("missing edited code object")?;
+        if obj.sections.iter().enumerate().all(|(i, s)| {
+            s.size == 0 || s.flags & 2 == 0 || s.flags & 4 != 0 || s.name == b".eh_frame" || dead.contains(&(file, i))
+        }) {
+            changed.insert(file);
+        }
+    }
+    let changed: Vec<_> = changed.into_iter().collect();
     // Only the files with an identified extension release their old
     // read-only slots. The new, larger value can use another released
     // slot or the extension. Both require an independent anchor below.
+    if previous.released.keys().any(|f| changed.binary_search(f).is_err()) {
+        return Err(Unsupported("structural edit needs a re-placed object".into()));
+    }
     for id in previous.grown.keys() {
         if !locations.contains_key(id) || changed.binary_search(&id.0).is_err() {
             return Err(Unsupported("growing read-only input needs a re-placed object".into()));

@@ -102,6 +102,9 @@ pub struct Invocation {
     pub pie: bool,
     pub shared: bool,
     pub hash_style: Option<HashStyle>,
+    /// Literal loader search entries. Do not expand $ORIGIN or rebase absolute entries.
+    pub rpath: Option<String>,
+    pub legacy_rpath: bool,
     pub relr: bool,
     pub execstack: Option<bool>,
     pub eh_frame_hdr: bool,
@@ -156,6 +159,9 @@ impl Invocation {
     /// The hosted profile must check eager binding and the absence of
     /// stripped debug sections. Keep exact spellings in old captures.
     pub fn checkable_options(&self) -> bool {
+        if self.rpath.is_some() && !self.uses_dsos() {
+            return false;
+        }
         self.unchecked.is_empty()
             || (self.no_incremental || self.incremental_client())
                 && (!self.shared || self.soname.is_some() && self.uses_dsos())
@@ -227,16 +233,17 @@ pub fn inventory_with<B: Into<Arc<[u8]>>>(
     let mut responses = Vec::new();
     let expanded = response::expand(cwd, args, &mut responses, &mut files)?;
     let (mut flags, gcc_plugin) = gcc::parse(driver, &expanded, &mut files)?;
+    let paths =
+        bald_validate_paths::Paths { cwd, chroot: flags.chroot, sysroot: flags.sysroot, gnu: driver == Driver::Gnu };
     let version_script = if let Some(name) = flags.version_script {
-        let path = cwd.join(name);
+        let path = paths.physical(Path::new(name));
         let bytes = files.require(&path)?;
         Some((path, bytes))
     } else {
         None
     };
-    let directories =
-        flags.directories.iter().map(|dir| search::expand(cwd, driver, flags.sysroot, dir, true)).collect::<Vec<_>>();
-    let (inputs, scripts) = script::discover(cwd, driver, &directories, &mut flags, &mut files)?;
+    let directories = flags.directories.iter().map(|dir| paths.expand(dir, true)).collect::<Vec<_>>();
+    let (inputs, scripts) = script::discover(paths, &directories, &mut flags, &mut files)?;
     Ok(Invocation {
         gcc_plugin,
         require_native: false,
@@ -245,10 +252,10 @@ pub fn inventory_with<B: Into<Arc<[u8]>>>(
         driver,
         responses,
         sysroot: flags.sysroot.map(PathBuf::from),
-        directories,
+        directories: directories.iter().map(|dir| paths.physical(dir)).collect(),
         inputs,
         scripts,
-        output: cwd.join(flags.output.unwrap_or("a.out")),
+        output: paths.physical(Path::new(flags.output.unwrap_or("a.out"))),
         entry: flags.entry.map(String::from),
         gc_sections: flags.gc_sections,
         stripped: flags.stripped,
@@ -261,6 +268,8 @@ pub fn inventory_with<B: Into<Arc<[u8]>>>(
         pie: flags.pie,
         shared: flags.shared,
         hash_style: flags.hash_style,
+        rpath: paths.runtime(&flags.rpath).map_err(Error::Unsupported)?,
+        legacy_rpath: flags.legacy_rpath,
         relr: flags.relr,
         execstack: flags.execstack,
         eh_frame_hdr: flags.eh_frame_hdr,

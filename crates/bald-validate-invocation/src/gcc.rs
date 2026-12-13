@@ -32,7 +32,7 @@ pub(super) fn parse<'a>(
     const PASS: &str = "-plugin-opt=-pass-through=";
     let n = rest.iter().take_while(|word| word.starts_with(PASS)).count();
     let flags = options::parse(&rest[n..])?;
-    if flags.shared && flags.soname.is_none() {
+    if flags.chroot.is_some() || flags.shared && flags.soname.is_none() {
         return Err(bad());
     }
     for arg in &rest[..n] {

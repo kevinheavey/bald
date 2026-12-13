@@ -3,7 +3,7 @@
 //! relocation, instruction byte and load mapping at the final locations.
 use super::{Id, retired::Inputs};
 use bald_validate_elf::{Elf, ReadError, Rela, Section};
-use bald_validate_placement::{Location, Locations, ordinary::code_alignment_padding};
+use bald_validate_placement::{Location, Locations, forward::Forwarders, ordinary::code_alignment_padding};
 use std::collections::{BTreeMap, BTreeSet};
 
 fn output<'a>(image: &Elf<'a>, name: &[u8]) -> Result<(usize, Section<'a>), ReadError> {
@@ -23,7 +23,7 @@ fn output<'a>(image: &Elf<'a>, name: &[u8]) -> Result<(usize, Section<'a>), Read
 }
 
 // A released slot can have one current owner at the original start.
-// All unused bytes, including those of a fully vacated slot, must trap.
+// Unused bytes must trap except for a checked entry jump.
 struct Slot {
     size: u64,
     used: u64,
@@ -48,8 +48,26 @@ pub fn update_text(
     let mut slots = BTreeMap::new();
     let mut live = BTreeSet::new();
     let mut anchors = BTreeMap::new();
+    let mut old_functions = BTreeMap::new();
     for &file in changed {
         let obj = objects.get(file).ok_or("missing edited object")?;
+        if let Some(group) = previous.released.get(&file) {
+            for (index, &(address, size)) in group.addresses.iter().enumerate() {
+                if let Some(name) = group.functions.get(&index) {
+                    old_functions.insert(address, name.as_slice());
+                }
+                if size == 0 {
+                    continue;
+                }
+                if address < text.addr
+                    || address.checked_add(size).is_none_or(|end| end > text.addr + text.size)
+                    || slots.insert(address, Slot { size, used: 0 }).is_some()
+                {
+                    return Err("invalid collected text slot".into());
+                }
+            }
+            live.extend(group.live.iter().map(|&i| (file, i)));
+        }
         for (&id, old) in locations.range((file, 0)..=(file, usize::MAX)) {
             if old.output != main {
                 continue;
@@ -142,6 +160,7 @@ pub fn update_text(
         handoff.entry = Some((source, old.address, new.address));
         handoff.main = Some(id);
     }
+    let mut jumps = Vec::new();
     let mut cursor = text.addr;
     for (address, slot) in slots {
         if address < cursor {
@@ -150,6 +169,14 @@ pub fn update_text(
         cursor = address + slot.size;
         let start = address + slot.used - text.addr;
         let gap = &text.data[start as usize..(cursor - text.addr) as usize];
+        let gap = if slot.used == 0 && gap.starts_with(&[0xe9]) {
+            let name = old_functions.get(&address).ok_or("unidentified released code jump")?;
+            let (code, rest) = gap.split_first_chunk::<5>().ok_or("truncated released code jump")?;
+            jumps.push((address, *name, code));
+            rest
+        } else {
+            gap
+        };
         if gap.iter().any(|&b| b != 0xcc) {
             return Err(format!("unexplained released code at {:#x}", text.addr + start).into());
         }
@@ -186,6 +213,10 @@ pub fn update_text(
         handoff.stub = Some((next, target));
     }
     locations.extend(updates);
+    handoff.forwarding = Forwarders::collected(objects, image, locations, &jumps).map_err(|e| match e {
+        bald_validate_placement::Error::Unsupported(s) => ReadError::Unsupported(s),
+        bald_validate_placement::Error::Contradiction(s) => ReadError::Malformed(s),
+    })?;
     Ok(handoff)
 }
 
@@ -197,6 +228,7 @@ fn relative(next: u64, displacement: &[u8]) -> Option<u64> {
 /// The checker separately verifies binding to __libc_start_main in libc.
 #[derive(Default, Debug)]
 pub struct Handoff {
+    pub forwarding: Forwarders,
     pub main: Option<Id>,
     pub stub: Option<(u64, u64)>,
     entry: Option<(Id, u64, u64)>,

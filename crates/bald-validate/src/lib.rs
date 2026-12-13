@@ -6,7 +6,7 @@ use bald_validate_capture::Replay;
 use bald_validate_got::fields;
 use bald_validate_invocation::Invocation;
 use bald_validate_placement::{Location, forward::Forwarders, ordinary::Layout};
-use bald_validate_replacement::retired;
+use bald_validate_slots as retired;
 
 use bald_validate_bindings::{Bindings, debug, gc};
 use bald_validate_elf::{Elf, ReadError, parse, properties};
@@ -401,9 +401,9 @@ fn check<'a>(
         return Err(Error::Unsupported("absolute, COMMON and IFUNC definitions need a full static link".into()));
     }
     let common = bindings.common_prefix(&objects, &dead, &out, options.gc_sections)?;
-    let step = step.map(|s| s.prepare(&out, image, inputs)).transpose().map_err(output_error)?.flatten();
+    let step = step.map(|s| s.prepare(&out, image, inputs, &dead)).transpose().map_err(output_error)?.flatten();
     let initial = step.as_ref().map(|s| s.initial);
-    let mut old = retired::inputs(step, inputs, &objects).map_err(output_error)?;
+    let mut old = retired::inputs(step, inputs, &objects, &dead).map_err(output_error)?;
     let (layout, expected) = inventory(&objects, options, &dead, common, &old.prior)?;
     if options.emit_relocs
         && (options.pie.is_some() || options.reserved || options.replaced || options.stripped || options.gc_sections)
@@ -419,11 +419,13 @@ fn check<'a>(
     }
     let has_frame = out.sections.iter().any(|s| s.name == b".eh_frame" && s.size != 0);
     let clone_table = objects.iter().any(|obj| obj.sections.iter().any(|s| s.name == b".tm_clone_table"));
+    let mut tls_spare = None;
     let moved =
         dynamic && options.reserved && options.driver.is_some() && options.eh_frame_hdr && mapping::hosted_spares(&out);
     if dynamic && options.reserved && options.driver.is_some() && options.eh_frame_hdr {
-        mapping::check_incremental_client(&out, image, clone_table, initial.and_then(|i| i.tables.as_ref()))
-            .map_err(output_error)?;
+        tls_spare =
+            mapping::check_incremental_client(&out, image, clone_table, initial.and_then(|i| i.tables.as_ref()))
+                .map_err(output_error)?;
     } else if dynamic && (options.reserved || options.replaced) {
         mapping::check_reserved_pie(&out, image, options.replaced, previous.map(|p| (&p.elf, p.bytes)))
             .map_err(output_error)?;
@@ -451,7 +453,7 @@ fn check<'a>(
         .map_err(output_error)?;
     bald_validate_startup::stack_policy(&objects, &out, options.driver, options.execstack, options.emit_relocs)
         .map_err(output_error)?;
-    let layout = layout.aligned_with_growth(&objects, &out, &old.grown)?;
+    let layout = layout.aligned_for_edits(&objects, &out, &old.grown, &mut old.released)?;
     let plain = layout.rodata_size();
     retired::check(initial, &out, moved, plain).map_err(output_error)?;
     let mut pool = bald_validate_merge::check_pool(&objects, &out, &dead, plain, options.gc_sections, &old.atoms)?;
@@ -499,12 +501,15 @@ fn check<'a>(
                 || options.pie.is_some() && bald_validate_pie::generated(name)
         })?
     };
-    let handoff = if moved {
+    let mut handoff = if moved {
         bald_validate_replacement::update(&objects, &out, &dead, &mut locations, &mut pool, &mut old)
             .map_err(output_error)?
     } else {
         Default::default()
     };
+    if moved {
+        forwarding = std::mem::take(&mut handoff.forwarding);
+    }
     bindings.pooled = std::mem::take(&mut pool.symbols);
     let mut folded = 0;
     if let Some(mode) = options.icf {
@@ -544,6 +549,7 @@ fn check<'a>(
                 |f, s| bindings.pooled.range((f, s, 0)..=(f, s, u64::MAX)).next().is_some(),
                 req,
                 bald_validate_client::Options {
+                    tls_spare,
                     main: handoff.main,
                     stub: handoff.stub,
                     reserved: options.reserved || options.replaced,

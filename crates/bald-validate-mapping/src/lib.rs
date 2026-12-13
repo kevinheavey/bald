@@ -115,7 +115,7 @@ enum Padding<'a> {
     Plain,
     CloneTable(Option<&'a [u8]>),
     Reserved(&'a [u8]),
-    Hosted(&'a [u8], bool, Option<&'a Initial>),
+    Hosted(&'a [u8], bool, Option<&'a Initial>, Option<&'a Initial>),
 }
 
 pub fn check_reserved_pie(
@@ -192,6 +192,7 @@ struct Profile {
     client: bool,
     frames: bool,
     retired: Option<(u64, u64)>,
+    tls_tail: u64,
     relr: Option<(u64, u64)>,
     arm_relro: Option<u64>,
 }
@@ -200,7 +201,7 @@ struct Profile {
 /// interpreter request and path, dynamic tags and eager/lazy binding.
 pub fn check_client(elf: &Elf<'_>, pie: bool, frame_header: bool, clone_image: Option<&[u8]>) -> Result<(), Error> {
     let padding = clone_image.map_or(Padding::Plain, |bytes| Padding::CloneTable(Some(bytes)));
-    client_loads(elf, pie, frame_header, padding)
+    client_loads(elf, pie, frame_header, padding, None)
 }
 
 /// Require hosted segment conventions, no interpreter and no entry point.
@@ -220,9 +221,11 @@ pub fn check_incremental_client(
     image: &[u8],
     clone_table: bool,
     old: Option<&Initial>,
-) -> Result<(), Error> {
+) -> Result<Option<u64>, Error> {
     let moved = hosted::tables::moved(elf, image, old)?;
-    client_loads(elf, true, true, Padding::Hosted(image, clone_table, moved))
+    let transfer = hosted::tls::transfer(elf, image, old.and_then(|t| t.tls.as_ref()))?;
+    client_loads(elf, true, true, Padding::Hosted(image, clone_table, moved, old), transfer.as_ref())?;
+    Ok(transfer.map(|t| t.spare))
 }
 
 /// This is only a layout proposal. The complete ordered set of patch
@@ -231,7 +234,13 @@ pub fn hosted_spares(elf: &Elf<'_>) -> bool {
     elf.sections.iter().any(|s| s.name.starts_with(b".bald.") && s.flags & 2 != 0)
 }
 
-fn client_loads(elf: &Elf<'_>, pie: bool, frame_header: bool, padding: Padding<'_>) -> Result<(), Error> {
+fn client_loads(
+    elf: &Elf<'_>,
+    pie: bool,
+    frame_header: bool,
+    padding: Padding<'_>,
+    transfer: Option<&hosted::tls::Transfer>,
+) -> Result<(), Error> {
     if !matches!((elf.kind, pie), (3, true) | (2, false)) {
         return Err(Contradiction("wrong executable type for dynamic client".into()));
     }
@@ -252,7 +261,13 @@ fn client_loads(elf: &Elf<'_>, pie: bool, frame_header: bool, padding: Padding<'
             _ => return Err(Contradiction(format!("invalid client mapping for {}", String::from_utf8_lossy(name)))),
         }
     }
-    let profile = Profile { client: true, frames: frame_header, ..Profile::default() };
+    let profile = Profile {
+        client: true,
+        frames: frame_header,
+        retired: transfer.map(|t| t.retired),
+        tls_tail: transfer.map_or(0, |t| t.tail),
+        ..Profile::default()
+    };
     let replacement = match padding {
         Padding::Hosted(image, ..) if hosted_spares(elf) => Some(image),
         Padding::Plain | Padding::CloneTable(_) | Padding::Reserved(_) | Padding::Hosted(..) => None,
@@ -380,7 +395,7 @@ fn check_loads(
         {
             let reserved_rela = dynamic && sections.iter().any(|s| s.name == b".rela.dyn");
             if client {
-                let Padding::Hosted(_, _, moved) = padding else { return Err("unexpected hosted spares".into()) };
+                let Padding::Hosted(_, _, moved, _) = padding else { return Err("unexpected hosted spares".into()) };
                 hosted::spare(elf, p, s, image, extra, moved)?;
             } else {
                 spare(p, s, image, reserved_rela)?;
@@ -546,7 +561,7 @@ fn check_contents(
             b".data" | b".bss" => 6,
             _ => return Err(Unsupported(format!("allocated section {:?}", String::from_utf8_lossy(s.name)))),
         };
-        if let Padding::Hosted(_, _, Some(initial)) = padding
+        if let Padding::Hosted(_, _, Some(initial), _) = padding
             && s.name == b".gnu.version_r"
         {
             cursor = initial.after_tables(p, cursor, s)?;
@@ -581,7 +596,7 @@ fn check_contents(
         // Both GCC CRT objects contribute an empty eight-aligned clone
         // table between .data and .bss. The separate CRT checker verifies
         // the two input markers and both resulting symbol addresses.
-        let after_clone = if let Padding::CloneTable(Some(image)) | Padding::Hosted(image, true, _) = padding
+        let after_clone = if let Padding::CloneTable(Some(image)) | Padding::Hosted(image, true, ..) = padding
             && index > 0
             && sections[index - 1].name == b".data"
             && s.name == b".bss"
@@ -638,9 +653,16 @@ fn check_contents(
             {
                 cursor = end(cursor, remaining)?;
             } else if let Some((image, extra)) = reserve {
+                let mut retired_rows = 0;
                 let capacity = if s.name == b".eh_frame" && hosted_spares(elf) {
                     hosted::frame_padding(elf, s)?
-                } else if let Padding::Hosted(_, _, Some(initial)) = padding
+                } else if let Padding::Hosted(_, _, _, Some(initial)) = padding
+                    && s.name == b".eh_frame_hdr"
+                {
+                    let (remaining, retired) = initial.header_padding(s, image)?;
+                    retired_rows = retired;
+                    remaining
+                } else if let Padding::Hosted(_, _, Some(initial), _) = padding
                     && s.name == b".rela.dyn"
                 {
                     initial.remaining(s)?
@@ -649,6 +671,7 @@ fn check_contents(
                 };
                 let start = end(s.offset, s.size)?;
                 let limit = end(start, capacity)?;
+                let start = end(start, retired_rows)?;
                 if image.get(start as usize..limit as usize).is_none_or(|b| b.iter().any(|&v| v != 0)) {
                     return Err(Contradiction(format!(
                         "invalid incremental spare after {}",
@@ -656,6 +679,12 @@ fn check_contents(
                     )));
                 }
                 cursor = end(cursor, capacity)?;
+            }
+            // A moved template consumes the end of the original GOT
+            // reservation. Its validated suffix can include earlier slots
+            // before an immediately adjacent, eagerly bound .got.plt.
+            if s.name == b".tdata" {
+                cursor = end(cursor, profile.tls_tail)?;
             }
             initialized = cursor - p.vaddr;
             if s.offset != end(p.offset, at)? || initialized > p.filesz {
@@ -672,7 +701,7 @@ fn check_contents(
     let file_tail = protected != 0 && p.filesz == relro_size;
     // A discarded empty GCC clone table can still align the end of
     // file-backed data. BSS itself must remain entirely zero-filled.
-    let marker = matches!(padding, Padding::CloneTable(_) | Padding::Hosted(_, true, _))
+    let marker = matches!(padding, Padding::CloneTable(_) | Padding::Hosted(_, true, ..))
         && matches!(sections, [.., data, bss]
         if data.name == b".data" && bss.name == b".bss"
         && bss.offset == end(p.offset, p.filesz)?

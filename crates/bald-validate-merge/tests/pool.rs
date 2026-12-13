@@ -985,3 +985,56 @@ fn changed_boundaries_do_not_expose_retired_addresses_as_live() {
     objects[0].sections[1].data = b"ripe\0orange!";
     assert!(matches!(run(&objects), Err(Error::Unsupported(_))));
 }
+
+#[test]
+fn split_zero_in_a_padded_gap_needs_its_own_ordered_witness() {
+    let mut objects = [
+        input(b"abcdefghijk\0"),
+        fixed(&[0; 8], 8),
+        fixed(b"ABCDEFGHIJKLMNOP", 16),
+        fixed(&[0; 8], 8),
+        input(b"end\0"),
+    ];
+    objects[1].sections[1].align = 4;
+    for file in [1, 3] {
+        objects[file].relas.push(reference(0));
+    }
+    let mut bytes = [0; 60];
+    bytes[..11].copy_from_slice(b"abcdefghijk");
+    bytes[32..48].copy_from_slice(b"ABCDEFGHIJKLMNOP");
+    bytes[56..].copy_from_slice(b"end\0");
+    let pool = mixed(&objects, &bytes).unwrap();
+    assert_eq!(pool.resolve(1, &reference(0)), Some(BASE + 12));
+    assert_eq!(pool.resolve(3, &reference(0)), Some(BASE + 48));
+    for at in 12..32 {
+        let mut corrupt = bytes;
+        corrupt[at] = 1;
+        assert!(matches!(mixed(&objects, &corrupt), Err(Error::Contradiction(_))));
+    }
+    objects.swap(1, 2);
+    assert!(mixed(&objects, &bytes).is_err());
+}
+
+#[test]
+fn a_run_boundary_before_a_zero_cannot_also_supply_trailing_fill() {
+    let mut objects = [
+        input(b"abcdefghijklmn\0"),
+        fixed(&[0; 8], 8),
+        fixed(&[0; 16], 16),
+        input(b"end\0"),
+        fixed(b"ABCDEFGHIJKLMNOP", 16),
+    ];
+    for file in [1, 2] {
+        objects[file].relas.push(reference(0));
+    }
+    let mut bytes = [0; 68];
+    bytes[..14].copy_from_slice(b"abcdefghijklmn");
+    bytes[32..48].copy_from_slice(b"ABCDEFGHIJKLMNOP");
+    bytes[64..].copy_from_slice(b"end\0");
+    let pool = mixed(&objects, &bytes).unwrap();
+    assert_eq!(pool.resolve(1, &reference(0)), Some(BASE + 16));
+    assert_eq!(pool.resolve(2, &reference(0)), Some(BASE + 48));
+    // Without the reversed order, both widths fit both gaps.
+    objects.rotate_right(1);
+    assert!(matches!(mixed(&objects, &bytes), Err(Error::Unsupported(_))));
+}

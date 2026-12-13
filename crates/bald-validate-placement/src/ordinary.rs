@@ -162,6 +162,18 @@ impl Prior {
     }
 }
 
+/// For whole-object replacement, the code slots can have a different
+/// cardinality from the currently required functions. The only purpose of
+/// the old slots is to establish the extent and permissible destinations.
+#[derive(Default)]
+pub struct Released {
+    pub cold: Vec<(u64, u64)>, // (size, alignment) in cold contribution order
+    pub live: Vec<usize>,
+    pub addresses: Vec<(u64, u64)>,
+    /// Cold slot index to the unique strong function that occupied it.
+    pub functions: BTreeMap<usize, Vec<u8>>,
+}
+
 #[derive(Default)]
 pub struct Layout {
     sizes: BTreeMap<&'static [u8], u64>,
@@ -263,10 +275,20 @@ impl Layout {
     /// every released slot using its checked prior length. The replacement
     /// checker must account for the entire current contribution separately.
     pub fn aligned_with_growth(
+        self,
+        objects: &[Elf<'_>],
+        image: &Elf<'_>,
+        grown: &BTreeMap<Input, &[u8]>,
+    ) -> Result<Self, Error> {
+        self.aligned_for_edits(objects, image, grown, &mut BTreeMap::new())
+    }
+
+    pub fn aligned_for_edits(
         mut self,
         objects: &[Elf<'_>],
         image: &Elf<'_>,
         grown: &BTreeMap<Input, &[u8]>,
+        text: &mut BTreeMap<usize, Released>,
     ) -> Result<Self, Error> {
         if !bald_validate_elf::dynamic::is_client(image) {
             return Ok(self);
@@ -278,7 +300,7 @@ impl Layout {
         let natural_bss = self.sizes.get(b".bss".as_slice()).copied().unwrap_or_default();
         let mut current = &[][..];
         let mut cursor = 0u64;
-        for ((name, _, file), members) in std::mem::take(&mut self.groups) {
+        for ((name, rank, file), members) in std::mem::take(&mut self.groups) {
             if current != name {
                 current = name;
                 cursor = 0;
@@ -293,10 +315,30 @@ impl Layout {
             {
                 continue;
             }
-            let strongest = members.iter().map(|&i| input[i].align).max().unwrap_or(1);
-            for (position, i) in members.into_iter().enumerate() {
-                let member = input[i];
-                let natural = member.align.max(1);
+            let mut released = text.get_mut(&file).filter(|_| name == b".text");
+            let mut slots = Vec::new();
+            if let Some(group) = &mut released {
+                if rank != 4 || !group.live.is_empty() || group.cold.is_empty() {
+                    return Err(Error::Unsupported("expected one ordinary edited text group".into()));
+                }
+                for i in members {
+                    self.offsets.remove(&(file, i));
+                    if input[i].size != 0 {
+                        group.live.push(i);
+                    }
+                }
+                slots.extend(group.cold.iter().enumerate().map(|(i, &(size, align))| (i, size, align)));
+            } else {
+                for i in members {
+                    let size = grown.get(&(file, i)).map_or(input[i].size, |s| s.len() as u64);
+                    slots.push((i, size, input[i].align.max(1)));
+                }
+            }
+            let strongest = slots.iter().map(|slot| slot.2).max().unwrap_or(1);
+            for (position, (i, size, natural)) in slots.into_iter().enumerate() {
+                if !natural.is_power_of_two() {
+                    return Err(Error::Unsupported("invalid prior slot alignment".into()));
+                }
                 // Only a file/class boundary may use the stronger value.
                 let first = if position == 0 { strongest.max(natural) } else { natural };
                 let start = [first, natural]
@@ -312,12 +354,22 @@ impl Layout {
                     .ok_or_else(|| {
                         Error::Contradiction(format!("invalid alignment padding before input {file}, section {i}"))
                     })?;
-                cursor = start
-                    .checked_add(grown.get(&(file, i)).map_or(member.size, |s| s.len() as u64))
-                    .ok_or_else(|| Error::Contradiction("section extent overflow".into()))?;
-                self.offsets.insert((file, i), (name, start));
+                cursor =
+                    start.checked_add(size).ok_or_else(|| Error::Contradiction("section extent overflow".into()))?;
+                if let Some(group) = &mut released {
+                    let address = out
+                        .addr
+                        .checked_add(start)
+                        .ok_or_else(|| Error::Contradiction("text offset overflow".into()))?;
+                    group.addresses.push((address, size));
+                } else {
+                    self.offsets.insert((file, i), (name, start));
+                }
             }
             self.sizes.insert(name, cursor);
+        }
+        if text.values().any(|slots| slots.live.is_empty() || slots.addresses.len() != slots.cold.len()) {
+            return Err(Error::Unsupported("missing collected text group".into()));
         }
         Ok(self)
     }

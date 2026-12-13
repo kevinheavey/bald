@@ -72,7 +72,7 @@ def check_search(app):
                 f"unexpected ripgrep result {result}")
 
 
-def ripgrep_controls(args, pin):
+def rust_main_controls(args, pin):
     # Keep the executable, compiler arguments and build ID intact. Pair
     # them with a stale object in a separately pinned copy of the bundle.
     original = args.destination
@@ -233,7 +233,7 @@ def main():
     print("sealed", args.package, pin, flush=True)
     row = survey.replay(args.package, args.destination, pin, args)
     if args.package == "ripgrep" and row["status"] == "verified":
-        row["controls"] = ripgrep_controls(args, pin)
+        row["controls"] = rust_main_controls(args, pin)
     require(digest == sha256_file(args.validator), "validator changed during measurement")
     row.update(validator_sha256=digest, final_link_only=True, **evidence)
     save_json(args.json, row)

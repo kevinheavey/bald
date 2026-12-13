@@ -29,6 +29,12 @@ compiler protocol allowlist in [lib.rs](src/lib.rs). Use a new destination
 and keep the link inputs unchanged through publication. It rechecks even
 unsuccessful path lookups before writing the manifest.
 
+For tests that require a particular incremental route, `run-edits` takes
+the same arguments as `run`. It sets and records the fixed test setting
+`BALD_INTERNAL_REPLACE_SPACING=0`, allowing replacement attempts after
+slow or refused edits. Ordinary captures still clear this setting. The
+setting affects scheduling only. Replay still checks the entire image.
+
 For long histories on one filesystem, use
 `"$snapshot" run-shared next moved "$ld" ...` with a trusted immutable
 predecessor. Equal blobs share storage by hard link after a byte and digest
@@ -93,3 +99,28 @@ original binary. Replay never runs it or opens any original input.
 `link_snapshot replay` reports capture integrity only. It also reports
 any output switches supported only for inventory. Use
 `bald-validate --replay-capture` for the separate semantic verdict.
+
+## Rooted reproductions
+
+For a trusted ELF reproduction with a response file named `rsp`, run
+`"$snapshot" run "$dest" "$real" --no-incremental @rsp -o ../app` in the
+reproduction directory. Use an unused relative output outside the inputs.
+Expand nested response files against the original working directory,
+before applying the last `--chroot` option. The checker rebases absolute
+input paths, script references, thin members and output paths under this
+root, retaining the runtime interpreter name. Relative paths stay relative
+to the working directory. This option supplies no filesystem isolation.
+
+The supported sysroot profile assumes direct directory ancestry. Symlinks
+that change script ancestry need external evidence. Cases with conflicting
+relative script sysroots and replay roots, or the GCC plugin prefix combined
+with `--chroot`, remain unsupported.
+
+For hosted links with explicit shared objects the validator checks the
+literal runtime path and the requested `DT_RUNPATH` or `DT_RPATH` tag.
+Use `-rpath` or `--rpath` with nonempty entries. LLD preserves repetitions.
+The GNU profile supports an initial colon-separated list followed by single
+paths, suppressing duplicates on addition. The last `--enable-new-dtags`
+or `--disable-new-dtags` controls the tag, defaulting to `DT_RUNPATH`.
+This checks the loader contract recorded in the file. Library availability
+and environment overrides at execution remain outside it.

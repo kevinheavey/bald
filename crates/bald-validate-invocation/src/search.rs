@@ -1,22 +1,6 @@
-use crate::{Driver, Error, Error::Unsupported, Files, Input, options::Operand};
-use std::path::{Component, Path, PathBuf};
-
-/// GNU substitutes the prefix literally. LLD only roots '=' search
-/// directories and inserts a separator even for a relative suffix.
-pub(crate) fn expand(cwd: &Path, driver: Driver, root: Option<&str>, word: &str, directory: bool) -> PathBuf {
-    let root = root.unwrap_or("");
-    if driver == Driver::Gnu {
-        for marker in ["=", "$SYSROOT", "${SYSROOT}"] {
-            if let Some(tail) = word.strip_prefix(marker) {
-                let root = if root == "/" { "" } else { root };
-                return cwd.join(format!("{root}{tail}"));
-            }
-        }
-    } else if directory && let Some(tail) = word.strip_prefix('=') {
-        return if root.is_empty() { cwd.join(tail) } else { cwd.join(root).join(tail.trim_start_matches('/')) };
-    }
-    cwd.join(word)
-}
+use crate::{Error, Error::Unsupported, Files, Input, options::Operand};
+use bald_validate_paths::Paths;
+use std::path::{Path, PathBuf};
 
 fn candidates(name: &str, static_only: bool) -> Result<Vec<String>, Error> {
     if name.contains('/') || matches!(name, "" | ":") {
@@ -33,83 +17,46 @@ fn candidates(name: &str, static_only: bool) -> Result<Vec<String>, Error> {
     Ok(names)
 }
 
-// A script written inside a sysroot interprets its absolute file
-// references there too. An explicit =/ path works from any script.
-// Relative names search beside the script before cwd and explicit -L.
-fn script_paths(
-    cwd: &Path,
-    driver: Driver,
-    root: Option<&str>,
-    directories: &[PathBuf],
-    script: &Path,
-    name: &str,
-) -> Result<Vec<PathBuf>, Error> {
-    let explicit = name.starts_with("=/") || driver == Driver::Gnu && name.starts_with("$SYSROOT/");
-    if explicit || name.starts_with('/') {
-        let path = &name[name.find('/').unwrap()..];
-        if let Some(root) = root.filter(|r| !r.is_empty()) {
-            let root = cwd.join(root);
-            if [script, &root, Path::new(path)].iter().any(|p| p.components().any(|c| c == Component::ParentDir)) {
-                return Err(Unsupported("ambiguous script sysroot traversal".into()));
-            }
-            if explicit || script.starts_with(&root) {
-                return Ok(vec![root.join(path.trim_start_matches('/'))]);
-            }
-        }
-        return Ok(vec![PathBuf::from(path)]);
-    }
-    if name.contains(['$', '=']) {
-        return Err(Unsupported(format!("script path marker in {name:?}")));
-    }
-    let parent = script.parent().ok_or_else(|| Unsupported("input script has no parent".into()))?;
-    let mut paths = vec![parent.join(name)];
-    if parent != cwd {
-        paths.push(cwd.join(name));
-    }
-    paths.extend(directories.iter().map(|dir| dir.join(name)));
-    Ok(paths)
-}
-
 pub(crate) fn resolve(
-    cwd: &Path,
-    driver: Driver,
-    sysroot: Option<&str>,
+    roots: Paths<'_>,
     directories: &[PathBuf],
     operand: Operand<'_>,
     script: Option<&Path>,
     files: &mut Files<'_>,
-) -> Result<Input, Error> {
+) -> Result<(PathBuf, Input), Error> {
     let Operand { name, library, state, group } = operand;
     let mut missing = Vec::new();
-    let (path, bytes) = if library || script.is_some() {
+    let (logical, path, bytes) = if library || script.is_some() {
         let paths = if !library && let Some(origin) = script {
-            script_paths(cwd, driver, sysroot, directories, origin, name)?
+            roots.script_paths(directories, origin, name).map_err(Unsupported)?
         } else {
             // A .a in an earlier directory beats a .so in a later one.
             let names = candidates(name, state.static_only)?;
             directories.iter().flat_map(|dir| names.iter().map(|n| dir.join(n))).collect()
         };
         let mut found = None;
-        for path in paths {
+        for logical in paths {
+            let path = roots.physical(&logical);
             if let Some(bytes) = files.lookup(&path)? {
-                found = Some((path, bytes));
+                found = Some((logical, path, bytes));
                 break;
             }
             missing.push(path);
         }
         found.ok_or_else(|| Unsupported(format!("{name} not resolved by explicit search paths: {missing:?}")))?
     } else {
-        let path = expand(cwd, driver, sysroot, name, false);
+        let logical = roots.expand(name, false);
+        let path = roots.physical(&logical);
         let bytes = files.require(&path)?;
-        (path, bytes)
+        (logical, path, bytes)
     };
     let mut thin = Vec::new();
     let members = bald_validate_archive::thin_members(&bytes)
         .map_err(|why| Unsupported(format!("{}: {why:?}", path.display())))?;
     for member in members {
         let member = std::str::from_utf8(member).map_err(|_| Unsupported("non-UTF-8 thin member".into()))?;
-        let dir = path.parent().ok_or_else(|| Unsupported("archive has no parent".into()))?;
-        thin.push(files.require(&dir.join(member))?);
+        let dir = logical.parent().ok_or_else(|| Unsupported("archive has no parent".into()))?;
+        thin.push(files.require(&roots.physical(&dir.join(member)))?);
     }
-    Ok(Input { path, bytes, thin, state, group, missing })
+    Ok((logical, Input { path, bytes, thin, state, group, missing }))
 }

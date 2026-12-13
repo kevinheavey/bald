@@ -51,7 +51,9 @@ jobs:
           python3 scripts/test_validator_dependencies.py
           python3 scripts/check-validator-dependencies.py
       - name: Check Cargo history transitions and replay controls
-        run: python3 scripts/test_validator_cargo_edits.py
+        run: |
+          python3 scripts/test_validator_cargo_edits.py
+          python3 scripts/test_validator_cargo_build.py
       - name: Validate GNU links and reject malformed records and stale fields
         # Apply the limits only to test processes, leaving the compiler unrestricted.
         env:

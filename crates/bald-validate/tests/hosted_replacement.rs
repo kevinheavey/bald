@@ -505,9 +505,9 @@ fn reordered_archive_demands_keep_verified_initial_slots() {
     let mut objects = selected.objects.iter().map(|bytes| bald_validate_elf::parse(bytes).unwrap()).collect::<Vec<_>>();
     let x = objects.iter_mut().flat_map(|obj| &mut obj.symbols).find(|s| s.name == b"getx" && s.section != 0).unwrap();
     x.name = b"other";
-    let mut initial = bald_validate_replacement::retired::retain(&initial).unwrap();
+    let mut initial = bald_validate_slots::retain(&initial).unwrap();
     let result = initial.advance(&edit.invocation, |step| {
-        bald_validate_replacement::retired::inputs(Some(step), &selected.objects, &objects).map(drop)
+        bald_validate_slots::inputs(Some(step), &selected.objects, &objects, &Default::default()).map(drop)
     });
     assert!(matches!(result,Err(bald_validate_elf::ReadError::Unsupported(s)) if s.contains("definition set")));
 }
@@ -691,4 +691,110 @@ fn only_a_verified_intermediate_copy_can_justify_inactive_extension_bytes() {
     first.image[immediate] ^= 1;
     history.validate(&first).unwrap();
     assert_eq!(history.validate(&third).unwrap(), grown);
+}
+
+#[test]
+#[ignore = "requires GCC, glibc, Bald and the link_snapshot example"]
+fn adding_and_removing_a_function_changes_live_frames_and_retires_only_old_rows() {
+    for (adding, literal) in [(true, true), (false, true), (true, false), (false, false)] {
+        let temp = setup();
+        let dir = temp.path();
+        let build = |stage, helper| {
+            let (load, data) = if literal {
+                (
+                    "movzbl .Lvalue(%rip),%eax",
+                    r#"
+                    .section .rodata.str1.1,"aMS",@progbits,1
+                .Lvalue:
+                    .byte 20,0
+                "#,
+                )
+            } else {
+                ("movl $20,%eax", "")
+            };
+            let tail = if helper {
+                r#"
+                    jmp helper
+                    .cfi_endproc
+                    .size getx,.-getx
+                    .section .text.helper,"ax",@progbits
+                    .type helper,@function
+                helper:
+                    .cfi_startproc
+                    addl $7,%eax
+                    movl %eax,%edi
+                    jmp gety
+                    .cfi_endproc
+                    .size helper,.-helper
+                "#
+            } else {
+                r#"
+                    addl $6,%eax
+                    movl %eax,%edi
+                    jmp gety
+                    .cfi_endproc
+                    .size getx,.-getx
+                "#
+            };
+            let source = format!(
+                r#"
+                    .section .text.getx,"ax",@progbits
+                    .globl getx
+                    .type getx,@function
+                getx:
+                    .cfi_startproc
+                    {load}
+                    {tail}
+                    {data}
+                "#
+            );
+            assemble(dir, "x.o", &source);
+            link(dir, stage, if helper { 43 } else { 42 })
+        };
+        let initial = build(0, !adding);
+        let mut edit = build(1, adding);
+        let count = validate_invocation(&initial.invocation, &initial.image).unwrap().frames;
+        let result = bald_validate::validate_after(&initial, &edit).unwrap();
+        assert_eq!(result.frames, if adding { count + 1 } else { count - 1 });
+        let elf = parse_pie(&edit.image).unwrap();
+        let header = elf.sections.iter().find(|s| s.name == b".eh_frame_hdr").unwrap();
+        let frames = elf.sections.iter().find(|s| s.name == b".eh_frame").unwrap();
+        let target = if adding { b"helper".as_slice() } else { b"getx" };
+        let function = elf.symbols.iter().find(|s| s.name == target).unwrap();
+        let rows = header.data[12..].as_chunks::<8>().0;
+        let row = rows
+            .iter()
+            .position(|r| {
+                let disp = i32::from_le_bytes(r[..4].try_into().unwrap());
+                header.addr.checked_add_signed(i64::from(disp)) == Some(function.value)
+            })
+            .unwrap();
+        let fde =
+            header.addr.checked_add_signed(i64::from(i32::from_le_bytes(rows[row][4..].try_into().unwrap()))).unwrap();
+        let code = elf.sections[function.section];
+        let mut changes = vec![
+            (code.offset + function.value - code.addr, "unrelocated byte"),
+            (header.offset + 16 + row as u64 * 8, "search entry"),
+            (frames.offset + fde - frames.addr + 12, "wrong range"),
+            (header.offset + header.size + 8, "invalid incremental spare"),
+        ];
+        if !adding {
+            changes.push((header.offset + header.size, "retired frame search rows changed"));
+            // The original caller still reaches the cold entry. Only a
+            // forwarding jump to the same live definition is admissible.
+            let cold = parse_pie(&initial.image).unwrap();
+            let old = cold.symbols.iter().find(|s| s.name == b"getx").unwrap();
+            let text = elf.sections.iter().find(|s| s.name == b".text").unwrap();
+            let site = text.offset + old.value - text.addr;
+            assert_eq!(edit.image[site as usize], 0xe9);
+            changes.push((site + 1, "invalid forwarding jump"));
+            changes.push((site + 5, "unexplained released code"));
+        }
+        for (at, why) in changes {
+            edit.image[at as usize] ^= 1;
+            let result = bald_validate::validate_after(&initial, &edit);
+            assert!(matches!(&result,Err(Error::Contradiction(s)) if s.contains(why)), "{why}: {result:?}");
+            edit.image[at as usize] ^= 1;
+        }
+    }
 }
