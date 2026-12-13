@@ -15,13 +15,27 @@ type Tally = BTreeMap<&'static str, usize>;
 /// The unit an edit of `_start`'s roots changes.
 const ENTRY: usize = usize::MAX;
 
-/// `opt`: unoptimized code keeps every call a call, as a debug build's does,
-/// so an edit that takes one away leaves chains of definitions to collect.
-fn compile(c: &Case, opt: &str, stem: &str, source: String) -> Result<()> {
+/// `flags`: unoptimized code keeps every call a call, as a debug build's
+/// does, so an edit that takes one away leaves chains of definitions to
+/// collect; `-g` adds the debug sections a re-placing patch describes anew.
+fn compile(c: &Case, flags: &[&str], stem: &str, source: String) -> Result<()> {
     let file = format!("{stem}.c");
     c.write(&file, source)?;
-    checked(c.cmd("cc").args(["-c", opt, "-ffunction-sections", "-fdata-sections", "-fno-pic", &file]), 60, false)?;
+    checked(
+        c.cmd("cc").arg("-c").args(flags).args(["-ffunction-sections", "-fdata-sections", "-fno-pic", &file]),
+        60,
+        false,
+    )?;
     Ok(())
+}
+
+/// Where a debugger puts each address of `image`: source file and line.
+fn lines(c: &Case, image: &str, addresses: &[u64]) -> Result<Vec<String>> {
+    let mut cmd = c.cmd("llvm-addr2line");
+    cmd.args(["-e", image]).args(addresses.iter().map(|address| format!("{address:#x}")));
+    let output = checked(&mut cmd, 60, false)?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    Ok(text.lines().map(|line| line.rsplit('/').next().unwrap_or(line).to_owned()).collect())
 }
 
 fn verdict(stderr: &[u8]) -> &'static str {
@@ -112,6 +126,17 @@ fn compare(c: &Case, units: &[Unit], allow_layout: bool) -> Result<()> {
             ensure!(bytes(image, retained)? == bytes(&fresh, symbol)?, "{name} differs from scratch");
         }
     }
+    // A debugger finds each function's source where a full link puts it.
+    if let (Some(table), true) = (&actual, fresh.has(".debug_line")) {
+        let functions = units.iter().flat_map(Unit::functions);
+        let names: Vec<&String> =
+            functions.filter(|name| expected.contains_key(*name) && table.contains_key(*name)).collect();
+        let want = lines(c, "scratch.bin", &names.iter().map(|name| expected[*name].value).collect::<Vec<_>>())?;
+        let got = lines(c, "out", &names.iter().map(|name| table[*name].value).collect::<Vec<_>>())?;
+        for ((name, want), got) in names.iter().zip(&want).zip(&got) {
+            ensure!(want.starts_with("??") || want == got, "{name}'s source is {got}, and {want} in a full link");
+        }
+    }
     let cached = run(&mut c.cmd("./out"), 20)?;
     let expected = run(&mut c.cmd("./scratch.bin"), 20)?;
     ensure!(
@@ -132,6 +157,8 @@ fn check(c: &Case, options: &[&str], units: &[Unit], allow_layout: bool) -> Resu
 fn case(c: &Case, rng: &mut Rng, cycles: &mut Tally, performed: &mut Tally) -> Result<()> {
     let (mut units, entries) = generate(rng);
     let opt = rng.choice(&["-O0", "-O1", "-O2"]);
+    let debug = rng.chance(0.5);
+    let flags: &[&str] = if debug { &[opt, "-g"] } else { &[opt] };
     // `_start` calls only some entries: an edit that drops a root or a call
     // leaves what only it reached for a collecting link to drop.
     let mut roots: Vec<String> = entries.iter().filter(|_| rng.chance(0.6)).cloned().collect();
@@ -139,9 +166,9 @@ fn case(c: &Case, rng: &mut Rng, cycles: &mut Tally, performed: &mut Tally) -> R
         roots.push(entries[0].clone());
     }
     for (i, unit) in units.iter().enumerate() {
-        compile(c, opt, &format!("u{i}"), unit.source())?;
+        compile(c, flags, &format!("u{i}"), unit.source())?;
     }
-    compile(c, opt, "entry", entry_source(&roots))?;
+    compile(c, flags, "entry", entry_source(&roots))?;
     let mut options = Vec::new();
     if rng.chance(0.4) {
         options.push("--gc-sections");
@@ -154,6 +181,7 @@ fn case(c: &Case, rng: &mut Rng, cycles: &mut Tally, performed: &mut Tally) -> R
 
     let mut tally = Tally::from([("null", 0), ("patch", 0), ("replace", 0), ("full", 0)]);
     *tally.entry(opt).or_default() += 1;
+    *tally.entry(if debug { "-g" } else { "no -g" }).or_default() += 1;
     let output = c.dir.join("out");
     let previous = fs::read(&output)?;
     *tally.entry(link(c, &options, &units, true)?).or_default() += 1;
@@ -191,12 +219,12 @@ fn case(c: &Case, rng: &mut Rng, cycles: &mut Tally, performed: &mut Tally) -> R
             continue;
         }
         if batch.iter().any(|&(j, edit)| j == ENTRY && edit != "skip") {
-            compile(c, opt, "entry", entry_source(&roots))?;
+            compile(c, flags, "entry", entry_source(&roots))?;
         }
         // Only edited translation units need recompiling.
         for (i, unit) in units.iter().enumerate() {
             if batch.iter().any(|&(j, edit)| i == j && edit != "skip") {
-                compile(c, opt, &format!("u{i}"), unit.source())?;
+                compile(c, flags, &format!("u{i}"), unit.source())?;
             }
         }
         // A build interrupted mid-link leaves the output and cache for the

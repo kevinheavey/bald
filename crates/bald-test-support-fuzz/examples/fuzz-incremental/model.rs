@@ -55,6 +55,11 @@ pub struct Unit {
 }
 
 impl Unit {
+    /// The names of the functions it defines.
+    pub fn functions(&self) -> impl Iterator<Item = &String> {
+        self.funcs.iter().map(|function| &function.name)
+    }
+
     pub fn source(&self) -> String {
         let mut source = String::new();
         for data in &self.data {
