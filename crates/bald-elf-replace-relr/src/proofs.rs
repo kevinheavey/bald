@@ -190,6 +190,19 @@ fn bounded_sort_agrees_with_the_library() {
     check(0);
     check(1);
     check(2);
+
+    // Check the production encoder's in-place ordering against the stub
+    // for every pair of even sites, including non-word-aligned addresses.
+    let mut sites = [pair[0] & !1, pair[1] & !1];
+    let mut expected = sites;
+    sort_pair(&mut expected);
+    let words = bald_elf_relr::encode(&mut sites, bald_elf_relr::WordSize::Eight);
+    assert_eq!(sites[0], expected[0]);
+    assert_eq!(sites[1], expected[1]);
+    assert_eq!(words[0], expected[0]);
+    assert_eq!(words.len(), 1 + usize::from(expected[0] != expected[1]));
+    kani::cover!(pair[0] > pair[1] && expected[0] & 7 != 0 && words.len() == 2, "descending pair with unaligned base");
+    kani::cover!(words.len() == 1, "duplicate sites collapse");
 }
 
 // Same addresses as the native image fixture. Supply its parsed tags

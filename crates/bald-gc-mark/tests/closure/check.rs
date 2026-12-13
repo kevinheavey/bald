@@ -169,7 +169,7 @@ fn check(roots: u8, global: bool, local: bool, phase: Phase) -> u8 {
             fde_fixpoint(par, graph, &live, &fdes, &mut queue);
         }
         assert!(queue.is_empty());
-        assert_eq!(bits(&live), expected, "drain must reach exactly the least closed set");
+        assert_eq!(bits(&live), expected);
         #[cfg(not(kani))]
         {
             let mut discarded = [None];
