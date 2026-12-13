@@ -2,7 +2,7 @@ use anyhow::{Context, Result, ensure};
 use bald_wasm_binary::Ref;
 use bald_wasm_binary::binary::{blob, name, section, uint, uint_len};
 use bald_wasm_image_layout::layout::Image;
-use bald_wasm_object::object::TRAP_BODY;
+use bald_wasm_object::object::{Reloc, TRAP_BODY};
 use bald_wasm_output::output::Linked;
 use bald_wasm_resolution::link::function_type_index;
 use std::borrow::Cow;
@@ -409,6 +409,14 @@ pub fn image(
         })
         .map(|(&r, &index)| (index, values[&r] - tls_base))
         .collect();
+    // Only fixed-width table and memory addresses need dynamic stores.
+    // In particular an indirect call's type index never names a symbol.
+    let store_target = |oi, rel: &Reloc| {
+        if !matches!(rel.kind, 2 | 5 | 16 | 19) {
+            return None;
+        }
+        rel.symbol_index().map(|index| resolve((oi, index.0 as usize)))
+    };
     let mut tls_stores = Vec::new();
     if opts.pic() || opts.import_dynamic() || !libraries.is_empty() {
         for &(oi, di) in &data {
@@ -416,8 +424,8 @@ pub fn image(
                 continue;
             }
             for rel in objects[oi].relocs(&objects[oi].data[di]) {
-                if matches!(rel.kind, 2 | 5 | 16 | 19)
-                    && (opts.pic() || dynamic_got.contains_key(&resolve((oi, rel.index()))))
+                if let Some(target) = store_target(oi, &rel)
+                    && (opts.pic() || dynamic_got.contains_key(&target))
                 {
                     ensure!(
                         rel.width() == if memory64 { 8 } else { 4 },
@@ -425,7 +433,7 @@ pub fn image(
                     );
                     tls_stores.push((
                         data_addrs[oi][di].expect("missing data address") - tls_base + rel.offset as u64,
-                        target_address(resolve((oi, rel.index())), rel.addend)?,
+                        target_address(target, rel.addend)?,
                     ));
                 }
             }
@@ -538,14 +546,16 @@ pub fn image(
             for &(oi, di) in &data {
                 let d = &objects[oi].data[di];
                 for rel in objects[oi].relocs(d) {
-                    if !(opts.multithreaded() && d.tls) && matches!(rel.kind, 2 | 5 | 16 | 19) {
+                    if !(opts.multithreaded() && d.tls)
+                        && let Some(target) = store_target(oi, &rel)
+                    {
                         ensure!(
                             rel.width() == if memory64 { 8 } else { 4 },
                             "dynamic data relocation width does not match memory width"
                         );
                         stores.push((
                             data_addrs[oi][di].expect("missing data address") + rel.offset as u64,
-                            target_address(resolve((oi, rel.index())), rel.addend)?,
+                            target_address(target, rel.addend)?,
                         ));
                     }
                 }
@@ -577,9 +587,8 @@ pub fn image(
                 for &(oi, di) in &data {
                     let d = &objects[oi].data[di];
                     for rel in objects[oi].relocs(d) {
-                        let target = resolve((oi, rel.index()));
                         if !(opts.multithreaded() && d.tls)
-                            && matches!(rel.kind, 2 | 5 | 16 | 19)
+                            && let Some(target) = store_target(oi, &rel)
                             && dynamic_got.contains_key(&target)
                         {
                             ensure!(
