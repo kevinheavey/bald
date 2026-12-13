@@ -1,7 +1,18 @@
 //! Spare PT_LOADs in a hosted incremental PIE. Derive their bounds from
 //! ordinary sections and the adjacent file and memory ranges. Never use
 //! the linker's cache to explain extra writable or executable space.
-use crate::{Contradiction, Elf, Error, LOAD, PAGE, Section, Segment, Unsupported, end};
+#![forbid(unsafe_code)]
+use bald_validate_elf::ReadError::{Malformed as Contradiction, Unsupported};
+use bald_validate_elf::{Elf, ReadError as Error, Section, Segment};
+
+pub mod tables;
+
+const PAGE: u64 = 4096;
+const LOAD: u32 = 1;
+
+fn end(start: u64, size: u64) -> Result<u64, Error> {
+    start.checked_add(size).ok_or("hosted extent overflow".into())
+}
 
 fn page(value: u64) -> Result<u64, Error> {
     value.checked_next_multiple_of(PAGE).ok_or("hosted spare page overflow".into())
@@ -48,7 +59,14 @@ pub fn capacities(elf: &Elf<'_>) -> Result<[u64; 3], Error> {
 /// spare names occur in order, one per load. Here require those loads to be
 /// last, consecutive in both spaces, one page above the ordinary image and
 /// immediately before the relocated symbol table.
-pub fn spare(elf: &Elf<'_>, p: &Segment, s: &Section<'_>, image: &[u8]) -> Result<(), Error> {
+pub fn spare(
+    elf: &Elf<'_>,
+    p: &Segment,
+    s: &Section<'_>,
+    image: &[u8],
+    extra: &[&Section<'_>],
+    moved: Option<&tables::Initial>,
+) -> Result<(), Error> {
     let (index, permissions, flags, alignment) = match s.name {
         b".bald.text" => (0, 5, 6, 16),
         b".bald.rodata" => (1, 4, 2, 16),
@@ -61,7 +79,7 @@ pub fn spare(elf: &Elf<'_>, p: &Segment, s: &Section<'_>, image: &[u8]) -> Resul
     };
     let symtab = required(elf, b".symtab")?;
     let strings = required(elf, b".strtab")?;
-    let sizes = capacities(elf)?;
+    let sizes = if let Some(old) = moved { old.capacities } else { capacities(elf)? };
     let skip = sizes[..index].iter().copied().try_fold(0, end)?;
     let rest = sizes[index..].iter().copied().try_fold(0, end)?;
     let base = end(page(end(last.vaddr, last.memsz)?)?, PAGE)?;
@@ -80,6 +98,12 @@ pub fn spare(elf: &Elf<'_>, p: &Segment, s: &Section<'_>, image: &[u8]) -> Resul
         || (s.link, s.info, s.entsize) != (0, 0, 0)
     {
         return Err("invalid hosted re-placement segment".into());
+    }
+    if index == 1 && moved.is_some() {
+        return tables::extensions(p, s, image, extra);
+    }
+    if !extra.is_empty() {
+        return Err("unexplained hosted spare sections".into());
     }
     let start = end(p.offset, s.size)?;
     let limit = end(p.offset, p.filesz)?;

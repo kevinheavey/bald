@@ -11,6 +11,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+bald-validate-reserve = { path = "../bald-validate-reserve" }
 bald-validate-elf = { path = "../bald-validate-elf" }
 
 [dev-dependencies]

@@ -29,9 +29,9 @@ comparison with another linker can support that claim. None alone closes it.
 | 2. Structural incremental ELF | The 14 GNU library images, the mixed code/data moved-function histories and recovery after edits | All 14, the mixed moves and GNU publication cases pass. See limits below |
 | 3. Complete static programs | A musl C executable built by the compiler driver, then a multi-file C++ program with templates, constructors and unwinding | Static musl and glibc programs pass. A three-file static G++ program throws, unwinds, runs cleanup and catches the exception |
 | 4. Dynamic ELF | A PIE and its own shared library, then ordinary GCC and Clang programs linked against the system runtime | Hosted GCC and Clang executables, versioned providers and glibc client edits pass in the profiles below |
-| 5. Real toolchains | Cargo rebuilds, a Rust CLI, a C++ application and a self-hosted Bald link, including incremental dynamic edits | Cargo workspace, ripgrep dev and release, hosted C++ and the native Bald self-link pass. See the separate edit results below |
+| 5. Real toolchains | Cargo rebuilds, a Rust CLI, a C++ application and a self-hosted Bald link, including incremental dynamic edits | Cargo workspace, ripgrep dev and release, Ninja with two compilers and the native Bald self-link pass. See the separate edit results below |
 | 6. Application corpus | Replay and validate the seven Linux application links below, with the original settings | Seven manifests inventoried. None of those seven original captures replayed here |
-| 7. Other targets and formats | Independent per-target application and edit-history results | First AArch64 application and edit checks pass under QEMU. See the target matrix |
+| 7. Other targets and formats | Independent per-target application and edit-history results | AArch64, RV64, i386 and ARM/Thumb freestanding checks pass under QEMU. See the target matrix |
 
 Milestone numbers give the preferred delivery order. Some work can
 proceed in parallel. Start dynamic binding on small libraries as
@@ -280,6 +280,17 @@ required stale rejections. Three old images remained legal. At
 32 histories and 165 stages. Continue expanding generated
 coverage separately from the compiler-driven client histories.
 
+**Compiler-driven D7.** [minigzip](../scripts/verify-validator-minigzip.py)
+uses GCC 14 and Clang 18. Each builds the CLI and its actual zlib archive.
+Each compiler runs seven stages twice. Adding a command together with a
+binding change requires full fallback. Keeping the original binding policy
+instead requires an incremental replacement with a new import. All 28
+images passed. The 22 contradictions cover four damaged initial objects,
+16 stale executables and two damaged intervening captures. Omitting needed
+history is separately classified as unsupported. A check of all seven
+stages with Clang needs evidence from an intermediate replacement to
+account for a retired string that did not exist in the initial image.
+
 **Two production corrections.** TLS resizing exposed overlapping initialized
 data and stale section alignment. The linker fixes are `204637fdff` and
 `615b1e9e73`. The dynamic fuzz harness now checks overlap, section
@@ -320,7 +331,8 @@ A [fast build ID collision](../crates/bald-validate-build-id/README.md)
 shows why matching an identifier cannot replace checking the live bytes.
 
 **T6 and T7.** [Full and ThinLTO cases](../crates/bald-validate-lto)
-check the native plugin boundary and prevailing definitions. Changing
+check the native plugin boundary and prevailing definitions, including
+regular and thin archives. Changing
 an import and replaying the old native result is a separate control.
 Compiler optimization and code generation remain trusted. The
 [split debug campaign](../crates/bald-validate-debug) checks two-unit
@@ -341,6 +353,18 @@ All 34 stale outputs with updated manifest pins contradicted the newer inputs.
 The default Cargo dev and release profiles of ripgrep 14.1.1 passed from
 frozen commands with 172,490 and 89,040 relocation fields respectively.
 Non-allocated DWARF payloads remain outside the claim.
+
+[Ninja 1.12.1](../scripts/verify-validator-ninja.py) passed with its
+usual C++ objects, archive and system dependencies. G++ checked 256
+contributions, 5,109 relocation fields, 542 unwind records and 254
+dynamic fields. Clang++ checked 273, 4,934, 467 and 255 respectively.
+The two builds exclude non-allocated DWARF. Both rejected changed code,
+a changed string and swapped switch entries. A G++ control also rejected
+a false version suffix on a regular symbol with the build ID fixed.
+Ten further incremental images passed, including a help edit, a version
+change inside the archive and no-op restarts. G++ took a full fallback
+on the first edit due to the inspection byte limit. The other three edits
+took the replacement path. All four stale-image controls failed as required.
 
 The local T5 cold build produced two byte-identical Bald executables
 of 531,494,032 bytes and executed a probe with each. The independent
@@ -366,7 +390,10 @@ and did a full link. This run establishes fallback, not a no-op restart.
 The leaf check covered 1,249,269 contributions, 3,876,900 fields,
 175,208,440 bytes, 913,119 unwind records and 174,428 dynamic fields
 in 73 seconds. Checking the dependency edit and its initial link took
-105 seconds and 6,088,076 KiB peak RSS in one local run. Both counts
+105 seconds and 6,088,076 KiB peak RSS in one local run. With shared
+immutable inputs and only the needed baseline retained, one run of the
+same pair took 79 seconds and 3,815,292 KiB. These are individual runs
+on a shared host. Both counts
 exclude the same non-allocated DWARF as the cold build. Replaying the preceding
 executables against the new inputs failed at the leaf version byte and
 the missing current string placement, respectively. This covers
@@ -446,6 +473,15 @@ The edit series has seven executable stages, including two patches,
 one no-op and three full fallbacks after the initial link. QEMU verifies
 the expected return values separately. This does not cover a hosted
 AArch64 runtime or untested targets.
+
+**X2 evidence.** The [RV64 profile](../crates/bald-validate-riscv64)
+checks relaxed and unrelaxed direct links, paired references, alignment,
+compressed and ordinary branches across shortened calls, and edits with
+reserved slots. The [ELF32 profile](../crates/bald-validate-elf32)
+checks implicit addends in i386 assembly and compiler output and eight
+combinations of ARM and Thumb code across the entry, bridge and C body.
+QEMU ran the outputs from Bald and LLD. The ARM cases cover simple
+CANTUNWIND records only. These profiles exclude dynamic loading.
 
 Start a second format only after A2 and the first end-to-end ELF
 application, unless a concrete regression warrants pulling one forward.

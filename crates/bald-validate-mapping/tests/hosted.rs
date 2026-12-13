@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 use bald_validate_elf::{Elf, Section, Segment};
-use bald_validate_mapping::hosted::{capacities, frame_padding, spare};
+use bald_validate_reserve::{capacities, frame_padding, spare};
 const LOAD: u32 = 1;
 
 fn section(name: &'static [u8], offset: u64, size: u64) -> Section<'static> {
@@ -47,7 +47,7 @@ fn appended_frames_must_fit_the_original_room() {
     {
         assert!(frame_padding(&image(vec![bad]), &frame).is_err());
     }
-    assert_eq!(bald_validate_mapping::hosted::initial_frame_size(&image(vec![note]), &frame).unwrap(), 0x40);
+    assert_eq!(bald_validate_reserve::initial_frame_size(&image(vec![note]), &frame).unwrap(), 0x40);
 }
 
 #[test]
@@ -71,7 +71,7 @@ fn patch_loads_have_exact_permissions_positions_sizes_and_zero_tails() {
     {
         let p = elf.segments[index];
         let s = Section { flags, addr: p.vaddr, align, ..section(name, p.offset, size) };
-        spare(&elf, &p, &s, &raw).unwrap();
+        spare(&elf, &p, &s, &raw, &[], None).unwrap();
         for wrong in [
             Segment { memsz: p.filesz + 1, ..p },
             Segment { filesz: p.filesz + 4096, memsz: p.memsz + 4096, ..p },
@@ -79,11 +79,11 @@ fn patch_loads_have_exact_permissions_positions_sizes_and_zero_tails() {
             Segment { offset: p.offset + 4096, ..p },
             Segment { vaddr: p.vaddr + 4096, ..p },
         ] {
-            assert!(spare(&elf, &wrong, &s, &raw).is_err());
+            assert!(spare(&elf, &wrong, &s, &raw, &[], None).is_err());
         }
         for at in [p.offset + s.size, p.offset + p.filesz - 1] {
             raw[at as usize] = 1;
-            assert!(spare(&elf, &p, &s, &raw).is_err());
+            assert!(spare(&elf, &p, &s, &raw, &[], None).is_err());
             raw[at as usize] = 0;
         }
     }

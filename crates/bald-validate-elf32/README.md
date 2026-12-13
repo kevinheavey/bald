@@ -1,11 +1,13 @@
 # Static ELF32 validator
 
-Check a little-endian i386 executable against all direct objects supplied
+Check a little-endian i386 or ARMv7 executable against all direct objects supplied
 in original order. Include the startup assembly defining `_start`.
 
 ```sh
 cargo run --release -p bald-validate-elf32 --example validate-elf32 -- \
     ./out start.o work.o values.o
+cargo run --release -p bald-validate-elf32 --example validate-elf32 -- \
+    --arm ./out start.o bridge.o compute.o
 ```
 
 Exit 0 means verified under this profile. Exit 1 indicates contradictory
@@ -25,12 +27,33 @@ output. Exit 2 indicates unsupported inputs, layout, or invocation.
 * No GC, archives, scripts, requested bases, dynamic loading, GOT, TLS,
   weak resolution, debug information or unwind tables are covered.
 
+## ARMv7 profile
+
+The `--arm` profile accepts the Clang ARMv7-A EABI5 soft-float attribute
+sets in the fixtures. It requires one aligned function per object, with
+a consistent ARM or Thumb mapping symbol. Check the Thumb bit on function
+symbols, entry and R_ARM_ABS32 callbacks. Decode BL and BLX with the
+appropriate PC bias and call state. Check split MOVW/MOVT immediates
+and unchanged register fields. Reject veneers and noncanonical call addends.
+
+The final object has one PREL31-linked CANTUNWIND entry. Earlier assembly
+has no unwind entries. The linked index must end at the end of text and
+may extend CANTUNWIND to cover the assembly prefix. Check both records
+and PT_ARM_EXIDX separately from the reported ordinary field count.
+General EHABI merging, personalities and exception handling are outside
+this profile.
+
 ## Cross-toolchain controls
 
-The ignored test needs Clang and GCC with i386 support, `ld.lld`, a Bald
+The ignored i386 test needs Clang and GCC with i386 support, `ld.lld`, a Bald
 ELF driver and `qemu-i386`. It links both compilers' freestanding objects
 with both tools, executes every original image and checks altered addends,
 fields, headers, symbols and padding. It needs no 32-bit system libraries.
+
+The ARM test uses Clang with ARMv7 support and `qemu-arm` to execute all
+eight combinations of ARM and Thumb code for the entry, bridge and C body,
+linked separately with Bald and LLD. Each image must reject changed state,
+callback, immediate, index and attribute bytes.
 
 ```sh
 BALD_INTERNAL_TEST_GC_LINKER="$ld" cargo test --release -p bald-validate-elf32 -- --include-ignored

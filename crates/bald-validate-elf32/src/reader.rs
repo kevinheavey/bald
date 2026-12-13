@@ -84,15 +84,20 @@ fn segments(header: &elf::FileHeader32<Le>, data: &[u8]) -> Result<Vec<Segment>,
     Ok(result)
 }
 
-pub(super) fn read(data: &[u8], object: bool) -> Result<Elf<'_>, Error> {
+pub(super) fn read(data: &[u8], object: bool, arm: bool) -> Result<Elf<'_>, Error> {
     let h = elf::FileHeader32::<Le>::parse(data).map_err(|e| e.to_string())?;
+    let (machine, flags) = if arm {
+        (elf::EM_ARM, elf::EF_ARM_EABI_VER5 | if object { 0 } else { elf::EF_ARM_ABI_FLOAT_SOFT })
+    } else {
+        (elf::EM_386, 0)
+    };
     if !h.is_little_endian()
-        || h.e_machine(Le) != elf::EM_386
-        || h.e_flags(Le) != 0
+        || h.e_machine(Le) != machine
+        || h.e_flags(Le) != flags
         || data[7..9] != [0; 2]
         || h.e_type(Le) != if object { elf::ET_REL } else { elf::ET_EXEC }
     {
-        return Err(Unsupported("expected static i386 ELF32".into()));
+        return Err(Unsupported("unexpected static ELF32 target, flags or type".into()));
     }
     let count = h.e_shnum(Le);
     let shoff = h.e_shoff(Le);

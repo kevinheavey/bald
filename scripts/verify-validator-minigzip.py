@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build and validate edited zlib minigzip clients with real GCC and Clang drivers."""
 import argparse
+from contextlib import contextmanager
 import gzip
 import hashlib
 import io
@@ -69,7 +70,7 @@ def build(args, cc, root, work, stage):
     env = dict(environment(), BALD_CACHE=str(root / "cache"), DRIVER=str(root / "ld.bfd"),
                DEST=str(dest), SNAPSHOT=str(args.snapshot))
     flags = f"-B{root}/shim/ -fuse-ld=bfd -Wl,--no-fork,--incremental,--stats"
-    if stage >= 4:
+    if stage >= 4 and not args.keep_binding:
         flags += ",-z,now"
     # Restart with exactly the same objects even on no-op stages.
     force = ["-W", "minigzip.o"] if stage in (1, 6) else []
@@ -78,29 +79,31 @@ def build(args, cc, root, work, stage):
     dest.with_suffix(".log").write_text(result.stdout + result.stderr)
     routes = re.findall(r"^bald:\s+(startup|null-link|patch-link|replace-link):", result.stderr, re.M)
     expected = ["startup", "null-link", "patch-link" if cc == "gcc" else "replace-link",
-                "replace-link", "startup", "replace-link", "null-link"]
+                "replace-link", "replace-link" if args.keep_binding else "startup", "replace-link", "null-link"]
     require(result.returncode == 0 and routes == [expected[stage]], f"{dest}: expected {expected[stage]}\n{result.stderr}")
     digest = json.loads((dest / "manifest.json").read_bytes())["output_sha256"]
     require(sha256_file(work / "minigzip") == digest, f"{dest}: captured output mismatch")
     return dest, digest, routes[0]
 
 
-def validate(validator, capture, initial, stale=False):
+def validate(validator, capture, history, expected=None):
     pin = capture.with_suffix(".pin").read_text().strip()
     command = [validator, "--replay-capture", capture, pin]
-    if initial is not None:
-        command += ["--after", initial, initial.with_suffix(".pin").read_text().strip()]
+    for prior in history:
+        command += ["--after", prior, prior.with_suffix(".pin").read_text().strip()]
     result = subprocess.run(command, capture_output=True, text=True, timeout=120)
     message = (result.stdout + result.stderr).strip()
-    if stale:
-        require(result.returncode == 1 and result.stderr.startswith("contradiction:"),
-                f"{capture}: expected contradiction, got {message}")
+    if expected:
+        code, prefix = expected
+        require(result.returncode == code and result.stderr.startswith(prefix),
+                f"{capture}: expected {code} {prefix}, got {message}")
     else:
         require(result.returncode == 0 and result.stdout.startswith("verified "), f"{capture}: {message}")
     return message
 
 
-def reject_stale(validator, current, previous, initial):
+@contextmanager
+def damaged(current, previous):
     # Re-seal the current inputs with the previous image. A checksum or
     # unsupported failure is not evidence that the validator caught it.
     with tempfile.TemporaryDirectory(dir=current.parent) as temp:
@@ -127,10 +130,16 @@ def reject_stale(validator, current, previous, initial):
         file = dest / "manifest.json"
         file.write_text(json.dumps(manifest))
         dest.with_suffix(".pin").write_text(sha256_file(file))
-        reason = validate(validator, dest, initial, stale=True)
+        yield dest
+
+
+def reject_stale(validator, current, previous, history):
+    with damaged(current, previous) as dest:
+        reason = validate(validator, dest, history, (1, "contradiction:"))
         if previous is None:
             require("unrelocated byte" in reason, reason)
         print("  stale" if previous else "  damaged", reason, flush=True)
+        return reason
 
 
 def execute(exe, stage):
@@ -145,17 +154,15 @@ def execute(exe, stage):
 def history(args, cc):
     root = args.destination / cc
     work = setup(args, cc, root)
-    previous = anchor = None
+    previous = None
+    after = []
     outputs = []
     for stage in range(7):
         dest, digest, route = build(args, cc, root, work, stage)
+        # A full publication starts a new chain. Preserve every intervening
+        # image, including a patch or no-op, in publication order.
         if route == "startup":
-            initial = dest
-            after = None
-        elif route == "replace-link":
-            after = initial
-        else:
-            after = anchor
+            after.clear()
         message = validate(args.validator, dest, after)
         outputs.append(execute(work / "minigzip", stage))
         print(cc, stage, route, len(outputs[-1]), message, flush=True)
@@ -164,8 +171,24 @@ def history(args, cc):
         else:
             # A full link starts a new history. Its contract must also
             # reject the old output without access to the prior snapshot.
-            reject_stale(args.validator, dest, previous, None if route == "startup" else anchor)
-        previous, anchor = dest / digest, after
+            stale = reject_stale(args.validator, dest, previous, after)
+        if args.keep_binding and stage == 4:
+            require("wrong replacement main size" in stale, stale)
+            # The actual current capture stays intact. Only damage the
+            # preceding replacement, with a matching fresh manifest pin.
+            with damaged(after[-1], None) as bad:
+                failure = f"prior capture {len(after)} failed\ncontradiction:"
+                reason = validate(args.validator, dest, (*after[:-1], bad), (1, failure))
+                require("unrelocated byte" in reason, reason)
+                print("  damaged prior", reason, flush=True)
+            if cc == "clang":
+                # Clang's earlier moved constants cannot be justified
+                # by the initial link alone. This is missing evidence.
+                why = "unsupported: no unique read-only extension contribution"
+                reason = validate(args.validator, dest, after[:1], (2, why))
+                print("  omitted history", reason, flush=True)
+        after.append(dest)
+        previous = dest / digest
     require(outputs[0] == outputs[1] and outputs[2] == outputs[5] == outputs[6] and outputs[3] == outputs[4]
             and len(set(outputs)) == 3, f"{cc}: unexpected compression changes")
 
@@ -174,6 +197,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("linker", "snapshot", "validator", "zlib", "destination"):
         parser.add_argument(f"--{name}", type=Path, required=True)
+    parser.add_argument("--keep-binding", action="store_true",
+                        help="require replacement through the structural edit without changing -z now")
     args = parser.parse_args()
     args.linker = args.linker.resolve(strict=True)
     args.snapshot = args.snapshot.resolve(strict=True)

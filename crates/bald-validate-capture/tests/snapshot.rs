@@ -361,3 +361,45 @@ fn a_second_replay_can_reuse_equal_inputs_only_after_rechecking_the_blob() {
     fs::remove_file(unchanged).unwrap();
     assert!(replay_reusing(&changed, &pin, Some(&initial)).is_err());
 }
+
+#[test]
+fn command_line_replays_in_history_order_and_requires_every_snapshot() {
+    use bald_validate_capture::files::captures;
+    use std::ffi::OsString;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let driver = root.join("ld.bfd");
+    fixture(root);
+    let mut args = Vec::<OsString>::new();
+    for name in ["latest", "cold", "edit"] {
+        let dir = root.join(name);
+        fs::write(root.join("app"), name).unwrap();
+        let pin = record_for(root).prepare(&driver).unwrap().seal(&dir).unwrap();
+        if !args.is_empty() {
+            args.push("--after".into());
+        }
+        args.extend([dir.into_os_string(), pin.into()]);
+    }
+    let (first, rest) = captures(args.clone().into_iter()).unwrap();
+    let start = first.load(None).unwrap();
+    assert_eq!(start.image, b"cold");
+    assert_eq!(rest.len(), 2);
+    let edit = rest[0].load(Some(start)).unwrap();
+    assert_eq!(edit.image, b"edit");
+    let current = rest[1].load(Some(edit)).unwrap();
+    assert_eq!(current.image, b"latest");
+    fs::remove_file(root.join("edit/manifest.json")).unwrap();
+    assert!(rest[0].load(Some(current)).is_err());
+
+    let (single, empty) = captures(args[..2].iter().cloned()).unwrap();
+    assert!(empty.is_empty());
+    assert_eq!(single.load(None).unwrap().image, b"latest");
+    for cut in [0, 1, 3, 4, 6, 7] {
+        assert!(captures(args[..cut].iter().cloned()).is_err());
+    }
+    for i in [1, 2, 4, 5, 7] {
+        let mut bad = args.clone();
+        bad[i] = "unknown".into();
+        assert!(captures(bad.into_iter()).is_err());
+    }
+}

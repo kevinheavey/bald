@@ -83,7 +83,7 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 macro_rules! convert_error {
-    ($module:ident) => {
+    ($($module:ident),+) => { $(
         impl From<$module::Error> for Error {
             fn from(error: $module::Error) -> Self {
                 match error {
@@ -92,41 +92,29 @@ macro_rules! convert_error {
                 }
             }
         }
-    };
+    )+ };
 }
 
-convert_error!(bald_validate_got);
-convert_error!(bald_validate_bindings);
-convert_error!(bald_validate_frames);
-convert_error!(bald_validate_placement);
-convert_error!(bald_validate_merge);
-convert_error!(bald_validate_relocatable);
-convert_error!(bald_validate_archive);
+convert_error!(bald_validate_got, bald_validate_bindings, bald_validate_frames, bald_validate_placement);
+convert_error!(bald_validate_merge, bald_validate_relocatable, bald_validate_archive);
 
 fn inventory(
     objects: &[Elf<'_>],
     options: &Options,
     dead: &gc::Discarded,
     common: u64,
+    prior: &bald_validate_placement::ordinary::Prior,
 ) -> Result<(Layout, Coverage), Error> {
-    // GNU static CRT links reserve the GOT but keep GNU text packing.
-    let gnu = options.driver == Some(bald_validate_invocation::Driver::Gnu) && !options.replaced;
-    let packed = options.reserved && gnu && options.eh_frame_hdr;
-    if packed && !objects.iter().any(|obj| obj.sections.iter().any(|s| s.name == b".tm_clone_table")) {
-        return Err(Error::Unsupported("incremental GNU CRT layout requires startup objects".into()));
-    }
     let policy = bald_validate_input::Policy {
         gc: options.gc_sections,
         fold: options.icf.is_some(),
-        reserved: options.reserved && !packed,
-        lld: options.driver == Some(bald_validate_invocation::Driver::Lld),
-        gnu: gnu && (!options.reserved || packed),
+        reserved: options.reserved,
+        driver: options.driver,
+        replaced: options.replaced,
+        header: options.eh_frame_hdr,
     };
-    let (layout, counts) = bald_validate_input::inventory(objects, policy, dead, common)?;
-    Ok((
-        layout,
-        Coverage { sections: counts.sections, bytes: counts.bytes, fields: counts.fields, ..Coverage::default() },
-    ))
+    let (layout, c) = bald_validate_input::inventory(objects, policy, dead, common, prior)?;
+    Ok((layout, Coverage { sections: c.sections, bytes: c.bytes, fields: c.fields, ..Coverage::default() }))
 }
 
 fn output_error(error: ReadError) -> Error {
@@ -141,19 +129,31 @@ pub fn validate_invocation(cmd: &Invocation, image: &[u8]) -> Result<Coverage, E
     command(cmd, image, None)
 }
 
-/// Use a verified initial image to account for inactive string pool bytes.
-pub fn validate_after(initial: impl std::borrow::Borrow<Replay>, edit: &Replay) -> Result<Coverage, Error> {
-    let cold = initial.borrow();
-    if !retired::compatible(&cold.invocation, &edit.invocation) {
-        return Err(Error::Unsupported("expected two hosted incremental GNU PIE links".into()));
+/// Verified initial state and at most one generation of read-only copies.
+pub struct HostedHistory(retired::Baseline);
+
+impl HostedHistory {
+    pub fn start(initial: &Replay) -> Result<Self, Error> {
+        validate_invocation(&initial.invocation, &initial.image).map_err(|e| e.context("initial link"))?;
+        retired::retain(initial).map(Self).map_err(output_error)
     }
-    validate_invocation(&cold.invocation, &cold.image).map_err(|e| e.context("initial link"))?;
-    let retained = retired::retain(cold).map_err(output_error)?;
-    drop(initial);
-    command(&edit.invocation, &edit.image, Some(&retained))
+
+    /// Retain the new copy evidence only if the entire link passes.
+    pub fn validate(&mut self, edit: &Replay) -> Result<Coverage, Error> {
+        if !self.0.accepts(&edit.invocation) {
+            return Err(Error::Unsupported("expected two hosted incremental GNU PIE links".into()));
+        }
+        self.0.advance(&edit.invocation, |step| command(&edit.invocation, &edit.image, Some(step)))
+    }
 }
 
-fn command(cmd: &Invocation, image: &[u8], initial: Option<&retired::Baseline>) -> Result<Coverage, Error> {
+pub fn validate_after(initial: impl std::borrow::Borrow<Replay>, edit: &Replay) -> Result<Coverage, Error> {
+    let mut history = HostedHistory::start(initial.borrow())?;
+    drop(initial);
+    history.validate(edit)
+}
+
+fn command(cmd: &Invocation, image: &[u8], initial: Option<retired::Step<'_>>) -> Result<Coverage, Error> {
     if !cmd.checkable_options() {
         return Err(Error::Unsupported(format!("unchecked output options {:?}", cmd.unchecked)));
     }
@@ -314,9 +314,9 @@ fn check<'a>(
     image: &'a [u8],
     previous: Option<&Prior<'_>>,
     request: Option<ClientRequest<'_>>,
-    commands: Option<(&Invocation, Option<&retired::Baseline>)>,
+    commands: Option<(&Invocation, Option<retired::Step<'_>>)>,
 ) -> Result<Verdict<'a>, Error> {
-    let (invocation, initial) = commands.map(|(c, i)| (Some(c), i)).unwrap_or_default();
+    let (invocation, step) = commands.map(|(c, i)| (Some(c), i)).unwrap_or_default();
     let soname = invocation.and_then(|c| c.soname.as_deref().map(str::as_bytes));
     let fixed = matches!(request, Some((_, false, _)));
     let dynamic = options.pie.is_some() || request.is_some();
@@ -396,7 +396,10 @@ fn check<'a>(
         return Err(Error::Unsupported("absolute, COMMON and IFUNC definitions need a full static link".into()));
     }
     let common = bindings.common_prefix(&objects, &dead, &out, options.gc_sections)?;
-    let (layout, expected) = inventory(&objects, options, &dead, common)?;
+    let step = step.map(|s| s.prepare(&out, image)).transpose().map_err(output_error)?.flatten();
+    let initial = step.as_ref().map(|s| s.initial);
+    let mut old = retired::inputs(step, inputs, &objects).map_err(output_error)?;
+    let (layout, expected) = inventory(&objects, options, &dead, common, &old.prior)?;
     if options.emit_relocs
         && (options.pie.is_some() || options.reserved || options.replaced || options.stripped || options.gc_sections)
     {
@@ -414,7 +417,8 @@ fn check<'a>(
     let moved =
         dynamic && options.reserved && options.driver.is_some() && options.eh_frame_hdr && mapping::hosted_spares(&out);
     if dynamic && options.reserved && options.driver.is_some() && options.eh_frame_hdr {
-        mapping::check_incremental_client(&out, image, clone_table).map_err(output_error)?;
+        mapping::check_incremental_client(&out, image, clone_table, initial.and_then(|i| i.tables.as_ref()))
+            .map_err(output_error)?;
     } else if dynamic && (options.reserved || options.replaced) {
         mapping::check_reserved_pie(&out, image, options.replaced, previous.map(|p| (&p.elf, p.bytes)))
             .map_err(output_error)?;
@@ -444,8 +448,8 @@ fn check<'a>(
         .map_err(output_error)?;
     let layout = layout.aligned(&objects, &out)?;
     let plain = layout.rodata_size();
-    let retired = retired::strings(initial, inputs, &objects, &out, moved, plain).map_err(output_error)?;
-    let mut pool = bald_validate_merge::check_pool(&objects, &out, &dead, plain, options.gc_sections, &retired)?;
+    retired::check(initial, &out, moved, plain).map_err(output_error)?;
+    let mut pool = bald_validate_merge::check_pool(&objects, &out, &dead, plain, options.gc_sections, &old.atoms)?;
     let pooled = (pool.output_size > plain).then_some(pool.output_size);
     if options.replaced && pool.separate {
         return Err(Error::Unsupported("re-placed separate constant pool".into()));
@@ -490,10 +494,12 @@ fn check<'a>(
                 || options.pie.is_some() && bald_validate_pie::generated(name)
         })?
     };
-    if moved {
-        bald_validate_replacement::update(&objects, &out, &dead, &mut locations, &mut pool, &retired)
-            .map_err(output_error)?;
-    }
+    let handoff = if moved {
+        bald_validate_replacement::update(&objects, &out, &dead, &mut locations, &mut pool, &mut old)
+            .map_err(output_error)?
+    } else {
+        Default::default()
+    };
     bindings.pooled = std::mem::take(&mut pool.symbols);
     let mut folded = 0;
     if let Some(mode) = options.icf {
@@ -533,6 +539,8 @@ fn check<'a>(
                 |f, s| bindings.pooled.range((f, s, 0)..=(f, s, u64::MAX)).next().is_some(),
                 req,
                 bald_validate_client::Options {
+                    main: handoff.main,
+                    stub: handoff.stub,
                     reserved: options.reserved || options.replaced,
                     lld,
                     gc: options.gc_sections,
@@ -597,35 +605,15 @@ fn check<'a>(
                     coverage.fields += client.fields(file, &mut relas);
                 }
                 let base = loc.address;
-                let imported = |r: &bald_validate_elf::Rela| client.as_ref().and_then(|c| c.got(file, r.symbol));
-                let via_got = |r: &bald_validate_elf::Rela| imported(r).is_some();
+                let via_got =
+                    |r: &bald_validate_elf::Rela| client.as_ref().is_some_and(|c| c.got(file, r.symbol).is_some());
                 coverage.fields += fields::check_tls::<Error>(s.data, actual, base, &relas, &mut got, via_got, |r| {
                     let paired = bald_validate_got::tls::paired(r.kind);
-                    if let Some(client) = &client {
-                        if let Some(target) = client.tls.target(file, r) {
-                            return Ok(target);
-                        }
-                        if paired && let Some(slot) = imported(r) {
-                            return Ok(slot);
-                        }
-                        if !(paired
-                            || matches!(r.kind, 1 | 2 | 4 | 21 | 24)
-                            || bald_validate_tls::is_tpoff(r.kind)
-                            || fixed && matches!(r.kind, 10 | 11)
-                            || bald_validate_got::is_got(r.kind))
-                        {
-                            return Err(Error::Unsupported("non-PC-relative client field".into()));
-                        }
-                        let address = match r.kind {
-                            1 if client.has_pointer(file, r.symbol) => Some(0),
-                            2 => client.got(file, r.symbol).or_else(|| client.direct(file, r.symbol)),
-                            4 => client.target(file, r.symbol),
-                            1 | 10 | 11 => client.direct(file, r.symbol),
-                            _ => None,
-                        };
-                        if let Some(address) = address {
-                            return Ok(address);
-                        }
+                    if let Some(client) = &client
+                        && let Some(address) =
+                            bald_validate_input::hosted::field_target(client, file, r, fixed).map_err(output_error)?
+                    {
+                        return Ok(address);
                     }
                     let sym = obj.symbols[r.symbol];
                     let target = bindings.target(file, r.symbol, sym)?;
@@ -696,7 +684,7 @@ fn check<'a>(
                     }
                     pool.resolve(file, r)
                         .map_or_else(|| address().map_err(Error::from), Ok)
-                        .map(|canonical| forwarding.route(&direct, r, canonical))
+                        .map(|canonical| handoff.route((file, idx), r, forwarding.route(&direct, r, canonical)))
                 })
                 .map_err(|e| e.context(&format!("input {file}, section {idx}")))?;
             }
@@ -801,7 +789,7 @@ pub fn validate_library_with_dependencies<'a>(
         .iter()
         .map(|b| parse(b).map_err(|e| Error::Unsupported(e.to_string())))
         .collect::<Result<Vec<_>, _>>()?;
-    let (layout, mut coverage) = inventory(&objects, options, &gc::Discarded::new(), 0)?;
+    let (layout, mut coverage) = inventory(&objects, options, &gc::Discarded::new(), 0, &Default::default())?;
     if objects.iter().flat_map(|o| &o.sections).any(|s| {
         debug::is_debug(s)
             || s.kind == 17

@@ -942,3 +942,46 @@ fn embedded_switch_table_requires_a_live_rip_relative_base_and_first_row() {
     obj.sections[3].data = &[0x48, 0x8b, 0x0d, 0, 0, 0, 0];
     assert!(matches!(pool(&obj, &output(bytes)), Err(Error::Unsupported(_))));
 }
+
+#[test]
+fn changed_boundaries_do_not_expose_retired_addresses_as_live() {
+    let old = b"old\0";
+    let mut objects = [input(b"ripe\0orange\0"), input(old)];
+    let named = Rela { symbol: 2, offset: 8, ..reference(1) };
+    let section = reference(9);
+    objects[0].symbols.push(Symbol { name: b"fruit", kind: 1, bind: 1, value: 5, size: 7, ..objects[0].symbols[1] });
+    objects[0].relas.extend([named, section]);
+    objects[1].relas.push(reference(0));
+    let run = |objs: &[Elf<'_>]| {
+        bald_validate_merge::check_pool(
+            objs,
+            &output(old),
+            &BTreeSet::new(),
+            0,
+            false,
+            &[((0, 1), old.as_slice())].into(),
+        )
+    };
+    let mut p = run(&objects).unwrap();
+    assert_eq!((p.bytes, p.sections, p.output_size), (16, 2, 4));
+    assert_eq!(p.resolve(0, &named), None);
+    assert_eq!(p.resolve(0, &section), None);
+    assert!(p.symbols.is_empty());
+    assert_eq!(p.resolve(1, &reference(0)), Some(BASE));
+    assert!(matches!(p.redirect(&objects, &Default::default()), Err(Error::Contradiction(_))));
+    p.redirect(&objects, &[((0, 1), (3, BASE + 64))].into()).unwrap();
+    assert_eq!(p.resolve(0, &named), Some(BASE + 69));
+    assert_eq!(p.resolve(0, &section), Some(BASE + 64));
+    assert_eq!(p.symbols[&(0, 1, 5)], (3, BASE + 69));
+    assert_eq!(p.resolve(1, &reference(0)), Some(BASE));
+    // Boundaries in the current input govern eligibility, even before
+    // the whole-section address is known.
+    objects[0].relas[0].addend = 7;
+    assert!(matches!(run(&objects), Err(Error::Unsupported(_))));
+    objects[0].relas[0] = named;
+    objects[0].symbols[2].size = 8;
+    assert!(matches!(run(&objects), Err(Error::Unsupported(_))));
+    objects[0].symbols[2].size = 7;
+    objects[0].sections[1].data = b"ripe\0orange!";
+    assert!(matches!(run(&objects), Err(Error::Unsupported(_))));
+}

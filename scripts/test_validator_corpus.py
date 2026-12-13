@@ -116,6 +116,47 @@ class Corpus(unittest.TestCase):
             self.assertIn("snapshot changed", bad["error"])
             measure.assert_called_once()
 
+    def test_named_history_preserves_prior_order_and_counts_the_whole_run(self):
+        pin, size = self.snapshot([])
+        cold, mid = self.root / "cold", self.root / "mid"
+        for stage in [cold, mid]:
+            stage.mkdir()
+            for item in self.root.iterdir():
+                if item.is_file():
+                    shutil.copyfile(item, stage / item.name)
+        args = ["validator-corpus", "--capture", "app", str(self.root), pin,
+                "--capture", "single", str(self.root), pin, "--validator", __file__,
+                "--json", str(self.root / "report.json"), "--runs", "0",
+                "--after", "app", str(cold), pin, "--after", "app", str(mid), pin]
+        result = subprocess.CompletedProcess([], 0, "verified 1 contributions, 2 relocation fields, 40 bytes,", "")
+        with patch.object(subprocess, "run", return_value=result) as run, patch.object(sys, "argv", args):
+            self.assertEqual(survey.main(), 0)
+            first, single = [call.args[0] for call in run.call_args_list]
+            self.assertEqual(first, [*single, "--after", str(cold), pin, "--after", str(mid), pin])
+            self.assertEqual(len(single), 4)
+        first, single = json.loads((self.root / "report.json").read_text())["captures"]
+        self.assertEqual(first["replay_bytes"], 3 * (size + 12))
+        self.assertEqual([row["pin"] for row in first["history"]], [pin, pin])
+        self.assertNotIn("history", single)
+        self.assertEqual(single["replay_bytes"], size + 12)
+        args[-3] = "unknown"
+        with patch.object(sys, "argv", args), patch.object(sys, "stderr"), self.assertRaises(SystemExit):
+            survey.main()
+
+    def test_failure_in_prior_capture_cannot_satisfy_a_negative_control(self):
+        pin, _ = self.snapshot([])
+        args = SimpleNamespace(validator=Path(__file__), timeout=1, runs=3)
+        prior = [(self.root, pin), (self.root, pin)]
+        result = subprocess.CompletedProcess([], 1, "", "prior capture 2 failed\ncontradiction: stale")
+        with patch.object(subprocess, "run", return_value=result), patch.object(survey, "measure") as measure:
+            row = survey.replay("case", self.root, pin, args, history=prior)
+            self.assertEqual(row["status"], "blocked")
+            self.assertIn("failed prior validation", row["blockers"])
+            self.assertNotIn("replay_bytes", row)
+            measure.assert_not_called()
+            with self.assertRaises(ValueError):
+                survey.replay("case", self.root, pin, args, history=prior, after=prior[0])
+
     def test_separate_rust_status_and_budgets(self):
         result = self.check(0, "verified 1 contributions, 2 relocation fields, 40 bytes, 0 unwind records")
         self.assertEqual(result["status"], "verified")

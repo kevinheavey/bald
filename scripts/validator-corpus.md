@@ -59,6 +59,24 @@ timeout, inconsistent exit or exceeded budget fails the command. The separate
 workload ledger stays unmeasured unless its pinned inputs were supplied.
 Use `--runs 0` to skip measurement.
 
+Some hosted replacements need [earlier checked images](../crates/bald-validate/README.md#hosted-gnu-replacements)
+to account for retired bytes. Supply their independently trusted pins
+with `--after NAME DIR SHA256` in chronological order for each affected
+capture. For example, to measure a second replacement after the first one,
+run the following command.
+
+```sh
+python3 scripts/validator-corpus.py --validator "$validator" --runs 5 \
+    --capture app "$second" "$second_pin" --after app "$cold" "$cold_pin" \
+    --after app "$first" "$first_pin" --json /tmp/history-costs.json
+```
+
+All prior checks run inside the same timed validator process. The report
+records their pins and byte counts in the `history` array. The top-level
+`replay_bytes` includes the whole chain. Contribution counts refer to the
+requested image. A failing predecessor blocks that image and never counts
+as a detected error in the requested output.
+
 Each capture has an untimed check, then N fresh processes for wall time using
 [bench_exec](bench_exec.py), then N more with GNU time for peak RSS. The
 interval includes snapshot integrity checks, replay and validation. Unsupported

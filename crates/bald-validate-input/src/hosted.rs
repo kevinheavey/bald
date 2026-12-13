@@ -122,3 +122,36 @@ pub fn executable(cmd: &Invocation, image: &[u8]) -> Result<(), ReadError> {
     }
     Ok(())
 }
+
+/// Resolve an imported client field before consulting ordinary bindings.
+/// None leaves the full local field obligation with the caller.
+pub fn field_target(
+    client: &bald_validate_client::Client<'_>,
+    file: usize,
+    r: &bald_validate_elf::Rela,
+    fixed: bool,
+) -> Result<Option<u64>, ReadError> {
+    let paired = bald_validate_got::tls::paired(r.kind);
+    if let Some(target) = client.tls.target(file, r) {
+        return Ok(Some(target));
+    }
+    if paired && let Some(slot) = client.got(file, r.symbol) {
+        return Ok(Some(slot));
+    }
+    if !(paired
+        || matches!(r.kind, 1 | 2 | 4 | 21 | 24)
+        || bald_validate_tls::is_tpoff(r.kind)
+        || fixed && matches!(r.kind, 10 | 11)
+        || bald_validate_got::is_got(r.kind))
+    {
+        return Err(Unsupported("non-PC-relative client field".into()));
+    }
+    let address = match r.kind {
+        1 if client.has_pointer(file, r.symbol) => Some(0),
+        2 => client.got(file, r.symbol).or_else(|| client.direct(file, r.symbol)),
+        4 => client.target(file, r.symbol),
+        1 | 10 | 11 => client.direct(file, r.symbol),
+        _ => None,
+    };
+    Ok(address)
+}

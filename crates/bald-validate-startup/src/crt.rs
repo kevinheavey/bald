@@ -150,7 +150,7 @@ pub fn locate(
             }
             // Appended records overwrite the original terminator, but
             // __FRAME_END__ stays at its old address.
-            bald_validate_mapping::hosted::initial_frame_size(image, s)?
+            bald_validate_reserve::initial_frame_size(image, s)?
         } else {
             s.size
         };

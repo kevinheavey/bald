@@ -4,7 +4,7 @@
 use bald_validate_elf::ReadError::{Malformed as Contradiction, Unsupported};
 use bald_validate_elf::{Elf, ReadError as Error, Section, Segment};
 
-pub mod hosted;
+use bald_validate_reserve::{self as hosted, tables::Initial};
 mod retired;
 
 const PAGE: u64 = 4096;
@@ -115,7 +115,7 @@ enum Padding<'a> {
     Plain,
     CloneTable(Option<&'a [u8]>),
     Reserved(&'a [u8]),
-    Hosted(&'a [u8], bool),
+    Hosted(&'a [u8], bool, Option<&'a Initial>),
 }
 
 pub fn check_reserved_pie(
@@ -215,8 +215,14 @@ pub fn check_hosted_shared(elf: &Elf<'_>, frames: bool, clone_image: Option<&[u8
 
 /// A GNU incremental CRT link reserves loader and unwind tables even
 /// when ordinary functions are still laid out contiguously.
-pub fn check_incremental_client(elf: &Elf<'_>, image: &[u8], clone_table: bool) -> Result<(), Error> {
-    client_loads(elf, true, true, Padding::Hosted(image, clone_table))
+pub fn check_incremental_client(
+    elf: &Elf<'_>,
+    image: &[u8],
+    clone_table: bool,
+    old: Option<&Initial>,
+) -> Result<(), Error> {
+    let moved = hosted::tables::moved(elf, image, old)?;
+    client_loads(elf, true, true, Padding::Hosted(image, clone_table, moved))
 }
 
 /// This is only a layout proposal. The complete ordered set of patch
@@ -248,7 +254,7 @@ fn client_loads(elf: &Elf<'_>, pie: bool, frame_header: bool, padding: Padding<'
     }
     let profile = Profile { client: true, frames: frame_header, ..Profile::default() };
     let replacement = match padding {
-        Padding::Hosted(image, _) if hosted_spares(elf) => Some(image),
+        Padding::Hosted(image, ..) if hosted_spares(elf) => Some(image),
         Padding::Plain | Padding::CloneTable(_) | Padding::Reserved(_) | Padding::Hosted(..) => None,
     };
     check_loads(elf, None, None, replacement, profile, padding)
@@ -368,12 +374,14 @@ fn check_loads(
         let count = pending.partition_point(|s| s.addr < limit);
         let group = &pending[..count];
         if let Some(image) = replaced
-            && let [s] = group
+            && let [s, extra @ ..] = group
+            && (client || extra.is_empty())
             && s.name.starts_with(b".bald.")
         {
             let reserved_rela = dynamic && sections.iter().any(|s| s.name == b".rela.dyn");
             if client {
-                hosted::spare(elf, p, s, image)?;
+                let Padding::Hosted(_, _, moved) = padding else { return Err("unexpected hosted spares".into()) };
+                hosted::spare(elf, p, s, image, extra, moved)?;
             } else {
                 spare(p, s, image, reserved_rela)?;
             }
@@ -506,6 +514,7 @@ fn check_contents(
     for (index, s) in sections.iter().enumerate() {
         let permissions = match s.name {
             b".text" => 5,
+            b".ARM.exidx" if profile.elf32 && s.kind == 0x7000_0001 && s.flags == 0x82 => 4,
             b".init" | b".fini" if !dynamic || client => 5,
             b".iplt" if !dynamic || client => 5,
             b".rela.iplt" if !dynamic => 4,
@@ -537,6 +546,11 @@ fn check_contents(
             b".data" | b".bss" => 6,
             _ => return Err(Unsupported(format!("allocated section {:?}", String::from_utf8_lossy(s.name)))),
         };
+        if let Padding::Hosted(_, _, Some(initial)) = padding
+            && s.name == b".gnu.version_r"
+        {
+            cursor = initial.after_tables(p, cursor, s)?;
+        }
         let align = s.align.max(1);
         // GNU ld may share the header load with data at the next page.
         let after_headers = prefix != 0 && cursor == header_end && s.addr.is_multiple_of(PAGE);
@@ -567,7 +581,7 @@ fn check_contents(
         // Both GCC CRT objects contribute an empty eight-aligned clone
         // table between .data and .bss. The separate CRT checker verifies
         // the two input markers and both resulting symbol addresses.
-        let after_clone = if let Padding::CloneTable(Some(image)) | Padding::Hosted(image, true) = padding
+        let after_clone = if let Padding::CloneTable(Some(image)) | Padding::Hosted(image, true, _) = padding
             && index > 0
             && sections[index - 1].name == b".data"
             && s.name == b".bss"
@@ -611,11 +625,11 @@ fn check_contents(
             // another table's worth of spare bytes plus 64 KiB. Check the
             // entire interval, even when it ends the read-only load.
             let reserve = match (padding, s.name) {
-                (Padding::Reserved(image) | Padding::Hosted(image, _), b".rela.dyn" | b".relr.dyn") => {
+                (Padding::Reserved(image) | Padding::Hosted(image, ..), b".rela.dyn" | b".relr.dyn") => {
                     Some((image, 0x10000))
                 }
-                (Padding::Hosted(image, _), b".eh_frame_hdr") => Some((image, 0x10000)),
-                (Padding::Hosted(image, _), b".eh_frame") => Some((image, 0x40000)),
+                (Padding::Hosted(image, ..), b".eh_frame_hdr") => Some((image, 0x10000)),
+                (Padding::Hosted(image, ..), b".eh_frame") => Some((image, 0x40000)),
                 _ => None,
             };
             if let Some((base, remaining)) = profile.relr
@@ -626,6 +640,10 @@ fn check_contents(
             } else if let Some((image, extra)) = reserve {
                 let capacity = if s.name == b".eh_frame" && hosted_spares(elf) {
                     hosted::frame_padding(elf, s)?
+                } else if let Padding::Hosted(_, _, Some(initial)) = padding
+                    && s.name == b".rela.dyn"
+                {
+                    initial.remaining(s)?
                 } else {
                     end(s.size, extra)?
                 };
@@ -654,7 +672,7 @@ fn check_contents(
     let file_tail = protected != 0 && p.filesz == relro_size;
     // A discarded empty GCC clone table can still align the end of
     // file-backed data. BSS itself must remain entirely zero-filled.
-    let marker = matches!(padding, Padding::CloneTable(_) | Padding::Hosted(_, true))
+    let marker = matches!(padding, Padding::CloneTable(_) | Padding::Hosted(_, true, _))
         && matches!(sections, [.., data, bss]
         if data.name == b".data" && bss.name == b".bss"
         && bss.offset == end(p.offset, p.filesz)?

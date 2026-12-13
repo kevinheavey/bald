@@ -102,6 +102,16 @@ pub fn reserved_size(size: u64) -> Result<u64, Error> {
         .ok_or_else(|| Error::Unsupported("unrepresentable text reservation".into()))
 }
 
+/// Physical slots from a previously verified link. Keep the current
+/// semantic order, file identities and contribution counts everywhere else.
+#[derive(Default)]
+pub struct Prior {
+    /// Initial position to current input index, or empty for identity.
+    pub order: Vec<usize>,
+    /// Original code slot sizes, keyed by current live input identity.
+    pub text: BTreeMap<Input, u64>,
+}
+
 #[derive(Default)]
 pub struct Layout {
     sizes: BTreeMap<&'static [u8], u64>,

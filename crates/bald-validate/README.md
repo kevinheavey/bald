@@ -392,7 +392,7 @@ export BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/ci-test/bald-elf"
 export BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/ci-test/examples/link_snapshot"
 cargo test --locked --profile ci-test -p bald-validate \
   --test hosted_totals --test hosted_rust --test hosted_dynamic --test static_cpp --test hosted_vtables \
-  --test hosted_ifunc --test hosted_replacement --test hosted_shared --test hosted_service \
+  --test hosted_tls --test hosted_ifunc --test hosted_replacement --test hosted_shared --test hosted_service \
   --test glibc --test executable_exports --test pie_local -- --ignored
 ```
 
@@ -416,10 +416,30 @@ incremental capture and its independently saved manifest pin.
 bald-validate --replay-capture "$edit" "$edit_pin" --after "$cold" "$cold_pin"
 ```
 
-This checks the initial link, re-selects its objects and requires the
-same pool extent and contents. A changed mergeable input must retain its
-atom boundaries and have a checked live copy. The initial bytes cannot
-satisfy a current use. The reported counts cover the edited link only.
+For a sequence of replacements, repeat `--after` from oldest to newest.
+Each predecessor must validate before its retired copies can be evidence
+for the next stage. A full fallback starts a new history.
+
+```sh
+bald-validate --replay-capture "$second" "$second_pin" \
+  --after "$cold" "$cold_pin" --after "$first" "$first_pin"
+```
+
+The validator authenticates each capture independently. It can reuse
+an immutable input allocation only after checking the new bytes. It
+keeps the necessary placement evidence and releases the previous image
+before opening the next one. A failing prior stage is identified by its
+one-based position among the `--after` arguments. Keep a trusted record
+of their order. The pins identify individual snapshots and cannot show
+that a history is complete.
+
+The original pool must retain its extent and contents. A changed string
+section can grow and change its atom boundaries. Fixed-width constants
+keep the same element boundaries. Check every live copy against the new
+input, including its new references. If an earlier copy remains inactive
+after growth, require its recorded address, complete contents and owner.
+Inactive bytes cannot satisfy a current use. The reported counts cover
+the final link only.
 See the [small two-edit case](tests/hosted_replacement.rs) and the
 [Cargo driver](../../scripts/validator-corpus.md#exercise-incremental-final-links-from-a-cargo-capture).
 Ambiguous proposals, new writable loads and arbitrary changes in object
@@ -447,12 +467,42 @@ link before exercising compression and decompression. It requires a concrete
 contradiction for a damaged initial object and for each previous image
 paired with the edited inputs. It keeps the captures and their pins.
 
+Repeat the command in another new directory with `--keep-binding` to
+require a replacement for the same structural edit while leaving the
+binding options unchanged. This profile also damages a prior replacement
+with a new manifest pin. The validator must reject that stage even when
+the final snapshot itself is intact. With Clang the script also omits
+the intervening captures. The cold image alone leaves unexplained
+read-only copies, so that replay lacks evidence and must stop.
+
 For [hosted IFUNCs](tests/hosted_ifunc.rs), the checker follows local
 resolver identities through the resolver slot and the corresponding
 call stub. A preemptible definition in a library still needs the loader
 lookup. Execution of a resolver remains the runtime's responsibility.
 The [split debug checks](../bald-validate-debug) make a separate claim
 about a matching companion, map and source ranges.
+
+### Replaying Ninja with two compilers
+
+Use the [Ninja 1.12.1 source archive](https://deb.debian.org/debian/pool/main/n/ninja-build/ninja-build_1.12.1.orig.tar.gz),
+Python 3.12+, Ninja, G++ and Clang++. The script checks the archive digest,
+runs the built program and checks the cold captures. With `--edits` it
+also invokes the real driver five times per compiler. Use a fresh destination
+on a filesystem that supports executable files and incremental linking.
+
+```sh
+python3 scripts/verify-validator-ninja.py \
+  --source /path/to/ninja-build_1.12.1.orig.tar.gz --ninja "$(command -v ninja)" \
+  --snapshot "$BALD_INTERNAL_TEST_SNAPSHOT" --linker "$BALD_INTERNAL_TEST_GC_LINKER" \
+  --validator target/ci-test/bald-validate --destination /path/to/ninja-run --edits
+```
+
+The expected routes reflect GCC 14.2 and Clang 18.1 on x86-64 glibc.
+The GNU-mode GCC build exercises interior pointers to copied vtables.
+For aliases of one imported object, require identical provider storage
+and version, exact bindings, one executable address and exactly one
+loader write to the requested row. Competing definitions or independent
+uses of the aliases are outside this profile.
 
 ## Separate checks for hosted C++ and LTO
 
