@@ -1,0 +1,209 @@
+//! Dynamic symbol contract for small, self-contained x86-64 ELF libraries.
+//! The caller checks load mapping and contribution bytes. This checker
+//! derives the loader-visible symbols directly from input definitions.
+#![forbid(unsafe_code)]
+
+mod hash;
+mod script;
+mod tables;
+
+use bald_validate_elf::ReadError::Unsupported;
+use bald_validate_elf::{Elf, ReadError, Symbol};
+use object::elf;
+use script::Script;
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HashStyle {
+    Sysv,
+    Gnu,
+    Both,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Request<'a> {
+    pub soname: &'a [u8],
+    pub hashes: HashStyle,
+    pub version_script: Option<&'a [u8]>,
+    /// The GNU personality emits an extra absolute OBJECT symbol for each version
+    /// definition. The LLD personality omits those symbols.
+    pub version_symbols: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Export<'a> {
+    pub row: usize,
+    pub symbol: Symbol<'a>,
+    pub version: Option<&'a [u8]>,
+    pub default: bool,
+}
+
+#[derive(Debug)]
+pub struct Library<'a> {
+    soname: &'a [u8],
+    exports: Vec<Export<'a>>,
+}
+
+impl<'a> Library<'a> {
+    pub fn soname(&self) -> &'a [u8] {
+        self.soname
+    }
+
+    pub fn exports(&self) -> &[Export<'a>] {
+        &self.exports
+    }
+
+    /// An unversioned reference sees only a default definition. Both
+    /// versions remain reachable through an explicit version name.
+    pub fn lookup(&self, name: &[u8], version: Option<&[u8]>) -> Option<Export<'a>> {
+        self.exports
+            .iter()
+            .copied()
+            .find(|e| e.symbol.name == name && version.map_or(e.default, |version| e.version == Some(version)))
+    }
+}
+
+/// Generated sections covered by this check.
+pub fn generated(name: &[u8]) -> bool {
+    matches!(
+        name,
+        b".dynstr" | b".dynsym" | b".dynamic" | b".hash" | b".gnu.hash" | b".gnu.version" | b".gnu.version_d"
+    )
+}
+
+fn half(bytes: &[u8]) -> u16 {
+    u16::from_le_bytes(bytes[..2].try_into().unwrap())
+}
+
+fn word(bytes: &[u8]) -> u32 {
+    u32::from_le_bytes(bytes[..4].try_into().unwrap())
+}
+
+fn long(bytes: &[u8]) -> u64 {
+    u64::from_le_bytes(bytes[..8].try_into().unwrap())
+}
+
+type Definitions<'a> = BTreeMap<(&'a [u8], u16), Symbol<'a>>;
+
+fn definitions<'a>(
+    objects: &[Elf<'a>],
+    location: impl Fn(usize, usize) -> Option<(usize, u64)>,
+    script: &Script<'a>,
+    version_symbols: bool,
+) -> Result<Definitions<'a>, ReadError> {
+    let mut result = BTreeMap::new();
+    let mut defaults = BTreeSet::new();
+    let mut names = BTreeSet::new();
+    for (file, object) in objects.iter().enumerate() {
+        if object.kind != elf::ET_REL {
+            return Err(Unsupported("expected direct ET_REL library input".into()));
+        }
+        for &s in object.symbols.iter().filter(|s| s.bind != elf::STB_LOCAL) {
+            if s.section == 0
+                || !matches!(s.bind, elf::STB_GLOBAL | elf::STB_WEAK)
+                || !matches!(s.kind, elf::STT_OBJECT | elf::STT_FUNC | elf::STT_NOTYPE)
+                || s.name.is_empty()
+                || !names.insert(s.name)
+            {
+                return Err(Unsupported(format!(
+                    "unsupported library definition {:?}",
+                    String::from_utf8_lossy(s.name)
+                )));
+            }
+            let input = object.sections.get(s.section).ok_or_else(|| Unsupported("special library symbol".into()))?;
+            if input.flags & 2 == 0 || s.value.checked_add(s.size).is_none_or(|end| end > input.size) {
+                return Err(Unsupported("library definition outside input contribution".into()));
+            }
+            let (section, base) = location(file, s.section).ok_or("missing library contribution placement")?;
+            if matches!(s.vis, elf::STV_HIDDEN | elf::STV_INTERNAL) {
+                continue;
+            }
+            let Some((name, version)) = script.assign(s.name)? else { continue };
+            let value = base.checked_add(s.value).ok_or("library symbol address overflow")?;
+            let symbol = Symbol { name, section, value, ..s };
+            if (version & elf::VERSYM_HIDDEN == 0 && !defaults.insert(name))
+                || result.insert((name, version), symbol).is_some()
+            {
+                return Err(Unsupported("ambiguous library export".into()));
+            }
+        }
+    }
+    if version_symbols {
+        for (i, &name) in script.nodes.iter().enumerate() {
+            if !defaults.insert(name) {
+                return Err(Unsupported("version node shadows default export".into()));
+            }
+            let symbol = Symbol {
+                name,
+                section: usize::from(elf::SHN_ABS),
+                value: 0,
+                size: 0,
+                bind: elf::STB_GLOBAL,
+                kind: elf::STT_OBJECT,
+                vis: elf::STV_DEFAULT,
+            };
+            result.insert((name, i as u16 + 2), symbol);
+        }
+    }
+    Ok(result)
+}
+
+/// Check a shared library's public contract. `location(file, input_section)`
+/// gives the corresponding output section index and unbiased contribution
+/// address previously established by the ordinary placement checker.
+pub fn check<'a>(
+    objects: &[Elf<'_>],
+    image: &Elf<'a>,
+    location: impl Fn(usize, usize) -> Option<(usize, u64)>,
+    request: Request<'_>,
+) -> Result<Library<'a>, ReadError> {
+    let script = Script::parse(request.version_script)?;
+    let mut expected = definitions(objects, location, &script, request.version_symbols)?;
+    let tables = tables::read(image, request, &script)?;
+    let mut exports = Vec::new();
+    let mut names = BTreeSet::from([tables.soname]);
+    names.extend(tables.nodes.iter().copied());
+    let mut unique = BTreeSet::new();
+    for (row, record) in tables.symbols.as_chunks::<24>().0.iter().enumerate().skip(1) {
+        let name = tables::string(tables.strings, word(record))?;
+        let version = tables.versions.map_or(elf::VER_NDX_GLOBAL, |v| half(&v[2 * row..]));
+        let index = version & elf::VERSYM_VERSION;
+        let default = version & elf::VERSYM_HIDDEN == 0;
+        if !unique.insert((name, index)) {
+            return Err(format!("ambiguous dynamic definition at row {row}").into());
+        }
+        let Some(symbol) = expected.remove(&(name, version)) else {
+            return Err(format!("unexpected dynamic symbol or version at row {row}").into());
+        };
+        if record[4] != (symbol.bind << 4) | symbol.kind
+            || record[5] != symbol.vis
+            || usize::from(half(&record[6..])) != symbol.section
+            || long(&record[8..]) != symbol.value
+            || long(&record[16..]) != symbol.size
+        {
+            return Err(format!("wrong dynamic symbol metadata at row {row}").into());
+        }
+        names.insert(name);
+        let version = match index {
+            elf::VER_NDX_LOCAL => return Err("local dynamic export".into()),
+            elf::VER_NDX_GLOBAL => None,
+            _ => Some(*tables.nodes.get(usize::from(index) - 2).ok_or("unknown symbol version")?),
+        };
+        exports.push(Export { row, symbol: Symbol { name, ..symbol }, version, default });
+    }
+    if let Some(((name, _), _)) = expected.first_key_value() {
+        return Err(format!("missing dynamic export {:?}", String::from_utf8_lossy(name)).into());
+    }
+    // String table suffix sharing and repeated names are legal. Every
+    // complete nonempty string must still have a source in the contract.
+    if tables.strings.split(|&b| b == 0).any(|s| !s.is_empty() && !names.contains(s)) {
+        return Err("unexplained dynamic string".into());
+    }
+    if let Some(bytes) = tables.sysv {
+        hash::check_sysv(bytes, &exports)?;
+    }
+    if let Some(bytes) = tables.gnu {
+        hash::check_gnu(bytes, &exports)?;
+    }
+    Ok(Library { soname: tables.soname, exports })
+}
