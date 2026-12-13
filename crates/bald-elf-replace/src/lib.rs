@@ -25,15 +25,15 @@ pub struct Options<'a> {
     pub relax: bool,
     pub lld: bool,
     pub dead_reloc: &'a [(String, u64)],
-    pub unused: rustc_hash::FxHashSet<Vec<u8>>,
+    pub unused: &'a rustc_hash::FxHashSet<Vec<u8>>,
     /// The names the changed objects newly define that the link exports,
     /// when the patch may change what the image exports.
-    pub exports: Option<rustc_hash::FxHashSet<Vec<u8>>>,
+    pub exports: Option<&'a rustc_hash::FxHashSet<Vec<u8>>>,
     /// The names the changed objects newly use that a shared library of
     /// the link defines.
-    pub imports: Vec<bald_elf_replace_dynsym::imports::NewImport>,
+    pub imports: &'a [bald_elf_replace_dynsym::imports::NewImport],
     /// Imports an earlier patch added that nothing uses any more.
-    pub unimported: Vec<Vec<u8>>,
+    pub unimported: &'a [Vec<u8>],
     /// How the image's link writes a hidden global definition, and the
     /// hidden names its dynamic list makes local.
     pub hidden: bald_elf_replace_symtab::Hidden,
@@ -68,7 +68,7 @@ pub struct Options<'a> {
     pub routes: &'a bald_elf_replace_routes::ValidatedBranchRoutes,
     /// A data bound the image exports that a shared library of the link
     /// refers to.
-    pub library_bound: Option<Vec<u8>>,
+    pub library_bound: Option<&'a [u8]>,
 }
 pub type Kept<'a> = &'a dyn Fn(&[(&Object<'_>, &Old)], &bald_elf_replace_plan::Plan) -> Result<(), Refused>;
 /// Whether the image's export of a name stands without the changed objects.
@@ -195,13 +195,7 @@ pub fn patch(
     if machine == Machine::Riscv64 {
         bald_elf_replace_riscv::check(image, &objects)?;
     }
-    let dead_reloc = options.dead_reloc;
-    let exports = options.exports.as_ref();
-    let imports = &options.imports;
-    let options_unimported = options.unimported.clone();
-    let (hidden_form, localized, movable) = (options.hidden, options.localized.clone(), options.movable);
-    let scripted = options.scripted.clone();
-    let (options_stands, kept) = (options.export_stands, options.kept);
+    let Options { imports, exports, unimported, movable, .. } = *options;
     let provisional = bald_elf_replace_dynsym::imports::provisional(image);
     let numbered = |(n, import): (usize, &bald_elf_replace_dynsym::imports::NewImport)| {
         let index = provisional + n as u32;
@@ -224,39 +218,36 @@ pub fn patch(
         (name.clone(), bald_elf_replace_image::Import { index: past + n as u32, ..Default::default() })
     };
     let shared = options.shared.then(|| added.iter().enumerate().map(export).collect());
-    let fixed_local = localized.union(&scripted).cloned().collect();
-    let (rebound, routes) = (options.rebound, options.routes);
-    let options = bald_elf_replace_plan::Options {
+    let fixed_local = options.localized.union(&options.scripted).map(Vec::as_slice).collect();
+    let planning = bald_elf_replace_plan::Options {
         fixed_local: &fixed_local,
-        call_all_fixed: hidden_form != bald_elf_replace_symtab::Hidden::Global,
+        call_all_fixed: options.hidden != bald_elf_replace_symtab::Hidden::Global,
         name_keys: options.name_keys,
         hidden_call_targets: options.hidden_call_targets,
         shared,
         imports: imports.iter().enumerate().map(numbered).collect(),
-        exports: exports.cloned(),
+        exports,
         several: options.several,
         gc: options.gc,
-        pie: image.pie,
         relax: options.relax,
         lld: options.lld,
-        unused: options.unused.clone(),
-        unfold: movable.clone(),
+        unused: options.unused,
+        unfold: movable,
         promotions: options.promotions,
         order: &|k| options.order.get(&changed[k.0].key).copied().map(bald_elf_replace_copies::LinkOrder),
         template: options.template.map(|order| changed.iter().map(|c| order.get(&c.key).copied()).collect()),
-        library_bound: options.library_bound.clone(),
+        library_bound: options.library_bound,
     };
-    let shared = options.shared.is_some();
     let keys = || changed.iter().map(|c| c.key.as_str());
-    let mut plan = replan.take_or(keys(), shared, &options.imports, &mut areas, |areas| {
-        bald_elf_replace_plan::plan(par, image, &objects, areas, &options)
+    let mut plan = replan.take_or(keys(), options.shared, &planning.imports, &mut areas, |areas| {
+        bald_elf_replace_plan::plan(par, image, &objects, areas, &planning)
     })?;
     if plan.retemplate {
         return Err(Refused::Template);
     }
     // A call the link sent on to code here goes to this address still: a
     // function that moves leaves a jump to where it goes, or the link runs.
-    if let Some(routes) = routes.destinations() {
+    if let Some(routes) = options.routes.destinations() {
         let replaced = changed.iter().flat_map(|c| c.old.replaced());
         let sent = replaced.flat_map(|&(start, size, _)| routes.within(start, size));
         if sent.copied().any(|to| !plan.thunks.iter().any(|&(at, _)| at == to)) {
@@ -267,21 +258,25 @@ pub fn patch(
     // is asked of this layout: it lays out what names the data and plans
     // again, or finds that too much to patch. Resolving the names and
     // settling what is kept first took as long as the plan, for nothing.
-    let moves = |plan: &bald_elf_replace_plan::Plan| -> Vec<Vec<u8>> {
-        plan.moved.iter().map(|(name, ..)| name).filter(|name| !movable.contains(*name)).cloned().collect()
+    let check_moves = |plan: &bald_elf_replace_plan::Plan| {
+        let moved: Vec<_> =
+            plan.moved.iter().map(|(name, ..)| name).filter(|name| !movable.contains(*name)).cloned().collect();
+        if !moved.is_empty() {
+            return Err(Refused::Moves(bald_elf_replace_refused::Movement::Addresses(moved)));
+        }
+        Ok(())
     };
-    if let moves @ [_, ..] = moves(&plan).as_slice() {
-        return Err(Refused::Moves(bald_elf_replace_refused::Movement::Addresses(moves.to_vec())));
-    }
+    check_moves(&plan)?;
     // Asked before resolution, which it does not read.
-    if let Some(Err(refused)) = kept.map(|kept| kept(&objects, &plan)) {
-        if matches!(refused, Refused::Retry) && !shared {
-            replan.leave(keys(), plan, areas, &options.imports);
+    if let Some(Err(refused)) = options.kept.map(|kept| kept(&objects, &plan)) {
+        if matches!(refused, Refused::Retry) && !options.shared {
+            replan.leave(keys(), plan, areas, &planning.imports);
         }
         return Err(refused);
     }
-    let calls = bald_elf_replace_resolve::resolve(par, image, &objects, &mut areas, &options, &mut plan)?;
-    let loads = options_stands.map(|stands| bald_elf_replace_riscv::exports(par, image, &objects, &plan, stands));
+    let (calls, context) = bald_elf_replace_resolve::resolve(par, image, &objects, &mut areas, &planning, &mut plan)?;
+    let loads =
+        options.export_stands.map(|stands| bald_elf_replace_riscv::exports(par, image, &objects, &plan, stands));
     let loads = loads.transpose()?.unwrap_or_default();
     // An AArch64 link says of its procedure linkage table, in dynamic
     // tags, how its entries are protected: with the table's first entry
@@ -290,13 +285,10 @@ pub fn patch(
     if machine == Machine::Aarch64 && !plan.stubs.is_empty() && image.dynamic.as_ref().is_some_and(|d| !linkage(d)) {
         return Err("a first procedure linkage entry needs a full link's dynamic tags".into());
     }
-    let moves = moves(&plan);
-    if !moves.is_empty() {
-        return Err(Refused::Moves(bald_elf_replace_refused::Movement::Addresses(moves)));
-    }
+    check_moves(&plan)?;
     state.shared_ownership |= plan.shared_ownership;
     let mut writes = Writes::default();
-    let applied = apply::apply(par, image, &state, &objects, &plan, &areas, &options, &mut writes)?;
+    let applied = apply::apply(par, image, &state, &objects, &plan, &areas, &context, &mut writes)?;
     // A definition that is no longer what its folded address holds moves:
     // the caller lays out what names it, and asks again.
     if !applied.unfolded.is_empty() {
@@ -320,13 +312,13 @@ pub fn patch(
     state.data.used = areas.data.next() - state.data.vaddr;
     state.relro.used = areas.relro.next() - state.relro.vaddr;
     let bindings = bald_elf_replace_symtab::Bindings {
-        rebound,
-        hidden: hidden_form,
+        rebound: options.rebound,
+        hidden: options.hidden,
         called: &plan.gnu_called,
-        localized: &localized,
-        scripted: &scripted,
+        localized: &options.localized,
+        scripted: &options.scripted,
         imports,
-        unimported: &options_unimported,
+        unimported,
     };
     let symbols = bald_elf_replace_symtab::rewrite(par, image, &state, &objects, &plan, &bindings)?;
     let old_globals = objects.iter().flat_map(|(_, old)| old.globals.keys().map(Vec::as_slice));
@@ -340,12 +332,12 @@ pub fn patch(
             retired,
             defined: &defined,
             added: newly.as_deref(),
-            unused: &options.unused,
+            unused: options.unused,
             unexported: &loads.unexported,
             lld: options.lld,
-            numbered: if options.shared.is_some() { &added } else { &[] },
+            numbered: if options.shared { &added } else { &[] },
         },
-        (imports, &options_unimported),
+        (imports, unimported),
         &mut writes,
     )?;
     let tables = bald_elf_replace_tables::rewrite(
@@ -367,10 +359,10 @@ pub fn patch(
         &plan,
         &mut writes,
         options.lld,
-        dead_reloc,
+        options.dead_reloc,
     )?;
     let headers = headers::rewrite(image, &mut state, first, &tables, symbols, &mut writes)?;
-    state.imports.retain(|name| !options_unimported.contains(name));
+    state.imports.retain(|name| !unimported.contains(name));
     state.imports.extend(imports.iter().map(|import| import.name.clone()));
     // Each record on a core of its own: one is of all an object's bytes
     // (its signature), and an edit of mold changes 42 objects.

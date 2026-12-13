@@ -53,22 +53,10 @@ pub fn apply(
     objects: &[(&Object<'_>, &Old)],
     plan: &Plan,
     areas: &Areas,
-    options: &bald_elf_replace_plan::Options,
+    context: &Context,
     writes: &mut Writes,
 ) -> Result<Applied, String> {
     let machine = image.machine.ok_or("the image's machine is not re-placed")?;
-    let context = Context {
-        pie: options.pie,
-        shared: options.shared.is_some(),
-        relax: options.relax,
-        lld: options.lld,
-        thread_pointer: bald_elf_replace_tls::thread_pointer(
-            image,
-            plan.template,
-            options.lld,
-            options.shared.is_some(),
-        ),
-    };
     let mut spans = [
         Span::new(state.code, areas.code.next(), machine.trap()),
         Span::new(state.rodata, areas.rodata.next(), 0),
@@ -151,13 +139,13 @@ pub fn apply(
             let resolve = |rela: &Rela| {
                 rela.resolve(&laid.targets).ok_or_else(|| "a relocation's symbol was not resolved".to_owned())
             };
-            let paired = machine.paired(address, &mut relocations.iter().map(resolve), &context)?;
+            let paired = machine.paired(address, &mut relocations.iter().map(resolve), context)?;
             for rela in &relocations {
                 let (fields, target) = resolve(rela)?;
                 if image.pads.required() && !(executable && bald_elf_replace_pads::branch(machine, &bytes, fields)) {
                     taken.push(target.address);
                 }
-                let applied = machine.apply(&mut bytes, address, executable, fields, &target, &context, &paired)?;
+                let applied = machine.apply(&mut bytes, address, executable, fields, &target, context, &paired)?;
                 if let Some(value) = applied {
                     if section.flags & SHF_WRITE == 0 {
                         return Err("a read-only section would need a dynamic relocation".into());
@@ -190,7 +178,7 @@ pub fn apply(
         match slot {
             Slot::Address(value) => {
                 put(writes, at, &value.to_le_bytes())?;
-                if options.pie {
+                if context.pie {
                     dynamics.push(dynamic(machine, at, Dynamic::Relative(value as i64)));
                 }
             }

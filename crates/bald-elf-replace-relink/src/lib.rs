@@ -536,8 +536,8 @@ fn place(
             imports.retain(|import| !settled.borrow().0.contains(&import.name));
             let mut unimported = unimported.clone();
             unimported.extend(settled.borrow().1.iter().cloned());
-            let unused = unused.clone();
-            let (gc, mut exports) = (attempt.gc.enabled(), grows.then(|| exported.clone()));
+            let empty = rustc_hash::FxHashSet::default();
+            let (gc, mut exports) = (attempt.gc.enabled(), grows.then_some(&exported));
             // GNU's RISC-V links export, from an image the loader binds, what
             // live code loads through the GOT, and no new name otherwise.
             let loader = parsed.elf.segments.iter().any(|segment| segment.kind == bald_elf_types::PT_INTERP)
@@ -556,7 +556,7 @@ fn place(
                 && !attempt.shared
                 && arch.is_some_and(|arch| bald_layout_gnu_got_exports::enabled(arch, attempt.lld, loader));
             if loads && attempt.exports.is_none() {
-                exports = Some(rustc_hash::FxHashSet::default());
+                exports = Some(&empty);
             }
             let memo = bald_elf_replace_loads::Memo::default();
             let stands = |name: &[u8]| {
@@ -579,16 +579,14 @@ fn place(
             let (hidden, localized) =
                 exports::Policy::hidden(attempt.exports.as_deref(), attempt.lld, parsed.dynsym.is_some(), changed);
             let scripted = exports::scripted(attempt.script.as_ref(), changed);
-            let exported = exports.clone().unwrap_or_default();
-            let (added, gone): (Vec<_>, _) =
-                (imports.iter().map(|import| import.name.clone()).collect(), unimported.clone());
             // A link that collects unused sections imports a name only for a
             // section it keeps, which the patch knows once it is planned.
             let kept = |objects: &[(&Object<'_>, &bald_elf_replace_plan::Old)], plan: &bald_elf_replace_plan::Plan| {
-                let roots = (&exported, &attempt.required);
+                let roots = (exports.unwrap_or(&empty), &attempt.required);
                 let unnamed = bald_elf_replace_imports_kept::unnamed(par, &parsed, changed, &shelf, roots);
                 let kept = bald_elf_replace_resolve_kept::names(par, objects, plan, &unnamed);
-                let names = (added.as_slice(), removable, gone.as_slice());
+                let added: Vec<_> = imports.iter().map(|import| import.name.clone()).collect();
+                let names = (added.as_slice(), removable, unimported.as_slice());
                 let found = bald_elf_replace_imports_kept::settle(
                     par,
                     &parsed,
@@ -618,10 +616,10 @@ fn place(
                 relax: attempt.relax,
                 lld: attempt.lld,
                 dead_reloc: &attempt.dead_reloc,
-                unused,
+                unused: &unused,
                 exports,
-                imports,
-                unimported,
+                imports: &imports,
+                unimported: &unimported,
                 movable: closure.names(),
                 promotions: closure.promotions(),
                 order: shelf.order,
@@ -632,7 +630,7 @@ fn place(
                 export_stands: if loads { Some(&stands) } else { None },
                 kept: if gc { Some(&kept) } else { None },
                 routes: &routes,
-                library_bound: library_bound.clone(),
+                library_bound: library_bound.as_deref(),
             };
             // Data that must move is read by objects the relink did not change:
             // with those laid out again too, the patch is made.
