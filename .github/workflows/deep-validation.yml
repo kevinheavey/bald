@@ -94,6 +94,7 @@ jobs:
             python3 scripts/verify-validator-cargo-build.py "${tools[@]}" --package "$package" \
               --json "$probes/$package-links.json"
           done
+          python3 scripts/verify-validator-cargo-graph.py "${tools[@]}" --json "$probes/graph.json"
           python3 scripts/capture-validator-cargo.py "${tools[@]}" --package bald-lto-build \
             --destination "$probes/cli" --json "$probes/cli.json" --runs 0
           pin="$(jq -er .pin "$probes/cli.json")"
