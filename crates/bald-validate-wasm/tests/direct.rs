@@ -9,6 +9,7 @@ use std::path::Path;
 use std::process::Command;
 use wasmparser::{Operator, Parser, Payload, Validator};
 
+mod array;
 mod memory64;
 mod wide;
 
@@ -42,10 +43,10 @@ fn compile_for(dir: &Path, name: &str, source: &str, target: &str) -> Vec<u8> {
 }
 
 fn link(dir: &Path, runtime: Runtime, gc: bool, expected: i32) -> (Vec<u8>, String) {
-    link_for(dir, runtime, gc, expected, false)
+    link_for(dir, runtime, gc, expected, &[])
 }
 
-fn link_for(dir: &Path, runtime: Runtime, gc: bool, expected: i32, memory64: bool) -> (Vec<u8>, String) {
+fn link_for(dir: &Path, runtime: Runtime, gc: bool, expected: i32, extra: &[&str]) -> (Vec<u8>, String) {
     let mut ld = if runtime == Runtime::Lld {
         Command::new("wasm-ld")
     } else {
@@ -59,9 +60,7 @@ fn link_for(dir: &Path, runtime: Runtime, gc: bool, expected: i32, memory64: boo
         }
         ld
     };
-    if memory64 {
-        ld.arg("-mwasm64");
-    }
+    ld.args(extra);
     let log = run(ld
         .current_dir(dir)
         .args(["--no-entry", "--export=entry"])

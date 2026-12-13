@@ -19,7 +19,7 @@ fn memory64_addresses_and_stack() {
     let inputs = [app.as_slice(), lib.as_slice()];
     for runtime in [Runtime::Bald, Runtime::BaldIncremental, Runtime::Lld] {
         for gc in [true, false] {
-            let (image, _) = link_for(dir, runtime, gc, 9, true);
+            let (image, _) = link_for(dir, runtime, gc, 9, &["-mwasm64"]);
             let coverage = Coverage { functions: 2, fields: 1, bytes: 21, discarded: 0 };
             assert_eq!(validate64(&inputs, &image, "entry", gc, runtime).unwrap(), coverage);
             assert!(matches!(validate(&inputs, &image, "entry", gc, runtime), Err(Error::Unsupported(_))));
@@ -54,7 +54,7 @@ fn memory64_addresses_and_stack() {
     // Without a memory instruction, a wrong memory width stays type-correct.
     let app = compile_for(dir, "app", APP, "--target=wasm64");
     let lib = compile_for(dir, "lib", LIB, "--target=wasm64");
-    let (mut image, _) = link_for(dir, Runtime::Bald, true, 21, true);
+    let (mut image, _) = link_for(dir, Runtime::Bald, true, 21, &["-mwasm64"]);
     let inputs = [app.as_slice(), lib.as_slice()];
     validate64(&inputs, &image, "entry", true, Runtime::Bald).unwrap();
     let narrow = compile(dir, "lib", LIB);

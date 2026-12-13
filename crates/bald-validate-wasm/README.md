@@ -38,19 +38,27 @@ input or invocation.
 * The module exports only the requested function and memory. The profile
   determines the page count, presence and value of the stack pointer and
   its mutability. Incremental outputs also need the exact section order,
-  three zero-filled reservations, an empty data segment count and NOP
+  three zero-filled reservations, a padded data segment count and NOP
   padding immediately before each body's final end opcode. Each published
   image is checked from the current objects, independent of cache contents.
 * Each memory import and the exported memory must have the requested
   address width. For memory64 each object must import the 64-bit linear
   memory, and a synthetic stack pointer must be an i64 when present.
   Direct calls still have 32-bit function indices.
+* A wasm32 link may include a separate object defining one read-only byte
+  array. A single live `R_WASM_MEMORY_ADDR_SLEB` must reference that symbol
+  with zero addend. The validator checks its full five-byte `i32.const`
+  operand, the active segment's offset and every initialized byte, including
+  unused tails. The ABI fixes the base at 65536 for Bald and 1024 for LLD.
+  Coverage includes the address field and the bytes of the array.
 
 The caller supplies the complete trusted invocation and objects. The
 profile covers unstripped wasm32 and memory64 with i32 and i64 signatures,
-integer operations, unsigned byte loads from the sole memory and direct calls. There
-are no unresolved imports, initialized data, indirect calls, user globals,
-weak symbols, COMDATs, archives or compressed relocation operands. Producer
+integer operations, unsigned byte loads from the sole memory and direct
+calls. The optional wasm32 array must span one `.rodata.<symbol>` segment
+of 1 to 32768 bytes with alignment at most 1024. The profile excludes
+other initialized data, unresolved imports, indirect calls, user globals,
+weak symbols, COMDATs, archives and compressed relocation operands. Producer
 and target feature annotations and the module display name are outside the
 claim. The native code generator and source-level semantics remain trusted.
 
@@ -59,7 +67,10 @@ claim. The native code generator and source-level semantics remain trusted.
 With Clang 18, Node with memory64 support (tested with Node 24), wasm-ld
 and the multi-format Bald binary available, run the integration tests.
 They check type-correct wrong calls, changed exports, input records,
-address width, stale outputs and incremental reservations.
+address width, stale outputs and incremental reservations. The array test
+changes an initializer in place and then grows it across the one-byte LEB
+length boundary. It also checks a coordinated mutation of the address and
+the segment offset that would preserve the bytes seen by the program.
 
 ```sh
 BALD_TEST_LINKER="$PWD/target/release/bald" \
