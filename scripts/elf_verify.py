@@ -61,9 +61,11 @@ SCRIPT_LAYOUT = {
 MOVED_SYMBOLS = {"symbol-range", "function-in-data"}
 
 
+# Both hashes run over a name's raw bytes: names need not be valid UTF-8,
+# and a decoded name re-encodes differently.
 def elf_hash(name):
     h = 0
-    for c in name.encode():
+    for c in name:
         h = ((h << 4) + c) & 0xFFFFFFFF
         g = h & 0xF0000000
         if g:
@@ -74,7 +76,7 @@ def elf_hash(name):
 
 def gnu_hash(name):
     h = 5381
-    for c in name.encode():
+    for c in name:
         h = (h * 33 + c) & 0xFFFFFFFF
     return h
 
@@ -534,7 +536,7 @@ class Checker:
                 continue
             base = h["offset"] + 2 * w
             for i in defined:
-                b = elf_hash(syms[i]["name"]) % nbucket if nbucket else 0
+                b = elf_hash(elf.cbytes(syms[i]["name_at"])) % nbucket if nbucket else 0
                 j, steps = elf.u(fmt, base + b * w)[0] if nbucket else 0, 0
                 while j and j != i and steps <= nchain:
                     j = elf.u(fmt, base + (nbucket + j) * w)[0]
@@ -554,7 +556,7 @@ class Checker:
                 if i < symoff:
                     continue
                 name = syms[i]["name"]
-                hv = gnu_hash(name)
+                hv = gnu_hash(elf.cbytes(syms[i]["name_at"]))
                 if bloom_size:
                     wv = elf.u(fmt, bloom + ((hv // bits) % bloom_size) * self.ptr)[0]
                     if not (wv >> (hv % bits)) & 1 or not (wv >> ((hv >> shift) % bits)) & 1:
@@ -593,9 +595,9 @@ class Checker:
                 if k == 0 and not flags & 1:
                     self.bad("verdef", "the first verdef entry lacks VER_FLG_BASE")
                 if cnt:
-                    name = elf.cstr(strtab["offset"] + elf.u("I", off + aux)[0])
-                    if elf_hash(name) != h:
-                        self.bad("verdef", f"verdef {name} hash {h:#x} != {elf_hash(name):#x}")
+                    at = strtab["offset"] + elf.u("I", off + aux)[0]
+                    if elf_hash(elf.cbytes(at)) != h:
+                        self.bad("verdef", f"verdef {elf.cstr(at)} hash {h:#x} != {elf_hash(elf.cbytes(at)):#x}")
                 if not nxt:
                     break
                 off += nxt
@@ -608,9 +610,9 @@ class Checker:
                 for _ in range(cnt):
                     h, _, other, name, anext = elf.u("IHHII", a)
                     known.add(other & 0x7FFF)
-                    text = elf.cstr(strtab["offset"] + name)
-                    if elf_hash(text) != h:
-                        self.bad("verneed", f"vernaux {text} hash {h:#x} != {elf_hash(text):#x}")
+                    at = strtab["offset"] + name
+                    if elf_hash(elf.cbytes(at)) != h:
+                        self.bad("verneed", f"vernaux {elf.cstr(at)} hash {h:#x} != {elf_hash(elf.cbytes(at)):#x}")
                     if not anext:
                         break
                     a += anext

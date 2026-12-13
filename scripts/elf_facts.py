@@ -126,11 +126,15 @@ class Elf:
                             align=align))
         return out
 
-    def cstr(self, off):
+    def cbytes(self, off):
+        """The NUL-terminated string at `off` as its raw bytes."""
         end = self.data.find(b"\0", off)
         if end < 0:
             end = len(self.data)
-        return self.data[off:end].decode("utf-8", "replace")
+        return self.data[off:end]
+
+    def cstr(self, off):
+        return self.cbytes(off).decode("utf-8", "replace")
 
     def body(self, s):
         if s["type"] == 8:
@@ -147,7 +151,8 @@ class Elf:
                 name, info, other, shndx, value, sz = self.u("IBBHQQ", off)
             else:
                 name, value, sz, info, other, shndx = self.u("IIIBBH", off)
-            out.append(dict(name=self.cstr(strtab["offset"] + name),
+            # `name_at` locates the raw bytes: `name` is decoded lossily.
+            out.append(dict(name=self.cstr(strtab["offset"] + name), name_at=strtab["offset"] + name,
                             bind=info >> 4, type=info & 15, vis=other & 3,
                             other=other & ~3, shndx=shndx, value=value,
                             size=sz))
