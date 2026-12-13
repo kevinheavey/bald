@@ -54,11 +54,13 @@ impl std::str::FromStr for BuildId {
 
 impl BuildId {
     /// Check the build ID PT_NOTE. The properties checker verifies the
-    /// separate GNU property and Linux ABI note segments.
+    /// GNU property and Linux ABI note segments.
     pub fn check(self, elf: &Elf<'_>, image: &[u8]) -> Result<(), ReadError> {
         let mut sections = elf.sections.iter().filter(|s| s.name == b".note.gnu.build-id");
-        let abi = elf.sections.iter().find(|s| s.name == b".note.ABI-tag").map(|s| s.offset);
-        let mut segments = elf.segments.iter().filter(|p| p.kind == 4 && p.align == 4 && Some(p.offset) != abi);
+        let abi = elf.sections.iter().find(|s| s.name == b".note.ABI-tag");
+        let mut segments = elf.segments.iter().filter(|p| {
+            p.kind == 4 && p.align == 4 && !abi.is_some_and(|s| s.offset == p.offset && p.filesz == s.size)
+        });
         let len = match self.0 {
             Style::None if sections.next().is_none() && segments.next().is_none() => return Ok(()),
             Style::None => return Err("unexpected build ID note".into()),
@@ -67,13 +69,26 @@ impl BuildId {
         };
         let s = sections.next().ok_or("missing .note.gnu.build-id")?;
         let p = segments.next().ok_or("missing build ID PT_NOTE")?;
+        let mut expected = (4, s.offset, s.addr, s.size, s.size);
+        // An LLD client can place a 32-byte Linux ABI note immediately
+        // before the build ID in the same PT_NOTE. Admit no padding.
+        if let Some(a) = abi
+            && a.offset == p.offset
+            && a.size == 32
+            && bald_validate_elf::dynamic::is_client(elf)
+            && s.offset.checked_sub(a.offset) == Some(32)
+            && s.addr.checked_sub(a.addr) == Some(32)
+        {
+            let size = s.size.checked_add(32).ok_or("note size overflow")?;
+            expected = (4, a.offset, a.addr, size, size);
+        }
         if sections.next().is_some()
             || segments.next().is_some()
             || (s.kind, s.flags, s.align, s.link, s.info, s.entsize) != (7, 2, 4, 0, 0, 0)
             || s.addr % 4 != 0
             || s.offset % 4 != 0
             || s.size != (16 + len) as u64
-            || (p.flags, p.offset, p.vaddr, p.filesz, p.memsz) != (4, s.offset, s.addr, s.size, s.size)
+            || (p.flags, p.offset, p.vaddr, p.filesz, p.memsz) != expected
         {
             return Err("invalid build ID section or PT_NOTE".into());
         }

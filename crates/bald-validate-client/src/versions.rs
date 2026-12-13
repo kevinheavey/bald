@@ -2,8 +2,7 @@
 //! hash and owning file, without imposing a particular numbering.
 use crate::providers::{Imports, Version};
 use crate::{Dependency, half, string, word};
-use bald_validate_dynsym::hash;
-use bald_validate_elf::{ReadError, dynamic};
+use bald_validate_elf::{ReadError, dynamic, hash};
 use object::elf;
 use std::collections::{BTreeMap, BTreeSet};
 

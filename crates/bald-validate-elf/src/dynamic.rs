@@ -5,6 +5,15 @@ use crate::{Elf, ReadError, Section};
 use object::elf;
 use std::collections::BTreeMap;
 
+/// Recognize a hosted executable after the mapping checker has validated
+/// its interpreter and dynamic table. A shared object or a self-contained
+/// PIE must not inherit the hosted startup conventions.
+pub fn is_client(image: &Elf<'_>) -> bool {
+    matches!(image.kind, elf::ET_EXEC | elf::ET_DYN)
+        && image.segments.iter().any(|p| p.kind == elf::PT_DYNAMIC)
+        && image.segments.iter().any(|p| p.kind == elf::PT_INTERP)
+}
+
 pub struct Tables<'a> {
     pub symbols: Section<'a>,
     pub strings: Section<'a>,

@@ -4,12 +4,11 @@
 #![forbid(unsafe_code)]
 
 pub mod dispatch;
-pub mod hash;
 mod script;
 mod tables;
 
 use bald_validate_elf::ReadError::Unsupported;
-use bald_validate_elf::{Elf, ReadError, Symbol};
+use bald_validate_elf::{Elf, ReadError, Symbol, hash};
 use object::elf;
 use script::Script;
 use std::collections::{BTreeMap, BTreeSet};

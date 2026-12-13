@@ -271,7 +271,10 @@ impl<'a> Bindings<'a> {
         lld: bool,
         dead: &Discarded,
     ) -> Result<(), Error> {
-        if out.kind != 2 && !self.visibility.is_empty() {
+        let client = bald_validate_elf::dynamic::is_client(out);
+        if client && self.visibility.keys().any(|&name| !self.defs.contains_key(name))
+            || !client && out.kind != 2 && !self.visibility.is_empty()
+        {
             return Err(Error::Unsupported("dynamic symbol visibility".into()));
         }
         let (file, row) = self.root();
@@ -374,7 +377,8 @@ impl<'a> Bindings<'a> {
                 }
                 // GNU omits the local begin marker of an empty clone table.
                 // Its location is still required by PC-relative references.
-                if s.name == b"__TMC_LIST__"
+                if !lld
+                    && s.name == b"__TMC_LIST__"
                     && obj.sections.get(s.section).is_some_and(|s| s.name == b".tm_clone_table")
                 {
                     continue;

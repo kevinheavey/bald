@@ -4,10 +4,11 @@
 #![forbid(unsafe_code)]
 
 mod providers;
+mod rebases;
 mod versions;
 
-use bald_validate_dynsym::{HashStyle, Library, dispatch, hash};
-use bald_validate_elf::{Elf, ReadError, dynamic};
+use bald_validate_dynsym::{HashStyle, Library, dispatch};
+use bald_validate_elf::{Elf, ReadError, dynamic, hash};
 use object::elf;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -248,20 +249,31 @@ fn hashes(view: &dynamic::Tables<'_>, expected: HashStyle, imports: &[Import<'_>
 pub fn check<'a>(
     objects: &[Elf<'_>],
     image: &Elf<'a>,
-    live: impl Fn(usize, usize) -> bool,
+    address: impl Fn(usize, usize) -> Option<u64>,
     request: Request<'_>,
     reserved: bool,
+    lld: bool,
 ) -> Result<Client<'a>, ReadError> {
-    let providers::Scope { needed, mut expected, resolver } = providers::resolve(objects, live, request.libraries)?;
+    let providers::Scope { needed, mut expected, resolver } = providers::resolve(
+        objects,
+        |f, s| address(f, s).is_some(),
+        request.libraries,
+        image.kind == elf::ET_EXEC,
+        lld,
+    )?;
     let mut view = dynamic::read(image, generated)?;
+    bald_validate_startup::check_tags(image, &mut view.tags)?;
     let mut names = BTreeSet::new();
     interpreter(image, &view, request.interpreter)?;
     search(&mut view, request, &needed, &mut names)?;
     if request.now {
         view.tags.require(elf::DT_FLAGS, u64::from(elf::DF_BIND_NOW))?;
     }
-    let flags = elf::DF_1_PIE | if request.now { elf::DF_1_NOW } else { 0 };
-    view.tags.require(elf::DT_FLAGS_1, u64::from(flags))?;
+    let flags = if image.kind == elf::ET_DYN { elf::DF_1_PIE } else { 0 } | if request.now { elf::DF_1_NOW } else { 0 };
+    if flags != 0 {
+        view.tags.require(elf::DT_FLAGS_1, u64::from(flags))?;
+    }
+    let relatives = rebases::check(objects, image, &mut view, address)?;
     view.tags.require(elf::DT_DEBUG, 0)?;
     let versions = versions::read(&mut view, request.libraries, &expected)?;
     let mut uses = Vec::new();
@@ -316,7 +328,7 @@ pub fn check<'a>(
     if view.strings.data.split(|&b| b == 0).any(|s| !s.is_empty() && !names.contains(s)) {
         return Err("unexplained client dynamic string".into());
     }
-    let slots = dispatch::check(image, &mut view, request.now, resolver, reserved)?;
+    let slots = dispatch::check(image, &mut view, request.now, resolver, reserved, relatives)?;
     for (import, slot) in client.imports.iter_mut().zip(slots) {
         import.plt = slot.plt;
         import.got = slot.got;

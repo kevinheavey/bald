@@ -36,6 +36,7 @@ pub fn check(
     now: bool,
     tls_resolver: Option<u32>,
     reserved: bool,
+    relatives: usize,
 ) -> Result<Vec<Slots>, ReadError> {
     let count = (view.symbols.data.len() / 24).checked_sub(1).ok_or("missing dynamic symbol sentinel")?;
     let mut slots = vec![Slots::default(); count];
@@ -48,7 +49,11 @@ pub fn check(
     let got = view.section(b".got");
     let header = split.or(got).ok_or("missing PLT GOT")?;
     let prefix = 24 + jumps.map_or(0, |s| s.size / 24 * 8);
-    let global_bytes = data.map_or(0, |s| s.size / 24 * 8);
+    let global_rows = data
+        .map_or(&[][..], |s| s.data.as_chunks::<24>().0)
+        .get(relatives..)
+        .ok_or("short relative relocation prefix")?;
+    let global_bytes = global_rows.len() as u64 * 8;
     let capacity = if reserved && global_bytes != 0 { global_bytes.next_multiple_of(16) + 16384 } else { global_bytes };
     if split.is_none() && (!now || reserved)
         || got.is_some_and(|s| s.size == 0)
@@ -109,8 +114,8 @@ pub fn check(
         }
         // With -fno-plt an eliminated helper may leave one empty
         // RELA at the front. Its GOT word can be anywhere in .got.
-        let empty = tls_resolver == Some(elf::R_X86_64_GOTPCRELX) && reloc.data.starts_with(&[0; 24]);
-        for row in &reloc.data.as_chunks::<24>().0[usize::from(empty)..] {
+        let empty = tls_resolver == Some(elf::R_X86_64_GOTPCRELX) && global_rows.first() == Some(&[0; 24]);
+        for row in &global_rows[usize::from(empty)..] {
             let slot = long(row);
             let symbol = word(&row[12..]) as usize;
             if !(1..=slots.len()).contains(&symbol) {

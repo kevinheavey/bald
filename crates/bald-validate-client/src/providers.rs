@@ -30,6 +30,9 @@ struct Demand<'a> {
 fn demands<'a>(
     objects: &[Elf<'a>],
     live: impl Fn(usize, usize) -> bool,
+    libraries: &[Dependency<'_>],
+    fixed: bool,
+    lld: bool,
 ) -> Result<(Vec<Demand<'a>>, Option<u32>), ReadError> {
     let mut local = BTreeSet::new();
     for (file, obj) in objects.iter().enumerate() {
@@ -43,6 +46,7 @@ fn demands<'a>(
         }
     }
     let mut demands = BTreeMap::new();
+    let mut absolute_weak = BTreeSet::new();
     let mut resolver = None;
     for (file, obj) in objects.iter().enumerate() {
         let helper = bald_validate_got::tls::resolver(obj).map_err(|s| Unsupported(s.into()))?;
@@ -60,6 +64,19 @@ fn demands<'a>(
             if s.section != 0 || local.contains(s.name) {
                 continue;
             }
+            // In fixed-address CRT code, a direct reference to a weak
+            // symbol absent from the whole scope resolves statically to zero.
+            // The field checker still verifies the actual immediate.
+            if fixed
+                && matches!(r.kind, elf::R_X86_64_32 | elf::R_X86_64_32S)
+                && (s.bind, s.vis, s.kind, s.value, s.size) == (elf::STB_WEAK, elf::STV_DEFAULT, elf::STT_NOTYPE, 0, 0)
+                && !s.name.is_empty()
+                && !s.name.contains(&b'@')
+                && libraries.iter().all(|d| d.library.lookup(s.name, None).is_none())
+            {
+                absolute_weak.insert(s.name);
+                continue;
+            }
             let tls = r.kind == elf::R_X86_64_GOTTPOFF || bald_validate_got::tls::paired(r.kind);
             let got =
                 tls || matches!(r.kind, elf::R_X86_64_GOTPCREL | elf::R_X86_64_GOTPCRELX | elf::R_X86_64_REX_GOTPCRELX);
@@ -73,7 +90,12 @@ fn demands<'a>(
                 || s.value != 0
                 || s.size != 0
             {
-                return Err(Unsupported("client import outside PLT or GOT profile".into()));
+                return Err(Unsupported(format!(
+                    "client import outside PLT or GOT profile in object {file}: {:?}, kind {}, addend {}",
+                    String::from_utf8_lossy(s.name),
+                    r.kind,
+                    r.addend
+                )));
             }
             let mut parts = s.name.split(|&b| b == b'@');
             let name = parts.next().unwrap();
@@ -95,6 +117,26 @@ fn demands<'a>(
             d.weak &= s.bind == elf::STB_WEAK;
             d.kind = d.kind.max(s.kind);
             d.references.insert((file, r.symbol, got));
+        }
+    }
+    if absolute_weak.iter().any(|name| demands.contains_key(name)) {
+        return Err(Unsupported("mixed direct and dynamic weak references".into()));
+    }
+    // LLD retains undefined weak dynamic symbol rows even with only
+    // fixed-address immediate uses. They must have no loader writes.
+    if lld {
+        for name in absolute_weak {
+            demands.insert(
+                name,
+                Demand {
+                    name,
+                    version: None,
+                    weak: true,
+                    kind: elf::STT_NOTYPE,
+                    references: BTreeSet::new(),
+                    provided: None,
+                },
+            );
         }
     }
     if demands.is_empty() {
@@ -130,8 +172,10 @@ pub(super) fn resolve<'a>(
     objects: &[Elf<'a>],
     live: impl Fn(usize, usize) -> bool,
     libraries: &[Dependency<'a>],
+    fixed: bool,
+    lld: bool,
 ) -> Result<Scope<'a>, ReadError> {
-    let (mut unresolved, resolver) = demands(objects, live)?;
+    let (mut unresolved, resolver) = demands(objects, live, libraries, fixed, lld)?;
     let mut needed = Vec::new();
     let mut names = BTreeSet::new();
     for (index, dependency) in libraries.iter().enumerate() {

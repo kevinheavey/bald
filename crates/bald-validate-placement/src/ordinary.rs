@@ -29,6 +29,8 @@ pub fn code_alignment_padding(gap: &[u8]) -> bool {
 pub fn family(name: &[u8]) -> Option<&'static [u8]> {
     match name {
         b".note.ABI-tag" => return Some(b".note.ABI-tag"),
+        b".stapsdt.base" => return Some(b".stapsdt.base"),
+        b".note.stapsdt" => return Some(b".note.stapsdt"),
         b".init" => return Some(b".init"),
         b".fini" => return Some(b".fini"),
         _ if name.starts_with(b".data.rel.local.DW.ref.") => return Some(b".data"),
@@ -54,12 +56,22 @@ pub fn family(name: &[u8]) -> Option<&'static [u8]> {
 }
 
 fn ordinary(section: &Section<'_>, gc: bool, name: &[u8]) -> bool {
+    if name == b".note.stapsdt" {
+        return section.kind == 7
+            && section.flags == 0
+            && section.addr == 0
+            && section.align == 4
+            && section.entsize == 0
+            && section.info == 0
+            && section.link == 0
+            && !section.data.is_empty();
+    }
     let flags = if gc { section.flags & !0x20_0000 } else { section.flags };
     matches!(
         (name, section.kind, flags),
         (b".text" | b".init" | b".fini", 1, 6)
             | (b".rodata", 1, 2 | 0x82)
-            | (b".gcc_except_table", 1, 2)
+            | (b".gcc_except_table" | b".stapsdt.base", 1, 2)
             | (b".note.ABI-tag", 7, 2)
             | (b".data" | b".data.rel.ro", 1, 3)
             | (b".bss", 8, 3)
@@ -93,6 +105,7 @@ impl Layout {
         mut inputs: Vec<(Input, &Section<'_>, bool)>,
         bss_prefix: u64,
         gnu: bool,
+        lld: bool,
         gc: bool,
         reserved: bool,
     ) -> Result<Self, Error> {
@@ -103,7 +116,7 @@ impl Layout {
         let class = |name: &[u8]| {
             let member =
                 |prefix: &[u8]| name == prefix || name.strip_prefix(prefix).is_some_and(|s| s.starts_with(b"."));
-            if gnu {
+            if gnu || lld {
                 for (rank, prefix) in [b".text.unlikely".as_slice(), b".text.exit", b".text.startup", b".text.hot"]
                     .into_iter()
                     .enumerate()
@@ -115,7 +128,7 @@ impl Layout {
                 if member(b".text.cold") {
                     return (4, Some(b".text".as_slice()));
                 }
-                if member(b".data.rel.local") || name == b".data.rel" {
+                if member(b".data.rel") && !member(b".data.rel.ro") {
                     return (4, Some(b".data".as_slice()));
                 }
             }
@@ -174,7 +187,7 @@ impl Layout {
         }
         let mut sections = BTreeMap::new();
         for (idx, s) in image.sections.iter().enumerate() {
-            if s.flags & 2 == 0 {
+            if s.flags & 2 == 0 && s.name != b".note.stapsdt" {
                 continue;
             }
             if matches!(s.name, b".eh_frame" | b".eh_frame_hdr" | b".note.gnu.property" | b".note.gnu.build-id")

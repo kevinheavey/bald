@@ -392,6 +392,21 @@ pub fn check_resolved(
     requested: bool,
 ) -> Result<usize, Error> {
     let mut required = inputs(objects, address, symbol)?;
+    // The classic x86-64 PLT pushes one or two words while resolving.
+    // Its synthetic unwind program first tracks PLT0 and then uses the
+    // low nibble of RIP to distinguish pushes in each 16-byte stub.
+    // Dispatch has independently proved the stubs and their extent.
+    if requested && let Some(plt) = image.sections.iter().find(|s| s.name == b".plt") {
+        let frame = Frame {
+            common: b"\x01zR\0\x01\x78\x10\x01\x1b\x0c\x07\x08\x90\x01\0\0",
+            handlers: None,
+            range: u32::try_from(plt.size).map_err(|_| Unsupported("oversized PLT".into()))?,
+            instructions: b"\x0e\x10\x46\x0e\x18\x4a\x0f\x0b\x77\x08\x80\0\x3f\x1a\x3b\x2a\x33\x24\x22",
+        };
+        if required.insert(plt.addr, frame).is_some() {
+            return Err(Contradiction("PLT overlaps input FDE".into()));
+        }
+    }
     let bad = |why: &str| Contradiction(format!(".eh_frame: {why}"));
     let bad_header = |why: &str| Contradiction(format!(".eh_frame_hdr: {why}"));
     let table = section(image, b".eh_frame_hdr").map_err(bad_header)?;

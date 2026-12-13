@@ -19,3 +19,7 @@ bald-validate-placement = { path = "../bald-validate-placement" }
 bald-validate-merge = { path = "../bald-validate-merge" }
 bald-validate-archive = { path = "../bald-validate-archive" }
 bald-validate-elf = { path = "../bald-validate-elf" }
+bald-validate-invocation = { path = "../bald-validate-invocation" }
+bald-validate-provider = { path = "../bald-validate-provider" }
+bald-validate-client = { path = "../bald-validate-client" }
+bald-validate-dynsym = { path = "../bald-validate-dynsym" }
