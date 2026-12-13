@@ -2382,7 +2382,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-load"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -4199,7 +4199,7 @@ dependencies = [
 
 [[package]]
 name = "bald-relink-artifact"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-atomic-write",
@@ -4873,7 +4873,7 @@ dependencies = [
 
 [[package]]
 name = "bald-section-hints"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
