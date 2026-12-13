@@ -30,11 +30,6 @@ impl NativeBackend for Backend {
         } = request;
         // lld's MinGW driver takes no version script.
         let lld = args.pe.lld_link || args.pe.lld_mingw || args.elf.linking.ld_lld;
-        // GNU --noinhibit-exec requests output even when warnings are fatal.
-        // Normalize before either a full link or a retained/null replay.
-        if !lld && args.elf.linking.noinhibit_exec {
-            args.common.fatal_warnings = false;
-        }
         // GNU ld PR 6744: PE has no dynamic symbol table to export to.
         if args.elf.linking.export_dynamic && !args.pe.lld_link {
             diagnostics.warn(format_args!(
@@ -66,7 +61,7 @@ impl NativeBackend for Backend {
             ));
         }
         let mut request = bald_pe_driver_types::LinkRequest {
-            common: &args.common,
+            common: args.common,
             section_starts: &args.elf.layout.section_start,
             script_sections: args.elf.script.script_sections.as_deref().filter(|_| !args.elf.script.defsyms_only),
             script_machines: (args.elf.script.script_targets.iter().map(String::as_str))
@@ -83,7 +78,7 @@ impl NativeBackend for Backend {
             worker_route: pe_route,
             output_transaction,
             noinhibit_exec: !lld && args.elf.linking.noinhibit_exec,
-            options: &args.pe,
+            options: args.pe,
             print_map: args.elf.diagnostics.print_map,
             diagnostics,
             gc_sections: args.elf.layout.gc_sections,

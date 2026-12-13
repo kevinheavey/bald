@@ -35,9 +35,7 @@ impl NativeBackend for Backend {
                 format!("{flag} is not supported for ELF; use --plugin to select the LTO plugin"),
             ));
         }
-        if bald_driver_reports::uses_pe_only_options(args) {
-            return Err(bald_driver_reports::pe_only_options_error(args));
-        }
+        bald_driver_reports::check_elf_options(args.pe, args.elf)?;
         let script = args.elf.script.script_sections.as_deref();
         let late = script.and_then(|s| bald_script_decls::late_header_load(s.phdrs()));
         if let Some(decl) = late.filter(|_| !args.elf.linking.ld_lld) {
@@ -49,7 +47,7 @@ impl NativeBackend for Backend {
                 ),
             ));
         }
-        let mut elf_args = bald_args_script::LinkConfiguration { common: &args.common, elf: &mut args.elf };
+        let mut elf_args = bald_args_script::LinkConfiguration { common: args.common, elf: args.elf };
         bald_elf_driver::link(
             par,
             input_context,

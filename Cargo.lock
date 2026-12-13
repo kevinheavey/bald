@@ -1751,6 +1751,8 @@ dependencies = [
  "anyhow",
  "bald-args-common",
  "bald-args-diagnostics",
+ "bald-args-elf",
+ "bald-args-pe",
  "bald-args-spelling",
  "bald-args-types",
  "bald-chroot",
@@ -2487,7 +2489,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-estimate"
-version = "4.0.1"
+version = "5.0.0"
 dependencies = [
  "bald-args-common",
  "bald-execution",
@@ -5563,7 +5565,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-arena-seed"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "bald-args-common",
  "bald-elf-estimate",
@@ -12761,6 +12763,7 @@ dependencies = [
  "bald-args-diagnostics",
  "bald-args-incremental",
  "bald-args-spelling",
+ "bald-args-types",
  "bald-args-values",
  "bald-bumpalloc",
  "bald-cache-path-policy",
@@ -18858,7 +18861,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pool"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "bald-args-common",
  "bald-bumpalloc",

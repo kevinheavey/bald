@@ -172,7 +172,7 @@ pub struct LinkRuntime<'a> {
     pub workers: bald_env::WorkerConfig,
     pub riscv64: bool,
     /// Input sizes the invocation priced up front, if it did.
-    pub primed_sizes: Option<&'a PrimedSizes>,
+    pub primed_sizes: Option<&'a PrimedSizes<'a>>,
 }
 
 /// Decisions made before a format driver takes ownership of execution.
@@ -219,7 +219,7 @@ pub struct LinkRequest<'arg, 'link, 'call> {
     pub input_context: &'call bald_input_load::InputContext<'link>,
     pub diagnostics: &'call bald_args_diagnostics::Diagnostics,
     pub output_transaction: &'call bald_output_io::OutputTransaction,
-    pub args: &'call mut bald_args_types::Args<'arg>,
+    pub args: bald_args_types::BackendArgs<'call, 'arg>,
     pub timer: &'call mut bald_timing::Timer,
     pub input_format: NativeFormat,
     pub pe_route: Option<bald_pool_policy::PeRoute>,

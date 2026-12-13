@@ -417,8 +417,8 @@ fn run(
         let workers = parsed.common.threads.or(worker_environment.threads());
         let mut pricing =
             pool::StartupPricing::new(&parsed.common.inputs, workers.filter(|_| one_shot && elf_input && !defer_pool));
-        let input_estimate = (!defer_pool && !fixed_macho_pool && pe_route.is_none())
-            .then(|| pricing.estimate(&parsed.common.inputs, allow_automatic_route));
+        let input_estimate =
+            (!defer_pool && !fixed_macho_pool && pe_route.is_none()).then(|| pricing.estimate(allow_automatic_route));
         // Large links retain enough metadata to repay huge-page backing; small
         // links stay on ordinary magazines.
         let mut full_input_bytes = None;
@@ -431,7 +431,7 @@ fn run(
         {
             // The sampled estimate above stats at most 64 inputs; price them all (once per cache).
             let inputs = &parsed.common.inputs;
-            let input_bytes = bald_priced_inputs::total(cache_file.as_deref(), inputs, || pricing.price_all(inputs));
+            let input_bytes = bald_priced_inputs::total(cache_file.as_deref(), inputs, || pricing.price_all());
             full_input_bytes = Some(input_bytes);
             // Only one-shot links set process placement, memory and allocator policy.
             if allow_automatic_route && one_shot {
@@ -470,7 +470,7 @@ fn run(
             )
         });
         if one_shot && elf_input && full_input_bytes.is_none() {
-            pricing.advise_serial(sized_threads.or(worker_environment.threads()), &parsed.common.inputs);
+            pricing.advise_serial(sized_threads.or(worker_environment.threads()));
         }
         let automatic_route = input_estimate.and_then(|estimate| {
             elf_input
@@ -697,13 +697,21 @@ fn run(
             runtime: LinkRuntime {
                 workers: worker_environment,
                 riscv64: riscv64_input,
-                primed_sizes: pricing.primed.as_ref(),
+                primed_sizes: pricing.primed(),
             },
             layout_tuning,
             defer_pool,
             input_estimate,
             automatic_route,
         };
+        // GNU PE --noinhibit-exec permits output despite fatal warnings.
+        // Normalize once before the backend borrows the shared command.
+        if native_format == bald_native_types::NativeFormat::Coff
+            && parsed.elf.linking.noinhibit_exec
+            && !(parsed.pe.lld_link || parsed.pe.lld_mingw || parsed.elf.linking.ld_lld)
+        {
+            parsed.common.fatal_warnings = false;
+        }
         let mut link = |par: &bald_par::Par| {
             backend.link(
                 par,
@@ -711,7 +719,12 @@ fn run(
                     input_context: &input_context,
                     diagnostics: &diagnostics,
                     output_transaction: &output_transaction,
-                    args: &mut parsed,
+                    args: bald_args_types::BackendArgs {
+                        common: &parsed.common,
+                        elf: &mut parsed.elf,
+                        macho: &parsed.macho,
+                        pe: &parsed.pe,
+                    },
                     timer: &mut timer,
                     input_format: native_format,
                     pe_route,
