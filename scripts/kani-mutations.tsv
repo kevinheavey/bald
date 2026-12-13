@@ -110,6 +110,14 @@ MEM9	icf-partition	collisions_preserve_earliest_class	next[i] = *head;	next[i] =
 OPT1	call-graph-sort/cdsort/queue.rs	replacing_an_edge_preserves_survivors_and_pops_the_minimum	let key = *self.heap.first()?;	let key = *self.heap.last()?;	fields(first) <= fields(flat[probe])
 OPT1.positions	call-graph-sort/cdsort/queue.rs	replacing_an_edge_preserves_survivors_and_pops_the_minimum	self.positions[key.3] = at;	self.positions[key.3] = key.3;	queue.positions[live.3] == probe
 OPT1.replacement	call-graph-sort/cdsort/queue.rs	replacing_an_edge_preserves_survivors_and_pops_the_minimum	self.up(at, key);	self.put(at, key);	fields(queue.heap[(probe - 1) / 2]) <= fields(live)
+OPT2	input-cache-merge-scan	empty_first_matches_the_wire_image	offset = offset.checked_add(section.offsets.len())?.checked_next_multiple_of(8)?;	offset = offset.checked_add(section.offsets.len())?.checked_next_multiple_of(4)?;	plan.encode_into(&mut data.0[..len]).is_some()
+OPT2.cursor	layout-bin-merge-scan/cached.rs	decode_empty_after_populated	off = fbytes.1;	off = fbytes.1.next_multiple_of(8);	result.is_some()
+OPT2.empty	layout-bin-merge-scan/cached.rs	decode_empty_at_start	if sx == section.index() {	if sx == section.index() && nfrags > 0 {	result.is_some()
+OPT2.end	layout-bin-merge-scan/cached.rs	decode_populated_at_start	e.in_off as u64 + e.len as u64 > section_len	e.in_off as u64 + e.len as u64 >= section_len	result.is_some()
+OPT2.offsets	layout-bin-merge-scan	grouped_comparisons_cover_each_shard_boundary	offsets.windows(2).any(|w| w[0] > w[1])	offsets.windows(2).any(|w| w[0] >= w[1])	desc == descending_offsets(&offsets)
+OPT2.second	input-cache-merge-scan	populated_first_matches_the_wire_image	self.sections.iter().all(|section| section.hashed2)	self.sections.iter().any(|section| section.hashed2)	data.0[byte] == expected.0[byte]
+OPT2.tag	layout-bin-merge-scan/cached.rs	decode_populated_after_empty	let hashed2 = width & MERGE_SCAN_HASHED2 as usize != 0;	let hashed2 = width & 1 != 0;	dual == both
+OPT2.width	input-cache-merge-scan	two_section_layout	section.offsets.len() != offsets_len	section.offsets.len() < offsets_len	super::MergeScanEncodePlan::new(&secs).is_none()
 OPT3	pool-topology	capped_representatives_across_words	if selected.count() == maximum {	if selected.count() > maximum {	got == want
 OPT3.word	pool-topology	capped_representatives_across_words	seen.insert(member);	seen.insert(member % libc::c_ulong::BITS as usize);	selected.is_some()
 OPT4	pdb-index/index.rs	long_names_compare_length_before_folded_bytes	a.len().cmp(&b.len()).then_with(|| {	b.len().cmp(&a.len()).then_with(|| {	actual == expected

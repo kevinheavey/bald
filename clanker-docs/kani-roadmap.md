@@ -179,6 +179,24 @@ archive. Each edit is still applied and verified separately.
 
 ## Verification runs
 
+- Based on `c9286ed143`, Kani 0.68.0. OPT2 passed 12/12 covers
+  across eight harnesses. Splitting by section order and requested ID
+  kept each decoder run near 2.2 GiB. The encoder matches a fixed layout
+  at every byte, including alignment gaps and trailing canaries. The
+  [decoder](../crates/bald-layout-bin-merge-scan/src/cached.rs#L5)
+  reads that same layout with two arbitrary hashes, all 16 shards and
+  independent hash flags. A separate proof compares the grouped
+  offset check with production on every 17-word table. File lookup
+  and section lengths are fixtures (IDs 7 and 11, lengths 64 and 0).
+  This excludes encoding at the larger width and arbitrary corrupt blobs.
+  The older two-fragment check needed five iterations for four-byte
+  comparisons. Checking invalid widths separately kept the valid layout
+  tractable. Incorrect alignment, hash flags, section selection, fragment
+  bounds, offset ordering and width acceptance all failed as expected.
+  The decoder extraction preserved the optimized x86-64 instruction
+  sequence after normalizing labels and symbols. Median lookup times
+  were 20.26 and 20.18 ns before and after in 61 paired local runs.
+
 - Based on `8a515d15c3`, Kani 0.68.0. OPT1 passed in 202 s with
   all five covers. The new proof uses six independently ranked keys and
   a fresh replacement (signed ten-bit score, three bits each for source
@@ -1017,7 +1035,7 @@ does not exhaust Unicode strings.
 | ID | Tier | State | Production code | Kani evidence | Claim and completion test |
 | --- | --- | --- | --- | --- | --- |
 | OPT1 | B | Sufficient | [call-graph-sort::remove_at](../crates/bald-call-graph-sort/src/cdsort/queue.rs#L73) | [remove_preserves_queue_and_positions](../crates/bald-call-graph-sort/tests/proofs/queue.rs#L4) · [replacing_an_edge_preserves_survivors_and_pops_the_minimum](../crates/bald-call-graph-sort/tests/proofs/queue.rs#L82) | Remove any member of a valid six-edge heap, replace it under the same ID and pop the minimum. Compare survivors, reverse indices and heap order after each step against a flat list with IDs assigned by initial position. |
-| OPT2 | B | Partial | [input-cache-merge-scan::encode_into](../crates/bald-input-cache-merge-scan/src/lib.rs#L54) | [two_section_layout](../crates/bald-input-cache-merge-scan/src/proofs.rs#L3) | The existing fixture fixes two sections and a padded offset field. Compare actual decode of a mixed zero-fragment and nonempty pair across the alignment boundary if the wire format changes. |
+| OPT2 | B | Sufficient | [input-cache-merge-scan::encode_into](../crates/bald-input-cache-merge-scan/src/lib.rs#L54) | [two_section_layout](../crates/bald-input-cache-merge-scan/src/proofs.rs#L4) · [empty_first_matches_the_wire_image](../crates/bald-layout-bin-merge-scan/tests/proofs/mixed.rs#L140) · [decode_empty_after_populated](../crates/bald-layout-bin-merge-scan/tests/proofs/mixed.rs#L194) · [decode_empty_at_start](../crates/bald-layout-bin-merge-scan/tests/proofs/mixed.rs#L187) · [decode_populated_at_start](../crates/bald-layout-bin-merge-scan/tests/proofs/mixed.rs#L201) · [grouped_comparisons_cover_each_shard_boundary](../crates/bald-layout-bin-merge-scan/tests/proofs/mixed.rs#L41) · [populated_first_matches_the_wire_image](../crates/bald-layout-bin-merge-scan/tests/proofs/mixed.rs#L148) · [decode_populated_after_empty](../crates/bald-layout-bin-merge-scan/tests/proofs/mixed.rs#L180) | For 17 offsets, encode an empty section and a one-fragment section in either order. Check all bytes, decode both IDs against the same wire layout and reject a 33-offset reader. |
 | OPT3 | B | Sufficient | [pool-topology::distinct_core_mask](../crates/bald-pool-topology/src/lib.rs#L503) | [allowed_representatives](../crates/bald-pool-topology/tests/proofs/lib.rs#L4) · [invalid_sibling_groups](../crates/bald-pool-topology/tests/proofs/lib.rs#L38) · [capped_representatives_across_words](../crates/bald-pool-topology/tests/proofs/lib.rs#L70) | For two sibling classes across a machine-word boundary, compare every selected bit to the capped list of lowest allowed members. Retain the six-CPU checks including malformed groups. |
 | OPT4 | B | Sufficient | [pdb-index::compare](../crates/bald-pdb-index/src/index.rs#L72) | [first_folded_difference_wins](../crates/bald-pdb-index/src/index/proofs.rs#L3) · [long_names_compare_length_before_folded_bytes](../crates/bald-pdb-index/tests/proofs/folded.rs#L36) · [folded_tails_follow_the_first_word](../crates/bald-pdb-index/tests/proofs/folded.rs#L17) | Check length precedence at the folded comparator's public caller and the first differing byte after a shared word prefix. Include unequal tails with one full word and retain the nine-byte case. |
 | OPT5 | B | Open | [timing::json_escape](../crates/bald-timing/src/lib.rs#L312) | — | For four characters including a control character and a multibyte scalar, check trace string round-trip with an independent reader. Prefer the regular parser test unless trace validity becomes a release criterion. |
