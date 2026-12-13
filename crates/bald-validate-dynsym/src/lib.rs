@@ -3,6 +3,7 @@
 //! derives the loader-visible symbols directly from input definitions.
 #![forbid(unsafe_code)]
 
+pub mod dispatch;
 pub mod hash;
 mod script;
 mod tables;
@@ -18,6 +19,13 @@ pub enum HashStyle {
     Sysv,
     Gnu,
     Both,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Binding {
+    Preemptible,
+    Symbolic,
+    SymbolicFunctions,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -42,6 +50,8 @@ pub struct Export<'a> {
 pub struct Library<'a> {
     soname: &'a [u8],
     exports: Vec<Export<'a>>,
+    targets: BTreeMap<(usize, usize), u64>,
+    preemptible: BTreeSet<usize>,
 }
 
 impl<'a> Library<'a> {
@@ -51,6 +61,16 @@ impl<'a> Library<'a> {
 
     pub fn exports(&self) -> &[Export<'a>] {
         &self.exports
+    }
+
+    /// Unbiased call or data target, possibly the checked PLT stub.
+    pub fn target(&self, file: usize, row: usize) -> Option<u64> {
+        self.targets.get(&(file, row)).copied()
+    }
+
+    /// The loader decides the provider for each of these internal calls.
+    pub fn preemptible(&self) -> impl ExactSizeIterator<Item = Export<'a>> + '_ {
+        self.preemptible.iter().map(|&row| self.exports[row - 1])
     }
 
     /// An unversioned reference sees only a default definition. Both
@@ -67,7 +87,16 @@ impl<'a> Library<'a> {
 pub fn generated(name: &[u8]) -> bool {
     matches!(
         name,
-        b".dynstr" | b".dynsym" | b".dynamic" | b".hash" | b".gnu.hash" | b".gnu.version" | b".gnu.version_d"
+        b".dynstr"
+            | b".dynsym"
+            | b".dynamic"
+            | b".hash"
+            | b".gnu.hash"
+            | b".gnu.version"
+            | b".gnu.version_d"
+            | b".plt"
+            | b".rela.plt"
+            | b".got.plt"
     )
 }
 
@@ -157,9 +186,19 @@ pub fn check<'a>(
     location: impl Fn(usize, usize) -> Option<(usize, u64)>,
     request: Request<'_>,
 ) -> Result<Library<'a>, ReadError> {
+    check_with_binding(objects, image, location, request, Binding::Preemptible)
+}
+
+pub fn check_with_binding<'a>(
+    objects: &[Elf<'_>],
+    image: &Elf<'a>,
+    location: impl Fn(usize, usize) -> Option<(usize, u64)>,
+    request: Request<'_>,
+    binding: Binding,
+) -> Result<Library<'a>, ReadError> {
     let script = Script::parse(request.version_script)?;
-    let mut expected = definitions(objects, location, &script, request.version_symbols)?;
-    let tables = tables::read(image, request, &script)?;
+    let mut expected = definitions(objects, &location, &script, request.version_symbols)?;
+    let tables = tables::read(image, request, &script, binding)?;
     let mut exports = Vec::new();
     let mut names = BTreeSet::from([tables.soname]);
     names.extend(tables.nodes.iter().copied());
@@ -205,5 +244,40 @@ pub fn check<'a>(
     if let Some(bytes) = tables.gnu {
         hash::check_gnu(bytes, 1..exports.len() + 1, |row| exports[row - 1].symbol.name)?;
     }
-    Ok(Library { soname: tables.soname, exports })
+    let mut library =
+        Library { soname: tables.soname, exports, targets: BTreeMap::new(), preemptible: BTreeSet::new() };
+    for (file, object) in objects.iter().enumerate() {
+        for r in &object.relas {
+            if location(file, r.section).is_none() {
+                continue;
+            }
+            if !matches!(r.kind, elf::R_X86_64_PLT32 | elf::R_X86_64_PC32 | elf::R_X86_64_PC64) {
+                return Err(Unsupported("non-PC-relative shared field".into()));
+            }
+            let s = object.symbols.get(r.symbol).ok_or("missing shared relocation symbol")?;
+            let (_, base) =
+                location(file, s.section).ok_or_else(|| Unsupported("nonlocal shared relocation".into()))?;
+            if object.sections.get(s.section).is_none_or(|t| s.value > t.size) || s.name.contains(&b'@') {
+                return Err(Unsupported("special shared reference".into()));
+            }
+            let local = s.bind == elf::STB_LOCAL
+                || s.vis != elf::STV_DEFAULT
+                || binding == Binding::Symbolic
+                || binding == Binding::SymbolicFunctions && s.kind == elf::STT_FUNC;
+            let target = if !local && let Some(export) = library.lookup(s.name, None) {
+                if r.kind != elf::R_X86_64_PLT32 || s.kind != elf::STT_FUNC || export.version.is_some() {
+                    return Err(Unsupported("preemptible field outside unversioned PLT profile".into()));
+                }
+                library.preemptible.insert(export.row);
+                tables.slots.get(export.row - 1).and_then(|s| s.plt).ok_or("missing preemptible PLT entry")?
+            } else {
+                base.checked_add(s.value).ok_or("shared target overflow")?
+            };
+            library.targets.insert((file, r.symbol), target);
+        }
+    }
+    if tables.slots.iter().filter(|s| s.plt.is_some()).count() != library.preemptible.len() {
+        return Err("unexpected shared PLT entry".into());
+    }
+    Ok(library)
 }

@@ -1,9 +1,16 @@
 //! Lazy and eager x86-64 PLT/GOT. Recover the actual slot from each RIP-relative
 //! displacement and match the pushed resolver index to its JUMP_SLOT.
-use crate::{Import, long, word};
+use crate::{long, word};
 use bald_validate_elf::{Elf, ReadError, Section, dynamic};
 use object::elf;
 use std::collections::{BTreeMap, BTreeSet};
+
+/// Slot addresses for a single non-null dynamic symbol table row.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Slots {
+    pub plt: Option<u64>,
+    pub got: Option<u64>,
+}
 
 fn rip(place: u64, displacement: &[u8]) -> u64 {
     place.wrapping_add_signed(i64::from(word(displacement) as i32))
@@ -23,12 +30,9 @@ fn decode(stub: &[u8; 16], entry: u64, header: u64) -> Option<(u64, usize)> {
 /// A split layout keeps the reserved words and JUMP_SLOT rows in
 /// .got.plt, with GLOB_DAT slots in .got. GNU ld may concatenate those
 /// regions into .got when all slots are bound before RELRO protection.
-pub(super) fn check(
-    image: &Elf<'_>,
-    view: &mut dynamic::Tables<'_>,
-    imports: &mut [Import<'_>],
-    now: bool,
-) -> Result<(), ReadError> {
+pub fn check(image: &Elf<'_>, view: &mut dynamic::Tables<'_>, now: bool) -> Result<Vec<Slots>, ReadError> {
+    let count = (view.symbols.data.len() / 24).checked_sub(1).ok_or("missing dynamic symbol sentinel")?;
+    let mut slots = vec![Slots::default(); count];
     let plt = view.section(b".plt");
     let indirect = view.section(b".plt.got");
     let jumps = view.section(b".rela.plt");
@@ -71,7 +75,7 @@ pub(super) fn check(
         if plt.size != (prefix / 8 - 2) * 16 || (jumps.is_none() && indirect.is_none()) {
             return Err("wrong PLT dimensions".into());
         }
-        check_stubs(plt, header, jumps.map_or(&[][..], |s| s.data), prefix, imports)?;
+        check_stubs(plt, header, jumps.map_or(&[][..], |s| s.data), prefix, &mut slots)?;
     } else if jumps.is_some() || indirect.is_some() {
         return Err("missing .plt".into());
     }
@@ -93,8 +97,8 @@ pub(super) fn check(
                 || long(&row[16..]) != 0
                 || !(first..end).contains(&slot)
                 || !slot.is_multiple_of(8)
-                || !(1..=imports.len()).contains(&symbol)
-                || imports[symbol - 1].got.replace(slot).is_some()
+                || !(1..=slots.len()).contains(&symbol)
+                || slots[symbol - 1].got.replace(slot).is_some()
                 || globals.insert(slot, symbol).is_some()
             {
                 return Err(format!("invalid GLOB_DAT site at {slot:#x}").into());
@@ -102,7 +106,7 @@ pub(super) fn check(
             // The loader overwrites this field. Bald can prefill the
             // symbol's PLT address when a call also takes the PLT route.
             let initial = long(&got.data[(slot - got.addr) as usize..]);
-            if initial != 0 && Some(initial) != imports[symbol - 1].plt {
+            if initial != 0 && Some(initial) != slots[symbol - 1].plt {
                 return Err(format!("wrong GLOB_DAT initial value at {slot:#x}").into());
             }
         }
@@ -114,15 +118,13 @@ pub(super) fn check(
             let entry = section.addr + 8 * i as u64;
             let slot = rip(entry + 6, &stub[2..]);
             let &symbol = globals.get(&slot).ok_or("PLT GOT stub targets a non-GLOB_DAT slot")?;
-            if stub[..2] != [0xff, 0x25]
-                || stub[6..] != [0x66, 0x90]
-                || imports[symbol - 1].plt.replace(entry).is_some()
+            if stub[..2] != [0xff, 0x25] || stub[6..] != [0x66, 0x90] || slots[symbol - 1].plt.replace(entry).is_some()
             {
                 return Err("invalid or duplicate PLT GOT stub".into());
             }
         }
     }
-    Ok(())
+    Ok(slots)
 }
 
 fn check_stubs(
@@ -130,7 +132,7 @@ fn check_stubs(
     got: Section<'_>,
     reloc: &[u8],
     prefix: u64,
-    imports: &mut [Import<'_>],
+    slots: &mut [Slots],
 ) -> Result<(), ReadError> {
     let first = &plt.data[..16];
     if first[..2] != [0xff, 0x35]
@@ -141,18 +143,18 @@ fn check_stubs(
     {
         return Err("wrong PLT resolver entry".into());
     }
-    let mut slots = BTreeMap::new();
+    let mut jumps = BTreeMap::new();
     let mut symbols = BTreeSet::new();
     for (index, row) in reloc.as_chunks::<24>().0.iter().enumerate() {
         let address = long(row);
         let symbol = word(&row[12..]) as usize;
         if word(&row[8..]) != elf::R_X86_64_JUMP_SLOT
             || long(&row[16..]) != 0
-            || !(1..=imports.len()).contains(&symbol)
+            || !(1..=slots.len()).contains(&symbol)
             || !symbols.insert(symbol)
             || !(got.addr + 24..got.addr + prefix).contains(&address)
             || !address.is_multiple_of(8)
-            || slots.insert(address, (index, symbol)).is_some()
+            || jumps.insert(address, (index, symbol)).is_some()
         {
             return Err(format!("invalid JUMP_SLOT record {index}").into());
         }
@@ -160,11 +162,11 @@ fn check_stubs(
     for (i, stub) in plt.data.as_chunks::<16>().0.iter().enumerate().skip(1) {
         let entry = plt.addr + 16 * i as u64;
         let (slot, pushed) = decode(stub, entry, plt.addr).ok_or("invalid PLT stub")?;
-        let (index, symbol) = slots.remove(&slot).ok_or("PLT jump has no unique JUMP_SLOT")?;
+        let (index, symbol) = jumps.remove(&slot).ok_or("PLT jump has no unique JUMP_SLOT")?;
         if pushed != index || long(&got.data[(slot - got.addr) as usize..]) != entry + 6 {
             return Err(format!("wrong lazy PLT dispatch at {entry:#x}").into());
         }
-        imports[symbol - 1].plt = Some(entry);
+        slots[symbol - 1].plt = Some(entry);
     }
     Ok(())
 }

@@ -580,6 +580,17 @@ pub fn validate_library<'a>(
     image: &'a [u8],
     request: bald_validate_dynsym::Request<'_>,
 ) -> Result<(Coverage, bald_validate_dynsym::Library<'a>), Error> {
+    validate_library_with_binding(options, inputs, image, request, bald_validate_dynsym::Binding::Preemptible)
+}
+
+/// Check internal calls under the binding policy selected by the library link.
+pub fn validate_library_with_binding<'a>(
+    options: &Options,
+    inputs: &[&[u8]],
+    image: &'a [u8],
+    request: bald_validate_dynsym::Request<'_>,
+    binding: bald_validate_dynsym::Binding,
+) -> Result<(Coverage, bald_validate_dynsym::Library<'a>), Error> {
     if options.gc_sections
         || options.emit_relocs
         || options.reserved
@@ -597,16 +608,14 @@ pub fn validate_library<'a>(
         .map(|b| parse(b).map_err(|e| Error::Unsupported(e.to_string())))
         .collect::<Result<Vec<_>, _>>()?;
     let (layout, mut coverage) = inventory(&objects, options, &gc::Discarded::new(), 0)?;
-    if coverage.fields != 0
-        || objects.iter().flat_map(|o| &o.sections).any(|s| {
-            debug::is_debug(s)
-                || s.kind == 17
-                || s.flags & 0x280 != 0
-                || bald_validate_startup::is_array(s)
-                || bald_validate_merge::is_merge(s)
-        })
-    {
-        return Err(Error::Unsupported("library requires plain, relocation-free contributions".into()));
+    if objects.iter().flat_map(|o| &o.sections).any(|s| {
+        debug::is_debug(s)
+            || s.kind == 17
+            || s.flags & 0x280 != 0
+            || bald_validate_startup::is_array(s)
+            || bald_validate_merge::is_merge(s)
+    }) {
+        return Err(Error::Unsupported("library requires plain contributions".into()));
     }
     let out = bald_validate_elf::parse_pie(image).map_err(output_error)?;
     mapping::check_shared(&out).map_err(output_error)?;
@@ -618,7 +627,25 @@ pub fn validate_library<'a>(
     }
     let locations = layout.locate(&objects, &out, false, None, bald_validate_dynsym::generated)?;
     let address = |file, section| locations.get(&(file, section)).map(|l| l.address);
+    let exports = bald_validate_dynsym::check_with_binding(
+        &objects,
+        &out,
+        |file, section| locations.get(&(file, section)).map(|p| (p.output, p.address)),
+        request,
+        binding,
+    )
+    .map_err(output_error)?;
+    let mut relas = BTreeMap::<_, Vec<_>>::new();
+    for (file, object) in objects.iter().enumerate() {
+        for &r in &object.relas {
+            if object.sections[r.section].name != b".eh_frame" {
+                relas.entry((file, r.section)).or_default().push(r);
+            }
+        }
+    }
+    let mut fields = 0;
     let mut checked = 0;
+    let mut got = bald_validate_got::Table::default();
     for (&(file, idx), loc) in &locations {
         let s = objects[file].sections[idx];
         if s.size == 0 {
@@ -626,24 +653,28 @@ pub fn validate_library<'a>(
         }
         let dest = out.sections[loc.output];
         let offset = (loc.address - dest.addr) as usize;
-        if s.kind != 8 && dest.data.get(offset..).and_then(|b| b.get(..s.data.len())) != Some(s.data) {
-            return Err(Error::Contradiction(format!("library input {file}, section {idx}: changed contribution")));
+        if s.kind != 8 {
+            let data = dest
+                .data
+                .get(offset..)
+                .and_then(|b| b.get(..s.data.len()))
+                .ok_or_else(|| Error::Contradiction("truncated library contribution".into()))?;
+            let mut rows = relas.remove(&(file, idx)).unwrap_or_default();
+            rows.sort_by_key(|r| r.offset);
+            fields += fields::check::<Error>(s.data, data, loc.address, &rows, &mut got, |r| {
+                exports.target(file, r.symbol).ok_or_else(|| Error::Unsupported("unknown shared target".into()))
+            })
+            .map_err(|e| e.context(&format!("library input {file}, section {idx}: changed contribution")))?;
         }
         checked += 1;
     }
-    if coverage.sections != checked {
-        return Err(Error::Contradiction("missing library contribution".into()));
+    if coverage.sections != checked || fields != coverage.fields || !relas.is_empty() {
+        return Err(Error::Contradiction("missing library contribution or field".into()));
     }
     coverage.frames = bald_validate_frames::check(&objects, &out, address, false).map_err(|e| match e {
         bald_validate_frames::Error::Unsupported(s) => Error::Unsupported(s),
         bald_validate_frames::Error::Contradiction(s) => Error::Contradiction(s),
     })?;
-    let exports = bald_validate_dynsym::check(
-        &objects,
-        &out,
-        |file, section| locations.get(&(file, section)).map(|p| (p.output, p.address)),
-        request,
-    )
-    .map_err(output_error)?;
+    coverage.dynamic_fields = exports.preemptible().len();
     Ok((coverage, exports))
 }

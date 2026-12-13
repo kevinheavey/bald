@@ -1,7 +1,7 @@
 //! Reconcile the loader's dynamic array with the section and table views.
 //! A one-auxiliary-entry version definition describes one parentless node.
 use crate::script::Script;
-use crate::{HashStyle, Request, generated, half, hash, word};
+use crate::{Binding, HashStyle, Request, dispatch, generated, half, hash, word};
 use bald_validate_elf::ReadError::Unsupported;
 use bald_validate_elf::{Elf, ReadError, Section, dynamic};
 use object::elf;
@@ -14,6 +14,7 @@ pub(super) struct Tables<'a> {
     pub soname: &'a [u8],
     pub versions: Option<&'a [u8]>,
     pub nodes: Vec<&'a [u8]>,
+    pub slots: Vec<dispatch::Slots>,
 }
 
 pub(super) fn string(data: &[u8], offset: u32) -> Result<&[u8], ReadError> {
@@ -51,7 +52,12 @@ fn verify_nodes<'a>(tables: &mut Tables<'a>, expected: &[&[u8]], definitions: Se
     Ok(())
 }
 
-pub(super) fn read<'a>(image: &Elf<'a>, request: Request<'_>, script: &Script<'_>) -> Result<Tables<'a>, ReadError> {
+pub(super) fn read<'a>(
+    image: &Elf<'a>,
+    request: Request<'_>,
+    script: &Script<'_>,
+    binding: Binding,
+) -> Result<Tables<'a>, ReadError> {
     if image.entry != 0 {
         return Err(Unsupported("shared library with entry point".into()));
     }
@@ -66,6 +72,7 @@ pub(super) fn read<'a>(image: &Elf<'a>, request: Request<'_>, script: &Script<'_
         strings: view.strings.data,
         soname,
         nodes: Vec::new(),
+        slots: Vec::new(),
         versions: None,
         sysv: view.sysv.map(|s| s.data),
         gnu: view.gnu.map(|s| s.data),
@@ -92,6 +99,20 @@ pub(super) fn read<'a>(image: &Elf<'a>, request: Request<'_>, script: &Script<'_
         verify_nodes(&mut tables, &script.nodes, definitions)?;
     } else if view.section(b".gnu.version").is_some() || view.section(b".gnu.version_d").is_some() {
         return Err("unexpected symbol version tables".into());
+    }
+    if binding == Binding::Symbolic {
+        view.tags.require(elf::DT_FLAGS, u64::from(elf::DF_SYMBOLIC))?;
+        if view.tags.take(elf::DT_SYMBOLIC).is_some_and(|value| value != 0) {
+            return Err("wrong DT_SYMBOLIC value".into());
+        }
+    } else if view.tags.take(elf::DT_SYMBOLIC).is_some() || view.tags.take(elf::DT_FLAGS).is_some() {
+        return Err("unexpected shared object binding flags".into());
+    }
+    if view.section(b".plt").is_some() || view.section(b".got.plt").is_some() || view.section(b".rela.plt").is_some() {
+        if view.section(b".rela.plt").is_none() {
+            return Err("unused shared object PLT".into());
+        }
+        tables.slots = dispatch::check(image, &mut view, false)?;
     }
     view.tags.finish()?;
     Ok(tables)

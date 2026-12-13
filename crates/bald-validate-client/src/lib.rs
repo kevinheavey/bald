@@ -3,11 +3,10 @@
 //! IFUNC or runtime plug-ins.
 #![forbid(unsafe_code)]
 
-mod dispatch;
 mod providers;
 mod versions;
 
-use bald_validate_dynsym::{HashStyle, Library, hash};
+use bald_validate_dynsym::{HashStyle, Library, dispatch, hash};
 use bald_validate_elf::{Elf, ReadError, dynamic};
 use object::elf;
 use std::collections::{BTreeMap, BTreeSet};
@@ -47,12 +46,22 @@ pub struct Import<'a> {
     pub got: Option<u64>,
 }
 
+/// A provider's own exported function may be interposed by an earlier
+/// definition in this executable's frozen search scope. Both identities
+/// use the dependency index in Request and the dynamic symbol table row.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ProviderCall {
+    pub reference: (usize, usize),
+    pub definition: (usize, usize),
+}
+
 #[derive(Debug)]
 pub struct Client<'a> {
     needed: Vec<usize>,
     imports: Vec<Import<'a>>,
     references: BTreeMap<(usize, usize), usize>,
     dynamic_fields: usize,
+    provider_calls: Vec<ProviderCall>,
 }
 
 impl<'a> Client<'a> {
@@ -64,6 +73,10 @@ impl<'a> Client<'a> {
     /// address can share a GLOB_DAT relocation.
     pub fn dynamic_fields(&self) -> usize {
         self.dynamic_fields
+    }
+
+    pub fn provider_calls(&self) -> &[ProviderCall] {
+        &self.provider_calls
     }
 
     pub fn imports(&self) -> &[Import<'a>] {
@@ -110,10 +123,6 @@ fn half(bytes: &[u8]) -> u16 {
 
 fn word(bytes: &[u8]) -> u32 {
     u32::from_le_bytes(bytes[..4].try_into().unwrap())
-}
-
-fn long(bytes: &[u8]) -> u64 {
-    u64::from_le_bytes(bytes[..8].try_into().unwrap())
 }
 
 fn string(data: &[u8], offset: u64) -> Result<&[u8], ReadError> {
@@ -240,7 +249,9 @@ pub fn check<'a>(
     let mut uses = Vec::new();
     let dynamic_fields =
         [b".rela.plt", b".rela.dyn"].iter().filter_map(|&name| view.section(name)).map(|s| s.data.len() / 24).sum();
-    let mut client = Client { needed, imports: Vec::new(), references: BTreeMap::new(), dynamic_fields };
+    let provider_calls = providers::calls(&needed, request.libraries)?;
+    let mut client =
+        Client { needed, imports: Vec::new(), references: BTreeMap::new(), dynamic_fields, provider_calls };
     for (row, record) in view.symbols.data.as_chunks::<24>().0.iter().enumerate().skip(1) {
         let name = string(view.strings.data, u64::from(word(record)))?;
         let (index, version) = versions.lookup(row)?;
@@ -277,7 +288,11 @@ pub fn check<'a>(
     if view.strings.data.split(|&b| b == 0).any(|s| !s.is_empty() && !names.contains(s)) {
         return Err("unexplained client dynamic string".into());
     }
-    dispatch::check(image, &mut view, &mut client.imports, request.now)?;
+    let slots = dispatch::check(image, &mut view, request.now)?;
+    for (import, slot) in client.imports.iter_mut().zip(slots) {
+        import.plt = slot.plt;
+        import.got = slot.got;
+    }
     hashes(&view, request.hashes, &client.imports)?;
     for (import, expected) in client.imports.iter().zip(uses) {
         if (import.plt.is_some(), import.got.is_some()) != expected {
