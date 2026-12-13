@@ -1136,3 +1136,37 @@ fn ordered_zero_copies_need_separate_aligned_witnesses() {
     objects[1].sections[1].align = 8;
     assert!(mixed(&objects, &bytes).is_err());
 }
+
+#[test]
+fn a_zero_before_trailing_fill_can_serve_two_weaker_alignments() {
+    // Group 15 has room for an eight-byte zero and four bytes of fill
+    // before the 16-aligned neighbour. The third request needs a new copy.
+    let mut objects = [
+        input(b"006\0"),
+        fixed(&[0; 8], 8),
+        fixed(b"0000000000000025", 16),
+        fixed(&[0; 8], 8),
+        fixed(&[0; 8], 8),
+        input(b"031\0"),
+        fixed(b"0000000000000045", 16),
+    ];
+    objects[1].sections[1].align = 1;
+    objects[3].sections[1].align = 4;
+    for i in [1, 3, 4] {
+        objects[i].relas.push(reference(0));
+    }
+    let mut bytes = [0; 64];
+    bytes[..4].copy_from_slice(b"006\0");
+    bytes[16..32].copy_from_slice(b"0000000000000025");
+    bytes[40..44].copy_from_slice(b"031\0");
+    bytes[48..].copy_from_slice(b"0000000000000045");
+    let pool = mixed(&objects, &bytes).unwrap();
+    for (file, offset) in [(1, 4), (3, 4), (4, 32)] {
+        assert_eq!(pool.resolve(file, &reference(0)), Some(BASE + offset));
+    }
+    for i in 0..bytes.len() {
+        let mut bad = bytes;
+        bad[i] ^= 0x80;
+        assert!(mixed(&objects, &bad).is_err(), "{i}");
+    }
+}
