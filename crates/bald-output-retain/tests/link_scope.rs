@@ -14,7 +14,6 @@ fn a_restore_is_remembered_only_by_the_link_that_made_it() {
     let finalized = bald_input_cache_state::finish_recording(handles.commit(), Vec::new()).unwrap();
     bald_test_support_par::par(|par| {
         bald_input_cache_store::persist_best_effort(par, finalized, true);
-        bald_input_cache_store::finalize_output_best_effort(par, handles.commit());
     });
     // Persisting settles the output timestamp. Retain the settled file.
     bald_test_support_par::par(|par| bald_output_retain::retain(par, &output, &cache));

@@ -16,6 +16,14 @@ struct TrackedOutput {
     key: PathBuf,
     identity: bald_output_stage::FileIdentity,
     location: Location,
+    rollback: Rollback,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Rollback {
+    Remove,
+    PendingReport,
+    KeepReport,
 }
 
 /// Where a tracked output's bytes are. Rollback removes the file at the
@@ -59,9 +67,6 @@ struct TransactionState {
     /// Written outputs' views, still mapped: dropped before a rollback
     /// removes their files, left for process exit to unmap at commit.
     mappings: Vec<Box<dyn Send>>,
-    /// Keys of reports a failed link still leaves behind (see
-    /// `create_failure_report`).
-    kept_on_failure: Vec<PathBuf>,
 }
 
 type Effect = Box<dyn FnOnce() + Send>;
@@ -189,7 +194,8 @@ impl OutputTransaction {
                 }
                 return Ok(());
             }
-            state.touched.push(TrackedOutput { path: path.to_owned(), key, identity, location });
+            let path = path.to_owned();
+            state.touched.push(TrackedOutput { path, key, identity, location, rollback: Rollback::Remove });
             Ok(())
         })
     }
@@ -223,13 +229,31 @@ impl OutputTransaction {
                     .map(|output| output.path.clone())
                     .collect()
             });
+            // Even when a sibling fails first, revoke any report whose
+            // destination now conflicts with an input discovered later.
+            let mut rejected = None;
             for path in &checked {
-                check(par, path, true)?;
+                if let Err(error) = check(par, path, true) {
+                    self.state.with(|state| {
+                        if let Some(output) = state.touched.iter_mut().find(|o| o.path == *path)
+                            && output.rollback == Rollback::KeepReport
+                        {
+                            output.rollback = Rollback::PendingReport;
+                        }
+                    });
+                    rejected.get_or_insert(error);
+                }
+            }
+            if let Some(error) = rejected {
+                return Err(error);
             }
         }
         let after_publish = self.state.with(|state| {
             let TransactionState { touched, displaced, after_publish, .. } = state;
             for output in touched.iter_mut() {
+                if output.rollback == Rollback::PendingReport {
+                    bail!("unfinished report {}", output.path.display());
+                }
                 let Some(working) = output.location.publish() else {
                     continue;
                 };
@@ -300,8 +324,7 @@ impl OutputTransaction {
     }
 
     fn roll_back(&mut self) -> Result<()> {
-        let TransactionState { touched, mut displaced, published, mappings, kept_on_failure, .. } =
-            std::mem::take(self.state.get_mut());
+        let TransactionState { touched, mut displaced, published, mappings, .. } = std::mem::take(self.state.get_mut());
         // Unmapped first: a mapped file cannot be removed.
         drop(mappings);
         // Withdraw records of the abandoned generation before its files go.
@@ -312,7 +335,7 @@ impl OutputTransaction {
         let mut failures = Vec::new();
         let mut superseded = Vec::new();
         for output in touched.into_iter().rev() {
-            if kept_on_failure.contains(&output.key) {
+            if output.rollback == Rollback::KeepReport {
                 // A report that explains the failure is published, and the
                 // file it replaced is not put back.
                 if let Location::Staged { working } = &output.location {
@@ -562,15 +585,30 @@ pub fn create_artifact(par: &Par, path: &Path, transaction: &OutputTransaction) 
     open_in_place(path, transaction, OutputMode::Regular, false).map(|(file, _)| file)
 }
 
-/// `create_artifact` for a report that helps explain a failed link
-/// (`--why-extract`): a rollback publishes it instead of removing it.
-pub fn create_failure_report(par: &Par, path: &Path, transaction: &OutputTransaction) -> Result<std::fs::File> {
-    let file = create_artifact(par, path, transaction)?;
-    if path.as_os_str() != "-" && !bald_special_output::is_special(path) {
-        let key = transaction.path_key(path)?;
-        transaction.state.with(|state| state.kept_on_failure.push(key));
+/// Keep a failure report only after rendering, flushing and checking its
+/// destination. A failed link may roll back without ever calling `publish`.
+pub fn write_failure_report(
+    par: &Par,
+    path: &Path,
+    transaction: &OutputTransaction,
+    render: impl FnOnce(&mut std::io::BufWriter<std::fs::File>) -> Result<()>,
+) -> Result<()> {
+    let mut writer = std::io::BufWriter::new(create_artifact(par, path, transaction)?);
+    let mark = |policy| {
+        transaction.state.with(|state| {
+            let output = state.touched.iter_mut().find(|o| o.path == path)?;
+            output.rollback = policy;
+            Some(())
+        })
+    };
+    let tracked = mark(Rollback::PendingReport);
+    render(&mut writer)?;
+    writer.flush()?;
+    if tracked.is_some() {
+        transaction.check_artifact(par, path)?;
+        mark(Rollback::KeepReport);
     }
-    Ok(file)
+    Ok(())
 }
 
 /// Write a fully assembled side artifact while preserving any predecessor

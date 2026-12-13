@@ -14196,7 +14196,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-io"
-version = "4.0.1"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-error",

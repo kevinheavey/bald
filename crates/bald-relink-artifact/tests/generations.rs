@@ -2,7 +2,7 @@
 //! (and map) change. Output equality alone cannot certify the retained map.
 use bald_env::CacheMode;
 use bald_input_cache_state::{CacheHandles, CacheRead, finish_recording, note_input, open_for_output};
-use bald_input_cache_store::{finalize_output_best_effort, persist_best_effort};
+use bald_input_cache_store::persist_best_effort;
 use bald_input_name::NoteTime;
 use bald_input_storage::LinkStorage;
 use std::path::Path;
@@ -22,7 +22,6 @@ fn record(root: &Path, data: &'static [u8]) -> u64 {
         bald_test_support_par::par(|par| {
             persist_best_effort(par, finish_recording(handles.commit(), Vec::new()).unwrap(), true)
         });
-        bald_test_support_par::par(|par| finalize_output_best_effort(par, handles.commit()));
         manifest
     })
 }

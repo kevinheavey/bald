@@ -292,6 +292,17 @@ fn lld_70126_why_extract_is_written_when_the_link_fails() {
     assert!(!out.status.success(), "the duplicate `dup` must fail the link");
     let why = std::fs::read_to_string(t.path("why.txt")).unwrap_or_default();
     assert!(why.contains("libw.a(w2.o)") && why.contains("foo"), "why-extract file: {why:?}\n{}", stderr(&out));
+
+    // A failed link may publish the explanation above, but it must never
+    // replace an input with that explanation, even through an alias.
+    let archive = std::fs::read(t.path("libw.a")).unwrap();
+    std::fs::hard_link(t.path("libw.a"), t.path("alias.a")).unwrap();
+    for path in ["libw.a", "alias.a"] {
+        let out = lld(&t).args(["w1.o", "libw.a", &format!("--why-extract={path}"), "-o", "a.out"]).output().unwrap();
+        assert!(!out.status.success());
+        assert_eq!(std::fs::read(t.path(path)).unwrap(), archive);
+        assert!(stderr(&out).contains("would replace input"), "{}", stderr(&out));
+    }
 }
 
 /// LLD #73693: a COMMON symbol in an object, with a real definition in a

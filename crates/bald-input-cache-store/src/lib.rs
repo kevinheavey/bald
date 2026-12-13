@@ -6,7 +6,7 @@ use bald_input_cache_format::{
 use bald_input_cache_io::output_digest::{confirm, seal, take};
 use bald_input_cache_io::time_now;
 use bald_input_cache_io::{
-    mtime_moves_at_writeback, mtime_moves_at_writeback_at, open_loaded_cache, touch_modified, write_at,
+    mtime_moves_at_writeback, mtime_moves_at_writeback_at, open_loaded_cache, touch_modified, write_all_at,
 };
 use bald_input_cache_merge_scan::MergeScanEncodePlan;
 use bald_input_cache_notes::{CacheNoteRecord, cache_notes_encoded_len, encode_cache_notes};
@@ -23,6 +23,7 @@ use bald_input_types::{CacheRecordId, GsymMeta, SectionNameLength};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 mod parallel;
+mod refresh;
 use bald_input_cache_types::layout::{CacheLayout, cache_range_mut};
 use parallel::parallel_map;
 
@@ -50,6 +51,10 @@ pub fn settle_output_before_release(par: &bald_par::Par, cache: CacheCommit<'_>,
     {
         let identity = sealed(par, cache, out, stat.cache_identity());
         record_settled_output(cache, identity);
+    } else if releasing && let Some(digests) = output_digests(cache.read()) {
+        // There is no identity for teardown to confirm. Once the build is
+        // released, retrying could instead certify a replacement output.
+        digests.release(None);
     }
 }
 
@@ -116,6 +121,9 @@ pub fn settle_output_best_effort(cache: CacheCommit<'_>) {
 /// rather than settle (and so move) the output again.
 pub fn output_identity(par: &bald_par::Par, cache: CacheCommit<'_>, out: &Path) -> Option<CacheOutputIdentity> {
     settled_output(cache.read()).or_else(|| {
+        if matches!(output_digests(cache.read()).and_then(|d| d.released()), Some(None)) {
+            return None;
+        }
         settle_output_best_effort(cache);
         let identity = bald_output_stat::stat_output(out)
             .filter(|stat| stat.metadata.is_file())
@@ -123,27 +131,6 @@ pub fn output_identity(par: &bald_par::Par, cache: CacheCommit<'_>, out: &Path) 
         record_settled_output(cache, identity);
         Some(identity)
     })
-}
-
-/// Record the freshly written output's identity in the cache header. Runs
-/// in the teardown child after every successful full link; when persistence
-/// is about to rewrite the whole cache this is redundant but harmless.
-pub fn finalize_output_best_effort(par: &bald_par::Par, cache: CacheCommit<'_>) {
-    if fast_relink_committed(cache.read()) {
-        return;
-    }
-    let (Some(cache_path), Some(out)) = (cache.cache_path(), cache.output_path()) else {
-        return;
-    };
-    // A cache this link renamed into place already holds the identity; don't
-    // settle (touch) the output again for nothing then.
-    let Some(file) = cache.read().loaded().and_then(|loaded| open_loaded_cache(cache_path, loaded.file)) else {
-        return;
-    };
-    if let Some(identity) = output_identity(par, cache, out) {
-        let patch = CacheHeader::output_identity_patch(identity);
-        let _ = write_at(&file, patch.bytes(), patch.offset() as u64);
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -316,8 +303,8 @@ pub fn persist_best_effort(par: &bald_par::Par, cache: FinalizedCache<'_>, foreg
     }
 }
 
-/// Clear both reuse keys before finalization can associate an old cache with
-/// an output whose refresh failed. Input-identity-keyed tables remain usable.
+/// Withdraw both reuse keys after a failed link or refresh. The output
+/// identity is never updated on that path, even if withdrawal itself fails.
 pub fn disown_output_best_effort(cache: CacheCommit<'_>) {
     let _ = disown_output(cache);
 }
@@ -331,7 +318,7 @@ pub fn disown_output(cache: CacheCommit<'_>) -> std::io::Result<()> {
         .ok_or_else(|| std::io::Error::other("loaded cache changed before invalidation"))?;
     // Eagerly attempt both writes, rename first, even if either fails.
     [CacheHeader::withdraw_rename_patch(), CacheHeader::withdraw_strict_patch()]
-        .map(|patch| write_at(&file, patch.bytes(), patch.offset() as u64).map(|_| ()))
+        .map(|patch| write_all_at(&file, patch.bytes(), patch.offset() as u64))
         .into_iter()
         .collect()
 }
@@ -399,19 +386,11 @@ fn try_persist(
         });
     if !needs_rewrite {
         if let Some(loaded) = stored {
-            let file = open_loaded_cache(path, loaded.file)
-                .ok_or_else(|| std::io::Error::other("cache changed before generation publication"))?;
-            if loaded.code_root != pending.code_root.bytes() {
-                let invalid = CacheHeader::output_identity_patch(loaded.output().disowned());
-                write_at(&file, invalid.bytes(), invalid.offset() as u64)?;
-                let patch = CacheHeader::code_root_patch(pending.code_root);
-                write_at(&file, patch.bytes(), patch.offset() as u64)?;
+            let refreshed = refresh::Refreshed::update(path, loaded, pending.code_root, pending.generation)?;
+            if let Some(identity) = out_stat {
+                refreshed.stamp(identity)?;
             }
-            let patch = CacheHeader::generation_patch(pending.generation);
-            write_at(&file, patch.bytes(), patch.offset() as u64)?;
         }
-        // Nothing structural changed; output finalization (called by teardown
-        // right after) re-stamps the output identity in place.
         return Ok(());
     }
     let PendingCacheData {

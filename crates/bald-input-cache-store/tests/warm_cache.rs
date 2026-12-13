@@ -4,9 +4,7 @@
 use bald_env::CacheMode;
 use bald_input_cache_format::Key;
 use bald_input_cache_state::{CacheHandles, args_identity, finish_recording, note_input, open_for_output, veto_null};
-use bald_input_cache_store::{
-    ParsedFileRecord, disown_output_best_effort, finalize_output_best_effort, persist_best_effort, record,
-};
+use bald_input_cache_store::{ParsedFileRecord, disown_output_best_effort, persist_best_effort, record};
 use bald_input_name::NoteTime;
 use bald_input_storage::LinkStorage;
 use std::path::PathBuf;
@@ -67,7 +65,6 @@ impl Links {
             }
             let finalized = finish_recording(handles.commit(), Vec::new()).unwrap();
             bald_test_support_par::par(|par| persist_best_effort(par, finalized, true));
-            bald_test_support_par::par(|par| finalize_output_best_effort(par, handles.commit()));
         });
     }
 
@@ -111,9 +108,8 @@ fn a_cache_never_vouches_for_inputs_a_full_link_read_differently() {
     assert_eq!(links.stored(), (links.argument_hash(), 40));
 }
 
-/// A link whose recording cannot be finished stores no rewrite either: the
-/// old cache must not take its output, which the finalization after it
-/// would stamp in. The callers disown it, as a failed rewrite is disowned.
+/// A link whose recording cannot be finished stores no rewrite either.
+/// Its callers withdraw the old cache's reuse keys.
 #[test]
 fn a_cache_never_vouches_for_an_output_whose_recording_failed() {
     let links = Links::new("cache-unfinished");
@@ -126,9 +122,91 @@ fn a_cache_never_vouches_for_an_output_whose_recording_failed() {
         drop(finish_recording(handles.commit(), Vec::new()).unwrap());
         assert!(finish_recording(handles.commit(), Vec::new()).is_err());
         disown_output_best_effort(handles.commit());
-        bald_test_support_par::par(|par| finalize_output_best_effort(par, handles.commit()));
     });
     assert_eq!(links.stored().0, 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_failed_refresh_cannot_stamp_new_output_even_when_withdrawal_also_fails() {
+    let links = Links::new("refresh-abandoned");
+    let input = links.0.join("source.o");
+    let output = links.0.join("out");
+    std::fs::write(&input, b"source").unwrap();
+    let time = bald_input_generation_note::path_note(&input, &std::fs::metadata(&input).unwrap());
+    let full = |interrupt: bool| {
+        links.link(|handles| {
+            note_input::<false>(handles.recorder(), input.to_str().unwrap(), b"source", time);
+            let finalized = finish_recording(handles.commit(), Vec::new()).unwrap();
+            let path = handles.commit().cache_path().unwrap();
+            let saved = path.with_extension("saved");
+            if interrupt {
+                // Both the in-place refresh and the attempt to withdraw the
+                // keys find a different file. The original reappears later.
+                std::fs::rename(path, &saved).unwrap();
+                std::fs::write(path, b"other writer").unwrap();
+                assert!(bald_input_cache_store::disown_output(handles.commit()).is_err());
+            }
+            bald_test_support_par::par(|par| persist_best_effort(par, finalized, true));
+            if interrupt {
+                assert_eq!(std::fs::read(path).unwrap(), b"other writer");
+                std::fs::rename(saved, path).unwrap();
+            }
+        });
+    };
+    let snapshot = || {
+        links.link(|handles| {
+            let read = handles.commit().read();
+            let loaded = read.loaded().unwrap();
+            let null = bald_test_support_par::par(|par| {
+                matches!(
+                    bald_fast_relink_cache::foreign_relink(par, read, &Vec::new, None),
+                    bald_fast_relink_plan::ForeignVerdict::Null(_)
+                )
+            });
+            (loaded.file.inode, loaded.output(), null)
+        })
+    };
+    full(false);
+    let (inode, first, reusable) = snapshot();
+    assert!(reusable);
+    std::fs::write(&output, b"different output").unwrap();
+    full(true);
+    assert_eq!(snapshot(), (inode, first, false));
+    // The next successful in-place refresh stamps the same cache once.
+    full(false);
+    let (updated, second, reusable) = snapshot();
+    assert_eq!(updated, inode);
+    assert_ne!(first, second);
+    assert!(reusable);
+}
+
+#[test]
+fn missing_identity_permits_a_foreground_retry_only() {
+    for releasing in [true, false] {
+        let links = Links::new(&format!("release-unsettled-{releasing}"));
+        let output = links.0.join("out");
+        links.link(|handles| {
+            // A directory cannot supply a regular output's identity. After
+            // release the build can replace the entry before teardown.
+            std::fs::remove_file(&output).unwrap();
+            std::fs::create_dir(&output).unwrap();
+            let cache = handles.commit();
+            bald_test_support_par::par(|par| {
+                bald_input_cache_store::settle_output_before_release(par, cache, releasing);
+                std::fs::remove_dir(&output).unwrap();
+                std::fs::write(&output, b"rewritten").unwrap();
+                let before = std::fs::metadata(&output).unwrap().modified().unwrap();
+                let result = bald_input_cache_store::output_identity(par, cache, &output);
+                if releasing {
+                    assert!(result.is_none());
+                    assert_eq!(std::fs::metadata(&output).unwrap().modified().unwrap(), before);
+                } else {
+                    assert_eq!(result.unwrap().identity().size, 9);
+                }
+            });
+        });
+    }
 }
 
 /// An omitted digest is valid for old large inputs, but never for a fresh
@@ -143,7 +221,6 @@ fn racy_large_inputs_always_record_a_content_digest() {
             note_input::<RACY>(handles.recorder(), "large.o", data, NoteTime { mtime_ns: 10, stamp: 1 });
             let finalized = finish_recording(handles.commit(), Vec::new()).unwrap();
             bald_test_support_par::par(|par| persist_best_effort(par, finalized, true));
-            bald_test_support_par::par(|par| finalize_output_best_effort(par, handles.commit()));
         });
         links.link(|handles| {
             let loaded = handles.recorder().read().loaded().unwrap();
@@ -179,7 +256,6 @@ fn teardown_hashes_the_rooted_source_instead_of_its_host_shadow() {
     note_input::<false>(handles.recorder(), logical.to_str().unwrap(), contents, time);
     let finalized = finish_recording(handles.commit(), Vec::new()).unwrap();
     bald_test_support_par::par(|par| persist_best_effort(par, finalized, true));
-    bald_test_support_par::par(|par| finalize_output_best_effort(par, handles.commit()));
     links.link(|handles| {
         let loaded = handles.recorder().read().loaded().unwrap();
         let notes = loaded.decode_notes().unwrap();
@@ -293,7 +369,6 @@ fn immutable_reads_keep_original_hashes_and_mutable_reads_reject_later_generatio
                 file.set_modified(metadata.modified().unwrap() + std::time::Duration::from_secs(1)).unwrap();
                 let finalized = finish_recording(handles.commit(), Vec::new()).unwrap();
                 bald_test_support_par::par(|par| persist_best_effort(par, finalized, true));
-                bald_test_support_par::par(|par| finalize_output_best_effort(par, handles.commit()));
             }
             links.link(|handles| {
                 let loaded = handles.recorder().read().loaded().unwrap();
@@ -383,7 +458,6 @@ fn private_reads_do_not_inherit_a_digest_from_before_the_read() {
         record(handles.recorder(), &parsed(3 + generation as u32, false)).unwrap();
         let finalized = finish_recording(handles.commit(), Vec::new()).unwrap();
         bald_test_support_par::par(|par| persist_best_effort(par, finalized, false));
-        bald_test_support_par::par(|par| finalize_output_best_effort(par, handles.commit()));
     }
     links.link(|handles| {
         let loaded = handles.recorder().read().loaded().unwrap();
