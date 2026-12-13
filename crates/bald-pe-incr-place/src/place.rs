@@ -98,6 +98,13 @@ pub struct Layout {
     pub comdats: (u64, u64),
 }
 
+impl Layout {
+    /// Ordinary placements populate `outs`. Unwind records go directly to the exception table.
+    pub fn is_placed(&self, section: usize) -> bool {
+        self.outs.get(section).is_some_and(Option::is_some) || self.pdata.binary_search(&section).is_ok()
+    }
+}
+
 /// The output section that receives `.pdata`, including an explicit merge.
 pub fn pdata_output(state: &State) -> Option<u32> {
     bald_pe_incr_model::output_named(&state.outputs, &state.merges, b".pdata")

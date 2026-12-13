@@ -111,7 +111,7 @@ pub(crate) fn values(
         // a layout places in the exception table rather than in `outs`.
         let pe32 = state.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386;
         for (si, _) in object.sections.iter().enumerate() {
-            if layout.outs.get(si).copied().flatten().is_some() || layout.pdata.contains(&si) {
+            if layout.is_placed(si) {
                 for reloc in object.relocs(si) {
                     // An x86 REL32 is a direct call or jump, as the full
                     // link (`bald-pe-security`) and lld-link skip it.

@@ -512,7 +512,7 @@ fn rewrite(
                 continue;
             }
             let si = s.section_number as usize - 1;
-            if !layout.placed.iter().any(|p| p.section == si) && !layout.pdata.contains(&si) {
+            if !layout.is_placed(si) {
                 continue;
             }
             if class == IMAGE_SYM_CLASS_EXTERNAL && listed.contains(name) {
