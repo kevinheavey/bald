@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 from typing import TextIO
 
@@ -110,10 +111,34 @@ def report(profile: Path, messages: Path, output: TextIO) -> None:
         print("exclude=true", file=output)
 
 
+def pack(profile: Path, temp: Path) -> None:
+    # Use Windows' native bsdtar and an OS pipe. Git Bash's tar and MSYS
+    # pipe can take several minutes to stream a workspace to zstd.
+    tar = Path(os.environ["SystemRoot"]) / "System32/tar.exe"
+    command = [tar, "-cf", "-", "--format", "pax", "-b", "256"]
+    if os.environ.get("EXCLUDE") == "true":
+        command.extend(["-X", temp / "exclusions.txt"])
+    command.extend(["-C", profile.parent, "inputs.json", profile.name])
+    # Check both exit codes: zstd can successfully compress a partial archive.
+    with subprocess.Popen(command, stdout=subprocess.PIPE) as source:
+        with source.stdout:
+            subprocess.run(
+                ["zstd", "-T0", "-1", "--long=27", "-f", "-o", temp / "windows-build.tar.zst"],
+                stdin=source.stdout,
+                check=True,
+            )
+        if source.wait():
+            raise subprocess.CalledProcessError(source.returncode, command)
+
+
 if __name__ == "__main__":
     profile = Path(os.environ["CARGO_BUILD_BUILD_DIR"]) / os.environ["PROFILE"]
     if sys.argv[1] == "prepare":
         prepare_sdk(profile, Path(os.environ["LLVM_CONFIG"]).parent.parent)
-    else:
+    elif sys.argv[1] == "pack":
+        pack(profile, Path(os.environ["RUNNER_TEMP"]))
+    elif sys.argv[1] == "report":
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
             report(profile, Path(os.environ["RUNNER_TEMP"]) / "artifacts.jsonl", output)
+    else:
+        raise SystemExit("expected prepare, pack or report")
