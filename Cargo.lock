@@ -14523,6 +14523,8 @@ dependencies = [
  "bald-script-env",
  "bald-script-expr",
  "bald-script-rejected",
+ "bald-test-support-eh-frame",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 

@@ -4,7 +4,7 @@ use crate::record_span::last_record_span;
 use anyhow::{Context, Result};
 use bald_binary_read::endian::Endian;
 use bald_eh_frame_read::{Entry, Format, records};
-use bald_input_types::{FileRef, InputSectionId, ObjectFile};
+use bald_input_types::{FileId, FileRef, InputSectionId, SectionId};
 use bald_layout_placement::{Deletions, SectionDels};
 use bald_resolve_types::{Definition, Resolution};
 use std::borrow::Cow;
@@ -91,39 +91,79 @@ pub fn deletions(
     Ok(result)
 }
 
-/// Move FDEs' backward CIE references along with their bytes.
-pub fn bytes<'a>(
-    object: &'a ObjectFile<'_>,
-    section: usize,
-    id: InputSectionId,
-    deletions: &Deletions,
-) -> Result<Cow<'a, [u8]>> {
-    let data = object.section_bytes(section)?;
-    let mut bytes = deletions.relaxed(id, data);
-    if bytes.len() == data.len() {
-        return Ok(bytes);
+/// One file in the link's input order. The object and its deletion key
+/// always come from the same position in that order.
+///
+/// ```compile_fail,E0061
+/// use bald_input_types::{InputSectionId, SectionId};
+/// use bald_layout_placement::Deletions;
+/// use bald_output_rel_metadata::unwind::Input;
+/// fn substitute(input: Input<'_>, section: SectionId, other: InputSectionId, deletions: &Deletions) {
+///     let _ = input.bytes(section, other, deletions);
+/// }
+/// ```
+#[derive(Clone, Copy)]
+pub struct Input<'link> {
+    file: FileId,
+    object: FileRef<'link>,
+}
+
+/// Enumerate the same file table used to build the deletion plan.
+#[inline]
+pub fn inputs<'link>(files: &[FileRef<'link>]) -> impl Iterator<Item = Input<'link>> {
+    files.iter().enumerate().map(|(index, &object)| Input { file: FileId::from_usize_unchecked(index), object })
+}
+
+impl<'link> Input<'link> {
+    #[inline]
+    pub fn file(self) -> FileId {
+        self.file
     }
-    let section_deletions = deletions.section(id).context("missing EH section deletions")?;
-    for entry in records(data, if object.big_endian { Endian::Big } else { Endian::Little }) {
-        let Entry::Record(record) = entry? else {
-            continue;
-        };
-        if !record.is_fde() || section_deletions.erased(record.offset() as u64) {
-            continue;
+
+    #[inline]
+    pub fn object(self) -> FileRef<'link> {
+        self.object
+    }
+
+    #[inline]
+    pub fn id(self, section: SectionId) -> InputSectionId {
+        InputSectionId::new(self.file, section)
+    }
+
+    /// Borrow ordinary section bytes. When unwinding records are deleted,
+    /// move surviving FDEs' backward CIE references along with their bytes.
+    pub fn bytes(self, section: SectionId, deletions: &Deletions) -> Result<Cow<'link, [u8]>> {
+        let object = self.object;
+        let data = object.section_bytes(section.index())?;
+        let id = self.id(section);
+        let mut bytes = deletions.relaxed(id, data);
+        if bytes.len() == data.len() {
+            return Ok(bytes);
         }
-        let old_cie = (record.id_offset() as u64).checked_sub(record.id()).context("invalid FDE CIE reference")?;
-        let at = section_deletions.remap((record.id_offset() as u64).into()).get();
-        let distance = at - section_deletions.remap(old_cie.into()).get();
-        let encoded = match record.format() {
-            Format::Dwarf32 => {
-                let value = u32::try_from(distance)?;
-                if object.big_endian { value.to_be_bytes() } else { value.to_le_bytes() }.to_vec()
+        let section_deletions = deletions.section(id).context("missing EH section deletions")?;
+        for entry in records(data, if object.big_endian { Endian::Big } else { Endian::Little }) {
+            let Entry::Record(record) = entry? else {
+                continue;
+            };
+            if !record.is_fde() || section_deletions.erased(record.offset() as u64) {
+                continue;
             }
-            Format::Dwarf64 => if object.big_endian { distance.to_be_bytes() } else { distance.to_le_bytes() }.to_vec(),
-        };
-        bytes.to_mut()[at as usize..at as usize + encoded.len()].copy_from_slice(&encoded);
+            let old_cie = (record.id_offset() as u64).checked_sub(record.id()).context("invalid FDE CIE reference")?;
+            let at = section_deletions.remap((record.id_offset() as u64).into()).get();
+            let distance = at - section_deletions.remap(old_cie.into()).get();
+            let encoded = match record.format() {
+                Format::Dwarf32 => {
+                    let value = u32::try_from(distance)?;
+                    if object.big_endian { value.to_be_bytes() } else { value.to_le_bytes() }.to_vec()
+                }
+                Format::Dwarf64 => {
+                    if object.big_endian { distance.to_be_bytes() } else { distance.to_le_bytes() }.to_vec()
+                }
+            };
+            bytes.to_mut()[at as usize..at as usize + encoded.len()].copy_from_slice(&encoded);
+        }
+        Ok(bytes)
     }
-    Ok(bytes)
 }
 
 /// Alignment between concatenated inputs must remain inside a valid record;

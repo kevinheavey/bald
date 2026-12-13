@@ -32,5 +32,9 @@ bald-layout-merge-types.workspace = true
 bald-layout-script-types.workspace = true
 bald-output-patch.workspace = true
 
+[dev-dependencies]
+bald-test-support-eh-frame = { path = "../bald-test-support-eh-frame" }
+bald-test-support-par.workspace = true
+
 [lints]
 workspace = true
