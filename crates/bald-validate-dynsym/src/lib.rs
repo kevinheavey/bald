@@ -52,14 +52,19 @@ pub struct Library<'a> {
     exports: Vec<Export<'a>>,
     targets: BTreeMap<(usize, usize), u64>,
     preemptible: BTreeSet<usize>,
+    tls: bald_validate_tls::shared::Plan,
 }
 
 impl<'a> Library<'a> {
+    pub fn tls(&self) -> &bald_validate_tls::shared::Plan {
+        &self.tls
+    }
+
     /// Metadata from an independently inspected, trusted provider DSO.
     /// The rows are original .dynsym indices, possibly sparse. No internal
     /// calls or preemption claims are inferred from the provider's exports.
     pub fn external(soname: &'a [u8], exports: Vec<Export<'a>>) -> Self {
-        Self { soname, exports, targets: BTreeMap::new(), preemptible: BTreeSet::new() }
+        Self { soname, exports, targets: BTreeMap::new(), preemptible: BTreeSet::new(), tls: Default::default() }
     }
 
     pub fn soname(&self) -> &'a [u8] {
@@ -104,6 +109,8 @@ pub fn generated(name: &[u8]) -> bool {
             | b".plt"
             | b".rela.plt"
             | b".got.plt"
+            | b".got"
+            | b".rela.dyn"
     )
 }
 
@@ -136,6 +143,9 @@ fn definitions<'a>(
             return Err(Unsupported("expected direct ET_REL library input".into()));
         }
         for &s in object.symbols.iter().filter(|s| s.bind != elf::STB_LOCAL) {
+            if bald_validate_tls::shared::marker(&s) {
+                continue;
+            }
             if s.section == 0
                 || !matches!(s.bind, elf::STB_GLOBAL | elf::STB_WEAK)
                 || !matches!(s.kind, elf::STT_OBJECT | elf::STT_FUNC | elf::STT_NOTYPE | elf::STT_TLS)
@@ -265,11 +275,29 @@ pub fn check_with_binding<'a>(
     if let Some(bytes) = tables.gnu {
         hash::check_gnu(bytes, 1..exports.len() + 1, |row| exports[row - 1].symbol.name)?;
     }
-    let mut library =
-        Library { soname: tables.soname, exports, targets: BTreeMap::new(), preemptible: BTreeSet::new() };
+    let mut library = Library {
+        soname: tables.soname,
+        exports,
+        targets: BTreeMap::new(),
+        preemptible: BTreeSet::new(),
+        tls: Default::default(),
+    };
+    if let Some(tls) = tables.tls {
+        library.tls = tls.bind(
+            objects,
+            tls_base,
+            |file, section| location(file, section).map(|(_, addr)| addr),
+            |name| {
+                library
+                    .lookup(name, None)
+                    .filter(|e| e.version.is_none() && e.symbol.kind == elf::STT_TLS)
+                    .map(|e| e.row)
+            },
+        )?;
+    }
     for (file, object) in objects.iter().enumerate() {
         for r in &object.relas {
-            if location(file, r.section).is_none() {
+            if location(file, r.section).is_none() || library.tls.target(file, r).is_some() {
                 continue;
             }
             if !matches!(r.kind, elf::R_X86_64_PLT32 | elf::R_X86_64_PC32 | elf::R_X86_64_PC64) {

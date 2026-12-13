@@ -379,23 +379,6 @@ fn check_contents(
                     && bss.addr >= cursor
                     && bss.addr.checked_next_multiple_of(alignment) == Some(s.addr)
             });
-        // A fixed-slot incremental client can reserve 64 KiB plus
-        // another table's worth of zero bytes after its active RELA rows.
-        if let Padding::Reserved(image) = padding
-            && index > 0
-            && sections[index - 1].name == b".rela.dyn"
-        {
-            let prev = sections[index - 1];
-            let capacity = end(prev.size, 0x10000)?;
-            let start = end(prev.offset, prev.size)?;
-            if s.name != b".rela.plt"
-                || end(start, capacity)? != s.offset
-                || image.get(start as usize..s.offset as usize).is_none_or(|b| b.iter().any(|&v| v != 0))
-            {
-                return Err(Contradiction("invalid incremental RELA spare".into()));
-            }
-            cursor = end(cursor, capacity)?;
-        }
         // A shrinking search table can leave unused entries before .eh_frame.
         let placement = if lazy_prefix || frames && !client && s.name == b".eh_frame" {
             s.addr >= cursor && s.addr.is_multiple_of(align)
@@ -420,6 +403,20 @@ fn check_contents(
                 return Err(Contradiction("BSS is file backed".into()));
             }
         } else {
+            // In fixed-slot incremental PIE each relocation table has
+            // another table's worth of spare bytes plus 64 KiB. Check the
+            // entire interval, even when it ends the read-only load.
+            if let Padding::Reserved(image) = padding
+                && matches!(s.name, b".rela.dyn" | b".relr.dyn")
+            {
+                let capacity = end(s.size, 0x10000)?;
+                let start = end(s.offset, s.size)?;
+                let limit = end(start, capacity)?;
+                if image.get(start as usize..limit as usize).is_none_or(|b| b.iter().any(|&v| v != 0)) {
+                    return Err(Contradiction("invalid incremental relocation spare".into()));
+                }
+                cursor = end(cursor, capacity)?;
+            }
             initialized = cursor - p.vaddr;
             if s.offset != end(p.offset, at)? || initialized > p.filesz {
                 return Err(Contradiction(format!("wrong file mapping at {:#x}", s.addr)));

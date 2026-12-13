@@ -179,30 +179,40 @@ pub(super) fn resolve<'a>(
     Ok(Scope { needed, expected, resolver })
 }
 
-pub(super) fn calls(needed: &[usize], libraries: &[Dependency<'_>]) -> Result<Vec<crate::ProviderCall>, ReadError> {
+pub(super) fn bindings(
+    needed: &[usize],
+    libraries: &[Dependency<'_>],
+) -> Result<(Vec<crate::ProviderCall>, Vec<crate::ProviderTls>), ReadError> {
     let mut calls = Vec::new();
+    let mut accesses = Vec::new();
     for &source in needed {
-        for export in libraries[source].library.preemptible() {
+        let own = libraries[source].library;
+        let tls = own.exports().iter().copied().filter(|e| own.tls().preemptible().contains(&e.row));
+        for export in own.preemptible().chain(tls) {
             let name = export.symbol.name;
             for &index in needed {
                 let library = libraries[index].library;
                 if library.exports().iter().any(|e| e.symbol.name == name && e.version.is_some()) {
-                    return Err(Unsupported("versioned interposition on a provider call".into()));
+                    return Err(Unsupported("versioned interposition within a provider".into()));
                 }
                 if let Some(definition) = library.lookup(name, None) {
-                    if definition.symbol.kind != elf::STT_FUNC {
-                        return Err(Unsupported("non-function interposition".into()));
+                    if definition.symbol.kind != export.symbol.kind {
+                        return Err(Unsupported("incompatible interposition".into()));
                     }
-                    calls.push(crate::ProviderCall {
-                        reference: (source, export.row),
-                        definition: (index, definition.row),
-                    });
+                    let reference = (source, export.row);
+                    let offset = definition.symbol.value;
+                    let definition = (index, definition.row);
+                    if export.symbol.kind == elf::STT_TLS {
+                        accesses.push(crate::ProviderTls { reference, definition, offset });
+                    } else {
+                        calls.push(crate::ProviderCall { reference, definition });
+                    }
                     break;
                 }
             }
         }
     }
-    Ok(calls)
+    Ok((calls, accesses))
 }
 
 #[cfg(kani)]

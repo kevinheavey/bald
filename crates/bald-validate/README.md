@@ -204,7 +204,10 @@ original input bytes including duplicates, even when they share storage.
 Use `--pie` for RELA or `--pie-relr` for packed relative relocations with
 unaligned exceptions in RELA. This profile assumes a loader rebases
 the image before entry. It requires ET_DYN without a PT_INTERP, dependencies,
-external symbols, fixed bases or incremental layout. The checker verifies
+external symbols, fixed bases or re-placement. For a fixed-slot incremental
+image combine `--reserved` with `--pie` or `--pie-relr`. Check the unused
+capacity following each dynamic relocation table as zero bytes, including
+the tail of a load segment. The checker verifies
 the dynamic tables and pairs each relative write with one retained input
 pointer. It checks both the pre-bias field and the RELA addend or expanded
 RELR site. The dynamic count reports these same pointers separately.

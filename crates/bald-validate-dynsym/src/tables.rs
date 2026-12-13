@@ -15,6 +15,7 @@ pub(super) struct Tables<'a> {
     pub versions: Option<&'a [u8]>,
     pub nodes: Vec<&'a [u8]>,
     pub slots: Vec<dispatch::Slots>,
+    pub tls: Option<bald_validate_tls::shared::Slots>,
 }
 
 pub(super) fn string(data: &[u8], offset: u32) -> Result<&[u8], ReadError> {
@@ -73,6 +74,7 @@ pub(super) fn read<'a>(
         soname,
         nodes: Vec::new(),
         slots: Vec::new(),
+        tls: None,
         versions: None,
         sysv: view.sysv.map(|s| s.data),
         gnu: view.gnu.map(|s| s.data),
@@ -99,6 +101,14 @@ pub(super) fn read<'a>(
         verify_nodes(&mut tables, &script.nodes, definitions)?;
     } else if view.section(b".gnu.version").is_some() || view.section(b".gnu.version_d").is_some() {
         return Err("unexpected symbol version tables".into());
+    }
+    if view.section(b".got").is_some() || view.section(b".rela.dyn").is_some() {
+        if binding != Binding::Preemptible {
+            return Err(Unsupported("symbolic dynamic TLS".into()));
+        }
+        tables.tls = Some(bald_validate_tls::shared::read(image, &mut view)?);
+        view.tags.finish()?;
+        return Ok(tables);
     }
     if binding == Binding::Symbolic {
         view.tags.require(elf::DT_FLAGS, u64::from(elf::DF_SYMBOLIC))?;

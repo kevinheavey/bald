@@ -22173,6 +22173,7 @@ name = "bald-validate-dynsym"
 version = "0.1.0"
 dependencies = [
  "bald-validate-elf",
+ "bald-validate-tls",
  "object",
  "tempfile",
 ]
@@ -22311,6 +22312,7 @@ version = "0.1.0"
 dependencies = [
  "bald-validate-elf",
  "bald-validate-placement",
+ "object",
 ]
 
 [[package]]

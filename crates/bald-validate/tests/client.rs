@@ -388,7 +388,7 @@ fn provider_call<'a>(object: &[u8], image: &'a [u8], name: &str, binding: Bindin
         version_symbols: true,
     };
     let (report, library) = validate_library_with_binding(&Options::default(), &[object], image, contract, binding)?;
-    assert_eq!(report.dynamic_fields, library.preemptible().len());
+    assert_eq!(report.dynamic_fields, library.preemptible().len() + library.tls().writes());
     Ok(library)
 }
 
@@ -694,6 +694,121 @@ fn gcc_tls_pairs_relax_to_local_exec_with_both_records_accounted_for() {
                 assert!(bald_validate::validate(&options, &[&input, &a, &b], &bad).is_err());
             }
             corruptions(&input, &app, |src, out| bald_validate::validate(&options, &[src, &a, &b], out).is_err());
+        }
+    }
+}
+
+fn gcc_provider(dir: &Path, visibility: &str, mode: &str) -> (Vec<u8>, Vec<u8>) {
+    let source = format!(
+        r#"
+        {visibility} __thread volatile int tls = 17;
+        {visibility} __thread volatile int empty;
+        int read_pair(void) {{ return tls + empty; }}
+    "#
+    );
+    fs::write(dir.join("input.c"), source).unwrap();
+    run(
+        dir,
+        Command::new("gcc").args([
+            "-O2",
+            "-fPIC",
+            "-fno-asynchronous-unwind-tables",
+            "-fno-stack-protector",
+            mode,
+            "-c",
+            "input.c",
+        ]),
+    );
+    run(dir, linker().args(["-shared", "-soname", "libtls.so", "-o", "libtls.so", "input.o"]));
+    (fs::read(dir.join("input.o")).unwrap(), fs::read(dir.join("libtls.so")).unwrap())
+}
+
+#[test]
+fn shared_tls_access_obeys_the_client_scope() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    // An override at a different offset, making module selection observable.
+    let first = assemble(
+        dir,
+        r#"
+        .text
+        nop
+        .section .tdata,"awT",@progbits
+        .quad 0
+        .globl tls
+        .type tls,@tls_object
+        tls: .long 91
+        .size tls,4
+    "#,
+    );
+    run(dir, linker().args(["-shared", "-soname", "libfirst.so", "-o", "libfirst.so", "input.o"]));
+    let bytes = fs::read(dir.join("libfirst.so")).unwrap();
+    let first = provider_call(&first, &bytes, "libfirst.so", Binding::Preemptible).unwrap();
+    let first = Dependency { library: &first, as_needed: false };
+    for mode in ["-ftls-model=initial-exec", "-mtls-dialect=gnu2"] {
+        for visibility in ["", "static", "__attribute__((visibility(\"hidden\")))"] {
+            let (obj, output) = gcc_provider(dir, visibility, mode);
+            let library = provider_call(&obj, &output, "libtls.so", Binding::Preemptible)
+                .unwrap_or_else(|e| panic!("{mode} {visibility}: {e}"));
+            let second = Dependency { library: &library, as_needed: false };
+            for libraries in [[first, second], [second, first]] {
+                let req = Request { search: Some(Search::Runpath(b"$ORIGIN")), ..request(&libraries) };
+                let (input, app) = build(dir, "call read_pair@PLT; mov %eax,%edi; mov $60,%eax; syscall", req);
+                let client = validate(&input, &app, req).unwrap();
+                let source = client.imports()[0].definition.unwrap().0;
+                let overridden = visibility.is_empty() && source == 1;
+                if visibility.is_empty() {
+                    let row = library.lookup(b"tls", None).unwrap().row;
+                    assert_eq!(client.provider_tls().len(), 2);
+                    let binding = client.provider_tls().iter().find(|x| x.reference == (source, row)).unwrap();
+                    assert_eq!(binding.definition, (0, libraries[0].library.lookup(b"tls", None).unwrap().row));
+                    assert_eq!(binding.offset, if overridden { 8 } else { 0 });
+                } else {
+                    assert!(client.provider_tls().is_empty());
+                }
+                if cfg!(target_env = "gnu") && Path::new(INTERP).exists() {
+                    let status = Command::new(INTERP).arg(dir.join("app")).env_clear().status().unwrap();
+                    assert_eq!(status.code(), Some(if overridden { 91 } else { 17 }));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn shared_tls_rejects_retargeted_slots_and_bad_resolver_bytes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    for mode in ["-ftls-model=initial-exec", "-mtls-dialect=gnu2"] {
+        let (obj, output) = gcc_provider(dir, "", mode);
+        let elf = parse_pie(&output).unwrap();
+        let verify = |image: &[u8]| provider_call(&obj, image, "libtls.so", Binding::Preemptible).map(|_| ());
+        verify(&output).unwrap();
+        let desc = mode == "-mtls-dialect=gnu2";
+        let rela = section(&elf, if desc { b".rela.plt" } else { b".rela.dyn" });
+        let at = rela.offset as usize;
+        assert_eq!(rela.size, 48);
+        let mut bad = output.clone();
+        for byte in 12..16 {
+            bad.swap(at + byte, at + 24 + byte);
+        }
+        assert!(matches!(verify(&bad), Err(Error::Contradiction(msg)) if msg.contains("expected target")));
+        // The resolver and all descriptor words are part of the proof.
+        for table in elf.sections.iter().filter(|s| matches!(s.name, b".plt" | b".got" | b".got.plt" | b".text")) {
+            for i in 0..table.data.len() {
+                let mut bad = output.clone();
+                bad[table.offset as usize + i] ^= 1;
+                assert!(matches!(verify(&bad), Err(Error::Contradiction(_))), "{mode}: {:?} {i:#x}", table.name);
+            }
+        }
+        let dynamic = section(&elf, b".dynamic");
+        for (i, row) in dynamic.data.as_chunks::<16>().0.iter().enumerate() {
+            let tag = u64::from_le_bytes(row[..8].try_into().unwrap());
+            if matches!(tag, 0x6fff_fef6 | 0x6fff_fef7 | 30) {
+                let mut bad = output.clone();
+                bad[dynamic.offset as usize + i * 16 + 8] ^= 1;
+                assert!(matches!(verify(&bad), Err(Error::Contradiction(_))));
+            }
         }
     }
 }

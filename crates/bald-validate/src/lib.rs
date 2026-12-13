@@ -297,10 +297,8 @@ fn check<'a>(
     {
         return Err(Error::Unsupported("folding requires an unstripped full static link".into()));
     }
-    if options.pie.is_some()
-        && (options.replaced || options.reserved || options.text.is_some() || options.data.is_some())
-    {
-        return Err(Error::Unsupported("PIE with incremental or fixed layout".into()));
+    if options.pie.is_some() && (options.replaced || options.text.is_some() || options.data.is_some()) {
+        return Err(Error::Unsupported("PIE with re-placement or fixed bases".into()));
     }
     if options.replaced && (options.reserved || options.stripped) {
         return Err(Error::Unsupported("re-placement needs unstripped output and no fixed slots".into()));
@@ -723,8 +721,13 @@ pub fn validate_library_with_binding<'a>(
                 .ok_or_else(|| Error::Contradiction("truncated library contribution".into()))?;
             let mut rows = relas.remove(&(file, idx)).unwrap_or_default();
             rows.sort_by_key(|r| r.offset);
+            fields += exports.tls().fields(file, &mut rows);
             fields += fields::check::<Error>(s.data, data, loc.address, &rows, &mut got, |r| {
-                exports.target(file, r.symbol).ok_or_else(|| Error::Unsupported("unknown shared target".into()))
+                exports
+                    .tls()
+                    .target(file, r)
+                    .or_else(|| exports.target(file, r.symbol))
+                    .ok_or_else(|| Error::Unsupported("unknown shared target".into()))
             })
             .map_err(|e| e.context(&format!("library input {file}, section {idx}: changed contribution")))?;
         }
@@ -734,6 +737,6 @@ pub fn validate_library_with_binding<'a>(
         return Err(Error::Contradiction("missing library contribution or field".into()));
     }
     coverage.frames = bald_validate_frames::check(&objects, &out, address, false)?;
-    coverage.dynamic_fields = exports.preemptible().len();
+    coverage.dynamic_fields = exports.preemptible().len() + exports.tls().writes();
     Ok((coverage, exports))
 }
