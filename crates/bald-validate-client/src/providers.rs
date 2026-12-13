@@ -27,7 +27,10 @@ struct Demand<'a> {
     provided: Option<(usize, Export<'a>)>,
 }
 
-fn demands<'a>(objects: &[Elf<'a>], live: impl Fn(usize, usize) -> bool) -> Result<Vec<Demand<'a>>, ReadError> {
+fn demands<'a>(
+    objects: &[Elf<'a>],
+    live: impl Fn(usize, usize) -> bool,
+) -> Result<(Vec<Demand<'a>>, Option<u32>), ReadError> {
     let mut local = BTreeSet::new();
     for (file, obj) in objects.iter().enumerate() {
         if obj.kind != elf::ET_REL {
@@ -40,16 +43,24 @@ fn demands<'a>(objects: &[Elf<'a>], live: impl Fn(usize, usize) -> bool) -> Resu
         }
     }
     let mut demands = BTreeMap::new();
+    let mut resolver = None;
     for (file, obj) in objects.iter().enumerate() {
+        let helper = bald_validate_got::tls::resolver(obj).map_err(|s| Unsupported(s.into()))?;
         for r in &obj.relas {
-            if !live(file, r.section) {
+            if !live(file, r.section) || r.kind == elf::R_X86_64_TLSDESC_CALL {
+                continue;
+            }
+            if helper == Some(r.symbol) {
+                if resolver.replace(r.kind).is_some_and(|kind| kind != r.kind) {
+                    return Err(Unsupported("mixed TLS resolver models".into()));
+                }
                 continue;
             }
             let s = obj.symbols.get(r.symbol).ok_or("missing client symbol")?;
             if s.section != 0 || local.contains(s.name) {
                 continue;
             }
-            let tls = r.kind == elf::R_X86_64_GOTTPOFF;
+            let tls = r.kind == elf::R_X86_64_GOTTPOFF || bald_validate_got::tls::paired(r.kind);
             let got =
                 tls || matches!(r.kind, elf::R_X86_64_GOTPCREL | elf::R_X86_64_GOTPCRELX | elf::R_X86_64_REX_GOTPCRELX);
             if (!got && r.kind != elf::R_X86_64_PLT32)
@@ -89,7 +100,7 @@ fn demands<'a>(objects: &[Elf<'a>], live: impl Fn(usize, usize) -> bool) -> Resu
     if demands.is_empty() {
         return Err(Unsupported("client without imports".into()));
     }
-    Ok(demands.into_values().collect())
+    Ok((demands.into_values().collect(), resolver))
 }
 
 // GNU positional --as-needed. A skipped provider has no effect on a
@@ -109,12 +120,18 @@ fn offer<'a>(
     true
 }
 
+pub(super) struct Scope<'a> {
+    pub needed: Vec<usize>,
+    pub expected: Imports<'a>,
+    pub resolver: Option<u32>,
+}
+
 pub(super) fn resolve<'a>(
     objects: &[Elf<'a>],
     live: impl Fn(usize, usize) -> bool,
     libraries: &[Dependency<'a>],
-) -> Result<(Vec<usize>, Imports<'a>), ReadError> {
-    let mut unresolved = demands(objects, live)?;
+) -> Result<Scope<'a>, ReadError> {
+    let (mut unresolved, resolver) = demands(objects, live)?;
     let mut needed = Vec::new();
     let mut names = BTreeSet::new();
     for (index, dependency) in libraries.iter().enumerate() {
@@ -122,6 +139,9 @@ pub(super) fn resolve<'a>(
             return Err(Unsupported("repeated client library SONAME".into()));
         }
         if offer(&mut unresolved, index, dependency.as_needed, |d| dependency.library.lookup(d.name, d.version)) {
+            if resolver.is_some() && dependency.library.lookup(b"__tls_get_addr", None).is_some() {
+                return Err(Unsupported("user-defined TLS resolver".into()));
+            }
             needed.push(index);
         }
     }
@@ -156,7 +176,7 @@ pub(super) fn resolve<'a>(
         }
         symbol.references.extend(d.references);
     }
-    Ok((needed, expected))
+    Ok(Scope { needed, expected, resolver })
 }
 
 pub(super) fn calls(needed: &[usize], libraries: &[Dependency<'_>]) -> Result<Vec<crate::ProviderCall>, ReadError> {

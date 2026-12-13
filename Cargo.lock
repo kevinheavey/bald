@@ -22130,6 +22130,7 @@ version = "0.1.0"
 dependencies = [
  "bald-validate-elf",
  "bald-validate-frames",
+ "bald-validate-got",
  "bald-validate-groups",
  "bald-validate-placement",
  "bald-validate-startup",
@@ -22161,6 +22162,7 @@ version = "0.1.0"
 dependencies = [
  "bald-validate-dynsym",
  "bald-validate-elf",
+ "bald-validate-got",
  "object",
  "tempfile",
 ]

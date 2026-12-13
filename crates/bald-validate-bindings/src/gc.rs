@@ -44,7 +44,7 @@ pub fn discarded(
         }
         for r in &obj.relas {
             let from = (file, r.section);
-            if groups.discarded.contains(&from) {
+            if groups.discarded.contains(&from) || bindings.tls_helpers.contains(&(file, r.symbol)) {
                 continue;
             }
             let src = obj.sections[r.section];

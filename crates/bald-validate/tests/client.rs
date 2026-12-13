@@ -108,6 +108,10 @@ fn request<'a>(libraries: &'a [Dependency<'a>]) -> Request<'a> {
 fn build(dir: &Path, calls: &str, req: Request<'_>) -> (Vec<u8>, Vec<u8>) {
     let source = format!(".globl _start\n.text\n_start: {calls}\nret\n");
     let input = assemble(dir, &source);
+    (input, link_input(dir, req))
+}
+
+fn link_input(dir: &Path, req: Request<'_>) -> Vec<u8> {
     let mut ld = linker();
     ld.args(["-z", if req.now { "now" } else { "lazy" }]);
     ld.args(["-pie", "-e", "_start", "-o", "app", "input.o"]);
@@ -126,7 +130,7 @@ fn build(dir: &Path, calls: &str, req: Request<'_>) -> (Vec<u8>, Vec<u8>) {
         ld.arg(std::str::from_utf8(d.library.soname()).unwrap());
     }
     run(dir, &mut ld);
-    (input, fs::read(dir.join("app")).unwrap())
+    fs::read(dir.join("app")).unwrap()
 }
 
 fn validate<'a>(input: &[u8], output: &'a [u8], req: Request<'_>) -> Result<Client<'a>, Error> {
@@ -564,6 +568,132 @@ fn initial_exec_checks_the_module_even_when_both_offsets_are_zero() {
                 let status = Command::new(INTERP).arg(dir.join("app")).env_clear().status().unwrap();
                 assert_eq!(status.code(), Some(23));
             }
+        }
+    }
+}
+
+fn gcc_tls(dir: &Path, mode: &str) -> Vec<u8> {
+    let source = r#"
+        extern __thread int tls_a, tls_b, zero_b;
+        int get_pair(void) { return tls_b - tls_a + zero_b; }
+        __asm__(".text\n.globl _start\n_start: call get_pair; mov %eax,%edi; mov $60,%eax; syscall");
+    "#;
+    fs::write(dir.join("input.c"), source).unwrap();
+    run(
+        dir,
+        Command::new("gcc").args([
+            "-O2",
+            "-fPIC",
+            "-fno-asynchronous-unwind-tables",
+            "-fno-stack-protector",
+            mode,
+            "-c",
+            "input.c",
+        ]),
+    );
+    fs::read(dir.join("input.o")).unwrap()
+}
+
+fn corruptions(input: &[u8], image: &[u8], reject: impl Fn(&[u8], &[u8]) -> bool) {
+    let object = bald_validate_elf::parse(input).unwrap();
+    let first = object.relas.iter().find(|r| matches!(r.kind, 19 | 34)).unwrap();
+    let gd = first.kind == 19;
+    let pair = section(&object, b".rela.text");
+    let row = pair.data.as_chunks::<24>().0.iter().position(|r| r[..8] == first.offset.to_le_bytes()).unwrap();
+    let call = pair.offset as usize + 24 * (row + 1);
+    // Wrong call site, second symbol, or second addend.
+    for at in [call, call + 12, call + 16] {
+        let mut bad = input.to_vec();
+        bad[at] ^= 1;
+        assert!(reject(&bad, image), "call field at {at:#x}");
+    }
+    let output = bald_validate_elf::parse_pie(image).or_else(|_| bald_validate_elf::parse(image)).unwrap();
+    let start = section(&output, b".text").offset as usize + first.offset as usize - if gd { 4 } else { 3 };
+    for at in start..start + if gd { 16 } else { 9 } {
+        let mut bad = image.to_vec();
+        bad[at] ^= 1;
+        assert!(reject(input, &bad), "rewrite byte at {at:#x}");
+    }
+}
+
+#[test]
+fn gcc_tls_pairs_relax_to_initial_exec_for_checked_providers() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let (a, first) = tls_provider(dir, "a", 9);
+    let (b, second) = tls_provider(dir, "b", 32);
+    let left = provider_call(&a, &first, "liba.so", Binding::Preemptible).unwrap();
+    let right = provider_call(&b, &second, "libb.so", Binding::Preemptible).unwrap();
+    let libraries = [Dependency { library: &left, as_needed: true }, Dependency { library: &right, as_needed: true }];
+    for mode in ["-mtls-dialect=gnu", "-fno-plt", "-mtls-dialect=gnu2"] {
+        let input = gcc_tls(dir, mode);
+        for now in [true, false] {
+            let req = Request { search: Some(Search::Runpath(b"$ORIGIN")), now, ..request(&libraries) };
+            let app = link_input(dir, req);
+            let image = parse_pie(&app).unwrap();
+            let result = validate(&input, &app, req);
+            if !now && image.sections.iter().any(|s| s.name == b".rela.plt" && s.data == [0; 24]) {
+                // Some GNU ld versions leave a zero relocation in the
+                // lazy table. glibc fails before reaching _start.
+                assert!(matches!(result, Err(Error::Contradiction(msg)) if msg.contains("lazy empty TLS")));
+                continue;
+            }
+            let client = result.unwrap();
+            assert_eq!(client.dynamic_fields(), 3);
+            assert_eq!(client.imports().len(), 3);
+            // Any spare word for the eliminated helper must be entirely
+            // zero. The first three .got.plt words are checked separately.
+            if let Some(reserved) = image
+                .sections
+                .iter()
+                .find(|s| matches!(s.name, b".rela.dyn" | b".rela.plt") && s.data.starts_with(&[0; 24]))
+            {
+                let got = section(&image, b".got");
+                let start = if image.sections.iter().any(|s| s.name == b".got.plt") { 0 } else { 24 };
+                let spare = (start..got.data.len())
+                    .step_by(8)
+                    .find(|&at| client.imports().iter().all(|i| i.got != Some(got.addr + at as u64)))
+                    .unwrap();
+                for at in [got.offset as usize + spare, reserved.offset as usize + 8] {
+                    let mut bad = app.clone();
+                    bad[at] ^= 1;
+                    assert!(validate(&input, &bad, req).is_err());
+                }
+            }
+            corruptions(&input, &app, |src, out| validate(src, out, req).is_err());
+            if cfg!(target_env = "gnu") && Path::new(INTERP).exists() {
+                let status = Command::new(INTERP).arg(dir.join("app")).env_clear().status().unwrap();
+                assert_eq!(status.code(), Some(23));
+            }
+        }
+    }
+}
+
+#[test]
+fn gcc_tls_pairs_relax_to_local_exec_with_both_records_accounted_for() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let (a, _) = tls_provider(dir, "a", 9);
+    let (b, _) = tls_provider(dir, "b", 32);
+    fs::write(dir.join("a.o"), &a).unwrap();
+    fs::write(dir.join("b.o"), &b).unwrap();
+    for mode in ["-mtls-dialect=gnu", "-fno-plt", "-mtls-dialect=gnu2"] {
+        let input = gcc_tls(dir, mode);
+        for gc in [false, true] {
+            let options =
+                Options { gc_sections: gc, driver: Some(bald_validate_invocation::Driver::Gnu), ..Options::default() };
+            let mut ld = linker();
+            ld.args(["-static", if gc { "--gc-sections" } else { "--no-gc-sections" }]);
+            run(dir, ld.args(["-e", "_start", "-o", "app", "input.o", "a.o", "b.o"]));
+            let app = fs::read(dir.join("app")).unwrap();
+            let report = bald_validate::validate(&options, &[&input, &a, &b], &app).unwrap();
+            assert_eq!(report.fields, 7);
+            if let Some(got) = bald_validate_elf::parse(&app).unwrap().sections.iter().find(|s| s.name == b".got") {
+                let mut bad = app.clone();
+                bad[got.offset as usize] ^= 1;
+                assert!(bald_validate::validate(&options, &[&input, &a, &b], &bad).is_err());
+            }
+            corruptions(&input, &app, |src, out| bald_validate::validate(&options, &[src, &a, &b], out).is_err());
         }
     }
 }

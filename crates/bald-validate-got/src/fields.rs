@@ -17,7 +17,8 @@ const PC64: u32 = 24;
 pub fn width(kind: u32) -> Option<usize> {
     match kind {
         ABS64 | TPOFF64 | PC64 => Some(8),
-        kind if crate::is_got(kind) => Some(4),
+        kind if crate::is_got(kind) || crate::tls::paired(kind) => Some(4),
+        crate::tls::TLSDESC_CALL => Some(2),
         PC32 | PLT32 | ABS32 | ABS32S | TPOFF32 => Some(4),
         _ => None,
     }
@@ -69,10 +70,20 @@ pub fn check<E: From<Error>>(
     }
     let mut cursor = 0;
     let mut checked = 0;
-    for r in relocs {
+    let mut rows = relocs.iter();
+    while let Some(r) = rows.next() {
         let Rela { offset, kind, symbol, addend, .. } = *r;
-        if crate::is_got(kind) {
-            let insn = got.check(original, actual, base, r, resolve(r)?)?;
+        if crate::is_got(kind) || crate::tls::paired(kind) {
+            let insn = if crate::tls::paired(kind) {
+                let call = rows.next().ok_or_else(|| Error::Unsupported("missing paired TLS call".into()))?;
+                let span = crate::tls::check(original, actual, base, r, call, got.dynamic_tls, resolve(r)?)?;
+                checked += 1;
+                got.helper_removed |= call.kind == 41;
+                got.local_exec();
+                span
+            } else {
+                got.check(original, actual, base, r, resolve(r)?)?
+            };
             if insn.start < cursor || insn.end > original.len() || insn.is_empty() {
                 return Err(E::from(Error::Unsupported("overlapping or truncated GOT instruction".into())));
             }
