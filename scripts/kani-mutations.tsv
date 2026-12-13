@@ -107,6 +107,11 @@ MEM7	input-archive-index/insertion/bsd.rs	six_ranlib_rows_share_the_indexed_stri
 MEM7.index	input-archive-index/insertion.rs	ranlib_nul_index_matches_each_terminator	found.push(at + nul);	found.push(nul);	found.get(n) == Some(&i)
 MEM8	input-name	partial_words_equal_the_zero_padded_suffix	word >> ((8 - n) * 8)	word >> ((7 - n) * 8)	load_partial_word(bytes, start) == expected
 MEM9	icf-partition	collisions_preserve_earliest_class	next[i] = *head;	next[i] = u32::MAX;	id as usize == first
+OPT3	pool-topology	capped_representatives_across_words	if selected.count() == maximum {	if selected.count() > maximum {	got == want
+OPT3.word	pool-topology	capped_representatives_across_words	seen.insert(member);	seen.insert(member % libc::c_ulong::BITS as usize);	selected.is_some()
+OPT4	pdb-index/index.rs	long_names_compare_length_before_folded_bytes	a.len().cmp(&b.len()).then_with(|| {	b.len().cmp(&a.len()).then_with(|| {	actual == expected
+OPT4.offset	pdb-index/index.rs	long_names_compare_length_before_folded_bytes	compare_folded(&a[1..], &b[1..])	compare_folded(&a[2..], &b[2..])	actual == expected
+OPT4.tail	pdb-index/index.rs	folded_tails_follow_the_first_word	cmp(b_tail.iter().map(u8::to_ascii_lowercase))	cmp(b_tail.iter().copied())	actual == folded_order(a, b)
 OPT6	input-rank	one_step_per_group_run	input.group == 0 || input.group != group	input.group != group	ranks[i] == base + 1024 * ((i + 1 - joins) as u32)
 PDB1	pdb-msf-write/write.rs	seventeen_pages_follow_free_ordinals	block_size - residue + 1	block_size - residue + 2	u64::from(next) == expected.min(u64::from(u32::MAX))
 PDB1.small	pdb-msf-write/write.rs	sixteen_pages_follow_free_ordinals	blocks.page(*next);	blocks.page(next.saturating_add(1));	p == page(i)
