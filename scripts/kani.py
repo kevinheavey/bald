@@ -34,7 +34,11 @@ ROOT = Path(__file__).resolve().parent.parent
 # These estimates affect load balancing only. The planner checks that every
 # requested suite and mutation is assigned exactly once, regardless of cost.
 CRATE_SECONDS = tomllib.loads((ROOT / "scripts/kani-timings.toml").read_text())
-if not all(type(seconds) is int and seconds > 0 for seconds in CRATE_SECONDS.values()):
+MUTATION_SECONDS = CRATE_SECONDS.pop("mutations", {})
+if not isinstance(MUTATION_SECONDS, dict) or not all(
+    type(seconds) is int and seconds > 0
+    for estimates in (CRATE_SECONDS, MUTATION_SECONDS) for seconds in estimates.values()
+):
     raise ValueError("Kani timing estimates must be positive integer seconds")
 
 

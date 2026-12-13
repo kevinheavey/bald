@@ -44,6 +44,15 @@ class Mutations(unittest.TestCase):
         shards = [select(self.cases, [], False, i, 3) for i in range(1, 4)]
         self.assertEqual(shards, [[self.a, self.c], [self.b], []])
 
+    def test_shards_charge_one_baseline_per_harness(self):
+        other = fixture("LAY3", "other")
+        cases = {**self.cases, other.name: other}
+        # Harness b costs 40 seconds. Both edits of a cost 30 together,
+        # so that shard also receives the remaining 20-second group.
+        with patch.dict(runner["MUTATION_SECONDS"], {"a": 10, "b": 20, "other": 10}):
+            shards = [select(cases, [], False, i, 2) for i in (1, 2)]
+        self.assertEqual(shards, [[self.b], [self.a, self.c, other]])
+
     def test_compositions_cover_distinct_harnesses_and_share_base(self):
         cases = runner["catalog"](runner["ROOT"])
         composed = [case for name, case in cases.items() if name.startswith("X")]
