@@ -83,12 +83,13 @@ fn settled_native_definitions_do_not_reopen_lazy_providers_after_codegen() {
                     .unwrap();
                 let payload = object_bytes(&[(b"target", false), (b"other", false)]);
                 let member = archive_member(&storage, "later.a(later.o)", &payload);
-                let mut raw = [RawInput::Member(&member)];
+                let mut raw = bald_lto_initial_bindings::Retained::with_capacity(1);
+                raw.push(3, RawInput::Member(&member));
                 bald_test_support_par::par(|par| {
-                    bald_lto_symbols::lld::preserve(par, &storage, &mut raw, &[3], None, &[], (keep_commons, &native))
+                    bald_lto_symbols::lld::preserve(par, &storage, &mut raw, None, &[], (keep_commons, &native))
                 })
                 .unwrap();
-                let RawInput::Member(actual) = &raw[0] else { panic!("lazy provider changed kind") };
+                let RawInput::Member(actual) = &raw.units()[0] else { panic!("lazy provider changed kind") };
                 let has = |name: &[u8]| {
                     actual
                         .syms
@@ -168,12 +169,13 @@ fn settled_shared_definitions_do_not_reopen_lazy_providers_after_codegen() {
         }
         let payload = object_bytes(&[(b"api", false), (b"new_backend_call", false)]);
         let member = archive_member(&storage, "fallback.a(member.o)", &payload);
-        let mut raw = [RawInput::Member(&member)];
+        let mut raw = bald_lto_initial_bindings::Retained::with_capacity(1);
+        raw.push(3, RawInput::Member(&member));
         bald_test_support_par::par(|par| {
-            bald_lto_symbols::lld::preserve(par, &storage, &mut raw, &[3], None, &[], (false, &native))
+            bald_lto_symbols::lld::preserve(par, &storage, &mut raw, None, &[], (false, &native))
         })
         .unwrap();
-        let RawInput::Member(actual) = &raw[0] else { panic!("lazy provider changed kind") };
+        let RawInput::Member(actual) = &raw.units()[0] else { panic!("lazy provider changed kind") };
         let definitions: Vec<_> = actual
             .syms
             .iter()

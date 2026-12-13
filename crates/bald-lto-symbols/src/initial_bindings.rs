@@ -1,6 +1,7 @@
 //! Constraints from GNU's original input chronology after plugin code generation.
 use bald_input_types::RawInput;
 use bald_lto_abi::{LDPK_COMMON, LDPK_DEF, LDPK_WEAKDEF};
+use bald_lto_initial_bindings::Retained;
 use bald_lto_resolution::{ClaimedFile, NativeSymbols};
 use rustc_hash::FxHashMap;
 
@@ -31,9 +32,9 @@ pub fn preserve_with_history<'link>(
 
 pub fn preserve_with_native_history<'link>(
     par: &bald_par::Par,
-    inputs: &mut [RawInput<'link>],
+    inputs: &mut Retained<RawInput<'link>>,
     references: &[&[u8]],
-    order: Option<InitialOrder<'_, 'link>>,
+    order: (Option<&[usize]>, &[ClaimedFile<'link>]),
     deferred: &[usize],
     native: &NativeSymbols<'_>,
 ) {

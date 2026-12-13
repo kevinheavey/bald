@@ -45,21 +45,13 @@ impl<'a> Batch<'a> {
             let inputs = &mut compilation.inputs;
             let mut groups = BTreeSet::new();
             let mut rejected = Vec::new();
-            native::plan(
-                0,
-                &inputs.files,
-                request.lists().native,
-                request.lists().visible,
-                request.lists().interposable,
-                false,
-                |kind, module, bytes| {
-                    if kind == 0 {
-                        groups.insert(bytes.to_vec());
-                    } else {
-                        rejected.push((module, bytes.to_vec()));
-                    }
-                },
-            )?;
+            native::plan(0, &inputs.files, request.lists.symbols(), false, |kind, module, bytes| {
+                if kind == 0 {
+                    groups.insert(bytes.to_vec());
+                } else {
+                    rejected.push((module, bytes.to_vec()));
+                }
+            })?;
             if !groups.is_empty() {
                 let selector =
                     select.as_mut().context("native COMDAT selection requires the object-format selector")?;
@@ -121,7 +113,7 @@ impl<'a> Batch<'a> {
         };
         let mut resolutions = resolutions;
         if request.settings.flags() & request_data::LINKER_REDEFINED != 0 {
-            let redefined: BTreeSet<_> = request.lists().interposable.iter().copied().collect();
+            let redefined: BTreeSet<_> = request.lists.interposable.iter().copied().collect();
             for (file, bits) in compilation.inputs.files.iter().zip(&mut resolutions) {
                 for (symbol, bits) in file.symbols.iter().zip(bits) {
                     if redefined.contains(symbol.name.as_ref()) {
@@ -164,9 +156,7 @@ impl Compilation<'_> {
                 1
             },
             files,
-            request.lists().native,
-            request.lists().visible,
-            request.lists().interposable,
+            request.lists.symbols(),
             request.settings.flags() & request_data::FORCE_MULTIPLE != 0,
             |kind, module, bytes| {
                 if kind == 3 {
@@ -205,7 +195,7 @@ fn probe_request<'a>(request: &'a Request<'a>, module: usize) -> Request<'a> {
         discarded_comdats: vec![],
         settings,
         strings,
-        lists: request.lists().for_probe(),
+        lists: request.lists.for_probe(),
         modules: vec![DecodedModule { identifier: request.modules[module].identifier, symbols: Symbols::Ordered(&[]) }],
     }
 }
@@ -214,19 +204,26 @@ fn probe_request<'a>(request: &'a Request<'a>, module: usize) -> Request<'a> {
 fn same_shape_probes_keep_the_corresponding_bitcode_and_wire_name() {
     use bald_llvm_lto_types::Resolutions;
     let module = |identifier, bytes| Module { identifier, bytes, resolutions: Resolutions::Ordered(vec![1]) };
-    let modules = [module("first", b"aaa"), module("second", b"bbb")];
+    let modules = [module("first.o", b"aaa"), module("second.o", b"bbb")];
+    let config = request_data::Config { partitions: 1, ..Default::default() };
+    let encoded = super::EncodedRequest::new(&config, &modules, |name| {
+        Ok(bald_llvm_lto_types::replace_module_suffix(name, ".o", ".bc").unwrap().into())
+    })
+    .unwrap();
     let wire = request_data::encode(
-        &request_data::Config { partitions: 1, ..Default::default() },
+        &config,
         &[
-            request_data::Module { identifier: "wire-a".into(), symbols: &modules[0].resolutions },
-            request_data::Module { identifier: "wire-b".into(), symbols: &modules[1].resolutions },
+            request_data::Module { identifier: "first.bc".into(), symbols: &modules[0].resolutions },
+            request_data::Module { identifier: "second.bc".into(), symbols: &modules[1].resolutions },
         ],
     )
     .unwrap();
-    let request = request_data::decode::decode(&wire).unwrap();
+    assert_eq!(encoded.payload, wire);
+    assert!(std::ptr::eq(encoded.modules, &modules[..]));
+    let request = request_data::decode::decode(&encoded.payload).unwrap();
     assert!(Batch::new(&request, &modules[..1]).is_err());
-    let batch = Batch::new(&request, &modules).unwrap();
-    for (index, expected) in [(1, b"wire-b"), (0, b"wire-a")] {
+    let batch = Batch::new(&request, encoded.modules).unwrap();
+    for (index, expected) in [(1, b"second.bc".as_slice()), (0, b"first.bc".as_slice())] {
         let (request, single) = batch.probe(index);
         assert_eq!(request.modules.len(), 1);
         assert_eq!(request.modules[0].identifier, expected);

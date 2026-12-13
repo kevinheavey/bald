@@ -38,7 +38,7 @@ pub fn extract<'link>(par: &bald_par::Par, storage: &'link LinkStorage, raw: &mu
                 archive_name_len,
                 rank,
                 data,
-                syms: scan.summary_known.then(|| scan.symbols.rows()),
+                syms: scan.summary_known().then(|| scan.symbols.rows()),
                 meta: scan.metadata,
                 lazy,
             })

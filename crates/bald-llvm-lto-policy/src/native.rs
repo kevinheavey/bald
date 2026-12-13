@@ -30,13 +30,12 @@ impl Symbol<'_> {
 pub fn plan(
     mode: u32,
     files: &[File<'_>],
-    native: &[&[u8]],
-    visible: &[&[u8]],
-    interposable: &[&[u8]],
+    policy: bald_lto_request::decode::SymbolPolicy<'_>,
     force_multiple: bool,
     mut emit: impl FnMut(u32, usize, &[u8]),
 ) -> Result<()> {
     ensure!(mode <= 3, "invalid native LTO policy mode");
+    let bald_lto_request::decode::SymbolPolicy { native, visible, interposable } = policy;
     let native: BTreeSet<_> = native.iter().copied().collect();
     if mode == 0 {
         let mut groups = BTreeMap::new();

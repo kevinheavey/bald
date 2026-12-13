@@ -2,7 +2,7 @@ use anyhow::{Context, Result, ensure};
 use bald_llvm_lto_bridge::{Compiler, Select};
 use bald_llvm_lto_core::runtime::Runtime;
 use bald_llvm_lto_types::{Module, NativeSymbols};
-use bald_lto_request::{self as request_data, Module as ModulePayload};
+use bald_lto_request as request_data;
 use std::{
     borrow::Cow,
     path::{Path, PathBuf},
@@ -348,18 +348,6 @@ fn compile_request<'a>(
         .transpose()?;
     let request = Request { cache: cache.as_deref(), ..request };
     let opts = request.options;
-    let mut modules = vec![];
-    for module in request.modules {
-        let mut identifier = Cow::Borrowed(module.identifier);
-        if let Some(replacement) = opts.suffix_replace.as_ref().filter(|_| opts.index_only.enabled()) {
-            let (old, new) = replacement.split_once(';').context("invalid ThinLTO suffix replacement")?;
-            if let Some(replaced) = bald_llvm_lto_types::replace_module_suffix(&identifier, old, new) {
-                identifier = Cow::Owned(replaced);
-            }
-        }
-        // Retain borrowed resolutions until the compact message is encoded.
-        modules.push(ModulePayload { identifier, symbols: &module.resolutions });
-    }
     let prefixes: Vec<_> = opts.prefix_replace.as_deref().unwrap_or("").split(';').collect();
     let mut flags = 0;
     for (enabled, bit) in [
@@ -417,8 +405,17 @@ fn compile_request<'a>(
         visible: native.map_or(&[], |s| s.visible),
         interposable: native.map_or(&[], |s| s.interposable),
     };
-    let payload = request_data::encode(&config, &modules)?;
-    let objects = compiler.run_tasks(&payload, request.modules, select)?;
+    let encoded = bald_llvm_lto_bridge::EncodedRequest::new(&config, request.modules, |name| {
+        let mut identifier = Cow::Borrowed(name);
+        if let Some(replacement) = opts.suffix_replace.as_ref().filter(|_| opts.index_only.enabled()) {
+            let (old, new) = replacement.split_once(';').context("invalid ThinLTO suffix replacement")?;
+            if let Some(replaced) = bald_llvm_lto_types::replace_module_suffix(&identifier, old, new) {
+                identifier = Cow::Owned(replaced);
+            }
+        }
+        Ok(identifier)
+    })?;
+    let objects = compiler.run_tasks(encoded, select)?;
     ensure!(opts.index_only.enabled() || !objects.is_empty(), "LLVM helper produced no objects");
     Ok(objects)
 }

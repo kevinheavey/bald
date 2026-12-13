@@ -152,6 +152,19 @@ pub fn path(path: &Path) -> Result<&str> {
     path.to_str().context("LTO protocol path is not UTF-8")
 }
 pub fn encode(config: &Config<'_>, modules: &[Module<'_>]) -> Result<Vec<u8>> {
+    encode_modules(
+        config,
+        modules.iter().map(|module| {
+            Ok(Module { identifier: Cow::Borrowed(module.identifier.as_ref()), symbols: module.symbols })
+        }),
+    )
+}
+
+/// Encode each transformed identifier immediately, without staging a second module list.
+pub fn encode_modules<'a>(
+    config: &Config<'_>,
+    modules: impl ExactSizeIterator<Item = Result<Module<'a>>>,
+) -> Result<Vec<u8>> {
     ensure!(config.flags & (NATIVE | DISCARDED_COMDATS) == 0, "invalid LTO flags");
     let settings = Settings::checked([
         config.flags
@@ -176,8 +189,10 @@ pub fn encode(config: &Config<'_>, modules: &[Module<'_>]) -> Result<Vec<u8>> {
             bytes(&mut out, value.as_bytes())?;
         }
     }
-    count(&mut out, modules.len())?;
+    let module_count = modules.len();
+    count(&mut out, module_count)?;
     for m in modules {
+        let m = m?;
         bytes(&mut out, m.identifier.as_bytes())?;
         match m.symbols {
             Resolutions::Named(values) => {
@@ -200,7 +215,7 @@ pub fn encode(config: &Config<'_>, modules: &[Module<'_>]) -> Result<Vec<u8>> {
         count(&mut out, config.discarded_comdats.len())?;
     }
     for (module, name) in config.discarded_comdats {
-        ensure!(*module < modules.len(), "invalid discarded COMDAT module");
+        ensure!(*module < module_count, "invalid discarded COMDAT module");
         count(&mut out, *module)?;
         bytes(&mut out, name)?;
     }

@@ -16,5 +16,5 @@ pub(super) fn matches(scan: &MemberScan<'_>, mut bytes: &[u8], count: usize) -> 
         bytes = &bytes[prefix.len()..];
         seen += 1;
     }
-    !scan.is_lto && seen == count && bytes.is_empty()
+    !scan.is_lto() && seen == count && bytes.is_empty()
 }

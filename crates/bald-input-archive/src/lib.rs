@@ -23,12 +23,37 @@ pub struct Member<'link> {
     pub data: &'link [u8],
 }
 
+/// The member order is fixed by the header offsets recorded in the parser.
+///
+/// ```compile_fail,E0616
+/// fn replace(archive: &mut bald_input_archive::ExpandedArchive<'_>) {
+///     archive.member_spans.reverse();
+/// }
+/// ```
 pub struct ExpandedArchive<'link> {
-    pub members: Vec<Member<'link>>,
+    members: Vec<Member<'link>>,
     pub member_bytes: u64,
     /// Reuse the parser's spans until expansion can identify cold IR members.
-    pub member_spans: Vec<(usize, usize)>,
-    pub index: Option<bald_input_archive_index::Index<'link>>,
+    member_spans: Vec<(usize, usize)>,
+    index: Option<bald_input_archive_index::Index<'link>>,
+}
+
+pub type MemberPairs<'link> =
+    rayon::iter::Zip<rayon::vec::IntoIter<Member<'link>>, rayon::vec::IntoIter<(usize, usize)>>;
+
+impl<'link> ExpandedArchive<'link> {
+    pub fn members(&self) -> &[Member<'link>] {
+        &self.members
+    }
+
+    /// Keep the index alive until indexed expansion has finished using the pairs.
+    pub fn with_pairs<R>(
+        self,
+        par: &bald_par::Par,
+        f: impl FnOnce(MemberPairs<'link>, Option<&bald_input_archive_index::Index<'link>>) -> R,
+    ) -> R {
+        f(par.into_iter(self.members).zip(par.into_iter(self.member_spans)), self.index.as_ref())
+    }
 }
 
 pub fn parse_archive<'link, const THIN: bool>(
@@ -394,6 +419,7 @@ fn parse_archive_impl<'link, const UNIQUE_NAMES: bool, const LTO_IDENTIFIERS: bo
     } else {
         inline_member_bytes
     };
+    check_counts(members.len(), spans.len())?;
     Ok(ExpandedArchive { members, member_bytes, member_spans: spans, index })
 }
 
@@ -570,4 +596,18 @@ mod tests {
         // A reference past the end of the table is still an error.
         assert!(member_name(b"/9999           ", names).is_err());
     }
+}
+
+fn check_counts(members: usize, spans: usize) -> Result<()> {
+    anyhow::ensure!(members == spans, "archive member and span counts differ");
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn parallel_expansion_never_truncates_unpaired_members_or_spans() {
+    assert!(check_counts(0, 0).is_ok());
+    assert!(check_counts(2, 2).is_ok());
+    assert!(check_counts(2, 1).is_err());
+    assert!(check_counts(1, 2).is_err());
 }

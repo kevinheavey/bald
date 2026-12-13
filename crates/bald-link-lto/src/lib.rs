@@ -54,26 +54,7 @@ pub struct RunOptions<'a> {
 }
 use bald_link_lto_select::{reports, select_archive_ir, wrapping};
 
-struct Retained<T> {
-    units: Vec<T>,
-    positions: Vec<usize>,
-}
-
-impl<T> Retained<T> {
-    fn with_capacity(size: usize) -> Self {
-        Self { units: Vec::with_capacity(size), positions: Vec::with_capacity(size) }
-    }
-    fn push(&mut self, position: usize, unit: T) {
-        self.units.push(unit);
-        self.positions.push(position);
-    }
-    fn physical_order(self) -> Self {
-        let mut physical: Vec<_> = self.units.into_iter().zip(self.positions).collect();
-        physical.sort_by_key(|&(_, position)| position);
-        let (units, positions) = physical.into_iter().unzip();
-        Self { units, positions }
-    }
-}
+use bald_lto_initial_bindings::Retained;
 
 struct ClaimedInputs<'link, 'names> {
     retained: Retained<RawInput<'link>>,
@@ -307,9 +288,9 @@ fn claim_inputs<'link: 'names, 'names>(
     let comdats = bald_lto_symbols::groups::select(
         par,
         storage,
-        &retained.units,
+        retained.units(),
         (
-            &retained.positions,
+            retained.positions(),
             selection.map(|s| s.live.as_slice()),
             selection.map(|s| s.extracted.as_slice()),
             index_order.filter(|_| symbol_options.extraction.ld_lld),
@@ -549,7 +530,7 @@ pub fn run<'link: 'options, 'options>(
         )
     });
     let ClaimedInputs {
-        retained: Retained { units: mut kept, positions: kept_positions },
+        mut retained,
         claimed,
         insertion_symbols,
         claimed_member,
@@ -574,6 +555,7 @@ pub fn run<'link: 'options, 'options>(
             setup.plugin.cleanup()?;
         }
         bald_link_lto_plugin::finish_empty_assembly(options.plugin.arguments)?;
+        let (mut kept, kept_positions) = retained.into_parts();
         let provenance = reports::without_codegen(
             par,
             input_context,
@@ -594,12 +576,12 @@ pub fn run<'link: 'options, 'options>(
             wrapping::strong_definitions(claimed.iter().flat_map(|file| &file.symbols), options.symbols.wrap);
     }
     if !options.symbols.extraction.ld_lld {
-        bald_lto_rescan::reload::reopen_commons(par, &mut kept, &kept_positions, &claimed, &mut native);
+        bald_lto_rescan::reload::reopen_commons(par, &mut retained, &claimed, &mut native);
         bald_lto_symbols::initial_bindings::preserve_with_native_history(
             par,
-            &mut kept,
+            &mut retained,
             &lto_references,
-            Some((&kept_positions, selection.as_ref().and_then(|s| s.index_order.as_deref()), &claimed)),
+            (selection.as_ref().and_then(|s| s.index_order.as_deref()), &claimed),
             &deferred_bindings,
             &native,
         );
@@ -622,23 +604,22 @@ pub fn run<'link: 'options, 'options>(
         if !lto_references.is_empty() {
             bald_link_lto_generated::deferred::references(
                 par,
-                &kept,
-                (&kept_positions, selection.as_ref().and_then(|s| s.index_order.as_deref()), &claimed),
+                retained.units(),
+                (retained.positions(), selection.as_ref().and_then(|s| s.index_order.as_deref()), &claimed),
                 &lto_undefined,
                 &mut native,
             );
         }
         bald_lto_symbols::initial_bindings::preserve_definitions_at(
-            &kept,
-            &kept_positions,
+            retained.units(),
+            retained.positions(),
             selection.as_ref().and_then(|s| s.index_order.as_deref()),
             &claimed,
             &mut native,
         );
         bald_lto_rescan::reload::preserve_with_plan(
             par,
-            &mut kept,
-            &kept_positions,
+            &mut retained,
             &claimed,
             &lto_references,
             options.symbols.undefined.iter().map(|name| name.as_bytes()),
@@ -652,8 +633,8 @@ pub fn run<'link: 'options, 'options>(
     }
     let common_exclusions = if options.symbols.extraction.ld_lld {
         bald_lld_common_owners::exclusions(
-            &kept,
-            &kept_positions,
+            retained.units(),
+            retained.positions(),
             selection.as_ref().and_then(|s| s.index_order.as_deref()),
             &claimed,
             options.symbols.exclude_libs,
@@ -711,8 +692,7 @@ pub fn run<'link: 'options, 'options>(
         bald_lto_symbols::lld::preserve(
             par,
             storage,
-            &mut kept,
-            &kept_positions,
+            &mut retained,
             selection.as_ref().and_then(|s| s.index_order.as_deref()),
             &claimed,
             (options.symbols.extraction.keep_commons, &native),
@@ -723,19 +703,19 @@ pub fn run<'link: 'options, 'options>(
     let native_preempted = (!options.symbols.extraction.ld_lld)
         .then(|| bald_link_lto_generated::preemption::native_names(&claimed, &resolutions, &native));
     let mut generated_at = if options.symbols.extraction.ld_lld {
-        bald_link_lto_generated::index_order::lld_position(&kept_positions, &claimed)
+        bald_link_lto_generated::index_order::lld_position(retained.positions(), &claimed)
     } else {
         let at = bald_link_lto_generated::index_order::read_frontier(
-            &kept,
-            &kept_positions,
+            retained.units(),
+            retained.positions(),
             &claimed,
             selection.as_ref().and_then(|s| s.index_order.as_deref()),
             claimed_member,
         );
-        bald_input_rank::plugin_insertion(&kept, at, claimed_member)
+        bald_input_rank::plugin_insertion(retained.units(), at, claimed_member)
     };
     let mut generated = GeneratedInputs { objects: Vec::new(), libraries: Vec::new(), library_paths: Vec::new() };
-    let has_regular = kept.iter().zip(&kept_positions).any(|(unit, &position)| {
+    let has_regular = retained.pairs().any(|(unit, position)| {
         matches!(unit, RawInput::Object(_))
             || matches!(unit, RawInput::Member(_))
                 && selection.as_ref().is_some_and(|selection| selection.live[position])
@@ -797,10 +777,10 @@ pub fn run<'link: 'options, 'options>(
         generated.library_paths.extend(output.library_paths);
     }
     let generated_count = generated.objects.len();
-    let library_rescan =
-        (!options.symbols.extraction.ld_lld && generated_count != 0).then_some(kept.len() + generated_count);
+    let library_rescan = (!options.symbols.extraction.ld_lld && generated_count != 0)
+        .then_some(retained.units().len() + generated_count);
     if generated_count != 0 || !generated.libraries.is_empty() {
-        bald_input_rank::rescan_after_plugin(&kept, generated_at, false);
+        bald_input_rank::rescan_after_plugin(retained.units(), generated_at, false);
     }
     for setup in &mut plugins {
         setup.gcc_wrapper = None;
@@ -809,6 +789,7 @@ pub fn run<'link: 'options, 'options>(
     let strong =
         if options.symbols.extraction.ld_lld { lto_undefined.iter().copied().collect() } else { Default::default() };
     let saved_objects = (options.plugin.lld && options.plugin.save_temps).then(|| generated.objects.clone());
+    let (kept, kept_positions) = retained.into_parts();
     let mut out = integrate_generated(
         par,
         input_context,
@@ -965,6 +946,9 @@ fn physical_order_preserves_repeated_fat_input_positions() {
     inputs.push(0, "native");
     inputs.push(0, "extra");
     let inputs = inputs.physical_order();
-    assert_eq!(inputs.units, ["native", "extra", "shared"]);
-    assert_eq!(inputs.positions, [0, 0, 3]);
+    assert_eq!(inputs.units(), ["native", "extra", "shared"]);
+    assert_eq!(inputs.positions(), [0, 0, 3]);
+    let (mut units, positions) = inputs.into_parts();
+    units.insert(positions.partition_point(|&at| at < 1), "generated");
+    assert_eq!(units, ["native", "extra", "generated", "shared"]);
 }

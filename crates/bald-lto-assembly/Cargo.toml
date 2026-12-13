@@ -1,6 +1,6 @@
 [package]
 name = "bald-lto-assembly"
-version = "4.0.0"
+version = "4.0.1"
 include.workspace = true
 license.workspace = true
 repository.workspace = true

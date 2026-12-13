@@ -13,6 +13,7 @@ bald-par.workspace = true
 bald-elf-types.workspace = true
 bald-dynamic.workspace = true
 bald-lto-abi.workspace = true
+bald-lto-initial-bindings.workspace = true
 bald-lto-resolution.workspace = true
 bald-input-types.workspace = true
 bald-input-name.workspace = true

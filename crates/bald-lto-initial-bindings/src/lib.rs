@@ -40,13 +40,20 @@ pub fn preserve_with_history<'link>(
 #[cold]
 pub fn preserve_with_native_history<'link>(
     par: &bald_par::Par,
-    inputs: &mut [RawInput<'link>],
+    inputs: &mut Retained<RawInput<'link>>,
     references: &[&[u8]],
-    order: Option<InitialOrder<'_, 'link>>,
+    order: (Option<&[usize]>, &[ClaimedFile<'link>]),
     deferred: &[usize],
     native: &NativeSymbols<'_>,
 ) {
-    preserve_bindings(par, inputs, references, order, deferred, Some(native));
+    preserve_bindings(
+        par,
+        &mut inputs.units,
+        references,
+        Some((&inputs.positions, order.0, order.1)),
+        deferred,
+        Some(native),
+    );
 }
 
 fn preserve_bindings<'link>(
@@ -200,5 +207,52 @@ fn preserve_bindings<'link>(
                     .retain(|name, symbol| bound.get(name).is_none_or(|&version| !displaced(name, symbol, version)));
             }
         }
+    }
+}
+
+/// Original physical positions follow units through every in-place rescan.
+/// Several native payloads can share the same fat input's position.
+///
+/// ```compile_fail,E0616
+/// fn reorder(inputs: &mut bald_lto_initial_bindings::Retained<u32>) {
+///     inputs.units.reverse();
+/// }
+/// ```
+pub struct Retained<T> {
+    units: Vec<T>,
+    positions: Vec<usize>,
+}
+
+impl<T> Retained<T> {
+    pub fn with_capacity(size: usize) -> Self {
+        Self { units: Vec::with_capacity(size), positions: Vec::with_capacity(size) }
+    }
+    pub fn push(&mut self, position: usize, unit: T) {
+        self.units.push(unit);
+        self.positions.push(position);
+    }
+    pub fn physical_order(self) -> Self {
+        let mut physical: Vec<_> = self.units.into_iter().zip(self.positions).collect();
+        physical.sort_by_key(|&(_, position)| position);
+        let (units, positions) = physical.into_iter().unzip();
+        Self { units, positions }
+    }
+    pub fn units(&self) -> &[T] {
+        &self.units
+    }
+    pub fn positions(&self) -> &[usize] {
+        &self.positions
+    }
+    pub fn pairs(&self) -> impl ExactSizeIterator<Item = (&T, usize)> {
+        self.units.iter().zip(self.positions.iter().copied())
+    }
+    pub fn pairs_mut(&mut self) -> impl ExactSizeIterator<Item = (&mut T, usize)> {
+        self.units.iter_mut().zip(self.positions.iter().copied())
+    }
+    pub fn unit_mut(&mut self, index: usize) -> &mut T {
+        &mut self.units[index]
+    }
+    pub fn into_parts(self) -> (Vec<T>, Vec<usize>) {
+        (self.units, self.positions)
     }
 }

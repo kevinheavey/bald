@@ -70,7 +70,7 @@ fn native_summary_and_materialization_preserve_distinct_ownership() {
     let outer = object("fat_fallback", true, Some(&native));
     let scan =
         bald_test_support_par::par(|par| scan_member_retained(par, &storage, "lib.a(combined.o)", &outer)).unwrap();
-    assert!(scan.is_lto && scan.summary_known && scan.has_object_only);
+    assert!(scan.is_lto() && scan.summary_known() && scan.has_object_only);
     assert_eq!(scan.symbols.len(), 2);
     assert!(matches!(scan.symbols[0], LazySym::StrongDef(b"ir_part")));
     assert!(matches!(scan.symbols[1], LazySym::StrongDef(b"native_part")));
@@ -161,7 +161,7 @@ fn renamed_native_metadata_is_not_a_second_plugin_input() {
     let offset = renamed.windows(old_name.len()).position(|row| row == old_name).unwrap();
     renamed[offset..offset + old_name.len()].copy_from_slice(b".renamed_payload\0");
     let summary = bald_test_support_par::par(|par| scan_member_retained(par, &storage, "renamed.o", &renamed)).unwrap();
-    assert!(summary.is_lto && !summary.has_object_only);
+    assert!(summary.is_lto() && !summary.has_object_only);
     assert_eq!(summary.symbols.len(), 1);
     assert!(matches!(summary.symbols[0], LazySym::StrongDef(b"ir_part")));
     assert!(

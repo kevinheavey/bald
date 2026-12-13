@@ -5,6 +5,7 @@ use bald_input_types::RawInput;
 use bald_lto_abi::{
     CommonBinding, CommonProvider, IrFacts, LDPK_COMMON, LDPK_DEF, LDPK_UNDEF, LDPK_WEAKDEF, LDPK_WEAKUNDEF,
 };
+use bald_lto_initial_bindings::Retained;
 use bald_lto_resolution::{ClaimedFile, NativeSymbols, Winner, lookup_name};
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -65,12 +66,11 @@ fn common_root<'a>(
 /// ordinary earlier-library barrier removes its definitions.
 pub fn reopen_commons<'link: 'names, 'names>(
     par: &bald_par::Par,
-    inputs: &mut [RawInput<'link>],
-    positions: &[usize],
+    inputs: &mut Retained<RawInput<'link>>,
     claimed: &[ClaimedFile<'_>],
     native: &mut NativeSymbols<'names>,
 ) {
-    if !inputs.iter().any(|input| matches!(input, RawInput::Dso(_)))
+    if !inputs.units().iter().any(|input| matches!(input, RawInput::Dso(_)))
         || !(claimed.iter().filter(|file| !file.probed).flat_map(|file| &file.symbols).any(|s| s.kind == LDPK_COMMON)
             || native.common_definitions().next().is_some())
     {
@@ -103,7 +103,7 @@ pub fn reopen_commons<'link: 'names, 'names>(
         }
     }
     if native.common_definitions().any(|name| weak.contains_key(name)) {
-        for (index, input) in inputs.iter().enumerate() {
+        for (input, physical) in inputs.pairs() {
             let RawInput::Object(object) = input else {
                 continue;
             };
@@ -111,7 +111,7 @@ pub fn reopen_commons<'link: 'names, 'names>(
                 let name = lookup_name(object.sym_name(symbol), false);
                 if symbol.is_common()
                     && symbol.st_other & 3 == 0
-                    && weak.get(name).is_some_and(|&position| position < positions[index])
+                    && weak.get(name).is_some_and(|&position| position < physical)
                     && !native.defines(name, false)
                 {
                     upgraded.insert(name.to_vec());
@@ -128,12 +128,12 @@ pub fn reopen_commons<'link: 'names, 'names>(
     if upgraded.is_empty() {
         return;
     }
-    for (index, input) in inputs.iter_mut().enumerate() {
+    for (input, physical) in inputs.pairs_mut() {
         let RawInput::Dso(dso) = input else { continue };
         let names: Vec<_> = upgraded
             .iter()
             .filter(|name| {
-                positions[index] < weak[name.as_slice()]
+                physical < weak[name.as_slice()]
                     && !native.local_references.contains(name.as_slice())
                     && dso.definition(name).is_some_and(|symbol| dso.displaces_common(symbol))
             })
@@ -161,17 +161,16 @@ pub fn reopen_commons<'link: 'names, 'names>(
 /// Reloaded DSOs can acquire demand from later regular objects even when a
 /// later regular definition already supplies the name. Weak undefineds and
 /// definitions read before the DSO do not create that demand.
-fn retain_native(inputs: &mut [RawInput<'_>], positions: &[usize], first: usize, native: &NativeSymbols<'_>) {
+fn retain_native(inputs: &mut Retained<RawInput<'_>>, first: usize, native: &NativeSymbols<'_>) {
     if native.references.is_empty()
         || !inputs
-            .iter()
-            .enumerate()
-            .any(|(i, input)| positions[i] > first && matches!(input, RawInput::Dso(dso) if dso.as_needed))
+            .pairs()
+            .any(|(input, position)| position > first && matches!(input, RawInput::Dso(dso) if dso.as_needed))
     {
         return;
     }
     let mut names = FxHashMap::default();
-    for (index, input) in inputs.iter().enumerate() {
+    for (input, physical) in inputs.pairs() {
         let RawInput::Object(object) = input else {
             continue;
         };
@@ -183,16 +182,16 @@ fn retain_native(inputs: &mut [RawInput<'_>], positions: &[usize], first: usize,
             let row = names.entry(name.to_vec()).or_insert((usize::MAX, 0));
             if symbol.is_undef() {
                 if symbol.binding() != STB_WEAK {
-                    row.1 = row.1.max(positions[index]);
+                    row.1 = row.1.max(physical);
                 }
             } else if !symbol.is_common() {
-                row.0 = row.0.min(positions[index]);
+                row.0 = row.0.min(physical);
             }
         }
     }
-    for (index, input) in inputs.iter_mut().enumerate() {
+    for (input, physical) in inputs.pairs_mut() {
         let RawInput::Dso(dso) = input else { continue };
-        let position = positions[index];
+        let position = physical;
         if dso.as_needed
             && position > first
             && names.iter().any(|(name, &(definition, reference))| {
@@ -210,37 +209,33 @@ fn retain_native(inputs: &mut [RawInput<'_>], positions: &[usize], first: usize,
 /// Called only for GNU LTO, after original binding and visibility decisions.
 pub fn preserve<'link: 'names, 'names>(
     par: &bald_par::Par,
-    inputs: &mut [RawInput<'link>],
-    positions: &[usize],
+    inputs: &mut Retained<RawInput<'link>>,
     claimed: &[ClaimedFile<'_>],
     references: &[&[u8]],
     native: &mut NativeSymbols<'names>,
     facts: &mut Option<Box<IrFacts>>,
 ) {
-    preserve_with_roots(par, inputs, positions, claimed, references, std::iter::empty(), native, facts);
+    preserve_with_roots(par, inputs, claimed, references, std::iter::empty(), native, facts);
 }
 
 /// Command roots remain regular demand when their IR COMMON is eliminated.
-#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn preserve_with_roots<'link: 'names, 'names, 'roots>(
     par: &bald_par::Par,
-    inputs: &mut [RawInput<'link>],
-    positions: &[usize],
+    inputs: &mut Retained<RawInput<'link>>,
     claimed: &[ClaimedFile<'_>],
     references: &[&[u8]],
     forced: impl IntoIterator<Item = &'roots [u8]>,
     native: &mut NativeSymbols<'names>,
     facts: &mut Option<Box<IrFacts>>,
 ) {
-    preserve_with_plan(par, inputs, positions, claimed, references, forced, None, native, facts);
+    preserve_with_plan(par, inputs, claimed, references, forced, None, native, facts);
 }
 
 /// Script demand and a prior weak DSO keep a later strong COMMON provider.
 #[expect(clippy::too_many_arguments)]
 pub fn preserve_with_plan<'link: 'names, 'names, 'roots>(
     par: &bald_par::Par,
-    inputs: &mut [RawInput<'link>],
-    positions: &[usize],
+    inputs: &mut Retained<RawInput<'link>>,
     claimed: &[ClaimedFile<'_>],
     references: &[&[u8]],
     forced: impl IntoIterator<Item = &'roots [u8]>,
@@ -257,11 +252,10 @@ pub fn preserve_with_plan<'link: 'names, 'names, 'roots>(
     let mut libraries = None;
     let original_libraries = || {
         inputs
-            .iter()
-            .enumerate()
+            .pairs()
             .filter_map(
-                |(index, input)| {
-                    if let RawInput::Dso(dso) = input { Some((positions[index], &**dso)) } else { None }
+                |(input, physical)| {
+                    if let RawInput::Dso(dso) = input { Some((physical, &**dso)) } else { None }
                 },
             )
             .collect::<Vec<_>>()
@@ -324,9 +318,9 @@ pub fn preserve_with_plan<'link: 'names, 'names, 'roots>(
         {
             continue;
         }
-        for (index, input) in inputs.iter_mut().enumerate() {
+        for (input, physical) in inputs.pairs_mut() {
             let RawInput::Dso(dso) = input else { continue };
-            if positions[index] <= first
+            if physical <= first
                 || !dso.definition(name).is_some_and(|symbol| !symbol.weak && dso.displaces_common(symbol))
             {
                 continue;
@@ -344,10 +338,10 @@ pub fn preserve_with_plan<'link: 'names, 'names, 'roots>(
             break;
         }
     }
-    if !inputs.iter().enumerate().any(|(index, input)| positions[index] > first && matches!(input, RawInput::Dso(_))) {
+    if !inputs.pairs().any(|(input, physical)| physical > first && matches!(input, RawInput::Dso(_))) {
         return;
     }
-    retain_native(inputs, positions, first, native);
+    retain_native(inputs, first, native);
     let mut commons: FxHashSet<_> = native.common_definitions().collect();
     if !commons.is_empty() {
         for symbol in claimed.iter().flat_map(|file| &file.symbols) {
@@ -363,6 +357,7 @@ pub fn preserve_with_plan<'link: 'names, 'names, 'roots>(
     // and the reload barrier; no DSO definition table is copied or rescanned.
     let providers: Vec<_> = {
         let libraries: Vec<_> = inputs
+            .units()
             .iter()
             .enumerate()
             .filter_map(|(index, input)| if let RawInput::Dso(dso) = input { Some((index, &**dso)) } else { None })
@@ -382,9 +377,9 @@ pub fn preserve_with_plan<'link: 'names, 'names, 'roots>(
     let demanded: FxHashSet<_> = providers.iter().map(|&(_, index)| index).collect();
     let mut needed = FxHashSet::default();
     let mut duplicate = FxHashSet::default();
-    for (index, input) in inputs.iter_mut().enumerate() {
+    for (index, (input, physical)) in inputs.pairs_mut().enumerate() {
         let RawInput::Dso(dso) = input else { continue };
-        if positions[index] > first {
+        if physical > first {
             if needed.contains(dso.soname.as_slice()) {
                 duplicate.insert(index);
             }
@@ -418,7 +413,7 @@ pub fn preserve_with_plan<'link: 'names, 'names, 'roots>(
     // DSO's DT_NEEDED is not read as a new definition during the reload.
     for (name, index) in providers {
         if duplicate.contains(&index) {
-            let RawInput::Dso(library) = &mut inputs[index] else { unreachable!() };
+            let RawInput::Dso(library) = inputs.unit_mut(index) else { unreachable!() };
             // First-read IR demand was provisional: after codegen, an actual
             // regular reference can retain this conditional library again.
             if library.common_checked {
