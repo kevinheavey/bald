@@ -1,4 +1,4 @@
-//! Captured Clang links with a direct run of bitcode objects. The native
+//! Captured Clang links with direct bitcode and an optional IR archive. The native
 //! executable checker sees the generated objects at the same position.
 //! It must independently prove the archive, DSO and loader obligations.
 use crate::{Coverage, Mode, Producer, read_modules, resolution::Scope};
@@ -10,36 +10,81 @@ use std::io;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-fn profile(cmd: &Invocation) -> Result<(Mode, Range<usize>, Vec<&str>), Error> {
+struct Plan<'a> {
+    mode: Mode,
+    range: Range<usize>,
+    files: Vec<(String, &'a [u8])>,
+}
+
+impl Plan<'_> {
+    fn inputs(&self) -> Vec<(&str, &[u8])> {
+        self.files.iter().map(|(name, data)| (name.as_str(), *data)).collect()
+    }
+}
+
+fn profile(cmd: &Invocation) -> Result<Plan<'_>, Error> {
     let bad = || Unsupported("expected adjacent direct LLVM inputs in the working directory".into());
-    let mut names = Vec::new();
+    let mut files = Vec::new();
     let mut first = None;
     for (i, input) in cmd.inputs.iter().enumerate() {
         let bytes = input.bytes.as_ref();
         if bytes.starts_with(b"BC\xc0\xde") {
             let name = input.path.file_name().and_then(|n| n.to_str()).ok_or_else(bad)?;
+            let start = *first.get_or_insert(i);
             if input.path.as_os_str() != cmd.cwd.join(name).as_os_str()
                 || !name.ends_with(".o")
-                || i != *first.get_or_insert(i) + names.len()
+                || i != start + files.len()
                 || input.state.whole_archive
+                || input.state != cmd.inputs[start].state
                 || input.group.is_some()
                 || cmd.argv.iter().filter(|a| *a == name).count() != 1
-                || names.contains(&name)
+                || files.iter().any(|(path, _)| path == name)
             {
                 return Err(bad());
             }
-            names.push(name);
+            files.push((name.to_owned(), bytes));
         } else if ![b"\x7fELF".as_slice(), b"!<arch>\n", b"!<thin>\n"].iter().any(|prefix| bytes.starts_with(prefix)) {
             return Err(bad());
         }
     }
     let start = first.ok_or_else(bad)?;
-    let end = start + names.len();
-    if cmd.scripts.iter().any(|s| s.inputs.start < end && s.inputs.end > start) {
+    let end = start + files.len();
+    let mode = if cmd.argv.iter().any(|s| s == "-plugin-opt=thinlto") { Mode::Thin } else { Mode::Full };
+    let mut plan = Plan { mode, range: start..end, files };
+    if let Some(archive) = cmd.inputs.get(end)
+        && archive.bytes.starts_with(b"!<arch>\n")
+        && archive.path.parent() == Some(&cmd.cwd)
+    {
+        let name = archive.path.file_name().and_then(|n| n.to_str()).ok_or_else(bad)?;
+        if !name.ends_with(".a")
+            || cmd.argv.iter().filter(|a| *a == name).count() != 1
+            || archive.group.is_some()
+            || archive.state != cmd.inputs[start].state
+            || cmd.inputs[..start].iter().any(|f| !regular(&f.bytes))
+        {
+            return Err(bad());
+        }
+        let direct = read_modules(&plan.inputs(), mode)?;
+        let mut native = std::collections::BTreeSet::new();
+        for f in cmd.inputs.iter().filter(|f| regular(&f.bytes)) {
+            let obj = bald_validate_elf::parse(&f.bytes).map_err(|why| Unsupported(why.to_string()))?;
+            native.extend(obj.symbols.iter().filter_map(|s| (s.bind != 0).then_some(s.name)));
+        }
+        let selected = bald_validate_bitcode::archive::select(&archive.bytes, mode.stage(), &direct, &native)
+            .map_err(|why| Unsupported(why.into()))?;
+        for member in selected {
+            let suffix = match cmd.driver {
+                Driver::Gnu => String::new(),
+                Driver::Lld => format!(" at {}", member.offset),
+            };
+            plan.files.push((format!("{name}({}{suffix})", member.name), member.data));
+        }
+        plan.range.end += 1;
+    }
+    if cmd.scripts.iter().any(|s| s.inputs.start < plan.range.end && s.inputs.end > start) {
         return Err(bad());
     }
-    let mode = if cmd.argv.iter().any(|s| s == "-plugin-opt=thinlto") { Mode::Thin } else { Mode::Full };
-    Ok((mode, start..end, names))
+    Ok(plan)
 }
 
 /// Use this same parser with Record::prepare_with and replay_with.
@@ -91,20 +136,21 @@ pub fn discover(
     }
     cmd.argv.clone_from_slice(argv);
     cmd.require_native = true;
-    let (mode, _, names) = profile(&cmd).map_err(io::Error::other)?;
+    let Plan { mode, files, .. } = profile(&cmd).map_err(io::Error::other)?;
     let out = cmd.output.to_str().ok_or_else(bad)?;
     let mut extra = vec![PathBuf::from(format!("{out}.resolution.txt"))];
     match mode {
         Mode::Full => extra.push(format!("{out}.lto.o").into()),
         Mode::Thin => {
-            for (i, name) in names.iter().enumerate() {
+            for (i, (name, _)) in files.iter().enumerate() {
                 let object = match cmd.driver {
+                    Driver::Lld if name.ends_with(')') => format!("{out}.lto.{name}.o"),
                     Driver::Lld => format!("{out}.lto.{name}"),
                     Driver::Gnu => format!("{out}.lto.o{}", i + 1),
                 };
                 extra.push(object.into());
             }
-            extra.extend(names.iter().map(|name| cmd.cwd.join(format!("{name}.3.import.bc"))));
+            extra.extend(files.iter().map(|(name, _)| cmd.cwd.join(format!("{name}.3.import.bc"))));
         }
     }
     Ok((cmd, extra))
@@ -114,13 +160,15 @@ pub fn discover(
 /// the resolution transcript, backend outputs, then ThinLTO import snapshots.
 pub fn validate(saved: &Replay, extra: &[Vec<u8>]) -> Result<Coverage, Error> {
     let cmd = &saved.invocation;
-    let (mode, range, names) = profile(cmd)?;
-    let count = if mode == Mode::Full { 1 } else { names.len() };
+    let plan = profile(cmd)?;
+    let mode = plan.mode;
+    let range = plan.range.clone();
+    let files = plan.inputs();
+    let count = if mode == Mode::Full { 1 } else { files.len() };
     let thin = mode == Mode::Thin;
     if !cmd.require_native || extra.len() != 1 + count + if thin { count } else { 0 } {
         return Err(Unsupported("incomplete compiler output bundle".into()));
     }
-    let files = names.into_iter().zip(cmd.inputs[range.clone()].iter().map(|f| f.bytes.as_ref())).collect::<Vec<_>>();
     let modules = read_modules(&files, mode)?;
     let native = cmd.inputs.iter().filter(|f| regular(&f.bytes)).map(|f| f.bytes.as_ref()).collect::<Vec<_>>();
     let scope = Scope::new(&native, &modules, true)?;
@@ -131,19 +179,21 @@ pub fn validate(saved: &Replay, extra: &[Vec<u8>]) -> Result<Coverage, Error> {
     scope.generated(mode, &modules, &objects.iter().map(Vec::as_slice).collect::<Vec<_>>())?;
 
     let mut projected = cmd.clone();
-    for (i, object) in objects.iter().enumerate() {
-        projected.inputs[range.start + i].bytes = object.as_slice().into();
-    }
-    if !thin {
-        projected.inputs.drain(range.start + 1..range.end);
-        for script in &mut projected.scripts {
-            if script.inputs.start >= range.end {
-                script.inputs.start -= range.len() - 1;
-                script.inputs.end -= range.len() - 1;
-            }
+    projected.inputs.splice(
+        range.clone(),
+        objects.iter().map(|object| {
+            let mut input = cmd.inputs[range.start].clone();
+            input.bytes = object.as_slice().into();
+            input
+        }),
+    );
+    for script in &mut projected.scripts {
+        if script.inputs.start >= range.end {
+            script.inputs.start = script.inputs.start - range.len() + count;
+            script.inputs.end = script.inputs.end - range.len() + count;
         }
     }
-    // Archive extraction might change an IR decision. Exclude it and
+    // Native archive extraction might change an IR decision. Exclude it and
     // require every ordinary direct object in exact projected order.
     let selected = select_dynamic(&projected).map_err(|e| Unsupported(format!("LTO archive selection: {e:?}")))?;
     let direct = projected.inputs.iter().filter(|f| regular(&f.bytes)).map(|f| f.bytes.as_ref());

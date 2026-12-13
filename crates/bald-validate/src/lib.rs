@@ -142,15 +142,18 @@ pub fn validate_invocation(cmd: &Invocation, image: &[u8]) -> Result<Coverage, E
 }
 
 /// Use a verified initial image to account for inactive string pool bytes.
-pub fn validate_after(initial: &Replay, edit: &Replay) -> Result<Coverage, Error> {
-    if !retired::compatible(&initial.invocation, &edit.invocation) {
+pub fn validate_after(initial: impl std::borrow::Borrow<Replay>, edit: &Replay) -> Result<Coverage, Error> {
+    let cold = initial.borrow();
+    if !retired::compatible(&cold.invocation, &edit.invocation) {
         return Err(Error::Unsupported("expected two hosted incremental GNU PIE links".into()));
     }
-    validate_invocation(&initial.invocation, &initial.image).map_err(|e| e.context("initial link"))?;
-    command(&edit.invocation, &edit.image, Some(initial))
+    validate_invocation(&cold.invocation, &cold.image).map_err(|e| e.context("initial link"))?;
+    let retained = retired::retain(cold).map_err(output_error)?;
+    drop(initial);
+    command(&edit.invocation, &edit.image, Some(&retained))
 }
 
-fn command(cmd: &Invocation, image: &[u8], initial: Option<&Replay>) -> Result<Coverage, Error> {
+fn command(cmd: &Invocation, image: &[u8], initial: Option<&retired::Baseline>) -> Result<Coverage, Error> {
     if !cmd.checkable_options() {
         return Err(Error::Unsupported(format!("unchecked output options {:?}", cmd.unchecked)));
     }
@@ -311,7 +314,7 @@ fn check<'a>(
     image: &'a [u8],
     previous: Option<&Prior<'_>>,
     request: Option<ClientRequest<'_>>,
-    commands: Option<(&Invocation, Option<&Replay>)>,
+    commands: Option<(&Invocation, Option<&retired::Baseline>)>,
 ) -> Result<Verdict<'a>, Error> {
     let (invocation, initial) = commands.map(|(c, i)| (Some(c), i)).unwrap_or_default();
     let soname = invocation.and_then(|c| c.soname.as_deref().map(str::as_bytes));
@@ -591,13 +594,7 @@ fn check<'a>(
                 let mut relas = std::mem::take(&mut tables[idx]);
                 relas.sort_by_key(|r| r.offset);
                 if let Some(client) = &client {
-                    // A checked import GOT slot is an ordinary signed
-                    // PC-relative target. Never apply static relaxation.
-                    for r in &mut relas {
-                        if bald_validate_got::is_got(r.kind) && client.got(file, r.symbol).is_some() {
-                            r.kind = 2;
-                        }
-                    }
+                    coverage.fields += client.fields(file, &mut relas);
                 }
                 let base = loc.address;
                 let imported = |r: &bald_validate_elf::Rela| client.as_ref().and_then(|c| c.got(file, r.symbol));
@@ -605,6 +602,9 @@ fn check<'a>(
                 coverage.fields += fields::check_tls::<Error>(s.data, actual, base, &relas, &mut got, via_got, |r| {
                     let paired = bald_validate_got::tls::paired(r.kind);
                     if let Some(client) = &client {
+                        if let Some(target) = client.tls.target(file, r) {
+                            return Ok(target);
+                        }
                         if paired && let Some(slot) = imported(r) {
                             return Ok(slot);
                         }

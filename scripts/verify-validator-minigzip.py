@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Build and validate edited zlib minigzip clients with real GCC and Clang drivers."""
+import argparse
+import gzip
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tarfile
+import tempfile
+
+from elf_facts import Elf
+from script_support import sha256_file
+from static_elf_verification import require
+
+
+# Debian zlib_1.3.dfsg+really1.3.1.orig.tar.gz
+ZLIB_SHA256 = "60dd315c07f616887caa029408308a018ace66e3d142726a97db164b3b8f69fb"
+PAYLOAD = (b"alpha," * 300 + b"bravo," * 400 + b"Charlie" * 3) * 100
+DEFAULT = "state->strategy = Z_DEFAULT_STRATEGY;"
+HUFFMAN = "state->strategy = Z_HUFFMAN_ONLY;"
+
+
+def edit(path, old, new):
+    text = path.read_text()
+    require(old in text, f"missing edit site in {path}")
+    path.write_text(text.replace(old, new))
+
+
+def environment():
+    return {k: v for k, v in os.environ.items()
+            if k not in {"CFLAGS", "CPPFLAGS", "LDFLAGS", "MAKEFLAGS", "MAKEFILES"} and not k.startswith("BALD_")}
+
+
+def setup(args, cc, root):
+    root.mkdir()
+    data = args.zlib.read_bytes()
+    require(hashlib.sha256(data).hexdigest() == ZLIB_SHA256, "wrong zlib source archive")
+    with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+        archive.extractall(root, filter="data")
+    work = root / "zlib-1.3.1"
+    subprocess.run(["sh", "./configure", "--static"], cwd=work, env=dict(environment(), CC=cc),
+                   stdout=subprocess.DEVNULL, check=True, timeout=90)
+    (root / "ld.bfd").symlink_to(args.linker)
+    shim = root / "shim"
+    shim.mkdir()
+    wrapper = shim / "ld.bfd"
+    wrapper.write_text('#!/bin/sh\nexec "$SNAPSHOT" run "$DEST" "$DRIVER" "$@" >"$DEST.pin"\n')
+    wrapper.chmod(0o700)
+    return work
+
+
+def build(args, cc, root, work, stage):
+    source = work / "test" / "minigzip.c"
+    if stage == 2:
+        edit(source, '"wb6 "', '"wb1 "')
+    if stage == 3:
+        edit(work / "gzlib.c", DEFAULT, HUFFMAN)
+    if stage == 4:
+        start = "    prog = argv[0];"
+        edit(source, start, '    if (argc > 1 && strcmp(argv[1], "--version") == 0) '
+             '{ puts(zlibVersion()); return 0; }\n' + start)
+    if stage == 5:
+        edit(work / "gzlib.c", HUFFMAN, DEFAULT)
+    dest = root / str(stage)
+    env = dict(environment(), BALD_CACHE=str(root / "cache"), DRIVER=str(root / "ld.bfd"),
+               DEST=str(dest), SNAPSHOT=str(args.snapshot))
+    flags = f"-B{root}/shim/ -fuse-ld=bfd -Wl,--no-fork,--incremental,--stats"
+    if stage >= 4:
+        flags += ",-z,now"
+    # Restart with exactly the same objects even on no-op stages.
+    force = ["-W", "minigzip.o"] if stage in (1, 6) else []
+    result = subprocess.run(["make", "-j2", "minigzip", *force, f"LDFLAGS={flags}"], cwd=work,
+                            env=env, capture_output=True, text=True, timeout=120)
+    dest.with_suffix(".log").write_text(result.stdout + result.stderr)
+    routes = re.findall(r"^bald:\s+(startup|null-link|patch-link|replace-link):", result.stderr, re.M)
+    expected = ["startup", "null-link", "patch-link" if cc == "gcc" else "replace-link",
+                "replace-link", "startup", "replace-link", "null-link"]
+    require(result.returncode == 0 and routes == [expected[stage]], f"{dest}: expected {expected[stage]}\n{result.stderr}")
+    digest = json.loads((dest / "manifest.json").read_bytes())["output_sha256"]
+    require(sha256_file(work / "minigzip") == digest, f"{dest}: captured output mismatch")
+    return dest, digest, routes[0]
+
+
+def validate(validator, capture, initial, stale=False):
+    pin = capture.with_suffix(".pin").read_text().strip()
+    command = [validator, "--replay-capture", capture, pin]
+    if initial is not None:
+        command += ["--after", initial, initial.with_suffix(".pin").read_text().strip()]
+    result = subprocess.run(command, capture_output=True, text=True, timeout=120)
+    message = (result.stdout + result.stderr).strip()
+    if stale:
+        require(result.returncode == 1 and result.stderr.startswith("contradiction:"),
+                f"{capture}: expected contradiction, got {message}")
+    else:
+        require(result.returncode == 0 and result.stdout.startswith("verified "), f"{capture}: {message}")
+    return message
+
+
+def reject_stale(validator, current, previous, initial):
+    # Re-seal the current inputs with the previous image. A checksum or
+    # unsupported failure is not evidence that the validator caught it.
+    with tempfile.TemporaryDirectory(dir=current.parent) as temp:
+        dest = Path(temp) / "stale"
+        dest.mkdir()
+        manifest = json.loads((current / "manifest.json").read_bytes())
+        for path in current.iterdir():
+            if path.name != "manifest.json":
+                os.link(path, dest / path.name)
+        if previous is None:
+            # Damage the object, preserving the output's valid build ID.
+            obj, = (f for f in manifest["files"] if Path(f["path"]).name == "minigzip.o")
+            data = bytearray((current / obj["sha256"]).read_bytes())
+            text, = (s for s in Elf(bytes(data)).sections if s["name"] == ".text")
+            data[text["offset"]] ^= 1
+            obj["sha256"] = hashlib.sha256(data).hexdigest()
+            with (dest / obj["sha256"]).open("xb") as file:
+                file.write(data)
+        else:
+            digest = previous.name
+            if not (dest / digest).exists():
+                os.link(previous, dest / digest)
+            manifest["output_sha256"] = digest
+        file = dest / "manifest.json"
+        file.write_text(json.dumps(manifest))
+        dest.with_suffix(".pin").write_text(sha256_file(file))
+        reason = validate(validator, dest, initial, stale=True)
+        if previous is None:
+            require("unrelocated byte" in reason, reason)
+        print("  stale" if previous else "  damaged", reason, flush=True)
+
+
+def execute(exe, stage):
+    compressed = subprocess.check_output([exe], input=PAYLOAD, timeout=10)
+    require(gzip.decompress(compressed) == PAYLOAD, "invalid gzip stream")
+    require(subprocess.check_output([exe, "-d"], input=compressed, timeout=10) == PAYLOAD, "invalid minigzip decode")
+    if stage >= 4:
+        require(subprocess.check_output([exe, "--version"], timeout=10) == b"1.3.1\n", "wrong zlib version")
+    return compressed
+
+
+def history(args, cc):
+    root = args.destination / cc
+    work = setup(args, cc, root)
+    previous = anchor = None
+    outputs = []
+    for stage in range(7):
+        dest, digest, route = build(args, cc, root, work, stage)
+        if route == "startup":
+            initial = dest
+            after = None
+        elif route == "replace-link":
+            after = initial
+        else:
+            after = anchor
+        message = validate(args.validator, dest, after)
+        outputs.append(execute(work / "minigzip", stage))
+        print(cc, stage, route, len(outputs[-1]), message, flush=True)
+        if route == "null-link":
+            require(digest == previous.name, "null link rewrote image")
+        else:
+            # A full link starts a new history. Its contract must also
+            # reject the old output without access to the prior snapshot.
+            reject_stale(args.validator, dest, previous, None if route == "startup" else anchor)
+        previous, anchor = dest / digest, after
+    require(outputs[0] == outputs[1] and outputs[2] == outputs[5] == outputs[6] and outputs[3] == outputs[4]
+            and len(set(outputs)) == 3, f"{cc}: unexpected compression changes")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("linker", "snapshot", "validator", "zlib", "destination"):
+        parser.add_argument(f"--{name}", type=Path, required=True)
+    args = parser.parse_args()
+    args.linker = args.linker.resolve(strict=True)
+    args.snapshot = args.snapshot.resolve(strict=True)
+    args.destination = args.destination.resolve()
+    args.destination.mkdir()
+    for cc in ("gcc", "clang"):
+        history(args, cc)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,8 +1,8 @@
 //! Compiler-generated instructions remain trusted. The input symbol
 //! decisions, module identities and externally observable definitions do not.
-use crate::bitcode::{self, Binding, Module};
 use crate::{Mode, Producer};
 use bald_validate::Error::{self, Contradiction, Unsupported};
+use bald_validate_bitcode::{self as bitcode, Binding, Module, Stage};
 use bald_validate_elf::parse;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -140,7 +140,40 @@ impl<'a> Scope<'a> {
         Ok(count)
     }
 
-    /// Check direct imports only. Whether LLVM should import a body and
+    /// Follow module declarations only through functions actually present
+    /// as imports in this snapshot. An unrelated prevailing definition
+    /// alone cannot authorize an additional post-import symbol.
+    fn reachable<'b>(&self, modules: &[Module<'b>], i: usize, after: &Module<'_>) -> BTreeSet<&'b str> {
+        let imported =
+            after.symbols.iter().filter_map(|&(n, b)| (b == Binding::Imported).then_some(n)).collect::<BTreeSet<_>>();
+        let mut allowed = BTreeSet::new();
+        let mut visited = BTreeSet::new();
+        let mut work = vec![i];
+        while let Some(index) = work.pop() {
+            if !visited.insert(index) {
+                continue;
+            }
+            // With several definitions in one source module we cannot
+            // attribute a new declaration to a particular imported body.
+            if index != i && modules[index].symbols.iter().filter(|(_, b)| *b != Binding::Undefined).count() != 1 {
+                continue;
+            }
+            for &(name, binding) in &modules[index].symbols {
+                if index == i || binding == Binding::Undefined {
+                    allowed.insert(name);
+                }
+                if binding == Binding::Undefined
+                    && imported.contains(name)
+                    && let Some(Owner::Ir(next, Binding::Strong)) = self.owners.get(name)
+                {
+                    work.push(*next);
+                }
+            }
+        }
+        allowed
+    }
+
+    /// Check import ownership. Whether LLVM should import a body and
     /// what instructions that body contains remain compiler decisions.
     pub fn imports(&self, modules: &[Module<'_>], saved: &[&[u8]]) -> Result<usize, Error> {
         if saved.len() != modules.len() {
@@ -148,14 +181,18 @@ impl<'a> Scope<'a> {
         }
         let mut count = 0;
         for (i, (before, bytes)) in modules.iter().zip(saved).enumerate() {
-            let after = bitcode::read(bytes, None).map_err(|e| Unsupported(format!("post-import module {i}: {e}")))?;
+            let after = bitcode::read(bytes, Stage::PostImport)
+                .map_err(|e| Unsupported(format!("post-import module {i}: {e}")))?;
             if (before.producer, before.source, before.triple) != (after.producer, after.source, after.triple) {
                 return Err(Contradiction(format!("wrong post-import module {i}")));
             }
+            let allowed = self.reachable(modules, i, &after);
             let original = before.symbols.iter().copied().collect::<BTreeMap<_, _>>();
             let mut seen = BTreeSet::new();
             for (name, binding) in after.symbols {
-                let prior = original.get(name).ok_or_else(|| Unsupported(format!("indirect or new import {name}")))?;
+                if !allowed.contains(name) {
+                    return Err(Contradiction(format!("unrelated post-import symbol {name}")));
+                }
                 let valid = match (binding, self.owners.get(name)) {
                     (Binding::Imported, Some(Owner::Ir(owner, Binding::Strong))) if *owner != i => {
                         count += 1;
@@ -164,7 +201,7 @@ impl<'a> Scope<'a> {
                     (Binding::Undefined, Some(Owner::Native | Owner::Dynamic)) => true,
                     (Binding::Undefined, Some(Owner::Ir(owner, _))) => i != *owner,
                     (Binding::Strong | Binding::Weak, Some(Owner::Ir(owner, expected))) => {
-                        i == *owner && binding == *expected && binding == *prior
+                        i == *owner && binding == *expected && original.get(name) == Some(&binding)
                     }
                     _ => false,
                 };
@@ -248,5 +285,80 @@ impl<'a> Scope<'a> {
             return Err(Contradiction(format!("missing externally visible {name}")));
         }
         Ok(())
+    }
+}
+
+#[test]
+fn transitive_imports_need_the_intermediate_definition() {
+    fn module(symbols: Vec<(&str, Binding)>) -> Module<'_> {
+        Module { source: b"x", producer: b"LLVM", triple: b"x86_64-pc-linux-gnu", symbols }
+    }
+    let owner = |i| Owner::Ir(i, Binding::Strong);
+    let scope =
+        Scope { roots: BTreeSet::new(), owners: BTreeMap::from([("f", owner(1)), ("g", owner(2)), ("h", owner(3))]) };
+    let mut modules = [
+        module(vec![("f", Binding::Undefined)]),
+        module(vec![("f", Binding::Strong), ("g", Binding::Undefined)]),
+        module(vec![("g", Binding::Strong)]),
+        module(vec![("h", Binding::Strong)]),
+    ];
+    let mut after = module(vec![("g", Binding::Imported), ("h", Binding::Imported)]);
+    assert!(!scope.reachable(&modules, 0, &after).contains("g"));
+    after.symbols.push(("f", Binding::Imported));
+    let allowed = scope.reachable(&modules, 0, &after);
+    assert!(allowed.contains("g"));
+    assert!(!allowed.contains("h"));
+    modules[1].symbols.push(("other", Binding::Strong));
+    assert!(!scope.reachable(&modules, 0, &after).contains("g"));
+}
+
+/// All 2^12 declaration graphs without self edges on four labelled modules, each
+/// with one strong definition. For each of the eight sets of imports by
+/// module 0, compare the checker to a Boolean path matrix. Only imported
+/// definitions can be intermediate vertices. Endpoints are declarations
+/// and need not themselves have been imported.
+#[cfg(all(test, not(kani)))]
+#[test]
+fn import_eligibility_agrees_with_bounded_transitive_closure() {
+    const NAMES: [&str; 4] = ["main", "f", "g", "h"];
+    let owners = NAMES.iter().enumerate().map(|(i, &name)| (name, Owner::Ir(i, Binding::Strong))).collect();
+    let scope = Scope { roots: BTreeSet::new(), owners };
+    let module = |symbols| Module { source: b"x", producer: b"LLVM", triple: b"x86_64-pc-linux-gnu", symbols };
+    for edges in 0u16..(1 << 12) {
+        let mut next = 0;
+        let mut paths = [[false; 4]; 4];
+        let modules: [_; 4] = std::array::from_fn(|i| {
+            let mut rows = vec![(NAMES[i], Binding::Strong)];
+            for (j, &name) in NAMES.iter().enumerate() {
+                if i == j {
+                    continue;
+                }
+                if edges & (1 << next) != 0 {
+                    rows.push((name, Binding::Undefined));
+                    paths[i][j] = true;
+                }
+                next += 1;
+            }
+            module(rows)
+        });
+        for imports in 0u8..8 {
+            let mut reachable = paths;
+            let mut rows = vec![(NAMES[0], Binding::Strong)];
+            for (k, &name) in NAMES.iter().enumerate().skip(1) {
+                if imports & (1 << (k - 1)) == 0 {
+                    continue;
+                }
+                rows.push((name, Binding::Imported));
+                for from in 0..4 {
+                    for to in 0..4 {
+                        reachable[from][to] |= reachable[from][k] && reachable[k][to];
+                    }
+                }
+            }
+            let actual = scope.reachable(&modules, 0, &module(rows));
+            for (j, name) in NAMES.iter().enumerate() {
+                assert_eq!(actual.contains(name), j == 0 || reachable[0][j], "{edges:x} {imports:b} {name}");
+            }
+        }
     }
 }

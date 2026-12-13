@@ -1,0 +1,360 @@
+//! Two compiler-built libraries with distinct and interposing TLS exports.
+//! Verify all links before asking glibc to create a fresh thread's templates.
+#![cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu", not(kani)))]
+#![forbid(unsafe_code)]
+mod hosted;
+
+use bald_validate::{Error, validate_invocation};
+use bald_validate_capture::Replay;
+use bald_validate_elf::{Elf, Section, parse_pie};
+use std::fs;
+use std::process::Command;
+
+const PROVIDER: &str = r#"
+#include <stdio.h>
+#ifdef LEFT
+__thread int left_token=11, common_token=101;
+__thread int left_zero;
+__attribute__((constructor)) static void init(void){puts("left");}
+static __thread int local;
+int left(void){return left_token+common_token+left_zero+local++;}
+#else
+__thread int right_token=23, common_token=202;
+__thread int right_zero;
+__attribute__((constructor)) static void init(void){puts("right");}
+int right(void){return right_token+common_token+right_zero;}
+#endif
+"#;
+const CLIENT: &str = r#"
+#include <pthread.h>
+#include <stdio.h>
+extern __thread int left_token, right_token, common_token;
+extern int left(void), right(void);
+static void *task(void *p){
+ printf("%d %d %d %d %d\n",left_token,right_token,common_token,left(),right());
+ return p;
+}
+int main(void){
+ pthread_t thread;
+ left_token=33;
+ right_token=44;
+ common_token+=5;
+ task(NULL);
+ if (pthread_create(&thread,NULL,task,NULL)) return 1;
+ return pthread_join(thread,NULL);
+}
+"#;
+
+#[test]
+#[ignore = "requires GCC, Clang, glibc, Bald and the link_snapshot example"]
+fn hosted_tls_module_identity_and_interposition() {
+    for (cc, driver, right_mode) in [("gcc", "bfd", "-mtls-dialect=gnu2"), ("clang", "lld", "-ftls-model=initial-exec")]
+    {
+        let library = |soname: &str, which: &str, mode: &str| {
+            let tmp = tempfile::tempdir().unwrap();
+            let saved = hosted::capture(
+                tmp.path(),
+                cc,
+                driver,
+                PROVIDER,
+                &["-fPIC", "-shared", which, mode, &format!("-Wl,-soname,{soname},--build-id=0x456789ab")],
+            );
+            let proof = validate_invocation(&saved.invocation, &saved.image).unwrap();
+            assert!(proof.dynamic_fields >= 9 && proof.fields >= 12);
+            mutations(&saved);
+            saved
+        };
+        let left =
+            library("libleft.so", "-DLEFT", if cc == "gcc" { "-ftls-model=global-dynamic" } else { "-Wl,-z,now" });
+        let right = library("libright.so", "-ULEFT", right_mode);
+        let offset = |saved: &Replay, name: &[u8]| {
+            let elf = parse_pie(&saved.image).unwrap();
+            elf.symbols.iter().find(|s| s.name == name).unwrap().value
+        };
+        // Same offsets, different modules. No arithmetic check alone
+        // can tell a left_token slot from a right_token slot.
+        assert_eq!(offset(&left, b"left_token"), offset(&right, b"right_token"));
+        for (one, two, initial, order) in
+            [("libleft.so", "libright.so", 101, "right\nleft"), ("libright.so", "libleft.so", 202, "left\nright")]
+        {
+            let tmp = tempfile::tempdir().unwrap();
+            let dir = tmp.path();
+            fs::write(dir.join("libleft.so"), &left.image).unwrap();
+            fs::write(dir.join("libright.so"), &right.image).unwrap();
+            let app = hosted::capture(
+                dir,
+                cc,
+                driver,
+                CLIENT,
+                &["-fPIE", "-pie", "-Wl,--build-id=0x456789ab", &format!("./{one}"), &format!("./{two}")],
+            );
+            let selected = bald_validate_invocation::select_dynamic(&app.invocation).unwrap();
+            for library in [&left, &right] {
+                assert!(selected.dsos.iter().any(|d| d.bytes.as_ref() == library.image.as_slice()));
+            }
+            validate_invocation(&app.invocation, &app.image).unwrap();
+            mutations(&app);
+            let result = Command::new(dir.join("app")).env_clear().env("LD_LIBRARY_PATH", dir).output().unwrap();
+            assert!(result.status.success(), "{result:?}");
+            let expected = format!(
+                "{order}\n33 44 {} {} {}\n11 23 {initial} {} {}\n",
+                initial + 5,
+                initial + 38,
+                initial + 49,
+                initial + 11,
+                initial + 23
+            );
+            assert_eq!(String::from_utf8(result.stdout).unwrap(), expected);
+        }
+    }
+}
+
+fn section<'a>(elf: &Elf<'a>, name: &[u8]) -> Section<'a> {
+    *elf.sections.iter().find(|s| s.name == name).unwrap()
+}
+
+fn mutations(saved: &Replay) {
+    let elf = parse_pie(&saved.image).unwrap();
+    let shared = saved.invocation.shared;
+    let dynsym = section(&elf, b".dynsym");
+    let names = section(&elf, b".dynstr").data;
+    let symbol = |name: &[u8]| {
+        dynsym.data.as_chunks::<24>().0.iter().position(|row| {
+            let start = u32::from_le_bytes(row[..4].try_into().unwrap()) as usize;
+            row[4] & 15 == 6 && names[start..].starts_with(name)
+        })
+    };
+    let left = symbol(b"left_token\0");
+    let own = left.or_else(|| symbol(b"right_token\0")).unwrap();
+    let other = symbol(if shared { b"common_token\0" } else { b"right_token\0" }).unwrap();
+    let reject = |image: &[u8], reason: &str| {
+        let err = validate_invocation(&saved.invocation, image).unwrap_err();
+        assert!(matches!(&err,Error::Contradiction(s) if s.contains(reason)), "expected {reason:?}, got {err}");
+    };
+    let change = |offset: usize, reason: &str| {
+        let mut bad = saved.image.clone();
+        bad[offset] ^= 1;
+        reject(&bad, reason);
+    };
+    let descriptors =
+        section(&elf, b".rela.plt").data.as_chunks::<24>().0.iter().any(|r| r[8..12] == 36u32.to_le_bytes());
+    let table = section(&elf, if descriptors { b".rela.plt" } else { b".rela.dyn" });
+    let rows = table.data.as_chunks::<24>().0;
+    let dynamic = shared && left.is_some();
+    let kind = if descriptors {
+        36u32
+    } else if dynamic {
+        16
+    } else {
+        18
+    };
+    let row = |symbol: usize, kind: u32| {
+        rows.iter().position(|r| r[8..12] == kind.to_le_bytes() && r[12..16] == (symbol as u32).to_le_bytes()).unwrap()
+    };
+    let at = |i: usize| table.offset as usize + 24 * i;
+    let mut bad = saved.image.clone();
+    for kind in if dynamic { &[16, 17][..] } else { std::slice::from_ref(&kind) } {
+        let a = at(row(own, *kind));
+        let b = at(row(other, *kind));
+        for n in 12..16 {
+            bad.swap(a + n, b + n);
+        }
+    }
+    reject(&bad, "expected target");
+    if !shared {
+        let dynamic = section(&elf, b".dynamic");
+        let offsets = dynamic
+            .data
+            .as_chunks::<16>()
+            .0
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r[..8] == 1u64.to_le_bytes())
+            .map(|(i, _)| dynamic.offset as usize + 16 * i)
+            .collect::<Vec<_>>();
+        let mut bad = saved.image.clone();
+        for n in 8..16 {
+            bad.swap(offsets[0] + n, offsets[1] + n);
+        }
+        reject(&bad, "wrong DT_NEEDED");
+        return;
+    }
+    change(dynsym.offset as usize + 24 * own + 8, "wrong shared export");
+    let got = section(&elf, if descriptors { b".got.plt" } else { b".got" });
+    let slot = u64::from_le_bytes(rows[row(own, kind)][..8].try_into().unwrap());
+    change((got.offset + slot - got.addr) as usize, "nonzero initial dynamic TLS word");
+    if dynamic {
+        let mut bad = saved.image.clone();
+        let dst = at(row(own, 17)) + 12;
+        bad[dst..dst + 4].copy_from_slice(&(other as u32).to_le_bytes());
+        reject(&bad, "mismatched TLS module and offset");
+        let local = at(row(0, 16));
+        change(local + 16, "invalid or duplicate TLS module relocation");
+    }
+    if descriptors {
+        let plt = section(&elf, b".plt");
+        change((plt.offset + plt.size - 1) as usize, "wrong hosted TLSDESC resolver");
+    }
+}
+
+const IMPORTS: &str = r#"
+#include <stdio.h>
+extern __thread int alpha,beta;
+__attribute__((constructor)) static void init(void){puts("reader");}
+#ifdef PRIVATE
+__thread int extra=7;
+#else
+#define extra 0
+#endif
+int via(void){
+#ifdef REVERSED
+ return 100*beta+alpha+extra;
+#else
+ return 100*alpha+beta+extra;
+#endif
+}
+"#;
+const THROUGH: &str = r#"
+#include <stdio.h>
+extern __thread int alpha,beta;
+extern int via(void);
+int main(void){
+ printf("%d %d %d\n",alpha,beta,via());
+ alpha=31;
+ beta=5;
+ printf("%d %d %d\n",alpha,beta,via());
+}
+"#;
+
+#[test]
+#[ignore = "requires GCC, Clang, glibc, Bald and the link_snapshot example"]
+fn shared_tls_imports_and_a_coherent_stale_reader() {
+    for (cc, driver, modes) in [
+        ("gcc", "bfd", ["-ftls-model=global-dynamic", "-mtls-dialect=gnu2"]),
+        ("clang", "lld", ["-ftls-model=initial-exec", "-ftls-model=global-dynamic"]),
+    ] {
+        let side = |name: &str, value: i32| {
+            let tmp = tempfile::tempdir().unwrap();
+            let saved = hosted::capture(
+                tmp.path(),
+                cc,
+                driver,
+                &format!(
+                    "#include <stdio.h>\n__thread int {name}={value};\n__attribute__((constructor)) static void init(void){{puts(\"{name}\");}}\n"
+                ),
+                &["-fPIC", "-shared", &format!("-Wl,-soname,lib{name}.so")],
+            );
+            validate_invocation(&saved.invocation, &saved.image).unwrap();
+            let elf = parse_pie(&saved.image).unwrap();
+            assert!(elf.symbols.iter().any(|s| s.name == name.as_bytes() && s.kind == 6 && s.value == 0));
+            saved
+        };
+        let alpha = side("alpha", 11);
+        let beta = side("beta", 23);
+        let write = |dir: &std::path::Path| {
+            fs::write(dir.join("libalpha.so"), &alpha.image).unwrap();
+            fs::write(dir.join("libbeta.so"), &beta.image).unwrap();
+        };
+        let checked = |link: &Replay| {
+            validate_invocation(&link.invocation, &link.image).unwrap();
+            let selected = bald_validate_invocation::select_dynamic(&link.invocation).unwrap();
+            for expected in [&alpha, &beta] {
+                assert!(selected.dsos.iter().any(|d| d.bytes.as_ref() == expected.image.as_slice()));
+            }
+        };
+        for (i, mode) in modes.into_iter().enumerate() {
+            let reader = |order: &str| {
+                let tmp = tempfile::tempdir().unwrap();
+                write(tmp.path());
+                let saved = hosted::capture(
+                    tmp.path(),
+                    cc,
+                    driver,
+                    IMPORTS,
+                    &[
+                        "-fPIC",
+                        "-shared",
+                        mode,
+                        order,
+                        if i == 0 { "-UPRIVATE" } else { "-DPRIVATE" },
+                        "-Wl,-soname,libreader.so,--build-id=0x456789ab",
+                        "./libalpha.so",
+                        "./libbeta.so",
+                    ],
+                );
+                checked(&saved);
+                let elf = parse_pie(&saved.image).unwrap();
+                assert_eq!(elf.segments.iter().any(|p| p.kind == 7), i == 1);
+                paired_swap(&saved, &elf);
+                saved
+            };
+            let old = reader("-UREVERSED");
+            let current = reader("-DREVERSED");
+            let stale = validate_invocation(&current.invocation, &old.image).unwrap_err();
+            assert!(
+                matches!(&stale,Error::Contradiction(s) if s.contains("expected target")||s.contains("unrelocated byte")),
+                "{stale}"
+            );
+
+            let tmp = tempfile::tempdir().unwrap();
+            let dir = tmp.path();
+            write(dir);
+            let path = dir.join("libreader.so");
+            fs::write(&path, &current.image).unwrap();
+            let app = hosted::capture(
+                dir,
+                cc,
+                driver,
+                THROUGH,
+                &["-fPIE", "-pie", "./libreader.so", "./libalpha.so", "./libbeta.so"],
+            );
+            checked(&app);
+            let selected = bald_validate_invocation::select_dynamic(&app.invocation).unwrap();
+            assert!(selected.dsos.iter().any(|d| d.bytes.as_ref() == current.image.as_slice()));
+            // The older DSO is independently well formed, with the same
+            // SONAME and ABI. Loading that stale file changes both calls.
+            for (provider, first, second) in [(&current, 2311, 531), (&old, 1123, 3105)] {
+                fs::write(&path, &provider.image).unwrap();
+                let result = Command::new(dir.join("app")).env_clear().env("LD_LIBRARY_PATH", dir).output().unwrap();
+                assert!(result.status.success(), "{result:?}");
+                let extra = 7 * i;
+                let expected = format!("beta\nalpha\nreader\n11 23 {}\n31 5 {}\n", first + extra, second + extra);
+                assert_eq!(String::from_utf8(result.stdout).unwrap(), expected);
+            }
+        }
+    }
+}
+
+fn paired_swap(saved: &Replay, elf: &Elf<'_>) {
+    let table = section(elf, b".dynsym");
+    let names = section(elf, b".dynstr").data;
+    let index = |name: &[u8]| {
+        table
+            .data
+            .as_chunks::<24>()
+            .0
+            .iter()
+            .position(|row| {
+                let start = u32::from_le_bytes(row[..4].try_into().unwrap()) as usize;
+                row[4] & 15 == 6 && row[6..8] == [0; 2] && names[start..].starts_with(name)
+            })
+            .unwrap() as u32
+    };
+    let (a, b) = (index(b"alpha\0"), index(b"beta\0"));
+    let mut bad = saved.image.clone();
+    let mut count = 0;
+    for name in [b".rela.dyn", b".rela.plt"] {
+        let s = section(elf, name);
+        for (i, row) in s.data.as_chunks::<24>().0.iter().enumerate() {
+            let symbol = u32::from_le_bytes(row[12..16].try_into().unwrap());
+            if symbol == a || symbol == b {
+                let at = s.offset as usize + i * 24 + 12;
+                bad[at..at + 4].copy_from_slice(&if symbol == a { b } else { a }.to_le_bytes());
+                count += 1;
+            }
+        }
+    }
+    assert!(matches!(count, 2 | 4));
+    let err = validate_invocation(&saved.invocation, &bad).unwrap_err();
+    assert!(matches!(&err,Error::Contradiction(s) if s.contains("expected target")), "{err}");
+}

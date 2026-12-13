@@ -64,8 +64,44 @@ in the working directory. Clang must pass the x86-64 plugin settings and
 objects can precede or follow the modules. Strong native definitions may
 override weak IR definitions. External IR calls must survive in generated
 code and pass native dynamic provider and PLT checks. The profile excludes
-archive extraction, additional plugin-claimable objects, response files,
+native archive extraction, additional plugin-claimable objects, response files,
 section GC, ICF, incremental links and shared-library outputs.
+
+### A bitcode archive
+
+A single indexed GNU archive of bitcode can immediately follow the
+direct modules. In a fresh directory, repeat the shim setup above and
+use these inputs. The program again prints `A`.
+
+```sh
+echo 'extern int putchar(int), scale(int);
+int main(void) { int x = scale(7); putchar(x); return x != 65; }' > main.c
+echo 'extern int add(int); int scale(int x) { return add(x*3); }' > scale.c
+echo 'int add(int x) { return x+44; }' > add.c
+echo 'int unused(int x) { return x+3; }' > unused.c
+clang -O2 -c -flto=thin main.c scale.c add.c unused.c
+llvm-ar rcs lib.a add.o unused.o scale.o
+clang -B"$PWD/shim" -fuse-ld=lld -flto=thin -pie \
+  -Wl,--no-incremental,--no-fork,--save-temps,--build-id=0x1234abcd \
+  main.o lib.a -o app
+./app
+"$CAPTURE" replay frozen "$(cat pin)"
+```
+
+The [bitcode reader](../bald-validate-bitcode/src/archive.rs) checks
+every member's symbol declarations against the archive index, including
+the unused member. The initial reference to `scale` selects `scale.o`.
+That introduces a reference to `add`, selecting the earlier `add.o`.
+Both the resolution transcript and the captured backend order must
+match. LLD's archive member identities include the physical header
+offset. The GNU driver numbers ThinLTO backend outputs in module order.
+
+Use unique simple member names, one bare archive filename in the working
+directory and unchanged input switches. Before the bitcode run only
+direct native objects are supported. Each extraction step must demand a
+single member. Duplicate providers, native references or definitions of
+archive exports, thin archives, groups and whole-archive selection are
+outside this profile.
 
 ## Check a static bundle
 
@@ -93,9 +129,12 @@ The reader accepts LLVM single-module bitcode with v3 IR symbol tables,
 ordinary default-visible functions and strong or weak definitions. It
 checks source and target identity, summary kind, declaration linkage,
 ordered module names and the exact `p`, `l` and `x` resolution flags.
-Post-import checks match direct `available_externally` functions to a
-prevailing definition in a different module. ThinLTO also checks backend
-ownership. Full LTO emits one combined object.
+Post-import checks match `available_externally` functions to prevailing
+definitions in other modules. A newly introduced symbol must be reachable
+from original declarations through imported functions whose source modules
+have a single definition. The check establishes module-level eligibility.
+Call edges, bodies and optimization decisions remain trusted. ThinLTO also
+checks backend ownership. Full LTO emits one combined object.
 
 ```sh
 cargo test --locked -p bald-validate-lto

@@ -50,7 +50,7 @@ impl<'a> Exports<'a> {
                 continue;
             }
             if !(symbol.kind == elf::STT_FUNC
-                || soname.is_some() && matches!(symbol.kind, elf::STT_OBJECT | elf::STT_GNU_IFUNC))
+                || soname.is_some() && matches!(symbol.kind, elf::STT_OBJECT | elf::STT_GNU_IFUNC | elf::STT_TLS))
                 || !matches!(symbol.bind, elf::STB_GLOBAL | elf::STB_WEAK)
                 || symbol.vis != elf::STV_DEFAULT
                 || symbol.size == 0
@@ -64,13 +64,8 @@ impl<'a> Exports<'a> {
         }
         if soname.is_some() {
             for object in objects {
-                if object
-                    .sections
-                    .iter()
-                    .any(|s| s.kind == elf::SHT_PREINIT_ARRAY || s.flags & u64::from(elf::SHF_TLS) != 0)
-                    || object.symbols.iter().any(|s| s.kind == elf::STT_TLS)
-                {
-                    return Err(ReadError::Unsupported("TLS or preinitializers in hosted shared object".into()));
+                if object.sections.iter().any(|s| s.kind == elf::SHT_PREINIT_ARRAY) {
+                    return Err(ReadError::Unsupported("preinitializers in hosted shared object".into()));
                 }
             }
         }
@@ -85,9 +80,11 @@ impl<'a> Exports<'a> {
         view: &mut dynamic::Tables<'b>,
         names: &mut BTreeSet<&'b [u8]>,
         now: bool,
+        static_tls: bool,
     ) -> Result<(), ReadError> {
-        if now {
-            view.tags.require(elf::DT_FLAGS, u64::from(elf::DF_BIND_NOW))?;
+        let mode = if now { elf::DF_BIND_NOW } else { 0 } | if static_tls { elf::DF_STATIC_TLS } else { 0 };
+        if mode != 0 {
+            view.tags.require(elf::DT_FLAGS, u64::from(mode))?;
         }
         let mut flags = if now { elf::DF_1_NOW } else { 0 };
         if let Some(expected) = self.soname {
@@ -144,6 +141,17 @@ impl<'a> Exports<'a> {
             .ok_or("missing executable export section")?;
         let output = usize::from(u16::from_le_bytes(record[6..8].try_into().unwrap()));
         let section = image.sections.get(output).ok_or("bad executable export section")?;
+        let encoded = if symbol.kind == elf::STT_TLS {
+            image
+                .segments
+                .iter()
+                .find(|p| p.kind == elf::PT_TLS)
+                .filter(|_| section.flags & u64::from(elf::SHF_TLS) != 0)
+                .and_then(|p| value.checked_sub(p.vaddr))
+                .ok_or("shared TLS export outside module")?
+        } else {
+            value
+        };
         if version != elf::VER_NDX_GLOBAL
             || record[4] != ((symbol.bind << 4) | symbol.kind)
             || record[5] != symbol.vis
@@ -152,7 +160,7 @@ impl<'a> Exports<'a> {
                 && bald_validate_elf::storage::mapped(image, Symbol { section: output, value, ..symbol }).is_none()
             || value < section.addr
             || value.checked_add(symbol.size).is_none_or(|end| end > section.addr.saturating_add(section.size))
-            || record[8..16] != value.to_le_bytes()
+            || record[8..16] != encoded.to_le_bytes()
             || record[16..] != symbol.size.to_le_bytes()
         {
             let kind = if self.shared() { "shared" } else { "executable" };

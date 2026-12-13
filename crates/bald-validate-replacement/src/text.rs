@@ -28,7 +28,9 @@ struct Slot {
     used: u64,
 }
 
-/// Re-place whole functions from changed files only. A symbol supplies
+/// Re-place whole code sections, which can contain several functions.
+/// Only a function at offset zero can anchor a slot. Its size must not
+/// truncate the checked extent of the entire section. A symbol supplies
 /// a proposed location, never evidence of liveness or slot eligibility.
 pub fn update_text(
     objects: &[Elf<'_>],
@@ -70,7 +72,7 @@ pub fn update_text(
             if live.contains(&id)
                 && sym.kind == 2
                 && sym.value == 0
-                && sym.size == obj.sections[id.1].size
+                && (1..=obj.sections[id.1].size).contains(&sym.size)
                 && !sym.name.is_empty()
                 && anchors.insert(sym.name, (id, sym)).is_some()
             {
@@ -79,7 +81,7 @@ pub fn update_text(
         }
     }
     if anchors.values().map(|(id, _)| *id).collect::<BTreeSet<_>>() != live || anchors.len() != live.len() {
-        return Err(ReadError::Unsupported("expected one whole-function input anchor per changed code section".into()));
+        return Err(ReadError::Unsupported("expected one leading function anchor per changed code section".into()));
     }
     let mut updates = Locations::new();
     let mut added = BTreeMap::new();
@@ -87,7 +89,8 @@ pub fn update_text(
         let Some(&(id, input)) = anchors.get(sym.name) else { continue };
         let address = sym.value;
         let output = sym.section;
-        let align = objects[id.0].sections[id.1].align.max(1);
+        let section = objects[id.0].sections[id.1];
+        let align = section.align.max(1);
         // GNU localizes some hidden functions. The binding checker
         // independently establishes which definitions must be localized.
         let localized = matches!((input.bind, input.vis, sym.bind, sym.vis), (1 | 2, 2, 0, 0));
@@ -100,11 +103,11 @@ pub fn update_text(
         }
         if output == main {
             let slot = slots.get_mut(&address).ok_or("replacement outside released slots")?;
-            if slot.used != 0 || sym.size > slot.size {
+            if slot.used != 0 || section.size > slot.size {
                 return Err("duplicate or oversized replacement in released slot".into());
             }
-            slot.used = sym.size;
-        } else if output != extra || added.insert(address, (sym.size, align)).is_some() {
+            slot.used = section.size;
+        } else if output != extra || added.insert(address, (section.size, align)).is_some() {
             return Err("unavailable replacement function location".into());
         }
     }

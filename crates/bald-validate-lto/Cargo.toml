@@ -11,6 +11,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+bald-validate-bitcode = { path = "../bald-validate-bitcode" }
 bald-validate-capture = { path = "../bald-validate-capture" }
 bald-validate-invocation = { path = "../bald-validate-invocation" }
 bald-validate = { path = "../bald-validate" }

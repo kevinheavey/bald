@@ -106,3 +106,22 @@ fn edits_use_only_released_slots_and_the_checked_extension() {
     reject(&image(&main, &gap));
     reject(&image(&main, &extra[..16]));
 }
+
+#[test]
+fn an_anchor_cannot_shorten_a_multi_function_section() {
+    let mut inputs = objects();
+    inputs[0].symbols[1].size = 4;
+    inputs[0].symbols.push(function(b"second", 1, 4, 3));
+    let main = [[0xcc; 4].as_slice(), &[1; 4], &[0xcc; 3], &[0x90], &[0xcc; 9], &[0; 3], &[4; 4]].concat();
+    let extra = [[2; 7].as_slice(), &[0xcc], &[3; 9]].concat();
+    let mut out = image(&main, &extra);
+    out.symbols[1].size = 4;
+    out.symbols.push(function(b"second", 1, 0x2004, 3));
+    update_text(&inputs, &out, &[0], &mut cold()).unwrap();
+    // c must not overlap the second function, even though its base is
+    // aligned and falls immediately after the first function.
+    out.symbols[2].value = 0x2004;
+    out.sections[1].data = &extra[..13];
+    out.sections[1].size = 13;
+    assert!(matches!(update_text(&inputs, &out, &[0], &mut cold()), Err(ReadError::Malformed(_))));
+}

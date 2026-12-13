@@ -22,20 +22,20 @@ fn address(word: Option<OsString>) -> Result<u64, String> {
 fn run() -> Result<u8, String> {
     let mut args = std::env::args_os().skip(1).peekable();
     if args.next_if(|s| s == "--replay-capture").is_some() {
-        let next = |args: &mut dyn Iterator<Item = OsString>| {
+        let next = |args: &mut dyn Iterator<Item = OsString>, reuse| {
             let dir = PathBuf::from(args.next().ok_or(USAGE)?);
             let hash = args.next().ok_or(USAGE)?;
-            bald_validate_capture::replay(&dir, hash.to_str().ok_or(USAGE)?).map_err(|e| e.to_string())
+            bald_validate_capture::replay_reusing(&dir, hash.to_str().ok_or(USAGE)?, reuse).map_err(|e| e.to_string())
         };
-        let replay = next(&mut args)?;
+        let replay = next(&mut args, None)?;
         return Ok(report(match args.next() {
             None => validate_invocation(&replay.invocation, &replay.image),
             Some(flag) if flag == "--after" => {
-                let initial = next(&mut args)?;
+                let initial = next(&mut args, Some(&replay.invocation))?;
                 if args.next().is_some() {
                     return Err(USAGE.into());
                 }
-                bald_validate::validate_after(&initial, &replay)
+                bald_validate::validate_after(initial, &replay)
             }
             _ => return Err(USAGE.into()),
         }));

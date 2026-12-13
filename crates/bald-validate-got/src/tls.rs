@@ -33,7 +33,7 @@ fn follows(first: &Rela, call: &Rela) -> bool {
                     && call.addend == -4
             }
             GOTPC32_TLSDESC => {
-                first.offset.checked_add(4) == Some(call.offset)
+                first.offset.checked_add(4).is_some_and(|end| end <= call.offset)
                     && call.kind == TLSDESC_CALL
                     && call.symbol == first.symbol
                     && call.addend == 0
@@ -143,7 +143,10 @@ pub(super) fn check(
     let start = offset.checked_sub(if gd { 4 } else { 3 }).ok_or_else(bad)?;
     let end = start.checked_add(if gd { 16 } else { 9 }).ok_or_else(bad)?;
     let input = original.bytes.get(start..end).ok_or_else(bad)?;
-    if !follows(first, call) || !original.boundary(start) {
+    // Shared objects can leave scheduled instructions between the
+    // descriptor address and the indirect call. Relaxation still
+    // requires an adjacent pair.
+    if !follows(first, call) || !gd && first.offset.checked_add(4) != Some(call.offset) || !original.boundary(start) {
         return Err(bad());
     }
     if gd {

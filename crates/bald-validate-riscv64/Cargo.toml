@@ -1,0 +1,20 @@
+[package]
+name = "bald-validate-riscv64"
+version = "0.1.0"
+publish = false
+license.workspace = true
+repository.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+object = { version = "0.38.1", default-features = false, features = ["read_core", "elf", "std", "unaligned"] }
+bald-validate-elf = { path = "../bald-validate-elf" }
+bald-validate-mapping = { path = "../bald-validate-mapping" }
+bald-validate-placement = { path = "../bald-validate-placement" }
+
+[dev-dependencies]
+tempfile.workspace = true

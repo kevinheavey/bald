@@ -4,7 +4,7 @@
 //! No plugins, compiler libraries or subprocesses execute here.
 #![forbid(unsafe_code)]
 
-mod bitcode;
+use bald_validate_bitcode::{self as bitcode, Stage};
 pub mod driver;
 mod resolution;
 
@@ -17,12 +17,21 @@ pub enum Mode {
     Thin,
 }
 
+impl Mode {
+    fn stage(self) -> Stage {
+        match self {
+            Self::Full => Stage::Full,
+            Self::Thin => Stage::Thin,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Coverage {
     pub modules: usize,
     pub resolutions: usize,
     pub prevailing: usize,
-    /// Direct available_externally definitions, when post-import
+    /// Imported available_externally definitions, when post-import
     /// bitcode was supplied and checked.
     pub imports: Option<usize>,
     pub native_objects: usize,
@@ -111,7 +120,7 @@ fn read_modules<'a>(files: &[(&str, &'a [u8])], mode: Mode) -> Result<Vec<bitcod
         if file.is_empty() || file.contains([',', '\n', '\r', '\0']) || !paths.insert(file) {
             return Err(Unsupported("invalid or duplicate LTO input name".into()));
         }
-        modules.push(bitcode::read(bytes, Some(mode)).map_err(|e| Unsupported(format!("{file}: {e}")))?);
+        modules.push(bitcode::read(bytes, mode.stage()).map_err(|e| Unsupported(format!("{file}: {e}")))?);
     }
     if modules.iter().any(|m| m.producer != modules[0].producer) {
         return Err(Unsupported("mixed LLVM producers".into()));

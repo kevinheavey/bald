@@ -214,15 +214,15 @@ pub fn capture_with(
 /// Resolve the same inputs while retaining additional output-only switches
 /// used by compiler drivers. For capture surveys only. Check the returned
 /// invocation with Invocation::checkable_options before validation.
-pub fn inventory_with(
+pub fn inventory_with<B: Into<Arc<[u8]>>>(
     cwd: &Path,
     argv: &[OsString],
-    read: impl FnMut(&Path) -> io::Result<Vec<u8>>,
+    mut read: impl FnMut(&Path) -> io::Result<B>,
 ) -> Result<Invocation, Error> {
     if !cwd.is_absolute() {
         return Err(Error::Unsupported("expected an absolute working directory".into()));
     }
-    let mut files = Files { read, cache: BTreeMap::new() };
+    let mut files = Files { read: &mut |path| read(path).map(Into::into), cache: BTreeMap::new() };
     let (driver, args) = options::driver(argv)?;
     let mut responses = Vec::new();
     let expanded = response::expand(cwd, args, &mut responses, &mut files)?;
@@ -272,19 +272,19 @@ pub fn inventory_with(
     })
 }
 
-struct Files<F> {
-    read: F,
+struct Files<'a> {
+    read: &'a mut dyn FnMut(&Path) -> io::Result<Arc<[u8]>>,
     // Preserve the exact spelling, including trailing slashes.
     cache: BTreeMap<OsString, Option<Arc<[u8]>>>,
 }
 
-impl<F: FnMut(&Path) -> io::Result<Vec<u8>>> Files<F> {
+impl Files<'_> {
     fn lookup(&mut self, path: &Path) -> Result<Option<Arc<[u8]>>, Error> {
         if let Some(value) = self.cache.get(path.as_os_str()) {
             return Ok(value.clone());
         }
         let bytes = match (self.read)(path) {
-            Ok(bytes) => Some(Arc::from(bytes)),
+            Ok(bytes) => Some(bytes),
             Err(e) if e.kind() == io::ErrorKind::NotFound => None,
             Err(e) => return Err(Error::Io(format!("{}: {e}", path.display()))),
         };

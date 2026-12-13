@@ -2,7 +2,6 @@
 //! references. Layout, assignments and search-state changes are out of scope.
 use crate::options::{Flags, Operand};
 use crate::{Driver, Error, Error::Unsupported, Files, Input, Script, search};
-use std::io;
 use std::path::{Path, PathBuf};
 
 struct List<'a> {
@@ -81,7 +80,11 @@ fn lists(text: &str) -> Result<Vec<List<'_>>, Error> {
 }
 
 fn is_script(bytes: &[u8]) -> bool {
-    if bytes.starts_with(b"BC\xc0\xde") || bytes.starts_with(b"\x7fELF") || bytes.starts_with(b"!<arch>\n") || bytes.starts_with(b"!<thin>\n") {
+    if bytes.starts_with(b"BC\xc0\xde")
+        || bytes.starts_with(b"\x7fELF")
+        || bytes.starts_with(b"!<arch>\n")
+        || bytes.starts_with(b"!<thin>\n")
+    {
         return false;
     }
     let text = bytes.trim_ascii_start();
@@ -105,11 +108,7 @@ struct Discovery<'a> {
 }
 
 impl Discovery<'_> {
-    fn include(
-        &mut self,
-        op: Operand<'_>,
-        files: &mut Files<impl FnMut(&Path) -> io::Result<Vec<u8>>>,
-    ) -> Result<(), Error> {
+    fn include(&mut self, op: Operand<'_>, files: &mut Files<'_>) -> Result<(), Error> {
         let origin = self.stack.last().map(PathBuf::as_path);
         let file = search::resolve(self.cwd, self.driver, self.sysroot, self.directories, op, origin, files)?;
         let bytes = &file.bytes;
@@ -169,7 +168,7 @@ pub(crate) fn discover(
     driver: Driver,
     directories: &[PathBuf],
     flags: &mut Flags<'_>,
-    files: &mut Files<impl FnMut(&Path) -> io::Result<Vec<u8>>>,
+    files: &mut Files<'_>,
 ) -> Result<(Vec<Input>, Vec<Script>), Error> {
     let mut d = Discovery {
         cwd,

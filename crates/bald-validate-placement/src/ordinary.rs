@@ -89,9 +89,9 @@ fn ordinary(section: &Section<'_>, gc: bool, name: &[u8]) -> bool {
     )
 }
 
-// Enumerate the admissible slot sizes using wide integers. Require the
-// smallest power of two or intervening half step that covers all headroom.
-fn reserved_size(size: u64) -> Result<u64, Error> {
+/// Enumerate the admissible slot sizes using wide integers. Require the
+/// smallest power of two or intervening half step that covers all headroom.
+pub fn reserved_size(size: u64) -> Result<u64, Error> {
     if size == 0 {
         return Ok(0);
     }

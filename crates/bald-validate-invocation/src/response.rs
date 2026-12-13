@@ -1,6 +1,5 @@
 use crate::{Error, Error::Unsupported, Files};
 use std::ffi::OsString;
-use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -48,7 +47,7 @@ pub(crate) fn expand(
     cwd: &Path,
     args: &[OsString],
     responses: &mut Vec<(PathBuf, Arc<[u8]>)>,
-    files: &mut Files<impl FnMut(&Path) -> io::Result<Vec<u8>>>,
+    files: &mut Files<'_>,
 ) -> Result<Vec<String>, Error> {
     // Limit both recursion and repeated expansion of a small input DAG.
     let mut budget = 8 * 1024 * 1024_usize;

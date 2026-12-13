@@ -6,6 +6,7 @@ pub mod published;
 pub mod versions;
 
 use bald_validate_elf::{Elf, ReadError, Section, dynamic};
+use bald_validate_tls::shared::hosted::Prefix;
 use object::elf;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -69,23 +70,18 @@ fn spare(image: &Elf<'_>) -> u64 {
 /// A full client may keep slots for non-preemptible definitions. Propose
 /// the words left after removing PLT and imported slots. The caller must
 /// explain every word by an actual use and check its loader adjustment.
-pub fn local_slots(
-    image: &Elf<'_>,
-    view: &dynamic::Tables<'_>,
-    reserved: bool,
-) -> Result<BTreeMap<u64, u64>, ReadError> {
+pub fn local_slots(image: &Elf<'_>, prefix: &Prefix<'_>, reserved: bool) -> Result<BTreeMap<u64, u64>, ReadError> {
     let mut local = BTreeMap::new();
-    let Some(got) = view.section(b".got") else { return Ok(local) };
+    let Some(got) = prefix.got else { return Ok(local) };
     let max = if reserved { got.size.checked_sub(spare(image)).ok_or("short GOT reserve")? } else { got.size };
-    let skip =
-        if !reserved && view.section(b".got.plt").is_none() { prefix_size(view.section(b".rela.plt")) } else { 0 };
+    let skip = if !reserved && prefix.header.is_none() { prefix_size(prefix.jumps) } else { 0 };
     for (i, bytes) in got.data.as_chunks::<8>().0.iter().enumerate() {
         let offset = i as u64 * 8;
         if (skip..max).contains(&offset) {
             local.insert(got.addr.checked_add(offset).ok_or("GOT address overflow")?, long(bytes));
         }
     }
-    if let Some(reloc) = view.section(b".rela.dyn") {
+    if let Some(reloc) = prefix.data {
         for row in reloc.data.as_chunks::<24>().0 {
             // An eliminated TLS helper can leave a zero relocation and
             // one unused word. Keep this existing profile separate.
@@ -108,6 +104,14 @@ pub fn local_slots(
     Ok(local)
 }
 
+#[derive(Default)]
+pub struct Counts {
+    pub relatives: usize,
+    pub trailing: usize,
+    pub iplt: usize,
+    pub local_count: usize,
+}
+
 /// A split layout keeps the reserved words and JUMP_SLOT rows in
 /// .got.plt, with GLOB_DAT or TPOFF64 slots in .got. GNU ld may concatenate those
 /// regions into .got when all slots are bound before RELRO protection.
@@ -117,15 +121,15 @@ pub fn check(
     now: bool,
     tls_resolver: Option<u32>,
     reserved: bool,
-    (relatives, trailing, iplt): (usize, usize, usize),
-    local_count: usize,
+    Counts { relatives, trailing, iplt, local_count }: Counts,
+    layout: &Prefix<'_>,
 ) -> Result<Vec<Slots>, ReadError> {
     let count = (view.symbols.data.len() / 24).checked_sub(1).ok_or("missing dynamic symbol sentinel")?;
     let mut slots = vec![Slots::default(); count];
-    let plt = view.section(b".plt");
+    let plt = layout.plt;
     let indirect = view.section(b".plt.got");
-    let mut jumps = view.section(b".rela.plt");
-    let full_size = jumps.map_or(0, |s| s.size);
+    let mut jumps = layout.jumps;
+    let full_size = view.section(b".rela.plt").map_or(0, |s| s.size);
     // Hosted GNU IFUNC initializers follow every ordinary JUMP_SLOT.
     // They contribute to DT_PLTRELSZ, but never to the lazy prefix.
     if iplt != 0 {
@@ -138,15 +142,15 @@ pub fn check(
         s.data = &s.data[..limit];
         s.size = limit as u64;
     }
-    let data = view.section(b".rela.dyn");
+    let data = layout.data;
     let dynamic = view.section(b".dynamic").ok_or("missing .dynamic")?;
-    let split = view.section(b".got.plt");
-    let got = view.section(b".got");
+    let split = layout.header;
+    let got = layout.got;
     let prefix = prefix_size(jumps);
     let rows = data.map_or(&[][..], |s| s.data.as_chunks::<24>().0);
     let end = rows.len().checked_sub(trailing).ok_or("short relocation suffix")?;
-    let global_rows = rows.get(relatives..end).ok_or("short relative relocation prefix")?;
-    if let Some(reloc) = data {
+    let global_rows = rows.get(layout.start(relatives)?..end).ok_or("short relative relocation prefix")?;
+    if let Some(reloc) = view.section(b".rela.dyn") {
         view.tags.require(elf::DT_RELA, reloc.addr)?;
         view.tags.require(elf::DT_RELASZ, reloc.size)?;
         view.tags.require(elf::DT_RELAENT, 24)?;

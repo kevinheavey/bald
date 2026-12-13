@@ -22163,6 +22163,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-validate-bitcode"
+version = "0.1.0"
+dependencies = [
+ "object",
+]
+
+[[package]]
 name = "bald-validate-build-id"
 version = "0.1.0"
 dependencies = [
@@ -22192,6 +22199,7 @@ dependencies = [
  "bald-validate-pie",
  "bald-validate-provider",
  "bald-validate-startup",
+ "bald-validate-tls",
  "object",
  "tempfile",
 ]
@@ -22216,6 +22224,7 @@ name = "bald-validate-dispatch"
 version = "0.1.0"
 dependencies = [
  "bald-validate-elf",
+ "bald-validate-tls",
  "object",
 ]
 
@@ -22314,6 +22323,7 @@ name = "bald-validate-lto"
 version = "0.1.0"
 dependencies = [
  "bald-validate",
+ "bald-validate-bitcode",
  "bald-validate-capture",
  "bald-validate-elf",
  "bald-validate-invocation",
@@ -22393,11 +22403,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-validate-riscv64"
+version = "0.1.0"
+dependencies = [
+ "bald-validate-elf",
+ "bald-validate-mapping",
+ "bald-validate-placement",
+ "object",
+ "tempfile",
+]
+
+[[package]]
 name = "bald-validate-startup"
 version = "0.1.0"
 dependencies = [
  "bald-validate-elf",
  "bald-validate-invocation",
+ "bald-validate-mapping",
  "object",
 ]
 

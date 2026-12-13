@@ -20,6 +20,7 @@ pub(super) enum Access {
 #[derive(Debug, Default)]
 pub(super) struct Expected {
     pub info: u8,
+    pub copy_offset: u64,
     pub local_version: bool,
     pub definition: Option<(usize, usize)>,
     pub tls_offset: Option<u64>,
@@ -34,6 +35,7 @@ struct Demand<'a> {
     version: Option<&'a [u8]>,
     weak: bool,
     kind: u8,
+    copy_offset: u64,
     references: BTreeSet<(usize, usize, Access)>,
     provided: Option<(usize, Export<'a>)>,
 }
@@ -121,7 +123,7 @@ fn demands<'a>(
             } else if r.kind == elf::R_X86_64_PLT32 {
                 Access::Plt
             } else if r.kind == elf::R_X86_64_PC32
-                && matches!(r.addend, -4 | -8) // A movl immediate follows the disp32.
+                && (r.addend >= -4 || r.addend == -8) // A movl immediate can follow the disp32.
                 && section.flags & 4 != 0
                 && s.bind == elf::STB_GLOBAL
                 && s.kind != elf::STT_FUNC
@@ -179,6 +181,11 @@ fn demands<'a>(
             });
             if tls != (d.kind == elf::STT_TLS) {
                 return Err(Unsupported("mixed TLS and ordinary import".into()));
+            }
+            if access == Access::Copy && r.addend > -4 {
+                // A C++ vtable address point can be inside the copied
+                // object. Keep the original addend for field validation.
+                d.copy_offset = d.copy_offset.max((r.addend as i128 + 4) as u64);
             }
             d.weak &= s.bind == elf::STB_WEAK;
             d.kind = d.kind.max(s.kind);
@@ -305,6 +312,7 @@ pub(super) fn resolve<'a>(
         let bind = if d.weak { elf::STB_WEAK } else { elf::STB_GLOBAL };
         let symbol = expected.entry((d.name, version)).or_insert_with(|| Expected {
             info: (bind << 4) | kind,
+            copy_offset: 0,
             local_version,
             definition,
             tls_offset: d.provided.and_then(|(_, e)| (e.symbol.kind == elf::STT_TLS).then_some(e.symbol.value)),
@@ -316,6 +324,7 @@ pub(super) fn resolve<'a>(
         if !d.weak {
             symbol.info = (elf::STB_GLOBAL << 4) | kind;
         }
+        symbol.copy_offset = symbol.copy_offset.max(d.copy_offset);
         symbol.references.extend(d.references);
     }
     Ok(Scope { loaded: scope.loaded, needed, expected, resolver })

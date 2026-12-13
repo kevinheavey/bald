@@ -149,19 +149,8 @@ pub fn locate(
                 return Err(ReadError::Unsupported("expected a hosted GNU replacement".into()));
             }
             // Appended records overwrite the original terminator, but
-            // __FRAME_END__ stays at its old address. The checked gap up
-            // to the exception table is twice the cold size plus 256 KiB.
-            let table =
-                image.sections.iter().find(|t| t.name == b".gcc_except_table").ok_or("missing exception table")?;
-            let doubled = table
-                .addr
-                .checked_sub(s.addr)
-                .and_then(|n| n.checked_sub(0x4_0000))
-                .ok_or("invalid hosted frame reserve")?;
-            if !doubled.is_multiple_of(8) || doubled / 2 > s.size {
-                return Err("invalid initial frame extent".into());
-            }
-            doubled / 2
+            // __FRAME_END__ stays at its old address.
+            bald_validate_mapping::hosted::initial_frame_size(image, s)?
         } else {
             s.size
         };

@@ -7,12 +7,12 @@ use crate::{
     Files, GccPlugin,
     options::{self, Flags},
 };
-use std::{io, path::Path};
+use std::path::Path;
 
 pub(super) fn parse<'a>(
     driver: Driver,
     words: &'a [String],
-    files: &mut Files<impl FnMut(&Path) -> io::Result<Vec<u8>>>,
+    files: &mut Files<'_>,
 ) -> Result<(Flags<'a>, Option<GccPlugin>), Error> {
     let [flag, plugin, wrapper, resolution, rest @ ..] = words else { return Ok((options::parse(words)?, None)) };
     if flag != "-plugin" || driver != Driver::Gnu {

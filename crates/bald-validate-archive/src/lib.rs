@@ -192,7 +192,9 @@ impl<'a> Object<'a> {
                     obj.groups.entry(group).or_default().insert(s.name, (rank, s.kind, s.vis));
                 }
                 if s.vis == elf::STV_HIDDEN
-                    || (s.vis, s.kind, s.bind) == (elf::STV_DEFAULT, elf::STT_FUNC, elf::STB_GLOBAL) && s.size > 0
+                    || (s.vis, s.kind) == (elf::STV_DEFAULT, elf::STT_FUNC)
+                        && matches!(s.bind, elf::STB_GLOBAL | elf::STB_WEAK)
+                        && s.size > 0
                 {
                     obj.regular_winners.insert(s.name);
                 }

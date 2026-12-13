@@ -334,3 +334,30 @@ fn prelinked_blobs_require_the_exact_bytes_and_no_extras() {
         assert!(!next.join("manifest.json").exists(), "{case}");
     }
 }
+
+#[test]
+fn a_second_replay_can_reuse_equal_inputs_only_after_rechecking_the_blob() {
+    use bald_validate_capture::replay_reusing;
+    use std::sync::Arc;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let driver = root.join("ld.bfd");
+    let cold = root.join("cold");
+    let changed = root.join("changed");
+    let pin = fixture(root).prepare(&driver).unwrap().seal(&cold).unwrap();
+    let initial = replay(&cold, &pin).unwrap().invocation;
+    fs::write(root.join("entry.o"), b"\x7fELFother").unwrap();
+    fs::write(root.join("app"), b"new output").unwrap();
+    let pin = record_for(root).prepare(&driver).unwrap().seal(&changed).unwrap();
+    let checked = replay_reusing(&changed, &pin, Some(&initial)).unwrap();
+    assert_eq!(checked.invocation, replay(&changed, &pin).unwrap().invocation);
+    assert_eq!(checked.image, b"new output");
+    assert_eq!(checked.invocation.inputs[0].bytes.as_ref(), b"\x7fELFother");
+    assert!(!Arc::ptr_eq(&checked.invocation.inputs[0].bytes, &initial.inputs[0].bytes));
+    assert!(Arc::ptr_eq(&checked.invocation.inputs[1].bytes, &initial.inputs[1].bytes));
+    let unchanged = changed.join(hash(&initial.inputs[1].bytes));
+    fs::write(&unchanged, b"!<arch>X").unwrap();
+    assert!(replay_reusing(&changed, &pin, Some(&initial)).is_err());
+    fs::remove_file(unchanged).unwrap();
+    assert!(replay_reusing(&changed, &pin, Some(&initial)).is_err());
+}
