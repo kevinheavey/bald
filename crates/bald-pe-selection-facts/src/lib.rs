@@ -89,9 +89,10 @@ pub fn take<'a>(
     }
     let directory = directory(context.cache_read().cache_path()?);
     let mut members: rustc_hash::FxHashMap<usize, Vec<(u64, usize)>> = Default::default();
-    for (&(slot, offset), object) in &cache.objects {
+    for (&key, object) in &cache.objects {
+        let Some((slot, offset)) = key.member().map(|m| m.location()) else { continue };
         // A replayed member's light object has no symbols to record.
-        if offset != u64::MAX && !object.is_light() && cache.archives.get(&slot).is_some_and(|a| !a.lazy_object) {
+        if !object.is_light() && cache.archives.get(&slot).is_some_and(|a| !a.lazy_object) {
             members.entry(slot).or_default().push((offset, object.data.as_ptr() as usize));
         }
     }
@@ -161,7 +162,9 @@ impl Hints<'_, '_> {
     /// The IDs of `plan`'s names then of its `weak` aliases' names, from the
     /// summary the link made of the member at `key`; empty without one.
     fn ids(&self, key: (usize, u64), plan: &SymbolPlan<'_>, weak: usize) -> Vec<Option<usize>> {
-        let Some(summary) = self.pending.symbols.summary(key) else {
+        let Some(summary) =
+            bald_pe_extract_types::MemberKey::new(key).and_then(|m| self.pending.symbols.summary(m.object_key()))
+        else {
             return Vec::new();
         };
         let defined = plan.defined.iter().filter(|&&defined| defined).count();

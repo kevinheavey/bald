@@ -10,7 +10,7 @@ pub(super) fn reuse<'a>(
     datas: &[&'a [u8]],
     slots: &[usize],
     equal: &FxHashMap<usize, usize>,
-    cache: &mut FxHashMap<(usize, u64), ParsedCoff<'a>>,
+    cache: &mut FxHashMap<bald_pe_extract_types::ObjectKey, ParsedCoff<'a>>,
 ) -> Result<()> {
     let by_data: FxHashMap<_, _> = slots.iter().map(|&slot| (datas[slot].as_ptr() as usize, slot)).collect();
     let fresh = cache.is_empty();

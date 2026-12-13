@@ -1,3 +1,5 @@
+#![cfg_attr(doctest, doc = include_str!("../tests/cache.md"))]
+
 use bald_archive_extract as archive_extract;
 use bald_coff as coff;
 use bald_coff_archive as coff_archive;
@@ -38,36 +40,44 @@ impl DefinitionSlots {
     }
 }
 
-/// Direct COFF inputs share their slot with no archive member. Offset zero
-/// is a real member of a /START-LIB archive, so reserve MAX for direct input.
-#[inline]
-pub const fn direct_object_key(slot: usize) -> (usize, u64) {
-    (slot, u64::MAX)
-}
-
 type Member = (usize, u64);
 
-/// Only a native archive member can be replayed after code generation.
-/// START-LIB members use offset zero and are eligible for replay.
-///
-/// ```compile_fail,E0308
-/// use bald_pe_extract_types::{ExtractionCache, ParsedCoff, direct_object_key};
-/// fn replay<'a>(cache: &mut ExtractionCache<'a>, object: ParsedCoff<'a>) {
-///     cache.retained_native_members.push((direct_object_key(0), object));
-/// }
-/// ```
+/// Mixed cache key. MAX denotes a direct input. Offset zero is a real /START-LIB member.
 #[repr(transparent)]
-#[derive(Clone, Copy)]
-pub struct RetainedMember(Member);
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ObjectKey(Member);
 
-impl RetainedMember {
-    fn from_object(key: Member) -> Option<Self> {
-        (key != direct_object_key(key.0)).then_some(Self(key))
-    }
+#[inline]
+pub const fn direct_object_key(slot: usize) -> ObjectKey {
+    ObjectKey((slot, u64::MAX))
+}
 
+/// A checked archive location, reusable across object and symbol lookups.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct MemberKey(Member);
+impl MemberKey {
     #[inline]
-    pub fn location(self) -> (usize, u64) {
+    pub const fn start_lib(slot: usize) -> Self {
+        Self((slot, 0))
+    }
+    #[inline]
+    pub fn new(loc: Member) -> Option<Self> {
+        (loc.1 != u64::MAX).then_some(Self(loc))
+    }
+    #[inline]
+    pub fn location(self) -> Member {
         self.0
+    }
+    #[inline]
+    pub fn object_key(self) -> ObjectKey {
+        ObjectKey(self.0)
+    }
+}
+impl ObjectKey {
+    #[inline]
+    pub fn member(self) -> Option<MemberKey> {
+        MemberKey::new(self.0)
     }
 }
 
@@ -94,12 +104,6 @@ impl ProviderRows {
 
 /// Each name ID's providers past its first definer, with repeats derived at lookup.
 /// The directory and members must remain in the order computed together.
-///
-/// ```compile_fail,E0616
-/// use bald_pe_extract_types::ProviderCandidates;
-/// let mut rows = ProviderCandidates::from_entries(&[(0, (4, 10)), (1, (5, 12))], 2, Default::default());
-/// rows.members.swap(0, 1);
-/// ```
 #[derive(Clone, Debug, Default)]
 pub struct ProviderCandidates {
     starts: Vec<usize>,
@@ -262,7 +266,7 @@ pub struct ExtractionCache<'a> {
     /// Optional requests activated while undefined are GC roots after selection.
     pub optional_gc_roots: std::collections::BTreeSet<Vec<u8>>,
     /// Committed before codegen: later generated definitions cannot unload them.
-    pub retained_native_members: Vec<(RetainedMember, ParsedCoff<'a>)>,
+    pub retained_native_members: Vec<(MemberKey, ParsedCoff<'a>)>,
     pub names: ArchiveNames<'a>,
     pub indexed_inputs: usize,
     pub object_slots: Vec<usize>,
@@ -272,7 +276,7 @@ pub struct ExtractionCache<'a> {
     pub definer_ranks: Vec<u32>,
     pub archives: rustc_hash::FxHashMap<usize, CachedArchive<'a>>,
     pub symbols: SymbolCache<'a>,
-    pub objects: rustc_hash::FxHashMap<(usize, u64), ParsedCoff<'a>>,
+    pub objects: rustc_hash::FxHashMap<ObjectKey, ParsedCoff<'a>>,
     pub missing_definers: rustc_hash::FxHashSet<usize>,
     /// A later library can introduce a decorated spelling not yet indexed.
     pub pending_export_mangles: bool,
@@ -348,7 +352,7 @@ impl<'a> ExtractionCache<'a> {
             .objects
             .iter()
             .filter_map(|(&key, object)| {
-                let member = RetainedMember::from_object(key)?;
+                let member = key.member()?;
                 let pointer = Arc::as_ptr(object);
                 selected.contains(&pointer).then_some((pointer, member))
             })
@@ -371,7 +375,7 @@ pub struct CompletedExtraction<'a> {
 
 pub fn cached_archive_symbols<'a>(
     object: &coff::CoffObject<'a>,
-    key: (usize, u64),
+    key: ObjectKey,
     names: &mut ArchiveNames<'a>,
     cache: &mut SymbolCache<'a>,
     gnu: bool,
@@ -427,7 +431,7 @@ fn record_name_ids(object: &coff::CoffObject<'_>, symbols: &[u32], ids: &[usize]
 /// uncached object's names in one parallel batch with the same IDs.
 pub fn cached_archive_symbols_all<'a>(
     par: &bald_par::Par,
-    objects: &[(&coff::CoffObject<'a>, (usize, u64))],
+    objects: &[(&coff::CoffObject<'a>, ObjectKey)],
     names: &mut ArchiveNames<'a>,
     cache: &mut SymbolCache<'a>,
     gnu: bool,
@@ -455,16 +459,16 @@ pub fn cached_archive_symbols_all<'a>(
 /// Per-object symbol summaries, plus plans made ahead of selection.
 #[derive(Default)]
 pub struct SymbolCache<'a> {
-    summaries: rustc_hash::FxHashMap<(usize, u64), Arc<ArchiveSymbols>>,
-    pub planned: rustc_hash::FxHashMap<(usize, u64), PlannedSymbols<'a>>,
+    summaries: rustc_hash::FxHashMap<ObjectKey, Arc<ArchiveSymbols>>,
+    pub planned: rustc_hash::FxHashMap<ObjectKey, PlannedSymbols<'a>>,
 }
 impl SymbolCache<'_> {
     /// Keep a summary made without parsing, as for a replayed member.
-    pub fn insert(&mut self, key: (usize, u64), symbols: Arc<ArchiveSymbols>) {
+    pub fn insert(&mut self, key: ObjectKey, symbols: Arc<ArchiveSymbols>) {
         self.summaries.insert(key, symbols);
     }
     /// The summary of the member or object at `key`, once it was loaded.
-    pub fn summary(&self, key: (usize, u64)) -> Option<&Arc<ArchiveSymbols>> {
+    pub fn summary(&self, key: ObjectKey) -> Option<&Arc<ArchiveSymbols>> {
         self.summaries.get(&key)
     }
 }
@@ -532,7 +536,7 @@ mod tests {
     fn archive_names_preserve_borrows_and_owned_names_across_growth() {
         let mut names = ArchiveNames::default();
         let borrowed = b"borrowed";
-        let id = names.intern_borrowed(borrowed);
+        let id = names.intern_cow(std::borrow::Cow::Borrowed(borrowed));
         assert_eq!(names.intern(borrowed), id);
         assert_eq!(names.intern_owned(borrowed.to_vec()), id);
         for i in 0..1024 {

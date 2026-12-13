@@ -1,7 +1,7 @@
 use anyhow::Result;
 use bald_archive_extract as archive_extract;
 use bald_coff_archive as coff_archive;
-use bald_pe_extract_types::direct_object_key;
+use bald_pe_extract_types::{MemberKey, direct_object_key};
 use std::borrow::Cow;
 use std::sync::Arc;
 
@@ -126,8 +126,8 @@ pub fn extract<'a>(
         let mut slots = object_slots.clone();
         for (member, object) in retained_native_members.iter() {
             let loc = member.location();
-            cached_objects.insert(loc, object.clone());
-            summaries.push(cached_archive_symbols(object, loc, names, symbol_cache, exports.gnu));
+            cached_objects.insert(member.object_key(), object.clone());
+            summaries.push(cached_archive_symbols(object, member.object_key(), names, symbol_cache, exports.gnu));
             slots.push(loc.0);
             objects.push(object.clone());
         }
@@ -220,11 +220,11 @@ pub fn extract<'a>(
     }
     // Each object's member location, and the last pass's selection: a pass
     // replays the queue, so its members, not every pass's, are the result.
-    let mut object_locs: Vec<Option<(usize, u64)>> = vec![None; objects.len()];
+    let mut object_locs: Vec<Option<MemberKey>> = vec![None; objects.len()];
     for (index, (loc, _)) in retained_native_members.iter().enumerate() {
-        object_locs[eager_count + index] = Some(loc.location());
+        object_locs[eager_count + index] = Some(*loc);
     }
-    let mut selection: Option<Vec<(usize, u64)>> = None;
+    let mut selection = None;
     let keep_out: rustc_hash::FxHashSet<usize> =
         (weak_defined.iter().copied()).chain(import_ids.iter().flat_map(|&(public, slot)| [public, slot])).collect();
     let mut gnu = exports
@@ -448,7 +448,7 @@ pub fn extract<'a>(
             None
         })
         .and_then(|resume| {
-            let kept = |loc| cached_objects.contains_key(&loc);
+            let kept = |loc: MemberKey| cached_objects.contains_key(&loc.object_key());
             resume.resume(&mut held, requesters, kept, |object, symbols| parsed(object, symbols, names))
         });
         let recorded =
@@ -568,13 +568,15 @@ pub fn extract<'a>(
                 let eager = (&objects[..eager_count], &summaries[..eager_count]);
                 let suspects =
                     bald_pe_selection_facts::replay::parse_suspects(outcome.suspects, force_multiple, cached_objects)?;
-                for found in queue::duplicates(suspects.into_iter(), eager, |loc| cached_objects.get(&loc), names) {
+                for found in queue::duplicates(
+                    suspects.into_iter(),
+                    eager,
+                    |loc| cached_objects.get(&MemberKey::new(loc)?.object_key()),
+                    names,
+                ) {
                     banned_more |= banned.insert(found);
                 }
-                // The objects loaded before the late roots lead the result; imports are not objects.
-                let early = outcome.order[..outcome.stage_one].iter().filter(|loc| cached_objects.contains_key(loc));
-                cache.stage_one = Some((eager_count + early.count(), Vec::new()));
-                selection = Some(outcome.order);
+                selection = Some((outcome.order, outcome.stage_one));
                 Ok((Default::default(), outcome.state))
             }
         }?;
@@ -706,17 +708,10 @@ pub fn extract<'a>(
                 .map_or(Checkpoint::Empty, |s| Checkpoint::Gnu(Box::new(s)));
         }
     }
-    if let Some(selection) = selection {
-        // The command line's objects, then the last pass's members in load order.
-        let mut at: rustc_hash::FxHashMap<(usize, u64), usize> = Default::default();
-        for (index, loc) in object_locs.iter().enumerate() {
-            if let Some(loc) = loc {
-                at.insert(*loc, index);
-            }
-        }
+    if let Some((selection, stage_one)) = selection {
+        let (kept, early) = selected_objects(&object_locs, &selection, stage_one);
+        cache.stage_one = Some((early, Vec::new()));
         let mut taken: Vec<Option<ParsedCoff<'a>>> = objects.into_iter().map(Some).collect();
-        let mut kept: Vec<_> = (0..taken.len()).filter(|&i| object_locs[i].is_none()).collect();
-        kept.extend(selection.iter().filter_map(|loc| at.get(loc).copied()));
         objects = kept.into_iter().filter_map(|i| taken[i].take()).collect();
         let selected: rustc_hash::FxHashSet<_> = selection.into_iter().collect();
         let eager = eager_imports.len();
@@ -728,6 +723,40 @@ pub fn extract<'a>(
     }
     phase("pe-archive-extract");
     Ok((objects, imports))
+}
+
+/// The command line's objects, then the last pass's members in load order.
+/// Only objects appear in `at`. Count the first stage in that same walk so
+/// imports contribute to neither the object order nor the stage boundary.
+fn selected_objects(
+    locations: &[Option<MemberKey>],
+    selection: &[(usize, u64)],
+    stage_one: usize,
+) -> (Vec<usize>, usize) {
+    let mut at = rustc_hash::FxHashMap::default();
+    for (index, loc) in locations.iter().enumerate() {
+        if let Some(loc) = loc {
+            at.insert(loc.location(), index);
+        }
+    }
+    let mut kept: Vec<_> = (0..locations.len()).filter(|&i| locations[i].is_none()).collect();
+    let (early, late) = selection.split_at(stage_one);
+    let position = |loc: &(usize, u64)| at.get(loc).copied();
+    kept.extend(early.iter().filter_map(position));
+    let boundary = kept.len();
+    kept.extend(late.iter().filter_map(position));
+    (kept, boundary)
+}
+
+#[test]
+fn selection_counts_only_objects_before_the_late_roots() {
+    let locations = [None, MemberKey::new((2, 8)), MemberKey::new((1, 0)), MemberKey::new((2, 16))];
+    // An import, the /START-LIB object, another import, then a late object.
+    // The old pass's member at (2, 16) is absent from the final selection.
+    let selection = [(3, 8), (1, 0), (3, 16), (2, 8)];
+    for (stage, count) in [1, 1, 2, 2, 3].into_iter().enumerate() {
+        assert_eq!(selected_objects(&locations, &selection, stage), (vec![0, 2, 1], count));
+    }
 }
 
 fn check_inputs(paths: usize, datas: usize, objects: usize, slots: usize) -> Result<()> {

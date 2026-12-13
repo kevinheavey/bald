@@ -300,12 +300,12 @@ pub fn prepare<'a>(
 pub fn member<'a>(
     recorded: Option<&dyn RecordedMembers<'a>>,
     link: Link<'_, 'a>,
-    (key, name): ((usize, u64), String),
+    (key, name): (bald_pe_extract_types::MemberKey, String),
     bytes: &'a [u8],
     names: &mut bald_pe_extract_types::names::ArchiveNames<'a>,
     cache: &mut bald_pe_extract_types::SymbolCache<'a>,
 ) -> anyhow::Result<Option<bald_coff::CoffObject<'a>>> {
-    let Some(Prepared { object, plan, ids, weak }) = prepare(recorded, link, key, name, bytes)? else {
+    let Some(Prepared { object, plan, ids, weak }) = prepare(recorded, link, key.location(), name, bytes)? else {
         return Ok(None);
     };
     let ids = (plan.names.iter().enumerate())
@@ -315,7 +315,7 @@ pub fn member<'a>(
     if !weak.is_empty() {
         let _ = symbols.weak_ids.set(weak.iter().map(|&(name, id)| id.unwrap_or_else(|| names.intern(name))).collect());
     }
-    cache.insert(key, symbols);
+    cache.insert(key.object_key(), symbols);
     Ok(Some(object))
 }
 
@@ -325,12 +325,13 @@ pub fn member<'a>(
 pub fn parse_suspects<'a>(
     suspects: Vec<((usize, u64), usize)>,
     force_multiple: bool,
-    objects: &mut rustc_hash::FxHashMap<(usize, u64), bald_pe_extract_types::ParsedCoff<'a>>,
+    objects: &mut rustc_hash::FxHashMap<bald_pe_extract_types::ObjectKey, bald_pe_extract_types::ParsedCoff<'a>>,
 ) -> anyhow::Result<Vec<((usize, u64), usize)>> {
     // `/FORCE:MULTIPLE` accepts duplicates: there are none to find.
     let suspects = if force_multiple { Vec::new() } else { suspects };
     for (key, _) in &suspects {
-        if let Some(object) = objects.get_mut(key).filter(|object| object.is_light()) {
+        let Some(key) = bald_pe_extract_types::MemberKey::new(*key) else { continue };
+        if let Some(object) = objects.get_mut(&key.object_key()).filter(|object| object.is_light()) {
             let mut full = bald_coff::CoffObject::parse(object.name.clone(), object.data)?;
             full.origin = object.origin;
             *object = std::sync::Arc::new(full);
