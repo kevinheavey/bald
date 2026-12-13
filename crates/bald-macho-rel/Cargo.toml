@@ -9,10 +9,10 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-macho-rel-rewrite.workspace = true
 bald-par.workspace = true
 bald-macho-rel-debug.workspace = true
 bald-symbol-pattern.workspace = true
-bald-macho-partial-reuse.workspace = true
 bald-relink-reuse.workspace = true
 bald-macho-literal-fold.workspace = true
 anyhow.workspace = true
@@ -26,9 +26,9 @@ bald-macho-core.workspace = true
 bald-macho-input.workspace = true
 bald-macho-rel-support.workspace = true
 bald-macho-rel-symbols.workspace = true
-bald-ragged-table.workspace = true
 
 [dev-dependencies]
+bald-macho-arm.workspace = true
 bald-test-support-par.workspace = true
 bald-binary-read.workspace = true
 bald-test-support-lld = { path = "../bald-test-support-lld" }

@@ -17,6 +17,7 @@ fn object(bytes: Vec<u8>, relocs: Vec<RelocationInfo>, cpu: i32, align: u32) -> 
         flags: 0,
         input_section: InputSectionId::from_u32(0),
         relocs,
+        reloc_values: Vec::new(),
         rewritten: Some(bytes),
     });
     obj

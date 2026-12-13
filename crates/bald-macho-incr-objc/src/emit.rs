@@ -10,6 +10,7 @@ pub fn contents(added: &Added, image: &OutputImage) -> Result<Contents, String> 
     let width = match image.head.arch() {
         Arch::Arm64 => bald_macho_link_synthetics::OBJC_STUB_SIZE,
         Arch::X86_64 => bald_macho_link_synthetics::OBJC_STUB_SIZE_X86_64,
+        Arch::Arm => return Err("armv7 has no retained selector stubs".into()),
     };
     let mut code = vec![0; width];
     if image.head.arch() == Arch::Arm64 {
@@ -19,7 +20,7 @@ pub fn contents(added: &Added, image: &OutputImage) -> Result<Contents, String> 
                 return Err("selector stub cannot reach its pointer cell".into());
             }
         }
-        bald_macho_core::write_objc_stub(&mut code, 0, added.stub, added.selref, added.got);
+        bald_macho_stubs::write_objc_stub(&mut code, 0, added.stub, added.selref, added.got);
     } else {
         for (end, target) in [(7, added.selref), (13, added.got)] {
             i32::try_from(i128::from(target) - i128::from(added.stub) - end)

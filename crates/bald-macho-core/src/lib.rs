@@ -5,10 +5,12 @@ use bald_incremental_slots::IncrementalSlack;
 use bald_macho_ids::{AtomId, InputSectionId, InputSymbolId, ObjectId, OutputSectionId};
 use bald_macho_names::NameId;
 use bald_macho_types::{
-    ARM64_RELOC_BRANCH26, ARM64_RELOC_GOT_LOAD_PAGE21, ARM64_RELOC_GOT_LOAD_PAGEOFF12, ARM64_RELOC_POINTER_TO_GOT,
+    ARM_RELOC_BR24, ARM_RELOC_PB_LA_PTR, ARM_THUMB_32BIT_BRANCH, ARM_THUMB_RELOC_BR22, ARM64_RELOC_BRANCH26,
+    ARM64_RELOC_GOT_LOAD_PAGE21, ARM64_RELOC_GOT_LOAD_PAGEOFF12, ARM64_RELOC_POINTER_TO_GOT,
     ARM64_RELOC_TLVP_LOAD_PAGE21, ARM64_RELOC_TLVP_LOAD_PAGEOFF12, CPU_SUBTYPE_ARM64_ALL, CPU_SUBTYPE_X86_64_ALL,
-    CPU_TYPE_ARM64, CPU_TYPE_X86_64, DylibCommand, FieldWidth, LC_LOAD_DYLIB, LC_LOAD_UPWARD_DYLIB, LC_LOAD_WEAK_DYLIB,
-    LC_REEXPORT_DYLIB, LC_RPATH, X86_64_RELOC_BRANCH, X86_64_RELOC_GOT, X86_64_RELOC_GOT_LOAD, X86_64_RELOC_TLV,
+    CPU_TYPE_ARM, CPU_TYPE_ARM64, CPU_TYPE_X86_64, DylibCommand, FieldWidth, LC_LOAD_DYLIB, LC_LOAD_UPWARD_DYLIB,
+    LC_LOAD_WEAK_DYLIB, LC_REEXPORT_DYLIB, LC_RPATH, X86_64_RELOC_BRANCH, X86_64_RELOC_GOT, X86_64_RELOC_GOT_LOAD,
+    X86_64_RELOC_TLV,
 };
 use bald_symbol_pattern::bytes::BytePattern;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -24,43 +26,71 @@ pub const ARM_THREAD_STATE64: u32 = 6;
 pub const ARM_THREAD_STATE64_COUNT: u32 = 68; // 34 u64 registers, counted in u32s
 pub const X86_THREAD_STATE64: u32 = 4;
 pub const X86_THREAD_STATE64_COUNT: u32 = 42; // 21 u64 registers, counted in u32s
-#[derive(Clone, Copy, PartialEq, Eq)]
+pub const ARM_THREAD_STATE: u32 = 1;
+pub const ARM_THREAD_STATE_COUNT: u32 = 17; // r0-r12, sp, lr, pc, cpsr
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Arch {
     Arm64,
     X86_64,
+    /// 32-bit ARM (armv7 family): 28-byte headers, 4-byte pointers.
+    Arm,
 }
 impl Arch {
     pub fn from_cputype(ct: i32) -> Option<Arch> {
         match ct {
             CPU_TYPE_ARM64 => Some(Arch::Arm64),
             CPU_TYPE_X86_64 => Some(Arch::X86_64),
+            CPU_TYPE_ARM => Some(Arch::Arm),
             _ => None,
         }
     }
-    /// Page size for VM/file alignment (arm64 is 16 KiB, x86-64 is 4 KiB).
+    /// Page size for VM/file alignment (arm64 is 16 KiB, others 4 KiB).
     pub fn page(self) -> u64 {
         match self {
             Arch::Arm64 => 0x4000,
-            Arch::X86_64 => 0x1000,
+            Arch::X86_64 | Arch::Arm => 0x1000,
         }
     }
     pub fn cputype(self) -> i32 {
         match self {
             Arch::Arm64 => CPU_TYPE_ARM64,
             Arch::X86_64 => CPU_TYPE_X86_64,
+            Arch::Arm => CPU_TYPE_ARM,
         }
     }
     pub fn cpusubtype(self) -> i32 {
         match self {
             Arch::Arm64 => CPU_SUBTYPE_ARM64_ALL,
             Arch::X86_64 => CPU_SUBTYPE_X86_64_ALL,
+            Arch::Arm => bald_macho_types::CPU_SUBTYPE_ARM_V7,
         }
     }
     pub fn stub_size(self) -> usize {
         match self {
             Arch::Arm64 => 12, // adrp + ldr + br
             Arch::X86_64 => 6, // jmpq *GOT(%rip)
+            Arch::Arm => bald_macho_arm::IMPORT_STUB_SIZE,
         }
+    }
+    /// Whether headers and pointers are the 64-bit forms.
+    pub const fn is_64(self) -> bool {
+        !matches!(self, Arch::Arm)
+    }
+    /// Pointer width in bytes: GOT, thread-pointer and selector slots.
+    pub const fn ptr_size(self) -> u64 {
+        if self.is_64() { 8 } else { 4 }
+    }
+    /// Mach-O header size: 32 bytes, or 28 without the reserved word.
+    pub const fn header_size(self) -> u64 {
+        if self.is_64() { 32 } else { 28 }
+    }
+    /// Default `__PAGEZERO` span for an executable on this arch.
+    pub const fn pagezero_size(self) -> u64 {
+        if self.is_64() { PAGEZERO_SIZE } else { 0x1000 }
+    }
+    /// Size of one segment command with `nsects` section records.
+    pub const fn segment_command_size(self, nsects: u32) -> u32 {
+        if self.is_64() { 72 + 80 * nsects } else { 56 + 68 * nsects }
     }
 }
 pub fn validate_architecture<'a>(mut inputs: impl Iterator<Item = (&'a str, i32)>) -> Result<Arch> {
@@ -158,6 +188,9 @@ pub const SOURCE_VERSION_CMD_SIZE: u32 = 16;
 /// Device dyld back-deploys them earlier than the corresponding simulator;
 /// macOS keeps architecture-specific defaults.
 pub fn chained_fixups_by_default(arch: Arch, (platform, minos, _): (u32, u32, u32)) -> bool {
+    if arch == Arch::Arm {
+        return false;
+    }
     let major = minos >> 16;
     match platform {
         // macOS
@@ -319,7 +352,13 @@ impl HeaderOptions<'_> {
 
     /// The image's base address: an executable's starts after __PAGEZERO.
     pub fn base(&self, mode: OutputMode) -> u64 {
-        if mode.is_dylib_like() { self.image_base } else { self.pagezero_size.unwrap_or(PAGEZERO_SIZE) }
+        self.base_for(mode, Arch::Arm64)
+    }
+
+    /// [`Self::base`] for a target arch: 32-bit executables default to a
+    /// one-page `__PAGEZERO` instead of the 64-bit 4 GiB span.
+    pub fn base_for(&self, mode: OutputMode, arch: Arch) -> u64 {
+        if mode.is_dylib_like() { self.image_base } else { self.pagezero_size.unwrap_or_else(|| arch.pagezero_size()) }
     }
 }
 
@@ -705,6 +744,8 @@ pub fn is_tlvp_reloc(arch: Arch, rtype: u8) -> bool {
             matches!(rtype, ARM64_RELOC_TLVP_LOAD_PAGE21 | ARM64_RELOC_TLVP_LOAD_PAGEOFF12)
         }
         Arch::X86_64 => rtype == X86_64_RELOC_TLV,
+        // No thread-local pointers on 32-bit ARM iOS: clang rejects TLS there.
+        Arch::Arm => false,
     }
 }
 
@@ -722,55 +763,12 @@ pub fn import_ref_kind(arch: Arch, rtype: u8) -> Option<ImportRef> {
             X86_64_RELOC_GOT_LOAD | X86_64_RELOC_GOT => Some(ImportRef::Got),
             _ => None,
         },
+        Arch::Arm => match rtype {
+            ARM_RELOC_BR24 | ARM_THUMB_RELOC_BR22 | ARM_THUMB_32BIT_BRANCH => Some(ImportRef::Call),
+            ARM_RELOC_PB_LA_PTR => Some(ImportRef::Got),
+            _ => None,
+        },
     }
-}
-
-pub fn write_stub(out: &mut [u8], arch: Arch, field: usize, stub_addr: u64, slot_addr: u64) {
-    match arch {
-        Arch::Arm64 => {
-            // adrp x16, slot@page; ldr x16,[x16,slot@pageoff]; br x16.
-            let page_s = slot_addr & !0xfff;
-            let page_p = stub_addr & !0xfff;
-            let disp = page_s as i64 - page_p as i64;
-            Le::put_at::<u32>(out, field, bald_aarch64_encoding::patch_adr(0x9000_0010, disp >> 12));
-            let off12 = ((slot_addr & 0xfff) >> 3) as u32;
-            Le::put_at::<u32>(out, field + 4, 0xf940_0210 | (off12 << 10));
-            Le::put_at::<u32>(out, field + 8, 0xd61f_0200);
-        }
-        Arch::X86_64 => {
-            // jmpq *disp(%rip): ff 25 <rel32 to the GOT slot from end of insn>.
-            out[field] = 0xff;
-            out[field + 1] = 0x25;
-            let rel = slot_addr as i64 - (stub_addr as i64 + 6);
-            Le::put_at::<u32>(out, field + 2, rel as u32);
-        }
-    }
-}
-
-/// Apple Clang names these undefined call targets `_objc_msgSend$selector`.
-/// The linker-defined stub loads the selector reference into x1, then jumps
-/// through `_objc_msgSend`'s GOT slot.
-pub fn write_objc_stub(out: &mut [u8], field: usize, stub_addr: u64, selector_ref_addr: u64, msg_send_slot_addr: u64) {
-    let write_adrp = |out: &mut [u8], field: usize, reg: u32, target: u64, pc: u64| {
-        let disp = (target & !0xfff) as i64 - (pc & !0xfff) as i64;
-        Le::put_at::<u32>(out, field, bald_aarch64_encoding::patch_adr(0x9000_0000 | reg, disp >> 12));
-    };
-    write_adrp(out, field, 1, selector_ref_addr, stub_addr);
-    Le::put_at::<u32>(
-        out,
-        field + 4,
-        bald_aarch64_encoding::patch_field(0xf940_0021, 10, 12, ((selector_ref_addr & 0xfff) >> 3) as u32),
-    );
-    write_adrp(out, field + 8, 16, msg_send_slot_addr, stub_addr + 8);
-    Le::put_at::<u32>(
-        out,
-        field + 12,
-        bald_aarch64_encoding::patch_field(0xf940_0210, 10, 12, ((msg_send_slot_addr & 0xfff) >> 3) as u32),
-    );
-    Le::put_at::<u32>(out, field + 16, 0xd61f_0200);
-    Le::put_at::<u32>(out, field + 20, 0xd420_0020);
-    Le::put_at::<u32>(out, field + 24, 0xd420_0020);
-    Le::put_at::<u32>(out, field + 28, 0xd420_0020);
 }
 
 fn align_command_size(size: u32) -> u32 {
@@ -910,25 +908,6 @@ pub fn checked_align_up(value: u64, alignment: u64, what: &str) -> Result<u64> {
 #[inline]
 pub fn is_temporary_name(name: &[u8]) -> bool {
     name.is_empty() || name.starts_with(b"L") || name.starts_with(b"l")
-}
-
-/// The compact arm64 selector stub: load x1, then tail-branch to msgSend.
-pub fn write_objc_stub_small(out: &mut [u8], field: usize, pc: u64, selref: u64, dispatcher: u64) -> Result<()> {
-    let page = (selref & !0xfff).wrapping_sub(pc & !0xfff) as i64 >> 12;
-    anyhow::ensure!((-0x10_0000..0x10_0000).contains(&page), "Objective-C selector reference out of ADRP range");
-    let branch = dispatcher.wrapping_sub(pc + 8) as i64;
-    anyhow::ensure!(
-        branch % 4 == 0 && (-0x800_0000..0x800_0000).contains(&branch),
-        "Objective-C dispatcher out of branch range"
-    );
-    Le::put_at::<u32>(out, field, bald_aarch64_encoding::patch_adr(0x9000_0001, page));
-    Le::put_at::<u32>(
-        out,
-        field + 4,
-        bald_aarch64_encoding::patch_field(0xf940_0021, 10, 12, ((selref & 0xfff) >> 3) as u32),
-    );
-    Le::put_at::<u32>(out, field + 8, 0x1400_0000 | ((branch >> 2) as u32 & 0x3ff_ffff));
-    Ok(())
 }
 
 #[inline]

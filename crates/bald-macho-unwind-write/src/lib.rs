@@ -68,6 +68,7 @@ fn dwarf_mode(arch: Arch) -> u32 {
     match arch {
         Arch::Arm64 => UNWIND_ARM64_MODE_DWARF,
         Arch::X86_64 => UNWIND_X86_64_MODE_DWARF,
+        Arch::Arm => unreachable!("compact unwind is not emitted for armv7"),
     }
 }
 

@@ -175,7 +175,7 @@ Repeated `--cache` or `--lto-adapter` options must give the same value.
 | Format | Targets |
 | --- | --- |
 | ELF | x86-64, i386, AArch64, ARM, RISC-V, LoongArch, PowerPC, s390x, m68k, SPARC V9, and SuperH SH-4 |
-| Mach-O | arm64 and x86-64 |
+| Mach-O | arm64, x86-64 and experimental ARMv7 (Darwin) |
 | PE/COFF | x86-64, i386, and ARM64 |
 | WebAssembly | wasm32 and wasm64 |
 

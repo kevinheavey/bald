@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-macho-arm.workspace = true
+bald-macho-stubs.workspace = true
 bald-binary-read.workspace = true
 bald-error.workspace = true
 bald-par.workspace = true
@@ -25,6 +27,7 @@ bald-macho-input.workspace = true
 bald-macho-link-synthetics.workspace = true
 bald-macho-names.workspace = true
 bald-macho-reloc-target.workspace = true
+bald-macho-types.workspace = true
 
 [lints]
 workspace = true

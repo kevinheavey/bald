@@ -218,6 +218,10 @@ pub fn macho_target_cputype(
         Some(TargetArch::Arm64e) => return (macho::CPU_TYPE_ARM64, Some(macho::CPU_SUBTYPE_ARM64E)),
         Some(TargetArch::X86_64) => return (macho::CPU_TYPE_X86_64, None),
         Some(TargetArch::X86_64h) => return (macho::CPU_TYPE_X86_64, Some(X86_64_H)),
+        Some(arch) => {
+            let (cpu, subtype) = arch.macho();
+            return (cpu, Some(subtype));
+        }
         None => {}
     }
     for (p, _, _, _) in paths {
@@ -248,7 +252,12 @@ pub fn macho_target_cputype(
             let sub = subtype as i32 & 0x00ff_ffff;
             let preferred = matches!(
                 (ct, sub),
-                (macho::CPU_TYPE_ARM64, macho::CPU_SUBTYPE_ARM64E) | (macho::CPU_TYPE_X86_64, X86_64_H)
+                (macho::CPU_TYPE_ARM64, macho::CPU_SUBTYPE_ARM64E)
+                    | (macho::CPU_TYPE_X86_64, X86_64_H)
+                    | (
+                        macho::CPU_TYPE_ARM,
+                        macho::CPU_SUBTYPE_ARM_V7 | macho::CPU_SUBTYPE_ARM_V7S | macho::CPU_SUBTYPE_ARM_V7K
+                    )
             );
             if Arch::from_cputype(ct).is_some() {
                 return (ct, preferred.then_some(sub));

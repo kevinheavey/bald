@@ -1,0 +1,29 @@
+[package]
+name = "bald-macho-rel-rewrite"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bald-par.workspace = true
+bald-error.workspace = true
+bald-macho-core.workspace = true
+bald-macho-ids.workspace = true
+bald-macho-input.workspace = true
+bald-macho-rel-support.workspace = true
+bald-macho-types.workspace = true
+bald-ragged-table.workspace = true
+rustc-hash.workspace = true
+bald-relink-reuse.workspace = true
+bald-macho-partial-reuse.workspace = true
+bald-macho-rel-symbols.workspace = true
+bald-macho-eh-prune.workspace = true
+bald-macho-arm.workspace = true
+
+[lints]
+workspace = true

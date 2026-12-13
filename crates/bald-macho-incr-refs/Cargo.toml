@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-macho-read.workspace = true
 bald-id.workspace = true
 bald-code-addresses.workspace = true
 bald-macho-incr-slots-state.workspace = true

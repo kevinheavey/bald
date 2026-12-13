@@ -298,6 +298,10 @@ name = "macho_archives"
 path = "tests/macho/archives.rs"
 
 [[test]]
+name = "macho_armv7"
+path = "tests/macho/armv7.rs"
+
+[[test]]
 name = "macho_core"
 path = "tests/macho/core.rs"
 

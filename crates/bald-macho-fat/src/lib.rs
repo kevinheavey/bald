@@ -61,6 +61,7 @@ pub fn is_fat(data: &[u8]) -> bool {
 pub fn cputype_name(ct: i32) -> String {
     match ct {
         CPU_TYPE_ARM64 => "arm64".to_string(),
+        bald_macho_types::CPU_TYPE_ARM => "armv7".to_string(),
         CPU_TYPE_X86_64 => "x86_64".to_string(),
         other => format!("cputype {other}"),
     }
@@ -107,6 +108,7 @@ pub fn select_slice<'a>(
     let want_sub = match (cpusubtype, cputype) {
         (Some(sub), _) => sub & !CPU_SUBTYPE_MASK,
         (None, CPU_TYPE_ARM64) => CPU_SUBTYPE_ARM64_ALL,
+        (None, bald_macho_types::CPU_TYPE_ARM) => bald_macho_types::CPU_SUBTYPE_ARM_V7,
         (None, CPU_TYPE_X86_64) => CPU_SUBTYPE_X86_64_ALL,
         (None, _) => 0,
     };

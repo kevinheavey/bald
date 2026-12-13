@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-macho-arm.workspace = true
+bald-macho-read.workspace = true
 bald-binary-read.workspace = true
 bald-macho-chain-encoding.workspace = true
 bald-macho-loh.workspace = true

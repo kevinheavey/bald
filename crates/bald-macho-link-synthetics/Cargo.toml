@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-macho-arm.workspace = true
 bald-error.workspace = true
 bald-macho-section-renames.workspace = true
 bald-symbol-pattern.workspace = true

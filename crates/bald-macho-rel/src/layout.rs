@@ -9,7 +9,7 @@ use bald_macho_input::MachoObject;
 use bald_macho_rel_support::OutSect;
 use bald_macho_types::SECTION_TYPE;
 
-use crate::reachability::Reachability;
+use bald_macho_rel_rewrite::reachability::Reachability;
 
 const CU_RECORD: usize = 32;
 

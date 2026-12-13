@@ -280,14 +280,20 @@ pub(crate) fn local_symbols<'data>(
             input.out_secs[placement.out_sec.index()].addr + placement.offset + (symbol.n_value - input_section.addr);
         // An external ends up local as "was a private external", whether
         // its visibility or an export list hid it.
-        events.push(symbol_named(
+        let mut event = symbol_named(
             input,
             object_id,
             symbol_index,
             if symbol.is_ext() { N_SECT | N_PEXT } else { N_SECT },
             output_section_number(input, placement.out_sec)?,
             address,
-        ));
+        );
+        if object.cputype == bald_macho_types::CPU_TYPE_ARM
+            && let Event::Symbol { n_desc, .. } = &mut event
+        {
+            *n_desc |= symbol.n_desc & bald_macho_types::N_ARM_THUMB_DEF;
+        }
+        events.push(event);
     }
     Ok(events)
 }
@@ -351,7 +357,9 @@ pub(crate) fn defined_symbols<'data>(
         let name = object.sym_name(symbol);
         let hidden = is_hidden(input, object_id, symbol_index);
         let weak = if kind == N_SECT { N_WEAK_DEF } else { 0 };
-        let desc = symbol.n_desc & (weak | REFERENCED_DYNAMICALLY);
+        let thumb =
+            if object.cputype == bald_macho_types::CPU_TYPE_ARM { bald_macho_types::N_ARM_THUMB_DEF } else { 0 };
+        let desc = symbol.n_desc & (weak | REFERENCED_DYNAMICALLY | thumb);
         // Keep the chosen definition's attributes even when its own name is hidden.
         if !input.aliases.is_empty() {
             events.push(Event::Defined(
