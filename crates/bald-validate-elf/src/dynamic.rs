@@ -24,16 +24,22 @@ fn word(bytes: &[u8]) -> u64 {
     u64::from_le_bytes(bytes[..8].try_into().unwrap())
 }
 
-pub struct Tags(BTreeMap<u32, u64>);
+pub struct Tags {
+    single: BTreeMap<u32, u64>,
+    needed: Vec<u64>,
+}
 
 impl Tags {
     fn read(data: &[u8]) -> Result<Self, ReadError> {
         let mut tags = BTreeMap::new();
+        let mut needed = Vec::new();
         let mut done = false;
         for row in data.as_chunks::<16>().0 {
             let tag = u32::try_from(word(row)).map_err(|_| Unsupported("64-bit dynamic tag".into()))?;
             let value = word(&row[8..]);
-            if tag == elf::DT_NULL && value == 0 {
+            if tag == elf::DT_NEEDED && !done {
+                needed.push(value);
+            } else if tag == elf::DT_NULL && value == 0 {
                 done = true;
             } else if done || tag == elf::DT_NULL || tags.insert(tag, value).is_some() {
                 return Err(format!("invalid or repeated dynamic tag {tag:#x}").into());
@@ -42,11 +48,11 @@ impl Tags {
         if !done {
             return Err("missing DT_NULL".into());
         }
-        Ok(Self(tags))
+        Ok(Self { single: tags, needed })
     }
 
     pub fn require(&mut self, tag: u32, expected: u64) -> Result<(), ReadError> {
-        let actual = self.0.remove(&tag);
+        let actual = self.single.remove(&tag);
         if actual != Some(expected) {
             return Err(format!("dynamic tag {tag:#x} expected {expected:#x}, found {actual:x?}").into());
         }
@@ -54,11 +60,19 @@ impl Tags {
     }
 
     pub fn take(&mut self, tag: u32) -> Option<u64> {
-        self.0.remove(&tag)
+        self.single.remove(&tag)
+    }
+
+    /// DT_NEEDED is ordered and may occur more than once.
+    pub fn take_needed(&mut self) -> Vec<u64> {
+        std::mem::take(&mut self.needed)
     }
 
     pub fn finish(self) -> Result<(), ReadError> {
-        if let Some((tag, _)) = self.0.first_key_value() {
+        if !self.needed.is_empty() {
+            return Err(Unsupported("unexpected DT_NEEDED".into()));
+        }
+        if let Some((tag, _)) = self.single.first_key_value() {
             return Err(Unsupported(format!("unexpected dynamic tag {tag:#x}")));
         }
         Ok(())
@@ -68,9 +82,6 @@ impl Tags {
 fn program_headers(image: &Elf<'_>, dynamic: &Section<'_>) -> Result<(), ReadError> {
     if image.kind != elf::ET_DYN {
         return Err("expected ET_DYN".into());
-    }
-    if image.segments.iter().any(|p| p.kind == elf::PT_INTERP) {
-        return Err(Unsupported("interpreter".into()));
     }
     let mut headers = image.segments.iter().filter(|p| p.kind == elf::PT_DYNAMIC);
     let p = headers.next().ok_or("missing PT_DYNAMIC")?;
@@ -123,6 +134,14 @@ pub fn read<'a>(image: &Elf<'a>, generated: impl Fn(&[u8]) -> bool) -> Result<Ta
             b".rela.dyn" => (elf::SHT_RELA, 2, 8, 24, sym_idx, 0),
             b".relr.dyn" => (elf::SHT_RELR, 2, 8, 8, 0, 0),
             b".gnu.version" => (elf::SHT_GNU_VERSYM, 2, 2, 2, sym_idx, 0),
+            b".interp" => (elf::SHT_PROGBITS, 2, 1, 0, 0, 0),
+            b".plt" => (elf::SHT_PROGBITS, 6, 16, 16, 0, 0),
+            b".got.plt" if matches!(s.entsize, 0 | 8) => (elf::SHT_PROGBITS, 3, 8, s.entsize, 0, 0),
+            b".rela.plt" => {
+                let &(got, _) = sections.get(b".got.plt".as_slice()).ok_or("missing .got.plt")?;
+                (elf::SHT_RELA, 0x42, 8, 24, sym_idx, got)
+            }
+            b".gnu.version_r" => (elf::SHT_GNU_VERNEED, 2, 8, 0, str_idx, s.info),
             b".gnu.version_d" => (elf::SHT_GNU_VERDEF, 2, 4, 0, str_idx, s.info),
             _ => return Err("unknown generated section".into()),
         };
@@ -137,6 +156,9 @@ pub fn read<'a>(image: &Elf<'a>, generated: impl Fn(&[u8]) -> bool) -> Result<Ta
     }
     if strings.data.first() != Some(&0) || strings.data.last() != Some(&0) || symbols.data.get(..24) != Some(&[0; 24]) {
         return Err("missing dynamic symbol or string sentinel".into());
+    }
+    if !generated(b".interp") && image.segments.iter().any(|p| p.kind == elf::PT_INTERP) {
+        return Err(Unsupported("interpreter".into()));
     }
     program_headers(image, &dynamic)?;
     let mut tags = Tags::read(dynamic.data)?;

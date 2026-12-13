@@ -1,0 +1,186 @@
+//! Derive the ordered scope from actual references. A weak undefined
+//! reference can bind to a retained provider, but never retains one.
+use crate::Dependency;
+use bald_validate_dynsym::Export;
+use bald_validate_elf::ReadError::Unsupported;
+use bald_validate_elf::{Elf, ReadError};
+use object::elf;
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Debug)]
+pub(super) struct Expected {
+    pub info: u8,
+    pub definition: Option<(usize, usize)>,
+    pub references: BTreeSet<(usize, usize)>,
+}
+
+pub(super) type Version<'a> = (usize, &'a [u8]);
+pub(super) type Imports<'a> = BTreeMap<(&'a [u8], Option<Version<'a>>), Expected>;
+
+struct Demand<'a> {
+    name: &'a [u8],
+    version: Option<&'a [u8]>,
+    weak: bool,
+    kind: u8,
+    references: BTreeSet<(usize, usize)>,
+    provided: Option<(usize, Export<'a>)>,
+}
+
+fn demands<'a>(objects: &[Elf<'a>], live: impl Fn(usize, usize) -> bool) -> Result<Vec<Demand<'a>>, ReadError> {
+    let mut local = BTreeSet::new();
+    for (file, obj) in objects.iter().enumerate() {
+        if obj.kind != elf::ET_REL {
+            return Err(Unsupported("expected direct client object".into()));
+        }
+        for s in &obj.symbols {
+            if s.section != 0 && s.bind != elf::STB_LOCAL && live(file, s.section) {
+                local.insert(s.name);
+            }
+        }
+    }
+    let mut demands = BTreeMap::new();
+    for (file, obj) in objects.iter().enumerate() {
+        for r in &obj.relas {
+            if !live(file, r.section) {
+                continue;
+            }
+            let s = obj.symbols.get(r.symbol).ok_or("missing client symbol")?;
+            if s.section != 0 || local.contains(s.name) {
+                continue;
+            }
+            if r.kind != elf::R_X86_64_PLT32
+                || s.vis != elf::STV_DEFAULT
+                || !matches!(s.bind, elf::STB_GLOBAL | elf::STB_WEAK)
+                || !matches!(s.kind, elf::STT_FUNC | elf::STT_NOTYPE)
+                || s.value != 0
+                || s.size != 0
+            {
+                return Err(Unsupported("client import outside PLT profile".into()));
+            }
+            let mut parts = s.name.split(|&b| b == b'@');
+            let name = parts.next().unwrap();
+            let version = parts.next();
+            if name.is_empty() || version == Some(&[]) || parts.next().is_some() {
+                return Err(Unsupported("invalid client import spelling".into()));
+            }
+            let d = demands.entry(s.name).or_insert_with(|| Demand {
+                name,
+                version,
+                weak: true,
+                kind: s.kind,
+                references: BTreeSet::new(),
+                provided: None,
+            });
+            d.weak &= s.bind == elf::STB_WEAK;
+            d.kind = d.kind.max(s.kind);
+            d.references.insert((file, r.symbol));
+        }
+    }
+    if demands.is_empty() {
+        return Err(Unsupported("client without imports".into()));
+    }
+    Ok(demands.into_values().collect())
+}
+
+// GNU positional --as-needed. A skipped provider has no effect on a
+// later weak binding. The LLD rule differs (scripts/probe-weak-version.py).
+fn offer<'a>(
+    unresolved: &mut [Demand<'a>],
+    index: usize,
+    as_needed: bool,
+    lookup: impl Fn(&Demand<'a>) -> Option<Export<'a>>,
+) -> bool {
+    if as_needed && !unresolved.iter().any(|d| !d.weak && d.provided.is_none() && lookup(d).is_some()) {
+        return false;
+    }
+    for d in unresolved.iter_mut().filter(|d| d.provided.is_none()) {
+        d.provided = lookup(d).map(|export| (index, export));
+    }
+    true
+}
+
+pub(super) fn resolve<'a>(
+    objects: &[Elf<'a>],
+    live: impl Fn(usize, usize) -> bool,
+    libraries: &[Dependency<'a>],
+) -> Result<(Vec<usize>, Imports<'a>), ReadError> {
+    let mut unresolved = demands(objects, live)?;
+    let mut needed = Vec::new();
+    let mut names = BTreeSet::new();
+    for (index, dependency) in libraries.iter().enumerate() {
+        if !names.insert(dependency.library.soname()) {
+            return Err(Unsupported("repeated client library SONAME".into()));
+        }
+        if offer(&mut unresolved, index, dependency.as_needed, |d| dependency.library.lookup(d.name, d.version)) {
+            needed.push(index);
+        }
+    }
+    let mut expected = BTreeMap::new();
+    for d in unresolved {
+        let (version, definition, kind) = match d.provided {
+            Some((index, export)) => {
+                if export.symbol.kind != elf::STT_FUNC {
+                    return Err(Unsupported("non-function import".into()));
+                }
+                (export.version.map(|name| (index, name)), Some((index, export.row)), export.symbol.kind)
+            }
+            None if d.weak && d.version.is_none() => (None, None, d.kind),
+            None => return Err(format!("missing provider for {:?}", String::from_utf8_lossy(d.name)).into()),
+        };
+        let bind = if d.weak { elf::STB_WEAK } else { elf::STB_GLOBAL };
+        let symbol = expected.entry((d.name, version)).or_insert_with(|| Expected {
+            info: (bind << 4) | kind,
+            definition,
+            references: BTreeSet::new(),
+        });
+        if definition != symbol.definition {
+            return Err(Unsupported("ambiguous client provider".into()));
+        }
+        if !d.weak {
+            symbol.info = (elf::STB_GLOBAL << 4) | kind;
+        }
+        symbol.references.extend(d.references);
+    }
+    Ok((needed, expected))
+}
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(5)]
+fn two_providers_two_names_choose_first_retained_definition() {
+    // All visibility/version lookup outcomes for two independent imports.
+    let (a, b, weak, optional): ([bool; 2], [bool; 2], [bool; 2], [bool; 2]) = kani::any();
+    let demand = |i: usize| Demand {
+        name: if i == 0 { b"a" } else { b"b" },
+        version: None,
+        weak: weak[i],
+        kind: 2,
+        references: BTreeSet::new(),
+        provided: None,
+    };
+    // Empty reference sets never allocate. Leave unrelated tree destruction outside this proof.
+    let mut symbols = std::mem::ManuallyDrop::new([demand(0), demand(1)]);
+    let lookup = |d: &Demand<'static>, available: [bool; 2]| {
+        let i = usize::from(d.name[0] == b'b');
+        let symbol =
+            bald_validate_elf::Symbol { name: d.name, bind: 1, kind: 2, vis: 0, section: 1, value: 0, size: 1 };
+        available[i].then_some(Export { row: i + 1, symbol, version: None, default: true })
+    };
+    let x = offer(&mut symbols[..], 0, optional[0], |d| lookup(d, a));
+    let y = offer(&mut symbols[..], 1, optional[1], |d| lookup(d, b));
+    let keep_a = !optional[0] || a[0] && !weak[0] || a[1] && !weak[1];
+    let keep_b = !optional[1] || !a[0] && b[0] && !weak[0] || !a[1] && b[1] && !weak[1];
+    assert!(x == keep_a && y == keep_b);
+    for i in 0..2 {
+        let expected = if keep_a && a[i] {
+            Some(0)
+        } else if keep_b && b[i] {
+            Some(1)
+        } else {
+            None
+        };
+        assert!(symbols[i].provided.map(|(index, _)| index) == expected);
+    }
+    kani::cover!(weak[0] && !x && y && a[0] && b[0], "weak first offered by a dropped provider");
+    kani::cover!(x && y && a[1] && b[1], "both providers visible");
+}

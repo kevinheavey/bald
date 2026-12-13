@@ -1,0 +1,135 @@
+#![cfg(all(target_arch = "x86_64", target_os = "linux", not(kani)))]
+#![forbid(unsafe_code)]
+mod common;
+
+use bald_validate::{Error, Options, validate};
+use bald_validate_elf::parse;
+use common::{assemble, link, run};
+use std::fs;
+use std::process::Command;
+
+const ENTRY: &str = r#"
+.text
+.globl _start
+_start:
+mov %fs:x@tpoff,%edi
+lea y@tpoff(%rax),%rcx
+ret
+.data
+.globl positions
+positions: .quad y@tpoff
+.long x@tpoff+1
+.zero 4
+.section .note.GNU-stack,"",@progbits
+"#;
+
+const FIRST: &str = r#"
+.section .tdata,"awT",@progbits
+.balign 4
+.globl x
+x: .long 77
+.section .tbss,"awT",@nobits
+.balign 32
+.globl y
+y: .skip 6
+.section .note.GNU-stack,"",@progbits
+"#;
+
+const SECOND: &str = r#"
+.section .tdata,"awT",@progbits
+.balign 16
+.globl other_x
+other_x: .byte 33
+.section .tbss,"awT",@nobits
+.balign 8
+.globl other_y
+other_y: .skip 10
+.section .note.GNU-stack,"",@progbits
+"#;
+
+#[test]
+fn initialized_and_zero_fill_align_independently_in_one_tls_module() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let entry = assemble(dir, "entry.o", ENTRY);
+    let first = assemble(dir, "first.o", FIRST);
+    let second = assemble(dir, "second.o", SECOND);
+    let options = Options::default();
+    for (reverse, initialized, total, x, y) in [(false, 17, 50, 0, 32), (true, 8, 70, 4, 64)] {
+        let mut names = ["entry.o", "first.o", "second.o"];
+        let mut inputs = [&entry[..], &first, &second];
+        if reverse {
+            names.swap(1, 2);
+            inputs.swap(1, 2);
+        }
+        let image = link(dir, &names, false, false);
+        assert_eq!(validate(&options, &inputs, &image).unwrap().fields, 4);
+        let elf = parse(&image).unwrap();
+        let tls = elf.segments.iter().position(|p| p.kind == 7).unwrap();
+        let p = elf.segments[tls];
+        assert_eq!((p.filesz, p.memsz, p.align), (initialized, total, 32));
+        let section = |name: &[u8]| *elf.sections.iter().find(|s| s.name == name).unwrap();
+        let symbol = |name: &[u8]| elf.symbols.iter().find(|s| s.name == name).unwrap().value;
+        assert_eq!((symbol(b"x"), symbol(b"y")), (x, y));
+        let reject = |at: usize, replacement: &[u8], reason: &str| {
+            let mut bad = image.clone();
+            bad[at..at + replacement.len()].copy_from_slice(replacement);
+            let error = validate(&options, &inputs, &bad).unwrap_err();
+            assert!(matches!(&error, Error::Contradiction(s) if s.contains(reason)), "{error}");
+        };
+        let header = elf.phoff as usize + 56 * tls;
+        for (offset, value) in [(32, p.filesz + 1), (40, p.memsz - 1), (48, 16)] {
+            reject(header + offset, &value.to_le_bytes(), "invalid PT_TLS");
+        }
+        reject(header + 8, &(p.offset - 32).to_le_bytes(), "wrong TLS layout");
+        reject(header + 16, &(p.vaddr + 32).to_le_bytes(), "wrong TLS layout");
+        reject(header + 4, &6u32.to_le_bytes(), "invalid PT_TLS");
+        reject(header, &0u32.to_le_bytes(), "missing PT_TLS");
+        reject(p.offset as usize, &[0xff], "unrelocated byte");
+        if !reverse {
+            reject(p.offset as usize + 4, &[1], "TLS padding");
+        }
+        // Correctly sized displacements into another live variable in this module.
+        let tp = total.next_multiple_of(32);
+        let other_x = symbol(b"other_x").wrapping_sub(tp) as i32;
+        let other_y = symbol(b"other_y").wrapping_sub(tp);
+        reject(section(b".text").offset as usize + 4, &other_x.to_le_bytes(), "relocation type 23");
+        reject(section(b".data").offset as usize, &other_y.to_le_bytes(), "relocation type 18");
+        // A regular data symbol can coincide with .tbss. It is still
+        // not a TLS provider, even if its arithmetic displacement fits.
+        let obj = parse(&entry).unwrap();
+        let data = obj.symbols.iter().position(|s| s.name == b"positions").unwrap() as u32;
+        let reference = obj.sections.iter().find(|s| s.name == b".rela.text").unwrap();
+        let at = reference.offset as usize + 24 + 12;
+        let mut bad = entry.clone();
+        bad[at..at + 4].copy_from_slice(&data.to_le_bytes());
+        assert!(matches!(validate(&options, &[&bad, inputs[1], inputs[2]], &image), Err(Error::Unsupported(_))));
+        let row = elf.symbols.iter().position(|s| s.name == b"y").unwrap();
+        let offset = section(b".symtab").offset as usize + row * 24 + 8;
+        reject(offset, &symbol(b"other_y").to_le_bytes(), "wrong output definition");
+    }
+}
+
+#[test]
+fn gcc_local_exec_data_only_zero_only_and_mixed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    for (source, filesz, memsz) in [
+        ("__thread int x=13; int _start(void){return x;}", 4, 4),
+        ("__thread int y; int _start(void){return y;}", 0, 4),
+        ("__thread int x=13,y; int _start(void){return x+y;}", 4, 8),
+    ] {
+        fs::write(dir.join("tls.c"), source).unwrap();
+        run(dir, Command::new("gcc").args(["-O2", "-fno-pic", "-fno-pie", "-ftls-model=local-exec", "-c", "tls.c"]));
+        let input = fs::read(dir.join("tls.o")).unwrap();
+        for stripped in [false, true] {
+            let image = link(dir, &["tls.o"], true, stripped);
+            let options = Options { gc_sections: true, stripped, ..Options::default() };
+            let report = validate(&options, &[&input], &image).unwrap();
+            assert_eq!(report.fields, memsz / 4);
+            let elf = parse(&image).unwrap();
+            let tls = elf.segments.iter().find(|p| p.kind == 7).unwrap();
+            assert_eq!((tls.filesz, tls.memsz), (filesz, memsz as u64));
+        }
+    }
+}

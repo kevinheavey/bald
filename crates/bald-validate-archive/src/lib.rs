@@ -5,7 +5,7 @@
 use bald_validate_elf::parse;
 use object::archive::{Header, MAGIC, THIN_MAGIC};
 use object::read::archive::{ArchiveFile, ArchiveKind};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -52,36 +52,89 @@ pub fn thin_members(bytes: &[u8]) -> Result<Vec<&[u8]>, Error> {
 
 type Name<'a> = &'a [u8];
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Strength {
+    Weak,
+    Common,
+    Strong,
+}
+
+// Name, definition strength, ELF symbol type and visibility. Two groups may
+// differ in contents, but must advertise the same providers for lookup.
+type Exports<'a> = BTreeMap<Name<'a>, (Strength, u8, u8)>;
+
+#[derive(Default)]
 struct Object<'a> {
     bytes: &'a [u8],
-    definitions: Vec<(Name<'a>, bool)>,
+    definitions: Vec<(Name<'a>, Strength)>,
     demands: Vec<Name<'a>>,
+    tls: Vec<(Name<'a>, bool)>,
+    groups: BTreeMap<Name<'a>, Exports<'a>>,
 }
 
 impl<'a> Object<'a> {
     fn read(bytes: &'a [u8]) -> Result<Self, Error> {
+        use object::elf;
         let elf = parse(bytes).map_err(|error| Error::Unsupported(error.to_string()))?;
-        if elf.kind != 1 || elf.sections.is_empty() || !elf.segments.is_empty() {
+        if elf.kind != elf::ET_REL || elf.sections.is_empty() || !elf.segments.is_empty() {
             return Err(Error::Unsupported("expected an ELF relocatable object".into()));
         }
-        let mut obj = Self { bytes, definitions: Vec::new(), demands: Vec::new() };
-        // Regular static archive lookup uses the indexed name even for
-        // hidden definitions. The binding checker restricts visibility on
-        // the extracted objects. An unused member's visibility is immaterial.
-        for s in elf.symbols.into_iter().filter(|s| s.bind != 0) {
-            if s.bind > 2
-                || !matches!(s.kind, 0..=2 | 6)
+        let mut obj = Self { bytes, ..Self::default() };
+        let groups = bald_validate_groups::signatures(&elf).map_err(|error| Error::Unsupported(error.to_string()))?;
+        for &name in groups.iter().flatten() {
+            obj.groups.entry(name).or_default();
+        }
+        // Static archive lookup uses indexed names even for hidden or
+        // protected definitions. Binding checks the actual chosen rows.
+        let mut names = BTreeSet::new();
+        for s in elf.symbols.into_iter().filter(|s| s.bind != elf::STB_LOCAL) {
+            let common = s.section == usize::from(elf::SHN_COMMON);
+            let tls = s.kind == elf::STT_TLS;
+            let unsupported = |why: &str| {
+                Error::Unsupported(format!("{why} for archive symbol {:?}", String::from_utf8_lossy(s.name)))
+            };
+            if s.bind > elf::STB_WEAK
                 || s.name.is_empty()
                 || s.name.contains(&b'@')
-                || s.section >= elf.sections.len()
+                || !matches!(s.kind, elf::STT_NOTYPE | elf::STT_OBJECT | elf::STT_FUNC | elf::STT_TLS | elf::STT_COMMON)
             {
-                return Err(Error::Unsupported(format!("archive binding {:?}", String::from_utf8_lossy(s.name))));
+                return Err(unsupported("unsupported binding, name or type"));
             }
+            if common
+                && (s.bind != elf::STB_GLOBAL
+                    || !s.value.is_power_of_two()
+                    || !matches!(s.kind, elf::STT_OBJECT | elf::STT_COMMON | elf::STT_TLS))
+                || !common && s.kind == elf::STT_COMMON
+            {
+                return Err(unsupported("invalid common definition"));
+            }
+            if tls
+                && !common
+                && s.section != 0
+                && !elf.sections.get(s.section).is_some_and(|s| s.flags & u64::from(elf::SHF_TLS) != 0)
+            {
+                return Err(unsupported("TLS definition outside SHF_TLS"));
+            }
+            obj.tls.push((s.name, tls));
             if s.section != 0 {
-                obj.definitions.push((s.name, s.bind == 1));
-            } else if s.bind == 1 {
-                // Weak references alone never pull a member. Strong uses in
-                // sections that GC may later discard still participate here.
+                // Absolute definitions participate just like section-relative
+                // providers. The ELF reader checked special section indices.
+                let rank = if common {
+                    Strength::Common
+                } else if s.bind == elf::STB_WEAK {
+                    Strength::Weak
+                } else {
+                    Strength::Strong
+                };
+                if !names.insert(s.name) {
+                    return Err(unsupported("repeated definition in one object"));
+                }
+                if let Some(&Some(group)) = groups.get(s.section) {
+                    obj.groups.entry(group).or_default().insert(s.name, (rank, s.kind, s.vis));
+                }
+                obj.definitions.push((s.name, rank));
+            } else if s.bind == elf::STB_GLOBAL {
+                // Strong uses in sections that GC may drop still participate.
                 obj.demands.push(s.name);
             }
         }
@@ -133,7 +186,13 @@ fn members<'a>(input: &Input<'a>) -> Result<Vec<Object<'a>>, Error> {
                 .ok_or_else(|| Error::Unsupported("invalid archive member offset".into()))?;
             (at, member.data(bytes)?)
         };
-        let obj = Object::read(data)?;
+        let obj = Object::read(data).map_err(|error| match error {
+            Error::Unsupported(reason) => Error::Unsupported(format!(
+                "archive member {:?} at {offset:#x}: {reason}",
+                String::from_utf8_lossy(member.name())
+            )),
+            other @ Error::Contradiction(_) => other,
+        })?;
         for &(name, _) in &obj.definitions {
             let advertised = index.next().transpose()?;
             if !advertised.is_some_and(|s| s.offset().0 == offset && s.name() == name) {

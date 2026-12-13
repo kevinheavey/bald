@@ -5,6 +5,8 @@ use bald_validate_elf::Rela;
 use std::ops::Range;
 
 // AMD64 psABI, relocation types. PLT32 here binds directly to its definition.
+const TPOFF64: u32 = 18;
+const TPOFF32: u32 = 23;
 const ABS64: u32 = 1;
 const PC32: u32 = 2;
 const PLT32: u32 = 4;
@@ -14,9 +16,9 @@ const PC64: u32 = 24;
 
 pub(super) fn width(kind: u32) -> Option<usize> {
     match kind {
-        ABS64 | PC64 => Some(8),
+        ABS64 | TPOFF64 | PC64 => Some(8),
         kind if bald_validate_got::is_got(kind) => Some(4),
-        PC32 | PLT32 | ABS32 | ABS32S => Some(4),
+        PC32 | PLT32 | ABS32 | ABS32S | TPOFF32 => Some(4),
         _ => None,
     }
 }
@@ -26,9 +28,9 @@ fn decode(kind: u32, place: u64, addend: i64, field: &[u8]) -> Option<u64> {
     // P - A is the next instruction address for a direct call (A = -4).
     let origin = place.wrapping_sub(addend as u64);
     let absolute = match kind {
-        ABS64 => u64::from_le_bytes(field.try_into().ok()?),
+        ABS64 | TPOFF64 => u64::from_le_bytes(field.try_into().ok()?),
         ABS32 => u64::from(u32::from_le_bytes(field.try_into().ok()?)),
-        ABS32S => i64::from(i32::from_le_bytes(field.try_into().ok()?)) as u64,
+        ABS32S | TPOFF32 => i64::from(i32::from_le_bytes(field.try_into().ok()?)) as u64,
         PC64 => return Some(origin.wrapping_add(u64::from_le_bytes(field.try_into().ok()?))),
         PC32 | PLT32 => return Some(origin.wrapping_add_signed(i64::from(i32::from_le_bytes(field.try_into().ok()?)))),
         _ => return None,

@@ -5,7 +5,7 @@
 mod fields;
 use bald_validate_placement::{Location, ordinary::Layout};
 
-use bald_validate_bindings::{Bindings, gc};
+use bald_validate_bindings::{Bindings, debug, gc};
 use bald_validate_elf::{Elf, ReadError, mapping, parse, properties};
 use std::collections::BTreeMap;
 use std::fmt;
@@ -42,6 +42,8 @@ pub struct Coverage {
     /// Relative rebases required by the PIE's input fields.
     pub dynamic_fields: usize,
     pub retained_fields: usize,
+    /// Non-allocated input DWARF outside the checked runtime image.
+    pub excluded_debug: debug::Exclusions,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -105,12 +107,17 @@ fn inventory(objects: &[Elf<'_>], options: &Options, dead: &gc::Discarded) -> Re
             return Err(Error::Unsupported("expected a direct ET_REL input".into()));
         }
         for (idx, s) in obj.sections.iter().enumerate() {
-            if s.kind == 4 && obj.sections[s.info].name != b".eh_frame" && !dead.contains(&(file, s.info)) {
+            if s.kind == 4
+                && !debug::is_debug(&obj.sections[s.info])
+                && obj.sections[s.info].name != b".eh_frame"
+                && !dead.contains(&(file, s.info))
+            {
                 // Count advertised records independently from decoded rows.
                 expected.fields += s.data.len() / 24;
             }
             if s.flags & 2 == 0 {
-                if matches!(s.kind, 0 | 2 | 3 | 4 | 17)
+                if debug::is_debug(s)
+                    || matches!(s.kind, 0 | 2 | 3 | 4 | 17)
                     || matches!(s.name, b".note.GNU-stack" | b".comment") && s.kind == 1
                 {
                     continue;
@@ -121,7 +128,8 @@ fn inventory(objects: &[Elf<'_>], options: &Options, dead: &gc::Discarded) -> Re
                 continue; // Checked separately below.
             }
             let discarded = dead.contains(&(file, idx));
-            if !bald_validate_startup::is_array(s) && !bald_validate_merge::is_merge(s) {
+            if !bald_validate_tls::is_tls(s) && !bald_validate_startup::is_array(s) && !bald_validate_merge::is_merge(s)
+            {
                 layout.add((file, idx), s, discarded, options.gc_sections, options.reserved)?;
             }
             if !discarded && s.size != 0 {
@@ -234,7 +242,7 @@ pub fn validate_invocation(cmd: &bald_validate_invocation::Invocation, image: &[
 
 /// Verify an image for the specified invocation. The input order includes repeated files.
 pub fn validate(options: &Options, inputs: &[&[u8]], image: &[u8]) -> Result<Coverage, Error> {
-    check(options, inputs, image, None).map(|(c, _)| c)
+    check(options, inputs, image, None, None).map(|(c, ..)| c)
 }
 
 /// Each older image must pass in order before any of its bytes can be
@@ -250,19 +258,38 @@ pub fn validate_history<'a>(
     }
     let mut previous = None;
     for (stage, (bytes, objects)) in history.into_iter().enumerate() {
-        let (_, verified) = check(options, &objects, bytes, previous.as_ref())
+        let (_, verified, _) = check(options, &objects, bytes, previous.as_ref(), None)
             .map_err(|e| e.context(&format!("history stage {stage}")))?;
         previous = Some(verified);
     }
-    check(options, inputs, image, previous.as_ref()).map(|(c, _)| c)
+    check(options, inputs, image, previous.as_ref(), None).map(|(c, ..)| c)
 }
+
+/// Verify an uncollected PIE client against an ordered set of checked providers.
+pub fn validate_client<'a>(
+    inputs: &[&[u8]],
+    image: &'a [u8],
+    request: bald_validate_client::Request<'_>,
+    stripped: bool,
+) -> Result<(Coverage, bald_validate_client::Client<'a>), Error> {
+    if inputs.iter().any(|b| b.starts_with(b"!<arch>\n")) {
+        return Err(Error::Unsupported("client requires direct objects".into()));
+    }
+    let opts = Options { stripped, ..Options::default() };
+    let (coverage, _, client) = check(&opts, inputs, image, None, Some(request))?;
+    Ok((coverage, client.ok_or_else(|| Error::Contradiction("missing client verdict".into()))?))
+}
+
+type Verdict<'a> = (Coverage, Elf<'a>, Option<bald_validate_client::Client<'a>>);
 
 fn check<'a>(
     options: &Options,
     inputs: &[&[u8]],
     image: &'a [u8],
     previous: Option<&Elf<'_>>,
-) -> Result<(Coverage, Elf<'a>), Error> {
+    request: Option<bald_validate_client::Request<'_>>,
+) -> Result<Verdict<'a>, Error> {
+    let dynamic = options.pie.is_some() || request.is_some();
     if options.pie.is_some()
         && (options.replaced || options.reserved || options.text.is_some() || options.data.is_some())
     {
@@ -284,19 +311,22 @@ fn check<'a>(
         let obj = parse(bytes).map_err(|s| Error::Unsupported(format!("input {file}: {s}")))?;
         objects.push(obj);
     }
+    let excluded_debug = debug::exclude(&mut objects)?;
+    if options.emit_relocs && excluded_debug.sections != 0 {
+        return Err(Error::Unsupported("retained debug relocations".into()));
+    }
     let groups = bald_validate_groups::select(&objects).map_err(|e| Error::Unsupported(e.to_string()))?;
     for (file, obj) in objects.iter().enumerate() {
         bindings.add(file, obj, &groups.discarded).map_err(|e| Error::from(e).context(&format!("input {file}")))?;
     }
-    bindings.complete(options.gc_sections)?;
+    bindings.complete(options.gc_sections || request.is_some())?;
     let dead = if options.gc_sections {
         gc::discarded(&objects, &bindings, &groups, fields::width)?
     } else {
         groups.discarded.clone()
     };
     let (layout, expected) = inventory(&objects, options, &dead)?;
-    let out =
-        if options.pie.is_some() { bald_validate_elf::parse_pie(image) } else { parse(image) }.map_err(output_error)?;
+    let out = if dynamic { bald_validate_elf::parse_pie(image) } else { parse(image) }.map_err(output_error)?;
     if options.emit_relocs
         && (options.pie.is_some() || options.reserved || options.replaced || options.stripped || options.gc_sections)
     {
@@ -310,7 +340,7 @@ fn check<'a>(
         return Err(Error::Unsupported("PIE unwind search table".into()));
     }
     let has_frame = out.sections.iter().any(|s| s.name == b".eh_frame" && s.size != 0);
-    if options.pie.is_some() {
+    if dynamic {
         mapping::check_pie(&out).map_err(output_error)?;
     } else {
         mapping::check_static(
@@ -343,11 +373,17 @@ fn check<'a>(
         bald_validate_placement::locate_with_history(&objects, &out, layout.live(), &merged, previous)?
     } else {
         layout.locate(&objects, &out, options.gc_sections, pooled, |name| {
-            bald_validate_got::generated(name)
+            bald_validate_tls::generated(name)
+                || !dynamic && bald_validate_got::generated(name)
+                || request.is_some() && bald_validate_client::generated(name)
                 || bald_validate_startup::generated(name)
                 || options.pie.is_some() && bald_validate_pie::generated(name)
         })?
     };
+    let tls = bald_validate_tls::locate(&objects, &out, &dead, &mut locations).map_err(output_error)?;
+    if tls.is_some() && (dynamic || options.replaced || options.reserved) {
+        return Err(Error::Unsupported("expected static TLS module".into()));
+    }
     let startup = bald_validate_startup::locate(&objects, &out, &groups.discarded).map_err(output_error)?;
     if !startup.is_empty() && options.replaced {
         return Err(Error::Unsupported("re-placed startup arrays".into()));
@@ -361,12 +397,27 @@ fn check<'a>(
     let bounds =
         bald_validate_startup::boundaries(&objects, &out, options.driver, options.stripped).map_err(output_error)?;
     bindings.check_symbols(&objects, &locations, &out, options.stripped, &dead)?;
-    let mut got = bald_validate_got::Table::new(&out, options.replaced || options.reserved)?;
+    let client = request
+        .map(|req| {
+            bald_validate_client::check(&objects, &out, |file, section| locations.contains_key(&(file, section)), req)
+        })
+        .transpose()
+        .map_err(output_error)?;
+    let mut got = if dynamic {
+        bald_validate_got::Table::default()
+    } else {
+        bald_validate_got::Table::new(&out, options.replaced || options.reserved)?
+    };
     let mut coverage = Coverage { sections: pool.sections, bytes: pool.bytes, ..Coverage::default() };
     for (file, obj) in objects.iter().enumerate() {
         let mut tables = BTreeMap::<usize, Vec<_>>::new();
         for rela in &obj.relas {
             if obj.sections[rela.section].name != b".eh_frame" && !dead.contains(&(file, rela.section)) {
+                if bald_validate_tls::is_tpoff(rela.kind)
+                    && obj.symbols.iter().any(|s| s.name == b"_GLOBAL_OFFSET_TABLE_")
+                {
+                    got.local_exec();
+                }
                 tables.entry(rela.section).or_default().push(*rela);
             }
         }
@@ -391,11 +442,34 @@ fn check<'a>(
                 let mut relas = tables.remove(&idx).unwrap_or_default();
                 relas.sort_by_key(|r| r.offset);
                 coverage.fields += fields::check(s.data, actual, loc.address, &relas, &mut got, |r| {
-                    if bald_validate_got::is_got(r.kind)
-                        && (options.pie.is_some()
-                            || s.flags & 4 == 0
-                            || bindings.target(file, r.symbol, obj.symbols[r.symbol])?.is_none())
-                    {
+                    if let Some(client) = &client {
+                        if !matches!(r.kind, 2 | 4 | 24) {
+                            return Err(Error::Unsupported("non-PC-relative client field".into()));
+                        }
+                        if let Some(plt) = client.target(file, r.symbol) {
+                            return Ok(plt);
+                        }
+                    }
+                    let sym = obj.symbols[r.symbol];
+                    let target = bindings.target(file, r.symbol, sym)?;
+                    let is_tls = target.is_some_and(|(owner, row)| {
+                        let chosen = objects[owner].symbols[row];
+                        objects[owner].sections.get(chosen.section).is_some_and(bald_validate_tls::is_tls)
+                    });
+                    if bald_validate_tls::is_tpoff(r.kind) {
+                        if !is_tls || sym.kind != 6 {
+                            return Err(Error::Unsupported("expected a TLS winner".into()));
+                        }
+                        return tls
+                            .as_ref()
+                            .ok_or_else(|| Error::Unsupported("missing TLS module".into()))?
+                            .tpoff(bindings.address(&objects, &locations, file, r.symbol)?, r)
+                            .map_err(output_error);
+                    }
+                    if is_tls || sym.kind == 6 {
+                        return Err(Error::Unsupported("unexpected TLS relocation".into()));
+                    }
+                    if bald_validate_got::is_got(r.kind) && (dynamic || s.flags & 4 == 0 || target.is_none()) {
                         return Err(Error::Unsupported("GOT relocation outside defined static code references".into()));
                     }
                     if let Some(&v) = bounds.get(obj.symbols[r.symbol].name) {
@@ -418,6 +492,7 @@ fn check<'a>(
     if expected != coverage {
         return Err(Error::Contradiction(format!("incomplete scan, expected {:?}, checked {coverage:?}", expected)));
     }
+    coverage.excluded_debug = excluded_debug;
     coverage.frames = bald_validate_frames::check_header(
         &objects,
         &out,
@@ -453,7 +528,7 @@ fn check<'a>(
                 bald_validate_relocatable::Error::Contradiction(s) => Error::Contradiction(s),
             })?;
     }
-    Ok((coverage, out))
+    Ok((coverage, out, client))
 }
 
 /// Validate a self-contained provider and return the checked loader view
@@ -483,7 +558,8 @@ pub fn validate_library<'a>(
     let (layout, mut coverage) = inventory(&objects, options, &gc::Discarded::new())?;
     if coverage.fields != 0
         || objects.iter().flat_map(|o| &o.sections).any(|s| {
-            s.kind == 17
+            debug::is_debug(s)
+                || s.kind == 17
                 || s.flags & 0x280 != 0
                 || bald_validate_startup::is_array(s)
                 || bald_validate_merge::is_merge(s)

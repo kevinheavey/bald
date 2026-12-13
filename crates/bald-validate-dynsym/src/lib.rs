@@ -3,7 +3,7 @@
 //! derives the loader-visible symbols directly from input definitions.
 #![forbid(unsafe_code)]
 
-mod hash;
+pub mod hash;
 mod script;
 mod tables;
 
@@ -200,7 +200,7 @@ pub fn check<'a>(
         return Err("unexplained dynamic string".into());
     }
     if let Some(bytes) = tables.sysv {
-        hash::check_sysv(bytes, &exports)?;
+        hash::check_sysv(bytes, exports.len() + 1, |row| exports[row - 1].symbol.name)?;
     }
     if let Some(bytes) = tables.gnu {
         hash::check_gnu(bytes, &exports)?;

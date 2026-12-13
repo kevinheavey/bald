@@ -122,6 +122,13 @@ fn report(result: Result<Coverage, Error>) -> u8 {
                 "verified {} contributions, {} relocation fields, {} bytes, {} unwind records, {} dynamic fields, {} retained relocations",
                 c.sections, c.fields, c.bytes, c.frames, c.dynamic_fields, c.retained_fields
             );
+            let d = c.excluded_debug;
+            if d.sections != 0 {
+                println!(
+                    "excluded {} non-allocated input DWARF sections, {} relocation fields, {} bytes",
+                    d.sections, d.fields, d.bytes
+                );
+            }
             0
         }
         Err(e) => {
