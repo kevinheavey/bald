@@ -1,5 +1,5 @@
 use anyhow::Result;
-use bald_args_common::Input;
+use bald_args_common::CommonArgs;
 use bald_args_macho::MachoArgs;
 use bald_macho_input as macho_input;
 use std::hash::{Hash, Hasher};
@@ -188,18 +188,10 @@ impl<'link> ArchiveMember<'link> {
 }
 
 pub struct LoadRequest<'view, 'arg> {
-    pub output: &'view std::path::Path,
-    pub inputs: &'view [Input<'arg>],
-    pub lib_dirs: &'view [PathBuf],
+    pub common: &'view CommonArgs<'arg>,
     pub entry: &'view str,
-    pub shared: bool,
-    pub relocatable: bool,
     /// Record original IR resolution facts only for incremental output.
     pub incremental: bool,
-    pub init: Option<&'view str>,
-    pub trace: bool,
-    pub why_load: bool,
-    pub llvm_options: &'view [String],
     pub options: &'view MachoArgs,
     /// `-u`: names to resolve, from archives if need be.
     pub undefined: &'view [String],

@@ -26,7 +26,15 @@ pub fn load<'link>(
     if request.options.dependency_info.is_some() {
         request.options.dependency_misses.with(Vec::clear);
     }
-    let paths = resolve_input_paths(input_context, &request)?;
+    // Preserve every argument position until dylib planning merges repeated
+    // install names and their options. Removing a repeated framework here
+    // shifts the indices of later needed/reexport/upward arguments.
+    let mut paths = Vec::with_capacity(request.common.inputs.len());
+    for input in &request.common.inputs {
+        let path = resolve_input_path(input_context, &request, &input.kind)?;
+        let whole = input.whole_archive || request.options.all_load;
+        paths.push((path, whole, input.weak, input.lazy));
+    }
     let target = macho_target_cputype(request.options.arch, &paths);
     let target_cputype = target.0;
     let loader = request
@@ -74,12 +82,12 @@ pub fn load<'link>(
     let mut missing_autolinks =
         add_autolinked_libraries(par, input_context, &mut state, &request, &paths, target, diagnostics)?;
     phase("parse");
-    let entries = if request.shared || request.options.bundle || request.relocatable {
+    let entries = if request.common.shared || request.options.bundle || request.common.relocatable {
         Vec::new()
     } else {
         bald_macho_core::entry_candidates(request.entry, request.options.static_executable)
     };
-    let mut roots = archive_link_roots(&entries, request.init, &request.options.aliases);
+    let mut roots = archive_link_roots(&entries, request.common.init.as_deref(), &request.options.aliases);
     roots.extend(request.undefined.iter().map(|name| name.as_bytes()));
     roots.extend(
         request
@@ -197,7 +205,7 @@ pub fn load<'link>(
             par,
             objects,
             state.archive_members,
-            request.why_load,
+            request.options.why_load,
             request.options.demangle,
             &roots,
             (
@@ -256,7 +264,7 @@ pub fn load<'link>(
         let kind = bald_error_core::ErrorKind::InvalidInput;
         return Err(bald_error::message(kind, error.clone()).into_anyhow());
     }
-    if request.trace {
+    if request.common.trace != 0 {
         trace_loaded_inputs(&state.objects, &state.dylibs);
     }
 
@@ -350,7 +358,7 @@ fn parse_preceding_dylibs<'link>(
             platform: options.platform.version.0,
             min_os: options.platform.version.1,
             export_patterns: &[],
-            library_paths: request.lib_dirs,
+            library_paths: &request.common.lib_dirs,
             framework_paths: &options.framework_dirs,
             no_default_search: options.no_default_search,
             syslibroot: &options.syslibroot,
@@ -437,41 +445,33 @@ pub fn hidden_archives(context: &InputContext<'_>, request: &LoadRequest<'_, '_>
         return Ok(paths);
     }
     let mut seen = FxHashSet::default();
-    for (index, input) in request.inputs.iter().enumerate() {
-        let resolved = resolve_input_paths(context, &LoadRequest { inputs: std::slice::from_ref(input), ..*request })?;
-        for (path, _, _, _) in resolved {
-            if seen.insert(path.clone()) && request.options.hidden_inputs.contains(&index) {
-                paths.push(path);
-            }
+    for (index, input) in request.common.inputs.iter().enumerate() {
+        let path = resolve_input_path(context, request, &input.kind)?;
+        if !request.options.hidden_inputs.contains(&index) {
+            seen.insert(path);
+        } else if seen.insert(path.clone()) {
+            paths.push(path);
         }
     }
     Ok(paths)
 }
 
-fn resolve_input_paths(
+fn resolve_input_path(
     input_context: &InputContext<'_>,
     request: &LoadRequest<'_, '_>,
-) -> Result<Vec<(PathBuf, bool, bool, bool)>> {
-    let mut paths = Vec::with_capacity(request.inputs.len());
-    for input in request.inputs {
-        let path = match &input.kind {
-            InputKind::File(path) => PathBuf::from(path.as_ref()),
-            InputKind::NativeFile(path) => path.clone(),
-            InputKind::ScriptFile(file) => file.path.clone(),
-            InputKind::Lib(name) => find_lib(input_context, name, request.lib_dirs, &search(request))
-                .ok_or_else(|| anyhow::anyhow!("library -l{name} not found"))?,
-            InputKind::Framework(name) => {
-                find_framework(input_context, name, &request.options.framework_dirs, &search(request))
-                    .ok_or_else(|| anyhow::anyhow!("framework {name} not found"))?
-            }
-        };
-        // Preserve every argument position until dylib planning merges repeated
-        // install names and their options. Removing a repeated framework here
-        // shifts the indices of later needed/reexport/upward arguments.
-        let whole = input.whole_archive || request.options.all_load;
-        paths.push((path, whole, input.weak, input.lazy));
+    kind: &InputKind<'_>,
+) -> Result<PathBuf> {
+    match kind {
+        InputKind::File(path) => Ok(PathBuf::from(path.as_ref())),
+        InputKind::NativeFile(path) => Ok(path.clone()),
+        InputKind::ScriptFile(file) => Ok(file.path.clone()),
+        InputKind::Lib(name) => find_lib(input_context, name, &request.common.lib_dirs, &search(request))
+            .ok_or_else(|| anyhow::anyhow!("library -l{name} not found")),
+        InputKind::Framework(name) => {
+            find_framework(input_context, name, &request.options.framework_dirs, &search(request))
+                .ok_or_else(|| anyhow::anyhow!("framework {name} not found"))
+        }
     }
-    Ok(paths)
 }
 
 enum ArchiveLoad {
@@ -767,7 +767,7 @@ fn add_autolinked_libraries<'link>(
                     let dirs = &request.options.framework_dirs;
                     find_framework(input_context, name, dirs, &search(request))
                 } else {
-                    find_lib(input_context, name, request.lib_dirs, &search(request))
+                    find_lib(input_context, name, &request.common.lib_dirs, &search(request))
                 };
                 let Some(path) = resolved else {
                     let spelled = if framework { "framework" } else { "library" };
@@ -886,7 +886,10 @@ pub fn attach_signature_reuse(context: &InputContext<'_>, objects: &mut [macho_i
 }
 
 fn static_output(request: &LoadRequest<'_, '_>) -> bool {
-    request.options.static_executable && !request.shared && !request.options.bundle && !request.relocatable
+    request.options.static_executable
+        && !request.common.shared
+        && !request.options.bundle
+        && !request.common.relocatable
 }
 fn keep_static_input(input: &LoadedInput<'_>, diagnostics: &bald_args_diagnostics::Diagnostics) -> bool {
     if let LoadedInput::Dylib(path, _, _, _) = input {

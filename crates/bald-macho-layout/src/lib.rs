@@ -40,8 +40,7 @@ pub struct LayoutOptions<'a> {
     pub rpaths: &'a [Vec<u8>],
     pub headerpad: Option<u64>,
     pub headerpad_max: bool,
-    pub segprot: &'a [(String, i32, i32)],
-    pub header: &'a bald_macho_core::HeaderOptions,
+    pub header: &'a bald_macho_core::HeaderOptions<'a>,
     /// Segments `segment$` bounds name: emitted, empty, if nothing fills them.
     pub segments: &'a [String],
     /// Sections whose size must stay their contents: those `section$`
@@ -289,7 +288,7 @@ pub fn layout(request: LayoutRequest<'_>) -> Result<ImageLayout> {
         } else {
             LINKEDIT_DATA_CMD_SIZE // LC_CODE_SIGNATURE
         },
-        match &opts.header.umbrella {
+        match opts.header.umbrella {
             Some(umbrella) if dylib => command_string_size::<12>(umbrella.len(), "umbrella name")?,
             _ => 0,
         },
@@ -451,7 +450,7 @@ pub fn layout(request: LayoutRequest<'_>) -> Result<ImageLayout> {
         fileoff = fileoff.checked_add(filesize).context("Mach-O data-segment file offset exceeds u64")?;
     }
     // First -segprot wins, including __DATA_CONST overrides, as in LLD.
-    for (name, mx, ip) in opts.segprot.iter().rev() {
+    for (name, mx, ip) in opts.header.segment_protections.iter().rev() {
         for sg in data_segs.iter_mut().filter(|s| &s.name == name) {
             sg.maxprot = *mx;
             sg.initprot = *ip;
@@ -500,7 +499,7 @@ mod tests {
         }
     }
 
-    static HEADER: bald_par::Lazy<bald_macho_core::HeaderOptions> =
+    static HEADER: bald_par::Lazy<bald_macho_core::HeaderOptions<'static>> =
         bald_par::Lazy::new(bald_macho_core::HeaderOptions::default);
 
     fn request<'a>(out_secs: &'a mut [OutSec], headerpad: Option<u64>) -> LayoutRequest<'a> {
@@ -514,7 +513,6 @@ mod tests {
                 rpaths: &[],
                 headerpad,
                 headerpad_max: false,
-                segprot: &[],
                 header: &HEADER,
                 segments: &[],
                 bounded: &[],

@@ -75,7 +75,6 @@ pub fn run() {
                 rpaths: &[],
                 headerpad: None,
                 headerpad_max: false,
-                segprot: &[],
                 header: &header,
                 segments: &[],
                 bounded: &[],

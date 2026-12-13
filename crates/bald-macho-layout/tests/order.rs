@@ -30,7 +30,7 @@ fn routed_dylib(mut sections: Vec<OutSec>, header: &HeaderOptions, arch: Arch) -
     }
     run(sections, header, arch, OutputMode::Dylib).1
 }
-fn layout_options(header: &HeaderOptions) -> LayoutOptions<'_> {
+fn layout_options<'a>(header: &'a HeaderOptions<'a>) -> LayoutOptions<'a> {
     LayoutOptions {
         sectalign: &[],
         install_name: None,
@@ -39,7 +39,6 @@ fn layout_options(header: &HeaderOptions) -> LayoutOptions<'_> {
         rpaths: &[],
         headerpad: None,
         headerpad_max: false,
-        segprot: &[],
         header,
         segments: &[],
         bounded: &[],
@@ -103,12 +102,12 @@ fn utf8_names_keep_input_and_stable_tie_order() {
 fn section_then_segment_rename_accepts_an_absent_source() {
     for arch in [Arch::Arm64, Arch::X86_64] {
         for reverse in [false, true] {
-            let mut header = HeaderOptions::default();
-            header.section_renames.push(["__DATA".into(), "__original".into(), "__CUSTOM".into(), "__final".into()]);
-            header.segment_renames.push(("__DATA".into(), "__CUSTOM".into()));
-            if reverse {
-                header.segment_renames.insert(0, ("__absent".into(), "__CUSTOM".into()));
-            }
+            let renames = [("__absent".into(), "__CUSTOM".into()), ("__DATA".into(), "__CUSTOM".into())];
+            let header = HeaderOptions {
+                section_renames: &[["__DATA".into(), "__original".into(), "__CUSTOM".into(), "__final".into()]],
+                segment_renames: if reverse { &renames } else { &renames[1..] },
+                ..HeaderOptions::default()
+            };
             let mut empty = section("__data", 0, false);
             empty.extent = 0u64.into();
             let sections = routed_dylib(vec![section("__original", 0, false), empty], &header, arch);
@@ -121,8 +120,11 @@ fn section_then_segment_rename_accepts_an_absent_source() {
 #[test]
 fn explicit_section_placement_overrides_automatic_const_data() {
     let place = |name: &str, target: &str| {
-        let mut header = HeaderOptions { data_const: Some(true), ..HeaderOptions::default() };
-        header.section_renames.push(["__DATA".into(), name.into(), "__DATA".into(), target.into()]);
+        let header = HeaderOptions {
+            data_const: Some(true),
+            section_renames: &[["__DATA".into(), name.into(), "__DATA".into(), target.into()]],
+            ..HeaderOptions::default()
+        };
         routed_dylib(vec![section(name, 0, false)], &header, Arch::Arm64)
     };
     // A distinct target proves the explicit placement was applied.

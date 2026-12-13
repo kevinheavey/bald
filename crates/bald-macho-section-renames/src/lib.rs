@@ -4,18 +4,18 @@ use bald_macho_core::HeaderOptions;
 use rustc_hash::FxHashMap;
 
 pub struct Routing<'a> {
-    header: &'a HeaderOptions,
+    header: &'a HeaderOptions<'a>,
     sections: FxHashMap<(&'a str, &'a str), (&'a str, &'a str)>,
     segments: FxHashMap<&'a str, &'a str>,
 }
 impl<'a> Routing<'a> {
-    pub fn new(header: &'a HeaderOptions) -> Result<Self> {
+    pub fn new(header: &'a HeaderOptions<'a>) -> Result<Self> {
         let mut sections = FxHashMap::default();
         let mut segments = FxHashMap::default();
-        for [from_seg, from_sect, to_seg, to_sect] in &header.section_renames {
+        for [from_seg, from_sect, to_seg, to_sect] in header.section_renames {
             sections.insert((from_seg.as_str(), from_sect.as_str()), (to_seg.as_str(), to_sect.as_str()));
         }
-        for (from, to) in &header.segment_renames {
+        for (from, to) in header.segment_renames {
             anyhow::ensure!(from != "__TEXT", "cannot rename __TEXT segment");
             segments.insert(from.as_str(), to.as_str());
         }

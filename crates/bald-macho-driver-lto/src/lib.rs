@@ -85,7 +85,7 @@ pub fn run_lto<'link>(
     }
     .ok_or_else(|| anyhow::anyhow!("this link has LLVM bitcode inputs but no LTO library; pass --lto-library"))?;
     mmap_input(par, input_context, &library)?;
-    let backend = [request.llvm_options, &settings.backend].concat();
+    let backend = [request.common.llvm_options.as_slice(), &settings.backend].concat();
     let lto = Session::open_with_options(&library, &backend)?;
     mmap_input(par, input_context, lto.runtime().image())?;
     // Cache category metadata only for ObjC in this immutable arena/libLTO session.
@@ -148,7 +148,10 @@ pub fn run_lto<'link>(
         let bitcode_count = state.bitcode.len();
         let tuning = settings.adapter.save_temps.then(|| bald_llvm_lto_types::Tuning {
             save_macho_objects: true,
-            save_temps: Some(bald_llvm_lto_types::SaveTemps { output: request.output.to_owned(), stages: Vec::new() }),
+            save_temps: Some(bald_llvm_lto_types::SaveTemps {
+                output: request.common.output.clone(),
+                stages: Vec::new(),
+            }),
             ..Default::default()
         });
         let options = bald_llvm_lto_types::CompileOptions {
@@ -498,7 +501,7 @@ fn select_bitcode_archive_members<'link>(
         std::mem::take(&mut state.archive_members).into_iter().zip(&selected[bitcode_count..]).enumerate()
     {
         if selected {
-            if request.why_load
+            if request.options.why_load
                 && let Some(&reason) =
                     symbols[index + bitcode_count].defined.iter().find(|name| live.references().contains(*name))
             {
@@ -588,14 +591,12 @@ fn lto_preserve_set(
             if matches!(flags & 0x700, 0x400 | 0x500) {
                 continue;
             }
-            let exported = exported_patterns
-                .as_ref()
-                .map_or(request.shared || request.options.bundle || request.options.export_dynamic, |patterns| {
-                    patterns.matches(name)
-                })
-                && !unexported_patterns.as_ref().is_some_and(|patterns| patterns.matches(name));
+            let exported = exported_patterns.as_ref().map_or(
+                request.common.shared || request.options.bundle || request.options.export_dynamic,
+                |patterns| patterns.matches(name),
+            ) && !unexported_patterns.as_ref().is_some_and(|patterns| patterns.matches(name));
 
-            if request.relocatable
+            if request.common.relocatable
                 || (exported
                     && !hidden
                     && !matches!(flags & 0x3800, 0x800 | 0x1000)
