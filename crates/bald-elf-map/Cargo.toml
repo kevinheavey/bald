@@ -9,6 +9,10 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+anyhow.workspace = true
+bald-args-diagnostics.workspace = true
+bald-output-io.workspace = true
+bald-par.workspace = true
 bald-output-synthetic.workspace = true
 bald-demangle.workspace = true
 bald-layout-types.workspace = true
