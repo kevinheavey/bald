@@ -95,30 +95,29 @@ pub enum WeakBinding {
 pub struct Options<'a> {
     pub name_keys: &'a bald_input_name::NameHashKeys,
     pub hidden_call_targets: &'a bald_elf_replace_state::calls::Session,
-    pub fixed_local: &'a FxHashSet<Vec<u8>>,
+    pub fixed_local: &'a FxHashSet<&'a [u8]>,
     pub call_all_fixed: bool,
     pub gc: bool,
-    pub pie: bool,
     pub relax: bool,
     pub lld: bool,
     /// When the patch rebuilds the dynamic symbol table for the names the
     /// changed objects define more or fewer: the ones it adds, which section
     /// GC keeps as it keeps every export.
-    pub exports: Option<FxHashSet<Vec<u8>>>,
+    pub exports: Option<&'a FxHashSet<Vec<u8>>>,
     /// An object's sections are in the image in the order it has them: the
     /// link neither sorts nor shuffles them.
     pub several: bool,
     /// Imports the patch adds to the image, as it numbers them.
     pub imports: Vec<(Vec<u8>, bald_elf_replace_image::Import)>,
     /// Globals the changed objects may stop defining: nothing else uses them.
-    pub unused: FxHashSet<Vec<u8>>,
+    pub unused: &'a FxHashSet<Vec<u8>>,
     /// The output is a shared library: its default-visibility exports may
     /// be defined by whatever is loaded before it. With the names the
     /// patch newly exports, as it numbers them.
     pub shared: Option<Vec<(Vec<u8>, bald_elf_replace_image::Import)>>,
     /// Names at addresses folding made other sections' too whose
     /// definitions are known to differ from what is there: they move.
-    pub unfold: FxHashSet<Vec<u8>>,
+    pub unfold: &'a FxHashSet<Vec<u8>>,
     pub order: &'a (dyn Fn(ObjectIndex) -> Option<LinkOrder> + Sync),
     pub promotions: &'a [Vec<u8>],
     /// Set to lay the thread-local template out afresh: each object's place
@@ -128,7 +127,7 @@ pub struct Options<'a> {
     /// A data bound the image exports that a shared library of the link
     /// refers to: data placed past the original ranges escapes what the
     /// library reads of them.
-    pub library_bound: Option<Vec<u8>>,
+    pub library_bound: Option<&'a [u8]>,
 }
 /// The names of the bounds of the data and BSS ranges; the last three are a
 /// RISC-V link's.
@@ -201,7 +200,6 @@ pub struct Plan {
     /// Each object's accesses to thread-locals through the loader
     /// (`bald_elf_replace_tls::uses`, and the accesses it is of).
     pub thread_uses: Vec<(u64, Vec<bald_elf_replace_tls::Used>)>,
-    unfold: FxHashSet<Vec<u8>>,
     pub globals: FxHashMap<Vec<u8>, bald_elf_replace_elf::Symbol>,
     /// A shared library's exports that its own references bind to through
     /// the loader, the ones the patch adds among them.
@@ -446,7 +444,6 @@ pub fn plan(
         thread_slots: FxHashSet::default(),
         thread_own: Vec::new(),
         thread_uses: Vec::new(),
-        unfold: options.unfold.clone(),
         globals: FxHashMap::default(),
         preemptible: FxHashMap::default(),
         imports: FxHashMap::default(),
@@ -498,7 +495,7 @@ pub fn plan(
             areas,
             &mut plan,
             &mut reused,
-            (image, options.several, &released),
+            (image, options, &released),
         )?;
         plan.objects.push(laid);
     }
@@ -612,7 +609,7 @@ fn liveness(
     for (k, (object, old)) in objects.iter().enumerate() {
         let mut exported = vec![false; object.elf.sections.len()];
         for (name, &(section, _, _, _)) in &definitions[k].defined {
-            exported[section] |= options.exports.as_ref().is_some_and(|added| added.contains(name));
+            exported[section] |= options.exports.is_some_and(|added| added.contains(name));
             definers.entry(name.as_slice()).or_insert((k, section));
         }
         roots.push(
@@ -683,7 +680,7 @@ fn lay_out(
     areas: &mut Areas,
     plan: &mut Plan,
     reused: &mut bald_elf_replace_spans::Taken,
-    (image, several, released): (&Image<'_>, bool, &dyn Fn(u64, u64) -> bool),
+    (image, options, released): (&Image<'_>, &Options<'_>, &dyn Fn(u64, u64) -> bool),
 ) -> Result<Laid, String> {
     let sections = object.elf.sections.len();
     let eh_section = object.elf.find(b".eh_frame");
@@ -708,7 +705,7 @@ fn lay_out(
     // goes where the object's had its place among the others'.
     let kinds = [bald_elf_types::SHT_INIT_ARRAY, bald_elf_types::SHT_FINI_ARRAY, bald_elf_types::SHT_PREINIT_ARRAY];
     let arrays: Vec<(u64, usize)> =
-        kinds.iter().flat_map(|&kind| slots(image, object, old, kind, (&|i| live[i], several))).collect();
+        kinds.iter().flat_map(|&kind| slots(image, object, old, kind, (&|i| live[i], options.several))).collect();
     let mut address = vec![None; sections];
     let owns = bald_elf_replace_spans::holding(old.ranges.iter().map(|&(at, size, _)| (at, size)));
     let mut verify = Vec::new();
@@ -723,7 +720,7 @@ fn lay_out(
         }
         // So does what the link folded into another object's section,
         // while it is still what is there: what it refers to may have moved.
-        let unfolded = |i: usize| defined.iter().any(|(name, &(at, ..))| at == i && plan.unfold.contains(name));
+        let unfolded = |i: usize| defined.iter().any(|(name, &(at, ..))| at == i && options.unfold.contains(name));
         if let Some(&at) = old.folded.get(&i).filter(|_| !unfolded(i)) {
             (address[i], live[i]) = (Some(at), true);
             verify.push(i);

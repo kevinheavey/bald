@@ -18,7 +18,7 @@ pub fn resolve<'a>(
     areas: &mut Areas,
     options: &Options<'a>,
     plan: &mut Plan,
-) -> Result<Option<bald_elf_replace_state::calls::Changes<'a>>, String> {
+) -> Result<(Option<bald_elf_replace_state::calls::Changes<'a>>, Context), String> {
     let machine = image.machine.ok_or("the image's machine is not re-placed")?;
     let image_globals = std::mem::take(&mut plan.globals);
     let linked = slots::linked(image, areas);
@@ -50,7 +50,7 @@ pub fn resolve<'a>(
     let protected = |name: &[u8], symbol: Symbol| symbol.visibility() == 3 || guarded.contains(name);
     let image_globals = &image_globals;
     let context = Context {
-        pie: options.pie,
+        pie: image.pie,
         shared: options.shared.is_some(),
         relax: options.relax,
         lld: options.lld,
@@ -64,7 +64,7 @@ pub fn resolve<'a>(
     let escaped_data = std::cell::OnceCell::new();
     // A shared library reads a data bound through `.dynsym`, where no object
     // shows it: data placed past the original ranges is outside them.
-    if let Some(name) = &options.library_bound
+    if let Some(name) = options.library_bound
         && *escaped_data.get_or_init(|| bounds::escaped(image, objects, plan))
     {
         return Err(format!("a shared library reads {}, which moved data would escape", String::from_utf8_lossy(name)));
@@ -80,7 +80,7 @@ pub fn resolve<'a>(
         if machine.calls_bodies() { plan.thunks.iter().copied().collect() } else { FxHashMap::default() };
     // GNU uses loader-filled slots for exported TLS wherever possible.
     let call_metadata =
-        !options.lld && options.pie && options.shared.is_none() && image.symtab.is_some() && !options.call_all_fixed;
+        !options.lld && image.pie && options.shared.is_none() && image.symtab.is_some() && !options.call_all_fixed;
     let mut calls_changed = false;
     let mut call_deltas = Vec::new();
     // Track first calls that require localization.
@@ -209,7 +209,7 @@ pub fn resolve<'a>(
                     && machine.gnu_localizing_call(rela.kind)
                     && (target.gnu_hidden
                         || target.gnu_localized && options.hidden_call_targets.proof().contains(&identity(&name)))
-                    && !options.fixed_local.contains(&name)
+                    && !options.fixed_local.contains(name.as_slice())
                 {
                     calls.push(identity(&name));
                     called.entry(identity(&name)).or_insert_with(|| name.clone());
@@ -230,7 +230,7 @@ pub fn resolve<'a>(
                     }
                     let stub = match stubs.get(&name) {
                         Some(&stub) => stub,
-                        None if machine.publishes_entries(options.lld, options.pie) && options.shared.is_none() => {
+                        None if machine.publishes_entries(options.lld, image.pie) && options.shared.is_none() => {
                             return Err("a call to an import without a procedure linkage entry needs the one a \
                                     full link publishes"
                                 .into());
@@ -267,7 +267,7 @@ pub fn resolve<'a>(
                     && object.symbols[index].binding() != STB_LOCAL
                     && (machine.initial_exec(rela.kind) || machine.general_dynamic(rela.kind))
                 {
-                    let added = options.exports.as_ref().is_some_and(|added| added.contains(&name));
+                    let added = options.exports.is_some_and(|added| added.contains(&name));
                     let known = exported.get(&name).copied();
                     if (added || known.is_some()) && !machine.initial_exec(rela.kind) {
                         return Err("a general-dynamic access to an exported thread-local needs a full link".into());
@@ -387,7 +387,7 @@ pub fn resolve<'a>(
     if options.shared.is_some() && plan.template.is_some() {
         plan.thread_own = refills.done(thread_slots.get_or_init(|| bald_elf_replace_tls::slots(par, image, &linked)));
     }
-    Ok(calls_changed.then_some(deltas))
+    Ok((calls_changed.then_some(deltas), context))
 }
 /// Exported TLS names with their dynamic symbol index and possible offset slot.
 fn exported_thread_locals(
