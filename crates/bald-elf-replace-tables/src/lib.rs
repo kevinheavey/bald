@@ -24,6 +24,7 @@ pub fn rewrite(
     plan: &Plan,
     dynamic_relas: &[Rela],
     exports: Option<&bald_elf_replace_dynsym::Rebuilt>,
+    packs_relative: bool,
     writes: &mut Writes,
 ) -> Result<Tables, String> {
     let (eh_size, hdr_size) = bald_elf_replace_unwind::rewrite(par, image, state, first, objects, plan, writes)?;
@@ -38,7 +39,8 @@ pub fn rewrite(
         align: 4,
     };
     writes.put(segment_at(image, index), hdr.encode().to_vec());
-    let (rela_dyn, relr) = rela_dyn(par, image, state, objects, (plan, dynamic_relas), exports, writes)?;
+    let (rela_dyn, relr) =
+        rela_dyn(par, image, state, objects, (plan, dynamic_relas), (exports, packs_relative), writes)?;
     // A thread-local template laid out afresh: the loader's segment, and
     // the two sections that are its parts.
     let mut moved = exports.map(|e| e.sections.clone()).unwrap_or_default();
@@ -119,7 +121,7 @@ fn rela_dyn(
     state: &mut State,
     objects: &[(&Object<'_>, &Old)],
     (plan, dynamic_relas): (&Plan, &[Rela]),
-    exports: Option<&bald_elf_replace_dynsym::Rebuilt>,
+    (exports, packs_relative): (Option<&bald_elf_replace_dynsym::Rebuilt>, bool),
     writes: &mut Writes,
 ) -> Result<RelocationTables, String> {
     let set = |writes: &mut Writes, tag: i64, value: u64| -> Result<(), String> {
@@ -132,7 +134,8 @@ fn rela_dyn(
     let in_old = |address: u64| old.contains(address);
     // The relative ones a link packs are in a table of their own.
     let relative = image.machine.ok_or("the image's machine is not re-placed")?.kinds().relative;
-    let (new, relr) = bald_elf_replace_relr::rewrite(image, state, &in_old, dynamic_relas, relative, writes)?;
+    let (new, relr) =
+        bald_elf_replace_relr::rewrite(image, state, &in_old, dynamic_relas, relative, packs_relative, writes)?;
     let relr = relr.map(|(address, offset, len)| LoadedTable::new(Address(address), FileOffset(offset), ByteLen(len)));
     // Where nothing renumbers the symbols, the table the last patch left
     // is changed where this one changes it.

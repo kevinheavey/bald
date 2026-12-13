@@ -492,7 +492,7 @@ fn relr_rewrite_checks_the_cursor_of_the_linked_image() {
         let area = Area::new(relr.addr, relr.offset, 16, 16).unwrap();
         let mut state = State { relr: area, ..State::default() };
         let mut writes = Writes::default();
-        let result = rewrite(&parsed, &mut state, &|_| false, &[], R_X86_64_RELATIVE, &mut writes);
+        let result = rewrite(&parsed, &mut state, &|_| false, &[], R_X86_64_RELATIVE, true, &mut writes);
         if base.checked_add(512).is_some() {
             let places: Vec<_> = relatives(&parsed, R_X86_64_RELATIVE).iter().map(|r| r.offset).collect();
             assert_eq!(places, [base, base + 8]);
