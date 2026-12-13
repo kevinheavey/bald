@@ -22102,6 +22102,7 @@ dependencies = [
  "bald-validate-frames",
  "bald-validate-got",
  "bald-validate-groups",
+ "bald-validate-icf",
  "bald-validate-invocation",
  "bald-validate-merge",
  "bald-validate-pie",
@@ -22201,6 +22202,18 @@ dependencies = [
  "bald-validate-elf",
  "object",
  "tempfile",
+]
+
+[[package]]
+name = "bald-validate-icf"
+version = "0.1.0"
+dependencies = [
+ "bald-validate-bindings",
+ "bald-validate-elf",
+ "bald-validate-got",
+ "bald-validate-invocation",
+ "bald-validate-placement",
+ "iced-x86",
 ]
 
 [[package]]

@@ -115,6 +115,37 @@ Mutations change the entry, a live libc instruction, a string, a GOT word
 and the destination of the call to `puts`. Execution is a separate smoke
 test. Coverage depends on the SDK's generated inputs.
 
+## Identical code folding
+
+```sh
+target/debug/bald-validate --icf=safe app entry.o a.o b.o
+target/debug/bald-validate --icf=all --keep-unique=process app entry.o a.o b.o
+```
+
+These modes check unstripped static links of ordinary code and data with
+one movable function per nonempty code section. Require a selected global
+or weak function symbol spanning each such section. Its output address
+proposes a placement. Functions at a shared address must agree on size,
+bytes outside relocation fields, and the type, position and target of
+each field. Code targets may identify the same position in another shared
+group, including a cycle. Data targets must identify the same input
+section and offset. Check each group independently, then check every
+original contribution and field against the loaded bytes. Counts still
+include every folded input. No particular pair has to be folded.
+
+Safe mode relies on LLVM's `.llvm_addrsig` compiler contract. It preserves
+the selected address of each listed symbol and conservatively treats all
+symbols of objects without the table as significant. This also applies
+to undefined references resolved in another object. Decline a safe fold
+if a relocation to the function lacks the shape of a direct call or jump.
+Decode instruction boundaries from each function start in both the input
+and the output. This does not prove the compiler's metadata correct. In either mode, repeat `--keep-unique=NAME` to preserve
+specified global functions. The same options work with `--invocation`.
+
+The current profile excludes section GC, incremental layouts, grouped,
+merged and TLS sections, unwind records, startup fragments and arrays,
+GOT rewrites, absolute and common definitions, and retained relocations.
+
 ## Section garbage collection
 
 Pass `--gc-sections` only when the linker was asked to collect sections.
