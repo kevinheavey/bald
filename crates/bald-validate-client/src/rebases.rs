@@ -31,16 +31,15 @@ pub(super) fn check(
                     .name
                     .strip_prefix(b".data.rel.local.DW.ref.")
                     .or_else(|| source.name.strip_prefix(b".data.DW.ref."));
-                if name != Some(obj.symbols[r.symbol].name)
-                    || source.kind != elf::SHT_PROGBITS
-                    || source.flags & !u64::from(elf::SHF_GROUP) != 3
-                    || source.data != [0; 8]
-                    || r.offset != 0
-                    || r.addend != 0
-                    || !base.is_multiple_of(8)
-                    || cells.insert(base, row).is_some()
+                if name.is_some_and(|n| n != obj.symbols[r.symbol].name || source.data != [0; 8] || r.addend != 0) {
+                    return Err("invalid imported DW.ref cell".into());
+                }
+                let place = base.checked_add(r.offset).ok_or("imported pointer address overflow")?;
+                if !place.is_multiple_of(8)
+                    || r.offset.checked_add(8).is_none_or(|end| end > source.size)
+                    || cells.insert(place, (row, r.addend)).is_some()
                 {
-                    return Err("invalid or duplicate imported DW.ref cell".into());
+                    return Err("invalid or duplicate imported pointer".into());
                 }
             } else {
                 pointers.insert(source, base, r, image)?;
@@ -55,12 +54,13 @@ pub(super) fn check(
     // input cell and its provider's version jointly determine each write.
     let rows = view.section(b".rela.dyn").map_or(&[][..], |s| s.data.as_chunks::<24>().0);
     let trailing = cells.len();
-    let start = rows.len().checked_sub(trailing).ok_or("missing DW.ref relocations")?;
+    let start = rows.len().checked_sub(trailing).ok_or("missing imported pointer relocations")?;
     for row in &rows[start..] {
         let place = u64::from_le_bytes(row[..8].try_into().unwrap());
         let index = u32::from_le_bytes(row[12..16].try_into().unwrap()) as usize;
-        if row[8..12] != elf::R_X86_64_64.to_le_bytes() || row[16..] != [0; 8] || cells.remove(&place) != Some(index) {
-            return Err(format!("wrong DW.ref relocation at {place:#x}").into());
+        let addend = i64::from_le_bytes(row[16..].try_into().unwrap());
+        if row[8..12] != elf::R_X86_64_64.to_le_bytes() || cells.remove(&place) != Some((index, addend)) {
+            return Err(format!("wrong imported pointer relocation at {place:#x}").into());
         }
     }
     Ok((relatives, packed, trailing))

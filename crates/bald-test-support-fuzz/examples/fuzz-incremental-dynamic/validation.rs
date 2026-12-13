@@ -1,10 +1,10 @@
 //! Replay actual prefixes from the dynamic campaign. Freeze the compiler
 //! availability bit as well as the seed. Stop each prefix before any
-//! interrupted link or re-placement. Check each scratch link separately.
-use super::{LOADER, Program, Shape, build, check, link, provider};
+//! interrupted link. Check each scratch link separately.
+use super::{Image, LOADER, Program, Shape, build, check, link, provider, retains_layout};
 use anyhow::{Context, Result, ensure};
 use bald_test_support_fuzz::{Case, Rng};
-use bald_validate::{Error, Options, validate_client_with_layout};
+use bald_validate::{Error, Options, validate_client_history};
 use bald_validate_client::{Dependency, Request};
 use bald_validate_dynsym::HashStyle;
 use bald_validate_invocation::Driver;
@@ -13,6 +13,11 @@ use std::fs;
 use std::path::Path;
 
 const PREFIXES: &[(u64, &[&str], &[usize])] = &[
+    (101869, &["add_func", "skip+drop_func", "drop_call", "add_import+add_call"], &[0, 0, 0, 0, 1]),
+    (150970, &["add_import", "body", "binding"], &[0, 1, 1, 1]),
+    (282935, &["add_import+add_call", "body", "drop_call"], &[0, 1, 1, 1]),
+    (301292, &["drop_func", "add_func", "constant", "add_import+constant"], &[0, 0, 0, 0, 1]),
+    (365516, &["constant", "drop_root", "add_import"], &[0, 0, 0, 1]),
     (41753, &["add_import", "skip+add_root", "drop_call+add_root", "add_call"], &[0, 1, 1, 1, 1]),
     (202548, &["add_import", "body+body", "add_call+skip", "body"], &[0, 1, 1, 1, 1]),
     (256557, &["constant+add_call", "add_import", "body+constant", "add_call"], &[0, 0, 1, 1, 1]),
@@ -25,7 +30,16 @@ fn sequence(seed: u64, edits: &[&str], mut visit: impl FnMut(usize, &Program, &S
     let shape = Shape::draw(&mut rng, true);
     // No reordering, dropping flags or adjusting compilation. The fixed
     // -ll before the direct objects is unconditional, even without imports.
-    assert!(!shape.archived && matches!(shape.options.as_slice(), ["--incremental"] | ["--incremental", "-z", "now"]));
+    assert!(
+        !shape.archived
+            && matches!(
+                shape.options.as_slice(),
+                ["--incremental"]
+                    | ["--incremental", "--hash-style=gnu"]
+                    | ["--incremental", "-z", "now"]
+                    | ["--incremental", "-z", "now", "--hash-style=gnu"]
+            )
+    );
     let mut steps = std::iter::once("cold").chain(edits.iter().copied());
     let mut next = |n, edit: &str, p: &Program| {
         assert_eq!(steps.next(), Some(edit), "seed {seed}, step {n}");
@@ -57,7 +71,7 @@ fn saved_dynamic_edits_still_match() -> Result<()> {
     Ok(())
 }
 
-fn replay(linker: &Path, seed: u64, edits: &[&str], counts: &[usize]) -> Result<bool> {
+fn replay(linker: &Path, seed: u64, edits: &[&str], counts: &[usize]) -> Result<(bool, bool)> {
     let td = tempfile::tempdir()?;
     let c = Case::native_replay(td.path().to_owned(), linker.to_owned(), seed);
     provider(&c)?;
@@ -65,43 +79,74 @@ fn replay(linker: &Path, seed: u64, edits: &[&str], counts: &[usize]) -> Result<
     let library = bald_validate_provider::read(&dso).map_err(|why| anyhow::anyhow!("{why}"))?;
     let deps = [Dependency { library: &library, as_needed: false }];
     let mut sources = BTreeMap::new();
-    let mut previous: Option<Vec<u8>> = None;
+    let mut history: Vec<(Vec<u8>, Vec<Vec<u8>>)> = Vec::new();
+    let mut layout = false;
     let mut patched = false;
+    let mut replaced = false;
     sequence(seed, edits, |step, p, shape| {
         let inputs = build(&c, shape, p, (&mut sources, step))?;
         let objects = inputs.iter().map(|name| fs::read(c.dir.join(name))).collect::<std::io::Result<Vec<_>>>()?;
         let bytes: Vec<_> = objects.iter().map(Vec::as_slice).collect();
         let route = link(&c, shape, &inputs)?.context("both links failed")?;
-        ensure!(matches!(route, "full" | "null" | "patch"), "unexpected {route} for seed {seed} step {step}");
+        layout = retains_layout(route, layout);
         patched |= route == "patch";
+        replaced |= route == "replace";
         ensure!(fs::read(c.dir.join("libl.so"))? == dso, "provider changed");
         let req = Request {
             libraries: &deps,
             interpreter: Some(LOADER.as_bytes()),
             search: None,
-            hashes: HashStyle::Both,
+            hashes: if shape.options.contains(&"--hash-style=gnu") { HashStyle::Gnu } else { HashStyle::Both },
             now: shape.options.contains(&"now"),
         };
-        let opts = Options { driver: Some(Driver::Lld), reserved: true, ..Options::default() };
-        let validate = |image: &[u8]| {
-            validate_client_with_layout(&bytes, image, req, &opts)
-                .map(|(cov, client)| (cov.dynamic_fields, client.imports().len(), client.needed().to_vec()))
+        let frames = !shape.flags.contains(&"-fno-asynchronous-unwind-tables");
+        let opts = Options { driver: Some(Driver::Lld), reserved: !frames, replaced: frames, ..Options::default() };
+        let validate = |image: &[u8], with_prior: bool| {
+            let prior = history
+                .iter()
+                .filter(|_| with_prior && frames)
+                .map(|(img, objs)| (img.as_slice(), objs.iter().map(Vec::as_slice).collect()));
+            validate_client_history(prior, &bytes, image, req, &opts).map(|(cov, client)| {
+                (cov.dynamic_fields, client.imports().len(), client.needed().to_vec(), cov.frames > 0)
+            })
         };
         let current = fs::read(c.dir.join("out"))?;
         let scratch = fs::read(c.dir.join("scratch.bin"))?;
-        for image in [&current, &scratch] {
-            let got = validate(image).with_context(|| format!("seed {seed} step {step} {route}"))?;
-            assert_eq!(got, (counts[step], counts[step], vec![0]));
+        for (image, prior) in [(&current, true), (&scratch, false)] {
+            let got = validate(image, prior).with_context(|| format!("seed {seed} step {step} {route}"))?;
+            assert_eq!(got, (counts[step], counts[step], vec![0], frames));
         }
-        if let Some(old) = previous.replace(current) {
-            let result = validate(&old);
-            ensure!(matches!(result, Err(Error::Contradiction(_))), "stale seed {seed} stage {step}: {result:?}");
+        if let Some((old, _)) = history.last() {
+            let result = validate(old, true);
+            // Changing the only hidden definition of f3 from global
+            // to weak leaves the old layout legal. LLD localizes both.
+            if (seed, step) == (150970, 3) {
+                ensure!(result.is_ok(), "localized hidden binding changed: {result:?}");
+            } else {
+                ensure!(matches!(result, Err(Error::Contradiction(_))), "stale seed {seed} stage {step}: {result:?}");
+            }
         }
-        ensure!(check(&c, shape, p, false)?, "unusable scratch result");
+        if layout {
+            let image = Image::read(&c.dir.join("out"));
+            let hdr = image.expect(".eh_frame_hdr");
+            let frame = image.expect(".eh_frame");
+            let start = (hdr.offset + hdr.size) as usize;
+            if current[start..frame.offset as usize].iter().any(|&v| v != 0) {
+                ensure!(matches!(validate(&current,false),Err(Error::Unsupported(msg)) if msg.contains("prior")));
+                let mut bad = current.clone();
+                bad[start] ^= 1;
+                ensure!(matches!(validate(&bad,true),Err(Error::Contradiction(msg)) if msg.contains("retired unwind")));
+            }
+            let mut bad = current.clone();
+            bad[(frame.offset + frame.size) as usize] = 1;
+            ensure!(matches!(validate(&bad,true),Err(Error::Contradiction(msg)) if msg.contains("frame spare")));
+        }
+        history.push((current, objects));
+        ensure!(check(&c, shape, p, layout)?, "unusable scratch result");
         eprintln!("validated seed {seed}, step {step}, {route}, {} imports", counts[step]);
         Ok(())
     })?;
-    Ok(patched)
+    Ok((patched, replaced))
 }
 
 #[test]
@@ -110,9 +155,13 @@ fn validate_generated_dynamic_edits() -> Result<()> {
     let linker = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER").context("set BALD_INTERNAL_TEST_GC_LINKER")?;
     let linker = fs::canonicalize(linker)?;
     let mut patched = false;
+    let mut replaced = false;
     for &(seed, edits, counts) in PREFIXES {
-        patched |= replay(&linker, seed, edits, counts)?;
+        let routes = replay(&linker, seed, edits, counts)?;
+        patched |= routes.0;
+        replaced |= routes.1;
     }
+    ensure!(replaced, "no re-placement in saved dynamic histories");
     ensure!(patched, "no patch relink in saved dynamic histories");
     Ok(())
 }

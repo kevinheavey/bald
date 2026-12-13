@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""Seal and replay a real Cargo binary's final x86-64 Linux link.
+
+Builds and runs trusted workspace code offline. Only the application's final
+link is captured. Optional bootstrap builds a Bald driver before the self-link.
+Unsupported replay exits 2 and keeps the immutable inputs for further work.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+from script_support import load_script, save_json, sha256_file
+from static_elf_verification import require
+
+survey = load_script("validator-corpus.py")
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def cargo(package, env, driver_flags=()):
+    # cargo rustc passes the driver options only to this package's binary.
+    # Dependency and build-script links do not go through the capture shim.
+    command = ["cargo", "rustc" if driver_flags else "build", "--locked", "--offline", "--quiet",
+               "--message-format=json-render-diagnostics", "--package", package, "--bin", package]
+    if driver_flags:
+        command.extend(["--", *driver_flags])
+    output = subprocess.check_output(command, cwd=ROOT, env=env, text=True, timeout=3600)
+    records = map(json.loads, output.splitlines())
+    app, = [Path(row["executable"]) for row in records if row["reason"] == "compiler-artifact"
+            and row["target"]["name"] == package and row["executable"]]
+    return app
+
+
+def compare(work, driver, app):
+    # This is a separate smoke check. Keep scripts/selfhost.sh as the
+    # release comparison on hosts with the musl reference workload.
+    stage = work / "linked"
+    stage.mkdir()
+    second = stage / "ld.bfd"
+    second.symlink_to(app)
+    subprocess.run(["as", "--64", "-o", "probe.o"], cwd=work, text=True, check=True, timeout=30,
+                   input=".globl _start\n_start: mov $60,%eax\n mov $42,%edi\n syscall\n")
+    for linker, output in [(driver, "first"), (second, "second")]:
+        subprocess.run([linker, "--no-fork", "--no-incremental", "--build-id=none", "-static",
+                        "-o", output, "probe.o"], cwd=work, check=True, timeout=120)
+        require(subprocess.run([work / output], timeout=30).returncode == 42, f"{output}: bad probe")
+    require((work / "first").read_bytes() == (work / "second").read_bytes(), "linked Bald disagrees on probe")
+    return sha256_file(work / "first")
+
+
+def capture(args):
+    dest = args.destination.absolute()
+    if dest.exists() or dest.is_symlink():
+        raise ValueError(f"capture destination exists: {dest}")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("CARGO_ENCODED_RUSTFLAGS", "RUSTFLAGS") and not k.startswith("BALD_")}
+    env.update(CARGO_PROFILE_DEV_DEBUG="0", CARGO_INCREMENTAL="0")
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+        work = Path(tmp)
+        env["CARGO_TARGET_DIR"] = str(args.target_dir.resolve() if args.target_dir else work / "target")
+        driver = work / "ld.bfd"
+        if args.linker:
+            driver.symlink_to(args.linker.resolve(strict=True))
+        else:
+            # Cargo will replace target/debug/bald at the end of the next build.
+            shutil.copy2(cargo("bald", env), driver)
+        seed = sha256_file(driver)
+        shim = work / "shim"
+        shim.mkdir()
+        wrapper = shim / "ld.bfd"
+        wrapper.write_text('#!/bin/sh\nexec "$SNAPSHOT" run "$DEST" "$REAL" "$@" >"$PIN"\n')
+        wrapper.chmod(0o700)
+        frozen = work / "frozen"
+        pin_file = work / "pin"
+        env.update(SNAPSHOT=str(args.snapshot.resolve(strict=True)), DEST=str(frozen),
+                   REAL=str(driver), PIN=str(pin_file))
+        flags = ["-Clink-self-contained=-linker", "-Clinker=cc", "-Clink-arg=-B" + str(shim) + "/",
+                 "-Clink-arg=-Wl,--no-incremental,--no-fork", "-Clink-arg=-fno-use-linker-plugin",
+                 "-Clink-arg=-fuse-ld=bfd"]
+        app = cargo(args.package, env, flags)
+        pin = pin_file.read_text().strip()
+        require(pin == sha256_file(frozen / "manifest.json"), "manifest pin mismatch")
+        saved = json.loads((frozen / "manifest.json").read_bytes())
+        require(saved["driver_sha256"] == seed and saved["driver"] == str(driver), "unexpected final linker")
+        require(saved["output_sha256"] == sha256_file(app), "Cargo output differs from sealed final link")
+        std, = [f["sha256"] for f in saved["files"] if f["sha256"] and Path(f["path"]).match("libstd-*.rlib")]
+        version = subprocess.check_output([app, "--version"], text=True, timeout=30).strip()
+        require(args.package in version, version)
+        evidence = dict(bootstrap=args.linker is None, std_sha256=std, version=version,
+                        rustc=subprocess.check_output(["rustc", "-V"], cwd=ROOT, text=True).strip())
+        if args.package == "bald":
+            require(sha256_file(driver) == seed, "seed changed before probe")
+            evidence["probe_sha256"] = compare(work, driver, app)
+            evidence["seed_matches_output"] = seed == saved["output_sha256"]
+        frozen.rename(dest)
+    return pin, evidence
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--package", choices=["bald-lto-build", "bald"], required=True)
+    parser.add_argument("--linker", type=Path, help="existing Bald binary, omit to bootstrap for --package bald")
+    parser.add_argument("--target-dir", type=Path, help="reuse a dedicated scratch Cargo target between runs")
+    parser.add_argument("--snapshot", type=Path, required=True, help="link_snapshot example binary")
+    parser.add_argument("--validator", type=Path, required=True)
+    parser.add_argument("--destination", type=Path, required=True, help="new directory for the sealed link")
+    parser.add_argument("--json", type=Path, required=True, help="report including the separately retained pin")
+    parser.add_argument("--runs", type=int, default=3, help="samples per metric, 0 to omit timing and GNU time")
+    parser.set_defaults(timeout=300, max_ms=None, max_rss_kib=None)
+    args = parser.parse_args()
+    if args.package != "bald" and not args.linker:
+        parser.error("--linker required for the CLI probe")
+    if args.runs < 0:
+        parser.error("--runs must be nonnegative")
+    if args.json.resolve().is_relative_to(args.destination.resolve()):
+        parser.error("keep the report and pin outside the frozen link")
+    if args.target_dir and args.target_dir.resolve().is_relative_to(ROOT / "target"):
+        parser.error("use an isolated scratch --target-dir")
+    digest = sha256_file(args.validator)
+    pin, evidence = capture(args)
+    print("sealed", args.package, pin, flush=True)
+    row = survey.replay(args.package, args.destination, pin, args)
+    require(digest == sha256_file(args.validator), "validator changed during measurement")
+    row.update(validator_sha256=digest, final_link_only=True, **evidence)
+    save_json(args.json, row)
+    print(args.package, row["status"], row.get("diagnostic", row.get("error", "")), flush=True)
+    if row["status"] == "unsupported" and "error" not in row:
+        return 2
+    return 0 if row["status"] == "verified" and not row["blockers"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

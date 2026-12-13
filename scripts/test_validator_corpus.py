@@ -100,10 +100,17 @@ class Corpus(unittest.TestCase):
         self.assertEqual(self.check(3, "missing")["status"], "blocked")
 
     def test_retain_all_unsupported_options(self):
-        row = self.check(2, "unsupported")
+        row = self.check(2, 'unsupported: unchecked output options ["-z now", "-z relro"]')
         self.assertEqual(row["status"], "unsupported")
         for option in ("-z now", "-z relro"):
             self.assertIn("unchecked " + option, row["blockers"])
+
+    def test_admitted_flags_do_not_hide_an_archive_blocker(self):
+        diagnostic = "unsupported: DSO reference could cause an archive pull"
+        row = self.check(2, diagnostic)
+        self.assertIn(diagnostic, row["blockers"])
+        self.assertNotIn("unchecked -z now", row["blockers"])
+        self.assertEqual(row["unchecked"], ["-z now", "-z relro"])
 
     def test_failed_or_changed_replay_is_not_a_sample(self):
         for result in [(1.0, 2, True, "unsupported"), (0.0, 0, False, "interrupted")]:

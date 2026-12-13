@@ -22173,6 +22173,7 @@ dependencies = [
  "bald-validate-elf",
  "bald-validate-got",
  "bald-validate-pie",
+ "bald-validate-provider",
  "bald-validate-startup",
  "object",
  "tempfile",

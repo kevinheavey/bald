@@ -180,7 +180,7 @@ fn versioned_personality_pointer_needs_no_plt_or_got_slot() {
         let mut bad = output.clone();
         bad[rela.offset as usize + offset] ^= 1;
         let err = validate_client(&[&input], &bad, req, false).unwrap_err();
-        assert!(matches!(&err, Error::Contradiction(s) if s.contains("wrong DW.ref relocation")), "{err}");
+        assert!(matches!(&err, Error::Contradiction(s) if s.contains("wrong imported pointer relocation")), "{err}");
     }
 }
 
@@ -980,6 +980,110 @@ fn fixed_function_addresses_must_use_their_own_canonical_plt_entry() {
         if cfg!(target_env = "gnu") && Path::new(INTERP).exists() {
             let status = Command::new(INTERP).arg(dir.join("app")).env_clear().status().unwrap();
             assert_eq!(status.code(), Some(17));
+        }
+    }
+}
+
+#[test]
+fn copied_data_must_match_each_provider_object_and_every_use() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let source = r#"
+        .text
+        .globl run
+        .type run,@function
+        run: mov $17,%eax
+        ret
+        .size run,.-run
+        .data
+        .balign 64
+        .globl big,small
+        .type big,@object
+        big: .long 19
+        .size big,4
+        .type small,@object
+        small: .long 2
+        .size small,4
+        .section .data.rel.ro,"aw",@progbits
+        .balign 16
+        .globl ro
+        .type ro,@object
+        ro: .quad 5,6
+        .size ro,16
+        .section .rodata,"a",@progbits
+        .balign 32
+        .globl constant
+        .type constant,@object
+        constant: .quad 11,12
+        .size constant,16
+    "#;
+    let input = assemble(dir, source);
+    run(dir, linker().args(["-shared", "-soname", "libdata.so", "-o", "libdata.so", "input.o"]));
+    let bytes = fs::read(dir.join("libdata.so")).unwrap();
+    let checked = provider_call(&input, &bytes, "libdata.so", Binding::Preemptible).unwrap();
+    let external = bald_validate_provider::read(&bytes).unwrap();
+    for (mode, first, library, code) in [
+        ("-pie", "mov ro(%rip),%edi", &checked, 37),
+        ("-no-pie", "mov $run,%eax; call *%rax; mov %eax,%edi; mov $ro,%eax; add (%rax),%edi", &external, 54),
+    ] {
+        let deps = [Dependency { library, as_needed: true }];
+        let req = Request { search: Some(Search::Runpath(b"$ORIGIN")), ..request(&deps) };
+        let source = format!(
+            r#"
+            .globl _start
+            _start:
+            {first}
+            add constant(%rip),%edi
+            add big(%rip),%edi
+            add small(%rip),%edi
+            mov $60,%eax
+            syscall
+        "#
+        );
+        let input = assemble(dir, &source);
+        let app = link_as(dir, req, mode);
+        let validate = if mode == "-pie" { validate_client } else { bald_validate::validate_client_fixed };
+        let parse = if mode == "-pie" { parse_pie } else { bald_validate_elf::parse_dynamic_exec };
+        let (report, client) = validate(&[&input], &app, req, false).unwrap();
+        assert_eq!(report.dynamic_fields, if mode == "-pie" { 4 } else { 5 });
+        let image = parse(&app).unwrap();
+        let data = section(&image, b".data.rel.ro");
+        let bss = section(&image, b".bss");
+        assert_eq!((data.align, bss.align), (32, 64));
+        let big = client.imports().iter().find(|i| i.name == b"big").unwrap();
+        let small = client.imports().iter().find(|i| i.name == b"small").unwrap();
+        assert_ne!(big.address, small.address);
+        assert!(big.address.unwrap().is_multiple_of(64));
+        assert!(big.plt.is_none() && big.got.is_none());
+        let dynsym = section(&image, b".dynsym");
+        let relas = section(&image, b".rela.dyn");
+        let reject = |bad: &[u8]| assert!(matches!(validate(&[&input], bad, req, false), Err(Error::Contradiction(_))));
+        for at in [
+            data.offset,
+            dynsym.offset + big.row as u64 * 24 + 16,
+            relas.offset + 8,
+            relas.offset + 16,
+            section(&image, b".text").offset + 2,
+        ] {
+            let mut bad = app.clone();
+            bad[at as usize] ^= 1;
+            reject(&bad);
+        }
+        let offset = |row: usize| {
+            let i =
+                relas.data.as_chunks::<24>().0.iter().position(|r| r[12..16] == (row as u32).to_le_bytes()).unwrap();
+            relas.offset as usize + 24 * i
+        };
+        for start in [0, 12] {
+            let mut bad = app.clone();
+            for byte in start..start + 4 {
+                bad.swap(offset(big.row) + byte, offset(small.row) + byte);
+            }
+            reject(&bad);
+        }
+        if cfg!(target_env = "gnu") && Path::new(INTERP).exists() {
+            let status = Command::new(INTERP).arg(dir.join("app")).env_clear().status().unwrap();
+            assert_eq!(status.code(), Some(code));
         }
     }
 }

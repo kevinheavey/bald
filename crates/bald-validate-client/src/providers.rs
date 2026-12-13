@@ -12,6 +12,7 @@ pub(super) enum Access {
     Got,
     Plt,
     Direct,
+    Copy,
     DynamicPointer,
 }
 
@@ -95,6 +96,13 @@ fn demands<'a>(
                 Access::Got
             } else if r.kind == elf::R_X86_64_PLT32 {
                 Access::Plt
+            } else if r.kind == elf::R_X86_64_PC32
+                && r.addend == -4
+                && section.flags & 4 != 0
+                && s.bind == elf::STB_GLOBAL
+                && s.kind != elf::STT_FUNC
+            {
+                Access::Copy
             } else if fixed
                 && matches!(r.kind, elf::R_X86_64_32 | elf::R_X86_64_32S | elf::R_X86_64_64)
                 && section.flags & 4 != 0
@@ -104,8 +112,9 @@ fn demands<'a>(
                 Access::Direct
             } else if !fixed
                 && r.kind == elf::R_X86_64_64
-                && r.addend == 0
-                && (section.name.starts_with(b".data.rel.local.DW.ref.") || section.name.starts_with(b".data.DW.ref."))
+                && section.kind == elf::SHT_PROGBITS
+                && section.flags & !u64::from(elf::SHF_GROUP) == 3
+                && (section.name == b".data" || section.name.starts_with(b".data."))
             {
                 Access::DynamicPointer
             } else {
@@ -125,7 +134,7 @@ fn demands<'a>(
                 || s.size != 0
             {
                 return Err(Unsupported(format!(
-                    "client import outside PLT or GOT profile in object {file}: {:?}, kind {}, addend {}",
+                    "unsupported client import in object {file}: {:?}, kind {}, addend {}",
                     String::from_utf8_lossy(s.name),
                     r.kind,
                     r.addend
@@ -230,7 +239,8 @@ pub(super) fn resolve<'a>(
                 if (d.kind == elf::STT_TLS) != (export.symbol.kind == elf::STT_TLS)
                     || export.symbol.kind != elf::STT_FUNC
                         && !(matches!(export.symbol.kind, elf::STT_OBJECT | elf::STT_TLS)
-                            && d.references.iter().all(|&(_, _, a)| matches!(a, Access::Got | Access::DynamicPointer)))
+                            && d.references.iter().all(|&(_, _, a)| a != Access::Plt))
+                    || export.symbol.kind != elf::STT_OBJECT && d.references.iter().any(|&(_, _, a)| a == Access::Copy)
                 {
                     return Err(Unsupported("incompatible client provider".into()));
                 }

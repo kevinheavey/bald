@@ -5,6 +5,7 @@
 pub mod dynamic;
 pub mod hash;
 pub mod properties;
+pub mod storage;
 
 use object::LittleEndian as Le;
 use object::elf;
