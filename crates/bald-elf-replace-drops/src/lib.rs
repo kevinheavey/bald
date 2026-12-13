@@ -439,7 +439,8 @@ fn unused_of(
 
 /// What a patch asks of an unchanged object whose section's chain on
 /// record does not hold: the names each section defines (including weak
-/// definitions at their prevailing address), the loaded sections that
+/// definitions at their prevailing address, of names `wanted` takes:
+/// telling one costs a look through the image's symbols), the loaded sections that
 /// refer to each, and those that refer to each global name the object
 /// leaves to others (unwind records aside, which go with their code).
 pub struct Facts {
@@ -454,7 +455,7 @@ impl Facts {
         shelf: &Shelf<'_, '_, '_>,
         key: &str,
         image: &Image<'_>,
-        used: &FxHashSet<&[u8]>,
+        wanted: &dyn Fn(&[u8]) -> bool,
     ) -> Option<Self> {
         let elf = bald_elf_replace_elf::Elf::parse(object(shelf, key)?)?;
         let table = elf.sections.iter().position(|section| section.kind == bald_elf_types::SHT_SYMTAB)?;
@@ -467,7 +468,7 @@ impl Facts {
             .iter()
             .filter(|s| s.binding() == bald_elf_types::STB_WEAK && s.in_section())
             .filter_map(|s| Some((s, elf.symbol_name(table, *s)?)))
-            .filter(|(_, name)| used.contains(name))
+            .filter(|(_, name)| wanted(name))
             .collect();
         if !weak.is_empty() {
             let winners = image.globals(par, &weak.iter().map(|&(_, name)| name).collect());
