@@ -38,14 +38,41 @@ impl ByCapacity {
             Self::Large(buckets) => buckets.entry(gap.0.capacity).or_default().push_back(gap),
         }
     }
+}
 
+// Both storage modes use the same allocation arithmetic. Keep the
+// short-list operations directly callable without constructing a tree.
+trait GapQueue {
+    fn take(&mut self, size: u64, fits: impl Fn(&FreeGap) -> bool) -> Option<FreeGap>;
+    fn put_back(&mut self, rest: FreeGap);
+}
+
+// Keep the remainder in its original stack slot in both callers.
+macro_rules! put_back_small {
+    ($rows:ident, $rest:ident) => {{
+        let at = $rows.partition_point(|g| g.0.capacity < $rest.0.capacity);
+        $rows.insert(at, $rest);
+    }};
+}
+
+impl GapQueue for Vec<FreeGap> {
+    #[inline(always)]
+    fn take(&mut self, size: u64, fits: impl Fn(&FreeGap) -> bool) -> Option<FreeGap> {
+        let from = self.partition_point(|g| g.0.capacity < size);
+        let at = from + self[from..].iter().position(fits)?;
+        Some(self.remove(at))
+    }
+
+    #[inline(always)]
+    fn put_back(&mut self, rest: FreeGap) {
+        put_back_small!(self, rest);
+    }
+}
+
+impl GapQueue for ByCapacity {
     fn take(&mut self, size: u64, fits: impl Fn(&FreeGap) -> bool) -> Option<FreeGap> {
         match self {
-            Self::Small(rows) => {
-                let from = rows.partition_point(|g| g.0.capacity < size);
-                let at = from + rows[from..].iter().position(fits)?;
-                Some(rows.remove(at))
-            }
+            Self::Small(rows) => rows.take(size, fits),
             Self::Large(buckets) => {
                 let (len, gap, empty) = buckets.range_mut(size..).find_map(|(&len, bucket)| {
                     let at = bucket.iter().position(&fits)?;
@@ -61,10 +88,7 @@ impl ByCapacity {
 
     fn put_back(&mut self, rest: FreeGap) {
         match self {
-            Self::Small(rows) => {
-                let at = rows.partition_point(|g| g.0.capacity < rest.0.capacity);
-                rows.insert(at, rest);
-            }
+            Self::Small(rows) => put_back_small!(rows, rest),
             Self::Large(buckets) => buckets.entry(rest.0.capacity).or_default().push_front(rest),
         }
     }
@@ -145,7 +169,7 @@ impl Gaps {
     // excluded pinned gaps and empty contributions.
     #[inline(always)]
     fn take_from(
-        gaps: &mut ByCapacity,
+        gaps: &mut impl GapQueue,
         split: &mut Vec<SectionState>,
         (out, rva): (u32, u64),
         align: u64,
