@@ -924,13 +924,15 @@ pub fn power10_stubs(arg: &str, lld: bool) -> anyhow::Result<Option<Option<bool>
     Ok(Some(mode))
 }
 
-/// Apply a diagnostic limit using LLVM's signed integer option grammar.
+/// Apply a diagnostic limit in LLVM's signed grammar (an int for MinGW).
 pub fn set_error_limit(
     text: &str,
+    int: bool,
     state: &mut bald_args_state::DiagnosticsState,
     diagnostics: &bald_args_diagnostics::Diagnostics,
 ) -> Result<()> {
     let value = bald_args_spelling::numbers::llvm_signed::<10>(text)
+        .filter(|&value| !int || i32::try_from(value).is_ok())
         .ok_or_else(|| msg(format!("--error-limit: number expected, but got {text}")))?;
     state.args.error_limit = value as usize;
     diagnostics.set_error_limit(state.args.error_limit);

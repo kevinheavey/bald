@@ -12,6 +12,8 @@ pub(super) struct State<'state, 'arg> {
     pub elf_layout: &'state mut ElfLayoutState,
     pub elf_link: &'state mut ElfLinkState,
     pub optimization: &'state mut OptimizationState,
+    /// ld.lld's MinGW driver, which reads `--error-limit` into an int.
+    pub lld_mingw: bool,
 }
 pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
     diagnostics: &bald_args_diagnostics::Diagnostics,
@@ -88,9 +90,9 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         s if s.starts_with("--undefined-glob=") => {
             state.elf_dynamic.args.undefined_glob.push(s["--undefined-glob=".len()..].to_string())
         }
-        "--error-limit" => bald_args_values::set_error_limit(next(arg)?, state.diagnostics, diagnostics)?,
+        "--error-limit" => bald_args_values::set_error_limit(next(arg)?, state.lld_mingw, state.diagnostics, diagnostics)?,
         s if s.starts_with("--error-limit=") => {
-            bald_args_values::set_error_limit(&s["--error-limit=".len()..], state.diagnostics, diagnostics)?
+            bald_args_values::set_error_limit(&s["--error-limit=".len()..], state.lld_mingw, state.diagnostics, diagnostics)?
         }
         "--no-allow-multiple-definition" => state.elf_link.z.multiple_definitions.set_long_option::<false>(),
         "--no-nmagic" => bald_args_values::magic_mode::<false, false>(state.elf_layout, state.common.mode.lld()),

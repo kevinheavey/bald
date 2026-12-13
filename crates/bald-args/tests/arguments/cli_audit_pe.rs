@@ -129,3 +129,29 @@ fn coff_response_quoting_last_wins() {
     assert!(coff(&["--rsp-quoting=bogus", "--rsp-quoting=windows"]).is_ok());
     assert!(coff(&["--rsp-quoting=bogus"]).is_err());
 }
+
+/// lld-link's `/threads` and ld64.lld's `--read-workers` read their counts
+/// into a 32-bit unsigned: LLD 23 refuses 4294967296.
+#[test]
+fn thread_counts_fit_32_bits() {
+    let macho = ["-arch", "arm64", "-platform_version", "macos", "11.0", "12.0", "a.o"];
+    for (count, ok) in [("4294967295", true), ("4294967296", false), ("0xffffffffffffffff", false)] {
+        let flag = format!("--read-workers={count}");
+        let argv: Vec<&str> = macho.iter().copied().chain([flag.as_str()]).collect();
+        assert_eq!(parsed("ld64.lld", &argv).is_ok(), ok, "{count}");
+        let flag = format!("/threads:{count}");
+        assert_eq!(parsed("lld-link", &[&flag, "a.obj"]).is_ok(), ok, "{count}");
+    }
+}
+
+/// ld.lld's MinGW driver reads `--error-limit` into an int and refuses
+/// 2147483648 (LLD 23); the ELF driver takes any 64-bit count.
+#[test]
+fn mingw_error_limits_fit_an_int() {
+    for (value, ok) in [("2147483647", true), ("2147483648", false), ("4294967296", false)] {
+        let flag = format!("--error-limit={value}");
+        assert_eq!(parsed("ld.lld", &["-m", "i386pep", &flag, "a.o"]).is_ok(), ok, "{value}");
+        assert_eq!(parsed("ld.lld", &[&flag, "-m", "i386pep", "a.o"]).is_ok(), ok, "{value}");
+        assert!(parsed("ld.lld", &[&flag, "a.o"]).is_ok(), "{value}");
+    }
+}
