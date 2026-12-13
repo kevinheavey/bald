@@ -20,19 +20,19 @@ enum Sym {
 // that width for the deferred write, distinct from the field offset.
 mod pair {
     use bald_macho_core::{read_field, write_field};
-    use bald_macho_types::RelocationInfo;
+    use bald_macho_types::{FieldWidth, RelocationInfo};
 
     #[repr(transparent)]
-    pub(super) struct Width(usize);
+    pub(super) struct Width(FieldWidth);
 
     impl Width {
         pub(super) fn of(sub: &RelocationInfo) -> Self {
-            Self(sub.field_width())
+            Self(sub.width())
         }
 
         pub(super) fn distance(&self, bytes: &[u8], offset: usize) -> i64 {
             let raw = read_field(bytes, offset, self.0);
-            if self.0 == 8 { raw as i64 } else { i64::from(raw as u32 as i32) }
+            if self.0 == FieldWidth::EIGHT { raw as i64 } else { i64::from(raw as u32 as i32) }
         }
 
         pub(super) fn write(self, bytes: &mut [u8], offset: usize, addend: i64) {

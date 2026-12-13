@@ -7,7 +7,7 @@ use bald_macho_names::NameId;
 use bald_macho_types::{
     ARM64_RELOC_BRANCH26, ARM64_RELOC_GOT_LOAD_PAGE21, ARM64_RELOC_GOT_LOAD_PAGEOFF12, ARM64_RELOC_POINTER_TO_GOT,
     ARM64_RELOC_TLVP_LOAD_PAGE21, ARM64_RELOC_TLVP_LOAD_PAGEOFF12, CPU_SUBTYPE_ARM64_ALL, CPU_SUBTYPE_X86_64_ALL,
-    CPU_TYPE_ARM64, CPU_TYPE_X86_64, DylibCommand, LC_LOAD_DYLIB, LC_LOAD_UPWARD_DYLIB, LC_LOAD_WEAK_DYLIB,
+    CPU_TYPE_ARM64, CPU_TYPE_X86_64, DylibCommand, FieldWidth, LC_LOAD_DYLIB, LC_LOAD_UPWARD_DYLIB, LC_LOAD_WEAK_DYLIB,
     LC_REEXPORT_DYLIB, LC_RPATH, X86_64_RELOC_BRANCH, X86_64_RELOC_GOT, X86_64_RELOC_GOT_LOAD, X86_64_RELOC_TLV,
 };
 use bald_symbol_pattern::bytes::BytePattern;
@@ -903,8 +903,13 @@ pub fn put(out: &mut [u8], off: &mut usize, bytes: &[u8]) {
     *off += bytes.len();
 }
 
-pub fn read_field(out: &[u8], off: usize, width: usize) -> u64 {
-    match width {
+/// Read a relocation field. An offset cannot stand in for a width.
+///
+/// ```compile_fail,E0308
+/// bald_macho_core::read_field(&[0; 8], 0, 3);
+/// ```
+pub fn read_field(out: &[u8], off: usize, width: FieldWidth) -> u64 {
+    match width.bytes() {
         8 => Le::get_at::<u64>(out, off),
         4 => Le::get_at::<u32>(out, off) as u64,
         2 => u64::from(Le::get_at::<u16>(out, off)),
@@ -912,9 +917,9 @@ pub fn read_field(out: &[u8], off: usize, width: usize) -> u64 {
         _ => unreachable!("invalid Mach-O relocation field width"),
     }
 }
-pub fn write_field(out: &mut [u8], off: usize, width: usize, v: u64) {
+pub fn write_field(out: &mut [u8], off: usize, width: FieldWidth, v: u64) {
     let bytes = v.to_le_bytes();
-    match width {
+    match width.bytes() {
         8 => out[off..off + 8].copy_from_slice(&bytes),
         4 => out[off..off + 4].copy_from_slice(&bytes[..4]),
         2 => out[off..off + 2].copy_from_slice(&bytes[..2]),

@@ -2,7 +2,7 @@ use bald_macho_ids::{AtomId, InputSectionId};
 use bald_macho_input::{MachoObject, MachoSection};
 use bald_macho_types::pairs::paired_relocations;
 use bald_macho_types::{
-    CPU_TYPE_X86_64, MH_SUBSECTIONS_VIA_SYMBOLS, N_ALT_ENTRY, N_WEAK_REF, RelocationInfo, S_4BYTE_LITERALS,
+    CPU_TYPE_X86_64, FieldWidth, MH_SUBSECTIONS_VIA_SYMBOLS, N_ALT_ENTRY, N_WEAK_REF, RelocationInfo, S_4BYTE_LITERALS,
     S_8BYTE_LITERALS, S_16BYTE_LITERALS, S_ATTR_PURE_INSTRUCTIONS, S_LITERAL_POINTERS, X86_64_RELOC_BRANCH,
     X86_64_RELOC_SIGNED, X86_64_RELOC_SIGNED_1, X86_64_RELOC_SIGNED_2, X86_64_RELOC_SIGNED_4,
 };
@@ -506,8 +506,8 @@ fn split_prepared_sections(
                 &data[sec.offset as usize..sec.offset as usize + sec.size as usize]
             }
         };
-        let field_at = |at: usize, w: usize| -> Option<u64> {
-            match w {
+        let field_at = |at: usize, w: FieldWidth| -> Option<u64> {
+            match w.bytes() {
                 8 => bald_binary_read::read_u64_le(holder, at),
                 4 => bald_binary_read::read_u32_le(holder, at).map(u64::from),
                 _ => None,
@@ -551,9 +551,9 @@ fn split_prepared_sections(
                 match addend {
                     // A negative addend points before the section: its first piece.
                     Some(addend) => u64::try_from(addend.value).unwrap_or(0),
-                    None => field_at(r.r_address as usize, r.field_width())
-                        .unwrap_or(old[ts].addr)
-                        .saturating_sub(old[ts].addr),
+                    None => {
+                        field_at(r.r_address as usize, r.width()).unwrap_or(old[ts].addr).saturating_sub(old[ts].addr)
+                    }
                 }
             };
             let &(start, _, idx) =
