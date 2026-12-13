@@ -7,12 +7,18 @@ use bald_macho_ids::{DylibOrdinal, InputSectionId, ObjectId, SymbolId};
 use bald_macho_input::MachoObject;
 use bald_macho_names::NameId;
 use bald_macho_types::{
-    LOH_ARM64_ADRP_ADD, LOH_ARM64_ADRP_ADD_LDR, LOH_ARM64_ADRP_ADD_STR, LOH_ARM64_ADRP_ADRP, LOH_ARM64_ADRP_LDR,
-    LOH_ARM64_ADRP_LDR_GOT, LOH_ARM64_ADRP_LDR_GOT_LDR, LOH_ARM64_ADRP_LDR_GOT_STR, RelocationInfo,
+    FieldWidth, LOH_ARM64_ADRP_ADD, LOH_ARM64_ADRP_ADD_LDR, LOH_ARM64_ADRP_ADD_STR, LOH_ARM64_ADRP_ADRP,
+    LOH_ARM64_ADRP_LDR, LOH_ARM64_ADRP_LDR_GOT, LOH_ARM64_ADRP_LDR_GOT_LDR, LOH_ARM64_ADRP_LDR_GOT_STR, RelocationInfo,
 };
 use bald_output_field::{Field, LeField};
 
-pub fn relocation_field<'a>(out: &'a mut [u8], offset: usize, width: usize, object_name: &str) -> Result<LeField<'a>> {
+pub fn relocation_field<'a>(
+    out: &'a mut [u8],
+    offset: usize,
+    width: FieldWidth,
+    object_name: &str,
+) -> Result<LeField<'a>> {
+    let width = width.bytes();
     LeField::at(out, offset, width).with_context(|| {
         format!("{object_name}: relocation field at {offset:#x} (+{width} bytes) is outside the output")
     })
@@ -321,7 +327,7 @@ fn got_target(
     if !section.is_section(bald_macho_types::SectionKind::Got) {
         return None;
     }
-    let target = read_field(out, got_field, 8);
+    let target = read_field(out, got_field, FieldWidth::EIGHT);
     (target != 0).then_some((target_register, target))
 }
 
@@ -525,7 +531,7 @@ mod tests {
     #[test]
     fn relocation_fields_reject_truncated_output() {
         let mut output = [0u8; 7];
-        let error = relocation_field(&mut output, 2, 8, "sample.o").err().unwrap();
+        let error = relocation_field(&mut output, 2, FieldWidth::EIGHT, "sample.o").err().unwrap();
         assert!(error.to_string().contains("outside the output"), "{error}");
     }
 }

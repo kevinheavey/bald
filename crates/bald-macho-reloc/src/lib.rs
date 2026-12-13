@@ -15,7 +15,7 @@ use bald_macho_types::pairs::{Pairing, paired_relocations};
 use bald_macho_types::{
     ARM64_RELOC_AUTHENTICATED_POINTER, ARM64_RELOC_BRANCH26, ARM64_RELOC_GOT_LOAD_PAGE21,
     ARM64_RELOC_GOT_LOAD_PAGEOFF12, ARM64_RELOC_PAGE21, ARM64_RELOC_PAGEOFF12, ARM64_RELOC_POINTER_TO_GOT,
-    ARM64_RELOC_TLVP_LOAD_PAGE21, ARM64_RELOC_TLVP_LOAD_PAGEOFF12, ARM64_RELOC_UNSIGNED, CPU_TYPE_X86_64,
+    ARM64_RELOC_TLVP_LOAD_PAGE21, ARM64_RELOC_TLVP_LOAD_PAGEOFF12, ARM64_RELOC_UNSIGNED, CPU_TYPE_X86_64, FieldWidth,
     RelocationInfo, X86_64_RELOC_BRANCH, X86_64_RELOC_GOT, X86_64_RELOC_GOT_LOAD, X86_64_RELOC_SIGNED,
     X86_64_RELOC_SIGNED_1, X86_64_RELOC_SIGNED_2, X86_64_RELOC_SIGNED_4, X86_64_RELOC_TLV, X86_64_RELOC_UNSIGNED,
 };
@@ -112,7 +112,7 @@ impl<'a> RelocContext<'a> {
     ) -> Result<()> {
         let (from, to) = pair;
         let obj = &self.objects[oi.index()];
-        let width = from.field_width();
+        let width = from.width();
         let mut output = relocation_field(out, field, width, &obj.name)?;
         let addend = i128::from(output.read_signed()) + i128::from(explicit_addend);
         // A section-based target folds its in-object address into the field.
@@ -361,7 +361,7 @@ pub fn apply_relocs_arm64(
             // the field's LOW half only — the high half is the signing
             // scheme, which the chained record carries instead.
             ARM64_RELOC_AUTHENTICATED_POINTER => {
-                let mut output = relocation_field(out, field, 8, &obj.name)?;
+                let mut output = relocation_field(out, field, FieldWidth::EIGHT, &obj.name)?;
                 let f = output.read();
                 let (_, addend) = bald_macho_chain_encoding::decode_auth(f);
                 let value = symbol_plus(addend as u64).unwrap_or_else(|| s.wrapping_add(addend as u64));
@@ -374,8 +374,8 @@ pub fn apply_relocs_arm64(
                 // target's in-object ADDRESS, so the section's address comes
                 // off to leave the addend.
                 let baseline = if r.is_extern() { 0 } else { section_in_addr(objects, oi, r) };
-                unsigned_width(r, &obj.name)?;
-                let mut output = relocation_field(out, field, r.field_width(), &obj.name)?;
+                let width = unsigned_width(r, &obj.name)?;
+                let mut output = relocation_field(out, field, width, &obj.name)?;
                 check_literal_target(objects, oi, r, i128::from(output.read_signed()))?;
                 // A 4-byte field's addend is signed, as lld reads it.
                 let implicit = output.read_signed().cast_unsigned().wrapping_sub(baseline);
@@ -386,7 +386,7 @@ pub fn apply_relocs_arm64(
                     v = a;
                 }
                 // The store accepts unsigned addresses and signed 32-bit constants.
-                if r.field_width() == 4 && v > u64::from(u32::MAX) && i32::try_from(v as i64).is_err() {
+                if width == FieldWidth::FOUR && v > u64::from(u32::MAX) && i32::try_from(v as i64).is_err() {
                     bail!(
                         "{}: relocation UNSIGNED at {p:#x} is out of range: {v:#x} does not \
                          fit a 32-bit field",
@@ -460,7 +460,7 @@ pub fn apply_relocs_arm64(
                         .map_err(|_| anyhow::anyhow!("{}: POINTER_TO_GOT out of range", obj.name))?;
                     relocation_field32(out, field, &obj.name)?.write_le(v as u32);
                 } else {
-                    relocation_field(out, field, 8, &obj.name)?.write(s);
+                    relocation_field(out, field, FieldWidth::EIGHT, &obj.name)?.write(s);
                 }
             }
             other => {
@@ -601,7 +601,7 @@ pub fn apply_relocs_x86_64(
                     .symbol_plus(oi, external_symbol_id, implicit as i64)
                     .unwrap_or_else(|| s.wrapping_add(implicit));
                 // A 4-byte field takes an unsigned 32-bit value, as lld checks.
-                if w == 4 && u32::try_from(v).is_err() {
+                if w == FieldWidth::FOUR && u32::try_from(v).is_err() {
                     bail!(
                         "{}: relocation UNSIGNED at {:#x} is out of range: {v:#x} does not \
                          fit an unsigned 32-bit field",
@@ -671,9 +671,10 @@ pub fn apply_relocs_x86_64(
 /// The width of an UNSIGNED or SUBTRACTOR field, which holds a 32- or
 /// 64-bit value: ld64 and ld64.lld reject the 1- and 2-byte lengths the
 /// format can encode, which would otherwise be silently truncated.
-fn unsigned_width(r: RelocationInfo, object: &str) -> Result<usize> {
-    match r.field_width() {
-        w @ (4 | 8) => Ok(w),
+fn unsigned_width(r: RelocationInfo, object: &str) -> Result<FieldWidth> {
+    let width = r.width();
+    match width.bytes() {
+        4 | 8 => Ok(width),
         w => bail!(
             "{object}: relocation type {} at {:#x} has a {w}-byte field; it must be 4 or 8 bytes",
             r.r_type(),
@@ -692,9 +693,9 @@ fn difference(a: u64, b: u64) -> i128 {
 /// A SUBTRACTOR pair's `to - from + addend`, given `to - from` as `span`,
 /// which must fit its field: 64-bit fields hold it modulo 2^64, as the pair's
 /// arithmetic is defined, and 32-bit ones must hold it exactly.
-fn subtractor_value(span: i128, addend: i128, width: usize, object: &str) -> Result<i64> {
+fn subtractor_value(span: i128, addend: i128, width: FieldWidth, object: &str) -> Result<i64> {
     let value = span + addend;
-    if width == 8 {
+    if width == FieldWidth::EIGHT {
         return Ok(value as i64);
     }
     i32::try_from(value).map(i64::from).map_err(|_| anyhow::anyhow!("{object}: SUBTRACTOR difference out of range"))
@@ -752,15 +753,15 @@ mod tests {
         let with_length = |length: u32| RelocationInfo { r_address: 0, r_info: length << 25 };
         assert!(unsigned_width(with_length(0), "o").is_err());
         assert!(unsigned_width(with_length(1), "o").is_err());
-        assert_eq!(unsigned_width(with_length(2), "o").unwrap(), 4);
-        assert_eq!(unsigned_width(with_length(3), "o").unwrap(), 8);
+        assert_eq!(unsigned_width(with_length(2), "o").unwrap(), FieldWidth::FOUR);
+        assert_eq!(unsigned_width(with_length(3), "o").unwrap(), FieldWidth::EIGHT);
     }
 
     #[test]
     fn subtractor_values_must_fit_their_field() {
-        assert_eq!(subtractor_value(0x20, -8, 4, "o").unwrap(), 0x18);
-        assert!(subtractor_value(1 << 40, 0, 4, "o").is_err());
+        assert_eq!(subtractor_value(0x20, -8, FieldWidth::FOUR, "o").unwrap(), 0x18);
+        assert!(subtractor_value(1 << 40, 0, FieldWidth::FOUR, "o").is_err());
         // Eight-byte fields hold the difference modulo 2^64.
-        assert_eq!(subtractor_value(-1, 0, 8, "o").unwrap(), -1);
+        assert_eq!(subtractor_value(-1, 0, FieldWidth::EIGHT, "o").unwrap(), -1);
     }
 }

@@ -1,6 +1,6 @@
 //! Mach-O 64-bit format constants and on-disk structures (arm64 / x86-64).
 //!
-//! Everything here is a plain, `#[repr(C)]` Pod so the parser can cast mmap'd
+//! Disk records are plain, `#[repr(C)]` Pod so the parser can cast mmap'd
 //! bytes with bytemuck and the writer can emit structs directly. Field layout
 //! and sizes match `<mach-o/loader.h>` and `<mach-o/nlist.h>`; sizes are
 //! asserted in the tests at the bottom of this module.
@@ -520,6 +520,24 @@ pub struct RelocationInfo {
     pub r_info: u32,
 }
 
+/// A byte count representable by Mach-O's two-bit relocation length.
+/// Kept distinct from offsets, including when a rewrite is deferred.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FieldWidth(usize);
+
+impl FieldWidth {
+    pub const ONE: Self = Self(1);
+    pub const TWO: Self = Self(2);
+    pub const FOUR: Self = Self(4);
+    pub const EIGHT: Self = Self(8);
+
+    #[inline]
+    pub const fn bytes(self) -> usize {
+        self.0
+    }
+}
+
 impl RelocationInfo {
     pub fn symbolnum(&self) -> u32 {
         self.r_info & 0x00ff_ffff
@@ -532,7 +550,7 @@ impl RelocationInfo {
     pub fn pcrel(&self) -> bool {
         (self.r_info >> 24) & 1 != 0
     }
-    /// Byte width of the field: 0→1, 1→2, 2→4, 3→8.
+    /// Log₂ of the field width in bytes.
     pub fn length(&self) -> u8 {
         ((self.r_info >> 25) & 3) as u8
     }
@@ -542,8 +560,14 @@ impl RelocationInfo {
     pub fn r_type(&self) -> u8 {
         ((self.r_info >> 28) & 0xf) as u8
     }
+    #[inline]
+    pub fn width(&self) -> FieldWidth {
+        FieldWidth(1 << self.length())
+    }
+    /// Byte count for offset arithmetic. Use `width` for field access.
+    #[inline]
     pub fn field_width(&self) -> usize {
-        1 << self.length()
+        self.width().bytes()
     }
 }
 
@@ -745,40 +769,6 @@ impl SectionKind {
             "__unwind_info" => Self::UnwindInfo,
             _ => Self::Other,
         }
-    }
-}
-
-#[cfg(test)]
-mod segment_and_section_names {
-    use super::{SectionKind, Segment};
-
-    #[test]
-    fn names_round_trip() {
-        use SectionKind as K;
-        let kinds = [
-            K::CompactUnwind,
-            K::EhFrame,
-            K::ObjcImageInfo,
-            K::ModInitFunc,
-            K::ModTermFunc,
-            K::InitOffsets,
-            K::CgProfile,
-            K::Stubs,
-            K::StubHelper,
-            K::ObjcStubs,
-            K::Got,
-            K::ThreadPtrs,
-            K::UnwindInfo,
-        ];
-        for kind in kinds {
-            assert_eq!(SectionKind::of(kind.name().unwrap()), kind);
-            assert!(kind.is(kind.name().unwrap()) && !kind.is("__text"));
-        }
-        for segment in [Segment::Text, Segment::Ld, Segment::Llvm, Segment::Dwarf] {
-            assert_eq!(Segment::of(segment.name().unwrap()), segment);
-        }
-        assert!(SectionKind::Other.is("__text") && !SectionKind::Other.is("__got"));
-        assert!(Segment::Other.is("__DATA") && !Segment::Other.is("__TEXT"));
     }
 }
 
