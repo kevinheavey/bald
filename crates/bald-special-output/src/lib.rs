@@ -14,8 +14,19 @@ use std::path::{Path, PathBuf};
 /// each deliver their own.
 pub struct Redirect {
     target: PathBuf,
-    temporary: PathBuf,
-    sink: Option<Sink>,
+    temporary: TemporaryOutput,
+    sink: Sink,
+}
+
+/// A redirected image stays available until its parent has been notified.
+#[derive(Debug)]
+#[must_use = "retain through parent notification"]
+pub struct TemporaryOutput(PathBuf);
+
+impl Drop for TemporaryOutput {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
 }
 
 /// Where `finish` delivers the temporary file's bytes.
@@ -77,7 +88,7 @@ pub fn redirect(output: &mut PathBuf, follow: bool) -> Result<Option<Redirect>> 
     } else {
         Sink::Target
     };
-    Ok(Some(Redirect { target, temporary, sink: Some(sink) }))
+    Ok(Some(Redirect { target, temporary: TemporaryOutput(temporary), sink }))
 }
 
 /// `/dev/null` itself, under whatever name: the same device node.
@@ -261,7 +272,7 @@ impl OutputFile {
 impl Redirect {
     /// After a successful link: write the finished image through the
     /// original path — except to `/dev/null`, where the bytes would go
-    /// nowhere. The caller then removes the temporary file with `discard`,
+    /// nowhere. The caller drops the returned temporary file guard
     /// once the link is reported done: freeing a large file's pages is not
     /// the build's to wait for.
     /// An `executable` image that reaches a regular file (`/dev/fd/3` of a
@@ -269,21 +280,28 @@ impl Redirect {
     /// the umask allows are added to its mode.
     /// Delivery is attempted once. A failed copy can already have written
     /// bytes to a pipe, so retrying could duplicate a prefix of the output.
-    pub fn finish(&mut self, executable: bool) -> Result<()> {
+    ///
+    /// ```compile_fail,E0382
+    /// fn replay(output: bald_special_output::Redirect) {
+    ///     let _first = output.finish(false);
+    ///     let _second = output.finish(false);
+    /// }
+    /// ```
+    pub fn finish(self, executable: bool) -> Result<TemporaryOutput> {
         self.finish_with(executable, || std::io::stdout().lock())
     }
 
-    fn finish_with<W: std::io::Write>(&mut self, executable: bool, stdout: impl FnOnce() -> W) -> Result<()> {
-        match self.sink.take().context("output delivery already attempted")? {
-            Sink::Null => return Ok(()),
+    fn finish_with<W: std::io::Write>(self, executable: bool, stdout: impl FnOnce() -> W) -> Result<TemporaryOutput> {
+        match self.sink {
+            Sink::Null => return Ok(self.temporary),
             Sink::Stdout => {
-                let mut source = std::fs::File::open(&self.temporary).context("cannot read linked stdout output")?;
+                let mut source = std::fs::File::open(&self.temporary.0).context("cannot read linked stdout output")?;
                 std::io::copy(&mut source, &mut stdout()).context("cannot write linked output to stdout")?;
-                return Ok(());
+                return Ok(self.temporary);
             }
             Sink::Target => {}
         }
-        let sink = write_through(&self.temporary, &self.target)?;
+        let sink = write_through(&self.temporary.0, &self.target)?;
         #[cfg(unix)]
         if executable {
             use std::os::unix::fs::PermissionsExt as _;
@@ -298,12 +316,7 @@ impl Redirect {
         }
         #[cfg(not(unix))]
         let _ = (sink, executable);
-        Ok(())
-    }
-
-    /// After a failed link, or once the bytes are delivered.
-    pub fn discard(&self) {
-        let _ = std::fs::remove_file(&self.temporary);
+        Ok(self.temporary)
     }
 }
 
@@ -362,35 +375,54 @@ pub fn input_is_output(mut error: &(dyn std::error::Error + 'static)) -> bool {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 #[test]
-fn failed_delivery_cannot_be_replayed_and_cleanup_keeps_its_path() {
-    let dir = tempfile::tempdir().unwrap();
-    let temporary = dir.path().join("image");
-    std::fs::write(&temporary, b"image").unwrap();
-    let mut output = Redirect { target: "-".into(), temporary: temporary.clone(), sink: Some(Sink::Stdout) };
-    let (read, write) = std::os::unix::net::UnixStream::pair().unwrap();
-    drop(read);
-    let error = output.finish_with(false, || write).unwrap_err();
-    assert_eq!(error.downcast_ref::<std::io::Error>().unwrap().kind(), std::io::ErrorKind::BrokenPipe);
-    let mut retry = Vec::new();
-    assert!(output.finish_with(false, || &mut retry).is_err());
-    assert!(retry.is_empty());
-    assert_eq!(std::fs::read(&temporary).unwrap(), b"image");
-    output.discard();
-    assert!(!temporary.exists());
+fn partial_delivery_and_abandoned_output_remove_the_temporary_file() {
+    struct Partial(Vec<u8>);
+    impl std::io::Write for Partial {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            if !self.0.is_empty() {
+                return Err(std::io::ErrorKind::BrokenPipe.into());
+            }
+            self.0.extend_from_slice(&buf[..2]);
+            Ok(2)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    for deliver in [true, false] {
+        let mut path = PathBuf::from("-");
+        let output = redirect(&mut path, false).unwrap().unwrap();
+        std::fs::write(&path, b"image").unwrap();
+        if deliver {
+            let mut writer = Partial(Vec::new());
+            let error = output.finish_with(false, || &mut writer).unwrap_err();
+            assert_eq!(error.downcast_ref::<std::io::Error>().unwrap().kind(), std::io::ErrorKind::BrokenPipe);
+            assert_eq!(writer.0, b"im");
+        } else {
+            drop(output);
+        }
+        assert!(!path.exists());
+    }
 }
 
 #[cfg(test)]
 #[test]
-fn successful_delivery_cannot_be_replayed() {
-    let dir = tempfile::tempdir().unwrap();
-    let temporary = dir.path().join("image");
-    std::fs::write(&temporary, b"image").unwrap();
-    let mut output = Redirect { target: "-".into(), temporary, sink: Some(Sink::Stdout) };
-    let mut received = Vec::new();
-    output.finish_with(false, || &mut received).unwrap();
-    assert!(output.finish_with(false, || &mut received).is_err());
-    assert_eq!(received, b"image");
-    output.discard();
+fn delivered_file_lives_until_notification_even_on_error() {
+    for fail in [true, false] {
+        let mut path = PathBuf::from("-");
+        let output = redirect(&mut path, false).unwrap().unwrap();
+        std::fs::write(&path, b"image").unwrap();
+        let mut received = Vec::new();
+        let result = (|| -> Result<()> {
+            let _guard = output.finish_with(false, || &mut received)?;
+            assert_eq!(std::fs::read(&path).unwrap(), b"image");
+            anyhow::ensure!(!fail, "failed to signal parent");
+            Ok(())
+        })();
+        assert_eq!(result.is_err(), fail);
+        assert_eq!(received, b"image");
+        assert!(!path.exists());
+    }
 }
