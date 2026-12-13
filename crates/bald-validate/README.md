@@ -649,6 +649,14 @@ before allowing a nonzero data gap to match the identical range in its
 immediate predecessor. This never justifies a current pointer or executable
 body. Without the required evidence the checker declines the link.
 
+The [history checks](../bald-validate-history/src/lib.rs) separate
+current contributions from gaps in initialized data, inactive unwind rows,
+the space outside a moved TLS template and unused RELR capacity. The
+[proof bounds](../../clanker-docs/kani-compositions.md#what-can-survive-an-edit)
+explain when a verified value may be kept or reset. Each new active
+value is checked independently. An empty reserved RELR table requires
+a verified slot in the preceding image.
+
 ## Checks
 
 ```sh
@@ -656,7 +664,7 @@ cargo test --locked -p 'bald-validate*'
 python3 scripts/kani.py bald-validate-got
 python3 scripts/kani.py bald-validate-pool bald-validate-merge bald-validate-replacement
 python3 scripts/kani.py bald-validate-bindings
-python3 scripts/kani.py bald-validate-pie
+python3 scripts/kani.py bald-validate-pie bald-validate-history bald-validate-placement
 python3 scripts/kani.py bald-validate-dispatch bald-validate-provider bald-validate-client
 ```
 

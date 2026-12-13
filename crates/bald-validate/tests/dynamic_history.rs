@@ -645,6 +645,38 @@ fn packed_edits_match_fresh_images() {
             bad[at..at + 8].copy_from_slice(&old[at..at + 8]);
             reject(&bad, reason);
         }
+        if step == 1 {
+            let at = section(&image, b".data").start;
+            let mut bad = image.clone();
+            bad[at..at + 8].copy_from_slice(&prior[0].0[at..at + 8]);
+            reject(&bad, "relocation type 1");
+        }
+        if step == 8 || step == 9 {
+            // The same bytes only explain the same fixed slot. At zero
+            // length the header must still denote a mapped, verified slot.
+            let elf = parse_pie(&image).unwrap();
+            let index = elf.segments.iter().position(|p| p.kind == 1 && p.offset == 0).unwrap();
+            let load = &elf.segments[index];
+            let at = elf.phoff as usize + index * 56;
+            let mut bad = image.clone();
+            if step == 8 {
+                bad[at + 40..at + 48].copy_from_slice(&(load.memsz + 8).to_le_bytes());
+                reject(&bad, "spare after .relr.dyn");
+            } else {
+                assert!(packed.is_empty());
+                let end = (packed.start as u64).to_le_bytes();
+                bad[at + 32..at + 40].copy_from_slice(&end);
+                bad[at + 40..at + 48].copy_from_slice(&end);
+                reject(&bad, "empty RELR table requires prior slot");
+            }
+        }
+        if step == 9 {
+            let alone = validate_client_with_layout(&[&object], &image, request, &options);
+            assert!(matches!(alone, Err(Error::Contradiction(msg)) if msg.contains("requires prior slot")));
+            let mut bad = image.clone();
+            bad[packed.start..packed.start + 8].fill(0);
+            reject(&bad, "unexplained retired RELR bytes");
+        }
         if step == 8 {
             // The retained words must have a verified source.
             let alone = validate_client_with_layout(&[&object], &image, request, &options);
