@@ -1,6 +1,8 @@
 //! Check a static WebAssembly function link against the original relocatable objects.
 #![forbid(unsafe_code)]
+mod data;
 mod object;
+use object::Target;
 mod output;
 mod reserved;
 use std::collections::{BTreeMap, BTreeSet};
@@ -33,7 +35,9 @@ pub enum Runtime {
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Coverage {
     pub functions: usize,
+    /// Relocation operands in live bodies, including data addresses.
     pub fields: usize,
+    /// Live input body bytes and initialized array bytes.
     pub bytes: usize,
     pub discarded: usize,
 }
@@ -126,19 +130,25 @@ fn validate_width(
     while let Some(name) = pending.pop() {
         if live.insert(name) {
             let (file, row) = definitions[name];
-            pending.extend(file.calls[row].values().copied());
+            for field in file.fields[row].values() {
+                if let Target::Call(target) = field {
+                    pending.push(target);
+                }
+            }
         }
     }
-    let incremental = runtime == Runtime::BaldIncremental;
-    let out = output::read(image, export, gc, runtime, memory64).map_err(Error::Contradiction)?;
-    if incremental {
-        reserved::check(image, gc)?;
+    let array = data::resolve(&files, &live)?;
+    let initialized = array.map_or(0, <[u8]>::len);
+    let out = output::read(image, export, gc, runtime, memory64, array).map_err(Error::Contradiction)?;
+    if runtime == Runtime::BaldIncremental {
+        reserved::check(image, gc, initialized)?;
     }
     if out.functions.len() != live.len() + usize::from(!gc) {
         return Err(Error::Contradiction("wrong live function count".into()));
     }
     let mut coverage =
         Coverage { functions: live.len(), discarded: definitions.len() - live.len(), ..Coverage::default() };
+    coverage.bytes = initialized;
     for name in live {
         let (file, row) = definitions[name];
         let &index =
@@ -148,10 +158,10 @@ fn validate_width(
         }
         let src = file.module.code[row].as_bytes();
         let dst = out.module.code[index].as_bytes();
-        body(src, dst, &file.calls[row], &out.functions, incremental)
+        body(src, dst, &file.fields[row], &out.functions, runtime)
             .map_err(|why| Error::Contradiction(format!("{name}: {why}")))?;
         coverage.bytes += src.len();
-        coverage.fields += file.calls[row].len();
+        coverage.fields += file.fields[row].len();
     }
     Ok(coverage)
 }
@@ -159,26 +169,35 @@ fn validate_width(
 fn body(
     src: &[u8],
     dst: &[u8],
-    calls: &BTreeMap<usize, &str>,
+    fields: &BTreeMap<usize, Target<'_>>,
     index: &BTreeMap<&str, usize>,
-    incremental: bool,
+    runtime: Runtime,
 ) -> Result<(), String> {
-    let size = if incremental { slot(src.len()).ok_or("body too large")? } else { src.len() };
+    let size = if runtime == Runtime::BaldIncremental { slot(src.len()).ok_or("body too large")? } else { src.len() };
     if size != dst.len() {
         return Err("wrong body length".into());
     }
     let mut cursor = 0;
-    for (&at, &target) in calls {
+    for (&at, &target) in fields {
         if src[cursor..at] != dst[cursor..at] {
-            return Err(format!("changed ordinary bytes before call at {at:#x}"));
+            return Err(format!("changed ordinary bytes before field at {at:#x}"));
         }
         // Both modules have already passed structural Wasm validation.
         // A relocation must occupy one complete five-byte LEB, never
         // four immediate bytes followed by a plausible opcode.
         let mut reader = wasmparser::BinaryReader::new(&dst[at..at + 5], at as u64);
-        let got = reader.read_var_u32().map_err(parse_error)?;
-        if !reader.eof() || index.get(target) != Some(&(got as usize)) {
-            return Err(format!("wrong call at {at:#x}, expected {target:?}, found index {got}"));
+        match target {
+            Target::Call(target) => {
+                let got = reader.read_var_u32().map_err(parse_error)?;
+                if !reader.eof() || index.get(target) != Some(&(got as usize)) {
+                    return Err(format!("wrong call at {at:#x}, expected {target:?}, found index {got}"));
+                }
+            }
+            Target::Address(name) => {
+                if reader.read_var_i32().map_err(parse_error)? != data::base(runtime) || !reader.eof() {
+                    return Err(format!("wrong address for {name:?} at {at:#x}"));
+                }
+            }
         }
         cursor = at + 5;
     }

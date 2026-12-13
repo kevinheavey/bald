@@ -15,6 +15,7 @@ pub fn read<'a>(
     gc: bool,
     runtime: Runtime,
     memory64: bool,
+    array: Option<&[u8]>,
 ) -> Result<Image<'a>, String> {
     valid(bytes)?;
     let mut module = Module::default();
@@ -23,6 +24,8 @@ pub fn read<'a>(
     let mut memory = None;
     let mut stack = None;
     let mut globals = false;
+    let mut named = false;
+    let mut data = None;
     let mut names = false;
     let mut entry = None;
     let mut exported_memory = false;
@@ -92,6 +95,9 @@ pub fn read<'a>(
             }
             Payload::CustomSection(c) if c.name() == "bald.room" && runtime == Runtime::BaldIncremental => {}
             Payload::DataSection(d) if d.count() == 0 && runtime == Runtime::BaldIncremental => {}
+            Payload::DataSection(d) if array.is_some() => {
+                data = Some(crate::data::contents(d, crate::data::base(runtime))?);
+            }
             Payload::CustomSection(c) => {
                 if !custom.insert(c.name()) {
                     return Err("duplicate custom section".into());
@@ -127,6 +133,13 @@ pub fn read<'a>(
                                         }
                                     }
                                 }
+                                Name::Data(rows) if !named => {
+                                    named = true;
+                                    let row = crate::data::one(rows)?;
+                                    if row.index != 0 || row.name != ".rodata" {
+                                        return Err("wrong array name".into());
+                                    }
+                                }
                                 Name::Function(_)
                                 | Name::Local(_)
                                 | Name::Label(_)
@@ -149,10 +162,15 @@ pub fn read<'a>(
             _ => return Err("unexpected output section".into()),
         }
     }
+    if named != array.is_some() || data != array {
+        return Err("wrong initialized array".into());
+    }
+    let more = u64::from(array.is_some());
+    let aligned = array.map_or(0, |v| v.len().next_multiple_of(16)) as i64;
     let (pages, pointer) = match runtime {
-        Runtime::BaldIncremental => (2, (!gc).then_some(65536)),
-        Runtime::Bald => (1, (!gc).then_some(65536)),
-        Runtime::Lld => (2, Some(66560)),
+        Runtime::BaldIncremental => (2 + more, (!gc).then_some(65536)),
+        Runtime::Bald => (1 + more, (!gc).then_some(65536)),
+        Runtime::Lld => (2, Some(66560 + aligned)),
     };
     if memory != Some(pages) || !exported_memory || stack != pointer || globals != pointer.is_some() {
         return Err("wrong linear memory or stack".into());

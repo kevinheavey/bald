@@ -503,8 +503,17 @@ tests both retention and removal. The [Adler-32 harness](../scripts/verify-valid
 uses four cold links and five incremental stages for each of wasm32 and
 memory64. Calling `adler32_z` directly preserves all nine checksums
 but the previous image has an extra live function. This is a real
-zlib routine with a wrapper. Full application captures, arbitrary
-data initialization, indirect calls and shared modules remain open.
+zlib routine with a wrapper.
+
+The [array cases](../crates/bald-validate-wasm/tests/array/mod.rs)
+check the sole live wasm32 byte array from a separate object. The
+relocation and active segment must independently point to the ABI base.
+Changing both together would let the code read the correct data at a
+wrong address. The checker rejects that image, a changed unused tail
+byte and a shortened signed LEB disguised by a no-op. A separate local
+Adler-32 probe linked this form across Bald, incremental Bald and LLD
+with GC enabled and disabled. Full application captures, general data
+initialization, indirect calls and shared modules remain open.
 
 Start a second format only after A2 and the first end-to-end ELF
 application, unless a concrete regression warrants pulling one forward.

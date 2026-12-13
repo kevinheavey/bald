@@ -7,10 +7,17 @@ use wasmparser::{
     ValType,
 };
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Target<'a> {
+    Call(&'a str),
+    Address(&'a str),
+}
+
 pub struct Object<'a> {
+    pub array: Option<(&'a str, &'a [u8])>,
     pub module: Module<'a>,
     pub names: Vec<&'a str>,
-    pub calls: Vec<BTreeMap<usize, &'a str>>,
+    pub fields: Vec<BTreeMap<usize, Target<'a>>>,
     pub imports: usize,
 }
 
@@ -108,7 +115,10 @@ pub fn read(bytes: &[u8], memory64: bool) -> Result<Object<'_>, String> {
     valid(bytes)?;
     let mut module = Module::default();
     let mut imports = Vec::new();
-    let mut memory = false;
+    let mut memory = None;
+    let mut data = None;
+    let mut segments = None;
+    let mut count = false;
     let mut symbols = None;
     let mut relocs = None;
     let mut code = None;
@@ -138,15 +148,15 @@ pub fn read(bytes: &[u8], memory64: bool) -> Result<Object<'_>, String> {
                             imports.push(item.name);
                         }
                         TypeRef::Memory(ty)
-                            if !memory
+                            if memory.is_none()
                                 && item.name == "__linear_memory"
                                 && ty.memory64 == memory64
                                 && !ty.shared
-                                && ty.initial == 0
+                                && ty.initial <= 1
                                 && ty.maximum.is_none()
                                 && ty.page_size_log2.is_none() =>
                         {
-                            memory = true
+                            memory = Some(ty.initial)
                         }
                         TypeRef::Global(_)
                         | TypeRef::Tag(_)
@@ -161,6 +171,8 @@ pub fn read(bytes: &[u8], memory64: bool) -> Result<Object<'_>, String> {
                     module.funcs.push(idx.map_err(parse_error)?);
                 }
             }
+            Payload::DataCountSection { count: 1, .. } if !memory64 => count = true,
+            Payload::DataSection(d) if !memory64 => data = Some(d),
             Payload::CodeSectionStart { range, .. } => code = Some((index, range.start)),
             Payload::CodeSectionEntry(body) => module.code.push(body),
             Payload::CustomSection(c) => match c.name() {
@@ -172,6 +184,12 @@ pub fn read(bytes: &[u8], memory64: bool) -> Result<Object<'_>, String> {
                     let Some(Ok(Linking::SymbolTable(rows))) = parts.next() else {
                         return Err("expected linking symbol table".into());
                     };
+                    if let Some(part) = parts.next() {
+                        let Linking::SegmentInfo(info) = part.map_err(parse_error)? else {
+                            return Err("additional linking metadata".into());
+                        };
+                        segments = Some(info);
+                    }
                     if link.version() != 2 || parts.next().is_some() {
                         return Err("additional linking metadata".into());
                     }
@@ -189,14 +207,43 @@ pub fn read(bytes: &[u8], memory64: bool) -> Result<Object<'_>, String> {
             _ => return Err("unsupported object section".into()),
         }
     }
-    if memory64 && !memory {
+    let symbols = symbols.ok_or("missing linking section")?;
+    if let Some(reader) = data {
+        if !count
+            || memory != Some(1)
+            || code.is_some()
+            || !module.funcs.is_empty()
+            || !module.types.is_empty()
+            || relocs.is_some()
+        {
+            return Err("expected separate array object".into());
+        }
+        let array = crate::data::definition(symbols, segments.ok_or("missing segment info")?, reader)?;
+        return Ok(Object { array: Some(array), module, names: Vec::new(), fields: Vec::new(), imports: 0 });
+    }
+    if count || segments.is_some() || memory == Some(1) {
+        return Err("unexpected array metadata".into());
+    }
+    if memory64 && memory.is_none() {
         return Err("missing memory64 import".into());
     }
     let mut ids = Vec::new();
     let mut names = vec![None; module.funcs.len()];
     let mut unique = BTreeSet::new();
-    for row in symbols.ok_or("missing linking section")? {
-        let SymbolInfo::Func { flags, index, name } = row.map_err(parse_error)? else {
+    let mut pending_array = false;
+    for row in symbols {
+        let row = row.map_err(parse_error)?;
+        if let SymbolInfo::Data { flags, name, symbol: None } = row
+            && flags == SymbolFlags::UNDEFINED
+            && !pending_array
+            && !memory64
+            && memory.is_some()
+        {
+            ids.push(Target::Address(name));
+            pending_array = true;
+            continue;
+        }
+        let SymbolInfo::Func { flags, index, name } = row else {
             return Err("non-function symbol".into());
         };
         let id = index as usize;
@@ -212,7 +259,7 @@ pub fn read(bytes: &[u8], memory64: bool) -> Result<Object<'_>, String> {
         {
             return Err("duplicate or reserved symbol".into());
         }
-        ids.push(index);
+        ids.push(Target::Call(name));
     }
     let names = names.into_iter().collect::<Option<Vec<_>>>().ok_or("unnamed input function")?;
     let (ordinal, start) = code.ok_or("missing object code")?;
@@ -224,15 +271,18 @@ pub fn read(bytes: &[u8], memory64: bool) -> Result<Object<'_>, String> {
         for row in relocs.entries() {
             let r = row.map_err(parse_error)?;
             let target = *ids.get(r.index as usize).ok_or("relocation outside symbol table")?;
-            if r.ty != RelocationType::FunctionIndexLeb
-                || r.addend != 0
+            if !matches!(
+                (r.ty, target),
+                (RelocationType::FunctionIndexLeb, Target::Call(_))
+                    | (RelocationType::MemoryAddrSleb, Target::Address(_))
+            ) || r.addend != 0
                 || targets.insert(start + u64::from(r.offset), target).is_some()
             {
-                return Err("unsupported or duplicate call relocation".into());
+                return Err("unsupported or duplicate relocation".into());
             }
         }
     }
-    let mut calls = Vec::new();
+    let mut bodies = Vec::new();
     for body in &module.code {
         for local in body.get_locals_reader().map_err(parse_error)? {
             if !matches!(local.map_err(parse_error)?.1, ValType::I32 | ValType::I64) {
@@ -245,18 +295,28 @@ pub fn read(bytes: &[u8], memory64: bool) -> Result<Object<'_>, String> {
             let at = ops.original_position();
             let op = ops.read().map_err(parse_error)?;
             if let Operator::Call { function_index } = op {
-                if ops.original_position() != at + 6 || targets.remove(&(at + 1)) != Some(function_index) {
+                let target = Target::Call(names[function_index as usize]);
+                if ops.original_position() != at + 6 || targets.remove(&(at + 1)) != Some(target) {
                     return Err("missing or inconsistent call relocation".into());
                 }
-                fields.insert((at + 1 - body.range().start) as usize, names[function_index as usize]);
+                fields.insert((at + 1 - body.range().start) as usize, target);
+            } else if let Some(target) = targets.remove(&(at + 1)) {
+                if !matches!(op, Operator::I32Const { value: 0 })
+                    || ops.original_position() != at + 6
+                    || !matches!(target, Target::Address(_))
+                {
+                    return Err("inconsistent address relocation".into());
+                }
+                pending_array = false;
+                fields.insert((at + 1 - body.range().start) as usize, target);
             } else if !ordinary(&op) {
                 return Err("unsupported object instruction".into());
             }
         }
-        calls.push(fields);
+        bodies.push(fields);
     }
-    if !targets.is_empty() {
-        return Err("unused call relocation".into());
+    if !targets.is_empty() || pending_array {
+        return Err("unmatched relocation or array reference".into());
     }
-    Ok(Object { module, names, calls, imports: imports.len() })
+    Ok(Object { array: None, module, names, fields: bodies, imports: imports.len() })
 }
