@@ -455,7 +455,8 @@ pub struct StateView<'a> {
     pub has_weak_dylib_exports: bool,
     has_dead_import_refs: bool,
     bytes: &'a [u8],
-    tables: [(&'a [u8], usize); TABLES],
+    tables: [(&'a [u8], usize); TABLES - 1],
+    selectors: selector_refs::Runs<'a>,
     names: &'a str,
 }
 
@@ -521,6 +522,7 @@ impl<'a> StateView<'a> {
         let at = usize::try_from(u64_at(bytes, 48 + TABLES * 16)).ok()?;
         let len = usize::try_from(u64_at(bytes, 56 + TABLES * 16)).ok()?;
         let names = std::str::from_utf8(bytes.get(at..at.checked_add(len)?)?).ok()?;
+        let [tables @ .., (selectors, _)] = tables;
         let mut view = (at + len == bytes.len()).then_some(Self {
             bytes,
             uuid,
@@ -532,6 +534,7 @@ impl<'a> StateView<'a> {
             has_weak_dylib_exports: u64_at(bytes, 40) & 2 != 0,
             has_dead_import_refs: false,
             tables,
+            selectors: selector_refs::Runs::parse(selectors)?,
             names,
         })?;
         let mut has_dead = false;
@@ -575,23 +578,20 @@ impl<'a> StateView<'a> {
     fn valid(&self, has_dead: &mut bool) -> bool {
         let count = |table: usize| self.tables[table].1;
         let within =
-            |(start, len): (usize, usize), table: usize| start.checked_add(len).is_some_and(|end| end <= count(table));
-        selector_refs::valid(self.tables[12].0)
-            && (0..count(11)).all(|index| {
-                let record = self.record::<11>(index);
-                (u32_at(record, 0) as usize) < self.object_count()
-                    && u32_at(record, 4) != 0
-                    && u64_at(record, 8).checked_add(u64::from(u32_at(record, 4)) * 8).is_some()
-            })
-            && (0..self.object_count()).all(|object| {
-                within(self.object_run::<8>(object), 5)
-                    && within(self.object_run::<16>(object), 6)
-                    && within(self.object_run::<24>(object), 7)
-                    && within(self.object_run::<32>(object), 8)
-                    && within(self.object_run::<40>(object), 9)
-                    && within(self.object_run::<48>(object), 12)
-            })
-            && (0..count(5)).all(|atom| (u32_at(self.record::<5>(atom), 32) as usize) < count(0))
+            |(start, len): (usize, usize), limit: usize| start.checked_add(len).is_some_and(|end| end <= limit);
+        (0..count(11)).all(|index| {
+            let record = self.record::<11>(index);
+            (u32_at(record, 0) as usize) < self.object_count()
+                && u32_at(record, 4) != 0
+                && u64_at(record, 8).checked_add(u64::from(u32_at(record, 4)) * 8).is_some()
+        }) && (0..self.object_count()).all(|object| {
+            within(self.object_run::<8>(object), count(5))
+                && within(self.object_run::<16>(object), count(6))
+                && within(self.object_run::<24>(object), count(7))
+                && within(self.object_run::<32>(object), count(8))
+                && within(self.object_run::<40>(object), count(9))
+                && within(self.object_run::<48>(object), self.selectors.len())
+        }) && (0..count(5)).all(|atom| (u32_at(self.record::<5>(atom), 32) as usize) < count(0))
             && (0..count(6)).all(|at| (u32_at(self.record::<6>(at), 0) as usize) < count(1))
             && (0..count(7)).all(|at| (u32_at(self.record::<7>(at), 0) as usize) < count(1))
             && (0..count(8)).all(|at| {
@@ -827,15 +827,15 @@ impl<'a> StateView<'a> {
     pub fn objc_slots(&self) -> impl Iterator<Item = objc_slots::ObjcSlot> + '_ {
         self.imports().filter_map(|import| import.objc())
     }
-    pub fn encoded_selector_refs(&self, object: usize) -> &'a [u8] {
+    pub fn encoded_selector_refs(&self, object: usize) -> selector_refs::Runs<'a> {
         if object >= self.object_count() {
-            return &[];
+            return selector_refs::Runs::default();
         }
         let (start, len) = self.object_run::<48>(object);
-        &self.tables[12].0[start * selector_refs::WIDTH..(start + len) * selector_refs::WIDTH]
+        self.selectors.rows(start..start + len)
     }
     pub fn selector_refs(&self, object: usize) -> impl Iterator<Item = u64> + '_ {
-        selector_refs::values(self.encoded_selector_refs(object))
+        self.encoded_selector_refs(object).values()
     }
 
     pub fn object_count(&self) -> usize {

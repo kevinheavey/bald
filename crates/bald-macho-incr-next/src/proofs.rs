@@ -1,4 +1,4 @@
-use bald_macho_incr_slots_state::selector_refs::{SelectorRefs, WIDTH};
+use bald_macho_incr_slots_state::selector_refs::{Runs, SelectorRefs, WIDTH};
 
 fn singleton(stub: u64) -> [u8; WIDTH] {
     let mut row = [0; WIDTH];
@@ -20,8 +20,8 @@ fn selector_delta_matches_recount_after_change_addition_and_removal() {
     super::selector_edits(
         [Some(1), None].into_iter(),
         &[0],
-        |i| &before[i],
-        |i| SelectorRefs::copy_from(&singleton([changed, added][i])),
+        |i| Runs::parse(&before[i]).unwrap(),
+        |i| SelectorRefs::copy_from(Runs::parse(&singleton([changed, added][i])).unwrap()),
         |key, change| {
             edits += 1;
             if key == stub {

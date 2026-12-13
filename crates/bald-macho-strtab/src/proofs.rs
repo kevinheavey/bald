@@ -1,5 +1,5 @@
 // Three contiguous entries as supplied by deferred interning.
-pub(super) struct Pending<'a> {
+pub(super) struct Batch<'a> {
     strings: [(u32, &'a [u8]); 3],
     committed: usize,
     end: usize,
@@ -111,7 +111,7 @@ fn pending_slots_are_published_once_in_append_order() {
     table.entries[1].set(Some(prefix[1]));
     let start = [2, 3 + lengths[0], 4 + lengths[0] + lengths[1]];
     let strings = [0usize, 1, 2].map(|i| (start[i] as u32, &inputs[i][..lengths[i]]));
-    let pending = Pending { strings, committed: 2, end: start[2] + lengths[2] + 1 };
+    let pending = Batch { strings, committed: 2, end: start[2] + lengths[2] + 1 };
     commit_pending(&par, &mut table, pending);
 
     let mut expected = prefix.get(probe).copied();

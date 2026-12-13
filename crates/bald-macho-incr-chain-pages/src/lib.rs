@@ -19,7 +19,7 @@ pub struct SegmentStarts {
     pub offset: u64,
     pub page_size: u64,
     page_count: usize,
-    pub starts: usize,
+    starts: usize,
     pub arm64e: bool,
     end: usize,
     root: SegmentRoot,
@@ -55,11 +55,55 @@ pub fn lookup(segments: &[SegmentStarts], base: u64) -> impl FnMut(u64) -> Optio
     }
 }
 
-pub fn prepare(
-    blob: &mut Vec<u8>,
+/// Directory offsets are tied to the blob that was parsed after any growth.
+///
+/// ```compile_fail,E0061
+/// use bald_macho_incr_chain_pages::{Directory, StartsIndex};
+/// fn read(dir: &Directory<'_>, index: StartsIndex, other: &[u8]) {
+///     let _ = dir.chains(index, other, 0);
+/// }
+/// ```
+pub struct Directory<'a> {
+    segments: Vec<SegmentStarts>,
+    blob: &'a mut Vec<u8>,
+}
+
+/// Import growth only changes header fields and the suffix after the starts.
+pub struct Imports<'a>(&'a mut Vec<u8>);
+impl Imports<'_> {
+    pub fn extend(self, requests: &[bald_macho_incr_chain_imports::Request<'_>]) -> Result<Vec<u32>, String> {
+        bald_macho_incr_chain_imports::extend(self.0, requests)
+    }
+}
+
+impl Directory<'_> {
+    /// Keep a page lookup over the same segments while extending imports.
+    pub fn parts(&mut self) -> (&[SegmentStarts], Imports<'_>) {
+        (&self.segments, Imports(self.blob))
+    }
+
+    pub fn segment(&self, index: StartsIndex) -> &SegmentStarts {
+        &self.segments[index.0]
+    }
+
+    pub fn chains(&self, index: StartsIndex, page: u64) -> Result<PageChains<'_>, String> {
+        self.segment(index).chains(self.blob, page)
+    }
+
+    pub fn set_start(&mut self, index: StartsIndex, page: u64, start: u16) {
+        use bald_binary_read::endian::{ByteOrder, Le};
+        let segment = self.segment(index);
+        assert!(page < segment.page_count as u64);
+        let at = segment.starts + page as usize * 2;
+        Le::put_at(self.blob, at, start);
+    }
+}
+
+pub fn prepare<'a>(
+    blob: &'a mut Vec<u8>,
     image: &OutputImage,
     addresses: impl Iterator<Item = u64>,
-) -> Result<Vec<SegmentStarts>, String> {
+) -> Result<Directory<'a>, String> {
     let segments = parse(blob, image)?;
     let mut required = vec![0u16; image.segments.len()];
     let mut shifts = vec![image.head.arch().page().trailing_zeros(); image.segments.len()];
@@ -87,7 +131,7 @@ pub fn prepare(
         required[index] = required[index].max(u16::try_from(pages).map_err(|_| "too many chained pages")?);
     }
     if required == old_counts {
-        return Ok(segments);
+        return Ok(Directory { segments, blob });
     }
     let arm64e = image.head.arm64e();
     for (index, pages) in required.into_iter().enumerate() {
@@ -103,7 +147,7 @@ pub fn prepare(
             )?;
         }
     }
-    parse(blob, image)
+    Ok(Directory { segments: parse(blob, image)?, blob })
 }
 
 fn parse(blob: &[u8], image: &OutputImage) -> Result<Vec<SegmentStarts>, String> {
@@ -115,7 +159,8 @@ fn parse(blob: &[u8], image: &OutputImage) -> Result<Vec<SegmentStarts>, String>
         .checked_add(4)
         .and_then(|at| count.checked_mul(4)?.checked_add(at))
         .ok_or("chained segment index overflows")?;
-    if count != image.segments.len() || root_end > imports || imports > symbols || symbols > blob.len() {
+    // The import writer updates the 28-byte header and splices at imports.
+    if starts < 28 || count != image.segments.len() || root_end > imports || imports > symbols || symbols > blob.len() {
         return Err("chained segment index does not describe the image".into());
     }
     let mut segments = Vec::new();
@@ -217,7 +262,7 @@ impl Iterator for PageChains<'_> {
 impl SegmentStarts {
     /// Common single-chain pages allocate nothing. Overflow indexes are relative
     /// to page_start[0], and their high bit marks the last overflow entry.
-    pub fn chains<'a>(&self, blob: &'a [u8], page: u64) -> Result<PageChains<'a>, String> {
+    fn chains<'a>(&self, blob: &'a [u8], page: u64) -> Result<PageChains<'a>, String> {
         let page = usize::try_from(page).map_err(|_| "chain page index exceeds usize")?;
         if page >= self.page_count {
             return Err("chain page is outside its segment".into());

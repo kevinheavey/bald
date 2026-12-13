@@ -1,4 +1,4 @@
-use bald_macho_eh_prune::implicit::explicit_frame_pointers;
+use bald_macho_eh_prune::implicit::try_explicit_frame_pointers;
 use bald_macho_ids::InputSectionId;
 use bald_macho_input::{MachoObject, MachoSection};
 use bald_macho_types::{CPU_TYPE_ARM64, CPU_TYPE_X86_64};
@@ -36,13 +36,15 @@ fn unsigned_pcrel_fde_offsets_above_i32_max_recover_the_forward_target() {
             let target = fde as u64 + 8 + u64::from(delta);
             let mut object = MachoObject::empty(cpu);
             object.sections = vec![section("__eh_frame", 0, bytes), section("__text", target, vec![0xc3])];
-            bald_test_support_par::par(|par| explicit_frame_pointers(par, std::slice::from_mut(&mut object)));
+            bald_test_support_par::par(|par| try_explicit_frame_pointers(par, std::slice::from_mut(&mut object)))
+                .unwrap();
             let relocs = &object.sections[0].relocs;
             assert_eq!(relocs.len(), 2, "encoding {encoding:#x}");
             assert_eq!(relocs[0].r_address as usize, fde + 8);
             assert_eq!(relocs[1].r_info & 0xffffff, 2);
             // Reprocessing an already-normalized input must not duplicate pairs.
-            bald_test_support_par::par(|par| explicit_frame_pointers(par, std::slice::from_mut(&mut object)));
+            bald_test_support_par::par(|par| try_explicit_frame_pointers(par, std::slice::from_mut(&mut object)))
+                .unwrap();
             assert_eq!(object.sections[0].relocs.len(), 2);
         }
     }
@@ -61,7 +63,7 @@ fn a_truncated_fde_cannot_borrow_its_pointer_from_the_next_record() {
     let target = (fde + 8 + 4096) as u64;
     let mut object = MachoObject::empty(CPU_TYPE_X86_64);
     object.sections = vec![section("__eh_frame", 0, bytes), section("__text", target, vec![0xc3])];
-    bald_test_support_par::par(|par| explicit_frame_pointers(par, std::slice::from_mut(&mut object)));
+    bald_test_support_par::par(|par| try_explicit_frame_pointers(par, std::slice::from_mut(&mut object))).unwrap();
     assert!(object.sections[0].relocs.is_empty());
 }
 
@@ -95,7 +97,8 @@ fn multiple_cies_recover_function_and_lsda_pairs_exactly_once() {
                 section("__text", 0x10000, vec![0xc3; 64]),
                 section("__gcc_except_tab", 0x20000, vec![42; 64]),
             ];
-            bald_test_support_par::par(|par| explicit_frame_pointers(par, std::slice::from_mut(&mut object)));
+            bald_test_support_par::par(|par| try_explicit_frame_pointers(par, std::slice::from_mut(&mut object)))
+                .unwrap();
             let explicit = object.sections[0].relocs.clone();
             assert_eq!(explicit.len(), 12);
             for (i, pair) in explicit.as_chunks::<2>().0.iter().enumerate() {
@@ -103,7 +106,8 @@ fn multiple_cies_recover_function_and_lsda_pairs_exactly_once() {
                 assert_eq!(pair[1].r_info & 0xffffff, if i % 2 == 0 { 2 } else { 3 });
             }
             // An explicit equivalent must remain unchanged by recovery.
-            bald_test_support_par::par(|par| explicit_frame_pointers(par, std::slice::from_mut(&mut object)));
+            bald_test_support_par::par(|par| try_explicit_frame_pointers(par, std::slice::from_mut(&mut object)))
+                .unwrap();
             assert_eq!(
                 object.sections[0].relocs.iter().map(|r| (r.r_address, r.r_info)).collect::<Vec<_>>(),
                 explicit.iter().map(|r| (r.r_address, r.r_info)).collect::<Vec<_>>()
@@ -132,7 +136,7 @@ fn lsda_recovery_stays_inside_the_declared_augmentation() {
         section("__text", 0x10000, vec![0xc3]),
         section("__gcc_except_tab", 0x20000, vec![42]),
     ];
-    bald_test_support_par::par(|par| explicit_frame_pointers(par, std::slice::from_mut(&mut object)));
+    bald_test_support_par::par(|par| try_explicit_frame_pointers(par, std::slice::from_mut(&mut object))).unwrap();
     assert_eq!(object.sections[0].relocs.len(), 2);
     assert_eq!(object.sections[0].relocs[0].r_address as usize, pc);
 }
@@ -152,7 +156,7 @@ fn unsupported_pointer_forms_do_not_invent_relocation_edges() {
         bytes.push(0);
         let mut object = MachoObject::empty(CPU_TYPE_X86_64);
         object.sections = vec![section("__eh_frame", 0, bytes), section("__text", 0x10000, vec![0xc3])];
-        bald_test_support_par::par(|par| explicit_frame_pointers(par, std::slice::from_mut(&mut object)));
+        bald_test_support_par::par(|par| try_explicit_frame_pointers(par, std::slice::from_mut(&mut object))).unwrap();
         assert!(object.sections[0].relocs.is_empty(), "encoding {encoding:#x}");
     }
 }
@@ -175,7 +179,7 @@ fn native_width_pcrel_offsets_use_address_width_wrapping() {
         bytes.push(0);
         let mut object = MachoObject::empty(CPU_TYPE_X86_64);
         object.sections = vec![section("__eh_frame", 0, bytes), section("__text", delta + pc as u64, vec![0xc3])];
-        bald_test_support_par::par(|par| explicit_frame_pointers(par, std::slice::from_mut(&mut object)));
+        bald_test_support_par::par(|par| try_explicit_frame_pointers(par, std::slice::from_mut(&mut object))).unwrap();
         assert_eq!(object.sections[0].relocs.len(), 2, "encoding {encoding:#x}");
         assert_eq!(object.sections[0].relocs[1].r_info & 0xffffff, 2);
     }

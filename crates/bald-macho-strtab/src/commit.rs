@@ -1,7 +1,7 @@
 /// Copy the pending strings, each NUL-terminated, onto the end of `strtab`
 /// on several threads: they are contiguous, and on a debug link they are
 /// most of a 76 MB table.
-pub fn commit_pending(par: &bald_par::Par, strtab: &mut Vec<u8>, pending: Pending<'_>) {
+fn commit_pending(par: &bald_par::Par, strtab: &mut Vec<u8>, pending: Batch<'_>) {
     use rayon::prelude::*;
     use std::mem::MaybeUninit;
     assert_eq!(strtab.len(), pending.committed, "pending strings must follow the committed prefix");

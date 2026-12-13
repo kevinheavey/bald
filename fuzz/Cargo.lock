@@ -1133,7 +1133,7 @@ dependencies = [
 
 [[package]]
 name = "bald-ctf-dedup"
-version = "1.0.1"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-ctf-types",
@@ -1142,7 +1142,7 @@ dependencies = [
 
 [[package]]
 name = "bald-ctf-link"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "anyhow",
  "bald-ctf-dedup",
