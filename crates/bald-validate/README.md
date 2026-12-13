@@ -624,6 +624,8 @@ The [Wasm checker](../bald-validate-wasm) validates static wasm32 and
 memory64 function links. Use the per-target instructions and entry points.
 The [Windows x64 checker](../bald-validate-pe) follows a compiled DLL,
 its import library, client EXE and PDB through fresh and incremental edits.
+It also checks static archive selection and a C++ gzip program that calls
+MSVCRT and Kernel32.
 The x86-64 ELF command does not select these profiles automatically.
 
 ## Separate checks for hosted C++ and LTO

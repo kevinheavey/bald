@@ -2,7 +2,7 @@
 //! Read only the streams needed to compare PE identity and attribution.
 use crate::image::{Image, word};
 use anyhow::{Context, Result, ensure};
-use bald_validate_coff::{Id, Inputs};
+use bald_validate_coff::{Id, Inputs, archive::Source};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 
@@ -77,7 +77,22 @@ fn name<'a>(data: &'a [u8], offset: &mut usize) -> Result<&'a [u8]> {
     Ok(&s[..len])
 }
 
-fn modules(data: &[u8], paths: &[String]) -> Result<usize> {
+// Windows canonicalization can add the verbatim prefix, while CodeView
+// generally stores drive paths. Never open a path obtained from the image.
+fn path_matches(record: &[u8], supplied: &str) -> Result<bool> {
+    let expected = fs::canonicalize(supplied)?;
+    #[cfg(windows)]
+    {
+        fn normalized(s: &str) -> String {
+            s.strip_prefix(r"\\?\").unwrap_or(s).replace('/', "\\").to_ascii_lowercase()
+        }
+        Ok(normalized(str::from_utf8(record)?) == normalized(expected.to_str().context("non-Unicode path")?))
+    }
+    #[cfg(not(windows))]
+    Ok(record == expected.as_os_str().as_encoded_bytes())
+}
+
+fn modules(data: &[u8], paths: &[Source]) -> Result<usize> {
     let mut offset = 0;
     let mut count = 0;
     while offset < data.len() {
@@ -85,8 +100,8 @@ fn modules(data: &[u8], paths: &[String]) -> Result<usize> {
         let module = name(data, &mut offset)?;
         let obj = name(data, &mut offset)?;
         if let Some(path) = paths.get(count) {
-            let expected = fs::canonicalize(path)?;
-            ensure!(module == obj && obj == expected.as_os_str().as_encoded_bytes(), "PDB module {count} identity");
+            let label = path.member.as_ref().map_or(obj, |name| name.as_bytes());
+            ensure!(module == label && path_matches(obj, &path.path)?, "PDB module {count} identity");
         }
         count += 1;
         offset = offset.next_multiple_of(4);
@@ -103,7 +118,7 @@ fn substream<'a>(dbi: &'a [u8], offset: &mut usize, field: usize) -> Result<&'a 
 
 pub struct Request<'a> {
     pub path: String,
-    pub objects: Vec<String>,
+    pub objects: Vec<Source>,
     pub raw: &'a [u8],
 }
 
@@ -116,7 +131,7 @@ pub struct Debug {
 }
 
 impl Debug {
-    pub fn read(image: &mut Image, raw: &[u8], path: &str, paths: &[String]) -> Result<Self> {
+    pub fn read(image: &mut Image, raw: &[u8], path: &str, paths: &[Source]) -> Result<Self> {
         let (dir, len) = image.dirs[6];
         ensure!(len == 28 && image.read::<4>(dir + 12)? == 2, "expected one CodeView debug record");
         image.claim(".rdata", dir, len)?;
@@ -132,11 +147,8 @@ impl Debug {
                 && u32_at(s, 20).ok().is_some_and(|p| p + (rva - image.sections[".rdata"].start) == file)),
             "CodeView file offset"
         );
-        let expected = fs::canonicalize(path)?;
-        ensure!(
-            rsds.starts_with(b"RSDS") && rsds.get(24..) == Some(format!("{}\0", expected.display()).as_bytes()),
-            "CodeView PDB path"
-        );
+        let codeview = rsds.get(24..).and_then(|p| p.strip_suffix(&[0])).context("CodeView path extent")?;
+        ensure!(rsds.starts_with(b"RSDS") && path_matches(codeview, path)?, "CodeView PDB path");
         let data = fs::read(path)?;
         let msf = Streams::parse(&data)?;
         let info = msf.get(1)?;

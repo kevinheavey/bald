@@ -115,6 +115,19 @@ impl Image {
         Ok(())
     }
 
+    pub fn next_thunk(&self) -> Result<usize> {
+        let s = self.section(".text")?;
+        let mut start = s.start;
+        for (&at, &end) in self.claims.range(s.start..s.start + s.bytes.len()) {
+            if let Some(i) = s.bytes[start - s.start..at - s.start].iter().position(|&x| x != 0xcc) {
+                return Ok(start + i);
+            }
+            start = end;
+        }
+        let i = s.bytes[start - s.start..].iter().position(|&x| x != 0xcc).context("no import thunk")?;
+        Ok(start + i)
+    }
+
     pub fn after(&self, name: &str) -> Result<usize> {
         let s = self.section(name)?;
         Ok(self.claims.range(s.start..s.start + s.bytes.len()).next_back().map_or(s.start, |(_, end)| *end))

@@ -1,13 +1,18 @@
-//! Test-time checker for direct-object Windows x64 links.
+//! Test-time checker for Windows x64 links.
 mod directories;
 mod image;
 mod pdb;
 
 use anyhow::{Context, Result, bail, ensure};
-use bald_validate_coff::{Id, Inputs, Part};
+use bald_validate_coff::{Id, Inputs, Part, archive, implib};
 use image::Image;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+
+struct Provider {
+    dll: String,
+    names: Vec<String>,
+}
 
 #[derive(Default)]
 struct Contract {
@@ -17,17 +22,22 @@ struct Contract {
     provider: Option<String>,
     imports: BTreeSet<String>,
     incremental: bool,
+    movable: bool,
+    providers: Vec<Provider>,
 }
 
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
     let path = args.next().context(concat!(
         "usage: bald-validate-pe IMAGE (--entry SYMBOL | --dll NAME) [--export NAME] ",
-        "[--implib LIB] [--provider DLL --import NAME] [--incremental] [--pdb FILE] OBJECT..."
+        "[--archive LIB] [--previous-object CURRENT PRIOR] [--system DLL LIB] [--lld] [--implib LIB] [--provider DLL --import NAME] [--incremental] [--pdb FILE] OBJECT..."
     ))?;
     let mut library = None;
     let mut contract = Contract::default();
-    let mut objects = Vec::new();
+    let mut previous = None;
+    let mut libraries = Vec::new();
+    let mut systems = Vec::new();
+    let mut lld = false;
     let mut paths = Vec::new();
     let mut pdb = None;
     while let Some(arg) = args.next() {
@@ -37,6 +47,12 @@ fn main() -> Result<()> {
                 .with_context(|| format!("missing value for {arg}"))
         };
         match arg.as_str() {
+            "--previous-object" => {
+                ensure!(previous.replace((value()?, value()?)).is_none(), "duplicate previous object")
+            }
+            "--archive" => libraries.push(value()?),
+            "--system" => systems.push((value()?, value()?)),
+            "--lld" => lld = true,
             "--entry" => ensure!(contract.entry.replace(value()?).is_none(), "duplicate entry"),
             "--dll" => ensure!(contract.dll.replace(value()?).is_none(), "duplicate DLL"),
             "--provider" => ensure!(contract.provider.replace(value()?).is_none(), "duplicate provider"),
@@ -47,13 +63,17 @@ fn main() -> Result<()> {
             "--incremental" => contract.incremental = true,
             _ if arg.starts_with('-') => bail!("unknown option {arg}"),
             _ => {
-                objects.push(fs::read(&arg).with_context(|| format!("reading {arg}"))?);
+                ensure!(libraries.is_empty(), "direct objects must precede static libraries");
                 paths.push(arg);
             }
         }
     }
     ensure!(contract.entry.is_some() != contract.dll.is_some(), "specify --entry or --dll");
     ensure!(contract.provider.is_none() || contract.dll.is_none(), "DLL imports unsupported");
+    ensure!(
+        systems.is_empty() || (contract.entry.is_some() && contract.provider.is_none() && contract.imports.is_empty()),
+        "mixed import contracts"
+    );
     if !contract.exports.is_empty() || !contract.imports.is_empty() {
         let (name, symbols) = if let Some(dll) = &contract.dll {
             (dll, &contract.exports)
@@ -61,24 +81,59 @@ fn main() -> Result<()> {
             (contract.provider.as_ref().context("missing --provider")?, &contract.imports)
         };
         let bytes = fs::read(library.context("missing --implib")?)?;
-        bald_validate_coff::implib::check(&bytes, name, symbols).context("checking import library")?;
+        let names = implib::bindings(&bytes, name).context("checking import library")?;
+        ensure!(names.iter().eq(symbols.iter()), "import library binding set or order");
+        if contract.provider.is_some() {
+            contract.providers.push(Provider { dll: name.clone(), names });
+        }
     } else {
         ensure!(library.is_none(), "unexpected import library");
     }
-    let inputs = Inputs::parse(&objects)?;
+    let roots = contract.entry.iter().chain(&contract.exports).map(String::as_str).collect::<Vec<_>>();
+    let direct = paths.len();
+    let current = archive::select(paths, &libraries, &roots)?;
+    contract.movable = contract.incremental && !libraries.is_empty();
+    let selected = current.bytes.len() - direct;
+    let objects = if let Some((now, old)) = previous {
+        ensure!(
+            contract.movable && contract.entry.is_some() && !lld,
+            "retention needs a Bald incremental EXE with archives"
+        );
+        archive::retained(&current, (&now, &old), &libraries, &roots)?
+    } else {
+        current
+    };
+    let retained = objects.bytes.len() - direct - selected;
+    let mut inputs = Inputs::parse(&objects.bytes)?;
+    if lld {
+        // The Microsoft-style LLVM driver visits regular contributions
+        // before COMDATs with the same name in the same object.
+        inputs.parts.sort_by_key(|part| (part.name, part.id.0, part.comdat));
+    }
+    let required = inputs.imports();
+    let mut seen = BTreeSet::new();
+    for (dll, path) in systems {
+        ensure!(seen.insert(dll.to_ascii_lowercase()), "duplicate DLL provider");
+        let mut names = implib::bindings(&fs::read(path)?, &dll)?;
+        names.retain(|name| required.contains(name.as_str()) || required.contains(format!("__imp_{name}").as_str()));
+        ensure!(!names.is_empty(), "unused provider {dll}");
+        contract.providers.push(Provider { dll, names });
+    }
+
+    let skipped = objects.skipped;
     let dll = contract.dll.is_some();
     let raw = fs::read(&path)?;
     let mut image = Image::parse(&raw, dll, if dll { 0x180000000 } else { 0x140000000 })?;
-    let debug = pdb.map(|path| pdb::Request { path, objects: paths, raw: &raw });
+    let debug = pdb.map(|path| pdb::Request { path, objects: objects.sources, raw: &raw });
     ensure!(debug.is_some() || (!inputs.codeview && image.dirs[6] == (0, 0)), "debug link requires --pdb");
     let count = image.check(&contract, &inputs, debug.as_ref()).with_context(|| format!("checking {path}"))?;
     let fields: usize = inputs.parts.iter().map(Part::field_count).sum();
     println!(
-        "validated AMD64 PE {path} objects={} contributions={} discarded={} fields={fields} imports={} exports={} dir64={count} unwind={} tls={} pdb={}",
-        objects.len(),
+        "validated AMD64 PE {path} objects={} extracted={selected} skipped={skipped} retained={retained} contributions={} discarded={} fields={fields} imports={} exports={} dir64={count} unwind={} tls={} pdb={}",
+        objects.bytes.len(),
         inputs.parts.len(),
         inputs.discarded,
-        contract.imports.len(),
+        contract.providers.iter().map(|p| p.names.len()).sum::<usize>(),
         contract.exports.len(),
         image.dirs[3].1 / 12,
         image.dirs[9].1 / 40,
@@ -98,6 +153,31 @@ impl Image {
         Ok(start + i)
     }
 
+    // A patch can put a restored function after the import thunks and
+    // move its unwind bytes to another gap. Locate both from object
+    // literals alone, before reading the PDB or any relocation values.
+    fn moved(&mut self, part: &Part<'_>) -> Result<usize> {
+        let (name, pad) = if part.kind() == ".text" { (".text", 0xcc) } else { (".rdata", 0) };
+        let section = self.section(name)?;
+        let (offset, key) = part.interior_literal(pad).context("no movable literal bytes")?;
+        let mut candidates = section
+            .bytes
+            .get(offset..)
+            .context("literal offset")?
+            .windows(key.len())
+            .enumerate()
+            .step_by(part.alignment)
+            .filter(|(i, w)| {
+                *w == key
+                    && section.bytes.get(*i..*i + part.len).is_some_and(|bytes| part.check_literals(bytes).is_ok())
+            });
+        let (i, _) = candidates.next().context("missing movable literal bytes")?;
+        ensure!(candidates.next().is_none(), "ambiguous movable literal bytes");
+        let at = section.start + i;
+        self.claim(name, at, part.len)?;
+        Ok(at)
+    }
+
     fn place(&mut self, part: &Part<'_>, incremental: bool) -> Result<usize> {
         let kind = part.kind();
         let out = match kind {
@@ -113,8 +193,25 @@ impl Image {
             let data = self.section(out)?;
             data.start + data.bytes.len().checked_sub(part.len).context("BSS too large")?
         } else if incremental && next != self.section(out)?.start && !matches!(kind, ".pdata" | ".tls") {
-            let anchor = part.anchor(pad).context("no literal anchor for incremental contribution")?;
-            self.next_literal(out, pad)?.checked_sub(anchor).context("anchor underflow")?
+            if let Some(anchor) = part.anchor(pad) {
+                self.next_literal(out, pad)?.checked_sub(anchor).context("anchor underflow")?
+            } else if let Some((offset, literal)) = part.interior_literal(pad) {
+                let section = self.section(out)?;
+                let start = next.next_multiple_of(part.alignment);
+                let candidates = section.bytes.get(start - section.start + offset..).context("literal range")?;
+                let mut matches = candidates
+                    .windows(literal.len())
+                    .enumerate()
+                    .step_by(part.alignment)
+                    .filter(|(_, bytes)| *bytes == literal);
+                let (gap, _) = matches.next().context("missing interior literal bytes")?;
+                ensure!(matches.next().is_none(), "ambiguous interior literal");
+                start + gap
+            } else {
+                // Dense literal pools can include an empty string or a
+                // pointer table. No field value may choose a gap for them.
+                next.next_multiple_of(part.alignment)
+            }
         } else {
             next.next_multiple_of(part.alignment)
         };
@@ -128,18 +225,30 @@ impl Image {
         let mut places = BTreeMap::<Id, usize>::new();
         let mut place = |image: &mut Self, kind: &str| -> Result<()> {
             for part in inputs.parts.iter().filter(|p| p.kind() == kind) {
-                let at = image.place(part, c.incremental).with_context(|| format!("{:?} {}", part.id, part.name))?;
+                let placement = if c.movable && (kind == ".text" || (kind == ".xdata" && part.comdat)) {
+                    image.moved(part)
+                } else {
+                    image.place(part, c.incremental)
+                };
+                let at = placement.with_context(|| format!("{:?} {}", part.id, part.name))?;
                 places.insert(part.id, at);
             }
             Ok(())
         };
-        for kind in [".text", ".data", ".bss", ".rdata", ".tls", ".pdata"] {
+        for kind in [".text", ".data", ".bss", ".rdata", ".tls"] {
             place(self, kind)?;
         }
         let debug = debug.map(|r| pdb::Debug::read(self, r.raw, &r.path, &r.objects)).transpose()?;
-        let slots = self.imports(c.provider.as_deref(), &c.imports, inputs.imports())?;
-        self.thunks(&slots)?;
+        let slots = self.imports(&c.providers, inputs.imports())?;
         place(self, ".xdata")?;
+        let mut records = Vec::new();
+        for part in inputs.parts.iter().filter(|p| p.kind() == ".pdata") {
+            records.push((part.function_start(&places)?, part));
+        }
+        records.sort_by_key(|r| r.0);
+        for (_, part) in records {
+            places.insert(part.id, self.place(part, c.incremental)?);
+        }
         if let Some(debug) = debug {
             debug.ranges(self, inputs, &places)?;
         }

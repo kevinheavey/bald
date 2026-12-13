@@ -1,5 +1,6 @@
-//! Direct AMD64 COFF objects. All offsets, field widths, addends and symbol
+//! AMD64 COFF objects and archive members. All offsets, field widths, addends and symbol
 //! identities come from the objects, before looking at the linked image.
+pub mod archive;
 pub mod implib;
 use anyhow::{Context, Result, bail, ensure};
 use object::pe;
@@ -36,6 +37,7 @@ pub struct Part<'a> {
     pub len: usize,
     pub alignment: usize,
     pub checksum: u32,
+    pub comdat: bool,
     data: Cow<'a, [u8]>,
     fields: Vec<Field<'a>>,
 }
@@ -51,6 +53,24 @@ impl Part<'_> {
         self.data[..self.fields.first().map_or(self.data.len(), |f| f.at)].iter().position(|&b| b != pad)
     }
 
+    /// A read-only jump table can start with hundreds of relocation
+    /// fields. Use a later literal run without examining any encoded address.
+    pub fn interior_literal(&self, pad: u8) -> Option<(usize, &[u8])> {
+        let mut longest = None;
+        let mut end = 0;
+        for boundary in self.fields.iter().map(|f| (f.at, f.end())).chain([(self.data.len(), self.data.len())]) {
+            let bytes = &self.data[end..boundary.0];
+            if bytes.len() >= 4
+                && bytes.iter().any(|&b| b != pad)
+                && longest.is_none_or(|(_, s): (usize, &[u8])| bytes.len() > s.len())
+            {
+                longest = Some((end, bytes));
+            }
+            end = boundary.1;
+        }
+        longest
+    }
+
     pub fn check_literals(&self, bytes: &[u8]) -> Result<()> {
         ensure!(bytes.len() == self.len, "contribution length");
         if self.kind() == ".bss" {
@@ -64,6 +84,14 @@ impl Part<'_> {
         }
         ensure!(bytes[end..] == self.data[end..], "literal bytes from {end:#x}");
         Ok(())
+    }
+
+    pub fn function_start(&self, places: &BTreeMap<Id, usize>) -> Result<usize> {
+        ensure!(self.kind() == ".pdata", "not a runtime function");
+        let Target::Local(id, offset) = self.fields[0].target else { bail!("nonlocal runtime function") };
+        Ok(*places.get(&id).context("missing function section")?
+            + offset
+            + u32::from_le_bytes(self.data[..4].try_into()?) as usize)
     }
 
     pub fn field_count(&self) -> usize {
@@ -252,6 +280,7 @@ impl<'a> Inputs<'a> {
             }
             self.parts.push(Part {
                 id: id(n),
+                comdat: selection.contains_key(&n),
                 name,
                 len,
                 alignment: section.align() as usize,
