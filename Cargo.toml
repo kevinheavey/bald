@@ -1295,7 +1295,7 @@ bald-script-page-types = { path = "crates/bald-script-page-types", version = "9.
 bald-script-parse = { path = "crates/bald-script-parse", version = "5.0.0" }
 bald-script-parse-class = { path = "crates/bald-script-parse-class", version = "5.0.0" }
 bald-script-parse-directives = { path = "crates/bald-script-parse-directives", version = "5.0.0" }
-bald-script-parse-expr = { path = "crates/bald-script-parse-expr", version = "4.0.1" }
+bald-script-parse-expr = { path = "crates/bald-script-parse-expr", version = "5.0.0" }
 bald-script-parse-overlay = { path = "crates/bald-script-parse-overlay", version = "5.0.0" }
 bald-script-parse-policy = { path = "crates/bald-script-parse-policy", version = "2.0.0" }
 bald-script-parse-selectors = { path = "crates/bald-script-parse-selectors", version = "5.0.0" }
