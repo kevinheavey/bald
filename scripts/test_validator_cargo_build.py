@@ -77,12 +77,31 @@ class NativeLinks(unittest.TestCase):
 
 
 class CargoGraph(unittest.TestCase):
-    def test_shared_edit_rebuilds_only_the_two_consumers_and_their_affected_libraries(self):
+    def programs(self, rebuilt):
         programs = {}
         for kind, names in [("bin", graph.BINS), ("example", {graph.SNAPSHOT}),
                             ("custom-build", {"build-script"}), ("proc-macro", graph.MACROS)]:
             for name in names:
-                programs[Path(name)] = dict(kind=kind, target=name, fresh=name not in graph.CONSUMERS)
+                path = Path(f"lib{name}-1234.so" if kind == "proc-macro" else name)
+                programs[path] = dict(kind=kind, target=name, fresh=name not in rebuilt)
+        return programs
+
+    def test_macro_edit_and_restore_must_rebuild_only_the_derive_and_its_consumers(self):
+        wanted = {"serde_derive", "bald-bench", "bald-validate", "link_snapshot"}
+        libs = graph.LIBRARIES | {"serde", "bald_bench_support"}
+        programs = self.programs(wanted)
+        for label in ("macro", "restore"):
+            active = graph.check_stage(label, programs, libs)
+            self.assertEqual({r["target"] for r in active.values()}, wanted)
+            for path, row in programs.items():
+                with self.subTest(stage=label, file=path), self.assertRaises(ValueError):
+                    graph.check_stage(label, {**programs, path: dict(row, fresh=not row["fresh"])}, libs)
+            for lib in libs:
+                with self.subTest(stage=label, lib=lib), self.assertRaises(ValueError):
+                    graph.check_stage(label, programs, libs - {lib})
+
+    def test_shared_edit_rebuilds_only_the_two_consumers_and_their_affected_libraries(self):
+        programs = self.programs(graph.CONSUMERS)
         active = graph.check_stage("dependency", programs, graph.LIBRARIES)
         self.assertEqual({p.name for p in active}, graph.CONSUMERS)
         with self.assertRaises(ValueError):
@@ -91,7 +110,7 @@ class CargoGraph(unittest.TestCase):
             with self.subTest(file=path), self.assertRaises(ValueError):
                 graph.check_stage("dependency", {**programs, path: dict(row, fresh=not row["fresh"])},
                                   graph.LIBRARIES)
-        del programs[Path("serde_derive")]
+        del programs[Path("libserde_derive-1234.so")]
         with self.assertRaisesRegex(ValueError, "incomplete graph"):
             graph.check_stage("dependency", programs, graph.LIBRARIES)
 
@@ -100,13 +119,49 @@ class CargoGraph(unittest.TestCase):
             root = Path(tmp)
             archive = root / "libbald_validate_capture-1234.rlib"
             manifest = root / "manifest.json"
-            save_json(manifest, {"files": [{"path": str(archive), "sha256": "a" * 64}]})
+            serde = root / "libserde-5678.rlib"
+            save_json(manifest, {"files": [{"path": str(archive), "sha256": "a" * 64},
+                                           {"path": str(serde), "sha256": "c" * 64}]})
             history = {"cold": (root, sha256_file(manifest))}
             lib = "bald_validate_capture"
-            graph.check_archives(history, {archive: (lib, "a" * 64)}, graph.SNAPSHOT)
+            libraries = {archive: (lib, "a" * 64), serde: ("serde", "c" * 64)}
+            graph.check_archives(history, libraries, graph.SNAPSHOT)
             for bad in [{archive: (lib, "b" * 64)}, {root / "other.rlib": (lib, "a" * 64)}]:
                 with self.assertRaisesRegex(ValueError, "wrong Cargo archive"):
-                    graph.check_archives(history, bad, graph.SNAPSHOT)
+                    graph.check_archives(history, {**bad, serde: libraries[serde]}, graph.SNAPSHOT)
+            with self.assertRaisesRegex(ValueError, "wrong affected dependencies"):
+                graph.check_archives(history, libraries, graph.BENCH)
+
+    def test_macro_deltas_require_direct_and_transitive_expansions(self):
+        for name, libs in [(graph.SNAPSHOT, {"bald_validate_capture"}), (graph.VALIDATOR, graph.LIBRARIES),
+                           (graph.BENCH, {"bald_bench_support"})]:
+            inputs = [f"lib{lib}-1234.rlib" for lib in libs | {"serde"}]
+            if name == graph.BENCH:
+                inputs.append("bald_bench.bald_bench.hash-cgu.03.rcgu.o")
+            for label in ("macro", "restore"):
+                graph.check_delta(name, label, inputs)
+                for item in inputs:
+                    with self.subTest(stage=label, item=item), self.assertRaises(ValueError):
+                        graph.check_delta(name, label, [p for p in inputs if p != item])
+                with self.assertRaises(ValueError):
+                    graph.check_delta(name, label, [*inputs, "unrelated.o"])
+
+    def test_stale_object_must_be_the_unique_changed_codegen_unit_at_a_stable_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            def capture(label, files):
+                directory = Path(tmp) / label
+                directory.mkdir()
+                manifest = directory / "manifest.json"
+                save_json(manifest, {"files": [dict(path=p, sha256=d) for p, d in files.items()]})
+                return directory, sha256_file(manifest)
+
+            a, b = "derive-cgu.0.rcgu.o", "derive-cgu.1.rcgu.o"
+            old = capture("old", {a: "1", b: "2", "tmp/rmeta.o": "3"})
+            new = capture("new", {a: "4", b: "2", "other/rmeta.o": "5"})
+            self.assertEqual(graph.changed_object(old, new), Path(a))
+            for i, files in enumerate([{a: "1", b: "2"}, {a: "4", b: "5"}, {a: "4"}, {"x/" + a: "4", b: "2"}]):
+                with self.subTest(files=files), self.assertRaises(ValueError):
+                    graph.changed_object(old, capture(str(i), files))
 
     def test_exact_native_input_changes_are_required(self):
         shared = "libbald_validate_capture-1234.rlib"

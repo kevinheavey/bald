@@ -510,16 +510,29 @@ checked three binaries, the snapshot example, 16 build scripts and both
 derive libraries in one build. Cargo invoked no linker on the unchanged
 build or restart. A CLI-only edit caused one link. The shared capture
 library edit rebuilt four archives and caused exactly two links. Both
-consumers used the same new archive digest. All **25 Cargo links** passed.
+consumers used the same new archive digest.
 
-Separate histories checked **nine incremental publications** from those
-inputs. The CLI-only edit used replacement. For the shared edit,
-`link_snapshot` used replacement and `bald-validate` fell back to a full
-link after the changed archives reached the linker's size threshold.
-Both subsequent null links preserved the current image. The checker
-rejected 52 individual object mutations, six stale images and two stale
-archives. Replacing just the shared archive in either current Cargo link
-produced a missing 21-byte constant. The [pool regression](../crates/bald-validate-merge/tests/pool.rs)
+Changing the diagnostic emitted by a private copy of `serde_derive`
+and then restoring it caused four native links each time. Cargo rebuilt
+the macro, six libraries and all three consumers. The other 18 native
+artifacts stayed cached. The plan and manifest readers reported the
+expected type in each build. Restoring the macro recovered the pre-edit
+digests of every Cargo image and archive. Compiler code generation
+and the macro's semantics remain trusted.
+
+All **33 Cargo links** and **18 incremental publications** passed.
+The CLI-only change used replacement. On both macro transitions
+`bald-bench` patched in place, `link_snapshot` used replacement and
+`bald-validate` fell back to a checked full link. The checker rejected
+70 individual object mutations, 20 stale images, eight stale archives,
+four stale codegen units and two stale compiler metadata objects.
+
+A stale `struct Record` constant began with the complete bytes of a
+shorter, unrelated input. Consuming that prefix left the checker unable
+to identify the rest of the read-only extension. The [replacement
+regression](../crates/bald-validate/tests/hosted_replacement.rs) exercises
+a unique local reference followed by a check of every byte, including
+one the program never reads. The [pool regression](../crates/bald-validate-merge/tests/pool.rs)
 covers a separate issue observed in these builds, where one zero
 constant satisfies several alignments before a second copy is required.
 
