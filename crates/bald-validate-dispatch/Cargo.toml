@@ -11,5 +11,6 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+bald-validate-tls = { path = "../bald-validate-tls" }
 bald-validate-elf = { path = "../bald-validate-elf" }
 object = { version = "0.38.1", default-features = false, features = ["elf"] }

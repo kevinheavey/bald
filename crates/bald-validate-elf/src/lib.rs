@@ -248,12 +248,18 @@ pub fn parse_aarch64(data: &[u8]) -> Result<Elf<'_>, ReadError> {
     read(data, elf::EM_AARCH64, None)
 }
 
+/// Static little-endian RISC-V LP64, integer calling convention.
+pub fn parse_riscv64(data: &[u8]) -> Result<Elf<'_>, ReadError> {
+    read(data, elf::EM_RISCV, None)
+}
+
 fn read(data: &[u8], machine: u16, dynamic: Option<u16>) -> Result<Elf<'_>, ReadError> {
     let header = elf::FileHeader64::<Le>::parse(data).map_err(|e| e.to_string())?;
     let kind = header.e_type(Le);
     if !header.is_little_endian()
         || header.e_machine(Le) != machine
         || machine == elf::EM_AARCH64 && (header.e_flags(Le) != 0 || data[7..9] != [0, 0])
+        || machine == elf::EM_RISCV && (header.e_flags(Le) & !elf::EF_RISCV_RVC != 0 || data[7..9] != [0, 0])
         || !matches!(kind, elf::ET_REL | elf::ET_EXEC | elf::ET_DYN)
         || dynamic.map_or(kind == elf::ET_DYN, |expected| expected != kind)
     {

@@ -19,6 +19,18 @@ fn end(start: u64, len: u64) -> Result<u64, Error> {
     start.checked_add(len).ok_or_else(|| Contradiction(format!("address overflow at {start:#x} + {len:#x}")))
 }
 
+/// An incremental ELF64 image ends the header table with four unused
+/// entries. Keep these in the ELF for checking the complete mapped extent,
+/// but exclude them when checking target-specific header kinds.
+pub fn without_reserved<'a>(image: &'a Elf<'_>, output: &[u8]) -> Result<&'a [Segment], Error> {
+    let count = image.segments.len().checked_sub(4).ok_or("short incremental header table")?;
+    let start = image.phoff as usize + count * 56;
+    if output.get(start..start + 4 * 56) != Some(&[0; 4 * 56]) {
+        return Err("wrong reserved program headers".into());
+    }
+    Ok(&image.segments[..count])
+}
+
 pub fn check(elf: &Elf<'_>, text: Option<u64>, data: Option<u64>, replaced: Option<&[u8]>) -> Result<(), Error> {
     check_static(elf, text, data, replaced, replaced.is_some(), false)
 }

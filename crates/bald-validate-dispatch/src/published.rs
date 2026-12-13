@@ -13,6 +13,7 @@ pub fn check(
     symbols: &[u8],
     published: &[(&[u8], bool)],
     slots: &[Slots],
+    tls: &bald_validate_tls::shared::Plan,
 ) -> Result<BTreeMap<(usize, usize), Slots>, ReadError> {
     let first = slots.len().checked_sub(published.len()).ok_or("missing published rows")?;
     let slots = &slots[first..];
@@ -28,7 +29,7 @@ pub fn check(
     let mut uses = vec![(false, false); slots.len()];
     for (file, object) in objects.iter().enumerate() {
         for r in &object.relas {
-            if !live(file, r.section) {
+            if !live(file, r.section) || tls.target(file, r).is_some() {
                 continue;
             }
             let symbol = object.symbols.get(r.symbol).ok_or("missing shared relocation symbol")?;

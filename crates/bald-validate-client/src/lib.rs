@@ -71,9 +71,22 @@ pub struct Client<'a> {
     local: BTreeMap<u64, u64>,
     scope: binding::Scope,
     indirect: bald_validate_startup::ifunc::hosted::Plan,
+    pub tls: bald_validate_tls::shared::Plan,
 }
 
 impl<'a> Client<'a> {
+    /// Convert independently validated GOT and shared TLS references
+    /// into ordinary signed fields. Only no-byte markers are removed.
+    pub fn fields(&self, file: usize, relas: &mut Vec<bald_validate_elf::Rela>) -> usize {
+        let markers = self.tls.fields(file, relas);
+        for r in relas {
+            if bald_validate_got::is_got(r.kind) && self.got(file, r.symbol).is_some() {
+                r.kind = elf::R_X86_64_PC32;
+            }
+        }
+        markers
+    }
+
     /// Dependency indices in breadth-first glibc lookup order.
     pub fn loaded(&self) -> &[usize] {
         &self.loaded
@@ -288,8 +301,10 @@ pub fn check<'a>(
     let mut names = BTreeSet::new();
     interpreter(image, &view, request.interpreter)?;
     search(&mut view, request, &needed, &mut names)?;
-    exports.tags(image, &mut view, &mut names, request.now)?;
-    let local = dispatch::local_slots(image, &view, reserved)?;
+    let prefix =
+        bald_validate_tls::shared::hosted::Prefix::read(objects, image, &mut view, exports.shared(), request.now)?;
+    exports.tags(image, &mut view, &mut names, request.now, prefix.static_tls)?;
+    let local = dispatch::local_slots(image, &prefix, reserved)?;
 
     let abi = if mode == bald_validate_pie::Mode::Relr {
         versions::relr_requirement(request.libraries, &needed)?
@@ -323,6 +338,7 @@ pub fn check<'a>(
         local,
         pie: image.kind == elf::ET_DYN,
         scope: binding::Scope::default(),
+        tls: Default::default(),
         indirect: bald_validate_startup::ifunc::hosted::check(objects, image, &view, &address, lld, reserved)?,
     };
     for (row, record) in view.symbols.data.as_chunks::<24>().0.iter().enumerate().skip(1) {
@@ -357,6 +373,9 @@ pub fn check<'a>(
             }
             let (provider, source) = symbol.definition.ok_or("unresolved COPY")?;
             copies.register(row, record, request.libraries[provider].library, source)?;
+            if symbol.copy_offset >= u64::from_le_bytes(record[16..].try_into().unwrap()) {
+                return Err(ReadError::Unsupported("PC-relative reference outside COPY object".into()));
+            }
         } else if record[4] != symbol.info
             || record[5..8] != [0; 3]
             || record[16..] != [0; 8]
@@ -379,7 +398,7 @@ pub fn check<'a>(
             plt: None,
             got: None,
         });
-        let mut plt = false;
+        let mut plt = exports.shared() && resolver.is_some() && name == helper;
         let mut got = false;
         for (file, symbol, access) in symbol.references {
             match access {
@@ -394,7 +413,9 @@ pub fn check<'a>(
             }
             client.references.insert((file, symbol), row);
         }
-        uses.push((plt, got));
+        // For a DSO, the TLS plan consumes every IE, GD or descriptor
+        // word. No ordinary GOT slot may remain for that import.
+        uses.push((plt, got && !(exports.shared() && symbol.tls_offset.is_some())));
     }
     if exports.len_rows() != 0 {
         return Err("missing executable export".into());
@@ -414,8 +435,23 @@ pub fn check<'a>(
         request.now,
         resolver,
         reserved,
-        (relatives, trailing, client.indirect.plt_tail),
-        client.local.len(),
+        dispatch::Counts { relatives, trailing, iplt: client.indirect.plt_tail, local_count: client.local.len() },
+        &prefix,
+    )?;
+    let helper = client.imports.iter().position(|i| i.name == helper).and_then(|i| slots.get(i)?.plt);
+    client.tls = prefix.bind(
+        objects,
+        image,
+        &address,
+        (&published, client.imports.len() + 1),
+        |f, s| {
+            let row = *client.references.get(&(f, s))?;
+            let import = client.imports.get(row.checked_sub(1)?)?;
+            import.definition?;
+            import.tls_offset?;
+            Some(row)
+        },
+        helper,
     )?;
     client.preemptible = dispatch::published::check(
         objects,
@@ -424,6 +460,7 @@ pub fn check<'a>(
         view.symbols.data,
         &published,
         &slots,
+        &client.tls,
     )?;
     for (import, slot) in client.imports.iter_mut().zip(slots) {
         if import.address.is_some() && !copies.contains(import.row) && import.address != slot.plt {

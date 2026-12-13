@@ -401,15 +401,15 @@ cargo test --locked --profile ci-test -p bald-validate \
 The [replacement checks](../bald-validate-replacement/src/lib.rs) cover
 a narrow class of unstripped incremental PIEs with CRT startup objects,
 packed text, an unwind index and reserved loads. An identifiable live
-read-only copy proposes which file released its old slots. Function
-symbols propose whole-function moves. The checker requires aligned,
+read-only copy proposes which file released its old slots. Leading
+function symbols propose whole code section moves. The checker requires aligned,
 non-overlapping ownership, checked gap bytes and the original instructions
 and fields at their new locations. Local references and unwind records
 locate moved constants and exception tables. Every use must agree. A
 pointer to the retired copy of the right string is still wrong.
 
-Run the ordinary capture check first. When a changed merged string
-leaves its original bytes in the inactive pool, supply the initial
+Run the ordinary capture check first. When a changed merged string or fixed-width
+constant leaves its original bytes in the inactive pool, supply the initial
 incremental capture and its independently saved manifest pin.
 
 ```sh
@@ -417,13 +417,35 @@ bald-validate --replay-capture "$edit" "$edit_pin" --after "$cold" "$cold_pin"
 ```
 
 This checks the initial link, re-selects its objects and requires the
-same pool extent and contents. A changed byte string must retain its
+same pool extent and contents. A changed mergeable input must retain its
 atom boundaries and have a checked live copy. The initial bytes cannot
 satisfy a current use. The reported counts cover the edited link only.
 See the [small two-edit case](tests/hosted_replacement.rs) and the
 [Cargo driver](../../scripts/validator-corpus.md#exercise-incremental-final-links-from-a-cargo-capture).
 Ambiguous proposals, new writable loads and arbitrary changes in object
 shape are outside this profile.
+
+The [minigzip campaign](../../scripts/verify-validator-minigzip.py) uses
+the [pinned Debian zlib source](https://deb.debian.org/debian/pool/main/z/zlib/zlib_1.3.dfsg+really1.3.1.orig.tar.gz).
+Download it separately. The script checks its SHA-256 before extraction.
+Use Python 3.12+, GCC, Clang and GNU make with an executable local file
+system that supports incremental links. The destination must be new.
+
+```sh
+python3 scripts/verify-validator-minigzip.py \
+  --linker "$BALD_INTERNAL_TEST_GC_LINKER" --snapshot "$BALD_INTERNAL_TEST_SNAPSHOT" \
+  --validator target/ci-test/bald-validate --zlib /path/to/zlib_1.3.dfsg+really1.3.1.orig.tar.gz \
+  --destination /path/to/minigzip-run
+```
+
+With GCC 14 and Clang 18 on x86-64 glibc, each history checks seven
+final links. After a no-op restart, edit the compression level in the CLI
+and the compression strategy inside the archive. Add a `--version` command
+and request immediate binding together to exercise full fallback. Restore
+the archive strategy, then restart again. The script verifies each captured
+link before exercising compression and decompression. It requires a concrete
+contradiction for a damaged initial object and for each previous image
+paired with the edited inputs. It keeps the captures and their pins.
 
 For [hosted IFUNCs](tests/hosted_ifunc.rs), the checker follows local
 resolver identities through the resolver slot and the corresponding

@@ -14,6 +14,7 @@ use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 const VERSION: u32 = 1;
 
@@ -119,17 +120,18 @@ fn driver_digest(path: &Path) -> io::Result<String> {
     stream(path, |_| Ok(()))
 }
 
-// Only for discovering paths before the link. ELF inputs and regular
+// For ordinary path discovery before the link, ELF inputs and regular
 // archives introduce no additional paths. Retain a prefix only if it
 // contains a NUL (so it cannot be a valid response file). Keep all thin
 // archives, scripts and text intact. Always hash every byte.
-fn observe(path: &Path, files: &mut Vec<Observation>) -> io::Result<Vec<u8>> {
+fn observe(path: &Path, files: &mut Vec<Observation>, prefix_only: bool) -> io::Result<Vec<u8>> {
     let mut data = Vec::new();
     let mut binary = false;
     let hash = stream(path, |chunk| {
         if !binary {
             let prefix = &chunk[..128.min(chunk.len())];
-            binary = data.is_empty()
+            binary = prefix_only
+                && data.is_empty()
                 && prefix.contains(&0)
                 && (prefix.starts_with(b"\x7fELF") || prefix.starts_with(b"!<arch>\n"));
             data.extend_from_slice(if binary { prefix } else { chunk });
@@ -145,10 +147,28 @@ fn ordinary(
     argv: &[OsString],
     read: &mut dyn FnMut(&Path) -> io::Result<Vec<u8>>,
 ) -> io::Result<(Invocation, Vec<PathBuf>)> {
+    ordinary_reusing(record, argv, read, None)
+}
+
+fn ordinary_reusing(
+    record: &Record,
+    argv: &[OsString],
+    read: &mut dyn FnMut(&Path) -> io::Result<Vec<u8>>,
+    reuse: Option<&Invocation>,
+) -> io::Result<(Invocation, Vec<PathBuf>)> {
     if record.environment.keys().any(|name| !COMPILER_ENV.contains(&name.as_str())) {
         return Err(invalid("unexpected environment key in compiler record"));
     }
-    let link = inventory_with(&record.cwd, argv, read).map_err(io::Error::other)?;
+    let mut inputs: BTreeMap<_, _> =
+        reuse.into_iter().flat_map(|inv| &inv.inputs).map(|file| (file.path.as_os_str(), &file.bytes)).collect();
+    let link = inventory_with(&record.cwd, argv, |path| {
+        let bytes = read(path)?;
+        Ok(match inputs.remove(path.as_os_str()) {
+            Some(data) if data.as_ref() == bytes => data.clone(),
+            _ => Arc::from(bytes),
+        })
+    })
+    .map_err(io::Error::other)?;
     // An unexpanded script can introduce more files than we observed.
     for input in &link.inputs {
         if !input.bytes.starts_with(b"\x7fELF")
@@ -179,14 +199,20 @@ impl Record {
     /// The caller identifies the actual executable and its argv[0] spelling.
     /// Keep the working tree unchanged from this call through seal().
     pub fn prepare(self, driver: &Path) -> io::Result<Prepared> {
-        self.prepare_with(driver, ordinary)
+        self.prepare_using(driver, ordinary, true)
     }
 
     /// As in prepare, using a driver-specific parser and auxiliary outputs.
+    /// Custom discovery sees complete inputs: plugin sidecar names can
+    /// depend on the exact members demanded from an ordinary archive.
     pub fn prepare_with(self, driver: &Path, discover: Discover) -> io::Result<Prepared> {
+        self.prepare_using(driver, discover, false)
+    }
+
+    fn prepare_using(self, driver: &Path, discover: Discover, prefix_only: bool) -> io::Result<Prepared> {
         let argv = self.arguments(driver)?;
         let mut files = Vec::new();
-        let (link, sidecars) = discover(&self, &argv, &mut |path| observe(path, &mut files))?;
+        let (link, sidecars) = discover(&self, &argv, &mut |path| observe(path, &mut files, prefix_only))?;
         let mut unique = BTreeSet::new();
         for path in &sidecars {
             if path == &link.output
@@ -374,12 +400,27 @@ fn blob(dir: &Path, hash: &str) -> io::Result<Vec<u8>> {
 /// keys only. Consume observations in order to distinguish missing evidence
 /// from an observed absence, and to detect added or skipped lookups.
 pub fn replay(dir: &Path, expected: &str) -> io::Result<Replay> {
-    replay_with(dir, expected, ordinary).map(|(saved, _)| saved)
+    replay_reusing(dir, expected, None)
+}
+
+/// Read and authenticate the complete snapshot, including missing lookups.
+/// Equal input bytes can share storage with an already replayed invocation.
+/// Nothing in the other invocation can replace a missing or damaged blob.
+pub fn replay_reusing(dir: &Path, expected: &str, reuse: Option<&Invocation>) -> io::Result<Replay> {
+    replay_with(dir, expected, |r, argv, read| ordinary_reusing(r, argv, read, reuse)).map(|(saved, _)| saved)
 }
 
 /// Recompute the file list and auxiliary output paths from the pinned
 /// arguments. Never open the paths recorded in the original environment.
-pub fn replay_with(dir: &Path, expected: &str, discover: Discover) -> io::Result<(Replay, Vec<Vec<u8>>)> {
+pub fn replay_with(
+    dir: &Path,
+    expected: &str,
+    discover: impl FnOnce(
+        &Record,
+        &[OsString],
+        &mut dyn FnMut(&Path) -> io::Result<Vec<u8>>,
+    ) -> io::Result<(Invocation, Vec<PathBuf>)>,
+) -> io::Result<(Replay, Vec<Vec<u8>>)> {
     let bytes = verified_file(&dir.join("manifest.json"), expected)?;
     let manifest: Manifest = serde_json::from_slice(&bytes)?;
     if manifest.version != VERSION || !hash_name(&manifest.driver_sha256) {

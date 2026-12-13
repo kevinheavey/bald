@@ -6,6 +6,8 @@ use bald_validate_elf::{Elf, ReadError, Rela, Section, Symbol, dynamic};
 use object::elf;
 use std::collections::{BTreeMap, BTreeSet};
 
+pub mod hosted;
+
 type Key = (usize, u64);
 type Site = (usize, usize, u64);
 
@@ -90,12 +92,38 @@ fn resolver(plt: Section<'_>, header: u64, got: u64) -> bool {
         && b[6..8] == [0xff, 0x25]
         && rip(&b[8..], plt.addr + 8) == Some(header + 16)
         && (b[12..16] == [0x90; 4] || b[12..16] == [0x0f, 0x1f, 0x40, 0])
-        && b[16..22] == [0xf3, 0x0f, 0x1e, 0xfa, 0xff, 0x35]
-        && rip(&b[22..], plt.addr + 22) == Some(header + 8)
-        && b[26..28] == [0xff, 0x25]
-        && rip(&b[28..], plt.addr + 28) == Some(got)
+        && resolver_stub(&b[16..], plt.addr + 16, header, got)
 }
 
+fn resolver_stub(b: &[u8], address: u64, header: u64, got: u64) -> bool {
+    address.checked_add(16).is_some()
+        && header.checked_add(8).is_some()
+        && b.len() == 16
+        && b[..6] == [0xf3, 0x0f, 0x1e, 0xfa, 0xff, 0x35]
+        && rip(&b[6..], address + 6) == Some(header + 8)
+        && b[10..12] == [0xff, 0x25]
+        && rip(&b[12..], address + 12) == Some(got)
+}
+
+#[cfg(kani)]
+#[kani::proof]
+fn descriptor_resolver_reaches_the_link_map_and_exact_resolver_word() {
+    let (address, header, got, push, jump): (u64, u64, u64, i32, i32) = kani::any();
+    let mut stub = [0xf3, 0x0f, 0x1e, 0xfa, 0xff, 0x35, 0, 0, 0, 0, 0xff, 0x25, 0, 0, 0, 0];
+    stub[6..10].copy_from_slice(&push.to_le_bytes());
+    stub[12..].copy_from_slice(&jump.to_le_bytes());
+    let valid = resolver_stub(&stub, address, header, got);
+    let at = i128::from(address);
+    let word = i128::from(header) + 8;
+    assert_eq!(
+        valid,
+        at + 16 <= i128::from(u64::MAX)
+            && word <= i128::from(u64::MAX)
+            && at + 10 + i128::from(push) == word
+            && at + 16 + i128::from(jump) == i128::from(got)
+    );
+    kani::cover!(valid && push < 0 && jump > 0, "backward push and forward resolver");
+}
 /// Called after the load map and dynamic section metadata checks.
 pub fn read(image: &Elf<'_>, view: &mut dynamic::Tables<'_>, helper: Option<u64>) -> Result<Slots, ReadError> {
     let dynamic = view.section(b".dynamic").ok_or("missing .dynamic")?;
@@ -150,6 +178,11 @@ pub fn read(image: &Elf<'_>, view: &mut dynamic::Tables<'_>, helper: Option<u64>
         view.tags.require(elf::DT_RELAENT, 24)?;
         (elf::R_X86_64_TPOFF64, rel, got.addr, 8)
     };
+    singles(reloc, kind, start, stride)
+}
+
+fn singles(reloc: Section<'_>, kind: u32, start: u64, stride: u64) -> Result<Slots, ReadError> {
+    let descriptor = kind == elf::R_X86_64_TLSDESC;
     let mut entries = BTreeMap::new();
     let mut sites = BTreeSet::new();
     for row in reloc.data.as_chunks::<24>().0 {
@@ -197,7 +230,17 @@ impl Slots {
         address: impl Fn(usize, usize) -> Option<u64>,
         export: impl Fn(&[u8]) -> Option<usize>,
     ) -> Result<Plan, ReadError> {
-        let base = base.ok_or("TLS slots without a module")?;
+        self.bind_with_imports(objects, base, address, export, |_, _| None)
+    }
+
+    fn bind_with_imports(
+        self,
+        objects: &[Elf<'_>],
+        base: Option<u64>,
+        address: impl Fn(usize, usize) -> Option<u64>,
+        export: impl Fn(&[u8]) -> Option<usize>,
+        imported: impl Fn(usize, usize) -> Option<usize>,
+    ) -> Result<Plan, ReadError> {
         let mut plan = Plan { writes: self.writes, helper: self.calls_helper(), ..Plan::default() };
         let mut used = BTreeSet::new();
         for (file, obj) in objects.iter().enumerate() {
@@ -223,10 +266,16 @@ impl Slots {
                 if code.flags & 6 != 6 || s.kind != elf::STT_TLS {
                     return Err(Unsupported("expected shared TLS code".into()));
                 }
-                let key = if marker(&s) && self.descriptor {
+                let key = if marker(&s) && self.descriptor && base.is_some() {
                     (0, 0)
+                } else if s.section == 0 {
+                    // A shared consumer can be entirely free of its own
+                    // TLS template. Its symbol row must identify a verified
+                    // import from the selected provider in the frozen scope.
+                    (imported(file, r.symbol).ok_or_else(|| Unsupported("unresolved shared TLS import".into()))?, 0)
                 } else {
-                    let offset = local_offset(obj, s, |idx| address(file, idx), base)?;
+                    let offset =
+                        local_offset(obj, s, |idx| address(file, idx), base.ok_or("TLS slots without a module")?)?;
                     if s.bind != elf::STB_LOCAL && s.vis == elf::STV_DEFAULT {
                         let row = export(s.name).ok_or_else(|| Unsupported("nonlocal shared TLS symbol".into()))?;
                         plan.preemptible.insert(row);
@@ -289,12 +338,18 @@ impl Slots {
                             .ok()
                             .and_then(|at| at.checked_sub(3))
                             .ok_or("invalid TLSDESC site")?;
-                        let input =
-                            code.data.get(before..).and_then(|tail| tail.get(..9)).ok_or("short TLSDESC sequence")?;
-                        if (call.kind, call.symbol, call.section, call.offset, call.addend)
-                            != (elf::R_X86_64_TLSDESC_CALL, r.symbol, r.section, r.offset + 4, 0)
-                            || input[..3] != [0x48, 0x8d, 5]
-                            || input[7..] != [0xff, 0x10]
+                        // The compiler can schedule instructions here. No
+                        // other relocation may intervene. Every byte between
+                        // the LEA field and the call is checked unchanged.
+                        let opcode = usize::try_from(call.offset)
+                            .ok()
+                            .and_then(|at| code.data.get(at..))
+                            .and_then(|s| s.get(..2));
+                        if (call.kind, call.symbol, call.section, call.addend)
+                            != (elf::R_X86_64_TLSDESC_CALL, r.symbol, r.section, 0)
+                            || r.offset.checked_add(4).is_none_or(|end| call.offset < end)
+                            || !code.data.get(before..).is_some_and(|s| s.starts_with(&[0x48, 0x8d, 5]))
+                            || opcode != Some(&[0xff, 0x10][..])
                         {
                             return Err(Unsupported("unexpected shared TLSDESC pair".into()));
                         }
@@ -337,8 +392,12 @@ fn module_slots(
     view.tags.require(elf::DT_RELA, rela.addr)?;
     view.tags.require(elf::DT_RELASZ, rela.size)?;
     view.tags.require(elf::DT_RELAENT, 24)?;
+    pairs(got, rela, plt, None)
+}
+
+fn pairs(got: Section<'_>, rela: Section<'_>, plt: u64, early: Option<&[u8; 24]>) -> Result<Slots, ReadError> {
     let mut records = BTreeMap::new();
-    for row in rela.data.as_chunks::<24>().0 {
+    for row in rela.data.as_chunks::<24>().0.iter().chain(early) {
         let info = long(&row[8..]);
         if long(&row[16..]) != 0 || records.insert(long(row), (info as u32, (info >> 32) as usize)).is_some() {
             return Err("invalid or duplicate TLS module relocation".into());
@@ -357,5 +416,10 @@ fn module_slots(
     if !records.is_empty() {
         return Err("unexplained TLS module relocation".into());
     }
-    Ok(Slots { descriptor: false, helper: Some(plt), writes: rela.data.len() / 24 + 1, entries })
+    Ok(Slots {
+        descriptor: false,
+        helper: Some(plt),
+        writes: rela.data.len() / 24 + 1 + usize::from(early.is_some()),
+        entries,
+    })
 }

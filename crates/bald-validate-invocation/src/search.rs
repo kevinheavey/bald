@@ -1,5 +1,4 @@
 use crate::{Driver, Error, Error::Unsupported, Files, Input, options::Operand};
-use std::io;
 use std::path::{Component, Path, PathBuf};
 
 /// GNU substitutes the prefix literally. LLD only roots '=' search
@@ -78,7 +77,7 @@ pub(crate) fn resolve(
     directories: &[PathBuf],
     operand: Operand<'_>,
     script: Option<&Path>,
-    files: &mut Files<impl FnMut(&Path) -> io::Result<Vec<u8>>>,
+    files: &mut Files<'_>,
 ) -> Result<Input, Error> {
     let Operand { name, library, state, group } = operand;
     let mut missing = Vec::new();

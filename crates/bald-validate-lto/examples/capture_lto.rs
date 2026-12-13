@@ -32,7 +32,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let (frozen, outputs) = replay_with(Path::new(dir), digest, discover)?;
             let report = validate(&frozen, &outputs)?;
             println!(
-                "verified {} LLVM decisions, {} direct imports, {} native contributions, {} fields and {} loader writes. Compiler output trusted.",
+                "verified {} LLVM decisions, {} imported definitions, {} native contributions, {} fields and {} loader writes. Compiler output trusted.",
                 report.resolutions,
                 report.imports.unwrap_or(0),
                 report.native.sections,

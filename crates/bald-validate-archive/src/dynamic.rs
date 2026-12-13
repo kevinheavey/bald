@@ -159,10 +159,10 @@ impl<'a> Scope<'a> {
                 {
                     return Err(Unsupported("nonisolated input after shared library".into()));
                 }
-                // An earlier strong regular function outranks every DSO.
-                // Its public definition must then be checked as an export.
-                // The check above has excluded late archive demands.
-                // Hidden winners stay private.
+                // Even a weak regular function in a selected member
+                // outranks a later DSO. Require the executable export
+                // check for public winners. The earlier constraints
+                // rule out late pulls and archive demands from DSOs.
                 if operand.lazy
                     && let Some(&(name, _)) = obj
                         .definitions

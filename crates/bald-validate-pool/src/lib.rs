@@ -452,6 +452,25 @@ fn run_alignment(copies: &Copies<'_>, occupied: &Occupied<'_>, zeroes: &Location
     alignment
 }
 
+// Within one ordered run a byte-aligned empty string can be followed
+// by an independently aligned copy in the very same gap. The outside
+// neighbours must bracket both input origins in strict order. Across a
+// run boundary the leading bytes instead count as alignment fill.
+fn ordered_empty(copies: &Copies<'_>, occupied: &Occupied<'_>, start: u64, high: u64) -> bool {
+    let empty = Atom { data: &[0], constant: false };
+    let classes = &copies.origins[&empty];
+    let Some((&before, &left)) = occupied.range(..start).next_back() else { return false };
+    let Some(&right) = occupied.get(&(high + 1)) else { return false };
+    let (&alignment, &second) = classes.last_key_value().unwrap();
+    let Some(&first) = classes.get(&1) else { return false };
+    classes.len() == 2
+        && start < high
+        && start.checked_next_multiple_of(alignment) == Some(high)
+        && copies.origin(left, before) < first
+        && first < second
+        && second < copies.origin(right, high + 1)
+}
+
 fn locate<'a>(
     requirements: &Locations<'a>,
     copies: &mut Copies<'a>,
@@ -555,6 +574,7 @@ fn locate<'a>(
     if gaps.len() != zeroes.len() {
         return Err(Error::Unsupported("zeroes hidden in mixed pool padding".into()));
     }
+    let single = gaps.len() == 1;
     while !gaps.is_empty() {
         let n = gaps.len();
         for (start, end, next) in std::mem::take(&mut gaps) {
@@ -564,6 +584,14 @@ fn locate<'a>(
             }
             if options.len() == 1 {
                 let (at, atom) = options.pop_first().unwrap();
+                if single
+                    && atom.data == [0]
+                    && at + 1 == end
+                    && !copies.lower.contains_key(&(atom, 1))
+                    && ordered_empty(copies, &occupied, start, at)
+                {
+                    copies.lower.insert((atom, 1), out.addr + start);
+                }
                 locations.insert(atom, out.addr + at);
                 zeroes.remove(&atom);
             } else {

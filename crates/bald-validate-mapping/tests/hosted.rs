@@ -41,6 +41,13 @@ fn appended_frames_must_fit_the_original_room() {
     }
     let shifted = image(vec![Section { addr: lsda.addr + 4, ..lsda }]);
     assert!(frame_padding(&shifted, &frame).is_err());
+    let note = Section { kind: 7, align: 4, ..section(b".note.ABI-tag", 0x42080, 32) };
+    assert_eq!(frame_padding(&image(vec![note]), &frame).unwrap(), 0x40020);
+    for bad in [Section { kind: 1, ..note }, Section { size: 31, ..note }, Section { offset: note.offset + 4, ..note }]
+    {
+        assert!(frame_padding(&image(vec![bad]), &frame).is_err());
+    }
+    assert_eq!(bald_validate_mapping::hosted::initial_frame_size(&image(vec![note]), &frame).unwrap(), 0x40);
 }
 
 #[test]

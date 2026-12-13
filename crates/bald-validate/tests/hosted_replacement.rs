@@ -5,7 +5,7 @@
 
 use bald_validate::{Error, validate_invocation};
 use bald_validate_capture::{Replay, replay};
-use bald_validate_elf::parse_pie;
+use bald_validate_elf::{Elf, parse_pie};
 use std::env;
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
@@ -50,7 +50,7 @@ fn getter(dir: &Path, first: bool, edited: bool, byte_delta: u8) {
     assemble(dir, obj, &source);
 }
 
-fn link(dir: &Path, edits: u8) -> Replay {
+fn link(dir: &Path, edits: u8, status: i32) -> Replay {
     let bundle = dir.join(format!("snapshot-{edits}"));
     let linked = Command::new("gcc")
         .current_dir(dir)
@@ -68,8 +68,17 @@ fn link(dir: &Path, edits: u8) -> Replay {
     let pin = fs::read_to_string(dir.join("pin")).unwrap();
     let saved = replay(&bundle, pin.trim()).unwrap();
     assert_eq!(saved.image, fs::read(dir.join("app")).unwrap());
-    assert_eq!(Command::new(dir.join("app")).status().unwrap().code(), Some(42 + i32::from(edits)));
+    assert_eq!(Command::new(dir.join("app")).status().unwrap().code(), Some(status));
     saved
+}
+
+// The first instruction in each getter is movzbl disp32(%rip),%eax.
+fn redirect(elf: &Elf<'_>, getter: &[u8], target: u64) -> (std::ops::Range<usize>, [u8; 4]) {
+    let function = elf.symbols.iter().find(|s| s.name == getter).unwrap();
+    let text = elf.sections[function.section];
+    let place = (text.offset + function.value - text.addr + 3) as usize;
+    let disp = i32::try_from(i128::from(target) - i128::from(function.value + 7)).unwrap();
+    (place..place + 4, disp.to_le_bytes())
 }
 
 fn controls(saved: &Replay, previous: &[u8], edits: usize) {
@@ -109,6 +118,28 @@ fn controls(saved: &Replay, previous: &[u8], edits: usize) {
     let segment = elf.segments.iter().position(|p| p.kind == 1 && p.vaddr == moved.addr).unwrap();
     change(elf.phoff + segment as u64 * 56 + 4, "executable constants");
     change(elf.phoff + segment as u64 * 56 + 32, "wrong file extent");
+
+    if edits == 2 {
+        // Both getters are live. Swapping either their distinct targets
+        // or their payloads preserves the program's summed exit code, but
+        // changes the identity of both references. Swapping both together
+        // gives a second valid placement, with no change to the inputs.
+        let mut wrong = raw.clone();
+        let at = moved.offset as usize;
+        wrong.swap(at, at + 2);
+        reject(&wrong, "swapped extension bytes");
+        let mut alternate = raw.clone();
+        for (name, target) in [(b"getx", moved.addr + 2), (b"gety", moved.addr)] {
+            let (field, bytes) = redirect(&elf, name, target);
+            alternate[field].copy_from_slice(&bytes);
+        }
+        reject(&alternate, "swapped extension references");
+        alternate.swap(at, at + 2);
+        assert_eq!(
+            validate_invocation(&saved.invocation, &alternate).unwrap(),
+            validate_invocation(&saved.invocation, raw).unwrap()
+        );
+    }
 
     for (i, getter) in [b"getx", b"gety"].into_iter().take(edits).enumerate() {
         let delta = 2 * i as u64;
@@ -179,7 +210,7 @@ fn hosted_replacement_keeps_the_edited_objects_and_unwind_records_consistent() {
         if edits != 0 {
             getter(dir, edits == 1, true, 0);
         }
-        let saved = link(dir, edits);
+        let saved = link(dir, edits, 42 + i32::from(edits));
         let checked = validate_invocation(&saved.invocation, &saved.image).unwrap();
         assert!(checked.frames > 0 && checked.fields > 0 && checked.dynamic_fields > 0);
         if edits != 0 {
@@ -194,7 +225,7 @@ fn hosted_replacement_keeps_the_edited_objects_and_unwind_records_consistent() {
 fn changing_only_a_local_merged_string_needs_the_verified_initial_pool() {
     let temp = setup();
     let dir = temp.path();
-    let initial = link(dir, 0);
+    let initial = link(dir, 0, 42);
     let baseline = validate_invocation(&initial.invocation, &initial.image).unwrap();
 
     // Keep the local .Lvalue label, instructions, and references identical.
@@ -208,7 +239,7 @@ fn changing_only_a_local_merged_string_needs_the_verified_initial_pool() {
     getter(dir, true, false, 1);
     assert_eq!(fs::read(dir.join("x.o")).unwrap(), before);
 
-    let mut edit = link(dir, 1);
+    let mut edit = link(dir, 1, 43);
     let elf = parse_pie(&edit.image).unwrap();
     let section = |name: &[u8]| elf.sections.iter().find(|s| s.name == name).unwrap();
     let old = section(b".rodata");
@@ -217,17 +248,126 @@ fn changing_only_a_local_merged_string_needs_the_verified_initial_pool() {
     assert_eq!(new.data, [21, 0]);
     // The superseded string has no justification in the new inputs.
     assert!(validate_invocation(&edit.invocation, &edit.image).is_err());
-    let function = elf.symbols.iter().find(|s| s.name == b"getx").unwrap();
-    let text = elf.sections[function.section];
-    let place = (text.offset + function.value - text.addr + 3) as usize;
-    let stale = i32::try_from(i128::from(old.addr) - i128::from(function.value + 7)).unwrap();
-    let changed = [old.offset as usize, new.offset as usize];
+    let (x, stale) = redirect(&elf, b"getx", old.addr);
+    let (y, divert) = redirect(&elf, b"gety", new.addr);
+    let copy = new.offset as usize;
+    let changed = [(old.offset as usize, "retained pool differs"), (new.offset as usize, "wrong copied merge bytes")];
     assert_eq!(bald_validate::validate_after(&initial, &edit).unwrap(), baseline);
-    for at in changed {
+    for (at, reason) in changed {
         edit.image[at] ^= 1;
-        assert!(bald_validate::validate_after(&initial, &edit).is_err());
+        let result = bald_validate::validate_after(&initial, &edit);
+        assert!(matches!(&result, Err(Error::Contradiction(s)) if s.contains(reason)), "{result:?}");
         edit.image[at] ^= 1;
     }
-    edit.image[place..place + 4].copy_from_slice(&stale.to_le_bytes());
-    assert!(bald_validate::validate_after(&initial, &edit).is_err());
+    edit.image[x].copy_from_slice(&stale);
+    let result = bald_validate::validate_after(&initial, &edit);
+    assert!(matches!(result,Err(Error::Contradiction(s)) if s.contains("wrong read-only extension anchor")));
+
+    // Repurpose the entire extension as a plausible copy of y, with
+    // both getter fields landing on matching *old* atoms. The changed x
+    // no longer has a checked copy. Its stale pool byte cannot justify it.
+    edit.image[copy] = 10;
+    edit.image[y].copy_from_slice(&divert);
+    let result = bald_validate::validate_after(&initial, &edit);
+    assert!(matches!(&result, Err(Error::Contradiction(s)) if s.contains("retired atom lacks")), "{result:?}");
+}
+
+#[test]
+#[ignore = "requires GCC, glibc, Bald and the link_snapshot example"]
+fn only_one_of_two_duplicate_strings_has_a_reference_to_the_copy() {
+    let temp = setup();
+    let dir = temp.path();
+    // Make both input strings identical. Only getx changes between links.
+    getter(dir, false, false, 10);
+    let initial = link(dir, 0, 52);
+    let baseline = validate_invocation(&initial.invocation, &initial.image).unwrap();
+    getter(dir, true, true, 0);
+    let mut edit = link(dir, 1, 53);
+    assert_eq!(validate_invocation(&edit.invocation, &edit.image).unwrap(), baseline);
+    let elf = parse_pie(&edit.image).unwrap();
+    let section = |name: &[u8]| elf.sections.iter().find(|s| s.name == name).unwrap();
+    let old = section(b".rodata");
+    let new = section(b".bald.rodata");
+    assert_eq!(old.data, [20, 0]);
+    assert_eq!(new.data, old.data);
+    let (place, original) = redirect(&elf, b"gety", old.addr);
+    let (_, changed) = redirect(&elf, b"gety", new.addr);
+    assert_eq!(edit.image[place.clone()], original);
+    // Both definitions would now claim the same extension. The loaded
+    // byte remains unchanged, so checking just the runtime value misses it.
+    edit.image[place].copy_from_slice(&changed);
+    let result = validate_invocation(&edit.invocation, &edit.image);
+    assert!(matches!(&result, Err(Error::Unsupported(s)) if s.contains("no unique read-only extension")), "{result:?}");
+}
+
+#[test]
+#[ignore = "requires GCC, glibc, Bald and the link_snapshot example"]
+fn copied_switch_preserves_unclaimed_retired_words() {
+    let temp = setup();
+    let dir = temp.path();
+    let switch = |add| {
+        let source = format!(
+            r#"
+        .section .text.getx,"ax",@progbits
+        .globl getx
+        .type getx,@function
+    getx:
+        .cfi_startproc
+        leaq .Lswitch(%rip),%rdx
+        movslq 4(%rdx),%rax
+        addq %rdx,%rax
+        jmp *%rax
+    .Lother:
+        xorl %eax,%eax
+        ret
+    .Ltake:
+        movzbl .Lstr{add}(%rip),%eax
+        addl ${add},%eax
+        movl %eax,%edi
+        jmp gety
+        .cfi_endproc
+        .size getx,.-getx
+        .section .rodata.str1.1,"aMS",@progbits,1
+    .Lstr{add}:
+        .byte 20,0
+        .section .rodata,"a",@progbits
+        .p2align 2
+    .Lswitch:
+        .long .Lother-.Lswitch
+        .long .Ltake-.Lswitch
+        .long .Lother-.Lswitch
+    "#
+        );
+        assemble(dir, "x.o", &source);
+    };
+    switch(6);
+    let initial = link(dir, 0, 42);
+    let baseline = validate_invocation(&initial.invocation, &initial.image).unwrap();
+    switch(7);
+    let mut edit = link(dir, 1, 43);
+    let elf = parse_pie(&edit.image).unwrap();
+    let section = |name: &[u8]| elf.sections.iter().find(|s| s.name == name).unwrap();
+    let old = section(b".rodata");
+    let new = section(b".bald.rodata");
+    let cold = parse_pie(&initial.image).unwrap();
+    let original = cold.sections.iter().find(|s| s.name == b".rodata").unwrap();
+    assert_eq!(new.size, 12);
+    // The string overwrites half of the first word. The other ten
+    // bytes retain the cold displacements, distinct from the live ones.
+    assert_eq!(&old.data[..2], &[20, 0]);
+    assert_eq!(&old.data[2..12], &original.data[2..12]);
+    assert_ne!(&old.data[2..12], &new.data[2..]);
+    assert_eq!(validate_invocation(&edit.invocation, &edit.image).unwrap(), baseline);
+    let controls = [
+        (old.offset + 2..old.offset + 12, "unexplained retired read-only bytes"),
+        (new.offset..new.offset + 12, "relocation type 2"),
+    ];
+    for (range, reason) in controls {
+        for at in range {
+            edit.image[at as usize] ^= 1;
+            let result = validate_invocation(&edit.invocation, &edit.image);
+            assert!(matches!(&result, Err(Error::Contradiction(s)) if s.contains(reason)), "{at:#x}: {result:?}");
+            edit.image[at as usize] ^= 1;
+        }
+    }
 }

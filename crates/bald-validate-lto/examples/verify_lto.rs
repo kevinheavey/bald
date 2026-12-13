@@ -55,7 +55,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let generated = generated.iter().map(Vec::as_slice).collect::<Vec<_>>();
     let result = validate_with(request, mode, &entry, &modules, &resolution, &generated, &image)?;
     if let Some(count) = result.imports {
-        println!("verified {count} direct ThinLTO import identities");
+        println!("verified {count} ThinLTO import identities");
     }
     println!(
         "verified {} plugin decisions and {} native contributions, {} fields, {} bytes. Compiler output trusted.",

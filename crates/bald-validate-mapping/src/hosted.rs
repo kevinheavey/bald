@@ -89,18 +89,26 @@ pub fn spare(elf: &Elf<'_>, p: &Segment, s: &Section<'_>, image: &[u8]) -> Resul
     Ok(())
 }
 
-/// A re-placement may append unwind records while keeping the following
-/// exception table fixed. Infer the initial frame size from that boundary
-/// and the cold profile's doubled size plus 256 KiB. The caller still
-/// checks every unused byte is zero and validates both file positions.
-pub fn frame_padding(elf: &Elf<'_>, s: &Section<'_>) -> Result<u64, Error> {
-    let next = required(elf, b".gcc_except_table")?;
+/// Derive the cold frame extent and remaining space together. Re-placement
+/// may append records while keeping the following exception table or CRT
+/// ABI note fixed. The original slot has twice the cold size plus 256 KiB.
+fn frame_extent(elf: &Elf<'_>, s: &Section<'_>) -> Result<(u64, u64), Error> {
+    let (next, kind) = match unique(elf, b".gcc_except_table")? {
+        Some(table) => (table, 1),
+        None => {
+            let note = required(elf, b".note.ABI-tag")?;
+            if note.size != 32 {
+                return Err("invalid ABI note after hosted unwind table".into());
+            }
+            (note, 7)
+        }
+    };
     let capacity = next.offset.checked_sub(s.offset).ok_or("reversed hosted unwind tables")?;
     let doubled = capacity.checked_sub(0x4_0000).ok_or("missing hosted unwind reserve")?;
     if doubled == 0
         || !doubled.is_multiple_of(8)
         || next.addr != end(s.addr, capacity)?
-        || (next.kind, next.flags, next.align) != (1, 2, 4)
+        || (next.kind, next.flags, next.align) != (kind, 2, 4)
         || (s.kind, s.flags, s.align) != (1, 2, 8)
         || !s.size.is_multiple_of(4)
         || s.size < doubled / 2
@@ -108,5 +116,15 @@ pub fn frame_padding(elf: &Elf<'_>, s: &Section<'_>) -> Result<u64, Error> {
     {
         return Err("invalid hosted unwind capacity".into());
     }
-    Ok(capacity - s.size)
+    Ok((doubled / 2, capacity - s.size))
+}
+
+/// Size before the original terminator was overwritten by new records.
+pub fn initial_frame_size(elf: &Elf<'_>, frame: &Section<'_>) -> Result<u64, Error> {
+    frame_extent(elf, frame).map(|(initial, _)| initial)
+}
+
+/// Remaining space after appended records. The caller checks all padding bytes.
+pub fn frame_padding(elf: &Elf<'_>, frame: &Section<'_>) -> Result<u64, Error> {
+    frame_extent(elf, frame).map(|(_, padding)| padding)
 }

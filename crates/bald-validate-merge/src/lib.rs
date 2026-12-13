@@ -375,7 +375,7 @@ pub fn check(
 }
 
 /// Recover original pooled addresses before rebinding whole-section copies.
-/// Retired bytes may only come from the same NUL-delimited input section
+/// Retired bytes may only come from the same-shaped mergeable input section
 /// in a verified initial link. The caller must redirect every such section
 /// to an independently checked live copy before using this pool.
 pub fn check_pool(
@@ -399,7 +399,8 @@ pub fn check_pool(
             } else if s.name == SEPARATE {
                 separate.add(id, s, !dead.contains(&id), gc)?;
             } else {
-                constants.add(id, s, !dead.contains(&id), gc)?;
+                let data = retired.get(&id).copied().unwrap_or(s.data);
+                constants.add(id, &Section { data, ..*s }, !dead.contains(&id), gc)?;
                 strings.mixed |= s.size > 0 && !dead.contains(&id) && s.align != s.entsize;
             }
         }

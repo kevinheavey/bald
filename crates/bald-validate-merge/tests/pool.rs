@@ -829,3 +829,53 @@ fn copied_constants_reject_bad_bases_and_do_not_revive_dead_fields() {
     let mut p = check(&objects, &out, &[(0, 2), (0, 3)].into(), 0, true).unwrap();
     assert!(p.redirect(&objects, &[((0, 1), (4, BASE + 32))].into()).is_err());
 }
+
+#[test]
+fn one_ordered_gap_can_hold_both_empty_string_alignments() {
+    // The short copy follows an ordinary string. The second, aligned
+    // copy is adjacent to the following string. Neither the interior
+    // padding nor the last zero is the first copy's address.
+    let mut objects = [input(b"start\0"), input(b"\0"), input(b"\0"), input(b"end\0")];
+    objects[2].sections[1].align = 8;
+    for o in &mut objects[1..3] {
+        o.relas.push(reference(0));
+    }
+    let bytes = b"start\0\0\0\0end\0";
+    let p = mixed(&objects, bytes).unwrap();
+    assert_eq!(p.resolve(1, &reference(0)), Some(BASE + 6));
+    assert_eq!(p.resolve(2, &reference(0)), Some(BASE + 8));
+    let mut bad = *bytes;
+    bad[7] = 9;
+    assert!(matches!(mixed(&objects, &bad), Err(Error::Contradiction(_))));
+
+    // The same bytes across a reversed run boundary have just the
+    // strongest copy. Both references then need that address.
+    objects.swap(0, 3);
+    let p = mixed(&objects, bytes).unwrap();
+    for file in 1..3 {
+        assert_eq!(p.resolve(file, &reference(0)), Some(BASE + 8));
+    }
+}
+
+#[test]
+fn retired_fixed_width_constants_never_satisfy_current_references() {
+    let mut objects = [fixed(b"12345678", 8), fixed(b"ABCDEFGH", 8)];
+    for obj in &mut objects {
+        obj.sections[1].name = b".rodata.cst8";
+        obj.relas.push(reference(0));
+    }
+    let retired = [((0, 1), b"ABCDEFGH".as_slice())].into();
+    let run = |data: &[u8]| {
+        let mut out = output(data);
+        out.sections[1] = Section { flags: 2, align: 8, entsize: 0, ..out.sections[1] };
+        bald_validate_merge::check_pool(&objects, &out, &BTreeSet::new(), 0, false, &retired)
+    };
+    let mut p = run(b"ABCDEFGH").unwrap();
+    // Two objects originally shared one atom. Only one moved and changed.
+    p.redirect(&objects, &[((0, 1), (3, BASE + 128))].into()).unwrap();
+    assert_eq!(p.resolve(0, &reference(0)), Some(BASE + 128));
+    assert_eq!(p.resolve(1, &reference(0)), Some(BASE));
+    for wrong in [b"ABCDEFG!".as_slice(), b"ABCDEFGH12345678"] {
+        assert!(matches!(run(wrong), Err(Error::Contradiction(_))));
+    }
+}

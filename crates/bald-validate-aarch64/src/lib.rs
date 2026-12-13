@@ -89,16 +89,7 @@ fn loads(image: &Elf<'_>, output: &[u8], reserved: bool) -> Result<(), Error> {
     // The architectural ADRP page size is always 4 KiB.
     let mut stack = false;
     let mut end = 0;
-    let mut headers = image.segments.as_slice();
-    if reserved {
-        // The incremental image reserves four all-zero program headers.
-        let active = headers.len().checked_sub(4).ok_or("short incremental header table")?;
-        let start = image.phoff as usize + active * 56;
-        if output.get(start..start + 4 * 56) != Some(&[0; 4 * 56]) {
-            return Err("wrong reserved program headers".into());
-        }
-        headers = &headers[..active];
-    }
+    let headers = if reserved { bald_validate_mapping::without_reserved(image, output)? } else { &image.segments };
     for p in headers {
         match p.kind {
             elf::PT_PHDR | elf::PT_NOTE | elf::PT_GNU_PROPERTY => {}

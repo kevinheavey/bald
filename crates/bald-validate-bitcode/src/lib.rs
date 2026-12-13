@@ -1,7 +1,16 @@
 //! LLVM bitstream envelope and module symbol declarations. Use the published
 //! LLVMBitCodes.h block IDs and IRSymtab.h v3 storage format. The compiler
 //! is trusted for function bodies, optimizations and generated machine code.
-use crate::Mode;
+#![forbid(unsafe_code)]
+
+pub mod archive;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stage {
+    Full,
+    Thin,
+    PostImport,
+}
 
 type Result<T> = std::result::Result<T, &'static str>;
 
@@ -92,7 +101,7 @@ impl<'a> Bits<'a> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Binding {
+pub enum Binding {
     Undefined,
     /// Available externally in ThinLTO's post-import module. Never
     /// eligible to supply a definition in the native link.
@@ -101,7 +110,7 @@ pub(super) enum Binding {
     Weak,
 }
 
-pub(super) struct Module<'a> {
+pub struct Module<'a> {
     pub producer: &'a [u8],
     pub source: &'a [u8],
     pub triple: &'a [u8],
@@ -116,7 +125,7 @@ struct Function {
 // The narrow module grammar admits direct functions and the usual
 // SOURCE_FILENAME and VSTOFFSET abbreviations. Skip nested compiler data
 // by declared length. Never search for summary IDs in opaque data.
-fn functions(mut b: Bits<'_>, mode: Option<Mode>, source: &[u8], triple: &[u8]) -> Result<Vec<Function>> {
+fn functions(mut b: Bits<'_>, stage: Stage, source: &[u8], triple: &[u8]) -> Result<Vec<Function>> {
     let mut have_source = false;
     let mut have_triple = false;
     let mut version = false;
@@ -133,7 +142,7 @@ fn functions(mut b: Bits<'_>, mode: Option<Mode>, source: &[u8], triple: &[u8]) 
             1 => {
                 let (id, _, _) = b.subblock()?;
                 if matches!(id, 20 | 24) {
-                    if summary || mode.is_none() || (id == 20) != (mode == Some(Mode::Thin)) {
+                    if summary || stage == Stage::PostImport || (id == 20) != (stage == Stage::Thin) {
                         return Err("wrong or duplicate LTO summary");
                     }
                     summary = true;
@@ -199,7 +208,7 @@ fn functions(mut b: Bits<'_>, mode: Option<Mode>, source: &[u8], triple: &[u8]) 
                             (0, 0) => Binding::Strong,
                             (0, 16) => Binding::Weak,
                             (1, 0) => Binding::Undefined,
-                            (0, 12) if mode.is_none() => Binding::Imported,
+                            (0, 12) if stage == Stage::PostImport => Binding::Imported,
                             _ => return Err("function linkage"),
                         };
                         funcs.push(Function { name: (prefix[0], prefix[1]), binding });
@@ -234,7 +243,7 @@ fn functions(mut b: Bits<'_>, mode: Option<Mode>, source: &[u8], triple: &[u8]) 
     if !version || !have_triple || !have_source {
         return Err("missing module identity");
     }
-    if mode.is_some() && (!summary || funcs.is_empty()) {
+    if stage != Stage::PostImport && (!summary || funcs.is_empty()) {
         return Err("missing summary or functions");
     }
     Ok(funcs)
@@ -247,7 +256,7 @@ fn word(bytes: &[u8], at: usize) -> Result<usize> {
 
 /// The saved post-import bitcode carries no summary. Accept it only
 /// at that explicit stage, never as an ordinary plugin input.
-pub(super) fn read(bytes: &[u8], mode: Option<Mode>) -> Result<Module<'_>> {
+pub fn read(bytes: &[u8], stage: Stage) -> Result<Module<'_>> {
     let data = bytes.strip_prefix(b"BC\xc0\xde").ok_or("expected raw LLVM bitcode")?;
     let mut b = Bits { data, at: 0 };
     b.top(13, 5)?; // Identification.
@@ -266,7 +275,7 @@ pub(super) fn read(bytes: &[u8], mode: Option<Mode>) -> Result<Module<'_>> {
     if source.is_empty() || source.contains(&0) {
         return Err("missing source filename");
     }
-    let funcs = functions(module, mode, source, triple)?;
+    let funcs = functions(module, stage, source, triple)?;
     let count = funcs.len();
     // Exactly one module. No COMDATs, uncommon records, linker
     // directives or dependent libraries. The table must be contiguous.

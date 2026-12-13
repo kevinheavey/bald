@@ -56,3 +56,58 @@ int main(void){puts("ok");}
         assert!(matches!(validate_invocation(&cmd, &saved.image), Err(Error::Contradiction(_))));
     }
 }
+
+#[test]
+#[ignore = "requires Clang, GNU ar, glibc, Bald and the link_snapshot example"]
+fn pulled_weak_function_precedes_a_strong_shared_definition() {
+    // The executable asks for from_archive, which only the static member
+    // provides. Its weak function is now regular input. The later libc
+    // definition cannot cause the checker to bind that function as an import.
+    for driver in ["bfd", "lld"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        std::fs::write(
+            dir.join("member.c"),
+            "__attribute__((weak,noinline)) int sched_yield(void){return 37;}\nint from_archive(void){return sched_yield();}\n",
+        )
+        .unwrap();
+        let run = |program: &str, args: &[&str]| {
+            assert!(std::process::Command::new(program).args(args).current_dir(dir).status().unwrap().success());
+        };
+        run("clang", &["-fPIC", "-O2", "-c", "member.c"]);
+        run("ar", &["crs", "libmember.a", "member.o"]);
+        let saved = hosted::capture(
+            dir,
+            "clang",
+            driver,
+            "extern int from_archive(void); int main(void){return from_archive();}",
+            &["-pie", "-Wl,--build-id=0x1234abcd", "libmember.a"],
+        );
+        let exe = std::process::Command::new(dir.join("app")).status().unwrap();
+        assert_eq!(exe.code(), Some(37));
+        validate_invocation(&saved.invocation, &saved.image).unwrap();
+        let elf = bald_validate_elf::parse_pie(&saved.image).unwrap();
+        let section = |name: &[u8]| elf.sections.iter().find(|s| s.name == name).unwrap();
+        let dynsym = section(b".dynsym");
+        let strings = section(b".dynstr").data;
+        let (index, row) = dynsym
+            .data
+            .as_chunks::<24>()
+            .0
+            .iter()
+            .enumerate()
+            .find(|(_, r)| {
+                let at = u32::from_le_bytes(r[..4].try_into().unwrap()) as usize;
+                strings[at..].starts_with(b"sched_yield\0")
+            })
+            .unwrap();
+        assert_eq!(row[4], 0x22);
+        assert_ne!(&row[6..8], &[0, 0]);
+        for offset in [4, 8] {
+            let mut bad = saved.image.clone();
+            bad[dynsym.offset as usize + index * 24 + offset] ^= if offset == 4 { 0x30 } else { 1 };
+            assert!(matches!(validate_invocation(&saved.invocation, &bad),
+                Err(Error::Contradiction(s)) if s.contains("wrong executable export")));
+        }
+    }
+}
