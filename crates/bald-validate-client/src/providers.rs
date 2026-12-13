@@ -20,11 +20,18 @@ pub(super) enum Access {
 #[derive(Debug, Default)]
 pub(super) struct Expected {
     pub info: u8,
+    pub owner: Option<(usize, usize)>,
     pub copy_offset: u64,
     pub local_version: bool,
     pub definition: Option<(usize, usize)>,
     pub tls_offset: Option<u64>,
     pub references: BTreeSet<(usize, usize, Access)>,
+}
+
+impl Expected {
+    pub fn direct(&self) -> bool {
+        self.owner.is_some() || self.references.iter().any(|&(_, _, a)| matches!(a, Access::Copy | Access::Direct))
+    }
 }
 
 pub(super) type Imports<'a> = BTreeMap<(&'a [u8], Option<Version<'a>>), Expected>;
@@ -123,7 +130,7 @@ fn demands<'a>(
             } else if r.kind == elf::R_X86_64_PLT32 {
                 Access::Plt
             } else if r.kind == elf::R_X86_64_PC32
-                && (r.addend >= -4 || r.addend == -8) // A movl immediate can follow the disp32.
+                && (r.addend >= -4 || matches!(r.addend, -5 | -6 | -8)) // An immediate can follow disp32.
                 && section.flags & 4 != 0
                 && s.bind == elf::STB_GLOBAL
                 && s.kind != elf::STT_FUNC
@@ -313,6 +320,7 @@ pub(super) fn resolve<'a>(
         let symbol = expected.entry((d.name, version)).or_insert_with(|| Expected {
             info: (bind << 4) | kind,
             copy_offset: 0,
+            owner: None,
             local_version,
             definition,
             tls_offset: d.provided.and_then(|(_, e)| (e.symbol.kind == elf::STT_TLS).then_some(e.symbol.value)),

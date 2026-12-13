@@ -91,7 +91,7 @@ impl<'a> Fixed<'a> {
     /// One exact aligned occurrence per distinct constant. Do not select
     /// between multiple candidates using the instruction's displacement.
     /// The caller checks all gaps against strings and alignment padding.
-    pub fn ranges(&mut self, out: &Section<'_>, plain: u64) -> Result<BTreeMap<u64, u64>, Error> {
+    pub fn ranges(&mut self, out: &Section<'_>, plain: u64) -> Result<Option<BTreeMap<u64, u64>>, Error> {
         let mut ranges = BTreeMap::new();
         let mut ambiguous = false;
         for &width in &self.widths {
@@ -117,11 +117,12 @@ impl<'a> Fixed<'a> {
         let mut end = plain;
         for (&at, &width) in &ranges {
             if ambiguous || at < end {
-                return Err(Error::Unsupported("ambiguous or overlapping constant locations".into()));
+                self.locations.clear();
+                return Ok(None);
             }
             end = at + width;
         }
-        Ok(ranges)
+        Ok(Some(ranges))
     }
 
     pub fn check_separate(&mut self, image: &bald_validate_elf::Elf<'_>, gc: bool) -> Result<Option<usize>, Error> {
@@ -140,7 +141,7 @@ impl<'a> Fixed<'a> {
                     && out.addr.checked_add(out.size).is_some()
                     && self.unique.len().checked_mul(32) == Some(out.data.len()) =>
             {
-                self.ranges(out, 0)?;
+                self.ranges(out, 0)?.ok_or_else(|| Error::Unsupported("ambiguous separate constants".into()))?;
                 Ok(Some(i))
             }
             _ => Err(Error::Contradiction("wrong separate rodata.cst32 pool".into())),

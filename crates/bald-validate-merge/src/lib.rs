@@ -185,6 +185,7 @@ impl<'a> Strings<'a> {
         plain: u64,
         constants: &mut fixed::Fixed<'a>,
         gc: bool,
+        collect: impl FnOnce(&fixed::Fixed<'a>, &mut bald_validate_pool::Copies<'a>) -> Result<(), Error>,
     ) -> Result<BTreeMap<&'a [u8], u64>, Error> {
         let align = self.alignment.unwrap_or(1);
         let format = match (flags(out, gc), out.entsize) {
@@ -205,14 +206,23 @@ impl<'a> Strings<'a> {
         {
             return Err(Error::Contradiction("wrong .rodata string pool metadata or extent".into()));
         }
-        if self.mixed {
+        // Even naturally aligned constants can occur inside longer strings
+        // or alignment fill. Require a disjoint witness for every atom in
+        // that case, before resolving a single outbound displacement.
+        let ranges = if self.mixed { None } else { constants.ranges(out, plain)? };
+        let Some(mut ranges) = ranges else {
+            if !self.mixed && self.atoms.is_empty() {
+                return Err(Error::Unsupported("ambiguous or overlapping constant locations".into()));
+            }
             if is_merge(out) {
                 return Err(Error::Unsupported("mixed strings with output entity size".into()));
             }
+            self.mixed = true;
+            self.copies.drop_padding(&self.aligned_empty);
+            collect(constants, &mut self.copies)?;
             self.copies.check(out, plain)?;
             return Ok(BTreeMap::new());
-        }
-        let mut ranges = constants.ranges(out, plain)?;
+        };
         let mut possible_empty = false;
         let mut whole = BTreeMap::new();
         let mut cursor = plain;
@@ -293,6 +303,42 @@ impl<'a> Strings<'a> {
     }
 }
 
+// Clang may embed a PC-relative string table in ordinary .rodata. A
+// RIP-relative LEA from live code must name its base and the first row
+// must target a mergeable string. Neither witness reads the output.
+fn embedded_tables(obj: &Elf<'_>, file: usize, dead: &BTreeSet<SectionId>) -> BTreeSet<(usize, u64)> {
+    let mut bases = BTreeSet::new();
+    for r in &obj.relas {
+        if r.kind != 2 {
+            continue;
+        }
+        let s = obj.symbols[r.symbol];
+        let source = &obj.sections[r.section];
+        if s.kind == 3
+            && s.value == 0
+            && source.flags & 4 != 0
+            && obj.sections.get(s.section).is_some_and(|s| s.name == b".rodata" && s.flags == 2)
+            && !dead.contains(&(file, r.section))
+            && matches!(source.data.get(..r.offset as usize), Some([..,0x48..=0x4f,0x8d,modrm]) if modrm & 0xc7 == 5)
+            && let Some(base) = 4u64.checked_add_signed(r.addend)
+        {
+            bases.insert((s.section, base));
+        }
+    }
+    if bases.is_empty() {
+        return bases;
+    }
+    obj.relas
+        .iter()
+        .filter(|r| {
+            r.kind == 2
+                && bases.contains(&(r.section, r.offset))
+                && obj.sections.get(obj.symbols[r.symbol].section).is_some_and(|s| is_merge(s) && s.flags & 32 != 0)
+        })
+        .map(|r| (r.section, r.offset))
+        .collect()
+}
+
 // A section symbol's addend selects a byte *before* pooling. A local
 // label already selects the byte, and its addend applies *after* pooling.
 fn target(
@@ -301,6 +347,7 @@ fn target(
     symbol: bald_validate_elf::Symbol<'_>,
     r: &Rela,
     source: &Section<'_>,
+    tables: &BTreeSet<(usize, u64)>,
 ) -> Result<u64, Error> {
     let code = source.flags & 4 != 0;
     let section = symbol.kind == 3;
@@ -347,9 +394,12 @@ fn target(
         (2, false)
             if source.flags == 2
                 && source.kind == 1
-                && source.name.starts_with(b".rodata..Lswitch.table.")
                 && r.offset.is_multiple_of(4)
-                && u64::try_from(r.addend) == Ok(r.offset) =>
+                && let Ok(row) = u64::try_from(r.addend)
+                && row.is_multiple_of(4)
+                && let Some(base) = r.offset.checked_sub(row)
+                && (base == 0 && source.name.starts_with(b".rodata..Lswitch.table.")
+                    || tables.contains(&(r.section, base))) =>
         {
             0
         }
@@ -438,13 +488,9 @@ pub fn check_pool(
         if outputs.next().is_some() {
             return Err(Error::Contradiction("duplicate .rodata output".into()));
         }
-        if strings.mixed {
-            // Only independent empty strings demand a slot. The remaining
-            // zeroes are padding between aligned input strings.
-            strings.copies.drop_padding(&strings.aligned_empty);
-            constants.collect_constants(&mut strings.copies, objects, image, index)?;
-        }
-        placements = strings.placements(out, plain_rodata_size, &mut constants, gc)?;
+        placements = strings.placements(out, plain_rodata_size, &mut constants, gc, |constants, copies| {
+            constants.collect_constants(copies, objects, image, index)
+        })?;
         pool.output_size = out.size;
         primary = Some(index);
     }
@@ -494,6 +540,7 @@ pub fn check_pool(
                 address(file, s.section, atom).ok_or_else(|| Error::Unsupported("object in pooled padding".into()))?;
             pool.symbols.insert((file, s.section, s.value), (output, address));
         }
+        let tables = embedded_tables(obj, file, dead);
         for r in &obj.relas {
             let s = obj.symbols[r.symbol];
             if dead.contains(&(file, r.section)) || !obj.sections.get(s.section).is_some_and(is_merge) {
@@ -501,7 +548,7 @@ pub fn check_pool(
             }
             let (_, atoms, _) = locate(file, s.section)
                 .ok_or_else(|| Error::Unsupported("live reference to dead or empty string section".into()))?;
-            let addr = target(atoms, |atom| address(file, s.section, atom), s, r, &obj.sections[r.section])?;
+            let addr = target(atoms, |atom| address(file, s.section, atom), s, r, &obj.sections[r.section], &tables)?;
             if pool.targets.insert((file, r.section, r.offset), addr).is_some() {
                 return Err(Error::Unsupported("overlapping string references".into()));
             }

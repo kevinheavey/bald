@@ -4,7 +4,6 @@
 #![forbid(unsafe_code)]
 
 pub mod binding;
-pub mod copy;
 pub mod executable;
 pub mod lookup;
 

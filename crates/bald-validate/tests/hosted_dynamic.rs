@@ -326,3 +326,78 @@ fn mixed_copy_and_ordinary_data() {
         assert!(coverage.dynamic_fields >= 3);
     }
 }
+
+#[test]
+#[ignore = "requires GCC, glibc, Bald and the link_snapshot example"]
+fn copied_aliases_and_interior_addresses() {
+    // All three public names share one glibc object. The executable
+    // references just one of them. optind supplies a separate interior use.
+    let saved = hosted::link(
+        "gcc",
+        "bfd",
+        r#"
+          extern char **environ;
+          extern int optind;
+          int main(void) {
+              return !environ || ((volatile unsigned char *)&optind)[1] != 0;
+          }
+        "#,
+        &["-fPIE", "-pie", "-Wl,--build-id=0x1234abcd"],
+        b"",
+    );
+    validate_invocation(&saved.invocation, &saved.image).unwrap();
+    let out = bald_validate_elf::parse_pie(&saved.image).unwrap();
+    let section = |name: &[u8]| out.sections.iter().find(|s| s.name == name).unwrap();
+    let syms = section(b".dynsym");
+    let names = section(b".dynstr").data;
+    let rows = syms.data.as_chunks::<24>().0;
+    let index = |name: &[u8]| {
+        rows.iter()
+            .position(|row| {
+                let at = u32::from_le_bytes(row[..4].try_into().unwrap()) as usize;
+                names[at..].split(|&b| b == 0).next() == Some(name)
+            })
+            .unwrap()
+    };
+    let address = |i: usize| u64::from_le_bytes(rows[i][8..16].try_into().unwrap());
+    let owner = index(b"environ");
+    let reject = |at: usize, bytes: &[u8], reason: &str| {
+        let mut bad = saved.image.clone();
+        bad[at..at + bytes.len()].copy_from_slice(bytes);
+        let err = validate_invocation(&saved.invocation, &bad).unwrap_err();
+        assert!(matches!(&err,Error::Contradiction(s) if s.contains(reason)), "{err}");
+    };
+    let rela = section(b".rela.dyn");
+    let copy = rela
+        .data
+        .as_chunks::<24>()
+        .0
+        .iter()
+        .position(|r| r[8..12] == 5u32.to_le_bytes() && r[12..16] == (owner as u32).to_le_bytes())
+        .unwrap();
+    for alias in [index(b"_environ"), index(b"__environ")] {
+        assert_eq!(address(owner), address(alias));
+        let at = syms.offset as usize + 24 * alias;
+        reject(at + 4, &[rows[alias][4] ^ 0x30], "COPY symbol metadata");
+        reject(at + 8, &(address(alias) + 8).to_le_bytes(), "COPY symbol metadata");
+        reject(
+            section(b".gnu.version").offset as usize + 2 * alias,
+            &1u16.to_le_bytes(),
+            "unexpected import or version",
+        );
+        reject(rela.offset as usize + 24 * copy + 12, &(alias as u32).to_le_bytes(), "wrong COPY relocation");
+    }
+    let text = section(b".text");
+    let target = address(index(b"optind")) + 1;
+    let (offset, bytes) = text
+        .data
+        .windows(4)
+        .enumerate()
+        .find(|(i, b)| {
+            (text.addr + *i as u64 + 4).checked_add_signed(i64::from(i32::from_le_bytes((*b).try_into().unwrap())))
+                == Some(target)
+        })
+        .unwrap();
+    let disp = i32::from_le_bytes(bytes.try_into().unwrap());
+    reject(text.offset as usize + offset, &(disp - 1).to_le_bytes(), "expected target");
+}

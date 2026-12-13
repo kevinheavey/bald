@@ -1,4 +1,4 @@
-//! Verify ELF64 mappings using only the output headers and requested bases.
+//! Verify ELF mappings using only the output headers and requested bases.
 #![forbid(unsafe_code)]
 
 use bald_validate_elf::ReadError::{Malformed as Contradiction, Unsupported};
@@ -33,6 +33,15 @@ pub fn without_reserved<'a>(image: &'a Elf<'_>, output: &[u8]) -> Result<&'a [Se
 
 pub fn check(elf: &Elf<'_>, text: Option<u64>, data: Option<u64>, replaced: Option<&[u8]>) -> Result<(), Error> {
     check_static(elf, text, data, replaced, replaced.is_some(), false)
+}
+
+/// Static ELF32 uses a shorter main header and shorter program headers.
+/// The caller checks architecture-specific flags and 32-bit extents.
+pub fn check32(elf: &Elf<'_>) -> Result<(), Error> {
+    if elf.kind != 2 {
+        return Err(Contradiction("expected ET_EXEC".into()));
+    }
+    check_loads(elf, None, None, None, Profile { elf32: true, ..Profile::default() }, Padding::Plain)
 }
 
 pub fn check_static(
@@ -178,6 +187,7 @@ pub fn check_shared(elf: &Elf<'_>) -> Result<(), Error> {
 
 #[derive(Clone, Copy, Default)]
 struct Profile {
+    elf32: bool,
     shared: bool,
     client: bool,
     frames: bool,
@@ -258,10 +268,11 @@ fn check_loads(
     if elf.sections.is_empty() {
         return Err(Unsupported("expected section headers".into()));
     }
-    if elf.phoff != 64 {
+    let (main_size, row_size) = if profile.elf32 { (52, 32) } else { (64, 56) };
+    if elf.phoff != main_size {
         return Err(Unsupported("expected program headers directly after the ELF header".into()));
     }
-    let table_size = 56 * elf.segments.len() as u64;
+    let table_size = row_size * elf.segments.len() as u64;
     let headers = elf.phoff + table_size;
     let mut mapped_header = None;
     let mut phdr = None;

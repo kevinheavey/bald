@@ -73,6 +73,30 @@ fn jump(inst: u32) -> i64 {
     i64::from(((bits << 11) as i32) >> 11)
 }
 
+fn branch(inst: u32) -> i64 {
+    // B-type immediates store bits 12, 10:5, 4:1, 11.
+    let bits = ((inst >> 19) & 0x1000) | ((inst >> 20) & 0x7e0) | ((inst >> 7) & 0x1e) | ((inst << 4) & 0x800);
+    i64::from(((bits << 19) as i32) >> 19)
+}
+
+fn displacement(kind: u32, old: &[u8], new: &[u8]) -> Result<i64, Error> {
+    if kind == elf::R_RISCV_BRANCH {
+        let op = word(old);
+        if op & 0xfe00_0fff != 0x63 || matches!((op >> 12) & 7, 2 | 3) || word(new) & !0xfe00_0f80 != op {
+            return Err("invalid conditional branch or register".into());
+        }
+        Ok(branch(word(new)))
+    } else if kind == elf::R_RISCV_JAL {
+        let op = word(old);
+        if !matches!(op, 0x6f | 0xef) || word(new) & 0xfff != op {
+            return Err("invalid JAL instruction".into());
+        }
+        Ok(jump(word(new)))
+    } else {
+        compressed::displacement(kind, old, new)
+    }
+}
+
 fn upper(inst: u32) -> i64 {
     i64::from((inst & 0xffff_f000) as i32)
 }
@@ -173,7 +197,11 @@ impl<'a> Evidence<'a> {
                 }
                 elf::R_RISCV_CALL | elf::R_RISCV_CALL_PLT if code => 8,
                 elf::R_RISCV_RVC_BRANCH | elf::R_RISCV_RVC_JUMP if code && self.compressed => 2,
-                elf::R_RISCV_PCREL_HI20 | elf::R_RISCV_PCREL_LO12_I | elf::R_RISCV_PCREL_LO12_S | elf::R_RISCV_JAL
+                elf::R_RISCV_PCREL_HI20
+                | elf::R_RISCV_PCREL_LO12_I
+                | elf::R_RISCV_PCREL_LO12_S
+                | elf::R_RISCV_BRANCH
+                | elf::R_RISCV_JAL
                     if code =>
                 {
                     4
@@ -221,26 +249,24 @@ impl<'a> Evidence<'a> {
             }
             match r.kind {
                 elf::R_RISCV_ALIGN => {}
-                elf::R_RISCV_RVC_BRANCH | elf::R_RISCV_RVC_JUMP => {
-                    let s = obj.symbols[r.symbol];
-                    if (s.bind, s.kind, s.section, s.size, r.addend) != (0, 0, r.section, 0, 0)
-                        || s.value >= section.size
-                        || !s.value.is_multiple_of(2)
-                    {
-                        return Err(Unsupported("expected local compressed branch label".into()));
+                elf::R_RISCV_BRANCH | elf::R_RISCV_JAL | elf::R_RISCV_RVC_BRANCH | elf::R_RISCV_RVC_JUMP => {
+                    let actual = target(place, displacement(r.kind, old, new)?)?;
+                    let symbol = obj.symbols[r.symbol];
+                    if symbol.bind != 0 {
+                        self.record(obj, r, place, actual, true)?;
+                    } else {
+                        if (symbol.kind, symbol.section, symbol.size, r.addend) != (0, r.section, 0, 0)
+                            || symbol.value >= section.size
+                            || !symbol.value.is_multiple_of(unit as u64)
+                        {
+                            return Err(Unsupported("expected local branch label".into()));
+                        }
+                        local.push((symbol.value, actual));
                     }
-                    local.push((s.value, target(place, compressed::local(r.kind, old, new)?)?));
                 }
                 elf::R_RISCV_CALL | elf::R_RISCV_CALL_PLT => {
                     let delta = call(old, new)?;
                     self.record(obj, r, place, target(place, delta)?, true)?;
-                }
-                elf::R_RISCV_JAL => {
-                    let op = word(old);
-                    if !matches!(op, 0x6f | 0xef) || word(new) & 0xfff != op {
-                        return Err("invalid JAL instruction".into());
-                    }
-                    self.record(obj, r, place, target(place, jump(word(new)))?, true)?;
                 }
                 elf::R_RISCV_PCREL_HI20 => {
                     let op = word(old);
@@ -282,7 +308,7 @@ impl<'a> Evidence<'a> {
         unchanged(&section.data[before..], &output[after..], before)?;
         for (offset, observed) in local {
             if address + edits.translate(offset)? != observed {
-                return Err("wrong compressed branch target".into());
+                return Err("wrong local branch target".into());
             }
         }
         Ok(edits)
@@ -335,10 +361,13 @@ fn low(kind: u32, old: u32, new: u32, register: u32) -> Result<i64, Error> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Cut, Edits, imm_i, imm_s, jump, upper};
+    use super::{Cut, Edits, branch, imm_i, imm_s, jump, upper};
 
     #[test]
     fn displacement_boundaries_and_negative_low_parts() {
+        assert_eq!(branch(0x7e00_0fe3), 4094);
+        assert_eq!(branch(0x8000_0063), -4096);
+        assert_eq!(branch(0xfe00_0fe3), -2);
         assert_eq!(jump(0x7fff_f06f), (1 << 20) - 2);
         assert_eq!(jump(0x8000_006f), -(1 << 20));
         assert_eq!(jump(0xffff_f06f), -2);

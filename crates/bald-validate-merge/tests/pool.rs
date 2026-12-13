@@ -879,3 +879,66 @@ fn retired_fixed_width_constants_never_satisfy_current_references() {
         assert!(matches!(run(wrong), Err(Error::Contradiction(_))));
     }
 }
+
+#[test]
+fn aligned_constants_can_also_occur_inside_required_strings_and_larger_constants() {
+    let mut objects = [
+        input(b"ninja_dyndep_version\0"),
+        fixed(b"ninja_dyndep_ver", 16),
+        fixed(&[0; 8], 8),
+        fixed(b"12345678\0\0\0\0\0\0\0\0", 16),
+    ];
+    let r = reference(0);
+    for o in &mut objects {
+        o.relas.push(r);
+    }
+    let mut bytes = [0; 72];
+    bytes[..36].copy_from_slice(b"ninja_dyndep_verninja_dyndep_version");
+    bytes[48..56].copy_from_slice(b"12345678");
+    let p = mixed(&objects, &bytes).unwrap();
+    for (i, pos) in [16, 0, 64, 48].into_iter().enumerate() {
+        assert_eq!(p.resolve(i, &r), Some(BASE + pos));
+    }
+    // A reference cannot borrow bytes from the middle of another live atom.
+    assert!(mixed(&objects, &bytes[16..]).is_err());
+    assert!(mixed(&objects, &bytes[..64]).is_err());
+    bytes[64] = 1;
+    assert!(mixed(&objects, &bytes).is_err());
+}
+
+#[test]
+fn embedded_switch_table_requires_a_live_rip_relative_base_and_first_row() {
+    let mut obj = input(b"ab\0c\0");
+    obj.sections[2].name = b".rodata";
+    obj.sections[2].flags = 2;
+    obj.sections.push(Section {
+        name: b".text",
+        flags: 6,
+        data: &[0x48, 0x8d, 0x0d, 0, 0, 0, 0],
+        size: 7,
+        ..obj.sections[2]
+    });
+    obj.symbols.push(Symbol { name: b".L.str", value: 3, size: 2, kind: 1, ..obj.symbols[1] });
+    obj.symbols.push(Symbol { section: 2, ..obj.symbols[1] });
+    let first = Rela { offset: 8, kind: 2, ..reference(0) };
+    let row = Rela { offset: 12, kind: 2, symbol: 2, ..reference(4) };
+    let lea = Rela { section: 3, offset: 3, kind: 2, symbol: 3, ..reference(4) };
+    obj.relas = vec![first, row, lea];
+    let bytes = b"c\0ab\0";
+    let p = pool(&obj, &output(bytes)).unwrap();
+    assert_eq!(p.resolve(0, &row), Some(BASE));
+    assert!(check(std::slice::from_ref(&obj), &output(bytes), &BTreeSet::from([(0, 3)]), 0, false).is_err());
+    for (i, r) in [
+        (0, Rela { kind: 1, ..first }),
+        (1, Rela { addend: 8, ..row }),
+        (2, Rela { addend: 0, ..lea }),
+        (2, Rela { offset: 2, ..lea }),
+    ] {
+        let saved = obj.relas[i];
+        obj.relas[i] = r;
+        assert!(matches!(pool(&obj, &output(bytes)), Err(Error::Unsupported(_))));
+        obj.relas[i] = saved;
+    }
+    obj.sections[3].data = &[0x48, 0x8b, 0x0d, 0, 0, 0, 0];
+    assert!(matches!(pool(&obj, &output(bytes)), Err(Error::Unsupported(_))));
+}
