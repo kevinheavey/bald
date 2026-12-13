@@ -93,6 +93,10 @@ fn pe_numbers_share_parse_numbers_and_resource_id_grammar() {
     assert_eq!(args.pe.manifest_id, Some(8));
     assert_eq!(parsed("lld-link", &["/manifest:embed,id=0x2", "a.obj"]).unwrap().pe.manifest_id, Some(2));
     assert_eq!(parsed("lld-link", &["/threads:0x2", "a.obj"]).unwrap().common.threads, Some(2));
+    // LLD 23 reads the count into a 32-bit unsigned and refuses overflow.
+    for flag in ["/threads:4294967296", "/threads:0xffffffffffffffff"] {
+        assert!(parsed("lld-link", &[flag, "a.obj"]).is_err(), "{flag}");
+    }
     assert!(parsed("lld-link", &["/errorlimit:-5", "a.obj"]).is_ok());
     for flag in ["/errorlimit:+5", "/errorlimit:0x5", "/stack:0O20000", "/functionpadmin:0O4"] {
         assert!(parsed("lld-link", &[flag, "a.obj"]).is_err(), "{flag}");
