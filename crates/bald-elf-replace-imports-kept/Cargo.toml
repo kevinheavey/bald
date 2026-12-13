@@ -20,6 +20,7 @@ bald-elf-replace-object.workspace = true
 bald-elf-replace-old.workspace = true
 bald-elf-replace-reach.workspace = true
 bald-elf-replace-resolve-kept.workspace = true
+bald-elf-replace-state.workspace = true
 bald-elf-types.workspace = true
 bald-input-cache-fingerprint.workspace = true
 bald-input-name.workspace = true
@@ -29,3 +30,12 @@ rustc-hash.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+bald-elf-replace-reloc.workspace = true
+bald-elf-replace-spans.workspace = true
+bald-gc-edges.workspace = true
+bald-input-types.workspace = true
+bald-resolve-binding.workspace = true
+bald-resolve-types.workspace = true
+tempfile.workspace = true

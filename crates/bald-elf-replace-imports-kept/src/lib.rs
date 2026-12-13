@@ -4,6 +4,7 @@ use bald_elf_replace::Changed;
 use bald_elf_replace_image::Image;
 use bald_elf_replace_imports::{owned, versioned, with_spellings};
 use bald_elf_replace_inputs::Shelf;
+use bald_elf_replace_state::Object;
 use bald_elf_types::{SHN_UNDEF, STB_LOCAL};
 use bald_input_name::{name_bytes_hash, name_confirm};
 use rayon::prelude::*;
@@ -114,6 +115,45 @@ pub struct Settled {
     /// Unchanged objects to lay out again, and the names that go: `bald_elf_replace_drops::harmless`.
     pub relay: (Vec<String>, Vec<Vec<u8>>),
 }
+
+/// Keep the same owner and live references on every matching placed record.
+pub fn record_uses(objects: &mut [Object], uses: Vec<(String, Vec<Vec<u8>>, u32)>) {
+    for (key, names, owner) in uses {
+        let placed = objects.iter_mut().filter(|object| object.key == key);
+        placed.for_each(|object| (object.used, object.owner) = (names.clone(), owner));
+    }
+}
+
+// Re-placed objects lack an unbroken path through the original cache.
+// Their recorded uses count until they are themselves replaced.
+fn retained_uses<'a>(
+    records: impl Iterator<Item = &'a Object>,
+    changed: impl Fn(&str) -> bool,
+) -> impl Iterator<Item = &'a [u8]> {
+    records
+        .filter(move |object| object.present.is_none() && !changed(&object.key))
+        .flat_map(|object| object.used.iter().map(Vec::as_slice))
+}
+
+struct Uses<C, R> {
+    current: C,
+    retained: R,
+}
+
+impl<C: Fn(&[u8]) -> bool, R: Fn(&[u8]) -> bool> Uses<C, R> {
+    fn holds(&self, name: &[u8]) -> bool {
+        (self.current)(name) || (self.retained)(name)
+    }
+
+    // Another object naming this weak definition warrants following that
+    // object. Naming alone cannot turn a detached cycle into a root.
+    fn wanted(&self, name: &[u8], named: impl FnOnce() -> bool) -> bool {
+        self.holds(name) || named()
+    }
+}
+
+#[cfg(test)]
+mod history;
 
 /// The imports a patch would add, those earlier patches added, and those
 /// it takes out already.
@@ -243,10 +283,9 @@ pub fn settle(
     let noted = std::cell::RefCell::new(Vec::new());
     // What the sections a full link keeps of objects a patch laid out again, and this edit leaves, use:
     // their records say so where no chain does (a root's own object, laid out again, holds no chain).
-    let laid_again: FxHashSet<&[u8]> = (shelf.state.iter().flat_map(|state| &state.objects))
-        .filter(|object| object.present.is_none() && !keys.contains(object.key.as_str()))
-        .flat_map(|object| object.used.iter().map(Vec::as_slice))
-        .collect();
+    let records_by_key = shelf.state.iter().flat_map(|state| &state.objects);
+    let laid_again: FxHashSet<&[u8]> = retained_uses(records_by_key, |key| keys.contains(key)).collect();
+    let uses = Uses { current: |name: &[u8]| used.contains(name), retained: |name: &[u8]| laid_again.contains(name) };
     // Recover chains broken by the edit from the new live references.
     let facts =
         std::cell::RefCell::new(rustc_hash::FxHashMap::<String, Option<bald_elf_replace_drops::Facts>>::default());
@@ -285,8 +324,7 @@ pub fn settle(
             })
         };
         // A weak definition counts where the walk can follow its name: to a use, or to another object.
-        let wanted =
-            |name: &[u8]| used.contains(name) || laid_again.contains(name) || naming().contains_key(&name_key(name));
+        let wanted = |name: &[u8]| uses.wanted(name, || naming().contains_key(&name_key(name)));
         // From the section, through those that refer to it: of its object, and of the unchanged objects
         // that name what it defines (`f12`, which another object's `f4` calls, outlives the chain through
         // `f9` that first reached it).
@@ -306,7 +344,7 @@ pub fn settle(
                 return false;
             };
             let defined = of.defines.get(&at).cloned().unwrap_or_default();
-            if defined.iter().any(|name| used.contains(name.as_slice()) || laid_again.contains(name.as_slice())) {
+            if defined.iter().any(|name| uses.holds(name)) {
                 return true;
             }
             for &from in of.referred.get(&at).into_iter().flatten() {
