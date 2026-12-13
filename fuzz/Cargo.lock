@@ -223,7 +223,7 @@ version = "2.2.0"
 
 [[package]]
 name = "bald-args-defsym-lex"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -4597,7 +4597,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-parse-class"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "bald-script-class-state",
  "bald-script-parse-expr",
@@ -4607,7 +4607,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-parse-directives"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "bald-script-clause-policy",
  "bald-script-decls",
@@ -4646,7 +4646,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-parse-overlay"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "bald-script-clause-policy",
  "bald-script-expr",
