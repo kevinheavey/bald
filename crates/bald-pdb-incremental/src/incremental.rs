@@ -244,8 +244,7 @@ pub fn prepare_with_aliases(
                             return Ok(None);
                         }
                         let graph = bald_codeview_incremental::known::parse(changes[i].input.types)?;
-                        let known = bald_codeview_incremental::known::known(&graph, tpi, ipi)?;
-                        Ok(Some((graph, known)))
+                        bald_codeview_incremental::known::prepare(graph, tpi, ipi).map(Some)
                     })
                     .collect::<Result<_>>()?
             }
@@ -272,8 +271,8 @@ pub fn prepare_with_aliases(
                 Some((map, end)) => (map, std::mem::replace(&mut fresh_end, end), end),
                 None => {
                     let start = [tpi.records.len(), ipi.records.len()];
-                    let (graph, known) = prepared.get_mut(i).and_then(Option::take).context("no parsed type graph")?;
-                    let map = bald_codeview_incremental::embedded_map_known(&graph, &known, tpi, ipi)?;
+                    let graph = prepared.get_mut(i).and_then(Option::take).context("no prepared type graph")?;
+                    let map = graph.merge(tpi, ipi)?;
                     (map, start, [tpi.records.len(), ipi.records.len()])
                 }
             };

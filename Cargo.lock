@@ -1469,7 +1469,7 @@ dependencies = [
 
 [[package]]
 name = "bald-codeview-incremental"
-version = "5.0.1"
+version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -1480,7 +1480,7 @@ dependencies = [
 
 [[package]]
 name = "bald-codeview-reindex"
-version = "4.0.0"
+version = "4.0.1"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -14955,7 +14955,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-incremental"
-version = "6.0.0"
+version = "6.0.1"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -15037,7 +15037,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-incremental-servers"
-version = "4.0.0"
+version = "4.0.1"
 dependencies = [
  "anyhow",
  "bald-codeview-incremental",
@@ -15052,7 +15052,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-incremental-state"
-version = "5.0.1"
+version = "5.0.2"
 dependencies = [
  "anyhow",
  "bald-binary-read",

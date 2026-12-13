@@ -1,5 +1,5 @@
-use bald_codeview_incremental::{known, merge_prefix};
-use bald_codeview_types::{Records, Table};
+use bald_codeview_incremental::merge_prefix;
+use bald_codeview_types::Records;
 
 const EMPTY: &[u8] = &[6, 0, 1, 0x12, 0, 0, 0, 0];
 const ONE: &[u8] = &[10, 0, 1, 0x12, 1, 0, 0, 0, 0x74, 0, 0, 0];
@@ -19,15 +19,6 @@ fn prefixes_end_at_the_next_record_and_keep_a_fresh_header() {
         assert_eq!(prefix.iter().collect::<Vec<_>>(), [EMPTY, ONE][..n]);
     }
     assert!(merge_prefix(&[], &old, [3, 0]).is_err());
-}
-
-#[test]
-fn a_foreign_reference_vector_must_cover_the_parsed_ranges() {
-    let raw = [&4u32.to_le_bytes()[..], ONE].concat();
-    let mut graph = known::parse(&raw).unwrap();
-    let other = [&4u32.to_le_bytes()[..], EMPTY].concat();
-    graph.references = known::parse(&other).unwrap().references;
-    assert!(known::known(&graph, &Table::default(), &Table::default()).is_err());
 }
 
 #[test]
