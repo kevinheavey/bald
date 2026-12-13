@@ -80,7 +80,7 @@ fn history(original: i64, first: i64, second: i64, shrink: bool) {
     let mut writes = Writes::default();
     let image = Image::parse(&data).unwrap();
     let new = [relative(C, first)];
-    let (other, extent) = rewrite(&image, &mut state, &|site| site == B, &new, RELATIVE, &mut writes).unwrap();
+    let (other, extent) = rewrite(&image, &mut state, &|site| site == B, &new, RELATIVE, true, &mut writes).unwrap();
     assert!(other.is_empty());
     assert_eq!(state.relr.used(), 16);
     assert_eq!(extent, Some((DEST.vaddr(), DEST.offset(), 16)));
@@ -92,7 +92,7 @@ fn history(original: i64, first: i64, second: i64, shrink: bool) {
     let new = [relative(B, second)];
     let insert = if shrink { &[][..] } else { &new[..] };
     let (other, extent) =
-        rewrite(&image, &mut state, &|site| shrink || site == A, insert, RELATIVE, &mut writes).unwrap();
+        rewrite(&image, &mut state, &|site| shrink || site == A, insert, RELATIVE, true, &mut writes).unwrap();
     let size = if shrink { 0 } else { 16 };
     assert!(other.is_empty());
     assert_eq!(state.relr.used(), size);
@@ -119,7 +119,7 @@ fn only_even_symbol_free_relatives_leave_rela() {
     let absolute = Rela { kind: bald_elf_types::R_X86_64_64, ..relative(C + 32, 3) };
     let packed = relative(C, -5);
     let new = [odd, packed, symbolic, absolute];
-    let (other, extent) = rewrite(&image, &mut state, &|site| site == A, &new, RELATIVE, &mut writes).unwrap();
+    let (other, extent) = rewrite(&image, &mut state, &|site| site == A, &new, RELATIVE, true, &mut writes).unwrap();
     assert_eq!(other, [odd, symbolic, absolute]);
     assert_eq!(extent, Some((DEST.vaddr(), DEST.offset(), 16)));
     assert_eq!(writes.bytes.len(), 4);
@@ -134,7 +134,7 @@ fn capacity_error_does_not_publish_a_table() {
     let image = Image::parse(&data).unwrap();
     let mut writes = Writes::default();
     let new = [relative(C, -5)];
-    let error = rewrite(&image, &mut state, &|site| site == B, &new, RELATIVE, &mut writes).unwrap_err();
+    let error = rewrite(&image, &mut state, &|site| site == B, &new, RELATIVE, true, &mut writes).unwrap_err();
     assert_eq!(error, "the packed relocations' room is full");
     assert_eq!(state.relr.used(), 0);
     // The caller must discard its local write queue on failure. There

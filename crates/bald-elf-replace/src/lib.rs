@@ -69,6 +69,8 @@ pub struct Options<'a> {
     /// A data bound the image exports that a shared library of the link
     /// refers to.
     pub library_bound: Option<&'a [u8]>,
+    /// The link packs relative relocations (`-z pack-relative-relocs`).
+    pub packs_relative: bool,
 }
 pub type Kept<'a> = &'a dyn Fn(&[(&Object<'_>, &Old)], &bald_elf_replace_plan::Plan) -> Result<(), Refused>;
 /// Whether the image's export of a name stands without the changed objects.
@@ -368,6 +370,7 @@ pub fn patch(
         &plan,
         &applied.dynamic,
         exported.as_ref(),
+        options.packs_relative,
         &mut writes,
     )?;
     let debug = bald_elf_replace_debug::rewrite::rewrite(

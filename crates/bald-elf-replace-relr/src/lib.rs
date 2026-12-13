@@ -118,16 +118,24 @@ fn offset(image: &Image<'_>, state: &State, address: u64) -> Option<u64> {
 /// it; each new place's word holds its value. Returns the records of
 /// `new` that stay in `.rela.dyn`, and the table's extent (address,
 /// offset, size) for its section header; all of `new` and no extent where
-/// the image has no such table.
+/// the image has no such table and its link did not ask for one (`asked`,
+/// `-z pack-relative-relocs`).
 pub fn rewrite(
     image: &Image<'_>,
     state: &mut State,
     gone: &dyn Fn(u64) -> bool,
     new: &[Rela],
     relative: u32,
+    asked: bool,
     writes: &mut Writes,
 ) -> Result<(Vec<Rela>, Option<Extent>), String> {
     let Some(table) = table(image)? else {
+        // A link that packs leaves the table out while it has nothing to put
+        // there: with a relative relocation now, a full link makes one.
+        let packs = |record: &Rela| record.kind == relative && record.sym == 0 && record.offset & 1 == 0;
+        if asked && new.iter().any(packs) {
+            return Err("a relative relocation needs the packed table the full link had no use for".into());
+        }
         return Ok((new.to_vec(), None));
     };
     let (other, area) = table.rewrite(state.relr, |site| offset(image, state, site), gone, new, relative, writes)?;

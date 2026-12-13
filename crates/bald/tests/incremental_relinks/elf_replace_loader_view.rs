@@ -169,3 +169,56 @@ fn patch_drops_a_copy_relocation_whose_last_direct_read_goes() {
         "the patched image keeps a copy relocation of table: {patched:?} {err}\n{stats}"
     );
 }
+
+/// `-z pack-relative-relocs` puts the relative relocations in `.relr.dyn`,
+/// which a link leaves out while it has none: here the only dynamic
+/// relocation is the copy of a library's variable. An edit that fills a
+/// table of function pointers brings the first relative one. A full link
+/// packs it; a patch cannot add the table, and must not leave the word in
+/// `.rela.dyn` as though packing was never asked for.
+#[test]
+fn a_first_relative_relocation_is_packed_as_the_link_asks() {
+    skip_unless!(
+        cfg!(target_arch = "x86_64")
+            && Path::new("/lib64/ld-linux-x86-64.so.2").exists()
+            && available("gcc")
+            && available("readelf"),
+        "skipping: x86-64 dynamic loader, gcc or readelf not available"
+    );
+    let temp = scratch(&["ld"]);
+    let dir = temp.path();
+    let unit = |entry: &str| {
+        format!(
+            "int g(int x) {{ return x * 3; }}\nint (*const table[])(int) = {{ {entry} }};\n\
+             int f(int x) {{ return table[0] ? table[0](x) : 1; }}\n"
+        )
+    };
+    std::fs::write(dir.join("lib.c"), "int zero;\n").unwrap();
+    std::fs::write(dir.join("a.c"), unit("0")).unwrap();
+    std::fs::write(
+        dir.join("entry.c"),
+        "extern int zero;\nint f(int);\nvoid _start(void) { \
+         __asm__ volatile(\"syscall\" :: \"a\"(60), \"D\"(f(2) + zero)); __builtin_unreachable(); }\n",
+    )
+    .unwrap();
+    checked(dir, "gcc", "0", &["-shared", "-fPIC", "lib.c", "-o", "libzero.so"]);
+    checked(dir, "gcc", "0", &["-O1", "-fPIE", "-c", "a.c", "entry.c"]);
+    let cache = dir.join("cache");
+    let cache = cache.to_str().unwrap();
+    let link = |out: &str, cache: &str, extra: &[&str]| {
+        let options = ["--incremental", "--no-fork", "-pie", "-e", "_start", "-z", "pack-relative-relocs"];
+        let loader = ["-dynamic-linker=/lib64/ld-linux-x86-64.so.2", "a.o", "entry.o", "-L.", "-lzero", "-o", out];
+        checked(dir, "./ld", cache, &[&options[..], &loader, extra].concat())
+    };
+    link("out", cache, &[]);
+    std::fs::write(dir.join("a.c"), unit("g")).unwrap();
+    checked(dir, "gcc", "0", &["-O1", "-fPIE", "-c", "a.c"]);
+    let stats = link("out", cache, &["--stats"]);
+    link("fresh", "0", &[]);
+    let packed = |image: &str| readelf(&dir.join(image), "-d").contains("(RELR)");
+    assert!(packed("fresh"), "fresh: {}", readelf(&dir.join("fresh"), "-d"));
+    assert!(packed("out"), "the relinked image does not pack:\n{}\n{stats}", readelf(&dir.join("out"), "-r"));
+    let status = |image: &str| Command::new(dir.join(image)).env("LD_LIBRARY_PATH", dir).status().unwrap();
+    assert_eq!(status("fresh").code(), Some(6));
+    assert_eq!(status("out").code(), Some(6), "{stats}");
+}
