@@ -19,7 +19,7 @@ import subprocess
 import sys
 import tomllib
 
-from kani import ROOT, crates_with_proofs, shard_crates
+from kani import ROOT, balanced_shards, crate_groups, crates_with_proofs, mutation_groups
 
 
 GLOBAL_FILES = {
@@ -181,26 +181,34 @@ def batch_paths(root, base):
     return sorted(set(changed_paths(raw)))
 
 
-def matrix(selection, cases, split_cases):
-    # Send each runner just its own names. In particular, never invoke a
-    # verifier with no arguments because that would select every suite.
+def matrix(selection, cases):
+    selected = set(selection["mutations"])
+    groups = {
+        "crates": crate_groups(selection["crates"]),
+        "mutations": mutation_groups(case for name, case in cases.items() if name in selected),
+    }
+    # Keep the 9 + 9 split for full runs. For smaller selections, use the
+    # time estimate for six suites or five mutations per job as a ceiling.
+    counts = {kind: min(9, (len(selection[kind]) + per_job - 1) // per_job)
+              for kind, per_job in (("crates", 6), ("mutations", 5))}
+    plans = {kind: balanced_shards(work, counts[kind]) for kind, work in groups.items()}
+    if sum(counts.values()) < 18:
+        # Proofs and mutations run concurrently. Choose the fewest runners
+        # within two minutes of the fastest plan (setup alone takes about
+        # a minute), without raising the estimate for the slowest job.
+        options = {kind: [balanced_shards(work, n) for n in range(1, min(9, len(work)) + 1)]
+                   for kind, work in groups.items() if work}
+        best = max((min(seconds for seconds, _ in choices) for choices in options.values()), default=0)
+        limit = min(best + 120, max(seconds for seconds, _ in plans.values()))
+        for kind, choices in options.items():
+            plans[kind] = next(plan for plan in choices if plan[0] <= limit)
+
     jobs = []
-    # Full runs spend about as many runner minutes on proofs as on
-    # mutations. Divide the 18 jobs evenly and scale down small changes.
-    for kind, per_job in (("crates", 6), ("mutations", 5)):
-        names = selection[kind]
-        count = min(9, (len(names) + per_job - 1) // per_job)
-        assigned = []
-        for index in range(1, count + 1):
-            if kind == "crates":
-                targets = shard_crates(names, index, count)
-            else:
-                targets = [c.name for c in split_cases(cases, names, True, index, count)]
-            if targets:
-                assigned.extend(targets)
-                jobs.append({"kind": kind, "index": index, "targets": " ".join(targets)})
-        if Counter(assigned) != Counter(names):
+    for kind, (_, shards) in plans.items():
+        if Counter(name for shard in shards for name in shard) != Counter(selection[kind]):
             raise ValueError(f"incomplete or overlapping {kind} shards")
+        for index, targets in enumerate(shards, 1):
+            jobs.append({"kind": kind, "index": index, "targets": " ".join(targets)})
     return {"include": jobs}
 
 
@@ -241,7 +249,7 @@ def main():
         selection = select(ROOT, paths, suites, cases)
     if args.proofs_only:
         selection["mutations"] = []
-    result = matrix(selection, cases, mutations["select"]) if args.matrix else selection
+    result = matrix(selection, cases) if args.matrix else selection
     print(json.dumps(result, separators=(",", ":")))
 
 

@@ -9,6 +9,8 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
+from kani import MUTATION_SECONDS
+
 
 runner = runpy.run_path(str(Path(__file__).with_name("kani-mutations.py")))
 select = runner["select"]
@@ -49,7 +51,7 @@ class Mutations(unittest.TestCase):
         cases = {**self.cases, other.name: other}
         # Harness b costs 40 seconds. Both edits of a cost 30 together,
         # so that shard also receives the remaining 20-second group.
-        with patch.dict(runner["MUTATION_SECONDS"], {"a": 10, "b": 20, "other": 10}):
+        with patch.dict(MUTATION_SECONDS, {"a": 10, "b": 20, "other": 10}):
             shards = [select(cases, [], False, i, 2) for i in (1, 2)]
         self.assertEqual(shards, [[self.b], [self.a, self.c, other]])
 
@@ -59,7 +61,7 @@ class Mutations(unittest.TestCase):
         self.assertEqual(len({(c.proof, c.harness) for c in composed}), 36)
         planner = runpy.run_path(str(Path(__file__).with_name("kani-changes.py")))
         selected = {"crates": planner["crates_with_proofs"](), "mutations": sorted(cases)}
-        jobs = planner["matrix"](selected, cases, select)["include"]
+        jobs = planner["matrix"](selected, cases)["include"]
         for kind, names in selected.items():
             groups = [job["targets"].split() for job in jobs if job["kind"] == kind]
             self.assertEqual(len(groups), 9)

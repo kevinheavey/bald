@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from kani import verify_with_loop_bounds
+from kani import CRATE_SECONDS, MUTATION_SECONDS, verify_with_loop_bounds
 
 
 selector = runpy.run_path(str(Path(__file__).with_name("kani-changes.py")))
@@ -38,9 +38,9 @@ class Selection(unittest.TestCase):
         self.crate("outside")
         self.suites = ["dev", "client", "other", "outside"]
         self.cases = {
-            "X1": self.case("client", "client"),
-            "X1.width": self.case("base", "outside"),
-            "Y2": self.case("other", "other"),
+            "X1": self.case("X1", "client", "client"),
+            "X1.width": self.case("X1.width", "base", "outside"),
+            "Y2": self.case("Y2", "other", "other"),
         }
 
     def crate(self, name, extra=""):
@@ -48,8 +48,9 @@ class Selection(unittest.TestCase):
         path.mkdir(parents=True)
         (path / "Cargo.toml").write_text(f'[package]\nname = "{name}"\nversion = "1.0.0"\n{extra}')
 
-    def case(self, source, proof):
-        return SimpleNamespace(source=Path("crates", source, "src/lib.rs"), proof=Path("crates", proof, "tests/kani.rs"))
+    def case(self, name, source, proof):
+        return SimpleNamespace(name=name, harness=proof, source=Path("crates", source, "src/lib.rs"),
+                               proof=Path("crates", proof, "tests/kani.rs"))
 
     def selected(self, *paths):
         return selector["select"](self.root, paths, self.suites, self.cases)
@@ -179,23 +180,39 @@ class Selection(unittest.TestCase):
 
     def test_matrix_never_schedules_an_empty_selection(self):
         matrix = selector["matrix"]
-        self.assertEqual(matrix({"crates": [], "mutations": []}, {}, None), {"include": []})
-        jobs = matrix({"crates": self.suites, "mutations": []}, {}, None)["include"]
+        self.assertEqual(matrix({"crates": [], "mutations": []}, {}), {"include": []})
+        jobs = matrix({"crates": self.suites, "mutations": []}, {})["include"]
         self.assertEqual(len(jobs), 1)
         self.assertEqual(jobs[0]["kind"], "crates")
         self.assertCountEqual(jobs[0]["targets"].split(), self.suites)
 
     def test_matrix_preserves_exact_case_names(self):
-        def split(cases, names, exact, index, count):
-            self.assertTrue(exact)
-            return [SimpleNamespace(name=name) for name in names[index - 1::count]]
-
+        matrix = selector["matrix"]
         selected = self.selected("crates/outside/tests/kani.rs")
-        jobs = selector["matrix"](selected, self.cases, split)["include"]
+        jobs = matrix(selected, self.cases)["include"]
         self.assertEqual([(j["kind"], j["targets"]) for j in jobs],
                          [("crates", "outside"), ("mutations", "X1.width")])
         with self.assertRaises(ValueError):
-            selector["matrix"](selected, self.cases, lambda *_: [])
+            matrix(selected, {})
+
+    def test_expensive_suites_split_even_on_small_changes(self):
+        with patch.dict(CRATE_SECONDS, {"dev": 750, "client": 1000, "other": 380, "outside": 35}):
+            jobs = selector["matrix"]({"crates": self.suites, "mutations": []}, {})["include"]
+        self.assertEqual([j["targets"] for j in jobs], ["client", "dev", "other outside"])
+
+    def test_fast_checks_share_a_runner_when_the_other_kind_dominates(self):
+        selection = {"crates": ["dev"], "mutations": list(self.cases)}
+        with patch.dict(MUTATION_SECONDS, {"client": 150, "outside": 90, "other": 20}):
+            jobs = selector["matrix"](selection, self.cases)["include"]
+            self.assertEqual([j["targets"] for j in jobs], ["dev", "X1", "X1.width Y2"])
+            with patch.dict(CRATE_SECONDS, {"dev": 800}):
+                jobs = selector["matrix"](selection, self.cases)["include"]
+            self.assertEqual([j["targets"] for j in jobs], ["dev", "X1 X1.width Y2"])
+
+    def test_already_fast_shards_do_not_get_slower_to_save_a_runner(self):
+        selection = {"crates": [f"test-{i}" for i in range(7)], "mutations": []}
+        jobs = selector["matrix"](selection, {})["include"]
+        self.assertEqual(sorted(len(j["targets"].split()) for j in jobs), [3, 4])
 
     def test_paths_are_nul_terminated(self):
         parse = selector["changed_paths"]
