@@ -114,3 +114,57 @@ fn dirty_pages_observe_overlapping_writes_and_reject_overruns() {
     kani::cover!(stage == 3 && probe == 7 && overrun[1] != expected[probe], "overrun could leave a partial write");
     std::mem::forget(image);
 }
+
+// Model a cached final page by its actual resident extent. This is
+// defensive: into_linkedit now rejects an unaligned limit. Run the
+// production chunk scheduler and partial-page copy with a widened bound.
+#[kani::proof]
+#[kani::unwind(3)]
+fn cached_short_page_accepts_only_complete_chunks() {
+    let old = kani::any_where(|n: &u64| (5..=7).contains(n));
+    let limit = kani::any_where(|n: &u64| (old..=8).contains(n));
+    let original: [u8; 8] = kani::any();
+    let mut image = original;
+    let at: u64 = kani::any();
+    let bytes: [u8; 8] = kani::any();
+    let len = kani::any_where(|n: &usize| *n <= bytes.len());
+    let accepted = write_chunks::<4>(at, len, limit, |offset, index, within, done, count| {
+        assert_eq!(offset, at + done as u64);
+        assert!(count > 0);
+        let page = match index {
+            0 => &mut image[..4],
+            1 => &mut image[4..old as usize],
+            _ => unreachable!(),
+        };
+        copy_partial(page, within, &bytes[done..done + count])
+    })
+    .is_some();
+
+    // Out-of-limit writes fail before touching any page. Within the new
+    // limit, a short second page refuses its entire chunk but cannot undo
+    // a complete first chunk. An empty write asks for no resident bytes.
+    let end = u128::from(at) + len as u128;
+    let admitted = end <= u128::from(limit);
+    let fits = admitted && (len == 0 || end <= u128::from(old));
+    assert_eq!(accepted, fits);
+    let committed_end = if fits {
+        end
+    } else if admitted {
+        4
+    } else {
+        0
+    };
+    let probe = kani::any_where(|n: &u64| *n < old);
+    let changed = at <= probe && u128::from(probe) < committed_end;
+    let expected = if changed { bytes[(probe - at) as usize] } else { original[probe as usize] };
+    let actual = image[probe as usize];
+    assert_eq!(actual, expected);
+    kani::cover!(accepted && at < 4 && end == u128::from(old) && old < limit, "cross into the final cached byte");
+    kani::cover!(admitted && !accepted && at == old, "zero remaining capacity");
+    kani::cover!(admitted && !accepted && at < 4 && actual != original[probe as usize], "first page stays written");
+    kani::cover!(
+        admitted && !accepted && at < 4 && probe == 4 && bytes[(4 - at) as usize] != actual,
+        "no partial copy"
+    );
+    kani::cover!(!admitted && at < 4 && len > 0, "limit rejection before the first chunk");
+}

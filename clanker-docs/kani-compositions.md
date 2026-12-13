@@ -3,7 +3,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current catalog covers 44 harnesses with 148 goals. Native
+goals. The current catalog covers 47 harnesses with 161 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -310,6 +310,9 @@ They do not model arbitrary ELF parsing or prove that all edits succeed.
 
 ### Properties from historical fixes
 
+The [audit of 100 fixes](kani-regression-audit.md) records the frozen
+baseline, individual faults and remaining gaps.
+
 * [X37–X38](../crates/bald-layout-script-segments/src/proofs.rs) cover
   placement inside a declared ELF LOAD. X37 checks any allocated member
   after any 128-bit cursor, distinguishing address and file overflow.
@@ -353,16 +356,30 @@ They do not model arbitrary ELF parsing or prove that all edits succeed.
   retry (559efca463). It models tokenization and simple option discovery,
   assumes no LINK defaults and excludes nested files.
 
+* [X45](../crates/bald-macho-incr-image/tests/kani/overlay.rs) checks
+  the production scheduler and partial copy on two four-byte pages.
+  The last page holds one to three bytes as the write limit increases.
+  A rejected write must leave the exact first-page prefix already
+  committed, if any. The cached slices are supplied directly. The public
+  transition now excludes this short-page state (b2a5fe632e).
+* [X46–X47](../crates/bald-pe-incr-suffix-order/src/proofs.rs) check
+  COFF names containing multiple dollar signs (c0e4723029). For two names
+  up to four bytes each, compare replacement acceptance to whole-name
+  byte order when the common prefix contains a separator. The prior
+  contribution can be present or removed. A separate proof checks the
+  first split, every recovered byte and exemptions for names up to eight
+  bytes. Both allow arbitrary bytes including NUL.
+
 ## Production fault replay
 
 The [composition catalog](../scripts/kani-compositions.tsv) assigns
-one production edit to each of the 44 harnesses. X01 through X21
+one production edit to each of the 47 harnesses. X01 through X21
 require 65 explicit witnesses, including two new GC cases. X22 through
 X24 require seven, X25 through X27 ten and X28 through X36 thirty.
 X37 and X38 require seven more witnesses and X39 through X41 twelve.
-X42 through X44 add seventeen.
-The sort equivalence proof
-now feeds two even addresses to the production
+X42 through X44 add seventeen and X45 through X47 thirteen.
+
+The sort equivalence proof now feeds two even addresses to the production
 ELF64 encoder and checks the reordered sites, first word and encoded
 length. Its two new witnesses cover a descending pair with an unaligned
 base and a duplicate pair. The table retains its original measurements.

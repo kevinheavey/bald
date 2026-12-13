@@ -77,3 +77,80 @@ fn widening_a_run_keeps_one_sorted_envelope_per_owner() {
     kani::cover!(c.0 == 2 && spans[1] == c, "a new owner joins the middle of a suffix run");
     kani::cover!(c.0 == 1 && c.1 < a.1 && a.2 < c.2, "both ends of an existing contribution expand");
 }
+
+// Two names impose an order exactly when their common prefix contains
+// a dollar. Comparing the complete byte strings then gives suffix order
+// without splitting either one. Four arbitrary bytes per name include
+// zero bytes, ungrouped names, empty suffixes and additional dollars.
+#[kani::proof]
+#[kani::unwind(5)]
+fn replacement_respects_whole_name_order() {
+    let (a, b): ([u8; 4], [u8; 4]) = kani::any();
+    let (m, n): (usize, usize) = kani::any();
+    kani::assume(m <= a.len() && n <= b.len());
+    let (old, new) = (&a[..m], &b[..n]);
+    let prior = span(0);
+    let (_, start, end) = span(1);
+    let (remove, out, flags): (bool, u32, u32) = kani::any();
+    let parts = super::ordered(old, 0);
+    assert_eq!(parts.is_some(), old.contains(&b'$'));
+    let Some(parts) = parts else { return };
+    // Start with one run after the owner filtering proved above.
+    let spans = if remove { Vec::new() } else { vec![prior] };
+    let runs = super::Runs(vec![Run::new(1, parts, spans)]);
+    let ok = fits(&runs, out, (new, flags), start, end - start);
+
+    let mut grouped = false;
+    let mut order = m.cmp(&n);
+    for i in 0..m.min(n) {
+        if a[i] != b[i] {
+            order = a[i].cmp(&b[i]);
+            break;
+        }
+        grouped |= a[i] == b'$';
+    }
+    // COMDAT code is exempt. The .pdata family exceeds this bound.
+    let related = grouped && out == 1 && flags & 0x1020 != 0x1020;
+    let applies = related && !remove;
+    let ordered = match order {
+        std::cmp::Ordering::Less => prior.2 <= start,
+        std::cmp::Ordering::Greater => end <= prior.1,
+        std::cmp::Ordering::Equal => true,
+    };
+    let expected = !applies || ordered;
+    assert!(ok == expected);
+    kani::cover!(
+        applies && !ok && n == 4 && b[1] == b'$' && b[3] == b'$' && order.is_lt(),
+        "nested suffix blocked by a lower marker"
+    );
+    kani::cover!(applies && !ok && order.is_gt(), "upper marker blocks replacement");
+    kani::cover!(applies && ok && order.is_eq(), "equal suffixes impose no order");
+    kani::cover!(remove && related && !ordered && ok, "removing a run frees its old slot");
+    kani::cover!(n == 4 && !new.contains(&b'$') && ok, "ungrouped name");
+}
+
+// Check the full short-name field separately. The namespace must be
+// dollar-free, and joining it with the separator and suffix must recover
+// every byte of the original name, including a second separator.
+#[kani::proof]
+#[kani::unwind(9)]
+fn short_name_recovers_every_suffix_byte() {
+    let (bytes, len, flags): ([u8; 8], usize, u32) = kani::any();
+    kani::assume(len <= bytes.len());
+    let name = &bytes[..len];
+    let exception = matches!(name, [b'.', b'p', b'd', b'a', b't', b'a', b'$' | b'.', ..]);
+    let eligible = name.contains(&b'$') && !exception && flags & 0x1020 != 0x1020;
+    let parsed = super::ordered(name, flags);
+    assert_eq!(parsed.is_some(), eligible);
+    if let Some(parts) = parsed {
+        let base = parts.namespace().bytes();
+        let suffix = parts.suffix().bytes();
+        assert!(!base.contains(&b'$'));
+        assert_eq!(base, &name[..base.len()]);
+        assert_eq!(name[base.len()], b'$');
+        assert_eq!(suffix, &name[base.len() + 1..]);
+        kani::cover!(suffix.is_empty(), "empty suffix");
+        kani::cover!(len == 8 && bytes[0] == 0xff && suffix.contains(&b'$'), "non-UTF8 nested name");
+    }
+    kani::cover!(exception && name.contains(&b'$') && !eligible, "grouped exception table");
+}
