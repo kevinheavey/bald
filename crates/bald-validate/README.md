@@ -426,10 +426,12 @@ bald-validate --replay-capture "$second" "$second_pin" \
 ```
 
 The validator authenticates each capture independently. It can reuse
-an immutable input allocation only after checking the new bytes. It
-keeps the necessary placement evidence and releases the previous image
-before opening the next one. A failing prior stage is identified by its
-one-based position among the `--after` arguments. Keep a trusted record
+an immutable input allocation only after checking the new bytes.
+The initial check retains ordered views of the selected objects and
+the placement evidence. Each edit independently resolves its own
+command. The previous image is released before opening the next one.
+A failing prior stage is identified by its one-based position among
+the `--after` arguments. Keep a trusted record
 of their order. The pins identify individual snapshots and cannot show
 that a history is complete.
 
@@ -517,6 +519,24 @@ For aliases of one imported object, require identical provider storage
 and version, exact bindings, one executable address and exactly one
 loader write to the requested row. Competing definitions or independent
 uses of the aliases are outside this profile.
+
+Add `--lld` to check a second cold Clang++ link through Bald's LLD
+personality. Use `--gtest /path/to/googletest_1.16.0.orig.tar.gz` with
+the [pinned archive](https://deb.debian.org/debian/pool/main/g/googletest/googletest_1.16.0.orig.tar.gz)
+to build and validate the Clang++ test executable, change a typeinfo
+reference as a negative control and execute 381 tests. This run excludes
+`SubprocessTest`. Both this edit harness and minigzip disable the driver's
+timing-based replacement backoff to keep route checks reproducible.
+Neither measures normal driver performance.
+
+## Other targets
+
+The freestanding [AArch64](../bald-validate-aarch64),
+[RV64](../bald-validate-riscv64) and [i386 and ARM](../bald-validate-elf32)
+checks have their own input profiles, mutation tests and QEMU runs.
+The [Wasm checker](../bald-validate-wasm) validates static wasm32 and
+memory64 function links. Use the per-target instructions and entry points.
+The x86-64 command does not select these profiles automatically.
 
 ## Separate checks for hosted C++ and LTO
 

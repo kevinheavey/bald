@@ -288,6 +288,16 @@ int main(void) {
     assert!(coverage.excluded_debug.sections > 0);
     let out = bald_validate_elf::parse_pie(&saved.image).unwrap();
     assert!(out.symbols.iter().all(|s| s.name != b"unused"));
+    // Keep the output geometry intact but expose a forbidden debug
+    // section through the section-name table.
+    let strings = out.sections.iter().find(|s| s.name == b".shstrtab").unwrap();
+    let at = strings.offset as usize + strings.data.windows(9).position(|n| n == b".comment\0").unwrap();
+    for name in [b".debug_x", b".zdebug_"] {
+        let mut bad = saved.image.clone();
+        bad[at..at + 8].copy_from_slice(name);
+        let result = validate_invocation(&saved.invocation, &bad);
+        assert!(matches!(&result, Err(Error::Contradiction(s)) if s.contains("--strip-debug")), "{result:?}");
+    }
     let data = out.sections.iter().find(|s| s.name == b".tdata").unwrap();
     let mut bad = saved.image.clone();
     bad[data.offset as usize] ^= 1;

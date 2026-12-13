@@ -210,4 +210,26 @@ mod tests {
         assert_eq!(page_delta(0x9080_0000), -(1 << 32));
         assert_eq!(page_delta(0xf0ff_ffe0), -4096);
     }
+
+    // Enumerate every signed ADR displacement for a relaxed ADRP/ADD
+    // using X1. Encode immlo by Euclidean remainder, immhi by quotient.
+    #[test]
+    fn all_adr_displacements() {
+        let words = |hi: u32, lo: u32| (u64::from(hi) + (u64::from(lo) << 32)).to_le_bytes();
+        let original = words(0x9000_0001, 0x9100_0021);
+        let pc = 0x20_0000u64;
+        for delta in -(1i64 << 20)..(1 << 20) {
+            let lo = delta.rem_euclid(4) as u32;
+            let hi = delta.div_euclid(4).rem_euclid(1 << 19) as u32;
+            let image = words(0xd503_201f, 0x1000_0001 | lo << 29 | hi << 5);
+            let target = pc.checked_add_signed(delta).unwrap();
+            let check = |address| pair(&original, &image, pc - 4, address, elf::R_AARCH64_ADD_ABS_LO12_NC, true);
+            assert!(check(target).unwrap());
+            if delta == 0 {
+                for bit in 0..21 {
+                    assert!(check(target ^ (1 << bit)).is_err());
+                }
+            }
+        }
+    }
 }

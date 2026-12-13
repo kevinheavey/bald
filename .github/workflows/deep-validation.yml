@@ -58,7 +58,7 @@ jobs:
       - uses: ./.github/actions/gnu-binutils
       - name: Release builds and validation harnesses
         run: scripts/test-all.sh --release-checks
-      - name: Validate static ELF images from their input objects
+      - name: Validate ELF and Wasm links from their input objects
         run: |
           python3 scripts/test_validator_dependencies.py
           python3 scripts/check-validator-dependencies.py
@@ -81,6 +81,17 @@ jobs:
           python3 scripts/test_validator_library_survey.py
           probes="$(mktemp -d)"
           trap 'rm -rf "$probes"' EXIT
+          python3 scripts/test_validator_cargo_edits.py
+          python3 scripts/verify-validator-archive-alias.py --linker "$BALD_INTERNAL_TEST_GC_LINKER" --validator "$BALD_INTERNAL_TEST_VALIDATOR"
+          # The test drivers use the usual qemu-user command names.
+          for cpu in aarch64 riscv64 i386 arm; do
+            emulator="$(command -v "qemu-$cpu-static")"
+            ln -s "$emulator" "$probes/qemu-$cpu"
+          done
+          PATH="$probes:$PATH" cargo test --locked --profile ci-test \
+            -p bald-validate-aarch64 -p bald-validate-riscv64 -p bald-validate-elf32 --tests -- --ignored
+          BALD_TEST_LINKER="$PWD/target/release/bald" \
+            cargo test --locked --profile ci-test -p bald-validate-wasm --tests -- --ignored
           python3 scripts/verify-static-gc-libraries.py "$BALD_INTERNAL_TEST_GC_LINKER" --survey-validator "$BALD_INTERNAL_TEST_VALIDATOR" --require-all --capture "$probes/original"
           mv "$probes/original" "$probes/moved"
           python3 scripts/verify-static-gc-libraries.py --survey-validator "$BALD_INTERNAL_TEST_VALIDATOR" --require-all --replay "$probes/moved"

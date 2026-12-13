@@ -10,8 +10,11 @@ cargo build --locked --release -p bald-validate-wasm --example validate-wasm
 target/release/examples/validate-wasm bald gc entry app.wasm main.o helpers.o
 ```
 
-The first argument selects `bald`, `incremental` (Bald with reserved space)
-or `lld` (tested with LLVM 18). The second selects `gc` or `no-gc`. Use
+For a `-mwasm64` link, add `--memory64` before the runtime argument.
+The Rust API exposes `validate` for wasm32 and `validate64` for memory64.
+
+The runtime argument selects `bald`, `incremental` (Bald with reserved space)
+or `lld` (tested with LLVM 18). Next select `gc` or `no-gc`. Use
 `--no-entry` and a single `--export` with the default memory layout. Exit
 status 0 means verified, 1 means a contradiction and 2 means an unsupported
 input or invocation.
@@ -38,10 +41,14 @@ input or invocation.
   three zero-filled reservations, an empty data segment count and NOP
   padding immediately before each body's final end opcode. Each published
   image is checked from the current objects, independent of cache contents.
+* Each memory import and the exported memory must have the requested
+  address width. For memory64 each object must import the 64-bit linear
+  memory, and a synthetic stack pointer must be an i64 when present.
+  Direct calls still have 32-bit function indices.
 
-The caller supplies the complete trusted invocation and objects. This first
-profile covers unstripped wasm32 with i32 signatures, ordinary integer
-operations, byte loads from the sole linear memory and direct calls. There
+The caller supplies the complete trusted invocation and objects. The
+profile covers unstripped wasm32 and memory64 with i32 and i64 signatures,
+integer operations, unsigned byte loads from the sole memory and direct calls. There
 are no unresolved imports, initialized data, indirect calls, user globals,
 weak symbols, COMDATs, archives or compressed relocation operands. Producer
 and target feature annotations and the module display name are outside the
@@ -49,9 +56,10 @@ claim. The native code generator and source-level semantics remain trusted.
 
 ## Reproduce the checks
 
-With Clang 18, Node, wasm-ld and the multi-format Bald binary available,
-run the integration tests. They check a type-correct wrong call, changed
-exports, input records, stale outputs and incremental reservations.
+With Clang 18, Node with memory64 support (tested with Node 24), wasm-ld
+and the multi-format Bald binary available, run the integration tests.
+They check type-correct wrong calls, changed exports, input records,
+address width, stale outputs and incremental reservations.
 
 ```sh
 BALD_TEST_LINKER="$PWD/target/release/bald" \
@@ -64,7 +72,9 @@ The harness checks its SHA-256, compiles Adler-32 with a small wrapper, checks
 four cold links and five incremental stages, then compares Node's results
 with Python's zlib at nine input sizes. The last source change uses
 `adler32_z` directly. Both implementations return the same checksums but
-the old image has an extra live function.
+the old image has an extra live function. Repeat with `--memory64` and a
+fresh destination for the wasm64 variant. Node passes the buffer pointer
+as a BigInt for that variant.
 
 ```sh
 python3 scripts/verify-validator-wasm.py --zlib /path/to/zlib.tar.gz \

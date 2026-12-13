@@ -2,9 +2,17 @@
 use bald_validate_wasm::{Error, Runtime};
 use std::path::Path;
 fn run() -> Result<(), Error> {
-    let mut args = std::env::args_os().skip(1);
-    let usage =
-        || Error::Unsupported("usage: validate-wasm bald|incremental|lld gc|no-gc EXPORT IMAGE OBJECT...".into());
+    let mut args = std::env::args_os().skip(1).peekable();
+    let validate = if args.next_if(|s| s == "--memory64").is_some() {
+        bald_validate_wasm::validate64
+    } else {
+        bald_validate_wasm::validate
+    };
+    let usage = || {
+        Error::Unsupported(
+            "usage: validate-wasm [--memory64] bald|incremental|lld gc|no-gc EXPORT IMAGE OBJECT...".into(),
+        )
+    };
     let runtime = match args.next().as_deref().and_then(|s| s.to_str()) {
         Some("incremental") => Runtime::BaldIncremental,
         Some("bald") => Runtime::Bald,
@@ -26,7 +34,7 @@ fn run() -> Result<(), Error> {
         return Err(usage());
     }
     let rows = inputs.iter().map(Vec::as_slice).collect::<Vec<_>>();
-    let c = bald_validate_wasm::validate(&rows, &image, &export, gc, runtime)?;
+    let c = validate(&rows, &image, &export, gc, runtime)?;
     println!(
         "verified {} functions, {} fields, {} bytes, {} discarded functions",
         c.functions, c.fields, c.bytes, c.discarded

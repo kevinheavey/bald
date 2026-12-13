@@ -210,7 +210,7 @@ def history(args, cc, work, env):
     # Reuse the cold build's objects. Each step runs a new compiler
     # driver process and captures its actual linker command.
     root = work.parent
-    env = dict(env, BALD_CACHE=str(root / "cache"))
+    env = dict(env, BALD_CACHE=str(root / "cache"), BALD_INTERNAL_REPLACE_SPACING="0")
     previous = None
     initial = None
     # GCC 14 emits an object larger than the inspection limit. Require

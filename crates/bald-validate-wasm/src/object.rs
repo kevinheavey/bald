@@ -28,9 +28,10 @@ fn ordinary(op: &Operator<'_>) -> bool {
             | Op::Drop
             | Op::Select
             | Op::I32Const { .. }
-            // Both modules have one accepted wasm32 memory at index 0.
+            // Both modules have one accepted memory at index 0.
             // No memory-address relocations are accepted.
             | Op::I32Load8U { .. }
+            | Op::I64Load8U { .. }
             | Op::I32Add
             | Op::I32Sub
             | Op::I32Mul
@@ -60,17 +61,50 @@ fn ordinary(op: &Operator<'_>) -> bool {
             | Op::I32LeU
             | Op::I32GeS
             | Op::I32GeU
+            | Op::I64Const { .. }
+            | Op::I32WrapI64
+            | Op::I64ExtendI32S
+            | Op::I64ExtendI32U
+            | Op::I64Add
+            | Op::I64Sub
+            | Op::I64Mul
+            | Op::I64DivS
+            | Op::I64DivU
+            | Op::I64RemS
+            | Op::I64RemU
+            | Op::I64And
+            | Op::I64Or
+            | Op::I64Xor
+            | Op::I64Shl
+            | Op::I64ShrS
+            | Op::I64ShrU
+            | Op::I64Rotl
+            | Op::I64Rotr
+            | Op::I64Clz
+            | Op::I64Ctz
+            | Op::I64Popcnt
+            | Op::I64Eqz
+            | Op::I64Eq
+            | Op::I64Ne
+            | Op::I64LtS
+            | Op::I64LtU
+            | Op::I64GtS
+            | Op::I64GtU
+            | Op::I64LeS
+            | Op::I64LeU
+            | Op::I64GeS
+            | Op::I64GeU
             | Op::Br { .. }
             | Op::BrIf { .. }
             | Op::Else
             | Op::BrTable { .. }
-            | Op::Block { blockty: BlockType::Empty | BlockType::Type(ValType::I32) }
-            | Op::Loop { blockty: BlockType::Empty | BlockType::Type(ValType::I32) }
-            | Op::If { blockty: BlockType::Empty | BlockType::Type(ValType::I32) }
+            | Op::Block { blockty: BlockType::Empty | BlockType::Type(ValType::I32 | ValType::I64) }
+            | Op::Loop { blockty: BlockType::Empty | BlockType::Type(ValType::I32 | ValType::I64) }
+            | Op::If { blockty: BlockType::Empty | BlockType::Type(ValType::I32 | ValType::I64) }
     )
 }
 
-pub fn read(bytes: &[u8]) -> Result<Object<'_>, String> {
+pub fn read(bytes: &[u8], memory64: bool) -> Result<Object<'_>, String> {
     valid(bytes)?;
     let mut module = Module::default();
     let mut imports = Vec::new();
@@ -106,7 +140,7 @@ pub fn read(bytes: &[u8]) -> Result<Object<'_>, String> {
                         TypeRef::Memory(ty)
                             if !memory
                                 && item.name == "__linear_memory"
-                                && !ty.memory64
+                                && ty.memory64 == memory64
                                 && !ty.shared
                                 && ty.initial == 0
                                 && ty.maximum.is_none()
@@ -155,6 +189,9 @@ pub fn read(bytes: &[u8]) -> Result<Object<'_>, String> {
             _ => return Err("unsupported object section".into()),
         }
     }
+    if memory64 && !memory {
+        return Err("missing memory64 import".into());
+    }
     let mut ids = Vec::new();
     let mut names = vec![None; module.funcs.len()];
     let mut unique = BTreeSet::new();
@@ -198,8 +235,8 @@ pub fn read(bytes: &[u8]) -> Result<Object<'_>, String> {
     let mut calls = Vec::new();
     for body in &module.code {
         for local in body.get_locals_reader().map_err(parse_error)? {
-            if local.map_err(parse_error)?.1 != ValType::I32 {
-                return Err("non-i32 local".into());
+            if !matches!(local.map_err(parse_error)?.1, ValType::I32 | ValType::I64) {
+                return Err("non-integer local".into());
             }
         }
         let mut fields = BTreeMap::new();

@@ -67,7 +67,7 @@ def build(args, cc, root, work, stage):
     if stage == 5:
         edit(work / "gzlib.c", HUFFMAN, DEFAULT)
     dest = root / str(stage)
-    env = dict(environment(), BALD_CACHE=str(root / "cache"), DRIVER=str(root / "ld.bfd"),
+    env = dict(environment(), BALD_CACHE=str(root / "cache"), BALD_INTERNAL_REPLACE_SPACING="0", DRIVER=str(root / "ld.bfd"),
                DEST=str(dest), SNAPSHOT=str(args.snapshot))
     flags = f"-B{root}/shim/ -fuse-ld=bfd -Wl,--no-fork,--incremental,--stats"
     if stage >= 4 and not args.keep_binding:

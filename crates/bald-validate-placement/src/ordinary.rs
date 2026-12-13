@@ -1,6 +1,7 @@
 //! Derive ordinary contribution extents directly from input order.
 use crate::{Error, Input, Location, Locations};
-use bald_validate_elf::{Elf, Section};
+use bald_validate_elf::ReadError::Unsupported;
+use bald_validate_elf::{Elf, ReadError, Section, parse};
 use std::collections::BTreeMap;
 
 // Canonical multi-byte x86 NOPs up to 10 bytes, with the largest first.
@@ -110,6 +111,55 @@ pub struct Prior {
     pub order: Vec<usize>,
     /// Original code slot sizes, keyed by current live input identity.
     pub text: BTreeMap<Input, u64>,
+}
+
+fn definitions<'a>(obj: &Elf<'a>) -> Vec<&'a [u8]> {
+    let mut names: Vec<_> =
+        obj.symbols.iter().filter(|s| s.bind == 1 && s.section != 0 && !s.name.is_empty()).map(|s| s.name).collect();
+    names.sort_unstable();
+    names
+}
+
+impl Prior {
+    /// A new reference can extract the same archive members in a different
+    /// order. Match only uniquely identified sets of strong definitions. This
+    /// order describes physical slots; binding, GC, references and symbol checks
+    /// all keep the newly selected input indices.
+    pub fn from_captures(
+        old: &[&[u8]],
+        current: &[&[u8]],
+        objects: &[Elf<'_>],
+        gc_sections: bool,
+    ) -> Result<Self, ReadError> {
+        if old.len() != objects.len() || objects.len() != current.len() {
+            return Err(Unsupported("different object count in initial link".into()));
+        }
+        if gc_sections {
+            return Ok(Self::default());
+        }
+        let mut remaining = BTreeMap::new();
+        let mut order: Vec<_> = (0..objects.len()).collect();
+        for (i, obj) in objects.iter().enumerate() {
+            if current[i] == old[i] {
+                continue;
+            }
+            let names = definitions(obj);
+            if names.is_empty() || remaining.insert(names, i).is_some() {
+                return Err(Unsupported("ambiguous changed object identities".into()));
+            }
+        }
+        for (i, &bytes) in old.iter().enumerate() {
+            if current[i] == bytes {
+                continue;
+            }
+            let names = definitions(&parse(bytes)?);
+            order[i] = remaining.remove(&names).ok_or_else(|| Unsupported("changed object definition set".into()))?;
+        }
+        if order.iter().copied().eq(0..objects.len()) {
+            order.clear()
+        }
+        Ok(Self { order, ..Self::default() })
+    }
 }
 
 #[derive(Default)]

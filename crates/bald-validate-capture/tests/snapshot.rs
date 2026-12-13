@@ -403,3 +403,29 @@ fn command_line_replays_in_history_order_and_requires_every_snapshot() {
         assert!(captures(bad.into_iter()).is_err());
     }
 }
+
+#[test]
+fn retained_members_are_exact_views_of_the_original_inputs() {
+    use bald_validate_capture::members::Members;
+    use std::sync::Arc;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let driver = root.join("ld.bfd");
+    let cold = root.join("cold");
+    let pin = fixture(root).prepare(&driver).unwrap().seal(&cold).unwrap();
+    let mut files = replay(&cold, &pin).unwrap().invocation.inputs;
+    files[1].thin.push(Arc::from(&b"thin"[..]));
+    let whole = files[0].bytes.as_ref();
+    let part = &files[1].bytes[2..6];
+    let thin = files[1].thin[0].as_ref();
+    let order = [part, whole, part, thin];
+    let saved = Members::record(&files, &order).unwrap();
+    for (&actual, expected) in saved.views().iter().zip(order) {
+        assert!(std::ptr::eq(actual, expected));
+    }
+    let copy = part.to_vec();
+    assert!(Members::record(&files, &[&copy]).is_none());
+    assert!(Members::record(&files, &[&part[..0]]).is_none());
+    drop(files);
+    assert_eq!(saved.views(), [b"arch".as_slice(), b"\x7fELFentry", b"arch", b"thin"]);
+}

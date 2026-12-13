@@ -31,7 +31,7 @@ comparison with another linker can support that claim. None alone closes it.
 | 4. Dynamic ELF | A PIE and its own shared library, then ordinary GCC and Clang programs linked against the system runtime | Hosted GCC and Clang executables, versioned providers and glibc client edits pass in the profiles below |
 | 5. Real toolchains | Cargo rebuilds, a Rust CLI, a C++ application and a self-hosted Bald link, including incremental dynamic edits | Cargo workspace, ripgrep dev and release, Ninja with two compilers and the native Bald self-link pass. See the separate edit results below |
 | 6. Application corpus | Replay and validate the seven Linux application links below, with the original settings | Seven manifests inventoried. None of those seven original captures replayed here |
-| 7. Other targets and formats | Independent per-target application and edit-history results | AArch64, RV64, i386 and ARM/Thumb freestanding checks pass under QEMU. See the target matrix |
+| 7. Other targets and formats | Independent per-target application and edit-history results | AArch64, RV64, i386 and ARM/Thumb freestanding checks pass under QEMU. Wasm32 and memory64 check a zlib function with edits. See the target matrix |
 
 Milestone numbers give the preferred delivery order. Some work can
 proceed in parallel. Start dynamic binding on small libraries as
@@ -365,6 +365,11 @@ Ten further incremental images passed, including a help edit, a version
 change inside the archive and no-op restarts. G++ took a full fallback
 on the first edit due to the inspection byte limit. The other three edits
 took the replacement path. All four stale-image controls failed as required.
+The same Clang++ inputs also passed through Bald's LLD personality.
+The separate Clang++ `ninja_test` link with GoogleTest 1.16.0 checked
+3,105 contributions, 77,557 fields, 3,131 unwind records and 4,628
+dynamic fields. It rejected a changed typeinfo reference. The program
+passed 381 tests, excluding the SubprocessTest suite.
 
 The local T5 cold build produced two byte-identical Bald executables
 of 531,494,032 bytes and executed a probe with each. The independent
@@ -392,9 +397,10 @@ The leaf check covered 1,249,269 contributions, 3,876,900 fields,
 in 73 seconds. Checking the dependency edit and its initial link took
 105 seconds and 6,088,076 KiB peak RSS in one local run. With shared
 immutable inputs and only the needed baseline retained, one run of the
-same pair took 79 seconds and 3,815,292 KiB. These are individual runs
-on a shared host. Both counts
-exclude the same non-allocated DWARF as the cold build. Replaying the preceding
+same pair took 79 seconds and 3,815,292 KiB. Streaming the prior
+image and retaining validated object ranges brought peak RSS to
+3,270,340 KiB in another run. These are individual observations on a
+shared host. Both counts exclude the same non-allocated DWARF as the cold build. Replaying the preceding
 executables against the new inputs failed at the leaf version byte and
 the missing current string placement, respectively. This covers
 the final native link. The build driver and intermediate links need
@@ -481,7 +487,24 @@ reserved slots. The [ELF32 profile](../crates/bald-validate-elf32)
 checks implicit addends in i386 assembly and compiler output and eight
 combinations of ARM and Thumb code across the entry, bridge and C body.
 QEMU ran the outputs from Bald and LLD. The ARM cases cover simple
-CANTUNWIND records only. These profiles exclude dynamic loading.
+CANTUNWIND records only. Each 32-bit target also has a six-publication
+edit history covering changed inputs, a no-op and full fallbacks.
+Only i386 demonstrated in-place data patches in this pair. These profiles
+exclude dynamic loading.
+
+**W1 evidence.** The [Wasm validator](../crates/bald-validate-wasm)
+checks unstripped static direct calls, signatures, GC, function identity,
+exports, integer bodies, stack and memory layout and incremental slots.
+A type-correct call to the wrong function still ran under Node. It
+returned 19 instead of 42 and failed the relocation check. The wide
+case crosses index 127, swaps names with calls, and accepts an equivalent
+reordering when the bodies move too. A disconnected recursive pair
+tests both retention and removal. The [Adler-32 harness](../scripts/verify-validator-wasm.py)
+uses four cold links and five incremental stages for each of wasm32 and
+memory64. Calling `adler32_z` directly preserves all nine checksums
+but the previous image has an extra live function. This is a real
+zlib routine with a wrapper. Full application captures, arbitrary
+data initialization, indirect calls and shared modules remain open.
 
 Start a second format only after A2 and the first end-to-end ELF
 application, unless a concrete regression warrants pulling one forward.
@@ -507,6 +530,16 @@ obligations or explicit unsupported outcomes.
 | Q3 | Composition | Mutate both a wrong field and the metadata that appears to justify it. Omit, repeat, swap and replay placement rows. Require rejection for the intended reason and acceptance of a second valid layout. |
 | Q4 | Failure triage | Reproduce with frozen inputs. Separate bad output, checker bug, unsupported semantics and capture error. Minimize to a checked-in reproducer. Preserve the failing revision and require the fixed revision to pass. |
 | Q5 | CI and independence | Check Cargo dependencies in both directions. Run small positive and negative cases on relevant changes, full histories in deep validation, and pinned external captures on provisioned hosts. Missing prerequisites never produce a green coverage result. |
+
+The bounded [whole-string check](../crates/bald-validate-merge/src/prior.rs)
+uses Kani to compare the live, inactive and corrupt classifications
+against indexed byte comparisons for lengths up to 4, 6 and 8 bytes
+respectively for old, current and output slices. It does not prove
+which section owns a string. Separate fixed-register tests exhaust
+the AArch64 ADR displacement, ARM and Thumb MOVW/MOVT immediates,
+and RV64 J, B, CJ and CB displacements. The RV64 edit test checks
+81 four-call schedules at 33 input boundaries. These finite domains
+exclude arbitrary instructions, registers and layouts.
 
 Keep [output consistency](../scripts/verify-output.py), [fresh-link comparisons](../scripts/verify-relink.py),
 execution tests and performance measurements. A valid link can differ
