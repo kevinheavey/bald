@@ -13,8 +13,8 @@ fn merged_directory_keeps_ilt_iat_and_named_entries_consistent() {
                 by_ordinal: false,
             })
             .collect();
-        for base in [0x2000, 0x2004] {
-            let mut table = plan(&needed, 8).unwrap();
+        for (base, width) in [(0x2000, 4), (0x2004, 4), (0x2000, 8), (0x2004, 8)] {
+            let mut table = plan(&needed, width).unwrap();
             table.align_tables(base);
             let bytes = write(&table, base).unwrap();
             assert_eq!(bytes.len() as u64, table.size);
@@ -23,10 +23,10 @@ fn merged_directory_keeps_ilt_iat_and_named_entries_consistent() {
                 let get32 = |offset| Le::get_at::<u32>(&bytes, offset) as u64;
                 let ilt = get32(descriptor);
                 let iat = get32(descriptor + 16);
-                assert_eq!((ilt % 8, iat % 8), (0, 0));
+                assert_eq!((ilt % width, iat % width), (0, 0));
                 assert_eq!(table.slot_off[import.symbol.as_slice()] + base, iat);
-                let hint_name =
-                    u64::from_le_bytes(bytes[(ilt - base) as usize..(ilt - base + 8) as usize].try_into().unwrap());
+                let lookup = (ilt - base) as usize;
+                let hint_name = if width == 4 { get32(lookup) } else { Le::get_at::<u64>(&bytes, lookup) };
                 assert!(bytes[(hint_name - base) as usize + 2..].starts_with(import.name.as_slice()));
             }
         }

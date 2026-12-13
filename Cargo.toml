@@ -1018,7 +1018,7 @@ bald-pe-pseudo-reloc = { path = "crates/bald-pe-pseudo-reloc", version = "1.0.0"
 bald-pe-implib = { path = "crates/bald-pe-implib", version = "5.0.0" }
 bald-pe-implib-archive = { path = "crates/bald-pe-implib-archive", version = "1.0.0" }
 bald-pe-implib-names = { path = "crates/bald-pe-implib-names", version = "5.0.0" }
-bald-pe-import = { path = "crates/bald-pe-import", version = "3.0.1" }
+bald-pe-import = { path = "crates/bald-pe-import", version = "4.0.0" }
 bald-pe-incr = { path = "crates/bald-pe-incr", version = "1.0.0" }
 bald-pe-incr-absolute = { path = "crates/bald-pe-incr-absolute", version = "1.0.0" }
 bald-pe-incr-archive = { path = "crates/bald-pe-incr-archive", version = "1.0.0" }
