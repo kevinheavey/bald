@@ -86,9 +86,21 @@ pub struct Invocation {
     pub interpreter: Option<String>,
     pub soname: Option<String>,
     pub version_script: Option<(PathBuf, Arc<[u8]>)>,
-    /// Only populated by inventory_with. Always refuse an image verdict
-    /// if any command option still needs an output-side check.
+    /// Flags whose checks require the image, or are inventory-only.
+    /// Preserved in the capture manifest for exact replay.
     pub unchecked: Vec<String>,
+}
+
+impl Invocation {
+    /// These output flags are checkable only after establishing the static
+    /// executable profile. Preserve their exact spellings in old captures.
+    pub fn checkable_options(&self) -> bool {
+        self.unchecked.is_empty()
+            || self.no_incremental
+                && !self.shared
+                && !self.pie
+                && self.unchecked.iter().all(|flag| matches!(flag.as_str(), "-z relro" | "-z now" | "-O1"))
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -127,15 +139,15 @@ pub fn capture_with(
     read: impl FnMut(&Path) -> io::Result<Vec<u8>>,
 ) -> Result<Invocation, Error> {
     let cmd = inventory_with(cwd, argv, read)?;
-    if !cmd.unchecked.is_empty() {
+    if !cmd.checkable_options() {
         return Err(Error::Unsupported(format!("output options {:?}", cmd.unchecked)));
     }
     Ok(cmd)
 }
 
 /// Resolve the same inputs while retaining additional output-only switches
-/// used by compiler drivers. For capture surveys only. These flags are
-/// outside the image validator's contract and listed under `unchecked`.
+/// used by compiler drivers. For capture surveys only. Check the returned
+/// invocation with Invocation::checkable_options before validation.
 pub fn inventory_with(
     cwd: &Path,
     argv: &[OsString],

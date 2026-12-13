@@ -123,6 +123,8 @@ fn inventory(
             }
             if s.flags & 2 == 0 {
                 if debug::is_debug(s)
+                    || s.name == b".note.gnu.property"
+                    || bald_validate_archive::excluded_metadata(obj, idx)
                     || matches!(s.kind, 0 | 2 | 3 | 4 | 17)
                     || matches!(s.name, b".note.GNU-stack" | b".comment") && s.kind == 1
                 {
@@ -170,9 +172,12 @@ fn archive_error(error: bald_validate_archive::Error) -> Error {
 pub fn validate_invocation(cmd: &bald_validate_invocation::Invocation, image: &[u8]) -> Result<Coverage, Error> {
     use bald_validate_archive::{Input, Mode, select_with};
     use bald_validate_invocation::Driver;
-    if !cmd.unchecked.is_empty() {
+    if !cmd.checkable_options() {
         return Err(Error::Unsupported(format!("unchecked output options {:?}", cmd.unchecked)));
     }
+    // Static mapping already excludes dynamic binding (-z now) and checks
+    // PT_GNU_RELRO against every protected section. -O1 still has to satisfy
+    // all byte, relocation and string merge obligations.
     let options = Options {
         stripped: cmd.stripped,
         emit_relocs: cmd.emit_relocs,

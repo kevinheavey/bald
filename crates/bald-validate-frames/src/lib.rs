@@ -108,7 +108,9 @@ fn records(bytes: &[u8], require_terminator: bool) -> Result<Vec<Record<'_>>, &'
 fn section<'a>(elf: &Elf<'a>, name: &[u8]) -> Result<Option<(usize, Section<'a>)>, &'static str> {
     let mut found = elf.sections.iter().copied().enumerate().filter(|(_, s)| s.name == name);
     let Some((index, s)) = found.next() else { return Ok(None) };
-    if found.next().is_some() || s.kind != 1 || s.flags != 2 || s.size != s.data.len() as u64 {
+    // LLVM emits SHT_X86_64_UNWIND for relocatable .eh_frame.
+    let unwind = elf.kind == 1 && name == b".eh_frame" && s.kind == 0x7000_0001;
+    if found.next().is_some() || s.kind != 1 && !unwind || s.flags != 2 || s.size != s.data.len() as u64 {
         return Err("duplicate or invalid section");
     }
     Ok(Some((index, s)))
