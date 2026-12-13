@@ -60,7 +60,7 @@ class Mutations(unittest.TestCase):
     def test_compositions_cover_distinct_harnesses_and_share_base(self):
         cases = runner["catalog"](runner["ROOT"])
         composed = [case for name, case in cases.items() if name.startswith("X")]
-        self.assertEqual(len({(c.proof, c.harness) for c in composed}), 47)
+        self.assertEqual(len({(c.proof, c.harness) for c in composed}), 52)
         planner = runpy.run_path(str(Path(__file__).with_name("kani-changes.py")))
         selected = {"crates": planner["crates_with_proofs"](), "mutations": sorted(cases)}
         jobs = planner["matrix"](selected, cases, full_review=True)["include"]

@@ -166,11 +166,29 @@ pub fn sites<'a>(
     }
     let thunk_bytes =
         (sites.len() as u64).checked_mul(THUNK_SIZE * 2).context("too many ARM64 range-extension thunks")?;
-    let upper = sections.outsecs.iter().try_fold(thunk_bytes.saturating_add(extra), |span, section| {
-        span.checked_add(section.size)
-            .and_then(|value| value.checked_add(section_align.max(section.align)))
-            .context("PE virtual image size overflow")
-    })?;
+    let upper = image_span(&sections.outsecs, thunk_bytes.saturating_add(extra), section_align)
+        .context("PE virtual image size overflow")?;
+    prune_sites(&mut sites, sections, (upper, tail_reserves), unresolved, (imports, tail), |sites| {
+        known::targets(objects, sections, sites, imports)
+    });
+    Ok(sites)
+}
+
+fn image_span(outsecs: &[OutSec], initial: u64, section_align: u64) -> Option<u64> {
+    outsecs.iter().try_fold(initial, |span, section| {
+        span.checked_add(section.size)?.checked_add(section_align.max(section.align))
+    })
+}
+
+// Resolve only the surviving sites. Most small images need no symbol lookup.
+fn prune_sites<'a>(
+    sites: &mut Vec<Site<'a>>,
+    sections: &SectionPlan<'_>,
+    (upper, tail_reserves): (u64, bool),
+    unresolved: Unresolved<'_>,
+    (imports, tail): (&ImportThunks<'_>, u64),
+    resolve: impl FnOnce(&[Site<'a>]) -> Vec<Option<known::Destination>>,
+) {
     // Tail reserves leave distances within an output section alone but put
     // room of any size between output sections: with more than one holding
     // code, a branch may cross it, so the span bounds nothing. The exact
@@ -191,7 +209,7 @@ pub fn sites<'a>(
             || unresolved.is_some_and(|unresolved| matches!(site.target, Target::Name(name, _) if unresolved(name)))
     }) {
         sites.clear();
-        return Ok(sites);
+        return;
     }
     sites.retain(|site| {
         matches!(site.target, Target::Absolute(..))
@@ -200,12 +218,11 @@ pub fn sites<'a>(
             || unresolved.is_some_and(|unresolved| matches!(site.target, Target::Name(name, _) if unresolved(name)))
     });
     if !sites.is_empty() {
-        let targets = known::targets(objects, sections, &sites, imports);
+        let targets = resolve(sites);
         if sites.iter().zip(targets).all(|(site, target)| known::reaches(site, target, (sections, imports, tail))) {
             sites.clear();
         }
     }
-    Ok(sites)
 }
 
 /// Place each site's thunk in `text`: after the `text` contribution holding

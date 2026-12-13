@@ -20,7 +20,10 @@ pub const NO_CONTRIBUTION: [u8; 28] =
 pub struct ModuleStreamIndex(std::num::NonZeroU16);
 impl ModuleStreamIndex {
     pub fn new(index: u16) -> Result<Self> {
-        std::num::NonZeroU16::new(!index).map(Self).context("nil DBI module stream index")
+        Self::checked(index).context("nil DBI module stream index")
+    }
+    fn checked(index: u16) -> Option<Self> {
+        std::num::NonZeroU16::new(!index).map(Self)
     }
     pub fn get(self) -> u16 {
         !self.0.get()
@@ -109,6 +112,13 @@ impl Recipe for Stripped {
     }
 }
 
+fn write_module_stream(record: &mut [u8], stream: Option<&ModuleStream>, stripped: bool) {
+    let stream = if stripped { None } else { stream };
+    Le::put_at::<u16>(record, 34, stream.map_or(u16::MAX, |s| s.index.get()));
+    Le::put_at::<u32>(record, 36, stream.map_or(0, |s| s.symbols_size));
+    Le::put_at::<u32>(record, 44, stream.map_or(0, |s| s.c13_size));
+}
+
 fn write_dbi<R: Recipe>(machine: u16, modules: &[DbiModule<'_>], extra: &DbiExtra<'_>, recipe: R) -> Result<Vec<u8>> {
     let mut out = vec![0u8; 64];
     for module in modules {
@@ -117,12 +127,8 @@ fn write_dbi<R: Recipe>(machine: u16, modules: &[DbiModule<'_>], extra: &DbiExtr
         if let Some(first) = &module.first {
             out[start + 4..start + 32].copy_from_slice(first);
         }
-        if R::STRIPPED {
-            Le::put_at::<u16>(&mut out, start + 34, u16::MAX);
-        } else {
-            Le::put_at::<u16>(&mut out, start + 34, module.stream.as_ref().map_or(u16::MAX, |s| s.index.get()));
-            Le::put_at::<u32>(&mut out, start + 36, module.stream.as_ref().map_or(0, |s| s.symbols_size));
-            Le::put_at::<u32>(&mut out, start + 44, module.stream.as_ref().map_or(0, |s| s.c13_size));
+        write_module_stream(&mut out[start..], module.stream.as_ref(), R::STRIPPED);
+        if !R::STRIPPED {
             Le::put_at::<u16>(
                 &mut out,
                 start + 48,
@@ -313,8 +319,9 @@ fn index_streams_reserve_nil() {
 
 #[test]
 fn present_modules_exclude_the_nil_index() {
-    assert_eq!(ModuleStreamIndex::new(0).unwrap().get(), 0);
-    assert_eq!(ModuleStreamIndex::new(u16::MAX - 1).unwrap().get(), u16::MAX - 1);
+    for index in 0..u16::MAX {
+        assert_eq!(ModuleStreamIndex::new(index).unwrap().get(), index);
+    }
     assert!(ModuleStreamIndex::new(u16::MAX).is_err());
     assert_eq!(std::mem::size_of::<Option<ModuleStream>>(), std::mem::size_of::<ModuleStream>());
 }

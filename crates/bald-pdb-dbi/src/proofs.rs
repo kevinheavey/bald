@@ -225,3 +225,30 @@ mod file_info {
         kani::cover!(split == 1 && !duplicate_first, "final module repeats its own name");
     }
 }
+
+#[kani::proof]
+#[kani::unwind(3)]
+fn module_index_survives_dbi_encoding_without_aliasing_nil() {
+    use super::{ModuleStream, ModuleStreamIndex, write_module_stream};
+
+    let raw: u16 = kani::any();
+    let result = ModuleStreamIndex::checked(raw);
+    assert!(result.is_some() == (raw != 0xffff));
+    kani::cover!(result.is_none() && raw == 0xffff, "reject reserved module index");
+    let Some(index) = result else { return };
+    let (present, stripped): (bool, bool) = kani::any();
+    let (symbols_size, c13_size): (u32, u32) = kani::any();
+    let stream = present.then_some(ModuleStream { index, symbols_size, c13_size });
+    let mut bytes = [0; 64];
+    write_module_stream(&mut bytes, stream.as_ref(), stripped);
+    let word = |at: usize| u16::from_le_bytes([bytes[at], bytes[at + 1]]);
+    let size = |at: usize| u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
+    let visible = present && !stripped;
+    assert!(word(34) == if visible { raw } else { 0xffff });
+    assert!(size(36) == if visible { symbols_size } else { 0 });
+    assert!(size(44) == if visible { c13_size } else { 0 });
+    kani::cover!(visible && raw == 0, "zero stream index");
+    kani::cover!(visible && raw == 65534, "highest present stream");
+    kani::cover!(!stripped && !present, "streamless import module");
+    kani::cover!(stripped && present && symbols_size != 0, "stripped private stream");
+}

@@ -387,16 +387,10 @@ impl<const TRACE: bool> Replay<'_, TRACE> {
     fn offer(&mut self, member: usize) {
         self.offered = member + 1;
         let pending = self.pending[member];
-        let trigger = (pending || !self.variants.is_empty())
-            .then(|| {
-                self.input.definitions[member].iter().position(|&id| {
-                    (pending && self.state[id] == Name::Undefined)
-                        || (matches!(self.state[id], Name::Defined(_))
-                            && self.variants.get(&id).is_some_and(Variants::undefined))
-                })
-            })
-            .flatten();
-        for (index, &id) in self.input.definitions[member].iter().enumerate() {
+        let definitions = self.input.definitions[member];
+        let variants = (!self.variants.is_empty()).then_some(|id| self.variants.get(&id));
+        let trigger = extraction_trigger(definitions, pending, &self.state, variants);
+        for (index, &id) in definitions.iter().enumerate() {
             self.note_symbol(id);
             if trigger == Some(index) {
                 self.extract(member, id);
@@ -410,6 +404,25 @@ impl<const TRACE: bool> Replay<'_, TRACE> {
             }
         }
     }
+}
+
+/// The first name in this offer that needs the member. A definition
+/// can leave a different, directly called signature unfilled even when
+/// the pending reference was already handled by an earlier provider.
+fn extraction_trigger<'a>(
+    definitions: &[usize],
+    pending: bool,
+    state: &[Name],
+    variants: Option<impl Fn(usize) -> Option<&'a Variants>>,
+) -> Option<usize> {
+    if !pending && variants.is_none() {
+        return None;
+    }
+    definitions.iter().position(|&id| match state[id] {
+        Name::Undefined => pending,
+        Name::Defined(_) => variants.as_ref().and_then(|lookup| lookup(id)).is_some_and(Variants::undefined),
+        Name::Absent | Name::Provided => false,
+    })
 }
 
 pub fn order(input: &Input<'_>) -> Order {
@@ -625,3 +638,6 @@ pub fn string_set_order<'s>(keys: impl IntoIterator<Item = &'s str>) -> Vec<&'s 
 mod tests {
     include!("../tests/unit/load_order.rs");
 }
+
+#[cfg(kani)]
+mod proofs;
