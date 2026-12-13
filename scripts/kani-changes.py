@@ -13,6 +13,7 @@ from collections import Counter, defaultdict
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import subprocess
 import sys
@@ -65,6 +66,8 @@ def affected_crates(root, changed):
 def select(root, paths, suites, cases):
     changed = set()
     for path in paths:
+        if path == "scripts/kani-timings.toml":
+            continue
         if path in GLOBAL_FILES or path.startswith(GLOBAL_PREFIXES):
             break
         if path.startswith("crates/"):
@@ -84,12 +87,41 @@ def select(root, paths, suites, cases):
     return {"crates": sorted(suites), "mutations": sorted(cases)}
 
 
+def changed_manifests(paths):
+    return {path.split("/")[1] for path in paths
+            if path.startswith("crates/") and path.count("/") == 2 and path.endswith("/Cargo.toml")}
+
+
+def scope_workspace(paths, before, after):
+    # A release updates both the crate manifest and the version requirement
+    # for its local path. Leave every other workspace setting in the comparison.
+    old, new = tomllib.loads(before), tomllib.loads(after)
+    previous = old["workspace"].get("dependencies", {})
+    current = new["workspace"].get("dependencies", {})
+    bumped = False
+    for name in changed_manifests(paths):
+        dep, updated = previous.get(name), current.get(name)
+        if not isinstance(dep, dict) or not isinstance(updated, dict):
+            continue
+        if dep.get("path") != f"crates/{name}" or dep.get("package", name) != name:
+            continue
+        if not isinstance(dep.get("version"), str) or not isinstance(updated.get("version"), str):
+            continue
+        if dep["version"] != updated["version"]:
+            dep["version"] = updated["version"]
+            bumped = True
+    # Python equates true and 1, but Cargo distinguishes them (e.g. profile
+    # debug levels). Treat table reordering conservatively as a global edit.
+    if bumped and repr(old) == repr(new):
+        return [path for path in paths if path != "Cargo.toml"]
+    return paths
+
+
 def scope_lockfile(paths, before, after):
     # A manifest edit already checks the package and its consumers. Only
     # discount the corresponding local entries. Keep the global fallback
     # for registry, git, vendored, indirect and lockfile format changes.
-    manifests = {path.split("/")[1] for path in paths
-                 if path.startswith("crates/") and path.count("/") == 2 and path.endswith("/Cargo.toml")}
+    manifests = changed_manifests(paths)
 
     def unrelated(lock):
         data = tomllib.loads(lock)
@@ -98,6 +130,17 @@ def scope_lockfile(paths, before, after):
 
     if manifests and unrelated(before) == unrelated(after):
         return [path for path in paths if path != "Cargo.lock"]
+    return paths
+
+
+def scope_roadmap(paths, before, after):
+    # The catalog uses the proof paths and harness names. The roadmap
+    # checker validates line numbers on every push, even for an empty matrix.
+    def strip_lines(text):
+        return re.split(r"#L[0-9]+\)", text)
+
+    if strip_lines(before) == strip_lines(after):
+        return [path for path in paths if path != "clanker-docs/kani-roadmap.md"]
     return paths
 
 
@@ -130,7 +173,7 @@ def matrix(selection, cases, split_cases):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--base", help="commit at the base of the supplied diff, for Cargo.lock comparison")
+    parser.add_argument("--base", help="commit at the base of the supplied diff")
     parser.add_argument("--matrix", action="store_true", help="emit the Actions job matrix")
     parser.add_argument("--all", action="store_true", help="select the whole repository without reading stdin")
     parser.add_argument("--proofs-only", action="store_true", help="omit mutation replays")
@@ -142,11 +185,15 @@ def main():
         selection = {"crates": suites, "mutations": sorted(cases)}
     else:
         paths = changed_paths(sys.stdin.buffer.read())
-        if "Cargo.lock" in paths and args.base:
-            old = subprocess.run(["git", "cat-file", "blob", f"{args.base}:Cargo.lock"],
-                                 cwd=ROOT, stdout=subprocess.PIPE, text=True)
-            if old.returncode == 0:
-                paths = scope_lockfile(paths, old.stdout, (ROOT / "Cargo.lock").read_text())
+        if args.base:
+            for file, scope in (("Cargo.toml", scope_workspace), ("Cargo.lock", scope_lockfile),
+                                ("clanker-docs/kani-roadmap.md", scope_roadmap)):
+                if file not in paths or not (ROOT / file).is_file():
+                    continue
+                old = subprocess.run(["git", "cat-file", "blob", f"{args.base}:{file}"],
+                                     cwd=ROOT, stdout=subprocess.PIPE, text=True)
+                if old.returncode == 0:
+                    paths = scope(paths, old.stdout, (ROOT / file).read_text())
         selection = select(ROOT, paths, suites, cases)
     if args.proofs_only:
         selection["mutations"] = []

@@ -20,6 +20,7 @@ import re
 import subprocess
 import sys
 import time
+import tomllib
 from pathlib import Path
 
 from static_elf_verification import kani_environment, verify_loader_string_harnesses, verify_output_conflict_harnesses
@@ -28,144 +29,11 @@ KANI_VERSION = "0.68.0"
 ROOT = Path(__file__).resolve().parent.parent
 
 
-# Hosted Actions runs 48637741967 and 48781625870. Adjust the five
-# refactored suites using local measurements and move the worker-count
-# cost from args-spelling to args-threads. The two serial suites lack
-# individual times. Reserve roughly half of each shard's unexplained
-# time for them, pending a new profile. PE gap, ordered state and Mach-O
-# estimates use local Kani 0.68.0 timings. The new COFF, Wasm, SFrame
-# and CFI suites use rounded local estimates pending hosted timings.
-LONG_CRATE_SECONDS = {
-    "bald-layout-dyn-strings": 1100,
-    # The response harnesses run serially. Estimate the whole suite.
-    "bald-response": 1200,
-    # Local suite time with two concurrent cache decoder checks.
-    "bald-layout-bin-merge-scan": 140,
-    "bald-output-record-copy": 120,
-    "bald-input-format": 70,
-    # Nine serial harnesses including table serialization and both lookups.
-    # Allow for loop discovery and per-harness compilation.
-    "bald-layout-dyn-gnu-order": 630,
-    # Follow-ups measured with Kani 0.68 on a shared four-core host.
-    # Account for the whole serial run of the MSF and GC suites.
-    "bald-pdb-msf": 300,
-    "bald-gc-mark": 450,
-    "bald-dynamic": 150,
-    "bald-pauth-relr": 150,
-    "bald-elf-replace-relr": 140,
-    "bald-output-dyn-relocs": 120,
-    "bald-layout-settle": 80,
-    "bald-elf-replace-imports-kept": 65,
-    "bald-layout-veneer": 55,
-    # Rounded local timings for the slowest harness in each enlarged
-    # suite. In parallel mode the other harnesses can run alongside it.
-    "bald-pdb-type-index": 440,
-    "bald-resolve-extract-onepass": 280,
-    "bald-elf-incr-endbr": 380,
-    "bald-aarch64-memtag": 220,
-    "bald-version-script-lex": 210,
-    "bald-call-graph-sort": 205,
-    "bald-veneer-bins": 200,
-    "bald-layout-merge-types": 170,
-    "bald-bucket-sort": 150,
-    "bald-llvm-lto-policy": 140,
-    "bald-script-expr": 130,
-    "bald-parallel-write": 130,
-    "bald-resolve-shards": 130,
-    "bald-eh-frame": 120,
-    "bald-layout-placement": 120,
-    "bald-pe-icf-candidates": 120,
-    "bald-wasm-tables": 120,
-    "bald-wasm-segments": 80,
-    "bald-elf-replace-symtab": 110,
-    "bald-layout-bin-merge-grouped": 110,
-    "bald-resolve-comdat": 110,
-    "bald-pdb-index": 110,
-    # Local estimates for the repair, installation and page-boundary suites.
-    "bald-output-patch-validate": 350,
-    "bald-output-patch": 220,
-    "bald-input-relocations": 245,
-    "bald-elf-incr-endbr-scalar": 165,
-    "bald-pdb-msf-write": 90,
-    "bald-elf-relr": 205,
-    "bald-pe-write-reloc": 95,
-    "bald-output-build": 50,
-    "bald-args-parse-a": 275,
-    "bald-args-parse-macho": 262,
-    "bald-args-parse-b": 257,
-    "bald-coff-tail-merge": 250,
-    "bald-elf-replace-eh": 240,
-    "bald-args-threads": 180,
-    "bald-args-native": 175,
-    "bald-wasm-options": 152,
-    "bald-wasm-replace-image": 147,
-    "bald-elf-replace-population": 145,
-    "bald-eh-frame-rewrite": 143,
-    "bald-sframe": 141,
-    "bald-pe-write-headers": 140,
-    "bald-args-pe-options": 127,
-    "bald-pe-incr-gaps": 127,
-    "bald-args-diagnostics": 126,
-    "bald-macho-incr-image": 121,
-    "bald-args-values": 116,
-    "bald-input-selection": 116,
-    "bald-args-pe-defaults": 110,
-    "bald-elf-replace-spans": 110,
-    "bald-wasm-replace-check": 110,
-    "bald-wasm-compress": 106,
-    "bald-elf-incr-loader": 100,
-    "bald-macho-incr-slots-state": 100,
-    "bald-elf-replace-unwind": 100,
-    "bald-args-state": 97,
-    "bald-pe-incr-ordered-state": 87,
-    "bald-output-prepare-ranges": 85,
-    "bald-args-script-command": 76,
-    "bald-macho-incr-exports": 76,
-    "bald-args-spelling": 75,
-    "bald-response-bytes": 74,
-    "bald-macho-driver-ld64": 72,
-    "bald-args-parser": 71,
-    "bald-macho-dyld": 67,
-    "bald-macho-incr-next": 50,
-    "bald-macho-incr-state": 48,
-}
-
-# Avoid assigning half a minute to each of the shortest suites.
-SHORT_CRATES = {
-    "bald-aarch64-encoding",
-    "bald-args-brackets",
-    "bald-elf-error-policy",
-    "bald-elf-incr-route",
-    "bald-elf-replace-budget",
-    "bald-elf-replace-copies",
-    "bald-elf-replace-first",
-    "bald-elf-replace-reloc-aarch64",
-    "bald-elf-replace-reloc-riscv64",
-    "bald-gc-edges",
-    "bald-icf-partition",
-    "bald-incremental-slots",
-    "bald-input-cache-check",
-    "bald-input-cache-format",
-    "bald-input-facts",
-    "bald-layout-bin-chunks",
-    "bald-macho-incr-imports",
-    "bald-macho-incr-live",
-    "bald-macho-incr-slots",
-    "bald-macho-incr-tables",
-    "bald-macho-thunks",
-    "bald-macho-unwind-write",
-    "bald-output-apply-util",
-    "bald-pe-directory-merge",
-    "bald-pe-incr-place",
-    "bald-pe-incr-weak-frontier",
-    "bald-pe-range-thunks",
-    "bald-pe-write-types",
-    "bald-performance-policy",
-    "bald-resolve-binding",
-    "bald-wasm-memory-layout",
-    "bald-wasm-select",
-    "bald-x86-got-relax",
-}
+# These estimates affect load balancing only. The planner checks that every
+# requested suite and mutation is assigned exactly once, regardless of cost.
+CRATE_SECONDS = tomllib.loads((ROOT / "scripts/kani-timings.toml").read_text())
+if not all(type(seconds) is int and seconds > 0 for seconds in CRATE_SECONDS.values()):
+    raise ValueError("Kani timing estimates must be positive integer seconds")
 
 
 def shard_crates(crates: list[str], index: int, count: int) -> list[str]:
@@ -177,9 +45,9 @@ def shard_crates(crates: list[str], index: int, count: int) -> list[str]:
     shards: list[list[str]] = [[] for _ in loads]
 
     def seconds(crate: str) -> int:
-        if crate in SHARED_RUN or crate in SHORT_CRATES:
+        if crate in SHARED_RUN:
             return 8
-        return LONG_CRATE_SECONDS.get(crate, 35)
+        return CRATE_SECONDS.get(crate, 35)
 
     for crate in sorted(crates, key=seconds, reverse=True):
         lightest = min(range(len(loads)), key=loads.__getitem__)
