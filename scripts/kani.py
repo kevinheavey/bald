@@ -42,24 +42,24 @@ if not isinstance(MUTATION_SECONDS, dict) or not all(
     raise ValueError("Kani timing estimates must be positive integer seconds")
 
 
-def shard_crates(crates: list[str], index: int, count: int) -> list[str]:
-    if count == 1:
-        return crates
-    if index > len(crates):
-        return []
-    loads = [0] * min(count, len(crates))
-    shards: list[list[str]] = [[] for _ in loads]
-
-    def seconds(crate: str) -> int:
-        if crate in SHARED_RUN:
-            return 8
-        return CRATE_SECONDS.get(crate, 35)
-
-    for crate in sorted(crates, key=seconds, reverse=True):
+def balanced_shards(groups, count):
+    """Pack indivisible groups longest first. Return the longest load and each shard's names."""
+    loads = [0] * min(count, len(groups))
+    shards = [[] for _ in loads]
+    for seconds, names in sorted(groups, key=lambda item: item[0], reverse=True):
         lightest = min(range(len(loads)), key=loads.__getitem__)
-        shards[lightest].append(crate)
-        loads[lightest] += seconds(crate)
-    return shards[index - 1]
+        shards[lightest].extend(names)
+        loads[lightest] += seconds
+    return max(loads, default=0), shards
+
+
+def mutation_groups(cases):
+    # One clean baseline plus one run per mutation of this harness.
+    groups = {}
+    for case in cases:
+        groups.setdefault((case.proof, case.harness), []).append(case.name)
+    return [(MUTATION_SECONDS.get(harness, 35) * (1 + len(names)), names)
+            for (_, harness), names in groups.items()]
 
 
 # These short suites leave most of Kani's workers idle on their own.
@@ -69,6 +69,17 @@ SHARED_RUN = {
     "bald-pe-image-relocations",
     "bald-riscv-encoding",
 }
+
+
+def crate_groups(crates):
+    return [(8 if crate in SHARED_RUN else CRATE_SECONDS.get(crate, 35), [crate]) for crate in crates]
+
+
+def shard_crates(crates: list[str], index: int, count: int) -> list[str]:
+    if count == 1:
+        return crates
+    _, shards = balanced_shards(crate_groups(crates), count)
+    return shards[index - 1] if index <= len(shards) else []
 
 
 def verification_groups(selected: list[str], parallel: bool) -> list[list[str]]:

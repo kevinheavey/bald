@@ -190,10 +190,12 @@ checks this index and the catalog. It follows workspace dependencies to
 select affected proofs and replays the associated mutations. Preview the
 selection with `git diff --name-only --no-renames -z BASE HEAD | python3
 scripts/kani-changes.py --base BASE` at the target revision. Replace
-`BASE` with the starting commit. Local version bumps in workspace path
-dependencies and local entries in Cargo.lock follow the corresponding
-changed package manifests. Other workspace settings, external dependency
-changes and an unavailable base still call for a full run.
+`BASE` with the starting commit. New local workspace paths, local version bumps
+and local entries in Cargo.lock follow the corresponding changed package
+manifests. Witness edits in `kani-covers.toml` stay scoped when every
+updated table belongs to a changed crate and no table was removed.
+Other workspace settings, external dependency changes and an unavailable
+base still call for a full run.
 
 Main pushes share one running workflow and one replaceable pending
 workflow. Each run verifies its own checkout. To see the batch, pass the
@@ -207,6 +209,11 @@ sweeps and explicit dispatches stay separate.
 Update shard estimates in [kani-timings.toml](../scripts/kani-timings.toml).
 Timing changes and line-number corrections to roadmap links leave the
 selection unchanged. The planner still validates the roadmap and catalog.
+Add `--matrix` to preview job assignments. For smaller changes the planner
+tries up to nine jobs each for proofs and mutations. It keeps mutations
+that share a baseline together and chooses the fewest runners within two
+minutes of the fastest estimated plan. The slowest job must also fit the
+time estimate for the previous split of six suites or five cases per job.
 
 The scheduled run checks every suite. To repeat the full review on a
 single revision, dispatch **Kani proofs** with mutation replay enabled.

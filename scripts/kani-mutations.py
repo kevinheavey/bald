@@ -17,7 +17,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from kani_coverage import INCOMPLETE
-from kani import KANI_VERSION, MUTATION_SECONDS, ROOT, harness_options, installed_version, kani_environment
+from kani import (KANI_VERSION, ROOT, balanced_shards, harness_options, installed_version,
+                  kani_environment, mutation_groups)
 
 
 @dataclass(frozen=True)
@@ -110,25 +111,8 @@ def select(cases, selectors, exact, index, count):
     if count == 1:
         return selected
 
-    groups = {}
-    for case in selected:
-        groups.setdefault((case.proof, case.harness), []).append(case)
-    if index > len(groups):
-        return []
-
-    def cost(group):
-        # One clean baseline plus one run per mutation of this harness.
-        seconds = MUTATION_SECONDS.get(group[0].harness, 35)
-        return seconds * (1 + len(group))
-
-    loads = [0] * min(count, len(groups))
-    shard = []
-    for group in sorted(groups.values(), key=cost, reverse=True):
-        lightest = min(range(len(loads)), key=loads.__getitem__)
-        loads[lightest] += cost(group)
-        if lightest == index - 1:
-            shard.extend(group)
-    return shard
+    _, shards = balanced_shards(mutation_groups(selected), count)
+    return [cases[name] for name in shards[index - 1]] if index <= len(shards) else []
 
 
 def incomplete(log):
