@@ -7,7 +7,7 @@ The README's cold-link table cites one benchmark per format:
 
 | Format | README benchmark | Runner | Threads |
 | --- | --- | --- | --- |
-| ELF | [ELF Linux application links](#elf-linux-application-links) | `scripts/bench-large-cpp.py` | Each linker's default |
+| ELF | [ELF Linux application links](#elf-linux-application-links), all 21 workloads | `scripts/bench-large-cpp.py` | Each linker's default |
 | Mach-O | [Mach-O](#mach-o) | `scripts/bench-macho-captures.py` | Each linker's default |
 | PE/COFF | [PE/COFF (Windows)](#pecoff-windows) | `scripts/bench-windows-apps.py` | Each linker's default |
 | WebAssembly | [WebAssembly and many-core](#webassembly-and-many-core) | `scripts/bench-wasm-scorecard.py` | 8 |
@@ -294,21 +294,22 @@ Mold `331ac66366` on the 21 workloads of the Mold README corpus, on the
 96-CPU EPYC 9454P. Each workload used 12 paired rounds with fresh outputs on
 ext4, warm inputs, fork mode, each linker's default thread count, and Bald's
 cache disabled. The family-wise calculation establishes 21 wins and no
-losses. The README's **1.64×** is the equal-workload geometric mean of the
-seven rows marked README; over all 21 it is **1.60×**. Times are medians.
+losses. The README's **1.60×** is the equal-workload geometric mean over
+all 21; the seven rows it quoted before 2026-12-13 (marked old README) give
+1.64×. Times are medians.
 
 | Workload | Bald | Mold | Mold/Bald |
 | --- | ---: | ---: | ---: |
 | Blender debug | 1,093 ms | 1,716 ms | 1.58× |
 | Blender release | 140 ms | 290 ms | 2.06× |
-| Clang debug (README) | 1,749 ms | 2,592 ms | 1.49× |
-| Clang release (README) | 117 ms | 210 ms | 1.81× |
+| Clang debug (old README) | 1,749 ms | 2,592 ms | 1.49× |
+| Clang release (old README) | 117 ms | 210 ms | 1.81× |
 | ClickHouse debug | 2,425 ms | 3,326 ms | 1.36× |
-| ClickHouse release (README) | 555 ms | 882 ms | 1.59× |
-| Firefox debug (README) | 1,097 ms | 1,746 ms | 1.61× |
-| Firefox release (README) | 152 ms | 318 ms | 2.06× |
+| ClickHouse release (old README) | 555 ms | 882 ms | 1.59× |
+| Firefox debug (old README) | 1,097 ms | 1,746 ms | 1.61× |
+| Firefox release (old README) | 152 ms | 318 ms | 2.06× |
 | Godot debug | 459 ms | 774 ms | 1.68× |
-| Godot release (README) | 91 ms | 162 ms | 1.81× |
+| Godot release (old README) | 91 ms | 162 ms | 1.81× |
 | libmergedlo.so debug | 405 ms | 838 ms | 2.14× |
 | libmergedlo.so release | 161 ms | 263 ms | 1.62× |
 | PyTorch debug | 1,536 ms | 2,143 ms | 1.41× |
@@ -317,7 +318,7 @@ seven rows marked README; over all 21 it is **1.60×**. Times are medians.
 | TensorFlow release | 401 ms | 820 ms | 2.05× |
 | Chrome x86-64 debug | 2,378 ms | 3,277 ms | 1.38× |
 | Chrome arm64 debug | 2,539 ms | 3,565 ms | 1.40× |
-| Chrome x86-64 release (README) | 658 ms | 813 ms | 1.23× |
+| Chrome x86-64 release (old README) | 658 ms | 813 ms | 1.23× |
 | Chrome arm64 release | 822 ms | 913 ms | 1.11× |
 | Firefox arm64 debug | 1,137 ms | 1,821 ms | 1.62× |
 
