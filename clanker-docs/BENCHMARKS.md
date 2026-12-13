@@ -289,22 +289,46 @@ Mold/Bald 1.328 [1.307, 1.352].
 
 ### ELF Linux application links
 
-On 2026-12-03, `scripts/bench-large-cpp.py` compared Bald `bf090fac41` with
-Mold on the 21 workloads of the Mold README corpus. Each workload used 12
-paired rounds with fresh outputs on ext4, warm inputs, fork mode, each
-linker's default thread count, and Bald's cache disabled. Bald won all 21.
-The README's **1.56×** is the equal-workload geometric mean of the seven rows
-below; over all 21 it was 1.52×.
+On 2026-12-13, `scripts/bench-large-cpp.py` compared Bald `021e02c5df` with
+Mold `331ac66366` on the 21 workloads of the Mold README corpus, on the
+96-CPU EPYC 9454P. Each workload used 12 paired rounds with fresh outputs on
+ext4, warm inputs, fork mode, each linker's default thread count, and Bald's
+cache disabled. The family-wise calculation establishes 21 wins and no
+losses. The README's **1.64×** is the equal-workload geometric mean of the
+seven rows marked README; over all 21 it is **1.60×**. Times are medians.
 
-| Workload | Mold/Bald |
-| --- | ---: |
-| Clang debug | 1.66× |
-| Clang release | 1.70× |
-| ClickHouse release | 1.48× |
-| Firefox debug | 1.56× |
-| Firefox release | 1.51× |
-| Godot release | 1.87× |
-| Chrome x86-64 release | 1.24× |
+| Workload | Bald | Mold | Mold/Bald |
+| --- | ---: | ---: | ---: |
+| Blender debug | 1,093 ms | 1,716 ms | 1.58× |
+| Blender release | 140 ms | 290 ms | 2.06× |
+| Clang debug (README) | 1,749 ms | 2,592 ms | 1.49× |
+| Clang release (README) | 117 ms | 210 ms | 1.81× |
+| ClickHouse debug | 2,425 ms | 3,326 ms | 1.36× |
+| ClickHouse release (README) | 555 ms | 882 ms | 1.59× |
+| Firefox debug (README) | 1,097 ms | 1,746 ms | 1.61× |
+| Firefox release (README) | 152 ms | 318 ms | 2.06× |
+| Godot debug | 459 ms | 774 ms | 1.68× |
+| Godot release (README) | 91 ms | 162 ms | 1.81× |
+| libmergedlo.so debug | 405 ms | 838 ms | 2.14× |
+| libmergedlo.so release | 161 ms | 263 ms | 1.62× |
+| PyTorch debug | 1,536 ms | 2,143 ms | 1.41× |
+| PyTorch release | 163 ms | 273 ms | 1.70× |
+| TensorFlow debug | 4,398 ms | 6,324 ms | 1.45× |
+| TensorFlow release | 401 ms | 820 ms | 2.05× |
+| Chrome x86-64 debug | 2,378 ms | 3,277 ms | 1.38× |
+| Chrome arm64 debug | 2,539 ms | 3,565 ms | 1.40× |
+| Chrome x86-64 release (README) | 658 ms | 813 ms | 1.23× |
+| Chrome arm64 release | 822 ms | 913 ms | 1.11× |
+| Firefox arm64 debug | 1,137 ms | 1,821 ms | 1.62× |
+
+A run at `3e7b6e9bef` earlier the same day had 1.67× on the seven rows but
+1.46× over all 21. Blender release (1.12×) and libmergedlo.so release
+(1.04×) had regressed since `f137291802` (2026-12-08), which replaced the
+output file prepared during loading whenever the size estimate was twice
+the image. `021e02c5df` requires 16 times.
+
+On 2026-12-03, at `bf090fac41`, the seven rows gave 1.56× and all 21 gave
+1.52×.
 
 ### Rust compiler (ELF)
 
