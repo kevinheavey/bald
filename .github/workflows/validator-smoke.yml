@@ -2,6 +2,7 @@ name: Validator smoke tests
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, closed]
     paths: &paths
       - '**/Cargo.toml'
       - 'Cargo.lock'
@@ -24,12 +25,16 @@ on:
 permissions:
   contents: read
 
+# Every matching push runs the full smoke suite. Keep the running push
+# and only the latest pending push, with separate slots for reruns.
 concurrency:
-  group: validator-${{ github.event.pull_request.number || github.run_id }}
+  group: validator-${{ github.event_name == 'push' && github.run_attempt == 1 && 'main-push' || github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   smoke:
+    # A close event cancels outstanding PR work via concurrency. Pushes verify merges.
+    if: github.event.action != 'closed'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     container:
@@ -41,12 +46,13 @@ jobs:
     env:
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_TEST_DEBUG: '0'
+      SCCACHE_CACHE_SIZE: 384M
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-ubuntu
         with:
           disable-host-core-handler: 'false'
-          packages: clang lld
+          packages: clang lld sccache
       - name: Check both directions of the Cargo graph
         run: |
           python3 scripts/test_validator_dependencies.py
@@ -55,19 +61,30 @@ jobs:
         run: |
           python3 scripts/test_validator_cargo_edits.py
           python3 scripts/test_validator_cargo_build.py
+      # Keep target/ fresh so --built checks the dependency files from this run.
+      - name: Restore compiler cache
+        id: compiler-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/validator-sccache
+          key: validator-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
+          restore-keys: |
+            validator-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
+      - name: Start compiler cache
+        run: |
+          export SCCACHE_DIR="$RUNNER_TEMP/validator-sccache"
+          echo "SCCACHE_DIR=$SCCACHE_DIR" >> "$GITHUB_ENV"
+          echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+          sccache --start-server
       - name: Validate GNU links and reject malformed records and stale fields
         # Apply the limits only to test processes, leaving the compiler unrestricted.
         env:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: 'timeout 45s prlimit --as=1073741824 --'
         run: |
-          cargo test --locked -p bald-validate-elf --test records
-          cargo test --locked -p bald-validate-invocation --tests
-          cargo test --locked -p bald-validate-capture --test snapshot
-          cargo test --locked -p bald-validate-merge --test pool
-          cargo test --locked -p bald-validate --test merge
-          cargo test --locked -p bald-validate-replacement --tests
+          cargo test --locked -p bald-validate-elf -p bald-validate-capture -p bald-validate-merge -p bald-validate \
+            --test records --test snapshot --test pool --test merge --test static_link --test inventory
+          cargo test --locked -p bald-validate-invocation -p bald-validate-replacement --tests
           cargo test --locked -p bald-validate-aarch64 -p bald-validate-riscv64 -p bald-validate-elf32 --lib
-          cargo test --locked -p bald-validate --test static_link --test inventory
           cargo test --locked -p bald-validate --test client composition
       - name: Check Windows DLLs, import libraries and incremental EXEs
         env:
@@ -96,3 +113,20 @@ jobs:
           cargo test --locked -p bald-validate --test dynamic_history --test mixed
           python3 scripts/verify-validator-edits.py --linker "$BALD_INTERNAL_TEST_GC_LINKER" \
             --validator target/debug/bald-validate
+      - name: Report compiler cache usage
+        id: compiler-stats
+        env:
+          RESTORED_CACHE: ${{ steps.compiler-cache.outputs.cache-matched-key }}
+        run: |
+          # As in workspace CI, refresh only after a minute of new compiler work.
+          if sccache --show-stats --stats-format=json |
+              jq -e --arg restored "$RESTORED_CACHE" '.stats | .cache_writes > 0 and ($restored == "" or .compiler_write_duration.secs >= 60)' >/dev/null; then
+            echo "refresh=true" >> "$GITHUB_OUTPUT"
+          fi
+          sccache --stop-server || true
+      - name: Save compiler cache
+        if: github.event_name == 'push' && steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-stats.outputs.refresh == 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/validator-sccache
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
