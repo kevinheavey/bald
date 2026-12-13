@@ -321,3 +321,53 @@ fn signature_miss_extracts_a_provider_without_a_pending_reference() {
         assert_eq!(replay.unselected, if extract { &[(2, 0)][..] } else { &[] });
     }
 }
+
+#[test]
+fn a_long_offer_chooses_one_trigger_and_then_extracts_earlier_providers() {
+    const LAST: usize = 256;
+    const FIRST_NEEDED: usize = 2 * LAST;
+    // Each earlier member offers one name. The final member offers
+    // 258 more. The main file asks for the last two in reverse order.
+    let mut names: Vec<Vec<usize>> = (0..LAST).map(|id| vec![id]).collect();
+    names.push((LAST..=FIRST_NEEDED + 1).collect());
+    let definitions: Vec<_> = names.iter().map(Vec::as_slice).collect();
+    let mut members = [None; LAST + 1];
+    members[LAST] = Some(1);
+    let mut selected_for = [None; LAST + 1];
+    selected_for[LAST] = Some(FIRST_NEEDED);
+    let mut symbols = Symbols::default();
+    let mut main = symbols.start(0);
+    main.push(Symbol::new(FIRST_NEEDED + 1, 0, false));
+    main.push(Symbol::new(FIRST_NEEDED, 1, false));
+    let mut last = symbols.start(1);
+    for (index, id) in (0..LAST).rev().enumerate() {
+        last.push(Symbol::new(id, index, false));
+    }
+    for &id in definitions[LAST] {
+        last.push(Symbol::new(id, id, true));
+    }
+    let replay = order(&Input {
+        trace: false,
+        eager: 1,
+        positions: &[1; LAST + 1],
+        definitions: &definitions,
+        provider: &|id| Some(id.min(LAST)),
+        members: &members,
+        symbols: &symbols,
+        bitcode: &Symbols::default(),
+        bitcode_positions: &[],
+        bitcode_members: &[None; LAST + 1],
+        selected_for: &selected_for,
+        roots: &[],
+        generated: &[],
+        active: &[true; 2],
+        names: FIRST_NEEDED + 2,
+        libraries: &[],
+        variants: &[],
+    });
+    let lazy = (0..LAST).map(|id| (id, None));
+    let trigger = [(LAST, Some(FIRST_NEEDED))];
+    let earlier = (0..LAST).rev().map(|id| (id, Some(id)));
+    assert!(replay.extractions.iter().copied().eq(lazy.chain(trigger).chain(earlier)));
+    assert!(replay.unselected.iter().copied().eq((0..LAST).rev().map(|id| (id, id))));
+}

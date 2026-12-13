@@ -113,7 +113,7 @@ fn full_dbi_stream_preserves_module_alignment_headers_and_substreams() {
                     }
                 })
                 .collect();
-            let modules: Vec<_> = names
+            let mut modules: Vec<_> = names
                 .iter()
                 .zip(&sources)
                 .enumerate()
@@ -145,6 +145,18 @@ fn full_dbi_stream_preserves_module_alignment_headers_and_substreams() {
                     "count={count} padding={padding}"
                 );
             }
+            // Stripping keeps every record boundary, name and contribution.
+            let stripped = bald_pdb_dbi::stripped_dbi_stream(0x8664, &modules, &extra).unwrap();
+            for module in &mut modules {
+                module.stream = None;
+                module.sources = &[];
+                module.ec_name = 0;
+            }
+            let public = expected(0x8664, &modules, &extra);
+            let size = Le::get_at::<u32>(&public, 24);
+            assert_eq!(Le::get_at::<u32>(&stripped, 24), size);
+            let end = 64 + size as usize;
+            assert_eq!(&stripped[64..end], &public[64..end]);
         }
     }
 }

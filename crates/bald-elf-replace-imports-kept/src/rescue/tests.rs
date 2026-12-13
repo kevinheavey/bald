@@ -126,3 +126,44 @@ fn the_mapped_parent_chain_recovers_only_live_inter_object_calls() {
         assert_eq!(live, reach.holds_rescued(B, 0, (&changed, &|_, _| panic!("not cached")), &mut noted));
     }
 }
+
+#[cfg(not(kani))]
+#[test]
+fn cycles_leave_the_last_visit_available_but_cannot_buy_an_extra_one() {
+    use super::{Facts, Inputs};
+    use rustc_hash::{FxHashMap, FxHashSet};
+
+    for last in [255, 256] {
+        // Each section except the first has a back edge. LIFO processes
+        // this duplicate before the fresh caller underneath it.
+        let mut edges = Facts { defines: Default::default(), referred: Default::default(), naming: Default::default() };
+        for at in 0..last {
+            let mut callers = vec![at + 1];
+            if at > 0 {
+                callers.push(at - 1);
+            }
+            edges.referred.insert(at, callers);
+        }
+        edges.defines.insert(last, vec![b"root".to_vec()]);
+        let mut facts = FxHashMap::default();
+        facts.insert("a".to_owned(), Some(edges));
+        let mut seen = FxHashSet::default();
+        let mut duplicates = 0;
+        let live = walk(
+            ("a", A, 0),
+            &mut Inputs { facts: &mut facts, load: |_: &str| -> Option<Facts> { panic!("already cached") } },
+            |name| name == b"root",
+            |_| &[],
+            |_| panic!("all edges are local"),
+            |_, _| false,
+            |owner, at| {
+                let fresh = seen.insert((owner, at));
+                duplicates += usize::from(!fresh);
+                fresh
+            },
+        );
+        assert_eq!(live, last == 255);
+        assert_eq!(seen.len(), last + 1);
+        assert_eq!(duplicates, last - 1);
+    }
+}

@@ -82,9 +82,9 @@ fn tail_growth_cannot_discard_an_out_of_range_branch() {
         target: Target::Local(0, 0, addend),
     };
     let mut kept = vec![site];
-    let upper = crate::image_span(&sections.outsecs, 2 * crate::THUNK_SIZE, 4096).unwrap();
+    let span = crate::image_span(&sections.outsecs, crate::ImageSpan::start(1, 0).unwrap(), 4096).unwrap();
     let imports = std::mem::ManuallyDrop::new(ImportThunks::default());
-    crate::prune_sites(&mut kept, &sections, (upper, incremental), None, (&imports, 0), |_| {
+    crate::prune_sites(&mut kept, &sections, (span, incremental), None, (&imports, 0), |_| {
         vec![Some(Destination::Input(Location { object: 0, section: usize::from(cross), value: symbol }))]
     });
 
@@ -110,3 +110,5 @@ fn tail_growth_cannot_discard_an_out_of_range_branch() {
     kani::cover!(cross && !incremental && kept.is_empty(), "small fixed image");
     kani::cover!(!cross && reserve > 0 && kept.is_empty(), "same output survives growth directly");
 }
+
+include!("../../tests/kani/induction.rs");
