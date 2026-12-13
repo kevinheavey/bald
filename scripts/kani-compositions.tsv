@@ -37,3 +37,6 @@ X35	validate-history/data.rs	crates/bald-validate-history/src/data.rs	an_inactiv
 X36	validate-history/forward.rs	crates/bald-validate-placement/src/forward.rs	a_forwarded_call_preserves_the_original_name	previous(old_jump.unwrap_or(site))	previous(old_jump.unwrap_or(target))	approved == same_body.then_some(body)	3
 X37	layout-script-segments	crates/bald-layout-script-segments/src/proofs.rs	only_tls_nobits_preserves_the_load_cursor	if !is_tbss(section) {	if is_tbss(section) { *lma_end = u128::from(section.lma.get()); } else {	cursor == expected	4
 X38	layout-script-segments/lld.rs	crates/bald-layout-script-segments/src/proofs.rs	declared_load_and_lld_place_the_same_bytes_after_tls	member.lma.get().wrapping_sub(first.lma.get())	member.addr.wrapping_sub(first.addr)	lld_at == expected	3
+X39	x86-got-relax	crates/bald-x86-got-relax/src/proofs.rs	legacy_sites_are_only_complete_mov_or_call	&& rtype != R_X86_64_GOTPCREL	&& { let _ = rtype; true }	!matches!(plan, GotWrite::Immediate(_))	4
+X40	x86-got-relax	crates/bald-output-apply-x86-64/src/got/proofs.rs	legacy_mov_preserves_its_neighbors	&& rtype != R_X86_64_GOTPCREL	&& { let _ = rtype; true }	dst[1] == original[1]	3
+X41	got-reach	crates/bald-got-reach/src/proofs.rs	legacy_mov_scan_covers_layout_drift	&& rtype != R_X86_64_GOTPCREL	&& true	reachable == expected	5

@@ -89,7 +89,7 @@ def catalog(root):
                 raise ValueError(f"{name} missing or duplicate composition")
             targets.add((proof, harness))
             add(name, location, Path(proof), harness, before, after, assertion, int(covers))
-        if len(targets) != 38:
+        if len(targets) != 41:
             raise ValueError("Incomplete composition catalog")
     return cases
 
