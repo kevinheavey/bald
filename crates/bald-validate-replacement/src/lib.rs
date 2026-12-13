@@ -37,10 +37,9 @@ fn table(s: Section<'_>) -> bool {
     matches!(s.name, b".rodata" | b".gcc_except_table")
 }
 
-// A compiler switch table has consecutive PC32 words targeting one
-// local code section. The addend includes the entry offset, so each
-// result is relative to the table start. Recover its bytes at the old
-// address to check the unclaimed parts of a released slot.
+// Switch tables can share a section with ordinary constant bytes.
+// Recover each PC32 word at its old address to check the unclaimed
+// parts of a released slot. The live table is checked separately.
 fn switch_words(id: Id, obj: &Elf<'_>, base: u64, locations: &Locations) -> Option<Vec<u8>> {
     let section = obj.sections[id.1];
     if section.name != b".rodata"
@@ -48,7 +47,6 @@ fn switch_words(id: Id, obj: &Elf<'_>, base: u64, locations: &Locations) -> Opti
         || section.flags != 2
         || section.size != section.data.len() as u64
         || section.data.is_empty()
-        || section.data.iter().any(|b| *b != 0)
     {
         return None;
     }
@@ -58,22 +56,33 @@ fn switch_words(id: Id, obj: &Elf<'_>, base: u64, locations: &Locations) -> Opti
         let sym = obj.symbols.get(r.symbol)?;
         let text = obj.sections.get(sym.section)?;
         let loc = locations.get(&(id.0, sym.section))?;
-        let target = i128::from(r.addend) - i128::from(r.offset);
+        // The addend includes the offset *within* the table, which
+        // can start after other constants. A - r.offset may be negative.
+        let adjusted = i128::from(r.addend) - i128::from(r.offset);
         if r.kind != 2
-            || r.offset != bytes.len() as u64
+            || !r.offset.is_multiple_of(4)
+            || r.offset < bytes.len() as u64
             || sym.bind != 0
             || sym.kind != 3
             || sym.value != 0
             || text.flags != 6
-            || !(0..i128::from(text.size)).contains(&target)
+            || r.addend < 0
+            || adjusted >= i128::from(text.size)
             || code.replace(sym.section).is_some_and(|earlier| earlier != sym.section)
         {
             return None;
         }
-        let disp = i32::try_from(i128::from(loc.address) + target - i128::from(base)).ok()?;
+        let disp = i32::try_from(i128::from(loc.address) + adjusted - i128::from(base)).ok()?;
+        let at = usize::try_from(r.offset).ok()?;
+        bytes.extend_from_slice(section.data.get(bytes.len()..at)?);
+        if section.data.get(at..at.checked_add(4)?)? != [0; 4] {
+            return None;
+        }
         bytes.extend_from_slice(&disp.to_le_bytes());
     }
-    (bytes.len() == section.data.len()).then_some(bytes)
+    code?;
+    bytes.extend_from_slice(section.data.get(bytes.len()..)?);
+    Some(bytes)
 }
 
 // This selection is only a proposal. Each proposed extension contribution
@@ -84,12 +93,19 @@ fn extension(
     image: &Elf<'_>,
     out: Section<'_>,
     locations: &Locations,
-    retired: &BTreeMap<Id, &[u8]>,
+    previous: &mut retired::Inputs<'_>,
 ) -> Result<BTreeMap<Id, u64>, ReadError> {
     let mut proposals = BTreeMap::new();
     let mut known = BTreeSet::new();
     let mut current = 0usize;
     while current < out.data.len() {
+        let address = out.addr + current as u64;
+        if let Some(len) = previous.inactive(objects, address, &out.data[current..])? {
+            current += len;
+            continue;
+        }
+        let aligned =
+            |s: &Section<'_>| address.checked_next_multiple_of(s.align.max(1)).filter(|&v| v - out.addr < out.size);
         let mut candidates = Vec::new();
         let mut best = (0, false);
         for (f, obj) in objects.iter().enumerate() {
@@ -98,8 +114,7 @@ fn extension(
                     || s.data.len() < best.0
                     || s.flags & 7 != 2
                     || !s.name.starts_with(b".rodata")
-                    || !out.data[current..].starts_with(s.data)
-                    || !(out.addr + current as u64).is_multiple_of(s.align.max(1))
+                    || !aligned(s).is_some_and(|a| out.data[(a - out.addr) as usize..].starts_with(s.data))
                     || dead.contains(&(f, i))
                     || !(is_merge(s) || locations.contains_key(&(f, i)))
                 {
@@ -117,7 +132,6 @@ fn extension(
                 }
             }
         }
-        let address = out.addr + current as u64;
         if candidates.len() != 1 {
             // A checked change can identify a copy even if its payload
             // was damaged. Use that proposal only to reach the ordinary
@@ -129,14 +143,14 @@ fn extension(
                 for &id @ (file, section) in locations.keys() {
                     let obj = objects.get(file).ok_or("invalid ordinary input")?;
                     let s = obj.sections.get(section).ok_or("invalid ordinary section")?;
-                    if s.size == out.size - current as u64
+                    if s.size <= out.size - current as u64
                         && !dead.contains(&id)
                         && switch_words(id, obj, address, locations).is_some()
                     {
                         candidates.push(id);
                     }
                 }
-                for &id @ (file, section) in retired.keys() {
+                for &id @ (file, section) in previous.atoms.keys() {
                     let s = objects.get(file).and_then(|o| o.sections.get(section)).ok_or("invalid retired input")?;
                     if is_merge(s)
                         && !dead.contains(&id)
@@ -157,18 +171,26 @@ fn extension(
                     let Some(sym) = obj.symbols.get(r.symbol) else { return false };
                     sym.bind == 0
                         && sym.section == i
-                        && matches!(field_anchor(f, r, sym.value, image, locations), Ok(Some(base)) if base == address)
+                        && matches!(field_anchor(f, r, sym.value, image, locations), Ok(Some(base)) if Some(base) == aligned(&obj.sections[i]))
                 })
             });
         }
         let [id] = candidates.as_slice() else {
             return Err(Unsupported(format!("no unique read-only extension contribution at {current:#x}")));
         };
-        if proposals.insert(*id, address).is_some() {
+        let input = &objects[id.0].sections[id.1];
+        // An alignment gap belongs to the following contribution. Do
+        // not skip arbitrary zero runs, even inside a checked extension.
+        let start = aligned(input).ok_or("extension alignment overflow")?;
+        let offset = (start - out.addr) as usize;
+        if out.data[current..offset].iter().any(|&b| b != 0) {
+            return Err("nonzero read-only extension padding".into());
+        }
+        if proposals.insert(*id, start).is_some() {
             return Err("duplicate read-only extension contribution".into());
         }
         known.insert(id.0);
-        current += objects[id.0].sections[id.1].data.len();
+        current = offset.checked_add(input.data.len()).filter(|&v| v <= out.data.len()).ok_or("short extension")?;
     }
     if proposals.is_empty() {
         return Err(Unsupported("hosted replacement needs a read-only extension".into()));
@@ -266,16 +288,34 @@ pub fn update(
     dead: &BTreeSet<Id>,
     locations: &mut Locations,
     pool: &mut Pool,
-    retired: &BTreeMap<Id, &[u8]>,
-) -> Result<(), ReadError> {
+    previous: &mut retired::Inputs<'_>,
+) -> Result<text::Handoff, ReadError> {
     let (extra, ro) = output(image, b".bald.rodata")?;
     if ro.flags != 2 || output(image, b".bald.data")?.1.size != 0 {
         return Err(Unsupported("expected read-only and text replacements".into()));
     }
-    let mut ext = extension(objects, dead, image, ro, locations, retired)?;
+    let mut ext = extension(objects, dead, image, ro, locations, previous)?;
     let boundaries: BTreeSet<_> = ext.iter().map(|(&(f, i), &addr)| (f, addr + objects[f].sections[i].size)).collect();
     let changed: Vec<_> = ext.keys().map(|id| id.0).collect::<BTreeSet<_>>().into_iter().collect();
-    text::update_text(objects, image, &changed, locations)?;
+    if previous.prior.text.keys().any(|id| changed.binary_search(&id.0).is_err()) {
+        // An older image can have no copy for the newly grown file.
+        // A unique global main with the wrong size independently refutes
+        // that image, without needing to infer a missing copy's location.
+        let main_size = |obj: &Elf<'_>| {
+            let mut rows =
+                obj.symbols.iter().filter(|s| s.name == b"main" && (s.bind, s.kind) == (1, 2) && s.section != 0);
+            let size = rows.next()?.size;
+            rows.next().is_none().then_some(size)
+        };
+        if let Some((file, _)) = previous.main
+            && let (Some(expected), Some(found)) = (main_size(&objects[file]), main_size(image))
+            && expected != found
+        {
+            return Err(format!("wrong replacement main size: expected {expected}, found {found}").into());
+        }
+        return Err(Unsupported("changed code size without a replacement anchor".into()));
+    }
+    let handoff = text::update_text(objects, image, &changed, locations, previous)?;
     let mut copies = BTreeMap::new();
     for file in changed {
         let obj = &objects[file];
@@ -293,9 +333,16 @@ pub fn update(
                     continue;
                 }
                 let limit = old.address.checked_add(s.size).ok_or("slot overflow")?;
-                let original = match switch_words(id, obj, old.address, locations) {
-                    Some(bytes) => Cow::Owned(bytes),
-                    None => Cow::Borrowed(s.data),
+                // A code edit can change both a table's target and its
+                // addends. Never replace verified cold words with values
+                // reconstructed from the current input.
+                let out = image.sections[old.output];
+                let original = if out.name == b".rodata"
+                    && let Some((addr, data)) = previous.original_rodata()
+                {
+                    Cow::Borrowed(read(Section { addr, data, ..out }, old.address, s.size)?)
+                } else {
+                    switch_words(id, obj, old.address, locations).map_or_else(|| Cow::Borrowed(s.data), Cow::Owned)
                 };
                 if slots
                     .insert(old.address, Slot { original, output: old.output, limit, used: BTreeMap::new() })
@@ -354,11 +401,13 @@ pub fn update(
     if !ext.is_empty() {
         return Err("unused read-only extension contribution".into());
     }
-    if retired.keys().any(|id| !copies.contains_key(id)) {
+    if previous.atoms.keys().any(|id| !copies.contains_key(id)) {
         return Err("retired atom lacks a checked current placement".into());
     }
     pool.redirect(objects, &copies).map_err(|e| match e {
         bald_validate_merge::Error::Unsupported(s) => Unsupported(s),
         bald_validate_merge::Error::Contradiction(s) => Malformed(s),
-    })
+    })?;
+    previous.record(objects, extra, &copies);
+    Ok(handoff)
 }

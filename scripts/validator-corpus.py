@@ -128,13 +128,14 @@ def measure(command, code, runs, timeout, env):
     return dict(wall_ms=wall, median_ms=statistics.median(wall), max_rss_kib=rss, peak_rss_kib=max(rss))
 
 
-def replay(name, directory, pin, args, *, after=None):
+def replay(name, directory, pin, args, *, after=None, history=()):
     row = dict(application=name, pin=pin, status="blocked", blockers={})
     command = [str(args.validator.absolute()), "--replay-capture", str(directory.absolute()), pin]
-    if after:
-        initial, initial_pin = after
-        command.extend(["--after", str(initial.absolute()), initial_pin])
-        row["after"] = dict(pin=initial_pin)
+    if after and history:
+        raise ValueError("use one predecessor or one ordered history")
+    prior = [after] if after else list(history)
+    for path, digest in prior:
+        command.extend(["--after", str(path.absolute()), digest])
     env = bench_env.controlled_environment()
     try:
         # Keep a complete untimed diagnostic. Only the Rust process classifies
@@ -145,10 +146,19 @@ def replay(name, directory, pin, args, *, after=None):
         if code not in (0, 1, 2):
             row["blockers"]["replay error"] = "high"
             return row
+        # A rejected prefix prevented validation of the requested image.
+        # It cannot count as a successful negative control for that image.
+        if prior and run.stderr.startswith("prior capture "):
+            row["blockers"]["failed prior validation"] = "high"
+            return row
         row.update(bytes_read(directory, pin))
-        if after:
-            row["after"].update(bytes_read(initial, initial_pin))
-            row["replay_bytes"] += row["after"]["replay_bytes"]
+        if prior:
+            records = [dict(pin=digest, **bytes_read(path, digest)) for path, digest in prior]
+            if after:
+                row["after"] = records[0]
+            else:
+                row["history"] = records
+            row["replay_bytes"] += sum(item["replay_bytes"] for item in records)
         row["status"] = {0: "verified", 1: "contradiction", 2: "unsupported"}[code]
         if code == 0:
             matched = re.search(r"relocation fields, (\d+) bytes,", run.stdout)
@@ -184,6 +194,8 @@ def main():
     parser.add_argument("--inputs", type=Path, help="prepared Mold README corpus root")
     parser.add_argument("--workload", action="append", choices=WORKLOADS)
     parser.add_argument("--capture", nargs=3, metavar=("NAME", "DIR", "SHA256"), action="append", default=[])
+    parser.add_argument("--after", nargs=3, metavar=("NAME", "DIR", "SHA256"), action="append", default=[],
+                        help="prior capture for NAME, repeat oldest first")
     parser.add_argument("--validator", type=Path)
     parser.add_argument("--runs", type=int, default=3, help="samples per metric, 0 to skip measurements")
     parser.add_argument("--timeout", type=int, default=120, help="seconds per replay")
@@ -203,6 +215,12 @@ def main():
     if len(set(names)) != len(names) or set(names).intersection(WORKLOADS):
         parser.error("use distinct capture labels outside the reserved benchmark workload names")
 
+    histories = defaultdict(list)
+    for name, directory, pin in args.after:
+        if name not in names:
+            parser.error("--after requires a matching --capture name")
+        histories[name].append((Path(directory), pin))
+
     applications = inventory(args.inputs, args.workload or WORKLOADS)
     report = dict(archive_md5=corpus.ARCHIVE_MD5, manifest_sha256=sha256_file(corpus.MOLD_MANIFEST),
                   workloads=applications, workload_blockers=ranked(applications))
@@ -210,7 +228,7 @@ def main():
     if args.capture:
         digest = sha256_file(args.validator)
         for name, directory, pin in args.capture:
-            row = replay(name, Path(directory), pin, args)
+            row = replay(name, Path(directory), pin, args, history=histories[name])
             captures.append(row)
             print(name, row["status"], row.get("samples", {}), flush=True)
         if sha256_file(args.validator) != digest:

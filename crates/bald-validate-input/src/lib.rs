@@ -7,14 +7,19 @@ mod probes;
 
 use bald_validate_bindings::{debug, gc};
 use bald_validate_elf::{Elf, ReadError};
-use bald_validate_placement::{Error, ordinary::Layout};
+use bald_validate_placement::{
+    Error,
+    ordinary::{Layout, Prior},
+};
+use std::collections::BTreeMap;
 
 pub struct Policy {
     pub gc: bool,
     pub fold: bool,
     pub reserved: bool,
-    pub gnu: bool,
-    pub lld: bool,
+    pub driver: Option<bald_validate_invocation::Driver>,
+    pub replaced: bool,
+    pub header: bool,
 }
 
 #[derive(Default)]
@@ -29,7 +34,16 @@ pub fn inventory(
     policy: Policy,
     dead: &gc::Discarded,
     common: u64,
+    prior: &Prior,
 ) -> Result<(Layout, Counts), Error> {
+    use bald_validate_invocation::Driver;
+    // GNU static CRT links reserve the GOT but keep GNU text packing.
+    let gnu = policy.driver == Some(Driver::Gnu) && !policy.replaced;
+    let packed = policy.reserved && gnu && policy.header;
+    if packed && !objects.iter().any(|obj| obj.sections.iter().any(|s| s.name == b".tm_clone_table")) {
+        return Err(Error::Unsupported("incremental GNU CRT layout requires startup objects".into()));
+    }
+    let reserved = policy.reserved && !packed;
     let mut ordinary = Vec::new();
     let mut expected = Counts::default();
     for (file, obj) in objects.iter().enumerate() {
@@ -56,7 +70,7 @@ pub fn inventory(
                 return Err(Error::Unsupported("folding requires ordinary code and data".into()));
             }
             if s.name == b".note.stapsdt" {
-                if policy.reserved || policy.fold {
+                if reserved || policy.fold {
                     return Err(Error::Unsupported("SystemTap probes need ordinary placement".into()));
                 }
                 probes::check(obj, idx).map_err(|why| Error::Unsupported(format!("input {file}: {why}")))?;
@@ -101,7 +115,50 @@ pub fn inventory(
             }
         }
     }
-    let layout = Layout::from_inputs(ordinary, common, policy.gnu, policy.lld, policy.gc, policy.reserved)?;
+    if !prior.order.is_empty() {
+        let rank: BTreeMap<_, _> = prior.order.iter().copied().enumerate().map(|(i, f)| (f, i)).collect();
+        if policy.gc || prior.order.len() != objects.len() || !rank.keys().copied().eq(0..objects.len()) {
+            return Err(Error::Unsupported("expected a permutation of all uncollected inputs".into()));
+        }
+        ordinary.sort_by_key(|(id, _, _)| rank[&id.0]);
+    }
+    // Coverage and current field locations keep current sizes. Reconstruct
+    // old text slot capacities solely for the ordinary placement proposal.
+    let mut previous = BTreeMap::new();
+    for (&id, &size) in &prior.text {
+        let s = objects
+            .get(id.0)
+            .and_then(|obj| obj.sections.get(id.1))
+            .ok_or_else(|| Error::Unsupported("unknown prior code slot".into()))?;
+        if policy.gc
+            || dead.contains(&id)
+            || size == 0
+            || s.size == 0
+            || s.flags != 6
+            || s.kind != 1
+            || !(s.name == b".text" || s.name.starts_with(b".text."))
+        {
+            return Err(Error::Unsupported("invalid prior code slot".into()));
+        }
+        let mut old = *s;
+        old.size = size;
+        previous.insert(id, old);
+    }
+    if !previous.is_empty() {
+        for (id, s, _) in &mut ordinary {
+            if let Some(old) = previous.get(id) {
+                *s = old;
+            }
+        }
+    }
+    let layout = Layout::from_inputs(
+        ordinary,
+        common,
+        gnu && !reserved,
+        policy.driver == Some(Driver::Lld),
+        policy.gc,
+        reserved,
+    )?;
     Ok((layout, expected))
 }
 

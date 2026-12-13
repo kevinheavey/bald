@@ -6,7 +6,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-const USAGE: &str = "bald-validate [--gc-sections] [--stripped] [--emit-relocs] [--icf=safe|--icf=all [--keep-unique=NAME]...] [--reserved|--replaced [--history TSV]] [--pie|--pie-relr] [--text ADDR] [--data ADDR] IMAGE OBJECT...\nbald-validate --invocation DRIVER LINKER-ARG...\nbald-validate --replay-capture DIR SHA256 [--after INITIAL_DIR SHA256]\nbald-validate --relocatable IMAGE OBJECT...";
+const USAGE: &str = "bald-validate [--gc-sections] [--stripped] [--emit-relocs] [--icf=safe|--icf=all [--keep-unique=NAME]...] [--reserved|--replaced [--history TSV]] [--pie|--pie-relr] [--text ADDR] [--data ADDR] IMAGE OBJECT...\nbald-validate --invocation DRIVER LINKER-ARG...\nbald-validate --replay-capture DIR SHA256 [--after DIR SHA256]...\nbald-validate --relocatable IMAGE OBJECT...";
 
 fn address(word: Option<OsString>) -> Result<u64, String> {
     let Some(s) = word.as_deref().and_then(|v| v.to_str()) else {
@@ -22,23 +22,26 @@ fn address(word: Option<OsString>) -> Result<u64, String> {
 fn run() -> Result<u8, String> {
     let mut args = std::env::args_os().skip(1).peekable();
     if args.next_if(|s| s == "--replay-capture").is_some() {
-        let next = |args: &mut dyn Iterator<Item = OsString>, reuse| {
-            let dir = PathBuf::from(args.next().ok_or(USAGE)?);
-            let hash = args.next().ok_or(USAGE)?;
-            bald_validate_capture::replay_reusing(&dir, hash.to_str().ok_or(USAGE)?, reuse).map_err(|e| e.to_string())
+        let (first, remaining) = bald_validate_capture::files::captures(args)?;
+        let mut current = first.load(None)?;
+        let Some((last, middle)) = remaining.split_last() else {
+            return Ok(report(validate_invocation(&current.invocation, &current.image)));
         };
-        let replay = next(&mut args, None)?;
-        return Ok(report(match args.next() {
-            None => validate_invocation(&replay.invocation, &replay.image),
-            Some(flag) if flag == "--after" => {
-                let initial = next(&mut args, Some(&replay.invocation))?;
-                if args.next().is_some() {
-                    return Err(USAGE.into());
-                }
-                bald_validate::validate_after(initial, &replay)
+        let failed = |stage: usize, error| {
+            eprintln!("prior capture {stage} failed");
+            Ok(report(Err(error)))
+        };
+        let mut history = match bald_validate::HostedHistory::start(&current) {
+            Ok(valid) => valid,
+            Err(error) => return failed(1, error),
+        };
+        for (i, capture) in middle.iter().enumerate() {
+            current = capture.load(Some(current))?;
+            if let Err(error) = history.validate(&current) {
+                return failed(i + 2, error);
             }
-            _ => return Err(USAGE.into()),
-        }));
+        }
+        return Ok(report(history.validate(&last.load(Some(current))?)));
     }
     if args.next_if(|s| s == "--invocation").is_some() {
         let cwd = std::env::current_dir().map_err(|e| e.to_string())?;

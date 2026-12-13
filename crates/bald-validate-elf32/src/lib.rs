@@ -1,7 +1,9 @@
-//! Verify ordinary unstripped i386 executables. Use input symbol bindings,
+//! Verify ordinary unstripped i386 and ARM executables. Use input symbol bindings,
 //! input REL field bytes and complete coverage of the proposed output.
 #![forbid(unsafe_code)]
 
+mod arm;
+mod ehabi;
 mod reader;
 mod rel;
 
@@ -29,10 +31,11 @@ fn placement(error: PlacementError) -> Error {
     }
 }
 
-fn inventory(file: &Elf<'_>, object: bool) -> Result<(), Error> {
+fn inventory(file: &Elf<'_>, object: bool, arm: bool) -> Result<(), Error> {
     let mut stack = false;
     for s in file.sections.iter().skip(1) {
         let allowed = match (s.name, s.kind, s.flags) {
+            (b".ARM.exidx", elf::SHT_ARM_EXIDX, 0x82) | (b".ARM.attributes", elf::SHT_ARM_ATTRIBUTES, 0) if arm => true,
             (b".strtab" | b".shstrtab", 3, 0) | (b".symtab", 2, 0) | (b".comment", 1, 0x30) => true,
             (b".llvm_addrsig", 0x6fff_4c03, 0x8000_0000) if object => file.sections[s.link].kind == elf::SHT_SYMTAB,
             (b".note.GNU-stack", 1, 0) if object && !stack => {
@@ -45,14 +48,14 @@ fn inventory(file: &Elf<'_>, object: bool) -> Result<(), Error> {
                     && s.size.is_multiple_of(8)
                     && file.sections[s.link].kind == elf::SHT_SYMTAB
                     && file.sections.get(s.info).is_some_and(|target| {
-                        target.kind == elf::SHT_PROGBITS
+                        (target.kind == elf::SHT_PROGBITS || arm && target.kind == elf::SHT_ARM_EXIDX)
                             && target.flags & 2 != 0
                             && name.strip_prefix(b".rel") == Some(target.name)
                     })
             }
             (name, kind, flags) if flags & 2 != 0 => {
                 let family = ordinary::family(name);
-                (object || family == Some(name))
+                ((object && !arm) || family == Some(name))
                     && (s.entsize, s.info, s.link) == (0, 0, 0)
                     && matches!(
                         (family, kind, flags),
@@ -74,12 +77,20 @@ fn inventory(file: &Elf<'_>, object: bool) -> Result<(), Error> {
     Ok(())
 }
 
-fn loads(image: &Elf<'_>) -> Result<(), Error> {
+fn loads(image: &Elf<'_>, arm: bool) -> Result<(), Error> {
     let mut stack = false;
+    let mut next = 0;
     for p in &image.segments {
         match p.kind {
             elf::PT_PHDR if p.align == 4 => {}
-            elf::PT_LOAD if p.memsz != 0 && p.align >= 4096 => {}
+            elf::PT_NULL if arm => {} // already checked PT_ARM_EXIDX
+            elf::PT_LOAD if p.memsz != 0 => {
+                let page = if arm { 65536 } else { 4096 };
+                if p.align < page || p.vaddr / page < next {
+                    return Err("invalid ELF32 load page".into());
+                }
+                next = (p.vaddr + p.memsz).div_ceil(page);
+            }
             elf::PT_GNU_STACK if !stack && (p.flags, p.vaddr, p.offset, p.memsz) == (6, 0, 0, 0) => stack = true,
             kind => return Err(Malformed(format!("invalid ELF32 program header {kind:#x}"))),
         }
@@ -94,7 +105,7 @@ fn file_symbol(s: &Symbol<'_>) -> bool {
     (s.bind, s.kind, s.section, s.value, s.size) == (0, elf::STT_FILE, usize::from(elf::SHN_ABS), 0, 0)
 }
 
-fn definitions<'a>(inputs: &[Elf<'a>], image: &Elf<'_>, places: &Places) -> Result<Globals<'a>, Error> {
+fn definitions<'a>(inputs: &[Elf<'a>], image: &Elf<'_>, places: &Places, arm: bool) -> Result<Globals<'a>, Error> {
     let mut globals = Globals::new();
     let mut expected = Vec::new();
     for (file, obj) in inputs.iter().enumerate() {
@@ -104,11 +115,15 @@ fn definitions<'a>(inputs: &[Elf<'a>], image: &Elf<'_>, places: &Places) -> Resu
             }
             let loc = places.get(&(file, s.section)).ok_or_else(|| Unsupported("nonordinary ELF32 symbol".into()))?;
             let source = obj.sections[s.section];
+            if arm && ehabi::section_symbol(s) && source.name == b".text" {
+                continue;
+            }
+            let offset = if arm && s.kind == elf::STT_FUNC { s.value & !1 } else { s.value };
             if s.bind > 1
                 || s.kind > 2
                 || s.name.is_empty()
-                || s.value >= source.size
-                || s.size > source.size - s.value
+                || offset >= source.size
+                || s.size > source.size - offset
                 || s.kind == elf::STT_FUNC && (source.flags != 6 || s.size == 0)
             {
                 return Err(Unsupported(format!("ELF32 symbol {:?}", String::from_utf8_lossy(s.name))));
@@ -148,15 +163,24 @@ fn definitions<'a>(inputs: &[Elf<'a>], image: &Elf<'_>, places: &Places) -> Resu
 /// Check a static i386 executable with default _start, ordered direct
 /// objects and no GC. Reject unsupported metadata and all unknown writes.
 pub fn validate_i386(objects: &[&[u8]], output: &[u8]) -> Result<Report, Error> {
+    check(objects, output, false)
+}
+
+/// ARMv7 EABI soft-float ELF32 with uniformly ARM or Thumb code per
+/// object. Validate both directions of BL/BLX interworking.
+pub fn validate_arm(objects: &[&[u8]], output: &[u8]) -> Result<Report, Error> {
+    check(objects, output, true)
+}
+
+fn check(objects: &[&[u8]], output: &[u8], arm: bool) -> Result<Report, Error> {
     let mut inputs = Vec::new();
     for (file, bytes) in objects.iter().enumerate() {
-        let obj = reader::read(bytes, true).map_err(|e| Unsupported(format!("input {file}: {e}")))?;
-        inventory(&obj, true)?;
+        let obj = reader::read(bytes, true, arm).map_err(|e| Unsupported(format!("input {file}: {e}")))?;
+        inventory(&obj, true, arm)?;
         inputs.push(obj);
     }
-    let image = reader::read(output, false)?;
-    inventory(&image, false)?;
-    loads(&image)?;
+    let mut image = reader::read(output, false, arm)?;
+    inventory(&image, false, arm)?;
     let sections = inputs
         .iter()
         .enumerate()
@@ -164,12 +188,14 @@ pub fn validate_i386(objects: &[&[u8]], output: &[u8]) -> Result<Report, Error> 
             obj.sections
                 .iter()
                 .enumerate()
-                .filter(|(_, s)| s.flags & 2 != 0)
+                .filter(|(_, s)| s.flags & 2 != 0 && s.kind != elf::SHT_ARM_EXIDX)
                 .map(move |(idx, s)| ((file, idx), s, false))
         })
         .collect();
     let layout = ordinary::Layout::from_inputs(sections, 0, false, false, false, false).map_err(placement)?;
-    let places = layout.locate(&inputs, &image, false, None, |_| false).map_err(placement)?;
-    let globals = definitions(&inputs, &image, &places)?;
-    rel::check(&inputs, &image, &places, &globals)
+    let places = layout.locate(&inputs, &image, false, None, |name| arm && name == b".ARM.exidx").map_err(placement)?;
+    let states = if arm { Some(ehabi::check(&inputs, &mut image, &places)?) } else { None };
+    loads(&image, arm)?;
+    let globals = definitions(&inputs, &image, &places, arm)?;
+    rel::check(&inputs, &image, &places, &globals, states.as_deref())
 }

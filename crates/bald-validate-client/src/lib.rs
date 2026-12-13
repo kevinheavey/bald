@@ -264,6 +264,8 @@ fn search<'a>(
 }
 
 pub struct Options<'a> {
+    pub main: Option<(usize, usize)>,
+    pub stub: Option<(u64, u64)>,
     pub reserved: bool,
     pub lld: bool,
     pub gc: bool,
@@ -281,7 +283,10 @@ pub fn check<'a>(
     request: Request<'_>,
     options: Options<'_>,
 ) -> Result<Client<'a>, ReadError> {
-    let Options { reserved, lld, gc, mode, mut exports } = options;
+    let Options { reserved, lld, gc, mode, mut exports, main, stub } = options;
+    if main.is_some_and(|id| exports.roots().any(|e| e == id)) {
+        return Err(ReadError::Unsupported("exported forwarded main".into()));
+    }
     let providers::Scope { loaded, needed, mut expected, resolver } = providers::resolve(
         objects,
         // An object defined in a live merge pool can satisfy another
@@ -317,10 +322,10 @@ pub fn check<'a>(
     let prefix =
         bald_validate_tls::shared::hosted::Prefix::read(objects, image, &mut view, exports.shared(), request.now)?;
     exports.tags(image, &mut view, &mut names, request.now, prefix.static_tls)?;
-    let local = dispatch::local_slots(image, &prefix, reserved)?;
+    let local = dispatch::local_slots(image, &prefix, reserved, stub)?;
 
     let abi = if mode == bald_validate_pie::Mode::Relr {
-        versions::relr_requirement(request.libraries, &needed)?
+        executable::relr_requirement(|i| request.libraries[i].library, &needed)?
     } else {
         None
     };
@@ -437,7 +442,12 @@ pub fn check<'a>(
         return Err("unexplained client dynamic string".into());
     }
     let (relatives, packed, trailing) = rebases::check(objects, image, &mut view, &address, mode, &client)?;
-    let trailing = copies.check(image, &view, trailing, lld, objects, &address)?;
+    // A replacement may append a new GLOB_DAT after the COPY block.
+    // Dispatch verifies that row and the new RX jump independently.
+    if stub.is_some() && trailing != 0 {
+        return Err(ReadError::Unsupported("new call after pointer relocations".into()));
+    }
+    let trailing = copies.check(image, &view, trailing + usize::from(stub.is_some()), lld, objects, &address)?;
     client.dynamic_fields += packed;
     let slots = dispatch::check(
         image,
@@ -445,7 +455,7 @@ pub fn check<'a>(
         request.now,
         resolver,
         reserved,
-        dispatch::Counts { relatives, trailing, iplt: client.indirect.plt_tail, local_count: client.local.len() },
+        dispatch::Counts { relatives, trailing, iplt: client.indirect.plt_tail, local_count: client.local.len(), stub },
         &prefix,
     )?;
     let helper = client.imports.iter().position(|i| i.name == helper).and_then(|i| slots.get(i)?.plt);
@@ -494,7 +504,19 @@ pub fn check<'a>(
         .collect::<Vec<_>>();
     executable::hashes(&view, request.hashes, &rows)?;
     client.scope = binding::check(&client.loaded, |i| request.libraries[i].library, &view, &rows)?;
-    for (import, expected) in client.imports.iter().zip(uses) {
+    if main.is_some()
+        && !client.imports.iter().any(|i| {
+            i.name == b"__libc_start_main"
+                && i.version == Some(b"GLIBC_2.34".as_slice())
+                && i.definition.is_some_and(|(lib, _)| request.libraries[lib].library.soname() == b"libc.so.6")
+        })
+    {
+        return Err(ReadError::Unsupported("forwarded main requires glibc startup".into()));
+    }
+    for (import, mut expected) in client.imports.iter().zip(uses) {
+        if expected.0 && stub.is_some_and(|(pc, slot)| import.plt == Some(pc) && import.got == Some(slot)) {
+            expected.1 = true;
+        }
         if (import.plt.is_some(), import.got.is_some()) != expected {
             return Err(format!("wrong PLT or GOT use for import {}", import.row).into());
         }

@@ -70,7 +70,12 @@ fn spare(image: &Elf<'_>) -> u64 {
 /// A full client may keep slots for non-preemptible definitions. Propose
 /// the words left after removing PLT and imported slots. The caller must
 /// explain every word by an actual use and check its loader adjustment.
-pub fn local_slots(image: &Elf<'_>, prefix: &Prefix<'_>, reserved: bool) -> Result<BTreeMap<u64, u64>, ReadError> {
+pub fn local_slots(
+    image: &Elf<'_>,
+    prefix: &Prefix<'_>,
+    reserved: bool,
+    stub: Option<(u64, u64)>,
+) -> Result<BTreeMap<u64, u64>, ReadError> {
     let mut local = BTreeMap::new();
     let Some(got) = prefix.got else { return Ok(local) };
     let max = if reserved { got.size.checked_sub(spare(image)).ok_or("short GOT reserve")? } else { got.size };
@@ -90,6 +95,7 @@ pub fn local_slots(image: &Elf<'_>, prefix: &Prefix<'_>, reserved: bool) -> Resu
             }
             if matches!(word(&row[8..]), elf::R_X86_64_GLOB_DAT | elf::R_X86_64_TPOFF64)
                 && local.remove(&long(row)).is_none()
+                && !stub.is_some_and(|(_, slot)| slot == long(row))
             {
                 return Err("invalid or duplicate GLOB_DAT or TPOFF64 site".into());
             }
@@ -110,6 +116,8 @@ pub struct Counts {
     pub trailing: usize,
     pub iplt: usize,
     pub local_count: usize,
+    /// One new RX jump stub and its eager GOT target in the spare.
+    pub stub: Option<(u64, u64)>,
 }
 
 /// A split layout keeps the reserved words and JUMP_SLOT rows in
@@ -121,7 +129,7 @@ pub fn check(
     now: bool,
     tls_resolver: Option<u32>,
     reserved: bool,
-    Counts { relatives, trailing, iplt, local_count }: Counts,
+    Counts { relatives, trailing, iplt, local_count, stub }: Counts,
     layout: &Prefix<'_>,
 ) -> Result<Vec<Slots>, ReadError> {
     let count = (view.symbols.data.len() / 24).checked_sub(1).ok_or("missing dynamic symbol sentinel")?;
@@ -155,6 +163,23 @@ pub fn check(
         view.tags.require(elf::DT_RELASZ, reloc.size)?;
         view.tags.require(elf::DT_RELAENT, 24)?;
     }
+    let appended = if let Some((_, address)) = stub {
+        let row = rows.last().ok_or("missing incremental GLOB_DAT")?;
+        if !reserved
+            || split.is_none()
+            || global_rows.is_empty()
+            || got.is_none()
+            || trailing == 0
+            || count == 0
+            || long(row) != address
+            || word(&row[8..]) != elf::R_X86_64_GLOB_DAT
+        {
+            return Err("unavailable incremental import slot".into());
+        }
+        Some(row)
+    } else {
+        None
+    };
     // A forced provider is needed even before an edit adds the
     // first import. Local pointers can still require loader writes.
     // A client with only absolute imported pointers may also lack a GOT.
@@ -244,7 +269,7 @@ pub fn check(
         // With -fno-plt an eliminated helper may leave one empty
         // RELA at the front. Its GOT word can be anywhere in .got.
         let empty = tls_resolver == Some(elf::R_X86_64_GOTPCRELX) && global_rows.first() == Some(&[0; 24]);
-        for row in &global_rows[usize::from(empty)..] {
+        for row in global_rows[usize::from(empty)..].iter().chain(appended) {
             let slot = long(row);
             let symbol = word(&row[12..]) as usize;
             if !(1..=slots.len()).contains(&symbol) {
@@ -252,9 +277,14 @@ pub fn check(
             }
             let tls = view.symbols.data[24 * symbol + 4] & 15 == elf::STT_TLS;
             let kind = if tls { elf::R_X86_64_TPOFF64 } else { elf::R_X86_64_GLOB_DAT };
+            let extra = stub.is_some_and(|(_, addr)| addr == slot);
             if word(&row[8..]) != kind
                 || long(&row[16..]) != 0
-                || !(first..end).contains(&slot)
+                || (if extra {
+                    tls || slot != first + global_bytes.next_multiple_of(16)
+                } else {
+                    !(first..end).contains(&slot)
+                })
                 || !slot.is_multiple_of(8)
                 || slots[symbol - 1].got.replace(slot).is_some()
                 || globals.insert(slot, symbol).is_some()
@@ -281,6 +311,12 @@ pub fn check(
             if long(&got.data[(slot - got.addr) as usize..]) != 0 {
                 return Err("nonzero unused TLS resolver word".into());
             }
+        }
+    }
+    if let Some((pc, slot)) = stub {
+        let row = *globals.get(&slot).ok_or("missing GLOB_DAT for incremental call stub")?;
+        if slots[row - 1].plt.replace(pc).is_some() {
+            return Err("duplicate incremental call target".into());
         }
     }
     // GNU ld can share an eager GOT slot with an eight-byte jump stub

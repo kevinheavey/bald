@@ -202,3 +202,26 @@ pub fn hashes(view: &dynamic::Tables<'_>, expected: HashStyle, rows: &[(&[u8], b
     }
     Ok(())
 }
+
+/// Packed glibc links require an ABI version even though no imported
+/// symbol refers to it. Require the exact version marker in the frozen
+/// provider, not a string found in the candidate executable.
+pub fn relr_requirement<'a>(
+    library: impl Fn(usize) -> &'a Library<'a>,
+    needed: &[usize],
+) -> Result<Option<(usize, &'static [u8])>, ReadError> {
+    const ABI: &[u8] = b"GLIBC_ABI_DT_RELR";
+    let Some(&index) = needed.iter().find(|&&i| library(i).soname() == b"libc.so.6") else {
+        return Ok(None);
+    };
+    let marker = library(index).lookup(ABI, Some(ABI));
+    if !marker.is_some_and(|e| {
+        let s = e.symbol;
+        e.default
+            && (s.bind, s.kind, s.vis, s.section, s.value, s.size)
+                == (elf::STB_GLOBAL, elf::STT_OBJECT, elf::STV_DEFAULT, usize::from(elf::SHN_ABS), 0, 0)
+    }) {
+        return Err(ReadError::Unsupported("libc without a GLIBC_ABI_DT_RELR provider marker".into()));
+    }
+    Ok(Some((index, ABI)))
+}

@@ -1,7 +1,8 @@
 //! GNU packed code after object replacement. The caller derives disjoint
 //! cold extents for the current inputs and separately checks every symbol,
 //! relocation, instruction byte and load mapping at the final locations.
-use bald_validate_elf::{Elf, ReadError, Section};
+use super::{Id, retired::Inputs};
+use bald_validate_elf::{Elf, ReadError, Rela, Section};
 use bald_validate_placement::{Location, Locations, ordinary::code_alignment_padding};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -37,7 +38,8 @@ pub fn update_text(
     image: &Elf<'_>,
     changed: &[usize],
     locations: &mut Locations,
-) -> Result<(), ReadError> {
+    previous: &Inputs<'_>,
+) -> Result<Handoff, ReadError> {
     let (main, text) = output(image, b".text")?;
     let (extra, extension) = output(image, b".bald.text")?;
     if extension.size != 0 && extension.addr < text.addr + text.size && text.addr < extension.addr + extension.size {
@@ -53,7 +55,7 @@ pub fn update_text(
                 continue;
             }
             let section = obj.sections.get(id.1).ok_or("missing edited section")?;
-            let size = section.size;
+            let size = previous.prior.text.get(&id).copied().unwrap_or(section.size);
             if size == 0 {
                 continue;
             }
@@ -89,6 +91,12 @@ pub fn update_text(
         let Some(&(id, input)) = anchors.get(sym.name) else { continue };
         let address = sym.value;
         let output = sym.section;
+        // GCC can emit the same local clone in many archive members.
+        // Only a released slot can anchor this one. The symbol checker
+        // still checks every local name and address as a multiset.
+        if input.bind == 0 && sym.bind == 0 && output == main && !slots.contains_key(&address) {
+            continue;
+        }
         let section = objects[id.0].sections[id.1];
         let align = section.align.max(1);
         // GNU localizes some hidden functions. The binding checker
@@ -113,6 +121,26 @@ pub fn update_text(
     }
     if updates.len() != live.len() {
         return Err("missing changed function symbol".into());
+    }
+    let mut handoff = Handoff::default();
+    if let Some(id) = previous.main
+        && let (Some(old), Some(new)) = (locations.get(&id), updates.get(&id))
+        && new.output == extra
+    {
+        let slot = slots.get_mut(&old.address).ok_or("missing previous main slot")?;
+        let start = (old.address - text.addr) as usize;
+        let code = &text.data[start..start + slot.size as usize];
+        if slot.used != 0
+            || !matches!(code, [0xe9, ..])
+            || code.len() < 5
+            || old.address.checked_add(5).and_then(|next| relative(next, &code[1..5])) != Some(new.address)
+        {
+            return Err("wrong forwarding jump for main".into());
+        }
+        slot.used = 5;
+        let source = startup(objects, image.entry, locations)?;
+        handoff.entry = Some((source, old.address, new.address));
+        handoff.main = Some(id);
     }
     let mut cursor = text.addr;
     for (address, slot) in slots {
@@ -140,8 +168,85 @@ pub fn update_text(
         cursor = address + size;
     }
     if cursor != extension.addr + extension.size {
-        return Err("unexplained replacement text tail".into());
+        // A single new imported call may have an 8-byte eager jump
+        // stub in the extension. The client must consume the exact GOT
+        // target and every call site must reach the stub.
+        let tail = &extension.data[(cursor - extension.addr) as usize..];
+        let next = cursor.checked_next_multiple_of(8).ok_or("stub address overflow")?;
+        let Some((pad, stub)) = tail.split_at_checked((next - cursor) as usize) else {
+            return Err("short replacement text tail".into());
+        };
+        if handoff.entry.is_none()
+            || pad.iter().any(|&v| v != 0xcc)
+            || !matches!(stub, [0xff, 0x25, _, _, _, _, 0xcc, 0xcc])
+        {
+            return Err("unexplained replacement text tail".into());
+        }
+        let target = relative(next + 6, &stub[2..6]).ok_or("GOT jump overflow")?;
+        handoff.stub = Some((next, target));
     }
     locations.extend(updates);
-    Ok(())
+    Ok(handoff)
+}
+
+fn relative(next: u64, displacement: &[u8]) -> Option<u64> {
+    next.checked_add_signed(i64::from(i32::from_le_bytes(displacement.try_into().ok()?)))
+}
+
+/// The only indirect startup case allowed is glibc's function argument.
+/// The checker separately verifies binding to __libc_start_main in libc.
+#[derive(Default, Debug)]
+pub struct Handoff {
+    pub main: Option<Id>,
+    pub stub: Option<(u64, u64)>,
+    entry: Option<(Id, u64, u64)>,
+}
+
+impl Handoff {
+    pub fn route(&self, source: Id, r: &Rela, canonical: u64) -> u64 {
+        if let Some((start, via, dest)) = self.entry
+            && source == start
+            && (r.offset, r.kind, r.addend) == (23, 42, -4)
+            && canonical == dest
+        {
+            return via;
+        }
+        canonical
+    }
+}
+
+// Exact SysV x86-64 glibc entry stub: load main into RDI and immediately
+// call the runtime. No arbitrary pointer use can rely on jump equivalence.
+fn startup(objects: &[Elf<'_>], entry: u64, locations: &Locations) -> Result<Id, ReadError> {
+    const START: &[u8] = &[
+        0x31, 0xed, 0x49, 0x89, 0xd1, 0x5e, 0x48, 0x89, 0xe2, 0x48, 0x83, 0xe4, 0xf0, 0x50, 0x54, 0x45, 0x31, 0xc0,
+        0x31, 0xc9, 0x48, 0x8b, 0x3d, 0, 0, 0, 0, 0xff, 0x15, 0, 0, 0, 0, 0xf4,
+    ];
+    let mut start = None;
+    for (f, obj) in objects.iter().enumerate() {
+        for r in &obj.relas {
+            let sym = obj.symbols.get(r.symbol).ok_or("invalid startup symbol")?;
+            if sym.name != b"main" || sym.bind == 0 {
+                continue;
+            }
+            let id = (f, r.section);
+            let mut rows = obj.relas.iter().filter(|t| t.section == r.section && t.offset != 23);
+            if start.replace(id).is_some()
+                || locations.get(&id).is_none_or(|loc| loc.address != entry)
+                || obj.sections.get(r.section).is_none_or(|s| s.data != START || s.flags != 6)
+                || (sym.section, sym.bind, r.offset, r.kind, r.addend) != (0, 1, 23, 42, -4)
+                || !rows.next().is_some_and(|t| {
+                    (t.offset, t.kind, t.addend) == (29, 41, -4)
+                        && obj
+                            .symbols
+                            .get(t.symbol)
+                            .is_some_and(|s| s.name == b"__libc_start_main" && (s.section, s.bind) == (0, 1))
+                })
+                || rows.next().is_some()
+            {
+                return Err(ReadError::Unsupported("unexpected reference to forwarded main".into()));
+            }
+        }
+    }
+    start.ok_or_else(|| ReadError::Unsupported("missing glibc entry".into()))
 }

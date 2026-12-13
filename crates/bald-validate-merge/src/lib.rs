@@ -33,7 +33,10 @@ pub struct Pool {
     /// Non-contiguous pools cannot use a single section base for objects.
     pub symbols: BTreeMap<(usize, usize, u64), (usize, u64)>,
     pub separate: bool,
-    targets: BTreeMap<(usize, usize, u64), u64>,
+    // Checked current references to edited strings have no address
+    // until the whole current contribution is independently located.
+    targets: BTreeMap<(usize, usize, u64), Option<u64>>,
+    awaiting: BTreeSet<SectionId>,
 }
 
 const SEPARATE: &[u8] = b"rodata.cst32";
@@ -44,6 +47,9 @@ impl Pool {
     /// (output section, base address). Keep the original pool obligations
     /// and never revive a field whose source was discarded.
     pub fn redirect(&mut self, objects: &[Elf<'_>], copies: &BTreeMap<SectionId, (usize, u64)>) -> Result<(), Error> {
+        if self.awaiting.iter().any(|id| !copies.contains_key(id)) {
+            return Err(Error::Contradiction("edited strings lack a checked current placement".into()));
+        }
         let mut files = BTreeSet::new();
         let mut pending = BTreeSet::new();
         for (&id @ (file, section), &(output, base)) in copies {
@@ -65,11 +71,14 @@ impl Pool {
                 if s.kind == 1
                     && let Some(&(output, base)) = copies.get(&id)
                 {
-                    let location = self
-                        .symbols
-                        .get_mut(&(file, s.section, s.value))
-                        .ok_or_else(|| Error::Unsupported(format!("unchecked merged copy symbol {id:?}")))?;
-                    *location = (output, base + s.value);
+                    let key = (file, s.section, s.value);
+                    if !self.symbols.contains_key(&key) && !self.awaiting.contains(&id) {
+                        return Err(Error::Unsupported(format!("unchecked merged copy symbol {id:?}")));
+                    }
+                    let addr = base
+                        .checked_add(s.value)
+                        .ok_or_else(|| Error::Contradiction("merged symbol overflow".into()))?;
+                    self.symbols.insert(key, (output, addr));
                     pending.remove(&id);
                 }
             }
@@ -81,9 +90,10 @@ impl Pool {
                 if let Some(&(_, base)) = copies.get(&id) {
                     // A contiguous copy uses the original S. The ordinary
                     // field checker applies A once, including for STT_SECTION.
-                    *address = base
-                        .checked_add(s.value)
-                        .ok_or_else(|| Error::Contradiction("merged copy target overflow".into()))?;
+                    *address = Some(
+                        base.checked_add(s.value)
+                            .ok_or_else(|| Error::Contradiction("merged copy target overflow".into()))?,
+                    );
                     pending.remove(&id);
                 }
             }
@@ -91,6 +101,7 @@ impl Pool {
         if let Some(id) = pending.first() {
             return Err(Error::Unsupported(format!("no checked use of merged copy {id:?}")));
         }
+        self.awaiting.clear();
         Ok(())
     }
 
@@ -101,7 +112,7 @@ impl Pool {
 
     /// Expected S in S + A or S + A - P for a field referring to the pool.
     pub fn resolve(&self, file: usize, r: &Rela) -> Option<u64> {
-        self.targets.get(&(file, r.section, r.offset)).copied()
+        self.targets.get(&(file, r.section, r.offset)).copied().flatten()
     }
 }
 
@@ -343,12 +354,12 @@ fn embedded_tables(obj: &Elf<'_>, file: usize, dead: &BTreeSet<SectionId>) -> BT
 // label already selects the byte, and its addend applies *after* pooling.
 fn target(
     atoms: &BTreeMap<u64, &[u8]>,
-    address: impl FnOnce(&[u8]) -> Option<u64>,
+    address: impl FnOnce(&[u8]) -> Result<Option<u64>, Error>,
     symbol: bald_validate_elf::Symbol<'_>,
     r: &Rela,
     source: &Section<'_>,
     tables: &BTreeSet<(usize, u64)>,
-) -> Result<u64, Error> {
+) -> Result<Option<u64>, Error> {
     let code = source.flags & 4 != 0;
     let section = symbol.kind == 3;
     let offset = if section {
@@ -361,8 +372,7 @@ fn target(
     else {
         return Err(Error::Unsupported(format!("string reference outside input at {offset:#x}")));
     };
-    let base = address(atom).ok_or_else(|| Error::Unsupported("reference into string padding".into()))?;
-    let addr = base + (offset - start);
+    let addr = address(atom)?.map(|base| base + (offset - start));
     if section {
         if code && matches!(r.kind, 2 | 24) {
             // A RIP-relative MOV can load a subword of a constant via
@@ -377,7 +387,7 @@ fn target(
             }
         }
         // The ordinary field decoder subtracts A to recover S.
-        return Ok(addr.wrapping_sub(offset));
+        return Ok(addr.map(|a| a.wrapping_sub(offset)));
     }
     let addend = match (r.kind, code) {
         // SHUFPD has a one-byte lane selector after the disp32.
@@ -425,7 +435,7 @@ pub fn check(
 }
 
 /// Recover original pooled addresses before rebinding whole-section copies.
-/// Retired bytes may only come from the same-shaped mergeable input section
+/// Retired bytes may only come from the corresponding mergeable input section
 /// in a verified initial link. The caller must redirect every such section
 /// to an independently checked live copy before using this pool.
 pub fn check_pool(
@@ -438,14 +448,24 @@ pub fn check_pool(
 ) -> Result<Pool, Error> {
     let mut pool = Pool { output_size: plain_rodata_size, ..Pool::default() };
     let mut strings = Strings::default();
+    let mut edited = Strings::default();
     let mut constants = fixed::Fixed::default();
     let mut separate = fixed::Fixed::default();
     for (file, obj) in objects.iter().enumerate() {
         for (index, s) in obj.sections.iter().enumerate().filter(|(_, s)| is_merge(s)) {
             let id = (file, index);
             if s.flags & 0x20 != 0 {
-                let data = retired.get(&id).copied().unwrap_or(s.data);
-                strings.add(id, &Section { data, ..*s }, !dead.contains(&id), gc)?;
+                let live = !dead.contains(&id);
+                if let Some(&data) = retired.get(&id) {
+                    if !live || s.size == 0 || data.is_empty() {
+                        return Err(Error::Unsupported("edited empty or dead string section".into()));
+                    }
+                    strings.add(id, &Section { data, size: data.len() as u64, ..*s }, live, gc)?;
+                    edited.add(id, s, live, gc)?;
+                    pool.awaiting.insert(id);
+                } else {
+                    strings.add(id, s, live, gc)?;
+                }
             } else if s.name == SEPARATE {
                 separate.add(id, s, !dead.contains(&id), gc)?;
             } else {
@@ -494,6 +514,9 @@ pub fn check_pool(
         pool.output_size = out.size;
         primary = Some(index);
     }
+    // Coverage and references describe the current inputs. The retired
+    // layout above accounts only for bytes in the original pool.
+    strings.atoms.extend(edited.atoms);
     for atoms in strings.atoms.values().chain(constants.atoms.values()).chain(separate.atoms.values()) {
         pool.sections += 1;
         for atom in atoms.values() {
@@ -536,6 +559,9 @@ pub fn check_pool(
                 .get(&s.value)
                 .filter(|atom| s.size <= atom.len() as u64)
                 .ok_or_else(|| Error::Unsupported("object outside one pooled atom".into()))?;
+            if pool.awaiting.contains(&(file, s.section)) {
+                continue;
+            }
             let address =
                 address(file, s.section, atom).ok_or_else(|| Error::Unsupported("object in pooled padding".into()))?;
             pool.symbols.insert((file, s.section, s.value), (output, address));
@@ -548,7 +574,22 @@ pub fn check_pool(
             }
             let (_, atoms, _) = locate(file, s.section)
                 .ok_or_else(|| Error::Unsupported("live reference to dead or empty string section".into()))?;
-            let addr = target(atoms, |atom| address(file, s.section, atom), s, r, &obj.sections[r.section], &tables)?;
+            let addr = target(
+                atoms,
+                |atom| {
+                    if pool.awaiting.contains(&(file, s.section)) {
+                        Ok(None)
+                    } else {
+                        address(file, s.section, atom)
+                            .map(Some)
+                            .ok_or_else(|| Error::Unsupported("reference into string padding".into()))
+                    }
+                },
+                s,
+                r,
+                &obj.sections[r.section],
+                &tables,
+            )?;
             if pool.targets.insert((file, r.section, r.offset), addr).is_some() {
                 return Err(Error::Unsupported("overlapping string references".into()));
             }

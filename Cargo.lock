@@ -22410,6 +22410,7 @@ name = "bald-validate-mapping"
 version = "0.1.0"
 dependencies = [
  "bald-validate-elf",
+ "bald-validate-reserve",
  "object",
 ]
 
@@ -22475,6 +22476,14 @@ dependencies = [
  "bald-validate-invocation",
  "bald-validate-merge",
  "bald-validate-placement",
+ "bald-validate-reserve",
+]
+
+[[package]]
+name = "bald-validate-reserve"
+version = "0.1.0"
+dependencies = [
+ "bald-validate-elf",
 ]
 
 [[package]]
@@ -22494,7 +22503,7 @@ version = "0.1.0"
 dependencies = [
  "bald-validate-elf",
  "bald-validate-invocation",
- "bald-validate-mapping",
+ "bald-validate-reserve",
  "object",
 ]
 

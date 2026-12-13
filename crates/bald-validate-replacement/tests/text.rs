@@ -60,7 +60,7 @@ fn edits_use_only_released_slots_and_the_checked_extension() {
     let main = [[0xcc; 4].as_slice(), &[1; 4], &[0xcc; 3], &[0x90], &[0xcc; 9], &[0; 3], &[4; 4]].concat();
     let extra = [[2; 7].as_slice(), &[0xcc], &[3; 9]].concat();
     let mut locations = cold();
-    update_text(&objects(), &image(&main, &extra), &[0], &mut locations).unwrap();
+    update_text(&objects(), &image(&main, &extra), &[0], &mut locations, &Default::default()).unwrap();
     assert_eq!(locations[&(0, 0)], at(0x1004));
     assert_eq!(locations[&(0, 1)], Location { output: 1, address: 0x2000 });
     assert_eq!(locations[&(0, 2)], Location { output: 1, address: 0x2008 });
@@ -68,12 +68,18 @@ fn edits_use_only_released_slots_and_the_checked_extension() {
     let mut hidden = objects();
     hidden[0].symbols[1].bind = 1;
     hidden[0].symbols[1].vis = 2;
-    update_text(&hidden, &image(&main, &extra), &[0], &mut cold()).unwrap();
+    update_text(&hidden, &image(&main, &extra), &[0], &mut cold(), &Default::default()).unwrap();
     hidden[0].symbols[1].vis = 0;
-    assert!(matches!(update_text(&hidden, &image(&main, &extra), &[0], &mut cold()), Err(ReadError::Malformed(_))));
+    assert!(matches!(
+        update_text(&hidden, &image(&main, &extra), &[0], &mut cold(), &Default::default()),
+        Err(ReadError::Malformed(_))
+    ));
     let reject = |out: &Elf<'_>| {
         let mut locations = cold();
-        assert!(matches!(update_text(&objects(), out, &[0], &mut locations), Err(ReadError::Malformed(_))));
+        assert!(matches!(
+            update_text(&objects(), out, &[0], &mut locations, &Default::default()),
+            Err(ReadError::Malformed(_))
+        ));
         assert_eq!(locations, cold());
     };
     for off in [0, 3, 8, 10, 12, 20] {
@@ -117,11 +123,11 @@ fn an_anchor_cannot_shorten_a_multi_function_section() {
     let mut out = image(&main, &extra);
     out.symbols[1].size = 4;
     out.symbols.push(function(b"second", 1, 0x2004, 3));
-    update_text(&inputs, &out, &[0], &mut cold()).unwrap();
+    update_text(&inputs, &out, &[0], &mut cold(), &Default::default()).unwrap();
     // c must not overlap the second function, even though its base is
     // aligned and falls immediately after the first function.
     out.symbols[2].value = 0x2004;
     out.sections[1].data = &extra[..13];
     out.sections[1].size = 13;
-    assert!(matches!(update_text(&inputs, &out, &[0], &mut cold()), Err(ReadError::Malformed(_))));
+    assert!(matches!(update_text(&inputs, &out, &[0], &mut cold(), &Default::default()), Err(ReadError::Malformed(_))));
 }

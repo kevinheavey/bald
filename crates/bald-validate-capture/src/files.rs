@@ -42,3 +42,41 @@ pub fn history(path: &Path) -> Result<Vec<Stage>, String> {
     }
     Ok(stages)
 }
+
+/// A pinned capture requested on the command line. The final image is
+/// named first. Repeated --after pairs list its predecessors oldest first.
+pub struct Capture {
+    directory: PathBuf,
+    pin: String,
+}
+
+impl Capture {
+    /// Discard the previous image before reading the next. Only an exact
+    /// match against a newly authenticated blob can share its allocation.
+    pub fn load(&self, previous: Option<crate::Replay>) -> Result<crate::Replay, String> {
+        let inputs = previous.map(|saved| saved.invocation);
+        crate::replay_reusing(&self.directory, &self.pin, inputs.as_ref())
+            .map_err(|why| format!("{}: {why}", self.directory.display()))
+    }
+}
+
+pub fn captures(mut args: impl Iterator<Item = std::ffi::OsString>) -> Result<(Capture, Vec<Capture>), String> {
+    let pair = |args: &mut dyn Iterator<Item = std::ffi::OsString>| {
+        let directory = PathBuf::from(args.next().ok_or("expected capture directory")?);
+        let pin = args.next().and_then(|s| s.into_string().ok()).ok_or("expected capture digest")?;
+        if directory.as_os_str().is_empty() || !crate::hash_name(&pin) {
+            return Err("expected capture directory and SHA-256 digest");
+        }
+        Ok(Capture { directory, pin })
+    };
+    let latest = pair(&mut args)?;
+    let mut stages = Vec::new();
+    while let Some(flag) = args.next() {
+        if flag != "--after" {
+            return Err("expected --after DIR SHA256".into());
+        }
+        stages.push(pair(&mut args)?);
+    }
+    stages.push(latest);
+    Ok((stages.remove(0), stages))
+}

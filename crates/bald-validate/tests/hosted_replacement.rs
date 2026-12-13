@@ -51,6 +51,10 @@ fn getter(dir: &Path, first: bool, edited: bool, byte_delta: u8) {
 }
 
 fn link(dir: &Path, edits: u8, status: i32) -> Replay {
+    link_objects(dir, edits, status, &["-Wl,--gc-sections", "x.o", "y.o"])
+}
+
+fn link_objects(dir: &Path, edits: u8, status: i32, inputs: &[&str]) -> Replay {
     let bundle = dir.join(format!("snapshot-{edits}"));
     let linked = Command::new("gcc")
         .current_dir(dir)
@@ -58,8 +62,9 @@ fn link(dir: &Path, edits: u8, status: i32) -> Replay {
         .env("DRIVER", dir.join("ld.bfd"))
         .env("DEST", &bundle)
         .args(["-B", "shim/", "-fno-use-linker-plugin", "-fuse-ld=bfd", "-pie"])
-        .arg("-Wl,--eh-frame-hdr,--build-id=0x1234abcd,--incremental,--no-fork,--stats,--gc-sections")
-        .args(["-Wl,-z,relro,-z,now,--strip-debug", "-o", "app", "main.o", "x.o", "y.o"])
+        .arg("-Wl,--eh-frame-hdr,--build-id=0x1234abcd,--incremental,--no-fork,--stats")
+        .args(["-Wl,-z,relro,-z,now,--strip-debug", "-o", "app", "main.o"])
+        .args(inputs)
         .output()
         .unwrap();
     let log = String::from_utf8_lossy(&linked.stderr);
@@ -303,9 +308,20 @@ fn only_one_of_two_duplicate_strings_has_a_reference_to_the_copy() {
 #[test]
 #[ignore = "requires GCC, glibc, Bald and the link_snapshot example"]
 fn copied_switch_preserves_unclaimed_retired_words() {
+    check_switch(false);
+    check_switch(true);
+}
+
+fn check_switch(mixed: bool) {
     let temp = setup();
     let dir = temp.path();
     let switch = |add| {
+        let prefix = if mixed { ".fill 32,1,0x6d" } else { "" };
+        let (before, after) = match (mixed, add) {
+            (true, 6) => ("", "nop"),
+            (true, 7) => ("nop", ""),
+            _ => ("", ""),
+        };
         let source = format!(
             r#"
         .section .text.getx,"ax",@progbits
@@ -317,9 +333,11 @@ fn copied_switch_preserves_unclaimed_retired_words() {
         movslq 4(%rdx),%rax
         addq %rdx,%rax
         jmp *%rax
+        {before}
     .Lother:
         xorl %eax,%eax
         ret
+        {after}
     .Ltake:
         movzbl .Lstr{add}(%rip),%eax
         addl ${add},%eax
@@ -332,6 +350,7 @@ fn copied_switch_preserves_unclaimed_retired_words() {
         .byte 20,0
         .section .rodata,"a",@progbits
         .p2align 2
+        {prefix}
     .Lswitch:
         .long .Lother-.Lswitch
         .long .Ltake-.Lswitch
@@ -351,6 +370,28 @@ fn copied_switch_preserves_unclaimed_retired_words() {
     let new = section(b".bald.rodata");
     let cold = parse_pie(&initial.image).unwrap();
     let original = cold.sections.iter().find(|s| s.name == b".rodata").unwrap();
+    if mixed {
+        // The table begins 32 bytes into its input. Moving the first
+        // case label by one changes two otherwise valid displacements,
+        // without changing the size or address of getx.
+        assert_eq!(new.size, 44);
+        assert_eq!(&new.data[..32], &[0x6d; 32]);
+        assert_eq!(&old.data[2..44], &original.data[2..44]);
+        assert_eq!(bald_validate::validate_after(&initial, &edit).unwrap(), baseline);
+        let at = old.offset as usize + 32;
+        // A hypothetical cold table computed using the new case address
+        // differs from the verified old image. Reject that substitution.
+        for pos in [at, at + 8] {
+            let word = i32::from_le_bytes(edit.image[pos..pos + 4].try_into().unwrap());
+            edit.image[pos..pos + 4].copy_from_slice(&(word + 1).to_le_bytes());
+        }
+        let result = bald_validate::validate_after(&initial, &edit);
+        assert!(
+            matches!(&result,Err(Error::Contradiction(s)) if s.contains("unexplained retired read-only bytes")),
+            "{result:?}"
+        );
+        return;
+    }
     assert_eq!(new.size, 12);
     // The string overwrites half of the first word. The other ten
     // bytes retain the cold displacements, distinct from the live ones.
@@ -370,4 +411,284 @@ fn copied_switch_preserves_unclaimed_retired_words() {
             edit.image[at as usize] ^= 1;
         }
     }
+}
+
+#[test]
+#[ignore = "requires GCC, glibc, Bald and the link_snapshot example"]
+fn extra_strings_shift_the_live_label_beyond_the_old_slot() {
+    let temp = setup();
+    let dir = temp.path();
+    let initial = link(dir, 0, 42);
+    let baseline = validate_invocation(&initial.invocation, &initial.image).unwrap();
+
+    // The .Lvalue label moves to offset six in the changed input.
+    // The old two-byte section cannot locate that reference.
+    getter(dir, true, false, 1);
+    let body = fs::read_to_string(dir.join("input.s")).unwrap();
+    let grown = body.replace(".Lvalue:", ".asciz \"extra\"\n.Lvalue:");
+    assemble(dir, "x.o", &grown);
+    let mut edit = link(dir, 1, 43);
+    let elf = parse_pie(&edit.image).unwrap();
+    let copy = elf.sections.iter().find(|s| s.name == b".bald.rodata").unwrap();
+    assert_eq!(copy.data, b"extra\0\x15\0");
+    let (field, wrong) = redirect(&elf, b"getx", copy.addr);
+    let checked = bald_validate::validate_after(&initial, &edit).unwrap();
+    assert_eq!(checked.bytes, baseline.bytes + 6);
+    assert_eq!(checked.sections, baseline.sections);
+    edit.image[field].copy_from_slice(&wrong);
+    let result = bald_validate::validate_after(&initial, &edit);
+    assert!(
+        matches!(&result,Err(Error::Contradiction(s)) if s.contains("wrong read-only extension anchor")),
+        "{result:?}"
+    );
+}
+
+#[test]
+#[ignore = "requires GCC, glibc, Bald and the link_snapshot example"]
+fn reordered_archive_demands_keep_verified_initial_slots() {
+    let temp = setup();
+    let dir = temp.path();
+    // y precedes x in the archive but is initially demanded by x alone.
+    assert!(Command::new("ar").current_dir(dir).args(["rcs", "libxy.a", "y.o", "x.o"]).status().unwrap().success());
+    let run = |target: &str, tag: u8, stage| {
+        let source = format!(
+            r#"
+        .section .text.main,"ax",@progbits
+        .globl main
+        .type main,@function
+    main:
+        .cfi_startproc
+        leaq {target}(%rip),%rdx
+        movzbl .Ltag(%rip),%eax
+        jmp getx
+        .cfi_endproc
+        .size main,.-main
+        .section .rodata.str1.1,"aMS",@progbits,1
+    .Ltag:
+        .byte {tag},0
+        "#
+        );
+        assemble(dir, "main.o", &source);
+        link_objects(dir, stage, 42, &["libxy.a"])
+    };
+    let initial = run("getx", 40, 0);
+    let baseline = validate_invocation(&initial.invocation, &initial.image).unwrap();
+    let mut edit = run("gety", 41, 1);
+    let order = |s: &Replay| {
+        let inputs = bald_validate_invocation::select_dynamic(&s.invocation).unwrap();
+        inputs
+            .objects
+            .iter()
+            .flat_map(|b| {
+                let obj = bald_validate_elf::parse(b).unwrap();
+                obj.symbols
+                    .into_iter()
+                    .filter(|s| s.section != 0 && matches!(s.name, b"getx" | b"gety"))
+                    .map(|s| s.name[3])
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(order(&initial), b"xy");
+    assert_eq!(order(&edit), b"yx");
+    assert_eq!(bald_validate::validate_after(&initial, &edit).unwrap(), baseline);
+    let elf = parse_pie(&edit.image).unwrap();
+    let x = elf.symbols.iter().find(|s| s.name == b"getx").unwrap();
+    // Slot order must not alter semantic identity. Point main's newly
+    // introduced demand back at x, preserving all object and table bytes.
+    let (field, wrong) = redirect(&elf, b"main", x.value);
+    edit.image[field].copy_from_slice(&wrong);
+    let result = bald_validate::validate_after(&initial, &edit);
+    assert!(matches!(&result,Err(Error::Contradiction(s)) if s.contains("relocation type 2")), "{result:?}");
+
+    // A changed definition set cannot inherit a different file's slot.
+    let selected = bald_validate_invocation::select_dynamic(&edit.invocation).unwrap();
+    let mut objects = selected.objects.iter().map(|bytes| bald_validate_elf::parse(bytes).unwrap()).collect::<Vec<_>>();
+    let x = objects.iter_mut().flat_map(|obj| &mut obj.symbols).find(|s| s.name == b"getx" && s.section != 0).unwrap();
+    x.name = b"other";
+    let mut initial = bald_validate_replacement::retired::retain(&initial).unwrap();
+    let result = initial.advance(&edit.invocation, |step| {
+        bald_validate_replacement::retired::inputs(Some(step), &selected.objects, &objects).map(drop)
+    });
+    assert!(matches!(result,Err(bald_validate_elf::ReadError::Unsupported(s)) if s.contains("definition set")));
+}
+
+#[test]
+#[ignore = "requires GCC, glibc, Bald and the link_snapshot example"]
+fn new_import_after_a_copy_moves_dynamic_tables_and_main() {
+    let temp = setup();
+    let dir = temp.path();
+    let run = |stage: u8, message: &str, extra: &str| {
+        let source = format!(
+            r#"
+        .section .text.main,"ax",@progbits
+        .globl main
+        .type main,@function
+    main:
+        .cfi_startproc
+        pushq %rbx
+        .cfi_adjust_cfa_offset 8
+        .cfi_offset 3,-16
+        movq stderr(%rip),%rbx
+        {extra}
+        leaq .Ltag(%rip),%rdi
+        call strlen@PLT
+        popq %rbx
+        .cfi_adjust_cfa_offset -8
+        .cfi_restore 3
+        ret
+        .cfi_endproc
+        .size main,.-main
+        .section .rodata.str1.1,"aMS",@progbits,1
+    .Ltag:
+        .asciz "{message}"
+        "#
+        );
+        assemble(dir, "main.o", &source);
+        link_objects(dir, stage, message.len() as i32, &[])
+    };
+    let initial = run(0, "hello", "");
+    let baseline = validate_invocation(&initial.invocation, &initial.image).unwrap();
+    let edit = run(1, "hello again", "leaq .Ltag(%rip),%rdi; call puts@PLT");
+    let checked = bald_validate::validate_after(&initial, &edit).unwrap();
+    assert_eq!(checked.fields, baseline.fields + 2);
+    assert_eq!(checked.dynamic_fields, baseline.dynamic_fields + 1);
+    let initial_elf = parse_pie(&initial.image).unwrap();
+    let old = |name: &[u8]| initial_elf.sections.iter().find(|s| s.name == name).unwrap();
+    let out = parse_pie(&edit.image).unwrap();
+    let section = |name: &[u8]| out.sections.iter().find(|s| s.name == name).unwrap();
+    let code = section(b".bald.text");
+    let stub = code.offset + code.size - 8;
+    let entry = out.entry;
+    let original = initial_elf.symbols.iter().find(|s| s.name == b"main").unwrap().value;
+    let main = out.symbols.iter().find(|s| s.name == b"main").unwrap().value;
+    assert_eq!(main, code.addr);
+    assert_eq!(edit.image[original as usize], 0xe9);
+    assert_eq!(&edit.image[stub as usize..stub as usize + 2], &[0xff, 0x25]);
+    let rela = section(b".rela.dyn");
+    let at = rela.offset + rela.size - 24;
+    let word = |p: u64| u64::from_le_bytes(edit.image[p as usize..][..8].try_into().unwrap());
+    assert_eq!(word(at - 16) as u32, 5); // R_X86_64_COPY
+    assert_eq!(word(at + 8) as u32, 6); // R_X86_64_GLOB_DAT
+    let row = word(at + 8) >> 32;
+    let target = word(at);
+    let symbol = section(b".dynsym").offset + row * 24;
+    let name = section(b".dynstr").offset + (word(symbol) & 0xffff_ffff);
+    assert_eq!(&edit.image[name as usize..][..5], b"puts\0");
+    let mut cases = vec![
+        (original, "forwarding jump"),
+        (original + 1, "forwarding jump"),
+        (original + 5, "unexplained released code"),
+        (entry + 23, "relocation"),
+        (code.offset + 16, "relocation"),
+        (stub, "replacement text tail"),
+        (stub + 2, "GLOB_DAT"),
+        (stub + 7, "replacement text tail"),
+        (at, "GLOB_DAT"),
+        (at + 8, "incremental import slot"),
+        (at + 16, "GLOB_DAT"),
+        (at + 24, "incremental spare"),
+        (target, "GOT spare"),
+        (symbol + 4, "symbol metadata"),
+        (name, "import"),
+        (section(b".gnu.version").offset + row * 2, "version"),
+    ];
+    // Both the original table bytes and all intervening reserved space
+    // are accounted for, even though no loader read relies on them.
+    for name in [b".gnu.hash".as_slice(), b".dynstr", b".dynsym", b".gnu.version"] {
+        let s = section(name);
+        assert!(s.addr > section(b".bald.rodata").addr);
+        cases.push((old(name).offset, "retired dynamic tables"));
+        cases.push((s.offset + s.size, "loader table reserve"));
+    }
+    assert!(matches!(validate_invocation(&edit.invocation, &edit.image),
+        Err(Error::Unsupported(s)) if s.contains("checked initial link")));
+    let dynamic = section(b".dynamic");
+    let tag = dynamic.data.as_chunks::<16>().0.iter().position(|pair| pair[..8] == 6u64.to_le_bytes()).unwrap();
+    let pointer = (dynamic.offset as usize) + tag * 16 + 8;
+    let mut edit = edit;
+    for (offset, reason) in cases {
+        edit.image[offset as usize] ^= 1;
+        let result = bald_validate::validate_after(&initial, &edit);
+        assert!(matches!(&result, Err(Error::Contradiction(s)) if s.contains(reason)), "{offset:#x}: {result:?}");
+        edit.image[offset as usize] ^= 1;
+    }
+
+    // The old table is still byte-for-byte present. The loader must
+    // be directed to the live one carrying the newly imported row.
+    edit.image[pointer..pointer + 8].copy_from_slice(&old(b".dynsym").addr.to_le_bytes());
+    let result = bald_validate::validate_after(&initial, &edit);
+    assert!(matches!(&result, Err(Error::Contradiction(s)) if s.contains("dynamic")), "{result:?}");
+}
+
+#[test]
+#[ignore = "requires GCC, glibc, Bald and the link_snapshot example"]
+fn only_a_verified_intermediate_copy_can_justify_inactive_extension_bytes() {
+    let temp = setup();
+    let dir = temp.path();
+    let mut initial = link(dir, 0, 42);
+    getter(dir, true, false, 1);
+    let mut first = link(dir, 1, 43);
+    getter(dir, false, true, 0);
+    let second = link(dir, 2, 44);
+    getter(dir, true, false, 1);
+    let grown = fs::read_to_string(dir.join("input.s")).unwrap().replace(".Lvalue:", ".asciz \"extra\"\n.Lvalue:");
+    assemble(dir, "x.o", &grown);
+    let mut third = link(dir, 3, 44);
+    let elf = parse_pie(&third.image).unwrap();
+    let copy = elf.sections.iter().find(|s| s.name == b".bald.rodata").unwrap();
+    let offset = copy.offset as usize;
+    let (field, stale) = redirect(&elf, b"getx", copy.addr);
+    assert_eq!(copy.data, b"\x15\0\x0a\0extra\0\x15\0");
+    let mut history = bald_validate::HostedHistory::start(&initial).unwrap();
+    assert!(
+        matches!(history.validate(&third),Err(Error::Unsupported(s)) if s.contains("no unique read-only extension"))
+    );
+    let verify = history.validate(&first).unwrap();
+    history.validate(&second).unwrap();
+    for at in 0..2 {
+        third.image[offset + at] ^= 1;
+        let result = history.validate(&third);
+        assert!(
+            matches!(&result,Err(Error::Contradiction(s)) if s.contains("changed inactive extension")),
+            "{result:?}"
+        );
+        third.image[offset + at] ^= 1;
+    }
+    let original = third.image[field.clone()].to_vec();
+    third.image[field.clone()].copy_from_slice(&stale);
+    let result = history.validate(&third);
+    assert!(
+        matches!(&result,Err(Error::Contradiction(s)) if s.contains("wrong read-only extension anchor")),
+        "{result:?}"
+    );
+    third.image[field].copy_from_slice(&original);
+    let grown = history.validate(&third).unwrap();
+    assert_eq!(grown.bytes, verify.bytes + 6);
+    // A failed reset keeps existing evidence. A successful independent
+    // publication discards the old extension, including any inactive copy.
+    let old =
+        parse_pie(&initial.image).unwrap().sections.iter().find(|s| s.name == b".rodata").unwrap().offset as usize;
+    initial.image[old] ^= 1;
+    assert!(history.validate(&initial).is_err());
+    initial.image[old] ^= 1;
+    assert_eq!(history.validate(&third).unwrap(), grown);
+    history.validate(&initial).unwrap();
+    assert!(
+        matches!(history.validate(&third),Err(Error::Unsupported(s)) if s.contains("no unique read-only extension"))
+    );
+
+    // A damaged first image cannot provide evidence even when its
+    // replacement strings are correct. Verify a later check fails, too.
+    let elf = parse_pie(&first.image).unwrap();
+    let x = elf.symbols.iter().find(|s| s.name == b"getx").unwrap();
+    let code = elf.sections[x.section];
+    let immediate = (code.offset + x.value - code.addr + 9) as usize;
+    first.image[immediate] ^= 1;
+    assert!(matches!(history.validate(&first), Err(Error::Contradiction(_))));
+    assert!(
+        matches!(history.validate(&third),Err(Error::Unsupported(s)) if s.contains("no unique read-only extension"))
+    );
+    first.image[immediate] ^= 1;
+    history.validate(&first).unwrap();
+    assert_eq!(history.validate(&third).unwrap(), grown);
 }

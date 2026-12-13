@@ -30,10 +30,13 @@ pub(super) fn check(
     image: &Elf<'_>,
     places: &Places,
     globals: &Globals<'_>,
+    states: Option<&[bool]>,
 ) -> Result<Report, Error> {
     let mut records = BTreeMap::<_, Vec<&elf::Rel32<Le>>>::new();
     for (file, obj) in inputs.iter().enumerate() {
-        for s in obj.sections.iter().filter(|s| s.kind == elf::SHT_REL) {
+        for s in
+            obj.sections.iter().filter(|s| s.kind == elf::SHT_REL && obj.sections[s.info].kind != elf::SHT_ARM_EXIDX)
+        {
             let entries =
                 object::pod::slice_from_all_bytes::<elf::Rel32<Le>>(s.data).map_err(|_| "partial ELF32 REL")?;
             records.entry((file, s.info)).or_insert_with(Vec::new).extend(entries.iter());
@@ -55,7 +58,12 @@ pub(super) fn check(
         let start = (loc.address - dest.addr) as usize;
         let end = start + source.data.len();
         let gap = &dest.data[cursors[loc.output]..start];
-        if !(if source.flags == 6 { ordinary::code_alignment_padding(gap) } else { gap.iter().all(|&b| b == 0) }) {
+        let padding = if source.flags == 6 {
+            if states.is_some() { gap.is_empty() } else { ordinary::code_alignment_padding(gap) }
+        } else {
+            gap.iter().all(|&b| b == 0)
+        };
+        if !padding {
             return Err("wrong ELF32 alignment padding".into());
         }
         cursors[loc.output] = end;
@@ -69,7 +77,7 @@ pub(super) fn check(
             if sym.bind != 1 {
                 return Err(Unsupported("expected global REL target".into()));
             }
-            let &(address, _) = globals.get(sym.name).ok_or("unresolved ELF32 REL target")?;
+            let &(address, symbol_kind) = globals.get(sym.name).ok_or("unresolved ELF32 REL target")?;
             let at = row.r_offset.get(Le) as usize;
             if at < cursor || source.data.len().saturating_sub(at) < 4 {
                 return Err(Unsupported("overlapping or incomplete ELF32 field".into()));
@@ -77,12 +85,24 @@ pub(super) fn check(
             unchanged(&source.data[cursor..at], &bytes[cursor..at])?;
             let addend = u32::from_le_bytes(source.data[at..at + 4].try_into().unwrap());
             let place = u32::try_from(loc.address + at as u64).map_err(|_| "ELF32 place overflow")?;
-            let expected = i386(row.r_type(Le), address, addend, place)?;
-            if bytes[at..at + 4] != expected.to_le_bytes() {
-                return Err(Malformed(format!(
-                    "wrong REL field at {place:#x} for {:?}, addend {addend:#x}, expected {expected:#x}",
-                    String::from_utf8_lossy(sym.name)
-                )));
+            let actual = u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+            if let Some(states) = states {
+                crate::arm::field(
+                    row.r_type(Le),
+                    (address, symbol_kind),
+                    addend,
+                    actual,
+                    place,
+                    (source.flags == 6).then_some(states[file]),
+                )?;
+            } else {
+                let expected = i386(row.r_type(Le), address, addend, place)?;
+                if actual != expected {
+                    return Err(Malformed(format!(
+                        "wrong REL field at {place:#x} for {:?}, addend {addend:#x}, expected {expected:#x}",
+                        String::from_utf8_lossy(sym.name)
+                    )));
+                }
             }
             report.fields += 1;
             cursor = at + 4;
