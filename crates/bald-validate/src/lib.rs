@@ -5,9 +5,8 @@
 mod binding;
 mod fields;
 mod gc;
-mod mapping;
 
-use bald_validate_elf::{Elf, ReadError, Section, parse};
+use bald_validate_elf::{Elf, ReadError, Section, mapping, parse};
 use binding::Bindings;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -59,12 +58,31 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-fn ordinary(section: &Section<'_>, gc: bool) -> bool {
+// A suffix changes the input identity, never its output permissions.
+// Reject special ordering and RELRO classes before computing placement.
+fn family(name: &[u8]) -> Option<&'static [u8]> {
+    for base in [b".text".as_slice(), b".rodata", b".data", b".bss"] {
+        if name == base {
+            return Some(base);
+        }
+        if let Some(suffix) = name.strip_prefix(base).and_then(|n| n.strip_prefix(b".")) {
+            let first = suffix.split(|&b| b == b'.').next()?;
+            if first.is_empty()
+                || base == b".text"
+                    && matches!(first, b"hot" | b"unlikely" | b"startup" | b"exit" | b"sorted" | b"cold")
+                || base == b".data" && matches!(first, b"rel" | b"relro")
+            {
+                return None;
+            }
+            return Some(base);
+        }
+    }
+    None
+}
+
+fn ordinary(section: &Section<'_>, gc: bool, name: &[u8]) -> bool {
     let flags = if gc { section.flags & !gc::RETAIN } else { section.flags };
-    matches!(
-        (section.name, section.kind, flags),
-        (b".text", 1, 6) | (b".rodata", 1, 2) | (b".data", 1, 3) | (b".bss", 8, 3)
-    )
+    matches!((name, section.kind, flags), (b".text", 1, 6) | (b".rodata", 1, 2) | (b".data", 1, 3) | (b".bss", 8, 3))
 }
 
 // Enumerate the admissible slot sizes using wide integers. Require the
@@ -81,14 +99,14 @@ fn reserved_size(size: u64) -> Result<u64, Error> {
 }
 
 #[derive(Default)]
-struct Layout<'a> {
+struct Layout {
     expected: Coverage,
-    sizes: BTreeMap<&'a [u8], u64>,
+    sizes: BTreeMap<&'static [u8], u64>,
     offsets: BTreeMap<(usize, usize), u64>,
 }
 
-impl<'a> Layout<'a> {
-    fn add(&mut self, file: usize, obj: &Elf<'a>, options: &Options, dead: &gc::Discarded) -> Result<(), Error> {
+impl Layout {
+    fn add(&mut self, file: usize, obj: &Elf<'_>, options: &Options, dead: &gc::Discarded) -> Result<(), Error> {
         if obj.kind != 1 || obj.sections.is_empty() || !obj.segments.is_empty() {
             return Err(Error::Unsupported("expected a direct ET_REL input".into()));
         }
@@ -105,16 +123,17 @@ impl<'a> Layout<'a> {
                 return Err(Error::Unsupported(format!("metadata section {idx}")));
             }
             let align = s.align.max(1);
-            if !ordinary(s, options.gc_sections) || !align.is_power_of_two() {
+            let name = family(s.name).unwrap_or_default();
+            if !ordinary(s, options.gc_sections, name) || !align.is_power_of_two() {
                 return Err(Error::Unsupported(format!("input section {idx} {:?}", String::from_utf8_lossy(s.name))));
             }
             if dead.contains(&(file, idx)) {
                 continue;
             }
-            let end = self.sizes.entry(s.name).or_default();
+            let end = self.sizes.entry(name).or_default();
             let start =
                 end.checked_next_multiple_of(align).ok_or_else(|| Error::Unsupported("alignment overflow".into()))?;
-            let extent = if options.reserved && s.name == b".text" { reserved_size(s.size)? } else { s.size };
+            let extent = if options.reserved && name == b".text" { reserved_size(s.size)? } else { s.size };
             *end = start.checked_add(extent).ok_or_else(|| Error::Unsupported("section extent overflow".into()))?;
             if s.size != 0 {
                 self.expected.sections += 1;
@@ -129,13 +148,13 @@ impl<'a> Layout<'a> {
         Ok(())
     }
 
-    fn locate(&self, image: &Elf<'_>, gc: bool) -> Result<BTreeMap<&'a [u8], usize>, Error> {
+    fn locate(&self, image: &Elf<'_>, gc: bool) -> Result<BTreeMap<&'static [u8], usize>, Error> {
         let mut sections = BTreeMap::new();
         for (idx, s) in image.sections.iter().enumerate() {
             if s.flags & 2 == 0 {
                 continue;
             }
-            if !ordinary(s, gc) {
+            if !ordinary(s, gc, s.name) {
                 return Err(Error::Contradiction(format!("unexpected allocated output section {idx}")));
             }
             let Some((&name, &size)) = self.sizes.get_key_value(s.name) else {
@@ -183,19 +202,20 @@ pub fn validate(options: &Options, inputs: &[&[u8]], image: &[u8]) -> Result<Cov
     for (file, obj) in objects.iter().enumerate() {
         layout.add(file, obj, options, &dead).map_err(|e| e.context(&format!("input {file}")))?;
     }
-    let out = parse(image).map_err(|error| match error {
+    let output_error = |error| match error {
         ReadError::Unsupported(reason) => Error::Unsupported(reason),
         ReadError::Malformed(reason) => Error::Contradiction(reason),
-    })?;
+    };
+    let out = parse(image).map_err(output_error)?;
     if !out.relas.is_empty() {
         return Err(Error::Unsupported("retained output relocation records".into()));
     }
-    mapping::check(&out, options)?;
+    mapping::check(&out, options.text, options.data).map_err(output_error)?;
     let sections = layout.locate(&out, options.gc_sections)?;
     let mut locations = Locations::new();
     for (&(file, idx), &offset) in &layout.offsets {
         let s = objects[file].sections[idx];
-        if let Some(&output) = sections.get(s.name) {
+        if let Some(&output) = sections.get(family(s.name).unwrap_or_default()) {
             let address = out.sections[output]
                 .addr
                 .checked_add(offset)

@@ -37,7 +37,7 @@ use `--no-incremental --build-id=none -static -e _start`. The test driver
 must supply the intended mode. The checker cannot infer all original flags
 or prove it received the correct files.
 
-* Only ordinary allocated `.text`, `.rodata`, `.data` and `.bss` are in
+* Only ordinary output families `.text`, `.rodata`, `.data` and `.bss` are in
   scope. Check aligned contribution placement, load permissions and extents,
   section-to-file mapping, BSS zero fill and entry. Check all unchanged input
   bytes and all non-overlapping RELA fields. Padding bytes are unconstrained.
@@ -69,9 +69,12 @@ Duplicate strong definitions are still checked across all inputs.
 
 Placement, contribution counts, byte counts and relocation coverage refer to
 the resulting live set. Unstripped images must also omit discarded definitions.
-Use only ordinary sections with the four exact names above, direct inputs,
-and the stated roots. Extra roots from command options, special hooks,
-section groups, unwind records and name-based section merging are outside
+Ordinary inputs may use per-function and per-data suffixes such as
+`.text.stage0` and `.rodata.table`. Group surviving inputs by output family
+in object and section-table order, respecting individual alignments.
+Special ordering classes such as `.text.hot`, RELRO and mergeable
+constants are outside this rule. Use direct inputs and the stated roots. Extra roots from command options, special hooks,
+section groups, unwind records and mergeable fragments are outside
 this profile. Input section identities use object occurrence and section
 index. A stripped image can establish only observable equivalence when two
 different inputs would produce the same bytes and addresses.

@@ -66,10 +66,10 @@ def provider(work, name, role, growth, shifted, value):
     """ + NOTE)
 
 
-def link(binary, root, order, cache, reserved, fixed, stripped=False):
+def link(binary, root, order, cache, reserved, fixed, stripped=False, gc=False):
     run = subprocess.run([binary, "--no-fork", "--stats", "--threads=1", "-static", "-e", "_start",
                           "--incremental" if reserved else "--no-incremental", "--build-id=none",
-                          *(["-s"] if stripped else []),
+                          *(["-s"] if stripped else []), *(["--gc-sections"] if gc else []),
                           *(f"--section-start={name}={base:#x}" for name, base in fixed.items()),
                           "-o", "out", *(name + ".o" for name in order)], cwd=root,
                          env=dict(os.environ, BALD_CACHE=str(cache), BALD_INTERNAL_REPLACE_SPACING="0"),
@@ -77,18 +77,26 @@ def link(binary, root, order, cache, reserved, fixed, stripped=False):
     return run.returncode, run.stderr + run.stdout
 
 
-def validate_with_rust(validator, root, order, reserved, fixed, *, stripped=False, stale=False):
+def validate_with_rust(validator, root, order, reserved, fixed, *, stripped=False, gc=False,
+                       image="out", contradiction=None, pending=None):
     args = [validator]
     if reserved:
         args.append("--reserved")
     if stripped:
         args.append("--stripped")
+    if gc:
+        args.append("--gc-sections")
     for name, base in fixed.items():
         args.extend(("--" + name[1:], hex(base)))
-    args.extend(["previous" if stale else "out", *(name + ".o" for name in order)])
+    args.extend([image, *(name + ".o" for name in order)])
     run = subprocess.run(args, cwd=root, capture_output=True, text=True, timeout=30)
-    expected = 1 if stale else 0
+    if run.returncode == 2 and pending and pending in run.stderr:
+        return run
+    expected = 1 if contradiction else 0
     require(run.returncode == expected, f"{args}: expected {expected}, exit {run.returncode}, {run.stderr}")
+    if contradiction:
+        require(contradiction in run.stderr, f"{args}: expected {contradiction!r}, got {run.stderr}")
+    return run
 
 
 def check(binary, root, order, images, status, reserved, fixed, cache=0, validator=None):
@@ -119,7 +127,7 @@ def check(binary, root, order, images, status, reserved, fixed, cache=0, validat
     return route, address
 
 
-def check_corruptions(path, spec):
+def check_corruptions(path, spec, validator, order):
     original = path.read_bytes()
     elf = Elf(original)
     text = section(elf, ".text")
@@ -135,25 +143,33 @@ def check_corruptions(path, spec):
     local = next(i for i, s in enumerate(elf.symbols(symtab)) if s["bind"] == 0 and s["name"] == "visits")
     local_value = symtab["offset"] + local * symtab["entsize"] + 8
     damaged = path.with_name("damaged")
-    for offset, replacement in ((text["offset"] + 1, None), (data["offset"], None),
-                                (ph + 4, None), (ph + 40, original[ph + 32:ph + 40]), (local_value, None)):
+    corruptions = (
+        (text["offset"] + 1, None, "relocation type 4 at 0x1 "),
+        (data["offset"], None, "relocation type 1 at 0x0 "),
+        (ph + 4, None, "permissions for .data"),
+        (ph + 40, original[ph + 32:ph + 40], "unmapped section"),
+        (local_value, None, 'missing local "visits"'),
+    )
+    for offset, replacement, reason in corruptions:
         image = bytearray(original)
         if replacement is None:
             image[offset] ^= 1
         else:
             image[offset:offset + len(replacement)] = replacement
         damaged.write_bytes(image)
+        if validator:
+            validate_with_rust(validator, path.parent, order, False, {}, image="damaged", contradiction=reason)
         try:
             spec.check_image(damaged, {})
         except ValueError:
             continue
         raise AssertionError(f"checker accepted damaged image at file offset {offset:#x}")
+    return len(corruptions)
 
 
-def compiled_chain(binary, root, validator=None):
+def build_chain(root, count, flags):
     # Cross-translation-unit constants prevent the C compiler from folding the
     # expected checksum. Every input owns a function, pointer, constant and BSS.
-    count = 32
     start = assemble(root, """
         .text
         .globl _start
@@ -164,7 +180,6 @@ def compiled_chain(binary, root, validator=None):
             syscall
     """ + NOTE)
     (root / "start.o").write_bytes(start)
-    order = ["start"] + [f"m{i}" for i in range(count)]
     images = {"start": start}
     for i in range(count):
         following = (i + 1) % count
@@ -182,26 +197,53 @@ def compiled_chain(binary, root, validator=None):
         obj = root / f"m{i}.o"
         subprocess.run(["gcc", "-c", "-x", "c", "-", "-o", obj, "-O1", "-ffreestanding", "-fno-pie",
                         "-fno-common", "-fno-merge-constants", "-fno-asynchronous-unwind-tables",
-                        "-fno-stack-protector", "-fno-optimize-sibling-calls", "-fcf-protection=none"], input=source, text=True, check=True)
+                        "-fno-stack-protector", "-fno-optimize-sibling-calls", "-fcf-protection=none", *flags],
+                       input=source, text=True, check=True)
         images[f"m{i}"] = obj.read_bytes()
-    for names in (order, order[::-1]):
-        for reserved in (False, True):
-            code, trace = link(binary, root, names, 0, reserved, {})
-            require(code == 0, trace)
-            path = root / "out"
-            spec = StaticLink((images[n] for n in names), reserved)
-            spec.check_image(path, {})
-            if validator:
-                validate_with_rust(validator, root, names, reserved, {})
-            if names == order and not reserved:
-                check_corruptions(path, spec)
-            result = subprocess.run([path], timeout=3).returncode
-            require(result == (5 + sum(range(1, count + 1))) % 256, f"compiled program exited {result}")
-            if validator:
-                code, trace = link(binary, root, names, 0, reserved, {}, stripped=True)
+    return images
+
+
+def compiled_chain(binary, root, validator=None):
+    count = 32
+    counts = Counter()
+    modes = (False, True) if validator else (False,)
+    for split, unwind in product(modes, repeat=2):
+        flags = ["-ffunction-sections", "-fdata-sections"] if split else []
+        if unwind:
+            flags.append("-fasynchronous-unwind-tables")
+        # Accept only these known gaps. Remove each exception once its family is supported.
+        pending = ".eh_frame" if unwind else None
+        images = build_chain(root, count, flags)
+        for reverse, gc, stripped in product((False, True), modes, modes):
+            names = list(reversed(images)) if reverse else list(images)
+            # The Python reference also exercises reserved slots on plain objects.
+            plain = not (flags or gc)
+            for reserved in ((False, True) if plain else (False,)):
+                code, trace = link(binary, root, names, 0, reserved, {}, stripped=stripped, gc=gc)
                 require(code == 0, trace)
-                validate_with_rust(validator, root, names, reserved, {}, stripped=True)
-    return 8 if validator else 4
+                path = root / "out"
+                if plain and not stripped:
+                    spec = StaticLink((images[n] for n in names), reserved)
+                    spec.check_image(path, {})
+                    if not (reverse or reserved):
+                        rejected = check_corruptions(path, spec, validator, names)
+                        if validator:
+                            counts["damaged image rejected"] += rejected
+                if validator:
+                    run = validate_with_rust(validator, root, names, reserved, {}, stripped=stripped, gc=gc,
+                                             pending=pending)
+                    if not reserved:
+                        print(f"compiled {split=} {unwind=} {reverse=} {gc=} {stripped=}: "
+                              f"{(run.stderr or run.stdout).strip()}")
+                result = subprocess.run([path], timeout=3).returncode
+                require(result == (5 + sum(range(1, count + 1))) % 256, f"compiled program exited {result}")
+                if not validator:
+                    counts["compiled program"] += 1
+                elif reserved:
+                    counts["compiled reserved"] += 1
+                else:
+                    counts["compiled unsupported" if run.returncode else "compiled verified"] += 1
+    return counts
 
 
 def verify(binary, root, validator=None):
@@ -274,7 +316,7 @@ def verify(binary, root, validator=None):
                     (job / "previous").write_bytes((job / "out").read_bytes())
                 route, address = check(binary, job, order, images, status, True, {}, cache, validator)
                 if stale:
-                    validate_with_rust(validator, job, order, True, {}, stale=True)
+                    validate_with_rust(validator, job, order, True, {}, image="previous", contradiction="contradiction:")
                     counts["stale image rejected"] += 1
                 if step in (1, 6):
                     require(route == "patch", f"body edit requires patch, got {route} in {order}")
@@ -287,7 +329,7 @@ def verify(binary, root, validator=None):
                 counts["warm " + route] += 1
             require(saw_fallback, "trace did not exercise a fallback")
     with tempfile.TemporaryDirectory(dir=root) as directory:
-        counts["compiled program"] = compiled_chain(binary, Path(directory), validator)
+        counts.update(compiled_chain(binary, Path(directory), validator))
     return counts
 
 

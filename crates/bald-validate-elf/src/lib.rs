@@ -2,6 +2,8 @@
 //! Keep wire indices (including index zero) and symbol names as bytes.
 #![forbid(unsafe_code)]
 
+pub mod mapping;
+
 use object::LittleEndian as Le;
 use object::elf;
 use object::read::elf::{FileHeader, ProgramHeader, SectionHeader};
