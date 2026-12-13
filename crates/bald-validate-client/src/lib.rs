@@ -64,6 +64,7 @@ pub struct Client<'a> {
     loaded: Vec<usize>,
     imports: Vec<Import<'a>>,
     references: BTreeMap<(usize, usize), usize>,
+    preemptible: BTreeMap<(usize, usize), dispatch::Slots>,
     imported_pointers: BTreeMap<(usize, usize), usize>,
     dynamic_fields: usize,
     pie: bool,
@@ -119,6 +120,9 @@ impl<'a> Client<'a> {
     /// The ordinary field checker must verify each call at its actual
     /// location against this unbiased PLT address.
     pub fn target(&self, file: usize, symbol: usize) -> Option<u64> {
+        if let Some(slot) = self.preemptible.get(&(file, symbol)) {
+            return slot.plt;
+        }
         let &row = self.references.get(&(file, symbol))?;
         self.imports[row - 1].plt
     }
@@ -135,6 +139,9 @@ impl<'a> Client<'a> {
 
     /// The GLOB_DAT or TPOFF64 slot used by a GOT input relocation.
     pub fn got(&self, file: usize, symbol: usize) -> Option<u64> {
+        if let Some(slot) = self.preemptible.get(&(file, symbol)) {
+            return slot.got;
+        }
         let &row = self.references.get(&(file, symbol))?;
         self.imports[row - 1].got
     }
@@ -165,19 +172,8 @@ pub fn generated(name: &[u8]) -> bool {
     )
 }
 
-fn half(bytes: &[u8]) -> u16 {
-    u16::from_le_bytes(bytes[..2].try_into().unwrap())
-}
-
 fn word(bytes: &[u8]) -> u32 {
     u32::from_le_bytes(bytes[..4].try_into().unwrap())
-}
-
-fn string(data: &[u8], offset: u64) -> Result<&[u8], ReadError> {
-    let at = usize::try_from(offset).map_err(|_| "invalid .dynstr index")?;
-    let tail = data.get(at..).ok_or("offset outside .dynstr")?;
-    let end = tail.iter().position(|&b| b == 0).ok_or("unterminated dynamic name")?;
-    Ok(&tail[..end])
 }
 
 fn interpreter(image: &Elf<'_>, view: &dynamic::Tables<'_>, expected: Option<&[u8]>) -> Result<(), ReadError> {
@@ -215,7 +211,7 @@ fn search<'a>(
         return Err("wrong DT_NEEDED count".into());
     }
     for (offset, &provider) in offsets.into_iter().zip(needed) {
-        let actual = string(view.strings.data, offset)?;
+        let actual = dynamic::string(view.strings.data, offset)?;
         if actual != request.libraries[provider].library.soname() {
             return Err(format!("wrong DT_NEEDED name or order at provider {provider}").into());
         }
@@ -226,7 +222,7 @@ fn search<'a>(
             Search::Rpath(name) => (elf::DT_RPATH, name),
             Search::Runpath(name) => (elf::DT_RUNPATH, name),
         };
-        let actual = string(view.strings.data, view.tags.take(tag).ok_or("missing library search path")?)?;
+        let actual = dynamic::string(view.strings.data, view.tags.take(tag).ok_or("missing library search path")?)?;
         if actual != expected {
             return Err("wrong library search path".into());
         }
@@ -276,15 +272,9 @@ pub fn check<'a>(
     let mut names = BTreeSet::new();
     interpreter(image, &view, request.interpreter)?;
     search(&mut view, request, &needed, &mut names)?;
-    if request.now {
-        view.tags.require(elf::DT_FLAGS, u64::from(elf::DF_BIND_NOW))?;
-    }
-    let flags = if image.kind == elf::ET_DYN { elf::DF_1_PIE } else { 0 } | if request.now { elf::DF_1_NOW } else { 0 };
-    if flags != 0 {
-        view.tags.require(elf::DT_FLAGS_1, u64::from(flags))?;
-    }
+    exports.tags(image, &mut view, &mut names, request.now)?;
     let local = dispatch::local_slots(image, &view, reserved)?;
-    view.tags.require(elf::DT_DEBUG, 0)?;
+
     let abi = if mode == bald_validate_pie::Mode::Relr {
         versions::relr_requirement(request.libraries, &needed)?
     } else {
@@ -311,6 +301,7 @@ pub fn check<'a>(
         loaded,
         imports: Vec::new(),
         references: BTreeMap::new(),
+        preemptible: BTreeMap::new(),
         imported_pointers: BTreeMap::new(),
         dynamic_fields,
         local,
@@ -318,7 +309,7 @@ pub fn check<'a>(
         scope: binding::Scope::default(),
     };
     for (row, record) in view.symbols.data.as_chunks::<24>().0.iter().enumerate().skip(1) {
-        let name = string(view.strings.data, u64::from(word(record)))?;
+        let name = dynamic::string(view.strings.data, word(record))?;
         let (index, version) = versions.lookup(row)?;
         if !published.is_empty() || expected.is_empty() && exports.len_rows() > 0 {
             exports.consume(image, &address, name, record, index)?;
@@ -338,6 +329,9 @@ pub fn check<'a>(
             .references
             .iter()
             .any(|&(_, _, access)| matches!(access, providers::Access::Copy | providers::Access::Direct));
+        if direct && exports.shared() {
+            return Err(ReadError::Unsupported("direct access to hosted library import".into()));
+        }
         let value = u64::from_le_bytes(record[8..16].try_into().unwrap());
         let copy = direct && symbol.info & 15 == elf::STT_OBJECT;
         if copy {
@@ -396,13 +390,18 @@ pub fn check<'a>(
     }
     let (relatives, packed, trailing) =
         rebases::check(objects, image, &mut view, &address, mode, &client.imported_pointers, &client.local)?;
-    let trailing = copies.check(image, &view, trailing, lld, objects, address)?;
+    let trailing = copies.check(image, &view, trailing, lld, objects, &address)?;
     client.dynamic_fields += packed;
     let slots =
         dispatch::check(image, &mut view, request.now, resolver, reserved, (relatives, trailing), client.local.len())?;
-    if slots.iter().skip(client.imports.len()).any(|s| s.plt.is_some() || s.got.is_some()) {
-        return Err("unexpected loader write to executable export".into());
-    }
+    client.preemptible = dispatch::published::check(
+        objects,
+        |f, s| address(f, s).is_some(),
+        exports.shared(),
+        view.symbols.data,
+        &published,
+        &slots,
+    )?;
     for (import, slot) in client.imports.iter_mut().zip(slots) {
         if import.address.is_some() && !copies.contains(import.row) && import.address != slot.plt {
             return Err(format!("wrong canonical PLT address for import {}", import.row).into());

@@ -8,43 +8,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 type Result<T> = std::result::Result<T, &'static str>;
 
-// An indirect encoding points at a relocated, pointer-sized cell. GCC
-// uses a hidden weak COMDAT. Clang also uses local cells for type info.
-pub fn target<'a>(obj: &Elf<'a>, field: &Rela, indirect: bool) -> Result<&'a [u8]> {
-    let symbol = obj.symbols.get(field.symbol).ok_or("missing exception reference")?;
-    if field.addend != 0 {
-        return Err("exception reference with offset");
-    }
-    if !indirect {
-        return Ok(symbol.name);
-    }
-    let slot = obj.sections.get(symbol.section).ok_or("missing indirect reference cell")?;
-    let named = (symbol.bind, symbol.kind, symbol.vis, symbol.size) == (2, 1, 2, 8);
-    if symbol.value != 0
-        || slot.data != [0; 8]
-        || slot.flags & !0x200 != 3
-        || slot.kind != 1
-        || !named && (symbol.bind, symbol.kind) != (0, 3)
-    {
-        return Err("unsupported indirect reference cell");
-    }
-    let mut fields = obj.relas.iter().filter(|r| r.section == symbol.section);
-    let r = fields.next().ok_or("missing indirect reference relocation")?;
-    let target = obj.symbols.get(r.symbol).ok_or("missing indirect reference target")?.name;
-    if fields.next().is_some()
-        || (r.offset, r.kind, r.addend) != (0, 1, 0)
-        || named && symbol.name.strip_prefix(b"DW.ref.") != Some(target)
-    {
-        return Err("wrong indirect reference relocation");
-    }
-    Ok(target)
-}
-
 // A single input section can contain consecutive records for different
 // functions or hot and cold ranges. Keep the range and encoding of the
 // owning FDE for each distinct start offset.
-#[derive(Default)]
-pub struct Tables {
+pub struct Tables<'a> {
+    obj: &'a Elf<'a>,
+    relas: Vec<&'a Rela>,
     entries: BTreeMap<usize, BTreeMap<usize, Record>>,
 }
 struct Record {
@@ -54,19 +23,61 @@ struct Record {
     range: u32,
 }
 
-impl Tables {
+impl<'a> Tables<'a> {
+    /// Build one ordered index for this object's personality cells,
+    /// type references and table records. Preserve duplicate offsets so
+    /// each checker can require exactly the expected multiplicity.
+    pub fn new(obj: &'a Elf<'a>) -> Self {
+        let mut relas: Vec<_> = obj.relas.iter().collect();
+        relas.sort_unstable_by_key(|r| (r.section, r.offset));
+        Self { obj, relas, entries: BTreeMap::new() }
+    }
+
+    fn fields(&self, section: usize) -> &[&'a Rela] {
+        let start = self.relas.partition_point(|r| r.section < section);
+        let end = self.relas.partition_point(|r| r.section <= section);
+        &self.relas[start..end]
+    }
+
+    // An indirect encoding points at a relocated, pointer-sized cell. GCC
+    // uses a hidden weak COMDAT. Clang also uses local cells for type info.
+    pub fn target(&self, field: &Rela, indirect: bool) -> Result<&'a [u8]> {
+        let obj = self.obj;
+        let symbol = obj.symbols.get(field.symbol).ok_or("missing exception reference")?;
+        if field.addend != 0 {
+            return Err("exception reference with offset");
+        }
+        if !indirect {
+            return Ok(symbol.name);
+        }
+        let slot = obj.sections.get(symbol.section).ok_or("missing indirect reference cell")?;
+        let named = (symbol.bind, symbol.kind, symbol.vis, symbol.size) == (2, 1, 2, 8);
+        if symbol.value != 0
+            || slot.data != [0; 8]
+            || slot.flags & !0x200 != 3
+            || slot.kind != 1
+            || !named && (symbol.bind, symbol.kind) != (0, 3)
+        {
+            return Err("unsupported indirect reference cell");
+        }
+        let mut fields = self.fields(symbol.section).iter();
+        let r = fields.next().ok_or("missing indirect reference relocation")?;
+        let target = obj.symbols.get(r.symbol).ok_or("missing indirect reference target")?.name;
+        if fields.next().is_some()
+            || (r.offset, r.kind, r.addend) != (0, 1, 0)
+            || named && symbol.name.strip_prefix(b"DW.ref.") != Some(target)
+        {
+            return Err("wrong indirect reference relocation");
+        }
+        Ok(target)
+    }
+
     /// Inspect a CIE personality and FDE table relocation. Returns the
     /// section index used to derive the relocated LSDA address.
-    pub fn add(
-        &mut self,
-        obj: &Elf<'_>,
-        personality: &Rela,
-        table: &Rela,
-        indirect: bool,
-        range: u32,
-    ) -> Result<usize> {
+    pub fn add(&mut self, personality: &Rela, table: &Rela, indirect: bool, range: u32) -> Result<usize> {
+        let obj = self.obj;
         let symbol = obj.symbols.get(personality.symbol).ok_or("missing personality")?;
-        let handler = target(obj, personality, indirect)?;
+        let handler = self.target(personality, indirect)?;
         if !matches!(handler, b"__gxx_personality_v0" | b"__gcc_personality_v0" | b"rust_eh_personality")
             || symbol.bind == 0
         {
@@ -98,24 +109,31 @@ impl Tables {
     /// Require every referenced section to be partitioned into complete
     /// records. The inner length and type offsets must agree with the outer
     /// FDE boundaries. Relocation offsets are relative to the whole section.
-    pub fn finish(self, obj: &Elf<'_>) -> Result<()> {
-        for (index, records) in self.entries {
+    pub fn finish(self) -> Result<()> {
+        let obj = self.obj;
+        for (&index, records) in &self.entries {
             let data = obj.sections.get(index).ok_or("missing LSDA section")?.data;
             let mut end = data.len();
-            for (start, record) in records.into_iter().rev() {
+            let mut remaining = self.fields(index);
+            if remaining.last().is_some_and(|r| r.offset >= end as u64) {
+                return Err("incomplete LSDA coverage");
+            }
+            for (&start, record) in records.iter().rev() {
                 let bytes = data.get(start..end).ok_or("invalid LSDA bounds")?;
                 if record.c_cleanup && !bytes.starts_with(&[0xff, 0xff, 1]) {
                     return Err("unexpected type table in C cleanup");
                 }
                 let mut fields = Vec::new();
-                for r in
-                    obj.relas.iter().filter(|r| r.section == index && (start as u64..end as u64).contains(&r.offset))
-                {
-                    if !target(obj, r, record.indirect)?.starts_with(b"_ZTI") {
+                // Walk backward with the records. The remaining fields
+                // all precede end, including for shared LSDA sections.
+                let split = remaining.partition_point(|r| r.offset < start as u64);
+                for &r in &remaining[split..] {
+                    if !self.target(r, record.indirect)?.starts_with(b"_ZTI") {
                         return Err("expected C++ type information");
                     }
                     fields.push(Rela { offset: r.offset - start as u64, ..*r });
                 }
+                remaining = &remaining[..split];
                 if record.rust && (!fields.is_empty() || !record.indirect) {
                     return Err("unsupported Rust LSDA reference");
                 }
@@ -123,7 +141,7 @@ impl Tables {
                 check_record(bytes, fields.iter(), record.range, record.indirect, record.rust, aligned)?;
                 end = start;
             }
-            if end != 0 || obj.relas.iter().any(|r| r.section == index && r.offset >= data.len() as u64) {
+            if end != 0 || !remaining.is_empty() {
                 return Err("incomplete LSDA coverage");
             }
         }
@@ -385,4 +403,67 @@ fn clang_cleanup_padding_ends_at_the_next_four_byte_boundary() {
     assert!(check(&bytes[..11], true).is_err());
     bytes[10] = 1;
     assert!(check(&bytes, true).is_err());
+}
+
+#[test]
+#[cfg(not(kani))]
+fn unsorted_fields_and_shared_cells_remain_owned_exactly_once() {
+    use bald_validate_elf::{Section, Symbol};
+    // Two separately owned 24-byte records with one indirect type slot
+    // each. Both point at the same local type-info reference cell.
+    let record = [0xff, 0x9b, 21, 1, 4, 36, 5, 0, 0, 2, 0, 1, 0x7d, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    let bytes = record.repeat(2);
+    let table = Section {
+        name: b".gcc_except_table",
+        kind: 1,
+        flags: 2,
+        addr: 0,
+        offset: 0,
+        size: 48,
+        align: 4,
+        entsize: 0,
+        link: 0,
+        info: 0,
+        data: &bytes,
+    };
+    let cell = Section { name: b".data", flags: 3, size: 8, data: &[0; 8], ..table };
+    let local = Symbol { name: b"", bind: 0, kind: 3, vis: 0, section: 1, value: 0, size: 0 };
+    let handler =
+        Symbol { name: b"DW.ref.__gxx_personality_v0", bind: 2, kind: 1, vis: 2, size: 8, section: 2, ..local };
+    let imported = Symbol { name: b"__gxx_personality_v0", bind: 1, kind: 0, section: 0, ..local };
+    let slot = Rela { section: 1, offset: 20, kind: 2, symbol: 3, addend: 0 };
+    let personality = Rela { section: 2, offset: 0, kind: 1, symbol: 4, addend: 0 };
+    let mut obj = Elf {
+        kind: 1,
+        entry: 0,
+        phoff: 0,
+        segments: vec![],
+        sections: vec![Section { flags: 0, ..table }, table, cell, cell],
+        symbols: vec![
+            Symbol { section: 0, kind: 0, ..local },
+            local,
+            handler,
+            Symbol { section: 3, ..local },
+            imported,
+            Symbol { name: b"_ZTIi", ..imported },
+        ],
+        relas: vec![Rela { offset: 44, ..slot }, personality, slot, Rela { section: 3, symbol: 5, ..personality }],
+    };
+    let check = |obj: &Elf<'_>| -> Result<()> {
+        let mut tables = Tables::new(obj);
+        for addend in [0, 24] {
+            tables.add(&Rela { symbol: 2, ..slot }, &Rela { symbol: 1, addend, ..slot }, true, 51)?;
+        }
+        tables.finish()
+    };
+    check(&obj).unwrap();
+    for extra in
+        [slot, personality, Rela { offset: 24, ..slot }, Rela { offset: 48, ..slot }, Rela { offset: u64::MAX, ..slot }]
+    {
+        obj.relas.push(extra);
+        assert!(check(&obj).is_err());
+        obj.relas.pop();
+    }
+    obj.relas[2].symbol = 2;
+    assert!(check(&obj).is_err());
 }

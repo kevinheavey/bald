@@ -178,3 +178,67 @@ fn the_signal_trampoline_marker_survives_translation() {
     image[..24].copy_from_slice(&signal);
     assert_eq!(check_one(&image), Ok(1));
 }
+
+#[test]
+fn edited_exception_tables_are_anchored_by_live_pcs_and_input_addends() {
+    // Two Rust cleanup records in one table. The first FDE is retired
+    // and still points at the previous table. Only its successor counts.
+    let cie =
+        [24, 0, 0, 0, 0, 0, 0, 0, 1, b'z', b'P', b'L', b'R', 0, 1, 0x78, 16, 7, 0x9b, 0, 0, 0, 0, 0x1b, 0x1b, 0, 0, 0];
+    let fde = |pos: u8| [20, 0, 0, 0, pos + 4, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0];
+    let input = [&cie[..], &fde(28), &fde(52)].concat();
+    let mut obj = object(&input);
+    let table = [0xff, 0xff, 1, 4, 0, 1, 3, 0].repeat(2);
+    obj.sections.extend([
+        section(b".gcc_except_table.f", 0, &table),
+        Section { flags: 3, ..section(b".data.DW.ref.rust_eh_personality", 0, &[0; 8]) },
+    ]);
+    let local = obj.symbols[0];
+    obj.symbols.extend([
+        Symbol { section: 2, ..local },
+        Symbol { name: b"DW.ref.rust_eh_personality", section: 3, bind: 2, kind: 1, vis: 2, size: 8, value: 0 },
+        Symbol { name: b"rust_eh_personality", section: 0, bind: 1, kind: 0, ..local },
+    ]);
+    let rela = obj.relas[0];
+    obj.relas = vec![
+        Rela { offset: 19, symbol: 2, addend: 0, ..rela },
+        Rela { offset: 36, ..rela },
+        Rela { offset: 45, symbol: 1, addend: 0, ..rela },
+        Rela { offset: 60, addend: 6, ..rela },
+        Rela { offset: 69, symbol: 1, addend: 8, ..rela },
+        Rela { section: 3, offset: 0, kind: 1, symbol: 3, addend: 0 },
+    ];
+    let mut data = [&cie[..], &fde(28), &fde(52), &fde(76), &[0; 4]].concat();
+    data[40] = 0;
+    for (field, addr) in
+        [(19, 0x4000), (36, 0x1002), (45, 0x3800), (60, 0x1002), (69, 0x3000), (84, 0x1006), (93, 0x3008)]
+    {
+        data[field..field + 4].copy_from_slice(&(addr - 0x2000 - field as i32).to_le_bytes());
+    }
+    let hdr = [0x3b031b01i32, 0xfc, 2, -0xefe, 0x134, -0xefa, 0x14c].map(i32::to_le_bytes).concat();
+    let anchors = |bytes: &[u8]| {
+        bald_validate_frames::lsda_anchors(&obj, &output(bytes, Some(&hdr)), |i| (i == 1).then_some(0x1000))
+    };
+    let bases = anchors(&data).unwrap();
+    assert_eq!(bases, std::collections::BTreeMap::from([(2, 0x3000)]));
+    let verify = |bytes: &[u8]| {
+        bald_validate_frames::check_resolved(
+            std::slice::from_ref(&obj),
+            &output(bytes, Some(&hdr)),
+            |_, i| if i == 1 { Some(0x1000) } else { bases.get(&i).copied() },
+            |_, _| Ok(0x4000),
+            true,
+            true,
+        )
+    };
+    assert_eq!(verify(&data), Ok(2));
+    for field in [40, 60, 64, 69, 93] {
+        let mut bad = data.clone();
+        bad[field] ^= 4;
+        assert!(matches!(anchors(&bad), Err(Error::Contradiction(_))), "{field}");
+    }
+    // Both records agree on a base, but that base violates alignment.
+    data[69] ^= 1;
+    data[93] ^= 1;
+    assert!(matches!(anchors(&data), Err(Error::Contradiction(_))));
+}

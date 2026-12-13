@@ -330,7 +330,7 @@ pub fn check_with_dependencies<'a>(
     let first = 1 + usize::from(helper) + demands.symbols.len();
     let mut unique = BTreeSet::new();
     for (row, record) in tables.symbols.as_chunks::<24>().0.iter().enumerate().skip(1) {
-        let name = tables::string(tables.strings, word(record))?;
+        let name = bald_validate_elf::dynamic::string(tables.strings, word(record))?;
         let version = tables.versions.map_or(elf::VER_NDX_GLOBAL, |v| half(&v[2 * row..]));
         let index = version & elf::VERSYM_VERSION;
         let default = version & elf::VERSYM_HIDDEN == 0;

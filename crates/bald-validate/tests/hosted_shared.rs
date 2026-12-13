@@ -1,0 +1,167 @@
+//! Validate every link and check that each consumer used the exact
+//! provider image that passed its own link check.
+#![cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu", not(kani)))]
+#![forbid(unsafe_code)]
+mod hosted;
+
+use bald_validate::{Error, validate_invocation};
+use bald_validate_capture::Replay;
+use std::fs;
+use std::process::Command;
+
+const PROVIDER: &str = r#"
+#include <stdio.h>
+volatile int counter=7;
+__attribute__((noinline)) int plus(int n){return n+1;}
+__attribute__((constructor))
+static void open_library(void){ puts("init"); }
+__attribute__((destructor))
+static void close_library(void){ puts("fini"); }
+int answer(int value){ return plus(value)+counter; }
+"#;
+const CLIENT: &str = r#"
+#include <stdio.h>
+extern int answer(int);
+#ifdef OVERRIDE
+extern volatile int counter;
+int plus(int n){return n+5;}
+int main(void){ counter=9; printf("%d\n",answer(1)); }
+#else
+int main(void){ printf("%d\n",answer(34)); }
+#endif
+"#;
+
+#[test]
+#[ignore = "requires GCC, Clang, glibc, Bald and the link_snapshot example"]
+fn hosted_dso_with_two_checked_clients() {
+    for (cc, driver) in [("gcc", "bfd"), ("clang", "lld")] {
+        let tmp = tempfile::tempdir().unwrap();
+        let library = hosted::capture(
+            tmp.path(),
+            cc,
+            driver,
+            PROVIDER,
+            &["-fPIC", "-fsemantic-interposition", "-shared", "-Wl,-soname,libdemo.so,--build-id=0x1234abcd"],
+        );
+        assert!(library.invocation.shared);
+        let proof = validate_invocation(&library.invocation, &library.image).unwrap();
+        assert!(proof.fields > 0 && proof.dynamic_fields > 0 && proof.frames > 0);
+        mutations(&library);
+        for (cc, driver, flags, value) in [
+            ("gcc", "bfd", ["-fPIE", "-pie", "-UOVERRIDE"], 42),
+            ("clang", "lld", ["-fno-pie", "-no-pie", "-DOVERRIDE"], 15),
+        ] {
+            let client = tempfile::tempdir().unwrap();
+            let dir = client.path();
+            fs::write(dir.join("libdemo.so"), &library.image).unwrap();
+            let app = hosted::capture(dir, cc, driver, CLIENT, &[flags[0], flags[1], flags[2], "./libdemo.so"]);
+            let selected = bald_validate_invocation::select_dynamic(&app.invocation).unwrap();
+            assert!(selected.dsos.iter().any(|input| input.bytes.as_ref() == library.image.as_slice()));
+            if value == 15 {
+                // In the fixed executable a direct data reference needs
+                // a COPY, and the replacement function must be visible.
+                let elf = bald_validate_elf::parse_dynamic_exec(&app.image).unwrap();
+                let section = |name: &[u8]| elf.sections.iter().find(|s| s.name == name).unwrap();
+                let rows = section(b".dynsym").data.as_chunks::<24>().0;
+                let strings = section(b".dynstr").data;
+                let exported = |name: &[u8]| {
+                    rows.iter()
+                        .position(|r| {
+                            let at = u32::from_le_bytes(r[..4].try_into().unwrap()) as usize;
+                            r[6..8] != [0; 2] && strings[at..].starts_with(name)
+                        })
+                        .unwrap()
+                };
+                assert_ne!(exported(b"plus\0"), 0);
+                let copy = ((exported(b"counter\0") as u64) << 32) | 5;
+                assert!(section(b".rela.dyn").data.as_chunks::<24>().0.iter().any(|r| r[8..16] == copy.to_le_bytes()));
+            }
+            let report = validate_invocation(&app.invocation, &app.image).unwrap();
+            assert!(report.fields > 0 && report.dynamic_fields > 0 && report.frames > 0);
+            let result = Command::new(dir.join("app")).env_clear().env("LD_LIBRARY_PATH", dir).output().unwrap();
+            assert!(result.status.success(), "{result:?}");
+            assert_eq!(result.stdout, format!("init\n{value}\nfini\n").as_bytes());
+        }
+    }
+}
+
+fn mutations(saved: &Replay) {
+    let elf = bald_validate_elf::parse_pie(&saved.image).unwrap();
+    let section = |name: &[u8]| elf.sections.iter().find(|s| s.name == name).unwrap();
+    let dynamic = section(b".dynamic");
+    let tag = |kind: u64| {
+        dynamic.offset
+            + 16 * dynamic.data.as_chunks::<16>().0.iter().position(|row| row[..8] == kind.to_le_bytes()).unwrap()
+                as u64
+            + 8
+    };
+    let dynsym = section(b".dynsym");
+    let strings = section(b".dynstr").data;
+    let row = |name: &[u8]| {
+        dynsym
+            .data
+            .as_chunks::<24>()
+            .0
+            .iter()
+            .position(|r| {
+                let at = u32::from_le_bytes(r[..4].try_into().unwrap()) as usize;
+                strings[at..].starts_with(name)
+            })
+            .unwrap()
+    };
+    let exported = row(b"answer\0");
+    // All symbols and loader writes remain correct, but the call
+    // bypasses interposition by going directly to the local body.
+    let symbol = |name: &[u8]| elf.symbols.iter().find(|s| s.name == name).unwrap();
+    let answer = symbol(b"answer");
+    let text = section(b".text");
+    let start = (text.offset + answer.value - text.addr) as usize;
+    let code = &saved.image[start..start + answer.size as usize];
+    let call = code.iter().position(|&b| b == 0xe8).unwrap();
+    let direct =
+        i32::try_from(i128::from(symbol(b"plus").value) - i128::from(answer.value) - call as i128 - 5).unwrap();
+    let mut bypass = saved.image.clone();
+    bypass[start + call + 1..start + call + 5].copy_from_slice(&direct.to_le_bytes());
+    let err = validate_invocation(&saved.invocation, &bypass).unwrap_err();
+    assert!(matches!(&err, Error::Contradiction(s) if s.contains("expected target")), "{err}");
+    // Another valid definition cannot stand in for the one used by
+    // either preemptible field, even when the PLT or GOT is intact.
+    for (name, table) in [(b"plus\0".as_slice(), b".rela.plt".as_slice()), (b"counter\0", b".rela.dyn")] {
+        let relas = section(table);
+        let source = (row(name) as u32).to_le_bytes();
+        let i = relas.data.as_chunks::<24>().0.iter().position(|r| r[12..16] == source).unwrap();
+        let at = relas.offset as usize + 24 * i + 12;
+        let mut bad = saved.image.clone();
+        bad[at..at + 4].copy_from_slice(&(exported as u32).to_le_bytes());
+        if table == b".rela.dyn" {
+            // Clear Bald GNU's optional in-place data address so even
+            // the initial value is valid for the wrong row.
+            let got = section(b".got");
+            let slot = u64::from_le_bytes(relas.data[i * 24..i * 24 + 8].try_into().unwrap());
+            let start = (got.offset + slot - got.addr) as usize;
+            bad[start..start + 8].fill(0);
+        }
+        let err = validate_invocation(&saved.invocation, &bad).unwrap_err();
+        assert!(matches!(&err, Error::Contradiction(s) if s.contains("wrong PLT or GOT")), "{err}");
+    }
+    for (site, reason) in [
+        (24, "no interpreter or entry"),
+        (tag(14), "SONAME"),
+        (tag(1), "DT_NEEDED"),
+        (tag(25), "dynamic startup tags"),
+        (tag(26), "dynamic startup tags"),
+        (dynsym.offset + 24 * exported as u64 + 8, "wrong shared export"),
+        (section(b".rela.plt").offset + 12, "invalid JUMP_SLOT record"),
+        (section(b".init_array").offset, "unexpected RELA site or addend"),
+        (section(b".fini_array").offset, "unexpected RELA site or addend"),
+        (section(b".text").offset, "unrelocated byte"),
+    ] {
+        let mut bad = saved.image.clone();
+        bad[site as usize] ^= 1;
+        let err = validate_invocation(&saved.invocation, &bad).unwrap_err();
+        assert!(
+            matches!(&err, Error::Contradiction(s) if s.contains(reason)),
+            "{site:#x} expected {reason:?}, got {err}"
+        );
+    }
+}

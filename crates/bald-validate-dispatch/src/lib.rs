@@ -2,6 +2,9 @@
 //! displacement and match the pushed resolver index to its JUMP_SLOT.
 #![forbid(unsafe_code)]
 
+pub mod published;
+pub mod versions;
+
 use bald_validate_elf::{Elf, ReadError, Section, dynamic};
 use object::elf;
 use std::collections::{BTreeMap, BTreeSet};

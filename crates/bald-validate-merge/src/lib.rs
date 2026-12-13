@@ -39,6 +39,61 @@ pub struct Pool {
 const SEPARATE: &[u8] = b"rodata.cst32";
 
 impl Pool {
+    /// Rebind checked uses of whole-section copies in a replacement image.
+    /// The caller checks copy bytes, extents and ownership before supplying
+    /// (output section, base address). Keep the original pool obligations
+    /// and never revive a field whose source was discarded.
+    pub fn redirect(&mut self, objects: &[Elf<'_>], copies: &BTreeMap<SectionId, (usize, u64)>) -> Result<(), Error> {
+        let mut files = BTreeSet::new();
+        let mut pending = BTreeSet::new();
+        for (&id @ (file, section), &(output, base)) in copies {
+            let input = objects
+                .get(file)
+                .and_then(|o| o.sections.get(section))
+                .filter(|s| is_merge(s) && s.size != 0)
+                .ok_or_else(|| Error::Unsupported(format!("invalid merged copy source {id:?}")))?;
+            if output == 0 || !base.is_multiple_of(input.align.max(1)) || base.checked_add(input.size).is_none() {
+                return Err(Error::Contradiction(format!("invalid merged copy address {id:?}")));
+            }
+            files.insert(file);
+            pending.insert(id);
+        }
+        for file in files {
+            let obj = &objects[file];
+            for s in &obj.symbols {
+                let id = (file, s.section);
+                if s.kind == 1
+                    && let Some(&(output, base)) = copies.get(&id)
+                {
+                    let location = self
+                        .symbols
+                        .get_mut(&(file, s.section, s.value))
+                        .ok_or_else(|| Error::Unsupported(format!("unchecked merged copy symbol {id:?}")))?;
+                    *location = (output, base + s.value);
+                    pending.remove(&id);
+                }
+            }
+            for r in &obj.relas {
+                let Some(address) = self.targets.get_mut(&(file, r.section, r.offset)) else { continue };
+                let s =
+                    obj.symbols.get(r.symbol).ok_or_else(|| Error::Unsupported("missing merged copy symbol".into()))?;
+                let id = (file, s.section);
+                if let Some(&(_, base)) = copies.get(&id) {
+                    // A contiguous copy uses the original S. The ordinary
+                    // field checker applies A once, including for STT_SECTION.
+                    *address = base
+                        .checked_add(s.value)
+                        .ok_or_else(|| Error::Contradiction("merged copy target overflow".into()))?;
+                    pending.remove(&id);
+                }
+            }
+        }
+        if let Some(id) = pending.first() {
+            return Err(Error::Unsupported(format!("no checked use of merged copy {id:?}")));
+        }
+        Ok(())
+    }
+
     /// This exact non-dot section is separate from the .rodata family.
     pub fn owns_separate(&self, name: &[u8]) -> bool {
         self.separate && name == SEPARATE

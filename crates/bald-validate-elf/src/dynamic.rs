@@ -29,6 +29,14 @@ impl<'a> Tables<'a> {
     }
 }
 
+/// Resolve an offset in a checked ELF dynamic string table.
+pub fn string(data: &[u8], offset: impl Into<u64>) -> Result<&[u8], ReadError> {
+    let at = u32::try_from(offset.into()).map_err(|_| "invalid .dynstr index")? as usize;
+    let tail = data.get(at..).ok_or("offset outside .dynstr")?;
+    let end = tail.iter().position(|&b| b == 0).ok_or("unterminated dynamic name")?;
+    Ok(&tail[..end])
+}
+
 fn word(bytes: &[u8]) -> u64 {
     u64::from_le_bytes(bytes[..8].try_into().unwrap())
 }

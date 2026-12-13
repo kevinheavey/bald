@@ -56,9 +56,9 @@ fn frame(image: &Elf<'_>, start: u64, expected: &crate::Frame<'_>) -> Check<Hand
     }
     let mut index = BTreeMap::new();
     let mut found = None;
-    for record in records(unwind.data, true, Some(unwind.addr))? {
-        let at = unwind.addr + record.offset as u64;
-        let pc = (at + 8).checked_add_signed(record.initial.into()).ok_or("PC overflow")?;
+    for row in records(unwind.data, true, Some(unwind.addr)) {
+        let record = row?;
+        let (at, pc) = record.addresses(unwind.addr)?;
         if index.insert(pc, at).is_some() {
             return Err("duplicate frame");
         }
@@ -218,8 +218,9 @@ fn verify(input: &Elf<'_>, image: &Elf<'_>, name: &[u8], source: &crate::Source<
     };
     named_cell(h.personality, b"DW.ref.__gxx_personality_v0".as_slice())?;
     let mut cells = BTreeMap::from([(h.personality, b"__gxx_personality_v0".as_slice())]);
+    let tables = bald_validate_lsda::Tables::new(input);
     for r in input.relas.iter().filter(|r| r.section == table) {
-        let target = bald_validate_lsda::target(input, r, true)?;
+        let target = tables.target(r, true)?;
         let at = r.offset as usize;
         let cell = except::pointer(Some(lsda.addr), at, word(&linked, at)?, true)?;
         let slot = input.symbols[r.symbol];

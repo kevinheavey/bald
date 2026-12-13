@@ -1,11 +1,11 @@
-//! The dynamic definitions published by a main executable. This profile
-//! accepts exact function names and trusted, frozen DSO lookup surfaces.
+//! The dynamic definitions published by a hosted executable or library. This profile
+//! accepts exact function names, hosted DSO objects and trusted, frozen DSO lookup surfaces.
 use bald_validate_dynsym::{HashStyle, Library};
 use bald_validate_elf::{Elf, ReadError, Symbol, dynamic, hash};
 use object::elf;
 use std::collections::{BTreeMap, BTreeSet};
 
-struct Function<'a> {
+struct Definition<'a> {
     file: usize,
     symbol: Symbol<'a>,
     explicit: bool,
@@ -13,17 +13,22 @@ struct Function<'a> {
 }
 
 #[derive(Default)]
-pub struct Exports<'a>(BTreeMap<&'a [u8], Function<'a>>);
+pub struct Exports<'a> {
+    definitions: BTreeMap<&'a [u8], Definition<'a>>,
+    soname: Option<&'a [u8]>,
+}
 
 impl<'a> Exports<'a> {
     /// Start with the independently resolved regular definitions. A name
     /// requested by the driver but absent from the link creates no symbol.
     pub fn derive<'b>(
-        requested: &[&[u8]],
+        requested: impl Iterator<Item = &'b [u8]>,
+        soname: Option<&'a [u8]>,
+        objects: &[Elf<'_>],
         definitions: impl Iterator<Item = (usize, Symbol<'a>)>,
         libraries: impl Iterator<Item = &'b Library<'b>>,
     ) -> Result<Self, ReadError> {
-        let explicit: BTreeSet<_> = requested.iter().copied().collect();
+        let explicit: BTreeSet<_> = requested.collect();
         let mut providers = BTreeMap::<_, Vec<_>>::new();
         for (i, library) in libraries.enumerate() {
             // A retained DSO's import also causes a matching executable
@@ -37,38 +42,87 @@ impl<'a> Exports<'a> {
                 }
             }
         }
-        let mut exports = Self::default();
+        let mut exports = Self { definitions: BTreeMap::new(), soname };
         for (file, symbol) in definitions {
             let name = symbol.name;
-            let explicit = explicit.contains(name);
+            let explicit = soname.is_some() || explicit.contains(name);
             if symbol.vis == elf::STV_HIDDEN || !explicit && !providers.contains_key(name) {
                 continue;
             }
-            if !matches!(
-                (symbol.kind, symbol.bind, symbol.vis),
-                (elf::STT_FUNC, elf::STB_GLOBAL | elf::STB_WEAK, elf::STV_DEFAULT)
-            ) || symbol.size == 0
+            if !(symbol.kind == elf::STT_FUNC || soname.is_some() && symbol.kind == elf::STT_OBJECT)
+                || !matches!(symbol.bind, elf::STB_GLOBAL | elf::STB_WEAK)
+                || symbol.vis != elf::STV_DEFAULT
+                || symbol.size == 0
             {
                 return Err(ReadError::Unsupported(format!("executable export {:?}", String::from_utf8_lossy(name))));
             }
-            exports
-                .0
-                .insert(name, Function { file, symbol, explicit, clashes: providers.remove(name).unwrap_or_default() });
+            exports.definitions.insert(
+                name,
+                Definition { file, symbol, explicit, clashes: providers.remove(name).unwrap_or_default() },
+            );
+        }
+        if soname.is_some() {
+            for object in objects {
+                if object
+                    .sections
+                    .iter()
+                    .any(|s| s.kind == elf::SHT_PREINIT_ARRAY || s.flags & u64::from(elf::SHF_TLS) != 0)
+                    || object.symbols.iter().any(|s| s.kind == elf::STT_TLS)
+                {
+                    return Err(ReadError::Unsupported("TLS or preinitializers in hosted shared object".into()));
+                }
+            }
         }
         Ok(exports)
     }
 
+    /// A hosted shared object names itself and never requests DT_DEBUG
+    /// or DF_1_PIE. All other loader checks are shared with executables.
+    pub fn tags<'b>(
+        &self,
+        image: &Elf<'_>,
+        view: &mut dynamic::Tables<'b>,
+        names: &mut BTreeSet<&'b [u8]>,
+        now: bool,
+    ) -> Result<(), ReadError> {
+        if now {
+            view.tags.require(elf::DT_FLAGS, u64::from(elf::DF_BIND_NOW))?;
+        }
+        let mut flags = if now { elf::DF_1_NOW } else { 0 };
+        if let Some(expected) = self.soname {
+            let at = view.tags.take(elf::DT_SONAME).ok_or("missing shared SONAME")?;
+            let actual = dynamic::string(view.strings.data, at)?;
+            if expected.is_empty() || actual != expected {
+                return Err("wrong shared SONAME".into());
+            }
+            names.insert(actual);
+        } else {
+            view.tags.require(elf::DT_DEBUG, 0)?;
+            if image.kind == elf::ET_DYN {
+                flags |= elf::DF_1_PIE;
+            }
+        }
+        if flags != 0 {
+            view.tags.require(elf::DT_FLAGS_1, u64::from(flags))?;
+        }
+        Ok(())
+    }
+
+    pub fn shared(&self) -> bool {
+        self.soname.is_some()
+    }
+
     pub fn roots(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
-        self.0.values().map(|f| (f.file, f.symbol.section))
+        self.definitions.values().map(|f| (f.file, f.symbol.section))
     }
 
     pub fn len_rows(&self) -> usize {
-        self.0.len()
+        self.definitions.len()
     }
 
     pub fn check_scope(&self, needed: &[usize]) -> Result<(), ReadError> {
         // A possibly dropped provider cannot justify an extra GC root.
-        if self.0.values().any(|f| !f.explicit && !f.clashes.iter().any(|i| needed.contains(i))) {
+        if self.definitions.values().any(|f| !f.explicit && !f.clashes.iter().any(|i| needed.contains(i))) {
             return Err(ReadError::Unsupported("export overlaps only an omitted provider".into()));
         }
         Ok(())
@@ -82,7 +136,7 @@ impl<'a> Exports<'a> {
         record: &[u8; 24],
         version: u16,
     ) -> Result<(), ReadError> {
-        let f = self.0.remove(name).ok_or("unexpected executable export")?;
+        let f = self.definitions.remove(name).ok_or("unexpected executable export")?;
         let symbol = f.symbol;
         let value = address(f.file, symbol.section)
             .and_then(|base| base.checked_add(symbol.value))
@@ -92,13 +146,16 @@ impl<'a> Exports<'a> {
         if version != elf::VER_NDX_GLOBAL
             || record[4] != ((symbol.bind << 4) | symbol.kind)
             || record[5] != symbol.vis
-            || section.flags & 6 != 6
+            || symbol.kind == elf::STT_FUNC && section.flags & 6 != 6
+            || symbol.kind == elf::STT_OBJECT
+                && bald_validate_elf::storage::mapped(image, Symbol { section: output, value, ..symbol }).is_none()
             || value < section.addr
             || value.checked_add(symbol.size).is_none_or(|end| end > section.addr.saturating_add(section.size))
             || record[8..16] != value.to_le_bytes()
             || record[16..] != symbol.size.to_le_bytes()
         {
-            return Err(format!("wrong executable export {:?}", String::from_utf8_lossy(name)).into());
+            let kind = if self.shared() { "shared" } else { "executable" };
+            return Err(format!("wrong {kind} export {:?}", String::from_utf8_lossy(name)).into());
         }
         Ok(())
     }

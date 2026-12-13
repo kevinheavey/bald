@@ -1,4 +1,4 @@
-//! Strict x86-64 ELF records for the independent static-link checker.
+//! Strict ELF64 records for the independent static-link checker.
 //! Keep wire indices (including index zero) and symbol names as bytes.
 #![forbid(unsafe_code)]
 
@@ -227,27 +227,33 @@ fn segments(header: &elf::FileHeader64<Le>, data: &[u8]) -> Result<Vec<Segment>,
 /// Read all records in the ordinary, single-static-symbol-table ELF64 profile.
 /// Unsupported features and incomplete records both prevent a successful read.
 pub fn parse(data: &[u8]) -> Result<Elf<'_>, ReadError> {
-    read(data, None)
+    read(data, elf::EM_X86_64, None)
 }
 
 /// Read an ET_DYN image. Dynamic records remain available as section
 /// bytes. The PIE checker validates the loader's tables from those bytes,
 /// independently of the optional static symbol table and input RELAs.
 pub fn parse_pie(data: &[u8]) -> Result<Elf<'_>, ReadError> {
-    read(data, Some(elf::ET_DYN))
+    read(data, elf::EM_X86_64, Some(elf::ET_DYN))
 }
 
 /// Fixed-address executables also carry dynamic records when linked
 /// against shared objects. Keep this explicit to preserve the static reader.
 pub fn parse_dynamic_exec(data: &[u8]) -> Result<Elf<'_>, ReadError> {
-    read(data, Some(elf::ET_EXEC))
+    read(data, elf::EM_X86_64, Some(elf::ET_EXEC))
 }
 
-fn read(data: &[u8], dynamic: Option<u16>) -> Result<Elf<'_>, ReadError> {
+/// Static little-endian AArch64 inputs for the separate direct-object profile.
+pub fn parse_aarch64(data: &[u8]) -> Result<Elf<'_>, ReadError> {
+    read(data, elf::EM_AARCH64, None)
+}
+
+fn read(data: &[u8], machine: u16, dynamic: Option<u16>) -> Result<Elf<'_>, ReadError> {
     let header = elf::FileHeader64::<Le>::parse(data).map_err(|e| e.to_string())?;
     let kind = header.e_type(Le);
     if !header.is_little_endian()
-        || header.e_machine(Le) != elf::EM_X86_64
+        || header.e_machine(Le) != machine
+        || machine == elf::EM_AARCH64 && (header.e_flags(Le) != 0 || data[7..9] != [0, 0])
         || !matches!(kind, elf::ET_REL | elf::ET_EXEC | elf::ET_DYN)
         || dynamic.map_or(kind == elf::ET_DYN, |expected| expected != kind)
     {

@@ -82,8 +82,7 @@ pub(super) fn derive<'a>(
 
 impl Expected<'_> {
     pub fn check(&self, view: &mut dynamic::Tables<'_>, tables: &mut tables::Tables<'_>) -> Result<(), ReadError> {
-        let read =
-            |offset| tables::string(tables.strings, u32::try_from(offset).map_err(|_| "invalid dependency offset")?);
+        let read = |offset| dynamic::string(tables.strings, offset);
         tables.needed = view.tags.take_needed().into_iter().map(read).collect::<Result<_, _>>()?;
         tables.runpath = view.tags.take(elf::DT_RUNPATH).map(read).transpose()?;
         if tables.needed != self.needed || tables.runpath != self.runpath {

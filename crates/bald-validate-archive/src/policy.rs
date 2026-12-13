@@ -214,7 +214,7 @@ impl<'a> Selection<'a> {
     // Bald places newly pulled lazy members in archive occurrence order
     // at the argument that made them eligible. A direct object or whole
     // member precedes the lazy members pulled by its references.
-    fn lld(&mut self, operands: &[Operand], objects: &[Object<'a>], entry: Name<'a>) -> Result<(), Error> {
+    fn lld(&mut self, operands: &[Operand], objects: &[Object<'a>], entry: Option<Name<'a>>) -> Result<(), Error> {
         let mut providers = Providers::new();
         for op in operands {
             let start = self.order.len();
@@ -238,7 +238,9 @@ impl<'a> Selection<'a> {
             }
         }
         // Unlike GNU, the LLD driver forces the entry after regular inputs.
-        if !self.defined.contains_key(entry) {
+        if let Some(entry) = entry
+            && !self.defined.contains_key(entry)
+        {
             self.needed.insert(entry);
             let start = self.order.len();
             self.demand(&[entry], &providers, objects)?;
@@ -252,12 +254,12 @@ pub(super) fn order<'a>(
     mode: Mode,
     operands: &[Operand],
     objects: &[Object<'a>],
-    entry: Name<'a>,
+    entry: Option<Name<'a>>,
 ) -> Result<Vec<usize>, Error> {
     let mut selection = Selection::default();
     match mode {
         Mode::Gnu | Mode::BaldGnu => {
-            selection.needed.insert(entry);
+            selection.needed.extend(entry);
             selection.gnu(mode, operands, objects)?;
             selection.backward(mode, operands, objects)?;
         }

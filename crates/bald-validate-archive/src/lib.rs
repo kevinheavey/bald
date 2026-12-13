@@ -334,7 +334,7 @@ fn read<'a>(input: &Input<'a>, objects: &mut Vec<Object<'a>>) -> Result<Operand,
 /// A group identifier denotes one contiguous, non-nested --start-group block.
 /// Undefined demands left by selection are checked for liveness after GC.
 pub fn select_with<'a>(mode: Mode, inputs: &[Input<'a>], entry: Option<&'a [u8]>) -> Result<Vec<&'a [u8]>, Error> {
-    ordered(mode, inputs, entry, None)
+    ordered(mode, inputs, Some(entry.unwrap_or(b"_start")), None)
 }
 
 fn ordered<'a>(
@@ -343,8 +343,7 @@ fn ordered<'a>(
     entry: Option<&'a [u8]>,
     mut dsos: Option<&mut dynamic::Scope<'a>>,
 ) -> Result<Vec<&'a [u8]>, Error> {
-    let entry = entry.unwrap_or(b"_start");
-    if entry.is_empty() || entry.contains(&0) {
+    if entry.is_some_and(|entry| entry.is_empty() || entry.contains(&0)) {
         return Err(Error::Unsupported("invalid archive entry name".into()));
     }
     let mut groups = BTreeSet::new();

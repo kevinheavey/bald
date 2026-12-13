@@ -25,7 +25,16 @@ const PREFIXES: &[(u64, &[&str], &[usize])] = &[
         &["drop_call+add_tls_use", "add_import+tls_size", "add_tls_use+add_tls_use", "add_tls_use+skip", "add_tls_use"],
         &[0, 0, 1, 1, 1, 1],
     ),
-    (29835, &["add_call+add_tls_use", "drop_tls", "add_tls+add_import"], &[0, 0, 0, 1]),
+    (
+        29835,
+        &["add_call+add_tls_use", "drop_tls", "add_tls+add_import", "add_tls_use+add_tls", "add_call+constant"],
+        &[0, 0, 0, 1, 1, 1],
+    ),
+    (29667, &["body", "drop_call", "add_import"], &[0, 0, 0, 1]),
+    (184131, &["drop_call", "add_import+add_func", "add_import", "add_func+body"], &[0, 0, 1, 1, 1]),
+    (184449, &["body", "add_func+add_import", "drop_call", "body+skip"], &[0, 0, 1, 1, 1]),
+    (218707, &["skip+constant", "drop_call", "add_import+skip", "skip+drop_func"], &[0, 0, 0, 0, 0]),
+    (249660, &["add_import", "skip+constant", "skip+body", "constant", "body+add_call"], &[0, 1, 1, 1, 1, 1]),
     (49454, &["drop_call", "add_func", "body+add_tls_use", "add_import", "skip+add_call"], &[0, 0, 0, 0, 1, 1]),
     (51988, &["skip+add_pointer", "add_table_use", "add_import+skip", "skip+body"], &[0, 0, 0, 1, 1]),
     (
@@ -58,6 +67,7 @@ fn sequence(seed: u64, edits: &[&str], mut visit: impl FnMut(usize, &Program, &S
     // -ll before the direct objects is unconditional, even without imports.
     assert!(!shape.archived);
     let flags = shape.options.strip_prefix(&["--incremental"]).expect("explicit incremental mode");
+    let flags = flags.strip_prefix(&["--gc-sections"]).unwrap_or(flags);
     let flags = flags.strip_prefix(&["-z", "pack-relative-relocs"]).unwrap_or(flags);
     let flags = flags.strip_prefix(&["-z", "now"]).unwrap_or(flags);
     assert!(flags.is_empty() || flags == ["--hash-style=gnu"]);
@@ -124,20 +134,22 @@ fn replay(linker: &Path, seed: u64, edits: &[&str], counts: &[usize]) -> Result<
         let packed = shape.options.contains(&"pack-relative-relocs");
         let opts = Options {
             driver: Some(Driver::Lld),
+            gc_sections: shape.options.contains(&"--gc-sections"),
             reserved: !frames,
             replaced: frames,
             pie: Some(if packed { Mode::Relr } else { Mode::Rela }),
             ..Options::default()
         };
-        let validate = |image: &[u8], with_prior: bool| {
+        let verify = |objects: &[&[u8]], image: &[u8], with_prior: bool| {
             let prior = history
                 .iter()
                 .filter(|_| with_prior && frames)
                 .map(|(img, objs)| (img.as_slice(), objs.iter().map(Vec::as_slice).collect()));
-            validate_client_history(prior, &bytes, image, req, &opts).map(|(cov, client)| {
+            validate_client_history(prior, objects, image, req, &opts).map(|(cov, client)| {
                 (cov.dynamic_fields, client.imports().len(), client.needed().to_vec(), cov.frames > 0)
             })
         };
+        let validate = |image: &[u8], prior| verify(&bytes, image, prior);
         let current = fs::read(c.dir.join("out"))?;
         let scratch = fs::read(c.dir.join("scratch.bin"))?;
         for (image, prior) in [(&current, true), (&scratch, false)] {
@@ -146,8 +158,27 @@ fn replay(linker: &Path, seed: u64, edits: &[&str], counts: &[usize]) -> Result<
             // One re-placement kept its prior declarations unchanged.
             let helper = matches!(seed, 6210 | 49454) && step >= 3
                 || seed == 20277 && (step >= 2 || step == 1 && !prior)
-                || seed == 29835 && (step == 3 || step > 0 && !prior);
+                || seed == 29835 && (step >= 3 || step > 0 && !prior);
             assert_eq!(got, (counts[step] + p.pointers(), counts[step] + usize::from(helper), vec![0], frames));
+        }
+        if (seed, step) == (184131, 3) {
+            // The new lfun1 import is inside f7, which has no live
+            // caller. Root f7 by changing just its SHF_GNU_RETAIN bit.
+            // Neither previous image may then omit its body.
+            let obj = Image::read(&c.dir.join(&inputs[1]));
+            let index = obj.sections.iter().position(|s| s.name == ".text.f7").context("no f7")?;
+            let mut retained = objects[1].clone();
+            let table = u64::from_le_bytes(retained[40..48].try_into().unwrap()) as usize;
+            retained[table + 64 * index + 10] |= 0x20;
+            let mut changed = bytes.clone();
+            changed[1] = &retained;
+            for (image, prior) in [(&current, true), (&scratch, false)] {
+                let result = verify(&changed, image, prior);
+                ensure!(
+                    matches!(&result,Err(Error::Contradiction(msg)) if msg.contains("missing live function") && msg.contains("f7")),
+                    "newly live f7: {result:?}"
+                );
+            }
         }
         if (seed, step) == (29835, 2) {
             let image = Image::read(&c.dir.join("out"));
@@ -175,6 +206,43 @@ fn replay(linker: &Path, seed: u64, edits: &[&str], counts: &[usize]) -> Result<
                     "expected {reason}, got {result:?}"
                 );
             }
+        }
+        if (seed, step) == (29835, 4) {
+            // New t10 raises the template alignment. Restore just
+            // sh_addralign from the prior stage, leaving PT_TLS valid.
+            let image = Image::read(&c.dir.join("out"));
+            let index = image.sections.iter().position(|s| s.name == ".tdata").context("no .tdata")?;
+            let shoff = u64::from_le_bytes(current[40..48].try_into().unwrap()) as usize;
+            let at = shoff + index * 64 + 48;
+            let mut bad = current.clone();
+            assert_eq!(route, "replace");
+            assert_eq!(&bad[at..at + 8], &16_u64.to_le_bytes());
+            bad[at..at + 8].copy_from_slice(&4_u64.to_le_bytes());
+            let result = validate(&bad, true);
+            ensure!(
+                matches!(&result, Err(Error::Contradiction(msg)) if msg.contains("wrong TLS layout for section")),
+                "stale TLS alignment: {result:?}"
+            );
+        }
+        if (seed, step) == (29835, 5) {
+            // Moving f2 leaves its jump immediately before the earlier
+            // f3 slot. The old f3 jump now points to a valid entry of f2.
+            let image = Image::read(&c.dir.join("out"));
+            let text = image.expect(".text");
+            let moved = image.expect(".bald.text");
+            let start = text.offset as usize;
+            let old = &history.last().context("missing prior")?.0;
+            let at = (start..start + text.size as usize - 4)
+                .find(|&at| {
+                    let pc = text.addr + (at - start) as u64;
+                    let delta = i32::from_le_bytes(old[at + 1..at + 5].try_into().unwrap());
+                    old[at] == 0xe9 && (pc + 5).checked_add_signed(delta.into()) == Some(moved.addr)
+                })
+                .context("missing original f3 jump")?;
+            let mut bad = current.clone();
+            assert_eq!(bad[at], 0xe9);
+            bad[at..at + 5].copy_from_slice(&old[at..at + 5]);
+            ensure!(matches!(validate(&bad,true),Err(Error::Contradiction(msg)) if msg.contains("forwarding jump")));
         }
         if (seed, step) == (6210, 4) {
             let image = Image::read(&c.dir.join("out"));
@@ -220,6 +288,10 @@ fn replay(linker: &Path, seed: u64, edits: &[&str], counts: &[usize]) -> Result<
             // to weak leaves the old layout legal. LLD localizes both.
             if (seed, step) == (150970, 3) {
                 ensure!(result.is_ok(), "localized hidden binding changed: {result:?}");
+            } else if seed == 184131 && matches!(step, 1 | 3) {
+                // Both edits are confined to discarded code. At step 1
+                // f4 loses a call, at step 3 f7 gains a provider call.
+                ensure!(result.is_ok(), "dead code changed the client: {result:?}");
             } else {
                 ensure!(matches!(result, Err(Error::Contradiction(_))), "stale seed {seed} stage {step}: {result:?}");
             }
