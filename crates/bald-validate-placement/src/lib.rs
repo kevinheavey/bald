@@ -82,27 +82,12 @@ fn anchors(objects: &[Elf<'_>], image: &Elf<'_>, live: &Families) -> Result<Loca
     Ok(locations)
 }
 
-// Canonical multi-byte x86 NOPs up to 10 bytes, with the largest first.
-const NOPS: [&[u8]; 11] = [
-    &[],
-    &[0x90],
-    &[0x66, 0x90],
-    &[0x0f, 0x1f, 0],
-    &[0x0f, 0x1f, 0x40, 0],
-    &[0x0f, 0x1f, 0x44, 0, 0],
-    &[0x66, 0x0f, 0x1f, 0x44, 0, 0],
-    &[0x0f, 0x1f, 0x80, 0, 0, 0, 0],
-    &[0x0f, 0x1f, 0x84, 0, 0, 0, 0, 0],
-    &[0x66, 0x0f, 0x1f, 0x84, 0, 0, 0, 0, 0],
-    &[0x66, 0x2e, 0x0f, 0x1f, 0x84, 0, 0, 0, 0, 0],
-];
-
 fn code_padding(address: u64, gap: &[u8], next_align: u64) -> bool {
     let traps = |bytes: &[u8]| bytes.iter().all(|&b| b == 0xcc);
     // A two-byte alignment NOP may remain immediately before a retired slot.
     traps(gap)
-        || address % 16 == 14 && gap.strip_prefix(NOPS[2]).is_some_and(traps)
-        || gap.len() as u64 == address.wrapping_neg() % next_align && gap.chunks(10).all(|c| c == NOPS[c.len()])
+        || address % 16 == 14 && gap.strip_prefix(&[0x66, 0x90]).is_some_and(traps)
+        || gap.len() as u64 == address.wrapping_neg() % next_align && ordinary::code_alignment_padding(gap)
 }
 
 struct Output {
@@ -209,7 +194,7 @@ pub fn locate_with_history(
     let mut seen = BTreeSet::new();
     let mut outputs = BTreeMap::new();
     for (idx, s) in image.sections.iter().enumerate().filter(|(_, s)| s.flags & 2 != 0) {
-        if matches!(s.name, b".eh_frame" | b".eh_frame_hdr" | b".note.gnu.property") {
+        if matches!(s.name, b".eh_frame" | b".eh_frame_hdr" | b".note.gnu.property" | b".got" | b".got.plt") {
             continue;
         }
         if !seen.insert(s.name) {

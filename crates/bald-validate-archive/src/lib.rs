@@ -70,7 +70,7 @@ impl<'a> Object<'a> {
         // the extracted objects. An unused member's visibility is immaterial.
         for s in elf.symbols.into_iter().filter(|s| s.bind != 0) {
             if s.bind > 2
-                || s.kind > 2
+                || !matches!(s.kind, 0..=2 | 6)
                 || s.name.is_empty()
                 || s.name.contains(&b'@')
                 || s.section >= elf.sections.len()

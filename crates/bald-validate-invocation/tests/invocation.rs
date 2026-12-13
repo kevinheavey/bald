@@ -304,13 +304,48 @@ fn thin_archive_members_are_snapshotted_relative_to_the_archive() {
 #[test]
 fn inventory_only_switches_never_pass_the_strict_capture_path() {
     let cwd = Path::new("/work");
-    for flag in
-        ["--eh-frame-hdr", "-dynamic-linker /lib/ld-musl-x86_64.so.1", "-z relro", "-z noexecstack", "-z now", "-O1"]
-    {
+    for flag in ["--strip-debug", "-z text", "-z relro", "-z now", "-O1"] {
         let argv = args(&format!("ld.bfd {flag} entry.o").split_ascii_whitespace().collect::<Vec<_>>());
         let inventory = bald_validate_invocation::inventory_with(cwd, &argv, |_| Ok(vec![])).unwrap();
         assert_eq!(inventory.unchecked, [flag]);
         assert_eq!(inventory.inputs.len(), 1);
         assert!(matches!(capture_with(cwd, &argv, |_| Ok(vec![])), Err(Error::Unsupported(_))));
     }
+}
+
+#[test]
+fn shared_metadata_and_stack_policy_come_from_the_invocation() {
+    let cwd = Path::new("/work");
+    let script = b"V1 { global: foo; local: *; };";
+    for switches in [
+        "-soname libfoo.so --version-script v.map",
+        "--soname=libfoo.so --version-script=v.map",
+        "-h libfoo.so --version-script v.map",
+        "-soname=libfoo.so --version-script=v.map",
+    ] {
+        let command = format!("ld.lld -shared -z execstack {switches} -z noexecstack foo.o");
+        let argv = args(&command.split_ascii_whitespace().collect::<Vec<_>>());
+        let link =
+            capture_with(cwd, &argv, |p| Ok(if p.ends_with("v.map") { script.to_vec() } else { vec![] })).unwrap();
+        assert_eq!(link.soname.as_deref(), Some("libfoo.so"));
+        assert_eq!(link.version_script, Some((cwd.join("v.map"), Arc::from(script.as_slice()))));
+        assert_eq!(link.execstack, Some(false));
+    }
+    for raw in [
+        "ld.bfd --version-script=v.map foo.o",
+        "ld.lld -shared --version-script foo --version-script=bar foo.o",
+        "ld.bfd -shared --soname= foo.o",
+        "ld.lld -h libfoo.so foo.o",
+    ] {
+        let argv = args(&raw.split_ascii_whitespace().collect::<Vec<_>>());
+        assert!(matches!(capture_with(cwd, &argv, |_| Ok(vec![])), Err(Error::Unsupported(_))));
+    }
+}
+
+#[test]
+fn compiler_interpreter_and_unwind_requests_are_explicit() {
+    let args = args(&["ld.bfd", "-dynamic-linker", "/lib/ld-musl-x86_64.so.1", "--eh-frame-hdr", "-static", "entry.o"]);
+    let link = capture_with(Path::new("/work"), &args, |_| Ok(vec![])).unwrap();
+    assert_eq!(link.interpreter.as_deref(), Some("/lib/ld-musl-x86_64.so.1"));
+    assert!(link.eh_frame_hdr);
 }

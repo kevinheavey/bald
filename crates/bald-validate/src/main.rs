@@ -5,7 +5,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-const USAGE: &str = "bald-validate [--gc-sections] [--stripped] [--reserved|--replaced [--history TSV]|--pie|--pie-relr] [--text ADDR] [--data ADDR] IMAGE OBJECT...\nbald-validate --invocation DRIVER LINKER-ARG...";
+const USAGE: &str = "bald-validate [--gc-sections] [--stripped] [--emit-relocs] [--reserved|--replaced [--history TSV]|--pie|--pie-relr] [--text ADDR] [--data ADDR] IMAGE OBJECT...\nbald-validate --invocation DRIVER LINKER-ARG...\nbald-validate --replay-capture DIR SHA256\nbald-validate --relocatable IMAGE OBJECT...";
 
 fn address(word: Option<OsString>) -> Result<u64, String> {
     let Some(s) = word.as_deref().and_then(|v| v.to_str()) else {
@@ -20,6 +20,15 @@ fn address(word: Option<OsString>) -> Result<u64, String> {
 
 fn run() -> Result<u8, String> {
     let mut args = std::env::args_os().skip(1).peekable();
+    if args.next_if(|s| s == "--replay-capture").is_some() {
+        let dir = PathBuf::from(args.next().ok_or(USAGE)?);
+        let hash = args.next().ok_or(USAGE)?;
+        if args.next().is_some() {
+            return Err(USAGE.into());
+        }
+        let replay = bald_validate_capture::replay(&dir, hash.to_str().ok_or(USAGE)?).map_err(|e| e.to_string())?;
+        return Ok(report(validate_invocation(&replay.invocation, &replay.image)));
+    }
     if args.next_if(|s| s == "--invocation").is_some() {
         let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
         let invocation = match bald_validate_invocation::capture(&cwd, &args.collect::<Vec<_>>()) {
@@ -32,6 +41,7 @@ fn run() -> Result<u8, String> {
         let image = std::fs::read(&invocation.output).map_err(|e| format!("{}: {e}", invocation.output.display()))?;
         return Ok(report(validate_invocation(&invocation, &image)));
     }
+    let relocatable = args.next_if(|s| s == "--relocatable").is_some();
     let mut options = Options::default();
     let mut paths = Vec::new();
     let mut history = None;
@@ -41,9 +51,11 @@ fn run() -> Result<u8, String> {
                 println!("{USAGE}");
                 return Ok(0);
             }
+            Some(s) if relocatable && s.starts_with('-') && s != "--" => return Err(USAGE.into()),
             Some("--history") if history.is_none() => history = Some(PathBuf::from(args.next().ok_or(USAGE)?)),
             Some("--pie") if options.pie.is_none() => options.pie = Some(Mode::Rela),
             Some("--pie-relr") if options.pie.is_none() => options.pie = Some(Mode::Relr),
+            Some("--emit-relocs") => options.emit_relocs = true,
             Some("--gc-sections") => options.gc_sections = true,
             Some("--replaced") => options.replaced = true,
             Some("--reserved") => options.reserved = true,
@@ -69,6 +81,19 @@ fn run() -> Result<u8, String> {
     };
     let files = read(&paths)?;
     let objects: Vec<_> = files[1..].iter().map(Vec::as_slice).collect();
+    if relocatable {
+        return Ok(match bald_validate_relocatable::validate(&objects, &files[0]) {
+            Ok(c) => {
+                println!(
+                    "verified {} contributions, {} retained relocations, {} bytes, {} symbols",
+                    c.sections, c.fields, c.bytes, c.symbols
+                );
+                0
+            }
+            Err(bald_validate_relocatable::Error::Unsupported(e)) => report(Err(Error::Unsupported(e))),
+            Err(bald_validate_relocatable::Error::Contradiction(e)) => report(Err(Error::Contradiction(e))),
+        });
+    }
     let result = if let Some(path) = history {
         let rows = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let root = path.parent().ok_or(USAGE)?;
@@ -94,8 +119,8 @@ fn report(result: Result<Coverage, Error>) -> u8 {
     match result {
         Ok(c) => {
             println!(
-                "verified {} contributions, {} relocation fields, {} bytes, {} unwind records, {} dynamic fields",
-                c.sections, c.fields, c.bytes, c.frames, c.dynamic_fields
+                "verified {} contributions, {} relocation fields, {} bytes, {} unwind records, {} dynamic fields, {} retained relocations",
+                c.sections, c.fields, c.bytes, c.frames, c.dynamic_fields, c.retained_fields
             );
             0
         }

@@ -37,6 +37,7 @@ pub(crate) struct Flags<'a> {
     pub entry: Option<&'a str>,
     pub gc_sections: bool,
     pub stripped: bool,
+    pub emit_relocs: bool,
     pub no_incremental: bool,
     pub build_id: bool,
     pub pie: bool,
@@ -44,6 +45,10 @@ pub(crate) struct Flags<'a> {
     pub hash_style: Option<HashStyle>,
     pub relr: bool,
     pub execstack: Option<bool>,
+    pub eh_frame_hdr: bool,
+    pub interpreter: Option<&'a str>,
+    pub soname: Option<&'a str>,
+    pub version_script: Option<&'a str>,
     pub unchecked: Vec<String>,
 }
 
@@ -54,6 +59,7 @@ pub(crate) fn parse(words: &[String]) -> Result<Flags<'_>, Error> {
     let mut stack = Vec::new();
     let mut state = State::default();
     let mut group = None;
+    let mut no_interpreter = false;
     let mut args = words.iter().map(String::as_str).enumerate();
     while let Some((pos, arg)) = args.next() {
         let mut next = || {
@@ -85,6 +91,7 @@ pub(crate) fn parse(words: &[String]) -> Result<Flags<'_>, Error> {
             _ if let Some(value) = arg.strip_prefix("--entry=") => flags.entry = Some(value),
             "--gc-sections" => flags.gc_sections = true,
             "--no-gc-sections" => flags.gc_sections = false,
+            "--emit-relocs" | "-q" => flags.emit_relocs = true,
             "-s" | "--strip-all" => flags.stripped = true,
             "--no-incremental" => flags.no_incremental = true,
             "--incremental" => flags.no_incremental = false,
@@ -93,23 +100,34 @@ pub(crate) fn parse(words: &[String]) -> Result<Flags<'_>, Error> {
             "-pie" | "--pie" if !flags.shared => flags.pie = true,
             "-no-pie" | "--no-pie" if !flags.shared => flags.pie = false,
             "-shared" | "--shared" if !flags.pie => flags.shared = true,
+            "-h" | "-soname" | "--soname" => flags.soname = Some(next()?),
+            _ if let Some(name) = arg.strip_prefix("--soname=").or_else(|| arg.strip_prefix("-soname=")) => {
+                flags.soname = Some(name)
+            }
+            "--version-script" if flags.version_script.is_none() => flags.version_script = Some(next()?),
+            _ if flags.version_script.is_none()
+                && let Some(name) = arg.strip_prefix("--version-script=") =>
+            {
+                flags.version_script = Some(name)
+            }
             "--hash-style=gnu" => flags.hash_style = Some(HashStyle::Gnu),
             "--hash-style=sysv" => flags.hash_style = Some(HashStyle::Sysv),
             "--hash-style=both" => flags.hash_style = Some(HashStyle::Both),
             "--pack-dyn-relocs=relr" => flags.relr = true,
             "-z" => match next()? {
                 "pack-relative-relocs" => flags.relr = true,
-                opt @ ("execstack" | "noexecstack") => {
-                    flags.execstack = Some(opt == "execstack");
-                    flags.unchecked.push(format!("-z {opt}"));
-                }
-                opt @ ("relro" | "now") => flags.unchecked.push(format!("-z {opt}")),
+                opt @ ("execstack" | "noexecstack") => flags.execstack = Some(opt == "execstack"),
+                opt @ ("relro" | "now" | "text") => flags.unchecked.push(format!("-z {opt}")),
                 opt => return Err(Unsupported(format!("linker option -z {opt}"))),
             },
-            "-dynamic-linker" | "--dynamic-linker" => flags.unchecked.push(format!("{arg} {}", next()?)),
-            "--eh-frame-hdr" | "-O1" => flags.unchecked.push(arg.to_owned()),
+            "-dynamic-linker" | "--dynamic-linker" => flags.interpreter = Some(next()?),
+            _ if let Some(name) = arg.strip_prefix("--dynamic-linker=") => flags.interpreter = Some(name),
+            "--no-dynamic-linker" => no_interpreter = true,
+            "--eh-frame-hdr" => flags.eh_frame_hdr = true,
+            "--no-eh-frame-hdr" => flags.eh_frame_hdr = false,
+            "--strip-debug" | "-O1" => flags.unchecked.push(arg.to_owned()),
             "-m" if next()? == "elf_x86_64" => {}
-            "--no-fork" | "--threads=1" | "-nostdlib" | "--no-dynamic-linker" => {}
+            "--no-fork" | "--threads=1" | "-nostdlib" => {}
             _ => {
                 let (name, library) = match arg {
                     "-l" | "--library" => (next()?, true),
@@ -130,7 +148,18 @@ pub(crate) fn parse(words: &[String]) -> Result<Flags<'_>, Error> {
     if !stack.is_empty() || group.is_some() {
         return Err(Unsupported("unclosed group or input state".into()));
     }
-    if flags.directories.contains(&"") || flags.output == Some("") || flags.entry == Some("") {
+    if flags.interpreter == Some("") || flags.interpreter.is_some() && no_interpreter {
+        return Err(Unsupported("empty or conflicting dynamic linker option".into()));
+    }
+    if (flags.soname.is_some() || flags.version_script.is_some()) && !flags.shared {
+        return Err(Unsupported("soname and version scripts require a shared link".into()));
+    }
+    if flags.soname == Some("")
+        || flags.version_script == Some("")
+        || flags.directories.contains(&"")
+        || flags.output == Some("")
+        || flags.entry == Some("")
+    {
         return Err(Unsupported("empty option value".into()));
     }
     if flags.operands.is_empty() {

@@ -21,6 +21,28 @@ struct Frame<'a> {
     instructions: &'a [u8],
 }
 
+// GNU ld may align an FDE to four bytes instead of eight by omitting
+// four trailing DW_CFA_nops. Only allow the difference at a known opcode
+// boundary. A zero byte can also be the final operand of a real instruction.
+fn same_instructions(a: &[u8], b: &[u8]) -> bool {
+    if a == b {
+        return true;
+    }
+    let (mut short, long) = if a.len() < b.len() { (a, b) } else { (b, a) };
+    // 17 bytes precede the instructions in the supported zR FDE.
+    if short.len() % 8 != 3 || long.strip_prefix(short) != Some(&[0; 4]) {
+        return false;
+    }
+    while !short.is_empty() {
+        short = match short {
+            [0 | 0x40..=0x7f, tail @ ..] => tail, // nop or advance_loc
+            [0x0e, 0..=0x7f, tail @ ..] => tail,  // def_cfa_offset with a one-byte ULEB
+            _ => return false,
+        };
+    }
+    true
+}
+
 struct Record<'a> {
     offset: usize,
     initial: i32,
@@ -165,6 +187,29 @@ fn header(h: Section<'_>, base: u64, index: &BTreeMap<u64, u64>) -> Result<(), &
     Ok(())
 }
 
+/// Locate initial PC fields in a fresh image, after CIE sharing and
+/// record resizing. The key is the decoded PC. The value is the output
+/// section index and field offset. Never use retained RELAs to identify
+/// their own sites. The caller still needs the full frame check.
+pub fn initial_pc_sites(image: &Elf<'_>) -> Result<BTreeMap<u64, (usize, u64)>, Error> {
+    let bad = |why: &str| Contradiction(format!(".eh_frame: {why}"));
+    let mut sites = BTreeMap::new();
+    if let Some((idx, s)) = section(image, b".eh_frame").map_err(bad)? {
+        for Record { offset, initial, frame } in records(s.data, false).map_err(bad)? {
+            let field = offset as u64 + 8;
+            let pc = s
+                .addr
+                .checked_add(field)
+                .and_then(|v| v.checked_add_signed(initial.into()))
+                .ok_or_else(|| bad("PC overflow"))?;
+            if frame.range == 0 || sites.insert(pc, (idx, field)).is_some() {
+                return Err(bad("inactive or duplicate initial PC"));
+            }
+        }
+    }
+    Ok(sites)
+}
+
 /// Check every live FDE and return their number. The enclosing validator
 /// checks section mappings and passes the load address of each live input
 /// code section, or None for discarded code. Replaced images require the
@@ -174,6 +219,17 @@ pub fn check(
     image: &Elf<'_>,
     address: impl Fn(usize, usize) -> Option<u64>,
     replaced: bool,
+) -> Result<usize, Error> {
+    check_header(objects, image, address, replaced, replaced)
+}
+
+/// A fresh link can request a search table without enabling retired records.
+pub fn check_header(
+    objects: &[Elf<'_>],
+    image: &Elf<'_>,
+    address: impl Fn(usize, usize) -> Option<u64>,
+    replaced: bool,
+    requested: bool,
 ) -> Result<usize, Error> {
     let mut required = inputs(objects, address)?;
     let bad = |why: &str| Contradiction(format!(".eh_frame: {why}"));
@@ -196,7 +252,10 @@ pub fn check(
         let Some(expected) = required.remove(&pc) else {
             return Err(Contradiction(format!(".eh_frame: unexpected or duplicate FDE at PC {pc:#x}")));
         };
-        if frame != expected {
+        if frame.common != expected.common
+            || frame.range != expected.range
+            || !same_instructions(frame.instructions, expected.instructions)
+        {
             return Err(Contradiction(format!(".eh_frame: wrong range, common record or instructions at PC {pc:#x}")));
         }
         index.insert(pc, record);
@@ -204,7 +263,7 @@ pub fn check(
     if let Some((&pc, _)) = required.first_key_value() {
         return Err(Contradiction(format!(".eh_frame: missing FDE at PC {pc:#x}")));
     }
-    if replaced {
+    if requested {
         let (_, h) = table.ok_or_else(|| bad_header("missing table"))?;
         header(h, s.addr, &index).map_err(bad_header)?;
     } else if table.is_some() {

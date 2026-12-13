@@ -1,0 +1,167 @@
+#![cfg(all(target_os = "linux", not(kani)))]
+#![forbid(unsafe_code)]
+
+use bald_validate_capture::{Record, replay};
+use bald_validate_invocation::Driver;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::fs;
+use std::path::Path;
+
+fn hash(bytes: &[u8]) -> String {
+    use std::fmt::Write;
+    let mut name = String::new();
+    for byte in Sha256::digest(bytes) {
+        write!(name, "{byte:02x}").unwrap();
+    }
+    name
+}
+
+fn fixture(dir: &Path) -> Record {
+    for sub in ["early", "late"] {
+        fs::create_dir(dir.join(sub)).unwrap();
+    }
+    for (name, data) in [
+        ("ld.bfd", "driver"),
+        ("outer", "--gc-sections @inner -o app"),
+        ("inner", "-Learly -Llate entry.o -lpick"),
+        ("entry.o", "\x7fELFentry"),
+        ("late/libpick.a", "!<arch>\n"),
+        ("app", "image"),
+    ] {
+        fs::write(dir.join(name), data).unwrap();
+    }
+    // Same shape as scripts/capture-linker-invocation.py, excluding argv[0].
+    serde_json::from_value(json!({
+        "argv": ["-static", "--no-incremental", "@outer"],
+        "cwd": dir,
+        "environment": {"COLLECT_GCC": "gcc"}
+    }))
+    .unwrap()
+}
+
+#[test]
+fn a_moved_snapshot_replays_without_any_of_the_original_files() {
+    let source = tempfile::tempdir().unwrap();
+    let dst = tempfile::tempdir().unwrap();
+    let root = source.path();
+    let dir = dst.path().join("frozen");
+    let pin = fixture(root).prepare(&root.join("ld.bfd")).unwrap().seal(&dir).unwrap();
+    assert_eq!(pin, hash(&fs::read(dir.join("manifest.json")).unwrap()));
+    let moved = dst.path().join("moved");
+    fs::rename(dir, &moved).unwrap();
+    let original = root.to_path_buf();
+    source.close().unwrap();
+    let replayed = replay(&moved, &pin).unwrap();
+    let cmd = replayed.invocation;
+    assert_eq!(cmd.cwd, original);
+    assert_eq!(cmd.driver, Driver::Gnu);
+    assert_eq!(cmd.argv[0], original.join("ld.bfd"));
+    assert_eq!(cmd.responses.len(), 2);
+    assert!(cmd.unchecked.is_empty() && cmd.gc_sections && cmd.no_incremental);
+    assert_eq!(cmd.inputs[1].missing, [original.join("early/libpick.a")]);
+    assert_eq!(cmd.inputs[1].path, original.join("late/libpick.a"));
+    assert_eq!(cmd.inputs[1].bytes.as_ref(), b"!<arch>\n");
+    assert_eq!(replayed.environment["COLLECT_GCC"], "gcc");
+    assert_eq!(replayed.driver_sha256, hash(b"driver"));
+    assert_eq!(replayed.image, b"image");
+}
+
+#[test]
+fn sealing_rechecks_every_lookup_including_absent_candidates() {
+    for file in ["early/libpick.a", "late/libpick.a", "entry.o", "inner", "ld.bfd"] {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let prepared = fixture(root).prepare(&root.join("ld.bfd")).unwrap();
+        fs::write(root.join(file), "changed").unwrap();
+        let dir = root.join("snap");
+        assert!(prepared.seal(&dir).is_err(), "{file}");
+        assert!(!dir.join("manifest.json").exists());
+    }
+}
+
+#[test]
+fn a_pin_binds_every_path_and_digest_and_even_repinned_records_need_all_observations() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let dir = root.join("snapshot");
+    let pin = fixture(root).prepare(&root.join("ld.bfd")).unwrap().seal(&dir).unwrap();
+    assert!(replay(&dir, &hash(b"incorrect pin")).is_err());
+    let file = dir.join("manifest.json");
+    let original: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    for change in 0..7 {
+        let mut bad = original.clone();
+        let rows = bad["files"].as_array_mut().unwrap();
+        match change {
+            0 => rows.retain(|row| row["sha256"] != Value::Null),
+            1 => rows.swap(0, 1),
+            2 => rows.push(rows[0].clone()),
+            3 => rows[0]["sha256"] = json!("../../inner"),
+            4 => bad["record"]["environment"]["UNRELATED"] = json!("outside allowlist"),
+            5 => bad["version"] = json!(999),
+            _ => bad["output_sha256"] = json!("../app"),
+        }
+        let bytes = serde_json::to_vec(&bad).unwrap();
+        fs::write(&file, &bytes).unwrap();
+        assert!(replay(&dir, &pin).is_err(), "{change}");
+        assert!(replay(&dir, &hash(&bytes)).is_err(), "{change}");
+    }
+}
+
+#[test]
+fn replay_rejects_missing_blobs_even_when_original_files_still_exist() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let dir = root.join("snapshot");
+    let pin = fixture(root).prepare(&root.join("ld.bfd")).unwrap().seal(&dir).unwrap();
+    for name in ["entry.o", "inner", "outer", "late/libpick.a", "app"] {
+        let bytes = fs::read(root.join(name)).unwrap();
+        let blob = dir.join(hash(&bytes));
+        fs::remove_file(&blob).unwrap();
+        assert!(replay(&dir, &pin).is_err(), "{name}");
+        let mut wrong = bytes.clone();
+        wrong[0] ^= 1;
+        fs::write(&blob, wrong).unwrap();
+        assert!(replay(&dir, &pin).is_err(), "{name}");
+        fs::remove_file(&blob).unwrap();
+        std::os::unix::fs::symlink(root.join(name), &blob).unwrap();
+        assert!(replay(&dir, &pin).is_err(), "{name}");
+        fs::remove_file(&blob).unwrap();
+        fs::write(&blob, bytes).unwrap();
+    }
+    replay(&dir, &pin).unwrap();
+}
+
+#[test]
+fn unrecorded_environment_and_unknown_input_dependencies_block_capture() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let mut record = fixture(root);
+    record.environment.insert("UNRELATED".into(), "outside allowlist".into());
+    assert!(record.prepare(&root.join("ld.bfd")).is_err());
+    let record = Record { cwd: root.into(), argv: vec!["other.o".into()], environment: Default::default() };
+    fs::write(root.join("other.o"), "not an input format").unwrap();
+    assert!(record.prepare(&root.join("ld.bfd")).is_err());
+}
+
+#[test]
+#[cfg(target_arch = "x86_64")]
+fn inventory_retains_unchecked_switches_and_seals_unused_thin_members() {
+    use std::process::Command;
+
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let mut record = fixture(root);
+    record.argv.extend(["--strip-debug".into(), "thin.a".into()]);
+    fs::write(root.join("member.s"), ".global unused\nunused: .byte 1\n").unwrap();
+    assert!(Command::new("as").args(["-o", "member.o", "member.s"]).current_dir(root).status().unwrap().success());
+    assert!(Command::new("ar").args(["crsT", "thin.a", "member.o"]).current_dir(root).status().unwrap().success());
+    let dir = root.join("snapshot");
+    let pin = record.prepare(&root.join("ld.bfd")).unwrap().seal(&dir).unwrap();
+    let saved = replay(&dir, &pin).unwrap();
+    assert_eq!(saved.invocation.unchecked, ["--strip-debug"]);
+    let member = fs::read(root.join("member.o")).unwrap();
+    assert_eq!(saved.invocation.inputs[2].thin[0].as_ref(), member);
+    fs::remove_file(dir.join(hash(&member))).unwrap();
+    assert!(replay(&dir, &pin).is_err());
+}

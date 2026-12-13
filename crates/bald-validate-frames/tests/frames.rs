@@ -131,3 +131,26 @@ fn unsupported_or_unaccounted_input_relocations_never_pass() {
     unknown[16] = 3;
     verify(object(&unknown));
 }
+
+#[test]
+fn four_alignment_nops_can_be_trimmed_only_at_a_known_instruction_boundary() {
+    let mut padded = [&CIE[..], &FDE, &[0; 4]].concat();
+    padded[24] = 20;
+    let mut compact = records()[..44].to_vec();
+    let verify = |input: &[u8], image: &[u8]| check(&[object(input)], &output(image, None), address, false);
+    assert_eq!(verify(&padded, &compact), Ok(1));
+
+    // The full, non-padding bytes must still agree.
+    compact[43] ^= 1;
+    assert!(matches!(verify(&padded, &compact), Err(Error::Contradiction(_))));
+    compact[43] ^= 1;
+    padded[44] = 0x41;
+    assert!(matches!(verify(&padded, &compact), Err(Error::Contradiction(_))));
+    padded[44] = 0;
+
+    // The first apparent padding byte is actually the operand of
+    // DW_CFA_def_cfa_offset. Trimming all trailing zeros would lose it.
+    padded[41..44].copy_from_slice(&[0, 0x41, 0x0e]);
+    compact[41..44].copy_from_slice(&padded[41..44]);
+    assert!(matches!(verify(&padded, &compact), Err(Error::Contradiction(_))));
+}
