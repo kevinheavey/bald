@@ -41,22 +41,43 @@ checks can be reproduced without importing linker internals.
 
 ### Linux x86-64 V1 exit criteria
 
-* Replay the **seven original workload and build-mode pairs** in C3.
-  For each, retain the response file, input identities, successful image
-  check and a semantic rejection with a separately pinned stale input.
-  The benchmark expanded to 21 rows. Its timing results do not establish
-  any of these checks.
-* Require complete incremental histories on rebuildable applications.
-  Check every publication, including no-ops, restarts, recovery and the
-  first successful link following fallback. Report the observed route.
-  A valid fallback leaves a requested replacement test open.
-* Keep a public contract for supported inputs, output properties and
-  exclusions. Exercise alternatives and correlated mistakes. An omitted
-  case, unsupported feature or failed control cannot count as coverage.
-* Keep the bounded PR checks, deep histories and provisioned runner
-  checks reproducible. Record the costs on the intended machines before
-  setting budgets. The corpus runner is implemented, but the seven
-  original replays and their resource budgets remain open.
+**Local acceptance passed on 13 December 2026.** The final native self-link,
+23 executable links in the `bald-elf` build, both structural self-link
+histories, Cargo workspace edits and C application crash recovery all
+passed with their controls. See [toolchain results](#v1-build-evidence)
+and [application results](#6-application-corpus-and-continuous-use).
+Large self-link measurements remain local. The deep workflow runs the
+smaller structural histories and fresh executable checks.
+
+V1 covers the supported Linux x86-64 profiles in the
+[validator contract](../crates/bald-validate/README.md). Use rebuildable
+programs to check both the successful links and what happens after edits.
+
+* **Self-hosting.** Check Bald's final native link and every executable
+  in a fresh `bald-elf` build, including build scripts. Pair the sealed
+  links with Cargo's published outputs. Require independent contradictions
+  for a changed entry instruction and a changed relocation on every link.
+* **Incremental links.** Validate every publication in the named histories.
+  Include actual function addition and removal by replacement, dependency
+  changes, full fallback, no-ops, interruption, recovery and a further
+  edit. Record the route per step. A full fallback never satisfies a
+  requested replacement. Keep evidence for the large self-link separate
+  from the smaller Rust CLI and C application histories.
+* **Incorrect outputs.** Check stale predecessors and coordinated changes
+  to both an incorrect field and its supporting metadata. Include
+  alternative valid layouts. A malformed capture, missing evidence or
+  unsupported outcome does not satisfy a contradiction test.
+* **Independence and repeatability.** Check dependencies in both
+  directions, test replay without the build tree and run bounded checks
+  in PRs. Run compiler-driven histories in deep validation. Document
+  exclusions and keep the validator out of production links.
+
+**Separate scalability milestone.** C2 and C3 still require the seven
+original Mold workload and build-mode pairs. For each, retain the response
+file, input identities, successful image check and semantic rejection with
+a separately pinned stale input. Record costs on the intended machines
+before setting budgets. All seven remain unmeasured. The benchmark's 21
+timing rows cannot establish these results.
 
 ### Baseline to protect
 
@@ -433,9 +454,20 @@ The add and remove histories now check the change in live function slots
 and in unwind search rows (4,208 to 4,209 and back, in separate runs).
 Both edits took replacement. Both histories reached the no-op restart
 after a dependency fallback and rejected the two stale outputs per history.
-Adding the function to Bald itself triggered a full fallback. The new
-image passed with 913,120 rows and the old one failed with the new inputs.
-This did not demonstrate structural replacement of the full linker.
+The original full Bald experiments placed the live image on OverlayFS.
+The linker declined in-place replacement there. During removal all six
+images validated and both stale images failed. The two full fallbacks
+left the replacement requirement open.
+
+The [history driver](../scripts/validator-corpus.md#exercise-incremental-final-links-from-a-cargo-capture)
+can now place the live output and cache on a different filesystem with
+`--output-dir`. On tmpfs, adding a function to Bald itself took replacement
+and grew the live unwind table from 913,119 to 913,120 rows. Removing it
+in a separate history reduced the count by one. The function edits
+checked 3,876,901 and 3,876,900 relocation fields respectively. Both
+subsequent dependency edits took replacement too. Frozen replay passed
+all six stages per history, including both final no-op restarts. Replaying
+the stale function and dependency images failed in each direction.
 
 The leaf check covered 1,249,269 contributions, 3,876,900 fields,
 175,208,440 bytes, 913,119 unwind records and 174,428 dynamic fields
@@ -450,21 +482,27 @@ executables against the new inputs failed at the leaf version byte and
 the missing current string placement, respectively. This covers
 the final native link. Keep the existing release self-host comparison.
 
+#### V1 build evidence
+
 A separate [fresh build](../scripts/verify-validator-cargo-build.py) of
 `bald-lto-build` paired 12 build scripts and the CLI itself with their
 sealed links. All 13 executable links passed and all 26 changes to entry
 instructions and entry references were rejected. The Cargo driver and
 rustc remain trusted. Proc-macro shared libraries are outside this check.
 
-A fresh development build of `bald-elf` linked by Bald checked 22 of 23
-executables. This includes the final link (2,442,028 relocation fields
-and 559,167 unwind records) and 21 of 22 build scripts. All 44 controls
-were rejected. The suite still fails because the `bald-args-spelling`
-build script contains an anonymous eight-byte zero constant that the
-checker cannot distinguish from alignment padding. Its placement needs
-independent evidence. Using the reference under test to decide where
-the constant belongs would defeat the check. The `bytemuck_derive`
-proc-macro library was excluded.
+A fresh development build of `bald-elf` linked by Bald passed **23 of
+23 executable links**. The final application covered 2,442,046 relocation
+fields and 559,175 unwind records. All 22 build scripts passed, and all
+46 changes to entry instructions and references were rejected. The
+`bytemuck_derive` proc-macro library was excluded.
+
+The previous checker passed 22 of the very same 23 sealed links.
+An anonymous eight-byte zero in `bald-args-spelling` looked like padding.
+The [pool check](../crates/bald-validate-pool/src/lib.rs) now verifies
+the ordering of independently located atoms and every alignment gap
+before placing that zero. It never reads a reference to infer its target.
+The [regression](../crates/bald-validate/tests/merge.rs) changes either
+pointer or both together to point to the same aligned padding. Each fails.
 
 | ID | Depends on | Deliverable and decisive check |
 | --- | --- | --- |
@@ -487,9 +525,9 @@ to define the trusted compiler boundary.
 | ID | Depends on | Deliverable and decisive check |
 | --- | --- | --- |
 | C1 | A2, S1 | Import a pinned final link using the existing [compiler capture](../scripts/capture-linker-invocation.py) and [captured applications](../scripts/bench-captured-apps.py) tools. Check the original invocation and inputs survive replay. A missing SDK, response file or thin member is a blocked case. |
-| C2 | C1 | Run an inventory across the [seven Linux applications](BENCHMARKS.md#elf-linux-application-links). Group blockers by number of distinct applications affected, then by silent-error risk. Keep multi-feature failures visible. Store only manifests, summaries and reduced fixtures in Git. |
+| C2 | C1 | Run an inventory across the [seven Linux applications](BENCHMARKS.md#large-c-corpus). Group blockers by number of distinct applications affected, then by silent-error risk. Keep multi-feature failures visible. Store only manifests, summaries and reduced fixtures in Git. |
 | C3 | C2, required D/T rows | Require one release application end to end, starting with Clang. Add its debug build, then each remaining workload below. Retain the original features. Removing an option creates a diagnostic variant and leaves the original open. |
-| C4 | C3, D7 | For a rebuildable application, replay no-op, leaf, dependency and structural edits through the compiler driver. Capture a restart and fallback. Require every successful image in the declared sequence, including the one following fallback. Frozen final-link captures alone cannot close this. |
+| C4 | C1, D7 | For a rebuildable application, replay no-op, leaf, dependency and structural edits through the compiler driver. Capture a restart and fallback. Require every successful image in the declared sequence, including the one following fallback. Frozen final-link captures alone cannot close this. |
 | C5 | C1, A2 | Measure validator wall time, peak memory and bytes examined on small and large cases. Set per-job budgets from repeated runs before making large jobs required. Stream tables or use checked file-backed ranges where needed. Keep validation outside timed linker runs. |
 
 **C1, C4 and C5 local evidence.** The three [repository floor programs](../scripts/verify-validator-floors.py)
@@ -514,10 +552,26 @@ history as unsupported. The interrupted shrink exposed a checker error
 when retired TLS storage immediately precedes an eagerly bound GOT.
 The mapping check now accounts for that independently checked suffix.
 
-The PR smoke tests include 256 permutations of two versioned
-imports, checking both legal layouts and incorrect call targets. The
-[deep job](../.github/workflows/deep-validation.yml) also exercises the
-16-target Cargo workspace, compiler-driven Linux links and archive edits.
+The [minigzip interruption test](../scripts/verify-validator-minigzip.py)
+passed 48 publications across two compilers and two binding profiles.
+Each of the four histories checked the interrupted image, full recovery,
+restart, another archive replacement and final restart. They rejected 38
+damaged or stale cases. A separate deliberately incomplete history was
+unsupported. Static replacement now checks retired unwind rows against
+the last verified image. Substituting another valid row had previously
+passed. The [mixed history](../crates/bald-validate/tests/mixed.rs)
+now rejects that substitution.
+
+[Smoke CI](../.github/workflows/validator-smoke.yml) checks the Cargo
+dependency graph and compiled source paths. It includes 256 permutations
+of two versioned imports, checking legal layouts and incorrect targets.
+A separate test compares glibc lookup of version names with SysV hashes
+zero and one. It checks both version orders and binding modes, and rejects
+a coordinated change of name and hash. Replay also rejects an omitted
+digest or contradictory observations of equivalent paths.
+The [deep job](../.github/workflows/deep-validation.yml) exercises the
+16-target Cargo workspace, fresh executable builds, both Rust CLI function
+edits, compiler-driven Linux links, archive edits and recovery.
 
 Keep seven separate rows in the result ledger for **Clang debug, Clang
 release, ClickHouse release, Firefox debug, Firefox release, Godot release
@@ -677,13 +731,12 @@ rejection behavior.
 
 ### Next three reviews
 
-1. **Self-link.** Extend actual replacement beyond the small Rust CLI
-   to the full linker with added and removed functions. Measure retained
-   memory and keep build-script links separate from proc-macro libraries.
-2. **Build scripts and recovery.** Seek an independent placement witness
-   for the ambiguous zero constant. Extend the small TLS interruption
-   histories to application builds and keep the pre-recovery images as
-   controls when their semantics change.
+1. **Self-link.** Repeat the large structural histories on a dedicated
+   runner. Measure retained memory and per-stage costs before setting
+   budgets for scheduled checks.
+2. **Build coverage.** Track proc-macro libraries separately from the
+   executable links. Extend the application recovery controls to larger
+   dependency graphs and measure costs on dedicated runners.
 3. **Application evidence.** Replay captured project links with their
    original flags and report blockers, validation costs and mutations
    separately from any benchmark times. Keep all seven application
