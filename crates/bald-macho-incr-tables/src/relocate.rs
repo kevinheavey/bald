@@ -85,6 +85,7 @@ pub fn relocate(
             // The recorded image has no thunk islands: a full link with them
             // records no incremental state.
             thunks: &bald_macho_thunks::BranchThunks::default(),
+            unwind: None,
         },
     )
     .map_err(|error| error.to_string())?;

@@ -31,11 +31,12 @@ pub struct RelocateInput<'a> {
     /// absolute value); only loads through these may be relaxed.
     pub rebased_got: &'a [u64],
     pub thunks: &'a bald_macho_thunks::BranchThunks,
+    /// Full links write compact unwind records after applying the relocations.
+    pub unwind: Option<UnwindInput<'a>>,
 }
 
 pub fn relocate(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
     let RelocateInput {
-        output,
         sections,
         placements,
         objects,
@@ -49,7 +50,9 @@ pub fn relocate(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
         weak_defs,
         rebased_got,
         thunks,
+        ..
     } = input;
+    let output = &mut *input.output;
 
     // Each job copies and patches only its own input section's output range,
     // so the jobs can share the image while retaining disjoint writes.
@@ -105,7 +108,7 @@ pub fn relocate(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
         for symbol in imports.tlv_symbol.keys() {
             context.validate_tlv(symbol.object(), symbol.symbol())?;
         }
-        check_tlv_got(sections, objects, object_names, globals, imports)?;
+        check_tlv_got(&context)?;
         tls::check(par, &context, &jobs, arch)?;
         par.into_iter(jobs).try_for_each(|(object_index, section_index, placement)| -> Result<()> {
             // SAFETY: every job owns its placement's non-overlapping range.
@@ -138,20 +141,16 @@ pub fn relocate(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
             (rebased_got.iter().copied()).filter(|address| !weak_slots.contains(address)).collect();
         apply_optimization_hints_arm64(par, output, sections, placements, objects, &rebased_slots, parallel);
     }
-    rewrite_tls_descriptor_offsets(output, sections)
+    rewrite_tls_descriptor_offsets(output, sections)?;
+    write_unwind(par, input)
 }
 
 /// A local GOT slot cannot stand for a thread-local variable: lld refuses
 /// a GOT load of one ("GOT_LOAD relocation requires that symbol _tv not be
 /// thread-local"), and the slot would hold the descriptor's address. Only an
 /// image with descriptors looks at its local slots.
-fn check_tlv_got(
-    sections: &[OutSec],
-    objects: &[MachoObject<'_>],
-    object_names: &ObjectNames,
-    globals: &FxHashMap<NameId, Def>,
-    imports: &Imports,
-) -> Result<()> {
+fn check_tlv_got(context: &RelocContext<'_>) -> Result<()> {
+    let RelocContext { out_secs: sections, objects, object_names, globals, imports, .. } = *context;
     if !sections.iter().any(|section| section.flags & SECTION_TYPE == S_THREAD_LOCAL_VARIABLES) {
         return Ok(());
     }
@@ -249,15 +248,8 @@ fn rewrite_tls_descriptor_offsets(output: &mut [u8], sections: &[OutSec]) -> Res
 }
 
 pub struct UnwindInput<'a> {
-    pub arch: Arch,
-    pub output: &'a mut [u8],
-    pub sections: &'a [OutSec],
-    pub placements: &'a MachoPlacements,
-    pub objects: &'a [MachoObject<'a>],
-    pub imports: &'a Imports,
-    pub object_names: &'a ObjectNames,
+    pub section: OutputSectionId,
     pub personality_indices: &'a FxHashMap<SymbolKey, PersonalityId>,
-    pub unwind_section: Option<OutputSectionId>,
     pub base: u64,
 }
 
@@ -290,25 +282,14 @@ fn fde_offsets(par: &bald_par::Par, bytes: &[u8], section: &OutSec) -> Vec<Fde> 
     all
 }
 
-pub fn write_unwind(par: &bald_par::Par, input: UnwindInput<'_>) -> Result<()> {
-    let UnwindInput {
-        arch,
-        output,
-        sections,
-        placements,
-        objects,
-        imports,
-        object_names,
-        personality_indices,
-        unwind_section,
-        base,
-    } = input;
-    let Some(unwind_section) = unwind_section else {
+fn write_unwind(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
+    let Some(UnwindInput { section, personality_indices, base }) = input.unwind else {
         return Ok(());
     };
     // pc_begin is meaningful only after relocation, so read FDEs from the
     // output __eh_frame section rather than the original objects.
-    let fde_offsets: Vec<Fde> = sections
+    let fde_offsets: Vec<Fde> = input
+        .sections
         .iter()
         .find(|section| section.is_section(bald_macho_types::SectionKind::EhFrame) && !section.zerofill)
         .map(|section| -> Result<_> {
@@ -317,22 +298,22 @@ pub fn write_unwind(par: &bald_par::Par, input: UnwindInput<'_>) -> Result<()> {
             let size = usize::try_from(section.extent.allocated())
                 .map_err(|e| int_context(e, "Mach-O __eh_frame size exceeds usize"))?;
             let end = offset.checked_add(size).context("Mach-O __eh_frame range overflows usize")?;
-            let bytes = output.get(offset..end).context("Mach-O __eh_frame range exceeds the image")?;
+            let bytes = input.output.get(offset..end).context("Mach-O __eh_frame range exceeds the image")?;
             Ok(fde_offsets(par, bytes, section))
         })
         .transpose()?
         .unwrap_or_default();
     bald_macho_unwind_write::write_unwind_info(
         par,
-        output,
+        input.output,
         &bald_macho_unwind_write::UnwindInfoInputs {
-            arch,
-            unwind_sec: unwind_section,
-            out_secs: sections,
-            placements,
-            objects,
-            imports,
-            object_names,
+            arch: input.arch,
+            unwind_sec: section,
+            out_secs: input.sections,
+            placements: input.placements,
+            objects: input.objects,
+            imports: input.imports,
+            object_names: input.object_names,
             personality_indices,
             fde_offsets: &fde_offsets,
             base,

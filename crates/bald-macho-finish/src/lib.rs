@@ -1,20 +1,21 @@
 use anyhow::Result;
-use bald_macho_core::Imports;
 use bald_macho_dylib::MachoDylib;
 use bald_macho_exports::{ExportInputs, Exports, collect as collect_exports};
 use bald_macho_finish_dyld::{DyldContext, DyldFixups, DyldImage, DyldInput, DyldMode, plan as plan_dyld};
-use bald_macho_finish_emit::{EmitConfig, EmitContext, EmitImage, EmitInput, EmitOutput, EmitSymbols, emit};
-use bald_macho_finish_relocate::{RelocateInput, UnwindInput, relocate, write_unwind};
-use bald_macho_ids::{DylibOrdinal, OutputSectionId, PersonalityId, TlvpSlotId};
-use bald_macho_link_synthetics::common::Symbol as CommonSymbol;
+use bald_macho_finish_emit::{EmitConfig, EmitContext, EmitInput, EmitOutput, EmitSymbols, IndirectTables, emit};
+use bald_macho_finish_relocate::{RelocateInput, UnwindInput, relocate};
+use bald_macho_ids::{DylibOrdinal, PersonalityId};
+use bald_macho_layout::ImageLayout;
+use bald_macho_link_image::{addresses::section_addr, image::BuiltImage};
 use bald_macho_names::{NameId, NameTable, SymbolKey};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 pub struct FinishInput<'a> {
     pub context: FinishContext<'a>,
     pub config: EmitConfig,
-    pub fixups: FinishFixups,
-    pub image: EmitImage,
+    pub layout: ImageLayout,
+    pub image: BuiltImage,
+    pub thunks: bald_macho_thunks::BranchThunks,
 }
 
 pub struct FinishContext<'a> {
@@ -34,11 +35,8 @@ pub struct FinishDynamic<'a> {
     pub import_ordinal: &'a FxHashMap<NameId, DylibOrdinal>,
     pub imported_weak_defs: &'a FxHashSet<NameId>,
     pub weak_imports: &'a FxHashSet<NameId>,
-    pub local_got_names: &'a [NameId],
-    pub tlvp_names: &'a [NameId],
+    pub indirect: IndirectTables<'a>,
     pub pers_idx: &'a FxHashMap<SymbolKey, PersonalityId>,
-    pub stub_names: &'a [NameId],
-    pub got_names: &'a [NameId],
     /// Exported weak definitions dyld may coalesce; see
     /// `bald_macho_exports::weak_definitions`.
     pub weak_defs: &'a FxHashSet<NameId>,
@@ -49,23 +47,6 @@ pub struct FinishDynamic<'a> {
     pub reexports: &'a [(NameId, NameId)],
     /// Positive load-command ordinals preserved when imports use flat lookup.
     pub reexport_ordinals: Option<&'a FxHashMap<NameId, DylibOrdinal>>,
-}
-
-pub struct FinishFixups {
-    pub arm64e: bool,
-    pub data_fileoff: u64,
-    pub imports: Imports,
-    pub common_syms: Vec<CommonSymbol>,
-    pub local_got_rebases: Vec<u64>,
-    pub tlvp_rebases: Vec<(u64, u64)>,
-    pub tlvp_imports: Vec<(TlvpSlotId, NameId)>,
-    pub tlvp_sec: Option<OutputSectionId>,
-    pub unwind_sec: Option<OutputSectionId>,
-    pub stubs_sec: Option<OutputSectionId>,
-    pub got_sec: Option<OutputSectionId>,
-    pub got_addr: u64,
-    pub tlvp_addr: u64,
-    pub thunks: bald_macho_thunks::BranchThunks,
 }
 
 /// Resolve weakness before flat lookup replaces the chosen provider's ordinal.
@@ -97,7 +78,7 @@ pub fn imported_weak_definitions(
 }
 
 pub fn finish(par: &bald_par::Par, input: FinishInput<'_>) -> Result<EmitOutput> {
-    let FinishInput { context, config, fixups, mut image } = input;
+    let FinishInput { context, config, layout, mut image, thunks } = input;
     let FinishContext { link, dynamic, replan, early_output, phase, folds, optimize_hints, demangle } = context;
     let base = link.options.commands.header.base(config.mode);
 
@@ -109,6 +90,7 @@ pub fn finish(par: &bald_par::Par, input: FinishInput<'_>) -> Result<EmitOutput>
         .chain(dynamic.native_weak_overrides.iter().copied())
         .collect();
     let imported_weak_defs = dynamic.imported_weak_defs;
+    let synthetic = dynamic.indirect.synthetic;
     // Addresses are final, so the exports are known now. Their trie is
     // mostly serial work, so it is encoded on its own thread while the
     // image is relocated and the other dyld blobs are built.
@@ -117,11 +99,11 @@ pub fn finish(par: &bald_par::Par, input: FinishInput<'_>) -> Result<EmitOutput>
         &ExportInputs {
             objects: link.objects,
             placements: link.placements,
-            sections: &image.sections,
+            sections: &image.out_secs,
             globals: link.globals,
             hidden_weak: link.hidden_weak,
             object_names: link.object_names,
-            common_symbols: &fixups.common_syms,
+            common_symbols: &image.common_symbols,
             names: link.names,
             aliases: link.options.symbols.aliases,
             exported: link.options.symbols.exported,
@@ -169,39 +151,29 @@ pub fn finish(par: &bald_par::Par, input: FinishInput<'_>) -> Result<EmitOutput>
             // the image is relocated and its unwind info written; only the
             // chained fixups wait for the relocated image.
             let (written, plan) = par.join(
-                |par| -> Result<()> {
+                |par| {
                     relocate(
                         par,
                         RelocateInput {
                             output: &mut image.output,
-                            sections: &image.sections,
+                            sections: &image.out_secs,
                             placements: link.placements,
                             objects: link.objects,
                             folds,
                             object_names: link.object_names,
                             globals: link.globals,
-                            imports: &fixups.imports,
+                            imports: &image.imports,
                             arch: config.arch,
                             optimize_hints,
                             demangle,
                             weak_defs: dynamic.weak_defs,
-                            rebased_got: &fixups.local_got_rebases,
-                            thunks: &fixups.thunks,
-                        },
-                    )?;
-                    write_unwind(
-                        par,
-                        UnwindInput {
-                            arch: config.arch,
-                            output: &mut image.output,
-                            sections: &image.sections,
-                            placements: link.placements,
-                            objects: link.objects,
-                            imports: &fixups.imports,
-                            object_names: link.object_names,
-                            personality_indices: dynamic.pers_idx,
-                            unwind_section: fixups.unwind_sec,
-                            base,
+                            rebased_got: &image.local_got_rebases,
+                            thunks: &thunks,
+                            unwind: synthetic.unwind.map(|section| UnwindInput {
+                                section,
+                                personality_indices: dynamic.pers_idx,
+                                base,
+                            }),
                         },
                     )
                 },
@@ -222,37 +194,19 @@ pub fn finish(par: &bald_par::Par, input: FinishInput<'_>) -> Result<EmitOutput>
                                 strong_overrides: &strong_overrides,
                                 interposable: dynamic.interposable,
                             },
-                            image: DyldImage {
-                                sections: &image.sections,
-                                data_segments: &image.data_segments,
-                                base,
-                                page: config.page,
-                                text_vmsize: image.text_vmsize,
-                                data_fileoff: fixups.data_fileoff,
-                                data_vmaddr: image.data_vmaddr,
-                                data_vmsize: image.data_vmsize,
-                            },
+                            image: DyldImage { sections: &image.out_secs, layout: &layout, base, page: config.page },
                             fixups: DyldFixups {
-                                imports: &fixups.imports,
-                                local_got_rebases: &fixups.local_got_rebases,
-                                tlvp_rebases: &fixups.tlvp_rebases,
-                                tlvp_imports: &fixups.tlvp_imports,
-                                got_names: dynamic.got_names,
-                                got_addr: fixups.got_addr,
-                                tlvp_addr: fixups.tlvp_addr,
+                                imports: &image.imports,
+                                local_got_rebases: &image.local_got_rebases,
+                                tlvp_rebases: &image.tlvp_rebases,
+                                tlvp_imports: &image.tlvp_imports,
+                                got_names: dynamic.indirect.got_names,
+                                got_addr: section_addr(&image.out_secs, synthetic.got),
+                                tlvp_addr: section_addr(&image.out_secs, synthetic.tlvp),
                             },
                             mode: DyldMode {
                                 output: config.mode,
-                                encoding: if config.chained {
-                                    bald_macho_finish_dyld::Encoding::Chained {
-                                        arm64e: fixups.arm64e,
-                                        legacy_chained: !bald_macho_core::offset_chained_pointers(
-                                            link.options.commands.platform_version,
-                                        ),
-                                    }
-                                } else {
-                                    bald_macho_finish_dyld::Encoding::Classic
-                                },
+                                platform_version: link.options.commands.platform_version,
                                 no_pie: link.options.commands.header.no_pie,
                             },
                         },
@@ -271,10 +225,10 @@ pub fn finish(par: &bald_par::Par, input: FinishInput<'_>) -> Result<EmitOutput>
     // An import nothing binds, which the command line asked for (`-u`, a
     // re-export), is still an undefined symbol, as in ld64 and ld64.lld.
     // Each bound import is listed once, so most links have none unbound.
-    if dyld.import_symbols.len() < fixups.imports.names.len() {
+    if dyld.import_symbols.len() < image.imports.names.len() {
         let bound: FxHashSet<NameId> = dyld.import_symbols.iter().copied().collect();
         let mut unbound: Vec<NameId> =
-            (fixups.imports.names.iter().copied()).filter(|name| !bound.contains(name)).collect();
+            (image.imports.names.iter().copied()).filter(|name| !bound.contains(name)).collect();
         let names = link.names;
         unbound.sort_unstable_by(|&left, &right| names[left].cmp(&names[right]));
         dyld.import_symbols.extend(unbound);
@@ -289,19 +243,11 @@ pub fn finish(par: &bald_par::Par, input: FinishInput<'_>) -> Result<EmitOutput>
                 export,
                 weak_defines: weak_exports || !strong_overrides.is_empty(),
                 weak_exports,
-                common: &fixups.common_syms,
-                local_got_names: dynamic.local_got_names,
-                tlvp_names: dynamic.tlvp_names,
-                tlvp_imports: &fixups.tlvp_imports,
-                stub_names: dynamic.stub_names,
-                got_names: dynamic.got_names,
+                indirect: dynamic.indirect,
                 weak_imports: dynamic.weak_imports,
                 weak_def_imports: imported_weak_defs,
-                objc_stubs: &fixups.imports.objc_stub,
-                tlvp_section: fixups.tlvp_sec,
-                stubs_section: fixups.stubs_sec,
-                got_section: fixups.got_sec,
             },
+            layout,
             image,
             config,
         },

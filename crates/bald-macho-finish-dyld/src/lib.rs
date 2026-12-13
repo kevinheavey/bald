@@ -1,10 +1,11 @@
 use std::collections::hash_map::Entry;
 
 use anyhow::{Context, Result};
-use bald_macho_core::{Def, Imports, MachoPlacements, OutSec, OutputMode, SegOut};
+use bald_macho_core::{Def, Imports, MachoPlacements, OutSec, OutputMode};
 use bald_macho_dyld::{self as macho_dyld, Bind, Rebase, WeakBind};
 use bald_macho_ids::{AtomId, DylibOrdinal, OutputSegmentId, TlvpSlotId};
 use bald_macho_input::MachoObject;
+use bald_macho_layout::ImageLayout;
 use bald_macho_link_util::{
     DataPointers, DirectBindInputs, NamedBind, RebaseInputs, collect_direct_binds, collect_rebases,
 };
@@ -32,13 +33,9 @@ pub struct DyldContext<'a> {
 
 pub struct DyldImage<'a> {
     pub sections: &'a [OutSec],
-    pub data_segments: &'a [SegOut],
+    pub layout: &'a ImageLayout,
     pub base: u64,
     pub page: u64,
-    pub text_vmsize: u64,
-    pub data_fileoff: u64,
-    pub data_vmaddr: u64,
-    pub data_vmsize: u64,
 }
 
 pub struct DyldFixups<'a> {
@@ -51,13 +48,9 @@ pub struct DyldFixups<'a> {
     pub tlvp_addr: u64,
 }
 
-pub enum Encoding {
-    Classic,
-    Chained { arm64e: bool, legacy_chained: bool },
-}
 pub struct DyldMode {
     pub output: OutputMode,
-    pub encoding: Encoding,
+    pub platform_version: (u32, u32, u32),
     /// `-no_pie`: the image loads where it was linked, so nothing is
     /// rebased; binds still apply.
     pub no_pie: bool,
@@ -119,11 +112,12 @@ pub fn plan<'a>(par: &bald_par::Par, input: DyldInput<'a>) -> Result<DyldPlan<'a
                 strong_overrides,
                 interposable,
             },
-        image: DyldImage { sections, data_segments, base, page, text_vmsize, data_fileoff, data_vmaddr, data_vmsize },
+        image: DyldImage { sections, layout, base, page },
         fixups: DyldFixups { imports, local_got_rebases, tlvp_rebases, tlvp_imports, got_names, got_addr, tlvp_addr },
-        mode: DyldMode { output: output_mode, encoding, no_pie },
+        mode: DyldMode { output: output_mode, platform_version, no_pie },
     } = input;
-    let chained = matches!(encoding, Encoding::Chained { .. });
+    let chained = layout.chained;
+    let data_segments = &layout.data_segs;
     let dylib = output_mode.is_dylib_like();
 
     let text_segment = OutputSegmentId::from_usize_unchecked(if dylib || base == 0 { 0 } else { 1 });
@@ -172,7 +166,7 @@ pub fn plan<'a>(par: &bald_par::Par, input: DyldInput<'a>) -> Result<DyldPlan<'a
                 text_segment_index: text_segment,
                 data_segments,
                 image_base: base,
-                text_vmsize,
+                text_vmsize: layout.text_vmsize,
                 weak_defs,
                 no_pie,
             },
@@ -309,24 +303,15 @@ pub fn plan<'a>(par: &bald_par::Par, input: DyldInput<'a>) -> Result<DyldPlan<'a
         }
     }
 
-    let chained = match encoding {
-        Encoding::Classic => None,
-        Encoding::Chained { arm64e, legacy_chained } => Some(ChainedInput {
-            binds: all_binds,
-            rebases: all_rebases,
-            data_segments,
-            text_segment,
-            base,
-            data_fileoff,
-            data_vmaddr,
-            data_vmsize,
-            text_vmsize,
-            page,
-            dylib,
-            arm64e,
-            legacy_chained,
-        }),
-    };
+    let chained = chained.then(|| ChainedInput {
+        binds: all_binds,
+        rebases: all_rebases,
+        layout,
+        text_segment,
+        base,
+        page,
+        legacy_chained: !bald_macho_core::offset_chained_pointers(platform_version),
+    });
 
     Ok(DyldPlan {
         blobs: DyldBlobs {
@@ -393,45 +378,29 @@ fn push_import(name: NameId, imports: &mut Vec<NameId>, seen: &mut FxHashSet<Nam
 struct ChainedInput<'a> {
     binds: Vec<Bind>,
     rebases: Vec<Rebase>,
-    data_segments: &'a [SegOut],
+    layout: &'a ImageLayout,
     text_segment: OutputSegmentId,
     base: u64,
-    data_fileoff: u64,
-    data_vmaddr: u64,
-    data_vmsize: u64,
-    text_vmsize: u64,
     page: u64,
-    dylib: bool,
-    arm64e: bool,
     legacy_chained: bool,
 }
 
 fn build_chained(output: &mut [u8], input: ChainedInput<'_>) -> Result<Vec<u8>> {
-    let ChainedInput {
-        binds,
-        rebases,
-        data_segments,
-        text_segment,
-        base,
-        data_fileoff,
-        data_vmaddr,
-        data_vmsize,
-        text_vmsize,
-        page,
-        dylib,
-        arm64e,
-        legacy_chained,
-    } = input;
+    let ChainedInput { binds, rebases, layout, text_segment, base, page, legacy_chained } = input;
+    let data_segments = &layout.data_segs;
     use bald_macho_chain_encoding::{FileOffset, Fixup, FixupKind, Import, ImportId, RuntimeOffset, SegmentSpan};
     let mut imports = Vec::new();
-    let mut import_indices: FxHashMap<Vec<u8>, ImportId> = FxHashMap::default();
+    let mut import_indices: FxHashMap<&[u8], ImportId> = FxHashMap::default();
     let mut fixups = Vec::new();
     let segment_address = |segment: OutputSegmentId| -> (u64, u64) {
         let index = segment.index().saturating_sub(text_segment.index() + 1);
-        data_segments.get(index).map(|segment| (segment.vmaddr, segment.fileoff)).unwrap_or((data_vmaddr, data_fileoff))
+        data_segments
+            .get(index)
+            .map(|segment| (segment.vmaddr, segment.fileoff))
+            .unwrap_or((layout.data_vmaddr, layout.data_fileoff))
     };
     for bind in &binds {
-        let import = match import_indices.entry(bind.name.clone()) {
+        let import = match import_indices.entry(bind.name.as_slice()) {
             Entry::Occupied(entry) => *entry.get(),
             Entry::Vacant(entry) => {
                 let import = ImportId::new(u32::try_from(imports.len())?);
@@ -464,20 +433,20 @@ fn build_chained(output: &mut [u8], input: ChainedInput<'_>) -> Result<Vec<u8>> 
     }
 
     let mut spans = Vec::new();
-    if !dylib && base != 0 {
+    if text_segment.index() != 0 {
         spans.push(SegmentSpan { offset: RuntimeOffset(0), size: 0, file_offset: FileOffset(0) });
     }
-    spans.push(SegmentSpan { offset: RuntimeOffset(0), size: text_vmsize, file_offset: FileOffset(0) });
+    spans.push(SegmentSpan { offset: RuntimeOffset(0), size: layout.text_vmsize, file_offset: FileOffset(0) });
     spans.extend(data_segments.iter().map(|segment| SegmentSpan {
         offset: RuntimeOffset(segment.vmaddr - base),
         size: segment.vmsize,
         file_offset: FileOffset(segment.fileoff),
     }));
     spans.push(SegmentSpan {
-        offset: RuntimeOffset(data_vmaddr - base + data_vmsize),
+        offset: RuntimeOffset(layout.data_vmaddr - base + layout.data_vmsize),
         size: 0,
         file_offset: FileOffset(
-            (data_segments.last()).map_or(data_fileoff, |segment| segment.fileoff + segment.filesize),
+            (data_segments.last()).map_or(layout.data_fileoff, |segment| segment.fileoff + segment.filesize),
         ),
     });
     bald_macho_chained::build_for_target(
@@ -486,7 +455,7 @@ fn build_chained(output: &mut [u8], input: ChainedInput<'_>) -> Result<Vec<u8>> 
         &mut fixups,
         &imports,
         page,
-        arm64e,
+        layout.arm64e,
         legacy_chained.then_some(base),
     )
     .map_err(anyhow::Error::msg)

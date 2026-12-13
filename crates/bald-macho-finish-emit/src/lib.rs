@@ -3,12 +3,14 @@ use bald_arithmetic::align_up_pow2 as align_up;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_error::implementation::integer_context as int_context;
 use bald_macho_commands::{CommandHeader, CommandInputs, CommandLinkedit, CommandSegments, write_header_and_commands};
-use bald_macho_core::{Arch, Def, MachoPlacements, OutSec, OutputMode, SegOut};
+use bald_macho_core::{Arch, Def, MachoPlacements, OutSec, OutputMode};
 use bald_macho_dylib::MachoDylib;
 use bald_macho_finish_dyld::DyldBlobs;
 use bald_macho_ids::{OutputSectionId, OutputSymbolId, TlvpSlotId};
 use bald_macho_input::MachoObject;
-use bald_macho_link_synthetics::common::Symbol as CommonSymbol;
+use bald_macho_layout::ImageLayout;
+use bald_macho_link_image::image::BuiltImage;
+use bald_macho_link_synthetics::SyntheticSections;
 use bald_macho_linkedit::{LinkeditLayout, LinkeditPayload};
 use bald_macho_map::{MapInputs, render_map};
 use bald_macho_names::{NameId, NameTable, ObjectNames};
@@ -66,47 +68,30 @@ pub struct EmitSymbols<'a> {
     pub weak_defines: bool,
     /// Weak exports also require MH_BINDS_TO_WEAK; strong overrides do not.
     pub weak_exports: bool,
-    pub common: &'a [CommonSymbol],
-    pub local_got_names: &'a [NameId],
-    pub tlvp_names: &'a [NameId],
-    pub tlvp_imports: &'a [(TlvpSlotId, NameId)],
-    pub stub_names: &'a [NameId],
-    pub got_names: &'a [NameId],
+    pub indirect: IndirectTables<'a>,
     /// Imports bound weakly; their undefined symbols carry N_WEAK_REF.
     pub weak_def_imports: &'a FxHashSet<NameId>,
-    pub objc_stubs: &'a FxHashMap<NameId, u64>,
     pub weak_imports: &'a FxHashSet<NameId>,
-    pub tlvp_section: Option<OutputSectionId>,
-    pub stubs_section: Option<OutputSectionId>,
-    pub got_section: Option<OutputSectionId>,
 }
-pub struct EmitImage {
-    pub output: Vec<u8>,
-    pub sections: Vec<OutSec>,
-    pub text_sections: Vec<OutputSectionId>,
-    pub section_order: Vec<OutputSectionId>,
-    pub data_segments: Vec<SegOut>,
-    pub entry_addr: u64,
-    pub init_routine: Option<u64>,
-    pub text_filesize: u64,
-    pub text_vmsize: u64,
-    pub data_vmaddr: u64,
-    pub data_vmsize: u64,
-    pub linkedit_fileoff: u64,
+/// The indirect symbol table follows the slots selected by discovery.
+pub struct IndirectTables<'a> {
+    pub synthetic: &'a SyntheticSections,
+    pub stub_names: &'a [NameId],
+    pub got_names: &'a [NameId],
+    pub local_got_names: &'a [NameId],
+    pub tlvp_names: &'a [NameId],
 }
 pub struct EmitConfig {
     pub arch: Arch,
     pub mode: OutputMode,
     pub page: u64,
-    pub chained: bool,
-    pub install_name: String,
-    pub sizeofcmds: u32,
     pub dylib_uses: Vec<bald_macho_core::DylibUse>,
 }
 pub struct EmitInput<'a> {
     pub context: EmitContext<'a>,
     pub symbols: EmitSymbols<'a>,
-    pub image: EmitImage,
+    pub image: BuiltImage,
+    pub layout: ImageLayout,
     pub config: EmitConfig,
 }
 /// An image whose UUID and ad-hoc code signature are still zero. Both
@@ -248,9 +233,9 @@ pub fn emit(
     let weak_exports = input.symbols.weak_exports;
     let mut image = std::mem::take(&mut input.image.output);
     let page = 1usize << bald_macho_types::CS_PAGE_SIZE_LOG2;
-    let split = (32 + input.config.sizeofcmds as usize).next_multiple_of(page).min(image.len());
+    let split = (32 + input.layout.sizeofcmds as usize).next_multiple_of(page).min(image.len());
     // The header is content too; padding that is not zero is written.
-    let contents = (input.image.sections.iter())
+    let contents = (input.image.out_secs.iter())
         .filter(|section| !section.zerofill)
         .map(|section| (u64::from(section.offset), section.extent.allocated()))
         .chain([(0, split as u64)])
@@ -325,42 +310,35 @@ fn emit_parts(
 ) -> Result<Parts> {
     let EmitInput {
         context: EmitContext { output, options, objects, dylibs, placements, names, object_names, globals, hidden_weak },
-        symbols:
-            EmitSymbols {
-                dyld,
-                export,
-                weak_defines,
-                weak_exports,
-                common,
-                local_got_names,
-                tlvp_names,
-                tlvp_imports,
-                stub_names,
-                got_names,
-                weak_imports,
-                weak_def_imports,
-                objc_stubs,
-                tlvp_section,
-                stubs_section,
-                got_section,
-            },
+        symbols: EmitSymbols { dyld, export, weak_defines, weak_exports, indirect, weak_imports, weak_def_imports },
         image:
-            EmitImage {
-                output: _,
-                mut sections,
-                text_sections,
+            BuiltImage {
+                out_secs: mut sections,
+                imports,
+                common_symbols,
                 section_order,
-                data_segments,
-                entry_addr,
+                entry: entry_addr,
                 init_routine,
+                tlvp_imports,
+                ..
+            },
+        layout:
+            ImageLayout {
+                text_out: text_sections,
+                data_segs: data_segments,
                 text_filesize,
                 text_vmsize,
                 data_vmaddr,
                 data_vmsize,
                 linkedit_fileoff,
+                chained,
+                install_name,
+                sizeofcmds,
+                ..
             },
-        config: EmitConfig { arch, mode, page, chained, install_name, sizeofcmds, dylib_uses },
+        config: EmitConfig { arch, mode, page, dylib_uses },
     } = input;
+    let IndirectTables { synthetic, stub_names, got_names, local_got_names, tlvp_names } = indirect;
     let dylib = mode.is_dylib_like();
     let base = options.commands.header.base(mode);
     let DyldBlobs {
@@ -445,12 +423,12 @@ fn emit_parts(
                 objects,
                 names,
                 object_names,
-                common_syms: common,
+                common_syms: &common_symbols,
                 import_syms: &import_symbols,
                 import_ordinal: &import_ordinals,
                 weak_imports,
                 weak_def_imports,
-                objc_stubs,
+                objc_stubs: &imports.objc_stub,
                 globals,
                 hidden_weak,
                 header_symbol: mode.header_symbol(),
@@ -476,7 +454,7 @@ fn emit_parts(
                 sec_order: &section_order,
                 placements,
                 names,
-                common_syms: common,
+                common_syms: &common_symbols,
                 dead_strip: options.dead_strip,
                 stub_names,
                 got_names,
@@ -494,11 +472,11 @@ fn emit_parts(
                 .max(used)
         };
         let stub_slots = slots(
-            stubs_section,
-            stubs_section.map_or(1, |section| u64::from(sections[section.index()].reserved2)),
+            synthetic.stubs,
+            synthetic.stubs.map_or(1, |section| u64::from(sections[section.index()].reserved2)),
             stub_names.len(),
         );
-        let got_slots = slots(got_section, 8, got_names.len() + local_got_names.len());
+        let got_slots = slots(synthetic.got, 8, got_names.len() + local_got_names.len());
         // Exported weak definitions are bound by name (weakly, so dyld can
         // coalesce them across images): their stub and GOT slots name them
         // in the indirect table, as ld64 and lld do, not INDIRECT_SYMBOL_LOCAL.
@@ -525,16 +503,10 @@ fn emit_parts(
             stub_slots,
             got_slots,
             import_index: &import_index,
-            stub_names,
-            got_names,
-            local_got_names,
-            tlvp_names,
-            tlvp_imports,
-            stubs_section,
-            got_section,
-            tlvp_section,
+            tables: indirect,
+            tlvp_imports: &tlvp_imports,
         })?;
-        assign_indirect_starts(&mut sections, stubs_section, got_section, tlvp_section, stub_slots, got_slots)?;
+        assign_indirect_starts(&mut sections, synthetic.stubs, synthetic.got, synthetic.tlvp, stub_slots, got_slots)?;
         let symbol_bytes: &[u8] = bytemuck::cast_slice(&nlists);
         let indirect_bytes: &[u8] = bytemuck::cast_slice(&indirect);
         let payload =
@@ -717,32 +689,14 @@ struct IndirectInputs<'a> {
     import_index: &'a FxHashMap<NameId, OutputSymbolId>,
     /// This image's exported weak definitions, which the indirect table names.
     weak_index: &'a FxHashMap<NameId, OutputSymbolId>,
-    stub_names: &'a [NameId],
-    got_names: &'a [NameId],
-    local_got_names: &'a [NameId],
-    tlvp_names: &'a [NameId],
+    tables: IndirectTables<'a>,
     tlvp_imports: &'a [(TlvpSlotId, NameId)],
-    stubs_section: Option<OutputSectionId>,
-    got_section: Option<OutputSectionId>,
-    tlvp_section: Option<OutputSectionId>,
 }
 fn build_indirect_symbols(input: IndirectInputs<'_>) -> Result<Vec<u32>> {
-    let IndirectInputs {
-        stub_slots,
-        got_slots,
-        import_index,
-        weak_index,
-        stub_names,
-        got_names,
-        local_got_names,
-        tlvp_names,
-        tlvp_imports,
-        stubs_section,
-        got_section,
-        tlvp_section,
-    } = input;
+    let IndirectInputs { stub_slots, got_slots, import_index, weak_index, tables, tlvp_imports } = input;
+    let IndirectTables { synthetic, stub_names, got_names, local_got_names, tlvp_names } = tables;
     let mut indirect = Vec::new();
-    if stubs_section.is_some() {
+    if synthetic.stubs.is_some() {
         let local_slots: FxHashSet<NameId> = local_got_names.iter().copied().collect();
         for name in stub_names {
             // A stub for a weak definition of this image has no import.
@@ -757,7 +711,7 @@ fn build_indirect_symbols(input: IndirectInputs<'_>) -> Result<Vec<u32>> {
         let free = stub_slots.saturating_sub(stub_names.len());
         indirect.extend(std::iter::repeat_n(INDIRECT_SYMBOL_LOCAL, free));
     }
-    if got_section.is_some() {
+    if synthetic.got.is_some() {
         for name in got_names {
             indirect.push(import_index.get(name).context("Mach-O GOT entry has no symbol-table import index")?.raw());
         }
@@ -772,7 +726,7 @@ fn build_indirect_symbols(input: IndirectInputs<'_>) -> Result<Vec<u32>> {
             got_slots.saturating_sub(got_names.len() + local_got_names.len()),
         ));
     }
-    if tlvp_section.is_some() {
+    if synthetic.tlvp.is_some() {
         let imported: FxHashMap<TlvpSlotId, NameId> =
             tlvp_imports.iter().map(|(index, name)| (*index, *name)).collect();
         indirect.extend((0..tlvp_names.len()).map(|index| {

@@ -11,14 +11,13 @@ rust-version.workspace = true
 [dependencies]
 bald-macho-types.workspace = true
 bald-relink-reuse.workspace = true
-bald-macho-link-synthetics.workspace = true
+bald-macho-layout.workspace = true
+bald-macho-link-image.workspace = true
 bald-macho-dylib.workspace = true
 anyhow.workspace = true
 bald-par.workspace = true
-rayon.workspace = true
 rustc-hash.workspace = true
 bald-macho-atoms.workspace = true
-bald-macho-core.workspace = true
 bald-macho-ids.workspace = true
 bald-macho-dyld.workspace = true
 bald-macho-exports.workspace = true
