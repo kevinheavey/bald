@@ -112,9 +112,13 @@ fn build(dir: &Path, calls: &str, req: Request<'_>) -> (Vec<u8>, Vec<u8>) {
 }
 
 fn link_input(dir: &Path, req: Request<'_>) -> Vec<u8> {
+    link_as(dir, req, "-pie")
+}
+
+fn link_as(dir: &Path, req: Request<'_>, mode: &str) -> Vec<u8> {
     let mut ld = linker();
     ld.args(["-z", if req.now { "now" } else { "lazy" }]);
-    ld.args(["-pie", "-e", "_start", "-o", "app", "input.o"]);
+    ld.args([mode, "-e", "_start", "-o", "app", "input.o"]);
     if req.interpreter.is_some() {
         ld.args(["--dynamic-linker", INTERP]);
     }
@@ -883,6 +887,60 @@ fn dynamic_module_pairs_and_helper_use_the_frozen_loader() {
             let mut bad = output.clone();
             bad[at as usize] ^= 1;
             reject(&bad);
+        }
+    }
+}
+
+#[test]
+fn fixed_function_addresses_must_use_their_own_canonical_plt_entry() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let a = Provider::build(dir, "a", 17);
+    let lib = a.validate();
+    let libraries = [Dependency { library: &lib, as_needed: true }];
+    for now in [false, true] {
+        let req = Request { search: Some(Search::Runpath(b"$ORIGIN")), now, ..request(&libraries) };
+        let input = assemble(
+            dir,
+            r#"
+            .globl _start
+            _start:
+            movabs $only_a,%rcx
+            call *%rcx
+            mov $public,%eax
+            call *%rax
+            mov %eax,%edi
+            mov $60,%eax
+            syscall
+        "#,
+        );
+        let app = link_as(dir, req, "-no-pie");
+        let validate =
+            |image: &[u8]| bald_validate::validate_client_fixed(&[&input], image, req, false).map(|(r, _)| r);
+        let (report, client) = bald_validate::validate_client_fixed(&[&input], &app, req, false).unwrap();
+        assert_eq!((report.fields, report.dynamic_fields), (2, 2));
+        for i in client.imports() {
+            assert!(i.address.is_some());
+            assert_eq!(i.address, i.plt);
+        }
+        let elf = bald_validate_elf::parse_dynamic_exec(&app).unwrap();
+        let symbol = section(&elf, b".dynsym");
+        let first = client.imports()[0];
+        let second = client.imports()[1];
+        for value in [0, second.address.unwrap()] {
+            let mut bad = app.clone();
+            let at = symbol.offset as usize + 24 * first.row + 8;
+            bad[at..at + 8].copy_from_slice(&value.to_le_bytes());
+            assert!(matches!(validate(&bad), Err(Error::Contradiction(_))));
+        }
+        let mut bad = app.clone();
+        let at = section(&elf, b".text").offset as usize + 2;
+        let public = client.imports().iter().find(|i| i.name == b"public").unwrap();
+        bad[at..at + 8].copy_from_slice(&public.address.unwrap().to_le_bytes());
+        assert!(matches!(validate(&bad),Err(Error::Contradiction(msg)) if msg.contains("expected target")));
+        if cfg!(target_env = "gnu") && Path::new(INTERP).exists() {
+            let status = Command::new(INTERP).arg(dir.join("app")).env_clear().status().unwrap();
+            assert_eq!(status.code(), Some(17));
         }
     }
 }

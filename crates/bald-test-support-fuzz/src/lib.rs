@@ -129,6 +129,12 @@ pub struct Case {
     outcome: Cell<Outcome>,
 }
 impl Case {
+    /// Isolated x86-64 replay using Bald's default ELF personality.
+    pub fn native_replay(dir: PathBuf, bald: PathBuf, seed: u64) -> Self {
+        let target = target::TARGETS[0];
+        Self { dir, bald, target, mode: "lld", index: 0, seed, outcome: Cell::new(Outcome::Accepted) }
+    }
+
     pub fn cmd(&self, tool: impl AsRef<OsStr>) -> Command {
         let mut cmd = Command::new(tool);
         cmd.current_dir(&self.dir);

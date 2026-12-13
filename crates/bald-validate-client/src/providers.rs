@@ -7,12 +7,20 @@ use bald_validate_elf::{Elf, ReadError};
 use object::elf;
 use std::collections::{BTreeMap, BTreeSet};
 
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(super) enum Access {
+    Got,
+    Plt,
+    Direct,
+    DynamicPointer,
+}
+
 #[derive(Debug)]
 pub(super) struct Expected {
     pub info: u8,
     pub definition: Option<(usize, usize)>,
     pub tls_offset: Option<u64>,
-    pub references: BTreeSet<(usize, usize, bool)>,
+    pub references: BTreeSet<(usize, usize, Access)>,
 }
 
 pub(super) type Version<'a> = (usize, &'a [u8]);
@@ -23,7 +31,7 @@ struct Demand<'a> {
     version: Option<&'a [u8]>,
     weak: bool,
     kind: u8,
-    references: BTreeSet<(usize, usize, bool)>,
+    references: BTreeSet<(usize, usize, Access)>,
     provided: Option<(usize, Export<'a>)>,
 }
 
@@ -82,13 +90,37 @@ fn demands<'a>(
             let tls = r.kind == elf::R_X86_64_GOTTPOFF || bald_validate_got::tls::paired(r.kind);
             let got =
                 tls || matches!(r.kind, elf::R_X86_64_GOTPCREL | elf::R_X86_64_GOTPCRELX | elf::R_X86_64_REX_GOTPCRELX);
-            if (!got && r.kind != elf::R_X86_64_PLT32)
-                || s.vis != elf::STV_DEFAULT
+            let section = obj.sections[r.section];
+            let access = if got {
+                Access::Got
+            } else if r.kind == elf::R_X86_64_PLT32 {
+                Access::Plt
+            } else if fixed
+                && matches!(r.kind, elf::R_X86_64_32 | elf::R_X86_64_32S | elf::R_X86_64_64)
+                && section.flags & 4 != 0
+                && s.bind == elf::STB_GLOBAL
+                && r.addend == 0
+            {
+                Access::Direct
+            } else if !fixed
+                && r.kind == elf::R_X86_64_64
+                && r.addend == 0
+                && (section.name.starts_with(b".data.rel.local.DW.ref.") || section.name.starts_with(b".data.DW.ref."))
+            {
+                Access::DynamicPointer
+            } else {
+                return Err(Unsupported(format!(
+                    "unsupported reference to {:?}, kind {}",
+                    String::from_utf8_lossy(s.name),
+                    r.kind
+                )));
+            };
+            if s.vis != elf::STV_DEFAULT
                 || !matches!(s.bind, elf::STB_GLOBAL | elf::STB_WEAK)
                 || tls != (s.kind == elf::STT_TLS)
                 || tls && (s.bind != elf::STB_GLOBAL || r.addend != -4 || obj.sections[r.section].flags & 4 == 0)
                 || !(matches!(s.kind, elf::STT_FUNC | elf::STT_NOTYPE)
-                    || got && matches!(s.kind, elf::STT_OBJECT | elf::STT_TLS))
+                    || access != Access::Plt && matches!(s.kind, elf::STT_OBJECT | elf::STT_TLS))
                 || s.value != 0
                 || s.size != 0
             {
@@ -118,7 +150,7 @@ fn demands<'a>(
             }
             d.weak &= s.bind == elf::STB_WEAK;
             d.kind = d.kind.max(s.kind);
-            d.references.insert((file, r.symbol, got));
+            d.references.insert((file, r.symbol, access));
         }
     }
     if absolute_weak.iter().any(|name| demands.contains_key(name)) {
@@ -141,7 +173,7 @@ fn demands<'a>(
             );
         }
     }
-    if demands.is_empty() {
+    if demands.is_empty() && (fixed || resolver.is_some() || !libraries.iter().any(|d| !d.as_needed)) {
         return Err(Unsupported("client without imports".into()));
     }
     Ok((demands.into_values().collect(), resolver))
@@ -198,7 +230,7 @@ pub(super) fn resolve<'a>(
                 if (d.kind == elf::STT_TLS) != (export.symbol.kind == elf::STT_TLS)
                     || export.symbol.kind != elf::STT_FUNC
                         && !(matches!(export.symbol.kind, elf::STT_OBJECT | elf::STT_TLS)
-                            && d.references.iter().all(|&(_, _, got)| got))
+                            && d.references.iter().all(|&(_, _, a)| matches!(a, Access::Got | Access::DynamicPointer)))
                 {
                     return Err(Unsupported("incompatible client provider".into()));
                 }

@@ -4,6 +4,8 @@
 //! come from plain objects or members of a rebuilt archive, regular or thin.
 //! `fuzz-incremental` covers static executables of plain objects.
 mod model;
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+mod validation;
 use anyhow::Result;
 use bald_test_support_fuzz::{Case, Rng, checked, finding, interrupt, is_finding, root, run, semantic_native, which};
 use bald_test_support_host_tools::elf_image::{Image, PT_TLS};
@@ -342,7 +344,7 @@ fn at_step(error: anyhow::Error, route: &str, batch: &[&str]) -> anyhow::Error {
     }
 }
 
-fn case(c: &Case, rng: &mut Rng, clang: bool, cycles: &mut Tally, performed: &mut Tally) -> Result<()> {
+fn provider(c: &Case) -> Result<()> {
     c.write("lib.c", LIBRARY)?;
     let mut library = c.cmd("cc");
     checked(
@@ -350,6 +352,11 @@ fn case(c: &Case, rng: &mut Rng, clang: bool, cycles: &mut Tally, performed: &mu
         60,
         false,
     )?;
+    Ok(())
+}
+
+fn case(c: &Case, rng: &mut Rng, clang: bool, cycles: &mut Tally, performed: &mut Tally) -> Result<()> {
+    provider(c)?;
     let mut program = Program::generate(rng);
     let shape = Shape::draw(rng, clang);
     let mut sources = BTreeMap::new();

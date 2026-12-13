@@ -47,12 +47,28 @@ pub fn check(
     let dynamic = view.section(b".dynamic").ok_or("missing .dynamic")?;
     let split = view.section(b".got.plt");
     let got = view.section(b".got");
-    let header = split.or(got).ok_or("missing PLT GOT")?;
     let prefix = 24 + jumps.map_or(0, |s| s.size / 24 * 8);
     let global_rows = data
         .map_or(&[][..], |s| s.data.as_chunks::<24>().0)
         .get(relatives..)
         .ok_or("short relative relocation prefix")?;
+    if let Some(reloc) = data {
+        view.tags.require(elf::DT_RELA, reloc.addr)?;
+        view.tags.require(elf::DT_RELASZ, reloc.size)?;
+        view.tags.require(elf::DT_RELAENT, 24)?;
+    }
+    // A forced provider is needed even before an edit adds the
+    // first import. Local pointers can still require loader writes.
+    if count == 0 && image.entry != 0 {
+        if [got, split, jumps, plt, indirect].iter().any(Option::is_some)
+            || !global_rows.is_empty()
+            || data.is_some_and(|s| s.size == 0)
+        {
+            return Err("unexpected dispatch without imports".into());
+        }
+        return Ok(slots);
+    }
+    let header = split.or(got).ok_or("missing PLT GOT")?;
     let global_bytes = global_rows.len() as u64 * 8;
     let capacity = if reserved && global_bytes != 0 { global_bytes.next_multiple_of(16) + 16384 } else { global_bytes };
     if split.is_none() && (!now || reserved)
@@ -99,10 +115,7 @@ pub fn check(
         return Err("missing .plt".into());
     }
     let mut globals = BTreeMap::new();
-    if let Some(reloc) = data {
-        view.tags.require(elf::DT_RELA, reloc.addr)?;
-        view.tags.require(elf::DT_RELASZ, reloc.size)?;
-        view.tags.require(elf::DT_RELAENT, 24)?;
+    if !global_rows.is_empty() {
         let got = got.ok_or("missing .got")?;
         let first = got.addr + if split.is_some() { 0 } else { prefix };
         let end = first + global_bytes;
