@@ -5413,7 +5413,7 @@ dependencies = [
 
 [[package]]
 name = "bald-icf-types"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "bald-elf-abi",
  "bald-input-types",
@@ -5423,7 +5423,7 @@ dependencies = [
 
 [[package]]
 name = "bald-icf-unwind"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-eh-frame-read",

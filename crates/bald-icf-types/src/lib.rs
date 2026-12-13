@@ -128,14 +128,17 @@ impl FdeRef {
         (first as u32, (last - first) as u32)
     }
 
-    /// The FDE's (or, with `cie`, its CIE's) relocations, from the stored
-    /// range; the whole table when it is not sorted.
-    pub fn record_relocations<'a>(&self, relas: &Relocations<'a>, cie: bool) -> Relocations<'a> {
-        self.checked_record_relocations(relas, cie).unwrap_or_default()
-    }
-
-    /// Distinguish an empty record from a range outside its table. A bad
-    /// range must exclude this candidate from folding.
+    /// Return the FDE or CIE relocation slice, or the full table for unsorted input.
+    /// An invalid sorted range must prevent folding. Only a valid range may
+    /// produce an empty slice.
+    ///
+    /// ```compile_fail,E0599
+    /// use bald_icf_types::FdeRef;
+    /// use bald_reloc_records::Relocations;
+    /// fn unchecked(fde: &FdeRef, table: &Relocations<'_>) {
+    ///     fde.record_relocations(table, false);
+    /// }
+    /// ```
     #[inline]
     pub fn checked_record_relocations<'a>(&self, relas: &Relocations<'a>, cie: bool) -> Option<Relocations<'a>> {
         if !self.relocations_sorted {
@@ -177,10 +180,13 @@ mod relocation_range_tests {
         };
         let offsets = |slice: Relocations<'_>| slice.iter().map(|r| r.r_offset).collect::<Vec<_>>();
         assert_eq!(offsets(fde.relocations(&relas, 4, 4)), [4, 4, 7]);
-        assert_eq!(offsets(fde.record_relocations(&relas, false)), [4, 4, 7]);
+        assert_eq!(offsets(fde.checked_record_relocations(&relas, false).unwrap()), [4, 4, 7]);
         assert!(fde.relocations(&relas, 4, 0).is_empty());
         assert!(fde.relocations(&relas, 21, 4).is_empty());
+        // An invalid FDE must not look like the valid empty CIE beside it.
+        fde.fde_relas = (6, 1);
         fde.cie_relas = (6, 0);
+        assert!(fde.checked_record_relocations(&relas, false).is_none());
         assert!(fde.checked_record_relocations(&relas, true).unwrap().is_empty());
         for invalid in [(6, 1), (7, 0), (u32::MAX, 1)] {
             fde.cie_relas = invalid;
