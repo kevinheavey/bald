@@ -21,7 +21,7 @@ bald-layout-dyn-gnu-order = 630
 # Follow-ups measured with Kani 0.68 on a shared four-core host.
 # Account for the whole serial run of the MSF and GC suites.
 bald-pdb-msf = 300
-bald-gc-mark = 450
+bald-gc-mark = 750
 bald-dynamic = 150
 bald-pauth-relr = 150
 bald-elf-replace-relr = 140
@@ -55,7 +55,7 @@ bald-resolve-comdat = 110
 bald-pdb-index = 110
 # Local estimates for the repair, installation and page-boundary suites.
 bald-output-patch-validate = 350
-bald-output-patch = 220
+bald-output-patch = 1000
 bald-input-relocations = 245
 bald-elf-incr-endbr-scalar = 195
 # Two concurrent archive rollback and undo log checks.
@@ -136,3 +136,6 @@ bald-resolve-binding = 8
 bald-wasm-memory-layout = 8
 bald-wasm-select = 8
 bald-x86-got-relax = 8
+
+bald-validate-history = 210
+bald-timing = 65

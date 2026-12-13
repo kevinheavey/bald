@@ -3,7 +3,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current catalog covers 24 harnesses with 70 goals. Native
+goals. The current catalog covers 36 harnesses with 112 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -138,6 +138,18 @@ The native test parses the image, validates the complete plan, checks all
 66 read windows in each mode and commits twice. It then tries a no-op
 and a blocked edit. Dropping the indexed field failed the byte comparison.
 
+[X25](../crates/bald-output-patch/tests/disjoint/mod.rs) adds a second,
+disjoint operation. The 23-byte fixture queues the window before the field
+even though the field comes first in the image. The first eight window
+bytes are protected and the final four must come from the new input.
+An arbitrary byte of every nonempty read must match both the applied
+image and the independent expected bytes. The proof supplies a validated
+fixed window. Its two sorts assert a bound of two entries and compare
+and swap those entries. The native case validates the actual plan and
+commits three edits, including a field retarget with the same value.
+It checks all 300 subranges at both read thresholds after each edit
+and refuses an overlap and a pending route.
+
 ## Branch reach after inserting a thunk
 
 [One batch](../crates/bald-layout-veneer/tests/proofs/batch.rs) has an
@@ -173,16 +185,17 @@ order. A duplicate claim must fail the ownership check.
 with a group A–B, conditional dependencies B→C and C→D scanned in reverse,
 an optional global reference C→A and an optional local reference D→B.
 The reference solution relaxes all edges for three rounds. The proof
-starts with any one root and compares the resulting bits with that least
-closed set. Separate harnesses check the production ordinary drain on
-reachable worklists and single-group activation on all 16 masks.
-The fixed point uses those contracts with assertions on the graph,
-live set, queue and conditional group.
+starts with any of the 16 root masks. The ordinary drain accepts any
+subset of live nodes still awaiting expansion, provided the rest have
+already contributed their edges. [X26 and X27](../crates/bald-gc-mark/tests/closure/groups.rs)
+also split the conditional edges between two groups. The activation
+proof checks the newly queued nodes in both scan orders. The fixed
+point checks that each order reaches exactly the same least closed set.
 The fixture supplies resolved edges and armed frame dependencies.
-Kani runs the scope and spawn callbacks synchronously and rejects
-nested spawning. It excludes parent recording, object decoding and
-parallel scheduling. Native tests run the real sweep for all root masks
-with both optional edges varied independently.
+Kani runs a single batch synchronously and excludes parent recording,
+object decoding and parallel scheduling. Native tests exercise 229
+admissible worklists, 64 single scans and 192 whole sweeps on the
+default pool. The whole sweeps run again with one and four workers.
 Five faults failed the assertions. They removed the group peer, dropped
 either reference, skipped expansion of D or ignored activation when no
 new successor was queued.
@@ -254,11 +267,53 @@ with a fresh overlay. It checks the destination, guards, disjointness
 and exact set of changed bytes. The vector wrapper, selection of
 relocations and filesystem are outside this model.
 
+## What can survive an edit
+
+The validator checks earlier images in order against their own inputs.
+Only the immediately preceding verified image may explain inactive
+bytes. For an arbitrary offset, the starting value must be independently
+validated or zero. Each subsequent accepted step must validate a new
+active value, preserve that offset's previous value or justify a reset.
+Induction therefore places no bound on the number of successful edits.
+The local checks below have explicit size and layout assumptions.
+They do not model arbitrary ELF parsing or prove that all edits succeed.
+
+* [X28–X30](../crates/bald-validate-history/src/relr/proofs.rs) check
+  full-width address and file arithmetic for a terminal RELR table.
+  The transition takes equality and zero-fill facts about the remaining
+  suffix and checks the result for an arbitrary inactive byte. The
+  concrete slice comparison is checked over a symbolic eight-byte word.
+  A fresh slot needs a nonempty table and exactly its size plus 64 KiB
+  of zero spare. Growth or shrinkage reuses the verified slot only with
+  matching geometry and an unchanged suffix. Even an empty table needs
+  a mapped predecessor. Native checks exercise real capacities and
+  reject a detached empty header and selective clearing.
+* [X31–X32](../crates/bald-validate-history/src/tls.rs) check the two
+  ranges outside a moved TLS template with full-width arithmetic.
+  A six-byte load models all nonempty template intervals. The native
+  test moves the template four times through a 16 KiB reserve.
+* [X33–X34](../crates/bald-validate-history/src/unwind.rs) check the
+  file interval after the active unwind search rows and before the
+  frame data. A symbolic eight-byte window covers cleared rows,
+  newly retired rows and older retained rows, including offset changes
+  and truncation. The proof uses short names after section selection.
+  The native case uses the real names and a gap exceeding 64 KiB.
+* [X35](../crates/bald-validate-history/src/data.rs) considers every
+  nonempty subrange of four data bytes. Each whole gap must be zero
+  or match the same section and position in the previous image.
+  A cleared gap cannot later inherit a value from an older image.
+* [X36](../crates/bald-validate-placement/src/forward.rs) follows a
+  signed x86-64 jump through an old entry to a moved function. It checks
+  two-byte function identities and direct PLT32 routes with supplied
+  lookup results. Native cases use the real maps and reject a changed
+  binding or a stale destination.
+
 ## Production fault replay
 
 The [composition catalog](../scripts/kani-compositions.tsv) assigns
-one production edit to each of the 24 harnesses. X01 through X21
-require 63 explicit witnesses and X22 through X24 require seven more. The
+one production edit to each of the 36 harnesses. X01 through X21
+require 65 explicit witnesses, including two new GC cases. X22 through
+X24 require seven, X25 through X27 ten and X28 through X36 thirty. The
 sort equivalence proof now feeds two even addresses to the production
 ELF64 encoder and checks the reordered sites, first word and encoded
 length. Its two new witnesses cover a descending pair with an unaligned
@@ -271,6 +326,16 @@ minimum. A mutant must fail at the stated assertion in the named proof
 file. A build failure, exhausted unwind bound or incomplete solver
 result cannot satisfy that requirement. The selector follows both the
 production source and proof crate on changes.
+
+The ordinary Kani runner reads the same witness counts. It checks each
+harness separately in parallel output, rejects incomplete solver reports
+and fails if loop discovery loses a harness. The
+[native replay](../scripts/check-composition-faults.py) also runs 22
+production changes across the original twelve packages. These cases
+exercise full inputs, real files or larger bounds. The replay builds
+an isolated archive of HEAD, checks each clean baseline and requires
+the intended assertion or validator diagnostic. The Kani workflow
+runs it on schedule and on dispatch with mutations enabled.
 
 ## Reproducing the checks
 
@@ -299,6 +364,10 @@ python3 scripts/kani.py bald-macho-patch-saved bald-elf-incr-endbr-scalar
 cargo test --locked -p bald-macho-patch-saved --lib
 python3 scripts/kani.py bald-gc-mark bald-elf-replace-imports-kept
 python3 scripts/kani.py bald-dynamic bald-layout-veneer bald-pdb-msf
+python3 scripts/kani.py bald-validate-history bald-validate-placement
+cargo test --locked -p bald-validate-history -p bald-validate-placement
+python3 scripts/check-composition-faults.py --check
+python3 scripts/check-composition-faults.py
 cargo test --locked -p bald-layout-dyn-info -p bald-dynamic --lib
 cargo test --locked --no-default-features -p bald --test elf_dynamic_links --test elf_replace -- packed_dynamic_relocations::relr_ exhausted_relr_room
 ```
@@ -318,9 +387,10 @@ python3 scripts/kani-mutations.py --check
 
 Times below are rounded Kani verification seconds on a shared four-core
 machine with 16 GiB RAM. They exclude builds and vary with concurrent
-jobs. The counts concern only the new or widened harnesses. The native
-fault checks described above used isolated changes that were reverted.
-They are separate from the fixed milestone's automated replay catalog.
+jobs. This table preserves the first 21 measurements. The later
+five GC proofs took 249, 102, 160, 44 and 183 seconds and reached
+17 goals. The two field preview proofs took 607 and 758 seconds and
+reached eight goals. Solver time includes contention with other jobs.
 
 | Package | Harnesses | Covers reached | Verification seconds by harness |
 | --- | ---: | ---: | --- |
