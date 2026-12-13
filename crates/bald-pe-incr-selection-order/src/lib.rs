@@ -169,7 +169,7 @@ fn record_present(
     let shared = shared_marked || names.mark_strong(strong.iter().map(|row| row.0));
     if shared_marked
         && let Some(inline) = small::record(
-            inputs.options.incremental_generation,
+            inputs.options.incremental_generation.0,
             states.len(),
             &owners,
             &order,
@@ -188,7 +188,7 @@ fn record_present(
         session,
         vec![
             (0, MAGIC.to_vec()),
-            (1, inputs.options.incremental_generation.to_vec()),
+            (1, inputs.options.incremental_generation.0.to_vec()),
             (2, initial(session, owners)?.to_vec()),
             (3, strong_root.to_vec()),
             (4, encode(&order)),
@@ -320,7 +320,8 @@ fn begin_present(
         Active::Tree(root) => {
             let session = Session::open_proven(cache, bald_relink_reuse::ReuseStore::Pe)
                 .ok_or("selected order session is unavailable")?;
-            let tree = directory(&session, root, state.generation).ok_or("selected order directory is unavailable")?;
+            let tree =
+                directory(&session, root, state.generation.0).ok_or("selected order directory is unavailable")?;
             let prior = decode(&tree.get(4).flatten().ok_or("selected order is absent")?, state)
                 .ok_or("selected order membership changed")?;
             (prior, tree.get(6).flatten().as_deref() == Some(&[1]))
@@ -445,7 +446,7 @@ pub fn stale(
         .then(|| Session::open_proven(cache, bald_relink_reuse::ReuseStore::Pe))
         .flatten();
     let rows = session.as_deref().and_then(|session| match active {
-        Active::Tree(root) => Tree::new(session, id::<2>(&directory(session, root, state.generation)?)?),
+        Active::Tree(root) => Tree::new(session, id::<2>(&directory(session, root, state.generation.0)?)?),
         Active::Inline => None,
     });
     owners.into_iter().any(|(oi, object)| {
@@ -562,7 +563,7 @@ fn prepare_present(
     let Active::Tree(root) = active else {
         return Err("selected order directory is unavailable".into());
     };
-    let mut tree = directory(&session, root, state.generation).ok_or("selected order directory is unavailable")?;
+    let mut tree = directory(&session, root, state.generation.0).ok_or("selected order directory is unavailable")?;
     let mut owners = Tree::new(&session, id::<2>(&tree).ok_or("selected owners root is absent")?)
         .ok_or("selected owners are absent")?;
     let strong_root = id::<3>(&tree).ok_or("selected definitions root is absent")?;

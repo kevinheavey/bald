@@ -195,8 +195,8 @@ pub fn discarded_comdats_digest<'o, 'r>(
     // names the sorts and searches compare: work on them in parallel.
     let large = roles.len() >= 1024;
     let leader = |(si, role): (usize, &Option<bald_pe_comdat::Comdat<'r>>)| match role {
-        Some(bald_pe_comdat::Comdat::Leader { key, selection, .. }) if dropped(si) && resolved(key) => {
-            Some((*key, *selection))
+        Some(bald_pe_comdat::Comdat::Leader { key, selection }) if dropped(si) && resolved(key) => {
+            Some((*key, selection.wire()))
         }
         _ => None,
     };
@@ -289,15 +289,10 @@ pub fn contents_comdats_digest<'r>(
 ) -> u64 {
     use rayon::prelude::*;
     let chosen = |(si, role): (usize, &Option<bald_pe_comdat::Comdat<'r>>)| match role {
-        Some(bald_pe_comdat::Comdat::Leader { key, selection, .. })
-            if !matches!(
-                *selection,
-                bald_coff_types::IMAGE_COMDAT_SELECT_ANY | bald_coff_types::IMAGE_COMDAT_SELECT_NODUPLICATES
-            ) =>
-        {
+        Some(bald_pe_comdat::Comdat::Leader { key, selection }) if selection.content_sensitive() => {
             let header = object.sections.get(si)?;
             let contents = twox_hash::XxHash3_128::oneshot(object.section_data(header));
-            Some((*key, *selection, header.size_of_raw_data, contents))
+            Some((*key, selection.wire(), header.size_of_raw_data, contents))
         }
         _ => None,
     };

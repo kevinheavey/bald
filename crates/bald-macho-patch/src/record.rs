@@ -120,7 +120,7 @@ fn snapshot<'link>(
     Some(record(
         par,
         ImageUuid(uuid),
-        CacheGeneration(context.cache_recorder().next_generation()),
+        CacheGeneration(context.cache_recorder().next_generation().0),
         direct_files,
         &files,
         source,

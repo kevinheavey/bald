@@ -1,7 +1,6 @@
 //! Parsed COFF input and independently supplied immutable section roles.
 
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_coff_types::{IMAGE_COMDAT_SELECT_ANY, IMAGE_COMDAT_SELECT_NODUPLICATES};
 use bald_pe_comdat::Comdat;
 use bald_pe_write_types::InputSectionId;
 
@@ -63,12 +62,11 @@ pub fn roles(depth: usize, mode: ProofMode) -> Vec<Option<Comdat<'static>>> {
         ProofMode::Plain => None,
         ProofMode::Cycle => Some(Comdat::Associative { parent: InputSectionId::from_u32(0) }),
         ProofMode::Code | ProofMode::Unshared | ProofMode::NoDup | ProofMode::Unwind => Some(Comdat::Leader {
-            autortfm: false,
             key: b"leader",
             selection: if mode == ProofMode::NoDup {
-                IMAGE_COMDAT_SELECT_NODUPLICATES
+                bald_pe_comdat::LeaderMode::NO_DUPLICATES
             } else {
-                IMAGE_COMDAT_SELECT_ANY
+                bald_pe_comdat::LeaderMode::ANY
             },
         }),
     });

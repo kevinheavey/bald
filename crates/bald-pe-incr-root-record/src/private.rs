@@ -143,14 +143,7 @@ pub(super) fn finish(
     mut rows: Vec<Root>,
 ) -> crate::Recorded {
     let seeds = record(par, inputs, candidates, &mut rows);
-    let mut roots = bald_pe_incr_roots::Roots::record(rows.into_iter());
-    for (key, size) in seeds.sizes {
-        roots.set_private_size(key, size);
-    }
-    for (key, symbol, offset) in seeds.boundaries {
-        roots.set_boundary(key, symbol, offset);
-    }
-    roots.seal();
+    let roots = bald_pe_incr_roots::Roots::record_seeded(rows.into_iter(), seeds.sizes, seeds.boundaries);
     crate::Recorded { roots: (!roots.is_empty()).then(|| Box::new(roots)), added: seeds.added }
 }
 

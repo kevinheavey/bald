@@ -99,10 +99,10 @@ pub fn key<const CONTENTS: bool>(
             match &roles[oi][index] {
                 None => key.word(0),
                 Some(Comdat::Discarded) => key.word(1),
-                Some(Comdat::Leader { key: name, selection, .. }) => {
+                Some(Comdat::Leader { key: name, selection }) => {
                     key.word(2);
                     name_field(&mut key, name);
-                    key.word(u64::from(*selection));
+                    key.word(u64::from(selection.wire()));
                 }
                 Some(role @ (Comdat::Associative { parent } | Comdat::LocalOnlyAssociative { parent })) => {
                     key.word(if matches!(role, Comdat::LocalOnlyAssociative { .. }) { 6 } else { 3 });

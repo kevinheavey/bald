@@ -16,7 +16,15 @@ fn addend_and_writer_are_independent_for_all_branch_forms() {
             }
         }
     }
-    for invalid in [-3, -2, -1, 1, 2, 3] {
+    for bytes in [i32::MIN, i32::MAX & !3] {
+        let addend = BranchAddend::new(bytes).unwrap();
+        for writes in [false, true] {
+            let thunk = RangeThunk::from_addend(OutputSectionId::default(), u64::MAX, addend, writes);
+            assert_eq!(thunk.addend(), i64::from(bytes));
+            assert_eq!(thunk.writes(), writes);
+        }
+    }
+    for invalid in [i32::MIN + 1, -3, -2, -1, 1, 2, 3, i32::MAX] {
         assert_eq!(BranchAddend::new(invalid), None);
     }
 }

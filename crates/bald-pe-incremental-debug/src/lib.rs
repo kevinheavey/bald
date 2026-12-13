@@ -2,11 +2,10 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_cache_codec::{Cursor, write_blob as blob, write_usize as put};
 use bald_coff::CoffObject;
 use bald_coff_types::{
-    IMAGE_COMDAT_SELECT_ANY, IMAGE_COMDAT_SELECT_NODUPLICATES, IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64,
-    IMAGE_FILE_MACHINE_I386, IMAGE_REL_AMD64_ADDR32NB, IMAGE_REL_AMD64_REL32, IMAGE_REL_AMD64_REL32_5,
-    IMAGE_REL_AMD64_SECREL, IMAGE_REL_AMD64_SECTION, IMAGE_REL_ARM64_ADDR32, IMAGE_REL_ARM64_ADDR64,
-    IMAGE_REL_ARM64_BRANCH26, IMAGE_REL_I386_REL32, IMAGE_SCN_CNT_CODE, IMAGE_SCN_CNT_UNINITIALIZED_DATA,
-    IMAGE_SYM_CLASS_STATIC, SectionHeader,
+    IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64, IMAGE_FILE_MACHINE_I386, IMAGE_REL_AMD64_ADDR32NB,
+    IMAGE_REL_AMD64_REL32, IMAGE_REL_AMD64_REL32_5, IMAGE_REL_AMD64_SECREL, IMAGE_REL_AMD64_SECTION,
+    IMAGE_REL_ARM64_ADDR32, IMAGE_REL_ARM64_ADDR64, IMAGE_REL_ARM64_BRANCH26, IMAGE_REL_I386_REL32, IMAGE_SCN_CNT_CODE,
+    IMAGE_SCN_CNT_UNINITIALIZED_DATA, IMAGE_SYM_CLASS_STATIC, SectionHeader,
 };
 use bald_pdb_incremental::incremental;
 use bald_pe_comdat::Comdat;
@@ -70,7 +69,6 @@ struct Section {
 pub struct Context {
     sections: Vec<Section>,
     outputs: Vec<OutSec>,
-    numbers: Vec<u16>,
     locals: Vec<u64>,
     defs: Vec<Option<(u64, OutputSectionId)>>,
     publics: Vec<usize>,
@@ -367,7 +365,6 @@ pub fn record(
     p: &Prepared<'_>,
     symbols: &Symbols<'_>,
     imports: &ImportAddresses,
-    numbers: &[u16],
     opts: &plan::PeOptions,
     image: &[u8],
     protected: Option<usize>,
@@ -381,6 +378,7 @@ pub fn record(
         .outsecs
         .iter()
         .map(|s| OutSec {
+            number: s.number,
             name: s.name.clone(),
             chars: s.chars,
             align: s.align,
@@ -394,7 +392,6 @@ pub fn record(
     let mut c = Context {
         sections: Vec::new(),
         outputs,
-        numbers: numbers.to_vec(),
         locals: symbols.local_rvas[oi].clone(),
         defs: Vec::new(),
         publics: Vec::new(),
@@ -426,13 +423,14 @@ pub fn record(
         thunk_rvas: &imports.thunks,
     };
     if has_pdb {
-        bald_pe_debug_relocations::record_missing(o, &targets, &p.outsecs, numbers, &mut c.defs)?;
+        bald_pe_debug_relocations::record_missing(o, &targets, &p.outsecs, &mut c.defs)?;
     }
     for (si, sh) in o.sections.iter().enumerate() {
         let name = o.section_name_at(si);
         let placement = p.placements[oi][si];
         let output = &p.outsecs[placement.out.index()];
-        let sensitive = matches!(p.comdats[oi][si],Some(Comdat::Leader{selection,..}) if !matches!(selection, IMAGE_COMDAT_SELECT_ANY | IMAGE_COMDAT_SELECT_NODUPLICATES));
+        let sensitive =
+            matches!(p.comdats[oi][si],Some(Comdat::Leader { selection, .. }) if selection.content_sensitive());
         let editable = !sensitive
             && !placement.dropped()
             && !placement.folded
@@ -464,10 +462,10 @@ pub fn record(
                 let place = if let Some(id) = target.out() {
                     Place::Section {
                         offset: target.rva.checked_sub(p.outsecs[id.index()].rva)?,
-                        number: numbers[id.index()],
+                        number: p.outsecs[id.index()].number(),
                     }
                 } else if matches!(r.rtype, 10 | 13) {
-                    Place::NumberOnly(numbers.iter().copied().max().unwrap_or(0).wrapping_add(1))
+                    Place::NumberOnly((p.order.len() as u16).wrapping_add(1))
                 } else {
                     Place::None
                 };
@@ -568,7 +566,7 @@ fn encode(c: &Context, state: &[u8]) -> Vec<u8> {
     blob(&mut out, state);
     blob(&mut out, c.source_path.as_bytes());
     put(&mut out, c.outputs.len());
-    for (s, &n) in c.outputs.iter().zip(&c.numbers) {
+    for s in &c.outputs {
         blob(&mut out, &s.name);
         for v in [
             s.chars as usize,
@@ -578,7 +576,7 @@ fn encode(c: &Context, state: &[u8]) -> Vec<u8> {
             s.file_off as usize,
             usize::from(s.has_raw),
             s.initialized_size.map_or(usize::MAX, |size| size as usize),
-            n as usize,
+            usize::from(s.number()),
         ] {
             put(&mut out, v);
         }
@@ -650,7 +648,6 @@ fn decode(bytes: &[u8]) -> Option<(Context, &[u8])> {
     let source_path = c.string()?;
     let n = c.count(64)?;
     let mut outputs = Vec::with_capacity(n);
-    let mut numbers = Vec::with_capacity(n);
     for _ in 0..n {
         let name = c.blob()?.to_vec();
         let chars = u32::try_from(c.num()?).ok()?;
@@ -663,8 +660,8 @@ fn decode(bytes: &[u8]) -> Option<(Context, &[u8])> {
             usize::MAX => None,
             n => Some(n as u64),
         };
-        numbers.push(u16::try_from(c.num()?).ok()?);
-        outputs.push(OutSec { name, chars, align, size, rva, file_off, has_raw, initialized_size });
+        let number = std::num::NonZeroU16::new(u16::try_from(c.num()?).ok()?);
+        outputs.push(OutSec { number, name, chars, align, size, rva, file_off, has_raw, initialized_size });
     }
     let n = c.count(24)?;
     let mut locals = Vec::with_capacity(n);
@@ -741,8 +738,7 @@ fn decode(bytes: &[u8]) -> Option<(Context, &[u8])> {
     if !c.is_done() {
         return None;
     }
-    let context =
-        Context { sections, outputs, numbers, locals, defs, publics, code_publics, image_base, source_path, proof };
+    let context = Context { sections, outputs, locals, defs, publics, code_publics, image_base, source_path, proof };
     Some((context, state))
 }
 pub struct Change {
@@ -827,7 +823,7 @@ pub fn prepare(
         if s.len != len {
             sizes.push(bald_pdb_model::Resize {
                 at: bald_pdb_model::ContributionAt {
-                    section: context.numbers[s.placement.out.index()],
+                    section: context.outputs[s.placement.out.index()].number(),
                     offset: u32::try_from(s.placement.off).map_err(|_| RANGE)?,
                 },
                 old: u32::try_from(s.len).map_err(|_| RANGE)?,
@@ -835,7 +831,7 @@ pub fn prepare(
             });
         }
         // Its contribution keeps its bytes' CRC.
-        let (number, header) = (context.numbers[s.placement.out.index()], &o.sections[si]);
+        let (number, header) = (context.outputs[s.placement.out.index()].number(), &o.sections[si]);
         if number != 0 {
             data_crcs.push(bald_pdb_model::UpdateCrc {
                 at: bald_pdb_model::ContributionAt {
@@ -901,7 +897,6 @@ impl Change {
             &defs,
             std::slice::from_ref(&c.locals),
             &c.outputs,
-            &c.numbers,
             bald_pe_write_debug::ModuleMetadata {
                 record_patches: false,
                 relocation_target: &|_, reloc| {

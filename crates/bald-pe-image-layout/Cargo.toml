@@ -37,3 +37,4 @@ workspace = true
 
 [dev-dependencies]
 bald-test-support-par.workspace = true
+bald-test-support-pe-prepared = { path = "../bald-test-support-pe-prepared" }

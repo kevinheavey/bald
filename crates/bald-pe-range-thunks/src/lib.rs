@@ -468,6 +468,7 @@ mod tests {
             deferred_merges: vec![(b".idata", b".rdata")],
             placements: vec![vec![Placement { out: text, ..Placement::default() }]],
             outsecs: vec![OutSec {
+                number: None,
                 name: b".text".to_vec(),
                 chars: 0x60000020,
                 align: 4,
@@ -483,6 +484,7 @@ mod tests {
         // second code output puts one between a branch and its target.
         assert!(sites(&objects, &sections, (0, true), 4096, None, (&ImportThunks::default(), 0)).unwrap().is_empty());
         sections.outsecs.push(OutSec {
+            number: None,
             name: b".code1".to_vec(),
             chars: 0x60000020,
             align: 4,
@@ -538,6 +540,7 @@ mod tests {
                 .iter()
                 .enumerate()
                 .map(|(i, name)| OutSec {
+                    number: None,
                     name: name.to_vec(),
                     chars: 0x60000020,
                     align: 4,

@@ -83,7 +83,6 @@ struct RelocationInputs<'a> {
     prepared: &'a Prepared<'a>,
     symbols: &'a Symbols<'a>,
     imports: &'a ImportAddresses,
-    section_numbers: &'a [u16],
 }
 
 #[expect(clippy::too_many_arguments, reason = "runtime-owned fields retain their reserved pseudo-relocation proof")]
@@ -96,7 +95,6 @@ pub fn apply(
     prepared: &Prepared<'_>,
     symbols: &Symbols<'_>,
     imports: &ImportAddresses,
-    section_numbers: &[u16],
 ) -> Result<Applied> {
     // Small images retain section parallelism: discovery is cheap, even for one object.
     let jobs = if file.len() < 8 * 1024 * 1024 {
@@ -113,7 +111,7 @@ pub fn apply(
     };
     let stage_debug = bald_pe_image_layout::layout::debug_tail(prepared, objects).is_some();
     let output = SharedMut::new(file);
-    let inputs = RelocationInputs { objects, opts, pseudo_relocs, prepared, symbols, imports, section_numbers };
+    let inputs = RelocationInputs { objects, opts, pseudo_relocs, prepared, symbols, imports };
     // Free the results before the job buffer. Reversing that order raised
     // peak memory by 1 MiB on a 160-object PDB link with the magazine allocator.
     let results = if let Some(jobs) = &jobs {
@@ -177,7 +175,7 @@ fn apply_section(
     applied: &mut Applied,
     stage_debug: bool,
 ) -> Result<()> {
-    let RelocationInputs { objects, ref opts, pseudo_relocs, prepared, symbols, imports, section_numbers } = *inputs;
+    let RelocationInputs { objects, ref opts, pseudo_relocs, prepared, symbols, imports } = *inputs;
     let oi = job.input.object().index();
     let si = job.input.section().index();
     let object = &objects[oi];
@@ -325,7 +323,7 @@ fn apply_section(
                 Some(0),
             )
         } else {
-            target_section(target, prepared, section_numbers, opts.machine, reloc.rtype)?
+            target_section(target, prepared, opts.machine, reloc.rtype)?
         };
         let absolute_section = target.out().is_none()
             && target_section_offset.is_none()
@@ -674,7 +672,6 @@ pub fn finish_deferred(
     prepared: &Prepared<'_>,
     symbols: &Symbols<'_>,
     imports: &ImportAddresses,
-    section_numbers: &[u16],
     applied: &mut Applied,
 ) -> Result<()> {
     let deferred = std::mem::take(&mut applied.deferred);
@@ -682,7 +679,7 @@ pub fn finish_deferred(
         return Ok(());
     }
     let output = SharedMut::new(file);
-    let inputs = RelocationInputs { objects, opts, pseudo_relocs, prepared, symbols, imports, section_numbers };
+    let inputs = RelocationInputs { objects, opts, pseudo_relocs, prepared, symbols, imports };
     let results: Vec<Result<Option<std::ops::Range<usize>>>> = par
         .iter(&deferred)
         .map(|&input| {
@@ -695,7 +692,7 @@ pub fn finish_deferred(
             Ok(job.map(|job| job.file))
         })
         .collect();
-    // `section_numbers` now counts the base-relocation section, so this
+    // The section order now counts the base-relocation section, so this
     // pass wrote final SECTION sentinels: they take no further `.reloc`
     // adjustment. A loaded section written again here drops the sites its
     // first pass recorded, which would otherwise be adjusted too.

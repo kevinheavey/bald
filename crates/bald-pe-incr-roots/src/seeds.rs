@@ -1,5 +1,4 @@
-use crate::{Bytes, Roots, key};
-use bald_binary_read::endian::{ByteOrder, Le};
+use crate::key;
 use bald_cache_codec::Cursor;
 
 pub(super) const BOUNDARY_WIDTH: usize = 24;
@@ -66,25 +65,9 @@ fn parse_present<'a, const WIDTH: usize>(
     }
     Some(bytes)
 }
-impl Roots<'_> {
-    /// Move cold-record defaults into the immutable prefix before publication.
-    pub fn seal(&mut self) {
-        let mut boundaries = self.initial_boundaries.slice().to_vec();
-        for row in boundaries.as_chunks_mut::<BOUNDARY_WIDTH>().0 {
-            if let Some((symbol, offset)) = self.boundaries.get(&key(row)) {
-                Le::put_at::<u32>(row, 16, *symbol);
-                Le::put_at::<u32>(row, 20, *offset);
-            }
-        }
-        self.initial_boundaries = Bytes::Owned(boundaries.into_boxed_slice());
-        self.boundaries.clear();
-        let mut sizes = self.initial_sizes.slice().to_vec();
-        for row in sizes.as_chunks_mut::<SIZE_WIDTH>().0 {
-            if let Some(size) = self.private_sizes.get(&key(row)) {
-                Le::put_at::<u32>(row, 16, *size);
-            }
-        }
-        self.initial_sizes = Bytes::Owned(sizes.into_boxed_slice());
-        self.private_sizes.clear();
-    }
+// Fill the newly allocated directories in place, before they can be borrowed.
+pub(super) fn matching<const WIDTH: usize>(bytes: &mut [u8], wanted: u128) -> impl Iterator<Item = &mut [u8; WIDTH]> {
+    let rows = bytes.as_chunks_mut::<WIDTH>().0;
+    let start = rows.partition_point(|row| key(row) < wanted);
+    rows[start..].iter_mut().take_while(move |row| key(*row) == wanted)
 }

@@ -14,7 +14,7 @@ fn store(context: &InputContext<'_>, (suffix, magic): (&str, &[u8; 8]), payload:
     ensure!(payload.len() as u64 + 32 <= MAX_MANIFEST, "CTF source manifest limit exceeded");
     let mut bytes = Vec::with_capacity(payload.len() + 32);
     bytes.extend_from_slice(magic);
-    bytes.extend_from_slice(&context.cache_recorder().next_generation());
+    bytes.extend_from_slice(&context.cache_recorder().next_generation().0);
     bytes.extend_from_slice(payload);
     bytes.extend_from_slice(&bald_input_fingerprint::probe_hash(&bytes).to_le_bytes());
     bald_atomic_write::replace(&bald_input_cache_io::side_file(cache, suffix), &bytes)?;

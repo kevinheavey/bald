@@ -64,6 +64,7 @@ fn gnu_import_tables_observe_target_words_without_changing_msvc_alignment() {
                 for defaults in [DefaultMerges::None, DefaultMerges::Msvc] {
                     let discovered = Discovered {
                         outsecs: vec![OutSec {
+                            number: None,
                             name: b".idata".to_vec(),
                             chars: 0xc0000040,
                             align: declared,
@@ -206,6 +207,7 @@ fn default_ordinary_aliases_wait_for_directory_reservations() {
         .iter()
         .enumerate()
         .map(|(i, name)| OutSec {
+            number: None,
             name: name.to_vec(),
             chars: if i == 0 || i == 3 { 0xc0000040 } else { 0x40000040 },
             align: 8,
@@ -274,6 +276,7 @@ fn early_bss_merges_keep_initialized_input_extent_and_virtual_tail() {
         for (i, name) in [b".data".as_slice(), b".bss"].into_iter().enumerate() {
             let id = OutputSectionId::from_usize_unchecked(i);
             outsecs.push(OutSec {
+                number: None,
                 name: name.to_vec(),
                 chars: objects[0].sections[i].characteristics & 0xfe0000e0,
                 align: 4,

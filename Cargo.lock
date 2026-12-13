@@ -690,7 +690,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-pe"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "bald-call-graph-types",
  "bald-llvm-lto-types",
@@ -739,7 +739,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-pe-gnu"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "bald-args-common",
  "bald-args-pe",
@@ -799,7 +799,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-pe-values"
-version = "11.0.0"
+version = "12.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -14080,6 +14080,7 @@ dependencies = [
  "anyhow",
  "bald-arm-be8",
  "bald-arm-exidx",
+ "bald-input-cache-format",
  "bald-input-cache-state",
  "bald-input-types",
  "bald-layout-types",
@@ -15358,7 +15359,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-comdat"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -15443,7 +15444,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-definition"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "anyhow",
  "bald-args-spelling",
@@ -15461,7 +15462,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-pe-definition-types"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "bald-pe-export-request",
  "bstr",
@@ -15489,7 +15490,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-dll-import"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -15532,7 +15533,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-driver-directives"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -15616,6 +15617,7 @@ dependencies = [
  "bald-driver-options",
  "bald-error",
  "bald-execution",
+ "bald-input-cache-format",
  "bald-input-cache-io",
  "bald-input-cache-state",
  "bald-input-file-name",
@@ -15689,7 +15691,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-driver-lld-options"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -15842,6 +15844,7 @@ dependencies = [
  "bald-fast-relink",
  "bald-fast-relink-plan",
  "bald-fast-relink-probe",
+ "bald-input-cache-format",
  "bald-input-cache-io",
  "bald-input-cache-manifest",
  "bald-input-cache-notes",
@@ -15883,6 +15886,7 @@ dependencies = [
  "bald-error",
  "bald-error-core",
  "bald-fast-relink-commit",
+ "bald-input-cache-format",
  "bald-input-cache-io",
  "bald-input-cache-manifest",
  "bald-input-cache-state",
@@ -15971,6 +15975,7 @@ dependencies = [
  "bald-pe-export-request",
  "bald-pe-warning",
  "bald-pe-write-plan",
+ "bald-pe-write-types",
  "bald-pool-policy",
  "bald-script-expr",
  "bald-script-name",
@@ -15992,7 +15997,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-export-request"
-version = "8.1.0"
+version = "9.0.0"
 dependencies = [
  "anyhow",
  "bald-args-spelling",
@@ -16194,7 +16199,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-gnu-defaults"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "bald-args-pe",
  "bald-coff",
@@ -16203,7 +16208,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-gnu-directives"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "anyhow",
  "bald-args-spelling",
@@ -16254,7 +16259,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-guid"
-version = "4.1.0"
+version = "5.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-cache-codec",
@@ -16273,6 +16278,7 @@ dependencies = [
  "bald-coff-archive",
  "bald-pe-guid",
  "bald-pe-write-plan",
+ "bald-pe-write-types",
 ]
 
 [[package]]
@@ -16323,7 +16329,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-icf-types"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "bald-pe-write-types",
 ]
@@ -16373,6 +16379,7 @@ dependencies = [
  "bald-rayon",
  "bald-relink-reuse",
  "bald-test-support-par",
+ "bald-test-support-pe-prepared",
  "bstr",
  "rustc-hash",
 ]
@@ -16438,7 +16445,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-implib"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -16469,7 +16476,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-implib-names"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "bald-coff-archive",
  "bald-coff-types",
@@ -16500,6 +16507,7 @@ dependencies = [
  "bald-coff",
  "bald-coff-archive",
  "bald-coff-types",
+ "bald-input-cache-format",
  "bald-input-cache-manifest",
  "bald-input-cache-state",
  "bald-par",
@@ -16887,6 +16895,7 @@ version = "1.0.0"
 dependencies = [
  "bald-cache-generation",
  "bald-coff-types",
+ "bald-input-cache-format",
  "bald-par",
  "bald-pdb-uses",
  "bald-pe-comdat",
@@ -17182,6 +17191,7 @@ dependencies = [
  "bald-coff-directive-option",
  "bald-coff-types",
  "bald-env",
+ "bald-input-cache-format",
  "bald-par",
  "bald-pdb-incremental-edits",
  "bald-pdb-incremental-state",
@@ -17299,7 +17309,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-incr-roots"
-version = "2.1.1"
+version = "3.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-cache-codec",
@@ -17425,6 +17435,7 @@ dependencies = [
  "bald-binary-read",
  "bald-cache-codec",
  "bald-coff-types",
+ "bald-input-cache-format",
  "bald-par",
  "bald-pe-guid",
  "bald-pe-incr-container",
@@ -17611,6 +17622,7 @@ dependencies = [
  "bald-coff",
  "bald-coff-archive",
  "bald-coff-types",
+ "bald-input-cache-format",
  "bald-par",
  "bald-pdb-incremental",
  "bald-pdb-model",
@@ -17713,7 +17725,10 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-library-machine"
-version = "1.1.0"
+version = "2.0.0"
+dependencies = [
+ "tempfile",
+]
 
 [[package]]
 name = "bald-pe-local-imports"
@@ -17832,7 +17847,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-option-files"
-version = "7.0.1"
+version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-coff",
@@ -18519,6 +18534,7 @@ dependencies = [
  "bald-coff-types",
  "bald-error",
  "bald-execution",
+ "bald-input-cache-format",
  "bald-par",
  "bald-pdb-model",
  "bald-pe-auto-export",
@@ -18588,6 +18604,7 @@ dependencies = [
  "bald-coff-types",
  "bald-error",
  "bald-incremental-slots",
+ "bald-input-cache-format",
  "bald-par",
  "bald-pdb-type-server",
  "bald-pdb-uses",
@@ -18735,7 +18752,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-write-types"
-version = "5.1.0"
+version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-arithmetic",

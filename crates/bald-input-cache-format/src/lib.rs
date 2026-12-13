@@ -216,11 +216,39 @@ impl CacheOutputIdentity {
     }
 }
 
+/// Identity of a complete recording, distinct from the repair state.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct Generation(pub [u8; 16]);
+/// A PE patch changes its revision while retaining the recording's generation.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct PeRevision(pub [u8; 16]);
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct CodeRoot([u8; 16]);
+
+impl CodeRoot {
+    pub fn state_map(root: [u8; 16]) -> Self {
+        Self(root)
+    }
+    /// Only PE uses the recording's generation as its repair-state identity.
+    pub fn pe_generation(generation: Generation) -> Self {
+        Self(generation.0)
+    }
+    pub fn pe_revision(revision: PeRevision) -> Self {
+        Self(revision.0)
+    }
+    pub fn bytes(self) -> [u8; 16] {
+        self.0
+    }
+}
+
 /// A decoded cache header with checked encoding and in-place repair APIs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CacheHeader {
-    pub generation: [u8; 16],
-    pub code_root: [u8; 16],
+    pub generation: Generation,
+    pub code_root: CodeRoot,
     pub elf_state: Option<std::num::NonZeroU128>,
     pub entry_count: usize,
     pub args_hash: u64,
@@ -267,8 +295,8 @@ impl CacheHeader {
         }
         let header = Self {
             elf_state: bald_input_cache_check::read_revision(&data[HEADER_ELF_STATE..HEADER_LEN])?,
-            code_root: data.get(HEADER_CODE_ROOT..HEADER_ELF_STATE)?.try_into().ok()?,
-            generation: data.get(HEADER_GENERATION..HEADER_GENERATION + 16)?.try_into().ok()?,
+            code_root: CodeRoot(data.get(HEADER_CODE_ROOT..HEADER_ELF_STATE)?.try_into().ok()?),
+            generation: Generation(data.get(HEADER_GENERATION..HEADER_GENERATION + 16)?.try_into().ok()?),
             entry_count: usize::try_from(rd_u64(data, 16)?).ok()?,
             args_hash: rd_u64(data, HEADER_ARGS)?,
             rename_args_hash: rd_u64(data, HEADER_RENAME_ARGS)?,
@@ -314,8 +342,8 @@ impl CacheHeader {
         debug_assert!(data.len() >= ENTRIES_OFFSET);
         data[..8].copy_from_slice(MAGIC);
         data[HEADER_ELF_STATE..HEADER_LEN].copy_from_slice(&bald_input_cache_check::revision_bytes(self.elf_state));
-        data[HEADER_CODE_ROOT..HEADER_ELF_STATE].copy_from_slice(&self.code_root);
-        data[HEADER_GENERATION..HEADER_GENERATION + 16].copy_from_slice(&self.generation);
+        data[HEADER_CODE_ROOT..HEADER_ELF_STATE].copy_from_slice(&self.code_root.0);
+        data[HEADER_GENERATION..HEADER_GENERATION + 16].copy_from_slice(&self.generation.0);
         Le::put_at::<u32>(data, 8, ENTRY_LEN as u32);
         Le::put_at::<u32>(data, 12, size_of::<GsymMeta>() as u32);
         Le::put_at::<u64>(data, 16, self.entry_count as u64);
@@ -343,18 +371,19 @@ impl CacheHeader {
         CacheHeaderPatch::new::<HEADER_ELF_STATE>(bald_input_cache_check::revision_bytes(Some(value)))
     }
 
-    pub fn code_root_patch(value: [u8; 16]) -> CacheHeaderPatch<16> {
-        CacheHeaderPatch::new::<HEADER_CODE_ROOT>(value)
+    /// ```compile_fail,E0308
+    /// use bald_input_cache_format::{CacheHeader, Generation};
+    /// CacheHeader::code_root_patch(Generation([1; 16]));
+    /// ```
+    pub fn code_root_patch(value: CodeRoot) -> CacheHeaderPatch<16> {
+        CacheHeaderPatch::new::<HEADER_CODE_ROOT>(value.0)
     }
-
-    pub fn generation_patch(value: [u8; 16]) -> CacheHeaderPatch<16> {
-        CacheHeaderPatch::new::<HEADER_GENERATION>(value)
+    pub fn generation_patch(value: Generation) -> CacheHeaderPatch<16> {
+        CacheHeaderPatch::new::<HEADER_GENERATION>(value.0)
     }
-
     pub fn args_hash_patch(value: u64) -> CacheHeaderPatch<8> {
         CacheHeaderPatch::new::<HEADER_ARGS>(value.to_le_bytes())
     }
-
     pub fn rename_args_hash_patch(value: u64) -> CacheHeaderPatch<8> {
         CacheHeaderPatch::new::<HEADER_RENAME_ARGS>(value.to_le_bytes())
     }
@@ -675,6 +704,9 @@ pub struct Loaded<'link> {
 }
 
 impl<'link> Loaded<'link> {
+    pub fn pe_identity(&self) -> (Generation, PeRevision) {
+        (Generation(self.generation), PeRevision(self.code_root))
+    }
     pub fn recorded_command(&self) -> recorded::RecordedCommand {
         recorded::RecordedCommand::decode(self.args_hash, self.rename_args_hash)
     }
@@ -842,8 +874,8 @@ pub fn load<'link>(storage: &'link LinkStorage, path: &Path) -> Option<Loaded<'l
     let index = bald_input_cache_index::Index::decoded(count, row, |view| view.patch = &[])?;
     Some(Loaded {
         entries: data.get(ENTRIES_OFFSET..CacheHeader::data_offset(header.entry_count)?)?,
-        generation: header.generation,
-        code_root: header.code_root,
+        generation: header.generation.0,
+        code_root: header.code_root.0,
         elf_state: header.elf_state,
         file: identity,
         index,
@@ -868,7 +900,10 @@ pub fn load<'link>(storage: &'link LinkStorage, path: &Path) -> Option<Loaded<'l
     })
 }
 
-#[cfg(test)]
-mod wire_format_tests;
 #[cfg(kani)]
 include!("../tests/kani/entries.rs");
+
+#[cfg(test)]
+mod wire_format_tests {
+    include!("../tests/wire_format/entries.rs");
+}

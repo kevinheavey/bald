@@ -27,8 +27,9 @@ fn resolved_import_is_written_at_its_first_input_name_once() {
     let defs = bald_test_support_par::par(|par| {
         NameMap::from_groups(par, &[vec![(b"main".as_slice(), Def::from_input(0x1000, text, 0, 0))]], |_, _| {})
     });
-    let sections = [(b".text".to_vec(), 0x60000020, 0x1000, 32), (b".idata".to_vec(), 0xc0000040, 0x2000, 16)].map(
-        |(name, chars, rva, size)| OutSec {
+    let sections = [(1, b".text".to_vec(), 0x60000020, 0x1000, 32), (2, b".idata".to_vec(), 0xc0000040, 0x2000, 16)]
+        .map(|(number, name, chars, rva, size)| OutSec {
+            number: std::num::NonZeroU16::new(number),
             name,
             chars,
             rva,
@@ -37,8 +38,7 @@ fn resolved_import_is_written_at_its_first_input_name_once() {
             file_off: 0,
             has_raw: true,
             initialized_size: None,
-        },
-    );
+        });
     let mut thunks = FxHashMap::default();
     thunks.insert(bstr::BString::from("foo"), 0x1010);
     let mut slots = FxHashMap::default();
@@ -48,7 +48,6 @@ fn resolved_import_is_written_at_its_first_input_name_once() {
         placements: &[vec![Placement { out: text, ..Default::default() }]],
         outsecs: &sections,
         order: &[text, data],
-        section_numbers: &[1, 2],
         local_rvas: &[vec![0x1000, u64::MAX]],
         definitions: &defs,
         alias_publics: &[],

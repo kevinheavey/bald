@@ -220,7 +220,7 @@ fn reseal_notes(file: &std::fs::File) -> bool {
 
 fn write_code_root(plan: &CacheUpdatePlan, write: &mut impl FnMut(usize, &[u8]) -> bool) -> bool {
     plan.code_root.is_none_or(|root| {
-        let patch = CacheHeader::code_root_patch(root);
+        let patch = CacheHeader::code_root_patch(bald_input_cache_format::CodeRoot::state_map(root));
         write(patch.offset(), patch.bytes())
     })
 }

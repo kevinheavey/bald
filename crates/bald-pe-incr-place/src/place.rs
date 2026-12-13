@@ -154,7 +154,10 @@ pub fn place(
         };
         if roles.len() < 1024 { roles.iter().map(key).collect() } else { par.iter(&roles).map(key).collect() }
     };
-    if roles.iter().any(|role| matches!(role, Some(Comdat::Leader { autortfm: true, .. }))) {
+    if roles
+        .iter()
+        .any(|role| matches!(role, Some(Comdat::Leader { selection: bald_pe_comdat::LeaderMode::AUTO_RTFM_ANY, .. })))
+    {
         return Err(format!("{} has an AutoRTFM COMDAT that requires selection", object.name).into());
     }
     let keys = state.section_keys.get(oi, object.data, || bald_pe_incr_model::keys::section_keys(par, object, &roles));
@@ -328,7 +331,7 @@ pub fn place(
     if comdats.0 != state.objects[oi].discarded_comdats {
         let contents = roles.iter().any(|role| {
             matches!(role, Some(Comdat::Leader { selection, .. })
-                if !matches!(*selection, bald_coff_types::IMAGE_COMDAT_SELECT_ANY | bald_coff_types::IMAGE_COMDAT_SELECT_NODUPLICATES))
+                if selection.content_sensitive())
         });
         // Its copies selected by contents as they were, each such choice is
         // too, and only its other discards need a proof.
@@ -357,7 +360,7 @@ pub fn place(
         {
             let k = leader_keys[si];
             if state.names.search(k).is_err() {
-                state.patch_comdats.entry(k).or_insert(*selection);
+                state.patch_comdats.entry(k).or_insert(selection.wire());
             }
         }
     }

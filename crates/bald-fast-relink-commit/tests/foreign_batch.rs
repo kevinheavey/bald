@@ -26,8 +26,8 @@ fn foreign_batches_seal_all_fields_before_committing_the_output_identity() {
         let mut bytes = vec![0; offset + len];
         CacheHeader {
             elf_state: None,
-            code_root: [0; 16],
-            generation: [0x29; 16],
+            code_root: bald_input_cache_format::CodeRoot::state_map([0; 16]),
+            generation: bald_input_cache_format::Generation([0x29; 16]),
             entry_count: 0,
             args_hash: 1,
             rename_args_hash: 1,

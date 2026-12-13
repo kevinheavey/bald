@@ -25,7 +25,7 @@ fn recorded(extra: &str, merge: Option<&str>, target: &str, machine: u16) -> boo
         },
         incremental: true,
         incremental_record: true,
-        incremental_generation: [7; 16],
+        incremental_generation: bald_input_cache_format::Generation([7; 16]),
         incremental_inputs: Some(["input.obj".to_owned()].into_iter().collect()),
         stdcall: StdcallExports { msvc: true, ..StdcallExports::default() },
         ..PeOptions::default()

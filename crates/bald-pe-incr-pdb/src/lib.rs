@@ -155,6 +155,7 @@ pub fn update(
         .map(|(o, &number)| {
             let raw = headers.sections.get(usize::from(number.wrapping_sub(1))).map_or(0, |h| u64::from(h.raw_size));
             OutSec {
+                number: std::num::NonZeroU16::new(number),
                 name: o.name.clone(),
                 chars: o.chars,
                 align: 1,
@@ -222,7 +223,6 @@ pub fn update(
             &defs,
             std::slice::from_ref(&layout.actual),
             &outsecs,
-            &numbers,
             bald_pe_write_debug::ModuleMetadata {
                 record_patches: false,
                 relocation_target: &|_, reloc| {

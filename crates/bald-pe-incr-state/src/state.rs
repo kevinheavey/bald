@@ -3,6 +3,7 @@
 
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_cache_codec::{Cursor, write_blob as blob, write_usize as put};
+use bald_input_cache_format::{Generation, PeRevision};
 use bald_pe_incr_container::STATE_MAGIC as MAGIC;
 use bald_pe_incr_memo::Memo;
 use bald_pe_incr_model::{FIXED_RUN, ObjectDetail, ObjectState, OutputState, Pinned, Resolved, SectionState};
@@ -35,8 +36,8 @@ pub struct State<'a> {
     pub binding_root: [u8; 16],
     /// Auto-import-only mutable ownership ledger; ordinary states retain their wire format.
     pub pseudo: Option<Vec<u8>>,
-    pub generation: [u8; 16],
-    pub revision: [u8; 16],
+    pub generation: Generation,
+    pub revision: PeRevision,
     /// Delta-coded exact users of names exceeding the small inline limit.
     pub overflow_users: Vec<u8>,
     pub symbol_shapes: Vec<[u8; 16]>,
@@ -200,18 +201,18 @@ impl<'proof> State<'proof> {
     }
 
     /// The immutable full-record generation, including bundled states.
-    pub fn recorded_generation(bytes: &[u8]) -> Option<[u8; 16]> {
+    pub fn recorded_generation(bytes: &[u8]) -> Option<Generation> {
         let (bytes, _) = bald_pe_incr_container::payload(bytes)?;
         bald_pe_incr_container::has_pseudo(bytes)?;
-        bytes.get(16..32)?.try_into().ok()
+        bytes.get(16..32)?.try_into().ok().map(Generation)
     }
 
-    pub fn recorded_revision(bytes: &[u8]) -> Option<[u8; 16]> {
+    pub fn recorded_revision(bytes: &[u8]) -> Option<PeRevision> {
         let (bytes, _) = bald_pe_incr_container::payload(bytes)?;
         bald_pe_incr_container::has_pseudo(bytes)?;
         let len = usize::try_from(Le::read::<u64>(bytes, 8)?).ok()?;
         let at = len.checked_add(48)?;
-        bytes.get(at..at.checked_add(16)?)?.try_into().ok()
+        bytes.get(at..at.checked_add(16)?)?.try_into().ok().map(PeRevision)
     }
 
     /// The slot of an object's that holds `rva`: one reaching over it, else
@@ -454,7 +455,7 @@ impl<'proof> State<'proof> {
         }
         .to_vec();
         fixed.extend_from_slice(&[0; 8]);
-        fixed.extend_from_slice(&self.generation);
+        fixed.extend_from_slice(&self.generation.0);
         blob(&mut fixed, &self.overflow_users);
         blob(&mut fixed, &self.symtab_policy);
         self.names.encode(&mut fixed);
@@ -560,7 +561,7 @@ impl<'proof> State<'proof> {
         put(out, usize::from(self.machine));
         put(out, self.image_base as usize);
         out.extend_from_slice(&self.image_hash);
-        out.extend_from_slice(&self.revision);
+        out.extend_from_slice(&self.revision.0);
         put(out, self.outputs.len());
         for o in &self.outputs {
             blob(out, &o.name);
@@ -673,7 +674,7 @@ impl<'proof> State<'proof> {
         let body = bytes.get(8..)?;
         let len = usize::try_from(Le::read::<u64>(body, 0)?).ok()?;
         let mut fixed = Cursor::new(body.get(8..8usize.checked_add(len)?)?);
-        let generation = fixed.array::<16>()?;
+        let generation = Generation(fixed.array::<16>()?);
         let overflow_users = fixed.blob()?.to_vec();
         let symtab_policy = fixed.blob()?.to_vec();
         let names = bald_pe_incr_names::Names::parse(&mut fixed)?;
@@ -765,7 +766,7 @@ impl<'proof> State<'proof> {
         let machine = u16::try_from(c.num()?).ok()?;
         let image_base = num(&mut c)?;
         let image_hash = c.array::<16>()?;
-        let revision = c.array::<16>()?;
+        let revision = PeRevision(c.array::<16>()?);
         let count = c.count(64)?;
         let mut outputs = Vec::with_capacity(count);
         for _ in 0..count {

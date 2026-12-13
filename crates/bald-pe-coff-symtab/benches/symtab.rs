@@ -58,6 +58,7 @@ fn main() {
     }
     let definitions = bald_test_support_par::par(|par| NameMap::from_groups(par, &groups, |_, _| {}));
     let sections = [OutSec {
+        number: std::num::NonZeroU16::new(1),
         name: b".text".to_vec(),
         chars: 0x60000020,
         align: 16,
@@ -90,7 +91,6 @@ fn main() {
         placements: &[],
         outsecs: &sections,
         order: &[id],
-        section_numbers: &[1],
         local_rvas: &[],
         definitions: &definitions,
         absolutes: &absolutes,

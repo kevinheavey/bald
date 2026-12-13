@@ -7,6 +7,7 @@ license.workspace = true
 repository.workspace = true
 description.workspace = true
 [dependencies]
+bald-input-cache-format.workspace = true
 bald-error-core.workspace = true
 bald-pe-warning.workspace = true
 bald-relink-reason.workspace = true

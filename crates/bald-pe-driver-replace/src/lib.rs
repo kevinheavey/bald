@@ -2,7 +2,6 @@
 //! PDB where they were, from the state the last link kept.
 use bald_input_cache_io::stat_path;
 use bald_pe_driver_relink_commit::{Commit, commit};
-use bald_pe_driver_types::GnuBuildId;
 use bald_pe_incr_files::{state_check_path, state_path, uses_paths};
 use bald_pe_relink_input::InputBytes;
 use std::path::Path;
@@ -46,12 +45,12 @@ pub fn replace(
     if c.request.options.eager_auto_import() && bald_pe_incr_container::recorded_pseudo(&state) != Some(true) {
         return Err("auto-import link lacks its runtime source ledger".into());
     }
-    let generation = c
+    let (generation, revision) = c
         .context
         .cache_read()
         .loaded()
-        .map(|loaded| loaded.generation)
-        .filter(|g| *g != [0; 16])
+        .map(|loaded| loaded.pe_identity())
+        .filter(|(generation, _)| *generation != Default::default())
         .ok_or("the cache generation is unavailable")?;
     if bald_pe_incr_state::state::State::recorded_generation(&state) != Some(generation) {
         return Err(bald_relink_reason::Decline::new(
@@ -60,8 +59,6 @@ pub fn replace(
         )
         .into());
     }
-    let revision =
-        c.context.cache_read().loaded().map(|loaded| loaded.code_root).ok_or("missing PE commit revision")?;
     if bald_pe_incr_state::state::State::recorded_revision(&state) != Some(revision) {
         return Err(bald_relink_reason::Decline::new(
             bald_relink_reason::Kind::State,
@@ -69,10 +66,8 @@ pub fn replace(
         )
         .into());
     }
-    let snapshot = snapshot.filter(|bytes| {
-        use bald_pe_incremental::incremental::{Revision, recorded_revision};
-        recorded_revision(bytes) == Some(Revision::new(revision))
-    });
+    let snapshot =
+        snapshot.filter(|bytes| bald_pe_incremental::incremental::recorded_revision(bytes) == Some(revision));
     // Map the output and PDB: a patch reads only what it changes. The maps
     // close before the commit, which may resize the files.
     let map = |path: &Path, id: bald_input_name::MetadataIdentity| -> Option<(std::fs::File, memmap2::Mmap)> {
@@ -124,7 +119,7 @@ pub fn replace(
             .or_else(|| uses.as_deref().and_then(|uses| Some([&uses.first()?[..], &uses.get(1)?[..]])))
             .map(bald_pdb_uses::uses::UseTables::from_wire),
         source_path: source_path.as_deref(),
-        fixed_guid: !c.request.options.lld_link && c.request.gnu_build_id.and_then(GnuBuildId::guid).is_some(),
+        fixed_guid: c.request.build_id().fixed_guid().is_some(),
         servers: &[],
     });
     let gc = c.request.gnu_gc();

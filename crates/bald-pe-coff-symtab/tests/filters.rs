@@ -98,8 +98,9 @@ fn build(
     let objects = [CoffObject::parse("fixture.obj", &bytes).unwrap(), CoffObject::parse("second.obj", &bytes).unwrap()];
     let first = OutputSectionId::from_usize_unchecked(0);
     let second = OutputSectionId::from_usize_unchecked(1);
-    let sections = [
+    let mut sections = [
         OutSec {
+            number: std::num::NonZeroU16::new(2),
             name: b".long.text.section".to_vec(),
             chars: 0x60000020,
             align: 16,
@@ -110,6 +111,7 @@ fn build(
             initialized_size: None,
         },
         OutSec {
+            number: std::num::NonZeroU16::new(1),
             name: b".debug_info".to_vec(),
             chars: 0x42000040,
             align: 1,
@@ -166,12 +168,12 @@ fn build(
         [0, 1].map(|_| (0..count).map(|i| if i % 7 == 0 { u64::MAX } else { 0x1000 + i as u64 }).collect());
     let mut outputs = Vec::new();
     for flags in flags {
+        sections[0].number = std::num::NonZeroU16::new(if flags & 128 == 0 { 2 } else { 0 });
         let inputs = Inputs {
             objects: &objects,
             placements: &placements,
             outsecs: &sections,
             order: &[second, first],
-            section_numbers: &[if flags & 128 == 0 { 2 } else { 0 }, 1],
             local_rvas: &local_rvas,
             definitions: &definitions,
             absolutes: &absolutes,

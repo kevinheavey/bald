@@ -63,6 +63,7 @@ bald-timing.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-input-cache-format.workspace = true
 bald-binary-read.workspace = true
 bald-test-support-par.workspace = true
 bald-test-support-pe = { path = "../bald-test-support-pe" }

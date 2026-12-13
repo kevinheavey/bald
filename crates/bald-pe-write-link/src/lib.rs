@@ -246,7 +246,6 @@ where
         synthetics: SyntheticOptions {
             ex_dll_characteristics: opts.ex_dll_characteristics.encoded(opts.cet_compat),
             build_id: opts.build_id,
-            build_id_guid: opts.build_id_guid,
             gnu_debug_directory: opts.gnu_debug_directory,
             debug_record: opts.debug_record,
             separate_debug_directory: opts.separate_debug_directory,
@@ -497,7 +496,7 @@ where
     script::write(&mut file, objects, &prepared, opts, &symbols, image_layout.headers_size)?;
     bald_pe_directory_merge::zero_storage(par, &mut file, objects, &prepared)?;
     bald_pe_write_zero_fill::zero_code_storage(par, &mut file, objects, &prepared)?;
-    let mut section_numbers = layout::section_numbers(&prepared)?;
+    layout::number_sections(&mut prepared)?;
     phase("pe-image-copy");
     // A patch that defines an executable's missing entry would leave the entry point at its fallback: record no re-placing state, so the
     // relink is in full. A DLL's entry is optional (none under /NOENTRY); a patch that defines a missing one links in full (`missing_entry`).
@@ -527,7 +526,6 @@ where
         &prepared,
         &symbols,
         &import_addresses,
-        &section_numbers,
     )?;
     let mut base_relocations = std::mem::take(&mut relocated.base_relocations);
     phase("pe-image-relocate");
@@ -558,7 +556,6 @@ where
         &mut file,
         &mut prepared,
         &mut symbols,
-        &mut section_numbers,
         if opts.image.fixed { &[] } else { &base_relocations },
         &mut relocated,
         bald_pe_debug_layout::Contexts {
@@ -664,7 +661,6 @@ where
             placements: &prepared.placements,
             outsecs: &prepared.outsecs,
             order: &prepared.order,
-            section_numbers: &section_numbers,
             local_rvas: &symbols.local_rvas,
             definitions: &symbols.definitions,
             absolutes: &symbols.absolutes,
@@ -727,7 +723,6 @@ where
                 &prepared,
                 &symbols,
                 (&import_addresses, imports),
-                &section_numbers,
                 &file,
                 &mut phase,
                 pdb_writer,
@@ -776,7 +771,6 @@ where
                 Some(inputs),
                 (objects, imports, opts),
                 (&prepared, &symbols, &import_addresses),
-                &section_numbers,
                 (file, protected, pseudo_state),
                 pdb,
             );
@@ -792,7 +786,6 @@ where
             recorded,
             (objects, imports, opts),
             (&prepared, &symbols, &import_addresses),
-            &section_numbers,
             (&file, protected, pseudo_state),
             (&patches, &states, &crcs),
         );

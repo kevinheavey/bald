@@ -181,6 +181,14 @@ pub struct StagedArtifacts<'r, 'a, 'b> {
     proof: Proof,
     request: &'r LinkRequest<'a, 'b>,
 }
+/// Only the deferred finish can certify the output and schedule its payload.
+///
+/// ```compile_fail,E0624
+/// use bald_pe_relink_artifact::{PublishedArtifacts, Update};
+/// fn split(published: PublishedArtifacts<'_, '_, '_>, cache: bald_input_cache_state::CacheRead<'_>) {
+///     published.finish(cache, Update::Null);
+/// }
+/// ```
 pub struct PublishedArtifacts<'r, 'a, 'b>(StagedArtifacts<'r, 'a, 'b>);
 
 impl<'r, 'a, 'b> StagedArtifacts<'r, 'a, 'b> {
@@ -202,7 +210,7 @@ impl PublishedArtifacts<'_, '_, '_> {
 
     /// Certify only outputs this fast link deliberately restored or patched;
     /// with the replay payload to save once the build is released.
-    pub fn finish(self, cache: CacheRead<'_>, update: Update) -> (bool, Option<PendingPayload>) {
+    fn finish(self, cache: CacheRead<'_>, update: Update) -> (bool, Option<PendingPayload>) {
         let StagedArtifacts { mut proof, request } = self.0;
         // A proven null link leaves the payload's content manifest and image
         // digest unchanged. Retain that exact seal; only repairs need a write.
@@ -261,7 +269,7 @@ impl PublishedArtifacts<'_, '_, '_> {
 /// A fast link's replay payload. Its input manifest hashes what the link
 /// read, which after a selection retry is every input (0.2 s for Debug
 /// clang): save it once the build is released, with the link's notes.
-pub struct PendingPayload {
+struct PendingPayload {
     cache: PathBuf,
     generation: Option<[u8; 16]>,
     output: PathBuf,
@@ -273,7 +281,7 @@ impl PendingPayload {
             && cache.output_path() == Some(self.output.as_path())
             && cache.loaded().map(|loaded| loaded.generation) == self.generation
     }
-    pub fn save(self, par: &bald_par::Par, cache: CacheRead<'_>) {
+    fn save(self, par: &bald_par::Par, cache: CacheRead<'_>) {
         if self.belongs_to(cache)
             && let Some(manifest) = bald_relink_artifact::input_manifest(cache)
         {

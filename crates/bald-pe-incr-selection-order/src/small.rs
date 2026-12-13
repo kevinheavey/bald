@@ -99,7 +99,7 @@ impl Small {
         pending: &mut Option<Pending>,
     ) -> Result<(), String> {
         let session = Pending::ensure(cache, pending).ok_or("selected order publication session is unavailable")?;
-        let root = self.map(&session, state.generation).ok_or("selected order promotion failed")?;
+        let root = self.map(&session, state.generation.0).ok_or("selected order promotion failed")?;
         let order = state.roots.as_mut().unwrap().selection_order.as_mut().unwrap();
         order.form = Form::Tree(root);
         Ok(())
@@ -129,12 +129,12 @@ pub(super) fn record(
 }
 /// The owner's recorded row: its digest, namespace guard and dependencies.
 pub(super) fn row(state: &State<'_>, owner: u32) -> Option<[u8; 48]> {
-    let small = Small::read(state.roots.as_ref()?.selection_order.as_ref()?.inline()?, state.generation)?;
+    let small = Small::read(state.roots.as_ref()?.selection_order.as_ref()?.inline()?, state.generation.0)?;
     small.rows.binary_search_by_key(&owner, |r| r.0).ok().map(|at| small.rows[at].1)
 }
 pub(super) fn prior(state: &State<'_>) -> Option<(Vec<u32>, bool)> {
     let order = state.roots.as_ref()?.selection_order.as_ref()?;
-    let small = Small::read(order.inline()?, state.generation)?;
+    let small = Small::read(order.inline()?, state.generation.0)?;
     Some((decode(&encode(&small.order), state)?, small.flags & COMMUTATIVE != 0))
 }
 /// False means the bounded proof was promoted before any dirty rows were read;
@@ -150,7 +150,7 @@ pub(super) fn prepare(
 ) -> Result<bool, Decline> {
     let order = state.roots.as_ref().unwrap().selection_order.as_ref().unwrap();
     let mut small = (order.inline())
-        .and_then(|inline| Small::read(inline, state.generation))
+        .and_then(|inline| Small::read(inline, state.generation.0))
         .ok_or("inline selected order proof is unavailable")?;
     let additions = objects
         .iter()
@@ -215,7 +215,7 @@ pub(super) fn prepare(
         let physical = indices(state).ok_or("physical owner index overflows")?;
         small.flags = (small.flags & !IDENTITY) | u8::from(order == physical.as_slice());
     }
-    if let Some(bytes) = small.encode(state.generation) {
+    if let Some(bytes) = small.encode(state.generation.0) {
         state.roots.as_mut().unwrap().selection_order.as_mut().unwrap().form = Form::Inline(bytes);
     } else {
         small.promote(state, cache, pending)?;

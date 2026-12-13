@@ -15,28 +15,24 @@ use bald_pe_write_types::RelocationSite;
 pub fn target_section(
     target: bald_pe_write_plan::RelocTarget,
     prepared: &Prepared<'_>,
-    section_numbers: &[u16],
     machine: u16,
     rtype: u16,
 ) -> Result<(Option<u64>, Option<u16>)> {
     let synthetic = || {
         (!target.absolute() && bald_pe_write_reloc::section_relative(machine, rtype))
-            .then(|| bald_pe_write_plan::section_at_rva(&prepared.outsecs, section_numbers, target.rva))
+            .then(|| bald_pe_write_plan::section_at_rva(&prepared.outsecs, target.rva))
             .flatten()
     };
     let Some(out) = target.out().or_else(synthetic) else {
         // MSVC's SECTION sentinel for absolute and synthetic header symbols.
-        return Ok((
-            None,
-            matches!(rtype, 10 | 13).then(|| section_numbers.iter().copied().max().unwrap_or(0).wrapping_add(1)),
-        ));
+        return Ok((None, matches!(rtype, 10 | 13).then(|| (prepared.order.len() as u16).wrapping_add(1))));
     };
     let out = prepared.canonical(out);
     let offset = target
         .rva
         .checked_sub(prepared.outsecs[out.index()].rva)
         .context("relocation target precedes its PE section")?;
-    let number = section_numbers[out.index()];
+    let number = prepared.outsecs[out.index()].number();
     Ok((Some(offset), (number != 0).then_some(number)))
 }
 

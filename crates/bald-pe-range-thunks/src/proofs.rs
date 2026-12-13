@@ -1,6 +1,6 @@
 use super::{
-    Context, OutSec, OutputSectionId, RangeThunk, RelocationSite, Result, SharedMut, arm64_branch_offset_fits, bail,
-    fits_signed, int_context, thunk_bytes, write_arm64_range_thunk,
+    BranchAddend, Context, OutSec, OutputSectionId, RangeThunk, RelocationSite, Result, SharedMut,
+    arm64_branch_offset_fits, bail, fits_signed, int_context, thunk_bytes, write_arm64_range_thunk,
 };
 
 pub(super) struct RangeThunks([(RelocationSite, RangeThunk); 2]);
@@ -47,6 +47,7 @@ fn skip_error_drop(_: &mut anyhow::Error) {}
 fn two_reserved_sites_have_one_writer_and_one_destination() {
     let out = OutputSectionId::from_usize_unchecked(0);
     let section = OutSec {
+        number: None,
         name: vec![],
         chars: 0,
         align: 4,
@@ -62,7 +63,8 @@ fn two_reserved_sites_have_one_writer_and_one_destination() {
     let effective = u64::from(kani::any::<u32>() & !3);
     let target = effective.wrapping_sub_signed(i64::from(addend));
     let id = |i| RelocationSite::from_indices_unchecked(0, 0, i);
-    let thunks = RangeThunks([0, 1].map(|i| (id(i), RangeThunk::new(out, 0, addend, i == writer))));
+    let checked = BranchAddend::new(addend).expect("mask clears both low bits");
+    let thunks = RangeThunks([0, 1].map(|i| (id(i), RangeThunk::from_addend(out, 0, checked, i == writer))));
     // Observe each site's effects in isolation. Identical redundant stores
     // would otherwise be invisible after both sites finish.
     let initial: [[u8; 12]; 2] = kani::any();

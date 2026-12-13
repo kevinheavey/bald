@@ -6,7 +6,7 @@ use bald_binary_read::{read_u16_le, read_u32_le};
 use bald_coff::CoffObject;
 #[cfg(test)]
 use bald_coff_types::IMAGE_FILE_MACHINE_AMD64;
-use bald_coff_types::{CodeViewTypeSections, IMAGE_COMDAT_SELECT_ANY, IMAGE_SCN_CNT_CODE, IMAGE_SYM_CLASS_EXTERNAL};
+use bald_coff_types::{CodeViewTypeSections, IMAGE_SCN_CNT_CODE, IMAGE_SYM_CLASS_EXTERNAL};
 use bald_error::implementation::integer_context as int_context;
 use bald_par::ParIteratorExt as _;
 use bald_pdb_model::{C13Patch, Module, PublicSymbol};
@@ -35,7 +35,6 @@ pub struct ModuleMetadata<'a, 'data> {
     pub image_base: u64,
 }
 
-#[expect(clippy::too_many_arguments, reason = "the link's parallelism and each module's inputs")]
 pub fn collect_pdb_modules_with_metadata<'a>(
     par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
@@ -43,7 +42,6 @@ pub fn collect_pdb_modules_with_metadata<'a>(
     defs: &NameMap<'_, Def>,
     local_rva: &[Vec<u64>],
     outsecs: &[OutSec],
-    out_to_pe_section: &[u16],
     metadata: ModuleMetadata<'_, 'a>,
 ) -> Result<Vec<Module<'a>>> {
     let relocation_context = DebugRelocationContext {
@@ -51,7 +49,6 @@ pub fn collect_pdb_modules_with_metadata<'a>(
         definitions: defs,
         local_rvas: local_rva,
         output_sections: outsecs,
-        pe_section_numbers: out_to_pe_section,
         fallback: metadata.relocation_target,
         image_base: metadata.image_base,
     };
@@ -117,15 +114,11 @@ fn collect_pdb_module<'a>(
                 format!("{}: PDB symbol names missing input section {}", object.name, symbol.section_number)
             })?
             .out;
-        let section = *context.pe_section_numbers.get(out.index()).with_context(|| {
-            format!("{}: PDB symbol references missing output section {}", object.name, out.index())
-        })?;
-        if section == 0 {
-            continue;
-        }
         let output = context.output_sections.get(out.index()).with_context(|| {
             format!("{}: PDB symbol references missing output section {}", object.name, out.index())
         })?;
+        let Some(section) = output.number else { continue };
+        let section = section.get();
         let offset = rva.checked_sub(output.rva).and_then(|value| u32::try_from(value).ok()).with_context(|| {
             format!("{}: symbol `{}` has an invalid PDB section offset", object.name, String::from_utf8_lossy(name))
         })?;
@@ -214,7 +207,7 @@ fn collect_pdb_module<'a>(
             (record_patches
                 && dead.is_empty()
                 && !matches!(comdats[section_index], Some(Comdat::Leader { selection, .. })
-                    if selection != IMAGE_COMDAT_SELECT_ANY))
+                    if !selection.is_any()))
             .then_some(section_index),
             &mut sources,
         )
@@ -596,6 +589,7 @@ mod tests {
         });
         let rvas = vec![vec![100, 101, 102, NO_RVA]; 2];
         let outputs = [OutSec {
+            number: std::num::NonZeroU16::new(1),
             name: b".text".to_vec(),
             chars: bald_coff_types::IMAGE_SCN_CNT_CODE,
             align: 1,
@@ -615,7 +609,6 @@ mod tests {
                     &defs,
                     &rvas,
                     &outputs,
-                    &[1],
                     ModuleMetadata {
                         record_patches: false,
                         patch_inputs: None,

@@ -15,9 +15,6 @@ impl Machine {
             Self::Elf => None,
         }
     }
-    fn legacy(self) -> u16 {
-        self.coff().unwrap_or(u16::MAX)
-    }
 }
 
 /// Probe the first object in a library. Bitcode, scripts and unreadable
@@ -75,19 +72,9 @@ pub fn coff_file_machine(path: &std::path::Path) -> Option<u16> {
     file_machine(path).and_then(Machine::coff)
 }
 
-/// Machine number of the file, preserving the historical ELF sentinel.
-pub fn library_file_machine(path: &std::path::Path) -> Option<u16> {
-    file_machine(path).map(Machine::legacy)
-}
-
 /// Whether the library at `path` is for a machine other than `machine`.
 pub fn library_file_mismatch(path: &std::path::Path, machine: Option<u16>) -> bool {
     machine.is_some_and(|machine| file_machine(path).is_some_and(|found| found != Machine::Coff(machine)))
-}
-
-/// Machine number in memory, preserving the historical ELF sentinel.
-pub fn library_data_machine(data: &[u8]) -> Option<u16> {
-    data_machine(data).map(Machine::legacy)
 }
 
 /// COFF machine for target inference and COFF-specific diagnostics.
@@ -151,5 +138,12 @@ fn foreign_members_cannot_supply_a_coff_machine() {
         assert_eq!(data_machine(&archive), expected);
         assert_eq!(coff_data_machine(&archive), expected.and_then(Machine::coff));
     }
-    assert_eq!(library_data_machine(&elf), Some(u16::MAX));
+    let dir = tempfile::tempdir().unwrap();
+    let paths = [dir.path().join("elf.o"), dir.path().join("coff.obj")];
+    std::fs::write(&paths[0], elf).unwrap();
+    std::fs::write(&paths[1], i386).unwrap();
+    assert!(library_file_mismatch(&paths[0], Some(0x14c)));
+    assert!(!library_file_mismatch(&paths[0], None));
+    assert!(!library_file_mismatch(&paths[1], Some(0x14c)));
+    assert_eq!(paths.iter().find_map(|path| coff_file_machine(path)), Some(0x14c));
 }

@@ -72,8 +72,8 @@ fn thin_archive_patches_commit_their_own_note_fields() {
             patch_offset += patch.len();
         }
         CacheHeader {
-            generation: [19; 16],
-            code_root: [0; 16],
+            generation: bald_input_cache_format::Generation([19; 16]),
+            code_root: bald_input_cache_format::CodeRoot::state_map([0; 16]),
             elf_state: None,
             entry_count: paths.len(),
             args_hash: 1,

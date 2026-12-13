@@ -216,7 +216,7 @@ pub struct PeOptions {
     /// The build is released before the link's deferred jobs run: hand the
     /// recording of the next patch's state to one ([`LinkOutput::recording`]).
     pub defer_incremental_record: bool,
-    pub incremental_generation: [u8; 16],
+    pub incremental_generation: bald_input_cache_format::Generation,
     /// Objects eligible for changed-object patches, by name: loose inputs
     /// and archive members (`archive(member)`).
     pub incremental_inputs: Option<FxHashSet<String>>,
@@ -247,9 +247,7 @@ pub struct PeOptions {
     /// `/NODBGDIRMERGE`: the debug directory in its own `.cvinfo` section.
     pub separate_debug_directory: bool,
     /// `/BUILD-ID`: a CodeView record even without a PDB.
-    pub build_id: bool,
-    /// The record's GUID, when GNU `--build-id=0x<hex>` or `uuid` fixes it.
-    pub build_id_guid: Option<[u8; 16]>,
+    pub build_id: bald_pe_write_types::BuildId,
     /// GNU ld's: the debug directory in its own `.buildid` section.
     pub gnu_debug_directory: bool,
     /// lld-link's `/DEBUG:DWARF`: a CodeView record of zeros, without a PDB.
@@ -592,6 +590,9 @@ pub fn canonical(name: &[u8]) -> &[u8] {
 
 /// An output section accumulating input contributions.
 pub struct OutSec {
+    /// One-based PE header number assigned by layout. Hidden sections have
+    /// none and a merged range inherits its parent’s number.
+    pub number: Option<std::num::NonZeroU16>,
     pub name: Vec<u8>,
     pub chars: u32,
     pub align: u64,
@@ -603,11 +604,27 @@ pub struct OutSec {
     pub initialized_size: Option<u64>,
 }
 impl OutSec {
+    /// PE and snapshot records encode a hidden section as zero.
+    #[inline]
+    pub fn number(&self) -> u16 {
+        self.number.map_or(0, std::num::NonZeroU16::get)
+    }
+
     /// Layout assigns the RVA and file offset. Until a merge limits the initialized
     /// extent, a file-backed section stores its entire virtual size.
     #[inline]
     pub fn unplaced(name: &[u8], chars: u32, align: u64, size: u64, has_raw: bool) -> Self {
-        Self { name: name.to_vec(), chars, align, size, rva: 0, file_off: 0, has_raw, initialized_size: None }
+        Self {
+            number: None,
+            name: name.to_vec(),
+            chars,
+            align,
+            size,
+            rva: 0,
+            file_off: 0,
+            has_raw,
+            initialized_size: None,
+        }
     }
 
     pub fn raw_size(&self) -> u64 {
@@ -760,16 +777,19 @@ impl Def {
 pub type RelocTarget = bald_pe_write_types::RelocTarget;
 /// Find a loader-visible section for a synthetic address. Hidden merged
 /// ranges share the parent's section number; the earliest RVA is the parent.
-pub fn section_at_rva(sections: &[OutSec], numbers: &[u16], rva: u64) -> Option<OutputSectionId> {
-    if sections.len() != numbers.len() {
-        return None;
-    }
+///
+/// ```compile_fail,E0061
+/// use bald_pe_write_plan::{OutSec, section_at_rva};
+/// fn crossed(sections: &[OutSec; 2], foreign_numbers: &[u16; 2]) {
+///     section_at_rva(sections, foreign_numbers, 10);
+/// }
+/// ```
+pub fn section_at_rva(sections: &[OutSec], rva: u64) -> Option<OutputSectionId> {
     sections
         .iter()
-        .zip(numbers)
         .enumerate()
-        .filter(|(_, (section, number))| **number != 0 && section.rva <= rva && rva - section.rva < section.size)
-        .min_by_key(|(_, (section, _))| section.rva)
+        .filter(|(_, section)| section.number.is_some() && section.rva <= rva && rva - section.rva < section.size)
+        .min_by_key(|(_, section)| section.rva)
         .map(|(index, _)| OutputSectionId::from_usize_unchecked(index))
 }
 

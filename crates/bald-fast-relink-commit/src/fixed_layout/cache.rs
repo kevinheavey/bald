@@ -43,8 +43,8 @@ pub(super) fn recorded(data: &[u8], incremental: bool, names: &NameHashContext) 
     let patch_offset = notes_offset + notes_len;
     let mut cache = vec![0; patch_offset + encoding.encoded_len()];
     CacheHeader {
-        generation: [19; 16],
-        code_root: [0; 16],
+        generation: bald_input_cache_format::Generation([19; 16]),
+        code_root: bald_input_cache_format::CodeRoot::state_map([0; 16]),
         elf_state: None,
         entry_count: 1,
         args_hash: 1,

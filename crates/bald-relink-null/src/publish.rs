@@ -28,7 +28,7 @@ pub fn publish(par: &bald_par::Par, finalized: FinalizedCache<'_>) -> Result<()>
     // Hashes were captured before release. Bind their exact source views
     // before the existing final identity checks; never read mutable inputs here.
     let blueprint = cache.read().cold_layout().and_then(|capture| {
-        bald_relink_lazy_layout::codec::prepare(pending.generation, args.args_hash(), capture.take(), &pending.notes)
+        bald_relink_lazy_layout::codec::prepare(pending.generation.0, args.args_hash(), capture.take(), &pending.notes)
     });
     let keys = cache.name_hash_keys().ok_or_else(reject)?;
     pending.notes.sort_unstable_by(|a, b| a.path.cmp(&b.path));
@@ -82,7 +82,7 @@ pub fn publish(par: &bald_par::Par, finalized: FinalizedCache<'_>) -> Result<()>
     CacheHeader {
         generation: pending.generation,
         elf_state: None,
-        code_root: [0; 16],
+        code_root: bald_input_cache_format::CodeRoot::state_map([0; 16]),
         entry_count: 0,
         args_hash: args.args_hash(),
         rename_args_hash: 0,

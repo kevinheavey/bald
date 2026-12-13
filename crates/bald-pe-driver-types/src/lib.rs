@@ -114,6 +114,11 @@ pub struct LinkRequest<'view, 'arg> {
 }
 
 impl<'view> LinkRequest<'view, '_> {
+    /// Resolve the same CodeView policy for fresh and incremental links.
+    pub fn build_id(&self) -> bald_pe_write_types::BuildId {
+        build_id(self.options.build_id, self.gnu_build_id, self.options.lld_link, self.ld_lld)
+    }
+
     /// Where the image is written, which may differ from the command-line name.
     pub fn output(&self) -> &'view std::path::Path {
         &self.common.output
@@ -281,13 +286,34 @@ pub enum GnuBuildId {
     Fixed([u8; 16]),
 }
 
-impl GnuBuildId {
-    /// The GUID the style fixes, if it fixes one.
-    pub fn guid(self) -> Option<[u8; 16]> {
-        match self {
-            Self::Hashed => None,
-            Self::Fixed(guid) => Some(guid),
-        }
+fn build_id(requested: bool, gnu: Option<GnuBuildId>, lld_link: bool, ld_lld: bool) -> bald_pe_write_types::BuildId {
+    use bald_pe_write_types::BuildId;
+    // Both LLD frontends generate their own GUID. Only the GNU-style
+    // frontend translates a GNU build ID request into a hashed record.
+    if !lld_link
+        && !ld_lld
+        && let Some(GnuBuildId::Fixed(guid)) = gnu
+    {
+        BuildId::Fixed(guid)
+    } else if requested || !lld_link && gnu.is_some() {
+        BuildId::Hashed
+    } else {
+        BuildId::Disabled
+    }
+}
+
+#[test]
+fn explicit_build_ids_only_fix_gnu_guids() {
+    use bald_pe_write_types::BuildId::{Disabled, Fixed, Hashed};
+    let guid = Some(GnuBuildId::Fixed([0xa5; 16]));
+    assert_eq!(build_id(false, guid, false, false), Fixed([0xa5; 16]));
+    assert_eq!(build_id(false, Some(GnuBuildId::Hashed), false, false), Hashed);
+    assert_eq!(build_id(false, guid, false, true), Hashed);
+    assert_eq!(build_id(false, guid, true, false), Disabled);
+    assert_eq!(build_id(true, guid, true, false), Hashed);
+    for lld in [false, true] {
+        assert_eq!(build_id(false, None, lld, false), Disabled);
+        assert_eq!(build_id(true, None, lld, false), Hashed);
     }
 }
 

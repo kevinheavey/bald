@@ -33,7 +33,7 @@ pub fn hold<'i>(
     image: &dyn Fn(usize, usize) -> Option<std::borrow::Cow<'i, [u8]>>,
     contents_hold: bool,
 ) -> bool {
-    use bald_coff_types::{IMAGE_COMDAT_SELECT_ANY, IMAGE_COMDAT_SELECT_NODUPLICATES};
+    use bald_coff_types::IMAGE_COMDAT_SELECT_ANY;
     // A section defining an external name besides its leader's, found in
     // one pass: an object can discard tens of thousands of COMDATs.
     // ...and each leader's offset in its section.
@@ -68,10 +68,10 @@ pub fn hold<'i>(
         if keep[si] != Some(false) {
             return Ok(None);
         }
-        if contents_hold && !matches!(*selection, IMAGE_COMDAT_SELECT_ANY | IMAGE_COMDAT_SELECT_NODUPLICATES) {
+        if contents_hold && selection.content_sensitive() {
             return Ok(None);
         }
-        if *selection != IMAGE_COMDAT_SELECT_ANY || others[si] {
+        if !selection.is_any() || others[si] {
             return Err(());
         }
         let k = leader_keys[si];

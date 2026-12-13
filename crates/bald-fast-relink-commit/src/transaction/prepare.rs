@@ -131,14 +131,14 @@ impl<'c> RepairedNotes<'c> {
     pub fn prepare_pe(
         mut self,
         manifest: Option<&bald_input_cache_manifest::Plan>,
-        revision: [u8; 16],
+        revision: bald_input_cache_format::PeRevision,
         rename_args_hash: u64,
         args_hash: u64,
     ) -> io::Result<ReadyToSeal<'c>> {
         if let Some(plan) = manifest {
             plan.write(&self.0.file)?;
         }
-        if self.0.write_header(&CacheHeader::code_root_patch(revision))
+        if self.0.write_header(&CacheHeader::code_root_patch(bald_input_cache_format::CodeRoot::pe_revision(revision)))
             && self.0.write_header(&CacheHeader::rename_args_hash_patch(rename_args_hash))
             && self.0.write_header(&CacheHeader::args_hash_patch(args_hash))
         {

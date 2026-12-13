@@ -108,7 +108,7 @@ impl Prepared {
         let out = output_named(&state.outputs, &state.merges, b".bss").ok_or("a COMMON has no output")?;
         let session = self.pending.as_ref().ok_or("COMMON selection lacks publication facts")?.session();
         for request in std::mem::take(&mut self.common) {
-            let prior = bald_pe_incr_common::load(&session, state.generation, request.key);
+            let prior = bald_pe_incr_common::load(&session, state.generation.0, request.key);
             let allocation = bald_pe_incr_common::allocate(
                 out,
                 &mut state.outputs[out as usize],
@@ -133,7 +133,7 @@ impl Prepared {
             }
             let after = Span { rva: allocation.rva, output: out, size: request.size };
             self.pending.as_mut().unwrap().push((
-                bald_pe_incr_common::key(state.generation, request.key),
+                bald_pe_incr_common::key(state.generation.0, request.key),
                 bald_pe_incr_common::codec::encode(allocation.arena).ok_or("invalid COMMON arena")?,
             ));
             self.values.push((request.key, Resolved::Defined { rva: allocation.rva, out }));

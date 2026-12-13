@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-input-cache-format.workspace = true
 bald-par.workspace = true
 bald-pe-relocation-routing.workspace = true
 bald-pe-guid.workspace = true

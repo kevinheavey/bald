@@ -11,9 +11,9 @@ fn header_codec_preserves_the_existing_wire_layout() {
     let data_offset = CacheHeader::data_offset(1).unwrap();
     let mut data = vec![0u8; data_offset + 64];
     let header = CacheHeader {
-        generation: [0x19; 16],
+        generation: bald_input_cache_format::Generation([0x19; 16]),
         elf_state: None,
-        code_root: [0x39; 16],
+        code_root: bald_input_cache_format::CodeRoot::state_map([0x39; 16]),
         entry_count: 1,
         args_hash: 0x11,
         rename_args_hash: 0x22,
@@ -34,6 +34,24 @@ fn header_codec_preserves_the_existing_wire_layout() {
     };
     header.encode_into(keys, &mut data);
     assert_eq!(CacheHeader::decode(&data), Some(header));
+    assert_eq!(&data[44..60], &[0x19; 16]);
+    assert_eq!(&data[200..216], &[0x39; 16]);
+    let mut updated = data.clone();
+    let mut expected = header;
+    expected.code_root = bald_input_cache_format::CodeRoot::state_map([0xa9; 16]);
+    for patch in [
+        CacheHeader::code_root_patch(expected.code_root),
+        CacheHeader::generation_patch(bald_input_cache_format::Generation([0xd1; 16])),
+    ] {
+        updated[patch.offset()..patch.offset() + 16].copy_from_slice(patch.bytes());
+        if patch.offset() == 44 {
+            expected.generation = bald_input_cache_format::Generation([0xd1; 16]);
+        }
+        let mut full = vec![0; data.len()];
+        expected.encode_into(keys, &mut full);
+        assert_eq!(updated, full);
+        assert_eq!(CacheHeader::decode(&updated), Some(expected));
+    }
     assert_eq!(CacheHeader::decode_name_hash_keys(&data).unwrap(), *keys.words());
     assert_eq!(Le::read::<u64>(&data, 32), Some(header.args_hash));
     assert_eq!(Le::read::<u64>(&data, 120), Some(0x33));

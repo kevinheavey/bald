@@ -49,7 +49,7 @@ pub fn required(
     }
     Pending::ensure(cache, pending).ok_or("import-order facts have no derived store")?;
     let pending = pending.as_ref().unwrap();
-    let ranks = pending.retained(key(state.generation, b"import-order", 0)).ok_or("missing import-order facts")?;
+    let ranks = pending.retained(key(state.generation.0, b"import-order", 0)).ok_or("missing import-order facts")?;
     if ranks.as_ref() == [0] {
         return Ok(needed);
     }
@@ -68,14 +68,14 @@ pub fn required(
             continue;
         }
         let frontier = pending
-            .retained(key(state.generation, b"import-rank", alias.import))
+            .retained(key(state.generation.0, b"import-rank", alias.import))
             .ok_or("missing GNU import archive position")?;
         let frontier = u32::from_le_bytes(frontier.as_ref().try_into().map_err(|_| "invalid import archive position")?);
         if frontier == u32::MAX {
             return Err("GNU import archive position was not recorded".into());
         }
         let selection = pending
-            .retained(key(state.generation, b"definers", base))
+            .retained(key(state.generation.0, b"definers", base))
             .and_then(|bytes| codec::decode_selection(&bytes))
             .ok_or("missing exact import-order provider facts")?;
         let section_defines = |owner| {

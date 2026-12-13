@@ -4,7 +4,7 @@ use bald_pe_write_plan::OutSec;
 use bald_pe_write_types::OutputSectionId;
 
 pub fn section(name: &[u8], chars: u32, rva: u64, size: u64, file_off: u64, has_raw: bool) -> OutSec {
-    OutSec { name: name.to_vec(), chars, align: 16, size, rva, file_off, has_raw, initialized_size: None }
+    OutSec { number: None, name: name.to_vec(), chars, align: 16, size, rva, file_off, has_raw, initialized_size: None }
 }
 
 /// Encode sections laid out one page apart, with .text first, and read the

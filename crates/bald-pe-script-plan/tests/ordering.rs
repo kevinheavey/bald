@@ -40,6 +40,7 @@ fn check(script: &str, archive: bool, reverse: bool) -> Vec<Vec<Placement>> {
         contribution_order: order,
         comdats: vec![],
         outsecs: vec![OutSec {
+            number: None,
             name: b".out".to_vec(),
             chars: 0,
             align: 1,

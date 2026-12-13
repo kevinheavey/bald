@@ -86,8 +86,8 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
             symbol.section_number > 0
                 && matches!(
                     p.comdats.get(oi).and_then(|roles| roles.get(symbol.section_number as usize - 1)),
-                    Some(Some(bald_pe_comdat::Comdat::Leader { key, selection: bald_coff_types::IMAGE_COMDAT_SELECT_ANY, .. }))
-                        if *key == name
+                    Some(Some(bald_pe_comdat::Comdat::Leader { key, selection }))
+                        if selection.is_any() && *key == name
                 )
         })
     };
@@ -314,7 +314,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
         let _ = bald_pe_incr_absolute::record_common(
             par,
             session,
-            inputs.options.incremental_generation,
+            inputs.options.incremental_generation.0,
             inputs.objects,
             &objects,
             p,
@@ -367,7 +367,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
         pseudo: None,
         ordered: (!ordered.bytes().is_empty()).then(|| Box::new(bald_pe_incr_ordered_state::Groups::new(ordered))),
         generation: inputs.options.incremental_generation,
-        revision: inputs.options.incremental_generation,
+        revision: bald_input_cache_format::PeRevision(inputs.options.incremental_generation.0),
         overflow_users: bald_pe_incr_dependencies::encode(overflow),
         symbol_shapes,
         symtab_policy,
@@ -874,14 +874,11 @@ fn untyped(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> Vec<u128> {
 /// The COMDATs some copy of which selects by size or contents: a copy
 /// selected as ANY then merges into that selection (`bald_pe_comdat`).
 fn content_comdats(par: &bald_par::Par, comdats: &[Vec<Option<bald_pe_comdat::Comdat<'_>>>]) -> Vec<u128> {
-    use bald_coff_types::{IMAGE_COMDAT_SELECT_ANY, IMAGE_COMDAT_SELECT_NODUPLICATES};
     let mut keys: Vec<u128> = par
         .iter(comdats)
         .flat_map_iter(|roles| {
             roles.iter().filter_map(|role| match role {
-                Some(bald_pe_comdat::Comdat::Leader { key, selection, .. })
-                    if !matches!(*selection, IMAGE_COMDAT_SELECT_ANY | IMAGE_COMDAT_SELECT_NODUPLICATES) =>
-                {
+                Some(bald_pe_comdat::Comdat::Leader { key, selection }) if selection.content_sensitive() => {
                     Some(name_key(key))
                 }
                 _ => None,

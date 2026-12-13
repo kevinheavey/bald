@@ -60,7 +60,7 @@ fn request<'a>(
 
 #[test]
 fn pdb_replay_refreshes_a_new_inode_only_after_verifying_its_bytes() {
-    for tamper in [false, true] {
+    for (tamper, fail_publish) in [(false, false), (true, false), (false, true)] {
         let dir = tempfile::tempdir().unwrap();
         let output = dir.path().join("app.exe");
         let pdb = dir.path().join("app.pdb");
@@ -76,8 +76,8 @@ fn pdb_replay_refreshes_a_new_inode_only_after_verifying_its_bytes() {
         let mut header = vec![0; CacheHeader::data_offset(0).unwrap()];
         CacheHeader {
             elf_state: None,
-            code_root: [0; 16],
-            generation: [0x19; 16],
+            code_root: bald_input_cache_format::CodeRoot::state_map([0; 16]),
+            generation: bald_input_cache_format::Generation([0x19; 16]),
             entry_count: 0,
             args_hash: arguments.args_hash(),
             rename_args_hash: arguments.rename_args_hash(),
@@ -126,7 +126,10 @@ fn pdb_replay_refreshes_a_new_inode_only_after_verifying_its_bytes() {
         .unwrap();
         // Preserve the old inode so the filesystem cannot recycle its number.
         std::fs::rename(&pdb, dir.path().join("old.pdb")).unwrap();
-        let transaction = OutputTransaction::default();
+        let transaction = OutputTransaction::default().with_artifact_check(Box::new(move |_, _, publishing| {
+            anyhow::ensure!(!publishing || !fail_publish, "refuse replay publication");
+            Ok(())
+        }));
         let diagnostics = Diagnostics::default();
         let options = PeArgs { pdb: Some(pdb.clone()), ..Default::default() };
         let common = common(&output);
@@ -156,7 +159,19 @@ fn pdb_replay_refreshes_a_new_inode_only_after_verifying_its_bytes() {
         .unwrap();
         let proof = bald_test_support_par::par(|par| Proof::read(par, cache, &request))
             .expect("missing PDB has sealed replay bytes");
-        let published = bald_test_support_par::par(|par| proof.stage(par, &request).unwrap().publish(par).unwrap());
+        let context = bald_input_load::InputContext::new(&storage, handles.recorder(), false, false, None);
+        let result = bald_test_support_par::par(|par| proof.stage(par, &request).unwrap().publish(par));
+        super::forget(&context);
+        if fail_publish {
+            assert!(result.is_err());
+            bald_test_support_par::par(|par| {
+                context.run_before_cache(par);
+                assert!(bald_relink_artifact::load(par, cache).is_none());
+            });
+            assert_eq!(std::fs::read(&proof_file).unwrap(), old_proof);
+            continue;
+        }
+        let published = result.unwrap();
         std::fs::File::options().write(true).open(&pdb).unwrap().set_modified(original.modified().unwrap()).unwrap();
         #[cfg(unix)]
         {
@@ -167,9 +182,15 @@ fn pdb_replay_refreshes_a_new_inode_only_after_verifying_its_bytes() {
         if tamper {
             std::fs::write(&pdb, b"edited pdb generation").unwrap();
         }
-        let (finished, payload) = published.finish(cache, Update::Null);
-        payload.into_iter().for_each(|payload| bald_test_support_par::par(|par| payload.save(par, cache)));
-        assert_eq!(finished, !tamper);
+        assert_eq!(published.finish_deferred(&context, Update::Null), !tamper);
+        bald_test_support_par::par(|par| {
+            assert!(bald_relink_artifact::load(par, cache).is_none());
+            context.run_before_cache(par);
+            assert_eq!(bald_relink_artifact::load(par, cache).is_some(), !tamper);
+            super::forget(&context);
+            context.run_before_cache(par);
+            assert!(bald_relink_artifact::load(par, cache).is_none());
+        });
         if tamper {
             assert_eq!(std::fs::read(&proof_file).unwrap(), old_proof);
             assert!(bald_test_support_par::par(|par| Proof::read(par, cache, &request)).is_none());
@@ -177,10 +198,9 @@ fn pdb_replay_refreshes_a_new_inode_only_after_verifying_its_bytes() {
             assert_eq!(std::fs::read(&proof_file).unwrap(), output_proof(&paths).unwrap());
             let next = bald_test_support_par::par(|par| Proof::read(par, cache, &request))
                 .expect("refreshed identity must support the next null link");
-            let (finished, payload) = bald_test_support_par::par(|par| {
-                next.stage(par, &request).unwrap().publish(par).unwrap().finish(cache, Update::Null)
+            let finished = bald_test_support_par::par(|par| {
+                next.stage(par, &request).unwrap().publish(par).unwrap().finish_deferred(&context, Update::Null)
             });
-            payload.into_iter().for_each(|payload| bald_test_support_par::par(|par| payload.save(par, cache)));
             assert!(finished);
         }
     }
@@ -203,8 +223,8 @@ fn a_deleted_implicit_manifest_requires_its_sealed_generation() {
         let mut bytes = vec![0; CacheHeader::data_offset(0).unwrap()];
         CacheHeader {
             elf_state: None,
-            code_root: [0; 16],
-            generation: [0x31; 16],
+            code_root: bald_input_cache_format::CodeRoot::state_map([0; 16]),
+            generation: bald_input_cache_format::Generation([0x31; 16]),
             entry_count: 0,
             args_hash: arguments.args_hash(),
             rename_args_hash: arguments.rename_args_hash(),
@@ -253,8 +273,9 @@ fn a_deleted_implicit_manifest_requires_its_sealed_generation() {
             assert!(matches!(proof.status, super::SideOutputProof::Restore(_)));
             let published = bald_test_support_par::par(|par| proof.stage(par, &request).unwrap().publish(par).unwrap());
             assert_eq!(std::fs::read(&manifest).unwrap(), b"dependency generation");
-            let (finished, payload) = published.finish(cache, Update::Null);
-            payload.into_iter().for_each(|payload| bald_test_support_par::par(|par| payload.save(par, cache)));
+            let context = bald_input_load::InputContext::new(&storage, handles.recorder(), false, false, None);
+            let finished = published.finish_deferred(&context, Update::Null);
+            bald_test_support_par::par(|par| context.run_before_cache(par));
             assert!(finished);
         }
     }

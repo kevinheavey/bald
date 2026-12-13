@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-par.workspace = true
 bald-relink-state-map.workspace = true
 bald-relink-reuse.workspace = true
+bald-input-cache-format.workspace = true
 bald-input-cache-state.workspace = true
 bald-arm-be8.workspace = true
 anyhow.workspace = true

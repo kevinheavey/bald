@@ -40,6 +40,7 @@ fn section_secrel_and_image_relative_fields_share_effective_target_coordinates()
         let object = CoffObject::parse("debug.obj", &bytes).unwrap();
         let definitions = bald_test_support_par::par(|par| NameMap::<Def>::from_groups(par, &[], |_, _| {}));
         let outputs = [OutSec {
+            number: std::num::NonZeroU16::new(3),
             name: b".merged".to_vec(),
             chars: 0x40000040,
             align: 16,
@@ -67,7 +68,6 @@ fn section_secrel_and_image_relative_fields_share_effective_target_coordinates()
                 output_sections: &outputs,
                 image_base,
                 fallback: &fallback,
-                pe_section_numbers: &[3],
             };
             let mut fields = [0u8; 10];
             Le::put_at(&mut fields, 0, 7u32);

@@ -84,7 +84,7 @@ pub fn write_dynamic<'link>(
         compare_reused,
         cet: cet
             .filter(|_| sections.android_reloc_count == 0 && arch == Arch::X86_64)
-            .map(|session| (session, cache.next_generation(), cache.read())),
+            .map(|session| (session, cache.next_generation().0, cache.read())),
         arch,
         outsecs,
         placements: &layout.sections.placements,
