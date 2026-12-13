@@ -223,7 +223,7 @@ version = "2.2.0"
 
 [[package]]
 name = "bald-args-defsym-lex"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -718,7 +718,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-script-aliases"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-script-expr",
  "bald-script-sections",
@@ -1270,7 +1270,7 @@ dependencies = [
 
 [[package]]
 name = "bald-dso-definitions"
-version = "5.0.0"
+version = "5.1.0"
 dependencies = [
  "bald-dso-gnu-hash",
  "bald-elf-abi",
@@ -1913,7 +1913,7 @@ dependencies = [
 
 [[package]]
 name = "bald-hash-slots"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-parallel-write",
 ]
@@ -2969,7 +2969,7 @@ version = "2.0.0"
 
 [[package]]
 name = "bald-layout-script-empty"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-script-sections",
@@ -2999,7 +2999,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-script-loadaddr"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "bald-script-env",
  "bald-script-expr",
@@ -3212,7 +3212,7 @@ dependencies = [
 
 [[package]]
 name = "bald-llvm-lto-policy"
-version = "4.0.0"
+version = "4.1.0"
 dependencies = [
  "anyhow",
  "bald-lto-request",
@@ -3802,7 +3802,7 @@ dependencies = [
 
 [[package]]
 name = "bald-parallel-write"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "bald-par",
  "bald-rayon",
@@ -3817,7 +3817,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-dbi"
-version = "3.0.1"
+version = "3.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -3848,7 +3848,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-index"
-version = "4.0.1"
+version = "4.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -4409,7 +4409,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-append"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-script-assignments",
  "bald-script-decls",
@@ -4420,7 +4420,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-assignments"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-par",
  "bald-script-expr",
@@ -4449,7 +4449,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-script-decls"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-error",
  "bald-par",
@@ -4459,7 +4459,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-early"
-version = "4.1.0"
+version = "5.0.0"
 dependencies = [
  "bald-error",
  "bald-error-core",
@@ -4472,7 +4472,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-env"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-script-name",
  "bald-script-relro-types",
@@ -4480,7 +4480,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-expr"
-version = "3.0.1"
+version = "4.0.0"
 dependencies = [
  "bald-error",
  "bald-error-core",
@@ -4493,7 +4493,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-file-match"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "bald-input-file-name",
  "bald-input-origin",
@@ -4516,7 +4516,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-fold"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "bald-error-core",
  "bald-script-expr",
@@ -4525,7 +4525,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-inserts"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-error",
  "bald-gnu-default-order",
@@ -4543,7 +4543,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-locations"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-script-expr",
  "bald-script-name",
@@ -4575,7 +4575,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-overwrite"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-script-sections",
 ]
@@ -4724,7 +4724,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-pattern-order"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-input-origin",
  "bald-script-sections",
@@ -4775,7 +4775,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-sort-section"
-version = "4.0.1"
+version = "5.0.0"
 dependencies = [
  "bald-script-sections",
  "bald-script-sort-policy",
