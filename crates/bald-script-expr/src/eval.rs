@@ -3,7 +3,7 @@ use crate::Expr;
 /// What a caller already knows of a condition's truth.
 pub type Conditions<'a> = &'a dyn Fn(&Expr) -> Option<bool>;
 use bald_script_env::values::{offset_end, vma};
-use bald_script_env::{Env, SectionRef, SymbolOrigin};
+use bald_script_env::{DotProvenance, Env, SectionRef, SymbolOrigin};
 use bald_script_operators::{BinOp, ConstantKind, align_n, alignment};
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Base {
@@ -140,22 +140,12 @@ impl<'a> Evaluator<'a> {
     fn rel_from_abs(&mut self, value: u64) -> Val {
         self.from_dot = true;
         if self.lld {
-            let (section, offset) =
-                self.section.map_or_else(|| self.env.dot_provenance(), |s| (Some(s.clone()), false));
-            let value = if offset {
-                if value == u64::MAX {
-                    section.as_ref().map_or(0, |s| offset_end(self.env, self.section, s))
-                } else {
-                    value
-                }
-            } else {
-                value
-            };
-            let base = match section {
-                Some(section) if offset => Base::Offset(section),
-                Some(section) if self.future_dot(&section, value) => Base::FutureDot(section),
-                Some(section) => Base::DotSection(section),
-                None => Base::Absolute,
+            let dot = self.section.map_or_else(|| self.env.dot_provenance(), |s| DotProvenance::Address(s.clone()));
+            let base = match dot {
+                DotProvenance::EarlyOffset(section) => Base::Offset(section),
+                DotProvenance::Address(section) if self.future_dot(&section, value) => Base::FutureDot(section),
+                DotProvenance::Address(section) => Base::DotSection(section),
+                DotProvenance::Absolute => Base::Absolute,
             };
             let value = self.end_offset(value, &base);
             return Val { value, base };

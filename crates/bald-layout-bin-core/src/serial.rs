@@ -13,7 +13,8 @@ use bald_layout_bin_names::{
 };
 use bald_layout_bin_script::{Contrib, ContribRank, apply_script_order};
 use bald_layout_bin_types::BinCore;
-use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, MERGE_SEC, Placement};
+use bald_layout_merge_types::MergeMapId;
+use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, Placement};
 use bald_layout_script_types::OutSecs;
 use bald_layout_types::LinkWarning;
 use bald_merge_eligibility::is_mergeable;
@@ -170,8 +171,9 @@ fn bin_impl<'link, const COMMON: bool, const ROUTING: bool>(
                 && shdr.sh_flags & SHF_MERGE != 0
                 && is_mergeable(shdr, obj.section_bytes(shndx)?, obj.relocation_count(shndx) != 0)
             {
+                let id = MergeMapId::from_usize_unchecked(merge_inputs.len());
                 merge_inputs.push(InputSectionId::from_usize_unchecked(file_idx, shndx));
-                file_placements[shndx] = Placement { out_sec: MERGE_SEC, offset: 0 };
+                file_placements[shndx] = Placement::merge(id);
                 continue;
             }
             if is_gnu_property_section(in_name) {

@@ -1,9 +1,10 @@
+use bald_address_domains::Lma;
 use bald_elf_types::{SHF_ALLOC, SHF_TLS, SHT_NOBITS};
 use bald_error::implementation::{literal, message, missing};
 use bald_layout_merge_types::OutputSection;
 use bald_layout_script_state::RelroBounds;
 use bald_layout_script_types::ScriptSecPlan;
-use bald_script_symbol_types::snapshots::Overlay;
+use bald_script_symbol_types::snapshots::{LoadAnchor, Overlay};
 /// DATA_SEGMENT_ALIGN (start, end) and DATA_SEGMENT_RELRO_END (end, padded
 /// end, prefix end) as the walker recorded them.
 pub type RelroMarks = (Option<(u64, u64)>, Option<(u64, u64, u64)>);
@@ -53,14 +54,13 @@ pub fn relro_bounds(
 /// Returns the location counter after the member.
 pub fn absent_overlay_member(
     overlay: &mut Overlay,
-    last_load: &mut Option<(u64, u64)>,
+    last_load: &mut Option<LoadAnchor>,
     group: u32,
     (address, at): (u64, Option<u64>),
 ) -> u64 {
     if overlay.group != Some(group) {
         // Without AT, the lead keeps the previous section's VMA/LMA distance.
-        let lma =
-            at.unwrap_or_else(|| last_load.map_or(address, |(vma, lma)| address.wrapping_add(lma.wrapping_sub(vma))));
+        let lma = at.unwrap_or_else(|| last_load.map_or(address, |last| last.inherit(address).get()));
         *overlay = Overlay {
             explicit_lma: at.is_some(),
             interrupted: false,
@@ -69,7 +69,7 @@ pub fn absent_overlay_member(
             lma,
             end: address,
         };
-        *last_load = Some((address, lma));
+        *last_load = Some(LoadAnchor { vma: address, lma: Lma::new(lma) });
     }
     overlay.end
 }
@@ -120,12 +120,12 @@ pub fn absent_header(
 fn note_load(
     loads: &mut bald_script_symbol_types::snapshots::LoadTracking,
     (vma, effective, load): (Option<usize>, Option<usize>, Option<usize>),
-    (address, lma, size): (u64, u64, u64),
+    (anchor, size): (LoadAnchor, u64),
     advances: bool,
 ) {
     if load.is_none() && advances {
-        loads.last[bald_layout_script_types::region_slot(vma)] = Some((address, lma));
-        loads.last_end[bald_layout_script_types::region_slot(vma)] = Some(lma.wrapping_add(size));
+        loads.last[bald_layout_script_types::region_slot(vma)] = Some(anchor);
+        loads.last_end[bald_layout_script_types::region_slot(vma)] = Some(anchor.lma.wrapping_add(size).get());
     }
     loads.previous = Some((effective, load));
 }
@@ -139,17 +139,18 @@ pub fn load_address(
     overlay: &Overlay,
     regions: &[bald_script_symbol_types::snapshots::Region],
     (vma_region, lma_region, previous_load): (Option<usize>, Option<usize>, bool),
-    (at_value, last, last_end): (Option<u64>, Option<(u64, u64)>, Option<u64>),
+    (at_value, last, last_end): (Option<u64>, Option<LoadAnchor>, Option<u64>),
     (partial, lld, insert, started): (bool, bool, bool, bool),
     (padding, declared_align): (u64, u64),
-) -> u64 {
+) -> LoadAnchor {
     use bald_arithmetic::align_up_pow2 as align_up;
     let (address, size) = (section.addr, section.size);
+    let proposed = |lma| LoadAnchor { vma: address, lma: Lma::new(lma) };
     // GNU gives a section `--section-start` places, with no AT or AT> of its
     // own, its address as its LMA: an `addr_tree` stops the previous
     // section's VMA-to-LMA delta from carrying over.
     if started && !lld && at_value.is_none() && output.is_none_or(|o| o.lma_region.is_none()) {
-        return address;
+        return proposed(address);
     }
     let allocated = section.flags & SHF_ALLOC != 0;
     let in_overlay = output.and_then(|o| o.overlay).is_some_and(|group| Some(group) == overlay.group);
@@ -165,13 +166,15 @@ pub fn load_address(
         // An intervening orphan has spent AT>'s cursor independently of the
         // overlay members. Resume there, rather than at the overlay's VMA.
         let cursor = regions[index].cursor;
-        return if output.is_some_and(|output| output.align_with_input) || Some(index) == vma_region && !named_address {
-            cursor + padding
-        } else {
-            align_up(cursor, declared_align)
-        };
+        return proposed(
+            if output.is_some_and(|output| output.align_with_input) || Some(index) == vma_region && !named_address {
+                cursor + padding
+            } else {
+                align_up(cursor, declared_align)
+            },
+        );
     }
-    if partial && (lld || at.is_none() && lma_region.is_none())
+    let lma = if partial && (lld || at.is_none() && lma_region.is_none())
         || in_overlay
             && !lld
             && (overlay.interrupted
@@ -192,10 +195,7 @@ pub fn load_address(
             // LLD expands the run-time region to dot before reading its LMA.
             align_up(cursor.max(address), section.align.max(1))
         } else if lld {
-            last.map_or_else(
-                || align_up(cursor + padding, section.align.max(1)),
-                |(vma, lma)| address.wrapping_add(lma.wrapping_sub(vma)),
-            )
+            last.map_or_else(|| align_up(cursor + padding, section.align.max(1)), |last| last.inherit(address).get())
         } else if output.is_some_and(|output| output.align_with_input) || Some(index) == vma_region && !named_address {
             cursor + padding
         } else {
@@ -203,11 +203,11 @@ pub fn load_address(
         }
     } else if lld && previous_load && !named_address {
         address
-    } else if let Some((last_vma, last_lma)) = last.filter(|_| allocated) {
-        if !lld && address < last_vma && size != 0 && address + size <= last_vma {
+    } else if let Some(anchor) = last.filter(|_| allocated) {
+        if !lld && address < anchor.vma && size != 0 && address + size <= anchor.vma {
             address
         } else {
-            let inherited = address.wrapping_add(last_lma.wrapping_sub(last_vma));
+            let inherited = anchor.inherit(address).get();
             // Default-owned NOBITS tails following INSERT keep the inherited
             // delta. Realigning their LMA can split the tail into a LOAD that
             // erases the preceding initialized page when the kernel maps it.
@@ -219,7 +219,8 @@ pub fn load_address(
         }
     } else {
         address
-    }
+    };
+    proposed(lma)
 }
 /// GNU checks memberships only for descriptions that survive; LLD ignores
 /// every membership if the script declares no PHDRS command.
@@ -297,9 +298,9 @@ pub fn finish_empty_load(
     if backend
         && section.flags & SHF_ALLOC != 0
         && loads.last[bald_layout_script_types::region_slot(regions.0)]
-            .is_none_or(|(previous, _)| section.addr >= previous)
+            .is_none_or(|previous| section.addr >= previous.vma)
     {
-        note_load(loads, regions, (section.addr, section.lma.get(), 0), !crate::is_tbss(section));
+        note_load(loads, regions, (LoadAnchor { vma: section.addr, lma: section.lma }, 0), !crate::is_tbss(section));
     }
     backend
 }
@@ -310,7 +311,7 @@ pub fn note_input_load(
     loads: &mut bald_script_symbol_types::snapshots::LoadTracking,
     section: &OutputSection,
     regions: (Option<usize>, Option<usize>, Option<usize>),
-    addresses: (u64, u64),
+    anchor: LoadAnchor,
 ) {
     if !script.lld
         && section.flags & SHF_ALLOC != 0
@@ -324,7 +325,7 @@ pub fn note_input_load(
             })
         })
     {
-        note_load(loads, regions, (addresses.0, addresses.1, section.size), !crate::is_tbss(section));
+        note_load(loads, regions, (anchor, section.size), !crate::is_tbss(section));
     }
 }
 /// GNU reports a backwards inherited placement even when it can reset its LMA.
@@ -332,18 +333,18 @@ pub fn warn_inherited_backwards(
     script: &bald_script_sections::Sections,
     (section, output): (&OutputSection, Option<&bald_script_sections::OutputSection>),
     overlay: &Overlay,
-    (at, region, last): (Option<u64>, Option<usize>, Option<(u64, u64)>),
+    (at, region, last): (Option<u64>, Option<usize>, Option<LoadAnchor>),
 ) {
     if !script.lld
         && section.flags & SHF_ALLOC != 0
         && at.is_none()
         && region.is_none()
         && !output.and_then(|output| output.overlay).is_some_and(|group| overlay.group == Some(group))
-        && last.is_some_and(|(previous, physical)| {
-            previous != physical
-                && section.addr < previous
+        && last.is_some_and(|previous| {
+            previous.vma != previous.lma.get()
+                && section.addr < previous.vma
                 && section.size != 0
-                && section.addr + section.size <= previous
+                && section.addr + section.size <= previous.vma
         })
     {
         script.lazy_warnings.push_once_parts("dot moved backwards before `", &section.name, "'");
@@ -364,7 +365,14 @@ pub fn partial_lma(
     // An ET_REL output serializes addresses as zero, so a script address
     // that wraps only leaves the counter where it was.
     let advances = !crate::is_tbss(output);
-    if crate::advance_cursor(overlay, dot, group, (output.addr, output.addr, output.size), advances).is_err()
+    if crate::advance_cursor(
+        overlay,
+        dot,
+        group,
+        (LoadAnchor { vma: output.addr, lma: output.lma }, output.size),
+        advances,
+    )
+    .is_err()
         && advances
     {
         *dot = output.addr.wrapping_add(output.size);

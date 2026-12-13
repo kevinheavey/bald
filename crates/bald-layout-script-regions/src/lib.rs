@@ -1,7 +1,8 @@
 //! Collect MEMORY exhaustion diagnostics through the whole layout walk.
 use anyhow::Result;
-use bald_script_symbol_types::snapshots::LoadTracking;
+use bald_address_domains::Lma;
 use bald_script_symbol_types::snapshots::Region;
+use bald_script_symbol_types::snapshots::{LoadAnchor, LoadTracking};
 
 include!("checks.rs");
 
@@ -612,7 +613,7 @@ pub fn load_history(
     (vma, lma, declared): (Option<usize>, Option<usize>, Option<usize>),
     (lld, in_overlay): (bool, bool),
     permissions: u32,
-) -> Option<(u64, u64)> {
+) -> Option<LoadAnchor> {
     let delta = lld
         && overlay.group.is_some()
         && !overlay.interrupted
@@ -633,14 +634,14 @@ fn load_cursor(
     output: Option<&bald_script_sections::OutputSection>,
     region: &bald_script_symbol_types::snapshots::Region,
     (shared, lld): (bool, bool),
-    (padding, lma): (u64, u64),
+    (padding, lma): (u64, Lma),
     advances: bool,
 ) -> u64 {
     let start = if lld && !shared {
         let padding = if output.is_some_and(|o| o.addr.is_some()) { 0 } else { padding };
         bald_arithmetic::align_up_pow2(region.cursor.saturating_add(padding), section.align.max(1))
     } else {
-        lma
+        lma.get()
     };
     start.saturating_add(if advances { section.size } else { 0 })
 }
@@ -653,13 +654,13 @@ pub fn advance_load_region(
     output: Option<&bald_script_sections::OutputSection>,
     (vma_region, lma_region): (Option<usize>, Option<usize>),
     (lld, allocated): (bool, bool),
-    (padding, lma): (u64, u64),
+    (padding, lma): (u64, Lma),
 ) {
     let size = outsec.size;
     if let Some(index) = lma_region
         && size != 0
         && (allocated || lld || output.is_some_and(|o| o.align_with_input))
-        && (lld || output.is_some_and(|o| o.lma_region.is_some()) || contains_address(&regions[index], lma))
+        && (lld || output.is_some_and(|o| o.lma_region.is_some()) || contains_address(&regions[index], lma.get()))
         && (!outsec.is_nobits() || lld || output.is_some_and(|o| o.align_with_input))
     {
         let shared = lld && lma_region == vma_region;

@@ -12,7 +12,7 @@ use bald_error::InternalErrorExt as _;
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_merge_types::{MergeFrag, MergeMapId, MergeWrite, MergeWritePlan, OutputSection, OutputSectionId};
-use bald_layout_placement::{MERGE_SEC, Placement};
+use bald_layout_placement::Placement;
 use bald_layout_script_types::{ScriptItem, ScriptMergeBlock, ScriptSecPlan};
 use rayon::prelude::ParallelIterator;
 use rustc_hash::FxHashMap;
@@ -146,8 +146,7 @@ fn plan_in<'link>(
                     .get_mut(section.file().index())
                     .and_then(|file| file.get_mut(section.section().index()))
                     .internal_context("internal error: merged input section is missing")?;
-                *placement = Placement { out_sec: MERGE_SEC, offset: 0 };
-                placement.set_merge_map(MergeMapId::from_usize_unchecked(next_map));
+                *placement = Placement::merge(MergeMapId::from_usize_unchecked(next_map));
                 next_map += 1;
             }
             outsecs[plan.out_sec].inputs.add_merged();

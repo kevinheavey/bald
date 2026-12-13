@@ -1,7 +1,7 @@
 //! LLD evaluates partial-link byte expressions after section VAs become zero.
 //! MEMORY fields have already consumed the raw walk values in the caller.
 use bald_layout_script_state::LayoutEnv;
-use bald_script_env::{Env, SectionRef, SymbolOrigin};
+use bald_script_env::{DotProvenance, Env, SectionRef, SymbolOrigin};
 use bald_script_expr::Expr;
 
 pub(super) fn eval(expr: &Expr, env: &LayoutEnv<'_>) -> bald_error_core::Result<u64> {
@@ -27,7 +27,7 @@ impl Env for Partial<'_> {
     fn dot_section(&self) -> Option<SectionRef> {
         self.0.dot_section()
     }
-    fn dot_provenance(&self) -> (Option<SectionRef>, bool) {
+    fn dot_provenance(&self) -> DotProvenance {
         self.0.dot_provenance()
     }
     fn symbol(&self, name: &[u8]) -> Option<u64> {

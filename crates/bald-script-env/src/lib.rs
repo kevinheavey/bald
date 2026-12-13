@@ -34,7 +34,16 @@ impl From<String> for SectionRef {
     }
 }
 
-/// A section value stores either an address or an early partial-link offset.
+/// The location counter can be absolute, based at a section address, or
+/// measured from an unplaced section during LLD partial linking.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DotProvenance {
+    Absolute,
+    Address(SectionRef),
+    EarlyOffset(SectionRef),
+}
+
+/// A symbol's origin controls its relocation and arithmetic rules.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SymbolOrigin {
     Ordinary,
@@ -57,7 +66,7 @@ pub trait Env {
     /// Relocation base of the location counter, if one has been established.
     fn dot_section(&self) -> Option<SectionRef>;
     /// Dot's value is an early section offset in LLD partial links before placement.
-    fn dot_provenance(&self) -> (Option<SectionRef>, bool);
+    fn dot_provenance(&self) -> DotProvenance;
     fn assignment_name(&self) -> Option<&[u8]> {
         None
     }
@@ -126,8 +135,8 @@ pub trait BaseEnv {
     fn dot_section(&self) -> Option<SectionRef> {
         None
     }
-    fn dot_provenance(&self) -> (Option<SectionRef>, bool) {
-        (BaseEnv::dot_section(self), false)
+    fn dot_provenance(&self) -> DotProvenance {
+        BaseEnv::dot_section(self).map_or(DotProvenance::Absolute, DotProvenance::Address)
     }
     fn assignment_name(&self) -> Option<&[u8]> {
         None
@@ -240,7 +249,7 @@ impl<T: BaseEnv> Env for T {
         BaseEnv::dot_section(self)
     }
     #[inline]
-    fn dot_provenance(&self) -> (Option<SectionRef>, bool) {
+    fn dot_provenance(&self) -> DotProvenance {
         BaseEnv::dot_provenance(self)
     }
     #[inline]

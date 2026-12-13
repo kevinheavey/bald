@@ -2,7 +2,7 @@
 //! default and from the members that default derives it from, so a wrapper
 //! that inherits a default instead of forwarding is observable.
 use crate::{Hook, Query};
-use bald_script_env::{Env, SectionRef, SymbolOrigin};
+use bald_script_env::{DotProvenance, Env, SectionRef, SymbolOrigin};
 use bald_script_relro_types::RelroAdjustment;
 use std::cell::RefCell;
 
@@ -122,8 +122,8 @@ impl Env for Distinct {
     fn dot_section(&self) -> Option<SectionRef> {
         Some(SectionRef::Output(21))
     }
-    fn dot_provenance(&self) -> (Option<SectionRef>, bool) {
-        (Some(SectionRef::Output(26)), true)
+    fn dot_provenance(&self) -> DotProvenance {
+        DotProvenance::EarlyOffset(SectionRef::Output(26))
     }
     fn symbol(&self, name: &[u8]) -> Option<u64> {
         Some(tag(name))

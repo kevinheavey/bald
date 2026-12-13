@@ -174,7 +174,7 @@ pub fn order_keys(
         if let Some(command) = output.script_index()
             && let Some(slot) = by_command.get_mut(command)
         {
-            slot.get_or_insert(index);
+            slot.get_or_insert(OutputSectionId::from_usize_unchecked(index));
         }
     }
     let placed = orphan::positions(sc, outsecs, fed, &by_command, lld, input_types, input_writable, arch);
@@ -185,14 +185,9 @@ pub fn order_keys(
     // nothing are included: GNU ld places an orphan relative to the script's
     // text, not only to the sections that survived it, so an empty
     // `.rodata :` still says where read-only orphans belong.
-    let script_secs: Vec<ScriptSection<'_>> = sc
-        .commands()
-        .iter()
-        .enumerate()
-        .filter_map(|(ci, cmd)| match cmd {
-            Command::Output(os) if !sc.dropped(ci) && !os.overwrite_orphan => Some((ci as i64, os.name.as_bytes())),
-            Command::Assign(_) | Command::Output(_) | Command::Discard(_) | Command::Assert(..) => None,
-        })
+    let description = |ci: usize| sc.commands().get(ci)?.output().filter(|os| !sc.dropped(ci) && !os.overwrite_orphan);
+    let script_secs: Vec<ScriptSection<'_>> = (0..sc.commands().len())
+        .filter_map(|ci| description(ci).map(|os| (ci as i64, os.name.as_bytes())))
         .map(|(ci, name)| match by_command[ci as usize].map(|index| &outsecs[index]) {
             Some(o) => ScriptSection {
                 command: ci,
@@ -213,10 +208,9 @@ pub fn order_keys(
             }
         })
         .collect();
-    by_command.fill(None);
-    for (index, section) in script_secs.iter().enumerate() {
-        by_command[section.command as usize] = Some(index);
-    }
+    // Each description's anchor is its own command. No second map from
+    // commands to positions in the filtered descriptions is needed.
+    drop(by_command);
     outsecs
         .iter()
         .enumerate()
@@ -234,12 +228,8 @@ pub fn order_keys(
                             if a.is_dot() || lld && o.size == 0 && !a.provide)))
                 });
             let nonalloc = nonalloc as u8;
-            match o
-                .script_index()
-                .and_then(|command| by_command.get(command).copied().flatten())
-                .map(|index| &script_secs[index])
-            {
-                Some(section) => OrderKey::new::<0>(nonalloc, section.command, 0, oi),
+            match o.script_index().filter(|&ci| description(ci).is_some()) {
+                Some(command) => OrderKey::new::<0>(nonalloc, command as i64, 0, oi),
                 None if !lld && sc.insert().is_none() && sc.overrides().section(&o.name).is_some() => {
                     OrderKey::new::<1>(nonalloc, sc.commands().len() as i64 - 1, u32::from(o.rank), oi)
                 }

@@ -114,6 +114,12 @@ pub struct Placement {
 unsafe impl bytemuck::Zeroable for Placement {}
 
 impl Placement {
+    /// A merge placement always names a reserved map, including map zero.
+    #[inline]
+    pub const fn merge(map: MergeMapId) -> Self {
+        Self { out_sec: MERGE_SEC, offset: map.get() as u64 }
+    }
+
     /// Inspect a placement without assuming its target or offset width.
     #[inline]
     pub const fn checked_merge_map(self) -> Option<MergeMapId> {

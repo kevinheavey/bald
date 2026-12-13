@@ -83,8 +83,8 @@ impl DefaultCursor {
     ) -> Option<u64> {
         let index = match event {
             bald_layout_script_state::Event::Command(index)
-            | bald_layout_script_state::Event::Section(_, Some(index)) => index,
-            bald_layout_script_state::Event::Section(..) => return None,
+            | bald_layout_script_state::Event::Section { command: Some(index), .. } => index,
+            bald_layout_script_state::Event::Section { .. } => return None,
         };
         if matches!(self.entry.commands[index], EntryCommand::Cli) {
             dots.previous = None;
@@ -103,7 +103,7 @@ impl DefaultCursor {
         dots.previous = self.tail.owner.map(OutputSectionId::index);
         Some(match self.entry.commands[index] {
             EntryCommand::Output { zero, unobserved } => {
-                *pending = unobserved && !matches!(event, bald_layout_script_state::Event::Section(..));
+                *pending = unobserved && !matches!(event, bald_layout_script_state::Event::Section { .. });
                 if zero { 0 } else { self.tail.value }
             }
             EntryCommand::Dot => {

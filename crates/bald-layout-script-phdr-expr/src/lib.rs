@@ -1,5 +1,5 @@
 //! PHDR options are evaluated in frontend-specific phases, not at segment VMA.
-use bald_script_env::{Env, SectionRef, SymbolOrigin};
+use bald_script_env::{DotProvenance, Env, SectionRef, SymbolOrigin};
 use bald_script_expr::Expr;
 use bald_script_relro_types::RelroAdjustment;
 use bald_script_sections::Sections;
@@ -289,8 +289,8 @@ impl Env for Phase<'_> {
     fn dot_section(&self) -> Option<SectionRef> {
         None
     }
-    fn dot_provenance(&self) -> (Option<SectionRef>, bool) {
-        (None, false)
+    fn dot_provenance(&self) -> DotProvenance {
+        DotProvenance::Absolute
     }
     fn symbol_section(&self, _name: &[u8]) -> Option<SectionRef> {
         None

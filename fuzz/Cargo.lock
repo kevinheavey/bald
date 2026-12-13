@@ -2954,7 +2954,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-placement"
-version = "10.0.0"
+version = "10.1.0"
 dependencies = [
  "anyhow",
  "bald-elf-types",
@@ -3007,7 +3007,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-script-loadaddr"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-script-env",
  "bald-script-expr",
@@ -4481,7 +4481,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-env"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "bald-script-name",
  "bald-script-relro-types",
@@ -4489,7 +4489,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-expr"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-error",
  "bald-error-core",
@@ -4803,6 +4803,7 @@ dependencies = [
 name = "bald-script-symbol-types"
 version = "10.0.0"
 dependencies = [
+ "bald-address-domains",
  "bald-elf-types",
  "bald-input-types",
  "bald-layout-merge-types",

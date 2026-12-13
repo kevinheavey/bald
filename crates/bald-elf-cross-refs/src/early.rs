@@ -6,7 +6,7 @@ use anyhow::Result;
 use bald_layout_merge_types::OutputSection;
 use bald_layout_script_state::ScriptSymbols;
 use bald_resolve_types::{CrossRefOwners, CrossRefTarget, Definition, Resolution, SCRIPT_ABSOLUTE};
-use bald_script_env::{BaseEnv, SectionRef, SymbolOrigin};
+use bald_script_env::{BaseEnv, DotProvenance, SectionRef, SymbolOrigin};
 use bald_script_expr::eval::SymbolSection;
 use bald_script_sections::{Command, Sections};
 use bald_script_symbol_types::snapshots::Region;
@@ -123,8 +123,8 @@ impl BaseEnv for Phase<'_, '_, '_> {
         // any section by its numeric value or the final symbol's ELF index.
         Some(SectionRef::Undefined)
     }
-    fn dot_provenance(&self) -> (Option<SectionRef>, bool) {
-        (self.dot_section(), true)
+    fn dot_provenance(&self) -> DotProvenance {
+        DotProvenance::EarlyOffset(SectionRef::Undefined)
     }
     fn symbol(&self, name: &[u8]) -> Option<u64> {
         self.values.get(name).map(|(value, _)| *value).or_else(|| self.source.lookup(name, 0).map(|(value, _)| value))

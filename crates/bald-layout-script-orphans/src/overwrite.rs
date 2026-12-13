@@ -3,19 +3,19 @@
 //! finding their physical position by LLD's rank-proximity rule.
 use crate::OrphanAnchor;
 use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_NOTE, SHT_PROGBITS};
-use bald_layout_merge_types::OutputSection;
+use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_script_sections::{Command, SecCommand, Sections};
 #[derive(Clone, Copy)]
 enum Entry {
     Command(usize),
-    Orphan(usize),
+    Orphan(OutputSectionId),
     Empty(usize, u32),
 }
 pub(super) fn positions(
     sc: &Sections,
     outsecs: &[OutputSection],
     fed: &[bool],
-    by_command: &[Option<usize>],
+    by_command: &[Option<OutputSectionId>],
     lld: bool,
     arch: bald_elf_types::Arch,
 ) -> Vec<Option<(i64, u32)>> {
@@ -31,7 +31,7 @@ pub(super) fn positions(
                     && generated[ci].is_none()
                     && matches!(&sc.commands()[ci], Command::Output(o)
                     if !retention.as_ref().unwrap().keeps(sc, ci) && o.body.iter().all(|c| matches!(c, SecCommand::Input(_)))
-                    && by_command[ci].is_none_or(|oi| !fed[oi] && !outsecs[oi].backend_metadata.produced() && !outsecs[oi].inputs.any()))
+                    && by_command[ci].is_none_or(|oi| !fed[oi.index()] && !outsecs[oi].backend_metadata.produced() && !outsecs[oi].inputs.any()))
                 {
                     continue;
                 }
@@ -39,7 +39,7 @@ pub(super) fn positions(
                 ordinal = 0;
             }
             Entry::Orphan(oi) => {
-                positions[oi] = Some((command, ordinal));
+                positions[oi.index()] = Some((command, ordinal));
                 ordinal += 1;
             }
             Entry::Empty(_, _) => {}
@@ -52,7 +52,7 @@ pub(crate) fn empty_positions(
     sc: &Sections,
     outsecs: &[OutputSection],
     fed: &[bool],
-    by_command: &[Option<usize>],
+    by_command: &[Option<OutputSectionId>],
 ) -> Vec<(usize, Option<OrphanAnchor>)> {
     let mut previous = None;
     let mut result = Vec::new();
@@ -75,7 +75,7 @@ fn plan(
     sc: &Sections,
     outsecs: &[OutputSection],
     fed: &[bool],
-    by_command: &[Option<usize>],
+    by_command: &[Option<OutputSectionId>],
     lld: bool,
     arch: bald_elf_types::Arch,
 ) -> (Vec<Entry>, Vec<Option<u32>>) {
@@ -85,14 +85,14 @@ fn plan(
         .iter()
         .enumerate()
         .filter_map(|(oi, output)| match output.script_index() {
-            Some(ci) if marked(ci) => Some(Entry::Orphan(oi)),
+            Some(ci) if marked(ci) => Some(Entry::Orphan(OutputSectionId::from_usize_unchecked(oi))),
             Some(_) => None,
             None if sc.claim_linker_made(&output.name).is_none()
                 && (!output.backend_metadata.produced()
                     || sc.default_precedes
                     || !outsecs.iter().any(|host| host.name == output.name && host.script_index().is_some())) =>
             {
-                Some(Entry::Orphan(oi))
+                Some(Entry::Orphan(OutputSectionId::from_usize_unchecked(oi)))
             }
             None => None,
         })
@@ -107,12 +107,12 @@ fn plan(
             if let Some(oi) = by_command[ci] {
                 if output.overwrite_orphan
                     && !output.nonalloc
-                    && !fed.get(oi).copied().unwrap_or(false)
+                    && !fed.get(oi.index()).copied().unwrap_or(false)
                     && !outsecs[oi].backend_metadata.produced()
                     && !outsecs[oi].inputs.merged()
                 {
                     inherits.push((oi, inherited));
-                } else if fed.get(oi).copied().unwrap_or(false)
+                } else if fed.get(oi.index()).copied().unwrap_or(false)
                     || outsecs[oi].backend_metadata.produced()
                     || outsecs[oi].inputs.merged()
                 {
@@ -228,7 +228,7 @@ fn plan(
         if let Some(value) = output.script_index().and_then(|ci| generated[ci]) {
             return Some(value);
         }
-        (fed.get(oi).copied().unwrap_or(false)
+        (fed.get(oi.index()).copied().unwrap_or(false)
             || output.backend_metadata.produced()
             || output.inputs.merged()
             || lld && output.inputs.boundary() && output.script_index().is_some_and(|index| matches!(&sc.commands()[index], Command::Output(description) if description.class_reference))

@@ -7,7 +7,7 @@ use bald_layout_script_types::{
     LinkerMade, MemoryRegionUsage, ReplayOut, ScriptDataSite, ScriptDot, ScriptSecPlan, ScriptWrite,
 };
 use bald_resolve_types::{Definition, Resolution};
-use bald_script_env::{BaseEnv, SectionRef};
+use bald_script_env::{BaseEnv, DotProvenance, SectionRef};
 use bald_script_expr::{AssignId, eval::SymbolSection};
 use bald_script_sections::Sections;
 use bald_script_symbol_types::snapshots::{Region, SectionSnapshot};
@@ -289,14 +289,16 @@ impl BaseEnv for LayoutEnv<'_> {
             None => true,
         }
     }
-    fn dot_provenance(&self) -> (Option<SectionRef>, bool) {
-        let section = self.dot_section();
-        let offset = self.relocatable
+    fn dot_provenance(&self) -> DotProvenance {
+        let Some(owner) = self.dot_section() else { return DotProvenance::Absolute };
+        if self.relocatable
             && self.sc.lld
-            && section
-                .as_ref()
-                .is_some_and(|owner| bald_script_symbol_types::offsets::unplaced(owner, self.outsecs, self.placed));
-        (section, offset)
+            && bald_script_symbol_types::offsets::unplaced(&owner, self.outsecs, self.placed)
+        {
+            DotProvenance::EarlyOffset(owner)
+        } else {
+            DotProvenance::Address(owner)
+        }
     }
     fn symbol(&self, name: &[u8]) -> Option<u64> {
         // A script assignment outranks an object's definition, as in ld.
@@ -679,12 +681,12 @@ impl Replayed {
     }
 }
 /// A script command or output section in walk order.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
     /// Run command i: assignment, assertion, or an output that placed nothing.
     Command(usize),
-    /// Place output section `si`; `cmd` is `None` for an orphan.
-    Section(usize, Option<usize>),
+    /// An orphan has no script command.
+    Section { output: OutputSectionId, command: Option<usize> },
 }
 pub struct PassInputs<'a> {
     /// Converging LOAD reservation; zero for raw expression-only walks.

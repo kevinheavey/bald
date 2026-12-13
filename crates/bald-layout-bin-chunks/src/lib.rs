@@ -8,11 +8,16 @@ bald_id::define_u32_id! {
     pub struct ChunkId;
 }
 
+bald_id::define_u32_id! {
+    /// Ordinal in this file's retained merge sections, before the serial fold.
+    pub struct FileMergeId;
+}
+
 /// Per-section binning verdict from the parallel classification pass.
 #[derive(Clone, Copy)]
 pub enum SecClass {
     Dropped,
-    Merge,
+    Merge(FileMergeId),
     EhFrame,
     Property,
     /// `.riscv.attributes`: consumed into one synthetic merged section.
@@ -49,7 +54,7 @@ impl PackedClass {
     pub fn new(class: SecClass) -> Self {
         let (code, rel) = match class {
             SecClass::Dropped => (0, 0),
-            SecClass::Merge => (1, 0),
+            SecClass::Merge(id) => (1, id.get()),
             SecClass::EhFrame => (2, 0),
             SecClass::Property => (3, 0),
             SecClass::RiscvAttrs => (4, 0),
@@ -65,7 +70,7 @@ impl PackedClass {
     pub fn get(self) -> SecClass {
         match self.code {
             0 => SecClass::Dropped,
-            1 => SecClass::Merge,
+            1 => SecClass::Merge(FileMergeId::from_u32(self.rel)),
             2 => SecClass::EhFrame,
             3 => SecClass::Property,
             4 => SecClass::RiscvAttrs,

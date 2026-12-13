@@ -38,6 +38,20 @@ impl<'link> MergeRows<'link> {
         Self { inputs, maps }
     }
 
+    /// Binning already assigned map IDs in scan order. Do not touch the
+    /// per-file placements a second time when building their fragment maps.
+    pub fn from_assigned(
+        inputs: Vec<InputSectionId>,
+        placements: &[&mut [Placement]],
+        build: impl FnMut(usize) -> FragMap<'link>,
+    ) -> Self {
+        debug_assert!(inputs.iter().enumerate().all(|(i, s)| {
+            placements[s.file().index()][s.section().index()].checked_merge_map().is_some_and(|id| id.index() == i)
+        }));
+        let maps = (0..inputs.len()).map(build).collect();
+        Self { inputs, maps }
+    }
+
     /// The script planner has already assigned these slots in member order.
     pub fn push_script(
         &mut self,

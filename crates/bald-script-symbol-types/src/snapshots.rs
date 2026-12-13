@@ -1,4 +1,6 @@
 //! Convergence snapshots and immutable backend-section measurements.
+use bald_address_domains::Lma;
+
 /// One output section's addresses from the previous convergence pass.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -55,12 +57,30 @@ impl Overlay {
     }
 }
 
+/// A script's proposed load address paired with the address where it runs.
+/// A program header may override the output LMA without changing this history.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LoadAnchor {
+    pub vma: u64,
+    pub lma: Lma,
+}
+
+impl LoadAnchor {
+    /// Preserve the LMA-to-VMA delta even when either address wraps.
+    #[inline]
+    pub const fn inherit(self, address: u64) -> Lma {
+        self.lma.wrapping_add(address.wrapping_sub(self.vma))
+    }
+}
+
+const _: [(); 16] = [(); std::mem::size_of::<LoadAnchor>()];
+
 /// What GNU ld consults to give a section without `AT` a load address.
 #[derive(Default)]
 pub struct LoadTracking {
     /// Per run-time region (slot 0 for none): the address and load address
     /// of the last section placed there without a load region.
-    pub last: Vec<Option<(u64, u64)>>,
+    pub last: Vec<Option<LoadAnchor>>,
     /// End of the last section without a load region, for overlay chaining.
     pub last_end: Vec<Option<u64>>,
     pub assigned: Vec<Option<usize>>,

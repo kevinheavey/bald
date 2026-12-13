@@ -1,4 +1,5 @@
 pub mod gnu_text;
+pub mod merges;
 use anyhow::{Context, Result, bail};
 use bald_arithmetic::Pow2Alignment;
 use bald_elf_section_contracts::{Contract, ContractOptions, FileContracts, NameKind, contract};
@@ -7,10 +8,10 @@ use bald_input_policy::warnings::Sections as WarningSections;
 use bald_input_storage::{LinkStorage, par_collect_ok};
 use bald_input_types::{FileId, FileRef, InputSectionId, ObjectFile, SectionId};
 use bald_layout_bin_active_set::{ActiveSet, PLACE_OVERFLOW, PreSec};
-use bald_layout_bin_chunks::ChunkId;
 use bald_layout_bin_chunks::lookup::ChunkLookup;
 use bald_layout_bin_chunks::names::{NameKey, NameLookup};
 use bald_layout_bin_chunks::{Chunk, Chunks, PackedClass, SecClass};
+use bald_layout_bin_chunks::{ChunkId, FileMergeId};
 use bald_layout_bin_names::{
     DebugOutput, OrphanNaming, SectionDisposition, classified_name, decompressed_debug_suffix,
     incremental_pad_eligible, incremental_slot, is_eh_frame_section, is_gnu_property_section,
@@ -498,7 +499,7 @@ fn allocate_bin<'link>(
                 active_secs: pre.map(|p| p.active),
                 chunks: Chunks::new(),
                 stack_exec: pre.is_some_and(|p| p.stack_exec),
-                merge_secs: &[],
+                merge_secs: merges::FileMerges::pending(&[]),
                 special_secs: &[],
                 priority_secs: pre.map_or(&[], |p| p.priority_secs),
                 link_order_secs: pre.map_or(&[], |p| p.link_order_secs),
@@ -542,7 +543,7 @@ pub fn pack_file<'link>(
         }
         match p {
             PreSec::Merge => {
-                classes[shndx] = PackedClass::new(SecClass::Merge);
+                classes[shndx] = PackedClass::new(SecClass::Merge(FileMergeId::from_usize_unchecked(merge.len())));
                 merge.push(SectionId::from_usize_unchecked(shndx));
             }
             PreSec::Property => {
@@ -601,7 +602,7 @@ pub fn pack_file<'link>(
     }
     fb.classes = classes;
     (fb.merge_secs, fb.special_secs) =
-        storage.with_arena(|arena| (arena.copy_slice(&merge), arena.copy_slice(&special)));
+        storage.with_arena(|arena| (merges::FileMerges::pending(arena.copy_slice(&merge)), arena.copy_slice(&special)));
     Ok(fb)
 }
 
@@ -620,7 +621,7 @@ pub struct FileBin<'link> {
     pub stack_exec: bool,
     /// Section indices classified Merge / Property / RiscvAttrs, so the
     /// serial fold visits them directly.
-    pub merge_secs: &'link [SectionId],
+    pub merge_secs: merges::FileMerges<'link>,
     pub special_secs: &'link [SectionId],
     /// Init/fini-array contributors compacted during classification.
     pub priority_secs: &'link [SectionId],
@@ -684,7 +685,7 @@ fn classify_file_impl<'link, const COMMON: bool>(
         let (name, rank) = match decision {
             Decision::Skip => continue,
             Decision::Merge => {
-                classes[shndx] = PackedClass::new(SecClass::Merge);
+                classes[shndx] = PackedClass::new(SecClass::Merge(FileMergeId::from_usize_unchecked(merge.len())));
                 merge.push(SectionId::from_usize_unchecked(shndx));
                 continue;
             }
@@ -722,7 +723,7 @@ fn classify_file_impl<'link, const COMMON: bool>(
     }
     fb.classes = classes;
     (fb.merge_secs, fb.special_secs) =
-        storage.with_arena(|arena| (arena.copy_slice(&merge), arena.copy_slice(&special)));
+        storage.with_arena(|arena| (merges::FileMerges::pending(arena.copy_slice(&merge)), arena.copy_slice(&special)));
     storage.with_arena(|arena| {
         fb.priority_secs = arena.copy_slice(&priority_secs);
         fb.warning_secs = arena.copy_slice(&warning_secs);
