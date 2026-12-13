@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from kani_coverage import INCOMPLETE
-from kani import CRATE_SECONDS, KANI_VERSION, ROOT, harness_options, installed_version, kani_environment
+from kani import KANI_VERSION, MUTATION_SECONDS, ROOT, harness_options, installed_version, kani_environment
 
 
 @dataclass(frozen=True)
@@ -117,22 +117,8 @@ def select(cases, selectors, exact, index, count):
         return []
 
     def cost(group):
-        # Use the suite's slowest harness as a proxy. Serial suites
-        # instead estimate all harnesses together. For these and large
-        # outliers use rounded per-run times from local Kani 0.68 replays.
-        crate = group[0].proof.parts[1]
-        seconds = CRATE_SECONDS.get(crate, 35)
-        if group[0].harness == "pending_routes_reach_the_file_before_clearance":
-            seconds = 1007
-        elif crate == "bald-response":
-            seconds = 325 if group[0].name == "DRV3" else 65
-        elif crate == "bald-layout-bin-merge-scan":
-            seconds = 50
-        elif crate == "bald-layout-dyn-gnu-order":
-            # LAY2 exercises scatter, not the expensive lookup fixtures.
-            seconds = 35
-        elif group[0].name in {"MEM5.origin", "RES5.refs"}:
-            seconds = 15
+        # One clean baseline plus one run per mutation of this harness.
+        seconds = MUTATION_SECONDS.get(group[0].harness, 35)
         return seconds * (1 + len(group))
 
     loads = [0] * min(count, len(groups))
