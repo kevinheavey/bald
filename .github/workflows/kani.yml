@@ -2,6 +2,7 @@ name: Kani proofs
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, closed]
   push:
     branches: [main]
   schedule:
@@ -26,6 +27,8 @@ concurrency:
 
 jobs:
   plan:
+    # A close event cancels outstanding PR work via concurrency. Pushes verify merges.
+    if: github.event.action != 'closed'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
