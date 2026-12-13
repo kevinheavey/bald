@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 pub mod mapping;
+pub mod properties;
 
 use object::LittleEndian as Le;
 use object::elf;
@@ -56,6 +57,7 @@ pub struct Section<'a> {
     pub offset: u64,
     pub size: u64,
     pub align: u64,
+    pub entsize: u64,
     pub link: usize,
     pub info: usize,
     /// Empty for NOBITS, even when the memory size is nonzero.
@@ -205,11 +207,23 @@ fn segments(header: &elf::FileHeader64<Le>, data: &[u8]) -> Result<Vec<Segment>,
 /// Read all records in the ordinary, single-static-symbol-table ELF64 profile.
 /// Unsupported features and incomplete records both prevent a successful read.
 pub fn parse(data: &[u8]) -> Result<Elf<'_>, ReadError> {
+    read(data, false)
+}
+
+/// Read an ET_DYN image. Dynamic records remain available as section
+/// bytes. The PIE checker validates the loader's tables from those bytes,
+/// independently of the optional static symbol table and input RELAs.
+pub fn parse_pie(data: &[u8]) -> Result<Elf<'_>, ReadError> {
+    read(data, true)
+}
+
+fn read(data: &[u8], pie: bool) -> Result<Elf<'_>, ReadError> {
     let header = elf::FileHeader64::<Le>::parse(data).map_err(|e| e.to_string())?;
     let kind = header.e_type(Le);
     if !header.is_little_endian()
         || header.e_machine(Le) != elf::EM_X86_64
-        || !matches!(kind, elf::ET_REL | elf::ET_EXEC)
+        || !matches!(kind, elf::ET_REL | elf::ET_EXEC | elf::ET_DYN)
+        || (kind == elf::ET_DYN) != pie
     {
         return Err(ReadError::Unsupported("ELF target or type".into()));
     }
@@ -254,6 +268,7 @@ pub fn parse(data: &[u8]) -> Result<Elf<'_>, ReadError> {
             offset: raw.sh_offset(Le),
             size: raw.sh_size(Le),
             align: raw.sh_addralign(Le),
+            entsize: raw.sh_entsize(Le),
             link: raw.sh_link(Le) as usize,
             info: raw.sh_info(Le) as usize,
             // A zero-size contribution need not have a backing file range.
@@ -273,6 +288,12 @@ pub fn parse(data: &[u8]) -> Result<Elf<'_>, ReadError> {
             return Err(ReadError::Unsupported(format!("compressed section {index}")));
         }
         match section.kind {
+            elf::SHT_RELA | elf::SHT_DYNSYM | elf::SHT_RELR if pie => {
+                let width = if section.kind == elf::SHT_RELR { 8 } else { 24 };
+                if section.entsize != width || !section.size.is_multiple_of(width) {
+                    return Err(format!("invalid dynamic table width in section {index}").into());
+                }
+            }
             elf::SHT_SYMTAB | elf::SHT_RELA => {
                 if raw.sh_entsize(Le) != 24 {
                     return Err(format!("wrong entry size in section {index}").into());
@@ -304,6 +325,6 @@ pub fn parse(data: &[u8]) -> Result<Elf<'_>, ReadError> {
         Some(i) => symbols(headers, &sections[i], data)?,
         None => Vec::new(),
     };
-    let relas = relocations(&sections, symtab, symbols.len())?;
+    let relas = if pie { Vec::new() } else { relocations(&sections, symtab, symbols.len())? };
     Ok(Elf { kind, entry: header.e_entry(Le), phoff, sections, segments, symbols, relas })
 }
