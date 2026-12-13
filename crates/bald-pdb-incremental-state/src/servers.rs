@@ -13,6 +13,7 @@
 //! to consecutive indices: a chunk holds each index's difference from the
 //! one before, zigzag LEB128, about a quarter of their size.
 
+use anyhow::Context as _;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_codeview_types::{FIRST, Index, Map, Merged, Space};
 
@@ -20,30 +21,33 @@ use bald_codeview_types::{FIRST, Index, Map, Merged, Space};
 pub const STREAM: &str = "/bald-type-servers";
 const MAGIC: &[u8; 4] = b"BTS2";
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Chunk {
-    pub kind: usize,
-    pub first: usize,
-    pub count: usize,
-    pub offset: usize,
-    /// Its bytes.
-    pub len: usize,
+struct Chunk {
+    kind: usize,
+    first: usize,
+    count: usize,
+    offset: usize,
+    len: usize,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
     pub path: String,
     pub guid: [u8; 16],
     pub digest: [u8; 16],
     pub counts: [usize; 3],
-    pub chunks: Vec<Chunk>,
+    chunks: Vec<Chunk>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// The directory and the only bytes its offsets describe. The old footer
+/// is discarded on parse, leaving its space for growing maps.
 pub struct Directory {
-    pub entries: Vec<Entry>,
-    /// Where the directory starts: chunks end there.
-    pub at: usize,
+    entries: Vec<Entry>,
+    bytes: Vec<u8>,
+    kept: usize,
+}
+
+pub struct Update {
+    pub bytes: Vec<u8>,
+    pub kept: usize,
 }
 
 /// Append `indices`, all of `space`, as a chunk's bytes.
@@ -134,24 +138,23 @@ pub fn encode(par: &bald_par::Par, merged: &Merged, wanted: impl Fn(usize) -> bo
         })
         .collect();
     let mut out = Vec::with_capacity(encoded.iter().flatten().map(|(_, bytes)| bytes.len()).sum::<usize>() + 4096);
-    let mut directory = Directory::default();
+    let mut entries = Vec::new();
     for (mut entry, bytes) in encoded.into_iter().flatten() {
         entry.chunks.iter_mut().for_each(|chunk| chunk.offset += out.len());
         out.extend_from_slice(&bytes);
-        directory.entries.push(entry);
+        entries.push(entry);
     }
-    if directory.entries.is_empty() {
+    if entries.is_empty() {
         return None;
     }
-    directory.at = out.len();
-    write_directory(&mut out, &directory)?;
+    write_directory(&mut out, &entries)?;
     Some(out)
 }
 
-fn write_directory(out: &mut Vec<u8>, directory: &Directory) -> Option<()> {
+fn write_directory(out: &mut Vec<u8>, entries: &[Entry]) -> Option<()> {
     let at = out.len();
-    put(out, directory.entries.len())?;
-    for entry in &directory.entries {
+    put(out, entries.len())?;
+    for entry in entries {
         put(out, entry.path.len())?;
         out.extend_from_slice(entry.path.as_bytes());
         out.extend_from_slice(&entry.guid);
@@ -191,12 +194,12 @@ impl Reader<'_> {
 }
 
 /// The stream's directory, if it is one.
-pub fn parse(stream: &[u8]) -> Option<Directory> {
+pub fn parse(mut stream: Vec<u8>) -> Option<Directory> {
     let footer = stream.len().checked_sub(8)?;
     if &stream[footer + 4..] != MAGIC {
         return None;
     }
-    let at = Le::get_at::<u32>(stream, footer) as usize;
+    let at = Le::get_at::<u32>(&stream, footer) as usize;
     let mut reader = Reader { bytes: stream.get(..footer)?, at };
     let count = reader.num()?;
     let mut entries = Vec::with_capacity(count.min(1 << 16));
@@ -221,23 +224,32 @@ pub fn parse(stream: &[u8]) -> Option<Directory> {
             .collect::<Option<Vec<_>>>()?;
         entries.push(Entry { path, guid, digest, counts, chunks });
     }
-    (reader.at == footer).then_some(Directory { entries, at })
+    if reader.at != footer {
+        return None;
+    }
+    stream.truncate(at);
+    Some(Directory { entries, bytes: stream, kept: at })
 }
 
-impl Entry {
+impl Directory {
+    pub fn entries(&self) -> &[Entry] {
+        &self.entries
+    }
+
     /// The map of the compiler PDB's records as the entry counts them: TPI,
     /// then IPI and converted names.
-    pub fn map(&self, stream: &[u8]) -> Option<Map> {
+    pub fn map(&self, at: usize) -> Option<Map> {
+        let entry = self.entries.get(at)?;
         let mut parts: [Vec<Index>; 3] = Default::default();
-        for chunk in &self.chunks {
+        for chunk in &entry.chunks {
             let part = &mut parts[chunk.kind];
             if part.len() != chunk.first {
                 return None;
             }
             let space = if chunk.kind == 0 { Space::Type } else { Space::Id };
-            read_chunk(stream.get(chunk.offset..chunk.offset + chunk.len)?, chunk.count, space, part)?;
+            read_chunk(self.bytes.get(chunk.offset..chunk.offset + chunk.len)?, chunk.count, space, part)?;
         }
-        if parts.iter().map(Vec::len).ne(self.counts) {
+        if parts.iter().map(Vec::len).ne(entry.counts) {
             return None;
         }
         let [types, ids, strings] = parts;
@@ -245,54 +257,52 @@ impl Entry {
         let records: Vec<Index> = types.into_iter().chain(ids).chain(strings).collect();
         Some(Map { records: records.into(), id_start: Some(id_start) })
     }
-}
 
-/// Grow `directory`'s entry `at` to the compiler PDB `map` is of, whose
-/// first records are the entry's: returns the chunk of its new indices,
-/// which the stream gains where its chunks end. `finish` then writes the
-/// directory after them.
-pub fn append(
-    directory: &mut Directory,
-    at: usize,
-    map: &Map,
-    counts: [usize; 3],
-    digest: [u8; 16],
-) -> Option<Vec<u8>> {
-    let entry = directory.entries.get_mut(at)?;
-    let id_start = map.id_start?;
-    if id_start != counts[0] || map.records.len() != counts.iter().sum::<usize>() {
-        return None;
-    }
-    let mut out = Vec::new();
-    let starts = [0, counts[0], counts[0] + counts[1]];
-    for kind in 0..3 {
-        let old = entry.counts[kind];
-        if counts[kind] < old {
+    /// Append just the new indices. If any part fails to encode, roll back
+    /// all three parts together, including partially written chunk bytes.
+    pub fn append(&mut self, at: usize, map: &Map, counts: [usize; 3], digest: [u8; 16]) -> Option<()> {
+        let entry = self.entries.get_mut(at)?;
+        let strings = counts[0].checked_add(counts[1])?;
+        if map.id_start != Some(counts[0])
+            || map.records.len() != strings.checked_add(counts[2])?
+            || counts.iter().zip(entry.counts).any(|(&new, old)| new < old)
+        {
             return None;
         }
-        if counts[kind] == old {
-            continue;
+        if counts == entry.counts {
+            return Some(());
         }
-        let space = if kind == 0 { Space::Type } else { Space::Id };
-        let offset = out.len();
-        write_chunk(&mut out, &map.records[starts[kind] + old..starts[kind] + counts[kind]], space)?;
-        let (first, count, len) = (old, counts[kind] - old, out.len() - offset);
-        entry.chunks.push(Chunk { kind, first, count, offset: directory.at + offset, len });
+        let previous = (self.bytes.len(), entry.chunks.len());
+        for (kind, start) in [0, counts[0], strings].into_iter().enumerate() {
+            let first = entry.counts[kind];
+            let count = counts[kind] - first;
+            if count == 0 {
+                continue;
+            }
+            let space = if kind == 0 { Space::Type } else { Space::Id };
+            let offset = self.bytes.len();
+            let records = &map.records[start + first..start + counts[kind]];
+            if write_chunk(&mut self.bytes, records, space).is_none() {
+                self.bytes.truncate(previous.0);
+                entry.chunks.truncate(previous.1);
+                return None;
+            }
+            entry.chunks.push(Chunk { kind, first, count, offset, len: self.bytes.len() - offset });
+        }
+        entry.counts = counts;
+        entry.digest = digest;
+        Some(())
     }
-    entry.counts = counts;
-    entry.digest = digest;
-    directory.at += out.len();
-    Some(out)
-}
 
-/// The directory and footer, which follow the chunks at `directory.at`.
-pub fn finish(directory: &Directory) -> Option<Vec<u8>> {
-    let mut tail = Vec::new();
-    write_directory(&mut tail, directory)?;
-    // The directory's offset is the stream's, not the tail's.
-    let footer = tail.len() - 8;
-    tail[footer..footer + 4].copy_from_slice(&u32::try_from(directory.at).ok()?.to_le_bytes());
-    Some(tail)
+    /// Consume the maps, reusing the original stream allocation. Unchanged
+    /// maps need no writes, even to the directory or footer.
+    pub fn finish(mut self) -> anyhow::Result<Option<Update>> {
+        if self.bytes.len() == self.kept {
+            return Ok(None);
+        }
+        write_directory(&mut self.bytes, &self.entries).context("cannot record the compiler PDB maps")?;
+        Ok(Some(Update { bytes: self.bytes, kept: self.kept }))
+    }
 }
 
 #[cfg(test)]
@@ -334,30 +344,53 @@ mod tests {
             Map { records: records.into(), id_start: Some(types as usize) }
         };
         let merged = Merged {
-            maps: vec![map(3, 2, 1), Map::default(), map(3, 2, 1), map(1, 0, 0)],
+            // Embedded modules can lack a server slot entirely, including
+            // after the last recorded server.
+            maps: vec![map(3, 2, 1), Map::default(), map(3, 2, 1), map(1, 0, 0), Map::default()],
             types: Records::default(),
             ids: Records::default(),
             unusable: Vec::new(),
             servers: vec![facts("a.pdb", [3, 2, 1]), None, facts("a.pdb", [3, 2, 1]), facts("b.pdb", [1, 0, 0])],
         };
         let stream = bald_test_support_par::par(|par| encode(par, &merged, |_| true)).unwrap();
-        let mut directory = parse(&stream).unwrap();
-        assert_eq!(directory.entries.len(), 2);
-        assert_eq!(directory.entries[0].map(&stream).unwrap().records, merged.maps[0].records);
-        assert_eq!(directory.entries[1].map(&stream).unwrap().records, merged.maps[3].records);
-        assert!(bald_test_support_par::par(|par| encode(par, &merged, |mi| mi == 1)).is_none());
+        let mut directory = parse(stream.clone()).unwrap();
+        let kept = directory.kept;
+        assert_eq!(directory.entries().len(), 2);
+        assert_eq!(directory.map(0).unwrap().records, merged.maps[0].records);
+        assert_eq!(directory.map(1).unwrap().records, merged.maps[3].records);
+        assert!(bald_test_support_par::par(|par| encode(par, &merged, |mi| matches!(mi, 1 | 4))).is_none());
+
+        // Same directory and byte lengths, different maps. Each directory
+        // can only read its own stream.
+        let mut different = stream.clone();
+        different[0] = 2;
+        let mut other = parse(different).unwrap();
+        assert_ne!(other.map(0).unwrap().records, directory.map(0).unwrap().records);
+        let unchanged = other.map(0).unwrap();
+        other.append(0, &unchanged, [3, 2, 1], [2; 16]).unwrap();
+        assert!(other.finish().unwrap().is_none());
 
         let grown = map(5, 2, 3);
-        let chunk = append(&mut directory, 0, &grown, [5, 2, 3], [3; 16]).unwrap();
-        let old_at = parse(&stream).unwrap().at;
-        let stream = [&stream[..old_at], &chunk[..], &finish(&directory).unwrap()[..]].concat();
-        let again = parse(&stream).unwrap();
-        assert_eq!(again, directory);
-        let entry = &again.entries[0];
+        // A bad final string follows a valid TPI chunk and a valid string.
+        let mut invalid = grown.records.to_vec();
+        invalid.last_mut().unwrap().space = Space::Type;
+        let invalid = Map { records: invalid.into(), id_start: Some(5) };
+        assert!(directory.append(0, &invalid, [5, 2, 3], [3; 16]).is_none());
+        assert_eq!(directory.bytes.len(), kept);
+        assert_eq!(directory.entries()[0].digest, [2; 16]);
+        assert_eq!(directory.map(0).unwrap().records, merged.maps[0].records);
+
+        directory.append(0, &grown, [5, 2, 3], [3; 16]).unwrap();
+        assert_eq!(directory.map(0).unwrap().records, grown.records);
+        let update = directory.finish().unwrap().unwrap();
+        assert_eq!(update.kept, kept);
+        assert_eq!(&update.bytes[..kept], &stream[..kept]);
+        let mut again = parse(update.bytes).unwrap();
+        let entry = &again.entries()[0];
         assert_eq!((entry.counts, entry.digest), ([5, 2, 3], [3; 16]));
-        assert_eq!(entry.map(&stream).unwrap().records, grown.records);
-        assert_eq!(again.entries[1].map(&stream).unwrap().records, merged.maps[3].records);
+        assert_eq!(again.map(0).unwrap().records, grown.records);
+        assert_eq!(again.map(1).unwrap().records, merged.maps[3].records);
         // A compiler PDB that lost records is another one.
-        assert!(append(&mut directory.clone(), 0, &map(4, 2, 3), [4, 2, 3], [0; 16]).is_none());
+        assert!(again.append(0, &map(4, 2, 3), [4, 2, 3], [0; 16]).is_none());
     }
 }

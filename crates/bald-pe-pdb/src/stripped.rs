@@ -56,12 +56,8 @@ pub(super) fn write(
                 buffer.push(0);
             }
         }
-        let names = bald_pdb_model::names::encode(
-            &buffer,
-            program_ids.iter().map(|(name, &id)| {
-                (bald_pdb_model::hash_string_v1(&bald_input_file_name::restore(name.as_bytes())), id)
-            }),
-        )?;
+        let names =
+            bald_pdb_model::names::encode(&buffer, program_ids.iter().map(|(name, &id)| super::name_entry(name, id)))?;
         let remap: FxHashMap<_, _> = program_ids.into_iter().map(|(name, id)| (name_ids[name], id)).collect();
         let mut frames = frames.to_vec();
         for frame in frames.as_chunks_mut::<32>().0 {
