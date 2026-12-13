@@ -22320,6 +22320,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-validate-coff"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "object",
+]
+
+[[package]]
 name = "bald-validate-copy"
 version = "0.1.0"
 dependencies = [
@@ -22494,6 +22502,14 @@ dependencies = [
 [[package]]
 name = "bald-validate-paths"
 version = "0.1.0"
+
+[[package]]
+name = "bald-validate-pe"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bald-validate-coff",
+]
 
 [[package]]
 name = "bald-validate-pie"
