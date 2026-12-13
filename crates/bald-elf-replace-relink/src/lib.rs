@@ -5,6 +5,7 @@ use bald_elf_replace_churn::commit_changes_with_state as commit;
 use bald_elf_replace_complete as complete;
 use bald_elf_replace_inputs::{Held, Seen, Shelf};
 use bald_elf_replace_population::DefaultHooks;
+mod calls;
 mod exports;
 use bald_args_elf::{LinkArgs, OutputKind};
 use bald_elf_replace::{Changed, Options};
@@ -265,9 +266,11 @@ fn place(
     // Null archive edits recover no old owner, so they never load this proof.
     // Every real cache owner shares one generation-checked lazy result.
     let hidden_call_proof = bald_par::Once::new();
-    let load_hidden_calls =
-        || hidden_call_proof.get_or_init(|| bald_elf_replace_state::calls::read(cache_path, &loaded.generation));
-    let has_hidden_calls = || load_hidden_calls().as_ref().is_ok_and(|proof| !proof.is_empty());
+    let load_hidden_calls = || {
+        hidden_call_proof
+            .get_or_init(|| bald_elf_replace_state::calls::read(cache_path, &loaded.generation).map(calls::Calls::new))
+    };
+    let has_hidden_calls = || load_hidden_calls().as_ref().is_ok_and(|calls| !calls.proof().is_empty());
     // A full link can rewrite individual landing pads even when another
     // input cleared the image-wide feature bit. Restore them on address
     // takes and keep them on forwarding jumps. GNU ignores this option
@@ -329,12 +332,12 @@ fn place(
     }
     let (inputs, verified) =
         changed_objects(par, loaded, &parsed, state.as_ref(), &attempt.changes, (&remembered, &shelf.recorded))?;
-    let empty_hidden_calls = bald_elf_replace_state::calls::Proof::default();
-    let hidden_call_targets = if call_metadata && !inputs.is_empty() {
+    let empty = calls::Calls::new(Default::default());
+    let mut calls = if call_metadata && !inputs.is_empty() {
         // Retain the original admission/error order, including state-only edits.
         load_hidden_calls().as_ref().map_err(Clone::clone)?
     } else {
-        &empty_hidden_calls
+        &empty
     };
     let verified: Vec<_> = remembered.into_iter().chain(verified).collect();
     let replay = matches!(demand, complete::gc::Demand::ArchiveEdit);
@@ -455,6 +458,11 @@ fn place(
         timer.phase("null-link");
         return Ok(());
     }
+    // Archive replay can admit owners after an initially empty change set.
+    if call_metadata && named == 0 {
+        calls = load_hidden_calls().as_ref().map_err(Clone::clone)?;
+    }
+    let hidden_call_targets = calls.proof();
     if attempt.gc.enabled() && !matches!(gc, complete::gc::Collection::Archive(_)) {
         competitors(par, &parsed, &mut changed, &shelf)?;
     }
@@ -476,18 +484,12 @@ fn place(
         let complete::Completed { changed: all, mut unused, wanted } =
             complete::complete(par, &parsed, checked, &shelf, &tables, grows, &mut gc)?;
         checked = all;
-        let changed = checked.changes();
         let rebound = match &gc {
             complete::gc::Collection::Archive(s) => Some(s.rebound()),
             complete::gc::Collection::Unknown | complete::gc::Collection::Direct(_) => None,
         };
-        if let complete::gc::Collection::Direct(population) = &gc {
-            population.apply(par, &parsed, &shelf, changed, &mut unused)?;
-        }
-        // Completion and movement can admit owners after the initial inputs.
-        for input in changed.iter_mut() {
-            input.old.gnu_calls.retain(|key| hidden_call_targets.contains(key));
-        }
+        checked.apply(par, &parsed, &shelf, &gc, &mut unused, hidden_call_targets)?;
+        let changed = checked.changes();
         bald_elf_replace_imports::defined(&hidden, changed)?;
         visibility.kept(
             par,
@@ -636,8 +638,7 @@ fn place(
             };
             // Data that must move is read by objects the relink did not change:
             // with those laid out again too, the patch is made.
-            let patched =
-                bald_elf_replace::patch(par, &parsed, state.clone(), changed, &options, loaded.generation, &replan);
+            let patched = calls.patch(par, &parsed, state.clone(), changed, options, loaded.generation, &replan);
             break 'plan match patched {
                 Ok(patched) => break 'round (patched, bounds_unused),
                 Err(Refused::GnuProperties) if !parsed.properties_verified() => {
@@ -655,7 +656,7 @@ fn place(
                 Err(Refused::GnuProperties) => return Err(bald_elf_replace_notes::GNU_PROPERTIES.into()),
                 // An unchanged object keeps what a full link drops: laid out again, it keeps only what it uses.
                 Err(Refused::Retry) if relaid.borrow().pending() => {
-                    relaid.borrow_mut().adopt(par, (loaded, &parsed, state.as_ref()), changed, &shelf)?;
+                    checked.adopt(par, &parsed, &shelf, &mut relaid.borrow_mut())?;
                     continue 'round;
                 }
                 // Only the imports a kept section uses change: the same objects are planned again.
@@ -670,9 +671,7 @@ fn place(
                     return Err("a changed object's thread-local data changes each thread's block".into());
                 }
                 Err(Refused::Template) => {
-                    let places =
-                        complete::template::objects(par, loaded, &parsed, state.as_ref(), changed, &shelf, &tables)?;
-                    template = Some(places);
+                    template = Some(checked.template_objects(par, &parsed, &shelf, &tables)?);
                     continue 'round;
                 }
             };
@@ -682,7 +681,7 @@ fn place(
             && attempt.icf == IcfArg::None
             && attempt.script.is_none()
             && attempt.changes.churn.is_none();
-        closure = closure.include(par, names, ordinary, &attempt.required, &parsed, changed, (&shelf, &tables))?;
+        closure = checked.include(par, closure, names, (ordinary, &attempt.required), &parsed, (&shelf, &tables))?;
     };
     let changed = checked.changes();
     shelf.others.none_wanted(par, &patched.unexported)?;
@@ -696,12 +695,12 @@ fn place(
     timer.phase("replace-plan");
     drop(checked);
     drop(parsed);
-    let mut hidden_call_targets = hidden_call_proof.into_inner().transpose()?.unwrap_or_default();
+    let update = hidden_call_proof.into_inner().transpose()?.unwrap_or(empty).finish();
     let old_id =
         patched.build_id.and_then(|(at, len)| Some((image.len(), image.get(at as usize..at as usize + len)?.to_vec())));
     let copies = patched.writes.prepare_copies(image, patched.length).map_err(|error| error.to_string())?;
     drop(map);
-    if patched.gnu_calls_changed {
+    if update.is_some() {
         bald_elf_replace_state::calls::invalidate(cache_path)?;
     }
     #[cfg(target_os = "linux")]
@@ -752,9 +751,10 @@ fn place(
         let (code, constants, data, relocated) = (of(state.code), of(state.rodata), of(state.data), of(state.relro));
         eprintln!("bald: patch segments: code {code}, read-only {constants}, data {data}, relocated {relocated} bytes");
     }
-    if saved.is_some() && patched.gnu_calls_changed {
-        hidden_call_targets.apply(&patched.gnu_call_deltas);
-        hidden_call_targets.save(cache_path, loaded.generation);
+    if saved.is_some()
+        && let Some(update) = update
+    {
+        update.save(cache_path, loaded.generation);
     }
     bald_input_cache_state::set_recent_fast_relink_best_effort(cache, true);
     timer.phase("replace-link");

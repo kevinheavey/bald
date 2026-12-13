@@ -2,7 +2,12 @@
 use bald_elf_replace::Changed;
 use bald_elf_replace_image::Image;
 use bald_elf_replace_inputs::Shelf;
+use bald_elf_replace_inputs_tables::Tables;
+use bald_elf_replace_moves::Closure;
+use bald_elf_replace_refused::Movement;
 use bald_elf_types::{SHF_TLS, SHT_FINI_ARRAY, SHT_INIT_ARRAY, SHT_PREINIT_ARRAY};
+use rustc_hash::{FxHashMap, FxHashSet};
+use std::cell::OnceCell;
 
 fn edited<'a, 'link>(changed: &'a [Changed<'link>]) -> impl Iterator<Item = &'a Changed<'link>> {
     changed.iter().filter(|c| c.old.present.is_none() && c.old.was.is_none())
@@ -10,10 +15,75 @@ fn edited<'a, 'link>(changed: &'a [Changed<'link>]) -> impl Iterator<Item = &'a 
 pub(crate) fn check_arrays(image: &Image<'_>, changed: &[Changed<'_>]) -> Result<(), String> {
     edited(changed).try_for_each(|c| arrays(image, c))
 }
+/// After the backoff check a retry can adopt owners and update liveness,
+/// but the planner cannot replace the edits that passed the check.
+///
+/// ```compile_fail,E0599
+/// use bald_elf_replace_complete::sooner::TemplateChecked;
+/// fn discard_edits(checked: &mut TemplateChecked<'_>) {
+///     checked.changes().clear();
+/// }
+/// ```
 pub struct TemplateChecked<'a>(pub(super) Vec<Changed<'a>>);
 impl<'a> TemplateChecked<'a> {
-    pub fn changes(&mut self) -> &mut Vec<Changed<'a>> {
-        &mut self.0
+    #[inline]
+    pub fn changes(&self) -> &[Changed<'a>] {
+        &self.0
+    }
+
+    #[inline]
+    pub fn apply(
+        &mut self,
+        par: &bald_par::Par,
+        image: &Image<'_>,
+        shelf: &'a Shelf<'_, '_, '_>,
+        gc: &crate::gc::Collection<'a>,
+        unused: &mut FxHashSet<Vec<u8>>,
+        hidden: &bald_elf_replace_state::calls::Proof,
+    ) -> Result<(), String> {
+        if let crate::gc::Collection::Direct(population) = gc {
+            population.apply(par, image, shelf, &mut self.0, unused)?;
+        }
+        // Completion and movement can admit owners after the initial inputs.
+        for input in &mut self.0 {
+            input.old.gnu_calls.retain(|key| hidden.contains(key));
+        }
+        Ok(())
+    }
+
+    #[inline]
+    pub fn adopt<'link: 'a>(
+        &mut self,
+        par: &bald_par::Par,
+        image: &Image<'_>,
+        shelf: &'a Shelf<'_, '_, 'link>,
+        relaid: &mut bald_elf_replace_relay::Relaid,
+    ) -> Result<(), String> {
+        relaid.adopt(par, (shelf.loaded, image, shelf.state), &mut self.0, shelf)
+    }
+
+    #[inline]
+    pub fn template_objects(
+        &mut self,
+        par: &bald_par::Par,
+        image: &Image<'_>,
+        shelf: &'a Shelf<'_, '_, '_>,
+        tables: &OnceCell<Tables<'a>>,
+    ) -> Result<FxHashMap<String, u64>, String> {
+        crate::template::objects(par, shelf.loaded, image, shelf.state, &mut self.0, shelf, tables)
+    }
+
+    #[inline]
+    pub fn include(
+        &mut self,
+        par: &bald_par::Par,
+        closure: Closure,
+        request: Movement,
+        (ordinary, required): (bool, &FxHashSet<Vec<u8>>),
+        image: &Image<'_>,
+        inputs: (&'a Shelf<'_, '_, '_>, &OnceCell<Tables<'a>>),
+    ) -> Result<Closure, String> {
+        closure.include(par, request, ordinary, required, image, &mut self.0, inputs)
     }
 }
 /// Check the previous link's template backoff once, before planning can
