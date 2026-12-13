@@ -504,19 +504,19 @@ pub fn display_name(name: &str) -> Cow<'_, str> {
 
 /// A port's public ThinLTO identifier, separate from the unique internal name.
 pub fn lto_module_name(name: &str, macho: bool) -> Cow<'_, str> {
+    if name.ends_with(')')
+        && let Some(value) = bald_input_origin::native::get(name)
+        && let Some(bald_input_origin::native::LtoMember { archive, member, physical_offset: offset }) =
+            value.lto_parts(name)
+    {
+        return Cow::Owned(if macho {
+            format!("{archive}({member}){offset}")
+        } else {
+            format!("{archive}({member} at {offset})")
+        });
+    }
     let (prefix, suffix) = display_name_parts(name);
     if suffix.is_empty() {
-        if name.ends_with(')')
-            && let Some(value) = bald_input_origin::native::get(name)
-            && let Some(bald_input_origin::native::LtoMember { archive, member, physical_offset: offset }) =
-                value.lto_parts(name)
-        {
-            return Cow::Owned(if macho {
-                format!("{archive}({member}){offset}")
-            } else {
-                format!("{archive}({member} at {offset})")
-            });
-        }
         return Cow::Borrowed(name);
     }
     let offset = &name[prefix.len() + 3..];

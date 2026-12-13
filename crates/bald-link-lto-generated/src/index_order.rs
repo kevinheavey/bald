@@ -62,7 +62,7 @@ fn restore_deferred(loaded: &mut [usize], extracted: &[u32], deferred: &[(usize,
 
 /// GNU's replacement point ignores members claimed only to inspect a COMMON.
 pub fn ordinary_position(claimed: &[bald_lto_resolution::ClaimedFile<'_>]) -> usize {
-    claimed.iter().find(|file| !file.probed).map_or(usize::MAX, |file| file.position.index)
+    claimed.iter().find(|file| !file.probed()).map_or(usize::MAX, |file| file.position.index)
 }
 
 /// ld.lld's generated objects go in command-line order at the first claimed
@@ -236,9 +236,8 @@ mod tests {
         let raw: Vec<_> = units.iter().map(RawInput::Lto).collect();
         let order = ranks(&raw, &[(0, 1)], &[1, 0, 0, 0], None);
         let claimed = [bald_lto_resolution::ClaimedFile {
-            handle: 0,
-            probed: false,
-            plugin: 0,
+            id: bald_lto_abi::PluginId(0).claim(bald_lto_abi::LocalHandle(0)),
+            mode: bald_lto_resolution::ClaimMode::Loaded,
             name: "lib.a(unit.o)",
             position: Default::default(),
             symbols: Vec::new(),

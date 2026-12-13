@@ -9,10 +9,12 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-input-load.workspace = true
+bald-lto-input-fd.workspace = true
 anyhow.workspace = true
 rustc-hash.workspace = true
 bald-input-scan.workspace = true
-bald-input-storage.workspace = true
+bald-input-file-name.workspace = true
 bald-input-types.workspace = true
 bald-link-lto-generated.workspace = true
 bald-link-lto-plugin.workspace = true

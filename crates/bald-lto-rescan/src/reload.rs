@@ -46,7 +46,7 @@ fn common_root<'a>(
             // this sparse index only after finding an actual COMMON/DSO collision.
             let references = weak_references.get_or_insert_with(|| {
                 let mut references = FxHashMap::default();
-                for file in claimed.iter().filter(|file| !file.probed) {
+                for file in claimed.iter().filter(|file| !file.probed()) {
                     for symbol in &file.symbols {
                         if symbol.kind == LDPK_WEAKUNDEF && symbol.visibility == 0 {
                             let first =
@@ -71,13 +71,13 @@ pub fn reopen_commons<'link: 'names, 'names>(
     native: &mut NativeSymbols<'names>,
 ) {
     if !inputs.units().iter().any(|input| matches!(input, RawInput::Dso(_)))
-        || !(claimed.iter().filter(|file| !file.probed).flat_map(|file| &file.symbols).any(|s| s.kind == LDPK_COMMON)
+        || !(claimed.iter().filter(|file| !file.probed()).flat_map(|file| &file.symbols).any(|s| s.kind == LDPK_COMMON)
             || native.common_definitions().next().is_some())
     {
         return;
     }
     let mut weak = FxHashMap::default();
-    for file in claimed.iter().filter(|file| !file.probed && !file.excluded) {
+    for file in claimed.iter().filter(|file| !file.probed() && !file.excluded) {
         for symbol in &file.symbols {
             if symbol.kind == LDPK_WEAKDEF && symbol.visibility == 0 && !symbol.has_comdat {
                 let position = weak.entry(lookup_name(&symbol.name, false)).or_insert(file.position.index);
@@ -89,7 +89,7 @@ pub fn reopen_commons<'link: 'names, 'names>(
         return;
     }
     let mut upgraded = FxHashSet::default();
-    for file in claimed.iter().filter(|file| !file.probed && !file.excluded) {
+    for file in claimed.iter().filter(|file| !file.probed() && !file.excluded) {
         for symbol in &file.symbols {
             let name = lookup_name(&symbol.name, false);
             if symbol.kind == LDPK_COMMON
@@ -120,7 +120,7 @@ pub fn reopen_commons<'link: 'names, 'names>(
         }
     }
     // A strong original IR definition settles the name before any reload.
-    for symbol in claimed.iter().filter(|file| !file.probed).flat_map(|file| &file.symbols) {
+    for symbol in claimed.iter().filter(|file| !file.probed()).flat_map(|file| &file.symbols) {
         if symbol.kind == LDPK_DEF || symbol.visibility != 0 {
             upgraded.remove(lookup_name(&symbol.name, false));
         }
@@ -245,7 +245,8 @@ pub fn preserve_with_plan<'link: 'names, 'names, 'roots>(
 ) {
     // Weak IR definitions already satisfied native references on the first
     // scan. Codegen must not turn those uses into new strong archive demand.
-    let first = claimed.iter().filter(|file| !file.probed).map(|file| file.position.index).min().unwrap_or(usize::MAX);
+    let first =
+        claimed.iter().filter(|file| !file.probed()).map(|file| file.position.index).min().unwrap_or(usize::MAX);
     let settled_shared = facts.as_ref().is_some_and(|facts| !facts.shared_definitions.is_empty());
     let mut relocated: Option<FxHashMap<&[u8], usize>> = None;
     let mut common_roots = Vec::new();
@@ -261,7 +262,7 @@ pub fn preserve_with_plan<'link: 'names, 'names, 'roots>(
             .collect::<Vec<_>>()
     };
     let mut weak_references = None;
-    for file in claimed.iter().filter(|file| !file.probed) {
+    for file in claimed.iter().filter(|file| !file.probed()) {
         for symbol in &file.symbols {
             if symbol.kind == LDPK_WEAKDEF {
                 facts.get_or_insert_with(Default::default).definitions.push((symbol.name.clone(), symbol.visibility));
@@ -310,7 +311,7 @@ pub fn preserve_with_plan<'link: 'names, 'names, 'roots>(
     for name in forced.into_iter().map(|name| -> &[u8] { name }).chain(common_roots) {
         if native.defines(name, false)
             || native.local_references.contains(name)
-            || !claimed.iter().filter(|file| !file.probed && !file.excluded).any(|file| {
+            || !claimed.iter().filter(|file| !file.probed() && !file.excluded).any(|file| {
                 file.symbols.iter().any(|symbol| {
                     symbol.kind == LDPK_COMMON && symbol.visibility == 0 && lookup_name(&symbol.name, false) == name
                 })

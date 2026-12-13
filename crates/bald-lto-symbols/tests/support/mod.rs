@@ -11,9 +11,8 @@ pub fn parse_library<'a>(storage: &'a LinkStorage, name: &str, image: &'a [u8], 
 
 pub fn claim_f(kind: u8, position: usize, size: u64) -> ClaimedFile<'static> {
     ClaimedFile {
-        handle: 0,
-        probed: false,
-        plugin: 0,
+        id: bald_lto_abi::PluginId(0).claim(bald_lto_abi::LocalHandle(0)),
+        mode: bald_lto_resolution::ClaimMode::Loaded,
         name: "ir.o",
         position: Place::at(position),
         excluded: false,

@@ -8,21 +8,24 @@ pub enum Port {
     Macho,
 }
 
-/// Decode the loader's unique member name using its known archive boundary.
+/// Ordinary member names are literal, even when they resemble a unique
+/// archive spelling. Only the archive loader supplies the physical offset.
 pub fn parts(name: &str, archive_len: usize) -> Option<(&str, &str, u64)> {
+    let native = bald_input_origin::native::get(name)?;
+    let member = native.lto_parts(name)?;
+    (member.archive.len() == archive_len && archive_len != 0).then_some((
+        member.archive,
+        member.member,
+        member.physical_offset as u64,
+    ))
+}
+
+/// Only ports that requested unique archive names use this encoding.
+fn encoded_parts(name: &str, archive_len: usize) -> Option<(&str, &str, u64)> {
     let archive = name.get(..archive_len)?;
-    let suffix = name.get(archive_len..)?;
-    if let Some(rest) = suffix.strip_prefix("(at ").and_then(|s| s.strip_suffix(')')) {
-        let (offset, member) = rest.split_once(':')?;
-        return Some((archive, member, offset.parse().ok()?));
-    }
-    if archive_len != 0
-        && let Some(native) = bald_input_origin::native::get(name)
-        && let Some(member) = native.lto_parts(name)
-    {
-        return Some((member.archive, member.member, member.physical_offset as u64));
-    }
-    None
+    let rest = name.get(archive_len..)?.strip_prefix("(at ")?.strip_suffix(')')?;
+    let (offset, member) = rest.split_once(':')?;
+    Some((archive, member, offset.parse().ok()?))
 }
 
 pub fn display(archive: &str, member: &str) -> String {
@@ -42,7 +45,7 @@ pub fn format(archive: &str, member: &str, offset: u64, port: Port) -> String {
 pub fn encoded_llvm_name(name: &str) -> Cow<'_, str> {
     let (prefix, suffix) = crate::display_name_parts(name);
     if !suffix.is_empty()
-        && let Some((archive, member, offset)) = parts(name, prefix.len() - 1)
+        && let Some((archive, member, offset)) = encoded_parts(name, prefix.len() - 1)
     {
         return Cow::Owned(format(archive, member, offset, Port::Elf));
     }
@@ -78,12 +81,13 @@ pub fn module_name(
 
 #[cfg(test)]
 mod tests {
-    use super::{Port, display, format, parts};
+    use super::{Port, display, encoded_parts, format, parts};
     #[test]
     fn physical_identity_does_not_change_diagnostic_member_paths() {
         let archive = "lib(at 7:old).a";
         let name = format!("{archive}(at 88:dir/日本(at 9:x).o)");
-        let (path, member, offset) = parts(&name, archive.len()).unwrap();
+        assert!(parts(&name, archive.len()).is_none());
+        let (path, member, offset) = encoded_parts(&name, archive.len()).unwrap();
         assert_eq!(display(path, member), "lib(at 7:old).a(dir/日本(at 9:x).o)");
         assert_eq!(format(path, member, offset, Port::Elf), "lib(at 7:old).a(日本(at 9:x).o at 88)");
         assert_eq!(format(path, member, offset, Port::Macho), "lib(at 7:old).a(日本(at 9:x).o)88");

@@ -73,18 +73,18 @@ pub fn cross_plugin<'link: 'names, 'names>(
     claimed: &[ClaimedFile<'_>],
     native: &mut NativeSymbols<'names>,
 ) {
-    let definitions: FxHashMap<&[u8], usize> = claimed
+    let definitions: FxHashMap<&[u8], bald_lto_abi::PluginId> = claimed
         .iter()
         .flat_map(|file| {
             file.symbols
                 .iter()
                 .filter(|s| [LDPK_DEF, LDPK_WEAKDEF, LDPK_COMMON].contains(&s.kind))
-                .map(move |symbol| (symbol.name.as_slice(), file.plugin))
+                .map(move |symbol| (symbol.name.as_slice(), file.id.owner))
         })
         .collect();
     for file in claimed {
         for symbol in &file.symbols {
-            if definitions.get(symbol.name.as_slice()).is_some_and(|&owner| owner != file.plugin) {
+            if definitions.get(symbol.name.as_slice()).is_some_and(|&owner| owner != file.id.owner) {
                 native.references.insert(storage.retain(symbol.name.clone()).as_slice());
             }
         }

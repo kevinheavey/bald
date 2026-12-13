@@ -95,9 +95,10 @@ pub fn expand<'link>(
             );
             if !input_context.lld() && matches!(crate::kind::detect_kind(member.data), crate::kind::Kind::SharedObject)
             {
-                let fallback = archive::lto::parts(member.name, path.len())
-                    .map(|(_, name, _)| name)
-                    .or_else(|| member.name.strip_prefix(path)?.strip_prefix('(')?.strip_suffix(')'))
+                let fallback = member
+                    .name
+                    .strip_prefix(path)
+                    .and_then(|s| s.strip_prefix('(')?.strip_suffix(')'))
                     .unwrap_or(member.name);
                 let data = storage.with_arena(|arena| arena.aligned_copy(member.data));
                 let mut dso = bald_input_shared::shared_object(

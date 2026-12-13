@@ -5,12 +5,12 @@ use bald_input_parse::parse_object;
 use bald_input_storage::LinkStorage;
 use bald_input_types::{ObjectFile, RawInput};
 use bald_lto_abi::{LDPR_PREVAILING_DEF, LDPR_PREVAILING_DEF_IRONLY, LDPR_PREVAILING_DEF_IRONLY_EXP};
-use bald_lto_resolution::{ClaimedFile, Resolutions};
+use bald_lto_resolution::Resolutions;
 use rustc_hash::{FxHashMap, FxHashSet};
 
-pub fn prevailing(claimed: &[ClaimedFile<'_>], resolutions: &Resolutions) -> FxHashMap<Vec<u8>, u8> {
+pub fn prevailing(resolutions: &Resolutions<'_>) -> FxHashMap<Vec<u8>, u8> {
     let mut names = FxHashMap::default();
-    for symbol in selected::<false>(claimed, resolutions) {
+    for symbol in selected::<false>(resolutions) {
         names.insert(symbol.name.clone(), symbol.kind);
         // Codegen emits the original @@ spelling, but its prevailing owner
         // also preempts native definitions of the plain lookup name.
@@ -26,23 +26,18 @@ pub fn prevailing(claimed: &[ClaimedFile<'_>], resolutions: &Resolutions) -> FxH
 /// Prevailing IR definitions whose owner is an excluded archive member.
 /// A version script's globals do not export them, as for native members
 /// (LLD #91460 exported excluded bitcode members the script named).
-pub fn excluded(claimed: &[ClaimedFile<'_>], resolutions: &Resolutions) -> FxHashSet<Vec<u8>> {
-    selected::<true>(claimed, resolutions).map(|symbol| symbol.name.clone()).collect()
+pub fn excluded(resolutions: &Resolutions<'_>) -> FxHashSet<Vec<u8>> {
+    selected::<true>(resolutions).map(|symbol| symbol.name.clone()).collect()
 }
 
 fn selected<'a, const EXCLUDED: bool>(
-    claimed: &'a [ClaimedFile<'_>],
-    resolutions: &'a Resolutions,
+    resolutions: &'a Resolutions<'_>,
 ) -> impl Iterator<Item = &'a bald_lto_abi::PluginSym> {
-    let excluded = EXCLUDED;
-    claimed
+    resolutions
+        .rows()
         .iter()
-        .zip(&resolutions.values)
-        .filter(move |(file, _)| !excluded || file.excluded)
-        .flat_map(|(file, (handle, answers))| {
-            debug_assert_eq!(file.handle, *handle);
-            file.symbols.iter().zip(answers)
-        })
+        .filter(move |(file, _)| !EXCLUDED || file.excluded)
+        .flat_map(|(file, answers)| file.symbols.iter().zip(answers))
         .filter(|(_, answer)| {
             matches!(**answer, LDPR_PREVAILING_DEF | LDPR_PREVAILING_DEF_IRONLY | LDPR_PREVAILING_DEF_IRONLY_EXP)
         })

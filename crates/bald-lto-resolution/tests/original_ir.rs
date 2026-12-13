@@ -10,9 +10,8 @@ fn symbol(name: &str, kind: u8, visibility: u8) -> PluginSym {
 #[test]
 fn original_ir_facts_preserve_definition_visibility_and_regular_binding_without_gnu_allocation() {
     let claims = [ClaimedFile {
-        handle: 0,
-        probed: false,
-        plugin: 0,
+        id: bald_lto_abi::PluginId(0).claim(bald_lto_abi::LocalHandle(0)),
+        mode: bald_lto_resolution::ClaimMode::Loaded,
         name: "original.bc",
         position: Place::at(2),
         excluded: false,
@@ -79,9 +78,8 @@ fn a_strong_ir_declaration_prevents_a_weak_shared_library_exemption() {
             .into_iter()
             .enumerate()
             .map(|(index, kind)| ClaimedFile {
-                handle: index,
-                probed: false,
-                plugin: 0,
+                id: bald_lto_abi::PluginId(0).claim(bald_lto_abi::LocalHandle(index)),
+                mode: bald_lto_resolution::ClaimMode::Loaded,
                 name: "input.bc",
                 position: Place::at(index),
                 excluded: false,

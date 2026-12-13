@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-lto-input-fd.workspace = true
 bald-link-lto-fat.workspace = true
 bald-link-lto-summaries.workspace = true
 bald-par.workspace = true

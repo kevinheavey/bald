@@ -20,14 +20,23 @@ pub fn lto_unit<'link, const LAZY: bool>(
     scan: MemberScan<'link>,
     (archive_name_len, rank): (u32, u32),
 ) -> RawInput<'link> {
-    let (name, archive_offset) = match bald_input_archive::lto::parts(name, archive_name_len as usize) {
-        Some((archive, member, offset)) => {
-            let shown = bald_input_archive::lto::display(archive, member);
-            let shown = if shown == name { name } else { storage.retain(shown).as_str() };
-            (shown, std::num::NonZeroU64::new(offset))
-        }
-        None => (name, None),
-    };
+    let offset = (archive_name_len != 0)
+        .then(|| bald_input_archive::lto::parts(name, archive_name_len as usize))
+        .flatten()
+        .and_then(|(_, _, offset)| std::num::NonZeroU64::new(offset));
+    lto_unit_at::<LAZY>(storage, name, data, scan, (archive_name_len, rank), offset)
+}
+
+/// The parser pairs each member with its physical header. Its display name
+/// never participates in selecting an offset.
+fn lto_unit_at<'link, const LAZY: bool>(
+    storage: &'link LinkStorage,
+    name: &'link str,
+    data: &'link [u8],
+    scan: MemberScan<'link>,
+    (archive_name_len, rank): (u32, u32),
+    archive_offset: Option<std::num::NonZeroU64>,
+) -> RawInput<'link> {
     // SAFETY: metadata teardown does not read borrowed input.
     RawInput::Lto(storage.with_arena(|arena| unsafe {
         arena.boxed_borrowed(LtoUnit {
@@ -81,13 +90,8 @@ fn lazy_scanned_unit_at<'link>(
         scan = indexed_summary(storage, scan, index.names(par, offset));
     }
     if scan.is_lto() {
-        if let Some(offset) = archive_offset
-            && bald_input_archive::lto::parts(name, archive_name_len as usize).is_none()
-        {
-            storage.note_lto_archive_member(name, archive_name_len as usize, offset);
-        }
-        let origin = (archive_name_len, rank);
-        return lto_unit::<true>(storage, name, data, scan, origin);
+        let offset = archive_offset.and_then(|offset| std::num::NonZeroU64::new(offset as u64));
+        return lto_unit_at::<true>(storage, name, data, scan, (archive_name_len, rank), offset);
     }
     // SAFETY: metadata teardown does not read borrowed input.
     RawInput::Member(storage.with_arena(|arena| unsafe {
@@ -169,12 +173,8 @@ pub(crate) fn eager_unit_at<'link>(
         }
         None => {
             let scan = scan_member_retained(par, storage, name, data)?;
-            if let Some(offset) = archive_offset
-                && bald_input_archive::lto::parts(name, archive_name_len as usize).is_none()
-            {
-                storage.note_lto_archive_member(name, archive_name_len as usize, offset);
-            }
-            lto_unit::<false>(storage, name, data, scan, (archive_name_len, rank))
+            let offset = archive_offset.and_then(|offset| std::num::NonZeroU64::new(offset as u64));
+            lto_unit_at::<false>(storage, name, data, scan, (archive_name_len, rank), offset)
         }
     })
 }

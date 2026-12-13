@@ -20,7 +20,7 @@ pub fn retain_shared(
         return;
     }
     let mut originals = FxHashMap::default();
-    for file in claimed.iter().filter(|file| !file.probed && !file.excluded) {
+    for file in claimed.iter().filter(|file| !file.probed() && !file.excluded) {
         for symbol in file.symbols.iter().filter(|symbol| symbol.kind == LDPK_WEAKDEF && symbol.visibility == 0) {
             let position = originals.entry(symbol.name.as_slice()).or_insert(file.position.index);
             *position = (*position).min(file.position.index);

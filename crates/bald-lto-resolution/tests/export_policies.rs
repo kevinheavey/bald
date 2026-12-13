@@ -16,17 +16,17 @@ fn lld_explicit_exports_require_regular_visibility_but_default_exports_do_not() 
     for lld in [false, true] {
         let opts = ResolutionOptions { lld, exports_all: true, ..options() };
         let default = build_resolutions(&claimed, &native, opts).unwrap();
-        assert_eq!(default.values[0].1, [LDPR_PREVAILING_DEF_IRONLY_EXP]);
+        assert_eq!(default.rows()[0].1, [LDPR_PREVAILING_DEF_IRONLY_EXP]);
         let explicit =
             build_resolutions(&claimed, &native, ResolutionOptions { dynamic_list: Some(&list), ..opts }).unwrap();
-        assert_eq!(explicit.values[0].1, [if lld { LDPR_PREVAILING_DEF } else { LDPR_PREVAILING_DEF_IRONLY_EXP }]);
+        assert_eq!(explicit.rows()[0].1, [if lld { LDPR_PREVAILING_DEF } else { LDPR_PREVAILING_DEF_IRONLY_EXP }]);
     }
     claimed[0].excluded = true;
     let opts = ResolutionOptions { lld: true, dynamic_list: Some(&list), ..options() };
-    assert_eq!(build_resolutions(&claimed, &native, opts).unwrap().values[0].1, [LDPR_PREVAILING_DEF_IRONLY]);
+    assert_eq!(build_resolutions(&claimed, &native, opts).unwrap().rows()[0].1, [LDPR_PREVAILING_DEF_IRONLY]);
     claimed[0].excluded = false;
     claimed[0].symbols[0].visibility = 2;
-    assert_eq!(build_resolutions(&claimed, &native, opts).unwrap().values[0].1, [LDPR_PREVAILING_DEF_IRONLY]);
+    assert_eq!(build_resolutions(&claimed, &native, opts).unwrap().rows()[0].1, [LDPR_PREVAILING_DEF_IRONLY]);
 }
 
 #[test]
@@ -36,15 +36,15 @@ fn excluded_archive_definitions_are_not_exported() {
     let exports_all = ResolutionOptions { exports_all: true, ..options() };
     let mut native = NativeSymbols::default();
     native.dynamic.insert(b"x");
-    let values = build_resolutions(&claimed, &native, exports_all).unwrap().values;
-    assert_eq!(values[0].1, [LDPR_PREVAILING_DEF_IRONLY]);
+    let values = build_resolutions(&claimed, &native, exports_all).unwrap();
+    assert_eq!(values.rows()[0].1, [LDPR_PREVAILING_DEF_IRONLY]);
     native.references.insert(b"x");
-    let values = build_resolutions(&claimed, &native, exports_all).unwrap().values;
-    assert_eq!(values[0].1, [LDPR_PREVAILING_DEF]);
+    let values = build_resolutions(&claimed, &native, exports_all).unwrap();
+    assert_eq!(values.rows()[0].1, [LDPR_PREVAILING_DEF]);
     native.references.clear();
     claimed[0].excluded = false;
-    let values = build_resolutions(&claimed, &native, exports_all).unwrap().values;
-    assert_eq!(values[0].1, [LDPR_PREVAILING_DEF_IRONLY_EXP]);
+    let values = build_resolutions(&claimed, &native, exports_all).unwrap();
+    assert_eq!(values.rows()[0].1, [LDPR_PREVAILING_DEF_IRONLY_EXP]);
 }
 
 #[test]
@@ -71,8 +71,8 @@ fn matching_version_globals_keep_excluded_ir_internal_for_each_export_request() 
                         };
                         // --exclude-libs wins over the version script, as
                         // without LTO (LLD #91460 released the member).
-                        let values = build_resolutions(&claimed, &native, opts).unwrap().values;
-                        assert_eq!(values[0].1, [LDPR_PREVAILING_DEF_IRONLY]);
+                        let values = build_resolutions(&claimed, &native, opts).unwrap();
+                        assert_eq!(values.rows()[0].1, [LDPR_PREVAILING_DEF_IRONLY]);
                     }
                 }
             }

@@ -1,12 +1,13 @@
 //! Reconstruct opaque LLVM summaries before deciding which lazy IR to compile.
 use anyhow::{Result, ensure};
+use bald_input_load::InputContext;
 use bald_input_scan::{is_bitcode, retain_llvm_summary_flags};
-use bald_input_storage::LinkStorage;
 use bald_input_types::{LazySym, LtoUnit, RawInput};
 use bald_link_lto_plugin::PluginSetup;
-use bald_lto_abi::{LDPK_COMMON, LDPK_DEF, LDPK_UNDEF, LDPK_WEAKDEF, LDPK_WEAKUNDEF, PluginSym};
+use bald_lto_abi::{ClaimId, LDPK_COMMON, LDPK_DEF, LDPK_UNDEF, LDPK_WEAKDEF, LDPK_WEAKUNDEF, PluginId, PluginSym};
+use bald_lto_input_fd::module::Module;
 use rustc_hash::FxHashMap;
-type Claim = (usize, usize, Vec<PluginSym>, String);
+type Claim = (ClaimId, Vec<PluginSym>, String);
 #[derive(Default)]
 pub struct Claims<'a>(FxHashMap<usize, Claim>, pub Vec<(&'a str, &'a [LazySym<'a>], &'a [bald_input_types::GsymMeta])>);
 impl Claims<'_> {
@@ -14,27 +15,38 @@ impl Claims<'_> {
         &mut self,
         unit: &LtoUnit<'link>,
         plugins: &mut [PluginSetup<'link>],
-    ) -> Option<(usize, usize, Vec<PluginSym>)> {
-        let (owner, handle, symbols, name) = self.0.remove(&(std::ptr::from_ref(unit) as usize))?;
-        if let Some(index) = &mut plugins[owner].index {
-            index.inputs.push((handle, name, unit.data));
+    ) -> Option<(ClaimId, Vec<PluginSym>)> {
+        let (id, symbols, name) = self.0.remove(&(std::ptr::from_ref(unit) as usize))?;
+        if let Some(index) = &mut plugins[id.owner.0].index {
+            index.inputs.push((id.local.0, name, unit.data));
         }
-        Some((owner, handle, symbols))
+        Some((id, symbols))
     }
 }
 pub fn needed(raw: &[RawInput<'_>]) -> bool {
     bald_lto_symbols::classify(raw) == bald_lto_symbols::InputKind::Opaque
 }
+/// Display names and generated LLVM identifiers never grant file access.
+/// A local plugin can reuse only the original, complete standalone module.
+pub fn module<'a>(context: &InputContext<'a>, unit: &LtoUnit<'a>, data: &'a [u8], isolated: bool) -> Module<'a> {
+    if isolated || unit.archive_name_len != 0 || !std::ptr::eq(data, unit.data) {
+        return Module::memory(data);
+    }
+    let path = bald_input_file_name::path(unit.name);
+    Module::direct(path.as_ref(), data, |meta| bald_input_load::shared::mapped_bytes(context, meta))
+}
+
 #[cold]
 #[inline(never)]
 pub fn claim<'link>(
-    storage: &'link LinkStorage,
+    context: &InputContext<'link>,
     raw: &mut [RawInput<'link>],
     plugins: &mut [PluginSetup<'link>],
     verbose: bool,
     lld: bool,
     index_options: &[String],
 ) -> Result<Box<Claims<'link>>> {
+    let storage = context.storage();
     let mut claims = Box::<Claims>::default();
     let mut names: FxHashMap<std::borrow::Cow<'_, str>, usize> = FxHashMap::default();
     let index_options = (lld && bald_lto_index::skipped::enabled(index_options))
@@ -56,7 +68,8 @@ pub fn claim<'link>(
             unit.data
         };
         for (owner, setup) in plugins.iter_mut().enumerate() {
-            let Some(handle) = setup.plugin.claim(&name, data)? else {
+            let input = module(context, unit, data, setup.plugin.is_isolated());
+            let Some(handle) = setup.plugin.claim_module(&name, input, true)? else {
                 continue;
             };
             let symbols = setup.plugin.take_symbols(handle);
@@ -101,7 +114,7 @@ pub fn claim<'link>(
                     ..**unit
                 })
             });
-            claims.0.insert(std::ptr::from_ref(replacement) as usize, (owner, handle, symbols, name));
+            claims.0.insert(std::ptr::from_ref(replacement) as usize, (PluginId(owner).claim(handle), symbols, name));
             *unit = replacement;
             break;
         }

@@ -8,7 +8,7 @@ use bald_lto_abi::{
     LDPK_COMMON, LDPK_DEF, LDPK_WEAKDEF, LDPR_PREEMPTED_IR, LDPR_PREVAILING_DEF, LDPR_PREVAILING_DEF_IRONLY, PluginSym,
 };
 use bald_lto_comdat::Place;
-use bald_lto_resolution::{ClaimedFile, NativeSymbols, build_resolutions, strong_references};
+use bald_lto_resolution::{ClaimMode, ClaimedFile, NativeSymbols, build_resolutions, strong_references};
 use support::{claimed_file, options};
 
 fn symbol(name: &str, kind: u8) -> PluginSym {
@@ -21,7 +21,7 @@ fn claimed() -> [ClaimedFile<'static>; 2] {
     [
         claimed_file(0, "m.o", Place::at(0), vec![symbol("s1", LDPK_WEAKDEF)]),
         ClaimedFile {
-            probed: true,
+            mode: ClaimMode::GccProbe,
             ..claimed_file(1, "libA.a(ai.o)", Place::at(2), vec![symbol("s0", LDPK_COMMON), symbol("s1", LDPK_DEF)])
         },
     ]
@@ -31,15 +31,17 @@ fn claimed() -> [ClaimedFile<'static>; 2] {
 fn a_probed_members_strong_definition_does_not_displace_a_loaded_weak_ir_one() {
     let mut native = NativeSymbols::default();
     native.record(LazySym::Common(b"s0"), "n1.o", Place::at(1), true);
-    let result = build_resolutions(&claimed(), &native, options()).unwrap();
+    let inputs = claimed();
+    let result = build_resolutions(&inputs, &native, options()).unwrap();
     // GNU ld 2.44: PREVAILING_DEF_IRONLY s1 (m.o); RESOLVED_EXEC s0, PREEMPTED_IR s1 (ai.o).
-    assert_eq!(result.values[0].1, [LDPR_PREVAILING_DEF_IRONLY]);
-    assert_eq!(result.values[1].1[1], LDPR_PREEMPTED_IR);
+    assert_eq!(result.rows()[0].1, [LDPR_PREVAILING_DEF_IRONLY]);
+    assert_eq!(result.rows()[1].1[1], LDPR_PREEMPTED_IR);
     // A later native weak definition (an extracted `an.o`) still loses to m.o's earlier one.
     native.record(LazySym::Def(b"s1"), "libA.a(an.o)", Place::at(3), true);
-    let result = build_resolutions(&claimed(), &native, options()).unwrap();
-    assert!(matches!(result.values[0].1[0], LDPR_PREVAILING_DEF | LDPR_PREVAILING_DEF_IRONLY), "{:?}", result.values);
-    assert_eq!(result.values[1].1[1], LDPR_PREEMPTED_IR);
+    let inputs = claimed();
+    let result = build_resolutions(&inputs, &native, options()).unwrap();
+    assert!(matches!(result.rows()[0].1[0], LDPR_PREVAILING_DEF | LDPR_PREVAILING_DEF_IRONLY), "{:?}", result.rows());
+    assert_eq!(result.rows()[1].1[1], LDPR_PREEMPTED_IR);
 }
 
 #[test]
@@ -51,8 +53,8 @@ fn hidden_common_inspection_does_not_hide_the_loaded_symbol() {
     native.dynamic_commons.insert(b"s0");
     let result = build_resolutions(&files, &native, options()).unwrap();
     assert!(!result.visibility.contains_key(b"s0".as_slice()));
-    assert_eq!(result.values[0].1[0], bald_lto_abi::LDPR_RESOLVED_DYN);
-    assert_eq!(result.values[1].1[0], bald_lto_abi::LDPR_RESOLVED_DYN);
+    assert_eq!(result.rows()[0].1[0], bald_lto_abi::LDPR_RESOLVED_DYN);
+    assert_eq!(result.rows()[1].1[0], bald_lto_abi::LDPR_RESOLVED_DYN);
 }
 
 #[test]
@@ -61,13 +63,13 @@ fn llvm_inspection_does_not_supply_optional_definitions_but_ordinary_demand_does
     files[1].symbols.push(symbol("optional", LDPK_DEF));
     let mut native = NativeSymbols::default();
     native.record(LazySym::Common(b"s0"), "native.o", Place::at(1), true);
-    assert!(!native.ordinary_claim(files[1].handle, true, false));
+    files[1].mode = ClaimMode::LlvmProbe;
     let result = build_resolutions(&files, &native, options()).unwrap();
-    assert_eq!(result.values[1].1[2], bald_lto_abi::LDPR_PREEMPTED_REG);
+    assert_eq!(result.rows()[1].1[2], bald_lto_abi::LDPR_PREEMPTED_REG);
     assert!(!result.plugin_definitions.iter().any(|name| name == b"optional"));
-    files[1].probed = false;
+    files[1].mode = ClaimMode::Loaded;
     let result = build_resolutions(&files, &native, options()).unwrap();
-    assert_eq!(result.values[1].1[2], LDPR_PREVAILING_DEF_IRONLY);
+    assert_eq!(result.rows()[1].1[2], LDPR_PREVAILING_DEF_IRONLY);
     assert!(result.plugin_definitions.iter().any(|name| name == b"optional"));
 }
 
@@ -79,15 +81,15 @@ fn gcc_inspection_leaves_optional_definitions_unresolved_for_codegen() {
     let mut native = NativeSymbols::default();
     native.record(LazySym::Common(b"s0"), "native.o", Place::at(1), true);
     native.record(LazySym::WeakUndef(b"optional"), "native.o", Place::at(1), true);
-    assert!(!native.ordinary_claim(files[1].handle, true, true));
+    files[1].mode = ClaimMode::GccProbe;
     let result = build_resolutions(&files, &native, options()).unwrap();
-    assert_eq!(result.values[0].1[1], bald_lto_abi::LDPR_UNDEF);
-    assert_eq!(result.values[1].1[2], bald_lto_abi::LDPR_UNDEF);
+    assert_eq!(result.rows()[0].1[1], bald_lto_abi::LDPR_UNDEF);
+    assert_eq!(result.rows()[1].1[2], bald_lto_abi::LDPR_UNDEF);
     assert!(!result.plugin_definitions.iter().any(|name| name == b"optional"));
-    assert!(native.nonprevailing_probes.is_none());
+    assert!(files[1].probed());
     native.record(LazySym::Def(b"optional"), "weak.o", Place::at(3), true);
     let result = build_resolutions(&files, &native, options()).unwrap();
-    assert_eq!(result.values[1].1[2], bald_lto_abi::LDPR_RESOLVED_EXEC);
+    assert_eq!(result.rows()[1].1[2], bald_lto_abi::LDPR_RESOLVED_EXEC);
 }
 
 #[test]
@@ -97,10 +99,10 @@ fn llvm_inspection_does_not_finalize_an_ordinary_weak_reference() {
     files[1].symbols.push(symbol("optional", LDPK_DEF));
     let mut native = NativeSymbols::default();
     native.record(LazySym::Common(b"s0"), "native.o", Place::at(1), true);
-    native.ordinary_claim(files[1].handle, true, false);
+    files[1].mode = ClaimMode::LlvmProbe;
     let result = build_resolutions(&files, &native, options()).unwrap();
-    assert_eq!(result.values[0].1[1], bald_lto_abi::LDPR_UNDEF);
-    assert_eq!(result.values[1].1[2], bald_lto_abi::LDPR_PREEMPTED_REG);
+    assert_eq!(result.rows()[0].1[1], bald_lto_abi::LDPR_UNDEF);
+    assert_eq!(result.rows()[1].1[2], bald_lto_abi::LDPR_PREEMPTED_REG);
     assert!(!result.plugin_definitions.iter().any(|name| name == b"optional"));
 }
 
@@ -112,10 +114,10 @@ fn gcc_inspected_weak_definition_is_preempted_by_a_retained_shared_provider() {
     let mut native = NativeSymbols::default();
     native.record(LazySym::Common(b"s0"), "native.o", Place::at(1), true);
     native.dynamic.insert(b"optional");
-    native.ordinary_claim(files[1].handle, true, true);
+    files[1].mode = ClaimMode::GccProbe;
     let result = build_resolutions(&files, &native, options()).unwrap();
-    assert_eq!(result.values[0].1[1], bald_lto_abi::LDPR_RESOLVED_DYN);
-    assert_eq!(result.values[1].1[2], bald_lto_abi::LDPR_PREEMPTED_REG);
+    assert_eq!(result.rows()[0].1[1], bald_lto_abi::LDPR_RESOLVED_DYN);
+    assert_eq!(result.rows()[1].1[2], bald_lto_abi::LDPR_PREEMPTED_REG);
     assert!(!result.plugin_definitions.iter().any(|name| name == b"optional"));
 }
 

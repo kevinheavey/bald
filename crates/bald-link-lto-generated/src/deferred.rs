@@ -23,7 +23,7 @@ pub fn references<'link: 'names, 'names>(
         for symbol in &file.symbols {
             let name = symbol.name.as_slice();
             if symbol.kind == LDPK_UNDEF
-                && (undefined.contains(name) || (!file.probed && native.shared_references.contains_key(name)))
+                && (undefined.contains(name) || (!file.probed() && native.shared_references.contains_key(name)))
                 && !native.defines(name, false)
                 && !native.dynamic.contains(name)
             {

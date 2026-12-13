@@ -2,7 +2,7 @@
 //! plugin uses GNU ABI numbers independently of the Rust declarations.
 use anyhow::{Result, ensure};
 use bald_lto::{InputFdPolicy, LtoPlugin};
-use bald_lto_abi::{LDPO_EXEC, LDPR_PREVAILING_DEF, OnloadFailed};
+use bald_lto_abi::{LDPO_EXEC, LDPR_PREVAILING_DEF, LocalHandle, OnloadFailed};
 use bald_lto_index::host::Host;
 use std::{fs, path::PathBuf, process::Command, rc::Rc};
 
@@ -24,28 +24,37 @@ fn load<'a>(path: &str, mode: u8, isolated: bool) -> Result<Host<'a>> {
 fn check(path: &str, isolated: bool) -> Result<()> {
     {
         let mut host = load(path, 8, isolated)?;
-        assert_eq!(host.claim_with_used(MEMBER, DATA, false)?, Some(0));
-        assert!(host.take_symbols(0).is_empty(), "probe-only member exported symbols, isolated={isolated}");
+        assert_eq!(
+            host.claim_module(MEMBER, bald_lto_input_fd::module::Module::memory(DATA), false)?,
+            Some(LocalHandle(0))
+        );
+        assert!(
+            host.take_symbols(LocalHandle(0)).is_empty(),
+            "probe-only member exported symbols, isolated={isolated}"
+        );
         assert!(host.finish(vec![])?.objects.is_empty());
         host.cleanup()?;
     }
     {
         let mut host = load(path, 7, isolated)?;
         let members = [(MEMBER, DATA, false), ("active.o", DATA, true), ("unused.o", DATA, false)];
-        assert_eq!(host.claim_many_with_used(&members)?, [Some(0), Some(1), Some(2)]);
-        assert_eq!(host.claim("last.o", DATA)?, Some(3));
+        assert_eq!(
+            host.claim_many_with_used(&members)?,
+            [Some(LocalHandle(0)), Some(LocalHandle(1)), Some(LocalHandle(2))]
+        );
+        assert_eq!(host.claim("last.o", DATA)?, Some(LocalHandle(3)));
         for i in [2, 0] {
-            assert!(host.take_symbols(i).is_empty());
-            assert!(host.comdat_keys(i).is_empty());
+            assert!(host.take_symbols(LocalHandle(i)).is_empty());
+            assert!(host.comdat_keys(LocalHandle(i)).is_empty());
         }
         for i in [3, 1] {
-            let symbols = host.take_symbols(i);
+            let symbols = host.take_symbols(LocalHandle(i));
             assert_eq!(symbols.len(), 1);
             let s = &symbols[0];
             assert_eq!(s.name, b"probe");
             assert_eq!((s.kind, s.visibility, s.size, s.has_comdat), (1, 2, 0x1_0000_0003, true));
-            assert_eq!(host.comdat_keys(i), [(0, b"archive group".to_vec())]);
-            assert!(host.take_symbols(i).is_empty());
+            assert_eq!(host.comdat_keys(LocalHandle(i)), [(0, b"archive group".to_vec())]);
+            assert!(host.take_symbols(LocalHandle(i)).is_empty());
         }
         let generated = host.finish(vec![(3, vec![LDPR_PREVAILING_DEF]), (1, vec![LDPR_PREVAILING_DEF])])?;
         assert_eq!(generated.objects, [PathBuf::from(OUTPUT)]);
@@ -54,8 +63,8 @@ fn check(path: &str, isolated: bool) -> Result<()> {
     {
         let mut host = load(path, 4, isolated)?;
         assert!(host.claim_many(&[])?.is_empty());
-        assert_eq!(host.claim_many(&[(MEMBER, DATA), ("b.o", DATA)])?, [Some(0), Some(1)]);
-        assert_eq!(host.claim("c.o", DATA)?, Some(2));
+        assert_eq!(host.claim_many(&[(MEMBER, DATA), ("b.o", DATA)])?, [Some(LocalHandle(0)), Some(LocalHandle(1))]);
+        assert_eq!(host.claim("c.o", DATA)?, Some(LocalHandle(2)));
         let generated = host.finish((0..3).rev().map(|i| (i, vec![LDPR_PREVAILING_DEF])).collect())?;
         assert_eq!(generated.objects, [PathBuf::from(OUTPUT)]);
         assert_eq!(generated.libraries, ["first", "second", "first"]);
@@ -75,7 +84,7 @@ fn check(path: &str, isolated: bool) -> Result<()> {
             2 => host.claim_many(&[(MEMBER, DATA), ("tail.o", &tail)]).unwrap_err(),
             10 => host.claim(MEMBER, DATA).unwrap_err(),
             _ => {
-                assert_eq!(host.claim(MEMBER, DATA)?, Some(0));
+                assert_eq!(host.claim(MEMBER, DATA)?, Some(LocalHandle(0)));
                 host.finish(vec![(0, vec![LDPR_PREVAILING_DEF])]).err().expect("finish failure ignored")
             }
         };

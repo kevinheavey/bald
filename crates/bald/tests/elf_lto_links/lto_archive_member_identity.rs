@@ -100,3 +100,20 @@ fn distinct_same_named_members_remain_distinct_and_explicit_repeats_still_fail()
         }
     }
 }
+
+#[test]
+fn gcc_member_display_name_does_not_select_a_different_file() {
+    skip_unless!(tools());
+    let dir = &scratch_dir();
+    drivers(dir);
+    compile(dir, "main", "int foo(void); int main(void) { return foo(); }", false);
+    compile(dir, "member", "int foo(void) { return 41; }", true);
+    checked(Command::new("ar").current_dir(dir).args(["rcs", "lib.a", "member.o"]));
+    compile(dir, "member", "int foo(void) { return 55; }", true);
+    std::fs::rename(dir.join("member.o"), dir.join("lib.a(member.o)")).unwrap();
+    for args in [&["main.o", "lib.a"][..], &["main.o", "-Wl,--whole-archive", "lib.a", "-Wl,--no-whole-archive"]] {
+        let result = link(dir, args, true);
+        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+        assert_eq!(run(&mut Command::new(dir.join("out"))).status.code(), Some(41));
+    }
+}

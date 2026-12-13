@@ -46,3 +46,15 @@ pub(super) fn map<'link, const MINIMUM_SHARED_LEN: u64>(
     }
     map_large(context, path, file, known_len)
 }
+
+/// A mapping of this exact generation, when the normal loader shared it.
+pub fn mapped_bytes<'a>(_context: &InputContext<'a>, _meta: &Metadata) -> Option<&'a [u8]> {
+    #[cfg(target_os = "linux")]
+    {
+        let key = mapping::key(_meta);
+        let slot = _context.shared_mappings[mapping::index(&key)].with(|shard| shard.get(&key).cloned())?;
+        slot.with(|mapped| *mapped)
+    }
+    #[cfg(not(target_os = "linux"))]
+    None
+}

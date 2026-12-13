@@ -3,7 +3,6 @@ use anyhow::Result;
 use bald_error::implementation::{io_context as io_lit, io_context_message as io_msg};
 use bald_input_load::InputContext;
 use bald_input_origin::archive_member_is_excluded;
-use bald_input_storage::LinkStorage;
 use bald_input_types::RawInput;
 use bald_link_lto_generated::index_order::ordinary_position;
 use bald_link_lto_generated::{LibraryOptions, integrate_generated};
@@ -12,11 +11,15 @@ use bald_link_lto_plugin::runtime::ArchiveSelection;
 use bald_link_lto_plugin::{BackendShape, PluginOptions, PluginSetup, Plugins, finish_plugin, load_plugins};
 use bald_link_lto_summaries as summaries;
 use bald_lto::GeneratedInputs;
-use bald_lto_abi::{LDPK_COMMON, LDPK_DEF, LDPK_WEAKDEF, LDPR_PREVAILING_DEF, LDPR_PREVAILING_DEF_IRONLY_EXP};
+use bald_lto_abi::{
+    LDPK_COMMON, LDPK_DEF, LDPK_WEAKDEF, LDPR_PREVAILING_DEF, LDPR_PREVAILING_DEF_IRONLY_EXP, PluginId,
+};
 use bald_lto_comdat::Selection;
 use bald_lto_extraction_history::versions::version_definitions as claimed_versions;
 use bald_lto_rescan::{generated::retain_shared, reload::record_shared};
-use bald_lto_resolution::{ClaimedFile, NativeSymbols, ResolutionOptions, build_resolutions, strong_references};
+use bald_lto_resolution::{
+    ClaimMode, ClaimedFile, NativeSymbols, ResolutionOptions, build_resolutions, strong_references,
+};
 use bald_lto_symbols::references::{dso_references, script_symbols};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::ffi::c_int;
@@ -71,7 +74,7 @@ struct ClaimedInputs<'link, 'names> {
 #[expect(clippy::too_many_arguments, reason = "Claiming borrows independent plugin and input state.")]
 fn claim_inputs<'link: 'names, 'names>(
     par: &bald_par::Par,
-    storage: &'link LinkStorage,
+    input_context: &InputContext<'link>,
     raw: Vec<RawInput<'link>>,
     selection: Option<&ArchiveSelection>,
     plugins: &mut [PluginSetup<'link>],
@@ -80,11 +83,12 @@ fn claim_inputs<'link: 'names, 'names>(
     mut reconstructed: Option<Box<summaries::Claims<'link>>>,
     index_options: &[String],
 ) -> Result<ClaimedInputs<'link, 'names>> {
+    let storage = input_context.storage();
     let insertion_symbols = reconstructed.as_mut().map(|claims| std::mem::take(&mut claims.1)).unwrap_or_default();
     let mut temporary_directory = None;
-    let mut extract = |name: &str, data: &[u8], index: usize| -> Result<String> {
-        if bald_input_file_name::path(name).is_file() {
-            return Ok(name.to_string());
+    let mut extract = |module: &mut bald_lto_input_fd::module::Module<'_>, index: usize| -> Result<String> {
+        if let Some(path) = module.path() {
+            return Ok(bald_input_file_name::of_path(path).into_owned());
         }
         if temporary_directory.is_none() {
             temporary_directory = Some(
@@ -99,8 +103,7 @@ fn claim_inputs<'link: 'names, 'names>(
             .expect("temporary directory was just created")
             .path()
             .join(format!("m{index}.o"));
-        std::fs::write(&path, data)
-            .map_err(|error| io_msg(error, format!("cannot write LTO temporary {}", path.display())))?;
+        module.stage(&path).map_err(|error| io_msg(error, format!("cannot write LTO temporary {}", path.display())))?;
         Ok(bald_input_file_name::of_path(&path).into_owned())
     };
     let raw_count = raw.len();
@@ -203,20 +206,21 @@ fn claim_inputs<'link: 'names, 'names>(
                     if claim.is_some() {
                         break;
                     }
-                    let name = if setup.gcc { extract(unit.name, unit.data, index)? } else { claim_name.clone() };
+                    let mut module = summaries::module(input_context, unit, unit.data, setup.plugin.is_isolated());
+                    let name = if setup.gcc { extract(&mut module, index)? } else { claim_name.clone() };
                     let handle = match preclaimed {
                         Some(handle) => handle,
-                        None => setup.plugin.claim_with_used(&name, unit.data, !probed)?,
+                        None => setup.plugin.claim_module(&name, module, !probed)?,
                     };
                     if let Some(handle) = handle {
                         if let Some(index) = &mut setup.index {
-                            index.inputs.push((handle, name, unit.data));
+                            index.inputs.push((handle.0, name, unit.data));
                         }
-                        claim = Some((owner, handle, setup.plugin.take_symbols(handle)));
+                        claim = Some((PluginId(owner).claim(handle), setup.plugin.take_symbols(handle)));
                         break;
                     }
                 }
-                if let Some((owner, handle, symbols)) = claim {
+                if let Some((id, symbols)) = claim {
                     if unit.has_object_only {
                         let objects = bald_input_parse_object_only::load(
                             par,
@@ -242,18 +246,15 @@ fn claim_inputs<'link: 'names, 'names>(
                         }
                     }
                     claimed_bytes = claimed_bytes.saturating_add(unit.data.len());
-                    if native.ordinary_claim(handle * plugins.len() + owner, probed, plugins[owner].gcc) {
+                    let mode = if !probed {
                         claimed_member.get_or_insert(unit.archive_name_len != 0);
-                    }
-                    claimed.push(ClaimedFile {
-                        handle: handle * plugins.len() + owner,
-                        probed,
-                        plugin: owner,
-                        name: unit.name,
-                        position: place,
-                        symbols,
-                        excluded,
-                    });
+                        ClaimMode::Loaded
+                    } else if plugins[id.owner.0].gcc {
+                        ClaimMode::GccProbe
+                    } else {
+                        ClaimMode::LlvmProbe
+                    };
+                    claimed.push(ClaimedFile { id, mode, name: unit.name, position: place, symbols, excluded });
                 } else {
                     retained.push(
                         index,
@@ -286,7 +287,6 @@ fn claim_inputs<'link: 'names, 'names>(
             }
         }
     }
-    let plugin_count = plugins.len();
     forget_hidden_dso_references(&mut native, &claimed, dso_only);
     bald_lto_symbols::initial_bindings::prepare_commons(&claimed, &mut native);
     let comdats = bald_lto_symbols::groups::select(
@@ -301,7 +301,7 @@ fn claim_inputs<'link: 'names, 'names>(
         ),
         index_order.filter(|_| !symbol_options.extraction.ld_lld),
         &claimed,
-        |file| plugins[file.plugin].plugin.comdat_keys(file.handle / plugin_count),
+        |file| plugins[file.id.owner.0].plugin.comdat_keys(file.id.local),
         (&mut native, selection.map_or(&[], |selection| selection.runtime.call_members.as_slice())),
     )?;
     for name in symbol_options.wrap {
@@ -417,7 +417,7 @@ pub fn run<'link: 'options, 'options>(
     let reconstructed = if opaque {
         plugins = load_plugins(par, input_context, &raw, options.plugin, &plugin_wrap)?;
         Some(summaries::claim(
-            storage,
+            input_context,
             &mut raw,
             &mut plugins,
             input_context.verbose(),
@@ -545,7 +545,7 @@ pub fn run<'link: 'options, 'options>(
         temporary_directory,
     } = claim_inputs(
         par,
-        storage,
+        input_context,
         raw,
         selection.as_ref(),
         &mut plugins,
@@ -672,7 +672,7 @@ pub fn run<'link: 'options, 'options>(
         if !common_exclusions.is_empty() {
             ir.get_or_insert_with(Default::default).common_exclusions = common_exclusions;
         }
-        excluded_symbols = bald_lto_symbols::order::excluded(&claimed, &resolutions);
+        excluded_symbols = bald_lto_symbols::order::excluded(&resolutions);
     }
     if (options.symbols.extraction.ld_lld || options.symbols.no_undefined_version)
         && (options.symbols.version_script.is_some()
@@ -680,7 +680,6 @@ pub fn run<'link: 'options, 'options>(
     {
         version_definitions.extend(claimed_versions(
             storage,
-            &claimed,
             &resolutions,
             options.symbols.version_script.is_some(),
             options
@@ -702,10 +701,9 @@ pub fn run<'link: 'options, 'options>(
             (options.symbols.extraction.keep_commons, &native),
         )?;
     }
-    let prevailing =
-        options.symbols.extraction.ld_lld.then(|| bald_lto_symbols::order::prevailing(&claimed, &resolutions));
+    let prevailing = options.symbols.extraction.ld_lld.then(|| bald_lto_symbols::order::prevailing(&resolutions));
     let native_preempted = (!options.symbols.extraction.ld_lld)
-        .then(|| bald_link_lto_generated::preemption::native_names(&claimed, &resolutions, &native));
+        .then(|| bald_link_lto_generated::preemption::native_names(&resolutions, &native));
     let mut generated_at = if options.symbols.extraction.ld_lld {
         bald_link_lto_generated::index_order::lld_position(retained.positions(), &claimed)
     } else {
@@ -734,13 +732,14 @@ pub fn run<'link: 'options, 'options>(
     let whole_program = options.plugin.lld
         && matches!(options.plugin.kind, bald_link_lto_plugin::OutputKind::Shared)
         && options.plugin.arguments.iter().any(|arg| arg == "whole-program-visibility");
-    for (handle, mut values) in resolutions.values {
-        if whole_program && !plugins[handle % count].gcc {
+    let (visibility, dispatch) = resolutions.into_dispatch();
+    for (id, mut values) in dispatch {
+        if whole_program && !plugins[id.owner.0].gcc {
             for value in values.iter_mut().filter(|v| **v == LDPR_PREVAILING_DEF_IRONLY_EXP) {
                 *value = LDPR_PREVAILING_DEF;
             }
         }
-        by_plugin[handle % count].push((handle / count, values));
+        by_plugin[id.owner.0].push((id.local.0, values));
     }
     for (setup, values) in plugins.iter_mut().zip(by_plugin) {
         if values.is_empty() {
@@ -827,11 +826,10 @@ pub fn run<'link: 'options, 'options>(
         (&kept_positions, |input, read| restored_reads.push((input, read))),
         (generated_at, generated_count, ordinary_position(&claimed), claimed_member),
         options.symbols.extraction,
-        (&lto_undefined, &resolutions.visibility, Some(&native), !options.plugin.kind.is_relocatable()),
+        (&lto_undefined, &visibility, Some(&native), !options.plugin.kind.is_relocatable()),
     )?;
     generated_at = start;
     let library_rescan = library_rescan.map(|at| at + restored);
-    let plugin_count = plugins.len();
     let mut held = bald_lto_symbols::groups::preserve(
         par,
         storage,
@@ -839,12 +837,11 @@ pub fn run<'link: 'options, 'options>(
         generated_at..generated_at + generated_count,
         comdats.as_ref(),
         &claimed,
-        |file| plugins[file.plugin].plugin.comdat_keys(file.handle / plugin_count),
+        |file| plugins[file.id.owner.0].plugin.comdat_keys(file.id.local),
         !options.symbols.extraction.ld_lld,
     )?;
-    if options.symbols.extraction.ld_lld && !resolutions.visibility.is_empty() {
-        let names: Vec<_> = resolutions
-            .visibility
+    if options.symbols.extraction.ld_lld && !visibility.is_empty() {
+        let names: Vec<_> = visibility
             .iter()
             .filter(|(name, _)| native.redefined.contains(name.as_slice()))
             .map(|(name, &visibility)| (name.as_slice(), visibility))
@@ -870,7 +867,7 @@ pub fn run<'link: 'options, 'options>(
         par,
         storage,
         &mut out,
-        &resolutions.visibility,
+        &visibility,
         &lto_undefined,
         native.weak_references.as_deref(),
     )?;
@@ -932,7 +929,7 @@ fn forget_hidden_dso_references<'a>(
     }
     // Merged visibility is the most constraining one: any internal or hidden
     // mention hides the name.
-    let hidden: FxHashSet<&[u8]> = (claimed.iter().filter(|file| !file.probed).flat_map(|file| &file.symbols))
+    let hidden: FxHashSet<&[u8]> = (claimed.iter().filter(|file| !file.probed()).flat_map(|file| &file.symbols))
         .filter(|symbol| matches!(symbol.visibility, 1 | 2))
         .map(|symbol| symbol.name.as_slice())
         .collect();

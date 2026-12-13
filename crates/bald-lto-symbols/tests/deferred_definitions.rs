@@ -171,7 +171,7 @@ fn pending_dso_preserves_ir_visibility_without_forcing_regular_definitions() {
                         )
                         .unwrap();
                         assert_eq!(
-                            resolutions.values[0].1,
+                            resolutions.rows()[0].1,
                             [if regular_reference {
                                 LDPR_PREVAILING_DEF
                             } else if dynamic {
