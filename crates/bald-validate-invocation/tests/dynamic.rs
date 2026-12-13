@@ -102,3 +102,33 @@ fn gcc_plugin_requires_every_archive_member_to_be_native() {
     let Err(Error::Unsupported(message)) = select_dynamic(&cmd) else { panic!("skipped an unselected LTO member") };
     assert!(message.contains("native-only"), "{message}");
 }
+
+#[test]
+fn private_archive_winners_precede_dsos_and_only_exact_versions_discharge_references() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fixture(dir);
+    fs::write(dir.join("private.s"), ".globl hello\n.hidden hello\nhello: ret\n").unwrap();
+    run(dir, "as", &["--64", "-o", "private.o", "private.s"]);
+    run(dir, "ar", &["crs", "private.a", "private.o"]);
+    let cmd = link(dir, "ld.bfd start.o thin.a private.a libhello.so.1");
+    assert_eq!(select_dynamic(&cmd).unwrap().objects[2], fs::read(dir.join("private.o")).unwrap());
+    // An unversioned static member cannot be selected in place of
+    // unnecessary@ONLY_1 from libowner.so.1.
+    fs::write(dir.join("owner.map"), "ONLY_1 { global: unnecessary; };").unwrap();
+    for soname in ["libowner.so.1", "libother.so.1"] {
+        run(dir, "ld.bfd", &["-shared", "--version-script=owner.map", "-soname", soname, "-o", soname, "unused.o"]);
+    }
+    run(dir, "ld.bfd", &["-shared", "-o", "needs.so", "consumer.o", "libowner.so.1"]);
+    let cmd = link(dir, "ld.bfd start.o thin.a needs.so libowner.so.1 libunused.a");
+    assert_eq!(select_dynamic(&cmd).unwrap().objects.len(), 2);
+    for tail in [
+        "libunused.a",
+        "libother.so.1 libunused.a",
+        "libunused.a libowner.so.1",
+        "libowner.so.1 libconsumer.so.1 libunused.a",
+    ] {
+        let cmd = link(dir, &format!("ld.bfd start.o thin.a needs.so {tail}"));
+        assert!(matches!(select_dynamic(&cmd),Err(Error::Unsupported(s)) if s.contains("DSO reference")), "{tail}");
+    }
+}

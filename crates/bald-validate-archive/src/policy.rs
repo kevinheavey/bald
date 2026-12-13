@@ -187,10 +187,23 @@ impl<'a> Selection<'a> {
     fn place_lazy(&mut self, start: usize, objects: &[Object<'a>]) -> Result<(), Error> {
         let batch = &mut self.order[start..];
         if !batch.is_sorted() {
-            let mut names = BTreeSet::new();
+            // Extraction can discover members in the reverse of their
+            // placement order. Reordering cannot change the available names
+            // for a shared COMDAT signature: take() has already required
+            // identical export sets. Group selection and field validation
+            // must still check the actual winner in placement order.
+            let mut names = BTreeMap::new();
             for &i in batch.iter() {
-                if objects[i].definitions.iter().any(|(name, _)| !names.insert(name)) {
-                    return Err(Error::Unsupported("overlapping providers in reordered lazy members".into()));
+                let obj = &objects[i];
+                for &(name, _) in &obj.definitions {
+                    if let Some(previous) = names.insert(name, i) {
+                        let same_group = obj.groups.iter().any(|(signature, exports)| {
+                            exports.contains_key(name) && objects[previous].groups.get(signature) == Some(exports)
+                        });
+                        if !same_group {
+                            return Err(Error::Unsupported("overlapping providers in reordered lazy members".into()));
+                        }
+                    }
                 }
             }
             batch.sort_unstable();

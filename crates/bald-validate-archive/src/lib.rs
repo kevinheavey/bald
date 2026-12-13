@@ -99,6 +99,7 @@ type Exports<'a> = BTreeMap<Name<'a>, (Strength, u8, u8)>;
 struct Object<'a> {
     bytes: &'a [u8],
     definitions: Vec<(Name<'a>, Strength)>,
+    hidden: BTreeSet<Name<'a>>,
     demands: Vec<Name<'a>>,
     tls: Vec<(Name<'a>, bool)>,
     groups: BTreeMap<Name<'a>, Exports<'a>>,
@@ -189,6 +190,9 @@ impl<'a> Object<'a> {
                 }
                 if let Some(&Some(group)) = groups.get(s.section) {
                     obj.groups.entry(group).or_default().insert(s.name, (rank, s.kind, s.vis));
+                }
+                if s.vis == elf::STV_HIDDEN {
+                    obj.hidden.insert(s.name);
                 }
                 obj.definitions.push((s.name, rank));
             } else if s.bind == elf::STB_GLOBAL {

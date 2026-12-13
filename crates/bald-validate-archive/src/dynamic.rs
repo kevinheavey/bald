@@ -3,7 +3,9 @@
 //! as-needed, symbol-version and loader obligations.
 use crate::{Error, Error::Unsupported, Input, Mode, Name, Object, Operand};
 use object::elf;
-use std::collections::BTreeSet;
+use object::{LittleEndian as Le, SymbolIndex, read::elf::FileHeader};
+use std::collections::{BTreeMap, BTreeSet};
+type Requirement<'a> = (Name<'a>, Name<'a>);
 
 pub struct Selection<'a> {
     pub objects: Vec<&'a [u8]>,
@@ -16,6 +18,8 @@ pub(super) struct Scope<'a> {
     indices: Vec<usize>,
     defined: BTreeSet<Name<'a>>,
     undefined: BTreeSet<Name<'a>>,
+    requirements: BTreeMap<Name<'a>, BTreeSet<Option<Requirement<'a>>>>,
+    files: Vec<(usize, &'a [u8])>,
 }
 
 pub fn select<'a>(mode: Mode, inputs: &[Input<'a>], entry: Option<&'a [u8]>) -> Result<Selection<'a>, Error> {
@@ -44,7 +48,11 @@ impl<'a> Scope<'a> {
         // count as possible conflicts. ELF64 widths are checked by parse_pie.
         let entries = object::pod::slice_from_all_bytes::<elf::Sym64<object::LittleEndian>>(symbols.data)
             .map_err(|_| invalid())?;
-        for symbol in &entries[1..] {
+        let sections = elf::FileHeader64::<Le>::parse(input.bytes)
+            .and_then(|h| h.sections(Le, input.bytes))
+            .map_err(|_| invalid())?;
+        let versions = sections.versions(Le, input.bytes).map_err(|_| invalid())?;
+        for (row, symbol) in entries.iter().enumerate().skip(1) {
             let at = symbol.st_name.get(object::LittleEndian) as usize;
             let tail = strings.data.get(at..).ok_or_else(invalid)?;
             let end = tail.iter().position(|&b| b == 0).ok_or_else(invalid)?;
@@ -53,12 +61,22 @@ impl<'a> Scope<'a> {
                 return Err(Unsupported("version suffix in raw DSO symbol name".into()));
             }
             if symbol.st_shndx.get(object::LittleEndian) == elf::SHN_UNDEF {
+                let version = match &versions {
+                    Some(v) => v.version(v.version_index(Le, SymbolIndex(row))).map_err(|_| invalid())?,
+                    None => None,
+                };
+                let required = version.and_then(|v| {
+                    let owner = v.file()?;
+                    (bald_validate_elf::hash::sysv(v.name()) == v.hash()).then_some((owner, v.name()))
+                });
+                self.requirements.entry(name).or_default().insert(required);
                 self.undefined.insert(name);
             } else {
                 self.defined.insert(name);
             }
         }
         self.indices.push(i);
+        self.files.push((i, input.bytes));
         Ok(())
     }
 
@@ -66,12 +84,38 @@ impl<'a> Scope<'a> {
         let Some(&first) = self.indices.first() else {
             return Err(Unsupported("no explicit shared library".into()));
         };
+        let providers: Vec<_> = self
+            .files
+            .iter()
+            .filter_map(|(i, data)| bald_validate_provider::read(data).ok().map(|p| (*i, p)))
+            .collect();
         let chosen: BTreeSet<_> = selected.iter().copied().collect();
         for (pos, operand) in operands.iter().enumerate() {
             for i in operand.objects.clone() {
                 let obj = &objects[i];
-                if operand.lazy && obj.definitions.iter().any(|(name, _)| self.undefined.contains(name)) {
-                    return Err(Unsupported("DSO reference could cause an archive pull".into()));
+                // No static member in this profile can export an explicit
+                // @version. Exclude an extra pull only when *every* DSO use
+                // is qualified and its named provider is present. For a late
+                // archive require that provider to precede the archive.
+                if operand.lazy {
+                    for &(name, _) in &obj.definitions {
+                        let Some(uses) = self.requirements.get(name) else { continue };
+                        for need in uses {
+                            let available = need.is_some_and(|(owner, version)| {
+                                providers.iter().any(|(index, library)| {
+                                    (pos < first || *index < pos)
+                                        && library.soname() == owner
+                                        && library.lookup(name, Some(version)).is_some()
+                                })
+                            });
+                            if !available {
+                                return Err(Unsupported(format!(
+                                    "DSO reference could cause an archive pull at {pos}: {:?}",
+                                    String::from_utf8_lossy(name)
+                                )));
+                            }
+                        }
+                    }
                 }
                 if !chosen.contains(&i) {
                     continue;
@@ -85,7 +129,11 @@ impl<'a> Scope<'a> {
                 {
                     return Err(Unsupported("nonisolated input after shared library".into()));
                 }
-                if operand.lazy && obj.definitions.iter().any(|(name, _)| self.defined.contains(name)) {
+                // A hidden winner already pulled before the first DSO
+                // cannot be preempted or exported into the dynamic scope.
+                if operand.lazy
+                    && obj.definitions.iter().any(|(name, _)| self.defined.contains(name) && !obj.hidden.contains(name))
+                {
                     return Err(Unsupported("archive pull competes with a shared definition".into()));
                 }
             }
