@@ -1,6 +1,5 @@
-//! Evidence for a re-placed TLS template inside a former GOT reserve.
-//! Input bytes and offsets within the active template are checked in
-//! bald-validate-tls and the ordinary field pass.
+//! Evidence for retired ranges in re-placed images.
+//! Active TLS bytes and relocation targets are checked separately.
 use crate::{Elf, Error, GNU_RELRO, LOAD, Section, Segment, Unsupported, end};
 
 fn find<'a>(elf: &Elf<'a>, name: &[u8]) -> Result<Section<'a>, Error> {
@@ -37,7 +36,6 @@ pub(super) fn prefix(
             p.kind == LOAD && p.vaddr <= dynamic.addr && p.vaddr.checked_add(p.filesz).is_some_and(|end| limit <= end)
         })
         .ok_or("unmapped TLS template")?;
-    let geometry = |p: &Segment| (p.kind, p.flags, p.vaddr, p.offset, p.filesz, p.memsz, p.align);
     let at = |s: Section<'_>| (s.addr, s.offset);
     let got = find(elf, b".got")?;
     let before = find(old, b".got")?;
@@ -63,4 +61,56 @@ pub(super) fn prefix(
         }
     }
     Ok(Some((load.vaddr, dynamic.addr - load.vaddr)))
+}
+
+/// The last RELR table in a read-only load can change length without
+/// resizing the load. Reuse its end only after establishing that this
+/// was also the final table in the previous verified image. Even when
+/// the table becomes empty its slot stays mapped.
+pub(super) fn relr(
+    elf: &Elf<'_>,
+    image: &[u8],
+    previous: Option<(&Elf<'_>, &[u8])>,
+) -> Result<Option<(u64, u64)>, Error> {
+    let Some((old, raw)) = previous else { return Ok(None) };
+    let table = |s: &&Section<'_>| s.name == b".relr.dyn" && s.flags & 2 != 0;
+    let (Some(s), Some(before)) = (elf.sections.iter().find(table), old.sections.iter().find(table)) else {
+        return Ok(None);
+    };
+    let location = |s: &Section<'_>| (s.addr, s.offset, s.kind, s.flags, s.align, s.entsize);
+    if location(s) != location(before) {
+        return Ok(None);
+    }
+    let Some(p) = elf
+        .segments
+        .iter()
+        .find(|p| p.kind == LOAD && p.flags == 4 && p.vaddr <= s.addr && s.addr - p.vaddr < p.filesz)
+    else {
+        return Ok(None);
+    };
+    let limit = end(p.offset, p.filesz)?;
+    let follows = |t: &Section<'_>| t.flags & 2 != 0 && t.size != 0 && t.addr > s.addr && t.addr - p.vaddr < p.memsz;
+    if !old.segments.iter().any(|q| geometry(q) == geometry(p))
+        || old.sections.iter().any(follows)
+        || elf.sections.iter().any(follows)
+    {
+        return Ok(None);
+    }
+    let start = end(s.offset, s.size)?;
+    let remaining = limit.checked_sub(start).ok_or("RELR exceeds verified slot")?;
+    let gap = start as usize..limit as usize;
+    let spare = image.get(gap.clone()).ok_or("RELR exceeds verified slot")?;
+    if raw.get(gap) != Some(spare) {
+        // A new full link can reset all spare bytes. In that case the
+        // ordinary fresh capacity and zero-fill checks must still pass.
+        if s.size != 0 && spare.iter().all(|&b| b == 0) {
+            return Ok(None);
+        }
+        return Err("unexplained retired RELR bytes".into());
+    }
+    Ok(Some((s.addr, remaining)))
+}
+
+fn geometry(p: &Segment) -> (u32, u32, u64, u64, u64, u64, u64) {
+    (p.kind, p.flags, p.vaddr, p.offset, p.filesz, p.memsz, p.align)
 }

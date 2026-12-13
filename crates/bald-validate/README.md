@@ -483,11 +483,29 @@ It also gives the checker the previous executable with the new inputs
 after body edits and a transfer of strong ownership. Only a contradiction
 counts as a successful negative control.
 
-The edit driver requires the expected full, patch or re-placement route and
-checks each image before comparing execution with a fresh GNU link. To
-reproduce the historical bad call, add `--broken-linker PATH` pointing to
+The edit driver requires the expected full, patch, re-placement or null
+route. For each GC stage it validates both the incremental image and a
+fresh non-incremental Bald link against the current inputs, compares
+coverage and checks execution against GNU ld and the expected status.
+The unaligned field case uses the same reserved layout on both sides
+and compares every byte. It also checks that only the eight-byte field
+can change across edits.
+
+To reproduce the historical bad call, add `--broken-linker PATH` pointing to
 a separate `bald-elf` built from `8a8ff1c81f` with default features disabled.
 The driver checks the final broken image without executing it.
+
+In `dynamic_history`, `packed_edits_match_fresh_images` checks twelve
+stages with a retained provider, unwind records and mixed RELA and RELR
+writes. A fresh link in an empty directory has its own layout. The test
+compares coverage, relative pointer values and packed words after removing
+address differences. Both executables check their pointers after loading.
+For a terminal RELR table in a read-only load,
+`validate_client_history` can verify growth, shrinkage and removal of
+all active entries in a fixed slot. The table location and load geometry
+must match the verified predecessor. Any bytes past the new active range
+must match that image through the end of the load. A fresh layout is
+checked independently using its own capacity and zero fill.
 
 The mixed caller driver validates 37 images and rejects 14 stale saved
 pointers after a move or a change of winner. The driver also validates the two GOT images spanning a full fallback. The generated driver runs nine histories with one and four workers.
