@@ -471,6 +471,81 @@ fn ordered_empty(copies: &Copies<'_>, occupied: &Occupied<'_>, start: u64, high:
         && second < copies.origin(right, high + 1)
 }
 
+// A narrow witness for otherwise indistinguishable zeroes in padding.
+// The 32-way pool profile orders runs by bits 32..=36 of the FxHash
+// of each complete atom (including a string's terminator). This external
+// digest only identifies a class, never equality or an address. Require
+// exact bytes and check the order on all independently located atoms
+// before admitting a slot. No relocated field participates in this check.
+fn group(atom: Atom<'_>) -> usize {
+    use std::hash::Hasher;
+    let mut hash = rustc_hash::FxHasher::default();
+    hash.write(atom.data);
+    (hash.finish() >> 32) as usize & 31
+}
+
+fn ordered_padding<'a>(
+    copies: &Copies<'a>,
+    occupied: &Occupied<'a>,
+    zeroes: &Locations<'a>,
+    plain: u64,
+    size: u64,
+) -> Option<Locations<'a>> {
+    // Require one whole representative of each unnamed zero. A split
+    // zero needs its own independent proof for the lower-alignment copy.
+    if !copies.zero.is_empty() || copies.lower.keys().any(|(atom, _)| zeroes.contains_key(atom)) {
+        return None;
+    }
+    let rows: Vec<_> = occupied.iter().map(|(&at, &atom)| (at, atom, (group(atom), copies.origin(atom, at)))).collect();
+    // Require the entire sequence to be strictly ordered and the smaller
+    // (16-class) ordering to be ruled out by the observed nonzero atoms.
+    if rows.windows(2).any(|w| w[0].2 >= w[1].2) || rows.iter().map(|&(_, _, (g, _))| g % 16).is_sorted() {
+        return None;
+    }
+    let mut holes = BTreeMap::new();
+    let mut result = Locations::new();
+    for (&z, &align) in zeroes {
+        let key = (group(z), *copies.origins[&z].values().min()?);
+        let i = rows.partition_point(|row| row.2 < key);
+        let &(end, _, next) = rows.get(i)?;
+        // Each zero must end exactly at an independently located right
+        // neighbour in its own class. Never infer one zero from another.
+        if i == 0 || next <= key || next.0 != key.0 {
+            return None;
+        }
+        let at = end.checked_sub(z.data.len() as u64)?;
+        if !at.is_multiple_of(align) || holes.insert(i, (at, z, key)).is_some() {
+            return None;
+        }
+        result.insert(z, at);
+    }
+
+    // Every inter-atom gap, including those before a proposed zero,
+    // must be shorter than the alignment of the first occurrence or,
+    // at a class boundary, the alignment required by that whole class.
+    let mut maxima = [1; 32];
+    for &(at, atom, (g, _)) in rows.iter().chain(holes.values()) {
+        maxima[g] = maxima[g].max(copies.class(atom, at));
+    }
+    let mut previous = None;
+    let mut cursor = plain;
+    for (i, &row) in rows.iter().enumerate() {
+        for (at, atom, (g, origin)) in holes.remove(&i).into_iter().chain([row]) {
+            let align = if previous == Some(g) {
+                *copies.origins[&atom].iter().find(|(_, start)| **start == origin)?.0
+            } else {
+                maxima[g]
+            };
+            if !at.is_multiple_of(align) || at.checked_sub(cursor)? >= align {
+                return None;
+            }
+            previous = Some(g);
+            cursor = at.checked_add(atom.data.len() as u64)?;
+        }
+    }
+    (cursor == size).then_some(result)
+}
+
 fn locate<'a>(
     requirements: &Locations<'a>,
     copies: &mut Copies<'a>,
@@ -601,7 +676,10 @@ fn locate<'a>(
         }
     }
     if gaps.len() != zeroes.len() {
-        return Err(Error::Unsupported("zeroes hidden in mixed pool padding".into()));
+        let slots = ordered_padding(copies, &occupied, &zeroes, plain, out.size)
+            .ok_or_else(|| Error::Unsupported("zeroes hidden in mixed pool padding".into()))?;
+        locations.extend(slots.into_iter().map(|(atom, at)| (atom, out.addr + at)));
+        return Ok(locations);
     }
     let single = gaps.len() == 1;
     while !gaps.is_empty() {

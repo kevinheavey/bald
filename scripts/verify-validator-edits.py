@@ -10,7 +10,7 @@ import tempfile
 
 from elf_facts import Elf
 from static_elf_verification import require, section
-from validator_edit_history import field_history, link
+from validator_edit_history import field_history, history_args, link, remember
 
 
 def entry(expression, prefix=""):
@@ -122,7 +122,7 @@ def wrong_call(work, previous=None):
 
 
 def validate(work, validator, objects, image="out", reason=None):
-    run = subprocess.run([validator, "--replaced", "--gc-sections", image, *objects],
+    run = subprocess.run([validator, "--replaced", "--gc-sections", *history_args(work), image, *objects],
                          cwd=work, capture_output=True, text=True, timeout=30)
     expected = 1 if reason else 0
     verdict = (run.stderr.startswith("contradiction:") and reason in run.stderr
@@ -198,6 +198,7 @@ def replay(work, history, linker, validator, counts, broken=False):
             (work / "stale").write_bytes(previous)
             validate(work, validator, objects, "stale", "unrelocated byte")
             counts["stale member rejected" if history is archive_member else "stale body rejected"] += 1
+        remember(work, (work / "out").read_bytes(), [(name, (work / name).read_bytes()) for name in objects])
         # A cold link uses its own cache and the ordinary layout. Compare
         # verified live coverage, since addresses and spare capacity differ.
         images = ["out", "fresh"]

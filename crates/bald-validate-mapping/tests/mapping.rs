@@ -132,7 +132,8 @@ fn only_unwind_reservations_may_leave_gaps_in_a_mixed_read_only_load() {
         ],
         &[segment(PT_LOAD, 4, 0x2000, 0x50068, 0x50068), segment(PT_GNU_EH_FRAME, 4, 0x2020, 24, 24)],
     );
-    let replaced = |e: &Elf<'_>| mapping::check(e, None, None, Some(&[]));
+    let bytes = vec![0; 0x52068];
+    let replaced = |e: &Elf<'_>| mapping::check(e, None, None, Some(&bytes));
     replaced(&elf).unwrap();
     assert!(check(&elf).is_err());
     elf.sections[1].size -= 8;
@@ -150,25 +151,25 @@ fn patch_loads_allow_live_content_but_no_unowned_bytes() {
     let mut elf = image(
         &[
             section(b".eh_frame_hdr", 2, 0x2000, 24),
-            section(b".eh_frame", 2, 0x2018, 48),
-            section(b".bald.text", 6, 0x3000, 8),
-            section(b".bald.rodata", 2, 0x213000, 8),
-            section(b".bald.data", 3, 0x313000, 8),
+            section(b".eh_frame", 2, 0x12018, 48),
+            section(b".bald.text", 6, 0x53000, 8),
+            section(b".bald.rodata", 2, 0x263000, 8),
+            section(b".bald.data", 3, 0x363000, 8),
         ],
         &[
-            segment(PT_LOAD, 4, 0x2000, 72, 72),
+            segment(PT_LOAD, 4, 0x2000, 0x50048, 0x50048),
             segment(PT_GNU_EH_FRAME, 4, 0x2000, 24, 24),
-            segment(PT_LOAD, 5, 0x3000, 0x200000, 0x200000),
-            segment(PT_LOAD, 4, 0x203000, 0x110000, 0x110000),
-            segment(PT_LOAD, 6, 0x313000, 0x40000, 0x40000),
+            segment(PT_LOAD, 5, 0x53000, 0x200000, 0x200000),
+            segment(PT_LOAD, 4, 0x253000, 0x110000, 0x110000),
+            segment(PT_LOAD, 6, 0x363000, 0x40000, 0x40000),
         ],
     );
-    let mut bytes = vec![0; 0x353000];
-    for start in [0x3000, 0x213000, 0x313000] {
+    let mut bytes = vec![0; 0x3a3000];
+    for start in [0x53000, 0x263000, 0x363000] {
         bytes[start] = 1;
     }
     mapping::check(&elf, None, None, Some(&bytes)).unwrap();
-    for unowned in [0x3008, 0x203000, 0x213008, 0x313008] {
+    for unowned in [0x53008, 0x253000, 0x263008, 0x363008] {
         bytes[unowned] = 1;
         assert!(mapping::check(&elf, None, None, Some(&bytes)).is_err());
         bytes[unowned] = 0;
@@ -185,7 +186,7 @@ fn empty_crt_marker_preserves_word_alignment_but_never_backs_bss() {
     bss.align = 32;
     bss.offset = 0x2008;
     let mut elf = image(&[data, bss], &[segment(PT_LOAD, 6, 0x2000, 8, 56)]);
-    let with_crt = |elf: &Elf<'_>| mapping::check_static(elf, None, None, None, false, true);
+    let with_crt = |elf: &Elf<'_>| mapping::check_static(elf, None, None, None, false, true, None);
     assert!(check(&elf).is_err());
     with_crt(&elf).unwrap();
     for size in [3, 5, 7, 9, 16, 33] {

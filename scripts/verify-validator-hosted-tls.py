@@ -6,7 +6,6 @@ import json
 import os
 from pathlib import Path
 import re
-import signal
 import subprocess
 import tempfile
 
@@ -45,35 +44,6 @@ def check_threads(work, left, right, reverse, bump):
     require(result == expected, f"expected {expected!r}, got {result!r}")
 
 
-def interrupt(args, driver, previous, dest):
-    # Reuse exactly the previous compiler invocation, changing only app.o.
-    # link_snapshot intentionally strips crash hooks and rejects aborted
-    # links. Import the interrupted image before the next process can repair it.
-    manifest = previous / "manifest.json"
-    require(sha256_file(manifest) == previous.with_suffix(".pin").read_text().strip(), "changed predecessor")
-    expected = json.loads(manifest.read_bytes())
-    record = expected["record"]
-    work = driver.parent
-    require(record["cwd"] == str(work), "wrong replay directory")
-    app = work / "app.o"
-    digest = sha256_file(app)
-    entry, = [row for row in expected["files"] if row["path"] == str(app)]
-    require(entry["sha256"] != digest, "missing edit before interruption")
-    entry["sha256"] = digest
-    env = dict(record["environment"], BALD_INTERNAL_TEST_COMMIT_CRASH="1")
-    run = subprocess.run([driver, *record["argv"]], cwd=work, env=env, capture_output=True, timeout=60)
-    require(run.returncode == -signal.SIGABRT, f"expected interrupted commit: {run}")
-    require(sha256_file(app) == digest, "object changed during interrupted link")
-    path = work / "record.json"
-    path.write_text(json.dumps(record))
-    pin = subprocess.check_output([args.snapshot, "import", dest, driver, path], cwd=work, timeout=60)
-    actual = json.loads((dest / "manifest.json").read_bytes())
-    require(expected["output_sha256"] != actual["output_sha256"], "interruption left stale image")
-    expected["output_sha256"] = actual["output_sha256"]
-    require(actual == expected, "interruption changed more than app.o and its linked image")
-    dest.with_suffix(".pin").write_bytes(pin)
-
-
 def history(args, cc, work):
     driver = work / "ld.bfd"
     driver.symlink_to(args.linker)
@@ -91,7 +61,7 @@ def history(args, cc, work):
         dest = work / f"{stage}-{name.split('.')[0]}"
         app = name == "app"
         if route == "interrupted":
-            interrupt(args, driver, after[-1], dest)
+            captures.interrupt(args.snapshot, driver, after[-1], dest, work / "app.o")
         else:
             env = dict(captures.environment(), SNAPSHOT=str(args.snapshot), DRIVER=str(driver), DEST=str(dest))
             layout = "--incremental" if app else "--no-incremental"

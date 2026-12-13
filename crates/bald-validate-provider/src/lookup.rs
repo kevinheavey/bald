@@ -93,7 +93,10 @@ pub(super) fn candidate<'a>(
     name: &[u8],
     version: Option<&[u8]>,
 ) -> Result<Option<Export<'a>>, ReadError> {
-    if let Some(requested) = version {
+    // glibc's eager relocation and lazy PLT paths treat a zero hash as
+    // an unversioned lookup, even for a nonempty name. The link still
+    // needs that exact version from its owner in DT_VERNEED.
+    if let Some(requested) = version.filter(|v| bald_validate_elf::hash::sysv(v) != 0) {
         return Ok(library
             .lookup(name, Some(requested))
             .or_else(|| library.lookup(name, None).filter(|e| e.version.is_none())));

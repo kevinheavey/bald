@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 
 from elf_facts import Elf
 from static_elf_verification import assemble, require, section
@@ -38,6 +39,28 @@ EDITS = [
     ("right", 0), ("left", 0),
 ]
 OBJECTS = ["start.o", "field.o"]
+
+
+def history_args(work):
+    path = work / "history.tsv"
+    return ["--history", path] if path.exists() else []
+
+
+def remember(work, image, inputs):
+    """Keep the exact operands and image after a successful stage.
+
+    An incremental publication may patch the original inode in place.
+    The validator rechecks every saved stage before relying on retired rows.
+    The caller owns the temporary directory containing this history.
+    """
+    stage = Path(tempfile.mkdtemp(dir=work))
+    (stage / "image").write_bytes(image)
+    paths = [stage / "image"]
+    for name, data in inputs:
+        (stage / name).write_bytes(data)
+        paths.append(stage / name)
+    with (work / "history.tsv").open("a") as out:
+        print(*(p.relative_to(work) for p in paths), sep="\t", file=out)
 
 
 def link(work, command, env, route):

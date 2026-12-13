@@ -94,8 +94,13 @@ capture. The supported options are enumerated in
 [the invocation parser](../bald-validate-invocation/src/options.rs).
 
 Replay checks the manifest, all requested blobs and the exact search
-sequence using the snapshot alone. The driver digest identifies the
-original binary. Replay never runs it or opens any original input.
+sequence using the snapshot alone. Every lookup needs a `sha256` field.
+An explicit `null` records a missing candidate. Repeated operands retain
+their spelling and order. Redundant separators and `.` cannot give the
+same path two different digests or make a previously missing file appear.
+Replay leaves `..` intact because a symlink can change its meaning.
+The driver digest identifies the original binary. Replay never runs it
+or opens any original input.
 `link_snapshot replay` reports capture integrity only. It also reports
 any output switches supported only for inventory. Use
 `bald-validate --replay-capture` for the separate semantic verdict.

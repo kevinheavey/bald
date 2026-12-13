@@ -32,6 +32,29 @@ or hexadecimal with a `0x` prefix. The library takes the same facts in
 
 Treat every other outcome, including a timeout, as a failed check.
 
+## Linux x86-64 V1 scope
+
+The Rust validator is an independent test-time check of **one successful
+native link**. Choose a profile below. For a real build, preserve the
+command, ordered inputs, file lookups and output together. A history needs
+every relevant predecessor, in order. Replay establishes only the
+properties covered by that profile for the supplied bytes.
+
+| Question | Evidence and limits |
+| --- | --- |
+| Did this link use the right definitions and values? | Check selected inputs, placements, copied bytes, relocations and the supported generated tables. The static, hosted and replacement profiles below specify which layouts qualify. |
+| Did this build use those exact files? | The harness checks lookup order and snapshot digests. Trust the capture process and independent pins. An omitted digest is invalid, while explicit `null` records a failed lookup. |
+| Did the program behave correctly? | Execution tests exercise the compiler, loader and runtime separately. The checker assumes trusted source compilation and native objects. Non-allocated DWARF may be excluded and counted separately. |
+| Did every link in a build pass? | The [Cargo harness](../../scripts/validator-corpus.md#check-the-executable-links-in-a-fresh-cargo-build) pairs each executable, including build scripts, with its capture. It lists proc-macro libraries separately. A single final-image check cannot certify an entire build. |
+
+[Smoke CI](../../.github/workflows/validator-smoke.yml) checks the Cargo
+graph and the source paths Cargo lists for the two binaries. This catches
+direct source inclusions across the boundary as well as crate dependencies.
+It cannot detect copied algorithms, mistakes shared by independent code
+or incorrect assumptions about the ABI. [Deep validation](../../.github/workflows/deep-validation.yml)
+exercises histories and compiler-driven links. The [Mold replays](../../scripts/validator-corpus.md)
+track scalability separately.
+
 ## Checking an actual linker command
 
 ```sh
@@ -207,7 +230,17 @@ Copies at different alignments must have distinct alignment requirements.
 Within an ordered run, independently placed neighbours can distinguish
 otherwise identical spellings and zero values from padding. A named zero
 object may also propose a slot if its bytes, alignment and neighbours
-agree. Unresolved ambiguities are unsupported.
+agree.
+
+For a mixed pool with an unnamed zero hidden in padding, one more profile
+can establish its location. All independently located atoms must be in
+strict order by the 32 classes given by FxHash bits 32 through 36, then
+by first input occurrence. The observed order must rule out the smaller
+16-class layout. Each proposed zero must fit a separate aligned gap and
+end at an independently placed neighbour in the same class. Check every
+gap and the complete extent before reading any reference. Hashes classify
+atoms only. Exact bytes establish content. Unresolved ambiguities remain
+unsupported.
 
 Section-symbol addends select an input position before merging. Label
 addends apply after placement. For a RIP-relative MOV using a section
@@ -288,6 +321,12 @@ checked jump from that slot, and a moved body of the same name. The rest
 of the retired range must contain only trap padding. Only direct PLT32
 calls and jumps decoded in both input and output can use this route.
 Function pointers still need the current definition's address.
+
+For the glibc runtime prediction, a version with SysV hash zero uses
+unversioned lookup, even when it has a nonempty name. The link must still
+require the correct named version from the provider. The [composition
+tests](tests/composition/mod.rs) check both binding modes against glibc
+and reject a coordinated change to the required name and hash.
 
 The [history test](tests/dynamic_history.rs) uses a fresh process for
 each edit with two versioned providers. It checks every successful image,
@@ -531,6 +570,13 @@ the final snapshot itself is intact. With Clang the script also omits
 the intervening captures. The cold image alone leaves unexplained
 read-only copies, so that replay lacks evidence and must stop.
 
+With a test-hooks linker, add `--commit-crash` to either minigzip command.
+Each compiler then checks twelve publications. Capture the interrupted
+archive edit before retry, require a full recovery with the same inputs,
+restart, change the archive again by replacement and restart once more.
+The harness compares compression results, checks decompression and
+requires rejection of the recovered image paired with stale inputs.
+
 For [hosted IFUNCs](tests/hosted_ifunc.rs), the checker follows local
 resolver identities through the resolver slot and the corresponding
 call stub. A preemptible definition in a library still needs the loader
@@ -637,15 +683,16 @@ inside each live contribution proposes a placement. Require the proposals
 to agree, fit the right output family, meet alignment and avoid overlap.
 Check copied bytes, calls, saved pointers, entry, trap fill, alignment
 padding, spare loads, unwind records and the search table in PC order.
-Zero-range records may remain outside that table. Unused read-only frame
-capacity remains outside the claim.
+Zero-range records may remain outside that table. The gap after the unwind search
+table must be clear or match the same range in the previous verified
+image. Unused space after `.eh_frame` in its load must be zero.
 
-When deleted code leaves **initialized data** behind, use
+When deleted code leaves initialized data or retired unwind rows, use
 `--history earlier.tsv`. Each line contains a previous image path followed
 by that step's ordered inputs, separated by tabs, relative to the TSV
 directory. List prior stages oldest first, excluding the current stage.
 Use the same options for the chain. The validator checks every stage
-before allowing a nonzero data gap to match the identical range in its
+before allowing a nonzero gap to match the identical range in its
 immediate predecessor. This never justifies a current pointer or executable
 body. Without the required evidence the checker declines the link.
 

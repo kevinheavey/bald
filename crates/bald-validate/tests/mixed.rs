@@ -214,6 +214,22 @@ fn controls(prior: &[Stage], current: &Stage) {
             let delta = i32::from_le_bytes(stale[..4].try_into().unwrap());
             assert_eq!(before.addr.checked_add_signed(delta.into()), Some(symbol(&old, b"a").value));
             reject((after.offset + after.size - 8) as usize, stale, "incorrect or unsorted search entry");
+            // The discarded final row is absent from the active table but
+            // still in the load. Even a valid copy of another row is wrong.
+            let retired = (after.offset + after.size) as usize;
+            assert_eq!(&current.image[retired..retired + 8], stale);
+            reject(retired, &after.data[after.data.len() - 8..], "unexplained retired unwind rows");
+            let frame = section(&out, b".eh_frame");
+            reject((frame.offset + frame.size) as usize, &[1], "invalid incremental frame spare");
+            // A complete clear is also valid. A subsequent image cannot
+            // restore a retired row from before that reset.
+            let mut clear = Stage { objects: current.objects.clone(), image: current.image.clone() };
+            clear.image[retired..retired + 8].fill(0);
+            check(prior, &clear.objects, &clear.image).unwrap();
+            let combined = prior.iter().chain([&clear]).map(|s| (s.image.as_slice(), refs(&s.objects)));
+            let opts = Options { replaced: true, gc_sections: true, ..Options::default() };
+            let answer = validate_history(&opts, combined, &refs(&current.objects), &current.image);
+            assert!(matches!(&answer, Err(Error::Contradiction(s)) if s.contains("unexplained retired unwind rows")));
         }
         5 => {
             let removed = parse(&prior[3].image).unwrap();

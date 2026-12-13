@@ -11,6 +11,7 @@ import tempfile
 from elf_facts import Elf
 from script_support import load_script
 from static_elf_verification import require, section
+from validator_edit_history import history_args, remember
 
 cycle = load_script("verify-static-gc-cycle.py")
 
@@ -35,8 +36,8 @@ class Publications:
             def validate(data, reject=False):
                 (snapshot / "image").write_bytes(data)
                 objects = [name for name, _ in inputs]
-                result = subprocess.run([self.validator, "--replaced", "--gc-sections", "image", *objects],
-                                        cwd=snapshot, capture_output=True, text=True, timeout=30)
+                args = [self.validator, "--replaced", "--gc-sections", *history_args(work), "image", *objects]
+                result = subprocess.run(args, cwd=snapshot, capture_output=True, text=True, timeout=30)
                 if reject:
                     expected = (result.returncode == 1 and result.stderr.startswith("contradiction:")
                                 and "unrelocated byte at 0x1 " in result.stderr)
@@ -55,6 +56,7 @@ class Publications:
                 require(placement(previous) == placement(image), f"{stale}: expected same-address replacement")
                 validate(previous, reject=True)
                 self.counts["stale " + stale] += 1
+        remember(work, image, inputs)
 
     def summary(self, interrupted):
         expected = Counter({"full": 14, "null-link": 3, "patch-link": 3, "replace-link": 27,
