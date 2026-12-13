@@ -268,7 +268,9 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
                             SecCommand::Assign(a) => {
                                 let value =
                                     self.eval_in::<false>((&a.expr, Some(a)), dot, Some(&SectionRef::Undefined))?;
-                                self.define(&a.name, value, Some(&SectionRef::Undefined));
+                                if !a.is_dot() {
+                                    self.define(&a.name, value, Some(&SectionRef::Undefined));
+                                }
                             }
                             SecCommand::Data(d) => {
                                 self.eval(&d.expr, dot)?;

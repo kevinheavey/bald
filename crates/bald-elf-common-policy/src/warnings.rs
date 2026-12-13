@@ -93,15 +93,22 @@ pub fn warn_common(
                         }
                     });
                     Some((selected.st_size, alignment, owner.name))
+                } else if matches!(global.visibility(), 1 | 2) {
+                    // A hidden or internal common never binds to a shared
+                    // object's definition (GNU ld PR 14170).
+                    None
                 } else {
                     // A strong, sized .bss-style definition in a shared object
                     // is a dynamic common to GNU ld: it merges with the
                     // object's common without size or alignment warnings.
                     dsos.iter().find_map(|dso| dso.definition(global.name()).map(|selected| (dso, selected))).and_then(
                         |(dso, selected)| {
-                            let dynamic_common =
-                                selected.size > 0 && dso.enlarges_common(selected) && !dso.displaces_common(selected);
-                            (!dynamic_common).then(|| (selected.size, dso.copy_alignment(selected), dso.name.as_str()))
+                            // A function, thread-local or weak definition does not
+                            // meet the common at all: the common wins, unremarked.
+                            let enlarges = dso.enlarges_common(selected);
+                            let dynamic_common = selected.size > 0 && enlarges && !dso.displaces_common(selected);
+                            (enlarges && !dynamic_common)
+                                .then(|| (selected.size, dso.copy_alignment(selected), dso.name.as_str()))
                         },
                     )
                 };

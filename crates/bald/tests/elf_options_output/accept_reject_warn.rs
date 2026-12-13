@@ -129,6 +129,105 @@ fn gnu_dynamic_common_in_a_shared_object_does_not_warn() {
     assert!(size < note, "{stderr}");
 }
 
+/// A shared object's definition that never meets an object's common draws no
+/// size or alignment warning from GNU ld 2.44: a function (ld-elf "Run with
+/// libfunc1.so comm1.o", either order), or any definition of a hidden common,
+/// which cannot bind to a shared object (PR 14170). The common wins in both.
+#[test]
+fn gnu_shared_definitions_that_do_not_meet_a_common_do_not_warn() {
+    let dir = scratch_dir();
+    assemble(&dir, "s", START_STACK);
+    assemble(
+        &dir,
+        "f",
+        ".globl foo
+.type foo,@function
+.text
+foo: .zero 11
+.size foo,11
+",
+    );
+    assemble(
+        &dir,
+        "d",
+        ".globl foo
+.type foo,@object
+.data
+foo: .quad 1
+.size foo,8
+",
+    );
+    for (library, object) in [("libf.so", "f.o"), ("libd.so", "d.o")] {
+        assert!(link(&dir, "ld", &[object, "-shared", "-o", library]).status.success());
+    }
+    assemble(
+        &dir,
+        "c",
+        ".comm foo,4,4
+",
+    );
+    assemble(
+        &dir,
+        "h",
+        ".hidden foo
+.comm foo,4,4
+",
+    );
+    for args in [["s.o", "libf.so", "c.o"], ["s.o", "c.o", "libf.so"], ["s.o", "libd.so", "h.o"]] {
+        let mut args = args.to_vec();
+        args.extend(["--fatal-warnings", "-o", "out"]);
+        assert_links(&dir, "ld", &args);
+    }
+}
+
+/// ld warns that an IFUNC with DT_TEXTREL may crash only when a text
+/// relocation names a global IFUNC, as in its `elf_x86_allocate_dynrelocs`.
+/// bald warned whenever an output had both a text relocation and any IFUNC
+/// (ld-i386/pr19939b), even with the relocation against a plain symbol.
+#[test]
+fn gnu_ifunc_textrel_warning_needs_a_text_relocation_against_a_global_ifunc() {
+    let dir = scratch_dir();
+    let ifunc = |name: &str, global: bool, target: &str| {
+        let bind = if global { ".globl sel\n" } else { "" };
+        assemble(
+            &dir,
+            name,
+            &format!(
+                "{bind}.globl plain\n.type sel,@gnu_indirect_function\n.text\nimpl: ret\nsel: lea impl(%rip),%rax\nret\n\
+                 plain: ret\nuse: .quad {target}\n"
+            ),
+        );
+    };
+    ifunc("g", true, "sel");
+    ifunc("l", false, "sel");
+    ifunc("p", true, "plain");
+    let warning = "GNU indirect functions with DT_TEXTREL may result in a segfault at runtime";
+    for (object, warns) in [("g.o", true), ("l.o", false), ("p.o", false)] {
+        let out = link(&dir, "ld", &[object, "-shared", "-z", "notext", "-o", "out.so"]);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{object}: {stderr}");
+        assert_eq!(stderr.contains(warning), warns, "{object}: {stderr}");
+    }
+}
+
+/// ld warns about a `-Ttext-segment` that is not a multiple of the maximum
+/// page size only for a normally paged image: under -n or -N the segments
+/// are not page-aligned anyway, so it stays silent (ld-elf/textaddr7).
+#[test]
+fn gnu_unaligned_text_segment_warns_only_for_a_paged_image() {
+    let dir = scratch_dir();
+    assemble(&dir, "s", START_STACK);
+    let warning = "address of `text-segment' isn't multiple of maximum page size";
+    for (magic, warns) in [(None, true), (Some("-n"), false), (Some("-N"), false)] {
+        let mut args = vec!["s.o", "-Ttext-segment=0x10000a0", "-o", "out"];
+        args.extend(magic);
+        let out = link(&dir, "ld", &args);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{args:?}: {stderr}");
+        assert_eq!(stderr.contains(warning), warns, "{args:?}: {stderr}");
+    }
+}
+
 /// GNU2.44 applies its final fatal-warning policy to ignored -z options.
 /// Other parse-time diagnostics keep their own positional behavior.
 #[test]

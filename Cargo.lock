@@ -21204,6 +21204,7 @@ dependencies = [
  "bald-input-types",
  "bald-resolve-shards",
  "bald-resolve-types",
+ "bald-script-dot-offset",
  "bald-script-expr",
  "bald-script-sections",
  "rustc-hash",

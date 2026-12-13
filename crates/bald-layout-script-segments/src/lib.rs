@@ -139,7 +139,8 @@ fn layout_retained(
                     })
         })
         .collect();
-    let to_end = |o: &OutputSection| o.is_nobits() && o.flags & SHF_TLS == 0;
+    // BFD's TOEND: an empty NOBITS section sorts as a loaded one (PR 26907).
+    let to_end = |o: &OutputSection| o.is_nobits() && o.flags & SHF_TLS == 0 && o.size != 0;
     let load_size = |o: &OutputSection| if o.is_nobits() { 0 } else { o.size };
     if !policy.script.lld {
         sections.sort_by(|&(pa, a), &(pb, b)| {

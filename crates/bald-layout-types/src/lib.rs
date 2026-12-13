@@ -377,6 +377,8 @@ pub struct DynamicLayout {
     /// How many R_*_RELATIVE entries lead `.rela.dyn` (DT_RELACOUNT).
     pub relacount: u64,
     pub address_dependent: bool,
+    /// A read-only section's dynamic relocation names an IFUNC.
+    pub ifunc_textrel: bool,
     pub android_reloc_count: u64,
     pub interp_sec: Option<OutputSectionId>,
     /// What PT_INTERP describes: `interp_sec`, or a shared library's own

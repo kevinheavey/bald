@@ -213,6 +213,10 @@ pub fn walk(
 ) -> anyhow::Result<u64> {
     for command in body {
         match command {
+            // A section's ASSERT is `. = . + 0 * ASSERT(..)`: it checks, not moves.
+            SecCommand::Assign(a) if a.is_dot() && bald_script_dot_offset::is_section_assert(&a.expr) => {
+                evaluate(command, dot)?
+            }
             SecCommand::Assign(a) if a.is_dot() => {
                 anyhow::bail!("linker script: invalid assignment to location counter")
             }

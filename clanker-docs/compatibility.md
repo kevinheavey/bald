@@ -78,6 +78,10 @@ reference linkers and known limitations.
 - `-r` writes each output relocation section in offset order even when a
   script places input sections out of file order (GNU ld PR 29259); each
   input section's records keep their own order.
+- `-r` keeps a global defined only in a discarded COMDAT group copy as an
+  undefined symbol of the same binding, as lld does, even when nothing
+  references it; GNU ld drops it (ld-elf/undefweak-1). Final links drop it in
+  both.
 - `--gc-sections` keeps a `__patchable_function_entries` section that has
   no SHF_LINK_ORDER (GCC 9), with a warning, rather than collecting it
   silently; GNU ld refuses the link (PR 25490).
