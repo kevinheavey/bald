@@ -83,11 +83,6 @@ impl DylibLinks {
         Some(Self { md: Md::with_tools()?, serial: Cell::default() })
     }
 
-    #[cfg(unix)]
-    pub(crate) fn new() -> Self {
-        Self::default()
-    }
-
     fn next(&self) -> u32 {
         self.serial.set(self.serial.get() + 1);
         self.serial.get()

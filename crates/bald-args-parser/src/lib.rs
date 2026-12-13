@@ -536,11 +536,16 @@ fn native_option(driver: Driver, source: &str, state: &mut ParseState<'_>) -> Re
         state.input.lib_dirs.push(dir);
         return Ok(());
     }
-    let lossy = word.to_string_lossy();
-    if bald_driver_options::validate(driver, &lossy).is_some() {
-        bail!("{lossy}: non-UTF-8 values are not supported for this option");
+    // Native and GNU validation can accept arbitrary spellings for later
+    // parsing. An invalid byte in place of the option name is never a value.
+    let name = bald_input_file_name::of_path(&word);
+    let bytes = word.as_os_str().as_encoded_bytes();
+    if bytes.iter().find(|&&b| b != b'-').is_some_and(u8::is_ascii)
+        && bald_driver_options::validate(driver, &word.to_string_lossy()).is_some()
+    {
+        bail!("{name}: non-UTF-8 values are not supported for this option");
     }
-    bail!("unknown argument: {lossy}");
+    bail!("unknown argument: {name}");
 }
 
 #[cold]

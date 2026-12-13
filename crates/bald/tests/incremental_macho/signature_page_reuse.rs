@@ -1,6 +1,6 @@
 #![cfg(all(target_os = "macos", target_arch = "aarch64"))]
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_macho::macho::{Md, assert_success, have_tools};
+use bald_test_support_macho::macho::{Md, have_tools};
 use std::os::unix::fs::FileExt as _;
 
 #[test]
