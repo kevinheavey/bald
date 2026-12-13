@@ -129,7 +129,7 @@ impl<'a> Bindings<'a> {
         let (file, row) = self.root();
         let sym = objects[file].symbols[row];
         let input = objects[file].sections[sym.section];
-        if input.name != b".text" || sym.value >= input.size {
+        if crate::family(input.name) != Some(b".text") || sym.value >= input.size {
             return Err(Error::Unsupported("entry outside input code".into()));
         }
         if out.entry != value(sym, locations, file)?.1 {

@@ -1,7 +1,6 @@
 //! Verify ELF64 mappings using only the output headers and requested bases.
-use crate::Error::{Contradiction, Unsupported};
-use crate::{Error, Options};
-use bald_validate_elf::{Elf, Section, Segment};
+use crate::ReadError::{Malformed as Contradiction, Unsupported};
+use crate::{Elf, ReadError as Error, Section, Segment};
 
 const PAGE: u64 = 4096;
 const LOAD: u32 = 1;
@@ -12,7 +11,7 @@ fn end(start: u64, len: u64) -> Result<u64, Error> {
     start.checked_add(len).ok_or_else(|| Contradiction(format!("address overflow at {start:#x} + {len:#x}")))
 }
 
-pub(crate) fn check(elf: &Elf<'_>, options: &Options) -> Result<(), Error> {
+pub fn check(elf: &Elf<'_>, text: Option<u64>, data: Option<u64>) -> Result<(), Error> {
     if elf.kind != 2 {
         return Err(Contradiction("expected ET_EXEC".into()));
     }
@@ -87,9 +86,7 @@ pub(crate) fn check(elf: &Elf<'_>, options: &Options) -> Result<(), Error> {
         return Err(Contradiction("unmapped section or incorrect header mapping".into()));
     }
     let base = |name: &[u8]| elf.sections.iter().find(|s| s.flags & 2 != 0 && s.name == name).map(|s| s.addr);
-    if options.text.is_some_and(|addr| base(b".text") != Some(addr))
-        || options.data.is_some_and(|addr| base(b".data") != Some(addr))
-    {
+    if text.is_some_and(|addr| base(b".text") != Some(addr)) || data.is_some_and(|addr| base(b".data") != Some(addr)) {
         return Err(Contradiction("wrong requested section address".into()));
     }
     if !sections.iter().any(|s| s.name == b".text" && elf.entry >= s.addr && elf.entry - s.addr < s.size) {

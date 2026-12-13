@@ -58,6 +58,12 @@ jobs:
       - uses: ./.github/actions/gnu-binutils
       - name: Release builds and validation harnesses
         run: scripts/test-all.sh --release-checks
+      - name: Validate static ELF images from their input objects
+        run: |
+          cargo build --locked --release --no-default-features -p bald-elf -p bald-validate
+          cargo test --locked --release -p bald-validate -p bald-validate-elf
+          BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/release/bald-elf" cargo test --locked --release -p bald-validate --test gc --test suffix
+          python3 scripts/verify-static-link-core.py --linker target/release/bald-elf --validator target/release/bald-validate
       - name: Full differential and semantic campaign
         env:
           FUZZ_SECS: 20
