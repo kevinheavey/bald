@@ -5,11 +5,11 @@
 # time for them, pending a new profile. PE gap, ordered state and Mach-O
 # estimates use local Kani 0.68.0 timings. The new COFF, Wasm, SFrame
 # and CFI suites use rounded local estimates pending hosted timings.
-# Runs 49107138436 through 49114759323: the shard with PE options
-# and merge-scan ran a median 26 minutes longer than its peers.
-# Merge-scan took 182 s locally. Budget the excess for the serial
-# PE test binaries, including loop discovery and per-harness linking.
-bald-args-pe-options = 1500
+# The same two suites shared the slowest job in six full Actions runs
+# (49107138436 through 49114759323). Local Kani 0.68.0 took 2409 s
+# for PE options including loop discovery and all ten serial harnesses,
+# compared with 182 s for merge-scan with two workers.
+bald-args-pe-options = 2400
 bald-layout-dyn-strings = 1100
 # The response harnesses run serially. Estimate the whole suite.
 bald-response = 1200
