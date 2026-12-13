@@ -200,10 +200,11 @@ fn aligned(image: &Image, symbols: &std::collections::HashMap<String, Symbol>, p
 ///   looks up (a full link keeps `__tls_get_addr` after relaxing the calls
 ///   to it away; a patch does not import it);
 /// - which tables of relative relocations each has: they bind no name
-///   (those are compared). A patch keeps a relative relocation in `.rela.dyn`
-///   that a full link packs into `.relr.dyn`, keeps those of what a full link
-///   collects, and leaves an empty table. The program calls through every
-///   table it uses, so a word left unrelocated shows in its behaviour;
+///   (those are compared). A patch leaves a table empty where a full link
+///   has none. Only a packed table a full link has and the patch does not
+///   is a finding: the link asked for it (`-z pack-relative-relocs`). The
+///   program calls through every table it uses, so a word left unrelocated
+///   shows in its behaviour;
 /// - a thread-local block larger, or more aligned, than a full link's.
 fn loads_alike(patched: &Path, fresh: &Path) -> Result<()> {
     let normal = |view: Vec<String>| -> (Vec<String>, Option<(u64, u64)>) {
@@ -239,7 +240,7 @@ fn loads_alike(patched: &Path, fresh: &Path) -> Result<()> {
     let relative =
         ["dynamic RELR", "dynamic RELRSZ", "dynamic RELRENT", "dynamic RELA", "dynamic RELASZ", "dynamic RELAENT"];
     extra.retain(|line| !relative.contains(&line.as_str()));
-    missing.retain(|line| !relative.contains(&line.as_str()));
+    missing.retain(|line| line == "dynamic RELR" || !relative.contains(&line.as_str()));
     let tls = match (more, fewer) {
         (Some((size, align)), Some((want_size, want_align))) => size >= want_size && align >= want_align,
         (more, fewer) => more == fewer,
