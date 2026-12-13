@@ -46,8 +46,8 @@ struct RecordView<'a> {
 impl<'a> CacheRead<'a> {
     fn loaded(self) -> Option<Loaded<'a>> {
         Some(Loaded {
-            notes: &[0; 8],
-            notes_off: 0,
+            notes: &NOTES,
+            notes_off: 64,
             generation: 0,
             index: Index(self.0),
             base: self.0.as_ptr() as usize,
@@ -61,7 +61,14 @@ impl<'a> Index<'a> {
 }
 
 struct Session([u64; 2]);
-fn key(_: u64, _: u64, _: u64) {}
+const NOTES: [u8; 32] = {
+    let mut notes = [0; 32];
+    notes[24] = 7;
+    notes
+};
+fn key(_: u64, _: u64, hash: u64) {
+    assert_eq!(hash, 7);
+}
 impl Session {
     fn retained(&self, _: ()) -> Option<[u64; 2]> {
         Some(self.0)
@@ -137,7 +144,7 @@ impl<T> IntoIterator for Slot<T> {
 }
 struct File {
     path: String,
-    note_chash_off: usize,
+    note: bald_input_cache_patch::NoteFields,
     data: [u8; 24],
     member_drifts: Option<Vec<Drift>>,
     route_changes: Slot<Change>,
@@ -401,7 +408,7 @@ fn pending_routes_reach_the_file_before_clearance() {
     let change = Change { blob_offset: usize::from(!valid_blob), section: 7, ordinal: 0 };
     let file = File {
         path: String::new(),
-        note_chash_off: 0,
+        note: bald_input_cache_patch::NoteFields::at_record(64).unwrap(),
         data: row(symbol, next),
         member_drifts: None,
         route_changes: Slot(Some(change)),

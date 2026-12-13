@@ -144,15 +144,15 @@ fn write_patch_fields(plan: &PatchPlan, write: &mut impl FnMut(usize, &[u8]) -> 
     let mut valid = true;
     for patch_file in &plan.files {
         if let Some(time) = patch_file.verified_time {
-            valid &= write_note_time(write, patch_file.note_mtime_off, time);
+            valid &= write_note_time(write, patch_file.note.mtime(), time);
             valid &= write_entry_time(write, patch_file.entry_mtime_off, time);
         }
-        valid &= write(patch_file.note_chash_off, &patch_file.new_chash.to_le_bytes());
+        valid &= write(patch_file.note.hash(), &patch_file.new_chash.to_le_bytes());
         valid &= write(
             CacheEntryRecord::patch_check_field_offset(patch_file.entry_mtime_off),
             &patch_file.new_patch_check.to_le_bytes(),
         );
-        valid &= write(patch_file.note_size_off, &patch_file.input_size.to_le_bytes());
+        valid &= write(patch_file.note.size(), &patch_file.input_size.to_le_bytes());
         for (offset, check) in &patch_file.additional_checks {
             valid &= write(*offset, &check.to_le_bytes());
         }

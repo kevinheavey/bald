@@ -13,8 +13,6 @@ fn unexpected_loader(_: &[u8], _: &PatchPlan) -> anyhow::Result<()> {
     unreachable!("a pending binding reached loader validation")
 }
 
-const SIZE: usize = 0;
-const HASH: usize = 8;
 const ENTRY_TIME: usize = 64;
 
 fn record(symbol_index: u32, addend: i64) -> [u8; 24] {
@@ -78,9 +76,7 @@ fn plan(
             input_size: 12,
             drifted: vec![],
             symsize_commits: vec![],
-            note_size_off: SIZE,
-            note_mtime_off: 24,
-            note_chash_off: HASH,
+            note: bald_input_cache_patch::NoteFields::at_record(0).unwrap(),
             entry_mtime_off: ENTRY_TIME,
             new_chash: content_hash,
             new_patch_check: blob_check,
@@ -144,8 +140,8 @@ fn a_validated_window_and_cache_fields_match_a_cold_step() {
     }));
     let check = CacheEntryRecord::patch_check_field_offset(ENTRY_TIME);
     let expected = match witness {
-        0..8 => 12u64.to_le_bytes()[witness],
-        8..16 => content_hash.to_le_bytes()[witness - 8],
+        8..16 => 12u64.to_le_bytes()[witness - 8],
+        24..32 => content_hash.to_le_bytes()[witness - 24],
         240..248 => section_hash.to_le_bytes()[witness - 240],
         i if (check..check + 4).contains(&i) => blob_check.to_le_bytes()[i - check],
         _ => before,
