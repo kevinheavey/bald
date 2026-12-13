@@ -22110,6 +22110,7 @@ dependencies = [
  "bald-validate-relocatable",
  "bald-validate-startup",
  "bald-validate-tls",
+ "serde_json",
  "tempfile",
 ]
 
