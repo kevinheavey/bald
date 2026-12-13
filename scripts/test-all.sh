@@ -340,7 +340,7 @@ if [ "$MODE" = "--full" ] || [ "$MODE" = "--deep-tests" ]; then
              fuzz-dso fuzz-text fuzz-text-semantic fuzz-symbol-options \
              fuzz-gc-semantic fuzz-icf-semantic fuzz-comdat-semantic \
              fuzz-resolution-semantic fuzz-resolution-wasm fuzz-dynamic-semantic \
-             fuzz-lto-resolution fuzz-incremental fuzz-tls-semantic \
+             fuzz-lto-resolution fuzz-incremental fuzz-incremental-dynamic fuzz-tls-semantic \
              fuzz-script-sections fuzz-script-replace fuzz-script-lma \
              fuzz-emit-relocs fuzz-unwind-semantic \
              fuzz-init-order fuzz-version-binding fuzz-as-needed-semantic \
