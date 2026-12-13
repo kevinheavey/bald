@@ -251,11 +251,7 @@ fn pr_17057_i386_tlsdesc_shared_libraries_work() {
         let lib = linked(t.path(&format!("lib{name}.so")), &["-m", "elf_i386", "-shared"], &inputs);
         let relocs = readelf_stdout(&["-rW"], &lib);
         assert!(relocs.contains("R_386_TLS_DESC"), "{relocs}");
-        let exe = t.path(&format!("m{name}"));
-        assert_success(&link_with(driver(&t, "gcc"), &["-m32"], &[&main, &lib], &exe));
-        let run = run_with_library_path(&exe, t.dir.path());
-        assert!(run.status.success(), "{name}: {run:?}");
-        assert_eq!(String::from_utf8_lossy(&run.stdout), "42\n", "{name}");
+        assert_i386_output(&t, &[&main, &lib], &format!("m{name}"), "42\n");
     }
 }
 
