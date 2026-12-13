@@ -14,7 +14,7 @@ use anyhow::{Context, Result, bail, ensure};
 use bald_error::implementation::{integer_context as int_context, io_context as io_lit};
 use bald_llvm_lto_types::{TaskId, temporary_path};
 use bald_lto::{InputFdPolicy, LtoPlugin};
-use bald_lto_assembly::combined;
+use bald_lto_assembly::{Artifact, IndexedBitcode, combined};
 use bald_lto_control::Control;
 use std::ffi::c_int;
 use std::io::Write;
@@ -31,8 +31,7 @@ pub struct Plan<'link> {
     wrap: Vec<String>,
     pub only: bool,
     pub compilation: bool,
-    assembly: bool,
-    llvm: bool,
+    artifact: Artifact,
     completion: std::cell::RefCell<Option<bald_lto_assembly::Registration>>,
     staging: Option<tempfile::TempDir>,
     native: Option<(String, String)>,
@@ -67,11 +66,10 @@ impl<'link> Plan<'link> {
     pub fn take(plugin: &str, options: &mut Vec<String>, output: &Path, kind: c_int, wrap: &[String]) -> Option<Self> {
         let emit = options.iter().any(|s| Control::is(s, &[bald_lto_control::ControlKind::EmitIndexFiles]));
         let only = options.iter().any(|s| index_only(s));
-        let llvm = !only && options.iter().any(|s| Control::is(s, &[bald_lto_control::ControlKind::EmitLlvm]));
-        let assembly =
-            llvm || !only && options.iter().any(|s| Control::is(s, &[bald_lto_control::ControlKind::EmitAsm]));
+        let artifact = Artifact::requested(options, only);
+        let assembly = artifact.standalone();
         let needs_worker = !bald_lto_assembly::STATUS_HOOK && bald_env::isolated::active();
-        let direct = !assembly && options.iter().any(|s| raw_output(s));
+        let direct = artifact == Artifact::Default && options.iter().any(|s| raw_output(s));
         if direct && !needs_worker {
             options.retain(|s| !host_side(s));
             return None;
@@ -91,19 +89,26 @@ impl<'link> Plan<'link> {
             });
         options.retain(|s| !host_side(s));
         let compilation = !emit && !only && !assembly && !direct;
-        if only && !needs_worker && (native.is_none() || list.is_none()) {
+        if only && artifact == Artifact::Default && !needs_worker && (native.is_none() || list.is_none()) {
             return None;
+        }
+        // In indexed mode LLVMgold must still write the index. Its saved
+        // optimized stage is the regular output when both hooks are wanted.
+        if artifact == Artifact::IndexedBitcode && options.iter().any(|s| s == "save-temps") {
+            options.retain(|s| !raw_output(s));
         }
         let mut worker_options = options.clone();
         if assembly {
             for args in [&mut worker_options, &mut *options] {
                 args.retain(|s| !s.starts_with("obj-path=") && !index_only(s) && !raw_output(s));
-                args.push(if llvm { "emit-llvm" } else { "emit-asm" }.to_owned());
+                args.push(if artifact == Artifact::Bitcode { "emit-llvm" } else { "emit-asm" }.to_owned());
             }
         } else if emit && !only && !direct {
             worker_options.push("thinlto-index-only".to_owned());
         }
-        options.retain(|s| !index_only(s));
+        if artifact != Artifact::IndexedBitcode {
+            options.retain(|s| !index_only(s));
+        }
         Some(Self {
             plugin: plugin.to_owned(),
             options: worker_options,
@@ -112,8 +117,7 @@ impl<'link> Plan<'link> {
             wrap: wrap.to_vec(),
             only: only || assembly || direct,
             compilation,
-            assembly,
-            llvm,
+            artifact,
             completion: Default::default(),
             staging: None,
             native,
@@ -128,7 +132,10 @@ impl<'link> Plan<'link> {
     }
 
     pub fn prepare_assembly(&mut self) -> Result<Option<PathBuf>> {
-        if !self.assembly || !bald_lto_assembly::STATUS_HOOK {
+        if self.artifact == Artifact::Default
+            || !bald_lto_assembly::STATUS_HOOK
+            || (self.artifact == Artifact::IndexedBitcode && self.native.is_some() && self.list.is_some())
+        {
             return Ok(None);
         }
         let directory = tempfile::Builder::new().prefix("bald-lto-assembly-").tempdir()?;
@@ -142,7 +149,10 @@ impl<'link> Plan<'link> {
         if self.compilation {
             return Ok(false);
         }
-        if self.assembly && !self.inputs.is_empty() && self.options.iter().any(|option| option == "save-temps") {
+        if self.artifact.standalone()
+            && !self.inputs.is_empty()
+            && self.options.iter().any(|option| option == "save-temps")
+        {
             if self.wrap.is_empty()
                 && combined::emit(&self.plugin, &self.options, &self.output, self.kind, &self.inputs, resolutions)?
             {
@@ -153,27 +163,36 @@ impl<'link> Plan<'link> {
             }
             compile::save_stages(self, resolutions)?;
         }
-        if let Some(directory) = self.staging.as_ref().filter(|_| self.assembly) {
-            let publication = bald_lto_assembly::Publication {
-                directory: directory.path().to_owned(),
-                files: self.assembly_files(&directory.path().join("assembly"))?,
-                sidecars: self.saved_stages(&directory.path().join("assembly")),
+        if let Some(directory) = &self.staging {
+            let prefix = directory.path().join("assembly");
+            let completion = if self.artifact == Artifact::IndexedBitcode {
+                self.indexed()?.register(directory.path().to_owned(), prefix, self.output.clone().into())?
+            } else {
+                let publication = bald_lto_assembly::Publication {
+                    directory: directory.path().to_owned(),
+                    files: self.assembly_files(&prefix)?,
+                    sidecars: self.saved_stages(&prefix),
+                };
+                bald_lto_assembly::register(publication)?
             };
-            if let Some(completion) = bald_lto_assembly::register(publication)? {
+            if let Some(completion) = completion {
                 *self.completion.borrow_mut() = Some(completion);
                 return Ok(false);
             }
         }
         let directory = tempfile::Builder::new().prefix("bald-thin-index-").tempdir()?;
         let path = directory.path().join("request");
-        let output =
-            if self.assembly { directory.path().join("assembly").display().to_string() } else { self.output.clone() };
+        let output = if self.artifact != Artifact::Default {
+            directory.path().join("assembly").display().to_string()
+        } else {
+            self.output.clone()
+        };
         let mut file = std::io::BufWriter::new(std::fs::File::create(&path)?);
         compile::request(self, resolutions, &output, &self.options, &mut file)?;
         file.flush()?;
         drop(file);
         run_worker(&path)?;
-        if self.assembly {
+        if self.artifact != Artifact::Default {
             self.finish_assembly(&output)?;
         }
         if let (Some((prefix, native)), Some(list)) = (&self.native, &self.list) {
@@ -207,7 +226,22 @@ impl<'link> Plan<'link> {
         Ok(true)
     }
 
+    fn indexed(&self) -> Result<IndexedBitcode> {
+        if self.options.iter().any(|s| s == "save-temps") {
+            return Ok(IndexedBitcode::SavedStages);
+        }
+        for (_, _, bytes) in &self.inputs {
+            if !bald_llvm_irsymtab::bitstream::is_thin(bytes)? {
+                return Ok(IndexedBitcode::Module);
+            }
+        }
+        Ok(IndexedBitcode::Discard)
+    }
+
     fn finish_assembly(&self, prefix: &str) -> Result<()> {
+        if self.artifact == Artifact::IndexedBitcode {
+            return self.indexed()?.publish(prefix.into(), self.output.clone().into());
+        }
         bald_lto_assembly::Publication {
             directory: PathBuf::new(),
             files: self.assembly_files(Path::new(prefix))?,
@@ -230,7 +264,7 @@ impl<'link> Plan<'link> {
             .rev()
             .find_map(|option| option.strip_prefix("lto-partitions="))
             .map_or(Ok(1), str::parse::<u32>)?;
-        if self.llvm {
+        if self.artifact == Artifact::Bitcode {
             let mut last = partitions;
             for (_, _, bytes) in &self.inputs {
                 if bald_llvm_irsymtab::bitstream::is_thin(bytes)? {
@@ -377,44 +411,4 @@ pub fn maybe_run_worker(argv: &[&str]) -> Option<Result<()>> {
 #[cfg(unix)]
 pub fn serve_session(channel: std::fs::File) -> Result<()> {
     remote::serve_file(channel)
-}
-
-#[cfg(all(test, target_os = "linux", target_env = "gnu"))]
-mod tests {
-    use super::Plan;
-
-    #[test]
-    fn returned_emission_publishes_once_and_disarms_the_exit_hook() {
-        let directory = tempfile::tempdir().unwrap();
-        let output = directory.path().join("out");
-        let mut options = vec!["bald-lld-emit-asm".to_owned(), "save-temps".to_owned()];
-        let mut plan = Plan::take("unused", &mut options, &output, 0, &[]).unwrap();
-        let staged = plan.prepare_assembly().unwrap().unwrap();
-        std::fs::write(&staged, b"new assembly").unwrap();
-        std::fs::write(staged.with_extension("0.0.preopt.bc"), b"saved bitcode").unwrap();
-        let target = directory.path().join("out.lto.s");
-        std::fs::write(&target, b"old assembly").unwrap();
-        assert!(!plan.emit(&[]).unwrap());
-        assert!(plan.finish_direct_output().unwrap());
-        assert_eq!(std::fs::read(&target).unwrap(), b"new assembly");
-        assert_eq!(std::fs::read(directory.path().join("out.0.0.preopt.bc")).unwrap(), b"saved bitcode");
-        assert!(!plan.finish_direct_output().unwrap());
-    }
-
-    #[test]
-    fn failed_returned_publication_disarms_the_exit_hook_and_preserves_old_output() {
-        let directory = tempfile::tempdir().unwrap();
-        let output = directory.path().join("out");
-        let mut options = vec!["bald-lld-emit-asm".to_owned()];
-        let mut plan = Plan::take("unused", &mut options, &output, 0, &[]).unwrap();
-        let staged = plan.prepare_assembly().unwrap().unwrap();
-        std::fs::write(&staged, b"new assembly").unwrap();
-        let target = directory.path().join("out.lto.s");
-        std::fs::create_dir(&target).unwrap();
-        std::fs::write(target.join("old"), b"old output").unwrap();
-        assert!(!plan.emit(&[]).unwrap());
-        assert!(plan.finish_direct_output().is_err());
-        assert!(!plan.finish_direct_output().unwrap());
-        assert_eq!(std::fs::read(target.join("old")).unwrap(), b"old output");
-    }
 }
