@@ -94,6 +94,8 @@ fn check<const PREPARED: bool>(first: usize, off: u8) {
     };
     let mut slot = MergeSlot::<PREPARED>::empty();
     let mut state = slot.bind(&job, &obj, &layout);
+    let lazy = LazyMerge::new(&job, &obj, &layout);
+    assert!(lazy.cache.get().is_none());
     let x = u64::from(off);
     // Same key across sections, repeated hits, a colliding key, then a return.
     for (sym, offset, hit) in
@@ -114,6 +116,14 @@ fn check<const PREPARED: bool>(first: usize, off: u8) {
             assert!(cache.keys[offset as usize & 31] == offset + 1);
             let installed = cache.bucket;
             assert!(installed.slots().as_ptr() == maps[1 - sym].prepare_offset_map().slots().as_ptr());
+        } else {
+            // The immutable RISC-V callback uses the same ordinary map.
+            // SAFETY: both symbols are local and the layout stays fixed.
+            let via_callback = unsafe { lazy.resolve(sym, addend) }.unwrap();
+            assert!(via_callback == value);
+            assert!(maps[1 - sym].calls.get() == before + 2);
+            let inner = lazy.cache.get().unwrap().try_borrow().unwrap();
+            assert!(inner.last_shndx.is(SectionId::from_u32(symbols[sym].section)));
         }
     }
 }
