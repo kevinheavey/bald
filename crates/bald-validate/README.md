@@ -1,6 +1,6 @@
 # bald-validate
 
-Check one static x86-64 ELF executable against its direct input objects.
+Check one static x86-64 ELF executable against its ordered objects and regular GNU archives.
 Supply the exact objects in command order, including repeated objects. Keep
 the files unchanged between linking and checking. The checker reads bytes
 and never runs the executable. Neither the library nor the command invokes
@@ -51,7 +51,7 @@ or prove it received the correct files.
   reconstructed target with the input-derived definition. A matching output
   symbol cannot excuse a misdirected call.
 
-This profile excludes archives, folding, instruction rewriting, TLS,
+This profile excludes folding, instruction rewriting, TLS,
 LTO, custom scripts, generated sections, dynamic binding and sectionless
 images. A pass does not certify arbitrary ELF metadata, loader behavior or
 execution. The binary reader uses the low-level ELF API of `object`. Neither
@@ -73,11 +73,29 @@ Ordinary inputs may use per-function and per-data suffixes such as
 `.text.stage0` and `.rodata.table`. Group surviving inputs by output family
 in object and section-table order, respecting individual alignments.
 Special ordering classes such as `.text.hot`, RELRO and mergeable
-constants are outside this rule. Use direct inputs and the stated roots. Extra roots from command options, special hooks,
-section groups, unwind records and mergeable fragments are outside
+constants are outside this rule. Use the stated roots. Extra roots from
+command options, special hooks, section groups and mergeable fragments are outside
 this profile. Input section identities use object occurrence and section
 index. A stripped image can establish only observable equivalence when two
 different inputs would produce the same bytes and addresses.
+
+## Ordinary unwind records
+
+The validator checks the compiler's x86-64 DWARF32 `zR` records with
+PC-relative 32-bit pointers to local code sections. It checks live code
+ranges, common records and instruction bytes. An unwind record describes
+code and never makes it live. The report counts these records separately.
+Compiler correctness and general exception handling are outside this check.
+
+## Regular archives
+
+Supply archive paths in their original positions. Use GNU mode
+(`ld.bfd` as the Bald driver name), explicit `-e _start` and ordinary GNU
+indexed archives. The validator checks index names and member offsets
+against the objects and derives extraction from unresolved strong names
+before GC. A demand in later-discarded code can still pull a member.
+Repeated archive occurrences are distinct. Groups, thin archives and
+Bald's fallback for otherwise unresolved backward references are unsupported.
 
 ## Incremental images
 
@@ -91,7 +109,7 @@ The result certifies neither the route taken nor cache publication.
 ## Checks
 
 ```sh
-cargo test --locked -p bald-validate -p bald-validate-elf
+cargo test --locked -p bald-validate -p bald-validate-elf -p bald-validate-archive -p bald-validate-frames
 python3 scripts/kani.py bald-validate
 ```
 
@@ -110,13 +128,13 @@ such as `/dev/shm` can serve as `TMPDIR`.
 
 ```sh
 cargo build --locked --no-default-features -p bald-elf -p bald-validate
-BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/debug/bald-elf" cargo test --locked -p bald-validate --test gc
+BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/debug/bald-elf" cargo test --locked -p bald-validate --test gc --test suffix --test archive
 python3 scripts/verify-static-link-core.py --linker target/debug/bald-elf --validator target/debug/bald-validate
 ```
 
 The GC command reruns the same fixtures with Bald, including a stripped
 image with the right section sizes but the wrong surviving bytes.
-The Python driver checks every successful non-GC image against the input objects. It
+The Python driver checks every successful image against the input objects. It
 separately requires patch and reuse routes from the linker's statistics.
 It also gives the checker the previous executable with the new inputs
 after body edits and a transfer of strong ownership. Only a contradiction

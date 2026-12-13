@@ -22059,7 +22059,18 @@ dependencies = [
 name = "bald-validate"
 version = "0.1.0"
 dependencies = [
+ "bald-validate-archive",
  "bald-validate-elf",
+ "bald-validate-frames",
+ "tempfile",
+]
+
+[[package]]
+name = "bald-validate-archive"
+version = "0.1.0"
+dependencies = [
+ "bald-validate-elf",
+ "object",
  "tempfile",
 ]
 
@@ -22068,6 +22079,13 @@ name = "bald-validate-elf"
 version = "0.1.0"
 dependencies = [
  "object",
+]
+
+[[package]]
+name = "bald-validate-frames"
+version = "0.1.0"
+dependencies = [
+ "bald-validate-elf",
 ]
 
 [[package]]

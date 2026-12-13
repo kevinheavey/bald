@@ -30,6 +30,9 @@ pub(super) fn discarded(objects: &[Elf<'_>], bindings: &Bindings<'_>) -> Result<
         for r in &obj.relas {
             let from = (file, r.section);
             let src = obj.sections[r.section];
+            if src.name == b".eh_frame" {
+                continue;
+            }
             let width = fields::width(r.kind).ok_or_else(|| Error::Unsupported(format!("GC edge type {}", r.kind)))?;
             if !dead.contains(&from) || src.kind == 8 || r.offset > src.size || src.size - r.offset < width as u64 {
                 return Err(Error::Unsupported(format!("input {file}: invalid GC edge in section {}", r.section)));

@@ -1,0 +1,121 @@
+#![forbid(unsafe_code)]
+
+//! Small hand-encoded DWARF32 records, independent of the compiler and linker.
+use bald_validate_elf::{Elf, Rela, Section, Symbol};
+use bald_validate_frames::{Error, check};
+
+// Each object contributes one 8-byte function after a two-byte prefix.
+// The input PC field is relocated against the local section plus two.
+const CIE: [u8; 24] = [20, 0, 0, 0, 0, 0, 0, 0, 1, b'z', b'R', 0, 1, 0x78, 16, 1, 0x1b, 0x0c, 7, 8, 0x90, 1, 0, 0];
+const FDE: [u8; 20] = [16, 0, 0, 0, 28, 0, 0, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 0x41, 0x0e, 0x10];
+
+fn section<'a>(name: &'a [u8], addr: u64, data: &'a [u8]) -> Section<'a> {
+    Section { name, kind: 1, flags: 2, addr, size: data.len() as u64, data, align: 4, offset: 0, info: 0, link: 0 }
+}
+
+fn output<'a>(records: &'a [u8], header: Option<&'a [u8]>) -> Elf<'a> {
+    let mut sections = vec![section(b".eh_frame", 0x2000, records)];
+    if let Some(bytes) = header {
+        sections.push(section(b".eh_frame_hdr", 0x1f00, bytes));
+    }
+    Elf { kind: 2, entry: 0, phoff: 0, sections, segments: vec![], relas: vec![], symbols: vec![] }
+}
+
+fn object(data: &[u8]) -> Elf<'_> {
+    let mut obj = output(data, None);
+    obj.kind = 1;
+    obj.sections.push(Section { flags: 6, ..section(b".text.f", 0, &[0; 10]) });
+    obj.relas.push(Rela { section: 0, offset: 32, kind: 2, symbol: 0, addend: 2 });
+    obj.symbols.push(Symbol { name: b"", bind: 0, kind: 3, vis: 0, section: 1, value: 0, size: 0 });
+    obj
+}
+
+fn records() -> Vec<u8> {
+    // Two records sharing one CIE at 0x2000, describing code at 0x1002 and 0x1012.
+    let mut bytes = [&CIE[..], &FDE, &FDE, &[0; 4]].concat();
+    bytes[32..36].copy_from_slice(&(-0x101ei32).to_le_bytes());
+    bytes[48] = 48;
+    bytes[52..56].copy_from_slice(&(-0x1022i32).to_le_bytes());
+    bytes
+}
+
+fn address(file: usize, section: usize) -> Option<u64> {
+    assert_eq!(section, 1);
+    Some(0x1000 + 16 * file as u64)
+}
+
+#[test]
+fn shared_cie_preserves_every_field_and_instruction() {
+    let input = [&CIE[..], &FDE].concat();
+    let objects = [object(&input), object(&input)];
+    let good = records();
+    assert_eq!(check(&objects, &output(&good, None), address, false), Ok(2));
+    for i in 0..good.len() {
+        let mut changed = good.clone();
+        changed[i] ^= 1;
+        assert!(
+            matches!(check(&objects, &output(&changed, None), address, false), Err(Error::Contradiction(_))),
+            "byte {i}"
+        );
+    }
+    for end in 0..64 {
+        assert!(matches!(check(&objects, &output(&good[..end], None), address, false), Err(Error::Contradiction(_))));
+    }
+    let mut duplicate = good.clone();
+    duplicate[52..56].copy_from_slice(&(-0x1032i32).to_le_bytes());
+    assert!(matches!(check(&objects, &output(&duplicate, None), address, false), Err(Error::Contradiction(_))));
+    let only_first = |file, idx| if file == 0 { address(file, idx) } else { None };
+    assert_eq!(check(&objects, &output(&good[..44], None), only_first, false), Ok(1));
+    assert!(matches!(check(&objects, &output(&good, None), only_first, false), Err(Error::Contradiction(_))));
+}
+
+#[test]
+fn retired_records_must_leave_the_search_table() {
+    let input = [&CIE[..], &FDE].concat();
+    let objects = [object(&input), object(&input)];
+    let mut data = records();
+    // First FDE retired, same code now described by a new FDE at 0x2040.
+    data[36] = 0;
+    data.truncate(64);
+    data.extend(FDE);
+    data.extend([0; 4]);
+    data[68] = 68;
+    data[72..76].copy_from_slice(&(-0x1046i32).to_le_bytes());
+    let header = [0x3b031b01i32, 0xfc, 2, -0xefe, 0x140, -0xeee, 0x12c].map(i32::to_le_bytes).concat();
+    let verify = |bytes: &[u8]| check(&objects, &output(&data, Some(bytes)), address, true);
+    assert_eq!(verify(&header), Ok(2));
+    let truncated = output(&data[..data.len() - 4], Some(&header));
+    assert!(matches!(check(&objects, &truncated, address, true), Err(Error::Contradiction(_))));
+    for i in 0..header.len() {
+        let mut changed = header.clone();
+        changed[i] ^= 1;
+        assert!(matches!(verify(&changed), Err(Error::Contradiction(_))), "byte {i}");
+    }
+    let mut stale = header.clone();
+    stale[16] = 0x18;
+    assert!(matches!(verify(&stale), Err(Error::Contradiction(_))));
+    let mut unsorted = header.clone();
+    unsorted[12..].rotate_left(8);
+    assert!(matches!(verify(&unsorted), Err(Error::Contradiction(_))));
+    data[36] = 8;
+    assert!(matches!(check(&objects, &output(&data, Some(&header)), address, true), Err(Error::Contradiction(_))));
+}
+
+#[test]
+fn unsupported_or_unaccounted_input_relocations_never_pass() {
+    let input = [&CIE[..], &FDE].concat();
+    let data = records();
+    let image = output(&data[..44], None);
+    let verify = |obj| assert!(matches!(check(&[obj], &image, address, false), Err(Error::Unsupported(_))));
+    for (kind, offset, addend) in [(1, 32, 2), (2, 33, 2), (2, 32, 3)] {
+        let mut obj = object(&input);
+        obj.relas[0] = Rela { kind, offset, addend, ..obj.relas[0] };
+        verify(obj);
+    }
+    let mut extra = object(&input);
+    extra.relas.push(Rela { offset: 40, ..extra.relas[0] });
+    verify(extra);
+    let mut unknown = input.clone();
+    unknown[16] = 3;
+    verify(object(&unknown));
+}

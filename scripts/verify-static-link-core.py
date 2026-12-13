@@ -78,7 +78,7 @@ def link(binary, root, order, cache, reserved, fixed, stripped=False, gc=False):
 
 
 def validate_with_rust(validator, root, order, reserved, fixed, *, stripped=False, gc=False,
-                       image="out", contradiction=None, pending=None):
+                       image="out", contradiction=None):
     args = [validator]
     if reserved:
         args.append("--reserved")
@@ -90,8 +90,6 @@ def validate_with_rust(validator, root, order, reserved, fixed, *, stripped=Fals
         args.extend(("--" + name[1:], hex(base)))
     args.extend([image, *(name + ".o" for name in order)])
     run = subprocess.run(args, cwd=root, capture_output=True, text=True, timeout=30)
-    if run.returncode == 2 and pending and pending in run.stderr:
-        return run
     expected = 1 if contradiction else 0
     require(run.returncode == expected, f"{args}: expected {expected}, exit {run.returncode}, {run.stderr}")
     if contradiction:
@@ -211,8 +209,6 @@ def compiled_chain(binary, root, validator=None):
         flags = ["-ffunction-sections", "-fdata-sections"] if split else []
         if unwind:
             flags.append("-fasynchronous-unwind-tables")
-        # Accept only these known gaps. Remove each exception once its family is supported.
-        pending = ".eh_frame" if unwind else None
         images = build_chain(root, count, flags)
         for reverse, gc, stripped in product((False, True), modes, modes):
             names = list(reversed(images)) if reverse else list(images)
@@ -230,8 +226,7 @@ def compiled_chain(binary, root, validator=None):
                         if validator:
                             counts["damaged image rejected"] += rejected
                 if validator:
-                    run = validate_with_rust(validator, root, names, reserved, {}, stripped=stripped, gc=gc,
-                                             pending=pending)
+                    run = validate_with_rust(validator, root, names, reserved, {}, stripped=stripped, gc=gc)
                     if not reserved:
                         print(f"compiled {split=} {unwind=} {reverse=} {gc=} {stripped=}: "
                               f"{(run.stderr or run.stdout).strip()}")
@@ -242,7 +237,7 @@ def compiled_chain(binary, root, validator=None):
                 elif reserved:
                     counts["compiled reserved"] += 1
                 else:
-                    counts["compiled unsupported" if run.returncode else "compiled verified"] += 1
+                    counts["compiled verified"] += 1
     return counts
 
 

@@ -1,4 +1,4 @@
-//! Independent checks for static x86-64 executables and ordered direct objects.
+//! Independent checks for static x86-64 executables and ordered objects and regular GNU archives.
 //! See the package README for the exact input contract.
 #![forbid(unsafe_code)]
 
@@ -30,6 +30,8 @@ pub struct Coverage {
     pub sections: usize,
     pub fields: usize,
     pub bytes: u64,
+    /// Live unwind descriptions, checked separately from ordinary contributions.
+    pub frames: usize,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -111,7 +113,7 @@ impl Layout {
             return Err(Error::Unsupported("expected a direct ET_REL input".into()));
         }
         for (idx, s) in obj.sections.iter().enumerate() {
-            if s.kind == 4 && !dead.contains(&(file, s.info)) {
+            if s.kind == 4 && obj.sections[s.info].name != b".eh_frame" && !dead.contains(&(file, s.info)) {
                 // Count advertised records independently from decoded rows.
                 self.expected.fields += s.data.len() / 24;
             }
@@ -121,6 +123,9 @@ impl Layout {
                     continue;
                 }
                 return Err(Error::Unsupported(format!("metadata section {idx}")));
+            }
+            if s.name == b".eh_frame" {
+                continue; // Frame PC references describe code but never keep it alive.
             }
             let align = s.align.max(1);
             let name = family(s.name).unwrap_or_default();
@@ -152,6 +157,9 @@ impl Layout {
         let mut sections = BTreeMap::new();
         for (idx, s) in image.sections.iter().enumerate() {
             if s.flags & 2 == 0 {
+                continue;
+            }
+            if matches!(s.name, b".eh_frame" | b".eh_frame_hdr") {
                 continue;
             }
             if !ordinary(s, gc, s.name) {
@@ -189,6 +197,16 @@ type Locations = BTreeMap<(usize, usize), Location>;
 
 /// Verify an image for the specified invocation. The input order includes repeated files.
 pub fn validate(options: &Options, inputs: &[&[u8]], image: &[u8]) -> Result<Coverage, Error> {
+    let selected;
+    let inputs = if inputs.iter().any(|b| b.starts_with(b"!<arch>\n")) {
+        selected = bald_validate_archive::select(inputs).map_err(|error| match error {
+            bald_validate_archive::Error::Unsupported(s) => Error::Unsupported(s),
+            bald_validate_archive::Error::Contradiction(s) => Error::Contradiction(s),
+        })?;
+        &selected[..]
+    } else {
+        inputs
+    };
     let mut objects = Vec::new();
     let mut layout = Layout::default();
     let mut bindings = Bindings::default();
@@ -231,12 +249,12 @@ pub fn validate(options: &Options, inputs: &[&[u8]], image: &[u8]) -> Result<Cov
     for (file, obj) in objects.iter().enumerate() {
         let mut tables = BTreeMap::<usize, Vec<_>>::new();
         for rela in &obj.relas {
-            if !dead.contains(&(file, rela.section)) {
+            if obj.sections[rela.section].name != b".eh_frame" && !dead.contains(&(file, rela.section)) {
                 tables.entry(rela.section).or_default().push(*rela);
             }
         }
         for (idx, s) in obj.sections.iter().enumerate() {
-            if s.flags & 2 == 0 || s.size == 0 || dead.contains(&(file, idx)) {
+            if s.flags & 2 == 0 || s.size == 0 || s.name == b".eh_frame" || dead.contains(&(file, idx)) {
                 continue;
             }
             let loc = locations.get(&(file, idx)).ok_or_else(|| Error::Contradiction("missing placement".into()))?;
@@ -269,6 +287,16 @@ pub fn validate(options: &Options, inputs: &[&[u8]], image: &[u8]) -> Result<Cov
             layout.expected
         )));
     }
+    coverage.frames = bald_validate_frames::check(
+        &objects,
+        &out,
+        |file, section| locations.get(&(file, section)).map(|loc| loc.address),
+        false,
+    )
+    .map_err(|error| match error {
+        bald_validate_frames::Error::Unsupported(s) => Error::Unsupported(s),
+        bald_validate_frames::Error::Contradiction(s) => Error::Contradiction(s),
+    })?;
     Ok(coverage)
 }
 

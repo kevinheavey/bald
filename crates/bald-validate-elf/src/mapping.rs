@@ -105,7 +105,7 @@ fn check_contents(p: &Segment, sections: &[&Section<'_>], prefix: u64) -> Result
     for s in sections {
         let permissions = match s.name {
             b".text" => 5,
-            b".rodata" => 4,
+            b".rodata" | b".eh_frame" => 4,
             b".data" | b".bss" => 6,
             _ => return Err(Unsupported(format!("allocated section {:?}", String::from_utf8_lossy(s.name)))),
         };
