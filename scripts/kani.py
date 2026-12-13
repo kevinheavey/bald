@@ -158,7 +158,37 @@ def harness_options(harness, report, cbmc_args):
     return args, covers
 
 
-def verify_with_loop_bounds(command: list[str], env: dict[str, str], *, cbmc_args=()) -> int:
+def harness_groups(reports, cbmc_args, parallel):
+    groups = {}
+    for harness, report in reports:
+        options, covers = harness_options(harness, report, cbmc_args)
+        if not parallel or covers:
+            # Check required witness counts for each harness separately.
+            yield [harness], options, covers
+            continue
+        # harness_options puts the compiler-specific loop list last.
+        bounds = options.pop().split(",") if "--unwindset" in options else []
+        groups.setdefault(tuple(options), []).append((harness, report, bounds))
+
+    for options, group in groups.items():
+        # Kani shares one CBMC argument list across the group. Two binaries
+        # can have different IDs for the same loop. A shared list must give
+        # every binary exactly its original bounds, including defaults.
+        combined = {bound for _, _, bounds in group for bound in bounds}
+        if combined and not all(same_bounds(report, bounds, combined) for _, report, bounds in group):
+            for harness, _, bounds in group:
+                yield [harness], [*options, ",".join(bounds)], 0
+            continue
+        args = [*options, ",".join(sorted(combined))] if combined else options
+        yield [name for name, _, _ in group], args, 0
+
+
+def same_bounds(report, bounds, combined):
+    loops = set(re.findall(r"^Loop (\S+):", report, re.MULTILINE))
+    return {bound for bound in combined if bound.rsplit(":", 1)[0] in loops} == set(bounds)
+
+
+def verify_with_loop_bounds(command: list[str], env: dict[str, str], *, cbmc_args=(), parallel=False) -> int:
     # Discover the loop IDs for this compiler build. Unwinding assertions remain enabled.
     backend = ["-Z", "unstable-options"]
     listing = subprocess.run([*command, *backend, "--output-format", "old", "--cbmc-args", "--show-loops"],
@@ -172,17 +202,22 @@ def verify_with_loop_bounds(command: list[str], env: dict[str, str], *, cbmc_arg
     if not count or not summary or (count, count) != tuple(map(int, summary.groups())):
         return subprocess.run(command, cwd=ROOT, env=env).returncode
 
-    for harness, report in zip(parts[1::2], parts[2::2], strict=True):
-        args = [*command, "--exact", "--harness", harness]
-        options, covers = harness_options(harness, report, cbmc_args)
+    reports = zip(parts[1::2], parts[2::2], strict=True)
+    for harnesses, options, covers in harness_groups(reports, cbmc_args, parallel):
+        args = [*command, "--exact"]
+        if parallel and not covers:
+            args.extend(["--jobs", "2", "--output-format=terse"])
+        for harness in harnesses:
+            args.extend(["--harness", harness])
         args.extend(options)
-        if covers:
+        if covers or parallel:
             result = subprocess.run(args, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             print(result.stdout, end="", flush=True)
-            if (f"{covers} of {covers} cover properties satisfied" not in result.stdout
-                    or "Complete - 1 successfully verified harnesses, 0 failures, 1 total." not in result.stdout
+            n = len(harnesses)
+            if ((covers and f"{covers} of {covers} cover properties satisfied" not in result.stdout)
+                    or f"Complete - {n} successfully verified harnesses, 0 failures, {n} total." not in result.stdout
                     or "out of memory" in result.stdout.lower()):
-                print(f"kani: incomplete verification of {harness}", file=sys.stderr)
+                print(f"kani: incomplete verification of {', '.join(harnesses)}", file=sys.stderr)
                 return 1
         else:
             result = subprocess.run(args, cwd=ROOT, env=env)
@@ -241,7 +276,7 @@ def main() -> int:
         label = ", ".join(group)
         print(f"::group::kani {label}" if github else f"== kani {label}", flush=True)
         start = time.monotonic()
-        # The loop-bound runs choose their own output format, which --jobs cannot share.
+        # Loop discovery needs the old output format, which --jobs cannot share.
         command = ["cargo", "kani", "--tests", "-Z", "stubbing"]
         for package in group:
             command.extend(["-p", package])
@@ -263,8 +298,10 @@ def main() -> int:
             rc = subprocess.run([*command, *flags, "-Z", "unstable-options", "--cbmc-args",
                                  "--no-array-field-sensitivity"], cwd=ROOT, env=env).returncode
         elif crate == "bald-args-pe-options":
+            # Compile these large binaries serially, then verify in pairs.
             rc = verify_with_loop_bounds([*command, "-Z", "restrict-vtable", "--solver", "minisat"],
-                                         dict(env, CARGO_BUILD_JOBS="1"), cbmc_args=("--object-bits", "12", "--arrays-uf-never"))
+                                         dict(env, CARGO_BUILD_JOBS="1"), parallel=args.parallel,
+                                         cbmc_args=("--object-bits", "12", "--arrays-uf-never"))
         elif crate == "bald-layout-dyn-gnu-order":
             rc = verify_with_loop_bounds([*command, "--solver", "minisat"], env, cbmc_args=("--arrays-uf-never",))
         elif crate == "bald-gc-mark":

@@ -205,6 +205,59 @@ class PushBatch(unittest.TestCase):
                 self.assertIsNone(paths(root, unknown))
 
 
+class LoopBounds(unittest.TestCase):
+    def verify(self, reports, outputs, *, parallel=True):
+        listing = "".join(f"Checking harness {name}...\n{report}" for name, report in reports)
+        n = len(reports)
+        listing += f"Complete - {n} successfully verified harnesses, 0 failures, {n} total.\n"
+        runs = [SimpleNamespace(returncode=0, stdout=log) for log in [listing, *outputs]]
+        with patch("subprocess.run", side_effect=runs) as invoke, \
+                redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+            status = verify_with_loop_bounds(["cargo", "kani"], {}, cbmc_args=("--arrays-uf-never",), parallel=parallel)
+        self.assertNotIn("--jobs", invoke.call_args_list[0].args[0])
+        return status, [call.args[0] for call in invoke.call_args_list[1:]]
+
+    def test_parallel_groups_share_only_compatible_bounds(self):
+        loop = "Loop cmp.1:\n  file lib.rs line 1 function memcmp\n"
+        reports = [("coff_address_requests_base", loop), ("entry", ""),
+                   ("coff_address_requests_nx", loop.replace(".1", ".2"))]
+        complete = "Complete - 1 successfully verified harnesses, 0 failures, 1 total."
+        pair = "Complete - 2 successfully verified harnesses, 0 failures, 2 total."
+        status, (shared, plain) = self.verify(reports, [pair, complete])
+        self.assertEqual(status, 0)
+        self.assertEqual(shared, ["cargo", "kani", "--exact", "--jobs", "2", "--output-format=terse",
+                                  "--harness", reports[0][0], "--harness", reports[2][0], "-Z", "unstable-options",
+                                  "--cbmc-args", "--arrays-uf-never", "--unwindset", "cmp.1:24,cmp.2:24"])
+        self.assertEqual(plain[-2:], ["--harness", "entry"])
+        self.assertNotIn("--cbmc-args", plain)
+        for incomplete in (complete, "out of memory\n" + pair):
+            self.assertNotEqual(self.verify(reports, [incomplete])[0], 0)
+
+    def test_bound_would_override_another_binarys_default(self):
+        loop = "Loop cmp.1:\n  file lib.rs line 1 function memcmp\n"
+        other = loop.replace(".1", ".2") + loop.replace("memcmp", "different")
+        reports = [("coff_address_requests_base", loop), ("coff_address_requests_nx", other)]
+        complete = "Complete - 1 successfully verified harnesses, 0 failures, 1 total."
+        status, commands = self.verify(reports, [complete, complete])
+        self.assertEqual(status, 0)
+        self.assertEqual([cmd[-1] for cmd in commands], ["cmp.1:24", "cmp.2:24"])
+
+    def test_serial_runs_and_required_covers_stay_separate(self):
+        complete = "Complete - 1 successfully verified harnesses, 0 failures, 1 total."
+        reports = [("a", ""), ("b", "")]
+        status, commands = self.verify(reports, [complete, complete], parallel=False)
+        self.assertEqual(status, 0)
+        self.assertEqual(commands, [["cargo", "kani", "--exact", "--harness", name] for name, _ in reports])
+        reports = [("lookup::reordered_exports_resolve_to_original_definitions", ""),
+                   ("lookup::colliding_exports_resolve_to_original_definitions", "")]
+        covered = "3 of 3 cover properties satisfied\n" + complete
+        status, commands = self.verify(reports, [covered, complete])
+        self.assertNotEqual(status, 0)
+        self.assertEqual(len(commands), 2)
+        for command in commands:
+            self.assertNotIn("--jobs", command)
+
+
 class RequiredCovers(unittest.TestCase):
     def run_harness(self, harness, output):
         complete = 'Complete - 1 successfully verified harnesses, 0 failures, 1 total.'
