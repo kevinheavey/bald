@@ -33,6 +33,7 @@ jobs:
         include:
           - {job: windows, shard: '1'}
           - {job: windows-linker-2, shard: '2'}
+          - {job: windows-linker-3, shard: '3'}
           - {job: windows-workspace}
           - {job: windows-release}
           - {job: windows-clippy}
@@ -126,6 +127,11 @@ jobs:
             "$VCToolsVersion" "$WindowsSDKVersion" "$LLVM_CONFIG" "$CONFIG" | sha256sum | cut -d' ' -f1)
           echo "name=windows-$SUITE-build-$stamp" >> "$GITHUB_OUTPUT"
           echo "profile=${{ matrix.job == 'windows-release' && 'release' || 'ci-test' }}" >> "$GITHUB_OUTPUT"
+          # All linker shards read the same dependencies. Only shard 2
+          # publishes them, including on a cold build.
+          if [[ "$SUITE" != linker || "${{ matrix.job }}" == windows-linker-2 ]]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
       - &find_windows_build
         name: Find a previous Windows Cargo build
         id: reference
@@ -265,7 +271,7 @@ jobs:
       # Save a successful compilation before the tests run. A failing test
       # must still fail the job, but the next run can reuse its dependencies.
       - name: Compile linker tests for the shared snapshot
-        if: matrix.shard == '2' && steps.snapshot.outputs.name
+        if: matrix.shard && steps.snapshot.outputs.publish
         shell: powershell
         env:
           CARGO_BUILD_BUILD_DIR: D:/b
@@ -279,7 +285,7 @@ jobs:
           if ('${{ steps.prepare.outputs.restored }}' -ne 'true') {
             $config = @('--config', '.github/windows-native-tests.toml')
           }
-          $targets = @(python scripts/ci/linker-test-targets.py $env:LINKER_SHARD)
+          $targets = @(python scripts/ci/linker-test-targets.py --windows $env:LINKER_SHARD)
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if ($env:COMPILE_ONLY -eq '1') {
             cargo test @config --config 'profile.ci-test.package.bald.opt-level=0' --profile ci-test --locked -p bald @targets --no-run --message-format=json-render-diagnostics |
@@ -298,7 +304,7 @@ jobs:
           retention-days: 14
       - &test_build_stats
         name: Check how much of the restored test build changed
-        if: steps.prepare.outputs.restored && steps.snapshot.outputs.profile == 'ci-test' && matrix.job != 'windows'
+        if: steps.prepare.outputs.restored && steps.snapshot.outputs.profile == 'ci-test' && steps.snapshot.outputs.publish
         id: stats
         shell: bash
         env:
@@ -313,7 +319,7 @@ jobs:
       - &build_exclusions
         name: Identify obsolete Windows Cargo builds
         id: obsolete
-        if: steps.prepare.outputs.restored && matrix.job != 'windows'
+        if: steps.prepare.outputs.restored && steps.snapshot.outputs.publish
         continue-on-error: true
         shell: pwsh
         env:
@@ -336,12 +342,10 @@ jobs:
           python scripts/ci/windows-build.py report
           exit $LASTEXITCODE
 
-      # Both linker shards use the same dependencies. The first ("windows")
-      # only reads the snapshot published by windows-linker-2.
       - &pack_windows_build
         name: Pack Windows Cargo build
         if: >-
-          steps.snapshot.outputs.name && matrix.job != 'windows' &&
+          steps.snapshot.outputs.publish &&
           (steps.prepare.outputs.restored != 'true' || steps.stats.outputs.refresh == 'true' ||
            steps.obsolete.outputs.refresh == 'true')
         id: pack
