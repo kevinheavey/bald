@@ -9,16 +9,20 @@ from typing import TextIO
 
 
 def prepare_sdk(profile: Path, sdk: Path) -> None:
-    # bald-lto-built watches these two directory trees and LTO.dll. The
-    # Windows SDK setup recreates lib/clang on every runner. Only restore
-    # timestamps after comparing the whole SDK input set, including tools.
-    runtime = sdk / "bin/LTO.dll"
-    watched = [runtime]
+    # Match bald-lto-build-lib's runtime lookup. MSYS2 installs libLTO.dll
+    # on ARM64 and recreates the watched include and lib directories, even
+    # when the installed packages and all their contents are identical.
+    bindir = sdk / "bin"
+    runtimes = [path for path in (bindir / "LTO.dll", bindir / "libLTO.dll") if path.is_file()]
+    if not runtimes:
+        raise FileNotFoundError(f"No LLVM LTO runtime in {bindir}")
+    watched = runtimes.copy()
     for directory in (sdk / "include", sdk / "lib"):
         watched.append(directory)
         watched.extend(sorted(directory.rglob("*")))
-    tools = [sdk / "bin" / name for name in ("llvm-config.exe", "clang++.exe", "lld-link.exe")]
-    tools.extend(sorted((sdk / "bin").glob("LLVM*.dll")))
+    tools = [bindir / name for name in ("llvm-config.exe", "clang++.exe", "lld-link.exe")]
+    for pattern in ("LLVM*.dll", "libLLVM*.dll", "libclang*.dll"):
+        tools.extend(sorted(bindir.glob(pattern)))
     digest = hashlib.sha256()
     for path in watched + tools:
         digest.update(path.relative_to(sdk).as_posix().encode() + b"\0")
@@ -42,7 +46,9 @@ def prepare_sdk(profile: Path, sdk: Path) -> None:
     else:
         # Even a removed header or a changed tool with an old timestamp
         # must cause the adapter to be rebuilt.
-        os.utime(runtime)
+        # The cached build might still watch libLTO.dll if LTO.dll was added.
+        for runtime in runtimes:
+            os.utime(runtime)
         stamp.write_bytes(digest.digest())
         print("New LLVM SDK inputs, rebuilding the adapter")
 

@@ -164,7 +164,8 @@ jobs:
             fi
           fi
           python scripts/ci/windows-test-inputs.py D:/b/inputs.json
-      - name: Check LLVM inputs for restored Windows builds
+      - &check_llvm_inputs
+        name: Check LLVM inputs for Windows Cargo builds
         if: steps.snapshot.outputs.name
         shell: pwsh
         env:
@@ -447,6 +448,7 @@ jobs:
       - *read_windows_build
       - *download_windows_build
       - *prepare_windows_build
+      - *check_llvm_inputs
       - name: Workspace tests
         if: matrix.job == 'windows-arm64'
         env:
