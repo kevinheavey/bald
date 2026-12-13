@@ -721,6 +721,10 @@ fn print_symbol_order_lists_the_profiled_order() {
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     assert!(!unsorted.exists());
 
+    // An empty name asks for nothing, as in LLD.
+    let (_, output) = t.link_to("empty.out", &[&first], &["--print-symbol-order=", "-e", "_main", "-static"]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+
     let flag = format!("--print-symbol-order={}", t.path("missing-dir/order.txt").display());
     let (_, output) = t.link_to("failed.out", &[&first], &[&flag, "-e", "_main", "-static"]);
     assert!(!output.status.success());
