@@ -61,6 +61,7 @@ LONG_CRATE_SECONDS = {
     "bald-elf-replace-symtab": 110,
     "bald-layout-bin-merge-grouped": 110,
     "bald-resolve-comdat": 110,
+    "bald-pdb-index": 110,
     # Local estimates for the repair, installation and page-boundary suites.
     "bald-output-patch-validate": 350,
     "bald-input-relocations": 245,

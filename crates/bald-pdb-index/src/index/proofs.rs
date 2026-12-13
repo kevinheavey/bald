@@ -146,3 +146,5 @@ fn collision_owners_compare_complete_names() {
     kani::cover!(chunk == 2 && par.0 && owners[3] == 1, "collision followed by duplicate of second name");
     kani::cover!(chunk == 3 && !par.0 && owners[3] == 0, "uneven split and duplicate of first name");
 }
+
+include!("../../tests/proofs/folded.rs");

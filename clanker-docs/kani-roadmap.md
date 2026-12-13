@@ -179,6 +179,21 @@ archive. Each edit is still applied and verified separately.
 
 ## Verification runs
 
+- Based on `314cd62d1b`, Kani 0.68.0. OPT3 passed 5/5 covers across
+  CPUs 62–65 with both cross-word pairings, every affinity subset,
+  every positive cap and a probe over all 1,024 Linux mask positions.
+  Scanning only the four IDs leaves real libc mask operations intact.
+  Allowing one extra representative or wrapping seen IDs into the
+  first word failed. The six-CPU checks still passed both covers.
+  A full-width native scan checked 96 combinations. No kernel calls
+  or sysfs parsing were modeled. Optimized x86-64 assembly was identical.
+  OPT4 passed 4/4 covers on arbitrary 16–23 byte names with independent
+  lengths, 3/3 on 8–15 byte strings with one word and variable tails,
+  and 1/1 on the original nine-byte proof. Reversing length precedence,
+  skipping the first byte after the peeled head or leaving the right
+  tail unfolded each failed comparison with scalar order. The new
+  checks exclude raw comparison and longer names.
+
 - Based on `3c84044a1b`, Kani 0.68.0. DRV3 passed 27/27 covers
   across 18 harnesses, including both prior native filename cases.
   Five fixed Unix ld.lld commands cover a nested file, an empty
@@ -994,8 +1009,8 @@ does not exhaust Unicode strings.
 | --- | --- | --- | --- | --- | --- |
 | OPT1 | B | Partial | [call-graph-sort::remove_at](../crates/bald-call-graph-sort/src/cdsort/queue.rs#L73) | [remove_preserves_queue_and_positions](../crates/bald-call-graph-sort/tests/proofs/queue.rs#L4) | One valid six-edge heap is already covered. Extend to a removal followed by a replacement and a pop, comparing survivors and reverse indices to a flat list. Take this only when queue update code changes. |
 | OPT2 | B | Partial | [input-cache-merge-scan::encode_into](../crates/bald-input-cache-merge-scan/src/lib.rs#L54) | [two_section_layout](../crates/bald-input-cache-merge-scan/src/proofs.rs#L3) | The existing fixture fixes two sections and a padded offset field. Compare actual decode of a mixed zero-fragment and nonempty pair across the alignment boundary if the wire format changes. |
-| OPT3 | B | Partial | [pool-topology::distinct_core_mask](../crates/bald-pool-topology/src/lib.rs#L499) | [allowed_representatives](../crates/bald-pool-topology/tests/proofs/lib.rs#L4) · [invalid_sibling_groups](../crates/bald-pool-topology/tests/proofs/lib.rs#L38) | Move two sibling classes across a machine-word boundary and compare capped selections to the lowest allowed members. The six-CPU case already exercises malformed groups. Revisit with a mask representation change. |
-| OPT4 | B | Partial | [pdb-index::compare_folded](../crates/bald-pdb-index/src/index.rs#L88) | [first_folded_difference_wins](../crates/bald-pdb-index/src/index/proofs.rs#L3) | Test differing lengths and a shared word prefix with a case-folded tail if the comparator changes. Keep the existing nine-byte result as a separate claim. |
+| OPT3 | B | Sufficient | [pool-topology::distinct_core_mask](../crates/bald-pool-topology/src/lib.rs#L503) | [allowed_representatives](../crates/bald-pool-topology/tests/proofs/lib.rs#L4) · [invalid_sibling_groups](../crates/bald-pool-topology/tests/proofs/lib.rs#L38) · [capped_representatives_across_words](../crates/bald-pool-topology/tests/proofs/lib.rs#L70) | For two sibling classes across a machine-word boundary, compare every selected bit to the capped list of lowest allowed members. Retain the six-CPU checks including malformed groups. |
+| OPT4 | B | Sufficient | [pdb-index::compare](../crates/bald-pdb-index/src/index.rs#L72) | [first_folded_difference_wins](../crates/bald-pdb-index/src/index/proofs.rs#L3) · [long_names_compare_length_before_folded_bytes](../crates/bald-pdb-index/tests/proofs/folded.rs#L36) · [folded_tails_follow_the_first_word](../crates/bald-pdb-index/tests/proofs/folded.rs#L17) | Check length precedence at the folded comparator's public caller and the first differing byte after a shared word prefix. Include unequal tails with one full word and retain the nine-byte case. |
 | OPT5 | B | Open | [timing::json_escape](../crates/bald-timing/src/lib.rs#L312) | — | For four characters including a control character and a multibyte scalar, check trace string round-trip with an independent reader. Prefer the regular parser test unless trace validity becomes a release criterion. |
 | OPT6 | B | Sufficient | [input-rank::scan_ranks](../crates/bald-input-rank/src/lib.rs#L17) | [one_step_per_group_run](../crates/bald-input-rank/src/proofs.rs#L27) | Five arbitrary group bytes and a base with room for five steps. Check prefix ranks including consecutive ungrouped inputs and a returning group. |
 

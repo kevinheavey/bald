@@ -299,9 +299,13 @@ fn placed_topology() -> TopologySnapshot {
 #[cfg(target_os = "linux")]
 struct CpuMask(libc::cpu_set_t);
 
-// Restrict the affinity model to its six logical CPUs in unit proofs.
+// Unit proofs use six CPUs or substitute a window across a mask word.
 #[cfg(target_os = "linux")]
-const MASK_WIDTH: usize = if cfg!(all(kani, test)) { 6 } else { libc::CPU_SETSIZE as usize };
+#[inline(always)]
+fn mask_cpus() -> std::ops::Range<usize> {
+    let width = if cfg!(all(kani, test)) { 6 } else { libc::CPU_SETSIZE as usize };
+    0..width
+}
 
 /// The CPUs this process was started with, captured before bald first
 /// narrows its own affinity.
@@ -406,7 +410,7 @@ impl CpuMask {
     }
 
     fn count(&self) -> usize {
-        (0..MASK_WIDTH).filter(|&cpu| self.contains(cpu)).count()
+        mask_cpus().filter(|&cpu| self.contains(cpu)).count()
     }
 
     /// The first `count` CPUs of this mask.
@@ -424,7 +428,7 @@ impl CpuMask {
 
     fn intersection(&self, other: &Self) -> Self {
         let mut out = Self::empty();
-        for cpu in 0..MASK_WIDTH {
+        for cpu in mask_cpus() {
             if self.contains(cpu) && other.contains(cpu) {
                 out.insert(cpu);
             }
@@ -503,7 +507,7 @@ fn distinct_core_mask(
 ) -> Option<CpuMask> {
     let mut selected = CpuMask::empty();
     let mut seen = CpuMask::empty();
-    for cpu in 0..MASK_WIDTH {
+    for cpu in mask_cpus() {
         if !current.contains(cpu) || seen.contains(cpu) {
             continue;
         }
@@ -518,7 +522,7 @@ fn distinct_core_mask(
         if selected.count() == maximum {
             break;
         }
-        for member in 0..MASK_WIDTH {
+        for member in mask_cpus() {
             if group.contains(member) {
                 seen.insert(member);
             }
@@ -778,13 +782,7 @@ mod tests {
         assert_eq!(fallback.worker_capacity(), 32);
     }
     #[cfg(target_os = "linux")]
-    fn mask(cpus: &[usize]) -> CpuMask {
-        let mut mask = CpuMask::empty();
-        for &cpu in cpus {
-            mask.insert(cpu);
-        }
-        mask
-    }
+    include!("../tests/unit/affinity.rs");
     #[cfg(target_os = "linux")]
     #[test]
     fn rejected_placement_keeps_the_verified_original_mask() {
