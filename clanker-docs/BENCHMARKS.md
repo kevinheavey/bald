@@ -357,34 +357,35 @@ branch, compared against wrong output.
 
 ### PE/COFF (Windows)
 
-All sixteen captured applications, 2026-12-12, Bald c0eb7831db, AMD EPYC 9254
+All sixteen captured applications, 2026-12-13, Bald 7037658b15, AMD EPYC 9254
 (24 cores, 48 threads, Windows Server 2025): `scripts/bench-windows-apps.py
 --include-lld --rounds 8`, fresh full links with full PDBs, `BALD_CACHE=0`,
 warm inputs, position- and predecessor-balanced order; paired median ratios
 over Bald with 95% bootstrap intervals. All 576 samples (every arm's
-outputs) passed the runtime and LLDB checks.
+outputs) passed the runtime and LLDB checks. RAD's large-page mode varied
+widely between rounds in this run (see its intervals).
 
 | Program | Bald | RAD/Bald | RAD large pages/Bald | LLD/Bald |
 |---|---:|---:|---:|---:|
-| SQLite 3.50.4 | 27.4 ms | 2.82 [2.78, 2.84] | 3.42 [3.38, 3.49] | 2.98 [2.89, 3.01] |
-| ripgrep 15.1.0 | 71.3 ms | 2.32 [2.29, 2.37] | 2.40 [2.37, 2.42] | 2.99 [2.96, 3.01] |
-| Godot 4.4.1 | 0.595 s | 2.28 [2.26, 2.33] | 2.01 [2.00, 2.08] | 4.65 [4.63, 4.72] |
-| Clang 22.1.8 | 0.545 s | 2.70 [2.67, 2.72] | 2.44 [2.41, 2.47] | 4.56 [4.50, 4.61] |
-| LLD 22.1.8 | 0.343 s | 2.62 [2.58, 2.72] | 2.37 [2.32, 2.44] | 4.33 [4.26, 4.51] |
-| Blender 4.5.3 | 0.857 s | 3.05 [3.01, 3.10] | 2.79 [2.77, 2.81] | 4.61 [4.60, 4.65] |
-| O3DE | 1.548 s | 2.65 [2.61, 2.69] | 2.38 [2.36, 2.40] | 5.90 [5.85, 5.94] |
-| zstd 1.5.7 | 34.3 ms | 2.47 [2.44, 2.50] | 2.59 [2.52, 2.62] | 3.68 [3.63, 3.74] |
-| CPython 3.13.18 (`python313.dll`) | 59.6 ms | 1.70 [1.69, 1.71] | 1.73 [1.71, 1.75] | 3.21 [3.19, 3.24] |
-| curl 8.23.0 (`libcurl.dll`) | 32.5 ms | 1.99 [1.97, 2.03] | 2.64 [2.61, 2.74] | 2.62 [2.62, 2.65] |
-| uv 0.13.13 | 0.761 s | 2.37 [2.36, 2.43] | 2.22 [2.17, 2.23] | 3.90 [3.87, 3.99] |
-| CMake 3.31.12 (MSVC) | 0.341 s | 2.15 [2.02, 2.19] | 1.99 [1.88, 2.06] | 3.53 [3.41, 3.61] |
-| DuckDB 1.5.6 (MSVC) | 0.623 s | 1.66 [1.63, 1.69] | 1.51 [1.47, 1.54] | 3.01 [2.98, 3.06] |
-| rust-analyzer 2026-12-07 | 0.365 s | 2.86 [2.84, 2.88] | 4.24 [2.65, 5.20] | 4.95 [4.91, 4.99] |
-| protoc 33.6 (MSVC) | 0.241 s | 2.05 [2.01, 2.11] | 1.94 [1.86, 2.09] | 3.19 [3.11, 3.24] |
-| Ninja 1.13.2 (MSVC) | 64.5 ms | 2.01 [2.01, 2.02] | 2.39 [2.26, 2.92] | 2.99 [2.98, 3.04] |
+| SQLite 3.50.4 | 27.4 ms | 2.80 [2.76, 2.86] | 5.17 [4.75, 5.68] | 2.96 [2.92, 2.97] |
+| ripgrep 15.1.0 | 70.8 ms | 2.33 [2.31, 2.35] | 4.02 [3.78, 4.63] | 2.95 [2.92, 3.00] |
+| Godot 4.4.1 | 0.602 s | 2.26 [2.21, 2.29] | 4.07 [2.46, 6.09] | 4.57 [4.54, 4.64] |
+| Clang 22.1.8 | 0.533 s | 2.71 [2.68, 2.76] | 6.42 [2.71, 7.97] | 4.56 [4.46, 4.65] |
+| LLD 22.1.8 | 0.348 s | 2.54 [2.51, 2.62] | 4.26 [2.34, 4.75] | 4.23 [4.20, 4.27] |
+| Blender 4.5.3 | 0.860 s | 3.01 [2.97, 3.03] | 4.37 [2.78, 4.84] | 4.52 [4.43, 4.58] |
+| O3DE | 1.608 s | 2.53 [2.50, 2.57] | 3.40 [2.50, 3.45] | 5.46 [5.38, 5.49] |
+| zstd 1.5.7 | 34.3 ms | 2.50 [2.48, 2.52] | 3.74 [3.38, 4.03] | 3.71 [3.66, 3.74] |
+| CPython 3.13.18 (`python313.dll`) | 58.2 ms | 1.74 [1.73, 1.76] | 2.18 [2.06, 2.36] | 3.26 [3.24, 3.29] |
+| curl 8.23.0 (`libcurl.dll`) | 32.6 ms | 2.02 [2.00, 2.06] | 2.71 [2.66, 3.13] | 2.62 [2.60, 2.66] |
+| uv 0.13.13 | 0.773 s | 2.34 [2.26, 2.41] | 3.45 [2.26, 3.52] | 3.87 [3.76, 3.98] |
+| CMake 3.31.12 (MSVC) | 0.341 s | 2.10 [2.09, 2.18] | 2.12 [1.96, 2.25] | 3.54 [3.51, 3.62] |
+| DuckDB 1.5.6 (MSVC) | 0.625 s | 1.69 [1.67, 1.73] | 2.36 [1.56, 2.52] | 3.09 [3.03, 3.14] |
+| rust-analyzer 2026-12-07 | 0.367 s | 2.89 [2.83, 2.93] | 5.29 [2.70, 6.19] | 4.98 [4.88, 5.04] |
+| protoc 33.6 (MSVC) | 0.240 s | 2.07 [1.97, 2.12] | 1.93 [1.90, 2.08] | 3.19 [3.08, 3.28] |
+| Ninja 1.13.2 (MSVC) | 64.8 ms | 2.01 [2.00, 2.03] | 2.70 [2.32, 2.76] | 2.99 [2.96, 3.03] |
 
-Geometric means: RAD 2.32, RAD with large pages 2.37, the faster RAD mode of
-each program 2.21, LLD 3.72. Earlier snapshots follow.
+Geometric means: RAD 2.32, RAD with large pages 3.42, the faster RAD mode of
+each program 2.31, LLD 3.70. Earlier snapshots follow.
 
 Native Windows links of public applications replayed with
 `scripts/bench-windows-apps.py --bald-no-large-pages`: fresh full links
