@@ -107,6 +107,9 @@ MEM7	input-archive-index/insertion/bsd.rs	six_ranlib_rows_share_the_indexed_stri
 MEM7.index	input-archive-index/insertion.rs	ranlib_nul_index_matches_each_terminator	found.push(at + nul);	found.push(nul);	found.get(n) == Some(&i)
 MEM8	input-name	partial_words_equal_the_zero_padded_suffix	word >> ((8 - n) * 8)	word >> ((7 - n) * 8)	load_partial_word(bytes, start) == expected
 MEM9	icf-partition	collisions_preserve_earliest_class	next[i] = *head;	next[i] = u32::MAX;	id as usize == first
+OPT1	call-graph-sort/cdsort/queue.rs	replacing_an_edge_preserves_survivors_and_pops_the_minimum	let key = *self.heap.first()?;	let key = *self.heap.last()?;	fields(first) <= fields(flat[probe])
+OPT1.positions	call-graph-sort/cdsort/queue.rs	replacing_an_edge_preserves_survivors_and_pops_the_minimum	self.positions[key.3] = at;	self.positions[key.3] = key.3;	queue.positions[live.3] == probe
+OPT1.replacement	call-graph-sort/cdsort/queue.rs	replacing_an_edge_preserves_survivors_and_pops_the_minimum	self.up(at, key);	self.put(at, key);	fields(queue.heap[(probe - 1) / 2]) <= fields(live)
 OPT3	pool-topology	capped_representatives_across_words	if selected.count() == maximum {	if selected.count() > maximum {	got == want
 OPT3.word	pool-topology	capped_representatives_across_words	seen.insert(member);	seen.insert(member % libc::c_ulong::BITS as usize);	selected.is_some()
 OPT4	pdb-index/index.rs	long_names_compare_length_before_folded_bytes	a.len().cmp(&b.len()).then_with(|| {	b.len().cmp(&a.len()).then_with(|| {	actual == expected

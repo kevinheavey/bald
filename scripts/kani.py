@@ -46,6 +46,7 @@ LONG_CRATE_SECONDS = {
     "bald-elf-incr-endbr": 240,
     "bald-aarch64-memtag": 220,
     "bald-version-script-lex": 210,
+    "bald-call-graph-sort": 205,
     "bald-veneer-bins": 200,
     "bald-layout-merge-types": 170,
     "bald-bucket-sort": 150,
