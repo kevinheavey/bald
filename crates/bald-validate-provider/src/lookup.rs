@@ -1,6 +1,6 @@
 //! Separate a driver's choice of version requirement from glibc's
 //! search for the definition. This models ordinary initial relocations
-//! in a frozen direct dependency list on glibc 2.41. No preload,
+//! in a frozen dependency graph on glibc 2.41. No preload,
 //! LD_DYNAMIC_WEAK, dlsym or late-loaded objects.
 use bald_validate_dynsym::{Export, Library};
 use bald_validate_elf::ReadError;
@@ -8,11 +8,36 @@ use bald_validate_elf::ReadError::Unsupported;
 use object::elf;
 
 pub struct Scope<'a> {
-    pub providers: Vec<&'a Library<'a>>,
-    pub needed: &'a [usize],
+    providers: Vec<&'a Library<'a>>,
+    needed: &'a [usize],
+    pub loaded: Vec<usize>,
 }
 
-impl Scope<'_> {
+impl<'a> Scope<'a> {
+    /// The loader starts with all direct dependencies, then scans each
+    /// loaded object's dependency list in order. A SONAME loads only once.
+    pub fn new(providers: Vec<&'a Library<'a>>, needed: &'a [usize]) -> Result<Self, ReadError> {
+        let by_name: std::collections::BTreeMap<_, _> =
+            providers.iter().enumerate().map(|(i, p)| (p.soname(), i)).collect();
+        if by_name.len() != providers.len() {
+            return Err(Unsupported("ambiguous dependency SONAME".into()));
+        }
+        let mut loaded = needed.to_vec();
+        let mut seen: std::collections::BTreeSet<_> = needed.iter().copied().collect();
+        let mut next = 0;
+        while let Some(&i) = loaded.get(next) {
+            let provider = providers.get(i).ok_or("provider index out of bounds")?;
+            for &name in provider.needed() {
+                let &child = by_name.get(name).ok_or("missing transitive provider")?;
+                if seen.insert(child) {
+                    loaded.push(child);
+                }
+            }
+            next += 1;
+        }
+        Ok(Self { providers, needed, loaded })
+    }
+
     /// LLD keeps the type supplied by the first DSO matching a weak
     /// demand. If --as-needed dropped it, no version requirement is
     /// attached to the unversioned import, even if a later DSO survives.
@@ -43,7 +68,7 @@ impl Scope<'_> {
         linked: Option<(usize, usize)>,
         kind: u8,
     ) -> Result<Option<(usize, usize)>, ReadError> {
-        for &index in self.needed {
+        for &index in &self.loaded {
             let library = self.providers.get(index).ok_or("provider index out of bounds")?;
             let candidate = if let Some(requested) = version {
                 library

@@ -1,4 +1,4 @@
-//! Optional compiler harness. Only the 'run' operation starts a linker.
+//! Optional compiler harness. Only 'run' and 'run-shared' start a linker.
 //! Never execute a command taken from an imported record or a snapshot.
 #![forbid(unsafe_code)]
 
@@ -11,7 +11,18 @@ use std::process::Command;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = env::args().skip(1).collect::<Vec<_>>();
     match args.as_slice() {
-        [op, dir, driver, args @ ..] if op == "run" && !args.is_empty() => {
+        [op, dir, rest @ ..] if matches!(op.as_str(), "run" | "run-shared") => {
+            let (prior, driver, args) = match rest {
+                [driver, args @ ..] if op == "run" && !args.is_empty() => (None, driver, args),
+                [prior, driver, args @ ..] if op == "run-shared" && !args.is_empty() => {
+                    let path = Path::new(prior);
+                    if !path.join("manifest.json").is_file() {
+                        return Err("missing prior snapshot".into());
+                    }
+                    (Some(path), driver, args)
+                }
+                _ => return Err("expected [PRIOR] DRIVER ARGS...".into()),
+            };
             let mut command = Command::new(driver);
             command.args(args).env_clear();
             let mut record = Record { cwd: env::current_dir()?, argv: args.into(), environment: Default::default() };
@@ -25,7 +36,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if !command.status()?.success() {
                 return Err("linker failed".into());
             }
-            println!("{}", prepared.seal(Path::new(dir))?);
+            let digest = match prior {
+                Some(base) => prepared.seal_shared(Path::new(dir), base)?,
+                None => prepared.seal(Path::new(dir))?,
+            };
+            println!("{digest}");
         }
         [op, dir, driver, json] if op == "import" => {
             let record: Record = serde_json::from_slice(&fs::read(json)?)?;
@@ -48,7 +63,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 println!("inventory only, unchecked output options {:?}", cmd.unchecked);
             }
         }
-        _ => return Err("expected run DIR DRIVER ARGS... | import DIR DRIVER JSON | replay DIR SHA256".into()),
+        _ => {
+            return Err(concat!(
+                "expected run DIR DRIVER ARGS... | run-shared DIR PRIOR DRIVER ARGS... | ",
+                "import DIR DRIVER JSON | replay DIR SHA256"
+            )
+            .into());
+        }
     }
     Ok(())
 }

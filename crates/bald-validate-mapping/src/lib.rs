@@ -4,6 +4,8 @@
 use bald_validate_elf::ReadError::{Malformed as Contradiction, Unsupported};
 use bald_validate_elf::{Elf, ReadError as Error, Section, Segment};
 
+mod retired;
+
 const PAGE: u64 = 4096;
 const LOAD: u32 = 1;
 const PHDR: u32 = 6;
@@ -55,6 +57,7 @@ enum Padding<'a> {
     Plain,
     CloneTable(Option<&'a [u8]>),
     Reserved(&'a [u8]),
+    Hosted(&'a [u8], bool),
 }
 
 pub fn check_reserved_pie(
@@ -66,7 +69,8 @@ pub fn check_reserved_pie(
     if elf.kind != 3 {
         return Err(Contradiction("expected ET_DYN".into()));
     }
-    let profile = Profile { frames: replaced, ..Profile::default() };
+    let retired = if replaced { retired::prefix(elf, image, previous)? } else { None };
+    let profile = Profile { frames: replaced, retired, ..Profile::default() };
     check_loads(elf, None, None, replaced.then_some(image), profile, Padding::Reserved(image))?;
     if replaced {
         frame_spare(elf, image, previous)?;
@@ -127,11 +131,23 @@ struct Profile {
     shared: bool,
     client: bool,
     frames: bool,
+    retired: Option<(u64, u64)>,
 }
 
 /// Check a hosted executable. The client checker additionally verifies the
 /// interpreter request and path, dynamic tags and eager/lazy binding.
 pub fn check_client(elf: &Elf<'_>, pie: bool, frame_header: bool, clone_image: Option<&[u8]>) -> Result<(), Error> {
+    let padding = clone_image.map_or(Padding::Plain, |bytes| Padding::CloneTable(Some(bytes)));
+    client_loads(elf, pie, frame_header, padding)
+}
+
+/// A GNU incremental CRT link reserves loader and unwind tables even
+/// when ordinary functions are still laid out contiguously.
+pub fn check_incremental_client(elf: &Elf<'_>, image: &[u8], clone_table: bool) -> Result<(), Error> {
+    client_loads(elf, true, true, Padding::Hosted(image, clone_table))
+}
+
+fn client_loads(elf: &Elf<'_>, pie: bool, frame_header: bool, padding: Padding<'_>) -> Result<(), Error> {
     if !matches!((elf.kind, pie), (3, true) | (2, false)) {
         return Err(Contradiction("wrong executable type for dynamic client".into()));
     }
@@ -152,8 +168,7 @@ pub fn check_client(elf: &Elf<'_>, pie: bool, frame_header: bool, clone_image: O
             _ => return Err(Contradiction(format!("invalid client mapping for {}", String::from_utf8_lossy(name)))),
         }
     }
-    let profile = Profile { client: true, frames: frame_header, shared: false };
-    let padding = clone_image.map_or(Padding::Plain, |bytes| Padding::CloneTable(Some(bytes)));
+    let profile = Profile { client: true, frames: frame_header, ..Profile::default() };
     check_loads(elf, None, None, None, profile, padding)
 }
 
@@ -165,7 +180,7 @@ fn check_loads(
     profile: Profile,
     padding: Padding<'_>,
 ) -> Result<(), Error> {
-    let Profile { shared, client, frames: frame_header } = profile;
+    let Profile { shared, client, frames: frame_header, retired } = profile;
     let dynamic = elf.kind == 3 || client;
     let tls = !dynamic || shared || client || matches!(padding, Padding::Reserved(_));
     if elf.sections.is_empty() {
@@ -259,7 +274,7 @@ fn check_loads(
             }
             headers
         } else {
-            0
+            retired.filter(|(base, _)| *base == p.vaddr).map_or(0, |(_, bytes)| bytes)
         };
         let count = pending.partition_point(|s| s.addr < limit);
         let group = &pending[..count];
@@ -449,7 +464,7 @@ fn check_contents(
         // Both GCC CRT objects contribute an empty eight-aligned clone
         // table between .data and .bss. The separate CRT checker verifies
         // the two input markers and both resulting symbol addresses.
-        let after_clone = if let Padding::CloneTable(Some(image)) = padding
+        let after_clone = if let Padding::CloneTable(Some(image)) | Padding::Hosted(image, true) = padding
             && index > 0
             && sections[index - 1].name == b".data"
             && s.name == b".bss"
@@ -492,14 +507,23 @@ fn check_contents(
             // In fixed-slot incremental PIE each relocation table has
             // another table's worth of spare bytes plus 64 KiB. Check the
             // entire interval, even when it ends the read-only load.
-            if let Padding::Reserved(image) = padding
-                && matches!(s.name, b".rela.dyn" | b".relr.dyn")
-            {
-                let capacity = end(s.size, 0x10000)?;
+            let reserve = match (padding, s.name) {
+                (Padding::Reserved(image) | Padding::Hosted(image, _), b".rela.dyn" | b".relr.dyn") => {
+                    Some((image, 0x10000))
+                }
+                (Padding::Hosted(image, _), b".eh_frame_hdr") => Some((image, 0x10000)),
+                (Padding::Hosted(image, _), b".eh_frame") => Some((image, 0x40000)),
+                _ => None,
+            };
+            if let Some((image, extra)) = reserve {
+                let capacity = end(s.size, extra)?;
                 let start = end(s.offset, s.size)?;
                 let limit = end(start, capacity)?;
                 if image.get(start as usize..limit as usize).is_none_or(|b| b.iter().any(|&v| v != 0)) {
-                    return Err(Contradiction("invalid incremental relocation spare".into()));
+                    return Err(Contradiction(format!(
+                        "invalid incremental spare after {}",
+                        String::from_utf8_lossy(s.name)
+                    )));
                 }
                 cursor = end(cursor, capacity)?;
             }
@@ -518,7 +542,7 @@ fn check_contents(
     let file_tail = protected != 0 && p.filesz == relro_size;
     // A discarded empty GCC clone table can still align the end of
     // file-backed data. BSS itself must remain entirely zero-filled.
-    let marker = matches!(padding, Padding::CloneTable(_))
+    let marker = matches!(padding, Padding::CloneTable(_) | Padding::Hosted(_, true))
         && matches!(sections, [.., data, bss]
         if data.name == b".data" && bss.name == b".bss"
         && bss.offset == end(p.offset, p.filesz)?

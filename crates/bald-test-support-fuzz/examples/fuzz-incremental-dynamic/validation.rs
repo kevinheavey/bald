@@ -25,6 +25,7 @@ const PREFIXES: &[(u64, &[&str], &[usize])] = &[
         &["drop_call+add_tls_use", "add_import+tls_size", "add_tls_use+add_tls_use", "add_tls_use+skip", "add_tls_use"],
         &[0, 0, 1, 1, 1, 1],
     ),
+    (29835, &["add_call+add_tls_use", "drop_tls", "add_tls+add_import"], &[0, 0, 0, 1]),
     (49454, &["drop_call", "add_func", "body+add_tls_use", "add_import", "skip+add_call"], &[0, 0, 0, 0, 1, 1]),
     (51988, &["skip+add_pointer", "add_table_use", "add_import+skip", "skip+body"], &[0, 0, 0, 1, 1]),
     (
@@ -143,9 +144,37 @@ fn replay(linker: &Path, seed: u64, edits: &[&str], counts: &[usize]) -> Result<
             let got = validate(image, prior).with_context(|| format!("seed {seed} step {step} {route}"))?;
             // Fully relaxed GD pairs can leave an inert declaration.
             // One re-placement kept its prior declarations unchanged.
-            let helper =
-                matches!(seed, 6210 | 49454) && step >= 3 || seed == 20277 && (step >= 2 || step == 1 && !prior);
+            let helper = matches!(seed, 6210 | 49454) && step >= 3
+                || seed == 20277 && (step >= 2 || step == 1 && !prior)
+                || seed == 29835 && (step == 3 || step > 0 && !prior);
             assert_eq!(got, (counts[step] + p.pointers(), counts[step] + usize::from(helper), vec![0], frames));
+        }
+        if (seed, step) == (29835, 2) {
+            let image = Image::read(&c.dir.join("out"));
+            let tls = image.expect(".tdata");
+            let got = image.expect(".got");
+            assert_eq!(route, "replace");
+            assert_eq!(tls.addr, got.addr + got.size);
+            assert!(got.size < 16384);
+            ensure!(matches!(validate(&current,false),Err(Error::Unsupported(msg)) if msg.contains("prior")));
+            let load = image.segments.iter().find(|p| p.kind == 0x6474_e552).context("no RELRO")?;
+            let shoff = u64::from_le_bytes(current[40..48].try_into().unwrap());
+            let header = |name| shoff + 64 * image.sections.iter().position(|s| s.name == name).unwrap() as u64;
+            for (at, bit, reason) in [
+                (load.offset, 1, "outside moved TLS template"),
+                (tls.offset + tls.size, 1, "outside moved TLS template"),
+                (tls.offset, 1, "unrelocated byte"),
+                (header(".got") + 32, 8, "invalid transfer of GOT reserve"),
+                (header(".tdata") + 18, 8, "unprotected incremental TLS template"),
+            ] {
+                let mut bad = current.clone();
+                bad[at as usize] ^= bit;
+                let result = validate(&bad, true);
+                ensure!(
+                    matches!(&result,Err(Error::Contradiction(msg)) if msg.contains(reason)),
+                    "expected {reason}, got {result:?}"
+                );
+            }
         }
         if (seed, step) == (6210, 4) {
             let image = Image::read(&c.dir.join("out"));

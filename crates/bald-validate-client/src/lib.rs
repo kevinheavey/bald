@@ -1,6 +1,6 @@
-//! Check a GNU-style frozen, direct list of small ELF providers against the
-//! imported function calls of a PIE. No preload, transitive dependencies,
-//! IFUNC evaluation or runtime plug-ins.
+//! Check executable imports against a frozen graph of ELF providers.
+//! Supply every reachable checked DSO among the link candidates. No
+//! preload, IFUNC evaluation, filesystem lookup or runtime plug-ins.
 #![forbid(unsafe_code)]
 
 mod providers;
@@ -61,6 +61,7 @@ pub struct Import<'a> {
 #[derive(Debug)]
 pub struct Client<'a> {
     needed: Vec<usize>,
+    loaded: Vec<usize>,
     imports: Vec<Import<'a>>,
     references: BTreeMap<(usize, usize), usize>,
     imported_pointers: BTreeMap<(usize, usize), usize>,
@@ -71,6 +72,12 @@ pub struct Client<'a> {
 }
 
 impl<'a> Client<'a> {
+    /// Dependency indices in breadth-first glibc lookup order.
+    pub fn loaded(&self) -> &[usize] {
+        &self.loaded
+    }
+
+    /// Dependency indices in the executable's DT_NEEDED order.
     pub fn needed(&self) -> &[usize] {
         &self.needed
     }
@@ -250,7 +257,7 @@ pub fn check<'a>(
     options: Options<'_>,
 ) -> Result<Client<'a>, ReadError> {
     let Options { reserved, lld, gc, mode, mut exports } = options;
-    let providers::Scope { needed, mut expected, resolver } = providers::resolve(
+    let providers::Scope { loaded, needed, mut expected, resolver } = providers::resolve(
         objects,
         // An object defined in a live merge pool can satisfy another
         // object's undefined reference. Such sections need not have a
@@ -276,7 +283,7 @@ pub fn check<'a>(
     if flags != 0 {
         view.tags.require(elf::DT_FLAGS_1, u64::from(flags))?;
     }
-    let local = dispatch::local_slots(&view, reserved)?;
+    let local = dispatch::local_slots(image, &view, reserved)?;
     view.tags.require(elf::DT_DEBUG, 0)?;
     let abi = if mode == bald_validate_pie::Mode::Relr {
         versions::relr_requirement(request.libraries, &needed)?
@@ -301,6 +308,7 @@ pub fn check<'a>(
         .sum::<usize>();
     let mut client = Client {
         needed,
+        loaded,
         imports: Vec::new(),
         references: BTreeMap::new(),
         imported_pointers: BTreeMap::new(),
@@ -416,7 +424,7 @@ pub fn check<'a>(
         .chain(published)
         .collect::<Vec<_>>();
     executable::hashes(&view, request.hashes, &rows)?;
-    client.scope = binding::check(&client.needed, |i| request.libraries[i].library, &view, &rows)?;
+    client.scope = binding::check(&client.loaded, |i| request.libraries[i].library, &view, &rows)?;
     for (import, expected) in client.imports.iter().zip(uses) {
         if (import.plt.is_some(), import.got.is_some()) != expected {
             return Err(format!("wrong PLT or GOT use for import {}", import.row).into());

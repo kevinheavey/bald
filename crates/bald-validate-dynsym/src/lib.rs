@@ -1,8 +1,9 @@
-//! Dynamic symbol contract for small, self-contained x86-64 ELF libraries.
+//! Dynamic symbol contract for small, individually checked x86-64 ELF libraries.
 //! The caller checks load mapping and contribution bytes. This checker
 //! derives the loader-visible symbols directly from input definitions.
 #![forbid(unsafe_code)]
 
+mod dependencies;
 mod script;
 mod tables;
 
@@ -44,8 +45,28 @@ pub struct Export<'a> {
     pub default: bool,
 }
 
+/// Link-time providers after all regular objects. A single --as-needed
+/// setting applies to this entire ordered list.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Dependencies<'a> {
+    pub libraries: &'a [&'a Library<'a>],
+    pub as_needed: bool,
+    pub runpath: Option<&'a [u8]>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Import<'a> {
+    pub row: usize,
+    pub name: &'a [u8],
+    pub kind: u8,
+    /// Size of the definition selected at link time.
+    pub size: u64,
+}
+
 #[derive(Debug)]
 pub struct Library<'a> {
+    needed: Vec<&'a [u8]>,
+    imports: Vec<Import<'a>>,
     soname: &'a [u8],
     exports: Vec<Export<'a>>,
     storage: BTreeMap<usize, storage::Object>,
@@ -57,6 +78,16 @@ pub struct Library<'a> {
 }
 
 impl<'a> Library<'a> {
+    /// Edges of the checked dependency graph, in DT_NEEDED order.
+    /// Externally trusted providers are leaves.
+    pub fn needed(&self) -> &[&'a [u8]] {
+        &self.needed
+    }
+
+    pub fn imports(&self) -> &[Import<'a>] {
+        &self.imports
+    }
+
     pub fn tls(&self) -> &bald_validate_tls::shared::Plan {
         &self.tls
     }
@@ -66,6 +97,8 @@ impl<'a> Library<'a> {
     /// calls or preemption claims are inferred from the provider's exports.
     pub fn external(soname: &'a [u8], exports: Vec<Export<'a>>) -> Self {
         Self {
+            needed: Vec::new(),
+            imports: Vec::new(),
             soname,
             exports,
             storage: BTreeMap::new(),
@@ -113,7 +146,7 @@ impl<'a> Library<'a> {
 
     /// The loader decides the provider for each of these calls or data accesses.
     pub fn preemptible(&self) -> impl ExactSizeIterator<Item = Export<'a>> + '_ {
-        let first = 1 + usize::from(self.tls.calls_helper());
+        let first = 1 + self.imports.len() + usize::from(self.tls.calls_helper());
         self.preemptible.iter().map(move |&row| self.exports[row - first])
     }
 
@@ -166,6 +199,7 @@ fn definitions<'a>(
     script: &Script<'a>,
     version_symbols: bool,
     tls_base: Option<u64>,
+    imports: &dependencies::Expected<'_>,
 ) -> Result<Definitions<'a>, ReadError> {
     let mut result = BTreeMap::new();
     let mut defaults = BTreeSet::new();
@@ -174,7 +208,10 @@ fn definitions<'a>(
         if object.kind != elf::ET_REL {
             return Err(Unsupported("expected direct ET_REL library input".into()));
         }
-        for &s in object.symbols.iter().filter(|s| s.bind != elf::STB_LOCAL) {
+        for (row, &s) in object.symbols.iter().enumerate().filter(|(_, s)| s.bind != elf::STB_LOCAL) {
+            if imports.references.contains_key(&(file, row)) {
+                continue;
+            }
             if bald_validate_tls::shared::marker(&s)
                 || bald_validate_tls::shared::helper(&s)
                     && object.relas.iter().any(|r| matches!(r.kind, elf::R_X86_64_TLSGD | elf::R_X86_64_TLSLD))
@@ -185,6 +222,7 @@ fn definitions<'a>(
                 || !matches!(s.bind, elf::STB_GLOBAL | elf::STB_WEAK)
                 || !matches!(s.kind, elf::STT_OBJECT | elf::STT_FUNC | elf::STT_NOTYPE | elf::STT_TLS)
                 || s.name.is_empty()
+                || imports.symbols.contains_key(s.name)
                 || !names.insert(s.name)
             {
                 return Err(Unsupported(format!(
@@ -261,21 +299,35 @@ pub fn check_with_binding<'a>(
     request: Request<'_>,
     binding: Binding,
 ) -> Result<Library<'a>, ReadError> {
+    check_with_dependencies(objects, image, location, request, binding, Dependencies::default())
+}
+
+pub fn check_with_dependencies<'a>(
+    objects: &[Elf<'_>],
+    image: &Elf<'a>,
+    location: impl Fn(usize, usize) -> Option<(usize, u64)>,
+    request: Request<'_>,
+    binding: Binding,
+    dependencies: Dependencies<'_>,
+) -> Result<Library<'a>, ReadError> {
+    let mut demands = dependencies::derive(objects, &location, request.soname, dependencies)?;
     let script = Script::parse(request.version_script)?;
     let tls_base = image.segments.iter().find(|p| p.kind == elf::PT_TLS).map(|p| p.vaddr);
-    let mut expected = definitions(objects, &location, &script, request.version_symbols, tls_base)?;
+    let mut expected = definitions(objects, &location, &script, request.version_symbols, tls_base, &demands)?;
     let got = |kind| matches!(kind, elf::R_X86_64_GOTPCREL | elf::R_X86_64_GOTPCRELX | elf::R_X86_64_REX_GOTPCRELX);
     let got_input = objects
         .iter()
         .enumerate()
         .any(|(file, o)| o.relas.iter().any(|r| got(r.kind) && location(file, r.section).is_some()));
-    let tables = tables::read(image, request, &script, binding, got_input)?;
+    let tables = tables::read(image, request, &script, binding, got_input, &demands)?;
     let mut exports = Vec::new();
     let mut names = BTreeSet::from([tables.soname]);
     names.extend(tables.nodes.iter().copied());
-    // The only nonexport in this provider profile is an optional,
-    // unversioned TLS helper in the unhashed prefix of the GNU table.
-    let first = 1 + usize::from(tables.tls.as_ref().is_some_and(|s| s.calls_helper()));
+    names.extend(tables.needed.iter().copied());
+    names.extend(tables.runpath);
+    let mut imports = Vec::new();
+    let helper = tables.tls.as_ref().is_some_and(|s| s.calls_helper());
+    let first = 1 + usize::from(helper) + demands.symbols.len();
     let mut unique = BTreeSet::new();
     for (row, record) in tables.symbols.as_chunks::<24>().0.iter().enumerate().skip(1) {
         let name = tables::string(tables.strings, word(record))?;
@@ -286,7 +338,12 @@ pub fn check_with_binding<'a>(
             return Err(format!("ambiguous dynamic definition at row {row}").into());
         }
         if row < first {
-            if name != b"__tls_get_addr" || version != elf::VER_NDX_GLOBAL || record[4] != 16 || record[5..] != [0; 19]
+            if !helper {
+                imports.push(demands.check_import(row, name, record, version)?);
+            } else if name != b"__tls_get_addr"
+                || version != elf::VER_NDX_GLOBAL
+                || record[4] != 16
+                || record[5..] != [0; 19]
             {
                 return Err("invalid dynamic TLS helper import".into());
             }
@@ -313,7 +370,7 @@ pub fn check_with_binding<'a>(
         exports.push(Export { row, symbol: Symbol { name, ..symbol }, version, default });
     }
     if tables.symbols.len() / 24 < first {
-        return Err("missing dynamic TLS helper".into());
+        return Err("missing dynamic import".into());
     }
     if let Some(((name, _), _)) = expected.first_key_value() {
         return Err(format!("missing dynamic export {:?}", String::from_utf8_lossy(name)).into());
@@ -325,13 +382,22 @@ pub fn check_with_binding<'a>(
     }
     if let Some(bytes) = tables.sysv {
         hash::check_sysv(bytes, exports.len() + first, |row| {
-            if row < first { b"__tls_get_addr" } else { exports[row - first].symbol.name }
+            if row >= first {
+                exports[row - first].symbol.name
+            } else if helper {
+                b"__tls_get_addr"
+            } else {
+                imports[row - 1].name
+            }
         })?;
     }
     if let Some(bytes) = tables.gnu {
         hash::check_gnu(bytes, first..exports.len() + first, |row| exports[row - first].symbol.name)?;
     }
     let mut library = Library::external_image(tables.soname, exports, image);
+    library.imports = imports;
+    library.needed = tables.needed;
+    demands.bind(&tables.slots, &mut library)?;
     if let Some(tls) = tables.tls {
         library.tls = tls.bind(
             objects,
@@ -354,6 +420,9 @@ pub fn check_with_binding<'a>(
                 return Err(Unsupported("non-PC-relative shared field".into()));
             }
             let s = object.symbols.get(r.symbol).ok_or("missing shared relocation symbol")?;
+            if s.section == 0 && library.targets.contains_key(&(file, r.symbol)) {
+                continue;
+            }
             let (_, base) =
                 location(file, s.section).ok_or_else(|| Unsupported("nonlocal shared relocation".into()))?;
             if object.sections.get(s.section).is_none_or(|t| s.value > t.size || t.flags & u64::from(elf::SHF_TLS) != 0)
@@ -387,7 +456,7 @@ pub fn check_with_binding<'a>(
         }
     }
     if tables.slots.iter().map(|s| usize::from(s.plt.is_some()) + usize::from(s.got.is_some())).sum::<usize>()
-        != library.preemptible.len()
+        != library.preemptible.len() + library.imports.len()
     {
         return Err("unexpected shared dispatch entry".into());
     }

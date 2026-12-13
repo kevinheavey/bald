@@ -6,7 +6,7 @@
 #![forbid(unsafe_code)]
 pub mod files;
 
-use bald_validate_invocation::{Invocation, capture_with, inventory_with};
+use bald_validate_invocation::{Invocation, inventory_with};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -59,7 +59,17 @@ struct Manifest {
     output_sha256: String,
 }
 
+/// These two settings are used only by the LLVM driver adapter. Ordinary
+/// compiler snapshots retain the existing COMPILER_ENV allowlist.
+pub const LLVM_ENV: &[&str] = &["BALD_LLVM_PLUGIN", "LD_LIBRARY_PATH"];
+
+/// Derive all input lookups and ordered auxiliary output paths from the
+/// original arguments. The reader is the sole source of input bytes.
+pub type Discover =
+    fn(&Record, &[OsString], &mut dyn FnMut(&Path) -> io::Result<Vec<u8>>) -> io::Result<(Invocation, Vec<PathBuf>)>;
+
 pub struct Prepared {
+    sidecars: Vec<PathBuf>,
     manifest: Manifest,
     output: PathBuf,
 }
@@ -130,9 +140,34 @@ fn observe(path: &Path, files: &mut Vec<Observation>) -> io::Result<Vec<u8>> {
     hash.map(|_| data)
 }
 
+fn ordinary(
+    record: &Record,
+    argv: &[OsString],
+    read: &mut dyn FnMut(&Path) -> io::Result<Vec<u8>>,
+) -> io::Result<(Invocation, Vec<PathBuf>)> {
+    if record.environment.keys().any(|name| !COMPILER_ENV.contains(&name.as_str())) {
+        return Err(invalid("unexpected environment key in compiler record"));
+    }
+    let link = inventory_with(&record.cwd, argv, read).map_err(io::Error::other)?;
+    // An unexpanded script can introduce more files than we observed.
+    for input in &link.inputs {
+        if !input.bytes.starts_with(b"\x7fELF")
+            && !input.bytes.starts_with(b"!<arch>\n")
+            && !input.bytes.starts_with(b"!<thin>\n")
+        {
+            return Err(invalid(format!("unresolved input format: {}", input.path.display())));
+        }
+    }
+    Ok((link, Vec::new()))
+}
+
 impl Record {
     fn arguments(&self, driver: &Path) -> io::Result<Vec<OsString>> {
-        if self.environment.keys().any(|name| !COMPILER_ENV.contains(&name.as_str())) {
+        if self
+            .environment
+            .keys()
+            .any(|name| !COMPILER_ENV.contains(&name.as_str()) && !LLVM_ENV.contains(&name.as_str()))
+        {
             return Err(invalid("unexpected environment key in compiler record"));
         }
         if !driver.is_absolute() || !self.cwd.is_absolute() {
@@ -144,16 +179,21 @@ impl Record {
     /// The caller identifies the actual executable and its argv[0] spelling.
     /// Keep the working tree unchanged from this call through seal().
     pub fn prepare(self, driver: &Path) -> io::Result<Prepared> {
+        self.prepare_with(driver, ordinary)
+    }
+
+    /// As in prepare, using a driver-specific parser and auxiliary outputs.
+    pub fn prepare_with(self, driver: &Path, discover: Discover) -> io::Result<Prepared> {
         let argv = self.arguments(driver)?;
         let mut files = Vec::new();
-        let link = inventory_with(&self.cwd, &argv, |path| observe(path, &mut files)).map_err(io::Error::other)?;
-        // An unexpanded script can introduce more files than we observed.
-        for input in &link.inputs {
-            if !input.bytes.starts_with(b"\x7fELF")
-                && !input.bytes.starts_with(b"!<arch>\n")
-                && !input.bytes.starts_with(b"!<thin>\n")
+        let (link, sidecars) = discover(&self, &argv, &mut |path| observe(path, &mut files))?;
+        let mut unique = BTreeSet::new();
+        for path in &sidecars {
+            if path == &link.output
+                || !unique.insert(path)
+                || !path.symlink_metadata().is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
             {
-                return Err(invalid(format!("unresolved input format: {}", input.path.display())));
+                return Err(invalid(format!("expected a fresh auxiliary output: {}", path.display())));
             }
         }
         let manifest = Manifest {
@@ -165,17 +205,67 @@ impl Record {
             unchecked: link.unchecked,
             output_sha256: String::new(),
         };
-        Ok(Prepared { manifest, output: link.output })
+        Ok(Prepared { manifest, output: link.output, sidecars })
     }
+}
+
+// Only immutable snapshot blobs may share storage. Never link to the
+// application or an original build input. Compare against the live stream
+// once more after creating the link, including the final length.
+fn share(prior: &Path, dir: &Path, name: &str, source: &Path) -> io::Result<bool> {
+    let dest = dir.join(name);
+    match fs::hard_link(prior.join(name), &dest) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        result => result?,
+    }
+    if !dest.symlink_metadata()?.is_file() {
+        return Err(invalid("expected a regular shared blob"));
+    }
+    let mut existing = File::open(dest)?;
+    let mut check = Vec::new();
+    let actual = stream(source, |chunk| {
+        check.resize(chunk.len(), 0);
+        existing.read_exact(&mut check)?;
+        if chunk != check {
+            return Err(invalid("shared blob changed"));
+        }
+        Ok(())
+    })?;
+    if actual != name || existing.read(&mut [0])? != 0 {
+        return Err(invalid("wrong shared blob digest or length"));
+    }
+    Ok(true)
 }
 
 impl Prepared {
     /// Accept a successful result, rechecking every earlier absence as well
     /// as the bytes actually copied. Publish the manifest last in a new dir.
-    pub fn seal(mut self, dir: &Path) -> io::Result<String> {
+    pub fn seal(self, dir: &Path) -> io::Result<String> {
+        self.publish(dir, None)
+    }
+
+    /// As in seal, recheck every lookup. Reuse equal blobs by hard link
+    /// from a trusted immutable snapshot on the same filesystem.
+    pub fn seal_shared(self, dir: &Path, prior: &Path) -> io::Result<String> {
+        if !prior.join("manifest.json").is_file() {
+            return Err(invalid("missing prior snapshot"));
+        }
+        self.publish(dir, Some(prior))
+    }
+
+    fn publish(mut self, dir: &Path, prior: Option<&Path>) -> io::Result<String> {
         let manifest = &mut self.manifest;
         if driver_digest(&manifest.driver)? != manifest.driver_sha256 {
             return Err(invalid("linker changed during capture"));
+        }
+        // The adapter derives these paths again on replay. The bytes use
+        // the same content-addressed storage as all other observations.
+        for path in self.sidecars {
+            if !path.symlink_metadata()?.is_file() {
+                return Err(invalid("expected a regular auxiliary output"));
+            }
+            let sha256 = Some(stream(&path, |_| Ok(()))?);
+            manifest.files.push(Observation { path, sha256 });
         }
         fs::create_dir(dir)?;
         let mut written = BTreeSet::new();
@@ -187,21 +277,41 @@ impl Prepared {
                 continue;
             };
             // Recheck duplicates too. Only the first copy needs storage.
-            let mut dest = written.insert(expected).then(|| File::create_new(dir.join(expected))).transpose()?;
+            let first = written.insert(expected);
+            if first
+                && let Some(base) = prior
+                && share(base, dir, expected, &row.path)?
+            {
+                continue;
+            }
+            let mut dest = first.then(|| File::create_new(dir.join(expected))).transpose()?;
             let actual = stream(&row.path, |data| dest.as_mut().map_or(Ok(()), |f| f.write_all(data)))?;
             if &actual != expected {
                 return Err(invalid(format!("input changed: {}", row.path.display())));
             }
         }
-        // The output's digest is unknown until its last byte has been copied.
-        let pending = dir.join("output.tmp");
-        let mut output = File::create_new(&pending)?;
-        manifest.output_sha256 = stream(&self.output, |data| output.write_all(data))?;
-        drop(output);
-        if written.contains(&manifest.output_sha256) {
-            fs::remove_file(pending)?;
+        if let Some(base) = prior {
+            // Derive the key before storing a potentially large output.
+            // A no-op needs no extra image even during publication.
+            let expected = stream(&self.output, |_| Ok(()))?;
+            if !written.contains(&expected) && !share(base, dir, &expected, &self.output)? {
+                let mut dest = File::create_new(dir.join(&expected))?;
+                if stream(&self.output, |data| dest.write_all(data))? != expected {
+                    return Err(invalid("output changed during capture"));
+                }
+            }
+            manifest.output_sha256 = expected;
         } else {
-            fs::rename(pending, dir.join(&manifest.output_sha256))?;
+            // Ordinary captures copy and hash the output in one pass.
+            let pending = dir.join("output.tmp");
+            let mut output = File::create_new(&pending)?;
+            manifest.output_sha256 = stream(&self.output, |data| output.write_all(data))?;
+            drop(output);
+            if written.contains(&manifest.output_sha256) {
+                fs::remove_file(pending)?;
+            } else {
+                fs::rename(pending, dir.join(&manifest.output_sha256))?;
+            }
         }
         let bytes = serde_json::to_vec_pretty(manifest)?;
         File::create_new(dir.join("manifest.json"))?.write_all(&bytes)?;
@@ -239,6 +349,12 @@ fn blob(dir: &Path, hash: &str) -> io::Result<Vec<u8>> {
 /// keys only. Consume observations in order to distinguish missing evidence
 /// from an observed absence, and to detect added or skipped lookups.
 pub fn replay(dir: &Path, expected: &str) -> io::Result<Replay> {
+    replay_with(dir, expected, ordinary).map(|(saved, _)| saved)
+}
+
+/// Recompute the file list and auxiliary output paths from the pinned
+/// arguments. Never open the paths recorded in the original environment.
+pub fn replay_with(dir: &Path, expected: &str, discover: Discover) -> io::Result<(Replay, Vec<Vec<u8>>)> {
     let bytes = verified_file(&dir.join("manifest.json"), expected)?;
     let manifest: Manifest = serde_json::from_slice(&bytes)?;
     if manifest.version != VERSION || !hash_name(&manifest.driver_sha256) {
@@ -246,7 +362,7 @@ pub fn replay(dir: &Path, expected: &str) -> io::Result<Replay> {
     }
     let argv = manifest.record.arguments(&manifest.driver)?;
     let mut files = manifest.files.into_iter();
-    let read = |path: &Path| {
+    let mut read = |path: &Path| {
         let row = files
             .next()
             .filter(|row| row.path.as_os_str() == path.as_os_str())
@@ -256,19 +372,18 @@ pub fn replay(dir: &Path, expected: &str) -> io::Result<Replay> {
             None => Err(io::ErrorKind::NotFound.into()),
         }
     };
-    let invocation = if manifest.unchecked.is_empty() {
-        capture_with(&manifest.record.cwd, &argv, read)
-    } else {
-        inventory_with(&manifest.record.cwd, &argv, read)
-    }
-    .map_err(io::Error::other)?;
+    let (invocation, sidecars) = discover(&manifest.record, &argv, &mut read)?;
+    let outputs = sidecars.iter().map(|p| read(p)).collect::<io::Result<Vec<_>>>()?;
     if files.next().is_some() || invocation.unchecked != manifest.unchecked {
         return Err(invalid("unexpected file observations or different output options"));
     }
-    Ok(Replay {
-        invocation,
-        environment: manifest.record.environment,
-        driver_sha256: manifest.driver_sha256,
-        image: blob(dir, &manifest.output_sha256)?,
-    })
+    Ok((
+        Replay {
+            invocation,
+            environment: manifest.record.environment,
+            driver_sha256: manifest.driver_sha256,
+            image: blob(dir, &manifest.output_sha256)?,
+        },
+        outputs,
+    ))
 }

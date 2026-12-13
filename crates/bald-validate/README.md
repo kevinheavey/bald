@@ -188,18 +188,36 @@ different inputs would produce the same bytes and addresses.
 
 ## Merged read-only data
 
-The checker accepts a string pool after ordinary `.rodata`. Input strings
-use one-byte characters and one common alignment. Check NUL terminators,
-duplicates, unambiguous aligned suffixes, interior offsets and each
-reference. An address into a different valid string is a contradiction.
-Local labels and section offsets have different addend rules. Executable
-PC-relative references to a pooled section symbol are unsupported because
-the instruction bias is ambiguous.
+After ordinary `.rodata`, the checker accounts for every string,
+fixed-width constant and alignment gap. The inventory includes all
+live input copies, even if several share one output address. It checks
+one- and four-byte string terminators and constants of 2, 4, 8, 16 or
+32 bytes, including packed constants. The separate `rodata.cst32`
+section has its own extent and alignment checks.
 
-The tail can also hold naturally aligned constants of several widths.
-Check disjoint ownership and the unique site of each distinct constant.
-Accept empty strings only if their placement is unambiguous. Report the
-original input bytes including duplicates, even when they share storage.
+For byte strings with a common alignment, an omitted string may use one
+unambiguous aligned suffix. Mixed pools require whole, disjoint values.
+The checker matches exact bytes and alignment before reading dependent
+fields. A byte that can belong to only one value forces its location.
+Copies at different alignments must have distinct alignment requirements.
+Within an ordered run, independently placed neighbours can distinguish
+otherwise identical spellings and zero values from padding. A named zero
+object may also propose a slot if its bytes, alignment and neighbours
+agree. Unresolved ambiguities are unsupported.
+
+Section-symbol addends select an input position before merging. Label
+addends apply after placement. For a RIP-relative MOV using a section
+symbol, both the addend and the position after the four-byte PC bias
+must select the same atom. Separate checks cover the trailing selector
+in SHUFPD and row-relative offsets in LLVM switch tables.
+
+The [pool proofs](../bald-validate-pool/src/lib.rs) cover two predicates.
+For 64-bit offsets and power-of-two alignments, candidate subtraction
+agrees with signed 128-bit arithmetic. Given candidates sorted by start
+and the two greatest prior ends, one sweep step identifies each uniquely
+covered byte until the next start. Kani rejected separate changes to use
+wrapping subtraction and to drop a longer range's tail after a nested
+range. Whole-pool placement is tested separately.
 
 ## PIE without imports
 
@@ -283,7 +301,7 @@ BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/debug/bald-elf" \
 ```
 
 The [dynamic generator replay](../bald-test-support-fuzz/examples/fuzz-incremental-dynamic/validation.rs)
-checks twenty-one saved prefixes with GCC and Clang. It uses the original
+checks twenty-two saved prefixes with GCC and Clang. It uses the original
 compiler options and link commands. The generated DSO is a trusted input
 whose lookup tables are checked. Its unconditional dependency must remain
 present before the program imports its first symbol. Verify each cached
@@ -294,12 +312,14 @@ All other previous images in the saved prefixes must fail. The replay
 covers import addition and removal, data via the
 GOT, function calls via the PLT, ordinary byte changes and packed C
 function-pointer tables. Independently corrupt an encoded loader site
-and the pointer stored at the site. Four prefixes also edit the
+and the pointer stored at the site. Five prefixes also edit the
 executable’s own TLS module, including a zero-filled variable becoming
 initialized and GD pairs becoming local-exec sequences. Check the
-template, thread offsets, and any unused resolver declaration. These
-checks only cover contiguous TLS layouts. An overlapping reserved
-section and TLS template fail the independent ELF file extent check.
+template, thread offsets, and any unused resolver declaration. A moved
+template may occupy the tail of an otherwise empty, RELRO-protected
+GOT reserve. Require a verified prior image and compare all other bytes
+of that load, including the retired initializer. Overlapping file ranges
+and unprotected templates are rejected.
 
 ```sh
 BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/debug/bald-elf" \
@@ -421,6 +441,7 @@ body. Without the required evidence the checker declines the link.
 ```sh
 cargo test --locked -p 'bald-validate*'
 python3 scripts/kani.py bald-validate-got
+python3 scripts/kani.py bald-validate-pool
 python3 scripts/kani.py bald-validate-bindings
 python3 scripts/kani.py bald-validate-pie
 python3 scripts/kani.py bald-validate-dispatch bald-validate-provider bald-validate-client

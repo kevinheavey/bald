@@ -72,6 +72,9 @@ pub struct GccPlugin {
 pub struct Invocation {
     /// Requires native objects throughout, including unused archive members.
     pub gcc_plugin: Option<GccPlugin>,
+    /// A plugin has already supplied the checked backend object stream.
+    /// Reject further claimable objects, even in unselected archive members.
+    pub require_native: bool,
     pub cwd: PathBuf,
     /// Includes the spelling of argv[0], even when the driver was a symlink.
     pub argv: Vec<OsString>,
@@ -129,6 +132,19 @@ impl Invocation {
             && !self.uses_dsos()
     }
 
+    /// Compiler-driven PIEs with packed text and reserved loader tables.
+    pub fn incremental_client(&self) -> bool {
+        self.incremental
+            && !self.no_incremental
+            && self.driver == Driver::Gnu
+            && self.eh_frame_hdr
+            && self.pie
+            && !self.shared
+            && !self.stripped
+            && self.interpreter.is_some()
+            && self.uses_dsos()
+    }
+
     pub fn uses_dsos(&self) -> bool {
         self.inputs.iter().any(|file| file.bytes.starts_with(b"\x7fELF") && file.bytes.get(16..18) == Some(&[3, 0]))
     }
@@ -141,7 +157,7 @@ impl Invocation {
     /// stripped debug sections. Keep exact spellings in old captures.
     pub fn checkable_options(&self) -> bool {
         self.unchecked.is_empty()
-            || self.no_incremental
+            || (self.no_incremental || self.incremental_client())
                 && !self.shared
                 && (!self.pie || self.interpreter.is_some() && self.uses_dsos())
                 && self.unchecked.iter().all(|flag| {
@@ -223,6 +239,7 @@ pub fn inventory_with(
     let (inputs, scripts) = script::discover(cwd, driver, &directories, &mut flags, &mut files)?;
     Ok(Invocation {
         gcc_plugin,
+        require_native: false,
         cwd: cwd.into(),
         argv: argv.into(),
         driver,
@@ -298,7 +315,7 @@ fn archive_arguments(cmd: &Invocation) -> (bald_validate_archive::Mode, Vec<bald
         .iter()
         .map(|arg| Argument {
             bytes: &arg.bytes,
-            native_only: cmd.gcc_plugin.is_some(),
+            native_only: cmd.require_native || cmd.gcc_plugin.is_some(),
             thin: &arg.thin,
             group: arg.group,
             whole_archive: arg.state.whole_archive,

@@ -16,8 +16,9 @@ import subprocess
 import tarfile
 import tempfile
 
+from elf_facts import Elf
 from script_support import load_script, save_json, sha256_file
-from static_elf_verification import require
+from static_elf_verification import require, section
 
 survey = load_script("validator-corpus.py")
 ROOT = Path(__file__).resolve().parents[1]
@@ -69,6 +70,53 @@ def check_search(app):
                                 input="alpha\nβeta\n", timeout=30)
         require(result.returncode == (0 if expected else 1) and result.stdout == expected,
                 f"unexpected ripgrep result {result}")
+
+
+def ripgrep_controls(args, pin):
+    # Keep the executable, compiler arguments and build ID intact. Pair
+    # them with a stale object in a separately pinned copy of the bundle.
+    original = args.destination
+    require(sha256_file(original / "manifest.json") == pin, "capture changed before controls")
+    manifest = json.loads((original / "manifest.json").read_bytes())
+    for row in manifest["files"]:
+        if not row["sha256"] or not row["path"].endswith(".rcgu.o"):
+            continue
+        data = (original / row["sha256"]).read_bytes()
+        elf = Elf(data)
+        symbols = elf.symbols(section(elf, ".symtab"))
+        main = [s for s in symbols if s["name"] == "main" and s["type"] == 2 and s["shndx"]]
+        if main:
+            entry, = main
+            break
+    else:
+        raise ValueError("missing rustc main wrapper")
+    # Locate the PC32 field passing the Rust entry point into the runtime.
+    text = elf.sections[entry["shndx"]]
+    start = entry["value"]
+    targets = [table["offset"] + index * 24 + 16
+               for table in elf.sections if table["type"] == 4 and table["info"] == entry["shndx"]
+               for index, (at, kind, sym, addend) in enumerate(elf.relocations(table))
+               if start <= at < start + entry["size"] and kind == 2 and addend == -4 and symbols[sym]["type"] == 2]
+    field, = targets
+    checks = []
+    with tempfile.TemporaryDirectory(dir=original.parent) as temp:
+        damaged = Path(temp)
+        for blob in original.iterdir():
+            if blob.name != "manifest.json":
+                os.link(blob, damaged / blob.name)
+        for label, offset, reason in [("entry opcode", text["offset"] + start, "unrelocated byte"),
+                                      ("entry pointer", field, "expected target")]:
+            altered = bytearray(data)
+            altered[offset] ^= 1
+            row["sha256"] = hashlib.sha256(altered).hexdigest()
+            with (damaged / row["sha256"]).open("xb") as f:
+                f.write(altered)
+            path = damaged / "manifest.json"
+            path.write_text(json.dumps(manifest))
+            result = survey.replay(label, damaged, sha256_file(path), args)
+            require(result["status"] == "contradiction" and reason in result["diagnostic"], str(result))
+            checks.append(label)
+    return checks
 
 
 def compare(work, driver, app):
@@ -184,6 +232,8 @@ def main():
     pin, evidence = capture(args)
     print("sealed", args.package, pin, flush=True)
     row = survey.replay(args.package, args.destination, pin, args)
+    if args.package == "ripgrep" and row["status"] == "verified":
+        row["controls"] = ripgrep_controls(args, pin)
     require(digest == sha256_file(args.validator), "validator changed during measurement")
     row.update(validator_sha256=digest, final_link_only=True, **evidence)
     save_json(args.json, row)

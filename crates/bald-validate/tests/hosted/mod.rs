@@ -22,6 +22,17 @@ pub fn link_with_input(
 ) -> Replay {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
+    let saved = capture(dir, cc, driver, source, extra);
+    let stdin = dir.join("stdin");
+    fs::write(&stdin, input).unwrap();
+    let result = Command::new(dir.join("app")).stdin(fs::File::open(stdin).unwrap()).output().unwrap();
+    assert!(result.status.success());
+    assert_eq!(result.stdout, expected);
+
+    saved
+}
+
+pub fn capture(dir: &std::path::Path, cc: impl AsRef<OsStr>, driver: &str, source: &str, extra: &[&str]) -> Replay {
     let linker = format!("ld.{driver}");
     let tool = dir.join(&linker);
     symlink(fs::canonicalize(env::var_os("BALD_INTERNAL_TEST_GC_LINKER").unwrap()).unwrap(), &tool).unwrap();
@@ -32,6 +43,7 @@ pub fn link_with_input(
     fs::write(&ld, "#!/bin/sh\nexec \"$SNAPSHOT\" run frozen \"$DRIVER\" \"$@\" >pin\n").unwrap();
     fs::set_permissions(&ld, fs::Permissions::from_mode(0o755)).unwrap();
     fs::write(dir.join("main.c"), source).unwrap();
+    let flags = if extra.contains(&"-Wl,--incremental") { "-Wl,--no-fork" } else { "-Wl,--no-incremental,--no-fork" };
     let status = Command::new(cc)
         .current_dir(dir)
         .env("SNAPSHOT", snapshot)
@@ -39,17 +51,11 @@ pub fn link_with_input(
         .arg("-B")
         .arg(&shim)
         .arg(format!("-fuse-ld={driver}"))
-        .args(["-O2", "-Wl,--no-incremental,--no-fork", "main.c", "-o", "app"])
+        .args(["-O2", flags, "main.c", "-o", "app"])
         .args(extra)
         .status()
         .unwrap();
     assert!(status.success());
-    let stdin = dir.join("stdin");
-    fs::write(&stdin, input).unwrap();
-    let result = Command::new(dir.join("app")).stdin(fs::File::open(stdin).unwrap()).output().unwrap();
-    assert!(result.status.success());
-    assert_eq!(result.stdout, expected);
-
     let pin = fs::read_to_string(dir.join("pin")).unwrap();
     let saved = replay(&dir.join("frozen"), pin.trim()).unwrap();
 

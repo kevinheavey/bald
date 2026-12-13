@@ -229,6 +229,7 @@ fn offer<'a>(
 
 pub(super) struct Scope<'a> {
     pub needed: Vec<usize>,
+    pub loaded: Vec<usize>,
     pub expected: Imports<'a>,
     pub resolver: Option<u32>,
 }
@@ -265,10 +266,7 @@ pub(super) fn resolve<'a>(
         }
     }
     let mut expected = BTreeMap::new();
-    let scope = bald_validate_provider::lookup::Scope {
-        providers: libraries.iter().map(|d| d.library).collect(),
-        needed: &needed,
-    };
+    let scope = bald_validate_provider::lookup::Scope::new(libraries.iter().map(|d| d.library).collect(), &needed)?;
     for mut d in unresolved {
         if lld
             && d.weak
@@ -320,7 +318,7 @@ pub(super) fn resolve<'a>(
         }
         symbol.references.extend(d.references);
     }
-    Ok(Scope { needed, expected, resolver })
+    Ok(Scope { loaded: scope.loaded, needed, expected, resolver })
 }
 
 #[cfg(kani)]

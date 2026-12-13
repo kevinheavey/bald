@@ -295,3 +295,19 @@ fn collected_client_bss_uses_one_consistent_alignment_policy() {
         assert!(matches!(check(extent), Err(Error::Contradiction(_))));
     }
 }
+
+#[test]
+fn retained_rodata_flag_requires_a_live_contributor_in_that_output() {
+    let source = section(b".rodata", 0, &[5]);
+    let retained = Section { flags: 0x20_0002, ..source };
+    let run = |first: Section<'_>, output: Section<'_>| {
+        let objects = [elf(1, &[first, retained], &[local(b"a", 1, 0), local(b"b", 2, 0)])];
+        let spare = section(b".bald.rodata", 0x1000, &[5]);
+        let out = elf(2, &[output, spare], &[local(b"a", 1, 0), local(b"b", 2, 0x1000)]);
+        locate(&objects, &out, [((0, 1), b".rodata".as_slice()), ((0, 2), b".rodata")], &[])
+    };
+    assert!(run(retained, retained).is_ok());
+    assert!(run(retained, source).is_ok());
+    assert!(matches!(run(source, retained), Err(Error::Contradiction(_))));
+    assert!(matches!(run(retained, Section { flags: 0x20_0003, ..source }), Err(Error::Contradiction(_))));
+}

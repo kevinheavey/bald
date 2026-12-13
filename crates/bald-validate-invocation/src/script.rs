@@ -81,7 +81,7 @@ fn lists(text: &str) -> Result<Vec<List<'_>>, Error> {
 }
 
 fn is_script(bytes: &[u8]) -> bool {
-    if bytes.starts_with(b"\x7fELF") || bytes.starts_with(b"!<arch>\n") || bytes.starts_with(b"!<thin>\n") {
+    if bytes.starts_with(b"BC\xc0\xde") || bytes.starts_with(b"\x7fELF") || bytes.starts_with(b"!<arch>\n") || bytes.starts_with(b"!<thin>\n") {
         return false;
     }
     let text = bytes.trim_ascii_start();

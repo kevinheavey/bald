@@ -41,7 +41,7 @@ pub struct Scope {
 /// The executable's verified symbol rows and hash coverage come first.
 /// An undefined symbol with a canonical PLT value remains an import.
 pub fn check<'a>(
-    needed: &[usize],
+    loaded: &[usize],
     provider: impl Fn(usize) -> &'a Library<'a>,
     view: &Tables<'_>,
     rows: &[(&[u8], bool)],
@@ -56,12 +56,12 @@ pub fn check<'a>(
             return Err(Unsupported("ambiguous executable definition".into()));
         }
     }
-    for &source in needed {
+    for &source in loaded {
         let own = provider(source);
         if own.tls().calls_helper() {
             // Merely setting PT_INTERP does not make the loader a
             // searchable provider for this unversioned DSO import.
-            let (index, helper) = needed
+            let (index, helper) = loaded
                 .iter()
                 .find_map(|&index| provider(index).lookup(b"__tls_get_addr", None).map(|h| (index, h)))
                 .ok_or("no provider for __tls_get_addr")?;
@@ -70,19 +70,19 @@ pub fn check<'a>(
                 || helper.version != Some(b"GLIBC_2.3")
                 || helper.symbol.kind != elf::STT_FUNC
             {
-                return Err(Unsupported("expected glibc's TLS helper in the direct scope".into()));
+                return Err(Unsupported("expected glibc's TLS helper in the loaded scope".into()));
             }
             scope.calls.push(Binding { reference: (source, 1), definition: (index, helper.row) });
         }
         let tls = own.exports().iter().copied().filter(|e| own.tls().preemptible().contains(&e.row));
-        for export in own.preemptible().chain(tls) {
-            let name = export.symbol.name;
-            let reference = (source, export.row);
-            let kind = export.symbol.kind;
+        let definitions = own.preemptible().chain(tls).map(|e| (e.row, e.symbol.name, e.symbol.kind, e.symbol.size));
+        let imports = own.imports().iter().map(|i| (i.row, i.name, i.kind, i.size));
+        'reference: for (row, name, kind, size) in definitions.chain(imports) {
+            let reference = (source, row);
             if let Some(&(row, s)) = executable.get(name) {
                 if kind != s[4] & 15
                     || kind == elf::STT_TLS
-                    || kind == elf::STT_OBJECT && s[16..] != export.symbol.size.to_le_bytes()
+                    || kind == elf::STT_OBJECT && s[16..] != size.to_le_bytes()
                     || view.section(b".gnu.version").is_some_and(|v| v.data.get(row * 2..row * 2 + 2) != Some(&[1, 0]))
                 {
                     return Err(Unsupported("incompatible or versioned executable interposition".into()));
@@ -90,15 +90,13 @@ pub fn check<'a>(
                 scope.overrides.push(Override { reference, executable_row: row });
                 continue;
             }
-            for &index in needed {
+            for &index in loaded {
                 let library = provider(index);
                 if library.exports().iter().any(|e| e.symbol.name == name && e.version.is_some()) {
                     return Err(Unsupported("versioned interposition within a provider".into()));
                 }
                 if let Some(definition) = library.lookup(name, None) {
-                    if definition.symbol.kind != kind
-                        || kind == elf::STT_OBJECT && definition.symbol.size != export.symbol.size
-                    {
+                    if definition.symbol.kind != kind || kind == elf::STT_OBJECT && definition.symbol.size != size {
                         return Err(Unsupported("incompatible interposition".into()));
                     }
                     let offset = definition.symbol.value;
@@ -108,9 +106,10 @@ pub fn check<'a>(
                         elf::STT_OBJECT => scope.data.push(Binding { reference, definition }),
                         _ => scope.calls.push(Binding { reference, definition }),
                     }
-                    break;
+                    continue 'reference;
                 }
             }
+            return Err("unresolved import in loaded library".into());
         }
     }
     Ok(scope)

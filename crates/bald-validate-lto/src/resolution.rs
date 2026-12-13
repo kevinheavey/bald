@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Owner {
     Native,
+    Dynamic,
     Ir(usize, Binding),
 }
 
@@ -18,24 +19,33 @@ pub(super) struct Scope<'a> {
 }
 
 impl<'a> Scope<'a> {
-    pub fn new(entry: &'a [u8], modules: &[Module<'a>]) -> Result<Self, Error> {
-        let obj = parse(entry).map_err(|e| Unsupported(e.to_string()))?;
+    pub fn new(native: &[&'a [u8]], modules: &[Module<'a>], hosted: bool) -> Result<Self, Error> {
+        let names =
+            modules.iter().flat_map(|m| m.symbols.iter().map(|(name, _)| name.as_bytes())).collect::<BTreeSet<_>>();
         let mut roots = BTreeSet::new();
         let mut owners = BTreeMap::new();
         let mut start = false;
-        for s in obj.symbols.iter().filter(|s| s.bind != 0) {
-            let name = std::str::from_utf8(s.name).map_err(|_| Unsupported("native symbol name".into()))?;
-            if obj.kind != 1 || s.bind != 1 || s.vis != 0 || !matches!(s.kind, 0 | 2) || name.is_empty() {
-                return Err(Unsupported("expected native entry with strong functions only".into()));
-            }
-            if s.section == 0 {
-                roots.insert(name);
-            } else if obj.sections.get(s.section).is_none_or(|sec| sec.flags & 6 != 6) {
-                return Err(Unsupported("expected executable native definition".into()));
-            } else if name == "_start" {
-                start = true;
-            } else if s.kind != 2 || owners.insert(name, Owner::Native).is_some() {
-                return Err(Unsupported(format!("unsupported native definition {name}")));
+        for bytes in native {
+            let obj = parse(bytes).map_err(|e| Unsupported(e.to_string()))?;
+            for s in obj.symbols.iter().filter(|s| s.bind != 0) {
+                // Hosted CRT definitions unrelated to any IR name are checked
+                // by the native validator. They cannot affect plugin decisions.
+                if hosted && s.name != b"_start" && !names.contains(s.name) {
+                    continue;
+                }
+                let name = std::str::from_utf8(s.name).map_err(|_| Unsupported("native symbol name".into()))?;
+                if obj.kind != 1 || s.bind != 1 || s.vis != 0 || !matches!(s.kind, 0 | 2) || name.is_empty() {
+                    return Err(Unsupported("expected native entry with strong functions only".into()));
+                }
+                if s.section == 0 {
+                    roots.insert(name);
+                } else if obj.sections.get(s.section).is_none_or(|sec| sec.flags & 6 != 6) {
+                    return Err(Unsupported("expected executable native definition".into()));
+                } else if name == "_start" {
+                    start = true;
+                } else if s.kind != 2 || owners.insert(name, Owner::Native).is_some() {
+                    return Err(Unsupported(format!("unsupported native definition {name}")));
+                }
             }
         }
         if !start || roots.is_empty() {
@@ -62,11 +72,19 @@ impl<'a> Scope<'a> {
                 }
             }
         }
+        if hosted {
+            for &(name, _) in modules.iter().flat_map(|m| &m.symbols) {
+                owners.entry(name).or_insert(Owner::Dynamic);
+            }
+            if roots.iter().any(|name| !matches!(owners.get(name), Some(Owner::Ir(..)))) {
+                return Err(Unsupported("mixed native and dynamic IR reference".into()));
+            }
+        }
         Ok(Self { roots, owners })
     }
 
     pub fn prevailing(&self) -> usize {
-        self.owners.values().filter(|owner| **owner != Owner::Native).count()
+        self.owners.values().filter(|owner| matches!(owner, Owner::Ir(..))).count()
     }
 
     // p: prevailing, l: final in this linkage unit, x: externally visible.
@@ -75,6 +93,9 @@ impl<'a> Scope<'a> {
     // clears l on rows encountered after publishing the prevailing IR row.
     fn flags(&self, producer: Producer, module: usize, name: &str) -> Result<String, Error> {
         let owner = self.owners.get(name).ok_or_else(|| Unsupported(format!("external IR reference {name}")))?;
+        if *owner == Owner::Dynamic {
+            return Ok(String::new());
+        }
         let prevailing = matches!(owner,Owner::Ir(i, _) if *i == module);
         let mut flags = String::new();
         if prevailing {
@@ -140,7 +161,7 @@ impl<'a> Scope<'a> {
                         count += 1;
                         true
                     }
-                    (Binding::Undefined, Some(Owner::Native)) => true,
+                    (Binding::Undefined, Some(Owner::Native | Owner::Dynamic)) => true,
                     (Binding::Undefined, Some(Owner::Ir(owner, _))) => i != *owner,
                     (Binding::Strong | Binding::Weak, Some(Owner::Ir(owner, expected))) => {
                         i == *owner && binding == *expected && binding == *prior
@@ -165,22 +186,37 @@ impl<'a> Scope<'a> {
 
     pub fn generated(&self, mode: Mode, modules: &[Module<'_>], objects: &[&[u8]]) -> Result<(), Error> {
         let mut definitions = BTreeSet::new();
+        let mut external = self
+            .owners
+            .iter()
+            .filter_map(|(&name, &owner)| (owner == Owner::Dynamic).then_some(name))
+            .collect::<BTreeSet<_>>();
         for (i, bytes) in objects.iter().enumerate() {
             let object = parse(bytes).map_err(|e| Unsupported(format!("generated object {i}: {e}")))?;
             if object.kind != 1 {
                 return Err(Unsupported("expected native compiler object".into()));
             }
-            for s in object.symbols.iter().filter(|s| s.bind != 0) {
+            for (row, s) in object.symbols.iter().enumerate().filter(|(_, s)| s.bind != 0) {
                 let name = std::str::from_utf8(s.name).map_err(|_| Unsupported("generated symbol name".into()))?;
                 let owner = self.owners.get(name).ok_or_else(|| Unsupported(format!("new generated symbol {name}")))?;
                 if s.section == 0 {
                     if (s.bind, s.vis, s.size, s.value) != (1, 0, 0, 0) || !matches!(s.kind, 0 | 2) {
                         return Err(Contradiction(format!("wrong native reference to {name}")));
                     }
+                    // Without GC or archive extraction, this requires a real
+                    // dynamic import. Provider and slot checks follow below.
+                    if *owner == Owner::Dynamic
+                        && object
+                            .relas
+                            .iter()
+                            .any(|r| r.symbol == row && r.kind == 4 && object.sections[r.section].flags & 6 == 6)
+                    {
+                        external.remove(name);
+                    }
                     continue;
                 }
                 let selected = match *owner {
-                    Owner::Native => false,
+                    Owner::Native | Owner::Dynamic => false,
                     Owner::Ir(index, binding) => {
                         (mode == Mode::Full || i == index) && s.bind == if binding == Binding::Weak { 2 } else { 1 }
                     }
@@ -204,6 +240,9 @@ impl<'a> Scope<'a> {
                     return Err(Contradiction(format!("wrong native definition source in module {i}")));
                 }
             }
+        }
+        if let Some(name) = external.first() {
+            return Err(Unsupported(format!("no generated external call for {name}")));
         }
         if let Some(name) = self.roots.difference(&definitions).next() {
             return Err(Contradiction(format!("missing externally visible {name}")));

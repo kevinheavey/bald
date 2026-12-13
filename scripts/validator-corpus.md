@@ -174,7 +174,12 @@ Use the published `ripgrep-14.1.1.crate` archive and the locked Linux
 dependencies from crates.io. The script checks the archive against the
 [benchmark checksum](prepare-linux-cross.py) before extraction. It
 keeps ripgrep's Cargo profiles, debug settings and default features,
-and checks a Unicode match and a no-match exit in each binary.
+and checks a Unicode match and a no-match exit in each binary. After a
+verified replay, it tests two separately pinned changes to the object
+defining `main`. One changes an instruction byte. The other changes the
+PC-relative addend for the Rust entry point. The original executable
+and build ID stay intact. Both stale input pairs must contradict the
+corresponding code or relocation check.
 
 With an empty Cargo cache, prepare the dependencies once in a scratch
 directory. The capture itself runs offline.
@@ -197,3 +202,29 @@ python3 scripts/capture-validator-cargo.py --package ripgrep --ripgrep-crate "$c
     --linker "$ld" --snapshot "$snapshot" --validator "$validator" --runs 0 \
     --destination "$work/release" --json "$work/release.json"
 ```
+
+## Check removal of a live weak alias
+
+```sh
+python3 scripts/verify-validator-archive-alias.py --linker "$ld" --validator "$validator"
+```
+
+This companion to [the static GC cycle](verify-static-gc-cycle.py) exercises
+`ordered_archive(live_loser=True)` with both GNU and LLD drivers. An edit
+pulls in `weak.a` by calling `weak`, then jumps to `pick`. The strong alias
+wins even while both bodies are live. The next edit removes both references.
+The unchanged `_start` still calls `strong` directly.
+
+In the original case, `entry.o` has no emitted local symbol. The reachability
+record uses a shared unknown-owner sentinel, so the incremental planner
+cannot use that owner to prove that `_start` keeps `strong` alive. A separate
+check detects the surviving use and forces a full link. The companion
+requires this specific guarded fallback. The original cycle retains its
+stricter replacement assertion, which still fails on this case.
+
+The second history adds only `.file "entry.s"` to identify the entry
+object. Both edits then require replacement. The companion compares each
+image to a fresh BFD link, executes both and checks the published ELF with
+the Rust validator using saved inputs and preceding images. A jump to the
+losing definition must fail. After replacement, changing the retired archive
+marker byte in `.bald.rodata` must also fail.

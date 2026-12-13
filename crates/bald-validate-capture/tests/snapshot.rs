@@ -31,6 +31,10 @@ fn fixture(dir: &Path) -> Record {
     ] {
         fs::write(dir.join(name), data).unwrap();
     }
+    record_for(dir)
+}
+
+fn record_for(dir: &Path) -> Record {
     // Same shape as scripts/capture-linker-invocation.py, excluding argv[0].
     serde_json::from_value(json!({
         "argv": ["-static", "--no-incremental", "@outer"],
@@ -216,4 +220,61 @@ fn an_archive_magic_prefix_alone_cannot_shorten_a_response_file() {
     let saved = replay(&dir, &pin).unwrap();
     assert_eq!(saved.invocation.responses[0].1.as_ref(), text.as_bytes());
     assert_eq!(saved.invocation.output, root.join("app"));
+}
+
+#[test]
+fn shared_snapshots_reuse_only_immutable_blobs_and_remain_independently_replayable() {
+    use std::os::unix::fs::MetadataExt;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let driver = root.join("ld.bfd");
+    let first = root.join("first");
+    let same = root.join("same");
+    let next = root.join("next");
+    let pin = fixture(root).prepare(&driver).unwrap().seal(&first).unwrap();
+    assert_eq!(record_for(root).prepare(&driver).unwrap().seal_shared(&same, &first).unwrap(), pin);
+    let ino = |path| fs::metadata(path).unwrap().ino();
+    for file in ["entry.o", "app"] {
+        let path = root.join(file);
+        let digest = hash(&fs::read(&path).unwrap());
+        assert_eq!(ino(first.join(&digest)), ino(same.join(&digest)));
+        assert_ne!(ino(first.join(digest)), ino(path));
+    }
+    fs::write(root.join("app"), b"new output").unwrap();
+    let changed = record_for(root).prepare(&driver).unwrap().seal_shared(&next, &same).unwrap();
+    assert_ne!(pin, changed);
+    fs::remove_dir_all(&first).unwrap();
+    assert_eq!(replay(&same, &pin).unwrap().image, b"image");
+    fs::remove_dir_all(&same).unwrap();
+    assert_eq!(replay(&next, &changed).unwrap().image, b"new output");
+}
+
+#[test]
+fn sharing_rechecks_inputs_and_rejects_bad_blobs_before_publication() {
+    for case in 0..7 {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let driver = root.join("ld.bfd");
+        let prior = root.join("prior");
+        let next = root.join("next");
+        let record = fixture(root);
+        let source = root.join("entry.o");
+        let blob = prior.join(hash(&fs::read(&source).unwrap()));
+        record_for(root).prepare(&driver).unwrap().seal(&prior).unwrap();
+        let stage = record.prepare(&driver).unwrap();
+        match case {
+            0 => fs::write(&source, b"\x7fELFother").unwrap(),
+            1 => fs::write(&blob, b"\x7fELFother").unwrap(),
+            2 => fs::write(&blob, b"\x7fELFentr").unwrap(),
+            3 => fs::write(&blob, b"\x7fELFentryx").unwrap(),
+            4 => {
+                fs::remove_file(&blob).unwrap();
+                std::os::unix::fs::symlink(&source, &blob).unwrap();
+            }
+            5 => fs::write(prior.join(hash(b"image")), b"imagex").unwrap(),
+            _ => fs::remove_file(prior.join("manifest.json")).unwrap(),
+        }
+        assert!(stage.seal_shared(&next, &prior).is_err(), "{case}");
+        assert!(!next.join("manifest.json").exists(), "{case}");
+    }
 }
