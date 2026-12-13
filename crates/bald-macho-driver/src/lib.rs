@@ -202,7 +202,7 @@ fn link_inner(
                     .is_some_and(|rename| bald_macho_patch_proof::debug_map_names(output, &rename.renamed)) =>
             {
                 let files = Vec::new();
-                let changes = bald_fast_relink_plan::ForeignChanges::new(plan, files);
+                let changes = bald_fast_relink_plan::ForeignChanges::new(plan.into_update(), files);
                 ForeignVerdict::Changed(changes)
             }
             verdict => verdict,

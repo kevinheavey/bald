@@ -1,5 +1,5 @@
 use bald_args_elf::LinkArgs;
-use bald_fast_relink_plan::{CacheUpdatePlan, FastRelinkMiss, ForeignChanges, ForeignVerdict};
+use bald_fast_relink_plan::{FastRelinkMiss, ForeignChanges, ForeignVerdict, NullUpdatePlan};
 use bald_input_cache_state::{CacheCommit, CacheRead};
 use bald_input_fingerprint::probe_hash;
 use bald_relink_lazy_layout::shape::{Copy, build, static_image};
@@ -7,7 +7,7 @@ use std::ops::Range;
 use std::path::Path;
 
 pub enum Proved {
-    Null(CacheUpdatePlan),
+    Null(NullUpdatePlan),
     Patch(Box<Patch>),
 }
 pub struct Patch {

@@ -13,6 +13,7 @@ mod stat_sweep;
 use bald_fast_relink_plan::input::{FileCheck, InputManifest};
 use bald_fast_relink_plan::{
     CacheUpdatePlan, ChangedInput, FastPatchPlan, FastRelinkMiss, FastVerdict, ForeignChanges, ForeignVerdict,
+    NullUpdatePlan,
 };
 use bald_input_cache_format::Loaded;
 use bald_input_cache_io::is_loaded_output;
@@ -140,7 +141,7 @@ pub fn fast_relink_declining<'arg: 'r, 'link: 'r, 'r>(
             build_id: (loaded.bid_kind == 1)
                 .then_some(BuildIdDescriptor { output_offset: loaded.bid_off, len: loaded.bid_len }),
         },
-        cache: cache_plan,
+        cache: cache_plan.into_update(),
     })
 }
 
@@ -217,7 +218,7 @@ fn foreign_relink_within<'arg>(
     match prove(par, cache, current_direct_inputs, reads, None, &foreign_input) {
         Err(miss) => ForeignVerdict::Full(miss),
         Ok((cache, files)) if files.is_empty() => ForeignVerdict::Null(cache),
-        Ok((cache, files)) => ForeignVerdict::Changed(ForeignChanges::new(cache, files)),
+        Ok((cache, files)) => ForeignVerdict::Changed(ForeignChanges::new(cache.into_update(), files)),
     }
 }
 
@@ -232,6 +233,7 @@ pub fn foreign_relink_manifest(
     let loaded = cache.loaded().ok_or(FastRelinkMiss::CacheUnavailable)?;
     // Only the ELF re-placing patch proves a manifest of its own.
     prove_inputs(par, cache, loaded, manifest, replace_reads(cache), None, &foreign_input)
+        .map(|(plan, files)| (plan.into_update(), files))
 }
 
 /// The objects a re-placing patch lays out sooner than a full link writes
@@ -296,7 +298,7 @@ fn prove<'arg: 'r, 'link: 'r, 'r, P: Send>(
     reads: inspect::Reads,
     retry: Option<&mut Option<ReplaceRetry<'r>>>,
     build: &inspect::Build<'_, P>,
-) -> Result<(CacheUpdatePlan, Vec<P>), FastRelinkMiss> {
+) -> Result<(NullUpdatePlan, Vec<P>), FastRelinkMiss> {
     let Some(loaded) = cache.loaded() else {
         return Err(if cache.is_enabled() { FastRelinkMiss::CacheUnavailable } else { FastRelinkMiss::CacheDisabled });
     };
@@ -333,7 +335,7 @@ fn prove_inputs<'data: 'r, 'link: 'r, 'r, P: Send>(
     reads: inspect::Reads,
     retry: Option<&mut Option<ReplaceRetry<'r>>>,
     build: &inspect::Build<'_, P>,
-) -> Result<(CacheUpdatePlan, Vec<P>), FastRelinkMiss> {
+) -> Result<(NullUpdatePlan, Vec<P>), FastRelinkMiss> {
     let output = cache.output_path().ok_or(FastRelinkMiss::CacheDisabled)?;
     // A changed input of a link that ran LTO is never patched: a native edit
     // can change what the plugin kept, inlined or internalized.
@@ -398,13 +400,12 @@ fn prove_inputs<'data: 'r, 'link: 'r, 'r, P: Send>(
             return Err(miss);
         }
     };
-    let plan = CacheUpdatePlan {
-        code_root: None,
-        repairs: inspection.repairs,
-        rename: manifest.rename,
+    let plan = NullUpdatePlan::new(
+        inspection.repairs,
+        manifest.rename,
         output_restored,
-        warnings: manifest.warnings.iter().map(|&text| text.to_owned()).collect(),
-    };
+        manifest.warnings.iter().map(|&text| text.to_owned()).collect(),
+    );
     Ok((plan, inspection.patch_files))
 }
 

@@ -1,6 +1,6 @@
 //! A single changed input after a validated, unchanged-command sweep.
 use bald_fast_relink_plan::input::Candidate;
-use bald_fast_relink_plan::{CacheUpdatePlan, ForeignChanges, ForeignVerdict};
+use bald_fast_relink_plan::{ForeignChanges, ForeignVerdict, NullUpdatePlan};
 use bald_input_cache_format::Loaded;
 use bald_input_cache_state::CacheRead;
 
@@ -34,16 +34,16 @@ impl<'a> ReplaceRetry<'a> {
             match inspected {
                 Err(reason) => ForeignVerdict::Full(reason),
                 Ok(done) => {
-                    let plan = CacheUpdatePlan {
-                        repairs: done.repairs,
+                    let plan = NullUpdatePlan::new(
+                        done.repairs,
+                        None,
                         output_restored,
-                        warnings: warnings.into_iter().map(str::to_owned).collect(),
-                        ..Default::default()
-                    };
+                        warnings.into_iter().map(str::to_owned).collect(),
+                    );
                     if done.patch_files.is_empty() {
                         ForeignVerdict::Null(plan)
                     } else {
-                        ForeignVerdict::Changed(ForeignChanges::new(plan, done.patch_files))
+                        ForeignVerdict::Changed(ForeignChanges::new(plan.into_update(), done.patch_files))
                     }
                 }
             }
