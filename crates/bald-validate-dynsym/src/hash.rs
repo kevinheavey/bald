@@ -1,6 +1,6 @@
 //! Verify reachability of every symbol in one walk per hash table.
 //! No lookup can traverse a chain twice, even on malformed inputs.
-use crate::{Export, long, word};
+use crate::{long, word};
 
 pub fn sysv(name: &[u8]) -> u32 {
     name.iter().fold(0u32, |hash, &byte| {
@@ -50,37 +50,43 @@ pub fn check_sysv<'a>(bytes: &[u8], symbols: usize, name: impl Fn(usize) -> &'a 
     Ok(())
 }
 
-pub(super) fn check_gnu(bytes: &[u8], exports: &[Export<'_>]) -> Result<(), &'static str> {
+/// Verify a contiguous suffix of the dynamic symbol table. The name
+/// callback receives actual wire row indices, including the offset.
+pub fn check_gnu<'a>(
+    bytes: &[u8],
+    rows: std::ops::Range<usize>,
+    name: impl Fn(usize) -> &'a [u8],
+) -> Result<(), &'static str> {
     let (records, tail) = bytes.as_chunks::<4>();
     let [nbucket, offset, bloom_size, shift, words @ ..] = records else { return Err("short GNU hash") };
     let buckets = word(nbucket) as usize;
     let size = word(bloom_size) as usize;
     let shift = word(shift);
-    // With no imports, the first hashed symbol is the first non-null row.
     if !tail.is_empty()
         || buckets == 0
-        || word(offset) != 1
+        || rows.start == 0
+        || word(offset) as usize != rows.start
         || !size.is_power_of_two()
         || shift >= 32
-        || size.checked_mul(2).and_then(|n| n.checked_add(buckets)).and_then(|n| n.checked_add(exports.len()))
+        || size.checked_mul(2).and_then(|n| n.checked_add(buckets)).and_then(|n| n.checked_add(rows.len()))
             != Some(words.len())
     {
         return Err("invalid GNU hash dimensions");
     }
     let bloom = &bytes[16..16 + size * 8];
     let (heads, chains) = words[size * 2..].split_at(buckets);
-    let mut reached = vec![false; exports.len()];
+    let mut reached = vec![false; rows.len()];
     for (bucket, head) in heads.iter().enumerate() {
         let row = word(head) as usize;
         if row == 0 {
             continue;
         }
-        let mut index = row - 1;
+        let mut index = row.checked_sub(rows.start).ok_or("GNU bucket precedes hashed rows")?;
         loop {
-            if index >= exports.len() || reached[index] {
+            if index >= rows.len() || reached[index] {
                 return Err("invalid or repeated GNU hash chain index");
             }
-            let hash = gnu(exports[index].symbol.name);
+            let hash = gnu(name(rows.start + index));
             let chain = word(&chains[index]);
             if hash as usize % buckets != bucket || chain >> 1 != hash >> 1 {
                 return Err("GNU hash cannot find symbol");
@@ -101,12 +107,6 @@ pub(super) fn check_gnu(bytes: &[u8], exports: &[Export<'_>]) -> Result<(), &'st
         return Err("unreachable GNU hash symbol");
     }
     Ok(())
-}
-
-#[cfg(kani)]
-fn export(row: usize, name: &'static [u8]) -> Export<'static> {
-    let symbol = bald_validate_elf::Symbol { name, bind: 1, kind: 2, vis: 0, section: 1, size: 1, value: row as u64 };
-    Export { row, symbol, version: None, default: true }
 }
 
 #[cfg(kani)]
@@ -142,7 +142,7 @@ fn gnu_single_bucket_requires_both_bloom_probes_and_exact_chains() {
     bytes[24..28].copy_from_slice(&head.to_le_bytes());
     bytes[28..32].copy_from_slice(&first.to_le_bytes());
     bytes[32..].copy_from_slice(&last.to_le_bytes());
-    let accepted = check_gnu(&bytes, &[export(1, b"a"), export(2, b"c")]).is_ok();
+    let accepted = check_gnu(&bytes, 1..3, |row| if row == 1 { b"a" } else { b"c" }).is_ok();
     // gnu_hash("a") = 177670 and gnu_hash("c") = 177672.
     // The second bloom probes collide at bit 24, the first do not.
     let probes = (1 << 6) | (1 << 8) | (1 << 24);

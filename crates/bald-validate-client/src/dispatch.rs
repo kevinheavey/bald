@@ -1,7 +1,7 @@
-//! Lazy x86-64 PLT. Recover the actual slot from each RIP-relative
+//! Lazy and eager x86-64 PLT/GOT. Recover the actual slot from each RIP-relative
 //! displacement and match the pushed resolver index to its JUMP_SLOT.
 use crate::{Import, long, word};
-use bald_validate_elf::{ReadError, dynamic};
+use bald_validate_elf::{Elf, ReadError, Section, dynamic};
 use object::elf;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -20,22 +20,118 @@ fn decode(stub: &[u8; 16], entry: u64, header: u64) -> Option<(u64, usize)> {
     Some((rip(entry + 6, &stub[2..]), word(&stub[7..]) as usize))
 }
 
-pub(super) fn check(view: &mut dynamic::Tables<'_>, imports: &mut [Import<'_>]) -> Result<(), ReadError> {
-    let plt = view.section(b".plt").ok_or("missing .plt")?;
-    let got = view.section(b".got.plt").ok_or("missing .got.plt")?;
-    let reloc = view.section(b".rela.plt").ok_or("missing .rela.plt")?;
+/// A split layout keeps the reserved words and JUMP_SLOT rows in
+/// .got.plt, with GLOB_DAT slots in .got. GNU ld may concatenate those
+/// regions into .got when all slots are bound before RELRO protection.
+pub(super) fn check(
+    image: &Elf<'_>,
+    view: &mut dynamic::Tables<'_>,
+    imports: &mut [Import<'_>],
+    now: bool,
+) -> Result<(), ReadError> {
+    let plt = view.section(b".plt");
+    let indirect = view.section(b".plt.got");
+    let jumps = view.section(b".rela.plt");
+    let data = view.section(b".rela.dyn");
     let dynamic = view.section(b".dynamic").ok_or("missing .dynamic")?;
-    view.tags.require(elf::DT_JMPREL, reloc.addr)?;
-    view.tags.require(elf::DT_PLTREL, u64::from(elf::DT_RELA))?;
-    view.tags.require(elf::DT_PLTRELSZ, reloc.size)?;
-    view.tags.require(elf::DT_PLTGOT, got.addr)?;
-    let n = imports.len() as u64;
-    if plt.size != (n + 1) * 16 || got.size != (n + 3) * 8 || reloc.size != n * 24 {
-        return Err("wrong lazy PLT dimensions".into());
+    let split = view.section(b".got.plt");
+    let got = view.section(b".got");
+    let header = split.or(got).ok_or("missing PLT GOT")?;
+    let prefix = 24 + jumps.map_or(0, |s| s.size / 24 * 8);
+    let global_bytes = data.map_or(0, |s| s.size / 24 * 8);
+    if split.is_none() && !now
+        || got.is_some_and(|s| s.size == 0)
+        || jumps.is_some_and(|s| s.size == 0)
+        || data.is_some_and(|s| s.size == 0)
+        || indirect.is_some_and(|s| s.size == 0)
+        || header.size != prefix + if split.is_some() { 0 } else { global_bytes }
+        || split.is_some() && got.map_or(0, |s| s.size) != global_bytes
+    {
+        return Err("wrong GOT or relocation table dimensions".into());
     }
-    if long(got.data) != dynamic.addr || got.data[8..24] != [0; 16] {
+    if long(header.data) != dynamic.addr || header.data[8..24] != [0; 16] {
         return Err("wrong PLT GOT prefix".into());
     }
+    let protected = image.segments.iter().find(|p| p.kind == elf::PT_GNU_RELRO).ok_or("missing PLT RELRO")?;
+    let limit = protected.vaddr.checked_add(protected.memsz).ok_or("RELRO address overflow")?;
+    if let Some(reloc) = jumps {
+        view.tags.require(elf::DT_JMPREL, reloc.addr)?;
+        view.tags.require(elf::DT_PLTREL, u64::from(elf::DT_RELA))?;
+        view.tags.require(elf::DT_PLTRELSZ, reloc.size)?;
+        if now {
+            if header.addr < protected.vaddr || header.addr + prefix > limit {
+                return Err("unprotected immediate PLT slots".into());
+            }
+        } else if header.addr + 24 < limit {
+            return Err("lazy PLT slots inside RELRO".into());
+        }
+    }
+    if let Some(plt) = plt {
+        view.tags.require(elf::DT_PLTGOT, header.addr)?;
+        if plt.size != (prefix / 8 - 2) * 16 || (jumps.is_none() && indirect.is_none()) {
+            return Err("wrong PLT dimensions".into());
+        }
+        check_stubs(plt, header, jumps.map_or(&[][..], |s| s.data), prefix, imports)?;
+    } else if jumps.is_some() || indirect.is_some() {
+        return Err("missing .plt".into());
+    }
+    let mut globals = BTreeMap::new();
+    if let Some(reloc) = data {
+        view.tags.require(elf::DT_RELA, reloc.addr)?;
+        view.tags.require(elf::DT_RELASZ, reloc.size)?;
+        view.tags.require(elf::DT_RELAENT, 24)?;
+        let got = got.ok_or("missing .got")?;
+        let first = got.addr + if split.is_some() { 0 } else { prefix };
+        let end = got.addr + got.size;
+        if first < protected.vaddr || end > limit {
+            return Err("unprotected GLOB_DAT slots".into());
+        }
+        for row in reloc.data.as_chunks::<24>().0 {
+            let slot = long(row);
+            let symbol = word(&row[12..]) as usize;
+            if word(&row[8..]) != elf::R_X86_64_GLOB_DAT
+                || long(&row[16..]) != 0
+                || !(first..end).contains(&slot)
+                || !slot.is_multiple_of(8)
+                || !(1..=imports.len()).contains(&symbol)
+                || imports[symbol - 1].got.replace(slot).is_some()
+                || globals.insert(slot, symbol).is_some()
+            {
+                return Err(format!("invalid GLOB_DAT site at {slot:#x}").into());
+            }
+            // The loader overwrites this field. Bald can prefill the
+            // symbol's PLT address when a call also takes the PLT route.
+            let initial = long(&got.data[(slot - got.addr) as usize..]);
+            if initial != 0 && Some(initial) != imports[symbol - 1].plt {
+                return Err(format!("wrong GLOB_DAT initial value at {slot:#x}").into());
+            }
+        }
+    }
+    // GNU ld can share an eager GOT slot with an eight-byte jump stub
+    // when the same function is both called and taken by address.
+    if let Some(section) = indirect {
+        for (i, stub) in section.data.as_chunks::<8>().0.iter().enumerate() {
+            let entry = section.addr + 8 * i as u64;
+            let slot = rip(entry + 6, &stub[2..]);
+            let &symbol = globals.get(&slot).ok_or("PLT GOT stub targets a non-GLOB_DAT slot")?;
+            if stub[..2] != [0xff, 0x25]
+                || stub[6..] != [0x66, 0x90]
+                || imports[symbol - 1].plt.replace(entry).is_some()
+            {
+                return Err("invalid or duplicate PLT GOT stub".into());
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_stubs(
+    plt: Section<'_>,
+    got: Section<'_>,
+    reloc: &[u8],
+    prefix: u64,
+    imports: &mut [Import<'_>],
+) -> Result<(), ReadError> {
     let first = &plt.data[..16];
     if first[..2] != [0xff, 0x35]
         || rip(plt.addr + 6, &first[2..]) != got.addr + 8
@@ -47,14 +143,14 @@ pub(super) fn check(view: &mut dynamic::Tables<'_>, imports: &mut [Import<'_>]) 
     }
     let mut slots = BTreeMap::new();
     let mut symbols = BTreeSet::new();
-    for (index, row) in reloc.data.as_chunks::<24>().0.iter().enumerate() {
+    for (index, row) in reloc.as_chunks::<24>().0.iter().enumerate() {
         let address = long(row);
         let symbol = word(&row[12..]) as usize;
         if word(&row[8..]) != elf::R_X86_64_JUMP_SLOT
             || long(&row[16..]) != 0
             || !(1..=imports.len()).contains(&symbol)
             || !symbols.insert(symbol)
-            || !(got.addr + 24..got.addr + got.size).contains(&address)
+            || !(got.addr + 24..got.addr + prefix).contains(&address)
             || !address.is_multiple_of(8)
             || slots.insert(address, (index, symbol)).is_some()
         {
@@ -68,7 +164,7 @@ pub(super) fn check(view: &mut dynamic::Tables<'_>, imports: &mut [Import<'_>]) 
         if pushed != index || long(&got.data[(slot - got.addr) as usize..]) != entry + 6 {
             return Err(format!("wrong lazy PLT dispatch at {entry:#x}").into());
         }
-        imports[symbol - 1].plt = entry;
+        imports[symbol - 1].plt = Some(entry);
     }
     Ok(())
 }

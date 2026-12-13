@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) struct Expected {
     pub info: u8,
     pub definition: Option<(usize, usize)>,
-    pub references: BTreeSet<(usize, usize)>,
+    pub references: BTreeSet<(usize, usize, bool)>,
 }
 
 pub(super) type Version<'a> = (usize, &'a [u8]);
@@ -22,7 +22,7 @@ struct Demand<'a> {
     version: Option<&'a [u8]>,
     weak: bool,
     kind: u8,
-    references: BTreeSet<(usize, usize)>,
+    references: BTreeSet<(usize, usize, bool)>,
     provided: Option<(usize, Export<'a>)>,
 }
 
@@ -48,14 +48,15 @@ fn demands<'a>(objects: &[Elf<'a>], live: impl Fn(usize, usize) -> bool) -> Resu
             if s.section != 0 || local.contains(s.name) {
                 continue;
             }
-            if r.kind != elf::R_X86_64_PLT32
+            let got = matches!(r.kind, elf::R_X86_64_GOTPCREL | elf::R_X86_64_GOTPCRELX | elf::R_X86_64_REX_GOTPCRELX);
+            if (!got && r.kind != elf::R_X86_64_PLT32)
                 || s.vis != elf::STV_DEFAULT
                 || !matches!(s.bind, elf::STB_GLOBAL | elf::STB_WEAK)
-                || !matches!(s.kind, elf::STT_FUNC | elf::STT_NOTYPE)
+                || !(matches!(s.kind, elf::STT_FUNC | elf::STT_NOTYPE) || got && s.kind == elf::STT_OBJECT)
                 || s.value != 0
                 || s.size != 0
             {
-                return Err(Unsupported("client import outside PLT profile".into()));
+                return Err(Unsupported("client import outside PLT or GOT profile".into()));
             }
             let mut parts = s.name.split(|&b| b == b'@');
             let name = parts.next().unwrap();
@@ -73,7 +74,7 @@ fn demands<'a>(objects: &[Elf<'a>], live: impl Fn(usize, usize) -> bool) -> Resu
             });
             d.weak &= s.bind == elf::STB_WEAK;
             d.kind = d.kind.max(s.kind);
-            d.references.insert((file, r.symbol));
+            d.references.insert((file, r.symbol, got));
         }
     }
     if demands.is_empty() {
@@ -119,7 +120,9 @@ pub(super) fn resolve<'a>(
     for d in unresolved {
         let (version, definition, kind) = match d.provided {
             Some((index, export)) => {
-                if export.symbol.kind != elf::STT_FUNC {
+                if export.symbol.kind != elf::STT_FUNC
+                    && !(export.symbol.kind == elf::STT_OBJECT && d.references.iter().all(|&(_, _, got)| got))
+                {
                     return Err(Unsupported("non-function import".into()));
                 }
                 (export.version.map(|name| (index, name)), Some((index, export.row)), export.symbol.kind)

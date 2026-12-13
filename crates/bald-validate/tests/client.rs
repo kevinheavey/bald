@@ -62,6 +62,12 @@ impl Provider {
             .type only_{name},@function
             only_{name}: ret
             .size only_{name},.-only_{name}
+            .data
+            .balign 8
+            .globl data_{name}
+            .type data_{name},@object
+            data_{name}: .quad 7
+            .size data_{name},.-data_{name}
         "#
         );
         let object = assemble(dir, &source);
@@ -80,7 +86,7 @@ impl Provider {
             version_symbols: true,
         };
         let (report, library) = validate_library(&Options::default(), &[&self.object], &self.image, request).unwrap();
-        assert_eq!((report.sections, report.fields), (1, 0));
+        assert_eq!((report.sections, report.fields), (2, 0));
         library
     }
 }
@@ -92,6 +98,7 @@ fn section<'a>(image: &Elf<'a>, name: &[u8]) -> Section<'a> {
 fn request<'a>(libraries: &'a [Dependency<'a>]) -> Request<'a> {
     Request {
         libraries,
+        now: false,
         interpreter: Some(INTERP.as_bytes()),
         search: Some(Search::Runpath(SEARCH.as_bytes())),
         hashes: HashStyle::Both,
@@ -102,6 +109,7 @@ fn build(dir: &Path, calls: &str, req: Request<'_>) -> (Vec<u8>, Vec<u8>) {
     let source = format!(".globl _start\n.text\n_start: {calls}\nret\n");
     let input = assemble(dir, &source);
     let mut ld = linker();
+    ld.args(["-z", if req.now { "now" } else { "lazy" }]);
     ld.args(["-pie", "-e", "_start", "-o", "app", "input.o"]);
     if req.interpreter.is_some() {
         ld.args(["--dynamic-linker", INTERP]);
@@ -125,6 +133,7 @@ fn validate<'a>(input: &[u8], output: &'a [u8], req: Request<'_>) -> Result<Clie
     let (report, client) = validate_client(&[input], output, req, false)?;
     assert_eq!(report.sections, 1);
     assert!(report.fields >= client.imports().len());
+    assert_eq!(report.dynamic_fields, client.dynamic_fields());
     Ok(client)
 }
 
@@ -302,6 +311,67 @@ fn direct_and_imported_calls_share_an_image_but_have_distinct_targets() {
             let mut bad = output.clone();
             bad[offset as usize] ^= 1;
             assert!(matches!(validate_client(&inputs, &bad, req, stripped), Err(Error::Contradiction(_))));
+        }
+    }
+}
+
+#[test]
+fn eager_and_lazy_got_addresses_and_dispatch() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let a = Provider::build(dir, "a", 1);
+    let a = a.validate();
+    let deps = [Dependency { library: &a, as_needed: true }];
+    for now in [true, false] {
+        for calls in [
+            "call public@PLT; call only_a@PLT",
+            "mov public@GOTPCREL(%rip),%rax; call *only_a@GOTPCREL(%rip)",
+            "mov public@GOTPCREL(%rip),%rax; call only_a@PLT",
+            "mov data_a@GOTPCREL(%rip),%rax; call public@PLT",
+            "mov public@GOTPCREL(%rip),%rax; call public@PLT; call only_a@PLT",
+            "mov public@GOTPCREL(%rip),%rax; call public@PLT",
+        ] {
+            let req = Request { now, ..request(&deps) };
+            let (input, output) = build(dir, calls, req);
+            let client = validate(&input, &output, req).unwrap_or_else(|e| panic!("{calls}, now={now}: {e}"));
+            let public = client.imports().iter().find(|i| i.name == b"public").unwrap();
+            assert_eq!(public.got.is_some(), calls.contains("public@GOTPCREL"));
+            assert_eq!(public.plt.is_some(), calls.contains("public@PLT"));
+            assert!(validate(&input, &output, Request { now: !now, ..req }).is_err());
+        }
+    }
+}
+
+#[test]
+fn plausible_global_slots_cannot_be_exchanged_or_duplicated() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let a = Provider::build(dir, "a", 1);
+    let a = a.validate();
+    let deps = [Dependency { library: &a, as_needed: true }];
+    for now in [true, false] {
+        let req = Request { now, ..request(&deps) };
+        let (input, output) = build(dir, "mov public@GOTPCREL(%rip),%rax; call *only_a@GOTPCREL(%rip)", req);
+        let client = validate(&input, &output, req).unwrap();
+        assert_eq!(client.dynamic_fields(), 2);
+        let image = parse_pie(&output).unwrap();
+        let table = section(&image, b".rela.dyn");
+        let at = table.offset as usize;
+        assert_eq!(table.size, 48);
+        let mut bad = output.clone();
+        for i in 12..16 {
+            bad.swap(at + i, at + i + 24);
+        }
+        let err = validate(&input, &bad, req).unwrap_err();
+        assert!(matches!(err, Error::Contradiction(msg) if msg.contains("expected target")));
+        let mut bad = output.clone();
+        bad.copy_within(at..at + 8, at + 24);
+        let err = validate(&input, &bad, req).unwrap_err();
+        assert!(matches!(err, Error::Contradiction(msg) if msg.contains("GLOB_DAT")));
+        for offset in [at + 8, at + 16, section(&image, b".got").offset as usize] {
+            let mut bad = output.clone();
+            bad[offset] ^= 1;
+            assert!(validate(&input, &bad, req).is_err());
         }
     }
 }
