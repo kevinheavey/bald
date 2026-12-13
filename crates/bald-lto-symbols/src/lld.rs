@@ -11,8 +11,7 @@ use std::sync::atomic::Ordering;
 pub fn preserve<'link>(
     par: &bald_par::Par,
     storage: &'link LinkStorage,
-    raw: &mut [RawInput<'link>],
-    positions: &[usize],
+    raw: &mut bald_lto_initial_bindings::Retained<RawInput<'link>>,
     ranks: Option<&[usize]>,
     claimed: &[ClaimedFile<'_>],
     (keep_commons, native): (bool, &NativeSymbols<'_>),
@@ -48,16 +47,15 @@ pub fn preserve<'link>(
     // objects sit at the first bitcode file, so a libcall only codegen adds
     // still takes an archive member read before the library (LLD #57207
     // bound it to the library, whose definition had displaced the lazy one).
-    let shared_before = shared_positions(raw, native, positions);
-    let settled = |name: &[u8], index: usize| {
+    let shared_before = shared_positions(raw.units(), native, raw.positions());
+    let settled = |name: &[u8], position: usize| {
         let lookup = lookup_name(name, true);
         definitions.contains(lookup)
             || native.defines(lookup, keep_commons)
-            || native.dynamic.contains(lookup)
-                && shared_before.get(name).is_none_or(|&library| library < positions[index])
+            || native.dynamic.contains(lookup) && shared_before.get(name).is_none_or(|&library| library < position)
     };
-    for (index, unit) in raw.iter_mut().enumerate() {
-        let settled = |name: &[u8]| settled(name, index);
+    for (unit, position) in raw.pairs_mut() {
+        let settled = |name: &[u8]| settled(name, position);
         match unit {
             RawInput::Member(member) => {
                 // Definitions settled before codegen, whether native or IR,
@@ -106,7 +104,7 @@ pub fn preserve<'link>(
                         && !strong.contains(reference.name)
                         && weak
                             .get(reference.name)
-                            .is_some_and(|&at| at < ranks.map_or(positions[index], |ranks| ranks[positions[index]]))
+                            .is_some_and(|&at| at < ranks.map_or(position, |ranks| ranks[position]))
                     {
                         reference.kind = DsoRefKind::Weak;
                     }

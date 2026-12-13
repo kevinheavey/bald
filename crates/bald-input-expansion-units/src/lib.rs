@@ -39,7 +39,7 @@ pub fn lto_unit<'link, const LAZY: bool>(
             archive_offset,
             rank,
             data,
-            syms: scan.summary_known.then(|| scan.symbols.rows()),
+            syms: scan.summary_known().then(|| scan.symbols.rows()),
             meta: scan.metadata,
             lazy: LAZY,
         })
@@ -78,54 +78,9 @@ fn lazy_scanned_unit_at<'link>(
     (indexed, mut scan): (Option<(&bald_input_archive_index::Index<'link>, usize)>, MemberScan<'link>),
 ) -> RawInput<'link> {
     if let Some((index, offset)) = indexed {
-        let names = index.names(par, offset);
-        let definition = |symbol: &&bald_input_types::LazySym<'_>| {
-            matches!(
-                symbol,
-                bald_input_types::LazySym::Def(_)
-                    | bald_input_types::LazySym::StrongDef(_)
-                    | bald_input_types::LazySym::Common(_)
-            )
-        };
-        // Avoid sorting when the index lists every definition in native order.
-        if !scan.symbols.iter().filter(definition).map(|symbol| symbol.name()).eq(names.iter().copied()) {
-            let mut names = names.to_vec();
-            names.sort_unstable();
-            let unindexed = |symbol: &bald_input_types::LazySym<'_>| {
-                definition(&symbol) && names.binary_search(&symbol.name()).is_err()
-            };
-            if scan.symbols.iter().any(unindexed) {
-                let symbols: Vec<_> =
-                    scan.symbols
-                        .iter()
-                        .map(|symbol| {
-                            if unindexed(symbol) {
-                                bald_input_types::LazySym::WeakUndef(symbol.name())
-                            } else {
-                                *symbol
-                            }
-                        })
-                        .collect();
-                let original = scan.symbols;
-                scan.symbols = LazyRows::Ready(storage.with_arena(|arena| arena.copy_slice(&symbols)));
-                scan.metadata = storage.with_arena(|arena| {
-                    let metadata = arena.copy_slice(scan.metadata);
-                    // A demoted row's recorded kind must say so too:
-                    // extraction reads the kind from the metadata.
-                    for (row, symbol) in metadata.iter_mut().zip(original) {
-                        if unindexed(symbol) {
-                            *row = row.with_kind(bald_input_types::LazyKind::WeakUndef);
-                        }
-                    }
-                    if let Some(first) = metadata.first_mut() {
-                        first.flags &= !bald_input_types::GsymMeta::PLAIN_NATIVE_MEMBER;
-                    }
-                    metadata
-                });
-            }
-        }
+        scan = indexed_summary(storage, scan, index.names(par, offset));
     }
-    if scan.is_lto {
+    if scan.is_lto() {
         if let Some(offset) = archive_offset
             && bald_input_archive::lto::parts(name, archive_name_len as usize).is_none()
         {
@@ -148,6 +103,38 @@ fn lazy_scanned_unit_at<'link>(
             meta: scan.metadata,
         })
     }))
+}
+
+/// A demotion changes both ways extraction can read a row's kind. Copy
+/// only on the first omitted definition and publish the two slices together.
+fn indexed_summary<'link>(storage: &'link LinkStorage, scan: MemberScan<'link>, names: &[&[u8]]) -> MemberScan<'link> {
+    use bald_input_types::{GsymMeta, LazyKind, LazySym};
+    let original = scan.symbols.rows();
+    // Avoid sorting when the index lists every definition in native order.
+    if original.iter().filter(|s| s.kind().is_definition()).map(LazySym::name).eq(names.iter().copied()) {
+        return scan;
+    }
+    let mut names = names.to_vec();
+    names.sort_unstable();
+    let unindexed =
+        |symbol: &LazySym<'_>| symbol.kind().is_definition() && names.binary_search(&symbol.name()).is_err();
+    let Some(start) = original.iter().position(&unindexed) else { return scan };
+    storage.with_arena(|arena| {
+        let symbols = arena.copy_slice(original);
+        let metadata = arena.copy_slice(scan.metadata);
+        for (i, symbol) in symbols.iter_mut().enumerate().skip(start) {
+            if i == start || unindexed(symbol) {
+                *symbol = LazySym::WeakUndef(symbol.name());
+                if let Some(row) = metadata.get_mut(i) {
+                    *row = row.with_kind(LazyKind::WeakUndef);
+                }
+            }
+        }
+        if let Some(first) = metadata.first_mut() {
+            first.flags &= !GsymMeta::PLAIN_NATIVE_MEMBER;
+        }
+        MemberScan { symbols: LazyRows::Ready(symbols), metadata, ..scan }
+    })
 }
 
 /// An object, or bitcode for an unconditional LTO unit.
@@ -241,4 +228,65 @@ pub fn expand_object<'link>(
     });
     let unit = eager_unit(par, input_context.storage(), recorder, path, data, key, (0, rank))?;
     Ok(RawGroup::One(unit, data.len() as u64))
+}
+
+#[test]
+fn opaque_proxy_symbols_are_not_an_empty_lto_summary() {
+    use bald_input_scan::Summary;
+    use bald_input_types::LazySym;
+    let storage = LinkStorage::new();
+    let proxy = [LazySym::StrongDef(b"proxy")];
+    for (summary, symbols, expected) in [
+        (Summary::KnownLto, LazyRows::EMPTY, Some(0)),
+        (Summary::KnownLto, LazyRows::Ready(&proxy), Some(1)),
+        (Summary::OpaqueLto, LazyRows::Ready(&proxy), None),
+    ] {
+        let scan = MemberScan { symbols, metadata: &[], summary, has_deplibs: false, has_object_only: true };
+        let RawInput::Lto(unit) = lto_unit::<true>(&storage, "unit", &[], scan, (0, 0)) else { unreachable!() };
+        assert_eq!(unit.syms.map(<[_]>::len), expected);
+        assert!(unit.has_object_only);
+    }
+}
+
+#[test]
+fn demotion_updates_cached_and_materialized_kinds_together() {
+    use bald_input_scan::Summary;
+    use bald_input_types::{GsymMeta, LazyKind, LazySym};
+    let storage = LinkStorage::new();
+    let rows = [
+        LazySym::StrongDef(b"keep"),
+        LazySym::Common(b"common"),
+        LazySym::Def(b"weak"),
+        LazySym::StrongDef(b"ir"),
+        LazySym::StrongUndef(b"missing"),
+    ];
+    let mut meta =
+        rows.map(|row| GsymMeta { h: 0, c: 0, len: row.name().len() as u32, flags: 0 }.with_kind(row.kind()));
+    meta[0].flags |= GsymMeta::PLAIN_NATIVE_MEMBER;
+    meta[3].flags |= GsymMeta::PLUGIN_IR_DEFINITION;
+    for metadata in [meta.as_slice(), &[]] {
+        let scan = MemberScan {
+            symbols: LazyRows::Ready(&rows),
+            metadata,
+            summary: Summary::KnownLto,
+            has_deplibs: true,
+            has_object_only: true,
+        };
+        let unchanged = indexed_summary(&storage, scan, &[b"keep", b"common", b"weak", b"ir"]);
+        assert!(std::ptr::eq(unchanged.symbols.rows(), rows.as_slice()));
+        assert!(std::ptr::eq(unchanged.metadata, metadata));
+        let result = indexed_summary(&storage, scan, &[b"keep"]);
+        assert_eq!(result.metadata.len(), metadata.len());
+        assert!(result.has_object_only && result.has_deplibs && result.is_lto());
+        for (i, row) in result.symbols.iter().enumerate() {
+            let expected = if (1..=3).contains(&i) { LazyKind::WeakUndef } else { rows[i].kind() };
+            assert_eq!(row.kind(), expected);
+            assert_eq!(LazyKind::of(result.symbols, result.metadata, i), Some(expected));
+            assert_eq!(row.name(), rows[i].name());
+        }
+        if !metadata.is_empty() {
+            assert_eq!(result.metadata[0].flags & GsymMeta::PLAIN_NATIVE_MEMBER, 0);
+            assert_ne!(result.metadata[3].flags & GsymMeta::PLUGIN_IR_DEFINITION, 0);
+        }
+    }
 }

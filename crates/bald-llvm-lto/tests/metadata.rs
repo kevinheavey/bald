@@ -7,7 +7,7 @@ use std::process::Command;
 
 use bald_llvm_lto::Session;
 use bald_llvm_lto_adapter::adapter::{self, Backend, Options, Request};
-use bald_llvm_lto_bridge::Compiler;
+use bald_llvm_lto_bridge::{Compiler, EncodedRequest};
 use bald_llvm_lto_types::{Module, ModuleMetadata, Resolutions};
 use bald_llvm_wasm_metadata::wasm_metadata::Reader;
 use bald_test_support_lto::audit::Toolchain;
@@ -119,8 +119,11 @@ fn resolution_fields_match_liblto_reader() {
         };
         let invalid =
             [Module { identifier: "bad.o", bytes: b"not bitcode", resolutions: Resolutions::Ordered(vec![]) }];
-        assert!(compiler.run(&encode(&invalid), &[]).unwrap_err().to_string().contains("input count"));
-        assert!(compiler.run(&encode(&invalid), &invalid).is_err());
+        let run_invalid = |modules: &[Module<'_>]| {
+            let config = bald_lto_request::Config { opt: 2, cgo: 2, threads: 2, partitions: 1, ..Default::default() };
+            compiler.run(EncodedRequest::new(&config, modules, |name| Ok(Cow::Borrowed(name))).unwrap())
+        };
+        assert!(run_invalid(&invalid).is_err());
         let source = directory.path().join("configured.c");
         let object = source.with_extension("o");
         fs::write(&source, "int result(void) { return 42; }").unwrap();
@@ -176,16 +179,16 @@ fn resolution_fields_match_liblto_reader() {
                 }
                 let request = encode(&modules);
                 for end in 0..request.len() {
-                    assert!(compiler.run(&request[..end], &modules).is_err());
+                    assert!(bald_lto_request::decode::decode(&request[..end]).is_err());
                 }
                 for bits in [32, 255] {
                     let mut malformed = request.clone();
                     *malformed.last_mut().unwrap() = bits;
-                    assert!(compiler.run(&malformed, &modules).is_err());
+                    assert!(bald_lto_request::decode::decode(&malformed).is_err());
                 }
                 for values in [vec![], vec![7, 7]] {
                     modules[0].resolutions = Resolutions::Ordered(values);
-                    assert!(compiler.run(&encode(&modules), &modules).is_err());
+                    assert!(run_invalid(&modules).is_err());
                 }
             }
         }
@@ -308,4 +311,48 @@ fn resolution_fields_match_liblto_reader() {
             }
         }
     }
+}
+
+#[test]
+fn same_shape_comdat_probes_keep_the_original_bitcode() {
+    use bald_llvm_lto_types::NativeSymbols;
+    let Some(tools) = Toolchain::discover() else { return };
+    let session = Session::open(&tools.library).unwrap();
+    let compiler = Compiler::open(&tools.helper, session.runtime()).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let markers = ["member-A", "member-B"];
+    let bitcode = markers.map(|marker| {
+        let source = directory.path().join("input.ll");
+        let object = source.with_extension("bc");
+        fs::write(
+            &source,
+            format!("$sample = comdat any\n@sample = linkonce_odr constant [8 x i8] c\"{marker}\", comdat\n"),
+        )
+        .unwrap();
+        clang(tools.clang.as_os_str(), ["--target=x86_64-pc-windows-msvc", "-emit-llvm", "-c"], &source, &object);
+        fs::read(object).unwrap()
+    });
+    let modules = [0, 1].map(|i| Module {
+        identifier: ["a.obj", "b.obj"][i],
+        bytes: &bitcode[i],
+        resolutions: Resolutions::Ordered(vec![]),
+    });
+    let mut seen = Vec::new();
+    let objects = adapter::compile_native(
+        &compiler,
+        request(&Options::default(), &modules, &directory.path().join("output.obj"), 2, None),
+        NativeSymbols { definitions: &["sample".into()], ..Default::default() },
+        Some(&mut |probes| {
+            for probe in probes {
+                assert!(probe.comdats().any(|name| name == b"sample"));
+                assert!(probe.bytes.windows(8).any(|window| window == markers[probe.module].as_bytes()));
+                seen.push(probe.module);
+            }
+            probes[0].preserve_comdat(b"sample");
+            Ok(vec![(1, b"sample".to_vec())])
+        }),
+    )
+    .unwrap();
+    assert_eq!(seen, [0, 1]);
+    assert!(objects.iter().any(|object| object.windows(8).any(|window| window == markers[0].as_bytes())));
 }

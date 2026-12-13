@@ -14,21 +14,38 @@ pub struct Request<'a> {
     pub discarded_comdats: Vec<(usize, Vec<u8>)>,
     pub settings: Settings,
     pub strings: Strings<&'a [u8]>,
-    /// Skipped inputs, native definitions, visible names, interposable names.
-    pub lists: [Vec<&'a [u8]>; 4],
+    pub lists: Lists<'a>,
     pub modules: Vec<DecodedModule<'a>>,
 }
-/// Named projections of the four lists in wire order.
-pub struct Lists<'a, 'wire> {
-    pub skipped: &'a [&'wire [u8]],
-    pub native: &'a [&'wire [u8]],
-    pub visible: &'a [&'wire [u8]],
-    pub interposable: &'a [&'wire [u8]],
+
+#[derive(Default)]
+pub struct Lists<'wire> {
+    pub skipped: Vec<&'wire [u8]>,
+    pub native: Vec<&'wire [u8]>,
+    pub visible: Vec<&'wire [u8]>,
+    pub interposable: Vec<&'wire [u8]>,
 }
-impl<'wire> Lists<'_, 'wire> {
-    /// Probes use all symbol policies, but never publish skipped inputs.
-    pub fn for_probe(self) -> [Vec<&'wire [u8]>; 4] {
-        [vec![], self.native.to_vec(), self.visible.to_vec(), self.interposable.to_vec()]
+
+#[derive(Default, Debug, PartialEq, Eq)]
+pub struct SymbolPolicy<'a> {
+    pub native: &'a [&'a [u8]],
+    pub visible: &'a [&'a [u8]],
+    pub interposable: &'a [&'a [u8]],
+}
+
+impl Lists<'_> {
+    pub fn symbols(&self) -> SymbolPolicy<'_> {
+        SymbolPolicy { native: &self.native, visible: &self.visible, interposable: &self.interposable }
+    }
+
+    /// Probe all symbol policies, without publishing any skipped inputs.
+    pub fn for_probe(&self) -> Self {
+        Self {
+            skipped: Vec::new(),
+            native: self.native.clone(),
+            visible: self.visible.clone(),
+            interposable: self.interposable.clone(),
+        }
     }
 }
 struct Cursor<'a>(&'a [u8]);
@@ -77,8 +94,9 @@ pub fn decode(bytes: &[u8]) -> Result<Request<'_>> {
             list.push(r.bytes()?);
         }
     }
-    let [_, native, _, _] = &lists;
+    let [skipped, native, visible, interposable] = lists;
     ensure!(settings.flags() & NATIVE != 0 || native.is_empty(), "unexpected native resolutions");
+    let lists = Lists { skipped, native, visible, interposable };
     let mut modules = Vec::new();
     for _ in 0..r.count::<9>()? {
         let identifier = r.bytes()?;
@@ -113,16 +131,11 @@ pub fn decode(bytes: &[u8]) -> Result<Request<'_>> {
     Ok(Request { discarded_comdats, settings, strings, lists, modules })
 }
 
-impl<'wire> Request<'wire> {
-    pub fn lists(&self) -> Lists<'_, 'wire> {
-        let [skipped, native, visible, interposable] = &self.lists;
-        Lists { skipped, native, visible, interposable }
-    }
-
+impl Request<'_> {
     /// Apply distributed ThinLTO output mapping before crossing the LLVM boundary.
     pub fn skipped_paths(&self) -> Vec<Vec<u8>> {
         let Strings { old_prefix: old, new_prefix: replacement, suffix_replace: suffix, .. } = self.strings;
-        self.lists()
+        self.lists
             .skipped
             .iter()
             .map(|&name| {

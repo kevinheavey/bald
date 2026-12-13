@@ -1,3 +1,4 @@
+use bald_lto_request::decode::SymbolPolicy;
 // Exercise policy without LLVM so winner and visibility rules stay reviewable.
 use bald_llvm_lto_policy::{native, resolution};
 use bald_lto_request::decode::{DecodedModule, Symbols};
@@ -24,10 +25,16 @@ fn resolutions(
     interposable: &[&[u8]],
 ) -> anyhow::Result<Vec<Vec<u8>>> {
     let mut result = vec![vec![]; files.len()];
-    plan(if probe { 2 } else { 1 }, files, native, visible, interposable, false, |kind, module, bytes| {
-        assert_eq!(kind, 2);
-        result[module] = bytes.to_vec();
-    })?;
+    plan(
+        if probe { 2 } else { 1 },
+        files,
+        SymbolPolicy { native, visible, interposable },
+        false,
+        |kind, module, bytes| {
+            assert_eq!(kind, 2);
+            result[module] = bytes.to_vec();
+        },
+    )?;
     Ok(result)
 }
 #[test]
@@ -48,7 +55,7 @@ fn force_multiple_warns_and_keeps_the_first_strong_definition() {
         [file(vec![symbol(b"x", 0, 0, -1)]), file(vec![symbol(b"x", 0, 0, -1)]), file(vec![symbol(b"x", 0, 0, -1)])];
     for mode in [1, 2] {
         let mut events = Vec::new();
-        plan(mode, &files, &[], &[], &[], true, |kind, module, bytes| {
+        plan(mode, &files, SymbolPolicy::default(), true, |kind, module, bytes| {
             events.push((kind, module, bytes.to_vec()));
         })
         .unwrap();
@@ -63,7 +70,7 @@ fn force_multiple_warns_and_keeps_the_first_strong_definition() {
                 (2, 2, vec![loser]),
             ]
         );
-        assert!(plan(mode, &files, &[], &[], &[], false, |_, _, _| {}).is_err());
+        assert!(plan(mode, &files, SymbolPolicy::default(), false, |_, _, _| {}).is_err());
     }
 }
 #[test]
@@ -81,9 +88,13 @@ fn visibility_interposition_and_probes() {
 fn dependent_groups_are_probed_and_any_groups_keep_first() {
     let make = || File { groups: vec![group(b"any", 0), group(b"largest", 1), group(b"native", 0)], symbols: vec![] };
     let mut events = vec![];
-    plan(0, &[make(), make()], &[b"native"], &[], &[], false, |kind, module, bytes| {
-        events.push((kind, module, bytes.to_vec()))
-    })
+    plan(
+        0,
+        &[make(), make()],
+        SymbolPolicy { native: &[b"native"], ..Default::default() },
+        false,
+        |kind, module, bytes| events.push((kind, module, bytes.to_vec())),
+    )
     .unwrap();
     assert_eq!(events, vec![(0, 0, b"largest".to_vec()), (0, 0, b"native".to_vec()), (1, 1, b"any".to_vec())]);
 }

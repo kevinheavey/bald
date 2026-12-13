@@ -245,7 +245,9 @@ fn unrelated_ir_does_not_reopen_a_native_uses_settled_default_version_alias() {
                     parse_library(&storage, "first.so", if first_versioned { &versioned } else { &plain }, true);
                 let later =
                     parse_library(&storage, "later.so", if later_versioned { &versioned } else { &plain }, false);
-                let mut inputs = [RawInput::Dso(Box::new(first)), RawInput::Dso(Box::new(later))];
+                let mut inputs = bald_lto_initial_bindings::Retained::with_capacity(2);
+                inputs.push(1, RawInput::Dso(Box::new(first)));
+                inputs.push(3, RawInput::Dso(Box::new(later)));
                 let mut file = claim(if original_ir { LDPK_UNDEF } else { LDPK_DEF });
                 if !original_ir {
                     file.symbols[0].name = b"unrelated".to_vec();
@@ -255,16 +257,9 @@ fn unrelated_ir_does_not_reopen_a_native_uses_settled_default_version_alias() {
                 let mut native = NativeSymbols::default();
                 native.references.insert(b"f");
                 bald_test_support_par::par(|par| {
-                    preserve_with_native_history(
-                        par,
-                        &mut inputs,
-                        &references,
-                        Some((&[1, 3], None, &claims)),
-                        &[],
-                        &native,
-                    )
+                    preserve_with_native_history(par, &mut inputs, &references, (None, &claims), &[], &native)
                 });
-                let RawInput::Dso(first) = &inputs[0] else { unreachable!() };
+                let RawInput::Dso(first) = &inputs.units()[0] else { unreachable!() };
                 let expected = if original_ir {
                     !first_versioned || later_versioned
                 } else {

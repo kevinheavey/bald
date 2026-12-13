@@ -24,7 +24,7 @@ pub fn expand<'link>(
     (source_path, position): (&Path, usize),
 ) -> Result<RawGroup<'link>> {
     let storage = input_context.storage();
-    let archive::ExpandedArchive { members, member_bytes, member_spans, index } = {
+    let parsed = {
         archive::parse_archive_at_path_with_stats(
             par,
             input_context,
@@ -36,7 +36,8 @@ pub fn expand<'link>(
             !input_context.lld() && !whole_archive,
         )
     }?;
-    check_counts(members.len(), member_spans.len())?;
+    let members = parsed.members();
+    let member_bytes = parsed.member_bytes;
     if let Some(reports) = input_context.archive_reports() {
         // lld counts the members it can load: relocatable ELF and bitcode.
         let loadable = |member: &&archive::Member<'_>| {
@@ -199,29 +200,15 @@ pub fn expand<'link>(
         }
         Ok(unit)
     };
-    let units = if let Some(index) = &index {
-        pending::prepare(par, storage, members, member_spans, (path, index), rlib, min_len)?
-            .expand(par, min_len, construct)?
-    } else {
-        par.into_iter(members)
-            .zip(par.into_iter(member_spans))
-            .with_min_len(min_len)
-            .map_par(|par, (member, (offset, _))| construct(par, member, offset, Disposition::Unscanned, None))
-            .collect::<Result<_>>()?
-    };
+    let units = parsed.with_pairs(par, |pairs, index| {
+        if let Some(index) = index {
+            pending::prepare(par, storage, pairs, (path, index), rlib, min_len)?.expand(par, min_len, construct)
+        } else {
+            pairs
+                .with_min_len(min_len)
+                .map_par(|par, (member, (offset, _))| construct(par, member, offset, Disposition::Unscanned, None))
+                .collect::<Result<_>>()
+        }
+    })?;
     Ok(RawGroup::Many(units, member_bytes))
-}
-
-fn check_counts(members: usize, spans: usize) -> Result<()> {
-    anyhow::ensure!(members == spans, "archive member and span counts differ");
-    Ok(())
-}
-
-#[cfg(test)]
-#[test]
-fn parallel_expansion_never_truncates_unpaired_members_or_spans() {
-    assert!(check_counts(0, 0).is_ok());
-    assert!(check_counts(2, 2).is_ok());
-    assert!(check_counts(2, 1).is_err());
-    assert!(check_counts(1, 2).is_err());
 }

@@ -260,8 +260,7 @@ pub fn scan_lazy_symbols<'link>(
 pub struct MemberScan<'link> {
     pub symbols: LazyRows<'link>,
     pub metadata: &'link [GsymMeta],
-    pub is_lto: bool,
-    pub summary_known: bool,
+    pub summary: Summary,
     pub has_deplibs: bool,
     pub has_object_only: bool,
 }
@@ -271,13 +270,22 @@ const _: [(); std::mem::size_of::<(LazyRows<'static>, &'static [GsymMeta], bool,
 
 /// Only an LTO input can lack a summary. An opaque fat object may still
 /// have proxy symbols. A known summary can legitimately be empty.
-enum Summary {
+#[repr(u16)]
+#[derive(Clone, Copy)]
+pub enum Summary {
     Native,
     KnownLto,
     OpaqueLto,
 }
 
 impl<'link> MemberScan<'link> {
+    pub fn is_lto(&self) -> bool {
+        !matches!(self.summary, Summary::Native)
+    }
+    pub fn summary_known(&self) -> bool {
+        !matches!(self.summary, Summary::OpaqueLto)
+    }
+
     fn new(
         kind: Summary,
         symbols: LazyRows<'link>,
@@ -285,14 +293,7 @@ impl<'link> MemberScan<'link> {
         has_deplibs: bool,
         has_object_only: bool,
     ) -> Self {
-        Self {
-            symbols,
-            metadata,
-            is_lto: !matches!(kind, Summary::Native),
-            summary_known: !matches!(kind, Summary::OpaqueLto),
-            has_deplibs,
-            has_object_only,
-        }
+        Self { symbols, metadata, summary: kind, has_deplibs, has_object_only }
     }
 }
 
@@ -361,7 +362,7 @@ pub fn scan_member_retained<'link>(
     data: &'link [u8],
 ) -> Result<MemberScan<'link>> {
     let mut scan = scan_member_impl::<true>(par, storage, name, data)?;
-    if scan.is_lto && scan.has_object_only {
+    if scan.is_lto() && scan.has_object_only {
         scan = object_only::with_native_symbols(par, storage, name, data, scan)?;
     }
     if scan.has_deplibs {

@@ -52,6 +52,38 @@ impl Probe<'_> {
 pub type Select<'a> = dyn FnMut(&[Probe<'_>]) -> Result<Vec<(usize, Vec<u8>)>> + 'a;
 type EmitObject = unsafe extern "C" fn(*mut c_void, u32, *const c_char, usize);
 type Emit = unsafe extern "C" fn(*mut c_void, u32, *const c_char, usize);
+/// A wire request and the bitcode slice its resolutions describe.
+/// Identifier rewriting affects only wire names, never the source of the bitcode.
+///
+/// ```compile_fail,E0061
+/// fn mismatch(compiler: &bald_llvm_lto_bridge::Compiler, job: bald_llvm_lto_bridge::EncodedRequest<'_>,
+///             foreign: &[bald_llvm_lto_types::Module<'_>]) {
+///     let _ = compiler.run(job, foreign);
+/// }
+/// ```
+pub struct EncodedRequest<'a> {
+    payload: Vec<u8>,
+    modules: &'a [Module<'a>],
+}
+impl<'a> EncodedRequest<'a> {
+    pub fn new(
+        config: &bald_lto_request::Config<'_>,
+        modules: &'a [Module<'a>],
+        identifier: impl Fn(&'a str) -> Result<std::borrow::Cow<'a, str>>,
+    ) -> Result<Self> {
+        let payload = bald_lto_request::encode_modules(
+            config,
+            modules.iter().map(|module| {
+                Ok(bald_lto_request::Module {
+                    identifier: identifier(module.identifier)?,
+                    symbols: &module.resolutions,
+                })
+            }),
+        )?;
+        Ok(Self { payload, modules })
+    }
+}
+
 pub struct Compiler {
     _library: DynamicLibrary,
     path: PathBuf,
@@ -126,26 +158,20 @@ impl Compiler {
         &self.path
     }
     /// LLVM must already be configured through the same Session/libLTO runtime.
-    pub fn run(&self, request: &[u8], modules: &[Module<'_>]) -> Result<Vec<Vec<u8>>> {
-        self.run_selected(request, modules, None)
+    pub fn run(&self, request: EncodedRequest<'_>) -> Result<Vec<Vec<u8>>> {
+        self.run_selected(request, None)
     }
     pub fn run_selected<'a>(
         &self,
-        request: &[u8],
-        modules: &[Module<'_>],
+        request: EncodedRequest<'_>,
         select: Option<&'a mut Select<'a>>,
     ) -> Result<Vec<Vec<u8>>> {
-        Ok(self.run_tasks(request, modules, select)?.into_values().collect())
+        Ok(self.run_tasks(request, select)?.into_values().collect())
     }
-    pub fn run_tasks<'a>(
-        &self,
-        request: &[u8],
-        modules: &[Module<'_>],
-        select: Option<&'a mut Select<'a>>,
-    ) -> Result<Tasks> {
+    pub fn run_tasks<'a>(&self, request: EncodedRequest<'_>, select: Option<&'a mut Select<'a>>) -> Result<Tasks> {
         let _operation = bald_llvm_lto_core::runtime::operation()?;
-        let request = bald_lto_request::decode::decode(request)?;
-        orchestration::Batch::new(&request, modules)?.compile(self, select)
+        let decoded = bald_lto_request::decode::decode(&request.payload)?;
+        orchestration::Batch::new(&decoded, request.modules)?.compile(self, select)
     }
 }
 #[derive(Default)]

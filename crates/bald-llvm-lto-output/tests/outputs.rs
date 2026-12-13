@@ -9,7 +9,7 @@ fn request(flags: u32) -> Request<'static> {
         discarded_comdats: vec![],
         settings: bald_lto_request::Settings::checked([flags, 2, 2, 0, 1]).unwrap(),
         strings: Default::default(),
-        lists: std::array::from_fn(|_| vec![]),
+        lists: Default::default(),
         modules: vec![],
     }
 }
@@ -41,7 +41,7 @@ fn skipped_inputs_get_mapped_directories_and_a_shared_serialized_marker() {
     let dir = tempfile::tempdir().unwrap();
     let prefix = path_string(&dir, "nested");
     let mut q = request(EMIT_INDEXES | EMIT_IMPORTS);
-    q.lists[0] = vec![b"old/a.o", b"old/b.o"];
+    q.lists.skipped = vec![b"old/a.o", b"old/b.o"];
     q.strings.old_prefix = b"old";
     q.strings.new_prefix = prefix.as_bytes();
     q.strings.suffix_replace = b".o;.native";
@@ -79,7 +79,7 @@ fn filesystem_errors_are_returned() {
     fs::write(dir.path().join("blocked"), b"file").unwrap();
     let name = path_string(&dir, "blocked/skipped.o");
     let mut q = request(EMIT_INDEXES);
-    q.lists[0].push(name.as_bytes());
+    q.lists.skipped.push(name.as_bytes());
     assert!(outputs::finish(&q, &BTreeSet::new(), || Ok(vec![])).unwrap_err().to_string().contains("creating"));
 }
 

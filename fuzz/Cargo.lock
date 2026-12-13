@@ -3120,7 +3120,7 @@ dependencies = [
 
 [[package]]
 name = "bald-llvm-lto"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "anyhow",
  "bald-llvm-irsymtab",
@@ -3134,7 +3134,7 @@ dependencies = [
 
 [[package]]
 name = "bald-llvm-lto-adapter"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-dynamic-library",
@@ -3160,7 +3160,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-llvm-lto-bridge"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-dynamic-library",
@@ -3202,7 +3202,7 @@ dependencies = [
 
 [[package]]
 name = "bald-llvm-lto-output"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-llvm-lto-types",
@@ -3211,7 +3211,7 @@ dependencies = [
 
 [[package]]
 name = "bald-llvm-lto-policy"
-version = "4.1.0"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-lto-request",
@@ -3278,7 +3278,7 @@ dependencies = [
 
 [[package]]
 name = "bald-lto-assembly"
-version = "4.0.0"
+version = "4.0.1"
 dependencies = [
  "anyhow",
  "bald-env",
@@ -3343,7 +3343,7 @@ dependencies = [
 
 [[package]]
 name = "bald-lto-request"
-version = "4.1.0"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-error",

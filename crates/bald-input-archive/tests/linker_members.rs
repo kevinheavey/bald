@@ -42,9 +42,12 @@ fn first_linker_member_owns_the_gnu_index() {
             parse_archive_at_path_with_stats(par, &context, "input.a", Path::new("input.a"), &archive, false, 0, true)
         })
         .unwrap();
-        assert_eq!(expanded.members.len(), 1);
-        let index = expanded.index.unwrap();
-        assert_eq!(bald_test_support_par::par(|par| index.names(par, offset)), [b"payload".as_slice()]);
+        assert_eq!(expanded.members().len(), 1);
+        bald_test_support_par::par(|par| {
+            expanded.with_pairs(par, |_, index| {
+                assert_eq!(index.unwrap().names(par, offset), [b"payload".as_slice()]);
+            })
+        });
 
         // A later member cannot mask malformed syntax in the first index.
         assert!(
@@ -60,5 +63,65 @@ fn first_linker_member_owns_the_gnu_index() {
             ))
             .is_err()
         );
+    }
+}
+
+#[test]
+fn duplicate_names_retain_physical_offsets() {
+    use rayon::prelude::*;
+    for threads in [1, 3] {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
+        for thin in [false, true] {
+            for indexed in [false, true] {
+                let mut bytes = if thin { b"!<thin>\n".to_vec() } else { b"!<arch>\n".to_vec() };
+                let first = 8 + 60 + 16;
+                let second = first + 60 + if thin { 0 } else { 2 };
+                let mut index =
+                    [2u32.to_be_bytes(), (first as u32).to_be_bytes(), (second as u32).to_be_bytes()].concat();
+                index.extend_from_slice(b"a\0b\0");
+                member(&mut bytes, "/", &index);
+                for body in [b"01", b"02"] {
+                    if thin {
+                        let len = include_bytes!("../Cargo.toml").len();
+                        bytes.extend_from_slice(
+                            format!("{:<16}{:<12}{:<6}{:<6}{:<8}{len:<10}`\n", "Cargo.toml/", 0, 0, 0, 0).as_bytes(),
+                        );
+                    } else {
+                        member(&mut bytes, "Cargo.toml/", body);
+                    }
+                }
+                let storage = LinkStorage::new();
+                let context = InputContext::new(&storage, Default::default(), false, false, None);
+                bald_test_support_par::install(&pool, |par| {
+                    let parsed = parse_archive_at_path_with_stats(
+                        par,
+                        &context,
+                        "lib.a",
+                        Path::new("lib.a"),
+                        &bytes,
+                        thin,
+                        0,
+                        indexed,
+                    )
+                    .unwrap();
+                    assert_eq!(parsed.members()[0].name, parsed.members()[1].name);
+                    parsed.with_pairs(par, |pairs, index| {
+                        assert_eq!(index.is_some(), indexed);
+                        let entries: Vec<_> = pairs.collect();
+                        for ((member, (at, _)), (offset, name, data)) in
+                            entries.into_iter().zip([(first, b"a", b"01"), (second, b"b", b"02")])
+                        {
+                            assert_eq!(at, offset);
+                            if !thin {
+                                assert_eq!(member.data, data);
+                            }
+                            if let Some(index) = index {
+                                assert_eq!(index.names(par, at), [name.as_slice()]);
+                            }
+                        }
+                    });
+                });
+            }
+        }
     }
 }

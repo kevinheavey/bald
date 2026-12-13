@@ -46,7 +46,7 @@ pub(super) fn with_native_symbols<'link>(
     for payload in payloads(par, storage, name, data)? {
         let native = scan_member_impl::<false>(par, storage, name, payload)?;
         ensure!(
-            !native.is_lto && !native.has_object_only,
+            !native.is_lto() && !native.has_object_only,
             "{name}: native partial payload contains IR or nested payloads"
         );
         symbols.extend_from_slice(native.symbols.rows());

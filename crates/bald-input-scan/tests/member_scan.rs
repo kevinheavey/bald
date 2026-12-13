@@ -173,13 +173,13 @@ fn follows_extended_section_name_index_for_lto_detection() {
     let storage = LinkStorage::new();
     let data = elf_with_extended_shstrndx();
     let scan = bald_test_support_par::par(|par| scan_member_retained(par, &storage, "extended.o", &data)).unwrap();
-    assert!(scan.is_lto);
-    assert!(!scan.summary_known);
+    assert!(scan.is_lto());
+    assert!(!scan.summary_known());
     // The plugin declines this object. The empty native symbol table is
     // authoritative even though the preferred IR summary was unavailable.
     let fallback =
         bald_test_support_par::par(|par| bald_input_scan::scan_elf_member(par, &storage, "extended.o", &data)).unwrap();
-    assert!(fallback.is_lto && fallback.summary_known);
+    assert!(fallback.is_lto() && fallback.summary_known());
     assert!(fallback.symbols.is_empty());
     assert_eq!(fallback.has_object_only, scan.has_object_only);
 }

@@ -49,8 +49,7 @@ impl<'a> Ready<'_, 'a> {
 pub(super) fn prepare<'i, 'a>(
     par: &bald_par::Par,
     storage: &'a LinkStorage,
-    members: Vec<Member<'a>>,
-    spans: Vec<(usize, usize)>,
+    pairs: bald_input_archive::MemberPairs<'a>,
     (path, index): (&str, &'i Index<'a>),
     rlib: bool,
     min_len: usize,
@@ -58,9 +57,7 @@ pub(super) fn prepare<'i, 'a>(
     if index.groups().is_none() {
         anyhow::ensure!(index.validate(par).is_some(), "malformed GNU archive index");
     }
-    let pending = par
-        .into_iter(members)
-        .zip(par.into_iter(spans))
+    let pending = pairs
         .with_min_len(min_len)
         .map_par(|par, (member, (offset, _))| {
             let elf = member.data.starts_with(b"\x7fELF");
@@ -99,7 +96,7 @@ fn certify(index: &Index<'_>, pending: &[Pending<'_>]) -> bool {
         let Disposition::Scanned(scan) = &record.disposition else {
             return false;
         };
-        if scan.is_lto {
+        if scan.is_lto() {
             return false;
         }
         let plain = scan.metadata.first().is_some_and(|row| row.flags & GsymMeta::PLAIN_NATIVE_MEMBER != 0);
@@ -203,8 +200,7 @@ mod tests {
         let scan = MemberScan {
             symbols: bald_input_types::LazyRows::Ready(&symbols),
             metadata: &metadata,
-            is_lto: false,
-            summary_known: true,
+            summary: bald_input_scan::Summary::Native,
             has_deplibs: false,
             has_object_only: false,
         };
@@ -230,7 +226,7 @@ mod tests {
             for disposition in [
                 Disposition::Excluded,
                 Disposition::Unscanned,
-                Disposition::Scanned(MemberScan { is_lto: true, ..scan }),
+                Disposition::Scanned(MemberScan { summary: bald_input_scan::Summary::KnownLto, ..scan }),
             ] {
                 let pending = Pending { member: Member { name: "a(member)", data }, offset: 64, disposition };
                 assert!(!certify(&index, &[pending]));

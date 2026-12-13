@@ -12,7 +12,7 @@ fn scanned_native_globals_are_reused() {
     let storage = LinkStorage::new();
     let bytes = lto_opts_object(false);
     let scan = bald_test_support_par::par(|par| scan_elf_member(par, &storage, "native.o", &bytes)).unwrap();
-    assert!(!scan.is_lto);
+    assert!(!scan.is_lto());
     assert_eq!(scan.metadata.len(), 1);
     let parsed =
         bald_test_support_par::par(|par| parse_object_prehashed(par, &storage, "native.o", &bytes, scan.metadata))
@@ -25,7 +25,7 @@ fn prehashed_globals_do_not_hide_slim_lto() {
     let storage = LinkStorage::new();
     let bytes = lto_opts_object(true);
     let scan = bald_test_support_par::par(|par| scan_elf_member(par, &storage, "slim.o", &bytes)).unwrap();
-    assert!(scan.is_lto);
+    assert!(scan.is_lto());
     for result in [
         bald_test_support_par::par(|par| parse_object(par, &storage, "slim.o", &bytes)),
         bald_test_support_par::par(|par| parse_object_prehashed(par, &storage, "slim.o", &bytes, scan.metadata)),

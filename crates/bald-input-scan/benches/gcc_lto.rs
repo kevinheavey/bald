@@ -66,8 +66,8 @@ fn main() {
         black_box((scan.symbols, scan.metadata));
     };
     let scan = bald_test_support_par::par(|par| scan_member_retained(par, &storage, "gcc.o", &bytes)).unwrap();
-    assert!(scan.summary_known);
-    assert_eq!(scan.is_lto, f[0] != 0);
+    assert!(scan.summary_known());
+    assert_eq!(scan.is_lto(), f[0] != 0);
     let count = scan.symbols.len();
     let mut fingerprint = 0u64;
     for (symbol, meta) in scan.symbols.iter().zip(scan.metadata) {

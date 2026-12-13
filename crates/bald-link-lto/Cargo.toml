@@ -41,6 +41,7 @@ bald-input-storage.workspace = true
 bald-input-types.workspace = true
 bald-lto.workspace = true
 bald-lto-abi.workspace = true
+bald-lto-initial-bindings.workspace = true
 bald-lto-resolution.workspace = true
 bald-script-sections.workspace = true
 bald-version-script.workspace = true
