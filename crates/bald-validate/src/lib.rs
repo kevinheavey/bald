@@ -6,7 +6,9 @@ use bald_validate_got::fields;
 use bald_validate_placement::{Location, ordinary::Layout};
 
 use bald_validate_bindings::{Bindings, debug, gc};
-use bald_validate_elf::{Elf, ReadError, mapping, parse, properties};
+use bald_validate_elf::{Elf, ReadError, parse, properties};
+use bald_validate_placement::mapping;
+use bald_validate_startup::ifunc;
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -42,7 +44,7 @@ pub struct Coverage {
     pub bytes: u64,
     /// Live unwind descriptions, checked separately from ordinary contributions.
     pub frames: usize,
-    /// Distinct loader writes required by the PIE's input fields.
+    /// Distinct dynamic relocations, including static startup IRELATIVE writes.
     pub dynamic_fields: usize,
     pub retained_fields: usize,
     /// Number of additional functions sharing a checked placement.
@@ -378,7 +380,7 @@ fn check<'a>(
     if bindings.has_special_definitions()
         && (dynamic || options.reserved || options.replaced || options.emit_relocs || options.icf.is_some())
     {
-        return Err(Error::Unsupported("absolute and COMMON definitions need a full static link".into()));
+        return Err(Error::Unsupported("absolute, COMMON and IFUNC definitions need a full static link".into()));
     }
     let common = bindings.common_prefix(&objects, &dead, &out, options.gc_sections)?;
     let (layout, expected) = inventory(&objects, options, &dead, common)?;
@@ -404,6 +406,7 @@ fn check<'a>(
             options.data,
             options.replaced.then_some(image),
             options.replaced || options.eh_frame_hdr && has_frame,
+            objects.iter().any(|obj| obj.sections.iter().any(|s| s.name == b".tm_clone_table")),
         )
         .map_err(output_error)?;
     }
@@ -434,6 +437,7 @@ fn check<'a>(
                 || !dynamic && bald_validate_got::generated(name)
                 || request.is_some() && bald_validate_client::generated(name)
                 || bald_validate_startup::generated(name)
+                || !dynamic && ifunc::generated(name)
                 || options.pie.is_some() && bald_validate_pie::generated(name)
         })?
     };
@@ -461,13 +465,15 @@ fn check<'a>(
     groups.check_output(&out, |id| locations.get(&id).map(|p| (p.output, p.address))).map_err(output_error)?;
     let bounds =
         bald_validate_startup::boundaries(&objects, &out, options.driver, options.stripped).map_err(output_error)?;
-    bindings.check_symbols(&objects, &locations, &out, options.stripped, &dead)?;
+    let lld = options.driver == Some(bald_validate_invocation::Driver::Lld);
+    bindings.check_symbols(&objects, &locations, &out, options.stripped, lld, &dead)?;
     let client = request
         .map(|req| {
             bald_validate_client::check(&objects, &out, |file, section| locations.contains_key(&(file, section)), req)
         })
         .transpose()
         .map_err(output_error)?;
+    let mut iplt = ifunc::Table::new(&out).map_err(output_error)?;
     let mut got = if dynamic {
         bald_validate_got::Table::default()
     } else {
@@ -536,14 +542,24 @@ fn check<'a>(
                         let chosen = objects[owner].symbols[row];
                         objects[owner].sections.get(chosen.section).is_some_and(bald_validate_tls::is_tls)
                     });
-                    if bald_validate_tls::is_tpoff(r.kind) {
+                    if bald_validate_tls::is_tpoff(r.kind) || r.kind == bald_validate_got::GOTTPOFF {
+                        if r.kind == bald_validate_got::GOTTPOFF && (dynamic || s.flags & 4 == 0) {
+                            return Err(Error::Unsupported("expected static GOTTPOFF code".into()));
+                        }
                         if !is_tls || sym.kind != 6 {
                             return Err(Error::Unsupported("expected a TLS winner".into()));
                         }
+                        // GOTTPOFF's -4 is the RIP bias for the input GOT
+                        // load, never an addend to the thread displacement.
+                        let offset = if r.kind == bald_validate_got::GOTTPOFF {
+                            bald_validate_elf::Rela { kind: 23, addend: 0, ..*r }
+                        } else {
+                            *r
+                        };
                         return tls
                             .as_ref()
                             .ok_or_else(|| Error::Unsupported("missing TLS module".into()))?
-                            .tpoff(bindings.address(&objects, &locations, file, r.symbol)?, r)
+                            .tpoff(bindings.address(&objects, &locations, file, r.symbol)?, &offset)
                             .map_err(output_error);
                     }
                     if is_tls || sym.kind == 6 {
@@ -555,6 +571,14 @@ fn check<'a>(
                             || target.is_none() && sym.bind != 2 && !bounds.contains_key(sym.name))
                     {
                         return Err(Error::Unsupported("GOT relocation outside static code references".into()));
+                    }
+                    if let Some((owner, row)) = target
+                        && objects[owner].symbols[row].kind == 10
+                    {
+                        let resolver = bindings.address(&objects, &locations, file, r.symbol)?;
+                        return iplt
+                            .resolve((owner, row), resolver, loc.address, s.flags & 1 != 0, r)
+                            .map_err(output_error);
                     }
                     if let Some(&v) = bounds.get(obj.symbols[r.symbol].name) {
                         return Ok(v);
@@ -577,6 +601,7 @@ fn check<'a>(
         return Err(Error::Contradiction(format!("incomplete scan, expected {:?}, checked {coverage:?}", expected)));
     }
     coverage.folded = folded;
+    coverage.dynamic_fields = iplt.finish().map_err(output_error)?;
     coverage.excluded_debug = excluded_debug;
     coverage.frames = bald_validate_frames::check_header(
         &objects,

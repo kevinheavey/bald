@@ -2,7 +2,8 @@
 
 // Test the mapping relation directly with independent ELF records. The
 // record reader and the content checkers have their own byte-level tests.
-use bald_validate_elf::{Elf, ReadError, Section, Segment, mapping};
+use bald_validate_elf::{Elf, ReadError, Section, Segment};
+use bald_validate_placement::mapping;
 use object::elf::{PT_DYNAMIC, PT_GNU_EH_FRAME, PT_GNU_RELRO, PT_LOAD, SHT_DYNAMIC, SHT_NOBITS, SHT_PROGBITS};
 
 fn section(name: &'static [u8], flags: u64, offset: u64, size: u64) -> Section<'static> {
@@ -174,4 +175,22 @@ fn patch_loads_allow_live_content_but_no_unowned_bytes() {
     }
     elf.segments[5].flags = 6;
     assert!(mapping::check(&elf, None, None, Some(&bytes)).is_err());
+}
+
+#[test]
+fn empty_crt_marker_preserves_word_alignment_but_never_backs_bss() {
+    let data = section(b".data", 3, 0x2000, 4);
+    let mut bss = section(b".bss", 3, 0x2020, 24);
+    bss.kind = SHT_NOBITS;
+    bss.align = 32;
+    bss.offset = 0x2008;
+    let mut elf = image(&[data, bss], &[segment(PT_LOAD, 6, 0x2000, 8, 56)]);
+    let with_crt = |elf: &Elf<'_>| mapping::check_static(elf, None, None, None, false, true);
+    assert!(check(&elf).is_err());
+    with_crt(&elf).unwrap();
+    for size in [3, 5, 7, 9, 16, 33] {
+        elf.segments[2].filesz = size;
+        elf.sections[2].offset = 0x2000 + size;
+        assert!(with_crt(&elf).is_err(), "file extent {size}");
+    }
 }

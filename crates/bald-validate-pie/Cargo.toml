@@ -16,3 +16,4 @@ object = { version = "0.38.1", default-features = false, features = ["elf"] }
 
 [dev-dependencies]
 tempfile.workspace = true
+bald-validate-placement = { path = "../bald-validate-placement" }

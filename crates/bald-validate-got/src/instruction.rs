@@ -85,8 +85,16 @@ pub(super) fn check(original: &[u8], actual: &[u8], base: u64, r: &Rela) -> Resu
         input(original, at, r.kind).ok_or_else(|| Error::Unsupported(format!("GOT instruction at offset {at:#x}")))?;
     let header = &actual[start..at];
     let field = &actual[at..end];
+    // Initial-exec MOV loads a signed TP displacement via the GOT.
+    // Local-exec MOV r64, imm32 must sign-extend to that same offset.
+    // A LEA would instead form an address and is never equivalent here.
+    if r.kind == crate::GOTTPOFF && (!matches!(rex, 0x48 | 0x4c) || op != 0x8b) {
+        return Err(Error::Unsupported("unexpected GOTTPOFF instruction".into()));
+    }
     let reference = if header == &original[start..at] {
         Reference::Slot(relative(base, end, field)?)
+    } else if r.kind == crate::GOTTPOFF && !immediate(header, rex, op, mode) {
+        return Err(Error::Contradiction("invalid GOTTPOFF relaxation".into()));
     } else if op == 0xff && mode == 0x25 && header[0] == 0xe9 && field[3] == 0x90 {
         // Six-byte indirect JMP -> five-byte direct JMP plus NOP.
         Reference::Direct(relative(base, end - 1, &actual[at - 1..end - 1])?)

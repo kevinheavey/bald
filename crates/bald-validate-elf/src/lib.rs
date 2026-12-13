@@ -3,7 +3,6 @@
 #![forbid(unsafe_code)]
 
 pub mod dynamic;
-pub mod mapping;
 pub mod properties;
 
 use object::LittleEndian as Le;
@@ -149,9 +148,23 @@ fn symbols<'a>(
         .collect()
 }
 
-fn relocations(sections: &[Section<'_>], symtab: Option<usize>, symbol_count: usize) -> Result<Vec<Rela>, String> {
+fn relocations(
+    kind: u16,
+    sections: &[Section<'_>],
+    symtab: Option<usize>,
+    symbol_count: usize,
+) -> Result<Vec<Rela>, String> {
     let mut result = Vec::new();
     for table in sections.iter().filter(|s| s.kind == elf::SHT_RELA) {
+        // Static IRELATIVE rows have no symbol table. The IPLT checker
+        // consumes every such row directly from its allocated payload.
+        if kind == elf::ET_EXEC && table.name == b".rela.iplt" && table.flags == 2 && table.link == 0 && table.info == 0
+        {
+            if !table.size.is_multiple_of(24) {
+                return Err("partial IPLT record".into());
+            }
+            continue;
+        }
         if Some(table.link) != symtab || table.info == 0 || table.info >= sections.len() {
             return Err("invalid RELA symbol table or target section".into());
         }
@@ -326,6 +339,6 @@ fn read(data: &[u8], pie: bool) -> Result<Elf<'_>, ReadError> {
         Some(i) => symbols(headers, &sections[i], data)?,
         None => Vec::new(),
     };
-    let relas = if pie { Vec::new() } else { relocations(&sections, symtab, symbols.len())? };
+    let relas = if pie { Vec::new() } else { relocations(kind, &sections, symtab, symbols.len())? };
     Ok(Elf { kind, entry: header.e_entry(Le), phoff, sections, segments, symbols, relas })
 }

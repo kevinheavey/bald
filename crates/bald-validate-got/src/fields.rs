@@ -62,7 +62,7 @@ pub fn check<E: From<Error>>(
     base: u64,
     relocs: &[Rela],
     got: &mut crate::Table<'_>,
-    resolve: impl Fn(&Rela) -> Result<u64, E>,
+    mut resolve: impl FnMut(&Rela) -> Result<u64, E>,
 ) -> Result<usize, E> {
     if original.len() != actual.len() {
         return Err(E::from(Error::Contradiction("contribution length changed".into())));

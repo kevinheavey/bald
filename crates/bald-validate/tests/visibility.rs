@@ -34,3 +34,37 @@ fn visibility_accumulates_across_declarations_and_the_winner() {
         );
     }
 }
+
+#[test]
+fn lld_localized_hidden_winner_is_not_a_same_named_local() {
+    use std::fs;
+    use std::os::unix::process::CommandExt;
+    use std::process::Command;
+
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    assemble(dir, "a.o", ".globl _start\n_start: call f\n.local g\n.type g,@function\ng: ret\n");
+    assemble(dir, "b.o", ".globl f\n.protected f\nf: ret\n.weak g\n.hidden g\n.type g,@function\ng: ret\n");
+    let args = ["ld.lld", "--no-fork", "--no-incremental", "-static", "-e", "_start", "-o", "out", "a.o", "b.o"];
+    let command = bald_validate_invocation::capture(dir, &args.map(Into::into)).unwrap();
+    common::run(dir, Command::new(fs::canonicalize(linker).unwrap()).arg0(args[0]).args(&args[1..]));
+    let output = fs::read(dir.join("out")).unwrap();
+    bald_validate::validate_invocation(&command, &output).unwrap();
+    let image = parse(&output).unwrap();
+    let symtab = image.sections.iter().find(|s| s.name == b".symtab").unwrap().offset as usize;
+    let field = |visibility| {
+        let row = image.symbols.iter().position(|s| s.name == b"g" && s.vis == visibility).unwrap();
+        assert_eq!(image.symbols[row].bind, 0);
+        symtab + 24 * row + 5
+    };
+    for sites in [vec![field(2)], vec![field(0)], vec![field(0), field(2)]] {
+        let mut bad = output.clone();
+        for at in sites {
+            bad[at] ^= 2;
+        }
+        assert!(matches!(bald_validate::validate_invocation(&command, &bad), Err(Error::Contradiction(_))));
+    }
+}

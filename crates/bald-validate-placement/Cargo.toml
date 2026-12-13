@@ -12,3 +12,6 @@ workspace = true
 
 [dependencies]
 bald-validate-elf = { path = "../bald-validate-elf" }
+
+[dev-dependencies]
+object = { version = "0.38.1", default-features = false, features = ["read_core", "elf", "std", "unaligned"] }

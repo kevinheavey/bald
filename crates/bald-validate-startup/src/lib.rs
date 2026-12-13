@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 pub mod crt;
+pub mod ifunc;
 
 use bald_validate_elf::{Elf, ReadError, Section};
 use object::elf;
@@ -167,7 +168,7 @@ pub fn locate(objects: &[Elf<'_>], image: &Elf<'_>, discarded: &BTreeSet<Id>) ->
 /// Script-defined bounds for the default x86-64 startup arrays. Their
 /// names are exact, so similarly named user symbols still bind normally.
 pub fn is_boundary(name: &[u8]) -> bool {
-    boundary(name).is_some()
+    boundary(name).is_some() || ifunc::boundary(name)
 }
 
 fn boundary(name: &[u8]) -> Option<(usize, bool)> {
@@ -236,16 +237,21 @@ pub fn boundaries<'a>(
 ) -> Result<BTreeMap<&'a [u8], u64>, ReadError> {
     let mut expected = BTreeMap::new();
     for symbol in objects.iter().flat_map(|obj| &obj.symbols) {
-        let Some((phase, end)) = boundary(symbol.name) else { continue };
+        if !is_boundary(symbol.name) {
+            continue;
+        }
         if image.kind != elf::ET_EXEC
             || !matches!(symbol.bind, elf::STB_GLOBAL | elf::STB_WEAK)
             || !matches!(symbol.vis, elf::STV_DEFAULT | elf::STV_HIDDEN)
             || (symbol.section, symbol.kind, symbol.value, symbol.size) != (0, 0, 0, 0)
         {
-            return Err(ReadError::Unsupported("expected an undefined static array boundary".into()));
+            return Err(ReadError::Unsupported("expected an undefined static startup boundary".into()));
         }
         if let std::collections::btree_map::Entry::Vacant(entry) = expected.entry(symbol.name) {
-            entry.insert(bound(image, driver, phase, end)?);
+            entry.insert(match boundary(symbol.name) {
+                Some((phase, end)) => bound(image, driver, phase, end)?,
+                None => ifunc::bound(image, symbol.name)?,
+            });
         }
     }
     let mut seen = BTreeSet::new();
