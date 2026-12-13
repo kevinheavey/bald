@@ -132,3 +132,18 @@ fn private_archive_winners_precede_dsos_and_only_exact_versions_discharge_refere
         assert!(matches!(select_dynamic(&cmd),Err(Error::Unsupported(s)) if s.contains("DSO reference")), "{tail}");
     }
 }
+
+#[test]
+fn public_function_pulled_before_a_shared_provider_must_be_checked_as_an_export() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fixture(dir);
+    fs::write(dir.join("function.s"), ".globl hello\n.type hello,@function\nhello: ret\n.size hello,.-hello\n")
+        .unwrap();
+    run(dir, "as", &["--64", "-o", "function.o", "function.s"]);
+    run(dir, "ar", &["crs", "function.a", "function.o"]);
+    let cmd = link(dir, "ld.bfd start.o thin.a function.a libhello.so.1");
+    assert_eq!(select_dynamic(&cmd).unwrap().objects[2], fs::read(dir.join("function.o")).unwrap());
+    let reversed = link(dir, "ld.bfd start.o thin.a libhello.so.1 function.a");
+    assert!(matches!(select_dynamic(&reversed),Err(Error::Unsupported(s)) if s.contains("nonisolated")));
+}

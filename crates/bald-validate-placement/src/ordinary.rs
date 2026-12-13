@@ -222,6 +222,35 @@ impl Layout {
         self.offsets.iter().map(|(&id, &(name, _))| (id, name))
     }
 
+    /// Extend the family to include storage for imported data. Preserve
+    /// the ordinary contributions as one aligned block, in input order.
+    /// The caller checks all generated objects and the full extent.
+    pub fn share(&mut self, objects: &[Elf<'_>], name: &'static [u8], prefix: u64, total: u64) -> Result<(), Error> {
+        if !matches!(name, b".bss" | b".data.rel.ro") || prefix > total {
+            return Err(Error::Contradiction("invalid shared section extent".into()));
+        }
+        let size = self.sizes.insert(name, total).unwrap_or_default();
+        let align = self
+            .offsets
+            .iter()
+            .filter(|(_, (family, _))| *family == name)
+            .map(|(&(file, idx), _)| objects[file].sections[idx].align.max(1))
+            .max()
+            .unwrap_or(1);
+        let start = prefix
+            .checked_next_multiple_of(align)
+            .ok_or_else(|| Error::Contradiction("shared section alignment overflow".into()))?;
+        if start > total || size > total - start {
+            return Err(Error::Contradiction("ordinary data outside shared section".into()));
+        }
+        for (family, offset) in self.offsets.values_mut() {
+            if *family == name {
+                *offset += start;
+            }
+        }
+        Ok(())
+    }
+
     pub fn rodata_size(&self) -> u64 {
         self.sizes.get(b".rodata".as_slice()).copied().unwrap_or_default()
     }

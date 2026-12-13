@@ -37,7 +37,7 @@ pub fn check_static(
         data,
         replaced,
         Profile { frames: frame_header, ..Profile::default() },
-        if clone_table { Padding::CloneTable } else { Padding::Plain },
+        if clone_table { Padding::CloneTable(None) } else { Padding::Plain },
     )
 }
 
@@ -53,7 +53,7 @@ pub fn check_pie(elf: &Elf<'_>) -> Result<(), Error> {
 #[derive(Clone, Copy)]
 enum Padding<'a> {
     Plain,
-    CloneTable,
+    CloneTable(Option<&'a [u8]>),
     Reserved(&'a [u8]),
 }
 
@@ -131,7 +131,7 @@ struct Profile {
 
 /// Check a hosted executable. The client checker additionally verifies the
 /// interpreter request and path, dynamic tags and eager/lazy binding.
-pub fn check_client(elf: &Elf<'_>, pie: bool, frame_header: bool) -> Result<(), Error> {
+pub fn check_client(elf: &Elf<'_>, pie: bool, frame_header: bool, clone_image: Option<&[u8]>) -> Result<(), Error> {
     if !matches!((elf.kind, pie), (3, true) | (2, false)) {
         return Err(Contradiction("wrong executable type for dynamic client".into()));
     }
@@ -153,7 +153,8 @@ pub fn check_client(elf: &Elf<'_>, pie: bool, frame_header: bool) -> Result<(), 
         }
     }
     let profile = Profile { client: true, frames: frame_header, shared: false };
-    check_loads(elf, None, None, None, profile, Padding::Plain)
+    let padding = clone_image.map_or(Padding::Plain, |bytes| Padding::CloneTable(Some(bytes)));
+    check_loads(elf, None, None, None, profile, padding)
 }
 
 fn check_loads(
@@ -433,11 +434,30 @@ fn check_contents(
                     && bss.addr >= cursor
                     && bss.addr.checked_next_multiple_of(alignment) == Some(s.addr)
             });
+        // Both GCC CRT objects contribute an empty eight-aligned clone
+        // table between .data and .bss. The separate CRT checker verifies
+        // the two input markers and both resulting symbol addresses.
+        let after_clone = if let Padding::CloneTable(Some(image)) = padding
+            && index > 0
+            && sections[index - 1].name == b".data"
+            && s.name == b".bss"
+        {
+            let start = end(p.offset, initialized)?;
+            let limit = end(p.offset, p.filesz)?;
+            if cursor.checked_next_multiple_of(8) != Some(end(p.vaddr, p.filesz)?)
+                || image.get(start as usize..limit as usize).is_none_or(|b| b.iter().any(|&v| v != 0))
+            {
+                return Err(Contradiction("wrong CRT clone table padding".into()));
+            }
+            cursor.checked_next_multiple_of(alignment.max(8)) == Some(s.addr)
+        } else {
+            false
+        };
         // A shrinking search table can leave unused entries before .eh_frame.
         let placement = if lazy_prefix || frames && !client && s.name == b".eh_frame" {
             s.addr >= cursor && s.addr.is_multiple_of(align)
         } else {
-            after_tls || cursor.checked_next_multiple_of(alignment) == Some(s.addr)
+            after_tls || after_clone || cursor.checked_next_multiple_of(alignment) == Some(s.addr)
         };
         let flags = match permissions {
             5 => 6,
@@ -486,7 +506,7 @@ fn check_contents(
     let file_tail = protected != 0 && p.filesz == relro_size;
     // A discarded empty GCC clone table can still align the end of
     // file-backed data. BSS itself must remain entirely zero-filled.
-    let marker = matches!(padding, Padding::CloneTable)
+    let marker = matches!(padding, Padding::CloneTable(_))
         && matches!(sections, [.., data, bss]
         if data.name == b".data" && bss.name == b".bss"
         && bss.offset == end(p.offset, p.filesz)?

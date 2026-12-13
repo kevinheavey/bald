@@ -27,6 +27,7 @@ pub(super) struct Expected {
 pub(super) type Version<'a> = (usize, &'a [u8]);
 pub(super) type Imports<'a> = BTreeMap<(&'a [u8], Option<Version<'a>>), Expected>;
 
+#[derive(Default)]
 struct Demand<'a> {
     name: &'a [u8],
     version: Option<&'a [u8]>,
@@ -42,6 +43,7 @@ fn demands<'a>(
     libraries: &[Dependency<'_>],
     fixed: bool,
     lld: bool,
+    gc: bool,
 ) -> Result<(Vec<Demand<'a>>, Option<u32>), ReadError> {
     let mut local = BTreeSet::new();
     for (file, obj) in objects.iter().enumerate() {
@@ -58,6 +60,27 @@ fn demands<'a>(
     let mut absolute_weak = BTreeSet::new();
     let mut resolver = None;
     for (file, obj) in objects.iter().enumerate() {
+        // A compiler can require a particular runtime even without a
+        // relocation. libstdc++ uses this for ios_base_library_init.
+        // Section GC removes declarations with no live use.
+        if !gc {
+            let used: BTreeSet<_> = obj.relas.iter().map(|r| r.symbol).collect();
+            for (row, s) in obj.symbols.iter().enumerate() {
+                if (s.section, s.bind, s.vis, s.value, s.size) != (0, elf::STB_GLOBAL, elf::STV_DEFAULT, 0, 0)
+                    || !matches!(s.kind, elf::STT_NOTYPE | elf::STT_FUNC | elf::STT_OBJECT)
+                    || used.contains(&row)
+                    || local.contains(s.name)
+                    || s.name.contains(&b'@')
+                    || !libraries.iter().any(|d| d.library.lookup(s.name, None).is_some())
+                {
+                    continue;
+                }
+                demands
+                    .entry(s.name)
+                    .or_insert_with(|| Demand { name: s.name, kind: s.kind, ..Demand::default() })
+                    .weak = false;
+            }
+        }
         let helper = bald_validate_got::tls::resolver(obj).map_err(|s| Unsupported(s.into()))?;
         for r in &obj.relas {
             if !live(file, r.section) || r.kind == elf::R_X86_64_TLSDESC_CALL {
@@ -151,8 +174,7 @@ fn demands<'a>(
                 version,
                 weak: true,
                 kind: s.kind,
-                references: BTreeSet::new(),
-                provided: None,
+                ..Demand::default()
             });
             if tls != (d.kind == elf::STT_TLS) {
                 return Err(Unsupported("mixed TLS and ordinary import".into()));
@@ -169,18 +191,18 @@ fn demands<'a>(
     // fixed-address immediate uses. They must have no loader writes.
     if lld {
         for name in absolute_weak {
-            demands.insert(
-                name,
-                Demand {
-                    name,
-                    version: None,
-                    weak: true,
-                    kind: elf::STT_NOTYPE,
-                    references: BTreeSet::new(),
-                    provided: None,
-                },
-            );
+            demands.insert(name, Demand { name, weak: true, kind: elf::STT_NOTYPE, ..Demand::default() });
         }
+    }
+    // Relaxing every GD or LD pair eliminates the call sites, but
+    // resolution against the glibc loader precedes that relaxation.
+    // The versioned import retains its provider without a PLT/GOT use.
+    let helper = b"__tls_get_addr".as_slice();
+    if resolver.is_some() && libraries.iter().any(|d| d.library.lookup(helper, None).is_some()) {
+        if local.contains(helper) || demands.contains_key(helper) {
+            return Err(Unsupported("mixed TLS resolver demands".into()));
+        }
+        demands.insert(helper, Demand { name: helper, kind: elf::STT_FUNC, ..Demand::default() });
     }
     if demands.is_empty() && (fixed || resolver.is_some() || !libraries.iter().any(|d| !d.as_needed)) {
         return Err(Unsupported("client without imports".into()));
@@ -217,8 +239,9 @@ pub(super) fn resolve<'a>(
     libraries: &[Dependency<'a>],
     fixed: bool,
     lld: bool,
+    gc: bool,
 ) -> Result<Scope<'a>, ReadError> {
-    let (mut unresolved, resolver) = demands(objects, live, libraries, fixed, lld)?;
+    let (mut unresolved, resolver) = demands(objects, live, libraries, fixed, lld, gc)?;
     let mut needed = Vec::new();
     let mut names = BTreeSet::new();
     for (index, dependency) in libraries.iter().enumerate() {
@@ -226,7 +249,12 @@ pub(super) fn resolve<'a>(
             return Err(Unsupported("repeated client library SONAME".into()));
         }
         if offer(&mut unresolved, index, dependency.as_needed, |d| dependency.library.lookup(d.name, d.version)) {
-            if resolver.is_some() && dependency.library.lookup(b"__tls_get_addr", None).is_some() {
+            if resolver.is_some()
+                && let Some(e) = dependency.library.lookup(b"__tls_get_addr", None)
+                && (dependency.library.soname() != b"ld-linux-x86-64.so.2"
+                    || e.version != Some(b"GLIBC_2.3")
+                    || (e.symbol.bind, e.symbol.kind) != (elf::STB_GLOBAL, elf::STT_FUNC))
+            {
                 return Err(Unsupported("user-defined TLS resolver".into()));
             }
             needed.push(index);
@@ -235,6 +263,16 @@ pub(super) fn resolve<'a>(
     let mut expected = BTreeMap::new();
     for d in unresolved {
         let (version, definition, kind) = match d.provided {
+            // The import denotes the address selected by this resolver.
+            // Verify its provider row and version, never its return value.
+            Some((index, export)) if export.symbol.kind == elf::STT_GNU_IFUNC => {
+                if !matches!(d.kind, elf::STT_FUNC | elf::STT_NOTYPE)
+                    || !d.references.iter().all(|&(_, _, a)| matches!(a, Access::Got | Access::Plt))
+                {
+                    return Err(Unsupported("IFUNC import outside PLT or GOT".into()));
+                }
+                (export.version.map(|name| (index, name)), Some((index, export.row)), elf::STT_FUNC)
+            }
             Some((index, export)) => {
                 if (d.kind == elf::STT_TLS) != (export.symbol.kind == elf::STT_TLS)
                     || export.symbol.kind != elf::STT_FUNC
@@ -324,14 +362,8 @@ pub(super) fn bindings(
 fn two_providers_two_names_choose_first_retained_definition() {
     // All visibility/version lookup outcomes for two independent imports.
     let (a, b, weak, optional): ([bool; 2], [bool; 2], [bool; 2], [bool; 2]) = kani::any();
-    let demand = |i: usize| Demand {
-        name: if i == 0 { b"a" } else { b"b" },
-        version: None,
-        weak: weak[i],
-        kind: 2,
-        references: BTreeSet::new(),
-        provided: None,
-    };
+    let demand =
+        |i: usize| Demand { name: if i == 0 { b"a" } else { b"b" }, weak: weak[i], kind: 2, ..Demand::default() };
     // Empty reference sets never allocate. Leave unrelated tree destruction outside this proof.
     let mut symbols = std::mem::ManuallyDrop::new([demand(0), demand(1)]);
     let lookup = |d: &Demand<'static>, available: [bool; 2]| {

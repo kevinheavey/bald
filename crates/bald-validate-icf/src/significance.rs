@@ -79,7 +79,7 @@ pub(super) fn significant(obj: &Elf<'_>) -> Result<BTreeSet<usize>, Error> {
 // folded function only at direct call/jump instructions. Decode from
 // the function start in both the input and relocated image. An e8 byte
 // inside another instruction's immediate cannot establish a call.
-fn branches(bytes: &[u8]) -> BTreeSet<u64> {
+pub(super) fn branches(bytes: &[u8]) -> BTreeSet<u64> {
     Decoder::new(64, bytes, DecoderOptions::NONE)
         .into_iter()
         .take_while(|i| !i.is_invalid())

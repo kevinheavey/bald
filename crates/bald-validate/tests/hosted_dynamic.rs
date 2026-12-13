@@ -195,7 +195,7 @@ fn local_client_got_slots_are_used_and_rebased() {
     let source = r#"
 #include <stdio.h>
 #include <stdint.h>
-__attribute__((visibility("hidden"))) long local_data = 7;
+__attribute__((visibility("hidden"))) int local_data = 7;
 int main(void) {
     uintptr_t n = (uintptr_t)&local_data;
     __asm__ volatile ("subq local_data@GOTPCREL(%%rip), %0": "+r"(n)::"cc");
@@ -297,4 +297,32 @@ int main(void) {
     let mut cmd = saved.invocation;
     cmd.unchecked.retain(|f| f != "-z now");
     assert!(matches!(validate_invocation(&cmd, &saved.image), Err(Error::Contradiction(_))));
+}
+
+#[test]
+#[ignore = "requires GCC, glibc, Bald and the link_snapshot example"]
+fn mixed_copy_and_ordinary_data() {
+    let source = r#"
+        #include <stdio.h>
+        #include <unistd.h>
+        volatile int count;
+        __attribute__((aligned(128))) volatile char diagnostics[16];
+        int main(void) {
+            count = optind;
+            setbuf(stderr,0);
+            fprintf(stdout,"combined %d\n",count);
+            return 0;
+        }
+    "#;
+    for driver in ["bfd", "lld"] {
+        let saved = hosted::link(
+            "gcc",
+            driver,
+            source,
+            &["-fPIE", "-pie", "-fno-use-linker-plugin", "-Wl,--build-id=0x1234abcd"],
+            b"combined 1\n",
+        );
+        let coverage = validate_invocation(&saved.invocation, &saved.image).unwrap();
+        assert!(coverage.dynamic_fields >= 3);
+    }
 }

@@ -84,8 +84,8 @@ fn inspect(obj: &Elf<'_>, excluded: &mut Exclusions) -> Result<(), &'static str>
             return Err("DWARF reference outside defined sections");
         }
         let width = match r.kind {
-            1 => 8,  // R_X86_64_64
-            10 => 4, // R_X86_64_32
+            1 => 8,                                                                      // R_X86_64_64
+            10 => 4,                                                                     // R_X86_64_32
             21 if symbol.kind == 6 && target.is_some_and(|s| s.flags & 0x400 != 0) => 4, // DTPOFF32
             _ => return Err("unsupported DWARF relocation kind"),
         };

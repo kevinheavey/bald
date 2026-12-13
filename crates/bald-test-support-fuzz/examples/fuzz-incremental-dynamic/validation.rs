@@ -13,6 +13,9 @@ use std::fs;
 use std::path::Path;
 
 const PREFIXES: &[(u64, &[&str], &[usize])] = &[
+    (63036, &["add_import", "constant", "body", "body+skip"], &[0, 1, 1, 1, 1]),
+    (70003, &["constant+constant", "add_import", "body", "constant"], &[0, 0, 1, 1, 1]),
+    (435882, &["add_import", "binding", "add_call", "constant"], &[0, 1, 1, 1, 1]),
     (101869, &["add_func", "skip+drop_func", "drop_call", "add_import+add_call"], &[0, 0, 0, 0, 1]),
     (150970, &["add_import", "body", "binding"], &[0, 1, 1, 1]),
     (282935, &["add_import+add_call", "body", "drop_call"], &[0, 1, 1, 1]),
@@ -128,6 +131,23 @@ fn replay(linker: &Path, seed: u64, edits: &[&str], counts: &[usize]) -> Result<
         }
         if layout {
             let image = Image::read(&c.dir.join("out"));
+            // The relinked caller in this history still branches to
+            // the retired entry. A moved body is insufficient evidence.
+            if seed == 63036 && step >= 3 {
+                let text = image.expect(".text");
+                let pc = text.offset as usize;
+                assert_eq!(current[pc], 0xe9);
+                ensure!(matches!(validate(&current,false),Err(Error::Unsupported(msg)) if msg.contains("prior")));
+                let mut bad = current.clone();
+                bad[pc + 1] ^= 1;
+                ensure!(
+                    matches!(validate(&bad,true),Err(Error::Contradiction(msg)) if msg.contains("forwarding jump"))
+                );
+                bad[pc..pc + 5].fill(0xcc);
+                ensure!(
+                    matches!(validate(&bad,true),Err(Error::Contradiction(msg)) if msg.contains("relocation type 4"))
+                );
+            }
             let hdr = image.expect(".eh_frame_hdr");
             let frame = image.expect(".eh_frame");
             let start = (hdr.offset + hdr.size) as usize;

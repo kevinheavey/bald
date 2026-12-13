@@ -256,8 +256,14 @@ space around the unwind tables. If a smaller table leaves retired rows, use
 `validate_client_history` with the older images and inputs in order. The
 provider set and options must be unchanged. The earlier stages must all
 pass before the validator accepts any unchanged bytes outside the active
-table. Forwarding jumps left in retired code slots remain outside this
-profile.
+table.
+
+A re-placed LLD-style PIE may leave a single near jump at an old entry.
+Require a previously checked whole strong function there, or a previously
+checked jump from that slot, and a moved body of the same name. The rest
+of the retired range must contain only trap padding. Only direct PLT32
+calls and jumps decoded in both input and output can use this route.
+Function pointers still need the current definition's address.
 
 The [history test](tests/dynamic_history.rs) uses a fresh process for
 each edit with two versioned providers. It checks every successful image,
@@ -275,7 +281,7 @@ BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/debug/bald-elf" \
 ```
 
 The [dynamic generator replay](../bald-test-support-fuzz/examples/fuzz-incremental-dynamic/validation.rs)
-checks nine saved prefixes with GCC and Clang. It uses the original
+checks twelve saved prefixes with GCC and Clang. It uses the original
 compiler options and link commands. The generated DSO is a trusted input
 whose lookup tables are checked. Its unconditional dependency must remain
 present before the program imports its first symbol. Verify each cached

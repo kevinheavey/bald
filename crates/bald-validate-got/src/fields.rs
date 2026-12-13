@@ -64,6 +64,22 @@ pub fn check<E: From<Error>>(
     base: u64,
     relocs: &[Rela],
     got: &mut crate::Table<'_>,
+    resolve: impl FnMut(&Rela) -> Result<u64, E>,
+) -> Result<usize, E> {
+    let dynamic = got.dynamic_tls;
+    check_tls(original, actual, base, relocs, got, |_| dynamic, resolve)
+}
+
+/// In a PIE, an inter-module TLS reference addresses a GOT slot,
+/// while a reference to its own module can use the fixed TP offset.
+/// The caller determines this from binding before reading any field.
+pub fn check_tls<E: From<Error>>(
+    original: &[u8],
+    actual: &[u8],
+    base: u64,
+    relocs: &[Rela],
+    got: &mut crate::Table<'_>,
+    imported: impl Fn(&Rela) -> bool,
     mut resolve: impl FnMut(&Rela) -> Result<u64, E>,
 ) -> Result<usize, E> {
     if original.len() != actual.len() {
@@ -77,7 +93,7 @@ pub fn check<E: From<Error>>(
         if crate::is_got(kind) || crate::tls::paired(kind) {
             let insn = if crate::tls::paired(kind) {
                 let call = rows.next().ok_or_else(|| Error::Unsupported("missing paired TLS call".into()))?;
-                let span = crate::tls::check(original, actual, base, r, call, got.dynamic_tls, resolve(r)?)?;
+                let span = crate::tls::check(original, actual, base, r, call, imported(r), resolve(r)?)?;
                 checked += 1;
                 got.helper_removed |= call.kind == 41;
                 got.local_exec();

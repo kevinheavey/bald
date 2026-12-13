@@ -5,7 +5,10 @@
 //! output symbols to decide *which* contributions to check.
 #![forbid(unsafe_code)]
 
+pub mod forward;
 pub mod ordinary;
+
+use forward::Forwarders;
 
 use bald_validate_elf::{Elf, Section, Symbol};
 use std::collections::{BTreeMap, BTreeSet};
@@ -120,7 +123,13 @@ impl Output {
         Ok(Self { family, ranges: Vec::new() })
     }
 
-    fn check(&mut self, s: &Section<'_>, previous: Option<&Elf<'_>>) -> Result<(), Error> {
+    fn check(
+        &mut self,
+        s: &Section<'_>,
+        previous: Option<(&Elf<'_>, &Forwarders)>,
+        forwarding: &mut Forwarders,
+        allow_jumps: bool,
+    ) -> Result<(), Error> {
         self.ranges.sort_unstable();
         self.ranges.push((s.size, s.size, 1));
         let code = self.family == b".text";
@@ -128,7 +137,7 @@ impl Output {
         // old slot. They can explain a hole, never a current contribution.
         // The entire hole must be zero or identical to that range of the
         // checked predecessor. Never search for similar bytes elsewhere.
-        let prior = previous.and_then(|image| {
+        let prior = previous.and_then(|(image, _)| {
             image
                 .sections
                 .iter()
@@ -145,7 +154,10 @@ impl Output {
                 let range = cursor as usize..start as usize;
                 let gap = &s.data[range.clone()];
                 if code && !code_padding(s.addr + cursor, gap, align) {
-                    return Err(Error::Contradiction("unexplained bytes in re-placed code".into()));
+                    if !allow_jumps || s.name != b".text" || previous.is_some() && prior.is_none() {
+                        return Err(Error::Contradiction("unexplained bytes in re-placed code".into()));
+                    }
+                    forwarding.record(s.addr + cursor, gap, previous.map(|(_, f)| f))?;
                 }
                 if !code && gap.iter().any(|&b| b != 0) {
                     let why = format!(
@@ -193,7 +205,8 @@ pub fn locate_with_history(
     merged: &[(usize, u64, u64)],
     previous: Option<&Elf<'_>>,
 ) -> Result<Locations, Error> {
-    locate_accounted(objects, image, live, merged, previous, false, |_| false)
+    let disabled = Forwarders::default();
+    locate_accounted(objects, image, live, merged, previous.map(|elf| (elf, &disabled)), false, |_| false).map(|p| p.0)
 }
 
 /// The caller checks generated loader sections and verifies all selected
@@ -203,10 +216,10 @@ pub fn locate_accounted(
     image: &Elf<'_>,
     live: impl IntoIterator<Item = (Input, &'static [u8])>,
     merged: &[(usize, u64, u64)],
-    previous: Option<&Elf<'_>>,
+    previous: Option<(&Elf<'_>, &Forwarders)>,
     lld: bool,
     generated: impl Fn(&[u8]) -> bool,
-) -> Result<Locations, Error> {
+) -> Result<(Locations, Forwarders), Error> {
     let mut seen = BTreeSet::new();
     let mut outputs = BTreeMap::new();
     for (idx, s) in image.sections.iter().enumerate().filter(|(_, s)| s.flags & 2 != 0) {
@@ -272,8 +285,11 @@ pub fn locate_accounted(
             out.ranges.push((offset, offset + s.size, align));
         }
     }
+    let allow_jumps = lld && image.kind == 3;
+    let mut forwarding =
+        if allow_jumps { Forwarders::collect(objects, image, &locations) } else { Forwarders::default() };
     for (idx, mut out) in outputs {
-        out.check(&image.sections[idx], previous)?;
+        out.check(&image.sections[idx], previous, &mut forwarding, allow_jumps)?;
     }
-    Ok(locations)
+    Ok((locations, forwarding))
 }

@@ -133,6 +133,10 @@ impl Invocation {
         self.inputs.iter().any(|file| file.bytes.starts_with(b"\x7fELF") && file.bytes.get(16..18) == Some(&[3, 0]))
     }
 
+    pub fn exported_names(&self) -> impl Iterator<Item = &[u8]> {
+        self.unchecked.iter().filter_map(|s| s.strip_prefix("--export-dynamic-symbol=").map(str::as_bytes))
+    }
+
     /// The hosted profile must check eager binding and the absence of
     /// stripped debug sections. Keep exact spellings in old captures.
     pub fn checkable_options(&self) -> bool {
@@ -142,7 +146,9 @@ impl Invocation {
                 && (!self.pie || self.interpreter.is_some() && self.uses_dsos())
                 && self.unchecked.iter().all(|flag| {
                     matches!(flag.as_str(), "-z relro" | "-z now" | "-O1")
-                        || flag == "--strip-debug" && self.interpreter.is_some() && self.uses_dsos()
+                        || (flag == "--strip-debug" || flag.starts_with("--export-dynamic-symbol="))
+                            && self.interpreter.is_some()
+                            && self.uses_dsos()
                 })
     }
 }
