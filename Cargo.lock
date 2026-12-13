@@ -6733,6 +6733,7 @@ dependencies = [
  "bald-rayon",
  "bald-test-support-par",
  "libc",
+ "loom",
 ]
 
 [[package]]

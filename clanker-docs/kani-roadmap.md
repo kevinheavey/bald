@@ -1099,7 +1099,7 @@ They do not contribute to the Kani count.
   a rename error or writing the destination early failed these checks.
   This establishes visibility after process exit on the live filesystem.
   Power loss and persistence after reboot remain untested.
-- **ALT2**. [Two jobserver clients](../crates/bald-jobserver-unix/src/lib.rs#L576)
+- **ALT2**. [Two jobserver clients](../crates/bald-jobserver-unix/src/lib.rs#L508)
   compete for two distinct bytes in one FIFO. The child shuts down with
   both leased and a third request pending. It must finish within the
   deadline and return each byte once. Losing a byte failed the count.
@@ -1141,11 +1141,55 @@ preparation paths matched the previous implementations.
 | ID | Tier | State | Production code | Kani evidence | Claim and completion test |
 | --- | --- | --- | --- | --- | --- |
 | ALT1 | C | Unsuitable | [atomic-write::replace_impl](../crates/bald-atomic-write/src/lib.rs#L26) | — | Crash durability depends on filesystem rename and persistence semantics. Use fault injection at each filesystem call, reopen after failure and compare complete old or new contents. A model that assumes an atomic rename cannot establish durability. |
-| ALT2 | C | Unsuitable | [jobserver-unix::run](../crates/bald-jobserver-unix/src/lib.rs#L218) | — | Pipe scheduling and wakeups determine progress. Use multi-process cancellation and token-conservation tests with a timeout. A sequential stub removes the behavior at issue. |
+| ALT2 | C | Unsuitable | [jobserver-unix::run](../crates/bald-jobserver-unix/src/lib.rs#L150) | [cancellation_returns_the_exact_bytes](../crates/bald-jobserver-unix/src/proofs.rs#L8) · [transient_errors_retry_only_the_unsent_byte](../crates/bald-jobserver-unix/src/proofs.rs#L59) | Kani checks byte accounting and retries. Loom checks shutdown interleavings. Progress still depends on real pipe scheduling and wakeups, exercised by the timed two-process FIFO test. |
 | ALT3 | C | Unsuitable | [lto-index::claim_many](../crates/bald-lto-index/src/host.rs#L56) | — | Actual plugin process behavior belongs in local-versus-isolated LLVM integration tests. Compare outputs and failure reporting with a child exit. The pure ordering rule is tracked in DRV1. |
 | ALT4 | C | Unsuitable | [debug-compress::zstd](../crates/bald-debug-compress/src/lib.rs#L66) | — | Library compression behavior needs an independent decompressor over real frames and corrupt fixtures. Do not replace the codec by an identity function to count a proof. |
 | ALT5 | C | Unsuitable | [pool-policy::automatic_route](../crates/bald-pool-policy/src/lib.rs#L313) | — | The fastest worker policy depends on the host and workload. Measure representative links across core counts and cache states. Keep deterministic mask arithmetic separate. |
 | ALT6 | C | Unsuitable | [output-populate::wait_for_progress](../crates/bald-output-populate/src/control.rs#L214) | — | Loom checks bounded interleavings for start, progress, file growth and cancellation. Native tests exercise the real condition variable. Scheduler fairness and arbitrary worker counts remain outside both checks. |
+
+### ALT2 cancellation and token accounting
+
+Each successful read transfers one byte to the client. On orderly shutdown
+every byte must go back exactly once, including a read that finishes after
+cancellation. Equal bytes count separately. The [transfer code](../crates/bald-jobserver-unix/src/tokens.rs)
+is shared by the client and the checks below.
+
+- Kani 0.68.0 checked every idle count for up to three held bytes and
+  one optional late read. It checked the exact idle batch and final
+  drain, including a second empty drain. A separate harness checked
+  three bytes with four arbitrary write attempts (success, interrupted
+  or would block) followed by successful writes. All seven coverage
+  goals were reached.
+- The [Loom tests](../crates/bald-jobserver-unix/tests/loom.rs) use a byte
+  queue and a gate with one lease. Loom 0.7.3 explored 14 executions
+  racing a blocking read against shutdown, including one read after the
+  signal. In 1,398 executions racing an idle return against new demand
+  and shutdown, the worker reacquired the returned byte 188 times.
+  Each execution checked the gate count, write count and final bytes.
+  Both searches used at most three threads and no preemption, time or
+  permutation cutoff.
+- The [native test](../crates/bald-jobserver-unix/src/lib.rs#L570) leased
+  260 bytes including duplicates, returned and reacquired batches of
+  1, 17, 129 and 260, then cancelled with a request pending. This passed
+  with both an anonymous pipe and a FIFO. It and the competing-process
+  test each passed 50 consecutive runs on Linux x86-64.
+
+Kani caught dropping a late read, splitting the wrong idle batch, changing
+a byte and skipping a blocked write. In isolated copies, Loom caught
+opening the gate before joining the helper, dropping a late read, skipping
+an idle return, duplicating the final return and allowing a worker to
+read after shutdown.
+
+The checks assume valid idle counts, a helper that can finish and writes
+that eventually succeed. Permanent I/O errors, abrupt process death,
+scheduler fairness and macOS signal delivery remain outside this evidence.
+Reproduce the checks on Linux x86-64 with
+
+```sh
+python3 scripts/kani.py --parallel bald-jobserver-unix
+python3 scripts/kani-mutations.py ALT2
+cargo test --locked -p bald-jobserver-unix -- --nocapture
+```
 
 ### ALT6 worker wakeups under Loom
 
