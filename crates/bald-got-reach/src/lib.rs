@@ -218,14 +218,18 @@ fn file_far_targets(
                 if pic && matches!(kind, GotUse::RelaxAluToImmediate | GotUse::RelaxAlu32ToImmediate) {
                     continue;
                 }
+                // A legacy GOTPCREL never takes the immediate, so even an
+                // absolute target must be within PC reach.
                 if kind == GotUse::Slot
-                    || absolute && !matches!(kind, GotUse::RelaxAluToImmediate | GotUse::RelaxAlu32ToImmediate)
+                    || absolute
+                        && rela.rtype() != R_X86_64_GOTPCREL
+                        && !matches!(kind, GotUse::RelaxAluToImmediate | GotUse::RelaxAlu32ToImmediate)
                 {
                     continue;
                 }
                 value.is_some_and(|value| {
                     let site = (value as i64, rela.r_addend, place);
-                    gotpcrel_reach::<MARGIN>(kind, pic, absolute, site) != GotReach::Slot
+                    gotpcrel_reach::<MARGIN>(kind, rela.rtype(), pic, absolute, site) != GotReach::Slot
                 })
             };
             if !in_reach {

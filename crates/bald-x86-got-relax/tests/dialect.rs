@@ -67,3 +67,23 @@ fn immediate_rewrites_preserve_rex_width_and_extended_destination() {
         assert_eq!(&bytes[..offset], expected);
     }
 }
+
+#[test]
+fn legacy_gotpcrel_never_takes_an_immediate() {
+    use bald_x86_got_relax::GotWrite;
+    // `movb $0x4c, %dl; movl sym@GOTPCREL(%rip), %ecx`: the 0x4c is not a
+    // REX prefix, but a legacy relocation does not say so.
+    let bytes = [0xb2, 0x4c, 0x8b, 0x0d, 0, 0, 0, 0];
+    for lld in [false, true] {
+        let kind = classify_gotpcrel_for(R_X86_64_GOTPCREL, &bytes, 4, -4, true, lld);
+        assert!(kind != GotUse::Slot);
+        for absolute in [false, true] {
+            assert!(matches!(
+                GotWrite::decide(kind, R_X86_64_GOTPCREL, false, absolute, (42, -4, 0)),
+                GotWrite::PcRelative
+            ));
+        }
+        // Out of PC reach it keeps the slot rather than take the immediate.
+        assert!(matches!(GotWrite::decide(kind, R_X86_64_GOTPCREL, false, true, (42, -4, 1 << 40)), GotWrite::Slot));
+    }
+}

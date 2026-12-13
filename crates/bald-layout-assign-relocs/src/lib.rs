@@ -429,6 +429,7 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
                                     ) as i64;
                                     match gotpcrel_reach::<0>(
                                         kind,
+                                        rtype,
                                         pic,
                                         absolute || !lld,
                                         (symbol, addend, (sec_addr + p.offset + r_offset) as i64),

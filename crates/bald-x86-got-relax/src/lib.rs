@@ -37,9 +37,15 @@ pub enum GotReach {
 /// `addend`. Each distance must stay `margin` inside the 32-bit range: the
 /// layout's check passes a margin, so slots it adds absorb the drift of the
 /// layout they cause, and the apply pass none.
+///
+/// A legacy `R_X86_64_GOTPCREL` (`rtype`) never takes the immediate: without
+/// the assembler's GOTPCRELX promise the byte before the opcode may end the
+/// previous instruction rather than be a REX prefix, and the immediate
+/// rewrite would change it. GNU ld likewise relaxes it only to `lea`.
 #[inline]
 pub fn gotpcrel_reach<const MARGIN: i64>(
     kind: GotUse,
+    rtype: u32,
     pic: bool,
     absolute: bool,
     (symbol, addend, place): (i64, i64, i64),
@@ -53,6 +59,7 @@ pub fn gotpcrel_reach<const MARGIN: i64>(
     }
     let pc = fits(symbol.wrapping_add(addend).wrapping_sub(place));
     let imm = !pic
+        && rtype != R_X86_64_GOTPCREL
         && match kind {
             GotUse::RelaxMovToLea => fits(symbol),
             GotUse::RelaxMov32ToLea => u32::try_from(symbol).is_ok(),
@@ -109,7 +116,7 @@ impl GotWrite {
         if kind == GotUse::Slot {
             return Self::Slot;
         }
-        match gotpcrel_reach::<0>(kind, pic, absolute, address) {
+        match gotpcrel_reach::<0>(kind, rtype, pic, absolute, address) {
             GotReach::PcRelative => Self::PcRelative,
             GotReach::Immediate => Self::Immediate(Immediate { kind, rtype, value: address.0 as u32 }),
             GotReach::Slot => Self::Slot,
