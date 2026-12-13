@@ -200,7 +200,7 @@ fn run(
     // GNU ld writes through an output's symbolic link to no file (ld.lld and
     // lld-link replace it); a link to a regular file all of them replace.
     let follow = !parsed.pe.lld_link && !parsed.elf.linking.ld_lld;
-    let mut redirect = bald_special_output::redirect(&mut parsed.common.output, follow)
+    let redirect = bald_special_output::redirect(&mut parsed.common.output, follow)
         .map_err(|error| CliFailure::categorized(ErrorKind::Environment, error, 1))?;
     let automatic_width = parsed.common.threads.is_none() && !worker_environment.configured();
     let (worker_environment, threads) = pool::resolve_request(worker_environment, parsed.common.threads);
@@ -759,7 +759,7 @@ fn run(
                     &dependencies,
                     timer.samples(),
                     done_fd,
-                    redirect.as_mut(),
+                    redirect,
                     elf_input,
                 );
                 let outputs = output_transaction.paths();
@@ -776,7 +776,7 @@ fn run(
                 let (committed, snapshot) = match committed {
                     Ok(committed) => committed,
                     Err((error, transaction)) => {
-                        bald_link_outcome::rollback_output_reporting(color, transaction, redirect.as_ref());
+                        bald_link_outcome::rollback_output_reporting(color, transaction);
                         bald_link_outcome::disown_failed_commit(cache_handles.commit());
                         return Err(error.into());
                     }
@@ -848,10 +848,12 @@ fn run(
                 let _ = sweep.map(std::thread::JoinHandle::join);
             }
             Err(error) => {
-                let remove_previous = parsed.elf.linking.ld_lld
+                let remove_previous = redirect.is_none()
+                    && parsed.elf.linking.ld_lld
                     && !bald_special_output::input_is_output(&error)
                     && output_transaction.paths().iter().any(|path| path == &parsed.common.output);
-                bald_link_outcome::rollback_output_reporting(color, output_transaction, redirect.as_ref());
+                drop(redirect);
+                bald_link_outcome::rollback_output_reporting(color, output_transaction);
                 bald_link_outcome::disown_failed_commit(cache_handles.commit());
                 let dependencies = input_context.dependencies();
                 let report_transaction =
@@ -870,7 +872,7 @@ fn run(
                         return Err(bald_error::categorize(ErrorKind::InvalidInvocation, side).into());
                     }
                     bald_link_outcome::report_boundary_error(color, ErrorKind::Environment, side);
-                    bald_link_outcome::rollback_output_reporting(color, report_transaction, None);
+                    bald_link_outcome::rollback_output_reporting(color, report_transaction);
                 } else {
                     match report_transaction.commit(par) {
                         Err(failure) => {

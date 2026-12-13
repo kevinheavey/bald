@@ -2326,7 +2326,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-format"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "bald-ar",
  "bald-args-common",
@@ -3603,7 +3603,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-io"
-version = "4.0.0"
+version = "4.0.1"
 dependencies = [
  "anyhow",
  "bald-error",
@@ -3623,7 +3623,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-io-files"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "bald-error",
@@ -4905,7 +4905,7 @@ dependencies = [
 
 [[package]]
 name = "bald-special-output"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "anyhow",
  "bald-error",

@@ -19,7 +19,7 @@ pub fn complete_link(
     dependencies: &[std::path::PathBuf],
     phases: &[bald_timing::PhaseSample],
     done_fd: Option<i32>,
-    mut redirect: Option<&mut bald_special_output::Redirect>,
+    redirect: Option<bald_special_output::Redirect>,
     elf: bool,
 ) -> bald_error_core::Result<Option<bald_output_retain::snapshot::Snapshot>> {
     use bald_error::ResultExt as _;
@@ -58,9 +58,8 @@ pub fn complete_link(
     // Rename the finished outputs into place before anything reads them by
     // name, and before the build system is told the link is done.
     output_transaction.publish(par).with_kind(ErrorKind::Environment)?;
-    if let Some(redirect) = &mut redirect {
-        redirect.finish(!args.common.relocatable).with_kind(ErrorKind::Environment)?;
-    }
+    let cleanup =
+        redirect.map(|output| output.finish(!args.common.relocatable)).transpose().with_kind(ErrorKind::Environment)?;
     bald_input_cache_store::settle_output_before_release(par, cache_commit, done_fd.is_some());
     let snapshot = if elf
         && bald_output_retain::driven_by_rustc(args.common.inputs.iter().filter_map(|input| {
@@ -92,20 +91,11 @@ pub fn complete_link(
             .map_err(|error| anyhow::Error::new(error).context("cannot signal completed link"))
             .with_kind(ErrorKind::Environment)?;
     }
-    if let Some(redirect) = redirect {
-        redirect.discard();
-    }
+    drop(cleanup);
     Ok(snapshot)
 }
 
-pub fn rollback_output_reporting(
-    color: bool,
-    transaction: OutputTransaction,
-    redirect: Option<&bald_special_output::Redirect>,
-) {
-    if let Some(redirect) = redirect {
-        redirect.discard();
-    }
+pub fn rollback_output_reporting(color: bool, transaction: OutputTransaction) {
     if let Err(error) = transaction.rollback() {
         report_boundary_error(color, ErrorKind::Environment, error.context("cannot clean up failed output"));
     }

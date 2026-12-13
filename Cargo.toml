@@ -441,7 +441,7 @@ bald-input-facts = { path = "crates/bald-input-facts", version = "1.1.0" }
 bald-input-file-name = { path = "crates/bald-input-file-name", version = "2.0.0" }
 bald-input-fingerprint = { path = "crates/bald-input-fingerprint", version = "9.0.0" }
 bald-input-fingerprint-branches = { path = "crates/bald-input-fingerprint-branches", version = "1.0.0" }
-bald-input-format = { path = "crates/bald-input-format", version = "2.0.0" }
+bald-input-format = { path = "crates/bald-input-format", version = "2.0.1" }
 bald-input-groups = { path = "crates/bald-input-groups", version = "8.0.0" }
 bald-input-io = { path = "crates/bald-input-io", version = "2.0.0" }
 bald-input-libsearch = { path = "crates/bald-input-libsearch", version = "6.0.0" }
@@ -857,7 +857,7 @@ bald-output-content-tables = { path = "crates/bald-output-content-tables", versi
 bald-output-content-validate = { path = "crates/bald-output-content-validate", version = "3.0.0" }
 bald-output-debug-names = { path = "crates/bald-output-debug-names", version = "2.0.0" }
 bald-output-debug-relocs = { path = "crates/bald-output-debug-relocs", version = "6.0.0" }
-bald-output-debug-split = { path = "crates/bald-output-debug-split", version = "2.0.1" }
+bald-output-debug-split = { path = "crates/bald-output-debug-split", version = "2.0.2" }
 bald-output-digest = { path = "crates/bald-output-digest", version = "2.0.0" }
 bald-output-dyn = { path = "crates/bald-output-dyn", version = "1.0.0" }
 bald-output-dyn-meta = { path = "crates/bald-output-dyn-meta", version = "9.0.0" }
@@ -881,8 +881,8 @@ bald-output-gdb-units = { path = "crates/bald-output-gdb-units", version = "5.0.
 bald-output-header-layout = { path = "crates/bald-output-header-layout", version = "1.0.0" }
 bald-output-image-edits = { path = "crates/bald-output-image-edits", version = "1.0.0" }
 bald-output-early-map = { path = "crates/bald-output-early-map", version = "4.0.0" }
-bald-output-io = { path = "crates/bald-output-io", version = "4.0.0" }
-bald-output-io-files = { path = "crates/bald-output-io-files", version = "1.0.0" }
+bald-output-io = { path = "crates/bald-output-io", version = "4.0.1" }
+bald-output-io-files = { path = "crates/bald-output-io-files", version = "1.0.1" }
 bald-output-kept = { path = "crates/bald-output-kept", version = "4.0.0" }
 bald-output-lease = { path = "crates/bald-output-lease", version = "1.0.0" }
 bald-output-notes = { path = "crates/bald-output-notes", version = "3.0.0" }
@@ -1320,7 +1320,7 @@ bald-section-class = { path = "crates/bald-section-class", version = "1.3.0" }
 bald-section-hints = { path = "crates/bald-section-hints", version = "7.0.0" }
 bald-sframe = { path = "crates/bald-sframe", version = "10.0.0" }
 bald-sha256 = { path = "crates/bald-sha256", version = "1.0.0" }
-bald-special-output = { path = "crates/bald-special-output", version = "3.0.0" }
+bald-special-output = { path = "crates/bald-special-output", version = "4.0.0" }
 bald-stack-work = { path = "crates/bald-stack-work", version = "2.0.0" }
 bald-subprocess = { path = "crates/bald-subprocess", version = "2.0.0" }
 bald-symbol-insertion = { path = "crates/bald-symbol-insertion", version = "8.0.0" }
