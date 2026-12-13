@@ -338,7 +338,17 @@ def main() -> int:
         for package in group:
             command.extend(["-p", package])
         crate = group[0] if len(group) == 1 else None
-        if crate == "bald-args-pe-options":
+        if crate == "bald-args-parse-macho":
+            # Compiling dylib_versions alone needs more than 7 GiB.
+            # Serialize test binaries before checking their harnesses in pairs.
+            jobs = ["--jobs", "2", "--output-format=terse"] if args.parallel else []
+            rc = subprocess.run([*command, *jobs], cwd=ROOT, env=dict(env, CARGO_BUILD_JOBS="1")).returncode
+        elif crate == "bald-pe-incr-suffix-order":
+            # CBMC 6.11's array field splitting loses the moved span when
+            # Vec::retain removes the first of two owners. Model whole arrays.
+            rc = subprocess.run([*command, *flags, "-Z", "unstable-options", "--cbmc-args",
+                                 "--no-array-field-sensitivity"], cwd=ROOT, env=env).returncode
+        elif crate == "bald-args-pe-options":
             rc = verify_with_loop_bounds([*command, "-Z", "restrict-vtable", "--solver", "minisat"],
                                          dict(env, CARGO_BUILD_JOBS="1"), cbmc_args=("--object-bits", "12", "--arrays-uf-never"))
         elif crate == "bald-layout-dyn-gnu-order":

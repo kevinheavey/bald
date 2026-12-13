@@ -176,9 +176,25 @@ check as well. With Kani 0.68.0 installed, run
 `python3 scripts/kani-mutations.py RES1 PUB2.rows` to replay selected cases
 in a temporary archive of HEAD. Omit selectors for the full serial run.
 The runner checks every baseline witness, requires the named assertion
-in the linked proof file and stops on survival or inconclusive results.
-Cases sharing a proof file and harness use one clean baseline in that
-archive. Each edit is still applied and verified separately.
+in the linked proof file and reports all surviving or inconclusive edits
+before returning failure. Cases sharing a proof file and harness use one
+clean baseline in that archive. Each edit is still applied separately.
+Use `--list` for a dry run and `--exact` to select a single case without
+its suffixes.
+
+On pushes to main and pull requests, the [Kani workflow](../.github/workflows/kani.yml)
+checks this index and the catalog. It follows workspace dependencies to
+select affected proofs and replays the associated mutations. Preview the
+selection with `git diff --name-only --no-renames -z BASE HEAD | python3
+scripts/kani-changes.py --base BASE` at the target revision. Replace
+`BASE` with the starting commit. An edit to a local dependency list in
+Cargo.lock follows the changed package manifest. A change to an external
+dependency or an unavailable base calls for a full run.
+
+The scheduled run checks every suite. To repeat the full review on a
+single revision, dispatch **Kani proofs** with mutation replay enabled.
+The six proof jobs and up to twelve mutation jobs each use that checkout.
+A replay job applies its edits in an isolated archive.
 
 ## Verification runs
 

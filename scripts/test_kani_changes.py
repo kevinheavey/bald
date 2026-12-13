@@ -71,6 +71,27 @@ class Selection(unittest.TestCase):
         self.assertEqual(self.selected(), {"crates": [], "mutations": []})
         self.assertEqual(self.selected("README.md"), self.selected())
 
+    def test_local_lock_changes_follow_the_edited_manifest(self):
+        paths = ["Cargo.lock", "crates/base/Cargo.toml"]
+        scope = selector["scope_lockfile"]
+        before = """
+            version = 4
+            [[package]]
+            name = "base"
+            dependencies = ["old"]
+            [[package]]
+            name = "other"
+            version = "1"
+        """
+        after = before.replace("old", "new")
+        self.assertEqual(scope(paths, before, after), paths[1:])
+        self.assertEqual(scope(paths, before, after.replace('"1"', '"2"')), paths)
+        self.assertEqual(scope(paths, before, after.replace("version = 4", "version = 5")), paths)
+        self.assertEqual(scope(["Cargo.lock"], before, after), ["Cargo.lock"])
+        for source in ("git+https://example.org", "registry+https://example.org"):
+            external = f'\n[[package]]\nname = "base"\nsource = "{source}"\nversion = "1"'
+            self.assertEqual(scope(paths, before + external, after + external.replace('"1"', '"2"')), paths)
+
     def test_matrix_never_schedules_an_empty_selection(self):
         matrix = selector["matrix"]
         self.assertEqual(matrix({"crates": [], "mutations": []}, {}, None), {"include": []})
