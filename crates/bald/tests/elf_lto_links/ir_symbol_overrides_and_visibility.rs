@@ -141,6 +141,7 @@ fn a_weak_ir_reference_stays_weak_after_codegen() {
 /// and `libLbar.so` binds to `libLfoo.so`'s `foo`, so the link does not fail
 /// "hidden symbol `foo' ... is referenced by DSO" (mold's
 /// no-allow-shlib-undefined-lto test). The libraries are not `--as-needed`.
+#[cfg(target_os = "linux")]
 #[test]
 fn gnu_hidden_ir_definition_referenced_only_by_a_dso_stays_ir_only() {
     let Some(case) = super::support::GnuCase::with_lto(&["gcc", "readelf"], &[]) else { return };
