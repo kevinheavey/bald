@@ -241,12 +241,18 @@ pub fn settle(
         record.map_or_else(order, |record| Some(record.owner)).unwrap_or(u32::MAX)
     };
     let noted = std::cell::RefCell::new(Vec::new());
+    // What the sections a full link keeps of objects a patch laid out again, and this edit leaves, use:
+    // their records say so where no chain does (a root's own object, laid out again, holds no chain).
+    let laid_again: FxHashSet<&[u8]> = (shelf.state.iter().flat_map(|state| &state.objects))
+        .filter(|object| object.present.is_none() && !keys.contains(object.key.as_str()))
+        .flat_map(|object| object.used.iter().map(Vec::as_slice))
+        .collect();
     // Recover chains broken by the edit from the new live references.
     let facts =
         std::cell::RefCell::new(rustc_hash::FxHashMap::<String, Option<bald_elf_replace_drops::Facts>>::default());
     // Owners back to keys, for a chain that comes to a changed object.
     let keyed = std::cell::OnceCell::new();
-    // The unchanged objects that name each global name, by its key, once a chain needs them.
+    // The unchanged objects that name each global name, by its key.
     let naming = std::cell::OnceCell::new();
     let name_key = key;
     let rescued = |owner: u32, section: usize| {
@@ -262,6 +268,25 @@ pub fn settle(
         });
         let (Some(key), Some(reach)) = (keyed.get(&owner), reach) else { return false };
         let mut facts = facts.borrow_mut();
+        // The unchanged objects that name each global name, read once a walk needs them.
+        let naming = || {
+            naming.get_or_init(|| {
+                let mut naming = rustc_hash::FxHashMap::<Key, Vec<&str>>::default();
+                for (path, entry) in shelf.loaded.index.iter() {
+                    let Ok(path) = std::str::from_utf8(path) else { continue };
+                    if keys.contains(bald_elf_replace_old::stable(path).as_str()) {
+                        continue;
+                    }
+                    for meta in entry.meta.iter().filter(|meta| meta.flags & 1 << 20 == 0) {
+                        naming.entry((meta.len, meta.h, meta.c)).or_default().push(path);
+                    }
+                }
+                naming
+            })
+        };
+        // A weak definition counts where the walk can follow its name: to a use, or to another object.
+        let wanted =
+            |name: &[u8]| used.contains(name) || laid_again.contains(name) || naming().contains_key(&name_key(name));
         // From the section, through those that refer to it: of its object, and of the unchanged objects
         // that name what it defines (`f12`, which another object's `f4` calls, outlives the chain through
         // `f9` that first reached it).
@@ -276,12 +301,12 @@ pub fn settle(
             }
             let Some(of) = facts
                 .entry(key.clone())
-                .or_insert_with(|| bald_elf_replace_drops::Facts::of(par, shelf, &key, image, used))
+                .or_insert_with(|| bald_elf_replace_drops::Facts::of(par, shelf, &key, image, &wanted))
             else {
                 return false;
             };
             let defined = of.defines.get(&at).cloned().unwrap_or_default();
-            if defined.iter().any(|name| used.contains(name.as_slice())) {
+            if defined.iter().any(|name| used.contains(name.as_slice()) || laid_again.contains(name.as_slice())) {
                 return true;
             }
             for &from in of.referred.get(&at).into_iter().flatten() {
@@ -293,21 +318,8 @@ pub fn settle(
             if defined.is_empty() {
                 continue;
             }
-            let naming = naming.get_or_init(|| {
-                let mut naming = rustc_hash::FxHashMap::<Key, Vec<&str>>::default();
-                for (path, entry) in shelf.loaded.index.iter() {
-                    let Ok(path) = std::str::from_utf8(path) else { continue };
-                    if keys.contains(bald_elf_replace_old::stable(path).as_str()) {
-                        continue;
-                    }
-                    for meta in entry.meta.iter().filter(|meta| meta.flags & 1 << 20 == 0) {
-                        naming.entry((meta.len, meta.h, meta.c)).or_default().push(path);
-                    }
-                }
-                naming
-            });
             for name in &defined {
-                for &other in naming.get(&name_key(name)).into_iter().flatten() {
+                for &other in naming().get(&name_key(name)).into_iter().flatten() {
                     let other_owner = recorded(other);
                     if other_owner == u32::MAX || other == key {
                         continue;
@@ -318,7 +330,7 @@ pub fn settle(
                     }
                     let Some(of) = facts
                         .entry(other.to_owned())
-                        .or_insert_with(|| bald_elf_replace_drops::Facts::of(par, shelf, other, image, used))
+                        .or_insert_with(|| bald_elf_replace_drops::Facts::of(par, shelf, other, image, &wanted))
                     else {
                         return false;
                     };

@@ -78,7 +78,10 @@ fn replace_keeps_what_a_surviving_section_calls_when_the_edit_drops_its_other_us
 /// changed.
 #[test]
 fn replace_keeps_what_an_unchanged_member_of_a_rebuilt_archive_still_calls() {
-    bald_test_support_host_tools::skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    bald_test_support_host_tools::skip_unless!(
+        available("gcc") && available("ar"),
+        "skipping: gcc or ar not available"
+    );
     let temp = scratch(&["ld"]);
     let dir = temp.path();
     write(
@@ -114,6 +117,50 @@ fn replace_keeps_what_an_unchanged_member_of_a_rebuilt_archive_still_calls() {
     let status = |image: &str| Command::new(dir.join(image)).current_dir(dir).status().unwrap();
     let fresh = status("fresh");
     assert_eq!(fresh.code(), Some(13), "fresh: {fresh:?}");
+    let relinked = status("out");
+    assert_eq!(relinked.code(), fresh.code(), "relinked image {relinked:?} after:\n{stats}");
+}
+
+/// A patch that lays the entry's object out again leaves no chain on
+/// record through it, its root included: what it calls holds by what the
+/// patch recorded of it. Here `_start` calls a weak `f10`, which calls `f19`;
+/// the first edit lays the entry out again, and the second drops `f18`'s
+/// call to `f19`, beside it in the changed object. `f10` still calls `f19`:
+/// the re-placed image must keep it, as a full link does.
+#[test]
+fn replace_keeps_what_a_weak_function_called_from_a_relaid_entry_still_calls() {
+    bald_test_support_host_tools::skip_unless!(available("gcc"), "skipping: gcc not available");
+    let temp = scratch(&["ld"]);
+    let dir = temp.path();
+    let entry = |extra: i32| {
+        format!(
+            "int f10(int); int f18(int);\nvoid _start(void) {{ int r = f10(1) + f18(2) + {extra}; \
+             __asm__ volatile(\"syscall\" :: \"a\"(60), \"D\"(r & 255)); __builtin_unreachable(); }}\n"
+        )
+    };
+    write(dir, "a.c", "int f19(int);\n__attribute__((weak)) int f10(int x) { return f19(x) + 1; }\n");
+    write(dir, "b.c", "int f19(int x) { return x + 5; }\nint f18(int x) { return f19(x) * 2; }\n");
+    write(dir, "entry.c", &entry(0));
+    // Unoptimized, as a debug build is, so that every call stays a call.
+    let compile = |files: &[&str]| checked(dir, "gcc", "0", &[&["-O0", "-ffunction-sections", "-c"], files].concat());
+    compile(&["a.c", "b.c", "entry.c"]);
+    let cache = dir.join("cache");
+    let cache = cache.to_str().unwrap();
+    let link = |out: &str, cache: &str, extra: &[&str]| {
+        let options = ["--incremental", "--no-fork", "-static", "-e", "_start", "--gc-sections", "-o", out];
+        checked(dir, "./ld", cache, &[&options[..], &["a.o", "b.o", "entry.o"], extra].concat())
+    };
+    link("out", cache, &[]);
+    write(dir, "entry.c", &entry(1));
+    compile(&["entry.c"]);
+    link("out", cache, &[]);
+    write(dir, "b.c", "int f19(int x) { return x + 5; }\nint f18(int x) { return x * 2; }\n");
+    compile(&["b.c"]);
+    let stats = link("out", cache, &["--stats"]);
+    link("fresh", "0", &[]);
+    let status = |image: &str| Command::new(dir.join(image)).current_dir(dir).status().unwrap();
+    let fresh = status("fresh");
+    assert_eq!(fresh.code(), Some(12), "fresh: {fresh:?}");
     let relinked = status("out");
     assert_eq!(relinked.code(), fresh.code(), "relinked image {relinked:?} after:\n{stats}");
 }
