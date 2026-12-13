@@ -246,7 +246,7 @@ jobs:
         run: &linker_tests |
           . .\scripts\windows-env.ps1 -Quiet
           Get-Command mt.exe -ErrorAction Stop | Out-Null
-          $targets = @(python scripts/ci/linker-test-targets.py --windows $env:LINKER_SHARD)
+          $targets = @(python scripts/ci/linker-test-targets.py $env:LINKER_SHARD)
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if ($env:COMPILE_ONLY -eq '1') {
             cargo test --config .github/windows-native-tests.toml --config 'profile.ci-test.package.bald.opt-level=0' --profile ci-test --locked -p bald @targets --no-run --message-format=json-render-diagnostics |
