@@ -28,7 +28,7 @@ pub fn discarded(
             if s.flags & 2 != 0 {
                 dead.insert((file, idx));
                 if (bald_validate_startup::is_array(s)
-                    || matches!(s.name, b".init" | b".fini")
+                    || matches!(s.name, b".init" | b".fini" | b".note.ABI-tag")
                     || s.name == b".eh_frame" && s.data == [0; 4]
                     || s.flags & RETAIN != 0)
                     && !groups.discarded.contains(&(file, idx))
@@ -36,6 +36,11 @@ pub fn discarded(
                     pending.push((file, idx));
                 }
             }
+        }
+        for (code, symbol) in bald_validate_frames::exception_edges(obj)
+            .map_err(|why| Error::Unsupported(format!("input {file} .eh_frame: {why}")))?
+        {
+            refs.entry((file, code)).or_default().push(symbol);
         }
         for r in &obj.relas {
             let from = (file, r.section);

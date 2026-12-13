@@ -28,11 +28,13 @@ pub fn code_alignment_padding(gap: &[u8]) -> bool {
 // Reject special ordering classes before computing placement.
 pub fn family(name: &[u8]) -> Option<&'static [u8]> {
     match name {
+        b".note.ABI-tag" => return Some(b".note.ABI-tag"),
         b".init" => return Some(b".init"),
         b".fini" => return Some(b".fini"),
+        _ if name.starts_with(b".data.rel.local.DW.ref.") => return Some(b".data"),
         _ => {}
     }
-    for base in [b".text".as_slice(), b".rodata", b".data.rel.ro", b".data", b".bss"] {
+    for base in [b".text".as_slice(), b".rodata", b".gcc_except_table", b".data.rel.ro", b".data", b".bss"] {
         if name == base {
             return Some(base);
         }
@@ -57,6 +59,8 @@ fn ordinary(section: &Section<'_>, gc: bool, name: &[u8]) -> bool {
         (name, section.kind, flags),
         (b".text" | b".init" | b".fini", 1, 6)
             | (b".rodata", 1, 2 | 0x82)
+            | (b".gcc_except_table", 1, 2)
+            | (b".note.ABI-tag", 7, 2)
             | (b".data" | b".data.rel.ro", 1, 3)
             | (b".bss", 8, 3)
     )

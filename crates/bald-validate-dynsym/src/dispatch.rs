@@ -28,7 +28,7 @@ fn decode(stub: &[u8; 16], entry: u64, header: u64) -> Option<(u64, usize)> {
 }
 
 /// A split layout keeps the reserved words and JUMP_SLOT rows in
-/// .got.plt, with GLOB_DAT slots in .got. GNU ld may concatenate those
+/// .got.plt, with GLOB_DAT or TPOFF64 slots in .got. GNU ld may concatenate those
 /// regions into .got when all slots are bound before RELRO protection.
 pub fn check(image: &Elf<'_>, view: &mut dynamic::Tables<'_>, now: bool) -> Result<Vec<Slots>, ReadError> {
     let count = (view.symbols.data.len() / 24).checked_sub(1).ok_or("missing dynamic symbol sentinel")?;
@@ -93,21 +93,25 @@ pub fn check(image: &Elf<'_>, view: &mut dynamic::Tables<'_>, now: bool) -> Resu
         for row in reloc.data.as_chunks::<24>().0 {
             let slot = long(row);
             let symbol = word(&row[12..]) as usize;
-            if word(&row[8..]) != elf::R_X86_64_GLOB_DAT
+            if !(1..=slots.len()).contains(&symbol) {
+                return Err("GOT relocation symbol out of bounds".into());
+            }
+            let tls = view.symbols.data[24 * symbol + 4] & 15 == elf::STT_TLS;
+            let kind = if tls { elf::R_X86_64_TPOFF64 } else { elf::R_X86_64_GLOB_DAT };
+            if word(&row[8..]) != kind
                 || long(&row[16..]) != 0
                 || !(first..end).contains(&slot)
                 || !slot.is_multiple_of(8)
-                || !(1..=slots.len()).contains(&symbol)
                 || slots[symbol - 1].got.replace(slot).is_some()
                 || globals.insert(slot, symbol).is_some()
             {
-                return Err(format!("invalid GLOB_DAT site at {slot:#x}").into());
+                return Err(format!("invalid GLOB_DAT or TPOFF64 site at {slot:#x}").into());
             }
             // The loader overwrites this field. Bald can prefill the
             // symbol's PLT address when a call also takes the PLT route.
             let initial = long(&got.data[(slot - got.addr) as usize..]);
-            if initial != 0 && Some(initial) != slots[symbol - 1].plt {
-                return Err(format!("wrong GLOB_DAT initial value at {slot:#x}").into());
+            if initial != 0 && (tls || Some(initial) != slots[symbol - 1].plt) {
+                return Err(format!("wrong GLOB_DAT or TPOFF64 initial value at {slot:#x}").into());
             }
         }
     }

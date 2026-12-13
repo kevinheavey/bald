@@ -9,6 +9,7 @@ const FEATURES: u32 = 0xf; // IBT, SHSTK, LAM_U48, LAM_U57.
 struct Properties {
     needed: u32,
     features: u32,
+    isa: u32,
 }
 
 fn note<'a>(image: &Elf<'a>, output: bool) -> Result<Option<(Section<'a>, Properties)>, String> {
@@ -54,6 +55,8 @@ fn note<'a>(image: &Elf<'a>, output: bool) -> Result<Option<(Section<'a>, Proper
         match kind {
             elf::GNU_PROPERTY_1_NEEDED if value <= 1 => result.needed = value,
             elf::GNU_PROPERTY_X86_FEATURE_1_AND if value & !FEATURES == 0 => result.features = value,
+            // x86-64 baseline and levels v2, v3 and v4.
+            elf::GNU_PROPERTY_X86_ISA_1_NEEDED if value & !0xf == 0 => result.isa = value,
             _ => return Err(format!("unsupported property {kind:#x} with value {value:#x}")),
         }
         prev = kind;
@@ -61,18 +64,63 @@ fn note<'a>(image: &Elf<'a>, output: bool) -> Result<Option<(Section<'a>, Proper
     Ok(Some((s, result)))
 }
 
+// The glibc startup object contributes one NT_GNU_ABI_TAG record.
+// Layout and GC account for this allocated input section and any labels.
+fn abi<'a>(image: &Elf<'a>) -> Result<Option<Section<'a>>, &'static str> {
+    let mut tags = image.sections.iter().enumerate().filter(|(_, s)| s.name == b".note.ABI-tag");
+    let Some((index, &s)) = tags.next() else { return Ok(None) };
+    if tags.next().is_some()
+        || (s.kind, s.flags, s.align, s.link, s.info, s.entsize) != (elf::SHT_NOTE, 2, 4, 0, 0, 0)
+        || s.size != 32 || s.data.len() != 32
+        || !s.addr.is_multiple_of(4) || !s.offset.is_multiple_of(4)
+        || s.data[..4] != 4u32.to_le_bytes()
+        || s.data[4..8] != 16u32.to_le_bytes()
+        || s.data[8..12] != elf::NT_GNU_ABI_TAG.to_le_bytes()
+        || &s.data[12..16] != b"GNU\0"
+        || s.data[16..20] != [0; 4] // Linux
+        || image.relas.iter().any(|r| r.section == index)
+    {
+        return Err("invalid or duplicate .note.ABI-tag");
+    }
+    Ok(Some(s))
+}
+
+fn check_abi(objects: &[Elf<'_>], image: &Elf<'_>) -> Result<Option<u64>, ReadError> {
+    let mut expected = None;
+    for (file, obj) in objects.iter().enumerate() {
+        if let Some(s) = abi(obj).map_err(|why| ReadError::Unsupported(format!("input {file}: {why}")))?
+            && (image.kind != elf::ET_EXEC || expected.replace(s.data).is_some())
+        {
+            return Err(ReadError::Unsupported("expected one static Linux ABI tag".into()));
+        }
+    }
+    let Some(s) = abi(image)? else {
+        return if expected.is_some() { Err("missing .note.ABI-tag".into()) } else { Ok(None) };
+    };
+    let mut notes = image.segments.iter().filter(|p| p.kind == elf::PT_NOTE && p.offset == s.offset);
+    if Some(s.data) != expected
+        || !notes.next().is_some_and(|p| (p.flags, p.align, p.vaddr, p.filesz, p.memsz) == (4, 4, s.addr, 32, 32))
+        || notes.next().is_some()
+    {
+        return Err("incorrect Linux ABI tag or PT_NOTE".into());
+    }
+    Ok(Some(s.offset))
+}
+
 /// Check the property value, its possible omission and both ways to find
 /// the note through program headers. The load mapping is checked separately.
 pub fn check(objects: &[Elf<'_>], image: &Elf<'_>) -> Result<(), ReadError> {
     // Every selected input participates, even if none of its code survives.
     // A missing feature declaration contributes zero to the intersection.
-    let mut expected = Properties { features: if objects.is_empty() { 0 } else { FEATURES }, needed: 0 };
+    let abi_offset = check_abi(objects, image)?;
+    let mut expected = Properties { features: if objects.is_empty() { 0 } else { FEATURES }, ..Properties::default() };
     for (file, obj) in objects.iter().enumerate() {
         let props = note(obj, false)
             .map_err(|why| ReadError::Unsupported(format!("input {file} .note.gnu.property: {why}")))?
             .map(|(_, p)| p)
             .unwrap_or_default();
         expected.needed |= props.needed;
+        expected.isa |= props.isa;
         expected.features &= props.features;
     }
     let actual = note(image, true).map_err(|why| format!("output .note.gnu.property: {why}"))?;
@@ -81,10 +129,14 @@ pub fn check(objects: &[Elf<'_>], image: &Elf<'_>) -> Result<(), ReadError> {
     }
     // Build IDs have a dedicated four-aligned segment. Their checker
     // verifies its uniqueness, geometry and contents.
-    let build_id = image.sections.iter().any(|s| s.name == b".note.gnu.build-id");
+    let build_id = image.sections.iter().find(|s| s.name == b".note.gnu.build-id").map(|s| s.offset);
     for kind in [elf::PT_GNU_PROPERTY, elf::PT_NOTE] {
-        let mut segments =
-            image.segments.iter().filter(|p| p.kind == kind && !(build_id && kind == elf::PT_NOTE && p.align == 4));
+        let mut segments = image.segments.iter().filter(|p| {
+            p.kind == kind
+                && !(kind == elf::PT_NOTE
+                    && p.align == 4
+                    && (Some(p.offset) == build_id || Some(p.offset) == abi_offset))
+        });
         let valid = match (segments.next(), actual) {
             (None, None) => true,
             (Some(p), Some((s, _))) => {

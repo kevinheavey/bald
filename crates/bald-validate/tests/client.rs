@@ -469,3 +469,101 @@ fn shared_self_call_respects_interposition_symbolic_binding_and_protection() {
         }
     }
 }
+
+fn tls_provider(dir: &Path, id: &str, value: u8) -> (Vec<u8>, Vec<u8>) {
+    let source = format!(
+        r#"
+        .text
+        nop
+        .section .tdata,"awT",@progbits
+        .balign 16
+        .globl tls_{id}
+        .type tls_{id},@tls_object
+        tls_{id}: .long {value}
+        .size tls_{id},4
+        .section .tbss,"awT",@nobits
+        .balign 32
+        .globl zero_{id}
+        .type zero_{id},@tls_object
+        zero_{id}: .zero 4
+        .size zero_{id},4
+    "#
+    );
+    let object = assemble(dir, &source);
+    let name = format!("lib{id}.so");
+    run(dir, linker().args(["-shared", "-soname", &name, "-o", &name, "input.o"]));
+    (object, fs::read(dir.join(&name)).unwrap())
+}
+
+#[test]
+fn initial_exec_checks_the_module_even_when_both_offsets_are_zero() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let (a, first) = tls_provider(dir, "a", 9);
+    let (b, second) = tls_provider(dir, "b", 32);
+    let left = provider_call(&a, &first, "liba.so", Binding::Preemptible).unwrap();
+    let right = provider_call(&b, &second, "libb.so", Binding::Preemptible).unwrap();
+    let elf = parse_pie(&second).unwrap();
+    let tls = elf.segments.iter().position(|p| p.kind == 7).unwrap();
+    let row = right.lookup(b"zero_b", None).unwrap().row;
+    let offset = section(&elf, b".dynsym").offset as usize + 24 * row;
+    // Both halves of the module and the two distinct interpretations
+    // of symbol values (address versus template offset).
+    for at in [elf.phoff as usize + 56 * tls + 40, section(&elf, b".tdata").offset as usize, offset + 4, offset + 8] {
+        let mut bad = second.clone();
+        bad[at] ^= 1;
+        assert!(matches!(provider_call(&b, &bad, "libb.so", Binding::Preemptible), Err(Error::Contradiction(_))));
+    }
+    let a = Dependency { library: &left, as_needed: true };
+    let b = Dependency { library: &right, as_needed: true };
+    let source = r#"
+        mov tls_b@GOTTPOFF(%rip),%rax
+        mov %fs:(%rax),%edi
+        mov tls_a@GOTTPOFF(%rip),%rcx
+        sub %fs:(%rcx),%edi
+        mov zero_b@GOTTPOFF(%rip),%r13
+        or %fs:(%r13),%edi
+        mov $60,%eax
+        syscall
+    "#;
+    for (libraries, x, y) in [([a, b], 0, 1), ([b, a], 1, 0)] {
+        for now in [false, true] {
+            let req = Request { search: Some(Search::Runpath(b"$ORIGIN")), now, ..request(&libraries) };
+            let (input, app) = build(dir, source, req);
+            let client = validate(&input, &app, req).unwrap();
+            assert_eq!(client.needed(), [0, 1]);
+            assert_eq!(client.dynamic_fields(), 3);
+            let elf = parse_pie(&app).unwrap();
+            let relas = section(&elf, b".rela.dyn");
+            let site = |name: &[u8], provider, offset| {
+                let import = client.imports().iter().find(|i| i.name == name).unwrap();
+                assert_eq!(import.tls_offset, Some(offset));
+                assert_eq!(import.definition.unwrap().0, provider);
+                let slot = import.got.unwrap();
+                let index = relas.data.as_chunks::<24>().0.iter().position(|r| r[..8] == slot.to_le_bytes()).unwrap();
+                relas.offset as usize + index * 24
+            };
+            let left = site(b"tls_a", x, 0);
+            let right = site(b"tls_b", y, 0);
+            site(b"zero_b", y, 32);
+            // Exchange only the relocation symbol indices. Both slots
+            // still denote live TLS offsets with the right numeric value.
+            let mut bad = app.clone();
+            for byte in 12..16 {
+                bad.swap(left + byte, right + byte);
+            }
+            let err = validate(&input, &bad, req).unwrap_err();
+            assert!(matches!(err, Error::Contradiction(msg) if msg.contains("expected target")));
+            for (at, value) in [(left + 8, 6), (left + 16, 1)] {
+                let mut bad = app.clone();
+                bad[at] = value;
+                let err = validate(&input, &bad, req).unwrap_err();
+                assert!(matches!(err, Error::Contradiction(msg) if msg.contains("TPOFF64")));
+            }
+            if cfg!(target_env = "gnu") && Path::new(INTERP).exists() {
+                let status = Command::new(INTERP).arg(dir.join("app")).env_clear().status().unwrap();
+                assert_eq!(status.code(), Some(23));
+            }
+        }
+    }
+}

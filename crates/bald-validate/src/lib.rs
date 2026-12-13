@@ -604,10 +604,16 @@ fn check<'a>(
     coverage.folded = folded;
     coverage.dynamic_fields = iplt.finish().map_err(output_error)?;
     coverage.excluded_debug = excluded_debug;
-    coverage.frames = bald_validate_frames::check_header(
+    coverage.frames = bald_validate_frames::check_resolved(
         &objects,
         &out,
         |file, section| locations.get(&(file, section)).map(|loc| loc.address),
+        |file, symbol| {
+            bindings.address(&objects, &locations, file, symbol).map_err(|why| match why {
+                bald_validate_bindings::Error::Unsupported(s) => bald_validate_frames::Error::Unsupported(s),
+                bald_validate_bindings::Error::Contradiction(s) => bald_validate_frames::Error::Contradiction(s),
+            })
+        },
         options.replaced,
         table_requested,
     )
@@ -699,7 +705,10 @@ pub fn validate_library_with_binding<'a>(
     if options.stripped != out.symbols.is_empty() {
         return Err(Error::Contradiction("library strip mode".into()));
     }
-    let locations = layout.locate(&objects, &out, false, None, bald_validate_dynsym::generated)?;
+    let mut locations = layout.locate(&objects, &out, false, None, |name| {
+        bald_validate_dynsym::generated(name) || bald_validate_tls::generated(name)
+    })?;
+    bald_validate_tls::locate(&objects, &out, &gc::Discarded::new(), &mut locations).map_err(output_error)?;
     let address = |file, section| locations.get(&(file, section)).map(|l| l.address);
     let exports = bald_validate_dynsym::check_with_binding(
         &objects,

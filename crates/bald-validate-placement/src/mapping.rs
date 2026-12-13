@@ -76,12 +76,12 @@ fn check_loads(
         .iter()
         // The separately checked TLS module zero-fills .tbss. It can
         // overlap ordinary data and does not occupy space in a PT_LOAD.
-        .filter(|s| !(!pie && s.name == b".tbss" && s.kind == 8 && s.flags == 0x403))
+        .filter(|s| !((!pie || shared) && s.name == b".tbss" && s.kind == 8 && s.flags == 0x403))
         .filter(|s| s.flags & 2 != 0 && (s.size != 0 || replaced.is_some() && s.name.starts_with(b".bald.")))
         .collect();
     sections.sort_unstable_by_key(|s| s.addr);
     let properties = sections.iter().any(|s| s.name == b".note.gnu.property");
-    let build_id = sections.iter().any(|s| s.name == b".note.gnu.build-id");
+    let other_notes = sections.iter().any(|s| matches!(s.name, b".note.gnu.build-id" | b".note.ABI-tag"));
     let mut protections = elf.segments.iter().filter(|p| p.kind == GNU_RELRO);
     let mut relro = protections.next();
     if protections.next().is_some() {
@@ -119,9 +119,9 @@ fn check_loads(
                 continue;
             }
             GNU_RELRO => continue,
-            7 if !pie => continue, // PT_TLS is checked against the input module.
+            7 if !pie || shared => continue, // PT_TLS is checked against the input module.
             // Separate note checkers match payloads and their headers.
-            NOTE if properties || build_id => continue,
+            NOTE if properties || other_notes => continue,
             GNU_PROPERTY if properties => continue,
             2 | 3 if pie => continue,
             2 | 3 => return Err(Contradiction("unexpected dynamic segment or interpreter".into())),
@@ -164,12 +164,17 @@ fn check_loads(
                 [ro, rest @ ..] if ro.name == b".rodata" => rest,
                 _ => group,
             };
+            // GNU and LLD put .gcc_except_table on opposite sides of this pair.
+            let unwind_sections = match unwind_sections {
+                [lsda, rest @ ..] | [rest @ .., lsda] if lsda.name == b".gcc_except_table" => rest,
+                _ => unwind_sections,
+            };
             let frames = frame_header
                 && matches!(unwind_sections, [h, f] if h.name == b".eh_frame_hdr" && f.name == b".eh_frame");
             if frame_header && !frames && group.iter().any(|s| s.name == b".eh_frame_hdr") {
                 return Err(Unsupported("expected adjacent read-only unwind sections".into()));
             }
-            check_contents(p, group, prefix, frames, pie, &mut relro, clone_table)?;
+            check_contents(p, group, prefix, frames, elf, &mut relro, clone_table)?;
         }
         pending = &pending[count..];
     }
@@ -253,10 +258,11 @@ fn check_contents(
     sections: &[&Section<'_>],
     prefix: u64,
     frames: bool,
-    pie: bool,
+    elf: &Elf<'_>,
     relro: &mut Option<&Segment>,
     clone_table: bool,
 ) -> Result<(), Error> {
+    let pie = elf.kind == 3;
     let header_end = end(p.vaddr, prefix)?;
     let mut cursor = header_end;
     let mut initialized = prefix;
@@ -270,6 +276,7 @@ fn check_contents(
             b".init" | b".fini" | b".iplt" if !pie => 5,
             b".rela.iplt" if !pie => 4,
             b".igot" if !pie => 6,
+            b".gcc_except_table" | b".note.ABI-tag" if !pie => 4,
             b".rodata" | b".eh_frame" | b".note.gnu.property" | b".note.gnu.build-id" => 4,
             b".gnu.version" | b".gnu.version_d" | b".hash" | b".gnu.hash" | b".dynsym" | b".dynstr" | b".rela.dyn"
             | b".relr.dyn" | b".interp"
@@ -280,7 +287,7 @@ fn check_contents(
             b".gnu.version_r" | b".rela.plt" if pie => 4,
             b".plt" | b".plt.got" if pie && s.kind == 1 && s.flags == 6 => 5,
             b".dynamic" if pie => 6,
-            b".tdata" if !pie && s.kind == 1 && s.flags == 0x403 => 6,
+            b".tdata" if (!pie || elf.entry == 0) && s.kind == 1 && s.flags == 0x403 => 6,
             b".preinit_array" | b".init_array" | b".fini_array" if !pie => 6,
             b".got" | b".got.plt" if s.kind == 1 && s.flags == 3 => 6,
             b".data.rel.ro" if s.kind == 1 && s.flags == 3 => 6,
@@ -297,11 +304,20 @@ fn check_contents(
         let lazy_prefix =
             pie && after_relro && s.name == b".got.plt" && s.size > 24 && end(s.addr, 24)? == end(p.vaddr, relro_size)?;
         let alignment = if after_headers || after_relro { align.max(PAGE) } else { align };
+        // .tbss can align the ordinary section following .tdata without
+        // consuming load space. The TLS checker verifies its exact start.
+        let after_tls = index > 0
+            && sections[index - 1].name == b".tdata"
+            && elf.sections.iter().any(|bss| {
+                bss.name == b".tbss"
+                    && bss.addr >= cursor
+                    && bss.addr.checked_next_multiple_of(alignment) == Some(s.addr)
+            });
         // A shrinking search table can leave unused entries before .eh_frame.
         let placement = if lazy_prefix || frames && s.name == b".eh_frame" {
             s.addr >= cursor && s.addr.is_multiple_of(align)
         } else {
-            cursor.checked_next_multiple_of(alignment) == Some(s.addr)
+            after_tls || cursor.checked_next_multiple_of(alignment) == Some(s.addr)
         };
         if !placement || p.flags != permissions {
             return Err(Contradiction(format!(
