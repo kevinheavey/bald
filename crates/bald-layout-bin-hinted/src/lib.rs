@@ -72,5 +72,5 @@ mod tests {
     }
 }
 
-#[cfg(kani)]
+#[cfg(all(kani, test))]
 mod proof;
