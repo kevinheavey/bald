@@ -125,34 +125,20 @@ pub fn inputs<'link>(raw: Vec<RawInput<'link>>, ranks: Option<&[usize]>) -> Inpu
 }
 
 impl<'link> Inputs<'link> {
-    /// Borrow the next contiguous IR run without copying or consuming inputs.
     pub fn lto_prefix(&self) -> Vec<&'link LtoUnit<'link>> {
-        let mut units = Vec::new();
-        let mut push = |input: &RawInput<'link>| {
-            if let RawInput::Lto(unit) = input {
-                units.push(*unit);
-                true
-            } else {
-                false
-            }
+        self.indexed_lto_prefix().into_iter().map(|(_, unit)| unit).collect()
+    }
+
+    /// Borrow the next IR run with the original positions used by archive selection.
+    pub fn indexed_lto_prefix(&self) -> Vec<(usize, &'link LtoUnit<'link>)> {
+        let lto = |(index, input): (usize, &RawInput<'link>)| match input {
+            RawInput::Lto(unit) => Some((index, *unit)),
+            RawInput::Object(_) | RawInput::Member(_) | RawInput::Dso(_) => None,
         };
         match self {
-            Self::Physical { inputs, .. } => {
-                for input in inputs.as_slice() {
-                    if !push(input) {
-                        break;
-                    }
-                }
-            }
-            Self::Indexed(inputs) => {
-                for (_, input) in inputs.as_slice() {
-                    if !push(input) {
-                        break;
-                    }
-                }
-            }
+            Self::Physical { position, inputs } => (*position..).zip(inputs.as_slice()).map_while(lto).collect(),
+            Self::Indexed(inputs) => inputs.as_slice().iter().map(|(i, unit)| (*i, unit)).map_while(lto).collect(),
         }
-        units
     }
 }
 
@@ -195,6 +181,23 @@ mod tests {
                 has_object_only: false,
             })
             .collect()
+    }
+
+    #[test]
+    fn batched_members_keep_physical_indices_in_both_orders() {
+        let units = units();
+        for (order, expected) in [(None, [1, 2, 3]), (Some([2, 3, 1, 0]), [2, 0, 1])] {
+            let raw = units.iter().map(RawInput::Lto).collect();
+            let mut inputs = super::inputs(raw, order.as_ref().map(|r| r.as_slice()));
+            inputs.next().unwrap();
+            let prefix = inputs.indexed_lto_prefix();
+            assert_eq!(prefix.len(), expected.len());
+            for ((index, unit), original) in prefix.into_iter().zip(expected) {
+                assert_eq!(index, original);
+                assert!(std::ptr::eq(unit, &units[index]));
+                assert_eq!(inputs.next().unwrap().0, original);
+            }
+        }
     }
 
     #[test]

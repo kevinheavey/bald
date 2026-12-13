@@ -23,3 +23,6 @@ relr_bitmap_emits_exactly_the_advertised_slots = 2
 [bald-atomic-write]
 "proofs::ordinary_publication_preserves_the_previous_generation_on_error" = 7
 "proofs::exchange_or_fallback_publishes_once_and_cleans_up" = 11
+
+[bald-lto-session-wire]
+"proofs::drain_after_first_claim_error" = 5
