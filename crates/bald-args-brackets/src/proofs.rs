@@ -24,7 +24,7 @@ fn archive_group_transition() {
         (true, true) => Bracket::StartLib,
         (false, true) => Bracket::EndLib,
     };
-    let allocate = open && if lld { !grouped } else { library || depth == 0 };
+    let allocate = open && if lld { !grouped } else { depth == 0 };
     let id_overflow = allocate && ordinal == u32::MAX;
     let depth_overflow = !lld && open && !library && depth == u32::MAX;
     let overflow = id_overflow || depth_overflow;

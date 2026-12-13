@@ -701,6 +701,28 @@ fn start_lib_objects_are_taken_only_when_needed() {
     assert!(dynamic.contains("[libhelper.so]"), "{dynamic}");
 }
 
+/// In Bald's GNU mode, an inner lazy library must not end the rescan of
+/// the outer group's as-needed DSO before the object that needs it.
+#[test]
+fn lazy_library_preserves_the_outer_dso_rescan() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let provider = t.object("provider.s", ".globl f\nf: ret\n");
+    let library = t.path("libf.so");
+    bald_ld().args(["-shared", "-soname", "libf.so", "-o"]).arg(&library).arg(provider).checked_output();
+    let unused = t.object("unused.s", ".globl unused\nunused: ret\n");
+    let main = t.object("main.s", ".globl _start\n_start: call f\n ret\n");
+    for inner in [vec![], vec!["--start-lib", "--end-lib"], vec!["--start-lib", unused.to_str().unwrap(), "--end-lib"]]
+    {
+        let mut args = vec!["--as-needed", "--start-group", library.to_str().unwrap()];
+        args.extend(inner);
+        args.extend([main.to_str().unwrap(), "--end-group"]);
+        let exe = t.link_ok(&args);
+        let dynamic = readelf_stdout(&["-dW"], &exe);
+        assert!(dynamic.lines().any(|line| line.contains("NEEDED") && line.contains("libf.so")), "{dynamic}");
+        assert!(!static_symbol_names(&exe).iter().any(|name| name == "unused"));
+    }
+}
+
 /// ld.lld 23 refuses `--start-lib` inside `--start-group` and the other
 /// misplaced brackets (`--start-lib` opens a group of its own there), and
 /// so does bald run as ld.lld; the GNU-style driver keeps accepting them.
