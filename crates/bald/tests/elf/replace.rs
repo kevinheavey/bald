@@ -2,6 +2,7 @@
 
 mod replace_tls;
 
+use bald_elf64_view::Elf64View;
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
 use bald_test_support_base::elf_tools::available;
@@ -111,6 +112,13 @@ fn route(log: &str) -> &'static str {
     }
 }
 
+/// Keep the link log for tests that also check an explanation or program output.
+#[track_caller]
+fn expect_route(log: String, expected: &str) -> String {
+    assert_eq!(route(&log), expected, "{log}");
+    log
+}
+
 /// The image named `cached` keeps a cache. Others link cold.
 fn incremental_driver(t: &TestDir, compiler: &str, flags: &[&str], cached: &str, image: &str) -> Command {
     let mut command = driver(t, compiler);
@@ -122,6 +130,12 @@ fn incremental_driver(t: &TestDir, compiler: &str, flags: &[&str], cached: &str,
 
 fn driver_relink(t: &TestDir, flags: &[&str], cached: &str, image: &str, inputs: &[PathBuf]) -> String {
     checked_log(incremental_driver(t, "cc", flags, cached, image).args(inputs))
+}
+
+#[track_caller]
+fn compare_fresh_loads(t: &TestDir, relink: impl FnOnce(&TestDir, &str) -> String) {
+    relink(t, "fresh");
+    assert_loads_like(&t.path("out"), &t.path("fresh"));
 }
 
 /// The comparison uses stdout even for a program returning a nonzero status.
@@ -270,19 +284,17 @@ fn ld_so_conf_directory_notes_do_not_disable_structural_replacement() {
     let bytes = std::fs::read(t.path("cache")).unwrap();
     assert!(bytes.windows(directory.as_os_str().len()).any(|w| w == directory.as_os_str().as_encoded_bytes()));
     t.pie("value.c", "int helper(int x) { return x + 7; } int value(int x) { return helper(x); }");
-    let log = link_private(&t);
-    assert_eq!(route(&log), "replace", "{log}");
+    expect_route(link_private(&t), "replace");
     assert_eq!(stdout(&t.path("out"), &[]), "hello 8\n");
     std::fs::write(directory.join("new.conf"), "/lib/x86_64-linux-gnu\n").unwrap();
-    let log = link_private(&t);
-    assert_eq!(route(&log), "full", "{log}");
+    expect_route(link_private(&t), "full");
     assert_eq!(stdout(&t.path("out"), &[]), "hello 8\n");
 }
 
 /// Keep the exact input order for the edits after the initial full link.
 #[track_caller]
-fn initial_link<const N: usize>(t: &TestDir, inputs: [PathBuf; N]) -> [PathBuf; N] {
-    assert_eq!(route(&link(t, &inputs, false).1), "full");
+fn initial_link<T: AsRef<[PathBuf]>>(inputs: T, t: &TestDir) -> T {
+    expect_route(link(t, inputs.as_ref(), false).1, "full");
     inputs
 }
 
@@ -337,7 +349,7 @@ fn what_no_patch_moved_is_still_patched_in_place() {
     let value = |body: &str| format!("int value(int x) {{ return {body}; }}\n");
     let greet = |word: &str| format!("const char *greet(void) {{ return \"{word}\"; }}\n");
     let inputs = [t.pie("main.c", MAIN), t.pie("value.c", &value("x * 5")), t.pie("greet.c", &greet("hello"))];
-    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    expect_route(link(&t, &inputs, false).1, "full");
     let edits = [
         // One object grows: it is laid out again.
         ("value.c", value("x * 5 + (x > 3 ? x * x : 7)"), "replace"),
@@ -377,7 +389,7 @@ fn an_edit_of_a_jump_other_code_was_sent_through_links_in_full() {
         let mut command = incremental_driver(t, "cc", &["-pie", "-Wl,-O2"], "out", image);
         checked_log(command.args(&inputs).arg("-fuse-ld=lld"))
     };
-    assert_eq!(route(&relink(&t, "out")), "full");
+    expect_route(relink(&t, "out"), "full");
     assert_eq!(stdout(&t.path("out"), &[]), "42\n");
     let edits = [
         ("g.c", "int h(int);\nint g(int x) { return h(x) + 1000; }\n", "full", "1042\n"),
@@ -385,8 +397,7 @@ fn an_edit_of_a_jump_other_code_was_sent_through_links_in_full() {
     ];
     for (file, source, verdict, says) in edits {
         t.obj(file, source, &flags);
-        let log = relink(&t, "out");
-        assert_eq!(route(&log), verdict, "{log}");
+        let log = expect_route(relink(&t, "out"), verdict);
         assert_eq!(stdout(&t.path("out"), &[]), says, "{log}");
         relink(&t, "fresh");
         assert_eq!(stdout(&t.path("fresh"), &[]), says);
@@ -466,8 +477,7 @@ fn a_function_whose_address_an_edit_takes_gets_its_landing_pad_back() {
     relink(&t, "out");
     assert_eq!(entry(&t, "out"), "0f 1f 40 00", "the link leaves a no-op where nothing takes h's address");
     t.obj("a.c", "int h(void);\nint (*volatile hp)(void) = h;\nint fa(void) { return hp(); }\n", &flags);
-    let log = relink(&t, "out");
-    assert_eq!(route(&log), "replace", "{log}");
+    let log = expect_route(relink(&t, "out"), "replace");
     relink(&t, "fresh");
     assert_eq!(entry(&t, "fresh"), "f3 0f 1e fa");
     assert_eq!(entry(&t, "out"), entry(&t, "fresh"), "{log}");
@@ -495,7 +505,7 @@ fn a_quiet_edit_of_an_object_a_patch_moved_is_written_where_it_is() {
         t.pie("helpers.c", helpers),
         t.pie("greet.c", "const char *greet(void) { return \"hello\"; }\n"),
     ];
-    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    expect_route(link(&t, &inputs, false).1, "full");
     let edits = [
         // It grows: laid out again, with everything asked of the image.
         (value("one", "x * 5 + (x > 3 ? x * x : 7)", "alpha"), true),
@@ -530,7 +540,7 @@ fn a_quiet_edit_writes_the_debug_sections_where_they_are() {
         t.obj("value.c", &value(10, "x * 5"), &flags),
         t.obj("greet.c", "const char *greet(void) { return \"hello\"; }\n", &flags),
     ];
-    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    expect_route(link(&t, &inputs, false).1, "full");
     let grown = value(10, "x * 5 + (x > 3 ? x * x : 7)");
     let debug_line = |object: &Path| {
         let dump = Command::new("readelf").args(["-W", "-x", ".debug_line"]).arg(object).output().unwrap();
@@ -591,7 +601,7 @@ fn the_first_patch_leaves_the_names_where_they_are() {
     let inputs = [t.pie("main.c", MAIN), t.pie("lib.c", "int value(int x) { return x * 3; }\n")];
     let greet = "const char *greet(void) { return \"hello\"; }\n";
     t.pie("lib.c", &format!("int value(int x) {{ return x * 3; }}\n{greet}"));
-    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    expect_route(link(&t, &inputs, false).1, "full");
     let names = |image: &Path| {
         let sections = Command::new("readelf").args(["-W", "-S"]).arg(image).output().unwrap();
         let sections = String::from_utf8_lossy(&sections.stdout).into_owned();
@@ -629,8 +639,7 @@ fn the_first_patch_leaves_the_unwind_records_where_they_are() {
              int value(int x) {{ return deep(x) + 1; }}\nconst char *greet(void) {{ return \"hello\"; }}\n"
         )
     };
-    let inputs = [t.pie("main.c", MAIN), t.pie("lib.c", &lib(""))];
-    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    let inputs = initial_link([t.pie("main.c", MAIN), t.pie("lib.c", &lib(""))], &t);
     let sections = |image: &Path| {
         let sections = Command::new("readelf").args(["-W", "-S"]).arg(image).output().unwrap();
         String::from_utf8_lossy(&sections.stdout).into_owned()
@@ -700,12 +709,11 @@ fn packed_relocations(behaviour: &str) {
         let row = sections.lines().find(|line| line.contains(" .relr.dyn ")).expect("no .relr.dyn").to_owned();
         row.split(" .relr.dyn ").nth(1).unwrap().split_whitespace().take(3).map(str::to_owned).collect::<Vec<_>>()
     };
-    assert_eq!(route(&link(&t, "out")), "full");
+    expect_route(link(&t, "out"), "full");
     let placed = table(&t, "out");
     for count in [40, 7, 150, 2] {
         t.pie("lib.c", &lib(count));
-        let log = link(&t, "out");
-        assert_eq!(route(&log), "replace", "{log}");
+        let log = expect_route(link(&t, "out"), "replace");
         link(&t, "fresh");
         for args in [&[][..], &["a", "b"], &["a", "b", "c", "d"]] {
             assert_eq!(stdout(&t.path("out"), args), stdout(&t.path("fresh"), args), "{count}: {log}");
@@ -735,7 +743,7 @@ fn exhausted_relr_room_discards_the_patch_before_publication() {
     let inputs = [main, t.object("table.s", &table(4))];
     let link =
         |t: &TestDir, image: &str| checked_log(&mut pie_command(t, image, &["-Wl,-z,pack-relative-relocs"], &inputs));
-    assert_eq!(route(&link(&t, "out")), "full");
+    expect_route(link(&t, "out"), "full");
     let image = t.path("out");
     assert_eq!(stdout(&image, &[]), "4\n");
 
@@ -755,7 +763,7 @@ fn exhausted_relr_room_discards_the_patch_before_publication() {
     link(&t, "fresh");
     assert!(std::fs::read(&image).unwrap() == std::fs::read(t.path("fresh")).unwrap());
     assert_eq!(stdout(&image, &[]), "9000\n");
-    assert_eq!(route(&link(&t, "out")), "null");
+    expect_route(link(&t, "out"), "null");
 }
 
 /// A load through the global offset table that no link relaxes reads the
@@ -774,8 +782,7 @@ fn a_load_through_the_table_reads_the_slot_the_image_has() {
     let main = "#include <stdio.h>\nint probe(void); int value(int x) { return x; }\n\
                 int main(void) { printf(\"%d\\n\", probe()); return 0; }\n";
     let mut t = TestDir::new();
-    let inputs = [t.pie("main.c", main), t.object("probe.s", &probe("", ""))];
-    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    let inputs = initial_link([t.pie("main.c", main), t.object("probe.s", &probe("", ""))], &t);
     assert_eq!(stdout(&t.path("out"), &[]), "1\n");
     for more in [" nop\n", " nop\n nop\n nop\n", ""] {
         t.object("probe.s", &probe(more, ""));
@@ -812,7 +819,7 @@ fn replaced_local_symbols_do_not_become_global_definitions() {
         )
     };
     t.obj("lib.c", &lib("", "return first(x) + second(x);"), &flags);
-    let inputs = initial_link(&t, [main, t.path("lib.o"), first, second]);
+    let inputs = initial_link([main, t.path("lib.o"), first, second], &t);
     // Replacements must normalize genuine locals just as full links do.
     for name in ["first", "second"] {
         t.object(&format!("{name}.s"), &hidden(name, 512));
@@ -845,7 +852,7 @@ fn replaced_local_symbols_stay_under_their_own_source_file() {
         )
     };
     t.pie("b.c", &b(0));
-    let inputs = initial_link(&t, [main, a, t.path("b.o")]);
+    let inputs = initial_link([main, a, t.path("b.o")], &t);
     t.pie("b.c", &b(1024));
     let (image, log) = link(&t, &inputs, false);
     assert_runs_like_fresh(&t, &inputs, &log, "replace");
@@ -886,8 +893,7 @@ fn repeated_hidden_global_replacements_keep_one_current_definition() {
          const char *greet(void) {{ return \"hi\"; }}\n"
         )
     };
-    let inputs = [main, t.pie("lib.c", &lib(0))];
-    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    let inputs = initial_link([main, t.pie("lib.c", &lib(0))], &t);
     for nops in [512, 1024, 1536] {
         relink_edit(&mut t, &inputs, "lib.c", &lib(nops), "replace");
         assert_eq!(stdout(&t.path("out"), &[]), "hi 4 4\n");
@@ -940,7 +946,7 @@ const char *greet(void) { return names[2]; }
         "int value(int x) { return x * 3 + 1; }\nconst char *greet(void) { return \"hello\"; }\n",
     ];
     let lib = t.pie("lib.c", edits[2]);
-    let inputs = initial_link(&t, [main, lib]);
+    let inputs = initial_link([main, lib], &t);
     for edit in edits.iter().cycle().take(5) {
         relink_edit(&mut t, &inputs, "lib.c", edit, "replace");
     }
@@ -954,7 +960,7 @@ fn edits_a_re_placing_patch_cannot_place_link_in_full() {
     let spare = "__attribute__((noinline)) int spare(int x) { return x; }\n";
     let base = format!("{spare}int value(int x) {{ return spare(x) + 1; }}\n{GREET}");
     let lib = t.pie("lib.c", &base);
-    let inputs = initial_link(&t, [main, lib]);
+    let inputs = initial_link([main, lib], &t);
     let debug = [FLAGS, &["-g"]].concat();
     // Shape changes may re-place, an import that comes and goes with them.
     for (edit, flags, verdict) in [
@@ -1046,7 +1052,7 @@ const char *greet(void) { return "hello there"; }
 "#,
     ];
     let lib = t.obj("lib.c", edits[0], &flags);
-    let inputs = initial_link(&t, [main, lib]);
+    let inputs = initial_link([main, lib], &t);
     for (n, edit) in edits.iter().cycle().take(4).enumerate().skip(1) {
         t.obj("lib.c", edit, &flags);
         let (image, log) = link(&t, &inputs, false);
@@ -1077,7 +1083,7 @@ fn a_new_global_another_changed_object_calls_is_kept() {
     let Some((mut t, main)) = replacement_main() else { return };
     let lib = t.pie("lib.c", &format!("int value(int x) {{ return x; }}\n{GREET}"));
     let helper = t.pie("helper.c", "int unused(void) { return 0; }\n");
-    let inputs = initial_link(&t, [main, lib, helper]);
+    let inputs = initial_link([main, lib, helper], &t);
     // One edit: the helper gains a function nothing else in it uses, which
     // the other object now calls.
     t.pie("helper.c", "int unused(void) { return 0; }\nint twice(int x) { return 2 * x; }\n");
@@ -1101,7 +1107,7 @@ fn names_keep_their_addresses_across_changed_objects() {
         "unused.c",
         "static int counter;\nint bump(void) { return ++counter; }\nint helper(int x) { return x - 3 + counter; }\n",
     );
-    let inputs = initial_link(&t, [main, lib, other, unused]);
+    let inputs = initial_link([main, lib, other, unused], &t);
     // `value` moves from one changed object to another.
     t.pie("lib.c", GREET);
     relink_edit(&mut t, &inputs, "other.c", &format!("int other(void) {{ return 1; }}\n{value}"), "replace");
@@ -1129,7 +1135,7 @@ fn rlib_members_that_come_and_go_are_re_placed() {
     t.pie("a.c", "int f(int x) { return x * 5; }\n");
     t.pie("b.c", "int g(int x) { return x + 7; }\n");
     pack(&t, &["a.o", "b.o"]);
-    let inputs = initial_link(&t, [main, archive.clone()]);
+    let inputs = initial_link([main, archive.clone()], &t);
     // `f` moves to a new unit, its body edited.
     t.pie("c.c", "int f(int x) { return x * 6 + 1; }\n");
     pack(&t, &["b.o", "c.o"]);
@@ -1176,7 +1182,7 @@ fn a_full_link_carries_unchanged_members_records_to_its_layout() {
     build(&mut t, "x * 5", "x + 7", "aaaaaaa");
     let inputs = [main, edited.clone(), kept.clone()];
     // Spaced as a build's links are: a lost patch's record is heeded.
-    assert_eq!(route(&spaced_relink(&t, &inputs)), "full");
+    expect_route(spaced_relink(&t, &inputs), "full");
     // A patch, and a rebuild that changes nothing, between the full links:
     // what they did not rewrite of the cache is carried all the same.
     build(&mut t, "x * 5 + 2", "x + 7", "eeeeeee");
@@ -1265,7 +1271,7 @@ fn a_binary_crates_codegen_units_come_and_go() {
     let a = ("unita", "int f(int x) { return x * 5; }\n");
     let b = ("unitb", "int g(int x) { return x + 7; }\n");
     let inputs = rcgu_build(&mut t, "aaaaaaa", &[main, a, b]);
-    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    expect_route(link(&t, &inputs, false).1, "full");
     // `g` calls a function in a unit that is new.
     let b = ("unitb", "int h(int);\nint g(int x) { return h(x) + 7; }\n");
     let c = ("unitc", "int h(int x) { return x * x; }\n");
@@ -1301,7 +1307,7 @@ fn a_renamed_units_function_loses_its_last_use() {
         "aaaaaaa",
         &[("main", main), ("unita", helper), ("unitb", "int helper(int);\nint f(int x) { return helper(x) + 1; }\n")],
     );
-    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    expect_route(link(&t, &inputs, false).1, "full");
     let inputs = rcgu_build(
         &mut t,
         "bbbbbbb",
@@ -1325,7 +1331,7 @@ fn newly_reached_providers_form_a_transitive_closure() {
     let second = t.pie("second.c", "int third(int); int second(int x) { return third(x) * 7; }\n");
     let fourth = t.pie("fourth.c", "int fourth(int x) { return x - 2; }\n");
     t.pie("lib.c", &format!("int keep(int); int value(int x) {{ return keep(x); }}\n{GREET}"));
-    let inputs = initial_link(&t, [main, t.path("lib.o"), first, second, fourth]);
+    let inputs = initial_link([main, t.path("lib.o"), first, second, fourth], &t);
     t.pie("lib.c", &format!("int keep(int); int first(int); int value(int x) {{ return keep(first(x)); }}\n{GREET}"));
     relink_and_compare(&t, &inputs, "replace");
     // All providers are now in the image: this edit needs no provider walk.
@@ -1348,8 +1354,7 @@ fn an_unchanged_objects_dropped_data_is_added() {
         "static int counter = 10;\nint bump(int x) { counter += x; return counter; }\n\
          static int zeros[4];\nint tally(int x) { zeros[x & 3] += x; return zeros[x & 3]; }\n",
     );
-    let inputs = [main, t.pie("lib.c", &format!("int value(int x) {{ return x; }}\n{GREET}")), util];
-    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    let inputs = initial_link([main, t.pie("lib.c", &format!("int value(int x) {{ return x; }}\n{GREET}")), util], &t);
     t.pie("lib.c", &format!("int bump(int);\nint value(int x) {{ bump(x); return bump(x); }}\n{GREET}"));
     relink_and_compare(&t, &inputs, "replace");
     // A dead new function's reference must not make the missing BSS live.
@@ -1382,8 +1387,7 @@ fn a_dropped_definition_used_only_by_dropped_code_is_re_placed() {
     let Some((mut t, main)) = replacement_main() else { return };
     let user = t.pie("user.c", "int spare(int);\nint unused_caller(int x) { return spare(x) * 2; }\n");
     let lib = |body: &str| value_library("int spare(int x) { return x - 1; }", body);
-    let inputs = [main, t.pie("lib.c", &lib("return x * 3;")), user];
-    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    let inputs = initial_link([main, t.pie("lib.c", &lib("return x * 3;")), user], &t);
     relink_edit(&mut t, &inputs, "lib.c", &lib("static int calls = 1; calls += x; return calls * 3;"), "replace");
 }
 
@@ -1402,8 +1406,7 @@ fn a_new_copy_of_a_comdat_function_is_re_placed() {
              extern \"C\" const char *greet(void) {{ return \"hi\"; }}\n"
         )
     };
-    let inputs = [main, compile_cxx(&t, "lib.cc", &lib("return helped(x);")), helper];
-    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    let inputs = initial_link([main, compile_cxx(&t, "lib.cc", &lib("return helped(x);")), helper], &t);
     compile_cxx(&t, "lib.cc", &lib("static int calls = 1; calls += x; return helped(x) + twice(calls);"));
     relink_and_compare(&t, &inputs, "replace");
 }
@@ -1422,8 +1425,7 @@ fn an_identical_weak_copy_is_re_placed() {
              const char *greet(void) {{ return helped(); }}\n"
         )
     };
-    let inputs = [main, t.pie("lib.c", &lib("", "return x;")), helper];
-    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    let inputs = initial_link([main, t.pie("lib.c", &lib("", "return x;")), helper], &t);
     t.pie("lib.c", &lib(tag, "static int calls = 1; calls += x; return calls + tag[0];"));
     relink_and_compare(&t, &inputs, "replace");
 }
@@ -1447,7 +1449,7 @@ fn a_dropped_comdat_copy_is_no_lost_archive_demand() {
         )
     };
     let lib_object = compile_cxx(&t, "lib.cc", &lib("return first(x) + helped(x) + twice(x);"));
-    let inputs = initial_link(&t, [main, first, lib_object, archive]);
+    let inputs = initial_link([main, first, lib_object, archive], &t);
     compile_cxx(&t, "lib.cc", &lib("static int calls = 1; calls += x; return first(x) + helped(calls);"));
     relink_and_compare(&t, &inputs, "replace");
 }
@@ -1467,7 +1469,7 @@ fn a_member_still_demanded_stays_selected() {
     let other = pack_archive(&t, "libm2.a", &[competitor], "pack the competing archive");
     let decl = "int first(int), second(int);";
     let client = t.pie("lib.c", &value_library(decl, "return first(x) + second(x);"));
-    let inputs = initial_link(&t, [main, client, archive, other]);
+    let inputs = initial_link([main, client, archive, other], &t);
     // Establish saved undefined names before testing a removed demand.
     for result in ["first(calls) + second(calls)", "second(calls)"] {
         relink_edit(&mut t, &inputs, "lib.c", &counting_library(decl, result), "replace");
@@ -1491,7 +1493,7 @@ fn a_member_with_an_earlier_copy_of_another_name_stays_selected() {
     let archive = pack_archive(&t, "libm.a", &[member], "pack the archive");
     let decl = "int first(int), second(int), third(int);";
     let client = t.pie("lib.c", &value_library(decl, "return first(x) + second(x) + third(x);"));
-    let inputs = initial_link(&t, [main, client, earlier, archive]);
+    let inputs = initial_link([main, client, earlier, archive], &t);
     for result in ["first(calls) + second(calls) + third(calls)", "first(calls) + second(calls)"] {
         relink_edit(&mut t, &inputs, "lib.c", &counting_library(decl, result), "replace");
     }
@@ -1512,8 +1514,7 @@ fn refused_restored_output_is_written_over_and_rearms() {
         let lib = |body: &str| {
             format!("int helped(int); int value(int x) {{ {body} }} const char *greet(void) {{ return \"hi\"; }}")
         };
-        let inputs = [rustc_main, t.pie("lib.c", &lib("return helped(x);")), archive];
-        assert_eq!(route(&link(&t, &inputs, false).1), "full");
+        let inputs = initial_link([rustc_main, t.pie("lib.c", &lib("return helped(x);")), archive], &t);
         t.pie("lib.c", &lib(r#"__asm__ volatile(".rept 512; nop; .endr"); volatile int y = x + 3; return helped(y);"#));
         relink_and_compare(&t, &inputs, "replace");
         let previous = std::fs::metadata(t.path(if unlink { "cache.output" } else { "out" })).unwrap().ino();
@@ -1580,8 +1581,7 @@ fn each_function_of_a_whole_text_jumps_or_moves_by_itself() {
              int twin(int) __attribute__((alias(\"plain\")));\n"
         )
     };
-    let inputs = [main, user, t.obj("lib.c", &lib(0), &whole)];
-    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    let inputs = initial_link([main, user, t.obj("lib.c", &lib(0), &whole)], &t);
     for nops in [600, 1200] {
         t.obj("lib.c", &lib(nops), &whole);
         let log = relink_and_compare(&t, &inputs, "replace");
@@ -1610,8 +1610,7 @@ fn a_zero_filled_section_of_several_variables_stays_where_it_was() {
              int value(int x) {{ hidden[x & 3] += first[1]; return hidden[x & 3] + second[4] + {add}; }}\n"
         )
     };
-    let inputs = [main, t.obj("lib.c", &lib(0), &together)];
-    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    let inputs = initial_link([main, t.obj("lib.c", &lib(0), &together)], &t);
     for add in [100, 200] {
         t.obj("lib.c", &lib(add), &together);
         let log = relink_and_compare(&t, &inputs, "replace");
@@ -1644,8 +1643,7 @@ fn a_jump_tables_word_does_not_name_the_function_after_its_target() {
              .ident \"GCC: (a compiler wrote this)\"\n.section .note.GNU-stack,\"\",@progbits\n"
         )
     };
-    let inputs = [main, t.object("lib.s", &lib(0))];
-    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    let inputs = initial_link([main, t.object("lib.s", &lib(0))], &t);
     for nops in [600, 1200] {
         t.object("lib.s", &lib(nops));
         let log = relink_and_compare(&t, &inputs, "replace");
@@ -1673,8 +1671,7 @@ fn a_function_a_data_word_finds_by_its_distance_keeps_one_address() {
              .ident \"GCC: (a compiler wrote this)\"\n.section .note.GNU-stack,\"\",@progbits\n"
         )
     };
-    let inputs = [main, t.object("lib.s", &lib(0))];
-    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    let inputs = initial_link([main, t.object("lib.s", &lib(0))], &t);
     for nops in [600, 1200] {
         t.object("lib.s", &lib(nops));
         let (_, log) = link(&t, &inputs, false);
@@ -1708,8 +1705,7 @@ fn a_name_an_edit_gives_a_function_that_jumps_has_the_functions_address() {
              int (*held(void))(int) {{ static int (*volatile const at)(int) = known; return at; }}\n"
         )
     };
-    let inputs = [t.pie("main.c", &main(false)), t.pie("lib.c", &lib(false))];
-    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    let inputs = initial_link([t.pie("main.c", &main(false)), t.pie("lib.c", &lib(false))], &t);
     t.pie("main.c", &main(true));
     t.pie("lib.c", &lib(true));
     let (_, log) = link(&t, &inputs, false);
@@ -1738,8 +1734,7 @@ fn a_name_two_archives_define_is_the_first_archives_on_the_command_line() {
         "int shared_helper(int x) { return x + 1; }\nint gone_name(int x) { return x * 2; }\n",
     );
     let second = pie_archive(&mut t, "afterwards", "int shared_helper(int x) { return x + 100; }\n");
-    let inputs = [t.pie("main.c", &main(true)), first, second];
-    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    let inputs = initial_link([t.pie("main.c", &main(true)), first, second], &t);
     // The edit stops asking for one of the member's names: it is still
     // selected for the other, in the archive it was selected from.
     relink_edit(&mut t, &inputs, "main.c", &main(false), "replace");
@@ -1768,7 +1763,7 @@ fn each_dialects_choice_between_two_archives_survives_an_edit() {
         };
         let inputs = [main, early, t.pie("user.c", &user(true)), late];
         let link = |t: &TestDir, cold: bool| personality_link(t, dialect, &[], &inputs, cold);
-        assert_eq!(route(&link(&t, false).1), "full");
+        expect_route(link(&t, false).1, "full");
         t.pie("user.c", &user(false));
         let (patched, log) = link(&t, false);
         assert_eq!((route(&log), patched), (verdict, link(&t, true).0), "{dialect}: {log}");
@@ -1806,7 +1801,7 @@ fn the_copy_of_a_member_two_archives_hold_follows_who_asks_for_it() {
         };
         let inputs = [main, t.pie("user.c", &user(false, 0)), first, second];
         let link = |t: &TestDir, cold: bool| personality_link(t, dialect, &[], &inputs, cold);
-        assert_eq!(route(&link(&t, false).1), "full");
+        expect_route(link(&t, false).1, "full");
         for (asks, add) in [(true, 10), (true, 20), (false, 30), (false, 40), (true, 50)] {
             t.pie("user.c", &user(asks, add));
             let (patched, log) = link(&t, false);
@@ -1897,7 +1892,7 @@ int main(int argc, char **argv) {
         t.obj("lib.c", &lib("counter += x; zeroed += 2; return helped(counter) * 10 + zeroed;", ""), &flags);
         let inputs = [main, t.path("lib.o"), helper];
         let link = |t: &TestDir, image: &str| checked_log(&mut pie_command(t, image, &["-pthread"], &inputs));
-        assert_eq!(route(&link(&t, "out")), "full");
+        expect_route(link(&t, "out"), "full");
         let relink = |t: &TestDir| {
             let log = link(t, "out");
             link(t, "fresh");
@@ -2001,8 +1996,7 @@ fn first_null_proof_fixture() -> (TestDir, Vec<PathBuf>) {
     t.pie("value.c", "int value(int x) { return x * 5; }\n");
     t.pie("greet.c", "const char *greet(void) { return \"hello\"; }\n");
     repack_null_proof_archive(&t, 1);
-    let inputs = vec![rustc_main, t.path("libproof.rlib")];
-    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    let inputs = initial_link(vec![rustc_main, t.path("libproof.rlib")], &t);
     repack_null_proof_archive(&t, 2);
     let log = relink_and_compare(&t, &inputs, "null");
     assert!(t.path("cache.elf-verified").is_file(), "{log}");
@@ -2061,7 +2055,7 @@ fn damaged_and_stale_first_null_ledgers_reprove_members() {
         let (t, inputs) = first_null_proof_fixture();
         if damage == "generation" {
             std::fs::remove_file(t.path("cache")).unwrap();
-            assert_eq!(route(&link(&t, &inputs, false).1), "full");
+            expect_route(link(&t, &inputs, false).1, "full");
         } else if damage == "oversized" {
             std::fs::OpenOptions::new()
                 .write(true)
@@ -2113,7 +2107,7 @@ fn shared_mapping_aliases_defer_occurrence_sensitive_replacement_proofs() {
         std::fs::hard_link(&observer, &alias).unwrap();
         let base = "int spare(void) { return 1; } int value(int x) { return x + 2; } const char *greet(void) { return \"hi\"; }\n";
         let lib = t.pie("lib.c", base);
-        let inputs = initial_link(&t, [main, lib, observer, alias]);
+        let inputs = initial_link([main, lib, observer, alias], &t);
         // A name the edit newly uses is one the two define, in a section
         // the link dropped: they are read, and are one mapping.
         let uses = "__attribute__((weak)) int maybe(void); int value(int x) { return x + 2 + (maybe ? maybe() : 0); }";
@@ -2136,7 +2130,7 @@ fn writable_additions_do_not_bypass_new_binding_checks() {
         // of one: the binding check an edit must still meet here.
         let uses = "#include <stdlib.h>\nint value(int x) { return x + (getenv(\"BALD_REFUSAL_UNSET\") != 0); }\n";
         let lib = t.pie("lib.c", &format!("{uses}{GREET}"));
-        let inputs = initial_link(&t, [main, lib, util]);
+        let inputs = initial_link([main, lib, util], &t);
         let extra = if writable { " + tally(x)" } else { "" };
         t.pie("lib.c", &format!("int tally(int); int value(int x) {{ return x{extra}; }}\n{GREET}"));
         let (_, log) = link(&t, &inputs, false);
@@ -2177,21 +2171,19 @@ fn hidden_references_come_and_go_without_a_full_link() {
         let runs = |t: &TestDir, expected: &str| {
             assert_eq!(stdout(&t.path("out"), &[]), format!("hi {expected}\n"));
         };
-        assert_eq!(route(&relink(&t)), "full");
+        expect_route(relink(&t), "full");
         runs(&t, "18");
         // Without the reference `helper` is hidden still, by its definition.
         // A link that exports every default name writes hidden names as
         // plain locals, which do not show that: the object that defines
         // it does.
         t.pie("lib.c", &lib("", "other(x) + 1"));
-        let log = relink(&t);
-        assert_eq!(route(&log), "replace", "{log}");
+        expect_route(relink(&t), "replace");
         runs(&t, "13");
         // A reference that comes finds `helper` hidden: the image says so,
         // or the object that defines it does.
         t.pie("lib.c", &lib(hidden, "other(x) + helper(x)"));
-        let log = relink(&t);
-        assert_eq!(route(&log), "replace", "{log}");
+        expect_route(relink(&t), "replace");
         runs(&t, "18");
         // Hiding `other`, which the image holds default, is a full link's.
         t.pie(
@@ -2202,8 +2194,7 @@ fn hidden_references_come_and_go_without_a_full_link() {
                 1,
             ),
         );
-        let log = relink(&t);
-        assert_eq!(route(&log), "full", "{log}");
+        let log = expect_route(relink(&t), "full");
         assert!(log.contains("undefined visibility"), "{log}");
         runs(&t, "14");
     }
@@ -2250,14 +2241,12 @@ fn exported_functions_come_and_go_without_a_full_link() {
         };
         let asked = ["first", "second", "third_function", "value", "absent"];
         let patched = |t: &TestDir, expected: &str| {
-            let log = relink(t, "out");
-            assert_eq!(route(&log), "replace", "{log}");
-            relink(t, "fresh");
-            assert_loads_like(&t.path("out"), &t.path("fresh"));
+            let log = expect_route(relink(t, "out"), "replace");
+            compare_fresh_loads(t, relink);
             assert_eq!(stdout(&t.path("out"), &asked), expected, "{log}");
             assert_eq!(stdout(&t.path("fresh"), &asked), expected);
         };
-        assert_eq!(route(&relink(&t, "out")), "full");
+        expect_route(relink(&t, "out"), "full");
         assert_eq!(stdout(&t.path("out"), &asked), "7 first=102 second=-1 third_function=-1 value=5 absent=-1\n");
         // Two names more: the tables that say what is exported move.
         t.pie("lib.c", &lib(&[("first", 100), ("second", 200), ("third_function", 300)]));
@@ -2270,8 +2259,7 @@ fn exported_functions_come_and_go_without_a_full_link() {
         let mut many: Vec<(&str, i32)> = names.iter().map(|name| (name.as_str(), 7)).collect();
         many.push(("first", 100));
         t.pie("lib.c", &lib(&many));
-        let log = relink(&t, "out");
-        assert_eq!(route(&log), "replace", "{log}");
+        expect_route(relink(&t, "out"), "replace");
         let all: Vec<&str> = names.iter().map(String::as_str).chain(asked).collect();
         let found = stdout(&t.path("out"), &all);
         assert!(found.starts_with("307 generated_0=9 generated_1=11 "), "{found}");
@@ -2306,19 +2294,17 @@ fn a_patch_changes_only_the_exports_its_link_says_it_may() {
         t.write("list", "{ listed; };\n");
         t.write("script", "NAMED { global: *; };\n");
         let relink = |t: &TestDir| {
-            let mut command = driver(t, "cc");
-            command.args(["-pie", "-Wl,--incremental", "-Wl,--stats", "-Wl,--no-fork", "-o"]).arg(t.path("out"));
+            let mut command = incremental_driver(t, "cc", &["-pie"], "out", "out");
             if policy == "list" {
                 command.arg(format!("-Wl,--dynamic-list={}", t.path("list").display()));
             } else {
                 command.arg("-rdynamic").arg(format!("-Wl,--version-script={}", t.path("script").display()));
             }
-            checked_log(command.args(&inputs).env("BALD_CACHE", t.path("cache")))
+            checked_log(command.args(&inputs))
         };
-        assert_eq!(route(&relink(&t)), "full");
+        expect_route(relink(&t), "full");
         t.pie("lib.c", &lib(&["listed", "unlisted"]));
-        let log = relink(&t);
-        assert_eq!(route(&log), verdict, "{log}");
+        let log = expect_route(relink(&t), verdict);
         assert_eq!(stdout(&t.path("out"), &asked), found, "{log}");
     }
     // A shared library that uses an export keeps it: without it a full
@@ -2330,13 +2316,11 @@ fn a_patch_changes_only_the_exports_its_link_says_it_may() {
     output_ok(driver(&t, "cc").arg("-shared").arg("-o").arg(t.path("libplugin.so")).arg(&plugin), "plugin");
     let inputs = [main, t.path("lib.o"), t.path("libplugin.so")];
     let relink = |t: &TestDir| driver_relink(t, &["-pie", "-rdynamic"], "out", "out", &inputs);
-    assert_eq!(route(&relink(&t)), "full");
+    expect_route(relink(&t), "full");
     t.pie("lib.c", &lib(&["used"]));
-    let log = relink(&t);
-    assert_eq!(route(&log), "replace", "{log}");
+    expect_route(relink(&t), "replace");
     t.pie("lib.c", &lib(&[]));
-    let log = relink(&t);
-    assert_eq!(route(&log), "full", "{log}");
+    let log = expect_route(relink(&t), "full");
     assert!(log.contains("a shared library uses used, which goes"), "{log}");
 }
 
@@ -2360,15 +2344,13 @@ fn an_object_with_an_export_gains_definitions_no_library_names() {
         let (image, cache) = if cold { (t.path("fresh"), "0".into()) } else { (t.path("out"), t.path("cache")) };
         checked_log(command.arg(&image).args(&inputs).env("BALD_CACHE", cache))
     };
-    assert_eq!(route(&relink(&t, false)), "full");
+    expect_route(relink(&t, false), "full");
     t.pie("lib.c", &lib("int unnamed_by_any_library(int x) { return x + 1; }\n"));
-    let log = relink(&t, false);
-    assert_eq!(route(&log), "replace", "{log}");
+    expect_route(relink(&t, false), "replace");
     relink(&t, true);
     assert_loads_like(&t.path("out"), &t.path("fresh"));
     t.pie("lib.c", &lib("int late(int x) { return x + 2; }\n"));
-    let log = relink(&t, false);
-    assert_eq!(route(&log), "full", "{log}");
+    let log = expect_route(relink(&t, false), "full");
     assert!(log.contains("the image would export late to a shared library"), "{log}");
 }
 
@@ -2405,7 +2387,7 @@ fn a_shared_librarys_thread_local_is_read_through_a_slot() {
             let mut command = incremental_driver(t, "cc", &["-pie"], "out", image);
             checked_log(command.arg(format!("-Wl,-rpath,{}", t.path("").display())).args(&inputs))
         };
-        assert_eq!(route(&relink(&t, "out")), "full");
+        expect_route(relink(&t, "out"), "full");
         assert_eq!(stdout(&t.path("out"), &[]), "hi 41\n");
         for (body, expected) in [
             ("x + counter + bump()", "hi 82\n"),
@@ -2419,8 +2401,7 @@ fn a_shared_librarys_thread_local_is_read_through_a_slot() {
             // patch's to add.
             let verdict = if model == "-fPIE" { "replace" } else { "full" };
             assert_eq!(route(&log), verdict, "{model} {body}: {log}");
-            relink(&t, "fresh");
-            assert_loads_like(&t.path("out"), &t.path("fresh"));
+            compare_fresh_loads(&t, relink);
             assert_eq!(stdout(&t.path("out"), &[]), expected, "{model} {body}");
             assert_eq!(stdout(&t.path("fresh"), &[]), expected, "{model} {body}");
         }
@@ -2439,8 +2420,7 @@ fn objects_built_without_function_sections_or_unwind_tables_are_re_placed() {
              int value(int x) {{ return {body}; }}\nconst char *greet(void) {{ return \"hi\"; }}\n"
         )
     };
-    let inputs = [main, t.obj("lib.c", &lib("", "depth(x) + 1"), &flags)];
-    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    let inputs = initial_link([main, t.obj("lib.c", &lib("", "depth(x) + 1"), &flags)], &t);
     assert_eq!(stdout(&t.path("out"), &[]), "hi 2\n");
     for (extra, body) in [
         ("int added(int x) { return depth(x) * 3; }", "added(x) + depth(x + 4) + 1"),
@@ -2492,8 +2472,7 @@ fn an_objects_initializers_keep_their_place_among_the_others() {
         let check = |t: &TestDir, verdict: &str, expected: &str| {
             let log = relink(t, "out");
             assert_eq!(route(&log), verdict, "{pie}: {log}");
-            relink(t, "fresh");
-            assert_loads_like(&t.path("out"), &t.path("fresh"));
+            compare_fresh_loads(t, relink);
             assert_eq!(stdout(&t.path("out"), &[]), expected, "{pie}: {log}");
             assert_eq!(stdout(&t.path("fresh"), &[]), expected);
         };
@@ -2533,12 +2512,10 @@ fn a_patch_names_a_new_import_as_the_images_linker_does() {
             let cache = if image == "out" { t.path("cache") } else { "0".into() };
             checked_log(command.arg("-o").arg(t.path(image)).args(&inputs).env("BALD_CACHE", cache))
         };
-        assert_eq!(route(&relink(&t, "out")), "full");
+        expect_route(relink(&t, "out"), "full");
         t.pie("lib.c", "#include <stdio.h>\nint value(int x) { puts(\"edited\"); return x + 1; }\n");
-        let log = relink(&t, "out");
-        assert_eq!(route(&log), "replace", "{log}");
-        relink(&t, "fresh");
-        assert_loads_like(&t.path("out"), &t.path("fresh"));
+        expect_route(relink(&t, "out"), "replace");
+        compare_fresh_loads(&t, relink);
         let named = |image: &str| {
             let symbols = bald_test_support_base::elf_tools::readelf_stdout(&["-sW"], &t.path(image));
             let table = symbols.split("'.symtab'").nth(1).unwrap_or_default();
@@ -2580,16 +2557,14 @@ fn a_patch_imports_what_its_objects_newly_use() {
             let out = Command::new(t.path(image)).env("LD_BIND_NOW", "1").output().unwrap();
             (out.status.code(), String::from_utf8_lossy(&out.stdout).into_owned())
         };
-        assert_eq!(route(&relink(&t, "out")), "full");
+        expect_route(relink(&t, "out"), "full");
         assert_eq!(run(&t, "out"), (Some(2), String::new()));
         // Functions, a variable, a weak reference, a library the image
         // loads but used nothing of, and versions it did not require.
         t.obj("lib.c", printing, &flags);
-        let log = relink(&t, "out");
-        assert_eq!(route(&log), if needed { "replace" } else { "full" }, "{log}");
+        let log = expect_route(relink(&t, "out"), if needed { "replace" } else { "full" });
         assert_eq!(log.contains("sqrt is in a library the image does not load"), !needed, "{log}");
-        relink(&t, "fresh");
-        assert_loads_like(&t.path("out"), &t.path("fresh"));
+        compare_fresh_loads(&t, relink);
         assert_eq!(run(&t, "out"), (Some(7), "unset 1\n7 0 4\n".to_owned()), "{log}");
         assert_eq!(run(&t, "out"), run(&t, "fresh"));
         if !needed {
@@ -2625,28 +2600,22 @@ fn a_patch_imports_what_its_objects_newly_use() {
         // One more, in the tables where the last patch left them.
         let more = "return (int)strtol(text + 6, 0, 10) + 33 + (int)strlen(text);";
         t.obj("lib.c", &printing.replace("return (int)strlen(text);", more), &flags);
-        let log = relink(&t, "out");
-        assert_eq!(route(&log), "replace", "{log}");
+        let log = expect_route(relink(&t, "out"), "replace");
         assert_eq!(run(&t, "out"), (Some(41), "unset 1\n7 0 4\n".to_owned()), "{log}");
-        relink(&t, "fresh");
-        assert_loads_like(&t.path("out"), &t.path("fresh"));
+        compare_fresh_loads(&t, relink);
         assert_eq!(listed(&t, "out"), listed(&t, "fresh"));
         // Nothing uses them any more: the patch takes its imports out, and
         // the versions only they required.
         t.obj("lib.c", "int value(int x) { volatile int y = x; return y + 3; }\n", &flags);
-        let log = relink(&t, "out");
-        assert_eq!(route(&log), "replace", "{log}");
-        relink(&t, "fresh");
-        assert_loads_like(&t.path("out"), &t.path("fresh"));
+        expect_route(relink(&t, "out"), "replace");
+        compare_fresh_loads(&t, relink);
         assert_eq!(run(&t, "out"), (Some(4), String::new()));
         assert_eq!(listed(&t, "out"), listed(&t, "fresh"));
         assert!(!listed(&t, "out").iter().any(|line| line.contains("puts") || line.contains("GLIBC_2.4")));
         // And puts them back.
         t.obj("lib.c", printing, &flags);
-        let log = relink(&t, "out");
-        assert_eq!(route(&log), "replace", "{log}");
-        relink(&t, "fresh");
-        assert_loads_like(&t.path("out"), &t.path("fresh"));
+        let log = expect_route(relink(&t, "out"), "replace");
+        compare_fresh_loads(&t, relink);
         assert_eq!(run(&t, "out"), (Some(7), "unset 1\n7 0 4\n".to_owned()), "{log}");
         assert_eq!(listed(&t, "out"), listed(&t, "fresh"));
     }
@@ -2675,7 +2644,7 @@ fn assembly_that_may_read_where_it_runs_leaves_no_jump_behind() {
         output_ok(driver(t, "cc").arg("-c").arg(t.path("lib.s")).arg("-o").arg(t.path("lib.o")), "assemble");
     };
     assemble(&t, &assembly(0, 1));
-    let inputs = initial_link(&t, [main, t.path("lib.o"), greet]);
+    let inputs = initial_link([main, t.path("lib.o"), greet], &t);
     assert_eq!(stdout(&t.path("out"), &[]), "hi 2\n");
     // Grown past its place, `value` would have to move.
     assemble(&t, &assembly(64, 5));
@@ -2734,8 +2703,7 @@ fn a_definition_that_turns_weak_is_chosen_again() {
              int value(int x) {{ return pick(x); }}\nconst char *greet(void) {{ return \"hi\"; }}\n"
         )
     };
-    let inputs = [main, first, t.pie("lib.c", &lib("__attribute__((noinline))", 20))];
-    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    let inputs = initial_link([main, first, t.pie("lib.c", &lib("__attribute__((noinline))", 20))], &t);
     assert_eq!(stdout(&t.path("out"), &[]), "hi 21\n");
     // Still strong: it stays the image's.
     t.pie("lib.c", &lib("__attribute__((noinline))", 30));
@@ -2765,7 +2733,7 @@ fn a_newly_used_name_binds_to_the_definition_a_link_chooses() {
     };
     let inputs = [main, t.pie("lib.c", &lib("x + 1")), weak, strong];
     let relink = |t: &TestDir, image: &str| driver_relink(t, &["-pie", "-rdynamic"], "out", image, &inputs);
-    assert_eq!(route(&relink(&t, "out")), "full");
+    expect_route(relink(&t, "out"), "full");
     assert_eq!(stdout(&t.path("out"), &[]), "hi 2\n");
     t.pie("lib.c", &lib("pick(x)"));
     let log = relink(&t, "out");
@@ -2831,8 +2799,7 @@ fn a_thread_locals_alignment_is_the_blocks() {
              const char *greet(void) {{ return \"hi\"; }}\n"
         )
     };
-    let inputs = [main, t.pie("lib.c", &lib("", 0))];
-    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    let inputs = initial_link([main, t.pie("lib.c", &lib("", 0))], &t);
     // Only the code changes: the block is what it was.
     t.pie("lib.c", &lib("", 100));
     let (_, log) = link(&t, &inputs, false);
@@ -2863,8 +2830,7 @@ fn what_shares_the_zeroed_templates_addresses_is_not_thread_local_data() {
              const char *greet(void) {{ return \"hi\"; }}\n"
         )
     };
-    let inputs = [main, t.pie("lib.c", &lib(0)), other];
-    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    let inputs = initial_link([main, t.pie("lib.c", &lib(0)), other], &t);
     for add in [100, 200] {
         let log = relink_edit(&mut t, &inputs, "lib.c", &lib(add), "replace");
         // Laid out afresh, the template takes the other object with it.
@@ -2899,7 +2865,7 @@ fn a_changed_objects_weak_hidden_copy_yields_to_the_strong_one() {
     };
     let inputs = [main, t.pie("lib.c", &lib(0)), t.path("weak.o"), strong];
     let relink = |t: &TestDir, image: &str| driver_relink(t, &["-pie", "-rdynamic"], "out", image, &inputs);
-    assert_eq!(route(&relink(&t, "out")), "full");
+    expect_route(relink(&t, "out"), "full");
     assert_eq!(stdout(&t.path("out"), &[]), "hi 42\n");
     t.pie("weak.c", &weak(100));
     t.pie("lib.c", &lib(1000));
@@ -2957,7 +2923,7 @@ fn grown_data_moves_with_the_objects_that_read_it() {
         assert_success(&out);
         String::from_utf8_lossy(&out.stderr).into_owned()
     };
-    assert_eq!(route(&relink(&t, "out", &[])), "full");
+    expect_route(relink(&t, "out", &[]), "full");
     assert_eq!(stdout(&t.path("out"), &[]), "6 12 3 2 1 1 1000\n");
     // Grown, grown again, and shrunk: initialized and zero-filled data.
     for (values, zeros, says) in [
@@ -2966,8 +2932,7 @@ fn grown_data_moves_with_the_objects_that_read_it() {
         (&[4, 5, 6][..], 16, "15 30 6 5 1 1 4000\n"),
     ] {
         t.pie("data.c", &data(values, zeros));
-        let log = relink(&t, "out", &[]);
-        assert_eq!(route(&log), "replace", "{log}");
+        let log = expect_route(relink(&t, "out", &[]), "replace");
         relink(&t, "fresh", &[]);
         assert_eq!(stdout(&t.path("fresh"), &[]), says);
         assert_eq!(stdout(&t.path("out"), &[]), says, "{log}");
@@ -2976,7 +2941,7 @@ fn grown_data_moves_with_the_objects_that_read_it() {
     // Another name the link gave the data would be left where it was.
     let alias = ["-Wl,--defsym=alias=table"];
     t.pie("data.c", &data(&[1, 2, 3], 8));
-    assert_eq!(route(&relink(&t, "out", &alias)), "full");
+    expect_route(relink(&t, "out", &alias), "full");
     t.pie("data.c", &data(&[1, 2, 3, 4, 5, 6, 7, 8, 9], 8));
     let log = relink(&t, "out", &alias);
     assert!(log.contains("a name the link itself refers to would move"), "{log}");
@@ -3006,10 +2971,9 @@ fn a_dropped_hidden_definition_no_longer_hides_the_name() {
         let mut inputs = vec![main, t.path("lib.o"), strong];
         inputs.extend(still_hidden.then_some(other));
         let relink = |t: &TestDir, image: &str| driver_relink(t, &["-pie", "-rdynamic"], "out", image, &inputs);
-        assert_eq!(route(&relink(&t, "out")), "full");
+        expect_route(relink(&t, "out"), "full");
         t.pie("lib.c", &lib(false, 100));
-        let log = relink(&t, "out");
-        assert_eq!(route(&log), if still_hidden { "replace" } else { "full" }, "{log}");
+        let log = expect_route(relink(&t, "out"), if still_hidden { "replace" } else { "full" });
         assert_eq!(log.contains("pick loses the view that hid it"), !still_hidden, "{log}");
         relink(&t, "fresh");
         assert_eq!(stdout(&t.path("out"), &[]), "hi 101\n", "{log}");
@@ -3064,7 +3028,7 @@ fn a_version_scripts_local_names_are_found_and_stay_local() {
             let cache = if image == "out" { t.path("cache") } else { "0".into() };
             checked_log(command.arg("-o").arg(t.path(image)).args(&inputs).env("BALD_CACHE", cache))
         };
-        assert_eq!(route(&relink(&t, "out")), "full");
+        expect_route(relink(&t, "out"), "full");
         assert_eq!(stdout(&t.path("out"), &[]), "28\n");
         // New names the script keeps and makes local, a call to another
         // object's local-made name, and then all of them gone again.
@@ -3105,8 +3069,7 @@ fn an_unchanged_property_note_merges_as_it_did() {
              int more{add}(int x) {{ return x; }}\n"
         )
     };
-    let inputs = [main, t.obj("lib.c", &lib(1), &noted), bare];
-    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    let inputs = initial_link([main, t.obj("lib.c", &lib(1), &noted), bare], &t);
     t.obj("lib.c", &lib(2), &noted);
     relink_and_compare(&t, &inputs, "replace");
     // Without the note it is one more object that keeps the property off.
@@ -3143,10 +3106,9 @@ fn a_dropped_hidden_reference_is_judged_by_the_other_views() {
         };
         let inputs = [main, t.pie("lib.c", &lib(true, 0)), helper];
         let relink = |t: &TestDir, image: &str| driver_relink(t, &["-pie", "-rdynamic"], "out", image, &inputs);
-        assert_eq!(route(&relink(&t, "out")), "full");
+        expect_route(relink(&t, "out"), "full");
         t.pie("lib.c", &lib(false, 100));
-        let log = relink(&t, "out");
-        assert_eq!(route(&log), if hidden_definition { "replace" } else { "full" }, "{log}");
+        let log = expect_route(relink(&t, "out"), if hidden_definition { "replace" } else { "full" });
         relink(&t, "fresh");
         assert_eq!(stdout(&t.path("out"), &[]), "hi 121\n", "{log}");
         assert_loads_like(&t.path("out"), &t.path("fresh"));
@@ -3180,8 +3142,7 @@ fn thread_locals_come_and_go_with_a_template_laid_out_afresh() {
              int more(void) {{ return {more}; }}\n"
         )
     };
-    let inputs = [main, t.pie("lib.c", &lib("", "", "0")), other];
-    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    let inputs = initial_link([main, t.pie("lib.c", &lib("", "", "0")), other], &t);
     assert_eq!(stdout(&t.path("out"), &[]), "7 109 8 0\n");
     for (declared, added, more, says) in [
         (
@@ -3243,8 +3204,8 @@ fn a_slot_a_patch_made_for_one_object_is_not_read_by_another() {
     t.obj("first.c", &unit("first", false, 10), &pic);
     t.obj("second.c", &unit("second", false, 20), &pic);
     let inputs = [t.path("value.o"), t.path("first.o"), t.path("second.o")];
-    let relink = |t: &TestDir| driver_relink(t, &["-shared"], "libuse.so", "libuse.so", &inputs);
-    assert_eq!(route(&relink(&t)), "full");
+    let relink = |t: &TestDir| shared_link(t, &inputs);
+    expect_route(relink(&t), "full");
     let mut program = driver(&t, "cc");
     // Release the library with dlclose before the child exits. A completed
     // process can leave its final mapped-file release pending beyond wait,
@@ -3261,8 +3222,7 @@ fn a_slot_a_patch_made_for_one_object_is_not_read_by_another() {
         ("second", true, 40, "31 542\n"),
     ] {
         t.obj(&format!("{name}.c"), &unit(name, reads, add), &pic);
-        let log = relink(&t);
-        assert_eq!(route(&log), "replace", "{log}");
+        let log = expect_route(relink(&t), "replace");
         assert_eq!(stdout(&t.path("program"), &[]), says, "{log}");
     }
 }
@@ -3382,7 +3342,7 @@ fn links_no_patch_is_tried_for_keep_nothing_for_one_but_the_last() {
         let mut command = pie_command(t, image, &[], &inputs);
         (t.path(image), checked_log(command.env_remove("BALD_INTERNAL_REPLACE_SPACING")))
     };
-    assert_eq!(route(&relink(&t, false).1), "full");
+    expect_route(relink(&t, false).1, "full");
     // Five refusals, and three links not to try.
     write_refusals(&t, &[5, 3, 1, 0, 0]);
     let says = ["resting: 2 more links", "resting: 1 more link before", "were refused: 0 more links", ""];
@@ -3477,12 +3437,11 @@ fn a_function_others_were_folded_into_stays_through_two_patches() {
     t.pie("a.c", &table(2));
     let inputs = [t.path("main.o"), t.path("b.o"), t.path("c.o"), t.path("a.o")];
     let relink = |t: &TestDir| checked_log(&mut pie_command(t, "out", &["-Wl,--icf=all"], &inputs));
-    assert_eq!(route(&relink(&t)), "full");
+    expect_route(relink(&t), "full");
     assert_eq!(stdout(&t.path("out"), &[]), "7 7 2 2\n");
     for count in [4000, 9000] {
         t.pie("a.c", &table(count));
-        let log = relink(&t);
-        assert_eq!(route(&log), "replace", "{log}");
+        let log = expect_route(relink(&t), "replace");
         assert!(log.contains("1 added from unchanged inputs"), "{log}");
         assert_eq!(stdout(&t.path("out"), &[]), format!("7 7 {count} {count}\n"), "{log}");
         let names = output_ok(Command::new("readelf").arg("-sW").arg(t.path("out")), "readelf");
@@ -3507,7 +3466,7 @@ fn a_changed_objects_function_others_were_folded_into_keeps_its_name() {
     t.pie("c.c", "int same_c(void) { return 7; }\n");
     let inputs = [t.path("main.o"), t.path("b.o"), t.path("c.o")];
     let relink = |t: &TestDir| checked_log(&mut pie_command(t, "out", &["-Wl,--icf=all"], &inputs));
-    assert_eq!(route(&relink(&t)), "full");
+    expect_route(relink(&t), "full");
     assert_eq!(stdout(&t.path("out"), &[]), "7 7 2\n");
     for add in [40, 500, 6000] {
         // A constant of another width: the function is laid out again.
@@ -3545,7 +3504,7 @@ fn a_shared_library_is_re_placed_with_its_exports_interposable() {
     let inputs = [t.obj("lib.c", &lib(0, "", 1), &pic)];
     let relink =
         |t: &TestDir, image: &str| driver_relink(t, &["-shared", "-Wl,-soname,libuse.so"], "libuse.so", image, &inputs);
-    assert_eq!(route(&relink(&t, "libuse.so")), "full");
+    expect_route(relink(&t, "libuse.so"), "full");
     // Child exit can precede the kernel's final mapped-file release. Keep
     // all compiler, loader, and readelf readers off the inode being patched.
     let snapshot = |t: &TestDir| {
@@ -3587,8 +3546,7 @@ fn a_shared_library_is_re_placed_with_its_exports_interposable() {
         (40, "int added(int x) { return twice(x); }", 9, "54 110 112\n1001 2004 2006\n"),
     ] {
         t.obj("lib.c", &lib(add, more, length), &pic);
-        let log = relink(&t, "libuse.so");
-        assert_eq!(route(&log), "replace", "{log}");
+        let log = expect_route(relink(&t, "libuse.so"), "replace");
         assert_eq!(runs(&t), says, "{log}");
         relink(&t, "fresh.so");
         let observed = snapshot(&t);
@@ -3627,7 +3585,7 @@ fn a_folding_link_is_re_placed_around_what_it_folded() {
     t.pie("a.c", &a(1, ""));
     let inputs = [main, t.path("a.o"), b];
     let relink = |t: &TestDir, image: &str| driver_relink(t, &["-pie", "-Wl,--icf=all"], "out", image, &inputs);
-    assert_eq!(route(&relink(&t, "out")), "full");
+    expect_route(relink(&t, "out"), "full");
     assert_eq!(stdout(&t.path("out"), &[]), "8 20 22 38 136\n");
     for (add, more, says) in [
         (5, "int extra(int x) { return a2(x) + 1; }", "12 20 22 38 136\n"),
@@ -3635,8 +3593,7 @@ fn a_folding_link_is_re_placed_around_what_it_folded() {
         (1, "", "8 20 22 38 136\n"),
     ] {
         t.pie("a.c", &a(add, more));
-        let log = relink(&t, "out");
-        assert_eq!(route(&log), "replace", "{log}");
+        let log = expect_route(relink(&t, "out"), "replace");
         assert_eq!(stdout(&t.path("out"), &[]), says, "{log}");
         relink(&t, "fresh");
         assert_eq!(stdout(&t.path("fresh"), &[]), says);
@@ -3665,8 +3622,7 @@ fn an_object_with_compact_relocation_tables_is_re_placed() {
             bald_test_support_incremental::crel::rela_to_crel(&object);
             object
         };
-        let inputs = [main, compact(&mut t, &lib("", "twice(x) + 1"))];
-        assert_eq!(route(&link(&t, &inputs, false).1), "full");
+        let inputs = initial_link([main, compact(&mut t, &lib("", "twice(x) + 1"))], &t);
         for (extra, body) in [
             ("int added(int x) { return twice(x) * 3 + (printf(\"\") != 0); }", "added(x) + twice(x + 4) + 1"),
             ("", "twice(x) + 7"),
@@ -3700,12 +3656,11 @@ fn a_folded_function_that_reads_a_constant_stays_folded() {
     t.obj("a.c", &a(1), &flags);
     let inputs = [main, b, t.path("a.o")];
     let relink = |t: &TestDir, image: &str| driver_relink(t, &["-pie", "-Wl,--icf=all"], "out", image, &inputs);
-    assert_eq!(route(&relink(&t, "out")), "full");
+    expect_route(relink(&t, "out"), "full");
     assert_eq!(stdout(&t.path("out"), &[]), "one folded text 1 3\n");
     for add in [5, 9] {
         t.obj("a.c", &a(add), &flags);
-        let log = relink(&t, "out");
-        assert_eq!(route(&log), "replace", "{log}");
+        let log = expect_route(relink(&t, "out"), "replace");
         assert_eq!(stdout(&t.path("out"), &[]), format!("one folded text 1 {}\n", 2 + add), "{log}");
         relink(&t, "fresh");
         bald_test_support_incremental::loader_view::loads_like_folded(&t.path("out"), &t.path("fresh")).unwrap();
@@ -3728,8 +3683,7 @@ fn a_collecting_links_table_keeps_its_members_through_an_unrelated_edit() {
     let other = |add: i32| format!("int other(int x) {{ return x + {add}; }}\n");
     let lib = |add: i32| format!("int value(int x) {{ return x + {add}; }}\n");
     t.pie("other.c", &other(1));
-    let inputs = [main, member, t.path("other.o"), t.pie("lib.c", &lib(10))];
-    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    let inputs = initial_link([main, member, t.path("other.o"), t.pie("lib.c", &lib(10))], &t);
     assert_eq!(stdout(&t.path("out"), &[]), "2 11 11 3\n");
     for add in [2, 3] {
         t.pie("other.c", &format!("{}int more{add}(int x) {{ return x; }}\n", other(add)));
@@ -3761,22 +3715,19 @@ fn an_edit_that_stops_reaching_a_table_member_links_in_full() {
     t.pie("other.c", &other(1));
     let inputs = [main, member, reached, t.path("other.o"), t.pie("lib.c", &lib("touch()"))];
     let relink = |t: &TestDir, image: &str| checked_log(&mut pie_command(t, image, &["-Wl,-z,start-stop-gc"], &inputs));
-    assert_eq!(route(&relink(&t, "out")), "full");
+    expect_route(relink(&t, "out"), "full");
     assert_eq!(stdout(&t.path("out"), &[]), "2 11 7 3\n");
     // `lib` reaches `second` through `touch`: without it the member goes.
     t.pie("lib.c", &lib("4"));
     let log = relink(&t, "out");
     assert!(log.contains("keeps a table's member"), "{log}");
     assert_eq!(stdout(&t.path("out"), &[]), "1 5 5 3\n");
-    relink(&t, "fresh");
-    assert_loads_like(&t.path("out"), &t.path("fresh"));
+    compare_fresh_loads(&t, relink);
     // Now on no chain, it is re-placed.
     t.pie("lib.c", &format!("{}int more(int x) {{ return x; }}\n", lib("9")));
-    let log = relink(&t, "out");
-    assert_eq!(route(&log), "replace", "{log}");
+    expect_route(relink(&t, "out"), "replace");
     assert_eq!(stdout(&t.path("out"), &[]), "1 5 10 3\n");
-    relink(&t, "fresh");
-    assert_loads_like(&t.path("out"), &t.path("fresh"));
+    compare_fresh_loads(&t, relink);
 }
 
 /// An object between `--start-lib` and `--end-lib` is loaded when a name
@@ -3803,15 +3754,13 @@ fn an_edit_that_stops_asking_for_a_lazily_loaded_object_links_in_full() {
         let mut command = pie_command(t, image, &[], &[t.path("main.o")]);
         checked_log(command.arg("-Wl,--start-lib").arg(&lazy).arg("-Wl,--end-lib"))
     };
-    assert_eq!(route(&relink(&t, "out")), "full");
+    expect_route(relink(&t, "out"), "full");
     assert_eq!(stdout(&t.path("out"), &[]), "init lazy\nmain 9\n");
     t.pie("main.c", &main("lazy()", 2));
-    let log = relink(&t, "out");
-    assert_eq!(route(&log), "replace", "{log}");
+    expect_route(relink(&t, "out"), "replace");
     assert_eq!(stdout(&t.path("out"), &[]), "init lazy\nmain 10\n");
     t.pie("main.c", &main("3", 3));
-    let log = relink(&t, "out");
-    assert_eq!(route(&log), "full", "{log}");
+    expect_route(relink(&t, "out"), "full");
     assert_eq!(stdout(&t.path("out"), &[]), "main 7\n");
 }
 
@@ -3835,14 +3784,12 @@ fn an_edit_that_first_asks_for_a_named_objects_definition_is_re_placed() {
     );
     let inputs = [t.path("main.o"), named];
     let relink = |t: &TestDir, image: &str| checked_log(&mut pie_command(t, image, &[], &inputs));
-    assert_eq!(route(&relink(&t, "out")), "full");
+    expect_route(relink(&t, "out"), "full");
     assert_eq!(stdout(&t.path("out"), &[]), "init named\nmain 5\n");
     t.pie("main.c", &main("named()", 2));
-    let log = relink(&t, "out");
-    assert_eq!(route(&log), "replace", "{log}");
+    expect_route(relink(&t, "out"), "replace");
     assert_eq!(stdout(&t.path("out"), &[]), "init named\nmain 10\n");
-    relink(&t, "fresh");
-    assert_loads_like(&t.path("out"), &t.path("fresh"));
+    compare_fresh_loads(&t, relink);
 }
 
 /// Where the loader binds on the first call, an import's slot holds its
@@ -3867,14 +3814,12 @@ fn an_imports_address_is_not_read_from_a_slot_bound_on_the_first_call() {
             checked_log(command.env("BALD_CACHE", cache))
         };
         t.pie("lib.c", "void *taken(void) { return 0; }\n");
-        assert_eq!(route(&relink(&t, "out")), "full");
+        expect_route(relink(&t, "out"), "full");
         assert_eq!(stdout(&t.path("out"), &[]), "1 0 0\n");
         t.pie("lib.c", "#include <unistd.h>\nvoid *taken(void) { return (void *)getppid; }\n");
-        let log = relink(&t, "out");
-        assert_eq!(route(&log), "replace", "{log}");
+        let log = expect_route(relink(&t, "out"), "replace");
         assert_eq!(stdout(&t.path("out"), &[]), "1 1 1\n", "{binding}\n{log}");
-        relink(&t, "fresh");
-        assert_loads_like(&t.path("out"), &t.path("fresh"));
+        compare_fresh_loads(&t, relink);
     }
 }
 
@@ -3895,17 +3840,15 @@ fn a_lazily_loaded_objects_uses_are_known_to_a_patch() {
         let mut command = pie_command(t, image, &[], &inputs);
         checked_log(command.arg("-Wl,--start-lib").arg(t.path("lazy.o")).arg("-Wl,--end-lib"))
     };
-    assert_eq!(route(&relink(&t, "out")), "full");
+    expect_route(relink(&t, "out"), "full");
     assert_eq!(stdout(&t.path("out"), &[]), "5 1\n");
     // The lazily loaded object changes: it is laid out again.
     t.pie("lazy.c", &lazy("int more(int x) { return x + 1; }"));
-    let log = relink(&t, "out");
-    assert_eq!(route(&log), "replace", "{log}");
+    expect_route(relink(&t, "out"), "replace");
     assert_eq!(stdout(&t.path("out"), &[]), "5 1\n");
     // What it reads goes: a patch that freed it would leave a trap there.
     t.pie("lib.c", "int f(void) { return 2; }\nint added(int x) { return x * 3; }\n");
-    let log = relink(&t, "out");
-    assert_eq!(route(&log), "full", "{log}");
+    expect_route(relink(&t, "out"), "full");
     assert_eq!(stdout(&t.path("out"), &[]), "-1 2\n");
 }
 
@@ -3969,7 +3912,7 @@ fn a_collecting_links_imports_follow_the_sections_it_keeps() {
         if archived {
             inputs[2] = pack_archive(&t, "libother.a", std::slice::from_ref(&inputs[2]), "pack the archive");
         }
-        assert_eq!(route(&link(&t, &inputs, false).1), "full");
+        expect_route(link(&t, &inputs, false).1, "full");
         relink_edit(&mut t, &inputs, "lib.c", &unit(after), verdict);
     }
 }
@@ -4017,8 +3960,7 @@ fn an_edit_that_drops_unwound_code_and_relocated_data_is_laid_out_as_a_full_link
     let archive = pack_archive(&t, "libmember.a", &[member], "pack the archive");
     let empty = t.path("libempty.a");
     output_ok(Command::new("ar").arg("rc").arg(&empty), "make an empty archive");
-    let inputs = [t.pie("main.c", &main(" + gone(argc) + pointer(argc)")), archive, empty];
-    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    let inputs = initial_link([t.pie("main.c", &main(" + gone(argc) + pointer(argc)")), archive, empty], &t);
     t.pie("main.c", &main(""));
     relink_reporting(&t, &inputs, "replace", "1 added from unchanged inputs");
 }
@@ -4053,8 +3995,7 @@ fn a_definition_an_edit_stops_using_is_collected_as_a_full_link_would() {
         let mut t = TestDir::new();
         let main = t.pie("main.c",
             "#include <stdio.h>\nint value(int); int other(void);\nint main(void) { printf(\"%d %d\\n\", value(2), other()); return 0; }\n");
-        let inputs = [main, t.pie("lib.c", steps[0]), t.obj("other.c", other, flags)];
-        assert_eq!(route(&link(&t, &inputs, false).1), "full");
+        let inputs = initial_link([main, t.pie("lib.c", steps[0]), t.obj("other.c", other, flags)], &t);
         for (step, text) in steps.iter().enumerate().skip(1) {
             t.pie("lib.c", text);
             let (_, log) = link(&t, &inputs, false);
@@ -4085,21 +4026,16 @@ fn a_static_program_is_re_placed_with_its_unwind_records() {
     let main = "#include <cstdio>\nint f(int);\nint main() { try { return f(2); } catch (int e) { std::printf(\"caught %d\\n\", e); } return 0; }\n";
     let inputs =
         [compile(&t, "main.cc", main), compile(&t, "lib.cc", "int f(int x) { if (x > 1) throw x * 3; return x; }\n")];
-    let link = |t: &TestDir, image: &str, cache: std::ffi::OsString| {
-        let mut command = driver(t, "c++");
-        command.args(["-static", "-Wl,--incremental", "-Wl,--stats", "-Wl,--no-fork", "-o"]).arg(t.path(image));
-        checked_log(command.args(&inputs).env("BALD_CACHE", cache))
-    };
-    assert_eq!(route(&link(&t, "out", t.path("cache").into())), "full");
+    let link = |image: &str| checked_log(incremental_driver(&t, "c++", &["-static"], "out", image).args(&inputs));
+    expect_route(link("out"), "full");
     assert_eq!(stdout(&t.path("out"), &[]), "caught 6\n");
     compile(
         &t,
         "lib.cc",
         "int g(int x) { if (x > 3) throw x + 7; return x; }\nint f(int x) { return g(x * 2) * 3 + 1; }\n",
     );
-    let log = link(&t, "out", t.path("cache").into());
-    assert_eq!(route(&log), "replace", "{log}");
-    link(&t, "fresh", "0".into());
+    expect_route(link("out"), "replace");
+    link("fresh");
     assert_eq!(stdout(&t.path("out"), &[]), "caught 11\n");
     assert_loads_like(&t.path("out"), &t.path("fresh"));
 }
@@ -4120,7 +4056,7 @@ fn sections_that_keep_only_each_other_are_no_use() {
     let pong = "#include <unistd.h>\nint ping(int);\nint pong(int n) { return (getpgrp() > 0) + (n > 0 ? ping(n - 1) : 0); }\n";
     let pong = t.pie("pong.c", pong);
     let lib = t.pie("lib.c", "int ping(int);\nint value(int x) { return x * 3 + ping(1); }\n");
-    let inputs = initial_link(&t, [main, lib, ping, pong]);
+    let inputs = initial_link([main, lib, ping, pong], &t);
     t.pie("lib.c", "int value(int x) { return x * 3 + 1; }\nint more(int x) { return x + 5; }\n");
     relink_and_compare(&t, &inputs, "full");
 }
@@ -4162,8 +4098,7 @@ fn asking_more_of_a_member_with_constructors_keeps_its_place() {
         // The last two cases' archive holds the first member alone.
         let held = if before == "x" { &members[..1] } else { &members[..] };
         let archive = pack_archive(&t, "libreg.a", held, "pack the archive");
-        let inputs = [main, t.pie("lib.c", &lib(before)), archive];
-        assert_eq!(route(&link(&t, &inputs, false).1), "full");
+        let inputs = initial_link([main, t.pie("lib.c", &lib(before)), archive], &t);
         relink_edit(&mut t, &inputs, "lib.c", &lib(after), verdict);
     }
 }
@@ -4188,8 +4123,7 @@ fn unnamed_tables_go_where_they_were_patch_after_patch() {
     let mut t = TestDir::new();
     let main = "#include <stdio.h>\nint value(int);\n\
                 int main(int argc, char **argv) { printf(\"%d %d\\n\", value(argc), value(20)); return 0; }\n";
-    let inputs = [t.pie("main.c", main), t.pie("lib.c", &lib(0))];
-    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    let inputs = initial_link([t.pie("main.c", main), t.pie("lib.c", &lib(0))], &t);
     for n in 1..=8 {
         relink_edit(&mut t, &inputs, "lib.c", &lib(n), "replace");
     }
@@ -4228,7 +4162,7 @@ fn a_hidden_reference_that_goes_with_its_last_use_is_re_placed() {
         if used {
             inputs.push(t.pie("c.c", user));
         }
-        assert_eq!(route(&link(&t, &inputs, false).1), "full");
+        expect_route(link(&t, &inputs, false).1, "full");
         t.pie("a.c", &definer);
         relink_edit(&mut t, &inputs, "b.c", value, verdict);
     }
@@ -4255,7 +4189,7 @@ fn a_hidden_reference_that_goes_leaves_a_name_another_view_hides() {
         if used {
             inputs.push(t.pie("c.c", &user));
         }
-        assert_eq!(route(&link(&t, &inputs, false).1), "full");
+        expect_route(link(&t, &inputs, false).1, "full");
         t.pie("a.c", &definer(4));
         relink_edit(&mut t, &inputs, "b.c", value, "replace");
     }
@@ -4286,7 +4220,7 @@ fn a_function_with_no_room_for_a_jump_moves_with_its_callers() {
                 int main(int argc, char **argv) { printf(\"%d %d\\n\", tiny(argc), taken(4)); return 0; }\n";
     let inputs =
         [t.pie("main.c", main), t.pie("lib.c", "__attribute__((naked)) int tiny(int x) { __asm__(\"ret\"); }\n")];
-    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    expect_route(link(&t, &inputs, false).1, "full");
     t.pie("lib.c", "int tiny(int x) { return x * 3 + 1; }\n");
     relink_reporting(&t, &inputs, "replace", "1 added from unchanged inputs");
     assert_eq!(stdout(&t.path("out"), &[]), "4 13\n");
@@ -4301,8 +4235,7 @@ fn an_object_placed_in_part_is_laid_out_again_when_it_changes() {
     let Some((mut t, main)) = replacement_main() else { return };
     let util = |n: u32| format!("int one(int x) {{ return x + {n}; }}\nint two(int x) {{ return x * 2 + {n}; }}\n");
     let lib = |body: &str| format!("int one(int), two(int);\nint value(int x) {{ return {body}; }}\n{GREET}");
-    let inputs = [main, t.pie("lib.c", &lib("one(x)")), t.pie("util.c", &util(1))];
-    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    let inputs = initial_link([main, t.pie("lib.c", &lib("one(x)")), t.pie("util.c", &util(1))], &t);
     t.pie("lib.c", &lib("one(x) + two(x)"));
     relink_reporting(&t, &inputs, "replace", "1 added from unchanged inputs");
     for n in [300, 70_000] {
@@ -4335,8 +4268,7 @@ fn asking_more_of_a_member_a_patch_has_placed_is_re_placed() {
             output_ok(Command::new("ar").arg("rcs").arg(&archive).arg(member), "pack the archive");
         };
         pack(&mut t, "2");
-        let inputs = [t.pie("main.c", main), t.pie("lib.c", &lib("f1(x)")), archive.clone()];
-        assert_eq!(route(&link(&t, &inputs, false).1), "full");
+        let inputs = initial_link([t.pie("main.c", main), t.pie("lib.c", &lib("f1(x)")), archive.clone()], &t);
         // A patch places the member.
         pack(&mut t, "(x > 3 ? g1(x + 1) : 7) + 9");
         relink_and_compare(&t, &inputs, "replace");
@@ -4358,7 +4290,7 @@ fn what_moves_takes_an_object_placed_in_part_with_it() {
         let lib = |body: &str| format!("int one(int), two(int);\nint value(int x) {{ return {body}; }}\n{GREET}");
         let short = "__attribute__((naked)) int tiny(int x) { __asm__(\"mov %edi, %eax; ret\"); }\n";
         let inputs = [main, t.pie("lib.c", &lib("one(x)")), t.pie("util.c", util), t.pie("tiny.c", short)];
-        assert_eq!(route(&link(&t, &inputs, false).1), "full");
+        expect_route(link(&t, &inputs, false).1, "full");
         t.pie("lib.c", &lib("one(x) + two(x)"));
         if !together {
             relink_reporting(&t, &inputs, "replace", "1 added from unchanged inputs");
@@ -4387,7 +4319,7 @@ fn a_new_reference_to_a_weak_definition_minds_what_a_link_could_load() {
         }
         let archive = pack_archive(&t, "liba.a", &members, "pack the archive");
         let inputs = [t.pie("main.c", main), t.pie("lib.c", &lib("used()")), archive, t.pie("weak.c", weak)];
-        assert_eq!(route(&link(&t, &inputs, false).1), "full");
+        expect_route(link(&t, &inputs, false).1, "full");
         assert_eq!(stdout(&t.path("out"), &[]), "5 1\n");
         relink_edit(&mut t, &inputs, "lib.c", &lib("used() + f()"), verdict);
         assert_eq!(stdout(&t.path("out"), &[]), printed);
@@ -4427,7 +4359,7 @@ fn relocated_data_a_patch_moves_stays_protected() {
         )
     };
     let inputs = [t.pie("main.c", main), t.pie("lib.c", &lib(2, "")), t.pie("other.c", "int other = 9;\n")];
-    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    expect_route(link(&t, &inputs, false).1, "full");
     for (count, extra) in [(300, ""), (500, " + other"), (800, " + other")] {
         relink_edit(&mut t, &inputs, "lib.c", &lib(count, extra), "replace");
         let (at, range) = protected(&t.path("out"), "table");
@@ -4435,7 +4367,7 @@ fn relocated_data_a_patch_moves_stays_protected() {
     }
     // The same objects linked in full over the patched output: as a fresh link.
     std::fs::remove_file(t.path("cache")).unwrap();
-    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    expect_route(link(&t, &inputs, false).1, "full");
     let (fresh, _) = link(&t, &inputs, true);
     assert!(std::fs::read(t.path("out")).unwrap() == std::fs::read(fresh).unwrap(), "a patch's bytes stay in the room");
 }
@@ -4468,7 +4400,7 @@ fn an_edit_that_changes_the_libraries_a_link_needs_links_in_full() {
             t.path("libx.so"),
             format!("-Wl,-rpath,{}", t.dir.path().display()).into(),
         ];
-        assert_eq!(route(&link(&t, &inputs, false).1), "full");
+        expect_route(link(&t, &inputs, false).1, "full");
         // The last reference goes, and then comes again.
         for body in ["7", "xvalue()"] {
             relink_edit(&mut t, &inputs, "lib.c", &lib(body), verdict);
@@ -4497,8 +4429,7 @@ fn a_member_whose_selecting_name_is_removed_is_selected_no_longer() {
         output_ok(Command::new("ar").arg("rcs").arg(&archive).arg(member), "pack the archive");
     };
     pack(&mut t, "int sel(void) { return 5; }\n");
-    let inputs = [t.pie("main.c", &main("sel()")), archive.clone()];
-    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    let inputs = initial_link([t.pie("main.c", &main("sel()")), archive.clone()], &t);
     assert_eq!(stdout(&t.path("out"), &[]), "5\np linked\n");
     pack(&mut t, "");
     relink_edit(&mut t, &inputs, "main.c", &main("0"), "full");
@@ -4524,7 +4455,7 @@ fn an_object_with_several_initializer_sections_is_re_placed() {
     let early = "#include <stdio.h>\n__attribute__((constructor)) static void early(void) { puts(\"early\"); }\n";
     let late = "#include <stdio.h>\n__attribute__((constructor)) static void late(void) { puts(\"late\"); }\n";
     let inputs = [t.pie("main.c", MAIN), t.pie("early.c", early), t.pie("lib.c", &lib(1, "")), t.pie("late.c", late)];
-    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    expect_route(link(&t, &inputs, false).1, "full");
     for (n, more) in [(2, " + (x > 2 ? 40 : 4)"), (3, ""), (4, " * 3 + (x & 1)")] {
         relink_edit(&mut t, &inputs, "lib.c", &lib(n, more), "replace");
         assert!(stdout(&t.path("out"), &[]).starts_with(&format!("early\nsecond {n}\nfirst {n}\nlate\n")));
@@ -4546,7 +4477,7 @@ fn a_name_another_object_hides_does_not_stop_an_edit() {
                 int main(int argc, char **argv) { printf(\"%d %d\\n\", value(argc), hides(argc)); return 0; }\n";
     let mut t = TestDir::new();
     let inputs = [t.pie("main.c", main), t.pie("hider.c", &hider), t.pie("lib.c", &lib("inlined(x) * 3"))];
-    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    expect_route(link(&t, &inputs, false).1, "full");
     for body in ["inlined(x) * 5 + (x > 1 ? inlined(x + 2) : 9)", "inlined(x)"] {
         relink_edit(&mut t, &inputs, "lib.c", &lib(body), "replace");
     }
@@ -4592,6 +4523,23 @@ fn a_name_another_object_hides_does_not_stop_an_edit() {
     }
 }
 
+#[track_caller]
+fn shared_link(t: &TestDir, inputs: &[PathBuf]) -> String {
+    driver_relink(t, &["-shared"], "libuse.so", "libuse.so", inputs)
+}
+
+#[track_caller]
+fn compare_shared(t: &TestDir, inputs: &[PathBuf]) {
+    driver_relink(t, &["-shared"], "libuse.so", "fresh.so", inputs);
+    assert_loads_like(&t.path("libuse.so"), &t.path("fresh.so"));
+}
+
+#[track_caller]
+fn check_shared_replacement(t: &TestDir, inputs: &[PathBuf]) {
+    expect_route(shared_link(t, inputs), "replace");
+    compare_shared(t, inputs);
+}
+
 /// A GNU link of a shared library binds a protected export locally (GNU ld
 /// PR 33260), its address included: an edit to an object that takes one is
 /// re-placed, as one that only calls it is, and loads as a full link does.
@@ -4607,13 +4555,9 @@ fn the_address_of_a_protected_export_is_re_placed() {
     for taken in [false, true] {
         let mut t = TestDir::new();
         let inputs = [t.obj("lib.c", &lib(taken, "kept(x) * 2"), &pic)];
-        let relink = |t: &TestDir, image: &str| driver_relink(t, &["-shared"], "libuse.so", image, &inputs);
-        assert_eq!(route(&relink(&t, "libuse.so")), "full");
+        expect_route(shared_link(&t, &inputs), "full");
         t.obj("lib.c", &lib(taken, "kept(x) * 5 + (x > 3 ? kept(x + 2) * kept(x) : 3)"), &pic);
-        let log = relink(&t, "libuse.so");
-        assert_eq!(route(&log), "replace", "{log}");
-        relink(&t, "fresh.so");
-        assert_loads_like(&t.path("libuse.so"), &t.path("fresh.so"));
+        check_shared_replacement(&t, &inputs);
     }
 }
 
@@ -4633,14 +4577,10 @@ fn an_object_that_defines_a_name_refers_to_it_too() {
     t.obj("quiet.c", &quiet("x + 1"), &pic);
     t.obj("reads.c", &format!("{table}int reads(int i) {{ return table[i]; }}\n"), &pic);
     let inputs = [t.path("quiet.o"), t.path("reads.o")];
-    let relink = |t: &TestDir, image: &str| driver_relink(t, &["-shared"], "libuse.so", image, &inputs);
-    assert_eq!(route(&relink(&t, "libuse.so")), "full");
+    expect_route(shared_link(&t, &inputs), "full");
     for body in ["x * 5 + (x > 3 ? x * x : 7)", "x - 9"] {
         t.obj("quiet.c", &quiet(body), &pic);
-        let log = relink(&t, "libuse.so");
-        assert_eq!(route(&log), "replace", "{log}");
-        relink(&t, "fresh.so");
-        assert_loads_like(&t.path("libuse.so"), &t.path("fresh.so"));
+        check_shared_replacement(&t, &inputs);
     }
 }
 
@@ -4664,8 +4604,7 @@ fn a_shared_librarys_code_reads_thread_locals_through_the_slots_its_link_made() 
     t.obj("second.c", &replace_tls::second(20), &pic);
     t.obj("third.c", &replace_tls::third(5), &optimized);
     let inputs = [t.path("value.o"), t.path("first.o"), t.path("second.o"), t.path("third.o")];
-    let relink = |t: &TestDir, image: &str| driver_relink(t, &["-shared"], "libuse.so", image, &inputs);
-    assert_eq!(route(&relink(&t, "libuse.so")), "full");
+    expect_route(shared_link(&t, &inputs), "full");
     let mut program = driver(&t, "cc");
     program.arg("-o").arg(t.path("program")).arg(&main).arg("-ldl");
     program.args(["-Wl,-rpath,$ORIGIN", "-Wl,--no-fork"]);
@@ -4673,13 +4612,12 @@ fn a_shared_librarys_code_reads_thread_locals_through_the_slots_its_link_made() 
     assert_eq!(stdout(&t.path("program"), &[]), "581 3022 584 79\n");
     for (file, source, verdict, says) in replace_tls::edits() {
         t.obj(file, &source, if file == "third.c" { &optimized } else { &pic });
-        let log = relink(&t, "libuse.so");
+        let log = shared_link(&t, &inputs);
         // (An edit of data alone is patched where the data is.)
         let verdict = if verdict == "patched" && route(&log) != "full" { route(&log) } else { verdict };
         assert_eq!(route(&log), verdict, "{says}: {log}");
         assert_eq!(stdout(&t.path("program"), &[]), says, "{log}");
-        relink(&t, "fresh.so");
-        assert_loads_like(&t.path("libuse.so"), &t.path("fresh.so"));
+        compare_shared(&t, &inputs);
     }
 }
 
@@ -4700,19 +4638,18 @@ fn a_local_thread_local_no_longer_read_through_the_loader_takes_a_full_link() {
     };
     let mut t = TestDir::new();
     t.obj("unit.c", &unit(true, 0), &pic);
-    let relink = |t: &TestDir, image: &str| driver_relink(t, &["-shared"], "libuse.so", image, &[t.path("unit.o")]);
-    assert_eq!(route(&relink(&t, "libuse.so")), "full");
+    let inputs = [t.path("unit.o")];
+    expect_route(shared_link(&t, &inputs), "full");
     for (both, add, patched) in [(true, 100, true), (false, 100, false), (false, 2000, true), (true, 2000, false)] {
         t.obj("unit.c", &unit(both, add), &pic);
-        let log = relink(&t, "libuse.so");
+        let log = shared_link(&t, &inputs);
         assert_eq!(route(&log) != "full", patched, "{both} {add}: {log}");
         if !patched {
             // (One fewer is a slot too many; one more has no slot.)
             let why = if both { "the link made no slot" } else { "an edit changes which thread-locals" };
             assert!(log.contains(why), "{log}");
         }
-        relink(&t, "fresh.so");
-        assert_loads_like(&t.path("libuse.so"), &t.path("fresh.so"));
+        compare_shared(&t, &inputs);
     }
 }
 
@@ -4737,19 +4674,17 @@ fn zero_filled_thread_locals_in_one_section_stay_where_they_are() {
         let pic: &[&str] = if shared { &["-O1", "-fPIC"] } else { &["-O1", "-fPIE"] };
         let main = t.obj("main.c", main, pic);
         t.obj("unit.c", &unit(10), pic);
-        let relink = |t: &TestDir, image: &str| {
-            let mut command = driver(t, "cc");
-            command.args(["-Wl,--incremental", "-Wl,--stats", "-Wl,--no-fork", "-o"]).arg(t.path(image));
+        let image = if shared { "libunit.so" } else { "program" };
+        let relink = |t: &TestDir, name: &str| {
+            let mut command = incremental_driver(t, "cc", &[], image, name);
             if shared {
                 command.arg("-shared").arg(t.path("unit.o"));
             } else {
                 command.arg("-pie").arg(&main).arg(t.path("unit.o"));
             }
-            let cache = if image.starts_with("fresh") { "0".into() } else { t.path("cache") };
-            checked_log(command.env("BALD_CACHE", cache))
+            checked_log(&mut command)
         };
-        let image = if shared { "libunit.so" } else { "program" };
-        assert_eq!(route(&relink(&t, image)), "full");
+        expect_route(relink(&t, image), "full");
         if shared {
             let mut program = driver(&t, "cc");
             program.arg("-o").arg(t.path("program")).arg(&main).arg(t.path("libunit.so"));
@@ -4788,14 +4723,10 @@ fn the_address_of_a_protected_export_an_edit_adds_is_re_placed() {
     t.obj("def.c", &def(false), &pic);
     t.obj("user.c", &user(false), &pic);
     let inputs = [t.path("def.o"), t.path("user.o")];
-    let relink = |t: &TestDir, image: &str| driver_relink(t, &["-shared"], "libuse.so", image, &inputs);
-    assert_eq!(route(&relink(&t, "libuse.so")), "full");
+    expect_route(shared_link(&t, &inputs), "full");
     t.obj("def.c", &def(true), &pic);
     t.obj("user.c", &user(true), &pic);
-    let log = relink(&t, "libuse.so");
-    assert_eq!(route(&log), "replace", "{log}");
-    relink(&t, "fresh.so");
-    assert_loads_like(&t.path("libuse.so"), &t.path("fresh.so"));
+    check_shared_replacement(&t, &inputs);
 }
 
 /// Relink `main.o` and `edit.o` through gcc and bald `--incremental` into
@@ -4886,36 +4817,12 @@ fn a_non_pie_images_canonical_plt_entries_stay_hashed() {
     let value = |extra: &str| format!("{extra}int value(int x) {{ return x * 3; }}\n");
     let inputs = [t.obj("main.c", main, &flags), t.obj("value.c", &value(""), &flags)];
     let link_flags = ["-no-pie", "-rdynamic"];
-    assert_eq!(route(&driver_relink(&t, &link_flags, "out", "out", &inputs)), "full");
+    expect_route(driver_relink(&t, &link_flags, "out", "out", &inputs), "full");
     t.obj("value.c", &value("int exported_too(int y) { return y + 1; }\n"), &flags);
-    let log = driver_relink(&t, &link_flags, "out", "out", &inputs);
-    assert_eq!(route(&log), "replace", "{log}");
+    expect_route(driver_relink(&t, &link_flags, "out", "out", &inputs), "replace");
     driver_relink(&t, &link_flags, "out", "fresh", &inputs);
     assert_eq!(stdout(&t.path("out"), &[]), stdout(&t.path("fresh"), &[]));
     assert_loads_like(&t.path("out"), &t.path("fresh"));
-}
-
-/// Set the addend of the second record of the RELA section whose name
-/// starts with `prefix` in the ELF64 object `bytes`.
-fn set_second_addend(bytes: &mut [u8], prefix: &str, addend: i64) {
-    let u16_at = |b: &[u8], at: usize| u16::from_le_bytes(b[at..at + 2].try_into().unwrap()) as usize;
-    let u64_at = |b: &[u8], at: usize| u64::from_le_bytes(b[at..at + 8].try_into().unwrap()) as usize;
-    let (shoff, size, count, names) =
-        (u64_at(bytes, 0x28), u16_at(bytes, 0x3a), u16_at(bytes, 0x3c), u16_at(bytes, 0x3e));
-    let header = |i: usize| shoff + i * size;
-    let strings = u64_at(bytes, header(names) + 0x18);
-    for i in 0..count {
-        let name = strings + u32::from_le_bytes(bytes[header(i)..header(i) + 4].try_into().unwrap()) as usize;
-        let end = name + bytes[name..].iter().position(|&b| b == 0).unwrap();
-        if bytes[name..end].starts_with(prefix.as_bytes())
-            && u32::from_le_bytes(bytes[header(i) + 4..header(i) + 8].try_into().unwrap()) == 4
-        {
-            let at = u64_at(bytes, header(i) + 0x18) + 24 + 16;
-            bytes[at..at + 8].copy_from_slice(&addend.to_le_bytes());
-            return;
-        }
-    }
-    panic!("no {prefix} RELA section");
 }
 
 /// A patch reads changed objects with its own reader. One a full link
@@ -4931,9 +4838,18 @@ fn a_changed_object_a_full_link_refuses_is_not_patched_in() {
     // string section itself.
     let flags = ["-O1", "-fPIE"];
     let inputs = [t.obj("a.c", main, &flags), t.obj("b.c", "const char *tab[] = {\"hello\", \"world\"};\n", &flags)];
-    assert_eq!(route(&driver_relink(&t, &["-pie"], "out", "out", &inputs)), "full");
+    expect_route(driver_relink(&t, &["-pie"], "out", "out", &inputs), "full");
     let mut bytes = std::fs::read(&inputs[1]).unwrap();
-    set_second_addend(&mut bytes, ".rela.data.rel", 0x4000_0000);
+    let view = Elf64View::parse(&bytes).unwrap();
+    let relocations = view
+        .sections()
+        .find(|&s| {
+            s.section_type() == bald_elf_types::SHT_RELA && view.section_name(s).unwrap().starts_with(b".rela.data.rel")
+        })
+        .expect("no .rela.data.rel RELA section");
+    // The addend of the second Elf64_Rela.
+    let at = relocations.file_range(bytes.len()).unwrap().start + 24 + 16;
+    bytes[at..at + 8].copy_from_slice(&0x4000_0000i64.to_le_bytes());
     std::fs::write(&inputs[1], &bytes).unwrap();
     for image in ["out", "fresh"] {
         let out = incremental_driver(&t, "cc", &["-pie"], "out", image).args(&inputs).output().unwrap();
@@ -4951,22 +4867,13 @@ fn a_changed_objects_stack_marker_of_another_type_is_not_patched_in() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let main = "int value(int x);\nint main(int argc, char **argv) { (void)argv; return value(argc); }\n";
     let inputs = [t.pie("a.c", main), t.pie("b.c", "int value(int x) { return x - 1; }\n")];
-    assert_eq!(route(&driver_relink(&t, &["-pie"], "out", "out", &inputs)), "full");
+    expect_route(driver_relink(&t, &["-pie"], "out", "out", &inputs), "full");
     let mut bytes = std::fs::read(&inputs[1]).unwrap();
-    let u16_at = |b: &[u8], at: usize| u16::from_le_bytes(b[at..at + 2].try_into().unwrap()) as usize;
-    let u64_at = |b: &[u8], at: usize| u64::from_le_bytes(b[at..at + 8].try_into().unwrap()) as usize;
-    let (shoff, size, count, names) =
-        (u64_at(&bytes, 0x28), u16_at(&bytes, 0x3a), u16_at(&bytes, 0x3c), u16_at(&bytes, 0x3e));
-    let strings = u64_at(&bytes, shoff + names * size + 0x18);
-    let marker = (0..count)
-        .map(|i| shoff + i * size)
-        .find(|&header| {
-            let name = strings + u32::from_le_bytes(bytes[header..header + 4].try_into().unwrap()) as usize;
-            bytes[name..].starts_with(b".note.GNU-stack\0")
-        })
-        .expect("a stack marker");
+    let view = Elf64View::parse(&bytes).unwrap();
+    let index = view.sections().position(|s| view.section_name_eq(s, b".note.GNU-stack")).expect("a stack marker");
+    let marker = view.section_table_offset() + 64 * index;
     // SHT_GNU_verneed, which no PROGBITS section can join.
-    bytes[marker + 4..marker + 8].copy_from_slice(&0x6fff_fffeu32.to_le_bytes());
+    bytes[marker + 4..marker + 8].copy_from_slice(&bald_elf_types::SHT_GNU_VERNEED.to_le_bytes());
     std::fs::write(&inputs[1], &bytes).unwrap();
     let log = driver_relink(&t, &["-pie"], "out", "out", &inputs);
     driver_relink(&t, &["-pie"], "out", "fresh", &inputs);
@@ -5001,7 +4908,7 @@ fn a_session_named_unit_that_stops_using_a_library_drops_it() {
     }
     let both = "int dA_f(int), dB_f(int);\nint u(int x) { return dA_f(x) + dB_f(x) + 10; }\n";
     let inputs = rcgu_build(&mut t, "aaaaaaa", &[("m", main), ("u", both)]);
-    assert_eq!(route(&link(&t, &inputs, "out")), "full");
+    expect_route(link(&t, &inputs, "out"), "full");
     let one = "int dA_f(int);\nint u(int x) { return dA_f(x) + 20; }\n";
     let inputs = rcgu_build(&mut t, "bbbbbbb", &[("m", main), ("u", one)]);
     let log = link(&t, &inputs, "out");
@@ -5068,8 +4975,7 @@ fn a_re_placed_unit_describes_its_folded_function_at_its_twin() {
     let link = |image: &str| driver_relink(&t, &["-pie", "-Wl,--icf=all"], "out", image, &inputs);
     link("out");
     unit("a", &(big("a_big") + "int a_f(int x) { return a_big(x) + 6; }\n"));
-    let log = link("out");
-    assert_eq!(route(&log), "replace", "{log}");
+    let log = expect_route(link("out"), "replace");
     link("fresh");
     // The address of each description of `a_big` that has one.
     let described = |image: &str| {
@@ -5192,8 +5098,7 @@ fn a_collected_function_coming_into_use_imports_what_it_calls() {
         )
     };
     let main = t.pie("main.c", MAIN);
-    let inputs = [main, t.pie("lib.c", &lib("used")), archive];
-    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    let inputs = initial_link([main, t.pie("lib.c", &lib("used")), archive], &t);
     t.pie("lib.c", &lib("lookup"));
     relink_without(&t, &inputs, "replace", "needs a new strong definition");
 }
@@ -5219,7 +5124,7 @@ fn a_quiet_edit_is_patched_while_re_placements_wait() {
     let lib = |more, word: &str| growing_library("", more, word);
     let inputs = [main, t.pie("lib.c", &lib(0, "hi"))];
     let relink = |t: &TestDir| spaced_relink(t, &inputs);
-    assert_eq!(route(&relink(&t)), "full");
+    expect_route(relink(&t), "full");
     // Laid out again once: later edits are the re-placing patch's.
     t.pie("lib.c", &lib(1, "hi"));
     let log = relink(&t);
@@ -5266,7 +5171,7 @@ fn an_unchanged_rebuild_is_a_null_link_while_re_placements_wait() {
     build(&mut t, 0, "aaaaaaa");
     let inputs = [main, archive.clone()];
     let relink = |t: &TestDir| spaced_relink(t, &inputs);
-    assert_eq!(route(&relink(&t)), "full");
+    expect_route(relink(&t), "full");
     // Three refusals, four links not to lay out again.
     write_refusals(&t, &[3, 4, 1, 0, 0, 0]);
     // Rebuilt as it was, by another session.
@@ -5306,8 +5211,7 @@ fn a_hidden_definition_a_library_shares_a_name_with_is_bound_not_imported() {
         )
     };
     let main = t.pie("main.c", MAIN);
-    let inputs = [main, t.pie("lib.c", &lib("used(x)")), archive];
-    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    let inputs = initial_link([main, t.pie("lib.c", &lib("used(x)")), archive], &t);
     t.pie("lib.c", &lib("used(x) + getpid()"));
     relink_without(&t, &inputs, "replace", "which the image imports");
 }
@@ -5325,8 +5229,7 @@ fn imports_only_collected_code_uses_are_settled_without_planning_again() {
              int value(int x) {{ return {body}; }} const char *greet(void) {{ return \"hi\"; }}"
         )
     };
-    let inputs = [main, t.pie("lib.c", &lib("", "x * 5"))];
-    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    let inputs = initial_link([main, t.pie("lib.c", &lib("", "x * 5"))], &t);
     let collected = "int unused_lookup(void) { endpwent(); return getpwnam(\"root\") != NULL; }";
     relink_edit(&mut t, &inputs, "lib.c", &lib(collected, "x * 5 + (getpagesize() > 0)"), "replace");
     let dynsym = |image: &str| {
@@ -5355,7 +5258,7 @@ fn a_new_definition_only_collected_code_of_a_re_placed_object_names_is_patched()
     let greet = |body: &str| format!("{body}\nconst char *greet(void) {{ return \"hi\"; }}\n");
     t.pie("value.c", &value(""));
     t.pie("greet.c", &greet(""));
-    let inputs = initial_link(&t, [main, t.path("value.o"), t.path("greet.o")]);
+    let inputs = initial_link([main, t.path("value.o"), t.path("greet.o")], &t);
     // value.o grows: laid out again by a patch.
     relink_edit(&mut t, &inputs, "value.c", &value("volatile int pad = x; x += pad - x;"), "replace");
     // greet.o newly defines the name only value.o's collected code names.
@@ -5390,8 +5293,7 @@ fn data_that_shares_tbss_addresses_keeps_its_place() {
             .find(|line| line.ends_with(" table"))
             .map(|line| line.split_whitespace().nth(1).unwrap().to_owned())
     };
-    let (_, log) = link(&t, &inputs, false);
-    assert_eq!(route(&log), "full", "{log}");
+    expect_route(link(&t, &inputs, false).1, "full");
     let before = table(&t).expect("table");
     // The layout says the table shares the block's addresses.
     let (start, size) = {
@@ -5436,8 +5338,7 @@ fn static_zero_filled_data_keeps_its_place() {
             .find(|line| line.ends_with(" big"))
             .map(|line| line.split_whitespace().nth(1).unwrap().to_owned())
     };
-    let (_, log) = link(&t, &inputs, false);
-    assert_eq!(route(&log), "full", "{log}");
+    expect_route(link(&t, &inputs, false).1, "full");
     let before = big(&t).expect("big");
     for k in [6, 7, 8] {
         let log = relink_edit(&mut t, &inputs, "lib.c", &lib(k), "replace");
@@ -5471,19 +5372,17 @@ fn a_dropped_request_another_loaded_object_still_makes_is_patched() {
     };
     t.pie("lib.c", &lib(true, 5));
     t.pie("other.c", &other(true));
-    let lazy = |t: &TestDir| {
-        vec![
-            main.clone(),
+    let inputs = initial_link(
+        [
+            main,
             "-Wl,--start-lib".into(),
             t.path("lib.o"),
             t.path("other.o"),
             t.path("logger.o"),
             "-Wl,--end-lib".into(),
-        ]
-    };
-    let inputs = lazy(&t);
-    let (_, log) = link(&t, &inputs, false);
-    assert_eq!(route(&log), "full", "{log}");
+        ],
+        &t,
+    );
     relink_edit(&mut t, &inputs, "lib.c", &lib(false, 6), "replace");
     // Now no loaded object asks for the logger.
     t.pie("other.c", &other(false));
@@ -5678,7 +5577,7 @@ fn a_damaged_record_of_refusals_holds_back_no_later_patch() {
     let inputs = [main, t.pie("lib.c", &lib(0))];
     // As a build's links are: the attempts spaced by how the last went.
     let relink = |t: &TestDir| spaced_relink(t, &inputs);
-    assert_eq!(route(&relink(&t)), "full");
+    expect_route(relink(&t), "full");
     t.pie("lib.c", &lib(1));
     let log = relink(&t);
     assert_runs_like_fresh(&t, &inputs, &log, "replace");
