@@ -69,6 +69,7 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(
             elf_layout: &mut *state.elf_layout,
             elf_link: &mut *state.elf_link,
             optimization: &mut *state.optimization,
+            lld_mingw: state.pe.lld_mingw,
         },
     )? {
         return Ok(ParseAction::Handled);
