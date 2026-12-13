@@ -22,6 +22,12 @@ pub enum Driver {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Icf {
+    Safe,
+    All,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HashStyle {
     Gnu,
     Sysv,
@@ -75,6 +81,8 @@ pub struct Invocation {
     pub gc_sections: bool,
     pub stripped: bool,
     pub emit_relocs: bool,
+    pub icf: Option<Icf>,
+    pub keep_unique: Vec<String>,
     pub no_incremental: bool,
     pub build_id: bald_validate_build_id::BuildId,
     pub pie: bool,
@@ -185,6 +193,8 @@ pub fn inventory_with(
         gc_sections: flags.gc_sections,
         stripped: flags.stripped,
         emit_relocs: flags.emit_relocs,
+        icf: flags.icf,
+        keep_unique: flags.keep_unique,
         no_incremental: flags.no_incremental,
         build_id: flags.build_id,
         pie: flags.pie,

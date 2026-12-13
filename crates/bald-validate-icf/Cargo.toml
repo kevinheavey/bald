@@ -1,0 +1,19 @@
+[package]
+name = "bald-validate-icf"
+version = "0.1.0"
+publish = false
+license.workspace = true
+repository.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bald-validate-bindings = { path = "../bald-validate-bindings" }
+bald-validate-elf = { path = "../bald-validate-elf" }
+bald-validate-got = { path = "../bald-validate-got" }
+bald-validate-invocation = { path = "../bald-validate-invocation" }
+bald-validate-placement = { path = "../bald-validate-placement" }
+iced-x86 = { version = "1.21", default-features = false, features = ["decoder", "std"] }

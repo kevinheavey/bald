@@ -1,11 +1,12 @@
 #![forbid(unsafe_code)]
 use bald_validate::{Coverage, Error, Options, validate, validate_history, validate_invocation};
+use bald_validate_invocation::Icf;
 use bald_validate_pie::Mode;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-const USAGE: &str = "bald-validate [--gc-sections] [--stripped] [--emit-relocs] [--reserved|--replaced [--history TSV]|--pie|--pie-relr] [--text ADDR] [--data ADDR] IMAGE OBJECT...\nbald-validate --invocation DRIVER LINKER-ARG...\nbald-validate --replay-capture DIR SHA256\nbald-validate --relocatable IMAGE OBJECT...";
+const USAGE: &str = "bald-validate [--gc-sections] [--stripped] [--emit-relocs] [--icf=safe|--icf=all [--keep-unique=NAME]...] [--reserved|--replaced [--history TSV]|--pie|--pie-relr] [--text ADDR] [--data ADDR] IMAGE OBJECT...\nbald-validate --invocation DRIVER LINKER-ARG...\nbald-validate --replay-capture DIR SHA256\nbald-validate --relocatable IMAGE OBJECT...";
 
 fn address(word: Option<OsString>) -> Result<u64, String> {
     let Some(s) = word.as_deref().and_then(|v| v.to_str()) else {
@@ -43,6 +44,7 @@ fn run() -> Result<u8, String> {
     }
     let relocatable = args.next_if(|s| s == "--relocatable").is_some();
     let mut options = Options::default();
+    let mut unique = Vec::new();
     let mut paths = Vec::new();
     let mut history = None;
     while let Some(arg) = args.next() {
@@ -56,6 +58,14 @@ fn run() -> Result<u8, String> {
             Some("--pie") if options.pie.is_none() => options.pie = Some(Mode::Rela),
             Some("--pie-relr") if options.pie.is_none() => options.pie = Some(Mode::Relr),
             Some("--emit-relocs") => options.emit_relocs = true,
+            Some("--icf=safe") if options.icf.is_none() => options.icf = Some(Icf::Safe),
+            Some("--icf=all") if options.icf.is_none() => options.icf = Some(Icf::All),
+            Some(s)
+                if let Some(name) = s.strip_prefix("--keep-unique=")
+                    && !name.is_empty() =>
+            {
+                unique.push(name.to_owned())
+            }
             Some("--gc-sections") => options.gc_sections = true,
             Some("--replaced") => options.replaced = true,
             Some("--reserved") => options.reserved = true,
@@ -70,6 +80,8 @@ fn run() -> Result<u8, String> {
             _ => paths.push(PathBuf::from(arg)),
         }
     }
+    let keep_unique: Vec<_> = unique.iter().map(String::as_bytes).collect();
+    options.keep_unique = &keep_unique;
     if paths.len() < 2 {
         return Err(USAGE.into());
     }
@@ -122,6 +134,9 @@ fn report(result: Result<Coverage, Error>) -> u8 {
                 "verified {} contributions, {} relocation fields, {} bytes, {} unwind records, {} dynamic fields, {} retained relocations",
                 c.sections, c.fields, c.bytes, c.frames, c.dynamic_fields, c.retained_fields
             );
+            if c.folded != 0 {
+                println!("verified {} folded contributions", c.folded);
+            }
             let d = c.excluded_debug;
             if d.sections != 0 {
                 println!(

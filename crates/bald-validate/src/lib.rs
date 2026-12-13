@@ -12,7 +12,9 @@ use std::fmt;
 
 /// These facts come from the invocation, never from the image.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct Options {
+pub struct Options<'a> {
+    pub icf: Option<bald_validate_invocation::Icf>,
+    pub keep_unique: &'a [&'a [u8]],
     pub stripped: bool,
     pub emit_relocs: bool,
     /// Collect unreachable input sections from the entry and explicit retain roots.
@@ -43,6 +45,8 @@ pub struct Coverage {
     /// Distinct loader writes required by the PIE's input fields.
     pub dynamic_fields: usize,
     pub retained_fields: usize,
+    /// Number of additional functions sharing a checked placement.
+    pub folded: usize,
     /// Non-allocated input DWARF outside the checked runtime image.
     pub excluded_debug: debug::Exclusions,
 }
@@ -121,10 +125,21 @@ fn inventory(
                 // Count advertised records independently from decoded rows.
                 expected.fields += s.data.len() / 24;
             }
+            if options.icf.is_some()
+                && (s.kind == 17
+                    || s.flags & 0x200 != 0
+                    || matches!(s.name, b".eh_frame" | b".init" | b".fini" | b".tm_clone_table")
+                    || bald_validate_tls::is_tls(s)
+                    || bald_validate_startup::is_array(s)
+                    || bald_validate_merge::is_merge(s))
+            {
+                return Err(Error::Unsupported("folding requires ordinary code and data".into()));
+            }
             if s.flags & 2 == 0 {
                 if debug::is_debug(s)
                     || s.name == b".note.gnu.property"
                     || bald_validate_archive::excluded_metadata(obj, idx)
+                    || options.icf.is_some() && s.name == b".llvm_addrsig"
                     || matches!(s.kind, 0 | 2 | 3 | 4 | 17)
                     || matches!(s.name, b".note.GNU-stack" | b".comment") && s.kind == 1
                 {
@@ -136,7 +151,10 @@ fn inventory(
                 continue; // Checked separately below.
             }
             let discarded = dead.contains(&(file, idx));
-            if !bald_validate_tls::is_tls(s) && !bald_validate_startup::is_array(s) && !bald_validate_merge::is_merge(s)
+            if !bald_validate_tls::is_tls(s)
+                && !bald_validate_startup::is_array(s)
+                && !bald_validate_merge::is_merge(s)
+                && !(options.icf.is_some() && bald_validate_icf::code(s))
             {
                 ordinary.push(((file, idx), s, discarded));
             }
@@ -178,7 +196,10 @@ pub fn validate_invocation(cmd: &bald_validate_invocation::Invocation, image: &[
     // Static mapping already excludes dynamic binding (-z now) and checks
     // PT_GNU_RELRO against every protected section. -O1 still has to satisfy
     // all byte, relocation and string merge obligations.
+    let keep_unique: Vec<_> = cmd.keep_unique.iter().map(String::as_bytes).collect();
     let options = Options {
+        icf: cmd.icf,
+        keep_unique: &keep_unique,
         stripped: cmd.stripped,
         emit_relocs: cmd.emit_relocs,
         gc_sections: cmd.gc_sections,
@@ -303,6 +324,20 @@ fn check<'a>(
     request: Option<bald_validate_client::Request<'_>>,
 ) -> Result<Verdict<'a>, Error> {
     let dynamic = options.pie.is_some() || request.is_some();
+    if options.icf.is_none() && !options.keep_unique.is_empty() {
+        return Err(Error::Unsupported("--keep-unique requires explicit ICF mode".into()));
+    }
+    if options.icf.is_some()
+        && (dynamic
+            || options.stripped
+            || options.gc_sections
+            || options.reserved
+            || options.replaced
+            || options.emit_relocs
+            || options.eh_frame_hdr)
+    {
+        return Err(Error::Unsupported("folding requires an unstripped full static link".into()));
+    }
     if options.pie.is_some()
         && (options.replaced || options.reserved || options.text.is_some() || options.data.is_some())
     {
@@ -340,7 +375,9 @@ fn check<'a>(
     };
 
     let out = if dynamic { bald_validate_elf::parse_pie(image) } else { parse(image) }.map_err(output_error)?;
-    if bindings.has_special_definitions() && (dynamic || options.reserved || options.replaced || options.emit_relocs) {
+    if bindings.has_special_definitions()
+        && (dynamic || options.reserved || options.replaced || options.emit_relocs || options.icf.is_some())
+    {
         return Err(Error::Unsupported("absolute and COMMON definitions need a full static link".into()));
     }
     let common = bindings.common_prefix(&objects, &dead, &out, options.gc_sections)?;
@@ -392,13 +429,21 @@ fn check<'a>(
         bald_validate_placement::locate_with_history(&objects, &out, layout.live(), &merged, previous)?
     } else {
         layout.locate(&objects, &out, options.gc_sections, pooled, |name| {
-            bald_validate_tls::generated(name)
+            options.icf.is_some() && name == b".text"
+                || bald_validate_tls::generated(name)
                 || !dynamic && bald_validate_got::generated(name)
                 || request.is_some() && bald_validate_client::generated(name)
                 || bald_validate_startup::generated(name)
                 || options.pie.is_some() && bald_validate_pie::generated(name)
         })?
     };
+    let mut folded = 0;
+    if let Some(mode) = options.icf {
+        let plan =
+            bald_validate_icf::locate(&objects, &out, &bindings, mode, options.keep_unique).map_err(output_error)?;
+        folded = plan.folded;
+        locations.extend(plan.locations);
+    }
     let tls = bald_validate_tls::locate(&objects, &out, &dead, &mut locations).map_err(output_error)?;
     if tls.is_some() && (dynamic || options.replaced || options.reserved) {
         return Err(Error::Unsupported("expected static TLS module".into()));
@@ -531,6 +576,7 @@ fn check<'a>(
     if expected != coverage {
         return Err(Error::Contradiction(format!("incomplete scan, expected {:?}, checked {coverage:?}", expected)));
     }
+    coverage.folded = folded;
     coverage.excluded_debug = excluded_debug;
     coverage.frames = bald_validate_frames::check_header(
         &objects,
@@ -592,6 +638,8 @@ pub fn validate_library_with_binding<'a>(
     binding: bald_validate_dynsym::Binding,
 ) -> Result<(Coverage, bald_validate_dynsym::Library<'a>), Error> {
     if options.gc_sections
+        || options.icf.is_some()
+        || !options.keep_unique.is_empty()
         || options.emit_relocs
         || options.reserved
         || options.replaced

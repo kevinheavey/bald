@@ -1,4 +1,4 @@
-use crate::{Driver, Error, Error::Unsupported, HashStyle, State};
+use crate::{Driver, Error, Error::Unsupported, HashStyle, Icf, State};
 use std::ffi::OsString;
 use std::path::Path;
 
@@ -38,6 +38,8 @@ pub(crate) struct Flags<'a> {
     pub gc_sections: bool,
     pub stripped: bool,
     pub emit_relocs: bool,
+    pub icf: Option<Icf>,
+    pub keep_unique: Vec<String>,
     pub no_incremental: bool,
     pub build_id: bald_validate_build_id::BuildId,
     pub pie: bool,
@@ -92,6 +94,13 @@ pub(crate) fn parse(words: &[String]) -> Result<Flags<'_>, Error> {
             "--gc-sections" => flags.gc_sections = true,
             "--no-gc-sections" => flags.gc_sections = false,
             "--emit-relocs" | "-q" => flags.emit_relocs = true,
+            "--icf=safe" if flags.icf.is_none() => flags.icf = Some(Icf::Safe),
+            "--icf=all" if flags.icf.is_none() => flags.icf = Some(Icf::All),
+            _ if let Some(name) = arg.strip_prefix("--keep-unique=")
+                && !name.is_empty() =>
+            {
+                flags.keep_unique.push(name.to_owned())
+            }
             "-s" | "--strip-all" => flags.stripped = true,
             "--no-incremental" => flags.no_incremental = true,
             "--incremental" => flags.no_incremental = false,
