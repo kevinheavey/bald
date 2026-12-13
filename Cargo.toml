@@ -278,7 +278,7 @@ bald-elf-replace-drops = { path = "crates/bald-elf-replace-drops", version = "1.
 bald-elf-replace-dso = { path = "crates/bald-elf-replace-dso", version = "2.0.2" }
 bald-elf-replace-dynsym = { path = "crates/bald-elf-replace-dynsym", version = "8.0.0" }
 bald-elf-replace-eh = { path = "crates/bald-elf-replace-eh", version = "9.0.0" }
-bald-elf-replace-elf = { path = "crates/bald-elf-replace-elf", version = "9.0.0" }
+bald-elf-replace-elf = { path = "crates/bald-elf-replace-elf", version = "10.0.0" }
 bald-elf-replace-first = { path = "crates/bald-elf-replace-first", version = "4.0.0" }
 bald-elf-replace-folds = { path = "crates/bald-elf-replace-folds", version = "2.0.2" }
 bald-elf-replace-headers = { path = "crates/bald-elf-replace-headers", version = "8.0.0" }
@@ -299,7 +299,7 @@ bald-elf-replace-loads = { path = "crates/bald-elf-replace-loads", version = "1.
 bald-elf-replace-localized = { path = "crates/bald-elf-replace-localized", version = "3.0.0" }
 bald-elf-replace-needed = { path = "crates/bald-elf-replace-needed", version = "1.0.0" }
 bald-elf-replace-notes = { path = "crates/bald-elf-replace-notes", version = "9.0.0" }
-bald-elf-replace-object = { path = "crates/bald-elf-replace-object", version = "10.0.0" }
+bald-elf-replace-object = { path = "crates/bald-elf-replace-object", version = "11.0.0" }
 bald-elf-replace-old = { path = "crates/bald-elf-replace-old", version = "5.0.0" }
 bald-elf-replace-others = { path = "crates/bald-elf-replace-others", version = "8.0.0" }
 bald-elf-replace-own = { path = "crates/bald-elf-replace-own", version = "10.0.0" }

@@ -1,15 +1,23 @@
 //! Lazily index references that cannot follow a retained entry thunk.
 use crate::Object;
+use bald_elf_replace_elf::TlsCalls;
 use bald_elf_types::{
     EM_AARCH64, EM_RISCV, EM_X86_64, R_X86_64_PC32, R_X86_64_PLT32, SHF_EXECINSTR, SHF_TLS, STB_LOCAL, STT_SECTION,
 };
 use rustc_hash::FxHashSet;
 use std::cell::OnceCell;
-#[derive(Default)]
-pub struct Proof(OnceCell<Result<FxHashSet<(usize, u64)>, String>>);
-impl Proof {
-    pub fn prove(&self, par: &bald_par::Par, object: &Object<'_>, section: usize, value: u64) -> Result<(), String> {
-        let entries = self.0.get_or_init(|| scan(par, object));
+pub struct Proof<'o, 'data> {
+    object: &'o Object<'data>,
+    tls_calls: TlsCalls,
+    entries: OnceCell<Result<FxHashSet<(usize, u64)>, String>>,
+}
+impl<'o, 'data> Proof<'o, 'data> {
+    pub fn new(object: &'o Object<'data>, tls_calls: TlsCalls) -> Self {
+        Self { object, tls_calls, entries: OnceCell::new() }
+    }
+
+    pub fn prove(&self, par: &bald_par::Par, section: usize, value: u64) -> Result<(), String> {
+        let entries = self.entries.get_or_init(|| scan(par, self.object, self.tls_calls));
         match entries {
             Err(reason) => Err(reason.clone()),
             Ok(entries) if entries.contains(&(section, value)) => {
@@ -47,11 +55,11 @@ fn riscv_distance(kind: u32) -> Option<bool> {
 /// Where x86-64 code takes the address of data by a section's own name:
 /// each (section, offset) a RIP-relative field of code names so. A jump
 /// table's base is among them.
-fn bases(par: &bald_par::Par, object: &Object<'_>) -> FxHashSet<(usize, u64)> {
+fn bases(par: &bald_par::Par, object: &Object<'_>, tls_calls: TlsCalls) -> FxHashSet<(usize, u64)> {
     let code = |&i: &usize| object.elf.sections[i].flags & SHF_EXECINSTR != 0 && !object.ignored_by_patch(i);
     let mut bases = FxHashSet::default();
     for source in (0..object.elf.sections.len()).filter(code) {
-        for r in object.applied_relocations_of(par, source).iter().filter(|r| r.kind == R_X86_64_PC32) {
+        for r in object.applied_relocations_of(par, source, tls_calls).iter().filter(|r| r.kind == R_X86_64_PC32) {
             if let Some(s) = object.symbols.get(r.sym as usize).filter(|s| s.in_section() && s.kind() == STT_SECTION) {
                 bases.insert((s.shndx as usize, s.value.wrapping_add_signed(r.addend).wrapping_add(4)));
             }
@@ -60,18 +68,18 @@ fn bases(par: &bald_par::Par, object: &Object<'_>) -> FxHashSet<(usize, u64)> {
     bases
 }
 
-fn scan(par: &bald_par::Par, object: &Object<'_>) -> Result<FxHashSet<(usize, u64)>, String> {
+fn scan(par: &bald_par::Par, object: &Object<'_>, tls_calls: TlsCalls) -> Result<FxHashSet<(usize, u64)>, String> {
     let mut entries = FxHashSet::default();
     let compiled = compiled(object);
     let machine = object.elf.header.machine;
-    let tables = if machine == EM_X86_64 && compiled { bases(par, object) } else { FxHashSet::default() };
+    let tables = if machine == EM_X86_64 && compiled { bases(par, object, tls_calls) } else { FxHashSet::default() };
     for source in 0..object.elf.sections.len() {
         // Runtime consumers constrain preserved entry identity. Debug and
         // unwind descriptions are rebuilt by their own planners.
         if object.ignored_by_patch(source) {
             continue;
         }
-        let relocations = object.applied_relocations_of(par, source);
+        let relocations = object.applied_relocations_of(par, source, tls_calls);
         // A RISC-V low part names the instruction of its high part, to
         // read its value: no address is taken of it. Nor of two labels of
         // one section whose distance a field holds, one set or added and

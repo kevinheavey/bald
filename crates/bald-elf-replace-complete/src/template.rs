@@ -99,7 +99,7 @@ pub fn objects<'a>(
     }
     // Not what a shared library exports for any module to define: every
     // object reads such a variable where the loader says it is, by name.
-    if bald_elf_replace_elf::shared() {
+    if image.tls_calls == bald_elf_replace_elf::TlsCalls::Keep {
         names.retain(|name| !bald_elf_replace_tls::interposable(par, image, name));
     }
     let users = tables.users(par, &names).ok_or("an input that may read thread-local data is unreadable")?;

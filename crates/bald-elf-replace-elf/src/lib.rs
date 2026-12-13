@@ -109,14 +109,14 @@ fn lookup(hash: &[u8], symbols: &[u8], names: &[u8], name: &[u8]) -> Option<Opti
     Some(found)
 }
 
-/// Set for the patch of a shared library, whose x86-64 thread-local
-/// accesses keep their `__tls_get_addr` calls: an executable's become
-/// local-exec and call nothing, so a patch of one does not apply the
-/// calls' relocations. One link is all a process makes.
-pub static KEEPS_CALLS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-pub fn shared() -> bool {
-    KEEPS_CALLS.load(std::sync::atomic::Ordering::Relaxed)
+/// How the current output handles x86-64 general- and local-dynamic TLS.
+/// Both PIEs and shared libraries may be ET_DYN, so the command decides.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TlsCalls {
+    /// An executable relaxes these accesses to local-exec.
+    Relax,
+    /// A shared library still calls `__tls_get_addr`.
+    Keep,
 }
 
 pub fn u16_at(data: &[u8], at: usize) -> Option<u16> {

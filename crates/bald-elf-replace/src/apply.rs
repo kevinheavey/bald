@@ -141,7 +141,7 @@ pub fn apply(
             let executable = section.flags & SHF_EXECINSTR != 0;
             written.push((address, section.size));
             let relocated = dynamics.len();
-            let relocations = object.applied_relocations_of(par, i);
+            let relocations = object.applied_relocations_of(par, i, image.tls_calls);
             let resolve = |rela: &Rela| {
                 rela.resolve(&laid.targets).ok_or_else(|| "a relocation's symbol was not resolved".to_owned())
             };
@@ -167,8 +167,9 @@ pub fn apply(
                     let offset = image.elf.offset_of(address)?;
                     bald_elf_replace_elf::span(image.elf.data, offset, length as u64)
                 };
-                let folded = at(address, bytes.len())
-                    .is_some_and(|there| object.still_folded(par, i, (&bytes, there), &|home| laid.address[home], &at));
+                let folded = at(address, bytes.len()).is_some_and(|there| {
+                    object.still_folded(&relocations, (&bytes, there), &|home| laid.address[home], &at)
+                });
                 if !folded {
                     unfolded.push((k, i));
                 }

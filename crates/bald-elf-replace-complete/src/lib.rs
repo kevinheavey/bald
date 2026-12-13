@@ -19,10 +19,11 @@ use bald_elf_replace_moves::MOST_OBJECTS;
 fn lossy(name: &[u8]) -> String {
     String::from_utf8_lossy(name).into_owned()
 }
-fn tls_runtime(par: &bald_par::Par, object: &Object<'_>, index: usize) -> bool {
+fn tls_runtime(par: &bald_par::Par, image: &Image<'_>, object: &Object<'_>, index: usize) -> bool {
     matches!(object.symbol_name(index), b"__tls_get_addr" | b"_GLOBAL_OFFSET_TABLE_")
-        && !(0..object.elf.sections.len())
-            .any(|section| (object.applied_relocations_of(par, section).iter()).any(|r| r.sym as usize == index))
+        && !(0..object.elf.sections.len()).any(|section| {
+            (object.applied_relocations_of(par, section, image.tls_calls).iter()).any(|r| r.sym as usize == index)
+        })
 }
 type Missing = (Vec<Vec<u8>>, Vec<(Vec<u8>, bool)>);
 fn missing<'a>(
@@ -32,7 +33,7 @@ fn missing<'a>(
     reach: &mut Reach<'a>,
     asked: &FxHashSet<Vec<u8>>,
 ) -> Missing {
-    reach.extend(par, changed);
+    reach.extend(par, image, changed);
     let defined = &reach.defined;
     let mut dropped: Vec<Vec<u8>> = (changed.iter())
         .flat_map(|c| c.old.globals.keys())
@@ -82,7 +83,7 @@ impl<'a> Reach<'a> {
         });
     }
 
-    fn extend(&mut self, par: &bald_par::Par, changed: &[Changed<'a>]) {
+    fn extend(&mut self, par: &bald_par::Par, image: &Image<'_>, changed: &[Changed<'a>]) {
         let start = std::mem::replace(&mut self.read, changed.len());
         self.roots.resize(changed.len(), Vec::new());
         self.live.resize(changed.len(), Vec::new());
@@ -95,7 +96,10 @@ impl<'a> Reach<'a> {
                 let name = c.object.symbol_name(i);
                 if symbol.in_section() {
                     self.defined.insert(name);
-                } else if symbol.shndx == u32::from(SHN_UNDEF) && !name.is_empty() && !tls_runtime(par, &c.object, i) {
+                } else if symbol.shndx == u32::from(SHN_UNDEF)
+                    && !name.is_empty()
+                    && !tls_runtime(par, image, &c.object, i)
+                {
                     self.reference(name, symbol.binding() == STB_WEAK, &mut queue);
                 }
             }
@@ -129,10 +133,17 @@ impl<'a> Reach<'a> {
                 }
             }
         }
-        self.walk(par, changed, queue, grown);
+        self.walk(par, image, changed, queue, grown);
     }
 
-    fn walk(&mut self, par: &bald_par::Par, changed: &[Changed<'a>], mut queue: Vec<&'a [u8]>, mut grown: Vec<usize>) {
+    fn walk(
+        &mut self,
+        par: &bald_par::Par,
+        image: &Image<'_>,
+        changed: &[Changed<'a>],
+        mut queue: Vec<&'a [u8]>,
+        mut grown: Vec<usize>,
+    ) {
         loop {
             for name in queue.drain(..) {
                 for &(at, section) in self.definers.get(name).into_iter().flatten() {
@@ -157,7 +168,7 @@ impl<'a> Reach<'a> {
                     let live = bald_elf_replace_live::live(par, object, sorted, &|i| present(c, i), &|_| true);
                     let mut found = Vec::new();
                     for section in (0..live.len()).filter(|&i| live[i] && self.live[at].get(i) != Some(&true)) {
-                        for rela in object.applied_relocations_of(par, section) {
+                        for rela in object.applied_relocations_of(par, section, image.tls_calls) {
                             let index = rela.sym as usize;
                             let Some(symbol) = object.symbols.get(index) else {
                                 continue;
@@ -395,7 +406,8 @@ pub fn transitions<'s>(
                 if matches!(symbol.visibility(), 0 | 3) {
                     visible.insert(name.to_vec());
                 }
-            } else if symbol.shndx == u32::from(SHN_UNDEF) && !name.is_empty() && !tls_runtime(par, &c.object, i) {
+            } else if symbol.shndx == u32::from(SHN_UNDEF) && !name.is_empty() && !tls_runtime(par, image, &c.object, i)
+            {
                 undefined.insert(name.to_vec());
             } else if symbol.shndx == u32::from(SHN_UNDEF) && !name.is_empty() {
                 // Named, though the access that named it was relaxed away:

@@ -121,7 +121,7 @@ fn equal_note_positions_do_not_share_policy_or_verification() {
     let clear = property_image(kind, 0);
     let enabled = property_image(kind, 1);
     assert_eq!(clear.len(), enabled.len());
-    let mut first = Image::parse_with_rewrites(&clear, |_| true).unwrap();
+    let mut first = Image::parse_with_rewrites(&clear, bald_elf_replace_elf::TlsCalls::Relax, |_| true).unwrap();
     let other = Image::parse(&enabled).unwrap();
     assert!(first.pads.required());
     assert!(!Image::parse(&clear).unwrap().pads.required());

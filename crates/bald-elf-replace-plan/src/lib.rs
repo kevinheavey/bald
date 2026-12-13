@@ -472,7 +472,7 @@ pub fn plan(
             &in_old,
         )?);
     }
-    let lives = liveness(par, objects, discarded_sections, &definitions, options, image.pie)?;
+    let lives = liveness(par, objects, discarded_sections, &definitions, options, image)?;
     let mut reused = bald_elf_replace_spans::Taken::default();
     if let Some(order) = &options.template {
         template(image, objects, order, &lives, areas, &mut plan, options.lld)?;
@@ -582,8 +582,9 @@ fn liveness(
     discarded: Vec<Vec<bool>>,
     definitions: &[Definitions],
     options: &Options,
-    pic: bool,
+    image: &Image<'_>,
 ) -> Result<Vec<Live>, String> {
+    let pic = image.pie;
     // The complete static GC proof already followed the relocations, and
     // admits only unwind records without additional reachability edges.
     if objects.iter().all(|(_, old)| old.gc_live.is_some() && old.present.is_none()) {
@@ -634,7 +635,7 @@ fn liveness(
     }
     let uses = |k: usize, section: usize, ask: bald_elf_replace_settle::Ask<'_>| {
         let object = objects[k].0;
-        for rela in object.applied_relocations_of(par, section) {
+        for rela in object.applied_relocations_of(par, section, image.tls_calls) {
             let index = rela.sym as usize;
             if object.symbols.get(index).is_none_or(|symbol| symbol.binding() == bald_elf_types::STB_LOCAL) {
                 continue;
@@ -698,7 +699,7 @@ fn lay_out(
     {
         return Err("new aliases had distinct addresses in the image".into());
     }
-    let identity = bald_elf_replace_object::identity::Proof::default();
+    let identity = bald_elf_replace_object::identity::Proof::new(object, image.tls_calls);
     let k = plan.objects.len();
     if old.present.is_none() && plan.template.is_none() {
         let owned = (old.ranges.as_slice(), old.tls.as_slice());
@@ -865,7 +866,7 @@ fn lay_out(
             jumps.push((pinned.address, value));
             (pinned.function && executable && pinned.room >= thunk_size && clear)
                 && pinned.address.wrapping_sub(value) % section.align.max(1) == 0
-                && identity.prove(par, object, i, value).is_ok()
+                && identity.prove(par, i, value).is_ok()
         };
         moved[i] = shared || old.folded.contains_key(&i);
         // Exact GC covers the input population. Rebind its callers when a
