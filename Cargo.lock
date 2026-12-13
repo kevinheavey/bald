@@ -21084,7 +21084,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-parse-expr"
-version = "4.0.1"
+version = "5.0.0"
 dependencies = [
  "bald-args-spelling",
  "bald-script-clause-policy",
