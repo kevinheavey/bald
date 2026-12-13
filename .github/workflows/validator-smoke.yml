@@ -58,7 +58,7 @@ jobs:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: 'timeout 45s prlimit --as=1073741824 --'
         run: |
           cargo test --locked -p bald-validate-elf --test records
-          cargo test --locked -p bald-validate-invocation --test rooted
+          cargo test --locked -p bald-validate-invocation --tests
           cargo test --locked -p bald-validate-merge --test pool
           cargo test --locked -p bald-validate-replacement --tests
           cargo test --locked -p bald-validate-aarch64 -p bald-validate-riscv64 -p bald-validate-elf32 --lib
