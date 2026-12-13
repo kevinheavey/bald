@@ -5,25 +5,27 @@ use bald_error_core::ErrorKind;
 use bald_input_format::InputFormat;
 use bald_output_io::OutputTransaction;
 
-pub fn uses_pe_only_options(args: &Args<'_>) -> bool {
-    args.pe.gnu_pe_option.is_some()
-        || args.pe.pdb.is_some()
-        || (args.pe.out_implib.is_some() && !args.elf.linking.cmse_implib && args.elf.linking.ld_lld)
-        || args.pe.output_def.is_some()
-        || args.pe.export_all_symbols
-        || !args.pe.exports.is_empty()
-        || !args.pe.definitions.is_empty()
-}
-
-/// GNU ld's ELF emulations know no PE option: one is an unknown flag.
-pub fn pe_only_options_error(args: &Args<'_>) -> bald_error_core::Error {
-    if let Some(flag) = &args.pe.gnu_pe_option {
-        return bald_error::message(ErrorKind::InvalidInvocation, format!("unknown flag: {flag} (a PE/COFF option)"));
+/// GNU ld's ELF emulations reject PE-only options.
+pub fn check_elf_options(pe: &bald_args_pe::PeArgs, elf: &bald_args_elf::ElfArgs) -> bald_error_core::Result<()> {
+    if let Some(flag) = &pe.gnu_pe_option {
+        return Err(bald_error::message(
+            ErrorKind::InvalidInvocation,
+            format!("unknown flag: {flag} (a PE/COFF option)"),
+        ));
     }
-    bald_error::message(
-        ErrorKind::UnsupportedFeature,
-        "--pdb/--out-implib/--output-def/--export-all-symbols/--export and /DEF require a PE/COFF link",
-    )
+    if pe.pdb.is_some()
+        || (pe.out_implib.is_some() && !elf.linking.cmse_implib && elf.linking.ld_lld)
+        || pe.output_def.is_some()
+        || pe.export_all_symbols
+        || !pe.exports.is_empty()
+        || !pe.definitions.is_empty()
+    {
+        return Err(bald_error::message(
+            ErrorKind::UnsupportedFeature,
+            "--pdb/--out-implib/--output-def/--export-all-symbols/--export and /DEF require a PE/COFF link",
+        ));
+    }
+    Ok(())
 }
 
 /// Whether the link reports what reading its inputs finds, which a null
@@ -452,9 +454,7 @@ pub fn unreadable_input(
     target: Option<InputFormat>,
     error: bald_input_format::UnreadableInput<'_>,
 ) -> bald_error_core::Result<InputFormat> {
-    if uses_pe_only_options(args) {
-        return Err(pe_only_options_error(args));
-    }
+    check_elf_options(&args.pe, &args.elf)?;
     if args.elf.linking.ld_lld && matches!(target, None | Some(InputFormat::Elf)) {
         return Ok(InputFormat::Elf);
     }

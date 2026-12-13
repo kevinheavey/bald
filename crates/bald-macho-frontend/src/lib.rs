@@ -32,10 +32,10 @@ impl NativeBackend for Backend {
         }
         let request = bald_macho_driver::LinkRequest {
             load: bald_macho_load_types::LoadRequest {
-                common: &args.common,
+                common: args.common,
                 // Static startup bypasses dyld; dynamic images enter `_main`.
                 entry: if args.common.entry.explicit() { args.common.entry.text() } else { "" },
-                options: &args.macho,
+                options: args.macho,
                 undefined: &undefined,
                 incremental: args.elf.linking.incremental,
                 // Both dylib passes share the stubs either one locates.

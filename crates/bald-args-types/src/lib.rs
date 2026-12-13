@@ -23,3 +23,18 @@ impl Args<'_> {
         (coff && !self.common.output_explicit && !self.pe.lld_link).then_some(if dll { "a.dll" } else { "a.exe" })
     }
 }
+
+/// The command inputs stay shared through native dispatch. ELF script
+/// processing can still update its own options while startup prices are live.
+///
+/// ```compile_fail,E0596
+/// fn reorder(args: bald_args_types::BackendArgs<'_, '_>) {
+///     args.common.inputs.reverse();
+/// }
+/// ```
+pub struct BackendArgs<'call, 'arg> {
+    pub common: &'call CommonArgs<'arg>,
+    pub elf: &'call mut ElfArgs,
+    pub macho: &'call MachoArgs,
+    pub pe: &'call PeArgs,
+}

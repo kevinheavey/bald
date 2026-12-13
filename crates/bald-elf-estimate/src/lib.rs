@@ -18,19 +18,36 @@ pub struct InputEstimate {
     pub small_dynamic_link: bool,
 }
 
-/// Sizes priced once for one link's command-line inputs, keyed by the
-/// address range of that input slice. Large links consult the size of every
-/// input several times during startup routing. The link owns it: a later
-/// link's inputs may reuse the same addresses.
-pub struct PrimedSizes {
-    start: usize,
+/// Sizes priced for a single live command. A recorded slot remains bound to
+/// the input that was priced, even if a later command would reuse its storage.
+///
+/// ```compile_fail,E0502
+/// use bald_args_common::Input;
+/// use bald_elf_estimate::PrimedSizes;
+/// fn edit(inputs: &mut [Input<'_>]) {
+///     let mut sizes = PrimedSizes::new(inputs);
+///     sizes.estimate(false);
+///     inputs.swap(0, 1);
+///     sizes.price_all();
+/// }
+/// ```
+pub struct PrimedSizes<'a> {
+    inputs: &'a [Input<'a>],
     bytes: Vec<u64>,
 }
 
-impl PrimedSizes {
+impl<'a> PrimedSizes<'a> {
+    pub fn new(inputs: &'a [Input<'a>]) -> Self {
+        Self { inputs, bytes: Vec::new() }
+    }
+
+    pub fn recorded(&self) -> Option<&Self> {
+        (!self.bytes.is_empty()).then_some(self)
+    }
+
     /// Retain the sizes already queried by the one-worker allocator probe.
     /// The returned total stops at the same first threshold crossing.
-    pub fn prefix<const LIMIT: usize, const THRESHOLD: u64>(inputs: &[Input]) -> (Self, u64) {
+    pub fn prefix<const LIMIT: usize, const THRESHOLD: u64>(inputs: &'a [Input<'a>]) -> (Self, u64) {
         let mut bytes = Vec::with_capacity(inputs.len().min(LIMIT));
         let mut total = 0u64;
         for input in inputs.iter().take(LIMIT) {
@@ -41,23 +58,41 @@ impl PrimedSizes {
                 break;
             }
         }
-        (Self { start: inputs.as_ptr() as usize, bytes }, total)
+        (Self { inputs, bytes }, total)
     }
 
     /// The size kept for `inputs[index]`, if these sizes were primed for
     /// `inputs` and priced that one; never stats.
     pub fn priced(&self, inputs: &[Input], index: usize) -> Option<u64> {
-        (index < inputs.len() && self.start == inputs.as_ptr() as usize)
+        (index < inputs.len() && self.inputs.as_ptr() == inputs.as_ptr())
             .then(|| self.bytes.get(index).copied().filter(|&bytes| bytes != UNPRICED))?
     }
 
-    /// Bind the pricing operation once, before any cached slot can be read.
-    fn pricing<'a>(&'a mut self, inputs: &'a [Input]) -> impl FnMut(usize) -> u64 + 'a {
-        let start = inputs.as_ptr() as usize;
-        if self.start != start {
-            self.bytes.clear();
-            self.start = start;
+    /// Keep the sampled sizes for the full pass and for later memory policy.
+    pub fn estimate(&mut self, allow_archive_rescue: bool) -> InputEstimate {
+        estimate_priced(self.inputs, allow_archive_rescue, self.pricing())
+    }
+
+    /// The worker policy can decide on serial execution after the pool
+    /// estimate. Reuse prices in the prefix, including a partial sample.
+    pub fn prefix_bytes<const LIMIT: usize, const THRESHOLD: u64>(&mut self) -> u64 {
+        let len = self.inputs.len().min(LIMIT);
+        // Deferred pool selection can reach this point without an estimate.
+        // Reserve its bounded sample once, just as in the initial serial probe.
+        self.bytes.reserve_exact(len.saturating_sub(self.bytes.len()));
+        let mut price_at = self.pricing();
+        let mut total = 0u64;
+        for index in 0..len {
+            total = total.saturating_add(price_at(index));
+            if total >= THRESHOLD {
+                break;
+            }
         }
+        total
+    }
+
+    fn pricing(&mut self) -> impl FnMut(usize) -> u64 + '_ {
+        let inputs = self.inputs;
         move |index| {
             if self.bytes.len() <= index {
                 self.bytes.resize(index + 1, UNPRICED);
@@ -68,63 +103,63 @@ impl PrimedSizes {
             self.bytes[index]
         }
     }
+
+    /// Finish a partial sample without repricing the slots it covered.
+    pub fn price_all(&mut self) -> u64 {
+        self.fill();
+        self.bytes.iter().copied().fold(0, u64::saturating_add)
+    }
+
+    fn fill(&mut self) {
+        let inputs = self.inputs;
+        // A thread costs more than hundreds of cached stats to create and tear
+        // down, so give each at least this many inputs. Chrome-sized command
+        // lines still use every worker; a few hundred inputs are priced here.
+        // (Three helpers cut a 370-input link's pricing from 1 ms to 0.6, but
+        // its expansion and extraction then took 0.4 ms longer: the kernel
+        // counts exited threads as runnable for about a millisecond, and the
+        // link's worker budget reads the machine's runnable tasks.)
+        const INPUTS_PER_WORKER: usize = 512;
+        const MAX_WORKERS: usize = 64;
+        let bytes = &mut self.bytes;
+        bytes.resize(inputs.len(), UNPRICED);
+        // Ask for the CPUs only when there could be helpers: the standard
+        // library reads the cgroup's CPU quota files on every call.
+        let workers = match inputs.len() / INPUTS_PER_WORKER {
+            0 | 1 => 1,
+            wanted => wanted.min(MAX_WORKERS.min(std::thread::available_parallelism().map_or(1, usize::from))),
+        };
+        let chunk = inputs.len().div_ceil(workers);
+        let price_chunk = |out: &mut [u64], inputs: &[Input]| {
+            for (out, input) in out.iter_mut().zip(inputs) {
+                if *out == UNPRICED {
+                    *out = price(input);
+                }
+            }
+        };
+        if workers == 1 {
+            price_chunk(bytes, inputs);
+        } else {
+            bald_execution::threads::scope(|scope| {
+                for (out, inputs) in bytes.chunks_mut(chunk).zip(inputs.chunks(chunk)) {
+                    scope.spawn(move || price_chunk(out, inputs));
+                }
+            });
+        }
+    }
 }
 
-/// A slot [`PrimedSizes::pricing`] has not priced yet. No input is this long.
+/// A slot that has not been priced yet. No input is this long.
 const UNPRICED: u64 = u64::MAX;
 
-/// Price every input of a long command line once, in parallel, so later
-/// `input_size_estimate` calls on the same slice need no stat. Short command
-/// lines keep direct pricing: `None`.
-pub fn prime_input_sizes(inputs: &[Input]) -> Option<PrimedSizes> {
+/// Price long commands up front. Short commands keep direct pricing.
+pub fn prime_input_sizes<'a>(inputs: &'a [Input<'a>]) -> Option<PrimedSizes<'a>> {
     const MIN_INPUTS: usize = 256;
-    let mut primed = None;
-    if inputs.len() >= MIN_INPUTS {
-        prime_remaining_sizes(inputs, &mut primed);
-    }
-    primed
-}
-
-/// Price every input not yet priced, keeping the sizes `primed` already
-/// holds for `inputs`: a Firedancer test's sampled estimate had priced 100
-/// of its 370 inputs. Long command lines are priced in parallel.
-pub fn prime_remaining_sizes(inputs: &[Input], primed: &mut Option<PrimedSizes>) {
-    // A thread costs more than hundreds of cached stats to create and tear
-    // down, so give each at least this many inputs. Chrome-sized command
-    // lines still use every worker; a few hundred inputs are priced here.
-    // (Three helpers cut a 370-input link's pricing from 1 ms to 0.6, but
-    // its expansion and extraction then took 0.4 ms longer: the kernel
-    // counts exited threads as runnable for about a millisecond, and the
-    // link's worker budget reads the machine's runnable tasks.)
-    const INPUTS_PER_WORKER: usize = 512;
-    const MAX_WORKERS: usize = 64;
-    let start = inputs.as_ptr() as usize;
-    let mut bytes = primed.take().filter(|primed| primed.start == start).map_or_else(Vec::new, |primed| primed.bytes);
-    bytes.resize(inputs.len(), UNPRICED);
-    // Ask for the CPUs only when there could be helpers: the standard
-    // library reads the cgroup's CPU quota files on every call.
-    let workers = match inputs.len() / INPUTS_PER_WORKER {
-        0 | 1 => 1,
-        wanted => wanted.min(MAX_WORKERS.min(std::thread::available_parallelism().map_or(1, usize::from))),
-    };
-    let chunk = inputs.len().div_ceil(workers);
-    let price_chunk = |out: &mut [u64], inputs: &[Input]| {
-        for (out, input) in out.iter_mut().zip(inputs) {
-            if *out == UNPRICED {
-                *out = price(input);
-            }
-        }
-    };
-    if workers == 1 {
-        price_chunk(&mut bytes, inputs);
-    } else {
-        bald_execution::threads::scope(|scope| {
-            for (out, inputs) in bytes.chunks_mut(chunk).zip(inputs.chunks(chunk)) {
-                scope.spawn(move || price_chunk(out, inputs));
-            }
-        });
-    }
-    *primed = Some(PrimedSizes { start, bytes });
+    (inputs.len() >= MIN_INPUTS).then(|| {
+        let mut sizes = PrimedSizes::new(inputs);
+        sizes.fill();
+        sizes
+    })
 }
 
 /// Sizes for short-link placement (`bald_jobserver::JobSlots::place`): the
@@ -172,7 +207,7 @@ pub fn short_link_bytes(inputs: &[Input]) -> u64 {
 /// The size of `input`, from `primed` when it priced this input.
 pub fn input_size_estimate(primed: Option<&PrimedSizes>, input: &Input) -> u64 {
     if let Some(primed) = primed {
-        let offset = (input as *const Input as usize).wrapping_sub(primed.start);
+        let offset = (input as *const Input as usize).wrapping_sub(primed.inputs.as_ptr() as usize);
         let index = offset / std::mem::size_of::<Input>();
         if offset.is_multiple_of(std::mem::size_of::<Input>())
             && let Some(&bytes) = primed.bytes.get(index)
@@ -297,17 +332,6 @@ pub fn input_bytes_estimate_with_sizes(
     estimate_priced(inputs, allow_archive_rescue, |index| input_size_estimate(primed, &inputs[index]))
 }
 
-/// [`input_bytes_estimate_with_sizes`], keeping every size it prices in
-/// `sizes` (created for `inputs` when `None`) for later routing decisions.
-pub fn input_bytes_estimate_recording(
-    inputs: &[Input],
-    allow_archive_rescue: bool,
-    sizes: &mut Option<PrimedSizes>,
-) -> InputEstimate {
-    let sizes = sizes.get_or_insert_with(|| PrimedSizes { start: inputs.as_ptr() as usize, bytes: Vec::new() });
-    estimate_priced(inputs, allow_archive_rescue, sizes.pricing(inputs))
-}
-
 fn estimate_priced(
     inputs: &[Input],
     allow_archive_rescue: bool,
@@ -412,9 +436,8 @@ mod tests {
         let inputs: Vec<_> = (0..300).map(|index| missing_input(&format!("full-{index}"))).collect();
         let (mut sample, _) = super::PrimedSizes::prefix::<4, { u64::MAX }>(&inputs);
         sample.bytes[1] = 7;
-        let mut primed = Some(sample);
-        super::prime_remaining_sizes(&inputs, &mut primed);
-        let primed = primed.unwrap();
+        assert_eq!(sample.price_all(), 299 * NOMINAL + 7);
+        let primed = sample;
         assert_eq!(primed.bytes.len(), inputs.len());
         assert_eq!(primed.bytes[1], 7);
         assert!(primed.bytes.iter().enumerate().all(|(index, &bytes)| index == 1 || bytes == NOMINAL));
@@ -422,28 +445,33 @@ mod tests {
         assert_eq!(primed.priced(&inputs[..1], 1), None);
         assert_eq!(primed.priced(&inputs, inputs.len()), None);
         assert_eq!(primed.priced(&inputs[1..], 0), None);
-        // A sample of another slice is not taken for this one's.
-        let (other, _) = super::PrimedSizes::prefix::<4, { u64::MAX }>(&inputs[1..]);
-        let mut primed = Some(other);
-        super::prime_remaining_sizes(&inputs, &mut primed);
-        assert_eq!(primed.unwrap().start, inputs.as_ptr() as usize);
-        // Short command lines are priced too, but not by prime_input_sizes.
-        let mut primed = None;
-        super::prime_remaining_sizes(&inputs[..8], &mut primed);
-        assert_eq!(primed.unwrap().bytes, [NOMINAL; 8]);
+        // A separate command cannot use the first one's cached prices.
+        let other = inputs.clone();
+        assert_eq!(primed.priced(&other, 1), None);
+        assert_eq!(super::input_size_estimate(Some(&primed), &other[1]), NOMINAL);
+        let mut short = super::PrimedSizes::new(&inputs[..8]);
+        assert_eq!(short.price_all(), 8 * NOMINAL);
         assert!(super::prime_input_sizes(&inputs[..8]).is_none());
     }
 
     #[test]
-    fn recording_rebinds_a_sample_from_a_different_input_slice() {
-        let inputs = [missing_input("first"), missing_input("second")];
-        let (mut old, _) = super::PrimedSizes::prefix::<1, { u64::MAX }>(&inputs[1..]);
-        old.bytes[0] = 7;
-        let mut sizes = Some(old);
-        let estimate = super::input_bytes_estimate_recording(&inputs, false, &mut sizes);
+    fn late_serial_advice_keeps_the_sample_and_stops_at_the_same_threshold() {
+        let inputs = [missing_input("first"), missing_input("second"), missing_input("third")];
         let nominal = ESTIMATE_POLICY.nominal_library_bytes();
-        assert_eq!(estimate.bytes, Some(2 * nominal));
-        assert_eq!(sizes.unwrap().priced(&inputs, 0), Some(nominal));
+        let mut sizes = super::PrimedSizes::new(&inputs);
+        assert!(sizes.recorded().is_none());
+        assert_eq!(sizes.estimate(false).bytes, Some(3 * nominal));
+        sizes.bytes[0] = 7;
+        assert_eq!(sizes.prefix_bytes::<64, 7>(), 7);
+        assert_eq!(sizes.prefix_bytes::<2, { u64::MAX }>(), 7 + nominal);
+        assert_eq!(sizes.price_all(), 7 + 2 * nominal);
+
+        let mut deferred = super::PrimedSizes::new(&inputs);
+        assert_eq!(deferred.prefix_bytes::<3, 1>(), nominal);
+        assert_eq!(deferred.bytes, [nominal]);
+        deferred.bytes[0] = 7;
+        assert_eq!(deferred.prefix_bytes::<2, { u64::MAX }>(), 7 + nominal);
+        assert_eq!(deferred.bytes, [7, nominal]);
     }
 
     #[test]

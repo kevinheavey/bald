@@ -158,26 +158,18 @@ pub fn threads(environment: bald_env::WorkerConfig, requested: Option<usize>) ->
 /// input, as large links are: one worker fills a single magazine, so
 /// archive-100 at one thread faulted 600 fewer pages and ran 9% faster.
 /// Below a megabyte, zeroing a huge page costs more than the faults saved.
-pub fn prefer_serial_huge_pages(
+pub fn prefer_serial_huge_pages<'a>(
     workers: Option<usize>,
-    inputs: &[bald_args_common::Input],
-) -> Option<bald_elf_estimate::PrimedSizes> {
-    let (sample, bytes) = serial_input_sample(workers, inputs)?;
+    inputs: &'a [bald_args_common::Input<'a>],
+) -> Option<bald_elf_estimate::PrimedSizes<'a>> {
+    let pricing = StartupPricing::new(inputs, workers);
+    let bytes = pricing.serial_bytes?;
     advise_serial_pages(bytes);
-    Some(sample)
-}
-
-/// Query the one-worker allocator's bounded prefix once, including when
-/// startup also needs these sizes to estimate the pool.
-fn serial_input_sample(
-    workers: Option<usize>,
-    inputs: &[bald_args_common::Input],
-) -> Option<(bald_elf_estimate::PrimedSizes, u64)> {
-    (workers == Some(1)).then(|| bald_elf_estimate::PrimedSizes::prefix::<64, { 1 << 20 }>(inputs))
+    Some(pricing.primed)
 }
 
 fn advise_serial_pages(bytes: u64) {
-    if bytes >= 1 << 20 {
+    if bytes >= SERIAL_THRESHOLD {
         bald_memory_advice::configure(bytes);
         bald_bumpalloc::prefer_huge_pages();
     }
@@ -185,42 +177,51 @@ fn advise_serial_pages(bytes: u64) {
 
 /// Prices collected during startup belong to this one command. Memory advice
 /// takes effect only after the total size and worker policy have been chosen.
-pub struct StartupPricing {
-    pub primed: Option<bald_elf_estimate::PrimedSizes>,
+///
+/// ```compile_fail,E0506
+/// use bald_args_common::Input;
+/// use bald_pool::StartupPricing;
+/// fn replace<'a>(inputs: &mut [Input<'a>], replacement: Input<'a>) {
+///     let mut pricing = StartupPricing::new(inputs, Some(1));
+///     inputs[0] = replacement;
+///     pricing.price_all();
+/// }
+/// ```
+pub struct StartupPricing<'a> {
+    primed: bald_elf_estimate::PrimedSizes<'a>,
     serial_bytes: Option<u64>,
 }
 
-impl StartupPricing {
-    pub fn new(inputs: &[bald_args_common::Input], sample_workers: Option<usize>) -> Self {
-        let (primed, serial_bytes) = serial_input_sample(sample_workers, inputs).unzip();
-        Self { primed, serial_bytes }
+const SERIAL_LIMIT: usize = 64;
+const SERIAL_THRESHOLD: u64 = 1 << 20;
+
+impl<'a> StartupPricing<'a> {
+    pub fn new(inputs: &'a [bald_args_common::Input<'a>], sample_workers: Option<usize>) -> Self {
+        if sample_workers == Some(1) {
+            let (primed, bytes) = bald_elf_estimate::PrimedSizes::prefix::<SERIAL_LIMIT, SERIAL_THRESHOLD>(inputs);
+            Self { primed, serial_bytes: Some(bytes) }
+        } else {
+            Self { primed: bald_elf_estimate::PrimedSizes::new(inputs), serial_bytes: None }
+        }
     }
 
-    /// Keeps the sizes it prices: layout prepopulation prices many of the
-    /// same inputs again.
-    pub fn estimate(
-        &mut self,
-        inputs: &[bald_args_common::Input],
-        archive_rescue: bool,
-    ) -> bald_elf_estimate::InputEstimate {
-        bald_elf_estimate::input_bytes_estimate_recording(inputs, archive_rescue, &mut self.primed)
+    pub fn primed(&self) -> Option<&bald_elf_estimate::PrimedSizes<'a>> {
+        self.primed.recorded()
     }
 
-    pub fn price_all(&mut self, inputs: &[bald_args_common::Input]) -> u64 {
-        bald_elf_estimate::prime_remaining_sizes(inputs, &mut self.primed);
-        inputs
-            .iter()
-            .map(|input| bald_elf_estimate::input_size_estimate(self.primed.as_ref(), input))
-            .fold(0, u64::saturating_add)
+    pub fn estimate(&mut self, archive_rescue: bool) -> bald_elf_estimate::InputEstimate {
+        self.primed.estimate(archive_rescue)
     }
 
-    pub fn advise_serial(&mut self, workers: Option<usize>, inputs: &[bald_args_common::Input]) {
+    pub fn price_all(&mut self) -> u64 {
+        self.primed.price_all()
+    }
+
+    pub fn advise_serial(&mut self, workers: Option<usize>) {
         if workers == Some(1) {
-            if let Some(bytes) = self.serial_bytes {
-                advise_serial_pages(bytes);
-            } else {
-                self.primed = prefer_serial_huge_pages(workers, inputs);
-            }
+            let bytes =
+                self.serial_bytes.unwrap_or_else(|| self.primed.prefix_bytes::<SERIAL_LIMIT, SERIAL_THRESHOLD>());
+            advise_serial_pages(bytes);
         }
     }
 }

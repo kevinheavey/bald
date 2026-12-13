@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-args-types.workspace = true
 bald-native-route.workspace = true
 bald-par.workspace = true
 bald-exiting.workspace = true
