@@ -572,45 +572,15 @@ impl DemandScan {
         let mut weak = false;
         for (file, hits) in hits.enumerate().filter(|(_, hits)| !hits.is_empty()) {
             let seen = Arc::make_mut(&mut self.seen);
-            let policy = self.plugin_rescan.as_ref().filter(|policy| LATE && policy.inputs.contains(&file));
+            let policy = self.plugin_rescan.as_deref().filter(|policy| LATE && policy.inputs.contains(&file));
             let arrival = if LATE {
                 self.arrivals.binary_search_by_key(&file, |load| load.0).map_or(file, |index| self.arrivals[index].1)
             } else {
                 file
             };
-            for (slot, kind) in hits {
-                let (first, at) = match kind {
-                    DemandKind::WeakReference => {
-                        seen.weak_reference.push((slot, arrival));
-                        weak = true;
-                        continue;
-                    }
-                    DemandKind::PluginWeakReference => continue,
-                    DemandKind::Reference => (&mut seen.reference[slot], arrival),
-                    DemandKind::PluginReference => {
-                        let at =
-                            policy.filter(|policy| !policy.original.contains(&slot)).map_or(arrival, |p| p.boundary);
-                        (seen.plugin_reference_slot(slot, policy.is_some()), at)
-                    }
-                    DemandKind::PluginDefinition => {
-                        seen.plugin_definition.insert(slot);
-                        (&mut seen.definition[slot], arrival)
-                    }
-                    DemandKind::WeakDefinition | DemandKind::StrongDefinition | DemandKind::Common => {
-                        (&mut seen.definition[slot], arrival)
-                    }
-                };
-                *first = (*first).min(at);
-                let first = match kind {
-                    DemandKind::Common => &mut seen.common[slot],
-                    DemandKind::StrongDefinition | DemandKind::PluginDefinition => &mut seen.strong_definition[slot],
-                    DemandKind::Reference
-                    | DemandKind::PluginReference
-                    | DemandKind::WeakReference
-                    | DemandKind::PluginWeakReference
-                    | DemandKind::WeakDefinition => continue,
-                };
-                *first = (*first).min(at);
+            let mut input = InputHistory { seen, policy, arrival };
+            for hit in hits {
+                weak |= input.record(hit);
             }
         }
         if weak {
@@ -619,6 +589,52 @@ impl DemandScan {
     }
     fn position(&self, library: usize) -> Option<usize> {
         self.libraries.binary_search(&library).ok()
+    }
+}
+// Every hit from a file shares its arrival and plugin rescan policy.
+// Apply each (slot, kind) pair to all affected histories together.
+struct InputHistory<'a> {
+    seen: &'a mut FirstSeen,
+    policy: Option<&'a PluginRescan>,
+    arrival: usize,
+}
+impl InputHistory<'_> {
+    /// Returns whether the weak references need sorting.
+    #[inline]
+    fn record(&mut self, (slot, kind): (usize, DemandKind)) -> bool {
+        let seen = &mut *self.seen;
+        let (policy, arrival) = (self.policy, self.arrival);
+        let (first, at) = match kind {
+            DemandKind::WeakReference => {
+                seen.weak_reference.push((slot, arrival));
+                return true;
+            }
+            DemandKind::PluginWeakReference => return false,
+            DemandKind::Reference => (&mut seen.reference[slot], arrival),
+            DemandKind::PluginReference => {
+                let at = policy.filter(|policy| !policy.original.contains(&slot)).map_or(arrival, |p| p.boundary);
+                (seen.plugin_reference_slot(slot, policy.is_some()), at)
+            }
+            DemandKind::PluginDefinition => {
+                seen.plugin_definition.insert(slot);
+                (&mut seen.definition[slot], arrival)
+            }
+            DemandKind::WeakDefinition | DemandKind::StrongDefinition | DemandKind::Common => {
+                (&mut seen.definition[slot], arrival)
+            }
+        };
+        *first = (*first).min(at);
+        let first = match kind {
+            DemandKind::Common => &mut seen.common[slot],
+            DemandKind::StrongDefinition | DemandKind::PluginDefinition => &mut seen.strong_definition[slot],
+            DemandKind::Reference
+            | DemandKind::PluginReference
+            | DemandKind::WeakReference
+            | DemandKind::PluginWeakReference
+            | DemandKind::WeakDefinition => return false,
+        };
+        *first = (*first).min(at);
+        false
     }
 }
 struct Demand<'a, T> {
@@ -943,4 +959,23 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
             self.evaluate(par, libraries, Some(&mut cache));
         }
     }
+}
+
+#[test]
+fn definition_histories_share_slot_and_arrival() {
+    let mut seen = FirstSeen::new(2);
+    InputHistory { seen: &mut seen, policy: None, arrival: 7 }.record((1, DemandKind::PluginDefinition));
+    assert!(seen.plugin_definition.contains(&1));
+    assert_eq!(seen.strong_definition[1], 7);
+    InputHistory { seen: &mut seen, policy: None, arrival: 5 }.record((1, DemandKind::StrongDefinition));
+    InputHistory { seen: &mut seen, policy: None, arrival: 3 }.record((1, DemandKind::Common));
+    InputHistory { seen: &mut seen, policy: None, arrival: 4 }.record((0, DemandKind::WeakDefinition));
+    assert_eq!(seen.definition, [4, 3]);
+    assert_eq!(seen.common, [usize::MAX, 3]);
+    assert_eq!(seen.strong_definition, [usize::MAX, 5]);
+    seen.forget_inputs();
+    InputHistory { seen: &mut seen, policy: None, arrival: 9 }.record((0, DemandKind::StrongDefinition));
+    assert_eq!(seen.definition, [9, usize::MAX]);
+    assert_eq!(seen.strong_definition, [9, usize::MAX]);
+    assert!(seen.plugin_definition.is_empty());
 }
