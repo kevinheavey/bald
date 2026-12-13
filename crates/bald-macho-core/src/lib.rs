@@ -5,11 +5,12 @@ use bald_incremental_slots::IncrementalSlack;
 use bald_macho_ids::{AtomId, InputSectionId, InputSymbolId, ObjectId, OutputSectionId};
 use bald_macho_names::NameId;
 use bald_macho_types::{
-    ARM64_RELOC_BRANCH26, ARM64_RELOC_GOT_LOAD_PAGE21, ARM64_RELOC_GOT_LOAD_PAGEOFF12, ARM64_RELOC_POINTER_TO_GOT,
-    ARM64_RELOC_TLVP_LOAD_PAGE21, ARM64_RELOC_TLVP_LOAD_PAGEOFF12, ARM_RELOC_BR24, ARM_RELOC_PB_LA_PTR,
-    ARM_THUMB_32BIT_BRANCH, ARM_THUMB_RELOC_BR22, CPU_SUBTYPE_ARM64_ALL, CPU_SUBTYPE_X86_64_ALL, CPU_TYPE_ARM,
-    CPU_TYPE_ARM64, CPU_TYPE_X86_64, DylibCommand, LC_LOAD_DYLIB, LC_LOAD_UPWARD_DYLIB, LC_LOAD_WEAK_DYLIB,
-    LC_REEXPORT_DYLIB, LC_RPATH, X86_64_RELOC_BRANCH, X86_64_RELOC_GOT, X86_64_RELOC_GOT_LOAD, X86_64_RELOC_TLV,
+    ARM_RELOC_BR24, ARM_RELOC_PB_LA_PTR, ARM_THUMB_32BIT_BRANCH, ARM_THUMB_RELOC_BR22, ARM64_RELOC_BRANCH26,
+    ARM64_RELOC_GOT_LOAD_PAGE21, ARM64_RELOC_GOT_LOAD_PAGEOFF12, ARM64_RELOC_POINTER_TO_GOT,
+    ARM64_RELOC_TLVP_LOAD_PAGE21, ARM64_RELOC_TLVP_LOAD_PAGEOFF12, CPU_SUBTYPE_ARM64_ALL, CPU_SUBTYPE_X86_64_ALL,
+    CPU_TYPE_ARM, CPU_TYPE_ARM64, CPU_TYPE_X86_64, DylibCommand, LC_LOAD_DYLIB, LC_LOAD_UPWARD_DYLIB,
+    LC_LOAD_WEAK_DYLIB, LC_REEXPORT_DYLIB, LC_RPATH, X86_64_RELOC_BRANCH, X86_64_RELOC_GOT, X86_64_RELOC_GOT_LOAD,
+    X86_64_RELOC_TLV,
 };
 use bald_symbol_pattern::bytes::BytePattern;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -355,11 +356,7 @@ impl HeaderOptions {
     /// [`Self::base`] for a target arch: 32-bit executables default to a
     /// one-page `__PAGEZERO` instead of the 64-bit 4 GiB span.
     pub fn base_for(&self, mode: OutputMode, arch: Arch) -> u64 {
-        if mode.is_dylib_like() {
-            self.image_base
-        } else {
-            self.pagezero_size.unwrap_or_else(|| arch.pagezero_size())
-        }
+        if mode.is_dylib_like() { self.image_base } else { self.pagezero_size.unwrap_or_else(|| arch.pagezero_size()) }
     }
 }
 

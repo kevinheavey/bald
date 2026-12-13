@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, bail};
 pub mod relocations;
 
-use bald_macho_types::{LoadCommand, MH_MAGIC, MH_MAGIC_64, MACH_HEADER_SIZE, MachHeader64};
+use bald_macho_types::{LoadCommand, MACH_HEADER_SIZE, MH_MAGIC, MH_MAGIC_64, MachHeader64};
 
 /// Header size in bytes for a header's magic: 32-bit images drop the
 /// reserved word.
