@@ -22349,6 +22349,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-validate-history"
+version = "0.1.0"
+dependencies = [
+ "bald-validate-elf",
+]
+
+[[package]]
 name = "bald-validate-icf"
 version = "0.1.0"
 dependencies = [
@@ -22413,6 +22420,7 @@ name = "bald-validate-mapping"
 version = "0.1.0"
 dependencies = [
  "bald-validate-elf",
+ "bald-validate-history",
  "bald-validate-reserve",
  "object",
 ]
@@ -22444,6 +22452,7 @@ name = "bald-validate-placement"
 version = "0.1.0"
 dependencies = [
  "bald-validate-elf",
+ "bald-validate-history",
  "object",
 ]
 

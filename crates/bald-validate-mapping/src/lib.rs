@@ -4,8 +4,8 @@
 use bald_validate_elf::ReadError::{Malformed as Contradiction, Unsupported};
 use bald_validate_elf::{Elf, ReadError as Error, Section, Segment};
 
+use bald_validate_history::{relr, tls, unwind};
 use bald_validate_reserve::{self as hosted, tables::Initial};
-mod retired;
 
 const PAGE: u64 = 4096;
 const LOAD: u32 = 1;
@@ -127,52 +127,12 @@ pub fn check_reserved_pie(
     if elf.kind != 3 {
         return Err(Contradiction("expected ET_DYN".into()));
     }
-    let retired = if replaced { retired::prefix(elf, image, previous)? } else { None };
-    let relr = if replaced { retired::relr(elf, image, previous)? } else { None };
+    let retired = if replaced { tls::prefix(elf, image, previous)? } else { None };
+    let relr = if replaced { relr::slot(elf, image, previous)? } else { None };
     let profile = Profile { frames: replaced, retired, relr, ..Profile::default() };
     check_loads(elf, None, None, replaced.then_some(image), profile, Padding::Reserved(image))?;
     if replaced {
-        frame_spare(elf, image, previous)?;
-    }
-    Ok(())
-}
-
-// The active table and FDEs are checked separately. Shrinking a search
-// table can leave its final rows in place beyond the advertised length.
-// Require exact identity with the prior verified range in that case.
-fn frame_spare(elf: &Elf<'_>, image: &[u8], previous: Option<(&Elf<'_>, &[u8])>) -> Result<(), Error> {
-    let section = |name: &[u8]| elf.sections.iter().find(|s| s.name == name).ok_or("missing incremental frame section");
-    let h = section(b".eh_frame_hdr")?;
-    let f = section(b".eh_frame")?;
-    let start = end(h.offset, h.size)?;
-    let gap = start as usize..f.offset as usize;
-    let bytes = image.get(gap.clone()).ok_or("invalid incremental frame gap")?;
-    if bytes.iter().any(|&v| v != 0) {
-        let Some((old, raw)) = previous else {
-            return Err(Unsupported("inactive unwind rows require prior image".into()));
-        };
-        if raw.get(gap) != Some(bytes)
-            || [h, f].iter().any(|s| {
-                !old.sections
-                    .iter()
-                    .any(|t| (t.name, t.addr, t.offset, t.kind, t.flags) == (s.name, s.addr, s.offset, s.kind, s.flags))
-            })
-        {
-            return Err("unexplained retired unwind rows".into());
-        }
-    }
-    let stop = end(f.offset, f.size)?;
-    let load = elf
-        .segments
-        .iter()
-        .find(|p| p.kind == LOAD && p.offset <= h.offset && p.offset.checked_add(p.filesz).is_some_and(|e| e >= stop))
-        .ok_or("missing unwind load")?;
-    let limit = end(load.offset, load.filesz)?;
-    if f.offset < end(h.offset, 0x10000 + 24)?
-        || limit < end(f.offset, 0x40000)?
-        || image.get(stop as usize..limit as usize).is_none_or(|b| b.iter().any(|&v| v != 0))
-    {
-        return Err("invalid incremental frame spare".into());
+        unwind::frame_spare(elf, image, previous)?;
     }
     Ok(())
 }

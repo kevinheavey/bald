@@ -335,3 +335,77 @@ fn growing_read_only_input_keeps_the_old_slot_and_alignment_gap() {
     assert_eq!(placed[&(0, 2)].address, 0x1008);
     assert!(matches!(check(b"abcd\0\0!\0x"), Err(Error::Contradiction(s)) if s.contains("padding")));
 }
+
+#[test]
+fn cleared_data_cannot_be_revived_from_an_older_image() {
+    for name in [b".data".as_slice(), b".rodata", b".bald.data", b".bald.rodata"] {
+        let bytes = [0x17, 0x45, 0x50, 0xff, 0x80];
+        let body = section(name, 0x1000, &bytes);
+        let family = if name.ends_with(b".rodata") { b".rodata".as_slice() } else { b".data" };
+        let inputs = [elf(1, &[section(family, 0, &bytes)], &[local(b"a", 1, 0)])];
+        let source = elf(2, &[body], &[local(b"a", 1, 0x1000)]);
+        let live = [((0, 1), family)];
+        let retained = elf(2, &[body], &[]);
+        let cleared = elf(2, &[Section { data: &[0; 5], ..body }], &[]);
+        let check = |old: &Elf<'_>, new: &Elf<'_>| locate_with_history(&[], new, [], &[], Some(old));
+        locate(&inputs, &source, live, &[]).unwrap();
+        check(&source, &retained).unwrap();
+        check(&retained, &retained).unwrap();
+        check(&retained, &cleared).unwrap();
+        assert!(matches!(check(&cleared, &retained), Err(Error::Contradiction(_))));
+        // The entire gap can be zeroed. A mixture of retained and cleared
+        // bytes in this one gap has no matching predecessor.
+        for i in 0..bytes.len() {
+            let mut torn = bytes;
+            torn[i] = 0;
+            let bad = elf(2, &[Section { data: &torn, ..body }], &[]);
+            assert!(matches!(check(&retained, &bad), Err(Error::Contradiction(_))));
+        }
+        // A live input may initialize the cleared slot again.
+        locate_with_history(&inputs, &source, live, &[], Some(&cleared)).unwrap();
+    }
+}
+
+#[test]
+fn forwarding_requires_a_continuous_history_at_each_site() {
+    use bald_validate_elf::Rela;
+    use bald_validate_placement::locate_accounted;
+    use std::collections::BTreeMap;
+
+    let start = 0x1000;
+    let input = section(b".text", 0, &[0xc3; 5]);
+    let symbol = Symbol { bind: 1, kind: 2, size: 5, ..local(b"f", 1, 0) };
+    let objects = [elf(1, &[input], &[symbol])];
+    let live = [((0, 1), b".text".as_slice())];
+    let initial = elf(3, &[Section { addr: start, ..input }], &[Symbol { value: start, ..symbol }]);
+    let (_, mut evidence) = locate_accounted(&objects, &initial, live, &[], None, true, |_| false).unwrap();
+    let mut previous = initial;
+    let direct = BTreeMap::from([(1, start)]);
+    let call = Rela { section: 1, offset: 1, kind: 4, symbol: 1, addend: -4 };
+    let code = [0xe9, 0xfb, 0xf7, 0xff, 0xff];
+    let next = [0xe9, 0xfb, 0x0f, 0, 0];
+    for (bytes, body, valid) in [(&code, 0x800, true), (&next, 0x2000, true), (&[0xcc; 5], 0x2000, false)] {
+        let current = elf(
+            3,
+            &[section(b".text", start, bytes), section(b".bald.text", body, input.data)],
+            &[Symbol { section: 2, value: body, ..symbol }],
+        );
+        let prior = Some((&previous, &evidence));
+        let (_, updated) = locate_accounted(&objects, &current, live, &[], prior, true, |_| false).unwrap();
+        assert_eq!(updated.route(&direct, &call, body), if valid { start } else { body });
+        previous = current;
+        evidence = updated;
+    }
+    // A one-step lookback misses an earlier valid jump once its site
+    // has reverted to traps. Replaying a stale jump must fail.
+    let stale = elf(
+        3,
+        &[section(b".text", start, &next), section(b".bald.text", 0x2000, input.data)],
+        &[Symbol { section: 2, value: 0x2000, ..symbol }],
+    );
+    let prior = Some((&previous, &evidence));
+    assert!(matches!(
+        locate_accounted(&objects, &stale, live, &[], prior, true, |_| false),
+        Err(Error::Contradiction(_))
+    ));
+}

@@ -3,6 +3,7 @@
 //! and associate both entries with the same current strong definition.
 use crate::{Error, Locations};
 use bald_validate_elf::{Elf, Rela};
+use bald_validate_history::forward::{JumpError, checked_jump, route};
 use std::collections::BTreeMap;
 
 #[derive(Default, Debug)]
@@ -55,16 +56,20 @@ impl Forwarders {
             };
             let overflow = || Error::Contradiction("forwarding jump overflow".into());
             let site = pc.checked_add(i as u64).ok_or_else(overflow)?;
-            let target = site
-                .checked_add(5)
-                .and_then(|next| next.checked_add_signed(i32::from_le_bytes([*a, *b, *c, *d]).into()))
-                .ok_or_else(overflow)?;
-            let prior = old.jumps.get(&site).copied().unwrap_or(site);
-            if !matches!((old.functions.get(&prior),self.functions.get(&target)),
-                    (Some((before,_)),Some((after,true))) if before==after)
-                || self.jumps.insert(site, target).is_some()
-            {
-                return Err(Error::Contradiction(format!("invalid forwarding jump at {site:#x}")));
+            let valid = checked_jump(
+                site,
+                [*a, *b, *c, *d],
+                old.jumps.get(&site).copied(),
+                |pc| old.functions.get(&pc).map(|(name, _)| name.as_slice()),
+                |pc| self.functions.get(&pc).map(|(name, moved)| (name.as_slice(), *moved)),
+            );
+            let invalid = || Error::Contradiction(format!("invalid forwarding jump at {site:#x}"));
+            let target = valid.map_err(|why| match why {
+                JumpError::Overflow => overflow(),
+                JumpError::WrongBody => invalid(),
+            })?;
+            if self.jumps.insert(site, target).is_some() {
+                return Err(invalid());
             }
             i += 5;
         }
@@ -102,13 +107,7 @@ impl Forwarders {
     /// that jump takes it to exactly the selected definition. Every other
     /// field, including function addresses, needs the canonical address.
     pub fn route(&self, direct: &BTreeMap<u64, u64>, r: &Rela, canonical: u64) -> u64 {
-        if (r.kind, r.addend) == (4, -4)
-            && let Some(&via) = direct.get(&r.offset)
-            && self.jumps.get(&via) == Some(&canonical)
-        {
-            return via;
-        }
-        canonical
+        route(r, canonical, |off| direct.get(&off).copied(), |pc| self.jumps.get(&pc).copied())
     }
 }
 
@@ -133,4 +132,47 @@ fn jumps_require_history_identity_and_direct_call_fields() {
         assert_eq!(current.route(&direct, &Rela { kind, ..call }, dest), dest);
     }
     assert_eq!(current.route(&direct, &Rela { addend: 0, ..call }, dest), dest);
+}
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(4)]
+fn a_forwarded_call_preserves_the_original_name() {
+    // At an arbitrary step the previous verified site names a live body
+    // directly or through its one recorded jump. The new displacement
+    // and current body's name and address are independent.
+    let site: u64 = kani::any();
+    let previous: Option<u64> = kani::any();
+    let original: [u8; 2] = kani::any();
+    let body: u64 = kani::any();
+    let name: [u8; 2] = kani::any();
+    let moved: bool = kani::any();
+    let present: bool = kani::any();
+    let rel: i32 = kani::any();
+    let old_body = match previous {
+        Some(pc) => pc,
+        None => site,
+    };
+    let approved = checked_jump(
+        site,
+        rel.to_le_bytes(),
+        previous,
+        |pc| (present && pc == old_body).then_some(&original),
+        |pc| (pc == body).then_some((&name, moved)),
+    )
+    .ok();
+    let next = i128::from(site) + 5;
+    let valid = next <= i128::from(u64::MAX) && next + i128::from(rel) == i128::from(body);
+    let same_body = valid && present && moved && name == original;
+    assert!(approved == same_body.then_some(body));
+
+    let call = Rela { section: 1, offset: kani::any(), kind: kani::any(), symbol: 1, addend: kani::any() };
+    let dest: u64 = kani::any();
+    let direct = |off| (off == 1).then_some(site);
+    let routed = route(&call, dest, direct, |pc| if pc == site { approved } else { None });
+    let allowed = call.kind == 4 && call.addend == -4 && call.offset == 1 && same_body && body == dest;
+    assert!(routed == if allowed { site } else { dest });
+    kani::cover!(previous.is_none() && allowed && site != body, "first forwarding jump");
+    kani::cover!(previous.is_some_and(|p| p != body) && allowed && rel < -5, "retargeted backward call");
+    kani::cover!(present && moved && valid && name != original && approved.is_none(), "same site, new identity");
 }

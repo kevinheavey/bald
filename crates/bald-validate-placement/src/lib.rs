@@ -8,6 +8,7 @@
 pub mod forward;
 pub mod ordinary;
 
+use bald_validate_history::data::{GapError, Slot};
 use forward::Forwarders;
 
 use bald_validate_elf::{Elf, Section, Symbol};
@@ -144,12 +145,7 @@ impl Output {
         // old slot. They can explain a hole, never a current contribution.
         // The entire hole must be zero or identical to that range of the
         // checked predecessor. Never search for similar bytes elsewhere.
-        let prior = previous.and_then(|(image, _)| {
-            image
-                .sections
-                .iter()
-                .find(|p| (p.name, p.addr, p.offset, p.flags, p.kind) == (s.name, s.addr, s.offset, s.flags, s.kind))
-        });
+        let prior = Slot::find(s, previous.map(|(image, _)| image.sections.as_slice()));
         let mut cursor = 0;
         for &(start, stop, align) in &self.ranges {
             if cursor > start {
@@ -159,27 +155,25 @@ impl Output {
             // The mapping checker requires NOBITS to be in zero-fill memory.
             if s.kind != 8 {
                 let range = cursor as usize..start as usize;
-                let gap = &s.data[range.clone()];
-                if code && !code_padding(s.addr + cursor, gap, align) {
-                    if !allow_jumps || s.name != b".text" || previous.is_some() && prior.is_none() {
-                        return Err(Error::Contradiction("unexplained bytes in re-placed code".into()));
+                if code {
+                    let gap = &s.data[range];
+                    if !code_padding(s.addr + cursor, gap, align) {
+                        if !allow_jumps || s.name != b".text" || matches!(prior, Slot::Moved) {
+                            return Err(Error::Contradiction("unexplained bytes in re-placed code".into()));
+                        }
+                        forwarding.record(s.addr + cursor, gap, previous.map(|(_, f)| f))?;
                     }
-                    forwarding.record(s.addr + cursor, gap, previous.map(|(_, f)| f))?;
-                }
-                if !code && gap.iter().any(|&b| b != 0) {
+                } else if let Err(reason) = prior.check(self.family, s.data, range) {
                     let why = format!(
                         "unexplained bytes in {:?} at {cursor:#x}..{start:#x}",
                         String::from_utf8_lossy(s.name)
                     );
-                    if !matches!(self.family, b".rodata" | b".data") {
-                        return Err(Error::Contradiction(why));
-                    }
-                    if previous.is_none() {
-                        return Err(Error::Unsupported(format!("{why}, need checked retirement history")));
-                    }
-                    if prior.and_then(|p| p.data.get(range)) != Some(gap) {
-                        return Err(Error::Contradiction(why));
-                    }
+                    return Err(match reason {
+                        GapError::MissingHistory => {
+                            Error::Unsupported(format!("{why}, need checked retirement history"))
+                        }
+                        GapError::Unexplained => Error::Contradiction(why),
+                    });
                 }
             }
             cursor = stop;
