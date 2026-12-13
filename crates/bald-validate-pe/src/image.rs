@@ -66,7 +66,7 @@ impl Image {
             let flags = match name {
                 ".text" => 0x60000020,
                 ".data" | ".tls" => 0xc0000040,
-                ".rdata" | ".pdata" => 0x40000040,
+                ".rdata" | ".pdata" | ".CRT" => 0x40000040,
                 ".reloc" => 0x42000040,
                 _ => bail!("unsupported output section {name}"),
             };

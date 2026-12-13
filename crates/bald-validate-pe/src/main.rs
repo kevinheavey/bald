@@ -29,7 +29,7 @@ struct Contract {
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
     let path = args.next().context(concat!(
-        "usage: bald-validate-pe IMAGE (--entry SYMBOL | --dll NAME) [--export NAME] ",
+        "usage: bald-validate-pe IMAGE (--entry SYMBOL | --dll NAME | --defaults) [--export NAME] ",
         "[--archive LIB] [--previous-object CURRENT PRIOR] [--system DLL LIB] [--lld] [--implib LIB] [--provider DLL --import NAME] [--incremental] [--pdb FILE] OBJECT..."
     ))?;
     let mut library = None;
@@ -37,6 +37,8 @@ fn main() -> Result<()> {
     let mut previous = None;
     let mut libraries = Vec::new();
     let mut systems = Vec::new();
+    let mut defaults = false;
+    let mut requests = Vec::new();
     let mut lld = false;
     let mut paths = Vec::new();
     let mut pdb = None;
@@ -50,8 +52,18 @@ fn main() -> Result<()> {
             "--previous-object" => {
                 ensure!(previous.replace((value()?, value()?)).is_none(), "duplicate previous object")
             }
-            "--archive" => libraries.push(value()?),
-            "--system" => systems.push((value()?, value()?)),
+            "--defaults" => defaults = true,
+            "--archive" => {
+                let lib = value()?;
+                requests.push(lib.clone());
+                libraries.push(lib);
+            }
+            "--system" => {
+                let dll = value()?;
+                let lib = value()?;
+                requests.push(lib.clone());
+                systems.push((dll, lib));
+            }
             "--lld" => lld = true,
             "--entry" => ensure!(contract.entry.replace(value()?).is_none(), "duplicate entry"),
             "--dll" => ensure!(contract.dll.replace(value()?).is_none(), "duplicate DLL"),
@@ -67,6 +79,15 @@ fn main() -> Result<()> {
                 paths.push(arg);
             }
         }
+    }
+    if defaults {
+        ensure!(
+            contract.entry.is_none() && contract.provider.is_none() && previous.is_none() && !libraries.is_empty(),
+            "expected default libraries with inferred entry and no retention"
+        );
+        contract.entry = Some("mainCRTStartup".into());
+    } else {
+        requests.clear();
     }
     ensure!(contract.entry.is_some() != contract.dll.is_some(), "specify --entry or --dll");
     ensure!(contract.provider.is_none() || contract.dll.is_none(), "DLL imports unsupported");
@@ -91,7 +112,7 @@ fn main() -> Result<()> {
     }
     let roots = contract.entry.iter().chain(&contract.exports).map(String::as_str).collect::<Vec<_>>();
     let direct = paths.len();
-    let current = archive::select(paths, &libraries, &roots)?;
+    let current = archive::select(paths, &libraries, &roots, defaults)?;
     contract.movable = contract.incremental && !libraries.is_empty();
     let selected = current.bytes.len() - direct;
     let objects = if let Some((now, old)) = previous {
@@ -104,7 +125,7 @@ fn main() -> Result<()> {
         current
     };
     let retained = objects.bytes.len() - direct - selected;
-    let mut inputs = Inputs::parse(&objects.bytes)?;
+    let mut inputs = Inputs::read(&objects.bytes, direct, &requests)?;
     if lld {
         // The Microsoft-style LLVM driver visits regular contributions
         // before COMDATs with the same name in the same object.
@@ -115,6 +136,9 @@ fn main() -> Result<()> {
     for (dll, path) in systems {
         ensure!(seen.insert(dll.to_ascii_lowercase()), "duplicate DLL provider");
         let mut names = implib::bindings(&fs::read(path)?, &dll)?;
+        if defaults {
+            inputs.check_provider(&names)?;
+        }
         names.retain(|name| required.contains(name.as_str()) || required.contains(format!("__imp_{name}").as_str()));
         ensure!(!names.is_empty(), "unused provider {dll}");
         contract.providers.push(Provider { dll, names });
@@ -129,7 +153,7 @@ fn main() -> Result<()> {
     let count = image.check(&contract, &inputs, debug.as_ref()).with_context(|| format!("checking {path}"))?;
     let fields: usize = inputs.parts.iter().map(Part::field_count).sum();
     println!(
-        "validated AMD64 PE {path} objects={} extracted={selected} skipped={skipped} retained={retained} contributions={} discarded={} fields={fields} imports={} exports={} dir64={count} unwind={} tls={} pdb={}",
+        "validated AMD64 PE {path} objects={} extracted={selected} skipped={skipped} retained={retained} contributions={} discarded={} fields={fields} imports={} exports={} dir64={count} unwind={} tls={} defaults={} aliases={} constructors={} pdb={}",
         objects.bytes.len(),
         inputs.parts.len(),
         inputs.discarded,
@@ -137,6 +161,9 @@ fn main() -> Result<()> {
         contract.exports.len(),
         image.dirs[3].1 / 12,
         image.dirs[9].1 / 40,
+        requests.len(),
+        inputs.aliases,
+        inputs.constructors,
         usize::from(debug.is_some())
     );
     Ok(())
@@ -241,6 +268,26 @@ impl Image {
         let debug = debug.map(|r| pdb::Debug::read(self, r.raw, &r.path, &r.objects)).transpose()?;
         let slots = self.imports(&c.providers, inputs.imports())?;
         place(self, ".xdata")?;
+        if let Some(section) = self.sections.get(".CRT") {
+            let size = 8 * (4 + inputs.constructors);
+            let reserve = section.bytes.len().checked_sub(size).context("short CRT array")?;
+            ensure!(reserve == 0 || (c.incremental && reserve == 256), "CRT extent");
+            let mut at = section.start;
+            for p in inputs.parts.iter().filter(|p| p.kind() == ".CRT") {
+                // A reserved run of null pointers precedes the end marker.
+                // Its length follows from section extent, never from a VA.
+                if p.name == ".CRT$XCZ" {
+                    at += reserve;
+                }
+                self.claim(".CRT", at, 8)?;
+                p.check_literals(self.bytes(at, 8)?)?;
+                places.insert(p.id, at);
+                at += 8;
+            }
+            ensure!(at == self.after(".CRT")? && at == self.section(".CRT")?.start + size + reserve, "CRT bounds");
+        } else {
+            ensure!(inputs.parts.iter().all(|p| p.kind() != ".CRT"), "missing CRT array");
+        }
         let mut records = Vec::new();
         for part in inputs.parts.iter().filter(|p| p.kind() == ".pdata") {
             records.push((part.function_start(&places)?, part));

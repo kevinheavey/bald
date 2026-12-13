@@ -14,3 +14,4 @@ workspace = true
 anyhow.workspace = true
 crc32fast.workspace = true
 object = { version = "0.38.1", default-features = false, features = ["read_core", "coff", "std", "unaligned"] }
+bald-validate-coff-policy = { path = "../bald-validate-coff-policy" }

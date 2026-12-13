@@ -24,7 +24,7 @@ struct Symbols {
     needs: Vec<String>,
 }
 
-fn symbols(data: &[u8]) -> Result<Symbols> {
+fn symbols(data: &[u8], weak: bool) -> Result<Symbols> {
     let file: CoffFile = CoffFile::parse(data)?;
     let h = file.coff_header();
     ensure!(
@@ -34,8 +34,12 @@ fn symbols(data: &[u8]) -> Result<Symbols> {
     let table = file.coff_symbol_table();
     let mut defines = Vec::new();
     let mut needs = Vec::new();
-    for (_, s) in table.iter() {
-        ensure!(s.storage_class() != pe::IMAGE_SYM_CLASS_WEAK_EXTERNAL, "weak archive reference");
+    for (index, s) in table.iter() {
+        if s.storage_class() == pe::IMAGE_SYM_CLASS_WEAK_EXTERNAL {
+            ensure!(weak, "weak archive reference");
+            defines.push(bald_validate_coff_policy::weak(&file, index)?.0.to_owned());
+            continue;
+        }
         if s.storage_class() != pe::IMAGE_SYM_CLASS_EXTERNAL {
             continue;
         }
@@ -60,7 +64,7 @@ struct Candidate {
 
 // A FIFO preserves COFF demand order, including references from a later
 // member back to an earlier library. A candidate can enter the result once.
-pub fn select(direct: Vec<String>, libraries: &[String], roots: &[&str]) -> Result<Objects> {
+pub fn select(direct: Vec<String>, libraries: &[String], roots: &[&str], defaults: bool) -> Result<Objects> {
     ensure!(!direct.is_empty(), "missing direct objects");
     let mut result = Objects { bytes: Vec::new(), sources: Vec::new(), skipped: 0 };
     let mut defined = BTreeSet::new();
@@ -68,7 +72,7 @@ pub fn select(direct: Vec<String>, libraries: &[String], roots: &[&str]) -> Resu
     for path in direct {
         let bytes = fs::read(&path).with_context(|| format!("reading {path}"))?;
         if !libraries.is_empty() {
-            let info = symbols(&bytes)?;
+            let info = symbols(&bytes, false)?;
             defined.extend(info.defines);
             queue.extend(info.needs);
         }
@@ -82,7 +86,7 @@ pub fn select(direct: Vec<String>, libraries: &[String], roots: &[&str]) -> Resu
         let archive = Archive::parse(&raw).with_context(|| format!("static library {path}"))?;
         let mut expected = BTreeMap::new();
         for (index, (name, data)) in archive.members.iter().enumerate() {
-            let info = symbols(data).with_context(|| format!("{path}({name})"))?;
+            let info = symbols(data, defaults).with_context(|| format!("{path}({name})"))?;
             for key in &info.defines {
                 expected.entry(key.clone()).or_insert(index);
                 providers.entry(key.clone()).or_insert(candidates.len());
@@ -92,8 +96,13 @@ pub fn select(direct: Vec<String>, libraries: &[String], roots: &[&str]) -> Resu
         }
         archive.indexes(expected).with_context(|| format!("checking indexes in {path}"))?;
     }
-    queue.extend(roots.iter().map(|s| s.to_string()));
-    while let Some(key) = queue.pop_front() {
+    // The driver infers the entry point only after resolving the
+    // original objects' demands. Explicit entry symbols are early roots.
+    let mut entries = roots.iter().map(|s| s.to_string());
+    if !defaults {
+        queue.extend(&mut entries);
+    }
+    while let Some(key) = queue.pop_front().or_else(|| entries.next()) {
         if defined.contains(&key) {
             continue;
         }
@@ -215,7 +224,7 @@ pub fn retained(cold: &Objects, old: (&str, &str), libraries: &[String], roots: 
         anyhow::bail!("expected exactly one replaced object")
     };
     paths[idx] = old.1.to_owned();
-    let mut warm = select(paths, libraries, roots)?;
+    let mut warm = select(paths, libraries, roots, false)?;
     let previous = crate::Inputs::parse(&warm.bytes)?;
     ensure!(roots.iter().all(|key| previous.definitions.contains_key(key)), "invalid previous roots");
     let previous_imports = previous.imports().into_iter().map(str::to_owned).collect::<BTreeSet<_>>();

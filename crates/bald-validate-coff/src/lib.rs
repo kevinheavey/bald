@@ -3,6 +3,7 @@
 pub mod archive;
 pub mod implib;
 use anyhow::{Context, Result, bail, ensure};
+use bald_validate_coff_policy::Defaults;
 use object::pe;
 use object::read::coff::{CoffFile, ImageSymbol};
 use object::{LittleEndian as LE, Object, ObjectSection, SectionFlags};
@@ -103,6 +104,8 @@ impl Part<'_> {
 pub struct Inputs<'a> {
     pub parts: Vec<Part<'a>>,
     pub discarded: usize,
+    pub aliases: usize,
+    pub constructors: usize,
     pub codeview: bool,
     definitions: BTreeMap<&'a str, (Id, usize)>,
     selected: BTreeMap<&'a str, u8>,
@@ -110,9 +113,26 @@ pub struct Inputs<'a> {
 
 impl<'a> Inputs<'a> {
     pub fn parse(objects: &'a [Vec<u8>]) -> Result<Self> {
+        Self::read(objects, objects.len(), &[])
+    }
+
+    pub fn read(objects: &'a [Vec<u8>], direct: usize, defaults: &[String]) -> Result<Self> {
         let mut inputs = Self::default();
+        let mut policy = (!defaults.is_empty()).then(Defaults::default);
         for (i, bytes) in objects.iter().enumerate() {
-            inputs.object(i, bytes).with_context(|| format!("object {i}"))?;
+            inputs.object(i, bytes, i < direct, policy.as_mut()).with_context(|| format!("object {i}"))?;
+        }
+        if let Some(policy) = policy {
+            for key in ["main", "mainCRTStartup"] {
+                let &(id, _) = inputs.definitions.get(key).with_context(|| format!("missing console {key}"))?;
+                ensure!(
+                    inputs.parts.iter().any(|p| p.id == id && p.kind() == ".text"),
+                    "non-code console symbol {key}"
+                );
+            }
+            inputs.aliases = policy.alias_count();
+            policy.bind(defaults, &mut inputs.definitions)?;
+            inputs.initializers()?;
         }
         ensure!(!inputs.parts.is_empty(), "no input contributions");
         // Stable sort leaves equal subsection suffixes in command-line order.
@@ -143,7 +163,45 @@ impl<'a> Inputs<'a> {
         Ok(inputs)
     }
 
-    fn object(&mut self, index: usize, bytes: &'a [u8]) -> Result<()> {
+    fn initializers(&mut self) -> Result<()> {
+        let mut bounds = BTreeSet::from(["__xc_a", "__xc_z", "__xi_a", "__xi_z"]);
+        for p in self.parts.iter().filter(|p| p.kind() == ".CRT") {
+            ensure!(!p.comdat && p.alignment == 8 && p.len == 8 && p.data.as_ref() == [0; 8], "expected CRT pointer");
+            let key = match p.name {
+                ".CRT$XCA" => "__xc_a",
+                ".CRT$XCZ" => "__xc_z",
+                ".CRT$XIA" => "__xi_a",
+                ".CRT$XIZ" => "__xi_z",
+                ".CRT$XCU" => {
+                    let [Field { target: Target::Local(id, off), typ: pe::IMAGE_REL_AMD64_ADDR64, .. }] = p.fields[..]
+                    else {
+                        bail!("expected local constructor pointer")
+                    };
+                    ensure!(
+                        id.0 == p.id.0 && self.parts.iter().any(|f| f.id == id && f.kind() == ".text" && off < f.len),
+                        "constructor target"
+                    );
+                    self.constructors += 1;
+                    continue;
+                }
+                _ => bail!("unsupported CRT subsection"),
+            };
+            ensure!(
+                bounds.remove(key) && p.fields.is_empty() && self.definitions.get(key) == Some(&(p.id, 0)),
+                "CRT sentinel {key}"
+            );
+        }
+        ensure!(bounds.is_empty(), "missing CRT sentinels");
+        Ok(())
+    }
+
+    fn object(
+        &mut self,
+        index: usize,
+        bytes: &'a [u8],
+        direct: bool,
+        mut policy: Option<&mut Defaults<'a>>,
+    ) -> Result<()> {
         let obj: CoffFile = CoffFile::parse(bytes)?;
         let h = obj.coff_header();
         ensure!(
@@ -170,6 +228,11 @@ impl<'a> Inputs<'a> {
                     if n > 0 {
                         externals.entry(n as usize).or_insert_with(Vec::new).push((name, offset));
                     }
+                }
+                pe::IMAGE_SYM_CLASS_WEAK_EXTERNAL if !direct => {
+                    let (key, target) = bald_validate_coff_policy::weak(&obj, i)?;
+                    policy.as_deref_mut().context("weak external outside default libraries")?.alias(key, target)?;
+                    targets.insert(i.0, Target::Global(key));
                 }
                 pe::IMAGE_SYM_CLASS_STATIC if n > 0 => {
                     let n = n as usize;
@@ -232,7 +295,19 @@ impl<'a> Inputs<'a> {
             if name == ".llvm_addrsig" && flags & pe::IMAGE_SCN_LNK_REMOVE != 0 {
                 continue;
             }
+            if name == ".drectve" {
+                ensure!(flags == 0x100a00 && section.coff_relocations()?.is_empty(), "directive section flags");
+                policy.as_deref_mut().context("directives require --defaults")?.directives(section.data()?, direct)?;
+                continue;
+            }
             let expected = match kind {
+                ".CRT" if policy.is_some() => {
+                    if name == ".CRT$XCU" {
+                        0x40000040
+                    } else {
+                        0xc0000040
+                    }
+                }
                 ".text" => 0x60000020,
                 ".rdata" | ".xdata" | ".pdata" => 0x40000040,
                 ".data" | ".tls" => 0xc0000040,
@@ -307,6 +382,17 @@ impl<'a> Inputs<'a> {
                 Ok((name, *placements.get(&id).context("missing global contribution")? + offset))
             })
             .collect()
+    }
+
+    // Imports and static providers must be disjoint in the defaults profile.
+    // The archive pass can then reason about the two subsequences separately.
+    pub fn check_provider(&self, names: &[String]) -> Result<()> {
+        for name in names {
+            for spelling in [name.as_str(), &format!("__imp_{name}")] {
+                ensure!(!self.definitions.contains_key(spelling), "competing default provider {spelling}");
+            }
+        }
+        Ok(())
     }
 
     pub fn imports(&self) -> BTreeSet<&'a str> {
