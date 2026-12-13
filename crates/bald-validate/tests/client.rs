@@ -812,3 +812,77 @@ fn shared_tls_rejects_retargeted_slots_and_bad_resolver_bytes() {
         }
     }
 }
+
+#[test]
+#[cfg(target_env = "gnu")]
+fn dynamic_module_pairs_and_helper_use_the_frozen_loader() {
+    if !Path::new(INTERP).exists() {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let bytes = fs::read(INTERP).unwrap();
+    let loader = bald_validate_provider::read(&bytes).unwrap();
+    let helper = loader.lookup(b"__tls_get_addr", None).unwrap();
+    fs::write(dir.join("ld-linux-x86-64.so.2"), &bytes).unwrap();
+    for visibility in ["", "static", "__attribute__((visibility(\"hidden\")))"] {
+        let (obj, output) = gcc_provider(dir, visibility, "-mtls-dialect=gnu");
+        let library = provider_call(&obj, &output, "libtls.so", Binding::Preemptible).unwrap();
+        let libraries =
+            [Dependency { library: &library, as_needed: false }, Dependency { library: &loader, as_needed: false }];
+        let req = Request { search: Some(Search::Runpath(b"$ORIGIN")), ..request(&libraries) };
+        let (input, app) = build(dir, "call read_pair@PLT; mov %eax,%edi; mov $60,%eax; syscall", req);
+        let client = validate(&input, &app, req).unwrap();
+        assert_eq!(library.tls().writes(), if visibility.is_empty() { 5 } else { 2 });
+        assert_eq!(client.provider_calls().len(), 1);
+        assert_eq!(client.provider_calls()[0].reference, (0, 1));
+        assert_eq!(client.provider_calls()[0].definition, (1, helper.row));
+        assert_eq!(client.provider_tls().len(), if visibility.is_empty() { 2 } else { 0 });
+        let status = Command::new(INTERP).arg(dir.join("app")).env_clear().status().unwrap();
+        assert_eq!(status.code(), Some(17));
+
+        // Removing the helper from lookup must fail even with a
+        // matching SONAME and the original interpreter path.
+        let empty = Library::external(loader.soname(), Vec::new());
+        let missing = [libraries[0], Dependency { library: &empty, as_needed: false }];
+        let err = validate(&input, &app, Request { libraries: &missing, ..req }).unwrap_err();
+        assert!(matches!(err,Error::Contradiction(msg) if msg.contains("__tls_get_addr")));
+
+        let elf = parse_pie(&output).unwrap();
+        let reject = |image: &[u8]| {
+            assert!(matches!(
+                provider_call(&obj, image, "libtls.so", Binding::Preemptible),
+                Err(Error::Contradiction(_))
+            ))
+        };
+        let rel = section(&elf, b".rela.dyn");
+        if visibility.is_empty() {
+            // Keep each DTPMOD64 site and both DTPOFF64 sites valid
+            // individually, but exchange their offset providers.
+            let offsets: Vec<_> = rel
+                .data
+                .as_chunks::<24>()
+                .0
+                .iter()
+                .enumerate()
+                .filter_map(|(i, r)| (r[8] == 17).then_some(rel.offset as usize + 24 * i + 12))
+                .collect();
+            let mut bad = output.clone();
+            for byte in 0..4 {
+                bad.swap(offsets[0] + byte, offsets[1] + byte);
+            }
+            reject(&bad);
+        }
+        for at in [
+            rel.offset + 8,
+            section(&elf, b".rela.plt").offset + 12,
+            section(&elf, b".dynsym").offset + 28,
+            section(&elf, b".got").offset + 8,
+            section(&elf, b".plt").offset + 18,
+        ] {
+            let mut bad = output.clone();
+            bad[at as usize] ^= 1;
+            reject(&bad);
+        }
+    }
+}

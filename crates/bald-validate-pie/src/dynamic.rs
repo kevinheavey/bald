@@ -49,12 +49,17 @@ pub(super) fn check<'a>(image: &Elf<'a>) -> Result<Tables<'a>, ReadError> {
         }
         result.rela = s.data;
     }
+    result.relr = relr(&mut view)?;
+    view.tags.finish()?;
+    Ok(result)
+}
+
+pub(super) fn relr<'a>(view: &mut dynamic::Tables<'a>) -> Result<&'a [u8], ReadError> {
     if let Some(s) = view.section(b".relr.dyn") {
         view.tags.require(DT_RELR, s.addr)?;
         view.tags.require(DT_RELRSZ, s.size)?;
         view.tags.require(DT_RELRENT, 8)?;
-        result.relr = s.data;
+        return Ok(s.data);
     }
-    view.tags.finish()?;
-    Ok(result)
+    Ok(&[])
 }

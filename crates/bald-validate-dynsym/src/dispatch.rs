@@ -164,6 +164,20 @@ pub fn check(
     Ok(slots)
 }
 
+/// A DSO that uses GD or LD may have a single undefined helper.
+/// Check its PLT path through the same parser as ordinary imports.
+pub(super) fn helper(view: &dynamic::Tables<'_>) -> Result<u64, ReadError> {
+    let plt = view.section(b".plt").ok_or("missing TLS helper PLT")?;
+    let got = view.section(b".got.plt").ok_or("missing TLS helper GOT")?;
+    let rows = view.section(b".rela.plt").ok_or("missing TLS helper relocation")?;
+    if plt.size != 32 || got.size != 32 || rows.size != 24 {
+        return Err("wrong TLS helper dispatch dimensions".into());
+    }
+    let mut slots = [Slots::default()];
+    check_stubs(plt, got, rows.data, 32, &mut slots, false)?;
+    slots[0].plt.ok_or_else(|| "missing __tls_get_addr stub".into())
+}
+
 fn check_stubs(
     plt: Section<'_>,
     got: Section<'_>,

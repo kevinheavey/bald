@@ -106,7 +106,12 @@ pub(super) fn read<'a>(
         if binding != Binding::Preemptible {
             return Err(Unsupported("symbolic dynamic TLS".into()));
         }
-        tables.tls = Some(bald_validate_tls::shared::read(image, &mut view)?);
+        let helper = if view.section(b".rela.plt").is_some() && view.section(b".rela.dyn").is_some() {
+            Some(dispatch::helper(&view)?)
+        } else {
+            None
+        };
+        tables.tls = Some(bald_validate_tls::shared::read(image, &mut view, helper)?);
         view.tags.finish()?;
         return Ok(tables);
     }

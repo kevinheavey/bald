@@ -1,4 +1,4 @@
-//! Unrelaxed initial-exec and TLSDESC references in a shared library.
+//! Unrelaxed initial-exec, GD, LD and TLSDESC references in a shared library.
 //! A dynamic slot either names a particular exported symbol (preemptible)
 //! or holds a module-relative offset with symbol index zero (local).
 use bald_validate_elf::ReadError::Unsupported;
@@ -11,6 +11,8 @@ type Site = (usize, usize, u64);
 
 pub struct Slots {
     descriptor: bool,
+    helper: Option<u64>,
+    writes: usize,
     entries: BTreeMap<Key, u64>,
 }
 
@@ -18,10 +20,15 @@ pub struct Slots {
 pub struct Plan {
     checked: BTreeMap<Site, (u32, u64)>,
     preemptible: BTreeSet<usize>,
+    helper: bool,
     writes: usize,
 }
 
 impl Plan {
+    pub fn calls_helper(&self) -> bool {
+        self.helper
+    }
+
     pub fn writes(&self) -> usize {
         self.writes
     }
@@ -60,6 +67,10 @@ pub fn marker(s: &Symbol<'_>) -> bool {
         )
 }
 
+pub fn helper(s: &Symbol<'_>) -> bool {
+    s.name == b"__tls_get_addr" && (s.bind, s.kind, s.vis, s.section, s.value, s.size) == (1, 0, 0, 0, 0, 0)
+}
+
 fn long(bytes: &[u8]) -> u64 {
     u64::from_le_bytes(bytes[..8].try_into().unwrap())
 }
@@ -86,7 +97,7 @@ fn resolver(plt: Section<'_>, header: u64, got: u64) -> bool {
 }
 
 /// Called after the load map and dynamic section metadata checks.
-pub fn read(image: &Elf<'_>, view: &mut dynamic::Tables<'_>) -> Result<Slots, ReadError> {
+pub fn read(image: &Elf<'_>, view: &mut dynamic::Tables<'_>, helper: Option<u64>) -> Result<Slots, ReadError> {
     let dynamic = view.section(b".dynamic").ok_or("missing .dynamic")?;
     let header = view.section(b".got.plt").ok_or("missing TLS PLT GOT")?;
     let got = view.section(b".got").ok_or("missing TLS GOT")?;
@@ -97,11 +108,17 @@ pub fn read(image: &Elf<'_>, view: &mut dynamic::Tables<'_>) -> Result<Slots, Re
         || got.data.iter().any(|&b| b != 0)
         || header.size < 24
         || long(header.data) != dynamic.addr
-        || header.data[8..].iter().any(|&b| b != 0)
+        || header.data[8..24].iter().any(|&b| b != 0)
         || header.addr < relro.vaddr
         || header.addr + 24 > limit
     {
         return Err("wrong TLS GOT or protection".into());
+    }
+    if let Some(plt) = helper {
+        return module_slots(view, header, got, limit, plt);
+    }
+    if header.data[24..].iter().any(|&b| b != 0) {
+        return Err("nonzero initial TLS descriptor".into());
     }
     let descriptor = view.section(b".rela.plt").is_some();
     let (kind, reloc, start, stride) = if descriptor {
@@ -152,7 +169,7 @@ pub fn read(image: &Elf<'_>, view: &mut dynamic::Tables<'_>) -> Result<Slots, Re
     if entries.is_empty() {
         return Err("empty TLS slot table".into());
     }
-    Ok(Slots { descriptor, entries })
+    Ok(Slots { descriptor, helper: None, writes: entries.len(), entries })
 }
 
 fn local_offset(
@@ -169,6 +186,10 @@ fn local_offset(
 }
 
 impl Slots {
+    pub fn calls_helper(&self) -> bool {
+        self.helper.is_some()
+    }
+
     pub fn bind(
         self,
         objects: &[Elf<'_>],
@@ -177,12 +198,13 @@ impl Slots {
         export: impl Fn(&[u8]) -> Option<usize>,
     ) -> Result<Plan, ReadError> {
         let base = base.ok_or("TLS slots without a module")?;
-        let mut plan = Plan { writes: self.entries.len(), ..Plan::default() };
+        let mut plan = Plan { writes: self.writes, helper: self.calls_helper(), ..Plan::default() };
         let mut used = BTreeSet::new();
         for (file, obj) in objects.iter().enumerate() {
             let mut rows = obj.relas.clone();
             rows.sort_by_key(|r| (r.section, r.offset));
             let mut previous_end = None;
+            let mut local_base = BTreeSet::new();
             let mut iter = rows.iter();
             while let Some(r) = iter.next() {
                 if previous_end.is_some_and(|(section, end)| r.section == section && r.offset < end) {
@@ -190,7 +212,11 @@ impl Slots {
                 }
                 let s = obj.symbols[r.symbol];
                 let indirect = if self.descriptor { elf::R_X86_64_GOTPC32_TLSDESC } else { elf::R_X86_64_GOTTPOFF };
-                if r.kind != indirect && r.kind != elf::R_X86_64_DTPOFF32 {
+                let gd = r.kind == elf::R_X86_64_TLSGD;
+                let ld = r.kind == elf::R_X86_64_TLSLD;
+                if !(if self.calls_helper() { gd || ld } else { r.kind == indirect })
+                    && r.kind != elf::R_X86_64_DTPOFF32
+                {
                     continue;
                 }
                 let code = obj.sections[r.section];
@@ -210,12 +236,7 @@ impl Slots {
                     }
                 };
                 let (kind, target) = if r.kind == elf::R_X86_64_DTPOFF32 {
-                    if !self.descriptor
-                        || !self.entries.contains_key(&(0, 0))
-                        || key.0 != 0
-                        || marker(&s)
-                        || r.addend != 0
-                    {
+                    if !local_base.contains(&r.section) || key.0 != 0 || marker(&s) || r.addend != 0 {
                         return Err(Unsupported("nonlocal DTPOFF32 reference".into()));
                     }
                     (elf::R_X86_64_32S, key.1)
@@ -223,7 +244,46 @@ impl Slots {
                     if r.addend != -4 {
                         return Err(Unsupported("unexpected TLS GOT addend".into()));
                     }
+                    let key = if let Some(plt) = self.helper {
+                        if gd != (key.0 != 0) {
+                            return Err(Unsupported("wrong TLS module reference kind".into()));
+                        }
+                        let call = iter.next().ok_or("missing __tls_get_addr call")?;
+                        let bytes = if gd { 4 } else { 3 };
+                        let distance = if gd { 8 } else { 5 };
+                        let before = usize::try_from(r.offset)
+                            .ok()
+                            .and_then(|at| at.checked_sub(bytes))
+                            .ok_or("invalid TLS call site")?;
+                        let input = code
+                            .data
+                            .get(before..)
+                            .and_then(|t| t.get(..bytes + distance + 4))
+                            .ok_or("short TLS call sequence")?;
+                        if !helper(&obj.symbols[call.symbol])
+                            || (call.kind, call.section, call.offset, call.addend)
+                                != (elf::R_X86_64_PLT32, r.section, r.offset + distance as u64, -4)
+                            || gd
+                                && (input[..4] != [0x66, 0x48, 0x8d, 0x3d] || input[8..12] != [0x66, 0x66, 0x48, 0xe8])
+                            || ld && (input[..3] != [0x48, 0x8d, 0x3d] || input[7] != 0xe8)
+                        {
+                            return Err(Unsupported("noncanonical TLS helper call".into()));
+                        }
+                        previous_end = Some((call.section, call.offset + 4));
+                        plan.checked.insert((file, call.section, call.offset), (elf::R_X86_64_PC32, plt));
+                        if ld {
+                            local_base.insert(r.section);
+                            (0, 0)
+                        } else {
+                            key
+                        }
+                    } else {
+                        key
+                    };
                     if self.descriptor {
+                        if marker(&s) {
+                            local_base.insert(r.section);
+                        }
                         let call = iter.next().ok_or("missing TLSDESC_CALL")?;
                         let before = usize::try_from(r.offset)
                             .ok()
@@ -253,4 +313,49 @@ impl Slots {
         }
         Ok(plan)
     }
+}
+
+// A GD argument contains a module number and an offset, relocated
+// independently but necessarily from the same symbol. An LD argument
+// uses this DSO's module number and an initially zero, unrelocated offset.
+fn module_slots(
+    view: &mut dynamic::Tables<'_>,
+    header: Section<'_>,
+    got: Section<'_>,
+    limit: u64,
+    plt: u64,
+) -> Result<Slots, ReadError> {
+    let rela = view.section(b".rela.dyn").ok_or("missing TLS module records")?;
+    let jumps = view.section(b".rela.plt").ok_or("missing TLS helper relocation")?;
+    if header.addr + 24 != limit || got.size == 0 || !got.size.is_multiple_of(16) {
+        return Err("wrong TLS module table dimensions".into());
+    }
+    view.tags.require(elf::DT_PLTGOT, header.addr)?;
+    view.tags.require(elf::DT_JMPREL, jumps.addr)?;
+    view.tags.require(elf::DT_PLTRELSZ, 24)?;
+    view.tags.require(elf::DT_PLTREL, u64::from(elf::DT_RELA))?;
+    view.tags.require(elf::DT_RELA, rela.addr)?;
+    view.tags.require(elf::DT_RELASZ, rela.size)?;
+    view.tags.require(elf::DT_RELAENT, 24)?;
+    let mut records = BTreeMap::new();
+    for row in rela.data.as_chunks::<24>().0 {
+        let info = long(&row[8..]);
+        if long(&row[16..]) != 0 || records.insert(long(row), (info as u32, (info >> 32) as usize)).is_some() {
+            return Err("invalid or duplicate TLS module relocation".into());
+        }
+    }
+    let mut entries = BTreeMap::new();
+    for slot in (got.addr..got.addr + got.size).step_by(16) {
+        let Some((elf::R_X86_64_DTPMOD64, row)) = records.remove(&slot) else {
+            return Err("missing TLS module number".into());
+        };
+        let offset = records.remove(&(slot + 8));
+        if offset != (row != 0).then_some((elf::R_X86_64_DTPOFF64, row)) || entries.insert((row, 0), slot).is_some() {
+            return Err("mismatched TLS module and offset".into());
+        }
+    }
+    if !records.is_empty() {
+        return Err("unexplained TLS module relocation".into());
+    }
+    Ok(Slots { descriptor: false, helper: Some(plt), writes: rela.data.len() / 24 + 1, entries })
 }

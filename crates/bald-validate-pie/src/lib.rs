@@ -6,7 +6,7 @@
 mod dynamic;
 
 use bald_validate_elf::ReadError::Unsupported;
-use bald_validate_elf::{Elf, ReadError, Rela};
+use bald_validate_elf::{Elf, ReadError, Rela, Section};
 use object::elf;
 use std::collections::BTreeMap;
 
@@ -41,7 +41,7 @@ pub fn check(
     mode: Mode,
 ) -> Result<usize, ReadError> {
     let tables = dynamic::check(image)?;
-    let mut sites = BTreeMap::new();
+    let mut sites = Rebases::new(mode);
     for (file, object) in objects.iter().enumerate() {
         for r in &object.relas {
             let Some(base) = address(file, r.section) else { continue };
@@ -56,50 +56,99 @@ pub fn check(
                 _ => return Err(Unsupported(format!("PIE relocation type {}", r.kind))),
             }
             let source = object.sections.get(r.section).ok_or("missing relocation source")?;
-            if source.kind != elf::SHT_PROGBITS || source.flags & 3 != 3 {
-                return Err(Unsupported("PIE absolute pointer outside writable data".into()));
-            }
-            let place = base.checked_add(r.offset).ok_or("PIE pointer address overflow")?;
-            if r.offset.checked_add(8).is_none_or(|end| end > source.size) {
-                return Err("PIE pointer outside input section".into());
-            }
-            // RELR takes its addend from this word. For RELA we also
-            // require the prefilled word that the static checker expects.
+            let word = sites.insert(source, base, r, image)?;
             let expected = relative(symbol, r.addend);
-            if data_word(image, place) != Some(expected) {
+            if word != expected {
+                let place = base + r.offset;
                 return Err(format!("PIE pointer at {place:#x} expected {expected:#x} before rebasing").into());
             }
-            // RELR direct entries reserve the low bit. Require packing
-            // where the input alignment guarantees that bit is available.
-            let packed = mode == Mode::Relr && source.align >= 2 && r.offset.is_multiple_of(2);
-            if sites.insert(place, (expected, packed)).is_some() {
-                return Err("duplicate PIE input pointer".into());
-            }
         }
+    }
+    sites.check(tables.rela, tables.relr)
+}
+
+/// Absolute pointers in live, writable PIE inputs. Shared by import-free
+/// PIEs and clients whose remaining loader writes are handled separately.
+pub struct Rebases {
+    mode: Mode,
+    sites: BTreeMap<u64, (u64, bool)>,
+}
+
+impl Rebases {
+    pub fn new(mode: Mode) -> Self {
+        Self { mode, sites: BTreeMap::new() }
     }
 
-    let count = sites.len();
-    for row in tables.rela.as_chunks::<24>().0 {
-        let place = word(row);
-        // Full r_info comparison includes the required zero symbol index.
-        if word(&row[8..]) != u64::from(elf::R_X86_64_RELATIVE) {
-            return Err(format!("non-RELATIVE dynamic relocation at {place:#x}").into());
+    /// The caller must independently verify the unbiased word against
+    /// the static binding and input addend.
+    pub fn insert(&mut self, source: &Section<'_>, base: u64, r: &Rela, image: &Elf<'_>) -> Result<u64, ReadError> {
+        // Include the three pointer arrays whose ordering is checked by
+        // startup validation. Require the same output section type.
+        if !matches!(
+            source.kind,
+            elf::SHT_PROGBITS | elf::SHT_PREINIT_ARRAY | elf::SHT_INIT_ARRAY | elf::SHT_FINI_ARRAY
+        ) || source.flags & 3 != 3
+            || r.kind != elf::R_X86_64_64
+        {
+            return Err(Unsupported("PIE absolute pointer outside writable data".into()));
         }
-        let addend = word(&row[16..]);
-        if sites.remove(&place) != Some((addend, false)) {
-            return Err(format!("unexpected RELA site or addend at {place:#x}").into());
+        let place = base.checked_add(r.offset).ok_or("PIE pointer address overflow")?;
+        if r.offset.checked_add(8).is_none_or(|end| end > source.size) {
+            return Err("PIE pointer outside input section".into());
         }
+        let word = data_word(image, place, source.kind).ok_or("PIE pointer outside writable sections")?;
+        // RELR direct entries reserve the low bit. Require packing
+        // where the input alignment guarantees that bit is available.
+        let packed = self.mode == Mode::Relr && source.align >= 2 && r.offset.is_multiple_of(2);
+        if self.sites.insert(place, (word, packed)).is_some() {
+            return Err("duplicate PIE input pointer".into());
+        }
+        Ok(word)
     }
-    expand(tables.relr, |place| {
-        if !matches!(sites.remove(&place), Some((_, true))) {
-            return Err(format!("unexpected RELR site at {place:#x}").into());
-        }
-        Ok(())
-    })?;
-    if let Some((place, _)) = sites.first_key_value() {
-        return Err(format!("missing dynamic relocation at {place:#x}").into());
+
+    /// Consume the RELATIVE prefix of .rela.dyn and all RELR entries.
+    /// Return the prefix length and the number of expanded packed sites.
+    /// The caller checks all remaining .rela.dyn records and table tags.
+    pub fn check_client(self, view: &mut bald_validate_elf::dynamic::Tables<'_>) -> Result<(usize, usize), ReadError> {
+        let n = self.sites.values().filter(|(_, packed)| !packed).count();
+        let rela = if n == 0 {
+            &[][..]
+        } else {
+            view.tags.require(elf::DT_RELACOUNT, n as u64)?;
+            let data = view.section(b".rela.dyn").ok_or("missing client relative records")?.data;
+            data.get(..n.checked_mul(24).ok_or("client relative table size overflow")?)
+                .ok_or("truncated client relative records")?
+        };
+        let relr = dynamic::relr(view)?;
+        let count = self.check(rela, relr)?;
+        Ok((n, count - n))
     }
-    Ok(count)
+
+    fn check(self, rela: &[u8], relr: &[u8]) -> Result<usize, ReadError> {
+        let mut sites = self.sites;
+        let count = sites.len();
+        for row in rela.as_chunks::<24>().0 {
+            let place = word(row);
+            // Full r_info comparison includes the required zero symbol index.
+            if word(&row[8..]) != u64::from(elf::R_X86_64_RELATIVE) {
+                return Err(format!("non-RELATIVE dynamic relocation at {place:#x}").into());
+            }
+            let addend = word(&row[16..]);
+            if sites.remove(&place) != Some((addend, false)) {
+                return Err(format!("unexpected RELA site or addend at {place:#x}").into());
+            }
+        }
+        expand(relr, |place| {
+            if !matches!(sites.remove(&place), Some((_, true))) {
+                return Err(format!("unexpected RELR site at {place:#x}").into());
+            }
+            Ok(())
+        })?;
+        if let Some((place, _)) = sites.first_key_value() {
+            return Err(format!("missing dynamic relocation at {place:#x}").into());
+        }
+        Ok(count)
+    }
 }
 
 // B + D is correct at arbitrary load bias B precisely when the
@@ -108,9 +157,9 @@ fn relative(symbol: u64, addend: i64) -> u64 {
     symbol.wrapping_add_signed(addend)
 }
 
-fn data_word(image: &Elf<'_>, place: u64) -> Option<u64> {
+fn data_word(image: &Elf<'_>, place: u64, kind: u32) -> Option<u64> {
     image.sections.iter().find_map(|s| {
-        if s.kind != elf::SHT_PROGBITS || s.flags & 3 != 3 {
+        if s.kind != kind || s.flags & 3 != 3 {
             return None;
         }
         let start = usize::try_from(place.checked_sub(s.addr)?).ok()?;

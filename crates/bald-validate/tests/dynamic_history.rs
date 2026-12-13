@@ -8,6 +8,7 @@ use bald_validate::{Coverage, Error, Options, validate_client_with_layout, valid
 use bald_validate_client::{Dependency, Request, Search};
 use bald_validate_dynsym::{HashStyle::Both, Library, Request as ProviderRequest};
 use bald_validate_elf::parse_pie;
+use bald_validate_pie::Mode;
 use std::fs;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
@@ -172,6 +173,7 @@ struct Stage {
     image: Vec<u8>,
     providers: [Provider; 2],
     now: bool,
+    mode: Mode,
 }
 
 impl Stage {
@@ -189,7 +191,7 @@ impl Stage {
             hashes: Both,
             now: self.now,
         };
-        let (coverage, _) = validate_client_with_layout(&[&self.object], image, req, false, true)?;
+        let (coverage, _) = validate_client_with_layout(&[&self.object], image, req, false, true, self.mode)?;
         Ok(coverage)
     }
 
@@ -254,7 +256,7 @@ fn history(h: &Harness<'_>, now: bool) {
             ],
         );
         routes.push(route);
-        let stage = Stage { edit, object, image, providers, now };
+        let stage = Stage { edit, object, image, providers, now, mode: Mode::Rela };
         let coverage = stage.check(&stage.image).unwrap_or_else(|e| panic!("{routes:?}: {e}"));
         let count = 3 + usize::from(edit.tls != 0);
         assert_eq!((coverage.fields, coverage.dynamic_fields), (count, count));
@@ -312,5 +314,97 @@ fn check_every_dynamic_history_stage() {
     for (threads, now) in [("--threads=1", false), ("--threads=4", true)] {
         let temp = tempfile::tempdir().unwrap();
         history(&Harness { linker: &linker, dir: temp.path(), threads }, now);
+    }
+}
+
+// Four even pointers, one odd pointer and a GLOB_DAT import share the
+// same output. Move one packed site without changing the table size.
+fn pointer_history(h: &Harness<'_>, mode: Mode) {
+    let a = h.provider("a", 1, 7, 0);
+    let b = h.provider("b", 2, 9, 0);
+    let mut previous: Option<Stage> = None;
+    let mut routes = Vec::new();
+    for (bump, moved) in [(0, false), (1, false), (1, false), (1, true), (1, false)] {
+        let edit = Edit { bump, indirect_public: true, use_b: false, reverse: false, version: 1, tls: 0 };
+        let pair = if moved { "0,_start+2" } else { "_start+2,0" };
+        let site = if moved { 24 } else { 16 };
+        let check = format!(
+            r#"
+  lea _start(%rip), %rax
+  cmp %rax, table+41(%rip)
+  jne .Lbad
+  add $2,%rax
+  cmp %rax, table+{site}(%rip)
+  je .Lgood
+.Lbad: mov $255,%edi
+.Lgood:
+.pushsection .data
+.balign 8
+table:
+  .quad _start,_start+1,{pair},_start+4
+  .byte 0
+  .quad _start
+.popsection
+  mov $60,%eax"#
+        );
+        let object = h.assemble("entry", &edit.source().replace("mov $60,%eax", &check));
+        let mut args = vec![
+            "-pie",
+            "-e",
+            "_start",
+            "--dynamic-linker",
+            LOADER,
+            "--enable-new-dtags",
+            "-rpath",
+            "$ORIGIN",
+            "entry.o",
+            "--no-as-needed",
+            "liba.so",
+            "libb.so",
+        ];
+        if mode == Mode::Relr {
+            args.extend(["-z", "pack-relative-relocs"]);
+        }
+        let (image, route) = h.link("app", &args);
+        routes.push(route);
+        let stage = Stage { edit, object, image, providers: [a.clone(), b.clone()], now: false, mode };
+        let coverage = stage.check(&stage.image).unwrap_or_else(|e| panic!("{routes:?}: {e}"));
+        // 5 relative writes, 3 imports. 3 additional PC-relative fields.
+        assert_eq!((coverage.fields, coverage.dynamic_fields), (11, 8));
+        let result = Command::new(h.dir.join("app")).env_clear().status().unwrap();
+        assert_eq!(result.code(), Some(edit.result()));
+        let mut bad = stage.image.clone();
+        let addend = section(&bad, b".rela.dyn").start + 16;
+        bad[addend] ^= 1;
+        stage.reject(&bad, "RELA site or addend");
+        if mode == Mode::Relr {
+            let table = section(&stage.image, b".relr.dyn");
+            let mut bad = stage.image.clone();
+            bad[table.end] = 1;
+            stage.reject(&bad, "spare");
+            if let Some(old) = &previous
+                && old.object != stage.object
+                && old.edit.bump == bump
+            {
+                let from = section(&old.image, b".relr.dyn");
+                let mut bad = stage.image.clone();
+                assert_ne!(bad[table.start + 8..table.end], old.image[from.start + 8..from.end]);
+                bad[table.start + 8..table.end].copy_from_slice(&old.image[from.start + 8..from.end]);
+                stage.reject(&bad, "unexpected RELR site");
+            }
+        }
+        previous = Some(stage);
+    }
+    eprintln!("{} {mode:?}: {routes:?}", h.threads);
+    assert_eq!(&routes[..3], &["full", "patch", "null"]);
+}
+
+#[test]
+fn check_relative_and_imported_writes_in_one_history() {
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let linker = fs::canonicalize(linker).unwrap();
+    for mode in [Mode::Rela, Mode::Relr] {
+        let temp = tempfile::tempdir().unwrap();
+        pointer_history(&Harness { linker: &linker, dir: temp.path(), threads: "--threads=4" }, mode);
     }
 }

@@ -81,7 +81,8 @@ impl<'a> Library<'a> {
 
     /// The loader decides the provider for each of these internal calls.
     pub fn preemptible(&self) -> impl ExactSizeIterator<Item = Export<'a>> + '_ {
-        self.preemptible.iter().map(|&row| self.exports[row - 1])
+        let first = 1 + usize::from(self.tls.calls_helper());
+        self.preemptible.iter().map(move |&row| self.exports[row - first])
     }
 
     /// An unversioned reference sees only a default definition. Both
@@ -142,7 +143,10 @@ fn definitions<'a>(
             return Err(Unsupported("expected direct ET_REL library input".into()));
         }
         for &s in object.symbols.iter().filter(|s| s.bind != elf::STB_LOCAL) {
-            if bald_validate_tls::shared::marker(&s) {
+            if bald_validate_tls::shared::marker(&s)
+                || bald_validate_tls::shared::helper(&s)
+                    && object.relas.iter().any(|r| matches!(r.kind, elf::R_X86_64_TLSGD | elf::R_X86_64_TLSLD))
+            {
                 continue;
             }
             if s.section == 0
@@ -232,6 +236,9 @@ pub fn check_with_binding<'a>(
     let mut exports = Vec::new();
     let mut names = BTreeSet::from([tables.soname]);
     names.extend(tables.nodes.iter().copied());
+    // The only nonexport in this provider profile is an optional,
+    // unversioned TLS helper in the unhashed prefix of the GNU table.
+    let first = 1 + usize::from(tables.tls.as_ref().is_some_and(|s| s.calls_helper()));
     let mut unique = BTreeSet::new();
     for (row, record) in tables.symbols.as_chunks::<24>().0.iter().enumerate().skip(1) {
         let name = tables::string(tables.strings, word(record))?;
@@ -240,6 +247,14 @@ pub fn check_with_binding<'a>(
         let default = version & elf::VERSYM_HIDDEN == 0;
         if !unique.insert((name, index)) {
             return Err(format!("ambiguous dynamic definition at row {row}").into());
+        }
+        if row < first {
+            if name != b"__tls_get_addr" || version != elf::VER_NDX_GLOBAL || record[4] != 16 || record[5..] != [0; 19]
+            {
+                return Err("invalid dynamic TLS helper import".into());
+            }
+            names.insert(name);
+            continue;
         }
         let Some(symbol) = expected.remove(&(name, version)) else {
             return Err(format!("unexpected dynamic symbol or version at row {row}").into());
@@ -260,6 +275,9 @@ pub fn check_with_binding<'a>(
         };
         exports.push(Export { row, symbol: Symbol { name, ..symbol }, version, default });
     }
+    if tables.symbols.len() / 24 < first {
+        return Err("missing dynamic TLS helper".into());
+    }
     if let Some(((name, _), _)) = expected.first_key_value() {
         return Err(format!("missing dynamic export {:?}", String::from_utf8_lossy(name)).into());
     }
@@ -269,10 +287,12 @@ pub fn check_with_binding<'a>(
         return Err("unexplained dynamic string".into());
     }
     if let Some(bytes) = tables.sysv {
-        hash::check_sysv(bytes, exports.len() + 1, |row| exports[row - 1].symbol.name)?;
+        hash::check_sysv(bytes, exports.len() + first, |row| {
+            if row < first { b"__tls_get_addr" } else { exports[row - first].symbol.name }
+        })?;
     }
     if let Some(bytes) = tables.gnu {
-        hash::check_gnu(bytes, 1..exports.len() + 1, |row| exports[row - 1].symbol.name)?;
+        hash::check_gnu(bytes, first..exports.len() + first, |row| exports[row - first].symbol.name)?;
     }
     let mut library = Library {
         soname: tables.soname,

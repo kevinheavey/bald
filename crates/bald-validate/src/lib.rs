@@ -180,9 +180,10 @@ pub fn validate_invocation(cmd: &bald_validate_invocation::Invocation, image: &[
         {
             return Err(Error::Unsupported("dynamic executable profile".into()));
         }
+        let mode = options.pie.unwrap_or(bald_validate_pie::Mode::Rela);
         let options = Options { pie: None, ..options };
         return bald_validate_input::hosted::with_client(cmd, |objects, request| {
-            check(&options, objects, image, None, Some((request, cmd.pie))).map(|(c, ..)| c)
+            check(&options, objects, image, None, Some((request, cmd.pie, mode))).map(|(c, ..)| c)
         })
         .map_err(output_error)?;
     }
@@ -268,7 +269,7 @@ pub fn validate_client<'a>(
     request: bald_validate_client::Request<'_>,
     stripped: bool,
 ) -> Result<(Coverage, bald_validate_client::Client<'a>), Error> {
-    validate_client_with_layout(inputs, image, request, stripped, false)
+    validate_client_with_layout(inputs, image, request, stripped, false, bald_validate_pie::Mode::Rela)
 }
 
 /// Set reserved for a fixed-slot incremental client. Re-placement and
@@ -279,12 +280,13 @@ pub fn validate_client_with_layout<'a>(
     request: bald_validate_client::Request<'_>,
     stripped: bool,
     reserved: bool,
+    mode: bald_validate_pie::Mode,
 ) -> Result<(Coverage, bald_validate_client::Client<'a>), Error> {
     if inputs.iter().any(|b| b.starts_with(b"!<arch>\n")) {
         return Err(Error::Unsupported("client requires direct objects".into()));
     }
     let opts = Options { stripped, reserved, ..Options::default() };
-    let (coverage, _, client) = check(&opts, inputs, image, None, Some((request, true)))?;
+    let (coverage, _, client) = check(&opts, inputs, image, None, Some((request, true, mode)))?;
     Ok((coverage, client.ok_or_else(|| Error::Contradiction("missing client verdict".into()))?))
 }
 
@@ -295,10 +297,9 @@ fn check<'a>(
     inputs: &[&[u8]],
     image: &'a [u8],
     previous: Option<&Elf<'_>>,
-    request: Option<(bald_validate_client::Request<'_>, bool)>,
+    request: Option<(bald_validate_client::Request<'_>, bool, bald_validate_pie::Mode)>,
 ) -> Result<Verdict<'a>, Error> {
-    let fixed = matches!(request, Some((_, false)));
-    let request = request.map(|(request, _)| request);
+    let fixed = matches!(request, Some((_, false, _)));
     let dynamic = options.pie.is_some() || request.is_some();
     if options.icf.is_none() && !options.keep_unique.is_empty() {
         return Err(Error::Unsupported("--keep-unique requires explicit ICF mode".into()));
@@ -460,7 +461,7 @@ fn check<'a>(
     let lld = options.driver == Some(bald_validate_invocation::Driver::Lld);
     bindings.check_symbols(&objects, &locations, &out, options.stripped, lld, &dead)?;
     let client = request
-        .map(|req| {
+        .map(|(req, _, mode)| {
             bald_validate_client::check(
                 &objects,
                 &out,
@@ -468,6 +469,7 @@ fn check<'a>(
                 req,
                 options.reserved,
                 lld,
+                mode,
             )
         })
         .transpose()
