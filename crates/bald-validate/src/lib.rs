@@ -417,7 +417,9 @@ fn check<'a>(
     }
     let has_frame = out.sections.iter().any(|s| s.name == b".eh_frame" && s.size != 0);
     let clone_table = objects.iter().any(|obj| obj.sections.iter().any(|s| s.name == b".tm_clone_table"));
-    if dynamic && (options.reserved || options.replaced) {
+    if dynamic && options.reserved && options.driver.is_some() && options.eh_frame_hdr {
+        mapping::check_incremental_client(&out, image, clone_table).map_err(output_error)?;
+    } else if dynamic && (options.reserved || options.replaced) {
         mapping::check_reserved_pie(&out, image, options.replaced, previous.map(|p| (&p.elf, p.bytes)))
             .map_err(output_error)?;
     } else if request.is_some() && options.driver.is_some() {
@@ -772,6 +774,18 @@ pub fn validate_library_with_binding<'a>(
     request: bald_validate_dynsym::Request<'_>,
     binding: bald_validate_dynsym::Binding,
 ) -> Result<(Coverage, bald_validate_dynsym::Library<'a>), Error> {
+    validate_library_with_dependencies(options, inputs, image, request, binding, Default::default())
+}
+
+/// Validate a shared library and its direct link-time dependencies.
+pub fn validate_library_with_dependencies<'a>(
+    options: &Options,
+    inputs: &[&[u8]],
+    image: &'a [u8],
+    request: bald_validate_dynsym::Request<'_>,
+    binding: bald_validate_dynsym::Binding,
+    dependencies: bald_validate_dynsym::Dependencies<'_>,
+) -> Result<(Coverage, bald_validate_dynsym::Library<'a>), Error> {
     if options.gc_sections
         || options.icf.is_some()
         || !options.keep_unique.is_empty()
@@ -812,16 +826,17 @@ pub fn validate_library_with_binding<'a>(
     })?;
     bald_validate_tls::locate(&objects, &out, &gc::Discarded::new(), &mut locations).map_err(output_error)?;
     let address = |file, section| locations.get(&(file, section)).map(|l| l.address);
-    let exports = bald_validate_dynsym::check_with_binding(
+    let exports = bald_validate_dynsym::check_with_dependencies(
         &objects,
         &out,
         |file, section| locations.get(&(file, section)).map(|p| (p.output, p.address)),
         request,
         binding,
+        dependencies,
     )
     .map_err(output_error)?;
     bald_validate_input::library::check(&objects, &out, &locations, &exports, coverage.sections, coverage.fields)?;
     coverage.frames = bald_validate_frames::check(&objects, &out, address, false)?;
-    coverage.dynamic_fields = exports.preemptible().len() + exports.tls().writes();
+    coverage.dynamic_fields = exports.preemptible().len() + exports.imports().len() + exports.tls().writes();
     Ok((coverage, exports))
 }

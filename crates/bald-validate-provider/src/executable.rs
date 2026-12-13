@@ -26,6 +26,11 @@ impl<'a> Exports<'a> {
         let explicit: BTreeSet<_> = requested.iter().copied().collect();
         let mut providers = BTreeMap::<_, Vec<_>>::new();
         for (i, library) in libraries.enumerate() {
+            // A retained DSO's import also causes a matching executable
+            // definition to be exported, even for an indirect supplier.
+            for import in library.imports() {
+                providers.entry(import.name).or_default().push(i);
+            }
             for e in library.exports() {
                 if e.default {
                     providers.entry(e.symbol.name).or_default().push(i);

@@ -22284,7 +22284,9 @@ name = "bald-validate-lto"
 version = "0.1.0"
 dependencies = [
  "bald-validate",
+ "bald-validate-capture",
  "bald-validate-elf",
+ "bald-validate-invocation",
  "tempfile",
 ]
 

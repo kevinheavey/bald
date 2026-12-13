@@ -712,3 +712,72 @@ fn shufpd_uses_the_rip_after_its_lane_selector() {
         assert!(matches!(run(&bad, r), Err(Error::Unsupported(_))));
     }
 }
+
+#[test]
+fn malformed_pool_inventory_never_supplies_a_partial_witness() {
+    let objects = || {
+        let mut objects = [input(b"xyz\0"), fixed(b"1234", 4)];
+        objects[1].sections[1].align = 1;
+        objects[1].relas.push(reference(0));
+        objects
+    };
+    let bytes = b"xyz\x001234";
+    let p = mixed(&objects(), bytes).unwrap();
+    assert_eq!((p.sections, p.bytes), (2, 8));
+    for n in 0..bytes.len() {
+        assert!(mixed(&objects(), &bytes[..n]).is_err());
+    }
+    for file in 0..2 {
+        for idx in 0..7 {
+            let mut input = objects();
+            let s = &mut input[file].sections[1];
+            match idx {
+                0 => s.size = u64::MAX,
+                1 => s.entsize = u64::MAX,
+                2 => s.entsize = 0,
+                3 => s.link = usize::MAX,
+                4 => s.info = usize::MAX,
+                5 => s.align = 1 << 63,
+                _ => s.align = u64::MAX,
+            }
+            assert!(mixed(&input, bytes).is_err(), "{file}:{idx}");
+        }
+    }
+    for idx in 0..3 {
+        let mut input = objects();
+        match idx {
+            0 => input[1].relas[0].section = usize::MAX,
+            1 => input[1].relas[0].symbol = usize::MAX,
+            _ => input[1].relas.push(reference(0)),
+        }
+        assert!(matches!(mixed(&input, bytes), Err(Error::Unsupported(_))));
+    }
+    for i in 0..bytes.len() {
+        for bit in 0..8 {
+            let mut bad = *bytes;
+            bad[i] ^= 1 << bit;
+            assert!(mixed(&objects(), &bad).is_err(), "{i}:{bit}");
+        }
+    }
+}
+
+#[test]
+fn an_ordered_interior_zero_can_coexist_with_a_forced_lower_copy() {
+    let [a, b, c] = variants(&[0; 4]);
+    let mut objects = [a, b, c, input(b"ab\0"), fixed(&[0; 8], 8), input(b"x\0y\0z\0"), input(b"end\0")];
+    objects[4].relas.push(reference(0));
+    objects[6].sections[1].align = 16;
+    let mut bytes = [0; 36];
+    bytes[..2].copy_from_slice(b"ab");
+    bytes[16..30].copy_from_slice(b"x\0\0\0\0\0y\0\0\0\0\0z\0");
+    bytes[32..35].copy_from_slice(b"end");
+    let p = mixed(&objects, &bytes).unwrap();
+    for (i, offset) in [(0, 18), (1, 18), (2, 24), (4, 8)] {
+        assert_eq!(p.resolve(i, &reference(0)), Some(BASE + offset));
+    }
+    // Move the 8-byte zero outside the input order of its neighbors.
+    objects.swap(3, 4);
+    assert!(mixed(&objects, &bytes).is_err());
+    objects.swap(3, 4);
+    assert!(mixed(&objects[2..], &bytes).is_err());
+}

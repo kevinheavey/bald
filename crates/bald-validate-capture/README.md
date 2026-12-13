@@ -29,6 +29,13 @@ compiler protocol allowlist in [lib.rs](src/lib.rs). Use a new destination
 and keep the link inputs unchanged through publication. It rechecks even
 unsuccessful path lookups before writing the manifest.
 
+For long histories on one filesystem, use
+`"$snapshot" run-shared next moved "$ld" ...` with a trusted immutable
+predecessor. Equal blobs share storage by hard link after a byte and digest
+check. A changed input or output gets a separate file. Never modify a shared
+blob in place, even for a negative control. Delete or move entire snapshot
+directories independently and keep each manifest digest outside them.
+
 ## Compiler-driven links
 
 For transient objects, use a small wrapper at the point where the compiler

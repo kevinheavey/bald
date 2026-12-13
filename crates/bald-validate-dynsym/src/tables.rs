@@ -8,6 +8,8 @@ use bald_validate_elf::{Elf, ReadError, Section, dynamic};
 use object::elf;
 
 pub(super) struct Tables<'a> {
+    pub needed: Vec<&'a [u8]>,
+    pub runpath: Option<&'a [u8]>,
     pub symbols: &'a [u8],
     pub strings: &'a [u8],
     pub sysv: Option<&'a [u8]>,
@@ -60,6 +62,7 @@ pub(super) fn read<'a>(
     script: &Script<'_>,
     binding: Binding,
     got_input: bool,
+    imports: &crate::dependencies::Expected<'_>,
 ) -> Result<Tables<'a>, ReadError> {
     if image.entry != 0 {
         return Err(Unsupported("shared library with entry point".into()));
@@ -71,6 +74,8 @@ pub(super) fn read<'a>(
         return Err("wrong shared library SONAME".into());
     }
     let mut tables = Tables {
+        needed: Vec::new(),
+        runpath: None,
         symbols: view.symbols.data,
         strings: view.strings.data,
         soname,
@@ -81,6 +86,7 @@ pub(super) fn read<'a>(
         sysv: view.sysv.map(|s| s.data),
         gnu: view.gnu.map(|s| s.data),
     };
+    imports.check(&mut view, &mut tables)?;
     if tables.sysv.is_some() != (request.hashes != HashStyle::Gnu)
         || tables.gnu.is_some() != (request.hashes != HashStyle::Sysv)
     {
@@ -108,6 +114,9 @@ pub(super) fn read<'a>(
         !s.data.is_empty() && s.data.as_chunks::<24>().0.iter().all(|r| word(&r[8..]) == elf::R_X86_64_GLOB_DAT)
     });
     if !globals && (view.section(b".got").is_some() || view.section(b".rela.dyn").is_some()) {
+        if !imports.symbols.is_empty() {
+            return Err(Unsupported("mixed dynamic TLS and shared imports".into()));
+        }
         if binding != Binding::Preemptible {
             return Err(Unsupported("symbolic dynamic TLS".into()));
         }

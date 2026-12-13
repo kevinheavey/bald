@@ -40,19 +40,45 @@ fn prefix_size(jumps: Option<Section<'_>>) -> u64 {
     24 + jumps.map_or(0, |s| s.size / 24 * 8)
 }
 
+// The protected data contribution has a separate quarter-sized spare.
+// Both it and the GOT prefix round to pairs of words independently.
+fn spare(image: &Elf<'_>) -> u64 {
+    // After an otherwise empty reserve gives its tail to .tdata, every
+    // remaining word must still be spare. The mapping pass requires a
+    // verified prior image and accounts for all retired bytes.
+    if image.entry != 0
+        && image.sections.iter().any(|b| b.name == b".bald.data")
+        && let Some(s) = image.sections.iter().find(|s| s.name == b".got" && s.size < 16384)
+        && image.sections.iter().any(|t| {
+            t.name == b".tdata" && t.size != 0 && t.size <= 16384 - s.size && s.addr.checked_add(s.size) == Some(t.addr)
+        })
+    {
+        return s.size;
+    }
+    16384
+        + image
+            .sections
+            .iter()
+            .find(|s| s.name == b".data.rel.ro" && s.flags & 2 != 0)
+            .map_or(0, |s| (s.size / 4).next_multiple_of(16))
+}
+
 /// A full client may keep slots for non-preemptible definitions. Propose
 /// the words left after removing PLT and imported slots. The caller must
 /// explain every word by an actual use and check its loader adjustment.
-pub fn local_slots(view: &dynamic::Tables<'_>, reserved: bool) -> Result<BTreeMap<u64, u64>, ReadError> {
+pub fn local_slots(
+    image: &Elf<'_>,
+    view: &dynamic::Tables<'_>,
+    reserved: bool,
+) -> Result<BTreeMap<u64, u64>, ReadError> {
     let mut local = BTreeMap::new();
     let Some(got) = view.section(b".got") else { return Ok(local) };
-    if reserved {
-        return Ok(local);
-    }
-    let skip = if view.section(b".got.plt").is_none() { prefix_size(view.section(b".rela.plt")) } else { 0 };
+    let max = if reserved { got.size.checked_sub(spare(image)).ok_or("short GOT reserve")? } else { got.size };
+    let skip =
+        if !reserved && view.section(b".got.plt").is_none() { prefix_size(view.section(b".rela.plt")) } else { 0 };
     for (i, bytes) in got.data.as_chunks::<8>().0.iter().enumerate() {
         let offset = i as u64 * 8;
-        if offset >= skip {
+        if (skip..max).contains(&offset) {
             local.insert(got.addr.checked_add(offset).ok_or("GOT address overflow")?, long(bytes));
         }
     }
@@ -69,6 +95,12 @@ pub fn local_slots(view: &dynamic::Tables<'_>, reserved: bool) -> Result<BTreeMa
                 return Err("invalid or duplicate GLOB_DAT or TPOFF64 site".into());
             }
         }
+    }
+    // An odd number of active words leaves one zero alignment word.
+    // These local pointers require in-image targets and loader writes.
+    // The full check below verifies the exact capacity and every spare byte.
+    if reserved && max >= 8 && local.get(&(got.addr + (max - 8))) == Some(&0) {
+        local.remove(&(got.addr + (max - 8)));
     }
     Ok(local)
 }
@@ -123,7 +155,8 @@ pub fn check(
         return Err("excess local GOT slots".into());
     }
     let global_bytes = (global_rows.len() as u64 + local_count as u64) * 8;
-    let capacity = if reserved && got.is_some() { global_bytes.next_multiple_of(16) + 16384 } else { global_bytes };
+    let capacity =
+        if reserved && got.is_some() { global_bytes.next_multiple_of(16) + spare(image) } else { global_bytes };
     // A data-only client can have just GLOB_DAT words, without a PLT
     // or a resolver prefix. Require the exact extent, sites and spare.
     let bare = reserved && split.is_none() && !global_rows.is_empty() && plt.is_none() && jumps.is_none();

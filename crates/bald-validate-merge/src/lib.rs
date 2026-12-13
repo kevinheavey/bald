@@ -81,6 +81,7 @@ impl<'a> Strings<'a> {
         let width = s.entsize;
         if !(s.name == b".rodata" || s.name.starts_with(b".rodata."))
             || s.kind != 1
+            || (s.link, s.info) != (0, 0)
             || flags(s, gc) != 0x32
             || !align.is_power_of_two()
             || !matches!(width, 1 | 4)
@@ -138,6 +139,7 @@ impl<'a> Strings<'a> {
             _ => false,
         };
         if out.kind != 1
+            || (out.link, out.info) != (0, 0)
             || !format
             || out.align.max(1) < align
             || !out.align.max(1).is_power_of_two()
@@ -345,6 +347,9 @@ pub fn check(
             }
         }
         for r in &obj.relas {
+            if r.section >= obj.sections.len() || r.symbol >= obj.symbols.len() {
+                return Err(Error::Unsupported(format!("input {file}: relocation index outside table")));
+            }
             if is_merge(&obj.sections[r.section]) {
                 return Err(Error::Unsupported(format!("input {file}: relocated string contents")));
             }

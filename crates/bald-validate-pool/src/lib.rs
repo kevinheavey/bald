@@ -75,14 +75,10 @@ impl<'a> Copies<'a> {
     pub fn address(&self, data: &[u8], s: &Section<'_>) -> Option<u64> {
         let atom = if s.flags & 32 == 0 { Atom::constant(data) } else { Atom { data, constant: false } };
         let align = s.align.max(1);
+        let primary = self.locations.get(&atom)?;
         self.origins.get(&atom)?.get(&align)?;
         // The weakest compatible copy accounts for this alignment.
-        self.lower
-            .range((atom, align)..=(atom, u64::MAX))
-            .next()
-            .map(|(_, va)| va)
-            .or_else(|| self.locations.get(&atom))
-            .copied()
+        self.lower.range((atom, align)..=(atom, u64::MAX)).next().map(|(_, va)| va).or(Some(primary)).copied()
     }
 
     pub fn record_constant(&mut self, data: &'a [u8], align: u64, id: SectionId, start: u64) {
@@ -188,7 +184,7 @@ impl<'a> Copies<'a> {
 
         loop {
             let mut forced = BTreeSet::new();
-            let mut owners = BTreeMap::new();
+            let mut ranges = Vec::new();
             for (&slot, positions) in &mut sites {
                 let (atom, _) = slot;
                 positions.retain(|&at| free(occupied, at, atom.data));
@@ -197,15 +193,19 @@ impl<'a> Copies<'a> {
                 {
                     forced.insert((*at, slot));
                 }
-                for &at in positions.iter() {
-                    for (i, &byte) in atom.data.iter().enumerate() {
-                        if byte != 0 {
-                            owners.entry(at + i as u64).and_modify(|owner| *owner = None).or_insert(Some((at, slot)));
-                        }
-                    }
+                ranges.extend(positions.iter().map(|&at| (at, slot)));
+            }
+            // Visit every exclusive byte, even the tail of a long
+            // candidate after the end of one nested inside it.
+            ranges.sort_unstable_by_key(|&(at, _)| at);
+            let mut sweep = Sweep::default();
+            for (i, &(at, slot)) in ranges.iter().enumerate() {
+                let next = ranges.get(i + 1).map_or(u64::MAX, |&(n, _)| n);
+                let span = sweep.advance(i, at, at + slot.0.data.len() as u64, next);
+                if !span.is_empty() && index.bytes[span.start as usize..span.end as usize].iter().any(|&b| b != 0) {
+                    forced.insert(ranges[sweep.owner]);
                 }
             }
-            forced.extend(owners.into_values().flatten());
             if forced.is_empty() {
                 // Within an ordered run the nearest two independent
                 // neighbours can uniquely bracket a whole spelling.
@@ -236,6 +236,29 @@ impl<'a> Copies<'a> {
                 }
             }
         }
+    }
+}
+
+// Candidates arrive by start position. Until the next start, one
+// candidate alone covers exactly the bytes from the second-furthest
+// end to the furthest end. Equal ends give an empty exclusive span.
+#[derive(Default)]
+struct Sweep {
+    owner: usize,
+    furthest: u64,
+    second: u64,
+}
+
+impl Sweep {
+    fn advance(&mut self, site: usize, start: u64, end: u64, next: u64) -> std::ops::Range<u64> {
+        if end > self.furthest {
+            self.second = self.furthest;
+            self.furthest = end;
+            self.owner = site;
+        } else {
+            self.second = self.second.max(end);
+        }
+        start.max(self.second)..next.min(self.furthest)
     }
 }
 
@@ -307,20 +330,31 @@ fn pair(data: &[u8]) -> usize {
 
 impl<'a> Index<'a> {
     fn new(out: &Section<'a>, plain: u64) -> Self {
-        let mut pairs = vec![Vec::new(); 1 << 16];
+        // Small pools do not need a full 65,536-entry table.
+        let count = (out.size - plain).min(1 << 16).next_power_of_two() as usize;
+        let mut pairs = vec![Vec::new(); count];
         for (offset, bytes) in out.data.windows(2).enumerate().skip(plain as usize) {
-            pairs[pair(bytes)].push(offset as u64);
+            pairs[pair(bytes) & (count - 1)].push(offset as u64);
         }
         Self { addr: out.addr, bytes: out.data, plain, pairs }
     }
 
     fn find<'b>(&'b self, data: &'b [u8], align: u64) -> impl Iterator<Item = u64> + 'b {
-        let (prefix, sites) =
-            data.windows(2).map(|p| &self.pairs[pair(p)]).enumerate().min_by_key(|(_, s)| s.len()).unwrap();
-        sites.iter().filter_map(move |pos| pos.checked_sub(prefix as u64)).filter(move |&at| {
-            at >= self.plain && at.is_multiple_of(align) && self.bytes[at as usize..].starts_with(data)
-        })
+        let (prefix, sites) = data
+            .windows(2)
+            .map(|p| &self.pairs[pair(p) & (self.pairs.len() - 1)])
+            .enumerate()
+            .min_by_key(|(_, s)| s.len())
+            .unwrap();
+        sites
+            .iter()
+            .filter_map(move |&pos| candidate(pos, prefix as u64, self.plain, align))
+            .filter(move |&at| self.bytes[at as usize..].starts_with(data))
     }
+}
+
+fn candidate(position: u64, prefix: u64, plain: u64, alignment: u64) -> Option<u64> {
+    position.checked_sub(prefix).filter(|&at| at >= plain && at.is_multiple_of(alignment))
 }
 
 fn locate_nonzero<'a>(
@@ -483,7 +517,9 @@ fn locate<'a>(
 
     // A lower-alignment copy can be forced by an extra gap. Admit
     // only a unique exact fill where no primary slot could fit.
-    if gaps.len() > zeroes.len() {
+    // Include pending interior witnesses in this count. Otherwise a
+    // primary inside run padding can hide an obligatory extra copy.
+    if gaps.len() + interior.len() > zeroes.len() {
         let minima = zeroes.keys().map(|&z| (z, *copies.origins[&z].keys().next().unwrap())).collect();
         for gap in std::mem::take(&mut gaps) {
             let options = zero_options(gap, &minima, &alignments, out.size);
@@ -544,11 +580,11 @@ fn locate<'a>(
 impl Copies<'_> {
     /// Prove disjoint aligned witnesses for the tail after ordinary bytes.
     pub fn check(&mut self, out: &Section<'_>, plain: u64) -> Result<(), Error> {
+        self.lower.clear();
+        self.locations.clear();
         if out.size != out.data.len() as u64 || out.addr.checked_add(out.size).is_none() || plain >= out.size {
             return Err(Error::Contradiction("mixed pool extent".into()));
         }
-        self.lower.clear();
-        self.locations.clear();
         let mut required = Locations::new();
         for (&atom, align) in &self.origins {
             if atom.data.is_empty()
@@ -565,5 +601,80 @@ impl Copies<'_> {
         }
         self.locations = locate(&required, self, out, plain)?;
         Ok(())
+    }
+}
+
+#[test]
+fn indexed_sites_match_a_complete_search_even_when_pair_buckets_collide() {
+    fn binary(row: usize, n: usize) -> Vec<u8> {
+        (0..n).map(|i| if row & (1 << i) == 0 { 0 } else { 255 }).collect()
+    }
+    for row in 0..128 {
+        let data = binary(row, 7);
+        let out = Section {
+            name: b".rodata",
+            kind: 1,
+            flags: 2,
+            addr: 0,
+            offset: 0,
+            size: data.len() as u64,
+            align: 8,
+            entsize: 0,
+            link: 0,
+            info: 0,
+            data: &data,
+        };
+        for plain in 0..7 {
+            let index = Index::new(&out, plain);
+            for len in 2..=4 {
+                for n in 0..(1 << len) {
+                    let needle = binary(n, len);
+                    for align in [1, 2, 4, 8] {
+                        let scan =
+                            (plain..out.size).filter(|&p| p % align == 0 && data[p as usize..].starts_with(&needle));
+                        assert!(index.find(&needle, align).eq(scan));
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(kani)]
+mod proofs {
+    use super::{Sweep, candidate};
+
+    // Induction step over any start-sorted prefix. Only the two
+    // greatest ends are needed to distinguish zero, one and many.
+    #[kani::proof]
+    fn exclusive_byte_survives_nested_candidates() {
+        let (first, second, start, end, next, x): (u64, u64, u64, u64, u64, u64) = kani::any();
+        kani::assume(second <= first && start < end && start <= next);
+        let mut sweep = Sweep { owner: 0, furthest: first, second };
+        let span = sweep.advance(1, start, end, next);
+        let prior = u8::from(x < first) + u8::from(x < second);
+        let incoming = u8::from(x < end);
+        let unique = x >= start && x < next && prior + incoming == 1;
+        assert_eq!(span.contains(&x), unique);
+        if unique {
+            assert_eq!(sweep.owner, usize::from(x < end));
+        }
+        assert_eq!(sweep.furthest, first.max(end));
+        assert_eq!(sweep.second, first.min(end.max(second)));
+        kani::cover!(unique && second < start && end <= x && x < first, "outer tail after an inner interval");
+        kani::cover!(start == next && first == end, "tied starts and ends");
+    }
+
+    #[kani::proof]
+    fn candidate_excludes_prefix_and_wraparound() {
+        let (position, prefix, plain, shift): (u64, u64, u64, u8) = kani::any();
+        kani::assume(shift < 64);
+        let align = 1u64 << shift;
+        let result = candidate(position, prefix, plain, align);
+        let exact = i128::from(position) - i128::from(prefix);
+        let valid = exact >= i128::from(plain) && exact & i128::from(align - 1) == 0;
+        assert_eq!(result.map(i128::from), valid.then_some(exact));
+        kani::cover!(position < prefix && shift == 0, "pair before implied atom start");
+        kani::cover!(result == Some(1 << 63) && shift == 63, "highest power-of-two alignment");
     }
 }

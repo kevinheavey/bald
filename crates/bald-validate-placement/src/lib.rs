@@ -96,6 +96,7 @@ fn code_padding(address: u64, gap: &[u8], next_align: u64) -> bool {
 }
 
 struct Output {
+    retained: bool,
     family: &'static [u8],
     // (section-relative start, exclusive end, required alignment)
     ranges: Vec<(u64, u64, u64)>,
@@ -109,6 +110,7 @@ impl Output {
             (b".bss", 8, 3) => b".bss",
             (b".data.rel.ro", 1, 3) => b".data.rel.ro",
             (b".rodata" | b".bald.rodata", 1, 2) => b".rodata",
+            (b".rodata", 1, 0x20_0002) if s.entsize == 0 => b".rodata",
             (b".rodata", 1, 50) if merged_only && s.entsize == 1 => b".rodata",
             _ => {
                 return Err(Error::Contradiction(format!(
@@ -120,7 +122,7 @@ impl Output {
         if s.addr.checked_add(s.size).is_none() || (s.kind != 8 && s.data.len() as u64 != s.size) {
             return Err(Error::Contradiction("invalid output extent".into()));
         }
-        Ok(Self { family, ranges: Vec::new() })
+        Ok(Self { family, retained: false, ranges: Vec::new() })
     }
 
     fn check(
@@ -130,6 +132,11 @@ impl Output {
         forwarding: &mut Forwarders,
         allow_jumps: bool,
     ) -> Result<(), Error> {
+        // The LLD driver can propagate SHF_GNU_RETAIN. Only a live
+        // nonempty input placed in this same output can justify the bit.
+        if s.flags & 0x20_0000 != 0 && !self.retained {
+            return Err(Error::Contradiction("retained output without retained input".into()));
+        }
         self.ranges.sort_unstable();
         self.ranges.push((s.size, s.size, 1));
         let code = self.family == b".text";
@@ -282,6 +289,7 @@ pub fn locate_accounted(
             return Err(Error::Contradiction(format!("input {file}, section {idx}: nonzero materialized BSS")));
         }
         if s.size != 0 {
+            out.retained |= s.flags & 0x20_0000 != 0;
             out.ranges.push((offset, offset + s.size, align));
         }
     }

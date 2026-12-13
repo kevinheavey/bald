@@ -259,3 +259,60 @@ fn library_histories_match_llvm() {
         }
     }
 }
+
+#[test]
+#[ignore = "requires llvm-readobj and GNU binutils"]
+fn mixed_pool_inventory_counts_every_original_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = assemble(
+        dir.path(),
+        "mix.o",
+        r#"
+.globl _start
+_start: ret
+.section .rodata.str1.1,"aMS",@progbits,1
+.Lfirst: .asciz "first"
+.Lsecond: .asciz "second"
+.Lagain: .asciz "first"
+.section .rodata.str4.4,"aMS",@progbits,4
+.balign 4
+.Lwide: .long 0x41,0
+.section .rodata.cst4,"aM",@progbits,4
+.balign 4
+.Lnumber: .long 0x12345678
+.Lcopy: .long 0x12345678
+.data
+.quad .Lfirst, .Lsecond+2, .Lagain, .Lwide, .Lnumber, .Lcopy
+"#,
+    );
+    let bytes = link(dir.path(), &["mix.o"], false, false);
+    for path in ["mix.o", "out"] {
+        compare(dir.path(), path);
+    }
+    let obj = parse(&input).unwrap();
+    let out = parse(&bytes).unwrap();
+    let sections: Vec<_> = obj
+        .sections
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| bald_validate_merge::is_merge(s))
+        .map(|(i, s)| (i, s.name, s.entsize, s.size))
+        .collect();
+    assert_eq!(
+        sections.iter().map(|&(_, name, w, n)| (name, w, n)).collect::<Vec<_>>(),
+        [(b".rodata.str1.1".as_slice(), 1, 19), (b".rodata.str4.4", 4, 8), (b".rodata.cst4", 4, 8)]
+    );
+    let pool = bald_validate_merge::check(std::slice::from_ref(&obj), &out, &Default::default(), 0, false).unwrap();
+    assert_eq!((pool.sections, pool.bytes), (3, 35));
+    let data = out.sections.iter().find(|s| s.name == b".data").unwrap();
+    assert_eq!(obj.relas.len(), 6);
+    for r in &obj.relas {
+        let s = obj.symbols[r.symbol];
+        assert!(sections.iter().any(|&(i, _, _, _)| i == s.section));
+        let at = r.offset as usize;
+        let value = u64::from_le_bytes(data.data[at..at + 8].try_into().unwrap());
+        assert_eq!(pool.resolve(0, r).unwrap().wrapping_add_signed(r.addend), value);
+    }
+    assert_eq!(&data.data[..8], &data.data[16..24]);
+    assert_eq!(&data.data[32..40], &data.data[40..48]);
+}

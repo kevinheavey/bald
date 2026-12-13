@@ -1491,3 +1491,170 @@ _start:
         matches!(validate_client(&[&strings, &caller], &bad, req, false), Err(Error::Contradiction(s)) if s.contains("expected target"))
     );
 }
+
+fn leaf(dir: &Path, name: &str, function: u8, data: u8) -> (Vec<u8>, Vec<u8>) {
+    let source = format!(
+        r#"
+        .globl target
+        .type target,@function
+        target: mov ${function},%eax
+        ret
+        .size target,.-target
+        .data
+        .p2align 2
+        .globl data
+        .type data,@object
+        data: .long {data}
+        .size data,.-data
+    "#
+    );
+    let obj = assemble(dir, &source);
+    run(dir, linker().args(["-shared", "-soname", name, "-o", name, "input.o"]));
+    (obj, fs::read(dir.join(name)).unwrap())
+}
+
+fn intermediate<'a>(object: &[u8], image: &'a [u8], providers: &[&Library<'_>]) -> Result<Library<'a>, Error> {
+    let request = bald_validate_dynsym::Request {
+        soname: b"libq.so",
+        hashes: HashStyle::Both,
+        version_script: None,
+        version_symbols: true,
+    };
+    let deps = bald_validate_dynsym::Dependencies { libraries: providers, as_needed: true, runpath: Some(b"$ORIGIN") };
+    let (report, library) = bald_validate::validate_library_with_dependencies(
+        &Options::default(),
+        &[object],
+        image,
+        request,
+        Binding::Preemptible,
+        deps,
+    )?;
+    assert_eq!(report.dynamic_fields, 2);
+    Ok(library)
+}
+
+#[test]
+fn transitive_plt_and_got_bind_in_breadth_first_order() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let (p_obj, p_image) = leaf(dir, "libp.so", 11, 7);
+    let p = provider_call(&p_obj, &p_image, "libp.so", Binding::Preemptible).unwrap();
+    let (o_obj, o_image) = leaf(dir, "libo.so", 23, 19);
+    let o = provider_call(&o_obj, &o_image, "libo.so", Binding::Preemptible).unwrap();
+    let object = assemble(
+        dir,
+        r#"
+        .globl caller
+        .type caller,@function
+        caller:
+        push %rcx
+        call target@PLT
+        mov data@GOTPCREL(%rip),%rcx
+        add (%rcx),%eax
+        pop %rcx
+        ret
+        .size caller,.-caller
+    "#,
+    );
+    run(
+        dir,
+        linker().args([
+            "-shared",
+            "-soname",
+            "libq.so",
+            "-o",
+            "libq.so",
+            "input.o",
+            "--enable-new-dtags",
+            "-rpath",
+            "$ORIGIN",
+            "--as-needed",
+            "libp.so",
+            "libo.so",
+        ]),
+    );
+    let image = fs::read(dir.join("libq.so")).unwrap();
+    let q = intermediate(&object, &image, &[&p, &o]).unwrap();
+    assert_eq!(q.needed(), &[b"libp.so".as_slice()]);
+    assert_eq!(q.imports().len(), 2);
+    assert!(matches!(intermediate(&object, &image, &[&o, &p]), Err(Error::Contradiction(_))));
+    assert!(intermediate(&object, &image, &[]).is_err());
+    let reference = |name: &[u8]| q.imports().iter().find(|i| i.name == name).unwrap().row;
+    let input = assemble(dir, ".globl _start\n_start: call caller@PLT; mov %eax,%edi; mov $60,%eax; syscall");
+    let direct = Dependency { library: &q, as_needed: true };
+    let indirect = Dependency { library: &p, as_needed: true };
+    let other = Dependency { library: &o, as_needed: false };
+    for (libraries, needed, loaded, winner, status) in [
+        (vec![direct, indirect], vec![0], vec![0, 1], 1, 18),
+        (vec![indirect, direct], vec![1], vec![1, 0], 0, 18),
+        // libp is needed by libq and appears before libo at link time.
+        // libo still wins since all direct dependencies load first.
+        (vec![direct, indirect, other], vec![0, 2], vec![0, 2, 1], 2, 42),
+        (vec![direct, Dependency { as_needed: false, ..indirect }, other], vec![0, 1, 2], vec![0, 1, 2], 1, 18),
+    ] {
+        let req = Request { search: Some(Search::Runpath(b"$ORIGIN")), ..request(&libraries) };
+        let output = link_input(dir, req);
+        let client = validate(&input, &output, req).unwrap();
+        assert_eq!(client.needed(), needed);
+        assert_eq!(client.loaded(), loaded);
+        let caller = client.imports()[0].definition.unwrap().0;
+        assert_eq!(caller, needed[0]);
+        for (rows, name) in
+            [(client.provider_calls(), b"target".as_slice()), (client.provider_data(), b"data".as_slice())]
+        {
+            let [binding] = rows else { panic!("expected a single provider binding") };
+            assert_eq!(binding.reference, (caller, reference(name)));
+            assert_eq!(binding.definition, (winner, libraries[winner].library.lookup(name, None).unwrap().row));
+        }
+        if status == 42 {
+            // Even though libo supplies both definitions, the loader
+            // still has to open libp to honor libq's DT_NEEDED edge.
+            let incomplete = [direct, other];
+            let err = validate(&input, &output, Request { libraries: &incomplete, ..req }).unwrap_err();
+            assert!(err.to_string().contains("missing transitive provider"), "{err}");
+        }
+        if cfg!(target_env = "gnu") && Path::new(INTERP).exists() {
+            let result = Command::new(INTERP).arg(dir.join("app")).env_clear().status().unwrap();
+            assert_eq!(result.code(), Some(status));
+        }
+    }
+    let deps = [direct, indirect];
+    let req = Request { search: Some(Search::Runpath(b"$ORIGIN")), ..request(&deps) };
+    let (main, app) = build(
+        dir,
+        "call caller@PLT; mov %eax,%edi; mov $60,%eax; syscall\n.globl target\n.type target,@function\ntarget: mov $60,%eax; ret\n.size target,.-target",
+        req,
+    );
+    let options = Options { driver: Some(bald_validate_invocation::Driver::Gnu), ..Options::default() };
+    let (_, client) = bald_validate::validate_client_with_layout(&[&main], &app, req, &options).unwrap();
+    assert_eq!(client.loaded(), [0, 1]);
+    assert!(client.provider_calls().is_empty());
+    assert_eq!(client.provider_data()[0].definition.0, 1);
+    assert_eq!(client.provider_overrides()[0].reference, (0, reference(b"target")));
+    if cfg!(target_env = "gnu") && Path::new(INTERP).exists() {
+        let result = Command::new(INTERP).arg(dir.join("app")).env_clear().status().unwrap();
+        assert_eq!(result.code(), Some(67));
+    }
+    let elf = parse_pie(&image).unwrap();
+    let dynsym = section(&elf, b".dynsym");
+    let dynamic = section(&elf, b".dynamic");
+    let tag = |kind: u8| {
+        dynamic.offset as usize + 16 * dynamic.data.as_chunks::<16>().0.iter().position(|r| r[0] == kind).unwrap() + 8
+    };
+    for offset in [
+        tag(1),
+        tag(29),
+        dynsym.offset as usize + 24 * reference(b"data") + 4,
+        section(&elf, b".text").offset as usize + 2,
+    ] {
+        let mut bad = image.clone();
+        bad[offset] ^= 1;
+        assert!(matches!(intermediate(&object, &bad, &[&p, &o]), Err(Error::Contradiction(_))), "{offset:#x}");
+    }
+    for (table, name) in [(b".rela.dyn".as_slice(), b"target".as_slice()), (b".rela.plt", b"data")] {
+        let mut bad = image.clone();
+        let symbol = section(&elf, table).offset as usize + 12;
+        bad[symbol..symbol + 4].copy_from_slice(&(reference(name) as u32).to_le_bytes());
+        assert!(intermediate(&object, &bad, &[&p, &o]).is_err());
+    }
+}

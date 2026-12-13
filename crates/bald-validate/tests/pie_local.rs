@@ -96,3 +96,44 @@ int main(void) {
         assert!(matches!(validate_invocation(&saved.invocation, &bad), Err(Error::Contradiction(_))));
     }
 }
+
+#[test]
+#[ignore = "requires GCC, glibc, Bald and the link_snapshot example"]
+fn incremental_client_accounts_for_local_got_and_unwind_reserves() {
+    let source = r#"
+#include <stdio.h>
+#include <stdint.h>
+__attribute__((visibility("hidden"))) int local_data = 7;
+int *const saved[] = {&local_data, &local_data, &local_data};
+int main(int argc, char **argv) {
+    uintptr_t n = (uintptr_t)saved[argc % 3];
+    __asm__ volatile ("subq local_data@GOTPCREL(%%rip), %0": "+r"(n)::"cc");
+    puts("Here");
+    return n != 0;
+}
+"#;
+    let flags =
+        ["-fPIE", "-pie", "-Wl,--incremental", "-Wl,--gc-sections,-z,now,-z,relro,--strip-debug,--build-id=0x1234abcd"];
+    let saved = hosted::link("gcc", "bfd", source, &flags, b"Here\n");
+    let cmd = &saved.invocation;
+    assert!(cmd.incremental_client());
+    validate_invocation(cmd, &saved.image).unwrap();
+    let out = bald_validate_elf::parse_pie(&saved.image).unwrap();
+    let section = |name: &[u8]| out.sections.iter().find(|s| s.name == name).unwrap();
+    let got = section(b".got");
+    let local = out.symbols.iter().find(|s| s.name == b"local_data").unwrap();
+    let slot = got.data.as_chunks::<8>().0.iter().position(|v| *v == local.value.to_le_bytes()).unwrap();
+    assert!(got.size > 16384 && section(b".data.rel.ro").size >= 24);
+    let reject = |offset: u64, reason: &str| {
+        let mut bad = saved.image.clone();
+        bad[offset as usize] ^= 1;
+        let err = validate_invocation(cmd, &bad).unwrap_err();
+        assert!(matches!(&err,Error::Contradiction(s) if s.contains(reason)), "{err}");
+    };
+    for name in [b".eh_frame".as_slice(), b".eh_frame_hdr", b".rela.dyn"] {
+        let table = section(name);
+        reject(table.offset + table.size, "invalid incremental spare");
+    }
+    reject(got.offset + got.size - 1, "incremental GOT spare");
+    reject(got.offset + (slot * 8) as u64, "");
+}

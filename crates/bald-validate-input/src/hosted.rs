@@ -13,7 +13,7 @@ pub fn with_client<R>(
 ) -> Result<R, ReadError> {
     if cmd.soname.is_some()
         || cmd.version_script.is_some()
-        || !cmd.no_incremental
+        || !(cmd.no_incremental || cmd.incremental_client())
         || cmd.entry.as_deref().is_some_and(|s| s != "_start")
     {
         return Err(Unsupported("dynamic executable profile".into()));

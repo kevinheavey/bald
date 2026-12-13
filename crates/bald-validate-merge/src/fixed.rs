@@ -28,23 +28,31 @@ impl<'a> Fixed<'a> {
             for (&offset, &data) in atoms {
                 copies.record_constant(data, align, (file, section), offset);
             }
-            for s in &objects[file].symbols {
-                if s.section != section || s.kind != 1 {
+        }
+        // Looking up every anonymous zero separately in a large final
+        // symbol table would rescan the whole table for each occurrence.
+        let mut wanted = BTreeMap::new();
+        for (file, obj) in objects.iter().enumerate() {
+            for s in obj.symbols.iter().filter(|s| s.kind == 1) {
+                let Some(&data) = self.atoms.get(&(file, s.section)).and_then(|atoms| atoms.get(&s.value)) else {
                     continue;
+                };
+                if data.len() as u64 == s.size && data.iter().all(|&b| b == 0) {
+                    wanted.insert((s.name, s.size), (data, None, false));
                 }
-                let Some(&data) = atoms.get(&s.value) else { continue };
-                if data.len() as u64 != s.size || data.iter().any(|&b| b != 0) {
-                    continue;
-                }
-                let mut candidates = image
-                    .symbols
-                    .iter()
-                    .filter(|o| o.section == output && o.kind == 1 && o.size == s.size && o.name == s.name);
-                let Some(found) = candidates.next() else { continue };
-                if candidates.next().is_some() {
-                    continue;
-                }
-                copies.propose_zero(data, found.value)?;
+            }
+        }
+        if wanted.is_empty() {
+            return Ok(());
+        }
+        for s in image.symbols.iter().filter(|s| s.section == output && s.kind == 1) {
+            if let Some((_, address, duplicate)) = wanted.get_mut(&(s.name, s.size)) {
+                *duplicate |= address.replace(s.value).is_some();
+            }
+        }
+        for (data, address, duplicate) in wanted.into_values() {
+            if let (Some(va), false) = (address, duplicate) {
+                copies.propose_zero(data, va)?;
             }
         }
         Ok(())
@@ -59,6 +67,7 @@ impl<'a> Fixed<'a> {
         if !(s.name == b".rodata" || s.name.starts_with(b".rodata.") || (s.name == crate::SEPARATE && width == 32))
             || flags(s, gc) != 0x12
             || s.kind != 1
+            || (s.link, s.info) != (0, 0)
             || !matches!(width, 2 | 4 | 8 | 16 | 32)
             || !s.align.is_power_of_two()
             || (live && s.align != width && (s.align > width || s.name == crate::SEPARATE))
@@ -122,6 +131,7 @@ impl<'a> Fixed<'a> {
             (false, Some((i, out)))
                 if matches.next().is_none()
                     && out.kind == 1
+                    && (out.link, out.info) == (0, 0)
                     && flags(out, gc) == 0x12
                     && out.entsize == 32
                     && out.align == 32

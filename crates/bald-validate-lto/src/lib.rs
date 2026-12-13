@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 mod bitcode;
+pub mod driver;
 mod resolution;
 
 use bald_validate::{Coverage as Native, Error, Error::Unsupported, Options};
@@ -85,18 +86,8 @@ pub fn validate_with(
     if files.is_empty() || objects.len() != if mode == Mode::Full { 1 } else { files.len() } {
         return Err(Unsupported("wrong number of LTO modules or generated objects".into()));
     }
-    let mut paths = BTreeSet::new();
-    let mut modules = Vec::new();
-    for &(file, bytes) in files {
-        if file.is_empty() || file.contains([',', '\n', '\r', '\0']) || !paths.insert(file) {
-            return Err(Unsupported("invalid or duplicate LTO input name".into()));
-        }
-        modules.push(bitcode::read(bytes, Some(mode)).map_err(|e| Unsupported(format!("{file}: {e}")))?);
-    }
-    if modules.iter().any(|m| m.producer != modules[0].producer) {
-        return Err(Unsupported("mixed LLVM producers".into()));
-    }
-    let scope = resolution::Scope::new(entry, &modules)?;
+    let modules = read_modules(files, mode)?;
+    let scope = resolution::Scope::new(&[entry], &modules, false)?;
     let resolutions = scope.decisions(request.producer, files, &modules, recorded)?;
     let imports = request.post_import.map(|saved| scope.imports(&modules, saved)).transpose()?;
     scope.generated(mode, &modules, objects)?;
@@ -111,4 +102,19 @@ pub fn validate_with(
         native_objects: objects.len(),
         native,
     })
+}
+
+fn read_modules<'a>(files: &[(&str, &'a [u8])], mode: Mode) -> Result<Vec<bitcode::Module<'a>>, Error> {
+    let mut paths = BTreeSet::new();
+    let mut modules = Vec::new();
+    for &(file, bytes) in files {
+        if file.is_empty() || file.contains([',', '\n', '\r', '\0']) || !paths.insert(file) {
+            return Err(Unsupported("invalid or duplicate LTO input name".into()));
+        }
+        modules.push(bitcode::read(bytes, Some(mode)).map_err(|e| Unsupported(format!("{file}: {e}")))?);
+    }
+    if modules.iter().any(|m| m.producer != modules[0].producer) {
+        return Err(Unsupported("mixed LLVM producers".into()));
+    }
+    Ok(modules)
 }

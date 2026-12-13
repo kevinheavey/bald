@@ -1,53 +1,114 @@
 # Checking an LLVM LTO link
 
-Validate a static, nonincremental, unstripped x86-64 ELF executable from a
-single successful `--save-temps` link. Use a fresh directory, ordinary
-filenames, one native entry object defining `_start`, then an ordered list
-of direct Clang bitcode inputs. Use no section GC, build ID, archives,
-linker scripts or library search. Keep every input and sidecar unchanged.
+Validate an x86-64 Linux ELF link at two boundaries. First, derive the
+prevailing functions from the ordered inputs and compare each decision
+with LLVM's resolution transcript. Then give the generated ELF objects to
+the [native validator](../bald-validate/README.md) to check the executable.
+
+The **compiler remains trusted** for function bodies, optimizations, which
+eligible functions to import, and generated instructions. A successful
+result makes no claim that code generation was correct. A matching stale
+compiler object and image could agree with each other. Use fresh directories
+and keep the inputs unchanged for each complete link.
+
+## Capture a hosted Clang PIE
+
+Build the examples with `cargo build --locked -p bald-validate-lto --examples`.
+Use a current LTO-enabled Bald and LLVMgold matching Clang. Set
+`BALD_INTERNAL_TEST_LTO_LINKER` to the absolute path of that Bald binary.
+From the repository root, the following creates a separate compiler shim
+that records the real link before any temporary files disappear.
 
 ```sh
-cargo build --locked -p bald-validate-lto --example verify_lto
-# In the fresh directory after linking with -o app and --save-temps
-/path/to/target/debug/examples/verify_lto thin app entry.o a.o b.o
+export CAPTURE="$PWD/target/debug/examples/capture_lto"
+work="$(mktemp -d)"
+cd "$work"
+mkdir shim tools
+ln -s "$BALD_INTERNAL_TEST_LTO_LINKER" tools/ld.lld
+export REAL="$PWD/tools/ld.lld"
+cat > shim/ld.lld <<'SH'
+#!/bin/sh
+exec "$CAPTURE" run frozen "$REAL" "$@" >pin
+SH
+chmod +x shim/ld.lld
+
+echo 'extern int putchar(int), native(int), scale(int);
+int main(void) { int x = native(scale(7)); putchar(x); return x != 65; }' > main.c
+echo '__attribute__((weak)) int native(int x) { return x; }
+int scale(int x) { return x*3; }' > scale.c
+echo 'int native(int x) { return x+44; }' > native.c
+clang -O2 -c -flto=thin main.c scale.c
+clang -O2 -c native.c
+clang -B"$PWD/shim" -fuse-ld=lld -flto=thin -pie \
+  -Wl,--no-incremental,--no-fork,--save-temps \
+  native.o main.o scale.o -o app
+./app
+"$CAPTURE" replay frozen "$(cat pin)"
 ```
 
-For full LTO use `full` instead of `thin`. The example reads
-`app.resolution.txt` and either `app.lto.o` or `app.lto.a.o` and
-`app.lto.b.o`. The library accepts these bytes directly. Neither runs a
-compiler or linker. This is a separate profile from invocation capture.
+The program prints `A`. Keep the digest in `pin` separately from the
+snapshot. For full LTO use `full` instead of `thin` on both compiler
+commands. For the GNU flavor change both `ld.lld` and `-fuse-ld=lld` to
+their `bfd` equivalents. Use a fresh directory for each variant.
 
-* Check LLVM's single-module bitstream envelope, summary kind, and
-  version 3 IR symbol table against the module's function declarations.
-  Accept plain global functions with default visibility and strong or
-  weak definitions. Require all IR references resolved within the set.
-* Derive prevailing definitions and external visibility from the native
-  references and the ordered modules. Check every module and symbol
-  row, including exact `p`, `l` and `x` resolution flags. Exclude native
-  definitions competing with IR, and externally referenced symbols with
-  multiple IR rows. Check exported native function ownership by module
-  for ThinLTO. Full LTO has one generated object.
-* Pass the entry object and generated objects to the ordinary
-  [native validator](../bald-validate/README.md). Every contribution and
-  relocation must agree with the executable.
+Only `run` launches a linker. It forwards the optional LLVM discovery
+settings `BALD_LLVM_PLUGIN` and `LD_LIBRARY_PATH`. Explicit LLVMgold
+paths, ordered input observations, auxiliary compiler outputs and the
+executable are pinned. The driver digest identifies the binary. Automatic
+toolchain discovery and shared runtime libraries remain trusted. Replay
+derives the lookup sequence again without consulting the build tree.
 
-The caller supplies the original, associated files. The compiler is
-trusted for imports, optimization and code generation. Agreement cannot
-prove that code generation was correct, that the optimizer honored the
-resolution file, or that a matching stale object and image came from the
-intended compiler run.
+This profile accepts a contiguous run of directly named bitcode `.o` files
+in the working directory. Clang must pass the x86-64 plugin settings and
+`--save-temps`. ThinLTO requires the post-import files. Ordinary native
+objects can precede or follow the modules. Strong native definitions may
+override weak IR definitions. External IR calls must survive in generated
+code and pass native dynamic provider and PLT checks. The profile excludes
+archive extraction, additional plugin-claimable objects, response files,
+section GC, ICF, incremental links and shared-library outputs.
 
-## Tests
+## Check a static bundle
+
+Use a native object defining `_start` followed by ordered direct bitcode
+objects. For a Bald `ld.lld` link with `-o app --save-temps`, run in the
+same directory using the example binary built above.
+
+```sh
+/path/to/verify_lto --check-imports thin app entry.o a.o b.o
+/path/to/verify_lto full app entry.o a.o b.o
+```
+
+The example reads `app.resolution.txt` and either `app.lto.o` or
+`app.lto.a.o` and `app.lto.b.o`. For ThinLTO, `--check-imports` adds
+`a.o.3.import.bc` and `b.o.3.import.bc`. Without it no import identities
+are claimed. Select `--reference-lld18` for LLVM 18 LLD's different
+nonprevailing flags. Supply matching native options before the mode,
+including `--gc-sections`, `--strip-all`, `--emit-relocs`, `--eh-frame-hdr`
+or explicit `--build-id=STYLE` when used. Native validator restrictions
+still apply. This direct mode trusts the association of the supplied files.
+
+## Coverage and tests
+
+The reader accepts LLVM single-module bitcode with v3 IR symbol tables,
+ordinary default-visible functions and strong or weak definitions. It
+checks source and target identity, summary kind, declaration linkage,
+ordered module names and the exact `p`, `l` and `x` resolution flags.
+Post-import checks match direct `available_externally` functions to a
+prevailing definition in a different module. ThinLTO also checks backend
+ownership. Full LTO emits one combined object.
 
 ```sh
 cargo test --locked -p bald-validate-lto
-BALD_INTERNAL_TEST_LTO_LINKER="$PWD/target/release/bald-elf" \
-    cargo test --locked -p bald-validate-lto
+export BALD_INTERNAL_TEST_LTO_LINKER="$PWD/target/release/bald-elf"
+export BALD_INTERNAL_TEST_LTO_CAPTURE="$PWD/target/debug/examples/capture_lto"
+cargo test --locked -p bald-validate-lto
+cargo test --locked -p bald-validate-lto --test hosted -- --ignored
 ```
 
-Use a matched Clang, LLD and llvm-dis toolchain on x86-64 Linux. The
-second run needs an LTO-enabled Bald and LLVMgold from the same
-toolchain. See the [toolchain requirements](../../clanker-docs/LTO.md).
-Tests cover both modes, a changed function imported into an unchanged
-module, a stale generated object, changed executable bytes, swapped
-prevailing decisions, missing visibility and malformed bitcode.
+The first run defaults to LLVM 18 LLD. Use matched Clang, LLD and
+`llvm-dis` tools. The Bald runs require [LTO support](../../clanker-docs/LTO.md).
+Tests change a function body and move the prevailing definition between
+modules while leaving the importer unchanged. They reject stale resolutions,
+misplaced backend definitions, changed post-import snapshots and damaged
+native links. Hosted tests also execute the output, remove the build
+tree, replay the snapshot and check that a changed compiler blob fails.
