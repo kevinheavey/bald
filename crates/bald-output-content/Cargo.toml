@@ -17,7 +17,6 @@ bald-elf-incr-errata.workspace = true
 bald-elf-reuse.workspace = true
 
 bald-sframe.workspace = true
-bald-folded-sections.workspace = true
 bald-elf-code-fill.workspace = true
 bald-output-bytes.workspace = true
 bald-output-policy.workspace = true

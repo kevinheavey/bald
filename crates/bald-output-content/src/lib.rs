@@ -38,7 +38,6 @@ pub struct CopyInputs<'a, 'link> {
 #[derive(Clone, Copy)]
 pub struct ContentLayout<'a, 'link> {
     relocation: RelocationLayout<'a, 'link>,
-    icf_folded: &'a bald_folded_sections::FoldedSections,
     merge_inputs: &'a [InputSectionId],
     merge_writes: &'a MergeWritePlan<'a>,
     image: &'a bald_layout_types::ImageLayout,
@@ -50,6 +49,10 @@ pub struct ContentLayout<'a, 'link> {
     script_writes: &'a [bald_layout_script_types::ScriptWrite],
     linker_contents: &'a [(OutputSectionId, u64, u64)],
     placement_candidates: &'a [Option<&'link [u32]>],
+}
+
+fn note<'a, T, U>(metadata: Option<&'a MetadataSection<T>>, value: impl FnOnce(&'a T) -> U) -> Option<SectionValue<U>> {
+    metadata.map(|note| SectionValue::new(note.section, value(&note.value)))
 }
 
 impl<'a, 'link> ContentLayout<'a, 'link> {
@@ -71,9 +74,9 @@ impl<'a, 'link> ContentLayout<'a, 'link> {
                 places.apply_relative = apply_dynamic_relocs;
                 places
             });
+        let metadata = &layout.metadata;
         Self {
             relocation,
-            icf_folded: &layout.sections.icf_folded,
             merge_inputs: &layout.sections.merge_inputs,
             merge_writes: &layout.sections.merge_writes,
             image: &layout.image,
@@ -101,33 +104,13 @@ impl<'a, 'link> ContentLayout<'a, 'link> {
                 lld: layout.target.lld,
                 arch: layout.target.arch,
                 outsecs: &layout.sections.outsecs,
-                gnu_property: layout
-                    .metadata
-                    .gnu_property
-                    .as_ref()
-                    .map(|metadata| SectionValue::new(metadata.section, metadata.value.as_slice())),
-                riscv_attributes: layout
-                    .metadata
-                    .riscv_attributes
-                    .as_ref()
-                    .map(|metadata| SectionValue::new(metadata.section, metadata.value.as_slice())),
-                package: layout
-                    .metadata
-                    .package
-                    .as_ref()
-                    .map(|metadata| SectionValue::new(metadata.section, metadata.value.as_slice())),
-                memtag: layout
-                    .metadata
-                    .memtag
-                    .as_ref()
-                    .map(|metadata| SectionValue::new(metadata.section, metadata.value)),
-                build_id: layout
-                    .metadata
-                    .build_id
-                    .as_ref()
-                    .map(|metadata| SectionValue::new(metadata.section, metadata.value.len())),
+                gnu_property: note(metadata.gnu_property.as_ref(), Vec::as_slice),
+                riscv_attributes: note(metadata.riscv_attributes.as_ref(), Vec::as_slice),
+                package: note(metadata.package.as_ref(), Vec::as_slice),
+                memtag: note(metadata.memtag.as_ref(), |value| *value),
+                build_id: note(metadata.build_id.as_ref(), |value| value.len()),
             },
-            sframe: layout.metadata.sframe.as_ref(),
+            sframe: metadata.sframe.as_ref(),
             script_writes: &layout.script.script_writes,
         }
     }
@@ -146,10 +129,6 @@ impl<'a, 'link> ContentLayout<'a, 'link> {
             linker_contents: self.linker_contents,
             script_writes: self.script_writes,
         }
-    }
-
-    fn got(self) -> got::GotLayout<'a, 'link> {
-        got::GotLayout::of(self.relocation, self.got_sec)
     }
 }
 
@@ -262,27 +241,27 @@ pub fn write_content(par: &bald_par::Par, request: ContentRequest<'_, '_>, outpu
             },
             |par| -> Result<()> {
                 let copy_run = copy::run(par, &copy, chunks.as_ref(), gate.as_ref(), &copy_error, output_view)?;
-                got::write(output, copy.inputs.resolution, copy.inputs.layout.got())?;
-                if copy.inputs.layout.merge_writes.is_empty() {
+                let layout = &copy.inputs.layout;
+                got::write(output, copy.inputs.resolution, &layout.relocation, layout.got_sec)?;
+                if layout.merge_writes.is_empty() {
                     merge::write_discovered(
                         par,
                         output_view,
                         copy.inputs.files,
-                        copy.inputs.layout.merge_inputs,
-                        copy.inputs.layout.relocation.merge,
-                        copy.inputs.layout.relocation.outsecs,
+                        layout.merge_inputs,
+                        layout.relocation.merge,
+                        layout.relocation.outsecs,
                     )?;
                 } else if !copy_run.overlapped_merge() {
                     copy::write_retained_merge(
                         par,
-                        copy.inputs.layout.merge_writes.groups(),
-                        copy.inputs.layout.relocation.outsecs,
+                        layout.merge_writes.groups(),
+                        layout.relocation.outsecs,
                         output_view,
                         copy.early_digest.zip(chunks.as_ref()),
                         copy_run,
                     );
                 }
-                let layout = copy.inputs.layout;
                 // Every cached link records where its erratum fixes went (an in-place
                 // patch needs them; Ubuntu's AArch64 GCC asks for them by default).
                 let a53 = (copy.inputs.record_a53 && layout.relocation.arch.is_aarch64())
