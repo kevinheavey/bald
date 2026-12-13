@@ -51,7 +51,10 @@ fn run() -> Result<u8, String> {
     let objects: Vec<_> = files[1..].iter().map(Vec::as_slice).collect();
     Ok(match validate(&options, &objects, &files[0]) {
         Ok(c) => {
-            println!("verified {} contributions, {} relocation fields, {} bytes", c.sections, c.fields, c.bytes);
+            println!(
+                "verified {} contributions, {} relocation fields, {} bytes, {} unwind records",
+                c.sections, c.fields, c.bytes, c.frames
+            );
             0
         }
         Err(e) => {
