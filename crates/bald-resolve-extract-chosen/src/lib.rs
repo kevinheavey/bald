@@ -215,10 +215,7 @@ impl<'tracking> Chosen<'tracking> {
             keys,
             files,
             lazy,
-            seeds
-                .iter()
-                .enumerate()
-                .map(|(index, seed)| (index, seed.weak_undefined.as_slice(), seed.queue.as_slice())),
+            seeds.iter().enumerate().map(|(index, seed)| (index, seed.weak_undefined.as_slice(), seed.queue())),
         );
         // Seeding reads only the inputs and the table's fixed facts, so a
         // replay after `reset_states` reuses the first seeded tracker.

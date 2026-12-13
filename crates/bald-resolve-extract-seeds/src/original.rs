@@ -91,9 +91,8 @@ fn preserve_impl(
         return matched;
     }
     for seed in seeds {
-        let (mut index, mut kept) = (0, 0);
-        let names = !seed.names.is_empty();
-        seed.queue.retain(|entry| {
+        let dso = seed.dso;
+        seed.writer().retain(|entry| {
             let bits = matched.get(&entry.entry.key()).copied().unwrap_or(0);
             // An original IR COMMON may disappear after a DSO prevails. Its
             // native users still cannot extract another COMMON-only member.
@@ -101,24 +100,15 @@ fn preserve_impl(
             // GCC's early IR summary may not expose its protected visibility.
             let shared = bits & 4 == 0
                 || entry.local
-                || !seed.dso
+                || !dso
                     && lazy.order().rescanned_at_end(entry.target())
                     && (lazy.order().is_lld()
                         || entry.entry.state_and_members(lazy).2.is_some()
                         || replayed
                             .get(&entry.entry.key())
                             .is_some_and(|&provider| lazy.order().precedes(entry.target(), provider)));
-            let keep = bits & 1 == 0 && shared && (!seed.dso || bits & 2 == 0);
-            if keep && names {
-                seed.names[kept] = seed.names[index];
-            }
-            index += 1;
-            kept += usize::from(keep);
-            keep
+            bits & 1 == 0 && shared && (!dso || bits & 2 == 0)
         });
-        if names {
-            seed.names.truncate(kept);
-        }
     }
     matched
 }

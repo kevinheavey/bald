@@ -132,7 +132,7 @@ pub fn hold_as_needed_libraries<'a, 'link, 'table>(
         .enumerate()
         .filter(|(library, seed)| {
             seed.as_needed
-                && seed.queue.iter().any(|entry| {
+                && seed.queue().iter().any(|entry| {
                     !entry.expression && keeps_seed(lazy, entry) && !shadows.hides(entry, *library, order, false)
                 })
         })
@@ -189,7 +189,7 @@ pub fn drop_defined_command_line_seeds(
 }
 
 fn seed_merge_is_parallel(file_seeds: &[FileSeed<'_, '_>]) -> bool {
-    let seeds: usize = file_seeds.iter().map(|file| file.definitions.len() + file.queue.len()).sum();
+    let seeds: usize = file_seeds.iter().map(|file| file.definitions.len() + file.queue().len()).sum();
     EXTRACTION.parallel_seed_merge(seeds)
 }
 
@@ -226,8 +226,8 @@ pub fn queue_file_seeds<'link, 'table>(
     causes: &mut Vec<Cause<'link>>,
 ) {
     let order = lazy.order();
-    let queued = file_seeds.iter().map(|file| file.definitions.len() + file.queue.len()).sum::<usize>();
-    let held_seeds = held.iter().map(|library| library.seed.queue.len()).sum::<usize>();
+    let queued = file_seeds.iter().map(|file| file.definitions.len() + file.queue().len()).sum::<usize>();
+    let held_seeds = held.iter().map(|library| library.seed.queue().len()).sum::<usize>();
     let parallel = EXTRACTION.parallel_seed_merge(queued - held_seeds);
     // Queue seeds remain in file/symbol order: each file filters its own
     // after every definition.
@@ -235,7 +235,7 @@ pub fn queue_file_seeds<'link, 'table>(
         let held_library = held.binary_search_by_key(&file_index, |library| library.library).is_ok();
         let referrer = WhyReferrer::File(FileId::from_usize_unchecked(file_index));
         Run::collect(want_why, |kept| {
-            for (symbol_index, entry) in file.queue.iter().enumerate() {
+            for (symbol_index, entry) in file.queue().iter().enumerate() {
                 // Script reads attached to this input boundary outlive a dropped DSO.
                 let keep = (!held_library || entry.expression)
                     && (keeps_seed(lazy, entry)
@@ -249,7 +249,7 @@ pub fn queue_file_seeds<'link, 'table>(
                         && !shadows.conditional_for(entry, file_index, order).is_empty());
                 if keep {
                     // Ordered replay can require a file ID without a report name.
-                    kept.push(*entry, || (file.names.get(symbol_index).copied().unwrap_or_default(), referrer));
+                    kept.push(*entry, || (file.names().get(symbol_index).copied().unwrap_or_default(), referrer));
                 }
             }
         })

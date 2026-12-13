@@ -44,7 +44,8 @@ where
         par.iter(files)
             .enumerate()
             .map_par(|par, (file_index, file)| {
-                let mut seed = FileSeed { track_weak, ..Default::default() };
+                let mut seed = FileSeed::new(want_why);
+                seed.track_weak = track_weak;
                 match file.extraction_view() {
                     ExtractionView::Object(object) => {
                         if object.e_machine == bald_elf_types::EM_SPARCV9 {
@@ -56,7 +57,6 @@ where
                                 lazy,
                                 rename,
                                 has_wrap,
-                                want_why,
                                 &mut seed,
                             )
                         } else {
@@ -68,17 +68,13 @@ where
                                 lazy,
                                 rename,
                                 has_wrap,
-                                want_why,
                                 &mut seed,
                             )
                         }
                         if !lld
                             && object.gsym_meta.first().is_some_and(|m| m.flags & GsymMeta::NATIVE_PLUGIN_OBJECT != 0)
                         {
-                            for entry in &mut seed.queue {
-                                entry.blocked |=
-                                    !entry.upgrade_common && lazy.order().backward(entry.target(), file_index);
-                            }
+                            seed.block_backward(lazy, file_index);
                         }
                         if let Some(demand) = demand {
                             demand.note_object(name_hash_keys, object, &mut seed.demand_hits);
@@ -95,7 +91,6 @@ where
                             lazy,
                             rename,
                             has_wrap,
-                            want_why,
                             plugin,
                             &mut seed,
                         );
@@ -111,6 +106,7 @@ where
                         seed.dso = true;
                         seed.as_needed = dso.as_needed;
                         collect_dso_definitions(par, name_hash_keys, dso, file_index, lazy, lld, commons, &mut seed);
+                        let (ordered_dso, mut queue) = seed.dso_writer();
                         // GNU extracts for strong unversioned DSO references;
                         // LLD also records weak and exact qualified references.
                         let references = dso.refs.iter().filter(|reference| {
@@ -128,7 +124,7 @@ where
                                             })
                                             .or_insert((file_index, symbol_index));
                                     });
-                                    seed.ordered_dso.push(
+                                    ordered_dso.push(
                                         DefinitionSeed::new(target.as_match(lazy), Definition::Weak)
                                             .ordered::<true>(symbol_index),
                                     );
@@ -140,9 +136,9 @@ where
                                 {
                                     continue;
                                 }
-                                seed.enqueue(dso_reference(lazy, target, file_index), name, want_why);
+                                queue.push(dso_reference(lazy, target, file_index), || name);
                                 if lld {
-                                    seed.ordered_dso.push(
+                                    ordered_dso.push(
                                         DefinitionSeed::new(target.as_match(lazy), Definition::None)
                                             .ordered::<true>(symbol_index),
                                     );
@@ -175,14 +171,13 @@ where
                                     {
                                         continue;
                                     }
-                                    seed.enqueue(dso_reference(lazy, target, file_index), name, want_why);
+                                    queue.push(dso_reference(lazy, target, file_index), || name);
                                 }
                             }
                         }
                     }
                     ExtractionView::Summary { lazy: true, .. } => {}
                 }
-                debug_assert!(!want_why || seed.names.len() == seed.queue.len());
                 seed
             })
             .collect()
@@ -192,10 +187,9 @@ where
             seeds.iter().flat_map(|seed| seed.weak_undefined.iter().map(|entry| entry.key())).collect();
         let mut shared_weak = shared_weak.into_inner();
         for (file, seed) in seeds.iter_mut().enumerate().filter(|(_, seed)| seed.dso) {
+            let (ordered_dso, mut queue) = seed.dso_writer();
             let mut references = (!shared_weak.is_empty())
-                .then(|| seed.ordered_dso.iter().filter(|event| event.reference && event.state == Definition::None));
-            let mut queue =
-                bald_resolve_extract_queue::QueueWriter::new(&mut seed.queue, want_why.then_some(&mut seed.names));
+                .then(|| ordered_dso.iter().filter(|event| event.reference && event.state == Definition::None));
             queue.retain(|entry| {
                 let shared = references
                     .as_mut()
@@ -225,7 +219,7 @@ where
             seed.shadows.extend(late.into_iter().map(|(target, _)| target));
         }
     } else if seeds.iter().any(|seed| !seed.late_commons.is_empty()) {
-        settle_late_commons(name_hash_keys, files, lazy, &mut seeds, want_why);
+        settle_late_commons(name_hash_keys, files, lazy, &mut seeds);
     }
     seeds
 }
@@ -243,7 +237,6 @@ fn settle_late_commons<'link, 'table, T: ExtractionInput<'link>>(
     files: &[T],
     lazy: &'table LazyTable,
     seeds: &mut [FileSeed<'link, 'table>],
-    want_why: bool,
 ) {
     let mut late: Vec<LateCommon<'link, 'table>> = Vec::new();
     for (file, seed) in seeds.iter_mut().enumerate() {
@@ -293,7 +286,7 @@ fn settle_late_commons<'link, 'table, T: ExtractionInput<'link>>(
         if let Some((_, member)) = upgrade {
             // The archive's first member to define the name strongly.
             let member = lazy.pick_strong(target, member);
-            upgrade_common(lazy, target, member, name, want_why, &mut seeds[file]);
+            upgrade_common(lazy, target, member, name, &mut seeds[file]);
         }
     }
 }

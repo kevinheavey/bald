@@ -61,7 +61,7 @@ pub fn later_conditional_reference<'link, T: ExtractionInput<'link>>(
     shadows.selected_later_boundary(selected.0).is_some_and(|boundary| {
         let eager =
             seeds.iter().enumerate().filter(|(file, seed)| *file > boundary && !seed.dso).flat_map(|(file, seed)| {
-                seed.queue
+                seed.queue()
                     .iter()
                     .filter(|entry| !entry.local && !entry.upgrade_common && !entry.blocked)
                     .map(move |entry| (file, entry.entry.key()))

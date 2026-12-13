@@ -33,12 +33,15 @@ fn expression_at_a_dso_boundary_is_queued_independently_of_its_held_references()
     let expression = QueueEntry { expression: true, ..ordinary };
     let shadows = DsoShadows::default();
     for keep_library in [false, true] {
-        let seeds = [FileSeed {
-            queue: if keep_library { vec![ordinary, expression] } else { vec![expression] },
-            dso: true,
-            as_needed: true,
-            ..FileSeed::default()
-        }];
+        let mut seed = FileSeed::default();
+        seed.dso = true;
+        seed.as_needed = true;
+        let mut writer = seed.writer();
+        if keep_library {
+            writer.push(ordinary, || unreachable!());
+        }
+        writer.push(expression, || unreachable!());
+        let seeds = [seed];
         let held = bald_resolve_extract_worklist::hold_as_needed_libraries((&shadows, &lazy), &seeds);
         assert_eq!(held.len(), usize::from(keep_library));
         let mut queue = Vec::new();
