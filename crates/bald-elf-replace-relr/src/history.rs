@@ -1,0 +1,165 @@
+use super::{Image, Rela, State, Writes, relatives, rewrite};
+use bald_elf_replace_elf::Segment;
+use bald_elf_replace_state::Area;
+use bald_elf_types::{DT_RELR, DT_RELRENT, DT_RELRSZ, PF_R, PF_W, PT_DYNAMIC, PT_LOAD, R_X86_64_RELATIVE as RELATIVE};
+
+// One PT_LOAD and PT_DYNAMIC. The first rewrite moves the table from
+// offset 240 to 264. A stale DT_RELR would still name a decodable table.
+const BASE: u64 = 0x1000;
+const A: u64 = BASE + 288;
+const B: u64 = A + 8;
+const C: u64 = B + 8;
+const DEST: Area = Area { vaddr: BASE + 264, offset: 264, capacity: 16, used: 0 };
+
+fn fixture(original: i64) -> [u8; 352] {
+    let mut data = [0; 352];
+    data[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
+    data[16] = 3;
+    data[18] = 62;
+    data[20] = 1;
+    data[32] = 64;
+    data[52] = 64;
+    data[54] = 56;
+    data[56] = 2;
+    let load =
+        Segment { kind: PT_LOAD, flags: PF_R | PF_W, offset: 0, vaddr: BASE, filesz: 352, memsz: 352, align: 4096 };
+    let dynamic = Segment {
+        kind: PT_DYNAMIC,
+        flags: PF_R | PF_W,
+        offset: 176,
+        vaddr: BASE + 176,
+        filesz: 64,
+        memsz: 64,
+        align: 8,
+    };
+    data[64..120].copy_from_slice(&load.encode());
+    data[120..176].copy_from_slice(&dynamic.encode());
+    data[176..184].copy_from_slice(&DT_RELR.to_le_bytes());
+    data[184..192].copy_from_slice(&(BASE + 240).to_le_bytes());
+    data[192..200].copy_from_slice(&DT_RELRSZ.to_le_bytes());
+    data[200..208].copy_from_slice(&16u64.to_le_bytes());
+    data[208..216].copy_from_slice(&DT_RELRENT.to_le_bytes());
+    data[216..224].copy_from_slice(&8u64.to_le_bytes());
+    data[240..248].copy_from_slice(&A.to_le_bytes());
+    data[248..256].copy_from_slice(&3u64.to_le_bytes()); // A, B
+    data[288..296].copy_from_slice(&original.to_le_bytes());
+    data[296..304].copy_from_slice(&17i64.to_le_bytes());
+    data
+}
+
+fn relative(offset: u64, addend: i64) -> Rela {
+    Rela { offset, addend, kind: RELATIVE, sym: 0 }
+}
+
+// Only ordinary byte writes are produced. Apply them in order, then
+// rediscover the table through the new image's program headers.
+fn apply(data: &mut [u8], state: &State, writes: Writes, expected: &[Rela]) {
+    for (offset, bytes) in writes.bytes {
+        let start = offset as usize;
+        data[start..start + bytes.len()].copy_from_slice(&bytes);
+    }
+    let word = |at: usize| u64::from_le_bytes(data[at..at + 8].try_into().unwrap());
+    assert_eq!(word(184), DEST.vaddr);
+    assert_eq!(word(200), state.relr.used);
+    assert_eq!(word(216), 8);
+    if !expected.is_empty() {
+        assert_eq!(word(264), expected[0].offset);
+        assert_eq!(word(272), 1 | (1 << ((expected[1].offset - expected[0].offset) / 8)));
+    }
+    let image = Image::parse(data).unwrap();
+    let actual = relatives(&image, RELATIVE);
+    assert_eq!(actual.len(), expected.len());
+    for (a, b) in actual.iter().zip(expected) {
+        assert!(a == b);
+    }
+}
+
+fn history(original: i64, first: i64, second: i64, shrink: bool) {
+    let mut data = fixture(original);
+    let mut state = State { relr: DEST, ..State::default() };
+    let mut writes = Writes::default();
+    let image = Image::parse(&data).unwrap();
+    let new = [relative(C, first)];
+    let (other, extent) = rewrite(&image, &mut state, &|site| site == B, &new, RELATIVE, &mut writes).unwrap();
+    assert!(other.is_empty());
+    assert_eq!(state.relr.used, 16);
+    assert_eq!(extent, Some((DEST.vaddr, DEST.offset, 16)));
+    drop(image);
+    apply(&mut data, &state, writes, &[relative(A, original), relative(C, first)]);
+
+    let image = Image::parse(&data).unwrap();
+    let mut writes = Writes::default();
+    let new = [relative(B, second)];
+    let insert = if shrink { &[][..] } else { &new[..] };
+    let (other, extent) =
+        rewrite(&image, &mut state, &|site| shrink || site == A, insert, RELATIVE, &mut writes).unwrap();
+    let size = if shrink { 0 } else { 16 };
+    assert!(other.is_empty());
+    assert_eq!(state.relr.used, size);
+    assert_eq!(extent, Some((DEST.vaddr, DEST.offset, size)));
+    let expected = [relative(B, second), relative(C, first)];
+    drop(image);
+    apply(&mut data, &state, writes, if shrink { &[] } else { &expected });
+}
+
+#[test]
+fn successive_moves_and_removal() {
+    history(-7, i64::MIN, i64::MAX, false);
+    history(i64::MAX, -1, 0, true);
+}
+
+#[test]
+fn only_even_symbol_free_relatives_leave_rela() {
+    let mut data = fixture(4);
+    let mut state = State { relr: DEST, ..State::default() };
+    let mut writes = Writes::default();
+    let image = Image::parse(&data).unwrap();
+    let odd = relative(C + 9, -1);
+    let symbolic = Rela { sym: 1, ..relative(C + 24, 2) };
+    let absolute = Rela { kind: bald_elf_types::R_X86_64_64, ..relative(C + 32, 3) };
+    let packed = relative(C, -5);
+    let new = [odd, packed, symbolic, absolute];
+    let (other, extent) = rewrite(&image, &mut state, &|site| site == A, &new, RELATIVE, &mut writes).unwrap();
+    assert_eq!(other, [odd, symbolic, absolute]);
+    assert_eq!(extent, Some((DEST.vaddr, DEST.offset, 16)));
+    assert_eq!(writes.bytes.len(), 4);
+    drop(image);
+    apply(&mut data, &state, writes, &[relative(B, 17), packed]);
+}
+
+#[test]
+fn capacity_error_does_not_publish_a_table() {
+    let data = fixture(4);
+    let mut state = State { relr: Area { capacity: 8, ..DEST }, ..State::default() };
+    let image = Image::parse(&data).unwrap();
+    let mut writes = Writes::default();
+    let new = [relative(C, -5)];
+    let error = rewrite(&image, &mut state, &|site| site == B, &new, RELATIVE, &mut writes).unwrap_err();
+    assert_eq!(error, "the packed relocations' room is full");
+    assert_eq!(state.relr.used, 0);
+    // The caller must discard its local write queue on failure. There
+    // can be an addend in it, but no tag updates or new table.
+    for (offset, _) in writes.bytes {
+        assert_eq!(offset, C - BASE);
+    }
+}
+
+#[test]
+fn the_last_padding_window_must_fit_even_if_it_names_nothing() {
+    // At this base the final window's exclusive end is 2^64. Dropping
+    // the padding saves the single-site case, but a real bitmap still
+    // needs that room even if its highest named place fits.
+    let base = u64::MAX - 511;
+    for start in [base - 2, base] {
+        let encode = |other| {
+            let words = bald_elf_relr::encode(&mut [other, start], bald_elf_relr::WordSize::Eight);
+            words.into_iter().flat_map(u64::to_le_bytes).collect::<Vec<_>>()
+        };
+        let mut padded = encode(start);
+        assert_eq!(super::decode(&padded), Some(vec![start]));
+        padded.extend(1u64.to_le_bytes());
+        assert_eq!(super::decode(&padded), (start < base).then_some(vec![start]));
+        let last = start + 63 * 8;
+        assert_eq!(super::decode(&encode(last)), (start < base).then_some(vec![start, last]));
+    }
+}

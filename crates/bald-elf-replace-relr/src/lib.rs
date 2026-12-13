@@ -9,12 +9,14 @@
 //! patch writes there. A relocation at an odd address cannot be packed
 //! and stays in `.rela.dyn`, as a full link leaves it.
 
+#![cfg_attr(kani, feature(allocator_api, vec_push_within_capacity))]
+
 use bald_elf_replace_elf::{Rela, Writes, span};
 
 /// A table's extent for its section header: address, offset and size.
 pub type Extent = (u64, u64, u64);
-use bald_elf_replace_image::Image;
-use bald_elf_replace_state::State;
+use bald_elf_replace_image::{Dynamic, Image};
+use bald_elf_replace_state::{Area, State};
 use bald_elf_types::{DT_RELR, DT_RELRSZ};
 
 /// Set bits in a 63-word window whose exclusive end fits in an ELF64 address.
@@ -69,9 +71,13 @@ pub(crate) fn decode(table: &[u8]) -> Option<Vec<u64>> {
     Some(places)
 }
 
-/// The image's table as the loader finds it: its address and the places
-/// it names. `None` where the image has none.
-fn table(image: &Image<'_>) -> Result<Option<(u64, Vec<u64>)>, String> {
+/// A decoded table paired with the dynamic entries to update when it moves.
+struct Table<'a> {
+    places: Vec<u64>,
+    dynamic: &'a Dynamic,
+}
+
+fn table<'a>(image: &'a Image<'_>) -> Result<Option<Table<'a>>, String> {
     let Some(dynamic) = image.dynamic.as_ref() else {
         return Ok(None);
     };
@@ -80,13 +86,13 @@ fn table(image: &Image<'_>) -> Result<Option<(u64, Vec<u64>)>, String> {
     };
     let bytes = image.elf.offset_of(address).and_then(|offset| span(image.elf.data, offset, size));
     let places = bytes.and_then(decode).ok_or("the packed relocations are malformed")?;
-    Ok(Some((address, places)))
+    Ok(Some(Table { places, dynamic }))
 }
 
 /// The image's packed relocations as records: each place, and the value
 /// the image has there for the loader to add to.
 pub fn relatives(image: &Image<'_>, kind: u32) -> Vec<Rela> {
-    let places = table(image).ok().flatten().map(|(_, places)| places).unwrap_or_default();
+    let places = table(image).ok().flatten().map(|table| table.places).unwrap_or_default();
     let value = |place: u64| {
         let word = image.elf.offset_of(place).and_then(|offset| span(image.elf.data, offset, 8))?;
         Some(i64::from_le_bytes(word.try_into().ok()?))
@@ -97,7 +103,7 @@ pub fn relatives(image: &Image<'_>, kind: u32) -> Vec<Rela> {
 /// Where the file has the byte loaded at `address`: in the image, or in a
 /// segment the patch that is being made adds.
 fn offset(image: &Image<'_>, state: &State, address: u64) -> Option<u64> {
-    let added = |area: &bald_elf_replace_state::Area| {
+    let added = |area: &Area| {
         address.checked_sub(area.vaddr).filter(|&within| within < area.capacity).map(|within| area.offset + within)
     };
     image.elf.offset_of(address).or_else(|| [state.code, state.rodata, state.data].iter().find_map(added))
@@ -117,35 +123,49 @@ pub fn rewrite(
     relative: u32,
     writes: &mut Writes,
 ) -> Result<(Vec<Rela>, Option<Extent>), String> {
-    let Some((_, places)) = table(image)? else {
+    let Some(table) = table(image)? else {
         return Ok((new.to_vec(), None));
     };
-    let packs = |record: &&Rela| record.kind == relative && record.sym == 0 && record.offset & 1 == 0;
-    let mut places: Vec<u64> = places.into_iter().filter(|&place| !gone(place)).collect();
-    for record in new.iter().filter(packs) {
-        let at = offset(image, state, record.offset).ok_or("a packed relocation is outside the file")?;
-        writes.put(at, record.addend.to_le_bytes().to_vec());
-        places.push(record.offset);
+    let (other, extent) = table.rewrite(state.relr, |site| offset(image, state, site), gone, new, relative, writes)?;
+    state.relr.used = extent.2;
+    Ok((other, Some(extent)))
+}
+
+impl Table<'_> {
+    fn rewrite(
+        self,
+        area: Area,
+        file_offset: impl Fn(u64) -> Option<u64>,
+        gone: impl Fn(u64) -> bool,
+        new: &[Rela],
+        relative: u32,
+        writes: &mut Writes,
+    ) -> Result<(Vec<Rela>, Extent), String> {
+        let packs = |record: &&Rela| record.kind == relative && record.sym == 0 && record.offset & 1 == 0;
+        let mut places: Vec<u64> = self.places.into_iter().filter(|&place| !gone(place)).collect();
+        for record in new.iter().filter(packs) {
+            let at = file_offset(record.offset).ok_or("a packed relocation is outside the file")?;
+            writes.put(at, record.addend.to_le_bytes().to_vec());
+            places.push(record.offset);
+        }
+        places.sort_unstable();
+        places.dedup();
+        let words = bald_elf_relr::encode(&mut places, bald_elf_relr::WordSize::Eight);
+        let mut bytes = Vec::with_capacity(words.len() * 8);
+        for word in words {
+            bytes.extend_from_slice(&word.to_le_bytes());
+        }
+        let size = bytes.len() as u64;
+        if size > area.capacity {
+            return Err("the packed relocations' room is full".into());
+        }
+        for (tag, value) in [(DT_RELR, area.vaddr), (DT_RELRSZ, size)] {
+            let (at, _) = self.dynamic.get(tag as u64).ok_or("a dynamic entry is missing")?;
+            writes.put(at + 8, value.to_le_bytes().to_vec());
+        }
+        writes.put(area.offset, bytes);
+        Ok((new.iter().filter(|record| !packs(record)).copied().collect(), (area.vaddr, area.offset, size)))
     }
-    places.sort_unstable();
-    places.dedup();
-    let words = bald_elf_relr::encode(&mut places, bald_elf_relr::WordSize::Eight);
-    let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
-    let size = bytes.len() as u64;
-    if size > state.relr.capacity {
-        return Err("the packed relocations' room is full".into());
-    }
-    let dynamic = image.dynamic.as_ref().ok_or("the image has no .dynamic")?;
-    for (tag, value) in [(DT_RELR, state.relr.vaddr), (DT_RELRSZ, size)] {
-        let (at, _) = dynamic.get(tag as u64).ok_or("a dynamic entry is missing")?;
-        writes.put(at + 8, value.to_le_bytes().to_vec());
-    }
-    state.relr.used = size;
-    writes.put(state.relr.offset, bytes);
-    Ok((
-        new.iter().filter(|record| !packs(record)).copied().collect(),
-        Some((state.relr.vaddr, state.relr.offset, size)),
-    ))
 }
 
 #[cfg(kani)]
@@ -178,3 +198,6 @@ mod tests {
         assert_eq!(decode(&table(u64::MAX - 15, 5)), None);
     }
 }
+
+#[cfg(test)]
+mod history;
