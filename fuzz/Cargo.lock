@@ -357,6 +357,7 @@ name = "bald-args-macho"
 version = "4.0.0"
 dependencies = [
  "anyhow",
+ "bald-macho-types",
  "bald-par",
  "bald-symbol-pattern",
 ]
@@ -3427,7 +3428,6 @@ name = "bald-macho-input"
 version = "4.0.0"
 dependencies = [
  "anyhow",
- "bald-binary-read",
  "bald-error",
  "bald-error-core",
  "bald-input-copy-hash",
