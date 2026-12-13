@@ -261,10 +261,18 @@ pub const LOH_ARM64_ADRP_LDR_GOT: u8 = 8;
 /// 16-bit half of a movw/movt pair they patch in their length bits.
 pub const ARM_RELOC_VANILLA: u8 = 0;
 pub const ARM_RELOC_PAIR: u8 = 1;
+/// Internal marker in a normalized scattered ARM relocation's symbol field,
+/// not an on-disk relocation bit. Bit 23 is free there: scattered entries
+/// name no symbol or section, and a scattered PAIR also keeps the other
+/// immediate half in the low 16 bits. An ordinary non-extern relocation
+/// with symbol field 0 is `R_ABS`, so scattered entries must not use 0.
+pub const ARM_NORMALIZED_SCATTERED: u32 = 1 << 23;
 pub const ARM_RELOC_SECTDIFF: u8 = 2;
 pub const ARM_RELOC_LOCAL_SECTDIFF: u8 = 3;
 pub const ARM_RELOC_PB_LA_PTR: u8 = 4;
 pub const ARM_RELOC_BR24: u8 = 5;
+/// n_desc flag identifying a Thumb function definition in 32-bit ARM.
+pub const N_ARM_THUMB_DEF: u16 = 0x0008;
 pub const ARM_THUMB_RELOC_BR22: u8 = 6;
 pub const ARM_THUMB_32BIT_BRANCH: u8 = 7;
 pub const ARM_RELOC_HALF: u8 = 8;
