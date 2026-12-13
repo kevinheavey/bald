@@ -1,4 +1,4 @@
-use super::{ByCapacity, FreeGap, Gaps, OutputState, Pinned, SectionState};
+use super::{FreeGap, Gaps, OutputState, Pinned, SectionState};
 
 fn gap(capacity: u64) -> SectionState {
     SectionState { key: b"\0cold\0".to_vec(), out: 0, off: 0, len: capacity, capacity }
@@ -47,14 +47,15 @@ fn aligned_allocation_accounts_for_padding_growth_and_remainder() {
     kani::assume(rva <= u64::MAX - (align - 1));
     let allow: bool = kani::any();
     let padding = rva.wrapping_neg() & (align - 1);
-    let mut gaps = ByCapacity::Small(vec![FreeGap(gap(len))]);
+    // Exercise the production short-list queue directly. This one-gap
+    // fixture cannot cross the threshold for the tree-backed queue.
+    let mut gaps = vec![FreeGap(gap(len))];
     let mut split = Vec::new();
     let result = Gaps::take_from(&mut gaps, &mut split, (0, rva), align, size, |start, capacity| {
         assert_eq!(start, rva + padding);
         assert_eq!(capacity, len - padding);
         allow
     });
-    let ByCapacity::Small(gaps) = gaps else { unreachable!() };
     assert_eq!(result.is_some(), allow && u128::from(padding) + u128::from(size) <= u128::from(len));
     if let Some((off, capacity, _)) = result {
         assert_eq!(off, padding);
@@ -71,9 +72,12 @@ fn aligned_allocation_accounts_for_padding_growth_and_remainder() {
         }
         assert!(rest.next().is_none());
         kani::cover!(padding != 0 && extra != 0 && left != 0, "alignment and slack leave a second usable gap");
+        kani::cover!(padding == 0 && size == 256 && left == 0, "growth threshold with no remainder");
     } else {
         assert!(split.is_empty());
         assert_eq!(gaps.len(), 1);
         assert_eq!((gaps[0].0.off, gaps[0].0.capacity), (0, len));
+        kani::cover!(!allow && padding == 0 && size == len, "placement vetoes an exact fit");
+        kani::cover!(allow && padding != 0 && size == len, "alignment alone prevents a fit");
     }
 }
