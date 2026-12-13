@@ -363,7 +363,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-native"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -410,7 +410,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-parse-a"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "anyhow",
  "bald-args-brackets",
@@ -490,7 +490,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-parse-macho"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -868,7 +868,7 @@ dependencies = [
 
 [[package]]
 name = "bald-atomic-write"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "bald-output-rename",
  "bald-path-exchange",
@@ -1745,7 +1745,7 @@ dependencies = [
 
 [[package]]
 name = "bald-fast-relink-inspect"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "bald-elf-archive-patch",
  "bald-fast-relink-plan",
@@ -2477,7 +2477,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-parse"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -3046,7 +3046,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-sequence"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-arithmetic",
@@ -3416,7 +3416,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-input"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -3685,7 +3685,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-retain"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "bald-atomic-write",
  "bald-binary-read",
@@ -3707,7 +3707,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-retain-sparse"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-atomic-write",
  "bald-build-id-ledger",
@@ -3736,7 +3736,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-spare"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "bald-input-cache-io",
  "bald-output-stat",
@@ -4199,7 +4199,7 @@ dependencies = [
 
 [[package]]
 name = "bald-relink-artifact"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "anyhow",
  "bald-atomic-write",
@@ -4238,7 +4238,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-relink-reuse"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-input-cache-state",
  "bald-input-name",
@@ -4359,7 +4359,7 @@ dependencies = [
 
 [[package]]
 name = "bald-retained-build-id"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "bald-atomic-write",
  "bald-input-cache-format",
@@ -5059,7 +5059,7 @@ dependencies = [
 
 [[package]]
 name = "bald-toolchain-proof"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "bald-env",
  "bald-input-cache-notes",
@@ -5273,7 +5273,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-args"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -5373,7 +5373,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-dwarf"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-wasm-binary",
@@ -6014,7 +6014,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-options"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -6388,7 +6388,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-segments"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-arithmetic",
@@ -6540,7 +6540,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-variants"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-error",
