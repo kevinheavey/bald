@@ -5,7 +5,9 @@ use bald_pe_extract_types::names::ArchiveNames;
 use bald_pe_extract_types::{ArchiveSymbols, SymbolCache, cached_archive_symbols};
 
 fn coff_archive_symbols<'a>(o: &coff::CoffObject<'a>, names: &mut ArchiveNames<'a>) -> ArchiveSymbols {
-    cached_archive_symbols(o, (0, 0), names, &mut SymbolCache::default(), false).as_ref().clone()
+    cached_archive_symbols(o, bald_pe_extract_types::direct_object_key(0), names, &mut SymbolCache::default(), false)
+        .as_ref()
+        .clone()
 }
 
 #[test]

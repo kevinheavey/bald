@@ -6,7 +6,7 @@
 //! field added to one that is not carried through the others fails to
 //! compile.
 use bald_pe_extract_queue::{Checkpoint, Parsed};
-use bald_pe_extract_types::{ArchiveSymbols, ParsedCoff};
+use bald_pe_extract_types::{ArchiveSymbols, MemberKey, ParsedCoff};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::sync::Arc;
 
@@ -18,7 +18,7 @@ type Member = (usize, u64);
 pub struct WalkMut<'k, 'a> {
     pub objects: &'k mut Vec<ParsedCoff<'a>>,
     pub summaries: &'k mut Vec<Arc<ArchiveSymbols>>,
-    pub locs: &'k mut Vec<Option<Member>>,
+    pub locs: &'k mut Vec<Option<MemberKey>>,
     pub imports: &'k mut Vec<bald_coff_archive::ShortImport>,
     pub import_ids: &'k mut Vec<(usize, usize)>,
     pub claims: &'k mut FxHashSet<usize>,
@@ -32,7 +32,7 @@ pub struct WalkView<'k, 'a> {
     pub base: usize,
     pub objects: &'k [ParsedCoff<'a>],
     pub summaries: &'k [Arc<ArchiveSymbols>],
-    pub locs: &'k [Option<Member>],
+    pub locs: &'k [Option<MemberKey>],
     pub import_base: usize,
     pub imports: &'k [bald_coff_archive::ShortImport],
     pub import_ids: &'k [(usize, usize)],
@@ -47,7 +47,7 @@ pub struct WalkView<'k, 'a> {
 pub struct WalkState<'a> {
     objects: Vec<ParsedCoff<'a>>,
     summaries: Vec<Arc<ArchiveSymbols>>,
-    locs: Vec<Option<Member>>,
+    locs: Vec<Option<MemberKey>>,
     imports: Vec<bald_coff_archive::ShortImport>,
     import_ids: Vec<(usize, usize)>,
     claims: FxHashSet<usize>,
@@ -131,7 +131,7 @@ pub struct Loaded<'a> {
     base: usize,
     objects: Vec<ParsedCoff<'a>>,
     summaries: Vec<Arc<ArchiveSymbols>>,
-    locs: Vec<Option<Member>>,
+    locs: Vec<Option<MemberKey>>,
     import_base: usize,
     imports: Vec<bald_coff_archive::ShortImport>,
     import_ids: Vec<(usize, usize)>,
@@ -225,7 +225,7 @@ impl<'a> Resume<'a> {
         self: Box<Self>,
         walk: &mut WalkMut<'_, 'a>,
         requesters: &[(usize, String)],
-        kept: impl Fn(Member) -> bool,
+        kept: impl Fn(MemberKey) -> bool,
         entry: impl FnOnce(&ParsedCoff<'a>, &Arc<ArchiveSymbols>) -> Parsed,
     ) -> Option<(Checkpoint, Arc<Parsed>)> {
         let Resume { checkpoint, loaded } = *self;
@@ -235,7 +235,7 @@ impl<'a> Resume<'a> {
         };
         let added = requesters.get(loaded.requesters..)?;
         let usable = (walk.objects.len(), walk.imports.len()) == (loaded.base, loaded.import_base)
-            && loaded.locs.last() == Some(&Some(checkpoint.member()))
+            && loaded.locs.last().copied().flatten().map(MemberKey::location) == Some(checkpoint.member())
             && loaded.locs.iter().flatten().all(|&loc| kept(loc))
             && added.iter().all(|(_, by)| !before(by));
         if !usable {

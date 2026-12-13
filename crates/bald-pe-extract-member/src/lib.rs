@@ -13,8 +13,8 @@ use bald_coff_archive as coff_archive;
 use bald_pe_driver_lto::lto::Lto;
 use bald_pe_extract_queue::Parsed;
 use bald_pe_extract_types::{
-    ArchiveSymbols, CachedArchive, MemberRewrite, ParsedCoff, PlannedSymbols, SymbolCache, cached_archive_symbols,
-    names::ArchiveNames,
+    ArchiveSymbols, CachedArchive, MemberKey, MemberRewrite, ObjectKey, ParsedCoff, PlannedSymbols, SymbolCache,
+    cached_archive_symbols, names::ArchiveNames,
 };
 use bald_pe_selection_facts::replay;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -48,7 +48,7 @@ pub struct Inputs<'c, 'a> {
 /// What a load changes besides its walk: kept across rounds, and only added
 /// to, so a resumed walk can find it ahead of the round it resumes.
 pub struct Caches<'c, 'l, 'a> {
-    pub objects: &'c mut FxHashMap<Member, ParsedCoff<'a>>,
+    pub objects: &'c mut FxHashMap<ObjectKey, ParsedCoff<'a>>,
     pub symbols: &'c mut SymbolCache<'a>,
     pub names: &'c mut ArchiveNames<'a>,
     pub lto: &'c mut Lto<'l, 'a>,
@@ -97,13 +97,16 @@ pub fn load<'a>(
         return Ok(Load::Claim(Arc::new(ArchiveSymbols { defined, ..Default::default() })));
     }
     // The member's header, read once: each read walks it again.
+    let key = MemberKey::new(loc).with_context(|| {
+        format!("{}: archive index names missing member at {:#x}", bald_input_file_name::of_path(&paths[loc.0]), loc.1)
+    })?;
     let member = archives[&loc.0].member(loc.1);
     if let Some(loads) = caches.loads.as_deref_mut() {
         let import = matches!(member, Some(coff_archive::Member::Import(_)));
-        loads.load(loc, reason, frontier, import);
+        loads.load(key, reason, frontier, import);
     }
     if rayon::current_num_threads() > 1
-        && !caches.objects.contains_key(&loc)
+        && !caches.objects.contains_key(&key.object_key())
         && member.is_some_and(|member| {
             matches!(member, coff_archive::Member::Coff(_))
                 || thin_ahead && matches!(member, coff_archive::Member::Thin(_))
@@ -125,7 +128,8 @@ pub fn load<'a>(
         let known = &*caches.names;
         let loaded = &*walk.members;
         let cached = &*caches.objects;
-        let parse = |par: &bald_par::Par, key: Member| {
+        let parse = |par: &bald_par::Par, checked: MemberKey| {
+            let key = checked.location();
             let member = speculative_member(par, archives, paths, key, thin_ahead, context, rewrite)?;
             let (name, bytes, thin) = match member {
                 SpeculativeMember::Embedded { name, bytes } => (name, bytes, None),
@@ -155,7 +159,7 @@ pub fn load<'a>(
                 .collect();
             next.sort_unstable();
             next.dedup();
-            Some(((key, Arc::new(object), planned, thin), next))
+            Some(((checked, Arc::new(object), planned, thin), next))
         };
         let speculated = bald_par::Mutex::new(std::mem::take(caches.speculated));
         let parsed = bald_par::Mutex::new(Vec::new());
@@ -170,8 +174,8 @@ pub fn load<'a>(
             if let Some(input) = thin {
                 input.adopt(caches.lto);
             }
-            caches.objects.insert(key, object);
-            caches.symbols.planned.insert(key, planned);
+            caches.objects.insert(key.object_key(), object);
+            caches.symbols.planned.insert(key.object_key(), planned);
         }
     }
     let (bytes, thin_path) = match member {
@@ -201,7 +205,7 @@ pub fn load<'a>(
         // Each default-library round selects the same members again: a
         // parsed one read before needs neither its path nor bytes.
         Some(coff_archive::Member::Thin(_))
-            if caches.objects.contains_key(&loc) && caches.lto.thin_selected_before(loc) =>
+            if caches.objects.contains_key(&key.object_key()) && caches.lto.thin_selected_before(loc) =>
         {
             (&[][..], None)
         }
@@ -226,7 +230,7 @@ pub fn load<'a>(
     };
     let rank = u32::try_from(loc.0)?;
     let arrival = gnu.map(|gnu| gnu.loaded(frontier.event())).transpose()?.unwrap_or(0);
-    let object = if let Some(object) = caches.objects.get_mut(&loc) {
+    let object = if let Some(object) = caches.objects.get_mut(&key.object_key()) {
         set_origin(object, length, rank, arrival);
         object.clone()
     } else {
@@ -238,16 +242,16 @@ pub fn load<'a>(
         let recorded = recorded.filter(|_| thin_path.is_none() && !archive.lazy_object);
         let names = &mut *caches.names;
         let mut object =
-            match replay::member(recorded, (archives, paths), (loc, name.clone()), bytes, names, caches.symbols)? {
+            match replay::member(recorded, (archives, paths), (key, name.clone()), bytes, names, caches.symbols)? {
                 Some(object) => Arc::new(object),
                 None if archive.lazy_object => caches.lto.parse(par, name, bytes)?,
                 None => caches.lto.parse_archive(par, name, bytes, &paths[loc.0], datas[loc.0], loc.1)?,
             };
         set_origin(&mut object, length, rank, arrival);
-        caches.objects.insert(loc, object.clone());
+        caches.objects.insert(key.object_key(), object.clone());
         object
     };
-    let symbols = cached_archive_symbols(&object, loc, caches.names, caches.symbols, gnu_mode);
+    let symbols = cached_archive_symbols(&object, key.object_key(), caches.names, caches.symbols, gnu_mode);
     if !gnu_mode && !symbols.weak_indices.is_empty() {
         // A newly loaded weak alias replaces a lazy name, preventing later
         // references from queuing its earlier archive provider.
@@ -258,7 +262,7 @@ pub fn load<'a>(
     if let Some(gnu) = gnu {
         gnu.references_at(&symbols, loc.0, frontier.event());
     }
-    walk.locs.push(Some(loc));
+    walk.locs.push(Some(key));
     walk.summaries.push(symbols.clone());
     walk.objects.push(object.clone());
     Ok(Load::Object(object, symbols))
@@ -356,7 +360,7 @@ fn speculative_member<'a>(
 struct Reach<'r, P, T, V> {
     parse: &'r P,
     /// Members parsed before this traversal.
-    cached: &'r FxHashMap<Member, V>,
+    cached: &'r FxHashMap<ObjectKey, V>,
     /// Members considered for reading ahead, each spawned only once.
     speculated: &'r bald_par::Mutex<FxHashSet<Member>>,
     parsed: &'r bald_par::Mutex<Vec<T>>,
@@ -372,7 +376,7 @@ impl<P, T, V> Copy for Reach<'_, P, T, V> {}
 
 impl<'r, P, T, V> Reach<'r, P, T, V>
 where
-    P: Fn(&bald_par::Par, Member) -> Option<(T, Vec<Member>)> + Sync,
+    P: Fn(&bald_par::Par, MemberKey) -> Option<(T, Vec<Member>)> + Sync,
     T: Send,
     V: Sync,
 {
@@ -380,7 +384,8 @@ where
     where
         'r: 's,
     {
-        if self.cached.contains_key(&key) {
+        let Some(key) = MemberKey::new(key) else { return };
+        if self.cached.contains_key(&key.object_key()) {
             return;
         }
         let Some((parsed, next)) = (self.parse)(par, key) else {

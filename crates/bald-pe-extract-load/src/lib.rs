@@ -115,7 +115,7 @@ pub fn prepare<'a>(
                     (object.symbol_name_at(at), 0)
                 })
                 .collect();
-            cached_objects.insert((i, 0), object.clone());
+            cached_objects.insert(bald_pe_extract_types::MemberKey::start_lib(i).object_key(), object.clone());
             repeat_of.push(None);
             let members = coff_archive::Members::walked(
                 vec![(0, coff_archive::Member::Coff(d))],

@@ -12,8 +12,8 @@ use anyhow::{Context, Result};
 use bald_archive_extract::{Frontier, IdState};
 use bald_coff_archive as coff_archive;
 use bald_pe_extract_scan::providers::{Providers, State};
-use bald_pe_extract_types::direct_object_key;
 use bald_pe_extract_types::{ArchiveSymbols, ExtractionCache, ParsedCoff, cached_archive_symbols};
+use bald_pe_extract_types::{MemberKey, direct_object_key};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::{path::PathBuf, sync::Arc};
 
@@ -47,18 +47,19 @@ pub struct Loads {
     /// Each loaded short import's, in the order the walk added them.
     imports: Vec<Key>,
     /// The other members, in the order the walk loaded them.
-    objects: Vec<Member>,
+    objects: Vec<MemberKey>,
     order: LoadOrder,
 }
 impl Loads {
-    pub fn load(&mut self, member: Member, name: usize, frontier: &Frontier<'_>, import: bool) {
+    pub fn load(&mut self, checked: MemberKey, name: usize, frontier: &Frontier<'_>, import: bool) {
+        let member = checked.location();
         let key = (frontier.event(), frontier.pass(), member.0, member.1, name);
         self.order.record(key);
         self.first.entry(member).or_insert(key);
         if import {
             self.imports.push(key);
         } else {
-            self.objects.push(member);
+            self.objects.push(checked);
         }
     }
 }
@@ -204,7 +205,7 @@ pub fn resume<'a>(
             continue;
         };
         drop(object);
-        let cached = cache.objects.get_mut(&member).context("a loaded member is cached")?;
+        let cached = cache.objects.get_mut(&member.object_key()).context("a loaded member is cached")?;
         let order = first + loaded + at - snapshot.eager + 1;
         Arc::make_mut(cached).origin =
             cached.origin.try_with_load_order(order, true).context("PE load order exceeds 31 bits")?;
