@@ -1,0 +1,21 @@
+[package]
+name = "bald-validate-input"
+version = "0.1.0"
+publish = false
+license.workspace = true
+repository.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bald-validate-icf = { path = "../bald-validate-icf" }
+bald-validate-tls = { path = "../bald-validate-tls" }
+bald-validate-startup = { path = "../bald-validate-startup" }
+bald-validate-bindings = { path = "../bald-validate-bindings" }
+bald-validate-placement = { path = "../bald-validate-placement" }
+bald-validate-merge = { path = "../bald-validate-merge" }
+bald-validate-archive = { path = "../bald-validate-archive" }
+bald-validate-elf = { path = "../bald-validate-elf" }

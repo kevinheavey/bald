@@ -80,8 +80,8 @@ impl Tags {
 }
 
 fn program_headers(image: &Elf<'_>, dynamic: &Section<'_>) -> Result<(), ReadError> {
-    if image.kind != elf::ET_DYN {
-        return Err("expected ET_DYN".into());
+    if !matches!(image.kind, elf::ET_DYN | elf::ET_EXEC) {
+        return Err("expected dynamic image".into());
     }
     let mut headers = image.segments.iter().filter(|p| p.kind == elf::PT_DYNAMIC);
     let p = headers.next().ok_or("missing PT_DYNAMIC")?;

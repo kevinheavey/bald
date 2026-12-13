@@ -231,6 +231,31 @@ and type references against the live code and data. See the [exception
 tests](tests/exceptions.rs). Compiler correctness and general exception
 handling are outside this check.
 
+## Incremental PIE clients
+
+`validate_client_with_layout` accepts a final `reserved` flag. Set it
+for a client with fixed text slots and incremental GOT and RELA capacity.
+Pass `Options { reserved: true, ..Options::default() }` to
+`validate_library` for providers using fixed slots. The active dynamic
+rows must name the exact imports, slots and PLT entries. Check the
+zero-filled GOT tail and the reserved gap between `.rela.dyn` and
+`.rela.plt` separately. Re-placement and retired ranges are outside this
+profile.
+
+The [history test](tests/dynamic_history.rs) uses a fresh process for
+each edit with two versioned providers. It checks every successful image,
+including full fallbacks, then executes each client as a separate loader
+probe. The two histories use lazy and immediate binding. They change
+a function pointer, an import, dependency order, a symbol version and a
+provider TLS size. Negative checks restore an old GOT word or GNU hash
+row and independently damage each spare area. Run on x86-64 Linux with
+an executable temporary directory.
+
+```sh
+BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/debug/bald-elf" \
+    cargo test --locked -p bald-validate --test dynamic_history -- --nocapture
+```
+
 ## Shared library providers
 
 A captured `-shared` link requires a SONAME, explicit hash style, no

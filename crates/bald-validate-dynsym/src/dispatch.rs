@@ -35,6 +35,7 @@ pub fn check(
     view: &mut dynamic::Tables<'_>,
     now: bool,
     tls_resolver: Option<u32>,
+    reserved: bool,
 ) -> Result<Vec<Slots>, ReadError> {
     let count = (view.symbols.data.len() / 24).checked_sub(1).ok_or("missing dynamic symbol sentinel")?;
     let mut slots = vec![Slots::default(); count];
@@ -48,13 +49,14 @@ pub fn check(
     let header = split.or(got).ok_or("missing PLT GOT")?;
     let prefix = 24 + jumps.map_or(0, |s| s.size / 24 * 8);
     let global_bytes = data.map_or(0, |s| s.size / 24 * 8);
-    if split.is_none() && !now
+    let capacity = if reserved && global_bytes != 0 { global_bytes.next_multiple_of(16) + 16384 } else { global_bytes };
+    if split.is_none() && (!now || reserved)
         || got.is_some_and(|s| s.size == 0)
         || jumps.is_some_and(|s| s.size == 0)
         || data.is_some_and(|s| s.size == 0)
         || indirect.is_some_and(|s| s.size == 0)
         || header.size != prefix + if split.is_some() { 0 } else { global_bytes }
-        || split.is_some() && got.map_or(0, |s| s.size) != global_bytes
+        || split.is_some() && got.map_or(0, |s| s.size) != capacity
     {
         return Err("wrong GOT or relocation table dimensions".into());
     }
@@ -98,8 +100,11 @@ pub fn check(
         view.tags.require(elf::DT_RELAENT, 24)?;
         let got = got.ok_or("missing .got")?;
         let first = got.addr + if split.is_some() { 0 } else { prefix };
-        let end = got.addr + got.size;
-        if first < protected.vaddr || end > limit {
+        let end = first + global_bytes;
+        if reserved && got.data[global_bytes as usize..].iter().any(|&b| b != 0) {
+            return Err("nonzero incremental GOT spare".into());
+        }
+        if first < protected.vaddr || got.addr + got.size > limit {
             return Err("unprotected GLOB_DAT slots".into());
         }
         // With -fno-plt an eliminated helper may leave one empty

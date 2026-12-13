@@ -221,23 +221,29 @@ fn segments(header: &elf::FileHeader64<Le>, data: &[u8]) -> Result<Vec<Segment>,
 /// Read all records in the ordinary, single-static-symbol-table ELF64 profile.
 /// Unsupported features and incomplete records both prevent a successful read.
 pub fn parse(data: &[u8]) -> Result<Elf<'_>, ReadError> {
-    read(data, false)
+    read(data, None)
 }
 
 /// Read an ET_DYN image. Dynamic records remain available as section
 /// bytes. The PIE checker validates the loader's tables from those bytes,
 /// independently of the optional static symbol table and input RELAs.
 pub fn parse_pie(data: &[u8]) -> Result<Elf<'_>, ReadError> {
-    read(data, true)
+    read(data, Some(elf::ET_DYN))
 }
 
-fn read(data: &[u8], pie: bool) -> Result<Elf<'_>, ReadError> {
+/// Fixed-address executables also carry dynamic records when linked
+/// against shared objects. Keep this explicit to preserve the static reader.
+pub fn parse_dynamic_exec(data: &[u8]) -> Result<Elf<'_>, ReadError> {
+    read(data, Some(elf::ET_EXEC))
+}
+
+fn read(data: &[u8], dynamic: Option<u16>) -> Result<Elf<'_>, ReadError> {
     let header = elf::FileHeader64::<Le>::parse(data).map_err(|e| e.to_string())?;
     let kind = header.e_type(Le);
     if !header.is_little_endian()
         || header.e_machine(Le) != elf::EM_X86_64
         || !matches!(kind, elf::ET_REL | elf::ET_EXEC | elf::ET_DYN)
-        || (kind == elf::ET_DYN) != pie
+        || dynamic.map_or(kind == elf::ET_DYN, |expected| expected != kind)
     {
         return Err(ReadError::Unsupported("ELF target or type".into()));
     }
@@ -302,7 +308,7 @@ fn read(data: &[u8], pie: bool) -> Result<Elf<'_>, ReadError> {
             return Err(ReadError::Unsupported(format!("compressed section {index}")));
         }
         match section.kind {
-            elf::SHT_RELA | elf::SHT_DYNSYM | elf::SHT_RELR if pie => {
+            elf::SHT_RELA | elf::SHT_DYNSYM | elf::SHT_RELR if dynamic.is_some() => {
                 let width = if section.kind == elf::SHT_RELR { 8 } else { 24 };
                 if section.entsize != width || !section.size.is_multiple_of(width) {
                     return Err(format!("invalid dynamic table width in section {index}").into());
@@ -339,6 +345,6 @@ fn read(data: &[u8], pie: bool) -> Result<Elf<'_>, ReadError> {
         Some(i) => symbols(headers, &sections[i], data)?,
         None => Vec::new(),
     };
-    let relas = if pie { Vec::new() } else { relocations(kind, &sections, symtab, symbols.len())? };
+    let relas = if dynamic.is_some() { Vec::new() } else { relocations(kind, &sections, symtab, symbols.len())? };
     Ok(Elf { kind, entry: header.e_entry(Le), phoff, sections, segments, symbols, relas })
 }
