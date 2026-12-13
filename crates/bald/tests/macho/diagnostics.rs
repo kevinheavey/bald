@@ -666,3 +666,18 @@ fn undefined_compact_unwind_personality_is_an_error() {
     flags.extend(["-U", "___gxx_personality_v0"]);
     t.link_to_ok("personality-lookup.dylib", &[&object], &flags);
 }
+
+/// ld64.lld warns "Error writing dependency info to file" and still links
+/// when `-dependency_info` names a file it cannot create (LLD 23).
+#[test]
+fn an_unwritable_dependency_info_is_a_warning() {
+    skip_unless!(have_arm64_clang(), "skipping: no arm64 Mach-O clang");
+    let t = Md::new();
+    let program = t.cc("main.c", "int main(void){ return 0; }\n");
+    let ledger = t.path("missing-dir/deps");
+    let ledger = ledger.display().to_string();
+    let (out, output) = t.link_to("deps.out", &[&program], &["-dependency_info", &ledger, "-static", "-e", "_main"]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("warning: cannot write -dependency_info"));
+    assert!(out.exists());
+}

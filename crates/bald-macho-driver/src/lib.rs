@@ -492,7 +492,7 @@ fn link_inner(
             reuse.as_deref(),
         )?;
         write_file(par, output, &image, output_transaction, OutputMode::Regular)?;
-        bald_macho_dependency_info::write(par, macho_args, &paths, output_name, output_transaction)?;
+        bald_macho_dependency_info::write(par, diagnostics, macho_args, &paths, output_name, output_transaction)?;
         if let Some(reuse) = reuse {
             reuse.save();
             if stats {
@@ -729,7 +729,7 @@ fn link_inner(
         },
     };
     options.record_patch &= !arm && options.icf == IcfMode::None && options.header.patchable();
-    bald_macho_dependency_info::write(par, macho_args, &paths, output_name, output_transaction)?;
+    bald_macho_dependency_info::write(par, diagnostics, macho_args, &paths, output_name, output_transaction)?;
     timer.phase("dylibs");
     bald_macho_driver_ld64::hide_archives(&mut objects, &hidden_archives);
     let mut dylib_uses = bald_macho_driver_ld64::dylib_uses(

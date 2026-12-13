@@ -3,9 +3,11 @@ use bald_args_macho::MachoArgs;
 use bald_output_io::{OutputTransaction, write_artifact};
 use std::path::{Path, PathBuf};
 
-/// Write Xcode's compact linker-dependency ledger when requested.
+/// Write Xcode's compact linker-dependency ledger when requested. As in
+/// ld64.lld, a ledger that cannot be written is a warning, not a failed link.
 pub fn write(
     par: &bald_par::Par,
+    diagnostics: &bald_args_diagnostics::Diagnostics,
     options: &MachoArgs,
     inputs: &[PathBuf],
     output: &Path,
@@ -47,6 +49,8 @@ pub fn write(
         }
     });
     record(0x40, output.as_os_str().as_encoded_bytes());
-    write_artifact(par, path, &bytes, output_transaction)
-        .with_context(|| format!("cannot write -dependency_info {}", path.display()))
+    if let Err(error) = write_artifact(par, path, &bytes, output_transaction) {
+        diagnostics.warn(format_args!("cannot write -dependency_info {}: {error:#}", path.display()));
+    }
+    Ok(())
 }
