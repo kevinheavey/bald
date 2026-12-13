@@ -59,6 +59,7 @@ fn four_workers() -> usize {
 }
 
 #[kani::proof]
+#[kani::stub(rayon::in_blocking_section, super::outside_blocking_section)]
 #[kani::stub(rayon::iter::ParallelIterator::for_each, SmallBatch::unexpected_parallel_for_each)]
 #[kani::stub(rayon::current_num_threads, one_worker)]
 #[kani::stub(RecordCopy::matches_source, RecordCopy::same_row)]
@@ -73,22 +74,28 @@ fn one_worker_writes_retained_runs_in_file_order() {
         original[offset] ^= u8::from(changed);
     }
     check_two_runs(&rows, original, true);
+    kani::cover!(!dirty[0] && dirty[1], "skip the clean run before the dirty one");
+    kani::cover!(dirty[0] && dirty[1], "retain both runs");
 }
 
 #[kani::proof]
+#[kani::stub(rayon::in_blocking_section, super::outside_blocking_section)]
 #[kani::stub(rayon::iter::ParallelIterator::for_each, SmallBatch::unexpected_parallel_for_each)]
 #[kani::stub(rayon::current_num_threads, four_workers)]
 #[kani::stub(RecordCopy::copy_changed, RecordCopy::commit_row)]
 #[kani::unwind(4)]
 fn small_batches_stay_serial_and_preserve_file_order() {
     let row = || Rela { r_offset: kani::any(), r_info: kani::any(), r_addend: kani::any() };
-    check_two_runs(&[row(), row()], kani::any(), kani::any());
+    let compare = kani::any();
+    check_two_runs(&[row(), row()], kani::any(), compare);
+    kani::cover!(compare, "compare before copying");
+    kani::cover!(!compare, "overwrite without comparing");
 }
 
 fn check_two_runs(rows: &[Rela; 2], original: [u8; 50], compare: bool) {
     let runs = [&rows[..1], &[], &rows[1..]];
     let mut out = original;
-    let end = write_runs(&mut out, 1, runs.iter().copied(), compare);
+    let end = bald_par::Par::enter(|par| write_runs(par, &mut out, 1, runs.iter().copied(), compare));
     assert_eq!(end, Some(49));
     let offset = usize::from(kani::any::<u8>());
     kani::assume(offset < out.len());

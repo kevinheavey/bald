@@ -117,7 +117,7 @@ pub fn insert_or_replace(
 }
 
 pub fn no_command_definitions(state: &mut bald_args_state::ElfDynamicState) {
-    assert!(state.defsyms.is_empty() && state.defsym_aliases.is_empty() && state.defsym_exprs.is_empty());
+    assert!(state.args.defsyms.is_empty() && state.args.defsym_aliases.is_empty() && state.defsym_exprs.is_empty());
 }
 
 pub fn empty_layout(sections: &mut bald_script_sections::Sections) {
@@ -144,9 +144,9 @@ fn anchor_step(prior_insert: bool, prior_replace: bool, inserting: bool) -> bool
     let index = usize::from(kani::any::<u8>());
     if let Some(anchor) = sections.inserts.get(index) {
         let old = prior_insert && index == 0;
-        assert_eq!(anchor.after, !old || prior_after);
+        assert_eq!(anchor.after(), !old || prior_after);
         let expected: &[u8] = if old { b".old" } else { b".text" };
-        let name = anchor.section.as_bytes();
+        let name = anchor.anchor_bytes();
         assert_eq!(name.len(), expected.len());
         let byte = usize::from(kani::any::<u8>());
         if byte < name.len() {

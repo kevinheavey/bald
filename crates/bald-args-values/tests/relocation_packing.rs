@@ -24,7 +24,7 @@ fn observe(z: &ZOptions, prior_mode: usize, override_on: bool) {
         let expected = if glibc { Some([true, false, true]) } else { EXPECTED[prior_mode] };
         match z.packing_format.resolve(glibc) {
             Ok(p) => {
-                assert!(expected == Some([p.relr, p.android, p.glibc]));
+                assert!(expected == Some([p.relr(), p.android(), p.glibc()]));
             }
             Err(value) => {
                 assert!(expected.is_none() && value == MODES[prior_mode]);

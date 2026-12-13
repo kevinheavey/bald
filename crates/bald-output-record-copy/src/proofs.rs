@@ -45,6 +45,13 @@ fn consecutive_runs_reserve_exactly_their_record_bytes() {
     }
 }
 
+// Each proof enters from the root, outside a Rayon blocking section.
+// Avoid thread-local access while retaining Par::enter and its assertion.
+#[allow(dead_code, reason = "called through kani::stub")]
+fn outside_blocking_section() -> bool {
+    false
+}
+
 // Only the distinction between one worker and multiple workers affects reservation.
 #[allow(dead_code, reason = "called through kani::stub")]
 fn worker_count() -> usize {
@@ -60,11 +67,17 @@ impl RecordCopy<'_, '_> {
 }
 
 #[allow(dead_code, reason = "called through kani::stub")]
-fn unexpected_batch_dispatch<'out, 'src, T: Into<RecordCopy<'out, 'src>> + Send>(_: Vec<T>, _: bool, _: bool) {
+fn unexpected_batch_dispatch<'out, 'src, T: Into<RecordCopy<'out, 'src>> + Send>(
+    _: &bald_par::Par,
+    _: Vec<T>,
+    _: bool,
+    _: bool,
+) {
     unreachable!("batch dispatch must be unreachable in this harness");
 }
 
 #[kani::proof]
+#[kani::stub(rayon::in_blocking_section, outside_blocking_section)]
 #[kani::stub(crate::write_batch, unexpected_batch_dispatch)]
 #[kani::stub(rayon::current_num_threads, worker_count)]
 #[kani::unwind(3)]
@@ -73,7 +86,8 @@ fn direct_single_run_commits_its_exact_bytes_or_leaves_the_output_untouched() {
     let records = [Rela { r_offset: kani::any(), r_info: kani::any(), r_addend: kani::any() }];
     let start: usize = kani::any();
     let mut out = original;
-    let end = super::write_runs(&mut out, start, [records.as_slice()].into_iter(), false);
+    let end =
+        bald_par::Par::enter(|par| super::write_runs(par, &mut out, start, [records.as_slice()].into_iter(), false));
     let index = usize::from(kani::any::<u8>());
     kani::assume(index < out.len());
     if start <= 2 {
@@ -88,9 +102,12 @@ fn direct_single_run_commits_its_exact_bytes_or_leaves_the_output_untouched() {
         assert_eq!(end, None);
         assert_eq!(out[index], original[index]);
     }
+    kani::cover!(start == 2 && index == 25, "last byte of an exact fit");
+    kani::cover!(start == 3 && index == 3, "one byte short");
 }
 
 #[kani::proof]
+#[kani::stub(rayon::in_blocking_section, outside_blocking_section)]
 #[kani::stub(crate::write_batch, unexpected_batch_dispatch)]
 #[kani::stub(rayon::current_num_threads, worker_count)]
 #[kani::stub(RecordCopy::matches_source, RecordCopy::arbitrary_match)]
@@ -102,8 +119,12 @@ fn short_final_run_leaves_even_previously_reserved_bytes_untouched() {
     let start = usize::from(kani::any::<u8>());
     kani::assume(start <= 23); // The first row fits, the second never does.
     let runs = [row.as_slice(), row.as_slice()];
-    assert_eq!(super::write_runs(&mut out, start, runs.into_iter(), kani::any()), None);
+    assert_eq!(
+        bald_par::Par::enter(|par| super::write_runs(par, &mut out, start, runs.into_iter(), kani::any())),
+        None
+    );
     let i = usize::from(kani::any::<u8>());
     kani::assume(i < out.len());
     assert_eq!(out[i], original[i]);
+    kani::cover!(start == 0 && i == 23, "second run one byte short");
 }
