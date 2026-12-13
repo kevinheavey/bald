@@ -115,4 +115,34 @@ mod tests {
         assert_eq!(mov(0xf240, 0x70ff_f64f, true, false).unwrap(), 65535);
         assert_eq!(mov(0xe340_0000, 0xe34f_0fff, false, true).unwrap(), 65535);
     }
+
+    // One fixed register and zero implicit addend. Split the target
+    // into distinct halves, exercising every immediate in each encoding.
+    #[test]
+    fn all_mov_immediates() {
+        use object::elf;
+        for target in 0..=u16::MAX {
+            let address = u32::from(target) * 65536 + u32::from(!target);
+            for (kind, old, thumb, high) in [
+                (elf::R_ARM_MOVW_ABS_NC, 0xe300_1000, false, false),
+                (elf::R_ARM_MOVT_ABS, 0xe340_1000, false, true),
+                (elf::R_ARM_THM_MOVW_ABS_NC, 0x0100_f240, true, false),
+                (elf::R_ARM_THM_MOVT_ABS, 0x0100_f2c0, true, true),
+            ] {
+                let imm = u32::from(if high { target } else { !target });
+                let bits = if thumb {
+                    (imm / 4096) | ((imm / 2048 % 2) << 10) | ((imm / 256 % 8) << 28) | ((imm % 256) << 16)
+                } else {
+                    ((imm / 4096) << 16) | (imm % 4096)
+                };
+                let check = |addr| super::field(kind, (addr, elf::STT_OBJECT), old, old | bits, 0x8000, Some(thumb));
+                check(address).unwrap();
+                if target == 0 {
+                    for bit in 0..16 {
+                        assert!(check(address ^ (1 << (bit + if high { 16 } else { 0 }))).is_err());
+                    }
+                }
+            }
+        }
+    }
 }

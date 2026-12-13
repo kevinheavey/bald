@@ -1,4 +1,4 @@
-//! Incremental wasm32 without input data or a start section.
+//! Incremental WebAssembly without input data or a start section.
 //! The caller separately checks regular contents and individual body slots.
 use crate::Error;
 use wasmparser::{Parser, Payload};

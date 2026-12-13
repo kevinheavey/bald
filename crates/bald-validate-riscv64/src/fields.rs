@@ -388,4 +388,57 @@ mod tests {
         assert!(map.translate(4).is_err());
         assert!(map.translate(24).is_err());
     }
+
+    // Map each successive bit of the signed displacement in halfwords
+    // to its instruction bit, following the RISC-V J/B/CJ/CB formats.
+    // Enumerate the entire immediate domain at fixed opcodes/registers.
+    #[test]
+    fn all_direct_displacements() {
+        use object::elf;
+        let formats: [(u32, u32, &[u32]); 4] = [
+            (elf::R_RISCV_JAL, 0xef, &[21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 20, 12, 13, 14, 15, 16, 17, 18, 19, 31]),
+            (elf::R_RISCV_BRANCH, 0x0020_9063, &[8, 9, 10, 11, 25, 26, 27, 28, 29, 30, 7, 31]),
+            (elf::R_RISCV_RVC_JUMP, 0xa001, &[3, 4, 5, 11, 2, 7, 6, 9, 10, 8, 12]),
+            (elf::R_RISCV_RVC_BRANCH, 0xe101, &[3, 4, 10, 11, 2, 5, 6, 12]),
+        ];
+        for (kind, base, bits) in formats {
+            let width = if bits.len() < 12 { 2 } else { 4 };
+            let bound = 1i64 << (bits.len() - 1);
+            for halfwords in -bound..bound {
+                let mut encoded = base;
+                for (i, dst) in bits.iter().enumerate() {
+                    encoded |= ((halfwords as u32 >> i) & 1) << dst;
+                }
+                let actual = super::displacement(kind, &base.to_le_bytes()[..width], &encoded.to_le_bytes()[..width]);
+                assert_eq!(actual.unwrap(), halfwords * 2);
+            }
+        }
+    }
+
+    // Four consecutive call slots, each retained, shortened to JAL or
+    // shortened to C.J. Construct the explicit map byte by byte, including
+    // the rule that no label may land inside a rewritten instruction.
+    #[test]
+    fn all_four_call_schedules() {
+        for mut plan in 0..81 {
+            let mut map = Edits::default();
+            let mut output = 0;
+            let mut reference = Vec::new();
+            for start in [0, 8, 16, 24] {
+                let kept = [8, 4, 2][plan % 3];
+                plan /= 3;
+                for byte in 0..8 {
+                    reference.push((byte == 0 || kept == 8).then_some(output + byte));
+                }
+                output += kept;
+                if kept < 8 {
+                    map.0.push(Cut { start, end: start + 8, removed: map.removed() + (8 - kept) });
+                }
+            }
+            reference.push(Some(output));
+            for (i, expected) in reference.into_iter().enumerate() {
+                assert_eq!(map.translate(i as u64).ok(), expected);
+            }
+        }
+    }
 }

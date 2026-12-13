@@ -1,7 +1,7 @@
 //! A replacement can leave its original strings and fixed-width constants in the pool.
 //! Account for them from a checked initial link of the same shape. Never use
 //! old bytes to discharge a live reference in the current link.
-use bald_validate_capture::Replay;
+use bald_validate_capture::{Replay, members::Members};
 use bald_validate_elf::ReadError::Unsupported;
 use bald_validate_elf::{Elf, ReadError, Section, parse, parse_pie};
 use bald_validate_invocation::{Driver, Invocation, select_dynamic};
@@ -26,20 +26,17 @@ fn compatible_pool(a: Section<'_>, b: Section<'_>) -> bool {
         }
 }
 
-pub fn compatible(initial: &Invocation, current: &Invocation) -> bool {
-    [initial, current]
-        .into_iter()
-        .all(|c| c.incremental && c.driver == Driver::Gnu && c.uses_dsos() && c.eh_frame_hdr && c.pie && !c.shared)
-        && initial.gc_sections == current.gc_sections
+fn hosted(cmd: &Invocation) -> bool {
+    cmd.incremental && cmd.driver == Driver::Gnu && cmd.uses_dsos() && cmd.eh_frame_hdr && cmd.pie && !cmd.shared
 }
 
-/// Retain the checked pool and command, allowing the rest of the initial
-/// image to be released before parsing the replacement. Input bytes are
-/// shared through the invocation's immutable reference-counted buffers.
+/// Retain only the checked pool, members and layout evidence needed for
+/// later publications. Unselected input buffers can be released.
 pub struct Baseline {
     copies: Copies,
     pub tables: Option<bald_validate_reserve::tables::Initial>,
-    invocation: Invocation,
+    gc_sections: bool,
+    members: Members,
     addr: u64,
     data: Box<[u8]>,
 }
@@ -57,7 +54,7 @@ pub struct Step<'a> {
 
 impl Baseline {
     pub fn accepts(&self, edit: &Invocation) -> bool {
-        compatible(&self.invocation, edit)
+        hosted(edit) && self.gc_sections == edit.gc_sections
     }
 
     pub fn advance<T, E>(
@@ -77,36 +74,55 @@ impl Baseline {
     }
 }
 
-impl Step<'_> {
-    /// An ordinary publication (including patch and restart) must pass
-    /// independently. It can replace the baseline only after that verdict.
-    pub fn prepare(self, out: &Elf<'_>, image: &[u8]) -> Result<Option<Self>, ReadError> {
-        if out.sections.iter().any(|s| s.name.starts_with(b".bald.")) {
-            return Ok(Some(self));
-        }
-        *self.reset = Some(snapshot(self.current, out, image)?);
+pub enum Pass<'a> {
+    Start(&'a Invocation, &'a mut Option<Baseline>),
+    Edit(Step<'a>),
+}
+
+impl<'a> Pass<'a> {
+    /// Record the initial or replacement baseline during the ordinary
+    /// output check. The caller publishes this state only on success.
+    pub fn prepare(self, out: &Elf<'_>, image: &[u8], inputs: &[&[u8]]) -> Result<Option<Step<'a>>, ReadError> {
+        let moved = out.sections.iter().any(|s| s.name.starts_with(b".bald."));
+        let (cmd, saved) = match self {
+            Self::Start(..) if moved => {
+                return Err(Unsupported("expected initial and re-placed hosted captures".into()));
+            }
+            Self::Start(cmd, _) if !hosted(cmd) => {
+                return Err(Unsupported("expected initial hosted incremental GNU PIE".into()));
+            }
+            Self::Start(cmd, saved) => (cmd, saved),
+            Self::Edit(step) if moved => return Ok(Some(step)),
+            Self::Edit(step) => (step.current, step.reset),
+        };
+        *saved = Some(snapshot(cmd, out, image, inputs)?);
         Ok(None)
     }
 }
 
 pub fn retain(initial: &Replay) -> Result<Baseline, ReadError> {
     let cold = parse_pie(&initial.image)?;
-    if cold.sections.iter().any(|s| s.name.starts_with(b".bald.")) {
-        return Err(Unsupported("expected initial and re-placed hosted captures".into()));
-    }
-    if !compatible(&initial.invocation, &initial.invocation) {
-        return Err(Unsupported("expected initial hosted incremental GNU PIE".into()));
-    }
-    snapshot(&initial.invocation, &cold, &initial.image)
+    let mut saved = None;
+    let selected = select_dynamic(&initial.invocation).map_err(|why| Unsupported(format!("{why:?}")))?;
+    Pass::Start(&initial.invocation, &mut saved).prepare(&cold, &initial.image, &selected.objects)?;
+    saved.ok_or_else(|| Unsupported("expected initial hosted incremental GNU PIE".into()))
 }
 
-fn snapshot(cmd: &Invocation, cold: &Elf<'_>, image: &[u8]) -> Result<Baseline, ReadError> {
+fn snapshot(cmd: &Invocation, cold: &Elf<'_>, image: &[u8], inputs: &[&[u8]]) -> Result<Baseline, ReadError> {
     let old = output(cold, b".rodata")?.1;
     if old.size != old.data.len() as u64 {
         return Err(Unsupported("expected file-backed initial pool".into()));
     }
     let tables = bald_validate_reserve::tables::retain(cold, image)?;
-    Ok(Baseline { copies: Copies::new(), tables, invocation: cmd.clone(), addr: old.addr, data: old.data.into() })
+    let members = Members::record(&cmd.inputs, inputs).ok_or("selection outside captured inputs")?;
+    Ok(Baseline {
+        copies: Copies::new(),
+        tables,
+        gc_sections: cmd.gc_sections,
+        members,
+        addr: old.addr,
+        data: old.data.into(),
+    })
 }
 
 pub fn check(initial: Option<&Baseline>, image: &Elf<'_>, moved: bool, plain: u64) -> Result<(), ReadError> {
@@ -136,57 +152,16 @@ pub struct Inputs<'a> {
     pub atoms: BTreeMap<Id, &'a [u8]>,
 }
 
-fn definitions<'a>(obj: &Elf<'a>) -> Vec<&'a [u8]> {
-    let mut names: Vec<_> =
-        obj.symbols.iter().filter(|s| s.bind == 1 && s.section != 0 && !s.name.is_empty()).map(|s| s.name).collect();
-    names.sort_unstable();
-    names
-}
-
-// A new reference can extract the same archive members in a different
-// order. Match only uniquely identified sets of strong definitions. This
-// order describes physical slots; binding, GC, references and symbol checks
-// all keep the newly selected input indices.
-fn permutation(old: &[&[u8]], current: &[&[u8]], objects: &[Elf<'_>]) -> Result<Vec<usize>, ReadError> {
-    let mut remaining = BTreeMap::new();
-    let mut order: Vec<_> = (0..objects.len()).collect();
-    for (i, obj) in objects.iter().enumerate() {
-        if current[i] == old[i] {
-            continue;
-        }
-        let names = definitions(obj);
-        if names.is_empty() || remaining.insert(names, i).is_some() {
-            return Err(Unsupported("ambiguous changed object identities".into()));
-        }
-    }
-    for (i, &bytes) in old.iter().enumerate() {
-        if current[i] == bytes {
-            continue;
-        }
-        let names = definitions(&parse(bytes)?);
-        order[i] = remaining.remove(&names).ok_or_else(|| Unsupported("changed object definition set".into()))?;
-    }
-    if order.iter().copied().eq(0..objects.len()) {
-        order.clear()
-    }
-    Ok(order)
-}
-
-/// The outer entry point validates the initial capture first. Re-select
-/// its archives from that invocation, independent of the current output.
+/// The previous member order comes from the independently checked prior
+/// link. The current link must resolve its own archive selection.
 pub fn inputs<'a>(step: Option<Step<'a>>, current: &[&[u8]], objects: &[Elf<'_>]) -> Result<Inputs<'a>, ReadError> {
     let mut retired = Inputs::default();
     let Some(step) = step else { return Ok(retired) };
     let initial = step.initial;
     retired.step = Some(step);
-    let selected = select_dynamic(&initial.invocation).map_err(|why| Unsupported(format!("{why:?}")))?;
-    if selected.objects.len() != objects.len() || objects.len() != current.len() {
-        return Err(Unsupported("different object count in initial link".into()));
-    }
-    if !initial.invocation.gc_sections {
-        retired.prior.order = permutation(&selected.objects, current, objects)?;
-    }
-    for (pos, bytes) in selected.objects.into_iter().enumerate() {
+    let selected = initial.members.views();
+    retired.prior = Prior::from_captures(&selected, current, objects, initial.gc_sections)?;
+    for (pos, bytes) in selected.into_iter().enumerate() {
         let file = retired.prior.order.get(pos).copied().unwrap_or(pos);
         if current[file] == bytes {
             continue;
@@ -198,7 +173,7 @@ pub fn inputs<'a>(step: Option<Step<'a>>, current: &[&[u8]], objects: &[Elf<'_>]
         }
         for (i, (&a, &b)) in prior.sections.iter().zip(&obj.sections).enumerate() {
             if (a.name == b".text" || a.name.starts_with(b".text.")) && a.size != b.size {
-                if initial.invocation.gc_sections
+                if initial.gc_sections
                     || a.name != b.name
                     || (a.kind, b.kind) != (1, 1)
                     || (a.flags, b.flags) != (6, 6)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check wasm32 links of zlib's Adler-32 implementation with Clang 18 and Node."""
+"""Check wasm32 or memory64 links of zlib's Adler-32 implementation with Clang 18 and Node."""
 import argparse
 import hashlib
 import io
@@ -21,7 +21,8 @@ const m = new WebAssembly.Module(fs.readFileSync(process.argv[1]));
 const {memory, digest} = new WebAssembly.Instance(m).exports;
 const data = fs.readFileSync("payload");
 new Uint8Array(memory.buffer, 4096, data.length).set(data);
-console.log(JSON.stringify(process.argv.slice(2).map(n => digest(4096, Number(n)) >>> 0)));
+const pointer = process.argv[2] === "wasm64" ? 4096n : 4096;
+console.log(JSON.stringify(process.argv.slice(3).map(n => digest(pointer, Number(n)) >>> 0)));
 """
 
 
@@ -36,7 +37,8 @@ def run(*cmd):
 
 
 def check(args, driver, gc, image, old=None):
-    cmd = [args.validator, driver, gc, "digest", image, "digest.o", "adler32.o"]
+    flags = ["--memory64"] if args.memory64 else []
+    cmd = [args.validator, *flags, driver, gc, "digest", image, "digest.o", "adler32.o"]
     report = subprocess.run(cmd, text=True, capture_output=True, timeout=30)
     if old:
         require(report.returncode == 1 and report.stderr.startswith("contradiction:") and old in report.stderr,
@@ -51,7 +53,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("zlib", "linker", "validator", "destination"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--memory64", action="store_true", help="use wasm64 for Clang, both linkers and validation")
     args = parser.parse_args()
+    arch = "wasm64" if args.memory64 else "wasm32"
     args.linker = args.linker.resolve(strict=True)
     args.validator = args.validator.resolve(strict=True)
     source = args.zlib.read_bytes()
@@ -65,13 +69,13 @@ def main():
     Path("payload").write_bytes(payload)
 
     def exercise(image, seed):
-        actual = run("node", "-e", NODE, image, *map(str, LENGTHS))
+        actual = run("node", "-e", NODE, image, arch, *map(str, LENGTHS))
         expected = [zlib.adler32(payload[:n], seed) for n in LENGTHS]
         require(json.loads(actual.stdout) == expected, f"{image}: wrong checksum")
 
-    cc = ["clang", "--target=wasm32", "-O2", "-ffreestanding", "-DZ_SOLO", "-c"]
+    cc = ["clang", f"--target={arch}", "-O2", "-ffreestanding", "-DZ_SOLO", "-c"]
     run(*cc, "adler32.c")
-    inputs = ["--no-entry", "--export=digest", "digest.o", "adler32.o"]
+    inputs = [f"-m{arch}", "--no-entry", "--export=digest", "digest.o", "adler32.o"]
     bald = [args.linker, "-flavor", "wasm"]
     for i, route in enumerate(["wasm-write", "null-link", "patch-link", "wasm-write", "null-link"]):
         seed = 1 if i < 2 else 17

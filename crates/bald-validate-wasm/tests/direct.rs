@@ -9,6 +9,9 @@ use std::path::Path;
 use std::process::Command;
 use wasmparser::{Operator, Parser, Payload, Validator};
 
+mod memory64;
+mod wide;
+
 const APP: &str = r#"
 extern int left(int), right(int);
 int entry(void) { return left(4) + right(7); }
@@ -28,13 +31,21 @@ fn run(command: &mut Command) -> String {
 }
 
 fn compile(dir: &Path, name: &str, source: &str) -> Vec<u8> {
+    compile_for(dir, name, source, "--target=wasm32")
+}
+
+fn compile_for(dir: &Path, name: &str, source: &str, target: &str) -> Vec<u8> {
     let file = format!("{name}.c");
     fs::write(dir.join(&file), source).unwrap();
-    run(Command::new("clang").current_dir(dir).args(["--target=wasm32", "-O2", "-ffreestanding", "-c", &file]));
+    run(Command::new("clang").current_dir(dir).args([target, "-O2", "-ffreestanding", "-c", &file]));
     fs::read(dir.join(format!("{name}.o"))).unwrap()
 }
 
 fn link(dir: &Path, runtime: Runtime, gc: bool, expected: i32) -> (Vec<u8>, String) {
+    link_for(dir, runtime, gc, expected, false)
+}
+
+fn link_for(dir: &Path, runtime: Runtime, gc: bool, expected: i32, memory64: bool) -> (Vec<u8>, String) {
     let mut ld = if runtime == Runtime::Lld {
         Command::new("wasm-ld")
     } else {
@@ -48,6 +59,9 @@ fn link(dir: &Path, runtime: Runtime, gc: bool, expected: i32) -> (Vec<u8>, Stri
         }
         ld
     };
+    if memory64 {
+        ld.arg("-mwasm64");
+    }
     let log = run(ld
         .current_dir(dir)
         .args(["--no-entry", "--export=entry"])

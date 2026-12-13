@@ -134,8 +134,10 @@ pub struct HostedHistory(retired::Baseline);
 
 impl HostedHistory {
     pub fn start(initial: &Replay) -> Result<Self, Error> {
-        validate_invocation(&initial.invocation, &initial.image).map_err(|e| e.context("initial link"))?;
-        retired::retain(initial).map(Self).map_err(output_error)
+        let mut saved = None;
+        let pass = retired::Pass::Start(&initial.invocation, &mut saved);
+        command(&initial.invocation, &initial.image, Some(pass)).map_err(|e| e.context("initial link"))?;
+        saved.map(Self).ok_or_else(|| Error::Unsupported("expected initial hosted incremental GNU PIE".into()))
     }
 
     /// Retain the new copy evidence only if the entire link passes.
@@ -143,7 +145,7 @@ impl HostedHistory {
         if !self.0.accepts(&edit.invocation) {
             return Err(Error::Unsupported("expected two hosted incremental GNU PIE links".into()));
         }
-        self.0.advance(&edit.invocation, |step| command(&edit.invocation, &edit.image, Some(step)))
+        self.0.advance(&edit.invocation, |step| command(&edit.invocation, &edit.image, Some(retired::Pass::Edit(step))))
     }
 }
 
@@ -153,7 +155,7 @@ pub fn validate_after(initial: impl std::borrow::Borrow<Replay>, edit: &Replay) 
     history.validate(edit)
 }
 
-fn command(cmd: &Invocation, image: &[u8], initial: Option<retired::Step<'_>>) -> Result<Coverage, Error> {
+fn command(cmd: &Invocation, image: &[u8], initial: Option<retired::Pass<'_>>) -> Result<Coverage, Error> {
     if !cmd.checkable_options() {
         return Err(Error::Unsupported(format!("unchecked output options {:?}", cmd.unchecked)));
     }
@@ -178,7 +180,7 @@ fn command(cmd: &Invocation, image: &[u8], initial: Option<retired::Step<'_>>) -
     if cmd.uses_dsos() {
         let mode = options.pie.unwrap_or(bald_validate_pie::Mode::Rela);
         let options = Options { pie: None, ..options };
-        return bald_validate_input::hosted::with_client(cmd, image, |objects, request| {
+        return bald_validate_input::hosted::with_client(cmd, |objects, request| {
             check(&options, objects, image, None, Some((request, cmd.pie || cmd.shared, mode)), Some((cmd, initial)))
                 .map(|(c, ..)| c)
         })
@@ -314,7 +316,7 @@ fn check<'a>(
     image: &'a [u8],
     previous: Option<&Prior<'_>>,
     request: Option<ClientRequest<'_>>,
-    commands: Option<(&Invocation, Option<retired::Step<'_>>)>,
+    commands: Option<(&Invocation, Option<retired::Pass<'_>>)>,
 ) -> Result<Verdict<'a>, Error> {
     let (invocation, step) = commands.map(|(c, i)| (Some(c), i)).unwrap_or_default();
     let soname = invocation.and_then(|c| c.soname.as_deref().map(str::as_bytes));
@@ -390,13 +392,16 @@ fn check<'a>(
         parse(image)
     }
     .map_err(output_error)?;
+    if let Some(cmd) = invocation {
+        bald_validate_input::hosted::check_output(cmd, &out).map_err(output_error)?;
+    }
     if bindings.has_special_definitions(request.is_some())
         && (dynamic || options.reserved || options.replaced || options.emit_relocs || options.icf.is_some())
     {
         return Err(Error::Unsupported("absolute, COMMON and IFUNC definitions need a full static link".into()));
     }
     let common = bindings.common_prefix(&objects, &dead, &out, options.gc_sections)?;
-    let step = step.map(|s| s.prepare(&out, image)).transpose().map_err(output_error)?.flatten();
+    let step = step.map(|s| s.prepare(&out, image, inputs)).transpose().map_err(output_error)?.flatten();
     let initial = step.as_ref().map(|s| s.initial);
     let mut old = retired::inputs(step, inputs, &objects).map_err(output_error)?;
     let (layout, expected) = inventory(&objects, options, &dead, common, &old.prior)?;

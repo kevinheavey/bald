@@ -6,11 +6,17 @@ use bald_validate_elf::ReadError::{self, Unsupported};
 use bald_validate_invocation::{HashStyle as Style, Invocation, select_dynamic};
 use std::collections::BTreeMap;
 
-pub fn with_client<R>(
-    cmd: &Invocation,
-    image: &[u8],
-    validate: impl FnOnce(&[&[u8]], Request<'_>) -> R,
-) -> Result<R, ReadError> {
+/// Use the same parsed output as the placement and relocation checks.
+pub fn check_output(cmd: &Invocation, out: &bald_validate_elf::Elf<'_>) -> Result<(), ReadError> {
+    if cmd.unchecked.iter().any(|f| f == "--strip-debug")
+        && out.sections.iter().any(|s| s.name.starts_with(b".debug") || s.name.starts_with(b".zdebug"))
+    {
+        return Err(ReadError::Malformed("debug sections retained despite --strip-debug".into()));
+    }
+    Ok(())
+}
+
+pub fn with_client<R>(cmd: &Invocation, validate: impl FnOnce(&[&[u8]], Request<'_>) -> R) -> Result<R, ReadError> {
     if cmd.shared && (cmd.interpreter.is_some() || cmd.entry.is_some() || cmd.gc_sections || cmd.pie) {
         return Err(Unsupported("hosted shared object must have no interpreter, entry or GC".into()));
     }
@@ -20,13 +26,6 @@ pub fn with_client<R>(
         || cmd.entry.as_deref().is_some_and(|s| s != "_start")
     {
         return Err(Unsupported("dynamic executable profile".into()));
-    }
-    if cmd.unchecked.iter().any(|f| f == "--strip-debug") {
-        let out =
-            if cmd.pie { bald_validate_elf::parse_pie(image) } else { bald_validate_elf::parse_dynamic_exec(image) }?;
-        if out.sections.iter().any(|s| s.name.starts_with(b".debug") || s.name.starts_with(b".zdebug")) {
-            return Err(ReadError::Malformed("debug sections retained despite --strip-debug".into()));
-        }
     }
     if cmd.relr && !cmd.pie || cmd.icf.is_some() || cmd.emit_relocs || !cmd.checkable_options() {
         return Err(Unsupported("dynamic executable flags outside the client profile".into()));

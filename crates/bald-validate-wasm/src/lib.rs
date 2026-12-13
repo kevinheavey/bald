@@ -1,4 +1,4 @@
-//! Check a static wasm32 function link against the original relocatable objects.
+//! Check a static WebAssembly function link against the original relocatable objects.
 #![forbid(unsafe_code)]
 mod object;
 mod output;
@@ -53,8 +53,8 @@ impl Module<'_> {
     fn types(&mut self, reader: wasmparser::TypeSectionReader<'_>) -> Result<(), String> {
         for ty in reader.into_iter_err_on_gc_types() {
             let ty = ty.map_err(parse_error)?;
-            if ty.params().iter().chain(ty.results()).any(|&v| v != ValType::I32) {
-                return Err("only i32 function parameters and results".into());
+            if ty.params().iter().chain(ty.results()).any(|&v| !matches!(v, ValType::I32 | ValType::I64)) {
+                return Err("unsupported function parameter or result".into());
             }
             self.types.push(ty);
         }
@@ -71,16 +71,39 @@ fn valid(bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-/// Validate all application functions. No production linker data structures
+/// Validate all application functions for wasm32. No production linker data structures
 /// or object-to-output ordering assumptions are used.
 pub fn validate(objects: &[&[u8]], image: &[u8], export: &str, gc: bool, runtime: Runtime) -> Result<Coverage, Error> {
+    validate_width(objects, image, export, gc, runtime, false)
+}
+
+/// Check a memory64 link. The request, every object and the output
+/// must agree on address width. Function indices are still u32.
+pub fn validate64(
+    objects: &[&[u8]],
+    image: &[u8],
+    export: &str,
+    gc: bool,
+    runtime: Runtime,
+) -> Result<Coverage, Error> {
+    validate_width(objects, image, export, gc, runtime, true)
+}
+
+fn validate_width(
+    objects: &[&[u8]],
+    image: &[u8],
+    export: &str,
+    gc: bool,
+    runtime: Runtime,
+    memory64: bool,
+) -> Result<Coverage, Error> {
     if export.is_empty() || matches!(export, "__wasm_call_ctors" | "memory") {
         return Err(Error::Unsupported("invalid root name".into()));
     }
     let files = objects
         .iter()
         .enumerate()
-        .map(|(i, data)| object::read(data).map_err(|why| Error::Unsupported(format!("object {i}: {why}"))))
+        .map(|(i, data)| object::read(data, memory64).map_err(|why| Error::Unsupported(format!("object {i}: {why}"))))
         .collect::<Result<Vec<_>, _>>()?;
     let mut definitions = BTreeMap::new();
     let mut signatures = BTreeMap::new();
@@ -107,7 +130,7 @@ pub fn validate(objects: &[&[u8]], image: &[u8], export: &str, gc: bool, runtime
         }
     }
     let incremental = runtime == Runtime::BaldIncremental;
-    let out = output::read(image, export, gc, runtime).map_err(Error::Contradiction)?;
+    let out = output::read(image, export, gc, runtime, memory64).map_err(Error::Contradiction)?;
     if incremental {
         reserved::check(image, gc)?;
     }

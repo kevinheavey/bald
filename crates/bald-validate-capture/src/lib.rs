@@ -5,6 +5,7 @@
 //! This checks input provenance and integrity, never linker output semantics.
 #![forbid(unsafe_code)]
 pub mod files;
+pub mod members;
 
 use bald_validate_invocation::{Invocation, inventory_with};
 use serde::{Deserialize, Serialize};

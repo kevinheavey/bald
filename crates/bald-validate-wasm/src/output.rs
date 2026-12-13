@@ -9,7 +9,13 @@ pub struct Image<'a> {
     pub functions: BTreeMap<&'a str, usize>,
 }
 
-pub fn read<'a>(bytes: &'a [u8], export: &str, gc: bool, runtime: Runtime) -> Result<Image<'a>, String> {
+pub fn read<'a>(
+    bytes: &'a [u8],
+    export: &str,
+    gc: bool,
+    runtime: Runtime,
+    memory64: bool,
+) -> Result<Image<'a>, String> {
     valid(bytes)?;
     let mut module = Module::default();
     let mut functions = BTreeMap::new();
@@ -53,7 +59,7 @@ pub fn read<'a>(bytes: &'a [u8], export: &str, gc: bool, runtime: Runtime) -> Re
             Payload::MemorySection(rows) => {
                 for row in rows {
                     let ty = row.map_err(parse_error)?;
-                    if ty.memory64
+                    if ty.memory64 != memory64
                         || ty.shared
                         || ty.maximum.is_some()
                         || ty.page_size_log2.is_some()
@@ -67,12 +73,15 @@ pub fn read<'a>(bytes: &'a [u8], export: &str, gc: bool, runtime: Runtime) -> Re
                 for row in rows {
                     let global = row.map_err(parse_error)?;
                     let mut ops = global.init_expr.get_operators_reader();
-                    let Operator::I32Const { value } = ops.read().map_err(parse_error)? else {
-                        return Err("expected constant stack pointer".into());
+                    let ty = if memory64 { ValType::I64 } else { ValType::I32 };
+                    let value = match (memory64, ops.read().map_err(parse_error)?) {
+                        (false, Operator::I32Const { value }) => i64::from(value),
+                        (true, Operator::I64Const { value }) => value,
+                        _ => return Err("wrong stack-pointer initializer".into()),
                     };
                     if !matches!(ops.read().map_err(parse_error)?, Operator::End)
                         || !ops.eof()
-                        || global.ty.content_type != ValType::I32
+                        || global.ty.content_type != ty
                         || !global.ty.mutable
                         || global.ty.shared
                         || stack.replace(value).is_some()
