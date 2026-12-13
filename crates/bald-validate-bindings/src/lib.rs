@@ -1,7 +1,10 @@
 //! Static symbol resolution and reachability from the selected input objects.
 #![forbid(unsafe_code)]
+mod common;
 pub mod debug;
 pub mod gc;
+const SHN_ABS: usize = 0xfff1;
+const SHN_COMMON: usize = 0xfff2;
 use bald_validate_placement::{Location, ordinary::family};
 use gc::Discarded;
 
@@ -37,6 +40,9 @@ fn select(previous: Option<Definition>, next: Definition) -> Option<Definition> 
 pub struct Bindings<'a> {
     defs: BTreeMap<&'a [u8], Definition>,
     required: BTreeSet<&'a [u8]>,
+    special: bool,
+    absolute: BTreeMap<&'a [u8], (u64, u64, u8)>,
+    commons: BTreeMap<&'a [u8], common::Common>,
 }
 
 fn label(name: &[u8]) -> String {
@@ -44,6 +50,9 @@ fn label(name: &[u8]) -> String {
 }
 
 fn value(s: Symbol<'_>, locations: &Locations, file: usize) -> Result<(usize, u64), Error> {
+    if s.section == SHN_ABS {
+        return Ok((SHN_ABS, s.value));
+    }
     let loc = locations
         .get(&(file, s.section))
         .ok_or_else(|| Error::Unsupported(format!("no placement for symbol {:?}", label(s.name))))?;
@@ -103,16 +112,34 @@ impl<'a> Bindings<'a> {
                 }
                 continue;
             }
-            let section = obj
-                .sections
-                .get(s.section)
-                .filter(|sec| sec.flags & 2 != 0)
-                .ok_or_else(|| Error::Unsupported(format!("symbol {row} outside ordinary sections")))?;
-            if s.kind != 3 && (s.kind == 6) != bald_validate_tls::is_tls(section) {
-                return Err(Error::Unsupported("symbol type disagrees with TLS storage".into()));
+            self.special |= matches!(s.section, SHN_ABS | SHN_COMMON);
+            if matches!(s.section, SHN_ABS | SHN_COMMON) && matches!(s.name, b"_start" | b"_init" | b"_fini") {
+                return Err(Error::Unsupported("absolute or common startup symbol".into()));
             }
-            if s.value > section.size || s.size > section.size - s.value {
-                return Err(Error::Unsupported(format!("symbol {row} outside its contribution")));
+            if s.section == SHN_COMMON {
+                self.tentative(s, file, row)?;
+                continue;
+            } else if s.section == SHN_ABS {
+                if s.kind > 2 || s.name.is_empty() || s.vis != 0 {
+                    return Err(Error::Unsupported(format!("absolute symbol {row} metadata")));
+                }
+                // GNU accepts repeated identical strong absolute definitions.
+                let metadata = (s.value, s.size, s.kind);
+                if s.bind == 1 && self.absolute.insert(s.name, metadata) == Some(metadata) {
+                    continue;
+                }
+            } else {
+                let section = obj
+                    .sections
+                    .get(s.section)
+                    .filter(|sec| sec.flags & 2 != 0)
+                    .ok_or_else(|| Error::Unsupported(format!("symbol {row} outside ordinary sections")))?;
+                if s.kind != 3 && (s.kind == 6) != bald_validate_tls::is_tls(section) {
+                    return Err(Error::Unsupported("symbol type disagrees with TLS storage".into()));
+                }
+                if s.value > section.size || s.size > section.size - s.value {
+                    return Err(Error::Unsupported(format!("symbol {row} outside its contribution")));
+                }
             }
             if s.bind == 0 {
                 continue;
@@ -125,7 +152,12 @@ impl<'a> Bindings<'a> {
         Ok(())
     }
 
-    pub fn complete(&self, defer_unresolved: bool) -> Result<(), Error> {
+    pub fn has_special_definitions(&self) -> bool {
+        self.special
+    }
+
+    pub fn complete(&mut self, defer_unresolved: bool) -> Result<(), Error> {
+        self.resolve_commons();
         if !defer_unresolved && let Some(&name) = self.required.iter().find(|name| !self.defs.contains_key(**name)) {
             return Err(Error::Contradiction(format!("unresolved strong name {:?}", label(name))));
         }
@@ -154,7 +186,17 @@ impl<'a> Bindings<'a> {
 
     pub fn address(&self, objects: &[Elf<'_>], locations: &Locations, file: usize, row: usize) -> Result<u64, Error> {
         match self.target(file, row, objects[file].symbols[row])? {
-            Some((owner, index)) => Ok(value(objects[owner].symbols[index], locations, owner)?.1),
+            Some((owner, index)) => {
+                let winner = objects[owner].symbols[index];
+                if winner.section == SHN_COMMON {
+                    self.commons
+                        .get(winner.name)
+                        .and_then(|c| c.address)
+                        .ok_or_else(|| Error::Contradiction("missing live COMMON location".into()))
+                } else {
+                    Ok(value(winner, locations, owner)?.1)
+                }
+            }
             None => Ok(0),
         }
     }
@@ -232,6 +274,9 @@ impl<'a> Bindings<'a> {
         }
         for (&name, d) in &self.defs {
             let expected = objects[d.file].symbols[d.row];
+            if expected.section == SHN_COMMON {
+                continue; // Metadata and location were checked by common_prefix.
+            }
             if dead.contains(&(d.file, expected.section)) {
                 if globals.contains_key(name) {
                     return Err(Error::Contradiction(format!("discarded definition {:?}", label(name))));

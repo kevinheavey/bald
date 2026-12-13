@@ -64,6 +64,9 @@ pub fn discarded(
             let sym = objects[file].symbols[index];
             if let Some((owner, row)) = bindings.target(file, index, sym)? {
                 let target = objects[owner].symbols[row].section;
+                if matches!(target, crate::SHN_ABS | crate::SHN_COMMON) {
+                    continue; // No outgoing edges. COMMON storage is checked separately.
+                }
                 if target == 0 || target >= objects[owner].sections.len() {
                     return Err(Error::Unsupported("GC target outside ordinary sections".into()));
                 }

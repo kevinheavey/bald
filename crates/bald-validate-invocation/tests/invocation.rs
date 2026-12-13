@@ -55,7 +55,7 @@ fn nested_response_paths_are_relative_to_the_cwd_and_spliced_in_order() {
     );
     assert_eq!(link.output, cwd.join("app name"));
     assert_eq!(link.entry.as_deref(), Some("_start"));
-    assert!(link.gc_sections && link.stripped && link.no_incremental && !link.build_id);
+    assert!(link.gc_sections && link.stripped && link.no_incremental && link.build_id == Default::default());
     assert_eq!(link.inputs.len(), 4);
     assert!(!link.inputs[0].state.static_only);
     assert!(link.inputs[1..].iter().all(|i| i.state.static_only));

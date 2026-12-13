@@ -1,0 +1,15 @@
+[package]
+name = "bald-validate-build-id"
+version = "0.1.0"
+publish = false
+license.workspace = true
+repository.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bald-validate-elf = { path = "../bald-validate-elf" }
+sha2 = "0.11"

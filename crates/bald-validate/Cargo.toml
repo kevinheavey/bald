@@ -11,6 +11,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+bald-validate-build-id = { path = "../bald-validate-build-id" }
 bald-validate-client = { path = "../bald-validate-client" }
 bald-validate-tls = { path = "../bald-validate-tls" }
 bald-validate-capture = { path = "../bald-validate-capture" }

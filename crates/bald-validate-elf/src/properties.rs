@@ -77,8 +77,12 @@ pub fn check(objects: &[Elf<'_>], image: &Elf<'_>) -> Result<(), ReadError> {
     if actual.map(|(_, p)| p) != (expected != Properties::default()).then_some(expected) {
         return Err(format!("wrong .note.gnu.property: expected {expected:?}").into());
     }
+    // Build IDs have a dedicated four-aligned segment. Their checker
+    // verifies its uniqueness, geometry and contents.
+    let build_id = image.sections.iter().any(|s| s.name == b".note.gnu.build-id");
     for kind in [elf::PT_GNU_PROPERTY, elf::PT_NOTE] {
-        let mut segments = image.segments.iter().filter(|p| p.kind == kind);
+        let mut segments =
+            image.segments.iter().filter(|p| p.kind == kind && !(build_id && kind == elf::PT_NOTE && p.align == 4));
         let valid = match (segments.next(), actual) {
             (None, None) => true,
             (Some(p), Some((s, _))) => {

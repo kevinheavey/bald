@@ -22094,6 +22094,7 @@ version = "0.1.0"
 dependencies = [
  "bald-validate-archive",
  "bald-validate-bindings",
+ "bald-validate-build-id",
  "bald-validate-capture",
  "bald-validate-client",
  "bald-validate-dynsym",
@@ -22131,6 +22132,14 @@ dependencies = [
  "bald-validate-placement",
  "bald-validate-startup",
  "bald-validate-tls",
+]
+
+[[package]]
+name = "bald-validate-build-id"
+version = "0.1.0"
+dependencies = [
+ "bald-validate-elf",
+ "sha2",
 ]
 
 [[package]]
@@ -22198,6 +22207,7 @@ name = "bald-validate-invocation"
 version = "0.1.0"
 dependencies = [
  "bald-validate-archive",
+ "bald-validate-build-id",
  "tempfile",
 ]
 

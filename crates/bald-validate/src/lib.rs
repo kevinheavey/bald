@@ -25,6 +25,7 @@ pub struct Options {
     pub pie: Option<bald_validate_pie::Mode>,
     pub driver: Option<bald_validate_invocation::Driver>,
     pub execstack: Option<bool>,
+    pub build_id: bald_validate_build_id::BuildId,
     pub eh_frame_hdr: bool,
     pub text: Option<u64>,
     pub data: Option<u64>,
@@ -99,8 +100,13 @@ impl From<bald_validate_placement::Error> for Error {
     }
 }
 
-fn inventory(objects: &[Elf<'_>], options: &Options, dead: &gc::Discarded) -> Result<(Layout, Coverage), Error> {
-    let mut layout = Layout::default();
+fn inventory(
+    objects: &[Elf<'_>],
+    options: &Options,
+    dead: &gc::Discarded,
+    common: u64,
+) -> Result<(Layout, Coverage), Error> {
+    let mut layout = Layout::with_bss_prefix(common);
     let mut expected = Coverage::default();
     for (file, obj) in objects.iter().enumerate() {
         if obj.kind != 1 || obj.sections.is_empty() || !obj.segments.is_empty() {
@@ -171,6 +177,7 @@ pub fn validate_invocation(cmd: &bald_validate_invocation::Invocation, image: &[
         gc_sections: cmd.gc_sections,
         driver: Some(cmd.driver),
         execstack: cmd.execstack,
+        build_id: cmd.build_id,
         eh_frame_hdr: cmd.eh_frame_hdr,
         pie: cmd.pie.then_some(if cmd.relr { bald_validate_pie::Mode::Relr } else { bald_validate_pie::Mode::Rela }),
         ..Options::default()
@@ -178,7 +185,7 @@ pub fn validate_invocation(cmd: &bald_validate_invocation::Invocation, image: &[
     if (cmd.shared || cmd.pie) && (cmd.interpreter.is_some() || cmd.eh_frame_hdr) {
         return Err(Error::Unsupported("dynamic interpreter or unwind table".into()));
     }
-    if cmd.shared && !cmd.build_id && cmd.no_incremental && cmd.entry.is_none() {
+    if cmd.shared && cmd.no_incremental && cmd.entry.is_none() {
         use bald_validate_invocation::HashStyle;
         let hashes = match cmd.hash_style {
             Some(HashStyle::Gnu) => bald_validate_dynsym::HashStyle::Gnu,
@@ -202,11 +209,10 @@ pub fn validate_invocation(cmd: &bald_validate_invocation::Invocation, image: &[
     if cmd.soname.is_some()
         || cmd.version_script.is_some()
         || cmd.shared
-        || cmd.build_id
         || !cmd.no_incremental
         || cmd.entry.as_deref().is_some_and(|s| s != "_start")
     {
-        return Err(Error::Unsupported("expected a nonincremental executable with _start and no build ID".into()));
+        return Err(Error::Unsupported("expected a nonincremental executable with _start".into()));
     }
     let mode = match cmd.driver {
         Driver::Gnu => Mode::BaldGnu,
@@ -325,8 +331,13 @@ fn check<'a>(
     } else {
         groups.discarded.clone()
     };
-    let (layout, expected) = inventory(&objects, options, &dead)?;
+
     let out = if dynamic { bald_validate_elf::parse_pie(image) } else { parse(image) }.map_err(output_error)?;
+    if bindings.has_special_definitions() && (dynamic || options.reserved || options.replaced || options.emit_relocs) {
+        return Err(Error::Unsupported("absolute and COMMON definitions need a full static link".into()));
+    }
+    let common = bindings.common_prefix(&objects, &dead, &out, options.gc_sections)?;
+    let (layout, expected) = inventory(&objects, options, &dead, common)?;
     if options.emit_relocs
         && (options.pie.is_some() || options.reserved || options.replaced || options.stripped || options.gc_sections)
     {
@@ -352,6 +363,7 @@ fn check<'a>(
         )
         .map_err(output_error)?;
     }
+    options.build_id.check(&out, image).map_err(output_error)?;
     properties::check(&objects, &out).map_err(output_error)?;
     bald_validate_startup::stack_policy(&objects, &out, options.driver, options.execstack, options.emit_relocs)
         .map_err(output_error)?;
@@ -555,7 +567,7 @@ pub fn validate_library<'a>(
         .iter()
         .map(|b| parse(b).map_err(|e| Error::Unsupported(e.to_string())))
         .collect::<Result<Vec<_>, _>>()?;
-    let (layout, mut coverage) = inventory(&objects, options, &gc::Discarded::new())?;
+    let (layout, mut coverage) = inventory(&objects, options, &gc::Discarded::new(), 0)?;
     if coverage.fields != 0
         || objects.iter().flat_map(|o| &o.sections).any(|s| {
             debug::is_debug(s)
@@ -569,6 +581,7 @@ pub fn validate_library<'a>(
     }
     let out = bald_validate_elf::parse_pie(image).map_err(output_error)?;
     mapping::check_shared(&out).map_err(output_error)?;
+    options.build_id.check(&out, image).map_err(output_error)?;
     properties::check(&objects, &out).map_err(output_error)?;
     bald_validate_startup::check_stack(&objects, &out, options.driver, options.execstack).map_err(output_error)?;
     if options.stripped != out.symbols.is_empty() {

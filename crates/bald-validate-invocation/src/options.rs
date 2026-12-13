@@ -39,7 +39,7 @@ pub(crate) struct Flags<'a> {
     pub stripped: bool,
     pub emit_relocs: bool,
     pub no_incremental: bool,
-    pub build_id: bool,
+    pub build_id: bald_validate_build_id::BuildId,
     pub pie: bool,
     pub shared: bool,
     pub hash_style: Option<HashStyle>,
@@ -95,8 +95,10 @@ pub(crate) fn parse(words: &[String]) -> Result<Flags<'_>, Error> {
             "-s" | "--strip-all" => flags.stripped = true,
             "--no-incremental" => flags.no_incremental = true,
             "--incremental" => flags.no_incremental = false,
-            "--build-id" => flags.build_id = true,
-            "--build-id=none" => flags.build_id = false,
+            "--build-id" => flags.build_id = "sha1".parse().map_err(Unsupported)?,
+            _ if let Some(style) = arg.strip_prefix("--build-id=") => {
+                flags.build_id = style.parse().map_err(Unsupported)?;
+            }
             "-pie" | "--pie" if !flags.shared => flags.pie = true,
             "-no-pie" | "--no-pie" if !flags.shared => flags.pie = false,
             "-shared" | "--shared" if !flags.pie => flags.shared = true,

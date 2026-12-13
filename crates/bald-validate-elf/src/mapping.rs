@@ -79,6 +79,7 @@ fn check_loads(
         .collect();
     sections.sort_unstable_by_key(|s| s.addr);
     let properties = sections.iter().any(|s| s.name == b".note.gnu.property");
+    let build_id = sections.iter().any(|s| s.name == b".note.gnu.build-id");
     let mut protections = elf.segments.iter().filter(|p| p.kind == GNU_RELRO);
     let mut relro = protections.next();
     if protections.next().is_some() {
@@ -117,8 +118,9 @@ fn check_loads(
             }
             GNU_RELRO => continue,
             7 if !pie => continue, // PT_TLS is checked against the input module.
-            // The property checker matches note payloads and their headers.
-            NOTE | GNU_PROPERTY if properties => continue,
+            // Separate note checkers match payloads and their headers.
+            NOTE if properties || build_id => continue,
+            GNU_PROPERTY if properties => continue,
             2 | 3 if pie => continue,
             2 | 3 => return Err(Contradiction("unexpected dynamic segment or interpreter".into())),
             LOAD => {}
@@ -257,7 +259,7 @@ fn check_contents(
         let permissions = match s.name {
             b".text" => 5,
             b".init" | b".fini" if !pie => 5,
-            b".rodata" | b".eh_frame" | b".note.gnu.property" => 4,
+            b".rodata" | b".eh_frame" | b".note.gnu.property" | b".note.gnu.build-id" => 4,
             b".gnu.version" | b".gnu.version_d" | b".hash" | b".gnu.hash" | b".dynsym" | b".dynstr" | b".rela.dyn"
             | b".relr.dyn" | b".interp"
                 if pie =>
