@@ -671,6 +671,30 @@ fn validate_upfront_ranges(ranges: &[(u64, u64)], output_len: usize) -> Result<V
 mod tests {
     use super::*;
 
+    fn reused_file(file: &tempfile::NamedTempFile, size: u64) -> MapRequest<'_> {
+        MapRequest {
+            compare_reused: false,
+            path: file.path(),
+            file: file.as_file(),
+            prepared_map: None,
+            total_size: size,
+            symtab_off: size,
+            section_bytes: size,
+            sparse_output: false,
+            reused: true,
+            streaming_write: false,
+            upfront: &[],
+            upfront_code: (&[], bald_elf_types::Arch::X86_64, false),
+            stored: &[],
+        }
+    }
+
+    fn grow(file: &tempfile::NamedTempFile, map: MmapMut, size: u64) -> Result<MappedOutput> {
+        let request =
+            MapRequest { prepared_map: Some(map), reused: false, streaming_write: true, ..reused_file(file, size) };
+        bald_test_support_par::par(|par| map_output(par, request))
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn one_cpu_worker_prepares_output_without_a_helper() {
@@ -698,27 +722,8 @@ mod tests {
             let file = tempfile::NamedTempFile::new().unwrap();
             let bytes = vec![91; 1 << 20];
             std::fs::write(file.path(), &bytes).unwrap();
-            let MappedOutput { mut map, population, .. } = bald_test_support_par::par(|par| {
-                map_output(
-                    par,
-                    MapRequest {
-                        compare_reused: false,
-                        path: file.path(),
-                        file: file.as_file(),
-                        prepared_map: None,
-                        total_size: bytes.len() as u64,
-                        symtab_off: bytes.len() as u64,
-                        section_bytes: bytes.len() as u64,
-                        sparse_output: false,
-                        reused: true,
-                        streaming_write: false,
-                        upfront: &[],
-                        upfront_code: (&[], bald_elf_types::Arch::X86_64, false),
-                        stored: &[],
-                    },
-                )
-            })
-            .unwrap();
+            let MappedOutput { mut map, population, .. } =
+                bald_test_support_par::par(|par| map_output(par, reused_file(&file, bytes.len() as u64))).unwrap();
             assert!(population.handle.is_none());
             assert_eq!(&*map, bytes);
             map[8191] = 42;
@@ -735,27 +740,7 @@ mod tests {
         let mut map = unsafe { MmapMut::map_mut(file.as_file()) }.unwrap();
         map[8191] = 42;
         file.as_file().set_len(32768).unwrap();
-        let MappedOutput { mut map, population, .. } = bald_test_support_par::par(|par| {
-            map_output(
-                par,
-                MapRequest {
-                    compare_reused: false,
-                    path: file.path(),
-                    file: file.as_file(),
-                    prepared_map: Some(map),
-                    total_size: 32768,
-                    symtab_off: 32768,
-                    section_bytes: 32768,
-                    sparse_output: false,
-                    reused: false,
-                    streaming_write: true,
-                    upfront: &[],
-                    upfront_code: (&[], bald_elf_types::Arch::X86_64, false),
-                    stored: &[],
-                },
-            )
-        })
-        .unwrap();
+        let MappedOutput { mut map, population, .. } = grow(&file, map, 32768).unwrap();
         assert_eq!(map[8191], 42);
         map[32767] = 17;
         population.stop().unwrap();
@@ -768,26 +753,7 @@ mod tests {
         let file = tempfile::NamedTempFile::new().unwrap();
         file.as_file().set_len(8192).unwrap();
         let map = unsafe { MmapMut::map_mut(file.as_file()) }.unwrap();
-        let result = bald_test_support_par::par(|par| {
-            map_output(
-                par,
-                MapRequest {
-                    compare_reused: false,
-                    path: file.path(),
-                    file: file.as_file(),
-                    prepared_map: Some(map),
-                    total_size: 32768,
-                    symtab_off: 32768,
-                    section_bytes: 32768,
-                    sparse_output: false,
-                    reused: false,
-                    streaming_write: true,
-                    upfront: &[],
-                    upfront_code: (&[], bald_elf_types::Arch::X86_64, false),
-                    stored: &[],
-                },
-            )
-        });
+        let result = grow(&file, map, 32768);
         assert!(result.is_err());
     }
 
@@ -810,27 +776,8 @@ mod tests {
         expected[len - 100..].fill(2);
         expected[30 << 20..(30 << 20) + 2].fill(8);
         let range = (100usize, 30usize << 20);
-        let MappedOutput { map, population, .. } = bald_test_support_par::par(|par| {
-            map_output(
-                par,
-                MapRequest {
-                    compare_reused: false,
-                    path: file.path(),
-                    file: file.as_file(),
-                    prepared_map: None,
-                    total_size: len as u64,
-                    symtab_off: len as u64,
-                    section_bytes: len as u64,
-                    sparse_output: false,
-                    reused: true,
-                    streaming_write: false,
-                    upfront: &[(range.0 as u64, range.1 as u64)],
-                    upfront_code: (&[], bald_elf_types::Arch::X86_64, false),
-                    stored: &[],
-                },
-            )
-        })
-        .unwrap();
+        let request = MapRequest { upfront: &[(range.0 as u64, range.1 as u64)], ..reused_file(&file, len as u64) };
+        let MappedOutput { map, population, .. } = bald_test_support_par::par(|par| map_output(par, request)).unwrap();
         population.stop().unwrap();
         assert!(*map == *expected);
         drop((map, old));

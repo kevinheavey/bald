@@ -2,92 +2,39 @@ use anyhow::{Context, Result, bail};
 use bald_elf_arch_dynamic::dtv_bias;
 use bald_elf_types::Arch;
 use bald_error::implementation::integer_context as int_context;
-use bald_got_types::{GotEntry, GotTable, GotTarget};
-use bald_input_types::{FileId, FileRef, InputSymbolId, SymbolValue};
-use bald_layout_merge_types::{OutputSection, OutputSectionId};
+use bald_got_types::{GotEntry, GotTarget};
+use bald_input_types::{FileId, InputSymbolId};
+use bald_layout_merge_types::OutputSectionId;
 use bald_layout_types::GlobalSet;
-use bald_output_apply_types::{RelocationLayout, UnappliedPlaces};
+use bald_output_apply_types::RelocationLayout;
 use bald_resolve_types::{Definition, Resolution};
-#[derive(Clone, Copy)]
-pub struct GotLayout<'view, 'link> {
-    arch: Arch,
-    lld: bool,
-    ppc64_toc: u64,
-    outsecs: &'view [OutputSection],
+
+/// True for GLOB_DAT, or an unapplied base-relative slot not packed in RELR.
+/// The loader supplies the slot without reading its current contents.
+fn loader_fills(layout: &RelocationLayout<'_, '_>, imports: &GlobalSet, target: GotTarget) -> bool {
+    let Some(unapplied) = layout.unapplied else {
+        return false;
+    };
+    let relative = layout.pie && !unapplied.relr && !unapplied.apply_relative;
+    match target {
+        GotTarget::Global(global) => {
+            imports.contains(&global)
+                || (relative && layout.global_flags[global.index()] & bald_reloc_scan::GF_BASE_REL != 0)
+        }
+        GotTarget::Local(file, symbol) => {
+            let symbol = &layout.files[file.index()].symbols[symbol.index()];
+            relative && !symbol.is_abs() && !symbol.is_undef()
+        }
+    }
+}
+
+pub fn write(
+    output: &mut [u8],
+    resolution: &Resolution,
+    layout: &RelocationLayout<'_, '_>,
     got_sec: Option<OutputSectionId>,
-    got_addr: u64,
-    got: &'view GotTable,
-    values: &'view [&'link [SymbolValue]],
-    tls_base: u64,
-    tp_addr: u64,
-    shared: bool,
-    /// No loader will fill module ids: a static image or static PIE.
-    no_loader: bool,
-    /// `_DYNAMIC`, or zero in a static image: s390x's and SPARC's GOT[0].
-    dynamic_addr: u64,
-    /// `--no-apply-dynamic-relocs`: address slots the loader fills stay zero.
-    unapplied: Option<UnappliedPlaces<'view>>,
-    global_flags: &'view [u8],
-    files: &'view [FileRef<'link>],
-    pie: bool,
-    arm_plt: bool,
-    memtag: Option<&'view bald_aarch64_memtag::relocations::Tags>,
-}
-impl<'view, 'link> GotLayout<'view, 'link> {
-    pub fn of(relocation: RelocationLayout<'view, 'link>, got_sec: Option<OutputSectionId>) -> Self {
-        let dynamic = relocation.dynamic.as_ref();
-        Self {
-            arch: relocation.arch,
-            lld: relocation.lld,
-            ppc64_toc: relocation.ppc64_toc,
-            outsecs: relocation.outsecs,
-            got_sec,
-            got_addr: relocation.got_addr,
-            got: relocation.got,
-            values: relocation.values,
-            tls_base: relocation.tls_vaddr,
-            tp_addr: relocation.tp_addr,
-            shared: relocation.shared,
-            no_loader: dynamic.is_none_or(|dynamic| !dynamic.loader),
-            dynamic_addr: relocation.dynamic_addr,
-            unapplied: relocation.unapplied,
-            global_flags: relocation.global_flags,
-            files: relocation.files,
-            pie: relocation.pie,
-            // Only PIC outputs emit base-relative GOT records. Fixed images
-            // retain their absolute addresses when no loader record fills them.
-            memtag: dynamic.filter(|_| relocation.pie).and_then(|dynamic| dynamic.memtag),
-            arm_plt: relocation.arch.is_arm() && dynamic.is_some_and(|dynamic| dynamic.plt_sec.is_some()),
-        }
-    }
-    #[inline(always)]
-    fn tagged_size(&self, resolution: &Resolution<'_>, target: GotTarget) -> Option<u64> {
-        self.memtag.and_then(|tags| match target {
-            GotTarget::Global(global) => tags.global_size(self.files, resolution, global),
-            GotTarget::Local(file, symbol) => tags.size(self.files, resolution, InputSymbolId::new(file, symbol)),
-        })
-    }
-    /// True for GLOB_DAT, or an unapplied base-relative slot not packed in RELR.
-    /// The loader supplies the slot without reading its current contents.
-    fn loader_fills(&self, imports: &GlobalSet, target: GotTarget) -> bool {
-        let Some(unapplied) = self.unapplied else {
-            return false;
-        };
-        let relative = self.pie && !unapplied.relr && !unapplied.apply_relative;
-        match target {
-            GotTarget::Global(global) => {
-                imports.contains(&global)
-                    || (relative && self.global_flags[global.index()] & bald_reloc_scan::GF_BASE_REL != 0)
-            }
-            GotTarget::Local(file, symbol) => {
-                let symbol = &self.files[file.index()].symbols[symbol.index()];
-                relative && !symbol.is_abs() && !symbol.is_undef()
-            }
-        }
-    }
-}
-pub fn write(output: &mut [u8], resolution: &Resolution, layout: GotLayout<'_, '_>) -> Result<()> {
-    let Some(got_section) = layout.got_sec else {
+) -> Result<()> {
+    let Some(got_section) = got_sec else {
         return Ok(());
     };
     let output_section = layout.outsecs.get(got_section.index()).context("GOT output-section index is out of range")?;
@@ -95,7 +42,19 @@ pub fn write(output: &mut [u8], resolution: &Resolution, layout: GotLayout<'_, '
         return Ok(());
     }
     let own_module = !bald_got_types::tls::own_module_dynamic(layout.arch, layout.lld, layout.shared, layout.pie);
-    let tls_base = layout.tls_base;
+    let tls_base = layout.tls_vaddr;
+    let dynamic = layout.dynamic.as_ref();
+    let no_loader = dynamic.is_none_or(|dynamic| !dynamic.loader);
+    let arm_plt = layout.arch.is_arm() && dynamic.is_some_and(|dynamic| dynamic.plt_sec.is_some());
+    // Only PIC outputs emit base-relative GOT records. Fixed images
+    // retain their absolute addresses when no loader record fills them.
+    let memtag = dynamic.filter(|_| layout.pie).and_then(|dynamic| dynamic.memtag);
+    let tagged_size = |target| {
+        memtag.and_then(|tags| match target {
+            GotTarget::Global(global) => tags.global_size(layout.files, resolution, global),
+            GotTarget::Local(file, symbol) => tags.size(layout.files, resolution, InputSymbolId::new(file, symbol)),
+        })
+    };
     let target_value = |target: GotTarget| -> Result<u64> {
         Ok(match target {
             GotTarget::Global(index) => {
@@ -171,7 +130,7 @@ pub fn write(output: &mut [u8], resolution: &Resolution, layout: GotLayout<'_, '
         ))
         && section_size >= word
         || (layout.arch.is_arm() || layout.arch.is_loongarch())
-            && !layout.arm_plt
+            && !arm_plt
             && layout.got.entries.first().map_or(layout.got.size, |entry| entry.1) >= layout.got.word
             && section_size >= word
     {
@@ -186,7 +145,7 @@ pub fn write(output: &mut [u8], resolution: &Resolution, layout: GotLayout<'_, '
     if word == 8
         && !big
         && layout.got.entries.len() >= 64
-        && let Some(tags) = layout.memtag
+        && let Some(tags) = memtag
     {
         let entries = &layout.got.entries;
         let zeroed = if let Some((GotEntry::Addr(GotTarget::Local(file, _)), _)) = entries.first() {
@@ -225,12 +184,12 @@ pub fn write(output: &mut [u8], resolution: &Resolution, layout: GotLayout<'_, '
     // Reserved ABI words above remain outside the entries' contiguous span.
     if word == 8 && !big && layout.got.entries.len() >= 64 {
         let slots = &mut output[section_start..section_end];
-        let written = if layout.memtag.is_none() && layout.unapplied.is_none() {
+        let written = if memtag.is_none() && layout.unapplied.is_none() {
             write_addresses(slots, &layout.got.entries, target_value)?
         } else {
             write_addresses(slots, &layout.got.entries, |target| {
-                if layout.tagged_size(resolution, target).is_some()
-                    || imports.as_ref().is_some_and(|imports| layout.loader_fills(imports, target))
+                if tagged_size(target).is_some()
+                    || imports.as_ref().is_some_and(|imports| loader_fills(layout, imports, target))
                 {
                     Ok(0)
                 } else {
@@ -270,12 +229,12 @@ pub fn write(output: &mut [u8], resolution: &Resolution, layout: GotLayout<'_, '
         match entry {
             GotEntry::Addr(_) | GotEntry::AddrAt(..) => {
                 let (target, addend) = layout.got.address_entry(entry).context("missing addended GOT target")?;
-                if let Some(size) = layout.tagged_size(resolution, target) {
+                if let Some(size) = tagged_size(target) {
                     // An out-of-object addend is undone in the place; the
                     // loader supplies the tagged base and its RELA addend.
                     let value = if addend < 0 || addend as u64 >= size { addend.wrapping_neg() as u64 } else { 0 };
                     put(output, output_offset(), value);
-                } else if !imports.as_ref().is_some_and(|imports| layout.loader_fills(imports, target)) {
+                } else if !imports.as_ref().is_some_and(|imports| loader_fills(layout, imports, target)) {
                     put(output, output_offset(), target_value(target)?.wrapping_add(addend as u64));
                 }
             }
@@ -310,12 +269,12 @@ pub fn write(output: &mut [u8], resolution: &Resolution, layout: GotLayout<'_, '
                     put(output, output_offset() + word, value);
                 }
                 // Non-loader-bound executable TLS uses its known module ID.
-                if layout.no_loader || own_module && !loader_bound(target) {
+                if no_loader || own_module && !loader_bound(target) {
                     put(output, output_offset(), 1);
                 }
             }
             GotEntry::TlsLdIndex => {
-                if layout.no_loader || own_module {
+                if no_loader || own_module {
                     put(output, output_offset(), 1);
                 }
             }

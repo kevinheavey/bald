@@ -20,7 +20,6 @@ use rayon::prelude::*;
 struct JobWriter<'a, 'link> {
     context: Context<'a, 'link>,
     cache: cache::CacheRecorder<'link>,
-    icf_folded: &'a bald_folded_sections::FoldedSections,
     error: &'a CopyError,
     output: SharedMut<'a, u8>,
     validated: ValidatedOutput,
@@ -312,7 +311,6 @@ pub(super) fn run<'a>(
             layout: layout.relocation,
         },
         cache: request.inputs.cache,
-        icf_folded: layout.icf_folded,
         error: copy_error,
         output,
         validated,
@@ -391,6 +389,7 @@ fn run_fresh<'link>(
     overlap_merge: bool,
     prepared_covers_output: bool,
 ) -> Result<()> {
+    let icf_folded = writer.context.layout.icf_folded;
     if writer.context.layout.placements.len() != writer.context.files.len() {
         return Err(bald_error::internal("internal error: input files and placement tables differ in length"));
     }
@@ -418,7 +417,7 @@ fn run_fresh<'link>(
                 }
                 if section.sh_type == SHT_NOBITS
                     || section.sh_size == 0
-                    || (!writer.icf_folded.is_empty() && writer.icf_folded.contains(&section_id))
+                    || (!icf_folded.is_empty() && icf_folded.contains(&section_id))
                 {
                     continue;
                 }
@@ -482,8 +481,8 @@ fn run_fresh<'link>(
             if record && !file_jobs.is_empty() {
                 cache::record_jobs(cache_ref, object.cache_record, file_jobs, file_dels);
             }
-            if record && !writer.icf_folded.is_empty() {
-                bald_output_build::record_folded_comdats(cache_ref, file_index, object, writer.icf_folded);
+            if record && !icf_folded.is_empty() {
+                bald_output_build::record_folded_comdats(cache_ref, file_index, object, icf_folded);
             }
             Ok(())
         };

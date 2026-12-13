@@ -13530,7 +13530,6 @@ dependencies = [
  "bald-elf-types",
  "bald-error",
  "bald-error-core",
- "bald-folded-sections",
  "bald-input-cache-state",
  "bald-input-cache-types",
  "bald-input-types",
@@ -13574,7 +13573,6 @@ name = "bald-output-content-tables"
 version = "6.0.0"
 dependencies = [
  "anyhow",
- "bald-aarch64-memtag",
  "bald-aarch64-pauth-got",
  "bald-address-domains",
  "bald-elf-arch-dynamic",
