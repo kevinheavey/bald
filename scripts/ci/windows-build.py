@@ -60,6 +60,7 @@ def report(profile: Path, messages: Path, output: TextIO) -> None:
     tests = set()
     rebuilt = 0
     fresh = False
+    linker = None
     complete = False
     with messages.open(encoding="utf-8-sig") as stream:
         for line in stream:
@@ -68,8 +69,14 @@ def report(profile: Path, messages: Path, output: TextIO) -> None:
                 complete = message["success"]
             if message["reason"] != "compiler-artifact":
                 continue
-            if message["target"]["name"] == "bald" and message["target"]["kind"] == ["bin"]:
+            if (
+                message["target"]["name"] == "bald"
+                and message["target"]["kind"] == ["bin"]
+                and not message["profile"]["test"]
+                and message["executable"]
+            ):
                 fresh = message["fresh"]
+                linker = Path(message["executable"])
             for name in message["filenames"]:
                 path = Path(name)
                 library = path.suffix == ".rlib"
@@ -99,6 +106,17 @@ def report(profile: Path, messages: Path, output: TextIO) -> None:
     # Leave build scripts, their output directories and unknown units alone.
     obsolete = {p.parent.parent for p in root.glob("*/*/out/*.rlib")} - libraries
     print(f"Omitting {len(obsolete)} obsolete libraries")
+    if linker is not None and linker.is_file():
+        # Cargo reports target/<profile>/bald.exe, a hard link to the active
+        # build output. Keep every binary if Cargo copied it or changed layout.
+        binaries = {
+            path for path in root.glob(f"bald/*/out/{linker.name}")
+            if (path.parent.parent / "fingerprint/bin-bald.json").is_file()
+        }
+        active = {path for path in binaries if path.samefile(linker)}
+        if len(active) == 1:
+            print(f"Omitting {len(binaries) - 1} obsolete linker builds")
+            obsolete.update(path.parent.parent for path in binaries - active)
     if tests:
         retired = {p.parent.parent for p in root.glob("*/*/fingerprint/test-*.json")} - tests
         print(f"Omitting {len(retired)} obsolete test builds")
