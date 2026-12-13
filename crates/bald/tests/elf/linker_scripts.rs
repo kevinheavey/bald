@@ -3212,3 +3212,29 @@ fn lld_roots_absolute_inputs_in_symlinked_sysroot_scripts() {
         "staged sysroot layout script",
     );
 }
+
+/// An aligned `.tbss` between `.tdata` and `.data` in one declared LOAD
+/// takes no room in the load image. Its aligned start used to raise the load
+/// cursor, so ld.lld-mode `.data` got a load address and file offset past
+/// its address and the program read the wrong bytes.
+#[test]
+fn a_phdrs_load_tbss_does_not_move_the_following_data() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "t.s",
+        ".text\n.globl _start\n_start:\n mov dv(%rip), %edi\n mov $60, %eax\n syscall\n\
+         .section .tdata,\"awT\",@progbits\n.long 7\n\
+         .section .tbss,\"awT\",@nobits\n.p2align 6\n.zero 256\n\
+         .data\n.p2align 2\ndv: .long 42\n",
+    );
+    let script = t.write(
+        "t.ld",
+        "ENTRY(_start)\nPHDRS { text PT_LOAD FILEHDR PHDRS; data PT_LOAD; tls PT_TLS; }\n\
+         SECTIONS {\n  . = 0x400000 + SIZEOF_HEADERS;\n  .text : { *(.text) } :text\n\
+         . = ALIGN(0x10000);\n  .tdata : { *(.tdata) } :data :tls\n\
+         .tbss : { *(.tbss) } :data :tls\n  .data : { *(.data) } :data\n\
+         .bss : { *(.bss) } :data\n}\n",
+    );
+    let exe = link_as_ld_lld(&t, &["-T", script.to_str().unwrap()]);
+    assert_eq!(run(&exe).status.code(), Some(42));
+}
