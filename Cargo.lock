@@ -22112,6 +22112,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-validate-dynsym"
+version = "0.1.0"
+dependencies = [
+ "bald-validate-elf",
+ "object",
+ "tempfile",
+]
+
+[[package]]
 name = "bald-validate-elf"
 version = "0.1.0"
 dependencies = [

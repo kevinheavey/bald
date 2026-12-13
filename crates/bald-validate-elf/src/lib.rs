@@ -2,6 +2,7 @@
 //! Keep wire indices (including index zero) and symbol names as bytes.
 #![forbid(unsafe_code)]
 
+pub mod dynamic;
 pub mod mapping;
 pub mod properties;
 
