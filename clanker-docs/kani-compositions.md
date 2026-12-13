@@ -1,0 +1,267 @@
+# Composing Kani proofs across linker stages
+
+This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
+It keeps the 104-property baseline unchanged. The bounds below are part of
+each claim. The 21 new or widened harnesses reached all 61 explicit
+coverage goals. Native tests exercise larger interfaces that the verifier
+does not model.
+
+## Relative relocations
+
+### Encoding and writing
+
+[ELF32 and ELF64 pairs](../crates/bald-output-dyn-relocs/tests/relr.rs)
+pass two arbitrary even addresses of the target width to the real sort,
+encoder and section writer, at offset eight with zero or one spare word.
+The reader compares applications in order against independently sorted
+unique inputs using a 128-bit cursor. It checks every serialized word, the
+filler and an arbitrary byte outside the section. Each width reaches a
+padded duplicate, a reversed last-slot pair and different word residues.
+The verifier bounds vector growth with checked pushes into three slots.
+Formatting and disposing of errors fail the success proof.
+
+The native test enumerates every list of up to three sites over nine
+addresses per width. All 3,280 writes matched. All 1,638 short sections
+were refused with no bytes changed. Replacing the padding word with zero
+failed the padding assertion. The wide reader permits a cursor beyond the
+address limit after the last bit. The incremental reader is stricter.
+
+### Layout retries
+
+[Settlement](../crates/bald-layout-settle/src/relr.rs) passes the actual
+ELF64 encoder's words into the production decision twice. Independent
+slots 1–63 vary at a fixed base. Either the first reservation is too small
+or another table requires a retry. The proof checks growth, retention of
+spare capacity and the exact second bitmap. It also checks a removed or
+empty table after a retry. Other tables supply a single fit decision.
+These harnesses neither construct a complete layout nor prove convergence
+of the outer 16-pass loop. Allowing a 16-byte reservation to override a
+retry from another table failed the same-size native case.
+
+### Which sites enter RELR
+
+[One x86-64 PIE input](../crates/bald-reloc/tests/packing/check.rs) has
+a prefix deletion and an 8-bit original offset, deletion size and placement
+shift. The harness compares the collector's section and coordinate checks
+with the RELA writer's decision and independent arithmetic. It varies
+alignment from 1 to 8, SUBALIGN from unspecified through 1, 2 and 4, and
+the relocation width. It supplies untagged base-relative binding.
+The three covers distinguish an odd original offset that becomes even,
+SUBALIGN(1) suppression and an odd remapped offset at an even address.
+
+Requiring only one of the two alignment checks failed the native test.
+[Full PIE links](../crates/bald/tests/elf_dynamic_links/packed_dynamic_relocations.rs)
+check the ordered sites, the remaining RELA records and all three dynamic
+tags after a same-size move, with and without a GOT slot. A script can
+remove every packable site. Another places two sites at a base of
+2⁶⁴ − 512. The addresses fit but the next bitmap cursor overflows.
+Incremental rewrite refuses before queuing writes and accepts the same
+layout eight bytes lower. This is a linker-script test, with no assumption
+that a host loader maps these addresses.
+
+### Two edits to a packed table
+
+[The rewrite proofs](../crates/bald-elf-replace-relr/src/proofs.rs) supply
+a parsed dynamic table and a single linear file mapping. They change A,B
+to A,C and then B,C at three fixed adjacent addresses. The first table
+moves in the file. The second edit consumes the first edit's decoded
+words. Each edit checks the table extent, both dynamic updates and a
+symbolic signed addend. A separate deletion check empties the table and
+retains an odd, symbolic or non-relative RELA record. Pushes must fit their
+preallocations. A lemma checks the sort replacement against the library
+for zero, one or two arbitrary u64 values.
+
+An independent check uses the two-site encoder specification with zero
+or one trailing padding word. The incremental reader accepts exactly when
+every cursor fits in u64, including a direct increment and the full window
+after each bitmap. The [native test](../crates/bald-elf-replace-relr/src/history.rs)
+parses complete ELF64 fixtures again after applying the writes. With only
+eight bytes of room the helper fails before queuing table or tag writes.
+An addend can already be queued. Faults that retained the old site or
+zeroed its replacement addend each failed the comparison.
+
+The [capacity test](../crates/bald/tests/elf/replace.rs) grows a four-site
+input to 9,000 ten-byte strides. The data fits while the RELR table runs
+out of space. The caller must report that exact refusal, leave the original
+open file unchanged and publish a full link equal to an uncached link.
+This is a native regression for the caller's discard behaviour.
+
+### Authenticated relative relocations
+
+[Two identical data records and a file-backed GOT record](../crates/bald-pauth-relr/src/partition.rs)
+exercise the AArch64 planner, reservation, RELA filters and final place
+writes. Signed 64-bit addends determine eligibility. Packed records count
+with multiplicity while each address occurs once. The top 32 bits preserve
+the signing schema in either byte order. The GOT moves without changing
+the reservation. A separate history shrinks the partition by crossing a
+signed 32-bit limit and checks permanent RELA fallback even after rebound.
+The verifier checks ordering before skipping the identity sort and bounds
+pushes to three slots. Native tests caught stale words, a lost schema bit
+and counting unique sites as removed records. The input starts after symbol
+evaluation. Layout traversal, incompatible duplicates and final RELA byte
+serialization are outside this result.
+
+## GNU lookup through ELF headers
+
+[Two definitions of A](../crates/bald-dynamic/tests/headers/lookup.rs)
+carry arbitrary values through a fixed little-endian ELF64 section table.
+The production readers locate the version indices, symbols, linked strings
+and GNU hash. The query must use the hash and find the correct row and
+value or no visible definition. The proof varies weak binding of the first
+definition and version hiding of both. It supplies the serialized bytes.
+The [native round trip](../crates/bald-layout-dyn-info/tests/lookup/elf.rs)
+also constructs and orders the symbols, writes the tables and uses the
+shared-object parser. It checks seven queries in 64 cases and exercises
+a bad string link and a short version table. A stale offset failed the
+comparison. This extends the [GNU ordering work](kani-gnu-lookup.md) on
+a specific fixture. It does not cover arbitrary program or section headers.
+
+## Preview and publication
+
+[Publication](../crates/bald-elf-incr-endbr/tests/kani/publication.rs) and
+[preview](../crates/bald-output-patch/tests/fields.rs) meet at a one-file
+plan for an eight-byte absolute field at byte 193 of a 202-byte x86-64
+image. An unchanged field contributes no section. A changed field has one
+little-endian write. A pending route blocks preview. The consumer starts
+with arbitrary old data, covering the result of a previous successful edit.
+It compares an arbitrary file byte and any subrange of the ten-byte data
+window against wide arithmetic, with eight or nine expected reads to
+exercise linear and indexed access. The proof supplies the parsed data
+range and restricts validation to the pending-route check and one field.
+The index and the match list each hold at most one entry. The proof
+asserts that bound at the two sort calls, checks pushes against reserved
+capacity and rejects dispatch to other modes. It calls the production
+preview and validated write helper. Diagnostics, resource cleanup and
+filesystem transactions are outside the symbolic check.
+
+The native test parses the image, validates the complete plan, checks all
+66 read windows in each mode and commits twice. It then tries a no-op
+and a blocked edit. Dropping the indexed field failed the byte comparison.
+
+## Branch reach after inserting a thunk
+
+[One batch](../crates/bald-layout-veneer/tests/proofs/batch.rs) has an
+external call, a backward branch and a call at the exclusive batch end.
+Kani checks 16 slack values, two alignment phases and two ownership
+cases. It starts with three binned calls and two ordered ranges whose
+preconditions are checked. The production ownership sweep, reservation
+retry and final slot calculation must keep direct and redirected branches
+within the signed displacement range of −128 through 127 bytes.
+The native fixture also constructs the bin and publishes redirects from
+supplied routes. It excludes parallel scheduling and whole-image routing.
+Reversing the crossing adjustment failed both checks. Including the
+exclusive endpoint failed the native check.
+
+## PDB streams through the MSF directory
+
+[The fixture](../crates/bald-pdb-msf/tests/directory.rs) uses eight real
+512-byte pages. One arbitrary 513-byte stream crosses a page boundary and
+a second has three bytes. The writer emits the image in memory. The test
+checks physical page numbers, the directory, unique ownership and the
+reader's output at an arbitrary index of the first stream and every index
+of the second. A separate proof relates the eleven permitted word reads
+to the production decoder over arbitrary input bytes. Each use checks
+the actual word before returning the fixture value. The job starts outside
+a blocking section and fails if it attempts parallel work. The native
+test compares both complete streams, swaps two distinct pages and introduces
+a second claim on one page. Swapping preserves ownership but changes byte
+order. A duplicate claim must fail the ownership check.
+
+## Section liveness through conditional dependencies
+
+[Four sections](../crates/bald-gc-mark/tests/closure/check.rs) form a graph
+with a group A–B, conditional dependencies B→C and C→D scanned in reverse,
+an optional global reference C→A and an optional local reference D→B.
+The reference solution relaxes all edges for three rounds. The proof
+starts with any one root and compares the resulting bits with that least
+closed set. Separate harnesses check the production ordinary drain on
+reachable worklists and single-group activation on all 16 masks.
+The fixed point uses those contracts with assertions on the graph,
+live set, queue and conditional group.
+The fixture supplies resolved edges and armed frame dependencies.
+Kani runs the scope and spawn callbacks synchronously and rejects
+nested spawning. It excludes parent recording, object decoding and
+parallel scheduling. Native tests run the real sweep for all root masks
+with both optional edges varied independently.
+Five faults failed the assertions. They removed the group peer, dropped
+either reference, skipped expansion of D or ignored activation when no
+new successor was queued.
+
+## A surviving weak caller after two edits
+
+[The retained-use test](../crates/bald-elf-replace-imports-kept/src/history.rs)
+starts with a re-placed entry that records f18 and either f10 or f11.
+The next edit drops the old path from f18 to f19. When f10 still wins
+binding and its caller survives, the static relocation edge must keep
+f19 live. The relocated x86-64 call must then land at its freshly aligned
+address. The check decodes the signed displacement independently and
+checks both neighbouring instruction bytes. It varies the winning
+definition, replacement of the root, direction of the move and an
+eight-bit prefix. Kani supplies decoded facts, the name-to-owner mapping
+and the broken old chain. The native test uses the mapped parent table
+and rescue cache across 80 cases. Ignoring the retained reference during
+weak registration failed the liveness check. Whole-cache parsing and
+whole-process execution remain outside the proof.
+
+## Reproducing the checks
+
+The writer landed in `7037658b15`, settlement in `19d214a42d` and the
+next eight changes in `34cbadd0ae` through `9efe255d02`. The GC and PDB
+proofs landed in `1451a80e4e`. The widened publication proof landed in
+`55e215ab46`. The preview consumer accompanies this document.
+The runs used isolated checkouts of the corresponding changes. They do
+not represent a replay of every proof on a single revision.
+
+These checks used Kani 0.68.0 and CBMC 6.11.0. Select a package from
+the table or run the groups below. The runner enables stubbing, discovers
+the GC loop bounds and keeps unwinding assertions enabled. GC and field
+preview use MiniSAT with explicit arrays and SAT preprocessing disabled.
+The preview uses about 2.1 GiB of solver memory with checked pushes.
+The MSF round trip alone in this group disables automatic assertion
+reachability traces. The default run exhausted the shared machine's memory while
+processing those traces. The runner requires both explicit boundary
+witnesses and a successful completion record for that proof.
+
+```sh
+python3 scripts/kani.py bald-elf-relr bald-output-dyn-relocs bald-reloc bald-layout-settle
+python3 scripts/kani.py bald-elf-replace-relr bald-pauth-relr
+python3 scripts/kani.py bald-elf-incr-endbr bald-output-patch
+python3 scripts/kani.py bald-gc-mark bald-elf-replace-imports-kept
+python3 scripts/kani.py bald-dynamic bald-layout-veneer bald-pdb-msf
+cargo test --locked -p bald-layout-dyn-info -p bald-dynamic --lib
+cargo test --locked --no-default-features -p bald --test elf_dynamic_links --test elf_replace -- packed_dynamic_relocations::relr_ exhausted_relr_room
+```
+
+The native CLI cases need the repository's x86-64 ELF test tools.
+The capacity test also needs a working host C compiler. Run the package
+tests for any row with `cargo test --locked -p PACKAGE`. Use the same
+base as the proposed change to check CI selection.
+
+```sh
+git diff --name-only --no-renames -z "$BASE" HEAD | python3 scripts/kani-changes.py --matrix --base "$BASE"
+python3 scripts/check-kani-roadmap.py
+python3 scripts/kani-mutations.py --check
+```
+
+### Measurement notes
+
+Times below are rounded Kani verification seconds on a shared four-core
+machine with 16 GiB RAM. They exclude builds and vary with concurrent
+jobs. The counts concern only the new or widened harnesses. The native
+fault checks described above used isolated changes that were reverted.
+They are separate from the fixed milestone's automated replay catalog.
+
+| Package | Harnesses | Covers reached | Verification seconds by harness |
+| --- | ---: | ---: | --- |
+| bald-output-dyn-relocs | 2 | 6/6 | 210, 225 |
+| bald-reloc | 1 | 3/3 | 20 |
+| bald-layout-settle | 2 | 5/5 | 3, 169 |
+| bald-elf-replace-relr | 4 | 8/8 | 4, 40, 123, 376 |
+| bald-pauth-relr | 2 | 6/6 | 123, 179 |
+| bald-elf-incr-endbr | 1 | 7/7 | 1,007 |
+| bald-output-patch | 1 | 4/4 | 194 |
+| bald-gc-mark | 3 | 9/9 | 124, 141, 150 |
+| bald-elf-replace-imports-kept | 1 | 4/4 | 66 |
+| bald-dynamic | 1 | 3/3 | 410 |
+| bald-layout-veneer | 1 | 3/3 | 112 |
+| bald-pdb-msf | 2 | 3/3 | 16, 46 |

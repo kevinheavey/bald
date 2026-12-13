@@ -22,6 +22,17 @@ impl<'a> Preview<'a> {
     pub fn for_reads(image: &'a [u8], plan: &'a PatchPlan, reads: usize) -> anyhow::Result<Self> {
         let (arch, executable) = patched_exec_ranges(image)?;
         let validated = validate_patch_plan(image, plan)?;
+        Ok(Self::with_ranges(image, plan, reads, arch, executable, validated))
+    }
+
+    fn with_ranges(
+        image: &'a [u8],
+        plan: &'a PatchPlan,
+        reads: usize,
+        arch: Arch,
+        executable: Vec<(usize, usize)>,
+        validated: bald_output_patch_validate::ValidatedPatchPlan<'a>,
+    ) -> Self {
         let length = image.len();
         let (operations, _) = validated.into_parts();
         let index = (reads > 8).then(|| {
@@ -36,7 +47,7 @@ impl<'a> Preview<'a> {
                 Some((range, id))
             }))
         });
-        Ok(Self { index, length, image, operations, arch, lld: plan.lld, executable })
+        Self { index, length, image, operations, arch, lld: plan.lld, executable }
     }
 
     /// Read after original-byte repairs, copies, fills and relocation writes,
@@ -171,3 +182,24 @@ fn padding(arch: Arch, lld: bool, bytes: &mut [u8], at: usize, whole: Range<usiz
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(kani)]
+impl<'a> Preview<'a> {
+    /// The native test also checks the fixed ELF header. Start here with
+    /// its x86-64 architecture and non-executable data section.
+    pub fn for_data_proof(image: &'a [u8], plan: &'a PatchPlan, reads: usize) -> anyhow::Result<Self> {
+        let validated = bald_output_patch_validate::ValidatedPatchPlan::for_data_field_proof(image, plan)?;
+        Ok(Self::with_ranges(image, plan, reads, Arch::X86_64, vec![], validated))
+    }
+
+    /// Apply exactly the validated field operations inspected by this preview.
+    /// The native test checks the mapping, dispatch and output transaction.
+    pub fn apply_fields_for_proof(&self, image: &mut [u8], indexed: bool, changed: bool) {
+        assert!(self.index.is_some() == indexed);
+        assert!(self.operations.len() == usize::from(changed));
+        for operation in &self.operations {
+            let ValidatedPatchOperation::FieldWrite(write) = operation else { panic!("expected field") };
+            crate::apply_validated_write(image, write);
+        }
+    }
+}
