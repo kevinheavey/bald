@@ -17,7 +17,7 @@ use bald_pe_write_plan::{self as plan, Def, OutSec, Placement};
 use bald_pe_write_prepare::Prepared;
 use bald_pe_write_reloc::{RelocInput, apply_reloc_with_weak};
 use bald_pe_write_types::OutputSectionId;
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 struct Reloc {
     call: bool,
     symbol: usize,
@@ -77,7 +77,6 @@ pub struct Context {
     /// GNU ld's rule for PDB public functions (`ModuleMetadata::code_publics`).
     code_publics: bool,
     image_base: u64,
-    state: Vec<u8>,
     source_path: String,
     proof: [u8; 16],
 }
@@ -115,9 +114,23 @@ fn call(machine: u16, bytes: &[u8], at: usize, kind: u16) -> bool {
         _ => false,
     }
 }
-fn binding(c: &Context, symbol: usize, kind: u16) -> Option<&Reloc> {
-    c.sections.iter().flat_map(|s| &s.relocs).find(|r| r.symbol == symbol && r.kind == kind)
+// Preserve the first binding in object order for calls added by an edit.
+// Indices let prepare update section lengths without borrowing the entire context.
+type Bindings = FxHashMap<(usize, u16), (usize, usize)>;
+
+fn local_bindings<'a>(relocs: &'a [Reloc]) -> impl Fn((usize, u16)) -> Option<&'a Reloc> {
+    let mut index = FxHashMap::default();
+    if relocs.len() > 16 {
+        index.reserve(relocs.len());
+        for r in relocs {
+            index.entry((r.symbol, r.kind)).or_insert(r);
+        }
+    }
+    move |key| {
+        if index.is_empty() { relocs.iter().find(|r| (r.symbol, r.kind) == key) } else { index.get(&key).copied() }
+    }
 }
+
 pub fn prove_header(out: &mut Vec<u8>, o: &CoffObject<'_>) {
     for n in [
         o.header.machine as usize,
@@ -180,7 +193,11 @@ pub fn prove_symbols(
     Some(())
 }
 /// Returns header/symbol and section proofs, or why the object cannot patch.
-fn shape(o: &CoffObject<'_>, c: &Context) -> Result<([u8; 16], Vec<[u8; 16]>), &'static str> {
+fn shape(
+    o: &CoffObject<'_>,
+    c: &Context,
+    previous: Option<&Bindings>,
+) -> Result<([u8; 16], Vec<[u8; 16]>), &'static str> {
     const RANGE: &str = "a relocation or symbol is out of range";
     if o.sections.len() != c.sections.len() {
         return Err("its section count changed");
@@ -188,7 +205,6 @@ fn shape(o: &CoffObject<'_>, c: &Context) -> Result<([u8; 16], Vec<[u8; 16]>), &
     if o.symbols.len() != c.locals.len() {
         return Err("its symbol count changed");
     }
-    let known: FxHashSet<_> = c.sections.iter().flat_map(|s| &s.relocs).map(|r| (r.symbol, r.kind)).collect();
     let mut head = Vec::from(b"pe-debug-bindings".as_slice());
     prove_header(&mut head, o);
     let mut proofs = Vec::with_capacity(o.sections.len());
@@ -225,10 +241,14 @@ fn shape(o: &CoffObject<'_>, c: &Context) -> Result<([u8; 16], Vec<[u8; 16]>), &
         let mut calls = FxHashSet::default();
         for r in o.relocs(si) {
             if cached.editable && call(o.header.machine, bytes, r.virtual_address as usize, r.rtype) {
-                if !known.contains(&(r.symbol.index(), r.rtype)) {
-                    return Err("it calls a symbol the last link did not bind");
+                // A fresh record took its required calls from this very input.
+                if let Some(known) = previous {
+                    let key = (r.symbol.index(), r.rtype);
+                    if !known.contains_key(&key) {
+                        return Err("it calls a symbol the last link did not bind");
+                    }
+                    calls.insert(key);
                 }
-                calls.insert((r.symbol.index(), r.rtype));
                 continue;
             }
             bindings.push((r.symbol.index(), r.rtype));
@@ -244,7 +264,7 @@ fn shape(o: &CoffObject<'_>, c: &Context) -> Result<([u8; 16], Vec<[u8; 16]>), &
         let mut required: Vec<_> = cached.relocs.iter().filter(|r| r.call).map(|r| (r.symbol, r.kind)).collect();
         required.sort_unstable();
         required.dedup();
-        if required.iter().any(|r| !calls.contains(r)) {
+        if previous.is_some() && required.iter().any(|r| !calls.contains(r)) {
             return Err("it no longer makes a call the last link bound");
         }
         put(&mut out, required.len());
@@ -279,18 +299,27 @@ fn shape(o: &CoffObject<'_>, c: &Context) -> Result<([u8; 16], Vec<[u8; 16]>), &
     .ok_or(RANGE)?;
     Ok((hash(&head).to_le_bytes(), proofs))
 }
-fn apply(o: &CoffObject<'_>, si: usize, c: &Context) -> Option<Vec<u8>> {
+fn apply(o: &CoffObject<'_>, si: usize, c: &Context, previous: Option<&Bindings>) -> Option<Vec<u8>> {
     let section = &c.sections[si];
     let out = &c.outputs[section.placement.out.index()];
-    let mut bytes = o.section_data(o.sections.get(si)?).to_vec();
+    let input = o.section_data(o.sections.get(si)?);
+    let mut bytes = input.to_vec();
     let mut bases = Vec::new();
-    for r in o.relocs(si) {
-        let target =
-            section.relocs.iter().find(|t| t.symbol == r.symbol.index() && t.kind == r.rtype).or_else(|| {
-                call(o.header.machine, o.section_data(&o.sections[si]), r.virtual_address as usize, r.rtype)
-                    .then(|| binding(c, r.symbol.index(), r.rtype))
-                    .flatten()
-            })?;
+    let local = previous.map(|_| local_bindings(&section.relocs));
+    for (i, r) in o.relocs(si).enumerate() {
+        let target = if let Some(local) = &local {
+            let key = (r.symbol.index(), r.rtype);
+            local(key).or_else(|| {
+                if !call(o.header.machine, input, r.virtual_address as usize, r.rtype) {
+                    return None;
+                }
+                let &(si, ri) = previous?.get(&key)?;
+                Some(&c.sections[si].relocs[ri])
+            })?
+        } else {
+            // Recording just resolved every editable relocation in input order.
+            &section.relocs[i]
+        };
         apply_reloc_with_weak(
             &mut bytes,
             RelocInput {
@@ -358,7 +387,6 @@ pub fn record(
         publics: Vec::new(),
         code_publics: opts.gnu_symbols,
         image_base: opts.image.base,
-        state: state.to_vec(),
         source_path: opts.pdb_source_path.clone().unwrap_or_default(),
         proof: [0; 16],
     };
@@ -476,7 +504,7 @@ pub fn record(
         if !c.sections[si].editable || !is(o.section_name_at(si), b".pdata") {
             continue;
         }
-        let raw = apply(o, si, &c)?;
+        let raw = apply(o, si, &c, None)?;
         let width = if p.arm64 { 8 } else { 12 };
         if !raw.len().is_multiple_of(width) {
             return None;
@@ -513,18 +541,18 @@ pub fn record(
         }
         c.sections[si].chunks = chunks;
     }
-    let (proof, sections) = shape(o, &c).ok()?;
+    let (proof, sections) = shape(o, &c, None).ok()?;
     c.proof = proof;
     for (section, proof) in c.sections.iter_mut().zip(sections) {
         section.proof = proof;
     }
-    Some(encode(&c))
+    Some(encode(&c, state))
 }
-fn encode(c: &Context) -> Vec<u8> {
+fn encode(c: &Context, state: &[u8]) -> Vec<u8> {
     let mut out = b"PDBGCTXT".to_vec();
     out.extend_from_slice(&c.proof);
     put(&mut out, c.image_base as usize);
-    blob(&mut out, &c.state);
+    blob(&mut out, state);
     blob(&mut out, c.source_path.as_bytes());
     put(&mut out, c.outputs.len());
     for (s, &n) in c.outputs.iter().zip(&c.numbers) {
@@ -597,14 +625,15 @@ fn encode(c: &Context) -> Vec<u8> {
     }
     out
 }
-fn decode(bytes: &[u8]) -> Option<Context> {
+// Keep the type state borrowed until a change needs to outlive the snapshot.
+fn decode(bytes: &[u8]) -> Option<(Context, &[u8])> {
     let mut c = Cursor::new(bytes);
     if &c.array::<8>()? != b"PDBGCTXT" {
         return None;
     }
     let proof = c.array::<16>()?;
     let image_base = c.num()? as u64;
-    let state = c.blob()?.to_vec();
+    let state = c.blob()?;
     let source_path = c.string()?;
     let n = c.count(64)?;
     let mut outputs = Vec::with_capacity(n);
@@ -699,24 +728,15 @@ fn decode(bytes: &[u8]) -> Option<Context> {
     if !c.is_done() {
         return None;
     }
-    Some(Context {
-        sections,
-        outputs,
-        numbers,
-        locals,
-        defs,
-        publics,
-        code_publics,
-        image_base,
-        state,
-        source_path,
-        proof,
-    })
+    let context =
+        Context { sections, outputs, numbers, locals, defs, publics, code_publics, image_base, source_path, proof };
+    Some((context, state))
 }
 pub struct Change {
     pub object: Vec<u8>,
     pub name: String,
     context: Context,
+    state: Vec<u8>,
     sizes: Vec<bald_pdb_model::Resize>,
     data_crcs: Vec<bald_pdb_model::UpdateCrc>,
     module: usize,
@@ -735,8 +755,14 @@ pub fn prepare(
     entry_at: &impl Fn() -> Option<usize>,
 ) -> Result<Patch, String> {
     const RANGE: &str = "a recorded contribution is out of range";
-    let mut context = decode(encoded).ok_or("it has no recorded patch state")?;
-    let (head, sections) = shape(o, &context)?;
+    let (mut context, state) = decode(encoded).ok_or("it has no recorded patch state")?;
+    let mut known = Bindings::default();
+    for (si, section) in context.sections.iter().enumerate() {
+        for (ri, r) in section.relocs.iter().enumerate() {
+            known.entry((r.symbol, r.kind)).or_insert((si, ri));
+        }
+    }
+    let (head, sections) = shape(o, &context, Some(&known))?;
     if let Some(si) = (0..sections.len()).find(|&si| sections[si] != context.sections[si].proof) {
         let s = &context.sections[si];
         let what = if s.editable {
@@ -763,7 +789,7 @@ pub fn prepare(
         if !s.editable {
             continue;
         }
-        let mut bytes = apply(o, si, &context).ok_or("a relocation has no recorded binding")?;
+        let mut bytes = apply(o, si, &context, Some(&known)).ok_or("a relocation has no recorded binding")?;
         let len = bytes.len();
         let output = &context.outputs[s.placement.out.index()];
         let offset = usize::try_from(output.file_off + s.placement.off).map_err(|_| RANGE)?;
@@ -809,18 +835,26 @@ pub fn prepare(
         }
         context.sections[si].len = len;
     }
-    let old_state = context.state.clone();
-    if !old_state.is_empty() {
+    let next = if state.is_empty() {
+        Vec::new()
+    } else {
         let types = o.codeview_types().map_err(|error| error.to_string())?;
-        context.state = bald_pdb_incremental_state::state::advance_state(&old_state, types)
-            .ok_or("its type records changed beyond the recorded proof")?;
-    }
-    let encoded = encode(&context);
-    context.state = old_state;
+        bald_pdb_incremental_state::state::advance_state(state, types)
+            .ok_or("its type records changed beyond the recorded proof")?
+    };
+    let encoded = encode(&context, &next);
     Ok(Patch {
         writes,
         encoded,
-        change: Change { object: o.data.to_vec(), name: o.name.clone(), context, sizes, data_crcs, module },
+        change: Change {
+            object: o.data.to_vec(),
+            name: o.name.clone(),
+            context,
+            state: state.to_vec(),
+            sizes,
+            data_crcs,
+            module,
+        },
     })
 }
 
@@ -832,7 +866,7 @@ pub fn removes_entry(start: usize, old_len: usize, new_len: usize, entry_at: &im
 }
 impl Change {
     pub fn has_pdb(&self) -> bool {
-        !self.context.state.is_empty()
+        !self.state.is_empty()
     }
     pub fn module<'a>(&'a self, par: &bald_par::Par, objects: &'a [CoffObject<'a>]) -> Option<incremental::Change<'a>> {
         let o = &objects[0];
@@ -874,7 +908,7 @@ impl Change {
         Some(incremental::Change {
             module: self.module,
             input,
-            state: &c.state,
+            state: &self.state,
             sizes: self.sizes.clone(),
             data_crcs: self.data_crcs.clone(),
             contributions: None,
@@ -885,28 +919,29 @@ impl Change {
 }
 
 pub fn with_state(encoded: &[u8], state: Vec<u8>) -> Option<Vec<u8>> {
-    let mut context = decode(encoded)?;
-    context.state = state;
-    Some(encode(&context))
+    let (context, _) = decode(encoded)?;
+    Some(encode(&context, &state))
 }
 
 pub fn retire_type_ownership(encoded: &[u8]) -> Option<Vec<u8>> {
     if encoded.is_empty() {
         return Some(Vec::new());
     }
-    let mut context = decode(encoded)?;
-    if !context.state.is_empty() {
-        context.state = bald_pdb_incremental_state::state::retire_ownership(&context.state)?;
+    let (context, state) = decode(encoded)?;
+    if state.is_empty() {
+        return Some(encoded.to_vec());
     }
-    Some(encode(&context))
+    let next = bald_pdb_incremental_state::state::retire_ownership(state)?;
+    Some(encode(&context, &next))
 }
 
 pub fn reindex_types(encoded: &[u8], repair: &incremental::reindex::Reindex) -> Option<Vec<u8>> {
-    let mut context = decode(encoded)?;
-    if !context.state.is_empty() {
-        context.state = incremental::reindex::rewrite_state(&context.state, repair)?;
+    let (context, state) = decode(encoded)?;
+    if state.is_empty() {
+        return Some(encoded.to_vec());
     }
-    Some(encode(&context))
+    let next = incremental::reindex::rewrite_state(state, repair)?;
+    Some(encode(&context, &next))
 }
 
 #[test]
@@ -922,5 +957,28 @@ fn cached_relocation_place_rejects_unrecordable_combinations() {
         assert_eq!(Place::read(kind, false, absent, 0), Some(Place::NumberOnly(0)));
         assert_eq!(Place::read(kind, false, 1, 7), Some(Place::Section { offset: 1, number: 7 }));
         assert_eq!(Place::read(kind, false, absent, absent), None);
+    }
+}
+
+#[test]
+fn local_bindings_match_first_symbol_and_kind_even_after_reordering() {
+    for len in [0, 1, 16, 17, 2048] {
+        let rows: Vec<_> = (0..len)
+            .map(|i| Reloc {
+                symbol: i % 73,
+                kind: (i % 3) as u16,
+                call: false,
+                absolute: false,
+                rva: i as u64,
+                place: Place::None,
+            })
+            .collect();
+        let lookup = local_bindings(&rows);
+        for symbol in (0..75).rev() {
+            for kind in 0..4 {
+                let first = rows.iter().find(|r| r.symbol == symbol && r.kind == kind);
+                assert_eq!(lookup((symbol, kind)).map(|r| r.rva), first.map(|r| r.rva));
+            }
+        }
     }
 }

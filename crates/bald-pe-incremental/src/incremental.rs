@@ -199,6 +199,29 @@ pub fn record(
     seal(out)
 }
 
+// The PDB writer emits contributions in input section order. Visit editable
+// sections in that same order, skipping missing contributions.
+fn contribution_crcs(mut rows: &[(usize, u32, [usize; 2])]) -> impl FnMut(usize) -> (u32, [usize; 2]) {
+    move |section| {
+        while rows.first().is_some_and(|row| row.0 < section) {
+            rows = &rows[1..];
+        }
+        match rows.first() {
+            Some(&(index, crc, at)) if index == section => (crc, at),
+            _ => (0, [0; 2]),
+        }
+    }
+}
+
+#[test]
+fn sparse_crc_rows_keep_the_first_record_and_skip_uneditable_sections() {
+    let rows = [(1, 3, [4, 5]), (1, 7, [6, 7]), (3, 8, [9, 10]), (6, 1, [11, 12])];
+    let mut lookup = contribution_crcs(&rows);
+    for si in [0, 1, 2, 5, 6, 7] {
+        assert_eq!(lookup(si), rows.iter().find(|r| r.0 == si).map_or((0, [0; 2]), |&(_, crc, at)| (crc, at)));
+    }
+}
+
 #[expect(clippy::too_many_arguments)]
 fn record_object(
     out: &mut Vec<u8>,
@@ -231,6 +254,7 @@ fn record_object(
         return;
     }
     let mut slots = Vec::new();
+    let mut crc_for = contribution_crcs(crcs);
     let unique = object.header.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386 && image.len() <= 1 << 20;
     for (si, sh) in object.sections.iter().enumerate() {
         let placement = prepared.placements[oi][si];
@@ -268,7 +292,7 @@ fn record_object(
                 windows.push((at.saturating_sub(output), end.min(output + len) - output));
             }
         }
-        let (crc, crc_at) = crcs.iter().find(|c| c.0 == si).map_or((0, [0; 2]), |&(_, crc, at)| (crc, at));
+        let (crc, crc_at) = crc_for(si);
         slots.push(Slot {
             crc,
             crc_at,
@@ -401,16 +425,22 @@ impl GuidSite {
 
 impl Plan {
     pub fn into_image(self) -> ImagePlan {
-        self.replacing(Vec::new())
+        ImagePlan { writes: self.writes, guid: self.guid, snapshot: self.snapshot }
     }
 
-    fn replacing(self, mut replacements: Vec<(usize, usize, Vec<u8>)>) -> ImagePlan {
-        let Self { mut snapshot, writes, guid, .. } = self;
-        replacements.sort_unstable_by_key(|r| r.0);
-        for (at, len, bytes) in replacements.into_iter().rev() {
-            snapshot.splice(at..at + len, bytes);
+    // Ranges are recorded in snapshot order. Copy each gap once, even when
+    // many module records grow or shrink during a type graph update.
+    fn replacing(mut self, mut write: impl FnMut(usize, &[u8], &mut Vec<u8>) -> Option<()>) -> Option<ImagePlan> {
+        let mut next = Vec::with_capacity(self.snapshot.len());
+        let mut from = 0;
+        for &(module, at, len) in &self.state_ranges {
+            next.extend_from_slice(self.snapshot.get(from..at)?);
+            from = at.checked_add(len)?;
+            write(module, self.snapshot.get(at..from)?, &mut next)?;
         }
-        ImagePlan { writes, guid, snapshot }
+        next.extend_from_slice(self.snapshot.get(from..)?);
+        self.snapshot = next;
+        Some(self.into_image())
     }
 
     pub fn is_shallow(&self) -> bool {
@@ -487,7 +517,8 @@ fn prepare_recorded<D: AsRef<[u8]>>(
     let image_hash = cur.array::<16>().ok_or(CORRUPT)?;
     let generation = cur.array::<16>().ok_or(CORRUPT)?;
     let fixed_guid = cur.flag().ok_or(CORRUPT)?;
-    let mut snapshot = MAGIC.to_vec();
+    let mut snapshot = Vec::with_capacity(encoded.len());
+    snapshot.extend_from_slice(MAGIC);
     snapshot.extend_from_slice(&[0; 16]);
     put(&mut snapshot, guid_offset.as_ref().map_or(usize::MAX, |site| site.0));
     snapshot.extend_from_slice(&old_guid);
@@ -589,7 +620,7 @@ fn prepare_recorded<D: AsRef<[u8]>>(
             }
             debug.push(DebugSlot { range, digest: cur.array::<16>().ok_or(CORRUPT)? });
         }
-        let mut broad = cur.blob().ok_or(CORRUPT)?.to_vec();
+        let mut broad = std::borrow::Cow::Borrowed(cur.blob().ok_or(CORRUPT)?);
         let member_of =
             rebuilt.iter().find(|archive| name.strip_prefix(**archive).is_some_and(|member| member.starts_with('(')));
         let data = objects.get(name);
@@ -631,7 +662,7 @@ fn prepare_recorded<D: AsRef<[u8]>>(
                 let patch = advanced::prepare(module, &object, &broad, image, &entry_at)
                     .map_err(|why| format!("{name}: {why}"))?;
                 writes.extend(patch.writes);
-                broad = patch.encoded;
+                broad = std::borrow::Cow::Owned(patch.encoded);
                 advanced.push(patch.change);
                 // The old direct C13 mapping no longer describes this module.
                 fingerprint = [0; 16];
@@ -869,35 +900,33 @@ fn prepare_pdb_recorded(
         )
         .map_err(|error| *why = Some(error))
         .ok()?;
-        let mut replacements = Vec::new();
-        let mut new_states: BTreeMap<_, _> = update.states.into_iter().collect();
-        let graph_changed = !new_states.is_empty();
-        for &(module, at, len) in &plan.state_ranges {
-            if !graph_changed {
-                break;
-            }
-            let encoded = plan.snapshot.get(at + 8..at.checked_add(len)?)?;
-            let next = if let Some(state) = new_states.remove(&module) {
-                advanced::with_state(encoded, state)?
-            } else if let Some(repair) = &update.reindex {
-                advanced::reindex_types(encoded, repair)?
-            } else {
-                advanced::retire_type_ownership(encoded)?
-            };
-            let mut replacement = Vec::new();
-            blob(&mut replacement, &next);
-            replacements.push((at, len, replacement));
-        }
-        if !new_states.is_empty() {
-            return None;
-        }
         if !plan.pdb_patches.is_empty() && !update.repacked {
             // Page-local updates were computed against the module edits above;
             // those disjoint module edits must also reach the original PDB,
             // ahead of a header switch, which stays last.
             update.writes.splice(0..0, writes);
         }
-        return Some((plan.replacing(replacements), PdbPlan { len: update.len, writes: update.writes }));
+        let mut new_states: BTreeMap<_, _> = update.states.into_iter().collect();
+        let image = if new_states.is_empty() {
+            plan.into_image()
+        } else {
+            plan.replacing(|module, record, out| {
+                let encoded = record.get(8..)?;
+                let next = if let Some(state) = new_states.remove(&module) {
+                    advanced::with_state(encoded, state)?
+                } else if let Some(repair) = &update.reindex {
+                    advanced::reindex_types(encoded, repair)?
+                } else {
+                    advanced::retire_type_ownership(encoded)?
+                };
+                blob(out, &next);
+                Some(())
+            })?
+        };
+        if !new_states.is_empty() {
+            return None;
+        }
+        return Some((image, PdbPlan { len: update.len, writes: update.writes }));
     }
     Some((plan.into_image(), PdbPlan { writes, len: bytes.len() }))
 }
@@ -915,7 +944,7 @@ impl From<bald_relink_reason::Decline> for Miss {
 }
 
 #[test]
-fn resized_module_ranges_are_applied_from_the_end() {
+fn resized_module_ranges_preserve_gaps_and_original_offsets() {
     let plan = || Plan {
         snapshot: b"aBcdEFg".to_vec(),
         writes: vec![],
@@ -926,8 +955,14 @@ fn resized_module_ranges_are_applied_from_the_end() {
         advanced: vec![],
     };
     assert_eq!(plan().into_image().snapshot, b"aBcdEFg");
-    let changed = plan().replacing(vec![(1, 1, b"BBB".to_vec()), (4, 2, b"EEEFF".to_vec())]);
-    assert_eq!(changed.snapshot, b"aBBBcdEEEFFg");
+    let changed = plan()
+        .replacing(|module, old, out| {
+            assert_eq!(old, [b"B".as_slice(), b"EF"][module]);
+            out.extend_from_slice([b"BBB".as_slice(), b"F"][module]);
+            Some(())
+        })
+        .unwrap();
+    assert_eq!(changed.snapshot, b"aBBBcdFg");
 }
 
 #[test]
