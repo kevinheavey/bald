@@ -1,5 +1,5 @@
 pub mod weak_objects;
-use anyhow::{Context, Result};
+use anyhow::Result;
 use bald_address_domains::FileOffset;
 use bald_args_diagnostics::Diagnostics;
 use bald_dynamic::SharedObject;
@@ -259,7 +259,7 @@ pub fn check<'link>(
         resolution,
         layout.map,
         (post_layout.map, post_layout.symbol_uses.demangle),
-        output_transaction,
+        (output_transaction, diagnostics),
         &cross_reference,
     )
 }
@@ -776,7 +776,7 @@ fn write_map(
     resolution: &Resolution<'_>,
     layout: MapLayout<'_, '_>,
     (options, demangle): (MapOptions<'_>, bool),
-    output_transaction: &OutputTransaction,
+    (output_transaction, diagnostics): (&OutputTransaction, &Diagnostics),
     cross_reference: &[u8],
 ) -> Result<()> {
     if options.path.is_none() && !options.print {
@@ -789,8 +789,7 @@ fn write_map(
         [options.archive_members, &render_map(files, resolution, layout, (options.lld, demangle)), cross_reference]
             .concat();
     if let Some(path) = options.path {
-        bald_output_io::write_artifact(par, path, &map, output_transaction)
-            .with_context(|| format!("cannot write map file {}", path.display()))?;
+        bald_elf_map::write_map_file(par, path, &map, (output_transaction, diagnostics), options.lld)?;
     }
     if options.print {
         std::io::Write::write_all(&mut std::io::stdout().lock(), &map)?;
