@@ -252,11 +252,14 @@ of free space. Any unsupported native link makes the overall command fail.
 Temporary snapshots are removed on exit. For a reusable capture of just
 the final application use the preceding section.
 
-## Follow a shared Rust dependency through a rebuild
+## Follow a shared Rust dependency and a derive macro through rebuilds
 
 Run this campaign on Linux x86-64 with the same tools and cached
 dependencies as the fresh build. It copies the workspace sources to a
 temporary directory and executes trusted build scripts, macros and tools.
+Cargo metadata locates the locked `serde_derive` source offline. A Cargo
+path override selects a private copy for every stage, including the cold
+build. The registry cache and the workspace lockfile remain untouched.
 
 ```sh
 python3 scripts/verify-validator-cargo-graph.py --linker "$ld" \
@@ -280,16 +283,29 @@ freshness flags against the observed links and published file digests.
 | No change | None |
 | Change an address diagnostic in the CLI | Only `bald-validate` |
 | Change a digest diagnostic in `bald-validate-capture` | Four Rust libraries, then `bald-validate` and `link_snapshot` |
+| Change the generated Serde type diagnostic | `serde_derive`, six Rust libraries, then `bald-bench`, `bald-validate` and `link_snapshot` |
+| Restore the derive source | Same rebuild, with the exact pre-macro image and archive digests |
 | Restart without changes | None |
+
+The macro changes the expected type from `struct` to `record` in the
+generated deserializer. Passing JSON `null` to the benchmark plan reader
+and both capture readers must produce the current diagnostic for `Plan`
+or `Manifest`. The capture readers receive the correct digest so they
+reach deserialization. The unrelated derive and `bald-elf-equiv` stay
+cached throughout both edits.
 
 The report separates Cargo's full links from Bald's incremental histories.
 The latter reuse the captured object and archive bytes under stable names
 and check the complete lookup sequence. Each consumer must report the
 current diagnostic when run. A full fallback clears the prior placement
 evidence. A null link must leave the image unchanged. The harness tests
-each changed image against its predecessor and separately pairs each
-new Cargo executable with the old shared archive. These deliberately
-mismatched captures are checked offline and never executed.
+each changed image against its predecessor. For the macro edit and its
+reversal it also substitutes one previous input at a time in the current
+Cargo links. These include the macro's code and compiler metadata,
+the benchmark's own generated code and its support archive, and the
+capture archive in both consumers. Each resealed capture must produce
+a contradiction. These mismatched captures are checked offline and
+never executed.
 
 The Rust compiler and Cargo remain trusted. This checks the native links
 and their observed inputs. It does not prove code generation, macro

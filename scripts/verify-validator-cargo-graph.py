@@ -22,13 +22,35 @@ ROOT = Path(__file__).resolve().parents[1]
 VALIDATOR = "bald-validate"
 SNAPSHOT = "link_snapshot"
 CONSUMERS = {VALIDATOR, SNAPSHOT}
-BINS = {VALIDATOR, "bald-bench", "bald-elf-equiv"}
-MACROS = {"bytemuck_derive", "serde_derive"}
+BENCH = "bald-bench"
+APPS = CONSUMERS | {BENCH}
+BINS = {VALIDATOR, BENCH, "bald-elf-equiv"}
+DERIVE = "serde_derive"
+MACROS = {"bytemuck_derive", DERIVE}
 LIBRARIES = {"bald_validate", "bald_validate_capture", "bald_validate_slots", "bald_validate_replacement"}
+MACRO_LIBS = LIBRARIES | {"serde", "bald_bench_support"}
+MACRO_EDITS = ("macro", "restore")
+DERIVE_FILE = "serde_derive/src/de/struct_.rs"
+ORIGINAL = 'StructForm::Struct => format!("struct {}"'
+EDITED = 'StructForm::Struct => format!("record {}"'
 CHANGES = {
-    "leaf": ("bald-validate/src/main.rs", "invalid address {s}", "unknown address {s}"),
-    "dependency": ("bald-validate-capture/src/lib.rs", "SHA-256 mismatch:", "SHA-256 conflict:"),
+    "macro": (DERIVE_FILE, ORIGINAL, EDITED),
+    "restore": (DERIVE_FILE, EDITED, ORIGINAL),
+    "leaf": ("crates/bald-validate/src/main.rs", "invalid address {s}", "unknown address {s}"),
+    "dependency": ("crates/bald-validate-capture/src/lib.rs", "SHA-256 mismatch:", "SHA-256 conflict:"),
 }
+
+
+def local_derive(root):
+    # Resolve from the locked graph, including when Cargo uses a custom
+    # registry directory. A path override keeps the lockfile unchanged.
+    metadata = subprocess.check_output(
+        ["cargo", "metadata", "--offline", "--locked", "--format-version=1",
+         "--filter-platform", "x86_64-unknown-linux-gnu"], cwd=root, timeout=120)
+    package, = [p for p in json.loads(metadata)["packages"] if p["name"] == DERIVE]
+    shutil.copytree(Path(package["manifest_path"]).parent, root / DERIVE)
+    (root / ".cargo").mkdir()
+    (root / ".cargo/config.toml").write_text('paths = ["serde_derive"]\n')
 
 
 def check_stage(label, programs, rebuilt_libs):
@@ -41,30 +63,48 @@ def check_stage(label, programs, rebuilt_libs):
     if label == "cold":
         require(len(programs) == len(active), "cached cold output")
     else:
-        wanted = {"leaf": {VALIDATOR}, "dependency": CONSUMERS, "noop": set(), "restart": set()}[label]
-        require({p.name for p in active} == wanted and len(active) == len(wanted),
+        if label in MACRO_EDITS:
+            wanted, libs = APPS | {DERIVE}, MACRO_LIBS
+        else:
+            wanted = {"leaf": {VALIDATOR}, "dependency": CONSUMERS, "noop": set(), "restart": set()}[label]
+            libs = LIBRARIES if label == "dependency" else set()
+        require({r["target"] for r in active.values()} == wanted and len(active) == len(wanted),
                 f"{label} unexpected native rebuilds {list(active)}")
-        require(rebuilt_libs == (LIBRARIES if label == "dependency" else set()),
-                f"{label} unexpected library rebuilds {rebuilt_libs}")
+        require(rebuilt_libs == libs, f"{label} unexpected library rebuilds {rebuilt_libs}")
     return active
 
 
 def exercise(app, name, label, probe):
     def reject(argv, message):
         result = subprocess.run([app, *argv], capture_output=True, text=True, timeout=30)
-        require(result.returncode == (3 if name == VALIDATOR else 1) and message in result.stderr,
+        require(result.returncode == {VALIDATOR: 3, SNAPSHOT: 1, BENCH: 2}[name] and message in result.stderr,
                 f"{label} {name} wrong diagnostic {result}")
 
+    # JSON null reaches the generated Visitor::expecting. Use the right
+    # digest here so the manifest parser cannot stop at the digest check.
+    kind = "record" if label == "macro" else "struct"
+    path = probe / "manifest.json"
+    if name == BENCH:
+        reject(["confirm", path, "--estimate", "--blocks", "1"], f"invalid type: null, expected {kind} Plan")
+        return
+    command = "--replay-capture" if name == VALIDATOR else "replay"
+    reject([command, probe, sha256_file(path)], f"invalid type: null, expected {kind} Manifest")
     if name == VALIDATOR:
         reject(["--text", "bad"], ("invalid" if label in ("cold", "noop") else "unknown") + " address bad")
-    reason = "conflict" if label in ("dependency", "restart") else "mismatch"
-    reject(["--replay-capture" if name == VALIDATOR else "replay", probe, "0" * 64], f"SHA-256 {reason}:")
+    reason = "conflict" if label in ("dependency", *MACRO_EDITS, "restart") else "mismatch"
+    reject([command, probe, "0" * 64], f"SHA-256 {reason}:")
 
 
 def pinned(directory, pin):
     path = directory / "manifest.json"
     require(sha256_file(path) == pin, f"changed capture {directory}")
     return json.loads(path.read_bytes())
+
+
+def affected_libraries(name):
+    if name == BENCH:
+        return {"bald_bench_support", "serde"}
+    return (LIBRARIES if name == VALIDATOR else {"bald_validate_capture"}) | {"serde"}
 
 
 def check_archives(history, libraries, name):
@@ -78,22 +118,25 @@ def check_archives(history, libraries, name):
             continue
         require(path in libraries and row["sha256"] == libraries[path][1], f"wrong Cargo archive {path}")
         seen.add(libraries[path][0])
-    expected = LIBRARIES if name == VALIDATOR else {"bald_validate_capture"}
-    require(seen & LIBRARIES == expected, f"{name} wrong affected dependencies {seen & LIBRARIES}")
+    require(seen & MACRO_LIBS == affected_libraries(name), f"{name} wrong affected dependencies {seen & MACRO_LIBS}")
 
 
-def reject_old_archive(args, before, current, archive):
-    # Hold the new executable and every other input fixed. Substitute
-    # only the old shared archive and recompute the manifest digest.
+def reject_old_input(args, before, current, path, reason):
+    # Keep the new image and every other input fixed. The previous
+    # codegen unit or archive must have had exactly the same path.
+    # Only rmeta.o lives in a different rustc temp directory each time.
     manifest = pinned(*current)
 
     def observation(data):
-        row, = [r for r in data["files"] if r["path"] == str(archive)]
+        if path == Path("rmeta.o"):
+            row, = [r for r in data["files"] if Path(r["path"]).name == "rmeta.o"]
+        else:
+            row, = [r for r in data["files"] if r["path"] == str(path)]
         return row
 
     old = observation(pinned(*before))["sha256"]
     row = observation(manifest)
-    require(row["sha256"] != old, "unchanged dependency")
+    require(old and row["sha256"] and row["sha256"] != old, f"unchanged input {path}")
     row["sha256"] = old
     with tempfile.TemporaryDirectory(dir=args.work) as temp:
         damaged = Path(temp)
@@ -101,11 +144,39 @@ def reject_old_archive(args, before, current, archive):
             if blob.name != "manifest.json":
                 os.link(blob, damaged / blob.name)
         os.link(before[0] / old, damaged / old)
-        path = damaged / "manifest.json"
-        save_json(path, manifest)
-        verdict = cargo.capture.survey.replay("stale shared archive", damaged, sha256_file(path), args)
-        require(verdict["status"] == "contradiction" and "missing aligned" in verdict["diagnostic"], str(verdict))
+        seal = damaged / "manifest.json"
+        save_json(seal, manifest)
+        verdict = cargo.capture.survey.replay("stale " + path.name, damaged, sha256_file(seal), args)
+        require(verdict["status"] == "contradiction" and reason in verdict["diagnostic"], str(verdict))
         return verdict["diagnostic"]
+
+
+def changed_object(before, current):
+    def objects(capture):
+        return {r["path"]: r["sha256"] for r in pinned(*capture)["files"] if r["path"].endswith(".rcgu.o")}
+
+    files, now = objects(before), objects(current)
+    require(files.keys() == now.keys(), "changed codegen unit inventory")
+    changed = [Path(p) for p in files if files[p] != now[p]]
+    require(len(changed) == 1, f"expected one changed codegen unit, got {changed}")
+    return changed[0]
+
+
+def check_edit(args, label, row, old, current, archives):
+    name = row["target"]
+    row["stale"] = reject_predecessor(args, old[0], current[0])
+    if label == "dependency" or (label in MACRO_EDITS and name in APPS):
+        lib = "bald_bench_support" if name == BENCH else "bald_validate_capture"
+        archive, = [p for p, (target, _) in archives.items() if target == lib]
+        reason = "missing aligned" if label == "dependency" else "unrelocated byte"
+        row["stale_archive"] = reject_old_input(args, old, current, archive, reason)
+    if label in MACRO_EDITS and name in (BENCH, DERIVE):
+        obj = changed_object(old, current)
+        reason = "missing aligned" if name == DERIVE else "unrelocated byte"
+        row["stale_object"] = reject_old_input(args, old, current, obj, reason)
+        row["changed_object"] = obj.name
+    if name == DERIVE:
+        row["stale_metadata"] = reject_old_input(args, old, current, Path("rmeta.o"), "wrong .rustc metadata")
 
 
 def materialize(source, original, directory, output, target):
@@ -152,10 +223,14 @@ def check_delta(name, label, changed):
     if label == "leaf":
         require(name == VALIDATOR and len(changed) == 1 and "-cgu." in changed[0]
                 and changed[0].endswith(".rcgu.o"), f"unexpected leaf inputs {changed}")
-    elif label == "dependency":
-        expected = LIBRARIES if name == VALIDATOR else {"bald_validate_capture"}
-        require(len(changed) == len(expected) and all(p.startswith("lib") and p.endswith(".rlib") for p in changed)
-                and {p[3:].rsplit("-", 1)[0] for p in changed} == expected, f"unexpected archive inputs {changed}")
+    elif label == "dependency" or label in MACRO_EDITS:
+        expected = affected_libraries(name)
+        if label == "dependency":
+            expected = expected - {"serde"}
+        archives = [p for p in changed if p.startswith("lib") and p.endswith(".rlib")]
+        objects = [p for p in changed if p.startswith("bald_bench.") and "-cgu." in p and p.endswith(".rcgu.o")]
+        require(len(objects) == int(name == BENCH) and len(changed) == len(expected) + len(objects)
+                and {p[3:].rsplit("-", 1)[0] for p in archives} == expected, f"unexpected {name} inputs {changed}")
     else:
         require(not changed, f"{label} changed inputs {changed}")
 
@@ -185,6 +260,8 @@ def incremental(args, driver, output, probe, name, stages):
         route, fallback = edits.check_route(label, run.stderr, False)
         if label == "leaf" or label == "dependency" and name == SNAPSHOT:
             require(route == "replace-link", f"{name} {label} needs a replacement: {run.stderr}")
+        if label in MACRO_EDITS and name != VALIDATOR:
+            require(route in ("patch-link", "replace-link"), f"{name} {label} needs a fast relink: {run.stderr}")
         digest = run.stdout.strip()
         saved = pinned(dest, digest)
         edits.check_observations(original, saved, redirects, {})
@@ -215,25 +292,28 @@ def verify(args, outputs):
         shutil.copyfile(ROOT / file, root / file)
     for tree in ("crates", "third-party"):
         shutil.copytree(ROOT / tree, root / tree, symlinks=True)
+    local_derive(root)
     probe = args.work / "probe"
     probe.mkdir()
-    (probe / "manifest.json").write_text("{}")
+    (probe / "manifest.json").write_text("null")
     driver, env = cargo.setup(args.work, args)
     report = dict(driver_sha256=sha256_file(driver), validator_sha256=sha256_file(args.validator), stages=[])
     targets = [word for package in sorted(BINS | {"bald-validate-capture"}) for word in ("-p", package)]
     targets.extend(["--bins", "--example", SNAPSHOT])
-    previous = None
-    consumers = {name: {} for name in CONSUMERS}
-    for label in edits.STAGES[1:]:
+    previous = before_edit = None
+    histories = {name: {} for name in APPS | {DERIVE}}
+    for label in ("cold", "noop", "leaf", "dependency", *MACRO_EDITS, "restart"):
         if label in CHANGES:
             file, old, new = CHANGES[label]
-            path = root / "crates" / file
+            path = root / file
             source = path.read_text()
             require(source.count(old) == 1, f"missing edit site {file}")
             path.write_text(source.replace(old, new))
         links = args.work / ("links-" + label)
         records = cargo.compile_targets(root, links, env, targets)
         programs = cargo.native_artifacts(records, previous)
+        derive, = [r for r in records if r["reason"] == "compiler-artifact" and r["target"]["name"] == DERIVE]
+        require(Path(derive["manifest_path"]) == root / DERIVE / "Cargo.toml", "Cargo ignored local derive")
         libs = [r for r in records if r["reason"] == "compiler-artifact" and r["target"]["kind"] in (["lib"], ["rlib"])]
         libraries = {r["target"]["name"] for r in libs if not r["fresh"]}
         archives = {Path(f): (r["target"]["name"], sha256_file(Path(f)))
@@ -241,29 +321,38 @@ def verify(args, outputs):
         archive, = [p for p, (lib, _) in archives.items() if lib == "bald_validate_capture"]
         active = check_stage(label, programs, libraries)
         stage = dict(stage=label, driver_sha256=report["driver_sha256"], links=[], libraries=sorted(libraries),
-                     cached=len(programs) - len(active), capture_rlib_sha256=archives[archive][1])
+                     cached=len(programs) - len(active), capture_rlib_sha256=archives[archive][1],
+                     derive_source_sha256=sha256_file(root / DERIVE_FILE))
+        # Reverting the macro must recover the exact pre-edit Cargo
+        # products, including the earlier, independent CLI and library edits.
+        products = {p: r["sha256"] for p, r in programs.items()}
+        if label == "dependency":
+            before_edit = stage["derive_source_sha256"], products, archives
+        elif label == "restore":
+            require(before_edit == (stage["derive_source_sha256"], products, archives),
+                    "restoring serde_derive did not restore the Cargo build")
         captured = cargo.check(links, driver, active, stage, args)
         require(all(row.get("controls") for row in stage["links"]), f"unchecked link in {label}")
-        for file in programs:
-            if file.name not in consumers:
+        for file, artifact in programs.items():
+            name = artifact["target"]
+            if name not in histories:
                 continue
-            history = consumers[file.name]
+            history = histories[name]
             if file in captured:
                 if history:
                     old = next(reversed(history.values()))
-                    row, = [r for r in stage["links"] if r["target"] == file.name]
-                    row["stale"] = reject_predecessor(args, old[0], captured[file][0])
-                    if label == "dependency":
-                        row["stale_archive"] = reject_old_archive(args, old, captured[file], archive)
+                    row, = [r for r in stage["links"] if r["target"] == name]
+                    check_edit(args, label, row, old, captured[file], archives)
                 history[label] = captured[file]
             elif label in ("noop", "restart"):
                 history[label] = next(reversed(history.values()))
-            check_archives(history, archives, file.name)
-            exercise(file, file.name, label, probe)
+            if name in APPS:
+                check_archives(history, archives, name)
+                exercise(file, name, label, probe)
         previous = programs
         report["stages"].append(stage)
-    report["incremental"] = {name: incremental(args, driver, outputs / name, probe, name, consumers[name])
-                             for name in sorted(consumers)}
+    report["incremental"] = {name: incremental(args, driver, outputs / name, probe, name, histories[name])
+                             for name in sorted(APPS)}
     require(report["validator_sha256"] == sha256_file(args.validator), "validator changed")
     return report
 

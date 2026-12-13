@@ -462,12 +462,16 @@ and unrelated shared libraries fall outside this profile.
 
 ### Shared dependencies in Cargo builds
 
-The [multi-application campaign](../../scripts/validator-corpus.md#follow-a-shared-rust-dependency-through-a-rebuild)
+The [multi-application campaign](../../scripts/validator-corpus.md#follow-a-shared-rust-dependency-and-a-derive-macro-through-rebuilds)
 checks every native link in one build using both derive libraries. It
 tracks a private CLI edit and a shared archive edit across two executables.
-Each incremental link uses the Cargo capture's original codegen units.
-Independent replays check both the full and incremental images. The
-campaign also verifies that unrelated native artifacts keep their digests.
+It then changes and restores the code emitted by a private copy of
+`serde_derive`. Both macro links use the full shared-library profile.
+Three executables must show the current generated diagnostic in both
+Cargo builds and separate incremental links made with the captured
+codegen units and archives. Replays must reject the preceding image
+and individually substituted stale inputs. Unrelated native artifacts
+must keep their digests.
 
 ### Hosted GNU replacements
 
