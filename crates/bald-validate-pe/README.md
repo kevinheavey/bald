@@ -204,13 +204,44 @@ bald-validate-pe zip.exe --defaults --pdb zip.pdb config.obj second.obj zip.obj 
   and repeat. The incremental run requires six full links including the
   initial one, one patch and a byte-identical no-op.
 
+## Optimized console images
+
+The same `--mingw` campaign also builds the filter with one extra C
+translation unit compiled with `/Gy`. For these fresh links, add
+`rates.obj` after `zip.obj` and pass `--ref` for `/opt:ref,noicf` or
+`--ref --icf` for `/opt:ref,icf`. Include `--lld` for LLVM outputs.
+These options require `--defaults` and exclude TLS and incremental layout.
+
+* The [reachability check](../bald-validate-coff/src/optimize.rs)
+  starts at mainCRTStartup and all regular sections. It follows relocation
+  targets and associative COMDATs from the selected objects. A pair of
+  mutually recursive functions and their four unwind contributions must
+  disappear together until a constructor calls into the cycle. A change
+  confined to a dead function must leave the previous link valid.
+  `/opt:ref` also removes import thunks used only through the IAT.
+* Identical code folding covers relocation-free leaf functions without
+  associated contributions, and relocation-free unwind records with
+  matching names, bytes and alignment. This profile expects the first
+  equivalent contribution to survive. It checks each call and runtime
+  function record against that owner. One edit moves a call between two
+  shared bodies while preserving both bodies byte for byte.
+* LLD also shares suffixes of narrow byte-aligned string COMDATs under
+  `/opt:icf`. The checker derives the pool and offsets from the original
+  bytes, checks every literal and pointer, and requires a single PDB
+  contribution for the entire pool. Bald retains separate contributions.
+
+The two linker modes and two optimization settings each run six revisions.
+The campaign requires four acceptances after dead edits, 16 stale image
+rejections, eight controls and 120 executions. General folding across
+relocations, control-flow equivalence and arbitrary merged strings remain
+outside this profile.
+
 ## Limits
 
 For explicit inputs use `/nodefaultlib /opt:noref,noicf /dynamicbase /fixed:no`, default bases
 and alignments, and a console entry or a no-entry DLL. The explicit application
 uses minimal startup code with the real MSVCRT argument, allocation and
-exit functions, and Kernel32 file I/O. The defaults profile uses the same optimization and image settings with
-implicit libraries. Full SDK startup libraries, the C++
+exit functions, and Kernel32 file I/O. The defaults profile also supports the two fresh optimization modes above. Full SDK startup libraries, the C++
 standard library, exception handling, LTO, other weak search modes, arbitrary
 section merges, delay imports, forwarded exports, resources, ARM64 and
 i386 remain outside the profile.

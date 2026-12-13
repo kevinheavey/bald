@@ -189,8 +189,13 @@ impl Debug {
     pub fn ranges(&self, image: &Image, inputs: &Inputs<'_>, places: &BTreeMap<Id, usize>) -> Result<()> {
         let mut sections: Vec<_> = image.sections.values().collect();
         sections.sort_by_key(|s| s.start);
-        let mut expected: BTreeSet<_> =
-            inputs.parts.iter().map(|p| (p.id.0, places[&p.id], p.len, p.checksum)).collect();
+        let mut expected: BTreeSet<_> = inputs
+            .parts
+            .iter()
+            .filter(|p| p.pooled.is_none())
+            .map(|p| (p.id.0, places[&p.id], p.len, p.checksum))
+            .collect();
+        let mut pool = inputs.parts.iter().find(|p| p.pooled == Some(0)).map(|p| places[&p.id]);
         let mut previous = 0;
         for sc in self.dbi[self.first..self.last].as_chunks::<28>().0 {
             let segment = u16_at(sc, 0)?.checked_sub(1).context("DBI segment zero")?;
@@ -205,14 +210,20 @@ impl Debug {
             let address = section.start + offset;
             ensure!(address >= previous, "overlapping DBI contributions");
             previous = address + len;
-            if module < self.direct {
+            if pool == Some(address) {
+                ensure!(
+                    module + 1 == self.modules && len == inputs.pool_size && u32_at(sc, 20)? == 0,
+                    "PDB string pool"
+                );
+                pool = None;
+            } else if module < self.direct {
                 ensure!(
                     expected.remove(&(module, address, len, u32_at(sc, 20)? as u32)),
                     "PDB contribution owner, range or CRC at {address:#x}"
                 );
             }
         }
-        ensure!(expected.is_empty(), "missing PDB contribution");
+        ensure!(expected.is_empty() && pool.is_none(), "missing PDB contribution");
         Ok(())
     }
 }

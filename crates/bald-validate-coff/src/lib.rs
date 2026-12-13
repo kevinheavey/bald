@@ -2,6 +2,7 @@
 //! identities come from the objects, before looking at the linked image.
 pub mod archive;
 pub mod implib;
+mod optimize;
 use anyhow::{Context, Result, bail, ensure};
 use bald_validate_coff_policy::Defaults;
 use object::pe;
@@ -39,6 +40,8 @@ pub struct Part<'a> {
     pub alignment: usize,
     pub checksum: u32,
     pub comdat: bool,
+    parent: Option<Id>,
+    pub pooled: Option<usize>,
     data: Cow<'a, [u8]>,
     fields: Vec<Field<'a>>,
 }
@@ -106,6 +109,7 @@ pub struct Inputs<'a> {
     pub discarded: usize,
     pub aliases: usize,
     pub constructors: usize,
+    pub pool_size: usize,
     pub codeview: bool,
     definitions: BTreeMap<&'a str, (Id, usize)>,
     selected: BTreeMap<&'a str, u8>,
@@ -355,7 +359,11 @@ impl<'a> Inputs<'a> {
             }
             self.parts.push(Part {
                 id: id(n),
+                pooled: None,
                 comdat: selection.contains_key(&n),
+                parent: selection
+                    .get(&n)
+                    .and_then(|&(rule, parent)| (rule == pe::IMAGE_COMDAT_SELECT_ASSOCIATIVE).then_some(id(parent))),
                 name,
                 len,
                 alignment: section.align() as usize,

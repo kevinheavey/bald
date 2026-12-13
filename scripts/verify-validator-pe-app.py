@@ -284,7 +284,7 @@ def startup(work, package):
     member = "lib64_libmingw32_a-cinitexe.o"
     run(work, ["llvm-ar", "x", "libmingw32.a", member])
     run(work, ["llvm-objcopy", "--strip-debug", member, "init.obj"])
-    for name in ("config.cpp", "second.cpp"):
+    for name in ("config.cpp", "second.cpp", "rates.c"):
         shutil.copyfile(SOURCES/name, work/name)
     with (work/"msvcrt.def").open("a") as file:
         file.write("_initterm\n")
@@ -358,20 +358,42 @@ def driver_controls(work, check):
     return 5 + int(size == 304)
 
 
-def driver_history(work, args, mode):
+# Move middle between two equivalence classes, then split it out.
+# While the even/odd pair is unreachable a change to BASE has no effect.
+OPT_STAGES = ("initial", "dead", "move", "split", "live", "drop")
+OPT_XFL = (4, 4, 2, 0, 0, 0)
+
+
+def optimized_edit(work, stage):
+    if stage == "initial":
+        driver_edit(work, stage)
+    if stage in ("initial", "live", "drop"):
+        compile_cl(work, "second.cpp", "/DRATES", *(["/DLIVE"] if stage == "live" else []))
+    if stage not in ("live", "drop"):
+        bias = {"move": 2, "split": 3}.get(stage, 1)
+        base = int(stage == "dead")
+        run(work, [*CL, "/c", "/Gy", "/MD", "/GS-", "/O2", "/Z7", f"/DBIAS={bias}", f"/DBASE={base}", "rates.c"])
+
+
+def driver_history(work, args, mode, opt=None):
     incremental = mode == "incremental"
     driver = driver_path(work, args, mode)
     command = [*CL, "-fuse-ld=lld", "/Fezip.exe"]
     if mode != "lld":
         command.append("/clang:-B"+Path(driver).parent.as_posix()+"/")
-    options = ["/debug", "/pdb:zip.pdb", "/opt:noref,noicf", "/subsystem:console"]
+    options = ["/debug", "/pdb:zip.pdb", "/opt:"+(opt or "noref,noicf"), "/subsystem:console"]
     options.append("/incremental" if incremental else "/incremental:no")
     if mode != "lld":
         options.extend(["--stats", "--no-fork"])
     totals = Counter()
-    for stage, xfl in zip(DRIVER_STAGES, XFL, strict=True):
-        driver_edit(work, stage)
+    stages, flags = (OPT_STAGES, OPT_XFL) if opt else (DRIVER_STAGES, XFL)
+    for stage, xfl in zip(stages, flags, strict=True):
         objects = ["config.obj", "second.obj", "zip.obj"]
+        if opt:
+            optimized_edit(work, stage)
+            objects.append("rates.obj")
+        else:
+            driver_edit(work, stage)
         if stage == "reverse":
             objects[:2] = reversed(objects[:2])
         check = [args.validator, "zip.exe", "--defaults", "--pdb", "zip.pdb", *objects,
@@ -382,11 +404,22 @@ def driver_history(work, args, mode):
             check.append("--lld")
         if incremental:
             check.append("--incremental")
-        if stage not in ("initial", "repeat"):
+        if opt:
+            check.append("--ref")
+            if opt == "ref,icf":
+                check.append("--icf")
+        if stage == "dead":
+            run(work, check)
+            totals["unused"] += 1
+        elif stage not in ("initial", "repeat"):
             # Merely changing the alias target preserves all code bytes
             # and DBI contributions. Only the resolved call is stale.
             reason = "relocation" if stage in ("alternate", "weak") else (
-                "literal bytes", "relocation", "PDB module", "contribution order")
+                "literal bytes", "relocation", "PDB module", "contribution order", "PDB contribution", "overlap")
+            if stage == "move" and opt == "ref,icf":
+                # The two surviving bodies are unchanged. The call that
+                # shared low's address must now share high's address.
+                reason = 'relocation Global("middle")'
             run(work, check, reason)
             totals["stale"] += 1
         if stage == "repeat":
@@ -406,7 +439,23 @@ def driver_history(work, args, mode):
             if field not in report.split():
                 raise ValueError((stage, field, report))
         totals["accepted"] += 1
-        if stage == "initial":
+        if opt:
+            dead = 0 if stage == "live" else 6
+            folded = int(opt == "ref,icf" and stage in ("initial", "dead", "move", "live"))
+            if f"dead={dead}" not in report.split() or f"folded={folded}" not in report.split():
+                raise ValueError((stage, dead, folded, report))
+            if stage == "initial":
+                print(mode, opt, report.strip(), flush=True)
+                mismatch = check[:-1] if folded else [*check, "--icf"]
+                run(work, mismatch, ("literal bytes", "PDB contribution", "overlap"))
+                data = (work/"zip.exe").read_bytes()
+                literal = b"insufficient memory\0"
+                if data.count(literal) != 1:
+                    raise ValueError("expected unique zlib literal")
+                (work/"bad.exe").write_bytes(data.replace(literal, b"X"+literal[1:]))
+                run(work, [check[0], "bad.exe", *check[2:]], "literal bytes")
+                totals["controls"] += 2
+        elif stage == "initial":
             print(mode, report.strip(), flush=True)
             totals["controls"] += driver_controls(work, check)
         if args.wine or args.native:
@@ -453,6 +502,18 @@ def main():
             if driver_totals != expected:
                 raise ValueError((driver_totals, expected))
             print("Windows clang-cl gzip", dict(driver_totals))
+            optimized = Counter()
+            for mode in ("lld", "fresh"):
+                for opt in ("ref,noicf", "ref,icf"):
+                    work = base.parent/(mode+"-"+opt)
+                    shutil.copytree(base, work)
+                    optimized.update(driver_history(work, args, mode, opt))
+            expected = Counter(accepted=24, controls=8, stale=16, unused=4)
+            if args.native or args.wine:
+                expected["executed"] = 120
+            if optimized != expected:
+                raise ValueError((optimized, expected))
+            print("Windows optimized gzip", dict(optimized))
     expected = Counter(accepted=24, stale=15, controls=18, unused=3)
     expected.update({"pe-link": 3, "patch-link": 4, "null-link": 1})
     if args.native or args.wine:

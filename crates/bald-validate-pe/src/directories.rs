@@ -6,7 +6,12 @@ use std::collections::{BTreeMap, BTreeSet};
 impl Image {
     /// Descriptors follow library order. IAT slots
     /// within a descriptor follow the imported names in sorted order.
-    pub fn imports(&mut self, providers: &[Provider], required: BTreeSet<&str>) -> Result<BTreeMap<String, usize>> {
+    pub fn imports(
+        &mut self,
+        providers: &[Provider],
+        required: BTreeSet<&str>,
+        gc: bool,
+    ) -> Result<BTreeMap<String, usize>> {
         let mut slots = BTreeMap::new();
         let (dir, size) = self.dirs[1];
         let (iat, span) = self.dirs[12];
@@ -52,17 +57,22 @@ impl Image {
             first += len;
         }
         ensure!(first == iat + span, "IAT extent");
-        // LLVM releases disagree about thunk order. Each named slot must
-        // have one distinct thunk. The COFF call site independently tells
-        // us which destination its direct or indirect reference requires.
-        let mut targets: BTreeMap<_, _> = slots.iter().map(|(key, &slot)| (slot as i64, key.clone())).collect();
-        for _ in 0..imports {
+        // LLVM releases disagree about thunk order. With /opt:ref a
+        // dllimport reference alone keeps the slot but needs no thunk.
+        let mut targets = BTreeMap::new();
+        for (key, &slot) in &slots {
+            let name = key.strip_prefix("__imp_").context("IAT name")?;
+            ensure!(required.contains(key.as_str()) || required.contains(name), "unreferenced import {name}");
+            if !gc || required.contains(name) {
+                targets.insert(slot as i64, key.clone());
+            }
+        }
+        while !targets.is_empty() {
             let at = self.next_thunk()?;
             ensure!(at.is_multiple_of(16) && self.bytes(at, 2)? == [0xff, 0x25], "import thunk");
             let target = (at + 6) as i64 + i64::from(self.read::<4>(at + 2)? as i32);
             let key = targets.remove(&target).context("unexpected or duplicate thunk target")?;
             let name = key.strip_prefix("__imp_").context("IAT name")?;
-            ensure!(required.contains(key.as_str()) || required.contains(name), "unreferenced import {name}");
             ensure!(slots.insert(name.to_owned(), at).is_none(), "ambiguous import spelling");
             self.claim(".text", at, 6)?;
         }
