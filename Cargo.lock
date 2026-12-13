@@ -9410,6 +9410,7 @@ dependencies = [
  "bald-args-diagnostics",
  "bald-eh-frame",
  "bald-eh-frame-policy",
+ "bald-elf-relr",
  "bald-elf-types",
  "bald-error",
  "bald-error-core",
