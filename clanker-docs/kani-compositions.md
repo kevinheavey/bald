@@ -3,7 +3,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current catalog covers 41 harnesses with 131 goals. Native
+goals. The current catalog covers 44 harnesses with 148 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -336,13 +336,31 @@ They do not model arbitrary ELF parsing or prove that all edits succeed.
   drift within ±16 MiB. This assumes the drift bound and checks a single
   scan decision, excluding the layout algorithm that moves the sites.
 
+* [X42–X43](../crates/bald-macho-arm/src/proofs.rs) decode ARMv7
+  branches independently for arbitrary aligned instruction sites and
+  32-bit destinations. X42 checks target state, range, alignment,
+  predicate and whether the branch writes the link register. X43 checks
+  entry selection for imports without offsets, then decodes the emitted
+  Thumb-to-ARM veneer through both hops. It includes missing veneers and
+  out-of-range hops. Symbol resolution and veneer allocation are inputs.
+  The two faults reproduce routing and opcode choices from the second
+  parent of 32c8bf9b57 before ARMv7 integration.
+* [X44](../crates/bald-response/tests/kani/discovery.rs) compares
+  automatic response expansion to a fresh expansion under the final
+  quoting policy. Two files independently supply symbolic option markers,
+  payloads and native transport flags under each policy. The proof checks
+  stored bytes, spans, order and flags after the actual rollback and
+  retry (559efca463). It models tokenization and simple option discovery,
+  assumes no LINK defaults and excludes nested files.
+
 ## Production fault replay
 
 The [composition catalog](../scripts/kani-compositions.tsv) assigns
-one production edit to each of the 41 harnesses. X01 through X21
+one production edit to each of the 44 harnesses. X01 through X21
 require 65 explicit witnesses, including two new GC cases. X22 through
 X24 require seven, X25 through X27 ten and X28 through X36 thirty.
 X37 and X38 require seven more witnesses and X39 through X41 twelve.
+X42 through X44 add seventeen.
 The sort equivalence proof
 now feeds two even addresses to the production
 ELF64 encoder and checks the reordered sites, first word and encoded

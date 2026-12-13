@@ -8,7 +8,8 @@ use bald_macho_types::{
 
 use super::{RelocContext, reloc_target, relocation_field, section_in_addr};
 use bald_macho_arm::{
-    arm_branch_disp, arm_mov_imm, arm_set_branch_disp, arm_set_mov_imm, branch_opcode, is_thumb_tail,
+    arm_branch_disp, arm_mov_imm, arm_set_branch_disp, arm_set_mov_imm, branch_bias, branch_opcode, branch_pc,
+    import_entry,
 };
 
 pub fn apply(
@@ -154,7 +155,7 @@ pub fn apply(
                 let raw = read32(output, at);
                 let thumb = kind != ARM_RELOC_BR24;
                 let old_disp = arm_branch_disp(raw, thumb);
-                let bias = if thumb { 4 } else { 8 };
+                let bias = branch_bias(thumb);
                 let was_blx = if thumb { raw & 0xd000_0000 == 0xc000_0000 } else { raw >> 28 == 15 };
                 let old_pc = if thumb && was_blx { (input_p + bias) & !3 } else { input_p + bias };
                 let operand = old_pc + old_disp;
@@ -169,12 +170,8 @@ pub fn apply(
                     let n = ctx.symbol_name(object, id);
                     let imports = ctx.imports;
                     if let Some(&addr) = imports.objc_stub.get(&n).or_else(|| imports.stub.get(&n)) {
-                        let tail = thumb && is_thumb_tail(raw);
-                        let entry = if tail {
-                            *imports.thumb_tails.get(&n).context("missing Thumb tail veneer")?
-                        } else {
-                            addr
-                        };
+                        let (entry, tail) = import_entry(raw, thumb, addr, || imports.thumb_tails.get(&n).copied());
+                        let entry = entry.context("missing Thumb tail veneer")?;
                         (entry as i64 + addend, tail)
                     } else {
                         (target()? + addend, thumb_symbol(id))
@@ -182,7 +179,7 @@ pub fn apply(
                 } else {
                     (local(operand)?, thumb != was_blx)
                 };
-                let new_pc = if thumb && !target_thumb { (p + bias) & !3 } else { p + bias };
+                let new_pc = branch_pc(p + bias, thumb, target_thumb);
                 let disp = dest - new_pc;
                 let opcode = branch_opcode(raw, thumb, target_thumb)
                     .with_context(|| format!("{}: ARM branch needs an interworking veneer", obj.name))?;
