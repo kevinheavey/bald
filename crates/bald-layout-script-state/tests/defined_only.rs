@@ -52,7 +52,7 @@ fn dso_definition_has_presence_without_numeric_value() {
     assert!(!env.defined(b"missing"));
     assert_eq!(env.symbol(b"absolute"), Some(7));
     let id = bald_script_expr::AssignId::from_u32(7);
-    let facts = vec![
+    let facts = bald_script_early::SortedFacts::new(vec![
         bald_script_early::Defined {
             kind: bald_script_early::FactKind::Defined,
             assignment: Some(id),
@@ -67,15 +67,16 @@ fn dso_definition_has_presence_without_numeric_value() {
             name: b"provider".to_vec(),
             value: true,
         },
-    ];
+    ]);
     let env = LayoutEnv { assignment: Some(b"provider"), defined_at: Some((id, &facts)), ..env };
     assert!(!env.defined(b"provider"), "a PROVIDE cannot see its own dynamic placeholder");
     assert!(env.defined(b"absolute"), "ordinary definitions stay visible");
     let previous = FxHashMap::from_iter([(b"provider".to_vec(), 23)]);
     let env = LayoutEnv { syms: &previous, ..env };
     assert!(env.defined(b"provider"), "an earlier assignment has already replaced the placeholder");
-    let mut completed = facts.clone();
+    let mut completed = facts.to_vec();
     completed[0].value = true;
+    let completed = bald_script_early::SortedFacts::new(completed);
     let env = LayoutEnv {
         assignment: Some(b"have_provider"),
         defined_at: Some((id, &completed)),

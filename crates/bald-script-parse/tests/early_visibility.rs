@@ -1,6 +1,6 @@
-use bald_script_early::{Defined, Inputs, observe_definitions};
+use bald_script_early::{Inputs, SortedFacts, observe_definitions};
 use bald_script_expr::Assign;
-struct View(Vec<Defined>);
+struct View(SortedFacts);
 impl Inputs for View {
     fn symbol(&self, _: &[u8], _: bool) -> Option<u64> {
         Some(3)
@@ -26,7 +26,7 @@ fn sections(name: &[u8], body: bool) -> bald_script_sections::Sections {
     let text = if body { [b"SECTIONS { .text : {".as_slice(), &expression, b"} }"].concat() } else { expression };
     bald_script_parse::parse_linking_bytes_for(&text, None, false, false).unwrap().sections.unwrap()
 }
-fn fails(sections: &bald_script_sections::Sections, facts: Vec<Defined>) -> bool {
+fn fails(sections: &bald_script_sections::Sections, facts: SortedFacts) -> bool {
     bald_script_early::check(sections, false, &|a| !a.provide, Some(&View(facts))).is_err()
 }
 #[test]

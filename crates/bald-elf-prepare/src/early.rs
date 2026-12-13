@@ -12,14 +12,14 @@ pub(super) fn record(
     bald_elf_provide_facts::defined::record(args, prepared, definitions, input_positions, ir_references);
     bald_elf_provide_facts::record(storage, args, prepared, provides, definitions, ir_references);
     if !args.elf.linking.ld_lld && definitions.iter().any(|d| !d.2) {
-        let facts = prepared.early_defined.get_or_insert_with(|| Box::new(Vec::new()));
-        facts.extend(definitions.iter().filter(|d| !d.2).map(|(name, boundary, _)| bald_script_early::Defined {
+        let mut facts = bald_script_early::Observations::new(prepared.early_defined.take());
+        facts.append(definitions.iter().filter(|d| !d.2).map(|(name, boundary, _)| bald_script_early::Defined {
             kind: bald_script_early::FactKind::Assignment,
             boundary: *boundary,
             assignment: None,
             name: name.clone(),
             value: true,
         }));
-        facts.sort_unstable_by(|a, b| (a.kind, a.assignment, &a.name).cmp(&(b.kind, b.assignment, &b.name)));
+        prepared.early_defined = facts.finish();
     }
 }

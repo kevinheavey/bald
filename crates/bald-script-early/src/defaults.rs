@@ -1,5 +1,5 @@
 //! Compact query plan for the eight GNU default-bound names.
-use crate::{Defined, FactKind, default_provided};
+use crate::{FactKind, SortedFacts, default_provided};
 use bald_script_expr::{Assign, AssignId, Expr};
 use bald_script_sections::{Command, SecCommand, Sections};
 pub const NAMES: [&[u8]; 8] = [b"_end", b"_edata", b"__bss_start", b"end", b"edata", b"_etext", b"etext", b"__etext"];
@@ -48,7 +48,7 @@ pub struct Queries {
     demanded: u8,
 }
 impl Queries {
-    pub fn new(script: &Sections, facts: Option<&Vec<Defined>>, used: impl Fn(AssignId) -> bool) -> Self {
+    pub fn new(script: &Sections, facts: Option<&SortedFacts>, used: impl Fn(AssignId) -> bool) -> Self {
         let mut queries = Self::default();
         let mut providers = 0;
         for assignment in assignments(script) {

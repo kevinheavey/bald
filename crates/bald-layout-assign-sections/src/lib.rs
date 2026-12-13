@@ -33,7 +33,7 @@ pub struct SectionOptions<'a> {
     pub image: &'a bald_layout_options::ImageOptions<'a>,
     pub target: &'a bald_layout_options::TargetOptions,
     pub no_cross_refs: bool,
-    pub early_defined: Option<&'a Vec<bald_script_early::Defined>>,
+    pub early_defined: Option<&'a bald_script_early::SortedFacts>,
     pub gc_sections: bool,
     pub lld: bool,
     pub relro: bool,

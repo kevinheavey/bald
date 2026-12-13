@@ -205,7 +205,7 @@ pub struct SymbolOptions<'a> {
 pub struct ScriptOptions<'a> {
     /// Retain assignment ownership for relocation restrictions.
     pub no_cross_refs: bool,
-    pub early_defined: Option<&'a Vec<bald_script_early::Defined>>,
+    pub early_defined: Option<&'a bald_script_early::SortedFacts>,
     pub orphan_handling: bald_args_elf::OrphanHandling,
     pub section_start: &'a [(String, u64)],
     pub sections: Option<&'a bald_script_sections::Sections>,

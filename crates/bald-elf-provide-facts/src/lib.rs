@@ -3,7 +3,7 @@ pub mod positional;
 use bald_args_elf::LinkArgs;
 use bald_elf_driver_state::PreparedLink;
 use bald_input_script::{PositionalProvide, ProvidePhase};
-use bald_script_early::{DefaultPhase, Defined, FactKind};
+use bald_script_early::{DefaultPhase, Defined, FactKind, SortedFacts};
 use bald_script_linker_made::gnu_bound as bound;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -376,7 +376,7 @@ pub fn adjusted(
     args: &LinkArgs<'_, '_>,
     files: &[bald_input_types::FileRef],
     dsos: &[bald_dynamic::SharedObject],
-    (early_defined, ordered): (Option<&Vec<Defined>>, bool),
+    (early_defined, ordered): (Option<&SortedFacts>, bool),
     lto_definitions: &[&[u8]],
 ) -> Option<bald_args_elf::ElfArgs> {
     let mut wrap_args = None;
@@ -492,7 +492,7 @@ fn opening_provides(script: &bald_script_sections::Sections) -> FxHashSet<bald_s
     selected
 }
 
-fn activate_provides(script: &mut bald_script_sections::Sections, early_defined: Option<&Vec<Defined>>, ordered: bool) {
+fn activate_provides(script: &mut bald_script_sections::Sections, early_defined: Option<&SortedFacts>, ordered: bool) {
     let effective = opening_provides(script);
     script.edit_commands(|commands| {
         let activate = |a: &mut bald_script_expr::Assign| {
@@ -582,7 +582,7 @@ fn restore_simple_command_definitions(elf: &mut bald_args_elf::ElfArgs) {
 pub fn positions(
     ranks: Option<Vec<u32>>,
     (files, file_indices, dso_indices): (&[bald_input_types::FileRef<'_>], &mut [usize], &mut [usize]),
-    facts: &mut Option<Box<Vec<Defined>>>,
+    facts: &mut Option<Box<SortedFacts>>,
 ) {
     if let (Some(ranks), Some(facts)) = (ranks.as_deref(), facts.as_deref_mut()) {
         let eager = files
@@ -599,7 +599,7 @@ pub fn positions(
 #[cfg(test)]
 mod tests {
     use super::activate_provides;
-    use bald_script_early::{Defined, FactKind};
+    use bald_script_early::{Defined, FactKind, SortedFacts};
     use bald_script_expr::{Assign, AssignId, Expr};
     use bald_script_sections::{Command, Sections};
 
@@ -620,16 +620,18 @@ mod tests {
         Sections::from_parsed(commands, vec![], vec![], vec![], vec![], vec![])
     }
 
-    fn provide_facts(name: &[u8]) -> Vec<Defined> {
-        (0..2)
-            .map(|identity| Defined {
-                kind: FactKind::Provide,
-                boundary: 0,
-                assignment: Some(AssignId::from_u32(identity)),
-                name: name.to_vec(),
-                value: true,
-            })
-            .collect()
+    fn provide_facts(name: &[u8]) -> SortedFacts {
+        SortedFacts::new(
+            (0..2)
+                .map(|identity| Defined {
+                    kind: FactKind::Provide,
+                    boundary: 0,
+                    assignment: Some(AssignId::from_u32(identity)),
+                    name: name.to_vec(),
+                    value: true,
+                })
+                .collect(),
+        )
     }
 
     #[test]

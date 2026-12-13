@@ -25,7 +25,7 @@ pub struct AddressInputs<'a, 'opts, 'link> {
     pub rosegment: bool,
     pub execute_only: bool,
     pub script: Option<&'opts Sections>,
-    pub early_defined: Option<&'opts Vec<bald_script_early::Defined>>,
+    pub early_defined: Option<&'opts bald_script_early::SortedFacts>,
     pub section_start: &'opts [(String, u64)],
     pub control: &'opts LayoutControl,
     pub magic: Magic,

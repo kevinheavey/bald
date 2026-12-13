@@ -29,7 +29,7 @@ struct SettledState {
 }
 pub struct AssignInputs<'a> {
     pub check_sections: bool,
-    pub early_defined: Option<&'a Vec<bald_script_early::Defined>>,
+    pub early_defined: Option<&'a bald_script_early::SortedFacts>,
     pub sections: &'a Sections,
     pub order: &'a [OutputSectionId],
     pub script_dots: &'a [ScriptDot],
