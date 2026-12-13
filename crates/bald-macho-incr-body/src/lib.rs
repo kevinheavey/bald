@@ -75,6 +75,7 @@ pub fn repair(
                     + match image.head.arch() {
                         Arch::X86_64 => 16,
                         Arch::Arm64 => 32,
+                        Arch::Arm => unreachable!("armv7 has no retained layout"),
                     } * 8,
                 0,
             )),

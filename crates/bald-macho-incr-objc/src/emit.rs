@@ -10,6 +10,7 @@ pub fn contents(added: &Added, image: &OutputImage) -> Result<Contents, String> 
     let width = match image.head.arch() {
         Arch::Arm64 => bald_macho_link_synthetics::OBJC_STUB_SIZE,
         Arch::X86_64 => bald_macho_link_synthetics::OBJC_STUB_SIZE_X86_64,
+        Arch::Arm => return Err("armv7 has no retained selector stubs".into()),
     };
     let mut code = vec![0; width];
     if image.head.arch() == Arch::Arm64 {

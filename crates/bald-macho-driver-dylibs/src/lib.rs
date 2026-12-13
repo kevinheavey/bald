@@ -133,6 +133,11 @@ fn parse_inner<const EARLY: bool>(
     let arch_name = arch.map(|arch| match arch {
         Arch::Arm64 => "arm64",
         Arch::X86_64 => "x86_64",
+        Arch::Arm => match target_subtype.map(|subtype| subtype & 0x00ff_ffff) {
+            Some(bald_macho_types::CPU_SUBTYPE_ARM_V7S) => "armv7s",
+            Some(bald_macho_types::CPU_SUBTYPE_ARM_V7K) => "armv7k",
+            _ => "armv7",
+        },
     });
 
     let target = arch_name.map(|arch| format!("{arch}-{}", bald_macho_tbd_syntax::platform_name(platform)));

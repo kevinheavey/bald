@@ -118,7 +118,8 @@ fn dylib_slice<'a, const EXECUTABLE: bool>(
 }
 
 fn parse_dylib_bytes_impl(name: &str, data: &[u8], cputype: i32) -> Result<MachoDylib> {
-    let hdr: MachHeader64 = bytemuck::pod_read_unaligned(&data[..32]);
+    let hdr: MachHeader64 = read_at(data, 0, "Mach-O dylib header")?;
+    let arm = hdr.magic == bald_macho_types::MH_MAGIC;
     if hdr.cputype != cputype {
         bail!("{name}: Mach-O dylib architecture does not match the requested CPU");
     }
@@ -210,7 +211,14 @@ fn parse_dylib_bytes_impl(name: &str, data: &[u8], cputype: i32) -> Result<Macho
     // Only older dylibs without one use the external-defined symbol table.
     if let Some((symoff, nsyms, stroff, strsize)) = symtab.filter(|_| !has_export_trie) {
         for (_, lc, command) in command_iter(data, &hdr)? {
-            if lc.cmd == bald_macho_types::LC_SEGMENT_64 {
+            if arm && lc.cmd == bald_macho_types::LC_SEGMENT {
+                let segment: bald_macho_types::SegmentCommand = read_at(command, 0, "segment")?;
+                array_bounds::<68>(command, 56, segment.nsects as usize, "dylib sections")?;
+                for index in 0..segment.nsects as usize {
+                    let section: bald_macho_types::Section = read_at(command, 56 + index * 68, "section")?;
+                    section_kinds.push(section.flags & bald_macho_types::SECTION_TYPE);
+                }
+            } else if !arm && lc.cmd == bald_macho_types::LC_SEGMENT_64 {
                 let segment: bald_macho_types::SegmentCommand64 = read_at(command, 0, "segment")?;
                 array_bounds::<80>(command, 72, segment.nsects as usize, "dylib sections")?;
                 for index in 0..segment.nsects as usize {
@@ -219,12 +227,20 @@ fn parse_dylib_bytes_impl(name: &str, data: &[u8], cputype: i32) -> Result<Macho
                 }
             }
         }
-        array_bounds::<16>(data, symoff, nsyms, "dylib symbol table")?;
+        if arm {
+            array_bounds::<12>(data, symoff, nsyms, "dylib symbol table")?;
+        } else {
+            array_bounds::<16>(data, symoff, nsyms, "dylib symbol table")?;
+        }
         let strtab_end = array_bounds::<1>(data, stroff, strsize, "dylib string table")?;
         let strtab = &data[stroff..strtab_end];
         validate_string_table(name, strtab, "dylib string table")?;
         for i in 0..nsyms {
-            let sym: Nlist64 = read_at(data, symoff + i * 16, "dylib symbol")?;
+            let sym: Nlist64 = if arm {
+                Nlist64::from(&read_at::<bald_macho_types::Nlist>(data, symoff + i * 12, "dylib symbol")?)
+            } else {
+                read_at(data, symoff + i * 16, "dylib symbol")?
+            };
             if sym.n_strx as usize >= strtab.len() {
                 let offset = sym.n_strx;
                 bail!("{name}: dylib symbol {i} name offset {offset} is outside its string table");

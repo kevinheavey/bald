@@ -152,6 +152,7 @@ pub fn allocate(mini: &mut Mini, names: &[NameId]) -> Result<Vec<Added>, String>
     let width = match mini.arch {
         Arch::Arm64 => bald_macho_link_synthetics::OBJC_STUB_SIZE,
         Arch::X86_64 => bald_macho_link_synthetics::OBJC_STUB_SIZE_X86_64,
+        Arch::Arm => return Err("armv7 has no retained selector stubs".into()),
     } as u64;
     let mut added = Vec::with_capacity(names.len());
     for &name in names {

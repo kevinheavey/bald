@@ -22,6 +22,7 @@ pub(super) fn allocate(mini: &mut Mini, state: &StateView<'_>) -> Result<Vec<New
                 let tlv = match mini.arch {
                     Arch::Arm64 => matches!(r.r_type(), ARM64_RELOC_TLVP_LOAD_PAGE21 | ARM64_RELOC_TLVP_LOAD_PAGEOFF12),
                     Arch::X86_64 => r.r_type() == X86_64_RELOC_TLV,
+                    Arch::Arm => false,
                 };
                 if !tlv && !matches!(bald_macho_core::import_ref_kind(mini.arch, r.r_type()), Some(ImportRef::Got)) {
                     continue;
@@ -38,6 +39,7 @@ pub(super) fn allocate(mini: &mut Mini, state: &StateView<'_>) -> Result<Vec<New
                         r.r_type() == bald_macho_types::X86_64_RELOC_GOT_LOAD && can_relax(mini, oi, ai, *r)
                     }
                     Arch::Arm64 => arm64_got_load(r.r_type()),
+                    Arch::Arm => false,
                 };
                 if relaxes && !symbol.is_absolute() {
                     continue;
