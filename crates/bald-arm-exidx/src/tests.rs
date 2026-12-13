@@ -19,8 +19,8 @@ fn rewriting_unwind_inputs_preserves_adjacent_output_contents() {
         &section,
         &[(8, 16)],
         vec![(0x1000, 0x80b0_b0b0, None, true), (0x1020, EXIDX_CANTUNWIND, None, false)],
-        false,
-        true,
+        (false, true),
+        None,
         None,
     )
     .unwrap();
@@ -61,8 +61,8 @@ fn unused_leading_slots_repeat_real_coverage_without_changing_lookup() {
                 (0x1200, EXIDX_CANTUNWIND, None, false),
                 (0x1300, EXIDX_CANTUNWIND, None, false),
             ],
-            false,
-            merge,
+            (false, merge),
+            None,
             None,
         )
         .unwrap();
@@ -101,8 +101,8 @@ fn used_leading_thunk_and_real_cantunwind_remain_required() {
             (0x1200, EXIDX_CANTUNWIND, None, true),
             (0x1300, EXIDX_CANTUNWIND, None, false),
         ],
-        false,
-        true,
+        (false, true),
+        None,
         None,
     )
     .unwrap();
@@ -120,7 +120,7 @@ fn spare_slots_use_later_boundaries_before_repeating_leading_coverage() {
             .chain((0..4).map(|i| (0x1100 + i * 0x10, 0x80a8b0b0, None, true)))
             .chain(std::iter::once((0x1140, EXIDX_CANTUNWIND, None, false)))
             .collect();
-        super::write_table(&mut image, &section, &[], entries, false, merge, None).unwrap();
+        super::write_table(&mut image, &section, &[], entries, (false, merge), None, None).unwrap();
         let rows: Vec<_> = image
             .as_chunks::<8>()
             .0
@@ -140,5 +140,32 @@ fn spare_slots_use_later_boundaries_before_repeating_leading_coverage() {
             let index = rows.partition_point(|entry| entry.0 <= pc);
             assert_eq!(rows[index - 1].1, 0x80a8b0b0);
         }
+    }
+}
+
+#[test]
+fn lld_keeps_the_reserved_sentinel_after_merged_cantunwind() {
+    // One function with .save {r4, lr}, then two separate CANTUNWIND
+    // sections. Layout reserves the first two descriptors and a sentinel.
+    let section = exidx_section(0x4000, 24);
+    let mut image = vec![0; 24];
+    super::write_table(
+        &mut image,
+        &section,
+        &[],
+        vec![
+            (0x1000, 0x80a8_b0b0, None, true),
+            (0x100c, EXIDX_CANTUNWIND, None, true),
+            (0x1010, EXIDX_CANTUNWIND, None, true),
+            (0x1014, EXIDX_CANTUNWIND, None, false),
+        ],
+        (false, true),
+        Some(0x1014),
+        None,
+    )
+    .unwrap();
+    for (i, (address, word)) in [(0x1000, 0x80a8_b0b0), (0x100c, 1), (0x1014, 1)].into_iter().enumerate() {
+        assert_eq!(super::prel31(Le::get_at::<u32>(&image, i * 8), 0x4000 + i as u64 * 8), address);
+        assert_eq!(Le::get_at::<u32>(&image, i * 8 + 4), word);
     }
 }

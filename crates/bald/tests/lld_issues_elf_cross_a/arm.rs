@@ -216,7 +216,16 @@ fn lld_60599_merged_exidx_fits_its_memory_region() {
          SECTIONS {\n .text : { *(.text*) } > ROM\n .ARM.exidx : { *(.ARM.exidx*) } > EXIDX\n}\n",
     );
     lld_ok(&t, &["exidx.o", "-T", "exidx.ld", "-o", "out"]);
-    assert!(section(&t, "out", ".ARM.exidx").size <= 0x20);
+    let index = section(&t, "out", ".ARM.exidx");
+    let text = section(&t, "out", ".text");
+    assert_eq!(index.size, 16);
+    // A duplicate interior CANTUNWIND entry would fit just as well but
+    // would consume the slot reserved for the end-of-text sentinel.
+    let at = index.address + 8;
+    let last = bytes_at(&t, "out", at, 8);
+    let delta = ((le32(&last[..4]) << 1) as i32) >> 1;
+    assert_eq!(at.checked_add_signed(i64::from(delta)), Some(text.address + text.size));
+    assert_eq!(le32(&last[4..]), 1);
 }
 
 /// LLD #62292: `ld.lld -pie` crashed when a linker script discarded `.got`
