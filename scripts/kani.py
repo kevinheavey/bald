@@ -46,6 +46,17 @@ LONG_CRATE_SECONDS = {
     # Nine serial harnesses including table serialization and both lookups.
     # Allow for loop discovery and per-harness compilation.
     "bald-layout-dyn-gnu-order": 630,
+    # Follow-ups measured with Kani 0.68 on a shared four-core host.
+    # Account for the whole serial run of the MSF and GC suites.
+    "bald-pdb-msf": 300,
+    "bald-gc-mark": 450,
+    "bald-dynamic": 150,
+    "bald-pauth-relr": 150,
+    "bald-elf-replace-relr": 140,
+    "bald-output-dyn-relocs": 120,
+    "bald-layout-settle": 80,
+    "bald-elf-replace-imports-kept": 65,
+    "bald-layout-veneer": 55,
     # Rounded local timings for the slowest harness in each enlarged
     # suite. In parallel mode the other harnesses can run alongside it.
     "bald-pdb-type-index": 440,
@@ -129,7 +140,6 @@ SHORT_CRATES = {
     "bald-elf-replace-first",
     "bald-elf-replace-reloc-aarch64",
     "bald-elf-replace-reloc-riscv64",
-    "bald-elf-replace-relr",
     "bald-gc-edges",
     "bald-icf-partition",
     "bald-incremental-slots",
@@ -238,9 +248,13 @@ def verify_with_loop_bounds(command: list[str], env: dict[str, str], *, cbmc_arg
         args = [*command, "--exact", "--harness", harness]
         lookup = harness in ("lookup::reordered_exports_resolve_to_original_definitions",
                              "lookup::colliding_exports_resolve_to_original_definitions")
-        if lookup:
-            # Automatic assertion reachability traces exceed 5 GiB on the eight-row
-            # case. Require all explicit witnesses after the end-to-end checks.
+        covers = 3 if lookup else 0
+        if harness == "proofs::directory_recovers_each_byte":
+            covers = 2
+        if covers:
+            # Automatic assertion reachability traces exceed 5 GiB on both
+            # the eight-row lookup and the 4 KiB MSF image. Require every
+            # explicit witness after the end-to-end checks.
             args.append("--no-assertion-reach-checks")
         bounds = []
         for loop, function in re.findall(r"^Loop (\S+):\n  [^\n]+ function ([^\n]+)$", report, re.MULTILINE):
@@ -250,6 +264,21 @@ def verify_with_loop_bounds(command: list[str], env: dict[str, str], *, cbmc_arg
                     bounds.append(f"{loop}:4")
                 elif "closure@bald_elf_stack_policy::contributes::" in function:
                     bounds.append(f"{loop}:2")
+            elif harness in ("closure::grouped_and_conditional_drain_matches_transitive_closure",
+                             "closure::one_group_scan_preserves_order_and_pending_frontier",
+                             "closure::ordinary_drain_consumes_every_reachable_seed"):
+                # One seed, at most one ordinary successor per section, two
+                # conditional edges. Each drain visits at most three batches.
+                if function == "expand_pre" or function.startswith("drain_pre::{closure"):
+                    bounds.append(f"{loop}:2")
+                elif function.startswith("drain_pre::go"):
+                    # Batch iteration, splitting (>64), then the outer walk.
+                    limit = {"0": 2, "1": 1, "2": 4}[loop.rsplit(".", 1)[1]]
+                    bounds.append(f"{loop}:{limit}")
+                elif function.startswith("bald_gc_unwind::expand_live_dependents") or "bald_gc_unwind::Fde" in function:
+                    bounds.append(f"{loop}:3")
+                elif function == "fde_fixpoint":
+                    bounds.append(f"{loop}:4")
             elif lookup:
                 # The string table needs up to 17 byte visits, but only the
                 # null symbol precedes the buckets. Compare one byte per
@@ -269,10 +298,10 @@ def verify_with_loop_bounds(command: list[str], env: dict[str, str], *, cbmc_arg
                     bounds.append(f"{loop}:24")
         if bounds:
             args.extend([*backend, "--cbmc-args", *cbmc_args, "--unwindset", ",".join(bounds)])
-        if lookup:
+        if covers:
             result = subprocess.run(args, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             print(result.stdout, end="", flush=True)
-            if ("3 of 3 cover properties satisfied" not in result.stdout
+            if (f"{covers} of {covers} cover properties satisfied" not in result.stdout
                     or "Complete - 1 successfully verified harnesses, 0 failures, 1 total." not in result.stdout
                     or "out of memory" in result.stdout.lower()):
                 print(f"kani: incomplete verification of {harness}", file=sys.stderr)
@@ -354,7 +383,11 @@ def main() -> int:
                                          dict(env, CARGO_BUILD_JOBS="1"), cbmc_args=("--object-bits", "12", "--arrays-uf-never"))
         elif crate == "bald-layout-dyn-gnu-order":
             rc = verify_with_loop_bounds([*command, "--solver", "minisat"], env, cbmc_args=("--arrays-uf-never",))
-        elif crate == "bald-elf-stack-policy":
+        elif crate == "bald-gc-mark":
+            # Variable elimination dominates solving the activation scan.
+            rc = verify_with_loop_bounds([*command, "--solver", "minisat"], env,
+                                         cbmc_args=("--arrays-uf-never", "--no-sat-preprocessor"))
+        elif crate in {"bald-elf-stack-policy", "bald-pdb-msf"}:
             rc = verify_with_loop_bounds(command, env)
         elif crate in bounded_checks:
             try:

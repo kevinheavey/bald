@@ -31,3 +31,8 @@ bald-script-sections.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+bald-elf-abi.workspace = true
+bald-input-relocations.workspace = true
+bald-test-support-par.workspace = true

@@ -1,3 +1,5 @@
+#![cfg_attr(all(test, kani), feature(allocator_api, vec_push_within_capacity))]
+
 use bald_gc_edges::{GcEdge, GcEdgeTarget, GcFileEdges};
 use bald_gc_pre::{GcPre, dense_idx, script_keep_roots};
 use bald_gc_start_stop::StartStop;
@@ -8,8 +10,12 @@ use bald_gc_unwind::{
 };
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId, SectionId, SymbolId};
+#[cfg(not(all(test, kani)))]
+use bald_par::Scope;
 use bald_parallel_write::prefetch_read;
 use bald_resolve_types::{Definition, GcParents, Resolution};
+#[cfg(all(test, kani))]
+use closure::Scope;
 use rayon::prelude::*;
 use std::sync::atomic::{AtomicU64, Ordering};
 /// Mark state carried across the staged (resolve-overlapped) gc:
@@ -427,7 +433,7 @@ fn drain_pre(par: &bald_par::Par, graph: GcGraphView<'_, '_>, live: &Live, workl
         return;
     }
     fn go<'sc, 'link: 'sc>(
-        sc: &bald_par::Scope<'sc>,
+        sc: &Scope<'sc>,
         graph: GcGraphView<'sc, 'link>,
         live: &'sc Live,
         mut batch: Vec<InputSectionId>,
@@ -458,12 +464,26 @@ fn drain_pre(par: &bald_par::Par, graph: GcGraphView<'_, '_>, live: &Live, workl
         }
     }
     let seed = std::mem::take(worklist);
+    #[cfg(all(test, kani))]
+    let par = closure::Worker(par);
     par.scope(|_, sc| {
         for chunk in seed.chunks(BATCH) {
             let batch = chunk.to_vec();
             sc.spawn(move |_, sc| go(sc, graph, live, batch));
         }
     });
+}
+
+/// Expand the newly live dependents of a single group immediately. A
+/// successful activation can still leave the ordinary worklist empty.
+#[inline]
+fn activate_group(graph: GcGraphView<'_, '_>, live: &Live, group: &ArmedFdeGroup) -> (Vec<InputSectionId>, bool) {
+    expand_live_dependents(
+        group,
+        |func| live.get(func),
+        |source, target| live.mark_from(target, source),
+        |target, out| expand_pre(graph, live, target, out),
+    )
 }
 
 /// Apply the conditional FDE edges (live function -> its LSDA chain) and
@@ -479,12 +499,7 @@ fn fde_fixpoint(
         // Atomic marking makes the closure independent of scan order.
         let mut activated = false;
         let found: Vec<InputSectionId> = if let [group] = fdes.groups.as_slice() {
-            let (found, changed) = expand_live_dependents(
-                group,
-                |func| live.get(func),
-                |source, target| live.mark_from(target, source),
-                |target, out| expand_pre(graph, live, target, out),
-            );
+            let (found, changed) = activate_group(graph, live, group);
             activated = changed;
             found
         } else {
@@ -851,4 +866,9 @@ fn dead_globals(par: &bald_par::Par, cache: &TargetCache<'_>, pre: &GcPre<'_>, l
         }
     });
     dead
+}
+
+#[cfg(test)]
+mod closure {
+    include!("../tests/closure/check.rs");
 }
