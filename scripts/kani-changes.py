@@ -10,6 +10,7 @@ cannot describe its old consumers, so run everything.
 
 import argparse
 from collections import Counter, defaultdict
+from functools import partial
 import json
 import os
 from pathlib import Path
@@ -139,14 +140,62 @@ def scope_lockfile(paths, before, after):
 
 
 def scope_roadmap(paths, before, after):
-    # The catalog uses the proof paths and harness names. The roadmap
-    # checker validates line numbers on every push, even for an empty matrix.
-    def strip_lines(text):
-        return re.split(r"#L[0-9]+\)", text)
+    # The roadmap checker validates every link and claim on every push.
+    # Existing evidence must stay intact. A new proof in a changed file
+    # already runs with its whole suite, including any new replay cases.
+    def rows(text):
+        for line in text.splitlines():
+            if re.match(r"^\| [A-Z]+\d+ \| ", line):
+                row = re.sub(r"#L\d+\)", ")", line)
+                fields = row.strip("|").split("|")
+                if len(fields) != 6:
+                    raise ValueError("unexpected roadmap row")
+                key, tier, state, target, evidence, _ = (part.strip() for part in fields)
+                links = set(evidence.split(" · ")) - {"—"}
+                if len({link.partition("]")[0] for link in links}) != len(links):
+                    raise ValueError("ambiguous harness name")
+                yield key, (tier, state, target, links)
 
-    if strip_lines(before) == strip_lines(after):
-        return [path for path in paths if path != "clanker-docs/kani-roadmap.md"]
-    return paths
+    try:
+        old, new = dict(rows(before)), dict(rows(after))
+    except ValueError:
+        return paths
+    if not old or old.keys() != new.keys():
+        return paths
+    for key, (tier, state, target, links) in old.items():
+        new_tier, status, production, proofs = new[key]
+        if (tier, target) != (new_tier, production) or not links <= proofs:
+            return paths
+        if state != status and not (state == "Open" and status == "Sufficient" and proofs - links):
+            return paths
+        for link in proofs - links:
+            match = re.fullmatch(r"\[\w+\]\(\.\./(crates/[^)]+)\)", link)
+            if not match or match[1] not in paths:
+                return paths
+    return [path for path in paths if path != "clanker-docs/kani-roadmap.md"]
+
+
+def scope_catalog(paths, before, after, *, file, cases):
+    # catalog() has validated the current rows and resolved each harness
+    # to its proof file. Recheck that suite even for a catalog-only edit.
+    # Keep the full sweep if a case disappears or changes ownership.
+    def rows(text):
+        header, _, body = text.partition("\n")
+        return header, {line.partition("\t")[0]: line for line in body.rstrip("\n").split("\n") if line}
+
+    header, old = rows(before)
+    current, new = rows(after)
+    if header != current or not old.keys() <= new.keys():
+        return paths
+    columns = header.split("\t").index("before")
+    for name, row in old.items():
+        if row.split("\t")[:columns] != new[name].split("\t")[:columns]:
+            return paths
+    changed = {name for name, row in new.items() if row != old.get(name)}
+    if not changed:
+        return paths
+    proofs = {str(cases[name].proof) for name in changed}
+    return [path for path in paths if path != file] + sorted(proofs)
 
 
 def scope_covers(paths, before, after):
@@ -237,15 +286,23 @@ def main():
         selection = {"crates": suites, "mutations": sorted(cases)}
     else:
         if args.base:
-            for file, scope in (("Cargo.toml", scope_workspace), ("Cargo.lock", scope_lockfile),
-                                ("scripts/kani-covers.toml", scope_covers),
-                                ("clanker-docs/kani-roadmap.md", scope_roadmap)):
+            scopes = {
+                "Cargo.toml": scope_workspace,
+                "Cargo.lock": scope_lockfile,
+                "scripts/kani-covers.toml": scope_covers,
+                "clanker-docs/kani-roadmap.md": scope_roadmap,
+            }
+            for file in ("scripts/kani-mutations.tsv", "scripts/kani-compositions.tsv"):
+                scopes[file] = partial(scope_catalog, file=file, cases=cases)
+            for file, scope in scopes.items():
                 if file not in paths or not (ROOT / file).is_file():
                     continue
                 old = subprocess.run(["git", "cat-file", "blob", f"{args.base}:{file}"],
-                                     cwd=ROOT, stdout=subprocess.PIPE, text=True)
-                if old.returncode == 0:
-                    paths = scope(paths, old.stdout, (ROOT / file).read_text())
+                                     cwd=ROOT, capture_output=True, text=True)
+                if old.returncode:
+                    print(f"No baseline for {file}. Checking everything.", file=sys.stderr)
+                    break
+                paths = scope(paths, old.stdout, (ROOT / file).read_text())
         selection = select(ROOT, paths, suites, cases)
     if args.proofs_only:
         selection["mutations"] = []
