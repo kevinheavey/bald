@@ -22190,6 +22190,7 @@ name = "bald-validate-frames"
 version = "0.1.0"
 dependencies = [
  "bald-validate-elf",
+ "bald-validate-lsda",
 ]
 
 [[package]]
@@ -22242,6 +22243,13 @@ dependencies = [
  "bald-validate-archive",
  "bald-validate-build-id",
  "tempfile",
+]
+
+[[package]]
+name = "bald-validate-lsda"
+version = "0.1.0"
+dependencies = [
+ "bald-validate-elf",
 ]
 
 [[package]]

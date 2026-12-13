@@ -219,7 +219,7 @@ fn verify(input: &Elf<'_>, image: &Elf<'_>, name: &[u8], source: &crate::Source<
     named_cell(h.personality, b"DW.ref.__gxx_personality_v0".as_slice())?;
     let mut cells = BTreeMap::from([(h.personality, b"__gxx_personality_v0".as_slice())]);
     for r in input.relas.iter().filter(|r| r.section == table) {
-        let target = except::target(input, r, true)?;
+        let target = bald_validate_lsda::target(input, r, true)?;
         let at = r.offset as usize;
         let cell = except::pointer(Some(lsda.addr), at, word(&linked, at)?, true)?;
         let slot = input.symbols[r.symbol];

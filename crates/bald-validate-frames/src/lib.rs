@@ -166,6 +166,7 @@ fn sources<'a>(obj: &Elf<'a>) -> Result<Vec<Source<'a>>, &'static str> {
         relas.get(&(at as u64)).copied().filter(|r| r.kind == kind).ok_or("missing or incompatible frame relocation")
     };
     let mut result = Vec::new();
+    let mut tables = bald_validate_lsda::Tables::default();
     for Record { offset, cie, mut frame, .. } in records(s.data, false, None)? {
         let r = relocation(offset + 8, 2)?;
         let sym = obj.symbols.get(r.symbol).ok_or("missing symbol")?;
@@ -182,7 +183,7 @@ fn sources<'a>(obj: &Elf<'a>) -> Result<Vec<Source<'a>>, &'static str> {
             let kind = if h.indirect { 2 } else { 10 };
             let personality = relocation(cie + 19, kind)?;
             let table = relocation(offset + 17, kind)?;
-            let index = except::references(obj, personality, table, h.indirect, frame.range)?;
+            let index = tables.add(obj, personality, table, h.indirect, frame.range)?;
             h.lsda = u64::try_from(table.addend).map_err(|_| "negative LSDA offset")?;
             Some((personality.symbol, table.symbol, index))
         } else {
@@ -190,6 +191,7 @@ fn sources<'a>(obj: &Elf<'a>) -> Result<Vec<Source<'a>>, &'static str> {
         };
         result.push(Source { code: sym.section, delta, frame, refs });
     }
+    tables.finish(obj)?;
     if used.len() != relas.len() {
         return Err("unexplained frame relocation");
     }
