@@ -150,6 +150,21 @@ def changed_paths(raw):
     return [os.fsdecode(path) for path in raw.split(b"\0") if path]
 
 
+def batch_paths(root, base):
+    """Include reverted changes and both sides of renames across coalesced pushes."""
+    if not re.fullmatch(r"[0-9a-f]{40}", base):
+        return None
+    # A missing baseline, force-push, or rerun of an already checked
+    # revision calls for a full sweep. Never trust a truncated range.
+    history = subprocess.check_output(["git", "rev-list", "--first-parent", "--max-count=129", "HEAD"],
+                                      cwd=root, text=True).splitlines()
+    if base not in history[1:]:
+        return None
+    raw = subprocess.check_output(["git", "log", "--first-parent", "--diff-merges=first-parent",
+                                   "--format=", "--name-only", "--no-renames", "-z", f"{base}..HEAD"], cwd=root)
+    return sorted(set(changed_paths(raw)))
+
+
 def matrix(selection, cases, split_cases):
     # Send each runner just its own names. In particular, never invoke a
     # verifier with no arguments because that would select every suite.
@@ -173,18 +188,28 @@ def matrix(selection, cases, split_cases):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--base", help="commit at the base of the supplied diff")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--since-green", metavar="SHA", help="batch all main pushes since a successful revision")
+    mode.add_argument("--base", help="commit at the base of the supplied diff")
     parser.add_argument("--matrix", action="store_true", help="emit the Actions job matrix")
-    parser.add_argument("--all", action="store_true", help="select the whole repository without reading stdin")
+    mode.add_argument("--all", action="store_true", help="select the whole repository without reading stdin")
     parser.add_argument("--proofs-only", action="store_true", help="omit mutation replays")
     args = parser.parse_args()
     mutations = runpy.run_path(str(ROOT / "scripts/kani-mutations.py"))
     cases = mutations["catalog"](ROOT)
     suites = crates_with_proofs()
-    if args.all:
+    if args.since_green is not None:
+        args.base = args.since_green
+        paths = batch_paths(ROOT, args.base)
+        if paths is None:
+            print("No prior successful push in checkout history. Checking everything.", file=sys.stderr)
+        else:
+            print(f"Checking {len(paths)} paths touched since {args.base}.", file=sys.stderr)
+    else:
+        paths = None if args.all else changed_paths(sys.stdin.buffer.read())
+    if paths is None:
         selection = {"crates": suites, "mutations": sorted(cases)}
     else:
-        paths = changed_paths(sys.stdin.buffer.read())
         if args.base:
             for file, scope in (("Cargo.toml", scope_workspace), ("Cargo.lock", scope_lockfile),
                                 ("clanker-docs/kani-roadmap.md", scope_roadmap)):

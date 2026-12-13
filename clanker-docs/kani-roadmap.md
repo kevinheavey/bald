@@ -195,6 +195,15 @@ dependencies and local entries in Cargo.lock follow the corresponding
 changed package manifests. Other workspace settings, external dependency
 changes and an unavailable base still call for a full run.
 
+Main pushes share one running workflow and one replaceable pending
+workflow. Each run verifies its own checkout. To see the batch, pass the
+last successful main push SHA to `python3 scripts/kani-changes.py
+--since-green SHA`. The selection includes every path touched along
+the first-parent history, including later reversions and merge results.
+A failure leaves the baseline unchanged. If the baseline is missing
+or more than 128 commits behind, all checks run. Pull requests, nightly
+sweeps and explicit dispatches stay separate.
+
 Update shard estimates in [kani-timings.toml](../scripts/kani-timings.toml).
 Timing changes and line-number corrections to roadmap links leave the
 selection unchanged. The planner still validates the roadmap and catalog.
