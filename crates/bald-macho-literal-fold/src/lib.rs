@@ -74,18 +74,7 @@ fn fold_impl<'a>(
     };
     let groups: Vec<&[(u64, u32, u32)]> = keyed.chunk_by(|a, b| a.0 == b.0).filter(|group| group.len() > 1).collect();
     let pairs: Vec<(AtomId, AtomId)> = (par.iter(&groups))
-        .flat_map_iter(|group| {
-            // Usually one distinct string; a collision adds another.
-            let mut kept: Vec<(u64, u32, u32)> = Vec::new();
-            let mut pairs = Vec::new();
-            for &key in *group {
-                match kept.iter().find(|&&other| content(other) == content(key)) {
-                    Some(&other) => pairs.push((atom(key), atom(other))),
-                    None => kept.push(key),
-                }
-            }
-            pairs
-        })
+        .flat_map_iter(|&group| duplicates(group, content).map(|(key, other)| (atom(key), atom(other))))
         .collect();
     let mut folds = Folds::with_capacity_and_hasher(pairs.len(), Default::default());
     folds.extend(pairs);
@@ -93,6 +82,32 @@ fn fold_impl<'a>(
         fold_cfstrings(objects, &mut folds);
     }
     folds
+}
+
+// Most hash groups have just one distinct literal. Stream the folds directly
+// and allocate extra representatives only on a real hash collision.
+fn duplicates<T: Copy, K: PartialEq>(group: &[T], content: impl Fn(T) -> K) -> impl Iterator<Item = (T, T)> {
+    let first = group[0];
+    let value = content(first);
+    let mut others = Vec::new();
+    group[1..].iter().filter_map(move |&key| {
+        let current = content(key);
+        if current == value {
+            return Some((key, first));
+        }
+        if let Some(&(_, other)) = others.iter().find(|(seen, _)| *seen == current) {
+            return Some((key, other));
+        }
+        others.push((current, key));
+        None
+    })
+}
+
+#[test]
+fn hash_collisions_keep_the_first_atom_per_namespace_and_string() {
+    let literals = [("a", "x"), ("b", "x"), ("a", "y"), ("a", "x"), ("a", "y"), ("b", "x")];
+    let pairs = duplicates(&[0, 1, 2, 3, 4, 5], |i| literals[i]);
+    assert_eq!(pairs.collect::<Vec<_>>(), [(3, 0), (4, 2), (5, 1)]);
 }
 
 fn bytes<'a>(object: &'a MachoObject<'_>, section: &MachoSection) -> &'a [u8] {
