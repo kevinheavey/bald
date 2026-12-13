@@ -445,6 +445,36 @@ fn extra_strings_shift_the_live_label_beyond_the_old_slot() {
 
 #[test]
 #[ignore = "requires GCC, glibc, Bald and the link_snapshot example"]
+fn stale_plain_constant_in_a_read_only_extension_contradicts_its_input() {
+    let temp = setup();
+    let dir = temp.path();
+    let constant = |data: &str| {
+        getter(dir, true, false, 0);
+        let source = fs::read_to_string(dir.join("input.s"))
+            .unwrap()
+            .replace(r#".rodata.str1.1,"aMS",@progbits,1"#, r#".rodata.value,"a",@progbits"#)
+            .replace(".byte 20,0", data);
+        assemble(dir, "x.o", &source);
+    };
+    constant(".byte 20,0");
+    let initial = link(dir, 0, 42);
+    // The first two bytes also match gety's complete, unrelated string.
+    constant(".byte 10,0,23,24,25,26");
+    let mut edit = link(dir, 1, 32);
+    bald_validate::validate_after(&initial, &edit).unwrap();
+    let elf = parse_pie(&edit.image).unwrap();
+    let copy = elf.sections.iter().find(|s| s.name == b".bald.rodata").unwrap();
+    assert_eq!(copy.data, [10, 0, 23, 24, 25, 26]);
+    // Keep the reference intact. Even a byte the getter never reads
+    // must agree with the input at the recovered location.
+    let last = copy.offset as usize + 5;
+    edit.image[last] ^= 1;
+    let result = bald_validate::validate_after(&initial, &edit);
+    assert!(matches!(&result, Err(Error::Contradiction(s)) if s.contains("unrelocated byte")), "{result:?}");
+}
+
+#[test]
+#[ignore = "requires GCC, glibc, Bald and the link_snapshot example"]
 fn reordered_archive_demands_keep_verified_initial_slots() {
     let temp = setup();
     let dir = temp.path();
