@@ -4,9 +4,7 @@ use anyhow::{Result, bail};
 use bald_error::ResultExt as _;
 use bald_error_core::ErrorKind;
 use bald_macho_read::{array_bounds, command_iter, is_macho, read_at, validate_string_table};
-use bald_macho_types::{
-    LC_LINKER_OPTION, LC_SYMTAB, MH_MAGIC, MH_OBJECT, MachHeader64, Nlist, Nlist64, SymtabCommand,
-};
+use bald_macho_types::{LC_LINKER_OPTION, LC_SYMTAB, MH_MAGIC, MH_OBJECT, Nlist, Nlist64, SymtabCommand};
 
 pub struct ArchiveSymbols<'data> {
     pub defined: Vec<&'data [u8]>,
@@ -27,10 +25,7 @@ fn scan<'data>(name: &str, data: &'data [u8]) -> Result<Option<ArchiveSymbols<'d
     if !is_macho(data) || data.len() < 28 {
         bail!("{name}: not a Mach-O object");
     }
-    // A 32-bit header is 28 bytes; pad it so the shared 64-bit layout reads.
-    let mut padded = [0u8; 32];
-    padded[..data.len().min(32)].copy_from_slice(&data[..data.len().min(32)]);
-    let header: MachHeader64 = bytemuck::pod_read_unaligned(&padded);
+    let header = bald_macho_read::read_header(data)?;
     let is32 = header.magic == MH_MAGIC;
     if header.filetype != MH_OBJECT {
         bail!("{name}: not a Mach-O relocatable object (filetype {})", header.filetype);
