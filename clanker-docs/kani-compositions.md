@@ -3,7 +3,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current catalog covers 38 harnesses with 119 goals. Native
+goals. The current catalog covers 41 harnesses with 131 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -320,13 +320,30 @@ They do not model arbitrary ELF parsing or prove that all edits succeed.
   start with selected members and exclude script parsing and final PHDR
   serialization.
 
+* [X39](../crates/bald-x86-got-relax/src/proofs.rs) independently
+  classifies plain GOTPCREL in every byte string up to nine bytes, at any
+  offset. Only complete eligible loads and calls can go direct, and none
+  can use an immediate. This also justifies excluding impossible legacy
+  ALU and jump pairs from the arithmetic proof.
+* [X40](../crates/bald-output-apply-x86-64/src/got/proofs.rs) checks
+  the cold write after a tentative LEA. A nine-byte window includes two
+  arbitrary preceding bytes, a register, the field and a trailing byte.
+  Either the LEA gets the exact signed displacement with neighbors intact
+  or the original MOV returns intact for the caller to finish (4ab99baeb1).
+* [X41](../crates/bald-got-reach/src/proofs.rs) checks when the far scan
+  can omit a slot for a legacy MOV, including unknown and absolute targets.
+  Every accepted site remains directly writable under any net layout
+  drift within ±16 MiB. This assumes the drift bound and checks a single
+  scan decision, excluding the layout algorithm that moves the sites.
+
 ## Production fault replay
 
 The [composition catalog](../scripts/kani-compositions.tsv) assigns
-one production edit to each of the 38 harnesses. X01 through X21
+one production edit to each of the 41 harnesses. X01 through X21
 require 65 explicit witnesses, including two new GC cases. X22 through
 X24 require seven, X25 through X27 ten and X28 through X36 thirty.
-X37 and X38 require seven more witnesses. The sort equivalence proof
+X37 and X38 require seven more witnesses and X39 through X41 twelve.
+The sort equivalence proof
 now feeds two even addresses to the production
 ELF64 encoder and checks the reordered sites, first word and encoded
 length. Its two new witnesses cover a descending pair with an unaligned

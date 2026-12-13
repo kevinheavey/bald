@@ -206,3 +206,6 @@ fn rewrite_out_of_reach(
 fn sap(s: i64, a: i64, p: i64) -> i64 {
     s.wrapping_add(a).wrapping_sub(p)
 }
+
+#[cfg(kani)]
+mod proofs;

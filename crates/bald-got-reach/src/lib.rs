@@ -218,19 +218,7 @@ fn file_far_targets(
                 if pic && matches!(kind, GotUse::RelaxAluToImmediate | GotUse::RelaxAlu32ToImmediate) {
                     continue;
                 }
-                // A legacy GOTPCREL never takes the immediate, so even an
-                // absolute target must be within PC reach.
-                if kind == GotUse::Slot
-                    || absolute
-                        && rela.rtype() != R_X86_64_GOTPCREL
-                        && !matches!(kind, GotUse::RelaxAluToImmediate | GotUse::RelaxAlu32ToImmediate)
-                {
-                    continue;
-                }
-                value.is_some_and(|value| {
-                    let site = (value as i64, rela.r_addend, place);
-                    gotpcrel_reach::<MARGIN>(kind, rela.rtype(), pic, absolute, site) != GotReach::Slot
-                })
+                x86_in_reach(kind, rela.rtype(), pic, absolute, (value, rela.r_addend, place))
             };
             if !in_reach {
                 far.push(target);
@@ -238,6 +226,30 @@ fn file_far_targets(
         }
     }
     Ok(far)
+}
+
+/// Does this site need no additional slot in the next layout?
+#[inline(always)]
+fn x86_in_reach(
+    kind: GotUse,
+    rtype: u32,
+    pic: bool,
+    absolute: bool,
+    (value, addend, place): (Option<u64>, i64, i64),
+) -> bool {
+    // A legacy GOTPCREL never takes the immediate, so even an
+    // absolute target must be within PC reach.
+    if kind == GotUse::Slot
+        || absolute
+            && rtype != R_X86_64_GOTPCREL
+            && !matches!(kind, GotUse::RelaxAluToImmediate | GotUse::RelaxAlu32ToImmediate)
+    {
+        return true;
+    }
+    value.is_some_and(|value| {
+        let site = (value as i64, addend, place);
+        gotpcrel_reach::<MARGIN>(kind, rtype, pic, absolute, site) != GotReach::Slot
+    })
 }
 
 /// The GOT loads the scan may relax.
@@ -266,3 +278,6 @@ mod tests {
         assert!(!super::aarch64_in_reach(edge, 0, reach));
     }
 }
+
+#[cfg(kani)]
+mod proofs;
