@@ -216,9 +216,6 @@ pub fn build_dyn_info(par: &bald_par::Par, request: DynInfoRequest<'_>) -> Resul
             displaced: &displaced,
         },
     )?;
-    if aliases.records.len() != aliases.versions.len() {
-        return Err(missing("COPY alias and version counts differ"));
-    }
     let defined = imports
         .copies
         .len()
@@ -226,11 +223,11 @@ pub fn build_dyn_info(par: &bald_par::Par, request: DynInfoRequest<'_>) -> Resul
         .and_then(|count| count.checked_add(symbols.canonical_dynsyms as usize))
         .ok_or_else(|| missing("defined dynamic-symbol count overflows usize"))?;
     let gnu_hash_nexports =
-        defined.checked_add(aliases.records.len()).ok_or_else(|| missing("GNU hash export count overflows usize"))?;
+        defined.checked_add(aliases.len()).ok_or_else(|| missing("GNU hash export count overflows usize"))?;
     let total_dynamic_symbols = symbols
         .dynsyms
         .len()
-        .checked_add(aliases.records.len())
+        .checked_add(aliases.len())
         .and_then(|count| count.checked_add(1))
         .ok_or_else(|| missing("dynamic-symbol count overflows usize"))?;
     u32::try_from(total_dynamic_symbols).map_err(|error| integer_context(error, "dynamic-symbol count exceeds u32"))?;
@@ -259,12 +256,12 @@ pub fn build_dyn_info(par: &bald_par::Par, request: DynInfoRequest<'_>) -> Resul
             verdefs: &definitions.records,
             definitions: &definitions,
             export_node: &export_node,
-            alias_versions: aliases.versions,
+            aliases,
             relr_provider,
             mark_plt,
         },
     )?;
-    let mut copy_aliases = aliases.records;
+    let mut copy_aliases = requirements.copy_aliases;
     bald_layout_dyn_gnu_order::order(
         par,
         bald_layout_dyn_gnu_order::DynsymTables {
@@ -287,7 +284,7 @@ pub fn build_dyn_info(par: &bald_par::Par, request: DynInfoRequest<'_>) -> Resul
         resolution,
         outsecs,
         &effective_dynamic,
-        (options.lld, aliases.weak_copies),
+        (options.lld, requirements.weak_copies),
     )?;
     let sparc_registers = if options.arch == bald_elf_types::Arch::Sparc64 {
         registers::build(files, resolution, &mut symbols, copy_aliases.len(), dsos, &retained_dsos)?

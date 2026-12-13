@@ -13,19 +13,7 @@ use bald_layout_types::{CopyAlias, CopyRelocation, CopyRelocationId, DynStringOf
 use bald_resolve_types::Resolution;
 
 use bald_layout_dyn_strings::base::dynamic_metadata;
-
-pub struct Aliases<'link> {
-    pub weak_copies: bool,
-    pub records: Vec<CopyAlias>,
-    pub versions: Vec<Option<(DsoId, &'link [u8])>>,
-}
-
-impl<'link> Aliases<'link> {
-    fn push(&mut self, record: CopyAlias, version: Option<(DsoId, &'link [u8])>) {
-        self.records.push(record);
-        self.versions.push(version);
-    }
-}
+use bald_layout_dyn_strings::versions::Aliases;
 
 pub struct AliasTables<'a> {
     pub dynstr: &'a mut Vec<u8>,
@@ -54,7 +42,7 @@ pub fn build_copy_aliases<'link>(
     policy: AliasPolicy<'_>,
 ) -> Result<Aliases<'link>> {
     if copies.is_empty() {
-        return Ok(Aliases { weak_copies: false, records: Vec::new(), versions: Vec::new() });
+        return Ok(Aliases::with_capacity(0, false));
     }
     let mut weak_copies = false;
     type AliasRecord<'link> = (&'link [u8], &'link DsoSym<'link>, Option<Option<GlobalId>>);
@@ -218,11 +206,7 @@ pub fn build_copy_aliases<'link>(
         pending.iter().map(|(name, ..)| name.len()),
         "COPY alias",
     )?;
-    let mut aliases = Aliases {
-        records: Vec::with_capacity(pending.len()),
-        versions: Vec::with_capacity(pending.len()),
-        weak_copies,
-    };
+    let mut aliases = Aliases::with_capacity(pending.len(), weak_copies);
     for (name, copy_index, sym_type, weak, size, version) in pending {
         let offset = DynStringOffset::from_usize_unchecked(tables.dynstr.len());
         if policy.cache_hashes {
@@ -266,28 +250,4 @@ fn alias_binds_to_copy(
         .iter()
         .take_while(|&&provider| provider != source)
         .any(|provider| dsos[provider.index()].defs.contains_key(name))
-}
-
-#[test]
-fn alternating_versions_stay_with_their_provider_in_record_order() {
-    let mut aliases = Aliases { weak_copies: false, records: Vec::new(), versions: Vec::new() };
-    let providers = [Some((DsoId::from_u32(1), b"V2".as_slice())), None, Some((DsoId::from_u32(0), b"V1".as_slice()))];
-    for (i, version) in providers.into_iter().enumerate() {
-        aliases.push(
-            CopyAlias {
-                name: DynStringOffset::from_usize_unchecked(1 + i),
-                copy: CopyRelocationId::from_usize_unchecked(i),
-                index: DynamicSymbolId::from_u32(0),
-                sym_type: STT_OBJECT,
-                weak: i == 1,
-                copy_record: false,
-                size: 4,
-            },
-            version,
-        );
-    }
-    assert_eq!(aliases.versions, providers);
-    for (record, version) in aliases.records.iter().zip(aliases.versions) {
-        assert_eq!(version, providers[record.copy.index()]);
-    }
 }
