@@ -79,7 +79,7 @@ pub fn reloc_grid_binutils() -> PathBuf {
 
 pub fn have(tools: &[&str]) -> bool {
     for tool in tools {
-        if Command::new(tool).arg("--version").output().is_err() {
+        if !bald_test_support_base::tool_runs(tool) {
             eprintln!("skipping: {tool} missing");
             return false;
         }

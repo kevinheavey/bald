@@ -25,7 +25,7 @@ pub fn bald_ok(out: &Path, args: &[&str], inputs: &[&Path]) -> Output {
 
 /// Does `program --version` run and succeed?
 pub fn available(program: &str) -> bool {
-    Command::new(program).arg("--version").output().is_ok_and(|output| output.status.success())
+    bald_test_support_lld::tool_version_status(program).is_some_and(|status| status.success())
 }
 
 /// Are all of `names` [`available`]? Names the first missing one, so the
