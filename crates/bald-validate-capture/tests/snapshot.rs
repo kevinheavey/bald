@@ -137,6 +137,23 @@ fn replay_rejects_missing_blobs_even_when_original_files_still_exist() {
 }
 
 #[test]
+fn edit_spacing_is_recorded_and_accepts_only_the_deterministic_mode() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let mut record = fixture(root);
+    let setting = "BALD_INTERNAL_REPLACE_SPACING";
+    record.environment.insert(setting.into(), "0".into());
+    let dir = root.join("frozen");
+    let pin = record.prepare(&root.join("ld.bfd")).unwrap().seal(&dir).unwrap();
+    assert_eq!(replay(&dir, &pin).unwrap().environment[setting], "0");
+    for value in ["eager", "", "00"] {
+        let mut record = record_for(root);
+        record.environment.insert(setting.into(), value.into());
+        assert!(record.prepare(&root.join("ld.bfd")).is_err());
+    }
+}
+
+#[test]
 fn unrecorded_environment_and_unknown_input_dependencies_block_capture() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
@@ -428,4 +445,51 @@ fn retained_members_are_exact_views_of_the_original_inputs() {
     assert!(Members::record(&files, &[&part[..0]]).is_none());
     drop(files);
     assert_eq!(saved.views(), [b"arch".as_slice(), b"\x7fELFentry", b"arch", b"thin"]);
+}
+
+#[test]
+fn rooted_response_snapshot_rechecks_prior_candidates_and_needs_no_host_tree() {
+    let source = tempfile::tempdir().unwrap();
+    let destination = tempfile::tempdir().unwrap();
+    let cwd = source.path().to_path_buf();
+    let snapshot = destination.path().join("snapshot");
+    let driver = cwd.join("ld.lld");
+    for directory in ["image/obj", "image/first", "image/lib", "image/bin"] {
+        fs::create_dir_all(cwd.join(directory)).unwrap();
+    }
+    for (name, data) in [
+        ("ld.lld", "driver"),
+        ("rsp", "--chroot image @inner -o /bin/app"),
+        ("inner", "/obj/entry.o -L/first -L/lib -lx"),
+        ("image/obj/entry.o", "\x7fELFentry"),
+        ("image/lib/libx.so", "GROUP ( /obj/x.o )"),
+        ("image/obj/x.o", "\x7fELFprovider"),
+        ("image/bin/app", "rooted image"),
+    ] {
+        fs::write(cwd.join(name), data).unwrap();
+    }
+    let prepare = || {
+        Record {
+            cwd: cwd.clone(),
+            argv: vec!["--no-incremental".into(), "@rsp".into()],
+            environment: Default::default(),
+        }
+        .prepare(&driver)
+        .unwrap()
+    };
+    let prepared = prepare();
+    let earlier = cwd.join("image/first/libx.a");
+    fs::write(&earlier, "!<arch>\n").unwrap();
+    assert!(prepared.seal(&destination.path().join("changed")).is_err());
+    fs::remove_file(&earlier).unwrap();
+    let pin = prepare().seal(&snapshot).unwrap();
+    source.close().unwrap();
+    let saved = replay(&snapshot, &pin).unwrap();
+    let link = saved.invocation;
+    assert_eq!(link.responses.len(), 2);
+    assert_eq!(link.inputs[0].path, cwd.join("image/obj/entry.o"));
+    assert_eq!(link.inputs[1].bytes.as_ref(), b"\x7fELFprovider");
+    assert_eq!(link.scripts[0].file.missing, [cwd.join("image/first/libx.so"), earlier]);
+    assert_eq!(link.output, cwd.join("image/bin/app"));
+    assert_eq!(saved.image, b"rooted image");
 }

@@ -75,10 +75,15 @@ pub fn local_slots(
     prefix: &Prefix<'_>,
     reserved: bool,
     stub: Option<(u64, u64)>,
+    tls_spare: Option<u64>,
 ) -> Result<BTreeMap<u64, u64>, ReadError> {
     let mut local = BTreeMap::new();
     let Some(got) = prefix.got else { return Ok(local) };
-    let max = if reserved { got.size.checked_sub(spare(image)).ok_or("short GOT reserve")? } else { got.size };
+    let max = if reserved {
+        got.size.checked_sub(tls_spare.unwrap_or_else(|| spare(image))).ok_or("short GOT reserve")?
+    } else {
+        got.size
+    };
     let skip = if !reserved && prefix.header.is_none() { prefix_size(prefix.jumps) } else { 0 };
     for (i, bytes) in got.data.as_chunks::<8>().0.iter().enumerate() {
         let offset = i as u64 * 8;
@@ -146,6 +151,7 @@ pub fn pointers(
 
 #[derive(Default)]
 pub struct Counts {
+    pub tls_spare: Option<u64>,
     pub relatives: usize,
     pub trailing: usize,
     /// Every non-GOT row after the prefix is a verified absolute pointer.
@@ -165,7 +171,7 @@ pub fn check(
     now: bool,
     tls_resolver: Option<u32>,
     reserved: bool,
-    Counts { relatives, trailing, iplt, local_count, stub, mixed }: Counts,
+    Counts { tls_spare, relatives, trailing, iplt, local_count, stub, mixed }: Counts,
     layout: &Prefix<'_>,
 ) -> Result<Vec<Slots>, ReadError> {
     let count = (view.symbols.data.len() / 24).checked_sub(1).ok_or("missing dynamic symbol sentinel")?;
@@ -247,8 +253,11 @@ pub fn check(
         return Err("excess local GOT slots".into());
     }
     let global_bytes = (global_rows.len() as u64 + local_count as u64) * 8;
-    let capacity =
-        if reserved && got.is_some() { global_bytes.next_multiple_of(16) + spare(image) } else { global_bytes };
+    let capacity = if reserved && got.is_some() {
+        global_bytes.next_multiple_of(16) + tls_spare.unwrap_or_else(|| spare(image))
+    } else {
+        global_bytes
+    };
     // A data-only client can have just GLOB_DAT words, without a PLT
     // or a resolver prefix. Require the exact extent, sites and spare.
     let bare = reserved && split.is_none() && !global_rows.is_empty() && plt.is_none() && jumps.is_none();

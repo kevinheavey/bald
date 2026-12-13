@@ -31,6 +31,14 @@ pub const COMPILER_ENV: &[&str] = &[
     "OFFLOAD_TARGET_NAMES",
 ];
 
+/// The edit harness sets this to zero to keep wall-clock measurements
+/// from changing which incremental paths are attempted.
+pub const EDIT_SPACING: &str = "BALD_INTERNAL_REPLACE_SPACING";
+
+fn compiler_setting(name: &str, value: &str) -> bool {
+    COMPILER_ENV.contains(&name) || (name == EDIT_SPACING && value == "0")
+}
+
 /// Exact JSON fields emitted by the compiler capture shim. The actual
 /// linker executable path is supplied separately because the shim omits it.
 #[derive(Serialize, Deserialize)]
@@ -157,7 +165,7 @@ fn ordinary_reusing(
     read: &mut dyn FnMut(&Path) -> io::Result<Vec<u8>>,
     reuse: Option<&Invocation>,
 ) -> io::Result<(Invocation, Vec<PathBuf>)> {
-    if record.environment.keys().any(|name| !COMPILER_ENV.contains(&name.as_str())) {
+    if record.environment.iter().any(|(name, value)| !compiler_setting(name, value)) {
         return Err(invalid("unexpected environment key in compiler record"));
     }
     let mut inputs: BTreeMap<_, _> =
@@ -186,8 +194,8 @@ impl Record {
     fn arguments(&self, driver: &Path) -> io::Result<Vec<OsString>> {
         if self
             .environment
-            .keys()
-            .any(|name| !COMPILER_ENV.contains(&name.as_str()) && !LLVM_ENV.contains(&name.as_str()))
+            .iter()
+            .any(|(name, value)| !compiler_setting(name, value) && !LLVM_ENV.contains(&name.as_str()))
         {
             return Err(invalid("unexpected environment key in compiler record"));
         }

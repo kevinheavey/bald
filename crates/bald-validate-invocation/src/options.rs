@@ -30,6 +30,7 @@ pub(crate) struct Operand<'a> {
 
 #[derive(Default)]
 pub(crate) struct Flags<'a> {
+    pub chroot: Option<&'a str>,
     pub sysroot: Option<&'a str>,
     pub directories: Vec<&'a str>,
     pub operands: Vec<Operand<'a>>,
@@ -45,6 +46,8 @@ pub(crate) struct Flags<'a> {
     pub pie: bool,
     pub shared: bool,
     pub hash_style: Option<HashStyle>,
+    pub rpath: Vec<&'a str>,
+    pub legacy_rpath: bool,
     pub relr: bool,
     pub execstack: Option<bool>,
     pub eh_frame_hdr: bool,
@@ -81,6 +84,10 @@ pub(crate) fn parse(words: &[String]) -> Result<Flags<'_>, Error> {
             "--pop-state" => state = stack.pop().ok_or_else(|| Unsupported("unmatched --pop-state".into()))?,
             "--start-group" | "-(" if group.is_none() => group = Some(pos),
             "--end-group" | "-)" if group.is_some() => group = None,
+            "--chroot" | "-chroot" => flags.chroot = Some(next()?),
+            _ if let Some(value) = arg.strip_prefix("--chroot=").or_else(|| arg.strip_prefix("-chroot=")) => {
+                flags.chroot = Some(value)
+            }
             "--sysroot" => flags.sysroot = Some(next()?),
             _ if let Some(value) = arg.strip_prefix("--sysroot=") => flags.sysroot = Some(value),
             "-L" | "--library-path" => flags.directories.push(next()?),
@@ -120,6 +127,12 @@ pub(crate) fn parse(words: &[String]) -> Result<Flags<'_>, Error> {
                 && let Some(name) = arg.strip_prefix("--version-script=") =>
             {
                 flags.version_script = Some(name)
+            }
+            "--enable-new-dtags" => flags.legacy_rpath = false,
+            "--disable-new-dtags" => flags.legacy_rpath = true,
+            "-rpath" | "--rpath" => flags.rpath.push(next()?),
+            _ if let Some(value) = arg.strip_prefix("-rpath=").or_else(|| arg.strip_prefix("--rpath=")) => {
+                flags.rpath.push(value)
             }
             "--hash-style=gnu" => flags.hash_style = Some(HashStyle::Gnu),
             "--hash-style=sysv" => flags.hash_style = Some(HashStyle::Sysv),

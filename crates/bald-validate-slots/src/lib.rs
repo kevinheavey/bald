@@ -1,16 +1,26 @@
 //! A replacement can leave its original strings and fixed-width constants in the pool.
 //! Account for them from a checked initial link of the same shape. Never use
 //! old bytes to discharge a live reference in the current link.
+#![forbid(unsafe_code)]
 use bald_validate_capture::{Replay, members::Members};
 use bald_validate_elf::ReadError::Unsupported;
 use bald_validate_elf::{Elf, ReadError, Section, parse, parse_pie};
 use bald_validate_invocation::{Driver, Invocation, select_dynamic};
 use bald_validate_merge::is_merge;
 use bald_validate_merge::prior::{self, Span};
-use bald_validate_placement::ordinary::Prior;
-use std::collections::BTreeMap;
+use bald_validate_placement::ordinary::{Prior, Released};
+use std::collections::{BTreeMap, BTreeSet};
 
-use super::{Id, output};
+type Id = (usize, usize);
+
+pub fn output<'a>(image: &Elf<'a>, name: &[u8]) -> Result<(usize, Section<'a>), ReadError> {
+    let mut list = image.sections.iter().copied().enumerate().filter(|(_, s)| s.name == name);
+    let Some((i, s)) = list.next() else { return Err("missing patch load".into()) };
+    if list.next().is_some() || s.data.len() as u64 != s.size || s.addr.checked_add(s.size).is_none() {
+        return Err("invalid patch load".into());
+    }
+    Ok((i, s))
+}
 
 fn compatible_pool(a: Section<'_>, b: Section<'_>) -> bool {
     a.name == b.name
@@ -36,6 +46,7 @@ pub struct Baseline {
     copies: Copies,
     pub tables: Option<bald_validate_reserve::tables::Initial>,
     gc_sections: bool,
+    dead: BTreeSet<Id>,
     members: Members,
     addr: u64,
     data: Box<[u8]>,
@@ -48,6 +59,7 @@ type Copies = BTreeMap<u64, (Id, Box<[u8]>)>;
 pub struct Step<'a> {
     pub initial: &'a Baseline,
     next: &'a mut Copies,
+    next_tls: &'a mut Option<bald_validate_reserve::tls::Template>,
     current: &'a Invocation,
     reset: &'a mut Option<Baseline>,
 }
@@ -64,11 +76,16 @@ impl Baseline {
     ) -> Result<T, E> {
         let mut next = Copies::new();
         let mut reset = None;
-        let checked = verify(Step { initial: self, current, next: &mut next, reset: &mut reset })?;
+        let mut next_tls = None;
+        let checked =
+            verify(Step { initial: self, current, next: &mut next, reset: &mut reset, next_tls: &mut next_tls })?;
         if let Some(new) = reset {
             *self = new;
         } else {
             self.copies = next;
+            if let Some(tables) = &mut self.tables {
+                tables.tls = next_tls;
+            }
         }
         Ok(checked)
     }
@@ -82,7 +99,13 @@ pub enum Pass<'a> {
 impl<'a> Pass<'a> {
     /// Record the initial or replacement baseline during the ordinary
     /// output check. The caller publishes this state only on success.
-    pub fn prepare(self, out: &Elf<'_>, image: &[u8], inputs: &[&[u8]]) -> Result<Option<Step<'a>>, ReadError> {
+    pub fn prepare(
+        self,
+        out: &Elf<'_>,
+        image: &[u8],
+        inputs: &[&[u8]],
+        dead: &BTreeSet<Id>,
+    ) -> Result<Option<Step<'a>>, ReadError> {
         let moved = out.sections.iter().any(|s| s.name.starts_with(b".bald."));
         let (cmd, saved) = match self {
             Self::Start(..) if moved => {
@@ -92,23 +115,39 @@ impl<'a> Pass<'a> {
                 return Err(Unsupported("expected initial hosted incremental GNU PIE".into()));
             }
             Self::Start(cmd, saved) => (cmd, saved),
-            Self::Edit(step) if moved => return Ok(Some(step)),
+            Self::Edit(step) if moved => {
+                if let Some(tls) = step.initial.tables.as_ref().and_then(|tables| tables.tls.as_ref()) {
+                    *step.next_tls = tls.next(out, image)?;
+                }
+                return Ok(Some(step));
+            }
             Self::Edit(step) => (step.current, step.reset),
         };
-        *saved = Some(snapshot(cmd, out, image, inputs)?);
+        *saved = Some(snapshot(cmd, out, image, inputs, dead)?);
         Ok(None)
     }
 }
 
+/// Without a verified GC result the helper may only retain an
+/// uncollected link. Collected links require Pass::prepare.
 pub fn retain(initial: &Replay) -> Result<Baseline, ReadError> {
+    if initial.invocation.gc_sections {
+        return Err(Unsupported("missing live set for initial collected link".into()));
+    }
     let cold = parse_pie(&initial.image)?;
     let mut saved = None;
     let selected = select_dynamic(&initial.invocation).map_err(|why| Unsupported(format!("{why:?}")))?;
-    Pass::Start(&initial.invocation, &mut saved).prepare(&cold, &initial.image, &selected.objects)?;
+    Pass::Start(&initial.invocation, &mut saved).prepare(&cold, &initial.image, &selected.objects, &BTreeSet::new())?;
     saved.ok_or_else(|| Unsupported("expected initial hosted incremental GNU PIE".into()))
 }
 
-fn snapshot(cmd: &Invocation, cold: &Elf<'_>, image: &[u8], inputs: &[&[u8]]) -> Result<Baseline, ReadError> {
+fn snapshot(
+    cmd: &Invocation,
+    cold: &Elf<'_>,
+    image: &[u8],
+    inputs: &[&[u8]],
+    dead: &BTreeSet<Id>,
+) -> Result<Baseline, ReadError> {
     let old = output(cold, b".rodata")?.1;
     if old.size != old.data.len() as u64 {
         return Err(Unsupported("expected file-backed initial pool".into()));
@@ -119,6 +158,7 @@ fn snapshot(cmd: &Invocation, cold: &Elf<'_>, image: &[u8], inputs: &[&[u8]]) ->
         copies: Copies::new(),
         tables,
         gc_sections: cmd.gc_sections,
+        dead: if cmd.gc_sections { dead.clone() } else { BTreeSet::new() },
         members,
         addr: old.addr,
         data: old.data.into(),
@@ -147,8 +187,9 @@ pub fn check(initial: Option<&Baseline>, image: &Elf<'_>, moved: bool, plain: u6
 #[derive(Default)]
 pub struct Inputs<'a> {
     step: Option<Step<'a>>,
-    pub(crate) main: Option<Id>,
+    pub main: Option<Id>,
     pub prior: Prior,
+    pub released: BTreeMap<usize, Released>,
     /// Old payloads for plain, relocation-free read-only sections that
     /// grew. Only these sizes describe the slots in the original file.
     pub grown: BTreeMap<Id, &'a [u8]>,
@@ -157,7 +198,12 @@ pub struct Inputs<'a> {
 
 /// The previous member order comes from the independently checked prior
 /// link. The current link must resolve its own archive selection.
-pub fn inputs<'a>(step: Option<Step<'a>>, current: &[&[u8]], objects: &[Elf<'_>]) -> Result<Inputs<'a>, ReadError> {
+pub fn inputs<'a>(
+    step: Option<Step<'a>>,
+    current: &[&[u8]],
+    objects: &[Elf<'_>],
+    dead: &BTreeSet<Id>,
+) -> Result<Inputs<'a>, ReadError> {
     let mut retired = Inputs::default();
     let Some(step) = step else { return Ok(retired) };
     let initial = step.initial;
@@ -171,6 +217,10 @@ pub fn inputs<'a>(step: Option<Step<'a>>, current: &[&[u8]], objects: &[Elf<'_>]
         }
         let prior = parse(bytes)?;
         let obj = &objects[file];
+        if initial.gc_sections && prior.sections.len() != obj.sections.len() {
+            retired.structural(file, &prior, obj, &initial.dead, dead)?;
+            continue;
+        }
         if prior.sections.len() != obj.sections.len() {
             return Err(Unsupported("edited object changed section count".into()));
         }
@@ -219,19 +269,14 @@ pub fn inputs<'a>(step: Option<Step<'a>>, current: &[&[u8]], objects: &[Elf<'_>]
 }
 
 impl Inputs<'_> {
-    pub(super) fn original_rodata(&self) -> Option<(u64, &[u8])> {
+    pub fn original_rodata(&self) -> Option<(u64, &[u8])> {
         self.step.as_ref().map(|s| (s.initial.addr, s.initial.data.as_ref()))
     }
 
     // When a growing section moves past a previous replacement, the old
     // slot may remain intact. Accept only the entire recorded contribution
     // at its previous address. It supplies no live anchor or field value.
-    pub(super) fn inactive(
-        &mut self,
-        objects: &[Elf<'_>],
-        address: u64,
-        bytes: &[u8],
-    ) -> Result<Option<usize>, ReadError> {
+    pub fn inactive(&mut self, objects: &[Elf<'_>], address: u64, bytes: &[u8]) -> Result<Option<usize>, ReadError> {
         let Some(step) = &mut self.step else { return Ok(None) };
         let Some(&((pos, section), ref old)) = step.initial.copies.get(&address) else { return Ok(None) };
         let file = self.prior.order.get(pos).copied().unwrap_or(pos);
@@ -251,7 +296,7 @@ impl Inputs<'_> {
         Ok(Some(length))
     }
 
-    pub(super) fn record(&mut self, objects: &[Elf<'_>], extra: usize, copies: &BTreeMap<Id, (usize, u64)>) {
+    pub fn record(&mut self, objects: &[Elf<'_>], extra: usize, copies: &BTreeMap<Id, (usize, u64)>) {
         let Some(step) = &mut self.step else { return };
         for (&(file, section), &(output, address)) in copies {
             let input = objects[file].sections[section];
@@ -260,5 +305,108 @@ impl Inputs<'_> {
                 step.next.insert(address, ((pos, section), input.data.into()));
             }
         }
+    }
+}
+
+impl<'a> Inputs<'a> {
+    // Independently enumerate the two live sets. Only the earlier set
+    // supplies slot lengths. A function name or section number is never
+    // used to claim that a new function owns the corresponding old slot.
+    fn structural(
+        &mut self,
+        file: usize,
+        prior: &Elf<'a>,
+        current: &Elf<'_>,
+        old_dead: &BTreeSet<Id>,
+        dead: &BTreeSet<Id>,
+    ) -> Result<(), ReadError> {
+        let split = |obj: &Elf<'_>, discarded: &BTreeSet<Id>| {
+            let mut code = Vec::new();
+            let mut others = Vec::new();
+            for (i, s) in obj.sections.iter().enumerate() {
+                if discarded.contains(&(file, i)) || s.flags & 2 == 0 || s.name == b".eh_frame" {
+                    continue;
+                }
+                if s.flags & 4 != 0 {
+                    if s.flags != 6
+                        || s.kind != 1
+                        || bald_validate_placement::ordinary::family(s.name) != Some(b".text")
+                    {
+                        return Err(Unsupported("special code class in collected edit".into()));
+                    }
+                    code.push(i);
+                } else {
+                    others.push(i);
+                }
+            }
+            others.sort_by_key(|&i| {
+                (bald_validate_placement::ordinary::family(obj.sections[i].name), is_merge(&obj.sections[i]))
+            });
+            Ok((code, others))
+        };
+        let (cold, old) = split(prior, old_dead)?;
+        let (_, new) = split(current, dead)?;
+        if old.len() != new.len() {
+            return Err(Unsupported(format!(
+                "changed non-code contribution count in input {file}: {} to {}",
+                old.len(),
+                new.len()
+            )));
+        }
+        // A retired entry can still be reached by an unedited direct
+        // caller. Keep only unambiguous, whole-slot strong definitions.
+        let mut names = BTreeMap::new();
+        for sym in &prior.symbols {
+            if (sym.bind, sym.kind, sym.value) == (1, 2, 0)
+                && !sym.name.is_empty()
+                && sym.size >= 5
+                && let Ok(slot) = cold.binary_search(&sym.section)
+                && sym.size == prior.sections[sym.section].size
+            {
+                names.entry(slot).and_modify(|n| *n = None).or_insert(Some(sym.name));
+            }
+        }
+        let functions = names.into_iter().filter_map(|(slot, name)| Some((slot, name?.to_vec()))).collect();
+        let cold = cold
+            .into_iter()
+            .map(|i| {
+                let s = prior.sections[i];
+                (s.size, s.align.max(1))
+            })
+            .collect();
+        self.released.insert(file, Released { cold, functions, ..Released::default() });
+        for (j, i) in old.into_iter().zip(new) {
+            let a = prior.sections[j];
+            let b = current.sections[i];
+            if is_merge(&a) || is_merge(&b) {
+                if !compatible_pool(a, b) {
+                    return Err(Unsupported("changed merged contribution shape".into()));
+                }
+                if a.data != b.data {
+                    self.atoms.insert((file, i), a.data);
+                }
+                continue;
+            }
+            if (a.flags, a.align, a.kind) != (b.flags, b.align, b.kind)
+                || bald_validate_placement::ordinary::family(a.name)
+                    != bald_validate_placement::ordinary::family(b.name)
+            {
+                return Err(Unsupported(format!("changed ordinary contribution shape {file}:{j} -> {i}")));
+            }
+            if a.size != b.size {
+                if a.flags != 2
+                    || a.kind != 1
+                    || !a.name.starts_with(b".rodata.")
+                    || a.size == 0
+                    || b.size == 0
+                    || prior.relas.iter().any(|r| r.section == j)
+                    || current.relas.iter().any(|r| r.section == i)
+                {
+                    return Err(Unsupported(format!("changed non-plain contribution size {file}:{j} -> {i}")));
+                }
+                self.grown.insert((file, i), a.data);
+            }
+        }
+        Ok(())
     }
 }

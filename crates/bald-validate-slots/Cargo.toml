@@ -1,0 +1,19 @@
+[package]
+name = "bald-validate-slots"
+version = "0.1.0"
+publish = false
+license.workspace = true
+repository.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bald-validate-reserve = { path = "../bald-validate-reserve" }
+bald-validate-capture = { path = "../bald-validate-capture" }
+bald-validate-invocation = { path = "../bald-validate-invocation" }
+bald-validate-elf = { path = "../bald-validate-elf" }
+bald-validate-merge = { path = "../bald-validate-merge" }
+bald-validate-placement = { path = "../bald-validate-placement" }

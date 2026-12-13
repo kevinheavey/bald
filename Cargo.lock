@@ -22173,6 +22173,7 @@ dependencies = [
  "bald-validate-provider",
  "bald-validate-relocatable",
  "bald-validate-replacement",
+ "bald-validate-slots",
  "bald-validate-startup",
  "bald-validate-tls",
  "serde_json",
@@ -22382,6 +22383,7 @@ version = "0.1.0"
 dependencies = [
  "bald-validate-archive",
  "bald-validate-build-id",
+ "bald-validate-paths",
  "tempfile",
 ]
 
@@ -22420,6 +22422,10 @@ dependencies = [
  "bald-validate-elf",
  "bald-validate-pool",
 ]
+
+[[package]]
+name = "bald-validate-paths"
+version = "0.1.0"
 
 [[package]]
 name = "bald-validate-pie"
@@ -22469,13 +22475,11 @@ dependencies = [
 name = "bald-validate-replacement"
 version = "0.1.0"
 dependencies = [
- "bald-validate-capture",
  "bald-validate-elf",
  "bald-validate-frames",
- "bald-validate-invocation",
  "bald-validate-merge",
  "bald-validate-placement",
- "bald-validate-reserve",
+ "bald-validate-slots",
 ]
 
 [[package]]
@@ -22494,6 +22498,18 @@ dependencies = [
  "bald-validate-placement",
  "object",
  "tempfile",
+]
+
+[[package]]
+name = "bald-validate-slots"
+version = "0.1.0"
+dependencies = [
+ "bald-validate-capture",
+ "bald-validate-elf",
+ "bald-validate-invocation",
+ "bald-validate-merge",
+ "bald-validate-placement",
+ "bald-validate-reserve",
 ]
 
 [[package]]

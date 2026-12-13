@@ -39,6 +39,25 @@ soon as reliable input capture exists. Grow the static and incremental
 profiles in parallel. Bring in a second ABI once the first application
 checks can be reproduced without importing linker internals.
 
+### Linux x86-64 V1 exit criteria
+
+* Replay the **seven original workload and build-mode pairs** in C3.
+  For each, retain the response file, input identities, successful image
+  check and a semantic rejection with a separately pinned stale input.
+  The benchmark expanded to 21 rows. Its timing results do not establish
+  any of these checks.
+* Require complete incremental histories on rebuildable applications.
+  Check every publication, including no-ops, restarts, recovery and the
+  first successful link following fallback. Report the observed route.
+  A valid fallback leaves a requested replacement test open.
+* Keep a public contract for supported inputs, output properties and
+  exclusions. Exercise alternatives and correlated mistakes. An omitted
+  case, unsupported feature or failed control cannot count as coverage.
+* Keep the bounded PR checks, deep histories and provisioned runner
+  checks reproducible. Record the costs on the intended machines before
+  setting budgets. The corpus runner is implemented, but the seven
+  original replays and their resource budgets remain open.
+
 ### Baseline to protect
 
 At `3d4ccc998a`, the static survey checked 430 images including all 32
@@ -408,9 +427,15 @@ restart follows the same route.
 The small `bald-lto-build` experiment with `--grow-leaf` expanded an
 ordinary read-only version string from 21 to 53 bytes. The replacement
 passed with the checked original slot, followed by a full dependency
-fallback and a no-op restart. Both stale controls failed. A local variant
-adding a function also changed the section count and unwind search table.
-That variant remains outside the accepted profile.
+fallback and a no-op restart. Both stale controls failed.
+
+The add and remove histories now check the change in live function slots
+and in unwind search rows (4,208 to 4,209 and back, in separate runs).
+Both edits took replacement. Both histories reached the no-op restart
+after a dependency fallback and rejected the two stale outputs per history.
+Adding the function to Bald itself triggered a full fallback. The new
+image passed with 913,120 rows and the old one failed with the new inputs.
+This did not demonstrate structural replacement of the full linker.
 
 The leaf check covered 1,249,269 contributions, 3,876,900 fields,
 175,208,440 bytes, 913,119 unwind records and 174,428 dynamic fields
@@ -423,8 +448,23 @@ image and retaining validated object ranges brought peak RSS to
 shared host. Both counts exclude the same non-allocated DWARF as the cold build. Replaying the preceding
 executables against the new inputs failed at the leaf version byte and
 the missing current string placement, respectively. This covers
-the final native link. The build driver and intermediate links need
-separate evidence. Keep the existing release self-host comparison.
+the final native link. Keep the existing release self-host comparison.
+
+A separate [fresh build](../scripts/verify-validator-cargo-build.py) of
+`bald-lto-build` paired 12 build scripts and the CLI itself with their
+sealed links. All 13 executable links passed and all 26 changes to entry
+instructions and entry references were rejected. The Cargo driver and
+rustc remain trusted. Proc-macro shared libraries are outside this check.
+
+A fresh development build of `bald-elf` linked by Bald checked 22 of 23
+executables. This includes the final link (2,442,028 relocation fields
+and 559,167 unwind records) and 21 of 22 build scripts. All 44 controls
+were rejected. The suite still fails because the `bald-args-spelling`
+build script contains an anonymous eight-byte zero constant that the
+checker cannot distinguish from alignment padding. Its placement needs
+independent evidence. Using the reference under test to decide where
+the constant belongs would defeat the check. The `bytemuck_derive`
+proc-macro library was excluded.
 
 | ID | Depends on | Deliverable and decisive check |
 | --- | --- | --- |
@@ -461,12 +501,32 @@ cold controls. Five release runs per incremental stage gave a median of
 stage medians of 14.24 ms and a maximum RSS of 11,304 KiB on one shared
 machine. Measure again on intended runners before setting budgets.
 
+The [archive histories](../scripts/verify-validator-archive-edits.py)
+checked 24 GCC and Clang publications with duplicate member names, changes
+to which definition wins, removal and transitive extraction. All twelve
+stale images failed. The [hosted TLS histories](../scripts/verify-validator-hosted-tls.py)
+check the active provider, moved template, previous storage, GOT reservations
+and restarts. With commit interruption enabled, both compiler histories
+passed all 38 publications, including two interrupted images, two full
+recoveries and two no-op restarts. They rejected 28 stale or damaged
+images. Each also rejected a skipped predecessor and reported missing
+history as unsupported. The interrupted shrink exposed a checker error
+when retired TLS storage immediately precedes an eagerly bound GOT.
+The mapping check now accounts for that independently checked suffix.
+
+The PR smoke tests include 256 permutations of two versioned
+imports, checking both legal layouts and incorrect call targets. The
+[deep job](../.github/workflows/deep-validation.yml) also exercises the
+16-target Cargo workspace, compiler-driven Linux links and archive edits.
+
 Keep seven separate rows in the result ledger for **Clang debug, Clang
 release, ClickHouse release, Firefox debug, Firefox release, Godot release
 and Chrome x86-64 release**. All seven have pinned inventories. The [corpus report](../scripts/validator-corpus.md)
 separates manifest coverage, actual captured links and missing raw files.
-The original images and replays remain unmeasured. Use the
-[pinned corpus tooling](../scripts/large_cpp_corpus.py). Keep unavailable
+The original images and replays remain unmeasured. The
+[corpus workflow](../.github/workflows/validator-corpus.yml) needs a
+provisioned runner. The gate also accepts one pinned archive stream
+for a single workload. Its miniature fixtures test the harness only. Keep unavailable
 captures visible. The first release application is meaningful on its own,
 even if the other six remain blocked.
 
@@ -617,13 +677,13 @@ rejection behavior.
 
 ### Next three reviews
 
-1. **Self-link.** Change code size and archive membership beyond the
-   version edit, including the unwind table. Validate intermediate
-   compiler and build-script links separately. Measure retained memory
-   before enabling a required CI run.
-2. **Incremental programs.** Extend the current C histories and Rust
-   workspace sample through mixed TLS, provider changes, re-placement and
-   crash recovery. Keep old images as controls when their semantics change.
+1. **Self-link.** Extend actual replacement beyond the small Rust CLI
+   to the full linker with added and removed functions. Measure retained
+   memory and keep build-script links separate from proc-macro libraries.
+2. **Build scripts and recovery.** Seek an independent placement witness
+   for the ambiguous zero constant. Extend the small TLS interruption
+   histories to application builds and keep the pre-recovery images as
+   controls when their semantics change.
 3. **Application evidence.** Replay captured project links with their
    original flags and report blockers, validation costs and mutations
    separately from any benchmark times. Keep all seven application

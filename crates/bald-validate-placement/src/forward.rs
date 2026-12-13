@@ -5,7 +5,7 @@ use crate::{Error, Locations};
 use bald_validate_elf::{Elf, Rela};
 use std::collections::BTreeMap;
 
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct Forwarders {
     // Exactly one named strong function occupying the whole contribution.
     functions: BTreeMap<u64, (Vec<u8>, bool)>,
@@ -69,6 +69,28 @@ impl Forwarders {
             i += 5;
         }
         Ok(())
+    }
+
+    /// Each released slot can contain one jump at its old entry, followed
+    /// only by traps. The caller has already verified the slot bounds and
+    /// the trap fill. Check both endpoints using the same rules as for
+    /// static links, before permitting any caller to retain its old field.
+    pub fn collected(
+        objects: &[Elf<'_>],
+        image: &Elf<'_>,
+        locations: &Locations,
+        jumps: &[(u64, &[u8], &[u8; 5])],
+    ) -> Result<Self, Error> {
+        if jumps.is_empty() {
+            return Ok(Self::default());
+        }
+        let mut old = Self::default();
+        let mut current = Self::collect(objects, image, locations);
+        for &(pc, name, code) in jumps {
+            old.functions.insert(pc, (name.to_vec(), false));
+            current.record(pc, code, Some(&old))?;
+        }
+        Ok(current)
     }
 
     pub fn needs_decode(&self, base: u64) -> bool {

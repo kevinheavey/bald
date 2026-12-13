@@ -60,6 +60,13 @@ def cargo_identity(dep, libs, env, bootstrap_macros):
         return identity
 
 
+def helper_edit(source):
+    marker = 'env!("CARGO_PKG_VERSION")'
+    require(source.count(marker) == 1 and "edited_version" not in source, "unexpected version definition")
+    return (source.replace(marker, "edited_version()")
+            + '\n#[inline(never)]\nfn edited_version() -> &\'static str { env!("CARGO_PKG_VERSION") }\n')
+
+
 def prepare(args, original):
     work = args.work
     dep, filename, old, new = EDITS[args.package]
@@ -93,7 +100,12 @@ def prepare(args, original):
 
     cmd, variables, src = compiler(args.package)
     new_version = "1.0.1+incremental.validation.20261213" if args.grow_leaf else "1.0.1"
+    leaf = work / src / "main.rs"
+    source = leaf.read_text()
     for label, version in [("base", "1.0.0"), ("edited", new_version)]:
+        if args.edit_function:
+            helper = (label == "edited") == (args.edit_function == "add")
+            leaf.write_text(helper_edit(source) if helper else source)
         subprocess.run([*cmd, "--crate-type=bin", "--emit=obj", "-o", label + ".o", src / "main.rs"],
                        cwd=work, env=dict(variables, CARGO_PKG_VERSION=version), check=True, timeout=120)
     require(sha256_file(work / "base.o") != sha256_file(work / "edited.o"), "leaf edit did not change code")
@@ -210,6 +222,26 @@ def route_allowed(label, route, fallback, share_inputs):
     if label == "restart":
         return route == "null-link"
     return route in ("patch-link", "replace-link")
+
+
+def check_function_edit(direction, before, after, *, expect_fallback=False):
+    # These are different claims. Never infer the expectation from the
+    # observed route or treat a full link as a successful replacement.
+    expected = "startup" if expect_fallback else "replace-link"
+    require(after["route"] == expected,
+            f"structural edit required {expected}, got {after['route']} ({after.get('fallback') or 'no decline'})")
+    if expect_fallback:
+        require(after.get("fallback"), "missing full-link decline reason")
+        require(after.get("stale", {}).get("status") == "contradiction", "missing stale fallback control")
+
+    def count(stage):
+        row = stage["validation"]
+        match = re.search(r"(\d+) unwind records,", row["diagnostic"])
+        require(row["status"] == "verified" and match, "missing validated unwind count")
+        return int(match[1])
+
+    delta = count(after) - count(before)
+    require(delta == {"add": 1, "remove": -1}[direction], f"unexpected unwind count change: {delta}")
 
 
 def check_publication(report, stage, current, previous):
@@ -362,6 +394,7 @@ def stale_control(args, previous, current, *, after=None):
 
 
 def baseline(args, stages, label, *, growing=False):
+    # Structural edits release text slots and can resize the unwind index.
     # A growing version string releases its previous read-only slot.
     # A replaced self-link dependency can leave an old merged atom.
     if label not in ("leaf", "dependency", "restart"):
@@ -375,6 +408,11 @@ def baseline(args, stages, label, *, growing=False):
         return None
     if label == "restart" and stages[STAGES.index("restart")]["route"] != "null-link":
         return None
+    # A full leaf changes the original slot and table geometry. Only its
+    # sealed output can justify the following dependency replacement.
+    leaf = stages[STAGES.index("leaf")]
+    if leaf["route"] == "startup":
+        return args.work / "leaf", leaf["pin"]
     return cold
 
 
@@ -420,12 +458,19 @@ def run_stages(args):
                        share_inputs=args.share_inputs)
         if args.grow_leaf:
             initial["grow_leaf"] = True
+        if args.edit_function:
+            initial["edit_function"] = args.edit_function
         if args.resume:
             report = json.loads(check.read_text())
             require(report["origin"] == initial, "resume requires the original application, pin and driver")
             require(len(report["stages"]) <= STAGES.index(args.through) + 1, "resume must cover all completed stages")
         else:
             report = dict(origin=initial, stages=[])
+    if args.expect_function_fallback:
+        require(initial.get("edit_function") and STAGES.index(args.through) >= STAGES.index("leaf"),
+                "expected fallback requires a function edit through at least leaf")
+    if initial.get("edit_function"):
+        report["expected_function_route"] = "startup" if args.expect_function_fallback else "replace-link"
     original_bytes = (args.capture / "manifest.json").read_bytes()
     require(hashlib.sha256(original_bytes).hexdigest() == args.pin, "original pin mismatch")
     original = json.loads(original_bytes)
@@ -456,7 +501,7 @@ def run_stages(args):
             check_publication(report, stage, manifest, previous_manifest)
             previous_manifest = manifest
             save_json(check, report)
-        after = baseline(args, report["stages"], label, growing=initial.get("grow_leaf", False))
+        after = baseline(args, report["stages"], label, growing=initial.get("grow_leaf") or initial.get("edit_function"))
         row = survey.replay(label, directory, stage["pin"], args, after=after)
         stage["validation"] = row
         stage.pop("stale", None)
@@ -467,13 +512,19 @@ def run_stages(args):
             result = 2
         elif row["status"] != "verified" or row["blockers"]:
             return 1
-        elif args.stale_controls and label in ("leaf", "dependency"):
+        control_required = args.stale_controls or (label == "leaf" and args.expect_function_fallback)
+        if row["status"] == "verified" and control_required and label in ("leaf", "dependency"):
             control = stage["stale"] = stale_control(args, previous, directory, after=after)
             if check:
                 save_json(check, report)
             print(label, "stale image", control["status"], control.get("diagnostic", ""), flush=True)
             if control["status"] != "contradiction" or "error" in control:
                 return 1
+        # A fallback can still produce a valid image. Keep its stale control
+        # in the report even when the requested replacement did not occur.
+        if row["status"] == "verified" and label == "leaf" and initial.get("edit_function"):
+            check_function_edit(initial["edit_function"], report["stages"][i - 1], stage,
+                                expect_fallback=args.expect_function_fallback)
         previous = directory
     if args.through in ("dependency", "restart"):
         edits = [s for s in report["stages"] if s["stage"] in ("leaf", "dependency")]
@@ -492,6 +543,10 @@ def main():
     parser.add_argument("--work", type=Path, required=True, help="new directory beside the frozen inputs")
     parser.add_argument("--through", choices=STAGES, default=STAGES[-1])
     parser.add_argument("--grow-leaf", action="store_true", help="increase the linked version string by 32 bytes")
+    parser.add_argument("--edit-function", choices=("add", "remove"),
+                        help="introduce or remove a non-inlined Rust version helper during the leaf edit")
+    parser.add_argument("--expect-function-fallback", action="store_true",
+                        help="require a declined replacement, validated full link and stale control at the function edit")
     parser.add_argument("--resume", action="store_true", help="recheck completed stages and continue the history")
     parser.add_argument("--replay-only", metavar="HISTORY_SHA256",
                         help="validate frozen stages with an externally pinned history.json, without relinking")
@@ -504,11 +559,13 @@ def main():
     args = parser.parse_args()
     if args.runs < 0:
         parser.error("--runs must be nonnegative")
+    if args.expect_function_fallback and not (args.replay_only or args.edit_function):
+        parser.error("--expect-function-fallback requires --edit-function or a frozen helper edit")
     args.work = args.work.resolve()
     if args.replay_only is not None:
         if not re.fullmatch("[0-9a-f]{64}", args.replay_only):
             parser.error("--replay-only requires a trusted SHA-256 digest of history.json")
-        if args.resume or args.share_inputs or args.linker or args.snapshot or args.grow_leaf:
+        if args.resume or args.share_inputs or args.linker or args.snapshot or args.grow_leaf or args.edit_function:
             parser.error("--replay-only takes no link or resume options")
     elif not args.linker or not args.snapshot or args.json:
         parser.error("linking requires --linker and --snapshot, and writes its report to WORK/history.json")

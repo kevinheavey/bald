@@ -68,8 +68,12 @@ jobs:
           export BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/release/bald-elf"
           export BALD_INTERNAL_TEST_VALIDATOR="$PWD/target/ci-test/bald-validate"
           cargo test --locked --profile ci-test -p bald-validate --tests
+          # These compiler-driven tests are ignored by the default Cargo run.
           BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/ci-test/examples/link_snapshot" \
-            cargo test --locked --profile ci-test -p bald-validate --test musl -- --ignored
+            cargo test --locked --profile ci-test -p bald-validate \
+              --test musl --test glibc --test static_cpp --test executable_exports --test pie_local \
+              --test hosted_dynamic --test hosted_ifunc --test hosted_replacement --test hosted_tls \
+              --test hosted_totals --test hosted_vtables -- --ignored --test-threads=1
           python3 scripts/verify-validator-floors.py --linker "$BALD_INTERNAL_TEST_GC_LINKER" \
             --snapshot "$PWD/target/ci-test/examples/link_snapshot" --validator "$BALD_INTERNAL_TEST_VALIDATOR" --edits --runs 0
           python3 scripts/verify-static-link-core.py --linker target/release/bald-elf --validator target/ci-test/bald-validate
@@ -82,7 +86,16 @@ jobs:
           probes="$(mktemp -d)"
           trap 'rm -rf "$probes"' EXIT
           python3 scripts/test_validator_cargo_edits.py
+          python3 scripts/test_validator_cargo_build.py
+          python3 scripts/verify-validator-cargo-build.py --package bald-lto-build \
+            --linker "$BALD_INTERNAL_TEST_GC_LINKER" --snapshot "$PWD/target/ci-test/examples/link_snapshot" \
+            --validator "$BALD_INTERNAL_TEST_VALIDATOR" --json "$probes/cli-links.json"
           python3 scripts/verify-validator-archive-alias.py --linker "$BALD_INTERNAL_TEST_GC_LINKER" --validator "$BALD_INTERNAL_TEST_VALIDATOR"
+          python3 scripts/verify-validator-archive-edits.py --linker "$BALD_INTERNAL_TEST_GC_LINKER" \
+            --snapshot "$PWD/target/ci-test/examples/link_snapshot" --validator "$BALD_INTERNAL_TEST_VALIDATOR"
+          python3 scripts/verify-validator-cargo-workspace.py --targets 16 --jobs 2 \
+            --linker "$BALD_INTERNAL_TEST_GC_LINKER" --snapshot "$PWD/target/ci-test/examples/link_snapshot" \
+            --validator "$BALD_INTERNAL_TEST_VALIDATOR"
           # The test drivers use the usual qemu-user command names.
           for cpu in aarch64 riscv64 i386 arm; do
             emulator="$(command -v "qemu-$cpu-static")"
@@ -104,6 +117,9 @@ jobs:
           cargo build --locked --profile ci-test -p bald-elf -p bald-env --no-default-features --features bald-env/test-hooks
           python3 scripts/verify-validator-publication.py --commit-crash \
             --linker target/ci-test/bald-elf --validator target/ci-test/bald-validate
+          python3 scripts/verify-validator-hosted-tls.py --commit-crash \
+            --linker target/ci-test/bald-elf --validator target/ci-test/bald-validate \
+            --snapshot target/ci-test/examples/link_snapshot
       - name: Full differential and semantic campaign
         env:
           FUZZ_SECS: 20

@@ -412,6 +412,23 @@ and fields at their new locations. Local references and unwind records
 locate moved constants and exception tables. Every use must agree. A
 pointer to the retired copy of the right string is still wrong.
 
+For a collected object that gains or loses functions, the
+[slot checker](../bald-validate-slots/src/lib.rs) enumerates the live code
+separately in the verified cold input and the edit. For a code-only edit,
+these sets identify the changed object even without any read-only copy.
+Cold sections establish the slot boundaries. A current function needs an aligned anchor in a
+released slot or in the checked extension. Unused slot bytes must be
+trap fill, with one exception at a vacated entry. A direct caller may
+still reach an old strong function through a near jump to the same
+whole-section definition in the extension. This requires decoding the
+caller before and after relocation and checking the jump target.
+Function pointers still require the current address.
+
+The current unwind search table must fit the original reservation.
+Removed rows beyond its end must match the corresponding cold rows
+exactly. All remaining padding must be zero. The live rows, ranges and
+frame contents are checked separately against the current functions.
+
 Run the ordinary capture check first. When a changed merged string or fixed-width
 constant leaves its original bytes in the inactive pool, supply the initial
 incremental capture and its independently saved manifest pin.
@@ -464,6 +481,25 @@ See the [small two-edit case](tests/hosted_replacement.rs) and the
 [Cargo driver](../../scripts/validator-corpus.md#exercise-incremental-final-links-from-a-cargo-capture).
 Ambiguous proposals, new writable loads and arbitrary changes in object
 shape are outside this profile.
+
+The [TLS history](../../scripts/verify-validator-hosted-tls.py) validates
+both shared libraries and the executable after growth, shrinkage, provider
+changes and restarts. In the supported layout, the initial TLS template
+precedes the constructors and a later one can consume the end of the GOT
+reserve. Replay accounts for inactive bytes from verified predecessors,
+checks the remaining GOT space and still checks the current TLS fields.
+Transfers with a separate `.data.rel.ro` section remain outside this
+profile. A two-thread execution check observes initialization and binding.
+
+```sh
+python3 scripts/verify-validator-hosted-tls.py \
+  --linker "$BALD_INTERNAL_TEST_GC_LINKER" --snapshot "$BALD_INTERNAL_TEST_SNAPSHOT" \
+  --validator target/ci-test/bald-validate
+```
+
+With a linker built using `bald-env/test-hooks`, add `--commit-crash` to
+check the published image after interruption and before recovery, then
+the fresh link and a no-op restart.
 
 The [minigzip campaign](../../scripts/verify-validator-minigzip.py) uses
 the [pinned Debian zlib source](https://deb.debian.org/debian/pool/main/z/zlib/zlib_1.3.dfsg+really1.3.1.orig.tar.gz).

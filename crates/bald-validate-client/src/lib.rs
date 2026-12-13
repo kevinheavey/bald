@@ -270,6 +270,7 @@ pub struct Options<'a> {
     pub main: Option<(usize, usize)>,
     pub stub: Option<(u64, u64)>,
     pub reserved: bool,
+    pub tls_spare: Option<u64>,
     pub lld: bool,
     pub gc: bool,
     pub mode: bald_validate_pie::Mode,
@@ -286,7 +287,7 @@ pub fn check<'a>(
     request: Request<'_>,
     options: Options<'_>,
 ) -> Result<Client<'a>, ReadError> {
-    let Options { reserved, lld, gc, mode, mut exports, main, stub } = options;
+    let Options { tls_spare, reserved, lld, gc, mode, mut exports, main, stub } = options;
     if main.is_some_and(|id| exports.roots().any(|e| e == id)) {
         return Err(ReadError::Unsupported("exported forwarded main".into()));
     }
@@ -325,7 +326,7 @@ pub fn check<'a>(
     let prefix =
         bald_validate_tls::shared::hosted::Prefix::read(objects, image, &mut view, exports.shared(), request.now)?;
     exports.tags(image, &mut view, &mut names, request.now, prefix.static_tls)?;
-    let local = dispatch::local_slots(image, &prefix, reserved, stub)?;
+    let local = dispatch::local_slots(image, &prefix, reserved, stub, tls_spare)?;
 
     let abi = if mode == bald_validate_pie::Mode::Relr {
         executable::relr_requirement(|i| request.libraries[i].library, &needed)?
@@ -460,7 +461,7 @@ pub fn check<'a>(
         request.now,
         resolver,
         reserved,
-        dispatch::Counts { relatives, trailing, iplt: client.indirect.plt_tail, local_count, stub, mixed },
+        dispatch::Counts { tls_spare, relatives, trailing, iplt: client.indirect.plt_tail, local_count, stub, mixed },
         &prefix,
     )?;
     let helper = client.imports.iter().position(|i| i.name == helper).and_then(|i| slots.get(i)?.plt);

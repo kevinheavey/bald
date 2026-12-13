@@ -411,3 +411,46 @@ fn copied_aliases_and_interior_addresses() {
     let disp = i32::from_le_bytes(bytes.try_into().unwrap());
     reject(text.offset as usize + offset, &(disp - 1).to_le_bytes(), "expected target");
 }
+
+#[test]
+#[ignore = "requires GCC, Clang, glibc, Bald and the link_snapshot example"]
+fn runtime_path_value_order_and_tag_follow_the_captured_driver() {
+    for (cc, driver) in [("gcc", "bfd"), ("clang", "lld")] {
+        for legacy in [false, true] {
+            let tags = if legacy { "-Wl,--disable-new-dtags" } else { "-Wl,--enable-new-dtags" };
+            let args = [
+                "-fPIE",
+                "-pie",
+                "-Wl,--build-id=0x1234abcd",
+                tags,
+                "-Wl,-rpath,$ORIGIN/libs",
+                "-Wl,--rpath=/usr/local/lib",
+                "-Wl,-rpath=$ORIGIN/libs",
+            ];
+            let saved = hello(cc, driver, &args);
+            let expected = if driver == "bfd" {
+                "$ORIGIN/libs:/usr/local/lib"
+            } else {
+                "$ORIGIN/libs:/usr/local/lib:$ORIGIN/libs"
+            };
+            let cmd = saved.invocation;
+            assert_eq!(cmd.rpath.as_deref(), Some(expected));
+            assert_eq!(cmd.legacy_rpath, legacy);
+            let place = saved.image.windows(expected.len()).position(|s| s == expected.as_bytes()).unwrap();
+            let mut bad = saved.image.clone();
+            bad[place + 1] ^= 1;
+            let err = validate_invocation(&cmd, &bad).unwrap_err();
+            assert!(matches!(&err, Error::Contradiction(s) if s.contains("wrong library search path")), "{err}");
+            let image = bald_validate_elf::parse_pie(&saved.image).unwrap();
+            let dynamic = image.sections.iter().find(|s| s.name == b".dynamic").unwrap();
+            let (tag, other) = if legacy { (15_u64, 29_u64) } else { (29_u64, 15_u64) };
+            let rows = dynamic.data.as_chunks::<16>().0;
+            let slot = rows.iter().position(|r| r[..8] == tag.to_le_bytes()).unwrap();
+            let at = dynamic.offset as usize + slot * 16;
+            let mut swapped = saved.image.clone();
+            swapped[at..at + 8].copy_from_slice(&other.to_le_bytes());
+            let err = validate_invocation(&cmd, &swapped).unwrap_err();
+            assert!(matches!(&err, Error::Contradiction(s) if s.contains("missing library search path")), "{err}");
+        }
+    }
+}

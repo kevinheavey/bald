@@ -1,8 +1,9 @@
 //! Input-only linker scripts. Parse the entire file before following any
 //! references. Layout, assignments and search-state changes are out of scope.
 use crate::options::{Flags, Operand};
-use crate::{Driver, Error, Error::Unsupported, Files, Input, Script, search};
-use std::path::{Path, PathBuf};
+use crate::{Error, Error::Unsupported, Files, Input, Script, search};
+use bald_validate_paths::Paths;
+use std::path::PathBuf;
 
 struct List<'a> {
     group: bool,
@@ -95,9 +96,7 @@ fn is_script(bytes: &[u8]) -> bool {
 }
 
 struct Discovery<'a> {
-    cwd: &'a Path,
-    driver: Driver,
-    sysroot: Option<&'a str>,
+    paths: Paths<'a>,
     directories: &'a [PathBuf],
     inputs: Vec<Input>,
     scripts: Vec<Script>,
@@ -110,14 +109,14 @@ struct Discovery<'a> {
 impl Discovery<'_> {
     fn include(&mut self, op: Operand<'_>, files: &mut Files<'_>) -> Result<(), Error> {
         let origin = self.stack.last().map(PathBuf::as_path);
-        let file = search::resolve(self.cwd, self.driver, self.sysroot, self.directories, op, origin, files)?;
+        let (logical, file) = search::resolve(self.paths, self.directories, op, origin, files)?;
         let bytes = &file.bytes;
         if !is_script(bytes) {
             // Unknown opaque input formats remain subject to the object reader.
             self.inputs.push(file);
             return Ok(());
         }
-        if self.stack.len() >= 16 || self.stack.contains(&file.path) {
+        if self.stack.len() >= 16 || self.stack.contains(&logical) {
             return Err(Unsupported(format!("recursive or deeply nested script {}", file.path.display())));
         }
         self.budget =
@@ -128,7 +127,7 @@ impl Discovery<'_> {
         let index = self.scripts.len();
         let inherited = file.group;
         let state = file.state;
-        self.stack.push(file.path.clone());
+        self.stack.push(logical);
         self.scripts.push(Script { file, inputs: self.inputs.len()..self.inputs.len() });
         for list in lists {
             let group = match (inherited, list.group) {
@@ -164,16 +163,13 @@ impl Discovery<'_> {
 }
 
 pub(crate) fn discover(
-    cwd: &Path,
-    driver: Driver,
+    paths: Paths<'_>,
     directories: &[PathBuf],
     flags: &mut Flags<'_>,
     files: &mut Files<'_>,
 ) -> Result<(Vec<Input>, Vec<Script>), Error> {
     let mut d = Discovery {
-        cwd,
-        driver,
-        sysroot: flags.sysroot,
+        paths,
         directories,
         inputs: Vec::new(),
         scripts: Vec::new(),

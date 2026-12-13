@@ -18,7 +18,8 @@ class CargoEdits(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
         self.args = SimpleNamespace(package="bald", work=root / "edits", capture=root / "origin",
-                                    share_inputs=False, grow_leaf=False, replay_only=None)
+                                    share_inputs=False, grow_leaf=False, edit_function=None, expect_function_fallback=False,
+                                    replay_only=None)
         self.dep = "libbald_args_gnu_defaults-a.rlib"
         names = ["symbols.o", "bald.b-cgu.0.rcgu.o", "bald.b-cgu.1.rcgu.o", "bald.shim.rcgu.o",
                  self.dep, "libstd-b.rlib", "crtn.o"]
@@ -102,6 +103,36 @@ class CargoEdits(unittest.TestCase):
         self.assertEqual(edits.input_identity(paths), identity)
         self.assertEqual([p.name for p in (self.args.work / ".prelinked/control").iterdir()], [original.name])
 
+    def test_a_helper_edit_requires_the_expected_change_in_live_unwind_records(self):
+        def stage(n, status="verified", route="replace-link"):
+            return dict(route=route, validation=dict(status=status, diagnostic=f"{n} unwind records, 0 dynamic fields"))
+
+        for direction, n in [("add", 11), ("remove", 9)]:
+            edits.check_function_edit(direction, stage(10), stage(n))
+            for wrong in [stage(10), stage(n, "unsupported"), stage(n, route="startup"), stage(20 - n)]:
+                with self.assertRaises(ValueError):
+                    edits.check_function_edit(direction, stage(10), wrong)
+        marker = 'env!("CARGO_PKG_VERSION")'
+        changed = edits.helper_edit(f"show({marker})")
+        self.assertIn("show(edited_version())", changed)
+        self.assertIn("#[inline(never)]", changed)
+        with self.assertRaises(ValueError):
+            edits.helper_edit(changed)
+
+    def test_fallback_requires_independent_route_and_control_evidence(self):
+        def stage(n, route, **kwargs):
+            return dict(route=route, validation=dict(status="verified", diagnostic=f"{n} unwind records,"), **kwargs)
+
+        before = stage(5, "null-link")
+        fallback = stage(6, "startup", fallback="cannot patch", stale=dict(status="contradiction"))
+        edits.check_function_edit("add", before, fallback, expect_fallback=True)
+        with self.assertRaisesRegex(ValueError, "required replace-link"):
+            edits.check_function_edit("add", before, fallback)
+        for change in ({"route": "replace-link"}, {"fallback": None}, {"stale": {}},
+                       {"stale": {"status": "unsupported"}}, {"validation": before["validation"]}):
+            with self.assertRaises(ValueError):
+                edits.check_function_edit("add", before, dict(fallback, **change), expect_fallback=True)
+
     def test_growing_leaf_uses_cold_slots_only_for_replacement(self):
         stages = [dict(stage=name, pin=name) for name in edits.STAGES]
         for route in ["replace-link", "patch-link", "startup"]:
@@ -113,6 +144,7 @@ class CargoEdits(unittest.TestCase):
 
     def test_after_only_for_replaced_self_dependency_and_its_noop(self):
         stages = [dict(stage=name, pin=name) for name in edits.STAGES]
+        stages[3]["route"] = "patch-link"
         for package in ["bald", "bald-lto-build"]:
             self.args.package = package
             for dep in ["replace-link", "patch-link", "startup"]:
@@ -125,6 +157,14 @@ class CargoEdits(unittest.TestCase):
                         )
                         expected = (self.args.work / "cold", "cold") if needed else None
                         self.assertEqual(edits.baseline(self.args, stages, name), expected)
+
+    def test_a_full_leaf_resets_the_baseline_for_a_replaced_dependency(self):
+        stages = [dict(stage=name, pin=name) for name in edits.STAGES]
+        stages[3]["route"] = "startup"
+        stages[4]["route"] = "replace-link"
+        stages[5]["route"] = "null-link"
+        for label in ["dependency", "restart"]:
+            self.assertEqual(edits.baseline(self.args, stages, label, growing=True), (self.args.work / "leaf", "leaf"))
 
     def publication(self, label):
         index = edits.STAGES.index(label)

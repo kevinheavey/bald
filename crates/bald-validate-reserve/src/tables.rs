@@ -4,8 +4,17 @@
 //! addresses and all live records are checked by the client validator.
 use crate::{Elf, Error, Section, Segment, Unsupported, capacities, end, unique};
 
-/// The only cold ranges needed to account for a relocated table set.
+// Removed rows can remain mapped just beyond the new table end.
+struct Header {
+    address: u64,
+    offset: u64,
+    rows: Box<[u8]>,
+}
+
+/// Keep only cold ranges needed to account for retired tables.
 pub struct Initial {
+    pub tls: Option<crate::tls::Template>,
+    header: Option<Header>,
     start: u64,
     data: Box<[u8]>,
     rela: u64,
@@ -34,6 +43,12 @@ pub fn retain(elf: &Elf<'_>, image: &[u8]) -> Result<Option<Initial>, Error> {
     }
     let data = image.get(hash.offset as usize..needs.offset as usize).ok_or("short cold dynamic tables")?;
     Ok(Some(Initial {
+        tls: crate::tls::retain(elf, image)?,
+        header: unique(elf, b".eh_frame_hdr")?.map(|s| Header {
+            address: s.addr,
+            offset: s.offset,
+            rows: s.data.into(),
+        }),
         start: hash.addr,
         data: data.into(),
         rela: rela.addr,
@@ -62,6 +77,26 @@ pub fn moved<'a>(elf: &Elf<'_>, image: &[u8], initial: Option<&'a Initial>) -> R
 }
 
 impl Initial {
+    /// Only the number of search rows may change. Their contents and
+    /// ordering are checked against all current FDEs separately.
+    pub fn header_padding(&self, s: &Section<'_>, image: &[u8]) -> Result<(u64, u64), Error> {
+        let old = self.header.as_ref().ok_or("missing initial frame header")?;
+        let (address, offset, size) = (old.address, old.offset, old.rows.len() as u64);
+        if (s.addr, s.offset) != (address, offset) || !s.size.abs_diff(size).is_multiple_of(8) {
+            return Err("invalid replacement frame header".into());
+        }
+        let remaining =
+            end(end(size, size)?, 0x10000)?.checked_sub(s.size).ok_or("frame header exceeds initial space")?;
+        let retired = size.saturating_sub(s.size);
+        if retired != 0
+            && image.get(end(offset, s.size)? as usize..end(offset, size)? as usize)
+                != Some(&old.rows[s.size as usize..])
+        {
+            return Err("retired frame search rows changed".into());
+        }
+        Ok((remaining, retired))
+    }
+
     /// Account for exactly the retired tables before the unmoved version needs.
     pub fn after_tables(&self, p: &Segment, cursor: u64, needs: &Section<'_>) -> Result<u64, Error> {
         if p.vaddr != 0
@@ -116,4 +151,51 @@ pub(super) fn extensions(p: &Segment, spare: &Section<'_>, image: &[u8], extra: 
         tail = offset;
     }
     zero(end(spare.offset, spare.size)?, end(p.offset, tail)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Header, Initial, Section};
+
+    #[test]
+    fn only_whole_retired_search_rows_explain_a_shrinking_header() {
+        let rows = [7; 28]; // fixed header and two rows
+        let initial = Initial {
+            tls: None,
+            header: Some(Header { address: 0x2000, offset: 4, rows: rows.into() }),
+            start: 0,
+            data: Box::new([]),
+            rela: 0,
+            rela_size: 0,
+            capacities: [0; 3],
+        };
+        let mut image = [0; 36];
+        image[24..32].copy_from_slice(&rows[20..]);
+        let s = Section {
+            name: b".eh_frame_hdr",
+            addr: 0x2000,
+            offset: 4,
+            size: 20,
+            align: 4,
+            flags: 2,
+            kind: 1,
+            entsize: 0,
+            data: &[],
+            info: 0,
+            link: 0,
+        };
+        assert_eq!(initial.header_padding(&s, &image).unwrap(), (0x10024, 8));
+        assert_eq!(initial.header_padding(&Section { size: 36, ..s }, &image).unwrap(), (0x10014, 0));
+        for bad in [
+            Section { size: 24, ..s },
+            Section { size: 0x10040 + 4, ..s },
+            Section { addr: 0x2004, ..s },
+            Section { offset: 0, ..s },
+        ] {
+            assert!(initial.header_padding(&bad, &image).is_err());
+        }
+        assert!(initial.header_padding(&s, &image[..31]).is_err());
+        image[31] ^= 1;
+        assert!(initial.header_padding(&s, &image).is_err());
+    }
 }

@@ -6,6 +6,7 @@ use bald_validate_elf::ReadError::{Malformed as Contradiction, Unsupported};
 use bald_validate_elf::{Elf, ReadError as Error, Section, Segment};
 
 pub mod tables;
+pub mod tls;
 
 const PAGE: u64 = 4096;
 const LOAD: u32 = 1;

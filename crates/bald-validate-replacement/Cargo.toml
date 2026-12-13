@@ -11,9 +11,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
-bald-validate-reserve = { path = "../bald-validate-reserve" }
-bald-validate-capture = { path = "../bald-validate-capture" }
-bald-validate-invocation = { path = "../bald-validate-invocation" }
+bald-validate-slots = { path = "../bald-validate-slots" }
 bald-validate-elf = { path = "../bald-validate-elf" }
 bald-validate-frames = { path = "../bald-validate-frames" }
 bald-validate-merge = { path = "../bald-validate-merge" }
