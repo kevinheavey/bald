@@ -33,6 +33,22 @@ impl State {
         let fits = hints.packed == self.packed && hints.fallback == self.fallback && required <= available;
         (hints, fits)
     }
+
+    /// Start a layout pass, reserving storage only when the previous pass
+    /// requested it. Recompute the words even if the table size did not change.
+    pub fn reserve(hints: Hints, section: impl FnOnce(u64) -> OutputSectionId) -> Self {
+        Self {
+            section: (hints.bytes != 0).then(|| section(hints.bytes)),
+            packed: hints.packed,
+            fallback: hints.fallback,
+            words: None,
+        }
+    }
+
+    /// Suppress packed records from RELA only when a compressed table exists.
+    pub fn active(&self) -> bool {
+        self.section.is_some() && !self.fallback
+    }
 }
 
 /// Authenticated RELR reserves the upper 32 bits of a place for its schema.

@@ -169,6 +169,7 @@ name = "bald-aarch64-pauth-got"
 version = "6.0.0"
 dependencies = [
  "anyhow",
+ "bald-aarch64-auth-relr",
  "bald-aarch64-pauth",
  "bald-elf-abi",
  "bald-elf-byteorder",
@@ -13760,9 +13761,7 @@ name = "bald-output-dyn-relocs"
 version = "2.0.0"
 dependencies = [
  "anyhow",
- "bald-aarch64-auth-relr",
  "bald-aarch64-memtag",
- "bald-aarch64-pauth",
  "bald-aarch64-pauth-got",
  "bald-address-domains",
  "bald-elf-abi",
@@ -14886,10 +14885,12 @@ dependencies = [
  "bald-aarch64-auth-relr",
  "bald-aarch64-pauth",
  "bald-aarch64-pauth-got",
+ "bald-elf-abi",
  "bald-elf-relr",
  "bald-elf-types",
  "bald-error",
  "bald-input-types",
+ "bald-layout-merge-types",
  "bald-layout-script-types",
  "bald-layout-types",
  "bald-pauth-data",

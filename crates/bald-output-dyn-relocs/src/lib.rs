@@ -118,10 +118,7 @@ fn write_dynamic_impl<'link, const INPUT_ONLY: bool>(
     let auth_got_backed = dynamic.auth_relr && auth.file_backed();
     if !INPUT_ONLY {
         bald_aarch64_pauth_got::write_dynamic::<false>(resolution, auth, dynamic.dynsym_map, |r| {
-            if auth_got_backed
-                && r.rtype() == bald_aarch64_pauth::R_AARCH64_AUTH_RELATIVE
-                && bald_aarch64_auth_relr::packable(r.r_offset, r.r_addend as u64)
-            {
+            if bald_aarch64_pauth_got::packed(auth_got_backed, r) {
                 return Ok(());
             }
             layout.put(out, &mut symbolic_offset, r)
@@ -906,10 +903,10 @@ fn write_auth_data<'link, const IFUNCS: bool>(
         deletions: layout.deletions,
     }
     .visit(sites, |record| {
-        if matches!(record.kind, bald_pauth_data::Kind::Ifunc(_)) != ifuncs || dynamic.auth_relr && record.packable() {
+        if matches!(record.kind, bald_pauth_data::Kind::Ifunc(_)) != ifuncs {
             return Ok(());
         }
-        if let Some(relocation) = record.relocation(dynamic.dynsym_map)? {
+        if let Some(relocation) = record.remaining_relocation(dynamic.dynsym_map, dynamic.auth_relr)? {
             layout.put(out, offset, relocation)?;
         }
         Ok(())

@@ -180,6 +180,14 @@ impl DynamicGot<'_, '_> {
     }
 }
 
+/// Shared by the AUTH RELR planner, joined patch and ordinary RELA writer.
+/// A GOT slot needs file storage for the signing schema and implicit addend.
+pub fn packed(backed: bool, record: bald_elf_abi::Rela) -> bool {
+    backed
+        && record.rtype() == R_AARCH64_AUTH_RELATIVE
+        && bald_aarch64_auth_relr::packable(record.r_offset, record.r_addend as u64)
+}
+
 /// IFUNC records follow all ordinary symbol relocations so resolvers may use
 /// already-relocated data. The two traversals visit only the cold auth index.
 pub fn write_dynamic<const IFUNCS: bool>(

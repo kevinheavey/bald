@@ -1,13 +1,16 @@
 //! Address-dependent AUTH RELR planning and joined output edits.
+#![cfg_attr(all(test, kani), feature(allocator_api, vec_push_within_capacity))]
+
 use anyhow::Result;
-use bald_aarch64_auth_relr::{Hints, State, packable};
-use bald_aarch64_pauth::{R_AARCH64_AUTH_RELATIVE, SHT_AARCH64_AUTH_RELR};
+use bald_aarch64_auth_relr::{Hints, State};
+use bald_aarch64_pauth::SHT_AARCH64_AUTH_RELR;
 use bald_aarch64_pauth_got::{DynamicGot, write_dynamic};
+use bald_elf_abi::Rela;
 use bald_elf_types::SHF_ALLOC;
 use bald_input_types::FileRef;
 use bald_layout_script_types::OutSecs;
 use bald_layout_types::{DynInfo, Layout};
-use bald_pauth_data::{Binding, View};
+use bald_pauth_data::{Binding, Record, View};
 use bald_resolve_types::Resolution;
 use bald_script_sections::{Place, Sections};
 
@@ -25,20 +28,12 @@ pub fn configure(
     if !enabled || script.is_some_and(|script| script.claim_linker_made(NAME) == Some(Place::Discard)) {
         return Ok(());
     }
-    let mut state = State { packed: hints.packed, fallback: hints.fallback, ..State::default() };
     if hints.packed != 0 {
         let rela = dynamic
             .layout
             .rela_dyn_sec
             .ok_or_else(|| bald_error::implementation::missing("AUTH RELR has no RELA source table"))?;
-        let removed = hints
-            .packed
-            .checked_mul(24)
-            .ok_or_else(|| bald_error::implementation::missing("AUTH RELR count overflows"))?;
-        if removed > outputs.secs[rela].size {
-            return Err(bald_error::implementation::literal("AUTH RELR exceeds the RELA source table"));
-        }
-        outputs.secs[rela].size -= removed;
+        outputs.secs[rela].size = remaining_rela(outputs.secs[rela].size, hints.packed)?;
         if outputs.secs[rela].size == 0 {
             dynamic.layout.rela_dyn_sec = None;
         }
@@ -50,17 +45,24 @@ pub fn configure(
                 .ok_or_else(|| bald_error::implementation::missing("AUTH RELR exceeds packed relocation count"))?;
         }
     }
-    if hints.bytes != 0 {
+    let state = State::reserve(hints, |bytes| {
         let section = outputs.get_sec(NAME, SHF_ALLOC, SHT_AARCH64_AUTH_RELR);
         outputs.secs[section].sh_type = SHT_AARCH64_AUTH_RELR;
-        outputs.secs[section].size = hints.bytes;
+        outputs.secs[section].size = bytes;
         outputs.secs[section].set_generated_alignment(8);
-        state.section = Some(section);
         dynamic.layout.dyn_count += 3;
         outputs.secs[dynamic.layout.dynamic_sec].size += 3 * 16;
-    }
+        section
+    });
     dynamic.layout.auth_relr = Some(Box::new(state));
     Ok(())
+}
+
+fn remaining_rela(size: u64, packed: u64) -> Result<u64> {
+    let removed =
+        packed.checked_mul(24).ok_or_else(|| bald_error::implementation::missing("AUTH RELR count overflows"))?;
+    size.checked_sub(removed)
+        .ok_or_else(|| bald_error::implementation::literal("AUTH RELR exceeds the RELA source table"))
 }
 
 pub struct Plan {
@@ -107,6 +109,59 @@ fn got_view<'a, 'link>(files: &'a [FileRef<'link>], layout: &'a Layout<'link>) -
     }
 }
 
+/// Both planning and patching must visit the same cold records. The GOT
+/// schema comes from the joined output, data schemas from the input.
+#[derive(Clone, Copy)]
+enum Site {
+    Data(Record),
+    Got { record: Rela, backed: bool },
+}
+
+impl Site {
+    fn address(self) -> Option<u64> {
+        match self {
+            Self::Data(record) => record.packable().then_some(record.address),
+            Self::Got { record, backed } => bald_aarch64_pauth_got::packed(backed, record).then_some(record.r_offset),
+        }
+    }
+}
+
+fn visit<'link>(
+    files: &[FileRef<'link>],
+    resolution: &Resolution<'link>,
+    layout: &Layout<'link>,
+    dynamic: &DynInfo,
+    mut emit: impl FnMut(Site) -> Result<()>,
+) -> Result<()> {
+    if let Some(sites) = &layout.relocations.auth_data_sites {
+        data_view(files, resolution, layout, dynamic).visit(sites, |record| emit(Site::Data(record)))?;
+    }
+    let got = got_view(files, layout);
+    let backed = got.file_backed();
+    write_dynamic::<false>(resolution, got, &dynamic.metadata.dynsym_map, |record| emit(Site::Got { record, backed }))
+}
+
+struct Addresses(Vec<u64>);
+
+impl Addresses {
+    fn push(&mut self, site: Site) -> Result<()> {
+        if let Some(address) = site.address() {
+            self.0.push(address);
+        }
+        Ok(())
+    }
+}
+
+fn collect(fallback: bool, gather: impl FnOnce(&mut Addresses) -> Result<()>) -> Result<Plan> {
+    if fallback {
+        return Ok(Plan { words: Vec::new(), packed: 0 });
+    }
+    let mut addresses = Addresses(Vec::new());
+    gather(&mut addresses)?;
+    let packed = addresses.0.len() as u64;
+    Ok(Plan { words: bald_elf_relr::encode_auth(&mut addresses.0), packed })
+}
+
 /// Walk only the cold authenticated indices; ordinary relocation sites never
 /// enter this pass. The count includes duplicate records, the encoding does not.
 pub fn plan<'link>(
@@ -117,29 +172,8 @@ pub fn plan<'link>(
     let Some(dynamic) = layout.dynamic.info.as_ref().filter(|d| d.layout.auth_relr.is_some()) else {
         return Ok(None);
     };
-    if dynamic.layout.auth_relr.as_ref().unwrap().fallback {
-        return Ok(Some(Plan { words: Vec::new(), packed: 0 }));
-    }
-    let mut addresses = Vec::new();
-    if let Some(sites) = &layout.relocations.auth_data_sites {
-        data_view(files, resolution, layout, dynamic).visit(sites, |record| {
-            if record.packable() {
-                addresses.push(record.address);
-            }
-            Ok(())
-        })?;
-    }
-    let got = got_view(files, layout);
-    let got_backed = got.file_backed();
-    write_dynamic::<false>(resolution, got, &dynamic.metadata.dynsym_map, |record| {
-        if got_backed && record.rtype() == R_AARCH64_AUTH_RELATIVE && packable(record.r_offset, record.r_addend as u64)
-        {
-            addresses.push(record.r_offset);
-        }
-        Ok(())
-    })?;
-    let packed = addresses.len() as u64;
-    Ok(Some(Plan { words: bald_elf_relr::encode_auth(&mut addresses), packed }))
+    let fallback = dynamic.layout.auth_relr.as_ref().unwrap().fallback;
+    collect(fallback, |sites| visit(files, resolution, layout, dynamic, |site| sites.push(site))).map(Some)
 }
 
 fn write_word(output: &mut [u8], at: u64, value: u64, big: bool) -> Result<()> {
@@ -150,6 +184,34 @@ fn write_word(output: &mut [u8], at: u64, value: u64, big: bool) -> Result<()> {
         .ok_or_else(|| bald_error::implementation::missing("AUTH output word exceeds the image"))?;
     bytes.copy_from_slice(&if big { value.to_be_bytes() } else { value.to_le_bytes() });
     Ok(())
+}
+
+fn write_table(output: &mut [u8], offset: u64, size: u64, words: &[u64], big: bool) -> Result<()> {
+    if words.len() as u64 * 8 > size {
+        return Err(bald_error::implementation::literal("AUTH RELR exceeds its section"));
+    }
+    for index in 0..size / 8 {
+        write_word(output, offset + index * 8, words.get(index as usize).copied().unwrap_or(1), big)?;
+    }
+    Ok(())
+}
+
+fn patch(output: &mut [u8], site: Site, got_offset: impl FnOnce(u64) -> Result<u64>, big: bool) -> Result<bool> {
+    let Some(address) = site.address() else { return Ok(false) };
+    let (at, encoded, addend) = match site {
+        Site::Data(record) => (record.file_offset, record.encoded, record.addend),
+        Site::Got { record, .. } => {
+            let at = got_offset(address)?;
+            let bytes: [u8; 8] = output
+                .get(at as usize..at as usize + 8)
+                .ok_or_else(|| bald_error::implementation::missing("AUTH GOT exceeds the image"))?
+                .try_into()?;
+            let encoded = if big { u64::from_be_bytes(bytes) } else { u64::from_le_bytes(bytes) };
+            (at, encoded, record.r_addend as u64)
+        }
+    };
+    write_word(output, at, (encoded & 0xffff_ffff_0000_0000) | u64::from(addend as u32), big)?;
+    Ok(true)
 }
 
 /// Run after both content and synthetic writes join, before build-id hashing.
@@ -172,46 +234,18 @@ pub fn patch_and_write<'link>(
     let big = layout.target.arch.big_endian();
     let section = &layout.sections.outsecs[section];
     let words = state.words.as_ref().ok_or_else(|| bald_error::implementation::missing("AUTH RELR was not settled"))?;
-    if words.len() as u64 * 8 > section.size {
-        return Err(bald_error::implementation::literal("AUTH RELR exceeds its section"));
-    }
-    for index in 0..section.size / 8 {
-        write_word(output, section.offset.get() + index * 8, words.get(index as usize).copied().unwrap_or(1), big)?;
-    }
+    write_table(output, section.offset.get(), section.size, words, big)?;
     if state.fallback {
         return Ok(());
     }
     let mut patched = 0u64;
-    if let Some(sites) = &layout.relocations.auth_data_sites {
-        data_view(files, resolution, layout, dynamic).visit(sites, |record| {
-            if record.packable() {
-                write_word(
-                    output,
-                    record.file_offset,
-                    (record.encoded & 0xffff_ffff_0000_0000) | u64::from(record.addend as u32),
-                    big,
-                )?;
-                patched += 1;
-            }
-            Ok(())
-        })?;
-    }
-    let got = got_view(files, layout);
-    let got_backed = got.file_backed();
-    write_dynamic::<false>(resolution, got, &dynamic.metadata.dynsym_map, |record| {
-        if got_backed && record.rtype() == R_AARCH64_AUTH_RELATIVE && packable(record.r_offset, record.r_addend as u64)
-        {
-            let got_section = &layout.sections.outsecs
-                [layout.synthetic.got_sec.ok_or_else(|| bald_error::implementation::missing("AUTH GOT absent"))?];
-            let at = got_section.offset.get() + (record.r_offset - got.got_addr);
-            let bytes: [u8; 8] = output
-                .get(at as usize..at as usize + 8)
-                .ok_or_else(|| bald_error::implementation::missing("AUTH GOT exceeds the image"))?
-                .try_into()?;
-            let encoded = if big { u64::from_be_bytes(bytes) } else { u64::from_le_bytes(bytes) };
-            write_word(output, at, (encoded & 0xffff_ffff_0000_0000) | u64::from(record.r_addend as u32), big)?;
-            patched += 1;
-        }
+    let got_offset = |address: u64| {
+        let got_section = &layout.sections.outsecs
+            [layout.synthetic.got_sec.ok_or_else(|| bald_error::implementation::missing("AUTH GOT absent"))?];
+        Ok(got_section.offset.get() + (address - got_section.addr))
+    };
+    visit(files, resolution, layout, dynamic, |site| {
+        patched += u64::from(patch(output, site, got_offset, big)?);
         Ok(())
     })?;
     if patched != state.packed {
@@ -219,3 +253,6 @@ pub fn patch_and_write<'link>(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod partition;

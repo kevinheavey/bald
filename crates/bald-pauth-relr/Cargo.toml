@@ -15,6 +15,7 @@ bald-aarch64-auth-relr.workspace = true
 bald-aarch64-pauth.workspace = true
 bald-aarch64-pauth-got.workspace = true
 bald-elf-relr.workspace = true
+bald-elf-abi.workspace = true
 bald-elf-types.workspace = true
 bald-input-types.workspace = true
 bald-layout-script-types.workspace = true
@@ -22,6 +23,9 @@ bald-layout-types.workspace = true
 bald-pauth-data.workspace = true
 bald-resolve-types.workspace = true
 bald-script-sections.workspace = true
+
+[dev-dependencies]
+bald-layout-merge-types.workspace = true
 
 [lints]
 workspace = true
