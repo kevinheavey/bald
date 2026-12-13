@@ -1,12 +1,22 @@
 use anyhow::{Context, Result, bail};
 pub mod relocations;
 
-use bald_macho_types::{LoadCommand, MH_MAGIC_64, MachHeader64};
+use bald_macho_types::{LoadCommand, MH_MAGIC, MH_MAGIC_64, MACH_HEADER_SIZE, MachHeader64};
+
+/// Header size in bytes for a header's magic: 32-bit images drop the
+/// reserved word.
+pub fn header_size(magic: u32) -> usize {
+    if magic == MH_MAGIC { MACH_HEADER_SIZE } else { 32 }
+}
 
 /// A zippered object can name both macOS and Mac Catalyst. Check every
 /// version command rather than treating the last one as its only platform.
 pub fn supports_platform(data: &[u8], expected: u32) -> Result<bool> {
-    let header: MachHeader64 = read_at(data, 0, "Mach-O header")?;
+    // A 32-bit header is 28 bytes; pad it so the shared 64-bit layout reads.
+    let mut padded = [0u8; 32];
+    let take = data.len().min(padded.len());
+    padded[..take].copy_from_slice(&data[..take]);
+    let header: MachHeader64 = bytemuck::pod_read_unaligned(&padded);
     let simulator = header.cputype == bald_macho_types::CPU_TYPE_X86_64;
     let family = |platform| match platform {
         7 => 2,
@@ -33,14 +43,16 @@ pub fn supports_platform(data: &[u8], expected: u32) -> Result<bool> {
 /// Validate the complete declared command table before reading any command
 /// payload. The returned prefix includes the header and ends at sizeofcmds.
 fn load_commands<'a>(data: &'a [u8], header: &MachHeader64) -> Result<&'a [u8]> {
-    let end = array_bounds::<1>(data, 32, header.sizeofcmds as usize, "load commands")?;
+    let start = header_size(header.magic);
+    let end = array_bounds::<1>(data, start, header.sizeofcmds as usize, "load commands")?;
     let commands = &data[..end];
-    let mut offset = 32;
+    let mut offset = start;
     for _ in 0..header.ncmds {
         let command: LoadCommand = read_at(commands, offset, "load command")?;
         let size = command.cmdsize as usize;
-        if size < 8 || !size.is_multiple_of(8) {
-            bail!("bad 64-bit Mach-O load command size {size}");
+        let align = if header.magic == MH_MAGIC { 4 } else { 8 };
+        if size < 8 || !size.is_multiple_of(align) {
+            bail!("bad Mach-O load command size {size}");
         }
         offset = array_bounds::<1>(commands, offset, size, "load command")?;
     }
@@ -53,7 +65,7 @@ pub fn command_iter<'a>(
     header: &MachHeader64,
 ) -> Result<impl Iterator<Item = (usize, LoadCommand, &'a [u8])> + use<'a>> {
     let commands = load_commands(data, header)?;
-    let mut offset = 32;
+    let mut offset = header_size(header.magic);
     let mut remaining = header.ncmds;
     Ok(std::iter::from_fn(move || {
         if remaining == 0 {
@@ -106,15 +118,19 @@ pub fn validate_string_table(name: &str, table: &[u8], what: &str) -> Result<()>
 }
 
 pub fn is_macho(data: &[u8]) -> bool {
-    bald_binary_read::read_u32_le(data, 0) == Some(MH_MAGIC_64)
+    matches!(bald_binary_read::read_u32_le(data, 0), Some(MH_MAGIC | MH_MAGIC_64))
 }
 
-/// The Mach-O filetype of a byte slice (0 if not a 64-bit Mach-O).
+/// Whether `data` starts with a 32-bit Mach-O header.
+pub fn is_macho_32(data: &[u8]) -> bool {
+    bald_binary_read::read_u32_le(data, 0) == Some(MH_MAGIC)
+}
+
+/// The Mach-O filetype of a byte slice (0 if not a Mach-O).
 pub fn filetype(data: &[u8]) -> u32 {
-    if !is_macho(data) || data.len() < 32 {
+    if !is_macho(data) || data.len() < 16 {
         return 0;
     }
     // Unaligned: a universal file's slice may start at any offset.
-    let hdr: MachHeader64 = bytemuck::pod_read_unaligned(&data[..32]);
-    hdr.filetype
+    bald_binary_read::read_u32_le(data, 12).unwrap_or(0)
 }

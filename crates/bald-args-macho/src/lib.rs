@@ -417,7 +417,8 @@ fn order_file_record(line: &[u8], arch: TargetArch) -> Option<&[u8]> {
         match name {
             "arm64" | "arm64e" => Some("arm64"),
             "x86_64" | "x86_64h" => Some("x86_64"),
-            "ppc" | "ppc64" | "i386" | "armv7" => Some(name),
+            "armv7" | "armv7s" | "armv7k" => Some("armv7"),
+            "ppc" | "ppc64" | "i386" => Some(name),
             _ => None,
         }
     }
@@ -586,6 +587,9 @@ pub enum TargetArch {
     Arm64e,
     X86_64,
     X86_64h,
+    Armv7,
+    Armv7s,
+    Armv7k,
 }
 
 impl TargetArch {
@@ -595,6 +599,9 @@ impl TargetArch {
             "arm64e" => Self::Arm64e,
             "x86_64" => Self::X86_64,
             "x86_64h" => Self::X86_64h,
+            "armv7" => Self::Armv7,
+            "armv7s" => Self::Armv7s,
+            "armv7k" => Self::Armv7k,
             _ => return None,
         })
     }
@@ -604,17 +611,51 @@ impl TargetArch {
             Self::Arm64e => "arm64e",
             Self::X86_64 => "x86_64",
             Self::X86_64h => "x86_64h",
+            Self::Armv7 => "armv7",
+            Self::Armv7s => "armv7s",
+            Self::Armv7k => "armv7k",
         }
     }
-    /// The architecture without its CPU subtype: `arm64` or `x86_64`.
+    /// The architecture without its CPU subtype: `arm64`, `x86_64` or `armv7`.
     pub const fn family(self) -> Self {
         match self {
             Self::Arm64 | Self::Arm64e => Self::Arm64,
             Self::X86_64 | Self::X86_64h => Self::X86_64,
+            Self::Armv7 | Self::Armv7s | Self::Armv7k => Self::Armv7,
         }
     }
     pub const fn is_arm64(self) -> bool {
         matches!(self.family(), Self::Arm64)
+    }
+    /// Whether this is a 32-bit ARM target.
+    pub const fn is_armv7(self) -> bool {
+        matches!(self.family(), Self::Armv7)
+    }
+    /// The cputype/cpusubtype pair naming this arch in a Mach-O header.
+    pub const fn macho(self) -> (i32, i32) {
+        match self {
+            Self::Arm64 => (bald_macho_types::CPU_TYPE_ARM64, bald_macho_types::CPU_SUBTYPE_ARM64_ALL),
+            Self::Arm64e => (bald_macho_types::CPU_TYPE_ARM64, bald_macho_types::CPU_SUBTYPE_ARM64E),
+            Self::X86_64 => (bald_macho_types::CPU_TYPE_X86_64, bald_macho_types::CPU_SUBTYPE_X86_64_ALL),
+            Self::X86_64h => (bald_macho_types::CPU_TYPE_X86_64, bald_macho_types::CPU_SUBTYPE_X86_64_H),
+            Self::Armv7 => (bald_macho_types::CPU_TYPE_ARM, bald_macho_types::CPU_SUBTYPE_ARM_V7),
+            Self::Armv7s => (bald_macho_types::CPU_TYPE_ARM, bald_macho_types::CPU_SUBTYPE_ARM_V7S),
+            Self::Armv7k => (bald_macho_types::CPU_TYPE_ARM, bald_macho_types::CPU_SUBTYPE_ARM_V7K),
+        }
+    }
+    /// The arch a header's cputype/cpusubtype names, if a known one.
+    pub fn from_macho(cputype: i32, cpusubtype: i32) -> Option<Self> {
+        let subtype = cpusubtype & 0x00ff_ffff;
+        Some(match (cputype, subtype) {
+            (bald_macho_types::CPU_TYPE_ARM64, bald_macho_types::CPU_SUBTYPE_ARM64E) => Self::Arm64e,
+            (bald_macho_types::CPU_TYPE_ARM64, _) => Self::Arm64,
+            (bald_macho_types::CPU_TYPE_X86_64, bald_macho_types::CPU_SUBTYPE_X86_64_H) => Self::X86_64h,
+            (bald_macho_types::CPU_TYPE_X86_64, _) => Self::X86_64,
+            (bald_macho_types::CPU_TYPE_ARM, bald_macho_types::CPU_SUBTYPE_ARM_V7S) => Self::Armv7s,
+            (bald_macho_types::CPU_TYPE_ARM, bald_macho_types::CPU_SUBTYPE_ARM_V7K) => Self::Armv7k,
+            (bald_macho_types::CPU_TYPE_ARM, _) => Self::Armv7,
+            _ => return None,
+        })
     }
 }
 

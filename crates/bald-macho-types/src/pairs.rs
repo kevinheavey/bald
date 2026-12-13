@@ -5,9 +5,14 @@
 //! relocation uses for its section. A `*_RELOC_SUBTRACTOR` is the first
 //! half of a symbol difference whose second half, the minuend, is the next
 //! entry. Input validation guarantees both partners exist and that an
-//! ADDEND is never followed by another.
+//! ADDEND is never followed by another. On 32-bit ARM the order flips: a
+//! SECTDIFF or HALF entry leads and its `ARM_RELOC_PAIR` follows, carrying
+//! the subtrahend in its scattered value.
 
-use crate::{ARM64_RELOC_ADDEND, ARM64_RELOC_SUBTRACTOR, CPU_TYPE_X86_64, RelocationInfo, X86_64_RELOC_SUBTRACTOR};
+use crate::{
+    ARM64_RELOC_ADDEND, ARM64_RELOC_SUBTRACTOR, ARM_RELOC_HALF, ARM_RELOC_HALF_SECTDIFF, ARM_RELOC_LOCAL_SECTDIFF,
+    ARM_RELOC_SECTDIFF, CPU_TYPE_ARM, CPU_TYPE_ARM64, CPU_TYPE_X86_64, RelocationInfo, X86_64_RELOC_SUBTRACTOR,
+};
 
 /// Where an entry stands in a symbol-difference pair.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -48,12 +53,13 @@ impl PairedRelocation {
 /// Iterate `relocs` in file order, folding each `ARM64_RELOC_ADDEND` into
 /// the entry after it and marking SUBTRACTOR pairs.
 pub fn paired_relocations(relocs: &[RelocationInfo], cputype: i32) -> PairedRelocations<'_> {
-    let arm64 = cputype != CPU_TYPE_X86_64;
+    let arm64 = cputype == CPU_TYPE_ARM64;
     PairedRelocations {
         relocs,
         next: 0,
         arm64,
-        subtractor: if arm64 { ARM64_RELOC_SUBTRACTOR } else { X86_64_RELOC_SUBTRACTOR },
+        arm32: cputype == CPU_TYPE_ARM,
+        subtractor: if cputype == CPU_TYPE_X86_64 { X86_64_RELOC_SUBTRACTOR } else { ARM64_RELOC_SUBTRACTOR },
         after_subtractor: false,
     }
 }
@@ -63,6 +69,8 @@ pub struct PairedRelocations<'a> {
     relocs: &'a [RelocationInfo],
     next: usize,
     arm64: bool,
+    /// 32-bit ARM: SECTDIFF/HALF entries lead, the PAIR after them follows.
+    arm32: bool,
     subtractor: u8,
     after_subtractor: bool,
 }
@@ -92,9 +100,17 @@ impl Iterator for PairedRelocations<'_> {
             }
             break (index, reloc);
         };
+        let first_half = if self.arm32 {
+            matches!(
+                reloc.r_type(),
+                ARM_RELOC_SECTDIFF | ARM_RELOC_LOCAL_SECTDIFF | ARM_RELOC_HALF | ARM_RELOC_HALF_SECTDIFF
+            )
+        } else {
+            reloc.r_type() == self.subtractor
+        };
         let pairing = if std::mem::take(&mut self.after_subtractor) {
             Pairing::Minuend
-        } else if reloc.r_type() == self.subtractor {
+        } else if first_half {
             self.after_subtractor = true;
             Pairing::Subtrahend(minuend(self.relocs, self.next, self.arm64))
         } else {
