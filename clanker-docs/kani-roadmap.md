@@ -1155,7 +1155,7 @@ preparation paths matched the previous implementations.
 | --- | --- | --- | --- | --- | --- |
 | ALT1 | C | Unsuitable | [atomic-write::replace_impl](../crates/bald-atomic-write/src/lib.rs#L26) | [ordinary_publication_preserves_the_previous_generation_on_error](../crates/bald-atomic-write/src/proofs.rs#L141) · [exchange_or_fallback_publishes_once_and_cleans_up](../crates/bald-atomic-write/src/proofs.rs#L146) | Kani checks publication order, errors and cleanup assuming atomic filesystem operations. Fault injection, child exits and concurrent readers check visibility on a live filesystem. Durability across power loss depends on filesystem persistence semantics. |
 | ALT2 | C | Unsuitable | [jobserver-unix::run](../crates/bald-jobserver-unix/src/lib.rs#L150) | [cancellation_returns_the_exact_bytes](../crates/bald-jobserver-unix/src/proofs.rs#L8) · [transient_errors_retry_only_the_unsent_byte](../crates/bald-jobserver-unix/src/proofs.rs#L59) | Kani checks byte accounting and retries. Loom checks shutdown interleavings. Progress still depends on real pipe scheduling and wakeups, exercised by the timed two-process FIFO test. |
-| ALT3 | C | Unsuitable | [lto-index::claim_many](../crates/bald-lto-index/src/host.rs#L56) | — | Actual plugin process behavior belongs in local-versus-isolated LLVM integration tests. Compare outputs and failure reporting with a child exit. The pure ordering rule is tracked in DRV1. |
+| ALT3 | C | Unsuitable | [lto-index::claim_many](../crates/bald-lto-index/src/host.rs#L56) | [drain_after_first_claim_error](../crates/bald-lto-session-wire/src/proofs.rs#L5) | Kani checks callback order and draining after an error. Native tests compare the real plugin hosts, generated code and process failures. The pure resolution ordering rule is tracked in DRV1. |
 | ALT4 | C | Unsuitable | [debug-compress::zstd](../crates/bald-debug-compress/src/lib.rs#L66) | — | Library compression behavior needs an independent decompressor over real frames and corrupt fixtures. Do not replace the codec by an identity function to count a proof. |
 | ALT5 | C | Unsuitable | [pool-policy::automatic_route](../crates/bald-pool-policy/src/lib.rs#L313) | — | The fastest worker policy depends on the host and workload. Measure representative links across core counts and cache states. Keep deterministic mask arithmetic separate. |
 | ALT6 | C | Unsuitable | [output-populate::wait_for_progress](../crates/bald-output-populate/src/control.rs#L214) | — | Loom checks bounded interleavings for start, progress, file growth and cancellation. Native tests exercise the real condition variable. Scheduler fairness and arbitrary worker counts remain outside both checks. |
@@ -1254,6 +1254,51 @@ Reproduce the checks on Linux x86-64 with
 python3 scripts/kani.py --parallel bald-jobserver-unix
 python3 scripts/kani-mutations.py ALT2
 cargo test --locked -p bald-jobserver-unix -- --nocapture
+```
+
+### ALT3 local and isolated plugin hosts
+
+The two hosts disagreed on archive members offered only for inspection.
+The isolated host treated them as used, so the v2 test plugin exposed
+symbols that the local host suppressed. The batch now carries a use flag
+per input. [Archive selection](../crates/bald-link-lto/src/lib.rs#L162)
+looks up the flag by the original input position even in public index order.
+
+A failed first claim followed by a 2 MiB request also reproduced a broken
+pipe in place of the plugin diagnostic. The [worker](../crates/bald-lto-session-wire/src/lib.rs#L63)
+now consumes the remaining frames without calling the plugin again.
+For up to four complete frames Kani 0.68.0 checked ordered delivery of
+indices and use flags through the first failure, full consumption and
+preservation of that error. All five coverage goals were reached.
+Stopping early, continuing callbacks and swallowing the error each failed
+the expected assertion. Native wire tests check frame boundaries, every
+truncated prefix of a three-input batch and an invalid use flag.
+
+The [host comparison](../crates/bald-lto-index/tests/plugin_hosts.rs)
+passed 30 consecutive runs on Linux x86-64 with LLVM 18.1.8.
+
+- The [independent GNU ABI probe](../crates/bald-lto-index/tests/probe/mod.rs)
+  exercises both hosts even without LLVMgold. It checks mixed probe and
+  used members, handles across batches, symbol attributes including a
+  size above 4 GiB, COMDAT keys, repeated libraries, search paths, typed
+  load failures, claim and finish errors, and descriptor counts.
+- LLVMgold receives a strong definition, an unclaimed input, a hidden
+  weak definition in a COMDAT and a module with no exports. The hosts
+  must agree byte for byte, remove generated files on cleanup and
+  produce objects that link and return the expected values. A worker
+  exit during `disable-output` must be reported and leave the session closed.
+
+Separate mutations of the single and batched use flags, symbol size,
+COMDAT keys, library list and cleanup each failed the native comparison.
+Kani assumes a complete stream of decoded frames. Plugin execution,
+process lifetime and transport errors still require integration tests.
+The C probe needs `cc`. The LLVM portion also needs `llvm-config`,
+`llvm-as` and `LLVMgold.so`. Reproduce with
+
+```sh
+python3 scripts/kani.py --parallel bald-lto-session-wire
+python3 scripts/kani-mutations.py ALT3
+cargo test --locked -p bald-lto-index -p bald-lto-session-wire -p bald-link-lto-generated
 ```
 
 ### ALT6 worker wakeups under Loom

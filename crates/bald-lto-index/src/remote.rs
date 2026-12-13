@@ -88,20 +88,13 @@ impl Remote {
             Err(_) => error,
         }
     }
-    pub fn claim(&mut self, name: &str, data: &[u8]) -> Result<Option<usize>> {
-        Ok(self.claim_many(&[(name, data)])?[0])
-    }
-    pub fn claim_many(&mut self, inputs: &[(&str, &[u8])]) -> Result<Vec<Option<usize>>> {
+    pub fn claim_many(&mut self, inputs: &[(&str, &[u8], bool)]) -> Result<Vec<Option<usize>>> {
         self.claim_many_inner(inputs).map_err(|error| self.exited(error))
     }
-    fn claim_many_inner(&mut self, inputs: &[(&str, &[u8])]) -> Result<Vec<Option<usize>>> {
+    fn claim_many_inner(&mut self, inputs: &[(&str, &[u8], bool)]) -> Result<Vec<Option<usize>>> {
         let io = self.channel.as_mut().context("isolated LTO session is closed")?;
         number(&mut io.output, CLAIM)?;
-        number(&mut io.output, inputs.len())?;
-        for (name, data) in inputs {
-            bytes(&mut io.output, name.as_bytes())?;
-            bytes(&mut io.output, data)?;
-        }
+        bald_lto_session_wire::write_claims(&mut io.output, inputs)?;
         io.output.flush()?;
         response(&mut io.input)?;
         (0..inputs.len()).map(|_| self.read_claim()).collect()
@@ -224,12 +217,11 @@ pub fn serve_file(channel: File) -> Result<()> {
                     // Drain requests before replying: a full response socket
                     // must never block the peer while it is still sending IR.
                     let mut replies = Vec::new();
-                    for _ in 0..count(&mut input)? {
-                        let name = read_string(&mut input)?;
+                    bald_lto_session_wire::read_claims(&mut input, |name, data, used| {
                         // The dedicated worker owns one link. Retain all views until
                         // process exit because the plugin can reread them at codegen.
-                        let data = Box::leak(read_bytes(&mut input)?.into_boxed_slice());
-                        let handle = plugin.claim(&name, data)?;
+                        let data = Box::leak(data.into_boxed_slice());
+                        let handle = plugin.claim_with_used(name, data, used)?;
                         number(&mut replies, handle.map_or(0, |h| h + 1))?;
                         if let Some(handle) = handle {
                             let symbols = plugin.take_symbols(handle);
@@ -249,7 +241,8 @@ pub fn serve_file(channel: File) -> Result<()> {
                             }
                             number(&mut replies, usize::from(plugin.needs_section_policy()))?;
                         }
-                    }
+                        Ok(())
+                    })?;
                     number(&mut output, 0)?;
                     output.write_all(&replies)?;
                 }

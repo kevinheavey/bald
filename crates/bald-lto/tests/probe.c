@@ -44,6 +44,12 @@ static int claim(const struct file *f, int *claimed) {
   }
   handles[count++]=f->handle;
   struct sym s={.name="probe",.def=0,.size=4};
+  if(mode == 7) {
+    s.size=UINT64_C(0x100000003);
+    s.def=1;
+    s.visibility=3;
+    s.comdat="archive group";
+  }
   if(add(f->handle,1,&s)) return 3;
   *claimed=1; return 0;
 }

@@ -47,6 +47,47 @@ pub fn count(input: &mut impl Read) -> Result<usize> {
 pub fn read_strings(input: &mut impl Read) -> Result<Vec<String>> {
     (0..count(input)?).map(|_| read_string(input)).collect()
 }
+pub fn write_claims(out: &mut impl Write, inputs: &[(&str, &[u8], bool)]) -> Result<()> {
+    number(out, inputs.len())?;
+    for &(name, data, known_used) in inputs {
+        bytes(out, name.as_bytes())?;
+        bytes(out, data)?;
+        number(out, usize::from(known_used))?;
+    }
+    Ok(())
+}
+
+/// Both peers write before reading. Even after a plugin error, drain the
+/// remaining request so the sender can finish writing and read the error.
+/// Never pass later inputs to a failed plugin.
+pub fn read_claims(input: &mut impl Read, mut claim: impl FnMut(&str, Vec<u8>, bool) -> Result<()>) -> Result<()> {
+    let frames = (0..count(input)?).map(|_| {
+        let name = read_string(input)?;
+        let data = read_bytes(input)?;
+        let used = read_number(input)?;
+        ensure!(used <= 1, "invalid isolated LTO use flag");
+        Ok((name, data, used != 0))
+    });
+    drain_batch(frames, |(name, data, used)| claim(&name, data, used))
+}
+
+fn drain_batch<T, E>(
+    frames: impl Iterator<Item = Result<T, E>>,
+    mut claim: impl FnMut(T) -> Result<(), E>,
+) -> Result<(), E> {
+    let mut result = Ok(());
+    for frame in frames {
+        let frame = frame?;
+        if result.is_ok() {
+            result = claim(frame);
+        }
+    }
+    result
+}
+
+#[cfg(kani)]
+mod proofs;
+
 pub fn ready(out: &mut impl Write) -> Result<()> {
     number(out, 0)?;
     out.flush()?;
@@ -69,7 +110,39 @@ pub fn response(input: &mut impl Read) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{bytes, number, read_bytes, read_strings, read_wide, response, strings, wide};
+    use super::{
+        bytes, number, read_bytes, read_claims, read_number, read_strings, read_wide, response, strings, wide,
+        write_claims,
+    };
+
+    #[test]
+    fn use_flags_and_claim_boundaries_survive_errors() {
+        let inputs: [(&str, &[u8], bool); 3] = [("a.a(m)", b"abc", false), ("x y", b"", true), ("z", b"\0z", false)];
+        let mut batch = Vec::new();
+        write_claims(&mut batch, &inputs).unwrap();
+        for len in 0..batch.len() {
+            assert!(read_claims(&mut &batch[..len], |_, _, _| Ok(())).is_err());
+        }
+        let mut invalid = batch.clone();
+        let last = invalid.len() - 8;
+        invalid[last] = 2;
+        assert!(read_claims(&mut invalid.as_slice(), |_, _, _| Ok(())).is_err());
+        number(&mut batch, 123).unwrap();
+        for failure in 0..=inputs.len() {
+            let mut stream = batch.as_slice();
+            let mut seen = 0;
+            let result = read_claims(&mut stream, |name, data, used| {
+                assert_eq!((name, data.as_slice(), used), inputs[seen]);
+                seen += 1;
+                anyhow::ensure!(seen - 1 != failure, "claim failed");
+                Ok(())
+            });
+            assert_eq!(seen, inputs.len().min(failure + 1));
+            assert_eq!(result.is_ok(), failure == inputs.len());
+            assert_eq!(read_number(&mut stream).unwrap(), 123);
+            assert!(stream.is_empty());
+        }
+    }
 
     #[test]
     fn truncated_and_oversized_frames_are_rejected_before_allocating_their_declared_size() {

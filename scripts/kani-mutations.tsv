@@ -194,3 +194,6 @@ ALT1.rename	atomic-write	ordinary_publication_preserves_the_previous_generation_
 ALT1.cleanup	atomic-write	ordinary_publication_preserves_the_previous_generation_on_error	disarm(temporary);	drop((temporary, disarm));	scratch.get() == if moved { Entry::Reused } else { Entry::Missing }
 ALT1.regular	atomic-write	exchange_or_fallback_publishes_once_and_cleans_up	matches!(regular(), Ok(true))	regular().is_ok()	exchanged == eligible
 ALT1.fallback	atomic-write	exchange_or_fallback_publishes_once_and_cleans_up	exchange(&file).is_ok()	{ exchange(&file)?; true }	renamed == (ready && !swapped)
+ALT3.drain	lto-session-wire	drain_after_first_claim_error	let frame = frame?;	if result.is_err() { break; } let frame = frame?;	read == len
+ALT3.callbacks	lto-session-wire	drain_after_first_claim_error	if result.is_ok() {	if result.is_ok() || result.is_err() {	called == first.map_or(len, |i| i + 1)
+ALT3.error	lto-session-wire	drain_after_first_claim_error	result = claim(frame);	result = claim(frame).or(Ok(()));	result.err() == first

@@ -54,8 +54,14 @@ impl<'a> Host<'a> {
         }
     }
     pub fn claim_many(&mut self, inputs: &[(&str, &'a [u8])]) -> Result<Vec<Option<usize>>> {
+        self.claim_many_with_used(&inputs.iter().map(|&(name, data)| (name, data, true)).collect::<Vec<_>>())
+    }
+    /// Keep each archive member's actual-use indication across the worker boundary.
+    pub fn claim_many_with_used(&mut self, inputs: &[(&str, &'a [u8], bool)]) -> Result<Vec<Option<usize>>> {
         match &mut self.kind {
-            Kind::Local(plugin) => inputs.iter().map(|(name, data)| plugin.claim(name, data)).collect(),
+            Kind::Local(plugin) => {
+                inputs.iter().map(|&(name, data, used)| plugin.claim_with_used(name, data, used)).collect()
+            }
             #[cfg(unix)]
             Kind::Isolated(plugin) => plugin.claim_many(inputs),
         }
@@ -67,7 +73,7 @@ impl<'a> Host<'a> {
         match &mut self.kind {
             Kind::Local(plugin) => plugin.claim_with_used(name, data, known_used),
             #[cfg(unix)]
-            Kind::Isolated(plugin) => plugin.claim(name, data),
+            Kind::Isolated(plugin) => Ok(plugin.claim_many(&[(name, data, known_used)])?[0]),
         }
     }
     pub fn take_symbols(&mut self, handle: usize) -> Vec<PluginSym> {

@@ -159,13 +159,15 @@ fn claim_inputs<'link: 'names, 'names>(
         );
         match unit {
             RawInput::Lto(unit) => {
-                let probed = unit.lazy && selection.is_some_and(|s| !s.live[index]);
+                let probe =
+                    |i: usize, unit: &bald_input_types::LtoUnit<'_>| unit.lazy && selection.is_some_and(|s| !s.live[i]);
+                let probed = probe(index, unit);
                 if batch && prepared.is_empty() {
-                    let following = inputs.lto_prefix();
+                    let following = inputs.indexed_lto_prefix();
                     if !following.is_empty() {
-                        let names: Vec<_> = std::iter::once(unit)
+                        let names: Vec<_> = std::iter::once((index, unit))
                             .chain(following)
-                            .map(|unit| {
+                            .map(|(i, unit)| {
                                 (
                                     bald_link_lto_generated::index_order::next_claim_name(
                                         unit,
@@ -174,12 +176,14 @@ fn claim_inputs<'link: 'names, 'names>(
                                         index_options,
                                     ),
                                     unit.data,
+                                    !probe(i, unit),
                                 )
                             })
                             .collect();
-                        let views: Vec<_> = names.iter().map(|(name, data)| (name.as_str(), *data)).collect();
-                        let handles = plugins[0].plugin.claim_many(&views)?;
-                        prepared.extend(names.into_iter().zip(handles).map(|((name, _), handle)| (name, handle)));
+                        let views: Vec<_> =
+                            names.iter().map(|(name, data, used)| (name.as_str(), *data, *used)).collect();
+                        let handles = plugins[0].plugin.claim_many_with_used(&views)?;
+                        prepared.extend(names.into_iter().zip(handles).map(|((name, _, _), handle)| (name, handle)));
                     }
                 }
                 let (claim_name, preclaimed) = match prepared.pop_front() {
