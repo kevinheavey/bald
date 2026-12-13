@@ -549,6 +549,15 @@ pub fn note_misses(cache: CacheRecorder<'_>, paths: &[std::path::PathBuf]) {
     }
 }
 
+/// Retain the dependency supplied by the diagnostic producer.
+pub fn note_diagnostic(cache: CacheRecorder<'_>, diagnostic: &bald_args_diagnostics::RetainedDiagnostic) {
+    if let Some(session) = cache.0 {
+        session.recording.misses.with(|misses| {
+            misses.push(bald_input_cache_notes::diagnostic_path(misses.len(), diagnostic));
+        });
+    }
+}
+
 /// Retain a diagnostic in emission order, shared by every warning producer.
 pub fn note_warning(cache: CacheRecorder<'_>, text: &str) {
     if let Some(session) = cache.0 {

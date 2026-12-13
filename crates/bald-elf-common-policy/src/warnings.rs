@@ -63,9 +63,9 @@ pub fn warn_common(
                 || dynamic.is_some()
                 || weak_definitions.contains(&run[0])
             {
-                messages.push((format!("common of `{name}' overridden by definition"), None));
+                messages.push((format!("common of `{name}' overridden by definition"), CommonWarning::Override));
             } else if run.len() > 1 {
-                messages.push((format!("multiple common of `{name}'"), None));
+                messages.push((format!("multiple common of `{name}'"), CommonWarning::Duplicate));
             }
         }
     }
@@ -116,7 +116,7 @@ pub fn warn_common(
                     let common_alignment = symbol.st_value;
                     let common_size = symbol.st_size;
                     if alignment < common_alignment {
-                        messages.push((format!("alignment {alignment} of normal symbol `{name}' in {owner} is smaller than {} used by the common definition in {}", common_alignment, object.name), Some(Discrepancy::Alignment)));
+                        messages.push((format!("alignment {alignment} of normal symbol `{name}' in {owner} is smaller than {} used by the common definition in {}", common_alignment, object.name), CommonWarning::Alignment));
                     }
                     if size != 0 && size != common_size {
                         messages.push((
@@ -124,7 +124,7 @@ pub fn warn_common(
                                 "size of symbol `{name}' changed from {} in {} to {size} in {owner}",
                                 common_size, object.name
                             ),
-                            Some(Discrepancy::Size),
+                            CommonWarning::Size,
                         ));
                     }
                 }
@@ -133,30 +133,29 @@ pub fn warn_common(
     }
     messages.sort_unstable();
     messages.dedup();
-    // Each warning, and the discrepancy it reports, if any.
-    for (message, discrepancy) in messages {
-        diagnostics.warn(format_args!("{message}"));
+    for (message, warning) in messages {
+        use bald_args_diagnostics::WarningDependency;
+        // Overrides and discrepancies can depend on the definition's size
+        // and alignment. Only the duplicate depends on resolution alone.
+        let (dependency, note) = match warning {
+            CommonWarning::Duplicate => (WarningDependency::CommonResolution, None),
+            CommonWarning::Override => (WarningDependency::Unknown, None),
+            CommonWarning::Alignment => (WarningDependency::Unknown, Some("alignment")),
+            CommonWarning::Size => (WarningDependency::Unknown, Some("size")),
+        };
+        diagnostics.warn_with_dependency(format_args!("{message}"), dependency);
         // GNU ld 2.44 follows each size or alignment warning with a note.
-        if let Some(discrepancy) = discrepancy {
-            let kind = discrepancy.name();
+        if let Some(kind) = note {
             diagnostics
                 .warn(format_args!("NOTE: {kind} discrepancies can cause real problems.  Investigation is advised."));
         }
     }
 }
 
-/// A common symbol's disagreement with the definition that overrides it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Discrepancy {
+enum CommonWarning {
+    Duplicate,
+    Override,
     Alignment,
     Size,
-}
-
-impl Discrepancy {
-    const fn name(self) -> &'static str {
-        match self {
-            Self::Alignment => "alignment",
-            Self::Size => "size",
-        }
-    }
 }

@@ -395,7 +395,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-diagnostics"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "bald-args-spelling",
  "bald-demangle",
@@ -3438,9 +3438,15 @@ name = "bald-elf-replace-admit"
 version = "9.0.0"
 dependencies = [
  "bald-args-common",
+ "bald-args-diagnostics",
  "bald-args-elf",
  "bald-elf-types",
+ "bald-elf64-view",
  "bald-fast-relink-plan",
+ "bald-input-cache-fingerprint",
+ "bald-input-cache-format",
+ "bald-input-cache-notes",
+ "bald-input-fingerprint",
  "bald-input-types",
  "bald-layout-control",
  "rustc-hash",
@@ -4268,7 +4274,6 @@ dependencies = [
  "bald-args-elf",
  "bald-build-id-ledger",
  "bald-elf-ctf",
- "bald-elf-diagnostics",
  "bald-elf-replace",
  "bald-elf-replace-admit",
  "bald-elf-replace-again",
@@ -5703,8 +5708,9 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-notes"
-version = "3.1.0"
+version = "3.2.0"
 dependencies = [
+ "bald-args-diagnostics",
  "bald-binary-read",
  "bald-env",
  "bald-input-generation-note",
@@ -5788,6 +5794,7 @@ dependencies = [
 name = "bald-input-cache-state"
 version = "5.0.0"
 dependencies = [
+ "bald-args-diagnostics",
  "bald-cache-gc-codec",
  "bald-cache-generation",
  "bald-cache-metadata-types",

@@ -5,6 +5,8 @@
 //! `.text` section gets a slot to grow in, which is all the in-place patch
 //! can do for an edit that changes a function's size.
 
+pub mod warnings;
+
 use bald_args_elf::{Bsymbolic, LinkArgs, OutputKind};
 use bald_elf_types::{Arch, SHT_X86_64_UNWIND};
 use bald_input_types::FileRef;

@@ -256,7 +256,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-diagnostics"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "bald-demangle",
  "bald-env",
@@ -2077,8 +2077,9 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-notes"
-version = "3.1.0"
+version = "3.2.0"
 dependencies = [
+ "bald-args-diagnostics",
  "bald-binary-read",
  "bald-env",
  "bald-input-generation-note",
@@ -2159,6 +2160,7 @@ dependencies = [
 name = "bald-input-cache-state"
 version = "5.0.0"
 dependencies = [
+ "bald-args-diagnostics",
  "bald-cache-gc-codec",
  "bald-cache-generation",
  "bald-cache-metadata-types",

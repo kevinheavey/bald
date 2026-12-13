@@ -262,6 +262,34 @@ impl<'a> CacheNotesCursor<'a> {
 /// the warnings in the order given once the misses are sorted.
 const REPLAYED_WARNING: &str = "\0bald-warning\0";
 
+/// The dependency follows the sort key, before the existing NUL separator.
+/// Older readers still see exactly the original warning text.
+pub fn diagnostic_path(order: usize, diagnostic: &bald_args_diagnostics::RetainedDiagnostic) -> String {
+    use bald_args_diagnostics::WarningDependency;
+    let tag = match diagnostic.dependency {
+        WarningDependency::Unknown => "",
+        WarningDependency::Command => ":cmd",
+        WarningDependency::StackContributors => ":stack",
+        WarningDependency::CommonResolution => ":common",
+    };
+    format!("{REPLAYED_WARNING}{order:08}{tag}\0{}", diagnostic.text)
+}
+
+pub fn diagnostic(miss: &str) -> Option<(&str, bald_args_diagnostics::WarningDependency)> {
+    use bald_args_diagnostics::WarningDependency;
+    let (key, text) = miss.strip_prefix(REPLAYED_WARNING)?.split_once('\0')?;
+    let dependency = match key.split_once(':') {
+        Some((order, tag)) if order.len() >= 8 && order.bytes().all(|c| c.is_ascii_digit()) => match tag {
+            "cmd" => WarningDependency::Command,
+            "stack" => WarningDependency::StackContributors,
+            "common" => WarningDependency::CommonResolution,
+            _ => WarningDependency::Unknown,
+        },
+        _ => WarningDependency::Unknown,
+    };
+    Some((text, dependency))
+}
+
 pub fn replayed_warning_path(order: usize, text: &str) -> String {
     format!("{REPLAYED_WARNING}{order:08}\0{text}")
 }

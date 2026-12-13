@@ -1,5 +1,6 @@
 use bald_args_common::IcfArg;
 use bald_elf_replace_admit::GcMode;
+use bald_elf_replace_admit::warnings::Replay;
 use bald_elf_replace_capacity as capacity;
 use bald_elf_replace_churn::commit_changes_with_state as commit;
 use bald_elf_replace_complete as complete;
@@ -32,15 +33,10 @@ impl CodeTransformations {
     }
 }
 
-enum Replay {
-    AnyEdit,
-    UnchangedInputs,
-}
-
 pub struct Attempt<'a> {
     began: std::time::Instant,
     changes: ForeignChanges,
-    replay: Replay,
+    elf: &'a bald_args_elf::ElfArgs,
     state: Option<bald_elf_replace_state::Fetching>,
     gc: GcMode,
     default_hooks: DefaultHooks,
@@ -140,16 +136,7 @@ pub fn prepare<'cmd>(
     let state = read.loaded().zip(read.cache_path()).map(fetch);
     let attempt = |changes: ForeignChanges| Attempt {
         began,
-        // Cached diagnostics are text. Only the explicit stack request has
-        // a known input-independent message. In particular, a still-executable
-        // stack can have a different list of objects responsible for it.
-        replay: match changes.cache.warnings.as_slice() {
-            [] => Replay::AnyEdit,
-            [text] if elf.layout.execstack == Some(true) && text == bald_elf_diagnostics::EXPLICIT_EXECSTACK => {
-                Replay::AnyEdit
-            }
-            _ => Replay::UnchangedInputs,
-        },
+        elf,
         changes,
         state,
         gc: GcMode::of(args),
@@ -266,10 +253,6 @@ fn place(
 ) -> Result<(), String> {
     timer.phase("replace-prove");
     const RECHECK: &str = "the edit needs fresh input diagnostics";
-    let null_only = matches!(attempt.replay, Replay::UnchangedInputs);
-    if null_only && (attempt.changes.churn.is_some() || attempt.changes.cache.rename.is_some()) {
-        return Err(RECHECK.into());
-    }
     let read = cache.read();
     let loaded = read.loaded().ok_or("the cache is unreadable")?;
     let size = std::fs::metadata(output).map_or(0, |meta| meta.len() as usize);
@@ -277,6 +260,10 @@ fn place(
     bald_elf_replace_budget::sooner(loose, size, || bald_elf_replace_budget::rustc(loaded))?;
     let loose = |file: &&bald_fast_relink_plan::ChangedInput| !file.data.starts_with(b"!<arch>\n");
     bald_elf_replace_budget::fewer(attempt.changes.files.iter().filter(loose).count(), size, loaded)?;
+    let null_only = matches!(Replay::for_edit(loaded, &attempt.changes, attempt.elf), Replay::UnchangedInputs);
+    if null_only && (attempt.changes.churn.is_some() || attempt.changes.cache.rename.is_some()) {
+        return Err(RECHECK.into());
+    }
     let cache_path = read.cache_path().ok_or("no relink cache")?;
     let (state, precomputed) = prepared;
     let state = state?;

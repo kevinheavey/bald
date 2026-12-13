@@ -28,3 +28,22 @@ fn retained_gnu_errors_keep_their_severity_after_cache_replay() {
     assert_eq!(silent.warnings(), 0);
     assert!(silent.take_retained_warnings().is_empty());
 }
+
+#[test]
+fn only_explicitly_classified_warnings_allow_changed_inputs() {
+    use bald_args_diagnostics::WarningDependency;
+    let sink = Diagnostics::default();
+    sink.retain_warnings();
+    sink.warn(format_args!("same text"));
+    sink.warn_with_dependency(format_args!("same text"), WarningDependency::Command);
+    sink.recovered_error(format_args!("same text"));
+    sink.silence();
+    sink.warn_with_dependency(format_args!("ignored"), WarningDependency::CommonResolution);
+    let messages = sink.take_retained_diagnostics();
+    assert_eq!(messages.len(), 3);
+    assert_eq!(messages[0].text, messages[1].text);
+    assert_eq!(messages[0].dependency, WarningDependency::Unknown);
+    assert_eq!(messages[1].dependency, WarningDependency::Command);
+    assert_eq!(messages[2].dependency, WarningDependency::Unknown);
+    assert_eq!(sink.warnings(), 2);
+}

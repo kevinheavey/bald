@@ -86,9 +86,9 @@ pub fn link<'arg: 'link, 'link>(
     }
     let driver = Driver { input_context, diagnostics, output_transaction, execution, cache_commit };
     let result = link_inner(par, &driver, configuration, timer).with_kind(ErrorKind::InvalidInput);
-    for text in diagnostics.take_retained_warnings() {
+    for message in diagnostics.take_retained_diagnostics() {
         if !input_cache::fast_relink_committed(input_context.cache_read()) {
-            input_cache::note_warning(input_context.cache_recorder(), &text);
+            input_cache::note_diagnostic(input_context.cache_recorder(), &message);
         }
     }
     let args = &configuration.view();
