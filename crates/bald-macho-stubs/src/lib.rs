@@ -45,7 +45,7 @@ pub fn write_objc_stub(out: &mut [u8], field: usize, stub_addr: u64, selector_re
         field + 4,
         bald_aarch64_encoding::patch_field(0xf940_0021, 10, 12, ((selector_ref_addr & 0xfff) >> 3) as u32),
     );
-    write_adrp(out, field + 8, 16, msg_send_slot_addr, stub_addr + 8);
+    write_adrp(out, field + 8, 16, msg_send_slot_addr, stub_addr.wrapping_add(8));
     Le::put_at::<u32>(
         out,
         field + 12,
