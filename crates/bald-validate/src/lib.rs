@@ -526,6 +526,7 @@ fn check<'a>(
                 &objects,
                 &out,
                 |file, section| locations.get(&(file, section)).map(|l| l.address),
+                |f, s| bindings.pooled.range((f, s, 0)..=(f, s, u64::MAX)).next().is_some(),
                 req,
                 bald_validate_client::Options {
                     reserved: options.reserved || options.replaced,
@@ -644,7 +645,7 @@ fn check<'a>(
                     }
                     let indirect_tls = paired || r.kind == bald_validate_got::GOTTPOFF;
                     if bald_validate_tls::is_tpoff(r.kind) || indirect_tls {
-                        if indirect_tls && (dynamic && !paired || s.flags & 4 == 0) {
+                        if indirect_tls && s.flags & 4 == 0 {
                             return Err(Error::Unsupported("expected static TLS code".into()));
                         }
                         // -4 is the RIP bias for the input GOT reference,

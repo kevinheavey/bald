@@ -94,12 +94,17 @@ impl<'a> Bits<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Binding {
     Undefined,
+    /// Available externally in ThinLTO's post-import module. Never
+    /// eligible to supply a definition in the native link.
+    Imported,
     Strong,
     Weak,
 }
 
 pub(super) struct Module<'a> {
     pub producer: &'a [u8],
+    pub source: &'a [u8],
+    pub triple: &'a [u8],
     pub symbols: Vec<(&'a str, Binding)>,
 }
 
@@ -111,7 +116,10 @@ struct Function {
 // The narrow module grammar admits direct functions and the usual
 // SOURCE_FILENAME and VSTOFFSET abbreviations. Skip nested compiler data
 // by declared length. Never search for summary IDs in opaque data.
-fn functions(mut b: Bits<'_>, mode: Mode) -> Result<Vec<Function>> {
+fn functions(mut b: Bits<'_>, mode: Option<Mode>, source: &[u8], triple: &[u8]) -> Result<Vec<Function>> {
+    let mut have_source = false;
+    let mut have_triple = false;
+    let mut version = false;
     let mut filename = None;
     let mut vst = false;
     let mut summary = false;
@@ -125,7 +133,7 @@ fn functions(mut b: Bits<'_>, mode: Mode) -> Result<Vec<Function>> {
             1 => {
                 let (id, _, _) = b.subblock()?;
                 if matches!(id, 20 | 24) {
-                    if summary || (id == 20) != (mode == Mode::Thin) {
+                    if summary || mode.is_none() || (id == 20) != (mode == Some(Mode::Thin)) {
                         return Err("wrong or duplicate LTO summary");
                     }
                     summary = true;
@@ -162,7 +170,19 @@ fn functions(mut b: Bits<'_>, mode: Mode) -> Result<Vec<Function>> {
             3 => {
                 let record = b.vbr(6)?;
                 let n = b.vbr(6)?;
-                let mut prefix = [0; 6];
+                if record == 2 {
+                    if have_triple || n != triple.len() {
+                        return Err("target triple length");
+                    }
+                    for &c in triple {
+                        if b.vbr(6)? != usize::from(c) {
+                            return Err("inconsistent LLVM target triple");
+                        }
+                    }
+                    have_triple = true;
+                    continue;
+                }
+                let mut prefix = [0; 19];
                 for i in 0..n {
                     let v = b.vbr(6)?;
                     if let Some(slot) = prefix.get_mut(i) {
@@ -170,12 +190,16 @@ fn functions(mut b: Bits<'_>, mode: Mode) -> Result<Vec<Function>> {
                     }
                 }
                 match record {
-                    1 | 2 | 3 | 17 => {} // Version, triple, data layout and hash.
-                    8 if n >= 6 => {
+                    1 if !version && n == 1 && prefix[0] == 2 => version = true,
+                    3 | 17 => {} // Data layout and module hash.
+                    // Ordinary C convention, no explicit section, hidden
+                    // visibility, DLL storage class, COMDAT or address space.
+                    8 if n >= 19 && [3, 8, 9, 13, 14, 18].into_iter().all(|i| prefix[i] == 0) => {
                         let binding = match (prefix[4], prefix[5]) {
                             (0, 0) => Binding::Strong,
                             (0, 16) => Binding::Weak,
                             (1, 0) => Binding::Undefined,
+                            (0, 12) if mode.is_none() => Binding::Imported,
                             _ => return Err("function linkage"),
                         };
                         funcs.push(Function { name: (prefix[0], prefix[1]), binding });
@@ -185,9 +209,21 @@ fn functions(mut b: Bits<'_>, mode: Mode) -> Result<Vec<Function>> {
             }
             4 => {
                 let width = filename.ok_or("missing filename abbreviation")?;
-                for _ in 0..b.vbr(6)? {
-                    b.take(width)?;
+                if have_source || b.vbr(6)? != source.len() {
+                    return Err("source filename length");
                 }
+                for &c in source {
+                    let v = b.take(width)? as u8;
+                    let actual = if width == 6 {
+                        b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._"[usize::from(v)]
+                    } else {
+                        v
+                    };
+                    if actual != c {
+                        return Err("inconsistent source filename");
+                    }
+                }
+                have_source = true;
             }
             5 if vst => {
                 b.take(32)?;
@@ -195,7 +231,10 @@ fn functions(mut b: Bits<'_>, mode: Mode) -> Result<Vec<Function>> {
             _ => return Err("unsupported module abbreviation"),
         }
     }
-    if !summary || funcs.is_empty() {
+    if !version || !have_triple || !have_source {
+        return Err("missing module identity");
+    }
+    if mode.is_some() && (!summary || funcs.is_empty()) {
         return Err("missing summary or functions");
     }
     Ok(funcs)
@@ -206,11 +245,13 @@ fn word(bytes: &[u8], at: usize) -> Result<usize> {
     Ok(u32::from_le_bytes(part.try_into().unwrap()) as usize)
 }
 
-pub(super) fn read(bytes: &[u8], mode: Mode) -> Result<Module<'_>> {
+/// The saved post-import bitcode carries no summary. Accept it only
+/// at that explicit stage, never as an ordinary plugin input.
+pub(super) fn read(bytes: &[u8], mode: Option<Mode>) -> Result<Module<'_>> {
     let data = bytes.strip_prefix(b"BC\xc0\xde").ok_or("expected raw LLVM bitcode")?;
     let mut b = Bits { data, at: 0 };
     b.top(13, 5)?; // Identification.
-    let funcs = functions(b.top(8, 3)?, mode)?;
+    let module = b.top(8, 3)?;
     let table = b.top(25, 3)?.blob()?;
     let names = b.top(23, 3)?.blob()?;
     b.end()?;
@@ -220,6 +261,12 @@ pub(super) fn read(bytes: &[u8], mode: Mode) -> Result<Module<'_>> {
         let (start, len) = name(at)?;
         names.get(start..).and_then(|b| b.get(..len)).ok_or("invalid LLVM string")
     };
+    let source = string(52)?;
+    let triple = string(44)?;
+    if source.is_empty() || source.contains(&0) {
+        return Err("missing source filename");
+    }
+    let funcs = functions(module, mode, source, triple)?;
     let count = funcs.len();
     // Exactly one module. No COMDATs, uncommon records, linker
     // directives or dependent libraries. The table must be contiguous.
@@ -228,7 +275,7 @@ pub(super) fn read(bytes: &[u8], mode: Mode) -> Result<Module<'_>> {
         || name(20)? != (88, 0)
         || name(28)? != (88, count)
         || name(36)? != (table.len(), 0)
-        || !matches!(string(44)?, b"x86_64-pc-linux-gnu" | b"x86_64-unknown-linux-gnu")
+        || !matches!(triple, b"x86_64-pc-linux-gnu" | b"x86_64-unknown-linux-gnu")
         || !string(60)?.is_empty()
         || name(68)? != (table.len(), 0)
         || name(76)? != (0, count)
@@ -257,7 +304,7 @@ pub(super) fn read(bytes: &[u8], mode: Mode) -> Result<Module<'_>> {
         // undefined and weak flags against the module declarations.
         let flags = match function.binding {
             Binding::Strong => 0x2400,
-            Binding::Undefined => 0x2408,
+            Binding::Undefined | Binding::Imported => 0x2408,
             Binding::Weak => 0x2410,
         };
         if w(at + 20)? != flags {
@@ -265,5 +312,5 @@ pub(super) fn read(bytes: &[u8], mode: Mode) -> Result<Module<'_>> {
         }
         symbols.push((symbol, function.binding));
     }
-    Ok(Module { producer, symbols })
+    Ok(Module { producer, source, triple, symbols })
 }

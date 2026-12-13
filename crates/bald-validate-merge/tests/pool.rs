@@ -599,3 +599,116 @@ fn candidate_index_cannot_borrow_a_prefix_or_accept_a_partial_match() {
     assert!(run(&bad).is_err());
     assert!(run(b"AAAAXXXXX\0AAAAAXXXXX\0AAAXXXXX").is_err());
 }
+
+fn variants(data: &[u8]) -> [Elf<'_>; 3] {
+    [1, 2, 4].map(|align| {
+        let mut o = fixed(data, 4);
+        o.sections[1].align = align;
+        o.relas.push(reference(0));
+        o
+    })
+}
+
+#[test]
+fn three_alignments_identify_the_weakest_compatible_witness() {
+    let [a, b, c] = variants(b"kind");
+    let objects = [a, b, c, input(b"ab\0xy\0z\0")];
+    let p = mixed(&objects, b"ab\0kindxy\0kindz\0kind").unwrap();
+    for (i, offset) in [3, 10, 16].into_iter().enumerate() {
+        assert_eq!(p.resolve(i, &reference(0)), Some(BASE + offset));
+    }
+    let [a, b, c] = variants(b"kind");
+    let objects = [a, b, c, input(b"x\0y\0")];
+    let p = mixed(&objects, b"x\0kindy\0kind").unwrap();
+    for (i, offset) in [2, 2, 8].into_iter().enumerate() {
+        assert_eq!(p.resolve(i, &reference(0)), Some(BASE + offset));
+    }
+    assert!(matches!(mixed(&objects, b"x\0kindkindy\0kind"), Err(Error::Unsupported(_))));
+}
+
+#[test]
+fn an_extra_zero_slot_needs_a_unique_lower_alignment() {
+    let [a, b, c] = variants(&[0; 4]);
+    let objects = [a, b, c, input(b"x\0y\0z\0")];
+    let bytes = b"x\0\0\0\0\0y\0\0\0\0\0z\0";
+    let p = mixed(&objects, bytes).unwrap();
+    for (i, offset) in [2, 2, 8].into_iter().enumerate() {
+        assert_eq!(p.resolve(i, &reference(0)), Some(BASE + offset));
+    }
+    let mut bad = *bytes;
+    bad[3] = 3;
+    assert!(matches!(mixed(&objects, &bad), Err(Error::Contradiction(_))));
+    assert!(mixed(&objects[2..], bytes).is_err());
+}
+
+#[test]
+fn exclusive_bytes_force_a_split_copy_before_a_substring() {
+    let mut objects = [fixed(b"lockname", 8), fixed(b"lockname", 8), fixed(b"lock", 4), input(b"x\0y\0")];
+    objects[0].sections[1].align = 1;
+    objects[2].sections[1].align = 1;
+    for o in &mut objects[..3] {
+        o.relas.push(reference(0));
+    }
+    let bytes = b"x\0locknamelocky\0lockname";
+    let p = mixed(&objects, bytes).unwrap();
+    for (i, offset) in [2, 16, 10].into_iter().enumerate() {
+        assert_eq!(p.resolve(i, &reference(0)), Some(BASE + offset));
+    }
+    let mut bad = *bytes;
+    bad[6] = b'?';
+    assert!(mixed(&objects, &bad).is_err());
+}
+
+#[test]
+fn an_unrelated_alignment_cannot_explain_fill_in_another_run() {
+    let high = [b'X'; 32];
+    let start = b"0123456789abcde\0";
+    let next = b"next\0";
+    let mut objects = [fixed(&[0; 16], 16), input(next), input(start), fixed(&high, 32)];
+    objects[2].sections[1].align = 16;
+    objects[0].relas.push(reference(0));
+    let run = |data: &[u8]| {
+        let mut out = output(data);
+        out.sections[1] = Section { flags: 2, align: 32, entsize: 0, ..out.sections[1] };
+        check(&objects, &out, &BTreeSet::new(), 0, false)
+    };
+    let mut bytes = [0; 69];
+    bytes[..32].copy_from_slice(&high);
+    bytes[32..48].copy_from_slice(start);
+    bytes[64..].copy_from_slice(next);
+    let p = run(&bytes).unwrap();
+    assert_eq!(p.resolve(0, &reference(0)), Some(BASE + 48));
+    bytes[48] = 1;
+    assert!(matches!(run(&bytes), Err(Error::Contradiction(_))));
+
+    // If a later atom in this run does require the 32-byte alignment,
+    // a hidden zero cannot be distinguished from boundary fill alone.
+    let mut ambiguous = [0; 96];
+    ambiguous[..16].copy_from_slice(start);
+    ambiguous[32..37].copy_from_slice(next);
+    ambiguous[64..].copy_from_slice(&high);
+    assert!(matches!(run(&ambiguous), Err(Error::Unsupported(_))));
+}
+
+#[test]
+fn shufpd_uses_the_rip_after_its_lane_selector() {
+    let data = b"0123456789abcdef";
+    let r = Rela { offset: 4, symbol: 2, kind: 2, ..reference(-5) };
+    let run = |insn: &[u8], r: Rela| {
+        let mut obj = fixed(data, 16);
+        obj.symbols.push(Symbol { name: b".LCPI0_0", kind: 0, ..obj.symbols[1] });
+        obj.relas.push(r);
+        obj.sections[2] = Section { name: b".text", flags: 6, data: insn, size: insn.len() as u64, ..obj.sections[2] };
+        mixed(&[obj], data)
+    };
+    let insn = [0x66, 0x0f, 0xc6, 0x0d, 0, 0, 0, 0, 2];
+    let p = run(&insn, r).unwrap();
+    assert_eq!(p.resolve(0, &r), Some(BASE));
+    assert!(matches!(run(&insn[..8], r), Err(Error::Unsupported(_))));
+    assert!(matches!(run(&insn, Rela { addend: -6, ..r }), Err(Error::Unsupported(_))));
+    for i in [0, 2, 3] {
+        let mut bad = insn;
+        bad[i] ^= 1;
+        assert!(matches!(run(&bad, r), Err(Error::Unsupported(_))));
+    }
+}

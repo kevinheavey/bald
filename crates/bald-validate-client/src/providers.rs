@@ -19,6 +19,7 @@ pub(super) enum Access {
 #[derive(Debug, Default)]
 pub(super) struct Expected {
     pub info: u8,
+    pub local_version: bool,
     pub definition: Option<(usize, usize)>,
     pub tls_offset: Option<u64>,
     pub references: BTreeSet<(usize, usize, Access)>,
@@ -209,8 +210,8 @@ fn demands<'a>(
     Ok((demands.into_values().collect(), resolver))
 }
 
-// GNU positional --as-needed. A skipped provider has no effect on a
-// later weak binding. The LLD rule differs (scripts/probe-weak-version.py).
+// Determine the retained scope. LLD also remembers a dropped DSO's
+// weak symbol type when deriving dynamic metadata below.
 fn offer<'a>(
     unresolved: &mut [Demand<'a>],
     index: usize,
@@ -264,7 +265,18 @@ pub(super) fn resolve<'a>(
         }
     }
     let mut expected = BTreeMap::new();
-    for d in unresolved {
+    let scope = bald_validate_provider::lookup::Scope {
+        providers: libraries.iter().map(|d| d.library).collect(),
+        needed: &needed,
+    };
+    for mut d in unresolved {
+        if lld
+            && d.weak
+            && let Some(kind) = scope.dropped(d.name, d.version)?
+        {
+            d.provided = None;
+            d.kind = kind;
+        }
         let (version, definition, kind) = match d.provided {
             // The import denotes the address selected by this resolver.
             // Verify its provider row and version, never its return value.
@@ -290,14 +302,17 @@ pub(super) fn resolve<'a>(
             None if d.weak && d.version.is_none() => (None, None, d.kind),
             None => return Err(format!("missing provider for {:?}", String::from_utf8_lossy(d.name)).into()),
         };
+        let local_version = lld && definition.is_none();
+        let definition = scope.runtime(d.name, version.map(|(_, v)| v), definition, kind)?;
         let bind = if d.weak { elf::STB_WEAK } else { elf::STB_GLOBAL };
         let symbol = expected.entry((d.name, version)).or_insert_with(|| Expected {
             info: (bind << 4) | kind,
+            local_version,
             definition,
             tls_offset: d.provided.and_then(|(_, e)| (e.symbol.kind == elf::STT_TLS).then_some(e.symbol.value)),
             references: BTreeSet::new(),
         });
-        if definition != symbol.definition {
+        if definition != symbol.definition || local_version != symbol.local_version {
             return Err(Unsupported("ambiguous client provider".into()));
         }
         if !d.weak {

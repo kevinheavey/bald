@@ -12,6 +12,10 @@ pub(super) struct Versions<'a> {
 }
 
 impl<'a> Versions<'a> {
+    pub fn matches_local(&self, index: u16, local: bool) -> bool {
+        self.rows.is_none() || (index == elf::VER_NDX_LOCAL) == local
+    }
+
     pub fn lookup(&self, row: usize) -> Result<(u16, Option<Version<'a>>), ReadError> {
         let index = self.rows.map_or(elf::VER_NDX_GLOBAL, |v| half(&v[row * 2..]));
         let version = match index {
@@ -50,9 +54,19 @@ pub(super) fn read<'a>(
     libraries: &[Dependency<'_>],
     imports: &Imports<'_>,
     abi: Option<Version<'_>>,
+    lld: bool,
 ) -> Result<Versions<'a>, ReadError> {
     let mut expected = imports.keys().filter_map(|&(_, version)| version).collect::<BTreeSet<_>>();
     expected.extend(abi);
+    // LLD 23 and Bald's LLD personality mark a requirement weak only
+    // when every use is weak. GNU ld 2.44 leaves this flag clear.
+    let mut strong = BTreeSet::new();
+    for (&(_, version), import) in imports {
+        if import.info >> 4 != elf::STB_WEAK {
+            strong.extend(version);
+        }
+    }
+    strong.extend(abi);
     let mut versions = Versions { rows: None, names: BTreeMap::new() };
     let rows = view.section(b".gnu.version");
     let needs = view.section(b".gnu.version_r");
@@ -96,8 +110,9 @@ pub(super) fn read<'a>(
             let index = half(&aux[6..]);
             let name = string(strings, u64::from(word(&aux[8..])))?;
             let next = if i + 1 == count { 0 } else { 16 };
+            let flags = if lld && !strong.contains(&(provider, name)) { elf::VER_FLG_WEAK } else { 0 };
             if word(aux) != hash::sysv(name)
-                || half(&aux[4..]) != 0
+                || half(&aux[4..]) != flags
                 || word(&aux[12..]) != next
                 || !(2..=elf::VERSYM_VERSION).contains(&index)
                 || !expected.remove(&(provider, name))

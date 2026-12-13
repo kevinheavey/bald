@@ -86,16 +86,22 @@ pub(super) fn check(original: &[u8], actual: &[u8], base: u64, r: &Rela) -> Resu
         input(original, at, r.kind).ok_or_else(|| Error::Unsupported(format!("GOT instruction at offset {at:#x}")))?;
     let header = &actual[start..at];
     let field = &actual[at..end];
-    // Initial-exec MOV loads a signed TP displacement via the GOT.
-    // Local-exec MOV r64, imm32 must sign-extend to that same offset.
-    // A LEA would instead form an address and is never equivalent here.
-    if r.kind == crate::GOTTPOFF && (!matches!(rex, 0x48 | 0x4c) || op != 0x8b) {
+    // Both initial-exec forms consume a signed TP displacement. A MOV
+    // becomes a constant. ADD may become LEA with the same register as
+    // both source and destination, never a RIP-relative address.
+    if r.kind == crate::GOTTPOFF && (!matches!(rex, 0x48 | 0x4c) || !matches!(op, 0x8b | 0x03)) {
         return Err(Error::Unsupported("unexpected GOTTPOFF instruction".into()));
     }
     let reference = if header == &original[start..at] {
         Reference::Slot(relative(base, end, field)?)
-    } else if r.kind == crate::GOTTPOFF && !immediate(header, rex, op, mode) {
-        return Err(Error::Contradiction("invalid GOTTPOFF relaxation".into()));
+    } else if r.kind == crate::GOTTPOFF {
+        let reg = (mode >> 3) & 7;
+        // The RSP/R12 encoding would need an extra SIB byte.
+        let same_base = op == 0x03 && reg != 4 && header == [rex | ((rex >> 2) & 1), 0x8d, 0x80 | (reg << 3) | reg];
+        if !same_base && !immediate(header, rex, op, mode) {
+            return Err(Error::Contradiction("invalid GOTTPOFF relaxation".into()));
+        }
+        Reference::Immediate(i64::from(i32::from_le_bytes(field.try_into().unwrap())) as u64)
     } else if op == 0xff && mode == 0x25 && header[0] == 0xe9 && field[3] == 0x90 {
         // Six-byte indirect JMP -> five-byte direct JMP plus NOP.
         Reference::Direct(relative(base, end - 1, &actual[at - 1..end - 1])?)

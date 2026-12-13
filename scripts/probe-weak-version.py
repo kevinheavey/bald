@@ -10,6 +10,11 @@ personality emit an unversioned weak import. GNU ld 2.44 and the GNU
 personality request V2. glibc 2.41 then calls B's older V1 implementation
 for the unversioned import if B also provides V1 at version index 2.
 
+A second probe replaces the needed V2 with V3 after linking. GNU ld 2.44
+and LLD 18.1.8 / 19.1.7 keep the requirement mandatory. Rust's LLD 23.1.1
+and Bald's LLD personality set VER_FLG_WEAK and glibc warns but runs.
+Prepend the appropriate bin directory to PATH to choose the reference LLD.
+
 This is an execution probe. The Rust validator never runs the image.
 """
 
@@ -82,6 +87,29 @@ def probe(work, driver, bald, order):
     return imports[0], result.returncode
 
 
+def replace_version(work, driver, bald):
+    # The import is weak. Guard the call so an unresolved GOT word
+    # returns zero without jumping to address zero.
+    source = START.replace("call public@PLT", '''mov public@GOTPCREL(%rip),%rax
+    test %rax,%rax
+    jz 1f
+    call *%rax
+1:''')
+    assemble(work, "main.o", source)
+    library(work, "libb.so", definition(2, True) + ONLY_B, "V2 {};")
+    link = probe(work, driver, bald, ["libb.so"])
+    require(link == ("public@V2", 2), link)
+    versions = subprocess.check_output(["readelf", "-W", "-V", "app"],
+                                       cwd=work, text=True, env={**os.environ, "LC_ALL": "C"})
+    flags = re.findall(r"Name: V2 +Flags: (\w+)", versions)
+    require(flags in (["WEAK"], ["none"]), versions)
+    library(work, "libb.so", definition(3, True) + ONLY_B, "V3 {};")
+    run = subprocess.run(["./app"], cwd=work, env={}, capture_output=True, timeout=5)
+    weak = flags == ["WEAK"]
+    require(run.returncode == (0 if weak else 1) and b"V2" in run.stderr and b"not found" in run.stderr, run)
+    return flags[0], run.returncode
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bald", type=Path, required=True)
@@ -101,7 +129,18 @@ def main():
                     print(f"{label} native={reference} bald={actual}")
                     require(actual == reference, f"{label} driver mismatch")
                     expected = 1 if dual and actual[0] == "public" else 2
-                    require(actual[0] in ("public", "public@V2") and actual[1] == expected, label)
+                    dropped = driver == "ld.lld" and order[0] == "liba.so"
+                    require(actual == ("public" if dropped else "public@V2", expected), label)
+        for driver in ("ld.bfd", "ld.lld"):
+            vendor = subprocess.check_output([driver, "--version"], text=True).splitlines()[0]
+            reference = replace_version(work, driver, None)
+            actual = replace_version(work, driver, bald)
+            print(f"{vendor} V2 replaced by V3 native={reference} bald={actual}")
+            require(actual == (("WEAK", 0) if driver == "ld.lld" else ("none", 1)), actual)
+            if "LLD 23." in vendor or driver == "ld.bfd":
+                require(reference == actual, vendor)
+            elif "LLD 18." in vendor or "LLD 19." in vendor:
+                require(reference == ("none", 1), vendor)
 
 
 if __name__ == "__main__":

@@ -66,3 +66,33 @@ int main(void) {
     reject(immediate(&[0x64, 0x48, 0x8b, 4, 0x25, 0, 0, 0, 0, 0x48, 0x81, 0xc0]), "TLS rewrite");
     reject(immediate(&[0x31, 0xc0, 0x64, 0x48, 0x8b, 0, 0x48, 0x2d]), "TLSLD rewrite");
 }
+
+#[test]
+#[ignore = "requires GCC, glibc, Bald and the link_snapshot example"]
+fn executable_initial_exec_load_becomes_a_signed_thread_displacement() {
+    let source = r#"
+__thread volatile int value = 5;
+extern int read_value(void);
+__asm__(".pushsection .text.read_value,\"ax\",@progbits\n"
+        ".globl read_value\n"
+        ".type read_value,@function\n"
+        "read_value: mov value@GOTTPOFF(%rip),%rax; mov %fs:(%rax),%eax; ret\n"
+        ".size read_value,.-read_value\n"
+        ".popsection\n");
+int main(void) {
+    return read_value() - 5;
+}
+"#;
+    let saved = hosted::link("gcc", "bfd", source, &["-fPIE", "-pie", "-Wl,--build-id=0x1234abcd"], b"");
+    validate_invocation(&saved.invocation, &saved.image).unwrap();
+    let out = bald_validate_elf::parse_pie(&saved.image).unwrap();
+    let reader = out.symbols.iter().find(|s| s.name == b"read_value").unwrap();
+    let section = out.sections[reader.section];
+    let start = (section.offset + reader.value - section.addr) as usize;
+    assert_eq!(&saved.image[start..start + 3], &[0x48, 0xc7, 0xc0]);
+    for byte in [1, 2, 3, 6] {
+        let mut bad = saved.image.clone();
+        bad[start + byte] ^= 1;
+        assert!(matches!(validate_invocation(&saved.invocation, &bad), Err(Error::Contradiction(_))));
+    }
+}

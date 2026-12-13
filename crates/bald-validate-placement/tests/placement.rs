@@ -262,3 +262,36 @@ fn collected_clients_align_only_across_verified_gaps() {
         assert!(check(&bad).is_err());
     }
 }
+
+#[test]
+fn collected_client_bss_uses_one_consistent_alignment_policy() {
+    use bald_validate_elf::Segment;
+    use bald_validate_placement::ordinary::Layout;
+
+    let byte = Section { kind: 8, size: 1, ..section(b".bss", 0, &[]) };
+    let aligned = Section { align: 64, ..byte };
+    let inputs = [elf(1, &[byte], &[]), elf(1, &[byte, aligned], &[])];
+    let check = |size| {
+        let mut out = elf(3, &[Section { size, addr: 0x1000, ..aligned }], &[]);
+        let dynamic = Segment { kind: 2, flags: 0, offset: 0, vaddr: 0, filesz: 0, memsz: 0, align: 1 };
+        out.segments = vec![dynamic, Segment { kind: 3, ..dynamic }];
+        let layout = Layout::from_inputs(
+            vec![((0, 1), &byte, false), ((1, 1), &byte, false), ((1, 2), &aligned, false)],
+            0,
+            true,
+            false,
+            true,
+            false,
+        )?;
+        layout.aligned(&inputs, &out)?.locate(&inputs, &out, true, None, |_| false)
+    };
+    let minimal = check(72).unwrap();
+    assert_eq!(minimal[&(1, 1)].address, 0x1001);
+    assert_eq!(minimal[&(1, 2)].address, 0x1040);
+    let grouped = check(136).unwrap();
+    assert_eq!(grouped[&(1, 1)].address, 0x1040);
+    assert_eq!(grouped[&(1, 2)].address, 0x1080);
+    for extent in [64, 80, 128, 144] {
+        assert!(matches!(check(extent), Err(Error::Contradiction(_))));
+    }
+}

@@ -1,8 +1,16 @@
 //! Dense mixed-alignment pools, with one whole representative of each
 //! distinct value. This profile does not infer a layout from references.
 //! Require forced, disjoint locations and account separately for zero atoms.
-use crate::{Error, SectionId};
-use bald_validate_elf::{Elf, Section};
+#![forbid(unsafe_code)]
+use bald_validate_elf::Section;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Error {
+    Unsupported(String),
+    Contradiction(String),
+}
+
+type SectionId = (usize, usize);
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -30,6 +38,7 @@ pub struct Copies<'a> {
     origins: BTreeMap<Atom<'a>, BTreeMap<u64, Origin>>,
     lower: BTreeMap<(Atom<'a>, u64), u64>,
     zero: BTreeMap<&'a [u8], u64>,
+    locations: Locations<'a>,
 }
 
 impl<'a> Copies<'a> {
@@ -39,63 +48,56 @@ impl<'a> Copies<'a> {
         *first = (*first).min(key);
     }
 
+    // Each distinct placement witnesses one or more requested alignments.
+    // Label it with the strongest one it can satisfy. Two placements
+    // with the same label would leave at least one ambiguous use.
+    fn class(&self, atom: Atom<'_>, at: u64) -> u64 {
+        *self.origins[&atom].keys().rev().find(|&&n| at.is_multiple_of(n)).unwrap()
+    }
+
     fn origin(&self, atom: Atom<'_>, at: u64) -> Origin {
         let variants = &self.origins[&atom];
-        let low = *variants.keys().next().unwrap();
-        if self.lower.contains_key(&(atom, low)) {
-            let high = *variants.keys().next_back().unwrap();
-            variants[&if at.is_multiple_of(high) { high } else { low }]
-        } else {
-            *variants.values().min().unwrap()
+        let class = self.class(atom, at);
+        let mut first = variants[&class];
+        for (&align, &origin) in variants.range(..class).rev() {
+            if self.lower.contains_key(&(atom, align)) {
+                break;
+            }
+            first = first.min(origin);
         }
+        first
     }
 
     pub fn record_string(&mut self, data: &'a [u8], align: u64, id: SectionId, start: u64) {
         self.record(Atom { data, constant: false }, align, id, start);
     }
 
-    pub fn lower(&self, data: &[u8], s: &Section<'_>) -> Option<u64> {
+    pub fn address(&self, data: &[u8], s: &Section<'_>) -> Option<u64> {
         let atom = if s.flags & 32 == 0 { Atom::constant(data) } else { Atom { data, constant: false } };
-        self.lower.get(&(atom, s.align.max(1))).copied()
+        let align = s.align.max(1);
+        self.origins.get(&atom)?.get(&align)?;
+        // The weakest compatible copy accounts for this alignment.
+        self.lower
+            .range((atom, align)..=(atom, u64::MAX))
+            .next()
+            .map(|(_, va)| va)
+            .or_else(|| self.locations.get(&atom))
+            .copied()
     }
 
-    /// When a zero-filled constant is indistinguishable from normal
-    /// alignment fill, a uniquely named object can propose its position.
-    /// No instruction or other dependent field is read for this purpose.
-    pub fn collect_constants(
-        &mut self,
-        objects: &[Elf<'a>],
-        constants: &crate::fixed::Fixed<'a>,
-        image: &Elf<'_>,
-        output: usize,
-    ) -> Result<(), Error> {
-        for (&(file, section), atoms) in &constants.atoms {
-            let align = objects[file].sections[section].align;
-            for (&offset, &data) in atoms {
-                self.record(Atom::constant(data), align, (file, section), offset);
-            }
-            for s in &objects[file].symbols {
-                if s.section != section || s.kind != 1 {
-                    continue;
-                }
-                let Some(&data) = atoms.get(&s.value) else { continue };
-                if data.len() as u64 != s.size || data.iter().any(|&b| b != 0) {
-                    continue;
-                }
-                let mut candidates = image
-                    .symbols
-                    .iter()
-                    .filter(|o| o.section == output && o.kind == 1 && o.size == s.size && o.name == s.name);
-                let Some(found) = candidates.next() else { continue };
-                if candidates.next().is_some() {
-                    continue;
-                }
-                if self.zero.insert(data, found.value).is_some_and(|at| at != found.value) {
-                    return Err(Error::Contradiction("inconsistent named zero constants".into()));
-                }
-            }
+    pub fn record_constant(&mut self, data: &'a [u8], align: u64, id: SectionId, start: u64) {
+        self.record(Atom::constant(data), align, id, start);
+    }
+
+    pub fn propose_zero(&mut self, data: &'a [u8], va: u64) -> Result<(), Error> {
+        if self.zero.insert(data, va).is_some_and(|at| at != va) {
+            return Err(Error::Contradiction("inconsistent named zero constants".into()));
         }
         Ok(())
+    }
+
+    pub fn drop_padding(&mut self, aligned_empty: &BTreeSet<&[u8]>) {
+        self.origins.retain(|atom, _| atom.data.iter().any(|&b| b != 0) || aligned_empty.contains(atom.data));
     }
 
     /// A named zero can own the tail of an otherwise valid zero-fill gap
@@ -144,46 +146,96 @@ impl<'a> Copies<'a> {
         Ok(())
     }
 
-    fn claim(&mut self, occupied: &mut Occupied<'a>, index: &Index<'_>) -> Result<(), Error> {
-        for (&atom, alignments) in self.origins.iter().filter(|(_, align)| align.len() == 2) {
-            let data = atom.data;
-            let low = *alignments.keys().next().unwrap();
-            let high = *alignments.keys().next_back().unwrap();
-            if data.iter().all(|&b| b == 0) {
+    fn ordered(&self, occupied: &Occupied<'_>, at: u64, atom: Atom<'_>) -> Option<u64> {
+        let (&before, &prev) = occupied.range(..at).next_back()?;
+        let (&after, &next) = occupied.range(at..).next()?;
+        let start = before + prev.data.len() as u64;
+        let end = at + atom.data.len() as u64;
+        let origin = self.origin(atom, at);
+        (self.origin(prev, before) < origin
+            && origin < self.origin(next, after)
+            && start.checked_next_multiple_of(self.class(atom, at)) == Some(at)
+            && end.checked_next_multiple_of(self.class(next, after)) == Some(after))
+        .then_some(after)
+    }
+
+    // Every nonzero output byte needs a disjoint input owner, even
+    // when the same value also occurs at a stronger alignment. Keep
+    // the actual low-alignment slots distinct from embedded substrings.
+    fn claim(
+        &mut self,
+        occupied: &mut Occupied<'a>,
+        index: &Index<'_>,
+        pending: &[(Atom<'a>, Vec<u64>)],
+    ) -> Result<(), Error> {
+        let mut missing = BTreeSet::new();
+        let mut sites = BTreeMap::<_, Vec<_>>::new();
+        for (atom, positions) in pending {
+            let slot = (*atom, *self.origins[atom].keys().next_back().unwrap());
+            missing.insert(slot);
+            sites.insert(slot, positions.clone());
+        }
+        for (&atom, variants) in &self.origins {
+            if variants.len() < 2 || atom.data.iter().all(|&b| b == 0) {
                 continue;
             }
-            let mut available =
-                index.find(data, low).filter(|&at| !at.is_multiple_of(high) && free(occupied, at, data));
-            let Some(mut start) = available.next() else { continue };
-            if let Some(other) = available.next() {
-                // A fixed-width value can be the prefix of a required
-                // string. Only distinguish two such slots when both
-                // neighbours bracket exactly one copy in input order.
-                let origin = alignments[&low];
-                let ordered = |&at: &u64| {
-                    let Some((&p, &prev)) = occupied.range(..at).next_back() else {
-                        return false;
-                    };
-                    let Some((&n, &next)) = occupied.range(at..).next() else {
-                        return false;
-                    };
-                    p + prev.data.len() as u64 == at && self.origin(prev, p) < origin && origin < self.origin(next, n)
-                };
-                let sites = [start, other];
-                let mut matching = sites.into_iter().filter(ordered);
-                if !atom.constant
-                    || available.next().is_some()
-                    || self.lower.contains_key(&(atom, low))
-                    || matching.clone().count() != 1
-                {
-                    return Err(Error::Unsupported("ambiguous lower-alignment copy".into()));
-                }
-                start = matching.next().unwrap();
+            let low = *variants.keys().next().unwrap();
+            let high = *variants.keys().next_back().unwrap();
+            for at in index.find(atom.data, low).filter(|at| !at.is_multiple_of(high)) {
+                sites.entry((atom, self.class(atom, at))).or_default().push(at);
             }
-            occupied.insert(start, atom);
-            self.lower.insert((atom, low), index.addr + start);
         }
-        Ok(())
+
+        loop {
+            let mut forced = BTreeSet::new();
+            let mut owners = BTreeMap::new();
+            for (&slot, positions) in &mut sites {
+                let (atom, _) = slot;
+                positions.retain(|&at| free(occupied, at, atom.data));
+                if missing.contains(&slot)
+                    && let [at] = positions.as_slice()
+                {
+                    forced.insert((*at, slot));
+                }
+                for &at in positions.iter() {
+                    for (i, &byte) in atom.data.iter().enumerate() {
+                        if byte != 0 {
+                            owners.entry(at + i as u64).and_modify(|owner| *owner = None).or_insert(Some((at, slot)));
+                        }
+                    }
+                }
+            }
+            forced.extend(owners.into_values().flatten());
+            if forced.is_empty() {
+                // Within an ordered run the nearest two independent
+                // neighbours can uniquely bracket a whole spelling.
+                let mut ordered = BTreeMap::new();
+                for (&slot, positions) in &sites {
+                    for &at in positions {
+                        if let Some(end) = self.ordered(occupied, at, slot.0) {
+                            ordered.entry(end).and_modify(|owner| *owner = None).or_insert(Some((at, slot)));
+                        }
+                    }
+                }
+                forced.extend(ordered.into_values().flatten());
+            }
+            if forced.is_empty() {
+                if missing.is_empty() && sites.values().all(Vec::is_empty) {
+                    return Ok(());
+                }
+                return Err(Error::Unsupported("ambiguous aligned atoms".into()));
+            }
+            for (at, slot) in forced {
+                let (atom, align) = slot;
+                if sites.remove(&slot).is_none() || !free(occupied, at, atom.data) {
+                    return Err(Error::Unsupported("conflicting aligned atom witnesses".into()));
+                }
+                occupied.insert(at, atom);
+                if !missing.remove(&slot) {
+                    self.lower.insert((atom, align), index.addr + at);
+                }
+            }
+        }
     }
 }
 
@@ -305,19 +357,65 @@ fn locate_nonzero<'a>(
             }
         }
         if pending.len() == n {
-            // A shorter string can appear inside a second whole copy
-            // of a longer one with weaker alignment.
-            let before = occupied.len();
-            copies.claim(&mut occupied, index)?;
-            if before == occupied.len() {
-                if assign_prefix_pair(&pending, &mut occupied, requirements, copies) {
-                    break;
-                }
-                return Err(Error::Unsupported("ambiguous aligned atoms".into()));
+            if assign_prefix_pair(&pending, &mut occupied, requirements, copies) {
+                pending.clear();
+            }
+            break;
+        }
+    }
+    copies.claim(&mut occupied, index, &pending)?;
+    Ok(occupied)
+}
+
+// Permit one run boundary before the zero, or immediately after a
+// zero needing no leading padding. No trailing fill after the final atom.
+fn zero_options<'a>(
+    (start, end, next): (u64, u64, u64),
+    zeroes: &Locations<'a>,
+    alignments: &BTreeSet<u64>,
+    size: u64,
+) -> BTreeSet<(u64, Atom<'a>)> {
+    let mut options = BTreeSet::new();
+    for &a in alignments {
+        let Some(at) = start.checked_next_multiple_of(a) else { continue };
+        for (&atom, &alignment) in zeroes {
+            if at.is_multiple_of(alignment)
+                && let Some(stop) = at.checked_add(atom.data.len() as u64)
+                && (stop.checked_next_multiple_of(next) == Some(end)
+                    || at == start
+                        && end != size
+                        && alignments.iter().any(|&b| stop.checked_next_multiple_of(b) == Some(end)))
+            {
+                options.insert((at, atom));
             }
         }
     }
-    Ok(occupied)
+    options
+}
+
+// A boundary may include extra fill for a later member of the
+// following run. Bound that alignment by observed atoms and by the
+// zero atoms which could still fit in a gap in this same run.
+fn run_alignment(copies: &Copies<'_>, occupied: &Occupied<'_>, zeroes: &Locations<'_>, start: u64) -> u64 {
+    let mut previous = None;
+    let mut end = start;
+    let mut alignment = 1;
+    for (&at, &atom) in occupied.range(start..) {
+        let rank = copies.origin(atom, at);
+        if previous.is_some_and(|p| p >= rank) {
+            break;
+        }
+        let gap = at - end;
+        for (&z, &align) in zeroes {
+            if gap >= z.data.len() as u64 {
+                alignment = alignment.max(align);
+            }
+        }
+        alignment = alignment.max(copies.class(atom, at));
+        previous = Some(rank);
+        end = at + atom.data.len() as u64;
+    }
+    alignment
 }
 
 fn locate<'a>(
@@ -328,7 +426,6 @@ fn locate<'a>(
 ) -> Result<Locations<'a>, Error> {
     let index = &Index::new(out, plain);
     let mut occupied = locate_nonzero(requirements, copies, index)?;
-    copies.claim(&mut occupied, index)?;
     let alignments: BTreeSet<_> =
         requirements.values().chain(copies.origins.values().flat_map(|m| m.keys())).copied().collect();
     let mut zeroes: Locations<'_> =
@@ -345,24 +442,26 @@ fn locate<'a>(
         }
         // An aligned run may start on a stricter alignment than its first
         // string requires. Only allow alignments demanded by an actual atom.
-        let next = if at.is_multiple_of(requirements[&atom]) {
-            requirements[&atom]
-        } else {
-            *copies.origins[&atom].keys().next().unwrap()
-        };
+        let next = copies.class(atom, at);
         if !alignments.iter().any(|&a| cursor.checked_next_multiple_of(a) == Some(at)) {
             gaps.push((cursor, at, next));
         } else if cursor.checked_next_multiple_of(next) != Some(at)
             && let Some(prev) = previous
         {
+            let rank = copies.origin(atom, at);
+            // If even the maximum alignment of the run cannot explain
+            // this gap, allow a zero that starts that run and fills the
+            // gap exactly. Never infer a slot from an outbound pointer.
+            let boundary = prev > rank
+                && cursor.checked_next_multiple_of(run_alignment(copies, &occupied, &zeroes, at)) != Some(at);
             // Within a run in input order, a zero constant can
             // fill a gap too long for the next atom's own alignment. Only
             // admit an exact fit between its two ordered neighbours.
             for (&z, &align) in &zeroes {
                 let origin = *copies.origins[&z].values().min().unwrap();
-                if prev < origin
-                    && origin < copies.origin(atom, at)
+                if origin < rank
                     && let Some(start) = cursor.checked_next_multiple_of(align)
+                    && (prev < origin || boundary && start == cursor)
                     && start.checked_add(z.data.len() as u64) == Some(at)
                 {
                     interior.push((at, start, z));
@@ -382,10 +481,28 @@ fn locate<'a>(
         gaps.push((cursor, out.size, 1));
     }
 
-    // Each gap that isn't pure padding needs at least one zero value.
-    // Equal counts force exactly one per gap. Admit one block boundary,
-    // before the zero or immediately after a zero that needs no leading
-    // padding. Never add padding after the very last atom.
+    // A lower-alignment copy can be forced by an extra gap. Admit
+    // only a unique exact fill where no primary slot could fit.
+    if gaps.len() > zeroes.len() {
+        let minima = zeroes.keys().map(|&z| (z, *copies.origins[&z].keys().next().unwrap())).collect();
+        for gap in std::mem::take(&mut gaps) {
+            let options = zero_options(gap, &minima, &alignments, out.size);
+            if options.len() == 1
+                && let Some(&(at, atom)) = options.first()
+                && at == gap.0
+                && gap.1 - at == atom.data.len() as u64
+                && !at.is_multiple_of(zeroes[&atom])
+            {
+                let key = (atom, copies.class(atom, at));
+                if copies.lower.insert(key, out.addr + at).is_some() {
+                    return Err(Error::Unsupported("duplicate lower zero placement".into()));
+                }
+            } else {
+                gaps.push(gap);
+            }
+        }
+    }
+    // Equal counts force exactly one zero value per remaining gap.
     if gaps.len() > zeroes.len() {
         return Err(Error::Contradiction("excess padding in mixed pool".into()));
     }
@@ -405,21 +522,7 @@ fn locate<'a>(
     while !gaps.is_empty() {
         let n = gaps.len();
         for (start, end, next) in std::mem::take(&mut gaps) {
-            let mut options = BTreeSet::new();
-            for &a in &alignments {
-                let Some(at) = start.checked_next_multiple_of(a) else { continue };
-                for (&atom, &alignment) in &zeroes {
-                    if at.is_multiple_of(alignment)
-                        && let Some(stop) = at.checked_add(atom.data.len() as u64)
-                        && (stop.checked_next_multiple_of(next) == Some(end)
-                            || at == start
-                                && end != out.size
-                                && alignments.iter().any(|&b| stop.checked_next_multiple_of(b) == Some(end)))
-                    {
-                        options.insert((at, atom));
-                    }
-                }
-            }
+            let mut options = zero_options((start, end, next), &zeroes, &alignments, out.size);
             if options.is_empty() {
                 return Err(Error::Contradiction("unexplained zero atom gap".into()));
             }
@@ -438,31 +541,29 @@ fn locate<'a>(
     Ok(locations)
 }
 
-pub fn placements<'a>(
-    copies: &mut Copies<'a>,
-    constants: &mut crate::fixed::Fixed<'a>,
-    out: &Section<'_>,
-    plain: u64,
-    aligned_empty: &BTreeSet<&[u8]>,
-) -> Result<BTreeMap<&'a [u8], u64>, Error> {
-    let mut required = Locations::new();
-    for (&atom, align) in &copies.origins {
-        if atom.data.iter().all(|&b| b == 0) && !aligned_empty.contains(atom.data) && !constants.contains(atom.data) {
-            continue;
+impl Copies<'_> {
+    /// Prove disjoint aligned witnesses for the tail after ordinary bytes.
+    pub fn check(&mut self, out: &Section<'_>, plain: u64) -> Result<(), Error> {
+        if out.size != out.data.len() as u64 || out.addr.checked_add(out.size).is_none() || plain >= out.size {
+            return Err(Error::Contradiction("mixed pool extent".into()));
         }
-        let high = *align.keys().next_back().unwrap();
-        if high > out.align {
-            return Err(Error::Contradiction("misaligned mixed constant pool".into()));
+        self.lower.clear();
+        self.locations.clear();
+        let mut required = Locations::new();
+        for (&atom, align) in &self.origins {
+            if atom.data.is_empty()
+                || atom.data.len() == 1 && atom.data != [0]
+                || align.keys().any(|a| !a.is_power_of_two())
+            {
+                return Err(Error::Unsupported("mixed atom format".into()));
+            }
+            let high = *align.keys().next_back().unwrap();
+            if high > out.align || !out.addr.is_multiple_of(high) {
+                return Err(Error::Contradiction("misaligned mixed constant pool".into()));
+            }
+            required.insert(atom, high);
         }
-        required.insert(atom, high);
+        self.locations = locate(&required, self, out, plain)?;
+        Ok(())
     }
-    let locations = locate(&required, copies, out, plain)?;
-    for &data in constants.atoms.values().flat_map(|m| m.values()) {
-        constants.locations.insert(data, locations[&Atom::constant(data)]);
-    }
-    Ok(locations
-        .into_iter()
-        .filter(|(atom, _)| !atom.constant && (atom.data.iter().any(|&b| b != 0) || aligned_empty.contains(atom.data)))
-        .map(|(atom, va)| (atom.data, va))
-        .collect())
 }

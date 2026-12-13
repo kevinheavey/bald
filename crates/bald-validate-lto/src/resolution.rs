@@ -1,0 +1,213 @@
+//! Compiler-generated instructions remain trusted. The input symbol
+//! decisions, module identities and externally observable definitions do not.
+use crate::bitcode::{self, Binding, Module};
+use crate::{Mode, Producer};
+use bald_validate::Error::{self, Contradiction, Unsupported};
+use bald_validate_elf::parse;
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Owner {
+    Native,
+    Ir(usize, Binding),
+}
+
+pub(super) struct Scope<'a> {
+    roots: BTreeSet<&'a str>,
+    owners: BTreeMap<&'a str, Owner>,
+}
+
+impl<'a> Scope<'a> {
+    pub fn new(entry: &'a [u8], modules: &[Module<'a>]) -> Result<Self, Error> {
+        let obj = parse(entry).map_err(|e| Unsupported(e.to_string()))?;
+        let mut roots = BTreeSet::new();
+        let mut owners = BTreeMap::new();
+        let mut start = false;
+        for s in obj.symbols.iter().filter(|s| s.bind != 0) {
+            let name = std::str::from_utf8(s.name).map_err(|_| Unsupported("native symbol name".into()))?;
+            if obj.kind != 1 || s.bind != 1 || s.vis != 0 || !matches!(s.kind, 0 | 2) || name.is_empty() {
+                return Err(Unsupported("expected native entry with strong functions only".into()));
+            }
+            if s.section == 0 {
+                roots.insert(name);
+            } else if obj.sections.get(s.section).is_none_or(|sec| sec.flags & 6 != 6) {
+                return Err(Unsupported("expected executable native definition".into()));
+            } else if name == "_start" {
+                start = true;
+            } else if s.kind != 2 || owners.insert(name, Owner::Native).is_some() {
+                return Err(Unsupported(format!("unsupported native definition {name}")));
+            }
+        }
+        if !start || roots.is_empty() {
+            return Err(Unsupported("native entry needs _start and external references".into()));
+        }
+        for (i, module) in modules.iter().enumerate() {
+            let mut names = BTreeSet::new();
+            for &(name, binding) in &module.symbols {
+                if !names.insert(name) || name == "_start" {
+                    return Err(Unsupported(format!("repeated or reserved symbol {name}")));
+                }
+                let candidate = Owner::Ir(i, binding);
+                match binding {
+                    Binding::Undefined => {}
+                    Binding::Weak => {
+                        owners.entry(name).or_insert(candidate);
+                    }
+                    Binding::Strong => {
+                        if !matches!(owners.insert(name, candidate), None | Some(Owner::Ir(_, Binding::Weak))) {
+                            return Err(Contradiction(format!("multiple strong definitions of {name}")));
+                        }
+                    }
+                    Binding::Imported => return Err(Unsupported("post-import linkage in original IR".into())),
+                }
+            }
+        }
+        Ok(Self { roots, owners })
+    }
+
+    pub fn prevailing(&self) -> usize {
+        self.owners.values().filter(|owner| **owner != Owner::Native).count()
+    }
+
+    // p: prevailing, l: final in this linkage unit, x: externally visible.
+    // Bald's LLVMgold adapter records x only on the prevailing definition.
+    // LLVM lld 18 records x on all rows used by a regular object and
+    // clears l on rows encountered after publishing the prevailing IR row.
+    fn flags(&self, producer: Producer, module: usize, name: &str) -> Result<String, Error> {
+        let owner = self.owners.get(name).ok_or_else(|| Unsupported(format!("external IR reference {name}")))?;
+        let prevailing = matches!(owner,Owner::Ir(i, _) if *i == module);
+        let mut flags = String::new();
+        if prevailing {
+            flags.push('p');
+        }
+        if producer == Producer::Bald || !matches!(owner,Owner::Ir(i,_) if *i < module) {
+            flags.push('l');
+        }
+        if (prevailing || producer == Producer::Lld18) && (self.roots.contains(name) || *owner == Owner::Native) {
+            flags.push('x');
+        }
+        Ok(flags)
+    }
+
+    pub fn decisions(
+        &self,
+        producer: Producer,
+        files: &[(&str, &[u8])],
+        modules: &[Module<'_>],
+        recorded: &[u8],
+    ) -> Result<usize, Error> {
+        let mut lines = std::str::from_utf8(recorded)
+            .map_err(|_| Contradiction("invalid resolution text".into()))?
+            .split_terminator('\n');
+        let mut count = 0;
+        for (i, module) in modules.iter().enumerate() {
+            let file = files[i].0;
+            if lines.next() != Some(file) {
+                return Err(Contradiction(format!("expected plugin module {file}")));
+            }
+            for &(name, _) in &module.symbols {
+                let flags = self.flags(producer, i, name)?;
+                if lines.next() != Some(&format!("-r={file},{name},{flags}")) {
+                    return Err(Contradiction(format!("wrong plugin resolution for {file}:{name}")));
+                }
+                count += 1;
+            }
+        }
+        if lines.next().is_some() {
+            return Err(Contradiction("extra plugin resolution rows".into()));
+        }
+        Ok(count)
+    }
+
+    /// Check direct imports only. Whether LLVM should import a body and
+    /// what instructions that body contains remain compiler decisions.
+    pub fn imports(&self, modules: &[Module<'_>], saved: &[&[u8]]) -> Result<usize, Error> {
+        if saved.len() != modules.len() {
+            return Err(Contradiction("wrong post-import module count".into()));
+        }
+        let mut count = 0;
+        for (i, (before, bytes)) in modules.iter().zip(saved).enumerate() {
+            let after = bitcode::read(bytes, None).map_err(|e| Unsupported(format!("post-import module {i}: {e}")))?;
+            if (before.producer, before.source, before.triple) != (after.producer, after.source, after.triple) {
+                return Err(Contradiction(format!("wrong post-import module {i}")));
+            }
+            let original = before.symbols.iter().copied().collect::<BTreeMap<_, _>>();
+            let mut seen = BTreeSet::new();
+            for (name, binding) in after.symbols {
+                let prior = original.get(name).ok_or_else(|| Unsupported(format!("indirect or new import {name}")))?;
+                let valid = match (binding, self.owners.get(name)) {
+                    (Binding::Imported, Some(Owner::Ir(owner, Binding::Strong))) if *owner != i => {
+                        count += 1;
+                        true
+                    }
+                    (Binding::Undefined, Some(Owner::Native)) => true,
+                    (Binding::Undefined, Some(Owner::Ir(owner, _))) => i != *owner,
+                    (Binding::Strong | Binding::Weak, Some(Owner::Ir(owner, expected))) => {
+                        i == *owner && binding == *expected && binding == *prior
+                    }
+                    _ => false,
+                };
+                if !valid || !seen.insert(name) {
+                    return Err(Contradiction(format!("wrong post-import definition {i}:{name}")));
+                }
+            }
+            for &(name, _) in &before.symbols {
+                if self.roots.contains(name)
+                    && matches!(self.owners.get(name),Some(Owner::Ir(owner,_)) if *owner == i)
+                    && !seen.contains(name)
+                {
+                    return Err(Contradiction(format!("missing post-import definition {i}:{name}")));
+                }
+            }
+        }
+        Ok(count)
+    }
+
+    pub fn generated(&self, mode: Mode, modules: &[Module<'_>], objects: &[&[u8]]) -> Result<(), Error> {
+        let mut definitions = BTreeSet::new();
+        for (i, bytes) in objects.iter().enumerate() {
+            let object = parse(bytes).map_err(|e| Unsupported(format!("generated object {i}: {e}")))?;
+            if object.kind != 1 {
+                return Err(Unsupported("expected native compiler object".into()));
+            }
+            for s in object.symbols.iter().filter(|s| s.bind != 0) {
+                let name = std::str::from_utf8(s.name).map_err(|_| Unsupported("generated symbol name".into()))?;
+                let owner = self.owners.get(name).ok_or_else(|| Unsupported(format!("new generated symbol {name}")))?;
+                if s.section == 0 {
+                    if (s.bind, s.vis, s.size, s.value) != (1, 0, 0, 0) || !matches!(s.kind, 0 | 2) {
+                        return Err(Contradiction(format!("wrong native reference to {name}")));
+                    }
+                    continue;
+                }
+                let selected = match *owner {
+                    Owner::Native => false,
+                    Owner::Ir(index, binding) => {
+                        (mode == Mode::Full || i == index) && s.bind == if binding == Binding::Weak { 2 } else { 1 }
+                    }
+                };
+                if !selected
+                    || !definitions.insert(name)
+                    || s.kind != 2
+                    || s.vis != 0
+                    || s.size == 0
+                    || object.sections.get(s.section).is_none_or(|sec| {
+                        sec.flags & 6 != 6 || s.value.checked_add(s.size).is_none_or(|end| end > sec.size)
+                    })
+                {
+                    return Err(Contradiction(format!("wrong native definition for {name}")));
+                }
+            }
+            if mode == Mode::Thin {
+                let source = modules[i].source.rsplit(|&b| b == b'/').next().unwrap();
+                let mut labels = object.symbols.iter().filter(|s| s.kind == 4);
+                if labels.next().map(|s| s.name) != Some(source) || labels.next().is_some() {
+                    return Err(Contradiction(format!("wrong native definition source in module {i}")));
+                }
+            }
+        }
+        if let Some(name) = self.roots.difference(&definitions).next() {
+            return Err(Contradiction(format!("missing externally visible {name}")));
+        }
+        Ok(())
+    }
+}

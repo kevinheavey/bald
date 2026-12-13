@@ -307,9 +307,25 @@ standard-library executable passed with 1,266 contributions, 5,876 fields
 and 535 unwind records. A workspace `bald-lto-build` replay passed
 with 7,362 contributions, 22,050 fields and 4,209 unwind records.
 These counts exclude debug metadata. See the [Cargo capture procedure](../scripts/validator-corpus.md).
-A local self-link experiment produced two byte-identical Bald executables
-of 531,494,032 bytes and executed a probe with each. That is execution
-evidence. The independent semantic replay remains a separate checkpoint.
+The [16-target workspace](../scripts/verify-validator-cargo-workspace.py)
+passed all 50 final links across clean, leaf and shared-library rebuilds.
+All 34 stale outputs with updated manifest pins contradicted the newer inputs.
+The default Cargo dev and release profiles of ripgrep 14.1.1 passed from
+frozen commands with 172,490 and 89,040 relocation fields respectively.
+Non-allocated DWARF payloads remain outside the claim.
+
+The local T5 cold build produced two byte-identical Bald executables
+of 531,494,032 bytes and executed a probe with each. The independent
+replay selected 5,131 objects and verified 1,249,279 contributions,
+3,876,903 relocation fields, 175,208,867 bytes, 913,119 unwind records
+and 174,430 dynamic fields. It excluded 87 non-allocated input DWARF
+sections (4,104,335 bytes). One optimized run took 104 seconds and
+3,550,328 KiB peak RSS on a shared machine. Re-pin after changing the
+first instruction of the input defining Rust `main`, keeping the output
+and build ID untouched. The checker rejected the stale byte in input 5,
+section 124. This covers the final native executable only. The build
+driver, intermediate links and incremental self-link stages need separate
+evidence.
 
 | ID | Depends on | Deliverable and decisive check |
 | --- | --- | --- |

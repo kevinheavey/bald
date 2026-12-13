@@ -4,6 +4,7 @@
 //! manifest digest separately. Replay consults only the snapshot directory.
 //! This checks input provenance and integrity, never linker output semantics.
 #![forbid(unsafe_code)]
+pub mod files;
 
 use bald_validate_invocation::{Invocation, capture_with, inventory_with};
 use serde::{Deserialize, Serialize};

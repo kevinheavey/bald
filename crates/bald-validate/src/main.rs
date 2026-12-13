@@ -85,16 +85,10 @@ fn run() -> Result<u8, String> {
     if paths.len() < 2 {
         return Err(USAGE.into());
     }
-    let read = |paths: &[PathBuf]| {
-        paths
-            .iter()
-            .map(|p| std::fs::read(p).map_err(|e| format!("{}: {e}", p.display())))
-            .collect::<Result<Vec<_>, _>>()
-    };
-    let files = read(&paths)?;
-    let objects: Vec<_> = files[1..].iter().map(Vec::as_slice).collect();
+    let files = bald_validate_capture::files::Stage::read(&paths)?;
+    let objects = files.inputs();
     if relocatable {
-        return Ok(match bald_validate_relocatable::validate(&objects, &files[0]) {
+        return Ok(match bald_validate_relocatable::validate(&objects, &files.image) {
             Ok(c) => {
                 println!(
                     "verified {} contributions, {} retained relocations, {} bytes, {} symbols",
@@ -107,22 +101,11 @@ fn run() -> Result<u8, String> {
         });
     }
     let result = if let Some(path) = history {
-        let rows = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let root = path.parent().ok_or(USAGE)?;
-        let mut stages = Vec::new();
-        for row in rows.lines() {
-            if row.split('\t').any(str::is_empty) || !row.contains('\t') {
-                return Err("expected IMAGE<TAB>OBJECT...".into());
-            }
-            stages.push(read(&row.split('\t').map(|s| root.join(s)).collect::<Vec<_>>())?);
-        }
-        if stages.is_empty() {
-            return Err("empty history".into());
-        }
-        let prior = stages.iter().map(|stage| (stage[0].as_slice(), stage[1..].iter().map(Vec::as_slice).collect()));
-        validate_history(&options, prior, &objects, &files[0])
+        let stages = bald_validate_capture::files::history(&path)?;
+        let prior = stages.iter().map(|stage| (stage.image.as_slice(), stage.inputs()));
+        validate_history(&options, prior, &objects, &files.image)
     } else {
-        validate(&options, &objects, &files[0])
+        validate(&options, &objects, &files.image)
     };
     Ok(report(result))
 }

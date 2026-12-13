@@ -157,3 +157,38 @@ __rustc_debug_gdb_scripts_section__:
     malformed[s.offset as usize + 2] = 0;
     assert!(matches!(validate(&options, &[&malformed, &losing], &output), Err(Error::Unsupported(_))));
 }
+
+#[test]
+fn dwarf_tls_locations_require_complete_fields_in_the_debug_section() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    let source = r#"
+.globl _start
+_start: ret
+.section .tbss,"awT",@nobits
+.type value,@tls_object
+value: .zero 8
+.section .debug_info,"",@progbits
+.long value@dtpoff
+.quad value@dtpoff
+"#;
+    let input = assemble(dir, "tls.o", source);
+    let output = link(dir, &["tls.o"], true, false);
+    let options = Options { gc_sections: true, ..Options::default() };
+    let report = validate(&options, &[&input], &output).unwrap();
+    assert_eq!((report.sections, report.fields, report.bytes), (1, 0, 1));
+    assert_eq!(report.excluded_debug.fields, 2);
+    let obj = parse(&input).unwrap();
+    let table = obj.sections.iter().find(|s| s.name == b".rela.debug_info").unwrap();
+    assert_eq!(obj.sections[table.info].size, 12);
+    let symbol = obj.symbols.iter().position(|s| s.name == b"_start").unwrap() as u32;
+    let field = table.offset as usize + 24 + 12;
+    let mut bad = input.clone();
+    bad[field..field + 4].copy_from_slice(&symbol.to_le_bytes());
+    assert!(matches!(validate(&options, &[&bad], &output), Err(Error::Unsupported(_))));
+    for offset in [3u8, 5] {
+        let mut bad = input.clone();
+        bad[table.offset as usize + 24] = offset;
+        assert!(matches!(validate(&options, &[&bad], &output), Err(Error::Unsupported(_))));
+    }
+}

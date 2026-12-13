@@ -3,7 +3,6 @@
 //! derives the loader-visible symbols directly from input definitions.
 #![forbid(unsafe_code)]
 
-pub mod dispatch;
 mod script;
 mod tables;
 
@@ -50,6 +49,7 @@ pub struct Library<'a> {
     soname: &'a [u8],
     exports: Vec<Export<'a>>,
     storage: BTreeMap<usize, storage::Object>,
+    versym: Option<&'a [u8]>,
     targets: BTreeMap<(usize, usize), u64>,
     preemptible: BTreeSet<usize>,
     got: BTreeSet<(usize, usize)>,
@@ -69,6 +69,7 @@ impl<'a> Library<'a> {
             soname,
             exports,
             storage: BTreeMap::new(),
+            versym: None,
             targets: BTreeMap::new(),
             preemptible: BTreeSet::new(),
             got: BTreeSet::new(),
@@ -78,9 +79,15 @@ impl<'a> Library<'a> {
 
     /// Keep mapped storage evidence when the external provider bytes
     /// are available. An exports-only promise cannot justify a COPY.
-    pub fn external_image(soname: &'a [u8], exports: Vec<Export<'a>>, image: &Elf<'_>) -> Self {
+    pub fn external_image(soname: &'a [u8], exports: Vec<Export<'a>>, image: &Elf<'a>) -> Self {
         let storage = exports.iter().filter_map(|e| Some((e.row, storage::mapped(image, e.symbol)?))).collect();
-        Self { storage, ..Self::external(soname, exports) }
+        let versym = image.sections.iter().find(|s| s.kind == elf::SHT_GNU_VERSYM).map(|s| s.data);
+        Self { storage, versym, ..Self::external(soname, exports) }
+    }
+
+    /// The original version index including its hidden bit.
+    pub fn version_index(&self, row: usize) -> Option<u16> {
+        Some(half(self.versym?.as_chunks::<2>().0.get(row)?))
     }
 
     pub fn storage(&self, row: usize) -> Option<storage::Object> {

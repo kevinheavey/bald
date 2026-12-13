@@ -1,7 +1,8 @@
 //! Reconcile the loader's dynamic array with the section and table views.
 //! A one-auxiliary-entry version definition describes one parentless node.
 use crate::script::Script;
-use crate::{Binding, HashStyle, Request, dispatch, generated, half, hash, word};
+use crate::{Binding, HashStyle, Request, generated, half, hash, word};
+use bald_validate_dispatch as dispatch;
 use bald_validate_elf::ReadError::Unsupported;
 use bald_validate_elf::{Elf, ReadError, Section, dynamic};
 use object::elf;

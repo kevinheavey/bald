@@ -12,3 +12,4 @@ workspace = true
 
 [dependencies]
 bald-validate-elf = { path = "../bald-validate-elf" }
+bald-validate-pool = { path = "../bald-validate-pool" }
