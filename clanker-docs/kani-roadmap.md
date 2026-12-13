@@ -1126,7 +1126,7 @@ They do not contribute to the Kani count.
   their corresponding comparison.
   Tested with LLVM 18 on x86-64 Linux. The test needs llvm-config,
   llvm-as and LLVMgold. Other plugins and target machines are outside it.
-- **ALT4**. [Reference decoder](../crates/bald-debug-compress/tests/levels.rs#L66)
+- **ALT4**. [Reference decoder](../crates/bald-debug-compress/tests/levels.rs#L132)
   checks five Zstandard streams with one to three frames, including empty input.
   The zstd 1.5.7 CLI recovered every byte and rejected 15 damaged
   streams with truncation, checksum or magic errors. Keeping just the
@@ -1156,7 +1156,7 @@ preparation paths matched the previous implementations.
 | ALT1 | C | Unsuitable | [atomic-write::replace_impl](../crates/bald-atomic-write/src/lib.rs#L26) | [ordinary_publication_preserves_the_previous_generation_on_error](../crates/bald-atomic-write/src/proofs.rs#L141) · [exchange_or_fallback_publishes_once_and_cleans_up](../crates/bald-atomic-write/src/proofs.rs#L146) | Kani checks publication order, errors and cleanup assuming atomic filesystem operations. Fault injection, child exits and concurrent readers check visibility on a live filesystem. Durability across power loss depends on filesystem persistence semantics. |
 | ALT2 | C | Unsuitable | [jobserver-unix::run](../crates/bald-jobserver-unix/src/lib.rs#L150) | [cancellation_returns_the_exact_bytes](../crates/bald-jobserver-unix/src/proofs.rs#L8) · [transient_errors_retry_only_the_unsent_byte](../crates/bald-jobserver-unix/src/proofs.rs#L59) | Kani checks byte accounting and retries. Loom checks shutdown interleavings. Progress still depends on real pipe scheduling and wakeups, exercised by the timed two-process FIFO test. |
 | ALT3 | C | Unsuitable | [lto-index::claim_many](../crates/bald-lto-index/src/host.rs#L57) | [drain_after_first_claim_error](../crates/bald-lto-session-wire/src/proofs.rs#L5) | Kani checks callback order and draining after an error. Native tests compare the real plugin hosts, generated code and process failures. The pure resolution ordering rule is tracked in DRV1. |
-| ALT4 | C | Unsuitable | [debug-compress::zstd](../crates/bald-debug-compress/src/lib.rs#L66) | — | Library compression behavior needs an independent decompressor over real frames and corrupt fixtures. Do not replace the codec by an identity function to count a proof. |
+| ALT4 | C | Unsuitable | [debug-compress::zstd](../crates/bald-debug-compress/src/lib.rs#L66) | [references_and_literals_restore_exact_bytes](../crates/bald-debug-compress/src/proofs.rs#L5) · [combine_matches_one_adler_step](../crates/bald-debug-compress/src/proofs.rs#L35) | Kani checks cache reconstruction and checksum composition. Independent Zstandard and zlib decoders exercise real streams and damaged inputs. |
 | ALT5 | C | Unsuitable | [pool-policy::automatic_route](../crates/bald-pool-policy/src/lib.rs#L313) | — | The fastest worker policy depends on the host and workload. Measure representative links across core counts and cache states. Keep deterministic mask arithmetic separate. |
 | ALT6 | C | Unsuitable | [output-populate::wait_for_progress](../crates/bald-output-populate/src/control.rs#L214) | — | Loom checks bounded interleavings for start, progress, file growth and cancellation. Native tests exercise the real condition variable. Scheduler fairness and arbitrary worker counts remain outside both checks. |
 
@@ -1299,6 +1299,39 @@ The C probe needs `cc`. The LLVM portion also needs `llvm-config`,
 python3 scripts/kani.py --parallel bald-lto-session-wire
 python3 scripts/kani-mutations.py ALT3
 cargo test --locked -p bald-lto-index -p bald-lto-session-wire -p bald-link-lto-generated
+```
+
+### ALT4 compressed debug streams
+
+Both codecs use the same cache record decoder. Kani checks that two
+two-byte references around a literal reconstruct exactly five bytes
+from a four-byte source, for arbitrary source bytes, literal, byte-sized
+offsets and every truncation of that record. References can overlap,
+repeat or appear in reverse order. A second proof checks combining an
+arbitrary reduced Adler-32 state with one byte against the RFC 1950
+recurrence. All seven coverage goals were reached. Mutations that
+accepted a short result, changed a literal or shifted the Adler sum
+each failed the intended assertion.
+
+The [decoder tests](../crates/bald-debug-compress/tests/levels.rs#L65)
+check byte-identical compression with one and four workers for 12 edge
+lengths and six seeded lengths. The zstd CLI checked 18 complete streams
+and all 29 constituent frames. It rejected 87 cases of truncation,
+damaged magic or damaged checksums, including damage inside a sequence
+of frames. Python's zlib checked 72 streams at levels 0, 1, 6 and 9.
+The strict reader rejected 288 truncated, corrupted or trailing-data cases.
+In isolated builds, reversing the frames or dropping all but the first
+failed at 262,145 input bytes. Flipping the final Adler-32 sum failed
+the independent zlib check.
+
+These tests require both tools for full coverage and skip the respective
+decoder if absent. The proofs cover the record shape and checksum step
+above. Codec interoperability and longer inputs rely on testing.
+
+```sh
+python3 scripts/kani.py --parallel bald-debug-compress
+python3 scripts/kani-mutations.py ALT4
+cargo test --locked -p bald-debug-compress -- --nocapture
 ```
 
 ### ALT6 worker wakeups under Loom
