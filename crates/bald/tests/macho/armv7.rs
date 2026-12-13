@@ -32,6 +32,8 @@ int main(void) { return local_fn(ext_fn(ext_data)); }
     let base = ["-arch", "armv7", "-platform_version", "ios", "12.0", "17.0"];
     let exe = t.link_to_ok("app", &[&input, &stub], &base);
     let bytes = std::fs::read(&exe).unwrap();
+    assert_eq!(section(&bytes, "__stubs").1.len(), 16);
+    assert!(!bytes.windows(14).any(|w| w == b"__thumb_thunks"));
     assert_eq!(&bytes[..8], &[0xce, 0xfa, 0xed, 0xfe, 12, 0, 0, 0]);
     let disassembly = objdump(&["--macho", "--disassemble"], &exe);
     assert!(disassembly.contains("blx") && disassembly.contains("_ext_fn"), "{disassembly}");
@@ -172,7 +174,10 @@ fn thumb_tail_jump_to_import_preserves_lr() {
         &["-e", "_foo", "-arch", "armv7", "-platform_version", "ios", "9.0", "10.0"],
     );
     let bytes = std::fs::read(&output).unwrap();
-    let (base, stubs) = section(&bytes, "__stubs");
+    let (stub, stubs) = section(&bytes, "__stubs");
+    assert_eq!(stubs.len(), 16);
+    let (base, tails) = section(&bytes, "__thumb_thunks");
+    assert_eq!(tails.len(), 8);
     let mut cmd = 28;
     let mut entry = None;
     for _ in 0..word(&bytes, 16) {
@@ -186,8 +191,43 @@ fn thumb_tail_jump_to_import_preserves_lr() {
     let branch = disasm.lines().find(|line| line.contains("\tb.w\t")).unwrap_or_else(|| panic!("{disasm}"));
     let target = branch.split_once("0x").unwrap().1.split_whitespace().next().unwrap();
     let offset = (u32::from_str_radix(target, 16).unwrap() - base) as usize;
-    assert_eq!(&stubs[offset..offset + 4], &[0x78, 0x47, 0x00, 0xbf]); // bx pc; nop
-    let jump = word(stubs, offset + 4);
+    assert_eq!(&tails[offset..offset + 4], &[0x78, 0x47, 0x00, 0xbf]); // bx pc; nop
+    let jump = word(tails, offset + 4);
     assert_eq!(jump >> 24, 0xea); // ARM B, no link
-    assert_eq!(offset as i32 + 12 + ((jump << 8) as i32 >> 6), 0);
+    assert_eq!(base.wrapping_add(offset as u32 + 12).wrapping_add_signed((jump << 8) as i32 >> 6), stub);
+}
+
+#[test]
+fn only_tail_called_imports_get_a_shared_veneer() {
+    let Some(t) = Md::with_tools() else { return };
+    let input = t.compile(
+        &["clang", "-target", "armv7-apple-ios"],
+        "mixed.c",
+        "extern int fn(int); extern int other(int);
+         int a(int x) { return fn(x); }
+         int b(int x) { return fn(x + 1); }
+         int c(int x) { return fn(x) + other(x); }",
+        &["-O2"],
+    );
+    let stub = system_stub(&t, "_fn, _other");
+    let exe = t.link_to_ok(
+        "mixed",
+        &[&input, &stub],
+        &["-e", "_a", "-arch", "armv7", "-platform_version", "ios", "9.0", "10.0"],
+    );
+    let bytes = std::fs::read(&exe).unwrap();
+    assert_eq!(section(&bytes, "__stubs").1.len(), 32);
+    let (tail, code) = section(&bytes, "__thumb_thunks");
+    assert_eq!(code.len(), 8);
+    let disasm = objdump(&["--macho", "--disassemble", "--no-symbolic-operands"], &exe);
+    let targets: Vec<_> = disasm
+        .lines()
+        .filter(|l| l.contains("\tb.w\t"))
+        .map(|l| {
+            let target = l.split_once("0x").unwrap().1.split_whitespace().next().unwrap();
+            u32::from_str_radix(target, 16).unwrap()
+        })
+        .collect();
+    assert_eq!(targets, [tail, tail], "{disasm}");
+    assert_eq!(disasm.matches("\tblx\t").count(), 2, "{disasm}");
 }

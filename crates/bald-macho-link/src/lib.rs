@@ -346,7 +346,19 @@ pub fn link<'link>(
     if args.flat_namespace {
         bald_macho_dylib_plan::flatten(&mut import_ordinal);
     }
+    let thumb_tails = if arch == Arch::Arm {
+        bald_macho_link_image::addresses::thumb_tail_targets(
+            &out_secs,
+            &objects,
+            &object_names,
+            &stub_names,
+            &objc_stub_names,
+        )
+    } else {
+        Vec::new()
+    };
     let mut synthetic = bald_macho_link_synthetics::add(SyntheticRequest {
+        thumb_tails,
         sectcreate: opts.sectcreate,
         out_secs: &mut out_secs,
         names: &names,

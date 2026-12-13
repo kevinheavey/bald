@@ -130,6 +130,22 @@ pub fn build(par: &bald_par::Par, request: ImageRequest<'_>) -> Result<BuiltImag
         &addresses.imports,
         &out_secs,
     )?;
+    if let Some((id, targets)) = &synthetic.thumb_tails {
+        let section = &out_secs[id.index()];
+        let imports = &addresses.imports;
+        for name in targets {
+            let stub = imports
+                .objc_stub
+                .get(name)
+                .or_else(|| imports.stub.get(name))
+                .context("missing ARM stub for Thumb tail jump")?;
+            let address = imports.thumb_tails[name];
+            let code =
+                bald_macho_arm::thumb_tail_entry(address, *stub).context("Thumb tail veneer cannot reach ARM stub")?;
+            let offset = section.offset as usize + (address - section.addr) as usize;
+            output[offset..offset + code.len()].copy_from_slice(&code);
+        }
+    }
     let mut local_got_rebases = write_objc(
         &mut output,
         synthetic,
@@ -379,7 +395,6 @@ fn emit_objc(plan: ObjcStubs<'_>, output: &mut [u8], name_table: &NameTable, out
             }
             ObjcEncoding::Arm64Full => write_objc_stub(output, stub_field, stub_address, selref_address, target),
             ObjcEncoding::Arm => {
-                bald_macho_arm::thumb_tail_entry(&mut output[stub_field..stub_field + stride]);
                 // Materialize PC-relative addresses for the selector and dispatcher slots.
                 for (word, value) in [
                     0xe59f_1010,

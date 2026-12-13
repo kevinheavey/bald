@@ -55,8 +55,7 @@ mod placement {
             flags,
             input_section: bald_macho_ids::InputSectionId::from_u32(0),
             relocs: vec![],
-            reloc_values: vec![],
-            rewritten: None,
+            extras: None,
         };
         let old = [old(), old()];
         kani::assume(old[0].addr != old[1].addr);

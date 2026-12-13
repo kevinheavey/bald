@@ -40,20 +40,21 @@ pub struct MachoSection {
     /// Atoms from one original section share an output segment and section name.
     pub input_section: InputSectionId,
     pub relocs: Vec<RelocationInfo>,
-    /// Parallel to `relocs`: the second word of a scattered 32-bit ARM
-    /// relocation (the target or subtrahend in-object address, per entry
-    /// kind), or the subtrahend address a non-scattered PAIR carried in its
-    /// own `r_address`. Zero for ordinary entries; empty means all zero.
+    /// Most sections borrow their bytes and need no ARM relocation metadata.
+    pub extras: Option<Box<SectionExtras>>,
+}
+
+#[derive(Default)]
+pub struct SectionExtras {
+    /// Scattered ARM values and PAIR addends, indexed like `relocs`.
+    /// An empty vector means every value is zero.
     pub reloc_values: Vec<i32>,
-    /// Bytes that REPLACE the object's own, when the linker has rewritten the
-    /// section. `__eh_frame` pruning is the only user: dropping the FDEs of
-    /// stripped functions changes the contents, not just which of them are
-    /// used, so the section can no longer be a window onto the input file.
+    /// Contents replaced by the linker, e.g. when pruning `__eh_frame`.
     pub rewritten: Option<Vec<u8>>,
 }
 
 #[cfg(target_pointer_width = "64")]
-const _: [(); 144] = [(); std::mem::size_of::<MachoSection>()];
+const _: [(); 104] = [(); std::mem::size_of::<MachoSection>()];
 
 impl MachoObject<'_> {
     /// A local ARM relocation can name a section instead of a symbol. Its
@@ -66,10 +67,20 @@ impl MachoObject<'_> {
     }
 }
 impl MachoSection {
+    pub fn extras_mut(&mut self) -> &mut SectionExtras {
+        self.extras.get_or_insert_with(Box::default)
+    }
+    pub fn rewritten(&self) -> Option<&[u8]> {
+        self.extras.as_ref()?.rewritten.as_deref()
+    }
+    pub fn reloc_values(&self) -> &[i32] {
+        self.extras.as_ref().map_or(&[], |extra| &extra.reloc_values)
+    }
+
     /// The scattered second word for `relocs[index]`, or zero.
     #[inline]
     pub fn reloc_value(&self, index: usize) -> i32 {
-        self.reloc_values.get(index).copied().unwrap_or(0)
+        self.reloc_values().get(index).copied().unwrap_or(0)
     }
 
     /// Whether the section is in `segment`, by its segment name.
@@ -297,8 +308,7 @@ impl<'link> MachoObject<'link> {
             alignment_offset: 0,
             input_section: InputSectionId::from_u32(1),
             relocs: Vec::new(),
-            reloc_values: Vec::new(),
-            rewritten: None,
+            extras: None,
         });
         object
     }
@@ -443,7 +453,7 @@ impl<'link> MachoObject<'link> {
 
     /// Raw bytes of a section (empty for zerofill).
     pub fn section_bytes<'a>(&'a self, sec: &'a MachoSection) -> &'a [u8] {
-        if let Some(b) = &sec.rewritten {
+        if let Some(b) = sec.rewritten() {
             return b;
         }
         if sec.is_zerofill() || sec.size == 0 {
@@ -551,7 +561,9 @@ fn parse_bytes_impl(name: String, data: &[u8]) -> Result<MachoObject<'_>> {
                     if sc.align >= 32 {
                         bail!("{name}: alignment {} of section {segname},{sectname} is too large", sc.align);
                     }
-                    sect_reserved1.push(sc.reserved1);
+                    if is32 {
+                        sect_reserved1.push(sc.reserved1);
+                    }
                     sections.push(MachoSection {
                         segname,
                         sectname,
@@ -572,8 +584,8 @@ fn parse_bytes_impl(name: String, data: &[u8]) -> Result<MachoObject<'_>> {
                             u32::try_from(sections.len()).map_err(|e| int_context(e, "too many Mach-O sections"))?,
                         ),
                         relocs,
-                        reloc_values,
-                        rewritten: None,
+                        extras: (!reloc_values.is_empty())
+                            .then(|| Box::new(SectionExtras { reloc_values, rewritten: None })),
                     });
                 }
             }
@@ -662,7 +674,6 @@ fn parse_bytes_impl(name: String, data: &[u8]) -> Result<MachoObject<'_>> {
             let first = sect_reserved1[si] as usize;
             let mut explicit: Vec<_> = sec.relocs.iter().map(|r| r.r_address).collect();
             explicit.sort_unstable();
-            sec.reloc_values.resize(sec.relocs.len(), 0);
             for slot in 0..(sec.size / 4) as usize {
                 let offset = i32::try_from(slot * 4).context("indirect pointer offset exceeds 2 GiB")?;
                 if explicit.binary_search(&offset).is_ok() {
@@ -694,7 +705,11 @@ fn parse_bytes_impl(name: String, data: &[u8]) -> Result<MachoObject<'_>> {
                     (2 << 25) | (1 << 27) | symbolnum
                 };
                 sec.relocs.push(RelocationInfo { r_address: offset, r_info: info });
-                sec.reloc_values.push(0);
+            }
+            if let Some(extra) = &mut sec.extras
+                && !extra.reloc_values.is_empty()
+            {
+                extra.reloc_values.resize(sec.relocs.len(), 0);
             }
         }
     }

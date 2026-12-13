@@ -22,7 +22,6 @@ pub fn write_stub(out: &mut [u8], arch: Arch, field: usize, stub_addr: u64, slot
             Le::put_at::<u32>(out, field + 2, rel as u32);
         }
         Arch::Arm => {
-            bald_macho_arm::thumb_tail_entry(&mut out[field..field + bald_macho_arm::IMPORT_STUB_SIZE]);
             // ld64's picsymbolstub: load the slot delta, add pc, jump through it.
             Le::put_at::<u32>(out, field, 0xe59f_c004); // ldr r12, [pc, #4]
             Le::put_at::<u32>(out, field + 4, 0xe08f_c00c); // add r12, pc, r12

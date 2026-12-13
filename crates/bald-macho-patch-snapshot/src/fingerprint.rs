@@ -114,7 +114,7 @@ pub(crate) fn plain(section: &MachoSection) -> bool {
         || name == "__cfstring"
         || name.starts_with("__objc")
         || name.starts_with("__swift");
-    section.sect_type() == REGULAR && !section.is_zerofill() && segment && !derived && section.rewritten.is_none()
+    section.sect_type() == REGULAR && !section.is_zerofill() && segment && !derived && section.rewritten().is_none()
 }
 
 fn mix(hash: u64, value: u64) -> u64 {

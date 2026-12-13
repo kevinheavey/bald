@@ -104,24 +104,21 @@ fn find_piece(pieces: &[(u64, u64, usize)], offset: u64) -> Option<&(u64, u64, u
 }
 
 /// Populate newly created atoms, retaining relocation order and paired entries.
-/// `values` parallels `relocs` (shorter means zero-filled).
+/// `values` is empty or parallels `relocs`.
 fn distribute_relocations(
     relocs: Vec<RelocationInfo>,
-    values: Vec<i32>,
+    values: &[i32],
     pieces: &[(u64, u64, usize)],
     sections: &mut [MachoSection],
 ) {
-    let values: &[i32] = if values.len() == relocs.len() { &values } else { &[] };
-    let value = |index: usize| values.get(index).copied().unwrap_or(0);
+    debug_assert!(values.is_empty() || values.len() == relocs.len());
     // With few relocations, searching just their targets is cheaper than
     // walking every atom. Otherwise exploit the usual descending order.
     if relocs.len() >= pieces.len() && relocs.is_sorted_by(|a, b| a.r_address as u64 >= b.r_address as u64) {
         let mut remaining = relocs.as_slice();
-        let mut remaining_values = values;
         for &(start, end, index) in pieces.iter().rev() {
             let outside = remaining.iter().take_while(|r| r.r_address as u64 >= end).count();
             remaining = &remaining[outside..];
-            remaining_values = &remaining_values[remaining_values.len().saturating_sub(remaining.len())..];
             let count = remaining.iter().take_while(|r| r.r_address as u64 >= start).count();
             sections[index].relocs = remaining[..count]
                 .iter()
@@ -131,16 +128,20 @@ fn distribute_relocations(
                     r
                 })
                 .collect();
-            sections[index].reloc_values = remaining_values[..count.min(remaining_values.len())].to_vec();
+            if !values.is_empty() && count != 0 {
+                let first = relocs.len() - remaining.len();
+                sections[index].extras_mut().reloc_values = values[first..first + count].to_vec();
+            }
             remaining = &remaining[count..];
-            remaining_values = &remaining_values[count.min(remaining_values.len())..];
         }
     } else {
         for (index, mut reloc) in relocs.into_iter().enumerate() {
             if let Some(&(start, _, index_)) = find_piece(pieces, reloc.r_address as u64) {
                 reloc.r_address -= start as i32;
                 sections[index_].relocs.push(reloc);
-                sections[index_].reloc_values.push(value(index));
+                if !values.is_empty() {
+                    sections[index_].extras_mut().reloc_values.push(values[index]);
+                }
             }
         }
     }
@@ -596,7 +597,7 @@ fn split_prepared_sections(
             continue;
         }
         let relocs = std::mem::take(&mut sec.relocs);
-        let reloc_values = std::mem::take(&mut sec.reloc_values);
+        let reloc_values = sec.reloc_values();
         for &(start, end, _) in &pieces[si] {
             // Data atoms preserve their section's alignment and address
             // modulus. Functions and strings infer their own alignment.
@@ -607,7 +608,7 @@ fn split_prepared_sections(
                 sec.align_pow2.min(addr.trailing_zeros())
             };
             new_secs.push(MachoSection {
-                rewritten: None,
+                extras: None,
                 segname: sec.segname,
                 sectname: sec.sectname,
                 addr,
@@ -618,7 +619,6 @@ fn split_prepared_sections(
                 alignment_offset: sec.alignment_offset + start,
                 input_section: sec.input_section,
                 relocs: Vec::new(),
-                reloc_values: Vec::new(),
             });
         }
         // Route each relocation once, preserving its original order
@@ -742,8 +742,7 @@ mod tests {
                     alignment_offset: 0,
                     input_section: InputSectionId::from_u32(0),
                     relocs: vec![],
-                    reloc_values: vec![],
-                    rewritten: None,
+                    extras: None,
                 })
                 .collect();
             let values: Vec<i32> = (0..relocs.len()).map(|i| 1000 + i as i32).collect();
@@ -760,7 +759,12 @@ mod tests {
                         .collect()
                 })
                 .collect();
-            distribute_relocations(relocs, values, &pieces, &mut sections);
+            distribute_relocations(relocs.clone(), &[], &pieces, &mut sections);
+            for sec in &mut sections {
+                assert!(sec.extras.is_none());
+                sec.relocs.clear();
+            }
+            distribute_relocations(relocs, &values, &pieces, &mut sections);
             for (piece, expected) in pieces.iter().zip(expected) {
                 let sec = &sections[piece.2];
                 let actual: Vec<_> =
@@ -794,8 +798,7 @@ mod tests {
                 alignment_offset: 0,
                 input_section: InputSectionId::from_u32(0),
                 relocs: vec![RelocationInfo { r_address: 8, r_info: 1 | (3 << 25) }],
-                reloc_values: vec![],
-                rewritten: None,
+                extras: None,
             });
             obj.symbols = values
                 .into_iter()
@@ -845,8 +848,7 @@ mod tests {
                 alignment_offset: 0,
                 input_section: InputSectionId::from_u32(0),
                 relocs: vec![],
-                reloc_values: vec![],
-                rewritten: None,
+                extras: None,
             });
             obj
         };

@@ -139,6 +139,7 @@ pub struct SyntheticRequest<'a> {
     pub got_names: &'a [NameId],
     pub local_got_names: &'a [NameId],
     pub commons: &'a FxHashMap<NameId, CommonDefinition>,
+    pub thumb_tails: Vec<NameId>,
     pub stub_size: usize,
     pub arch: Arch,
     pub got_const: bool,
@@ -172,6 +173,7 @@ pub struct SyntheticSections {
     pub objc_selrefs: Option<OutputSectionId>,
     pub objc_selrefs_base: u64,
     pub stubs: Option<OutputSectionId>,
+    pub thumb_tails: Option<(OutputSectionId, Vec<NameId>)>,
     pub got: Option<OutputSectionId>,
     pub common: Option<OutputSectionId>,
     pub common_layout: Vec<(NameId, u64, bool, usize)>,
@@ -212,7 +214,7 @@ fn table_size(count: usize, entry_size: usize, name: &str) -> Result<u64> {
 }
 
 fn validate_output_section_capacity(current: usize, requested: usize) -> Result<()> {
-    let maximum_additions = requested.checked_add(9).context("Mach-O synthetic-section count overflows usize")?;
+    let maximum_additions = requested.checked_add(10).context("Mach-O synthetic-section count overflows usize")?;
     let final_section_bound =
         current.checked_add(maximum_additions).context("Mach-O output-section count overflows usize")?;
     u32::try_from(final_section_bound).map_err(|e| int_context(e, "Mach-O output-section count exceeds u32"))?;
@@ -231,6 +233,7 @@ pub fn add(request: SyntheticRequest<'_>) -> Result<SyntheticSections> {
         local_got_names,
         commons,
         stub_size,
+        thumb_tails,
         arch,
         got_const,
         unwind: UnwindCounts { entries: cu_entry_count, lsdas: cu_lsda_count },
@@ -262,6 +265,7 @@ pub fn add(request: SyntheticRequest<'_>) -> Result<SyntheticSections> {
                 got_const && (!got_names.is_empty() || !local_got_names.is_empty() || incremental)
             }
             ("__DATA", "__thread_ptrs") => !tlvp_names.is_empty(),
+            ("__TEXT", "__thumb_thunks") => !thumb_tails.is_empty(),
             ("__TEXT", "__stubs") => !stub_names.is_empty() || incremental,
             ("__TEXT", "__unwind_info") => cu_entry_count != 0 && !no_unwind_info,
             _ => false,
@@ -362,6 +366,17 @@ pub fn add(request: SyntheticRequest<'_>) -> Result<SyntheticSections> {
             )
         },
     );
+    let tails = add_section_if(
+        out_secs,
+        !thumb_tails.is_empty(),
+        section(
+            "__TEXT",
+            "__thumb_thunks",
+            S_REGULAR | S_ATTR_PURE_INSTRUCTIONS | S_ATTR_SOME_INSTRUCTIONS,
+            2,
+            table_size(thumb_tails.len(), bald_macho_arm::THUMB_TAIL_SIZE, "Thumb tail veneers")?,
+        ),
+    );
     let got_slots =
         got_names.len().checked_add(local_got_names.len()).context("Mach-O GOT slot count exceeds usize")?;
     let got = add_section_if(
@@ -377,7 +392,7 @@ pub fn add(request: SyntheticRequest<'_>) -> Result<SyntheticSections> {
     );
     let (common, common_layout) = add_common(out_secs, commons, names, &routing)?;
     if routing.active() {
-        for id in [got, stubs, unwind, tlvp].into_iter().flatten() {
+        for id in [got, stubs, tails, unwind, tlvp].into_iter().flatten() {
             let own = &out_secs[id.index()];
             anyhow::ensure!(
                 !out_secs.iter().enumerate().any(|(index, other)| index != id.index()
@@ -410,6 +425,7 @@ pub fn add(request: SyntheticRequest<'_>) -> Result<SyntheticSections> {
         objc_selrefs,
         objc_selrefs_base,
         stubs,
+        thumb_tails: tails.map(|id| (id, thumb_tails)),
         got,
         common,
         common_layout,
