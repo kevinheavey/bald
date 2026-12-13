@@ -159,7 +159,7 @@ impl<'a> Scope<'a> {
                 {
                     return Err(Unsupported("nonisolated input after shared library".into()));
                 }
-                // Even a weak regular function in a selected member
+                // A weak function or object in a selected member
                 // outranks a later DSO. Require the executable export
                 // check for public winners. The earlier constraints
                 // rule out late pulls and archive demands from DSOs.

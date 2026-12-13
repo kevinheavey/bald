@@ -433,6 +433,11 @@ one-based position among the `--after` arguments. Keep a trusted record
 of their order. The pins identify individual snapshots and cannot show
 that a history is complete.
 
+Rust callers can initialize `HostedHistory::start(&initial)` once and
+call `history.validate(&edit)` in publication order. A failed stage leaves
+the last verified state intact. An independently verified image without
+replacement sections becomes the new baseline.
+
 The original pool must retain its extent and contents. A changed string
 section can grow and change its atom boundaries. Fixed-width constants
 keep the same element boundaries. Check every live copy against the new
@@ -440,6 +445,15 @@ input, including its new references. If an earlier copy remains inactive
 after growth, require its recorded address, complete contents and owner.
 Inactive bytes cannot satisfy a current use. The reported counts cover
 the final link only.
+
+The [inactive prefix proof](../bald-validate-merge/src/prior.rs) checks
+arbitrary bytes with up to 4 old bytes, 6 current bytes and 8 available
+output bytes. A complete current prefix wins. Otherwise only an exact,
+strictly shorter old copy can consume bytes as inactive. Kani rejected
+mutations that removed current-prefix priority, admitted a truncated
+copy or consumed one extra byte. The caller still proves the address,
+owner and live placement separately.
+
 See the [small two-edit case](tests/hosted_replacement.rs) and the
 [Cargo driver](../../scripts/validator-corpus.md#exercise-incremental-final-links-from-a-cargo-capture).
 Ambiguous proposals, new writable loads and arbitrary changes in object
@@ -580,7 +594,7 @@ body. Without the required evidence the checker declines the link.
 ```sh
 cargo test --locked -p 'bald-validate*'
 python3 scripts/kani.py bald-validate-got
-python3 scripts/kani.py bald-validate-pool
+python3 scripts/kani.py bald-validate-pool bald-validate-merge bald-validate-replacement
 python3 scripts/kani.py bald-validate-bindings
 python3 scripts/kani.py bald-validate-pie
 python3 scripts/kani.py bald-validate-dispatch bald-validate-provider bald-validate-client

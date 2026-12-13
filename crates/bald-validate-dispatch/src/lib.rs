@@ -110,10 +110,46 @@ pub fn local_slots(
     Ok(local)
 }
 
+/// Match every imported pointer by site, symbol and addend. GNU packs
+/// these into a suffix before IRELATIVE. LLD can interleave them with
+/// GLOB_DAT. Keep COPY and IRELATIVE layouts on the suffix path.
+pub fn pointers(
+    rows: &[[u8; 24]],
+    mut expected: BTreeMap<u64, (usize, i64)>,
+    tail: usize,
+    lld: bool,
+) -> Result<bool, ReadError> {
+    let end = rows.len().checked_sub(tail).ok_or("short IRELATIVE suffix")?;
+    let start = end.checked_sub(expected.len()).ok_or("missing imported pointer relocations")?;
+    let mixed = lld
+        && tail == 0
+        && !expected.is_empty()
+        && rows[start..].iter().any(|r| word(&r[8..]) == elf::R_X86_64_GLOB_DAT)
+        && !rows.iter().any(|r| word(&r[8..]) == elf::R_X86_64_COPY);
+    for row in &rows[if mixed { 0 } else { start }..end] {
+        let pointer = word(&row[8..]) == elf::R_X86_64_64;
+        if mixed && !pointer {
+            continue;
+        }
+        let place = long(row);
+        let index = word(&row[12..]) as usize;
+        let addend = i64::from_le_bytes(row[16..].try_into().unwrap());
+        if !pointer || expected.remove(&place) != Some((index, addend)) {
+            return Err(format!("wrong imported pointer relocation at {place:#x}").into());
+        }
+    }
+    if !expected.is_empty() {
+        return Err("missing imported pointer relocation".into());
+    }
+    Ok(mixed)
+}
+
 #[derive(Default)]
 pub struct Counts {
     pub relatives: usize,
     pub trailing: usize,
+    /// Every non-GOT row after the prefix is a verified absolute pointer.
+    pub mixed: bool,
     pub iplt: usize,
     pub local_count: usize,
     /// One new RX jump stub and its eager GOT target in the spare.
@@ -129,7 +165,7 @@ pub fn check(
     now: bool,
     tls_resolver: Option<u32>,
     reserved: bool,
-    Counts { relatives, trailing, iplt, local_count, stub }: Counts,
+    Counts { relatives, trailing, iplt, local_count, stub, mixed }: Counts,
     layout: &Prefix<'_>,
 ) -> Result<Vec<Slots>, ReadError> {
     let count = (view.symbols.data.len() / 24).checked_sub(1).ok_or("missing dynamic symbol sentinel")?;
@@ -157,7 +193,18 @@ pub fn check(
     let prefix = prefix_size(jumps);
     let rows = data.map_or(&[][..], |s| s.data.as_chunks::<24>().0);
     let end = rows.len().checked_sub(trailing).ok_or("short relocation suffix")?;
-    let global_rows = rows.get(layout.start(relatives)?..end).ok_or("short relative relocation prefix")?;
+    let start = layout.start(relatives)?;
+    let globals = rows.get(start..end).ok_or("short relative relocation prefix")?;
+    let kept;
+    let global_rows = if mixed {
+        kept = rows[start..].iter().copied().filter(|r| word(&r[8..]) != elf::R_X86_64_64).collect::<Vec<_>>();
+        if kept.len() != globals.len() {
+            return Err("wrong interleaved pointer count".into());
+        }
+        &kept
+    } else {
+        globals
+    };
     if let Some(reloc) = view.section(b".rela.dyn") {
         view.tags.require(elf::DT_RELA, reloc.addr)?;
         view.tags.require(elf::DT_RELASZ, reloc.size)?;
@@ -422,4 +469,27 @@ fn negative_displacements_and_wrong_resolver() {
     assert_eq!(decode(&bytes, 0x2010, 0x2000), Some((0x1000, 7)));
     assert_eq!(decode(&bytes, 0x2010, 0x2001), None);
     assert_eq!(decode(&bytes, u64::MAX - 15, 0), None);
+}
+
+#[test]
+fn absolute_pointer_batches_have_exact_members() {
+    let row = |kind: u32| {
+        let mut bytes = [0u8; 24];
+        bytes[..8].copy_from_slice(&0x1000u64.to_le_bytes());
+        bytes[8..12].copy_from_slice(&kind.to_le_bytes());
+        bytes[12..16].copy_from_slice(&7u32.to_le_bytes());
+        bytes
+    };
+    let p = row(elf::R_X86_64_64);
+    let g = row(elf::R_X86_64_GLOB_DAT);
+    let c = row(elf::R_X86_64_COPY);
+    let i = row(elf::R_X86_64_IRELATIVE);
+    let check = |rows: &[[u8; 24]], tail, lld| pointers(rows, BTreeMap::from([(0x1000, (7, 0))]), tail, lld);
+    assert!(check(&[p, g], 0, true).unwrap());
+    assert!(!check(&[g, c, p, i], 1, false).unwrap());
+    assert!(check(&[p, g], 0, false).is_err());
+    assert!(check(&[c, p, g], 0, true).is_err());
+    assert!(check(&[p, g, i], 1, true).is_err());
+    assert!(check(&[g], 0, true).is_err());
+    assert!(check(&[p, p, g], 0, true).is_err());
 }

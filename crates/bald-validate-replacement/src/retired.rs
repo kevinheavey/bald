@@ -6,6 +6,7 @@ use bald_validate_elf::ReadError::Unsupported;
 use bald_validate_elf::{Elf, ReadError, Section, parse, parse_pie};
 use bald_validate_invocation::{Driver, Invocation, select_dynamic};
 use bald_validate_merge::is_merge;
+use bald_validate_merge::prior::{self, Span};
 use bald_validate_placement::ordinary::Prior;
 use std::collections::BTreeMap;
 
@@ -251,14 +252,16 @@ impl Inputs<'_> {
             return Ok(None);
         }
         let current = objects[file].sections[section];
-        if current.flags & 32 == 0 || current.data.len() <= old.len() || bytes.starts_with(current.data) {
+        if current.flags & 32 == 0 {
             return Ok(None);
         }
-        if !bytes.starts_with(old) {
-            return Err(format!("changed inactive extension at {address:#x}").into());
-        }
+        let length = match prior::classify(old, current.data, bytes) {
+            Span::CheckLive => return Ok(None),
+            Span::Corrupt => return Err(format!("changed inactive extension at {address:#x}").into()),
+            Span::Inactive(length) => length,
+        };
         step.next.insert(address, ((pos, section), old.clone()));
-        Ok(Some(old.len()))
+        Ok(Some(length))
     }
 
     pub(super) fn record(&mut self, objects: &[Elf<'_>], extra: usize, copies: &BTreeMap<Id, (usize, u64)>) {

@@ -24,6 +24,8 @@ fn archive_extraction_follows_the_driver_even_when_the_argv_otherwise_matches() 
     };
     for (name, source) in [
         ("start.o", ".globl _start\n_start: call choose\nret\n"),
+        ("batch.o", ".globl _start\n_start: call standalone\ncall choose\nret\n"),
+        ("standalone.o", ".globl standalone\nstandalone: nop\nret\n"),
         ("first.o", ".globl choose\nchoose: mov $1,%eax\nret\n"),
         ("later.o", ".globl choose\nchoose: mov $2,%eax\nret\n"),
         ("chain.o", ".globl choose\nchoose: call finish\nret\n"),
@@ -37,6 +39,7 @@ fn archive_extraction_follows_the_driver_even_when_the_argv_otherwise_matches() 
     {
         run(Command::new("ar").args(["rcs", name, member]));
     }
+    run(Command::new("ar").args(["rcs", "batch.a", "finish.o", "standalone.o", "chain.o"]));
     run(Command::new("ar").args(["rcsT", "thin.a", "first.o"]));
     let flags = ["--no-fork", "--no-incremental", "--build-id=none", "-static", "-s", "-e", "_start", "-o", "out"];
     let check = |driver: &str, inputs: &[&str], expected: i32| {
@@ -65,6 +68,7 @@ fn archive_extraction_follows_the_driver_even_when_the_argv_otherwise_matches() 
         check(driver, &["late.a", "start.o", "early.a"], 1);
         for operands in [
             &["early.a", "start.o"][..],
+            &["batch.o", "batch.a"],
             &["start.o", "--start-group", "tail.a", "chain.a", "--end-group"],
             &["start.o", "tail.a", "chain.a", "tail.a"],
             &["start.o", "--whole-archive", "tail.a", "--no-whole-archive", "late.a"],

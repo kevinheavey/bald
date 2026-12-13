@@ -111,3 +111,91 @@ fn pulled_weak_function_precedes_a_strong_shared_definition() {
         }
     }
 }
+
+#[test]
+#[ignore = "requires Clang, GNU ar, glibc, Bald and the link_snapshot example"]
+fn pulled_weak_object_has_the_same_address_in_the_executable_and_versioned_provider() {
+    // The call to from_archive pulls a weak definition of token. Neither
+    // the stronger but undemanded member nor token@@EX_1 from the later
+    // DSO should replace its storage or version the executable export.
+    for driver in ["bfd", "lld"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let source = |file: &str, text: &str| std::fs::write(dir.join(file), text).unwrap();
+        source("member.c", "__attribute__((weak)) const int token=37; const int *from_archive(void){return &token;}");
+        source("other.c", "const int token=99;");
+        source("provider.c", "__attribute__((weak)) const int token=68; const int *provider(void){return &token;}");
+        source("exports", "EX_1 { global: token; provider; local: *; };");
+        let run = |program: &str, args: &[&str]| {
+            assert!(std::process::Command::new(program).args(args).current_dir(dir).status().unwrap().success());
+        };
+        run(
+            "clang",
+            &[
+                "-fPIC",
+                "-O2",
+                "-nostdlib",
+                "-shared",
+                "provider.c",
+                "-o",
+                "libweak.so",
+                "-Wl,-soname,libweak.so,--version-script=exports",
+            ],
+        );
+        run("clang", &["-fPIC", "-O2", "-c", "member.c", "other.c"]);
+        run("ar", &["crs", "libmember.a", "member.o", "other.o"]);
+        let saved = hosted::capture(
+            dir,
+            "clang",
+            driver,
+            "extern const int *from_archive(void), *provider(void);
+             const int *(*volatile table)(void) = provider;
+             int main(void){ const int *p = from_archive(); return (*p==37 && p==provider() && p==table()) ? 0:1; }",
+            &["-pie", "-Wl,--build-id=0x1234abcd", "libmember.a", "./libweak.so"],
+        );
+        let exe = std::process::Command::new(dir.join("app")).env("LD_LIBRARY_PATH", dir).status().unwrap();
+        assert!(exe.success());
+        validate_invocation(&saved.invocation, &saved.image).unwrap();
+        let elf = bald_validate_elf::parse_pie(&saved.image).unwrap();
+        let section = |name: &[u8]| elf.sections.iter().find(|s| s.name == name).unwrap();
+        let dynsym = section(b".dynsym");
+        let strings = section(b".dynstr").data;
+        let row = |name: &[u8]| {
+            dynsym
+                .data
+                .as_chunks::<24>()
+                .0
+                .iter()
+                .position(|r| {
+                    let at = u32::from_le_bytes(r[..4].try_into().unwrap()) as usize;
+                    strings[at..].starts_with(name)
+                })
+                .unwrap()
+        };
+        let token = row(b"token\0");
+        let at = dynsym.offset as usize + 24 * token;
+        let ver = section(b".gnu.version").offset as usize;
+        assert_eq!(saved.image[at + 4], 0x21);
+        assert_eq!(&saved.image[ver + 2 * token..][..2], &[1, 0]);
+        let version = saved.image[ver + 2 * row(b"provider\0")];
+        assert!(version > 1);
+        let reject = |offset: usize, change: u8, expected: &str| {
+            let mut bad = saved.image.clone();
+            bad[offset] ^= change;
+            let result = validate_invocation(&saved.invocation, &bad);
+            assert!(matches!(&result, Err(Error::Contradiction(s)) if s.contains(expected)), "{result:?}");
+        };
+        for offset in [4, 6, 8, 16] {
+            reject(at + offset, if offset == 4 { 0x30 } else { 1 }, "wrong executable export");
+        }
+        reject(ver + 2 * token, 1 ^ version, "wrong executable export");
+        // A function imported through both an ordinary call and a writable
+        // pointer receives the same runtime binding, but the preloader word
+        // is the PLT address only in GNU mode.
+        let ptr = elf.symbols.iter().find(|s| s.name == b"table").unwrap();
+        let data = &elf.sections[ptr.section];
+        let at = (data.offset + ptr.value - data.addr) as usize;
+        assert_eq!(saved.image[at..at + 8] == [0; 8], driver == "lld");
+        reject(at, 1, "relocation type 1 at");
+    }
+}

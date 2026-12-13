@@ -77,10 +77,10 @@ fn inventory(file: &Elf<'_>, object: bool, arm: bool) -> Result<(), Error> {
     Ok(())
 }
 
-fn loads(image: &Elf<'_>, arm: bool) -> Result<(), Error> {
+fn loads(image: &Elf<'_>, arm: bool, active: usize) -> Result<(), Error> {
     let mut stack = false;
     let mut next = 0;
-    for p in &image.segments {
+    for p in &image.segments[..active] {
         match p.kind {
             elf::PT_PHDR if p.align == 4 => {}
             elf::PT_NULL if arm => {} // already checked PT_ARM_EXIDX
@@ -163,16 +163,26 @@ fn definitions<'a>(inputs: &[Elf<'a>], image: &Elf<'_>, places: &Places, arm: bo
 /// Check a static i386 executable with default _start, ordered direct
 /// objects and no GC. Reject unsupported metadata and all unknown writes.
 pub fn validate_i386(objects: &[&[u8]], output: &[u8]) -> Result<Report, Error> {
-    check(objects, output, false)
+    check(objects, output, false, false)
 }
 
 /// ARMv7 EABI soft-float ELF32 with uniformly ARM or Thumb code per
 /// object. Validate both directions of BL/BLX interworking.
 pub fn validate_arm(objects: &[&[u8]], output: &[u8]) -> Result<Report, Error> {
-    check(objects, output, true)
+    check(objects, output, true, false)
 }
 
-fn check(objects: &[&[u8]], output: &[u8], arm: bool) -> Result<Report, Error> {
+/// As validate_i386, requiring the incremental text and header slots.
+pub fn validate_i386_reserved(objects: &[&[u8]], output: &[u8]) -> Result<Report, Error> {
+    check(objects, output, false, true)
+}
+
+/// As validate_arm, requiring the incremental text and header slots.
+pub fn validate_arm_reserved(objects: &[&[u8]], output: &[u8]) -> Result<Report, Error> {
+    check(objects, output, true, true)
+}
+
+fn check(objects: &[&[u8]], output: &[u8], arm: bool, reserved: bool) -> Result<Report, Error> {
     let mut inputs = Vec::new();
     for (file, bytes) in objects.iter().enumerate() {
         let obj = reader::read(bytes, true, arm).map_err(|e| Unsupported(format!("input {file}: {e}")))?;
@@ -181,6 +191,19 @@ fn check(objects: &[&[u8]], output: &[u8], arm: bool) -> Result<Report, Error> {
     }
     let mut image = reader::read(output, false, arm)?;
     inventory(&image, false, arm)?;
+    let active = if reserved {
+        let count = image.segments.len().checked_sub(4).ok_or("short ELF32 header table")?;
+        let start = image.phoff as usize + 32 * count;
+        if output.get(start..start + 128) != Some(&[0; 128]) {
+            return Err("wrong reserved ELF32 headers".into());
+        }
+        count
+    } else {
+        image.segments.len()
+    };
+    if image.segments[..active].iter().any(|p| p.kind == elf::PT_NULL) {
+        return Err("unexpected ELF32 PT_NULL".into());
+    }
     let sections = inputs
         .iter()
         .enumerate()
@@ -192,10 +215,10 @@ fn check(objects: &[&[u8]], output: &[u8], arm: bool) -> Result<Report, Error> {
                 .map(move |(idx, s)| ((file, idx), s, false))
         })
         .collect();
-    let layout = ordinary::Layout::from_inputs(sections, 0, false, false, false, false).map_err(placement)?;
+    let layout = ordinary::Layout::from_inputs(sections, 0, false, false, false, reserved).map_err(placement)?;
     let places = layout.locate(&inputs, &image, false, None, |name| arm && name == b".ARM.exidx").map_err(placement)?;
-    let states = if arm { Some(ehabi::check(&inputs, &mut image, &places)?) } else { None };
-    loads(&image, arm)?;
+    let states = if arm { Some(ehabi::check(&inputs, &mut image, &places, reserved)?) } else { None };
+    loads(&image, arm, active)?;
     let globals = definitions(&inputs, &image, &places, arm)?;
-    rel::check(&inputs, &image, &places, &globals, states.as_deref())
+    rel::check(&inputs, &image, &places, &globals, states.as_deref(), reserved)
 }

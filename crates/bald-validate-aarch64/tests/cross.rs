@@ -129,6 +129,13 @@ fn freestanding_c_and_assembly() {
             let report = validate(&objects, &image).unwrap();
             assert_eq!((report.sections, report.fields, report.globals), (5, 8, 8));
             controls(&objects, &image, bti);
+            if bti && !reference {
+                for bytes in objects.into_iter().chain([image.as_slice()]) {
+                    for end in 0..bytes.len() {
+                        assert!(parse_aarch64(&bytes[..end]).is_err(), "accepted AArch64 prefix {end}");
+                    }
+                }
+            }
         }
     }
 }
@@ -179,6 +186,34 @@ fn shared_range_extension_veneers_in_both_directions() {
             let name = b"__AArch64AbsLongThunk_far";
             let marker = image.windows(name.len()).position(|s| s == name).unwrap();
             reject(marker, b"X", "symbol");
+
+            // Swap both thunk destinations and the synthetic symbols
+            // attesting to them. The call sites still disagree with the
+            // input. Repair all three BLs to obtain a second valid island.
+            let table = elf.sections.iter().find(|s| s.name == b".symtab").unwrap().offset as usize;
+            let position = |name: &[u8]| table + 24 * elf.symbols.iter().position(|s| s.name == name).unwrap() + 8;
+            let alt = file + (wrong - text) as usize;
+            let far = symbol(name);
+            let mut swapped = image.clone();
+            for (at, value) in [
+                (position(name), wrong),
+                (position(b"__AArch64AbsLongThunk_alt"), far),
+                (stub + 8, symbol(b"alt")),
+                (alt + 8, symbol(b"far")),
+            ] {
+                swapped[at..at + 8].copy_from_slice(&value.to_le_bytes());
+            }
+            for (off, to) in [(0, far), (4, far), (8, wrong)] {
+                let result = validate_at(&objects, &swapped, &starts);
+                assert!(matches!(&result, Err(ReadError::Malformed(s)) if s.contains("expected target")), "{result:?}");
+                let call = 0x9400_0000 | u32::try_from((to - text - off as u64) / 4).unwrap();
+                swapped[file + off..file + off + 4].copy_from_slice(&call.to_le_bytes());
+            }
+            assert_eq!(validate_at(&objects, &swapped, &starts).unwrap().veneers, 2);
+            let path = dir.join("out");
+            fs::write(&path, swapped).unwrap();
+            assert_eq!(Command::new("qemu-aarch64").arg(path).status().unwrap().code(), Some(42));
+
             if !reference {
                 reject(file + 20, &[1], "unexplained veneer bytes");
             }

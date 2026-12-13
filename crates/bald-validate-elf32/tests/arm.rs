@@ -72,6 +72,23 @@ fn controls(inputs: &[&[u8]], image: &[u8], states: [bool; 3]) {
     reject(exidx + 24, 2, "PT_ARM_EXIDX");
     reject(attrs + 17, 1, "attributes");
 
+    // Reverse the invoke symbol's Thumb state and agree with it in
+    // both the caller and the callback. The call and destination are
+    // word aligned, so switching BL/BLX preserves the displacement.
+    let address = u32::from_le_bytes(image[data + 4..data + 8].try_into().unwrap());
+    assert_eq!(address & 2, 0);
+    assert_eq!(h.e_entry(Le) & 2, 0);
+    let mut changed = image.to_vec();
+    changed[function(image, address)] ^= 1;
+    changed[data + 4] ^= 1;
+    if start {
+        changed[text + 3] ^= 0x10;
+    } else {
+        changed[text + 3] = if bridge { 0xeb } else { 0xfa };
+    }
+    let result = validate_arm(inputs, &changed);
+    assert!(matches!(&result, Err(ReadError::Malformed(s)) if s.contains("symbol binding")), "{states:?} {result:?}");
+
     let bad_input = |object: usize, at: usize, reason: &str| {
         let mut changed = inputs[object].to_vec();
         changed[at] ^= 1;
@@ -139,6 +156,15 @@ fn arm_and_thumb_interworking() {
             assert!(validate_i386(&inputs, &image).is_err());
             assert_eq!(Command::new("qemu-arm").arg(&out).status().unwrap().code(), Some(42));
             controls(&inputs, &image, states);
+            if mask == 0 && !reference {
+                for end in 0..image.len() {
+                    assert!(validate_arm(&inputs, &image[..end]).is_err(), "accepted ARM prefix {end}");
+                }
+                for end in 0..inputs[2].len() {
+                    let truncated = [inputs[0], inputs[1], &inputs[2][..end]];
+                    assert!(validate_arm(&truncated, &image).is_err(), "accepted C input prefix {end}");
+                }
+            }
         }
     }
 }

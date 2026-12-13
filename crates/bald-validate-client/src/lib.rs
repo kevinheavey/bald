@@ -68,6 +68,7 @@ pub struct Client<'a> {
     imported_pointers: BTreeMap<(usize, usize), usize>,
     dynamic_fields: usize,
     pie: bool,
+    lld: bool,
     local: BTreeMap<u64, u64>,
     scope: binding::Scope,
     indirect: bald_validate_startup::ifunc::hosted::Plan,
@@ -144,9 +145,11 @@ impl<'a> Client<'a> {
         self.imports[row - 1].plt
     }
 
-    /// Bald stores just the input addend before the loader writes S + A.
-    pub fn has_pointer(&self, file: usize, symbol: usize) -> bool {
-        self.imported_pointers.contains_key(&(file, symbol))
+    /// Before the loader writes S + A, GNU mode seeds the word with
+    /// any existing PLT address plus A. LLD mode stores just A.
+    pub fn pointer(&self, file: usize, symbol: usize) -> Option<u64> {
+        let &row = self.imported_pointers.get(&(file, symbol))?;
+        Some(if self.lld { 0 } else { self.imports[row - 1].plt.unwrap_or(0) })
     }
 
     pub fn indirect(&self) -> &bald_validate_startup::ifunc::hosted::Plan {
@@ -355,6 +358,7 @@ pub fn check<'a>(
         dynamic_fields,
         local,
         pie: image.kind == elf::ET_DYN,
+        lld,
         scope: binding::Scope::default(),
         tls: Default::default(),
         indirect: bald_validate_startup::ifunc::hosted::check(objects, image, &view, &address, lld, reserved)?,
@@ -441,7 +445,7 @@ pub fn check<'a>(
     if view.strings.data.split(|&b| b == 0).any(|s| !s.is_empty() && !names.contains(s)) {
         return Err("unexplained client dynamic string".into());
     }
-    let (relatives, packed, trailing) = rebases::check(objects, image, &mut view, &address, mode, &client)?;
+    let (relatives, packed, trailing, mixed) = rebases::check(objects, image, &mut view, &address, mode, &client)?;
     // A replacement may append a new GLOB_DAT after the COPY block.
     // Dispatch verifies that row and the new RX jump independently.
     if stub.is_some() && trailing != 0 {
@@ -449,13 +453,14 @@ pub fn check<'a>(
     }
     let trailing = copies.check(image, &view, trailing + usize::from(stub.is_some()), lld, objects, &address)?;
     client.dynamic_fields += packed;
+    let local_count = client.local.len();
     let slots = dispatch::check(
         image,
         &mut view,
         request.now,
         resolver,
         reserved,
-        dispatch::Counts { relatives, trailing, iplt: client.indirect.plt_tail, local_count: client.local.len(), stub },
+        dispatch::Counts { relatives, trailing, iplt: client.indirect.plt_tail, local_count, stub, mixed },
         &prefix,
     )?;
     let helper = client.imports.iter().position(|i| i.name == helper).and_then(|i| slots.get(i)?.plt);

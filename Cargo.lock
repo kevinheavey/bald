@@ -22513,6 +22513,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-validate-wasm"
+version = "0.1.0"
+dependencies = [
+ "tempfile",
+ "wasmparser",
+]
+
+[[package]]
 name = "bald-veneer-bins"
 version = "8.0.0"
 dependencies = [

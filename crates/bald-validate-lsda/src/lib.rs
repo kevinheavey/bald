@@ -44,6 +44,30 @@ impl<'a> Tables<'a> {
     pub fn target(&self, field: &Rela, indirect: bool) -> Result<&'a [u8]> {
         let obj = self.obj;
         let symbol = obj.symbols.get(field.symbol).ok_or("missing exception reference")?;
+        // Clang can pack several indirect type pointers in one .data
+        // array. An input section addend must identify a complete cell.
+        if indirect
+            && (symbol.bind, symbol.kind, symbol.value) == (0, 3, 0)
+            && let Some(s) = obj.sections.get(symbol.section)
+            && s.name == b".data"
+            && s.size > 8
+        {
+            let at = usize::try_from(field.addend).map_err(|_| "negative type pointer")?;
+            let fields = self.fields(symbol.section);
+            if s.flags != 3
+                || s.kind != 1
+                || s.align < 8
+                || s.size != s.data.len() as u64
+                || s.data.len() != fields.len() * 8
+                || !at.is_multiple_of(8)
+                || s.data.iter().any(|&b| b != 0)
+                || fields.iter().enumerate().any(|(i, r)| (r.offset, r.kind, r.addend) != (i as u64 * 8, 1, 0))
+            {
+                return Err("unsupported indirect type array");
+            }
+            let r = fields.get(at / 8).ok_or("type reference outside indirect array")?;
+            return Ok(obj.symbols.get(r.symbol).ok_or("missing type symbol")?.name);
+        }
         if field.addend != 0 {
             return Err("exception reference with offset");
         }
@@ -464,6 +488,30 @@ fn unsorted_fields_and_shared_cells_remain_owned_exactly_once() {
         assert!(check(&obj).is_err());
         obj.relas.pop();
     }
+    // Two independently addressed slots in Clang's packed .data.
+    obj.sections[3] = Section { data: &[0; 16], size: 16, align: 8, ..cell };
+    let second = Rela { section: 3, symbol: 5, offset: 8, ..personality };
+    obj.relas.push(second);
+    obj.relas[0].addend = 8;
+    check(&obj).unwrap();
+    for offset in [-8, 1, 7, 9, 16, i64::MAX] {
+        obj.relas[0].addend = offset;
+        assert!(check(&obj).is_err());
+    }
+    obj.relas[0].addend = 8;
+    for bad in [
+        Rela { offset: 0, ..second },
+        Rela { kind: 2, ..second },
+        Rela { addend: 1, ..second },
+        Rela { symbol: 4, ..second },
+    ] {
+        obj.relas[4] = bad;
+        assert!(check(&obj).is_err());
+    }
+    obj.relas[4] = second;
+    obj.sections[3].data = &[1; 16];
+    assert!(check(&obj).is_err());
+    obj.sections[3].data = &[0; 16];
     obj.relas[2].symbol = 2;
     assert!(check(&obj).is_err());
 }

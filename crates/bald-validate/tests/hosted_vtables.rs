@@ -114,3 +114,36 @@ fn check(compiler: &str, driver: &str, packed: bool) {
     }
     reject(&bad, "relocation type");
 }
+
+#[test]
+#[ignore = "requires Clang, glibc, Bald and the link_snapshot example"]
+fn lld_checks_an_imported_pointer_before_a_later_global_slot() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("stream.c");
+    fs::write(&path, "#include <stdio.h>\nint stream(void){return stdout != NULL;}\n").unwrap();
+    let saved = hosted::link(
+        "clang",
+        "lld",
+        "extern int puts(const char*), stream(void);
+         int (*volatile sink)(const char*)=puts;
+         int main(void){return !stream() || sink(\"ok\")<0;}",
+        &["-pie", "-fPIC", "-Wl,--build-id=0x1234abcd", path.to_str().unwrap()],
+        b"ok\n",
+    );
+    validate_invocation(&saved.invocation, &saved.image).unwrap();
+    let image = parse_pie(&saved.image).unwrap();
+    let table = image.sections.iter().find(|s| s.name == b".rela.dyn").unwrap();
+    let rows = table.data.as_chunks::<24>().0;
+    let pointer = rows.iter().position(|r| r[8..12] == 1u32.to_le_bytes()).unwrap();
+    let later = rows.iter().rposition(|r| r[8..12] == 6u32.to_le_bytes()).unwrap();
+    assert!(later > pointer);
+    let at = table.offset as usize;
+    for (row, offset, reason) in
+        [(pointer, 12, "wrong imported pointer relocation"), (later, 0, "invalid or duplicate GLOB_DAT")]
+    {
+        let mut bad = saved.image.clone();
+        bad[at + row * 24 + offset] ^= 1;
+        let err = validate_invocation(&saved.invocation, &bad).unwrap_err();
+        assert!(matches!(&err,Error::Contradiction(s) if s.contains(reason)), "{err}");
+    }
+}

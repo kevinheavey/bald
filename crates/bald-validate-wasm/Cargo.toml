@@ -1,0 +1,17 @@
+[package]
+name = "bald-validate-wasm"
+version = "0.1.0"
+publish = false
+license.workspace = true
+repository.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+wasmparser = { version = "0.258.0", default-features = false, features = ["validate", "features", "simd", "hash-collections"] }
+
+[dev-dependencies]
+tempfile.workspace = true

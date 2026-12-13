@@ -147,10 +147,10 @@ pub fn field_target(
         return Err(Unsupported("non-PC-relative client field".into()));
     }
     let address = match r.kind {
-        1 if client.has_pointer(file, r.symbol) => Some(0),
+        1 => client.pointer(file, r.symbol).or_else(|| client.direct(file, r.symbol)),
         2 => client.got(file, r.symbol).or_else(|| client.direct(file, r.symbol)),
         4 => client.target(file, r.symbol),
-        1 | 10 | 11 => client.direct(file, r.symbol),
+        10 | 11 => client.direct(file, r.symbol),
         _ => None,
     };
     Ok(address)

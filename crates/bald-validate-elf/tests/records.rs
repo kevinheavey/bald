@@ -152,3 +152,49 @@ fn separate_pie_records_from_static_relocation_obligations() {
         bytes[RELA + 32] = 24;
     }
 }
+
+#[test]
+fn static_cross_targets_require_their_machine_class_and_abi() {
+    use bald_validate_elf::{parse_aarch64, parse_riscv64};
+    use object::elf;
+    for (machine, op, kind) in
+        [(elf::EM_AARCH64, 0x9400_0000u32, elf::R_AARCH64_CALL26), (elf::EM_RISCV, 0x0000_00ef, elf::R_RISCV_JAL)]
+    {
+        let mut bytes = object();
+        bytes[18..20].copy_from_slice(&machine.to_le_bytes());
+        bytes[TEXT + 32] = 4;
+        bytes[384..388].copy_from_slice(&op.to_le_bytes());
+        bytes[FIELD] = 0;
+        bytes[FIELD + 8..FIELD + 12].copy_from_slice(&kind.to_le_bytes());
+        bytes[FIELD + 16..].fill(0);
+        let riscv = machine == elf::EM_RISCV;
+        let reader = if riscv { parse_riscv64 } else { parse_aarch64 };
+        let parsed = reader(&bytes).unwrap();
+        assert_eq!(parsed.relas[0].kind, kind);
+        assert!(parse(&bytes).is_err());
+        assert_eq!(parse_aarch64(&bytes).is_err(), riscv);
+        assert_eq!(parse_riscv64(&bytes).is_ok(), riscv);
+        for end in 0..bytes.len() {
+            assert!(reader(&bytes[..end]).is_err(), "accepted {machine} prefix {end}");
+        }
+        for (offset, value) in [
+            (4, 1),
+            (5, 2),
+            (7, 3),
+            (8, 1),
+            (48, 4),
+            (51, 0x80),
+            (TEXT + 31, 0xff),
+            (RELA + 40, 2),
+            (RELA + 44, 5),
+            (SYM + 6, 5),
+            (FIELD + 15, 0xff),
+        ] {
+            let mut bad = bytes.clone();
+            bad[offset] = value;
+            assert!(reader(&bad).is_err(), "{machine} at {offset}");
+        }
+        bytes[48] = 1;
+        assert_eq!(reader(&bytes).is_ok(), riscv, "RVC flag");
+    }
+}

@@ -62,6 +62,24 @@ fn controls(inputs: &[&[u8]], image: &[u8], no_relax: bool, compressed: bool) {
         reject(offset(b"_start") + symbol(b"_start").size as usize, &0x0010_0013_u32.to_le_bytes(), "alignment");
         assert!(matches!(validate(inputs,image,true),Err(ReadError::Malformed(msg)) if msg.contains("unpermitted")));
     }
+    // Give the wrong live body the expected symbol name too. Both
+    // calls (JAL and AUIPC/JALR) now agree with the output symbol table.
+    // Reordering complete rows, on the other hand, is immaterial.
+    let table = elf.sections.iter().find(|s| s.name == b".symtab").unwrap().offset as usize;
+    let row = |name: &[u8]| table + 24 * elf.symbols.iter().position(|s| s.name == name).unwrap();
+    let calc = row(b"calc");
+    let other_row = row(b"other");
+    let mut swapped = image.to_vec();
+    swapped[calc..calc + 24].copy_from_slice(&image[other_row..other_row + 24]);
+    swapped[other_row..other_row + 24].copy_from_slice(&image[calc..calc + 24]);
+    validate(inputs, &swapped, no_relax).unwrap();
+    for i in [calc, other_row] {
+        swapped[i..i + 4].copy_from_slice(&image[i..i + 4]);
+    }
+    let (field, opcode) = if no_relax { (at + 4, word(at + 4) & 0xfffff) } else { (at, 0xef) };
+    swapped[field..field + 4].copy_from_slice(&((delta << 20) | opcode).to_le_bytes());
+    let result = validate(inputs, &swapped, no_relax);
+    assert!(matches!(&result, Err(ReadError::Malformed(s)) if s.contains("wrong RV64 symbol")), "{result:?}");
     if compressed {
         let start = offset(b"_start");
         reject(48, &[0], "RVC flag");
@@ -150,6 +168,13 @@ fn exercise(compressed: bool, branch: bool) {
                 }
             );
             controls(&objects, &image, no_relax, compressed);
+            if compressed && !reference && !no_relax {
+                for bytes in objects.into_iter().chain([image.as_slice()]) {
+                    for end in 0..bytes.len() {
+                        assert!(parse_riscv64(&bytes[..end]).is_err(), "accepted RV64 prefix {end}");
+                    }
+                }
+            }
         }
     }
 }

@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod fixed;
+pub mod prior;
 
 use bald_validate_elf::{Elf, Rela, Section};
 use std::collections::{BTreeMap, BTreeSet};

@@ -54,6 +54,29 @@ fn controls(inputs: &[&[u8]], image: &[u8]) {
         let at = data + 4 * slot;
         reject(at + 3, &[image[at + 3] ^ 0x80], "REL field");
     }
+    // The PLT32 call and the last PC32 edge name the same function.
+    // Switch them both to another live body, then exchange the output
+    // names so that both displacements agree with the forged symbol.
+    let strings = tables.section_by_name(Le, b".strtab").unwrap().1.data(Le, image).unwrap();
+    let word = |at: usize| u32::from_le_bytes(image[at..at + 4].try_into().unwrap());
+    let row = |name: &[u8]| {
+        (symtab..symtab + symbols.len())
+            .step_by(16)
+            .find(|&at| strings[word(at) as usize..].split(|&b| b == 0).next() == Some(name))
+            .unwrap()
+    };
+    let compute = row(b"compute");
+    let other = row(b"other");
+    let delta = word(other + 4).wrapping_sub(word(compute + 4));
+    let mut bad = image.to_vec();
+    for at in [text + 1, data + 16] {
+        bad[at..at + 4].copy_from_slice(&word(at).wrapping_add(delta).to_le_bytes());
+    }
+    assert!(matches!(validate_i386(inputs, &bad), Err(ReadError::Malformed(s)) if s.contains("REL field")));
+    bad[compute..compute + 4].copy_from_slice(&word(other).to_le_bytes());
+    bad[other..other + 4].copy_from_slice(&word(compute).to_le_bytes());
+    assert!(matches!(validate_i386(inputs, &bad), Err(ReadError::Malformed(s)) if s.contains("symbol binding")));
+
     let source = section(inputs[0], b".text");
     let field = section(inputs[0], b".data");
     for at in [source + 1, field + 4, field + 11] {
@@ -90,6 +113,7 @@ fn real_i386_implicit_addends() {
                 target,
                 "-O2",
                 "-ffreestanding",
+                "-fcf-protection=none",
                 "-fno-pic",
                 "-fno-stack-protector",
                 "-fno-unwind-tables",
