@@ -1290,6 +1290,9 @@ fn relro_range_stops_at_a_relro_section_placed_apart() {
 
 /// `--section-start=.tbss=` far from `.tdata` would stretch PT_TLS over the
 /// sections between; GNU ld refuses it as "TLS sections are not adjacent".
+/// ld.lld links it, but `.tbss` then lies inside PT_TLS's file image and
+/// starts every thread with the file's bytes instead of zeros, so bald
+/// refuses it as ld.lld too.
 #[test]
 fn tls_sections_placed_apart_are_refused() {
     let Some(mut t) = TestDir::x86_64() else { return };
@@ -1300,11 +1303,13 @@ fn tls_sections_placed_apart_are_refused() {
          .section .tbss,\"awT\",@nobits\n.p2align 6\n.zero 16\n\
          .data\n.quad 1\n",
     );
-    // An aligned `.tbss` alone is fine.
-    t.link_ok(&[]);
-    let (_, out) = t.link(&["--section-start=.tbss=0x600000"]);
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(!out.status.success() && stderr.contains("TLS sections are not adjacent"), "{stderr}");
+    for flavor in [&[][..], &["-flavor", "ld.lld"]] {
+        // An aligned `.tbss` alone is fine.
+        t.link_ok(flavor);
+        let (_, out) = t.link(&[flavor, &["--section-start=.tbss=0x600000"]].concat());
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && stderr.contains("TLS sections are not adjacent"), "{flavor:?}: {stderr}");
+    }
 }
 
 /// `etext`, `_edata` and `_end` mark positions in the section order, as in
