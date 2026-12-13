@@ -54,7 +54,7 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(
     if !matches!(action, ParseAction::Unrecognized) {
         return Ok(action);
     }
-    if compat::handle(arg, argv, &mut *state.input)? {
+    if compat::handle(arg, argv, &mut *state.input, state.common.mode.lld())? {
         return Ok(ParseAction::Handled);
     }
     if layout::handle(

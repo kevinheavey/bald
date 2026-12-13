@@ -173,6 +173,11 @@ fn a34_args_16_ignored_numeric_values_are_still_validated() {
     for argv in [&["-G8", "a.o"][..], &["--gpsize=0x10", "a.o"], &["--max-cache-size=100", "a.o"]] {
         assert!(parsed("ld.bfd", argv).is_ok(), "{argv:?}");
     }
+    // LLD 23's ld.lld takes -G's value and never reads it.
+    for argv in [&["-Gx", "a.o"][..], &["-G", "0x", "a.o"], &["-G8x", "a.o"]] {
+        assert!(parsed("ld.lld", argv).is_ok(), "{argv:?}");
+    }
+    assert!(parsed("ld.lld", &["--gpsize=x", "a.o"]).is_err());
 }
 
 /// GNU ld's lexsup.c compares `--orphan-handling` values with
