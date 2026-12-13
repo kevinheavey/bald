@@ -77,25 +77,68 @@ type Generation = ([u8; 16], Option<Arc<Zeroed>>);
 
 /// Read the record beside `cache` for [`of`] to answer from.
 pub fn load(cache: &Path, generation: &[u8; 16]) {
-    load_with_empty(cache, generation, None);
+    remember(generation, read(cache, generation));
 }
 
-pub fn load_with_empty(cache: &Path, generation: &[u8; 16], known_empty: Option<bald_elf_replace_room::NoZeroed>) {
-    let record = if known_empty.is_some() { Some(Zeroed::default()) } else { read(cache, generation) }.map(Arc::new);
+/// Register the snapshot's table, including an empty one, for its own generation.
+///
+/// ```compile_fail,E0061
+/// fn mix(snapshot: bald_elf_replace_room::TableSnapshot<'_>, other: &[u8; 16]) {
+///     bald_elf_replace_zeroed::load_with_empty(snapshot, other);
+/// }
+/// ```
+#[inline]
+pub fn load_with_empty(snapshot: bald_elf_replace_room::TableSnapshot<'_>) {
+    let (generation, cache) = snapshot.zeroed_source();
+    let record = match cache {
+        Some(cache) => read(cache, generation),
+        None => Some(Zeroed::default()),
+    };
+    remember(generation, record);
+}
+
+fn remember(generation: &[u8; 16], record: Option<Zeroed>) {
+    let record = record.map(Arc::new);
     READ.with(|read| {
         read.retain(|(of, _)| of != generation);
         read.push((*generation, record));
     });
 }
 
-/// The record [`load`] read for `generation`, if there was one.
+/// The record [`load`] or [`load_with_empty`] registered for `generation`, if known.
 pub fn of(generation: &[u8; 16]) -> Option<Arc<Zeroed>> {
     READ.with(|read| read.iter().find(|(of, _)| of == generation).and_then(|(_, record)| record.clone()))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{load, of, read, write};
+    use super::{load, load_with_empty, of, read, write};
+
+    #[test]
+    fn empty_and_populated_tables_keep_their_own_generation() {
+        use bald_elf_replace_room::{EmptyTables, NoZeroed, Room, snapshot, write_with_tables};
+
+        let directory = tempfile::tempdir().unwrap();
+        let a = directory.path().join("a.cache");
+        let b = directory.path().join("b.cache");
+        let empty = EmptyTables { zeroed: Some(NoZeroed), ..EmptyTables::default() };
+        write_with_tables(&a, [3; 16], Room::default(), empty);
+        let first = snapshot(&a, &[3; 16]).1;
+        write(&b, [4; 16], &[(7, 3, 0x4000, 0x80)]);
+        let second = snapshot(&b, &[4; 16]).1;
+        load_with_empty(second);
+        load_with_empty(first);
+        assert!(of(&[3; 16]).unwrap().is_empty());
+        assert_eq!(of(&[4; 16]).unwrap()[&7], [(3, 0x4000, 0x80)]);
+
+        // A stale certificate cannot turn a missing table into an empty one.
+        load_with_empty(snapshot(&a, &[5; 16]).1);
+        assert!(of(&[5; 16]).is_none());
+        // Unconditional loads still consult the side file.
+        load(&a, &[3; 16]);
+        assert!(of(&[3; 16]).is_none());
+        assert_eq!(of(&[4; 16]).unwrap()[&7], [(3, 0x4000, 0x80)]);
+    }
 
     #[test]
     fn the_record_is_read_by_the_link_that_left_it() {
