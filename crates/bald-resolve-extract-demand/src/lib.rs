@@ -6,7 +6,7 @@ use bald_par::{Par, ParIteratorExt};
 use bald_resolve_demand_preparation as preparation;
 use bald_resolve_demand_state::candidates::{Candidates, Referrers};
 use bald_resolve_demand_state::definers;
-use bald_resolve_demand_state::{FirstSeen, PluginRescan};
+use bald_resolve_demand_state::{DemandSlot, FirstSeen, PluginRescan};
 use bald_resolve_extract_demand_interest::Interest;
 use bald_resolve_extract_types::demand::{Kind as DemandKind, group_limit, settled_shared};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
@@ -176,39 +176,35 @@ impl DemandScan {
         scan.interest.hits = Arc::default();
     }
     pub fn omit_ir_reference(&mut self, keys: &NameHashKeys, name: &[u8]) {
-        if let Some(slot) = self.interest.names.find(name_confirm(keys, name), name.len())
-            && let Some(at) = Arc::make_mut(&mut self.seen).plugin_reference.get_mut(slot)
-        {
-            *at = usize::MAX;
+        if let Some(slot) = self.interest.names.find(name_confirm(keys, name), name.len()) {
+            Arc::make_mut(&mut self.seen).omit_ir_reference(DemandSlot(slot));
         }
     }
     pub fn script_events(&mut self, keys: &NameHashKeys, events: &[(&[u8], usize, bool)]) {
         self.kept.retain(|library| !events.iter().any(|&(_, at, defined)| defined && at <= *library));
         for &(name, at, defined) in events {
             if let Some(slot) = self.interest.names.find(name_confirm(keys, name), name.len()) {
-                let seen = Arc::make_mut(&mut self.seen);
-                let position = if defined { &mut seen.definition[slot] } else { &mut seen.reference[slot] };
-                *position = (*position).min(if defined { at.saturating_sub(1) } else { at });
+                Arc::make_mut(&mut self.seen).script_event(DemandSlot(slot), at, defined);
             }
         }
     }
     pub fn root_ir_reference(&mut self, keys: &NameHashKeys, name: &[u8], library: usize) {
         if let Some(slot) = self.interest.names.find(name_confirm(keys, name), name.len()) {
-            Arc::make_mut(&mut self.seen).root_ir_reference(slot, library);
+            Arc::make_mut(&mut self.seen).root_ir_reference(DemandSlot(slot), library);
         }
     }
     pub fn retain_ir_dependencies(&mut self) -> bool {
-        if self.seen.retain_ir_dependencies || !self.seen.weak_replaced_ir() {
+        if self.seen.retains_ir_dependencies() || !self.seen.weak_replaced_ir() {
             return false;
         }
-        Arc::make_mut(&mut self.seen).retain_ir_dependencies = true;
+        Arc::make_mut(&mut self.seen).retain_ir_dependencies();
         true
     }
     pub fn replaced_ir(&self, keys: &NameHashKeys, (name, library, end): (&[u8], usize, usize)) -> bool {
         self.interest
             .names
             .find(name_confirm(keys, name), name.len())
-            .is_some_and(|slot| self.seen.replaced_ir(slot, library, end))
+            .is_some_and(|slot| self.seen.replaced_ir(DemandSlot(slot), library, end))
     }
     pub fn catalog(&self) -> DemandCatalog {
         self.clone().into_catalog()
@@ -282,7 +278,7 @@ impl DemandScan {
         let Some(probe) = probe.as_mut() else { return never };
         probe.prepare_group_query(live);
         probe.update(par, &demand);
-        if !probe.seen.plugin_reference.is_empty() {
+        if !probe.seen.plugin_references().is_empty() {
             return never;
         }
         let names = &self.interest.names;
@@ -359,7 +355,7 @@ impl DemandScan {
                     .keys()
                     .zip(&scan.slots[position])
                     .any(|(&name, &slot)| {
-                        scan.seen.definition[slot] >= index
+                        scan.seen.definition(DemandSlot(slot)) >= index
                             && undefined
                                 .iter()
                                 .chain(forced)
@@ -569,72 +565,27 @@ impl DemandScan {
         }
     }
     fn merge_impl<const LATE: bool>(&mut self, hits: impl Iterator<Item = Vec<(usize, DemandKind)>>) {
-        let mut weak = false;
-        for (file, hits) in hits.enumerate().filter(|(_, hits)| !hits.is_empty()) {
-            let seen = Arc::make_mut(&mut self.seen);
-            let policy = self.plugin_rescan.as_deref().filter(|policy| LATE && policy.inputs.contains(&file));
-            let arrival = if LATE {
-                self.arrivals.binary_search_by_key(&file, |load| load.0).map_or(file, |index| self.arrivals[index].1)
-            } else {
-                file
-            };
-            let mut input = InputHistory { seen, policy, arrival };
-            for hit in hits {
-                weak |= input.record(hit);
+        let mut files = hits.enumerate().filter(|(_, hits)| !hits.is_empty());
+        // Empty scans must not clone a shared history.
+        let Some(first) = files.next() else { return };
+        Arc::make_mut(&mut self.seen).record_batch(|batch| {
+            let mut next = Some(first);
+            while let Some((file, hits)) = next {
+                let policy = self.plugin_rescan.as_deref().filter(|policy| LATE && policy.inputs.contains(&file));
+                let arrival = if LATE {
+                    self.arrivals
+                        .binary_search_by_key(&file, |load| load.0)
+                        .map_or(file, |index| self.arrivals[index].1)
+                } else {
+                    file
+                };
+                batch.file(arrival, policy, hits.into_iter().map(|(slot, kind)| (DemandSlot(slot), kind)));
+                next = files.next();
             }
-        }
-        if weak {
-            Arc::make_mut(&mut self.seen).order_weak_references();
-        }
+        });
     }
     fn position(&self, library: usize) -> Option<usize> {
         self.libraries.binary_search(&library).ok()
-    }
-}
-// Every hit from a file shares its arrival and plugin rescan policy.
-// Apply each (slot, kind) pair to all affected histories together.
-struct InputHistory<'a> {
-    seen: &'a mut FirstSeen,
-    policy: Option<&'a PluginRescan>,
-    arrival: usize,
-}
-impl InputHistory<'_> {
-    /// Returns whether the weak references need sorting.
-    #[inline]
-    fn record(&mut self, (slot, kind): (usize, DemandKind)) -> bool {
-        let seen = &mut *self.seen;
-        let (policy, arrival) = (self.policy, self.arrival);
-        let (first, at) = match kind {
-            DemandKind::WeakReference => {
-                seen.weak_reference.push((slot, arrival));
-                return true;
-            }
-            DemandKind::PluginWeakReference => return false,
-            DemandKind::Reference => (&mut seen.reference[slot], arrival),
-            DemandKind::PluginReference => {
-                let at = policy.filter(|policy| !policy.original.contains(&slot)).map_or(arrival, |p| p.boundary);
-                (seen.plugin_reference_slot(slot, policy.is_some()), at)
-            }
-            DemandKind::PluginDefinition => {
-                seen.plugin_definition.insert(slot);
-                (&mut seen.definition[slot], arrival)
-            }
-            DemandKind::WeakDefinition | DemandKind::StrongDefinition | DemandKind::Common => {
-                (&mut seen.definition[slot], arrival)
-            }
-        };
-        *first = (*first).min(at);
-        let first = match kind {
-            DemandKind::Common => &mut seen.common[slot],
-            DemandKind::StrongDefinition | DemandKind::PluginDefinition => &mut seen.strong_definition[slot],
-            DemandKind::Reference
-            | DemandKind::PluginReference
-            | DemandKind::WeakReference
-            | DemandKind::PluginWeakReference
-            | DemandKind::WeakDefinition => return false,
-        };
-        *first = (*first).min(at);
-        false
     }
 }
 struct Demand<'a, T> {
@@ -877,16 +828,17 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
         let boundary = self.boundary(library);
         let common_boundary = if self.plugin_rescan.is_some() { group_limit(self.files, library) } else { boundary };
         let regular = candidates.guarded.iter().any(|&(name, symbol, slot)| {
+            let slot = DemandSlot(slot);
             let first_reference = seen.reference_at(slot, name, symbol, library, boundary);
             let reference = first_reference < boundary
-                && seen.definition[slot] >= library
+                && seen.definition(slot) >= library
                 && (first_reference < library
-                    || seen.definition[slot] >= boundary
+                    || seen.definition(slot) >= boundary
                     || !self.settled_at_group_end(boundary, name))
                 && !self.shared_definition_before(par, scan, library, name);
-            let common = seen.common[slot] < common_boundary
+            let common = seen.common(slot) < common_boundary
                 && dso.displaces_common(symbol)
-                && seen.strong_definition[slot] >= if seen.common[slot] < library { library } else { common_boundary }
+                && seen.strong_definition(slot) >= if seen.common(slot) < library { library } else { common_boundary }
                 && !self.shared_before(library).any(|(index, earlier)| {
                     self.kept(index, earlier)
                         && earlier.definition(name).is_some_and(|symbol| earlier.displaces_common(symbol))
@@ -946,7 +898,8 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
                                 || scan.seen.settled_before_plugin(
                                     scan.interest
                                         .names
-                                        .find(name_confirm(self.name_hash_keys, reference.name), reference.name.len()),
+                                        .find(name_confirm(self.name_hash_keys, reference.name), reference.name.len())
+                                        .map(DemandSlot),
                                     self.plugin_rescan.as_deref(),
                                 )))
                         && !self.shared_definition_before(par, scan, library, reference.name)
@@ -959,23 +912,4 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
             self.evaluate(par, libraries, Some(&mut cache));
         }
     }
-}
-
-#[test]
-fn definition_histories_share_slot_and_arrival() {
-    let mut seen = FirstSeen::new(2);
-    InputHistory { seen: &mut seen, policy: None, arrival: 7 }.record((1, DemandKind::PluginDefinition));
-    assert!(seen.plugin_definition.contains(&1));
-    assert_eq!(seen.strong_definition[1], 7);
-    InputHistory { seen: &mut seen, policy: None, arrival: 5 }.record((1, DemandKind::StrongDefinition));
-    InputHistory { seen: &mut seen, policy: None, arrival: 3 }.record((1, DemandKind::Common));
-    InputHistory { seen: &mut seen, policy: None, arrival: 4 }.record((0, DemandKind::WeakDefinition));
-    assert_eq!(seen.definition, [4, 3]);
-    assert_eq!(seen.common, [usize::MAX, 3]);
-    assert_eq!(seen.strong_definition, [usize::MAX, 5]);
-    seen.forget_inputs();
-    InputHistory { seen: &mut seen, policy: None, arrival: 9 }.record((0, DemandKind::StrongDefinition));
-    assert_eq!(seen.definition, [9, usize::MAX]);
-    assert_eq!(seen.strong_definition, [9, usize::MAX]);
-    assert!(seen.plugin_definition.is_empty());
 }

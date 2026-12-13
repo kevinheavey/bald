@@ -1,5 +1,5 @@
 //! Filter immutable first-read facts without changing demand-query publication order.
-use crate::FirstSeen;
+use crate::{DemandSlot, FirstSeen};
 use bald_dso_definitions::DsoSym;
 use bald_dynamic::SharedObject;
 use rustc_hash::FxHashMap;
@@ -165,7 +165,7 @@ impl<'link> Candidates<'link> {
     ) -> Self {
         let accepts = |name: &[u8], symbol: &DsoSym<'_>, slot: usize| {
             (if PLUGIN {
-                seen.reference_at(slot, name, symbol, library, boundary) < boundary
+                seen.reference_at(DemandSlot(slot), name, symbol, library, boundary) < boundary
             } else {
                 seen.reference[slot] < boundary
             }) && seen.definition[slot] >= library
