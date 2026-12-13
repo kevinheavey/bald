@@ -28,6 +28,7 @@ fn fixture_header(
 
 #[allow(dead_code, reason = "called through kani::stub")]
 fn fixture_members<'a, const COFF_MACHINE: bool>(
+    _: &bald_par::Par,
     root: Option<&Path>,
     path: &'a Path,
     _: &mut Metadata<COFF_MACHINE>,
@@ -96,7 +97,7 @@ fn two_archives_choose_the_first_concrete_format_then_bitcode_then_unknown() {
     let first = usize::from(kani::any::<u8>() & 3);
     let second = usize::from(kani::any::<u8>() & 3);
     let inputs = [file_input(FIRST[first]), file_input(SECOND[second])];
-    let (detected, _) = detect_with_elf_arch(None, &inputs, &[]);
+    let (detected, _) = bald_par::Par::enter(|par| detect_with_elf_arch(par, None, &inputs, &[]));
     let expected = if first >= 2 {
         first
     } else if second >= 2 {
@@ -171,6 +172,7 @@ fn mixed_header(root: Option<&Path>, path: &Path, remap: Option<InputRemap<'_>>,
 
 #[allow(dead_code, reason = "called through kani::stub")]
 fn unexpected_members<'a, const COFF_MACHINE: bool>(
+    _: &bald_par::Par,
     _: Option<&Path>,
     _: &'a Path,
     _: &mut Metadata<COFF_MACHINE>,
@@ -203,7 +205,7 @@ fn first_nonbinary_loose_object_selects_the_backend_before_archive_members() {
         _ => [one, two, archive],
     };
     let expected = FORMATS[if binary { second } else { first }];
-    let (detected, arch) = detect_with_elf_arch(None, &inputs, &[]);
+    let (detected, arch) = bald_par::Par::enter(|par| detect_with_elf_arch(par, None, &inputs, &[]));
     assert!(matches!(detected, Detection::Recognized(fmt) if fmt == expected));
     assert_eq!(arch, (expected == InputFormat::Elf).then_some(ElfArch::X86_64));
     let archive_before_winner = slot == 0 || (slot == 1 && binary);
@@ -249,7 +251,8 @@ fn auto_lld_defers_a_missing_header_to_the_first_eligible_backend() {
         1 => [x, object, y],
         _ => [x, y, object],
     };
-    let (result, arch, _) = detect_with_remap(None, &inputs, &[], None, DetectFlags { lld, open_target });
+    let (result, arch, _) =
+        bald_par::Par::enter(|par| detect_with_remap(par, None, &inputs, &[], None, DetectFlags { lld, open_target }));
     let choose = !binary && (slot == 0 || lld && open_target);
     if choose {
         assert!(matches!(result, Detection::Recognized(format) if format == FORMATS[fmt]));
