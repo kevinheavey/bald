@@ -7992,14 +7992,17 @@ name = "bald-layout-dyn-gnu-order"
 version = "10.0.0"
 dependencies = [
  "anyhow",
+ "bald-address-domains",
  "bald-dso-gnu-hash",
  "bald-elf-abi",
  "bald-elf-hash",
  "bald-elf-types",
+ "bald-input-elf32",
  "bald-input-types",
  "bald-layout-merge-types",
  "bald-layout-types",
  "bald-output-dyn-meta",
+ "bald-output-dyn-symbols",
  "bald-par",
  "bald-parallel-write",
  "bald-rayon",

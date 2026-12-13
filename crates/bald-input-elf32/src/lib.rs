@@ -98,6 +98,24 @@ fn u32_at<const BE: bool>(d: &[u8], o: usize) -> Result<u32> {
     Ok(if BE { v.swap_bytes() } else { v })
 }
 
+/// Convert whole ELF32 symbol records into the ELF64 representation
+/// consumed by the object and shared-library readers.
+pub fn widen_symbols<const BE: bool>(raw: &[[u8; 16]], dst: &mut [[u8; 24]]) -> Result<()> {
+    assert_eq!(raw.len(), dst.len());
+    for (e, d) in raw.iter().zip(dst) {
+        let sym = Sym {
+            st_name: u32_at::<BE>(e, 0)?,
+            st_info: e[12],
+            st_other: e[13],
+            st_shndx: u16_at::<BE, 14>(e)?,
+            st_value: u32_at::<BE>(e, 4)? as u64,
+            st_size: u32_at::<BE>(e, 8)? as u64,
+        };
+        d.copy_from_slice(bytemuck::bytes_of(&sym));
+    }
+    Ok(())
+}
+
 /// An SHF_COMPRESSED section's content behind its Elf32_Chdr, inflated;
 /// `None` when it does not inflate, which the parser reports in its turn.
 fn inflate<const BE: bool>(raw: &[u8]) -> Option<Vec<u8>> {
@@ -461,17 +479,7 @@ fn widen_in<'link, const BE: bool, const DEDUP: bool>(
         let dst = &mut out[at..copied_end];
         match h[1] {
             SHT_SYMTAB | SHT_DYNSYM => {
-                for (e, d) in raw.as_chunks::<SYM32>().0.iter().zip(dst.as_chunks_mut::<24>().0) {
-                    let sym = Sym {
-                        st_name: u32_at::<BE>(e, 0)?,
-                        st_info: e[12],
-                        st_other: e[13],
-                        st_shndx: u16_at::<BE, 14>(e)?,
-                        st_value: u32_at::<BE>(e, 4)? as u64,
-                        st_size: u32_at::<BE>(e, 8)? as u64,
-                    };
-                    d.copy_from_slice(bytemuck::bytes_of(&sym));
-                }
+                widen_symbols::<BE>(raw.as_chunks::<SYM32>().0, dst.as_chunks_mut::<24>().0)?;
             }
             SHT_REL | SHT_RELA => {
                 let source = match relocations[i] {

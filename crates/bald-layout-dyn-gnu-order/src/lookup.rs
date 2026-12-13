@@ -1,12 +1,14 @@
 use super::{DynsymTables, Par, order};
+use bald_address_domains::FileOffset;
 use bald_dso_gnu_hash::{GnuHash, Lookup};
 use bald_elf_abi::Sym;
 use bald_elf_hash::GnuHashShape;
-use bald_elf_types::{Arch, STB_GLOBAL, STB_WEAK, VERSYM_HIDDEN};
+use bald_elf_types::{Arch, STB_GLOBAL, STB_WEAK, STT_OBJECT, VERSYM_HIDDEN};
 use bald_input_types::{DynamicSymbolId, GlobalId};
 use bald_layout_merge_types::OutputSectionId;
 use bald_layout_types::{DynStringOffset, DynamicSymbolHash, DynsymMap};
-use bald_output_dyn_meta::{HashLayout, write_hash_tables};
+use bald_output_dyn_meta::{HashLayout, VersionLayout, write_hash_tables, write_version_tables};
+use bald_output_dyn_symbols::write_symbol_payloads;
 use bald_test_support_output_section::section;
 
 // Input rows supply the spelling, binding and version. Carry the original
@@ -58,6 +60,8 @@ fn check<const N: usize>(par: &Par, names: &[u8; N], mask: u8, cached: bool, elf
         false,
     );
 
+    // Nonzero high bytes distinguish widening, truncation and field swaps.
+    let base = if elf32 { 0x8123_4500 } else { 0x1_8123_4500 };
     let null = Sym { st_name: 0, st_info: 0, st_other: 0, st_shndx: 0, st_value: 0, st_size: 0 };
     let mut symbols = vec![null; N + 1];
     assert_eq!(ids.len(), N);
@@ -70,10 +74,11 @@ fn check<const N: usize>(par: &Par, names: &[u8; N], mask: u8, cached: bool, elf
         assert_eq!(offsets[k].index(), 2 * i + 1);
         symbols[k + 1] = Sym {
             st_name: offsets[k].get(),
-            st_info: (if weak[i] { STB_WEAK } else { STB_GLOBAL }) << 4,
+            st_info: ((if weak[i] { STB_WEAK } else { STB_GLOBAL }) << 4) | STT_OBJECT,
             st_shndx: 1,
-            st_value: i as u64,
-            ..null
+            st_value: base + i as u64,
+            st_other: if i == 0 { 3 } else { 0 }, // STV_PROTECTED or STV_DEFAULT
+            st_size: 0x1020 + i as u64,
         };
     }
     // Keep the exact length visible to the verifier after the parallel gather.
@@ -84,7 +89,7 @@ fn check<const N: usize>(par: &Par, names: &[u8; N], mask: u8, cached: bool, elf
     let word = arch.word_size();
     let shape = GnuHashShape::new(N as u32, word as u32 * 8);
     let size = shape.table_size(N as u32, word);
-    let sections = [section(b"", 0, 1, size, 8, 0)];
+    let sections = [section(b".gnu.hash", 0, 1, size, 8, 0)];
     let layout = HashLayout {
         arch,
         outsecs: &sections,
@@ -100,15 +105,102 @@ fn check<const N: usize>(par: &Par, names: &[u8; N], mask: u8, cached: bool, elf
     assert!(write_hash_tables(bytes, layout, &symbols).is_ok());
     #[cfg(kani)]
     let bytes = checked_table(bytes, elf32);
-    let table = GnuHash::parse(bytes, symbols.len(), elf32).unwrap();
-    let lookup = Lookup::new(&symbols, &strings, Some(&versions), &[], 1, 0, Some(table));
+    let mut image = [u64::MAX; 34];
+    let mut widened = [[0xff; 24]; 9];
+    let (rows, names, decoded_versions) = round_trip(elf32, &symbols, &strings, &versions, &mut image, &mut widened);
+    assert_eq!(decoded_versions[0], 0);
+    let table = GnuHash::parse(bytes, rows.len(), elf32).unwrap();
+    let lookup = Lookup::new(rows, names, Some(decoded_versions), &[], 1, 0, Some(table));
     assert!(lookup.hashed());
-    let found = lookup.find(&[query]).map(|index| symbols[index].st_value as usize);
+    let found = lookup.find(&[query]).map(|index| (rows[index].st_value - base) as usize);
     assert!(found == expected);
     for k in 0..N {
         assert_eq!(versions[k + 1], original[ids[k].index() + 1]);
     }
     found
+}
+
+// Write the three positional tables at nonzero offsets. Read only after
+// all writes so a later writer cannot silently clobber an earlier table.
+fn round_trip<'a>(
+    elf32: bool,
+    symbols: &'a [Sym],
+    strings: &'a [u8],
+    versions: &'a [u16],
+    storage: &'a mut [u64; 34],
+    widened: &'a mut [[u8; 24]; 9],
+) -> (&'a [Sym], &'a [u8], &'a [u16]) {
+    let image: &mut [u8] = bytemuck::cast_slice_mut(storage);
+    let arch = if elf32 { Arch::X86 } else { Arch::X86_64 };
+    let count = symbols.len();
+    let dynstr = 8..8 + strings.len();
+    let start = dynstr.end.next_multiple_of(8);
+    let dynsym = start..start + count * if elf32 { 16 } else { 24 };
+    let versym = dynsym.end..dynsym.end + 2 * count;
+    let mut sections = [section(b".gnu.version", 0, 1, versym.len() as u64, 2, 0)];
+    sections[0].offset = FileOffset::new(versym.start as u64);
+    assert!(
+        write_symbol_payloads(
+            image,
+            arch,
+            None,
+            (dynstr.clone(), strings),
+            (dynsym.clone(), symbols),
+            <[u8]>::copy_from_slice,
+        )
+        .is_ok()
+    );
+    let version_layout = VersionLayout {
+        outsecs: &sections,
+        gnu_version_sec: Some(OutputSectionId::from_u32(0)),
+        gnu_version_r_sec: None,
+        gnu_version_d_sec: None,
+        versym: versions,
+        verneeds: &[],
+        verdefs: &[],
+    };
+    assert!(write_version_tables(image, version_layout).is_ok());
+
+    let names = &image[dynstr];
+    for i in 0..strings.len() {
+        assert_eq!(names[i], strings[i]);
+    }
+    let decoded_versions: &[u16] = bytemuck::cast_slice(&image[versym]);
+    assert_eq!(decoded_versions.len(), count);
+    assert_eq!(versions.len(), count);
+    // The shared-object reader casts native rows after ELF32 widening.
+    let rows: &[Sym] = if elf32 {
+        let dst = &mut widened[..count];
+        assert!(bald_input_elf32::widen_symbols::<false>(bytemuck::cast_slice(&image[dynsym]), dst).is_ok());
+        bytemuck::cast_slice(dst)
+    } else {
+        bytemuck::cast_slice(&image[dynsym])
+    };
+    assert_eq!(rows.len(), count);
+    for i in 0..count {
+        assert_eq!(decoded_versions[i], versions[i]);
+        let (row, input) = (rows[i], symbols[i]);
+        assert!(row.st_name == input.st_name && row.st_info == input.st_info && row.st_other == input.st_other);
+        assert!(row.st_shndx == input.st_shndx && row.st_value == input.st_value && row.st_size == input.st_size);
+    }
+    (rows, names, decoded_versions)
+}
+
+// The eight-export lookup and the serializer together exceed 16 GiB.
+// The separate proof uses arbitrary records and checks the entire result.
+// The output buffers are scratch space and never observed by the caller.
+#[cfg(kani)]
+#[allow(dead_code, reason = "called through kani::stub")]
+fn verified_elf64_tables<'a>(
+    elf32: bool,
+    symbols: &'a [Sym],
+    strings: &'a [u8],
+    versions: &'a [u16],
+    _: &'a mut [u64; 34],
+    _: &'a mut [[u8; 24]; 9],
+) -> (&'a [Sym], &'a [u8], &'a [u16]) {
+    assert!(!elf32 && symbols.len() == 9 && strings.len() == 17 && versions.len() == 9);
+    (symbols, strings, versions)
 }
 
 // A concrete intermediate value keeps the reader's loop bounds independent
@@ -178,6 +270,103 @@ fn one_byte_hash_with_arbitrary_suffix() {
     kani::cover!(n == 2, "last string");
 }
 
+#[cfg(kani)]
+#[kani::proof]
+#[kani::stub(std::fmt::format, unexpected_format)]
+#[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
+#[kani::stub(<anyhow::Error as std::ops::Drop>::drop, unexpected_error)]
+#[kani::stub(<std::backtrace::Backtrace as std::fmt::Display>::fmt, unexpected_trace)]
+#[kani::unwind(18)]
+fn elf64_export_tables_round_trip() {
+    let symbols: [Sym; 9] = bytemuck::cast(kani::any::<[[u8; 24]; 9]>());
+    let strings: [u8; 17] = kani::any();
+    let versions: [u16; 9] = kani::any();
+    let mut image = [u64::MAX; 34];
+    let mut widened = [[0xff; 24]; 9];
+    let (rows, names, decoded) = round_trip(false, &symbols, &strings, &versions, &mut image, &mut widened);
+    kani::cover!(rows[8].st_value == u64::MAX && decoded[8] == VERSYM_HIDDEN | 2, "last row has a hidden version");
+    kani::cover!(rows[0].st_value == 0 && names[0] == 0 && names[16] == 0, "string table boundaries");
+}
+
+// The lookup fixtures use a few concrete addresses. Check the record codec
+// separately over every field, including both sides of the narrowing limits.
+#[cfg(kani)]
+#[kani::proof]
+#[kani::stub(std::fmt::format, unexpected_format)]
+#[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
+#[kani::stub(<anyhow::Error as std::ops::Drop>::drop, unexpected_error)]
+#[kani::stub(<std::backtrace::Backtrace as std::fmt::Display>::fmt, unexpected_trace)]
+#[kani::unwind(10)]
+fn elf64_symbol_and_string_payloads_match_abi() {
+    let input: Sym = bytemuck::cast(kani::any::<[u8; 24]>());
+    let strings: [u8; 4] = kani::any();
+    let mut image = [0xff; 33];
+    assert!(
+        write_symbol_payloads(
+            &mut image,
+            Arch::X86_64,
+            None,
+            (3..7, &strings),
+            (8..32, &[input]),
+            <[u8]>::copy_from_slice,
+        )
+        .is_ok()
+    );
+    assert!(image[..3] == [0xff; 3] && image[7] == 0xff && image[32] == 0xff);
+    assert!(image[3..7] == strings);
+    let bytes = &image[8..32];
+    assert!(bytes[0..4] == input.st_name.to_le_bytes());
+    assert!(bytes[4] == input.st_info && bytes[5] == input.st_other);
+    assert!(bytes[6..8] == input.st_shndx.to_le_bytes());
+    assert!(bytes[8..16] == input.st_value.to_le_bytes());
+    assert!(bytes[16..24] == input.st_size.to_le_bytes());
+    kani::cover!(input.st_value == u64::MAX && input.st_size == 0, "full-width address");
+    kani::cover!(input.st_value == 0 && input.st_size == u64::MAX, "full-width size");
+}
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::stub(std::fmt::format, unexpected_format)]
+#[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
+#[kani::stub(<anyhow::Error as std::ops::Drop>::drop, unexpected_error)]
+#[kani::stub(<std::backtrace::Backtrace as std::fmt::Display>::fmt, unexpected_trace)]
+#[kani::unwind(6)]
+fn elf32_symbol_round_trip_or_range_error() {
+    use bald_elf_abi::Sym32;
+    use bald_elf_types::STT_TLS;
+
+    let input: Sym = bytemuck::cast(kani::any::<[u8; 24]>());
+    let max = u64::from(u32::MAX);
+    // A negative TLS offset fits when its magnitude fits an ELF32 word.
+    let negative_tls = input.sym_type() == STT_TLS && input.st_value > max && input.st_value.wrapping_neg() <= max;
+    let fits = input.st_size <= max && (input.st_value <= max || negative_tls);
+    let result = Sym32::try_from(&input);
+    assert_eq!(result.is_ok(), fits);
+    let Ok(record) = result else {
+        kani::cover!(input.st_value == max + 1 && input.st_size == 0, "first oversized value");
+        kani::cover!(input.st_size == max + 1 && input.st_value == 0, "first oversized size");
+        return;
+    };
+
+    // Pin the ABI offsets independently so matching writer and reader
+    // mistakes cannot cancel each other out.
+    let bytes: [u8; 16] = bytemuck::cast(record);
+    assert!(bytes[0..4] == input.st_name.to_le_bytes());
+    assert!(bytes[4..8] == (input.st_value as u32).to_le_bytes());
+    assert!(bytes[8..12] == (input.st_size as u32).to_le_bytes());
+    assert!(bytes[12] == input.st_info && bytes[13] == input.st_other);
+    assert!(bytes[14..16] == input.st_shndx.to_le_bytes());
+
+    let mut widened = [[0; 24]];
+    assert!(bald_input_elf32::widen_symbols::<false>(&[bytes], &mut widened).is_ok());
+    let output: Sym = bytemuck::cast(widened[0]);
+    assert!(output.st_name == input.st_name && output.st_info == input.st_info && output.st_other == input.st_other);
+    assert!(output.st_shndx == input.st_shndx && output.st_size == input.st_size);
+    assert!(output.st_value == (input.st_value & max));
+    kani::cover!(input.st_value == max && input.st_size == max, "maximum unsigned fields");
+    kani::cover!(negative_tls && output.st_value == 1, "most negative supported TLS offset");
+}
+
 // A and B differ only in the bit reused for chain termination. At four
 // exports they share a bucket. At eight, they fall into different buckets
 // and the input forces the real scatter and all four gathers.
@@ -189,6 +378,7 @@ fn one_byte_hash_with_arbitrary_suffix() {
 #[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
 #[kani::stub(<anyhow::Error as std::ops::Drop>::drop, unexpected_error)]
 #[kani::stub(<std::backtrace::Backtrace as std::fmt::Display>::fmt, unexpected_trace)]
+#[kani::stub(round_trip, verified_elf64_tables)]
 #[kani::unwind(20)]
 fn reordered_exports_resolve_to_original_definitions() {
     let query = kani::any();
