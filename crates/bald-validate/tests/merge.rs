@@ -61,3 +61,72 @@ fn pooled_addresses_are_checked_even_when_both_strings_are_valid() {
         }
     }
 }
+
+#[test]
+fn mixed_object_symbols_and_cross_object_fields_have_independent_addresses() {
+    let dir = tempfile::tempdir().unwrap();
+    let entry = assemble(
+        dir.path(),
+        "entry.o",
+        r#"
+        .text
+        .globl _start
+        _start: lea wide(%rip),%rax
+        ret
+        .data
+        .quad plain, wide+4, aligned
+        .section .rodata,"a",@progbits
+        .byte 1,2,3,4
+        "#,
+    );
+    let strings = assemble(
+        dir.path(),
+        "strings.o",
+        r#"
+        .section .rodata.str1.1,"aMS",@progbits,1
+        .globl plain
+        .type plain,@object
+        plain: .asciz "elm"
+        .size plain,.-plain
+        .section .rodata.str1.8,"aMS",@progbits,1
+        .balign 8
+        .globl aligned
+        .type aligned,@object
+        aligned: .asciz "pine"
+        .size aligned,.-aligned
+        .section .rodata.str4.4,"aMS",@progbits,4
+        .balign 4
+        .globl wide
+        .type wide,@object
+        wide: .long 97,98,0
+        .size wide,.-wide
+        "#,
+    );
+    let inputs = [entry.as_slice(), strings.as_slice()];
+    for stripped in [true, false] {
+        let options = Options { stripped, ..Options::default() };
+        let good = link(dir.path(), &["entry.o", "strings.o"], false, stripped);
+        let coverage = validate(&options, &inputs, &good).unwrap();
+        assert_eq!((coverage.fields, coverage.sections), (4, 6));
+        let out = parse(&good).unwrap();
+        let data = out.sections.iter().find(|s| s.name == b".data").unwrap();
+        let at = data.offset as usize;
+        let mut bad = good.clone();
+        bad[at..at + 8].copy_from_slice(&data.data[16..24]);
+        assert!(
+            matches!(validate(&options,&inputs,&bad),Err(Error::Contradiction(s)) if s.contains("expected target"))
+        );
+        if stripped {
+            continue;
+        }
+        // Change both the named definition and the dependent field to
+        // point at an otherwise valid second string.
+        let row = out.symbols.iter().position(|s| s.name == b"plain").unwrap();
+        let symtab = out.sections.iter().find(|s| s.kind == 2).unwrap();
+        let slot = symtab.offset as usize + row * 24 + 8;
+        bad[slot..slot + 8].copy_from_slice(&data.data[16..24]);
+        assert!(
+            matches!(validate(&options,&inputs,&bad),Err(Error::Contradiction(s)) if s.contains("output definition"))
+        );
+    }
+}

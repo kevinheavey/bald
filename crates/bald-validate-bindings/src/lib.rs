@@ -45,23 +45,12 @@ pub struct Bindings<'a> {
     special: bool,
     absolute: BTreeMap<&'a [u8], (u64, u64, u8)>,
     commons: BTreeMap<&'a [u8], common::Common>,
+    /// Noncontiguous objects, proved by the merge validator.
+    pub pooled: BTreeMap<(usize, usize, u64), (usize, u64)>,
 }
 
 fn label(name: &[u8]) -> String {
     String::from_utf8_lossy(name).into_owned()
-}
-
-fn value(s: Symbol<'_>, locations: &Locations, file: usize) -> Result<(usize, u64), Error> {
-    if s.section == SHN_ABS {
-        return Ok((SHN_ABS, s.value));
-    }
-    let loc = locations
-        .get(&(file, s.section))
-        .ok_or_else(|| Error::Unsupported(format!("no placement for symbol {:?}", label(s.name))))?;
-    Ok((
-        loc.output,
-        loc.address.checked_add(s.value).ok_or_else(|| Error::Contradiction("symbol value overflow".into()))?,
-    ))
 }
 
 /// A GNU link warning is a diagnostic only. Admit glibc's printable,
@@ -96,6 +85,24 @@ fn local(s: &Symbol<'_>) -> bool {
 }
 
 impl<'a> Bindings<'a> {
+    fn value(&self, s: Symbol<'_>, locations: &Locations, file: usize) -> Result<(usize, u64), Error> {
+        if s.section == SHN_ABS {
+            return Ok((SHN_ABS, s.value));
+        }
+        if s.kind == 1
+            && let Some(&v) = self.pooled.get(&(file, s.section, s.value))
+        {
+            return Ok(v);
+        }
+        let loc = locations
+            .get(&(file, s.section))
+            .ok_or_else(|| Error::Unsupported(format!("no placement for symbol {:?}", label(s.name))))?;
+        Ok((
+            loc.output,
+            loc.address.checked_add(s.value).ok_or_else(|| Error::Contradiction("symbol value overflow".into()))?,
+        ))
+    }
+
     pub fn add(&mut self, file: usize, obj: &Elf<'a>, discarded: &Discarded) -> Result<(), Error> {
         for (row, &s) in obj.symbols.iter().enumerate().skip(1) {
             if s.bind == 0 && s.kind == 4 && s.section == 0xfff1 {
@@ -238,7 +245,7 @@ impl<'a> Bindings<'a> {
                         .and_then(|c| c.address)
                         .ok_or_else(|| Error::Contradiction("missing live COMMON location".into()))
                 } else {
-                    Ok(value(winner, locations, owner)?.1)
+                    Ok(self.value(winner, locations, owner)?.1)
                 }
             }
             None => Ok(0),
@@ -263,7 +270,7 @@ impl<'a> Bindings<'a> {
         if family(input.name) != Some(b".text") || sym.value >= input.size {
             return Err(Error::Unsupported("entry outside input code".into()));
         }
-        if out.entry != value(sym, locations, file)?.1 {
+        if out.entry != self.value(sym, locations, file)?.1 {
             return Err(Error::Contradiction("wrong entry address".into()));
         }
         if stripped != out.symbols.is_empty() {
@@ -274,7 +281,7 @@ impl<'a> Bindings<'a> {
         }
 
         let placed = |sym: Symbol<'_>, file| {
-            let (section, address) = value(sym, locations, file)?;
+            let (section, address) = self.value(sym, locations, file)?;
             let address = if sym.kind == 6 {
                 out.segments
                     .iter()

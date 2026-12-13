@@ -270,3 +270,77 @@ fn aligned_blocks_must_leave_unambiguous_slots() {
         assert!(matches!(mixed(&collision, data), Err(Error::Unsupported(_))));
     }
 }
+
+fn wide(bytes: &[u8]) -> Elf<'_> {
+    let mut elf = input(bytes);
+    elf.sections[1] = Section { name: b".rodata.str4.4", align: 4, entsize: 4, ..elf.sections[1] };
+    elf
+}
+
+#[test]
+fn wide_characters_duplicate_substrings_and_shared_zero_objects() {
+    // The byte string [1,0] also occurs in the aligned two-byte constant.
+    // The four-byte wide empty string and zero constant share one slot.
+    let bytes = b"xy\0\x01\0\0\x01\0\0\0\0\0A\0\0\0\0\0\0\0";
+    let mut objects = [input(b"xy\0\x01\0"), fixed(&[1, 0], 2), wide(b"\0\0\0\0A\0\0\0\0\0\0\0"), fixed(&[0; 4], 4)];
+    for (obj, addend) in objects.iter_mut().zip([3, 0, 7, 0]) {
+        obj.relas.push(reference(addend));
+    }
+    objects[2].symbols.push(Symbol { name: b"empty", kind: 1, bind: 0, vis: 0, section: 1, value: 0, size: 4 });
+    objects[3].symbols.push(Symbol { name: b"flags", kind: 1, bind: 1, vis: 2, section: 1, value: 0, size: 4 });
+    let p = mixed(&objects, bytes).unwrap();
+    assert_eq!(p.symbols[&(2, 1, 0)], (1, BASE + 8));
+    assert_eq!(p.symbols[&(3, 1, 0)], (1, BASE + 8));
+    for (file, offset) in [3, 6, 15, 8].into_iter().enumerate() {
+        let r = &objects[file].relas[0];
+        assert_eq!(p.resolve(file, r).unwrap().wrapping_add_signed(r.addend), BASE + offset);
+    }
+    for i in 0..bytes.len() {
+        let mut bad = *bytes;
+        bad[i] ^= 0x80;
+        assert!(mixed(&objects, &bad).is_err(), "{i}");
+    }
+    objects[2].symbols[2].size = 5;
+    assert!(matches!(mixed(&objects, bytes), Err(Error::Unsupported(_))));
+    // Both representations now have two possible aligned addresses.
+    let ambiguous = [input(&[1, 0]), fixed(&[1, 0], 2), wide(b"A\0\0\0\0\0\0\0")];
+    assert!(matches!(mixed(&ambiguous, b"\x01\0\x01\0A\0\0\0\0\0\0\0"), Err(Error::Unsupported(_))));
+}
+
+#[test]
+fn mixed_empty_atom_consumes_only_a_forced_gap() {
+    let mut empty = input(b"\0a\0");
+    empty.relas.push(reference(0));
+    let mut aligned = input(b"abc\0");
+    aligned.sections[1].align = 8;
+    let objects = [empty, aligned];
+    let bytes = b"\0\0\0\0\0\0\0\0abc\0a\0";
+    let p = mixed(&objects, bytes).unwrap();
+    assert_eq!(p.resolve(0, &reference(0)), Some(BASE));
+    assert!(matches!(mixed(&objects, &bytes[8..]), Err(Error::Unsupported(_))));
+    let mut bad = *bytes;
+    bad[6] = 1;
+    assert!(matches!(mixed(&objects, &bad), Err(Error::Contradiction(_))));
+    for invalid in [b"abc\0".as_slice(), b"a\0\0\0\0", b"a\0\0\0\0\0\0b"] {
+        assert!(matches!(mixed(&[wide(invalid)], bytes), Err(Error::Unsupported(_))));
+    }
+}
+
+#[test]
+fn separate_constant_pool_cannot_borrow_identical_primary_storage() {
+    let data = [0x55; 32];
+    let mut separate = fixed(&data, 32);
+    separate.sections[1].name = b"rodata.cst32";
+    separate.relas.push(reference(0));
+    let objects = [fixed(&data, 32), separate];
+    let mut out = output(&data);
+    out.sections[1] = Section { align: 32, flags: 2, entsize: 0, ..out.sections[1] };
+    let run = |image: &Elf<'_>| check(&objects, image, &BTreeSet::new(), 0, false);
+    assert!(matches!(run(&out), Err(Error::Contradiction(_))));
+    out.sections.push(Section { addr: BASE + 32, ..objects[1].sections[1] });
+    let p = run(&out).unwrap();
+    assert_eq!((p.sections, p.bytes, p.output_size), (2, 64, 32));
+    assert_eq!(p.resolve(1, &reference(0)), Some(BASE + 32));
+    out.sections[3].data = &[0x54; 32];
+    assert!(matches!(run(&out), Err(Error::Contradiction(_))));
+}
