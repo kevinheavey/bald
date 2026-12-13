@@ -2083,6 +2083,30 @@ would serve one stale digest to every link of every later build. It would
 also need a handle per input for file IDs and `ChangeTime`, which the
 path-only note check exists to avoid.
 
+**Lean links starved their lowered helpers (2026-12-13).** Measured again
+against LLD, ruff's test-edit loop had gone from a tie (25.06 s against
+25.42) to 37.9 s against 25.8, with the binary behind the tie as slow, so
+the host had changed. Two causes:
+
+- D: had 16 GB free of 894 and wrote at 0.58 GB/s, against 1.06 for the
+  same SSD model on C:, and a build writes over 10 GB (Bald 3.4 GB more
+  than LLD: larger PDBs and the cache). With the build tree on C: an edit
+  took 33.0 s. Benchmark on a volume with room.
+- Lean links (the build saturated at their start) stalled: whole seconds
+  at no CPU, 24 s of their 123 s against 0.4 s of 52 s for the other links.
+  Hiding the jobserver removed the stalls (33.8 -> 29.5 s an edit). The
+  type merge's, the GUID's and the early map's helpers run below normal
+  priority to take idle CPUs; a saturated build has none, so they waited
+  for the scheduler's starvation boost while the link waited on them.
+  Lean links now leave helpers at normal priority: an edit 35.1 -> 29.9 s
+  (stalls 19.6 -> 2.1 s), a scratch build 22.0 -> 21.3 s (medians of 6
+  and 4; LLD 26.1 and 19.2).
+
+Bald still trails LLD here, by 15% an edit and 11% a scratch build, and
+with equal link CPU the machine does 32 s more work beside Bald's links
+than LLD's (249 s against 217 a scratch build): rustc's own CPU rises
+beside Bald.
+
 **Correction: the edit loop is a tie, and shared cores are not the cause.**
 The comparison below (Bald 26.62 s against LLD's 25.45) came from one run in
 one block order. Two runs in opposite orders, 12 kept edits each, Bald

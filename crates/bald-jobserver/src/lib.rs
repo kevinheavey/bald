@@ -125,6 +125,12 @@ impl JobSlots {
                 if short {
                     bald_execution::cap_workers(1);
                 }
+                // Nor are helpers lowered (the type merge's, the GUID's, the
+                // early map's): with no CPU idle, a below-normal thread waits
+                // for the scheduler's starvation boost, seconds, and the link
+                // waiting on it idles. In ruff's test-edit loop lean links
+                // stalled 24 s of 123 s so, beside 0.4 s of 52 s for the rest.
+                bald_execution::raise_lowered_threads();
                 slots.lean = true;
             }
             if short {
