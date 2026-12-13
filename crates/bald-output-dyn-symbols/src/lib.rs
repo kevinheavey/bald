@@ -574,25 +574,14 @@ pub fn write_symbols<'link>(
             .internal_context("internal error: dynamic-symbol cache slot references missing input file")?
             .push(SymbolSlot::new(defined.sym, index));
     }
-    let narrowed_dynsyms: Vec<Sym32>;
-    let bytes: &[u8] = if arch.is_32bit() {
-        narrowed_dynsyms = dynsyms.iter().map(Sym32::try_from).collect::<std::result::Result<_, _>>()?;
-        bytemuck::cast_slice(&narrowed_dynsyms)
-    } else {
-        bytemuck::cast_slice(&dynsyms)
-    };
-    if !output_ranges.dynsym.is_empty() && bytes.len() != output_ranges.dynsym.len() {
-        return Err(bald_error::internal("internal error: dynamic-symbol table size changed during emission"));
-    }
-    if let Some(range) = output_ranges.interp {
-        out[range].copy_from_slice(interp_path.as_bytes());
-    }
-    if !output_ranges.dynstr.is_empty() {
-        par_copy(par, &mut out[output_ranges.dynstr], &dynamic.dynstr);
-    }
-    if !output_ranges.dynsym.is_empty() {
-        par_copy(par, &mut out[output_ranges.dynsym.clone()], bytes);
-    }
+    write_symbol_payloads(
+        out,
+        arch,
+        output_ranges.interp.map(|range| (range, interp_path)),
+        (output_ranges.dynstr, &dynamic.dynstr),
+        (output_ranges.dynsym.clone(), &dynsyms),
+        |to, from| par_copy(par, to, from),
+    )?;
     if recording && !output_ranges.dynsym.is_empty() {
         cache::record_dynsym_base(cache_session, output_ranges.dynsym_offset);
         for (i, slots) in dynsym_slots.into_iter().enumerate() {
@@ -602,6 +591,42 @@ pub fn write_symbols<'link>(
         }
     }
     Ok(dynsyms)
+}
+
+/// Serialize the validated payload ranges. An empty table range denotes a
+/// section without file contents. Finish ELF32 narrowing before writing
+/// anything so a range error leaves the output untouched.
+pub fn write_symbol_payloads(
+    out: &mut [u8],
+    arch: Arch,
+    interp: Option<(Range<usize>, &str)>,
+    (string_range, strings): (Range<usize>, &[u8]),
+    (symbol_range, symbols): (Range<usize>, &[Sym]),
+    copy: impl Fn(&mut [u8], &[u8]),
+) -> Result<()> {
+    let mut narrowed_dynsyms;
+    let bytes: &[u8] = if arch.is_32bit() {
+        narrowed_dynsyms = Vec::with_capacity(symbols.len());
+        for symbol in symbols {
+            narrowed_dynsyms.push(Sym32::try_from(symbol)?);
+        }
+        bytemuck::cast_slice(&narrowed_dynsyms)
+    } else {
+        bytemuck::cast_slice(symbols)
+    };
+    if !symbol_range.is_empty() && bytes.len() != symbol_range.len() {
+        return Err(bald_error::internal("internal error: dynamic-symbol table size changed during emission"));
+    }
+    if let Some((range, interp_path)) = interp {
+        out[range].copy_from_slice(interp_path.as_bytes());
+    }
+    if !string_range.is_empty() {
+        copy(&mut out[string_range], strings);
+    }
+    if !symbol_range.is_empty() {
+        copy(&mut out[symbol_range], bytes);
+    }
+    Ok(())
 }
 
 /// Copy a multi-MiB table (half a million exports' names) on every thread.

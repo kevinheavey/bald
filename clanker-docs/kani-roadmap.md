@@ -15,7 +15,7 @@ multiple revisions. The six B and six C properties are outside the
 milestone.
 
 The [GNU export lookup follow-up](kani-gnu-lookup.md) combines ordering,
-hash emission and lookup outside this milestone.
+serialization of four ELF sections and lookup outside this milestone.
 
 ## Original work order
 

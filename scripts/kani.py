@@ -43,8 +43,9 @@ LONG_CRATE_SECONDS = {
     "bald-layout-bin-merge-scan": 140,
     "bald-output-record-copy": 120,
     "bald-input-format": 70,
-    # Serial per-harness runs with loop bounds for the two lookup fixtures.
-    "bald-layout-dyn-gnu-order": 420,
+    # Nine serial harnesses including table serialization and both lookups.
+    # Allow for loop discovery and per-harness compilation.
+    "bald-layout-dyn-gnu-order": 630,
     # Rounded local timings for the slowest harness in each enlarged
     # suite. In parallel mode the other harnesses can run alongside it.
     "bald-pdb-type-index": 440,

@@ -18,11 +18,14 @@ rayon.workspace = true
 
 [dev-dependencies]
 anyhow.workspace = true
+bald-address-domains.workspace = true
 bald-dso-gnu-hash.workspace = true
 bald-elf-abi.workspace = true
 bald-elf-types.workspace = true
+bald-input-elf32.workspace = true
 bald-layout-merge-types.workspace = true
 bald-output-dyn-meta.workspace = true
+bald-output-dyn-symbols.workspace = true
 bald-test-support-output-section = { path = "../bald-test-support-output-section" }
 bald-test-support-par.workspace = true
 bytemuck.workspace = true
