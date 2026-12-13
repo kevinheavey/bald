@@ -10,14 +10,18 @@ fn branch(word: u32) -> i64 {
     i64::from(((word << 6) as i32) >> 4)
 }
 
-fn page_delta(word: u32) -> i64 {
+fn imm21(word: u32) -> i64 {
     let immlo = (word >> 29) & 3;
     let immhi = (word >> 5) & 0x7ffff;
     let signed = (((immhi << 2 | immlo) << 11) as i32) >> 11;
-    i64::from(signed) << 12
+    i64::from(signed)
 }
 
-fn pair(source: &[u8], result: &[u8], place: u64, target: u64, low: u32) -> Result<(), Error> {
+fn page_delta(word: u32) -> i64 {
+    imm21(word) << 12
+}
+
+fn pair(source: &[u8], result: &[u8], place: u64, target: u64, low: u32, zero_addend: bool) -> Result<bool, Error> {
     let words =
         |s: &[u8]| (u32::from_le_bytes(s[..4].try_into().unwrap()), u32::from_le_bytes(s[4..].try_into().unwrap()));
     let (page, use_page) = words(source);
@@ -33,6 +37,20 @@ fn pair(source: &[u8], result: &[u8], place: u64, target: u64, low: u32) -> Resu
         elf::R_AARCH64_LDST64_ABS_LO12_NC if matches!(opcode, 0xf900_0000 | 0xf940_0000) => 3,
         _ => return Err(Unsupported(format!("unexpected ADRP low relocation {low} or instruction"))),
     };
+    if hi == 0xd503_201f {
+        // AAELF64 ADRP + ADD relaxation. The page register is no
+        // longer written, so it must also be the final destination.
+        // ADR uses the address of the second instruction as its PC.
+        if low != elf::R_AARCH64_ADD_ABS_LO12_NC
+            || !zero_addend
+            || use_page & 31 != base
+            || lo & 0x9f00_001f != 0x1000_0000 | base
+            || (place + 4).checked_add_signed(imm21(lo)) != Some(target)
+        {
+            return Err(Contradiction(format!("invalid ADR relaxation at {place:#x}, expected target {target:#x}")));
+        }
+        return Ok(true);
+    }
     if hi & !0x60ff_ffe0 != page || lo & !0x003f_fc00 != use_page {
         return Err(Contradiction(format!("changed page pair opcode or register at {place:#x}")));
     }
@@ -43,17 +61,19 @@ fn pair(source: &[u8], result: &[u8], place: u64, target: u64, low: u32) -> Resu
     if actual != Some(target & !0xfff) || offset != target & 0xfff {
         return Err(Contradiction(format!("page pair at {place:#x}, expected target {target:#x}")));
     }
-    Ok(())
+    Ok(false)
 }
 
-pub(super) fn check(
-    input: &Elf<'_>,
+pub(super) fn check<'a>(
+    input: &Elf<'a>,
     source: Section<'_>,
     address: u64,
     result: &[u8],
     rows: &[Rela],
     globals: &Globals<'_>,
-) -> Result<(), Error> {
+    tail: &mut crate::Tail<'a>,
+) -> Result<usize, Error> {
+    let mut relaxed = 0;
     let plain = |range: std::ops::Range<usize>| {
         if result[range.clone()] != source.data[range.clone()] {
             return Err(Contradiction(format!(
@@ -108,7 +128,7 @@ pub(super) fn check(
                     .next()
                     .filter(|l| (l.offset, l.symbol, l.addend) == (r.offset + 4, r.symbol, r.addend))
                     .ok_or_else(|| Unsupported("expected adjacent page pair for the same symbol and addend".into()))?;
-                pair(old, new, place, target, low.kind)?;
+                relaxed += usize::from(pair(old, new, place, target, low.kind, r.addend == 0)?);
             }
             _ => {
                 let opcode: u32 = if r.kind == elf::R_AARCH64_CALL26 { 0x9400_0000 } else { 0x1400_0000 };
@@ -116,13 +136,19 @@ pub(super) fn check(
                     return Err(Unsupported("expected B or BL to a function entry".into()));
                 }
                 let word = u32::from_le_bytes(new.try_into().unwrap());
-                if word & 0xfc00_0000 != opcode || place.checked_add_signed(branch(word)) != Some(target) {
+                let actual = place.checked_add_signed(branch(word)).ok_or("branch address overflow")?;
+                let direct = (-(1 << 27)..(1 << 27)).contains(&(i128::from(target) - i128::from(place)));
+                if word & 0xfc00_0000 != opcode || direct && actual != target {
                     return Err(Contradiction(format!("branch at {place:#x}, expected target {target:#x}")));
+                }
+                if !direct {
+                    tail.claim(actual, sym.name, target)?;
                 }
             }
         }
     }
-    plain(cursor..result.len())
+    plain(cursor..result.len())?;
+    Ok(relaxed)
 }
 
 #[cfg(test)]
@@ -136,7 +162,7 @@ mod tests {
         let source = words(0x9000_0001, 0xf940_0020); // ADRP x1, LDR x0,[x1]
         let correct = words(0xb000_0001, 0xf940_0420);
         let wrong = words(0x9000_0001, 0xf948_0420);
-        let check = |code: &[u8]| pair(&source, code, 0x1000, 0x2008, elf::R_AARCH64_LDST64_ABS_LO12_NC);
+        let check = |code: &[u8]| pair(&source, code, 0x1000, 0x2008, elf::R_AARCH64_LDST64_ABS_LO12_NC, true);
         assert!(check(&correct).is_ok());
         assert!(check(&wrong).is_err()); // Same effective address with an extra 512 words.
     }

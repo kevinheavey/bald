@@ -74,6 +74,7 @@ pub fn locate(
     image: &Elf<'_>,
     driver: Option<Driver>,
     dead: &BTreeSet<Id>,
+    hosted_replacement: bool,
 ) -> Result<Vec<Placement>, ReadError> {
     let mut tables = Vec::new();
     let mut frame = None;
@@ -137,20 +138,38 @@ pub fn locate(
             .enumerate()
             .find(|(_, s)| s.name == b".eh_frame")
             .ok_or("missing CRT frame terminator")?;
-        // The unwind parser also requires a zero-length record here.
-        let addr = s.size.checked_sub(4).and_then(|v| s.addr.checked_add(v)).ok_or("invalid CRT frame extent")?;
-        // LLD associates a discarded terminator label with the beginning
-        // of the surviving frame section. No relocation can use this label
-        // or the input section as if it still denoted the final record.
-        let addr = if driver == Some(Driver::Lld) {
+        let lld = driver == Some(Driver::Lld);
+        if hosted_replacement || lld {
+            // A discarded terminator marker cannot remain a relocation target.
             let obj = &objects[id.0];
             if obj.relas.iter().any(|r| obj.symbols.get(r.symbol).is_some_and(|t| t.section == id.1)) {
-                return Err(ReadError::Unsupported("referenced LLD CRT frame terminator".into()));
+                return Err(ReadError::Unsupported("referenced discarded CRT frame terminator".into()));
             }
-            s.addr
+        }
+        let frame_size = if hosted_replacement {
+            if driver != Some(Driver::Gnu) || !crate::hosted(image) {
+                return Err(ReadError::Unsupported("expected a hosted GNU replacement".into()));
+            }
+            // Appended records overwrite the original terminator, but
+            // __FRAME_END__ stays at its old address. The checked gap up
+            // to the exception table is twice the cold size plus 256 KiB.
+            let table =
+                image.sections.iter().find(|t| t.name == b".gcc_except_table").ok_or("missing exception table")?;
+            let doubled = table
+                .addr
+                .checked_sub(s.addr)
+                .and_then(|n| n.checked_sub(0x4_0000))
+                .ok_or("invalid hosted frame reserve")?;
+            if !doubled.is_multiple_of(8) || doubled / 2 > s.size {
+                return Err("invalid initial frame extent".into());
+            }
+            doubled / 2
         } else {
-            addr
+            s.size
         };
+        let addr = frame_size.checked_sub(4).and_then(|v| s.addr.checked_add(v)).ok_or("invalid CRT frame extent")?;
+        // LLD associates the discarded label with the surviving frame start.
+        let addr = if lld { s.addr } else { addr };
         result.push((id, index, addr));
     }
     Ok(result)

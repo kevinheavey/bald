@@ -1,0 +1,22 @@
+[package]
+name = "bald-validate-debug"
+version = "0.1.0"
+publish = false
+license.workspace = true
+repository.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bald-validate = { path = "../bald-validate" }
+bald-validate-bindings = { path = "../bald-validate-bindings" }
+bald-validate-elf = { path = "../bald-validate-elf" }
+bald-validate-invocation = { path = "../bald-validate-invocation" }
+crc32fast.workspace = true
+gimli.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

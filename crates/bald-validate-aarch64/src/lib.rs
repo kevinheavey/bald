@@ -5,6 +5,9 @@
 
 mod fields;
 mod properties;
+mod veneer;
+
+use veneer::Tail;
 
 use bald_validate_elf::ReadError::{Malformed as Contradiction, Unsupported};
 use bald_validate_elf::{Elf, ReadError as Error, Rela, Symbol, parse_aarch64};
@@ -18,6 +21,8 @@ pub struct Report {
     pub fields: usize,
     pub bytes: u64,
     pub globals: usize,
+    pub veneers: usize,
+    pub relaxations: usize,
 }
 
 type Id = (usize, usize);
@@ -39,10 +44,13 @@ fn inventory(file: &Elf<'_>, input: bool) -> Result<(), Error> {
             continue;
         }
         if s.flags & 2 != 0 {
-            let code = ordinary::family(s.name) == Some(b".text");
+            let code = s.flags == 6;
             if !matches!(
                 (ordinary::family(s.name), s.kind, s.flags),
-                (Some(b".text"), 1, 6) | (Some(b".rodata"), 1, 2) | (Some(b".data"), 1, 3) | (Some(b".bss"), 8, 3)
+                (Some(b".text" | b".fini"), 1, 6)
+                    | (Some(b".rodata"), 1, 2)
+                    | (Some(b".data"), 1, 3)
+                    | (Some(b".bss"), 8, 3)
             ) || (s.entsize, s.info, s.link) != (0, 0, 0)
                 || code && (s.align < 4 || !s.size.is_multiple_of(4))
                 || input && s.addr != 0
@@ -73,13 +81,23 @@ fn inventory(file: &Elf<'_>, input: bool) -> Result<(), Error> {
     Ok(())
 }
 
-fn loads(image: &Elf<'_>) -> Result<(), Error> {
+fn loads(image: &Elf<'_>, output: &[u8], reserved: bool) -> Result<(), Error> {
     bald_validate_mapping::check(image, None, None, None)?;
     // Require mappings safe at all Linux page sizes through 64 KiB.
     // The architectural ADRP page size is always 4 KiB.
     let mut stack = false;
     let mut end = 0;
-    for p in &image.segments {
+    let mut headers = image.segments.as_slice();
+    if reserved {
+        // The incremental image reserves four all-zero program headers.
+        let active = headers.len().checked_sub(4).ok_or("short incremental header table")?;
+        let start = image.phoff as usize + active * 56;
+        if output.get(start..start + 4 * 56) != Some(&[0; 4 * 56]) {
+            return Err("wrong reserved program headers".into());
+        }
+        headers = &headers[..active];
+    }
+    for p in headers {
         match p.kind {
             elf::PT_PHDR | elf::PT_NOTE | elf::PT_GNU_PROPERTY => {}
             elf::PT_LOAD => {
@@ -119,7 +137,12 @@ fn metadata(elf: &Elf<'_>, s: &Symbol<'_>) -> bool {
                 && elf.sections.get(s.section).is_some_and(|x| matches!(x.name, b".comment" | b".note.gnu.property")))
 }
 
-fn definitions<'a>(inputs: &[Elf<'a>], image: &Elf<'_>, places: &Locations) -> Result<Globals<'a>, Error> {
+fn definitions<'a>(
+    inputs: &[Elf<'a>],
+    image: &Elf<'_>,
+    places: &Locations,
+    tail: &Tail<'_>,
+) -> Result<Globals<'a>, Error> {
     let mut globals = Globals::new();
     let mut expected = Vec::new();
     for (file, input) in inputs.iter().enumerate() {
@@ -166,7 +189,7 @@ fn definitions<'a>(inputs: &[Elf<'a>], image: &Elf<'_>, places: &Locations) -> R
         .symbols
         .iter()
         .skip(1)
-        .filter(|s| !metadata(image, s))
+        .filter(|s| !metadata(image, s) && !tail.owns(s))
         .map(|s| {
             (s.name, s.bind, s.vis, Definition { output: s.section, address: s.value, kind: s.kind, size: s.size })
         })
@@ -179,13 +202,15 @@ fn definitions<'a>(inputs: &[Elf<'a>], image: &Elf<'_>, places: &Locations) -> R
     Ok(globals)
 }
 
-fn contributions(
-    inputs: &[Elf<'_>],
+fn contributions<'a>(
+    inputs: &[Elf<'a>],
     image: &Elf<'_>,
     places: &Locations,
     globals: &Globals<'_>,
+    mut tail: Tail<'a>,
+    reserved: bool,
 ) -> Result<Report, Error> {
-    let mut report = Report { sections: 0, fields: 0, bytes: 0, globals: globals.len() };
+    let mut report = Report { sections: 0, fields: 0, bytes: 0, globals: globals.len(), veneers: 0, relaxations: 0 };
     let mut cursors = vec![0; image.sections.len()];
     let mut relas = BTreeMap::<Id, Vec<Rela>>::new();
     for (file, input) in inputs.iter().enumerate() {
@@ -202,14 +227,15 @@ fn contributions(
             let end = start + source.data.len();
             let gap = &dest.data[cursors[loc.output]..start];
             if !gap.iter().all(|&b| b == 0)
-                && !(source.flags == 6 && gap.chunks(4).all(|b| b == [0x1f, 0x20, 0x03, 0xd5]))
+                && !(!reserved && source.flags == 6 && gap.chunks(4).all(|b| b == [0x1f, 0x20, 0x03, 0xd5]))
             {
                 return Err(Contradiction(format!("invalid alignment padding before {id:?}")));
             }
             cursors[loc.output] = end;
             let mut rows = relas.remove(&id).unwrap_or_default();
             rows.sort_unstable_by_key(|r| r.offset);
-            fields::check(input, source, loc.address, &dest.data[start..end], &rows, globals)?;
+            report.relaxations +=
+                fields::check(input, source, loc.address, &dest.data[start..end], &rows, globals, &mut tail)?;
             report.fields += rows.len();
         }
         if source.size != 0 {
@@ -220,6 +246,14 @@ fn contributions(
     if !relas.is_empty() {
         return Err(Unsupported("unconsumed relocations".into()));
     }
+    if reserved {
+        let (index, text) =
+            image.sections.iter().enumerate().find(|(_, s)| s.name == b".text").ok_or("missing .text")?;
+        if text.data[cursors[index]..].iter().any(|&b| b != 0) {
+            return Err("nonzero final text reservation".into());
+        }
+    }
+    report.veneers = tail.finish(image)?;
     Ok(report)
 }
 
@@ -227,16 +261,50 @@ fn contributions(
 /// The caller supplies the complete inputs, without GC, relaxation options,
 /// archives, a linker script, or a request for particular virtual addresses.
 pub fn validate(objects: &[&[u8]], output: &[u8]) -> Result<Report, Error> {
+    validate_at(objects, output, &[])
+}
+
+/// Enforce --no-relax as well as normal direct-object checks.
+pub fn validate_unrelaxed(objects: &[&[u8]], output: &[u8]) -> Result<Report, Error> {
+    let report = validate(objects, output)?;
+    if report.relaxations != 0 {
+        return Err("unexpected relaxation with --no-relax".into());
+    }
+    Ok(report)
+}
+
+/// Also check explicit virtual addresses from --section-start. Each
+/// supplied name must denote one ordinary output section.
+pub fn validate_at(objects: &[&[u8]], output: &[u8], starts: &[(&[u8], u64)]) -> Result<Report, Error> {
+    check(objects, output, starts, false)
+}
+
+/// Check a fixed-slot incremental executable with zeroed unused space.
+/// No cache state, prior outputs or linker placement claims are needed.
+pub fn validate_reserved(objects: &[&[u8]], output: &[u8]) -> Result<Report, Error> {
+    check(objects, output, &[], true)
+}
+
+fn check(objects: &[&[u8]], output: &[u8], starts: &[(&[u8], u64)], reserved: bool) -> Result<Report, Error> {
     let mut inputs = Vec::new();
     for (file, bytes) in objects.iter().enumerate() {
         let input = parse_aarch64(bytes).map_err(|e| Unsupported(format!("input {file}: {e}")))?;
         inventory(&input, true)?;
         inputs.push(input);
     }
-    let image = parse_aarch64(output)?;
+    let mut image = parse_aarch64(output)?;
     inventory(&image, false)?;
     properties::check(&inputs, &image)?;
-    loads(&image)?;
+    loads(&image, output, reserved)?;
+    let mut names = std::collections::BTreeSet::new();
+    for &(name, address) in starts {
+        if !names.insert(name) || !matches!(name, b".text" | b".rodata" | b".data" | b".bss" | b".fini") {
+            return Err(Unsupported("invalid or duplicate section-start request".into()));
+        }
+        if !image.sections.iter().any(|s| s.name == name && s.addr == address && s.size != 0) {
+            return Err(Contradiction(format!("expected {:?} at {address:#x}", String::from_utf8_lossy(name))));
+        }
+    }
     let sections = inputs
         .iter()
         .enumerate()
@@ -248,8 +316,12 @@ pub fn validate(objects: &[&[u8]], output: &[u8]) -> Result<Report, Error> {
                 .map(move |(idx, s)| ((file, idx), s, false))
         })
         .collect();
-    let layout = ordinary::Layout::from_inputs(sections, 0, false, false, false, false).map_err(placement)?;
+    let layout = ordinary::Layout::from_inputs(sections, 0, false, false, false, reserved).map_err(placement)?;
+    if reserved && image.sections.iter().any(|s| s.name == b".text" && s.size != layout.text_size()) {
+        return Err("wrong incremental text capacity".into());
+    }
+    let tail = Tail::split(&mut image, layout.text_size())?;
     let places = layout.locate(&inputs, &image, false, None, |_| false).map_err(placement)?;
-    let globals = definitions(&inputs, &image, &places)?;
-    contributions(&inputs, &image, &places, &globals)
+    let globals = definitions(&inputs, &image, &places, &tail)?;
+    contributions(&inputs, &image, &places, &globals, tail, reserved)
 }

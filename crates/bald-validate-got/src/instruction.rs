@@ -10,19 +10,38 @@ pub(super) enum Reference {
     Slot(u64),
 }
 
-// Establish the instruction boundary from the start of the contribution.
-// Never treat the end of a different instruction's immediate as an opcode.
-// Use only the length decoder here. The rewrite must independently
-// satisfy the opcode, register, field range and target checks below.
-pub(super) fn boundary(bytes: &[u8]) -> bool {
-    iced_x86::Decoder::new(64, bytes, iced_x86::DecoderOptions::NONE).into_iter().all(|i| !i.is_invalid())
+// Each successful prefix decode certifies an instruction boundary.
+// Continue at that boundary, never at the end of an arbitrary field
+// or at a presumed instruction end. Failed probes (e.g. possible REX
+// prefixes) cannot advance the starting point for the next probe.
+pub(super) struct Code<'a> {
+    pub(super) bytes: &'a [u8],
+    verified: usize,
 }
 
-fn input(original: &[u8], at: usize, kind: u32) -> Option<(usize, u8, u8, u8)> {
-    let (prefix, &[op, mode]) = original.get(..at)?.split_last_chunk::<2>()?;
+impl<'a> Code<'a> {
+    pub(super) fn new(bytes: &'a [u8]) -> Self {
+        Self { bytes, verified: 0 }
+    }
+
+    pub(super) fn boundary(&mut self, end: usize) -> bool {
+        // Preserve the full-prefix check for out-of-order inputs. The
+        // ordinary field walk separately rejects overlapping ownership.
+        let start = if self.verified <= end { self.verified } else { 0 };
+        let Some(bytes) = self.bytes.get(start..end) else { return false };
+        if iced_x86::Decoder::new(64, bytes, iced_x86::DecoderOptions::NONE).into_iter().any(|i| i.is_invalid()) {
+            return false;
+        }
+        self.verified = end;
+        true
+    }
+}
+
+fn input(code: &mut Code<'_>, at: usize, kind: u32) -> Option<(usize, u8, u8, u8)> {
+    let (prefix, &[op, mode]) = code.bytes.get(..at)?.split_last_chunk::<2>()?;
     let (rex, before) = match prefix.split_last() {
-        Some((&byte @ (0x44 | 0x48 | 0x4c), rest)) if kind != 41 && boundary(rest) => (byte, rest),
-        _ if kind != 42 && boundary(prefix) => (0, prefix),
+        Some((&byte @ (0x44 | 0x48 | 0x4c), rest)) if kind != 41 && code.boundary(rest.len()) => (byte, rest),
+        _ if kind != 42 && code.boundary(prefix.len()) => (0, prefix),
         _ => return None,
     };
     if op == 0xff {
@@ -55,7 +74,13 @@ fn immediate(header: &[u8], rex: u8, op: u8, mode: u8) -> bool {
     header == &([prefix, opcode, 0xc0 | extension | register])[usize::from(rex == 0)..]
 }
 
-pub(super) fn check(original: &[u8], actual: &[u8], base: u64, r: &Rela) -> Result<(Range<usize>, Reference), Error> {
+pub(super) fn check(
+    code: &mut Code<'_>,
+    actual: &[u8],
+    base: u64,
+    r: &Rela,
+) -> Result<(Range<usize>, Reference), Error> {
+    let original = code.bytes;
     if !is_got(r.kind) || !(r.addend == -4 || r.kind == 9 && r.addend == -5) {
         return Err(Error::Unsupported("unexpected GOTPCREL(X) kind or addend".into()));
     }
@@ -72,9 +97,7 @@ pub(super) fn check(original: &[u8], actual: &[u8], base: u64, r: &Rela) -> Resu
     if r.addend == -5 {
         let start = at
             .checked_sub(3)
-            .filter(|&start| {
-                original[start..at] == [0x48, 0x83, 0x3d] && end < original.len() && boundary(&original[..start])
-            })
+            .filter(|&start| original[start..at] == [0x48, 0x83, 0x3d] && end < original.len() && code.boundary(start))
             .ok_or_else(|| Error::Unsupported("unexpected GOTPCREL comparison".into()))?;
         if actual[start..at] != original[start..at] || actual[end] != original[end] {
             return Err(Error::Contradiction("changed GOTPCREL comparison".into()));
@@ -83,7 +106,7 @@ pub(super) fn check(original: &[u8], actual: &[u8], base: u64, r: &Rela) -> Resu
         return Ok((start..end + 1, Reference::Slot(slot)));
     }
     let (start, rex, op, mode) =
-        input(original, at, r.kind).ok_or_else(|| Error::Unsupported(format!("GOT instruction at offset {at:#x}")))?;
+        input(code, at, r.kind).ok_or_else(|| Error::Unsupported(format!("GOT instruction at offset {at:#x}")))?;
     let header = &actual[start..at];
     let field = &actual[at..end];
     // Both initial-exec forms consume a signed TP displacement. A MOV
@@ -116,4 +139,23 @@ pub(super) fn check(original: &[u8], actual: &[u8], base: u64, r: &Rela) -> Resu
         return Err(Error::Contradiction(format!("invalid GOT instruction rewrite at {start:#x}")));
     };
     Ok((start..end, reference))
+}
+
+#[test]
+#[cfg(not(kani))]
+fn resuming_at_a_proved_boundary_agrees_with_a_fresh_decode() {
+    // Include possible prefixes, invalid encodings, immediates and
+    // incomplete instructions. Retry a failed prefix at the next byte.
+    for a in 0..=255 {
+        for b in [0x00, 0x0f, 0x40, 0x48, 0x66, 0x67, 0x8b, 0x90, 0x9b, 0xc4, 0xc5, 0xf2, 0xf3, 0xff] {
+            let bytes = [0x90, a, b, 0x48, 0x8b, 5, 0, 0, 0, 0, 0xc3];
+            let mut code = Code::new(&bytes);
+            for end in (0..=bytes.len()).chain([3, 5, bytes.len()]) {
+                let fresh = iced_x86::Decoder::new(64, &bytes[..end], iced_x86::DecoderOptions::NONE)
+                    .into_iter()
+                    .all(|i| !i.is_invalid());
+                assert_eq!(code.boundary(end), fresh, "{bytes:x?} prefix {end}");
+            }
+        }
+    }
 }

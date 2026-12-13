@@ -59,6 +59,9 @@ pub struct Import<'a> {
     pub row: usize,
     pub name: &'a [u8],
     pub kind: u8,
+    /// The required (SONAME, version) pair. An earlier definition
+    /// might still interpose when this library is loaded.
+    pub required: Option<(&'a [u8], &'a [u8])>,
     /// Size of the definition selected at link time.
     pub size: u64,
 }
@@ -171,6 +174,7 @@ pub fn generated(name: &[u8]) -> bool {
             | b".gnu.hash"
             | b".gnu.version"
             | b".gnu.version_d"
+            | b".gnu.version_r"
             | b".plt"
             | b".rela.plt"
             | b".got.plt"
@@ -331,7 +335,7 @@ pub fn check_with_dependencies<'a>(
     let mut unique = BTreeSet::new();
     for (row, record) in tables.symbols.as_chunks::<24>().0.iter().enumerate().skip(1) {
         let name = bald_validate_elf::dynamic::string(tables.strings, word(record))?;
-        let version = tables.versions.map_or(elf::VER_NDX_GLOBAL, |v| half(&v[2 * row..]));
+        let version = tables.versions.index(row)?;
         let index = version & elf::VERSYM_VERSION;
         let default = version & elf::VERSYM_HIDDEN == 0;
         if !unique.insert((name, index)) {
@@ -339,7 +343,11 @@ pub fn check_with_dependencies<'a>(
         }
         if row < first {
             if !helper {
-                imports.push(demands.check_import(row, name, record, version)?);
+                let import = demands.check_import(row, name, record, &tables)?;
+                if let Some((_, version)) = import.required {
+                    names.insert(version);
+                }
+                imports.push(import);
             } else if name != b"__tls_get_addr"
                 || version != elf::VER_NDX_GLOBAL
                 || record[4] != 16

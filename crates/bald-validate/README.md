@@ -300,8 +300,23 @@ BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/debug/bald-elf" \
     cargo test --locked -p bald-validate --test dynamic_history -- --nocapture
 ```
 
+The [hosted application history](tests/hosted_service.rs) runs GCC and
+Clang with glibc and the GNU driver. It checks each incremental DSO
+against its input object and version script, and checks that the
+client links the same provider bytes. Editing only the provider body
+changes the loader probe's result and leaves the prior executable
+valid. Changing the required version, SONAME, TLS initializer or
+extent, leaf function or eager binding policy invalidates it. The
+test also checks no-op restarts, full fallbacks and the next patch.
+
+```sh
+BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/debug/bald-elf" \
+BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/ci-test/examples/link_snapshot" \
+    cargo test --locked -p bald-validate --test hosted_service -- --ignored
+```
+
 The [dynamic generator replay](../bald-test-support-fuzz/examples/fuzz-incremental-dynamic/validation.rs)
-checks twenty-seven saved prefixes with GCC and Clang. It uses the original
+checks thirty-two saved prefixes with GCC and Clang. It uses the original
 compiler options and link commands. The generated DSO is a trusted input
 whose lookup tables are checked. Its unconditional dependency must remain
 present before the program imports its first symbol. Verify each cached
@@ -312,7 +327,12 @@ Two edits to discarded functions likewise leave the old image legal,
 even when one adds a reference to a new import. Setting SHF_GNU_RETAIN
 on the referring function makes that same image fail. All other
 previous images in the saved prefixes must fail. The replay
-covers import addition and removal, data via the
+covers regular and thin archive edits under one unconditional leading
+provider. The provider has no undefined symbols and its definitions
+must be disjoint from all objects, even unselected members. Check
+transitive pulls and the loss of both members after the entry drops
+its reference. Substituting a stale thin member of the same length
+must fail the byte check. Also check import addition and removal, data via the
 GOT, function calls via the PLT, ordinary byte changes and packed C
 function-pointer tables. Independently corrupt an encoded loader site
 and the pointer stored at the site. Five prefixes also edit the

@@ -123,7 +123,7 @@ fn field(out: &[u8], gd: bool, dynamic: bool) -> Option<&[u8]> {
 }
 
 pub(super) fn check(
-    original: &[u8],
+    original: &mut crate::instruction::Code<'_>,
     actual: &[u8],
     base: u64,
     first: &Rela,
@@ -142,8 +142,8 @@ pub(super) fn check(
     let offset = usize::try_from(first.offset).map_err(|_| bad())?;
     let start = offset.checked_sub(if gd { 4 } else { 3 }).ok_or_else(bad)?;
     let end = start.checked_add(if gd { 16 } else { 9 }).ok_or_else(bad)?;
-    let input = original.get(start..end).ok_or_else(bad)?;
-    if !follows(first, call) || !crate::instruction::boundary(&original[..start]) {
+    let input = original.bytes.get(start..end).ok_or_else(bad)?;
+    if !follows(first, call) || !original.boundary(start) {
         return Err(bad());
     }
     if gd {
@@ -203,7 +203,7 @@ fn paired_rewrite_recovers_signed_offset_or_exact_got_address() {
 // BFD uses redundant prefixes on MOV fs:0. Bald zeroes the index before
 // loading fs:(rax), then subtracts a checked signed immediate.
 fn local_dynamic(
-    original: &[u8],
+    original: &mut crate::instruction::Code<'_>,
     actual: &[u8],
     offset: u64,
     indirect: bool,
@@ -213,8 +213,8 @@ fn local_dynamic(
     let start = usize::try_from(offset).ok().and_then(|n| n.checked_sub(3)).ok_or_else(bad)?;
     let extra = usize::from(indirect);
     let end = start.checked_add(12 + extra).ok_or_else(bad)?;
-    let code = original.get(start..end).ok_or_else(bad)?;
-    if !crate::instruction::boundary(&original[..start])
+    let code = original.bytes.get(start..end).ok_or_else(bad)?;
+    if !original.boundary(start)
         || code[..3] != [0x48, 0x8d, 0x3d]
         || if indirect { code[7..9] != [0xff, 0x15] } else { code[7] != 0xe8 }
     {

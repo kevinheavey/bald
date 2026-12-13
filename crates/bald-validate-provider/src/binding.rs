@@ -75,9 +75,19 @@ pub fn check<'a>(
             scope.calls.push(Binding { reference: (source, 1), definition: (index, helper.row) });
         }
         let tls = own.exports().iter().copied().filter(|e| own.tls().preemptible().contains(&e.row));
-        let definitions = own.preemptible().chain(tls).map(|e| (e.row, e.symbol.name, e.symbol.kind, e.symbol.size));
-        let imports = own.imports().iter().map(|i| (i.row, i.name, i.kind, i.size));
-        'reference: for (row, name, kind, size) in definitions.chain(imports) {
+        let definitions =
+            own.preemptible().chain(tls).map(|e| (e.row, e.symbol.name, e.symbol.kind, e.symbol.size, None));
+        let imports = own.imports().iter().map(|i| (i.row, i.name, i.kind, i.size, i.required));
+        'reference: for (row, name, kind, size, required) in definitions.chain(imports) {
+            // Validate the named interface before looking for an earlier
+            // interposer. The loader checks version dependencies first.
+            if let Some((owner, version)) = required
+                && !loaded
+                    .iter()
+                    .any(|&i| provider(i).soname() == owner && provider(i).lookup(name, Some(version)).is_some())
+            {
+                return Err("missing required transitive version".into());
+            }
             let reference = (source, row);
             if let Some(&(row, s)) = executable.get(name) {
                 if kind != s[4] & 15
@@ -92,10 +102,7 @@ pub fn check<'a>(
             }
             for &index in loaded {
                 let library = provider(index);
-                if library.exports().iter().any(|e| e.symbol.name == name && e.version.is_some()) {
-                    return Err(Unsupported("versioned interposition within a provider".into()));
-                }
-                if let Some(definition) = library.lookup(name, None) {
+                if let Some(definition) = crate::lookup::candidate(library, name, required.map(|(_, v)| v))? {
                     if definition.symbol.kind != kind || kind == elf::STT_OBJECT && definition.symbol.size != size {
                         return Err(Unsupported("incompatible interposition".into()));
                     }

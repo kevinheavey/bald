@@ -3,7 +3,7 @@
 #![cfg(all(target_os = "linux", not(kani)))]
 #![forbid(unsafe_code)]
 
-use bald_validate_aarch64::validate;
+use bald_validate_aarch64::{validate, validate_at};
 use bald_validate_elf::{ReadError, parse, parse_aarch64};
 use object::elf;
 use std::fs;
@@ -14,6 +14,25 @@ use std::process::Command;
 fn run(command: &mut Command) {
     let out = command.output().unwrap();
     assert!(out.status.success(), "{command:?} {out:?}");
+}
+
+fn link(dir: &Path, reference: bool, names: &[&str], starts: &[(&[u8], u64)]) -> Vec<u8> {
+    let linker = fs::canonicalize(std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER").unwrap()).unwrap();
+    let mut cmd = if reference { Command::new("ld.lld") } else { Command::new(linker) };
+    if !reference {
+        cmd.arg0("ld.lld").args(["--no-fork", "--no-incremental"]);
+    }
+    for (name, address) in starts {
+        cmd.arg(format!("--section-start={}={address:#x}", std::str::from_utf8(name).unwrap()));
+    }
+    run(cmd
+        .current_dir(dir)
+        .args(["--build-id=none", "-m", "aarch64linux", "-static", "-e", "_start", "-o", "out"])
+        .args(names));
+    let out = dir.join("out");
+    let status = Command::new("qemu-aarch64").arg(&out).status().unwrap();
+    assert_eq!(status.code(), Some(42));
+    fs::read(out).unwrap()
 }
 
 fn controls(objects: &[&[u8]], image: &[u8], bti: bool) {
@@ -78,7 +97,6 @@ fn controls(objects: &[&[u8]], image: &[u8], bti: bool) {
 #[test]
 #[ignore = "requires Clang AArch64, ld.lld, qemu-aarch64 and BALD_INTERNAL_TEST_GC_LINKER"]
 fn freestanding_c_and_assembly() {
-    let linker = fs::canonicalize(std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER").unwrap()).unwrap();
     let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     for (protect, bti) in [(false, false), (true, false), (true, true)] {
         let temp = tempfile::tempdir().unwrap();
@@ -107,21 +125,122 @@ fn freestanding_c_and_assembly() {
         let objects = data.each_ref().map(Vec::as_slice);
         assert!(parse(objects[0]).is_err());
         for reference in [false, true] {
-            let mut cmd = if reference { Command::new("ld.lld") } else { Command::new(&linker) };
-            if !reference {
-                cmd.arg0("ld.lld").args(["--no-fork", "--no-incremental"]);
-            }
-            run(cmd
-                .current_dir(dir)
-                .args(["--build-id=none", "-m", "aarch64linux", "-static", "-e", "_start", "-o", "out"])
-                .args(names));
-            let out = dir.join("out");
-            let image = fs::read(&out).unwrap();
+            let image = link(dir, reference, &names, &[]);
             let report = validate(&objects, &image).unwrap();
             assert_eq!((report.sections, report.fields, report.globals), (5, 8, 8));
-            let status = Command::new("qemu-aarch64").arg(&out).status().unwrap();
-            assert_eq!(status.code(), Some(42));
             controls(&objects, &image, bti);
         }
+    }
+}
+
+#[test]
+#[ignore = "requires Clang AArch64, ld.lld, qemu-aarch64 and BALD_INTERNAL_TEST_GC_LINKER"]
+fn shared_range_extension_veneers_in_both_directions() {
+    let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    for source in ["calls.S", "far.S"] {
+        run(Command::new("clang")
+            .current_dir(dir)
+            .args(["--target=aarch64-linux-gnu", "-c"])
+            .arg(sources.join(source)));
+    }
+    let names = ["calls.o", "far.o"];
+    let data = names.map(|n| fs::read(dir.join(n)).unwrap());
+    let objects = data.each_ref().map(Vec::as_slice);
+    // A read-only load separates two executable sections more than
+    // 128 MiB apart, keeping the on-disk fixture below 200 KiB.
+    for (text, fini) in [(0x210000, 0x1000_0000), (0x1000_0000, 0x210000)] {
+        let starts = [(b".text".as_slice(), text), (b".rodata", 0x500_0000), (b".fini", fini)];
+        for reference in [false, true] {
+            let image = link(dir, reference, &names, &starts);
+            let report = validate_at(&objects, &image, &starts).unwrap();
+            assert_eq!((report.sections, report.fields, report.veneers), (3, 3, 2));
+            assert!(
+                matches!(validate_at(&objects, &image, &[(b".fini", text)]), Err(ReadError::Malformed(msg)) if msg.contains("expected"))
+            );
+            let elf = parse_aarch64(&image).unwrap();
+            let symbol = |name: &[u8]| elf.symbols.iter().find(|s| s.name == name).unwrap().value;
+            let file = elf.sections.iter().find(|s| s.name == b".text").unwrap().offset as usize;
+            let stub = file + (symbol(b"__AArch64AbsLongThunk_far") - text) as usize;
+            let wrong = symbol(b"__AArch64AbsLongThunk_alt");
+            let branch = 0x9400_0000_u32 | ((wrong - (text + 8)) / 4) as u32;
+            let reject = |at: usize, edit: &[u8], reason: &str| {
+                let mut bad = image.clone();
+                bad[at..at + edit.len()].copy_from_slice(edit);
+                let result = validate_at(&objects, &bad, &starts);
+                assert!(matches!(&result, Err(ReadError::Malformed(s)) if s.contains(reason)), "{result:?}");
+            };
+            // A legal BL to the wrong working veneer, then a legal
+            // veneer to the wrong live body. Both must fail independently.
+            reject(file + 8, &branch.to_le_bytes(), "expected target");
+            reject(stub + 8, &symbol(b"alt").to_le_bytes(), "expected target");
+            reject(stub + 4, &0xd63f_0200_u32.to_le_bytes(), "instructions"); // BLR clobbers LR
+            let name = b"__AArch64AbsLongThunk_far";
+            let marker = image.windows(name.len()).position(|s| s == name).unwrap();
+            reject(marker, b"X", "symbol");
+            if !reference {
+                reject(file + 20, &[1], "unexplained veneer bytes");
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires Clang AArch64, ld.lld, qemu-aarch64 and BALD_INTERNAL_TEST_GC_LINKER"]
+fn adr_relaxation_in_both_directions() {
+    use bald_validate_aarch64::validate_unrelaxed;
+    let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    run(Command::new("clang")
+        .current_dir(dir)
+        .args([
+            "--target=aarch64-linux-gnu",
+            "-O2",
+            "-ffreestanding",
+            "-fno-unwind-tables",
+            "-fno-asynchronous-unwind-tables",
+            "-fno-pic",
+            "-fno-stack-protector",
+            "-c",
+        ])
+        .args(["start.S", "address.c", "values.c"].map(|s| sources.join(s))));
+    let names = ["start.o", "address.o", "values.o"];
+    let data = names.map(|n| fs::read(dir.join(n)).unwrap());
+    let objects = data.each_ref().map(Vec::as_slice);
+    let obj = parse_aarch64(objects[1]).unwrap();
+    let add = obj.relas.iter().find(|r| r.kind == elf::R_AARCH64_ADD_ABS_LO12_NC).unwrap();
+    for reference in [false, true] {
+        let unrelaxed = link(dir, reference, &["--no-relax", "start.o", "address.o", "values.o"], &[]);
+        assert_eq!(validate_unrelaxed(&objects, &unrelaxed).unwrap().relaxations, 0);
+        let image = link(dir, reference, &names, &[]);
+        assert_eq!(validate(&objects, &image).unwrap().relaxations, 1);
+        assert!(
+            matches!(validate_unrelaxed(&objects, &image), Err(ReadError::Malformed(msg)) if msg.contains("--no-relax"))
+        );
+        let elf = parse_aarch64(&image).unwrap();
+        let symbol = |name: &[u8]| elf.symbols.iter().find(|s| s.name == name).unwrap();
+        let compute = symbol(b"compute");
+        let text = elf.sections[compute.section];
+        let place = compute.value + add.offset;
+        let at = (text.offset + place - text.addr) as usize;
+        let word = u32::from_le_bytes(image[at..at + 4].try_into().unwrap());
+        // Retarget a well-formed ADR to a different live data object.
+        let delta = symbol(b"delta").value as i64 - place as i64;
+        assert!((-(1 << 20)..1 << 20).contains(&delta));
+        let other = 0x1000_0000 | ((delta as u32 & 3) << 29) | ((delta as u32 & 0x1f_fffc) << 3) | (word & 31);
+        for (off, value) in [(at, other), (at, word ^ 1), (at - 4, 0xd503_203f)] {
+            let mut bad = image.clone();
+            bad[off..off + 4].copy_from_slice(&value.to_le_bytes());
+            assert!(
+                matches!(validate(&objects, &bad), Err(ReadError::Malformed(s)) if s.contains("ADR relaxation") || s.contains("page pair"))
+            );
+        }
+        let mut bad = objects[1].to_vec();
+        bad[(obj.sections[add.section].offset + add.offset) as usize] ^= 1;
+        assert!(
+            matches!(validate(&[objects[0], &bad, objects[2]], &image), Err(ReadError::Malformed(s)) if s.contains("ADR relaxation"))
+        );
     }
 }

@@ -41,5 +41,6 @@ pub(super) fn read<'a>(
         |soname| libraries.iter().position(|d| d.library.soname() == soname),
         needs.chain(abi.map(|v| (v, false))),
         lld,
+        0,
     )
 }

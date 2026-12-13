@@ -15,7 +15,7 @@ pub(super) struct Tables<'a> {
     pub sysv: Option<&'a [u8]>,
     pub gnu: Option<&'a [u8]>,
     pub soname: &'a [u8],
-    pub versions: Option<&'a [u8]>,
+    pub versions: dispatch::versions::Versions<'a>,
     pub nodes: Vec<&'a [u8]>,
     pub slots: Vec<dispatch::Slots>,
     pub tls: Option<bald_validate_tls::shared::Slots>,
@@ -76,7 +76,7 @@ pub(super) fn read<'a>(
         nodes: Vec::new(),
         slots: Vec::new(),
         tls: None,
-        versions: None,
+        versions: imports.versions(&mut view, script.nodes.len())?,
         sysv: view.sysv.map(|s| s.data),
         gnu: view.gnu.map(|s| s.data),
     };
@@ -87,21 +87,14 @@ pub(super) fn read<'a>(
         return Err("wrong shared library hash style".into());
     }
     if !script.nodes.is_empty() {
-        let versions = view.section(b".gnu.version").ok_or("missing .gnu.version")?;
         let definitions = view.section(b".gnu.version_d").ok_or("missing .gnu.version_d")?;
-        view.tags.require(elf::DT_VERSYM, versions.addr)?;
         view.tags.require(elf::DT_VERDEF, definitions.addr)?;
         view.tags.require(elf::DT_VERDEFNUM, (script.nodes.len() + 1) as u64)?;
-        if definitions.info != script.nodes.len() + 1
-            || versions.size / 2 != view.symbols.size / 24
-            || versions.data.get(..2) != Some(&[0; 2])
-            || !definitions.size.is_multiple_of(28)
-        {
+        if definitions.info != script.nodes.len() + 1 || !definitions.size.is_multiple_of(28) {
             return Err("invalid symbol version tables".into());
         }
-        tables.versions = Some(versions.data);
         verify_nodes(&mut tables, &script.nodes, definitions)?;
-    } else if view.section(b".gnu.version").is_some() || view.section(b".gnu.version_d").is_some() {
+    } else if view.section(b".gnu.version_d").is_some() {
         return Err("unexpected symbol version tables".into());
     }
     let globals = view.section(b".rela.dyn").is_some_and(|s| {

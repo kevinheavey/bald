@@ -2,12 +2,21 @@
 //! input objects and the directly supplied providers, before consulting
 //! the linked image. A run-time interposer may later replace a provider.
 use crate::{Dependencies, Elf, Import, ReadError, Unsupported, elf, tables};
-use bald_validate_dispatch::Slots;
+use bald_validate_dispatch::{
+    Slots,
+    versions::{self, Version, Versions},
+};
 use bald_validate_elf::dynamic;
 use std::collections::{BTreeMap, BTreeSet};
 
+pub(super) struct Interface<'a> {
+    kind: u8,
+    size: u64,
+    version: Option<Version<'a>>,
+}
+
 pub(super) struct Expected<'a> {
-    pub symbols: BTreeMap<&'a [u8], (u8, u64)>,
+    pub symbols: BTreeMap<&'a [u8], Interface<'a>>,
     pub references: BTreeMap<(usize, usize), &'a [u8]>,
     needed: Vec<&'a [u8]>,
     runpath: Option<&'a [u8]>,
@@ -36,16 +45,20 @@ pub(super) fn derive<'a>(
                 elf::R_X86_64_GOTPCREL | elf::R_X86_64_GOTPCRELX | elf::R_X86_64_REX_GOTPCRELX => elf::STT_OBJECT,
                 _ => return Err(Unsupported("shared import outside PLT or GOT".into())),
             };
+            let mut parts = s.name.split(|&b| b == b'@');
+            let name = parts.next().unwrap();
+            let version = parts.next();
             if r.addend != -4
-                || s.name.is_empty()
-                || s.name.contains(&b'@')
+                || name.is_empty()
+                || version == Some(&[])
+                || parts.next().is_some()
                 || (s.bind, s.vis, s.size, s.value) != (elf::STB_GLOBAL, elf::STV_DEFAULT, 0, 0)
                 || s.kind != elf::STT_NOTYPE && s.kind != kind
-                || demands.insert(s.name, kind).is_some_and(|old| old != kind)
+                || demands.insert(name, (kind, version)).is_some_and(|old| old != (kind, version))
             {
                 return Err(Unsupported("unsupported or conflicting shared import".into()));
             }
-            references.insert((file, r.symbol), s.name);
+            references.insert((file, r.symbol), name);
         }
     }
     let mut names = BTreeSet::from([soname]);
@@ -56,17 +69,16 @@ pub(super) fn derive<'a>(
             return Err(Unsupported("repeated or empty library SONAME".into()));
         }
         let mut retain = !deps.as_needed;
-        for (&name, &kind) in &demands {
+        for (&name, &(kind, version)) in &demands {
             if symbols.contains_key(name) {
                 continue;
             }
-            if let Some(e) = provider.lookup(name, None) {
-                if e.version.is_some()
-                    || (e.symbol.kind, e.symbol.bind, e.symbol.vis) != (kind, elf::STB_GLOBAL, elf::STV_DEFAULT)
-                {
-                    return Err(Unsupported("versioned or incompatible shared import".into()));
+            if let Some(e) = provider.lookup(name, version) {
+                if (e.symbol.kind, e.symbol.bind, e.symbol.vis) != (kind, elf::STB_GLOBAL, elf::STV_DEFAULT) {
+                    return Err(Unsupported("incompatible shared import".into()));
                 }
-                symbols.insert(name, (kind, e.symbol.size));
+                let version = e.version.map(|v| (needed.len(), v));
+                symbols.insert(name, Interface { kind, size: e.symbol.size, version });
                 retain = true;
             }
         }
@@ -91,18 +103,29 @@ impl Expected<'_> {
         Ok(())
     }
 
+    pub fn versions<'a>(&self, view: &mut dynamic::Tables<'a>, definitions: usize) -> Result<Versions<'a>, ReadError> {
+        let required = self.symbols.values().filter_map(|s| s.version.map(|v| (v, false)));
+        versions::read(view, |soname| self.needed.iter().position(|&n| n == soname), required, false, definitions)
+    }
+
     pub fn check_import<'a>(
         &mut self,
         row: usize,
         name: &'a [u8],
         record: &[u8; 24],
-        version: u16,
+        tables: &tables::Tables<'a>,
     ) -> Result<Import<'a>, ReadError> {
-        let (kind, size) = self.symbols.remove(name).ok_or("unexpected shared import")?;
-        if version != elf::VER_NDX_GLOBAL || record[4] != (elf::STB_GLOBAL << 4) | kind || record[5..] != [0; 19] {
+        let Interface { kind, size, version } = self.symbols.remove(name).ok_or("unexpected shared import")?;
+        let (index, actual) = tables.versions.lookup(row)?;
+        if index == elf::VER_NDX_LOCAL
+            || version != actual
+            || record[4] != (elf::STB_GLOBAL << 4) | kind
+            || record[5..] != [0; 19]
+        {
             return Err("wrong shared import metadata".into());
         }
-        Ok(Import { row, name, kind, size })
+        let required = actual.map(|(i, name)| (tables.needed[i], name));
+        Ok(Import { row, name, kind, size, required })
     }
 
     pub fn bind(self, slots: &[Slots], library: &mut crate::Library<'_>) -> Result<(), ReadError> {

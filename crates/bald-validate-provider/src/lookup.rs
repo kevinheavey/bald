@@ -70,13 +70,7 @@ impl<'a> Scope<'a> {
     ) -> Result<Option<(usize, usize)>, ReadError> {
         for &index in &self.loaded {
             let library = self.providers.get(index).ok_or("provider index out of bounds")?;
-            let candidate = if let Some(requested) = version {
-                library
-                    .lookup(name, Some(requested))
-                    .or_else(|| library.lookup(name, None).filter(|e| e.version.is_none()))
-            } else {
-                unversioned(library, name)?
-            };
+            let candidate = candidate(library, name, version)?;
             if let Some(e) = candidate {
                 let found = Some((index, e.row));
                 if found != linked
@@ -94,7 +88,16 @@ impl<'a> Scope<'a> {
     }
 }
 
-fn unversioned<'a>(library: &Library<'a>, name: &[u8]) -> Result<Option<Export<'a>>, ReadError> {
+pub(super) fn candidate<'a>(
+    library: &Library<'a>,
+    name: &[u8],
+    version: Option<&[u8]>,
+) -> Result<Option<Export<'a>>, ReadError> {
+    if let Some(requested) = version {
+        return Ok(library
+            .lookup(name, Some(requested))
+            .or_else(|| library.lookup(name, None).filter(|e| e.version.is_none())));
+    }
     select(library.exports().iter().filter(|e| e.symbol.name == name).map(|&e| {
         let version = if e.version.is_some() { library.version_index(e.row) } else { Some(elf::VER_NDX_GLOBAL) };
         (e, version)

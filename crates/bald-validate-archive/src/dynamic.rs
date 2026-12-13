@@ -15,6 +15,7 @@ pub struct Selection<'a> {
 
 #[derive(Default)]
 pub(super) struct Scope<'a> {
+    unconditional_first: bool,
     indices: Vec<usize>,
     defined: BTreeSet<Name<'a>>,
     undefined: BTreeSet<Name<'a>>,
@@ -24,6 +25,14 @@ pub(super) struct Scope<'a> {
 
 pub fn select<'a>(mode: Mode, inputs: &[Input<'a>], entry: Option<&'a [u8]>) -> Result<Selection<'a>, Error> {
     selected(mode, inputs, Some(entry.unwrap_or(b"_start")))
+}
+
+/// A single unconditional DSO before the regular inputs. The caller
+/// must have checked the absence of --as-needed on this occurrence.
+pub fn select_prefixed<'a>(mode: Mode, inputs: &[Input<'a>], entry: Option<&'a [u8]>) -> Result<Selection<'a>, Error> {
+    let mut scope = Scope { unconditional_first: true, ..Scope::default() };
+    let objects = crate::ordered(mode, inputs, Some(entry.unwrap_or(b"_start")), Some(&mut scope))?;
+    Ok(Selection { objects, shared: scope.indices })
 }
 
 /// Shared links have no implicit entry demand, even if an archive can
@@ -94,6 +103,17 @@ impl<'a> Scope<'a> {
         let Some(&first) = self.indices.first() else {
             return Err(Unsupported("no explicit shared library".into()));
         };
+        if self.unconditional_first {
+            // The provider must neither introduce demands nor satisfy
+            // any demand that could pull a member, even an unused one.
+            if self.indices != [0] || !self.undefined.is_empty() {
+                return Err(Unsupported("expected a single leading provider with no imports".into()));
+            }
+            if objects.iter().flat_map(|o| &o.definitions).any(|(name, _)| self.defined.contains(name)) {
+                return Err(Unsupported("regular definition competes with leading provider".into()));
+            }
+            return Ok(());
+        }
         let providers: Vec<_> = self
             .files
             .iter()

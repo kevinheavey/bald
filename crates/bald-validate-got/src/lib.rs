@@ -140,7 +140,18 @@ impl<'a> Table<'a> {
         r: &Rela,
         target: u64,
     ) -> Result<Range<usize>, Error> {
-        let (range, reference) = instruction::check(original, actual, base, r)?;
+        self.check_next(&mut instruction::Code::new(original), actual, base, r, target)
+    }
+
+    fn check_next(
+        &mut self,
+        code: &mut instruction::Code<'_>,
+        actual: &[u8],
+        base: u64,
+        r: &Rela,
+        target: u64,
+    ) -> Result<Range<usize>, Error> {
+        let (range, reference) = instruction::check(code, actual, base, r)?;
         let observed = match reference {
             // The thread displacement is invariant under load bias. A
             // PIE-local slot, on the other hand, has a RELATIVE write.

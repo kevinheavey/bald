@@ -7,7 +7,7 @@ use bald_test_support_fuzz::{Case, Rng};
 use bald_validate::{Error, Options, validate_client_history};
 use bald_validate_client::{Dependency, Request};
 use bald_validate_dynsym::HashStyle;
-use bald_validate_invocation::Driver;
+use bald_validate_invocation::{Driver, Invocation, capture, select_dynamic};
 use bald_validate_pie::Mode;
 use std::collections::BTreeMap;
 use std::fs;
@@ -35,6 +35,15 @@ const PREFIXES: &[(u64, &[&str], &[usize])] = &[
     (184449, &["body", "add_func+add_import", "drop_call", "body+skip"], &[0, 0, 1, 1, 1]),
     (218707, &["skip+constant", "drop_call", "add_import+skip", "skip+drop_func"], &[0, 0, 0, 0, 0]),
     (249660, &["add_import", "skip+constant", "skip+body", "constant", "body+add_call"], &[0, 1, 1, 1, 1, 1]),
+    (351163, &["constant", "body", "body", "constant", "add_root+add_import"], &[0, 0, 0, 0, 0, 1]),
+    (1406606, &["add_func", "constant+drop_call", "drop_func", "drop_call"], &[0, 0, 0, 0, 0]),
+    (1550462, &["body+drop_call", "body", "constant+constant", "body", "skip+drop_root"], &[0, 0, 0, 0, 0, 0]),
+    (
+        1595132,
+        &["add_call", "constant", "add_import+add_func", "add_call+drop_func", "add_call+constant"],
+        &[0, 0, 0, 1, 1, 1],
+    ),
+    (2066336, &["binding+body", "constant", "skip+add_call", "body"], &[0, 0, 0, 0, 0]),
     (49454, &["drop_call", "add_func", "body+add_tls_use", "add_import", "skip+add_call"], &[0, 0, 0, 0, 1, 1]),
     (51988, &["skip+add_pointer", "add_table_use", "add_import+skip", "skip+body"], &[0, 0, 0, 1, 1]),
     (
@@ -65,7 +74,8 @@ fn sequence(seed: u64, edits: &[&str], mut visit: impl FnMut(usize, &Program, &S
     let shape = Shape::draw(&mut rng, true);
     // No reordering, dropping flags or adjusting compilation. The fixed
     // -ll before the direct objects is unconditional, even without imports.
-    assert!(!shape.archived);
+    assert_eq!(shape.archived, matches!(seed, 351163 | 1406606 | 1550462 | 1595132 | 2066336));
+    assert_eq!(shape.thin, matches!(seed, 1406606 | 1595132 | 2066336));
     let flags = shape.options.strip_prefix(&["--incremental"]).expect("explicit incremental mode");
     let flags = flags.strip_prefix(&["--gc-sections"]).unwrap_or(flags);
     let flags = flags.strip_prefix(&["-z", "pack-relative-relocs"]).unwrap_or(flags);
@@ -102,6 +112,26 @@ fn saved_dynamic_edits_still_match() -> Result<()> {
     Ok(())
 }
 
+fn archive(c: &Case, shape: &Shape, inputs: &[String]) -> Result<Invocation> {
+    let cmd = super::link_command(c, shape, inputs, "out", true);
+    // The test binary uses the default Bald ELF personality, even when
+    // the local build has been renamed.
+    let argv: Vec<_> = std::iter::once("bald-elf".into()).chain(cmd.get_args().map(ToOwned::to_owned)).collect();
+    let captured = capture(&c.dir, &argv)?;
+    ensure!(captured.interpreter.as_deref() == Some(LOADER) && captured.pie && captured.incremental);
+    ensure!(captured.entry.as_deref() == Some("_start") && captured.driver == Driver::Lld);
+    ensure!(captured.inputs.last().is_some_and(|a| a.thin.is_empty() != shape.thin));
+    Ok(captured)
+}
+
+fn selected(cmd: &Invocation, dso: &[u8]) -> Result<Vec<Vec<u8>>> {
+    let result = select_dynamic(cmd).map_err(|why| anyhow::anyhow!("{why:?}"))?;
+    ensure!(
+        matches!(result.dsos.as_slice(), [provider] if !provider.state.as_needed && provider.bytes.as_ref() == dso)
+    );
+    Ok(result.objects.into_iter().map(<[u8]>::to_vec).collect())
+}
+
 fn replay(linker: &Path, seed: u64, edits: &[&str], counts: &[usize]) -> Result<(bool, bool)> {
     let td = tempfile::tempdir()?;
     let c = Case::native_replay(td.path().to_owned(), linker.to_owned(), seed);
@@ -116,7 +146,16 @@ fn replay(linker: &Path, seed: u64, edits: &[&str], counts: &[usize]) -> Result<
     let mut replaced = false;
     sequence(seed, edits, |step, p, shape| {
         let inputs = build(&c, shape, p, (&mut sources, step))?;
-        let objects = inputs.iter().map(|name| fs::read(c.dir.join(name))).collect::<std::io::Result<Vec<_>>>()?;
+        let archive = shape.archived.then(|| archive(&c, shape, &inputs)).transpose()?;
+        let objects = if let Some(cmd) = &archive {
+            let objects = selected(cmd, &dso)?;
+            // Dropping the entry's call to f3 retires both the member
+            // defining f3 and the one pulled transitively for f4.
+            assert_eq!(objects.len(), if (seed, step) == (1550462, 5) { 2 } else { p.units() + 1 });
+            objects
+        } else {
+            inputs.iter().map(|name| fs::read(c.dir.join(name))).collect::<std::io::Result<Vec<_>>>()?
+        };
         let bytes: Vec<_> = objects.iter().map(Vec::as_slice).collect();
         let route = link(&c, shape, &inputs)?.context("both links failed")?;
         layout = retains_layout(route, layout);
@@ -160,6 +199,22 @@ fn replay(linker: &Path, seed: u64, edits: &[&str], counts: &[usize]) -> Result<
                 || seed == 20277 && (step >= 2 || step == 1 && !prior)
                 || seed == 29835 && (step >= 3 || step > 0 && !prior);
             assert_eq!(got, (counts[step] + p.pointers(), counts[step] + usize::from(helper), vec![0], frames));
+        }
+        if (seed, step) == (1595132, 2) {
+            // u1's constant changed without changing the thin archive.
+            // Swap in just the old external member. Selection still
+            // succeeds but neither new image matches those bytes.
+            let mut stale = archive.clone().context("missing archive")?;
+            stale.inputs.last_mut().unwrap().thin[0] = history.last().unwrap().1[2].clone().into();
+            let objs = selected(&stale, &dso)?;
+            let changed: Vec<_> = objs.iter().map(Vec::as_slice).collect();
+            for (image, prior) in [(&current, true), (&scratch, false)] {
+                let result = verify(&changed, image, prior);
+                ensure!(
+                    matches!(&result, Err(Error::Contradiction(msg)) if msg.contains("unrelocated byte")),
+                    "old thin member: {result:?}"
+                );
+            }
         }
         if (seed, step) == (184131, 3) {
             // The new lfun1 import is inside f7, which has no live

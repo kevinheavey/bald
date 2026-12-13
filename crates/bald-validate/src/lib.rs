@@ -79,41 +79,25 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-impl From<bald_validate_got::Error> for Error {
-    fn from(error: bald_validate_got::Error) -> Self {
-        match error {
-            bald_validate_got::Error::Unsupported(s) => Self::Unsupported(s),
-            bald_validate_got::Error::Contradiction(s) => Self::Contradiction(s),
+macro_rules! convert_error {
+    ($module:ident) => {
+        impl From<$module::Error> for Error {
+            fn from(error: $module::Error) -> Self {
+                match error {
+                    $module::Error::Unsupported(s) => Self::Unsupported(s),
+                    $module::Error::Contradiction(s) => Self::Contradiction(s),
+                }
+            }
         }
-    }
+    };
 }
 
-impl From<bald_validate_bindings::Error> for Error {
-    fn from(error: bald_validate_bindings::Error) -> Self {
-        match error {
-            bald_validate_bindings::Error::Unsupported(s) => Self::Unsupported(s),
-            bald_validate_bindings::Error::Contradiction(s) => Self::Contradiction(s),
-        }
-    }
-}
-
-impl From<bald_validate_frames::Error> for Error {
-    fn from(error: bald_validate_frames::Error) -> Self {
-        match error {
-            bald_validate_frames::Error::Unsupported(s) => Self::Unsupported(s),
-            bald_validate_frames::Error::Contradiction(s) => Self::Contradiction(s),
-        }
-    }
-}
-
-impl From<bald_validate_placement::Error> for Error {
-    fn from(error: bald_validate_placement::Error) -> Self {
-        match error {
-            bald_validate_placement::Error::Unsupported(s) => Self::Unsupported(s),
-            bald_validate_placement::Error::Contradiction(s) => Self::Contradiction(s),
-        }
-    }
-}
+convert_error!(bald_validate_got);
+convert_error!(bald_validate_bindings);
+convert_error!(bald_validate_frames);
+convert_error!(bald_validate_placement);
+convert_error!(bald_validate_merge);
+convert_error!(bald_validate_archive);
 
 fn inventory(
     objects: &[Elf<'_>],
@@ -145,13 +129,6 @@ fn output_error(error: ReadError) -> Error {
     match error {
         ReadError::Unsupported(reason) => Error::Unsupported(reason),
         ReadError::Malformed(reason) => Error::Contradiction(reason),
-    }
-}
-
-fn archive_error(error: bald_validate_archive::Error) -> Error {
-    match error {
-        bald_validate_archive::Error::Unsupported(s) => Error::Unsupported(s),
-        bald_validate_archive::Error::Contradiction(s) => Error::Contradiction(s),
     }
 }
 
@@ -190,13 +167,13 @@ pub fn validate_invocation(cmd: &bald_validate_invocation::Invocation, image: &[
     if (cmd.shared || cmd.pie) && (cmd.interpreter.is_some() || cmd.eh_frame_hdr) {
         return Err(Error::Unsupported("dynamic interpreter or unwind table".into()));
     }
-    if cmd.shared && cmd.no_incremental && cmd.entry.is_none() {
+    if cmd.shared && (cmd.no_incremental || cmd.incremental) && cmd.entry.is_none() {
         let request = bald_validate_input::hosted::library_request(cmd).map_err(output_error)?;
         let inputs: Vec<_> = cmd.inputs.iter().map(|i| i.bytes.as_ref()).collect();
         return validate_library(&options, &inputs, image, request).map(|(c, _)| c);
     }
     bald_validate_input::hosted::executable(cmd, image).map_err(output_error)?;
-    let selected = bald_validate_invocation::select_static(cmd).map_err(archive_error)?;
+    let selected = bald_validate_invocation::select_static(cmd)?;
     validate(&options, &selected, image)
 }
 
@@ -344,7 +321,7 @@ fn check<'a>(
     }
     let selected;
     let inputs = if inputs.iter().any(|b| b.starts_with(b"!<arch>\n")) {
-        selected = bald_validate_archive::select(inputs).map_err(archive_error)?;
+        selected = bald_validate_archive::select(inputs)?;
         &selected[..]
     } else {
         inputs
@@ -413,6 +390,8 @@ fn check<'a>(
     }
     let has_frame = out.sections.iter().any(|s| s.name == b".eh_frame" && s.size != 0);
     let clone_table = objects.iter().any(|obj| obj.sections.iter().any(|s| s.name == b".tm_clone_table"));
+    let moved =
+        dynamic && options.reserved && options.driver.is_some() && options.eh_frame_hdr && mapping::hosted_spares(&out);
     if dynamic && options.reserved && options.driver.is_some() && options.eh_frame_hdr {
         mapping::check_incremental_client(&out, image, clone_table).map_err(output_error)?;
     } else if dynamic && (options.reserved || options.replaced) {
@@ -444,12 +423,7 @@ fn check<'a>(
         .map_err(output_error)?;
     let layout = layout.aligned(&objects, &out)?;
     let plain = layout.rodata_size();
-    let mut pool =
-        bald_validate_merge::check(&objects, &out, &dead, plain, options.gc_sections).map_err(|error| match error {
-            bald_validate_merge::Error::Unsupported(s) => Error::Unsupported(s),
-            bald_validate_merge::Error::Contradiction(s) => Error::Contradiction(s),
-        })?;
-    bindings.pooled = std::mem::take(&mut pool.symbols);
+    let mut pool = bald_validate_merge::check(&objects, &out, &dead, plain, options.gc_sections)?;
     let pooled = (pool.output_size > plain).then_some(pool.output_size);
     if options.replaced && pool.separate {
         return Err(Error::Unsupported("re-placed separate constant pool".into()));
@@ -483,7 +457,8 @@ fn check<'a>(
             }
         }
         layout.locate(&objects, &out, options.gc_sections, pooled, |name| {
-            pool.owns_separate(name)
+            moved && name.starts_with(b".bald.")
+                || pool.owns_separate(name)
                 || options.icf.is_some() && name == b".text"
                 || bald_validate_tls::generated(name)
                 || !dynamic && bald_validate_got::generated(name)
@@ -493,6 +468,10 @@ fn check<'a>(
                 || options.pie.is_some() && bald_validate_pie::generated(name)
         })?
     };
+    if moved {
+        bald_validate_replacement::update(&objects, &out, &dead, &mut locations, &mut pool).map_err(output_error)?;
+    }
+    bindings.pooled = std::mem::take(&mut pool.symbols);
     let mut folded = 0;
     if let Some(mode) = options.icf {
         let plan =
@@ -505,7 +484,9 @@ fn check<'a>(
         return Err(Error::Unsupported("expected static TLS module".into()));
     }
     let mut startup = bald_validate_startup::locate(&objects, &out, &groups.discarded).map_err(output_error)?;
-    startup.extend(bald_validate_startup::crt::locate(&objects, &out, options.driver, &dead).map_err(output_error)?);
+    startup.extend(
+        bald_validate_startup::crt::locate(&objects, &out, options.driver, &dead, moved).map_err(output_error)?,
+    );
     startup.extend(bald_validate_frames::registration_start(&objects, &out, |file, section| {
         locations.get(&(file, section)).map(|loc| loc.address)
     })?);
@@ -552,16 +533,16 @@ fn check<'a>(
     };
     let mut coverage = Coverage { sections: pool.sections, bytes: pool.bytes, ..Coverage::default() };
     for (file, obj) in objects.iter().enumerate() {
-        let mut tables = BTreeMap::<usize, Vec<_>>::new();
+        let mut tables = vec![Vec::new(); obj.sections.len()];
+        let mut local_exec = false;
         for rela in &obj.relas {
             if obj.sections[rela.section].name != b".eh_frame" && !dead.contains(&(file, rela.section)) {
-                if bald_validate_tls::is_tpoff(rela.kind)
-                    && obj.symbols.iter().any(|s| s.name == b"_GLOBAL_OFFSET_TABLE_")
-                {
-                    got.local_exec();
-                }
-                tables.entry(rela.section).or_default().push(*rela);
+                local_exec |= bald_validate_tls::is_tpoff(rela.kind);
+                tables[rela.section].push(*rela);
             }
+        }
+        if local_exec && obj.symbols.iter().any(|s| s.name == b"_GLOBAL_OFFSET_TABLE_") {
+            got.local_exec();
         }
         for (idx, s) in obj.sections.iter().enumerate() {
             if s.flags & 2 == 0 && s.name != b".note.stapsdt"
@@ -586,7 +567,7 @@ fn check<'a>(
                 } else {
                     BTreeMap::new()
                 };
-                let mut relas = tables.remove(&idx).unwrap_or_default();
+                let mut relas = std::mem::take(&mut tables[idx]);
                 relas.sort_by_key(|r| r.offset);
                 if let Some(client) = &client {
                     // A checked import GOT slot is an ordinary signed
@@ -627,6 +608,7 @@ fn check<'a>(
                     }
                     let sym = obj.symbols[r.symbol];
                     let target = bindings.target(file, r.symbol, sym)?;
+                    let address = || bindings.resolved_address(&objects, &locations, target);
                     if request.is_some() && !fixed && r.kind == 1 && target.is_none() {
                         return Err(Error::Unsupported("unresolved absolute client pointer".into()));
                     }
@@ -641,7 +623,7 @@ fn check<'a>(
                         return tls
                             .as_ref()
                             .ok_or_else(|| Error::Unsupported("missing TLSLD module".into()))?
-                            .local_dynamic(bindings.address(&objects, &locations, file, r.symbol)?, lld, r)
+                            .local_dynamic(address()?, lld, r)
                             .map_err(output_error);
                     }
                     let indirect_tls = paired || r.kind == bald_validate_got::GOTTPOFF;
@@ -667,7 +649,7 @@ fn check<'a>(
                         return tls
                             .as_ref()
                             .ok_or_else(|| Error::Unsupported("missing TLS module".into()))?
-                            .tpoff(bindings.address(&objects, &locations, file, r.symbol)?, &offset)
+                            .tpoff(address()?, &offset)
                             .map_err(output_error);
                     }
                     if is_tls || sym.kind == 6 {
@@ -683,16 +665,16 @@ fn check<'a>(
                     if let Some((owner, row)) = target
                         && objects[owner].symbols[row].kind == 10
                     {
-                        let resolver = bindings.address(&objects, &locations, file, r.symbol)?;
+                        let resolver = address()?;
                         return iplt
                             .resolve((owner, row), resolver, loc.address, s.flags & 1 != 0, r)
                             .map_err(output_error);
                     }
-                    if let Some(&v) = bounds.get(obj.symbols[r.symbol].name) {
+                    if let Some(&v) = bounds.get(sym.name) {
                         return Ok(v);
                     }
                     pool.resolve(file, r)
-                        .map_or_else(|| bindings.address(&objects, &locations, file, r.symbol).map_err(Error::from), Ok)
+                        .map_or_else(|| address().map_err(Error::from), Ok)
                         .map(|canonical| forwarding.route(&direct, r, canonical))
                 })
                 .map_err(|e| e.context(&format!("input {file}, section {idx}")))?;
@@ -701,7 +683,7 @@ fn check<'a>(
             coverage.bytes =
                 coverage.bytes.checked_add(s.size).ok_or_else(|| Error::Contradiction("size overflow".into()))?;
         }
-        if !tables.is_empty() {
+        if tables.iter().any(|v| !v.is_empty()) {
             return Err(Error::Unsupported(format!("input {file}: relocation outside initialized contributions")));
         }
     }
@@ -722,7 +704,7 @@ fn check<'a>(
                 bald_validate_bindings::Error::Contradiction(s) => bald_validate_frames::Error::Contradiction(s),
             })
         },
-        options.replaced,
+        options.replaced || moved,
         table_requested,
     )?;
     if let Some(client) = &client {
