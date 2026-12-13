@@ -52,6 +52,8 @@ struct RelocationSections {
     dynamic: Option<OutputSectionId>,
     relative: Option<OutputSectionId>,
 }
+/// Also return the count of GOT import and TLS relocations, excluding
+/// descriptors assigned to the PLT. Linker scripts can claim these records.
 pub fn configure_dynamic_sections(
     mut metadata: DynamicMetadata,
     outsecs: &mut OutSecs,
@@ -60,7 +62,9 @@ pub fn configure_dynamic_sections(
     iplt: &IpltTable,
     plan: DynamicSectionPlan<'_>,
     opts: DynamicOutputOptions<'_>,
-) -> anyhow::Result<DynInfo> {
+) -> anyhow::Result<(DynInfo, u64)> {
+    let policy = opts.policy;
+    let lld = policy.lld_exports;
     if plan.counts.unaligned_relative != 0 {
         bald_layout_dyn_strings::strings::allocate_load_bias(&mut metadata)?;
     }
@@ -70,7 +74,7 @@ pub fn configure_dynamic_sections(
     // names one (a library such as libc.so.6 also runs as a program; GNU ld
     // PR 16710), and not over its own `.interp` input.
     let wanted = match opts.shared {
-        true => opts.interp_given && !plan.interp_inputs,
+        true => policy.interp_given && !plan.interp_inputs,
         false => plan.has_dsos || opts.pie_loader || opts.force_dynamic,
     };
     let interp = configure_interpreter(
@@ -87,13 +91,13 @@ pub fn configure_dynamic_sections(
     let tls_reloc_count = bald_layout_dyn_got::count_tls_relocations(
         got,
         opts.shared,
-        loader && bald_got_types::tls::own_module_dynamic(opts.arch, opts.lld, opts.shared, opts.pie),
+        loader && bald_got_types::tls::own_module_dynamic(opts.arch, lld, opts.shared, opts.pie),
         |target| {
             matches!(target, GotTarget::Global(gidx)
             if plan.global_flags[gidx.index()] & bald_reloc_scan::GF_INTERPOSABLE != 0)
         },
     );
-    let tlsdesc_count = bald_tlsdesc::count(got, opts.arch, opts.lld, opts.shared);
+    let tlsdesc_count = bald_tlsdesc::count(got, opts.arch, lld, opts.shared);
     let tls_reloc_count = tls_reloc_count - tlsdesc_count;
     let packable = plan.counts.relative - plan.counts.relative_unpackable;
     let use_relr = plan.relr_ok && packable > 0;
@@ -102,8 +106,9 @@ pub fn configure_dynamic_sections(
     let relacount = plan.counts.relative - relr_relative;
     let copy_records = metadata.copies.iter().filter(|copy| !copy.duplicate).count()
         + (metadata.copy_aliases.iter()).filter(|alias| alias.copy_record).count();
-    let dynamic_reloc_count = (got.import_slot_count(&metadata.glob_dat) + copy_records) as u64
-        + tls_reloc_count
+    let got_imports_and_tls = got.import_slot_count(&metadata.glob_dat) as u64 + tls_reloc_count;
+    let dynamic_reloc_count = got_imports_and_tls
+        + copy_records as u64
         + bald_aarch64_pauth_got::count(got, resolution, plan.files, plan.global_flags)
         + relacount
         + irelative_count
@@ -112,10 +117,10 @@ pub fn configure_dynamic_sections(
         outsecs,
         DynamicRelocationPlan {
             count: dynamic_reloc_count,
-            relr_size: (use_relr && opts.lld).then_some(plan.relr_hint),
+            relr_size: (use_relr && lld).then_some(plan.relr_hint),
             arch: opts.arch,
-            android_relr_tags: opts.android_relr_tags,
-            android_packed_relocs: opts.android_packed_relocs,
+            android_relr_tags: policy.android_relr_tags,
+            android_packed_relocs: policy.android_packed_relocs,
         },
     );
     let plt = configure_plt_relocations(
@@ -126,54 +131,54 @@ pub fn configure_dynamic_sections(
         opts.arch,
         PltProtection {
             pads: opts.ibt_plt,
-            aarch64_shared: (opts.shared || opts.pie) && !opts.lld,
+            aarch64_shared: (opts.shared || opts.pie) && !lld,
             pac: opts.pac_plt,
             arm_long: opts.arm_long_plt,
             arm_thumb: opts.arm_thumb,
             ppc64_power10_stubs: opts.ppc64_power10_stubs,
             retpoline: opts.retpoline_plt,
-            bind_now: opts.bind_now,
+            bind_now: policy.now,
             pic: opts.shared || opts.pie,
             arm_got: opts.arch.is_arm()
-                && !opts.lld
+                && !lld
                 && tlsdesc_count == 0
                 && bald_layout_dyn_plt::gnu_arm_combined_got(plan.script),
         },
         tlsdesc_count,
     );
-    let binding = bald_tlsdesc::Binding::from_plt(tlsdesc_count, opts.bind_now, plt.sections)?;
+    let binding = bald_tlsdesc::Binding::from_plt(tlsdesc_count, policy.now, plt.sections)?;
     let tlsdesc = bald_tlsdesc::configure(got, outsecs, binding, opts.arch);
-    if use_relr && !opts.lld {
+    if use_relr && !lld {
         relocations.relative = configure_relative_relocations(
             outsecs,
             DynamicRelocationPlan {
                 count: 0,
                 relr_size: Some(plan.relr_hint),
                 arch: opts.arch,
-                android_relr_tags: opts.android_relr_tags,
+                android_relr_tags: policy.android_relr_tags,
                 android_packed_relocs: false,
             },
         );
     }
     let reserved_got_plt = if plt.sections.is_none()
-        && (!opts.lld
+        && (!lld
             && (opts.arch.is_aarch64()
                 || opts.arch.is_riscv()
                 || (opts.arch == Arch::X86_64 || plan.script.is_some()) && !got.entries.is_empty())
             || resolution.lookup(b"_GLOBAL_OFFSET_TABLE_").is_some())
     {
-        bald_layout_dyn_plt::configure_reserved_got_plt(outsecs, opts.arch, !opts.lld, plan.script)
+        bald_layout_dyn_plt::configure_reserved_got_plt(outsecs, opts.arch, !lld, plan.script)
     } else {
         None
     };
-    let init_fini = configure_init_fini(outsecs, resolution, opts.init, opts.fini);
+    let init_fini = configure_init_fini(outsecs, resolution, policy.init, policy.fini);
     let (dt_flags, dt_flags_1) = configure_dynamic_flags(
         got,
-        (opts.shared, opts.pie, opts.lld, opts.arch),
-        opts.bind_now,
+        (opts.shared, opts.pie, lld, opts.arch),
+        policy.now,
         opts.symbolic,
-        opts.dt_flags | (u64::from(plan.counts.first_textrel.is_some() || opts.lld && !opts.text) * DF_TEXTREL),
-        opts.dt_flags_1,
+        policy.dt_flags | (u64::from(plan.counts.first_textrel.is_some() || lld && !policy.text) * DF_TEXTREL),
+        policy.dt_flags_1,
     );
     let (dynamic, dyn_count) = bald_layout_dyn_init::table::configure_dynamic_table(
         &metadata,
@@ -185,36 +190,36 @@ pub fn configure_dynamic_sections(
         use_relr,
         init_fini.tag_count(),
         relacount,
-        (dt_flags, opts.legacy_rpath),
+        (dt_flags, policy.legacy_rpath),
         dt_flags_1,
         word,
         opts.shared,
-        opts.rodynamic,
-        opts.spare_dynamic_tags
+        policy.rodynamic,
+        policy.spare_dynamic_tags
             + 2 * u64::from(tlsdesc.as_ref().is_some_and(|plan| plan.lazy.is_some()))
             + metadata.sparc_registers.len() as u64
             + u64::from(
                 opts.arch.variant_cc().is_some()
                     && metadata.plt_syms.iter().any(|id| resolution.globals[id.index()].variant_cc),
             )
-            + u64::from(opts.gnu_flags_1 != 0)
+            + u64::from(policy.gnu_flags_1 != 0)
             + 3 * u64::from(opts.memtag.is_some())
             + plt.sections.map_or(0, |plt| {
                 bald_layout_dyn_got::plt_tags(opts.arch, plt.header_ibt, plt.pac)
-                    + if opts.mark_plt && opts.arch == bald_elf_types::Arch::X86_64 { 3 } else { 0 }
+                    + if policy.mark_plt && opts.arch == bald_elf_types::Arch::X86_64 { 3 } else { 0 }
             }),
     );
-    Ok(DynInfo {
+    let info = DynInfo {
         metadata,
         layout: DynamicLayout {
             tlsdesc,
             dt_flags,
             dt_flags_1,
-            gnu_flags_1: opts.gnu_flags_1,
+            gnu_flags_1: policy.gnu_flags_1,
             relacount,
             address_dependent: plan.counts.address_dependent,
             ifunc_textrel: plan.counts.ifunc_textrel,
-            android_reloc_count: if opts.android_packed_relocs { dynamic_reloc_count } else { 0 },
+            android_reloc_count: if policy.android_packed_relocs { dynamic_reloc_count } else { 0 },
             interp_sec: interp,
             interp_phdr: interp.or_else(|| {
                 let section = *outsecs.by_name.get(b".interp".as_slice())?;
@@ -247,7 +252,8 @@ pub fn configure_dynamic_sections(
             memtag_globals: None,
             auth_relr: None,
         },
-    })
+    };
+    Ok((info, got_imports_and_tls))
 }
 fn configure_symbol_tables(
     metadata: &DynamicMetadata,
@@ -255,7 +261,8 @@ fn configure_symbol_tables(
     nsym: u64,
     opts: DynamicOutputOptions<'_>,
 ) -> SymbolSections {
-    let DynamicOutputOptions { arch, hash_style, .. } = opts;
+    let arch = opts.arch;
+    let hash_style = opts.policy.hash_style;
     let word = arch.word_size();
     let dynsym = outsecs.get_sec(b".dynsym", SHF_ALLOC, SHT_DYNSYM);
     let section = &mut outsecs.secs[dynsym];
@@ -269,7 +276,7 @@ fn configure_symbol_tables(
         let section = &mut outsecs.secs[hash];
         let hash_word = arch.sysv_hash_word();
         section.size = hash_word * (2 + nsym.max(1) + nsym);
-        section.set_generated_alignment(if opts.lld { hash_word } else { word });
+        section.set_generated_alignment(if opts.policy.lld_exports { hash_word } else { word });
         Some(hash)
     } else {
         None

@@ -8224,14 +8224,12 @@ dependencies = [
 name = "bald-layout-dyn-options"
 version = "2.0.0"
 dependencies = [
- "bald-args-elf",
  "bald-elf-types",
  "bald-input-types",
  "bald-layout-dyn-info",
  "bald-layout-dyn-scan",
  "bald-layout-dyn-select",
- "bald-par",
- "bald-script-sections",
+ "bald-layout-options",
 ]
 
 [[package]]

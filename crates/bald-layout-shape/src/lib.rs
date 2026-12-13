@@ -35,11 +35,12 @@ pub fn prepare_shape<'d, 'link>(
     let scan_options = options.scan;
     let eh_frame_hdr = options.eh_frame_hdr;
     let output = &mut dynamic_options.output;
+    let lld = output.policy.lld_exports;
     output.ibt_plt |= bin.metadata.landing_pads;
     bin.metadata.landing_pads |= output.ibt_plt;
     output.arm_thumb = bin.metadata.arm_thumb(output.arch);
     if let Some(arm) = bin.metadata.arm_attributes {
-        output.interp = arm.interpreter(output.interp, output.interp_given, output.lld);
+        output.interp = arm.interpreter(output.interp, output.policy.interp_given, lld);
     }
     dynamic_options.info.diagnostics = Some(diagnostics);
     let shape_pre = Some(scanned);
@@ -54,7 +55,7 @@ pub fn prepare_shape<'d, 'link>(
             state,
             &bin.placements,
             bald_eh_frame_policy::Policy {
-                lld: dynamic_options.output.lld,
+                lld,
                 pic: dynamic_options.output.pie || dynamic_options.output.shared,
                 header: eh_frame_hdr,
             },
@@ -79,9 +80,8 @@ pub fn prepare_shape<'d, 'link>(
         )
     };
     let needed = &scan_options.prepare.needed.libraries;
-    let inherited_nodes = !dynamic_options.output.lld
-        && !dynamic_options.output.shared
-        && bald_layout_dyn_version_nodes::needed(dsos, needed, resolution);
+    let inherited_nodes =
+        !lld && !dynamic_options.output.shared && bald_layout_dyn_version_nodes::needed(dsos, needed, resolution);
     let (shape, (eh, jump_sites)) = if inherited_nodes {
         let shape = shape_for(par, bald_layout_dyn_version_nodes::ResolutionAccess::Mutable(storage, resolution));
         (shape, scans(par, resolution))
