@@ -3057,8 +3057,6 @@ dependencies = [
 name = "bald-elf-map"
 version = "1.0.0"
 dependencies = [
- "anyhow",
- "bald-args-diagnostics",
  "bald-demangle",
  "bald-elf-types",
  "bald-input-types",
@@ -3066,9 +3064,7 @@ dependencies = [
  "bald-layout-placement",
  "bald-layout-script-types",
  "bald-layout-types",
- "bald-output-io",
  "bald-output-synthetic",
- "bald-par",
  "bald-resolve-types",
  "bald-script-sections",
  "rustc-hash",
@@ -15796,7 +15792,6 @@ dependencies = [
  "bald-symbol-pattern",
  "bald-test-support-codecs",
  "bald-test-support-par",
- "bald-test-support-pe",
  "bstr",
  "rustc-hash",
 ]

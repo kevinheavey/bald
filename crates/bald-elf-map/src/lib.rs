@@ -180,23 +180,3 @@ fn thunks(layout: MapLayout<'_, '_>) -> Vec<(OutputSectionId, u64, u64)> {
         })
         .collect()
 }
-
-/// Write `-Map`'s file. GNU ld only reports a map file it cannot open and
-/// still links; ld.lld fails the link.
-pub fn write_map_file(
-    par: &bald_par::Par,
-    path: &std::path::Path,
-    map: &[u8],
-    (output_transaction, diagnostics): (&bald_output_io::OutputTransaction, &bald_args_diagnostics::Diagnostics),
-    lld: bool,
-) -> anyhow::Result<()> {
-    let Err(error) = bald_output_io::write_artifact(par, path, map, output_transaction) else {
-        return Ok(());
-    };
-    let error = error.context(format!("cannot write map file {}", path.display()));
-    if lld {
-        return Err(error);
-    }
-    diagnostics.recovered_error(format_args!("{error:#}"));
-    Ok(())
-}

@@ -2,7 +2,7 @@
 //! bin the kept sections, lay them out without addresses, and write the
 //! object, its map and its split debug information.
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use bald_args_diagnostics::Diagnostics;
 use bald_args_elf::LinkArgs;
 use bald_elf_diagnostics::{ScriptWarningFlush, partial_warnings};
@@ -209,7 +209,8 @@ pub fn finish<'link>(
             (args.elf.linking.ld_lld, diagnostics.demangles()),
         ));
         if let Some(path) = args.common.map_file.as_deref() {
-            bald_elf_map::write_map_file(par, path, &map, (output_transaction, diagnostics), args.elf.linking.ld_lld)?;
+            bald_output_io::write_artifact(par, path, &map, output_transaction)
+                .with_context(|| format!("cannot write map file {}", path.display()))?;
         }
         if args.elf.diagnostics.print_map {
             std::io::Write::write_all(&mut std::io::stdout().lock(), &map)?;
