@@ -12109,7 +12109,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-patch-proof"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-ar",
  "bald-binary-read",

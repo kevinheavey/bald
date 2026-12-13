@@ -7,11 +7,11 @@ const PAGE: usize = 1 << bald_macho_types::CS_PAGE_SIZE_LOG2;
 
 /// File writes, by offset.
 pub(crate) type Writes<'input> = Vec<(usize, Cow<'input, [u8]>)>;
-pub(crate) struct Signed<'input> {
+pub(crate) struct Signed<'input, T> {
     pub writes: Writes<'input>,
     pub uuid: [u8; 16],
     pub zeros: Vec<(u64, u64)>,
-    pub prewritten: Option<(usize, usize)>,
+    pub prepared: Option<crate::Prepared<T>>,
     pub unsigned_hashes: Option<Vec<[u8; 32]>>,
 }
 
@@ -145,13 +145,13 @@ impl<'a, 'input> Pages<'a, 'input> {
     /// Derive the new UUID as a full link would, from page hashes taken
     /// with the UUID zero, then re-sign. Returns every file write, page and
     /// hash slot, and the UUID.
-    pub(crate) fn sign(
+    pub(crate) fn sign<T>(
         mut self,
         par: &bald_par::Par,
         image: &OutputImage,
-        early: Option<&crate::EarlyBody<'_>>,
+        early: Option<&crate::EarlyBody<'_, T>>,
         cached: &mut Vec<[u8; 32]>,
-    ) -> Option<Signed<'input>> {
+    ) -> Option<Signed<'input, T>> {
         let uuid_pages = image.uuid_field / PAGE..=(image.uuid_field + 15) / PAGE;
         for index in uuid_pages.clone() {
             self.overlay.page_mut(index as u64)?;
@@ -186,7 +186,7 @@ impl<'a, 'input> Pages<'a, 'input> {
                 par.iter(&changed).map(|&(index, bytes)| (index, bald_sha256::sha256(bytes))).collect::<Vec<_>>()
             })
         };
-        let mut prewritten = None;
+        let mut prepared = None;
         let fresh = if changed.len() * PAGE >= 1 << 20 {
             // Match full-link signing's scoped sidecar: CLI page hashing can
             // use the global executor; embedded calls stay in their own pool.
@@ -211,12 +211,13 @@ impl<'a, 'input> Pages<'a, 'input> {
                             .filter(|(i, _)| !uuid_pages.contains(i))
                             .map(|&(i, b)| (i * PAGE, b))
                             .collect();
-                        if early(par, self.overlay.file(), &body) {
-                            prewritten = Some((
+                        prepared = early(par, self.overlay.file(), &body).map(|artifact| crate::Prepared {
+                            artifact,
+                            remaining: (
                                 uuid_pages.start() * PAGE,
                                 ((uuid_pages.end() + 1) * PAGE).min(image.code_limit),
-                            ));
-                        }
+                            ),
+                        });
                     }
                 }
                 hashing.join().expect("page hashing panicked")
@@ -260,6 +261,6 @@ impl<'a, 'input> Pages<'a, 'input> {
         } else {
             Vec::new()
         };
-        Some(Signed { writes, uuid, zeros, prewritten, unsigned_hashes: unsigned.then_some(hashes) })
+        Some(Signed { writes, uuid, zeros, prepared, unsigned_hashes: unsigned.then_some(hashes) })
     }
 }

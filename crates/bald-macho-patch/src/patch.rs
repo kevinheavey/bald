@@ -22,25 +22,15 @@ pub fn patch(par: &bald_par::Par, request: &PatchRequest<'_, '_, '_>, changes: &
     }
     let cache_path = request.cache.cache_path().ok_or("no relink cache")?;
     #[cfg(target_os = "macos")]
-    {
-        let prepared = bald_par::Mutex::new(None);
-        let plan = {
-            let early = |par: &bald_par::Par, file: &std::fs::File, writes: &[(usize, &[u8])]| {
-                let Some(ready) = prepare_dense(par, request, file, writes) else {
-                    return false;
-                };
-                prepared.with(|prepared| *prepared = Some(ready));
-                true
-            };
-            bald_macho_patch_proof::prove(par, request.context, cache_path, request.output, changes, Some(&early))?
-        };
-        commit_prepared(par, request, changes, plan, prepared.into_inner())
-    }
+    let early = |par: &bald_par::Par, file: &std::fs::File, writes: &[(usize, &[u8])]| {
+        prepare_dense(par, request, file, writes)
+    };
+    #[cfg(target_os = "macos")]
+    let writer = Some(&early as &bald_macho_patch_proof::EarlyBody<'_, _>);
     #[cfg(not(target_os = "macos"))]
-    {
-        let plan = bald_macho_patch_proof::prove(par, request.context, cache_path, request.output, changes, None)?;
-        commit(par, request, changes, plan)
-    }
+    let writer = None;
+    let plan = bald_macho_patch_proof::prove(par, request.context, cache_path, request.output, changes, writer)?;
+    commit(par, request, changes, plan)
 }
 
 #[cfg(target_os = "macos")]
@@ -61,58 +51,40 @@ fn prepare_dense(
     Some(ready)
 }
 
+#[cfg(target_os = "macos")]
+type Artifact = bald_output_clone::Ready;
+#[cfg(not(target_os = "macos"))]
+type Artifact = std::convert::Infallible;
+
 pub(crate) fn commit(
     par: &bald_par::Par,
     request: &PatchRequest<'_, '_, '_>,
     changes: &ForeignChanges,
-    plan: bald_macho_patch_proof::Plan<'_>,
-) -> Result<(), String> {
-    commit_prepared(par, request, changes, plan, None)
-}
-
-// The remainder of a prewritten body has meaning only alongside the
-// staged artifact. Reject either unpaired half before touching the output.
-struct Prepared<T> {
-    artifact: T,
-    remaining: (usize, usize),
-}
-
-impl<T> Prepared<T> {
-    fn pair(artifact: Option<T>, remaining: Option<(usize, usize)>) -> Result<Option<Self>, String> {
-        match (artifact, remaining) {
-            (Some(artifact), Some(remaining)) => Ok(Some(Self { artifact, remaining })),
-            (None, None) => Ok(None),
-            _ => Err("the private body does not match its signed plan".into()),
-        }
-    }
-}
-
-fn commit_prepared(
-    par: &bald_par::Par,
-    request: &PatchRequest<'_, '_, '_>,
-    changes: &ForeignChanges,
-    plan: bald_macho_patch_proof::Plan<'_>,
-    prepared: Option<bald_output_clone::Ready>,
+    plan: bald_macho_patch_proof::Plan<'_, Artifact>,
 ) -> Result<(), String> {
     let snapshot_path = path_beside(request.cache.cache_path().ok_or("no relink cache")?);
-    let bald_macho_patch_proof::Plan {
-        source: file, mut snapshot, writes, uuid, code_limit, zeros, prewritten, ..
-    } = plan;
-    let prepared = Prepared::pair(prepared, prewritten)?;
+    #[cfg(not(target_os = "macos"))]
+    let (patch, adopted) = plan.adopt::<String>(|never| match never {})?;
+    #[cfg(target_os = "macos")]
+    let (patch, adopted) = plan
+        .adopt(|artifact| bald_output_io::adopt_prepared_artifact(request.output, artifact, request.transaction))
+        .map_err(|error| format!("the output cannot be staged: {error}"))?;
+    let bald_macho_patch_proof::Patch { source: file, mut snapshot, writes, uuid, code_limit, zeros, .. } = patch;
     let dense = cfg!(target_os = "macos")
         && code_limit >= 64 << 10
         && writes.iter().map(|(_, bytes)| bytes.len()).sum::<usize>() > code_limit / 4;
-    let (replacement, remaining) = match prepared {
-        Some(Prepared { artifact, remaining }) => {
-            bald_output_io::adopt_prepared_artifact(request.output, artifact, request.transaction)
-                .map(|file| (Some(file), Some(remaining)))
+    let (replacement, remaining) = match adopted {
+        Some(body) => (Some(body.file), Some(body.remaining)),
+        None => {
+            let replacement = if dense {
+                bald_output_io::fresh_signed_patch(request.output, request.transaction).map(Some)
+            } else {
+                bald_output_io::stage_signed_patch(request.output, &file, request.transaction)
+            }
+            .map_err(|error| format!("the output cannot be staged: {error}"))?;
+            (replacement, None)
         }
-        None if dense => {
-            bald_output_io::fresh_signed_patch(request.output, request.transaction).map(|file| (Some(file), None))
-        }
-        None => bald_output_io::stage_signed_patch(request.output, &file, request.transaction).map(|file| (file, None)),
-    }
-    .map_err(|error| format!("the output cannot be staged: {error}"))?;
+    };
     #[cfg(not(target_os = "macos"))]
     let _ = (zeros, remaining);
     let source = &file;
@@ -194,17 +166,6 @@ fn input_unchanged(path: &Path, size: usize, time: Option<bald_input_name::NoteT
 mod tests {
     use super::input_unchanged;
     use std::io::Write as _;
-
-    #[test]
-    fn prepared_artifact_and_signed_range_are_taken_together() {
-        use super::Prepared;
-        let range = Some((17, 53));
-        assert!(Prepared::<u8>::pair(None, None).unwrap().is_none());
-        assert!(Prepared::pair(Some(4), None).is_err());
-        assert!(Prepared::<u8>::pair(None, range).is_err());
-        let paired = Prepared::pair(Some(4), range).unwrap().unwrap();
-        assert_eq!((paired.artifact, paired.remaining), (4, (17, 53)));
-    }
 
     #[test]
     fn borrowed_input_publication_requires_the_inspected_identity() {

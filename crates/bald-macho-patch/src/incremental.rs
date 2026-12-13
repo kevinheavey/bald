@@ -14,7 +14,7 @@ pub fn patch(
     declined: &mut Option<Box<bald_macho_patch_snapshot::Snapshot>>,
 ) -> Option<Result<(), String>> {
     let cache = request.cache.cache_path()?;
-    let plan = match bald_macho_patch_proof::prove_or_return::<true>(
+    let plan = match bald_macho_patch_proof::prove_or_return::<true, _>(
         par,
         request.context,
         cache,
@@ -32,10 +32,10 @@ pub fn patch(
     // proof preserved the complete input and output structure. Objects
     // keep their names but for renames, which keep their lengths: rustc's
     // codegen units, renamed each session, and their archives.
-    if plan.snapshot.uuid != state.uuid {
+    if plan.patch().snapshot.uuid != state.uuid {
         return None;
     }
-    let (paths, members) = &plan.renamed;
+    let (paths, members) = &plan.patch().renamed;
     let (paths, members) = (by_old(paths), by_old(members));
     let rename = |name: &str| {
         // A member's new name, under its archive's old path; then the path,
@@ -54,7 +54,7 @@ pub fn patch(
     if renamed.iter().any(|(old, new)| old.len() != new.len()) {
         return None;
     }
-    let (old_uuid, uuid) = (state.uuid, plan.uuid);
+    let (old_uuid, uuid) = (state.uuid, plan.patch().uuid);
     let result = commit(par, request, changes, plan);
     if result.is_ok() {
         let (output, cache) = (request.output.to_owned(), cache.to_owned());
