@@ -22103,6 +22103,7 @@ dependencies = [
  "bald-validate-got",
  "bald-validate-groups",
  "bald-validate-icf",
+ "bald-validate-input",
  "bald-validate-invocation",
  "bald-validate-merge",
  "bald-validate-pie",
@@ -22220,6 +22221,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-validate-input"
+version = "0.1.0"
+dependencies = [
+ "bald-validate-archive",
+ "bald-validate-bindings",
+ "bald-validate-elf",
+ "bald-validate-icf",
+ "bald-validate-merge",
+ "bald-validate-placement",
+ "bald-validate-startup",
+ "bald-validate-tls",
+]
+
+[[package]]
 name = "bald-validate-invocation"
 version = "0.1.0"
 dependencies = [
@@ -22260,6 +22275,16 @@ version = "0.1.0"
 dependencies = [
  "bald-validate-elf",
  "object",
+]
+
+[[package]]
+name = "bald-validate-provider"
+version = "0.1.0"
+dependencies = [
+ "bald-validate-dynsym",
+ "bald-validate-elf",
+ "object",
+ "tempfile",
 ]
 
 [[package]]

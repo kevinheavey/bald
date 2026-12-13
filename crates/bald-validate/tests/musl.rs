@@ -4,12 +4,10 @@
 #![forbid(unsafe_code)]
 
 use bald_validate::{Error, validate_invocation};
-use bald_validate_capture::replay;
 use bald_validate_elf::parse;
 use std::env;
-use std::fs;
-use std::os::unix::fs::{PermissionsExt, symlink};
-use std::process::Command;
+
+mod hosted;
 
 #[test]
 #[ignore = "requires musl-gcc, Bald and the link_snapshot example"]
@@ -30,36 +28,8 @@ int main(int argc, char **argv) {
 }
 
 fn check(source: &str, expected: &[u8], literal: &[u8], callee: &[u8]) {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
-    let tool = dir.join("ld.bfd");
-    symlink(fs::canonicalize(env::var_os("BALD_INTERNAL_TEST_GC_LINKER").unwrap()).unwrap(), &tool).unwrap();
-    let snapshot = fs::canonicalize(env::var_os("BALD_INTERNAL_TEST_SNAPSHOT").unwrap()).unwrap();
-    let shim = dir.join("shim");
-    fs::create_dir(&shim).unwrap();
-    let ld = shim.join("ld.bfd");
-    fs::write(&ld, "#!/bin/sh\nexec \"$SNAPSHOT\" run frozen \"$DRIVER\" \"$@\" >pin\n").unwrap();
-    fs::set_permissions(&ld, fs::Permissions::from_mode(0o755)).unwrap();
-    fs::write(dir.join("main.c"), source).unwrap();
     let cc = env::var_os("BALD_INTERNAL_TEST_MUSL_CC").unwrap_or_else(|| "musl-gcc".into());
-    let status = Command::new(cc)
-        .current_dir(dir)
-        .env("SNAPSHOT", snapshot)
-        .env("DRIVER", tool)
-        .arg("-B")
-        .arg(&shim)
-        .args(["-static", "-O2", "-fuse-ld=bfd", "-Wl,--no-incremental,--no-fork", "main.c", "-o", "app"])
-        .status()
-        .unwrap();
-    assert!(status.success());
-    let result = Command::new(dir.join("app")).output().unwrap();
-    assert!(result.status.success());
-    assert_eq!(result.stdout, expected);
-
-    let pin = fs::read_to_string(dir.join("pin")).unwrap();
-    let saved = replay(&dir.join("frozen"), pin.trim()).unwrap();
-    assert!(saved.invocation.gcc_plugin.is_some());
-    assert_eq!(saved.image, fs::read(dir.join("app")).unwrap());
+    let saved = hosted::static_link(cc, source, &[], expected);
     let coverage = validate_invocation(&saved.invocation, &saved.image).unwrap();
     assert!(coverage.fields > 0 && coverage.frames > 0);
     let out = parse(&saved.image).unwrap();

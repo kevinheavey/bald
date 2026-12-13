@@ -112,7 +112,7 @@ pub(super) fn read<'a>(
         if view.section(b".rela.plt").is_none() {
             return Err("unused shared object PLT".into());
         }
-        tables.slots = dispatch::check(image, &mut view, false, None)?;
+        tables.slots = dispatch::check(image, &mut view, false, None, false)?;
     }
     view.tags.finish()?;
     Ok(tables)

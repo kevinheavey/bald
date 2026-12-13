@@ -245,3 +245,50 @@ impl<F: FnMut(&Path) -> io::Result<Vec<u8>>> Files<F> {
         self.lookup(path)?.ok_or_else(|| Error::Io(format!("missing input {}", path.display())))
     }
 }
+
+/// Executable input occurrences. The caller must validate the dynamic
+/// providers, as-needed decisions, interpreter and output options separately.
+pub struct DynamicInputs<'a> {
+    pub objects: Vec<&'a [u8]>,
+    pub dsos: Vec<&'a Input>,
+}
+
+fn archive_arguments(cmd: &Invocation) -> (bald_validate_archive::Mode, Vec<bald_validate_archive::Input<'_>>) {
+    use bald_validate_archive::{Input as Argument, Mode};
+    let mode = match cmd.driver {
+        Driver::Gnu => Mode::BaldGnu,
+        Driver::Lld => Mode::BaldLld,
+    };
+    let files: Vec<_> = cmd
+        .inputs
+        .iter()
+        .map(|arg| Argument {
+            bytes: &arg.bytes,
+            native_only: cmd.gcc_plugin.is_some(),
+            thin: &arg.thin,
+            group: arg.group,
+            whole_archive: arg.state.whole_archive,
+        })
+        .collect();
+    (mode, files)
+}
+
+pub fn select_static(cmd: &Invocation) -> Result<Vec<&[u8]>, bald_validate_archive::Error> {
+    let (mode, files) = archive_arguments(cmd);
+    bald_validate_archive::select_with(mode, &files, cmd.entry.as_deref().map(str::as_bytes))
+}
+
+/// Split after script expansion. Never use DT_NEEDED to select inputs.
+pub fn select_dynamic(cmd: &Invocation) -> Result<DynamicInputs<'_>, bald_validate_archive::Error> {
+    use bald_validate_archive::{Error::Unsupported, dynamic};
+    if cmd.shared || !cmd.checkable_options() {
+        return Err(Unsupported("expected an executable with checkable input options".into()));
+    }
+    let (mode, files) = archive_arguments(cmd);
+    let selected = dynamic::select(mode, &files, cmd.entry.as_deref().map(str::as_bytes))?;
+    let dsos: Vec<_> = selected.shared.iter().map(|&i| &cmd.inputs[i]).collect();
+    if dsos.iter().any(|arg| arg.state.static_only) {
+        return Err(Unsupported("shared object in static search mode".into()));
+    }
+    Ok(DynamicInputs { objects: selected.objects, dsos })
+}

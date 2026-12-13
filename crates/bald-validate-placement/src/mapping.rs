@@ -29,7 +29,14 @@ pub fn check_static(
     if elf.kind != 2 {
         return Err(Contradiction("expected ET_EXEC".into()));
     }
-    check_loads(elf, text, data, replaced, false, frame_header, clone_table)
+    check_loads(
+        elf,
+        text,
+        data,
+        replaced,
+        Profile { frames: frame_header, ..Profile::default() },
+        if clone_table { Padding::CloneTable } else { Padding::Plain },
+    )
 }
 
 /// Check the mapping part of the PIE profile. The dynamic checker must
@@ -38,7 +45,21 @@ pub fn check_pie(elf: &Elf<'_>) -> Result<(), Error> {
     if elf.kind != 3 {
         return Err(Contradiction("expected ET_DYN".into()));
     }
-    check_loads(elf, None, None, None, false, false, false)
+    check_loads(elf, None, None, None, Profile::default(), Padding::Plain)
+}
+
+#[derive(Clone, Copy)]
+enum Padding<'a> {
+    Plain,
+    CloneTable,
+    Reserved(&'a [u8]),
+}
+
+pub fn check_reserved_pie(elf: &Elf<'_>, image: &[u8]) -> Result<(), Error> {
+    if elf.kind != 3 {
+        return Err(Contradiction("expected ET_DYN".into()));
+    }
+    check_loads(elf, None, None, None, Profile::default(), Padding::Reserved(image))
 }
 
 /// A shared library has no executable entry in this profile.
@@ -46,7 +67,41 @@ pub fn check_shared(elf: &Elf<'_>) -> Result<(), Error> {
     if elf.kind != 3 || elf.entry != 0 {
         return Err(Contradiction("expected shared ET_DYN with no entry".into()));
     }
-    check_loads(elf, None, None, None, true, false, false)
+    check_loads(elf, None, None, None, Profile { shared: true, ..Profile::default() }, Padding::Plain)
+}
+
+#[derive(Clone, Copy, Default)]
+struct Profile {
+    shared: bool,
+    client: bool,
+    frames: bool,
+}
+
+/// Check a hosted executable. The client checker additionally verifies the
+/// interpreter request and path, dynamic tags and eager/lazy binding.
+pub fn check_client(elf: &Elf<'_>, pie: bool, frame_header: bool) -> Result<(), Error> {
+    if !matches!((elf.kind, pie), (3, true) | (2, false)) {
+        return Err(Contradiction("wrong executable type for dynamic client".into()));
+    }
+    for (kind, name, permissions, ty, align) in [(2, b".dynamic".as_slice(), 6, 6, 8), (3, b".interp", 4, 1, 1)] {
+        let mut segments = elf.segments.iter().filter(|p| p.kind == kind);
+        let mut sections = elf.sections.iter().filter(|s| s.name == name);
+        match (segments.next(), sections.next()) {
+            (None, None) if kind == 3 => continue,
+            (Some(p), Some(s))
+                if segments.next().is_none()
+                    && sections.next().is_none()
+                    && s.flags & 2 != 0
+                    && s.kind == ty
+                    && p.align == align
+                    && s.size != 0
+                    && (p.offset, p.vaddr, p.filesz, p.memsz, p.flags)
+                        == (s.offset, s.addr, s.size, s.size, permissions) => {}
+            _ => return Err(Contradiction(format!("invalid client mapping for {}", String::from_utf8_lossy(name)))),
+        }
+    }
+    let profile = Profile { client: true, frames: frame_header, shared: false };
+    check_loads(elf, None, None, None, profile, Padding::Plain)
 }
 
 fn check_loads(
@@ -54,11 +109,11 @@ fn check_loads(
     text: Option<u64>,
     data: Option<u64>,
     replaced: Option<&[u8]>,
-    shared: bool,
-    frame_header: bool,
-    clone_table: bool,
+    profile: Profile,
+    padding: Padding<'_>,
 ) -> Result<(), Error> {
-    let pie = elf.kind == 3;
+    let Profile { shared, client, frames: frame_header } = profile;
+    let dynamic = elf.kind == 3 || client;
     if elf.sections.is_empty() {
         return Err(Unsupported("expected section headers".into()));
     }
@@ -76,7 +131,7 @@ fn check_loads(
         .iter()
         // The separately checked TLS module zero-fills .tbss. It can
         // overlap ordinary data and does not occupy space in a PT_LOAD.
-        .filter(|s| !((!pie || shared) && s.name == b".tbss" && s.kind == 8 && s.flags == 0x403))
+        .filter(|s| !((!dynamic || shared) && s.name == b".tbss" && s.kind == 8 && s.flags == 0x403))
         .filter(|s| s.flags & 2 != 0 && (s.size != 0 || replaced.is_some() && s.name.starts_with(b".bald.")))
         .collect();
     sections.sort_unstable_by_key(|s| s.addr);
@@ -99,7 +154,7 @@ fn check_loads(
                     .sections
                     .iter()
                     .any(|s| s.name == b".eh_frame_hdr" && (s.addr, s.offset, s.size) == (p.vaddr, p.offset, p.filesz));
-                if unwind || !matches || p.flags != 4 || p.memsz != p.filesz {
+                if unwind || !matches || p.flags != 4 || p.memsz != p.filesz || client && p.align != 4 {
                     return Err(Contradiction("invalid PT_GNU_EH_FRAME".into()));
                 }
                 unwind = true;
@@ -119,11 +174,12 @@ fn check_loads(
                 continue;
             }
             GNU_RELRO => continue,
-            7 if !pie || shared => continue, // PT_TLS is checked against the input module.
+            7 if !dynamic || shared => continue, // PT_TLS is checked against the input module.
             // Separate note checkers match payloads and their headers.
             NOTE if properties || other_notes => continue,
             GNU_PROPERTY if properties => continue,
-            2 | 3 if pie => continue,
+            3 if client && !ranges.is_empty() => return Err(Contradiction("PT_INTERP after PT_LOAD".into())),
+            2 | 3 if dynamic => continue,
             2 | 3 => return Err(Contradiction("unexpected dynamic segment or interpreter".into())),
             LOAD => {}
             kind => return Err(Unsupported(format!("program header type {kind:#x}"))),
@@ -164,6 +220,11 @@ fn check_loads(
                 [ro, rest @ ..] if ro.name == b".rodata" => rest,
                 _ => group,
             };
+            // GNU may place the ABI note after the unwind pair.
+            let unwind_sections = match unwind_sections {
+                [rest @ .., note] if client && note.name == b".note.ABI-tag" => rest,
+                _ => unwind_sections,
+            };
             // GNU and LLD put .gcc_except_table on opposite sides of this pair.
             let unwind_sections = match unwind_sections {
                 [lsda, rest @ ..] | [rest @ .., lsda] if lsda.name == b".gcc_except_table" => rest,
@@ -174,7 +235,7 @@ fn check_loads(
             if frame_header && !frames && group.iter().any(|s| s.name == b".eh_frame_hdr") {
                 return Err(Unsupported("expected adjacent read-only unwind sections".into()));
             }
-            check_contents(p, group, prefix, frames, elf, &mut relro, clone_table)?;
+            check_contents(p, group, prefix, Profile { frames, ..profile }, elf, &mut relro, padding)?;
         }
         pending = &pending[count..];
     }
@@ -216,7 +277,7 @@ fn protected_prefix(
     load: &Segment,
     sections: &[&Section<'_>],
     relro: &mut Option<&Segment>,
-    pie: bool,
+    dynamic: bool,
 ) -> Result<(usize, u64), Error> {
     // A fully protected PLT GOT is allowed only when the client checker
     // verifies eager binding or no lazily written slots are present.
@@ -225,7 +286,7 @@ fn protected_prefix(
         matches!(
             s.name,
             b".preinit_array" | b".init_array" | b".fini_array" | b".data.rel.ro" | b".dynamic" | b".got" | b".tdata"
-        ) || (pie || s.size == 24)
+        ) || (dynamic || s.size == 24)
             && s.name == b".got.plt"
             && relro_end.is_some_and(|end| s.addr.checked_add(s.size).is_some_and(|limit| limit <= end))
     };
@@ -257,38 +318,40 @@ fn check_contents(
     p: &Segment,
     sections: &[&Section<'_>],
     prefix: u64,
-    frames: bool,
+    profile: Profile,
     elf: &Elf<'_>,
     relro: &mut Option<&Segment>,
-    clone_table: bool,
+    padding: Padding<'_>,
 ) -> Result<(), Error> {
-    let pie = elf.kind == 3;
+    let Profile { frames, client, .. } = profile;
+    let dynamic = elf.kind == 3 || client;
     let header_end = end(p.vaddr, prefix)?;
     let mut cursor = header_end;
     let mut initialized = prefix;
     if sections.is_empty() && (prefix == 0 || p.flags != 4) {
         return Err(Contradiction(format!("unexplained PT_LOAD at {:#x}", p.vaddr)));
     }
-    let (protected, relro_size) = protected_prefix(p, sections, relro, pie)?;
+    let (protected, relro_size) = protected_prefix(p, sections, relro, dynamic)?;
     for (index, s) in sections.iter().enumerate() {
         let permissions = match s.name {
             b".text" => 5,
-            b".init" | b".fini" | b".iplt" if !pie => 5,
-            b".rela.iplt" if !pie => 4,
-            b".igot" if !pie => 6,
-            b".gcc_except_table" | b".note.ABI-tag" | b"rodata.cst32" if !pie => 4,
+            b".init" | b".fini" if !dynamic || client => 5,
+            b".iplt" if !dynamic => 5,
+            b".rela.iplt" if !dynamic => 4,
+            b".igot" if !dynamic => 6,
+            b".gcc_except_table" | b".note.ABI-tag" | b"rodata.cst32" if !dynamic || client => 4,
             b".rodata" | b".eh_frame" | b".note.gnu.property" | b".note.gnu.build-id" => 4,
             b".gnu.version" | b".gnu.version_d" | b".hash" | b".gnu.hash" | b".dynsym" | b".dynstr" | b".rela.dyn"
             | b".relr.dyn" | b".interp"
-                if pie =>
+                if dynamic =>
             {
                 4
             }
-            b".gnu.version_r" | b".rela.plt" if pie => 4,
-            b".plt" | b".plt.got" if pie && s.kind == 1 && s.flags == 6 => 5,
-            b".dynamic" if pie => 6,
-            b".tdata" if (!pie || elf.entry == 0) && s.kind == 1 && s.flags == 0x403 => 6,
-            b".preinit_array" | b".init_array" | b".fini_array" if !pie => 6,
+            b".gnu.version_r" | b".rela.plt" if dynamic => 4,
+            b".plt" | b".plt.got" if dynamic && s.kind == 1 && s.flags == 6 => 5,
+            b".dynamic" if dynamic => 6,
+            b".tdata" if (!dynamic || elf.entry == 0) && s.kind == 1 && s.flags == 0x403 => 6,
+            b".preinit_array" | b".init_array" | b".fini_array" if !dynamic || client => 6,
             b".got" | b".got.plt" if s.kind == 1 && s.flags == 3 => 6,
             b".data.rel.ro" if s.kind == 1 && s.flags == 3 => 6,
             b".eh_frame_hdr" if frames => 4,
@@ -301,8 +364,11 @@ fn check_contents(
         let after_relro = index != 0 && index == protected;
         // GNU ld places the three reserved lazy PLT words immediately
         // before the RELRO boundary. Every JUMP_SLOT remains writable.
-        let lazy_prefix =
-            pie && after_relro && s.name == b".got.plt" && s.size > 24 && end(s.addr, 24)? == end(p.vaddr, relro_size)?;
+        let lazy_prefix = dynamic
+            && after_relro
+            && s.name == b".got.plt"
+            && s.size > 24
+            && end(s.addr, 24)? == end(p.vaddr, relro_size)?;
         let alignment = if after_headers || after_relro { align.max(PAGE) } else { align };
         // .tbss can align the ordinary section following .tdata without
         // consuming load space. The TLS checker verifies its exact start.
@@ -313,13 +379,35 @@ fn check_contents(
                     && bss.addr >= cursor
                     && bss.addr.checked_next_multiple_of(alignment) == Some(s.addr)
             });
+        // A fixed-slot incremental client can reserve 64 KiB plus
+        // another table's worth of zero bytes after its active RELA rows.
+        if let Padding::Reserved(image) = padding
+            && index > 0
+            && sections[index - 1].name == b".rela.dyn"
+        {
+            let prev = sections[index - 1];
+            let capacity = end(prev.size, 0x10000)?;
+            let start = end(prev.offset, prev.size)?;
+            if s.name != b".rela.plt"
+                || end(start, capacity)? != s.offset
+                || image.get(start as usize..s.offset as usize).is_none_or(|b| b.iter().any(|&v| v != 0))
+            {
+                return Err(Contradiction("invalid incremental RELA spare".into()));
+            }
+            cursor = end(cursor, capacity)?;
+        }
         // A shrinking search table can leave unused entries before .eh_frame.
-        let placement = if lazy_prefix || frames && s.name == b".eh_frame" {
+        let placement = if lazy_prefix || frames && !client && s.name == b".eh_frame" {
             s.addr >= cursor && s.addr.is_multiple_of(align)
         } else {
             after_tls || cursor.checked_next_multiple_of(alignment) == Some(s.addr)
         };
-        if !placement || p.flags != permissions {
+        let flags = match permissions {
+            5 => 6,
+            6 => 3,
+            _ => 2,
+        };
+        if !placement || p.flags != permissions || client && s.flags & 7 != flags {
             return Err(Contradiction(format!(
                 "invalid placement or permissions for {}",
                 String::from_utf8_lossy(s.name)
@@ -338,7 +426,7 @@ fn check_contents(
             }
         }
     }
-    if frames && p.filesz == p.memsz && initialized <= p.filesz {
+    if frames && !client && p.filesz == p.memsz && initialized <= p.filesz {
         return Ok(()); // Reserved read-only capacity after the frame terminator.
     }
     // A RELRO prefix may include the page tail explicitly in memory
@@ -347,7 +435,7 @@ fn check_contents(
     let file_tail = protected != 0 && p.filesz == relro_size;
     // A discarded empty GCC clone table can still align the end of
     // file-backed data. BSS itself must remain entirely zero-filled.
-    let marker = clone_table
+    let marker = matches!(padding, Padding::CloneTable)
         && matches!(sections, [.., data, bss]
         if data.name == b".data" && bss.name == b".bss"
         && bss.offset == end(p.offset, p.filesz)?

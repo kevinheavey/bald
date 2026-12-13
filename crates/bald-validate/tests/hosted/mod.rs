@@ -1,0 +1,42 @@
+//! Freeze the compiler's invocation before it removes intermediate objects.
+//! Run the resulting executable and replay from the saved bytes.
+use bald_validate_capture::{Replay, replay};
+use std::env;
+use std::ffi::OsStr;
+use std::fs;
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::process::Command;
+
+pub fn static_link(cc: impl AsRef<OsStr>, source: &str, extra: &[&str], expected: &[u8]) -> Replay {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let tool = dir.join("ld.bfd");
+    symlink(fs::canonicalize(env::var_os("BALD_INTERNAL_TEST_GC_LINKER").unwrap()).unwrap(), &tool).unwrap();
+    let snapshot = fs::canonicalize(env::var_os("BALD_INTERNAL_TEST_SNAPSHOT").unwrap()).unwrap();
+    let shim = dir.join("shim");
+    fs::create_dir(&shim).unwrap();
+    let ld = shim.join("ld.bfd");
+    fs::write(&ld, "#!/bin/sh\nexec \"$SNAPSHOT\" run frozen \"$DRIVER\" \"$@\" >pin\n").unwrap();
+    fs::set_permissions(&ld, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(dir.join("main.c"), source).unwrap();
+    let status = Command::new(cc)
+        .current_dir(dir)
+        .env("SNAPSHOT", snapshot)
+        .env("DRIVER", tool)
+        .arg("-B")
+        .arg(&shim)
+        .args(["-static", "-O2", "-fuse-ld=bfd", "-Wl,--no-incremental,--no-fork", "main.c", "-o", "app"])
+        .args(extra)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let result = Command::new(dir.join("app")).output().unwrap();
+    assert!(result.status.success());
+    assert_eq!(result.stdout, expected);
+
+    let pin = fs::read_to_string(dir.join("pin")).unwrap();
+    let saved = replay(&dir.join("frozen"), pin.trim()).unwrap();
+    assert!(saved.invocation.gcc_plugin.is_some());
+    assert_eq!(saved.image, fs::read(dir.join("app")).unwrap());
+    saved
+}

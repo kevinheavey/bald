@@ -194,3 +194,73 @@ fn empty_crt_marker_preserves_word_alignment_but_never_backs_bss() {
         assert!(with_crt(&elf).is_err(), "file extent {size}");
     }
 }
+
+fn client(pie: bool) -> Elf<'static> {
+    use object::elf::{PT_INTERP, SHT_FINI_ARRAY, SHT_INIT_ARRAY, SHT_NOTE};
+    let mut elf = image(
+        &[
+            section(b".init", 6, 0x1000, 8),
+            section(b".fini", 6, 0x1010, 8),
+            Section { align: 1, ..section(b".interp", 2, 0x200, 16) },
+            section(b".eh_frame_hdr", 2, 0x2000, 16),
+            section(b".eh_frame", 2, 0x2010, 16),
+            Section { kind: SHT_NOTE, ..section(b".note.ABI-tag", 2, 0x2020, 32) },
+            Section { kind: SHT_INIT_ARRAY, ..section(b".init_array", 3, 0x3000, 8) },
+            Section { kind: SHT_FINI_ARRAY, ..section(b".fini_array", 3, 0x3008, 8) },
+            Section { kind: SHT_DYNAMIC, ..section(b".dynamic", 3, 0x3010, 32) },
+            // The first three lazy words reside on the protected page.
+            section(b".got.plt", 3, 0x3fe8, 32),
+            section(b".data", 3, 0x4008, 8),
+        ],
+        &[
+            segment(PT_INTERP, 4, 0x200, 16, 16),
+            segment(PT_LOAD, 4, 0x2000, 64, 64),
+            Segment { align: 4, ..segment(PT_GNU_EH_FRAME, 4, 0x2000, 16, 16) },
+            segment(PT_LOAD, 6, 0x3000, 0x1010, 0x1010),
+            Segment { align: 8, ..segment(PT_DYNAMIC, 6, 0x3010, 32, 32) },
+            segment(PT_GNU_RELRO, 4, 0x3000, 0x1000, 0x1000),
+        ],
+    );
+    elf.kind = if pie { 3 } else { 2 };
+    elf.sections[0] = section(b".text", 6, 0x1008, 8);
+    elf.entry = elf.sections[0].addr;
+    elf.segments[0] = segment(PT_LOAD, 4, 0, 0x210, 0x210);
+    elf.segments[1] = segment(PT_LOAD, 5, 0x1000, 24, 24);
+    elf.segments[..3].rotate_right(1);
+    elf
+}
+
+#[test]
+fn hosted_startup_dynamic_and_unwind_views_match_their_loads() {
+    for pie in [false, true] {
+        let run = |e: &Elf<'_>| mapping::check_client(e, pie, true);
+        let mut elf = client(pie);
+        run(&elf).unwrap();
+        assert!(mapping::check_client(&elf, !pie, true).is_err());
+        assert!(mapping::check_client(&elf, pie, false).is_err());
+        assert!(mapping::check_pie(&elf).is_err());
+        assert!(check(&elf).is_err());
+        for i in 0..elf.segments.len() {
+            elf.segments[i].flags ^= 2;
+            assert!(matches!(run(&elf), Err(ReadError::Malformed(_))), "segment {i}");
+            elf.segments[i].flags ^= 2;
+            elf.segments[i].offset += 8;
+            assert!(run(&elf).is_err(), "segment {i}");
+            elf.segments[i].offset -= 8;
+        }
+        for i in 0..elf.sections.len() {
+            elf.sections[i].flags ^= 1;
+            assert!(run(&elf).is_err(), "section {i}");
+            elf.sections[i].flags ^= 1;
+        }
+        elf.segments.swap(0, 1);
+        assert!(run(&elf).is_err());
+        elf.segments.swap(0, 1);
+        elf.segments[6].kind = 0;
+        assert!(run(&elf).is_err());
+        elf.segments[6].kind = PT_DYNAMIC;
+        elf.segments[3].filesz += 8;
+        elf.segments[3].memsz += 8;
+        assert!(matches!(run(&elf), Err(ReadError::Malformed(_))));
+    }
+}

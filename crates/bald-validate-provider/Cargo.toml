@@ -1,0 +1,19 @@
+[package]
+name = "bald-validate-provider"
+version = "0.1.0"
+publish = false
+license.workspace = true
+repository.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bald-validate-elf = { path = "../bald-validate-elf" }
+bald-validate-dynsym = { path = "../bald-validate-dynsym" }
+object = { version = "0.38.1", default-features = false, features = ["read_core", "elf", "std", "unaligned"] }
+
+[dev-dependencies]
+tempfile.workspace = true

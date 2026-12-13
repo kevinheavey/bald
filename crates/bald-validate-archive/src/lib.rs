@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 use std::sync::Arc;
 
+pub mod dynamic;
 mod policy;
 
 #[derive(Debug)]
@@ -103,6 +104,18 @@ struct Object<'a> {
     groups: BTreeMap<Name<'a>, Exports<'a>>,
 }
 
+fn require_native(elf: &Elf<'_>) -> Result<(), Error> {
+    if elf.sections.iter().any(|s| {
+        s.name.starts_with(b".gnu.lto")
+            || s.name.starts_with(b".gnu.offload")
+            || s.name.starts_with(b".llvm.lto")
+            || matches!(s.name, b".llvmbc" | b".llvmcmd")
+    }) {
+        return Err(Error::Unsupported("linker plugin requires native-only inputs".into()));
+    }
+    Ok(())
+}
+
 impl<'a> Object<'a> {
     fn read(bytes: &'a [u8], native_only: bool) -> Result<Self, Error> {
         use object::elf;
@@ -110,15 +123,8 @@ impl<'a> Object<'a> {
         if elf.kind != elf::ET_REL || elf.sections.is_empty() || !elf.segments.is_empty() {
             return Err(Error::Unsupported("expected an ELF relocatable object".into()));
         }
-        if native_only
-            && elf.sections.iter().any(|s| {
-                s.name.starts_with(b".gnu.lto")
-                    || s.name.starts_with(b".gnu.offload")
-                    || s.name.starts_with(b".llvm.lto")
-                    || matches!(s.name, b".llvmbc" | b".llvmcmd")
-            })
-        {
-            return Err(Error::Unsupported("linker plugin requires native-only inputs".into()));
+        if native_only {
+            require_native(&elf)?;
         }
         let mut obj = Self { bytes, ..Self::default() };
         let groups = bald_validate_groups::signatures(&elf).map_err(|error| Error::Unsupported(error.to_string()))?;
@@ -319,6 +325,15 @@ fn read<'a>(input: &Input<'a>, objects: &mut Vec<Object<'a>>) -> Result<Operand,
 /// A group identifier denotes one contiguous, non-nested --start-group block.
 /// Undefined demands left by selection are checked for liveness after GC.
 pub fn select_with<'a>(mode: Mode, inputs: &[Input<'a>], entry: Option<&'a [u8]>) -> Result<Vec<&'a [u8]>, Error> {
+    ordered(mode, inputs, entry, None)
+}
+
+fn ordered<'a>(
+    mode: Mode,
+    inputs: &[Input<'a>],
+    entry: Option<&'a [u8]>,
+    mut dsos: Option<&mut dynamic::Scope<'a>>,
+) -> Result<Vec<&'a [u8]>, Error> {
     let entry = entry.unwrap_or(b"_start");
     if entry.is_empty() || entry.contains(&0) {
         return Err(Error::Unsupported("invalid archive entry name".into()));
@@ -333,13 +348,35 @@ pub fn select_with<'a>(mode: Mode, inputs: &[Input<'a>], entry: Option<&'a [u8]>
         {
             return Err(Error::Unsupported(format!("discontiguous group {id}")));
         }
-        let operand = read(input, &mut objects).map_err(|e| match e {
+        // Preserve the DSO's place in its script group even though it
+        // contributes no ET_REL bytes to the archive selection pass.
+        let operand = if let Some(scope) = &mut dsos
+            && input.bytes.starts_with(b"\x7fELF")
+            && input.bytes.get(16..18) == Some(&[3, 0])
+        {
+            scope.record(i, input).map(|()| Operand {
+                objects: objects.len()..objects.len(),
+                lazy: false,
+                group: input.group,
+            })
+        } else {
+            read(input, &mut objects)
+        }
+        .map_err(|e| match e {
             Error::Unsupported(reason) => Error::Unsupported(format!("input {i}: {reason}")),
             Error::Contradiction(reason) => Error::Contradiction(format!("input {i}: {reason}")),
         })?;
         operands.push(operand);
     }
-    let selected = policy::order(mode, &operands, &objects, entry)?;
+    let selected = match policy::order(mode, &operands, &objects, entry) {
+        // Until we've excluded interactions with the DSO set, a clash
+        // in the static projection cannot establish a contradiction.
+        Err(Error::Contradiction(why)) if dsos.is_some() => return Err(Error::Unsupported(why)),
+        other => other?,
+    };
+    if let Some(scope) = dsos {
+        scope.check(&operands, &objects, &selected)?;
+    }
     Ok(selected.into_iter().map(|i| objects[i].bytes).collect())
 }
 

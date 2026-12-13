@@ -1,0 +1,104 @@
+#![cfg(all(target_os = "linux", target_arch = "x86_64", not(kani)))]
+#![forbid(unsafe_code)]
+
+use bald_validate_archive::Error;
+use bald_validate_invocation::{GccPlugin, Invocation, capture, select_dynamic, select_static};
+use std::ffi::OsString;
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+
+fn run(dir: &Path, command: &str, args: &[&str]) {
+    let output = Command::new(command).args(args).current_dir(dir).output().unwrap();
+    assert!(output.status.success(), "{command} {args:?} {output:?}");
+}
+
+fn fixture(dir: &Path) {
+    for (name, source) in [
+        ("start.o", ".globl _start\n_start: call hello\ncall from_archive\nret\n"),
+        ("selected.o", ".globl from_archive\nfrom_archive: ret\n"),
+        ("unused.o", ".globl unnecessary\nunnecessary: ret\n"),
+        ("provider.o", ".globl hello\nhello: ret\n"),
+        ("consumer.o", ".globl f\nf: call unnecessary@PLT\nret\n"),
+    ] {
+        fs::write(dir.join("source.s"), source).unwrap();
+        run(dir, "as", &["--64", "-o", name, "source.s"]);
+    }
+    run(dir, "ar", &["crsT", "thin.a", "selected.o"]);
+    run(dir, "ar", &["crs", "libunused.a", "unused.o"]);
+    run(dir, "ar", &["crs", "libhello.a", "provider.o"]);
+    run(dir, "ld.bfd", &["-shared", "-o", "libhello.so.1", "provider.o"]);
+    run(dir, "ld.bfd", &["-shared", "-o", "libconsumer.so.1", "consumer.o"]);
+    fs::write(dir.join("libhello.so"), "GROUP ( libhello.so.1 -lunused )").unwrap();
+}
+
+fn link(dir: &Path, words: &str) -> Invocation {
+    let args: Vec<OsString> = words.split_whitespace().map(OsString::from).collect();
+    capture(dir, &args).unwrap()
+}
+
+#[test]
+fn keep_all_script_occurrences_and_apply_archive_state() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    fixture(dir);
+    for driver in ["ld.bfd", "ld.lld"] {
+        let cmd = link(
+            dir,
+            &format!(
+                "{driver} --no-incremental -L. start.o thin.a --push-state --as-needed -lhello --pop-state -lhello"
+            ),
+        );
+        assert_eq!(cmd.scripts.len(), 2);
+        assert!(select_static(&cmd).is_err());
+        let selected = select_dynamic(&cmd).unwrap();
+        assert_eq!(selected.objects, [cmd.inputs[0].bytes.as_ref(), cmd.inputs[1].thin[0].as_ref()]);
+        assert_eq!(selected.dsos, [&cmd.inputs[2], &cmd.inputs[4]]);
+        assert!(selected.dsos[0].state.as_needed && !selected.dsos[1].state.as_needed);
+        assert!(selected.dsos[0].path.ends_with("libhello.so.1"));
+        assert_ne!(selected.dsos[0].group, selected.dsos[1].group);
+
+        let cmd =
+            link(dir, &format!("{driver} start.o thin.a --whole-archive libunused.a --no-whole-archive libhello.so.1"));
+        let selected = select_dynamic(&cmd).unwrap();
+        assert_eq!(selected.objects.len(), 3);
+        assert_eq!(selected.objects[2], fs::read(dir.join("unused.o")).unwrap());
+    }
+}
+
+#[test]
+fn reject_ambiguous_interactions_and_unchecked_archive_members() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    fixture(dir);
+    for (args, reason) in [
+        ("start.o thin.a libconsumer.so.1 libunused.a", "DSO reference"),
+        ("start.o thin.a libhello.a libhello.so.1", "competes with a shared definition"),
+        ("libhello.so.1 start.o thin.a", "nonisolated input"),
+        ("start.o thin.a -Bstatic libhello.so.1", "static search mode"),
+        ("start.o thin.a", "no explicit shared library"),
+    ] {
+        let cmd = link(dir, &format!("ld.bfd {args}"));
+        let Err(Error::Unsupported(message)) = select_dynamic(&cmd) else { panic!("accepted {args}") };
+        assert!(message.contains(reason), "{args}: {message}");
+    }
+    fs::write(dir.join("not-elf"), "not ELF").unwrap();
+    run(dir, "ar", &["q", "libunused.a", "not-elf"]);
+    let cmd = link(dir, "ld.bfd start.o thin.a libhello.so.1 libunused.a");
+    assert!(matches!(select_dynamic(&cmd), Err(Error::Unsupported(_))));
+}
+
+#[test]
+fn gcc_plugin_requires_every_archive_member_to_be_native() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    fixture(dir);
+    fs::write(dir.join("plugin.s"), ".globl cold\ncold: ret\n.section .gnu.lto_test,\"e\"\n.byte 1\n").unwrap();
+    run(dir, "as", &["--64", "-o", "plugin.o", "plugin.s"]);
+    run(dir, "ar", &["crs", "libunused.a", "plugin.o"]);
+    let mut cmd = link(dir, "ld.bfd start.o thin.a libhello.so.1 libunused.a");
+    assert_eq!(select_dynamic(&cmd).unwrap().objects.len(), 2);
+    cmd.gcc_plugin = Some(GccPlugin { plugin: Default::default(), wrapper: Default::default() });
+    let Err(Error::Unsupported(message)) = select_dynamic(&cmd) else { panic!("skipped an unselected LTO member") };
+    assert!(message.contains("native-only"), "{message}");
+}

@@ -236,6 +236,7 @@ pub fn check<'a>(
     image: &Elf<'a>,
     live: impl Fn(usize, usize) -> bool,
     request: Request<'_>,
+    reserved: bool,
 ) -> Result<Client<'a>, ReadError> {
     let providers::Scope { needed, mut expected, resolver } = providers::resolve(objects, live, request.libraries)?;
     let mut view = dynamic::read(image, generated)?;
@@ -295,7 +296,7 @@ pub fn check<'a>(
     if view.strings.data.split(|&b| b == 0).any(|s| !s.is_empty() && !names.contains(s)) {
         return Err("unexplained client dynamic string".into());
     }
-    let slots = dispatch::check(image, &mut view, request.now, resolver)?;
+    let slots = dispatch::check(image, &mut view, request.now, resolver, reserved)?;
     for (import, slot) in client.imports.iter_mut().zip(slots) {
         import.plt = slot.plt;
         import.got = slot.got;

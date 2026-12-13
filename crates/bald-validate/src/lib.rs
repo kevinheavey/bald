@@ -121,72 +121,17 @@ fn inventory(
     dead: &gc::Discarded,
     common: u64,
 ) -> Result<(Layout, Coverage), Error> {
-    let mut ordinary = Vec::new();
-    let mut expected = Coverage::default();
-    for (file, obj) in objects.iter().enumerate() {
-        if obj.kind != 1 || obj.sections.is_empty() || !obj.segments.is_empty() {
-            return Err(Error::Unsupported("expected a direct ET_REL input".into()));
-        }
-        for (idx, s) in obj.sections.iter().enumerate() {
-            if s.kind == 4
-                && !debug::is_debug(&obj.sections[s.info])
-                && obj.sections[s.info].name != b".eh_frame"
-                && !dead.contains(&(file, s.info))
-            {
-                // Count advertised records independently from decoded rows.
-                expected.fields += s.data.len() / 24;
-            }
-            if options.icf.is_some()
-                && (s.kind == 17
-                    || s.flags & 0x200 != 0
-                    || matches!(s.name, b".eh_frame" | b".init" | b".fini" | b".tm_clone_table")
-                    || bald_validate_tls::is_tls(s)
-                    || bald_validate_startup::is_array(s)
-                    || bald_validate_merge::is_merge(s))
-            {
-                return Err(Error::Unsupported("folding requires ordinary code and data".into()));
-            }
-            if s.flags & 2 == 0 {
-                if s.name == b".llvm_addrsig" {
-                    if options.icf.is_none() {
-                        bald_validate_icf::check_addrsig(obj).map_err(output_error)?;
-                    }
-                    continue;
-                }
-                if debug::is_debug(s)
-                    || s.name == b".note.gnu.property"
-                    || bald_validate_archive::excluded_metadata(obj, idx)
-                    || bald_validate_bindings::is_warning(obj, idx)
-                    || matches!(s.kind, 0 | 2 | 3 | 4 | 17)
-                    || matches!(s.name, b".note.GNU-stack" | b".comment") && s.kind == 1
-                {
-                    continue;
-                }
-                return Err(Error::Unsupported(format!("metadata section {idx}")));
-            }
-            if matches!(s.name, b".eh_frame" | b".note.gnu.property" | b".tm_clone_table") {
-                continue; // Checked separately below.
-            }
-            let discarded = dead.contains(&(file, idx));
-            if !bald_validate_tls::is_tls(s)
-                && !bald_validate_startup::is_array(s)
-                && !bald_validate_merge::is_merge(s)
-                && !(options.icf.is_some() && bald_validate_icf::code(s))
-            {
-                ordinary.push(((file, idx), s, discarded));
-            }
-            if !discarded && s.size != 0 {
-                expected.sections += 1;
-                expected.bytes = expected
-                    .bytes
-                    .checked_add(s.size)
-                    .ok_or_else(|| Error::Unsupported("input byte count overflow".into()))?;
-            }
-        }
-    }
-    let gnu = options.driver == Some(bald_validate_invocation::Driver::Gnu) && !options.reserved && !options.replaced;
-    let layout = Layout::from_inputs(ordinary, common, gnu, options.gc_sections, options.reserved)?;
-    Ok((layout, expected))
+    let policy = bald_validate_input::Policy {
+        gc: options.gc_sections,
+        fold: options.icf.is_some(),
+        reserved: options.reserved,
+        gnu: options.driver == Some(bald_validate_invocation::Driver::Gnu) && !options.reserved && !options.replaced,
+    };
+    let (layout, counts) = bald_validate_input::inventory(objects, policy, dead, common)?;
+    Ok((
+        layout,
+        Coverage { sections: counts.sections, bytes: counts.bytes, fields: counts.fields, ..Coverage::default() },
+    ))
 }
 
 fn output_error(error: ReadError) -> Error {
@@ -205,7 +150,6 @@ fn archive_error(error: bald_validate_archive::Error) -> Error {
 
 /// Validate a link with frozen arguments, resolved search order and per-operand options.
 pub fn validate_invocation(cmd: &bald_validate_invocation::Invocation, image: &[u8]) -> Result<Coverage, Error> {
-    use bald_validate_archive::{Input, Mode, select_with};
     use bald_validate_invocation::Driver;
     if !cmd.checkable_options() {
         return Err(Error::Unsupported(format!("unchecked output options {:?}", cmd.unchecked)));
@@ -259,22 +203,7 @@ pub fn validate_invocation(cmd: &bald_validate_invocation::Invocation, image: &[
     {
         return Err(Error::Unsupported("expected a nonincremental executable with _start".into()));
     }
-    let mode = match cmd.driver {
-        Driver::Gnu => Mode::BaldGnu,
-        Driver::Lld => Mode::BaldLld,
-    };
-    let files: Vec<_> = cmd
-        .inputs
-        .iter()
-        .map(|arg| Input {
-            bytes: &arg.bytes,
-            native_only: cmd.gcc_plugin.is_some(),
-            thin: &arg.thin,
-            group: arg.group,
-            whole_archive: arg.state.whole_archive,
-        })
-        .collect();
-    let selected = select_with(mode, &files, cmd.entry.as_deref().map(str::as_bytes)).map_err(archive_error)?;
+    let selected = bald_validate_invocation::select_static(cmd).map_err(archive_error)?;
     let coverage = validate(&options, &selected, image)?;
     if cmd.pie
         && let Some(hashes) = cmd.hash_style
@@ -324,10 +253,22 @@ pub fn validate_client<'a>(
     request: bald_validate_client::Request<'_>,
     stripped: bool,
 ) -> Result<(Coverage, bald_validate_client::Client<'a>), Error> {
+    validate_client_with_layout(inputs, image, request, stripped, false)
+}
+
+/// Set reserved for a fixed-slot incremental client. Re-placement and
+/// retired ranges are outside this profile.
+pub fn validate_client_with_layout<'a>(
+    inputs: &[&[u8]],
+    image: &'a [u8],
+    request: bald_validate_client::Request<'_>,
+    stripped: bool,
+    reserved: bool,
+) -> Result<(Coverage, bald_validate_client::Client<'a>), Error> {
     if inputs.iter().any(|b| b.starts_with(b"!<arch>\n")) {
         return Err(Error::Unsupported("client requires direct objects".into()));
     }
-    let opts = Options { stripped, ..Options::default() };
+    let opts = Options { stripped, reserved, ..Options::default() };
     let (coverage, _, client) = check(&opts, inputs, image, None, Some(request))?;
     Ok((coverage, client.ok_or_else(|| Error::Contradiction("missing client verdict".into()))?))
 }
@@ -413,7 +354,9 @@ fn check<'a>(
         return Err(Error::Unsupported("PIE unwind search table".into()));
     }
     let has_frame = out.sections.iter().any(|s| s.name == b".eh_frame" && s.size != 0);
-    if dynamic {
+    if dynamic && options.reserved {
+        mapping::check_reserved_pie(&out, image).map_err(output_error)?;
+    } else if dynamic {
         mapping::check_pie(&out).map_err(output_error)?;
     } else {
         mapping::check_static(
@@ -493,7 +436,13 @@ fn check<'a>(
     bindings.check_symbols(&objects, &locations, &out, options.stripped, lld, &dead)?;
     let client = request
         .map(|req| {
-            bald_validate_client::check(&objects, &out, |file, section| locations.contains_key(&(file, section)), req)
+            bald_validate_client::check(
+                &objects,
+                &out,
+                |file, section| locations.contains_key(&(file, section)),
+                req,
+                options.reserved,
+            )
         })
         .transpose()
         .map_err(output_error)?;
@@ -704,7 +653,6 @@ pub fn validate_library_with_binding<'a>(
         || options.icf.is_some()
         || !options.keep_unique.is_empty()
         || options.emit_relocs
-        || options.reserved
         || options.replaced
         || options.pie.is_some()
         || options.eh_frame_hdr

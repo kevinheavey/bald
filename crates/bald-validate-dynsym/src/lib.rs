@@ -55,6 +55,13 @@ pub struct Library<'a> {
 }
 
 impl<'a> Library<'a> {
+    /// Metadata from an independently inspected, trusted provider DSO.
+    /// The rows are original .dynsym indices, possibly sparse. No internal
+    /// calls or preemption claims are inferred from the provider's exports.
+    pub fn external(soname: &'a [u8], exports: Vec<Export<'a>>) -> Self {
+        Self { soname, exports, targets: BTreeMap::new(), preemptible: BTreeSet::new() }
+    }
+
     pub fn soname(&self) -> &'a [u8] {
         self.soname
     }
