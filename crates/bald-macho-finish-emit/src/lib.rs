@@ -248,7 +248,9 @@ pub fn emit(
     let weak_exports = input.symbols.weak_exports;
     let mut image = std::mem::take(&mut input.image.output);
     let page = 1usize << bald_macho_types::CS_PAGE_SIZE_LOG2;
-    let split = (32 + input.config.sizeofcmds as usize).next_multiple_of(page).min(image.len());
+    let split = (input.config.arch.header_size() as usize + input.config.sizeofcmds as usize)
+        .next_multiple_of(page)
+        .min(image.len());
     // The header is content too; padding that is not zero is written.
     let contents = (input.image.sections.iter())
         .filter(|section| !section.zerofill)
@@ -362,7 +364,7 @@ fn emit_parts(
         config: EmitConfig { arch, mode, page, chained, install_name, sizeofcmds, dylib_uses },
     } = input;
     let dylib = mode.is_dylib_like();
-    let base = options.commands.header.base(mode);
+    let base = options.commands.header.base_for(mode, arch);
     let DyldBlobs {
         rebase,
         bind,
@@ -499,7 +501,7 @@ fn emit_parts(
             stubs_section.map_or(1, |section| u64::from(sections[section.index()].reserved2)),
             stub_names.len(),
         );
-        let got_slots = slots(got_section, 8, got_names.len() + local_got_names.len());
+        let got_slots = slots(got_section, arch.ptr_size(), got_names.len() + local_got_names.len());
         // Exported weak definitions are bound by name (weakly, so dyld can
         // coalesce them across images): their stub and GOT slots name them
         // in the indirect table, as ld64 and lld do, not INDIRECT_SYMBOL_LOCAL.
@@ -521,7 +523,7 @@ fn emit_parts(
                 })
                 .collect()
         };
-        let indirect = build_indirect_symbols(IndirectInputs {
+        let mut indirect = build_indirect_symbols(IndirectInputs {
             weak_index: &weak_index,
             stub_slots,
             got_slots,
@@ -536,7 +538,51 @@ fn emit_parts(
             tlvp_section,
         })?;
         assign_indirect_starts(&mut sections, stubs_section, got_section, tlvp_section, stub_slots, got_slots)?;
-        let symbol_bytes: &[u8] = bytemuck::cast_slice(&nlists);
+        if !arch.is_64() {
+            for (index, section) in sections.iter_mut().enumerate() {
+                if Some(OutputSectionId::from_usize_unchecked(index)) == got_section
+                    || section.flags & bald_macho_types::SECTION_TYPE != bald_macho_types::S_NON_LAZY_SYMBOL_POINTERS
+                {
+                    continue;
+                }
+                section.reserved1 = u32::try_from(indirect.len())?;
+                let count = usize::try_from(section.extent.visible() / arch.ptr_size())?;
+                let first = indirect.len();
+                indirect.resize(first + count, INDIRECT_SYMBOL_LOCAL);
+                for &(atom, offset) in &section.parts {
+                    let obj = &objects[atom.object().index()];
+                    let input = &obj.sections[atom.section().index()];
+                    for r in &input.relocs {
+                        if !r.is_extern() {
+                            continue;
+                        }
+                        let slot = (offset + r.r_address as u64) / arch.ptr_size();
+                        let name = object_names.get(bald_macho_ids::InputSymbolId::new(
+                            atom.object(),
+                            bald_macho_ids::SymbolId::from_raw(r.symbolnum()),
+                        ));
+                        if let (Some(entry), Some(symbol)) =
+                            (indirect.get_mut(first + slot as usize), import_index.get(&name))
+                        {
+                            *entry = symbol.raw();
+                        }
+                    }
+                }
+            }
+        }
+        let narrow_symbols = if arch.is_64() {
+            Vec::new()
+        } else {
+            nlists
+                .iter()
+                .map(|symbol| {
+                    u32::try_from(symbol.n_value).context("Mach-O symbol value exceeds 32 bits")?;
+                    Ok(bald_macho_types::Nlist::from(symbol))
+                })
+                .collect::<Result<Vec<_>>>()?
+        };
+        let symbol_bytes: &[u8] =
+            if arch.is_64() { bytemuck::cast_slice(&nlists) } else { bytemuck::cast_slice(&narrow_symbols) };
         let indirect_bytes: &[u8] = bytemuck::cast_slice(&indirect);
         let payload =
             LinkeditPayload { symtab: symbol_bytes, indirect: indirect_bytes, strtab: &strtab, ..before_symtab };
@@ -580,7 +626,14 @@ fn emit_parts(
             scope.spawn(move || -> Result<Vec<[u8; 32]>> {
                 let pieces = [
                     (symtab_page, &boundary[..]),
-                    (symtab_at, bytemuck::cast_slice::<_, u8>(&nlists)),
+                    (
+                        symtab_at,
+                        if arch.is_64() {
+                            bytemuck::cast_slice(&nlists)
+                        } else {
+                            bytemuck::cast_slice(&narrow_symbols)
+                        },
+                    ),
                     (indirect_at, bytemuck::cast_slice::<_, u8>(&indirect)),
                     (strtab_at, &strtab[..]),
                 ];

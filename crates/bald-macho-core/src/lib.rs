@@ -188,9 +188,11 @@ pub const SOURCE_VERSION_CMD_SIZE: u32 = 16;
 /// Device dyld back-deploys them earlier than the corresponding simulator;
 /// macOS keeps architecture-specific defaults.
 pub fn chained_fixups_by_default(arch: Arch, (platform, minos, _): (u32, u32, u32)) -> bool {
+    if arch == Arch::Arm {
+        return false;
+    }
     let major = minos >> 16;
     match platform {
-        2 | 3 | 4 | 11 if arch == Arch::Arm => false,
         // macOS
         1 => major >= if arch == Arch::X86_64 { 13 } else { 12 },
         2 => minos >= 0x000d_0400, // iOS back-deployment to 13.4

@@ -139,7 +139,8 @@ pub fn write_header_and_commands(
     text_out: &[OutputSectionId],
 ) -> Result<()> {
     let CommandInputs { header, segments, linkedit } = commands;
-    let commands_end = 32usize
+    let header_size = header.arch.header_size() as usize;
+    let commands_end = header_size
         .checked_add(
             usize::try_from(segments.sizeofcmds).map_err(|e| int_context(e, "Mach-O command size exceeds usize"))?,
         )
@@ -159,19 +160,26 @@ pub fn write_header_and_commands(
     }
 
     let mach_header = build_mach_header(header, segments, linkedit, out_secs)?;
-    out[..32].copy_from_slice(bytemuck::bytes_of(&mach_header));
+    out[..header_size].copy_from_slice(&bytemuck::bytes_of(&mach_header)[..header_size]);
 
-    let mut offset = 32;
+    let mut offset = header_size;
     write_segment_commands(out, &mut offset, header, segments, out_secs, text_out)?;
     write_dyld_commands(out, &mut offset, header, linkedit);
     write_symbol_commands(out, &mut offset, linkedit, header.options.no_dysymtab);
     if let Some(address) = segments.init_routine {
         // dyld adds the image slide and runs this before source constructors.
         // Unlike a pointer section, this needs no writable page or rebase.
-        put(out, &mut offset, &bald_macho_types::LC_ROUTINES_64.to_le_bytes());
-        put(out, &mut offset, &bald_macho_core::ROUTINES_64_CMD_SIZE.to_le_bytes());
-        put(out, &mut offset, &address.to_le_bytes());
-        put(out, &mut offset, &[0u8; 56]);
+        if header.arch.is_64() {
+            put(out, &mut offset, &bald_macho_types::LC_ROUTINES_64.to_le_bytes());
+            put(out, &mut offset, &bald_macho_core::ROUTINES_64_CMD_SIZE.to_le_bytes());
+            put(out, &mut offset, &address.to_le_bytes());
+            put(out, &mut offset, &[0u8; 56]);
+        } else {
+            put(out, &mut offset, &bald_macho_types::LC_ROUTINES.to_le_bytes());
+            put(out, &mut offset, &bald_macho_types::ROUTINES_CMD_SIZE.to_le_bytes());
+            put(out, &mut offset, &arm_word(address, "initializer address")?.to_le_bytes());
+            put(out, &mut offset, &[0u8; 28]);
+        }
     }
     write_dylib_identity(out, &mut offset, header)?;
     if matches!(header.mode, OutputMode::Dylib)
@@ -210,15 +218,16 @@ pub fn write_header_and_commands(
         let cryptsize = segments.text_filesize.checked_sub(cryptoff).context("encrypted text precedes its payload")?;
         let cryptoff = u32::try_from(cryptoff).map_err(|e| int_context(e, "encrypted text offset exceeds u32"))?;
         let cryptsize = u32::try_from(cryptsize).map_err(|e| int_context(e, "encrypted text size exceeds u32"))?;
-        for field in [
-            bald_macho_types::LC_ENCRYPTION_INFO_64,
-            bald_macho_types::ENCRYPTION_INFO_64_CMD_SIZE,
-            cryptoff,
-            cryptsize,
-            0,
-            0,
-        ] {
+        let (cmd, size) = if header.arch.is_64() {
+            (bald_macho_types::LC_ENCRYPTION_INFO_64, bald_macho_types::ENCRYPTION_INFO_64_CMD_SIZE)
+        } else {
+            (bald_macho_types::LC_ENCRYPTION_INFO, bald_macho_types::ENCRYPTION_INFO_CMD_SIZE)
+        };
+        for field in [cmd, size, cryptoff, cryptsize, 0u32] {
             put(out, &mut offset, &field.to_le_bytes());
+        }
+        if header.arch.is_64() {
+            put(out, &mut offset, &[0; 4]);
         }
     }
     write_uuid_and_build_version(out, &mut offset, header);
@@ -226,7 +235,7 @@ pub fn write_header_and_commands(
     if header.mode.is_dynamic_executable() {
         write_dynamic_executable_commands(out, &mut offset, header, segments)?;
     } else if matches!(header.mode, OutputMode::StaticExecutable) {
-        write_unix_thread(out, &mut offset, header.arch, segments.entry_addr);
+        write_unix_thread(out, &mut offset, header.arch, segments.entry_addr)?;
     }
 
     if !header.options.no_code_signature {
@@ -236,7 +245,7 @@ pub fn write_header_and_commands(
         anyhow::bail!(
             "Mach-O command plan reserved {} bytes, but the writer emitted {}",
             segments.sizeofcmds,
-            offset - 32
+            offset - header_size
         );
     }
     Ok(())
@@ -322,7 +331,7 @@ fn build_mach_header(
         .context("Mach-O load-command count exceeds u32")?;
 
     Ok(MachHeader64 {
-        magic: MH_MAGIC_64,
+        magic: if header.arch.is_64() { MH_MAGIC_64 } else { bald_macho_types::MH_MAGIC },
         cputype: header.cputype,
         cpusubtype: header.cpusubtype
             | if header.mode.is_dynamic_executable()
@@ -358,7 +367,7 @@ fn write_segment_commands(
             .find(|(segment, _, _)| segment == name)
             .map_or(default, |(_, max, init)| (*max, *init))
     };
-    let page_zero_size = header.options.base(header.mode);
+    let page_zero_size = header.options.base_for(header.mode, header.arch);
     if !header.mode.is_dylib_like() && page_zero_size > 0 {
         let page_zero = SegmentCommand64 {
             cmd: LC_SEGMENT_64,
@@ -373,13 +382,14 @@ fn write_segment_commands(
             nsects: 0,
             flags: 0,
         };
-        put(out, offset, bytemuck::bytes_of(&page_zero));
+        write_segment_record(out, offset, header.arch, &page_zero)?;
     }
 
     write_segment_with_sects(
         out,
         offset,
         out_secs,
+        header.arch,
         &SegmentInputs {
             name: "__TEXT",
             vmaddr: segments.base,
@@ -398,6 +408,7 @@ fn write_segment_commands(
             out,
             offset,
             out_secs,
+            header.arch,
             &SegmentInputs {
                 name: &segment.name,
                 vmaddr: segment.vmaddr,
@@ -425,8 +436,7 @@ fn write_segment_commands(
         nsects: 0,
         flags: 0,
     };
-    put(out, offset, bytemuck::bytes_of(&linkedit));
-    Ok(())
+    write_segment_record(out, offset, header.arch, &linkedit)
 }
 
 /// A __LINKEDIT table's offset, or zero when the table is empty.
@@ -602,12 +612,13 @@ fn write_dynamic_executable_commands(
     Ok(())
 }
 
-fn write_unix_thread(out: &mut [u8], offset: &mut usize, arch: Arch, entry_addr: u64) {
+fn write_unix_thread(out: &mut [u8], offset: &mut usize, arch: Arch, entry_addr: u64) -> Result<()> {
     // The state count is in 32-bit words. The PC is the only nonzero
     // register, at 64-bit slot 32 on arm64 and slot 16 (RIP) on x86-64.
     let (flavor, count, pc) = match arch {
         Arch::Arm64 => (ARM_THREAD_STATE64, ARM_THREAD_STATE64_COUNT, 32),
         Arch::X86_64 => (X86_THREAD_STATE64, X86_THREAD_STATE64_COUNT, 16),
+        Arch::Arm => (bald_macho_core::ARM_THREAD_STATE, bald_macho_core::ARM_THREAD_STATE_COUNT, 15),
     };
     let size = 16 + count * 4;
     let thread = &mut out[*offset..*offset + size as usize];
@@ -616,9 +627,15 @@ fn write_unix_thread(out: &mut [u8], offset: &mut usize, arch: Arch, entry_addr:
         put(thread, &mut at, &field.to_le_bytes());
     }
     thread[at..].fill(0);
-    at += pc * 8;
-    put(thread, &mut at, &entry_addr.to_le_bytes());
+    at += pc * arch.ptr_size() as usize;
+    if arch.is_64() {
+        put(thread, &mut at, &entry_addr.to_le_bytes());
+    } else {
+        let entry = arm_word(entry_addr, "entry point")?;
+        put(thread, &mut at, &entry.to_le_bytes());
+    }
     *offset += thread.len();
+    Ok(())
 }
 
 struct SegmentInputs<'a> {
@@ -633,11 +650,38 @@ struct SegmentInputs<'a> {
     members: &'a [OutputSectionId],
 }
 
+fn arm_word(value: u64, field: &'static str) -> Result<u32> {
+    u32::try_from(value).with_context(|| format!("32-bit Mach-O {field} exceeds u32"))
+}
+
+fn write_segment_record(out: &mut [u8], off: &mut usize, arch: Arch, seg: &SegmentCommand64) -> Result<()> {
+    if arch.is_64() {
+        put(out, off, bytemuck::bytes_of(seg));
+    } else {
+        let seg = bald_macho_types::SegmentCommand {
+            cmd: bald_macho_types::LC_SEGMENT,
+            cmdsize: arch.segment_command_size(seg.nsects),
+            segname: seg.segname,
+            vmaddr: arm_word(seg.vmaddr, "segment address")?,
+            vmsize: arm_word(seg.vmsize, "segment size")?,
+            fileoff: arm_word(seg.fileoff, "segment file offset")?,
+            filesize: arm_word(seg.filesize, "segment file size")?,
+            maxprot: seg.maxprot,
+            initprot: seg.initprot,
+            nsects: seg.nsects,
+            flags: seg.flags,
+        };
+        put(out, off, bytemuck::bytes_of(&seg));
+    }
+    Ok(())
+}
+
 /// Write one segment command followed by its section records.
 fn write_segment_with_sects(
     out: &mut [u8],
     off: &mut usize,
     out_secs: &[OutSec],
+    arch: Arch,
     segment: &SegmentInputs<'_>,
 ) -> Result<()> {
     let &SegmentInputs { name, vmaddr, vmsize, fileoff, filesize, maxprot, initprot, flags, members } = segment;
@@ -659,8 +703,7 @@ fn write_segment_with_sects(
         nsects,
         flags,
     };
-    out[*off..*off + 72].copy_from_slice(bytemuck::bytes_of(&seg));
-    *off += 72;
+    write_segment_record(out, off, arch, &seg)?;
     for &i in members {
         let os = out_secs
             .get(i.index())
@@ -679,8 +722,24 @@ fn write_segment_with_sects(
             reserved2: os.reserved2, // stub entry size
             reserved3: 0,
         };
-        out[*off..*off + 80].copy_from_slice(bytemuck::bytes_of(&sc));
-        *off += 80;
+        if arch.is_64() {
+            put(out, off, bytemuck::bytes_of(&sc));
+        } else {
+            let sc = bald_macho_types::Section {
+                sectname: sc.sectname,
+                segname: sc.segname,
+                addr: arm_word(sc.addr, "section address")?,
+                size: arm_word(sc.size, "section size")?,
+                offset: sc.offset,
+                align: sc.align,
+                reloff: 0,
+                nreloc: 0,
+                flags: sc.flags,
+                reserved1: sc.reserved1,
+                reserved2: sc.reserved2,
+            };
+            put(out, off, bytemuck::bytes_of(&sc));
+        }
     }
     Ok(())
 }

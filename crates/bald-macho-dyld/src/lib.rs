@@ -60,12 +60,16 @@ impl<'a> SortedRebases<'a> {
 }
 /// Encode a rebase opcode stream for a set of pointer locations. All are
 /// REBASE_TYPE_POINTER; sort by (seg, offset) and count consecutive pointers.
-pub fn encode_rebase(mut rebases: Vec<Rebase>) -> DiagnosticResult<Vec<u8>> {
+pub fn encode_rebase(rebases: Vec<Rebase>) -> DiagnosticResult<Vec<u8>> {
+    encode_rebase_with_stride(rebases, 8)
+}
+
+pub fn encode_rebase_with_stride(mut rebases: Vec<Rebase>, stride: u64) -> DiagnosticResult<Vec<u8>> {
     let Some(rows) = SortedRebases::new(&mut rebases) else {
         return Ok(Vec::new());
     };
     let mut out = Vec::new();
-    encode_sorted_rebases(&mut out, rows).or_else(invalid_segment)?;
+    encode_sorted_rebases(&mut out, rows, stride).or_else(invalid_segment)?;
     while out.len() % 8 != 0 {
         out.push(0);
     }
@@ -73,14 +77,14 @@ pub fn encode_rebase(mut rebases: Vec<Rebase>) -> DiagnosticResult<Vec<u8>> {
 }
 
 #[inline(always)]
-fn encode_sorted_rebases(out: &mut Vec<u8>, rebases: SortedRebases<'_>) -> Result<(), u8> {
+fn encode_sorted_rebases(out: &mut Vec<u8>, rebases: SortedRebases<'_>, stride: u64) -> Result<(), u8> {
     out.push(REBASE_OPCODE_SET_TYPE_IMM | REBASE_TYPE_POINTER);
     let first = rebases.first;
     let mut segment_opcode = with_segment::<REBASE_OPCODE_SET_SEGMENT_AND_OFFSET_ULEB>(first.seg)?;
     out.push(segment_opcode);
     uleb(out, first.seg_off);
     let mut cur_seg = first.seg;
-    let mut cur_off = first.seg_off + 8;
+    let mut cur_off = first.seg_off + stride;
     let mut pending = 1u64;
     for r in rebases.tail {
         if r.seg != cur_seg || r.seg_off != cur_off {
@@ -100,7 +104,7 @@ fn encode_sorted_rebases(out: &mut Vec<u8>, rebases: SortedRebases<'_>) -> Resul
             pending = 0;
         }
         pending += 1;
-        cur_off += 8;
+        cur_off += stride;
     }
     rebase_run(out, pending);
     out.push(REBASE_OPCODE_DONE);

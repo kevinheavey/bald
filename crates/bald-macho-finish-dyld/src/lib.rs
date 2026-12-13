@@ -57,6 +57,7 @@ pub enum Encoding {
 }
 pub struct DyldMode {
     pub output: OutputMode,
+    pub arch: bald_macho_core::Arch,
     pub encoding: Encoding,
     /// `-no_pie`: the image loads where it was linked, so nothing is
     /// rebased; binds still apply.
@@ -121,7 +122,7 @@ pub fn plan<'a>(par: &bald_par::Par, input: DyldInput<'a>) -> Result<DyldPlan<'a
             },
         image: DyldImage { sections, data_segments, base, page, text_vmsize, data_fileoff, data_vmaddr, data_vmsize },
         fixups: DyldFixups { imports, local_got_rebases, tlvp_rebases, tlvp_imports, got_names, got_addr, tlvp_addr },
-        mode: DyldMode { output: output_mode, encoding, no_pie },
+        mode: DyldMode { output: output_mode, arch, encoding, no_pie },
     } = input;
     let chained = matches!(encoding, Encoding::Chained { .. });
     let dylib = output_mode.is_dylib_like();
@@ -207,7 +208,7 @@ pub fn plan<'a>(par: &bald_par::Par, input: DyldInput<'a>) -> Result<DyldPlan<'a
         }
         let mut binds = Vec::new();
         let slot_binds = (got_names.iter().enumerate())
-            .map(|(index, name)| (name, got_addr + (index * 8) as u64))
+            .map(|(index, name)| (name, got_addr + index as u64 * arch.ptr_size()))
             .chain((tlvp_imports.iter()).map(|(index, name)| (name, tlvp_addr + (index.index() * 8) as u64)));
         for (name, address) in slot_binds {
             push_import(*name, &mut import_symbols, &mut seen_imports);
@@ -234,6 +235,8 @@ pub fn plan<'a>(par: &bald_par::Par, input: DyldInput<'a>) -> Result<DyldPlan<'a
                     imports: &import_set,
                     text_segment_index: text_segment,
                     data_segments,
+                    image_base: base,
+                    text_vmsize,
                     weak_imports,
                 },
             )
@@ -270,7 +273,7 @@ pub fn plan<'a>(par: &bald_par::Par, input: DyldInput<'a>) -> Result<DyldPlan<'a
                     auth: bind.auth,
                 }));
             }
-            rebase_blob = macho_dyld::encode_rebase(rebases)?;
+            rebase_blob = macho_dyld::encode_rebase_with_stride(rebases, arch.ptr_size())?;
         }
         // Classic dyld keeps the provider bind and additionally coalesces
         // each weak location, without rebasing its initial zero.

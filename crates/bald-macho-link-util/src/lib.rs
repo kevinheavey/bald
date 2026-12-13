@@ -58,8 +58,21 @@ fn fixup_section_addr(out_sections: &[OutSec], placements: &MachoPlacements, oi:
 /// An 8-byte data pointer. An authenticated pointer is one too; what differs
 /// is that dyld signs it.
 #[inline]
-fn is_data_pointer(r: &RelocationInfo) -> bool {
-    matches!(r.r_type(), ARM64_RELOC_UNSIGNED | ARM64_RELOC_AUTHENTICATED_POINTER) && r.field_width() == 8
+fn is_data_pointer(obj: &MachoObject<'_>, r: &RelocationInfo) -> bool {
+    if obj.cputype == bald_macho_types::CPU_TYPE_ARM {
+        r.r_type() == bald_macho_types::ARM_RELOC_VANILLA && !r.pcrel() && r.field_width() == 4
+    } else {
+        matches!(r.r_type(), ARM64_RELOC_UNSIGNED | ARM64_RELOC_AUTHENTICATED_POINTER) && r.field_width() == 8
+    }
+}
+
+fn pointer_addend(obj: &MachoObject<'_>, sec: &MachoSection, r: &RelocationInfo) -> Result<i64> {
+    let bytes = obj.section_bytes(sec);
+    let offset = r.r_address as usize;
+    if r.field_width() == 4 {
+        return Ok(i64::from(i32::from_le_bytes(bytes[offset..offset + 4].try_into()?)));
+    }
+    Ok(relocation_field(bytes, offset)?.i64_le::<0>())
 }
 
 /// An authenticated pointer's signing scheme and addend, lifted from the
@@ -147,8 +160,9 @@ pub fn collect_rebases(par: &bald_par::Par, input: &RebaseInputs<'_>) -> Result<
                     if paired.pairing == Pairing::Minuend {
                         continue;
                     }
-                    let narrow = r.r_type() == ARM64_RELOC_UNSIGNED && !r.pcrel() && r.field_width() == 4;
-                    if !is_data_pointer(r) && !narrow {
+                    let arm = obj.cputype == bald_macho_types::CPU_TYPE_ARM;
+                    let narrow = !arm && r.r_type() == ARM64_RELOC_UNSIGNED && !r.pcrel() && r.field_width() == 4;
+                    if !is_data_pointer(obj, r) && !narrow {
                         continue;
                     }
                     if !*owned.get_or_insert_with(|| owns_fixups(out_sections, placements, oi, si)) {
@@ -191,7 +205,7 @@ pub fn collect_rebases(par: &bald_par::Par, input: &RebaseInputs<'_>) -> Result<
                             sec.sectname
                         );
                     }
-                    if field_addr < data_vmaddr {
+                    if !arm && field_addr < data_vmaddr {
                         bail!(
                             "{}: pointer at {field_addr:#x} in read-only {},{} needs a \
                                  {fixup} (a text relocation)",
@@ -203,20 +217,24 @@ pub fn collect_rebases(par: &bald_par::Par, input: &RebaseInputs<'_>) -> Result<
                     if bound {
                         continue; // bound, not rebased
                     }
-                    let Some((seg, seg_base)) = data_segment(data_segments, text_segment_index, field_addr) else {
+                    let segment = if arm && field_addr < data_vmaddr {
+                        Some((text_segment_index, image_base))
+                    } else {
+                        data_segment(data_segments, text_segment_index, field_addr)
+                    };
+                    let Some((seg, seg_base)) = segment else {
                         continue;
                     };
                     if let Some(name) = weak_name {
                         // Record the input addend; the relocated field
                         // holds the linked definition plus that addend.
-                        let off = r.r_address as usize;
                         weak_binds.push(WeakBind {
                             seg,
                             seg_off: field_addr - seg_base,
                             name: name.to_vec(),
                             addend: match signing {
                                 Some((_, addend)) => addend,
-                                None => relocation_field(obj.section_bytes(sec), off)?.i64_le::<0>(),
+                                None => pointer_addend(obj, sec, r)?,
                             },
                             auth,
                         });
@@ -246,6 +264,8 @@ pub struct DirectBindInputs<'a> {
     pub imports: &'a FxHashMap<NameId, DylibOrdinal>,
     pub text_segment_index: OutputSegmentId,
     pub data_segments: &'a [SegOut],
+    pub image_base: u64,
+    pub text_vmsize: u64,
     pub weak_imports: &'a FxHashSet<NameId>,
 }
 
@@ -269,6 +289,8 @@ pub fn collect_direct_binds(par: &bald_par::Par, input: &DirectBindInputs<'_>) -
         imports,
         text_segment_index: text_seg_idx,
         data_segments: data_segs,
+        image_base,
+        text_vmsize,
         weak_imports: weak,
     } = input;
     // Each object's entries depend on it alone; keep object order.
@@ -287,7 +309,7 @@ pub fn collect_direct_binds(par: &bald_par::Par, input: &DirectBindInputs<'_>) -
                 };
                 let mut owned = None;
                 for r in &sec.relocs {
-                    if !is_data_pointer(r) || !r.is_extern() {
+                    if !is_data_pointer(obj, r) || !r.is_extern() {
                         continue;
                     }
                     if !*owned.get_or_insert_with(|| owns_fixups(out_secs, placements, oi, si)) {
@@ -304,14 +326,16 @@ pub fn collect_direct_binds(par: &bald_par::Par, input: &DirectBindInputs<'_>) -
                     // (e.g. a typeinfo's `vtable + 16`).
                     let addend = match auth_and_addend {
                         Some((_, addend)) => addend,
-                        None => {
-                            let bytes = obj.section_bytes(sec);
-                            let off = r.r_address as usize;
-                            relocation_field(bytes, off)?.i64_le::<0>()
-                        }
+                        None => pointer_addend(obj, sec, r)?,
                     };
                     let field_addr = out_addr + r.r_address as u64;
-                    let Some((seg, seg_base)) = data_segment(data_segs, text_seg_idx, field_addr) else {
+                    let segment =
+                        if obj.cputype == bald_macho_types::CPU_TYPE_ARM && field_addr < image_base + text_vmsize {
+                            Some((text_seg_idx, image_base))
+                        } else {
+                            data_segment(data_segs, text_seg_idx, field_addr)
+                        };
+                    let Some((seg, seg_base)) = segment else {
                         continue;
                     };
                     binds.push(NamedBind {

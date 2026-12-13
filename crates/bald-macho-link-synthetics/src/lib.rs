@@ -26,6 +26,7 @@ pub enum ObjcEncoding {
     X86,
     Arm64Small,
     Arm64Full,
+    Arm,
 }
 impl ObjcEncoding {
     fn select(arch: Arch, small: bool) -> Self {
@@ -33,6 +34,7 @@ impl ObjcEncoding {
             Arch::Arm64 if small => Self::Arm64Small,
             Arch::Arm64 => Self::Arm64Full,
             Arch::X86_64 => Self::X86,
+            Arch::Arm => Self::Arm,
         }
     }
     #[inline]
@@ -41,12 +43,13 @@ impl ObjcEncoding {
             Self::X86 => OBJC_STUB_SIZE_X86_64,
             Self::Arm64Small => 12,
             Self::Arm64Full => OBJC_STUB_SIZE,
+            Self::Arm => 32,
         }
     }
     const fn align(self) -> u32 {
         match self {
             Self::X86 => 0,
-            Self::Arm64Small => 2,
+            Self::Arm64Small | Self::Arm => 2,
             Self::Arm64Full => 5,
         }
     }
@@ -336,8 +339,12 @@ pub fn add(request: SyntheticRequest<'_>) -> Result<SyntheticSections> {
                     &routing,
                     "__DATA",
                     "__objc_selrefs",
-                    3,
-                    table_size(objc_stub_names.len(), 8, "Objective-C selector-reference section")?,
+                    arch.ptr_size().trailing_zeros(),
+                    table_size(
+                        objc_stub_names.len(),
+                        arch.ptr_size() as usize,
+                        "Objective-C selector-reference section",
+                    )?,
                 )?,
             )
         };
@@ -364,8 +371,8 @@ pub fn add(request: SyntheticRequest<'_>) -> Result<SyntheticSections> {
             "__DATA",
             "__got",
             S_NON_LAZY_SYMBOL_POINTERS,
-            3,
-            table_size(got_slots + slot_reserve(incremental, got_slots), 8, "GOT section")?,
+            arch.ptr_size().trailing_zeros(),
+            table_size(got_slots + slot_reserve(incremental, got_slots), arch.ptr_size() as usize, "GOT section")?,
         ),
     );
     let (common, common_layout) = add_common(out_secs, commons, names, &routing)?;

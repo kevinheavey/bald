@@ -24,6 +24,7 @@ bald-macho-input.workspace = true
 bald-macho-link-synthetics.workspace = true
 bald-macho-names.workspace = true
 bald-macho-reloc-target.workspace = true
+bald-macho-types.workspace = true
 
 [lints]
 workspace = true

@@ -99,7 +99,7 @@ pub fn imported_weak_definitions(
 pub fn finish(par: &bald_par::Par, input: FinishInput<'_>) -> Result<EmitOutput> {
     let FinishInput { context, config, fixups, mut image } = input;
     let FinishContext { link, dynamic, replan, early_output, phase, folds, optimize_hints, demangle } = context;
-    let base = link.options.commands.header.base(config.mode);
+    let base = link.options.commands.header.base_for(config.mode, config.arch);
 
     let dylib_weak_exports: FxHashSet<&[u8]> = link
         .dylibs
@@ -243,6 +243,7 @@ pub fn finish(par: &bald_par::Par, input: FinishInput<'_>) -> Result<EmitOutput>
                             },
                             mode: DyldMode {
                                 output: config.mode,
+                                arch: config.arch,
                                 encoding: if config.chained {
                                     bald_macho_finish_dyld::Encoding::Chained {
                                         arm64e: fixups.arm64e,
