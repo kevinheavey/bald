@@ -48,7 +48,7 @@ pub fn emit(par: &bald_par::Par, input: Input<'_, '_>) -> Result<()> {
         return Ok(());
     }
     let opts = patcher.opts;
-    let objects = patcher.objects;
+    let objects = patcher.inputs.objects();
     // Padding is an object property. Scanning all its bodies for each emitted
     // function makes large code-only objects quadratic.
     let padded: Vec<bool> = if opts.incremental && !opts.sections.compressed() {

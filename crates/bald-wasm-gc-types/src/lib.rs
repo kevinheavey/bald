@@ -20,7 +20,7 @@ pub struct LiveInputs<'ctx, 'a> {
 }
 
 /// Selected inputs and bindings carried through garbage collection.
-pub struct SelectionState<'a> {
+pub struct SelectionState<'a, O = Vec<bald_wasm_object::object::Object<'a>>> {
     pub linker_names: BTreeSet<String>,
     pub active: Vec<bool>,
     pub address_limit: u64,
@@ -30,7 +30,7 @@ pub struct SelectionState<'a> {
     pub exports: BTreeMap<String, (usize, usize)>,
     pub libraries: Vec<bald_wasm_dso::dso::Library>,
     pub memory64: bool,
-    pub objects: Vec<bald_wasm_object::object::Object<'a>>,
+    pub objects: O,
     pub pointer_type: u8,
     pub resolution_cache: bald_wasm_values::values::ResolutionCache,
     pub runtime_exports: BTreeSet<String>,
@@ -42,9 +42,39 @@ pub struct SelectionState<'a> {
     pub want_ctors: bool,
 }
 
+impl<'a> SelectionState<'a> {
+    pub fn number(
+        self,
+        types: &mut bald_wasm_types::types::Types,
+    ) -> anyhow::Result<SelectionState<'a, bald_wasm_object::numbering::Numbered<'a>>> {
+        let objects = bald_wasm_object::numbering::Numbered::intern(self.objects, &self.active, types)?;
+        Ok(SelectionState {
+            linker_names: self.linker_names,
+            active: self.active,
+            address_limit: self.address_limit,
+            archive_pool: self.archive_pool,
+            defs: self.defs,
+            dtors: self.dtors,
+            exports: self.exports,
+            libraries: self.libraries,
+            memory64: self.memory64,
+            objects,
+            pointer_type: self.pointer_type,
+            resolution_cache: self.resolution_cache,
+            runtime_exports: self.runtime_exports,
+            section_bounds: self.section_bounds,
+            signature_stubs: self.signature_stubs,
+            heap_referenced: self.heap_referenced,
+            synthetic_object: self.synthetic_object,
+            table64: self.table64,
+            want_ctors: self.want_ctors,
+        })
+    }
+}
+
 /// A selection after reachability and type collection.
 pub struct Live<'a> {
-    pub selection: SelectionState<'a>,
+    pub selection: SelectionState<'a, bald_wasm_object::numbering::Numbered<'a>>,
     pub constructors: Vec<(u32, (usize, usize))>,
     pub live_code: bald_wasm_values::reachable::Reachable,
     pub live_data: bald_wasm_values::reachable::Reachable,
@@ -55,7 +85,6 @@ pub struct Live<'a> {
     /// With cooperative threading, the type of `__wasm_get_tls_base`;
     /// `__wasm_set_tls_base` has `tls_type`.
     pub get_tls_base_type: Option<u32>,
-    pub type_maps: Vec<Vec<u32>>,
     pub types: bald_wasm_types::types::TypeGroups,
     pub void_type: u32,
 }

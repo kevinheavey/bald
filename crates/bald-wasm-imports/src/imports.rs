@@ -15,7 +15,7 @@ use bald_wasm_wrap::wrap::{import_spelling, output_name};
 use hashbrown::{HashMap, HashSet};
 use std::collections::{BTreeMap, BTreeSet};
 pub struct ImportsInputs<'ctx, 'a> {
-    pub selection: &'ctx mut bald_wasm_gc_types::SelectionState<'a>,
+    pub selection: &'ctx mut bald_wasm_gc_types::SelectionState<'a, bald_wasm_object::numbering::Numbered<'a>>,
     pub lazy_data: HashSet<&'a str>,
     pub diagnostics: &'ctx bald_args_diagnostics::Diagnostics,
     pub live_code: &'ctx bald_wasm_values::reachable::Reachable,
@@ -29,7 +29,6 @@ pub struct ImportsInputs<'ctx, 'a> {
     /// `__wasm_get_tls_base`.
     pub tls_type: u32,
     pub get_tls_base_type: Option<u32>,
-    pub type_maps: &'ctx [Vec<u32>],
     pub stubs: hashbrown::HashMap<String, Vec<String>>,
 }
 pub struct Imports<'a> {
@@ -60,10 +59,11 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
         timer,
         tls_type,
         get_tls_base_type,
-        type_maps,
         stubs,
     } = input;
-    let objects = &selection.objects;
+    let inputs = selection.objects.view();
+    let objects = inputs.objects();
+    let type_maps = inputs.rows();
     let active = &selection.active;
     let defs = &selection.defs;
     let libraries = &selection.libraries;

@@ -22670,6 +22670,7 @@ dependencies = [
 name = "bald-wasm-gc-types"
 version = "1.0.0"
 dependencies = [
+ "anyhow",
  "bald-args-diagnostics",
  "bald-input-storage",
  "bald-timing",
@@ -23159,7 +23160,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-object"
-version = "7.0.0"
+version = "7.1.0"
 dependencies = [
  "anyhow",
  "bald-par",

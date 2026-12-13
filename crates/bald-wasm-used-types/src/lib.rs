@@ -1,13 +1,12 @@
 //! Like wasm-ld, the type section holds only the types the output uses.
 #![forbid(unsafe_code)]
 
-use bald_wasm_object::object::{Import, Object, Stub};
+use bald_wasm_object::object::{Import, Stub};
 
 /// The type indices that the output's function, import and tag sections
 /// and its code name, before they are renumbered.
 pub struct Uses<'r, 'a> {
     pub opts: &'r bald_wasm_options::Options,
-    pub objects: &'r [Object<'a>],
     pub function_layout: &'r bald_wasm_memory_types::FinalFunctions,
     pub active: &'r [bool],
     pub functions: &'r [(usize, usize)],
@@ -15,7 +14,6 @@ pub struct Uses<'r, 'a> {
     pub live_globals: &'r [(usize, usize)],
     pub global_imports: &'r mut [Import<'a>],
     pub tables: &'r mut bald_wasm_tables::tables::Tables<'a>,
-    pub type_maps: &'r mut [Vec<u32>],
     pub types: &'r mut bald_wasm_types::types::TypeGroups,
     pub imports: &'r mut [(Import<'a>, u32)],
     pub tag_imports: &'r mut [(Import<'a>, u32)],
@@ -32,10 +30,12 @@ pub struct Uses<'r, 'a> {
 /// index order, which puts the linker's own functions first, then the
 /// tags'. Inputs with GC or typed-reference types keep every type:
 /// their types and code refer to type indices that are not relocated.
-pub fn retain(uses: Uses<'_, '_>) -> anyhow::Result<()> {
+pub fn retain<'a>(
+    numbering: &mut bald_wasm_object::numbering::Layout<'_, 'a>,
+    uses: Uses<'_, 'a>,
+) -> anyhow::Result<()> {
     let Uses {
         opts,
-        objects,
         function_layout,
         active,
         functions,
@@ -43,7 +43,6 @@ pub fn retain(uses: Uses<'_, '_>) -> anyhow::Result<()> {
         live_globals,
         global_imports,
         tables,
-        type_maps,
         types,
         imports,
         tag_imports,
@@ -53,6 +52,8 @@ pub fn retain(uses: Uses<'_, '_>) -> anyhow::Result<()> {
         tls_type,
         void_type,
     } = uses;
+    let objects = numbering.objects();
+    let type_maps = numbering.view().rows();
     let inputs = || (objects.iter().zip(active)).filter(|(_, active)| **active);
     if inputs().any(|(object, _)| object.modern_types()) {
         return Ok(());
@@ -162,9 +163,7 @@ pub fn retain(uses: Uses<'_, '_>) -> anyhow::Result<()> {
     }
     types.retain_in_order(&order);
     let map = |ty: &mut u32| *ty = new[*ty as usize];
-    for map_row in type_maps.iter_mut() {
-        map_row.iter_mut().for_each(map);
-    }
+    numbering.renumber(&new);
     imports.iter_mut().for_each(|(_, ty)| map(ty));
     tag_imports.iter_mut().for_each(|(_, ty)| map(ty));
     stubs.iter_mut().for_each(|stub| map(&mut stub.ty));

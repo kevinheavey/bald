@@ -1425,7 +1425,7 @@ bald-wasm-memory-types = { path = "crates/bald-wasm-memory-types", version = "1.
 bald-wasm-memory-values = { path = "crates/bald-wasm-memory-values", version = "1.0.0" }
 bald-wasm-metadata = { path = "crates/bald-wasm-metadata", version = "2.0.0" }
 bald-wasm-names = { path = "crates/bald-wasm-names", version = "2.0.0" }
-bald-wasm-object = { path = "crates/bald-wasm-object", version = "7.0.0" }
+bald-wasm-object = { path = "crates/bald-wasm-object", version = "7.1.0" }
 bald-wasm-output-kind = { path = "crates/bald-wasm-output-kind", version = "2.1.0" }
 bald-wasm-options = { path = "crates/bald-wasm-options", version = "5.0.0" }
 bald-wasm-output = { path = "crates/bald-wasm-output", version = "1.0.0" }

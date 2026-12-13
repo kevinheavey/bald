@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+pub mod numbering;
 pub mod object;
 
 use bald_wasm_binary::debug_names;

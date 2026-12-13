@@ -58,7 +58,7 @@ pub fn image(
         exports,
         features,
         libraries,
-        objects,
+        mut numbering,
         opts,
         pointer_type,
         runtime_exports,
@@ -67,11 +67,11 @@ pub fn image(
         table64,
         timer,
         mut tls_type,
-        mut type_maps,
         mut types,
         mut void_type,
         want_ctors,
     } = input;
+    let objects = numbering.objects();
     let bald_wasm_memory_types::MemoryState {
         resolved:
             bald_wasm_memory_types::ResolvedInputs {
@@ -130,26 +130,27 @@ pub fn image(
         &tag_imports,
         |r| values.get(&r).copied(),
     );
-    bald_wasm_used_types::retain(bald_wasm_used_types::Uses {
-        function_layout,
-        opts,
-        objects,
-        active: &active,
-        functions: &functions,
-        live_tags: &live_tags,
-        live_globals: &live_globals,
-        global_imports: &mut global_imports,
-        tables: &mut tables,
-        type_maps: &mut type_maps,
-        types: &mut types,
-        imports: &mut imports,
-        tag_imports: &mut tag_imports,
-        import_order: import_order.as_deref(),
-        stubs: &mut weak_functions,
-        wrappers: &mut wrappers,
-        tls_type: &mut tls_type,
-        void_type: &mut void_type,
-    })?;
+    bald_wasm_used_types::retain(
+        &mut numbering,
+        bald_wasm_used_types::Uses {
+            function_layout,
+            opts,
+            active: &active,
+            functions: &functions,
+            live_tags: &live_tags,
+            live_globals: &live_globals,
+            global_imports: &mut global_imports,
+            tables: &mut tables,
+            types: &mut types,
+            imports: &mut imports,
+            tag_imports: &mut tag_imports,
+            import_order: import_order.as_deref(),
+            stubs: &mut weak_functions,
+            wrappers: &mut wrappers,
+            tls_type: &mut tls_type,
+            void_type: &mut void_type,
+        },
+    )?;
     let resolution_cache = resolution_cache.freeze();
     let startup_tls_base = opts.startup_tls_base(&synthetic_globals);
     // PIC imports __memory_base, __table_base and a used __stack_pointer
@@ -185,8 +186,7 @@ pub fn image(
     let patcher = bald_wasm_patch::Patcher {
         call_imports: &call_imports,
         opts,
-        objects,
-        type_maps: &type_maps,
+        inputs: numbering.view(),
         custom_offsets: &custom_offsets,
         values: &values,
         dynamic_got: &dynamic_got,
@@ -242,7 +242,7 @@ pub fn image(
     let (mut output, mut p) = bald_wasm_image_prefix::emit(bald_wasm_image_prefix::Prefix {
         function_layout,
         opts,
-        objects,
+        inputs: patcher.inputs,
         data: &data,
         active: &active,
         data_end,
@@ -259,7 +259,6 @@ pub fn image(
         tables: &tables,
         memory_type,
         functions: &functions,
-        type_maps: &type_maps,
         weak_functions: &weak_functions,
         tls_type,
         void_type,
@@ -756,7 +755,7 @@ pub fn image(
     if opts.emit_relocs {
         bald_wasm_emit::emit::Final {
             opts,
-            objects,
+            inputs: patcher.inputs,
             active: &active,
             resolve: &resolve,
             symbols: &symbols,
@@ -771,7 +770,6 @@ pub fn image(
             passive_data: &passive_data,
             data_addrs: &data_addrs,
             code_offsets: &code_offsets,
-            type_maps: &type_maps,
             custom_offsets: &custom_offsets,
             custom_strings: &custom_strings,
             strings: &strings,
