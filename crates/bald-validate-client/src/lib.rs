@@ -46,6 +46,9 @@ pub struct Import<'a> {
     /// For an initial-exec TLS import, the GOT write must denote
     /// TLS_base(definition's dependency) + tls_offset - TP.
     pub tls_offset: Option<u64>,
+    /// A canonical address assigned by the executable. A function
+    /// stays undefined, but its dynamic value must name its own PLT.
+    pub address: Option<u64>,
     pub plt: Option<u64>,
     pub got: Option<u64>,
 }
@@ -106,6 +109,11 @@ impl<'a> Client<'a> {
     pub fn target(&self, file: usize, symbol: usize) -> Option<u64> {
         let &row = self.references.get(&(file, symbol))?;
         self.imports[row - 1].plt
+    }
+
+    pub fn direct(&self, file: usize, symbol: usize) -> Option<u64> {
+        let &row = self.references.get(&(file, symbol))?;
+        self.imports[row - 1].address
     }
 
     /// The GLOB_DAT or TPOFF64 slot used by a GOT input relocation.
@@ -217,15 +225,16 @@ fn hashes(view: &dynamic::Tables<'_>, expected: HashStyle, imports: &[Import<'_>
         hash::check_sysv(table.data, imports.len() + 1, |row| imports[row - 1].name)?;
     }
     if let Some(table) = view.gnu {
-        // GNU ld includes functions with a folded PLT GOT entry in the
-        // hashed suffix, even though their definitions live in a library.
-        if let Some(folded) = view.section(b".plt.got") {
-            let count = (folded.size / 8) as usize;
-            let first = (imports.len() + 1).checked_sub(count).ok_or("excess PLT GOT stubs")?;
-            for i in imports {
-                if i.plt.is_some_and(|va| (folded.addr..folded.addr + folded.size).contains(&va)) != (i.row >= first) {
-                    return Err("wrong hashed client rows".into());
-                }
+        // A canonical address must be searchable by other modules.
+        // GNU ld also hashes import rows with a folded PLT GOT entry.
+        let folded = view.section(b".plt.got");
+        let hashed = |i: &Import<'_>| {
+            i.address.is_some()
+                || folded.is_some_and(|s| i.plt.is_some_and(|va| (s.addr..s.addr + s.size).contains(&va)))
+        };
+        if let Some(first) = imports.iter().find(|i| hashed(i)).map(|i| i.row) {
+            if !imports[first - 1..].iter().all(hashed) {
+                return Err("wrong hashed client rows".into());
             }
             hash::check_gnu(table.data, first..imports.len() + 1, |row| imports[row - 1].name)?;
             return Ok(());
@@ -300,7 +309,14 @@ pub fn check<'a>(
         let Some(symbol) = expected.remove(&(name, version)) else {
             return Err(format!("unexpected import or version at row {row}").into());
         };
-        if record[4] != symbol.info || record[5..] != [0; 19] || index == 0 && symbol.definition.is_some() {
+        let direct = symbol.references.iter().any(|&(_, _, access)| access == providers::Access::Direct);
+        let value = u64::from_le_bytes(record[8..16].try_into().unwrap());
+        if record[4] != symbol.info
+            || record[5..8] != [0; 3]
+            || record[16..] != [0; 8]
+            || (value != 0) != direct
+            || index == 0 && symbol.definition.is_some()
+        {
             return Err(format!("wrong client symbol metadata at row {row}").into());
         }
         let version = version.map(|(_, name)| name);
@@ -313,14 +329,18 @@ pub fn check<'a>(
             weak: record[4] >> 4 == elf::STB_WEAK,
             definition: symbol.definition,
             tls_offset: symbol.tls_offset,
+            address: direct.then_some(value),
             plt: None,
             got: None,
         });
         let mut plt = false;
         let mut got = false;
-        for (file, symbol, indirect) in symbol.references {
-            plt |= !indirect;
-            got |= indirect;
+        for (file, symbol, access) in symbol.references {
+            match access {
+                providers::Access::Got => got = true,
+                providers::Access::Plt | providers::Access::Direct => plt = true,
+                providers::Access::DynamicPointer => return Err(ReadError::Unsupported("dynamic pointer".into())),
+            }
             client.references.insert((file, symbol), row);
         }
         uses.push((plt, got));
@@ -333,6 +353,9 @@ pub fn check<'a>(
     }
     let slots = dispatch::check(image, &mut view, request.now, resolver, reserved, relatives)?;
     for (import, slot) in client.imports.iter_mut().zip(slots) {
+        if import.address.is_some() && import.address != slot.plt {
+            return Err(format!("wrong canonical PLT address for import {}", import.row).into());
+        }
         import.plt = slot.plt;
         import.got = slot.got;
     }

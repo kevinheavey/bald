@@ -1,7 +1,5 @@
-use crate::{
-    Case, Counts, Options, Outcome, Rng, Selection, WASM32, execute, finding, is_finding, round_pair, target::TARGETS,
-};
-use std::{cell::Cell, collections::BTreeSet, fs, path::PathBuf, time::Duration};
+use crate::{Case, Counts, Options, Rng, Selection, WASM32, execute, finding, is_finding, round_pair, target::TARGETS};
+use std::{collections::BTreeSet, fs, path::PathBuf, time::Duration};
 
 #[test]
 fn seeded_rounds_visit_each_pair_once() {
@@ -30,15 +28,7 @@ fn seeded_rounds_visit_each_pair_once() {
 #[test]
 fn skipped_cases_do_not_contribute_to_coverage() {
     let tmp = tempfile::tempdir().unwrap();
-    let c = Case {
-        dir: tmp.path().to_owned(),
-        bald: PathBuf::new(),
-        target: TARGETS[0],
-        mode: "gnu",
-        index: 0,
-        seed: 42,
-        outcome: Cell::new(Outcome::Accepted),
-    };
+    let c = Case::native_replay(tmp.path().to_owned(), PathBuf::new(), 42);
     c.write("manifest.json", r#"{"coverage":{"bridge":true,"unused":false}}"#).unwrap();
     let mut tally = Counts::default();
     tally.record(&c).unwrap();

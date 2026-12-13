@@ -236,11 +236,11 @@ handling are outside this check.
 
 ## Incremental PIE clients
 
-`validate_client_with_layout` accepts `reserved` and a `bald_validate_pie::Mode`.
+`validate_client_with_layout` accepts the link options and requires PIE.
 Set `reserved` for fixed text slots and incremental GOT and relocation
-capacity. Use `Mode::Relr` with `-z pack-relative-relocs` and `Mode::Rela`
-otherwise. Each writable input pointer must have exactly one corresponding
-loader write. Packed bitmaps may coexist with a RELATIVE prefix for odd
+capacity. Use `pie: Some(bald_validate_pie::Mode::Relr)` for
+`-z pack-relative-relocs`. The default format is RELA. Each writable
+input pointer must have exactly one corresponding loader write. Packed bitmaps may coexist with a RELATIVE prefix for odd
 sites and a suffix of imported GOT writes in the same image.
 Pass `Options { reserved: true, ..Options::default() }` to
 `validate_library` for providers using fixed slots. The active dynamic
@@ -262,6 +262,21 @@ an executable temporary directory.
 ```sh
 BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/debug/bald-elf" \
     cargo test --locked -p bald-validate --test dynamic_history -- --nocapture
+```
+
+The [dynamic generator replay](../bald-test-support-fuzz/examples/fuzz-incremental-dynamic/validation.rs)
+checks four saved prefixes with GCC and Clang. It uses the original
+compiler options and link commands. The generated DSO is a trusted input
+whose lookup tables are checked. Its unconditional dependency must remain
+present before the program imports its first symbol. Verify each cached
+and scratch image independently and reject the previous image against the
+new inputs. The replay covers import addition and removal, data via the
+GOT, function calls via the PLT and ordinary byte changes.
+
+```sh
+BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/debug/bald-elf" \
+    cargo test --locked -p bald-test-support-fuzz --example fuzz-incremental-dynamic \
+    -- --include-ignored --nocapture
 ```
 
 ## Shared library providers

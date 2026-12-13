@@ -269,23 +269,47 @@ pub fn validate_client<'a>(
     request: bald_validate_client::Request<'_>,
     stripped: bool,
 ) -> Result<(Coverage, bald_validate_client::Client<'a>), Error> {
-    validate_client_with_layout(inputs, image, request, stripped, false, bald_validate_pie::Mode::Rela)
+    validate_client_with_layout(inputs, image, request, &Options { stripped, ..Options::default() })
 }
 
-/// Set reserved for a fixed-slot incremental client. Re-placement and
-/// retired ranges are outside this profile.
-pub fn validate_client_with_layout<'a>(
+/// Verify a fixed-address ET_EXEC client with a dynamic loader.
+pub fn validate_client_fixed<'a>(
     inputs: &[&[u8]],
     image: &'a [u8],
     request: bald_validate_client::Request<'_>,
     stripped: bool,
-    reserved: bool,
-    mode: bald_validate_pie::Mode,
 ) -> Result<(Coverage, bald_validate_client::Client<'a>), Error> {
     if inputs.iter().any(|b| b.starts_with(b"!<arch>\n")) {
         return Err(Error::Unsupported("client requires direct objects".into()));
     }
-    let opts = Options { stripped, reserved, ..Options::default() };
+    let opts = Options { stripped, driver: Some(bald_validate_invocation::Driver::Gnu), ..Options::default() };
+    let (coverage, _, client) =
+        check(&opts, inputs, image, None, Some((request, false, bald_validate_pie::Mode::Rela)))?;
+    Ok((coverage, client.ok_or_else(|| Error::Contradiction("missing client verdict".into()))?))
+}
+
+/// Require a PIE. Use `reserved` for incremental slots and
+/// `pie: Some(Mode::Relr)` for packing. The default format is RELA.
+pub fn validate_client_with_layout<'a>(
+    inputs: &[&[u8]],
+    image: &'a [u8],
+    request: bald_validate_client::Request<'_>,
+    options: &Options<'_>,
+) -> Result<(Coverage, bald_validate_client::Client<'a>), Error> {
+    if inputs.iter().any(|b| b.starts_with(b"!<arch>\n")) {
+        return Err(Error::Unsupported("client requires direct objects".into()));
+    }
+    if options.replaced
+        || options.emit_relocs
+        || options.text.is_some()
+        || options.data.is_some()
+        || options.gc_sections
+        || options.eh_frame_hdr
+    {
+        return Err(Error::Unsupported("unsupported direct client layout".into()));
+    }
+    let mode = options.pie.unwrap_or(bald_validate_pie::Mode::Rela);
+    let opts = Options { pie: None, ..*options };
     let (coverage, _, client) = check(&opts, inputs, image, None, Some((request, true, mode)))?;
     Ok((coverage, client.ok_or_else(|| Error::Contradiction("missing client verdict".into()))?))
 }
@@ -543,6 +567,7 @@ fn check<'a>(
                         let address = match r.kind {
                             2 => client.got(file, r.symbol),
                             4 => client.target(file, r.symbol),
+                            1 | 10 | 11 if fixed => client.direct(file, r.symbol),
                             _ => None,
                         };
                         if let Some(address) = address {

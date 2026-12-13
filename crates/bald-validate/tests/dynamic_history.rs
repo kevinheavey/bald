@@ -191,7 +191,8 @@ impl Stage {
             hashes: Both,
             now: self.now,
         };
-        let (coverage, _) = validate_client_with_layout(&[&self.object], image, req, false, true, self.mode)?;
+        let opts = Options { reserved: true, pie: Some(self.mode), ..Options::default() };
+        let (coverage, _) = validate_client_with_layout(&[&self.object], image, req, &opts)?;
         Ok(coverage)
     }
 
@@ -407,4 +408,61 @@ fn check_relative_and_imported_writes_in_one_history() {
         let temp = tempfile::tempdir().unwrap();
         pointer_history(&Harness { linker: &linker, dir: temp.path(), threads: "--threads=4" }, mode);
     }
+}
+
+#[test]
+fn retained_provider_before_first_import() {
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let linker = fs::canonicalize(linker).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let h = Harness { linker: &linker, dir: dir.path(), threads: "--threads=1" };
+    let a = h.provider("a", 1, 7, 0);
+    let library = a.validate().unwrap();
+    let object = h.assemble(
+        "entry",
+        r#"
+.text
+.globl _start
+.type _start,@function
+_start: mov $60,%eax; xor %edi,%edi; syscall
+.size _start,.-_start
+.data
+.balign 8
+.quad _start
+.byte 0
+.quad _start
+"#,
+    );
+    let (image, _) = h.link(
+        "app",
+        &[
+            "-pie",
+            "-z",
+            "pack-relative-relocs",
+            "-e",
+            "_start",
+            "--dynamic-linker",
+            LOADER,
+            "--no-as-needed",
+            "liba.so",
+            "entry.o",
+        ],
+    );
+    let deps = [Dependency { library: &library, as_needed: false }];
+    let request =
+        Request { libraries: &deps, interpreter: Some(LOADER.as_bytes()), search: None, hashes: Both, now: false };
+    let opts = Options { reserved: true, pie: Some(Mode::Relr), ..Options::default() };
+    let validate = |image: &[u8]| {
+        validate_client_with_layout(&[&object], image, request, &opts)
+            .map(|(c, client)| (c.dynamic_fields, client.imports().len(), client.needed().to_vec()))
+    };
+    assert_eq!(validate(&image).unwrap(), (2, 0, vec![0]));
+    let mut bad = image.clone();
+    let start = section(&bad, b".dynstr").start;
+    bad[start + 1] ^= 1;
+    assert!(matches!(validate(&bad),Err(Error::Contradiction(s)) if s.contains("DT_NEEDED")));
+    let addend = section(&image, b".rela.dyn").start + 16;
+    let mut bad = image;
+    bad[addend] ^= 1;
+    assert!(matches!(validate(&bad),Err(Error::Contradiction(s)) if s.contains("RELA site")));
 }
