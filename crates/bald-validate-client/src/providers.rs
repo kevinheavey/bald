@@ -147,6 +147,32 @@ pub(super) fn resolve<'a>(
     Ok((needed, expected))
 }
 
+pub(super) fn calls(needed: &[usize], libraries: &[Dependency<'_>]) -> Result<Vec<crate::ProviderCall>, ReadError> {
+    let mut calls = Vec::new();
+    for &source in needed {
+        for export in libraries[source].library.preemptible() {
+            let name = export.symbol.name;
+            for &index in needed {
+                let library = libraries[index].library;
+                if library.exports().iter().any(|e| e.symbol.name == name && e.version.is_some()) {
+                    return Err(Unsupported("versioned interposition on a provider call".into()));
+                }
+                if let Some(definition) = library.lookup(name, None) {
+                    if definition.symbol.kind != elf::STT_FUNC {
+                        return Err(Unsupported("non-function interposition".into()));
+                    }
+                    calls.push(crate::ProviderCall {
+                        reference: (source, export.row),
+                        definition: (index, definition.row),
+                    });
+                    break;
+                }
+            }
+        }
+    }
+    Ok(calls)
+}
+
 #[cfg(kani)]
 #[kani::proof]
 #[kani::unwind(5)]

@@ -1,9 +1,9 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64", not(kani)))]
 #![forbid(unsafe_code)]
 
-use bald_validate::{Error, Options, validate_client, validate_library};
+use bald_validate::{Error, Options, validate_client, validate_library, validate_library_with_binding};
 use bald_validate_client::{Client, Dependency, Request, Search};
-use bald_validate_dynsym::{HashStyle, Library};
+use bald_validate_dynsym::{Binding, HashStyle, Library};
 use bald_validate_elf::{Elf, Section, parse_pie};
 use std::fs;
 use std::os::unix::process::CommandExt;
@@ -115,11 +115,11 @@ fn build(dir: &Path, calls: &str, req: Request<'_>) -> (Vec<u8>, Vec<u8>) {
         ld.args(["--dynamic-linker", INTERP]);
     }
     if let Some(search) = req.search {
-        ld.arg(match search {
-            Search::Runpath(_) => "--enable-new-dtags",
-            Search::Rpath(_) => "--disable-new-dtags",
-        });
-        ld.args(["-rpath", SEARCH]);
+        let (option, path) = match search {
+            Search::Runpath(path) => ("--enable-new-dtags", path),
+            Search::Rpath(path) => ("--disable-new-dtags", path),
+        };
+        ld.args([option, "-rpath", std::str::from_utf8(path).unwrap()]);
     }
     for d in req.libraries {
         ld.arg(if d.as_needed { "--as-needed" } else { "--no-as-needed" });
@@ -372,6 +372,100 @@ fn plausible_global_slots_cannot_be_exchanged_or_duplicated() {
             let mut bad = output.clone();
             bad[offset] ^= 1;
             assert!(validate(&input, &bad, req).is_err());
+        }
+    }
+}
+
+fn provider_call<'a>(object: &[u8], image: &'a [u8], name: &str, binding: Binding) -> Result<Library<'a>, Error> {
+    let contract = bald_validate_dynsym::Request {
+        soname: name.as_bytes(),
+        hashes: HashStyle::Both,
+        version_script: None,
+        version_symbols: true,
+    };
+    let (report, library) = validate_library_with_binding(&Options::default(), &[object], image, contract, binding)?;
+    assert_eq!(report.dynamic_fields, library.preemptible().len());
+    Ok(library)
+}
+
+#[test]
+fn shared_self_call_respects_interposition_symbolic_binding_and_protection() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let override_obj = assemble(dir, ".globl target\n.type target,@function\ntarget: mov $9,%eax; ret");
+    run(dir, linker().args(["-shared", "-soname", "libfirst.so", "-o", "libfirst.so", "input.o"]));
+    let bytes = fs::read(dir.join("libfirst.so")).unwrap();
+    let first = provider_call(&override_obj, &bytes, "libfirst.so", Binding::Preemptible).unwrap();
+    let first = Dependency { library: &first, as_needed: false };
+    for (binding, visibility, indirect) in [
+        (Binding::Preemptible, "", true),
+        (Binding::Symbolic, "", false),
+        (Binding::SymbolicFunctions, "", false),
+        (Binding::Preemptible, ".protected target", false),
+        (Binding::Preemptible, ".hidden target", false),
+    ] {
+        let object = assemble(
+            dir,
+            &format!(
+                r#"
+            .globl caller, target
+            .type caller,@function
+            .type target,@function
+            {visibility}
+            caller: call target@PLT
+            ret
+            target: mov $7,%eax
+            ret
+        "#
+            ),
+        );
+        let mut ld = linker();
+        match binding {
+            Binding::Preemptible => {}
+            Binding::Symbolic => {
+                ld.arg("-Bsymbolic");
+            }
+            Binding::SymbolicFunctions => {
+                ld.arg("-Bsymbolic-functions");
+            }
+        }
+        run(dir, ld.args(["-shared", "-soname", "libself.so", "-o", "libself.so", "input.o"]));
+        let output = fs::read(dir.join("libself.so")).unwrap();
+        let library = provider_call(&object, &output, "libself.so", binding).unwrap();
+        assert_eq!(library.preemptible().len(), usize::from(indirect));
+        let this = Dependency { library: &library, as_needed: false };
+        for libraries in [[first, this], [this, first]] {
+            let req = Request { search: Some(Search::Runpath(b"$ORIGIN")), ..request(&libraries) };
+            let (input, app) = build(dir, "call caller@PLT; mov %eax,%edi; mov $60,%eax; syscall", req);
+            let client = validate(&input, &app, req).unwrap();
+            let source = client.imports()[0].definition.unwrap().0;
+            assert_eq!(client.provider_calls().len(), usize::from(indirect));
+            if indirect {
+                let call = client.provider_calls()[0];
+                assert_eq!(call.reference, (source, library.lookup(b"target", None).unwrap().row));
+                assert_eq!(call.definition, (0, libraries[0].library.lookup(b"target", None).unwrap().row));
+            }
+            // Independent execution of this known assembly fixture only.
+            // Neither library nor client validation depends on a loader.
+            if cfg!(target_env = "gnu") && Path::new(INTERP).exists() {
+                let result = Command::new(INTERP).arg(dir.join("app")).env_clear().status().unwrap();
+                assert_eq!(result.code(), Some(if indirect && source == 1 { 9 } else { 7 }));
+            }
+        }
+        if indirect {
+            // Bypass the correct PLT slot and jump straight to the matching
+            // in-library definition. That changes behavior with libfirst first.
+            let image = parse_pie(&output).unwrap();
+            let text = section(&image, b".text");
+            let target = library.lookup(b"target", None).unwrap().symbol.value;
+            let mut bad = output.clone();
+            let field = text.offset as usize + 1;
+            bad[field..field + 4].copy_from_slice(&((target - (text.addr + 5)) as i32).to_le_bytes());
+            let err = provider_call(&object, &bad, "libself.so", binding).unwrap_err();
+            assert!(matches!(err, Error::Contradiction(msg) if msg.contains("expected target")));
+            assert!(provider_call(&object, &output, "libself.so", Binding::SymbolicFunctions).is_err());
+        } else if visibility.is_empty() {
+            assert!(provider_call(&object, &output, "libself.so", Binding::Preemptible).is_err());
         }
     }
 }
