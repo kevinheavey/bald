@@ -204,7 +204,6 @@ where
     'opts: 'a,
 {
     bald_layout_dyn_options::DynamicOptions {
-        required_providers: opts.dynamic.required_providers,
         scan,
         selection: bald_layout_dyn_select::SelectionOptions {
             script_facts: opts.script.early_defined.map(|facts| &facts[..]),
@@ -250,46 +249,28 @@ where
             replay_warning: None,
         },
         output: bald_layout_dyn_options::DynamicOutputOptions {
-            noinhibit_exec: opts.image.noinhibit_exec,
+            policy: &opts.dynamic,
             force_dynamic: !opts.dynamic.lld_exports
                 && opts.dynamic.interp.is_empty()
                 && (opts.dynamic.export_dynamic || opts.symbols.dynamic_list.is_some()),
             arch: opts.target.arch,
-            lld: opts.dynamic.lld_exports,
             shared: opts.image.shared,
             pie: opts.image.pie,
             interp: opts.dynamic.interp,
-            interp_given: opts.dynamic.interp_given,
             pie_loader: pie_loader(opts),
-            hash_style: opts.dynamic.hash_style,
-            android_relr_tags: opts.dynamic.android_relr_tags,
-            android_packed_relocs: opts.dynamic.android_packed_relocs,
-            legacy_rpath: opts.dynamic.legacy_rpath,
-            mark_plt: opts.dynamic.mark_plt,
             arm_thumb: false,
             arm_long_plt: opts.target.arm.long_plt,
             ppc64_power10_stubs: opts.target.ppc64_power10_stubs,
-            init: opts.dynamic.init,
-            fini: opts.dynamic.fini,
-            bind_now: opts.dynamic.now,
             symbolic: (opts.image.shared || opts.dynamic.lld_exports)
                 && opts.symbols.bsymbolic == bald_args_elf::Bsymbolic::All
                 && (opts.symbols.dynamic_list.is_none() || opts.dynamic.lld_exports),
-            dt_flags_1: opts.dynamic.dt_flags_1,
-            gnu_flags_1: opts.dynamic.gnu_flags_1,
-            dt_flags: opts.dynamic.dt_flags,
-            text: opts.dynamic.text,
-            rodynamic: opts.dynamic.rodynamic,
             // `-z ibtplt` is x86's; AArch64's pads follow the merged BTI bit.
             ibt_plt: opts.image.cet.ibt_plt
                 && matches!(opts.target.arch, bald_elf_types::Arch::X86_64 | bald_elf_types::Arch::X86),
             pac_plt: opts.image.cet.pac_plt && opts.target.arch.is_aarch64(),
             retpoline_plt: opts.image.cet.retpoline_plt,
-            spare_dynamic_tags: opts.dynamic.spare_dynamic_tags,
             memtag: (opts.image.memtag).dynamic_tags(opts.target.arch.is_aarch64()),
         },
-        script: opts.script.sections,
-        pack_relative_relocs_glibc: opts.dynamic.pack_relative_relocs_glibc,
     }
 }
 

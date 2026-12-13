@@ -13,7 +13,7 @@ pub fn check<'link>(
 ) -> Result<()> {
     scan.check_collected_exports(files, resolution, discarded, folds, (gc, dynamic.scan.prepare), || {
         let output = &dynamic.output;
-        if output.lld || output.shared || output.pie || output.pie_loader || output.force_dynamic {
+        if output.policy.lld_exports || output.shared || output.pie || output.pie_loader || output.force_dynamic {
             return Ok(false);
         }
         if dsos.is_empty() {

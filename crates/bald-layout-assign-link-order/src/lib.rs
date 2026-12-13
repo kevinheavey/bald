@@ -64,7 +64,7 @@ pub fn prepare<'link>(
             files,
             resolution,
             bin.duplicate(par, storage),
-            shape.duplicate(),
+            shape.clone(),
             options,
             (deletions, folded),
         )?;
