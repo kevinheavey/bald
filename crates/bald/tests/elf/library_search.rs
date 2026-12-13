@@ -192,12 +192,14 @@ fn script_input_search_skips_an_incompatible_object() {
     compile("foo/a.o", "x86_64-linux-gnu", "char hello[] = \"64\";");
     compile("c.o", "x86_64-linux-gnu", "extern char hello[]; char *p = hello;");
     std::fs::write(root.join("d.script"), "INPUT(a.o)\n").unwrap();
+    let skipped = Path::new(".").join("a.o");
+    let warning = format!("skipping incompatible {} when searching for a.o", skipped.display());
     for inputs in [["d.script", "c.o"], ["c.o", "d.script"]] {
         let output =
             bald_ld().args(["--no-fork", "-r", "-o", "e.o", "-Lfoo"]).args(inputs).current_dir(root).output().unwrap();
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(output.status.success(), "{inputs:?}: {stderr}");
-        assert!(stderr.contains("skipping incompatible ./a.o when searching for a.o"), "{inputs:?}: {stderr}");
+        assert!(stderr.contains(&warning), "{inputs:?}: {stderr}");
         let symbols = success(Command::new(readelf()).args(["-sW", "e.o"]).current_dir(root));
         assert!(
             symbols.lines().any(|line| line.contains("OBJECT  GLOBAL DEFAULT") && line.ends_with(" hello")),
