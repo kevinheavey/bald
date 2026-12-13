@@ -527,7 +527,8 @@ pub fn finish(
         }
         let mut ranges: Vec<_> = spans.iter().filter(|s| s.0.index() == table).map(|s| (s.1, s.2)).collect();
         ranges.sort_unstable_by_key(|r| r.0);
-        write_table(out, &outsecs[table], &ranges, entries, big, merge, track.then_some(&mut written))?;
+        let sentinel = if lld && table == exidx { text_end } else { None };
+        write_table(out, &outsecs[table], &ranges, entries, (big, merge), sentinel, track.then_some(&mut written))?;
     }
     written.sort_by_key(|e: &(u64, u64, u32, Option<u64>)| e.0);
     let mut offsets = Vec::with_capacity(originals.len() * 2);
@@ -548,8 +549,8 @@ fn write_table(
     section: &OutputSection,
     ranges: &[(u64, u64)],
     mut entries: Vec<(u64, u32, Option<u64>, bool)>,
-    big: bool,
-    merge: bool,
+    (big, merge): (bool, bool),
+    sentinel: Option<u64>,
     mut written: Option<&mut Written>,
 ) -> Result<()> {
     let start = section.offset.get() as usize;
@@ -579,6 +580,17 @@ fn write_table(
     }
     if entries.len() < slots {
         return Err(bald_error::internal(".ARM.exidx reservation has no distinct coverage entries"));
+    }
+    // LLD reserves a terminal CANTUNWIND even if the previous description
+    // is identical. Protect its slot before filling spare rows with
+    // intermediate boundaries dropped by the merging walk.
+    if kept < slots
+        && let Some(last) = entries.last_mut()
+        && sentinel == Some(last.0)
+        && (last.1, last.2, last.3) == (EXIDX_CANTUNWIND, None, false)
+    {
+        last.3 = true;
+        kept += 1;
     }
     let mut spare = slots - kept;
     // Prefer actual later coverage boundaries over repeating the first
