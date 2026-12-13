@@ -4,6 +4,11 @@ These Linux x86-64 harnesses keep the seven benchmark workloads separate from lo
 probes. Keep raw records, snapshots and reports outside Git. They may include
 private build data. No command below downloads a corpus.
 
+The original Mold suite measures scalability separately from the Linux
+x86-64 V1 application checks. See the [exit criteria](../clanker-docs/translation-validation-plan.md#linux-x86-64-v1-exit-criteria)
+and [fresh Cargo build](#check-the-executable-links-in-a-fresh-cargo-build)
+for the local campaign.
+
 ## Inventory a provisioned benchmark host
 
 ```sh
@@ -264,6 +269,12 @@ For the self-link choose `--package bald`, its capture and pin, another work
 directory and the original driver matching the manifest digest. Provide
 that driver explicitly to both commands to keep it after the first capture.
 Reserve several GiB for Bald's output, cache, snapshots and replay memory.
+On OverlayFS the linker can decline to replace the live image in place.
+Use `--output-dir /path/on/ext4/new-directory` to keep the executable and
+its cache on a filesystem that supports replacement while leaving captures
+on a different volume. A sufficiently large tmpfs works too. Choose a
+new directory outside the capture and work trees. Use the same directory
+when resuming. Frozen replay never needs that directory.
 Use `--through original`, `cold`, `noop`, `leaf` or `dependency` to stop at a
 checkpoint. Add `--resume` to recheck the completed stages and continue.
 
@@ -304,9 +315,11 @@ done
 The separate fallback case uses `--edit-function add --through leaf
 --expect-function-fallback`. It requires a recorded decline, a verified
 full link with the same change in unwind count, and a stale-image rejection.
-On the full Bald capture this changed the count from 913,119 to 913,120
-through a full link. The smaller CLI took the replacement path in both
-directions. Supply the expected fallback option again on replay or resume.
+Continuing beyond the leaf also requires a stale dependency rejection
+and an actual incremental edit in the history. If both edits fall back,
+the images may pass individually while the campaign still fails. The
+report records a separate replacement decline reason when available.
+Supply the expected fallback option again on replay or resume.
 For frozen replay the history already records the function edit direction.
 A later dependency replacement takes its baseline from the full leaf.
 
@@ -335,8 +348,9 @@ the stale dependency control. Rust checks the initial incremental link
 first to account for any retired atoms in the merged pool. The report
 includes the cold pin and counts both snapshots in replay bytes, time
 and peak memory. A growing or structural leaf replacement also supplies
-the cold capture at the leaf and later stages, including on the small CLI.
-An independently verified fallback can establish a new baseline.
+the cold capture while that baseline remains in use, including on the
+small CLI. A full fallback must stand alone. A dependency replacement
+after a full leaf uses the leaf as its baseline.
 
 ### Replay an existing history
 
