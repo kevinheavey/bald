@@ -9,7 +9,10 @@ invalidate a claim here. A crate split or an extra harness changes no score.
 The original 105 core properties now comprise **104 active properties**
 (67 S and 37 A) and one retired A property. Commit `99d9fe471e` removed
 the PE graph cache after PUB7 passed in `761ae2b37c`. Its historical run
-is recorded below. The checker counts active rows only.
+is recorded below. All **67 S and 37 A** claims passed within their
+recorded bounds, with a production fault caught for each. Results span
+multiple revisions. The six B and six C properties are outside the
+milestone.
 
 ## Original work order
 
@@ -175,6 +178,29 @@ Cases sharing a proof file and harness use one clean baseline in that
 archive. Each edit is still applied and verified separately.
 
 ## Verification runs
+
+- Based on `3c84044a1b`, Kani 0.68.0. DRV3 passed 27/27 covers
+  across 18 harnesses, including both prior native filename cases.
+  Five fixed Unix ld.lld commands cover a nested file, an empty
+  child, escaped missing and readable markers, and a missing parent.
+  The CLI check observes the initial state. Five outer and four child
+  transitions check the input marker, depth, flags, stored bytes,
+  decoded text and spans at the handoff. Each child has its own
+  reachability check after the assertions. Separate checks connect the
+  seven readable tokenizer states and both escaped words to these
+  transitions. The shared expansion loop must yield exactly the expected
+  count and bytes at every position, including the resumed tails.
+  Wrong initial or child depth, lost literals, truncated or overlong
+  input, incorrect escape advancement and dropped or reversed tails
+  each failed the corresponding assertion.
+  The proofs use fixture reads, ASCII conversion, a scalar byte search,
+  checked capacities, three stack slots and up to five output spans.
+  Exact I/O traces, allocator internals, diagnostics, other dialects
+  and arbitrary nesting are outside this claim. The native suite passed
+  22 tests including real escaped, empty and missing files. All 128
+  optimized x86-64 functions matched after symbol normalization. Median
+  paired times for short, wide and quoted inputs differed by less than
+  0.5%, within the observed same-binary variation.
 
 - Based on `5d7b8aeaf4`, Kani 0.68.0. WAS3 passed 3/3, 2/2 and 3/3
   covers on three fixed layouts of three segments. The production
@@ -946,7 +972,7 @@ the fraction of all bugs ruled out.
 | --- | --- | --- | --- | --- | --- |
 | DRV1 | S | Sufficient | [llvm-lto-policy::ordered](../crates/bald-llvm-lto-policy/src/ordered.rs#L1) | [named_and_ordered_bits_match_each_module](../crates/bald-llvm-lto-policy/src/resolution/proofs.rs#L141) · [named_gaps_require_the_complete_discarded_prefix](../crates/bald-llvm-lto-policy/src/resolution/proofs.rs#L215) · [ordered_rows_require_the_exact_module_and_symbol_counts](../crates/bald-llvm-lto-policy/src/resolution/proofs.rs#L189) | Two modules with two symbols each. Compare named and ordered resolution encodings with a per-file reference, including differing symbol orders. Reject wrong module counts, wrong ordered lengths and missing required mappings. Preserve the discarded-symbol exception. |
 | DRV2 | A | Sufficient | [driver-options-trie::lookup](../crates/bald-driver-options-trie/src/lib.rs#L25) | [lookup_matches_each_grammar_independently](../crates/bald-driver-options-trie/src/proofs.rs#L18) | Three overlapping option spellings with a short alias and a long equals form. Compare the two returned masks to a linear matcher for each participating grammar. Check exact-name priority and the longest joined prefix. |
-| DRV3 | A | Partial | [response::expand_cli](../crates/bald-response/src/lib.rs#L158) | [native_response_expansion_opens_the_readable_file_or_retains_the_missing_filename](../crates/bald-response/tests/native_response_ownership.rs#L120) | Extend the single-file opening rule through a two-level expansion. Model only file reads. Compare token order and missing-file treatment with explicit expansion, including an escaped marker and an empty nested file. |
+| DRV3 | A | Sufficient | [response::expand_cli](../crates/bald-response/src/lib.rs#L160) | [native_response_expansion_opens_the_readable_file_or_retains_the_missing_filename](../crates/bald-response/tests/native_response_ownership.rs#L416) · [outer_files_produce_exact_response_frames](../crates/bald-response/tests/native_response_ownership.rs#L594) · [empty_child_response_still_returns_a_frame](../crates/bald-response/tests/native_response_ownership.rs#L654) · [ordinary_child_response_has_two_words](../crates/bald-response/tests/native_response_ownership.rs#L628) · [cli_dispatch_supplies_the_initial_expansion_state](../crates/bald-response/tests/native_response_ownership.rs#L466) · [missing_child_response_retains_the_decoded_marker](../crates/bald-response/tests/native_response_ownership.rs#L680) · [empty_child_resumes_the_outer_tokens](../crates/bald-response/tests/native_response_ownership.rs#L739) · [outer_escaped_response_tokens](../crates/bald-response/tests/native_response_ownership.rs#L825) · [escaped_references_preserve_expansion_order](../crates/bald-response/tests/native_response_ownership.rs#L755) · [missing_escaped_marker_stays_literal](../crates/bald-response/tests/native_response_ownership.rs#L747) · [nested_response_tokens](../crates/bald-response/tests/native_response_ownership.rs#L846) · [nested_response_files_splice_tokens_in_place](../crates/bald-response/tests/native_response_ownership.rs#L731) · [missing_outer_file_preserves_the_entire_command](../crates/bald-response/tests/native_response_ownership.rs#L763) · [outer_plain_response_tokens](../crates/bald-response/tests/native_response_ownership.rs#L804) · [decoded_child_response_has_two_words](../crates/bald-response/tests/native_response_ownership.rs#L706) · [decoded_prefix_survives_child_tokens](../crates/bald-response/tests/native_response_ownership.rs#L866) · [escaped_word_stops_at_the_outer_tail](../crates/bald-response/tests/native_response_ownership.rs#L518) · [empty_child_has_no_response_tokens](../crates/bald-response/tests/native_response_ownership.rs#L886) | Check two-level expansion for five fixed Unix ld.lld commands with fixture reads. Connect CLI dispatch, file expansion, tokenization and the shared traversal using checked storage and verified transitions. Compare every output token, including escaped markers, missing files and an empty child. |
 | DRV4 | A | Sufficient | [eh-frame-rewrite::locations](../crates/bald-eh-frame-rewrite/src/cfi.rs#L19) | [skip_expression](../crates/bald-eh-frame-rewrite/src/cfi/proofs.rs#L31) · [skip_leb](../crates/bald-eh-frame-rewrite/src/cfi/proofs.rs#L36) · [mixed_operands_preserve_set_location_offsets](../crates/bald-eh-frame-rewrite/src/cfi/proofs.rs#L45) | An expression or LEB skip can change which later bytes are rewritten. Compose two mixed CFI instructions and a set-location operand. Compare recorded offsets to an independent walk and reject each truncated operand. |
 | DRV5 | A | Sufficient | [eh-frame-read::next](../crates/bald-eh-frame-read/src/lib.rs#L186) | [dwarf32](../crates/bald-eh-frame-read/src/proofs.rs#L57) · [dwarf64](../crates/bald-eh-frame-read/src/proofs.rs#L62) · [mixed_formats_advance_to_the_terminator_or_fail_once](../crates/bald-eh-frame-read/src/proofs.rs#L68) | Feed one short and one extended record in sequence followed by a terminator. Check the second cursor, ID width and termination on every cut. Reject lengths that cannot be represented without wrapping. |
 | DRV6 | A | Sufficient | [bumpalloc-classes::class_of](../crates/bald-bumpalloc-classes/src/lib.rs#L17) | [least_sufficient_bucket](../crates/bald-bumpalloc-classes/src/proofs.rs#L2) | Every positive request through the magazine limit selects the least sufficient class. Reclassifying the resulting capacity preserves the class. |
