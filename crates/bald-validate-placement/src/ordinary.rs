@@ -82,6 +82,16 @@ pub struct Layout {
 }
 
 impl Layout {
+    /// Reserve the independently checked zero-filled COMMON slots before
+    /// ordinary NOBITS contributions.
+    pub fn with_bss_prefix(size: u64) -> Self {
+        let mut layout = Self::default();
+        if size != 0 {
+            layout.sizes.insert(b".bss", size);
+        }
+        layout
+    }
+
     pub fn add(&mut self, id: Input, s: &Section<'_>, dead: bool, gc: bool, reserved: bool) -> Result<(), Error> {
         let align = s.align.max(1);
         let name = family(s.name).unwrap_or_default();
@@ -130,7 +140,9 @@ impl Layout {
             if s.flags & 2 == 0 {
                 continue;
             }
-            if matches!(s.name, b".eh_frame" | b".eh_frame_hdr" | b".note.gnu.property") || generated(s.name) {
+            if matches!(s.name, b".eh_frame" | b".eh_frame_hdr" | b".note.gnu.property" | b".note.gnu.build-id")
+                || generated(s.name)
+            {
                 continue;
             }
             if !(ordinary(s, gc, s.name) || pooled_size.is_some() && s.name == b".rodata" && s.flags & 0x32 == 0x32) {

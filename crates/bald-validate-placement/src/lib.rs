@@ -194,7 +194,10 @@ pub fn locate_with_history(
     let mut seen = BTreeSet::new();
     let mut outputs = BTreeMap::new();
     for (idx, s) in image.sections.iter().enumerate().filter(|(_, s)| s.flags & 2 != 0) {
-        if matches!(s.name, b".eh_frame" | b".eh_frame_hdr" | b".note.gnu.property" | b".got" | b".got.plt") {
+        if matches!(
+            s.name,
+            b".eh_frame" | b".eh_frame_hdr" | b".note.gnu.property" | b".note.gnu.build-id" | b".got" | b".got.plt"
+        ) {
             continue;
         }
         if !seen.insert(s.name) {

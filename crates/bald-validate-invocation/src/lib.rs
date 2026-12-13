@@ -76,7 +76,7 @@ pub struct Invocation {
     pub stripped: bool,
     pub emit_relocs: bool,
     pub no_incremental: bool,
-    pub build_id: bool,
+    pub build_id: bald_validate_build_id::BuildId,
     pub pie: bool,
     pub shared: bool,
     pub hash_style: Option<HashStyle>,
