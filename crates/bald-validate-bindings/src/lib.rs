@@ -45,6 +45,7 @@ pub struct Bindings<'a> {
     required: BTreeSet<&'a [u8]>,
     tls_helpers: BTreeSet<(usize, usize)>,
     special: bool,
+    ifunc: bool,
     absolute: BTreeMap<&'a [u8], (u64, u64, u8)>,
     commons: BTreeMap<&'a [u8], common::Common>,
     /// Noncontiguous objects, proved by the merge validator.
@@ -139,7 +140,7 @@ impl<'a> Bindings<'a> {
                 {
                     return Err(Error::Unsupported("expected a defined global IFUNC resolver in code".into()));
                 }
-                self.special = true;
+                self.ifunc = true;
             }
             if s.vis != 0 {
                 // STV_HIDDEN (2) is more restrictive than STV_PROTECTED (3).
@@ -211,8 +212,8 @@ impl<'a> Bindings<'a> {
         Ok(())
     }
 
-    pub fn has_special_definitions(&self) -> bool {
-        self.special
+    pub fn has_special_definitions(&self, allow_ifunc: bool) -> bool {
+        self.special || self.ifunc && !allow_ifunc
     }
 
     pub fn complete(&mut self, defer_unresolved: bool) -> Result<(), Error> {
@@ -287,9 +288,9 @@ impl<'a> Bindings<'a> {
         objects: &[Elf<'_>],
         locations: &Locations,
         out: &Elf<'_>,
-        stripped: bool,
-        lld: bool,
+        (stripped, lld): (bool, bool),
         dead: &Discarded,
+        indirect: Option<&bald_validate_startup::ifunc::hosted::Plan>,
     ) -> Result<(), Error> {
         let client = self.shared || bald_validate_elf::dynamic::is_client(out);
         if client && self.visibility.keys().any(|&name| !self.defs.contains_key(name))
@@ -405,6 +406,14 @@ impl<'a> Bindings<'a> {
             }
             let vis = self.visibility.get(name).copied().unwrap_or_default();
             let (section, address) = placed(expected, d.file)?;
+            if let Some((owner, stub)) = indirect.and_then(|plan| plan.canonical((d.file, d.row))) {
+                if !globals.get(name).is_some_and(|s| {
+                    (s.section, s.value, s.size, s.kind, s.bind, s.vis) == (owner, stub, 0, 2, expected.bind, vis)
+                }) {
+                    return Err(Error::Contradiction(format!("wrong canonical IFUNC definition {:?}", label(name))));
+                }
+                continue;
+            }
             if vis == 2 && (self.shared && !lld || hidden_calls.contains(name)) {
                 if globals.contains_key(name) {
                     return Err(Error::Contradiction(format!("global hidden definition {:?}", label(name))));

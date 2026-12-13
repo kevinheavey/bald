@@ -8,6 +8,7 @@ Use only your own capture-validator-cargo.py output with a trusted driver,
 compiler, SDK and work directory. This script builds and executes programs.
 """
 import argparse
+from contextlib import ExitStack
 import hashlib
 import json
 import os
@@ -207,6 +208,30 @@ def check_route(label, stderr, share_inputs):
     return route, fallback.group(1) if fallback else None
 
 
+def stable_inputs(args, redirects):
+    return sorted({p for p in redirects.values() if p is not None and p.parent == args.capture})
+
+
+def input_identity(paths):
+    # A hard link changes ctime even when mtime and the bytes stay fixed.
+    digest = hashlib.sha256()
+    for path in paths:
+        s = path.stat()
+        digest.update(f"{path.name} {s.st_dev} {s.st_ino} {s.st_ctime_ns} {s.st_mtime_ns}\n".encode())
+    return digest.hexdigest()
+
+
+def prelink(args, paths):
+    # Make all links before the first incremental run, including those
+    # needed to try stale images during a partially completed history.
+    for name in (*STAGES[1:], "control"):
+        directory = args.work / ".prelinked" / name
+        directory.mkdir(parents=True)
+        for blob in paths:
+            os.link(blob, directory / blob.name)
+    return input_identity(paths)
+
+
 def publish(args, original, prepared, label, previous):
     work = args.work
     archive = prepared["archive"]
@@ -228,12 +253,19 @@ def publish(args, original, prepared, label, previous):
     dest = work / label
     driver = work / "driver/ld.bfd"
     require(driver.resolve(strict=True) == args.linker, "changed driver path")
-    # A hard link changes the source inode's ctime. Keep the active
-    # inputs independent of the snapshot series by default.
-    mode = ["run", dest] if label == "cold" and not args.share_inputs else ["run-shared", dest, previous]
+    mode = ["run", dest] if label == "cold" else ["run-shared", dest, previous]
+    if args.share_inputs:
+        staged = work / ".prelinked" / label
+        paths = stable_inputs(args, redirects)
+        require(input_identity(paths) == prepared["identity"], "active input timestamps changed before link")
+        require(all(p.samefile(staged / p.name) for p in paths), "missing reserved input")
+        mode = ["run-prelinked", staged, previous]
     link = [args.snapshot, *mode, driver, *words]
     run = subprocess.run(link, cwd=work, capture_output=True, text=True, timeout=600)
     require(run.returncode == 0, f"{label}: {run.stderr}")
+    if args.share_inputs:
+        require(input_identity(paths) == prepared["identity"], "active input timestamps changed during link")
+        staged.rename(dest)
     route, fallback = check_route(label, run.stderr, args.share_inputs)
     pin = run.stdout.strip()
     require(pin == sha256_file(dest / "manifest.json"), f"{label}: bad pin")
@@ -250,28 +282,53 @@ def publish(args, original, prepared, label, previous):
     return stage
 
 
-def stale_control(args, previous, current):
+def stale_control(args, previous, current, *, after=None):
     # Re-pin the current inputs against the preceding output. Use another
     # directory and never modify a hard-linked blob or the real manifest.
     before = json.loads((previous / "manifest.json").read_bytes())
     now = json.loads((current / "manifest.json").read_bytes())
     old = before["output_sha256"]
     require(old != now["output_sha256"], "unchanged image despite edit")
-    with tempfile.TemporaryDirectory(dir=args.work) as tmp:
-        stale = Path(tmp)
-        for digest in {f["sha256"] for f in now["files"] if f["sha256"]}:
-            os.link(current / digest, stale / digest)
-        os.link(previous / old, stale / old)
+    with ExitStack() as cleanup:
+        if args.share_inputs:
+            stale = args.work / ".prelinked/control"
+        else:
+            root = args.work.parent if args.replay_only else args.work
+            stale = Path(cleanup.enter_context(tempfile.TemporaryDirectory(dir=root)))
+        links = {f["sha256"]: current for f in now["files"] if f["sha256"]}
+        links[old] = previous
+        for digest, directory in links.items():
+            dest = stale / digest
+            if dest.exists():
+                require(dest.samefile(directory / digest), "wrong prelinked control input")
+            else:
+                os.link(directory / digest, dest)
+                cleanup.callback(dest.unlink)
         now["output_sha256"] = old
-        save_json(stale / "manifest.json", now)
-        pin = sha256_file(stale / "manifest.json")
-        return survey.replay(current.name + "-stale", stale, pin, args)
+        manifest = stale / "manifest.json"
+        save_json(manifest, now)
+        cleanup.callback(manifest.unlink)
+        return survey.replay(current.name + "-stale", stale, sha256_file(manifest), args, after=after)
+
+
+def baseline(args, stages, label):
+    # A replaced dependency can leave the old atom in a still-live
+    # merged pool. Check it against the initial incremental publication.
+    if args.package != "bald" or label not in ("dependency", "restart"):
+        return None
+    if stages[STAGES.index("dependency")]["route"] != "replace-link":
+        return None
+    if label == "restart" and stages[STAGES.index("restart")]["route"] != "null-link":
+        return None
+    return args.work / "cold", stages[STAGES.index("cold")]["pin"]
 
 
 def history(args):
     # Serialise checkpoint updates with active publications on Linux.
     import fcntl
     require(not args.work.is_relative_to(args.capture), "keep work outside the immutable original")
+    if args.replay_only:
+        return run_stages(args)
     if not args.resume:
         args.work.mkdir()
     with (args.work / ".lock").open("a") as lock:
@@ -281,14 +338,32 @@ def history(args):
 
 def run_stages(args):
     check = args.work / "history.json"
-    initial = dict(package=args.package, pin=args.pin, linker_sha256=sha256_file(args.linker),
-                   share_inputs=args.share_inputs)
-    if args.resume:
-        report = json.loads(check.read_text())
-        require(report["origin"] == initial, "resume requires the original application, pin and driver")
-        require(len(report["stages"]) <= STAGES.index(args.through) + 1, "resume must cover all completed stages")
+    if args.replay_only:
+        frozen = check.read_bytes()
+        require(hashlib.sha256(frozen).hexdigest() == args.replay_only, "history pin mismatch")
+        report = json.loads(frozen)
+        initial = report["origin"]
+        require(initial["package"] == args.package and initial["pin"] == args.pin, "wrong origin")
+        require(len(report["stages"]) > STAGES.index(args.through), "missing requested stage")
+        report["stages"] = report["stages"][:STAGES.index(args.through) + 1]
+        for label, stage in zip(STAGES, report["stages"]):
+            require(stage["stage"] == label, "wrong stage order")
+            directory = args.capture if label == "original" else args.work / label
+            require(stage["pin"] == sha256_file(directory / "manifest.json"), f"{label}: bad pin")
+            stage.pop("validation", None)
+            stage.pop("stale", None)
+        # Keep new observations separate from the externally pinned history.
+        report["history_sha256"] = args.replay_only
+        check = args.json
     else:
-        report = dict(origin=initial, stages=[])
+        initial = dict(package=args.package, pin=args.pin, linker_sha256=sha256_file(args.linker),
+                       share_inputs=args.share_inputs)
+        if args.resume:
+            report = json.loads(check.read_text())
+            require(report["origin"] == initial, "resume requires the original application, pin and driver")
+            require(len(report["stages"]) <= STAGES.index(args.through) + 1, "resume must cover all completed stages")
+        else:
+            report = dict(origin=initial, stages=[])
     original_bytes = (args.capture / "manifest.json").read_bytes()
     require(hashlib.sha256(original_bytes).hexdigest() == args.pin, "original pin mismatch")
     original = json.loads(original_bytes)
@@ -303,6 +378,9 @@ def run_stages(args):
             else:
                 if label == "cold":
                     report["prepared"] = prepare(args, original)
+                    if args.share_inputs:
+                        _, _, redirects = arguments(args, original, report["prepared"]["archive"])
+                        report["prepared"]["identity"] = prelink(args, stable_inputs(args, redirects))
                 stage = publish(args, original, report["prepared"], label, previous)
             report["stages"].append(stage)
         stage = report["stages"][i]
@@ -310,19 +388,23 @@ def run_stages(args):
         if label == "original":
             require(stage["pin"] == args.pin, "wrong origin pin")
         directory = args.capture if label == "original" else args.work / label
-        save_json(check, report)
-        row = survey.replay(label, directory, stage["pin"], args)
+        if not args.replay_only:
+            save_json(check, report)
+        after = baseline(args, report["stages"], label)
+        row = survey.replay(label, directory, stage["pin"], args, after=after)
         stage["validation"] = row
         stage.pop("stale", None)
-        save_json(check, report)
+        if check:
+            save_json(check, report)
         print(label, stage.get("route", "original capture"), row["status"], row.get("diagnostic", ""), flush=True)
         if row["status"] == "unsupported" and "error" not in row:
             result = 2
         elif row["status"] != "verified" or row["blockers"]:
             return 1
         elif args.stale_controls and label in ("leaf", "dependency"):
-            control = stage["stale"] = stale_control(args, previous, directory)
-            save_json(check, report)
+            control = stage["stale"] = stale_control(args, previous, directory, after=after)
+            if check:
+                save_json(check, report)
             print(label, "stale image", control["status"], control.get("diagnostic", ""), flush=True)
             if control["status"] != "contradiction" or "error" in control:
                 return 1
@@ -338,14 +420,17 @@ def main():
     parser.add_argument("--capture", type=Path, required=True)
     parser.add_argument("--pin", required=True)
     parser.add_argument("--package", choices=EDITS, required=True)
-    parser.add_argument("--linker", type=Path, required=True)
-    parser.add_argument("--snapshot", type=Path, required=True)
+    parser.add_argument("--linker", type=Path)
+    parser.add_argument("--snapshot", type=Path)
     parser.add_argument("--validator", type=Path, required=True)
     parser.add_argument("--work", type=Path, required=True, help="new directory beside the frozen inputs")
     parser.add_argument("--through", choices=STAGES, default=STAGES[-1])
     parser.add_argument("--resume", action="store_true", help="recheck completed stages and continue the history")
+    parser.add_argument("--replay-only", metavar="HISTORY_SHA256",
+                        help="validate frozen stages with an externally pinned history.json, without relinking")
+    parser.add_argument("--json", type=Path, help="separate report for --replay-only")
     parser.add_argument("--share-inputs", action="store_true",
-                        help="also hard-link the original input blobs, changing their ctime and possible cache routes")
+                        help="preallocate links to the original input blobs before the incremental history")
     parser.add_argument("--stale-controls", action="store_true", help="pair each verified edit with the old output")
     parser.add_argument("--runs", type=int, default=0, help="timing samples per metric and stage, default untimed")
     parser.set_defaults(timeout=600, max_ms=None, max_rss_kib=None)
@@ -353,8 +438,20 @@ def main():
     if args.runs < 0:
         parser.error("--runs must be nonnegative")
     args.work = args.work.resolve()
+    if args.replay_only is not None:
+        if not re.fullmatch("[0-9a-f]{64}", args.replay_only):
+            parser.error("--replay-only requires a trusted SHA-256 digest of history.json")
+        if args.resume or args.share_inputs or args.linker or args.snapshot:
+            parser.error("--replay-only takes no link or resume options")
+    elif not args.linker or not args.snapshot or args.json:
+        parser.error("linking requires --linker and --snapshot, and writes its report to WORK/history.json")
     for field in ("capture", "linker", "snapshot", "validator"):
-        setattr(args, field, getattr(args, field).resolve(strict=True))
+        if path := getattr(args, field):
+            setattr(args, field, path.resolve(strict=True))
+    if args.json:
+        args.json = args.json.resolve()
+        if args.json.is_relative_to(args.work) or args.json.is_relative_to(args.capture):
+            parser.error("keep --json outside the original and the frozen history")
     raise SystemExit(history(args))
 
 

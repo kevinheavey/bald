@@ -158,7 +158,7 @@ impl Invocation {
     pub fn checkable_options(&self) -> bool {
         self.unchecked.is_empty()
             || (self.no_incremental || self.incremental_client())
-                && !self.shared
+                && (!self.shared || self.soname.is_some() && self.uses_dsos())
                 && (!self.pie || self.interpreter.is_some() && self.uses_dsos())
                 && self.unchecked.iter().all(|flag| {
                     matches!(flag.as_str(), "-z relro" | "-z now" | "-O1")

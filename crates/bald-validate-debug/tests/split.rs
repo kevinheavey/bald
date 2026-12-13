@@ -83,6 +83,7 @@ int f(int value) {return add(value);}
         let verify =
             |first: &[u8], program: &[u8], data: &[u8]| verify_split(&[first, &b], program, b"app.debug", data);
         let coverage = verify(&a, &app, &debug).unwrap();
+        map_and_id(dir, compiler, &[&a, &b]);
         assert_eq!((coverage.units, coverage.functions), (2, 4));
         assert!(coverage.debug_fields > 20);
         disagreement(verify_split(&[&a, &b], &app, b"stale.debug", &debug), "name");
@@ -143,5 +144,61 @@ int f(int value) {return add(value);}
         };
         let damaged = rename(&debug);
         disagreement(verify(&rename(&a), &refresh(&app, &damaged), &damaged), "subprogram");
+    }
+}
+
+fn map_and_id(dir: &std::path::Path, compiler: &str, inputs: &[&[u8]]) {
+    use bald_validate_debug::{map::Map, projection::build_id_input, verify_split_with};
+
+    let link = |output: &str, style: &str, extra: &[&str]| {
+        let result = Command::new(compiler)
+            .current_dir(dir)
+            .args(["-fuse-ld=bfd", "-B./", "-nostdlib", "-static", "-Wl,--no-incremental,-e,_start"])
+            .arg(format!("-Wl,--build-id={style}"))
+            .args(extra)
+            .args(["a.o", "b.o", "-o", output])
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+    };
+    for style in ["sha1", "sha256"] {
+        link("mapped", style, &["-Wl,--separate-debug-file=mapped.debug,-Map=app.map"]);
+        link("unsplit", style, &[]);
+        let [image, debug, map, joined] =
+            ["mapped", "mapped.debug", "app.map", "unsplit"].map(|name| fs::read(dir.join(name)).unwrap());
+        // This is a byte-for-byte comparison, including the ELF header,
+        // alignment gaps, linked DWARF payloads and section table.
+        assert_eq!(build_id_input(&image, &debug).unwrap(), joined);
+        let verify = |app: &[u8], companion: &[u8], map: &[u8]| {
+            verify_split_with(
+                inputs,
+                app,
+                b"mapped.debug",
+                companion,
+                style.parse().unwrap(),
+                Some(Map { bytes: map, paths: &[b"a.o", b"b.o"] }),
+            )
+        };
+        verify(&image, &debug, &map).unwrap();
+        let mut bad = debug.clone();
+        let field = section(&debug, b".note.gnu.build-id").start + 16;
+        bad[field] ^= 1;
+        let mut app = refresh(&image, &bad);
+        disagreement(verify(&app, &bad, &map), "mirror");
+        // Even a common ID and repaired debuglink fail the digest.
+        app[field] ^= 1;
+        disagreement(verify(&app, &bad, &map), "build ID");
+        for needle in
+            [b"0x0000000000401000".as_slice(), b".text.pass", b"pass\n", b"a.o", b".debug_info", b"__bss_start"]
+        {
+            let mut wrong = map.clone();
+            let at = map.windows(needle.len()).rposition(|w| w == needle).unwrap();
+            let field = if needle.starts_with(b"0x") { at + needle.len() - 1 } else { at };
+            wrong[field] ^= 1;
+            disagreement(verify(&image, &debug, &wrong), "map");
+        }
+        let mut extra = map.clone();
+        extra.extend_from_slice(b" 0x401001 pass\n");
+        disagreement(verify(&image, &debug, &extra), "extra map");
     }
 }

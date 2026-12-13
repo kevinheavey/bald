@@ -128,9 +128,13 @@ def measure(command, code, runs, timeout, env):
     return dict(wall_ms=wall, median_ms=statistics.median(wall), max_rss_kib=rss, peak_rss_kib=max(rss))
 
 
-def replay(name, directory, pin, args):
+def replay(name, directory, pin, args, *, after=None):
     row = dict(application=name, pin=pin, status="blocked", blockers={})
     command = [str(args.validator.absolute()), "--replay-capture", str(directory.absolute()), pin]
+    if after:
+        initial, initial_pin = after
+        command.extend(["--after", str(initial.absolute()), initial_pin])
+        row["after"] = dict(pin=initial_pin)
     env = bench_env.controlled_environment()
     try:
         # Keep a complete untimed diagnostic. Only the Rust process classifies
@@ -142,6 +146,9 @@ def replay(name, directory, pin, args):
             row["blockers"]["replay error"] = "high"
             return row
         row.update(bytes_read(directory, pin))
+        if after:
+            row["after"].update(bytes_read(initial, initial_pin))
+            row["replay_bytes"] += row["after"]["replay_bytes"]
         row["status"] = {0: "verified", 1: "contradiction", 2: "unsupported"}[code]
         if code == 0:
             matched = re.search(r"relocation fields, (\d+) bytes,", run.stdout)

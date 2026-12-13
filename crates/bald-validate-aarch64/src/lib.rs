@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod fields;
+mod got;
 mod properties;
 mod veneer;
 
@@ -23,6 +24,7 @@ pub struct Report {
     pub globals: usize,
     pub veneers: usize,
     pub relaxations: usize,
+    pub got_slots: usize,
 }
 
 type Id = (usize, usize);
@@ -40,7 +42,7 @@ fn placement(error: Placement) -> Error {
 fn inventory(file: &Elf<'_>, input: bool) -> Result<(), Error> {
     let mut stack = false;
     for s in file.sections.iter().skip(1) {
-        if s.name == b".note.gnu.property" {
+        if s.name == b".note.gnu.property" || !input && matches!(s.name, b".got" | b".relro_padding") {
             continue;
         }
         if s.flags & 2 != 0 {
@@ -82,7 +84,7 @@ fn inventory(file: &Elf<'_>, input: bool) -> Result<(), Error> {
 }
 
 fn loads(image: &Elf<'_>, output: &[u8], reserved: bool) -> Result<(), Error> {
-    bald_validate_mapping::check(image, None, None, None)?;
+    bald_validate_mapping::check_aarch64(image)?;
     // Require mappings safe at all Linux page sizes through 64 KiB.
     // The architectural ADRP page size is always 4 KiB.
     let mut stack = false;
@@ -100,6 +102,7 @@ fn loads(image: &Elf<'_>, output: &[u8], reserved: bool) -> Result<(), Error> {
     for p in headers {
         match p.kind {
             elf::PT_PHDR | elf::PT_NOTE | elf::PT_GNU_PROPERTY => {}
+            elf::PT_GNU_RELRO if p.align == 1 => {}
             elf::PT_LOAD => {
                 if p.align < 65536 || p.vaddr / 65536 < end || p.memsz == 0 {
                     return Err(Contradiction("invalid AArch64 load pages".into()));
@@ -202,15 +205,21 @@ fn definitions<'a>(
     Ok(globals)
 }
 
+struct Generated<'a> {
+    tail: Tail<'a>,
+    got: got::Table,
+}
+
 fn contributions<'a>(
     inputs: &[Elf<'a>],
     image: &Elf<'_>,
     places: &Locations,
     globals: &Globals<'_>,
-    mut tail: Tail<'a>,
+    mut generated: Generated<'a>,
     reserved: bool,
 ) -> Result<Report, Error> {
-    let mut report = Report { sections: 0, fields: 0, bytes: 0, globals: globals.len(), veneers: 0, relaxations: 0 };
+    let mut report =
+        Report { sections: 0, fields: 0, bytes: 0, globals: globals.len(), veneers: 0, relaxations: 0, got_slots: 0 };
     let mut cursors = vec![0; image.sections.len()];
     let mut relas = BTreeMap::<Id, Vec<Rela>>::new();
     for (file, input) in inputs.iter().enumerate() {
@@ -235,7 +244,7 @@ fn contributions<'a>(
             let mut rows = relas.remove(&id).unwrap_or_default();
             rows.sort_unstable_by_key(|r| r.offset);
             report.relaxations +=
-                fields::check(input, source, loc.address, &dest.data[start..end], &rows, globals, &mut tail)?;
+                fields::check(input, source, loc.address, &dest.data[start..end], &rows, globals, &mut generated)?;
             report.fields += rows.len();
         }
         if source.size != 0 {
@@ -253,7 +262,8 @@ fn contributions<'a>(
             return Err("nonzero final text reservation".into());
         }
     }
-    report.veneers = tail.finish(image)?;
+    report.veneers = generated.tail.finish(image)?;
+    report.got_slots = generated.got.finish()?;
     Ok(report)
 }
 
@@ -296,6 +306,7 @@ fn check(objects: &[&[u8]], output: &[u8], starts: &[(&[u8], u64)], reserved: bo
     inventory(&image, false)?;
     properties::check(&inputs, &image)?;
     loads(&image, output, reserved)?;
+    let got = got::Table::read(&image, output)?;
     let mut names = std::collections::BTreeSet::new();
     for &(name, address) in starts {
         if !names.insert(name) || !matches!(name, b".text" | b".rodata" | b".data" | b".bss" | b".fini") {
@@ -321,7 +332,9 @@ fn check(objects: &[&[u8]], output: &[u8], starts: &[(&[u8], u64)], reserved: bo
         return Err("wrong incremental text capacity".into());
     }
     let tail = Tail::split(&mut image, layout.text_size())?;
-    let places = layout.locate(&inputs, &image, false, None, |_| false).map_err(placement)?;
+    let places = layout
+        .locate(&inputs, &image, false, None, |name| matches!(name, b".got" | b".relro_padding"))
+        .map_err(placement)?;
     let globals = definitions(&inputs, &image, &places, &tail)?;
-    contributions(&inputs, &image, &places, &globals, tail, reserved)
+    contributions(&inputs, &image, &places, &globals, Generated { tail, got }, reserved)
 }

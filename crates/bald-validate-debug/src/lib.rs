@@ -4,10 +4,13 @@
 #![forbid(unsafe_code)]
 
 mod fields;
+pub mod map;
+pub mod projection;
 mod ranges;
 
 use bald_validate::{Error, Options};
 use bald_validate_bindings::debug::is_debug;
+use bald_validate_build_id::BuildId;
 use bald_validate_elf::{Elf, Section};
 use bald_validate_invocation::Driver;
 use std::collections::{BTreeMap, BTreeSet};
@@ -69,7 +72,7 @@ fn skeleton(program: &Elf<'_>, debug: &Elf<'_>) -> Result<(), Error> {
         return Err(bad("inconsistent ELF header or retained relocations"));
     }
     for (a, b) in program.segments.iter().zip(&debug.segments) {
-        let filesz = if a.offset == 0 { a.filesz } else { 0 };
+        let filesz = if a.kind == 1 && a.offset != 0 { 0 } else { a.filesz };
         if (a.kind, a.flags, a.vaddr, a.offset, a.memsz, a.align, filesz)
             != (b.kind, b.flags, b.vaddr, b.offset, b.memsz, b.align, b.filesz)
         {
@@ -86,8 +89,12 @@ fn skeleton(program: &Elf<'_>, debug: &Elf<'_>) -> Result<(), Error> {
         }
         let main = find(program, s.name)?;
         if main.flags & 2 != 0 {
-            if s.kind != 8
-                || !s.data.is_empty()
+            let payload = if main.name == b".note.gnu.build-id" {
+                s.kind == 7 && s.offset == main.offset && s.data == main.data
+            } else {
+                s.kind == 8 && s.data.is_empty()
+            };
+            if !payload
                 || program.sections.get(i).is_none_or(|a| a.name != s.name)
                 || (main.flags, main.addr, main.size, main.align, main.entsize)
                     != (s.flags, s.addr, s.size, s.align, s.entsize)
@@ -157,12 +164,26 @@ fn functions<'a>(obj: &Elf<'a>, image: &Elf<'_>) -> Result<Functions<'a>, Error>
 /// GC, no build ID, and a requested separate debug file. The basename comes
 /// from the trusted request. Inputs are ordered, direct compiler objects.
 pub fn verify_split(inputs: &[&[u8]], program: &[u8], name: &[u8], companion: &[u8]) -> Result<Coverage, Error> {
-    let options = Options { driver: Some(Driver::Gnu), ..Options::default() };
-    let runtime = bald_validate::validate(&options, inputs, program)?;
+    verify_split_with(inputs, program, name, companion, BuildId::default(), None)
+}
+
+/// Require the requested GNU build ID and, when supplied, a complete
+/// map for these same inputs. A content ID covers the pre-split image.
+pub fn verify_split_with(
+    inputs: &[&[u8]],
+    program: &[u8],
+    name: &[u8],
+    companion: &[u8],
+    request: BuildId,
+    map: Option<map::Map<'_>>,
+) -> Result<Coverage, Error> {
     let image = bald_validate_elf::parse(program).map_err(|why| bad(&why.to_string()))?;
     link(&image, name, companion)?;
     let debug = bald_validate_elf::parse(companion).map_err(|why| bad(&why.to_string()))?;
     skeleton(&image, &debug)?;
+    let build_id = projection::verified_id(request, program, &image, companion, &debug)?;
+    let options = Options { driver: Some(Driver::Gnu), build_id, ..Options::default() };
+    let runtime = bald_validate::validate(&options, inputs, program)?;
     let objects = inputs
         .iter()
         .map(|b| bald_validate_elf::parse(b).map_err(|e| unsupported(&e.to_string())))
@@ -173,6 +194,9 @@ pub fn verify_split(inputs: &[&[u8]], program: &[u8], name: &[u8], companion: &[
         return Err(bad("unaccounted input DWARF"));
     }
     ranges::check(&objects, &debug, &code)?;
+    if let Some(map) = map {
+        map::check(map, &image, &debug, &objects, &code)?;
+    }
     Ok(Coverage {
         runtime,
         units: objects.len(),

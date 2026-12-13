@@ -22202,7 +22202,9 @@ version = "0.1.0"
 dependencies = [
  "bald-validate",
  "bald-validate-bindings",
+ "bald-validate-build-id",
  "bald-validate-elf",
+ "bald-validate-frames",
  "bald-validate-invocation",
  "crc32fast",
  "gimli",
@@ -22382,8 +22384,10 @@ dependencies = [
 name = "bald-validate-replacement"
 version = "0.1.0"
 dependencies = [
+ "bald-validate-capture",
  "bald-validate-elf",
  "bald-validate-frames",
+ "bald-validate-invocation",
  "bald-validate-merge",
  "bald-validate-placement",
 ]

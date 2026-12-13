@@ -117,14 +117,27 @@ pub fn check(
     now: bool,
     tls_resolver: Option<u32>,
     reserved: bool,
-    (relatives, trailing): (usize, usize),
+    (relatives, trailing, iplt): (usize, usize, usize),
     local_count: usize,
 ) -> Result<Vec<Slots>, ReadError> {
     let count = (view.symbols.data.len() / 24).checked_sub(1).ok_or("missing dynamic symbol sentinel")?;
     let mut slots = vec![Slots::default(); count];
     let plt = view.section(b".plt");
     let indirect = view.section(b".plt.got");
-    let jumps = view.section(b".rela.plt");
+    let mut jumps = view.section(b".rela.plt");
+    let full_size = jumps.map_or(0, |s| s.size);
+    // Hosted GNU IFUNC initializers follow every ordinary JUMP_SLOT.
+    // They contribute to DT_PLTRELSZ, but never to the lazy prefix.
+    if iplt != 0 {
+        let s = jumps.as_mut().ok_or("missing IRELATIVE suffix")?;
+        let limit = s
+            .data
+            .len()
+            .checked_sub(iplt.checked_mul(24).ok_or("IRELATIVE size overflow")?)
+            .ok_or("short IRELATIVE suffix")?;
+        s.data = &s.data[..limit];
+        s.size = limit as u64;
+    }
     let data = view.section(b".rela.dyn");
     let dynamic = view.section(b".dynamic").ok_or("missing .dynamic")?;
     let split = view.section(b".got.plt");
@@ -188,7 +201,7 @@ pub fn check(
     if let Some(reloc) = jumps {
         view.tags.require(elf::DT_JMPREL, reloc.addr)?;
         view.tags.require(elf::DT_PLTREL, u64::from(elf::DT_RELA))?;
-        view.tags.require(elf::DT_PLTRELSZ, reloc.size)?;
+        view.tags.require(elf::DT_PLTRELSZ, full_size)?;
         if now {
             if header.addr < protected.vaddr || header.addr + prefix > limit {
                 return Err("unprotected immediate PLT slots".into());
@@ -247,10 +260,12 @@ pub fn check(
             // The loader overwrites this field. Bald can prefill the
             // symbol's PLT address when a call also takes the PLT route.
             let initial = long(&got.data[(slot - got.addr) as usize..]);
-            // GNU-mode Bald can prefill a DSO's own data address.
+            // GNU-mode Bald can prefill a DSO's own data or IFUNC resolver address.
             // The input-derived export must justify that exact value.
             let record = &view.symbols.data[24 * symbol..];
-            let own = record[4] & 15 == elf::STT_OBJECT && record[6..8] != [0; 2] && long(&record[8..]) == initial;
+            let own = matches!(record[4] & 15, elf::STT_OBJECT | elf::STT_GNU_IFUNC)
+                && record[6..8] != [0; 2]
+                && long(&record[8..]) == initial;
             if initial != 0 && !own && (tls || Some(initial) != slots[symbol - 1].plt) {
                 return Err(format!("wrong GLOB_DAT or TPOFF64 initial value at {slot:#x}").into());
             }

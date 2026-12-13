@@ -44,8 +44,8 @@ fn main() -> ExitCode {
     match result {
         Ok(r) => {
             println!(
-                "verified AArch64: {} contributions, {} fields, {} bytes, {} globals, {} veneers, {} relaxations",
-                r.sections, r.fields, r.bytes, r.globals, r.veneers, r.relaxations
+                "verified AArch64: {} contributions, {} fields, {} bytes, {} globals, {} veneers, {} relaxations, {} GOT slots",
+                r.sections, r.fields, r.bytes, r.globals, r.veneers, r.relaxations, r.got_slots
             );
             ExitCode::SUCCESS
         }

@@ -1,4 +1,4 @@
-//! Optional compiler harness. Only 'run' and 'run-shared' start a linker.
+//! Optional compiler harness. Only 'run' and its variants start a linker.
 //! Never execute a command taken from an imported record or a snapshot.
 #![forbid(unsafe_code)]
 
@@ -11,13 +11,19 @@ use std::process::Command;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = env::args().skip(1).collect::<Vec<_>>();
     match args.as_slice() {
-        [op, dir, rest @ ..] if matches!(op.as_str(), "run" | "run-shared") => {
+        [op, dir, rest @ ..] if matches!(op.as_str(), "run" | "run-shared" | "run-prelinked") => {
             let (prior, driver, args) = match rest {
                 [driver, args @ ..] if op == "run" && !args.is_empty() => (None, driver, args),
-                [prior, driver, args @ ..] if op == "run-shared" && !args.is_empty() => {
+                [prior, driver, args @ ..] if op != "run" && !args.is_empty() => {
                     let path = Path::new(prior);
                     if !path.join("manifest.json").is_file() {
                         return Err("missing prior snapshot".into());
+                    }
+                    if op == "run-prelinked" {
+                        let dest = Path::new(dir);
+                        if !dest.symlink_metadata()?.is_dir() || dest.join("manifest.json").try_exists()? {
+                            return Err("expected an unpublished staging directory".into());
+                        }
                     }
                     (Some(path), driver, args)
                 }
@@ -37,6 +43,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 return Err("linker failed".into());
             }
             let digest = match prior {
+                Some(base) if op == "run-prelinked" => prepared.seal_prelinked(Path::new(dir), base)?,
                 Some(base) => prepared.seal_shared(Path::new(dir), base)?,
                 None => prepared.seal(Path::new(dir))?,
             };
@@ -65,7 +72,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         _ => {
             return Err(concat!(
-                "expected run DIR DRIVER ARGS... | run-shared DIR PRIOR DRIVER ARGS... | ",
+                "expected run DIR DRIVER ARGS... | (run-shared|run-prelinked) DIR PRIOR DRIVER ARGS... | ",
                 "import DIR DRIVER JSON | replay DIR SHA256"
             )
             .into());

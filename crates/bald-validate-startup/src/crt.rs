@@ -8,7 +8,6 @@ use std::collections::BTreeSet;
 
 fn table(image: &Elf<'_>, driver: Option<Driver>) -> Result<(usize, u64), ReadError> {
     let sections = || image.sections.iter().enumerate().filter(|(_, s)| s.flags & 2 != 0 && s.size != 0);
-    let next = sections().find(|(_, s)| matches!(s.name, b".igot" | b".bss"));
     let (previous, data) = sections()
         .find(|(_, s)| s.name == b".data")
         .ok_or_else(|| ReadError::Unsupported("expected .data before clone table".into()))?;
@@ -37,8 +36,7 @@ fn table(image: &Elf<'_>, driver: Option<Driver>) -> Result<(usize, u64), ReadEr
     // Bald attaches the end label to .igot or .bss when it begins at exactly
     // this address. Also accept GNU ld's preceding owner in direct mode.
     let mut owner = previous;
-    if let Some((index, s)) = next
-        && s.addr == value
+    if let Some((index, _)) = sections().find(|(_, s)| s.addr == value && matches!(s.name, b".igot" | b".bss"))
         && (driver.is_some() || !image.symbols.iter().any(|sym| sym.name == b"__TMC_END__" && sym.section == previous))
     {
         owner = index;

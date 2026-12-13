@@ -278,3 +278,59 @@ fn sharing_rechecks_inputs_and_rejects_bad_blobs_before_publication() {
         assert!(!next.join("manifest.json").exists(), "{case}");
     }
 }
+
+#[test]
+fn prelinked_inputs_do_not_change_status_time_during_publication() {
+    use std::os::unix::fs::MetadataExt;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let prior = root.join("original");
+    let driver = root.join("ld.bfd");
+    let pin = fixture(root).prepare(&driver).unwrap().seal(&prior).unwrap();
+    let name = hash(b"\x7fELFentry");
+    let source = prior.join(&name);
+    let next = root.join("staging");
+    fs::create_dir(&next).unwrap();
+    fs::hard_link(&source, next.join(&name)).unwrap();
+    fs::remove_file(root.join("entry.o")).unwrap();
+    std::os::unix::fs::symlink(&source, root.join("entry.o")).unwrap();
+    let identity = || {
+        let info = source.metadata().unwrap();
+        (info.ino(), info.nlink(), info.ctime(), info.ctime_nsec())
+    };
+    let before = identity();
+    let saved = record_for(root).prepare(&driver).unwrap().seal_prelinked(&next, &prior).unwrap();
+    assert_eq!(pin, saved);
+    assert_eq!(identity(), before);
+    assert_eq!(next.join(&name).metadata().unwrap().ino(), before.0);
+    replay(&next, &saved).unwrap();
+    assert!(record_for(root).prepare(&driver).unwrap().seal_prelinked(&next, &prior).is_err());
+    replay(&next, &saved).unwrap();
+}
+
+#[test]
+fn prelinked_blobs_require_the_exact_bytes_and_no_extras() {
+    for case in 0..5 {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let prior = root.join("original");
+        let driver = root.join("ld.bfd");
+        fixture(root).prepare(&driver).unwrap().seal(&prior).unwrap();
+        let next = root.join("staging");
+        fs::create_dir(&next).unwrap();
+        let blob = next.join(hash(b"\x7fELFentry"));
+        let prepared = record_for(root).prepare(&driver).unwrap();
+        match case {
+            0 => fs::write(next.join(hash(b"other")), b"other").unwrap(),
+            1 => fs::write(&blob, b"\x7fELFother").unwrap(),
+            2 => std::os::unix::fs::symlink(root.join("entry.o"), &blob).unwrap(),
+            3 => fs::create_dir(&blob).unwrap(),
+            _ => {
+                fs::write(&blob, b"\x7fELFentry").unwrap();
+                fs::write(root.join("entry.o"), b"\x7fELFother").unwrap();
+            }
+        }
+        assert!(prepared.seal_prelinked(&next, &prior).is_err(), "{case}");
+        assert!(!next.join("manifest.json").exists(), "{case}");
+    }
+}

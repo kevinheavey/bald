@@ -1,4 +1,4 @@
-//! Static IFUNC uses in a GNU-mode executable. An IFUNC symbol names
+//! Static and hosted IFUNC uses. An IFUNC symbol names
 //! executable resolver code, but references must reach a distinct IPLT
 //! entry whose IGOT word is initialized and relocated for that resolver.
 //! This does not predict what code a resolver will choose at runtime.
@@ -69,7 +69,54 @@ pub struct Table {
     writes: BTreeMap<u64, u64>,
 }
 
+pub mod hosted;
+
+fn stub_targets(stub: &[u8; 16], address: u64, slot: u64) -> bool {
+    let displacement = i32::from_le_bytes(stub[2..6].try_into().unwrap());
+    stub[..2] == [0xff, 0x25]
+        && stub[6..] == [0x90; 10]
+        && address.checked_add(6).and_then(|next| next.checked_add_signed(i64::from(displacement))) == Some(slot)
+}
+
+#[cfg(kani)]
+#[kani::proof]
+fn iplt_displacement_reaches_exactly_one_word_without_wraparound() {
+    let (address, slot, delta): (u64, u64, i32) = kani::any();
+    let mut stub = [0x90; 16];
+    stub[..2].copy_from_slice(&[0xff, 0x25]);
+    stub[2..6].copy_from_slice(&delta.to_le_bytes());
+    let next = i128::from(address) + 6;
+    let target = next + i128::from(delta);
+    let valid = stub_targets(&stub, address, slot);
+    assert_eq!(valid, next <= i128::from(u64::MAX) && target == i128::from(slot));
+    kani::cover!(valid && delta < 0, "negative displacement reaches its word");
+    kani::cover!(valid && delta > 0, "positive displacement reaches its word");
+}
+
 impl Table {
+    fn slots(&mut self, plt: Section<'_>, got: Section<'_>, initializers: &[u8]) -> Result<(), ReadError> {
+        let slots =
+            plt.data.as_chunks::<16>().0.iter().zip(got.data.as_chunks::<8>().0).zip(initializers.as_chunks::<24>().0);
+        for (index, ((stub, word), row)) in slots.enumerate().rev() {
+            let slot = got.addr + index as u64 * 8;
+            let address = plt.addr + index as u64 * 16;
+            if !stub_targets(stub, address, slot) {
+                return Err(format!("invalid IPLT instruction at {address:#x}").into());
+            }
+            // Every runtime write has symbol index zero, a unique destination,
+            // and the same resolver as the initial value of that word.
+            if row[..8] != slot.to_le_bytes()
+                || row[8..16] != u64::from(elf::R_X86_64_IRELATIVE).to_le_bytes()
+                || &row[16..] != word
+            {
+                return Err(format!("invalid IRELATIVE record for {slot:#x}").into());
+            }
+            let resolver = u64::from_le_bytes(*word);
+            self.unclaimed.entry(resolver).or_default().push(address);
+        }
+        Ok(())
+    }
+
     pub fn new(image: &Elf<'_>) -> Result<Self, ReadError> {
         let mut table = Self::default();
         if !image.sections.iter().any(|s| generated(s.name)) {
@@ -90,29 +137,7 @@ impl Table {
             return Err("wrong IPLT slot count".into());
         }
         let (initializers, pointers) = rela.data.split_at(prefix);
-        let slots =
-            plt.data.as_chunks::<16>().0.iter().zip(got.data.as_chunks::<8>().0).zip(initializers.as_chunks::<24>().0);
-        for (index, ((stub, word), row)) in slots.enumerate().rev() {
-            let slot = got.addr + index as u64 * 8;
-            let address = plt.addr + index as u64 * 16;
-            let displacement = i32::from_le_bytes(stub[2..6].try_into().unwrap());
-            if stub[..2] != [0xff, 0x25]
-                || stub[6..] != [0x90; 10]
-                || (address + 6).checked_add_signed(i64::from(displacement)) != Some(slot)
-            {
-                return Err(format!("invalid IPLT instruction at {address:#x}").into());
-            }
-            // Every runtime write has symbol index zero, a unique destination,
-            // and the same resolver as the initial value of that word.
-            if row[..8] != slot.to_le_bytes()
-                || row[8..16] != u64::from(elf::R_X86_64_IRELATIVE).to_le_bytes()
-                || &row[16..] != word
-            {
-                return Err(format!("invalid IRELATIVE record for {slot:#x}").into());
-            }
-            let resolver = u64::from_le_bytes(*word);
-            table.unclaimed.entry(resolver).or_default().push(address);
-        }
+        table.slots(plt, got, initializers)?;
         for row in pointers.as_chunks::<24>().0 {
             let at = u64::from_le_bytes(row[..8].try_into().unwrap());
             let resolver = u64::from_le_bytes(row[16..].try_into().unwrap());

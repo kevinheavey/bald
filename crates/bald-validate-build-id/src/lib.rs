@@ -106,16 +106,16 @@ impl BuildId {
         let valid = match self.0 {
             Style::None => false,
             Style::Literal(bytes, len) => descriptor == &bytes[..len],
-            style @ (Style::Content(_) | Style::Sha256) => {
-                // Include every byte, even non-allocated sections and gaps.
-                let mut zeroed = image.to_vec();
-                zeroed[offset + 16..offset + 16 + len].fill(0);
-                if style == Style::Sha256 {
-                    descriptor == &Sha256::digest(&zeroed)[..]
-                } else {
-                    descriptor == &content::digest(&zeroed)[..len]
-                }
+            // Cover the whole image, including non-allocated sections
+            // and gaps. Mask only the existing descriptor.
+            Style::Sha256 => {
+                let mut hash = Sha256::new();
+                hash.update(&image[..offset + 16]);
+                hash.update([0; 32]);
+                hash.update(&image[offset + 16 + len..]);
+                descriptor == &hash.finalize()[..]
             }
+            Style::Content(_) => descriptor == &content::digest(image, offset + 16..offset + 16 + len)[..len],
         };
         if !valid {
             return Err("build ID descriptor does not match the request and image".into());

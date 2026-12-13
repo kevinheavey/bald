@@ -309,6 +309,13 @@ valid. Changing the required version, SONAME, TLS initializer or
 extent, leaf function or eager binding policy invalidates it. The
 test also checks no-op restarts, full fallbacks and the next patch.
 
+Another history links two TLS providers at module-relative offset zero.
+Check initial-exec and general-dynamic references from both compilers
+and GCC's TLSDESC sequences. Changing only a provider's initializer,
+extent or alignment invalidates its old image. The executable can remain
+valid because it names the module symbolically. Swapping the two loader
+symbol indices must fail, even though each offset is still in range.
+
 ```sh
 BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/debug/bald-elf" \
 BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/ci-test/examples/link_snapshot" \
@@ -385,8 +392,45 @@ export BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/ci-test/bald-elf"
 export BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/ci-test/examples/link_snapshot"
 cargo test --locked --profile ci-test -p bald-validate \
   --test hosted_totals --test hosted_rust --test hosted_dynamic --test static_cpp --test hosted_vtables \
+  --test hosted_ifunc --test hosted_replacement --test hosted_shared --test hosted_service \
   --test glibc --test executable_exports --test pie_local -- --ignored
 ```
+
+### Hosted GNU replacements
+
+The [replacement checks](../bald-validate-replacement/src/lib.rs) cover
+a narrow class of unstripped incremental PIEs with CRT startup objects,
+packed text, an unwind index and reserved loads. An identifiable live
+read-only copy proposes which file released its old slots. Function
+symbols propose whole-function moves. The checker requires aligned,
+non-overlapping ownership, checked gap bytes and the original instructions
+and fields at their new locations. Local references and unwind records
+locate moved constants and exception tables. Every use must agree. A
+pointer to the retired copy of the right string is still wrong.
+
+Run the ordinary capture check first. When a changed merged string
+leaves its original bytes in the inactive pool, supply the initial
+incremental capture and its independently saved manifest pin.
+
+```sh
+bald-validate --replay-capture "$edit" "$edit_pin" --after "$cold" "$cold_pin"
+```
+
+This checks the initial link, re-selects its objects and requires the
+same pool extent and contents. A changed byte string must retain its
+atom boundaries and have a checked live copy. The initial bytes cannot
+satisfy a current use. The reported counts cover the edited link only.
+See the [small two-edit case](tests/hosted_replacement.rs) and the
+[Cargo driver](../../scripts/validator-corpus.md#exercise-incremental-final-links-from-a-cargo-capture).
+Ambiguous proposals, new writable loads and arbitrary changes in object
+shape are outside this profile.
+
+For [hosted IFUNCs](tests/hosted_ifunc.rs), the checker follows local
+resolver identities through the resolver slot and the corresponding
+call stub. A preemptible definition in a library still needs the loader
+lookup. Execution of a resolver remains the runtime's responsibility.
+The [split debug checks](../bald-validate-debug) make a separate claim
+about a matching companion, map and source ranges.
 
 ## Separate checks for hosted C++ and LTO
 

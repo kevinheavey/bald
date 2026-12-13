@@ -371,6 +371,21 @@ pub fn check(
     plain_rodata_size: u64,
     gc: bool,
 ) -> Result<Pool, Error> {
+    check_pool(objects, image, dead, plain_rodata_size, gc, &BTreeMap::new())
+}
+
+/// Recover original pooled addresses before rebinding whole-section copies.
+/// Retired bytes may only come from the same NUL-delimited input section
+/// in a verified initial link. The caller must redirect every such section
+/// to an independently checked live copy before using this pool.
+pub fn check_pool(
+    objects: &[Elf<'_>],
+    image: &Elf<'_>,
+    dead: &BTreeSet<(usize, usize)>,
+    plain_rodata_size: u64,
+    gc: bool,
+    retired: &BTreeMap<SectionId, &[u8]>,
+) -> Result<Pool, Error> {
     let mut pool = Pool { output_size: plain_rodata_size, ..Pool::default() };
     let mut strings = Strings::default();
     let mut constants = fixed::Fixed::default();
@@ -379,7 +394,8 @@ pub fn check(
         for (index, s) in obj.sections.iter().enumerate().filter(|(_, s)| is_merge(s)) {
             let id = (file, index);
             if s.flags & 0x20 != 0 {
-                strings.add(id, s, !dead.contains(&id), gc)?;
+                let data = retired.get(&id).copied().unwrap_or(s.data);
+                strings.add(id, &Section { data, ..*s }, !dead.contains(&id), gc)?;
             } else if s.name == SEPARATE {
                 separate.add(id, s, !dead.contains(&id), gc)?;
             } else {

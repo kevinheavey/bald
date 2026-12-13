@@ -49,7 +49,8 @@ impl<'a> Exports<'a> {
             if symbol.vis == elf::STV_HIDDEN || !explicit && !providers.contains_key(name) {
                 continue;
             }
-            if !(symbol.kind == elf::STT_FUNC || soname.is_some() && symbol.kind == elf::STT_OBJECT)
+            if !(symbol.kind == elf::STT_FUNC
+                || soname.is_some() && matches!(symbol.kind, elf::STT_OBJECT | elf::STT_GNU_IFUNC))
                 || !matches!(symbol.bind, elf::STB_GLOBAL | elf::STB_WEAK)
                 || symbol.vis != elf::STV_DEFAULT
                 || symbol.size == 0
@@ -146,7 +147,7 @@ impl<'a> Exports<'a> {
         if version != elf::VER_NDX_GLOBAL
             || record[4] != ((symbol.bind << 4) | symbol.kind)
             || record[5] != symbol.vis
-            || symbol.kind == elf::STT_FUNC && section.flags & 6 != 6
+            || matches!(symbol.kind, elf::STT_FUNC | elf::STT_GNU_IFUNC) && section.flags & 6 != 6
             || symbol.kind == elf::STT_OBJECT
                 && bald_validate_elf::storage::mapped(image, Symbol { section: output, value, ..symbol }).is_none()
             || value < section.addr

@@ -287,3 +287,42 @@ fn empty_crt_markers_can_align_the_end_of_client_data_only() {
         assert!(run(&elf, &bytes).is_err());
     }
 }
+
+#[test]
+fn arm64_got_page_is_independent_of_the_default_profile() {
+    let mut elf = image(
+        &[section(b".got", 3, 0x20000, 8), section(b".data", 3, 0x30000, 8)],
+        &[segment(PT_LOAD, 6, 0x20000, 0x10008, 0x10008), segment(PT_GNU_RELRO, 4, 0x20000, 65536, 65536)],
+    );
+    mapping::check_aarch64(&elf).unwrap();
+    assert!(check(&elf).is_err());
+    elf.segments[3] = segment(PT_GNU_RELRO, 4, 0x20000, 4096, 4096);
+    assert!(mapping::check_aarch64(&elf).is_err());
+    elf.sections[2] = section(b".data", 3, 0x21000, 8);
+    elf.segments[2] = segment(PT_LOAD, 6, 0x20000, 0x1008, 0x1008);
+    check(&elf).unwrap();
+    assert!(mapping::check_aarch64(&elf).is_err());
+}
+
+#[test]
+fn arm64_explicit_padding_exactly_occupies_the_zero_fill_tail() {
+    let pad = Section { kind: SHT_NOBITS, align: 1, ..section(b".relro_padding", 3, 0x20208, 0xdf8) };
+    let mut elf = image(
+        &[section(b".got", 3, 0x20200, 8), pad],
+        &[segment(PT_LOAD, 6, 0x20200, 8, 0xe00), segment(PT_GNU_RELRO, 4, 0x20200, 8, 0xe00)],
+    );
+    mapping::check_aarch64(&elf).unwrap();
+    assert!(check(&elf).is_err());
+    for wrong in [
+        Section { addr: pad.addr + 1, ..pad },
+        Section { size: pad.size - 1, ..pad },
+        Section { kind: SHT_PROGBITS, ..pad },
+        Section { offset: pad.offset + 1, ..pad },
+    ] {
+        elf.sections[2] = wrong;
+        assert!(mapping::check_aarch64(&elf).is_err());
+    }
+    elf.sections[2] = pad;
+    elf.segments[2].memsz -= 1;
+    assert!(mapping::check_aarch64(&elf).is_err());
+}

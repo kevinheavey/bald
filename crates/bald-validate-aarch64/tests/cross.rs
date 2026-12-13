@@ -244,3 +244,94 @@ fn adr_relaxation_in_both_directions() {
         );
     }
 }
+
+#[test]
+#[ignore = "requires Clang AArch64, ld.lld, qemu-aarch64 and BALD_INTERNAL_TEST_GC_LINKER"]
+fn pic_got_slots_and_relaxations() {
+    let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let flags = [
+        "--target=aarch64-linux-gnu",
+        "-O2",
+        "-ffreestanding",
+        "-fno-unwind-tables",
+        "-fno-asynchronous-unwind-tables",
+        "-fno-stack-protector",
+        "-c",
+    ];
+    run(Command::new("clang")
+        .current_dir(dir)
+        .args(flags)
+        .arg("-fno-pic")
+        .args(["start.S", "values.c"].map(|s| sources.join(s))));
+    let names = ["start.o", "got.o", "values.o"];
+    for single in [false, true] {
+        let mut cc = Command::new("clang");
+        cc.current_dir(dir).args(flags).arg("-fPIC");
+        if single {
+            cc.arg("-DONE_SLOT");
+        }
+        run(cc.arg(sources.join("got.c")));
+        let data = names.map(|n| fs::read(dir.join(n)).unwrap());
+        let objects = data.each_ref().map(Vec::as_slice);
+        for reference in [false, true] {
+            let args = ["--no-relax", "start.o", "got.o", "values.o"];
+            let plain = link(dir, reference, &args, &[]);
+            let report = bald_validate_aarch64::validate_unrelaxed(&objects, &plain).unwrap();
+            assert_eq!(report.got_slots, if single { 1 } else { 2 });
+            let elf = parse_aarch64(&plain).unwrap();
+            let got = elf.sections.iter().find(|s| s.name == b".got").unwrap();
+            let offset = got.offset as usize;
+            let deny = |at: usize, edit: &[u8], reason: &str| {
+                let mut bad = plain.clone();
+                bad[at..at + edit.len()].copy_from_slice(edit);
+                let result = validate(&objects, &bad);
+                assert!(matches!(&result, Err(ReadError::Malformed(s)) if s.contains(reason)), "{result:?}");
+            };
+            let relro = elf.segments.iter().position(|p| p.kind == elf::PT_GNU_RELRO).unwrap();
+            let length = elf.segments[relro].memsz;
+            deny(elf.phoff as usize + relro * 56 + 40, &(length - 1).to_le_bytes(), "PT_GNU_RELRO");
+            if !reference {
+                deny(offset + got.size as usize, &[1], "GOT padding");
+            }
+            if !single {
+                // Both entries remain valid addresses. The unchanged
+                // instructions must still select the two original targets.
+                let swapped = [&got.data[8..], &got.data[..8]].concat();
+                deny(offset, &swapped, "GOT instruction");
+                deny(offset + 8, &got.data[..8], "duplicate GOT");
+                continue;
+            }
+            deny(offset, &[0; 8], "missing GOT pointer");
+            // Near data admits ADR. Distant data requires ADRP + ADD.
+            for far in [false, true] {
+                let starts: &[(&[u8], u64)] = if far { &[(b".text", 0x210000), (b".data", 0x600000)] } else { &[] };
+                let image = link(dir, reference, &names, starts);
+                let report = validate_at(&objects, &image, starts).unwrap();
+                assert_eq!((report.relaxations, report.got_slots), (1, usize::from(reference)));
+                let out = parse_aarch64(&image).unwrap();
+                let compute = out.symbols.iter().find(|s| s.name == b"compute").unwrap();
+                let text = out.sections[compute.section];
+                let first = (text.offset + compute.value - text.addr) as usize;
+                let opcode = u32::from_le_bytes(image[first..first + 4].try_into().unwrap());
+                assert_eq!(opcode == 0xd503_201f, !far);
+                let mut bad = image.clone();
+                bad[first + 4] ^= 1;
+                let result = validate_at(&objects, &bad, starts);
+                assert!(
+                    matches!(&result, Err(ReadError::Malformed(s)) if s.contains("register") || s.contains("ADR relaxation")),
+                    "{result:?}"
+                );
+                if reference {
+                    let slot = out.sections.iter().find(|s| s.name == b".got").unwrap();
+                    let mut bad = image.clone();
+                    bad[slot.offset as usize] ^= 8;
+                    assert!(
+                        matches!(validate_at(&objects, &bad, starts), Err(ReadError::Malformed(s)) if s.contains("missing GOT pointer"))
+                    );
+                }
+            }
+        }
+    }
+}

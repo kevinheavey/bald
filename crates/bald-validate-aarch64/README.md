@@ -30,6 +30,13 @@ output. Exit 2 indicates unsupported inputs, layout, or invocation.
   become a NOP and ADR. Check the signed byte displacement from the ADR
   instruction itself. Pass `--no-relax` or call `validate_unrelaxed` for
   a link that forbids this rewrite.
+* Static PIC code can form addresses through the GOT. Check each
+  unrelaxed ADRP and LDR against the same eight-byte slot even when
+  instructions for two registers interleave. An adjacent same-register
+  pair can relax to ADRP and ADD or NOP and ADR. Every slot must point to
+  the selected definition, including slots LLD keeps after relaxation.
+  The protected GOT ends at the 64 KiB boundary or uses LLD's explicit
+  NOBITS tail to a 4 KiB boundary in its own load.
 * If a B or BL target is outside the signed 26-bit instruction range,
   check the complete path through an appended absolute veneer. The code
   must load X16 from the following literal and branch through X16. Every
@@ -55,6 +62,8 @@ code in `.text` and `.fini` over 128 MiB apart, in both address orders.
 Three calls share two veneers. A valid call to the other veneer and a valid
 veneer to the other function must each fail. The relaxation test links
 with and without `--no-relax`, then changes the ADR target and registers.
+The static PIC cases cover near and far data, swapped GOT slots and a
+changed entry left behind by relaxation.
 
 ```sh
 TMPDIR=/dev/shm BALD_INTERNAL_TEST_GC_LINKER="$ld" cargo test --release -p bald-validate-aarch64 -- --include-ignored
