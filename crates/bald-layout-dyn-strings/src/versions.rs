@@ -202,13 +202,12 @@ pub fn mark_empty_definitions<'a>(
 pub struct Aliases<'link> {
     records: Vec<CopyAlias>,
     versions: Vec<Option<(DsoId, &'link [u8])>>,
-    weak_copies: bool,
 }
 
 impl<'link> Aliases<'link> {
     #[inline]
-    pub fn with_capacity(capacity: usize, weak_copies: bool) -> Self {
-        Self { records: Vec::with_capacity(capacity), versions: Vec::with_capacity(capacity), weak_copies }
+    pub fn with_capacity(capacity: usize) -> Self {
+        Self { records: Vec::with_capacity(capacity), versions: Vec::with_capacity(capacity) }
     }
 
     #[inline]
@@ -243,7 +242,6 @@ impl<'link> Aliases<'link> {
 
 pub struct Requirements {
     pub copy_aliases: Vec<CopyAlias>,
-    pub weak_copies: bool,
     pub symbols: Vec<u16>,
     pub needed: Vec<VerNeed>,
 }
@@ -370,7 +368,6 @@ pub fn build_requirements<'link>(
         };
         versym.push(version);
     }
-    let weak_copies = aliases.weak_copies;
     let copy_aliases = aliases.assign(&mut versym, |dso, name| {
         intern_requirement(dynstr, &mut per_dso, &mut seen, &mut next_version, dso, name, false)
     });
@@ -409,7 +406,7 @@ pub fn build_requirements<'link>(
     } else {
         versym.clear();
     }
-    Ok(Requirements { copy_aliases, weak_copies, symbols: versym, needed: verneeds })
+    Ok(Requirements { copy_aliases, symbols: versym, needed: verneeds })
 }
 
 /// GNU ld defines a version an executable's `.symver` names when no script
@@ -554,7 +551,7 @@ fn copy_aliases_keep_provider_identity_through_version_assignment() {
         let shared = b"V".as_slice();
         for omit_second in [false, true] {
             let providers = [Some((first, shared)), None, Some((second, shared)), Some((first, shared))];
-            let mut aliases = Aliases::with_capacity(providers.len(), true);
+            let mut aliases = Aliases::with_capacity(providers.len());
             for (i, version) in providers.into_iter().enumerate() {
                 aliases.push(
                     CopyAlias {

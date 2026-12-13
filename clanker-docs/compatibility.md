@@ -185,6 +185,10 @@ reference linkers and known limitations.
   `--retain-symbols-file` keeps only the imports it names.
 - An executable's writable pointer to a library object is a symbolic dynamic
   relocation, not a copy; code reaching an object directly still copies it.
+- Copy relocations give each library address one slot in both drivers, and
+  every name the library defines there binds to it. GNU ld gives two strong
+  names at one address separate copies and exports only some aliases, so the
+  library's reads through one name miss the program's writes through another.
 - Under `--gc-sections` a `--defsym` alias of a `__start_`/`__stop_` symbol
   keeps its sections (GNU ld and lld refuse the link).
 - Under `--gc-sections` a name only collected code referenced is no import,
