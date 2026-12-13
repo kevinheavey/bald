@@ -265,6 +265,24 @@ fn read(data: &[u8], machine: u16, dynamic: Option<u16>) -> Result<Elf<'_>, Read
     {
         return Err(ReadError::Unsupported("ELF target or type".into()));
     }
+    if machine == elf::EM_X86_64 {
+        // glibc checks the complete identification block before using a
+        // provider. Linux accepts both the System V and GNU spellings.
+        // Later GNU ABI versions depend on the loader's feature set.
+        let ident = &header.e_ident;
+        if ident.padding != [0; 7] {
+            return Err("nonzero ELF identification padding".into());
+        }
+        if ident.os_abi == elf::ELFOSABI_NONE && ident.abi_version != 0 {
+            return Err("nonzero System V ABI version".into());
+        }
+        if !matches!(ident.os_abi, elf::ELFOSABI_NONE | elf::ELFOSABI_GNU)
+            || ident.abi_version != 0
+            || header.e_flags(Le) != 0
+        {
+            return Err(ReadError::Unsupported("x86-64 Linux ABI or processor flags".into()));
+        }
+    }
     if header.e_ehsize(Le) != 64 || header.e_version(Le) != 1 {
         return Err("invalid ELF header size or version".into());
     }

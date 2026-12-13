@@ -1,0 +1,47 @@
+name: Linux validator application corpus
+
+# A dedicated host provides the immutable, verified Mold README tree.
+# Only run the repository's main branch on that host, never PR code.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '43 2 * * 0'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validator-corpus
+  cancel-in-progress: false
+
+jobs:
+  replay:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.BALD_VALIDATOR_CORPUS != '')
+    runs-on: [self-hosted, linux, x64, bald-validator-corpus]
+    timeout-minutes: 360
+    env:
+      CORPUS: ${{ vars.BALD_VALIDATOR_CORPUS }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build linker, snapshot harness and independent checker
+        run: |
+          test -n "$CORPUS" && test -d "$CORPUS" || { echo "Missing BALD_VALIDATOR_CORPUS directory"; exit 1; }
+          python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))'
+          /usr/bin/env time --version
+          cargo build --locked --release -p bald-elf -p bald-validate
+          cargo build --locked --release -p bald-validate-capture --example link_snapshot
+      - name: Replay all seven original links and reject stale inputs
+        run: |
+          python3 scripts/validator-corpus.py --inputs "$CORPUS" \
+            --linker target/release/bald-elf --snapshot target/release/examples/link_snapshot \
+            --validator target/release/bald-validate --timeout 1800 --runs 3 \
+            --json "$RUNNER_TEMP/validator-corpus-${{ github.run_id }}-${{ github.run_attempt }}.json"
+      - name: Retain verdicts and resource measurements
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: validator-corpus
+          path: ${{ runner.temp }}/validator-corpus-${{ github.run_id }}-${{ github.run_attempt }}.json
+          if-no-files-found: error
