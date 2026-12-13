@@ -140,7 +140,10 @@ impl<'a> Object<'a> {
             let unsupported = |why: &str| {
                 Error::Unsupported(format!("{why} for archive symbol {:?}", String::from_utf8_lossy(s.name)))
             };
-            if s.bind > elf::STB_WEAK
+            // The archive index presents GNU unique objects as concrete
+            // definitions. Binding of a selected member is checked separately.
+            let unique = s.bind == elf::STB_GNU_UNIQUE && s.kind == elf::STT_OBJECT && s.section != 0;
+            if s.bind > elf::STB_WEAK && !unique
                 || s.name.is_empty()
                 || s.name.contains(&b'@')
                 || !matches!(

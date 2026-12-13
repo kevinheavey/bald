@@ -154,3 +154,26 @@ fn associations_must_be_valid_before_selection_and_after_placement() {
     image.sections[2].link = 2;
     assert!(selection.check_output(&image, live).is_err());
 }
+
+#[test]
+fn unnamed_section_signatures_distinguish_different_comdats() {
+    // GCC's libstdc++ uses the section itself as a SystemTap base signature.
+    let source = r#"
+.section .stapsdt.base,"aG",@progbits,.stapsdt.base,comdat
+.weak _.stapsdt.base
+.hidden _.stapsdt.base
+_.stapsdt.base: .byte 0
+"#;
+    let bytes = assemble("as", source);
+    let other = assemble("as", &source.replace(".stapsdt.base", ".rodata.other"));
+    let obj = parse(&bytes).unwrap();
+    let base = index(&obj, b".stapsdt.base");
+    let sig = obj.sections[index(&obj, b".group")].info;
+    assert_eq!(obj.symbols[sig].kind, elf::STT_SECTION);
+    assert_eq!(bald_validate_groups::signatures(&obj).unwrap()[base], Some(b".stapsdt.base".as_slice()));
+    let result = select(&[obj, parse(&other).unwrap(), parse(&bytes).unwrap()]).unwrap();
+    assert_eq!(result.discarded, BTreeSet::from([(2, base)]));
+    let mut bad = parse(&bytes).unwrap();
+    bad.symbols[sig].value = 1;
+    assert!(select(&[bad]).is_err());
+}

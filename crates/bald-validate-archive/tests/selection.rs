@@ -411,3 +411,25 @@ fn plugin_cannot_hide_a_fat_lto_object_in_an_unused_archive_member() {
         assert!(matches!(result,Err(Error::Unsupported(s)) if s.contains("native-only")));
     }
 }
+
+#[test]
+fn gnu_unique_objects_in_an_archive_participate_in_extraction() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let entry = object(dir, "start.o", ".globl _start\n_start: ret\n");
+    let demand = object(dir, "use.o", ".quad unique\n");
+    let provider = object(
+        dir,
+        "provider.o",
+        r#"
+.section .bss.unique,"awG",@nobits,unique,comdat
+.globl unique
+.type unique,@gnu_unique_object
+unique: .zero 8
+.size unique,8
+"#,
+    );
+    let lib = archive(dir, "lib.a", &["provider.o"]);
+    assert_eq!(select(&[&entry, &lib]).unwrap(), [&entry[..]]);
+    assert_eq!(select(&[&entry, &demand, &lib]).unwrap(), [&entry[..], &demand, &provider]);
+}

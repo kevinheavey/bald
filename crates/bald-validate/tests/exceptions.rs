@@ -224,7 +224,36 @@ void _start(void) {
             ]),
         );
     }
-    let argv = driver(dir, &fs::canonicalize(linker).unwrap());
+    reject_redirected_cold_lsda(dir, &fs::canonicalize(linker).unwrap());
+}
+
+#[test]
+fn the_cold_path_has_its_own_typed_handler_table() {
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    compile(dir, "g++", "-fpic", "stub", STUB);
+    fs::write(dir.join("handler.cc"), HANDLER).unwrap();
+    run(
+        dir,
+        Command::new("g++").args([
+            "-c",
+            "-O2",
+            "-fpic",
+            "-freorder-blocks-and-partition",
+            "-ffunction-sections",
+            "-fdata-sections",
+            "-fno-stack-protector",
+            "-fcf-protection=none",
+            "-fno-ident",
+            "handler.cc",
+        ]),
+    );
+    reject_redirected_cold_lsda(dir, &fs::canonicalize(linker).unwrap());
+}
+
+fn reject_redirected_cold_lsda(dir: &Path, linker: &Path) {
+    let argv = driver(dir, linker);
     let cmd = capture(dir, &argv).unwrap();
     let output = fs::read(dir.join("app")).unwrap();
     validate_invocation(&cmd, &output).unwrap();

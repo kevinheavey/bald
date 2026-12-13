@@ -1,0 +1,314 @@
+//! Translation of GCC/Clang x86-64 C cleanup and C++ exception references. For these
+//! encodings the LSDA is ordinary read-only data. Only its type slots can
+//! be relocated. The enclosing field checker verifies their exact targets
+//! and all other bytes against the original contribution.
+#![forbid(unsafe_code)]
+use bald_validate_elf::{Elf, Rela};
+use std::collections::{BTreeMap, BTreeSet};
+
+type Result<T> = std::result::Result<T, &'static str>;
+
+// An indirect encoding points at a relocated, pointer-sized cell. GCC
+// uses a hidden weak COMDAT. Clang also uses local cells for type info.
+pub fn target<'a>(obj: &Elf<'a>, field: &Rela, indirect: bool) -> Result<&'a [u8]> {
+    let symbol = obj.symbols.get(field.symbol).ok_or("missing exception reference")?;
+    if field.addend != 0 {
+        return Err("exception reference with offset");
+    }
+    if !indirect {
+        return Ok(symbol.name);
+    }
+    let slot = obj.sections.get(symbol.section).ok_or("missing indirect reference cell")?;
+    let named = (symbol.bind, symbol.kind, symbol.vis, symbol.size) == (2, 1, 2, 8);
+    if symbol.value != 0
+        || slot.data != [0; 8]
+        || slot.flags & !0x200 != 3
+        || slot.kind != 1
+        || !named && (symbol.bind, symbol.kind) != (0, 3)
+    {
+        return Err("unsupported indirect reference cell");
+    }
+    let mut fields = obj.relas.iter().filter(|r| r.section == symbol.section);
+    let r = fields.next().ok_or("missing indirect reference relocation")?;
+    let target = obj.symbols.get(r.symbol).ok_or("missing indirect reference target")?.name;
+    if fields.next().is_some()
+        || (r.offset, r.kind, r.addend) != (0, 1, 0)
+        || named && symbol.name.strip_prefix(b"DW.ref.") != Some(target)
+    {
+        return Err("wrong indirect reference relocation");
+    }
+    Ok(target)
+}
+
+// A single input section can contain consecutive records for different
+// functions or hot and cold ranges. Keep the range and encoding of the
+// owning FDE for each distinct start offset.
+#[derive(Default)]
+pub struct Tables {
+    entries: BTreeMap<usize, BTreeMap<usize, Record>>,
+}
+struct Record {
+    c_cleanup: bool,
+    indirect: bool,
+    range: u32,
+}
+
+impl Tables {
+    /// Inspect a CIE personality and FDE table relocation. Returns the
+    /// section index used to derive the relocated LSDA address.
+    pub fn add(
+        &mut self,
+        obj: &Elf<'_>,
+        personality: &Rela,
+        table: &Rela,
+        indirect: bool,
+        range: u32,
+    ) -> Result<usize> {
+        let symbol = obj.symbols.get(personality.symbol).ok_or("missing personality")?;
+        let handler = target(obj, personality, indirect)?;
+        if !matches!(handler, b"__gxx_personality_v0" | b"__gcc_personality_v0") || symbol.bind == 0 {
+            return Err("unsupported personality reference");
+        }
+        let symbol = obj.symbols.get(table.symbol).ok_or("missing LSDA")?;
+        let index = symbol.section;
+        let section = obj.sections.get(index).ok_or("missing LSDA section")?;
+        if (symbol.bind, symbol.kind, symbol.value) != (0, 3, 0)
+            || !(section.name == b".gcc_except_table" || section.name.starts_with(b".gcc_except_table."))
+            || section.flags & !0x200 != 2
+            || section.kind != 1
+        {
+            return Err("expected an LSDA section symbol");
+        }
+        let offset = usize::try_from(table.addend).map_err(|_| "invalid LSDA offset")?;
+        let record = Record { c_cleanup: handler == b"__gcc_personality_v0", indirect, range };
+        if offset >= section.data.len() || self.entries.entry(index).or_default().insert(offset, record).is_some() {
+            return Err("invalid or duplicate LSDA offset");
+        }
+        Ok(index)
+    }
+
+    /// Require every referenced section to be partitioned into complete
+    /// records. The inner length and type offsets must agree with the outer
+    /// FDE boundaries. Relocation offsets are relative to the whole section.
+    pub fn finish(self, obj: &Elf<'_>) -> Result<()> {
+        for (index, records) in self.entries {
+            let data = obj.sections.get(index).ok_or("missing LSDA section")?.data;
+            let mut end = data.len();
+            for (start, record) in records.into_iter().rev() {
+                let bytes = data.get(start..end).ok_or("invalid LSDA bounds")?;
+                if record.c_cleanup && !bytes.starts_with(&[0xff, 0xff, 1]) {
+                    return Err("unexpected type table in C cleanup");
+                }
+                let mut fields = Vec::new();
+                for r in
+                    obj.relas.iter().filter(|r| r.section == index && (start as u64..end as u64).contains(&r.offset))
+                {
+                    if !target(obj, r, record.indirect)?.starts_with(b"_ZTI") {
+                        return Err("expected C++ type information");
+                    }
+                    fields.push(Rela { offset: r.offset - start as u64, ..*r });
+                }
+                lsda(bytes, fields.iter(), record.range, record.indirect)?;
+                end = start;
+            }
+            if end != 0 || obj.relas.iter().any(|r| r.section == index && r.offset >= data.len() as u64) {
+                return Err("incomplete LSDA coverage");
+            }
+        }
+        Ok(())
+    }
+}
+
+struct Reader<'a> {
+    bytes: &'a [u8],
+    at: usize,
+}
+
+impl Reader<'_> {
+    fn byte(&mut self) -> Result<u8> {
+        let b = *self.bytes.get(self.at).ok_or("truncated LSDA")?;
+        self.at += 1;
+        Ok(b)
+    }
+
+    fn leb(&mut self, signed: bool) -> Result<i64> {
+        let mut v = 0;
+        for shift in [0, 7, 14, 21, 28] {
+            let b = self.byte()?;
+            v |= i64::from(b & 0x7f) << shift;
+            if b < 128 {
+                return Ok(if signed && b & 0x40 != 0 { v - (128_i64 << shift) } else { v });
+            }
+        }
+        Err("oversized LSDA LEB128")
+    }
+
+    fn unsigned(&mut self) -> Result<usize> {
+        usize::try_from(self.leb(false)?).map_err(|_| "LSDA offset overflow")
+    }
+
+    fn end(&mut self) -> Result<usize> {
+        self.unsigned()?.checked_add(self.at).filter(|v| *v <= self.bytes.len()).ok_or("truncated LSDA table")
+    }
+}
+
+// One function per LSDA. Omitted LPStart means that a
+// landing pad and every protected interval are offsets from the FDE PC.
+fn lsda<'a>(bytes: &[u8], relocs: impl Iterator<Item = &'a Rela>, range: u32, indirect: bool) -> Result<()> {
+    let mut input = Reader { bytes, at: 0 };
+    if input.byte()? != 0xff {
+        return Err("explicit LSDA landing pad base");
+    }
+    let encoding = input.byte()?;
+    let base = match encoding {
+        0xff => None,
+        n if n == if indirect { 0x9b } else { 3 } => Some(input.end()?),
+        _ => return Err("unknown LSDA type encoding"),
+    };
+    if input.byte()? != 1 {
+        return Err("expected ULEB128 call-site fields");
+    }
+    let actions = input.end()?;
+    let mut end = 0;
+    if base.unwrap_or(actions) != bytes.len() || actions > bytes.len() {
+        return Err("LSDA extent disagrees with FDE boundary");
+    }
+    let mut pending = BTreeSet::new();
+    while input.at < actions {
+        let start = input.unsigned()?;
+        let length = input.unsigned()?;
+        let landing = input.unsigned()?;
+        let action = input.unsigned()?;
+        if start < end
+            || start > range as usize
+            || length > range as usize - start
+            || landing >= range as usize
+            || landing == 0 && action != 0
+        {
+            return Err("LSDA call site outside FDE or overlapping");
+        }
+        end = start + length;
+        if action != 0 {
+            pending.insert(actions.checked_add(action - 1).ok_or("LSDA action overflow")?);
+        }
+    }
+    if input.at != actions {
+        return Err("partial LSDA call site");
+    }
+    // GCC can duplicate the action table on the split cold path even
+    // when it is only referenced from the hot path. Decode complete
+    // records sequentially, including those unused type slots. The
+    // displacement to another action is relative to the second SLEB.
+    let mut links = BTreeMap::new();
+    let mut slots = BTreeSet::new();
+    let mut limit = bytes.len();
+    while input.at < limit {
+        let pos = input.at;
+        if limit - pos <= 3 && bytes[pos..limit].iter().all(|&b| b == 0) && !pending.contains(&pos) {
+            break; // alignment before the first type slot
+        }
+        let filter = usize::try_from(input.leb(true)?).map_err(|_| "negative LSDA exception specification")?;
+        if filter != 0 {
+            let slot =
+                filter.checked_mul(4).and_then(|delta| base?.checked_sub(delta)).ok_or("invalid LSDA type index")?;
+            slots.insert(slot);
+            limit = limit.min(slot);
+        }
+        let next = input.at;
+        let delta = isize::try_from(input.leb(true)?).map_err(|_| "LSDA action displacement overflow")?;
+        if input.at > limit {
+            return Err("LSDA action overlaps type table");
+        }
+        let target =
+            if delta == 0 { None } else { Some(next.checked_add_signed(delta).ok_or("LSDA action overflow")?) };
+        links.insert(pos, target);
+        pending.remove(&pos);
+    }
+    if !pending.is_empty() {
+        return Err("call site references a missing action");
+    }
+    // Follow every chain at most once. A jump into an operand cannot
+    // masquerade as an independently decodable action.
+    let mut complete = BTreeSet::new();
+    for &pos in links.keys() {
+        let mut path = BTreeSet::new();
+        let mut next = Some(pos);
+        while let Some(at) = next {
+            if complete.contains(&at) {
+                break;
+            }
+            if !path.insert(at) {
+                return Err("cyclic action chain");
+            }
+            next = *links.get(&at).ok_or("not an action boundary")?;
+        }
+        complete.extend(path);
+    }
+    for field in relocs {
+        let at = usize::try_from(field.offset).map_err(|_| "LSDA relocation offset")?;
+        if field.kind != if indirect { 2 } else { 10 } || !slots.remove(&at) {
+            return Err("relocation outside LSDA type table");
+        }
+    }
+    for at in slots {
+        if bytes[at..at + 4] != [0; 4] {
+            return Err("nonzero unrelocated exception type");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+#[cfg(not(kani))]
+fn call_sites_actions_and_type_references_are_bounded_by_their_owner() {
+    // One protected byte. A catch-all follows the typed handler.
+    let bytes = [0xff, 3, 21, 1, 4, 1, 1, 2, 3, 2, 0, 1, 0x7d, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    let field = Rela { section: 0, offset: 20, kind: 10, symbol: 1, addend: 0 };
+    let check = |data: &[u8], r| lsda(data, std::iter::once(&r), 3, false);
+    check(&bytes, field).unwrap();
+    for end in 0..bytes.len() {
+        assert!(check(&bytes[..end], field).is_err());
+    }
+    for (pos, value) in [
+        (1, 0x9b),  // indirect type encoding in a direct CIE
+        (4, 3),     // partial call site
+        (6, 3),     // protected range too large
+        (7, 3),     // landing pad just past end
+        (8, 24),    // action beyond table
+        (11, 0x7f), // negative filter
+        (11, 4),    // type overlaps call-site table
+        (12, 0x7f), // cycle back to itself
+        (16, 1),    // unrelocated nonzero type
+    ] {
+        let mut bad = bytes;
+        bad[pos] = value;
+        assert!(check(&bad, field).is_err(), "{pos}");
+    }
+    assert!(check(&bytes, Rela { offset: 12, ..field }).is_err());
+    assert!(check(&bytes, Rela { kind: 2, ..field }).is_err());
+}
+
+#[test]
+#[cfg(not(kani))]
+fn a_cold_cleanup_starts_after_the_previous_call_sites() {
+    let data = [0xff, 0xff, 1, 4, 1, 2, 4, 0, 0xff, 0xff, 1, 4, 0, 2, 0, 0];
+    let check = |bytes: &[u8]| lsda(bytes, std::iter::empty(), 5, true);
+    check(&data[..8]).unwrap();
+    check(&data[8..]).unwrap();
+    for offset in 0..=data.len() {
+        if offset != 8 {
+            assert!(check(&data[..offset]).is_err());
+        }
+    }
+}
+
+#[test]
+#[cfg(not(kani))]
+fn split_handler_keeps_unused_type_info_on_the_cold_path() {
+    let bytes = [0xff, 0x9b, 21, 1, 4, 36, 5, 0, 0, 2, 0, 1, 0x7d, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    let r = Rela { section: 1, offset: 20, kind: 2, symbol: 0, addend: 0 };
+    lsda(&bytes, std::iter::once(&r), 51, true).unwrap();
+    let mut invalid = bytes;
+    invalid[12] = 0x7e; // second byte of an action
+    assert!(lsda(&invalid, std::iter::once(&r), 51, true).is_err());
+}

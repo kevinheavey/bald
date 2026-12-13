@@ -73,7 +73,7 @@ pub fn signatures<'a>(obj: &Elf<'a>) -> Result<Vec<Option<&'a [u8]>>, ReadError>
     let mut seen = BTreeSet::new();
     for (index, group) in obj.sections.iter().enumerate().filter(|(_, s)| s.kind == elf::SHT_GROUP) {
         members(obj, index, group, &mut member_of)?;
-        let name = obj.symbols[group.info].name;
+        let name = signature(obj, group);
         if !seen.insert(name) {
             return Err(ReadError::Unsupported(format!(
                 "repeated COMDAT signature {:?}",
@@ -92,7 +92,7 @@ pub fn signatures<'a>(obj: &Elf<'a>) -> Result<Vec<Option<&'a [u8]>>, ReadError>
             check_ordered(s, owner, group, member_of[s.link])?;
             group = member_of[s.link];
         }
-        result.push(group.map(|id| obj.symbols[obj.sections[id].info].name));
+        result.push(group.map(|id| signature(obj, &obj.sections[id])));
     }
     Ok(result)
 }
@@ -106,8 +106,7 @@ pub fn select(objects: &[Elf<'_>]) -> Result<Selection, ReadError> {
         let mut member_of = vec![None; obj.sections.len()];
         for (index, group) in obj.sections.iter().enumerate().filter(|(_, s)| s.kind == elf::SHT_GROUP) {
             let members = members(obj, index, group, &mut member_of)?;
-            let signature = obj.symbols[group.info];
-            if !signatures.insert(signature.name) {
+            if !signatures.insert(signature(obj, group)) {
                 result.discarded.extend(members.into_iter().map(|idx| (file, idx)));
                 continue;
             }
@@ -155,6 +154,14 @@ pub fn select(objects: &[Elf<'_>]) -> Result<Selection, ReadError> {
         }
     }
     Ok(result)
+}
+
+// An assembler can use an unnamed STT_SECTION as its group
+// signature. In that case the signature is the member section name.
+// Called only for a group already checked by members().
+fn signature<'a>(obj: &Elf<'a>, group: &Section<'_>) -> &'a [u8] {
+    let sig = obj.symbols[group.info];
+    if sig.kind == elf::STT_SECTION { obj.sections[sig.section].name } else { sig.name }
 }
 
 fn members(
@@ -209,10 +216,16 @@ fn members(
         && sig.kind == elf::STT_NOTYPE
         && sig.value == 0
         && sig.size == 0;
+    let named_section = sig.kind == elf::STT_SECTION
+        && sig.name.is_empty()
+        && sig.bind == elf::STB_LOCAL
+        && sig.value == 0
+        && sig.size == 0
+        && obj.sections.get(sig.section).is_some_and(|s| !s.name.is_empty());
+    let unique = sig.bind == elf::STB_GNU_UNIQUE && sig.kind == elf::STT_OBJECT;
     if group.info == 0
-        || sig.name.is_empty()
-        || sig.bind > elf::STB_WEAK
-        || sig.kind > elf::STT_FUNC
+        || !named_section && (sig.name.is_empty() || sig.kind > elf::STT_FUNC)
+        || sig.bind > elf::STB_WEAK && !unique
         || !marker && !(members.contains(&sig.section) && obj.sections[sig.section].flags & ALLOC != 0)
     {
         return Err(format!("invalid signature for group {index}").into());
