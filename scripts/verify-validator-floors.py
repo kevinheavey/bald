@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -61,33 +62,45 @@ def corruptions(image, obj):
     yield "pthread_create redirected to pthread_join", "expected target", bad
 
 
-def controls(directory, manifest, obj, args):
-    # Re-pin only the changed image in a separate bundle. A stale digest
+def controls(directory, manifest, cases, args, *, modes=False):
+    # Re-pin only the changed image or command in a separate bundle. A stale digest
     # or missing blob is a harness failure, not a semantic rejection.
-    image = (directory / manifest["output_sha256"]).read_bytes()
     checks = []
     with tempfile.TemporaryDirectory(dir=directory.parent) as tmp:
         damaged = Path(tmp)
         for blob in directory.iterdir():
             if blob.name != "manifest.json":
                 os.link(blob, damaged / blob.name)
-        for label, reason, bad in corruptions(image, obj):
+
+        def reject(label, changed, code, reason):
+            path = damaged / "manifest.json"
+            path.write_text(json.dumps(changed))
+            result = subprocess.run([args.validator, "--replay-capture", damaged, sha256_file(path)],
+                                    capture_output=True, text=True, timeout=args.timeout)
+            require(result.returncode == code and reason in result.stderr, f"{label}: {result}")
+            checks.append(label)
+
+        for label, reason, bad in cases:
             digest = hashlib.sha256(bad).hexdigest()
             with (damaged / digest).open("xb") as f:
                 f.write(bad)
-            path = damaged / "manifest.json"
-            path.write_text(json.dumps(dict(manifest, output_sha256=digest)))
-            result = subprocess.run([args.validator, "--replay-capture", damaged, sha256_file(path)],
-                                    capture_output=True, text=True, timeout=args.timeout)
-            require(result.returncode == 1 and reason in result.stderr, f"{label}: {result}")
-            checks.append(label)
+            reject(label, dict(manifest, output_sha256=digest), 1, reason)
+        if modes:
+            record = manifest["record"]
+            argv = record["argv"].copy()
+            argv.remove("--incremental")
+            implicit = dict(record, argv=argv)
+            reject("implicit layout", dict(manifest, record=implicit), 2, "explicit executable layout")
+            full = dict(record, argv=argv + ["--no-incremental"])
+            reject("full layout", dict(manifest, record=full), 1, "unexplained GOT entries")
     return checks
 
 
-def execute(work, name):
+def execute(work, name, expected=0):
     output = work / "scratch.bin"
     run = subprocess.run([work / "app", "1", output], input=f"{name}.o\n", cwd=work, text=True,
-                         check=True, capture_output=True, timeout=30)
+                         capture_output=True, timeout=30)
+    require(run.returncode == expected, f"{name}: expected {expected}, got {run.returncode}: {run.stderr}")
     if name == "output-copy-floor":
         require(run.stdout.count("threads=1  cold") == 5 and not output.exists(), run.stdout)
     else:
@@ -122,8 +135,94 @@ def probe(cc, name, args):
             path.unlink()
         row = survey.replay(name, frozen, pin, args)
         require(row["status"] == "verified" and not row["blockers"], str(row))
-        row.update(libc_sha256=libc, source_sha256=sha256_file(source), controls=controls(frozen, bundle, original, args))
+        cases = corruptions((frozen / bundle["output_sha256"]).read_bytes(), original)
+        row.update(libc_sha256=libc, source_sha256=sha256_file(source), controls=controls(frozen, bundle, cases, args))
         return row
+
+
+def history(cc, name, args):
+    """Start a new compiler/linker process each time, sharing only the work tree."""
+    source = (ROOT / "perf/floors" / (name + ".c")).read_text()
+    require(source.rstrip().endswith("return 0;\n}"), "unexpected floor main")
+    prefix = "extern int dep(void); extern int extra(void);\n" + source.rsplit("return 0;", 1)[0]
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        driver = work / "ld.bfd"
+        driver.symlink_to(args.linker.resolve(strict=True))
+        shim = work / "shim"
+        shim.mkdir()
+        wrapper = shim / "ld.bfd"
+        wrapper.write_text('#!/bin/sh\nexec "$SNAPSHOT" run "$DEST" "$REAL" "$@" >"$DEST.pin"\n')
+        wrapper.chmod(0o700)
+        env = dict(capture.apps.controlled_environment(), SNAPSHOT=str(args.snapshot.resolve()), REAL=str(driver))
+        objects = [name + ".o", "dep.o"]
+        stages = []
+
+        def compile_one(unit, code):
+            (work / (unit + ".c")).write_text(code)
+            subprocess.run([cc, "-O2", "-pthread", "-c", unit + ".c", "-o", unit + ".o"],
+                           cwd=work, env=env, check=True, timeout=args.timeout)
+
+        def publish(label, route, expected):
+            dest = work / label
+            command = [cc, "-B", shim, "-fuse-ld=bfd", "-fno-use-linker-plugin", "-static", "-pthread",
+                       "-Wl,--incremental,--eh-frame-hdr,--no-fork,--threads=1,--stats", "-o", "app", *objects]
+            run = subprocess.run(command, cwd=work, env=dict(env, DEST=str(dest)), capture_output=True,
+                                 text=True, timeout=args.timeout)
+            routes = re.findall(r"^bald:\s+(startup|null-link|patch-link|replace-link):", run.stderr, re.M)
+            require(run.returncode == 0 and routes == [route], f"{label}: {run.stderr}")
+            if label == "structural":
+                require("fast relink declined: proof: the command line changed" in run.stderr, run.stderr)
+            manifest = json.loads((dest / "manifest.json").read_bytes())
+            require(sha256_file(work / "app") == manifest["output_sha256"], f"{label}: unsealed output")
+            observed = {Path(f["path"]): f["sha256"] for f in manifest["files"] if f["sha256"]}
+            for obj in objects:
+                require(observed[work / obj] == sha256_file(work / obj), f"{label}: unsealed {obj}")
+            execute(work, name, expected)
+            stages.append((label, route, expected))
+
+        # Change only the exit status. Preserve each application's worker
+        # and I/O paths, and observe the dependency after each new process.
+        compile_one(name, prefix + "return 11 + dep();\n}\n")
+        compile_one("dep", "int dep(void) { return 21; }\n")
+        publish("cold", "startup", 32)
+        publish("noop", "null-link", 32)
+        compile_one(name, prefix + "return 12 + dep();\n}\n")
+        publish("leaf", "patch-link", 33)
+        compile_one("dep", "int dep(void) { return 22; }\n")
+        publish("dependency", "patch-link", 34)
+        compile_one(name, prefix + "return 12 + dep() + extra();\n}\n")
+        compile_one("extra", "int extra(void) { return 6; }\n")
+        objects.append("extra.o")
+        publish("structural", "startup", 40)
+        compile_one("dep", "int dep(void) { return 23; }\n")
+        publish("after-fallback", "patch-link", 41)
+        publish("restart", "null-link", 41)
+
+        # The linker, output and current objects are unavailable at replay.
+        for filename in [*objects, "app", "ld.bfd"]:
+            (work / filename).unlink()
+        previous = None
+        rows = []
+        for label, route, expected in stages:
+            dest = work / label
+            pin = (work / (label + ".pin")).read_text().strip()
+            row = survey.replay(name, dest, pin, args)
+            require(row["status"] == "verified" and not row["blockers"], str(row))
+            manifest = json.loads((dest / "manifest.json").read_bytes())
+            image = (dest / row["output_sha256"]).read_bytes()
+            row.update(stage=label, route=route, expected_exit=expected, controls=[])
+            if previous is None:
+                row["controls"] = controls(dest, manifest, [], args, modes=True)
+            elif route == "null-link":
+                require(image == previous, f"{label}: changed no-op image")
+            else:
+                # A new object can change entry, extents or symbols first.
+                reason = "contradiction:" if label == "structural" else "unrelocated byte"
+                row["controls"] = controls(dest, manifest, [("stale image", reason, previous)], args)
+            previous = image
+            rows.append(row)
+        return rows
 
 
 def main():
@@ -132,6 +231,7 @@ def main():
     parser.add_argument("--linker", type=Path, required=True)
     parser.add_argument("--snapshot", type=Path, required=True, help="link_snapshot example binary")
     parser.add_argument("--validator", type=Path, required=True)
+    parser.add_argument("--edits", action="store_true", help="also check a seven-stage incremental history")
     parser.add_argument("--json", type=Path, help="local result and per-run samples")
     parser.add_argument("--runs", type=int, default=3, help="samples per metric, 0 to omit timing and GNU time")
     parser.set_defaults(timeout=120, max_ms=None, max_rss_kib=None)
@@ -147,6 +247,10 @@ def main():
         for name in PROGRAMS:
             row = probe(Path(compiler).absolute(), name, args)
             row["compiler"] = version
+            if args.edits:
+                row["history"] = history(Path(compiler).absolute(), name, args)
+                print(name, "verified", len(row["history"]), "incremental stages,",
+                      sum(len(s["controls"]) for s in row["history"]), "negative controls", flush=True)
             report["programs"].append(row)
             print(name, row["libc_sha256"][:12], row["replay_bytes"], "replay bytes,",
                   len(row["controls"]), "rejections", row.get("samples", {}), flush=True)

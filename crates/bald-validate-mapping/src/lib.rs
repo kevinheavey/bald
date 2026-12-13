@@ -1,4 +1,6 @@
 //! Verify ELF64 mappings using only the output headers and requested bases.
+#![forbid(unsafe_code)]
+
 use bald_validate_elf::ReadError::{Malformed as Contradiction, Unsupported};
 use bald_validate_elf::{Elf, ReadError as Error, Section, Segment};
 
@@ -131,7 +133,7 @@ fn check_loads(
         .iter()
         // The separately checked TLS module zero-fills .tbss. It can
         // overlap ordinary data and does not occupy space in a PT_LOAD.
-        .filter(|s| !((!dynamic || shared) && s.name == b".tbss" && s.kind == 8 && s.flags == 0x403))
+        .filter(|s| !((!dynamic || shared || client) && s.name == b".tbss" && s.kind == 8 && s.flags == 0x403))
         .filter(|s| s.flags & 2 != 0 && (s.size != 0 || replaced.is_some() && s.name.starts_with(b".bald.")))
         .collect();
     sections.sort_unstable_by_key(|s| s.addr);
@@ -174,7 +176,7 @@ fn check_loads(
                 continue;
             }
             GNU_RELRO => continue,
-            7 if !dynamic || shared => continue, // PT_TLS is checked against the input module.
+            7 if !dynamic || shared || client => continue, // PT_TLS is checked against the input module.
             // Separate note checkers match payloads and their headers.
             NOTE if properties || other_notes => continue,
             GNU_PROPERTY if properties => continue,
@@ -351,7 +353,7 @@ fn check_contents(
             b".gnu.version_r" | b".rela.plt" if dynamic => 4,
             b".plt" | b".plt.got" if dynamic && s.kind == 1 && s.flags == 6 => 5,
             b".dynamic" if dynamic => 6,
-            b".tdata" if (!dynamic || elf.entry == 0) && s.kind == 1 && s.flags == 0x403 => 6,
+            b".tdata" if (!dynamic || client || elf.entry == 0) && s.kind == 1 && s.flags == 0x403 => 6,
             b".preinit_array" | b".init_array" | b".fini_array" if !dynamic || client => 6,
             b".got" | b".got.plt" if s.kind == 1 && s.flags == 3 => 6,
             b".data.rel.ro" if s.kind == 1 && s.flags == 3 => 6,

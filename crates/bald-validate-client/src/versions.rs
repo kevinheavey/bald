@@ -22,12 +22,37 @@ impl<'a> Versions<'a> {
     }
 }
 
+/// Packed glibc links require an ABI version even though no imported
+/// symbol refers to it. Require the exact version marker in the frozen
+/// provider, not a string found in the candidate executable.
+pub(super) fn relr_requirement(
+    libraries: &[Dependency<'_>],
+    needed: &[usize],
+) -> Result<Option<Version<'static>>, ReadError> {
+    const ABI: &[u8] = b"GLIBC_ABI_DT_RELR";
+    let Some(&index) = needed.iter().find(|&&i| libraries[i].library.soname() == b"libc.so.6") else {
+        return Ok(None);
+    };
+    let marker = libraries[index].library.lookup(ABI, Some(ABI));
+    if !marker.is_some_and(|e| {
+        let s = e.symbol;
+        e.default
+            && (s.bind, s.kind, s.vis, s.section, s.value, s.size)
+                == (elf::STB_GLOBAL, elf::STT_OBJECT, elf::STV_DEFAULT, usize::from(elf::SHN_ABS), 0, 0)
+    }) {
+        return Err(ReadError::Unsupported("libc without a GLIBC_ABI_DT_RELR provider marker".into()));
+    }
+    Ok(Some((index, ABI)))
+}
+
 pub(super) fn read<'a>(
     view: &mut dynamic::Tables<'a>,
     libraries: &[Dependency<'_>],
     imports: &Imports<'_>,
+    abi: Option<Version<'_>>,
 ) -> Result<Versions<'a>, ReadError> {
     let mut expected = imports.keys().filter_map(|&(_, version)| version).collect::<BTreeSet<_>>();
+    expected.extend(abi);
     let mut versions = Versions { rows: None, names: BTreeMap::new() };
     let rows = view.section(b".gnu.version");
     let needs = view.section(b".gnu.version_r");

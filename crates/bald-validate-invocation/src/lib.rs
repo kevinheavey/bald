@@ -92,7 +92,9 @@ pub struct Invocation {
     pub emit_relocs: bool,
     pub icf: Option<Icf>,
     pub keep_unique: Vec<String>,
+    /// Neither flag is true if the command left layout policy implicit.
     pub no_incremental: bool,
+    pub incremental: bool,
     pub build_id: bald_validate_build_id::BuildId,
     pub pie: bool,
     pub shared: bool,
@@ -109,14 +111,39 @@ pub struct Invocation {
 }
 
 impl Invocation {
-    /// These output flags are checkable only after establishing the static
-    /// executable profile. Preserve their exact spellings in old captures.
+    /// Explicit GNU static CRT links only. The caller must also prove the
+    /// selected objects contain the startup records for this layout.
+    pub fn incremental_crt(&self) -> bool {
+        self.incremental
+            && !self.no_incremental
+            && self.driver == Driver::Gnu
+            && self.eh_frame_hdr
+            && !self.stripped
+            && !self.gc_sections
+            && !self.pie
+            && !self.shared
+            && !self.emit_relocs
+            && self.icf.is_none()
+            && self.gcc_plugin.is_none()
+            && self.inputs.iter().all(|i| i.state.static_only)
+            && !self.uses_dsos()
+    }
+
+    pub fn uses_dsos(&self) -> bool {
+        self.inputs.iter().any(|file| file.bytes.starts_with(b"\x7fELF") && file.bytes.get(16..18) == Some(&[3, 0]))
+    }
+
+    /// The hosted profile must check eager binding and the absence of
+    /// stripped debug sections. Keep exact spellings in old captures.
     pub fn checkable_options(&self) -> bool {
         self.unchecked.is_empty()
             || self.no_incremental
                 && !self.shared
-                && !self.pie
-                && self.unchecked.iter().all(|flag| matches!(flag.as_str(), "-z relro" | "-z now" | "-O1"))
+                && (!self.pie || self.interpreter.is_some() && self.uses_dsos())
+                && self.unchecked.iter().all(|flag| {
+                    matches!(flag.as_str(), "-z relro" | "-z now" | "-O1")
+                        || flag == "--strip-debug" && self.interpreter.is_some() && self.uses_dsos()
+                })
     }
 }
 
@@ -205,7 +232,8 @@ pub fn inventory_with(
         emit_relocs: flags.emit_relocs,
         icf: flags.icf,
         keep_unique: flags.keep_unique,
-        no_incremental: flags.no_incremental,
+        no_incremental: flags.incremental == Some(false),
+        incremental: flags.incremental == Some(true),
         build_id: flags.build_id,
         pie: flags.pie,
         shared: flags.shared,

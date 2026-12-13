@@ -413,3 +413,25 @@ fn gcc_plugin_requires_its_driver_protocol_and_matching_operands() {
     });
     assert!(matches!(missing, Err(Error::Io(_))));
 }
+
+#[test]
+fn incremental_crt_requires_an_explicit_static_driver_profile() {
+    let capture = |argv: &[OsString]| capture_with(Path::new("/test"), argv, |_| Ok(vec![0])).unwrap();
+    let mut raw = args(&["ld.bfd", "-static", "--eh-frame-hdr", "--stats", "main.o"]);
+    let implicit = capture(&raw);
+    assert!(!implicit.incremental_crt() && !implicit.no_incremental);
+    raw.push("--no-incremental".into());
+    raw.push("--incremental".into());
+    let incremental = capture(&raw);
+    assert!(incremental.incremental_crt() && !incremental.no_incremental);
+    for other in ["--no-incremental", "-pie", "-shared", "-s", "--gc-sections", "--no-eh-frame-hdr", "-q"] {
+        raw.push(other.into());
+        assert!(!capture(&raw).incremental_crt(), "{other}");
+        raw.pop();
+    }
+    raw[0] = "ld.lld".into();
+    assert!(!capture(&raw).incremental_crt());
+    raw[0] = "ld.bfd".into();
+    raw.extend(args(&["-Bdynamic", "another.o"]));
+    assert!(!capture(&raw).incremental_crt());
+}

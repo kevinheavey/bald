@@ -46,6 +46,16 @@ int run(int n) {
 #[test]
 #[ignore = "requires g++, static libstdc++ and glibc, Bald and the link_snapshot example"]
 fn static_constructor_and_cleanup_on_both_exception_paths() {
+    check("-static", "-fPIE");
+}
+
+#[test]
+#[ignore = "requires g++, libstdc++ and glibc, Bald and the link_snapshot example"]
+fn hosted_pic_personality_and_typeinfo_imports() {
+    check("-pie", "-fPIC");
+}
+
+fn check(mode: &str, pic: &str) {
     let dir = tempfile::tempdir().unwrap();
     let unit = |name: &str, body: &str| {
         let path = dir.path().join(name);
@@ -59,12 +69,13 @@ fn static_constructor_and_cleanup_on_both_exception_paths() {
         "g++",
         "bfd",
         &format!("{SHARED}{MAIN}"),
-        &["-static", "-O0", "-fPIE", "-Wl,--build-id=0x1234abcd", call.to_str().unwrap(), handler.to_str().unwrap()],
+        &[mode, "-O0", pic, "-Wl,--build-id=0x1234abcd", call.to_str().unwrap(), handler.to_str().unwrap()],
         b"",
     );
     let coverage = validate_invocation(&saved.invocation, &saved.image).unwrap();
     assert!(coverage.frames > 0 && coverage.fields > 0);
-    let image = parse(&saved.image).unwrap();
+    let read = if mode == "-pie" { bald_validate_elf::parse_pie } else { parse };
+    let image = read(&saved.image).unwrap();
     let symbol = |name: &[u8]| {
         let mut rows = image.symbols.iter().filter(|s| s.name == name);
         let s = *rows.next().unwrap_or_else(|| panic!("missing {:?}", String::from_utf8_lossy(name)));
@@ -95,10 +106,34 @@ fn static_constructor_and_cleanup_on_both_exception_paths() {
             image.symbols.iter().any(|s| s.name.starts_with(b"_GLOBAL__sub_I_") && *b == s.value.to_le_bytes())
         })
         .unwrap();
-    change(startup.offset + slot as u64 * 8, "relocation type");
+    let pointer_error = if mode == "-pie" { "unexpected RELA site or addend" } else { "relocation type" };
+    change(startup.offset + slot as u64 * 8, pointer_error);
     let data = section(b".data");
     for name in [b"DW.ref.__gxx_personality_v0".as_slice(), b"DW.ref._ZTIi"] {
-        change(data.offset + symbol(name).value - data.addr, "relocation type");
+        let why = if pic == "-fPIE" && name == b"DW.ref._ZTIi" { pointer_error } else { "relocation type" };
+        change(data.offset + symbol(name).value - data.addr, why);
+    }
+
+    if pic == "-fPIC" {
+        // Both cells refer to versioned imports. Redirect a loader write
+        // to the other valid slot, then swap only its dynamic symbol.
+        let rela = section(b".rela.dyn");
+        let cells = [b"DW.ref.__gxx_personality_v0".as_slice(), b"DW.ref._ZTIi"].map(|name| {
+            let at = symbol(name).value.to_le_bytes();
+            let index = rela.data.as_chunks::<24>().0.iter().position(|row| row[..8] == at).unwrap();
+            let start = rela.offset as usize + index * 24;
+            assert_eq!(saved.image[start + 8..start + 12], 1u32.to_le_bytes());
+            start
+        });
+        let [personality, info] = cells;
+        for (start, width) in [(0, 8), (12, 4)] {
+            let mut bad = saved.image.clone();
+            bad.copy_within(info + start..info + start + width, personality + start);
+            reject(&bad, "wrong DW.ref relocation");
+        }
+        change(personality as u64 + 16, "wrong DW.ref relocation");
+        let row = u32::from_le_bytes(saved.image[info + 12..info + 16].try_into().unwrap());
+        change(section(b".gnu.version").offset + u64::from(row) * 2, "version");
     }
 
     // Redirect a typed handler to a different valid LSDA from the

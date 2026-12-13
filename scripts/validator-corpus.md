@@ -90,3 +90,21 @@ instruction, change code from the selected libc member and redirect a real
 `pthread_create` call to `pthread_join`. Only the unmodified snapshot is timed.
 Use `--runs 0` for the same checks without GNU time. These programs are
 separate from the seven application workloads.
+
+Add `--edits` for seven more frozen links per program. The harness changes the
+exit status to expose a leaf constant, a dependency and finally a new object.
+Each stage starts a fresh compiler and linker against the same executable and
+cache. It requires a cold link, no-op, leaf patch, dependency patch, full
+fallback on the new object, another dependency patch and a restart no-op.
+Every image must run with the expected exit and pass replay after removal of
+the original objects and executable. Route diagnostics establish which code
+ran, independently of the Rust verdict. Four re-pinned stale images must
+contradict current inputs. A capture without an explicit layout must remain
+unsupported and a false nonincremental claim must contradict the GOT size.
+
+The incremental command profile here uses the GNU driver, static inputs,
+`--incremental --eh-frame-hdr`, no compiler plugin, no section GC and an
+unstripped executable with the checked CRT marker pair. It checks packed
+text and the incremental GOT reserve. This campaign covers patch and fallback
+on the three project programs. It does not cover re-placement or claim an
+edit history for any of the seven benchmark workloads.

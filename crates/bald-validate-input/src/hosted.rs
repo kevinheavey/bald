@@ -6,12 +6,26 @@ use bald_validate_elf::ReadError::{self, Unsupported};
 use bald_validate_invocation::{HashStyle as Style, Invocation, select_dynamic};
 use std::collections::BTreeMap;
 
-pub fn uses_dsos(cmd: &Invocation) -> bool {
-    cmd.inputs.iter().any(|file| file.bytes.starts_with(b"\x7fELF") && file.bytes.get(16..18) == Some(&[3, 0]))
-}
-
-pub fn with_client<R>(cmd: &Invocation, validate: impl FnOnce(&[&[u8]], Request<'_>) -> R) -> Result<R, ReadError> {
-    if cmd.relr && !cmd.pie || cmd.icf.is_some() || cmd.emit_relocs || cmd.gc_sections || !cmd.unchecked.is_empty() {
+pub fn with_client<R>(
+    cmd: &Invocation,
+    image: &[u8],
+    validate: impl FnOnce(&[&[u8]], Request<'_>) -> R,
+) -> Result<R, ReadError> {
+    if cmd.soname.is_some()
+        || cmd.version_script.is_some()
+        || !cmd.no_incremental
+        || cmd.entry.as_deref().is_some_and(|s| s != "_start")
+    {
+        return Err(Unsupported("dynamic executable profile".into()));
+    }
+    if cmd.unchecked.iter().any(|f| f == "--strip-debug") {
+        let out =
+            if cmd.pie { bald_validate_elf::parse_pie(image) } else { bald_validate_elf::parse_dynamic_exec(image) }?;
+        if out.sections.iter().any(|s| s.name.starts_with(b".debug") || s.name.starts_with(b".zdebug")) {
+            return Err(ReadError::Malformed("debug sections retained despite --strip-debug".into()));
+        }
+    }
+    if cmd.relr && !cmd.pie || cmd.icf.is_some() || cmd.emit_relocs || !cmd.checkable_options() {
         return Err(Unsupported("dynamic executable flags outside the client profile".into()));
     }
     let interpreter = cmd.interpreter.as_deref().ok_or_else(|| Unsupported("client without interpreter".into()))?;
@@ -29,6 +43,11 @@ pub fn with_client<R>(cmd: &Invocation, validate: impl FnOnce(&[&[u8]], Request<
     let mut providers = Vec::new();
     for file in selected.dsos {
         let library = bald_validate_provider::read(&file.bytes)?;
+        // Raw LLD packing omits the loader compatibility requirement.
+        // This profile checks glibc with -z pack-relative-relocs only.
+        if cmd.relr && library.soname() == b"libc.so.6" && cmd.expanded.iter().any(|s| s == "--pack-dyn-relocs=relr") {
+            return Err(Unsupported("glibc RELR requires -z pack-relative-relocs".into()));
+        }
         let identity = (file.bytes.as_ref(), file.state.as_needed);
         if let Some(previous) = identities.insert(library.soname(), identity) {
             // The archive selector has ruled out new demands across the
@@ -42,7 +61,29 @@ pub fn with_client<R>(cmd: &Invocation, validate: impl FnOnce(&[&[u8]], Request<
     }
     let libraries =
         providers.iter().map(|(library, as_needed)| Dependency { library, as_needed: *as_needed }).collect::<Vec<_>>();
-    let request =
-        Request { libraries: &libraries, hashes, interpreter: Some(interpreter.as_bytes()), search: None, now: false };
+    let request = Request {
+        libraries: &libraries,
+        hashes,
+        interpreter: Some(interpreter.as_bytes()),
+        search: None,
+        now: cmd.unchecked.iter().any(|f| f == "-z now"),
+    };
     Ok(validate(&selected.objects, request))
+}
+
+pub fn library_request(cmd: &Invocation) -> Result<bald_validate_dynsym::Request<'_>, ReadError> {
+    use bald_validate_invocation::HashStyle;
+    let hashes = match cmd.hash_style {
+        Some(HashStyle::Gnu) => bald_validate_dynsym::HashStyle::Gnu,
+        Some(HashStyle::Sysv) => bald_validate_dynsym::HashStyle::Sysv,
+        Some(HashStyle::Both) => bald_validate_dynsym::HashStyle::Both,
+        None => return Err(Unsupported("specify library --hash-style".into())),
+    };
+    let request = bald_validate_dynsym::Request {
+        soname: cmd.soname.as_deref().ok_or_else(|| Unsupported("specify library SONAME".into()))?.as_bytes(),
+        hashes,
+        version_script: cmd.version_script.as_ref().map(|(_, data)| data.as_ref()),
+        version_symbols: cmd.driver == bald_validate_invocation::Driver::Gnu,
+    };
+    Ok(request)
 }

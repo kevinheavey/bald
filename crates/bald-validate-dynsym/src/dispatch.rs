@@ -27,6 +27,43 @@ fn decode(stub: &[u8; 16], entry: u64, header: u64) -> Option<(u64, usize)> {
     Some((rip(entry + 6, &stub[2..]), word(&stub[7..]) as usize))
 }
 
+fn prefix_size(jumps: Option<Section<'_>>) -> u64 {
+    24 + jumps.map_or(0, |s| s.size / 24 * 8)
+}
+
+/// A full client may keep slots for non-preemptible definitions. Propose
+/// the words left after removing PLT and imported slots. The caller must
+/// explain every word by an actual use and check its loader adjustment.
+pub fn local_slots(view: &dynamic::Tables<'_>, reserved: bool) -> Result<BTreeMap<u64, u64>, ReadError> {
+    let mut local = BTreeMap::new();
+    let Some(got) = view.section(b".got") else { return Ok(local) };
+    if reserved {
+        return Ok(local);
+    }
+    let skip = if view.section(b".got.plt").is_none() { prefix_size(view.section(b".rela.plt")) } else { 0 };
+    for (i, bytes) in got.data.as_chunks::<8>().0.iter().enumerate() {
+        let offset = i as u64 * 8;
+        if offset >= skip {
+            local.insert(got.addr.checked_add(offset).ok_or("GOT address overflow")?, long(bytes));
+        }
+    }
+    if let Some(reloc) = view.section(b".rela.dyn") {
+        for row in reloc.data.as_chunks::<24>().0 {
+            // An eliminated TLS helper can leave a zero relocation and
+            // one unused word. Keep this existing profile separate.
+            if row == &[0; 24] {
+                return Ok(BTreeMap::new());
+            }
+            if matches!(word(&row[8..]), elf::R_X86_64_GLOB_DAT | elf::R_X86_64_TPOFF64)
+                && local.remove(&long(row)).is_none()
+            {
+                return Err("invalid or duplicate GLOB_DAT or TPOFF64 site".into());
+            }
+        }
+    }
+    Ok(local)
+}
+
 /// A split layout keeps the reserved words and JUMP_SLOT rows in
 /// .got.plt, with GLOB_DAT or TPOFF64 slots in .got. GNU ld may concatenate those
 /// regions into .got when all slots are bound before RELRO protection.
@@ -36,7 +73,8 @@ pub fn check(
     now: bool,
     tls_resolver: Option<u32>,
     reserved: bool,
-    relatives: usize,
+    (relatives, trailing): (usize, usize),
+    local_count: usize,
 ) -> Result<Vec<Slots>, ReadError> {
     let count = (view.symbols.data.len() / 24).checked_sub(1).ok_or("missing dynamic symbol sentinel")?;
     let mut slots = vec![Slots::default(); count];
@@ -47,11 +85,10 @@ pub fn check(
     let dynamic = view.section(b".dynamic").ok_or("missing .dynamic")?;
     let split = view.section(b".got.plt");
     let got = view.section(b".got");
-    let prefix = 24 + jumps.map_or(0, |s| s.size / 24 * 8);
-    let global_rows = data
-        .map_or(&[][..], |s| s.data.as_chunks::<24>().0)
-        .get(relatives..)
-        .ok_or("short relative relocation prefix")?;
+    let prefix = prefix_size(jumps);
+    let rows = data.map_or(&[][..], |s| s.data.as_chunks::<24>().0);
+    let end = rows.len().checked_sub(trailing).ok_or("short relocation suffix")?;
+    let global_rows = rows.get(relatives..end).ok_or("short relative relocation prefix")?;
     if let Some(reloc) = data {
         view.tags.require(elf::DT_RELA, reloc.addr)?;
         view.tags.require(elf::DT_RELASZ, reloc.size)?;
@@ -59,17 +96,23 @@ pub fn check(
     }
     // A forced provider is needed even before an edit adds the
     // first import. Local pointers can still require loader writes.
-    if count == 0 && image.entry != 0 {
+    // A client with only absolute imported pointers may also lack a GOT.
+    if count == 0 && image.entry != 0 || trailing > 0 && got.is_none() && split.is_none() {
         if [got, split, jumps, plt, indirect].iter().any(Option::is_some)
             || !global_rows.is_empty()
+            || tls_resolver.is_some()
+            || local_count != 0
             || data.is_some_and(|s| s.size == 0)
         {
-            return Err("unexpected dispatch without imports".into());
+            return Err("unexpected dispatch without import slots".into());
         }
         return Ok(slots);
     }
     let header = split.or(got).ok_or("missing PLT GOT")?;
-    let global_bytes = global_rows.len() as u64 * 8;
+    if local_count > got.map_or(0, |s| s.data.len() / 8) {
+        return Err("excess local GOT slots".into());
+    }
+    let global_bytes = (global_rows.len() as u64 + local_count as u64) * 8;
     let capacity = if reserved && global_bytes != 0 { global_bytes.next_multiple_of(16) + 16384 } else { global_bytes };
     if split.is_none() && (!now || reserved)
         || got.is_some_and(|s| s.size == 0)
@@ -115,7 +158,7 @@ pub fn check(
         return Err("missing .plt".into());
     }
     let mut globals = BTreeMap::new();
-    if !global_rows.is_empty() {
+    if !global_rows.is_empty() || local_count != 0 {
         let got = got.ok_or("missing .got")?;
         let first = got.addr + if split.is_some() { 0 } else { prefix };
         let end = first + global_bytes;

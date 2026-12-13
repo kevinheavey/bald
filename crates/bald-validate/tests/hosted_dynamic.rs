@@ -154,7 +154,7 @@ static hook early __attribute__((section(".preinit_array"), used)) = first;
 __attribute__((constructor(210))) static void third(void) { trace += 4; }
 __attribute__((constructor(200))) static void second(void) { trace = 2 * trace + 1; }
 __attribute__((destructor(302))) static void last(void) { trace = 0; }
-__attribute__((visibility("hidden"))) extern hook __init_array_start[], __init_array_end[];
+extern hook __init_array_start[], __init_array_end[];
 int main(void) {
     puts("Here");
     uintptr_t bytes = (uintptr_t)__init_array_end - (uintptr_t)__init_array_start;
@@ -187,4 +187,114 @@ int main(void) {
         change(symbol(b"__init_array_start") + 8, "invalid output boundary");
         change(symbol(b"__init_array_end") + 8, "invalid output boundary");
     }
+}
+
+#[test]
+#[ignore = "requires GCC, Clang, glibc, Bald and the link_snapshot example"]
+fn local_client_got_slots_are_used_and_rebased() {
+    let source = r#"
+#include <stdio.h>
+#include <stdint.h>
+__attribute__((visibility("hidden"))) long local_data = 7;
+int main(void) {
+    uintptr_t n = (uintptr_t)&local_data;
+    __asm__ volatile ("subq local_data@GOTPCREL(%%rip), %0": "+r"(n)::"cc");
+    puts("Here");
+    return n != 0;
+}
+"#;
+    for (cc, driver) in [("gcc", "bfd"), ("clang", "lld")] {
+        for packed in [false, true] {
+            let mut flags = vec!["-fPIE", "-pie", "-Wl,--build-id=0x1234abcd"];
+            if packed {
+                flags.push("-Wl,-z,pack-relative-relocs");
+            }
+            let saved = hosted::link(cc, driver, source, &flags, b"Here\n");
+            validate_invocation(&saved.invocation, &saved.image).unwrap();
+            let out = bald_validate_elf::parse_pie(&saved.image).unwrap();
+            let section = |name: &[u8]| out.sections.iter().find(|s| s.name == name).unwrap();
+            let got = section(b".got");
+            let local = out.symbols.iter().find(|s| s.name == b"local_data").unwrap();
+            let slot = got.data.as_chunks::<8>().0.iter().position(|v| *v == local.value.to_le_bytes()).unwrap();
+            let mut bad = saved.image.clone();
+            bad[got.offset as usize + 8 * slot] ^= 1;
+            if packed {
+                // All packed slots must still be adjusted exactly once.
+                let mut missing = saved.image.clone();
+                missing[section(b".relr.dyn").offset as usize] ^= 2;
+                let err = validate_invocation(&saved.invocation, &missing).unwrap_err();
+                assert!(matches!(&err, Error::Contradiction(s) if s.contains("unexpected RELR")), "{err}");
+
+                // This is a loader requirement without an importing
+                // symbol. Keep its ELF hash consistent with a wrong name.
+                let strings = section(b".dynstr");
+                let need = section(b".gnu.version_r");
+                let abi = b"GLIBC_ABI_DT_RELR";
+                let index = strings.data.windows(abi.len()).position(|s| s == abi).unwrap();
+                let row = need
+                    .data
+                    .as_chunks::<16>()
+                    .0
+                    .iter()
+                    .position(|r| r[8..12] == (index as u32).to_le_bytes())
+                    .unwrap();
+                let mut wrong = saved.image.clone();
+                let at = strings.offset as usize + index;
+                wrong[at] ^= 1;
+                let hash = bald_validate_elf::hash::sysv(&wrong[at..at + abi.len()]);
+                let at = need.offset as usize + row * 16;
+                wrong[at..at + 4].copy_from_slice(&hash.to_le_bytes());
+                let err = validate_invocation(&saved.invocation, &wrong).unwrap_err();
+                assert!(matches!(&err, Error::Contradiction(s) if s.contains("required version")), "{err}");
+            } else {
+                // Both the unbiased word and loader addend agree with
+                // the same incorrect target. Only code use can refute it.
+                let site = got.addr + 8 * slot as u64;
+                let relas = section(b".rela.dyn");
+                let rows = relas.data.as_chunks::<24>().0;
+                let row =
+                    rows.iter().position(|r| r[..8] == site.to_le_bytes() && r[8..16] == 8u64.to_le_bytes()).unwrap();
+                bad[relas.offset as usize + 24 * row + 16] ^= 1;
+            }
+            let err = validate_invocation(&saved.invocation, &bad).unwrap_err();
+            assert!(matches!(&err, Error::Contradiction(s) if s.contains("GOT relocation type")), "{err}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires GCC, glibc, Bald and the link_snapshot example"]
+fn executable_tls_and_gc_with_rust_driver_flags() {
+    let source = r#"
+#include <stdio.h>
+_Thread_local volatile int number = 29;
+_Thread_local volatile long zero;
+int unused(void) { return 64; }
+int main(void) {
+    zero += number;
+    printf("%ld\n",zero);
+    return zero != 29;
+}
+"#;
+    let flags = [
+        "-fPIE",
+        "-pie",
+        "-g",
+        "-ffunction-sections",
+        "-Wl,--build-id=0x1234abcd,--gc-sections,-z,now,-z,relro,-O1,--strip-debug",
+    ];
+    let saved = hosted::link("gcc", "bfd", source, &flags, b"29\n");
+    let coverage = validate_invocation(&saved.invocation, &saved.image).unwrap();
+    assert!(coverage.excluded_debug.sections > 0);
+    let out = bald_validate_elf::parse_pie(&saved.image).unwrap();
+    assert!(out.symbols.iter().all(|s| s.name != b"unused"));
+    let data = out.sections.iter().find(|s| s.name == b".tdata").unwrap();
+    let mut bad = saved.image.clone();
+    bad[data.offset as usize] ^= 1;
+    assert!(
+        matches!(validate_invocation(&saved.invocation,&bad),Err(Error::Contradiction(s)) if s.contains("unrelocated byte"))
+    );
+    let mut cmd = saved.invocation;
+    cmd.unchecked.retain(|f| f != "-z now");
+    assert!(matches!(validate_invocation(&cmd, &saved.image), Err(Error::Contradiction(_))));
 }

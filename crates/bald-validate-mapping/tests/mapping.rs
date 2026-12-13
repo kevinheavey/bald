@@ -3,7 +3,7 @@
 // Test the mapping relation directly with independent ELF records. The
 // record reader and the content checkers have their own byte-level tests.
 use bald_validate_elf::{Elf, ReadError, Section, Segment};
-use bald_validate_placement::mapping;
+use bald_validate_mapping as mapping;
 use object::elf::{PT_DYNAMIC, PT_GNU_EH_FRAME, PT_GNU_RELRO, PT_LOAD, SHT_DYNAMIC, SHT_NOBITS, SHT_PROGBITS};
 
 fn section(name: &'static [u8], flags: u64, offset: u64, size: u64) -> Section<'static> {

@@ -208,8 +208,8 @@ pub fn locate(
     }
     let end = p.vaddr.checked_add(size).ok_or("TLS address overflow")?;
     // A DSO's offset relative to TP is assigned by the runtime. Only
-    // the initial static executable may use this fixed negative offset.
-    let thread_pointer = if out.kind == 2 {
+    // the main executable (including a PIE) may use this fixed negative offset.
+    let thread_pointer = if out.kind == 2 || out.kind == 3 && out.entry != 0 {
         Some(end.checked_next_multiple_of(align).ok_or("TLS thread pointer overflow")?)
     } else {
         None

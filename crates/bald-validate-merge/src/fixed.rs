@@ -13,6 +13,10 @@ pub(super) struct Fixed<'a> {
 }
 
 impl<'a> Fixed<'a> {
+    pub fn contains(&self, data: &[u8]) -> bool {
+        self.unique.contains(data)
+    }
+
     pub fn uniform(&self, width: u64) -> bool {
         self.widths.len() == 1 && self.widths.contains(&width)
     }
@@ -23,7 +27,8 @@ impl<'a> Fixed<'a> {
             || flags(s, gc) != 0x12
             || s.kind != 1
             || !matches!(width, 2 | 4 | 8 | 16 | 32)
-            || s.align != width
+            || !s.align.is_power_of_two()
+            || (live && s.align != width && (s.align > width || s.name == crate::SEPARATE))
             || !s.size.is_multiple_of(width)
             || s.data.len() as u64 != s.size
         {

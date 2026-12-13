@@ -84,3 +84,46 @@ fn hidden_anchor_and_zero_header_are_part_of_the_claim() {
     elf.sections[1].data = &[1; 24];
     assert!(matches!(Table::new(&elf, false), Err(Error::Contradiction(_))));
 }
+
+#[test]
+fn incremental_relro_spare_is_separately_rounded_and_zeroed() {
+    for (bytes, extra) in [(3, 0), (4, 16), (40, 16), (67, 16), (68, 32), (256, 64)] {
+        let relro = vec![0; bytes];
+        let capacity = 0x4010 + extra;
+        for (size, dirty) in [(capacity - 16, false), (capacity, false), (capacity, true), (capacity + 16, false)] {
+            let mut data = vec![0; size];
+            data[0] = 7;
+            data[size - 1] = u8::from(dirty);
+            let mut elf = image(&data);
+            elf.sections.push(Section {
+                name: b".data.rel.ro",
+                addr: 0x1800,
+                data: &relro,
+                size: bytes as u64,
+                ..elf.sections[0]
+            });
+            let mut table = Table::new(&elf, true).unwrap();
+            indirect(&mut table, 0x2000, 7).unwrap();
+            assert_eq!(table.finish().is_ok(), size == capacity && !dirty);
+        }
+    }
+}
+
+#[test]
+fn local_client_slots_must_be_used_and_bias_safe() {
+    let words = std::collections::BTreeMap::from([(0x2008, 0x3000)]);
+    let client = || Table::client_with_locals(true, &words);
+    assert!(client().finish().is_err());
+    assert!(indirect(&mut client(), 0x2000, 0x3000).is_err());
+    let mut table = client();
+    indirect(&mut table, 0x2008, 0x3000).unwrap();
+    indirect(&mut table, 0x2008, 0x3000).unwrap();
+    table.finish().unwrap();
+
+    let r = Rela { kind: 42, offset: 3, addend: -4, symbol: 2, section: 1 };
+    let original = [0x48, 0x8b, 0x05, 0, 0, 0, 0];
+    let immediate = [0x48, 0xc7, 0xc0, 0, 0x30, 0, 0];
+    let mut fixed = Table::client_with_locals(false, &words);
+    fixed.check(&original, &immediate, 0x1000, &r, 0x3000).unwrap();
+    assert!(client().check(&original, &immediate, 0x1000, &r, 0x3000).is_err());
+}

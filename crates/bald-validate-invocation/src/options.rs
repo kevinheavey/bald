@@ -40,7 +40,7 @@ pub(crate) struct Flags<'a> {
     pub emit_relocs: bool,
     pub icf: Option<Icf>,
     pub keep_unique: Vec<String>,
-    pub no_incremental: bool,
+    pub incremental: Option<bool>,
     pub build_id: bald_validate_build_id::BuildId,
     pub pie: bool,
     pub shared: bool,
@@ -102,8 +102,8 @@ pub(crate) fn parse(words: &[String]) -> Result<Flags<'_>, Error> {
                 flags.keep_unique.push(name.to_owned())
             }
             "-s" | "--strip-all" => flags.stripped = true,
-            "--no-incremental" => flags.no_incremental = true,
-            "--incremental" => flags.no_incremental = false,
+            "--no-incremental" => flags.incremental = Some(false),
+            "--incremental" => flags.incremental = Some(true),
             "--build-id" => flags.build_id = "sha1".parse().map_err(Unsupported)?,
             _ if let Some(style) = arg.strip_prefix("--build-id=") => {
                 flags.build_id = style.parse().map_err(Unsupported)?;
@@ -138,7 +138,7 @@ pub(crate) fn parse(words: &[String]) -> Result<Flags<'_>, Error> {
             "--no-eh-frame-hdr" => flags.eh_frame_hdr = false,
             "--strip-debug" | "-O1" => flags.unchecked.push(arg.to_owned()),
             "-m" if next()? == "elf_x86_64" => {}
-            "--no-fork" | "--threads=1" | "-nostdlib" => {}
+            "--no-fork" | "--threads=1" | "--stats" | "-nostdlib" => {}
             _ => {
                 let (name, library) = match arg {
                     "-l" | "--library" => (next()?, true),

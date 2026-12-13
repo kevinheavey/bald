@@ -6,6 +6,7 @@ use std::ops::Range;
 
 pub(super) enum Reference {
     Direct(u64),
+    Immediate(u64),
     Slot(u64),
 }
 
@@ -104,7 +105,7 @@ pub(super) fn check(original: &[u8], actual: &[u8], base: u64, r: &Rela) -> Resu
         Reference::Direct(relative(base, end, field)?)
     } else if op != 0xff && immediate(header, rex, op, mode) {
         let value = i32::from_le_bytes(field.try_into().unwrap());
-        Reference::Direct(if rex & 8 != 0 { i64::from(value) as u64 } else { u64::from(value as u32) })
+        Reference::Immediate(if rex & 8 != 0 { i64::from(value) as u64 } else { u64::from(value as u32) })
     } else {
         return Err(Error::Contradiction(format!("invalid GOT instruction rewrite at {start:#x}")));
     };
