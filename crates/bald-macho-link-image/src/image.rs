@@ -20,7 +20,7 @@ pub struct ImageRequest<'a> {
     pub link: ImageLink<'a>,
     pub synthetics: ImageSynthetics<'a>,
     pub out_secs: Vec<OutSec>,
-    pub addresses: ResolvedAddresses,
+    pub addresses: ResolvedAddresses<'a>,
 }
 
 pub struct ImageOptions<'a> {
@@ -49,7 +49,6 @@ pub struct ImageSynthetics<'a> {
     pub objc_msg_send: Option<NameId>,
     pub got_names: &'a [NameId],
     pub local_got: &'a bald_macho_link_synthetics::LocalGot,
-    pub tlvp: crate::addresses::TlvpSlots<'a>,
 }
 
 pub struct BuiltImage {
@@ -95,8 +94,7 @@ pub fn build(par: &bald_par::Par, request: ImageRequest<'_>) -> Result<BuiltImag
     let ImageRequest {
         options: ImageOptions { arch, page, init, demangle, sectcreate, stub_size, linkedit_fileoff, flat_ok },
         link: ImageLink { objects, placements, names, globals, import_ordinal },
-        synthetics:
-            ImageSynthetics { synthetic, stub_names, objc_stub_names, objc_msg_send, got_names, local_got, tlvp },
+        synthetics: ImageSynthetics { synthetic, stub_names, objc_stub_names, objc_msg_send, got_names, local_got },
         out_secs,
         addresses,
     } = request;
@@ -149,8 +147,13 @@ pub fn build(par: &bald_par::Par, request: ImageRequest<'_>) -> Result<BuiltImag
         &linked,
         &mut local_got_rebases,
     );
-    let TlvpFixups { rebases: tlvp_rebases, imports: tlvp_imports } =
-        write_tlvp(&mut output, (synthetic.tlvp, addresses.tlvp), tlvp, (import_ordinal, flat_ok, demangle), &linked)?;
+    let TlvpFixups { rebases: tlvp_rebases, imports: tlvp_imports } = write_tlvp(
+        &mut output,
+        (synthetic.tlvp, addresses.tlvp),
+        addresses.tlvp_slots,
+        (import_ordinal, flat_ok, demangle),
+        &linked,
+    )?;
     Ok(BuiltImage {
         output,
         out_secs,
@@ -418,7 +421,7 @@ struct TlvpFixups {
 fn write_tlvp(
     output: &mut [u8],
     section_and_address: (Option<OutputSectionId>, u64),
-    tlvp: crate::addresses::TlvpSlots<'_>,
+    tlvp: &bald_macho_discover::TlvpSlots,
     imports_and_mode: (&FxHashMap<NameId, DylibOrdinal>, bool, bool),
     linked: &LinkView<'_>,
 ) -> Result<TlvpFixups> {

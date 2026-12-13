@@ -185,9 +185,7 @@ pub fn link<'link>(
         pers_idx,
         unwind,
         undefined_personality,
-        tlvp_names,
-        tlvp_local,
-        tlvp_owner,
+        tlvp,
     } = discover(
         par,
         DiscoveryInputs {
@@ -250,7 +248,7 @@ pub fn link<'link>(
         globals: &globals,
         dylibs: &dylibs,
         ordinals: &import_ordinal,
-        tlvp: &tlvp_names,
+        tlvp: tlvp.names(),
     })?;
     // A dropped personality would leave the LSDA without the routine that
     // runs it, so a throw skips cleanups.
@@ -350,7 +348,7 @@ pub fn link<'link>(
         sectcreate: opts.sectcreate,
         out_secs: &mut out_secs,
         names: &names,
-        tlvp_names: &tlvp_names,
+        tlvp_names: tlvp.names(),
         objc_stub_names: &objc_stub_names,
         stub_names: &stub_names,
         got_names: &got_names,
@@ -453,7 +451,6 @@ pub fn link<'link>(
         segments.push(("__PAGEZERO", 0, base));
     }
     segments.extend((data_segs.iter()).map(|segment| (segment.name.as_str(), segment.vmaddr, segment.vmsize)));
-    let tlvp = bald_macho_link_image::addresses::TlvpSlots::new(&tlvp_names, &tlvp_local, &tlvp_owner)?;
     let addresses = bald_macho_link_image::addresses::resolve(AddressRequest {
         options: AddressOptions { mode, entry: opts.entry, demangle: args.demangle, stub_size },
         image: AddressImage { out_secs: &out_secs, placements: &placements, objects: &objects, synthetic: &synthetic },
@@ -462,7 +459,7 @@ pub fn link<'link>(
             objc_stub_names: &objc_stub_names,
             got_names: &got_names,
             local_got: &local_got,
-            tlvp,
+            tlvp: &tlvp,
             all: import_all,
         },
         symbols: AddressSymbols {
@@ -512,7 +509,6 @@ pub fn link<'link>(
                 objc_msg_send,
                 got_names: &got_names,
                 local_got: &local_got,
-                tlvp,
             },
             out_secs,
             addresses,
@@ -595,7 +591,7 @@ pub fn link<'link>(
                     import_ordinal: &import_ordinal,
                     weak_imports: &weak_imports,
                     local_got_names: local_got.names(),
-                    tlvp_names: &tlvp_names,
+                    tlvp_names: tlvp.names(),
                     pers_idx: &pers_idx,
                     stub_names: &stub_names,
                     got_names: &got_names,
