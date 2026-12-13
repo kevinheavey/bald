@@ -60,9 +60,10 @@ pub struct FileSeed<'link, 'table> {
     pub local_undefined: Option<Box<Vec<EntryRef<'table>>>>,
     /// GNU archive-map history, or LLD weak preservation for DSO references.
     pub track_weak: bool,
-    pub queue: Vec<QueueEntry<'table>>,
+    trace: bool,
+    queue: Vec<QueueEntry<'table>>,
     /// Lockstep with `queue`, and populated only under --why-extract.
-    pub names: Vec<&'link [u8]>,
+    names: Vec<&'link [u8]>,
     /// Later regular definitions settle references instead of extracting.
     pub shadows: Vec<EntryRef<'table>>,
     /// Names this input defines strongly enough to stop COMMON upgrades:
@@ -84,14 +85,86 @@ pub struct FileSeed<'link, 'table> {
     pub demand_hits: Vec<Hit>,
 }
 impl<'link, 'table> FileSeed<'link, 'table> {
-    /// Add a reference with its reason name only when reporting.
+    /// Choose reporting once, including for later expressions and LTO replay.
     #[inline]
-    pub fn enqueue(&mut self, entry: QueueEntry<'table>, name: &'link [u8], want_why: bool) {
-        QueueWriter::new(&mut self.queue, want_why.then_some(&mut self.names)).push(entry, || name);
+    pub fn new(trace: bool) -> Self {
+        Self { trace, ..Self::default() }
+    }
+
+    #[inline]
+    pub fn queue(&self) -> &[QueueEntry<'table>] {
+        &self.queue
+    }
+
+    #[inline]
+    pub fn names(&self) -> &[&'link [u8]] {
+        &self.names
+    }
+
+    /// Only the seed can pair a mutable queue with its trace column.
+    ///
+    /// ```compile_fail,E0616
+    /// use bald_resolve_extract_seed_inputs::FileSeed;
+    /// fn unpair(seed: &mut FileSeed<'_, '_>) {
+    ///     seed.names.clear();
+    /// }
+    /// ```
+    #[inline]
+    pub fn writer(&mut self) -> QueueWriter<'_, 'table, &'link [u8]> {
+        QueueWriter::new(&mut self.queue, self.trace.then_some(&mut self.names))
+    }
+
+    /// Borrow both DSO outputs together for recording and weak filtering.
+    #[inline]
+    pub fn dso_writer(&mut self) -> (&mut Vec<DefinitionSeed<'table>>, QueueWriter<'_, 'table, &'link [u8]>) {
+        (&mut self.ordered_dso, QueueWriter::new(&mut self.queue, self.trace.then_some(&mut self.names)))
+    }
+
+    pub fn block_backward(&mut self, lazy: &LazyTable, file: usize) {
+        for entry in &mut self.queue {
+            entry.blocked |= !entry.upgrade_common && lazy.order().backward(entry.target(), file);
+        }
+    }
+
+    /// Adjust only provider and visibility facts. The entry and name stay paired.
+    pub fn localize(&mut self, lazy: &LazyTable, file: usize, boundary: impl Fn(usize) -> Option<(usize, bool)>) {
+        for queued in &mut self.queue {
+            let Some((boundary, displaced)) = boundary(queued.entry.key()) else {
+                continue;
+            };
+            if lazy.order().precedes(file, boundary) || queued.upgrade_common {
+                continue;
+            }
+            queued.local = true;
+            if displaced {
+                if let Some(member) = lazy.pick_after(queued.entry, boundary) {
+                    queued.member = Some(member);
+                    queued.fallback = member;
+                    queued.after_provider = lazy.order().precedes(member.index(), file);
+                } else {
+                    queued.blocked = true;
+                }
+            }
+        }
+    }
+
+    /// Leave COMMON upgrades in place and pass ordinary references to codegen.
+    pub fn take_references(&mut self, mut visit: impl FnMut(QueueEntry<'table>, &'link [u8])) {
+        let names = std::mem::take(&mut self.names);
+        let entries = std::mem::take(&mut self.queue);
+        let mut writer = self.writer();
+        for (slot, entry) in entries.into_iter().enumerate() {
+            if entry.upgrade_common {
+                writer.push(entry, || names[slot]);
+            } else {
+                visit(entry, names.get(slot).copied().unwrap_or_default());
+            }
+        }
     }
 
     /// Append a later symbol range's object hits, keeping symbol order.
     fn append_symbol_hits(&mut self, mut part: Self) {
+        debug_assert_eq!(self.trace, part.trace);
         self.queue.append(&mut part.queue);
         self.names.append(&mut part.names);
         self.definitions.append(&mut part.definitions);
@@ -107,10 +180,23 @@ impl<'link, 'table> FileSeed<'link, 'table> {
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "object scanning keeps position, hash, rename, and reporting inputs explicit"
-)]
+/// Cache the mode once per scanned range. A borrow of just the queue would
+/// exclude the COMMON and definition handlers that also need the seed.
+struct Scan<'a, 'link, 'table> {
+    seed: &'a mut FileSeed<'link, 'table>,
+    trace: bool,
+}
+impl<'a, 'link, 'table> Scan<'a, 'link, 'table> {
+    fn new(seed: &'a mut FileSeed<'link, 'table>) -> Self {
+        Self { trace: seed.trace, seed }
+    }
+
+    #[inline]
+    fn push(&mut self, entry: QueueEntry<'table>, name: &'link [u8]) {
+        QueueWriter::new(&mut self.seed.queue, self.trace.then_some(&mut self.seed.names)).push(entry, || name);
+    }
+}
+#[expect(clippy::too_many_arguments, reason = "object scanning keeps position, hash and rename inputs explicit")]
 pub fn collect_object_seed<'link, 'table, const SPARC: bool, R>(
     par: &bald_par::Par,
     name_hash_keys: &NameHashKeys,
@@ -119,7 +205,6 @@ pub fn collect_object_seed<'link, 'table, const SPARC: bool, R>(
     lazy: &'table LazyTable,
     rename: &R,
     has_wrap: bool,
-    want_why: bool,
     seed: &mut FileSeed<'link, 'table>,
 ) where
     R: Fn(&[u8]) -> Option<&'link [u8]> + Sync,
@@ -133,6 +218,7 @@ pub fn collect_object_seed<'link, 'table, const SPARC: bool, R>(
         // Drive the ordinary path from compact metadata. Most symbols die at
         // the Bloom before the larger Sym and string-table streams are read.
         let scan = |range: std::ops::Range<usize>, seed: &mut FileSeed<'link, 'table>| {
+            let mut hits = Scan::new(seed);
             for index in range {
                 let hash = match metadata.get(index) {
                     Some(meta) => meta.h,
@@ -146,7 +232,7 @@ pub fn collect_object_seed<'link, 'table, const SPARC: bool, R>(
                 let Some(target) = lazy.entry(hash, confirm, name.len()) else {
                     continue;
                 };
-                record_object_hit::<SPARC>(lazy, file_index, symbol, name, target, want_why, seed);
+                record_object_hit::<SPARC>(lazy, file_index, symbol, name, target, &mut hits);
             }
         };
         let globals = object.symbols.len() - first_global;
@@ -157,11 +243,11 @@ pub fn collect_object_seed<'link, 'table, const SPARC: bool, R>(
         // One object can carry most of a link's references (rustc's
         // symbols.o names every export of a dylib): scan it in chunks and
         // append their seeds in symbol order, as one pass would have.
-        let track_weak = seed.track_weak;
+        let (track_weak, trace) = (seed.track_weak, seed.trace);
         let chunks: Vec<FileSeed<'link, 'table>> = {
             par.into_iter(0..globals.div_ceil(SEED_CHUNK))
                 .map(|chunk| {
-                    let mut part = FileSeed { track_weak, ..Default::default() };
+                    let mut part = FileSeed { track_weak, trace, ..Default::default() };
                     scan(chunk * SEED_CHUNK..((chunk + 1) * SEED_CHUNK).min(globals), &mut part);
                     part
                 })
@@ -172,6 +258,7 @@ pub fn collect_object_seed<'link, 'table, const SPARC: bool, R>(
         }
         return;
     }
+    let mut hits = Scan::new(seed);
     for index in 0..object.symbols.len() - first_global {
         let symbol = &object.symbols[first_global + index];
         let (mut name, mut hash, mut confirm) = object.sym_name_hashed2_at(name_hash_keys, first_global + index);
@@ -188,7 +275,7 @@ pub fn collect_object_seed<'link, 'table, const SPARC: bool, R>(
         let Some(target) = lazy.entry(hash, confirm, name.len()) else {
             continue;
         };
-        record_object_hit::<SPARC>(lazy, file_index, symbol, name, target, want_why, seed);
+        record_object_hit::<SPARC>(lazy, file_index, symbol, name, target, &mut hits);
     }
 }
 
@@ -233,8 +320,7 @@ fn record_object_hit<'link, 'table, const SPARC: bool>(
     symbol: &Sym,
     name: &'link [u8],
     target: EntryRef<'table>,
-    want_why: bool,
-    seed: &mut FileSeed<'link, 'table>,
+    hits: &mut Scan<'_, 'link, 'table>,
 ) {
     if SPARC && symbol.sym_type() == 13 {
         return;
@@ -243,20 +329,20 @@ fn record_object_hit<'link, 'table, const SPARC: bool>(
         if symbol.binding() != STB_WEAK {
             // Only a definition in the output satisfies a reference with a
             // non-default visibility.
-            if symbol.st_other & 3 != 0 && seed.track_weak && lazy.order().is_lld() {
-                seed.local_undefined.get_or_insert_with(Default::default).push(target);
+            if symbol.st_other & 3 != 0 && hits.seed.track_weak && lazy.order().is_lld() {
+                hits.seed.local_undefined.get_or_insert_with(Default::default).push(target);
             }
             let entry =
                 QueueEntry { local: symbol.st_other & 3 != 0, ..QueueEntry::reference_from(lazy, target, file_index) };
-            seed.enqueue(entry, name, want_why);
+            hits.push(entry, name);
         } else {
-            weak_reference(lazy, file_index, target, symbol.st_other & 3 != 0, seed);
+            weak_reference(lazy, file_index, target, symbol.st_other & 3 != 0, hits.seed);
         }
     } else if symbol.is_common() {
-        common(lazy, file_index, target, name, want_why, seed);
+        common(lazy, file_index, target, name, hits);
     } else {
         let state = if symbol.binding() == STB_WEAK { Definition::Weak } else { Definition::Real };
-        define(lazy, file_index, target, state, seed);
+        define(lazy, file_index, target, state, hits.seed);
     }
 }
 
@@ -313,14 +399,13 @@ fn common<'link, 'table>(
     file_index: usize,
     target: EntryRef<'table>,
     name: &'link [u8],
-    want_why: bool,
-    seed: &mut FileSeed<'link, 'table>,
+    hits: &mut Scan<'_, 'link, 'table>,
 ) {
     if file_index > target.as_match(lazy).member.index() {
-        seed.late_commons.push((target, name));
+        hits.seed.late_commons.push((target, name));
         return;
     }
-    upgrade_common(lazy, target, None, name, want_why, seed);
+    upgrade(lazy, target, None, name, hits);
 }
 
 #[inline(always)]
@@ -329,26 +414,33 @@ pub fn upgrade_common<'link, 'table>(
     target: EntryRef<'table>,
     member: Option<MemberIndex>,
     name: &'link [u8],
-    want_why: bool,
     seed: &mut FileSeed<'link, 'table>,
+) {
+    upgrade(lazy, target, member, name, &mut Scan::new(seed));
+}
+
+#[inline(always)]
+fn upgrade<'link, 'table>(
+    lazy: &'table LazyTable,
+    target: EntryRef<'table>,
+    member: Option<MemberIndex>,
+    name: &'link [u8],
+    hits: &mut Scan<'_, 'link, 'table>,
 ) {
     let definition = DefinitionSeed::new(target.as_match(lazy), Definition::Common);
     let mut upgrade = QueueEntry::new::<true>(lazy, target);
     if member.is_some() {
         upgrade.member = member;
-        seed.deferred_commons.push(definition);
+        hits.seed.deferred_commons.push(definition);
     } else {
-        seed.definitions.push(definition);
+        hits.seed.definitions.push(definition);
     }
     // A COMMON-only or weak-only archive has nothing to upgrade a GNU COMMON.
     upgrade.blocked |= !lazy.order().is_lld() && upgrade.member.is_none();
-    seed.enqueue(upgrade, name, want_why);
+    hits.push(upgrade, name);
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "summary scanning keeps independent hash, rename, and reporting inputs explicit"
-)]
+#[expect(clippy::too_many_arguments, reason = "summary scanning keeps independent hash and rename inputs explicit")]
 pub fn collect_summary_seed<'link, 'table, R>(
     name_hash_keys: &NameHashKeys,
     file_index: usize,
@@ -357,12 +449,12 @@ pub fn collect_summary_seed<'link, 'table, R>(
     lazy: &'table LazyTable,
     rename: &R,
     has_wrap: bool,
-    want_why: bool,
     plugin: bool,
     seed: &mut FileSeed<'link, 'table>,
 ) where
     R: Fn(&[u8]) -> Option<&'link [u8]>,
 {
+    let mut hits = Scan::new(seed);
     debug_assert_eq!(symbols.len(), metadata.len());
     for (symbol, meta) in symbols.iter().zip(metadata) {
         if meta.flags & GsymMeta::REGISTER_REFERENCE != 0 {
@@ -373,9 +465,9 @@ pub fn collect_summary_seed<'link, 'table, R>(
             && let Some(target) = lazy.entry_by_name(name_hash_keys, &symbol.name()[..at])
         {
             let state = if matches!(symbol, LazySym::Def(_)) { Definition::Weak } else { Definition::Real };
-            define(lazy, file_index, target, state, seed);
+            define(lazy, file_index, target, state, hits.seed);
         }
-        if !seed.track_weak && matches!(symbol, LazySym::WeakUndef(_)) {
+        if !hits.seed.track_weak && matches!(symbol, LazySym::WeakUndef(_)) {
             continue;
         }
         let mut name = symbol.name();
@@ -392,18 +484,18 @@ pub fn collect_summary_seed<'link, 'table, R>(
         let local = meta.flags & GsymMeta::LOCAL_REFERENCE != 0;
         // Definitions raise state; references and upgradeable COMMON queue lookups.
         match symbol {
-            LazySym::Common(_) => common(lazy, file_index, target, name, want_why, seed),
-            LazySym::Def(_) => define(lazy, file_index, target, Definition::Weak, seed),
-            LazySym::StrongDef(_) => define(lazy, file_index, target, Definition::Real, seed),
-            LazySym::WeakUndef(_) => weak_reference(lazy, file_index, target, local, seed),
+            LazySym::Common(_) => common(lazy, file_index, target, name, &mut hits),
+            LazySym::Def(_) => define(lazy, file_index, target, Definition::Weak, hits.seed),
+            LazySym::StrongDef(_) => define(lazy, file_index, target, Definition::Real, hits.seed),
+            LazySym::WeakUndef(_) => weak_reference(lazy, file_index, target, local, hits.seed),
             LazySym::StrongUndef(_) => {
                 let mut queued = QueueEntry::reference_from(lazy, target, file_index);
                 queued.local = local;
-                if queued.local && seed.track_weak && lazy.order().is_lld() {
-                    seed.local_undefined.get_or_insert_with(Default::default).push(target);
+                if queued.local && hits.seed.track_weak && lazy.order().is_lld() {
+                    hits.seed.local_undefined.get_or_insert_with(Default::default).push(target);
                 }
                 queued.blocked |= plugin && lazy.order().common_backward(queued.target(), file_index);
-                seed.enqueue(queued, name, want_why);
+                hits.push(queued, name);
             }
         }
     }

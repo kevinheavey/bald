@@ -144,7 +144,7 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
     let (ordinary_reads, late_reads) = bald_resolve_extract_types::expressions::split_reads(expressions);
     let reads = bald_resolve_script_opening::Reads::new(files, &ordinary_reads, ld_lld);
     let expression_names = if expressions.is_some() {
-        expressions::seed(storage, name_hash_keys, &lazy, &mut file_seeds, &reads.ordinary, why.is_some())
+        expressions::seed(storage, name_hash_keys, &lazy, &mut file_seeds, &reads.ordinary)
     } else {
         Vec::new()
     };
@@ -176,16 +176,16 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
     if lto.count != 0 {
         let seed = &mut file_seeds[lto.start];
         let original_names = if ld_lld || lto.ir.is_some() { lto.undefined } else { &[] };
+        let mut writer = seed.writer();
         for name in original_names {
             let name = rename(name.as_bytes()).unwrap_or(name.as_bytes());
             if let Some(target) = lazy.entry_by_name(name_hash_keys, name)
                 && original_ir.get(&target.key()).is_none_or(|bits| bits & 5 == 0)
                 && (ld_lld || files[lazy.pick(target, lto.start).index()].read_until() == u32::MAX)
             {
-                seed.queue.push(QueueEntry::reference_from(&lazy, target, lto.start));
-                if why.is_some() {
-                    seed.names.push(storage.retain(name.to_vec()).as_slice());
-                }
+                writer.push(QueueEntry::reference_from(&lazy, target, lto.start), || {
+                    storage.retain(name.to_vec()).as_slice()
+                });
             }
         }
     }
@@ -236,26 +236,16 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
     if !ld_lld && lto.count != 0 {
         for (offset, seed) in file_seeds[lto.start..lto.start + lto.count].iter_mut().enumerate() {
             let index = lto.start + offset;
-            let names = std::mem::take(&mut seed.names);
-            let entries = std::mem::take(&mut seed.queue);
-            for (slot, mut entry) in entries.into_iter().enumerate() {
-                if entry.upgrade_common {
-                    seed.queue.push(entry);
-                    if why.is_some() {
-                        seed.names.push(names[slot]);
-                    }
-                } else if !lto.library_rescan.map_or_else(
+            seed.take_references(|mut entry, name| {
+                if !lto.library_rescan.map_or_else(
                     || shadows.hides(&entry, index, lazy.order(), false),
                     |_| shadows.hides_plugin_reference(&entry, lto.start + lto.count, lazy.order()),
                 ) {
                     entry.after_provider = true;
                     codegen.queue.push(entry);
-                    codegen.causes.push((
-                        names.get(slot).copied().unwrap_or_default(),
-                        WhyReferrer::File(FileId::from_usize_unchecked(index)),
-                    ));
+                    codegen.causes.push((name, WhyReferrer::File(FileId::from_usize_unchecked(index))));
                 }
-            }
+            });
         }
     }
     let mut resolved = resolve_lazy_members(

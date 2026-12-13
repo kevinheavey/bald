@@ -115,7 +115,7 @@ fn eager_mixed_native_references_keep_the_original_archive_frontier() {
         let seeds = bald_test_support_par::par(|par| {
             collect_eager_seeds(par, keys, &files, &table, &rename, wrapped, false, (None, &Names::default()))
         });
-        let queue = &seeds[usize::from(!forward)].queue;
+        let queue = seeds[usize::from(!forward)].queue();
         assert_eq!(queue.len(), 1);
         assert_eq!(queue[0].blocked, plugin && !forward && !grouped && !rescan);
     }
@@ -167,9 +167,61 @@ fn materialized_native_payload_does_not_reopen_a_passed_archive() {
         let seeds = bald_test_support_par::par(|par| {
             collect_eager_seeds(par, keys, &files, &table, &|_| None, false, false, (None, &Names::default()))
         });
-        let queue = &seeds[usize::from(!forward)].queue;
+        let queue = seeds[usize::from(!forward)].queue();
         assert_eq!(queue.len(), 1);
         assert_eq!(queue[0].blocked, marked && !lld && !forward && !group);
         assert!(!queue[0].local, "native default visibility is preserved");
+    }
+}
+
+#[test]
+fn split_object_keeps_reference_names_across_the_symbol_range_boundary() {
+    let storage = LinkStorage::new();
+    let keys = storage.name_hash().keys();
+    let names: [&[u8]; 2] = [b"hook", b"last"];
+    let definitions = names.map(LazySym::StrongDef);
+    let metadata = names.map(|name| GsymMeta { len: 4, flags: 0, h: name_hash(name), c: name_confirm(keys, name) });
+    let provider = MemberUnit {
+        name: "lib.a(both.o)",
+        data: &[],
+        archive_name_len: 5,
+        rank: 2,
+        read_until: Default::default(),
+        grouped: false.into(),
+        has_deplibs: false,
+        syms: LazyRows::Ready(&definitions),
+        meta: &metadata,
+    };
+
+    // The final symbol falls in a separate scan. Only its string offset differs.
+    let chunk = 1 << 15;
+    let mut image = reference_image();
+    image[262..267].copy_from_slice(b"last\0");
+    Le::put_at(&mut image, 64 + 64 + 32, 11u64);
+    Le::put_at(&mut image, 64 + 128 + 24, 272u64);
+    Le::put_at(&mut image, 64 + 128 + 32, 24 * (chunk as u64 + 2));
+    let symbol = image.split_off(288);
+    image.resize(296, 0);
+    for _ in 0..=chunk {
+        image.extend_from_slice(&symbol);
+    }
+    Le::put_at(&mut image, 296 + chunk * 24, 6u32);
+    let reference = bald_test_support_par::par(|par| parse_object(par, &storage, "refs.o", &image)).unwrap();
+    let files = [LoadedFile::Eager(reference), LoadedFile::Lazy(&provider)];
+    let table = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &[(&[], 0), (&metadata, 2)]));
+    for trace in [false, true] {
+        let seeds = bald_test_support_par::par(|par| {
+            collect_eager_seeds(par, keys, &files, &table, &|_| None, false, trace, (None, &Names::default()))
+        });
+        let seed = &seeds[0];
+        assert_eq!(seed.queue().len(), chunk + 1);
+        for (entry, name) in seed.queue()[chunk - 1..].iter().zip(names) {
+            assert_eq!(entry.entry.key(), table.entry_by_name(keys, name).unwrap().key());
+        }
+        if trace {
+            assert_eq!(&seed.names()[chunk - 1..], &names);
+        } else {
+            assert!(seed.names().is_empty());
+        }
     }
 }

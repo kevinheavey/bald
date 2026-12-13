@@ -30,7 +30,7 @@ impl Libraries {
         if lazy.order().is_lld()
             || !lazy.order().has_explicit_groups()
             || !files.iter().zip(seeds).any(|(file, seed)| {
-                file.grouped() && seed.as_needed && (!seed.queue.is_empty() || !seed.codegen_shadows.is_empty())
+                file.grouped() && seed.as_needed && (!seed.queue().is_empty() || !seed.codegen_shadows.is_empty())
             })
         {
             return Self::default();
@@ -187,7 +187,7 @@ pub fn selection_stands<'a, 'link: 'a, T: ExtractionInput<'link>>(
         let ExtractionView::Dso(dso) = files[library].extraction_view() else {
             return false;
         };
-        if seeds[library].queue.iter().any(|entry| !live[entry.target()]) {
+        if seeds[library].queue().iter().any(|entry| !live[entry.target()]) {
             return false;
         }
         defined.extend(dso.defs.keys().filter_map(|name| lazy.entry_by_name(keys, name)).map(|entry| entry.key()));

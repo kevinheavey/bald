@@ -344,7 +344,7 @@ pub fn seed_definitions<'link, 'table>(
         let commons = commons.get_or_insert_with(|| {
             seeds
                 .iter()
-                .flat_map(|seed| &seed.queue)
+                .flat_map(|seed| seed.queue())
                 .filter(|entry| entry.upgrade_common)
                 .map(|entry| entry.entry.key())
                 .collect::<FxHashSet<_>>()
@@ -374,7 +374,6 @@ pub fn seed<'link, 'table>(
     lazy: &'table bald_resolve_lazy_table::LazyTable,
     seeds: &mut [bald_resolve_extract_seed_inputs::FileSeed<'link, 'table>],
     reads: &[Read],
-    want_why: bool,
 ) -> Vec<usize> {
     // Each reporting name is a distinct retained allocation. Its identity
     // follows the exact seed through queue filtering and extraction replay.
@@ -391,14 +390,11 @@ pub fn seed<'link, 'table>(
         queued.blocked |= lazy.order().expression_backward(queued.target(), read.scan_position);
         queued.expression = !lazy.order().is_lld();
         queued.late_expression = lazy.order().is_lld();
-        bald_resolve_extract_queue::QueueWriter::new(&mut seed.queue, want_why.then_some(&mut seed.names)).push(
-            queued,
-            || {
-                let name = storage.retain(read.name.clone().into_bytes());
-                expression_names.push(name.as_ptr() as usize);
-                name
-            },
-        );
+        seed.writer().push(queued, || {
+            let name = storage.retain(read.name.clone().into_bytes());
+            expression_names.push(name.as_ptr() as usize);
+            name
+        });
     }
     expression_names.sort_unstable();
     expression_names

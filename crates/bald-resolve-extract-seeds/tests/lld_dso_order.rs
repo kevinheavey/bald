@@ -77,10 +77,18 @@ fn lld_weak_then_lazy_then_dso_uses_original_input_rank_after_repacking() {
             };
             let mut table = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &lazy_metadata));
             table.choose_as_lld();
-            let seeds = bald_test_support_par::par(|par| {
-                collect_eager_seeds(par, keys, &files, &table, &|_| None, false, true, (None, &Names::default()))
-            });
-            assert_eq!(seeds[library_index].queue.len(), usize::from(dso_rank > 4), "{dso_rank}/{repacked}");
+            for trace in [false, true] {
+                let seeds = bald_test_support_par::par(|par| {
+                    collect_eager_seeds(par, keys, &files, &table, &|_| None, false, trace, (None, &Names::default()))
+                });
+                let seed = &seeds[library_index];
+                assert_eq!(seed.queue().len(), usize::from(dso_rank > 4), "{dso_rank}/{repacked}");
+                if trace && dso_rank > 4 {
+                    assert_eq!(seed.names(), [b"hook".as_slice()]);
+                } else {
+                    assert!(seed.names().is_empty());
+                }
+            }
         }
     }
 }
@@ -126,7 +134,7 @@ fn definition_only_dso_uses_input_boundary_and_real_references_keep_dynsym_order
                 assert!(seed.shadows.is_empty());
             } else {
                 assert!(seed.ordered_dso.is_empty());
-                assert!(seed.queue.is_empty());
+                assert!(seed.queue().is_empty());
                 assert_eq!(seed.definitions.len(), usize::from(library_first));
                 assert_eq!(seed.shadows.len(), usize::from(!library_first));
                 assert!(seed.codegen_shadows.is_empty());
@@ -176,7 +184,7 @@ fn original_ir_history_blocks_only_named_lazy_demands_and_shared_strength() {
         let mut seeds = bald_test_support_par::par(|par| {
             collect_eager_seeds(par, keys, &files, &table, &|_| None, false, true, (None, &Names::default()))
         });
-        assert!(seeds[0].names.contains(&b"target".as_slice()));
+        assert!(seeds[0].names().contains(&b"target".as_slice()));
         let history =
             bald_resolve_extract_seeds::original::preserve(keys, &table, &mut seeds, &definitions, &weak, &shared);
         let mut shadows = bald_resolve_extract_shadows::DsoShadows::default();
@@ -194,15 +202,15 @@ fn original_ir_history_blocks_only_named_lazy_demands_and_shared_strength() {
         let blocks = definitions.iter().any(|(name, _)| name == b"target")
             || !weak.is_empty() && weak[0] == b"target"
             || shared.iter().any(|n| n == b"target");
-        assert_eq!(seeds[0].names.contains(&b"target".as_slice()), !blocks);
+        assert_eq!(seeds[0].names().contains(&b"target".as_slice()), !blocks);
         assert_eq!(
-            seeds[2].names.contains(&b"target".as_slice()),
+            seeds[2].names().contains(&b"target".as_slice()),
             definitions.iter().all(|(name, _)| name != b"target")
         );
-        assert!(seeds[2].names.contains(&b"helper".as_slice()));
-        assert!(seeds[2].names.contains(&b"target@V".as_slice()));
+        assert!(seeds[2].names().contains(&b"helper".as_slice()));
+        assert!(seeds[2].names().contains(&b"target@V".as_slice()));
         for seed in seeds {
-            assert_eq!(seed.names.len(), seed.queue.len());
+            assert_eq!(seed.names().len(), seed.queue().len());
         }
     }
 }
@@ -226,11 +234,11 @@ fn shared_ir_settlement_releases_actual_native_demand_only_for_scheduled_rescans
         let mut seeds = bald_test_support_par::par(|par| {
             collect_eager_seeds(par, keys, &files, &table, &|_| None, false, true, (None, &Names::default()))
         });
-        assert_eq!(seeds[1].queue.len(), 1);
+        assert_eq!(seeds[1].queue().len(), 1);
         let history =
             bald_resolve_extract_seeds::original::preserve(keys, &table, &mut seeds, &[], &[], &[b"target".to_vec()]);
-        assert_eq!(seeds[1].queue.len(), usize::from(rescan));
-        assert_eq!(seeds[1].names.len(), seeds[1].queue.len());
+        assert_eq!(seeds[1].queue().len(), usize::from(rescan));
+        assert_eq!(seeds[1].names().len(), seeds[1].queue().len());
         assert_eq!(*history.values().next().unwrap(), 4, "original hints remain settled in either mode");
     }
 }
@@ -253,8 +261,8 @@ fn gnu_shared_ir_settlement_cannot_extract_a_common_only_member() {
             collect_eager_seeds(par, keys, &files, &table, &|_| None, false, true, (None, &Names::default()))
         });
         bald_resolve_extract_seeds::original::preserve(keys, &table, &mut seeds, &[], &[], &[b"target".to_vec()]);
-        assert_eq!(seeds[1].queue.len(), usize::from(matches!(provider, LazySym::StrongDef(_))));
-        assert_eq!(seeds[1].names.len(), seeds[1].queue.len());
+        assert_eq!(seeds[1].queue().len(), usize::from(matches!(provider, LazySym::StrongDef(_))));
+        assert_eq!(seeds[1].names().len(), seeds[1].queue().len());
     }
 }
 
@@ -278,8 +286,8 @@ fn generated_local_reference_outlives_original_shared_settlement() {
             let mut seeds = bald_test_support_par::par(|par| {
                 collect_eager_seeds(par, keys, &files, &table, &|_| None, false, true, (None, &Names::default()))
             });
-            assert_eq!(seeds[1].queue.len(), 1);
-            assert!(seeds[1].queue[0].local);
+            assert_eq!(seeds[1].queue().len(), 1);
+            assert!(seeds[1].queue()[0].local);
             let definitions = if regular { vec![(b"target".to_vec(), 0)] } else { Vec::new() };
             // GCC can report a default-visible IR declaration, then emit an
             // undefined protected ELF reference. A DSO cannot settle that
@@ -292,8 +300,8 @@ fn generated_local_reference_outlives_original_shared_settlement() {
                 &[],
                 &[b"target".to_vec()],
             );
-            assert_eq!(seeds[1].queue.len(), usize::from(!regular));
-            assert_eq!(seeds[1].names.len(), seeds[1].queue.len());
+            assert_eq!(seeds[1].queue().len(), usize::from(!regular));
+            assert_eq!(seeds[1].names().len(), seeds[1].queue().len());
         }
     }
 }

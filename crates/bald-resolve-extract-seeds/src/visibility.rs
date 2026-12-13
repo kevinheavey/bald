@@ -57,23 +57,6 @@ pub fn settle<'table>(lazy: &'table LazyTable, seeds: &mut [FileSeed<'_, 'table>
         });
     }
     for (file, seed) in seeds.iter_mut().enumerate() {
-        for queued in &mut seed.queue {
-            let Some(&(_, boundary, displaced)) = local.get(&queued.entry.key()) else {
-                continue;
-            };
-            if lazy.order().precedes(file, boundary) || queued.upgrade_common {
-                continue;
-            }
-            queued.local = true;
-            if displaced {
-                if let Some(member) = lazy.pick_after(queued.entry, boundary) {
-                    queued.member = Some(member);
-                    queued.fallback = member;
-                    queued.after_provider = lazy.order().precedes(member.index(), file);
-                } else {
-                    queued.blocked = true;
-                }
-            }
-        }
+        seed.localize(lazy, file, |key| local.get(&key).map(|&(_, boundary, displaced)| (boundary, displaced)));
     }
 }

@@ -37,7 +37,7 @@ pub fn defer_replaced_ir<'link, T: ExtractionInput<'link>>(
     let mut ir = FxHashSet::default();
     for &input in &shadows.plugin_inputs {
         if files[input].is_plugin_input() {
-            for entry in &seeds[input].queue {
+            for entry in seeds[input].queue() {
                 if !entry.expression && !entry.local && weak.contains(&entry.entry.key()) {
                     ir.insert(entry.entry.key());
                 }
@@ -186,7 +186,7 @@ pub fn command_ir_roots<'link, T: ExtractionInput<'link>>(
         .plugin_inputs
         .iter()
         .filter(|&&input| files[input].is_plugin_input())
-        .flat_map(|&input| &seeds[input].queue)
+        .flat_map(|&input| seeds[input].queue())
         .filter(|entry| !entry.local && !entry.expression)
         .map(|entry| entry.entry.key())
         .collect();
@@ -428,7 +428,7 @@ fn commons<'link, T: ExtractionInput<'link>>(
     let mut commons = FxHashMap::default();
     if !held.iter().any(|h| {
         h.seed
-            .queue
+            .queue()
             .iter()
             .any(|entry| !entry.after_provider && !entry.blocked && entry.definition_state(lazy) == Definition::Common)
     }) {
@@ -477,7 +477,7 @@ pub fn requires_replay<'link, T: ExtractionInput<'link>>(
 ) -> bool {
     seeds.iter().enumerate().any(|(index, seed)| {
         seed.as_needed
-            && seed.queue.iter().any(|entry| {
+            && seed.queue().iter().any(|entry| {
                 !entry.expression && !entry.after_provider && !entry.blocked && (!live[entry.target()] || unordered)
             })
             && {
@@ -515,7 +515,7 @@ pub fn release<'link, 'table, T: ExtractionInput<'link>, R: Fn(&[u8]) -> Option<
     held.retain(|library| {
         library
             .seed
-            .queue
+            .queue()
             .iter()
             .any(|entry| keeps(lazy, entry, &commons) && !shadows.hides(entry, library.library, order, false))
     });
@@ -545,12 +545,12 @@ pub fn release<'link, 'table, T: ExtractionInput<'link>, R: Fn(&[u8]) -> Option<
             chosen.group_passes.released_library(lazy, visit, &symbols, &entries, rename);
         }
         let referrer = WhyReferrer::File(FileId::from_usize_unchecked(library.library));
-        for (index, entry) in library.seed.queue.iter().enumerate() {
+        for (index, entry) in library.seed.queue().iter().enumerate() {
             if keeps(lazy, entry, &commons)
                 && !shadows.hides(entry, library.library, worklist.lazy.order(), false)
                 && shadows.conditional_for(entry, library.library, order).is_empty()
             {
-                queue.push(*entry, || (library.seed.names.get(index).copied().unwrap_or_default(), referrer));
+                queue.push(*entry, || (library.seed.names().get(index).copied().unwrap_or_default(), referrer));
             }
         }
         false

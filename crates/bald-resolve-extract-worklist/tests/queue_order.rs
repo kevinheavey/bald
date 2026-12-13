@@ -33,43 +33,48 @@ fn serial_and_parallel_merges_preserve_order_causes_and_held_libraries() {
         bald_test_support_par::par(|par| build_lazy_table(par, keys, &[LoadedFile::Lazy(&member)], &[(&metadata, 3)]));
     let entries = names.map(|name| lazy.entry_by_name(keys, name).unwrap());
     for trace in [false, true] {
-        let mut seed = FileSeed::default();
+        let mut seed = FileSeed::new(trace);
+        let mut writer = seed.writer();
         for (entry, name) in entries.into_iter().zip(names) {
-            seed.enqueue(QueueEntry::new::<false>(&lazy, entry), name, trace);
+            writer.push(QueueEntry::new::<false>(&lazy, entry), || {
+                assert!(trace);
+                name
+            });
         }
-        let mut writer =
-            bald_resolve_extract_queue::QueueWriter::new(&mut seed.queue, trace.then_some(&mut seed.names));
         writer.retain(|entry| entry.entry.key() != entries[1].key());
         writer.push(QueueEntry::new::<false>(&lazy, entries[1]), || {
             assert!(trace);
             names[1]
         });
-        assert_eq!(seed.queue.len(), 3);
+        assert_eq!(seed.queue().len(), 3);
         if trace {
-            assert_eq!(seed.names, [names[0], names[2], names[1]]);
+            assert_eq!(seed.names(), [names[0], names[2], names[1]]);
         } else {
-            assert_eq!(seed.names.capacity(), 0);
+            assert!(seed.names().is_empty());
         }
+        seed.writer().push(QueueEntry::new::<true>(&lazy, entries[2]), || names[2]);
+        let mut seen = Vec::new();
+        seed.take_references(|entry, name| seen.push((entry.entry.key(), name)));
+        assert_eq!(seen, [0, 2, 1].map(|i| (entries[i].key(), if trace { names[i] } else { &[][..] })));
+        assert_eq!(seed.queue().len(), 1);
+        assert!(seed.queue()[0].upgrade_common);
+        assert_eq!(seed.names(), if trace { &names[2..] } else { &[][..] });
     }
     // The larger case crosses the production parallel-merge threshold.
     for count in [4, 32_768] {
-        let mut seeds: Vec<_> = (0..3)
-            .map(|index| {
-                let count = if index == 1 { 1 } else { count };
-                FileSeed {
-                    queue: vec![QueueEntry::new::<false>(&lazy, entries[index]); count],
-                    names: vec![names[index]; count],
-                    as_needed: index == 1,
-                    ..FileSeed::default()
-                }
-            })
-            .collect();
         for (want_why, report) in [(false, false), (true, true), (true, false)] {
-            if want_why && !report {
-                for seed in &mut seeds {
-                    seed.names.clear();
-                }
-            }
+            let mut seeds: Vec<_> = (0..3)
+                .map(|index| {
+                    let count = if index == 1 { 1 } else { count };
+                    let mut seed = FileSeed::new(report);
+                    seed.as_needed = index == 1;
+                    let mut writer = seed.writer();
+                    for _ in 0..count {
+                        writer.push(QueueEntry::new::<false>(&lazy, entries[index]), || names[index]);
+                    }
+                    seed
+                })
+                .collect();
             for reverse in [false, true] {
                 if reverse {
                     seeds.reverse();

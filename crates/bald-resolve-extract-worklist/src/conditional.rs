@@ -40,7 +40,7 @@ impl<'link, 'table> References<'link, 'table> {
             let ExtractionView::Dso(_dso) = files[source].extraction_view() else {
                 continue;
             };
-            for (index, &entry) in seed.queue.iter().enumerate() {
+            for (index, &entry) in seed.queue().iter().enumerate() {
                 if entry.expression {
                     continue;
                 }
@@ -56,7 +56,7 @@ impl<'link, 'table> References<'link, 'table> {
                     source,
                     conditional_source: seed.as_needed,
                     entry,
-                    name: seed.names.get(index).copied().unwrap_or_default(),
+                    name: seed.names().get(index).copied().unwrap_or_default(),
                     providers,
                 });
             }
