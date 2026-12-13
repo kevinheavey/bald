@@ -13,51 +13,89 @@ use bald_macho_patch_snapshot::{DebugName, FileRecord, MemberRecord, ObjectRecor
 use std::os::unix::fs::FileExt as _;
 use std::path::Path;
 
-/// Optional private-body writer. A true result records all supplied pages as
-/// written; the final UUID pages and signature still follow after hashing.
-pub type EarlyBody<'a> = dyn Fn(&bald_par::Par, &std::fs::File, &[(usize, &[u8])]) -> bool + Sync + 'a;
+/// Return the unpublished body that received these pages, or decline.
+/// The signer pairs a successful write with its UUID pages after hashing.
+pub type EarlyBody<'a, T> = dyn Fn(&bald_par::Par, &std::fs::File, &[(usize, &[u8])]) -> Option<T> + Sync + 'a;
 
 /// Old and new names.
 pub type NamePairs = Vec<(String, String)>;
 
-/// A complete proof. Private body writes are unpublished until signature completion.
-pub struct Plan<'input> {
+struct Prepared<T> {
+    artifact: T,
+    remaining: (usize, usize),
+}
+
+/// The patch and private body can only be consumed together.
+///
+/// ```compile_fail,E0616
+/// use bald_macho_patch_proof::Plan;
+/// fn swap<'a, T>(a: &mut Plan<'a, T>, b: &mut Plan<'a, T>) {
+///     std::mem::swap(&mut a.prepared, &mut b.prepared);
+/// }
+/// ```
+pub struct Plan<'input, T> {
+    patch: Patch<'input>,
+    prepared: Option<Prepared<T>>,
+}
+
+pub struct Adopted {
+    pub file: std::fs::File,
+    pub remaining: (usize, usize),
+}
+
+impl<'input, T> Plan<'input, T> {
+    pub fn patch(&self) -> &Patch<'input> {
+        &self.patch
+    }
+
+    /// Only adoption of this plan's body permits skipping its data pages.
+    pub fn adopt<E>(
+        self,
+        adopt: impl FnOnce(T) -> Result<std::fs::File, E>,
+    ) -> Result<(Patch<'input>, Option<Adopted>), E> {
+        let adopted = match self.prepared {
+            Some(Prepared { artifact, remaining }) => Some(Adopted { file: adopt(artifact)?, remaining }),
+            None => None,
+        };
+        Ok((self.patch, adopted))
+    }
+}
+
+pub struct Patch<'input> {
     pub source: std::fs::File,
     pub snapshot: Snapshot,
     pub writes: Vec<(usize, std::borrow::Cow<'input, [u8]>)>,
     pub uuid: [u8; 16],
     pub code_limit: usize,
     pub zeros: Vec<(u64, u64)>,
-    /// UUID page offsets excluded from a completed private body write.
-    pub prewritten: Option<(usize, usize)>,
     /// Inputs renamed by path, and archive members as `archive(member)`:
     /// incremental state also records their names.
     pub renamed: (NamePairs, NamePairs),
 }
 
 /// Prove a patch that uses the old output coordinates directly.
-pub fn prove<'link>(
+pub fn prove<'link, T>(
     par: &bald_par::Par,
     context: &InputContext<'link>,
     cache_path: &Path,
     output: &Path,
     changes: &ForeignChanges,
-    early: Option<&EarlyBody<'_>>,
-) -> Result<Plan<'link>, String> {
-    prove_or_return::<false>(par, context, cache_path, output, changes, early).map_err(|(reason, _)| reason)
+    early: Option<&EarlyBody<'_, T>>,
+) -> Result<Plan<'link, T>, String> {
+    prove_or_return::<false, T>(par, context, cache_path, output, changes, early).map_err(|(reason, _)| reason)
 }
 
 /// As [`prove`], and a refusal returns the snapshot as it was decoded,
 /// which the general placer reads too: but for one the proof refuses past
 /// the changed files, which it may have renamed or signed.
-pub fn prove_or_return<'link, const RETAIN_MEMBER_HASHES: bool>(
+pub fn prove_or_return<'link, const RETAIN_MEMBER_HASHES: bool, T>(
     par: &bald_par::Par,
     context: &InputContext<'link>,
     cache_path: &Path,
     output: &Path,
     changes: &ForeignChanges,
-    early: Option<&EarlyBody<'_>>,
-) -> Result<Plan<'link>, (String, Option<Box<Snapshot>>)> {
+    early: Option<&EarlyBody<'_, T>>,
+) -> Result<Plan<'link, T>, (String, Option<Box<Snapshot>>)> {
     let mut snapshot = bald_input_cache_io::read_regular(&path_beside(cache_path))
         .ok()
         .and_then(|bytes| Snapshot::decode(&bytes))
@@ -74,14 +112,14 @@ pub fn prove_or_return<'link, const RETAIN_MEMBER_HASHES: bool>(
     }
 }
 
-fn prove_with<'link>(
+fn prove_with<'link, T>(
     par: &bald_par::Par,
     context: &InputContext<'link>,
     output: &Path,
     changes: &ForeignChanges,
-    (retain_member_hashes, early): (bool, Option<&EarlyBody<'_>>),
+    (retain_member_hashes, early): (bool, Option<&EarlyBody<'_, T>>),
     trial: &mut Option<Saved<'_>>,
-) -> Result<Plan<'link>, String> {
+) -> Result<Plan<'link, T>, String> {
     let saved = trial.as_mut().expect("proof starts recoverable");
     let snapshot = saved.snapshot();
     let file = std::fs::OpenOptions::new()
@@ -134,7 +172,7 @@ fn prove_with<'link>(
             }
         }
     }
-    let image::Signed { writes, uuid, zeros, prewritten, unsigned_hashes } = pages
+    let image::Signed { writes, uuid, zeros, prepared, unsigned_hashes } = pages
         .sign(par, &image, early, &mut snapshot.unsigned_hashes)
         .ok_or_else(|| String::from("the output's signature cannot be updated"))?;
     if let Some(hashes) = unsigned_hashes {
@@ -144,16 +182,16 @@ fn prove_with<'link>(
     if snapshot.debug_map.image == image.uuid {
         snapshot.debug_map.image = uuid;
     }
-    Ok(Plan {
+    let patch = Patch {
         source: file,
         snapshot: std::mem::take(snapshot),
         writes,
         uuid,
         code_limit: image.code_limit,
         zeros,
-        prewritten,
         renamed: (renamed, member_renames),
-    })
+    };
+    Ok(Plan { patch, prepared })
 }
 fn patch_file<'link>(
     par: &bald_par::Par,

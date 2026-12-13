@@ -768,7 +768,7 @@ bald-macho-names = { path = "crates/bald-macho-names", version = "3.0.0" }
 bald-macho-order-file = { path = "crates/bald-macho-order-file", version = "2.0.0" }
 bald-macho-partial-reuse = { path = "crates/bald-macho-partial-reuse", version = "5.0.0" }
 bald-macho-patch = { path = "crates/bald-macho-patch", version = "1.0.0" }
-bald-macho-patch-proof = { path = "crates/bald-macho-patch-proof", version = "1.0.0" }
+bald-macho-patch-proof = { path = "crates/bald-macho-patch-proof", version = "2.0.0" }
 bald-macho-patch-saved = { path = "crates/bald-macho-patch-saved", version = "1.0.0" }
 bald-macho-patch-snapshot = { path = "crates/bald-macho-patch-snapshot", version = "1.0.0" }
 bald-macho-call-graph-order = { path = "crates/bald-macho-call-graph-order", version = "1.0.0" }
