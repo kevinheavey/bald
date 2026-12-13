@@ -604,7 +604,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-parse-c"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "anyhow",
  "bald-args-build-id",
@@ -1304,7 +1304,7 @@ dependencies = [
 
 [[package]]
 name = "bald-build-id-ledger"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "bald-input-cache-io",
  "bald-output-digest",
@@ -1816,7 +1816,7 @@ dependencies = [
 
 [[package]]
 name = "bald-dso-group-rescan"
-version = "11.0.0"
+version = "12.0.0"
 dependencies = [
  "bald-dso-selection-policy",
  "bald-dynamic",
@@ -2235,7 +2235,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-cross-reference"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "bald-demangle",
  "bald-dynamic",
@@ -2513,7 +2513,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-extraction-dependencies"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "bald-dynamic",
  "bald-input-types",
@@ -3730,7 +3730,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-folds"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "bald-binary-read",
  "bald-input-cache-io",
@@ -4004,7 +4004,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-notes"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "bald-elf-property-read",
  "bald-elf-replace-elf",
@@ -4193,7 +4193,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-quiet"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "bald-binary-read",
  "bald-elf-replace-elf",
@@ -4203,7 +4203,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-reach"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-replace-eh",
@@ -22246,7 +22246,7 @@ dependencies = [
 
 [[package]]
 name = "bald-version-codes"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "bald-input-types",
  "bald-resolve-types",
