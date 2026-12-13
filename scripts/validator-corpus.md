@@ -1,0 +1,75 @@
+# Validator corpus and replay costs
+
+These Linux x86-64 harnesses keep the seven benchmark workloads separate from local
+probes. Keep raw records, snapshots and reports outside Git. They may include
+private build data. No command below downloads a corpus.
+
+## Inventory a provisioned benchmark host
+
+```sh
+python3 scripts/validator-corpus.py --inputs /path/to/corpus/bench \
+    --workload clang-release --json /tmp/corpus.json
+```
+
+Omit `--workload` to check all seven. The source of truth is the published
+[Mold inventory](large_cpp_corpus.py). With no inputs or captures the command
+writes the seven pinned rows as unmeasured and exits 2. File suffixes are hints
+only. A provisioned run verifies all pinned file hashes for each requested
+workload. An unavailable or stale requested workload fails the run. The option
+survey covers the outer response file only. It highlights likely blockers and
+does not reconstruct a link. Rankings count a program once across build modes,
+then prioritize possible changes to resolution and runtime bytes over debug
+metadata and availability. Even a complete inventory establishes no semantic
+coverage.
+
+## Seal one compiler probe
+
+Build the [snapshot harness and validator](../crates/bald-validate-capture/README.md).
+Use only trusted captures. This operation runs the recorded compiler and a
+selected linker. The pin identifies the compiler record, not its historical
+SDK or files. As in [captured applications](bench-captured-apps.py), the harness
+replaces linker selection and output with a temporary probe. It retains all
+other compiler arguments. Use a prebuilt object link with explicit supported
+linker options. An ordinary compiler capture with unsupported plugin arguments
+can be blocked.
+
+```sh
+python3 scripts/capture-validator-app.py --compiler-capture "$record" --pin "$record_sha256" \
+    --snapshot "$snapshot" --driver "$ld" --destination "$new_directory" >"$pin_file"
+```
+
+The [linker shim](capture-linker-invocation.py) records the exact final command.
+The Rust snapshot tool seals that link before compiler cleanup. The probe checks
+the records and output digest agree, moves the snapshot, replays it, and prints
+its SHA-256 pin. Preserve this pin separately. For an existing final linker
+record with the original inputs and output still present, use the snapshot
+tool's `import` command directly. A benchmark report from which the original
+output was deleted cannot recover that image.
+
+## Measure validation separately from linking
+
+```sh
+python3 scripts/validator-corpus.py --validator "$validator" --runs 5 \
+    --capture app "$new_directory" "$(cat "$pin_file")" --json /tmp/costs.json
+```
+
+Repeat `--capture` with distinct labels. Only the Rust verdict establishes
+semantic coverage. A contradiction, unsupported verdict, missing evidence,
+timeout, inconsistent exit or exceeded budget fails the command. The separate
+workload ledger stays unmeasured unless its pinned inputs were supplied.
+Use `--runs 0` to skip measurement.
+
+Each capture has an untimed check, then N fresh processes for wall time using
+[bench_exec](bench_exec.py), then N more with GNU time for peak RSS. The
+interval includes snapshot integrity checks, replay and validation. Unsupported
+timings measure only the work before rejection. `replay_bytes` counts the
+manifest, all blobs hashed in lookup order including repeats, and the image.
+`unique_blob_bytes` deduplicates by digest. `contribution_bytes` is the
+validator's coverage count including BSS. None of these measures disk traffic.
+Set `--max-ms` for the median and `--max-rss-kib` for the largest peak only
+after measuring on the target host. Limits require at least three samples.
+
+```sh
+BALD_INTERNAL_TEST_GC_LINKER="$ld" BALD_INTERNAL_TEST_SNAPSHOT="$snapshot" \
+    BALD_INTERNAL_TEST_VALIDATOR="$validator" python3 scripts/test_validator_corpus.py
+```

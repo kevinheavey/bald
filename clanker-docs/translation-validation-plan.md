@@ -301,7 +301,9 @@ to define the trusted compiler boundary.
 
 Keep seven separate rows in the result ledger for **Clang debug, Clang
 release, ClickHouse release, Firefox debug, Firefox release, Godot release
-and Chrome x86-64 release**. All seven start unmeasured. Use the
+and Chrome x86-64 release**. All seven have pinned inventories. The [corpus report](../scripts/validator-corpus.md)
+separates manifest coverage, actual captured links and missing raw files.
+The original images and replays remain unmeasured. Use the
 [pinned corpus tooling](../scripts/large_cpp_corpus.py). Keep unavailable
 captures visible. The first release application is meaningful on its own,
 even if the other six remain blocked.

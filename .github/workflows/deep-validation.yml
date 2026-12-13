@@ -74,6 +74,8 @@ jobs:
           python3 scripts/verify-validator-edits.py --linker target/release/bald-elf --validator target/ci-test/bald-validate
           python3 scripts/verify-static-relink-closure.py --binary "$BALD_INTERNAL_TEST_GC_LINKER" --validator "$BALD_INTERNAL_TEST_VALIDATOR"
           python3 scripts/verify-validator-publication.py --linker "$BALD_INTERNAL_TEST_GC_LINKER" --validator "$BALD_INTERNAL_TEST_VALIDATOR"
+          BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/ci-test/examples/link_snapshot" \
+            python3 scripts/test_validator_corpus.py
           python3 scripts/test_validator_library_survey.py
           probes="$(mktemp -d)"
           trap 'rm -rf "$probes"' EXIT
