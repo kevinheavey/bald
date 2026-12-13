@@ -361,20 +361,27 @@ fn has_objc_definitions(object: &macho_input::MachoObject<'_>) -> bool {
 // corrupt provider without interpreting its relocations. Bounds-check every
 // section against its owning command, not the rest of the file.
 fn has_objc_sections(data: &[u8]) -> Result<bool> {
-    use bald_macho_read::{command_iter, read_at};
-    use bald_macho_types::{LC_SEGMENT_64, MachHeader64, Section64, SegmentCommand64};
-    let header: MachHeader64 = read_at(data, 0, "Mach-O header")?;
+    use bald_macho_read::{command_iter, read_at, read_header};
+    use bald_macho_types::{LC_SEGMENT, LC_SEGMENT_64, Section, Section64, SegmentCommand, SegmentCommand64};
+    let header = read_header(data)?;
     for (_, command, bytes) in command_iter(data, &header)? {
-        if command.cmd != LC_SEGMENT_64 {
-            continue;
-        }
-        let segment: SegmentCommand64 = read_at(bytes, 0, "segment")?;
-        for i in 0..segment.nsects as usize {
-            let section: Section64 = read_at(bytes, 72 + i * 80, "section")?;
-            let end = section.sectname.iter().position(|&b| b == 0).unwrap_or(16);
-            let name = &section.sectname[..end];
+        let (nsects, start, stride, narrow) = match command.cmd {
+            LC_SEGMENT => (read_at::<SegmentCommand>(bytes, 0, "segment")?.nsects, 56, 68, true),
+            LC_SEGMENT_64 => (read_at::<SegmentCommand64>(bytes, 0, "segment")?.nsects, 72, 80, false),
+            _ => continue,
+        };
+        for i in 0..nsects as usize {
+            let (sectname, segname) = if narrow {
+                let section: Section = read_at(bytes, start + i * stride, "section")?;
+                (section.sectname, section.segname)
+            } else {
+                let section: Section64 = read_at(bytes, start + i * stride, "section")?;
+                (section.sectname, section.segname)
+            };
+            let end = sectname.iter().position(|&b| b == 0).unwrap_or(16);
+            let name = &sectname[..end];
             if matches!(name, b"__objc_classlist" | b"__objc_catlist")
-                || (section.segname.starts_with(b"__TEXT\0") && name.starts_with(b"__swift"))
+                || (segname.starts_with(b"__TEXT\0") && name.starts_with(b"__swift"))
             {
                 return Ok(true);
             }

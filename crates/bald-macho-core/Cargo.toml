@@ -9,11 +9,11 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-macho-arm.workspace = true
 bald-args-macho.workspace = true
 bald-incremental-slots.workspace = true
 bald-binary-read.workspace = true
 bald-relink-reuse.workspace = true
-bald-aarch64-encoding.workspace = true
 bald-arithmetic.workspace = true
 bytemuck.workspace = true
 anyhow.workspace = true

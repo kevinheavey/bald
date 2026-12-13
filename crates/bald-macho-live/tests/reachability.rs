@@ -29,7 +29,7 @@ fn reached_names_expand_once_without_consuming_unreached_names() {
             align_pow2: 2,
             flags: 0,
             relocs: vec![],
-            rewritten: None,
+            extras: None,
         })
         .collect();
     object.symbols = [(1, 0), (1, 3), (1, 4), (15, 2), (8, 6)]
@@ -68,7 +68,7 @@ fn reached_names_expand_once_without_consuming_unreached_names() {
             align_pow2: 2,
             flags: 0,
             relocs: vec![],
-            rewritten: None,
+            extras: None,
         })
         .collect();
     other.symbols = vec![object.symbols[4], object.symbols[1]];

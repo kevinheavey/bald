@@ -85,11 +85,13 @@ pub mod graph;
 /// Binary dylib runtime search paths, read only after an external lookup miss.
 pub fn binary_rpaths(whole: &[u8], cputype: i32, subtype: Option<i32>) -> Vec<Vec<u8>> {
     use bald_macho_fat::{fat_slice_for, is_fat};
-    use bald_macho_read::{command_iter, read_at};
-    use bald_macho_types::{LC_RPATH, MH_MAGIC_64, MachHeader64};
+    use bald_macho_read::{command_iter, read_header};
+    use bald_macho_types::LC_RPATH;
     let data = if is_fat(whole) { fat_slice_for("", whole, cputype, subtype).unwrap_or(&[]) } else { whole };
-    let hdr = read_at::<MachHeader64>(data, 0, "Mach-O header").ok();
-    let Some(hdr) = hdr.filter(|hdr| hdr.magic == MH_MAGIC_64) else {
+    if !bald_macho_read::is_macho(data) {
+        return Vec::new();
+    }
+    let Ok(hdr) = read_header(data) else {
         return Vec::new();
     };
     let Ok(commands) = command_iter(data, &hdr) else {

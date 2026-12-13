@@ -23,7 +23,7 @@ fn object(cpu: i32) -> MachoObject<'static> {
             flags: 0,
             input_section: InputSectionId::from_usize_unchecked(index),
             relocs: Vec::new(),
-            rewritten: None,
+            extras: None,
         })
         .collect();
     object.symbols = (0..8)
@@ -64,7 +64,7 @@ fn duplicate_addresses_sort_targets_and_preserve_duplicate_edges() {
     let bytes = [28u32.to_le_bytes().as_slice(), 4u32.to_le_bytes().as_slice(), &[0; 24]].concat();
     let frame = &mut object.sections[0];
     frame.size = bytes.len() as u64;
-    frame.rewritten = Some(bytes);
+    frame.extras_mut().rewritten = Some(bytes);
     // The function is the first (address, target) pair; other pairs at the
     // same address still participate in LSDA edge selection.
     frame.relocs = [(16, 11), (8, 9), (16, 9), (8, 3), (16, 11)]
@@ -81,7 +81,7 @@ fn empty_and_malformed_sections_add_no_edges() {
     for bytes in [vec![], vec![0; 4], vec![1, 0, 0, 0], vec![255; 12]] {
         let mut object = object(CPU_TYPE_X86_64);
         object.sections[0].size = bytes.len() as u64;
-        object.sections[0].rewritten = Some(bytes);
+        object.sections[0].extras_mut().rewritten = Some(bytes);
         object.sections[0].relocs = vec![RelocationInfo { r_address: 8, r_info: 3 }];
         let mut edges = RaggedTable::from_fn([17], |_, _| Vec::new());
         bald_test_support_par::par(|par| add_lsda_edges(par, &[object], &mut edges));

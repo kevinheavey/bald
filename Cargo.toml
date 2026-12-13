@@ -363,6 +363,7 @@ bald-input-errors = { path = "crates/bald-input-errors", version = "1.0.0" }
 bald-input-largest-first = { path = "crates/bald-input-largest-first", version = "2.0.0" }
 bald-jobserver = { path = "crates/bald-jobserver", version = "3.0.1" }
 bald-jobserver-unix = { path = "crates/bald-jobserver-unix", version = "2.0.0" }
+bald-macho-arm = { path = "crates/bald-macho-arm", version = "1.0.0" }
 bald-macho-incr-import-declarations = { path = "crates/bald-macho-incr-import-declarations", version = "1.0.0" }
 bald-path-exchange = { path = "crates/bald-path-exchange", version = "1.0.0" }
 bald-pe-incr-unwinds = { path = "crates/bald-pe-incr-unwinds", version = "1.0.0" }
@@ -701,6 +702,7 @@ bald-macho-driver-selection = { path = "crates/bald-macho-driver-selection", ver
 bald-macho-dyld = { path = "crates/bald-macho-dyld", version = "4.0.0" }
 bald-macho-dylib = { path = "crates/bald-macho-dylib", version = "2.1.0" }
 bald-macho-dylib-directives = { path = "crates/bald-macho-dylib-directives", version = "2.0.0" }
+bald-macho-rel-rewrite = { path = "crates/bald-macho-rel-rewrite", version = "1.0.0" }
 bald-macho-stub-prepare = { path = "crates/bald-macho-stub-prepare", version = "2.0.0" }
 bald-macho-dylib-merge = { path = "crates/bald-macho-dylib-merge", version = "2.0.0" }
 bald-macho-dylib-plan = { path = "crates/bald-macho-dylib-plan", version = "1.0.0" }
@@ -786,6 +788,7 @@ bald-macho-section-renames = { path = "crates/bald-macho-section-renames", versi
 bald-macho-sign = { path = "crates/bald-macho-sign", version = "2.0.0" }
 bald-macho-sign-reuse = { path = "crates/bald-macho-sign-reuse", version = "5.0.0" }
 bald-macho-strtab = { path = "crates/bald-macho-strtab", version = "5.0.0" }
+bald-macho-stubs = { path = "crates/bald-macho-stubs", version = "1.0.0" }
 bald-macho-symbol-plan = { path = "crates/bald-macho-symbol-plan", version = "1.0.0" }
 bald-macho-symtab-events = { path = "crates/bald-macho-symtab-events", version = "2.0.0" }
 bald-macho-tbd-cache = { path = "crates/bald-macho-tbd-cache", version = "6.0.0" }

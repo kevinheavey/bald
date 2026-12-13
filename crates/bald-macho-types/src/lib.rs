@@ -1,4 +1,5 @@
-//! Mach-O 64-bit format constants and on-disk structures (arm64 / x86-64).
+//! Mach-O format constants and on-disk structures: 64-bit (arm64 /
+//! x86-64), plus the 32-bit forms armv7 links use.
 //!
 //! Disk records are plain, `#[repr(C)]` Pod so the parser can cast mmap'd
 //! bytes with bytemuck and the writer can emit structs directly. Field layout
@@ -7,12 +8,26 @@
 
 use bytemuck::{Pod, Zeroable};
 
-pub mod pairs;
-
+pub const MH_MAGIC: u32 = 0xfeed_face;
 pub const MH_MAGIC_64: u32 = 0xfeed_facf;
+/// Header bytes without the 64-bit `reserved` word.
+pub const MACH_HEADER_SIZE: usize = 28;
+pub const MACH_HEADER_64_SIZE: usize = 32;
 
+pub const CPU_ARCH_ABI64: i32 = 0x0100_0000;
 pub const CPU_TYPE_X86_64: i32 = 0x0100_0007; // CPU_ARCH_ABI64 | 7
 pub const CPU_TYPE_ARM64: i32 = 0x0100_000c; // CPU_ARCH_ABI64 | 12
+/// 32-bit ARM: armv7, armv7s and armv7k differ only by subtype.
+pub const CPU_TYPE_ARM: i32 = 12;
+pub const CPU_SUBTYPE_ARM_ALL: i32 = 0;
+pub const CPU_SUBTYPE_ARM_V7: i32 = 9;
+pub const CPU_SUBTYPE_ARM_V7S: i32 = 11;
+pub const CPU_SUBTYPE_ARM_V7K: i32 = 12;
+
+/// Whether a cputype names a 64-bit architecture.
+pub const fn cputype_is_64(cputype: i32) -> bool {
+    cputype & CPU_ARCH_ABI64 != 0
+}
 /// arm64e: arm64 with pointer authentication. A distinct cpusubtype rather
 /// than a distinct cputype, and images built for it must use the
 /// authenticated chained-pointer format.
@@ -58,7 +73,13 @@ pub const MH_HAS_TLV_DESCRIPTORS: u32 = 0x0080_0000;
 pub const MH_SUBSECTIONS_VIA_SYMBOLS: u32 = 0x2000;
 
 const LC_REQ_DYLD: u32 = 0x8000_0000;
+pub const LC_SEGMENT: u32 = 0x1;
 pub const LC_SEGMENT_64: u32 = 0x19;
+/// 32-bit `LC_ROUTINES`: init address and module, then six reserved words.
+pub const LC_ROUTINES: u32 = 0x11;
+pub const ROUTINES_CMD_SIZE: u32 = 40;
+pub const LC_ENCRYPTION_INFO: u32 = 0x21;
+pub const ENCRYPTION_INFO_CMD_SIZE: u32 = 20;
 pub const LC_SYMTAB: u32 = 0x2;
 pub const LC_DYSYMTAB: u32 = 0xb;
 pub const LC_LOAD_DYLIB: u32 = 0xc;
@@ -233,6 +254,28 @@ pub const LOH_ARM64_ADRP_LDR_GOT_STR: u8 = 6;
 pub const LOH_ARM64_ADRP_ADD: u8 = 7;
 pub const LOH_ARM64_ADRP_LDR_GOT: u8 = 8;
 
+/// 32-bit ARM relocation types (`<mach-o/arm/reloc.h>`). `PAIR` is the
+/// second entry of a difference pair; `HALF`/`HALF_SECTDIFF` encode which
+/// 16-bit half of a movw/movt pair they patch in their length bits.
+pub const ARM_RELOC_VANILLA: u8 = 0;
+pub const ARM_RELOC_PAIR: u8 = 1;
+/// Internal marker in a normalized scattered ARM relocation's symbol field,
+/// not an on-disk relocation bit. Bit 23 is free there: scattered entries
+/// name no symbol or section, and a scattered PAIR also keeps the other
+/// immediate half in the low 16 bits. An ordinary non-extern relocation
+/// with symbol field 0 is `R_ABS`, so scattered entries must not use 0.
+pub const ARM_NORMALIZED_SCATTERED: u32 = 1 << 23;
+pub const ARM_RELOC_SECTDIFF: u8 = 2;
+pub const ARM_RELOC_LOCAL_SECTDIFF: u8 = 3;
+pub const ARM_RELOC_PB_LA_PTR: u8 = 4;
+pub const ARM_RELOC_BR24: u8 = 5;
+/// n_desc flag identifying a Thumb function definition in 32-bit ARM.
+pub const N_ARM_THUMB_DEF: u16 = 0x0008;
+pub const ARM_THUMB_RELOC_BR22: u8 = 6;
+pub const ARM_THUMB_32BIT_BRANCH: u8 = 7;
+pub const ARM_RELOC_HALF: u8 = 8;
+pub const ARM_RELOC_HALF_SECTDIFF: u8 = 9;
+
 pub const X86_64_RELOC_UNSIGNED: u8 = 0;
 pub const X86_64_RELOC_SIGNED: u8 = 1;
 pub const X86_64_RELOC_BRANCH: u8 = 2;
@@ -309,6 +352,18 @@ pub const EXPORT_SYMBOL_FLAGS_REEXPORT: u64 = 0x08;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable, Debug)]
+pub struct MachHeader {
+    pub magic: u32,
+    pub cputype: i32,
+    pub cpusubtype: i32,
+    pub filetype: u32,
+    pub ncmds: u32,
+    pub sizeofcmds: u32,
+    pub flags: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable, Debug)]
 pub struct MachHeader64 {
     pub magic: u32,
     pub cputype: i32,
@@ -342,6 +397,38 @@ pub struct SegmentCommand64 {
     pub initprot: i32,
     pub nsects: u32,
     pub flags: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable, Debug)]
+pub struct SegmentCommand {
+    pub cmd: u32,
+    pub cmdsize: u32,
+    pub segname: [u8; 16],
+    pub vmaddr: u32,
+    pub vmsize: u32,
+    pub fileoff: u32,
+    pub filesize: u32,
+    pub maxprot: i32,
+    pub initprot: i32,
+    pub nsects: u32,
+    pub flags: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable, Debug)]
+pub struct Section {
+    pub sectname: [u8; 16],
+    pub segname: [u8; 16],
+    pub addr: u32,
+    pub size: u32,
+    pub offset: u32,
+    pub align: u32,
+    pub reloff: u32,
+    pub nreloc: u32,
+    pub flags: u32,
+    pub reserved1: u32,
+    pub reserved2: u32,
 }
 
 #[repr(C)]
@@ -571,6 +658,42 @@ impl RelocationInfo {
     }
 }
 
+/// A 12-byte 32-bit `nlist` record holding the same fields as an
+/// [`Nlist64`], its value truncated to 32 bits.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable, Debug)]
+pub struct Nlist {
+    pub n_strx: u32,
+    pub n_type: u8,
+    pub n_sect: u8,
+    pub n_desc: u16,
+    pub n_value: u32,
+}
+
+impl From<&Nlist64> for Nlist {
+    fn from(sym: &Nlist64) -> Self {
+        Nlist {
+            n_strx: sym.n_strx,
+            n_type: sym.n_type,
+            n_sect: sym.n_sect,
+            n_desc: sym.n_desc,
+            n_value: sym.n_value as u32,
+        }
+    }
+}
+
+impl From<&Nlist> for Nlist64 {
+    fn from(sym: &Nlist) -> Self {
+        Nlist64 {
+            n_strx: sym.n_strx,
+            n_type: sym.n_type,
+            n_sect: sym.n_sect,
+            n_desc: sym.n_desc,
+            n_value: u64::from(sym.n_value),
+        }
+    }
+}
+
 /// Read a fixed-size 16-byte segment/section name, trimmed at NUL.
 pub fn name16(bytes: &[u8; 16]) -> Option<&str> {
     let end = bytes.iter().position(|&b| b == 0).unwrap_or(16);
@@ -630,9 +753,13 @@ mod tests {
 
     #[test]
     fn struct_sizes_match_abi() {
+        assert_eq!(size_of::<MachHeader>(), 28);
         assert_eq!(size_of::<MachHeader64>(), 32);
+        assert_eq!(size_of::<SegmentCommand>(), 56);
         assert_eq!(size_of::<SegmentCommand64>(), 72);
+        assert_eq!(size_of::<Section>(), 68);
         assert_eq!(size_of::<Section64>(), 80);
+        assert_eq!(size_of::<Nlist>(), 12);
         assert_eq!(size_of::<SymtabCommand>(), 24);
         assert_eq!(size_of::<DysymtabCommand>(), 80);
         assert_eq!(size_of::<EntryPointCommand>(), 24);

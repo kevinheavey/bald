@@ -34,6 +34,11 @@ pub fn convert(
     live: Option<&LiveSections>,
     arch: Arch,
 ) -> Result<Plan> {
+    // `__init_offsets` tables hold 4-byte offsets into 8-byte pointers; the
+    // format exists only in 64-bit images.
+    if !arch.is_64() {
+        return Ok(Plan::default());
+    }
     use rayon::prelude::*;
     // Per object, its initializer tables. A converted table no longer
     // defines pointer-array symbols, as in LLD; referring to one would
@@ -140,7 +145,7 @@ pub fn convert(
                     .ok_or_else(|| missing("initializer table size overflow"))?;
                 section.align_pow2 = 2;
                 section.alignment_offset = 0;
-                section.rewritten = Some(vec![0; section.size as usize]);
+                section.extras_mut().rewritten = Some(vec![0; section.size as usize]);
                 section.relocs = relocations
                     .iter()
                     .enumerate()
@@ -153,6 +158,7 @@ pub fn convert(
                             | (u32::from(match arch {
                                 Arch::Arm64 => ARM64_RELOC_BRANCH26,
                                 Arch::X86_64 => X86_64_RELOC_BRANCH,
+                                Arch::Arm => unreachable!("convert returns above for 32-bit arches"),
                             }) << 28),
                     })
                     .collect();
@@ -169,7 +175,8 @@ pub fn convert(
 impl Plan {
     pub fn finish_discovery(&self, objects: &mut [MachoObject<'_>]) {
         for section in &self.sections {
-            objects[section.atom.object().index()].sections[section.atom.section().index()].relocs.clear();
+            let sec = &mut objects[section.atom.object().index()].sections[section.atom.section().index()];
+            sec.relocs.clear();
         }
     }
     pub fn write(

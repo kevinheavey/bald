@@ -13,8 +13,8 @@ use bald_macho_core::{MachoPlacements, OutSec};
 use bald_macho_ids::{AtomId, InputSymbolId, ObjectId, OutputSectionId, SymbolId};
 use bald_macho_input::MachoObject;
 use bald_macho_names::{NameId, ObjectNames};
+use bald_macho_read::pairs::paired_relocations;
 use bald_macho_types::ARM64_RELOC_BRANCH26;
-use bald_macho_types::pairs::paired_relocations;
 
 pub const THUNK_SIZE: u64 = 12;
 

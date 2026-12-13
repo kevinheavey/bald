@@ -55,6 +55,7 @@ pub fn render_map(inputs: &MapInputs<'_>) -> String {
         match arch {
             Arch::Arm64 => "arm64",
             Arch::X86_64 => "x86_64",
+            Arch::Arm => "armv7",
         }
     );
     // File 0 is everything the linker made up: stubs, the GOT, unwind tables.

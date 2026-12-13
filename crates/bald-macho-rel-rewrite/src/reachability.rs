@@ -5,7 +5,7 @@ use bald_macho_types::{ARM64_RELOC_ADDEND, RelocationInfo, S_ATTR_NO_DEAD_STRIP}
 use bald_ragged_table::RaggedTable;
 use rustc_hash::FxHashMap;
 const CU_RECORD: u64 = 32;
-pub(super) struct Reachability {
+pub struct Reachability {
     pub dropped: RaggedTable<bool>,
     pub debug_aliases: FxHashMap<AtomId, bald_macho_rel_symbols::DebugAlias>,
     pub carved_records: FxHashMap<AtomId, Vec<bool>>,
@@ -40,7 +40,7 @@ fn is_addend(arch: Arch, relocation: &RelocationInfo) -> bool {
 fn in_removed_record(removed: Option<&Vec<bool>>, relocation: &RelocationInfo) -> bool {
     removed.is_some_and(|removed| removed.get((relocation.r_address as u64 / CU_RECORD) as usize) == Some(&true))
 }
-pub(super) fn plan(
+pub fn plan(
     par: &bald_par::Par,
     objects: &mut [MachoObject],
     arch: Arch,

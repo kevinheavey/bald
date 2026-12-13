@@ -165,6 +165,8 @@ pub fn relocate(
             imports: &mini.import_ordinal,
             text_segment_index,
             data_segments: &data_segments,
+            image_base: text.vmaddr,
+            text_vmsize: text.vmsize,
             weak_imports: &mini.weak_imports,
         },
     )

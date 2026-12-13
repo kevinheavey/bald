@@ -153,7 +153,7 @@ pub fn link<'link>(
         anyhow::bail!("weak import of symbol '{name}' not supported because of option: -no_weak_imports");
     }
     let dylib = mode.is_dylib_like();
-    let base = opts.header.base(mode);
+    let base = opts.header.base_for(mode, arch);
     let dylib_weak_exports: FxHashSet<&[u8]> = (dylibs.iter())
         .flat_map(|dylib| dylib.weak_exports.iter().map(Vec::as_slice))
         .chain(opts.loader_weak_exports.iter().map(Vec::as_slice))
@@ -346,7 +346,19 @@ pub fn link<'link>(
     if args.flat_namespace {
         bald_macho_dylib_plan::flatten(&mut import_ordinal);
     }
+    let thumb_tails = if arch == Arch::Arm {
+        bald_macho_link_image::addresses::thumb_tail_targets(
+            &out_secs,
+            &objects,
+            &object_names,
+            &stub_names,
+            &objc_stub_names,
+        )
+    } else {
+        Vec::new()
+    };
     let mut synthetic = bald_macho_link_synthetics::add(SyntheticRequest {
+        thumb_tails,
         sectcreate: opts.sectcreate,
         out_secs: &mut out_secs,
         names: &names,
@@ -362,7 +374,7 @@ pub fn link<'link>(
         got_const: opts.header.data_const != Some(false),
         header: opts.header,
         personality_count: pers_names.len(),
-        no_unwind_info: args.no_compact_unwind,
+        no_unwind_info: arch == Arch::Arm || args.no_compact_unwind,
         incremental: opts.header.incremental,
     })?;
     section_boundaries.complete(&mut out_secs, opts.header)?;
@@ -440,7 +452,7 @@ pub fn link<'link>(
     }
     segments.extend(layout.data_segs.iter().map(|segment| (segment.name.as_str(), segment.vmaddr, segment.vmsize)));
     let addresses = bald_macho_link_image::addresses::resolve(AddressRequest {
-        options: AddressOptions { mode, entry: opts.entry, demangle: args.demangle, stub_size },
+        options: AddressOptions { mode, entry: opts.entry, demangle: args.demangle, stub_size, arch },
         image: AddressImage { out_secs: &out_secs, placements: &placements, objects: &objects, synthetic: &synthetic },
         imports: AddressImports {
             stub_names: &stub_names,

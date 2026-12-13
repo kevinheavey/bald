@@ -43,11 +43,37 @@ pub fn section_out_addr(
 pub struct SectionIndex<'a> {
     objects: &'a [MachoObject<'a>],
     ranges: AddressRanges,
+    // Only ARM links need a symbol lookup for section-relative pointers.
+    thumb: Arc<Vec<Once<Vec<u64>>>>,
 }
 
 impl<'a> SectionIndex<'a> {
     pub fn new(objects: &'a [MachoObject<'a>]) -> Self {
-        Self { objects, ranges: std::sync::Arc::new(objects.iter().map(|_| Once::new()).collect()) }
+        let thumb = if objects.first().is_some_and(|o| o.cputype == bald_macho_types::CPU_TYPE_ARM) {
+            objects.iter().map(|_| Once::new()).collect()
+        } else {
+            Vec::new()
+        };
+        Self { objects, ranges: Arc::new(objects.iter().map(|_| Once::new()).collect()), thumb: Arc::new(thumb) }
+    }
+
+    /// ARM relocations may refer to a function by input address only. Index
+    /// each defining object's Thumb symbols once, even for many call sites.
+    pub fn is_thumb(&self, object: ObjectId, value: u64) -> bool {
+        let Some(cell) = self.thumb.get(object.index()) else {
+            return false;
+        };
+        let addresses = cell.get_or_init(|| {
+            let mut addresses: Vec<_> = self.objects[object.index()]
+                .symbols
+                .iter()
+                .filter(|s| s.is_defined_sect() && s.n_desc & bald_macho_types::N_ARM_THUMB_DEF != 0)
+                .map(|s| s.n_value)
+                .collect();
+            addresses.sort_unstable();
+            addresses
+        });
+        addresses.binary_search(&value).is_ok()
     }
 
     pub fn addr_in_input_section(
@@ -59,6 +85,16 @@ impl<'a> SectionIndex<'a> {
         input: InputSectionId,
     ) -> Option<u64> {
         self.lookup(out_secs, placements, oi, value, Some(input))
+    }
+
+    pub fn addr_in_object(
+        &self,
+        out_secs: &[OutSec],
+        placements: &MachoPlacements,
+        object: ObjectId,
+        value: u64,
+    ) -> Option<u64> {
+        self.lookup(out_secs, placements, object, value, None)
     }
 
     fn lookup(
