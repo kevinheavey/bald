@@ -85,7 +85,10 @@ pub(super) fn rewrite<'link>(
             }
         }
     }
-    let section_symbols: Vec<_> = layout
+    if sites.is_empty() {
+        return Ok(());
+    }
+    let section_symbols = layout
         .symbols
         .symtab
         .local_chunks
@@ -93,25 +96,79 @@ pub(super) fn rewrite<'link>(
         .flat_map(|chunk| chunk.iter())
         .enumerate()
         .filter(|(_, (symbol, _))| symbol.sym_type() == STT_SECTION)
-        .map(|(index, (symbol, _))| ((index + 1) as u32, *symbol))
-        .collect();
+        .map(|(index, (symbol, _))| ((index + 1) as u32, symbol.st_value));
+    let allocated = layout
+        .sections
+        .outsecs
+        .iter()
+        .filter(|out| out.flags & bald_elf_types::SHF_ALLOC != 0)
+        .map(|out| (out.addr, out.size));
+    let anchor = section_anchors(section_symbols, allocated);
     for table in &mut layout.relocations.emit_relocs {
         for rela in &mut table.entries {
             let Some(&(destination, extra)) = sites.get(&{ rela.r_offset }) else {
                 continue;
             };
-            let anchor = section_symbols.iter().find(|(_, symbol)| {
-                layout.sections.outsecs.iter().any(|out| {
-                    out.addr == symbol.st_value
-                        && destination >= out.addr
-                        && destination - out.addr < out.size
-                        && out.flags & bald_elf_types::SHF_ALLOC != 0
-                })
-            });
-            let (symbol, base) = anchor.map_or((0, 0), |(index, symbol)| (*index, symbol.st_value));
+            let (symbol, base) = anchor(destination);
             rela.r_info = (u64::from(symbol) << 32) | u64::from(rela.rtype());
             rela.r_addend = destination.wrapping_sub(base).wrapping_add_signed(extra) as i64;
         }
     }
     Ok(())
+}
+
+// Match section symbols to allocated output ranges once. A linker script can
+// overlap ranges, in which case the earliest symbol in the symtab still wins.
+fn section_anchors(
+    symbols: impl Iterator<Item = (u32, u64)>,
+    sections: impl Iterator<Item = (u64, u64)>,
+) -> impl Fn(u64) -> (u32, u64) {
+    struct Range {
+        start: u64,
+        last: u64,
+        prefix_last: u64,
+        symbol: u32,
+    }
+    let mut first = FxHashMap::default();
+    for (index, addr) in symbols {
+        first.entry(addr).or_insert(index);
+    }
+    let mut ranges = Vec::new();
+    for (start, size) in sections {
+        if size != 0
+            && let Some(&symbol) = first.get(&start)
+        {
+            ranges.push(Range { start, last: start.saturating_add(size - 1), prefix_last: 0, symbol });
+        }
+    }
+    ranges.sort_unstable_by_key(|r| r.start);
+    let mut last = 0;
+    for r in &mut ranges {
+        last = last.max(r.last);
+        r.prefix_last = last;
+    }
+    move |destination| {
+        let end = ranges.partition_point(|r| r.start <= destination);
+        // For disjoint sections only the immediate predecessor can match.
+        ranges[..end]
+            .iter()
+            .rev()
+            .take_while(|r| r.prefix_last >= destination)
+            .filter(|r| r.last >= destination)
+            .min_by_key(|r| r.symbol)
+            .map_or((0, 0), |r| (r.symbol, r.start))
+    }
+}
+
+#[test]
+fn section_anchors_match_symtab_order_across_overlaps_and_gaps() {
+    let symbols = [(1, 15), (2, 10), (3, 15), (4, 0), (5, u64::MAX - 2), (6, 18)];
+    let sections = [(0, 0), (15, 1), (10, 20), (18, 2), (15, 4), (35, 3), (u64::MAX - 2, 5)];
+    let anchor = section_anchors(symbols.into_iter(), sections.into_iter());
+    for destination in (0..40).chain(u64::MAX - 4..=u64::MAX) {
+        let expected = symbols.into_iter().find(|&(_, base)| {
+            sections.iter().any(|&(start, size)| start == base && destination >= start && destination - start < size)
+        });
+        assert_eq!(anchor(destination), expected.unwrap_or_default(), "address {destination}");
+    }
 }
