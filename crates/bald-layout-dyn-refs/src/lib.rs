@@ -32,15 +32,15 @@ pub fn check_excluded_references(
     opts: &ScanPrepareOptions<'_>,
     (used_dsos, placements): (&FxHashSet<DsoId>, &[&mut [Placement]]),
 ) -> Result<()> {
-    let exclude_libs = opts.exclude_libs;
+    let exclude_libs = opts.binding.exclude_libs;
     let check_excluded = !opts.allow_shlib_undefined && !exclude_libs.is_empty();
-    if opts.lld_exports {
+    if opts.binding.lld {
         return Ok(());
     }
     let needed = opts.needed;
     let kept = bald_layout_dyn_common::kept_libraries(dsos, used_dsos, needed);
     tls::check(files, &kept, resolution, placements)?;
-    if opts.shared {
+    if opts.binding.shared {
         return Ok(());
     }
     if !needed.libraries.is_empty() {
@@ -93,7 +93,7 @@ pub fn check_excluded_references(
             // what --exclude-libs hides is the check below. A version
             // script's `local:` gives "local symbol" instead.
             if !reference.versioned
-                && (matches!(g.visibility(), 1 | 2) || opts.version_script.is_some())
+                && (matches!(g.visibility(), 1 | 2) || opts.binding.version_script.is_some())
                 && let Some(file) = bald_layout_dyn_common::definition_file(files, resolution, gidx)
                 && let Some(kind) = if matches!(g.visibility(), 1 | 2) {
                     Some(bald_resolve_types::visibility_name(g.visibility()))
@@ -101,7 +101,7 @@ pub fn check_excluded_references(
                     version_local(opts, files, resolution, gidx).then_some("local")
                 }
                 && !excluded(&&file)
-                && !opts.excluded_lto_symbols.contains(g.name())
+                && !opts.binding.excluded_lto_symbols.contains(g.name())
                 && !defined_by_library(reference.name)
             {
                 anyhow::bail!(
@@ -117,7 +117,7 @@ pub fn check_excluded_references(
                 // After LTO the defining file is the plugin's own object:
                 // the names recorded at claim time carry the exclusion.
                 Definition::Section(r) => Some(&files[r.file.index()])
-                    .filter(|obj| excluded(obj) || opts.excluded_lto_symbols.contains(g.name())),
+                    .filter(|obj| excluded(obj) || opts.binding.excluded_lto_symbols.contains(g.name())),
                 // A COMMON is hidden if any excluded member declares it.
                 Definition::Common { .. } => files.iter().enumerate().find_map(|(i, obj)| {
                     (excluded(&obj)
@@ -182,7 +182,7 @@ fn version_local(
     id: bald_input_types::GlobalId,
 ) -> bool {
     let name = resolution.globals[id.index()].name();
-    opts.version_script.is_some_and(|script| script.classify(name).is_none())
+    opts.binding.version_script.is_some_and(|script| script.classify(name).is_none())
         && !bald_layout_dyn_common::default_version_alias(files, resolution, id)
             .is_some_and(|alias| resolution.globals[alias.index()].visibility() == 0)
 }
@@ -213,7 +213,7 @@ pub fn warn_missing_needed(
     let Some(diagnostics) = diagnostics else {
         return;
     };
-    if opts.lld_exports || opts.needed.line.is_empty() {
+    if opts.binding.lld || opts.needed.line.is_empty() {
         return;
     }
     let kept_at = |index: usize| !dsos[index].as_needed || used_dsos.contains(&DsoId::from_usize_unchecked(index));

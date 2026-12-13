@@ -12,7 +12,7 @@ impl ScanPrepare {
         (gc, opts): (bool, ScanPrepareOptions<'_>),
         static_output: impl FnMut() -> anyhow::Result<bool>,
     ) -> anyhow::Result<()> {
-        if !gc || opts.shared || opts.export_dynamic {
+        if !gc || opts.binding.shared || opts.export_dynamic {
             return Ok(());
         }
         bald_layout_dyn_common::collected::check(
@@ -21,7 +21,7 @@ impl ScanPrepare {
             resolution,
             discarded,
             folds,
-            opts.dynamic_list.filter(|_| !opts.lld_exports),
+            opts.binding.dynamic_list.filter(|_| !opts.binding.lld),
             static_output,
         )
     }

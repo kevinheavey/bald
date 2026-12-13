@@ -32,7 +32,6 @@ pub struct DynamicOutputOptions<'a> {
     pub spare_dynamic_tags: u64,
     /// DT_AARCH64_MEMTAG_MODE, HEAP and STACK values.
     pub memtag: Option<[bool; 3]>,
-    pub placed_sections: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -43,7 +42,6 @@ pub struct DynamicOptions<'a> {
     pub info: bald_layout_dyn_info::DynInfoOptions<'a>,
     pub output: DynamicOutputOptions<'a>,
     pub script: Option<&'a bald_script_sections::Sections>,
-    pub pack_relative_relocs: bool,
     pub pack_relative_relocs_glibc: bool,
 }
 

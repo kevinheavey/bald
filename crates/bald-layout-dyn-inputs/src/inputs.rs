@@ -65,27 +65,26 @@ pub fn collect(
     } = pre;
     let mut got = GotTable::new(scan_options.arch);
     got.no_relaxable_addresses = true;
-    let (gnu, arch) = (!scan_options.prepare.lld_exports, scan_options.arch);
+    let (lld, shared) = (scan_options.prepare.binding.lld, scan_options.prepare.binding.shared);
+    let arch = scan_options.arch;
     let reserved = match () {
-        _ if gnu && arch.is_arm() => 3,
-        _ if gnu && arch.is_loongarch() => 1,
-        _ if !gnu && arch.is_aarch64() => 0,
+        _ if !lld && arch.is_arm() => 3,
+        _ if !lld && arch.is_loongarch() => 1,
+        _ if lld && arch.is_aarch64() => 0,
         _ => arch.got_reserved(),
     };
     got.size = reserved * got.word;
     let mut iplt = IpltTable::default();
     let mut ifunc_aliases = FxHashMap::default();
     let mut direct_ifuncs = rustc_hash::FxHashSet::default();
-    let pic = scan_options.pie || scan_options.prepare.shared;
-    let gnu_canonical = !scan_options.prepare.lld_exports
+    let pic = scan_options.pie || shared;
+    let gnu_canonical = !lld
         && (scan_options.arch == bald_elf_types::Arch::Ppc64V1
             || scan_options.arch.is_riscv()
             || !pic && scan_options.arch.is_aarch64());
     // ELFv1 direct references keep descriptors; data-only words retain resolver values.
     let descriptor_direct = !pic && scan_options.arch == bald_elf_types::Arch::Ppc64V1;
-    let separate_direct = !pic
-        && (!scan_options.prepare.lld_exports && scan_options.arch == bald_elf_types::Arch::X86_64
-            || descriptor_direct);
+    let separate_direct = !pic && (!lld && scan_options.arch == bald_elf_types::Arch::X86_64 || descriptor_direct);
     let has_ifuncs = files.iter().any(|file| file.symbol_features.has_ifunc());
     let mut largest_got: &[bald_got_types::GotEntry] = &[];
     let mut largest_deferred = false;
@@ -108,7 +107,7 @@ pub fn collect(
                 if descriptor_direct {
                     continue;
                 }
-                if !scan_options.prepare.lld_exports {
+                if !lld {
                     if gnu_canonical {
                         iplt.canonical.insert(target);
                     }
@@ -125,7 +124,7 @@ pub fn collect(
             iplt.keys.reserve(scan.ifunc_targets.len());
         }
         for &target in &scan.ifunc_targets {
-            if !scan_options.prepare.lld_exports
+            if !lld
                 && let bald_got_types::GotTarget::Global(global) = target
                 && let Some(reference) = std::iter::successors(Some(global), |&id| {
                     resolution.script_symbol(id).and_then(|symbol| symbol.alias)
@@ -181,7 +180,7 @@ pub fn collect(
     let symbol_order = bald_layout_import_flags::order::ranks(
         par,
         resolution,
-        scan_options.prepare.lld_exports,
+        lld,
         import_order.len(),
         &per_file_got,
         import_order.iter().copied().chain(iplt.keys.iter().filter_map(|target| match target {
@@ -191,10 +190,10 @@ pub fn collect(
     );
     if let Some(ranks) = &symbol_order {
         par.sort_by_key(&mut import_order[..], |id| ranks.get(*id)); // stable
-    } else if scan_options.prepare.shared && (scan_options.arch.is_aarch64() || scan_options.arch.is_riscv()) {
+    } else if shared && (scan_options.arch.is_aarch64() || scan_options.arch.is_riscv()) {
         bald_layout_import_flags::order::gnu_ifuncs_last(files, resolution, &mut import_order);
     }
-    if scan_options.prepare.lld_exports && resolution.lld_symbol_ranks.is_empty() {
+    if lld && resolution.lld_symbol_ranks.is_empty() {
         bald_layout_import_flags::order::imported_ifuncs_last(par, dsos, resolution, &mut import_order);
     }
     let mut abs64_sites = Vec::with_capacity(files.len());
@@ -205,7 +204,7 @@ pub fn collect(
     let (mut relaxed_imports, mut gnu_hidden_calls) =
         (Vec::new(), None::<Box<Vec<(GlobalId, bald_input_types::InputSymbolId, bool)>>>);
     let folded = bald_folded_sections::FoldedSections::new(folds, files.iter().map(|object| object.sections.len()));
-    let excluded = files.iter().any(|file| file.section_features.has_excluded(scan_options.prepare.lld_exports));
+    let excluded = files.iter().any(|file| file.section_features.has_excluded(lld));
     if separate_direct && !descriptor_direct && direct_ifuncs.len() > 1 && iplt.slots.len() != iplt.keys.len() {
         let ordered: Vec<_> = per_file_got
             .iter()
@@ -219,23 +218,16 @@ pub fn collect(
     if let Some(ranks) = &symbol_order {
         bald_layout_import_flags::order::iplt(&mut iplt, ranks);
     }
-    if scan_options.prepare.lld_exports {
+    if lld {
         bald_layout_ifunc_aliases::lld::unify(resolution, &mut iplt);
     }
     if !iplt.canonical.is_empty() {
-        bald_layout_ifunc_aliases::canonicalize(
-            files,
-            resolution,
-            &mut iplt,
-            &mut global_flags,
-            scan_options.prepare.lld_exports,
-        );
+        bald_layout_ifunc_aliases::canonicalize(files, resolution, &mut iplt, &mut global_flags, lld);
     }
     if separate_direct {
         bald_layout_ifunc_aliases::retain_direct(&mut iplt, direct_ifuncs);
     }
-    let tls_offset_words = scan_options.prepare.lld_exports
-        && outsecs.secs.iter().any(|section| section.flags & bald_elf_types::SHF_TLS != 0);
+    let tls_offset_words = lld && outsecs.secs.iter().any(|section| section.flags & bald_elf_types::SHF_TLS != 0);
     let filtered: Vec<Result<()>> = {
         use rayon::prelude::*;
         (par.iter_mut(&mut per_file_got).enumerate())
@@ -253,7 +245,7 @@ pub fn collect(
                         placements,
                         FileId::from_usize_unchecked(file),
                         resolution,
-                        scan_options.prepare.lld_exports,
+                        lld,
                         &mut scan.absolute_sites,
                     )?;
                 }
@@ -312,13 +304,7 @@ pub fn collect(
             &scan.got,
             scan.deferred_global_addresses,
             (files, resolution, &global_flags, &iplt),
-            (
-                scan_options.arch,
-                scan_options.prepare.lld_exports,
-                pic,
-                gnu_canonical || separate_direct || scan_options.prepare.lld_exports,
-                has_ifuncs,
-            ),
+            (scan_options.arch, lld, pic, gnu_canonical || separate_direct || lld, has_ifuncs),
             |id| import_flags.contains_key(&id) && import_flags[&id].got(),
         )?;
     }
@@ -342,10 +328,7 @@ pub fn collect(
             .filter(|gidx| !import_flags.contains_key(gidx))
             .collect(),
     };
-    if scan_options.prepare.lld_exports
-        && !scan_options.prepare.gc_sections
-        && (scan_options.prepare.shared || !dsos.is_empty())
-    {
+    if lld && !scan_options.prepare.gc_sections && (shared || !dsos.is_empty()) {
         let mut weak = resolution
             .undefined
             .iter()
@@ -365,7 +348,7 @@ pub fn collect(
             naked_dynamic_imports.extend(weak.filter(|id| !import_flags.contains_key(id) && seen.insert(*id)));
         }
     }
-    if scan_options.prepare.gc_sections && !scan_options.prepare.lld_exports {
+    if scan_options.prepare.gc_sections && !lld {
         let mut seen: rustc_hash::FxHashSet<_> = naked_dynamic_imports.iter().copied().collect();
         naked_dynamic_imports.extend(resolution.strong_dynamic_references.iter().copied().filter(|id| {
             let global = &resolution.globals[id.index()];
@@ -381,7 +364,7 @@ pub fn collect(
         });
     }
     let x86 = matches!(scan_options.arch, bald_elf_types::Arch::X86_64 | bald_elf_types::Arch::X86);
-    if x86 && !scan_options.prepare.lld_exports && scan_options.prepare.dynamic_undefined_weak == Some(true) {
+    if x86 && !lld && scan_options.prepare.dynamic_undefined_weak == Some(true) {
         for id in relaxed_imports {
             if global_flags[id.index()] & bald_reloc_scan::GF_UNDEFINED_WEAK != 0
                 && resolution.globals[id.index()].strong_reference().is_none()
@@ -400,10 +383,7 @@ pub fn collect(
     }
     let ppc32 = scan_options.arch == bald_elf_types::Arch::Ppc32;
     let data_zero = !scan_options.pie || scan_options.arch == bald_elf_types::Arch::Sparc64;
-    if !scan_options.prepare.shared
-        && !scan_options.prepare.lld_exports
-        && (x86 || data_zero && !scan_options.arch.is_ppc64())
-    {
+    if !shared && !lld && (x86 || data_zero && !scan_options.arch.is_ppc64()) {
         bald_layout_dyn_weak::direct_zero(
             &mut import_order,
             &import_flags,
@@ -413,7 +393,7 @@ pub fn collect(
             !ppc32,
         );
     }
-    if scan_options.arch == bald_elf_types::Arch::Ppc32 && !scan_options.prepare.lld_exports {
+    if scan_options.arch == bald_elf_types::Arch::Ppc32 && !lld {
         got.arrange_ppc32();
     }
     Ok(DynamicInputs {

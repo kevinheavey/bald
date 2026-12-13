@@ -353,7 +353,7 @@ fn compute_retry<'link>(
             &mut layout,
             plan.build_inputs.storage,
             (files, resolution),
-            !plan.build_options.assign.strip_all || plan.build_options.assign.emit_relocs,
+            !plan.build_options.assign.strip_all || plan.build_options.assign.sections.emit_relocs,
         );
         return Ok(layout);
     }
@@ -405,7 +405,7 @@ fn compute_retry<'link>(
         &mut layout,
         plan.build_inputs.storage,
         (files, resolution),
-        !plan.build_options.assign.strip_all || plan.build_options.assign.emit_relocs,
+        !plan.build_options.assign.strip_all || plan.build_options.assign.sections.emit_relocs,
     );
     Ok(layout)
 }

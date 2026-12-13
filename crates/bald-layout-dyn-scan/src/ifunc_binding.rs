@@ -1,4 +1,3 @@
-use super::ScanPrepareOptions;
 use bald_input_types::{FileRef, GlobalId};
 use bald_layout_dyn_common::binding::BindingPolicy;
 use bald_layout_types::{GlobalSet, ImportKind};
@@ -8,21 +7,10 @@ use rustc_hash::FxHashSet;
 pub fn local_ifuncs(
     files: &[FileRef],
     resolution: &Resolution,
-    opts: ScanPrepareOptions<'_>,
+    binding: BindingPolicy<'_>,
     preemptible: &GlobalSet,
     demands: &[ScanResult],
 ) -> FxHashSet<GlobalId> {
-    let binding = BindingPolicy {
-        shared: opts.shared,
-        bsymbolic: opts.bsymbolic,
-        dynamic_list: opts.dynamic_list,
-        dynamic_list_symbolic: opts.dynamic_list_symbolic,
-        dynamic_data: opts.dynamic_data,
-        version_script: opts.version_script,
-        exclude_libs: opts.exclude_libs,
-        lld: opts.lld_exports,
-        excluded_lto_symbols: opts.excluded_lto_symbols,
-    };
     let mut local: FxHashSet<GlobalId> =
         preemptible.iter().filter(|&id| !binding.preemptible_export::<false>(files, resolution, id)).collect();
     for demand in demands {

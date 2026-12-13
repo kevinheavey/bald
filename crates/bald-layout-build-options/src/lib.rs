@@ -153,7 +153,6 @@ fn assign_options<'a>(opts: &'a Options<'_>) -> bald_layout_assign::AssignOption
         } else {
             bald_layout_assign_locals::StrippedDebug::Off
         },
-        no_cross_refs: opts.script.no_cross_refs,
         localize_hidden: opts.dynamic.export_dynamic,
         dynamic_list: opts.symbols.dynamic_list,
         sections: bald_layout_assign_sections::SectionOptions {
@@ -188,9 +187,7 @@ fn assign_options<'a>(opts: &'a Options<'_>) -> bald_layout_assign::AssignOption
             mark_plt: opts.dynamic.mark_plt,
             gnu_unique: opts.symbols.gnu_unique,
         },
-        relax_gp: opts.target.relax_gp,
         strip_all: opts.sections.strip_all,
-        emit_relocs: opts.sections.emit_relocs,
         discard_locals: opts.sections.discard_locals,
         temporaries: opts.sections.temporaries,
         unique_locals: opts.sections.unique_locals,
@@ -291,10 +288,8 @@ where
             retpoline_plt: opts.image.cet.retpoline_plt,
             spare_dynamic_tags: opts.dynamic.spare_dynamic_tags,
             memtag: (opts.image.memtag).dynamic_tags(opts.target.arch.is_aarch64()),
-            placed_sections: !opts.script.section_start.is_empty(),
         },
         script: opts.script.sections,
-        pack_relative_relocs: opts.dynamic.pack_relative_relocs,
         pack_relative_relocs_glibc: opts.dynamic.pack_relative_relocs_glibc,
     }
 }
@@ -320,9 +315,9 @@ pub fn build_options<'a, 'opts>(opts: &'a Options<'opts>) -> BuildOptions<'a>
 where
     'opts: 'a,
 {
+    let arch = opts.target.arch;
     let pic = opts.image.pie || opts.image.shared;
-    let notext_words =
-        bald_reloc_scan::notext_words(opts.target.arch, !opts.dynamic.text, opts.dynamic.lld_exports, pic);
+    let notext_words = bald_reloc_scan::notext_words(arch, !opts.dynamic.text, opts.dynamic.lld_exports, pic);
     let scan = bald_layout_dyn_scan::ScanOptions {
         emit_symtab: !opts.sections.strip_all,
         tls_ie_layout: opts.script.sections.is_none()
@@ -330,14 +325,14 @@ where
             && opts.image.control.section_order.is_empty()
             && opts.image.control.section_align.is_empty(),
         noinhibit_exec: opts.image.noinhibit_exec,
-        arch: opts.target.arch,
+        arch,
         pie: opts.image.pie,
         pack_relative_relocs: opts.dynamic.pack_relative_relocs,
         arm: opts.target.arm,
         x86_no_reloc_overflow: opts.target.x86_no_reloc_overflow,
         notext_words,
         notext_protected: bald_reloc_scan::notext_protected_words(
-            opts.target.arch,
+            arch,
             !opts.dynamic.text,
             opts.dynamic.lld_exports,
             pic,
@@ -346,18 +341,11 @@ where
         x86_relax: opts.target.relax,
         x86_far_got: None,
         prepare: bald_layout_dyn_scan::ScanPrepareOptions {
-            memtag: opts.image.memtag.dynamic_tags(opts.target.arch.is_aarch64()).is_some(),
+            binding: binding_policy(opts),
+            memtag: opts.image.memtag.dynamic_tags(arch.is_aarch64()).is_some(),
             diagnostics: None,
-            shared: opts.image.shared,
             export_dynamic: opts.dynamic.export_dynamic,
-            version_script: opts.symbols.version_script,
-            dynamic_list: opts.symbols.dynamic_list,
-            dynamic_list_symbolic: opts.symbols.dynamic_list_symbolic,
-            dynamic_data: opts.symbols.dynamic_data,
             no_undefined_version: opts.symbols.no_undefined_version,
-            bsymbolic: opts.symbols.bsymbolic,
-            exclude_libs: opts.symbols.exclude_libs,
-            excluded_lto_symbols: opts.symbols.excluded_lto_symbols,
             dynamic_undefined_weak: opts.symbols.dynamic_undefined_weak,
             pie_loader: pie_loader(opts),
             no_dynamic_linker: opts.dynamic.interp.is_empty(),
@@ -365,15 +353,13 @@ where
             script: opts.script.sections,
             gc_sections: opts.sections.gc_sections,
             allow_shlib_undefined: opts.dynamic.allow_shlib_undefined,
-            lld_exports: opts.dynamic.lld_exports,
             needed: opts.dynamic.needed,
             parsed_version_classes: opts.symbols.parsed_version_classes,
             // Under `-z text` too: the word is then refused as a text
             // relocation, as the references do, rather than settled to 0.
-            notext_weak_words: pic
-                && bald_reloc_scan::notext_words(opts.target.arch, true, opts.dynamic.lld_exports, pic)
+            notext_weak_words: pic && bald_reloc_scan::notext_words(arch, true, opts.dynamic.lld_exports, pic)
                 || !opts.dynamic.lld_exports
-                    && opts.target.arch == bald_elf_types::Arch::Ppc32
+                    && arch == bald_elf_types::Arch::Ppc32
                     && opts.symbols.dynamic_undefined_weak == Some(true),
         },
     };
@@ -390,23 +376,14 @@ where
         // debugger or profiler must unwind from inside a PLT entry.
         plt_unwind: !opts.image.relocatable
             && !opts.sections.no_ld_generated_unwind_info
-            && (!opts.dynamic.lld_exports
-                || matches!(opts.target.arch, bald_elf_types::Arch::X86 | bald_elf_types::Arch::X86_64))
-            && matches!(
-                opts.target.arch,
-                bald_elf_types::Arch::X86
-                    | bald_elf_types::Arch::X86_64
-                    | bald_elf_types::Arch::Ppc64
-                    | bald_elf_types::Arch::Ppc64Be
-                    | bald_elf_types::Arch::Ppc64V1
-                    | bald_elf_types::Arch::Ppc32
-            )
+            && (matches!(arch, bald_elf_types::Arch::X86 | bald_elf_types::Arch::X86_64)
+                || !opts.dynamic.lld_exports && (arch.is_ppc64() || arch == bald_elf_types::Arch::Ppc32))
             && !bald_layout_bin_names::discarded_note(opts.script.sections, b".eh_frame"),
         branch_sites: opts.target.branch_to_branch && !opts.image.relocatable,
     }
 }
 
-/// Binding policy for a cold script-type reclassification check.
+/// Shared by dynamic scans and cold script-type reclassification.
 pub fn binding_policy<'a>(opts: &'a Options<'_>) -> bald_layout_dyn_common::binding::BindingPolicy<'a> {
     bald_layout_dyn_common::binding::BindingPolicy {
         shared: opts.image.shared,
