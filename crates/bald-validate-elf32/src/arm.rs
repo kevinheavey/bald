@@ -3,13 +3,17 @@
 use crate::{Error, Unsupported};
 use object::elf;
 
+fn word_delta(word: u32) -> i64 {
+    i64::from(((word << 8) as i32) >> 6)
+}
+
 fn a32(word: u32, thumb: bool) -> Result<i64, Error> {
     let correct_opcode = if thumb { word >> 25 == 0x7d } else { word >> 24 == 0xeb };
     if !correct_opcode {
         return Err("wrong A32 BL/BLX state".into());
     }
     let h = if thumb { (word >> 23) & 2 } else { 0 };
-    Ok(i64::from(((word << 8) as i32) >> 6) + i64::from(h))
+    Ok(word_delta(word) + i64::from(h))
 }
 
 fn t32(word: u32, thumb: bool) -> Result<i64, Error> {
@@ -70,7 +74,16 @@ pub(super) fn field(
     if !place.is_multiple_of(if thumb { 2 } else { 4 }) {
         return Err(Unsupported("unaligned ARM field".into()));
     }
-    if matches!(kind, elf::R_ARM_CALL | elf::R_ARM_THM_PC22) {
+    if kind == elf::R_ARM_JUMP24 {
+        // A direct A32 tail call cannot change the instruction set or
+        // write LR. Accept only unconditional B with implicit addend -8.
+        if thumb || ty != elf::STT_FUNC || symbol & 1 != 0 || old != 0xeaff_fffe {
+            return Err(Unsupported("noncanonical ARM tail call".into()));
+        }
+        if new >> 24 != 0xea || i64::from(place) + 8 + word_delta(new) != i64::from(symbol) {
+            return Err("wrong ARM tail call".into());
+        }
+    } else if matches!(kind, elf::R_ARM_CALL | elf::R_ARM_THM_PC22) {
         let to_thumb = symbol & 1 != 0;
         // The narrow profile admits the canonical implicit addends -8
         // and -4 only. BLX from Thumb uses a word-aligned PC.
@@ -144,5 +157,18 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn unconditional_tail_call_stays_in_arm_state() {
+        use object::elf;
+        let check = |address, word| {
+            super::field(elf::R_ARM_JUMP24, (address, elf::STT_FUNC), 0xeaff_fffe, word, 0x1ff_fff8, Some(false))
+        };
+        assert!(check(0, 0xea80_0000).is_ok());
+        assert!(check(0x3ff_fffc, 0xea7f_ffff).is_ok());
+        assert!(check(1, 0xea80_0000).is_err());
+        assert!(check(0, 0xeb80_0000).is_err());
+        assert!(check(4, 0xea80_0000).is_err());
     }
 }

@@ -1,20 +1,14 @@
 #!/usr/bin/env python3
 """Check wasm32 or memory64 links of zlib's Adler-32 implementation with Clang 18 and Node."""
 import argparse
-import hashlib
-import io
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
-import tarfile
-import zlib
 
+from validator_adler import LENGTHS, checksums, prepare
 
-# Debian zlib_1.3.dfsg+really1.3.1.orig.tar.gz
-ZLIB_SHA256 = "60dd315c07f616887caa029408308a018ace66e3d142726a97db164b3b8f69fb"
-LENGTHS = (0, 1, 15, 16, 17, 5551, 5552, 5553, 32_768)
 NODE = """
 const fs = require("node:fs");
 const m = new WebAssembly.Module(fs.readFileSync(process.argv[1]));
@@ -58,20 +52,12 @@ def main():
     arch = "wasm64" if args.memory64 else "wasm32"
     args.linker = args.linker.resolve(strict=True)
     args.validator = args.validator.resolve(strict=True)
-    source = args.zlib.read_bytes()
-    require(hashlib.sha256(source).hexdigest() == ZLIB_SHA256, "wrong zlib source archive")
-    args.destination.mkdir()
+    prepare(args.zlib, args.destination)
     os.chdir(args.destination)
-    with tarfile.open(fileobj=io.BytesIO(source)) as archive:
-        for name in ("adler32.c", "zutil.h", "zlib.h", "zconf.h"):
-            Path(name).write_bytes(archive.extractfile("zlib-1.3.1/" + name).read())
-    payload = bytes((i ^ (i >> 7)) & 255 for i in range(max(LENGTHS)))
-    Path("payload").write_bytes(payload)
 
     def exercise(image, seed):
         actual = run("node", "-e", NODE, image, arch, *map(str, LENGTHS))
-        expected = [zlib.adler32(payload[:n], seed) for n in LENGTHS]
-        require(json.loads(actual.stdout) == expected, f"{image}: wrong checksum")
+        require(json.loads(actual.stdout) == checksums(seed), f"{image}: wrong checksum")
 
     cc = ["clang", f"--target={arch}", "-O2", "-ffreestanding", "-DZ_SOLO", "-c"]
     run(*cc, "adler32.c")

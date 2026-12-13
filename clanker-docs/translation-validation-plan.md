@@ -492,6 +492,17 @@ edit history covering changed inputs, a no-op and full fallbacks.
 Only i386 demonstrated in-place data patches in this pair. These profiles
 exclude dynamic loading.
 
+The [ELF32 zlib probe](../scripts/verify-validator-elf32.py) checks
+12 three-object links across i386 and ARMv7, Bald and LLD and three
+wrapper variants. All 108 checksums matched Python under QEMU. Switching
+from `adler32` to `adler32_z` kept the results unchanged. All four stale
+calls still failed validation. The ARM input has consecutive functions
+and explicit CANTUNWIND records. The terminal entry used to point inside
+the last contribution even though the checksum code ran correctly.
+[The LLD-mode correction](https://github.com/kevinheavey/bald/commit/5a250810ee)
+places it at the end of text. Keep the short-index control to detect a
+recurrence.
+
 **W1 evidence.** The [Wasm validator](../crates/bald-validate-wasm)
 checks unstripped static direct calls, signatures, GC, function identity,
 exports, integer bodies, stack and memory layout and incremental slots.
