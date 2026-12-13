@@ -169,9 +169,11 @@ def matrix(selection, cases, split_cases):
     # Send each runner just its own names. In particular, never invoke a
     # verifier with no arguments because that would select every suite.
     jobs = []
-    for kind, limit, per_job in (("crates", 6, 6), ("mutations", 12, 5)):
+    # Full runs spend about as many runner minutes on proofs as on
+    # mutations. Divide the 18 jobs evenly and scale down small changes.
+    for kind, per_job in (("crates", 6), ("mutations", 5)):
         names = selection[kind]
-        count = min(limit, (len(names) + per_job - 1) // per_job)
+        count = min(9, (len(names) + per_job - 1) // per_job)
         assigned = []
         for index in range(1, count + 1):
             if kind == "crates":

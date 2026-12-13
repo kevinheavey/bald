@@ -48,10 +48,15 @@ class Mutations(unittest.TestCase):
         cases = runner["catalog"](runner["ROOT"])
         composed = [case for name, case in cases.items() if name.startswith("X")]
         self.assertEqual(len({(c.proof, c.harness) for c in composed}), 24)
-        groups = [select(cases, [], False, i, 12) for i in range(1, 13)]
-        self.assertCountEqual([c.name for group in groups for c in group], list(cases))
-        group = next(group for group in groups if cases["X12"] in group)
-        self.assertIn(cases["PUB2.publish"], group)
+        planner = runpy.run_path(str(Path(__file__).with_name("kani-changes.py")))
+        selected = {"crates": planner["crates_with_proofs"](), "mutations": sorted(cases)}
+        jobs = planner["matrix"](selected, cases, select)["include"]
+        for kind, names in selected.items():
+            groups = [job["targets"].split() for job in jobs if job["kind"] == kind]
+            self.assertEqual(len(groups), 9)
+            self.assertCountEqual([name for group in groups for name in group], names)
+            if kind == "mutations":
+                self.assertIn("PUB2.publish", next(group for group in groups if "X12" in group))
 
     def test_gc_requires_discovered_loop_bounds(self):
         case = runner["catalog"](runner["ROOT"])["X14"]
