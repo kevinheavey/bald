@@ -61,6 +61,16 @@ impl<'a> SectionIndex<'a> {
         self.lookup(out_secs, placements, oi, value, Some(input))
     }
 
+    pub fn addr_in_object(
+        &self,
+        out_secs: &[OutSec],
+        placements: &MachoPlacements,
+        object: ObjectId,
+        value: u64,
+    ) -> Option<u64> {
+        self.lookup(out_secs, placements, object, value, None)
+    }
+
     fn lookup(
         &self,
         out_secs: &[OutSec],
