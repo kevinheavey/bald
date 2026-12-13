@@ -18,14 +18,41 @@ pub const fn wrapping_align_up_pow2(value: u64, alignment: u64) -> u64 {
     value.wrapping_add(alignment - 1) & !(alignment - 1)
 }
 
+/// A nonzero power of two, validated once before repeated alignment operations.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Pow2Alignment(u64);
+
+impl Pow2Alignment {
+    #[inline(always)]
+    pub const fn new(alignment: u64) -> Option<Self> {
+        if alignment.is_power_of_two() { Some(Self(alignment)) } else { None }
+    }
+
+    #[inline(always)]
+    pub const fn align_down(self, value: u64) -> u64 {
+        value & !(self.0 - 1)
+    }
+
+    #[inline(always)]
+    pub const fn wrapping_align_up(self, value: u64) -> u64 {
+        self.align_down(value.wrapping_add(self.0 - 1))
+    }
+
+    #[inline(always)]
+    pub const fn checked_align_up(self, value: u64) -> Option<u64> {
+        match value.checked_add(self.0 - 1) {
+            Some(aligned) => Some(self.align_down(aligned)),
+            None => None,
+        }
+    }
+}
+
 /// Checked power-of-two alignment for values originating at input boundaries.
 #[inline(always)]
 pub const fn checked_align_up_pow2(value: u64, alignment: u64) -> Option<u64> {
-    if !alignment.is_power_of_two() {
-        return None;
-    }
-    match value.checked_add(alignment - 1) {
-        Some(aligned) => Some(aligned & !(alignment - 1)),
+    match Pow2Alignment::new(alignment) {
+        Some(alignment) => alignment.checked_align_up(value),
         None => None,
     }
 }
@@ -69,6 +96,24 @@ mod tests {
         assert_eq!(checked_align_up_pow2(16, 16), Some(16));
         assert_eq!(checked_align_up_pow2(17, 3), None);
         assert_eq!(checked_align_up_pow2(u64::MAX, 2), None);
+    }
+
+    #[test]
+    fn validated_alignment_preserves_overflow_policy() {
+        for bad in [0, 3, u64::MAX] {
+            assert_eq!(Pow2Alignment::new(bad), None);
+            assert_eq!(checked_align_up_pow2(0, bad), None);
+        }
+        for shift in 0..u64::BITS {
+            let size = 1_u64 << shift;
+            let alignment = Pow2Alignment::new(size).unwrap();
+            let last = u64::MAX - (size - 1);
+            for value in [0, 1, size - 1, size, size + 1, last, last.saturating_add(1), u64::MAX] {
+                assert_eq!(alignment.align_down(value), value / size * size);
+                assert_eq!(alignment.wrapping_align_up(value), wrapping_align_up_pow2(value, size));
+                assert_eq!(alignment.checked_align_up(value), checked_align_up(value, size));
+            }
+        }
     }
 
     #[test]

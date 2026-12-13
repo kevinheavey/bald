@@ -111,11 +111,11 @@ fn layout_retained(
     retention: &bald_script_empty_policy::Retention,
 ) -> Result<Laid> {
     let page = policy.page;
-    if !page.is_power_of_two() {
+    let Some(pages) = bald_arithmetic::Pow2Alignment::new(page) else {
         return Err(bald_error::internal(format!(
             "internal error: script segment page size {page} is not a power of two"
         )));
-    }
+    };
     if let Some(missing) = order.iter().find(|o| o.index() >= outsecs.len()) {
         return Err(bald_error::internal(format!(
             "internal error: script segment order names missing output section {}",
@@ -207,7 +207,7 @@ fn layout_retained(
             None => true,
             Some((last_lma, last_vma, last_size, last_loaded)) => {
                 let end = last_lma.wrapping_add(last_size);
-                let next_page = (end.wrapping_add(page - 1) & !(page - 1)).wrapping_add(page);
+                let next_page = pages.wrapping_align_up(end).wrapping_add(page);
                 if lma_boundary
                     || last_lma.wrapping_sub(last_vma) != o.lma.get().wrapping_sub(o.addr)
                     || o.lma.get() < end
@@ -218,7 +218,7 @@ fn layout_retained(
                 } else {
                     let rules = policy.rules;
                     let paged = rules.paging == Paging::Demand;
-                    let shared = (end.wrapping_sub(1) & !(page - 1)) == (o.lma.get() & !(page - 1));
+                    let shared = pages.align_down(end.wrapping_sub(1)) == pages.align_down(o.lma.get());
                     if paged && shared {
                         // LLD retains permission boundaries even on one page;
                         // firmware loaders consume these regions directly.
@@ -365,7 +365,7 @@ fn layout_retained(
             .min_by_key(|o| o.addr)
             .filter(|o| o.addr < first.addr && o.addr % page >= headers_size)
     {
-        let address = lowest.addr & !(page - 1);
+        let address = pages.align_down(lowest.addr);
         segments.push(Segment {
             flags: PF_R,
             first: 0,
@@ -383,8 +383,8 @@ fn layout_retained(
     let (lld, code) = (policy.rules.lld, |o: &OutputSection| headers_off_code && o.flags & SHF_EXECINSTR != 0);
     let breaks = |o: &&OutputSection| lld.map_or(code(o), |lld| lld.breaks(PF_R, o.perm_for(true)));
     if headers_in_first && let Some(o) = first.filter(breaks) {
-        let mut header_lma = header_address.wrapping_sub(headers_size) & !(page - 1);
-        let shares_page = (header_lma + headers_size - 1) & !(page - 1) == o.lma.get() & !(page - 1);
+        let mut header_lma = pages.align_down(header_address.wrapping_sub(headers_size));
+        let shares_page = pages.align_down(header_lma + headers_size - 1) == pages.align_down(o.lma.get());
         if policy.rules.lld.is_some() || !shares_page || header_lma >= page {
             if shares_page && policy.rules.lld.is_none() {
                 header_lma -= page;
@@ -396,7 +396,7 @@ fn layout_retained(
                 vaddr: if policy.rules.lld.is_some() {
                     header_lma
                 } else {
-                    o.addr.wrapping_sub(headers_size) & !(page - 1)
+                    pages.align_down(o.addr.wrapping_sub(headers_size))
                 },
                 paddr: header_lma,
                 offset: 0,
@@ -544,7 +544,8 @@ fn layout_retained(
             && segment.flags & PF_X != 0
             && (declared || Some(group_index) == last_code)
         {
-            offset = bald_arithmetic::checked_align_up_pow2(offset, page)
+            offset = pages
+                .checked_align_up(offset)
                 .ok_or_else(|| bald_error::invalid_invocation("code file padding overflows"))?;
         }
         segments.push(segment);

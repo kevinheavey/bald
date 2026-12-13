@@ -1,7 +1,7 @@
 use anyhow::Result;
 use bald_binary_read::endian::Endian;
 use bald_error::implementation::integer_context as int_context;
-use bald_macho_core::{Arch, read_field, write_field};
+use bald_macho_core::Arch;
 use bald_macho_types::{N_SECT, Nlist64, RelocationInfo};
 use rustc_hash::FxHashMap;
 
@@ -14,6 +14,31 @@ const EXTERN: u32 = 1 << 27;
 enum Sym {
     Old(usize),
     New(usize),
+}
+
+// Only the two length bits of a relocation can supply a width. Keep
+// that width for the deferred write, distinct from the field offset.
+mod pair {
+    use bald_macho_core::{read_field, write_field};
+    use bald_macho_types::RelocationInfo;
+
+    #[repr(transparent)]
+    pub(super) struct Width(usize);
+
+    impl Width {
+        pub(super) fn of(sub: &RelocationInfo) -> Self {
+            Self(sub.field_width())
+        }
+
+        pub(super) fn distance(&self, bytes: &[u8], offset: usize) -> i64 {
+            let raw = read_field(bytes, offset, self.0);
+            if self.0 == 8 { raw as i64 } else { i64::from(raw as u32 as i32) }
+        }
+
+        pub(super) fn write(self, bytes: &mut [u8], offset: usize, addend: i64) {
+            write_field(bytes, offset, self.0, addend as u64);
+        }
+    }
 }
 
 /// Make each section-based `SUBTRACTOR`/`UNSIGNED` pair in the output
@@ -88,9 +113,8 @@ pub fn extern_eh_frame_pairs(
         let Some(&fde) = starts.get(starts.partition_point(|&start| start <= field).wrapping_sub(1)) else {
             continue;
         };
-        let width = sub.field_width();
-        let raw = read_field(&out[eh].bytes, field, width);
-        let distance = if width == 8 { raw as i64 } else { i64::from(raw as u32 as i32) };
+        let width = pair::Width::of(&sub);
+        let distance = width.distance(&out[eh].bytes, field);
         let target = (eh_addr + field as u64).wrapping_add_signed(distance);
         let target_sect = u8::try_from(minuend.symbolnum()).map_err(|e| int_context(e, "section number"))?;
         let pc = local(eh_sect, eh_addr + fde as u64, &mut at)?;
@@ -114,7 +138,7 @@ pub fn extern_eh_frame_pairs(
     }
     let section = &mut out[eh];
     for (i, pc, to, field, width, addend) in rewrites {
-        write_field(&mut section.bytes, field, width, addend as u64);
+        width.write(&mut section.bytes, field, addend);
         let keep = |r: &RelocationInfo| r.r_info & 0xf700_0000;
         section.relocs[i].r_info = keep(&section.relocs[i]) | EXTERN | shift(pc);
         section.relocs[i + 1].r_info = keep(&section.relocs[i + 1]) | EXTERN | shift(to);
@@ -123,4 +147,19 @@ pub fn extern_eh_frame_pairs(
     syms.append(&mut locals);
     syms.extend(globals);
     Ok(())
+}
+
+#[test]
+fn pair_rewrites_keep_the_subtractors_width() {
+    for length in 0..4 {
+        let width = pair::Width::of(&RelocationInfo { r_address: 1, r_info: length << 25 });
+        let mut bytes = [0xff; 10];
+        assert_eq!(width.distance(&bytes, 1), [255, 65535, -1, -1][length as usize]);
+        bytes.fill(0x55);
+        width.write(&mut bytes, 1, -8);
+        let mut expected = [0x55; 10];
+        let n = 1usize << length;
+        expected[1..1 + n].copy_from_slice(&(-8i64).to_le_bytes()[..n]);
+        assert_eq!(bytes, expected);
+    }
 }
