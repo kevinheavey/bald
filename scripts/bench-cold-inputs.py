@@ -7,8 +7,8 @@
         [--fail-above 1.05]
 
 To sweep one Bald binary against its automatic worker policy, supply
-one --linker and one or more --workers N options. Repeat the same command
-with --warm-inputs for the matching warm run. Both use fresh outputs and
+one --linker and one or more --workers N options. Use --paired-inputs to
+verify evicted and warm runs together. Both use fresh outputs and
 disable Bald's cache. Worker diagnostics also work on non-ext4 storage,
 but the regression gate still requires ext4.
 
@@ -32,12 +32,14 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import hashlib
 import json
 import mmap
 import os
 import shlex
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -45,7 +47,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bench_env  # noqa: E402
 import bench_exec  # noqa: E402
 import bench_stats  # noqa: E402
-from bench_manifest import linux_host_controls  # noqa: E402
+from bench_manifest import linux_host_controls, sha256  # noqa: E402
 from large_cpp_corpus import captured_flavor  # noqa: E402
 from large_cpp_validate import output_digest  # noqa: E402
 
@@ -128,8 +130,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--workload", action="append", default=[])
     parser.add_argument("--workers", type=int, action="append", default=[],
                         help="compare this width with automatic selection on one linker")
-    parser.add_argument("--warm-inputs", action="store_true",
-                        help="read and verify resident inputs before every worker sample")
+    residency = parser.add_mutually_exclusive_group()
+    residency.add_argument("--warm-inputs", action="store_true",
+                           help="read and verify resident inputs before every worker sample")
+    residency.add_argument("--paired-inputs", action="store_true",
+                           help="run both worker sweeps and require matching inputs, binary and outputs")
     parser.add_argument("--rounds", type=int, default=6)
     parser.add_argument("--output-root", type=Path, default=Path("/tmp"))
     parser.add_argument("--json", type=Path)
@@ -137,8 +142,8 @@ def parse_args() -> argparse.Namespace:
     args = parser.parse_args()
     if args.rounds < 1:
         parser.error("--rounds must be positive")
-    if args.warm_inputs and not args.workers:
-        parser.error("--warm-inputs requires a worker sweep")
+    if (args.warm_inputs or args.paired_inputs) and not args.workers:
+        parser.error("--warm-inputs and --paired-inputs require a worker sweep")
     if args.workers:
         if len(args.linker) != 1 or args.rounds < 2:
             parser.error("worker sweeps require one linker and at least two rounds")
@@ -161,6 +166,34 @@ def parse_args() -> argparse.Namespace:
     return args
 
 
+def worker_inputs(args):
+    """Identify the binary and the files in each capture outside the timed links."""
+    workloads = {}
+    for name in args.workload:
+        root = (args.inputs / name).resolve()
+        files = sorted(input_files(root))
+        digest = hashlib.sha256()
+        for path in files:
+            digest.update(os.fsencode(path.relative_to(root)) + b"\0")
+            digest.update(bytes.fromhex(sha256(path)))
+        workloads[name] = {"sha256": digest.hexdigest(), "files": len(files),
+                           "bytes": sum(path.stat().st_size for path in files),
+                           "filesystem": filesystem(root)}
+    return {"linker_sha256": sha256(args.arms["auto"]), "inputs": workloads}
+
+
+def check_pair(evicted, warm):
+    def controls(report):
+        chain = report["host"]["cgroup_chain_leaf_to_root"]
+        return report["affinity"], [(item["path"], item["cpu_max"]) for item in chain]
+
+    if controls(evicted) != controls(warm):
+        raise RuntimeError("affinity or CPU quota changed between worker sweeps")
+    for name, entry in evicted["workloads"].items():
+        if entry["output_digest"] != warm["workloads"][name]["output_digest"]:
+            raise RuntimeError(f"{name}: warm output differs from evicted output")
+
+
 def main() -> int:
     args = parse_args()
     if not sys.platform.startswith("linux"):
@@ -172,6 +205,30 @@ def main() -> int:
     if fs != "ext4" and (not args.workers or args.fail_above is not None):
         print(f"cold-inputs: output root is {fs}, not ext4", file=sys.stderr)
         return 2
+    for workload in args.workload:
+        cwd = (args.inputs / workload).resolve()
+        if not (cwd / "rsp").is_file():
+            print(f"cold-inputs: missing {cwd / 'rsp'}", file=sys.stderr)
+            return 2
+    if args.paired_inputs:
+        identity = worker_inputs(args)
+        print("Evicted inputs", flush=True)
+        evicted, failed = sweep(args, output_root, fs, False)
+        print("Warm inputs", flush=True)
+        warm, warm_failed = sweep(args, output_root, fs, True)
+        if worker_inputs(args) != identity:
+            raise RuntimeError("linker or input files changed during worker sweeps")
+        check_pair(evicted, warm)
+        report = {"schema": "bald.worker-pair.v1", **identity, "evicted": evicted, "warm": warm}
+        failed |= warm_failed
+    else:
+        report, failed = sweep(args, output_root, fs, args.warm_inputs)
+    if args.json:
+        args.json.write_text(json.dumps(report, indent=2) + "\n")
+    return 1 if failed else 0
+
+
+def sweep(args, output_root, fs, warm_inputs):
     environment = bench_env.controlled_environment()
     environment["BALD_CACHE"] = "0"
     names = list(args.arms)
@@ -187,15 +244,12 @@ def main() -> int:
     }
     if args.workers:
         report.update(schema="bald.worker-sweep.v1", workers=args.widths,
-                      warm_inputs=args.warm_inputs, host=linux_host_controls(),
+                      warm_inputs=warm_inputs, host=linux_host_controls(),
                       affinity=sorted(os.sched_getaffinity(0)))
     failed = False
     rows = {name: [] for name in names[1:]}
     for workload in args.workload:
         cwd = (args.inputs / workload).resolve()
-        if not (cwd / "rsp").is_file():
-            print(f"cold-inputs: missing {cwd / 'rsp'}", file=sys.stderr)
-            return 2
         if args.workers:
             flags = shlex.split((cwd / "rsp").read_text(), comments=False)
             overrides = ("threads", "no-threads", "thread-count")
@@ -221,12 +275,13 @@ def main() -> int:
                 commands[name] = str(driver)
         times = {name: [] for name in names}
         residency = []
+        eviction_retries = 0
         digest = None
 
         def link(name: str) -> float:
-            nonlocal digest
+            nonlocal digest, eviction_retries
             output.unlink(missing_ok=True)
-            if args.warm_inputs:
+            if warm_inputs:
                 for path in files:
                     with path.open("rb") as source:
                         while source.read(1 << 20):
@@ -234,10 +289,20 @@ def main() -> int:
             else:
                 evict(files)
             cached, total = resident(files)
+            # DONTNEED is advisory. Retry transiently pinned pages only
+            # before timing. Never retry a measured link or relax the limit.
+            if not warm_inputs and args.workers:
+                for delay in (0.025, 0.1, 0.25):
+                    if not total or cached / total <= MAX_RESIDENT_FRACTION:
+                        break
+                    eviction_retries += 1
+                    time.sleep(delay)
+                    evict(files)
+                    cached, total = resident(files)
             if not total:
                 raise RuntimeError(f"{workload}: no measurable input bytes")
             residency.append(cached / total)
-            wrong = total - cached if args.warm_inputs else cached
+            wrong = total - cached if warm_inputs else cached
             if wrong / total > MAX_RESIDENT_FRACTION:
                 raise RuntimeError(f"{workload}: unexpected input residency {cached / total:.1%}")
             width = args.widths.get(name)
@@ -263,7 +328,8 @@ def main() -> int:
         output.unlink(missing_ok=True)
         entry = {"seconds": times, "max_resident_fraction": max(residency), "ratios": {}}
         if args.workers:
-            entry.update(min_resident_fraction=min(residency), output_digest=digest)
+            entry.update(min_resident_fraction=min(residency), output_digest=digest,
+                         eviction_retries=eviction_retries)
         line = [f"{workload:24}"] + [
             f"{name} {sorted(times[name])[len(times[name]) // 2]:.3f}s" for name in names
         ]
@@ -284,9 +350,7 @@ def main() -> int:
         point, low, high = bench_stats.aggregate_paired_ratio(pairs, f"cold:aggregate:{name}")
         report["aggregate"][name] = {"b_over_a": point, "ci95": [low, high]}
         print(f"{'geomean':24}  {name}/{names[0]} {point:.3f} [{low:.3f}, {high:.3f}]")
-    if args.json:
-        args.json.write_text(json.dumps(report, indent=2) + "\n")
-    return 1 if failed else 0
+    return report, failed
 
 
 if __name__ == "__main__":

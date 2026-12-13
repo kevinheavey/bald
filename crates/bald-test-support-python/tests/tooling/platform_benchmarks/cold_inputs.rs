@@ -127,7 +127,7 @@ cold = load_script("bench-cold-inputs.py")
 root, linker, report = data
 root = Path(root)
 args = Namespace(inputs=root/"inputs", arms={"first": linker, "second": linker},
-                 workload=["fixture"], workers=[], widths={}, warm_inputs=False, rounds=2, output_root=root/"out", json=Path(report), fail_above=None)
+                 workload=["fixture"], workers=[], widths={}, warm_inputs=False, paired_inputs=False, rounds=2, output_root=root/"out", json=Path(report), fail_above=None)
 with patch.object(cold, "parse_args", return_value=args), patch.object(cold, "filesystem", return_value="ext4"), redirect_stdout(sys.stderr):
     status = cold.main()
 result = [status, cold.MAX_RESIDENT_FRACTION]"#,
@@ -198,5 +198,67 @@ for flag in ("--threads=4", "-threads 4", "-no-threads", "@nested"):
         for i in 5..9 {
             assert!(result[i].as_str().unwrap().contains("worker overrides"), "{result}");
         }
+    }
+
+    #[test]
+    #[ignore = "requires the validation Python toolchain"]
+    fn paired_worker_sweep_checks_both_residencies_and_stable_inputs() {
+        let root = tempfile::tempdir().unwrap();
+        let result = evaluate(
+            r#"from contextlib import redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+cold = load_script("bench-cold-inputs.py")
+root = Path(data)
+directory = root / "inputs" / "fixture"
+directory.mkdir(parents=True)
+(directory / "rsp").write_text("main.o")
+obj = directory / "main.o"
+report = root / "report.json"
+args = ["bench", "--inputs", str(root/"inputs"), "--workload", "fixture",
+        "--output-root", str(root/"out"), "--rounds", "2", "--linker", "one=/bin/false",
+        "--workers", "2", "--paired-inputs", "--json", str(report)]
+def pair(change):
+    def host(quota):
+        return {"cgroup_chain_leaf_to_root": [{"path": "/", "cpu_max": quota}]}
+    hosts = [host("max 100000"), host("200000 100000" if change == "quota" else "max 100000")]
+    cpus = [{0, 1}, {0} if change == "affinity" else {0, 1}]
+    obj.write_bytes(b"object")
+    report.unlink(missing_ok=True)
+    calls = 0
+    def link(command, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 7 and change == "input":
+            obj.write_bytes(b"new object")
+        wrong = change == "output" and calls > 6
+        Path(command[-1]).write_bytes(b"different" if wrong else b"same")
+        return 1.0, 0, True, ""
+    with patch.object(sys, "argv", args), patch.object(cold, "evict") as evict, \
+         patch.object(cold, "linux_host_controls", side_effect=hosts), \
+         patch.object(cold.os, "sched_getaffinity", side_effect=cpus), \
+         patch.object(cold, "resident", side_effect=[(96, 100)] + [(0, 100)] * 6 + [(100, 100)] * 6), \
+         patch.object(cold.bench_exec, "run", link), redirect_stdout(sys.stderr):
+        try:
+            assert cold.main() == 0
+        except RuntimeError as error:
+            assert not report.exists()
+            return str(error)
+        assert calls == 12 and evict.call_count == 7
+    result = json.loads(report.read_text())
+    assert not result["evicted"]["warm_inputs"] and result["warm"]["warm_inputs"]
+    assert result["evicted"]["workloads"]["fixture"]["eviction_retries"] == 1
+    assert result["warm"]["workloads"]["fixture"]["eviction_retries"] == 0
+    assert result["inputs"]["fixture"]["files"] == 2
+    assert len(result["linker_sha256"]) == 64
+    return result["schema"]
+for change in ("affinity", "quota"):
+    assert "affinity or CPU quota changed" in pair(change)
+result = [pair(None), pair("output"), pair("input")]"#,
+            json!(root.path()),
+        );
+        assert_eq!(result[0], "bald.worker-pair.v1");
+        assert!(result[1].as_str().unwrap().contains("warm output differs"), "{result}");
+        assert!(result[2].as_str().unwrap().contains("input files changed"), "{result}");
     }
 }

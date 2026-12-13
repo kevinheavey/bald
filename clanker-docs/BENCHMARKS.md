@@ -966,13 +966,10 @@ the same Mold README captures. Set `BENCH_ROOT` to the corpus directory
 and `OUT` to a separate directory with room for the largest output.
 
 ```sh
-sweep_workers() {
-    uv run --script scripts/bench-cold-inputs.py --inputs "$BENCH_ROOT" \
-        --output-root "$OUT" --linker bald=target/release/bald \
-        --workers 8 --workers 12 --workers 16 --rounds 16 "$@"
-}
-sweep_workers --json "$OUT/evicted.json"
-sweep_workers --warm-inputs --json "$OUT/warm.json"
+uv run --script scripts/bench-cold-inputs.py --inputs "$BENCH_ROOT" \
+    --output-root "$OUT" --linker bald=target/release/bald \
+    --workers 8 --workers 12 --workers 16 --rounds 16 \
+    --paired-inputs --json "$OUT/worker-pair.json"
 ```
 
 The reference omits the worker option. Every other arm appends its
@@ -980,11 +977,23 @@ The reference omits the worker option. Every other arm appends its
 ratio divides the explicit setting's time by the automatic time. Values
 below one favor the explicit limit. Compare each workload separately.
 
-Both runs disable Bald's cache, use fresh output paths and verify the
-same output digest across all settings. Check that the two reports also
-agree on the digest. The harness reads or evicts the input files before
+The paired run writes a `bald.worker-pair.v1` report containing the
+linker SHA-256, per-capture input fingerprints and two
+`bald.worker-sweep.v1` reports under `evicted` and `warm`. Use self-contained
+captures with regular files. The harness fingerprints their relative
+paths and contents before and after the pair, outside the timed regions.
+Each run disables Bald's cache, removes the output before every link
+and requires identical output digests across all settings. The pair
+also requires matching output digests, CPU affinity and cgroup CPU
+quotas across the two runs. To collect a single sweep, omit
+`--paired-inputs` for evicted inputs or replace it with `--warm-inputs`.
+
+The harness reads or evicts the input files before
 each sample and requires at least 95% or at most 5% resident bytes,
-respectively. This controls file data in the OS page cache. It leaves
+respectively. If eviction falls short, worker sweeps retry it up to
+three times before starting the timer and record `eviction_retries`
+per workload. A persistent miss aborts the sweep. No timed link is
+retried. This controls file data in the OS page cache. It leaves
 metadata and the linker binary warm.
 
 Repeat on hosts with different available CPU counts. Inspect affinity
@@ -992,6 +1001,57 @@ and CPU quota in each report. The production automatic route requires
 capacity for at least 12 workers and also depends on workload shape.
 A smaller machine exercises the fallback. Use ext4 for performance
 decisions. Other filesystems support diagnostic sweeps only.
+
+### Local LLVM diagnostic
+
+The release binary built from `9aae0f2051` ran on a Linux x86-64 Xeon
+Platinum 8573C with five visible CPUs, a four-CPU quota and overlayfs.
+The input directories contained LLVM 18.1.8 files from
+`llvm-config --libdir` and a flat `rsp`. All links used `-shared`.
+
+| Workload | Contents | Bytes including rsp |
+| --- | --- | ---: |
+| llvm-mid | 338 objects from Core, Analysis and Support | 23,506,620 |
+| llvm-many | 793 objects adding CodeGen, X86CodeGen, ScalarOpts and TransformUtils | 64,324,712 |
+| llvm-archives | Nine whole archives adding InstCombine and ipo | 86,752,849 |
+
+For each object workload, extract each `libLLVM<name>.a` with
+`llvm-ar x` in its own `<name>` directory and write
+`printf '%s\n' -shared */*.o >rsp`. For the archive workload, copy the
+nine archives and write
+`printf '%s\n' -shared --whole-archive *.a --no-whole-archive >rsp`.
+Use the paired command above with `--workload llvm-mid --workload llvm-many
+--workload llvm-archives`, adding `--workers 2 --workers 4` before the
+other widths and setting `--rounds 12`. Run once with `taskset -c 0,1`
+and once with `taskset -c 0-3`.
+
+All 864 timed links used the same release binary and input captures.
+Each workload produced one output digest across both CPU sets, all
+widths and both cache states. Input residency measured 0% before every
+evicted link and 100% before every warm link.
+
+Each cell gives the geometric mean of explicit time divided by automatic
+time, weighting these three workloads equally. The 95% bootstrap intervals
+describe timing noise for this fixed set.
+
+| CPUs | Inputs | 2 workers | 4 workers | 8 workers | 12 workers | 16 workers |
+| ---: | --- | --- | --- | --- | --- | --- |
+| 2 | evicted | 0.959 [0.843, 1.088] | 0.911 [0.815, 1.019] | 0.934 [0.826, 1.055] | 0.966 [0.851, 1.088] | 1.027 [0.908, 1.160] |
+| 2 | warm | 0.992 [0.882, 1.120] | 1.021 [0.897, 1.173] | 0.951 [0.862, 1.051] | 0.981 [0.875, 1.093] | 0.959 [0.847, 1.088] |
+| 4 | evicted | 1.516 [1.401, 1.634] | 0.989 [0.926, 1.054] | 1.005 [0.940, 1.075] | 1.048 [0.971, 1.132] | 1.023 [0.932, 1.121] |
+| 4 | warm | 1.486 [1.308, 1.700] | 1.041 [0.911, 1.204] | 0.950 [0.876, 1.026] | 1.016 [0.893, 1.152] | 1.023 [0.920, 1.137] |
+
+On four CPUs the two-worker limit took 52% longer with evicted inputs
+and 49% longer with warm inputs. The slowdown appeared on each workload.
+Every other aggregate interval included parity with automatic selection.
+Two incomplete four-CPU attempts failed the residency check before the
+retry change. Both completed runs met the limits on the first attempt
+for every sample.
+
+These are fallback measurements on one host. Keep the current policy
+pending ext4 measurements of the Mold captures with at least 12 and
+16 available CPUs. Explicit widths above the available capacity here
+measure oversubscription.
 
 ## Incremental coverage and cold setup costs
 

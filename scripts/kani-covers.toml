@@ -30,3 +30,7 @@ relr_bitmap_emits_exactly_the_advertised_slots = 2
 [bald-debug-compress]
 "proofs::references_and_literals_restore_exact_bytes" = 4
 "proofs::combine_matches_one_adler_step" = 3
+
+[bald-pool-policy]
+"proofs::automatic_expansion_respects_capacity_and_volume" = 7
+"proofs::fallback_and_explicit_widths_stay_within_budget" = 5
