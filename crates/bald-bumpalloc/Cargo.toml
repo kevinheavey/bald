@@ -11,6 +11,9 @@ rust-version.workspace = true
 [dependencies]
 bald-alloc-pages.workspace = true
 bald-bumpalloc-classes.workspace = true
+
+# Only the Windows and Linux shared free lists lock.
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
 bald-par.workspace = true
 
 [target.'cfg(windows)'.dependencies]
