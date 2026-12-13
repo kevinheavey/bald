@@ -47,7 +47,7 @@ class Mutations(unittest.TestCase):
     def test_compositions_cover_distinct_harnesses_and_share_base(self):
         cases = runner["catalog"](runner["ROOT"])
         composed = [case for name, case in cases.items() if name.startswith("X")]
-        self.assertEqual(len({(c.proof, c.harness) for c in composed}), 21)
+        self.assertEqual(len({(c.proof, c.harness) for c in composed}), 24)
         groups = [select(cases, [], False, i, 12) for i in range(1, 13)]
         self.assertCountEqual([c.name for group in groups for c in group], list(cases))
         group = next(group for group in groups if cases["X12"] in group)
