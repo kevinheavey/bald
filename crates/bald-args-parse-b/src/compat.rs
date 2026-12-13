@@ -4,6 +4,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
     arg: &str,
     argv: &mut I,
     input: &mut InputState<'arg>,
+    lld: bool,
 ) -> Result<bool> {
     let mut next = |flag: &str| bald_args_values::required_value(argv, flag);
     match arg {
@@ -61,7 +62,10 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             "definitions" | "nodefinitions" | "nosymbolic" | "pure-text" => {}
             other => bail!("unrecognized -assert option `{other}'"),
         },
-        // lexsup.c reads -G with strtoul and refuses anything left over.
+        // lexsup.c reads -G with strtoul and refuses anything left over;
+        // ld.lld takes the value and ignores it.
+        "-G" if lld => _ = next(arg)?,
+        s if lld && s.starts_with("-G") && s.len() > 2 => {}
         "-G" | "--gpsize" => gpsize(next(arg)?)?,
         s if s.starts_with("--gpsize=") => gpsize(&s["--gpsize=".len()..])?,
         s if s.starts_with("-G") && s.len() > 2 => gpsize(&s[2..])?,
