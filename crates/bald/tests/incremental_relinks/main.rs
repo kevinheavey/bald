@@ -20,6 +20,7 @@ mod elf_replace_icf_safe;
 mod elf_replace_loader_facts;
 mod elf_replace_loader_view;
 mod elf_replace_member_load_order;
+mod elf_replace_revived_debug;
 mod elf_replace_shared_libraries;
 mod folded_comdats;
 mod gap_targets;
