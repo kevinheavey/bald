@@ -1,0 +1,103 @@
+"""Regression tests for the Kani change selector. No Rust toolchain needed."""
+
+from pathlib import Path
+import runpy
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+
+
+selector = runpy.run_path(str(Path(__file__).with_name("kani-changes.py")))
+
+
+class Selection(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        (self.root / "Cargo.toml").write_text("""
+            [workspace]
+            members = ["crates/*"]
+            [workspace.dependencies]
+            shared = { package = "base", path = "crates/base" }
+        """)
+        self.crate("base")
+        self.crate("via", "[build-dependencies]\nshared.workspace = true")
+        self.crate("client", """
+            [target.'cfg(unix)'.dependencies]
+            alias = { path = "../via", package = "via" }
+        """)
+        self.crate("dev", "[dev-dependencies]\nshared.workspace = true")
+        self.crate("other", '[dependencies]\ndev = { path = "../dev" }')
+        self.crate("outside")
+        self.suites = ["dev", "client", "other", "outside"]
+        self.cases = {
+            "X1": self.case("client", "client"),
+            "X1.width": self.case("base", "outside"),
+            "Y2": self.case("other", "other"),
+        }
+
+    def crate(self, name, extra=""):
+        path = self.root / "crates" / name
+        path.mkdir(parents=True)
+        (path / "Cargo.toml").write_text(f'[package]\nname = "{name}"\nversion = "1.0.0"\n{extra}')
+
+    def case(self, source, proof):
+        return SimpleNamespace(source=Path("crates", source, "src/lib.rs"), proof=Path("crates", proof, "tests/kani.rs"))
+
+    def selected(self, *paths):
+        return selector["select"](self.root, paths, self.suites, self.cases)
+
+    def test_deleted_source_reaches_consumers_and_cross_crate_proofs(self):
+        # A dev dependency of dev does not affect the library consumed by other.
+        self.assertEqual(self.selected("crates/base/src/deleted.rs"), {
+            "crates": ["client", "dev", "outside"], "mutations": ["X1", "X1.width"],
+        })
+
+    def test_test_manifest_and_target_changes(self):
+        self.assertEqual(self.selected("crates/client/tests/kani.rs", "crates/via/Cargo.toml"),
+                         {"crates": ["client"], "mutations": ["X1"]})
+        self.assertEqual(self.selected("crates/outside/tests/kani.rs"),
+                         {"crates": ["outside"], "mutations": ["X1.width"]})
+
+    def test_global_input_or_removed_crate_runs_all_checks(self):
+        for path in ("Cargo.lock", "Cargo.toml", "rust-toolchain.toml", "scripts/kani.py",
+                     "scripts/kani-mutations.tsv", ".github/workflows/kani.yml", "crates/old/src/lib.rs"):
+            with self.subTest(path=path):
+                self.assertEqual(self.selected("crates/client/src/lib.rs", path),
+                                 {"crates": sorted(self.suites), "mutations": sorted(self.cases)})
+
+    def test_no_changes_or_unrelated_docs(self):
+        self.assertEqual(self.selected(), {"crates": [], "mutations": []})
+        self.assertEqual(self.selected("README.md"), self.selected())
+
+    def test_matrix_never_schedules_an_empty_selection(self):
+        matrix = selector["matrix"]
+        self.assertEqual(matrix({"crates": [], "mutations": []}, {}, None), {"include": []})
+        jobs = matrix({"crates": self.suites, "mutations": []}, {}, None)["include"]
+        self.assertEqual(len(jobs), 1)
+        self.assertEqual(jobs[0]["kind"], "crates")
+        self.assertCountEqual(jobs[0]["targets"].split(), self.suites)
+
+    def test_matrix_preserves_exact_case_names(self):
+        def split(cases, names, exact, index, count):
+            self.assertTrue(exact)
+            return [SimpleNamespace(name=name) for name in names[index - 1::count]]
+
+        selected = self.selected("crates/outside/tests/kani.rs")
+        jobs = selector["matrix"](selected, self.cases, split)["include"]
+        self.assertEqual([(j["kind"], j["targets"]) for j in jobs],
+                         [("crates", "outside"), ("mutations", "X1.width")])
+        with self.assertRaises(ValueError):
+            selector["matrix"](selected, self.cases, lambda *_: [])
+
+    def test_paths_are_nul_terminated(self):
+        parse = selector["changed_paths"]
+        self.assertEqual(parse(b"note\nbook\0crates/base/src/old name.rs\0"),
+                         ["note\nbook", "crates/base/src/old name.rs"])
+        with self.assertRaises(SystemExit):
+            parse(b"crates/base/src/lib.rs\n")
+
+
+if __name__ == "__main__":
+    unittest.main()

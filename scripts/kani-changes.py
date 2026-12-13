@@ -1,0 +1,133 @@
+#!/usr/bin/env -S uv run --managed-python --python 3.13 --script
+"""Select Kani suites and mutation cases for a change, without running Cargo.
+
+git diff --name-only --no-renames -z BASE HEAD | python3 scripts/kani-changes.py
+
+Report both ends of a move. A deleted file is attributed to its former
+crate by path. If a whole crate disappeared, the new dependency graph
+cannot describe its old consumers, so run everything.
+"""
+
+import argparse
+from collections import Counter, defaultdict
+import json
+import os
+from pathlib import Path
+import runpy
+import sys
+import tomllib
+
+from kani import ROOT, crates_with_proofs, shard_crates
+
+
+GLOBAL_FILES = {
+    "Cargo.toml", "Cargo.lock", "rust-toolchain", "rust-toolchain.toml", ".python-version", "uv.toml",
+    "scripts/static_elf_verification.py", "scripts/check-kani-roadmap.py",
+    "scripts/test_kani_changes.py", "scripts/test_kani_mutations.py", "clanker-docs/kani-roadmap.md",
+}
+GLOBAL_PREFIXES = (".cargo/", "third-party/", "scripts/kani", ".github/workflows/kani", ".github/actions/pinned-ubuntu/")
+
+
+def affected_crates(root, changed):
+    # The workspace uses crates/* and shares path dependencies via
+    # workspace.dependencies. Follow paths, including renamed packages,
+    # without requiring a Rust toolchain in the job that decides the matrix.
+    shared = tomllib.loads((root / "Cargo.toml").read_text())["workspace"].get("dependencies", {})
+    users = defaultdict(set)
+    tests = defaultdict(set)
+    for manifest in (root / "crates").glob("*/Cargo.toml"):
+        package = tomllib.loads(manifest.read_text())
+        directory = manifest.parent
+        for table in (package, *package.get("target", {}).values()):
+            for kind in ("dependencies", "build-dependencies", "dev-dependencies"):
+                for name, dep in table.get(kind, {}).items():
+                    base = directory
+                    if isinstance(dep, dict) and dep.get("workspace"):
+                        dep = shared[name]
+                        base = root
+                    if isinstance(dep, dict) and "path" in dep:
+                        dependency = (base / dep["path"]).resolve().name
+                        graph = tests if kind == "dev-dependencies" else users
+                        graph[dependency].add(directory.name)
+
+    affected = set(changed)
+    pending = list(changed)
+    while pending:
+        for consumer in users[pending.pop()] - affected:
+            affected.add(consumer)
+            pending.append(consumer)
+    # Dev dependencies are used by the package's own tests only. They do
+    # not become dependencies of the library linked into another suite.
+    return affected | {consumer for name in affected for consumer in tests[name]}
+
+
+def select(root, paths, suites, cases):
+    changed = set()
+    for path in paths:
+        if path in GLOBAL_FILES or path.startswith(GLOBAL_PREFIXES):
+            break
+        if path.startswith("crates/"):
+            crate = path.split("/", 2)[1]
+            if not (root / "crates" / crate / "Cargo.toml").is_file():
+                break
+            changed.add(crate)
+    else:
+        affected = affected_crates(root, changed) if changed else set()
+        # Some production edits are exercised by a proof in another crate.
+        # Treat the catalog link itself as an edge, even for included code.
+        affected |= {case.proof.parts[1] for case in cases.values() if case.source.parts[1] in affected}
+        return {
+            "crates": sorted(affected.intersection(suites)),
+            "mutations": sorted(name for name, case in cases.items() if case.proof.parts[1] in affected),
+        }
+    return {"crates": sorted(suites), "mutations": sorted(cases)}
+
+
+def changed_paths(raw):
+    if raw and not raw.endswith(b"\0"):
+        raise SystemExit("expected NUL-terminated paths from git diff -z")
+    return [os.fsdecode(path) for path in raw.split(b"\0") if path]
+
+
+def matrix(selection, cases, split_cases):
+    # Send each runner just its own names. In particular, never invoke a
+    # verifier with no arguments because that would select every suite.
+    jobs = []
+    for kind, limit, per_job in (("crates", 6, 6), ("mutations", 12, 5)):
+        names = selection[kind]
+        count = min(limit, (len(names) + per_job - 1) // per_job)
+        assigned = []
+        for index in range(1, count + 1):
+            if kind == "crates":
+                targets = shard_crates(names, index, count)
+            else:
+                targets = [c.name for c in split_cases(cases, names, True, index, count)]
+            if targets:
+                assigned.extend(targets)
+                jobs.append({"kind": kind, "index": index, "targets": " ".join(targets)})
+        if Counter(assigned) != Counter(names):
+            raise ValueError(f"incomplete or overlapping {kind} shards")
+    return {"include": jobs}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--matrix", action="store_true", help="emit the Actions job matrix")
+    parser.add_argument("--all", action="store_true", help="select the whole repository without reading stdin")
+    parser.add_argument("--proofs-only", action="store_true", help="omit mutation replays")
+    args = parser.parse_args()
+    mutations = runpy.run_path(str(ROOT / "scripts/kani-mutations.py"))
+    cases = mutations["catalog"](ROOT)
+    suites = crates_with_proofs()
+    if args.all:
+        selection = {"crates": suites, "mutations": sorted(cases)}
+    else:
+        selection = select(ROOT, changed_paths(sys.stdin.buffer.read()), suites, cases)
+    if args.proofs_only:
+        selection["mutations"] = []
+    result = matrix(selection, cases, mutations["select"]) if args.matrix else selection
+    print(json.dumps(result, separators=(",", ":")))
+
+
+if __name__ == "__main__":
+    main()

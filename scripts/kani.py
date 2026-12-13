@@ -41,6 +41,8 @@ LONG_CRATE_SECONDS = {
     "bald-response": 1200,
     # Local suite time with two concurrent cache decoder checks.
     "bald-layout-bin-merge-scan": 140,
+    "bald-output-record-copy": 120,
+    "bald-input-format": 70,
     # Serial per-harness runs with loop bounds for the two lookup fixtures.
     "bald-layout-dyn-gnu-order": 420,
     # Rounded local timings for the slowest harness in each enlarged
@@ -350,9 +352,10 @@ def main() -> int:
             except (ValueError, subprocess.CalledProcessError) as error:
                 print(error, file=sys.stderr)
                 rc = 1
-        elif args.parallel and crate in {"bald-response", "bald-layout-bin-merge-scan"}:
+        elif args.parallel and crate in {"bald-response", "bald-layout-bin-merge-scan", "bald-output-record-copy"}:
             # The response frame and tokenizer each use several GiB.
-            # The four merge decoder checks each peak near 2.2 GiB.
+            # Merge decoder checks peak near 2.2 GiB and the record
+            # queue harness alone needs more than 4 GiB.
             jobs = "1" if crate == "bald-response" else "2"
             rc = subprocess.run([*command, "--jobs", jobs, "--output-format=terse"], cwd=ROOT, env=env).returncode
         else:
@@ -366,6 +369,9 @@ def main() -> int:
         print(f"{'ok  ' if rc == 0 else 'FAIL'} {label} ({seconds:.0f} s)")
     failed = [label for label, rc, _ in results if rc != 0]
     if failed:
+        if github:
+            for label in failed:
+                print(f"::error::Kani verification failed for {label}")
         print(f"kani: {len(failed)} of {len(results)} verification runs failed", file=sys.stderr)
         return 1
     print(f"kani: all {len(selected)} crates verified")

@@ -3,7 +3,9 @@
 
 Use --check to lint the working tree without Kani. Otherwise select roadmap
 IDs or individual named cases, e.g. scripts/kani-mutations.py DRV6 PUB4.
-With no selectors run the whole catalog. No developer files are edited.
+Without selectors the whole catalog runs. Use --exact for a nonempty list
+of individual cases, or --list to inspect a selection. Shards keep edits
+with the same baseline together. No developer files are edited.
 """
 import argparse
 import csv
@@ -14,7 +16,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from kani import KANI_VERSION, ROOT, installed_version, kani_environment
+from kani import KANI_VERSION, LONG_CRATE_SECONDS, ROOT, SHORT_CRATES, installed_version, kani_environment
 
 
 @dataclass(frozen=True)
@@ -67,10 +69,67 @@ def catalog(root):
     return cases
 
 
+def select(cases, selectors, exact, index, count):
+    if not 1 <= index <= count:
+        raise ValueError("--shard requires 1 <= INDEX <= COUNT")
+    if exact and not selectors:
+        raise ValueError("--exact requires at least one case")
+    names = set(cases)
+    if not exact:
+        names.update(key.partition(".")[0] for key in cases)
+    if unknown := set(selectors) - names:
+        raise ValueError(f"Unknown cases {sorted(unknown)}")
+    selected = [case for name, case in cases.items()
+                if not selectors or name in selectors or (not exact and name.partition(".")[0] in selectors)]
+    if not selected:
+        raise ValueError("Empty mutation selection")
+    if count == 1:
+        return selected
+
+    groups = {}
+    for case in selected:
+        groups.setdefault((case.proof, case.harness), []).append(case)
+    if index > len(groups):
+        return []
+
+    def cost(group):
+        # Use the suite's slowest harness as a proxy. Serial suites
+        # instead estimate all harnesses together. For these and large
+        # outliers use rounded per-run times from local Kani 0.68 replays.
+        crate = group[0].proof.parts[1]
+        seconds = LONG_CRATE_SECONDS.get(crate, 8 if crate in SHORT_CRATES else 35)
+        if crate == "bald-response":
+            seconds = 325 if group[0].name == "DRV3" else 65
+        elif crate == "bald-layout-bin-merge-scan":
+            seconds = 50
+        elif crate == "bald-layout-dyn-gnu-order":
+            # LAY2 exercises scatter, not the expensive lookup fixtures.
+            seconds = 35
+        elif group[0].name in {"MEM5.origin", "RES5.refs"}:
+            seconds = 15
+        return seconds * (1 + len(group))
+
+    loads = [0] * min(count, len(groups))
+    shard = []
+    for group in sorted(groups.values(), key=cost, reverse=True):
+        lightest = min(range(len(loads)), key=loads.__getitem__)
+        loads[lightest] += cost(group)
+        if lightest == index - 1:
+            shard.extend(group)
+    return shard
+
+
+def incomplete(log):
+    # Kani can print a partial result with a normal summary after CBMC
+    # exhausts memory. Never count that result on either side of the edit.
+    return re.search(r"out of memory|memory exhausted|CBMC failed with status|std::bad_alloc|SIGKILL|timed out",
+                     log, re.IGNORECASE)
+
+
 def baseline(status, log):
     covers = re.findall(r"(\d+) of (\d+) cover properties satisfied", log)
     return (
-        status == 0 and "Complete - 1 successfully verified harnesses, 0 failures, 1 total." in log
+        status == 0 and not incomplete(log) and "Complete - 1 successfully verified harnesses, 0 failures, 1 total." in log
         and bool(covers) and all(int(hit) == int(total) > 0 for hit, total in covers)
     )
 
@@ -78,7 +137,7 @@ def baseline(status, log):
 def caught(case, status, log):
     if status != 1 or "Complete - 0 successfully verified harnesses, 1 failures, 1 total." not in log:
         return False
-    if "unwinding assertion" in log or "unwinding failures" in log:
+    if incomplete(log) or "unwinding assertion" in log or "unwinding failures" in log:
         return False
     for check in log.split("Failed Checks: assertion failed: ")[1:]:
         match = re.match(r'(.*?)\n File: "([^"]+)", line (\d+),', check, re.S)
@@ -112,28 +171,62 @@ def replay(root, case, verified):
         try:
             if changed:
                 path.write_text(original.replace(case.before, case.after))
-            result = subprocess.run(cmd, cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            try:
+                result = subprocess.run(cmd, cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            except OSError as error:
+                return f"could not run verifier: {error}"
         finally:
             if changed:
                 path.write_text(original)
         log = result.stdout
         if changed and baseline(result.returncode, log):
-            raise SystemExit(f"{case.name} survived")
+            return "survived"
         ok = caught(case, result.returncode, log) if changed else baseline(result.returncode, log)
         if not ok:
             print(log[-4000:])
-            raise SystemExit(f"{case.name} inconclusive {'mutation' if changed else 'baseline'}")
+            return "inconclusive mutation" if changed else "inconclusive baseline"
     verified.add(key)
     print(f"{case.name} caught at {case.assertion}", flush=True)
 
 
+def run_cases(root, cases):
+    verified = set()
+    failures = {}
+    passed = []
+    for case in cases:
+        reason = replay(root, case, verified)
+        if reason:
+            failures[case.name] = reason
+            print(f"{case.name} {reason}", flush=True)
+        else:
+            passed.append(case.name)
+    print(f"Caught {len(passed)} of {len(cases)} mutations: {' '.join(passed)}", flush=True)
+    if failures:
+        for name, reason in failures.items():
+            print(f"FAIL {name} {reason}", flush=True)
+            if "GITHUB_ACTIONS" in os.environ:
+                print(f"::error::Kani mutation {name} did not produce its expected counterexample")
+        raise SystemExit(f"{len(failures)} mutation checks failed")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true", help="validate working tree only")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--list", action="store_true", help="print selected working-tree case names without verification")
+    mode.add_argument("--check", action="store_true", help="validate working tree only")
+    parser.add_argument("--exact", action="store_true", help="select individual cases only, without their families")
+    parser.add_argument("--shard", nargs=2, type=int, metavar=("INDEX", "COUNT"), help="select one shard, numbered from 1")
     parser.add_argument("selectors", nargs="*")
     args = parser.parse_args()
     if args.check:
+        if args.exact or args.shard or args.selectors:
+            parser.error("--check validates the entire catalog and takes no selection")
         print(f"Validated {len(catalog(ROOT))} mutation cases")
+        return
+    shard = args.shard or (1, 1)
+    if args.list:
+        for case in select(catalog(ROOT), args.selectors, args.exact, *shard):
+            print(case.name)
         return
     if installed_version() != KANI_VERSION:
         raise SystemExit(f"Install Kani {KANI_VERSION} first")
@@ -145,14 +238,11 @@ def main():
             subprocess.run(["git", "archive", revision], cwd=ROOT, stdout=archive, check=True)
             archive.seek(0)
             subprocess.run(["tar", "-xf", "-"], cwd=root, stdin=archive, check=True)
-        cases = catalog(root)
-        names = set(cases) | {key.partition(".")[0] for key in cases}
-        if unknown := set(args.selectors) - names:
-            parser.error(f"Unknown cases {sorted(unknown)}")
-        verified = set()
-        for name, case in cases.items():
-            if not args.selectors or name in args.selectors or name.partition(".")[0] in args.selectors:
-                replay(root, case, verified)
+        selected = select(catalog(root), args.selectors, args.exact, *shard)
+        if not selected:
+            print(f"No mutations assigned to shard {shard[0]} of {shard[1]}")
+            return
+        run_cases(root, selected)
 
 
 if __name__ == "__main__":
