@@ -41,6 +41,32 @@ impl SizeHints {
     };
 }
 
+// A retry carries only the reservation. Even an unchanged word count
+// says nothing about which addresses the next layout will relocate.
+enum RelrPass {
+    Retry,
+    Ready(Option<Vec<u64>>),
+}
+
+impl SizeHints {
+    fn relr_pass(&mut self, table: Option<(u64, Vec<u64>)>, word: u64, other_sizes_fit: bool) -> RelrPass {
+        let words = if let Some((available, words)) = table {
+            let needed = words.len() as u64 * word;
+            self.relr = available.max(needed);
+            if needed > available {
+                return RelrPass::Retry;
+            }
+            Some(words)
+        } else {
+            None
+        };
+        if other_sizes_fit { RelrPass::Ready(words) } else { RelrPass::Retry }
+    }
+}
+
+#[cfg(test)]
+mod relr;
+
 const PASSES: usize = 16;
 
 /// Lay out again with `relayout` until `relr` holds `layout`'s relative
@@ -68,16 +94,11 @@ pub fn settle<'link>(
         } else {
             true
         };
-        let mut relr_fits = true;
         let relr = layout.dynamic.info.as_ref().and_then(|info| info.layout.relr_dyn_sec);
-        let words = match relr {
-            Some(relr) => {
+        let table = match relr {
+            Some(id) => {
                 let words = bald_reloc::relr_words(par, files, resolution, &layout, word)?;
-                let size = layout.sections.outsecs[relr].size;
-                let needed = words.len() as u64 * word;
-                relr_fits = needed <= size;
-                hints.relr = if relr_fits { size } else { needed };
-                Some(words)
+                Some((layout.sections.outsecs[id].size, words))
             }
             None => None,
         };
@@ -110,13 +131,9 @@ pub fn settle<'link>(
         } else {
             hints.plt_unwind
         };
-        if relr_fits
-            && auth_fits
-            && eh_fits
-            && absolute_fits
-            && wide == hints.wide_eh_frame_hdr
-            && plt_unwind == hints.plt_unwind
-        {
+        let other_sizes_fit =
+            auth_fits && eh_fits && absolute_fits && wide == hints.wide_eh_frame_hdr && plt_unwind == hints.plt_unwind;
+        if let RelrPass::Ready(words) = hints.relr_pass(table, word, other_sizes_fit) {
             // Only the settled image's ASSERTs count.
             if let Some(message) = &layout.script.assertion_failure {
                 return Err(bald_error::message_bytes(
