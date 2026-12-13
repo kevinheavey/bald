@@ -6,8 +6,7 @@ pub mod known;
 use anyhow::{Context, Result, bail, ensure};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_codeview_types::{
-    FIRST, Index, Map, Record, Records, Reference, Space, Table, merge_records, merge_records_known, parse_record,
-    record_iter, u32_at,
+    FIRST, Index, Map, Record, Records, Reference, Space, Table, merge_records_known, parse_record, u32_at,
 };
 use std::collections::hash_map::Entry;
 
@@ -175,25 +174,7 @@ pub fn merge_prefix(raw: &[u8], old: &[Records; 2], before: [usize; 2]) -> Resul
 /// Merge an object's embedded `.debug$T` stream (signature included) into
 /// `tpi`/`ipi`, returning its index map.
 pub fn embedded_map(raw: &[u8], tpi: &mut Table, ipi: &mut Table) -> Result<Map> {
-    let mut references: Vec<Reference> = Vec::new();
-    let records = if raw.is_empty() {
-        Vec::new()
-    } else {
-        ensure!(u32_at(raw, 0)? == 4, "unsupported type signature");
-        record_iter(&raw[4..]).map(|r| parse_record(r?, &mut references)).collect::<Result<Vec<_>>>()?
-    };
-    Ok(Map::embedded(merge_records(&records, &references, None, tpi, ipi)?))
-}
-
-/// `embedded_map` of a graph `known::parse` parsed, whose records `known`
-/// found the tables holding already (`known::known`).
-pub fn embedded_map_known(
-    graph: &known::Parsed<'_>,
-    known: &[Option<Index>],
-    tpi: &mut Table,
-    ipi: &mut Table,
-) -> Result<Map> {
-    Ok(Map::embedded(merge_records_known(&graph.records, &graph.references, None, tpi, ipi, known)?))
+    known::parse(raw)?.merge(tpi, ipi)
 }
 
 /// Append an object's edited type graph to the type streams, reusing only
@@ -262,6 +243,7 @@ pub fn append_server<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bald_codeview_types::record_iter;
 
     fn record(stream: &mut Vec<u8>, kind: u16, payload: &[u8]) {
         let size = (4 + payload.len()).next_multiple_of(4);
