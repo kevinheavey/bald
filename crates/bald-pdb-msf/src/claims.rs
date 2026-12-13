@@ -17,7 +17,8 @@
     for i in 0..size.div_ceil(self.block_size) {
         claim(u32_at(self.bytes, map * self.block_size + i * 4).ok()? as usize)?;
     }
-    for (_, pages) in self.streams.iter().flatten() {
+    for stream in &self.streams {
+        let Some((_, pages)) = stream else { continue };
         for &page in pages {
             claim(page as usize)?;
         }

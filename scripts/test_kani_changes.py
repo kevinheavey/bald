@@ -1,10 +1,15 @@
-"""Regression tests for the Kani change selector. No Rust toolchain needed."""
+"""Regression tests for Kani CI selection and required coverage. No Rust toolchain needed."""
 
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 from pathlib import Path
 import runpy
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
+
+from kani import verify_with_loop_bounds
 
 
 selector = runpy.run_path(str(Path(__file__).with_name("kani-changes.py")))
@@ -118,6 +123,29 @@ class Selection(unittest.TestCase):
                          ["note\nbook", "crates/base/src/old name.rs"])
         with self.assertRaises(SystemExit):
             parse(b"crates/base/src/lib.rs\n")
+
+
+class RequiredCovers(unittest.TestCase):
+    def run_harness(self, harness, output):
+        complete = 'Complete - 1 successfully verified harnesses, 0 failures, 1 total.'
+        listing = SimpleNamespace(returncode=0, stdout=f"Checking harness {harness}...\n{complete}\n")
+        verification = SimpleNamespace(returncode=0, stdout=output)
+        with patch("subprocess.run", side_effect=[listing, verification]) as invoke, \
+                redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+            status = verify_with_loop_bounds(["cargo", "kani"], {})
+        self.assertIn("--no-assertion-reach-checks", invoke.call_args.args[0])
+        return status
+
+    def test_require_every_witness_and_a_complete_proof(self):
+        for harness, count in (("proofs::directory_recovers_each_byte", 2),
+                               ("lookup::reordered_exports_resolve_to_original_definitions", 3)):
+            with self.subTest(harness=harness):
+                covers = f" ** {count} of {count} cover properties satisfied\n"
+                complete = "Complete - 1 successfully verified harnesses, 0 failures, 1 total.\n"
+                self.assertEqual(self.run_harness(harness, covers + complete), 0)
+                self.assertNotEqual(self.run_harness(harness, covers), 0)
+                self.assertNotEqual(self.run_harness(harness, "1 of 2 cover properties satisfied\n" + complete), 0)
+                self.assertNotEqual(self.run_harness(harness, "Out of memory\n" + covers + complete), 0)
 
 
 if __name__ == "__main__":

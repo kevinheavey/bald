@@ -479,8 +479,7 @@ impl<'a> Reader<'a> {
         self.stream_reserving(par, index, |_| 0)
     }
 
-    /// [`Self::stream`], with room for `spare(size)` more bytes: a stream a
-    /// patch appends to then grows without copying itself.
+    /// Like [`Self::stream`], with room to append `spare(size)` bytes without copying.
     /// Read large streams from `file`, which `bytes` maps, rather than
     /// through the map (see `crate::source`).
     pub fn with_file(mut self, file: &'a std::fs::File) -> Self {

@@ -5014,12 +5014,14 @@ dependencies = [
 name = "bald-gc-mark"
 version = "1.0.0"
 dependencies = [
+ "bald-elf-abi",
  "bald-elf-types",
  "bald-gc-edges",
  "bald-gc-pre",
  "bald-gc-start-stop",
  "bald-gc-state",
  "bald-gc-unwind",
+ "bald-input-relocations",
  "bald-input-storage",
  "bald-input-types",
  "bald-par",
@@ -5031,6 +5033,7 @@ dependencies = [
  "bald-script-name",
  "bald-script-sections",
  "bald-section-class",
+ "bald-test-support-par",
  "bald-version-script",
  "bytemuck",
 ]
