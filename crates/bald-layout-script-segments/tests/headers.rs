@@ -25,6 +25,18 @@ fn policy(script: &bald_script_sections::Sections, rules: SegmentRules) -> Segme
 }
 
 #[test]
+fn invalid_script_pages_are_rejected_before_layout() {
+    let script = bald_script_sections::Sections::default();
+    for page in [0, 3, u64::MAX] {
+        let policy = SegmentPolicy { page, ..policy(&script, SegmentRules::gnu(false)) };
+        let Err(error) = layout(&mut [], &[], 0, 0, policy) else {
+            panic!("accepted invalid page size {page}");
+        };
+        assert!(error.to_string().contains(&format!("page size {page} is not a power of two")));
+    }
+}
+
+#[test]
 fn lld_headers_use_lowest_allocated_vma_instead_of_first_script_output() {
     for lld in [false, true] {
         for (data, size) in

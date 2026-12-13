@@ -478,9 +478,16 @@ impl Sections {
     /// whose input facts cannot be recollected here.
     pub fn edit_commands<R>(&mut self, edit: impl FnOnce(&mut Vec<Command>) -> R) -> R {
         assert!(self.dropped.get().is_none(), "cannot change script commands after deciding constraints");
-        let result = edit(&mut self.commands);
-        self.rebuild();
-        result
+        // A caller that catches an unwind must never see command indices
+        // from before the edit, even if the edit only partially completed.
+        struct Rebuild<'a>(&'a mut Sections);
+        impl Drop for Rebuild<'_> {
+            fn drop(&mut self) {
+                self.0.rebuild();
+            }
+        }
+        let guard = Rebuild(self);
+        edit(&mut guard.0.commands)
     }
     pub fn into_commands(self) -> Vec<Command> {
         self.commands.into_vec()

@@ -88,6 +88,22 @@ fn every_command_edit_rebuilds_derived_queries() {
 }
 
 #[test]
+fn interrupted_edit_discards_cached_output_indices() {
+    let mut sections = sections();
+    assert!(sections.output(b".ordinary").is_some());
+    let interrupted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        sections.edit_commands(|commands| {
+            commands.clear();
+            panic!("interrupted edit");
+        });
+    }));
+    assert!(interrupted.is_err());
+    assert!(sections.commands().is_empty());
+    assert!(sections.output(b".ordinary").is_none());
+    assert_matches_fresh(&sections);
+}
+
+#[test]
 fn edits_after_constraint_decisions_are_rejected_before_mutation() {
     let mut sections = sections();
     sections.decide_constraints(&[]);

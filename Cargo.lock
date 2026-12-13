@@ -998,7 +998,7 @@ dependencies = [
 
 [[package]]
 name = "bald-arithmetic"
-version = "1.1.0"
+version = "1.2.0"
 
 [[package]]
 name = "bald-arm-a8"
