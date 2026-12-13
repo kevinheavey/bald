@@ -22151,6 +22151,7 @@ dependencies = [
 name = "bald-validate-bindings"
 version = "0.1.0"
 dependencies = [
+ "bald-validate-client",
  "bald-validate-elf",
  "bald-validate-frames",
  "bald-validate-got",
@@ -22190,6 +22191,7 @@ dependencies = [
 name = "bald-validate-client"
 version = "0.1.0"
 dependencies = [
+ "bald-validate-copy",
  "bald-validate-dispatch",
  "bald-validate-dynsym",
  "bald-validate-elf",
@@ -22200,6 +22202,15 @@ dependencies = [
  "bald-validate-tls",
  "object",
  "tempfile",
+]
+
+[[package]]
+name = "bald-validate-copy"
+version = "0.1.0"
+dependencies = [
+ "bald-validate-dynsym",
+ "bald-validate-elf",
+ "object",
 ]
 
 [[package]]
@@ -22242,6 +22253,17 @@ name = "bald-validate-elf"
 version = "0.1.0"
 dependencies = [
  "object",
+]
+
+[[package]]
+name = "bald-validate-elf32"
+version = "0.1.0"
+dependencies = [
+ "bald-validate-elf",
+ "bald-validate-mapping",
+ "bald-validate-placement",
+ "object",
+ "tempfile",
 ]
 
 [[package]]

@@ -174,8 +174,8 @@ impl<'a> Client<'a> {
     }
 }
 
-pub fn shared_storage(image: &Elf<'_>) -> Result<Vec<bald_validate_provider::copy::Storage>, ReadError> {
-    bald_validate_provider::copy::sections(image)
+pub fn shared_storage(image: &Elf<'_>) -> Result<Vec<bald_validate_copy::Storage>, ReadError> {
+    bald_validate_copy::sections(image)
 }
 
 pub fn generated(name: &[u8]) -> bool {
@@ -294,6 +294,19 @@ pub fn check<'a>(
         gc,
         reserved,
     )?;
+    let primaries =
+        expected.values().filter(|s| s.info & 15 == elf::STT_OBJECT && s.direct()).filter_map(|s| s.definition);
+    for a in bald_validate_copy::aliases(objects, &loaded, |i| request.libraries[i].library, primaries)? {
+        let symbol = providers::Expected {
+            info: elf::STB_GLOBAL << 4 | elf::STT_OBJECT,
+            definition: Some(a.definition),
+            owner: Some(a.owner),
+            ..Default::default()
+        };
+        if expected.insert((a.name, a.version), symbol).is_some() {
+            return Err(ReadError::Unsupported("competing COPY alias".into()));
+        }
+    }
     exports.check_scope(&needed)?;
     let mut published = Vec::new();
     let mut view = dynamic::read(image, generated)?;
@@ -321,7 +334,7 @@ pub fn check<'a>(
     let helper = b"__tls_get_addr".as_slice();
     let mut eliminated = reserved && resolver.is_some() && !expected.keys().any(|(name, _)| *name == helper);
     let mut uses = Vec::new();
-    let mut copies = bald_validate_provider::copy::Copies::default();
+    let mut copies = bald_validate_copy::Copies::default();
     let dynamic_fields = [b".rela.plt", b".rela.dyn"]
         .iter()
         .filter_map(|&name| view.section(name))
@@ -358,10 +371,7 @@ pub fn check<'a>(
         } else {
             return Err(format!("unexpected import or version at row {row}").into());
         };
-        let direct = symbol
-            .references
-            .iter()
-            .any(|&(_, _, access)| matches!(access, providers::Access::Copy | providers::Access::Direct));
+        let direct = symbol.direct();
         if direct && exports.shared() {
             return Err(ReadError::Unsupported("direct access to hosted library import".into()));
         }
@@ -372,7 +382,7 @@ pub fn check<'a>(
                 return Err("local COPY symbol".into());
             }
             let (provider, source) = symbol.definition.ok_or("unresolved COPY")?;
-            copies.register(row, record, request.libraries[provider].library, source)?;
+            copies.register(row, record, request.libraries[provider].library, (provider, source), symbol.owner)?;
             if symbol.copy_offset >= u64::from_le_bytes(record[16..].try_into().unwrap()) {
                 return Err(ReadError::Unsupported("PC-relative reference outside COPY object".into()));
             }

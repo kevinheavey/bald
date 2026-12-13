@@ -1,6 +1,7 @@
 //! Executable storage for imported data. The provider determines size,
 //! alignment and protection. The independent field checker verifies all
 //! references to each proposed copy address.
+#![forbid(unsafe_code)]
 use bald_validate_dynsym::Library;
 use bald_validate_elf::{Elf, ReadError, Section, dynamic::Tables, storage::Object};
 use object::elf;
@@ -95,6 +96,64 @@ fn ordinary(
     Ok((end > start).then_some(Region { address: start, size: end - start, align, ordinary: true }))
 }
 
+type Definition = (usize, usize);
+
+pub struct Alias<'a> {
+    pub name: &'a [u8],
+    pub version: Option<(usize, &'a [u8])>,
+    pub definition: Definition,
+    pub owner: Definition,
+}
+
+/// Account for every public name of the same provider object. Splitting
+/// these names between two storage locations changes observable identity.
+/// Require an unambiguous owner and version before reading the executable.
+pub fn aliases<'a>(
+    objects: &[Elf<'_>],
+    loaded: &[usize],
+    library: impl Fn(usize) -> &'a Library<'a>,
+    copies: impl Iterator<Item = Definition>,
+) -> Result<Vec<Alias<'a>>, ReadError> {
+    let mut result = Vec::new();
+    for owner @ (provider, row) in copies {
+        let source = library(provider);
+        let primary = source.exports().iter().find(|e| e.row == row).ok_or("missing COPY export")?;
+        let symbol = primary.symbol;
+        let end = symbol.value.checked_add(symbol.size).ok_or("COPY source overflow")?;
+        for e in source.exports() {
+            let other = e.symbol;
+            if e.row == row
+                || other.section != symbol.section
+                || other.value >= end
+                || symbol.value >= other.value.saturating_add(other.size.max(1))
+            {
+                continue;
+            }
+            if (other.value, other.size, e.version) != (symbol.value, symbol.size, primary.version)
+                || !primary.default
+                || !e.default
+                || source.storage(e.row).is_none()
+                || loaded.iter().any(|&i| {
+                    library(i).exports().iter().any(|x| (i, x.row) != (provider, e.row) && x.symbol.name == other.name)
+                })
+                || objects
+                    .iter()
+                    .flat_map(|o| &o.symbols)
+                    .any(|s| s.bind != elf::STB_LOCAL && s.name.split(|&b| b == b'@').next() == Some(other.name))
+            {
+                return Err(ReadError::Unsupported("overlapping or competing COPY source".into()));
+            }
+            result.push(Alias {
+                name: other.name,
+                version: e.version.map(|v| (provider, v)),
+                definition: (provider, e.row),
+                owner,
+            });
+        }
+    }
+    Ok(result)
+}
+
 struct Site {
     address: u64,
     section: usize,
@@ -102,11 +161,15 @@ struct Site {
 }
 
 #[derive(Default)]
-pub struct Copies(BTreeMap<usize, Site>);
+pub struct Copies {
+    sites: BTreeMap<usize, Site>,
+    aliases: BTreeSet<usize>,
+    placements: BTreeMap<Definition, (usize, u64)>,
+}
 
 impl Copies {
     pub fn contains(&self, row: usize) -> bool {
-        self.0.contains_key(&row)
+        self.sites.contains_key(&row) || self.aliases.contains(&row)
     }
 
     pub fn register(
@@ -114,21 +177,11 @@ impl Copies {
         row: usize,
         record: &[u8; 24],
         library: &Library<'_>,
-        provider_row: usize,
+        definition: Definition,
+        owner: Option<Definition>,
     ) -> Result<(), ReadError> {
         let source =
-            library.storage(provider_row).ok_or_else(|| ReadError::Unsupported("missing mapped COPY source".into()))?;
-        let symbol = library.exports().iter().find(|e| e.row == provider_row).ok_or("missing COPY export")?.symbol;
-        let end = symbol.value.checked_add(symbol.size).ok_or("COPY source overflow")?;
-        // Splitting aliases would give the same object two identities.
-        if library.exports().iter().any(|e| {
-            e.row != provider_row
-                && e.symbol.section == symbol.section
-                && e.symbol.value < end
-                && symbol.value < e.symbol.value.saturating_add(e.symbol.size.max(1))
-        }) {
-            return Err(ReadError::Unsupported("aliased COPY source".into()));
-        }
+            library.storage(definition.1).ok_or_else(|| ReadError::Unsupported("missing mapped COPY source".into()))?;
         let address = long(&record[8..]);
         let section = usize::from(u16::from_le_bytes(record[6..8].try_into().unwrap()));
         if record[4] != source.bind << 4 | elf::STT_OBJECT
@@ -136,9 +189,18 @@ impl Copies {
             || section == 0
             || address == 0
             || long(&record[16..]) != source.size
-            || self.0.insert(row, Site { address, section, source }).is_some()
+            || self
+                .placements
+                .insert(owner.unwrap_or(definition), (section, address))
+                .is_some_and(|p| p != (section, address))
+            || self.contains(row)
         {
             return Err(format!("wrong COPY symbol metadata at row {row}").into());
+        }
+        if owner.is_some() {
+            self.aliases.insert(row);
+        } else {
+            self.sites.insert(row, Site { address, section, source });
         }
         Ok(())
     }
@@ -156,9 +218,9 @@ impl Copies {
     ) -> Result<usize, ReadError> {
         let rows = view.section(b".rela.dyn").map_or(&[][..], |s| s.data.as_chunks::<24>().0);
         let end = rows.len().checked_sub(trailing).ok_or("short relocation table")?;
-        let start = end.checked_sub(self.0.len()).ok_or("missing COPY relocations")?;
+        let start = end.checked_sub(self.sites.len()).ok_or("missing COPY relocations")?;
         let mut seen = BTreeSet::new();
-        if rows.iter().filter(|r| is_copy(r)).count() != self.0.len() {
+        if rows.iter().filter(|r| is_copy(r)).count() != self.sites.len() {
             return Err("wrong COPY count".into());
         }
         for r in &rows[start..end] {
@@ -166,7 +228,7 @@ impl Copies {
             if !is_copy(r)
                 || !seen.insert(row)
                 || r[16..] != [0; 8]
-                || self.0.get(&row).is_none_or(|s| s.address != long(r))
+                || self.sites.get(&row).is_none_or(|s| s.address != long(r))
             {
                 return Err(format!("wrong COPY relocation for symbol {row}").into());
             }
@@ -176,7 +238,7 @@ impl Copies {
             [(false, b".bss".as_slice(), elf::SHT_NOBITS), (true, b".data.rel.ro", elf::SHT_PROGBITS)]
         {
             let mut regions = Vec::new();
-            for site in self.0.values().filter(|s| s.source.relro == relro) {
+            for site in self.sites.values().filter(|s| s.source.relro == relro) {
                 let s = image.sections.get(site.section).ok_or("missing COPY section")?;
                 if s.name != name {
                     return Err("wrong COPY section".into());

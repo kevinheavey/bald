@@ -23,8 +23,9 @@ output. Exit 2 indicates unsupported inputs, layout, or invocation.
 * Compare ordinary bytes in order, admitting a shorter call only for a
   marked AUIPC/JALR pair. Decode either that pair or a JAL with the
   correct link register, or C.J for a tail call. Check direct JAL targets
-  and 64-bit pointers. Decode CB and CJ displacements for local branches
-  and compare their destinations with the translated labels.
+  and 64-bit pointers. Decode B, CB and CJ displacements and check
+  condition and register bits. Compare local targets with translated
+  labels, including branches that cross a shortened call in either direction.
   Require the exact alignment NOP count even with `--no-relax`.
 * Resolve PC-relative low relocations through their input label at an
   earlier AUIPC. Check the original base register, signed high and low

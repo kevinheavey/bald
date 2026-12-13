@@ -27,7 +27,7 @@ fn branch(inst: u16) -> i64 {
     i64::from(((bits << 7) as i16) >> 7)
 }
 
-pub(super) fn local(kind: u32, old: &[u8], new: &[u8]) -> Result<i64, Error> {
+pub(super) fn displacement(kind: u32, old: &[u8], new: &[u8]) -> Result<i64, Error> {
     let before = u16::from_le_bytes(old.try_into().unwrap());
     let after = u16::from_le_bytes(new.try_into().unwrap());
     if kind == elf::R_RISCV_RVC_JUMP {

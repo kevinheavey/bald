@@ -543,8 +543,8 @@ fn check<'a>(
         })
         .transpose()
         .map_err(output_error)?;
-    let indirect = client.as_ref().map(|c| c.indirect());
-    bindings.check_symbols(&objects, &locations, &out, (options.stripped, lld), &dead, indirect)?;
+    let hosted = client.as_ref().zip(request.map(|r| r.0));
+    bindings.check_symbols(&objects, &locations, &out, (options.stripped, lld), &dead, hosted)?;
     let mut iplt = if dynamic { ifunc::Table::default() } else { ifunc::Table::new(&out).map_err(output_error)? };
     let mut got = if dynamic {
         client.as_ref().map_or_else(bald_validate_got::Table::client, bald_validate_client::Client::local_got)

@@ -67,8 +67,8 @@ fn controls(inputs: &[&[u8]], image: &[u8], no_relax: bool, compressed: bool) {
         reject(48, &[0], "RVC flag");
         reject(start + 2, &[image[start + 2] ^ 0x80], "compressed branch or register");
         let stale: u16 = if no_relax { 0xe501 } else { 0xe511 };
-        reject(start + 2, &stale.to_le_bytes(), "compressed branch target");
-        reject(start + if no_relax { 12 } else { 8 }, &0xa009u16.to_le_bytes(), "compressed branch target");
+        reject(start + 2, &stale.to_le_bytes(), "local branch target");
+        reject(start + if no_relax { 12 } else { 8 }, &0xa009u16.to_le_bytes(), "local branch target");
         if !no_relax {
             reject(offset(b"choose") + 8, &0xa011u16.to_le_bytes(), "expected target");
             reject(start + 4, &0xa001u16.to_le_bytes(), "link register");
@@ -100,16 +100,18 @@ fn controls(inputs: &[&[u8]], image: &[u8], no_relax: bool, compressed: bool) {
 #[test]
 #[ignore = "requires Clang RV64, ld.lld, qemu-riscv64 and BALD_INTERNAL_TEST_GC_LINKER"]
 fn freestanding_calls_pairs_stores_and_alignment() {
-    exercise(false);
-    exercise(true);
+    exercise(false, false);
+    exercise(true, false);
+    exercise(false, true);
 }
 
-fn exercise(compressed: bool) {
+fn exercise(compressed: bool, branch: bool) {
     let linker = fs::canonicalize(std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER").unwrap()).unwrap();
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     for name in ["start.S", "work.c", "values.c"] {
-        fs::copy(fixtures().join(name), dir.join(name)).unwrap();
+        let source = if branch && name == "start.S" { "branch.S" } else { name };
+        fs::copy(fixtures().join(source), dir.join(name)).unwrap();
     }
     compile(dir, compressed);
     let names = ["start.o", "work.o", "values.o"];
@@ -130,6 +132,13 @@ fn exercise(compressed: bool) {
             let out = dir.join("out");
             let image = fs::read(&out).unwrap();
             let report = validate(&objects, &image, no_relax).unwrap();
+            assert_eq!(Command::new("qemu-riscv64").arg(&out).status().unwrap().code(), Some(42));
+            if branch {
+                assert_eq!((report.sections, report.fields, report.alignments), (5, 12, 0));
+                assert_eq!((report.calls_shortened, report.removed_bytes), if no_relax { (0, 0) } else { (2, 8) });
+                branch_controls(&objects, &image, no_relax);
+                continue;
+            }
             assert_eq!((report.sections, report.fields, report.alignments), (5, if compressed { 12 } else { 10 }, 1));
             assert_eq!(
                 (report.calls_shortened, report.removed_bytes),
@@ -140,7 +149,6 @@ fn exercise(compressed: bool) {
                     (true, false) => (3, 16),
                 }
             );
-            assert_eq!(Command::new("qemu-riscv64").arg(&out).status().unwrap().code(), Some(42));
             controls(&objects, &image, no_relax, compressed);
         }
     }
@@ -259,5 +267,25 @@ fn incremental(compressed: bool, no_relax: bool) {
             assert!(matches!(&stale,Err(ReadError::Malformed(msg))if msg.contains(why)), "{why} {stale:?}");
         }
         previous = image;
+    }
+}
+
+fn branch_controls(objects: &[&[u8]], image: &[u8], no_relax: bool) {
+    let elf = parse_riscv64(image).unwrap();
+    let text = elf.sections.iter().find(|s| s.name == b".text").unwrap().offset as usize;
+    let back = if no_relax { 12 } else { 8 };
+    for (offset, mask, reason) in [
+        (0, 1 << 9, "local branch target"),
+        (0, 1 << 15, "conditional branch or register"),
+        (back, 1 << 9, "local branch target"),
+        (back + 4, 1 << 9, "expected target"),
+        (back + 8, 1 << 22, "local branch target"),
+    ] {
+        let mut bad = image.to_vec();
+        let data = &mut bad[text + offset..text + offset + 4];
+        let word = u32::from_le_bytes((&*data).try_into().unwrap()) ^ mask;
+        data.copy_from_slice(&word.to_le_bytes());
+        let result = validate(objects, &bad, no_relax);
+        assert!(matches!(&result,Err(ReadError::Malformed(msg))if msg.contains(reason)), "{reason} {result:?}");
     }
 }

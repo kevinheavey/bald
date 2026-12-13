@@ -290,7 +290,7 @@ impl<'a> Bindings<'a> {
         out: &Elf<'_>,
         (stripped, lld): (bool, bool),
         dead: &Discarded,
-        indirect: Option<&bald_validate_startup::ifunc::hosted::Plan>,
+        hosted: Option<(&bald_validate_client::Client<'_>, bald_validate_client::Request<'_>)>,
     ) -> Result<(), Error> {
         let client = self.shared || bald_validate_elf::dynamic::is_client(out);
         if client && self.visibility.keys().any(|&name| !self.defs.contains_key(name))
@@ -366,11 +366,34 @@ impl<'a> Bindings<'a> {
             {
                 continue;
             }
+            // A GNU executable can print the shadowed DSO version in
+            // .symtab for a weak regular function. This is diagnostic
+            // spelling only. .dynsym still has to publish the unversioned
+            // definition. Verify the suffix against the retained library.
+            let mut name = s.name;
+            if !lld
+                && !self.shared
+                && (s.bind, s.kind, s.vis) == (2, 2, 0)
+                && let Some((c, req)) = hosted
+                && let Some(at) = name.iter().position(|&b| b == b'@')
+                && self.defs.contains_key(&name[..at])
+            {
+                let base = &name[..at];
+                let mut providers = c.needed().iter().filter_map(|&i| req.libraries[i].library.lookup(base, None));
+                if !providers
+                    .next()
+                    .is_some_and(|e| e.symbol.kind == 2 && e.default && e.version == Some(&name[at + 1..]))
+                    || providers.next().is_some()
+                {
+                    return Err(Error::Contradiction(format!("wrong output definition version {:?}", label(name))));
+                }
+                name = base;
+            }
             // LLD localizes a hidden global and keeps STV_HIDDEN. Keep it
             // distinct from a same-named ordinary STB_LOCAL in another file.
             if local(s) && !(lld && s.vis == 2) {
                 *locals.entry((s.name, s.kind, s.size, s.section, s.value, s.vis)).or_insert(0usize) += 1;
-            } else if (s.bind != 0 || lld && s.vis == 2) && globals.insert(s.name, s).is_some() {
+            } else if (s.bind != 0 || lld && s.vis == 2) && globals.insert(name, s).is_some() {
                 return Err(Error::Contradiction(format!("duplicate output symbol {:?}", label(s.name))));
             }
         }
@@ -406,7 +429,7 @@ impl<'a> Bindings<'a> {
             }
             let vis = self.visibility.get(name).copied().unwrap_or_default();
             let (section, address) = placed(expected, d.file)?;
-            if let Some((owner, stub)) = indirect.and_then(|plan| plan.canonical((d.file, d.row))) {
+            if let Some((owner, stub)) = hosted.and_then(|(c, _)| c.indirect().canonical((d.file, d.row))) {
                 if !globals.get(name).is_some_and(|s| {
                     (s.section, s.value, s.size, s.kind, s.bind, s.vis) == (owner, stub, 0, 2, expected.bind, vis)
                 }) {
