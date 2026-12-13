@@ -7,6 +7,11 @@ use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_script_output::congruent;
 use bald_layout_script_phdr_members::file_members_with_anchors;
 
+#[inline(always)]
+pub(super) fn member_offset(first: &OutputSection, member: &OutputSection) -> u64 {
+    first.offset.get().wrapping_add(member.lma.get().wrapping_sub(first.lma.get()))
+}
+
 pub(super) fn offsets(
     outputs: &mut [OutputSection],
     order: &[OutputSectionId],
@@ -41,7 +46,7 @@ pub(super) fn offsets(
                 // LLD went by address, so sections sharing one (OVERLAY
                 // members) or with their own AT overlapped or spread the
                 // file (LLD #222577, #222593).
-                outputs[first].offset.get().wrapping_add(outputs[i].lma.get().wrapping_sub(outputs[first].lma.get()))
+                member_offset(&outputs[first], &outputs[i])
             }
         } else {
             congruent(off, 0, outputs[i].align.max(1))

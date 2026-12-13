@@ -3,7 +3,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current catalog covers 36 harnesses with 112 goals. Native
+goals. The current catalog covers 38 harnesses with 119 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -308,13 +308,26 @@ They do not model arbitrary ELF parsing or prove that all edits succeed.
   lookup results. Native cases use the real maps and reject a changed
   binding or a stale destination.
 
+### Properties from historical fixes
+
+* [X37–X38](../crates/bald-layout-script-segments/src/proofs.rs) cover
+  placement inside a declared ELF LOAD. X37 checks any allocated member
+  after any 128-bit cursor, distinguishing address and file overflow.
+  Only TLS NOBITS leaves the cursor unchanged, even across an alignment
+  hole (601cbce8a1). X38 follows file-backed TLS, zero-fill TLS and data
+  for representable ranges. Both placement paths must use load address
+  deltas even when virtual addresses coincide (47917d715d). These proofs
+  start with selected members and exclude script parsing and final PHDR
+  serialization.
+
 ## Production fault replay
 
 The [composition catalog](../scripts/kani-compositions.tsv) assigns
-one production edit to each of the 36 harnesses. X01 through X21
+one production edit to each of the 38 harnesses. X01 through X21
 require 65 explicit witnesses, including two new GC cases. X22 through
-X24 require seven, X25 through X27 ten and X28 through X36 thirty. The
-sort equivalence proof now feeds two even addresses to the production
+X24 require seven, X25 through X27 ten and X28 through X36 thirty.
+X37 and X38 require seven more witnesses. The sort equivalence proof
+now feeds two even addresses to the production
 ELF64 encoder and checks the reordered sites, first word and encoded
 length. Its two new witnesses cover a descending pair with an unaligned
 base and a duplicate pair. The table retains its original measurements.
