@@ -173,3 +173,75 @@ fn direct_and_indirect_typed_handlers_are_live_only_for_reachable_code() {
         }
     }
 }
+
+#[test]
+fn split_c_cleanup_cannot_reuse_the_first_lsda() {
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let sources = [
+        (
+            "handler.c",
+            r#"
+extern void may_throw(int);
+extern void release(int *);
+int run(int x) {
+    int temp __attribute__((cleanup(release))) = x;
+    may_throw(temp);
+    return x;
+}
+"#,
+        ),
+        (
+            "stub.c",
+            r#"
+extern int run(int);
+void may_throw(int x) {}
+void release(int *x) {}
+int __gcc_personality_v0(void) { return 0; }
+void _Unwind_Resume(void *unused) { __builtin_trap(); }
+void _start(void) {
+    __asm__ volatile ("syscall" : : "a"(60), "D"(run(19)) : "rcx", "r11", "memory");
+    __builtin_unreachable();
+}
+"#,
+        ),
+    ];
+    for (name, code) in sources {
+        fs::write(dir.join(name), code).unwrap();
+        run(
+            dir,
+            Command::new("gcc").args([
+                "-c",
+                "-O2",
+                "-fPIC",
+                "-fexceptions",
+                "-freorder-blocks-and-partition",
+                "-fno-stack-protector",
+                "-fcf-protection=none",
+                "-fno-ident",
+                name,
+            ]),
+        );
+    }
+    let argv = driver(dir, &fs::canonicalize(linker).unwrap());
+    let cmd = capture(dir, &argv).unwrap();
+    let output = fs::read(dir.join("app")).unwrap();
+    validate_invocation(&cmd, &output).unwrap();
+    let image = parse(&output).unwrap();
+    let frame = image.sections.iter().find(|s| s.name == b".eh_frame").unwrap();
+    let table = image.sections.iter().find(|s| s.name == b".gcc_except_table").unwrap();
+    let cie = frame.data.windows(4).position(|w| w == b"zPLR").unwrap() - 9;
+    let next = |at| at + 4 + u32::from_le_bytes(frame.data[at..at + 4].try_into().unwrap()) as usize;
+    let site = next(next(cie)) + 17;
+    let address = frame.addr + site as u64;
+    let target = i32::from_le_bytes(frame.data[site..site + 4].try_into().unwrap());
+    let second = address.checked_add_signed(target.into()).unwrap();
+    assert!(table.addr < second && second < table.addr + table.size);
+    let at = frame.offset as usize + site;
+    let mut bad = output.clone();
+    bad[at..at + 4].copy_from_slice(&((table.addr as i64 - address as i64) as i32).to_le_bytes());
+    assert!(
+        matches!(validate_invocation(&cmd, &bad), Err(Error::Contradiction(s)) if s.contains("wrong personality or LSDA"))
+    );
+}

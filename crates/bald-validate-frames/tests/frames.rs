@@ -167,3 +167,14 @@ fn llvm_unwind_sections_require_the_same_fde_provenance() {
     objects[0].sections[0].kind += 1;
     assert!(matches!(check(&objects, &output(&records(), None), address, false), Err(Error::Unsupported(_))));
 }
+
+#[test]
+fn the_signal_trampoline_marker_survives_translation() {
+    let signal = [20, 0, 0, 0, 0, 0, 0, 0, 1, b'z', b'R', b'S', 0, 1, 0x78, 16, 1, 0x1b, 0, 0, 0, 0, 0, 0];
+    let input = [&signal[..], &FDE].concat();
+    let mut image = records()[..44].to_vec();
+    let check_one = |out: &[u8]| check(&[object(&input)], &output(out, None), address, false);
+    assert!(matches!(check_one(&image), Err(Error::Contradiction(_))));
+    image[..24].copy_from_slice(&signal);
+    assert_eq!(check_one(&image), Ok(1));
+}

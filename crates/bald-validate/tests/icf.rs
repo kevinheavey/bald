@@ -280,3 +280,18 @@ __attribute__((noinline)) int t{suffix}(void) {{ return l{suffix}() + 2; }}
     assert_eq!(check(&inputs, &all, All, &[]).unwrap().folded, 2);
     reject(check(&inputs, &all, Safe, &[]), "address-significant");
 }
+
+#[test]
+fn ordinary_link_accepts_only_valid_address_significance_metadata() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let mut inputs = objects(dir, MARKED, MARKER, LEAF);
+    let ordinary = link(dir, &["--icf=none"]);
+    let verify = |files: &Inputs, out: &[u8]| validate(&Options::default(), &files.each_ref().map(Vec::as_slice), out);
+    assert_eq!(verify(&inputs, &ordinary).unwrap().folded, 0);
+    let folded = link(dir, &["--icf=all"]);
+    assert!(matches!(verify(&inputs, &folded), Err(Error::Contradiction(_))));
+    let at = section(&inputs[0], b".llvm_addrsig");
+    inputs[0][at] = 0x7f;
+    assert!(matches!(verify(&inputs,&ordinary),Err(Error::Unsupported(s)) if s.contains(".llvm_addrsig")));
+}

@@ -50,6 +50,12 @@ fn resolved(
     }))
 }
 
+/// Outside folding mode, validate the table before treating it as
+/// inert metadata. This does not allow any storage sharing.
+pub fn check_addrsig(obj: &Elf<'_>) -> Result<(), Error> {
+    significance::significant(obj).map(|_| ())
+}
+
 pub fn code(s: &Section<'_>) -> bool {
     s.flags & 2 != 0 && family(s.name) == Some(b".text")
 }

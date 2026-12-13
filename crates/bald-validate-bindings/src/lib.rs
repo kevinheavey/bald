@@ -64,6 +64,33 @@ fn value(s: Symbol<'_>, locations: &Locations, file: usize) -> Result<(usize, u6
     ))
 }
 
+/// A GNU link warning is a diagnostic only. Admit glibc's printable,
+/// NUL-terminated form with a single local label over the whole message.
+/// No field can point into or originate in these excluded bytes.
+pub fn is_warning(obj: &Elf<'_>, index: usize) -> bool {
+    let Some(s) = obj.sections.get(index) else { return false };
+    let Some(name) = s.name.strip_prefix(b".gnu.warning.") else { return false };
+    let Some(message) = s.data.strip_suffix(&[0]) else { return false };
+    if name.is_empty()
+        || !name.iter().all(|b| b.is_ascii_alphanumeric() || *b == b'_')
+        || (s.kind, s.addr, s.flags, s.link, s.info, s.entsize) != (1, 0, 0, 0, 0, 0)
+        || s.size != s.data.len() as u64
+        || message.is_empty()
+        || !message.iter().all(|b| b.is_ascii_graphic() || *b == b' ')
+    {
+        return false;
+    }
+    let mut labels = obj.symbols.iter().enumerate().filter(|(_, sym)| sym.section == index);
+    let Some((row, marker)) = labels.next() else { return false };
+    labels.next().is_none()
+        && marker.name.strip_prefix(b"__evoke_link_warning_") == Some(name)
+        && (marker.bind, marker.kind, marker.vis, marker.value, marker.size) == (0, 1, 0, 0, s.size)
+        && !obj.relas.iter().any(|r| r.section == index || r.symbol == row)
+        && obj.symbols.iter().any(|sym| {
+            sym.name == name && sym.bind != 0 && obj.sections.get(sym.section).is_some_and(|t| t.flags & 2 != 0)
+        })
+}
+
 fn local(s: &Symbol<'_>) -> bool {
     s.bind == 0 && (s.kind <= 2 || s.kind == 6) && !s.name.is_empty() && !s.name.starts_with(b".L")
 }
@@ -77,7 +104,7 @@ impl<'a> Bindings<'a> {
             if obj.sections.get(s.section).is_some_and(|s| s.kind == 17) || discarded.contains(&(file, s.section)) {
                 continue;
             }
-            if s.section == 0 && bald_validate_startup::is_boundary(s.name) {
+            if is_warning(obj, s.section) || s.section == 0 && bald_validate_startup::is_boundary(s.name) {
                 continue;
             }
             if s.bind > 2
@@ -322,7 +349,10 @@ impl<'a> Bindings<'a> {
         // Match repeated local names across files as a multiset.
         for (file, obj) in objects.iter().enumerate() {
             for &s in obj.symbols.iter().filter(|s| local(s)) {
-                if obj.sections.get(s.section).is_some_and(|s| s.kind == 17) || dead.contains(&(file, s.section)) {
+                if obj.sections.get(s.section).is_some_and(|s| s.kind == 17)
+                    || dead.contains(&(file, s.section))
+                    || is_warning(obj, s.section)
+                {
                     continue;
                 }
                 // GNU omits the local begin marker of an empty clone table.

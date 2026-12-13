@@ -28,9 +28,9 @@ comparison with another linker can support that claim. None alone closes it.
 | 0. Static ELF pilot | Compiler fixture, code-only edits, ordinary GNU archives and the historical weak-caller regression | Demonstrated within the [pilot limits](translation-validation-pilot.md) |
 | 1. Active libraries | Two cold GNU links using installed zlib and Brotli, including their original merged constants | Demonstrated on both probes, including damage controls |
 | 2. Structural incremental ELF | The 14 GNU library images, the mixed code/data moved-function histories and recovery after edits | All 14, the mixed moves and GNU publication cases pass. See limits below |
-| 3. Complete static programs | A musl C executable built by the compiler driver, then a multi-file C++ program with templates, constructors and unwinding | Compiler-driven freestanding links pass. Runtime and C++ program open |
-| 4. Dynamic ELF | A PIE and its own shared library, then ordinary GCC and Clang programs linked against the system runtime | Import-free RELA and RELR PIE pass. Client and runtime open |
-| 5. Real toolchains | Cargo rebuilds, a Rust CLI, a C++ application and a self-hosted Bald link, including incremental dynamic edits | Open |
+| 3. Complete static programs | A musl C executable built by the compiler driver, then a multi-file C++ program with templates, constructors and unwinding | Static musl programs pass, including printf. Freestanding C++ catch records pass. Full C++ runtime open |
+| 4. Dynamic ELF | A PIE and its own shared library, then ordinary GCC and Clang programs linked against the system runtime | RELA and RELR PIE and clients of two verified libraries pass in restricted profiles. System runtime open |
+| 5. Real toolchains | Cargo rebuilds, a Rust CLI, a C++ application and a self-hosted Bald link, including incremental dynamic edits | Cargo static `no_std` with a dependency passes. Hosted and self-hosted links open |
 | 6. Application corpus | Replay and validate the seven Linux application links below, with the original settings | Open. No coverage inferred from benchmark success |
 | 7. Other targets and formats | Independent per-target application and edit-history results | Open. See the target matrix |
 
@@ -183,7 +183,19 @@ library's code fails. [Archive tests](../crates/bald-validate/tests/extraction.r
 exercise both Bald personalities, backward lookup, groups, rescans, whole
 and thin archives and a changed external member. The restricted profile
 excludes unmodeled GNU interleaving and ambiguous reordered providers.
-Ordinary runtime startup and compiler plugins remain separate obligations.
+**S1–S6 evidence through `16eac8fa16`.** [Two compiler-driven musl
+tests](../crates/bald-validate/tests/musl.rs) build and run static C with
+the real CRT, compiler runtime, libc and default GCC plugin arguments.
+Replay checks frozen inputs after compiler cleanup. The call to `puts`
+or `printf` is redirected to a different live function as a control.
+Both cases passed with GCC 14.2 against Debian musl 1.2.5 and Ubuntu
+musl 1.2.4 development files. The latter used the same Debian host.
+Forking and incremental mode are disabled for these full links.
+
+[Static exception tests](../crates/bald-validate/tests/exceptions.rs)
+check the personality, code ranges, cleanup and catch tables including
+indirect type references. Their freestanding runtime exercises a normal
+return. The hosted throw and catch program remains a separate goal.
 
 
 | ID | Depends on | Deliverable and decisive check |
@@ -210,6 +222,14 @@ with Bald and GNU ld 2.44. The imported symbol set must be empty.
 Tests include mixed RELA/RELR, changed addends and duplicated or missing
 sites. Two bounded checks cover bias arithmetic and bitmap expansion.
 
+
+**D2–D5 evidence through `c05aa34c78`.** [The client tests](../crates/bald-validate/tests/client.rs)
+check each provider from its inputs before checking the client. Two
+provider orders exercise version lookup, weak references, as-needed
+selection, lazy and eager binding, interposition and symbolic binding.
+A TLS case deliberately puts two definitions at the same offset in
+different modules. System DSOs, arbitrary search scopes and a dynamically
+linked CRT are outside this result.
 
 A local inventory of three small compiler-driver outputs illustrates the
 jump from a freestanding executable. A GCC `puts` program already had
@@ -243,6 +263,15 @@ loader sees. A correct intermediate table in a production proof cannot
 establish that those bytes reached the image.
 
 ### 5. Real toolchains and transformations
+
+**T1–T3 and T7 evidence.** The [Cargo test](../crates/bald-validate/tests/rust.rs)
+uses a real Rust dependency archive. Changing the pulled function or the
+unwind index fails. The [folding tests](../crates/bald-validate/tests/icf.rs)
+check proposed classes including cycles without searching for folds.
+Partial-link and retained-relocation profiles are documented in the
+[validator contract](../crates/bald-validate/README.md#relocatable-and-retained-records).
+A [fast build ID collision](../crates/bald-validate-build-id/README.md)
+shows why matching an identifier cannot replace checking the live bytes.
 
 | ID | Depends on | Deliverable and decisive check |
 | --- | --- | --- |
@@ -360,11 +389,13 @@ rejection behavior.
 
 ### Next three reviews
 
-1. **Compiler inputs.** Preserve exact invocation evidence through replay.
-   State the first missing obligations for an installed musl toolchain.
-2. **Runtime entry.** Check startup arrays, grouped templates, GOT access,
-   linker-defined boundaries and the static TLS needed by that program.
-   Require a counterexample for each rule.
-3. **Runtime imports.** Validate both sides of one shared-library call,
-   including the requested version and the loader lookup. Then broaden
-   from the small clients to the compiler's ordinary startup and imports.
+1. **Static runtime coverage.** Replay a full glibc executable, including
+   the actual library members, IFUNC dispatch, TLS and unwind tables.
+   Exercise live C++ unwinding and preserve all unsupported cases.
+2. **System imports.** Check ordinary GCC and Clang programs against their
+   frozen system libraries. Establish exactly which inputs are trusted,
+   then exercise imports and TLS across edits and restarts.
+3. **Application evidence.** Replay captured project links with their
+   original flags and report blockers, validation costs and mutations
+   separately from any benchmark times. Keep all seven application
+   targets open until their own complete replays pass.

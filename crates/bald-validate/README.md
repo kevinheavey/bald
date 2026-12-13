@@ -76,7 +76,8 @@ or prove it received the correct files.
   section GC. FEATURE_1_AND intersects, including absent masks as zero.
   GNU_PROPERTY_1_NEEDED indirect access combines by union. Require the
   resulting note or its omission and matching note and property headers.
-  Forced features, other note kinds and ISA properties are unsupported.
+  Check the union of x86 ISA-1 needed masks and the Linux ABI tag
+  including its note header. Forced features are unsupported.
 * Require a read-only-after-relocation prefix for `.data.rel.ro`, including
   page rounding and no ordinary writable data in the protected range.
 
@@ -115,8 +116,8 @@ BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/ci-test/examples/link_snapshot" \
 The tests compile C programs with GCC, musl's normal startup files, the
 compiler runtime and libc. The link runs once in GNU mode with GCC's
 normal linker plugin options and with fork and incremental paths disabled. Replay uses the captured temporary
-object after the compiler has removed it. GNU placement handles exit code
-before startup code before ordinary text, and writable `.data.rel.local`.
+object after the compiler has removed it. GNU placement handles unlikely, exit, startup and hot code before
+ordinary text, and writable `.data.rel.local`.
 Check GCC's empty clone table markers and the final unwind terminator.
 Mutations change the entry, a live libc instruction, a string, a GOT word
 and the destination of the call to `puts` or `printf`. Execution is a separate smoke
@@ -193,9 +194,9 @@ Local labels and section offsets have different addend rules. Executable
 PC-relative references to a pooled section symbol are unsupported because
 the instruction bias is ambiguous.
 
-A dense tail can hold naturally aligned fixed constants of one width
-(2, 4, 8, 16 or 32 bytes). Require exactly one copy per distinct value.
-Empty strings mixed with these constants are unsupported. Report the
+The tail can also hold naturally aligned constants of several widths.
+Check disjoint ownership and the unique site of each distinct constant.
+Accept empty strings only if their placement is unambiguous. Report the
 original input bytes including duplicates, even when they share storage.
 
 ## PIE without imports
@@ -209,13 +210,26 @@ pointer. It checks both the pre-bias field and the RELA addend or expanded
 RELR site. The dynamic count reports these same pointers separately.
 Tests model two load bases. The checker does not run a loader.
 
+## Static dispatch and TLS
+
+For the supported GNU layout, check each live IFUNC reference against
+the stub, the writable slot and the IRELATIVE record for the input-derived
+resolver. This establishes which resolver the loader will call. Its return
+value depends on the runtime. Check static TLS initialization, zero-fill,
+alignment, symbol offsets and local-exec fields, including the supported
+initial-exec MOV rewrite. See [IFUNC](tests/ifunc.rs) and [TLS](tests/tls.rs).
+
 ## Ordinary unwind records
 
 The validator checks the compiler's x86-64 DWARF32 `zR` records with
 PC-relative 32-bit pointers to local code sections. It checks live code
 ranges, common records and instruction bytes. An unwind record describes
 code and never makes it live. The report counts these records separately.
-Compiler correctness and general exception handling are outside this check.
+Signal-frame markers and the supported C cleanup and C++ catch records
+also carry obligations. Check LSDA offsets, call-site ranges, personality
+and type references against the live code and data. See the [exception
+tests](tests/exceptions.rs). Compiler correctness and general exception
+handling are outside this check.
 
 ## Shared library providers
 

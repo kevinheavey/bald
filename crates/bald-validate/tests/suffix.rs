@@ -105,3 +105,31 @@ fn special_sections_are_unsupported_even_when_unreachable() {
         assert!(matches!(validate(&gc, &[&start, &extra], &image), Err(Error::Unsupported(_))), "{spec}");
     }
 }
+
+#[test]
+fn gnu_orders_text_classes_and_preserves_input_order_within_a_class() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    let mut source = String::from(".globl _start\n_start: call early\nret\n");
+    for (i, section) in
+        ["hot.a", "cold", "startup", "exit", "hot", "unlikely.tail", "startup.b"].into_iter().enumerate()
+    {
+        source.push_str(&format!(".section .text.{section},\"ax\"\n.byte {}\n", i + 1));
+    }
+    let a = common::assemble(dir, "a.o", &source);
+    let b = common::assemble(
+        dir,
+        "b.o",
+        ".section .text.unlikely,\"ax\"\n.globl early\nearly: ret\n.section .data.rel,\"aw\"\n.quad early\n",
+    );
+    let mut image = common::link(dir, &["a.o", "b.o"], false, false);
+    let options = Options { driver: Some(bald_validate_invocation::Driver::Gnu), ..Options::default() };
+    let inputs = [&a[..], &b];
+    assert_eq!(validate(&options, &inputs, &image).unwrap().fields, 2);
+    let out = bald_validate_elf::parse(&image).unwrap();
+    let text = out.sections.iter().find(|s| s.name == b".text").unwrap();
+    assert_eq!(&text.data[..7], &[6, 0xc3, 4, 3, 7, 1, 5]);
+    let at = text.offset as usize;
+    image.swap(at + 5, at + 6);
+    assert!(matches!(validate(&options, &inputs, &image), Err(Error::Contradiction(_))));
+}
