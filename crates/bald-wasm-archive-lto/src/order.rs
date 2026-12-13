@@ -30,15 +30,24 @@ pub fn replay_definitions<'a>(
     lto: &bald_wasm_lto::lto::Lto,
 ) -> Option<()> {
     if !rebind {
-        // Each name has one definition: follow the moved objects' own.
+        // Each name has one definition: follow the moved objects' own. Match
+        // against the old positions only: a moved slot can equal another
+        // object's old position, such as a discarded COMDAT copy at the same
+        // symbol index, so collect the moves before applying any.
+        let mut moves = Vec::new();
         for (index, &old) in order.iter().enumerate().filter(|(index, old)| index != *old) {
             for symbol in symbols.get(old).iter() {
                 if symbol.definition
-                    && let Some(Some((_, definition))) = slots.get_mut(symbol.id as usize)
+                    && let Some(Some((_, definition))) = slots.get(symbol.id as usize)
                     && *definition == (old, symbol.index as usize)
                 {
-                    definition.0 = index;
+                    moves.push((symbol.id as usize, index));
                 }
+            }
+        }
+        for (id, index) in moves {
+            if let Some(Some((_, definition))) = slots.get_mut(id) {
+                definition.0 = index;
             }
         }
         return Some(());

@@ -360,6 +360,13 @@ as well as numeric diagnostics and information requests.
   invalid: the native callers call it with their own signature. Bald keeps
   the native definition and sends the bitcode module's calls to a typed trap
   stub.
+- **Calls that extract a definition of another signature.** When a direct
+  call meets a lazy archive member or `--start-lib` object that defines the
+  name with another signature, wasm-ld 23 extracts it without checking the
+  signature: it does not warn, and its module does not validate, unless
+  such calls happen to balance the stack. Bald warns "function signature
+  mismatch" and sends the call to a typed trap stub, as it does when the
+  definition comes first (`calls_that_extract_a_mismatched_definition_trap`).
 - **Cooperative threading.** In PIC output, wasm-ld 23 sets TLS GOT entries only in
   `__wasm_init_tls` and stores TLS-held pointers relative to
   `__init_tls_base`, the main thread's block; Bald also sets the main
