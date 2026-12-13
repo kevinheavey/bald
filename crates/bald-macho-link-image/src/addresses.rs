@@ -6,14 +6,15 @@ use bald_macho_link_synthetics::common::Symbol as CommonSymbol;
 use bald_macho_reloc_target::final_addr;
 use rustc_hash::FxHashMap;
 
-use bald_macho_ids::{InputSymbolId, OutputSectionId};
+use bald_macho_discover::TlvpSlots;
+use bald_macho_ids::OutputSectionId;
 use bald_macho_link_synthetics::SyntheticSections;
 use bald_macho_names::{NameId, NameTable, diagnostic_symbol};
 
-pub struct AddressRequest<'a> {
+pub struct AddressRequest<'a, 'slots> {
     pub options: AddressOptions<'a>,
     pub image: AddressImage<'a>,
-    pub imports: AddressImports<'a>,
+    pub imports: AddressImports<'a, 'slots>,
     pub symbols: AddressSymbols<'a>,
     pub section_order: (&'a [OutputSectionId], &'a [OutputSectionId]),
 }
@@ -32,12 +33,12 @@ pub struct AddressImage<'a> {
     pub synthetic: &'a SyntheticSections,
 }
 
-pub struct AddressImports<'a> {
+pub struct AddressImports<'a, 'slots> {
     pub stub_names: &'a [NameId],
     pub objc_stub_names: &'a [NameId],
     pub got_names: &'a [NameId],
     pub local_got: &'a bald_macho_link_synthetics::LocalGot,
-    pub tlvp: TlvpSlots<'a>,
+    pub tlvp: &'slots TlvpSlots,
     pub all: rustc_hash::FxHashSet<NameId>,
 }
 
@@ -50,7 +51,7 @@ pub struct AddressSymbols<'a> {
     pub globals: &'a mut FxHashMap<NameId, Def>,
 }
 
-pub struct ResolvedAddresses {
+pub struct ResolvedAddresses<'slots> {
     pub(crate) imports: Imports,
     pub(crate) common_symbols: Vec<CommonSymbol>,
     pub(crate) section_order: Vec<OutputSectionId>,
@@ -58,6 +59,8 @@ pub struct ResolvedAddresses {
     pub(crate) stubs: u64,
     pub(crate) local_got: u64,
     pub(crate) tlvp: u64,
+    /// Emit the same table used to assign the addresses above.
+    pub(crate) tlvp_slots: &'slots TlvpSlots,
 }
 
 /// The address of an optional synthetic section, or 0.
@@ -65,7 +68,7 @@ pub fn section_addr(out_secs: &[OutSec], section: Option<OutputSectionId>) -> u6
     section.map_or(0, |index| out_secs[index.index()].addr)
 }
 
-pub fn resolve(request: AddressRequest<'_>) -> Result<ResolvedAddresses> {
+pub fn resolve<'slots>(request: AddressRequest<'_, 'slots>) -> Result<ResolvedAddresses<'slots>> {
     let AddressRequest {
         options: AddressOptions { mode, entry, demangle, stub_size },
         image: AddressImage { out_secs, placements, objects, synthetic },
@@ -156,43 +159,5 @@ pub fn resolve(request: AddressRequest<'_>) -> Result<ResolvedAddresses> {
                 anyhow::anyhow!("entry symbol `{}` not found", diagnostic_symbol(candidates[0].as_bytes(), demangle))
             })?
     };
-    Ok(ResolvedAddresses { imports, common_symbols, section_order, entry, stubs, local_got, tlvp })
-}
-
-/// The same slot order is used for address lookup and pointer emission.
-#[derive(Clone, Copy)]
-pub struct TlvpSlots<'a> {
-    names: &'a [NameId],
-    local: &'a [Option<Def>],
-    owners: &'a [Option<InputSymbolId>],
-}
-
-impl<'a> TlvpSlots<'a> {
-    pub fn new(names: &'a [NameId], local: &'a [Option<Def>], owners: &'a [Option<InputSymbolId>]) -> Result<Self> {
-        anyhow::ensure!(
-            names.len() == local.len() && names.len() == owners.len(),
-            "inconsistent Mach-O TLV slot counts"
-        );
-        Ok(Self { names, local, owners })
-    }
-
-    pub(crate) fn slots(self) -> impl Iterator<Item = (NameId, Option<Def>, Option<InputSymbolId>)> + 'a {
-        self.names.iter().copied().zip(self.local).zip(self.owners).map(|((name, &local), &owner)| (name, local, owner))
-    }
-}
-
-#[test]
-fn tlv_slots_preserve_local_identity_and_check_both_columns() {
-    use bald_macho_ids::{ObjectId, SymbolId};
-    let name = NameTable::default().intern_unchecked(b"tls");
-    let names = [name; 3];
-    let owners = [
-        Some(InputSymbolId::new(ObjectId::from_u32(0), SymbolId::from_raw(1))),
-        Some(InputSymbolId::new(ObjectId::from_u32(1), SymbolId::from_raw(1))),
-        None,
-    ];
-    assert!(TlvpSlots::new(&names, &[None; 2], &owners).is_err());
-    assert!(TlvpSlots::new(&names, &[None; 3], &owners[..2]).is_err());
-    let slots = TlvpSlots::new(&names, &[None; 3], &owners).unwrap();
-    assert!(slots.slots().map(|(_, _, owner)| owner).eq(owners));
+    Ok(ResolvedAddresses { imports, common_symbols, section_order, entry, stubs, local_got, tlvp, tlvp_slots })
 }

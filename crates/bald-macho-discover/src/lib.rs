@@ -42,10 +42,37 @@ pub struct Discovery {
     /// The first compact-unwind personality neither defined nor imported,
     /// and the object naming it: the link must fail, as in ld64.
     pub undefined_personality: Option<(NameId, ObjectId)>,
-    pub tlvp_names: Vec<NameId>,
-    pub tlvp_local: Vec<Option<Def>>,
-    /// The non-external symbol each `__thread_ptrs` slot is for.
-    pub tlvp_owner: Vec<Option<InputSymbolId>>,
+    pub tlvp: TlvpSlots,
+}
+
+/// First-reference order for `__thread_ptrs`. A local descriptor belongs to
+/// a particular input symbol, even when two objects use the same spelling.
+///
+/// ```compile_fail,E0616
+/// fn swap(slots: &mut bald_macho_discover::TlvpSlots) {
+///     slots.owners.swap(0, 1);
+/// }
+/// ```
+pub struct TlvpSlots {
+    names: Vec<NameId>,
+    local: Vec<Option<Def>>,
+    owners: Vec<Option<InputSymbolId>>,
+}
+
+impl TlvpSlots {
+    pub fn names(&self) -> &[NameId] {
+        &self.names
+    }
+
+    #[inline]
+    pub fn slots(&self) -> impl Iterator<Item = (NameId, Option<Def>, Option<InputSymbolId>)> + '_ {
+        self.names
+            .iter()
+            .copied()
+            .zip(&self.local)
+            .zip(&self.owners)
+            .map(|((name, &local), &owner)| (name, local, owner))
+    }
 }
 
 /// One import reference, in relocation order.
@@ -290,9 +317,7 @@ pub fn discover(par: &bald_par::Par, inputs: DiscoveryInputs<'_>) -> Result<Disc
     // alongside the name: here is the last point at which a local symbol's
     // identity is unambiguous. A local is only ever referenced from the object
     // that defines it, so the referencing object is the defining one.
-    let mut tlvp_names: Vec<NameId> = Vec::new();
-    let mut tlvp_local: Vec<Option<Def>> = Vec::new();
-    let mut tlvp_owner: Vec<Option<InputSymbolId>> = Vec::new();
+    let mut tlvp = TlvpSlots { names: vec![], local: vec![], owners: vec![] };
     let mut tlvp_idx: FxHashMap<SlotKey, TlvpSlotId> = FxHashMap::default();
     // GOT and TLVP kinds are disjoint. Share the traversal while keeping
     // each table's first-reference order and definition updates independent.
@@ -388,15 +413,15 @@ pub fn discover(par: &bald_par::Par, inputs: DiscoveryInputs<'_>) -> Result<Disc
         match event {
             SlotEvent::Tlvp(name, def, owner) => match tlvp_idx.get(&SlotKey::new(name, owner)) {
                 // Seen only as undefined so far; take the definition.
-                Some(&slot) if tlvp_local[slot.index()].is_none() => {
-                    tlvp_local[slot.index()] = def;
+                Some(&slot) if tlvp.local[slot.index()].is_none() => {
+                    tlvp.local[slot.index()] = def;
                 }
                 Some(_) => {}
                 None => {
-                    tlvp_idx.insert(SlotKey::new(name, owner), TlvpSlotId::from_usize_unchecked(tlvp_names.len()));
-                    tlvp_names.push(name);
-                    tlvp_local.push(def);
-                    tlvp_owner.push(owner);
+                    tlvp_idx.insert(SlotKey::new(name, owner), TlvpSlotId::from_usize_unchecked(tlvp.names.len()));
+                    tlvp.names.push(name);
+                    tlvp.local.push(def);
+                    tlvp.owners.push(owner);
                 }
             },
             SlotEvent::WeakCall(name) => {
@@ -564,9 +589,7 @@ pub fn discover(par: &bald_par::Par, inputs: DiscoveryInputs<'_>) -> Result<Disc
         pers_idx,
         unwind,
         undefined_personality,
-        tlvp_names,
-        tlvp_local,
-        tlvp_owner,
+        tlvp,
     })
 }
 
@@ -593,13 +616,18 @@ mod tests {
         let mut names = NameTable::default();
         let name = names.intern_unchecked(b"_local_got");
         let mut object_names = ObjectNamesBuilder::default();
-        let objects: Vec<_> = (0..4)
+        let objects: Vec<_> = (0..6)
             .map(|index| {
                 let mut object = parse_bytes(format!("got-{index}.o"), &header).unwrap();
                 object_names.start_object().push(name);
                 object.symbols.push(Nlist64 {
                     n_strx: 0,
-                    n_type: N_EXT | if matches!(index, 1 | 2) { N_SECT } else { N_UNDF },
+                    // One global with a late definition, then two same-named locals.
+                    n_type: match index {
+                        0 | 3 => N_EXT | N_UNDF,
+                        1 | 2 => N_EXT | N_SECT,
+                        _ => N_SECT,
+                    },
                     n_sect: 1,
                     n_desc: 0,
                     n_value: index * 8,
@@ -615,8 +643,10 @@ mod tests {
                     offset: 0,
                     align_pow2: 3,
                     flags: 0,
-                    relocs: [ARM64_RELOC_POINTER_TO_GOT, ARM64_RELOC_TLVP_LOAD_PAGE21]
+                    relocs: (index < 4)
+                        .then_some(ARM64_RELOC_POINTER_TO_GOT)
                         .into_iter()
+                        .chain([ARM64_RELOC_TLVP_LOAD_PAGE21])
                         .flat_map(|kind| [kind; 2])
                         .map(|kind| RelocationInfo {
                             r_address: 0,
@@ -664,12 +694,19 @@ mod tests {
                 [Some(Def::Section { obj, sect, value: 8 })]
                     if obj.index() == 1 && sect.index() == 0));
             if has_dyld {
-                assert_eq!(found.tlvp_names, [name]);
-                assert!(matches!(found.tlvp_local.as_slice(),
-                    [Some(Def::Section { obj, sect, value: 8 })]
-                        if obj.index() == 1 && sect.index() == 0));
+                assert_eq!(found.tlvp.names(), [name; 3]);
+                let mut slots = found.tlvp.slots();
+                for index in [1, 4, 5] {
+                    let (slot_name, Some(Def::Section { obj, sect, value }), owner) = slots.next().unwrap() else {
+                        panic!("missing TLV descriptor");
+                    };
+                    assert_eq!(slot_name, name);
+                    assert_eq!((obj.index(), sect.index(), value), (index, 0, (index * 8) as u64));
+                    assert_eq!(owner, (index != 1).then(|| InputSymbolId::new(obj, SymbolId::from_raw(0))));
+                }
+                assert!(slots.next().is_none());
             } else {
-                assert!(found.tlvp_names.is_empty());
+                assert!(found.tlvp.names().is_empty());
             }
             assert!(found.import_all.is_empty());
         }

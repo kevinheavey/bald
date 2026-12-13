@@ -11807,6 +11807,7 @@ dependencies = [
  "bald-error",
  "bald-macho-commands",
  "bald-macho-core",
+ "bald-macho-discover",
  "bald-macho-ids",
  "bald-macho-input",
  "bald-macho-link-synthetics",
