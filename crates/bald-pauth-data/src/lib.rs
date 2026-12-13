@@ -128,6 +128,20 @@ pub struct Record {
     alignment: u64,
 }
 impl Record {
+    /// Build a record after placement. The effective relocation alignment
+    /// must be zero for data without backing storage in the output file.
+    pub fn placed(kind: Kind, address: u64, file_offset: u64, addend: u64, encoded: u64, alignment: u64) -> Self {
+        Self { kind, address, file_offset, addend, encoded, alignment }
+    }
+
+    /// The remaining RELA contribution after the final AUTH RELR decision.
+    pub fn remaining_relocation(self, dynsym: &DynsymMap, auth_relr: bool) -> Result<Option<Rela>> {
+        if auth_relr && self.packable() {
+            return Ok(None);
+        }
+        self.relocation(dynsym)
+    }
+
     pub fn relocation(self, dynsym: &DynsymMap) -> Result<Option<Rela>> {
         let (symbol, rtype) = match self.kind {
             Kind::Null => return Ok(None),
@@ -236,18 +250,19 @@ impl View<'_, '_> {
                 }
             }
         };
-        Ok(Record {
+        let alignment = if output.is_nobits() {
+            0
+        } else {
+            bald_reloc::relr_input_alignment(output, obj.sections[section].sh_addralign)
+        };
+        Ok(Record::placed(
             kind,
-            address: output.addr + placement.offset + offset,
-            file_offset: output.offset.get() + placement.offset + offset,
+            output.addr + placement.offset + offset,
+            output.offset.get() + placement.offset + offset,
             addend,
             encoded,
-            alignment: if output.is_nobits() {
-                0
-            } else {
-                bald_reloc::relr_input_alignment(output, obj.sections[section].sh_addralign)
-            },
-        })
+            alignment,
+        ))
     }
     pub fn visit(self, sites: &AuthDataSites, mut emit: impl FnMut(Record) -> Result<()>) -> Result<()> {
         let canonical = OnceCell::new();

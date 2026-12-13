@@ -109,7 +109,7 @@ pub fn write_dynamic<'link>(
     let relocation_info = bald_output_dyn_records::context::RelocationInfo {
         tlsdesc: sections.tlsdesc.as_deref(),
         memtag: sections.memtag_globals.as_ref().map(|state| &state.tags),
-        auth_relr: sections.auth_relr.as_ref().is_some_and(|state| state.section.is_some() && !state.fallback),
+        auth_relr: sections.auth_relr.as_ref().is_some_and(|state| state.active()),
         rela_dyn_sec: sections.rela_dyn_sec,
         relr_dyn_sec: sections.relr_dyn_sec,
         rela_plt_sec: sections.rela_plt_sec,
