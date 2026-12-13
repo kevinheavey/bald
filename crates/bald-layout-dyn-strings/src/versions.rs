@@ -6,7 +6,7 @@ use bald_elf_hash::elf_hash;
 use bald_elf_types::{VER_FLG_BASE, VER_NDX_GLOBAL, VER_NDX_LOCAL, VERSYM_HIDDEN};
 use bald_input_types::{DsoId, GlobalId};
 use bald_layout_dyn_select::EffectiveDynamic;
-use bald_layout_types::{DynStringOffset, VerDef, VerNeed, VersionRequirement};
+use bald_layout_types::{CopyAlias, DynStringOffset, VerDef, VerNeed, VersionRequirement};
 use bald_resolve_types::Resolution;
 use bald_version_script::{ExportNodes, VersionScript};
 
@@ -191,7 +191,59 @@ pub fn mark_empty_definitions<'a>(
     }
 }
 
+/// COPY records stay in provider order until their version indices have been assigned.
+///
+/// ```compile_fail,E0616
+/// use bald_layout_dyn_strings::versions::Aliases;
+/// fn reorder(aliases: &mut Aliases<'_>) {
+///     aliases.versions.swap(0, 1);
+/// }
+/// ```
+pub struct Aliases<'link> {
+    records: Vec<CopyAlias>,
+    versions: Vec<Option<(DsoId, &'link [u8])>>,
+    weak_copies: bool,
+}
+
+impl<'link> Aliases<'link> {
+    #[inline]
+    pub fn with_capacity(capacity: usize, weak_copies: bool) -> Self {
+        Self { records: Vec::with_capacity(capacity), versions: Vec::with_capacity(capacity), weak_copies }
+    }
+
+    #[inline]
+    pub fn push(&mut self, record: CopyAlias, version: Option<(DsoId, &'link [u8])>) {
+        self.records.push(record);
+        self.versions.push(version);
+    }
+
+    pub fn len(&self) -> usize {
+        self.records.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.records.is_empty()
+    }
+
+    fn filter_providers(&mut self, keep: impl Fn(DsoId) -> bool) {
+        for version in &mut self.versions {
+            if version.is_some_and(|(dso, _)| !keep(dso)) {
+                *version = None;
+            }
+        }
+    }
+
+    fn assign(self, symbols: &mut Vec<u16>, mut intern: impl FnMut(DsoId, &'link [u8]) -> u16) -> Vec<CopyAlias> {
+        for version in self.versions {
+            symbols.push(version.map_or(VER_NDX_GLOBAL, |(dso, name)| intern(dso, name)));
+        }
+        self.records
+    }
+}
+
 pub struct Requirements {
+    pub copy_aliases: Vec<CopyAlias>,
+    pub weak_copies: bool,
     pub symbols: Vec<u16>,
     pub needed: Vec<VerNeed>,
 }
@@ -203,7 +255,7 @@ pub struct RequirementInputs<'a, 'link> {
     pub verdefs: &'a [VerDef],
     pub definitions: &'a Definitions,
     pub export_node: &'a ExportNodes,
-    pub alias_versions: Vec<Option<(DsoId, &'link [u8])>>,
+    pub aliases: Aliases<'link>,
     pub relr_provider: Option<DsoId>,
     /// `-z mark-plt`: require GLIBC_2.36 of the libc already required.
     pub mark_plt: bool,
@@ -219,14 +271,10 @@ pub fn build_requirements<'link>(
 ) -> Result<Requirements> {
     const RELR_VERSION: &[u8] = b"GLIBC_ABI_DT_RELR";
 
-    let alias_versions: Vec<_> = inputs
-        .alias_versions
-        .into_iter()
-        .map(|version| {
-            version
-                .filter(|(dso, _)| inputs.lld || !(dsos[dso.index()].indirect || dsos[dso.index()].copied_dependency))
-        })
-        .collect();
+    let mut aliases = inputs.aliases;
+    if !inputs.lld {
+        aliases.filter_providers(|dso| !(dsos[dso.index()].indirect || dsos[dso.index()].copied_dependency));
+    }
     // The version a dynamic symbol's providing DSO defines it under.
     let provider_version = |global_index: GlobalId, metadata: Option<EffectiveDynamic>| {
         let metadata = metadata?;
@@ -258,7 +306,7 @@ pub fn build_requirements<'link>(
     };
     let mut unique_requirements: FxHashSet<(DsoId, &'link [u8])> =
         provided.iter().filter_map(|provided| provided.ok()).collect();
-    unique_requirements.extend(alias_versions.iter().flatten().copied());
+    unique_requirements.extend(aliases.versions.iter().flatten().copied());
     // GNU ld and lld mark only a libc the output already requires a
     // GLIBC_2.* version of: one dropped by --as-needed, or needed without
     // versioned references, gets no bare requirement.
@@ -322,14 +370,10 @@ pub fn build_requirements<'link>(
         };
         versym.push(version);
     }
-    for version in alias_versions {
-        versym.push(match version {
-            Some((dso, name)) => {
-                intern_requirement(dynstr, &mut per_dso, &mut seen, &mut next_version, dso, name, false)
-            }
-            None => VER_NDX_GLOBAL,
-        });
-    }
+    let weak_copies = aliases.weak_copies;
+    let copy_aliases = aliases.assign(&mut versym, |dso, name| {
+        intern_requirement(dynstr, &mut per_dso, &mut seen, &mut next_version, dso, name, false)
+    });
     // A bare RELR dependency advertises loader support without a versym
     // entry referring to it.
     if let Some(dso) = relr_provider {
@@ -365,7 +409,7 @@ pub fn build_requirements<'link>(
     } else {
         versym.clear();
     }
-    Ok(Requirements { symbols: versym, needed: verneeds })
+    Ok(Requirements { copy_aliases, weak_copies, symbols: versym, needed: verneeds })
 }
 
 /// GNU ld defines a version an executable's `.symver` names when no script
@@ -497,5 +541,53 @@ mod tests {
         let mut dynstr = vec![0];
         let defs = build_definitions(&mut dynstr, None, "a.out", Vec::new(), &explicit, false).unwrap();
         assert!(defs.records.is_empty() && defs.explicit_versions.is_empty());
+    }
+}
+
+#[test]
+fn copy_aliases_keep_provider_identity_through_version_assignment() {
+    use bald_input_types::DynamicSymbolId;
+    use bald_layout_types::CopyRelocationId;
+    for reversed in [false, true] {
+        let first = DsoId::from_u32(u32::from(reversed));
+        let second = DsoId::from_u32(u32::from(!reversed));
+        let shared = b"V".as_slice();
+        for omit_second in [false, true] {
+            let providers = [Some((first, shared)), None, Some((second, shared)), Some((first, shared))];
+            let mut aliases = Aliases::with_capacity(providers.len(), true);
+            for (i, version) in providers.into_iter().enumerate() {
+                aliases.push(
+                    CopyAlias {
+                        name: DynStringOffset::from_usize_unchecked(i + 1),
+                        copy: CopyRelocationId::from_usize_unchecked(i),
+                        index: DynamicSymbolId::from_u32(0),
+                        sym_type: bald_elf_types::STT_OBJECT,
+                        weak: i == 1,
+                        copy_record: false,
+                        size: 4,
+                    },
+                    version,
+                );
+            }
+            let storage = (aliases.records.as_ptr(), aliases.versions.as_ptr());
+            aliases.filter_providers(|id| !omit_second || id != second);
+            assert_eq!(storage.1, aliases.versions.as_ptr());
+            let mut symbols = vec![VER_NDX_LOCAL];
+            let mut dynstr = Vec::new();
+            let mut per_dso = FxHashMap::default();
+            let mut seen = FxHashMap::default();
+            let mut next = 2;
+            let records = aliases.assign(&mut symbols, |dso, name| {
+                intern_requirement(&mut dynstr, &mut per_dso, &mut seen, &mut next, dso, name, false)
+            });
+            assert_eq!(storage.0, records.as_ptr());
+            assert_eq!(symbols, [0, 2, 1, if omit_second { 1 } else { 3 }, 2]);
+            assert_eq!(per_dso[&first][0].index, 2);
+            assert_eq!(per_dso.get(&second).map(|v| v[0].index), (!omit_second).then_some(3));
+            for (i, record) in records.iter().enumerate() {
+                assert_eq!(record.copy.index(), i);
+                assert_eq!(record.weak, i == 1);
+            }
+        }
     }
 }
