@@ -1,6 +1,6 @@
 # bald-validate
 
-Check one cold static x86-64 ELF executable against its direct input objects.
+Check one static x86-64 ELF executable against its direct input objects.
 Supply the exact objects in command order, including repeated objects. Keep
 the files unchanged between linking and checking. The checker reads bytes
 and never runs the executable. Neither the library nor the command invokes
@@ -9,6 +9,7 @@ Bald, Python or another linker.
 ```sh
 cargo build --locked -p bald-validate
 target/debug/bald-validate app start.o left.o right.o
+target/debug/bald-validate --reserved relinked-app start.o left.o right.o
 target/debug/bald-validate --stripped --text 0x420000 --data 0x480000 app start.o left.o right.o
 ```
 
@@ -55,6 +56,15 @@ images. A pass does not certify arbitrary ELF metadata, loader behavior or
 execution. The binary reader uses the low-level ELF API of `object`. Neither
 validator package uses Bald's parsers, resolver, layout or relocation code.
 
+## Incremental images
+
+For Bald's standard x86-64 `--incremental` layout use `--reserved`. Supply
+the **current** objects after each edit. The checker independently enumerates
+the permitted text slot sizes and checks the contribution at the resulting
+address. It ignores unused slot tails and reads no cache. A different layout
+that preserves old addresses outside those slots is outside this profile.
+The result certifies neither the route taken nor cache publication.
+
 ## Checks
 
 ```sh
@@ -67,3 +77,19 @@ checks cover selection across three definitions, the PC32/PLT32 decoding
 predicate and the byte partition for two fields. They assume decoded records.
 See the [plan](../../clanker-docs/translation-validation-plan.md) for the
 remaining obligations.
+
+To exercise the real linker, run the existing multi-object survey with the
+Rust validator enabled. Use an executable temporary filesystem where Bald
+can patch in place. On Linux with an OverlayFS workspace, an executable tmpfs
+such as `/dev/shm` can serve as `TMPDIR`.
+
+```sh
+cargo build --locked --no-default-features -p bald-elf -p bald-validate
+python3 scripts/verify-static-link-core.py --linker target/debug/bald-elf --validator target/debug/bald-validate
+```
+
+The driver checks every successful image against the input objects. It
+separately requires patch and reuse routes from the linker's statistics.
+It also gives the checker the previous executable with the new inputs
+after body edits and a transfer of strong ownership. Only a contradiction
+counts as a successful negative control.
