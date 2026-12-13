@@ -1,0 +1,175 @@
+#![cfg(all(target_os = "linux", target_arch = "x86_64", not(kani)))]
+#![forbid(unsafe_code)]
+
+// The freestanding harness executes the non-throwing path. The validator
+// must establish the same exception edges even when that path is all the
+// runtime test exercises.
+use bald_validate::{Error, validate_invocation};
+use bald_validate_elf::parse;
+use bald_validate_invocation::capture;
+use std::ffi::OsString;
+use std::fs;
+use std::os::unix::ffi::OsStringExt;
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::process::CommandExt;
+use std::path::Path;
+use std::process::Command;
+
+const HANDLER: &str = r#"
+extern void may_throw(int);
+extern "C" int run(int input) {
+    try { may_throw(input); return 47; }
+    catch (int x) { return x; }
+    catch (...) { return 73; }
+}
+"#;
+const DEAD: &str = r#"
+extern "C" int unused(int x) {
+    try { may_throw(x); return 6; }
+    catch (...) { return 7; }
+}
+"#;
+const STUB: &str = r#"
+extern "C" int run(int);
+void may_throw(int) {}
+extern "C" { int _ZTIi = 1; }
+extern "C" int __gxx_personality_v0(...) { return 0; }
+extern "C" void* __cxa_begin_catch(void *arg) { return arg; }
+extern "C" void __cxa_end_catch() {}
+extern "C" void _start() {
+    __asm__ volatile ("syscall" : : "a"(60), "D"(run(1)) : "rcx", "r11", "memory");
+    __builtin_unreachable();
+}
+"#;
+
+fn run(cwd: &Path, cmd: &mut Command) {
+    let output = cmd.current_dir(cwd).output().unwrap();
+    assert!(output.status.success(), "{cmd:?} {output:?}");
+}
+
+fn compile(dir: &Path, compiler: &str, mode: &str, file: &str, code: &str) {
+    let input = format!("{file}.cc");
+    fs::write(dir.join(&input), code).unwrap();
+    let mut cmd = Command::new(compiler);
+    if compiler == "clang++" {
+        cmd.arg("-fno-addrsig");
+    }
+    run(
+        dir,
+        cmd.args([
+            "-c",
+            "-O0",
+            mode,
+            "-ffunction-sections",
+            "-fdata-sections",
+            "-fno-stack-protector",
+            "-fno-ident",
+            "-fcf-protection=none",
+            &input,
+        ]),
+    );
+}
+
+// Preserve the full g++ invocation, including the driver's defaults.
+fn driver(dir: &Path, linker: &Path) -> Vec<OsString> {
+    let shim = dir.join("ld.bfd");
+    fs::write(
+        &shim,
+        r#"#!/bin/bash
+set -eu
+printf '%s\0' "$0" "$@" > argv
+exec -a "$0" "$BALD_INTERNAL_TEST_GC_LINKER" "$@"
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(shim, fs::Permissions::from_mode(0o755)).unwrap();
+    run(
+        dir,
+        Command::new("g++").env("BALD_INTERNAL_TEST_GC_LINKER", linker).arg("-B").arg(dir).args([
+            "-fuse-ld=bfd",
+            "-fno-use-linker-plugin",
+            "-nostdlib",
+            "-static",
+            "-Wl,--build-id=none,-e,_start,--no-incremental,--gc-sections,--no-fork,--eh-frame-hdr",
+            "-o",
+            "app",
+            "handler.o",
+            "stub.o",
+        ]),
+    );
+    let bytes = fs::read(dir.join("argv")).unwrap();
+    bytes.strip_suffix(&[0]).unwrap().split(|b| *b == 0).map(|s| OsString::from_vec(s.to_vec())).collect()
+}
+
+#[test]
+fn direct_and_indirect_typed_handlers_are_live_only_for_reachable_code() {
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let linker = fs::canonicalize(linker).unwrap();
+    for compiler in ["g++", "clang++"] {
+        for mode in ["-fno-pie", "-fpic"] {
+            let tmp = tempfile::tempdir().unwrap();
+            let dir = tmp.path();
+            compile(dir, compiler, mode, "handler", &format!("{HANDLER}{DEAD}"));
+            compile(dir, compiler, mode, "stub", STUB);
+            let argv = if compiler == "g++" {
+                driver(dir, &linker)
+            } else {
+                let args = [
+                    "ld.lld",
+                    "--no-fork",
+                    "--no-incremental",
+                    "--build-id=none",
+                    "--gc-sections",
+                    "-static",
+                    "--eh-frame-hdr",
+                    "-e",
+                    "_start",
+                    "-o",
+                    "app",
+                    "handler.o",
+                    "stub.o",
+                ];
+                run(dir, Command::new(&linker).arg0(args[0]).args(&args[1..]));
+                args.map(Into::into).to_vec()
+            };
+            let cmd = capture(dir, &argv).unwrap();
+            let output = fs::read(dir.join("app")).unwrap();
+            let coverage = validate_invocation(&cmd, &output).unwrap();
+            assert_eq!(coverage.frames, 6);
+            assert_eq!(Command::new(dir.join("app")).status().unwrap().code(), Some(47));
+
+            let image = parse(&output).unwrap();
+            assert!(!image.symbols.iter().any(|s| s.name == b"unused"));
+            let section = |name: &[u8]| *image.sections.iter().find(|s| s.name == name).unwrap();
+            let frame = section(b".eh_frame");
+            let table = section(b".gcc_except_table");
+            let start = table.offset as usize;
+            let source = fs::read(dir.join("handler.o")).unwrap();
+            let handler = parse(&source).unwrap();
+            let index = handler.sections.iter().position(|s| s.name == b".gcc_except_table.run").unwrap();
+            assert_eq!(table.size, handler.sections[index].size);
+            let field = handler.relas.iter().find(|r| r.section == index).unwrap().offset as usize;
+            let cie = frame.data.windows(4).position(|w| w == b"zPLR").unwrap() - 9;
+            let fde = cie + 4 + u32::from_le_bytes(frame.data[cie..cie + 4].try_into().unwrap()) as usize;
+            let mut sites = vec![
+                frame.offset as usize + cie + 19, // personality
+                frame.offset as usize + fde + 17, // LSDA
+                section(b".eh_frame_hdr").offset as usize + 16,
+                start + 7,     // landing pad
+                start + 8,     // action
+                start + field, // type info
+            ];
+            if mode == "-fpic" {
+                let slot = image.symbols.iter().find(|s| s.name == b"DW.ref.__gxx_personality_v0").unwrap();
+                let data = image.sections[slot.section];
+                sites.push((data.offset + slot.value - data.addr) as usize);
+            }
+            for at in sites {
+                let mut bad = output.clone();
+                bad[at] ^= 1;
+                let result = validate_invocation(&cmd, &bad);
+                assert!(matches!(result, Err(Error::Contradiction(_))), "{compiler} {mode} {at:#x}: {result:?}");
+            }
+        }
+    }
+}

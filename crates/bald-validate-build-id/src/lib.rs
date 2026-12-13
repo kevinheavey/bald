@@ -53,11 +53,12 @@ impl std::str::FromStr for BuildId {
 }
 
 impl BuildId {
-    /// Check the sole four-aligned PT_NOTE. Any eight-aligned GNU property
-    /// segment is checked separately, as is ordinary PT_LOAD coverage.
+    /// Check the build ID PT_NOTE. The properties checker verifies the
+    /// separate GNU property and Linux ABI note segments.
     pub fn check(self, elf: &Elf<'_>, image: &[u8]) -> Result<(), ReadError> {
         let mut sections = elf.sections.iter().filter(|s| s.name == b".note.gnu.build-id");
-        let mut segments = elf.segments.iter().filter(|p| p.kind == 4 && p.align == 4);
+        let abi = elf.sections.iter().find(|s| s.name == b".note.ABI-tag").map(|s| s.offset);
+        let mut segments = elf.segments.iter().filter(|p| p.kind == 4 && p.align == 4 && Some(p.offset) != abi);
         let len = match self.0 {
             Style::None if sections.next().is_none() && segments.next().is_none() => return Ok(()),
             Style::None => return Err("unexpected build ID note".into()),

@@ -1,4 +1,4 @@
-//! Static AMD64 variant-II TLS for a single executable module.
+//! AMD64 TLS templates and executable variant-II offsets.
 //!
 //! The ordinary byte checker handles initialized contributions (including
 //! relocated pointers). Here we derive the TLS template and account for
@@ -31,7 +31,7 @@ pub struct Module {
     /// Output STT_TLS values are relative to the template, unlike ordinary virtual addresses.
     pub base: u64,
     end: u64,
-    thread_pointer: u64,
+    thread_pointer: Option<u64>,
 }
 
 impl Module {
@@ -42,7 +42,8 @@ impl Module {
         if !is_tpoff(r.kind) || !(self.base..self.end).contains(&address) {
             return Err(Unsupported("expected a local-exec reference within the TLS module".into()));
         }
-        let offset = i128::from(address) - i128::from(self.thread_pointer);
+        let tp = self.thread_pointer.ok_or_else(|| Unsupported("fixed offset in a dynamic TLS module".into()))?;
+        let offset = i128::from(address) - i128::from(tp);
         let value = offset + i128::from(r.addend);
         if i64::try_from(value).is_err() || r.kind == 23 && i32::try_from(value).is_err() {
             return Err(Malformed(format!("TPOFF field overflow at {:#x}", r.offset)));
@@ -156,9 +157,6 @@ pub fn locate(
         }
         return Ok(None);
     }
-    if out.kind != 2 {
-        return Err(Unsupported("dynamic TLS".into()));
-    }
     let p = segment.ok_or("missing PT_TLS")?;
     let align = initialized.align.max(zero.align);
     let bss_start = initialized.len.checked_next_multiple_of(zero.align.max(1)).ok_or("TLS alignment overflow")?;
@@ -174,7 +172,13 @@ pub fn locate(
         return Err("invalid PT_TLS".into());
     }
     let end = p.vaddr.checked_add(size).ok_or("TLS address overflow")?;
-    let thread_pointer = end.checked_next_multiple_of(align).ok_or("TLS thread pointer overflow")?;
+    // A DSO's offset relative to TP is assigned by the runtime. Only
+    // the initial static executable may use this fixed negative offset.
+    let thread_pointer = if out.kind == 2 {
+        Some(end.checked_next_multiple_of(align).ok_or("TLS thread pointer overflow")?)
+    } else {
+        None
+    };
     initialized.place(tdata, p.vaddr, p.offset, align, locations)?;
     let offset = p.offset.checked_add(initialized.len).ok_or("TLS file offset overflow")?;
     zero.place(tbss, p.vaddr + bss_start, offset, zero.align, locations)?;
@@ -187,7 +191,7 @@ mod tests {
 
     #[test]
     fn signed_offsets_include_the_addend_in_the_overflow_check() {
-        let module = Module { base: 0x1000, end: 0x1003, thread_pointer: 0x1010 };
+        let module = Module { base: 0x1000, end: 0x1003, thread_pointer: Some(0x1010) };
         let offset = |kind, addend| module.tpoff(0x1000, &Rela { section: 1, symbol: 1, kind, addend, offset: 4 });
         for (kind, min) in [(23, i64::from(i32::MIN)), (18, i64::MIN)] {
             assert_eq!(offset(kind, min + 16).unwrap() as i64, -16);

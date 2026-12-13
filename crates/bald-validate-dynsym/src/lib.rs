@@ -119,6 +119,7 @@ fn definitions<'a>(
     location: impl Fn(usize, usize) -> Option<(usize, u64)>,
     script: &Script<'a>,
     version_symbols: bool,
+    tls_base: Option<u64>,
 ) -> Result<Definitions<'a>, ReadError> {
     let mut result = BTreeMap::new();
     let mut defaults = BTreeSet::new();
@@ -130,7 +131,7 @@ fn definitions<'a>(
         for &s in object.symbols.iter().filter(|s| s.bind != elf::STB_LOCAL) {
             if s.section == 0
                 || !matches!(s.bind, elf::STB_GLOBAL | elf::STB_WEAK)
-                || !matches!(s.kind, elf::STT_OBJECT | elf::STT_FUNC | elf::STT_NOTYPE)
+                || !matches!(s.kind, elf::STT_OBJECT | elf::STT_FUNC | elf::STT_NOTYPE | elf::STT_TLS)
                 || s.name.is_empty()
                 || !names.insert(s.name)
             {
@@ -143,12 +144,24 @@ fn definitions<'a>(
             if input.flags & 2 == 0 || s.value.checked_add(s.size).is_none_or(|end| end > input.size) {
                 return Err(Unsupported("library definition outside input contribution".into()));
             }
+            if (s.kind == elf::STT_TLS) != (input.flags & u64::from(elf::SHF_TLS) != 0)
+                || s.kind == elf::STT_TLS && s.value == input.size
+            {
+                return Err(Unsupported("TLS symbol outside library template".into()));
+            }
             let (section, base) = location(file, s.section).ok_or("missing library contribution placement")?;
             if matches!(s.vis, elf::STV_HIDDEN | elf::STV_INTERNAL) {
                 continue;
             }
             let Some((name, version)) = script.assign(s.name)? else { continue };
             let value = base.checked_add(s.value).ok_or("library symbol address overflow")?;
+            // A TLS export is a module-relative byte offset, never an
+            // ordinary unbiased virtual address or a fixed TP displacement.
+            let value = if s.kind == elf::STT_TLS {
+                value.checked_sub(tls_base.ok_or("missing TLS module")?).ok_or("TLS offset underflow")?
+            } else {
+                value
+            };
             let symbol = Symbol { name, section, value, ..s };
             if (version & elf::VERSYM_HIDDEN == 0 && !defaults.insert(name))
                 || result.insert((name, version), symbol).is_some()
@@ -197,7 +210,8 @@ pub fn check_with_binding<'a>(
     binding: Binding,
 ) -> Result<Library<'a>, ReadError> {
     let script = Script::parse(request.version_script)?;
-    let mut expected = definitions(objects, &location, &script, request.version_symbols)?;
+    let tls_base = image.segments.iter().find(|p| p.kind == elf::PT_TLS).map(|p| p.vaddr);
+    let mut expected = definitions(objects, &location, &script, request.version_symbols, tls_base)?;
     let tables = tables::read(image, request, &script, binding)?;
     let mut exports = Vec::new();
     let mut names = BTreeSet::from([tables.soname]);
@@ -257,7 +271,10 @@ pub fn check_with_binding<'a>(
             let s = object.symbols.get(r.symbol).ok_or("missing shared relocation symbol")?;
             let (_, base) =
                 location(file, s.section).ok_or_else(|| Unsupported("nonlocal shared relocation".into()))?;
-            if object.sections.get(s.section).is_none_or(|t| s.value > t.size) || s.name.contains(&b'@') {
+            if object.sections.get(s.section).is_none_or(|t| s.value > t.size || t.flags & u64::from(elf::SHF_TLS) != 0)
+                || s.kind == elf::STT_TLS
+                || s.name.contains(&b'@')
+            {
                 return Err(Unsupported("special shared reference".into()));
             }
             let local = s.bind == elf::STB_LOCAL

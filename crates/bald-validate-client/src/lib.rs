@@ -42,6 +42,9 @@ pub struct Import<'a> {
     /// (Dependency index in the request, provider dynamic symbol row).
     /// None denotes an unprovided weak symbol in this frozen scope.
     pub definition: Option<(usize, usize)>,
+    /// For an initial-exec TLS import, the GOT write must denote
+    /// TLS_base(definition's dependency) + tls_offset - TP.
+    pub tls_offset: Option<u64>,
     pub plt: Option<u64>,
     pub got: Option<u64>,
 }
@@ -90,7 +93,7 @@ impl<'a> Client<'a> {
         self.imports[row - 1].plt
     }
 
-    /// The GLOB_DAT slot used by a GOTPCREL-family input relocation.
+    /// The GLOB_DAT or TPOFF64 slot used by a GOT input relocation.
     pub fn got(&self, file: usize, symbol: usize) -> Option<u64> {
         let &row = self.references.get(&(file, symbol))?;
         self.imports[row - 1].got
@@ -270,6 +273,7 @@ pub fn check<'a>(
             version,
             weak: record[4] >> 4 == elf::STB_WEAK,
             definition: symbol.definition,
+            tls_offset: symbol.tls_offset,
             plt: None,
             got: None,
         });
