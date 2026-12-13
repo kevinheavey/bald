@@ -118,7 +118,7 @@ jobs:
           read -r -a targets <<< "$TARGETS"
           (( ${#targets[@]} > 0 ))
           if [[ "$KIND" == mutations ]]; then
-            uv run --managed-python --script scripts/kani-mutations.py --exact "${targets[@]}"
+            uv run --managed-python --script scripts/kani-mutations.py --parallel --exact "${targets[@]}"
           else
             uv run --managed-python --script scripts/kani.py --parallel "${targets[@]}"
           fi

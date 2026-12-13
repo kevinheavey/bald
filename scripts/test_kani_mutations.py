@@ -6,7 +6,9 @@ import subprocess
 import tempfile
 import unittest
 from contextlib import redirect_stdout
+from dataclasses import replace
 from pathlib import Path
+from threading import Barrier
 from unittest.mock import patch
 
 from kani import MUTATION_SECONDS
@@ -61,13 +63,18 @@ class Mutations(unittest.TestCase):
         self.assertEqual(len({(c.proof, c.harness) for c in composed}), 41)
         planner = runpy.run_path(str(Path(__file__).with_name("kani-changes.py")))
         selected = {"crates": planner["crates_with_proofs"](), "mutations": sorted(cases)}
-        jobs = planner["matrix"](selected, cases)["include"]
+        jobs = planner["matrix"](selected, cases, full_review=True)["include"]
         for kind, names in selected.items():
             groups = [job["targets"].split() for job in jobs if job["kind"] == kind]
-            self.assertEqual(len(groups), 9)
+            self.assertEqual(len(groups), 10 if kind == "crates" else 8)
             self.assertCountEqual([name for group in groups for name in group], names)
             if kind == "mutations":
-                self.assertIn("PUB2.publish", next(group for group in groups if "X12" in group))
+                for group in groups:
+                    serial, workers = runner["parallel_batches"]([cases[name] for name in group])
+                    batches = [serial, *workers]
+                    self.assertCountEqual([case.name for batch in batches for case in batch], group)
+                    if "X12" in group:
+                        self.assertTrue(any({"PUB2.publish", "X12"} <= {c.name for c in batch} for batch in batches))
 
     def test_gc_requires_discovered_loop_bounds(self):
         case = runner["catalog"](runner["ROOT"])["X14"]
@@ -94,6 +101,46 @@ class Mutations(unittest.TestCase):
         for message in ("Out of memory", "CBMC failed with status 6", "SIGKILL"):
             self.assertFalse(runner["baseline"](0, message + success))
             self.assertFalse(runner["caught"](self.a, 1, message + failure))
+
+    def test_parallel_edits_have_private_sources_targets_and_baselines(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / self.a.source
+            source.write_text("original")
+            edits = {"a": [], "b": []}
+            roots = {}
+            both = Barrier(2, timeout=10)
+
+            def verify(cmd, *, cwd, env, **kwargs):
+                harness = cmd[cmd.index("--harness") + 1]
+                self.assertEqual(roots.setdefault(harness, cwd), cwd)
+                self.assertEqual(Path(env["CARGO_TARGET_DIR"]), cwd / "target")
+                # Both workers must see the clean tree, then their own
+                # simultaneous edits of the same relative path.
+                if len(edits[harness]) < 2:
+                    both.wait()
+                value = (cwd / self.a.source).read_text()
+                edits[harness].append(value)
+                caught = value in {"LAY1", "LAY2"}
+                return subprocess.CompletedProcess(cmd, int(caught), stdout=failure if caught else success)
+
+            output = io.StringIO()
+            with patch.object(subprocess, "run", verify), redirect_stdout(output), self.assertRaises(SystemExit):
+                runner["run_cases"](root, [self.a, self.b, self.c], parallel=True)
+            self.assertNotEqual(roots["a"], roots["b"])
+            self.assertEqual(edits, {"a": ["original", "LAY1", "LAY2"], "b": ["original", "LAY1.other"]})
+            self.assertEqual(source.read_text(), "original")
+            self.assertIn("Caught 2 of 3 mutations: LAY1 LAY2", output.getvalue())
+            self.assertIn("FAIL LAY1.other survived", output.getvalue())
+
+    def test_serial_cases_and_single_harness_need_no_second_checkout(self):
+        heavy = replace(self.c, proof=Path("crates/bald-response/src/proofs.rs"))
+        batches = runner["parallel_batches"]
+        serial, workers = batches([heavy, self.a, self.b])
+        self.assertEqual(serial, [heavy])
+        self.assertCountEqual(workers, [[self.a], [self.b]])
+        for cases in ([heavy], [self.a, heavy], [self.a, self.c]):
+            self.assertEqual(batches(cases), (cases, []))
 
     def test_replay_continues_and_restores(self):
         with tempfile.TemporaryDirectory() as directory:
