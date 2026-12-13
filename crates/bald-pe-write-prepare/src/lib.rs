@@ -10,8 +10,8 @@ use bald_pe_export_request::AssignedExport;
 use bald_pe_import as import;
 use bald_pe_section_gc::gc::GcOptions;
 use bald_pe_section_icf::IcfOptions;
-use bald_pe_section_plan::{SectionPlan, attributes::Overrides};
-use bald_pe_write_plan::{DebugPlan, OutSec, Placement, TraditionalImportPlan};
+use bald_pe_section_plan::attributes::Overrides;
+use bald_pe_write_plan::{DebugPlan, OutSec, PeOptions, Placement, TraditionalImportPlan};
 use bald_pe_write_sections::plan_with_security_timed as plan_sections;
 use bald_pe_write_symbols::{imports, symbols};
 use bald_pe_write_types::{OutputSectionId, RelocationSite};
@@ -52,8 +52,6 @@ pub struct Prepared<'a> {
     pub blocked_anti_aliases: Vec<(&'a [u8], &'a [u8])>,
     pub local_weak: Vec<bald_pe_weak::Alias<'a>>,
     pub coff_weak_by_source: FxHashMap<&'a [u8], &'a [u8]>,
-    /// An lld-link-style link (`PrepareOptions`).
-    pub one_hop_alternates: bool,
     pub ctor_list_out: Option<OutputSectionId>,
     pub dtor_list_out: Option<OutputSectionId>,
     pub common_place: FxHashMap<&'a [u8], u64>,
@@ -167,44 +165,6 @@ impl Prepared<'_> {
     }
 }
 #[derive(Clone, Copy)]
-pub struct PrepareOptions<'a> {
-    pub gnu_default_layout: bool,
-    pub script_sections: Option<&'a bald_script_sections::Sections>,
-    pub image_base: u64,
-    pub command_absolute_values: &'a [u64],
-    pub reuse: Option<&'a bald_relink_reuse::Session>,
-    /// Objects receiving incremental growth slots, if enabled.
-    pub slotted: Option<&'a rustc_hash::FxHashSet<String>>,
-    pub gc_entry: Option<&'a str>,
-    pub icf: bald_pe_write_plan::IcfMode,
-    pub call_graph: bald_pe_section_plan::CallGraphOptions<'a>,
-    pub discovery: bald_pe_section_discovery::DiscoveryOptions,
-    /// `/DELAYLOAD`'s DLLs, and whether `/DELAY:UNLOAD` asks for unload IATs.
-    pub delay_load: (&'a [String], bool),
-    pub validation: ValidationOptions,
-    pub exports: bald_pe_write_exports::ExportOptions<'a>,
-    pub synthetics: SyntheticOptions<'a>,
-    /// An lld-link-style (not GNU ld) symbol table: weak defaults pull no
-    /// members and `__imp_` names may resolve locally. Named for lld-link's
-    /// one-pass `/ALTERNATENAME`, which Bald no longer copies: it follows
-    /// chains as link.exe does (LLD #159669).
-    pub one_hop_alternates: bool,
-    /// GNU ld's PE driver, rather than either LLD frontend.
-    pub gnu_ld: bool,
-    pub fixed: bool,
-    pub demangle: bool,
-    pub mingw_driver: bool,
-    pub safe_seh: bool,
-    /// Duplicate weak definitions: error, or warning under `/FORCE:MULTIPLE`.
-    pub duplicate_weak: Option<bool>,
-    pub msvc_weak: bool,
-    /// Diagnose native LINK conflicts between absolute and section or earlier common definitions.
-    pub strict_msvc_absolutes: bool,
-    pub entry: &'a str,
-    /// The name table the objects' name IDs refer to, if any.
-    pub names: bald_coff::Names<'a>,
-}
-#[derive(Clone, Copy)]
 pub struct DelayLayout {
     pub data: OutputSectionId,
     pub writable: OutputSectionId,
@@ -231,90 +191,102 @@ impl IdataSection {
 pub fn prepare_timed<'a>(
     par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
-    source_imports: &[ShortImport],
-    opts: PrepareOptions<'a>,
+    (source_imports, names): (&[ShortImport], bald_coff::Names<'a>),
+    opts: &'a PeOptions,
+    export_options: bald_pe_write_exports::ExportOptions<'_>,
     attributes: &Overrides<'a>,
     phase: &mut dyn FnMut(&str),
 ) -> Result<Prepared<'a>> {
     if !opts.gnu_ld {
         bald_coff::validate_fail_if_mismatch(objects)?;
     }
-    let (file_align, sect_align, arm64, mut thunk_size) = validate_options(objects, source_imports, opts.validation)?;
-    let thunk_alignment = if !opts.gnu_ld && opts.validation.machine == bald_coff_types::IMAGE_FILE_MACHINE_AMD64 {
+    let image = &opts.image;
+    let validation = ValidationOptions {
+        machine: image.machine,
+        file_alignment: image.file_alignment,
+        section_alignment: image.section_alignment,
+        stack_reserve: image.stack_reserve,
+        stack_commit: image.stack_commit,
+        heap_reserve: image.heap_reserve,
+        heap_commit: image.heap_commit,
+    };
+    let (file_align, sect_align, arm64, mut thunk_size) = validate_options(objects, source_imports, validation)?;
+    let thunk_alignment = if !opts.gnu_ld && image.machine == bald_coff_types::IMAGE_FILE_MACHINE_AMD64 {
         16
     } else if arm64 {
         4
     } else {
         1
     };
-    thunk_size =
-        bald_arithmetic::align_up_pow2(thunk_size + u64::from(opts.synthetics.function_pad_min), thunk_alignment);
-    let i386 = opts.validation.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386;
+    thunk_size = bald_arithmetic::align_up_pow2(thunk_size + u64::from(opts.function_pad_min), thunk_alignment);
+    let i386 = image.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386;
     // GC and safe ICF must see the same COFF targets as the export table, including decorated names that resolve through weak/alternate aliases.
     let export_requests =
-        bald_pe_write_exports::collect(objects, source_imports, opts.exports, opts.exports.filter.i386)?;
+        bald_pe_write_exports::collect(objects, source_imports, export_options, export_options.filter.i386)?;
     // lld-link takes an i386 `/ORDER` file's undecorated names as C names.
-    let mingw = opts.exports.stdcall.mingw;
-    let order: Vec<bstr::BString> = (opts.call_graph.order.iter())
+    let mingw = opts.stdcall.mingw;
+    let order: Vec<bstr::BString> = (opts.order.iter())
         .map(|name| match bald_pe_write_types::lld_decorated(name.as_slice(), mingw) {
             false if i386 => bstr::BString::from([b"_".as_slice(), name.as_slice()].concat()),
             _ => name.clone(),
         })
         .collect();
-    let call_graph = bald_pe_section_plan::CallGraphOptions { order: &order, ..opts.call_graph };
-    let roots = symbols::export_roots(&export_requests, opts.entry);
+    let call_graph = bald_pe_section_plan::CallGraphOptions {
+        enabled: !opts.no_call_graph_profile_sort,
+        named: &opts.call_graph_order,
+        named_file: opts.call_graph_order_file,
+        order: &order,
+        print_symbol_order: opts.print_symbol_order.as_deref(),
+    };
+    let discovery = bald_pe_section_discovery::DiscoveryOptions {
+        gnu_ld: opts.gnu_ld,
+        guard_cf: opts.guard_cf,
+        lld_link: opts.stdcall.msvc,
+        mingw: opts.mingw_symbols(),
+        mingw_names: opts.mingw_section_names,
+        force_multiple: opts.force_multiple || opts.allow_multiple_definition,
+        warn_multiple: opts.force_multiple,
+    };
+    let script_sections = opts.script_sections.as_ref();
+    let entry = image.entry.as_str();
+    let slotted = opts.slotted_inputs();
+    let roots = symbols::export_roots(&export_requests, entry);
     let mut sections = plan_sections(
         par,
         objects,
-        opts.gc_entry.map(|entry| GcOptions {
-            script_sections: opts.script_sections,
-            command_absolute_values: opts.command_absolute_values,
+        opts.gc_sections.then_some(GcOptions {
+            script_sections,
+            command_absolute_values: &opts.command_absolute_values,
             gnu_ld: opts.gnu_ld,
             i386,
             msvc_weak: opts.msvc_weak,
-            prefer_nonzero_weak: !opts.gnu_ld && opts.duplicate_weak.is_none(),
-            retain_mingw_personalities: !opts.gnu_ld && opts.discovery.mingw,
+            prefer_nonzero_weak: opts.prefer_nonzero_weak(),
+            retain_mingw_personalities: !opts.gnu_ld && discovery.mingw,
             entry,
             exports: &export_requests,
-            export_all: opts.exports.all_symbols,
-            filter: opts.exports.filter,
+            export_all: export_options.all_symbols,
+            filter: export_options.filter,
             imports: source_imports,
-            names: opts.names,
+            names,
         }),
         IcfOptions {
-            command_absolute_values: opts.command_absolute_values,
-            reuse: opts.reuse,
+            command_absolute_values: &opts.command_absolute_values,
+            reuse: opts.replan.as_deref(),
             mode: opts.icf,
             exports: &export_requests,
-            export_all: opts.exports.all_symbols,
-            filter: opts.exports.filter,
+            export_all: export_options.all_symbols,
+            filter: export_options.filter,
         },
-        opts.discovery,
-        opts.slotted,
-        (call_graph, opts.entry, attributes),
+        discovery,
+        slotted,
+        (call_graph, entry, attributes),
         phase,
     )?;
-    if let Some(script) = opts.script_sections {
-        bald_pe_script_plan::apply(objects, script, &mut sections, sect_align, opts.image_base)?;
+    if let Some(script) = script_sections {
+        bald_pe_script_plan::apply(objects, script, &mut sections, sect_align, image.base)?;
     }
     phase("pe-section-layout");
-    let mut symbols = symbols::plan(
-        par,
-        objects,
-        opts.script_sections,
-        &mut sections,
-        source_imports,
-        opts.exports.stdcall,
-        (
-            !opts.gnu_ld && opts.duplicate_weak.is_none(),
-            opts.mingw_driver,
-            opts.exports.filter.i386,
-            opts.gnu_ld,
-            opts.msvc_weak,
-            opts.strict_msvc_absolutes,
-        ),
-        opts.names,
-    )?;
+    let mut symbols = symbols::plan(par, objects, opts, &mut sections, source_imports, names)?;
     if let Some(warn) = opts.duplicate_weak {
         sections.warnings.extend(symbols::check_duplicate_weak(
             par,
@@ -332,13 +304,13 @@ pub fn prepare_timed<'a>(
         objects,
         (
             source_imports,
-            opts.delay_load,
-            opts.validation.machine,
+            (&opts.delay_load, opts.delay_unload),
+            image.machine,
             opts.safe_seh,
-            opts.synthetics.guard_cf,
-            (!opts.discovery.force_multiple).then_some(opts.gnu_ld || opts.gc_entry.is_none()),
-            opts.gc_entry.is_some(),
-            (opts.gnu_ld, opts.gnu_default_layout),
+            opts.guard_cf,
+            (!discovery.force_multiple).then_some(opts.gnu_ld || !opts.gc_sections),
+            opts.gc_sections,
+            (opts.gnu_ld, opts.gnu_default_layout()),
         ),
         &mut sections,
         &symbols.defined,
@@ -358,13 +330,13 @@ pub fn prepare_timed<'a>(
         objects,
         &sections.placements,
         &symbols.common_place,
-        opts.exports,
-        opts.exports.filter.i386,
+        export_options,
+        export_options.filter.i386,
         export_requests,
         input_edata,
     )?;
     // /FORCE:UNRESOLVED: names nothing defines, imports or aliases may become absolute zero, which an ARM64 branch reaches through a thunk.
-    let force_unresolved = opts.synthetics.force_unresolved && arm64;
+    let force_unresolved = opts.force_unresolved && arm64;
     let thunk_names: FxHashSet<&[u8]> =
         if force_unresolved { imports.thunk_syms.iter().map(|s| s.as_slice()).collect() } else { FxHashSet::default() };
     let unresolved = |name: &[u8]| {
@@ -393,117 +365,81 @@ pub fn prepare_timed<'a>(
         par,
         objects,
         source_imports,
-        opts.synthetics,
+        SyntheticOptions {
+            ex_dll_characteristics: opts.ex_dll_characteristics.encoded(opts.cet_compat),
+            build_id: opts.build_id,
+            gnu_debug_directory: opts.gnu_debug_directory,
+            debug_record: opts.debug_record,
+            separate_debug_directory: opts.separate_debug_directory,
+            guard_cf: opts.guard_cf,
+            function_pad_min: opts.function_pad_min,
+            timestamp: if opts.gnu_ld { 0 } else { opts.timestamp },
+            machine: image.machine,
+            section_alignment: image.section_alignment,
+            pdb_path: opts.pdb_path.as_deref(),
+            repro: opts.repro,
+            force_unresolved: opts.force_unresolved,
+            section_layout: &opts.section_layout,
+            tail_reserves: slotted.is_some(),
+        },
         (thunk_size, opts.gnu_ld),
         &mut sections,
-        (&imports, &exports, opts.entry),
+        (&imports, &exports, entry),
         (force_unresolved || arm64 && !symbols.absolute_names.is_empty())
             .then_some(&unresolved as &dyn Fn(&[u8]) -> bool),
     )?;
-    let SectionPlan {
-        script_outputs,
-        contribution_order: _,
-        comdats,
-        outsecs,
-        out_index,
-        placements,
-        traditional_import,
-        warnings,
-        deferred_merges,
-    } = sections;
-    let symbols::SymbolPlan {
-        absolute_names: _,
-        directive_aliases,
-        alternate_by_source,
-        weak_aliases,
-        blocked_anti_aliases,
-        local_weak,
-        coff_weak_by_source,
-        ctor_list_out,
-        dtor_list_out,
-        common_place,
-        common_out,
-        common_spans,
-        ..
-    } = symbols;
-    let imports::ImportPlan {
-        forced_symbols,
-        forced_imports,
-        thunk_syms,
-        idata: idata_plan,
-        delay: delay_plan,
-        mixed_out: _,
-    } = imports;
-    let bald_pe_write_exports::ExportPlan {
-        requests: export_requests,
-        edata: edata_plan,
-        warnings: export_warnings,
-        dropped: dropped_exports,
-    } = exports;
-    let warnings = [warnings, export_warnings].concat();
-    let synthetics::SyntheticPlan {
-        thunk_offsets,
-        thunk_base,
-        text_idx,
-        delay_layout,
-        idata_section,
-        edata_idx,
-        debug_plan,
-        arm64_range_thunks,
-        order,
-    } = synthetics;
+    sections.warnings.extend(exports.warnings);
     Ok(Prepared {
-        names: opts.names,
-        script_outputs,
-        deferred_merges,
+        names,
+        script_outputs: sections.script_outputs,
+        deferred_merges: sections.deferred_merges,
         merged: Vec::new(),
         original_sizes: Vec::new(),
-        warnings,
+        warnings: sections.warnings,
         runtime_pseudo_reloc: None,
-        comdats,
+        comdats: sections.comdats,
         gnu_ld: opts.gnu_ld,
-        demangle: opts.demangle,
+        demangle: !opts.no_map_demangle,
         file_align,
         sect_align,
         arm64,
         i386,
-        fixed: opts.fixed,
+        fixed: image.fixed,
         thunk_size,
-        thunk_offsets,
-        outsecs,
-        out_index,
-        placements,
-        traditional_import,
-        directive_aliases,
-        alternate_by_source,
-        weak_aliases,
-        blocked_anti_aliases,
-        local_weak,
-        coff_weak_by_source,
-        one_hop_alternates: opts.one_hop_alternates,
-        ctor_list_out,
-        dtor_list_out,
-        common_place,
-        common_out,
-        common_spans,
-        forced_symbols,
-        forced_imports,
-        thunk_syms,
-        idata_plan,
-        delay_plan,
-        delay_layout,
-        idata_section,
-        export_requests,
-        dropped_exports,
-        edata_plan,
-        thunk_base,
-        text_idx,
-        edata_idx,
+        thunk_offsets: synthetics.thunk_offsets,
+        outsecs: sections.outsecs,
+        out_index: sections.out_index,
+        placements: sections.placements,
+        traditional_import: sections.traditional_import,
+        directive_aliases: symbols.directive_aliases,
+        alternate_by_source: symbols.alternate_by_source,
+        weak_aliases: symbols.weak_aliases,
+        blocked_anti_aliases: symbols.blocked_anti_aliases,
+        local_weak: symbols.local_weak,
+        coff_weak_by_source: symbols.coff_weak_by_source,
+        ctor_list_out: symbols.ctor_list_out,
+        dtor_list_out: symbols.dtor_list_out,
+        common_place: symbols.common_place,
+        common_out: symbols.common_out,
+        common_spans: symbols.common_spans,
+        forced_symbols: imports.forced_symbols,
+        forced_imports: imports.forced_imports,
+        thunk_syms: imports.thunk_syms,
+        idata_plan: imports.idata,
+        delay_plan: imports.delay,
+        delay_layout: synthetics.delay_layout,
+        idata_section: synthetics.idata_section,
+        export_requests: exports.requests,
+        dropped_exports: exports.dropped,
+        edata_plan: exports.edata,
+        thunk_base: synthetics.thunk_base,
+        text_idx: synthetics.text_idx,
+        edata_idx: synthetics.edata_idx,
         edata_offset: 0,
         script_reloc: None,
-        debug_plan,
-        arm64_range_thunks,
-        order,
+        debug_plan: synthetics.debug_plan,
+        arm64_range_thunks: synthetics.arm64_range_thunks,
+        order: synthetics.order,
         reserves: Vec::new(),
     })
 }

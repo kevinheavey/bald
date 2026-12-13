@@ -35,7 +35,6 @@ pub fn empty_prepared() -> Prepared<'static> {
         blocked_anti_aliases: Default::default(),
         local_weak: Default::default(),
         coff_weak_by_source: Default::default(),
-        one_hop_alternates: Default::default(),
         ctor_list_out: None,
         dtor_list_out: None,
         common_place: Default::default(),

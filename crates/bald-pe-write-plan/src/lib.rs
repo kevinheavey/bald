@@ -276,7 +276,7 @@ pub struct PeOptions {
     pub section_layout: Vec<Vec<u8>>,
     /// GNU PE absolute section addresses, converted to RVAs during image layout.
     pub section_starts: Vec<(String, u64)>,
-    /// lld-link's duplicate weak definitions (see `PrepareOptions`).
+    /// lld-link's duplicate weak definitions: error, or warning under `/FORCE:MULTIPLE`.
     pub duplicate_weak: Option<bool>,
     pub msvc_weak: bool,
     /// Diagnose native LINK conflicts between absolute and section or earlier common definitions.
@@ -366,6 +366,33 @@ pub struct PeOptions {
     pub pdb_names: Option<Vec<(String, String)>>,
     /// `/DEMANGLE:NO` leaves names in the map mangled.
     pub no_map_demangle: bool,
+}
+
+impl PeOptions {
+    /// An INSERT augments GNU ld's default layout instead of replacing it.
+    pub fn gnu_default_layout(&self) -> bool {
+        self.gnu_ld && self.script_sections.as_ref().is_none_or(|script| !script.inserts.is_empty())
+    }
+
+    /// Includes lld-link's `-lldmingw` mode, even when the driver is MSVC-style.
+    pub fn mingw_symbols(&self) -> bool {
+        !self.stdcall.msvc || self.stdcall.mingw
+    }
+
+    pub fn prefer_nonzero_weak(&self) -> bool {
+        !self.gnu_ld && self.duplicate_weak.is_none()
+    }
+
+    /// GNU ld lets the driver override the target's C prefix.
+    pub fn leading_underscore(&self) -> bool {
+        let i386 = self.image.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386;
+        if self.gnu_ld { self.leading_underscore.unwrap_or(i386) } else { i386 }
+    }
+
+    /// The objects receiving growth slots when linking incrementally.
+    pub fn slotted_inputs(&self) -> Option<&FxHashSet<String>> {
+        self.incremental.then_some(self.incremental_inputs.as_ref()).flatten()
+    }
 }
 
 /// What a link registers its ahead-of-time identity under.

@@ -168,7 +168,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
     }
     // GNU ld pulls a member for a strong reference to a name only a weak
     // external's default defines; lld-link does not.
-    let mut weak_defaults: Vec<u128> = if p.one_hop_alternates {
+    let mut weak_defaults: Vec<u128> = if !p.gnu_ld {
         Vec::new()
     } else {
         (p.coff_weak_by_source.keys())
@@ -548,7 +548,7 @@ fn kept_aliases(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> Vec<(u32, u128)
 /// `__imp_X` the link made a pointer to its own X for, and each such name
 /// (object `u32::MAX`).
 fn local_imports(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> Vec<(u128, u32)> {
-    if !inputs.prepared.one_hop_alternates {
+    if inputs.prepared.gnu_ld {
         return Vec::new();
     }
     let names: FxHashSet<&[u8]> = (inputs.definitions.par_iter(par))
@@ -584,7 +584,7 @@ fn local_imports(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> Vec<(u128, u32
 /// members defining a target, and the objects mentioning them.
 fn chain_names(inputs: &Inputs<'_, '_>) -> Vec<(u128, u32, u8)> {
     let key = bald_pe_incr_state::state::name_key;
-    if !inputs.prepared.one_hop_alternates {
+    if inputs.prepared.gnu_ld {
         return Vec::new();
     }
     let Ok(aliases) = bald_coff::alternate_names(inputs.objects) else {

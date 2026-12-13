@@ -40,9 +40,7 @@ pub fn reserve<'a>(
         loader: None,
         record: (opts.auto_import && record_candidate).then(Default::default),
     };
-    if (!opts.gnu_ld && (!opts.stdcall.msvc || opts.stdcall.mingw))
-        || opts.gnu_ld && opts.script_sections.as_ref().is_none_or(|script| !script.inserts.is_empty())
-    {
+    if (!opts.gnu_ld && opts.mingw_symbols()) || opts.gnu_default_layout() {
         let (out, offset) = bald_pe_write_prepare::reserve_rdata(prepared, 0)?;
         prepared.runtime_pseudo_reloc = Some((out, offset, 0));
     }

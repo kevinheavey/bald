@@ -15,8 +15,7 @@ use bald_pe_write_headers::{HeaderInputs, write_headers};
 use bald_pe_write_plan::{
     ImageTarget, ImageWriter, LinkOutput, PeOptions, PendingRecord, Recorded, RecordedState, Recording,
 };
-use bald_pe_write_prepare::{PrepareOptions, prepare_timed};
-use bald_pe_write_types::SyntheticOptions;
+use bald_pe_write_prepare::prepare_timed;
 use parallel::alongside_image;
 
 /// Link the image and optionally write PDBs through the caller's output transaction.
@@ -168,99 +167,32 @@ where
         "/FIXED and /DYNAMICBASE:NO are not compatible with ARM64"
     );
     let section_overrides = section_attributes::Overrides::collect(objects)?;
-    let gnu_default_layout =
-        opts.gnu_ld && opts.script_sections.as_ref().is_none_or(|script| !script.inserts.is_empty());
-    let prepare_options = PrepareOptions {
-        gnu_default_layout,
-        script_sections: opts.script_sections.as_ref(),
-        image_base: opts.image.base,
-        command_absolute_values: &opts.command_absolute_values,
-        reuse: opts.replan.as_deref(),
-        one_hop_alternates: !opts.gnu_ld,
-        gnu_ld: opts.gnu_ld,
-        fixed: opts.image.fixed,
-        demangle: !opts.no_map_demangle,
-        mingw_driver: !opts.lld_link,
-        safe_seh: opts.safe_seh,
-        duplicate_weak: opts.duplicate_weak,
-        msvc_weak: opts.msvc_weak,
-        strict_msvc_absolutes: opts.strict_msvc_absolutes,
-        entry: &opts.image.entry,
-        slotted: opts.incremental.then_some(opts.incremental_inputs.as_ref()).flatten(),
-        gc_entry: opts.gc_sections.then_some(opts.image.entry.as_str()),
-        icf: opts.icf,
-        call_graph: bald_pe_section_plan::CallGraphOptions {
-            enabled: !opts.no_call_graph_profile_sort,
-            named: &opts.call_graph_order,
-            named_file: opts.call_graph_order_file,
-            order: &opts.order,
-            print_symbol_order: opts.print_symbol_order.as_deref(),
+    let exports = ExportOptions {
+        requests: &opts.exports,
+        all_symbols: opts.export_all_symbols
+            || (opts.auto_export_all
+                && opts.exports.is_empty()
+                && objects
+                    .iter()
+                    .all(|o| o.directive_values(bald_coff_directive_option::DirectiveOption::Export).next().is_none())),
+        filter: bald_pe_auto_export::filter::AutoExportFilter {
+            raw_symbols: Some(&opts.excluded_raw_symbols),
+            lld: !opts.gnu_ld,
+            eager_members: Some(&opts.auto_export_eager_members),
+            symbols: &opts.excluded_symbols,
+            symbol_set: opts.excluded_symbol_set.as_ref(),
+            excluded_bytes: &opts.excluded_bytes,
+            libraries: &opts.excluded_libraries,
+            modules: &opts.excluded_modules,
+            version_script: opts.version_script.as_ref(),
+            i386: opts.leading_underscore(),
+            no_default_excludes: opts.no_default_excludes,
         },
-        discovery: bald_pe_section_discovery::DiscoveryOptions {
-            gnu_ld: opts.gnu_ld,
-            guard_cf: opts.guard_cf,
-            lld_link: opts.stdcall.msvc,
-            mingw: !opts.stdcall.msvc || opts.stdcall.mingw,
-            mingw_names: opts.mingw_section_names,
-            force_multiple: opts.force_multiple || opts.allow_multiple_definition,
-            warn_multiple: opts.force_multiple,
-        },
-        delay_load: (&opts.delay_load, opts.delay_unload),
-        validation: bald_pe_write_validate::ValidationOptions {
-            machine: opts.image.machine,
-            file_alignment: opts.image.file_alignment,
-            section_alignment: opts.image.section_alignment,
-            stack_reserve: opts.image.stack_reserve,
-            stack_commit: opts.image.stack_commit,
-            heap_reserve: opts.image.heap_reserve,
-            heap_commit: opts.image.heap_commit,
-        },
-        exports: ExportOptions {
-            requests: &opts.exports,
-            all_symbols: opts.export_all_symbols
-                || (opts.auto_export_all
-                    && opts.exports.is_empty()
-                    && objects.iter().all(|o| {
-                        o.directive_values(bald_coff_directive_option::DirectiveOption::Export).next().is_none()
-                    })),
-            filter: bald_pe_auto_export::filter::AutoExportFilter {
-                raw_symbols: Some(&opts.excluded_raw_symbols),
-                lld: !opts.gnu_ld,
-                eager_members: Some(&opts.auto_export_eager_members),
-                symbols: &opts.excluded_symbols,
-                symbol_set: opts.excluded_symbol_set.as_ref(),
-                excluded_bytes: &opts.excluded_bytes,
-                libraries: &opts.excluded_libraries,
-                modules: &opts.excluded_modules,
-                version_script: opts.version_script.as_ref(),
-                i386: if opts.gnu_ld {
-                    opts.leading_underscore.unwrap_or(opts.image.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386)
-                } else {
-                    opts.image.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386
-                },
-                no_default_excludes: opts.no_default_excludes,
-            },
-            dll_name: &opts.image.dll_name,
-            stdcall: opts.stdcall,
-        },
-        synthetics: SyntheticOptions {
-            ex_dll_characteristics: opts.ex_dll_characteristics.encoded(opts.cet_compat),
-            build_id: opts.build_id,
-            gnu_debug_directory: opts.gnu_debug_directory,
-            debug_record: opts.debug_record,
-            separate_debug_directory: opts.separate_debug_directory,
-            guard_cf: opts.guard_cf,
-            function_pad_min: opts.function_pad_min,
-            timestamp: if opts.gnu_ld { 0 } else { opts.timestamp },
-            machine: opts.image.machine,
-            section_alignment: opts.image.section_alignment,
-            pdb_path: opts.pdb_path.as_deref(),
-            repro: opts.repro,
-            force_unresolved: opts.force_unresolved,
-            section_layout: &opts.section_layout,
-            tail_reserves: opts.incremental && opts.incremental_inputs.is_some(),
-        },
-        names,
+        dll_name: &opts.image.dll_name,
+        stdcall: opts.stdcall,
+    };
+    let mut prepare = |par: &bald_par::Par| {
+        prepare_timed(par, objects, (imports, names), opts, exports, &section_overrides, &mut phase)
     };
     // Type graphs need no output addresses. Overlap their merge with COMDAT, GC and layout planning, joining
     // before either result is consumed. Error selection still prefers section planning. Small links gain too:
@@ -319,20 +251,16 @@ where
                         reason = "a root: the type merge's own background pool, started from its own thread"
                     )]
                     let types = background.spawn(move || bald_par::Par::install(&pool, |par| merge(par, &sources)));
-                    let sections =
-                        prepare_timed(par, objects, imports, prepare_options, &section_overrides, &mut phase);
+                    let sections = prepare(par);
                     (sections?, Some(PendingTypes::Merging(types)))
                 }
                 None => {
-                    let (types, sections) = par.join(
-                        |par| merge(par, &type_sources),
-                        |par| prepare_timed(par, objects, imports, prepare_options, &section_overrides, &mut phase),
-                    );
+                    let (types, sections) = par.join(|par| merge(par, &type_sources), prepare);
                     (sections?, Some(PendingTypes::Merged(types)))
                 }
             }
         } else {
-            (prepare_timed(par, objects, imports, prepare_options, &section_overrides, &mut phase)?, None)
+            (prepare(par)?, None)
         })
     })?;
     drop(identity);
@@ -349,14 +277,12 @@ where
         .then(|| RecordCandidate::check(pseudo_relocs.loader(), objects.iter().map(|o| o.name.as_str())))
         .flatten();
     let local_imports = bald_pe_local_imports::reserve(par, objects, &mut prepared, imports, !opts.gnu_symbols)?;
-    if opts.incremental
-        && let Some(slotted) = &opts.incremental_inputs
-    {
+    if let Some(slotted) = opts.slotted_inputs() {
         bald_pe_incr_reserve::reserve(par, objects, &mut prepared, slotted, &opts.incremental_reserve_scales);
     }
     // Keep constructor tables after the pseudo-relocation range in .rdata.
     // Late merges preserve reserved list sentinels and their symbol coordinates.
-    if gnu_default_layout {
+    if opts.gnu_default_layout() {
         prepared.deferred_merges.push((b".CRT", b".rdata"));
         for name in [b".ctors".as_slice(), b".dtors"] {
             prepared.deferred_merges.push((name, b".rdata"));
@@ -370,7 +296,7 @@ where
         objects,
         if opts.stdcall.msvc { 32 } else { 16 },
     )?;
-    if gnu_default_layout {
+    if opts.gnu_default_layout() {
         bald_pe_write_prepare::synthetics::order_gnu_sections(&prepared.outsecs, &mut prepared.order);
     }
     let scripted_reloc = bald_pe_script_synthetic::reloc_needed(opts);
@@ -455,7 +381,7 @@ where
         &mut symbols,
         (&import_addresses, imports),
         // `gnu_symbols`: a GNU-style link, which checks only what it keeps.
-        (opts.force_unresolved, !opts.gnu_symbols, opts.gnu_ld, !opts.stdcall.msvc || opts.stdcall.mingw),
+        (opts.force_unresolved, !opts.gnu_symbols, opts.gnu_ld, opts.mingw_symbols()),
         forced_roots,
         &mut warnings,
     )?;
@@ -510,7 +436,7 @@ where
     let data_crcs = bald_pe_write_prepare::data_crcs::DataCrcs::for_debug(&prepared, objects);
     let relocation_options = bald_pe_incr_refs::RelocationOptions {
         machine: opts.image.machine,
-        mingw: !opts.stdcall.msvc || opts.stdcall.mingw,
+        mingw: opts.mingw_symbols(),
         gnu: opts.gnu_ld,
         fixed: opts.image.fixed,
         image_base: opts.image.base,
