@@ -51,6 +51,7 @@ pub fn prune_eh_frame(
         };
         let bytes = obj.section_bytes(&obj.sections[si]).to_vec();
         let relocs = std::mem::take(&mut obj.sections[si].relocs);
+        let reloc_values = std::mem::take(&mut obj.sections[si].reloc_values);
         let subtractor = if obj.cputype == CPU_TYPE_X86_64 { X86_64_RELOC_SUBTRACTOR } else { ARM64_RELOC_SUBTRACTOR };
 
         // Entry boundaries, and for each whether it is a CIE.
@@ -78,6 +79,7 @@ pub fn prune_eh_frame(
         }
         if malformed || entries.is_empty() {
             obj.sections[si].relocs = relocs;
+            obj.sections[si].reloc_values = reloc_values;
             return; // leave anything unexpected exactly as it was
         }
 
@@ -147,20 +149,24 @@ pub fn prune_eh_frame(
             let pointer = Le::get_at::<u32>(&bytes, start + 4);
             let Some(cie_start) = (start + 4).checked_sub(pointer as usize) else {
                 obj.sections[si].relocs = relocs;
+                obj.sections[si].reloc_values = reloc_values;
                 return;
             };
             let Ok(cie) = entries.binary_search_by_key(&cie_start, |&(start, _, _)| start) else {
                 obj.sections[si].relocs = relocs;
+                obj.sections[si].reloc_values = reloc_values;
                 return;
             };
             if !entries[cie].2 {
                 obj.sections[si].relocs = relocs;
+                obj.sections[si].reloc_values = reloc_values;
                 return;
             }
             keep[cie] = true;
         }
         if keep.iter().all(|&k| k) {
             obj.sections[si].relocs = relocs;
+            obj.sections[si].reloc_values = reloc_values;
             return; // nothing to do, and no rewrite to pay for
         }
 
@@ -250,7 +256,8 @@ pub fn prune_eh_frame(
 
         // Relocations follow their entry to its new place.
         let mut kept_relocs: Vec<RelocationInfo> = Vec::with_capacity(relocs.len());
-        for (mut r, k) in relocs.into_iter().zip(reloc_entries) {
+        let mut kept_values: Vec<i32> = Vec::with_capacity(relocs.len());
+        for (index, (mut r, k)) in relocs.into_iter().zip(reloc_entries).enumerate() {
             if !keep.get(k).copied().unwrap_or(false) {
                 continue;
             }
@@ -258,12 +265,14 @@ pub fn prune_eh_frame(
             let new_start = moved[k];
             r.r_address = (new_start + (r.r_address as usize - start)) as i32;
             kept_relocs.push(r);
+            kept_values.push(reloc_values.get(index).copied().unwrap_or(0));
         }
 
         let sec = &mut obj.sections[si];
         sec.size = out.len() as u64;
         sec.rewritten = Some(out);
         sec.relocs = kept_relocs;
+        sec.reloc_values = kept_values;
     })
 }
 
