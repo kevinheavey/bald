@@ -1,6 +1,6 @@
 pub mod transaction;
 
-use bald_fast_relink_plan::{CacheRenamePlan, CacheUpdatePlan, FastPatchPlan, ForeignChanges};
+use bald_fast_relink_plan::{CacheRenamePlan, CacheUpdatePlan, FastPatchPlan, ForeignChanges, NullUpdatePlan};
 use bald_input_cache_format::{
     CacheEntryRecord, CacheHeader, CacheHeaderPatch, CacheOutputIdentity, OUTPUT_DIGEST_LEN,
 };
@@ -13,12 +13,12 @@ use bald_input_cache_store::settle_output_best_effort;
 use bald_input_name::NoteTime;
 use transaction::Transaction;
 
-/// Accept a null-relink proof, apply its cache bookkeeping, and make the link
-/// observable by bumping the output timestamp.
-pub fn commit_null(par: &bald_par::Par, cache: CacheCommit<'_>, plan: &CacheUpdatePlan) -> std::io::Result<()> {
-    if plan.code_root.is_some() {
-        return Err(std::io::Error::other("code state requires a patch commit"));
-    }
+/// Commit null bookkeeping and touch the output. Plans that can change code require a patch commit.
+/// ```compile_fail,E0308
+/// let _: fn(&bald_par::Par, bald_input_cache_state::CacheCommit<'_>, &bald_fast_relink_plan::CacheUpdatePlan)
+///     -> std::io::Result<()> = bald_fast_relink_commit::commit_null;
+/// ```
+pub fn commit_null(par: &bald_par::Par, cache: CacheCommit<'_>, plan: &NullUpdatePlan) -> std::io::Result<()> {
     let prepared = Transaction::open(cache).and_then(|tx| tx.prepare_null(plan));
     if let Some(out) = cache.output_path() {
         touch_modified(out)?;

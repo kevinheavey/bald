@@ -1,6 +1,6 @@
 use bald_env::CacheMode;
 use bald_fast_relink_commit::commit_null;
-use bald_fast_relink_plan::CacheUpdatePlan;
+use bald_fast_relink_plan::NullUpdatePlan;
 use bald_input_cache_format::{CacheHeader, load};
 use bald_input_cache_io::stat_path;
 use bald_input_cache_state::{CacheHandles, open_for_output};
@@ -47,7 +47,7 @@ fn restored_null_commits_the_new_file_identity() {
     let restored = stat_path(&output).unwrap().1;
     assert_ne!(restored.inode, original.inode);
     bald_test_support_par::par(|par| {
-        commit_null(par, handles.commit(), &CacheUpdatePlan { output_restored: true, ..Default::default() })
+        commit_null(par, handles.commit(), &NullUpdatePlan::new(Vec::new(), None, true, Vec::new()))
     })
     .unwrap();
     let next_storage = LinkStorage::new();

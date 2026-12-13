@@ -3,14 +3,14 @@ use crate::{
     patched_identity, write_cache_rename_fields, write_code_root, write_note_time, write_patch_fields,
     write_repair_fields,
 };
-use bald_fast_relink_plan::{CacheRenamePlan, CacheUpdatePlan, FastPatchPlan, ForeignChanges};
+use bald_fast_relink_plan::{CacheRenamePlan, FastPatchPlan, ForeignChanges, NullUpdatePlan};
 use bald_input_cache_format::CacheHeader;
 use std::{io, path::Path};
 
 pub(crate) struct PreparedNull<'c>(Transaction<'c>);
 
 impl<'c> Transaction<'c> {
-    pub(crate) fn prepare_null(mut self, plan: &CacheUpdatePlan) -> Option<PreparedNull<'c>> {
+    pub(crate) fn prepare_null(mut self, plan: &NullUpdatePlan) -> Option<PreparedNull<'c>> {
         let valid = write_repair_fields(plan, &mut |at, bytes| self.write(at, bytes))
             && plan
                 .rename
