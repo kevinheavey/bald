@@ -16,6 +16,8 @@ bald-ar.workspace = true
 bald-input-name.workspace = true
 bald-pe-write-plan.workspace = true
 memmap2.workspace = true
+bald-par.workspace = true
+rayon.workspace = true
 bald-pe-incr-state.workspace = true
 bald-pe-incr-dependencies.workspace = true
 

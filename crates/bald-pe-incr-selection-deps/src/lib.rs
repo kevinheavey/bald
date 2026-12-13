@@ -9,13 +9,20 @@ use bald_pe_incr_state::state::{PATCHED, State, name_key};
 pub fn indices(state: &State<'_>) -> Option<Vec<u32>> {
     state.objects.iter().enumerate().filter(|(_, o)| semantic(&o.name)).map(|(i, _)| u32::try_from(i).ok()).collect()
 }
-/// A changed namespace can only consume the selection order recorded in
-/// physical owner order.
-pub fn require_physical_order(state: &State<'_>) -> Result<(), String> {
-    let physical = indices(state).ok_or("physical owner index overflows")?;
+/// A changed namespace can consume the recorded selection order, in
+/// whatever order a patch that proved a reordered selection published it
+/// (`bald_pe_incr_load_order::loads_before`), but only for the objects it records: a member
+/// this patch pulls in without a proof has no place in it.
+pub fn require_recorded_membership(state: &State<'_>) -> Result<(), String> {
+    let mut physical = indices(state).ok_or("physical owner index overflows")?;
     let recorded = state.roots.as_ref().unwrap().selection_order.as_ref().unwrap().owners.as_deref();
-    if recorded.is_some_and(|o| o != physical) {
-        return Err("changed namespace cannot consume reordered selection".into());
+    if let Some(recorded) = recorded {
+        let mut recorded = recorded.to_vec();
+        recorded.sort_unstable();
+        physical.sort_unstable();
+        if recorded != physical {
+            return Err("changed namespace cannot consume a selection without its new members".into());
+        }
     }
     Ok(())
 }
@@ -100,14 +107,16 @@ fn work_out_skipping(
 ) -> [u8; 16] {
     // A reference the walk meets defined: an import offer (`imports`), or a
     // name an archive member fetched before this one defines. Members load
-    // in image order, as the full link recorded it (`require_physical_order`);
-    // command-line objects do not (a library read before them loads first).
-    let physical = state.roots.as_ref().and_then(|r| r.selection_order.as_ref()).is_some()
-        && require_physical_order(state).is_ok();
+    // in image order, as the full link recorded it, unless a patch admitted a
+    // reordered selection that moved members across this one
+    // (`bald_pe_incr_load_order::order_stable`); command-line objects do not (a library read
+    // before them loads first).
+    let ordered = state.roots.as_ref().and_then(|r| r.selection_order.as_ref()).is_some()
+        && bald_pe_incr_load_order::order_stable(state, oi);
     let member = |o: usize| state.objects.get(o).is_some_and(|o| o.is_member());
     let imported = |key| {
         !guid_order && imports(state, key)
-            || physical
+            || ordered
                 && member(oi)
                 && !state.added.contains(key)
                 && state.names.search(key).is_ok_and(|at| {

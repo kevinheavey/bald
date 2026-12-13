@@ -11,7 +11,7 @@ use bald_pe_incr_directories::{guid, imports};
 use bald_pe_incr_expand as expand;
 use bald_pe_incr_guard as guard;
 use bald_pe_incr_image::image;
-use bald_pe_incr_model::{ObjectState, Resolved};
+use bald_pe_incr_model::Resolved;
 use bald_pe_incr_place::place;
 use bald_pe_incr_pull as pull;
 use bald_pe_incr_state::state::{State, name_key};
@@ -118,23 +118,22 @@ fn once<'d, D: AsRef<[u8]>>(
     phase("pe-replace-state");
     let empty = expand::empty_object(state.machine);
     // rustc's new codegen-unit objects: objects the patch adds.
-    for name in changed.keys() {
-        if name.ends_with(".rcgu.o")
-            && source.added_units.as_ref().is_none_or(|units| units.contains(name))
-            && !state.objects.iter().any(|o| &o.name == name)
-            && !state.archives.iter().any(|(path, _)| path == name)
-        {
-            state.objects.push(pull::fresh_owner(
-                name.clone(),
-                ObjectState::UNRECORDED,
-                bald_pe_incr_model::ObjectOrigin::Loose,
-            ));
-        }
-    }
+    let changed_names: Vec<&str> = changed.keys().map(String::as_str).collect();
+    let selected = source.selected.as_ref().into_iter().flat_map(|selected| selected.owner_names());
+    pull::new_units(&mut state, &changed_names, source.added_units.as_deref(), selected);
     let needs_guid_order = pdb.is_none() && state.guid_imports.is_some();
-    bald_pe_incr_selection_order::begin(&mut state, source.cache, source.selected.as_ref(), needs_guid_order)?;
+    let admitted =
+        bald_pe_incr_selection_order::begin(&mut state, source.cache, source.selected.as_ref(), needs_guid_order)?;
     let (mut found, archives, gone, selection_proven, moved) =
         expand::changed_objects(par, &state, changed, source.selected.as_ref(), (&source.proved, source.budget))?;
+    // A unit the selection dropped must have left its archive, which the
+    // patch removes; one still there but unselected would stay linked.
+    if !admitted.dropped.iter().all(|owner| gone.contains(owner)) {
+        return Err(Miss::proof("a codegen unit left the selection but not its archive".into(), Vec::new()));
+    }
+    if admitted.needs_current_selection && !selection_proven {
+        return Err(Miss::proof("a reordered namespace needs a current selection".into(), Vec::new()));
+    }
     inputs.complete(&state, &mut found, removed, &source.removed_paths)?;
     let change = if archives.is_empty() {
         weak::ArchiveChange::Unchanged
@@ -235,6 +234,7 @@ fn once<'d, D: AsRef<[u8]>>(
                 .map_err(|_| Miss::from("a changed object no longer parses"))
         })
         .collect::<Result<_, _>>()?;
+    bald_pe_incr_budget::new_objects_fit(&state, &objects)?;
     // Removed codegen units and archive members: objects now defining nothing.
     let removed: Vec<usize> =
         removed.iter().filter_map(|name| state.objects.iter().position(|o| &o.name == name)).chain(gone).collect();
@@ -356,22 +356,7 @@ fn once<'d, D: AsRef<[u8]>>(
         Err(reason) => return Err(Miss::proof(reason, cold)),
     };
     state.vacated = pull::vacated(&state, &objects, &given_up);
-    // Each given-up name's first definer among the changed objects, in one
-    // pass: searching the objects per name took ruff's repartitioned units
-    // 1.8 s each attempt.
-    let mut definers: rustc_hash::FxHashMap<u128, usize> = rustc_hash::FxHashMap::default();
-    if !given_up.is_empty() {
-        for (index, object) in &objects {
-            for s in &object.symbols {
-                if s.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL && s.section_number > 0 {
-                    let key = name_key(object.symbol_name(s));
-                    if given_up.contains_key(&key) {
-                        definers.entry(key).or_insert(*index);
-                    }
-                }
-            }
-        }
-    }
+    let definers = pull::definers(&objects, &given_up);
     for (key, pin) in given_up {
         let Some(&index) = definers.get(&key) else {
             // Native archive extraction ran first. Generated aliases whose
@@ -394,7 +379,9 @@ fn once<'d, D: AsRef<[u8]>>(
             state.moved.insert(key, pin);
         }
     }
-    if needs_guid_order && state.objects.len() > known {
+    // A current, proven selection orders the new objects as a full link
+    // does, and the GUID is hashed in that order (`guid::hashed`).
+    if needs_guid_order && state.objects.len() > known && !selection_proven {
         return Err(Miss::proof("a new object changes the build ID a full link hashes".into(), cold));
     }
     let mut binding_plan =

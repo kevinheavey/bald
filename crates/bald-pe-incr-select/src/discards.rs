@@ -87,10 +87,15 @@ pub fn hold<'i>(
         let owner = if added(k) { state.owner_of(rva) } else { full_owner(rva).or_else(|| state.owner_of(rva)) };
         // A copy later in input order is the one a full link now drops for
         // this one; keeping it is alike when it holds the same code and data
-        // and refers to the same places. Index is load order only among the
-        // full link's objects (`State::modules`), not members patches pulled.
+        // and refers to the same places. Load order is the recorded selection
+        // order (`bald_pe_incr_load_order::loads_before`), and only among the full link's objects
+        // (`State::modules`), not members patches pulled.
         match owner {
-            Some(owner) if kept_any && owner < oi && oi < state.modules => Ok(None),
+            Some(owner)
+                if kept_any && bald_pe_incr_load_order::loads_before(state, owner, oi) && oi < state.modules =>
+            {
+                Ok(None)
+            }
             Some(owner) if kept_any && owner != oi => leader_values[si].map(|value| Some((si, rva, value))).ok_or(()),
             _ => Err(()),
         }

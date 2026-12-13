@@ -19,10 +19,12 @@ fn skipped(object: &CoffObject<'_>, si: usize) -> bool {
 
 /// Whether the section at `si` goes in this link: `Some(true)` placed,
 /// `Some(false)` a COMDAT another object provides, `None` not linked.
+/// `born`: the object is a codegen unit a rebuilt rlib gained, whose names
+/// moved to it from units that left (it has no previous sections).
 #[expect(clippy::too_many_arguments, reason = "the parallel-work token beside the patch's facts")]
 pub fn selection(
     par: &bald_par::Par,
-    object: &CoffObject<'_>,
+    (object, born): (&CoffObject<'_>, bool),
     roles: &[Option<Comdat<'_>>],
     keys: &[Vec<u8>],
     old: &FxHashMap<&[u8], &SectionState>,
@@ -34,16 +36,27 @@ pub fn selection(
     // A leader's name key, from `leader_keys` when the caller hashed them.
     let leader_key =
         |si: usize, key: &[u8]| leader_keys.and_then(|keys| keys.get(si).copied()).unwrap_or_else(|| name_key(key));
+    // Whether the full link kept the name as an ANY COMDAT (`State::any_comdats`).
+    let was_any = |key: u128| {
+        state
+            .names
+            .search(key)
+            .is_ok_and(|at| state.any_comdats.get(at / 64).is_some_and(|word| word >> (at % 64) & 1 == 1))
+    };
     let first = |si: usize| -> Result<Option<bool>, String> {
         if skipped(object, si) {
             return Ok(None);
         }
         // Becoming a unique COMDAT changes duplicate policy. Revalidate even
         // if the definition's canonical entry is now a thunk to a moved body.
+        // A new rustc unit's unique function moved from a unit that left,
+        // where it was unique too: rustc makes only unique and ANY COMDATs,
+        // and the name was no ANY one.
         if let Some(Comdat::Leader { key, selection, .. }) = roles[si]
             && selection == bald_coff_types::IMAGE_COMDAT_SELECT_NODUPLICATES
             && !old.contains_key(keys[si].as_slice())
             && own.contains(&leader_key(si, key))
+            && !(born && !was_any(leader_key(si, key)))
         {
             return Err(format!("{} changes a shared COMDAT's selection policy", object.name));
         }
