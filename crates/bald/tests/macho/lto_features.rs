@@ -804,7 +804,7 @@ fn lto_backend_options_change_macho_codegen() {
             .input_output(&source, &object)
             .checked_output();
         let mut sizes = Vec::new();
-        for level in ["-lto-O0", "-lto-O3"] {
+        for level in ["--lto-O0", "--lto-O3"] {
             let (image, out) = t.link(&[&object], &["-arch", "arm64", "-syslibroot", sdk.trim(), "-lSystem", level]);
             assert!(out.status.success(), "{out:?}");
             let executed = Command::new(&image).output().unwrap();
