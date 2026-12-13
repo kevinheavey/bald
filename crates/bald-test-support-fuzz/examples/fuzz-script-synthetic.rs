@@ -1,7 +1,7 @@
 //! Compare the runtime behavior and allocated section layouts of PIEs linked
 //! with SECTIONS scripts that place linker-generated sections.
 use anyhow::{Context, Result, bail, ensure};
-use bald_test_support_fuzz::{Rng, checked, root, run, symlink, which};
+use bald_test_support_fuzz::{Rng, checked, reference_gnu_ld, root, run, symlink, which};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use serde_json::json;
 use std::{
@@ -305,7 +305,7 @@ impl Findings {
 }
 fn main() -> Result<ExitCode> {
     let mut bald = root().join("target/ci-test/bald");
-    let mut gnu = which("ld");
+    let mut gnu = reference_gnu_ld();
     let mut lld = None;
     let mut args = env::args().skip(1);
     let mut positional = vec![];
@@ -313,7 +313,15 @@ fn main() -> Result<ExitCode> {
         let mut path = || -> Result<PathBuf> { Ok(std::path::absolute(args.next().context("expected linker path")?)?) };
         match flag.as_str() {
             "--bald" => bald = path()?,
-            "--gnu-ld" => gnu = Some(path()?),
+            // A bare name, such as `ld`, is looked up on the search path.
+            "--gnu-ld" => {
+                let named = args.next().context("expected linker path")?;
+                gnu = Some(if Path::new(&named).components().count() == 1 {
+                    which(&named).with_context(|| format!("cannot find {named}"))?
+                } else {
+                    std::path::absolute(named)?
+                })
+            }
             "--lld" => lld = Some(path()?),
             "--help" | "-h" => {
                 println!("fuzz-script-synthetic [seconds] [seed] [--bald PATH] [--gnu-ld PATH] [--lld PATH]");

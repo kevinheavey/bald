@@ -53,6 +53,12 @@ out=$(mkdir -p "$1" && cd "$1" && pwd)
 shift
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
+# Every redirect from /dev/null fails once something replaces it with a
+# regular file: test binaries then fail to start and tools look missing.
+if [ ! -c /dev/null ]; then
+  echo "error: /dev/null is not a character device; restore it (as root: rm -f /dev/null && mknod -m 666 /dev/null c 1 3)" >&2
+  exit 2
+fi
 prefix=${BALD_TEST_PREFIX:-/opt/bald-test}
 if [ -f "$prefix/env.sh" ]; then
   # shellcheck source=/dev/null
@@ -259,7 +265,10 @@ stage_fuzz() {
           arguments+=(--bald target/release/bald)
         fi
         if [ "$name" = fuzz-script-synthetic ]; then
-          arguments+=(--gnu-ld "${BALD_REFERENCE_GNU_LD:-ld}" --lld "$lld")
+          # Without BALD_REFERENCE_GNU_LD the fuzzer picks GNU ld as the
+          # test suite does: the provisioned 2.44 first.
+          arguments+=(--lld "$lld")
+          [ -z "${BALD_REFERENCE_GNU_LD:-}" ] || arguments+=(--gnu-ld "$BALD_REFERENCE_GNU_LD")
         fi ;;
     esac
     fuzz_start "$name" timeout $((fuzz_seconds * 3 + 600)) "${runner[@]}" "${arguments[@]}"
@@ -292,5 +301,11 @@ for stage in "${stages[@]}"; do
   line="$(printf '%-8s %-5s %5ss' "$stage" "$result" $(($(date +%s) - start)))"
   echo "$line" | tee -a "$out/summary.txt"
   tail -n 3 "$out/$stage.log" | sed 's/^/    /' >> "$out/summary.txt"
+  # Name the stage that broke /dev/null, then stop: later stages would fail
+  # for no reason of their own.
+  if [ ! -c /dev/null ]; then
+    echo "$stage replaced /dev/null; the remaining stages were not run" | tee -a "$out/summary.txt"
+    exit 1
+  fi
 done
 exit $status

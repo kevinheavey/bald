@@ -1,7 +1,7 @@
 //! Model a firmware image in flash and RAM. Compare section locations, segment
 //! physical addresses, script symbols and the complete flat image with GNU ld.
 use anyhow::{Context, Result, ensure};
-use bald_test_support_fuzz::{Case, Rng, checked, finding, semantic_native, which};
+use bald_test_support_fuzz::{Case, Rng, checked, finding, reference_gnu_ld, semantic_native};
 use std::{fmt::Write as _, fs, path::Path};
 
 fn generate(c: &Case, r: &mut Rng) -> Result<()> {
@@ -138,9 +138,9 @@ fn compare(c: &Case, reference: &Path) -> Result<()> {
 }
 
 fn main() {
-    let tool = std::env::var("BALD_REFERENCE_GNU_LD").unwrap_or_else(|_| "ld".into());
+    let tool = reference_gnu_ld();
     semantic_native("MEMORY/LMA", &["gcc", "objcopy", "readelf"], |c, r| {
-        let reference = which(&tool).with_context(|| format!("cannot find {tool}"))?;
+        let reference = tool.clone().context("cannot find GNU ld")?;
         if c.index == 0 {
             let version = checked(c.cmd(&reference).arg("--version"), 10, false)?;
             let stdout = String::from_utf8_lossy(&version.stdout);

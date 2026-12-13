@@ -230,8 +230,21 @@ fn case(c: &Case, rng: &mut Rng) -> Result<()> {
         c.skip();
         return Ok(());
     }
+    // A call that extracts a definition of another signature: wasm-ld 23
+    // checks neither and writes a call of the wrong type, Bald warns and
+    // traps (crates/bald-wasm/PARITY.md). Results then differ by design.
+    if observed != expected && !mismatched(&stderr(&bald)).is_subset(&mismatched(&stderr(&reference))) {
+        c.skip();
+        return Ok(());
+    }
     ensure!(expected.starts_with('['), "unexpected reference result {expected}");
     ensure_candidate(observed == expected, format!("t0.. returned {observed}, wasm-ld {expected}"))
+}
+
+/// The names a link warns of a function signature mismatch for.
+fn mismatched(stderr: &str) -> std::collections::BTreeSet<String> {
+    let names = stderr.lines().filter_map(|line| line.split("function signature mismatch: ").nth(1));
+    names.map(|name| name.trim().to_owned()).collect()
 }
 
 fn main() {

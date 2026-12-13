@@ -40,7 +40,7 @@ impl Target {
         if let Some(t) = self.triple {
             return PathBuf::from(format!("/usr/{t}/bin/ld"));
         }
-        which("ld.bfd").or_else(|| which("ld")).unwrap_or_else(|| "ld".into())
+        crate::reference_gnu_ld().unwrap_or_else(|| "ld".into())
     }
     pub(crate) fn available(&self, tools: &[&str]) -> bool {
         self.qemu.is_none_or(|q| which(q).is_some())

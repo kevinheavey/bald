@@ -33,10 +33,7 @@ pub fn is_finding(error: &anyhow::Error) -> bool {
     error.is::<Finding>()
 }
 pub fn ensure_candidate(condition: bool, message: impl Display) -> Result<()> {
-    if !condition {
-        return Err(finding(message));
-    }
-    Ok(())
+    if condition { Ok(()) } else { Err(finding(message)) }
 }
 
 pub fn root() -> PathBuf {
@@ -56,6 +53,16 @@ pub fn which(tool: &str) -> Option<PathBuf> {
         .flat_map(|p| if cfg!(windows) && p.extension().is_none() { vec![p.with_extension("exe"), p] } else { vec![p] })
         .find(|p| p.is_file())
         .and_then(|p| std::path::absolute(p).ok())
+}
+/// The GNU ld to compare with, as the tests pick it: `BALD_REFERENCE_GNU_LD` (a path or a name),
+/// else the provisioned binutils 2.44, else `ld.bfd` or `ld` (a host's own may not be 2.44).
+pub fn reference_gnu_ld() -> Option<PathBuf> {
+    let provisioned = Path::new("/opt/bald-test/binutils-2.44/bin/ld");
+    match std::env::var("BALD_REFERENCE_GNU_LD").ok().filter(|value| !value.is_empty()) {
+        Some(named) => which(&named), // An absolute path replaces each search directory.
+        None if provisioned.is_file() => Some(provisioned.into()),
+        None => which("ld.bfd").or_else(|| which("ld")),
+    }
 }
 pub fn symlink(target: &Path, link: &Path) -> Result<()> {
     #[cfg(unix)]
