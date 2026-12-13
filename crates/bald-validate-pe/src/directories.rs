@@ -1,60 +1,74 @@
+use crate::Provider;
 use crate::image::Image;
 use anyhow::{Context, Result, ensure};
 use std::collections::{BTreeMap, BTreeSet};
 
 impl Image {
-    /// One declared provider. Resolve named imports from the command and the
-    /// referenced COFF symbols, never by assuming the IAT in the image is right.
-    pub fn imports(
-        &mut self,
-        provider: Option<&str>,
-        names: &BTreeSet<String>,
-        required: BTreeSet<&str>,
-    ) -> Result<BTreeMap<String, usize>> {
+    /// Descriptors follow library order. IAT slots
+    /// within a descriptor follow the imported names in sorted order.
+    pub fn imports(&mut self, providers: &[Provider], required: BTreeSet<&str>) -> Result<BTreeMap<String, usize>> {
         let mut slots = BTreeMap::new();
-        ensure!(
-            names.iter().map(|s| format!("__imp_{s}")).eq(required.iter().copied()),
-            "import contract differs from COFF references"
-        );
         let (dir, size) = self.dirs[1];
         let (iat, span) = self.dirs[12];
-        if names.is_empty() {
-            ensure!(provider.is_none() && dir == 0 && iat == 0, "unexpected imports");
+        if providers.is_empty() {
+            ensure!(required.is_empty(), "unresolved COFF references {required:?}");
+            ensure!(dir == 0 && iat == 0, "unexpected imports");
             return Ok(slots);
         }
-        ensure!(size == 40 && span == (names.len() + 1) * 8 && iat.is_multiple_of(8), "import or IAT directory extent");
-        self.claim(".rdata", dir, size)?;
-        ensure!(self.read::<8>(dir + 4)? == 0 && self.bytes(dir + 20, 20)? == [0; 20], "bound or unterminated imports");
-        let ilt = self.read::<4>(dir)?;
-        ensure!(ilt.is_multiple_of(8) && self.read::<4>(dir + 16)? == iat, "lookup or IAT start");
-        self.claim(".rdata", ilt, span)?;
-        self.claim(".rdata", iat, span)?;
-        self.string(self.read::<4>(dir + 12)?, provider.context("missing --provider")?)?;
+        let count = providers.len();
+        let imports = providers.iter().map(|p| p.names.len()).sum::<usize>();
         ensure!(
-            self.bytes(ilt, span)? == self.bytes(iat, span)? && self.read::<8>(iat + span - 8)? == 0,
-            "IAT and lookup mismatch or missing terminator"
+            size == (count + 1) * 20 && span == (imports + count) * 8 && iat.is_multiple_of(8),
+            "import or IAT directory extent"
         );
-        for (i, name) in names.iter().enumerate() {
-            let slot = iat + i * 8;
-            let hint = self.read::<8>(slot)?;
-            ensure!(hint <= u32::MAX as usize && hint.is_multiple_of(2), "ordinal or invalid hint RVA");
-            self.claim(".rdata", hint, 2)?;
-            ensure!(self.read::<2>(hint)? == 0, "import hint {name}");
-            self.string(hint + 2, name)?;
-            slots.insert(format!("__imp_{name}"), slot);
+        self.claim(".rdata", dir, size)?;
+        ensure!(self.bytes(dir + size - 20, 20)? == [0; 20], "unterminated imports");
+        self.claim(".rdata", iat, span)?;
+        let mut first = iat;
+        for (j, provider) in providers.iter().enumerate() {
+            let d = dir + 20 * j;
+            let n = provider.names.len();
+            let len = 8 * (n + 1);
+            ensure!(n != 0 && self.read::<8>(d + 4)? == 0, "empty or bound imports");
+            let ilt = self.read::<4>(d)?;
+            ensure!(ilt.is_multiple_of(8) && self.read::<4>(d + 16)? == first, "lookup or IAT start");
+            self.claim(".rdata", ilt, len)?;
+            self.string(self.read::<4>(d + 12)?, &provider.dll)?;
+            ensure!(
+                self.bytes(ilt, len)? == self.bytes(first, len)? && self.read::<8>(first + len - 8)? == 0,
+                "IAT and lookup mismatch or missing terminator"
+            );
+            let mut names = provider.names.iter().collect::<Vec<_>>();
+            names.sort();
+            for (i, name) in names.iter().enumerate() {
+                let slot = first + i * 8;
+                let hint = self.read::<8>(slot)?;
+                ensure!(hint <= u32::MAX as usize && hint.is_multiple_of(2), "ordinal or invalid hint RVA");
+                self.claim(".rdata", hint, 2)?;
+                ensure!(self.read::<2>(hint)? == 0, "import hint {name}");
+                self.string(hint + 2, name)?;
+                ensure!(slots.insert(format!("__imp_{name}"), slot).is_none(), "ambiguous provider for {name}");
+            }
+            first += len;
         }
-        Ok(slots)
-    }
-
-    pub fn thunks(&mut self, slots: &BTreeMap<String, usize>) -> Result<()> {
-        for (name, &slot) in slots {
-            let at = self.next_literal(".text", 0xcc)?;
-            ensure!(at.is_multiple_of(16) && self.bytes(at, 2)? == [0xff, 0x25], "import thunk {name}");
-            let disp = self.read::<4>(at + 2)? as i32;
-            ensure!((at + 6) as i64 + i64::from(disp) == slot as i64, "thunk target {name}");
+        ensure!(first == iat + span, "IAT extent");
+        // LLVM releases disagree about thunk order. Each named slot must
+        // have one distinct thunk. The COFF call site independently tells
+        // us which destination its direct or indirect reference requires.
+        let mut targets: BTreeMap<_, _> = slots.iter().map(|(key, &slot)| (slot as i64, key.clone())).collect();
+        for _ in 0..imports {
+            let at = self.next_thunk()?;
+            ensure!(at.is_multiple_of(16) && self.bytes(at, 2)? == [0xff, 0x25], "import thunk");
+            let target = (at + 6) as i64 + i64::from(self.read::<4>(at + 2)? as i32);
+            let key = targets.remove(&target).context("unexpected or duplicate thunk target")?;
+            let name = key.strip_prefix("__imp_").context("IAT name")?;
+            ensure!(required.contains(key.as_str()) || required.contains(name), "unreferenced import {name}");
+            ensure!(slots.insert(name.to_owned(), at).is_none(), "ambiguous import spelling");
             self.claim(".text", at, 6)?;
         }
-        Ok(())
+        slots.retain(|key, _| required.contains(key.as_str()));
+        ensure!(slots.len() == required.len(), "import contract differs from COFF references");
+        Ok(slots)
     }
 
     pub fn exports(&mut self, dll: Option<&str>, names: &BTreeSet<String>, defs: &BTreeMap<&str, usize>) -> Result<()> {

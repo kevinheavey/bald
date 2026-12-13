@@ -676,8 +676,25 @@ The [PDB check](../crates/bald-validate-pe/src/pdb.rs) passed the same
 identity, PE section headers, section maps and attribution of direct
 object ranges and CRCs. All 36 PDB controls failed as required, including
 six stale files carrying the current GUID and ages. Debug symbols, types
-and lines remain open. Next cover static libraries and CRT inputs for
-native Windows application edits. ARM64 and i386 remain separate targets.
+and lines remain open.
+
+The [Windows application campaign](../scripts/verify-validator-pe-app.py)
+uses C and C++ inputs, four static archives, zlib, MSVCRT and Kernel32.
+On Linux with each of LLVM 18 and 19, 24 EXE/PDB pairs passed across
+LLD, fresh Bald and incremental Bald. Wine passed 117 execution checks
+per toolchain. Each campaign rejected 15 stale images and 18 controls,
+including consistently wrong archive indexes and swapped CRT thunk
+destinations. Three edits to a dormant member correctly preserved validity.
+Removing compression leaves six live members and, only on the patch
+route, three verified retained ones. The incremental sequence includes
+four patches, two full relinks and a no-op after the initial link.
+
+The [native Windows job](../.github/workflows/validator-windows.yml)
+runs the same campaign. The filter uses minimal startup with system CRT
+calls. Next expand to compiler-driver links with SDK startup objects,
+default libraries, weak aliases and CRT initialization, then GC, ICF,
+C++ exception handling and larger application captures. ARM64 and
+i386 remain separate targets.
 
 Start a second format only after A2 and the first end-to-end ELF
 application, unless a concrete regression warrants pulling one forward.

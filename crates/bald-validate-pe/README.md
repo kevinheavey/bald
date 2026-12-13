@@ -1,6 +1,6 @@
 # Validating Windows x64 links
 
-This test-time command checks a PE32+ image against the ordered COFF objects,
+This test-time command checks a PE32+ image against the ordered COFF objects and libraries,
 an explicit link contract and, for named imports or exports, the Microsoft
 import library. It reads no cache, map or linker trace. A successful exit
 covers the checks below. Any unsupported input or mismatch fails the run.
@@ -11,7 +11,7 @@ Use a Linux host with Clang and lld-link on PATH. From the repository root run
 
 ```sh
 cargo build --locked --no-default-features -p bald-pe -p bald-validate-pe
-cargo test --locked -p bald-validate-coff --test fields
+cargo test --locked -p bald-validate-coff --tests
 python3 scripts/check-validator-dependencies.py --built-pe target/debug/bald-validate-pe target/debug/bald-pe
 python3 scripts/verify-validator-pe.py --linker target/debug/bald-pe --validator target/debug/bald-validate-pe
 ```
@@ -59,9 +59,9 @@ The client check alone cannot say which DLL the operating system will load.
 * The PE checker checks the AMD64 console image, section ranges and
   permissions. It uses aligned contribution order within each kind and
   sorted subsection suffixes. With incremental space it locates subsequent
-  contributions by their first non-padding literal before any relocation.
-  A second pointer-only contribution without such an anchor is unsupported.
-  BSS in this layout must be a single trailing contribution. It checks
+  contributions using an input literal before the first relocation or a
+  unique interior literal. Pointer-only or zero-only contributions must
+  fit the next aligned address. BSS must be a single trailing contribution. It checks
   all contribution bytes outside the relocation fields, the derived TLS
   alignment and all remaining mapped padding.
 * The checker follows each REL32 through REL32_5, ADDR32NB and ADDR64
@@ -98,14 +98,79 @@ in the original build tree. Type records, local variables, public symbol
 indexes and line tables remain unchecked. A CRC is a regression check,
 not a guarantee of provenance.
 
+## Windows C++ application
+
+[The gzip campaign](../../scripts/verify-validator-pe-app.py) links a C
+startup object, a C++ filter, the actual zlib compressor and decompressor,
+and two system DLL import libraries. Use the same pinned source archive
+as above. With Clang, lld-link, llvm-lib, llvm-dlltool and Wine on PATH run
+
+```sh
+python3 scripts/verify-validator-pe-app.py --linker target/debug/bald-pe \
+  --validator target/debug/bald-validate-pe --zlib /path/to/zlib.tar.gz --wine wine
+```
+
+On Windows use `--native` in place of `--wine wine` and pass the two
+`.exe` tools. Omitting both execution options runs the structural checks
+only. The [native workflow](../../.github/workflows/validator-windows.yml)
+and the Linux deep validation job exercise the two execution paths.
+
+Each linker mode publishes eight versions. A live compression level
+changes from one to nine, an unselected member changes, the two competing
+providers reverse order and return, the client drops and restores the
+compressor, then repeats unchanged. The incremental run requires three
+full links including the initial one, four patches and a byte-identical
+no-op. Timing-based patch backoff is disabled for this route check.
+Python verifies binary input and output, the gzip level flag, empty
+streams, truncated input and the removal of the compression command.
+
+A typical fresh invocation for the generated files is
+
+```sh
+bald-validate-pe zip.exe --entry mainCRTStartup --pdb zip.pdb start.obj zip.obj \
+  --archive config.lib --archive backup.lib --archive auxil.lib --archive codec.lib \
+  --system msvcrt.dll msvcrt.lib --system kernel32.dll kernel32.lib
+```
+
+* Pass direct objects first and static archives in original command order.
+  The [archive reader](../bald-validate-coff/src/archive.rs) checks the
+  indexes against the first defining members, then follows undefined
+  externals in COFF symbol order, including backward references to earlier
+  libraries. Each selected member becomes a checked object. PDB attribution
+  must identify the right archive and member. An unselected member cannot
+  create a dependency.
+* Declare each system DLL and its named code import library in order.
+  The checker derives the needed subset from COFF symbols, checks the
+  descriptors and separate lookup tables, and requires one thunk per IAT
+  entry. Plain CRT calls must reach the thunk for the requested function.
+  Calls through dllimport must reach its slot. A permutation of the thunk
+  targets alone preserves the set of slots but fails the caller check.
+* Use `--lld` for LLVM's ordinary-before-COMDAT ordering within an object.
+  Use `--incremental` for Bald's reserved layout. With archives, moved
+  text and associated unwind contributions require unique aligned literal
+  matches outside the relocation fields. Runtime function records follow
+  the resulting code addresses.
+* When the incremental EXE drops the compressor, pass
+  `--previous-object zip.obj prior.obj` with the previous client saved
+  from the validated link. The other inputs must be unchanged. The checker
+  derives both selections, verifies that every currently required member
+  remains present and checks the contents and relocations of all three
+  retained members. The earlier selection cannot change live definitions
+  except for identical read-only literal COMDATs. TLS, changed imports,
+  directives and initializer sections are unsupported in this case. The
+  caller supplies the previous input and is responsible for its provenance.
+
 ## Limits
 
-Use direct objects with `/nodefaultlib /opt:noref,noicf /dynamicbase /fixed:no`,
-default bases and alignments, and either a console entry or a no-entry DLL.
-The checked pair has one provider with short archive names and uses all
-its named exports via dllimport. No static libraries, CRT, LTO, arbitrary
-section merges, delay imports, forwarded exports, resources, ARM64
-or i386. The checker assumes valid compiler input. It checks translation
-of unwind data without proving that the compiler described the prologue
-correctly. The tests cover Wine on Linux. Native Windows application
-histories and general DLL search and initialization behavior remain open.
+Use `/nodefaultlib /opt:noref,noicf /dynamicbase /fixed:no`, default bases
+and alignments, and a console entry or a no-entry DLL. The application
+uses minimal startup code with the real MSVCRT argument, allocation and
+exit functions, and Kernel32 file I/O. Full SDK startup libraries, the C++
+standard library, exception handling, LTO, weak externals, arbitrary
+section merges, delay imports, forwarded exports, resources, ARM64 and
+i386 remain outside the profile.
+
+The checker assumes valid compiler inputs. It verifies translation of
+unwind data without proving that the compiler described the prologue
+correctly. It checks declared DLL bindings without modeling runtime DLL
+search or initialization.
