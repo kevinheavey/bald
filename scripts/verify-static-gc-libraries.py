@@ -48,7 +48,18 @@ def global_definitions(path):
             if s["bind"] != 0 and s["shndx"] != 0}
 
 
-def history(work, linker, cc, archive, source, api, baseline, pairs, calibration_pairs, threads):
+def survey(work, validator, archive, edit, stage):
+    """Record the first unsupported feature without counting it as a successful check."""
+    result = subprocess.run([validator, "--replaced", "--gc-sections", "out", "entry.o", "probe.o", archive],
+                            cwd=work, capture_output=True, text=True, timeout=30)
+    label = f"{archive.name} {edit} stage {stage}"
+    require((result.returncode == 0 and result.stdout.startswith("verified ")) or
+            (result.returncode == 2 and result.stderr.startswith("unsupported:")),
+            f"{label}: validator exit {result.returncode}: {result.stdout}{result.stderr}")
+    print(f"Rust survey {label}: {(result.stderr if result.returncode else result.stdout).strip()}")
+
+
+def history(work, linker, cc, archive, source, api, baseline, pairs, calibration_pairs, threads, validator=None):
     run = lambda args, **kw: subprocess.run(args, cwd=work, check=True, capture_output=True, text=True, **kw)
     env = dict(os.environ, BALD_CACHE=str(work / "cache"), BALD_INTERNAL_REPLACE_SPACING="0")
     run(["as", "-o", "entry.o"], input=ENTRY)
@@ -65,6 +76,8 @@ def history(work, linker, cc, archive, source, api, baseline, pairs, calibration
         run(["ld.bfd", "-o", "fresh", *args])
         if stage:
             require("bald: patch-link:" in linked.stderr or "bald: replace-link:" in linked.stderr, linked.stderr)
+        if validator:
+            survey(work, validator, archive, "byte", stage)
         observed = []
         for image in ("out", "fresh"):
             require(subprocess.run([work / image]).returncode == 17 + delta, f"{archive.name} stage {stage}: {image}")
@@ -78,7 +91,7 @@ def history(work, linker, cc, archive, source, api, baseline, pairs, calibration
                 variants, stages, pairs, archive.name, calibration_pairs=calibration_pairs)
 
 
-def structural(work, driver, archive, api, baseline, pairs, calibration_pairs, threads):
+def structural(work, driver, archive, api, baseline, pairs, calibration_pairs, threads, validator=None):
     env = dict(os.environ, BALD_CACHE=str(work / "cache"), BALD_INTERNAL_REPLACE_SPACING="0")
     def run(args, **kwargs):
         return subprocess.run(args, cwd=work, check=True, capture_output=True, text=True, **kwargs)
@@ -103,6 +116,8 @@ def structural(work, driver, archive, api, baseline, pairs, calibration_pairs, t
         result = run([driver, "--incremental", "--stats", "--no-fork", "--threads=1", "--build-id=none", "-o", "out", *args], env=env)
         if stage:
             require("bald: replace-link:" in result.stderr, result.stderr)
+        if validator and driver.name == "ld.bfd":
+            survey(work, validator, archive, "selection", stage)
         run([driver.name, "--build-id=none", "-o", "fresh", *args])
         observations = []
         for name in ("out", "fresh"):
@@ -168,6 +183,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("linker", type=Path)
     parser.add_argument("--cc", default="cc")
+    parser.add_argument("--survey-validator", type=Path, help="report Rust validator coverage of GNU archive histories")
     parser.add_argument("--benchmark-against", type=Path)
     parser.add_argument("--calibrate", nargs="?", type=int, const=0, dest="calibration_pairs", metavar="PAIRS",
                         help="measure baseline repeatability first (default: as many pairs as the comparison)")
@@ -181,11 +197,20 @@ def main():
     threads = [] if args.benchmark_default_threads else ["--threads=1"]
     baseline = args.benchmark_against.resolve(strict=True) if args.benchmark_against else None
     linker = args.linker.resolve(strict=True)
+    validator = args.survey_validator.resolve(strict=True) if args.survey_validator else None
     for name, source, api in [("libz.a", ADLER, "adler32"), ("libbrotlicommon.a", BROTLI, "BrotliGetTransforms")]:
         result = subprocess.check_output([args.cc, "-print-file-name=" + name], text=True).strip()
         archive = Path(result).resolve(strict=True)
         with tempfile.TemporaryDirectory() as directory:
             history(Path(directory), linker, args.cc, archive, source, api, baseline, args.pairs, args.calibration_pairs, threads)
+        if validator:
+            # The validator covers GNU positional extraction. Run that driver
+            # explicitly without changing the existing benchmark or LLD links.
+            with tempfile.TemporaryDirectory() as directory:
+                driver = Path(directory) / "ld.bfd"
+                driver.symlink_to(linker)
+                history(Path(directory), driver, args.cc, archive, source, api, None, args.pairs,
+                        args.calibration_pairs, threads, validator)
         for flavor in ("ld.bfd", "ld.lld"):
             with tempfile.TemporaryDirectory() as directory:
                 work = Path(directory)
@@ -196,7 +221,7 @@ def main():
                     (work / "baseline").mkdir()
                     old = work / "baseline" / flavor
                     old.symlink_to(baseline)
-                structural(work, candidate, archive, api, old, args.pairs, args.calibration_pairs, threads)
+                structural(work, candidate, archive, api, old, args.pairs, args.calibration_pairs, threads, validator)
     for flavor in ("ld.bfd", "ld.lld"):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)

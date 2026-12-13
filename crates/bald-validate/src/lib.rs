@@ -5,6 +5,7 @@
 mod binding;
 mod fields;
 mod gc;
+mod replaced;
 
 use bald_validate_elf::{Elf, ReadError, Section, mapping, parse};
 use binding::Bindings;
@@ -19,6 +20,8 @@ pub struct Options {
     pub gc_sections: bool,
     /// The link uses the ordinary x86-64 incremental text reservation policy.
     pub reserved: bool,
+    /// Unstripped per-function incremental code with a frame search table.
+    pub replaced: bool,
     pub text: Option<u64>,
     pub data: Option<u64>,
 }
@@ -197,6 +200,9 @@ type Locations = BTreeMap<(usize, usize), Location>;
 
 /// Verify an image for the specified invocation. The input order includes repeated files.
 pub fn validate(options: &Options, inputs: &[&[u8]], image: &[u8]) -> Result<Coverage, Error> {
+    if options.replaced && (options.reserved || options.stripped || !options.gc_sections) {
+        return Err(Error::Unsupported("re-placement needs unstripped GC and no fixed slots".into()));
+    }
     let selected;
     let inputs = if inputs.iter().any(|b| b.starts_with(b"!<arch>\n")) {
         selected = bald_validate_archive::select(inputs).map_err(|error| match error {
@@ -228,22 +234,27 @@ pub fn validate(options: &Options, inputs: &[&[u8]], image: &[u8]) -> Result<Cov
     if !out.relas.is_empty() {
         return Err(Error::Unsupported("retained output relocation records".into()));
     }
-    mapping::check(&out, options.text, options.data).map_err(output_error)?;
-    let sections = layout.locate(&out, options.gc_sections)?;
-    let mut locations = Locations::new();
-    for (&(file, idx), &offset) in &layout.offsets {
-        let s = objects[file].sections[idx];
-        if let Some(&output) = sections.get(family(s.name).unwrap_or_default()) {
-            let address = out.sections[output]
-                .addr
-                .checked_add(offset)
-                .ok_or_else(|| Error::Contradiction("address overflow".into()))?;
-            if !address.is_multiple_of(s.align.max(1)) {
-                return Err(Error::Contradiction(format!("input {file}, section {idx}: misaligned")));
+    mapping::check(&out, options.text, options.data, options.replaced.then_some(image)).map_err(output_error)?;
+    let locations = if options.replaced {
+        replaced::locate(&objects, &out, &layout)?
+    } else {
+        let sections = layout.locate(&out, options.gc_sections)?;
+        let mut locations = Locations::new();
+        for (&(file, idx), &offset) in &layout.offsets {
+            let s = objects[file].sections[idx];
+            if let Some(&output) = sections.get(family(s.name).unwrap_or_default()) {
+                let address = out.sections[output]
+                    .addr
+                    .checked_add(offset)
+                    .ok_or_else(|| Error::Contradiction("address overflow".into()))?;
+                if !address.is_multiple_of(s.align.max(1)) {
+                    return Err(Error::Contradiction(format!("input {file}, section {idx}: misaligned")));
+                }
+                locations.insert((file, idx), Location { output, address });
             }
-            locations.insert((file, idx), Location { output, address });
         }
-    }
+        locations
+    };
     bindings.check_symbols(&objects, &locations, &out, options.stripped, &dead)?;
     let mut coverage = Coverage::default();
     for (file, obj) in objects.iter().enumerate() {
@@ -291,7 +302,7 @@ pub fn validate(options: &Options, inputs: &[&[u8]], image: &[u8]) -> Result<Cov
         &objects,
         &out,
         |file, section| locations.get(&(file, section)).map(|loc| loc.address),
-        false,
+        options.replaced,
     )
     .map_err(|error| match error {
         bald_validate_frames::Error::Unsupported(s) => Error::Unsupported(s),

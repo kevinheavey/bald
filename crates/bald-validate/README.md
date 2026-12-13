@@ -11,6 +11,7 @@ cargo build --locked -p bald-validate
 target/debug/bald-validate app start.o left.o right.o
 target/debug/bald-validate --gc-sections app start.o left.o right.o
 target/debug/bald-validate --reserved relinked-app start.o left.o right.o
+target/debug/bald-validate --gc-sections --replaced app entry.o provider.o
 target/debug/bald-validate --stripped --text 0x420000 --data 0x480000 app start.o left.o right.o
 ```
 
@@ -54,7 +55,7 @@ or prove it received the correct files.
 This profile excludes folding, instruction rewriting, TLS,
 LTO, custom scripts, generated sections, dynamic binding and sectionless
 images. A pass does not certify arbitrary ELF metadata, loader behavior or
-execution. The binary reader uses the low-level ELF API of `object`. Neither
+execution. The binary reader uses the low-level ELF API of `object`. No
 validator package uses Bald's parsers, resolver, layout or relocation code.
 
 ## Section garbage collection
@@ -65,7 +66,7 @@ marked `SHF_GNU_RETAIN`. It follows input RELA records through the selected
 definition of each name or the referenced local section. A detached cycle
 is dead even when every member has an incoming edge. Unresolved weak names
 add no edge. An unresolved strong reference in discarded code is harmless.
-Duplicate strong definitions are still checked across all inputs.
+Duplicate strong definitions are checked across all selected objects.
 
 Placement, contribution counts, byte counts and relocation coverage refer to
 the resulting live set. Unstripped images must also omit discarded definitions.
@@ -106,6 +107,22 @@ address. It ignores unused slot tails and reads no cache. A different layout
 that preserves old addresses outside those slots is outside this profile.
 The result certifies neither the route taken nor cache publication.
 
+Use `--replaced --gc-sections` for Bald's unstripped, code-only
+`--incremental --gc-sections --eh-frame-hdr` links with individual
+function sections. This profile also accepts the initial link before
+spare segments appear. Each live section must contain one named global
+or weak function that spans it. Its output symbol proposes a placement.
+The validator requires all live placements to fit without overlap, checks
+their contents, calls and entry, and checks gaps for the supported trap
+fill and alignment padding. The placement need not match a fresh link.
+
+The checker verifies the patch load geometry, the read-only unwind mapping,
+the search table in PC order and its program header. It allows retired
+zero-range records outside the search table. It does not certify unused
+read-only capacity or reconstruct the edit history. Mixed data and code
+re-placement, stripped re-placement and other padding policies remain
+outside this profile.
+
 ## Checks
 
 ```sh
@@ -128,8 +145,12 @@ such as `/dev/shm` can serve as `TMPDIR`.
 
 ```sh
 cargo build --locked --no-default-features -p bald-elf -p bald-validate
-BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/debug/bald-elf" cargo test --locked -p bald-validate --test gc --test suffix --test archive
+export BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/debug/bald-elf"
+export BALD_INTERNAL_TEST_VALIDATOR="$PWD/target/debug/bald-validate"
+cargo test --locked -p bald-validate --test gc --test suffix --test archive
 python3 scripts/verify-static-link-core.py --linker target/debug/bald-elf --validator target/debug/bald-validate
+python3 scripts/verify-validator-edits.py --linker target/debug/bald-elf --validator target/debug/bald-validate
+cargo test --locked -p bald-test-support-fuzz --example fuzz-incremental validate_generated_edits -- --ignored
 ```
 
 The GC command reruns the same fixtures with Bald, including a stripped
@@ -139,3 +160,17 @@ separately requires patch and reuse routes from the linker's statistics.
 It also gives the checker the previous executable with the new inputs
 after body edits and a transfer of strong ownership. Only a contradiction
 counts as a successful negative control.
+
+The edit driver requires the expected full, patch or re-placement route and
+checks each image before comparing execution with a fresh GNU link. To
+reproduce the historical bad call, add `--broken-linker PATH` pointing to
+a separate `bald-elf` built from `8a8ff1c81f` with default features disabled.
+The driver checks the final broken image without executing it.
+
+With zlib and Brotli development archives installed, survey additional
+GNU-mode workloads with the following command. Unsupported cases are
+printed separately. Any contradiction fails the survey.
+
+```sh
+python3 scripts/verify-static-gc-libraries.py target/debug/bald-elf --survey-validator target/debug/bald-validate
+```

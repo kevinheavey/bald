@@ -11,7 +11,7 @@ fn end(start: u64, len: u64) -> Result<u64, Error> {
     start.checked_add(len).ok_or_else(|| Contradiction(format!("address overflow at {start:#x} + {len:#x}")))
 }
 
-pub fn check(elf: &Elf<'_>, text: Option<u64>, data: Option<u64>) -> Result<(), Error> {
+pub fn check(elf: &Elf<'_>, text: Option<u64>, data: Option<u64>, replaced: Option<&[u8]>) -> Result<(), Error> {
     if elf.kind != 2 {
         return Err(Contradiction("expected ET_EXEC".into()));
     }
@@ -25,7 +25,13 @@ pub fn check(elf: &Elf<'_>, text: Option<u64>, data: Option<u64>) -> Result<(), 
     let headers = elf.phoff + table_size;
     let mut mapped_header = None;
     let mut phdr = None;
-    let mut sections: Vec<_> = elf.sections.iter().filter(|s| s.flags & 2 != 0 && s.size != 0).collect();
+    let mut unwind = false;
+    let mut spares = Vec::new();
+    let mut sections: Vec<_> = elf
+        .sections
+        .iter()
+        .filter(|s| s.flags & 2 != 0 && (s.size != 0 || replaced.is_some() && s.name.starts_with(b".bald.")))
+        .collect();
     sections.sort_unstable_by_key(|s| s.addr);
     let mut pending = sections.as_slice();
     let mut next_page = 0;
@@ -34,6 +40,17 @@ pub fn check(elf: &Elf<'_>, text: Option<u64>, data: Option<u64>) -> Result<(), 
         match p.kind {
             0 => continue,
             GNU_STACK if p.filesz == 0 && p.memsz == 0 => continue,
+            0x6474_e550 if replaced.is_some() => {
+                let matches = elf
+                    .sections
+                    .iter()
+                    .any(|s| s.name == b".eh_frame_hdr" && (s.addr, s.offset, s.size) == (p.vaddr, p.offset, p.filesz));
+                if unwind || !matches || p.flags != 4 || p.memsz != p.filesz {
+                    return Err(Contradiction("invalid PT_GNU_EH_FRAME".into()));
+                }
+                unwind = true;
+                continue;
+            }
             PHDR => {
                 if phdr.is_some()
                     || !ranges.is_empty()
@@ -75,8 +92,28 @@ pub fn check(elf: &Elf<'_>, text: Option<u64>, data: Option<u64>) -> Result<(), 
             0
         };
         let count = pending.partition_point(|s| s.addr < limit);
-        check_contents(p, &pending[..count], prefix)?;
+        let group = &pending[..count];
+        if let Some(image) = replaced
+            && let [s] = group
+            && s.name.starts_with(b".bald.")
+        {
+            spare(p, s, image)?;
+            spares.push(s.name);
+        } else {
+            let frames =
+                replaced.is_some() && matches!(group, [h, f] if h.name == b".eh_frame_hdr" && f.name == b".eh_frame");
+            if replaced.is_some() && !frames && group.iter().any(|s| s.name == b".eh_frame_hdr") {
+                return Err(Unsupported("expected a separate read-only unwind load".into()));
+            }
+            check_contents(p, group, prefix, frames)?;
+        }
         pending = &pending[count..];
+    }
+    if unwind != replaced.is_some() {
+        return Err(Contradiction("missing unwind program header".into()));
+    }
+    if !spares.is_empty() && spares != [b".bald.text".as_slice(), b".bald.rodata", b".bald.data"] {
+        return Err(Contradiction("incomplete or repeated re-placement loads".into()));
     }
     ranges.sort_unstable();
     if ranges.windows(2).any(|pair| pair[0].1 > pair[1].0) {
@@ -89,13 +126,17 @@ pub fn check(elf: &Elf<'_>, text: Option<u64>, data: Option<u64>) -> Result<(), 
     if text.is_some_and(|addr| base(b".text") != Some(addr)) || data.is_some_and(|addr| base(b".data") != Some(addr)) {
         return Err(Contradiction("wrong requested section address".into()));
     }
-    if !sections.iter().any(|s| s.name == b".text" && elf.entry >= s.addr && elf.entry - s.addr < s.size) {
+    if !sections.iter().any(|s| {
+        (s.name == b".text" || replaced.is_some() && s.name == b".bald.text")
+            && elf.entry >= s.addr
+            && elf.entry - s.addr < s.size
+    }) {
         return Err(Contradiction("entry outside .text".into()));
     }
     Ok(())
 }
 
-fn check_contents(p: &Segment, sections: &[&Section<'_>], prefix: u64) -> Result<(), Error> {
+fn check_contents(p: &Segment, sections: &[&Section<'_>], prefix: u64, frames: bool) -> Result<(), Error> {
     let header_end = end(p.vaddr, prefix)?;
     let mut cursor = header_end;
     let mut initialized = prefix;
@@ -106,6 +147,7 @@ fn check_contents(p: &Segment, sections: &[&Section<'_>], prefix: u64) -> Result
         let permissions = match s.name {
             b".text" => 5,
             b".rodata" | b".eh_frame" => 4,
+            b".eh_frame_hdr" if frames => 4,
             b".data" | b".bss" => 6,
             _ => return Err(Unsupported(format!("allocated section {:?}", String::from_utf8_lossy(s.name)))),
         };
@@ -113,7 +155,13 @@ fn check_contents(p: &Segment, sections: &[&Section<'_>], prefix: u64) -> Result
         // GNU ld may share the header load with data at the next page.
         let after_headers = prefix != 0 && cursor == header_end && s.addr.is_multiple_of(PAGE);
         let alignment = if after_headers { align.max(PAGE) } else { align };
-        if cursor.checked_next_multiple_of(alignment) != Some(s.addr) || p.flags != permissions {
+        // A shrinking search table can leave unused entries before .eh_frame.
+        let placement = if frames && s.name == b".eh_frame" {
+            s.addr >= cursor && s.addr.is_multiple_of(align)
+        } else {
+            cursor.checked_next_multiple_of(alignment) == Some(s.addr)
+        };
+        if !placement || p.flags != permissions {
             return Err(Contradiction(format!(
                 "invalid placement or permissions for {}",
                 String::from_utf8_lossy(s.name)
@@ -132,8 +180,39 @@ fn check_contents(p: &Segment, sections: &[&Section<'_>], prefix: u64) -> Result
             }
         }
     }
+    if frames && p.filesz == p.memsz && initialized <= p.filesz {
+        return Ok(()); // Reserved read-only capacity after the frame terminator.
+    }
     if cursor - p.vaddr != p.memsz || initialized != p.filesz {
         return Err(Contradiction(format!("wrong PT_LOAD extent at {:#x}", p.vaddr)));
+    }
+    Ok(())
+}
+
+// Code-only incremental profile. Only .bald.text may hold new content.
+// Each patch load has one section and unused executable capacity is zero.
+fn spare(p: &Segment, s: &Section<'_>, image: &[u8]) -> Result<(), Error> {
+    let (permissions, flags, prefix, capacity) = match s.name {
+        b".bald.text" => (5, 6, 0, 0x20_0000),
+        b".bald.rodata" => (4, 2, 0x1_0000, 0x11_0000),
+        b".bald.data" => (6, 3, 0, 0x4_0000),
+        _ => return Err(Unsupported("unknown re-placement section".into())),
+    };
+    if p.flags != permissions
+        || p.filesz != p.memsz
+        || p.filesz != capacity
+        || s.kind != 1
+        || s.flags != flags
+        || s.size > capacity - prefix
+        || s.addr != end(p.vaddr, prefix)?
+        || s.offset != end(p.offset, prefix)?
+    {
+        return Err(Contradiction("invalid re-placement segment".into()));
+    }
+    let tail = end(s.offset, s.size)? as usize;
+    let limit = end(p.offset, p.filesz)? as usize;
+    if permissions == 5 && image.get(tail..limit).is_none_or(|bytes| bytes.iter().any(|&b| b != 0)) {
+        return Err(Contradiction("unexplained bytes in reserved code".into()));
     }
     Ok(())
 }

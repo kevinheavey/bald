@@ -1,11 +1,47 @@
 # Roadmap for Bald's test-time Rust validator
 
-**Proposed next milestone.** Catch the [lost callee regression](../crates/bald/tests/incremental_relinks/elf_replace_gc_survivors.rs)
-fixed in `3cfb355188` from the objects and executable after each edit.
-The first edit causes the linker to lay out the entry object again. The second drops one call
-to `f19`. The path `_start → weak f10 → f19` still exists. An old linker
-discarded `f19`, leaving a call into a gap. A checker that trusts the
-linker's list of surviving sections could miss exactly this error.
+**Milestone reached.** The Rust validator caught the
+[lost callee regression](../crates/bald/tests/incremental_relinks/elf_replace_gc_survivors.rs)
+fixed in `3cfb355188`. After two edits the path `_start → weak f10 → f19`
+still existed. In the [history replay](../scripts/verify-validator-edits.py)
+the pre-fix linker moved `f19` to `0x254000` and updated its symbol, but the
+call in `f10` still targeted `0x20101a`. The validator rejected the PLT32
+field at `0x201011`. It accepted each step on the fixed linker. Addresses
+are observations from one Linux x86-64 run with GCC 14.2. The driver adds
+padding to the initial entry so the next edit fits and both edits take
+the incremental re-placement route.
+
+## Evidence and next work
+
+* [Compiler matrix](../scripts/verify-static-link-core.py) — all 32 cold
+  variants below pass, up from eight. The survey checks 430 successful
+  images overall, plus five deliberate corruptions and 18 stale images.
+  Temporary checker variants that skipped the last field, chose the last
+  weak definition or rooted a detached cycle all failed tests.
+* [Incremental edits](../scripts/verify-validator-edits.py) — four histories
+  exercised five full links, eight re-placements and one patch. Cases cover
+  the weak caller, cycle removal and return, a strong owner transfer and
+  archive member retirement, restoration and rebuild. The optional historical
+  run used `8a8ff1c81f`. [Fuzzer seeds](../crates/bald-test-support-fuzz/examples/fuzz-incremental/main.rs)
+  22, 38 and 68 added nine code-only images from three generated histories.
+* [Archives](../crates/bald-validate-archive/src/lib.rs) — regular indexed GNU
+  mode only. An independent comparison with GNU ld agreed on member order
+  for all 512 combinations of three initial demands and six cross-member
+  edges among three distinct providers.
+* [Library survey](../scripts/verify-static-gc-libraries.py) — two of 14
+  GNU images passed, both after the zlib member was retired. No image with
+  active zlib or Brotli code passed. Six cases first hit mergeable strings,
+  four hit GNU property notes, and two retired Brotli images shared a
+  read-only load with data and unwind records. These are first blockers,
+  so removing one may expose another.
+
+Next, isolate a cold real-library link and inventory all blockers before
+adding rules. Prioritize checking mergeable strings by input byte ranges
+and references, including suffix sharing. Keep the merged addresses as
+untrusted evidence. A pass on one library still requires accounting for
+its other live data, metadata and relocations. The existing general
+moved-function differential suite covers mixed data and code outside
+the current re-placement profile. See the [commands and precise limits](../crates/bald-validate/README.md).
 
 For each successful link in scope, can we account for the required input
 bytes at their loaded addresses, with every relocation referring to the
@@ -14,7 +50,7 @@ doesn't certify the cache, the route taken, performance or program behavior.
 Keep execution tests, differential links and [production Kani proofs](kani-roadmap.md)
 as separate evidence.
 
-## Starting point
+## Original baseline
 
 The [Rust library and command](../crates/bald-validate/README.md) support
 static x86-64 ELF direct objects, six relocation kinds, stripped images
@@ -43,7 +79,7 @@ and 143 with GC. Derive obligations from the inputs on each toolchain.
 The other 24 results measure gaps in the checker. They provide no evidence
 of bad linker output. This matrix measures one fixture's coverage only.
 
-## Work in order
+## Milestone acceptance criteria
 
 ### 1. Make the baseline repeatable and test the checker itself
 

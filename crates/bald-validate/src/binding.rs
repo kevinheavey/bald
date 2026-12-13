@@ -145,6 +145,15 @@ impl<'a> Bindings<'a> {
         let mut globals = BTreeMap::new();
         let mut locals = BTreeMap::new();
         for s in &out.symbols {
+            // The GNU driver adds a local anchor for the unwind search table.
+            if local(s)
+                && s.name == b"__GNU_EH_FRAME_HDR"
+                && s.kind == 0
+                && s.size == 0
+                && out.sections.get(s.section).is_some_and(|t| t.name == b".eh_frame_hdr" && s.value == t.addr)
+            {
+                continue;
+            }
             if local(s) {
                 *locals.entry((s.name, s.kind, s.size, s.section, s.value)).or_insert(0usize) += 1;
             } else if s.bind != 0 && globals.insert(s.name, s).is_some() {
