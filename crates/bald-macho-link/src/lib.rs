@@ -36,6 +36,8 @@ pub struct LinkedImage<'link> {
     /// What was already written to `MachoOpts::early_output`.
     pub early: Option<bald_macho_finish_emit::EarlyWrite>,
     pub map: Option<String>,
+    /// `--print-symbol-order`'s text, when asked for.
+    pub symbol_order: Option<Vec<u8>>,
     pub unused_dylibs: Vec<String>,
     pub warnings: Vec<String>,
     pub signature: bald_macho_finish_emit::PendingSignature,
@@ -137,6 +139,7 @@ pub fn link<'link>(
         mut weak_imports,
         resolved_imports,
         hidden_weak,
+        symbol_order,
     } = prepare(par, opts, &explicit_alias_roots, objects, dylibs, dylib_uses, phase)?;
     let (page, stub_size) = (arch.page(), arch.stub_size());
     if let Some(live) = &live {
@@ -643,6 +646,7 @@ pub fn link<'link>(
         linkedit_start: emitted.linkedit_start,
         early: emitted.early,
         map: emitted.map,
+        symbol_order,
         unused_dylibs,
         warnings,
         signature: emitted.signature,

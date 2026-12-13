@@ -10,6 +10,8 @@ use rustc_hash::FxHashMap;
 pub struct Plan {
     pub output: Vec<OutSec>,
     pub placements: MachoPlacements,
+    /// `--print-symbol-order`'s text: see `symbol_order`.
+    pub symbol_order: Option<Vec<u8>>,
 }
 
 /// A kept atom, its section-name key, and what layout reads of it.
@@ -24,7 +26,7 @@ struct Kept {
 
 pub fn merge(
     par: &bald_par::Par,
-    (order_file, profiled): (Option<&[BytePattern]>, bool),
+    (order_file, profiled, print_order): (Option<&[BytePattern]>, bool, bool),
     objects: &[MachoObject],
     folds: &Folds,
     live: Option<&LiveSections>,
@@ -35,7 +37,7 @@ pub fn merge(
     if routing.active() {
         merge_impl::<true>(
             par,
-            (order_file, profiled),
+            (order_file, profiled, print_order),
             objects,
             folds,
             live,
@@ -46,7 +48,7 @@ pub fn merge(
     } else {
         merge_impl::<false>(
             par,
-            (order_file, profiled),
+            (order_file, profiled, print_order),
             objects,
             folds,
             live,
@@ -60,7 +62,7 @@ pub fn merge(
 #[expect(clippy::too_many_arguments, reason = "merge's arguments and a Par")]
 fn merge_impl<const ROUTED: bool>(
     par: &bald_par::Par,
-    (order_file, profiled): (Option<&[BytePattern]>, bool),
+    (order_file, profiled, print_order): (Option<&[BytePattern]>, bool, bool),
     objects: &[MachoObject],
     folds: &Folds,
     live: Option<&LiveSections>,
@@ -70,9 +72,8 @@ fn merge_impl<const ROUTED: bool>(
 ) -> Result<Plan> {
     use rayon::prelude::*;
     let mut visit = bald_macho_order_file::order(order_file, objects);
-    if profiled {
-        bald_macho_call_graph_order::order(objects, folds, live, &mut visit)?;
-    }
+    let placed = if profiled { bald_macho_call_graph_order::order(objects, folds, live, &mut visit)? } else { 0 };
+    let symbol_order = print_order.then(|| symbol_order(objects, &visit.unpinned()[..placed]));
     // Key atoms in parallel, then number output sections by first use.
     let keys: Vec<(&str, &str)> = par
         .iter(objects)
@@ -213,7 +214,36 @@ fn merge_impl<const ROUTED: bool>(
     for (&atom, &representative) in folds {
         placements.set(atom, placements.get(representative));
     }
-    Ok(Plan { output, placements })
+    Ok(Plan { output, placements, symbol_order })
+}
+
+/// ld64.lld's `--print-symbol-order`: the names defined in each atom the
+/// call-graph profile placed, in placement order, each file's in symbol
+/// table order. Empty when no profile placed anything. Atoms dead stripping
+/// removed are not placed and so not listed, where LLD 23 still lists them.
+fn symbol_order(objects: &[MachoObject], placed: &[AtomId]) -> Vec<u8> {
+    let slots: FxHashMap<AtomId, usize> = placed.iter().enumerate().map(|(slot, &atom)| (atom, slot)).collect();
+    let mut files: Vec<usize> = placed.iter().map(|atom| atom.object().index()).collect();
+    files.sort_unstable();
+    files.dedup();
+    let mut names: Vec<Vec<&[u8]>> = vec![Vec::new(); placed.len()];
+    for file in files {
+        let object = &objects[file];
+        for (index, symbol) in object.symbols.iter().enumerate() {
+            if symbol.is_defined_sect()
+                && let Some(&slot) =
+                    slots.get(&AtomId::from_indices_unchecked(file, object.sym_sect[index].index()))
+            {
+                names[slot].push(object.sym_name(symbol));
+            }
+        }
+    }
+    let mut text = Vec::new();
+    for name in names.into_iter().flatten() {
+        text.extend_from_slice(name);
+        text.push(b'\n');
+    }
+    text
 }
 
 fn should_skip(

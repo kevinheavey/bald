@@ -202,6 +202,8 @@ pub struct LoadRequest<'view, 'arg> {
     pub undefined: &'view [String],
     /// Re-exported stubs already located and parsed in this link.
     pub reexports: &'view bald_macho_reexport_memo::Memo,
+    /// `--print-symbol-order=FILE`.
+    pub print_symbol_order: Option<&'view std::path::Path>,
 }
 
 #[derive(Clone, Copy)]

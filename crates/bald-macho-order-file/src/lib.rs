@@ -15,6 +15,10 @@ impl AtomOrder {
         &self.atoms
     }
 
+    pub fn unpinned(&self) -> &[AtomId] {
+        &self.atoms[self.pinned..]
+    }
+
     pub fn unpinned_mut(&mut self) -> &mut [AtomId] {
         &mut self.atoms[self.pinned..]
     }

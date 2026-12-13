@@ -6,12 +6,14 @@ use bald_macho_ids::AtomId;
 use bald_macho_input::MachoObject;
 use rustc_hash::FxHashMap;
 
+/// Order the unpinned atoms by the inputs' call-graph profiles. Returns how
+/// many atoms, now first among the unpinned, the profile placed.
 pub fn order(
     objects: &[MachoObject],
     folds: &Folds,
     live: Option<&bald_macho_live_state::LiveSections>,
     order: &mut bald_macho_order_file::AtomOrder,
-) -> Result<()> {
+) -> Result<usize> {
     let total = order.atoms().len();
     let visit = order.unpinned_mut();
     let max_cluster_size = objects
@@ -21,9 +23,9 @@ pub fn order(
     if objects.len() == 1
         && folds.is_empty()
         && live.is_none()
-        && bald_macho_profile_chain::order(&objects[0], visit, max_cluster_size).is_some()
+        && let Some(placed) = bald_macho_profile_chain::order(&objects[0], visit, max_cluster_size)
     {
-        return Ok(());
+        return Ok(placed);
     }
     let mut nodes: Vec<Vec<_>> = objects.iter().map(|object| vec![None; object.sections.len()]).collect();
     ensure!(total < u32::MAX as usize, "Mach-O call graph has too many nodes");
@@ -135,9 +137,10 @@ pub fn order(
         visit[at] = atoms[node.index()];
         at += 1;
     }
+    let placed = at;
     for atom in fallback {
         visit[at] = atom;
         at += 1;
     }
-    Ok(())
+    Ok(placed)
 }

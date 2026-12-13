@@ -430,6 +430,8 @@ pub struct MachoOpts<'a> {
     /// initialisers the inputs already carry.
     pub init: Option<&'a str>,
     pub emit_map: bool,
+    /// `--print-symbol-order`: keep the call-graph profile's symbol order.
+    pub print_symbol_order: bool,
     pub header: &'a HeaderOptions<'a>,
     /// `-bundle_loader`: the loading executable's exports.
     pub loader_exports: &'a [Vec<u8>],

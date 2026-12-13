@@ -104,7 +104,8 @@ fn link_inner(
     timer: &mut Timer,
 ) -> Result<()> {
     let LinkRequest { load: load_request, output_transaction, force_common, widen_pool } = request;
-    let LoadRequest { common, entry, incremental, options: macho_args, undefined, reexports } = load_request;
+    let LoadRequest { common, entry, incremental, options: macho_args, undefined, reexports, print_symbol_order } =
+        load_request;
     let inputs = common.inputs.as_slice();
     let output = common.output.as_path();
     let output_name = common.output_name.as_path();
@@ -136,6 +137,7 @@ fn link_inner(
         && !emit_llvm
         && !lto.save_temps
         && macho_args.dependency_info.is_none()
+        && print_symbol_order.is_none()
         && !macho_args.warn_unused_dylibs
         && !macho_args.warn_duplicate_libraries
         && !macho_args.print_dylib_search
@@ -458,7 +460,7 @@ fn link_inner(
     // Refuse a report that would replace an input before the image is opened:
     // reusing the previous output's file consumes it, so a refusal found only
     // when the reports are published would leave no previous output to keep.
-    for report in map_file.into_iter().chain(macho_args.dependency_info.as_deref()) {
+    for report in map_file.into_iter().chain(macho_args.dependency_info.as_deref()).chain(print_symbol_order) {
         output_transaction.check_artifact(par, report)?;
     }
     if relocatable {
@@ -668,6 +670,7 @@ fn link_inner(
         strip_debug,
         init,
         emit_map: map_file.is_some(),
+        print_symbol_order: print_symbol_order.is_some(),
         header: &HeaderOptions {
             call_graph_profile_sort: !macho_args.no_call_graph_profile_sort,
             objc_stubs_small: macho_args.objc_stubs_small,
@@ -796,6 +799,10 @@ fn link_inner(
     if let (Some(path), Some(map)) = (map_file, linked.map.as_ref()) {
         write_artifact(par, path, &bald_input_file_name::restore(map.as_bytes()), output_transaction)
             .with_context(|| format!("cannot write map file {}", path.display()))?;
+    }
+    if let (Some(path), Some(order)) = (print_symbol_order, linked.symbol_order.as_ref()) {
+        write_artifact(par, path, order, output_transaction)
+            .with_context(|| format!("cannot open {}", path.display()))?;
     }
     let mut patch = linked.patch.take();
     #[cfg(unix)]
