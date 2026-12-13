@@ -624,7 +624,22 @@ pub fn finish<'link>(
         };
         // Mapped and faulted in as its size becomes known (Windows).
         let pdb = bald_output_early_map::pdb::PdbOutput::new(path, output_transaction);
-        let mut write_pdb = |size, populate: &mut dyn FnMut(&mut [u8]) -> Result<()>| pdb.write(par, size, populate);
+        // GNU ld warns about a PDB it cannot create and keeps the image.
+        let gnu = !pe_args.lld_link && !ld_lld;
+        let mut write_pdb = |size, populate: &mut dyn FnMut(&mut [u8]) -> Result<()>| {
+            let mut populated = false;
+            match pdb.write(par, size, &mut |bytes| {
+                populated = true;
+                populate(bytes)
+            }) {
+                Err(error) if gnu && !populated => {
+                    diagnostics.warn(format_args!("{error:#}"));
+                    // Whatever else the PDB's writer records still happens.
+                    populate(&mut vec![0; size])
+                }
+                result => result,
+            }
+        };
         let hint = |par: &bald_par::Par, lower| pdb.hint(par, lower);
         let mut write_stripped = pe_args.pdb_stripped.as_ref().map(|path| {
             move |size, populate: &mut dyn FnMut(&mut [u8]) -> Result<()>| {

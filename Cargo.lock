@@ -15793,6 +15793,7 @@ dependencies = [
  "bald-symbol-pattern",
  "bald-test-support-codecs",
  "bald-test-support-par",
+ "bald-test-support-pe",
  "bstr",
  "rustc-hash",
 ]
