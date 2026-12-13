@@ -627,7 +627,9 @@ its import library, client EXE and PDB through fresh and incremental edits.
 It also checks static archive selection and a C++ gzip program that calls
 MSVCRT and Kernel32. A second history drives the link through clang-cl
 and checks default libraries, alias targets and ordered C++ constructors
-with MinGW-w64 startup tables.
+with MinGW-w64 startup tables. Fresh optimized links cover COMDAT
+reachability, exact folding of leaf functions and unwind data, and
+LLD's narrow string pool.
 The x86-64 ELF command does not select these profiles automatically.
 
 ## Separate checks for hosted C++ and LTO

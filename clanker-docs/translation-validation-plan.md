@@ -703,8 +703,20 @@ one patch and one no-op. The checker trusts the supplied resolution of
 library basenames to files. The complete Microsoft startup libraries
 and arbitrary compiler driver search paths remain open.
 
-Next expand to GC, ICF, C++ exception handling and larger application
-captures. ARM64 and i386 remain separate targets.
+Fresh optimized driver links cover `/opt:ref` with and without `/opt:icf`.
+The checker tracks associative unwind data, references through cycles,
+the live thunk subset and exact folding of relocation-free leaf code and
+unwind records. On LLD it additionally checks the narrow string pool,
+including the shared empty suffix. Four six-step histories require
+24 EXE/PDB pairs, 16 stale rejections, four accepted dormant edits,
+eight negative controls and 120 executions. The ICF edit that leaves
+both surviving bodies unchanged must fail on the stale call to middle.
+The [bounded reachability test](../crates/bald-validate-coff/tests/reachability.rs)
+compares every three-node dependency graph and entry root subset against
+paths of length at most three.
+
+Next expand to general ICF with relocations, C++ exception handling
+and larger application captures. ARM64 and i386 remain separate targets.
 
 Start a second format only after A2 and the first end-to-end ELF
 application, unless a concrete regression warrants pulling one forward.

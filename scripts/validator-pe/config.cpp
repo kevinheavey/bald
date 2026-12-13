@@ -23,7 +23,7 @@ int level() {
     switch (state) {
     case 53: case 59: return 1;
     case 57: case 55: return 9;
-    case 58: case 73: return 6;
+    case 58: case 61: case 73: return 6;
     default: return 99;
     }
 }

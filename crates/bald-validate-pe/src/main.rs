@@ -23,13 +23,14 @@ struct Contract {
     imports: BTreeSet<String>,
     incremental: bool,
     movable: bool,
+    gc: bool,
     providers: Vec<Provider>,
 }
 
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
     let path = args.next().context(concat!(
-        "usage: bald-validate-pe IMAGE (--entry SYMBOL | --dll NAME | --defaults) [--export NAME] ",
+        "usage: bald-validate-pe IMAGE (--entry SYMBOL | --dll NAME | --defaults [--ref [--icf]]) [--export NAME] ",
         "[--archive LIB] [--previous-object CURRENT PRIOR] [--system DLL LIB] [--lld] [--implib LIB] [--provider DLL --import NAME] [--incremental] [--pdb FILE] OBJECT..."
     ))?;
     let mut library = None;
@@ -38,6 +39,7 @@ fn main() -> Result<()> {
     let mut libraries = Vec::new();
     let mut systems = Vec::new();
     let mut defaults = false;
+    let mut icf = false;
     let mut requests = Vec::new();
     let mut lld = false;
     let mut paths = Vec::new();
@@ -53,6 +55,8 @@ fn main() -> Result<()> {
                 ensure!(previous.replace((value()?, value()?)).is_none(), "duplicate previous object")
             }
             "--defaults" => defaults = true,
+            "--ref" => contract.gc = true,
+            "--icf" => icf = true,
             "--archive" => {
                 let lib = value()?;
                 requests.push(lib.clone());
@@ -131,6 +135,16 @@ fn main() -> Result<()> {
         // before COMDATs with the same name in the same object.
         inputs.parts.sort_by_key(|part| (part.name, part.id.0, part.comdat));
     }
+    ensure!(!icf || contract.gc, "--icf requires --ref");
+    let (dead, folded) = if contract.gc {
+        ensure!(defaults && !contract.incremental, "--ref requires fresh console defaults");
+        inputs.optimize(icf)?
+    } else {
+        (0, 0)
+    };
+    if lld && icf {
+        inputs.pool_strings()?;
+    }
     let required = inputs.imports();
     let mut seen = BTreeSet::new();
     for (dll, path) in systems {
@@ -153,7 +167,7 @@ fn main() -> Result<()> {
     let count = image.check(&contract, &inputs, debug.as_ref()).with_context(|| format!("checking {path}"))?;
     let fields: usize = inputs.parts.iter().map(Part::field_count).sum();
     println!(
-        "validated AMD64 PE {path} objects={} extracted={selected} skipped={skipped} retained={retained} contributions={} discarded={} fields={fields} imports={} exports={} dir64={count} unwind={} tls={} defaults={} aliases={} constructors={} pdb={}",
+        "validated AMD64 PE {path} objects={} extracted={selected} skipped={skipped} retained={retained} contributions={} discarded={} fields={fields} imports={} exports={} dir64={count} unwind={} tls={} defaults={} aliases={} constructors={} dead={dead} folded={folded} pdb={}",
         objects.bytes.len(),
         inputs.parts.len(),
         inputs.discarded,
@@ -250,8 +264,8 @@ impl Image {
 
     fn check(&mut self, c: &Contract, inputs: &Inputs<'_>, debug: Option<&pdb::Request<'_>>) -> Result<usize> {
         let mut places = BTreeMap::<Id, usize>::new();
-        let mut place = |image: &mut Self, kind: &str| -> Result<()> {
-            for part in inputs.parts.iter().filter(|p| p.kind() == kind) {
+        let place = |image: &mut Self, kind: &str, places: &mut BTreeMap<Id, usize>| -> Result<()> {
+            for part in inputs.parts.iter().filter(|p| p.kind() == kind && p.pooled.is_none()) {
                 let placement = if c.movable && (kind == ".text" || (kind == ".xdata" && part.comdat)) {
                     image.moved(part)
                 } else {
@@ -263,11 +277,21 @@ impl Image {
             Ok(())
         };
         for kind in [".text", ".data", ".bss", ".rdata", ".tls"] {
-            place(self, kind)?;
+            place(self, kind, &mut places)?;
+        }
+        if inputs.pool_size != 0 {
+            let start = self.after(".rdata")?;
+            self.claim(".rdata", start, inputs.pool_size)?;
+            for p in &inputs.parts {
+                if let Some(offset) = p.pooled {
+                    p.check_literals(self.bytes(start + offset, p.len)?)?;
+                    places.insert(p.id, start + offset);
+                }
+            }
         }
         let debug = debug.map(|r| pdb::Debug::read(self, r.raw, &r.path, &r.objects)).transpose()?;
-        let slots = self.imports(&c.providers, inputs.imports())?;
-        place(self, ".xdata")?;
+        let slots = self.imports(&c.providers, inputs.imports(), c.gc)?;
+        place(self, ".xdata", &mut places)?;
         if let Some(section) = self.sections.get(".CRT") {
             let size = 8 * (4 + inputs.constructors);
             let reserve = section.bytes.len().checked_sub(size).context("short CRT array")?;
