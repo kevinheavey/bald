@@ -523,3 +523,27 @@ fn noinhibit_exec_keeps_the_last_duplicate_unless_multiple_definitions_are_allow
         assert!(result.stderr.contains("undefined symbol"), "{}", result.stderr);
     }
 }
+
+/// A direct call that extracts a lazy member defining the name with another
+/// signature goes to a trap stub with wasm-ld's warning. wasm-ld 23 checks
+/// no signature when a call extracts the definition, so it neither warns nor
+/// stubs and its module does not validate (it validates only by chance, when
+/// two such calls balance the stack, as in `fuzz-resolution-wasm` seed
+/// 20800001170).
+#[test]
+fn calls_that_extract_a_mismatched_definition_trap() {
+    let Some(t) = W::new() else { return };
+    let caller = t.cc("extract_caller", "int f(int); int run(void){ return f(3); }");
+    let member = t.cc("extract_member", "int f(void){ return 5; }");
+    let archive = t.archive("extract.a", &[&member]);
+    let out = t.path("extract.wasm");
+    for inputs in [vec![p(&archive), p(&caller)], vec!["--start-lib", p(&member), "--end-lib", p(&caller)]] {
+        let args = [&["--no-entry", "--export=run"][..], &inputs, &["-o", p(&out)]].concat();
+        let reference = t.run_ok(LLD, &args);
+        assert!(!reference.stderr.contains("signature mismatch"), "{inputs:?}: {}", reference.stderr);
+        assert!(!bald_test_support_wasm_objects::validates(&out), "{inputs:?}: wasm-ld's module validates");
+        let result = t.run_ok(BALD, &args);
+        assert!(result.stderr.contains("function signature mismatch: f"), "{inputs:?}: {}", result.stderr);
+        assert_eq!(execute(&out, &format!("[e.run].{TRAPS}")), json!([true]), "{inputs:?}");
+    }
+}

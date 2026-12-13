@@ -175,3 +175,46 @@ fn unfilled_signature_variants_still_extract_lazy_members() {
         json!([10]),
     );
 }
+
+/// When wasm-ld's parse order moves objects, each recorded definition
+/// follows its own object only. `b` extracts `a` from its `--start-lib`
+/// group, so wasm-ld lays `a` out first and `b`, `c` one place later.
+/// `b`'s kept `i0` and `c`'s discarded copy share a symbol index, so after
+/// `b`'s definition moved into `c`'s old place it must not move again into
+/// the discarded copy. From `fuzz-resolution-wasm` seed 20800000798.
+#[test]
+fn moved_definitions_do_not_follow_a_discarded_copy_into_a_later_object() {
+    let Some(t) = W::with(&["clang++"]) else { return };
+    let cxx = ["--target=wasm32", "-O1"];
+    let a = t.compile_with(
+        "clang++",
+        "a.cc",
+        "extern \"C\" __attribute__((weak)) int d = 1;\n\
+         inline __attribute__((noinline)) int i0() { return 10; }\n\
+         extern \"C\" int t0() { return i0(); }\n",
+        &cxx,
+    );
+    let b = t.compile_with(
+        "clang++",
+        "b.cc",
+        "extern \"C\" int d;\n\
+         inline __attribute__((noinline)) int i0() { return 20; }\n\
+         extern \"C\" int t1() { return d + i0(); }\n",
+        &cxx,
+    );
+    let c = t.compile_with(
+        "clang++",
+        "c.cc",
+        "extern \"C\" int t3() { return 3; }\n\
+         inline __attribute__((noinline)) int i0() { return 30; }\n\
+         extern \"C\" int t2() { return i0() + 1; }\n",
+        &cxx,
+    );
+    let a = a.to_str().unwrap().to_owned();
+    t.compare(
+        &["--start-lib", &a, "--end-lib", b.to_str().unwrap(), c.to_str().unwrap()],
+        &["--no-entry", "--export=t1", "--export=t2"],
+        "[e.t1(),e.t2()]",
+        json!([21, 21]),
+    );
+}

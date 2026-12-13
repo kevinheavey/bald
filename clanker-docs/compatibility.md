@@ -1137,3 +1137,8 @@ Bald follows wasm-ld 23; older releases are not a target. Notable behaviour:
   notes](../crates/bald-wasm/PARITY.md)).
 - Exports follow wasm-ld's order: memory, early linker symbols, inputs in
   first-seen order, then optional and writer-generated symbols.
+- A direct call to a function defined with another signature always warns
+  and goes to a trap stub, also when the call extracts the definition from an
+  archive or `--start-lib` group, where wasm-ld 23 checks nothing and writes
+  a call that does not validate (see the [parity
+  notes](../crates/bald-wasm/PARITY.md)).
