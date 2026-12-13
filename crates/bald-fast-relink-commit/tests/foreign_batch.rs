@@ -135,7 +135,10 @@ fn note_fields_require_a_complete_record_and_reject_mixed_offsets() {
         content_hash_field_offset: 24,
         path_field_offset: 32,
     };
-    assert_eq!(NoteFields::try_from(&note).unwrap().size(), 8);
+    let fields = NoteFields::try_from(&note).unwrap();
+    assert_eq!((fields.size(), fields.mtime(), fields.hash()), (8, 16, 24));
+    assert_eq!(NoteFields::at_record(usize::MAX - 32).unwrap().hash(), usize::MAX - 8);
+    assert!(NoteFields::at_record(usize::MAX - 31).is_none());
     note.mtime_field_offset = 0;
     assert!(NoteFields::try_from(&note).is_err());
     note.mtime_field_offset = 16;

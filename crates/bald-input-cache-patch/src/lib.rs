@@ -121,10 +121,14 @@ pub struct PatchFile {
     /// Every section whose bytes or size drifted, placed in the output or not.
     pub drifted: Vec<SectionId>,
     pub symsize_commits: Vec<SymbolSizeCommit>,
-    // Semantic cache-field offsets supplied by the wire-format decoder.
-    pub note_size_off: usize,
-    pub note_mtime_off: usize,
-    pub note_chash_off: usize,
+    /// The size, timestamp and hash belong to one cache note.
+    ///
+    /// ```compile_fail,E0308
+    /// fn mix(file: &mut bald_input_cache_patch::PatchFile, other: &bald_input_cache_patch::PatchFile) {
+    ///     file.note = other.note.hash();
+    /// }
+    /// ```
+    pub note: NoteFields,
     pub entry_mtime_off: usize,
     pub new_chash: u64,
     /// The patch blob's checksum once the commit's writes land in it.
@@ -277,6 +281,12 @@ impl TryFrom<&bald_input_cache_notes::CacheNoteView<'_>> for NoteFields {
     }
 }
 impl NoteFields {
+    /// Absolute start of a note record, including the path length and stamp.
+    /// Bound the complete header so all three fields can be addressed directly.
+    pub fn at_record(start: usize) -> Option<Self> {
+        start.checked_add(32)?;
+        Some(Self(std::num::NonZeroUsize::new(start + 8)?))
+    }
     pub fn size(self) -> usize {
         self.0.get()
     }
@@ -920,9 +930,7 @@ pub fn build_patch_file(
         secs,
         drifted,
         symsize_commits,
-        note_size_off: c.fields.size(),
-        note_mtime_off: c.fields.mtime(),
-        note_chash_off: c.fields.hash(),
+        note: c.fields,
         entry_mtime_off: cached.entry_mtime_off,
         new_chash,
         verified_time,

@@ -26,7 +26,7 @@ pub fn prepare(
             .and_then(|rename| rename.renamed.iter().find(|(_, new)| new == &file.path).map(|(old, _)| old.as_str()))
             .unwrap_or(&file.path);
         let placement = bald_elf_incr_geometry::current(cache, old_path, file)?;
-        let at = file.note_chash_off.checked_sub(loaded.notes_off)?;
+        let at = file.note.hash().checked_sub(loaded.notes_off)?;
         let hash = u64::from_le_bytes(loaded.notes.get(at..at.checked_add(8)?)?.try_into().ok()?);
         let mut members = decode(&session.retained(key(loaded.generation, placement.key, hash))?)?;
         let mut consumed = 0;

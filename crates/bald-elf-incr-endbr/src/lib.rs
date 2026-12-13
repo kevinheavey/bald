@@ -148,7 +148,7 @@ pub fn prepare(
         if file.secs.is_empty() {
             continue;
         }
-        let at = file.note_chash_off.checked_sub(loaded.notes_off)?;
+        let at = file.note.hash().checked_sub(loaded.notes_off)?;
         let hash = u64::from_le_bytes(loaded.notes.get(at..at.checked_add(8)?)?.try_into().ok()?);
         let old_path = plan
             .cache
