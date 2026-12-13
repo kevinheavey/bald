@@ -72,8 +72,8 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
     } = input;
     let init_memory_id = function_layout.init_memory_id();
     let opts = patcher.opts;
-    let objects = patcher.objects;
-    let type_maps = patcher.type_maps;
+    let objects = patcher.inputs.objects();
+    let type_maps = patcher.inputs.rows();
     let values = patcher.values;
     let got = patcher.got;
     let dynamic_got = patcher.dynamic_got;

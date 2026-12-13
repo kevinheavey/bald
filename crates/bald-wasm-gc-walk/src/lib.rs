@@ -517,10 +517,7 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
         }
     }
     let mut types = bald_wasm_types::types::Types::default();
-    let mut type_maps = vec![Vec::new(); selection.objects.len()];
-    for (i, o) in selection.objects.iter().enumerate().filter(|(i, _)| selection.active[*i]) {
-        type_maps[i] = types.intern_input(&o.type_info)?;
-    }
+    let mut selection = selection.number(&mut types)?;
     let void_type = types.intern(&[0x60, 0, 0])?;
     let tls_type = if opts.multithreaded() { types.intern(&[0x60, 1, selection.pointer_type, 0])? } else { void_type };
     let get_tls_base_type =
@@ -528,7 +525,7 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
     timer.phase("wasm-gc");
 
     if selection.memory64 {
-        selection.table64 = table::wide(&selection.objects, &selection.active, &live_code)?;
+        selection.table64 = table::wide(selection.objects.view().objects(), &selection.active, &live_code)?;
     }
     Ok(Live {
         selection,
@@ -540,7 +537,6 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
         live_tags,
         tls_type,
         get_tls_base_type,
-        type_maps,
         types: types.finish(),
         void_type,
     })

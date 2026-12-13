@@ -17,7 +17,7 @@ pub struct Image<'ctx, 'a> {
     pub exports: BTreeMap<String, (usize, usize)>,
     pub features: BTreeSet<String>,
     pub libraries: Vec<bald_wasm_dso::dso::Library>,
-    pub objects: &'ctx Vec<bald_wasm_object::object::Object<'a>>,
+    pub numbering: bald_wasm_object::numbering::Layout<'ctx, 'a>,
     pub opts: &'ctx Options,
     pub pointer_type: u8,
     pub runtime_exports: BTreeSet<String>,
@@ -26,7 +26,6 @@ pub struct Image<'ctx, 'a> {
     pub table64: bool,
     pub timer: &'ctx mut bald_timing::Timer,
     pub tls_type: u32,
-    pub type_maps: Vec<Vec<u32>>,
     pub types: bald_wasm_types::types::TypeGroups,
     pub void_type: u32,
     pub want_ctors: bool,
@@ -62,7 +61,7 @@ pub fn prepare<'ctx, 'a>(
         ref exports,
         ref features,
         ref libraries,
-        objects,
+        ref numbering,
         opts,
         ref signature_stubs,
         table64,
@@ -70,10 +69,11 @@ pub fn prepare<'ctx, 'a>(
         tls_type,
         void_type,
         ref runtime_exports,
-        ref type_maps,
         want_ctors,
         ..
     } = input;
+    let objects = numbering.objects();
+    let type_maps = numbering.view().rows();
     let MemoryState {
         resolved:
             bald_wasm_memory_types::ResolvedInputs {

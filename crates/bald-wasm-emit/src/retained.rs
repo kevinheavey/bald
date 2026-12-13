@@ -36,22 +36,22 @@ impl Final<'_, '_> {
                 .iter()
                 .map(|&(oi, ci)| {
                     (
-                        (oi, 0, self.objects[oi].imports.len() + ci),
+                        (oi, 0, self.inputs.objects()[oi].imports.len() + ci),
                         u64::from(self.function_ids[oi][ci].expect("retained function has no output index")),
                     )
                 })
                 .chain(self.globals.iter().enumerate().map(|(i, &(oi, gi))| {
                     (
-                        (oi, 2, self.objects[oi].globals.len() + gi),
+                        (oi, 2, self.inputs.objects()[oi].globals.len() + gi),
                         (self.imported[2] + self.synthetic_globals + i) as u64,
                     )
                 }))
                 .chain(self.tags.iter().enumerate().map(|(i, &(oi, ti))| {
-                    ((oi, 4, self.objects[oi].tag_imports.len() + ti), (self.imported[4] + i) as u64)
+                    ((oi, 4, self.inputs.objects()[oi].tag_imports.len() + ti), (self.imported[4] + i) as u64)
                 }))
                 .collect::<HashMap<_, _>>()
         };
-        for (oi, object) in self.objects.iter().enumerate().filter(|(oi, _)| self.active[*oi]) {
+        for (oi, object) in self.inputs.objects().iter().enumerate().filter(|(oi, _)| self.active[*oi]) {
             for (si, s) in object.symbols.iter().enumerate() {
                 let r = (oi, si);
                 if self.values.get(&r).is_some() || object.discarded(s) || (!s.local() && (self.resolve)(r) != r) {
@@ -88,7 +88,7 @@ impl Final<'_, '_> {
         let mut groups: BTreeMap<&str, Vec<(u8, u32)>> = BTreeMap::new();
         let mut code = HashMap::new();
         let mut data = HashMap::new();
-        for (oi, object) in self.objects.iter().enumerate().filter(|(oi, _)| self.active[*oi]) {
+        for (oi, object) in self.inputs.objects().iter().enumerate().filter(|(oi, _)| self.active[*oi]) {
             for group in &object.comdats {
                 for &(kind, index) in &group.entries {
                     match kind {
@@ -107,7 +107,7 @@ impl Final<'_, '_> {
             return Ok(());
         }
         for &(oi, ci) in self.functions {
-            if let Some(&group) = code.get(&(oi, self.objects[oi].imports.len() + ci)) {
+            if let Some(&group) = code.get(&(oi, self.inputs.objects()[oi].imports.len() + ci)) {
                 let index = self.function_ids[oi][ci].expect("retained function has no output index");
                 groups.entry(group).or_default().push((1, index));
             }

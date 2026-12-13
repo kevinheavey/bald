@@ -16,8 +16,7 @@ struct Destination<'a> {
 /// makes no indirect calls.
 pub struct Patcher<'ctx, 'a> {
     pub opts: &'ctx bald_wasm_options::Options,
-    pub objects: &'ctx [bald_wasm_object::object::Object<'a>],
-    pub type_maps: &'ctx [Vec<u32>],
+    pub inputs: bald_wasm_object::numbering::Inputs<'ctx, 'a>,
     pub custom_offsets: &'ctx hashbrown::HashMap<(usize, usize), u32>,
     pub call_imports: &'ctx hashbrown::HashMap<(usize, usize), u32>,
     pub values: &'ctx bald_wasm_values::values::SymbolValues,
@@ -81,7 +80,7 @@ fn truncate(width: usize, value: u64) -> u64 {
 /// use bald_wasm_patch::Patcher;
 /// use bald_wasm_compress::compress::locations::Locations;
 /// fn wrong(p: &Patcher<'_, '_>, offsets: &Locations) {
-///     let _ = p.patch(0, &p.objects[1].code[0], None, offsets);
+///     let _ = p.patch(0, &p.inputs.objects()[1].code[0], None, offsets);
 /// }
 /// ```
 pub struct PatchSource<'p, 'ctx, 'a> {
@@ -96,7 +95,7 @@ impl PatchSource<'_, '_, '_> {
     }
     #[inline]
     pub fn type_map(&self) -> &[u32] {
-        &self.patcher.type_maps[self.owner]
+        &self.patcher.inputs.rows()[self.owner]
     }
     #[inline]
     pub fn patch(&self, code_offsets: &Locations) -> Result<Vec<u8>> {
@@ -133,9 +132,9 @@ impl<'p> CustomSource<'_, 'p, '_> {
 impl<'id, 'p, 'a> CustomSections<'id, 'p, 'a> {
     #[inline]
     pub fn contributions(self, active: impl Fn(usize) -> bool) -> impl Iterator<Item = CustomSource<'id, 'p, 'a>> {
-        self.patcher.objects.iter().enumerate().filter(move |(oi, _)| active(*oi)).flat_map(move |(owner, obj)| {
-            obj.custom.iter().map(move |custom| CustomSource { owner, custom, scope: self.scope })
-        })
+        self.patcher.inputs.objects().iter().enumerate().filter(move |(oi, _)| active(*oi)).flat_map(
+            move |(owner, obj)| obj.custom.iter().map(move |custom| CustomSource { owner, custom, scope: self.scope }),
+        )
     }
     #[inline]
     pub fn patch(self, source: &CustomSource<'id, 'p, 'a>, offsets: &Locations) -> Result<Vec<u8>> {
@@ -145,11 +144,11 @@ impl<'id, 'p, 'a> CustomSections<'id, 'p, 'a> {
 impl<'ctx, 'a> Patcher<'ctx, 'a> {
     #[inline]
     pub fn code(&self, owner: usize, ci: usize) -> PatchSource<'_, 'ctx, 'a> {
-        PatchSource { patcher: self, owner, chunk: &self.objects[owner].code[ci] }
+        PatchSource { patcher: self, owner, chunk: &self.inputs.objects()[owner].code[ci] }
     }
     #[inline]
     pub fn global(&self, owner: usize, gi: usize) -> PatchSource<'_, 'ctx, 'a> {
-        PatchSource { patcher: self, owner, chunk: &self.objects[owner].defined_globals[gi] }
+        PatchSource { patcher: self, owner, chunk: &self.inputs.objects()[owner].defined_globals[gi] }
     }
     /// Bind queued contributions to this patcher's object and type-map tables.
     /// Each queue entry stores just the ordinal and borrowed section.
@@ -169,7 +168,7 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
         f(CustomSections { patcher: self, scope: std::marker::PhantomData })
     }
     pub fn resolve(&self, r: Ref) -> Ref {
-        self.resolution_cache.resolve(r, || bald_wasm_resolution::link::resolve(self.objects, self.defs, r))
+        self.resolution_cache.resolve(r, || bald_wasm_resolution::link::resolve(self.inputs.objects(), self.defs, r))
     }
     pub fn function_value(&self, r: Ref) -> Option<u64> {
         self.call_imports.get(&r).map(|&i| u64::from(i)).or_else(|| self.values.get(&r).copied())
@@ -202,9 +201,9 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
         let Destination { bytes, mut offsets } = destination;
         let debug = tombstone.is_some();
         let opts = self.opts;
-        let objects = self.objects;
+        let objects = self.inputs.objects();
         // An object-local projection. A symbol-only chunk need not touch the type map.
-        let map_type = |index: bald_wasm_object::object::TypeIndex| u64::from(self.type_maps[oi][index.0 as usize]);
+        let map_type = |index: bald_wasm_object::object::TypeIndex| u64::from(self.inputs.rows()[oi][index.0 as usize]);
         let custom_offsets = self.custom_offsets;
         let values = self.values;
         let dynamic_got = self.dynamic_got;
@@ -485,12 +484,12 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
     #[cold]
     #[inline(never)]
     fn tls_relative_debug(&self, oi: usize, c: &Chunk<'_>, bytes: &mut [u8]) -> Result<()> {
-        for r in self.objects[oi].relocs(c) {
+        for r in self.inputs.objects()[oi].relocs(c) {
             if !matches!(r.kind, 5 | 16) {
                 continue;
             }
             let t = self.resolve((oi, r.index()));
-            let symbol = &self.objects[t.0].symbols[t.1];
+            let symbol = &self.inputs.objects()[t.0].symbols[t.1];
             if symbol.kind != 1
                 || symbol.flags & 0x100 == 0
                 || symbol.undefined()
@@ -513,7 +512,7 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
     #[cold]
     #[inline(never)]
     fn emitted_value(&self, (oi, si): (usize, usize)) -> Option<u64> {
-        let object = &self.objects[oi];
+        let object = &self.inputs.objects()[oi];
         let symbol = &object.symbols[si];
         if symbol.undefined() || symbol.common() || symbol.absolute() || object.discarded(symbol) {
             return None;
@@ -551,7 +550,7 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
         code_offsets: &Locations,
         offsets: &mut FunctionOffsets,
     ) -> Result<Vec<u8>> {
-        let chunk = &self.objects[oi].data[di];
+        let chunk = &self.inputs.objects()[oi].data[di];
         let mut bytes = chunk.bytes.to_vec();
         self.apply(oi, chunk, Some(di), None, code_offsets, Destination { bytes: &mut bytes, offsets: Some(offsets) })?;
         Ok(bytes)

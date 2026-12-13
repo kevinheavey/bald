@@ -16,7 +16,7 @@ pub fn refresh(
     let index = AddressIndex::new(segments);
     for (oi, di, relocation) in offsets {
         let target = patcher.resolve((oi, relocation.index()));
-        let object = &patcher.objects[target.0];
+        let object = &patcher.inputs.objects()[target.0];
         let ci = object.symbols[target.1].index as usize - object.imports.len();
         let location = locations.get((target.0, ci)).context("missing final function offset")?;
         let value = location.relocation_address(relocation.addend)?;

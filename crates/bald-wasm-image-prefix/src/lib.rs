@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 pub struct Prefix<'ctx, 'a> {
     pub opts: &'ctx bald_wasm_options::Options,
-    pub objects: &'ctx [bald_wasm_object::object::Object<'a>],
+    pub inputs: bald_wasm_object::numbering::Inputs<'ctx, 'a>,
     pub data: &'ctx [(usize, usize)],
     pub function_layout: &'ctx bald_wasm_memory_types::FinalFunctions,
     pub active: &'ctx [bool],
@@ -23,7 +23,6 @@ pub struct Prefix<'ctx, 'a> {
     pub tables: &'ctx bald_wasm_tables::tables::Tables<'a>,
     pub memory_type: bald_wasm_memory_policy::MemoryType,
     pub functions: &'ctx [(usize, usize)],
-    pub type_maps: &'ctx [Vec<u32>],
     pub weak_functions: &'ctx [bald_wasm_object::object::Stub],
     pub tls_type: u32,
     pub void_type: u32,
@@ -33,7 +32,7 @@ pub struct Prefix<'ctx, 'a> {
 pub fn emit(input: Prefix<'_, '_>) -> Result<(Vec<u8>, Vec<u8>)> {
     let Prefix {
         opts,
-        objects,
+        inputs,
         data,
         function_layout,
         active,
@@ -51,13 +50,14 @@ pub fn emit(input: Prefix<'_, '_>) -> Result<(Vec<u8>, Vec<u8>)> {
         tables,
         memory_type,
         functions,
-        type_maps,
         weak_functions,
         tls_type,
         void_type,
         wrappers,
         live_tags,
     } = input;
+    let objects = inputs.objects();
+    let type_maps = inputs.rows();
     let mut output = b"\0asm\x01\0\0\0".to_vec();
     let mut p = vec![];
     // Like wasm-ld, a non-PIC link that leaves symbols to the loader still

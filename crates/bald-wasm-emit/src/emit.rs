@@ -4,7 +4,7 @@
 use anyhow::{Context, Result, bail, ensure};
 use bald_wasm_binary::Ref;
 use bald_wasm_binary::binary::{Reader, blob, name, section, sint, uint, uint_bytes, uint_len};
-use bald_wasm_object::object::{Object, Reloc};
+use bald_wasm_object::object::Reloc;
 use bald_wasm_options::AbiSymbol;
 use bald_wasm_options::Options;
 use bald_wasm_segments::segments;
@@ -105,7 +105,7 @@ fn custom(output: &mut Vec<u8>, label: &str, body: &[u8]) {
 
 pub struct Final<'a, 'b> {
     pub opts: &'a Options,
-    pub objects: &'a [Object<'b>],
+    pub inputs: bald_wasm_object::numbering::Inputs<'a, 'b>,
     pub active: &'a [bool],
     pub resolve: &'a dyn Fn(Ref) -> Ref,
     pub symbols: &'a [Ref],
@@ -121,7 +121,6 @@ pub struct Final<'a, 'b> {
     pub passive_data: &'a [(usize, usize)],
     pub data_addrs: &'a bald_ragged_table::RaggedTable<Option<u64>>,
     pub code_offsets: &'a bald_wasm_compress::compress::locations::Locations,
-    pub type_maps: &'a [Vec<u32>],
     pub custom_offsets: &'a HashMap<(usize, usize), u32>,
     pub custom_strings: &'a Strings,
     pub strings: &'a Strings,
@@ -142,6 +141,7 @@ pub struct Final<'a, 'b> {
 }
 impl Final<'_, '_> {
     pub fn append(&self, output: &mut Vec<u8>) -> Result<()> {
+        let objects = self.inputs.objects();
         // The ABI definitions precede every input, whether their first use is
         // an input relocation or an explicitly requested export.
         let early = AbiSymbol::ALL.map(|abi| abi.present(self.opts).then(|| abi.name(self.opts)));
@@ -165,7 +165,7 @@ impl Final<'_, '_> {
             } else {
                 sections.insert(id, index);
             }
-            if id == 6 && self.globals.iter().any(|&(oi, gi)| !self.objects[oi].defined_globals[gi].relocs.is_empty()) {
+            if id == 6 && self.globals.iter().any(|&(oi, gi)| !objects[oi].defined_globals[gi].relocs.is_empty()) {
                 for gi in 0..body.u32()? as usize {
                     bald_wasm_value_types::read_global(&mut body)?;
                     let start = body.pos;
@@ -207,7 +207,7 @@ impl Final<'_, '_> {
         };
         let retained = self.retained_values();
         let symbols = &retained.symbols;
-        let mut symbol_ids = values::IndexedValues::new(self.objects.iter().map(|o| o.symbols.len()));
+        let mut symbol_ids = values::IndexedValues::new(objects.iter().map(|o| o.symbols.len()));
         let mut symtab = vec![];
         // Each input keeps its own undefined symbol for a name the link
         // supplies (__stack_pointer, an import); like wasm-ld, list it once.
@@ -217,11 +217,11 @@ impl Final<'_, '_> {
         // names first appear in the inputs, then each input's local ones.
         let mut first_seen = HashMap::new();
         let mut abi_used = [false; 6];
-        let linker = |oi: usize| self.objects[oi].name.starts_with("<linker-");
+        let linker = |oi: usize| objects[oi].name.starts_with("<linker-");
         // ABI definitions depend on live references. Alias-only retention
         // supplies extra values locally, so require the original live value.
         for &(oi, si) in symbols {
-            let symbol = &self.objects[oi].symbols[si];
+            let symbol = &objects[oi].symbols[si];
             // output_name only strips __real_; an ABI spelling and any
             // alias that can produce it therefore already begin with __.
             if !symbol.name.starts_with("__") || !self.active[oi] || linker(oi) || symbol.local() {
@@ -234,7 +234,7 @@ impl Final<'_, '_> {
                 abi_used[i] |= self.values.get(&(oi, si)).is_some();
             }
         }
-        for (oi, object) in (self.objects.iter().enumerate()).filter(|&(oi, _)| self.active[oi] && !linker(oi)) {
+        for (oi, object) in (objects.iter().enumerate()).filter(|&(oi, _)| self.active[oi] && !linker(oi)) {
             for (si, s) in object.symbols.iter().enumerate().filter(|(_, s)| !s.local()) {
                 let rank = object.symbol_rank(oi, si);
                 first_seen
@@ -288,12 +288,12 @@ impl Final<'_, '_> {
             }
         }
         let rank = |r: &Ref| {
-            let s = &self.objects[r.0].symbols[r.1];
+            let s = &objects[r.0].symbols[r.1];
             let name = wrap::output_name(self.opts, s.name);
             if let Some(i) = early.iter().position(|early| *early == Some(name)) {
                 (0, i, 0)
             } else {
-                let (oi, si) = first_seen.get(name).copied().unwrap_or_else(|| self.objects[r.0].symbol_rank(r.0, r.1));
+                let (oi, si) = first_seen.get(name).copied().unwrap_or_else(|| objects[r.0].symbol_rank(r.0, r.1));
                 (1, oi, si)
             }
         };
@@ -305,10 +305,9 @@ impl Final<'_, '_> {
             IndirectTable(u32),
         }
         let mut globals: Vec<SymbolSource> = (symbols.iter())
-            .filter(|r| !self.objects[r.0].symbols[r.1].local())
+            .filter(|r| !objects[r.0].symbols[r.1].local())
             .filter(|r| {
-                !linker(r.0)
-                    || first_seen.contains_key(wrap::output_name(self.opts, self.objects[r.0].symbols[r.1].name))
+                !linker(r.0) || first_seen.contains_key(wrap::output_name(self.opts, objects[r.0].symbols[r.1].name))
             })
             .map(|&r| SymbolSource::Input(r))
             .collect();
@@ -317,7 +316,7 @@ impl Final<'_, '_> {
         if let Some(index) = self.indirect_table.filter(|_| {
             first_seen.contains_key(TABLE)
                 && !(symbols.iter()).any(|r| {
-                    let s = &self.objects[r.0].symbols[r.1];
+                    let s = &objects[r.0].symbols[r.1];
                     s.kind == 5 && s.name == TABLE
                 })
         }) {
@@ -330,9 +329,9 @@ impl Final<'_, '_> {
             SymbolSource::Input(r) => rank(r),
             SymbolSource::IndirectTable(_) => table_rank,
         });
-        let ordered = globals.into_iter().chain(
-            (symbols.iter()).filter(|r| self.objects[r.0].symbols[r.1].local()).map(|&r| SymbolSource::Input(r)),
-        );
+        let ordered = globals
+            .into_iter()
+            .chain((symbols.iter()).filter(|r| objects[r.0].symbols[r.1].local()).map(|&r| SymbolSource::Input(r)));
         for r in ordered {
             let r = match r {
                 SymbolSource::Input(r) => r,
@@ -350,7 +349,7 @@ impl Final<'_, '_> {
                     continue;
                 }
             };
-            let s = &self.objects[r.0].symbols[r.1];
+            let s = &objects[r.0].symbols[r.1];
             // A weak undefined function taken only by address has no index:
             // it gets no symbol, and `add` drops relocations against it.
             let Some(&value) = retained.get(&r) else {
@@ -404,7 +403,7 @@ impl Final<'_, '_> {
             // symbol names it explicitly.
             let named = flags & 0x10 == 0 || flags & 0x40 != 0;
             let location =
-                if s.kind == 1 && !s.undefined() && !s.absolute() && !self.objects[r.0].name.starts_with("<linker-") {
+                if s.kind == 1 && !s.undefined() && !s.absolute() && !objects[r.0].name.starts_with("<linker-") {
                     data_location(value)
                 } else {
                     None
@@ -439,13 +438,13 @@ impl Final<'_, '_> {
             .dynamic_got
             .iter()
             .filter(|&(r, _)| {
-                let s = &self.objects[r.0].symbols[r.1];
+                let s = &objects[r.0].symbols[r.1];
                 s.kind == 0 && s.undefined() && symbol_ids.get(r).is_none()
             })
             .map(|(&r, &index)| (r, index))
             .collect();
         for (r, index) in got_only {
-            let s = &self.objects[r.0].symbols[r.1];
+            let s = &objects[r.0].symbols[r.1];
             if let Some(&id) = undefined_ids.get(&(2, s.name, u64::from(index))) {
                 symbol_ids.insert(r, id);
                 continue;
@@ -479,14 +478,14 @@ impl Final<'_, '_> {
         let mut info = vec![];
         uint(&mut info, data_offsets.len().try_into()?);
         for &(oi, di) in self.passive_data {
-            name(&mut info, self.objects[oi].data_names[di]);
-            uint(&mut info, self.objects[oi].data[di].alignment());
-            uint(&mut info, u32::from(self.objects[oi].data[di].retain) << 2);
+            name(&mut info, objects[oi].data_names[di]);
+            uint(&mut info, objects[oi].data[di].alignment());
+            uint(&mut info, u32::from(objects[oi].data[di].retain) << 2);
         }
         let mut alignments = vec![0; data_offsets.len()];
         for &(oi, di) in self.data {
             if let Some((index, _)) = self.data_addrs[oi][di].and_then(data_location) {
-                alignments[index as usize] = alignments[index as usize].max(self.objects[oi].data[di].alignment());
+                alignments[index as usize] = alignments[index as usize].max(objects[oi].data[di].alignment());
             }
         }
         if combined && data_offsets.len() > self.passive_data.len() {
@@ -537,10 +536,10 @@ impl Final<'_, '_> {
             let mut new = rel.clone();
             new.offset = offset;
             if let Some(index) = rel.type_index() {
-                new.index = self.type_maps[oi][index.0 as usize];
+                new.index = self.inputs.rows()[oi][index.0 as usize];
             } else if rel.kind == 9 {
-                let input_section = self.objects[oi].symbols[rel.index()].index as usize;
-                let input = self.objects[oi]
+                let input_section = objects[oi].symbols[rel.index()].index as usize;
+                let input = objects[oi]
                     .custom
                     .iter()
                     .find(|c| c.section == input_section)
@@ -573,7 +572,7 @@ impl Final<'_, '_> {
                 // address is installed by __wasm_apply_data_relocs, and
                 // debug function references are tombstoned. Only actual GOT
                 // global-index references can name its retained global.
-                if self.objects[target.0].symbols[target.1].kind == 0
+                if objects[target.0].symbols[target.1].kind == 0
                     && self.dynamic_got.contains_key(&target)
                     && retained.get(&target).is_none()
                     && !matches!(rel.kind, 7 | 13)
@@ -585,7 +584,7 @@ impl Final<'_, '_> {
                     return Ok(());
                 };
                 new.index = id.try_into()?;
-                let s = &self.objects[target.0].symbols[target.1];
+                let s = &objects[target.0].symbols[target.1];
                 if s.kind == 1
                     && !s.undefined()
                     && !s.absolute()
@@ -598,7 +597,7 @@ impl Final<'_, '_> {
                     .try_into()?;
                 }
                 if matches!(rel.kind, 8 | 22) && !s.undefined() && rel.addend >= 0 {
-                    let ci = s.index as usize - self.objects[target.0].imports.len();
+                    let ci = s.index as usize - objects[target.0].imports.len();
                     if let Some(location) = self.code_offsets.get((target.0, ci)) {
                         // Relocation addends are signed, including references
                         // immediately before the function's first byte.
@@ -612,12 +611,12 @@ impl Final<'_, '_> {
         };
         for &(oi, ci) in self.functions {
             let location = self.code_offsets.get((oi, ci)).expect("missing code offset");
-            for rel in self.objects[oi].relocs(&self.objects[oi].code[ci]) {
+            for rel in objects[oi].relocs(&objects[oi].code[ci]) {
                 add(oi, &rel, sections[&10], "CODE", location.address(rel.offset.try_into()?)?.try_into()?)?;
             }
         }
         for (&(oi, gi), (base, output_refs)) in self.globals.iter().zip(global_fields) {
-            let object = &self.objects[oi];
+            let object = &objects[oi];
             let input_refs = &object.global_refs[gi];
             ensure!(input_refs.len() == output_refs.len(), "global initializer operands changed");
             for rel in object.relocs(&object.defined_globals[gi]) {
@@ -632,12 +631,12 @@ impl Final<'_, '_> {
             }
         }
         for &(oi, di) in self.data {
-            if self.objects[oi].data[di].relocs.is_empty() {
+            if objects[oi].data[di].relocs.is_empty() {
                 continue;
             }
             let (segment, offset) = data_location(self.data_addrs[oi][di].expect("missing data address"))
                 .context("missing relocated data segment")?;
-            for rel in self.objects[oi].relocs(&self.objects[oi].data[di]) {
+            for rel in objects[oi].relocs(&objects[oi].data[di]) {
                 add(
                     oi,
                     &rel,
@@ -647,7 +646,7 @@ impl Final<'_, '_> {
                 )?;
             }
         }
-        for (oi, object) in self.objects.iter().enumerate().filter(|(i, _)| self.active[*i]) {
+        for (oi, object) in objects.iter().enumerate().filter(|(i, _)| self.active[*i]) {
             for input in &object.custom {
                 if let Some(&base) = self.custom_offsets.get(&(oi, input.section)) {
                     for rel in object.relocs(&input.chunk) {

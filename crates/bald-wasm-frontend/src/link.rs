@@ -343,13 +343,12 @@ fn link_impl<'a>(
         live_tags,
         tls_type,
         get_tls_base_type,
-        type_maps,
         types,
         void_type,
     } = bald_wasm_gc_walk::walk(par, prepared)?;
     reports::garbage_collection(
         opts,
-        &selection.objects,
+        selection.objects.view().objects(),
         &selection.active,
         &live_code,
         &live_data,
@@ -381,7 +380,6 @@ fn link_impl<'a>(
         timer,
         tls_type,
         get_tls_base_type,
-        type_maps: &type_maps,
         stubs,
     })?;
     let bald_wasm_gc_types::SelectionState {
@@ -394,7 +392,7 @@ fn link_impl<'a>(
         exports,
         libraries,
         memory64,
-        objects,
+        objects: mut numbered,
         pointer_type,
         resolution_cache,
         runtime_exports,
@@ -406,9 +404,11 @@ fn link_impl<'a>(
         want_ctors,
     } = selection;
     drop(linker_names);
+    let numbering = numbered.for_layout();
+    let objects = numbering.objects();
     reports::synthetic_garbage_collection(
         opts,
-        &objects,
+        objects,
         &active,
         want_ctors || !constructors.is_empty(),
         &(weak_functions.iter()).map(|stub| objects[stub.symbol.0].symbols[stub.symbol.1].name).collect(),
@@ -418,7 +418,7 @@ fn link_impl<'a>(
     let bald_wasm_memory_types::Memory { memory, provisional } =
         bald_wasm_memory_values::assign(bald_wasm_memory_layout::layout(bald_wasm_memory_types::MemoryInputs {
             resolved: bald_wasm_memory_types::ResolvedInputs {
-                active: bald_wasm_memory_types::Activity::for_objects(&objects, active)
+                active: bald_wasm_memory_types::Activity::for_objects(objects, active)
                     .ok_or_else(|| anyhow::anyhow!("incomplete WebAssembly object activity mask"))?,
                 address_limit,
                 archive_pool,
@@ -440,7 +440,7 @@ fn link_impl<'a>(
             live_data,
             live_globals,
             memory64,
-            objects: &objects,
+            objects,
             opts,
             section_bounds,
         })?)?;
@@ -454,7 +454,7 @@ fn link_impl<'a>(
             exports,
             features,
             libraries,
-            objects: &objects,
+            numbering,
             opts,
             pointer_type,
             runtime_exports,
@@ -463,7 +463,6 @@ fn link_impl<'a>(
             table64,
             timer,
             tls_type,
-            type_maps,
             types,
             void_type,
             want_ctors,
