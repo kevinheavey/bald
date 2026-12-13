@@ -451,7 +451,7 @@ fn check<'a>(
         .map_err(output_error)?;
     bald_validate_startup::stack_policy(&objects, &out, options.driver, options.execstack, options.emit_relocs)
         .map_err(output_error)?;
-    let layout = layout.aligned(&objects, &out)?;
+    let layout = layout.aligned_with_growth(&objects, &out, &old.grown)?;
     let plain = layout.rodata_size();
     retired::check(initial, &out, moved, plain).map_err(output_error)?;
     let mut pool = bald_validate_merge::check_pool(&objects, &out, &dead, plain, options.gc_sections, &old.atoms)?;

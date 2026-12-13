@@ -255,7 +255,19 @@ impl Layout {
     /// only alternative is minimum alignment. Check the entire intervening
     /// interval and preserve member order. Symbols and relocations must
     /// subsequently match the chosen placement, as for all other inputs.
-    pub fn aligned(mut self, objects: &[Elf<'_>], image: &Elf<'_>) -> Result<Self, Error> {
+    pub fn aligned(self, objects: &[Elf<'_>], image: &Elf<'_>) -> Result<Self, Error> {
+        self.aligned_with_growth(objects, image, &BTreeMap::new())
+    }
+
+    /// For an edited, collected file, recover the original address of
+    /// every released slot using its checked prior length. The replacement
+    /// checker must account for the entire current contribution separately.
+    pub fn aligned_with_growth(
+        mut self,
+        objects: &[Elf<'_>],
+        image: &Elf<'_>,
+        grown: &BTreeMap<Input, &[u8]>,
+    ) -> Result<Self, Error> {
         if !bald_validate_elf::dynamic::is_client(image) {
             return Ok(self);
         }
@@ -301,7 +313,7 @@ impl Layout {
                         Error::Contradiction(format!("invalid alignment padding before input {file}, section {i}"))
                     })?;
                 cursor = start
-                    .checked_add(member.size)
+                    .checked_add(grown.get(&(file, i)).map_or(member.size, |s| s.len() as u64))
                     .ok_or_else(|| Error::Contradiction("section extent overflow".into()))?;
                 self.offsets.insert((file, i), (name, start));
             }

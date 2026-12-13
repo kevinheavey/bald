@@ -311,3 +311,27 @@ fn retained_rodata_flag_requires_a_live_contributor_in_that_output() {
     assert!(matches!(run(source, retained), Err(Error::Contradiction(_))));
     assert!(matches!(run(retained, Section { flags: 0x20_0003, ..source }), Err(Error::Contradiction(_))));
 }
+
+#[test]
+fn growing_read_only_input_keeps_the_old_slot_and_alignment_gap() {
+    use bald_validate_elf::Segment;
+    use bald_validate_placement::ordinary::Layout;
+    use std::collections::BTreeMap;
+
+    let first = section(b".rodata", 0, &[1; 19]);
+    let second = Section { align: 8, ..section(b".rodata", 0, &[2]) };
+    let objects = [elf(1, &[first, second], &[])];
+    let prior = BTreeMap::from([((0, 1), b"abcd".as_slice())]);
+    let check = |bytes: &[u8]| {
+        let inputs = vec![((0, 1), &first, false), ((0, 2), &second, false)];
+        let layout = Layout::from_inputs(inputs, 0, true, false, true, false)?;
+        let mut image = elf(3, &[Section { align: 8, ..section(b".rodata", 0x1000, bytes) }], &[]);
+        for kind in [2, 3] {
+            image.segments.push(Segment { kind, flags: 4, offset: 0, vaddr: 0, filesz: 0, memsz: 0, align: 1 });
+        }
+        layout.aligned_with_growth(&objects, &image, &prior)?.locate(&objects, &image, true, None, |_| false)
+    };
+    let placed = check(b"abcd\0\0\0\0x").unwrap();
+    assert_eq!(placed[&(0, 2)].address, 0x1008);
+    assert!(matches!(check(b"abcd\0\0!\0x"), Err(Error::Contradiction(s)) if s.contains("padding")));
+}

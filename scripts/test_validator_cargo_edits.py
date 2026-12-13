@@ -18,7 +18,7 @@ class CargoEdits(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
         self.args = SimpleNamespace(package="bald", work=root / "edits", capture=root / "origin",
-                                    share_inputs=False, replay_only=None)
+                                    share_inputs=False, grow_leaf=False, replay_only=None)
         self.dep = "libbald_args_gnu_defaults-a.rlib"
         names = ["symbols.o", "bald.b-cgu.0.rcgu.o", "bald.b-cgu.1.rcgu.o", "bald.shim.rcgu.o",
                  self.dep, "libstd-b.rlib", "crtn.o"]
@@ -101,6 +101,15 @@ class CargoEdits(unittest.TestCase):
             edits.stale_control(self.args, previous, current)
         self.assertEqual(edits.input_identity(paths), identity)
         self.assertEqual([p.name for p in (self.args.work / ".prelinked/control").iterdir()], [original.name])
+
+    def test_growing_leaf_uses_cold_slots_only_for_replacement(self):
+        stages = [dict(stage=name, pin=name) for name in edits.STAGES]
+        for route in ["replace-link", "patch-link", "startup"]:
+            stages[3]["route"] = route
+            expected = (self.args.work / "cold", "cold") if route == "replace-link" else None
+            self.assertEqual(edits.baseline(self.args, stages, "leaf", growing=True), expected)
+            if route == "replace-link":
+                self.assertEqual(edits.baseline(self.args, stages, "dependency", growing=True), expected)
 
     def test_after_only_for_replaced_self_dependency_and_its_noop(self):
         stages = [dict(stage=name, pin=name) for name in edits.STAGES]

@@ -390,7 +390,27 @@ images passed. The two edits changed the package and Binutils versions
 printed by the resulting linkers. Each also linked a program returning
 42. The constrained storage run changed inode timestamps while sharing
 frozen input blobs. At restart the linker exhausted its inspection budget
-and did a full link. This run establishes fallback, not a no-op restart.
+and did a full link. That run exercises fallback.
+
+A second run reserved links to the stable input blobs before the initial
+publication. With the same prepared objects and driver, the cold image
+and first no-op matched the earlier output. The leaf edit patched in
+place, the dependency was re-placed and a new process took the no-op
+route with an identical 757,727,144-byte image and identical manifest.
+The local run reused previously sealed identical blobs to fit temporary
+storage. After running out of space while storing the restart, it repeated
+that no-op with the dependency capture as the source for shared blobs.
+The Rust checker verified the original link and all five publications.
+Both stale images failed, including the dependency edit with a missing
+49-byte atom. These are two observed histories, not a claim that every
+restart follows the same route.
+
+The small `bald-lto-build` experiment with `--grow-leaf` expanded an
+ordinary read-only version string from 21 to 53 bytes. The replacement
+passed with the checked original slot, followed by a full dependency
+fallback and a no-op restart. Both stale controls failed. A local variant
+adding a function also changed the section count and unwind search table.
+That variant remains outside the accepted profile.
 
 The leaf check covered 1,249,269 contributions, 3,876,900 fields,
 175,208,440 bytes, 913,119 unwind records and 174,428 dynamic fields
@@ -597,8 +617,8 @@ rejection behavior.
 
 ### Next three reviews
 
-1. **Self-link.** Repeat the two replacements with a no-op restart,
-   then change code size and archive membership. Validate intermediate
+1. **Self-link.** Change code size and archive membership beyond the
+   version edit, including the unwind table. Validate intermediate
    compiler and build-script links separately. Measure retained memory
    before enabling a required CI run.
 2. **Incremental programs.** Extend the current C histories and Rust
