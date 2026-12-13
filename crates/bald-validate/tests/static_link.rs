@@ -101,7 +101,7 @@ fn all_six_relocation_kinds_require_every_field_at_either_base() {
             assert_eq!((report.sections, report.fields, report.bytes), (6, 8, 88));
             let text = word(&image, section(&image, b".text") + 16) as u64;
             let data = word(&image, section(&image, b".data") + 16) as u64;
-            let fixed = Options { stripped, text: Some(text), data: Some(data) };
+            let fixed = Options { text: Some(text), data: Some(data), ..free };
             validate(&fixed, &inputs, &image).unwrap();
             if let Some(old) = previous {
                 assert!(matches!(validate(&old, &inputs, &image), Err(Error::Contradiction(_))));
@@ -204,6 +204,7 @@ fn command_line_distinguishes_verdicts_from_usage_and_io_errors() {
     };
     check(&["--stripped", "--text", &text, "--data", &data, "out"], 0);
     check(&["out"], 1);
+    check(&["--stripped", "--reserved", "out"], 1);
     check(&["--stripped", "missing"], 3);
     run(dir, &mut Command::new(env!("CARGO_BIN_EXE_bald-validate")), 3);
     let info = offset(&inputs[0], b".rela.text") + 8;

@@ -66,9 +66,10 @@ def provider(work, name, role, growth, shifted, value):
     """ + NOTE)
 
 
-def link(binary, root, order, cache, reserved, fixed):
+def link(binary, root, order, cache, reserved, fixed, stripped=False):
     run = subprocess.run([binary, "--no-fork", "--stats", "--threads=1", "-static", "-e", "_start",
                           "--incremental" if reserved else "--no-incremental", "--build-id=none",
+                          *(["-s"] if stripped else []),
                           *(f"--section-start={name}={base:#x}" for name, base in fixed.items()),
                           "-o", "out", *(name + ".o" for name in order)], cwd=root,
                          env=dict(os.environ, BALD_CACHE=str(cache), BALD_INTERNAL_REPLACE_SPACING="0"),
@@ -76,7 +77,21 @@ def link(binary, root, order, cache, reserved, fixed):
     return run.returncode, run.stderr + run.stdout
 
 
-def check(binary, root, order, images, status, reserved, fixed, cache=0):
+def validate_with_rust(validator, root, order, reserved, fixed, *, stripped=False, stale=False):
+    args = [validator]
+    if reserved:
+        args.append("--reserved")
+    if stripped:
+        args.append("--stripped")
+    for name, base in fixed.items():
+        args.extend(("--" + name[1:], hex(base)))
+    args.extend(["previous" if stale else "out", *(name + ".o" for name in order)])
+    run = subprocess.run(args, cwd=root, capture_output=True, text=True, timeout=30)
+    expected = 1 if stale else 0
+    require(run.returncode == expected, f"{args}: expected {expected}, exit {run.returncode}, {run.stderr}")
+
+
+def check(binary, root, order, images, status, reserved, fixed, cache=0, validator=None):
     for name, image in images.items():
         path = root / (name + ".o")
         if not path.exists() or path.read_bytes() != image:
@@ -96,6 +111,8 @@ def check(binary, root, order, images, status, reserved, fixed, cache=0):
         return "rejection", None
     require(code == 0 and status is not None, f"unexpected result {code}: {trace}")
     address = spec.check_image(output, fixed)["target"]
+    if validator:
+        validate_with_rust(validator, root, order, reserved, fixed)
     result = subprocess.run([output], timeout=3).returncode
     require(result == status, f"Linux exit status {result}, expected {status}")
     route = "patch" if "patch-link:" in trace else "null" if "null-link:" in trace else "full"
@@ -133,7 +150,7 @@ def check_corruptions(path, spec):
         raise AssertionError(f"checker accepted damaged image at file offset {offset:#x}")
 
 
-def compiled_chain(binary, root):
+def compiled_chain(binary, root, validator=None):
     # Cross-translation-unit constants prevent the C compiler from folding the
     # expected checksum. Every input owns a function, pointer, constant and BSS.
     count = 32
@@ -174,14 +191,20 @@ def compiled_chain(binary, root):
             path = root / "out"
             spec = StaticLink((images[n] for n in names), reserved)
             spec.check_image(path, {})
+            if validator:
+                validate_with_rust(validator, root, names, reserved, {})
             if names == order and not reserved:
                 check_corruptions(path, spec)
             result = subprocess.run([path], timeout=3).returncode
             require(result == (5 + sum(range(1, count + 1))) % 256, f"compiled program exited {result}")
-    return 4
+            if validator:
+                code, trace = link(binary, root, names, 0, reserved, {}, stripped=True)
+                require(code == 0, trace)
+                validate_with_rust(validator, root, names, reserved, {}, stripped=True)
+    return 8 if validator else 4
 
 
-def verify(binary, root):
+def verify(binary, root, validator=None):
     client = assemble(root, CLIENT + NOTE)
     templates = {}
     def objects(left, right, growth, shifted, edit=0):
@@ -203,7 +226,8 @@ def verify(binary, root):
             weak = [n for n, role in providers if role == "weak"]
             winner = (strong or weak or [None])[0]
             status = None if len(strong) > 1 or winner is None else 2 * (9 if winner == "left" else 27)
-            route, _ = check(binary, root, order, objects(left, right, growth, shifted), status, reserved, FIXED)
+            route, _ = check(binary, root, order, objects(left, right, growth, shifted), status,
+                             reserved, FIXED, validator=validator)
             counts["cold " + route] += 1
     # Derive boundary addends from input geometry, before reading any output.
     # The extra field lives in non-executed data so the program still runs.
@@ -225,7 +249,7 @@ def verify(binary, root):
             trials = [(value - origin, low <= value <= high) for value in (low - 1, low, high, high + 1)]
         for addend, fits in trials:
             images["client"] = client_field(addend)
-            route, _ = check(binary, root, NAMES, images, 54 if fits else None, False, FIXED)
+            route, _ = check(binary, root, NAMES, images, 54 if fits else None, False, FIXED, validator=validator)
             counts["range " + route] += 1
 
     # The caller object stays byte-identical while a function moves and a new
@@ -243,7 +267,15 @@ def verify(binary, root):
                 winner = "right" if right == "globl" else "left" if left == "globl" else next(n for n in order if n != "client")
                 status = 2 * (9 + edit if winner == "left" else 27)
                 images = objects(left, right, growth, shifted, edit)
-                route, address = check(binary, job, order, images, status, True, {}, cache)
+                # Hold out the prior executable during two body edits and the
+                # transfer of strong ownership. The inputs alone must expose it.
+                stale = validator and step in (1, 5, 6)
+                if stale:
+                    (job / "previous").write_bytes((job / "out").read_bytes())
+                route, address = check(binary, job, order, images, status, True, {}, cache, validator)
+                if stale:
+                    validate_with_rust(validator, job, order, True, {}, stale=True)
+                    counts["stale image rejected"] += 1
                 if step in (1, 6):
                     require(route == "patch", f"body edit requires patch, got {route} in {order}")
                 if step == 2:
@@ -255,7 +287,7 @@ def verify(binary, root):
                 counts["warm " + route] += 1
             require(saw_fallback, "trace did not exercise a fallback")
     with tempfile.TemporaryDirectory(dir=root) as directory:
-        counts["compiled program"] = compiled_chain(binary, Path(directory))
+        counts["compiled program"] = compiled_chain(binary, Path(directory), validator)
     return counts
 
 
@@ -278,13 +310,14 @@ def verify_proofs():
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linker", type=Path)
+    parser.add_argument("--validator", type=Path, help="also check every successful link with bald-validate")
     parser.add_argument("--with-proofs", action="store_true", help="also run the Kani and Rust layout checks")
     parser.add_argument("--check-image", type=Path, help="validate an existing static executable against its ordered inputs")
     parser.add_argument("--reserved", action="store_true", help="the supplied image uses --incremental text slots")
     parser.add_argument("objects", type=Path, nargs="*", help="ordered direct .o files for --check-image")
     args = parser.parse_args()
     if args.check_image:
-        if not args.objects or args.linker or args.with_proofs:
+        if not args.objects or args.linker or args.with_proofs or args.validator:
             parser.error("--check-image takes ordered objects and optionally --reserved")
         StaticLink((p.read_bytes() for p in args.objects), args.reserved).check_image(args.check_image, {})
         print(f"Verified {args.check_image} against {len(args.objects)} objects")
@@ -295,4 +328,5 @@ if __name__ == "__main__":
         verify_proofs()
     binary = args.linker.resolve(strict=True) if args.linker else build_linker()
     with tempfile.TemporaryDirectory(prefix="bald-static-link-") as tmp:
-        print(dict(sorted(verify(binary, Path(tmp)).items())))
+        validator = args.validator.resolve(strict=True) if args.validator else None
+        print(dict(sorted(verify(binary, Path(tmp), validator).items())))

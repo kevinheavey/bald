@@ -1,4 +1,4 @@
-//! Independent checks for cold, static x86-64 executables and ordered direct objects.
+//! Independent checks for static x86-64 executables and ordered direct objects.
 //! See the package README for the exact input contract.
 #![forbid(unsafe_code)]
 
@@ -15,6 +15,8 @@ use std::fmt;
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Options {
     pub stripped: bool,
+    /// The link uses the ordinary x86-64 incremental text reservation policy.
+    pub reserved: bool,
     pub text: Option<u64>,
     pub data: Option<u64>,
 }
@@ -61,6 +63,19 @@ fn ordinary(section: &Section<'_>) -> bool {
     )
 }
 
+// Enumerate the admissible slot sizes using wide integers. Require the
+// smallest power of two or intervening half step that covers all headroom.
+fn reserved_size(size: u64) -> Result<u64, Error> {
+    if size == 0 {
+        return Ok(0);
+    }
+    let need = u128::from(size) * 3 / 2 + 48;
+    (5..64)
+        .flat_map(|power| [1u64 << power, 3u64 << (power - 1)])
+        .find(|&capacity| u128::from(capacity) >= need)
+        .ok_or_else(|| Error::Unsupported("unrepresentable text reservation".into()))
+}
+
 #[derive(Default)]
 struct Layout<'a> {
     expected: Coverage,
@@ -69,7 +84,7 @@ struct Layout<'a> {
 }
 
 impl<'a> Layout<'a> {
-    fn add(&mut self, file: usize, obj: &Elf<'a>) -> Result<(), Error> {
+    fn add(&mut self, file: usize, obj: &Elf<'a>, reserved: bool) -> Result<(), Error> {
         if obj.kind != 1 || obj.sections.is_empty() || !obj.segments.is_empty() {
             return Err(Error::Unsupported("expected a direct ET_REL input".into()));
         }
@@ -92,7 +107,8 @@ impl<'a> Layout<'a> {
             let end = self.sizes.entry(s.name).or_default();
             let start =
                 end.checked_next_multiple_of(align).ok_or_else(|| Error::Unsupported("alignment overflow".into()))?;
-            *end = start.checked_add(s.size).ok_or_else(|| Error::Unsupported("section extent overflow".into()))?;
+            let extent = if reserved && s.name == b".text" { reserved_size(s.size)? } else { s.size };
+            *end = start.checked_add(extent).ok_or_else(|| Error::Unsupported("section extent overflow".into()))?;
             if s.size != 0 {
                 self.expected.sections += 1;
                 self.expected.bytes = self
@@ -152,7 +168,7 @@ pub fn validate(options: &Options, inputs: &[&[u8]], image: &[u8]) -> Result<Cov
     let mut bindings = Bindings::default();
     for (file, bytes) in inputs.iter().enumerate() {
         let obj = parse(bytes).map_err(|s| Error::Unsupported(format!("input {file}: {s}")))?;
-        layout.add(file, &obj).map_err(|e| e.context(&format!("input {file}")))?;
+        layout.add(file, &obj, options.reserved).map_err(|e| e.context(&format!("input {file}")))?;
         bindings.add(file, &obj).map_err(|e| e.context(&format!("input {file}")))?;
         objects.push(obj);
     }
@@ -222,4 +238,19 @@ pub fn validate(options: &Options, inputs: &[&[u8]], image: &[u8]) -> Result<Cov
         )));
     }
     Ok(coverage)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::reserved_size;
+
+    #[test]
+    fn reservations_use_the_smallest_fitting_slot() {
+        for (bytes, capacity) in [(0, 0), (1, 64), (11, 64), (12, 96), (32, 96), (33, 128), (54, 192)] {
+            assert_eq!(reserved_size(bytes), Ok(capacity));
+        }
+        assert_eq!(reserved_size((1 << 63) - 32), Ok(3 << 62));
+        assert!(reserved_size((1 << 63) - 31).is_err());
+        assert!(reserved_size(u64::MAX).is_err());
+    }
 }
