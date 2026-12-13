@@ -1,0 +1,63 @@
+#![cfg(all(target_arch = "x86_64", target_os = "linux", not(kani)))]
+#![forbid(unsafe_code)]
+
+mod common;
+
+use bald_validate::{Error, Options, validate};
+use bald_validate_elf::parse;
+use common::{assemble, link};
+
+#[test]
+fn pooled_addresses_are_checked_even_when_both_strings_are_valid() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = assemble(
+        dir.path(),
+        "entry.o",
+        r#"
+        .section .rodata.str1.1,"aMS",@progbits,1
+        .Lfirst: .asciz "first"
+        .Lhost: .asciz "hello"
+        .Ldup: .asciz "hello"
+        .Ltail: .asciz "lo"
+        .text
+        .globl _start
+        _start:
+            mov $.Lfirst,%edi
+            mov $.Lhost,%edi
+            mov $.Ldup,%edi
+            lea .Lhost+1(%rip),%rax
+            lea .Ltail(%rip),%rax
+            ret
+        .data
+            .quad .Lfirst, .Lhost, .Ldup, .Ltail
+            .quad .rodata.str1.1+13, .Ltail+1
+        "#,
+    );
+    for stripped in [false, true] {
+        let options = Options { stripped, ..Options::default() };
+        let good = link(dir.path(), &["entry.o"], false, stripped);
+        let report = validate(&options, &[&input], &good).unwrap();
+        assert_eq!((report.sections, report.fields, report.bytes), (3, 11, 21 + 30 + 48));
+        let out = parse(&good).unwrap();
+        let section = |name| out.sections.iter().find(|s| s.name == name).unwrap();
+        let data = section(b".data".as_slice());
+        let pointer = |i: usize| &data.data[i * 8..i * 8 + 8];
+        assert_ne!(pointer(0), pointer(1));
+        assert_eq!(pointer(1), pointer(2));
+        for n in 1..6 {
+            let at = data.offset as usize + n * 8;
+            let mut bad = good.clone();
+            bad[at..at + 8].copy_from_slice(pointer(0));
+            let err = validate(&options, &[&input], &bad).unwrap_err();
+            assert!(matches!(&err, Error::Contradiction(s) if s.contains("expected target")), "{err}");
+        }
+
+        // Every stored string byte and terminator also needs a source.
+        let pool = section(b".rodata".as_slice());
+        for i in 0..pool.data.len() {
+            let mut bad = good.clone();
+            bad[pool.offset as usize + i] ^= 0x80;
+            assert!(matches!(validate(&options, &[&input], &bad), Err(Error::Contradiction(_))));
+        }
+    }
+}

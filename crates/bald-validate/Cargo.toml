@@ -11,6 +11,9 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+bald-validate-pie = { path = "../bald-validate-pie" }
+bald-validate-placement = { path = "../bald-validate-placement" }
+bald-validate-merge = { path = "../bald-validate-merge" }
 bald-validate-archive = { path = "../bald-validate-archive" }
 bald-validate-frames = { path = "../bald-validate-frames" }
 bald-validate-elf = { path = "../bald-validate-elf" }

@@ -1,0 +1,218 @@
+#![forbid(unsafe_code)]
+
+use bald_validate_elf::{Elf, Rela, Section, Symbol};
+use bald_validate_merge::{Error, Pool, check};
+use std::collections::BTreeSet;
+
+const BASE: u64 = 0x402000;
+
+fn input(data: &[u8]) -> Elf<'_> {
+    let strings = Section {
+        name: b".rodata.str1.1",
+        kind: 1,
+        flags: 0x32,
+        addr: 0,
+        offset: 0,
+        size: data.len() as u64,
+        align: 1,
+        entsize: 1,
+        link: 0,
+        info: 0,
+        data,
+    };
+    let other = Section { name: b".data", flags: 3, size: 16, entsize: 0, data: &[0; 16], ..strings };
+    let section = Symbol { name: b"", kind: 3, bind: 0, vis: 0, section: 1, value: 0, size: 0 };
+    Elf {
+        kind: 1,
+        entry: 0,
+        phoff: 0,
+        sections: vec![Section { flags: 0, ..other }, strings, other],
+        segments: Vec::new(),
+        symbols: vec![Symbol { kind: 0, section: 0, ..section }, section],
+        relas: Vec::new(),
+    }
+}
+
+fn output(data: &[u8]) -> Elf<'_> {
+    let mut image = input(data);
+    image.kind = 2;
+    image.sections[1].name = b".rodata";
+    image.sections[1].addr = BASE;
+    image
+}
+
+fn pool(obj: &Elf<'_>, image: &Elf<'_>) -> Result<Pool, Error> {
+    check(std::slice::from_ref(obj), image, &BTreeSet::new(), 0, false)
+}
+
+fn reference(addend: i64) -> Rela {
+    Rela { section: 2, offset: 0, kind: 1, symbol: 1, addend }
+}
+
+#[test]
+fn every_original_byte_maps_to_its_entry_even_after_reordering() {
+    // Includes non-UTF-8 data and a duplicate string in the original section.
+    let bytes = b"xy\0a\xffxy\0xy\0abc\0";
+    let mut obj = input(bytes);
+    for (out, offsets) in
+        [(b"abc\0a\xffxy\0".as_slice(), [6, 4, 6, 0]), (b"xy\0abc\0a\xffxy\0".as_slice(), [0, 7, 0, 3])]
+    {
+        for (start, dest, length) in [(0, offsets[0], 3), (3, offsets[1], 5), (8, offsets[2], 3), (11, offsets[3], 4)] {
+            for i in 0..length {
+                let r = reference(start + i);
+                obj.relas = vec![r];
+                let p = pool(&obj, &output(out)).unwrap();
+                assert_eq!((p.sections, p.bytes, p.output_size), (1, bytes.len() as u64, out.len() as u64));
+                let actual = p.resolve(0, &r).unwrap().wrapping_add_signed(r.addend);
+                assert_eq!(actual, BASE + dest + i as u64);
+            }
+        }
+    }
+}
+
+#[test]
+fn mixed_plain_prefix_and_alignment_are_checked_separately() {
+    let mut obj = input(b"ABCDxy\0\0xy\0");
+    obj.sections[1].align = 4;
+    obj.relas = vec![reference(9)];
+    let run = |data: &[u8]| {
+        let mut out = output(data);
+        out.sections[1].align = 4;
+        out.sections[1].flags = 2;
+        out.sections[1].entsize = 0;
+        check(std::slice::from_ref(&obj), &out, &BTreeSet::new(), 3, false)
+    };
+    let p = run(b"foo\0\0\0\0\0ABCDxy\0").unwrap();
+    assert_eq!(p.resolve(0, &obj.relas[0]).unwrap() + 9, BASE + 13);
+    for bad in
+        [b"foo!\0\0\0\0ABCDxy\0".as_slice(), b"foo\0\0\0!\0ABCDxy\0", b"foo\0\0\0\0\0ABCDxy\0\0", b"foo\0\0\0\0\0ABC\0"]
+    {
+        assert!(matches!(run(bad), Err(Error::Contradiction(_))), "{bad:?}");
+    }
+    let mut unaligned = input(b"abcxy\0\0\0xy\0");
+    unaligned.sections[1].align = 4;
+    let mut image = output(b"abcxy\0");
+    image.sections[1].align = 4;
+    assert!(matches!(pool(&unaligned, &image), Err(Error::Contradiction(_))));
+    image.sections[1].addr += 1;
+    assert!(matches!(pool(&obj, &image), Err(Error::Contradiction(_))));
+    let plain = input(b"abc\0xy\0");
+    assert!(matches!(check(&[plain], &output(b"abc\0xy\0"), &BTreeSet::new(), 4, false), Err(Error::Contradiction(_))));
+}
+
+#[test]
+fn no_unknown_missing_or_unterminated_strings() {
+    let obj = input(b"cat\0dog\0");
+    for bad in [
+        b"".as_slice(),
+        b"dog\0",
+        b"cat\0dog",
+        b"cat\0dog!\0",
+        b"catdog\0",
+        b"cat\0dog\0cat\0",
+        b"cat\0dog\0\0",
+        b"scat\0dog\0",
+    ] {
+        assert!(matches!(pool(&obj, &output(bad)), Err(Error::Contradiction(_))), "{bad:?}");
+    }
+    let mut wrong_width = output(b"cat\0dog\0");
+    wrong_width.sections[1].entsize = 4;
+    assert!(matches!(pool(&obj, &wrong_width), Err(Error::Contradiction(_))));
+    let mut duplicate = output(b"cat\0dog\0");
+    duplicate.sections.push(duplicate.sections[1]);
+    assert!(matches!(pool(&obj, &duplicate), Err(Error::Contradiction(_))));
+}
+
+#[test]
+fn ambiguous_destinations_and_unsupported_input_are_refused() {
+    for (before, after) in [
+        (b"mycat\0cat\0bigcat\0".as_slice(), b"mycat\0bigcat\0".as_slice()),
+        (b"one\0one\0", b"one\0one\0"),
+        (b"no terminator", b"no terminator\0"),
+    ] {
+        assert!(matches!(pool(&input(before), &output(after)), Err(Error::Unsupported(_))));
+    }
+    let out = output(b"a\0");
+    for index in 0..7 {
+        let mut obj = input(b"a\0");
+        match index {
+            0 => obj.sections[1].entsize = 2,
+            1 => obj.sections[1].flags |= 1,
+            2 => obj.sections[1].name = b".data",
+            3 => obj.symbols[1].bind = 1,
+            4 => obj.symbols[1].value = 1,
+            5 => obj.relas.push(Rela { section: 1, ..reference(0) }),
+            _ => obj.sections[1].align = 3,
+        }
+        assert!(matches!(pool(&obj, &out), Err(Error::Unsupported(_))));
+    }
+}
+
+#[test]
+fn object_identity_and_dead_sources() {
+    let mut objects = [input(b"cat\0"), input(b"dog\0cat\0"), input(b"dead\0")];
+    let r = reference(1);
+    for obj in &mut objects {
+        obj.relas = vec![r];
+    }
+    let out = output(b"dog\0cat\0");
+    let dead = BTreeSet::from([(2, 1), (2, 2)]);
+    let p = check(&objects, &out, &dead, 0, true).unwrap();
+    assert_eq!((p.sections, p.bytes), (2, 12));
+    assert_eq!(p.resolve(0, &r), Some(BASE + 4));
+    assert_eq!(p.resolve(1, &r), Some(BASE));
+    assert_eq!(p.resolve(2, &r), None);
+    assert!(matches!(check(&objects, &out, &BTreeSet::from([(2, 1)]), 0, true), Err(Error::Unsupported(_))));
+    objects[2].sections[1].entsize = 2;
+    assert!(matches!(check(&objects, &out, &dead, 0, true), Err(Error::Unsupported(_))));
+}
+
+#[test]
+fn label_addends_are_separate_from_section_offsets() {
+    let mut obj = input(b"first\0tail\0");
+    let out = output(b"tail\0first\0");
+    for addend in [-1, 11, i64::MAX, i64::MIN] {
+        obj.relas = vec![reference(addend)];
+        assert!(matches!(pool(&obj, &out), Err(Error::Unsupported(_))));
+    }
+    obj.sections[2].flags = 6;
+    obj.relas = vec![Rela { kind: 2, ..reference(2) }];
+    assert!(matches!(pool(&obj, &out), Err(Error::Unsupported(_))));
+    obj.symbols[1] = Symbol { name: b".Ltail", kind: 0, value: 6, ..obj.symbols[1] };
+    for (kind, addend) in [(2, -4), (2, -3), (1, 1), (10, 4), (11, 0)] {
+        let r = Rela { kind, ..reference(addend) };
+        obj.relas = vec![r];
+        assert_eq!(pool(&obj, &out).unwrap().resolve(0, &r), Some(BASE));
+    }
+    for addend in [-1, 5, i64::MIN, i64::MAX] {
+        obj.relas = vec![reference(addend)];
+        assert!(matches!(pool(&obj, &out), Err(Error::Unsupported(_))));
+    }
+}
+
+#[test]
+fn reordered_constants_after_strings_require_exact_contents_and_alignment() {
+    let source = b"ABCD1234ABCD";
+    let mut constants = input(source);
+    constants.sections[1] =
+        Section { name: b".rodata.cst4", flags: 0x12, align: 4, entsize: 4, ..constants.sections[1] };
+    let r = reference(10);
+    constants.relas.push(r);
+    let inputs = [input(b"abc\0"), constants];
+    let run = |data: &[u8]| {
+        let mut out = output(data);
+        out.sections[1] = Section { flags: 2, align: 4, entsize: 0, ..out.sections[1] };
+        check(&inputs, &out, &BTreeSet::new(), 1, false)
+    };
+    let bytes = b"xabc\0\0\0\0\x31\x32\x33\x34ABCD";
+    let p = run(bytes).unwrap();
+    assert_eq!((p.sections, p.bytes, p.output_size), (2, 16, 16));
+    assert_eq!(p.resolve(1, &r).unwrap().wrapping_add_signed(r.addend), BASE + 14);
+    for i in 1..bytes.len() {
+        let mut bad = *bytes;
+        bad[i] ^= 0x80;
+        assert!(matches!(run(&bad), Err(Error::Contradiction(_))), "{i}");
+    }
+    assert!(matches!(run(&bytes[..15]), Err(Error::Contradiction(_))));
+    assert!(matches!(run(b"xabc\0\0\0\0ABCDABCD"), Err(Error::Contradiction(_))));
+}

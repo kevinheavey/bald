@@ -1,13 +1,16 @@
-//! Independent checks for static x86-64 executables and ordered objects and regular GNU archives.
+//! Independent checks for x86-64 executables and ordered objects and regular GNU archives.
 //! See the package README for the exact input contract.
 #![forbid(unsafe_code)]
 
 mod binding;
 mod fields;
 mod gc;
-mod replaced;
+use bald_validate_placement::{
+    Location,
+    ordinary::{Layout, family},
+};
 
-use bald_validate_elf::{Elf, ReadError, Section, mapping, parse};
+use bald_validate_elf::{Elf, ReadError, mapping, parse, properties};
 use binding::Bindings;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -20,8 +23,10 @@ pub struct Options {
     pub gc_sections: bool,
     /// The link uses the ordinary x86-64 incremental text reservation policy.
     pub reserved: bool,
-    /// Unstripped per-function incremental code with a frame search table.
+    /// Unstripped incremental code and data with independent placement evidence.
     pub replaced: bool,
+    /// Require ET_DYN and check the specified dynamic pointer representation.
+    pub pie: Option<bald_validate_pie::Mode>,
     pub text: Option<u64>,
     pub data: Option<u64>,
 }
@@ -35,6 +40,8 @@ pub struct Coverage {
     pub bytes: u64,
     /// Live unwind descriptions, checked separately from ordinary contributions.
     pub frames: usize,
+    /// Relative rebases required by the PIE's input fields.
+    pub dynamic_fields: usize,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -63,62 +70,26 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-// A suffix changes the input identity, never its output permissions.
-// Reject special ordering and RELRO classes before computing placement.
-fn family(name: &[u8]) -> Option<&'static [u8]> {
-    for base in [b".text".as_slice(), b".rodata", b".data", b".bss"] {
-        if name == base {
-            return Some(base);
-        }
-        if let Some(suffix) = name.strip_prefix(base).and_then(|n| n.strip_prefix(b".")) {
-            let first = suffix.split(|&b| b == b'.').next()?;
-            if first.is_empty()
-                || base == b".text"
-                    && matches!(first, b"hot" | b"unlikely" | b"startup" | b"exit" | b"sorted" | b"cold")
-                || base == b".data" && matches!(first, b"rel" | b"relro")
-            {
-                return None;
-            }
-            return Some(base);
+impl From<bald_validate_placement::Error> for Error {
+    fn from(error: bald_validate_placement::Error) -> Self {
+        match error {
+            bald_validate_placement::Error::Unsupported(s) => Self::Unsupported(s),
+            bald_validate_placement::Error::Contradiction(s) => Self::Contradiction(s),
         }
     }
-    None
 }
 
-fn ordinary(section: &Section<'_>, gc: bool, name: &[u8]) -> bool {
-    let flags = if gc { section.flags & !gc::RETAIN } else { section.flags };
-    matches!((name, section.kind, flags), (b".text", 1, 6) | (b".rodata", 1, 2) | (b".data", 1, 3) | (b".bss", 8, 3))
-}
-
-// Enumerate the admissible slot sizes using wide integers. Require the
-// smallest power of two or intervening half step that covers all headroom.
-fn reserved_size(size: u64) -> Result<u64, Error> {
-    if size == 0 {
-        return Ok(0);
-    }
-    let need = u128::from(size) * 3 / 2 + 48;
-    (5..64)
-        .flat_map(|power| [1u64 << power, 3u64 << (power - 1)])
-        .find(|&capacity| u128::from(capacity) >= need)
-        .ok_or_else(|| Error::Unsupported("unrepresentable text reservation".into()))
-}
-
-#[derive(Default)]
-struct Layout {
-    expected: Coverage,
-    sizes: BTreeMap<&'static [u8], u64>,
-    offsets: BTreeMap<(usize, usize), u64>,
-}
-
-impl Layout {
-    fn add(&mut self, file: usize, obj: &Elf<'_>, options: &Options, dead: &gc::Discarded) -> Result<(), Error> {
+fn inventory(objects: &[Elf<'_>], options: &Options, dead: &gc::Discarded) -> Result<(Layout, Coverage), Error> {
+    let mut layout = Layout::default();
+    let mut expected = Coverage::default();
+    for (file, obj) in objects.iter().enumerate() {
         if obj.kind != 1 || obj.sections.is_empty() || !obj.segments.is_empty() {
             return Err(Error::Unsupported("expected a direct ET_REL input".into()));
         }
         for (idx, s) in obj.sections.iter().enumerate() {
             if s.kind == 4 && obj.sections[s.info].name != b".eh_frame" && !dead.contains(&(file, s.info)) {
                 // Count advertised records independently from decoded rows.
-                self.expected.fields += s.data.len() / 24;
+                expected.fields += s.data.len() / 24;
             }
             if s.flags & 2 == 0 {
                 if matches!(s.kind, 0 | 2 | 3 | 4) || matches!(s.name, b".note.GNU-stack" | b".comment") && s.kind == 1
@@ -127,81 +98,65 @@ impl Layout {
                 }
                 return Err(Error::Unsupported(format!("metadata section {idx}")));
             }
-            if s.name == b".eh_frame" {
-                continue; // Frame PC references describe code but never keep it alive.
+            if matches!(s.name, b".eh_frame" | b".note.gnu.property") {
+                continue; // Checked separately below.
             }
-            let align = s.align.max(1);
-            let name = family(s.name).unwrap_or_default();
-            if !ordinary(s, options.gc_sections, name) || !align.is_power_of_two() {
-                return Err(Error::Unsupported(format!("input section {idx} {:?}", String::from_utf8_lossy(s.name))));
+            let discarded = dead.contains(&(file, idx));
+            if !bald_validate_merge::is_merge(s) {
+                layout.add((file, idx), s, discarded, options.gc_sections, options.reserved)?;
             }
-            if dead.contains(&(file, idx)) {
-                continue;
-            }
-            let end = self.sizes.entry(name).or_default();
-            let start =
-                end.checked_next_multiple_of(align).ok_or_else(|| Error::Unsupported("alignment overflow".into()))?;
-            let extent = if options.reserved && name == b".text" { reserved_size(s.size)? } else { s.size };
-            *end = start.checked_add(extent).ok_or_else(|| Error::Unsupported("section extent overflow".into()))?;
-            if s.size != 0 {
-                self.expected.sections += 1;
-                self.expected.bytes = self
-                    .expected
+            if !discarded && s.size != 0 {
+                expected.sections += 1;
+                expected.bytes = expected
                     .bytes
                     .checked_add(s.size)
                     .ok_or_else(|| Error::Unsupported("input byte count overflow".into()))?;
             }
-            self.offsets.insert((file, idx), start);
         }
-        Ok(())
     }
-
-    fn locate(&self, image: &Elf<'_>, gc: bool) -> Result<BTreeMap<&'static [u8], usize>, Error> {
-        let mut sections = BTreeMap::new();
-        for (idx, s) in image.sections.iter().enumerate() {
-            if s.flags & 2 == 0 {
-                continue;
-            }
-            if matches!(s.name, b".eh_frame" | b".eh_frame_hdr") {
-                continue;
-            }
-            if !ordinary(s, gc, s.name) {
-                return Err(Error::Contradiction(format!("unexpected allocated output section {idx}")));
-            }
-            let Some((&name, &size)) = self.sizes.get_key_value(s.name) else {
-                if s.size == 0 {
-                    continue;
-                }
-                return Err(Error::Contradiction(format!("unexplained output section {idx}")));
-            };
-            if s.size != size || sections.insert(name, idx).is_some() {
-                return Err(Error::Contradiction(format!(
-                    "duplicate or wrong extent for {:?}",
-                    String::from_utf8_lossy(name)
-                )));
-            }
-        }
-        for (&name, &size) in &self.sizes {
-            if size != 0 && !sections.contains_key(name) {
-                return Err(Error::Contradiction(format!("missing output {:?}", String::from_utf8_lossy(name))));
-            }
-        }
-        Ok(sections)
-    }
-}
-
-#[derive(Clone, Copy)]
-struct Location {
-    output: usize,
-    address: u64,
+    Ok((layout, expected))
 }
 
 type Locations = BTreeMap<(usize, usize), Location>;
 
 /// Verify an image for the specified invocation. The input order includes repeated files.
 pub fn validate(options: &Options, inputs: &[&[u8]], image: &[u8]) -> Result<Coverage, Error> {
-    if options.replaced && (options.reserved || options.stripped || !options.gc_sections) {
-        return Err(Error::Unsupported("re-placement needs unstripped GC and no fixed slots".into()));
+    check(options, inputs, image, None).map(|(c, _)| c)
+}
+
+/// Each older image must pass in order before any of its bytes can be
+/// evidence for an inactive range. No caller-supplied "verified" flag.
+pub fn validate_history<'a>(
+    options: &Options,
+    history: impl IntoIterator<Item = (&'a [u8], Vec<&'a [u8]>)>,
+    inputs: &[&[u8]],
+    image: &[u8],
+) -> Result<Coverage, Error> {
+    if !options.replaced {
+        return Err(Error::Unsupported("prior images require re-placement".into()));
+    }
+    let mut previous = None;
+    for (stage, (bytes, objects)) in history.into_iter().enumerate() {
+        let (_, verified) = check(options, &objects, bytes, previous.as_ref())
+            .map_err(|e| e.context(&format!("history stage {stage}")))?;
+        previous = Some(verified);
+    }
+    check(options, inputs, image, previous.as_ref()).map(|(c, _)| c)
+}
+
+fn check<'a>(
+    options: &Options,
+    inputs: &[&[u8]],
+    image: &'a [u8],
+    previous: Option<&Elf<'_>>,
+) -> Result<(Coverage, Elf<'a>), Error> {
+    if options.pie.is_some()
+        && (options.replaced || options.reserved || options.text.is_some() || options.data.is_some())
+    {
+        return Err(Error::Unsupported("PIE with incremental or fixed layout".into()));
+    }
+    if options.replaced && (options.reserved || options.stripped) {
+        return Err(Error::Unsupported("re-placement needs unstripped output and no fixed slots".into()));
     }
     let selected;
     let inputs = if inputs.iter().any(|b| b.starts_with(b"!<arch>\n")) {
@@ -214,7 +169,6 @@ pub fn validate(options: &Options, inputs: &[&[u8]], image: &[u8]) -> Result<Cov
         inputs
     };
     let mut objects = Vec::new();
-    let mut layout = Layout::default();
     let mut bindings = Bindings::default();
     for (file, bytes) in inputs.iter().enumerate() {
         let obj = parse(bytes).map_err(|s| Error::Unsupported(format!("input {file}: {s}")))?;
@@ -223,40 +177,45 @@ pub fn validate(options: &Options, inputs: &[&[u8]], image: &[u8]) -> Result<Cov
     }
     bindings.complete(options.gc_sections)?;
     let dead = if options.gc_sections { gc::discarded(&objects, &bindings)? } else { gc::Discarded::new() };
-    for (file, obj) in objects.iter().enumerate() {
-        layout.add(file, obj, options, &dead).map_err(|e| e.context(&format!("input {file}")))?;
-    }
+    let (layout, expected) = inventory(&objects, options, &dead)?;
     let output_error = |error| match error {
         ReadError::Unsupported(reason) => Error::Unsupported(reason),
         ReadError::Malformed(reason) => Error::Contradiction(reason),
     };
-    let out = parse(image).map_err(output_error)?;
+    let out =
+        if options.pie.is_some() { bald_validate_elf::parse_pie(image) } else { parse(image) }.map_err(output_error)?;
     if !out.relas.is_empty() {
         return Err(Error::Unsupported("retained output relocation records".into()));
     }
-    mapping::check(&out, options.text, options.data, options.replaced.then_some(image)).map_err(output_error)?;
-    let locations = if options.replaced {
-        replaced::locate(&objects, &out, &layout)?
+    if options.pie.is_some() {
+        mapping::check_pie(&out).map_err(output_error)?;
     } else {
-        let sections = layout.locate(&out, options.gc_sections)?;
-        let mut locations = Locations::new();
-        for (&(file, idx), &offset) in &layout.offsets {
-            let s = objects[file].sections[idx];
-            if let Some(&output) = sections.get(family(s.name).unwrap_or_default()) {
-                let address = out.sections[output]
-                    .addr
-                    .checked_add(offset)
-                    .ok_or_else(|| Error::Contradiction("address overflow".into()))?;
-                if !address.is_multiple_of(s.align.max(1)) {
-                    return Err(Error::Contradiction(format!("input {file}, section {idx}: misaligned")));
-                }
-                locations.insert((file, idx), Location { output, address });
-            }
-        }
-        locations
+        mapping::check(&out, options.text, options.data, options.replaced.then_some(image)).map_err(output_error)?;
+    }
+    properties::check(&objects, &out).map_err(output_error)?;
+    let plain = layout.rodata_size();
+    let pool =
+        bald_validate_merge::check(&objects, &out, &dead, plain, options.gc_sections).map_err(|error| match error {
+            bald_validate_merge::Error::Unsupported(s) => Error::Unsupported(s),
+            bald_validate_merge::Error::Contradiction(s) => Error::Contradiction(s),
+        })?;
+    let pooled = (pool.sections > 0).then_some(pool.output_size);
+    let locations = if options.replaced {
+        let merged: Vec<_> = out
+            .sections
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| pooled.is_some() && s.name == b".rodata" && s.flags & 2 != 0)
+            .map(|(i, _)| (i, plain, pool.output_size))
+            .collect();
+        bald_validate_placement::locate_with_history(&objects, &out, layout.live(), &merged, previous)?
+    } else {
+        layout.locate(&objects, &out, options.gc_sections, pooled, |name| {
+            options.pie.is_some() && bald_validate_pie::generated(name)
+        })?
     };
     bindings.check_symbols(&objects, &locations, &out, options.stripped, &dead)?;
-    let mut coverage = Coverage::default();
+    let mut coverage = Coverage { sections: pool.sections, bytes: pool.bytes, ..Coverage::default() };
     for (file, obj) in objects.iter().enumerate() {
         let mut tables = BTreeMap::<usize, Vec<_>>::new();
         for rela in &obj.relas {
@@ -265,7 +224,12 @@ pub fn validate(options: &Options, inputs: &[&[u8]], image: &[u8]) -> Result<Cov
             }
         }
         for (idx, s) in obj.sections.iter().enumerate() {
-            if s.flags & 2 == 0 || s.size == 0 || s.name == b".eh_frame" || dead.contains(&(file, idx)) {
+            if s.flags & 2 == 0
+                || s.size == 0
+                || matches!(s.name, b".eh_frame" | b".note.gnu.property")
+                || bald_validate_merge::is_merge(s)
+                || dead.contains(&(file, idx))
+            {
                 continue;
             }
             let loc = locations.get(&(file, idx)).ok_or_else(|| Error::Contradiction("missing placement".into()))?;
@@ -279,8 +243,8 @@ pub fn validate(options: &Options, inputs: &[&[u8]], image: &[u8]) -> Result<Cov
                     .ok_or_else(|| Error::Contradiction("truncated output contribution".into()))?;
                 let mut relas = tables.remove(&idx).unwrap_or_default();
                 relas.sort_by_key(|r| r.offset);
-                coverage.fields += fields::check(s.data, actual, loc.address, &relas, |symbol| {
-                    bindings.address(&objects, &locations, file, symbol)
+                coverage.fields += fields::check(s.data, actual, loc.address, &relas, |r| {
+                    pool.resolve(file, r).map_or_else(|| bindings.address(&objects, &locations, file, r.symbol), Ok)
                 })
                 .map_err(|e| e.context(&format!("input {file}, section {idx}")))?;
             }
@@ -292,11 +256,8 @@ pub fn validate(options: &Options, inputs: &[&[u8]], image: &[u8]) -> Result<Cov
             return Err(Error::Unsupported(format!("input {file}: relocation outside initialized contributions")));
         }
     }
-    if layout.expected != coverage {
-        return Err(Error::Contradiction(format!(
-            "incomplete scan, expected {:?}, checked {coverage:?}",
-            layout.expected
-        )));
+    if expected != coverage {
+        return Err(Error::Contradiction(format!("incomplete scan, expected {:?}, checked {coverage:?}", expected)));
     }
     coverage.frames = bald_validate_frames::check(
         &objects,
@@ -308,20 +269,22 @@ pub fn validate(options: &Options, inputs: &[&[u8]], image: &[u8]) -> Result<Cov
         bald_validate_frames::Error::Unsupported(s) => Error::Unsupported(s),
         bald_validate_frames::Error::Contradiction(s) => Error::Contradiction(s),
     })?;
-    Ok(coverage)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::reserved_size;
-
-    #[test]
-    fn reservations_use_the_smallest_fitting_slot() {
-        for (bytes, capacity) in [(0, 0), (1, 64), (11, 64), (12, 96), (32, 96), (33, 128), (54, 192)] {
-            assert_eq!(reserved_size(bytes), Ok(capacity));
-        }
-        assert_eq!(reserved_size((1 << 63) - 32), Ok(3 << 62));
-        assert!(reserved_size((1 << 63) - 31).is_err());
-        assert!(reserved_size(u64::MAX).is_err());
+    if let Some(mode) = options.pie {
+        coverage.dynamic_fields = bald_validate_pie::check(
+            &objects,
+            &out,
+            |file, section| locations.get(&(file, section)).map(|loc| loc.address),
+            |file, r| {
+                if let Some(target) = pool.resolve(file, r) {
+                    return Some(target);
+                }
+                let row = r.symbol;
+                bindings.target(file, row, objects[file].symbols[row]).ok().flatten()?;
+                bindings.address(&objects, &locations, file, row).ok()
+            },
+            mode,
+        )
+        .map_err(output_error)?;
     }
+    Ok((coverage, out))
 }

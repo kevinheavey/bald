@@ -1,0 +1,189 @@
+//! Exercise the placement proof without a linker or a reader. Positions
+//! and named anchors are the evidence under test. The complete validator
+//! also checks mappings, contributions, bindings and relocation fields.
+#![forbid(unsafe_code)]
+
+use bald_validate_elf::{Elf, Section, Symbol};
+use bald_validate_placement::{Error, Location, locate, locate_with_history};
+
+fn section<'a>(name: &'a [u8], addr: u64, data: &'a [u8]) -> Section<'a> {
+    let flags = match name {
+        b".text" | b".bald.text" => 6,
+        b".rodata" | b".bald.rodata" => 2,
+        _ => 3,
+    };
+    Section {
+        name,
+        kind: 1,
+        flags,
+        addr,
+        size: data.len() as u64,
+        data,
+        align: 1,
+        entsize: 0,
+        offset: 0,
+        info: 0,
+        link: 0,
+    }
+}
+
+fn local(name: &[u8], section: usize, value: u64) -> Symbol<'_> {
+    Symbol { name, bind: 0, kind: 0, vis: 0, section, value, size: 0 }
+}
+
+fn elf<'a>(kind: u16, sections: &[Section<'a>], symbols: &[Symbol<'a>]) -> Elf<'a> {
+    // Match ELF section numbering. Placement never relies on symbol order.
+    let mut all = vec![Section { flags: 0, kind: 0, ..section(b"", 0, &[]) }];
+    all.extend(sections);
+    Elf { kind, entry: 0, phoff: 0, sections: all, segments: vec![], relas: vec![], symbols: symbols.to_vec() }
+}
+
+#[test]
+fn local_aliases_place_both_bodies_even_after_weak_preemption() {
+    let body = section(b".text", 0, &[1, 2, 3, 4]);
+    let target = Symbol { bind: 1, kind: 2, size: 4, ..local(b"target", 1, 0) };
+    let inputs = [
+        elf(1, &[body], &[local(b"left", 1, 1), Symbol { bind: 2, ..target }]),
+        elf(1, &[body], &[local(b"right", 1, 2), target]),
+    ];
+    let live = [((0, 1), b".text".as_slice()), ((1, 1), b".text")];
+    let outputs =
+        [section(b".text", 0x1000, &[0xcc; 8]), section(b".bald.text", 0x2000, &[0xcc, 1, 2, 3, 4, 1, 2, 3, 4, 0xcc])];
+    for (a, b) in [(0x2001, 0x2005), (0x2005, 0x2001)] {
+        let mut out = elf(
+            2,
+            &outputs,
+            &[local(b"right", 2, b + 2), local(b"left", 2, a + 1), Symbol { section: 2, value: b, ..target }],
+        );
+        let result = locate(&inputs, &out, live, &[]).unwrap();
+        assert_eq!(result[&(0, 1)], Location { output: 2, address: a });
+        assert_eq!(result[&(1, 1)], Location { output: 2, address: b });
+        out.symbols[1].value = b + 1;
+        assert!(matches!(locate(&inputs, &out, live, &[]), Err(Error::Contradiction(_))));
+        out.symbols.remove(1);
+        assert!(matches!(locate(&inputs, &out, live, &[]), Err(Error::Contradiction(_))));
+    }
+    // A GC link with only the second definition live can use its global name.
+    let mut inputs = inputs;
+    inputs[1].symbols.remove(0);
+    inputs[0].symbols.remove(0);
+    let out = elf(2, &[body], &[target]);
+    assert!(locate(&inputs, &out, [live[1]], &[]).is_ok());
+    assert!(matches!(locate(&inputs, &out, live, &[]), Err(Error::Unsupported(_))));
+}
+
+#[test]
+fn accept_only_consistent_evidence_for_one_contribution() {
+    let input = section(b".data", 0, &[1, 2, 3, 4]);
+    let inputs = [elf(1, &[input], &[local(b"a", 1, 1), local(b"b", 1, 3)])];
+    let live = [((0, 1), b".data".as_slice())];
+    let outputs = [section(b".bald.data", 0x1000, input.data)];
+    let a = local(b"a", 1, 0x1001);
+    let b = local(b"b", 1, 0x1003);
+    let check = |symbols: &[Symbol<'_>]| locate(&inputs, &elf(2, &outputs, symbols), live, &[]);
+    assert!(check(&[a, b]).is_ok());
+    for bad in [
+        local(b"a", 1, 0),
+        local(b"a", 1, 0x1002),
+        local(b"a", 2, 0x1001),
+        Symbol { size: 1, ..a },
+        Symbol { bind: 1, ..a },
+    ] {
+        assert!(matches!(check(&[bad, b]), Err(Error::Contradiction(_))));
+    }
+    assert!(matches!(check(&[a, b, b]), Err(Error::Contradiction(_))));
+}
+
+#[test]
+fn writable_data_and_bss_must_have_disjoint_aligned_ranges_in_the_right_family() {
+    for name in [b".data".as_slice(), b".bss"] {
+        let bss = name == b".bss";
+        let input = Section {
+            align: 4,
+            size: 4,
+            kind: if bss { 8 } else { 1 },
+            ..section(name, 0, if bss { &[] } else { &[0; 4] })
+        };
+        let inputs = [elf(1, &[input, input], &[local(b"a", 1, 0), local(b"b", 2, 0)])];
+        let live = [((0, 1), name), ((0, 2), name)];
+        let output = Section { addr: 0x1000, size: 12, data: if bss { &[] } else { &[0; 12] }, ..input };
+        let check = |s: Section<'_>, addr| {
+            locate(&inputs, &elf(2, &[s], &[local(b"a", 1, 0x1000), local(b"b", 1, addr)]), live, &[])
+        };
+        assert!(check(output, 0x1008).is_ok());
+        for addr in [0x1000, 0x1005, 0xffc, 0x100c, u64::MAX] {
+            assert!(matches!(check(output, addr), Err(Error::Contradiction(_))));
+        }
+        assert!(matches!(check(Section { name: b".data.rel.ro", ..output }, 0x1008), Err(Error::Contradiction(_))));
+        if !bss {
+            let changed = Section { data: &[0, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0], ..output };
+            assert!(matches!(check(changed, 0x1008), Err(Error::Unsupported(_))));
+        }
+    }
+}
+
+#[test]
+fn retained_data_requires_an_exact_checked_predecessor_and_cannot_replace_live_evidence() {
+    let original = section(b".rodata", 0x1000, &[1, 2, 3, 4]);
+    let inputs = [elf(1, &[section(b".rodata", 0, original.data)], &[local(b"table", 1, 1)])];
+    let live = [((0, 1), b".rodata".as_slice())];
+    let original_image = elf(2, &[original], &[local(b"table", 1, 0x1001)]);
+    assert!(locate(&inputs, &original_image, live, &[]).is_ok());
+    let retired = elf(2, &[original], &[]);
+    assert!(matches!(locate(&[], &retired, [], &[]), Err(Error::Unsupported(_))));
+    assert!(locate_with_history(&[], &retired, [], &[], Some(&original_image)).is_ok());
+    let moved = section(b".bald.rodata", 0x3000, original.data);
+    let restored = elf(2, &[original, moved], &[local(b"table", 2, 0x3001)]);
+    let check = |previous: &Elf<'_>| locate_with_history(&inputs, &restored, live, &[], Some(previous));
+    assert_eq!(check(&retired).unwrap()[&(0, 1)], Location { output: 2, address: 0x3000 });
+    for wrong in [
+        Section { data: &[1, 2, 3, 5], ..original },
+        Section { addr: 0x2000, ..original },
+        Section { offset: 8, ..original },
+        Section { name: b".data", ..original },
+    ] {
+        assert!(matches!(check(&elf(2, &[wrong], &[])), Err(Error::Contradiction(_))));
+    }
+    assert!(matches!(
+        locate_with_history(&inputs, &retired, live, &[], Some(&original_image)),
+        Err(Error::Contradiction(_))
+    ));
+}
+
+#[test]
+fn merged_data_owns_exactly_its_checked_interval() {
+    let ordinary = section(b".rodata", 0, b"xyz");
+    let inputs = [elf(1, &[ordinary], &[local(b"a", 1, 0)])];
+    let live = [((0, 1), b".rodata".as_slice())];
+    let s = section(b".rodata", 0x1000, b"xyzabc\0");
+    let out = elf(2, &[s], &[local(b"a", 1, s.addr)]);
+    assert!(locate(&inputs, &out, live, &[(1, 3, 7)]).is_ok());
+    for ranges in [&[(1, 2, 7)][..], &[(1, 3, 8)], &[(1, 3, 7), (1, 3, 7)], &[(1, 7, 3)], &[(1, 0, 0)], &[(2, 3, 7)]] {
+        assert!(matches!(locate(&inputs, &out, live, ranges), Err(Error::Contradiction(_))));
+    }
+    let pool = elf(2, &[Section { flags: 50, entsize: 1, ..s }], &[]);
+    assert!(locate(&[], &pool, [], &[(1, 0, 7)]).is_ok());
+    assert!(matches!(locate(&[], &pool, [], &[(1, 1, 7)]), Err(Error::Contradiction(_))));
+}
+
+#[test]
+fn every_alignment_and_retired_code_byte_is_checked() {
+    // Gap between the end of one function and a 32-byte-aligned input.
+    let pad =
+        [0x66, 0x2e, 0x0f, 0x1f, 0x84, 0, 0, 0, 0, 0, 0x66, 0x2e, 0x0f, 0x1f, 0x84, 0, 0, 0, 0, 0, 0x0f, 0x1f, 0x40, 0];
+    let first = section(b".text", 0, &[1; 8]);
+    let second = Section { align: 32, ..section(b".text", 0, &[2; 14]) };
+    let inputs = [elf(1, &[first, second], &[local(b"a", 1, 0), local(b"b", 2, 0)])];
+    let live = [((0, 1), b".text".as_slice()), ((0, 2), b".text")];
+    let bytes = [first.data, &pad, second.data, &[0x66, 0x90, 0xcc, 0xcc, 0xcc]].concat();
+    let check = |data: &[u8]| {
+        let out = elf(2, &[section(b".text", 0x1000, data)], &[local(b"a", 1, 0x1000), local(b"b", 1, 0x1020)]);
+        locate(&inputs, &out, live, &[])
+    };
+    assert!(check(&bytes).is_ok());
+    for i in (8..32).chain(46..bytes.len()) {
+        let mut changed = bytes.clone();
+        changed[i] ^= 1;
+        assert!(matches!(check(&changed), Err(Error::Contradiction(_))), "byte {i}");
+    }
+}
