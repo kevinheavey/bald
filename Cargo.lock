@@ -6670,7 +6670,7 @@ dependencies = [
 
 [[package]]
 name = "bald-jobserver"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "bald-alloc-pages",
  "bald-cache-placement",
