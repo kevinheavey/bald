@@ -13759,15 +13759,18 @@ dependencies = [
  "bald-aarch64-memtag",
  "bald-aarch64-pauth",
  "bald-aarch64-pauth-got",
+ "bald-address-domains",
  "bald-elf-abi",
  "bald-elf-arch-dynamic",
  "bald-elf-incr-loader",
  "bald-elf-ppc64",
+ "bald-elf-relr",
  "bald-elf-types",
  "bald-error",
  "bald-got-types",
  "bald-input-origins",
  "bald-input-types",
+ "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-types",
  "bald-output-dyn-records",
@@ -13780,6 +13783,7 @@ dependencies = [
  "bald-reloc",
  "bald-reloc-scan",
  "bald-resolve-types",
+ "bald-test-support-output-section",
 ]
 
 [[package]]

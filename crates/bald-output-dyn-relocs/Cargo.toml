@@ -37,6 +37,10 @@ bald-relink-reuse.workspace = true
 
 
 [dev-dependencies]
+bald-address-domains.workspace = true
+bald-elf-relr.workspace = true
+bald-layout-merge-types.workspace = true
+bald-test-support-output-section = { path = "../bald-test-support-output-section" }
 
 [lints]
 workspace = true
