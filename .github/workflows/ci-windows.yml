@@ -322,13 +322,10 @@ jobs:
         env:
           PROFILE: ${{ steps.snapshot.outputs.profile }}
           EXCLUDE: ${{ steps.obsolete.outputs.exclude }}
+          CARGO_BUILD_BUILD_DIR: D:/b
         run: |
           temp=$(cygpath -u "$RUNNER_TEMP")
-          options=()
-          if [[ "$EXCLUDE" == true ]]; then
-            options=(--anchored --no-wildcards --exclude-from="$temp/exclusions.txt")
-          fi
-          if tar -C /d/b --format=pax "${options[@]}" -cf - inputs.json "$PROFILE" | zstd -T0 -1 --long=27 -f -o "$temp/windows-build.tar.zst"; then
+          if python scripts/ci/windows-build.py pack; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
             echo "$GITHUB_RUN_ID" > "$temp/windows-build-run"
           else
