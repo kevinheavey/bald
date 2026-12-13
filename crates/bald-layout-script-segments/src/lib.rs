@@ -502,7 +502,11 @@ fn layout_retained(
                     Lma::new(lma.map_err(|_| {
                         bald_error::invalid_invocation("section load address exceeds the address space")
                     })?);
-                lma_end = u128::from(o.lma.get()) + if is_tbss(o) { 0 } else { u128::from(o.size) };
+                // `.tbss` takes no room in the load image: neither its aligned
+                // start nor its size moves the load cursor.
+                if !is_tbss(o) {
+                    lma_end = u128::from(o.lma.get()) + u128::from(o.size);
+                }
                 segment.offset.checked_add(o.lma.get().wrapping_sub(segment.paddr))
             } else {
                 o.addr.checked_sub(segment.vaddr).and_then(|delta| segment.offset.checked_add(delta))
