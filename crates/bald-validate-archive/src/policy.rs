@@ -1,7 +1,7 @@
 //! Selection depends on the argument and symbol orders, before GC.
 //! Object indices identify occurrences, even for equal bytes or repeated paths.
 
-use crate::{Error, Mode, Name, Object, Operand};
+use crate::{Error, Exports, Mode, Name, Object, Operand, Strength};
 use std::collections::{BTreeMap, BTreeSet};
 
 type Providers<'a> = BTreeMap<Name<'a>, usize>;
@@ -10,21 +10,50 @@ type Providers<'a> = BTreeMap<Name<'a>, usize>;
 struct Selection<'a> {
     order: Vec<usize>,
     loaded: BTreeSet<usize>,
-    defined: BTreeMap<Name<'a>, bool>,
+    defined: BTreeMap<Name<'a>, Strength>,
+    tls: BTreeMap<Name<'a>, bool>,
+    groups: BTreeMap<Name<'a>, Exports<'a>>,
     needed: BTreeSet<Name<'a>>,
 }
 
 impl<'a> Selection<'a> {
     fn take(&mut self, i: usize, obj: &Object<'a>) -> Result<(), Error> {
-        for &(name, strong) in &obj.definitions {
-            let already_strong = self.defined.entry(name).or_default();
-            if *already_strong && strong {
+        for &(name, tls) in &obj.tls {
+            if self.tls.insert(name, tls).is_some_and(|old| old != tls) {
+                return Err(Error::Unsupported(format!(
+                    "inconsistent TLS class for {:?}",
+                    String::from_utf8_lossy(name)
+                )));
+            }
+        }
+        // Identical export sets preserve the names available for extraction.
+        // Leave the actual owner and its byte/field checks to group selection.
+        let mut discarded = BTreeSet::new();
+        for (&signature, exports) in &obj.groups {
+            if let Some(first) = self.groups.get(signature) {
+                if first != exports {
+                    return Err(Error::Unsupported(format!(
+                        "different exports for COMDAT {:?}",
+                        String::from_utf8_lossy(signature)
+                    )));
+                }
+                discarded.extend(exports.keys().copied());
+            } else {
+                self.groups.insert(signature, exports.clone());
+            }
+        }
+        for &(name, rank) in &obj.definitions {
+            if discarded.contains(name) {
+                continue;
+            }
+            let previous = self.defined.entry(name).or_insert(Strength::Weak);
+            if *previous == Strength::Strong && rank == Strength::Strong {
                 return Err(Error::Contradiction(format!(
                     "duplicate strong definition {:?}",
                     String::from_utf8_lossy(name)
                 )));
             }
-            *already_strong |= strong;
+            *previous = (*previous).max(rank);
             self.needed.remove(name);
         }
         self.needed.extend(obj.demands.iter().copied().filter(|name| !self.defined.contains_key(name)));
@@ -33,8 +62,15 @@ impl<'a> Selection<'a> {
         Ok(())
     }
 
-    fn eligible(&self, obj: &Object<'_>) -> bool {
-        obj.definitions.iter().any(|(name, _)| self.needed.contains(name))
+    fn eligible(&self, obj: &Object<'_>, mode: Mode) -> bool {
+        // GNU also seeks a concrete strong provider for a common symbol.
+        // Another common or a weak definition is not such a provider.
+        obj.definitions.iter().any(|(name, rank)| {
+            self.needed.contains(name)
+                || mode != Mode::BaldLld
+                    && *rank == Strength::Strong
+                    && self.defined.get(name) == Some(&Strength::Common)
+        })
     }
 
     // GNU continues the current pass before rescanning earlier members.
@@ -49,7 +85,7 @@ impl<'a> Selection<'a> {
                     loop {
                         let before_file = self.order.len();
                         for i in op.objects.clone() {
-                            if !self.loaded.contains(&i) && (!op.lazy || self.eligible(&objects[i])) {
+                            if !self.loaded.contains(&i) && (!op.lazy || self.eligible(&objects[i], mode)) {
                                 self.take(i, &objects[i])?;
                             }
                         }
@@ -113,7 +149,12 @@ impl<'a> Selection<'a> {
         let mut current = first;
         loop {
             let obj = &objects[current];
-            if current >= requester || obj.definitions.iter().any(|(name, _)| self.defined.contains_key(name)) {
+            if current >= requester
+                || obj
+                    .definitions
+                    .iter()
+                    .any(|(name, rank)| *rank == Strength::Common || self.defined.contains_key(name))
+            {
                 return Err(Error::Unsupported("nonisolated backward archive demand".into()));
             }
             self.take(current, obj)?;
@@ -166,7 +207,7 @@ impl<'a> Selection<'a> {
             let start = self.order.len();
             for i in op.objects.clone() {
                 let obj = &objects[i];
-                if op.lazy && !self.eligible(obj) {
+                if op.lazy && !self.eligible(obj, Mode::BaldLld) {
                     for &(name, _) in &obj.definitions {
                         providers.entry(name).or_insert(i);
                     }

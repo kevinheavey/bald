@@ -72,6 +72,9 @@ fn check_loads(
     let mut sections: Vec<_> = elf
         .sections
         .iter()
+        // The separately checked TLS module zero-fills .tbss. It can
+        // overlap ordinary data and does not occupy space in a PT_LOAD.
+        .filter(|s| !(!pie && s.name == b".tbss" && s.kind == 8 && s.flags == 0x403))
         .filter(|s| s.flags & 2 != 0 && (s.size != 0 || replaced.is_some() && s.name.starts_with(b".bald.")))
         .collect();
     sections.sort_unstable_by_key(|s| s.addr);
@@ -113,6 +116,7 @@ fn check_loads(
                 continue;
             }
             GNU_RELRO => continue,
+            7 if !pie => continue, // PT_TLS is checked against the input module.
             // The property checker matches note payloads and their headers.
             NOTE | GNU_PROPERTY if properties => continue,
             2 | 3 if pie => continue,
@@ -205,7 +209,10 @@ fn protected_prefix(
     relro: &mut Option<&Segment>,
 ) -> Result<(usize, u64), Error> {
     let protected = |s: &&Section<'_>| {
-        matches!(s.name, b".preinit_array" | b".init_array" | b".fini_array" | b".data.rel.ro" | b".dynamic" | b".got")
+        matches!(
+            s.name,
+            b".preinit_array" | b".init_array" | b".fini_array" | b".data.rel.ro" | b".dynamic" | b".got" | b".tdata"
+        )
     };
     let count = sections.iter().take_while(|s| protected(s)).count();
     if sections[count..].iter().any(protected) {
@@ -257,7 +264,11 @@ fn check_contents(
             {
                 4
             }
+            b".gnu.version_r" | b".rela.plt" if pie => 4,
+            b".plt" if pie && s.kind == 1 && s.flags == 6 => 5,
+            b".got.plt" if pie && s.kind == 1 && s.flags == 3 => 6,
             b".dynamic" if pie => 6,
+            b".tdata" if !pie && s.kind == 1 && s.flags == 0x403 => 6,
             b".preinit_array" | b".init_array" | b".fini_array" if !pie => 6,
             b".got" | b".got.plt" if !pie && s.kind == 1 && s.flags == 3 => 6,
             b".data.rel.ro" if s.kind == 1 && s.flags == 3 => 6,
@@ -269,9 +280,13 @@ fn check_contents(
         // GNU ld may share the header load with data at the next page.
         let after_headers = prefix != 0 && cursor == header_end && s.addr.is_multiple_of(PAGE);
         let after_relro = index != 0 && index == protected;
+        // GNU ld places the three reserved lazy PLT words immediately
+        // before the RELRO boundary. Every JUMP_SLOT remains writable.
+        let lazy_prefix =
+            pie && after_relro && s.name == b".got.plt" && s.size > 24 && end(s.addr, 24)? == end(p.vaddr, relro_size)?;
         let alignment = if after_headers || after_relro { align.max(PAGE) } else { align };
         // A shrinking search table can leave unused entries before .eh_frame.
-        let placement = if frames && s.name == b".eh_frame" {
+        let placement = if lazy_prefix || frames && s.name == b".eh_frame" {
             s.addr >= cursor && s.addr.is_multiple_of(align)
         } else {
             cursor.checked_next_multiple_of(alignment) == Some(s.addr)

@@ -1,0 +1,90 @@
+//! Treat version numbers as image-local aliases. Prove the version name,
+//! hash and owning file, without imposing a particular numbering.
+use crate::providers::{Imports, Version};
+use crate::{Dependency, half, string, word};
+use bald_validate_dynsym::hash;
+use bald_validate_elf::{ReadError, dynamic};
+use object::elf;
+use std::collections::{BTreeMap, BTreeSet};
+
+pub(super) struct Versions<'a> {
+    rows: Option<&'a [u8]>,
+    names: BTreeMap<u16, Version<'a>>,
+}
+
+impl<'a> Versions<'a> {
+    pub fn lookup(&self, row: usize) -> Result<(u16, Option<Version<'a>>), ReadError> {
+        let index = self.rows.map_or(elf::VER_NDX_GLOBAL, |v| half(&v[row * 2..]));
+        let version = match index {
+            elf::VER_NDX_LOCAL | elf::VER_NDX_GLOBAL => None,
+            _ => Some(*self.names.get(&index).ok_or("unknown client version index")?),
+        };
+        Ok((index, version))
+    }
+}
+
+pub(super) fn read<'a>(
+    view: &mut dynamic::Tables<'a>,
+    libraries: &[Dependency<'_>],
+    imports: &Imports<'_>,
+) -> Result<Versions<'a>, ReadError> {
+    let mut expected = imports.keys().filter_map(|&(_, version)| version).collect::<BTreeSet<_>>();
+    let mut versions = Versions { rows: None, names: BTreeMap::new() };
+    let rows = view.section(b".gnu.version");
+    let needs = view.section(b".gnu.version_r");
+    if expected.is_empty() {
+        if rows.is_some() || needs.is_some() {
+            return Err("unexpected client version tables".into());
+        }
+        return Ok(versions);
+    }
+    let rows = rows.ok_or("missing client versions")?;
+    let needs = needs.ok_or("missing client version requirements")?;
+    view.tags.require(elf::DT_VERSYM, rows.addr)?;
+    view.tags.require(elf::DT_VERNEED, needs.addr)?;
+    view.tags.require(elf::DT_VERNEEDNUM, needs.info as u64)?;
+    if rows.size / 2 != view.symbols.size / 24 || rows.data.get(..2) != Some(&[0; 2]) {
+        return Err("invalid client version index table".into());
+    }
+    versions.rows = Some(rows.data);
+    let strings = view.strings.data;
+    let (records, tail) = needs.data.as_chunks::<16>();
+    let mut entries = records.iter();
+    let mut seen = BTreeSet::new();
+    for file in 0..needs.info {
+        let header = entries.next().ok_or("short version requirement")?;
+        let count = usize::from(half(&header[2..]));
+        let next = if file + 1 == needs.info { 0 } else { (count + 1) * 16 };
+        if half(header) != elf::VER_NEED_CURRENT
+            || count == 0
+            || word(&header[8..]) != 16
+            || word(&header[12..]) as usize != next
+        {
+            return Err("wrong version requirement header".into());
+        }
+        let soname = string(strings, u64::from(word(&header[4..])))?;
+        let provider = libraries.iter().position(|d| d.library.soname() == soname).ok_or("unknown version provider")?;
+        if !seen.insert(provider) {
+            return Err("duplicate version provider".into());
+        }
+        for i in 0..count {
+            let aux = entries.next().ok_or("short version auxiliary record")?;
+            let index = half(&aux[6..]);
+            let name = string(strings, u64::from(word(&aux[8..])))?;
+            let next = if i + 1 == count { 0 } else { 16 };
+            if word(aux) != hash::sysv(name)
+                || half(&aux[4..]) != 0
+                || word(&aux[12..]) != next
+                || !(2..=elf::VERSYM_VERSION).contains(&index)
+                || !expected.remove(&(provider, name))
+                || versions.names.insert(index, (provider, name)).is_some()
+            {
+                return Err("wrong required version or provider".into());
+            }
+        }
+    }
+    if !expected.is_empty() || entries.next().is_some() || !tail.is_empty() {
+        return Err("missing or surplus version requirements".into());
+    }
+    Ok(versions)
+}

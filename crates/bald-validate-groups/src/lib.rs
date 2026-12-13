@@ -65,6 +65,38 @@ impl Selection {
     }
 }
 
+/// COMDAT signature controlling each input section, including an ordered
+/// section that follows a grouped owner. Archive lookup can compare the
+/// exported names before the selected population is known.
+pub fn signatures<'a>(obj: &Elf<'a>) -> Result<Vec<Option<&'a [u8]>>, ReadError> {
+    let mut member_of = vec![None; obj.sections.len()];
+    let mut seen = BTreeSet::new();
+    for (index, group) in obj.sections.iter().enumerate().filter(|(_, s)| s.kind == elf::SHT_GROUP) {
+        members(obj, index, group, &mut member_of)?;
+        let name = obj.symbols[group.info].name;
+        if !seen.insert(name) {
+            return Err(ReadError::Unsupported(format!(
+                "repeated COMDAT signature {:?}",
+                String::from_utf8_lossy(name)
+            )));
+        }
+    }
+    let mut result = Vec::with_capacity(obj.sections.len());
+    for (index, s) in obj.sections.iter().enumerate() {
+        let mut group = member_of[index];
+        if (s.flags & GROUP != 0) != group.is_some() {
+            return Err(format!("SHF_GROUP mismatch in section {index}").into());
+        }
+        if s.flags & ORDERED != 0 {
+            let owner = obj.sections.get(s.link).ok_or("invalid SHF_LINK_ORDER index")?;
+            check_ordered(s, owner, group, member_of[s.link])?;
+            group = member_of[s.link];
+        }
+        result.push(group.map(|id| obj.symbols[obj.sections[id].info].name));
+    }
+    Ok(result)
+}
+
 /// Select the first group with each byte-string signature. Validate every
 /// group, including those a previous occurrence will cause us to discard.
 pub fn select(objects: &[Elf<'_>]) -> Result<Selection, ReadError> {

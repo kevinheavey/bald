@@ -1,5 +1,6 @@
 //! Static symbol resolution and reachability from the selected input objects.
 #![forbid(unsafe_code)]
+pub mod debug;
 pub mod gc;
 use bald_validate_placement::{Location, ordinary::family};
 use gc::Discarded;
@@ -53,7 +54,7 @@ fn value(s: Symbol<'_>, locations: &Locations, file: usize) -> Result<(usize, u6
 }
 
 fn local(s: &Symbol<'_>) -> bool {
-    s.bind == 0 && s.kind <= 2 && !s.name.is_empty() && !s.name.starts_with(b".L")
+    s.bind == 0 && (s.kind <= 2 || s.kind == 6) && !s.name.is_empty() && !s.name.starts_with(b".L")
 }
 
 impl<'a> Bindings<'a> {
@@ -68,23 +69,29 @@ impl<'a> Bindings<'a> {
             if s.section == 0 && bald_validate_startup::is_boundary(s.name) {
                 continue;
             }
-            if s.bind > 2 || s.vis != 0 || s.kind > 3 || s.bind != 0 && (s.kind == 3 || s.name.is_empty()) {
+            if s.bind > 2
+                || s.vis != 0
+                || s.kind > 3 && s.kind != 6
+                || s.bind != 0 && (s.kind == 3 || s.name.is_empty())
+            {
                 return Err(Error::Unsupported(format!("symbol {row} metadata")));
             }
             // GNU ld -r emits section labels even on nonallocated metadata.
             if (s.bind, s.kind, s.size, s.value) == (0, 3, 0, 0)
                 && s.name.is_empty()
-                && obj
-                    .sections
-                    .get(s.section)
-                    .is_some_and(|s| s.flags & 2 == 0 && matches!(s.name, b".note.GNU-stack" | b".comment"))
+                && obj.sections.get(s.section).is_some_and(|s| {
+                    debug::is_debug(s) || s.flags & 2 == 0 && matches!(s.name, b".note.GNU-stack" | b".comment")
+                })
                 && !obj.relas.iter().any(|r| r.symbol == row)
             {
                 continue;
             }
             if s.name == b"_GLOBAL_OFFSET_TABLE_" {
                 if (s.section, s.bind, s.kind, s.size, s.value) != (0, 1, 0, 0, 0)
-                    || !obj.relas.iter().any(|r| bald_validate_got::is_got(r.kind))
+                    || !obj
+                        .relas
+                        .iter()
+                        .any(|r| bald_validate_got::is_got(r.kind) || bald_validate_tls::is_tpoff(r.kind))
                 {
                     return Err(Error::Unsupported("unexpected GOT symbol".into()));
                 }
@@ -101,6 +108,9 @@ impl<'a> Bindings<'a> {
                 .get(s.section)
                 .filter(|sec| sec.flags & 2 != 0)
                 .ok_or_else(|| Error::Unsupported(format!("symbol {row} outside ordinary sections")))?;
+            if s.kind != 3 && (s.kind == 6) != bald_validate_tls::is_tls(section) {
+                return Err(Error::Unsupported("symbol type disagrees with TLS storage".into()));
+            }
             if s.value > section.size || s.size > section.size - s.value {
                 return Err(Error::Unsupported(format!("symbol {row} outside its contribution")));
             }
@@ -115,8 +125,8 @@ impl<'a> Bindings<'a> {
         Ok(())
     }
 
-    pub fn complete(&self, gc: bool) -> Result<(), Error> {
-        if !gc && let Some(&name) = self.required.iter().find(|name| !self.defs.contains_key(**name)) {
+    pub fn complete(&self, defer_unresolved: bool) -> Result<(), Error> {
+        if !defer_unresolved && let Some(&name) = self.required.iter().find(|name| !self.defs.contains_key(**name)) {
             return Err(Error::Contradiction(format!("unresolved strong name {:?}", label(name))));
         }
         if !self.defs.contains_key(b"_start".as_slice()) {
@@ -173,6 +183,19 @@ impl<'a> Bindings<'a> {
             return Ok(());
         }
 
+        let placed = |sym: Symbol<'_>, file| {
+            let (section, address) = value(sym, locations, file)?;
+            let address = if sym.kind == 6 {
+                out.segments
+                    .iter()
+                    .find(|p| p.kind == 7)
+                    .and_then(|p| address.checked_sub(p.vaddr))
+                    .ok_or_else(|| Error::Contradiction("TLS symbol outside module".into()))?
+            } else {
+                address
+            };
+            Ok::<_, Error>((section, address))
+        };
         let mut globals = BTreeMap::new();
         let mut locals = BTreeMap::new();
         for s in &out.symbols {
@@ -215,7 +238,7 @@ impl<'a> Bindings<'a> {
                 }
                 continue;
             }
-            let (section, address) = value(expected, locations, d.file)?;
+            let (section, address) = placed(expected, d.file)?;
             if !globals.get(name).is_some_and(|s| {
                 (s.section, s.value, s.size, s.kind, s.bind, s.vis)
                     == (section, address, expected.size, expected.kind, expected.bind, expected.vis)
@@ -229,7 +252,7 @@ impl<'a> Bindings<'a> {
                 if obj.sections.get(s.section).is_some_and(|s| s.kind == 17) || dead.contains(&(file, s.section)) {
                     continue;
                 }
-                let (section, address) = value(s, locations, file)?;
+                let (section, address) = placed(s, file)?;
                 let count = locals
                     .get_mut(&(s.name, s.kind, s.size, section, address))
                     .filter(|n| **n > 0)

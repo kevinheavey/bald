@@ -2,7 +2,7 @@
 //! No lookup can traverse a chain twice, even on malformed inputs.
 use crate::{Export, long, word};
 
-pub(super) fn sysv(name: &[u8]) -> u32 {
+pub fn sysv(name: &[u8]) -> u32 {
     name.iter().fold(0u32, |hash, &byte| {
         let next = (hash << 4).wrapping_add(u32::from(byte));
         (next ^ ((next & 0xf000_0000) >> 24)) & 0x0fff_ffff
@@ -13,12 +13,16 @@ fn gnu(name: &[u8]) -> u32 {
     name.iter().fold(5381u32, |hash, &byte| hash.wrapping_mul(33).wrapping_add(u32::from(byte)))
 }
 
-pub(super) fn check_sysv(bytes: &[u8], exports: &[Export<'_>]) -> Result<(), &'static str> {
+pub fn check_sysv<'a>(bytes: &[u8], symbols: usize, name: impl Fn(usize) -> &'a [u8]) -> Result<(), &'static str> {
     let (records, tail) = bytes.as_chunks::<4>();
     let [nbucket, nchain, words @ ..] = records else { return Err("short SysV hash") };
     let buckets = word(nbucket) as usize;
     let count = word(nchain) as usize;
-    if !tail.is_empty() || buckets == 0 || count != exports.len() + 1 || words.len().checked_sub(buckets) != Some(count)
+    if !tail.is_empty()
+        || buckets == 0
+        || count == 0
+        || count != symbols
+        || words.len().checked_sub(buckets) != Some(count)
     {
         return Err("invalid SysV hash dimensions");
     }
@@ -33,7 +37,7 @@ pub(super) fn check_sysv(bytes: &[u8], exports: &[Export<'_>]) -> Result<(), &'s
             if row >= count || reached[row] {
                 return Err("invalid or repeated SysV hash row");
             }
-            if sysv(exports[row - 1].symbol.name) as usize % buckets != bucket {
+            if sysv(name(row)) as usize % buckets != bucket {
                 return Err("SysV hash cannot find symbol");
             }
             reached[row] = true;
@@ -118,7 +122,7 @@ fn sysv_single_bucket_reaches_both_rows_exactly_once() {
     bytes[8..12].copy_from_slice(&head.to_le_bytes());
     bytes[16..20].copy_from_slice(&a.to_le_bytes());
     bytes[20..].copy_from_slice(&b.to_le_bytes());
-    let accepted = check_sysv(&bytes, &[export(1, b"a"), export(2, b"c")]).is_ok();
+    let accepted = check_sysv(&bytes, 3, |row| if row == 1 { b"a" } else { b"c" }).is_ok();
     assert!(accepted == matches!((head, a, b), (1, 2, 0) | (2, 0, 1)));
     kani::cover!(accepted && head == 2, "reverse order");
     kani::cover!(!accepted && head == 1 && a == 2 && b == 1, "cycle");

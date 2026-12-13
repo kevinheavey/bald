@@ -244,3 +244,97 @@ fn ambiguous_fallback_orders_are_outside_the_profile() {
     }
     assert!(select_with(Mode::Gnu, &interleaved, None).is_ok());
 }
+
+#[test]
+fn common_may_pull_a_concrete_definition_in_gnu_mode_only() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let entry = object(dir, "root.o", ".globl _start\n_start: .quad a\n");
+    let common = object(dir, "common.o", ".comm a,4,4\n");
+    let larger = object(dir, "larger.o", ".comm a,16,16\n");
+    object(dir, "weak.o", ".weak a\na: ret\n");
+    let strong = object(dir, "strong.o", ".globl a\n.hidden a\na: ret\n");
+    let absolute = object(dir, "absolute.o", ".globl a\n.protected a\n.set a,0x33\n");
+    let start = archive(dir, "common.a", &["common.o"]);
+    let weak = archive(dir, "weak.a", &["larger.o", "weak.o"]);
+    let ordinary = archive(dir, "strong.a", &["strong.o"]);
+    let abs = archive(dir, "abs.a", &["absolute.o"]);
+    for (provider, expected) in [(&ordinary, &strong), (&abs, &absolute)] {
+        let inputs = [file(&entry), file(&start), file(&weak), file(provider)];
+        for mode in [Mode::Gnu, Mode::BaldGnu] {
+            assert_eq!(select_with(mode, &inputs, None).unwrap(), [&entry[..], &common, expected]);
+        }
+        assert_eq!(select_with(Mode::BaldLld, &inputs, None).unwrap(), [&entry[..], &common]);
+    }
+    assert_eq!(select(&[&entry, &common, &larger, &weak]).unwrap(), [&entry[..], &common, &larger]);
+    assert_eq!(select(&[&entry, &abs, &start]).unwrap(), [&entry[..], &absolute]);
+}
+
+#[test]
+fn common_from_a_group_member_can_trigger_an_earlier_archive() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let entry = object(dir, "root.o", ".globl _start\n_start: .quad b\n");
+    let common = object(dir, "common.o", ".globl b\nb: ret\n.comm a,4,4\n");
+    let strong = object(dir, "strong.o", ".globl a\na: ret\n");
+    let first = archive(dir, "first.a", &["strong.o"]);
+    let second = archive(dir, "second.a", &["common.o"]);
+    let mut args = [file(&entry), file(&first), file(&second)];
+    assert_eq!(select_with(Mode::BaldGnu, &args, None).unwrap(), [&entry[..], &common]);
+    args[1].group = Some(7);
+    args[2].group = Some(7);
+    assert_eq!(select_with(Mode::BaldGnu, &args, None).unwrap(), [&entry[..], &common, &strong]);
+    assert_eq!(select_with(Mode::BaldLld, &args, None).unwrap(), [&entry[..], &common]);
+}
+
+#[test]
+fn tls_members_are_indexed_but_only_selected_symbols_can_conflict() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let plain = object(dir, "plain.o", ".globl _start\n_start: .quad slot\n");
+    let user = object(dir, "user.o", ".globl _start\n_start: mov %fs:slot@tpoff,%edi\n");
+    let weak = object(dir, "weak.o", ".globl _start\n.weak slot\n_start: mov %fs:slot@tpoff,%edi\n");
+    let slot = object(dir, "tls.o", ".section .tdata,\"awT\",@progbits\n.globl slot\n.hidden slot\nslot: .quad 5\n");
+    let other = object(dir, "other.o", ".globl slot\nslot: ret\n");
+    let library = archive(dir, "slots.a", &["tls.o", "other.o"]);
+    assert_eq!(select(&[&user, &library]).unwrap(), [&user[..], &slot]);
+    assert_eq!(select(&[&weak, &library]).unwrap(), [&weak[..]]);
+    assert_eq!(select(&[&plain, &other, &library]).unwrap(), [&plain[..], &other]);
+    assert!(matches!(select(&[&plain,&library]),Err(Error::Unsupported(reason)) if reason.contains("TLS class")));
+}
+
+#[test]
+fn comdat_exports_and_their_associations_must_agree_before_coalescing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let entry = object(dir, "root.o", ".globl _start\n_start: .quad left,right\n");
+    let source = |name, body, export| {
+        format!(
+            r#"
+        .globl {name}
+        {name}: ret
+        .section .text.handler,"axG",@progbits,key,comdat
+        .globl handler
+        handler: {body}
+        .section .rodata.meta,"ao",@progbits,.text.handler
+        .globl {export}
+        {export}: .quad handler
+    "#
+        )
+    };
+    let left = object(dir, "left.o", &source("left", "ret", "anchor"));
+    let right = object(dir, "right.o", &source("right", "call extra", "anchor"));
+    let extra = object(dir, "extra.o", ".globl extra\nextra: ret\n");
+    let lib = archive(dir, "pair.a", &["left.o", "right.o", "extra.o"]);
+    let args = [file(&entry), file(&lib)];
+    for mode in [Mode::BaldGnu, Mode::BaldLld] {
+        // Even the losing handler introduces an archive demand before GC.
+        assert_eq!(select_with(mode, &args, None).unwrap(), [&entry[..], &left, &right, &extra]);
+    }
+    object(dir, "right.o", &source("right", "ret", "other"));
+    let bad = archive(dir, "bad.a", &["left.o", "right.o"]);
+    assert!(matches!(select(&[&entry,&bad]),Err(Error::Unsupported(s)) if s.contains("different exports")));
+    object(dir, "right.o", &source("right", "ret", "anchor").replace("key", "not_the_same"));
+    let conflict = archive(dir, "conflict.a", &["left.o", "right.o"]);
+    assert!(matches!(select(&[&entry,&conflict]),Err(Error::Contradiction(s)) if s.contains("duplicate strong")));
+}

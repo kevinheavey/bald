@@ -1,0 +1,307 @@
+#![cfg(all(target_os = "linux", target_arch = "x86_64", not(kani)))]
+#![forbid(unsafe_code)]
+
+use bald_validate::{Error, Options, validate_client, validate_library};
+use bald_validate_client::{Client, Dependency, Request, Search};
+use bald_validate_dynsym::{HashStyle, Library};
+use bald_validate_elf::{Elf, Section, parse_pie};
+use std::fs;
+use std::os::unix::process::CommandExt;
+use std::path::Path;
+use std::process::Command;
+
+const INTERP: &str = "/lib64/ld-linux-x86-64.so.2";
+const SEARCH: &str = "$ORIGIN/libs:/lib";
+
+fn run(dir: &Path, cmd: &mut Command) {
+    let output = cmd.current_dir(dir).output().unwrap();
+    assert!(output.status.success(), "{cmd:?}: {output:?}");
+}
+
+fn assemble(dir: &Path, source: &str) -> Vec<u8> {
+    let source = format!("{source}\n.section .note.GNU-stack,\"\",@progbits\n");
+    fs::write(dir.join("input.s"), source).unwrap();
+    run(dir, Command::new("as").args(["--64", "-o", "input.o", "input.s"]));
+    fs::read(dir.join("input.o")).unwrap()
+}
+
+fn linker() -> Command {
+    let mut ld = if let Some(path) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") {
+        let mut cmd = Command::new(fs::canonicalize(path).unwrap());
+        // GNU and LLD differ on a weak import first seen in a skipped
+        // provider. See scripts/probe-weak-version.py.
+        cmd.arg0("ld.bfd").args(["--no-fork", "--threads=1", "--no-incremental"]);
+        cmd
+    } else {
+        let mut cmd = Command::new("ld.bfd");
+        cmd.args(["--no-dynamic-linker", "-z", "separate-code"]);
+        cmd
+    };
+    ld.args(["--build-id=none", "--hash-style=both"]);
+    ld
+}
+
+struct Provider {
+    object: Vec<u8>,
+    image: Vec<u8>,
+    name: String,
+    script: String,
+}
+
+impl Provider {
+    fn build(dir: &Path, name: &str, version: u8) -> Self {
+        let source = format!(
+            r#"
+            .globl body
+            .type body,@function
+            body: mov ${version}, %eax
+            ret
+            .size body,.-body
+            .symver body,public@@V{version},remove
+            .globl only_{name}
+            .type only_{name},@function
+            only_{name}: ret
+            .size only_{name},.-only_{name}
+        "#
+        );
+        let object = assemble(dir, &source);
+        let script = format!("V{version} {{}};");
+        let name = format!("lib{name}.so");
+        fs::write(dir.join("script"), &script).unwrap();
+        run(dir, linker().args(["-shared", "-soname", &name, "--version-script=script", "-o", &name, "input.o"]));
+        Self { object, image: fs::read(dir.join(&name)).unwrap(), name, script }
+    }
+
+    fn validate(&self) -> Library<'_> {
+        let request = bald_validate_dynsym::Request {
+            soname: self.name.as_bytes(),
+            hashes: HashStyle::Both,
+            version_script: Some(self.script.as_bytes()),
+            version_symbols: true,
+        };
+        let (report, library) = validate_library(&Options::default(), &[&self.object], &self.image, request).unwrap();
+        assert_eq!((report.sections, report.fields), (1, 0));
+        library
+    }
+}
+
+fn section<'a>(image: &Elf<'a>, name: &[u8]) -> Section<'a> {
+    *image.sections.iter().find(|s| s.name == name).unwrap()
+}
+
+fn request<'a>(libraries: &'a [Dependency<'a>]) -> Request<'a> {
+    Request {
+        libraries,
+        interpreter: Some(INTERP.as_bytes()),
+        search: Some(Search::Runpath(SEARCH.as_bytes())),
+        hashes: HashStyle::Both,
+    }
+}
+
+fn build(dir: &Path, calls: &str, req: Request<'_>) -> (Vec<u8>, Vec<u8>) {
+    let source = format!(".globl _start\n.text\n_start: {calls}\nret\n");
+    let input = assemble(dir, &source);
+    let mut ld = linker();
+    ld.args(["-pie", "-e", "_start", "-o", "app", "input.o"]);
+    if req.interpreter.is_some() {
+        ld.args(["--dynamic-linker", INTERP]);
+    }
+    if let Some(search) = req.search {
+        ld.arg(match search {
+            Search::Runpath(_) => "--enable-new-dtags",
+            Search::Rpath(_) => "--disable-new-dtags",
+        });
+        ld.args(["-rpath", SEARCH]);
+    }
+    for d in req.libraries {
+        ld.arg(if d.as_needed { "--as-needed" } else { "--no-as-needed" });
+        ld.arg(std::str::from_utf8(d.library.soname()).unwrap());
+    }
+    run(dir, &mut ld);
+    (input, fs::read(dir.join("app")).unwrap())
+}
+
+fn validate<'a>(input: &[u8], output: &'a [u8], req: Request<'_>) -> Result<Client<'a>, Error> {
+    let (report, client) = validate_client(&[input], output, req, false)?;
+    assert_eq!(report.sections, 1);
+    assert!(report.fields >= client.imports().len());
+    Ok(client)
+}
+
+#[test]
+fn first_provider_supplies_the_default_version_in_either_order() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let a = Provider::build(dir, "a", 1);
+    let b = Provider::build(dir, "b", 2);
+    let a = a.validate();
+    let b = b.validate();
+    let a = Dependency { library: &a, as_needed: true };
+    let b = Dependency { library: &b, as_needed: true };
+    for libraries in [[a, b], [b, a]] {
+        let req = request(&libraries);
+        let (input, output) = build(dir, "call public@PLT; call only_a@PLT; call only_b@PLT; call public@PLT", req);
+        let client = validate(&input, &output, req).unwrap();
+        assert_eq!(client.needed(), [0, 1]);
+        assert_eq!(client.imports().len(), 3);
+        let public = client.imports().iter().find(|i| i.name == b"public").unwrap();
+        let provider = libraries[0].library.lookup(b"public", None).unwrap();
+        assert_eq!(public.version, provider.version);
+        assert_eq!(public.definition, Some((0, provider.row)));
+        let reversed = [libraries[1], libraries[0]];
+        let error = validate(&input, &output, request(&reversed)).unwrap_err();
+        assert!(matches!(error, Error::Contradiction(msg) if msg.contains("DT_NEEDED")));
+    }
+}
+
+#[test]
+fn weak_use_does_not_retain_a_provider() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let a = Provider::build(dir, "a", 1);
+    let b = Provider::build(dir, "b", 2);
+    let a = a.validate();
+    let b = b.validate();
+    let deps = [Dependency { library: &a, as_needed: true }, Dependency { library: &b, as_needed: true }];
+    for calls in [".weak absent; call absent@PLT; call only_b@PLT", ".weak public; call public@PLT; call only_b@PLT"] {
+        let req = request(&deps);
+        let (input, output) = build(dir, calls, req);
+        let result = validate(&input, &output, req).unwrap();
+        assert_eq!(result.needed(), [1]);
+        let weak = result.imports().iter().find(|i| i.weak).unwrap();
+        assert_eq!(weak.definition.map(|d| d.0), if weak.name == b"public" { Some(1) } else { None });
+        let forced = [Dependency { library: &a, as_needed: false }, deps[1]];
+        let err = validate(&input, &output, request(&forced)).unwrap_err();
+        assert!(matches!(err, Error::Contradiction(msg) if msg.contains("DT_NEEDED")));
+    }
+}
+
+#[test]
+fn no_as_needed_preserves_unused_providers_and_search_metadata() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let a = Provider::build(dir, "a", 1);
+    let b = Provider::build(dir, "b", 2);
+    let a = a.validate();
+    let b = b.validate();
+    let deps = [Dependency { library: &a, as_needed: false }, Dependency { library: &b, as_needed: false }];
+    for search in [None, Some(Search::Rpath(SEARCH.as_bytes())), Some(Search::Runpath(SEARCH.as_bytes()))] {
+        let req = Request { search, ..request(&deps) };
+        let (input, output) = build(dir, "call public@PLT", req);
+        let result = validate(&input, &output, req).unwrap();
+        assert_eq!(result.needed(), [0, 1]);
+        let bad = Request { search: Some(Search::Runpath(b"/other")), ..req };
+        assert!(validate(&input, &output, bad).is_err());
+        let bad = Request { interpreter: Some(b"/other"), ..req };
+        assert!(validate(&input, &output, bad).is_err());
+    }
+}
+
+#[test]
+fn dropped_dependencies_wrong_versions_and_corrupt_dispatch_are_independent() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let a = Provider::build(dir, "a", 1);
+    let b = Provider::build(dir, "b", 2);
+    let a = a.validate();
+    let b = b.validate();
+    let deps = [Dependency { library: &a, as_needed: true }, Dependency { library: &b, as_needed: true }];
+    let req = request(&deps);
+    let (input, output) = build(dir, "call public@PLT; call only_b@PLT", req);
+    let client = validate(&input, &output, req).unwrap();
+    let public = client.imports().iter().find(|i| i.name == b"public").unwrap();
+    assert_eq!(public.version, Some(b"V1".as_slice()));
+    let image = parse_pie(&output).unwrap();
+    let offset = |name| section(&image, name).offset as usize;
+    let dynamic = section(&image, b".dynamic");
+    let needed = dynamic.data.as_chunks::<16>().0.iter().position(|row| row[0] == 1).unwrap();
+    let mut bad = output.clone();
+    bad[dynamic.offset as usize + 16 * needed] = 14; // DT_SONAME in place of DT_NEEDED
+    let err = validate(&input, &bad, req).unwrap_err();
+    assert!(matches!(err, Error::Contradiction(msg) if msg.contains("DT_NEEDED")));
+
+    let mut bad = output.clone();
+    let index = offset(b".gnu.version") + 2 * public.row;
+    bad[index..index + 2].copy_from_slice(&1u16.to_le_bytes());
+    let err = validate(&input, &bad, req).unwrap_err();
+    assert!(matches!(err, Error::Contradiction(msg) if msg.contains("version")));
+
+    for (name, pos) in [
+        (b".interp".as_slice(), 1),
+        (b".gnu.version_r", 4),
+        (b".gnu.version_r", 16),
+        (b".gnu.version_r", 24),
+        (b".dynsym", public.row * 24 + 4),
+        (b".hash", 4),
+        (b".gnu.hash", 16),
+        (b".got.plt", 0),
+        (b".got.plt", 24),
+        (b".plt", 2),
+        (b".plt", 16 + 2),
+        (b".plt", 16 + 7),
+        (b".plt", 16 + 12),
+        (b".rela.plt", 0),
+        (b".rela.plt", 8),
+        (b".rela.plt", 16),
+    ] {
+        let mut bad = output.clone();
+        bad[offset(name) + pos] ^= 1;
+        assert!(validate(&input, &bad, req).is_err(), "accepted {name:?}+{pos}");
+    }
+
+    // Both JUMP_SLOT rows and both stubs remain well formed, but they now
+    // connect the opposite imports to the original callers.
+    let mut bad = output.clone();
+    let symbols = offset(b".rela.plt") + 12;
+    for i in 0..4 {
+        bad.swap(symbols + i, symbols + 24 + i);
+    }
+    assert!(matches!(validate(&input, &bad, req), Err(Error::Contradiction(msg)) if msg.contains("expected target")));
+}
+
+#[test]
+fn direct_and_imported_calls_share_an_image_but_have_distinct_targets() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let a = Provider::build(dir, "a", 1);
+    let a = a.validate();
+    let deps = [Dependency { library: &a, as_needed: true }];
+    let req = Request { interpreter: None, search: None, ..request(&deps) };
+    let entry = assemble(dir, ".globl _start\n_start: call helper; call public@PLT; ret");
+    fs::rename(dir.join("input.o"), dir.join("entry.o")).unwrap();
+    let other =
+        assemble(dir, ".globl helper\nhelper: mov state(%rip),%eax; call public@PLT; ret\n.data\nstate: .long 7");
+    let inputs = [entry.as_slice(), other.as_slice()];
+    for stripped in [false, true] {
+        let mut ld = linker();
+        if stripped {
+            ld.arg("-s");
+        }
+        run(
+            dir,
+            ld.args([
+                "--no-dynamic-linker",
+                "-pie",
+                "-e",
+                "_start",
+                "-o",
+                "app",
+                "entry.o",
+                "input.o",
+                "--as-needed",
+                "liba.so",
+            ]),
+        );
+        let output = fs::read(dir.join("app")).unwrap();
+        let (report, client) = validate_client(&inputs, &output, req, stripped).unwrap();
+        assert_eq!((report.sections, report.fields, client.imports().len()), (3, 4, 1));
+        let image = parse_pie(&output).unwrap();
+        let text = section(&image, b".text");
+        let data = section(&image, b".data");
+        for offset in [text.offset + 1, text.offset + 6, data.offset] {
+            let mut bad = output.clone();
+            bad[offset as usize] ^= 1;
+            assert!(matches!(validate_client(&inputs, &bad, req, stripped), Err(Error::Contradiction(_))));
+        }
+    }
+}
