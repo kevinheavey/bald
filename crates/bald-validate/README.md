@@ -135,8 +135,9 @@ test compares reachability with simple paths for all 4,096 combinations
 of three nodes, their directed edges and their entry references. The Kani
 checks cover selection across three definitions, the PC32/PLT32 decoding
 predicate and the byte partition for two fields. They assume decoded records.
-See the [plan](../../clanker-docs/translation-validation-plan.md) for the
-remaining obligations.
+See the [roadmap](../../clanker-docs/translation-validation-plan.md) for
+open work and the [pilot report](../../clanker-docs/translation-validation-pilot.md)
+for the first end-to-end results.
 
 To exercise the real linker, run the existing multi-object survey with the
 Rust validator enabled. Use an executable temporary filesystem where Bald

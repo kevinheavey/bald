@@ -1,249 +1,337 @@
 # Roadmap for Bald's test-time Rust validator
 
-**Milestone reached.** The Rust validator caught the
-[lost callee regression](../crates/bald/tests/incremental_relinks/elf_replace_gc_survivors.rs)
-fixed in `3cfb355188`. After two edits the path `_start → weak f10 → f19`
-still existed. In the [history replay](../scripts/verify-validator-edits.py)
-the pre-fix linker moved `f19` to `0x254000` and updated its symbol, but the
-call in `f10` still targeted `0x20101a`. The validator rejected the PLT32
-field at `0x201011`. It accepted each step on the fixed linker. Addresses
-are observations from one Linux x86-64 run with GCC 14.2. The driver adds
-padding to the initial entry so the next edit fits and both edits take
-the incremental re-placement route.
+**Goal.** Given the intended link, the actual input bytes and a successful
+output, independently check what the linker promised to the program and
+its loader. Do this for real applications after both clean builds and edits.
+Ultimately a developer should be able to replay a captured Clang or Cargo
+link, find out exactly which claims were checked, and trace a wrong call
+back to the input reference and the provider it should have used.
 
-## Evidence and next work
+The next target is zlib and Brotli with their code in use. The main
+target is ordinary Linux x86-64 C, C++ and Rust builds, including Bald
+linking itself. The longer horizon covers other ELF targets, Mach-O,
+PE/COFF and Wasm. See the [current contract](../crates/bald-validate/README.md)
+for what the validator supports today.
 
-* [Compiler matrix](../scripts/verify-static-link-core.py) — all 32 cold
-  variants below pass, up from eight. The survey checks 430 successful
-  images overall, plus five deliberate corruptions and 18 stale images.
-  Temporary checker variants that skipped the last field, chose the last
-  weak definition or rooted a detached cycle all failed tests.
-* [Incremental edits](../scripts/verify-validator-edits.py) — four histories
-  exercised five full links, eight re-placements and one patch. Cases cover
-  the weak caller, cycle removal and return, a strong owner transfer and
-  archive member retirement, restoration and rebuild. The optional historical
-  run used `8a8ff1c81f`. [Fuzzer seeds](../crates/bald-test-support-fuzz/examples/fuzz-incremental/main.rs)
-  22, 38 and 68 added nine code-only images from three generated histories.
-* [Archives](../crates/bald-validate-archive/src/lib.rs) — regular indexed GNU
-  mode only. An independent comparison with GNU ld agreed on member order
-  for all 512 combinations of three initial demands and six cross-member
-  edges among three distinct providers.
-* [Library survey](../scripts/verify-static-gc-libraries.py) — two of 14
-  GNU images passed, both after the zlib member was retired. No image with
-  active zlib or Brotli code passed. Six cases first hit mergeable strings,
-  four hit GNU property notes, and two retired Brotli images shared a
-  read-only load with data and unwind records. These are first blockers,
-  so removing one may expose another.
+[Start here](#next-three-reviews) · [Link requirements](#contract-for-every-milestone) ·
+[Work queue](#work-queue) · [Other targets](#7-other-architectures-and-formats) ·
+[Reporting](#reporting-and-decisions)
 
-Next, isolate a cold real-library link and inventory all blockers before
-adding rules. Prioritize checking mergeable strings by input byte ranges
-and references, including suffix sharing. Keep the merged addresses as
-untrusted evidence. A pass on one library still requires accounting for
-its other live data, metadata and relocations. The existing general
-moved-function differential suite covers mixed data and code outside
-the current re-placement profile. See the [commands and precise limits](../crates/bald-validate/README.md).
+## What counts as progress
 
-For each successful link in scope, can we account for the required input
-bytes at their loaded addresses, with every relocation referring to the
-right definition? A pass applies to one invocation and one image. It
-doesn't certify the cache, the route taken, performance or program behavior.
-Keep execution tests, differential links and [production Kani proofs](kani-roadmap.md)
-as separate evidence.
+A unit of progress is a **named link or edit history with an explicit
+claim**. A field proof, a parser, a successful run of the program or a
+comparison with another linker can support that claim. None alone closes it.
 
-## Original baseline
+| Milestone | What must pass | Status |
+| --- | --- | --- |
+| 0. Static ELF pilot | Compiler fixture, code-only edits, ordinary GNU archives and the historical weak-caller regression | Demonstrated within the [pilot limits](translation-validation-pilot.md) |
+| 1. Active libraries | Two cold GNU links using installed zlib and Brotli, including their original merged constants | Open. Both cold probes unsupported |
+| 2. Structural incremental ELF | The 14 GNU library images, the mixed code/data moved-function histories and recovery after edits | Partial. 2/14, both with the zlib member retired |
+| 3. Complete static programs | A musl C executable built by the compiler driver, then a multi-file C++ program with templates, constructors and unwinding | Open |
+| 4. Dynamic ELF | A PIE and its own shared library, then ordinary GCC and Clang programs linked against the system runtime | Open |
+| 5. Real toolchains | Cargo rebuilds, a Rust CLI, a C++ application and a self-hosted Bald link, including incremental dynamic edits | Open |
+| 6. Application corpus | Replay and validate the seven Linux application links below, with the original settings | Open. No coverage inferred from benchmark success |
+| 7. Other targets and formats | Independent per-target application and edit-history results | Open. See the target matrix |
 
-The [Rust library and command](../crates/bald-validate/README.md) support
-static x86-64 ELF direct objects, six relocation kinds, stripped images
-with section headers, standard reserved text slots and GC from `_start`
-and explicit retain roots. The [ELF reader](../crates/bald-validate-elf/src/lib.rs)
-uses the low-level `object` API. Neither package depends on linker code.
-The [static survey](../scripts/verify-static-link-core.py) with `--validator`
-checked 402 successful images and rejected 18 stale ones at `08d66fc5a4`.
-Those results cover the non-GC survey. The [GC tests](../crates/bald-validate/tests/gc.rs)
-also passed with both GNU ld and Bald.
+Milestone numbers give the preferred delivery order. Some work can
+proceed in parallel. Start dynamic binding on small libraries as
+soon as reliable input capture exists. Grow the static and incremental
+profiles in parallel. Bring in a second ABI once the first application
+checks can be reproduced without importing linker internals.
 
-A local experiment used the survey's 33-object `compiled_chain` with GCC
-14.2, Bald from `0ce26f548e` and the validator from `08d66fc5a4`. Each row
-used both object orders, GC on and off, stripped and unstripped, with
-`--no-incremental --build-id=none`. All 32 links succeeded.
+### Baseline to protect
 
-| Compiler flags appended to the fixture | Validator passes | First unsupported section |
-| --- | ---: | --- |
-| None | 8/8 | — |
-| `-ffunction-sections -fdata-sections` | 0/8 | `.text.stage0` or `.text.stage31` |
-| `-fasynchronous-unwind-tables` | 0/8 | `.eh_frame` |
-| All three flags | 0/8 | `.text.stage0` or `.text.stage31` |
+At `3d4ccc998a`, the static survey checked 430 images including all 32
+variants of one 33-object program. Four edit histories and three generated
+histories also passed. The validator rejected the actual stale call emitted
+by the parent of `3cfb355188`, even though the symbol table described the
+new address. The [pilot report](translation-validation-pilot.md) records
+the mutations, conditions and limits. These numbers measure their own
+fixtures. They give no estimate of the fraction of customer links covered.
 
-The first row checked 129 contributions and 160 fields without GC, 112
-and 143 with GC. Derive obligations from the inputs on each toolchain.
-The other 24 results measure gaps in the checker. They provide no evidence
-of bad linker output. This matrix measures one fixture's coverage only.
+Keep the [Linux deep validation job](../.github/workflows/deep-validation.yml)
+green. Use the [reproduction commands](../crates/bald-validate/README.md#checks)
+before and after changing a rule. The current bounded proofs cover three
+small predicates. Image validation only covers the declared properties
+of the individual invocation.
 
-## Milestone acceptance criteria
+## Contract for every milestone
 
-### 1. Make the baseline repeatable and test the checker itself
+1. **Freeze the question before reading the answer.** Record the target,
+   driver personality, ordered operands, flags, working directory, search
+   paths, sysroot, response files, environment that affects resolution,
+   input digests and requested outputs. Use immutable snapshots. Identify
+   repeated files by occurrence, members by archive occurrence and offset,
+   and sections, symbols and references by input indices.
+2. **Derive the obligations from the inputs.** Account for selection,
+   binding, live ranges, discarded ranges and their justification, generated
+   ranges, loader-visible metadata, unchanged bytes and rewritten fields.
+   Keep the entry, permissions, zero fill, alignment, aliasing and overflow
+   rules explicit. Track identities and intervals. Two equal counts can
+   conceal one omission and one duplicate.
+3. **Check the answer where the linker has freedom.** Section placement,
+   string packing, thunk placement and folding can have several legal
+   answers. Validate the observed choice. Use existing symbols and maps
+   first. If necessary request a small test-only list of proposed ranges,
+   representatives or transformations. Check every row against independent
+   requirements. Missing evidence never authorizes a discard. If no simple
+   independent check exists, narrow the claim and report the gap.
+4. **Separate verdicts.** A complete pass covers every obligation of the
+   declared profile. A contradiction points to an observed violation.
+   Unsupported means a rule or input is outside the profile. A crash,
+   timeout, missing fixture or incomplete scan is a failed run. An exploratory
+   check of one property of a larger link can be useful. Label it by property
+   and never count it as a complete link. Keep the existing CLI exit contract.
+5. **Supply evidence that a weaker checker would miss.** Require a positive
+   example, a legal alternative where applicable, a specific wrong output
+   rejected for the right reason and an unsupported neighbor. Mutate the
+   checker itself for major rules. For a history require every intermediate
+   image and the expected route. Record a fresh-link comparison and execution
+   when feasible. They complement the Rust verdict.
 
-Add the 32 cold cases above to the `compiled_chain` driver. Keep the
-existing incremental runs. Record the verdict and first unsupported
-feature for each case. Require all eight baseline passes. Promote each
-newly supported case to a required test so shrinking support fails the run. Exercise the real
-Bald binary in a Linux verification job using the commands in the README.
+Keep the validator in safe Rust and out of the shipping dependency graph.
+The harness may capture inputs, generate programs, compare linkers and run
+the resulting programs. The Rust verdict must work without running an image,
+consulting a cache, invoking a second linker or calling Bald's resolver,
+layout, relaxation or relocation code. Prefer a short rule for a restricted
+case to a second optimizing implementation.
 
-Run the existing image corruptions through Rust as well as the Python
-reference. Require a contradiction for the intended reason. An unsupported
-verdict, crash or timeout cannot satisfy a negative test. Temporarily break
-the checker by skipping a relocation, reversing weak precedence and
-retaining a detached cycle. Require each fault to fail a test.
+## Work queue
 
-### 2. Check per-function and per-data sections
+The IDs below are stable. All new rows start open. Dependencies describe
+what is needed to close a row. A small experiment can start earlier.
+To mark a row complete, link its test, command, toolchain, negative
+control and passing revision here. Split rows as needed and keep the
+parent open until all its promised cases pass. Count applications and
+histories separately from work items.
 
-Keep the original object occurrence and section index through GC. Only
-then group ordinary suffixed input sections into their output families.
-Specify the admitted ordering and alignment. Keep special ordering,
-mergeable data, COMDAT and scripts outside this first rule. Reject swaps
-of equal-sized bodies, a dropped live section, a retained dead cycle and
-a call redirected to an identical body. Require all 16 cases without
-unwind tables from step 1 to pass, including stripped GC links.
+### 1. Active libraries and trustworthy capture
 
-### 3. Check the unwind records used by the fixture
+The [library driver](../scripts/verify-static-gc-libraries.py) is the
+starting point. In a local cold probe using GCC 14.2, the driver's entry
+and C probes, GNU personality, `--no-incremental`, `-static`, `--gc-sections`,
+`--build-id=none` and `-e _start`, both links first hit `.rodata.probe.str1.1`.
+Changing only the probe compilation to add `-fno-merge-constants` exposed
+`.note.gnu.property` in zlib and `.data.rel.ro.local` in Brotli. GNU ld
+traced `adler32.o` and `transform.c.o`, respectively. That trace is useful
+for diagnosis. The checker must independently determine membership. The
+simplified builds cannot close the original cases.
 
-Start with the compiler's observed `.eh_frame` encodings. Relate each live
-input frame description to the correct output code range, common record
-and unwind instructions. Allow equivalent sharing of common records.
-Require dead ranges to disappear. Check missing, duplicate, stale and
-misdirected records. Keep unknown encodings and generated lookup headers
-unsupported until their own obligations are covered. Require all 32 cold
-images from step 1 to pass. General exception handling remains
-outside this claim.
+| ID | Depends on | Deliverable and decisive check |
+| --- | --- | --- |
+| A1 | Pilot | Make both cold probes reproducible beside the existing survey. Record archive hashes and compiler version. Inventory all observable input and output features, including those after the first rejection. Preserve the normal fail-closed verdict. |
+| A2 | Pilot | Add a small, versioned list of required and survey cases to the existing driver. Capture invocation, input identities and outputs before another edit can overwrite them. Replay after moving the directory. Reject a missing archive member or a stale input digest. |
+| A3 | A1 | Check byte strings in `SHF_MERGE + SHF_STRINGS` sections. Start with one-byte characters, exact duplicates, suffix sharing, interior references and addends. Require the exact bytes through the terminator, legal alignment, coverage and correct redirected references. Reject a pointer to a different valid string. |
+| A4 | A1 | Derive the admitted GNU property note result from selected objects, including the conditions for omission. Check padding, feature combinations and emitted segment agreement. Reject a spurious feature bit. Unknown property kinds stay unsupported. |
+| A5 | A1 | Admit ordinary read-only relocated data. Check contents, relocated pointers, load permissions, mixed read-only and unwind loads, and any requested RELRO extent. Reject a correct pointer in the wrong protected range. |
+| A6 | A1 | Resolve any remaining observed blockers individually, including visibility, section alignment, multiple functions in one contribution and frame coverage. Preserve real flags. Document new unsupported neighbors. |
+| A7 | A2–A6 | Require both cold links with active members. For each, change an observable referenced byte or field while keeping the shape valid. Require a contradiction. Keep the same programs linked by GNU ld as a semantics cross-check. |
 
-### 4. Replay the lost callee and other edits
+**First change to land.** Extend the existing survey with a cold mode.
+Use the same C sources, installed archive paths and driver personality
+as the original cases. Record every allocated input section family,
+relocation kind, symbol policy, program header and generated output
+section even when the validator stops at one of them. Keep this inventory
+outside the verdict. Add the cold command and a compact result table to
+the [validator README](../crates/bald-validate/README.md).
 
-Check the initial link and both edits against current input snapshots.
-Require the fixed output to pass and the old broken image to contradict
-the inputs. If the old build is unavailable, remove or redirect the live
-target in a controlled fixture and record that the historical replay is
-still open. Check the actual incremental route from statistics separately.
-A full relink can pass image validation without exercising the patch.
+**Parallel start.** Assign A1/A2 to the harness owner, A3 to input
+mapping, A4 to ELF metadata and A5 to load mappings. Use the same
+snapshots. Integrate zlib as soon as its own requirements pass. Wait
+for both libraries to close A7.
 
-Reuse [moved-function histories](static-relink-closure.md) and the
-[static incremental fuzzer](../crates/bald-test-support-fuzz/examples/fuzz-incremental/main.rs).
-Start with deterministic seeds in scope. Include removal and restoration
-of the last edge into a cycle, a change of strong owner and a stale image
-after a body edit. Keep fresh-link comparisons and execution checks.
+### 2. Incremental links including mixed data
 
-If legal placements no longer follow standard slots, try existing maps
-first. Only if needed, trial a test-only list of input sections and output
-ranges. Check completeness against the independently derived live set,
-alignment, permitted order, disjointness, bytes and fixups. Delete, repeat,
-swap and replay stale rows. A missing row can never justify a discard.
-For indistinguishable placements claim only that a valid mapping exists.
+| ID | Depends on | Deliverable and decisive check |
+| --- | --- | --- |
+| I1 | A2, A5 | Extend the [move and preemption histories](../scripts/verify-static-relink-closure.py) to the validator. Cover one and twelve callers, both orders, compiled and assembled callers, pointers, initialized data and BSS. Reject a stale pointer in an unchanged caller after the target moves. |
+| I2 | I1 | Check ownership of old and new ranges, reserved capacity, alignment, holes, retired bodies, symbols and unwind entries. Exercise grow, shrink, swap, remove, restore and a second edit that reuses space. Reject overlapping proposals and a stale frame entry for a removed range. |
+| I3 | A7, I2 | Require all 14 original GNU library images, including both active and retired phases. Cover rebuilt archives and same-size member replacements. Check restored code even when an old address is reused. Keep the other driver measurements separate. |
+| I4 | I1 | Replay null, in-place patch, re-placement, refusal, full fallback and retry. Interrupt publication in the existing test harness, restart, then edit again. Validate every successfully published image from that step's immutable inputs. A required patch that falls back remains open. |
+| I5 | I2, I4 | Extend [generated histories](../crates/bald-test-support-fuzz/examples/fuzz-incremental/main.rs) one edit class at a time. Persist minimal seeds for failures. Re-run a sequence in a new process and with different worker counts. Reject old images after changes that must be observable. |
 
-### 5. Add regular archives once direct-object histories work
+Cache integrity, publication atomicity, performance and deterministic
+output remain separate tests. A checker that never reads the cache cannot
+attest to its internal state. Use [fixed-layout evidence](fixed-layout-elf-relinks.md)
+and [archive and GC histories](static-archive-gc.md) for those claims.
 
-Start with ordinary positional archives in GNU mode. Identify members by
-archive occurrence and member offset. Check the outstanding demand at
-extraction, eligible providers in order and the absence of skipped demands.
-Selection precedes GC. A reference in a section later discarded can pull
-a member, while a weak undefined name alone cannot. Exercise cascading
-pulls, duplicate definitions and member retirement and restoration with the
-[archive histories](static-archive-gc.md). Require a wrong same-sized
-provider and a stale member after a rebuild to fail. Treat LLD backward
-references, groups and thin archives as separate extensions.
+### 3. From direct objects to normal static programs
 
-Then measure blockers in the [zlib and Brotli workloads](../scripts/verify-static-gc-libraries.py).
-Choose the next extension from real unsupported links and observed faults.
-Leave folding, PIE, dynamic binding, TLS, other architectures and formats
-for separate decisions.
+| ID | Depends on | Deliverable and decisive check |
+| --- | --- | --- |
+| S1 | A2 | Capture a real compiler invocation. Expand supported response files and check library search, sysroot, `-L`, `-l`, mode switches, scoped options and driver identity. Record missing earlier candidates as well as the chosen file. A trace of opened files cannot prove search precedence. |
+| S2 | S1 | Add default LLD-style extraction and Bald's GNU backward-demand extension separately. Then groups, rescans, whole archives, thin members and repeated inputs. Require a fixture where GNU and LLD have different winners. Reject a later eligible member chosen too early. |
+| S3 | S1 | Extend binding for common and absolute definitions, aliases, weak and hidden names, explicit roots, wrapping and linker-defined boundaries. Add COMDAT and associated sections before GC. Reject a data reference to a losing group even if its function has identical bytes. |
+| S4 | S3 | Check startup files, preinit/init/fini arrays, priorities, retained hooks, start/stop roots, orphan sections and stack policy. Compare constructor order with an independently specified trace. Reject a lost constructor and a reversed equal-sized pair. |
+| S5 | A5, S3 | Cover remaining observed x86-64 fields, GOT entries and permitted instruction relaxations. Check the original instruction, valid rewrite, binding, range, final effective address and bytes outside the rewrite. Reject a plausible rewrite to the wrong symbol. |
+| S6 | S1, S4 | Admit the exact script subset needed by the selected runtime, including input lists, `GROUP`, `AS_NEEDED`, `KEEP`, alignment, symbol assignments and requested virtual/load addresses as encountered. Reject an unaccounted assignment. Keep general script execution out of scope. |
+| S7 | A7, S2–S6 | Validate an unmodified compiler-driven musl executable from startup through libc, including only the TLS and runtime rules it actually needs from D5. Then add multi-file C++ templates, static initialization, exception tables, personalities and cleanup landing pads. Reject a stale exception range. Close C and C++ separately. |
 
-## Design limits
+Use the [CLI interaction cases](elf-command-line-interactions.md),
+[response replay](response-replay-verification.md) and
+[semantic generators](../crates/bald-test-support-fuzz/examples) to find
+cases. Admit each option's semantics explicitly. A second general CLI
+parser would add a large untested dependency.
 
-Keep validation in safe Rust outside the production dependency graph.
-Use the test driver for fixture generation and known invocation options.
-Keep the verdict independent of Python, other linkers and executing the
-image. Run bounded proofs on small semantic predicates. Use independent
-examples, mutations and differential tests for parsing and composition.
+### 4. Dynamic ELF and the loader boundary
 
-For each extension, identify an observable obligation, how to enumerate
-it from the inputs and a wrong image that could fool a weaker check.
-If checking a choice requires repeating a complex linker search, ask for
-the smallest piece of untrusted evidence that removes the search. If the
-evidence cannot be checked simply, report the case as unsupported.
+A local inventory of three small compiler-driver outputs illustrates the
+jump from a freestanding executable. A GCC `puts` program already had
+symbol versions, hash tables, startup arrays and `RELATIVE`, `GLOB_DAT`
+and `JUMP_SLOT` relocations. A G++ iostream program added `COPY`. A Rust
+`println!` program had `.tdata`, `.tbss`, `.data.rel.ro` and
+`.gcc_except_table`. These observations guide the order of work. They
+are neither required encodings on other toolchains nor validator passes.
 
-## What the checker may trust
+**State the loader assumptions.** For a shared object, check the contract
+it publishes to a future loader. For a program with a frozen dependency
+set, additionally check the permitted providers under the declared search
+scope and load model. A preemptible reference may have to remain symbolic.
+Check the obligation to resolve it at runtime. Never report the value
+returned by an arbitrary resolver, preload or future plugin as proved.
 
-* The test driver supplies the intended mode, ordered input snapshots,
-  requested entry and any fixed addresses. Identify files by occurrence in
-  the command, sections and symbols by their input table indices. Preserve
-  raw name bytes. Capture the same immutable inputs for linking and checking.
-* The executable, linker maps, caches and any future hints are claims to
-  check. They cannot decide which obligations exist. An output symbol value
-  cannot establish its own correctness. Never run the image to decide a pass.
-* The trusted code includes the invocation adapter, binary readers and
-  semantic checks. Audit the admitted paths for bounds, truncation,
-  name handling and implicit defaults. Compare selected parses against
-  binutils on the corpus. A shared reader bug could otherwise affect several
-  checks at once.
+| ID | Depends on | Deliverable and decisive check |
+| --- | --- | --- |
+| D1 | A2, A5 | Start with a PIE with no external imports. Check position-independent address equations, load bias, relative relocations and packed RELR by independently expanding every site. Exercise two legal load bases. Reject one missing or duplicated site. |
+| D2 | S1, S3 | Build a tiny shared object and a client. Derive exports, visibility, default and non-default versions, dynamic strings, symbol rows and GNU/SysV lookup results. Reject a name whose symbol exists but cannot be found through the loader's hash table. |
+| D3 | D2 | Check dependency order, SONAME, interpreter, search metadata, `--as-needed`, weak imports, interposition and symbolic binding. Use two libraries with the same spelling and different versions. Reject the wrong version or a dropped required dependency. |
+| D4 | D1–D3, S5 | Follow calls and address-taking through PLT, GOT and dynamic relocations. Cover lazy and eager binding, RELRO, protected visibility, canonical function addresses and copy relocations. Reject a correctly formed stub paired with another import's slot. |
+| D5 | A2, S5 | Start with static TLS layout, module alignment, initialized and zero-fill extents. Then check each TLS model, descriptor and allowed relaxation with D4. Reject a correct offset in the wrong module. Check IFUNC/IRELATIVE resolver identity and ordering separately. |
+| D6 | D1–D5, S4, S6 | Require an ordinary GCC and Clang PIE, a non-PIE executable and a shared library with two clients. Include system startup files, versioned libc calls, initialization and teardown. Validate each produced artifact, then run loader probes as independent evidence. |
+| D7 | D6, I4 | Run [incremental dynamic histories](../crates/bald-test-support-fuzz/examples/fuzz-incremental-dynamic). Change an import, TLS size, dependency order, function pointer and symbol version. Require a stale GOT entry, hash row and packed relocation to be detected separately. |
 
-## Review checklist for each link family
+Reuse [relocation packing cases](../scripts/verify-elf-relocation-packing.py),
+[GNU lookup evidence](kani-gnu-lookup.md) and the existing dynamic, version
+and TLS generators. The validator must read the serialized tables that a
+loader sees. A correct intermediate table in a production proof cannot
+establish that those bytes reached the image.
 
-1. **Admit a precise link family.** The baseline uses static, little-endian
-   ELF64 direct-object cases, ordinary local and default-visible strong and
-   weak symbols, `_start`, RELA, and six x86-64 relocation types (`64`, `PC32`,
-   `PLT32`, `32`, `32S` and `PC64`).
-   Allow strip-all with section headers. Check the four ordinary output
-   sections, the chosen placement policy and any GC roots. Preserve the
-   narrower [sectionless call check](static-calls.md).
-   Have the test driver construct the known command. Do not parse the entire CLI.
-2. **Inventory before looking at the result.** Enumerate allocated contributions,
-   definitions, references and relocation sites from the ordered input bytes.
-   Resolve ordinary names with one transparent rule per name. A unique strong
-   definition wins, otherwise the first weak definition wins. Account for
-   missing weak names and local references explicitly. Reject duplicate
-   strong definitions across selected objects and unresolved strong references
-   in live sections.
-   Reject unsupported field overlaps instead of silently applying writes in order.
-3. **Check the supplied placement.** Use observed section bases where layout
-   is free. Enforce requested addresses, contribution order and alignment,
-   disjoint extents, page permissions, file bounds and BSS zero fill. Check
-   program headers against section claims. Check the entry through its input
-   definition. Account for every allocated output range within the profile,
-   including headers, permissible alignment gaps and zero fill. Reject
-   unexplained allocated content. Never search for a better placement.
-4. **Check what the loader sees.** Compare unchanged byte runs directly.
-   At each field use input symbol identity, addend, observed placement and
-   the ABI's width, signedness and overflow rules to check the loaded bytes.
-   For calls also decode the destination from the following instruction.
-   Report the input occurrence, section, offset, binding, expected value and
-   observed bytes on disagreement. A wrong destination remains wrong even
-   when both functions have identical bodies.
-5. **Keep metadata checks separate.** Check the loaded image independently
-   of the unstripped symbol table. Require symbols when the
-   invocation calls for them. A missing table must never switch a failing
-   unstripped check into a passing stripped one.
+### 5. Real toolchains and transformations
 
-The result should distinguish a **pass**, a **contradiction** and an
-**unsupported case**. A crash, timeout or incomplete scan is a checker error.
-Only a pass counts in a required test. Report counts of expected and checked
-sections, fields and bytes. Match identities and ranges, since a duplicated
-row can hide an omission even when counts agree.
+| ID | Depends on | Deliverable and decisive check |
+| --- | --- | --- |
+| T1 | S2–S5 | Admit ordinary Rust rlibs, C++ groups and associated metadata. Check prevailing definitions, boundary symbols, exception and unwind references. Prevent a discarded group's data from providing a live pointer. |
+| T2 | S3, S5 | Check identical code folding using proposed equivalence classes. Compare bytes outside fields and recursively check the targets of fields within each class. Enforce address-significance restrictions in safe mode. Reject one pair differing only in a referenced constant. No requirement to fold every possible pair. |
+| T3 | S1, S3 | Validate relocatable `-r` output and retained relocations. Match symbol and section identities after renumbering and relocation offsets after concatenation. Validate a second final link too. Reject a wrong addend hidden by a zero initial field. |
+| T4 | D6, T1 | Validate ordinary, unmodified C++, Rust and Cargo outputs including startup, live exception metadata, panic/unwind paths and default dependency search. Start with one Cargo binary, then the [workspace rebuild](../scripts/bench-cargo-workspace.py), then ripgrep debug and release. |
+| T5 | T4, I4, D7 | Capture a complete link of Bald using Bald. Validate the final executable from its actual inputs, then a leaf edit and a shared dependency edit. Keep the existing [self-host comparison](../scripts/selfhost.sh). Record separately which intermediate links were checked. |
+| T6 | A2, T1 | Split LTO at the native object boundary. Check plugin input and prevailing-symbol decisions, capture emitted objects, then validate the native link. Run full and ThinLTO separately, including a changed import. A native pass never attests to IR optimization or code generation. |
+| T7 | A2, S4 | Check requested build IDs, split debug references, maps and debug ranges against final placements. Track debug completeness separately. A stripped or sectionless link needs sufficient independent placement evidence and its own explicit coverage claim. |
 
-## How to earn confidence in the checker
+Only require a transformation for an application when its command or
+inputs exercise it. For example, a non-LTO build can close T4 while T6
+stays open. A different build with LTO enabled needs a separate result.
+Use the [LTO contract](LTO.md) and [thin-index cases](../scripts/verify-thin-index-selection.py)
+to define the trusted compiler boundary.
 
-| Experiment | Required result |
-| --- | --- |
-| Existing unstripped matrix, including local symbols | Preserve all checks and rejection cases |
-| Compiled chain in both orders, stripped and unstripped | Check every live input field and contribution independently of output symbols |
-| Same inputs at two legal text and data bases | Accept both when free, reject either against the other's fixed-address request |
-| Change a field, entry, permission, non-relocated byte or BSS boundary | Reject each for its intended reason |
-| Redirect a call and edit the corresponding output symbol to agree | Reject against the input-derived winner, including byte-identical providers |
-| Omit the last relocation from the check, repeat another, or reverse weak precedence in a temporary checker copy | Independent small fixtures or coverage checks must fail |
-| Unsupported feature or truncated evidence | No pass, with the limiting feature or error identified |
+### 6. Application corpus and continuous use
 
-Start with hand-computed examples and the existing negative controls.
-Use fresh GNU or LLD links as a cross-check where semantics agree. Treat a
-disagreement as something to investigate. Two tools can share a mistake.
-The existing Kani checks cover the PC32/PLT32 predicate, selection among
-three definitions and byte partitioning for two fields. The GC traversal
-has an exhaustive native test on three nodes. Extend these checks when a
-new predicate admits a small independent specification. A proof over
-decoded records assumes faithful ELF decoding. Test the reader separately.
+| ID | Depends on | Deliverable and decisive check |
+| --- | --- | --- |
+| C1 | A2, S1 | Import a pinned final link using the existing [compiler capture](../scripts/capture-linker-invocation.py) and [captured applications](../scripts/bench-captured-apps.py) tools. Check the original invocation and inputs survive replay. A missing SDK, response file or thin member is a blocked case. |
+| C2 | C1 | Run an inventory across the [seven Linux applications](BENCHMARKS.md#elf-linux-application-links). Group blockers by number of distinct applications affected, then by silent-error risk. Keep multi-feature failures visible. Store only manifests, summaries and reduced fixtures in Git. |
+| C3 | C2, required D/T rows | Require one release application end to end, starting with Clang. Add its debug build, then each remaining workload below. Retain the original features. Removing an option creates a diagnostic variant and leaves the original open. |
+| C4 | C3, D7 | For a rebuildable application, replay no-op, leaf, dependency and structural edits through the compiler driver. Capture a restart and fallback. Require every successful image in the declared sequence, including the one following fallback. Frozen final-link captures alone cannot close this. |
+| C5 | C1, A2 | Measure validator wall time, peak memory and bytes examined on small and large cases. Set per-job budgets from repeated runs before making large jobs required. Stream tables or use checked file-backed ranges where needed. Keep validation outside timed linker runs. |
+
+Keep seven separate rows in the result ledger for **Clang debug, Clang
+release, ClickHouse release, Firefox debug, Firefox release, Godot release
+and Chrome x86-64 release**. All seven start unmeasured. Use the
+[pinned corpus tooling](../scripts/large_cpp_corpus.py). Keep unavailable
+captures visible. The first release application is meaningful on its own,
+even if the other six remain blocked.
+
+## 7. Other architectures and formats
+
+A target is a separate project with its own baseline. Reuse checked ranges,
+diagnostics, replay conventions and evidence standards where they actually
+fit. Introduce a shared abstraction only after two implementations need it.
+Keep each format’s native identities and loading model.
+
+For each row, first freeze a direct-object link and a reference toolchain,
+then add selection, binding, placement and field checks together. Graduate
+to a compiled application, a deliberately wrong output and an edit history
+where incremental mode exists. Record the exact target, ABI, driver and
+output kind. A port of the reader alone earns no application coverage.
+
+| ID | First target and expansion | What the validator must independently establish |
+| --- | --- | --- |
+| X1 | AArch64 ELF after the x86-64 static program gate | Decode paired page and low-address fields, range-extension veneers, instruction transformations and branch-protection notes. Reject a valid veneer to the wrong symbol. Run a compiled program under a native or emulated runtime. |
+| X2 | RISC-V ELF, then i386 and ARM | Check HI/LO identity, relaxation and alignment after size changes. On 32-bit targets cover implicit addends, address width and ARM/Thumb state. Require boundary cases at both sides of each supported range. |
+| X3 | Remaining [ELF targets](compatibility.md) individually | Track LoongArch, PowerPC 32/64 and ABI variants, s390x, m68k, SPARC V9, SuperH and supported endianness separately. Use the [cross-ELF corpus](../scripts/generate-cross-elf-corpus.py). Prioritize by captures and observed failures. |
+| W1 | Wasm32 static module, then memory64 and supported shared forms | Check function, type, table and global index remapping, section GC, element/data initialization, imports, exports and LEB rewrites. Reject a type-correct call to the wrong function. Advance to a [captured application](../scripts/wasm_capture_applications.py). |
+| M1 | Mach-O arm64 executable and dylib, then x86-64 | Check archive loading, coalescing, dead stripping, branch islands, load commands, symbol ordinals, chained fixups, compact unwind and requested signatures. Reject a correctly encoded bind to the wrong dylib. Use [macOS captures](../scripts/bench-macho-captures.py). |
+| P1 | PE/COFF x86-64 EXE and DLL, then ARM64 and i386 | Check COMDAT selection, section ordering, imports, exports, base relocations, unwind and TLS directories. Reject a wrong IAT slot after rebasing. Validate PDB identity and ranges separately. Use [Windows application edits](../scripts/bench-incremental-windows-apps.py). |
+
+Start a second format only after A2 and the first end-to-end ELF
+application, unless a concrete regression warrants pulling one forward.
+Use [Mach-O and Wasm histories](../crates/bald-test-support-fuzz/examples/fuzz-incremental-foreign)
+and the [PE relink generator](../crates/bald-test-support-fuzz/examples/fuzz-pe-relink-behavior)
+as independent comparisons during those ports.
+
+## How to run the project
+
+Keep this file as the work queue and the validator README as the usage
+contract. Update both when the accepted set changes. Keep the
+[compatibility reference](compatibility.md) as the list of linker features
+to compare against. A feature outside the validator stays visible even
+when Bald implements it. Review new linker features for additional proof
+obligations or explicit unsupported outcomes.
+
+### Assurance work that follows every extension
+
+| ID | Ongoing requirement | Evidence to keep |
+| --- | --- | --- |
+| Q1 | Reader and inventory integrity | Compare raw indices, names and counts with binutils or LLVM tools. Fuzz truncation, cross-table indices, integer limits, duplicate rows and adversarial sizes. Assert no panic, runaway allocation or accidental pass. |
+| Q2 | Independent semantic checks | Use Kani on executable predicates with independent arithmetic, exhaustive small graph or selection models where useful, and mutations of the actual checker. State bounds and assumptions alongside each result. Keep [production proofs](kani-roadmap.md) separate. |
+| Q3 | Composition | Mutate both a wrong field and the metadata that appears to justify it. Omit, repeat, swap and replay placement rows. Require rejection for the intended reason and acceptance of a second valid layout. |
+| Q4 | Failure triage | Reproduce with frozen inputs. Separate bad output, checker bug, unsupported semantics and capture error. Minimize to a checked-in reproducer. Preserve the failing revision and require the fixed revision to pass. |
+| Q5 | CI and independence | Check Cargo dependencies in both directions. Run small positive and negative cases on relevant changes, full histories in deep validation, and pinned external captures on provisioned hosts. Missing prerequisites never produce a green coverage result. |
+
+Keep [output consistency](../scripts/verify-output.py), [fresh-link comparisons](../scripts/verify-relink.py),
+execution tests and performance measurements. A valid link can differ
+from a reference byte-for-byte, and two linkers can share a mistake.
+For failed links, use separate rejection tests for missing symbols,
+duplicate definitions, range errors and unsupported flags. The successful
+image validator cannot establish diagnostic quality or completeness of
+rejection behavior.
+
+### Reporting and decisions
+
+* **One row per pinned case and step.** Record case ID, parent history,
+  compiler and linker revisions, target, settings, input digest, expected
+  route, observed route, promised properties, verdict, first failure,
+  additional known blockers, counts and reproduction command. Keep raw
+  artifacts outside Git. Separate reproducible fixtures from local probes.
+* **Show the denominator.** Report complete passes, contradictions,
+  unsupported cases, checker errors and unavailable cases for every
+  named suite. Also report whole histories passed over attempted and
+  scheduled. A history with one unchecked intermediate step cannot pass.
+  Never combine field counts and application counts into one percentage.
+* **Ratchet required coverage.** Once a pinned case passes with its negative
+  control, require it. A regression to unsupported is a failure. Record
+  additions, removals and changed toolchains explicitly. A replacement
+  fixture starts a new series.
+* **Review at each application gate.** Publish the smallest remaining
+  blocker set, the next application each change would unlock, validator
+  cost and the most recent wrong image caught. Reorder unstarted work
+  from that evidence. Estimate the next gate from measured work after
+  inventory, keeping distant formats as separate estimates.
+* **Stop at the trust boundary.** If the only way forward is to repeat
+  a complex optimizing search or trust the result being checked, write
+  down the missing evidence and leave the claim open. Maintain a narrow
+  differential or property test in the meantime.
+
+### Next three reviews
+
+1. **Inventory review.** Land A1 and A2. Pin the two cold probes and the
+   14 GNU history images. Publish a baseline with the other 12 still
+   visible. Start S1 and C1 on one ordinary compiler link in parallel.
+2. **Active-code review.** Land A3–A7. Demonstrate both active libraries,
+   with one reduced wrong image for each. Start I1 and the independent
+   D1/D2 experiments as their prerequisites become available.
+3. **Application review.** Require the 14 history images, exercise mixed
+   data and code after a move, and produce the first compiler-driven
+   static C result. Review the dynamic C and C++ inventory before committing
+   to the next sequence. Keep every unfinished gate listed above open.
