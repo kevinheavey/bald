@@ -39,7 +39,7 @@ pub fn extract<'link>(par: &bald_par::Par, storage: &'link LinkStorage, raw: &mu
                 rank,
                 data,
                 syms: scan.summary_known().then(|| scan.symbols.rows()),
-                meta: scan.metadata,
+                meta: scan.symbols.metadata(),
                 lazy,
             })
         }));
@@ -63,7 +63,7 @@ pub fn native_member<'link>(
         return Ok(None);
     }
     let scan = bald_input_scan::scan_elf_member(par, storage, unit.name, unit.data)?;
-    if scan.symbols.iter().any(|symbol| {
+    if scan.symbols.rows().iter().any(|symbol| {
         matches!(
             symbol,
             bald_input_types::LazySym::StrongDef(b"__gnu_lto_slim")
@@ -83,8 +83,7 @@ pub fn native_member<'link>(
         rank: unit.rank,
         read_until: unit.rank.into(),
         data: unit.data,
-        syms: scan.symbols,
-        meta: scan.metadata,
+        symbols: scan.symbols,
     };
     // SAFETY: the arena owns all input bytes and the retained symbol tables.
     Ok(Some(RawInput::Member(storage.with_arena(|arena| unsafe { arena.boxed_borrowed(member) }))))

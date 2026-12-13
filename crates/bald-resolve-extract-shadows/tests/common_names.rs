@@ -2,7 +2,7 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_dynamic::SharedObject;
 use bald_input_name::name_confirm;
 use bald_input_storage::LinkStorage;
-use bald_input_types::{GsymMeta, LazyRows, LazySym, LoadedFile, MemberUnit};
+use bald_input_types::{GsymMeta, LazySym, LoadedFile, MemberUnit};
 use bald_resolve_extract_shadows::common_names::potential;
 use bald_resolve_lazy_table::build_lazy_table;
 use bald_resolve_types::name_hash;
@@ -47,8 +47,7 @@ fn dense_common_membership_matches_literal_alias_and_absent_name_set() {
         rank: 2,
         read_until: Default::default(),
         data: &[],
-        syms: LazyRows::Ready(&symbols),
-        meta: &metadata,
+        symbols: bald_input_types::MemberSymbols::checked(&symbols, &metadata),
     };
     let files = [LoadedFile::Dso(Box::new(library)), LoadedFile::Lazy(&member)];
     let table = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &[(&[], 0), (&metadata, 4)]));

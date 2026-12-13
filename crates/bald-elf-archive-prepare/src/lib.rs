@@ -638,8 +638,7 @@ mod tests {
             rank: 0,
             read_until: Default::default(),
             data: b"object bytes",
-            syms: bald_input_types::LazyRows::Ready(&symbols),
-            meta: &metadata,
+            symbols: bald_input_types::MemberSymbols::checked(&symbols, &metadata),
         };
         let raw_unit = RawInput::Member(&member);
         let loaded_unit = LoadedFile::Lazy(&member);

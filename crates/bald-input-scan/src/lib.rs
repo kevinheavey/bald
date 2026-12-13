@@ -12,10 +12,9 @@ use bald_elf64_view::{Elf64View, SectionHeader, SymbolTable};
 use bald_input_elf32 as elf32;
 use bald_input_name::{NameHashKeys, c_str_hash2, name_bytes_hash, name_confirm};
 use bald_input_storage::LinkStorage;
-use bald_input_types::{GsymMeta, LazyKind, LazyRowSource, LazyRows, LazySym};
+use bald_input_types::{GsymMeta, LazyKind, LazyRowSource, LazyRows, LazySym, MemberSymbols};
 use bald_llvm_irsymtab::SymbolKind;
 use bald_par::Par;
-use bald_parallel_write::assume_init_prefix;
 
 pub fn is_bitcode(data: &[u8]) -> bool {
     data.starts_with(b"BC\xc0\xde") || data.starts_with(&[0xde, 0xc0, 0x17, 0x0b])
@@ -39,7 +38,7 @@ fn scan_gcc_lto_symbols<'link>(
     storage: &'link LinkStorage,
     name_hash_keys: &NameHashKeys,
     tables: &[&'link [u8]],
-) -> Option<(&'link [LazySym<'link>], &'link [GsymMeta])> {
+) -> Option<MemberSymbols<'link>> {
     const RECORD_TAIL: usize = 1 + 1 + 8 + 4;
     const DEF: u8 = 0;
     const WEAK_DEF: u8 = 1;
@@ -122,7 +121,8 @@ pub fn retain_plugin_summary<'link>(
     count: usize,
     symbols: impl Iterator<Item = LazySym<'link>>,
 ) -> (&'link [LazySym<'link>], &'link [GsymMeta]) {
-    retain_summary_flags::<{ GsymMeta::PLUGIN_IR_DEFINITION }>(storage, keys, count, symbols)
+    let summary = retain_summary_flags::<{ GsymMeta::PLUGIN_IR_DEFINITION }>(storage, keys, count, symbols);
+    (summary.rows(), summary.metadata())
 }
 
 /// Retain the IR summary API used by callers that do not distinguish plugin kinds.
@@ -142,7 +142,8 @@ pub fn retain_llvm_summary<'link>(
     count: usize,
     symbols: impl Iterator<Item = LazySym<'link>>,
 ) -> (&'link [LazySym<'link>], &'link [GsymMeta]) {
-    retain_summary_flags::<{ GsymMeta::PLUGIN_IR_SOURCE }>(storage, keys, count, symbols)
+    let summary = retain_summary_flags::<{ GsymMeta::PLUGIN_IR_SOURCE }>(storage, keys, count, symbols);
+    (summary.rows(), summary.metadata())
 }
 
 /// LLVM's local visibility prevents shared providers from satisfying IR names.
@@ -152,7 +153,8 @@ pub fn retain_llvm_summary_flags<'link>(
     count: usize,
     symbols: impl Iterator<Item = (LazySym<'link>, u32)>,
 ) -> (&'link [LazySym<'link>], &'link [GsymMeta]) {
-    retain_summary_rows(storage, keys, count, symbols, GsymMeta::PLUGIN_IR_SOURCE)
+    let summary = retain_summary_rows(storage, keys, count, symbols, GsymMeta::PLUGIN_IR_SOURCE);
+    (summary.rows(), summary.metadata())
 }
 
 /// LLVM bitcode's IR symbol table as an archive summary, as lld reads it to
@@ -162,12 +164,12 @@ fn scan_bitcode_symbols<'link>(
     storage: &'link LinkStorage,
     name_hash_keys: &NameHashKeys,
     data: &'link [u8],
-) -> Option<(&'link [LazySym<'link>], &'link [GsymMeta])> {
+) -> Option<MemberSymbols<'link>> {
     let (symbols, dependencies) = bald_llvm_irsymtab::linker_symbols_with_visibility(data)?;
     if dependencies {
         storage.note_dependent_libraries();
     }
-    let summary = retain_llvm_summary_flags(
+    let summary = retain_summary_rows(
         storage,
         name_hash_keys,
         symbols.len(),
@@ -181,6 +183,7 @@ fn scan_bitcode_symbols<'link>(
             };
             (symbol, if visibility != 0 { GsymMeta::LOCAL_REFERENCE } else { 0 })
         }),
+        GsymMeta::PLUGIN_IR_SOURCE,
     );
     Some(summary)
 }
@@ -192,7 +195,7 @@ pub fn retain_summary<'link>(
     name_hash_keys: &NameHashKeys,
     count: usize,
     symbols: impl Iterator<Item = LazySym<'link>>,
-) -> (&'link [LazySym<'link>], &'link [GsymMeta]) {
+) -> MemberSymbols<'link> {
     retain_summary_flags::<0>(storage, name_hash_keys, count, symbols)
 }
 fn retain_summary_flags<'link, const DEFINITION_FLAGS: u32>(
@@ -200,7 +203,7 @@ fn retain_summary_flags<'link, const DEFINITION_FLAGS: u32>(
     name_hash_keys: &NameHashKeys,
     count: usize,
     symbols: impl Iterator<Item = LazySym<'link>>,
-) -> (&'link [LazySym<'link>], &'link [GsymMeta]) {
+) -> MemberSymbols<'link> {
     retain_summary_rows(storage, name_hash_keys, count, symbols.map(|symbol| (symbol, 0)), DEFINITION_FLAGS)
 }
 fn retain_summary_rows<'link>(
@@ -209,37 +212,29 @@ fn retain_summary_rows<'link>(
     count: usize,
     symbols: impl Iterator<Item = (LazySym<'link>, u32)>,
     definition_flags: u32,
-) -> (&'link [LazySym<'link>], &'link [GsymMeta]) {
-    let (meta, syms) = storage
-        .with_arena(|arena| (arena.slice_zeroed::<GsymMeta>(count), arena.slice_uninit::<LazySym<'link>>(count)));
-    let mut written = 0;
-    let mut has_common = false;
-    for ((row, slot), (symbol, flags)) in meta.iter_mut().zip(syms.iter_mut()).zip(symbols) {
-        has_common |= definition_flags != 0 && matches!(symbol, LazySym::Common(_));
-        let name = symbol.name();
-        *row = GsymMeta {
-            len: name.len() as u32,
-            flags: flags
-                | default_version_flag(matches!(symbol, LazySym::StrongDef(_) | LazySym::Def(_)), name)
-                | if definition_flags != 0 { GsymMeta::PLUGIN_IR_SOURCE } else { 0 }
-                | if matches!(symbol, LazySym::StrongDef(_) | LazySym::Def(_) | LazySym::Common(_)) {
-                    definition_flags
-                } else {
-                    0
-                },
-            h: name_bytes_hash(name),
-            c: name_confirm(name_hash_keys, name),
-        };
-        slot.write(symbol);
-        written += 1;
-    }
-    assert_eq!(written, count, "symbol summary changed length while copied");
-    if has_common && let Some(first) = meta.first_mut() {
-        first.flags |= GsymMeta::PLUGIN_HAS_COMMON;
-    }
-    // SAFETY: the assertion proves every slot was initialized.
-    let syms = unsafe { assume_init_prefix(syms, count) };
-    (syms, meta)
+) -> MemberSymbols<'link> {
+    MemberSymbols::collect(
+        storage,
+        count,
+        definition_flags != 0,
+        symbols.map(|(symbol, flags)| {
+            let name = symbol.name();
+            let row = GsymMeta {
+                len: name.len() as u32,
+                flags: flags
+                    | default_version_flag(matches!(symbol, LazySym::StrongDef(_) | LazySym::Def(_)), name)
+                    | if definition_flags != 0 { GsymMeta::PLUGIN_IR_SOURCE } else { 0 }
+                    | if matches!(symbol, LazySym::StrongDef(_) | LazySym::Def(_) | LazySym::Common(_)) {
+                        definition_flags
+                    } else {
+                        0
+                    },
+                h: name_bytes_hash(name),
+                c: name_confirm(name_hash_keys, name),
+            };
+            (symbol, row)
+        }),
+    )
 }
 
 /// Unaligned symbol summary scan of a relocatable object. Only reads the
@@ -251,15 +246,14 @@ pub fn scan_lazy_symbols<'link>(
     name: &str,
     data: &'link [u8],
 ) -> Result<Vec<LazySym<'link>>> {
-    Ok(scan_member_retained(par, storage, name, data)?.symbols.to_vec())
+    Ok(scan_member_retained(par, storage, name, data)?.symbols.rows().to_vec())
 }
 
 /// Archive-member facts discovered in one section-header walk.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct MemberScan<'link> {
-    pub symbols: LazyRows<'link>,
-    pub metadata: &'link [GsymMeta],
+    pub symbols: MemberSymbols<'link>,
     pub summary: Summary,
     pub has_deplibs: bool,
     pub has_object_only: bool,
@@ -286,14 +280,8 @@ impl<'link> MemberScan<'link> {
         !matches!(self.summary, Summary::OpaqueLto)
     }
 
-    fn new(
-        kind: Summary,
-        symbols: LazyRows<'link>,
-        metadata: &'link [GsymMeta],
-        has_deplibs: bool,
-        has_object_only: bool,
-    ) -> Self {
-        Self { symbols, metadata, summary: kind, has_deplibs, has_object_only }
+    fn new(kind: Summary, symbols: MemberSymbols<'link>, has_deplibs: bool, has_object_only: bool) -> Self {
+        Self { symbols, summary: kind, has_deplibs, has_object_only }
     }
 }
 
@@ -416,7 +404,7 @@ pub fn scan_elf_member<'link>(
 pub fn is_slim_lto<'link>(par: &Par, storage: &'link LinkStorage, name: &str, data: &'link [u8]) -> bool {
     is_bitcode(data)
         || scan_elf_member(par, storage, name, data).is_ok_and(|scan| {
-            scan.symbols.iter().any(|symbol| {
+            scan.symbols.rows().iter().any(|symbol| {
                 let name = symbol.name();
                 name == b"__gnu_lto_slim"
             })
@@ -454,8 +442,8 @@ fn scan_member_impl<'link, const PREFER_LTO_SYMBOLS: bool>(
     if is_bitcode(data) {
         let summary = scan_bitcode_symbols(storage, name_hash_keys, data);
         return Ok(match summary {
-            Some((rows, metadata)) => MemberScan::new(Summary::KnownLto, LazyRows::Ready(rows), metadata, false, false),
-            None => MemberScan::new(Summary::OpaqueLto, LazyRows::EMPTY, &[], false, false),
+            Some(symbols) => MemberScan::new(Summary::KnownLto, symbols, false, false),
+            None => MemberScan::new(Summary::OpaqueLto, MemberSymbols::EMPTY, false, false),
         });
     }
     let view = checked_elf64_view(name, data)?;
@@ -543,16 +531,10 @@ fn scan_member_impl<'link, const PREFER_LTO_SYMBOLS: bool>(
         && !lto_symtabs.is_empty()
         && let Some(summary) = scan_gcc_lto_symbols(storage, name_hash_keys, &lto_symtabs)
     {
-        return Ok(MemberScan::new(
-            Summary::KnownLto,
-            LazyRows::Ready(summary.0),
-            summary.1,
-            has_deplibs,
-            has_object_only,
-        ));
+        return Ok(MemberScan::new(Summary::KnownLto, summary, has_deplibs, has_object_only));
     }
 
-    let (symbols, metadata) = scan_native_symbols(
+    let symbols = scan_native_symbols(
         storage,
         name,
         data,
@@ -568,7 +550,7 @@ fn scan_member_impl<'link, const PREFER_LTO_SYMBOLS: bool>(
     } else {
         Summary::KnownLto
     };
-    Ok(MemberScan::new(kind, symbols, metadata, has_deplibs, has_object_only))
+    Ok(MemberScan::new(kind, symbols, has_deplibs, has_object_only))
 }
 
 fn scan_native_symbols<'link>(
@@ -579,12 +561,11 @@ fn scan_native_symbols<'link>(
     symtab_section: Option<(usize, SectionHeader<'link>)>,
     extended_indices: Option<SectionHeader<'link>>,
     mut plain: bool,
-) -> Result<(LazyRows<'link>, &'link [GsymMeta])> {
+) -> Result<MemberSymbols<'link>> {
     let name_hash_keys = storage.name_hash().keys();
     let sparc_registers = view.machine() == bald_elf_types::EM_SPARCV9;
     let shnum = view.section_count();
-    let mut syms = LazyRows::EMPTY;
-    let mut meta: &'link [GsymMeta] = &[];
+    let mut syms = MemberSymbols::EMPTY;
     if let Some((symtab_index, sh)) = symtab_section {
         // Construction couples the entry-size, divisibility, first-global,
         // and file-range proofs to the exact records iterated below.
@@ -698,10 +679,9 @@ fn scan_native_symbols<'link>(
         if plain && let Some(first) = globals.first_mut() {
             first.flags |= GsymMeta::PLAIN_NATIVE_MEMBER;
         }
-        meta = globals;
-        syms = LazyRows::Deferred(source[0].write(LazyRowSource::new(storage, records, strtab, meta)));
+        syms = MemberSymbols::deferred(source[0].write(LazyRowSource::new(storage, records, strtab, globals)));
     }
-    Ok((syms, meta))
+    Ok(syms)
 }
 
 /// Cold BFD alignment repair; ordinary inputs use only the fused validation walk.
@@ -779,12 +759,12 @@ mod tests {
         let first = [gcc_lto_record(b"first", 0), gcc_lto_record(b"second", 2)].concat();
         let second = [gcc_lto_record(b"second", 0), gcc_lto_record(b"puts", 2)].concat();
         let keys = storage.name_hash().keys();
-        let (symbols, metadata) = scan_gcc_lto_symbols(&storage, keys, &[&first, &second]).unwrap();
+        let summary = scan_gcc_lto_symbols(&storage, keys, &[&first, &second]).unwrap();
         assert!(matches!(
-            symbols,
+            summary.rows(),
             [LazySym::StrongDef(b"first"), LazySym::StrongDef(b"second"), LazySym::StrongUndef(b"puts"),]
         ));
-        assert_eq!(metadata.len(), 3);
+        assert_eq!(summary.metadata().len(), 3);
         assert!(scan_gcc_lto_symbols(&storage, keys, &[&first, &[1][..]]).is_none());
     }
 }

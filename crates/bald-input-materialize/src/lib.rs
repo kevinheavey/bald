@@ -5,7 +5,7 @@ use rayon::prelude::*;
 use bald_input_parse::{parse_object, parse_object_prehashed};
 use bald_input_scan::{is_bitcode, scan_elf_member};
 use bald_input_storage::{LinkStorage, par_collect_ok};
-use bald_input_types::{FileRef, GsymMeta, LazyRows, LoadedFile, MemberUnit, ObjectFile, RawInput};
+use bald_input_types::{FileRef, GsymMeta, LoadedFile, MemberUnit, ObjectFile, RawInput};
 
 /// Loaded files and optional raw indices of unclaimed partial-link IR.
 pub type Materialized<'link> = (Vec<LoadedFile<'link>>, Option<Box<Vec<usize>>>);
@@ -97,8 +97,7 @@ fn materialize_one<'link>(
                                 archive_name_len: u.archive_name_len,
                                 rank: u.rank,
                                 read_until: u.rank.into(),
-                                syms: LazyRows::EMPTY,
-                                meta: &[],
+                                symbols: bald_input_types::MemberSymbols::EMPTY,
                             })
                         })));
                     }
@@ -120,8 +119,7 @@ fn materialize_one<'link>(
                         rank: u.rank,
                         read_until: u.rank.into(),
                         data,
-                        syms: scan.symbols,
-                        meta: scan.metadata,
+                        symbols: scan.symbols,
                     })
                 })))
             } else {
@@ -262,7 +260,7 @@ pub fn materialize_pre_indexed<'link>(
             // the scanner's metadata if the parse pipeline never filled this slot.
             Work::Lazy(member) => match pre.and_then(|p| p.take(i)) {
                 Some(result) => result?,
-                None => parse_object_prehashed(par, storage, member.name, member.data, member.meta)
+                None => parse_object_prehashed(par, storage, member.name, member.data, member.symbols.metadata())
                     .map(|o| with_archive_origin(o, (member.archive_name_len, member.rank)))?,
             },
         };
@@ -317,7 +315,7 @@ pub fn materialize_selected_raw<'link>(
                 RawInput::Object(obj) => Ok(obj),
                 RawInput::Member(member) => match pre.and_then(|p| p.take(i)) {
                     Some(result) => result,
-                    None => parse_object_prehashed(par, storage, member.name, member.data, member.meta)
+                    None => parse_object_prehashed(par, storage, member.name, member.data, member.symbols.metadata())
                         .map(|obj| with_archive_origin(obj, (member.archive_name_len, member.rank))),
                 },
                 // The driver only selects this path after proving no LTO unit

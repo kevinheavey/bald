@@ -458,9 +458,10 @@ pub fn prepare_link_expanded<'link>(
         // A member whose summary proves its names hold no `@` is skipped.
         let names_hold_at = |unit: &&input_types::RawInput<'_>| match unit {
             input_types::RawInput::Member(member) => {
-                member.meta.len() != member.syms.len()
+                member.symbols.metadata().len() != member.symbols.lazy().len()
                     || member
-                        .meta
+                        .symbols
+                        .metadata()
                         .first()
                         .is_some_and(|row| row.flags & input_types::GsymMeta::MEMBER_NAMES_HOLD_AT != 0)
             }
@@ -556,7 +557,7 @@ pub fn prepare_link_expanded<'link>(
 /// The lazy symbol summary of an archive member or a lazily loaded LTO unit.
 fn lazy_unit_symbols<'link>(unit: &input_types::RawInput<'link>) -> Option<&'link [input_types::LazySym<'link>]> {
     match unit {
-        input_types::RawInput::Member(member) => Some(member.syms.rows()),
+        input_types::RawInput::Member(member) => Some(member.symbols.rows()),
         input_types::RawInput::Lto(unit) if unit.lazy => unit.syms,
         input_types::RawInput::Object(_) | input_types::RawInput::Dso(_) | input_types::RawInput::Lto(_) => None,
     }

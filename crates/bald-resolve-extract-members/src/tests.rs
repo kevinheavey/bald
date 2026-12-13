@@ -23,8 +23,7 @@ fn lazy_member<'a>(name: &'a str, syms: &'a [LazySym<'a>], meta: &'a [GsymMeta])
         rank: 0,
         read_until: Default::default(),
         data: &[],
-        syms: LazyRows::Ready(syms),
-        meta,
+        symbols: bald_input_types::MemberSymbols::checked(syms, meta),
     }
 }
 
@@ -54,13 +53,16 @@ fn mismatched_lazy_columns_report_the_first_input_without_truncating() {
     let empty = lazy_member("empty", &[], &[]);
     let missing = lazy_member("missing", &symbols, &[]);
     let short = lazy_member("short", &symbols, &rows[..1]);
-    let long = lazy_member("long", &symbols[..1], &rows);
+    // MemberSymbols rejects excess metadata at construction. A temporary
+    // InputSummary can still present that mismatch to the extraction API.
+    use bald_resolve_extract_types::input_ref::{InputRef, InputSummary};
+    let long = InputSummary::new(InputRef::Member(&valid), "long", &[], (&symbols[..1], &rows), true);
     bald_test_support_par::par(|par| {
         let files = [LoadedFile::Lazy(&valid), LoadedFile::Lazy(&empty)];
         let columns = super::metadata::try_collect_lazy_metadata(par, &files, None).unwrap();
         assert_eq!((columns[0].1, columns[1].1), (1, 0));
-        for bad in [&short, &long, &missing] {
-            let files = [&empty, bad, &valid, &missing].map(LoadedFile::Lazy);
+        for bad in [InputRef::Member(&short), InputRef::Summary(&long), InputRef::Member(&missing)] {
+            let files = [InputRef::Member(&empty), bad, InputRef::Member(&valid), InputRef::Member(&missing)];
             assert!(matches!(super::metadata::try_collect_lazy_metadata(par, &files, None), Err(1)));
         }
     });
@@ -390,7 +392,7 @@ fn gnu_plugin_references_respect_the_original_archive_scan() {
         let metadata = files
             .iter()
             .enumerate()
-            .map(|(index, _)| (members[index].meta, usize::from(index == owner)))
+            .map(|(index, _)| (members[index].symbols.metadata(), usize::from(index == owner)))
             .collect::<Vec<_>>();
         let mut table = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &metadata));
         if lld {

@@ -1,4 +1,4 @@
-use super::{LazyRows, LazySym, LinkStorage, RawInput, capture};
+use super::{LazySym, LinkStorage, RawInput, capture};
 use crate::{Insertion, Part, names};
 use bald_input_types::MemberUnit;
 
@@ -11,8 +11,7 @@ fn member<'a>(name: &'a str, syms: &'a [LazySym<'a>]) -> MemberUnit<'a> {
         rank: 0,
         read_until: 0.into(),
         data: &[],
-        syms: LazyRows::Ready(syms),
-        meta: &[],
+        symbols: bald_input_types::MemberSymbols::checked(syms, &[]),
     }
 }
 

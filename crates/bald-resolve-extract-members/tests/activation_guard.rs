@@ -1,5 +1,5 @@
 use bald_input_name::{NameHashContext, name_confirm};
-use bald_input_types::{GsymMeta, LazyRows, LazySym, LoadedFile, MemberUnit};
+use bald_input_types::{GsymMeta, LazySym, LoadedFile, MemberUnit};
 use bald_resolve_extract_members::metadata::conditional_definitions;
 use bald_resolve_extract_members::{MemberResolver, resolve_lazy_members};
 use bald_resolve_extract_shadows::DsoShadows;
@@ -40,14 +40,9 @@ fn activation_guard_retains_lto_group_and_default_version_collisions() {
         rank: 2,
         read_until: Default::default(),
         data: &[],
-        syms,
-        meta,
+        symbols: bald_input_types::MemberSymbols::checked(syms, meta),
     };
-    let members = [
-        member(LazyRows::Ready(&first[..]), &a[..]),
-        member(LazyRows::Ready(&last[..]), &b[..]),
-        member(LazyRows::Ready(&versioned[..]), &c[..]),
-    ];
+    let members = [member(&first[..], &a[..]), member(&last[..], &b[..]), member(&versioned[..], &c[..])];
     let files = members.each_ref().map(LoadedFile::Lazy);
     let lazy_metadata = [(&a[..], 3), (&b[..], 4), (&c[..], 1)];
     let table = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &lazy_metadata));

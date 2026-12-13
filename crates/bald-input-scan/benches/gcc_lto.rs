@@ -63,14 +63,14 @@ fn main() {
     let run = || {
         let scan =
             bald_test_support_par::par(|par| scan_member_retained(par, &storage, "gcc.o", black_box(&bytes))).unwrap();
-        black_box((scan.symbols, scan.metadata));
+        black_box((scan.symbols, scan.symbols.metadata()));
     };
     let scan = bald_test_support_par::par(|par| scan_member_retained(par, &storage, "gcc.o", &bytes)).unwrap();
     assert!(scan.summary_known());
     assert_eq!(scan.is_lto(), f[0] != 0);
-    let count = scan.symbols.len();
+    let count = scan.symbols.lazy().len();
     let mut fingerprint = 0u64;
-    for (symbol, meta) in scan.symbols.iter().zip(scan.metadata) {
+    for (symbol, meta) in scan.symbols.rows().iter().zip(scan.symbols.metadata()) {
         let (kind, name) = match symbol {
             LazySym::StrongDef(name) => (0, name),
             LazySym::Def(name) => (1, name),

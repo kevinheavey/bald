@@ -17,7 +17,13 @@ pub enum ExtractionView<'a, 'link> {
 impl<'link> ExtractionView<'_, 'link> {
     #[inline]
     fn member(unit: &MemberUnit<'link>) -> Self {
-        Self::Summary { name: unit.name, data: unit.data, syms: unit.syms, meta: unit.meta, lazy: true }
+        Self::Summary {
+            name: unit.name,
+            data: unit.data,
+            syms: unit.symbols.lazy(),
+            meta: unit.symbols.metadata(),
+            lazy: true,
+        }
     }
 
     #[inline]
@@ -290,8 +296,7 @@ mod route_tests {
             rank: 0,
             read_until: 0.into(),
             data: &[],
-            syms: LazyRows::Ready(&syms),
-            meta: &meta,
+            symbols: bald_input_types::MemberSymbols::checked(&syms, &meta),
         };
         for shards in [1, 2, 4, 8] {
             let routes = Routes::new(&RawInput::Member(&member), &meta, shards, false, &|_| true, &|_| {});

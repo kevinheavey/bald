@@ -85,16 +85,16 @@ fn gnu_call_members(raw: &[RawInput<'_>], live: &[bool]) -> Vec<bool> {
         let shares = |(row, meta): (usize, &GsymMeta)| match meta.lazy_kind() {
             Some(kind) => kind == LazyKind::Def && ir_weak.contains(&meta.h),
             None => {
-                matches!(member.syms.rows().get(row), Some(LazySym::Def(name)) if ir_weak.contains(&hash(None, name)))
+                matches!(member.symbols.rows().get(row), Some(LazySym::Def(name)) if ir_weak.contains(&hash(None, name)))
             }
         };
-        if ir_weak.is_empty() || !member.meta.iter().enumerate().any(shares) {
+        if ir_weak.is_empty() || !member.symbols.metadata().iter().enumerate().any(shares) {
             continue;
         }
         let calls = calls.get_or_insert_with(|| {
             bald_lto_runtime_symbols::runtime_names(&triple(raw, live).unwrap_or_default(), None)
         });
-        if member.syms.iter().filter_map(defined).any(|name| calls.contains(name)) {
+        if member.symbols.rows().iter().filter_map(defined).any(|name| calls.contains(name)) {
             members.resize(raw.len(), false);
             members[index] = true;
         }
@@ -220,8 +220,8 @@ pub fn select<'link>(
                                 archive_name_len: input.archive_name_len,
                                 rank: input.rank,
                                 data: input.data,
-                                syms: Some(input.syms.rows()),
-                                meta: input.meta,
+                                syms: Some(input.symbols.rows()),
+                                meta: input.symbols.metadata(),
                                 lazy: false,
                             };
                             // SAFETY: metadata teardown never reads borrowed inputs.
@@ -298,7 +298,7 @@ pub fn select<'link>(
     for (index, unit) in raw.iter().enumerate() {
         let (symbols, ir) = match unit {
             RawInput::Lto(input) if input.lazy => (input.syms.unwrap_or_default(), true),
-            RawInput::Member(input) => (input.syms.rows(), false),
+            RawInput::Member(input) => (input.symbols.rows(), false),
             RawInput::Object(_) | RawInput::Lto(_) | RawInput::Dso(_) => continue,
         };
         for name in symbols.iter().filter_map(defined).filter(|name| calls.contains(*name)) {

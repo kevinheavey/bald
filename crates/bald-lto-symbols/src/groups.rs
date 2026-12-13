@@ -84,10 +84,10 @@ fn visit<'link, const GROUPS: bool>(
                 emit(Candidate::Object(parse_object(par, storage, member.name, member.data)?, position))?
             }
             RawInput::Member(member) if loaded.is_none() => {
-                emit(Candidate::Member(member.syms, member.name, position))?
+                emit(Candidate::Member(member.symbols.lazy(), member.name, position))?
             }
             RawInput::Member(member) if call_members.get(original) == Some(&true) => {
-                emit(Candidate::Unselected(member.syms))?
+                emit(Candidate::Unselected(member.symbols.lazy()))?
             }
             RawInput::Lto(unit) => {
                 let loaded = !unit.lazy || loaded == Some(true);
@@ -164,7 +164,7 @@ pub fn select<'link: 'names, 'names, 'keys>(
     let simple = (native.lld
         || !raw.iter().any(|unit| {
             matches!(unit, RawInput::Member(member)
-        if !member.meta.first().is_some_and(|meta| meta.flags & GsymMeta::PLAIN_NATIVE_MEMBER != 0))
+        if !member.symbols.metadata().first().is_some_and(|meta| meta.flags & GsymMeta::PLAIN_NATIVE_MEMBER != 0))
         }))
         && !objects.iter().any(|file| file.object.comdat_groups.iter().any(|group| group.comdat))
         && (claimed.len() == 1
@@ -205,7 +205,7 @@ pub fn preserve<'link, 'keys>(
             continue;
         }
         if suppress_late && let RawInput::Member(member) = unit {
-            if member.meta.first().is_some_and(|meta| meta.flags & GsymMeta::PLAIN_NATIVE_MEMBER != 0) {
+            if member.symbols.metadata().first().is_some_and(|meta| meta.flags & GsymMeta::PLAIN_NATIVE_MEMBER != 0) {
                 continue;
             }
             // A later plugin rescan must respect groups already claimed by

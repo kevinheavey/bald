@@ -7,7 +7,7 @@ use bald_input_cache_state as cache;
 use bald_input_expansion_group::RawGroup;
 use bald_input_load::InputContext;
 use bald_input_scan::is_bitcode;
-use bald_input_types::{LazyRows, MemberUnit, RawInput};
+use bald_input_types::{MemberUnit, RawInput};
 use bald_par::ParIteratorExt;
 use rayon::prelude::*;
 use std::path::Path;
@@ -77,8 +77,7 @@ pub fn expand<'link>(
                         rank,
                         read_until: rank.into(),
                         data: member.data,
-                        syms: LazyRows::EMPTY,
-                        meta: &[],
+                        symbols: bald_input_types::MemberSymbols::EMPTY,
                     })
                 })));
             }
@@ -136,7 +135,7 @@ pub fn expand<'link>(
         }
         if let Some(index) = missing {
             let names = index.names(par, offset);
-            let (syms, meta) = bald_input_scan::retain_summary(
+            let symbols = bald_input_scan::retain_summary(
                 storage,
                 storage.name_hash().keys(),
                 names.len(),
@@ -151,8 +150,7 @@ pub fn expand<'link>(
                     rank,
                     read_until: rank.into(),
                     data: member.data,
-                    syms: LazyRows::Ready(syms),
-                    meta,
+                    symbols,
                 })
             })));
         }
@@ -166,8 +164,7 @@ pub fn expand<'link>(
                     rank,
                     read_until: rank.into(),
                     data: member.data,
-                    syms: LazyRows::EMPTY,
-                    meta: &[],
+                    symbols: bald_input_types::MemberSymbols::EMPTY,
                 })
             })));
         }

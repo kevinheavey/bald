@@ -1,7 +1,7 @@
 use super::*;
 use bald_test_support_elf_images::lto_opts_object;
 
-fn member<'a>(name: &'a str, data: &'a [u8], meta: &'a [GsymMeta]) -> MemberUnit<'a> {
+fn member<'a>(name: &'a str, data: &'a [u8], symbols: bald_input_types::MemberSymbols<'a>) -> MemberUnit<'a> {
     MemberUnit {
         grouped: Default::default(),
         has_deplibs: false,
@@ -10,8 +10,7 @@ fn member<'a>(name: &'a str, data: &'a [u8], meta: &'a [GsymMeta]) -> MemberUnit
         rank: 7,
         read_until: 7.into(),
         data,
-        syms: LazyRows::EMPTY,
-        meta,
+        symbols,
     }
 }
 
@@ -27,13 +26,14 @@ fn one_and_two_workers_preserve_selected_order_prehashes_and_pipeline_origins() 
                     let scan =
                         bald_test_support_par::par(|par| scan_elf_member(par, &storage, "lib.a(live.o)", &bytes))
                             .unwrap();
-                    let live = member("lib.a(live.o)", &bytes, scan.metadata);
-                    let dead = member("lib.a(dead.o)", b"invalid unselected object", &[]);
+                    let live = member("lib.a(live.o)", &bytes, scan.symbols);
+                    let dead =
+                        member("lib.a(dead.o)", b"invalid unselected object", bald_input_types::MemberSymbols::EMPTY);
                     let eager =
                         bald_test_support_par::par(|par| parse_object(par, &storage, "eager.o", &bytes)).unwrap();
                     let pre = PreParsed::new(3);
                     let prepared = if pipelined {
-                        pre.remember_globals(2, scan.metadata);
+                        pre.remember_globals(2, scan.symbols.metadata());
                         Some(
                             bald_test_support_par::par(|par| pre.fill(par, &storage, 2, live.name, live.data, (5, 7)))
                                 .unwrap(),
@@ -71,7 +71,7 @@ fn one_and_two_workers_preserve_selected_order_prehashes_and_pipeline_origins() 
                     assert_eq!(parsed.origin.rank(), 7);
                     assert_eq!(parsed.origin.archive_name_len(), 5);
                     assert_eq!(parsed.origin.file_names(parsed.name), ("lib.a", Some("live.o")));
-                    assert!(std::ptr::eq(parsed.gsym_meta, scan.metadata));
+                    assert!(std::ptr::eq(parsed.gsym_meta, scan.symbols.metadata()));
                     if let Some(prepared) = prepared {
                         assert!(std::ptr::eq(parsed, prepared));
                     }
@@ -89,8 +89,10 @@ fn malformed_members_report_first_selected_error_in_both_collection_modes() {
             for raw in [false, true] {
                 for pipelined in [false, true] {
                     let storage = LinkStorage::new();
-                    let first = member("lib.a(first.o)", b"first malformed ELF", &[]);
-                    let second = member("lib.a(second.o)", b"second malformed ELF", &[]);
+                    let first =
+                        member("lib.a(first.o)", b"first malformed ELF", bald_input_types::MemberSymbols::EMPTY);
+                    let second =
+                        member("lib.a(second.o)", b"second malformed ELF", bald_input_types::MemberSymbols::EMPTY);
                     let pre = PreParsed::new(2);
                     if pipelined {
                         assert!(

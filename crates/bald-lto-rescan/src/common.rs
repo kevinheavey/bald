@@ -34,9 +34,11 @@ pub fn needs_rescan(raw: &[RawInput<'_>], live: &[bool]) -> bool {
             RawInput::Object(object) => object.symbols[object.first_global..]
                 .iter()
                 .any(|symbol| symbol.is_common() && weak.contains(object.sym_name(symbol))),
-            RawInput::Member(member) => {
-                member.syms.iter().any(|symbol| matches!(symbol, LazySym::Common(name) if weak.contains(name)))
-            }
+            RawInput::Member(member) => member
+                .symbols
+                .lazy()
+                .iter()
+                .any(|symbol| matches!(symbol, LazySym::Common(name) if weak.contains(name))),
             RawInput::Lto(unit) if unit.has_object_only => {
                 unit.syms.into_iter().flatten().enumerate().any(|(i, symbol)| {
                     matches!(symbol, LazySym::Common(name) if weak.contains(name))

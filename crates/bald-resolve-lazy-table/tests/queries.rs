@@ -1,5 +1,5 @@
 use bald_input_name::{NameHashContext, name_confirm};
-use bald_input_types::{GsymMeta, LazyRows, LazySym, LoadedFile, MemberUnit};
+use bald_input_types::{GsymMeta, LazySym, LoadedFile, MemberUnit};
 use bald_resolve_lazy_table::{build_lazy_table, build_lazy_table_query_for_driver};
 use bald_resolve_queries::NameQueries;
 use bald_resolve_types::name_hash;
@@ -36,8 +36,7 @@ fn filtered_names_keep_latent_references_versions_and_provider_order() {
             rank: 1,
             read_until: Default::default(),
             data: &[],
-            syms: LazyRows::Ready(&definitions),
-            meta: &first_meta,
+            symbols: bald_input_types::MemberSymbols::checked(&definitions, &first_meta),
         },
         MemberUnit {
             grouped: false.into(),
@@ -47,8 +46,7 @@ fn filtered_names_keep_latent_references_versions_and_provider_order() {
             rank: 2,
             read_until: Default::default(),
             data: &[],
-            syms: LazyRows::Ready(&later),
-            meta: &second_meta,
+            symbols: bald_input_types::MemberSymbols::checked(&later, &second_meta),
         },
     ];
     let files = members.each_ref().map(LoadedFile::Lazy);

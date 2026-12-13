@@ -15,7 +15,7 @@ fn plugin_summary_keeps_definition_and_source_facts_separate_from_native_members
         LazySym::WeakUndef(b"optional"),
     ];
     let (_, ir) = retain_ir_summary(&storage, context.keys(), symbols.len(), symbols.into_iter());
-    let (_, native) = retain_summary(&storage, context.keys(), symbols.len(), symbols.into_iter());
+    let native = retain_summary(&storage, context.keys(), symbols.len(), symbols.into_iter()).metadata();
     let (_, llvm) = retain_llvm_summary(&storage, context.keys(), symbols.len(), symbols.into_iter());
     assert_ne!(ir[0].flags & GsymMeta::PLUGIN_HAS_COMMON, 0);
     assert_ne!(llvm[0].flags & GsymMeta::PLUGIN_HAS_COMMON, 0);

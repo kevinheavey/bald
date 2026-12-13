@@ -35,7 +35,7 @@ pub fn load<'link>(
         let name = storage.retain(format!("{name}(.gnu_object_only.{index})")).as_str();
         let scan = bald_input_scan::scan_elf_member(par, storage, name, payload)?;
         ensure!(!scan.is_lto() && !scan.has_object_only, "{name}: expected a native relocatable payload");
-        let object = bald_input_parse::parse_object_prehashed(par, storage, name, payload, scan.metadata)?;
+        let object = bald_input_parse::parse_object_prehashed(par, storage, name, payload, scan.symbols.metadata())?;
         mark_native_payload(object);
         object.origin = object.origin.with_archive_name_len(archive_name_len).with_rank(rank);
         objects.push(&*object);

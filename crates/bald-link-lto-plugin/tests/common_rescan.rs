@@ -3,7 +3,7 @@ use bald_input_load::InputContext;
 use bald_input_parse::parse_object;
 use bald_input_scan::{retain_plugin_summary, retain_summary};
 use bald_input_storage::LinkStorage;
-use bald_input_types::{LazyRows, LazySym, LtoUnit, MemberUnit, RawInput};
+use bald_input_types::{LazySym, LtoUnit, MemberUnit, RawInput};
 use bald_link_lto_plugin::runtime::select;
 use bald_resolve_extract_types::Roots;
 use bald_test_support_elf_images::{object_bytes, shared_image};
@@ -24,7 +24,8 @@ fn common_rescan_preserves_a_library_already_needed_before_late_member_reference
         .enumerate()
         .map(|(index, s)| {
             if index == 2 || index == 4 {
-                retain_summary(&storage, keys, s.len(), s.into_iter())
+                let rows = retain_summary(&storage, keys, s.len(), s.into_iter());
+                (rows.rows(), rows.metadata())
             } else {
                 retain_plugin_summary(&storage, keys, s.len(), s.into_iter())
             }
@@ -53,8 +54,7 @@ fn common_rescan_preserves_a_library_already_needed_before_late_member_reference
         rank: 4,
         read_until: Default::default(),
         data: &[],
-        syms: LazyRows::Ready(retained[2].0),
-        meta: retained[2].1,
+        symbols: bald_input_types::MemberSymbols::checked(retained[2].0, retained[2].1),
     };
     let native_image = object_bytes(&[(b"f3", true)]);
     let native = bald_test_support_par::par(|par| parse_object(par, &storage, "native.o", &native_image)).unwrap();

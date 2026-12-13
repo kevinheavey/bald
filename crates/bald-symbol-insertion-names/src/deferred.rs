@@ -30,7 +30,12 @@ pub fn capture<'a>(par: &bald_par::Par, storage: &'a LinkStorage, raw: &[RawInpu
                         out.deferred.push(Source::Archive(position, archive));
                     }
                 } else {
-                    out.deferred.push(Source::Symbols(position, member.syms, member.meta, true));
+                    out.deferred.push(Source::Symbols(
+                        position,
+                        member.symbols.lazy(),
+                        member.symbols.metadata(),
+                        true,
+                    ));
                 }
             }
             RawInput::Lto(unit) => {

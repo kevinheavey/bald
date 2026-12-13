@@ -1,5 +1,5 @@
 use bald_input_name::{NameHashContext, name_confirm};
-use bald_input_types::{GsymMeta, LazyRows, LazySym, LoadedFile, MemberUnit};
+use bald_input_types::{GsymMeta, LazySym, LoadedFile, MemberUnit};
 use bald_resolve_lazy_table::build_lazy_table_query_for_driver;
 use bald_resolve_queries::NameQueries;
 use bald_resolve_types::name_hash;
@@ -20,8 +20,7 @@ fn driver_policy_classifies_function_common_providers_before_partitioning() {
                 rank: 2,
                 read_until: Default::default(),
                 data: &[],
-                syms: LazyRows::Ready(&syms),
-                meta: &meta,
+                symbols: bald_input_types::MemberSymbols::checked(&syms, &meta),
             };
             let files = [LoadedFile::Lazy(&member)];
             for lld in [false, true] {

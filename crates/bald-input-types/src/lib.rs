@@ -205,84 +205,8 @@ impl SectionFold {
 
 const _: [(); std::mem::size_of::<((u32, u32), (u32, u32))>()] = [(); std::mem::size_of::<SectionFold>()];
 
-/// Per-global parse product: name length + deterministic routing sample +
-/// keyed identity hash. `#[repr(C)]` + Pod so the warm-relink cache can
-/// serialize the table as raw bytes and serve it back zero-copy from its mmap.
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-pub struct GsymMeta {
-    pub len: u32,
-    /// `GsymMeta::*` facts shared by native inputs and archive summaries.
-    pub flags: u32,
-    pub h: u64,
-    pub c: u64,
-}
-impl GsymMeta {
-    /// The name spells a default version, `foo@@V`.
-    pub const DEFAULT_VERSION: u32 = 1;
-    /// Replacing a definition without an input section requires a full link.
-    pub const REPLACE_FULL_LINK: u32 = 256;
-    #[inline]
-    pub fn replace_flags(section: u32, info: u8, other: u8) -> u32 {
-        if section >= 0xff00 {
-            Self::REPLACE_FULL_LINK
-        } else if section == 0 {
-            u32::from(other & 3) << 9 | u32::from(info >> 4 == 2) << 19
-        } else {
-            u32::from(other & 3) << 17 | u32::from(info >> 4 == 2) << 19 | 1 << 20
-        }
-    }
-    pub const DEFINITION_VISIBILITY: u32 = 3 << 17;
-    /// Visibility: bits 9-10 of a reference, 17-18 of a definition (19: weak binding, 20: definition).
-    pub const REFERENCE_VISIBILITY: u32 = 3 << 9;
-    /// A hidden, internal or protected global declaration or definition.
-    pub const LOCAL_REFERENCE: u32 = 2;
-    /// Group selection, rather than weak precedence, chooses this definition.
-    pub const GROUPED_DEFINITION: u32 = 4;
-    /// A function or processor-specific definition cannot upgrade COMMON.
-    pub const NON_DATA_DEFINITION: u32 = 8;
-    /// Addressless SPARC reservation; not an archive extraction demand.
-    pub const REGISTER_REFERENCE: u32 = 16;
-    /// GNU's GCC-plugin archive check accepts any claimed IR definition
-    /// when deciding whether a member can replace a COMMON.
-    pub const PLUGIN_IR_DEFINITION: u32 = 64;
-    /// Pre-codegen references follow GNU scan order, before lenient native fallback.
-    pub const PLUGIN_IR_SOURCE: u32 = 1 << 11;
-    pub const JUST_SYMBOLS_SECTION: u32 = 32;
-    /// First archive-summary row certifies an ordinary, all-strong native member.
-    /// Optimization only; consumers must not interpret it as a symbol property.
-    pub const PLAIN_NATIVE_MEMBER: u32 = 128;
-    /// First summary row also contains native definitions/references beside plugin IR.
-    pub const NATIVE_PLUGIN_SUMMARY: u32 = 1 << 12;
-    /// Cold parse verified one ordinary, unversioned global function and no external references.
-    pub const STANDALONE_FUNCTION: u32 = 1 << 24;
-    /// First global row marks a materialized native payload's original scan boundary.
-    pub const NATIVE_PLUGIN_OBJECT: u32 = 1 << 13;
-    /// First IR summary row: COMMON may require a modeled pre-codegen rescan.
-    pub const PLUGIN_HAS_COMMON: u32 = 1 << 14;
-    /// First archive-summary row: a member's global name holds `@`, so definitions may be versioned.
-    pub const MEMBER_NAMES_HOLD_AT: u32 = 1 << 16;
-    /// Cached [`LazyKind`] in bits 21–23. With zero, read the [`LazySym`] row.
-    const KIND_SHIFT: u32 = 21;
-    const KIND_MASK: u32 = 7 << Self::KIND_SHIFT;
-    #[inline]
-    pub fn with_kind(mut self, kind: LazyKind) -> Self {
-        self.flags = (self.flags & !Self::KIND_MASK) | (kind as u32) << Self::KIND_SHIFT;
-        self
-    }
-    /// The recorded [`LazyKind`], if the producer recorded one.
-    #[inline(always)]
-    pub fn lazy_kind(&self) -> Option<LazyKind> {
-        match (self.flags & Self::KIND_MASK) >> Self::KIND_SHIFT {
-            1 => Some(LazyKind::StrongUndef),
-            2 => Some(LazyKind::WeakUndef),
-            3 => Some(LazyKind::Def),
-            4 => Some(LazyKind::StrongDef),
-            5 => Some(LazyKind::Common),
-            _ => None,
-        }
-    }
-}
+pub type GsymMeta = bald_input_facts::member::GsymMeta;
+
 /// Shared width of the name-route partitions used by resolution and COMDAT.
 pub const NAME_SHARDS: usize = 16;
 pub static COMDAT_OFFSETS_ZERO: [u32; NAME_SHARDS + 1] = [0; NAME_SHARDS + 1];
@@ -335,182 +259,11 @@ impl SectionNameLength {
 
 const _: [(); 4] = [(); std::mem::size_of::<SectionNameLength>()];
 
-/// A [`LazySym`]'s variant without its name.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[repr(u8)]
-pub enum LazyKind {
-    StrongUndef = 1,
-    WeakUndef = 2,
-    Def = 3,
-    StrongDef = 4,
-    Common = 5,
-}
-impl LazyKind {
-    /// The kind of summary row `index`: from its metadata when the producer
-    /// recorded it, else from the row itself.
-    #[inline(always)]
-    pub fn of(syms: LazyRows<'_>, meta: &[GsymMeta], index: usize) -> Option<Self> {
-        match meta.get(index).and_then(GsymMeta::lazy_kind) {
-            Some(kind) => Some(kind),
-            None => syms.rows().get(index).map(|symbol| symbol.kind()),
-        }
-    }
-    #[inline(always)]
-    pub fn is_definition(self) -> bool {
-        matches!(self, Self::Def | Self::StrongDef | Self::Common)
-    }
-}
-
-/// Global-symbol facts needed by the extraction fixpoint, produced by a
-/// cheap unaligned scan without fully parsing (or realigning) the member.
-#[derive(Clone, Copy)]
-pub enum LazySym<'link> {
-    StrongUndef(&'link [u8]),
-    /// Weak undefineds do not drive extraction, but retaining their row keeps
-    /// the summary exactly parallel to the full global-symbol table. The
-    /// extraction prehash can then be reused verbatim by full parsing.
-    WeakUndef(&'link [u8]),
-    /// Non-common definition (weak or strong).
-    Def(&'link [u8]),
-    /// Real (non-weak, non-common) definition — upgrades commons.
-    StrongDef(&'link [u8]),
-    Common(&'link [u8]),
-}
-impl<'link> LazySym<'link> {
-    #[inline(always)]
-    pub fn kind(self) -> LazyKind {
-        match self {
-            Self::StrongUndef(_) => LazyKind::StrongUndef,
-            Self::WeakUndef(_) => LazyKind::WeakUndef,
-            Self::Def(_) => LazyKind::Def,
-            Self::StrongDef(_) => LazyKind::StrongDef,
-            Self::Common(_) => LazyKind::Common,
-        }
-    }
-}
-
-impl<'link> LazySym<'link> {
-    #[inline]
-    pub const fn name(&self) -> &'link [u8] {
-        match *self {
-            Self::StrongUndef(name)
-            | Self::WeakUndef(name)
-            | Self::Def(name)
-            | Self::StrongDef(name)
-            | Self::Common(name) => name,
-        }
-    }
-}
-
-/// A member's global symbols, to build its [`LazySym`] rows only on demand:
-/// one-pass selection reads only the metadata.
-pub struct LazyRowSource<'link> {
-    /// The member's global ELF symbol records, 24 bytes each, `st_name` first.
-    records: &'link [[u8; 24]],
-    strtab: &'link [u8],
-    /// One row per record, each with its kind and name length recorded.
-    meta: &'link [GsymMeta],
-    storage: &'link bald_input_storage::LinkStorage,
-    /// Built rows in the storage's arena, `'link` erased: a cell over it would
-    /// make summaries invariant, where the slices they replace were covariant.
-    rows: bald_par::Once<&'static [LazySym<'static>]>,
-}
-
-impl<'link> LazyRowSource<'link> {
-    /// Panics unless every metadata row has exactly one complete ELF64 symbol record.
-    pub fn new(
-        storage: &'link bald_input_storage::LinkStorage,
-        records: &'link [u8],
-        strtab: &'link [u8],
-        meta: &'link [GsymMeta],
-    ) -> Self {
-        let (records, tail) = records.as_chunks::<24>();
-        assert!(tail.is_empty() && records.len() == meta.len(), "incomplete deferred symbol table");
-        Self { records, strtab, meta, storage, rows: bald_par::Once::new() }
-    }
-
-    fn rows(&self) -> &[LazySym<'link>] {
-        self.rows.get_or_init(|| {
-            let slots = self.storage.with_arena(|arena| arena.slice_uninit::<LazySym<'link>>(self.meta.len()));
-            let rows = (self.records.iter().zip(self.meta)).map(|(record, meta)| {
-                let start = u32::from_le_bytes(record[..4].try_into().expect("four bytes")) as usize;
-                let name = &self.strtab[start..start + meta.len as usize];
-                match meta.lazy_kind().expect("an archive scan records each row's kind") {
-                    LazyKind::StrongUndef => LazySym::StrongUndef(name),
-                    LazyKind::WeakUndef => LazySym::WeakUndef(name),
-                    LazyKind::Def => LazySym::Def(name),
-                    LazyKind::StrongDef => LazySym::StrongDef(name),
-                    LazyKind::Common => LazySym::Common(name),
-                }
-            });
-            for (slot, row) in slots.iter_mut().zip(rows) {
-                slot.write(row);
-            }
-            // SAFETY: private slices of equal length ensure every slot was written. The rows borrow `strtab` and live in the storage's
-            // arena, both outliving any `'link` this source is viewed at (covariance only shortens it);
-            // they are read back only at `'link`.
-            unsafe {
-                std::mem::transmute::<&[std::mem::MaybeUninit<LazySym<'link>>], &'static [LazySym<'static>]>(slots)
-            }
-        })
-    }
-}
-
-/// A summary's [`LazySym`] rows: built already, or built from their
-/// [`LazyRowSource`] on first use. Its length never builds them.
-#[derive(Clone, Copy)]
-pub enum LazyRows<'link> {
-    Ready(&'link [LazySym<'link>]),
-    Deferred(&'link LazyRowSource<'link>),
-}
-
-impl<'link> LazyRows<'link> {
-    pub const EMPTY: Self = Self::Ready(&[]);
-
-    #[inline]
-    pub fn len(&self) -> usize {
-        match self {
-            Self::Ready(rows) => rows.len(),
-            Self::Deferred(source) => source.meta.len(),
-        }
-    }
-
-    #[inline]
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-
-    /// The rows, built now if deferred.
-    #[inline]
-    pub fn rows(self) -> &'link [LazySym<'link>] {
-        match self {
-            Self::Ready(rows) => rows,
-            Self::Deferred(source) => source.rows(),
-        }
-    }
-}
-
-impl<'link> std::ops::Deref for LazyRows<'link> {
-    type Target = [LazySym<'link>];
-    #[inline]
-    fn deref(&self) -> &[LazySym<'link>] {
-        self.rows()
-    }
-}
-
-impl<'link> IntoIterator for LazyRows<'link> {
-    type Item = &'link LazySym<'link>;
-    type IntoIter = std::slice::Iter<'link, LazySym<'link>>;
-    fn into_iter(self) -> Self::IntoIter {
-        self.rows().iter()
-    }
-}
-
-impl<'link> From<&'link [LazySym<'link>]> for LazyRows<'link> {
-    fn from(rows: &'link [LazySym<'link>]) -> Self {
-        Self::Ready(rows)
-    }
-}
+pub type LazyKind = bald_input_facts::member::LazyKind;
+pub type LazySym<'link> = bald_input_facts::member::LazySym<'link>;
+pub type LazyRows<'link> = bald_input_facts::member::LazyRows<'link>;
+pub type LazyRowSource<'link> = bald_input_facts::member::LazyRowSource<'link>;
+pub type MemberSymbols<'link> = bald_input_facts::member::MemberSymbols<'link>;
 
 /// A parsed object, shared by reference for the rest of the link. Objects
 /// live in the arena where they were parsed; the dense per-file tables all
@@ -972,8 +725,7 @@ pub struct MemberUnit<'link> {
     /// command line, which input dedup may drop, raises it.
     pub read_until: std::sync::atomic::AtomicU32,
     pub data: &'link [u8],
-    pub syms: LazyRows<'link>,
-    pub meta: &'link [GsymMeta],
+    pub symbols: MemberSymbols<'link>,
 }
 
 /// Facts computed with symbol values, reused by relocation consumers.

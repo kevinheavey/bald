@@ -134,9 +134,11 @@ pub fn suppress_native_groups<'link>(
         let Some(native) = Native::from_input(unit) else { continue };
         let versioned = match native {
             Native::Object(object) => object.versioned_globals,
-            Native::Member(member) => {
-                member.meta.first().is_some_and(|row| row.flags & bald_input_types::GsymMeta::MEMBER_NAMES_HOLD_AT != 0)
-            }
+            Native::Member(member) => member
+                .symbols
+                .metadata()
+                .first()
+                .is_some_and(|row| row.flags & bald_input_types::GsymMeta::MEMBER_NAMES_HOLD_AT != 0),
         };
         // Unselected members can be needed by new backend calls. Their
         // strong definitions still override weak IR or diagnose duplicates;
