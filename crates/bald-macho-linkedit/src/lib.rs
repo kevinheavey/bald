@@ -135,8 +135,9 @@ impl LinkeditLayout {
             let data_in_code = after(function_starts, function_starts_size, false, "function-starts")?;
             let symtab = after(data_in_code, size(p.data_in_code, "data-in-code")?, false, "data-in-code")?;
             let indirect = after(symtab, size(p.symtab, "symbol-table")?, false, "symbol-table")?;
-            let strtab =
+            let strings_start =
                 after(indirect, size(p.indirect, "indirect-symbol")?, false, "indirect-symbol")?.max(strings_at);
+            let strtab = after(strings_start, 0, true, "string-table")?;
             let end = after(strtab, strtab_size, false, "string-table")?;
             [start, bind, weak_bind, chained, export, function_starts, data_in_code, symtab, indirect, strtab, end]
         };
@@ -539,6 +540,19 @@ mod tests {
         let file = gather(&pieces, page..end);
         let expected: Vec<[u8; 32]> = file.chunks(page).map(bald_sha256::sha256).collect();
         assert_eq!(bald_test_support_par::par(|par| page_hashes(par, &pieces, page..end)), expected);
+    }
+
+    #[test]
+    fn string_table_aligns_after_odd_indirect_symbols_and_reserved_space() {
+        let mut p = payload(&[]);
+        p.symtab = &[0; 16];
+        p.indirect = &[0; 4];
+        p.strtab = b"\0name\0";
+        for (reserved_start, expected) in [(0, 24), (32, 32), (33, 40)] {
+            let layout = LinkeditLayout::with_strings_at(0, &p, Path::new("a.out"), false, reserved_start).unwrap();
+            assert_eq!(layout.strtab, expected);
+            assert_eq!(layout.file_end, u64::from(expected) + p.strtab.len() as u64);
+        }
     }
 
     #[test]
