@@ -97,6 +97,15 @@ impl From<bald_validate_bindings::Error> for Error {
     }
 }
 
+impl From<bald_validate_frames::Error> for Error {
+    fn from(error: bald_validate_frames::Error) -> Self {
+        match error {
+            bald_validate_frames::Error::Unsupported(s) => Self::Unsupported(s),
+            bald_validate_frames::Error::Contradiction(s) => Self::Contradiction(s),
+        }
+    }
+}
+
 impl From<bald_validate_placement::Error> for Error {
     fn from(error: bald_validate_placement::Error) -> Self {
         match error {
@@ -422,12 +431,16 @@ fn check<'a>(
     bald_validate_startup::stack_policy(&objects, &out, options.driver, options.execstack, options.emit_relocs)
         .map_err(output_error)?;
     let plain = layout.rodata_size();
-    let pool =
+    let mut pool =
         bald_validate_merge::check(&objects, &out, &dead, plain, options.gc_sections).map_err(|error| match error {
             bald_validate_merge::Error::Unsupported(s) => Error::Unsupported(s),
             bald_validate_merge::Error::Contradiction(s) => Error::Contradiction(s),
         })?;
-    let pooled = (pool.sections > 0).then_some(pool.output_size);
+    bindings.pooled = std::mem::take(&mut pool.symbols);
+    let pooled = (pool.output_size > plain).then_some(pool.output_size);
+    if options.replaced && pool.separate {
+        return Err(Error::Unsupported("re-placed separate constant pool".into()));
+    }
     let mut locations = if options.replaced {
         let merged: Vec<_> = out
             .sections
@@ -439,7 +452,8 @@ fn check<'a>(
         bald_validate_placement::locate_with_history(&objects, &out, layout.live(), &merged, previous)?
     } else {
         layout.locate(&objects, &out, options.gc_sections, pooled, |name| {
-            options.icf.is_some() && name == b".text"
+            pool.owns_separate(name)
+                || options.icf.is_some() && name == b".text"
                 || bald_validate_tls::generated(name)
                 || !dynamic && bald_validate_got::generated(name)
                 || request.is_some() && bald_validate_client::generated(name)
@@ -461,6 +475,9 @@ fn check<'a>(
     }
     let mut startup = bald_validate_startup::locate(&objects, &out, &groups.discarded).map_err(output_error)?;
     startup.extend(bald_validate_startup::crt::locate(&objects, &out, options.driver, &dead).map_err(output_error)?);
+    startup.extend(bald_validate_frames::registration_start(&objects, &out, |file, section| {
+        locations.get(&(file, section)).map(|loc| loc.address)
+    })?);
     if !startup.is_empty() && options.replaced {
         return Err(Error::Unsupported("re-placed startup contributions".into()));
     }
@@ -629,11 +646,7 @@ fn check<'a>(
         },
         options.replaced,
         table_requested,
-    )
-    .map_err(|error| match error {
-        bald_validate_frames::Error::Unsupported(s) => Error::Unsupported(s),
-        bald_validate_frames::Error::Contradiction(s) => Error::Contradiction(s),
-    })?;
+    )?;
     if let Some(client) = &client {
         coverage.dynamic_fields = client.dynamic_fields();
     } else if let Some(mode) = options.pie {
@@ -767,10 +780,7 @@ pub fn validate_library_with_binding<'a>(
     if coverage.sections != checked || fields != coverage.fields || !relas.is_empty() {
         return Err(Error::Contradiction("missing library contribution or field".into()));
     }
-    coverage.frames = bald_validate_frames::check(&objects, &out, address, false).map_err(|e| match e {
-        bald_validate_frames::Error::Unsupported(s) => Error::Unsupported(s),
-        bald_validate_frames::Error::Contradiction(s) => Error::Contradiction(s),
-    })?;
+    coverage.frames = bald_validate_frames::check(&objects, &out, address, false)?;
     coverage.dynamic_fields = exports.preemptible().len();
     Ok((coverage, exports))
 }

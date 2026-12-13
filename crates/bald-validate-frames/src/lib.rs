@@ -288,6 +288,66 @@ pub fn initial_pc_sites(image: &Elf<'_>) -> Result<BTreeMap<u64, (usize, u64)>, 
     Ok(sites)
 }
 
+type Placement = ((usize, usize), usize, u64);
+
+/// crtbeginT.o labels an empty .eh_frame contribution for static
+/// registration. The marker follows all live FDEs from earlier objects.
+/// Locate their end by PC identity and actual record boundaries, since
+/// sharing CIEs and trimming alignment can change the byte count.
+pub fn registration_start(
+    objects: &[Elf<'_>],
+    image: &Elf<'_>,
+    address: impl Fn(usize, usize) -> Option<u64>,
+) -> Result<Option<Placement>, Error> {
+    let mut markers = objects
+        .iter()
+        .enumerate()
+        .flat_map(|(file, obj)| obj.symbols.iter().filter(|s| s.name == b"__EH_FRAME_BEGIN__").map(move |s| (file, s)));
+    let Some((file, marker)) = markers.next() else { return Ok(None) };
+    if markers.next().is_some()
+        || image.kind != 2
+        || (marker.bind, marker.kind, marker.vis, marker.value, marker.size) != (0, 1, 0, 0, 0)
+        || !objects[file]
+            .sections
+            .get(marker.section)
+            .is_some_and(|s| s.name == b".eh_frame" && s.kind == 1 && s.flags == 2 && s.size == 0)
+    {
+        return Err(Unsupported("expected one empty CRT frame registration marker".into()));
+    }
+    let bad = |why: &str| Contradiction(format!("__EH_FRAME_BEGIN__: {why}"));
+    let (index, output) = section(image, b".eh_frame").map_err(bad)?.ok_or_else(|| bad("missing output"))?;
+    let mut preceding = std::collections::BTreeSet::new();
+    for (prior, obj) in objects[..file].iter().enumerate() {
+        for source in sources(obj).map_err(|why| Unsupported(format!("input {prior} .eh_frame: {why}")))? {
+            if let Some(base) = address(prior, source.code) {
+                preceding.insert(base.checked_add(source.delta).ok_or_else(|| bad("PC overflow"))?);
+            }
+        }
+    }
+    let mut value = output.addr;
+    if !preceding.is_empty() {
+        for record in records(output.data, false, Some(output.addr)).map_err(bad)? {
+            let at = output.addr.checked_add(record.offset as u64).ok_or_else(|| bad("record overflow"))?;
+            let pc = at
+                .checked_add(8)
+                .and_then(|v| v.checked_add_signed(record.initial.into()))
+                .ok_or_else(|| bad("PC overflow"))?;
+            if !preceding.remove(&pc) {
+                return Err(bad("unexpected record before marker"));
+            }
+            if preceding.is_empty() {
+                let size = word(output.data, record.offset).map_err(bad)?;
+                value = at.checked_add(4 + u64::from(size)).ok_or_else(|| bad("record overflow"))?;
+                break;
+            }
+        }
+        if !preceding.is_empty() {
+            return Err(bad("missing record before marker"));
+        }
+    }
+    Ok(Some(((file, marker.section), index, value)))
+}
+
 /// Check every live FDE and return their number. The enclosing validator
 /// checks section mappings and passes the load address of each live input
 /// code section, or None for discarded code. Replaced images require the
@@ -341,7 +401,8 @@ pub fn check_resolved(
     if s.kind != 1 && !objects.iter().flat_map(|o| &o.sections).any(|t| t.name == s.name && t.kind == s.kind) {
         return Err(bad("unexpected section type"));
     }
-    let crt_end = objects.iter().flat_map(|obj| &obj.symbols).any(|s| s.name == b"__FRAME_END__");
+    let crt_end =
+        objects.iter().flat_map(|obj| &obj.symbols).any(|s| matches!(s.name, b"__FRAME_END__" | b"__EH_FRAME_BEGIN__"));
     for Record { offset, initial, frame, .. } in records(s.data, replaced || crt_end, Some(s.addr)).map_err(bad)? {
         if replaced && frame.range == 0 {
             continue;

@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod fixed;
+mod mixed;
 use bald_validate_elf::{Elf, Rela, Section};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -19,10 +20,21 @@ pub struct Pool {
     pub sections: usize,
     /// Input bytes, including terminators and every duplicate.
     pub bytes: u64,
+    /// (Input file, section, offset) to (output section, virtual address).
+    /// Non-contiguous pools cannot use a single section base for objects.
+    pub symbols: BTreeMap<(usize, usize, u64), (usize, u64)>,
+    pub separate: bool,
     targets: BTreeMap<(usize, usize, u64), u64>,
 }
 
+const SEPARATE: &[u8] = b"rodata.cst32";
+
 impl Pool {
+    /// This exact non-dot section is separate from the .rodata family.
+    pub fn owns_separate(&self, name: &[u8]) -> bool {
+        self.separate && name == SEPARATE
+    }
+
     /// Expected S in S + A or S + A - P for a field referring to the pool.
     pub fn resolve(&self, file: usize, r: &Rela) -> Option<u64> {
         self.targets.get(&(file, r.section, r.offset)).copied()
@@ -47,34 +59,48 @@ struct Strings<'a> {
     atoms: BTreeMap<SectionId, BTreeMap<u64, &'a [u8]>>,
     counts: BTreeMap<&'a [u8], usize>,
     alignment: Option<u64>,
-    aligned_empty: bool,
+    aligned_empty: BTreeSet<&'a [u8]>,
+    mixed: bool,
+    required: BTreeMap<&'a [u8], u64>,
 }
 
 impl<'a> Strings<'a> {
     fn add(&mut self, id: SectionId, s: &Section<'a>, live: bool, gc: bool) -> Result<(), Error> {
         let align = s.align.max(1);
+        let width = s.entsize;
         if !(s.name == b".rodata" || s.name.starts_with(b".rodata."))
             || s.kind != 1
             || flags(s, gc) != 0x32
             || !align.is_power_of_two()
-            || s.entsize != 1
+            || !matches!(width, 1 | 4)
+            || align < width
+            || !s.size.is_multiple_of(width)
             || s.data.len() as u64 != s.size
-            || s.size > 0 && !s.data.ends_with(&[0])
+            || s.size > 0 && !s.data.ends_with(&[0; 4][..width as usize])
         {
-            return Err(Error::Unsupported(format!("input {id:?}: expected NUL-terminated byte strings in .rodata")));
+            return Err(Error::Unsupported(format!("input {id:?}: expected NUL-terminated strings in .rodata")));
         }
         if !live || s.size == 0 {
             return Ok(());
         }
-        if *self.alignment.get_or_insert(align) != align {
-            return Err(Error::Unsupported("mixed string pool alignments".into()));
-        }
+        let required = self.alignment.get_or_insert(align);
+        self.mixed |= *required != align || width != 1;
+        *required = (*required).max(align);
         let mut start = 0u64;
         let atoms = self.atoms.entry(id).or_default();
-        for atom in s.data.split_inclusive(|&b| b == 0) {
+        for (i, c) in s.data.chunks_exact(width as usize).enumerate() {
+            if c.iter().any(|&b| b != 0) {
+                continue;
+            }
+            let end = (i + 1) * width as usize;
+            let atom = &s.data[start as usize..end];
             let aligned = start.is_multiple_of(align);
-            if atom == [0] {
-                self.aligned_empty |= aligned;
+            let need = self.required.entry(atom).or_default();
+            *need = (*need).max(align);
+            if atom.len() == width as usize {
+                if aligned {
+                    self.aligned_empty.insert(atom);
+                }
             } else if !aligned {
                 return Err(Error::Unsupported(format!("input {id:?}: unaligned string at {start:#x}")));
             }
@@ -106,6 +132,17 @@ impl<'a> Strings<'a> {
             || plain >= out.size
         {
             return Err(Error::Contradiction("wrong .rodata string pool metadata or extent".into()));
+        }
+        if self.mixed {
+            if is_merge(out) {
+                return Err(Error::Unsupported("mixed strings with output entity size".into()));
+            }
+            // Padding by itself does not demand an empty string. If a
+            // standalone empty exists, require its shared slot to satisfy
+            // the strongest section alignment of every occurrence.
+            let mut required = self.required.clone();
+            required.retain(|atom, _| atom.iter().any(|&b| b != 0) || self.aligned_empty.contains(atom));
+            return mixed::placements(&required, constants, out, plain);
         }
         let mut ranges = constants.ranges(out, plain)?;
         let mut possible_empty = false;
@@ -154,7 +191,7 @@ impl<'a> Strings<'a> {
             cursor = start + atom.len() as u64;
         }
 
-        if possible_empty && self.aligned_empty && !whole.contains_key([0].as_slice()) {
+        if possible_empty && !self.aligned_empty.is_empty() && !whole.contains_key([0].as_slice()) {
             return Err(Error::Unsupported("ambiguous empty string in alignment padding".into()));
         }
 
@@ -169,7 +206,7 @@ impl<'a> Strings<'a> {
             // Zeroes inside an alignment gap may be coalesced as an
             // empty string or omitted. An address into omitted padding is
             // never a witness for an input reference.
-            if atom == [0] && !self.aligned_empty {
+            if atom == [0] && self.aligned_empty.is_empty() {
                 continue;
             }
             let mut candidates = whole.iter().filter_map(|(host, &base)| {
@@ -240,17 +277,24 @@ pub fn check(
     let mut pool = Pool { output_size: plain_rodata_size, ..Pool::default() };
     let mut strings = Strings::default();
     let mut constants = fixed::Fixed::default();
+    let mut separate = fixed::Fixed::default();
     for (file, obj) in objects.iter().enumerate() {
         for (index, s) in obj.sections.iter().enumerate().filter(|(_, s)| is_merge(s)) {
             let id = (file, index);
             if s.flags & 0x20 != 0 {
                 strings.add(id, s, !dead.contains(&id), gc)?;
+            } else if s.name == SEPARATE {
+                separate.add(id, s, !dead.contains(&id), gc)?;
             } else {
                 constants.add(id, s, !dead.contains(&id), gc)?;
             }
         }
         for s in &obj.symbols {
             if obj.sections.get(s.section).is_some_and(is_merge)
+                && !(s.kind == 1
+                    && s.size != 0
+                    && !s.name.is_empty()
+                    && (s.bind == 0 && s.vis == 0 || s.bind == 1 && matches!(s.vis, 0 | 2)))
                 && !(s.bind == 0
                     && s.size == 0
                     && s.vis == 0
@@ -267,38 +311,59 @@ pub fn check(
     }
 
     let mut placements = BTreeMap::new();
+    let mut primary = None;
+    let secondary = separate.check_separate(image, gc)?;
+    pool.separate = secondary.is_some();
     if strings.alignment.is_some() || !constants.atoms.is_empty() {
-        let mut outputs = image.sections.iter().filter(|s| s.name == b".rodata" && s.flags & 2 != 0);
-        let out = outputs.next().ok_or_else(|| Error::Contradiction("missing .rodata string pool".into()))?;
+        let mut outputs = image.sections.iter().enumerate().filter(|(_, s)| s.name == b".rodata" && s.flags & 2 != 0);
+        let (index, out) = outputs.next().ok_or_else(|| Error::Contradiction("missing .rodata string pool".into()))?;
         if outputs.next().is_some() {
             return Err(Error::Contradiction("duplicate .rodata output".into()));
         }
         placements = strings.placements(out, plain_rodata_size, &mut constants, gc)?;
         pool.output_size = out.size;
-        for atoms in strings.atoms.values().chain(constants.atoms.values()) {
-            pool.sections += 1;
-            for atom in atoms.values() {
-                pool.bytes = pool
-                    .bytes
-                    .checked_add(atom.len() as u64)
-                    .ok_or_else(|| Error::Unsupported("string byte count overflow".into()))?;
-            }
+        primary = Some(index);
+    }
+    for atoms in strings.atoms.values().chain(constants.atoms.values()).chain(separate.atoms.values()) {
+        pool.sections += 1;
+        for atom in atoms.values() {
+            pool.bytes = pool
+                .bytes
+                .checked_add(atom.len() as u64)
+                .ok_or_else(|| Error::Unsupported("string byte count overflow".into()))?;
         }
     }
-
+    let locate = |file, section| {
+        let id = &(file, section);
+        if let Some(atoms) = strings.atoms.get(id) {
+            return Some((primary?, atoms, &placements));
+        }
+        if let Some(atoms) = constants.atoms.get(id) {
+            return Some((primary?, atoms, &constants.locations));
+        }
+        Some((secondary?, separate.atoms.get(id)?, &separate.locations))
+    };
     for (file, obj) in objects.iter().enumerate() {
+        for s in &obj.symbols {
+            if s.kind != 1 || !obj.sections.get(s.section).is_some_and(is_merge) || dead.contains(&(file, s.section)) {
+                continue;
+            }
+            let Some((output, atoms, locations)) = locate(file, s.section) else {
+                return Err(Error::Unsupported("object in empty pooled section".into()));
+            };
+            let atom = atoms
+                .get(&s.value)
+                .filter(|atom| s.size <= atom.len() as u64)
+                .ok_or_else(|| Error::Unsupported("object outside one pooled atom".into()))?;
+            let address = locations.get(atom).ok_or_else(|| Error::Unsupported("object in pooled padding".into()))?;
+            pool.symbols.insert((file, s.section, s.value), (output, *address));
+        }
         for r in &obj.relas {
             let s = obj.symbols[r.symbol];
             if dead.contains(&(file, r.section)) || !obj.sections.get(s.section).is_some_and(is_merge) {
                 continue;
             }
-            let (atoms, addresses) = if obj.sections[s.section].flags & 0x20 != 0 {
-                (&strings.atoms, &placements)
-            } else {
-                (&constants.atoms, &constants.locations)
-            };
-            let atoms = atoms
-                .get(&(file, s.section))
+            let (_, atoms, addresses) = locate(file, s.section)
                 .ok_or_else(|| Error::Unsupported("live reference to dead or empty string section".into()))?;
             let addr = target(atoms, addresses, s, r, obj.sections[r.section].flags & 4 != 0)?;
             if pool.targets.insert((file, r.section, r.offset), addr).is_some() {

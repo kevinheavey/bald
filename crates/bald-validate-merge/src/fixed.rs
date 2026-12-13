@@ -15,7 +15,7 @@ pub(super) struct Fixed<'a> {
 impl<'a> Fixed<'a> {
     pub fn add(&mut self, id: SectionId, s: &Section<'a>, live: bool, gc: bool) -> Result<(), Error> {
         let width = s.entsize;
-        if !(s.name == b".rodata" || s.name.starts_with(b".rodata."))
+        if !(s.name == b".rodata" || s.name.starts_with(b".rodata.") || (s.name == crate::SEPARATE && width == 32))
             || flags(s, gc) != 0x12
             || s.kind != 1
             || !matches!(width, 2 | 4 | 8 | 16 | 32)
@@ -71,5 +71,27 @@ impl<'a> Fixed<'a> {
             end = at + width;
         }
         Ok(ranges)
+    }
+
+    pub fn check_separate(&mut self, image: &bald_validate_elf::Elf<'_>, gc: bool) -> Result<Option<usize>, Error> {
+        let mut matches = image.sections.iter().enumerate().filter(|(_, s)| s.name == crate::SEPARATE);
+        match (self.atoms.is_empty(), matches.next()) {
+            (true, None) => Ok(None),
+            (false, Some((i, out)))
+                if matches.next().is_none()
+                    && out.kind == 1
+                    && flags(out, gc) == 0x12
+                    && out.entsize == 32
+                    && out.align == 32
+                    && out.addr.is_multiple_of(32)
+                    && out.size == out.data.len() as u64
+                    && out.addr.checked_add(out.size).is_some()
+                    && self.unique.len().checked_mul(32) == Some(out.data.len()) =>
+            {
+                self.ranges(out, 0)?;
+                Ok(Some(i))
+            }
+            _ => Err(Error::Contradiction("wrong separate rodata.cst32 pool".into())),
+        }
     }
 }
