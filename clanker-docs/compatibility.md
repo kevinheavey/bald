@@ -47,8 +47,10 @@ reference linkers and known limitations.
 - `.gnu.linkonce.*` deduplicates by name and against a single-member COMDAT
   group signed with its key (lld does this only for `get_pc_thunk`; bald does
   it for all).
-- Split-stack prologues are never rewritten: GNU mode links such objects as
-  they are (supply the runtime) and LLD-mode final links reject them.
+- Split-stack prologues are never rewritten: both ELF drivers link such
+  objects as they are, as GNU ld does (supply the runtime). A split function
+  calling non-split code with a large frame can overflow its stack segment,
+  which gold avoids by rewriting the caller's prologue.
 - IFUNC/IRELATIVE: an x86-64 PIC image's word naming its own IFUNC with a
   non-zero addend is the `.iplt` stub plus addend, as in lld (GNU ld refuses
   it).
