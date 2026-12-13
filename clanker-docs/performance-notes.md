@@ -2154,6 +2154,17 @@ the type grouping's slot table 281 -> 274, streaming stores for the PDB's
 copy 284 -> 275. Closing the gap means Bald moving about as many bytes
 through memory as LLD for a link, not one fix.
 
+Most of it is the PDB's. With `/DEBUG:NONE` appended to every link (scratch
+builds, medians of 4) Bald took 12.1 s against LLD's 11.8 and rustc 210 G
+cycles against 185; with PDBs 21.7 s against 19.0 and 281 G against 212.
+Bald's PDB work costs less CPU than LLD's (about 112 s a build against 129)
+but more of everyone else's. Its byte-exact checks of duplicates (each
+duplicate type record remapped and compared, each global record compared
+with its owner, the serial table's `holds`) are not the cause: a scratch
+binary trusting the 64-bit fingerprints instead took Bald's link CPU 155 ->
+139 s but rustc only 287.5 -> 272 G, wall 21.1 -> 21.0 s (medians of 5).
+They stay: the exactness is worth more than 11% of Bald's PDB CPU.
+
 **Correction: the edit loop is a tie, and shared cores are not the cause.**
 The comparison below (Bald 26.62 s against LLD's 25.45) came from one run in
 one block order. Two runs in opposite orders, 12 kept edits each, Bald
