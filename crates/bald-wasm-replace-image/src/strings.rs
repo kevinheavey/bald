@@ -9,63 +9,77 @@ fn find_zero(bytes: &[u8]) -> Option<usize> {
 }
 
 /// The strings a patch may refer to, by their bytes (without the NUL).
+/// Every new string goes into the same owned tail.
+///
+/// ```compile_fail,E0061
+/// use bald_wasm_replace_image::strings::Strings;
+/// let mut pool = Strings::new(&[], std::iter::empty());
+/// pool.place(b"x\0", 0, &mut Vec::new());
+/// ```
 pub struct Strings<'x> {
     known: HashMap<&'x [u8], u64>,
-    /// Where the strings this patch appends start, and their total length.
-    appended: (u64, u64),
+    tail: Tail,
+}
+
+struct Tail {
+    start: u64,
+    bytes: Vec<u8>,
 }
 
 impl<'x> Strings<'x> {
-    /// The strings in `ranges` (offset, length) of a string section whose
-    /// contents are `contents`, which ends where a patch appends at `end`.
-    pub fn new(contents: &'x [u8], ranges: impl Iterator<Item = (u64, u64)>, end: u64) -> Self {
+    /// Reuse strings in `ranges` (offset, length) and append after the entire section.
+    pub fn new(contents: &'x [u8], ranges: impl Iterator<Item = (u64, u64)>) -> Self {
         let mut known = HashMap::new();
         for (offset, len) in ranges {
-            let (Ok(at), Ok(len)) = (usize::try_from(offset), usize::try_from(len)) else { continue };
-            let Some(range) = contents.get(at..at.saturating_add(len)) else { continue };
+            let (Ok(at), Ok(len)) = (usize::try_from(offset), usize::try_from(len)) else {
+                continue;
+            };
+            let Some(range) = contents.get(at..at.saturating_add(len)) else {
+                continue;
+            };
             let mut start = 0;
             for nul in memchr::memchr_iter(0, range) {
                 known.entry(&range[start..nul]).or_insert((at + start) as u64);
                 start = nul + 1;
             }
         }
-        Strings { known, appended: (end, 0) }
+        Strings { known, tail: Tail { start: contents.len() as u64, bytes: Vec::new() } }
     }
 
-    #[inline]
-    pub fn appended(&self) -> (u64, u64) {
-        self.appended
-    }
-
-    /// The offset of the string at `at` in `chunk` (up to its NUL), one the
-    /// image holds or else appended to `tail`.
-    pub fn place(&mut self, chunk: &'x [u8], at: usize, tail: &mut Vec<u8>) -> Option<u64> {
-        let (offset, new) = locate(chunk, at, tail, &mut self.appended, |s| self.known.get(s).copied())?;
+    /// The section offset of the NUL-terminated string at `at`, appending it only on a miss.
+    pub fn place(&mut self, chunk: &'x [u8], at: usize) -> Option<u64> {
+        let (offset, new) = self.tail.locate(chunk, at, |s| self.known.get(s).copied())?;
         if let Some(string) = new {
             self.known.insert(string, offset);
         }
         Some(offset)
     }
+
+    /// Start offset and bytes to append to the section.
+    pub fn finish(self) -> (u64, Vec<u8>) {
+        (self.tail.start, self.tail.bytes)
+    }
 }
 
-#[inline(always)]
-fn locate<'x>(
-    chunk: &'x [u8],
-    at: usize,
-    tail: &mut Vec<u8>,
-    appended: &mut (u64, u64),
-    known: impl FnOnce(&[u8]) -> Option<u64>,
-) -> Option<(u64, Option<&'x [u8]>)> {
-    let rest = chunk.get(at..)?;
-    let string = &rest[..find_zero(rest)?];
-    if let Some(offset) = known(string) {
-        return Some((offset, None));
+impl Tail {
+    #[inline(always)]
+    fn locate<'x>(
+        &mut self,
+        chunk: &'x [u8],
+        at: usize,
+        known: impl FnOnce(&[u8]) -> Option<u64>,
+    ) -> Option<(u64, Option<&'x [u8]>)> {
+        let rest = chunk.get(at..)?;
+        let end = find_zero(rest)?;
+        let string = &rest[..end];
+        if let Some(offset) = known(string) {
+            return Some((offset, None));
+        }
+        let offset = self.start + self.bytes.len() as u64;
+        self.bytes.extend_from_slice(string);
+        self.bytes.push(0);
+        Some((offset, Some(string)))
     }
-    let offset = appended.0 + appended.1;
-    tail.extend_from_slice(string);
-    tail.push(0);
-    appended.1 += string.len() as u64 + 1;
-    Some((offset, Some(string)))
 }
 
 #[cfg(test)]
@@ -75,20 +89,37 @@ mod tests {
     #[test]
     fn known_strings_are_referred_to_and_others_appended_once() {
         let contents = b"skip\0main\0rg\0";
-        let mut strings = Strings::new(contents, [(5u64, 8u64)].into_iter(), 13);
+        let mut strings = Strings::new(contents, [(5, 8)].into_iter());
         let chunk = b"rg\0new\0main\0new\0";
-        let mut tail = Vec::new();
-        assert_eq!(strings.place(chunk, 0, &mut tail), Some(10));
-        assert_eq!(strings.place(chunk, 3, &mut tail), Some(13));
-        assert_eq!(strings.place(chunk, 7, &mut tail), Some(5));
-        assert_eq!(strings.place(chunk, 12, &mut tail), Some(13));
-        assert_eq!(tail, b"new\0");
-        assert_eq!(strings.appended(), (13, 4));
+        assert_eq!(strings.place(chunk, 0), Some(10));
+        assert_eq!(strings.place(chunk, 3), Some(13));
+        assert_eq!(strings.place(chunk, 7), Some(5));
+        assert_eq!(strings.place(chunk, 12), Some(13));
         // "skip" lies outside the ranges given.
-        assert_eq!(strings.place(contents, 0, &mut tail), Some(17));
-        assert_eq!(strings.appended(), (13, 9));
-        assert_eq!(strings.place(b"skip\0", 0, &mut tail), Some(17));
-        assert_eq!(strings.appended(), (13, 9));
+        assert_eq!(strings.place(contents, 0), Some(17));
+        assert_eq!(strings.place(b"skip\0", 0), Some(17));
+        let (start, tail) = strings.finish();
+        assert_eq!(start, 13);
+        assert_eq!(tail, b"new\0skip\0");
+    }
+
+    #[test]
+    fn a_fresh_tail_is_reusable_by_the_next_patch() {
+        let mut fresh = Strings::new(&[], std::iter::empty());
+        assert_eq!(fresh.place(b"a\0", 0), Some(0));
+        assert_eq!(fresh.place(b"unterminated", 0), None);
+        assert_eq!(fresh.place(b"b\0", 0), Some(2));
+        let (start, bytes) = fresh.finish();
+        assert_eq!(start, 0);
+        assert_eq!(bytes, b"a\0b\0");
+
+        let mut next = Strings::new(&bytes, std::iter::once((start, bytes.len() as u64)));
+        assert_eq!(next.place(b"b\0", 0), Some(2));
+        assert_eq!(next.place(b"a\0", 0), Some(0));
+        assert_eq!(next.place(b"c\0", 0), Some(4));
+        let (start, tail) = next.finish();
+        assert_eq!(start, 4);
+        assert_eq!(tail, b"c\0");
     }
 }
 
