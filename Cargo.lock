@@ -10692,6 +10692,7 @@ name = "bald-macho-dependency-info"
 version = "6.0.0"
 dependencies = [
  "anyhow",
+ "bald-args-diagnostics",
  "bald-args-macho",
  "bald-args-spelling",
  "bald-output-io",
