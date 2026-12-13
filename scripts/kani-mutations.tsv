@@ -141,6 +141,10 @@ WAS1	wasm-incr-reframe	partition_selects_the_first_containing_span	partition_poi
 WAS1.caller	wasm-incr-reframe	offset_agrees_with_fixed_stride_at_the_cutover	large_section(rest, at)?	large_section(&rest[..rest.len()-1], at)?	actual == expected
 WAS2	wasm-tables/layout.rs	actual_layout_keeps_resolved_table_identities	shift_definitions(index, out.values.values_mut());	shift_definitions(index + 1, out.values.values_mut());	slot == expected
 WAS2.reserved	wasm-tables/layout.rs	resolved_import_precedes_the_implicit_table	out.values.insert(r, out.indirect.unwrap());	out.values.insert(r, 0);	slot == expected
+WAS3	wasm-segments/segments/address.rs	constructed_index_matches_first_owner_then_last_label	ends.insert(end, index);	ends.insert(end, index + 1);	index.ends.pairs == [Some((3, 0)), Some((3, 1)), Some((2, 2))]
+WAS3.adjacent	wasm-segments/segments/address.rs	constructed_index_prefers_adjacent_start_then_empty_label	self.containing(value).or_else(|| self.ends.get(&value).copied())	self.ends.get(&value).copied().or_else(|| self.containing(value))	answer == if x == 5 { Some(2) } else { owner }
+WAS3.gap	wasm-segments/segments/address.rs	constructed_index_keeps_original_owner_after_empty_gap	ends.insert(end, index);	ends.insert(end, ranges.len());	index.ends.pairs == [Some((1, 0)), Some((1, 1)), Some((4, 2))]
+WAS3.overlap	wasm-segments/segments/address.rs	constructed_index_matches_first_owner_then_last_label	.min();	.max();	index.containing(x) == owner
 WAS4	wasm-replace-check/indices.rs	three_claims_preserve_the_exact_disjoint_set	base.checked_add(len.max(1))?	base.checked_add(len)?	result.map(|range| range.0) == fits.then_some(start)
 WAS5	wasm-binary/binary.rs	heap_operand_obeys_signed_width_and_byte_limit	(-(1i64 << 32)..=i64::from(u32::MAX)).contains(&value)	(-(1i64 << 32)..i64::from(u32::MAX)).contains(&value)	result.as_ref().ok().copied() == expected
 WAS6	wasm-memory-layout/common.rs	wide_common_sizes_and_alignment_obey_both_limits	if *size > u64::from(u32::MAX) {	if *size >= u64::from(u32::MAX) {	result.is_ok() == fits

@@ -71,7 +71,7 @@ def audit():
             raise SystemExit(f"{DOC.name} line {number} — {error}") from error
     if missing := expected - rows.keys():
         raise SystemExit(f"missing IDs {sorted(missing)}")
-    first = text.split("## What to do first", 1)[1].split("## Accounting", 1)[0]
+    first = text.split("## Original work order", 1)[1].split("## Accounting", 1)[0]
     priority = re.findall(r"\b[A-Z]+[0-9]+\b", first)
     if len(priority) != len(set(priority)) or set(priority) - expected:
         raise SystemExit("duplicate or unknown ID in the starting sequence")
