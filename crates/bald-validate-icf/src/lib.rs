@@ -19,7 +19,7 @@ use bald_validate_elf::{
 use bald_validate_invocation::Icf;
 use bald_validate_placement::{
     Location,
-    ordinary::{code_alignment_padding, family, reserved_size},
+    ordinary::{code_alignment_padding, family, reserved_size, special_text_rank},
 };
 use std::collections::BTreeMap;
 
@@ -58,7 +58,7 @@ pub fn check_addrsig(obj: &Elf<'_>) -> Result<(), Error> {
 }
 
 pub fn code(s: &Section<'_>) -> bool {
-    s.flags & 2 != 0 && family(s.name) == Some(b".text")
+    s.flags & 2 != 0 && (family(s.name) == Some(b".text") || special_text_rank(s.name).is_some())
 }
 
 #[derive(Default)]
