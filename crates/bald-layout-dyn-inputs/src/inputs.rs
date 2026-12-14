@@ -228,6 +228,9 @@ pub fn collect(
         bald_layout_ifunc_aliases::retain_direct(&mut iplt, direct_ifuncs);
     }
     let tls_offset_words = lld && outsecs.secs.iter().any(|section| section.flags & bald_elf_types::SHF_TLS != 0);
+    // Most files name no TLS target: they skip rereading their words.
+    let tls_globals =
+        tls_offset_words.then(|| bald_reloc_recovery::tls::tls_globals(par, files, resolution, &global_flags));
     let filtered: Vec<Result<()>> = {
         use rayon::prelude::*;
         (par.iter_mut(&mut per_file_got).enumerate())
@@ -249,7 +252,11 @@ pub fn collect(
                         &mut scan.absolute_sites,
                     )?;
                 }
-                if tls_offset_words && !scan.has_auth_data && !scan.absolute_sites.is_empty() {
+                if let Some(tls_globals) = &tls_globals
+                    && !scan.has_auth_data
+                    && !scan.absolute_sites.is_empty()
+                    && !bald_reloc_recovery::tls::keeps_all(files, resolution, tls_globals, file)
+                {
                     bald_reloc_recovery::tls::retain(files, resolution, &global_flags, file, &mut scan.absolute_sites);
                 }
                 Ok(())
