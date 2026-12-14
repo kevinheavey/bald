@@ -874,6 +874,15 @@ address. It ignores unused slot tails and reads no cache. A different layout
 that preserves old addresses outside those slots is outside this profile.
 The result certifies neither the route taken nor cache publication.
 
+For a stripped static executable, use `--replaced --stripped-from NAMED`
+with the final named image and unstripped predecessors. Add `--driver=gnu`
+or `--driver=lld` to select the ABI conventions for the whole chain.
+The checker validates NAMED from the objects and predecessors, then
+checks the stripped image's mappings, allocated sections and loaded
+bytes, including retired slots. It accepts file offset changes for
+extension loads as produced by `llvm-objcopy --strip-all`. A fresh link
+that laid out the same functions differently cannot serve as NAMED.
+
 Use `--replaced` for unstripped incremental links with an unwind search
 table. Add `--gc-sections` when requested. A unique local or global name
 inside each live contribution proposes a placement. Require the proposals

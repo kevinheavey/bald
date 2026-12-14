@@ -194,6 +194,15 @@ impl<'a> RawHistory<'a> {
         Self(options, None)
     }
 
+    /// Verify the named placement witness and stripped image together.
+    /// Only a successful pair can advance the named history.
+    pub fn validate_stripped(&mut self, inputs: &[&[u8]], named: Vec<u8>, stripped: &[u8]) -> Result<Coverage, Error> {
+        mapping::stripped_pair(&named, stripped).map_err(output_error)?;
+        let mut c = self.validate(inputs, named)?;
+        c.checks.stripped_copy = true;
+        Ok(c)
+    }
+
     pub fn validate(&mut self, inputs: &[&[u8]], image: Vec<u8>) -> Result<Coverage, Error> {
         if !self.0.replaced {
             return Err(Error::Unsupported("prior images require re-placement".into()));
@@ -467,9 +476,6 @@ fn check<'a>(
     retired::check(initial, &out, moved, plain).map_err(output_error)?;
     let mut pool = bald_validate_merge::check_pool(&objects, &out, &dead, plain, options.gc_sections, &old.atoms)?;
     let pooled = (pool.output_size > plain).then_some(pool.output_size);
-    if options.replaced && pool.separate {
-        return Err(Error::Unsupported("re-placed separate constant pool".into()));
-    }
     let lld = options.driver == Some(bald_validate_invocation::Driver::Lld);
     let pie_tls = options.pie.is_some() && out.segments.iter().any(|s| s.kind == 7);
     let mut forwarding = Forwarders::default();
@@ -496,7 +502,12 @@ fn check<'a>(
             &merged,
             previous.map(|p| (&p.elf, &p.forwarding)),
             lld,
-            |name| bald_validate_tls::generated(name) || request.is_some() && bald_validate_client::generated(name),
+            |name| {
+                pool.owns_separate(name)
+                    || bald_validate_startup::array_output(name)
+                    || bald_validate_tls::generated(name)
+                    || request.is_some() && bald_validate_client::generated(name)
+            },
         )?;
         code.check_placements(&locations).map_err(output_error)?;
         forwarding = stubs;
@@ -566,7 +577,7 @@ fn check<'a>(
     startup.extend(bald_validate_frames::registration_start(&objects, &out, |file, section| {
         locations.get(&(file, section)).map(|loc| loc.address)
     })?);
-    if !startup.is_empty() && options.replaced {
+    if options.replaced && startup.iter().any(|(_, i, _)| !bald_validate_startup::is_array(&out.sections[*i])) {
         return Err(Error::Unsupported("re-placed startup contributions".into()));
     }
     if let Some(p) = plugin {

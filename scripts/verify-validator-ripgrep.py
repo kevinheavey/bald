@@ -182,9 +182,25 @@ def check_delta(row, release):
         match = re.search(r"InspectionBytePolicy \{ bytes: (\d+), limit: (\d+) \}", detail.get("reason", ""))
         require(detail.get("outcome") == "not tried" and match and int(match[1]) > int(match[2]) > 0,
                 f"{label} unexpected release fallback {detail}")
+    else:
+        require(row["route"] in ("patch-link", "replace-link"), f"{label} expected an edited image")
     if not release:
         require(len(objects) == (0 if dependency else 1), f"{label} unexpected dev objects {objects}")
-        require(row["route"] in ("patch-link", "replace-link"), f"{label} expected incremental edit {row['fallback']}")
+
+
+def edit_routes(rows, release, patch):
+    # A null link, restart or cold link cannot establish support for an edit.
+    changed = [row for row in rows if row["stage"] not in ("cold", "noop", "restart")]
+    require([r["stage"] for r in changed] == stage_names(release, patch)[2:-1], "incomplete ripgrep edit evidence")
+    routes = {"patch-link": [], "replace-link": [], "fallback": {}}
+    for row in changed:
+        stage = row["stage"]
+        check_delta(row, release)
+        if row["route"] == "startup":
+            routes["fallback"][stage] = row["replacement"]["reason"]
+        else:
+            routes[row["route"]].append(stage)
+    return routes
 
 
 def check_restored(stages, release=False, patch=False):
@@ -216,6 +232,7 @@ def verify(args, output):
         exercise(output, row["stage"], samples, args.release)
         report["incremental"].append(row)
     check_restored(report["stages"], args.release, args.release_patch)
+    report["edit_routes"] = edit_routes(report["incremental"], args.release, args.release_patch)
     require(report["validator_sha256"] == sha256_file(args.validator), "validator changed")
     return report
 
@@ -238,7 +255,9 @@ def main():
         report = verify(args, Path(outputs).resolve() / "rg")
     save_json(args.json, report)
     print(report["profile"], sum(len(s["links"]) for s in report["stages"]), "Cargo links and",
-          len(report["incremental"]), "incremental publications checked")
+          len(report["incremental"]), "publications checked")
+    for route, stages in report["edit_routes"].items():
+        print(route, len(stages), *stages)
 
 
 if __name__ == "__main__":

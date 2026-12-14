@@ -62,6 +62,7 @@ pub struct Checks {
     pub folding: bool,
     pub retained: bool,
     pub dynamic: bool,
+    pub stripped_copy: bool,
 }
 
 /// Nonempty input contributions, checked relocation fields and contributed bytes

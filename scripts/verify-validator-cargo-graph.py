@@ -37,7 +37,7 @@ EDITED = 'StructForm::Struct => format!("record {}"'
 CHANGES = {
     "macro": (DERIVE_FILE, ORIGINAL, EDITED),
     "restore": (DERIVE_FILE, EDITED, ORIGINAL),
-    "leaf": ("crates/bald-validate/src/main.rs", "invalid address {s}", "unknown address {s}"),
+    "leaf": ("crates/bald-validate/src/main.rs", "cannot read placement witness", "cannot read unstripped image"),
     "dependency": ("crates/bald-validate-capture/src/lib.rs", "SHA-256 mismatch:", "SHA-256 conflict:"),
 }
 
@@ -91,7 +91,8 @@ def exercise(app, name, label, probe):
     command = "--replay-capture" if name == VALIDATOR else "replay"
     reject([command, probe, sha256_file(path)], f"invalid type: null, expected {kind} Manifest")
     if name == VALIDATOR:
-        reject(["--text", "bad"], ("invalid" if label in ("cold", "noop") else "unknown") + " address bad")
+        diagnostic = CHANGES["leaf"][1 if label in ("cold", "noop") else 2]
+        reject(["--replaced", "--stripped-from", probe / "absent", path, path], diagnostic)
     reason = "conflict" if label in ("dependency", *MACRO_EDITS, "restart") else "mismatch"
     reject([command, probe, "0" * 64], f"SHA-256 {reason}:")
 

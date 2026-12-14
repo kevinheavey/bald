@@ -119,11 +119,15 @@ impl Report {
             return;
         }
         self.profile = json!({
-            "inputs":objects.len(), "pie":raw.pie.map(|m|format!("{m:?}")), "text":raw.text,"data":raw.data,
+            "inputs":objects.len(), "driver":raw.driver.map(|d|format!("{d:?}")), "pie":raw.pie.map(|m|format!("{m:?}")), "text":raw.text,"data":raw.data,
             "gc_sections":raw.gc_sections,"stripped":raw.stripped,"emit_relocs":raw.emit_relocs,
             "icf":raw.icf.map(|m|format!("{m:?}")), "keep_unique":raw.unique,
             "reserved":raw.reserved, "replaced":raw.replaced,
         });
+        if raw.stripped_from.is_some() && self.planned == Some(self.stage) {
+            self.profile["stripped"] = true.into();
+            self.required.push("stripped_copy");
+        }
         if raw.relocatable {
             self.required.extend(["contributions", "retained_relocations", "symbols"]);
         } else {
@@ -221,6 +225,7 @@ impl Report {
                 "symbols" => c.partial_symbols.is_some(),
                 "predecessors" => self.stages.len() == self.stage - 1,
                 "invocation" => self.profile["options_eligible"] == true && self.profile["origins"].is_array(),
+                "stripped_copy" => c.checks.stripped_copy,
                 "mapping" => c.checks.protections,
                 "contributions" => c.checks.contributions,
                 "relocations" => {

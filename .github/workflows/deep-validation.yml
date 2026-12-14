@@ -2,9 +2,15 @@ name: Linux deep validation
 
 on:
   workflow_dispatch:
+    inputs:
+      kani_run:
+        description: Full Kani run ID for this SHA (required for candidate acceptance)
+        type: string
+        required: false
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -57,44 +63,65 @@ jobs:
             libc6-dev-m68k-cross libc6-dev-sh4-cross qemu-user-static
       - uses: ./.github/actions/gnu-binutils
       - name: Release builds and validation harnesses
-        run: scripts/test-all.sh --release-checks
-      - name: Validate ELF and Wasm links from their input objects
+        id: release
+        run: |
+          scripts/test-all.sh --release-checks
+          python3 scripts/test_validator_candidate.py
+          cargo build --locked --release -p bald-validate
+          cargo build --locked --release -p bald-validate-capture --example link_snapshot
+          digest=$(python3 scripts/verify-validator-candidate.py "$RUNNER_TEMP/candidate.json" --start)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "BALD_INTERNAL_TEST_GC_LINKER=$PWD/target/release/bald-elf" >> "$GITHUB_ENV"
+          echo "BALD_INTERNAL_TEST_VALIDATOR=$PWD/target/release/bald-validate" >> "$GITHUB_ENV"
+      - name: Validate static images, stale fields and publication
+        id: static
         run: |
           python3 scripts/test_validator_dependencies.py
+          python3 scripts/check-validator-mutations.py
           python3 scripts/check-validator-dependencies.py
-          cargo build --locked --profile ci-test -p bald-validate
-          cargo build --locked --profile ci-test -p bald-validate-capture --example link_snapshot
-          python3 scripts/check-validator-dependencies.py --built target/ci-test/bald-validate target/release/bald-elf
-          cargo test --locked --profile ci-test -p 'bald-validate*'
-          export BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/release/bald-elf"
-          export BALD_INTERNAL_TEST_VALIDATOR="$PWD/target/ci-test/bald-validate"
+          python3 scripts/check-validator-dependencies.py --built target/release/bald-validate target/release/bald-elf
+          python3 scripts/verify-validator-floors.py --linker "$BALD_INTERNAL_TEST_GC_LINKER" \
+            --snapshot "$PWD/target/release/examples/link_snapshot" --validator "$BALD_INTERNAL_TEST_VALIDATOR" --edits --runs 0
+          python3 scripts/verify-static-link-core.py --linker target/release/bald-elf --validator target/release/bald-validate
+          python3 scripts/verify-validator-edits.py --linker target/release/bald-elf --validator target/release/bald-validate
+          python3 scripts/verify-static-relink-closure.py --binary "$BALD_INTERNAL_TEST_GC_LINKER" --validator "$BALD_INTERNAL_TEST_VALIDATOR"
+          python3 scripts/verify-validator-publication.py --linker "$BALD_INTERNAL_TEST_GC_LINKER" --validator "$BALD_INTERNAL_TEST_VALIDATOR"
+      - name: Validate archive selection and replacement
+        id: archives
+        run: |
+          python3 scripts/verify-validator-archive-alias.py --linker "$BALD_INTERNAL_TEST_GC_LINKER" --validator "$BALD_INTERNAL_TEST_VALIDATOR"
+          python3 scripts/verify-validator-archive-edits.py --linker "$BALD_INTERNAL_TEST_GC_LINKER" \
+            --snapshot "$PWD/target/release/examples/link_snapshot" --validator "$BALD_INTERNAL_TEST_VALIDATOR"
+      - name: Validate hosted ELF links from their input objects
+        id: hosted
+        run: |
+          env -u BALD_INTERNAL_TEST_GC_LINKER -u BALD_INTERNAL_TEST_VALIDATOR \
+            cargo test --locked --profile ci-test -p 'bald-validate*'
           cargo test --locked --profile ci-test -p bald-validate --tests
           # These compiler-driven tests are ignored by the default Cargo run.
-          BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/ci-test/examples/link_snapshot" \
+          BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/release/examples/link_snapshot" \
             cargo test --locked --profile ci-test -p bald-validate \
+              --test retained_modes --test forwarding \
               --test musl --test glibc --test static_cpp --test executable_exports --test pie_local \
               --test hosted_dynamic --test hosted_ifunc --test hosted_replacement --test hosted_shared --test proc_macro --test hosted_tls \
               --test hosted_winner --test hosted_versions --test hosted_script --test hosted_transitive --test hosted_cpp \
               --test hosted_order --test hosted_cpp_release --test hosted_archive_graph \
               --test hosted_service --test hosted_totals --test hosted_vtables -- --ignored --test-threads=1
-          BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/ci-test/examples/link_snapshot" \
+          BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/release/examples/link_snapshot" \
             cargo test --locked --profile ci-test -p bald-validate-application --test parallel -- --ignored
           cargo test --locked --profile ci-test -p bald-validate-debug --test split
-          python3 scripts/verify-validator-floors.py --linker "$BALD_INTERNAL_TEST_GC_LINKER" \
-            --snapshot "$PWD/target/ci-test/examples/link_snapshot" --validator "$BALD_INTERNAL_TEST_VALIDATOR" --edits --runs 0
-          python3 scripts/verify-static-link-core.py --linker target/release/bald-elf --validator target/ci-test/bald-validate
-          python3 scripts/verify-validator-edits.py --linker target/release/bald-elf --validator target/ci-test/bald-validate
-          python3 scripts/verify-static-relink-closure.py --binary "$BALD_INTERNAL_TEST_GC_LINKER" --validator "$BALD_INTERNAL_TEST_VALIDATOR"
-          python3 scripts/verify-validator-publication.py --linker "$BALD_INTERNAL_TEST_GC_LINKER" --validator "$BALD_INTERNAL_TEST_VALIDATOR"
-          BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/ci-test/examples/link_snapshot" \
+          BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/release/examples/link_snapshot" \
             python3 scripts/test_validator_corpus.py
           python3 scripts/test_validator_library_survey.py
+      - name: Validate Cargo links and edits
+        id: cargo
+        run: |
           probes="$(mktemp -d)"
           trap 'rm -rf "$probes"' EXIT
           python3 scripts/test_validator_cargo_edits.py
           python3 scripts/test_validator_cargo_build.py
           tools=(--linker "$BALD_INTERNAL_TEST_GC_LINKER" --validator "$BALD_INTERNAL_TEST_VALIDATOR"
-                 --snapshot "$PWD/target/ci-test/examples/link_snapshot")
+                 --snapshot "$PWD/target/release/examples/link_snapshot")
           for package in bald-lto-build bald-elf; do
             python3 scripts/verify-validator-cargo-build.py "${tools[@]}" --package "$package" \
               --json "$probes/$package-links.json"
@@ -115,12 +142,14 @@ jobs:
               --capture "$probes/cli" --pin "$pin" --share-inputs --stale-controls \
               --edit-function "$direction" --work "$probes/$direction"
           done
-          python3 scripts/verify-validator-archive-alias.py --linker "$BALD_INTERNAL_TEST_GC_LINKER" --validator "$BALD_INTERNAL_TEST_VALIDATOR"
-          python3 scripts/verify-validator-archive-edits.py --linker "$BALD_INTERNAL_TEST_GC_LINKER" \
-            --snapshot "$PWD/target/ci-test/examples/link_snapshot" --validator "$BALD_INTERNAL_TEST_VALIDATOR"
           python3 scripts/verify-validator-cargo-workspace.py --targets 16 --jobs 2 \
-            --linker "$BALD_INTERNAL_TEST_GC_LINKER" --snapshot "$PWD/target/ci-test/examples/link_snapshot" \
+            --linker "$BALD_INTERNAL_TEST_GC_LINKER" --snapshot "$PWD/target/release/examples/link_snapshot" \
             --validator "$BALD_INTERNAL_TEST_VALIDATOR"
+      - name: Check emulated targets, Wasm, library replay and generated edits
+        id: cross
+        run: |
+          probes="$(mktemp -d)"
+          trap 'rm -rf "$probes"' EXIT
           # The test drivers use the usual qemu-user command names.
           for cpu in aarch64 riscv64 i386 arm; do
             emulator="$(command -v "qemu-$cpu-static")"
@@ -138,16 +167,17 @@ jobs:
           cargo test --locked --profile ci-test -p bald-test-support-fuzz --example fuzz-incremental validate_generated_edits -- --ignored
           cargo test --locked --profile ci-test -p bald-test-support-fuzz --example fuzz-incremental-dynamic -- --include-ignored
       - name: Check published images across interrupted commits
+        id: histories
         run: |
           cargo build --locked --profile ci-test -p bald-elf -p bald-env --no-default-features --features bald-env/test-hooks
           BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/ci-test/bald-elf" \
-            BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/ci-test/examples/link_snapshot" \
+            BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/release/examples/link_snapshot" \
             cargo test --locked --profile ci-test -p bald-validate --test hosted_publication -- --ignored --test-threads=1
           python3 scripts/verify-validator-publication.py --commit-crash \
-            --linker target/ci-test/bald-elf --validator target/ci-test/bald-validate
+            --linker target/ci-test/bald-elf --validator target/release/bald-validate
           python3 scripts/verify-validator-hosted-tls.py --commit-crash \
-            --linker target/ci-test/bald-elf --validator target/ci-test/bald-validate \
-            --snapshot target/ci-test/examples/link_snapshot
+            --linker target/ci-test/bald-elf --validator target/release/bald-validate \
+            --snapshot target/release/examples/link_snapshot
           probes="$(mktemp -d)"
           planned=(cargo-native cargo-native.abort cargo-native.unwind cargo-graph minigzip shared-zlib
                    thinlto thinlto.thin thinlto.full ninja)
@@ -182,25 +212,25 @@ jobs:
                  END {for (route in rows) print "  * " route, rows[route]}' "$log" >> "$GITHUB_STEP_SUMMARY"
           }
           check_history cargo-native --commit-crash \
-            --linker target/ci-test/bald-elf --validator target/ci-test/bald-validate \
-            --snapshot target/ci-test/examples/link_snapshot --json "$probes/native.json"
+            --linker target/ci-test/bald-elf --validator target/release/bald-validate \
+            --snapshot target/release/examples/link_snapshot --json "$probes/native.json"
           for panic in abort unwind; do
             check_history "cargo-native.$panic" --release-workspace "$panic" \
-              --linker target/ci-test/bald-elf --validator target/ci-test/bald-validate \
-              --snapshot target/ci-test/examples/link_snapshot --json "$probes/native-$panic.json"
+              --linker target/ci-test/bald-elf --validator target/release/bald-validate \
+              --snapshot target/release/examples/link_snapshot --json "$probes/native-$panic.json"
           done
           check_history cargo-graph --commit-crash \
-            --linker target/ci-test/bald-elf --validator target/ci-test/bald-validate \
-            --snapshot target/ci-test/examples/link_snapshot --json "$probes/graph.json"
+            --linker target/ci-test/bald-elf --validator target/release/bald-validate \
+            --snapshot target/release/examples/link_snapshot --json "$probes/graph.json"
           curl -fsSL --retry 3 -o "$probes/zlib.tar.gz" \
             https://deb.debian.org/debian/pool/main/z/zlib/zlib_1.3.dfsg+really1.3.1.orig.tar.gz
           # The harness verifies the pinned archive before extraction.
           check_history minigzip --commit-crash \
-            --linker target/ci-test/bald-elf --validator target/ci-test/bald-validate \
-            --snapshot target/ci-test/examples/link_snapshot --zlib "$probes/zlib.tar.gz" \
+            --linker target/ci-test/bald-elf --validator target/release/bald-validate \
+            --snapshot target/release/examples/link_snapshot --zlib "$probes/zlib.tar.gz" \
             --destination "$probes/minigzip"
-          tools=(--linker "$PWD/target/release/bald-elf" --snapshot "$PWD/target/ci-test/examples/link_snapshot"
-                 --validator "$PWD/target/ci-test/bald-validate")
+          tools=(--linker "$PWD/target/release/bald-elf" --snapshot "$PWD/target/release/examples/link_snapshot"
+                 --validator "$PWD/target/release/bald-validate")
           check_history shared-zlib "${tools[@]}" --zlib "$probes/zlib.tar.gz" \
             --destination "$probes/shared-zlib"
           cargo build --locked --profile ci-test -p bald-validate-lto --example capture_lto
@@ -229,6 +259,28 @@ jobs:
           WINEPREFIX="$probes/wine" python3 scripts/verify-validator-pe-app.py --wine wine --mingw "$probes/mingw.deb" \
             --linker target/ci-test/bald-pe --validator target/ci-test/bald-validate-pe --zlib "$probes/zlib.tar.gz"
       - name: Full differential and semantic campaign
+        id: differential
         env:
           FUZZ_SECS: 20
         run: scripts/test-all.sh --deep-tests
+      - name: Check the release candidate and record missing or skipped work
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          KANI_RUN: ${{ inputs.kani_run }}
+          MANIFEST_SHA256: ${{ steps.release.outputs.digest }}
+          PROFILE_RELEASE: ${{ steps.release.outcome }}
+          PROFILE_STATIC: ${{ steps.static.outcome }}
+          PROFILE_ARCHIVES: ${{ steps.archives.outcome }}
+          PROFILE_HOSTED: ${{ steps.hosted.outcome }}
+          PROFILE_CARGO: ${{ steps.cargo.outcome }}
+          PROFILE_CROSS: ${{ steps.cross.outcome }}
+          PROFILE_HISTORIES: ${{ steps.histories.outcome }}
+          PROFILE_DIFFERENTIAL: ${{ steps.differential.outcome }}
+        run: python3 scripts/verify-validator-candidate.py "$RUNNER_TEMP/candidate.json"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: validator-candidate-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/candidate.json
+          if-no-files-found: error

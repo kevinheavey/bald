@@ -26,7 +26,12 @@ pub fn is_array(section: &Section<'_>) -> bool {
 
 /// Output sections accounted for here rather than by ordinary placement.
 pub fn generated(name: &[u8]) -> bool {
-    bald_validate_elf::is_identifier(name) || name == b".tm_clone_table" || ARRAYS.iter().any(|&(base, _)| name == base)
+    bald_validate_elf::is_identifier(name) || name == b".tm_clone_table" || array_output(name)
+}
+
+/// Array contents and order are checked by `locate` for every generation.
+pub fn array_output(name: &[u8]) -> bool {
+    ARRAYS.iter().any(|&(base, _)| name == base)
 }
 
 fn priority(name: &[u8], base: &[u8]) -> Option<u32> {
