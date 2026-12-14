@@ -116,7 +116,7 @@ def relink (b : ByteArray) (inputs : List ByteArray) (revisions : List (List Byt
     Option (ByteArray × List (Option Dual.Report)) := do
   let s ← start b inputs
   if !headers b s.layout then none else
-    let program := build b s.layout (fun _ => true) 0 s.plan (revisions.map (within s))
+    let program := build b s.layout (fun _ => .delta) 0 s.plan (revisions.map (within s))
     let (final,_) ← Cold.arrayRun s.layout.relr.fields (fun _ _ => true)
       (fun _ => FileHistory.defaultSchedule (2^21)) 0 b program.edits
     return (final,program.events.map (fun e => e.map Prod.snd))
@@ -131,7 +131,7 @@ theorem from_bytes {b : ByteArray} {inputs : List ByteArray} {s : Start}
       Certified final (active (s.binding inputs) events) e ∧
       ((∀ r ∈ reports events, r.ok = false) → final = b) := by
   let js := revisions.map (within s)
-  let choice : Choice := fun _ => true
+  let choice : Choice := fun _ => .delta
   let policy : Cold.Policy := fun _ _ => true
   let choose : FileHistory.Scheduler := fun _ => FileHistory.defaultSchedule (2^21)
   obtain ⟨final,e,size,done,cert⟩ := end_to_end init clear js choice policy

@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+"""Closed-template lowering for the object retirement planner (rustc 1.100 dev MIR).
+
+The reviewed CFGs encode the vector/iterator patterns, including their
+argument order, mutation, exits and loop backedges. Require complete basic
+block identity for these templates before decoding their expression slots.
+An unfamiliar graph needs review, even if it passes all the native tests.
+"""
+import argparse
+import hashlib
+from pathlib import Path
+import re
+
+
+def one(pattern, source):
+    matches = re.findall(pattern, source, re.M | re.S)
+    if len(matches) != 1:
+        raise ValueError(f"{len(matches)} matches for {pattern}")
+    return matches[0]
+
+
+def graph(source, name):
+    body = one(r"^fn " + name + r"\([^\n]*\) -> [^\n]+ \{\n(.*?)^\}", source)
+    # Include all instructions, terminators and cleanup blocks. Exclude
+    # local declarations, source positions and debug names.
+    return " ".join(body[body.index("bb0: {"):].split())
+
+
+def extract(spans, plan, replace, tables):
+    impl = r"<impl at crates/bald-elf-replace-spans/src/lib.rs:[^>]+>::"
+    cfg = {
+        "old": graph(plan, r"<impl at [^>]+>::replaced"),
+        "empty": one(r"^const <impl at [^>]+>::replaced::promoted\[0\]: ([^\n]+\n.*?)^\}", plan),
+        "ranges": graph(plan, "replaced"),
+        "source": graph(plan, "replaced::{closure#0}"),
+        "code": graph(plan, "replaced::{closure#1}"),
+        "pair": graph(plan, "replaced::{closure#2}"),
+        "spans": graph(spans, impl + r"new(?=\(_1: impl IntoIterator)"),
+        "entry": graph(spans, impl + "new::{closure#0}"),
+        "occupied": graph(spans, impl + r"new(?=\(_1: u64, _2: u64\) -> Option<Occupied>)"),
+        "compact": graph(spans, impl + "from_occupied"),
+        "key": graph(spans, impl + "from_occupied::{closure#0}"),
+        "join": graph(spans, impl + "join_if_connected"),
+        "contains": graph(spans, impl + "contains"),
+        "first": graph(spans, impl + "contains::{closure#0}"),
+        "last": graph(spans, impl + "contains::{closure#1}"),
+        "search": graph(spans, "last_eligible"),
+        "dynamic": graph(replace, "dynamic"),
+        "rewrite": graph(tables, "rela_dyn").split(" bb9: {", 1)[0],
+        "gone": graph(tables, "rela_dyn::{closure#1}"),
+    }
+    for key, body in cfg.items():
+        normal = re.sub(r":\d+:\d+: \d+:\d+}", "}", body)
+        digest = hashlib.sha256(normal.encode()).hexdigest()
+        if digest != TEMPLATES[key]:
+            raise ValueError(f"{key}: unsupported control flow or instruction")
+    return cfg
+
+
+TEMPLATES = {
+    "old": "e7e67a1c3e630715b8277b091347e1b171ffbfcf6dc7fa1f37ca98a5630e3e6d",
+    "empty": "bc4ef1aa2b05ae98e196a2d5bd30fe15c83c4b9acb4930f3d3dcadbff281c8ac",
+    "ranges": "86e1fe3885c05bf1b9c6ec49535b25b5a95370d997bfd3c747621274648703f1",
+    "source": "e35230949542517a5fa49a93c88ebdfa7aef2078ff8c9b7a5c783c16e38ac7cf",
+    "code": "c1421552da42e4efd5e37df267cf29675755d8c5d1f685ebb4074dfd2d39a257",
+    "pair": "56dd688047e9673d97eda84e66e5e4f9a073973fbd9a16859de39a0c58edea76",
+    "spans": "ed324f5186ce41cdb8c464207701ae080008af044883833fbc3f337623643c87",
+    "entry": "0c6d00f225c91bc3cad61a3bc98449966df2e7a24715212c2729852b71270c55",
+    "occupied": "ac9b676c53c615bcb96910b89be5b98eb992563227eeae1a3e285234fd18c156",
+    "compact": "88940fd00e9d538718c44b9daa2455d12ef2e130bb7270b1f418ab74d525fc1e",
+    "key": "7a021eb95d0f4217dfbf4b9a52db0686e6113de83d565e05d84a516626243fcb",
+    "join": "0a8e4071d785f0c5fc6fd49f817e0e40ded0c9be5ea4a3f2c5393c1181ed9a63",
+    "contains": "dd6f42e18fde356a609127a005a18c49ef70bc76acf5c6e5f6b5fd6ab0b8cfe7",
+    "first": "6ecd37b485a8fa0de9cb99f7a936edbb81e2d8d5caa5834138244dc5b287c09a",
+    "last": "b8aa2bb5fa8d261a17bd963314a81a0bedd0e66804984f0222a8382510801dbe",
+    "search": "bf46b64914c2b064e8c3b8b2e86251ac5626123f92395d097b93d350c6006c47",
+    "dynamic": "6f6fe9cf5658cc8e9eba854fe99c0bb1df952e5be167f920bba56443d0eb11a9",
+    "rewrite": "d8354ab7d731df1318e72cc9c4d6dd087a46b0a55d70f4ff2864c66fb2a67364",
+    "gone": "4b99e9d31b2e3ff97968ae78918ee93ea2d46f95ba62dc4eab2460a97c17889f",
+}
+
+
+def lower(g):
+    trim = one(r"checked_sub\(copy _2, const (\d+)_u64\)", g["occupied"])
+    distance = one(r"saturating_sub\(move _5, const (\d+)_u64\)", g["join"])
+    op = {"Gt": ">", "Ge": "≥", "Lt": "<", "Le": "≤"}
+    split = op[one(r"_3 = (\w+)\(move _4, move _6\);", g["join"])]
+    combine = one(r"<u64 as Ord>::(\w+)\(move _8, move _9\)", g["join"])
+    eligible = op[one(r"_0 = (\w+)\(move _3, move _4\);", g["first"])]
+    end = op[one(r"_0 = (\w+)\(move _3, move _4\);", g["last"])]
+    step = one(r"Div\(move _15, const (\d+)_usize\)", g["search"])
+    limit = one(r"Gt\(move _12, const (\d+)_usize\)", g["search"])
+    relative = one(r"_7 = copy \(_4\.(\d+): u32\)", g["dynamic"])
+    machine = one(r"_16 = copy \(_17\.(\d+): u32\)", g["rewrite"])
+    sym = one(r"sym: const (\d+)_u32, kind: move _7", g["dynamic"])
+    return f"""-- Generated by relr_planner_mir.py, rustc 1.100.0.
+import RelrHistory
+
+namespace Relr.Planner
+
+structure Range where
+  start : Nat
+  size : Nat
+  code : Bool
+  deriving Repr
+
+structure Old where
+  present : Bool
+  ranges : List Range
+
+structure Span where
+  first : Nat
+  last : Nat
+  deriving Repr, Inhabited
+
+def occupied (r : Range) : Option Span :=
+  if r.size < {trim} then none else some ⟨r.start, min (2^64 - 1) (r.start + (r.size - {trim}))⟩
+
+def merge (c : Span) : List Span → List Span
+  | [] => [c]
+  | x :: xs =>
+    if x.first - {distance} {split} c.last then c :: merge x xs
+    else merge ⟨c.first, {combine} c.last x.last⟩ xs
+
+def search (a : Nat) : Nat → List Span → Bool
+  | 0, _ => false
+  | n + 1, ss =>
+    if {limit} < ss.length then
+      let k := ss.length / {step}
+      if (ss[k]!).first {eligible} a then search a n (ss.drop k)
+      else search a n (ss.take (ss.length - k))
+    else ss.head?.any (fun s => decide (s.last {end} a))
+
+def contains (ss : List Span) (a : Nat) : Bool :=
+  ss.head?.any (fun s => decide (s.first {eligible} a)) && search a ss.length ss
+
+def compact : List Span → List Span
+  | [] => []
+  | c :: xs => merge c xs
+
+def index (os : List Old) : List Span :=
+  let raw := (os.bind (fun o => if o.present then [] else o.ranges)).filterMap occupied
+  compact (raw.mergeSort (fun x y => decide (x.first ≤ y.first)))
+
+def dynamic (address addend : Nat) : History.Record :=
+  ⟨address, addend, {str(relative == machine).lower()}, {sym}⟩
+
+end Relr.Planner
+"""
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for key in ("spans", "plan", "replace", "tables"):
+        parser.add_argument("--" + key, type=Path, required=True)
+    parser.add_argument("--write", action="store_true")
+    args = parser.parse_args()
+    inputs = [x.read_text() for x in (args.spans, args.plan, args.replace, args.tables)]
+    generated = lower(extract(*inputs))
+    file = Path(__file__).with_name("RelrPlannerMir.lean")
+    if args.write:
+        file.write_text(generated)
+    elif file.read_text() != generated:
+        raise ValueError("stale RelrPlannerMir.lean")
+    for index, before, after in (
+        (0, "Gt(move _4, move _6)", "Ge(move _4, move _6)"),
+        (0, "Div(move _15, const 2_usize)", "Div(move _15, const 3_usize)"),
+        (0, "Le(move _3, move _4)", "Lt(move _3, move _4)"),
+        (1, "Not(const CODE)", "const CODE"),
+        (2, "sym: const 0_u32, kind: move _7", "sym: const 1_u32, kind: move _7"),
+        (3, "replaced::<false>", "replaced::<true>"),
+    ):
+        mutated = inputs.copy()
+        mutated[index] = mutated[index].replace(before, after)
+        try:
+            extract(*mutated)
+        except ValueError:
+            continue
+        raise ValueError(f"missed MIR mutation of {before}")
+
+
+if __name__ == "__main__":
+    main()

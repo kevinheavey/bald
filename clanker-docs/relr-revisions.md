@@ -51,7 +51,8 @@ entire original byte array.
 ## Independent choices and restart
 
 The more general `Revision.end_to_end` accepts a reservation pair per
-revision, a choice of full or delta generation per job, and a writer policy
+revision, a choice of full, [whole-object](relr-planner.md) or minimal
+generation per job, and a writer policy
 that can examine the file before each attempt. Different policies can
 produce different RELA row orders. The report log, live revision and
 observations agree. For a fixed policy and generated requests, every
@@ -99,7 +100,7 @@ even for overlapping operations. Neither changes production Rust.
 Run `scripts/check-relr-proof.sh --images` with the
 [Linux prerequisites](relr-files.md#reproduction-and-evidence).
 [The revision fixture](../verification/RelrRevisionExamples.lean)
-uses eight real linked files. Its full and delta paths each issue nine
+uses eight real linked files. Its full, object and delta paths each issue nine
 requests, skip one malformed input and retry two capacity refusals.
 It compares each result to a fresh link, checks an all-refusal history,
 compares restarted and uninterrupted execution, and independently audits

@@ -1,15 +1,21 @@
 import RelrRevisionPlan
-import RelrSourceEditDelta
+import RelrPlanner
 
 /-!
-The source planner can choose a minimal incoming set or a complete
-replacement at each request. This choice is independent of which
+The source planner can choose a minimal incoming set, a certified
+object replacement or a complete replacement at each request. This
+choice is independent of which
 physical RELA writer is subsequently used to execute its requests.
 -/
 namespace Relr.Revision
 open Elf Mixed SourceEdit
 
-abbrev Choice := Nat → Bool
+inductive Mode where
+  | delta
+  | full
+  | objects (os : List Planner.Object)
+
+abbrev Choice := Nat → Mode
 abbrev Event := Option (Binding × Dual.Report)
 
 structure Program where
@@ -25,8 +31,11 @@ def active : Binding → List Event → Binding
   | r, none :: es => active r es
   | r, some (next,report) :: es => active (if report.ok then next else r) es
 
-def patch (delta : Bool) (p : Dual.Plan) (x : Request) :=
-  if delta then Delta.edit p x else x.edit
+def patch (mode : Mode) (p : Dual.Plan) (x : Request) :=
+  match mode with
+  | .delta => Delta.edit p x
+  | .full => x.edit
+  | .objects os => if Planner.certify os p x then Planner.plan os x else x.edit
 
 def build (b : ByteArray) (d : Dual.Layouts) (choice : Choice) :
     Nat → Dual.Plan → List Job → Program
@@ -85,23 +94,34 @@ theorem Same.propose_eq (h : Same p q) (b : ByteArray) (d : Dual.Layouts) (j : J
 theorem Same.report_eq (h : Same p q) (x : Request) : x.report p = x.report q := by
   simp only [Request.report,h.present,h.entries]
 
-theorem patch_report (valid : Dual.Valid d p) (ok : Suitable d x) (delta : Bool) :
-    (Dual.predict d p (patch delta p x)).2 = x.report p := by
-  unfold patch
-  split
+theorem patch_report (valid : Dual.Valid d p) (ok : Suitable d x) (mode : Mode) :
+    (Dual.predict d p (patch mode p x)).2 = x.report p := by
+  cases mode <;> rw [patch]
   · exact Delta.decision valid ok
   · rw [admission ok]
+  · split
+    · exact Planner.decision valid ok (Planner.certify_exact.mp ‹_›)
+    · rw [admission ok]
 
-theorem Same.step (h : Same p q) (valid : Dual.Valid d p) (ok : Suitable d x) (delta : Bool) :
-    Same (Dual.predict d p (patch delta p x)).1
+theorem Same.step (h : Same p q) (valid : Dual.Valid d p) (ok : Suitable d x) (mode : Mode) :
+    Same (Dual.predict d p (patch mode p x)).1
       (if (x.report q).ok then x.proposal q else q) := by
-  have localStep : Same (Dual.predict d p (patch delta p x)).1
+  have localStep : Same (Dual.predict d p (patch mode p x)).1
       (Dual.predict d p x.edit).1 := by
-    unfold patch
-    split
+    cases mode <;> rw [patch]
     · obtain ⟨w,e,t⟩ := Delta.same valid ok
       exact ⟨w,e,t⟩
     · exact ⟨rfl,rfl,rfl⟩
+    · split
+      · rename_i cert
+        have covered := Planner.certify_exact.mp cert
+        rw [Planner.admission valid ok covered, admission ok]
+        split
+        · refine ⟨rfl,?_,rfl⟩
+          simp only [Decisions.entries, Planner.proposal, Request.proposal,
+            Refinement.canonicalEncoder, Planner.same_sites valid covered]
+        · exact ⟨rfl,rfl,rfl⟩
+      · exact ⟨rfl,rfl,rfl⟩
   rw [admission ok, h.report_eq] at localStep
   have consistent : Same (if (x.report q).ok then x.proposal p else p)
       (if (x.report q).ok then x.proposal q else q) := by

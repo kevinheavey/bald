@@ -1,5 +1,5 @@
 import RelrRevisionLoader
-import RelrRevisionRollback
+import RelrPlannerSources
 
 /-!
 These inputs are actual linked files and ET_REL revisions. Only the
@@ -21,8 +21,11 @@ private def workers (i : Nat) (ws : List Store.Write) : FileHistory.Schedule ws 
   {s with workers := s.workers.reverse, parallel := s.workers.reverse_perm.trans s.parallel}
 
 private def exercise (b : ByteArray) (inputs : List ByteArray) (s : Start)
-    (jobs : List Job) (refs : List (ByteArray × List ByteArray)) (delta : Bool) : IO Unit := do
-  let program := build b s.layout (fun _ => delta) 0 s.plan jobs
+    (jobs : List Job) (refs : List (ByteArray × List ByteArray)) (delta : Bool)
+    (objects := false) : IO Unit := do
+  let select : Choice := if objects then Planner.byObject b inputs s jobs
+    else fun _ => if delta then .delta else .full
+  let program := build b s.layout select 0 s.plan jobs
   let projected := forecast b s.layout s.plan jobs
   let log := reports projected
   unless program.events.length == 10 && program.edits.length == 9 && reports program.events == log &&
@@ -34,7 +37,9 @@ private def exercise (b : ByteArray) (inputs : List ByteArray) (s : Start)
     match edit.request.cmd with
     | .patch _ rows _ _ => rows.length
     | _ => 0
-  unless incoming == (if delta then [1,6,6,8,8,0,2,3,4] else List.replicate 9 9) do
+  let expected := if objects then [2,6,6,8,8,0,2,6,8] else
+    if delta then [1,6,6,8,8,0,2,3,4] else List.replicate 9 9
+  unless incoming == expected do
     throw (IO.userError s!"unexpected incoming records {incoming}")
   let mut file := b
   let mut tick := 0
@@ -62,14 +67,14 @@ private def exercise (b : ByteArray) (inputs : List ByteArray) (s : Start)
     tick := tick + 1
   unless tick == 9 do throw (IO.userError "short trace")
   -- Compare a stop after every job to uninterrupted execution.
-  let some (whole, actual) := execute b inputs jobs (fun _ => delta)
+  let some (whole, actual) := execute b inputs jobs select
       (fun i _ => delta != (i % 2 == 0)) (fun _ => FileHistory.defaultSchedule 4096)
     | throw (IO.userError "whole history rejected")
   unless whole.data == file.data && actual == log do
     throw (IO.userError "restarted and uninterrupted executions differ")
   let invalid := (jobs.drop 1).take 2 ++ (jobs.drop 4).take 1
   let some (failed, rejected) := execute b inputs invalid
-      (fun _ => delta) (fun _ _ => true) workers
+      select (fun _ _ => true) workers
     | throw (IO.userError "refusal sequence rejected")
   unless failed.data == b.data && rejected.map Dual.Report.ok == [false,false] do
     throw (IO.userError "failed history changed the original bytes")
@@ -86,10 +91,25 @@ def main (args : List String) : IO Unit := do
     {job f.2 with relaCapacity := t.size - 1}, job f.2] ++ more.map (fun pair => job pair.2)
   for delta in [false,true] do
     exercise b inputs s jobs ([a,a,c,c,f] ++ more) delta
+  exercise b inputs s jobs ([a,a,c,c,f] ++ more) false true
+  -- Claim that the changed first contribution is unchanged. No ranges or
+  -- new records may be silently omitted even on otherwise valid inputs.
+  let some initial := propose b s.layout s.plan (job a.2) | throw (IO.userError "no first job")
+  let .ok actual := Planner.changed (s.binding inputs) (job a.2) initial
+    | throw (IO.userError "missing initial objects")
+  let stale := actual.map (fun o => {o with old := {o.old with present := true}, fields := []})
+  unless Planner.certify actual s.plan initial.request &&
+      !Planner.certify stale s.plan initial.request &&
+      !Planner.certify (actual ++ actual) s.plan initial.request do
+    throw (IO.userError "invalid stale or duplicated contribution check")
+  let fallback := build b s.layout (fun _ => .objects stale) 0 s.plan [job a.2]
+  let [e] := fallback.edits | throw (IO.userError "missing fallback")
+  let .patch _ full _ _ := e.request.cmd | throw (IO.userError "unexpected fallback")
+  unless full.length == 9 do throw (IO.userError "did not replace all rows")
   let some (last,log) := relink b inputs (rest.map Prod.snd)
     | throw (IO.userError "source-only execution failed")
   unless log.length == 7 && log.all (fun result => result.any Dual.Report.ok) do
     throw (IO.userError "unexpected source-only refusals")
   let some (_,latest) := rest.getLast? | throw (IO.userError "missing latest revision")
   let .ok _ := Raw.inspect last latest true | throw (IO.userError "final raw re-audit failed")
-  IO.println "Checked full and delta plans across eight source versions, failed edits and fresh links"
+  IO.println "Checked full, object and delta plans across eight source versions, failed edits and fresh links"

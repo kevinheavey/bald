@@ -1,0 +1,140 @@
+import LinkResolveArchive
+import LinkResolveCorrect
+import LinkResolveSections
+import LinkLayout
+
+/-!
+A cached binding depends on the complete ordered list of surviving
+candidates for this name. A placed address is never part of the cached
+binding. Placement, reachability, and the sites to rewrite are derived
+again for the current inputs.
+-/
+namespace LinkPlan
+open LinkResolve LinkLayout
+
+structure Site where
+  owner : Nat
+  offset : Nat
+  kind : Kind
+  key : Option Nat
+  addend : Int
+  deriving DecidableEq, Repr
+
+structure Block where
+  object : Object
+  id : Nat
+  sites : List Site
+  deriving DecidableEq
+
+structure Source where
+  input : Input
+  blocks : List Block
+  roots : List Nat
+  gc : Bool
+
+structure Row where
+  key : Nat
+  deps : List Defn
+  result : Option Defn
+
+abbrev Cache := List Row
+
+def record (i : Input) (k : Nat) : Row :=
+  ⟨k, candidates i k, lookup i k⟩
+
+def trusted (r : Row) : Bool := decide (r.result = (spec r.deps).winner)
+
+def usable (i : Input) (k : Nat) (r : Row) : Bool :=
+  r.key == k && decide (r.deps = candidates i k) && trusted r
+
+def cached (i : Input) (c : Cache) (k : Nat) : Option Defn :=
+  match c.find? (usable i k) with
+  | some r => r.result
+  | none => lookup i k
+
+theorem hit (i : Input) (k : Nat) : usable i k (record i k) := by
+  simp [usable, trusted, record, lookup, resolve_exact]
+
+theorem cached_exact (i : Input) (c : Cache) : cached i c = lookup i := by
+  funext k
+  unfold cached
+  split
+  · rename_i r h
+    have ok := List.find?_some h
+    simp only [usable, trusted, Bool.and_eq_true, decide_eq_true_eq] at ok
+    rw [ok.2, ok.1.2, lookup, resolve_exact]
+  · rfl
+
+/-- A stale winner cannot pass, even when its key and section number
+are unchanged, or its row came from a different link entirely. -/
+theorem invalidate {i : Input} {k : Nat} {r : Row}
+    (bad : r.result ≠ lookup i k) : usable i k r = false := by
+  cases use : usable i k r with
+  | false => rfl
+  | true =>
+    simp only [usable, trusted, Bool.and_eq_true, decide_eq_true_eq] at use
+    exact False.elim (bad (by rw [use.2, use.1.2, lookup, resolve_exact]))
+
+abbrev Resolve := Nat → Option Defn
+
+def selected (s : Source) : List Block :=
+  s.blocks.filter fun b =>
+    decide (b.object ∈ select s.input ∧ b.id ∉ discarded s.input)
+
+def edges (s : Source) (r : Resolve) : List (Nat × Nat) :=
+  ((selected s).bind Block.sites).filterMap fun a => do
+    let d ← a.key.bind r
+    return (a.owner, d.sectionId)
+
+def kept (s : Source) (r : Resolve) : List Block :=
+  let marked := live s.roots (edges s r)
+  (selected s).filter fun b => !s.gc || marked.contains b.id
+
+theorem kept_exact (s : Source) (c : Cache) (b : Block) :
+    b ∈ kept s (cached s.input c) ↔
+    b ∈ s.blocks ∧ b.object ∈ select s.input ∧ b.id ∉ discarded s.input ∧
+      (s.gc = false ∨ Reach s.roots (edges s (lookup s.input)) b.id) := by
+  rw [cached_exact]
+  simp [kept, selected, live_exact, and_assoc, and_left_comm, and_comm]
+
+structure Base where
+  id : Nat
+  address : Nat
+  file : Nat
+  deriving DecidableEq, Repr
+
+abbrev Layout := List Base
+
+def atId (l : Layout) (id : Nat) : Base :=
+  (l.find? (fun b => b.id == id)).getD ⟨id,0,0⟩
+
+def target (l : Layout) (d : Defn) := (atId l d.sectionId).address + d.value
+
+def place (l : Layout) (r : Resolve) (a : Site) : Field :=
+  let b := atId l a.owner
+  ⟨a.kind, b.file + a.offset, b.address + a.offset,
+    ((a.key.bind r).map (target l)).getD 0, a.addend⟩
+
+def sites (s : Source) (r : Resolve) := (kept s r).bind Block.sites
+
+def plan (s : Source) (l : Layout) (r : Resolve) :=
+  (sites s r).map (place l r)
+
+def oracle (i : Input) (k : Nat) : Option Defn :=
+  (strong (candidates i k)).head?.or (candidates i k).head?
+
+theorem lookup_oracle (i : Input) : lookup i = oracle i := funext (lookup_exact i)
+
+theorem cache_independent (s : Source) (c : Cache) (l : Layout) :
+    plan s l (cached s.input c) = plan s l (oracle s.input) := by
+  rw [cached_exact, lookup_oracle]
+
+def update (s : Source) (c : Cache) :=
+  ((sites s (cached s.input c)).filterMap Site.key).eraseDups.map (record s.input)
+
+theorem updated (s : Source) (c : Cache) (r : Row) (mem : r ∈ update s c) :
+    usable s.input r.key r := by
+  obtain ⟨k, _, rfl⟩ := List.mem_map.mp mem
+  exact hit _ k
+
+end LinkPlan

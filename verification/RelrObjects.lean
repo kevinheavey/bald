@@ -15,7 +15,7 @@ private abbrev Check := Except String
 private def guardOk (test : Bool) (reason : String) : Check Unit :=
   if test then .ok () else .error reason
 
-private structure Section where
+structure Section where
   index : Nat
   kind : Nat
   flags : Nat
@@ -25,14 +25,14 @@ private structure Section where
   info : Nat
   stride : Nat
 
-private structure Symbol where
+structure Symbol where
   name : List Nat
   sect : Nat
   binding : Nat
   value : Nat
   size : Nat
 
-private structure FileInfo where
+structure FileInfo where
   sections : Array Section
   table : Nat
   symbols : Array Symbol
@@ -43,7 +43,7 @@ private def readSection (b : ByteArray) (w i p : Nat) : Section :=
   ⟨i, u (p+4) 4, u (p+8) w, u (p+8+2*w) w, u (p+8+3*w) w,
    u k 4, u (k+4) 4, u (k+8+w) w⟩
 
-private def nameAt (b : ByteArray) (strings : Section) (i : Nat) : Check (List Nat) := do
+def nameAt (b : ByteArray) (strings : Section) (i : Nat) : Check (List Nat) := do
   let mut name := []
   for j in [i:min (i+128) strings.size] do
     let c := bytes b (strings.start + j)
@@ -51,21 +51,21 @@ private def nameAt (b : ByteArray) (strings : Section) (i : Nat) : Check (List N
     name := c :: name
   throw "unterminated or oversized symbol name"
 
-private def readInfo (w : Nat) (input : Bool) (b : ByteArray) : Check FileInfo := do
+def readInfoAs (w : Nat) (kind : Nat) (b : ByteArray) : Except String FileInfo := do
   let u := number b
   let small := w == 4
   let eh := if small then 52 else 64
   let sh := if small then 40 else 64
   let sy := if small then 16 else 24
   guardOk ((w == 4 || w == 8) && b.size ≥ eh && u 0 4 == 0x464c457f &&
-    u 4 1 == w/4 && u 5 2 == 0x101 && u 16 2 == (if input then 1 else 3) &&
+    u 4 1 == w/4 && u 5 2 == 0x101 && u 16 2 == kind &&
     u 18 2 == (if small then 3 else 62) && u 20 4 == 1 &&
     u (eh-12) 2 == eh && u (eh-6) 2 == sh) "expected x86 ELF"
   let start := u (24+2*w) w
   let n := u (eh-4) 2
   guardOk (n > 0 && n < 0xff00 && start ≥ eh && start + sh*n ≤ b.size) "section headers"
   let sections := (List.range n).toArray.map fun i => readSection b w i (start+i*sh)
-  if input then
+  if kind == 1 then
     guardOk (sections.toList.all fun s =>
       if s.index == 0 then s.kind == 0 else
         s.kind != 0 && (s.kind == 8 || s.start + s.size ≤ b.size)) "invalid input section extent"
@@ -81,6 +81,9 @@ private def readInfo (w : Nat) (input : Bool) (b : ByteArray) : Check FileInfo :
     syms := syms.push (Symbol.mk name (u (info+2) 2) (u info 1 / 16)
       (u (p+w) w) (u (p+2*w) w))
   return ⟨sections, st.index, syms⟩
+
+private def readInfo (w : Nat) (input : Bool) (b : ByteArray) : Check FileInfo :=
+  readInfoAs w (if input then 1 else 3) b
 
 private def ascii (s : String) := s.toList.map Char.toNat
 

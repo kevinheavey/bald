@@ -20,6 +20,10 @@ The [cross-stage proofs](kani-compositions.md) extend that work to ELF
 headers, relocation tables, incremental repair, section liveness, branch
 placement and PDB streams. Their bounds and results are recorded separately.
 
+The [ELF history certificate](link-certificate.md) combines ordinary
+binding, archive selection, section GC, relocation and fallback proofs
+with offline validation of actual incremental and fresh executables.
+
 ## Original work order
 
 1. **Patch admission.** PUB1, PUB2, PUB4. Check the bytes a repair may touch,

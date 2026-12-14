@@ -23,20 +23,28 @@ export LEAN_PATH="$out"
         RelrRustDecodeImageMir RelrRustDecodeImage RelrParsedRecords RelrRustDecodeRestore \
         RelrRustEncodeMir RelrRustEncode RelrRustSettleMir RelrRustSettle RelrRustEmitMir RelrRustEmit \
         RelrSparseMir RelrSparseIndices RelrSparse RelrSparseOrder \
-        RelrRustEditMir RelrRustEdit RelrRustHistory RelrOrderMirHistory RelrDualRust RelrParsedRestart RelrParsedTags RelrRustDecodeRestart \
+        RelrRustEditMir RelrRustEdit RelrValidateMir RelrValidateEdit RelrRustHistory RelrOrderMirHistory RelrDualRust RelrParsedRestart RelrParsedTags RelrRustDecodeRestart \
         RelrObservations RelrPipeline RelrImageAudit \
         RelrColdRanges RelrColdRun RelrCold RelrColdUnpack RelrColdTables RelrColdParse \
         RelrSourceEdit RelrSourceEditDelta RelrSourceEditOptimal \
+        RelrPlannerMir RelrPlannerSpans RelrPlanner \
         RelrRevision RelrRevisionPlan RelrRevisionHistory RelrRevisionProof \
-        RelrRevisionStore RelrRevisionLoader RelrRevisionExecute RelrRevisionRollback; do
+        RelrRevisionStore RelrRevisionLoader RelrRevisionExecute RelrRevisionRollback RelrPlannerSources \
+        LinkResolve LinkResolveArchive LinkResolveCorrect LinkResolveSections LinkResolveVisibility \
+        LinkResolveContract LinkResolveExamples LinkLayout LinkLayoutClosure LinkLayoutThunk \
+        LinkPlan LinkHistory LinkResolveTargets LinkObjects LinkAudit LinkCertificate; do
         lean -DwarningAsError=true -o "$out/$module.olean" "$module.lean"
     done
 )
 # All generated inputs to the kernel must agree with the pinned compiler.
 # Request a fresh MIR path each time, even with a warm Cargo target.
-for crate in elf image relr tables; do
+for crate in elf image relr tables spans plan; do
     cargo rustc --locked --lib -p "bald-elf-replace-$crate" -- --emit="mir=$out/$crate.mir"
 done
+cargo rustc --locked --lib -p bald-elf-replace -- --emit="mir=$out/replace.mir"
+python3 verification/relr_planner_mir.py --spans "$out/spans.mir" --plan "$out/plan.mir" \
+    --replace "$out/replace.mir" --tables "$out/tables.mir"
+python3 verification/relr_validate.py --elf "$out/elf.mir" --mir "$out/relr.mir" --check --mutations
 python3 verification/relr_decode_image.py --elf "$out/elf.mir" --image "$out/image.mir" --check --mutations
 python3 verification/relr_decode_mir.py --mir "$out/relr.mir" --check --mutations
 python3 verification/relr_decode_tables.py --mir "$out/relr.mir" --check --mutations
@@ -62,11 +70,17 @@ lean -DwarningAsError=true --run verification/RelrFileReplay.lean < "$out/file-h
 lean -DwarningAsError=true --run verification/RelrDualExamples.lean
 lean -DwarningAsError=true --run verification/RelrSourceEditExamples.lean
 
+lean -DwarningAsError=true --run verification/LinkLayoutExamples.lean
+
 # Linux x86-64 integration. Build the exact linker under test. Run the
 # freestanding PIE fixtures only on a filesystem supporting write leases.
 if [[ "${1:-}" == --images ]]; then
     cargo build --locked -p bald-elf --no-default-features
     linker="${CARGO_TARGET_DIR:-target}/debug/bald-elf"
+    lean -DwarningAsError=true --run verification/LinkResolveNative.lean |
+        python3 verification/link_resolve_cases.py --linker "$linker"
+    python3 verification/link_history.py --linker "$linker" --lean --manifest "$out/links"
+    lean -DwarningAsError=true --run verification/LinkReplay.lean < "$out/links"
     for corpus in full stress; do
         dir="$out/$corpus"
         mkdir "$dir"
