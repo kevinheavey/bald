@@ -39,10 +39,7 @@ pub fn assign<'ctx, 'a>(laid_out: LaidOut<'ctx, 'a>) -> Result<Memory<'ctx, 'a>>
         L::HeapEnd => {
             Some(memory.memory_type.initial().wrapping_mul(memory.memory_type.page().bytes()) & resolved.address_limit)
         }
-        // With a stack-first growth reserve, the heap starts immediately
-        // after the room a later patch may fill. Keep the actual high-water
-        // mark in memory.data_end so the patch can still allocate from it.
-        L::DataEnd => Some(if opts.reserves_memory_room() { heap_base } else { memory.data_end }),
+        L::DataEnd => Some(bald_wasm_room::published_data_end(memory.data_end, heap_base, opts.reserves_memory_room())),
         L::GlobalBase | L::DsoHandle => Some(data_start),
         L::StackLow => Some(stack_bottom),
         L::StackHigh => Some(memory.stack_top),

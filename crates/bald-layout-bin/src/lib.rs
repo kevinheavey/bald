@@ -479,14 +479,14 @@ pub fn bin_finish<'link>(
     {
         bald_layout_bin_attrs::memory_seal(&mut gnu_properties, seal);
     }
-    if !opts.lld && opts.property_stack_size != 0 {
-        bald_layout_bin_attrs::stack_size(
-            &mut gnu_properties,
-            opts.property_stack_size,
-            opts.elf32,
-            opts.arch.is_aarch64() || !property_inputs.is_empty(),
-        );
-    }
+    bald_layout_bin_attrs::finish_stack(
+        &mut gnu_properties,
+        opts.property_stack_size,
+        opts.arch,
+        opts.elf32,
+        opts.lld,
+        !property_inputs.is_empty(),
+    );
     let mut arm_attributes = None;
     let riscv_attributes = if riscv_attribute_inputs.is_empty() {
         None

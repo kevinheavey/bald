@@ -128,6 +128,13 @@ pub fn data_start(global_base: Option<u64>, stack_first: Option<u64>) -> u64 {
     global_base.or(stack_first).unwrap_or(1024)
 }
 
+/// A stack-first image with room for later segments publishes the heap
+/// boundary as `__data_end`. The patch cursor still starts at `occupied`.
+#[inline(always)]
+pub fn published_data_end(occupied: u64, heap_base: u64, reserves_room: bool) -> u64 {
+    if reserves_room { heap_base } else { occupied }
+}
+
 /// Occupied memory and the fixed heap boundary recorded by the full link.
 /// The default is an image without any room for new data.
 ///

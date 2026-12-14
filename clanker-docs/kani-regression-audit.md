@@ -5,7 +5,7 @@ caught the selected fault in **10 of 100** cases. In 29 more, a related
 proof left out the relevant input, transition or observation. For 60 we
 found no applicable proof. One cache had already been removed.
 
-After the follow-up proofs, **50 of these same 100 faults** have direct
+After the follow-up proofs, **57 of these same 100 faults** have direct
 counterexamples. One other case has a related check at a lower level.
 
 Several misses occurred between stages. For example, the old COFF proof
@@ -112,6 +112,13 @@ and an expected assertion failure. All bounds below are part of the result.
 | 415742323c | Gap | X123 catches growth of a Mach-O unwind table beyond its advertised size |
 | 3e0677519c | Gap | X124 detects a missing Natvis dependency note when hashing the file failed |
 | af3803d1dc | Gap | X125 detects a DSO reference keeping a hidden GNU IR definition externally visible |
+| 204637fdff | Partial | X139 detects TLS placement consuming the ordinary data or GOT prefix |
+| 757477fe0b | Gap | X140 catches omitting a requested AArch64 stack note when there are no property inputs |
+| 7adb344a53 | Gap | X141 catches replacing a nonempty file with an unrecognized cache header |
+| aaf3afc8b1 | Gap | X142 detects certifying a replacement output after capture failed |
+| d3ba2d0eeb | Gap | X143 detects a declined ELF patch retaining the slot needed by a full link |
+| ac71722d58 | Gap | X144 distinguishes malformed native option names from invalid bytes in recognized option values |
+| 932e602bf8 | Gap | X145 detects a Wasm patch outgrowing the published data end |
 
 The direct replays above caught restored historical decisions.
 X52 tests admission because the current type cannot hold the nil index.

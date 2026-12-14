@@ -598,6 +598,22 @@ pub fn stack_size(properties: &mut Vec<bald_layout_records::GnuProperty>, size: 
         properties.insert(index, bald_layout_records::GnuProperty::stack(size, elf32));
     }
 }
+/// Apply the GNU stack option after merging properties. AArch64 can
+/// originate a note even if no input file supplied one.
+#[inline(always)]
+pub fn finish_stack(
+    properties: &mut Vec<bald_layout_records::GnuProperty>,
+    size: u64,
+    arch: bald_elf_types::Arch,
+    elf32: bool,
+    lld: bool,
+    input_note: bool,
+) {
+    if !lld && size != 0 {
+        stack_size(properties, size, elf32, arch.is_aarch64() || input_note);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{RiscvAttributeValue, merge_arch_cached, merge_arch_strings, merge_priv_spec, read_uleb};
@@ -721,4 +737,9 @@ mod tests {
         assert!(merge_arch_strings(b"rv64i2p0", b"rv64e2p0").is_err());
         assert!(merge_arch_strings(b"rv64i2p0e2p0", b"rv64i2p0").is_err());
     }
+}
+
+#[cfg(kani)]
+mod proofs {
+    include!("../tests/kani/stack.rs");
 }

@@ -150,3 +150,36 @@ fn every_declared_length_fits_exactly_the_remaining_payload() {
     kani::cover!(!fits && used == 10 && size == u64::MAX, "offset overflows");
     kani::cover!(!fits && used == 10 && size == (capacity - used) as u64 + 1, "one byte beyond payload");
 }
+
+// The option predicate has already selected a stack-first image with room.
+// In this case the reserved end is aligned and determines the heap base.
+#[kani::proof]
+#[kani::unwind(6)]
+fn added_segment_stays_below_the_published_data_end() {
+    let (start, end, size): (u64, u64, u64) = kani::any();
+    kani::assume(start <= end);
+    let Some(mut extent) = super::DataExtent::for_image(start, end) else { return };
+    let heap = extent.reserved();
+    let published = super::published_data_end(end, heap, true);
+    assert!(super::published_data_end(end, heap, false) == end);
+    assert!(extent.occupied() == end);
+
+    let power: u32 = kani::any();
+    kani::assume(power <= 32);
+    let align = 1u128 << power;
+    let base = (u128::from(end) + align - 1) & !(align - 1);
+    let next = base + u128::from(size);
+    let placed = extent.reserve_aligned(power, size);
+    assert!(placed.is_some() == (next <= u128::from(heap)));
+    if let Some(address) = placed {
+        assert!(u128::from(address) == base && u128::from(extent.occupied()) == next);
+        assert!(extent.occupied() <= published);
+        kani::cover!(size > 0 && address > end, "alignment gap and additional data");
+        kani::cover!(size > 0 && next == u128::from(heap), "patch fills the reservation");
+        kani::cover!(address > u64::from(u32::MAX) && size > 0, "memory64 growth");
+    } else {
+        assert!(extent.occupied() == end);
+        kani::cover!(next == u128::from(heap) + 1, "one byte beyond the reservation");
+    }
+    assert!(published == heap && extent.reserved() == heap);
+}

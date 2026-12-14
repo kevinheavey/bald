@@ -306,3 +306,27 @@ fn payload_bytes(payload: &str) -> Result<Vec<u8>, String> {
     }
     Ok(bytes)
 }
+
+/// A native option that made it through path transport without a UTF-8 spelling.
+pub enum NativeOption<'a> {
+    LibraryDirectory(&'a [u8]),
+    UnsupportedValue,
+    Unknown,
+}
+
+#[inline(always)]
+pub fn classify_option(bytes: &[u8], macho: bool, recognized: impl FnOnce() -> bool) -> NativeOption<'_> {
+    if !macho && let Some(dir) = bytes.strip_prefix(b"-L").filter(|dir| !dir.is_empty()) {
+        return NativeOption::LibraryDirectory(dir);
+    }
+    // Native and GNU validation can accept arbitrary spellings for later
+    // parsing. An invalid byte in place of the option name is never a value.
+    if bytes.iter().find(|&&b| b != b'-').is_some_and(u8::is_ascii) && recognized() {
+        NativeOption::UnsupportedValue
+    } else {
+        NativeOption::Unknown
+    }
+}
+
+#[cfg(kani)]
+mod proofs;

@@ -558,12 +558,7 @@ fn template(
         return Err("the last thread-local data goes, and its segment with it".into());
     }
     let (offsets, laid) = bald_elf_replace_tls::Rebuilt::lay_out(&shapes);
-    // Where the loader protects it once relocated, as a full link's is.
-    let area = if areas.relro.end() != 0 { &mut areas.relro } else { &mut areas.data };
-    // The template has its own .tdata section. Keep it above every
-    // ordinary allocation, which .got or .bald.data must still describe
-    // as one contiguous prefix. Leave the GOT a whole number of words.
-    let start = area.take_tail(laid.initialized.max(1), laid.align.max(8))?;
+    let start = Cursor::reserve_template(&mut areas.relro, &mut areas.data, laid.initialized, laid.align)?;
     for (&((_, i), k, _), offset) in sections.iter().zip(offsets) {
         plan.thread_local.insert((k, i), start + offset);
     }
