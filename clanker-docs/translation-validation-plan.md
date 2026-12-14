@@ -948,9 +948,36 @@ cannot establish that replacement worked.
 | 16–17 | [Mixed native Cargo rebuild](../scripts/validator-corpus.md#follow-a-native-archive-through-two-cargo-binaries) and [release ripgrep](../scripts/verify-validator-ripgrep.py) | Seven Cargo links and eleven native-pair publications including interruption. Each of four release ripgrep edits exceeded the 1 MiB inspection limit and took a full link. |
 | 18–19 | [ThinLTO minigzip](../scripts/verify-validator-thinlto.py) and [separate DWARF](../crates/bald-validate-debug/README.md) | The three IR modules provide the compression policy. Compiler transformations remain trusted. Two fresh split-debug links per compiler move a function to a different address and line. |
 | 20 | Correlated mutations and alternative layouts | Wrong calls with consistent symbols, paired PLT and lookup changes, substituted vtable targets and old debug addresses with refreshed checksums are rejected. Keep adding such cases with each extension. |
-| 21 | [Repeated history measurements](../scripts/validator-corpus.md#repeat-the-bald-self-link-on-a-dedicated-runner) | Four smaller CLI histories exercised the apparatus. Earlier full Bald addition and removal runs used a shared machine. Dedicated repetitions and scheduling budgets remain open. |
-| 22–23 | No original benchmark verdicts | The workspace lacked the corpus. Its proxy refused the pinned Zenodo archive request (HTTP 403). Use the [single workload path](../scripts/validator-corpus.md#link-and-validate-the-seven-benchmark-workloads) for Clang release first. |
+| 21 | [Repeated history measurements](../scripts/validator-corpus.md#repeat-the-bald-self-link-on-a-dedicated-runner) | Both [full Bald histories](#full-bald-replay-on-shared-storage) passed on a shared host. Dedicated repetitions and scheduling budgets remain open. |
+| 22–23 | No original benchmark verdicts | The workspace lacked the corpus. A later Zenodo probe returned HTTP 200, but only a prefix of the 27,026,675,752-byte archive was downloaded. All seven remain unmeasured. Use the [single workload path](../scripts/validator-corpus.md#link-and-validate-the-seven-benchmark-workloads) for Clang release first. |
 | 24 | Smoke tests, [deep campaign](../.github/workflows/deep-validation.yml) and opt-in scale workflow | Deep validation records attempted and completed application histories, routes and reproduction commands. Scheduled runner results require a provisioned host. |
+
+#### Full Bald replay on shared storage
+
+On 14 December 2026 the [scale harness](../scripts/validator-corpus.md#repeat-the-bald-self-link-on-a-dedicated-runner)
+at `fa6ff5d3bb` checked one addition and one removal with Rust 1.100.0
+on Linux x86-64. Use the release command there with `--repetitions 1`,
+`--scratch` on OverlayFS and `--output-scratch /dev/shm` on executable
+tmpfs. The original 538,612,408-byte Cargo image passed with 3,923,481
+relocation fields and 923,373 unwind records.
+
+Both histories passed all five incremental publications. The function
+and dependency edits each used replacement. Adding the function increased
+the unwind count from 923,373 to 923,374 and removal reversed the change.
+All four stale images failed. The first no-op and final restart each
+reproduced the preceding manifest and image.
+
+The first five timings are validation seconds per stage in one continuous
+replay. Load time is summed separately across those stages. Peak RSS is
+for the replay process. Retained storage includes the capture, snapshots,
+live image and cache across both volumes.
+
+| Edit | Cold | No-op | Function | Dependency | Restart | Load (s) | Peak RSS (GiB) | Retained (GiB) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Add | 32.2 | 20.3 | 19.7 | 22.8 | 21.3 | 24.0 | 3.85 | 4.87 |
+| Remove | 22.3 | 22.5 | 19.5 | 19.6 | 19.5 | 11.3 | 3.85 | 4.87 |
+
+These single trials on a shared host leave the dedicated-runner budget open.
 
 ### A. Identify what changed inside a library
 
