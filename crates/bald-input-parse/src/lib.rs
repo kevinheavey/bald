@@ -304,6 +304,11 @@ fn parse_symbol_tables<'link, const LLD: bool>(
         }
         strtab = section_data(headers.data, headers.sections, shdr.sh_link as usize, name)?;
         strtab = validate_elf_string_table(name, strtab, "symbol string table")?;
+        // Which sections are allocated SHF_MERGE, one bit each: reading a
+        // symbol's 64-byte section header to learn that missed the cache for
+        // most symbols of an object with many sections.
+        let merge_sections = merge_section_bits(headers.sections);
+        has_merge_symbol = merge_sections.is_empty();
         for (i, symbol) in symbols.iter().enumerate() {
             if LLD {
                 bald_input_policy::symbol(name, symbol)?;
@@ -355,14 +360,11 @@ fn parse_symbol_tables<'link, const LLD: bool>(
                 )));
             }
             if !has_merge_symbol && symbol.sym_type() != bald_elf_types::STT_SECTION {
-                if let Some(ahead) = symbols.get(i + 16)
-                    && let Some(shdr) = headers.sections.get(usize::from(ahead.st_shndx))
-                {
-                    bald_parallel_write::prefetch_read(shdr);
-                }
-                has_merge_symbol = names_merge_bytes(headers.sections, symbol, shndx_ext.get(i), strtab);
+                has_merge_symbol = names_merge_bytes(&merge_sections, symbol, shndx_ext.get(i), strtab);
             }
         }
+        // An empty bit set stood for "no merge section": no symbol names one.
+        has_merge_symbol &= !merge_sections.is_empty();
     }
     if has_large_common {
         symbols = bald_input_scan::normalize_large_commons(storage, symbols);
@@ -393,6 +395,22 @@ fn parse_symbol_tables<'link, const LLD: bool>(
         renamed_references,
     })
 }
+/// One bit per section, set for allocated SHF_MERGE sections; empty when
+/// there are none.
+fn merge_section_bits(sections: &[Shdr]) -> Vec<u64> {
+    let merge = bald_elf_types::SHF_MERGE | bald_elf_types::SHF_ALLOC;
+    let mut bits = Vec::new();
+    for (index, section) in sections.iter().enumerate() {
+        if section.sh_flags & merge == merge {
+            if bits.is_empty() {
+                bits.resize(sections.len().div_ceil(64), 0);
+            }
+            bits[index / 64] |= 1 << (index % 64);
+        }
+    }
+    bits
+}
+
 fn reject_slim_lto(
     storage: &LinkStorage,
     name: &str,
@@ -452,7 +470,11 @@ fn global_symbol_metadata<'link>(
         return &[];
     }
     let nglobals = symbols.symbols.len() - symbols.first_global;
-    storage.note_ifunc_definitions(&symbols.symbols[symbols.first_global..]);
+    // The symbol walk saw every type: only a table holding an ifunc needs
+    // another pass to find a defined global one.
+    if symbols.symbol_features.observed_ifunc() {
+        storage.note_ifunc_definitions(&symbols.symbols[symbols.first_global..]);
+    }
     if let Some(tables) = lookup.tables {
         return tables.globals;
     }
@@ -515,6 +537,32 @@ fn version_codes<'link>(storage: &'link LinkStorage, symbols: SymbolTables<'link
     }
     codes
 }
+#[inline]
+fn group_bytes(data: &[u8], offset: u64, count: usize) -> Option<&[u8]> {
+    let offset = usize::try_from(offset).ok()?;
+    let end = bald_binary_read::array_end(data, offset, count, size_of::<u32>())?;
+    Some(&data[offset..end])
+}
+
+/// One aligned buffer for every group table that cannot be borrowed as
+/// `u32`s (members of 2-aligned archives), instead of one arena copy each.
+fn group_spill<'link>(storage: &'link LinkStorage, headers: Headers<'link>, groups: &[SectionId]) -> &'link mut [u32] {
+    let words = groups
+        .iter()
+        .filter_map(|gsec| {
+            let shdr = &headers.sections[gsec.index()];
+            let count = (shdr.sh_size / 4) as usize;
+            group_bytes(headers.data, shdr.sh_offset, count)
+                .filter(|bytes| !bytes.as_ptr().cast::<u32>().is_aligned())
+                .map(|_| count)
+        })
+        .sum::<usize>();
+    if words == 0 {
+        return &mut [];
+    }
+    storage.with_arena(|arena| arena.slice_zeroed::<u32>(words))
+}
+
 #[expect(clippy::too_many_arguments, reason = "COMDAT parsing needs nine independent table views and policies")]
 fn parse_comdat_tables<'link>(
     storage: &'link LinkStorage,
@@ -543,13 +591,22 @@ fn parse_comdat_tables<'link>(
         }
     });
     let cached_sigs = lookup.tables.map(|tables| tables.comdat_signatures);
+    let mut spill = group_spill(storage, headers, &scan.groups);
     let mut shard_counts = [0u32; NAME_SHARDS];
     let mut n = 0usize;
     for &gsec in &scan.groups {
         let shdr = &headers.sections[gsec.index()];
         let count = (shdr.sh_size / 4) as usize;
-        let content = aligned_slice::<u32>(storage, headers.data, shdr.sh_offset, count, "section group")
-            .map_err(|e| context_error(e, format!("{name}: bad section group")))?;
+        let content = match group_bytes(headers.data, shdr.sh_offset, count) {
+            Some(bytes) if !bytes.as_ptr().cast::<u32>().is_aligned() && spill.len() >= count => {
+                let (copy, rest) = std::mem::take(&mut spill).split_at_mut(count);
+                spill = rest;
+                bytemuck::cast_slice_mut::<u32, u8>(copy).copy_from_slice(bytes);
+                &*copy
+            }
+            _ => aligned_slice::<u32>(storage, headers.data, shdr.sh_offset, count, "section group")
+                .map_err(|e| context_error(e, format!("{name}: bad section group")))?,
+        };
         if storage.lld_input_validation() {
             bald_input_groups::check(name, gsec.index(), (shdr.sh_entsize, shdr.sh_size), content.first().copied())?;
         }

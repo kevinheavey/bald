@@ -37,6 +37,11 @@ impl SymbolFeatures {
     pub fn tls_sections(self) -> Option<bool> {
         (self.0 & 8 != 0).then_some(self.0 & 4 != 0)
     }
+    /// Whether any observed symbol is STT_GNU_IFUNC, defined or not.
+    #[inline]
+    pub fn observed_ifunc(self) -> bool {
+        self.0 & 1 != 0
+    }
     #[inline]
     pub fn tls_symbols(self) -> Option<bool> {
         (self.0 & 8 != 0).then_some(self.0 & 16 != 0)
