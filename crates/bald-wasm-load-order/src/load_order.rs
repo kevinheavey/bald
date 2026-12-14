@@ -91,6 +91,30 @@ impl Symbols {
         let (start, end) = self.ranges.get(file).copied().unwrap_or((0, 0));
         &self.symbols[start as usize..end as usize]
     }
+    /// Apply a permutation to definition slots when each name has one winner.
+    #[inline(always)]
+    pub fn move_definitions(&self, slots: &mut [Option<(&str, (usize, usize))>], order: &[usize]) {
+        // Each name has one definition: follow the moved objects' own. Match
+        // against the old positions only: a moved slot can equal another
+        // object's old position, such as a discarded COMDAT copy at the same
+        // symbol index, so collect the moves before applying any.
+        let mut moves = Vec::new();
+        for (index, &old) in order.iter().enumerate().filter(|(index, old)| index != *old) {
+            for symbol in self.get(old).iter() {
+                if symbol.definition
+                    && let Some(Some((_, definition))) = slots.get(symbol.id as usize)
+                    && *definition == (old, symbol.index as usize)
+                {
+                    moves.push((symbol.id as usize, index));
+                }
+            }
+        }
+        for (id, index) in moves {
+            if let Some(Some((_, definition))) = slots.get_mut(id) {
+                definition.0 = index;
+            }
+        }
+    }
     /// Every recorded symbol, including ones of files started again.
     pub fn all(&self) -> &[Symbol] {
         &self.symbols

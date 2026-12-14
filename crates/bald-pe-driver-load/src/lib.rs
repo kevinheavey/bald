@@ -146,10 +146,6 @@ pub fn load<'link>(
                     let mut next = parse_module_definition(&path.display().to_string(), data, gnu)?;
                     warnings.extend(std::mem::take(&mut next.warnings).into_iter().map(Into::into));
                     if gnu {
-                        // GNU ld ignores positional SECTIONS. Select before merging with /DEF:.
-                        if origin == DefinitionOrigin::Positional {
-                            next.directives.clear();
-                        }
                         bald_pe_dll_import::deferred::record(&mut import_definitions, &path, &next.imports);
                         let start = module_definition.as_ref().map_or(0, |d| d.exports.len());
                         definition_ranges.push((path.clone(), start..start + next.exports.len()));
@@ -157,11 +153,7 @@ pub fn load<'link>(
                         paths.push(path);
                         modes.push(inputs::mode(input, pe_args.whole_archive_all));
                     }
-                    if gnu && let Some(old) = module_definition.as_mut() {
-                        old.merge(next);
-                    } else {
-                        module_definition = Some(next);
-                    }
+                    merge_definition(&mut module_definition, next, origin, gnu);
                 } else {
                     paths.push(path);
                     modes.push(inputs::mode(input, pe_args.whole_archive_all));
@@ -422,9 +414,7 @@ pub fn load<'link>(
             }
         }
     }
-    if let Some(definition) = module_definition.as_ref() {
-        command_directives.extend(definition.directives.iter().cloned());
-    }
+    append_definition_directives(&mut command_directives, module_definition.as_ref());
     if !pe_args.delay_load.is_empty() {
         command_directives.push(if i386 {
             DirectiveOption::Include.spell_str("___delayLoadHelper2@8")
@@ -434,18 +424,15 @@ pub fn load<'link>(
     }
     let optional_start = command_directives.len();
     let imported_directives = whole_directives.len();
-    let optional: Vec<&[u8]> = pe_args
-        .include_optional
-        .iter()
-        .map(String::as_bytes)
-        .chain(undefined.iter().map(|name| name.as_bytes()))
-        .collect();
-    // GNU ld roots every `-u` definition for --gc-sections; LLD's MinGW
-    // driver passes `-u` as /includeoptional, which roots library members only.
-    let object_roots: Vec<&[u8]> =
-        if lld { Vec::new() } else { undefined.iter().map(|name| name.as_bytes()).collect() };
     let mut late_includes = Vec::new();
-    for name in inputs::optional_includes(par, (&optional, &object_roots), &pe_args.include_glob, &datas)? {
+    for name in inputs::driver_optional_includes(
+        par,
+        lld,
+        &pe_args.include_optional,
+        undefined.iter().map(|name| name.as_bytes()),
+        &pe_args.include_glob,
+        &datas,
+    )? {
         if lld {
             late_includes.push(name);
         } else {
@@ -934,3 +921,31 @@ pub fn load<'link>(
         compact_arena,
     ))
 }
+
+#[inline(always)]
+fn merge_definition(
+    current: &mut Option<ModuleDefinition>,
+    mut next: ModuleDefinition,
+    origin: DefinitionOrigin,
+    gnu: bool,
+) {
+    // GNU ld ignores positional SECTIONS. Select before merging with /DEF:.
+    if gnu && origin == DefinitionOrigin::Positional {
+        next.directives.clear();
+    }
+    if gnu && let Some(old) = current.as_mut() {
+        old.merge(next);
+    } else {
+        *current = Some(next);
+    }
+}
+
+#[inline(always)]
+fn append_definition_directives(command: &mut Vec<String>, definition: Option<&ModuleDefinition>) {
+    if let Some(definition) = definition {
+        command.extend(definition.directives.iter().cloned());
+    }
+}
+
+#[cfg(kani)]
+mod proofs;

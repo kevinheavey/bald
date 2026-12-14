@@ -1,10 +1,7 @@
 //! Coordinate isolated GNU LTO plugin sessions and LLVMgold index backends.
-//!
-//! Ordinary LLVMgold codegen claims and compiles in one dedicated process.
-//! Its index-only backend exits its host. Isolating that backend lets
-//! the normal link also emit indexes, using exactly the same resolutions.
-//! Assembly and LLVM tasks use a status-aware completion hook on glibc; other hosts
-//! retain the isolated worker so each module gets its LLD output name.
+//! Isolate LLVMgold's index-only backend because it exits its host. Reuse
+//! ordinary codegen resolutions for indexing. Assembly and LLVM tasks use
+//! a glibc completion hook or an isolated worker to preserve LLD output names.
 mod compile;
 pub mod host;
 #[cfg(unix)]
@@ -412,3 +409,6 @@ pub fn maybe_run_worker(argv: &[&str]) -> Option<Result<()>> {
 pub fn serve_session(channel: std::fs::File) -> Result<()> {
     remote::serve_file(channel)
 }
+
+#[cfg(kani)]
+include!("../tests/kani/index.rs");

@@ -167,13 +167,7 @@ pub fn rewrite(
     for &(name, extent) in &tables.dynamic {
         set(name, extent);
     }
-    if let Some((data, zero)) = tables.tls_align {
-        for (name, align) in [(b".tdata".as_slice(), data), (b".tbss", zero)] {
-            if let Some(i) = image.elf.find(name) {
-                sections[i].align = align;
-            }
-        }
-    }
+    refresh_tls(&mut sections, tables.tls_align, |name| image.elf.find(name));
     if let (Some(count), Some(i)) = (tables.versioned, image.elf.find(b".gnu.version_r")) {
         sections[i].info = count;
     }
@@ -258,4 +252,17 @@ pub fn rewrite(
         Some((note.offset + 12 + u64::from(namesz.div_ceil(4) * 4), descsz as usize))
     });
     Ok(Headers { build_id })
+}
+
+/// Keep the section headers in sync with a rebuilt TLS template, even
+/// when a data-only or zero-fill-only image lacks one of the sections.
+#[inline(always)]
+pub fn refresh_tls(sections: &mut [Section], alignments: Option<(u64, u64)>, find: impl Fn(&[u8]) -> Option<usize>) {
+    if let Some((data, zero)) = alignments {
+        for (name, align) in [(b".tdata".as_slice(), data), (b".tbss", zero)] {
+            if let Some(i) = find(name) {
+                sections[i].align = align;
+            }
+        }
+    }
 }

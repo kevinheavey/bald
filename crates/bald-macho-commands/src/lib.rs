@@ -836,3 +836,6 @@ mod tests {
         assert_eq!(command_string_size::<24>("libx.dylib".len(), "name").unwrap(), 40);
     }
 }
+
+#[cfg(kani)]
+mod proofs;

@@ -490,6 +490,14 @@ pub fn thread_pointer(image: &Image<'_>, template: Option<Rebuilt>, lld: bool, s
 }
 
 impl Rebuilt {
+    /// GNU raises the first section to the alignment of the whole
+    /// template. LLD preserves the two section alignments independently.
+    #[inline(always)]
+    pub fn placed(self, start: u64, lld: bool) -> Self {
+        let initialized_align = if lld { self.initialized_align } else { self.align };
+        Self { start, initialized_align, ..self }
+    }
+
     #[cfg(test)]
     /// The block's aligned end: x86-64's thread pointer.
     fn end(&self) -> u64 {

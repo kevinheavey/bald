@@ -567,10 +567,7 @@ fn template(
     for (&((_, i), k, _), offset) in sections.iter().zip(offsets) {
         plan.thread_local.insert((k, i), start + offset);
     }
-    // A GNU link raises the first TLS section's alignment to that of
-    // the whole block. LLD keeps each section's own alignment.
-    let initialized_align = if lld { laid.initialized_align } else { laid.align };
-    plan.template = Some(bald_elf_replace_tls::Rebuilt { start, initialized_align, ..laid });
+    plan.template = Some(laid.placed(start, lld));
     Ok(())
 }
 /// An object's live sections, and its unwind records for them.
