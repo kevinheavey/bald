@@ -2,7 +2,7 @@
 //! bin the kept sections, lay them out without addresses, and write the
 //! object, its map and its split debug information.
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use bald_args_diagnostics::Diagnostics;
 use bald_args_elf::LinkArgs;
 use bald_elf_diagnostics::{ScriptWarningFlush, partial_warnings};
@@ -190,10 +190,16 @@ pub fn finish<'link>(
         arch,
         e_flags,
     )?;
-    if args.common.map_file.is_some() || args.elf.diagnostics.print_map {
+    bald_elf_diagnostics::MapOptions {
+        path: args.common.map_file.as_deref(),
+        print: args.elf.diagnostics.print_map,
+        lld: args.elf.linking.ld_lld,
+        archive_members: archive_members.map_or(&[], Vec::as_slice),
+    }
+    .write(par, output_transaction, &[], |lld, archive| {
         let order: Vec<_> =
             (0..bin.outsecs.secs.len()).map(bald_layout_merge_types::OutputSectionId::from_usize_unchecked).collect();
-        let mut map = archive_members.cloned().unwrap_or_default();
+        let mut map = archive.to_vec();
         map.extend(bald_elf_map::render_map(
             files,
             &*resolution,
@@ -206,16 +212,10 @@ pub fn finish<'link>(
                 regions: &[],
                 script: args.elf.script.script_sections.as_deref(),
             },
-            (args.elf.linking.ld_lld, diagnostics.demangles()),
+            (lld, diagnostics.demangles()),
         ));
-        if let Some(path) = args.common.map_file.as_deref() {
-            bald_output_io::write_artifact(par, path, &map, output_transaction)
-                .with_context(|| format!("cannot write map file {}", path.display()))?;
-        }
-        if args.elf.diagnostics.print_map {
-            std::io::Write::write_all(&mut std::io::stdout().lock(), &map)?;
-        }
-    }
+        map
+    })?;
     timer.phase("write");
     if bald_elf_post::requested(args.elf) {
         post_process_debug(

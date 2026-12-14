@@ -13,11 +13,9 @@ include 24 previously missing cases and six previously partial cases.
 [The latest 15](kani-compositions.md#historical-replays-beyond-80)
 close 8 gaps and strengthen 7 partial checks.
 
-Five entries remain outside the direct count. The PE exclusion parser
-(bc8e614b99) still lacks a completed replay. The short-page check
-(b2a5fe632e) exercises a lower-level fault. The Mach-O cache
-(35a51f4951) was removed, the map-file behavior (eb1d81b96e) was
-reverted, and the page-size guard (eaa085b715) already existed.
+The direct count excludes the two [historical Mach-O replays](#historical-mach-o-replays)
+and two corrections to the original audit. The MinGW exclusion parser
+(bc8e614b99) is still open.
 
 Several misses occurred between stages. For example, the old COFF proof
 checked whether an entry fit in a sorted run. A section with two dollar
@@ -191,6 +189,40 @@ The linker's reference behavior also changed for GNU map files.
 [42a1bf3985](https://github.com/kevinheavey/bald/commit/42a1bf39858b43667b5fa887047f2e0c25380cab)
 reverted eb1d81b96e to follow binutils 2.44. The frozen sample retains
 that entry, but we give no credit for enforcing the superseded behavior.
+
+## Historical Mach-O replays
+
+Two earlier implementations can be checked directly by extracting their
+production Rust from Git. Both proofs pass on the fixed revision and fail
+on its first parent. Neither result adds a direct catch to the current
+tree. Run `python3 verification/macho_replay.py` with Kani 0.68.0 in a
+clone containing both commits and their parents. The runner builds
+temporary crates without changing the checkout.
+
+* [35a51f4951](../verification/macho_plan_replay.rs) checks the removed
+  plan cache. One section has arbitrary representable content and reserve.
+  Saving and applying the section must preserve the allocation, private
+  tail and visible header size while retaining the new input part. Names
+  are interned and storage transports every saved field unchanged. The
+  parent reports the reserved bytes as visible content.
+* [b2a5fe632e](../verification/macho_overlay_replay.rs) uses the former
+  limit change, write path, chunk scheduler and partial copy. The model
+  supplies one resident page of one to four bytes. The request stays
+  within its four-byte physical page and starts at or before the end of
+  the resident prefix. The proof checks refusal or completion, progress
+  and every resulting byte. The parent requests the same page again
+  when the first copy cannot consume the chunk. The assertion fires on
+  that second visit, before an infinite retry could exhaust the unwind
+  bound. [X211](kani-compositions.md#revisiting-the-final-five-entries)
+  separately checks today's handoff, which rejects an unaligned limit.
+
+## Corrections to the original sample
+
+[X209 and X210](kani-compositions.md#revisiting-the-final-five-entries)
+verify the current page-size and map-output policies. Accepting invalid
+page sizes would introduce a new bug. Treating GNU map-file failures as
+nonfatal would reinstate behavior superseded by the reference linker.
+Neither is the selected historical fault.
 
 ## Caught (10)
 

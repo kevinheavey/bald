@@ -74,6 +74,7 @@ impl std::ops::Deref for Vec<u8> {
     }
 }
 
+type LinkeditOverlay<'f, 'i> = Overlay<'f, 'i, true>;
 include!("../../src/access.rs");
 
 #[kani::proof]
@@ -167,4 +168,46 @@ fn cached_short_page_accepts_only_complete_chunks() {
         "no partial copy"
     );
     kani::cover!(!admitted && at < 4 && len > 0, "limit rejection before the first chunk");
+}
+
+// Load the final body page, edit one byte and request the production
+// transition. A promoted page must have the complete old extent and
+// retain the edit as well as every other mapped byte.
+#[kani::proof]
+#[kani::unwind(3)]
+fn widening_the_overlay_keeps_only_whole_resident_pages() {
+    let old = kani::any_where(|n: &u64| (1..=8).contains(n));
+    let index = usize::from(old > 4);
+    let start = index * 4;
+    let original: [u8; 8] = kani::any();
+    let mut body = Overlay::<false> {
+        file: &(),
+        limit: old,
+        file_len: 8,
+        mapped: Some(&original),
+        compare_unmapped: false,
+        pages: Pages([None, None]),
+    };
+    let page = body.page_mut(index as u64).unwrap();
+    assert!(page.len() == old as usize - start);
+    let edit = kani::any_where(|n: &usize| *n < page.len());
+    page[edit] = !original[start + edit];
+    let promoted = body.into_linkedit();
+    assert!(promoted.is_some() == (old == 4 || old == 8));
+    let Some(image) = promoted else {
+        kani::cover!(old == 1, "single resident byte");
+        kani::cover!(old == 7 && edit == 2, "one byte short on second page");
+        return;
+    };
+    assert!(image.limit == u64::MAX && image.file_len == 8);
+    assert!(image.pages.0[1 - index].is_none());
+    let current = image.pages.0[index].as_ref().unwrap().1.as_ref();
+    let probe = kani::any_where(|n: &usize| *n < 4);
+    let byte = original[start + probe];
+    assert!(current.len() == 4 && current[probe] == if probe == edit { !byte } else { byte });
+    kani::cover!(old == 4 && probe == edit, "first page edit");
+    kani::cover!(old == 4 && probe != edit, "first page neighbor");
+    kani::cover!(old == 8 && probe == edit, "last page edit");
+    kani::cover!(old == 8 && probe != edit, "last page neighbor");
+    std::mem::forget(image);
 }

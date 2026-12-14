@@ -208,6 +208,13 @@ fn load_boundary(
     (new_segment, on_shared_page)
 }
 
+// Keep the rejected size for the diagnostic. All repeated masks and
+// scalar page calculations below must use the same validated value.
+#[inline(always)]
+fn script_pages(page: u64) -> Result<bald_arithmetic::Pow2Alignment, u64> {
+    bald_arithmetic::Pow2Alignment::new(page).ok_or(page)
+}
+
 fn layout_retained(
     outsecs: &mut [OutputSection],
     order: &[OutputSectionId],
@@ -216,12 +223,15 @@ fn layout_retained(
     policy: SegmentPolicy<'_>,
     retention: &bald_script_empty_policy::Retention,
 ) -> Result<Laid> {
-    let page = policy.page;
-    let Some(pages) = bald_arithmetic::Pow2Alignment::new(page) else {
-        return Err(bald_error::internal(format!(
-            "internal error: script segment page size {page} is not a power of two"
-        )));
+    let pages = match script_pages(policy.page) {
+        Ok(pages) => pages,
+        Err(page) => {
+            return Err(bald_error::internal(format!(
+                "internal error: script segment page size {page} is not a power of two"
+            )));
+        }
     };
+    let page = pages.get();
     if let Some(missing) = order.iter().find(|o| o.index() >= outsecs.len()) {
         return Err(bald_error::internal(format!(
             "internal error: script segment order names missing output section {}",

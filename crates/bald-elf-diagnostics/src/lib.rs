@@ -1,5 +1,6 @@
+mod map;
 pub mod weak_objects;
-use anyhow::{Context, Result};
+use anyhow::Result;
 use bald_address_domains::FileOffset;
 use bald_args_diagnostics::{Diagnostics, WarningDependency};
 use bald_dynamic::SharedObject;
@@ -253,15 +254,10 @@ pub fn check<'link>(
         layout.segments.first().map_or(0, |segment| segment.vaddr),
         post_layout.no_cross_refs_from,
     )?;
-    write_map(
-        par,
-        files,
-        resolution,
-        layout.map,
-        (post_layout.map, post_layout.symbol_uses.demangle),
-        output_transaction,
-        &cross_reference,
-    )
+    post_layout.map.write(par, output_transaction, &cross_reference, |lld, archive| {
+        [archive, &render_map(files, resolution, layout.map, (lld, post_layout.symbol_uses.demangle)), &cross_reference]
+            .concat()
+    })
 }
 
 /// Only an explicit PHDRS table can suppress an otherwise present TLS segment.
@@ -769,34 +765,6 @@ fn check_cross_references<'link>(
         bald_elf_cross_refs::BoundPolicy::Final,
         from,
     )
-}
-
-fn write_map(
-    par: &bald_par::Par,
-    files: &[FileRef<'_>],
-    resolution: &Resolution<'_>,
-    layout: MapLayout<'_, '_>,
-    (options, demangle): (MapOptions<'_>, bool),
-    output_transaction: &OutputTransaction,
-    cross_reference: &[u8],
-) -> Result<()> {
-    if options.path.is_none() && !options.print {
-        if !cross_reference.is_empty() {
-            std::io::Write::write_all(&mut std::io::stdout().lock(), cross_reference)?;
-        }
-        return Ok(());
-    }
-    let map =
-        [options.archive_members, &render_map(files, resolution, layout, (options.lld, demangle)), cross_reference]
-            .concat();
-    if let Some(path) = options.path {
-        bald_output_io::write_artifact(par, path, &map, output_transaction)
-            .with_context(|| format!("cannot write map file {}", path.display()))?;
-    }
-    if options.print {
-        std::io::Write::write_all(&mut std::io::stdout().lock(), &map)?;
-    }
-    Ok(())
 }
 
 #[cfg(test)]

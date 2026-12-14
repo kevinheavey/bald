@@ -63,22 +63,6 @@ impl<'f, 'i> Overlay<'f, 'i> {
             pages: BTreeMap::new(),
         }
     }
-
-    /// A cached partial page cannot be reused across a widened limit.
-    /// The full linker places __LINKEDIT at a page boundary.
-    pub fn into_linkedit(self) -> Option<LinkeditOverlay<'f, 'i>> {
-        if !self.limit.is_multiple_of(PAGE) {
-            return None;
-        }
-        Some(Overlay {
-            file: self.file,
-            limit: u64::MAX,
-            file_len: self.file_len,
-            mapped: self.mapped,
-            compare_unmapped: self.compare_unmapped,
-            pages: self.pages,
-        })
-    }
 }
 
 impl<'f, 'i, const LINKEDIT: bool> Overlay<'f, 'i, LINKEDIT> {
