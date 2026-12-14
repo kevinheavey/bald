@@ -2,7 +2,7 @@
 // scan consumes a positive number of sites and determines one data word.
 // The next scan may be another bitmap or a new literal, independently of
 // how the traversal chooses to call these operations.
-use super::{EvenAddress, SortedSites, Window};
+use super::{EvenAddress, SortedSites, Window, scans};
 
 #[derive(Default, kani::Arbitrary)]
 struct Scans {
@@ -20,7 +20,7 @@ impl Scans {
     fn consume(&mut self, word: u64) {
         assert!(self.consumed < self.total);
         let n: usize = kani::any();
-        kani::assume(n > 0 && n <= self.total - self.consumed);
+        kani::assume(scans::span(n, self.total - self.consumed));
         self.consumed += n;
         if self.words == self.watch {
             self.expected = word;
@@ -35,7 +35,7 @@ impl Scans {
             return None;
         }
         let address: u64 = kani::any();
-        kani::assume(address & 1 == 0 && (W == 8 || address <= u64::from(u32::MAX)));
+        kani::assume(scans::literal_word::<W>(address));
         self.consume(address);
         self.cursor = address.wrapping_add(W);
         let (base, _, window) = Window::literal(SortedSites::singleton(&[address]), 0);
@@ -49,7 +49,7 @@ impl Scans {
         }
         let slots = W * 8 - 1;
         let mask: u64 = kani::any();
-        kani::assume(mask != 0 && mask >> slots == 0);
+        kani::assume(scans::payload::<W>(mask));
         self.consume(mask * 2 + 1);
         self.bitmaps += 1;
         self.cursor = self.cursor.wrapping_add(W * slots);
