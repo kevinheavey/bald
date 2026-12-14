@@ -53,7 +53,9 @@ revisions. If direct placement fails, Lean tries a single forwarding entry.
 It recovers the entry from a source pointer and the jump offset from
 PT_LOAD. The next repair starts from the actual published bytes, including
 the jump. The default run checked 25,322 live source fields, plus the
-opcode and displacement of each of the three jumps.
+opcode and displacement of each of the three jumps. With `--triples`,
+Lean reconstructed 129,410 source fields across 556 pairs, including
+26 forwarded images, and verified both refusals.
 
 Each manifest line records the observed route, output and
 reference paths (before and after paths on rejection), a snapshot directory
@@ -71,8 +73,9 @@ switch, add an unknown option, change a flag assignment, alter or extend
 the script, and corrupt the archive index offset or symbol name. Both
 replays check damage to the near jump opcode and displacement. Command
 replay also checks a redirected call, a relative word and an unrelated
-field in the same image. Each must fail for its
-expected reason. No damaged file is executed.
+field in the same image. Rejection controls replace both snapshots with
+the same stale image, then separately replace just the after image.
+Each must fail for its expected reason. No damaged file is executed.
 
 ## Reproduction
 

@@ -14,8 +14,11 @@ a fresh link at that placement. For direct links, every live relocation
 and ordinary byte in the reconstructed contributions must agree.
 For a retained function entry, the checker additionally follows the jump
 from that entry to the selected body. It can also check
-rejected revisions by comparing the complete prior and subsequent files
-and proving that the input violates the strict resolution rules.
+rejected revisions by proving that the input violates the strict resolution
+rules. [rejection_preserves](../verification/LinkInvocation.lean) ties both
+complete snapshots to the last published executable, even across consecutive
+failures. Replay starts with no previous file, so a rejection cannot be
+the first event in the command manifest.
 
 The theorem quantifies over all histories accepted by this offline
 checker. Production never runs it. A bug in the producer can still cause
