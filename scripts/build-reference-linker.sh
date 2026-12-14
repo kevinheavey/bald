@@ -14,7 +14,7 @@ NAME=${1:?usage: build-reference-linker.sh wild|mold}
 
 for name in $(env | sed 's/=.*//' | LC_ALL=C sort); do
     case "$name" in
-        BALD_WILD_REPO|BALD_MOLD_REPO|BALD_MOLD_TOOLCHAIN|BALD_MOLD_BUILD_JOBS) ;;
+        BALD_WILD_REPO|BALD_WILD_BUILD_JOBS|BALD_MOLD_REPO|BALD_MOLD_TOOLCHAIN|BALD_MOLD_BUILD_JOBS) ;;
         BALD_*|WILD_*|RELD_*|RAYON_*|OMP_*|GOMP_*|MALLOC_*|MIMALLOC_*|JEMALLOC_*|KMP_*|MOLD_*|DYLD_*|Malloc*|CARGO_BUILD_*|CARGO_PROFILE_*)
             unset "$name"
             ;;
@@ -33,6 +33,9 @@ case $NAME in
     wild)
         REPO=${BALD_WILD_REPO:-/home/user/reference/wild}
         [ -f "$REPO/Cargo.toml" ] || { echo "build-reference-linker: no Wild checkout at $REPO" >&2; exit 1; }
+        if [ -n "${BALD_WILD_BUILD_JOBS:-}" ]; then
+            export CARGO_BUILD_JOBS="$BALD_WILD_BUILD_JOBS"
+        fi
         (cd "$REPO" && rustup run "$TOOLCHAIN" \
             cargo build --release --locked --bin wild) >&2
         echo "$REPO/target/release/wild"

@@ -374,6 +374,11 @@ PYEOF
         cc -c -O2 -fPIC -fno-asynchronous-unwind-tables )
 fi
 
+# The compact cloud suite replays its own retained ripgrep captures.
+if [ "${1:-}" = --synthetic-only ]; then
+    exit 0
+fi
+
 # W10: ripgrep DEBUG link, captured as a response file with every input copied
 # under $BENCH/rgd. rustc deletes its `*.rcgu.o`, `symbols.o` and `raw-dylibs/`
 # temp inputs as soon as the link returns, so a `cc` shim copies them out
