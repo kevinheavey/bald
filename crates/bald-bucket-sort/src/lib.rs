@@ -21,7 +21,9 @@ pub fn sort_by_position<T: Ord + Copy + Send + Sync>(
     position: impl Fn(&T) -> u64 + Sync,
 ) {
     let n = items.len();
-    if n >= 4096 && rayon::current_num_threads() == 1 {
+    // Below `DIRECT`, rayon's sort partitions on one thread anyway, and the
+    // linear pass over position ranges keeps ascending runs as they are.
+    if n >= 4096 && (n < DIRECT || rayon::current_num_threads() == 1) {
         if items.is_sorted() {
             return;
         }
@@ -109,6 +111,27 @@ pub fn sort_slice_by_key<T: Copy + Send + Sync>(par: &Par, items: &mut [T], key:
         |range| range.sort_unstable_by_key(&key),
         |par, range| par.sort_unstable_by_key(range, &key),
     );
+    let chunk = items.len().div_ceil(rayon::current_num_threads() * 4);
+    par.chunks_mut(items, chunk)
+        .zip(par.chunks(&sorted, chunk))
+        .for_each(|(items, sorted)| items.copy_from_slice(sorted));
+}
+
+/// Stable sort of `items` by `key`, given a `position` monotonic in it:
+/// `key(a) < key(b)` implies `position(a) <= position(b)`. Items with equal
+/// keys keep their order (the scatter keeps each range's input order).
+pub fn stable_sort_slice_by_key<T: Copy + Send + Sync, K: Ord>(
+    par: &Par,
+    items: &mut [T],
+    position: impl Fn(&T) -> u64 + Sync,
+    key: impl Fn(&T) -> K + Sync,
+) {
+    if items.len() < DIRECT || rayon::current_num_threads() == 1 {
+        par.sort_by_key(items, &key);
+        return;
+    }
+    let sorted =
+        distribute(par, items, &position, |range| range.sort_by_key(&key), |par, range| par.sort_by_key(range, &key));
     let chunk = items.len().div_ceil(rayon::current_num_threads() * 4);
     par.chunks_mut(items, chunk)
         .zip(par.chunks(&sorted, chunk))

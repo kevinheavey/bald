@@ -108,7 +108,14 @@ where
         let category = key(first).0;
         let (run, tail) = rest.split_at_mut(rest.partition_point(|record| key(record).0 == category));
         if !run.is_sorted_by_key(rest_of_key) {
-            par.sort_by_key(run, rest_of_key);
+            // One symbol throughout (relative records name none): the
+            // offset alone places a record, so the run sorts by ranges of it.
+            let symbol = |record: &[u8; N]| key(record).1;
+            if run.iter().all(|record| symbol(record) == symbol(&run[0])) {
+                bald_bucket_sort::stable_sort_slice_by_key(par, run, |record| key(record).2, rest_of_key);
+            } else {
+                par.sort_by_key(run, rest_of_key);
+            }
         }
         rest = tail;
     }
