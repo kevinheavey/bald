@@ -618,9 +618,7 @@ pub fn place(
             )
             .into());
         };
-        if bald_pe_incr_ordered_state::tracked_group(name, &state.groups).is_none() {
-            bald_pe_incr_suffix_order::place(&mut state.suffix_runs, oi as u32, out, section, off, off + size)?;
-        }
+        publish_suffix(&mut state.suffix_runs, &state.groups, oi as u32, out, section, off, size)?;
         sections.push(SectionState { key: keys[si].clone(), out, off, len, capacity });
         placed.push(Placed(Placement { section: si, out, off, capacity, backing }));
     }
@@ -922,4 +920,11 @@ fn padding_stops_at_the_file_boundary() {
     assert_eq!(p.file_backed().unwrap().padding(12), (0, 2, false));
     p.0.backing = Backing::ZeroFill { code: false };
     assert!(p.file_backed().is_none());
+}
+
+include!("publish.rs");
+
+#[cfg(kani)]
+mod private_code {
+    include!("../tests/kani/private_code.rs");
 }

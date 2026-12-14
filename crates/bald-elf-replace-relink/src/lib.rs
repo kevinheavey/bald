@@ -6,6 +6,10 @@ use bald_elf_replace_churn::commit_changes_with_state as commit;
 use bald_elf_replace_complete as complete;
 use bald_elf_replace_inputs::{Held, Seen, Shelf};
 use bald_elf_replace_population::DefaultHooks;
+mod calls {
+    use bald_elf_replace_state::calls::{Session, Update};
+    include!("calls.rs");
+}
 mod exports;
 use bald_args_elf::{LinkArgs, OutputKind};
 use bald_elf_replace::{Changed, Options};
@@ -344,12 +348,7 @@ fn place(
     let (inputs, verified) =
         changed_objects(par, loaded, &parsed, state.as_ref(), &attempt.changes, (&remembered, &shelf.recorded))?;
     let empty = Proof::default().session();
-    let mut calls = if call_metadata && !inputs.is_empty() {
-        // Retain the original admission/error order, including state-only edits.
-        load_hidden_calls().as_ref().map_err(Clone::clone)?
-    } else {
-        &empty
-    };
+    let initial_calls = calls::initial(call_metadata, !inputs.is_empty(), &empty, load_hidden_calls)?;
     let verified: Vec<_> = remembered.into_iter().chain(verified).collect();
     let replay = matches!(demand, complete::gc::Demand::ArchiveEdit);
     // A changed archive may contain no live edits. Preserve that null proof
@@ -472,10 +471,7 @@ fn place(
         timer.phase("null-link");
         return Ok(());
     }
-    // Archive replay can admit owners after an initially empty change set.
-    if call_metadata && named == 0 {
-        calls = load_hidden_calls().as_ref().map_err(Clone::clone)?;
-    }
+    let calls = calls::replayed(call_metadata, named, initial_calls, load_hidden_calls)?;
     if attempt.gc.enabled() && !matches!(gc, complete::gc::Collection::Archive(_)) {
         competitors(par, &parsed, &mut changed, &shelf)?;
     }
@@ -708,7 +704,7 @@ fn place(
     timer.phase("replace-plan");
     drop(checked);
     drop(parsed);
-    let update = hidden_call_proof.into_inner().transpose()?.unwrap_or(empty).finish();
+    let update = calls::finish(hidden_call_proof.into_inner(), empty)?;
     let old_id =
         patched.build_id.and_then(|(at, len)| Some((image.len(), image.get(at as usize..at as usize + len)?.to_vec())));
     let copies = patched.writes.prepare_copies(image, patched.length).map_err(|error| error.to_string())?;

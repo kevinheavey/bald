@@ -5,9 +5,9 @@ caught the selected fault in **10 of 100** cases. In 29 more, a related
 proof left out the relevant input, transition or observation. For 60 we
 found no applicable proof. One cache had already been removed.
 
-After the follow-up proofs, **82 of these same 100 faults** have direct
+After the follow-up proofs, **93 of these same 100 faults** have direct
 counterexamples. One other case has a related check at a lower level.
-The count includes the original ten and 72 distinct follow-up fixes.
+The count includes the original ten and 83 distinct follow-up fixes.
 [The previous 30](kani-compositions.md#historical-linker-decisions-across-formats)
 include 24 previously missing cases and six previously partial cases.
 
@@ -147,6 +147,17 @@ and an expected assertion failure. All bounds below are part of the result.
 | fdba56ef81 | Gap | X170 catches merging local functions with the same name in distinct Wasm units |
 | 738e631dce | Partial | X184 catches a rescued intermediate section losing its live descendants |
 | 8d69f90451 | Partial | X185 catches lazy ELF copies overwriting applied CREL fields |
+| 6add2910f7 | Partial | X186 catches forwarding a cache option or its separate operand into a reproduction |
+| 19237d6443 | Gap | X187 catches replay losing the effective layout when the default changes |
+| e9a3e5464f | Gap | X188 catches losing the terminal provider's function flag when emitting an alias public |
+| b8bef15256 | Gap | X189 catches accepting conflicting execution levels across equivalent manifest namespaces |
+| 768197a7c7 | Gap | X190 catches dropping saved GNU hidden call counts after an initially empty edit |
+| 1e2bd57db1 | Gap | X191 catches looking up Mach-O section bounds under the original name after routing |
+| 62b57e6568 | Partial | X192 catches losing private PE code ordering during re-placement |
+| 71b39efdf4 | Partial | X193 catches a growing contribution moving beyond its upper suffix marker |
+| 9ae53db816 | Gap | X194 catches GNU import libraries defining a shared external terminator |
+| d0f5d44ed6 | Gap | X195 catches an empty GNU NOBITS section creating an extra load group |
+| 11362691e1 | Partial | X196 catches an explicit Wasm table displacing the implicit call target at index zero |
 
 The direct replays above caught restored historical decisions.
 X52 tests admission because the current type cannot hold the nil index.

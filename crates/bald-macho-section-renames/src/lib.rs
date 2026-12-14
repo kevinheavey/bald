@@ -21,32 +21,6 @@ impl<'a> Routing<'a> {
         }
         Ok(Self { header, sections, segments })
     }
-    #[inline]
-    pub fn active(&self) -> bool {
-        !self.sections.is_empty() || !self.segments.is_empty()
-    }
-
-    /// Classify ordinary inputs before merging, without explicit-rename lookups.
-    pub fn unrouted<'b>(&self, segment: &'b str, section: &'b str) -> (&'b str, &'b str) {
-        if segment == "__DATA" && const_data(self.header.data_const, self.header.data_const_default, segment, section) {
-            ("__DATA_CONST", section)
-        } else {
-            (segment, section)
-        }
-    }
-
-    /// A section rename overrides automatic classification; segment renames
-    /// see the resulting name, including __DATA_CONST.
-    pub fn input<'b>(&'b self, segment: &'b str, section: &'b str) -> (&'b str, &'b str) {
-        let (segment, section) = match self.sections.get(&(segment, section)) {
-            Some(&names) => names,
-            None if const_data(self.header.data_const, self.header.data_const_default, segment, section) => {
-                ("__DATA_CONST", section)
-            }
-            None => (segment, section),
-        };
-        (self.segments.get(segment).copied().unwrap_or(segment), section)
-    }
 
     /// Rename a synthetic section by its canonical name before classification.
     pub fn synthetic<'b>(&'b self, segment: &'b str, section: &'b str) -> (&'b str, &'b str) {
@@ -84,3 +58,5 @@ pub fn const_data(data_const: Option<bool>, data_const_default: bool, segment: &
             Some(false) => false,
         }
 }
+
+include!("rules.rs");

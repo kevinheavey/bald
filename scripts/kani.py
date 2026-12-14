@@ -125,6 +125,11 @@ def installed_version() -> str | None:
 def harness_options(harness, report, cbmc_args):
     """Use the same compiler-specific loop bounds on clean and mutated code."""
     backend = ["-Z", "unstable-options"]
+    # Whole arrays cost several GiB on final placement. Keep that
+    # setting for the older suffix proofs, including the retain case.
+    if (cbmc_args == ("--no-array-field-sensitivity",)
+            and harness != "final_placement::final_grown_placement_preserves_both_markers"):
+        return [*backend, "--cbmc-args", *cbmc_args], 0
     args = []
     lookup = harness in ("lookup::reordered_exports_resolve_to_original_definitions",
                          "lookup::colliding_exports_resolve_to_original_definitions")
@@ -335,10 +340,10 @@ def main() -> int:
         elif crate == "bald-pe-driver-lld-options":
             rc = verify([*command, *flags, *PE_PADDING_BOUNDS], ROOT, env, expected)
         elif crate == "bald-pe-incr-suffix-order":
-            # CBMC 6.11's array field splitting loses the moved span when
-            # Vec::retain removes the first of two owners. Model whole arrays.
-            rc = verify([*command, *flags, "-Z", "unstable-options", "--cbmc-args",
-                         "--no-array-field-sensitivity"], ROOT, env, expected)
+            # CBMC 6.11 loses the moved span when Vec::retain removes
+            # the first of two owners with array field splitting.
+            rc = verify_with_loop_bounds(command, env, expected=expected, parallel=args.parallel,
+                                         cbmc_args=("--no-array-field-sensitivity",))
         elif crate == "bald-args-pe-options":
             # Compile these large binaries serially, then verify in pairs.
             rc = verify_with_loop_bounds([*command, "-Z", "restrict-vtable", "--solver", "minisat"],

@@ -137,6 +137,77 @@ fn declared_offset(
     Ok(offset.checked_add(section.lma.get().wrapping_sub(paddr)))
 }
 
+#[inline(always)]
+fn sort_for_loads(sections: &mut [(usize, usize)], outsecs: &[OutputSection]) {
+    // BFD's TOEND: an empty NOBITS section sorts as a loaded one (PR 26907).
+    let to_end = |o: &OutputSection| o.is_nobits() && o.flags & SHF_TLS == 0 && o.size != 0;
+    let load_size = |o: &OutputSection| if o.is_nobits() { 0 } else { o.size };
+    sections.sort_by(|&(pa, a), &(pb, b)| {
+        let (a, b) = (&outsecs[a], &outsecs[b]);
+        (a.lma, a.addr, to_end(a), load_size(a), pa).cmp(&(b.lma, b.addr, to_end(b), load_size(b), pb))
+    });
+}
+
+struct LoadTail {
+    last: Option<(u64, u64, u64, bool)>,
+    writable: bool,
+    executable: bool,
+    lead_perm: u32,
+}
+
+/// Whether the next member starts a LOAD and shares the previous LOAD's page.
+#[inline(always)]
+fn load_boundary(
+    LoadTail { last, writable, executable, lead_perm }: LoadTail,
+    (o, loaded): (&OutputSection, bool),
+    pages: bald_arithmetic::Pow2Alignment,
+    rules: SegmentRules,
+    region_break: bool,
+    relro_end: bool,
+    has_at: impl FnOnce() -> bool,
+) -> (bool, bool) {
+    let mut on_shared_page = false;
+    let new_segment = match last {
+        None => true,
+        Some((last_lma, last_vma, last_size, last_loaded)) => {
+            let end = last_lma.wrapping_add(last_size);
+            let next_page = pages.wrapping_align_up(end).wrapping_add(pages.get());
+            if region_break
+                || last_lma.wrapping_sub(last_vma) != o.lma.get().wrapping_sub(o.addr)
+                || o.lma.get() < end
+                || end < last_lma
+            {
+                true
+            } else {
+                let paged = rules.paging == Paging::Demand;
+                let shared = pages.align_down(end.wrapping_sub(1)) == pages.align_down(o.lma.get());
+                if paged && shared {
+                    // LLD retains permission boundaries even on one page;
+                    // firmware loaders consume these regions directly.
+                    // GNU coalesces the shared page into one LOAD.
+                    on_shared_page = true;
+                    relro_end || rules.lld.is_some_and(|l| l.breaks(lead_perm, o.perm_for(true)))
+                } else {
+                    // A whole page skipped (not by lld, whose LOAD
+                    // spans the gap).
+                    let skips = ((next_page > last_lma && next_page <= o.lma.get()) && rules.lld.is_none())
+                        || (!last_loaded && loaded && rules.lld.is_none());
+                    let page_rules = paged
+                        && ((rules.separate_code
+                            && rules.lld.is_none()
+                            && executable != (o.flags & SHF_EXECINSTR != 0))
+                            || (!writable && o.flags & SHF_WRITE != 0));
+                    let lld = (!paged || !shared)
+                        && rules.paging != Paging::OMagic
+                        && (rules.lld).is_some_and(|lld| lld.breaks(lead_perm, o.perm_for(true)));
+                    relro_end || skips || page_rules || lld || rules.lld.is_some() && has_at()
+                }
+            }
+        }
+    };
+    (new_segment, on_shared_page)
+}
+
 fn layout_retained(
     outsecs: &mut [OutputSection],
     order: &[OutputSectionId],
@@ -174,14 +245,8 @@ fn layout_retained(
                     })
         })
         .collect();
-    // BFD's TOEND: an empty NOBITS section sorts as a loaded one (PR 26907).
-    let to_end = |o: &OutputSection| o.is_nobits() && o.flags & SHF_TLS == 0 && o.size != 0;
-    let load_size = |o: &OutputSection| if o.is_nobits() { 0 } else { o.size };
     if !policy.script.lld {
-        sections.sort_by(|&(pa, a), &(pb, b)| {
-            let (a, b) = (&outsecs[a], &outsecs[b]);
-            (a.lma, a.addr, to_end(a), load_size(a), pa).cmp(&(b.lma, b.addr, to_end(b), load_size(b), pb))
-        });
+        sort_for_loads(&mut sections, outsecs);
     }
     let mut groups: Vec<Vec<(usize, usize)>> = Vec::new();
     let mut shares_page = Vec::new(); // Per group: it began on the previous LOAD's page.
@@ -238,50 +303,19 @@ fn layout_retained(
             ),
             None => false,
         };
-        let mut on_shared_page = false;
-        let new_segment = match last {
-            None => true,
-            Some((last_lma, last_vma, last_size, last_loaded)) => {
-                let end = last_lma.wrapping_add(last_size);
-                let next_page = pages.wrapping_align_up(end).wrapping_add(page);
-                if lma_boundary
-                    || last_lma.wrapping_sub(last_vma) != o.lma.get().wrapping_sub(o.addr)
-                    || o.lma.get() < end
-                    || end < last_lma
-                    || !policy.regions.is_empty() && last_region != region
-                {
-                    true
-                } else {
-                    let rules = policy.rules;
-                    let paged = rules.paging == Paging::Demand;
-                    let shared = pages.align_down(end.wrapping_sub(1)) == pages.align_down(o.lma.get());
-                    if paged && shared {
-                        // LLD retains permission boundaries even on one page;
-                        // firmware loaders consume these regions directly.
-                        // GNU coalesces the shared page into one LOAD.
-                        on_shared_page = true;
-                        relro_end || rules.lld.is_some_and(|l| l.breaks(lead_perm, o.perm_for(true)))
-                    } else {
-                        // A whole page skipped (not by lld, whose LOAD
-                        // spans the gap).
-                        let skips = ((next_page > last_lma && next_page <= o.lma.get()) && rules.lld.is_none())
-                            || (!last_loaded && loaded && rules.lld.is_none());
-                        let page_rules = paged
-                            && ((rules.separate_code
-                                && rules.lld.is_none()
-                                && executable != (o.flags & SHF_EXECINSTR != 0))
-                                || (!writable && o.flags & SHF_WRITE != 0));
-                        let lld = (!paged || !shared)
-                            && rules.paging != Paging::OMagic
-                            && (rules.lld).is_some_and(|lld| lld.breaks(lead_perm, o.perm_for(true)));
-                        relro_end || skips || page_rules || lld
-                            || rules.lld.is_some()
-                                && o.script_index().and_then(|i| policy.script.commands().get(i))
-                                    .is_some_and(|c| matches!(c, bald_script_sections::Command::Output(output) if output.at.is_some()))
-                    }
-                }
-            }
-        };
+        let (new_segment, on_shared_page) = load_boundary(
+            LoadTail { last, writable, executable, lead_perm },
+            (o, loaded),
+            pages,
+            policy.rules,
+            lma_boundary || !policy.regions.is_empty() && last_region != region,
+            relro_end,
+            || {
+                o.script_index()
+                    .and_then(|i| policy.script.commands().get(i))
+                    .is_some_and(|c| matches!(c, bald_script_sections::Command::Output(output) if output.at.is_some()))
+            },
+        );
         if new_segment {
             backwards |= last.is_some_and(|(_, address, _, _)| o.addr < address);
             groups.push(Vec::new());
