@@ -1,30 +1,50 @@
 use bald_args_pe::FunctionPadding::{Bytes, Disabled, MachineDefault};
 
-// Bare and empty forms, or 9 hex digits (enough for every u32 and
-// one more nibble). Any ASCII character may occur, including junk.
+// Bare, empty, hexadecimal with either prefix, decimal and leading-zero
+// octal. Keep ASCII junk in the domain so errors must preserve the slot.
 #[kani::proof]
-#[kani::unwind(12)]
+#[kani::unwind(13)]
 fn padding_keeps_the_full_count_or_preserves_the_old_setting() {
     let mut raw: [u8; 11] = kani::any();
-    raw[0] = b'0';
-    raw[1] = b'x';
-    let mut number: u64 = 0;
-    let mut valid = true;
-    for byte in &mut raw[2..] {
+    let kind: u8 = kani::any();
+    let hex = kind >= 3;
+    let digits: usize = kani::any();
+    kani::assume(if hex { digits <= 9 } else { (1..=10).contains(&digits) });
+    for byte in &mut raw {
         *byte &= 127;
-        let digit = match *byte {
-            b'0'..=b'9' => *byte - b'0',
-            b'A'..=b'F' => *byte - b'A' + 10,
-            b'a'..=b'f' => *byte - b'a' + 10,
+    }
+    let start = if hex {
+        raw[0] = b'0';
+        raw[1] = if kani::any() { b'x' } else { b'X' };
+        2
+    } else {
+        // Other explicit radix prefixes are outside this family.
+        kani::assume(raw[0] != b'0' || digits == 1 || !matches!(raw[1], b'x' | b'X' | b'b' | b'B' | b'o'));
+        0
+    };
+    let octal = !hex && digits > 1 && raw[0] == b'0';
+    let mut number: u64 = 0;
+    let mut valid = digits != 0;
+    for &byte in &raw[start..start + digits] {
+        let digit = match byte {
+            b'0'..=b'7' => byte - b'0',
+            b'8'..=b'9' if !octal => byte - b'0',
+            b'A'..=b'F' if hex => byte - b'A' + 10,
+            b'a'..=b'f' if hex => byte - b'a' + 10,
             _ => {
                 valid = false;
                 0
             }
         };
-        number = (number << 4) | u64::from(digit);
+        number = (if hex {
+            number << 4
+        } else if octal {
+            number << 3
+        } else {
+            number * 10
+        }) + u64::from(digit);
     }
-    let word = std::str::from_utf8(&raw).unwrap();
-    let kind: u8 = kani::any();
+    let word = &std::str::from_utf8(&raw).unwrap()[..start + digits];
     let value = match kind {
         0 => None,
         1 => Some(""),
@@ -45,12 +65,18 @@ fn padding_keeps_the_full_count_or_preserves_the_old_setting() {
         kani::cover!(kind == 1 && old == Disabled, "empty after disabled");
     } else if fits {
         assert_eq!(slot, Bytes(number as u32));
-        kani::cover!(number == u64::from(u32::MAX), "explicit maximum");
+        kani::cover!(hex && number == u64::from(u32::MAX), "hexadecimal maximum");
+        kani::cover!(!hex && number == u64::from(u32::MAX), "decimal maximum");
+        kani::cover!(!hex && digits == 1 && number == 5, "single decimal digit");
+        kani::cover!(octal && number == 8, "leading zero selects octal");
         kani::cover!(number == 0 && old == MachineDefault, "explicit zero replaces default");
     } else {
         assert_eq!(slot, old);
         assert!(matches!(result, Err(s) if s.as_ptr() == word.as_ptr() && s.len() == word.len()));
-        kani::cover!(valid && number == 1 << 32, "one past maximum");
+        kani::cover!(hex && valid && number == 1 << 32, "hexadecimal one past maximum");
+        kani::cover!(!hex && valid && number == 1 << 32, "decimal one past maximum");
+        kani::cover!(hex && digits == 0, "hexadecimal prefix without digits");
+        kani::cover!(octal && raw[1] == b'8', "invalid octal digit");
         kani::cover!(!valid && old == Bytes(u32::MAX), "invalid digit after maximum");
     }
 }

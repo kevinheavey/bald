@@ -25,11 +25,46 @@ fn dense_halfword_keys() {
     kani::cover!(a == b && query == a && remove == a + 1, "odd neighbor at upper edge");
 }
 
+// The last call is the sixth of nine logged deletions. Restoration shifts
+// the three later cuts, whose offsets must stay in instruction order.
+fn restore_in_long_log() {
+    let mut cuts = super::Cuts { ranges: Vec::with_capacity(10), ..Default::default() };
+    let shrink = || if kani::any() { 4u32 } else { 6 };
+    let (a, b, c) = (shrink(), shrink(), shrink());
+    cuts.shorten_call(0, a);
+    cuts.shorten_call(8, b);
+    cuts.delete(16, 4);
+    cuts.delete(20, 4);
+    cuts.delete(24, 4);
+    cuts.shorten_call(28, c);
+    cuts.delete(36, 4);
+    cuts.delete(40, 4);
+    cuts.delete(44, 4);
+
+    // Fifty input bytes leave 26 - a - b - c live. Pick a base that
+    // places the padding at 18, requiring six bytes with only four marked.
+    let base = u64::from(a + b + c - 8);
+    let accepted = cuts.align(base, 50, 54, 8).is_ok();
+    assert!(accepted && cuts.prefix.last_call.is_none());
+    let keep = 6 - c;
+    assert!(cuts.ranges.len() == 9);
+    assert_eq!(cuts.ranges[0], (8 - a, a));
+    assert_eq!(cuts.ranges[1], (16 - b, b));
+    assert!(matches!(&cuts.ranges[2..5], [(16, 4), (20, 4), (24, 4)]));
+    assert!(matches!(&cuts.ranges[5..8], [(36, 4), (40, 4), (44, 4)]));
+    assert_eq!(cuts.ranges[8], (50 + keep, 4 - keep));
+    assert_eq!(base + 54 - cuts.prefix.deleted, 24);
+    kani::cover!(accepted && c == 6, "compressed call restored before three later deletions");
+}
+
 // Three eight-byte calls were shortened to jal or c.j. An unrelated
 // instruction deletion may follow them, even into the marked padding.
 #[kani::proof]
 #[kani::unwind(3)]
 fn alignment_restores_only_the_last_shortened_call() {
+    if kani::any() {
+        return restore_in_long_log();
+    }
     let mut cuts = super::Cuts { ranges: Vec::with_capacity(5), ..Default::default() };
     let shrink = || if kani::any() { 4u32 } else { 6 };
     let (a, b, c) = (shrink(), shrink(), shrink());

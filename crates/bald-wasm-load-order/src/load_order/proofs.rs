@@ -1,7 +1,10 @@
 use super::{Member, Name, Variants};
 
+include!("../../tests/kani/reentry.rs");
+
 #[kani::proof]
-#[kani::unwind(4)]
+#[kani::stub(std::thread::LocalKey::<std::cell::Cell<(u64, u64)>>::with, Seed::<std::cell::Cell<(u64, u64)>>::with)]
+#[kani::unwind(5)]
 fn unfilled_signature_extracts_the_later_provider() {
     let called: bool = kani::any();
     let weak_reference: bool = kani::any();
@@ -20,16 +23,7 @@ fn unfilled_signature_extracts_the_later_provider() {
     let state = [Name::Defined(1), if other { Name::Undefined } else { Name::Absent }];
     let variant_first: bool = kani::any();
     let definitions = if variant_first { [0, 1] } else { [1, 0] };
-    let mut member = if pending { Member::Pending } else { Member::Waiting };
-    let pending = member.begin_offer();
-    let mut trigger = None;
-    for (index, &id) in definitions.iter().enumerate() {
-        let lookup = (first != second).then_some(|| id == 0 && variants.undefined());
-        if member.triggers(pending, state[id], lookup) {
-            assert!(member.extract());
-            trigger = Some(index);
-        }
-    }
+    let trigger = competing_offer(state, &definitions, pending, (first != second).then_some(&variants));
 
     // Only a direct call preserves its signature across a mismatched
     // definition. A weak definition of that original signature then
@@ -201,7 +195,7 @@ impl<T: 'static> Seed<T> {
 #[kani::stub(std::vec::Vec::push, reserved_push)]
 #[kani::unwind(4)]
 fn extraction_suspends_the_innermost_file_at_its_actual_symbol() {
-    use super::{Input, ListOrder, Order, Parse, ParseOrder, Replay, Symbol, Symbols};
+    use super::{Input, Parse, Symbol, Symbols};
     let (outer, trigger): (u32, u32) = kani::any();
     kani::assume(trigger != 0);
     let earlier: bool = kani::any();
@@ -236,32 +230,7 @@ fn extraction_suspends_the_innermost_file_at_its_actual_symbol() {
         libraries: &[],
         variants: &[],
     };
-    let mut replay = Replay::<false> {
-        input: &input,
-        state: vec![Name::Absent; 2],
-        members: vec![Member::Lazy; 2],
-        stack: Vec::with_capacity(3),
-        progress: vec![Parse::Unplaced; 4],
-        contested: vec![false; 2],
-        next_symbol_rank: 0,
-        variants: std::collections::HashMap::new(),
-        order: Order {
-            symbol_ranks: vec![usize::MAX; 2],
-            object_end_ranks: vec![usize::MAX; 4],
-            trace: vec![],
-            extractions: Vec::with_capacity(2),
-            parse: ParseOrder(Vec::with_capacity(4)),
-            list: ListOrder(Vec::with_capacity(4)),
-            first_definitions: vec![],
-            suspensions: Vec::with_capacity(2),
-            contested: vec![],
-            shared_weak: vec![],
-            bitcode_parse: vec![],
-            file_parse: vec![],
-            unselected: vec![],
-            unreached: vec![],
-        },
-    };
+    let mut replay = nested_replay(&input);
     if earlier {
         replay.progress[0] = Parse::Listed;
         replay.order.parse.0.push(0);

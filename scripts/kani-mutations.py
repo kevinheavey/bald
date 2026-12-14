@@ -20,8 +20,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from kani_coverage import INCOMPLETE
-from kani import (KANI_VERSION, PE_PADDING_BOUNDS, ROOT, balanced_shards, harness_options, installed_version,
-                  kani_environment, mutation_groups)
+from kani import (ARRAY_CRATES, EXPLICIT_ARRAYS, KANI_VERSION, PE_PADDING_BOUNDS, ROOT, balanced_shards,
+                  harness_options, installed_version, kani_environment, mutation_groups)
 
 
 @dataclass(frozen=True)
@@ -169,9 +169,8 @@ def verify(root, env, command, case):
         cmd.extend(PE_PADDING_BOUNDS)
     elif crate in {"bald-elf-replace-relr", "bald-output-dyn-relocs"}:
         cmd.extend(["-Z", "unstable-options", "--cbmc-args", "--object-bits", "11"])
-    elif crate == "bald-output-patch":
-        cmd.extend(["--solver", "minisat", "-Z", "unstable-options", "--cbmc-args",
-                    "--no-sat-preprocessor", "--arrays-uf-never"])
+    elif crate in ARRAY_CRATES:
+        cmd.extend(EXPLICIT_ARRAYS)
     elif case.harness == "directory_recovers_each_byte":
         cmd.append("--no-assertion-reach-checks")
     return run(cmd)

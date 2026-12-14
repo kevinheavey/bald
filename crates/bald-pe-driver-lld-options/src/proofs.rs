@@ -45,20 +45,15 @@ fn explicit_padding_is_never_a_machine_default() {
     let present: bool = kani::any();
     let flags: u32 = kani::any();
     let old: u32 = kani::any();
-    let mut data = [0u8; 100];
-    data[60] = 4;
-    data[64] = 0xf1;
-    data[68] = 28;
-    data[72] = 26;
-    data[74] = 0x3c;
-    data[75] = 0x11;
-    data[76..80].copy_from_slice(&flags.to_le_bytes());
+    let data = super::record(machine, flags);
     let mut obj = std::mem::ManuallyDrop::new(bald_coff::CoffObject::debug_symbols_for_proof(
         machine,
         &data[..if present { 100 } else { 64 }],
     ));
     obj.hotpatch_padding = old;
-    assert_eq!(obj.compile_flags(), present.then_some(flags));
+    let actual_flags = obj.compile_flags();
+    assert_eq!(actual_flags, present.then_some(flags));
+    assert_eq!(one_record_flags(&obj), actual_flags);
     let result = std::mem::ManuallyDrop::new(super::function_padding(std::slice::from_mut(&mut *obj), &args, machine));
     let marked = present && flags & 0x4000 != 0;
     let force = native && machine == 0x8664;
@@ -79,4 +74,63 @@ fn explicit_padding_is_never_a_machine_default() {
     kani::cover!(unsupported && !hotpatch, "ARM64 rejects bare switch");
     kani::cover!(!enabled && hotpatch, "disabled conflicts with hotpatch");
     kani::cover!(enabled && !bare && hotpatch && bytes == 5, "explicit amount below threshold");
+}
+
+// The single-object proof above equates this accessor to compile_flags
+// over the exact records, machines and prior padding used below.
+fn one_record_flags<'a: 'a>(object: &bald_coff::CoffObject<'a>) -> Option<u32> {
+    let data = object.data;
+    (data.len() == 100).then(|| u32::from_le_bytes([data[76], data[77], data[78], data[79]]))
+}
+
+#[kani::proof]
+#[kani::unwind(3)]
+#[kani::stub(bald_coff::CoffObject::compile_flags, one_record_flags)]
+#[kani::stub(<anyhow::Error as std::ops::Drop>::drop, unexpected_drop)]
+#[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
+fn padding_respects_each_objects_compile_flags() {
+    let machine: u16 = kani::any();
+    let bytes: u32 = kani::any();
+    let hotpatch: bool = kani::any();
+    let native: bool = kani::any();
+    let mut args = std::mem::ManuallyDrop::new(PeArgs::default());
+    args.function_pad_min = FunctionPadding::Bytes(bytes);
+    args.native_msvc = native;
+    args.ex_dll_characteristics.set(ExtendedFlag::HotpatchCompatible, hotpatch);
+    let accepted = !hotpatch || bytes >= 6;
+    let present: bool = kani::any();
+    let flags: u32 = kani::any();
+    let old: u32 = kani::any();
+    let other_present: bool = kani::any();
+    let other_flags: u32 = kani::any();
+    let other_old: u32 = kani::any();
+    let first = super::record(machine, flags);
+    let second = super::record(machine, other_flags);
+    let mut objects = std::mem::ManuallyDrop::new([
+        bald_coff::CoffObject::debug_symbols_for_proof(machine, &first[..if present { 100 } else { 64 }]),
+        bald_coff::CoffObject::debug_symbols_for_proof(machine, &second[..if other_present { 100 } else { 64 }]),
+    ]);
+    objects[0].hotpatch_padding = old;
+    objects[1].hotpatch_padding = other_old;
+    assert_eq!(objects[0].compile_flags(), present.then_some(flags));
+    assert_eq!(objects[1].compile_flags(), other_present.then_some(other_flags));
+    let result = std::mem::ManuallyDrop::new(super::function_padding(&mut objects[..], &args, machine));
+    let marked = present && flags & 0x4000 != 0;
+    let force = native && machine == 0x8664;
+    let change = accepted && bytes != 0 && (marked || force);
+    assert_eq!(objects[0].hotpatch_padding, if change { bytes } else { old });
+    let other_marked = other_present && other_flags & 0x4000 != 0;
+    let other_change = accepted && bytes != 0 && (other_marked || force);
+    assert_eq!(objects[1].hotpatch_padding, if other_change { bytes } else { other_old });
+    let distinct = old != bytes && other_old != bytes;
+    kani::cover!(distinct && change && !other_change, "only first object marked");
+    kani::cover!(distinct && !change && other_change, "only second object marked");
+    kani::cover!(distinct && change && other_change && !force, "both objects marked");
+    kani::cover!(distinct && other_change && !present && !other_present, "native x64 forces both objects");
+    assert!(result.is_ok() == accepted);
+    if let Ok(actual) = *result {
+        assert_eq!(actual, bytes);
+    }
+    kani::cover!(distinct && !accepted && marked && other_marked, "rejected pair unchanged");
+    kani::cover!(distinct && !force && change && other_change && bytes == u32::MAX, "both receive the maximum");
 }

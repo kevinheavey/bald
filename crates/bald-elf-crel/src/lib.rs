@@ -401,3 +401,44 @@ mod tests {
 
 #[cfg(kani)]
 mod proofs;
+
+// Composed proofs use the same table API and decoder. Keep diagnostics
+// unboxed to avoid pulling backtrace and formatting into each caller.
+#[cfg(kani)]
+pub mod unboxed {
+    use super::{CompactRela, Malformed, MaybeUninit, Rela, decode_records, leb};
+
+    pub struct Error;
+    type Result<T> = std::result::Result<T, Error>;
+
+    impl From<Malformed> for Error {
+        fn from(_: Malformed) -> Self {
+            Self
+        }
+    }
+    fn int_context(_: std::num::TryFromIntError, _: &str) -> Error {
+        Error
+    }
+
+    pub mod table {
+        use super::{CompactRela, Malformed, MaybeUninit, Rela, Result, decode_records, int_context, leb};
+        include!("table.rs");
+    }
+
+    /// The composed proof supplies exactly two rows. Use preallocated
+    /// storage and the production full decoder, checking the count.
+    pub struct CrelTable<'a>(table::CrelTable<'a>);
+    impl<'a> CrelTable<'a> {
+        pub fn parse(bytes: &'a [u8]) -> Result<Self> {
+            table::CrelTable::parse(bytes).map(Self)
+        }
+        pub fn explicit(self) -> Option<Self> {
+            self.0.explicit().map(|_| self)
+        }
+        pub fn decode(self) -> Result<[Rela; 2]> {
+            let mut slots = [MaybeUninit::uninit(); 2];
+            let rows = self.0.full(&mut slots)?.rows;
+            Ok([rows[0], rows[1]])
+        }
+    }
+}

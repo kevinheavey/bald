@@ -170,3 +170,57 @@ pub(crate) fn expanded(case: usize) -> Arguments {
     let Ok(()) = actual.expand_all(spans, 0);
     actual
 }
+
+// Both discovery policies decode two six-byte tokens after the same
+// seven-byte prefix. Neither word can start with '@'. Check the two
+// possible frame shapes with the shared traversal and bounded storage.
+struct Pass {
+    expanded: Vec<Span>,
+    native_argv: bool,
+    nested: bool,
+}
+
+impl Pass {
+    fn text(&self, span: Span) -> &str {
+        match span.source {
+            Source::Buffer(0) => &"@a@b"[span.start..span.end],
+            Source::Buffer(1) => &"W@b"[span.start..span.end],
+            Source::Decoded => "inputx",
+            _ => panic!("unexpected buffer"),
+        }
+    }
+
+    fn push_joined(&mut self, _: &[String]) -> Vec<Span> {
+        panic!("escaped the initial command")
+    }
+
+    fn expand_response(&mut self, argument: Span, depth: usize) -> Result<Option<(Vec<Span>, usize)>> {
+        if self.expanded.is_empty() {
+            same_span(argument, Span::buffer(0, 0, 2));
+            assert!(depth == 0);
+            let outer = Span::decoded(7, 13);
+            let words = if self.nested { vec![outer, Span::buffer(1, 1, 3)] } else { vec![outer] };
+            Ok(Some((words, 1)))
+        } else {
+            assert!(self.expanded.len() == 1);
+            if self.nested {
+                same_span(argument, Span::buffer(1, 1, 3));
+                assert!(depth == 1);
+            } else {
+                same_span(argument, Span::buffer(0, 2, 4));
+                assert!(depth == 0);
+            }
+            Ok(Some((vec![Span::decoded(13, 19)], depth + 1)))
+        }
+    }
+
+    response_expansion!(files);
+}
+
+pub(super) fn expand_pass(nested: bool, output: &mut std::vec::Vec<Span>) {
+    let mut pass = Pass { expanded: Vec::new(), native_argv: false, nested };
+    let first = Span::buffer(0, 0, 2);
+    let command = if nested { vec![first] } else { vec![first, Span::buffer(0, 2, 4)] };
+    let Ok(()) = pass.expand_all(command, 0);
+    output.extend_from_slice(&pass.expanded);
+}

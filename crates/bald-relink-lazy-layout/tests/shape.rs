@@ -129,10 +129,23 @@ fn decoded_crel_pairs_leave_only_raw_gaps() {
         for (y, v) in widths {
             for delta in [0u8, 1, 2, 4, 12] {
                 data[at..at + 5].copy_from_slice(&[22, 10, x, (delta << 3) | 2, y.wrapping_sub(x) & 127]);
-                let plan = build(&data, &jobs).unwrap();
+                let original = build(&data, &jobs).unwrap();
+                let mut edited = data.clone();
+                for (i, byte) in edited[bytes.clone()].iter_mut().enumerate() {
+                    *byte = i as u8;
+                }
+                let plan = build(&edited, &jobs).unwrap();
+                assert_eq!(original.hash, plan.hash);
+                let mut image = vec![0xff; 4096 + bytes.len() + 1];
+                for copy in &plan.copies {
+                    copy.apply(&edited, &mut image).unwrap();
+                }
+                assert!(image[..4096].iter().all(|&b| b == 0xff));
+                assert_eq!(image[4096 + bytes.len()], 0xff);
                 let second = 4 + usize::from(delta) * 4;
                 for (i, pos) in bytes.clone().enumerate() {
                     let raw = !(4..4 + w).contains(&i) && !(second..second + v).contains(&i);
+                    assert_eq!(image[4096 + i], if raw { edited[pos] } else { 0xff });
                     let mut outputs = plan
                         .copies
                         .iter()

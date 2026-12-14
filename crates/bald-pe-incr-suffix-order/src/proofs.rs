@@ -78,6 +78,79 @@ fn widening_a_run_keeps_one_sorted_envelope_per_owner() {
     kani::cover!(c.0 == 1 && c.1 < a.1 && a.2 < c.2, "both ends of an existing contribution expand");
 }
 
+// One retained marker in a namespace longer than an inline COFF name.
+// Check fit for every three-byte suffix. Conflicts and equal keys must
+// never create a new run. The native test also inserts new keys.
+mod long {
+    use super::super::{Namespace, Span, SubsectionName, ordered};
+
+    pub struct Runs([Run; 1]);
+    struct Run {
+        out: u32,
+        namespace: [u8; 9],
+        suffix: [u8; 3],
+        spans: Option<Span>,
+        bounds: Option<(u64, u64)>,
+    }
+    impl Run {
+        fn new(_: u32, _: SubsectionName<'_>, _: Vec<Span>) -> Self {
+            unreachable!()
+        }
+    }
+    trait Existing {
+        fn insert(&mut self, at: usize, run: Run);
+    }
+    impl Existing for [Run; 1] {
+        fn insert(&mut self, _: usize, _: Run) {
+            unreachable!()
+        }
+    }
+    // Observe the call to widen, proved separately above.
+    fn widen(spans: &mut Option<Span>, owner: u32, start: u64, end: u64) {
+        assert!(spans.replace((owner, start, end)).is_none());
+    }
+    fn order_error(_: &[u8], _: &[u8]) -> String {
+        String::new()
+    }
+    include!("placement.rs");
+
+    #[kani::proof]
+    #[kani::unwind(14)]
+    fn long_name_placement() {
+        let marker = (0, 16, 24);
+        let mut runs =
+            Runs([Run { out: 1, namespace: *b".registry", suffix: *b"m$z", spans: None, bounds: Some((16, 24)) }]);
+        let mut name = *b".registry$m$z";
+        let suffix: [u8; 3] = kani::any();
+        name[10..].copy_from_slice(&suffix);
+        let candidate @ (_, start, end) = super::span(1);
+        let order = name.cmp(b".registry$m$z");
+        let expected = match order {
+            std::cmp::Ordering::Less => end <= marker.1,
+            std::cmp::Ordering::Greater => marker.2 <= start,
+            std::cmp::Ordering::Equal => true,
+        };
+        assert!(fits(&runs, 1, (&name, 0), start, end - start) == expected);
+        kani::cover!(suffix == *b"m$a" && end == marker.1, "nested long name immediately before a marker");
+        if expected && !order.is_eq() {
+            return;
+        }
+        let accepted = place(&mut runs, 1, 1, (&name, 0), start, end).is_ok();
+        assert!(accepted == expected);
+        let prior = &runs.0[0];
+        assert!(prior.out == 1 && prior.namespace == *b".registry" && prior.suffix == *b"m$z");
+        if order.is_eq() {
+            assert_eq!(prior.spans, Some(candidate));
+            assert_eq!(prior.bounds, Some((marker.1.min(start), marker.2.max(end))));
+        } else {
+            assert_eq!(prior.spans, None);
+            assert_eq!(prior.bounds, Some((marker.1, marker.2)));
+        }
+        kani::cover!(accepted && start < marker.1 && end > marker.2, "equal suffix extends both ends");
+        kani::cover!(!accepted && suffix == *b"m$a", "out-of-order long name rejected");
+    }
+}
+
 // Two names impose an order exactly when their common prefix contains
 // a dollar. Comparing the complete byte strings then gives suffix order
 // without splitting either one. Four arbitrary bytes per name include
@@ -129,13 +202,13 @@ fn replacement_respects_whole_name_order() {
     kani::cover!(n == 4 && !new.contains(&b'$') && ok, "ungrouped name");
 }
 
-// Check the full short-name field separately. The namespace must be
-// dollar-free, and joining it with the separator and suffix must recover
-// every byte of the original name, including a second separator.
+// Check inline names and up to sixteen bytes of a string-table name.
+// The namespace must be dollar-free. Joining it with the separator and
+// suffix must recover every original byte, including a second separator.
 #[kani::proof]
-#[kani::unwind(9)]
+#[kani::unwind(17)]
 fn short_name_recovers_every_suffix_byte() {
-    let (bytes, len, flags): ([u8; 8], usize, u32) = kani::any();
+    let (bytes, len, flags): ([u8; 16], usize, u32) = kani::any();
     kani::assume(len <= bytes.len());
     let name = &bytes[..len];
     let exception = matches!(name, [b'.', b'p', b'd', b'a', b't', b'a', b'$' | b'.', ..]);
@@ -150,6 +223,7 @@ fn short_name_recovers_every_suffix_byte() {
         assert_eq!(name[base.len()], b'$');
         assert_eq!(suffix, &name[base.len() + 1..]);
         kani::cover!(suffix.is_empty(), "empty suffix");
+        kani::cover!(len == 16 && base.len() > 8 && suffix.contains(&b'$'), "nested string-table suffix");
         kani::cover!(len == 8 && bytes[0] == 0xff && suffix.contains(&b'$'), "non-UTF8 nested name");
     }
     kani::cover!(exception && name.contains(&b'$') && !eligible, "grouped exception table");

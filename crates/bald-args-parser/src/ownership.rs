@@ -124,3 +124,35 @@ fn semantic_dispatch_agrees_with_early_option_boundaries() {
     }
     assert!(disagreements.is_empty(), "{}", disagreements.into_iter().collect::<Vec<_>>().join("\n"));
 }
+
+#[cfg(unix)]
+#[test]
+fn transported_native_options_reach_the_driver_validator() {
+    use std::os::unix::ffi::OsStringExt;
+    let parse = |driver, bytes: Vec<u8>| {
+        let text = bald_native_argv::transport(vec![std::ffi::OsString::from_vec(bytes)]).unwrap();
+        let mut words: Vec<_> = text.iter().map(String::as_str).collect();
+        let mut state = bald_args_state::ParseState::default();
+        state.input.native_argv = bald_native_argv::Parse::prepare(&mut words);
+        let result = super::native_option(driver, words[0], &mut state);
+        state.input.native_argv.finish().unwrap();
+        result.map(|()| state.input.lib_dirs)
+    };
+    for n in [1, 2, 6, 7, 10, 64, 4096] {
+        // Native validation accepts every spelling, but only after an ASCII name.
+        let mut prefix = vec![b'-'; n];
+        prefix.push(255);
+        let error = parse(Driver::Native, prefix).unwrap_err();
+        assert!(error.to_string().starts_with("unknown argument:"));
+        let mut value = vec![b'-'; n];
+        value.extend_from_slice(b"flag=\xff");
+        let error = parse(Driver::Native, value).unwrap_err();
+        assert!(error.to_string().contains("non-UTF-8 values are not supported"));
+    }
+    let known = parse(Driver::Elf, b"--section-ordering-file=\xff".to_vec()).unwrap_err();
+    assert!(known.to_string().contains("non-UTF-8 values are not supported"));
+    let unknown = parse(Driver::Elf, b"--no-such-option=\xff".to_vec()).unwrap_err();
+    assert!(unknown.to_string().starts_with("unknown argument:"));
+    let dirs = parse(Driver::Elf, b"-Llibrary-\xff".to_vec()).unwrap();
+    assert_eq!(dirs[0].as_os_str().as_encoded_bytes(), b"library-\xff");
+}

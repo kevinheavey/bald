@@ -16,9 +16,9 @@ fn defaults(_: &mut Arguments, _: &mut Vec<Span>, settings: [Option<std::ffi::Os
 }
 
 fn options(args: &Arguments, spans: &[Span], automatic: bool, link_defaults: bool) -> ResponseOptions {
-    assert!(!link_defaults && spans.len() == 2);
-    let marker = |i: usize| args.text(spans[i]).as_bytes()[0] == b'/';
-    ResponseOptions { msvc: automatic && (marker(0) || marker(1)), ..ResponseOptions::default() }
+    assert!(!link_defaults && matches!(spans.len(), 1 | 2));
+    let marker = args.text(spans[0]).starts_with('/') || (spans.len() == 2 && args.text(spans[1]).starts_with('/'));
+    ResponseOptions { msvc: automatic && marker, ..ResponseOptions::default() }
 }
 
 #[derive(Clone, Copy)]
@@ -38,14 +38,17 @@ impl Pass {
 // marker and payload. The first file fixes undecided quoting by its Windows
 // scan. The unreferenced decoded prefix carries the immutable pass inputs.
 fn expand(args: &mut Arguments, spans: Vec<Span>, depth: usize) -> Result<()> {
-    assert!(depth == 0 && spans.len() == 2);
+    let nested = spans.len() == 1;
+    assert!(depth == 0 && matches!(spans.len(), 1 | 2));
     same_span(spans[0], Span::buffer(0, 0, 2));
-    same_span(spans[1], Span::buffer(0, 2, 4));
+    if !nested {
+        same_span(spans[1], Span::buffer(0, 2, 4));
+    }
     assert!(args.expanded.is_empty() && args.buffers.len() == 1 && args.decoded.len() == 7);
     let data = &args.decoded;
+    assert!(args.native_argv == (data[0] != 0));
     let posix = Pass::from_bytes(data[1], data[2], data[3]);
     let windows = Pass::from_bytes(data[4], data[5], data[6]);
-    assert!(args.native_argv == (data[0] != 0));
     if args.quoting == Quoting::Undecided {
         assert!(args.gnu_response);
         if windows.marker[0] {
@@ -62,8 +65,14 @@ fn expand(args: &mut Arguments, spans: Vec<Span>, depth: usize) -> Result<()> {
         let start = args.decoded.len();
         args.decoded.extend_from_slice(if pass.marker[i] { b"/out:" } else { b"input" });
         args.decoded.push(pass.payload[i]);
-        args.buffers.push(if is_windows { "W" } else { "P" }.to_owned());
-        args.expanded.push(Span::decoded(start, start + 6));
+        let marker = if is_windows { "W@b" } else { "P@b" };
+        args.buffers.push(marker[..if nested && i == 0 { 3 } else { 1 }].to_owned());
+        assert!(start == 7 + i * 6 && args.decoded[start] != b'@');
+    }
+    if nested {
+        super::order::expand_pass(true, &mut args.expanded);
+    } else {
+        super::order::expand_pass(false, &mut args.expanded);
     }
     Ok(())
 }
@@ -74,11 +83,12 @@ fn expand(args: &mut Arguments, spans: Vec<Span>, depth: usize) -> Result<()> {
 #[kani::stub(Arguments::add_link_environment, defaults)]
 #[kani::stub(Arguments::response_options, options)]
 #[kani::stub(Arguments::expand_all, expand)]
+#[kani::stub(bald_native_argv::escape_response, crate::unexpected_escape)]
 #[kani::stub(<anyhow::Error as std::ops::Drop>::drop, crate::unexpected_error_drop)]
 #[kani::stub(std::fmt::format, crate::unexpected_format)]
 #[kani::stub(std::vec::Vec::push, crate::reserved_push)]
 #[kani::stub(std::vec::Vec::reserve, crate::checked_reserve)]
-#[kani::unwind(4)]
+#[kani::unwind(6)]
 fn automatic_discovery_matches_a_fresh_expansion() {
     let native: bool = kani::any();
     let [p, w] = [kani::any::<u8>() & 7, kani::any::<u8>() & 7];
@@ -86,6 +96,7 @@ fn automatic_discovery_matches_a_fresh_expansion() {
     let [a, b, c, d] = [letter(), letter(), letter(), letter()];
     let posix = Pass::from_bytes(p, a, b);
     let windows = Pass::from_bytes(w, c, d);
+    let nested: bool = kani::any();
     let prefix = [u8::from(native), p, a, b, w, c, d];
     let mut args = Arguments {
         native_argv: native,
@@ -94,9 +105,13 @@ fn automatic_discovery_matches_a_fresh_expansion() {
         expanded: Vec::with_capacity(2),
         ..Default::default()
     };
-    args.buffers.push("@a@b".to_owned());
     args.decoded.extend_from_slice(&prefix);
-    let spans = vec![Span::buffer(0, 0, 2), Span::buffer(0, 2, 4)];
+    args.buffers.push("@a@b".to_owned());
+    let mut spans = Vec::with_capacity(2);
+    spans.push(Span::buffer(0, 0, 2));
+    if !nested {
+        spans.push(Span::buffer(0, 2, 4));
+    }
     let Ok(()) = args.expand_cli(spans) else { panic!("automatic expansion failed") };
 
     // Fresh parse under the final policy. An early Windows marker wins;
@@ -109,11 +124,17 @@ fn automatic_discovery_matches_a_fresh_expansion() {
     assert!(args.gnu_response != msvc);
     assert!(args.native_argv == (native || fresh.native));
     assert!(args.buffers.len() == 3 && args.decoded.len() == 19 && args.expanded.len() == 2);
-    assert!(args.buffers[0].as_bytes()[..2] == *b"@a" && args.buffers[0].as_bytes()[2..] == *b"@b");
+    assert!(args.buffers[0] == "@a@b");
     assert!(args.decoded[0] == prefix[0]);
     assert!(args.decoded[1..4] == prefix[1..4] && args.decoded[4..7] == prefix[4..]);
     for i in 0..2 {
-        assert!(args.buffers[1 + i] == if msvc { "W" } else { "P" });
+        let stored = match (msvc, nested && i == 0) {
+            (true, true) => "W@b",
+            (false, true) => "P@b",
+            (true, false) => "W",
+            (false, false) => "P",
+        };
+        assert!(args.buffers[1 + i] == stored);
         same_span(args.expanded[i], Span::decoded(7 + 6 * i, 13 + 6 * i));
         let word = args.text(args.expanded[i]).as_bytes();
         assert!(&word[..3] == if fresh.marker[i] { b"/ou" } else { b"inp" });
@@ -125,6 +146,10 @@ fn automatic_discovery_matches_a_fresh_expansion() {
     kani::cover!(
         !windows.marker[0] && !posix.marker[0] && posix.marker[1] && !args.native_argv && posix.native && a != c,
         "late selector changes the first word and resets native transport"
+    );
+    kani::cover!(
+        nested && !windows.marker[0] && !posix.marker[0] && posix.marker[1] && a != c,
+        "nested selector changes the outer word"
     );
     std::mem::forget(args);
 }

@@ -61,3 +61,16 @@ relr_bitmap_emits_exactly_the_advertised_slots = 2
 
 [bald-eh-frame-rewrite]
 "cie_proofs::conversion_preserves_signed_data_alignment" = 1
+
+[bald-wasm-replace-check]
+"indices::ordered_claims_respect_the_exclusive_end" = 2
+
+[bald-relink-lazy-layout]
+"shape::proofs::wire::wire_crel_edits_only_unrelocated_bytes" = 3
+"shape::proofs::admission::writable_section_and_crel_ranges_are_isolated" = 2
+
+[bald-pe-incr-suffix-order]
+"proofs::long::long_name_placement" = 3
+
+[bald-pe-driver-lld-options]
+"proofs::padding_respects_each_objects_compile_flags" = 6

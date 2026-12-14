@@ -1,11 +1,11 @@
 use super::{NativeOption, classify_option};
 
 // The driver validator is modeled by its answer. All byte strings up to
-// six bytes are admitted, including ones the transport would not forward.
+// twelve bytes are admitted, including ones the transport would not forward.
 #[kani::proof]
-#[kani::unwind(8)]
+#[kani::unwind(14)]
 fn native_option_distinguishes_names_values_and_library_paths() {
-    let bytes: [u8; 6] = kani::any();
+    let bytes: [u8; 12] = kani::any();
     let n: usize = kani::any();
     kani::assume(n <= bytes.len());
     let word = &bytes[..n];
@@ -47,5 +47,9 @@ fn native_option_distinguishes_names_values_and_library_paths() {
         "recognized option with an invalid value"
     );
     kani::cover!(has_name && consulted && !accepts, "unrecognized spelling");
-    kani::cover!(n == 6 && first.is_none(), "no name after all dashes");
+    kani::cover!(n == 12 && first.is_none(), "no name after all dashes");
+    kani::cover!(
+        n == 12 && bytes[..10] == *b"----------" && unsupported && bytes[11] == 255,
+        "accepted spelling after ten dashes with an invalid value"
+    );
 }

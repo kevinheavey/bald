@@ -131,8 +131,7 @@ impl Patch {
         bald_output_io::stage_for_patch(output, &file, transaction, bald_output_io::OutputMode::Executable)?;
         for (data, copies) in self.inputs.iter().zip(&self.copies) {
             for copy in copies {
-                let start = usize::try_from(copy.output)?;
-                image[start..start + copy.source.len()].copy_from_slice(&data[copy.source.clone()]);
+                copy.apply(data, &mut image)?;
             }
         }
         drop(image);

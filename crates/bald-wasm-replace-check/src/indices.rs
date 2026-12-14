@@ -277,3 +277,41 @@ fn three_claims_preserve_the_exact_disjoint_set() {
         kani::cover!(i == 2 && count == 2 && !fits && end <= u128::from(u64::MAX), "overlap refused");
     }
 }
+
+// Observe the actual BTreeMap after a successful publication. A claim
+// ending exactly at the stored start must ignore it. Every greater
+// bound must select its end, including the byte reserved by empty data.
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(2)]
+fn ordered_claims_respect_the_exclusive_end() {
+    let (base, len, bound): (u64, u64, u64) = kani::any();
+    let end = u128::from(base) + if len == 0 { 1 } else { u128::from(len) };
+    kani::assume(end <= u128::from(u64::MAX));
+    let mut claims = Claimed::default();
+    assert!(claims.claim(base, len) == Some(ClaimedRange(base)));
+    assert!(claims.preceding_end(bound) == (bound > base).then_some(end as u64));
+    kani::cover!(base > 0 && bound == base && len > 0, "reverse adjacent segment excludes its successor");
+    kani::cover!(base == u64::MAX - 1 && bound == u64::MAX && len == 0, "empty segment reserves the last byte");
+}
+
+#[test]
+fn reverse_adjacent_claims_fill_the_ordered_map_across_nodes() {
+    // Insert 128 touching intervals, alternating three-byte and empty
+    // segments. Each reverse insertion ends exactly at the next start.
+    for origin in [0, u64::MAX - 256] {
+        let mut claims = Claimed::default();
+        for i in (0..64).rev() {
+            let at = origin + 4 * i;
+            assert_eq!(claims.claim(at + 1, 3), Some(ClaimedRange(at + 1)));
+            assert_eq!(claims.claim(at, 0), Some(ClaimedRange(at)));
+            assert_eq!(claims.claim(at, 2), None);
+            assert_eq!(claims.claim(at + 2, 1), None);
+        }
+        let expected = (0..64).flat_map(|i| {
+            let at = origin + 4 * i;
+            [(at, at + 1), (at + 1, at + 4)]
+        });
+        assert!(claims.0.into_iter().eq(expected));
+    }
+}

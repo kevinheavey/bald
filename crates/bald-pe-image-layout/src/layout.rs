@@ -244,10 +244,15 @@ fn place_sections_impl<const EXPLICIT: bool>(
     })
 }
 
+/// A header number must fit both at initial layout and when appending .reloc.
+pub fn next_section_number(index: usize) -> Result<u16, std::num::TryFromIntError> {
+    u16::try_from(index.saturating_add(1))
+}
+
 /// Assign header numbers in place, retaining hidden ranges as unnumbered.
 pub fn number_sections(prepared: &mut Prepared<'_>) -> Result<()> {
     for (index, &out) in prepared.order.iter().enumerate() {
-        let number = u16::try_from(index + 1).map_err(|e| int_context(e, "too many PE output sections"))?;
+        let number = next_section_number(index).map_err(|e| int_context(e, "too many PE output sections"))?;
         prepared.outsecs[out.index()].number = std::num::NonZeroU16::new(number);
     }
     number_merged(prepared);
@@ -321,7 +326,8 @@ pub fn append_base_relocations(
     checked_pe_size(image_end, "image size")?;
     let output_size = usize::try_from(file_size).map_err(|e| int_context(e, "PE file size exceeds usize"))?;
     let output_offset = usize::try_from(file_offset).map_err(|e| int_context(e, "PE file offset exceeds usize"))?;
-    let number = u16::try_from(prepared.order.len() + 1).map_err(|e| int_context(e, "too many PE output sections"))?;
+    let number =
+        next_section_number(prepared.order.len()).map_err(|e| int_context(e, "too many PE output sections"))?;
     prepared.outsecs.push(OutSec {
         number: std::num::NonZeroU16::new(number),
         name: b".reloc".to_vec(),

@@ -393,3 +393,55 @@ fn insert_reflow_keeps_headers_for_page_aligned_code_and_low_nobits() {
         }
     }
 }
+
+#[test]
+fn gnu_multiple_loads_resolve_at_by_phdr_index() {
+    use bald_elf_types::Arch;
+    use bald_layout_script_phdr::bases::load_addresses;
+    use bald_layout_script_state::ScriptSymbols;
+
+    // The non-LOAD between the two declarations occupies a PHDR index
+    // without occupying a LOAD group. Only the first LOAD maps headers.
+    let script = bald_script_parse::parse_linking_for(
+        "PHDRS { text PT_LOAD FILEHDR PHDRS AT(0x900000); note PT_NOTE; data PT_LOAD AT(0xb00000); }
+         SECTIONS { .text : { *(.text) } :text .data : { *(.data) } :data }",
+        None,
+        false,
+        false,
+    )
+    .unwrap()
+    .sections
+    .unwrap();
+    for load_headers in [false, true] {
+        let mut outputs = [output(b".text", 0x401000, 6), output(b".data", 0x402000, 3)];
+        for (i, section) in outputs.iter_mut().enumerate() {
+            section.set_script_index(i);
+        }
+        let headers = 64 + 3 * 56;
+        let physical = load_addresses(
+            &script,
+            &outputs,
+            ScriptSymbols { values: &Default::default(), sections: &Default::default() },
+            &Default::default(),
+            headers,
+            4096,
+            Arch::X86_64,
+        )
+        .unwrap();
+        let order = [OutputSectionId::from_u32(0), OutputSectionId::from_u32(1)];
+        let laid = layout(
+            &mut outputs,
+            &order,
+            headers,
+            0x400000,
+            SegmentPolicy { load_headers, physical: &physical, ..policy(&script, SegmentRules::gnu(false)) },
+        )
+        .unwrap();
+        assert_eq!(laid.segments.len(), 2);
+        assert_eq!(laid.segments[0].vaddr, if load_headers { 0x400000 } else { 0x401000 });
+        assert_eq!(laid.segments[0].paddr, if load_headers { 0x900000 } else { 0x901000 });
+        assert_eq!(outputs[0].lma.get(), 0x900000 + outputs[0].offset.get());
+        assert_eq!(outputs[1].lma.get(), 0xb00000);
+        assert_eq!(laid.segments[1].paddr, 0xb00000);
+    }
+}

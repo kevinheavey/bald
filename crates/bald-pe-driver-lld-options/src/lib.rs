@@ -130,10 +130,43 @@ pub fn pdb_environment(
     ]
 }
 
+#[cfg(any(test, kani))]
+fn record(machine: u16, flags: u32) -> [u8; 100] {
+    let mut data = [0u8; 100];
+    data[..2].copy_from_slice(&machine.to_le_bytes());
+    data[2] = 1;
+    data[20..28].copy_from_slice(b".debug$S");
+    data[36] = 40;
+    data[40] = 60;
+    // C13 signature followed by one S_COMPILE3 record.
+    data[60] = 4;
+    data[64] = 0xf1;
+    data[68] = 28;
+    data[72] = 26;
+    data[74] = 0x3c;
+    data[75] = 0x11;
+    data[76..80].copy_from_slice(&flags.to_le_bytes());
+    data
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use bald_coff_types::{IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64, IMAGE_FILE_MACHINE_I386};
+
+    #[test]
+    fn only_marked_objects_receive_explicit_padding() {
+        let (unmarked, marked) = (record(IMAGE_FILE_MACHINE_I386, 0), record(IMAGE_FILE_MACHINE_I386, 1 << 14));
+        let mut objects = [
+            CoffObject::parse("a.obj", &unmarked).unwrap(),
+            CoffObject::parse("b.obj", &marked).unwrap(),
+            CoffObject::parse("c.obj", &marked).unwrap(),
+        ];
+        objects[0].hotpatch_padding = 11;
+        let args = PeArgs { function_pad_min: FunctionPadding::Bytes(u32::MAX), ..PeArgs::default() };
+        function_padding(&mut objects, &args, IMAGE_FILE_MACHINE_I386).unwrap();
+        assert_eq!(objects.map(|o| o.hotpatch_padding), [11, u32::MAX, u32::MAX]);
+    }
 
     #[test]
     fn only_the_default_depends_on_the_machine() {
