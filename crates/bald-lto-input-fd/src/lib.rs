@@ -143,3 +143,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(all(kani, unix))]
+mod backing_proof;

@@ -25,27 +25,8 @@ use windows_sys::Win32::System::Threading::{INFINITE, OpenProcess, PROCESS_SYNCH
 /// set for the worker only.
 const WORKER: &str = bald_env::Var::InternalEarlyExitWorker.name();
 
-#[derive(Clone, Copy)]
-pub(super) struct NotifyPipe(pub(super) usize);
+include!("worker_handles.rs");
 struct ParentPid(u32);
-#[derive(PartialEq)]
-struct InheritedCallerHandle(usize);
-
-enum WorkerLaunch {
-    ExplicitHandles(NotifyPipe),
-    InheritAll(NotifyPipe),
-}
-
-impl WorkerLaunch {
-    fn spawn(self, program: &Path) -> Option<Child> {
-        match self {
-            // No caller handles accompany the explicit list. Their numeric
-            // values could identify unrelated files in the worker.
-            Self::ExplicitHandles(pipe) => spawn_worker(program, pipe),
-            Self::InheritAll(pipe) => spawn_inheriting(program, pipe),
-        }
-    }
-}
 
 impl NotifyPipe {
     fn payload(self, callers: &[InheritedCallerHandle]) -> String {
@@ -58,15 +39,6 @@ impl NotifyPipe {
             write!(value, "{}", caller.0).unwrap();
         }
         value
-    }
-}
-
-impl InheritedCallerHandle {
-    fn close(self, pipe: NotifyPipe, ours: &[usize]) {
-        if self.0 != 0 && self.0 != pipe.0 && !ours.contains(&self.0) {
-            // SAFETY: the parent lists only inheritable handles, once each.
-            unsafe { CloseHandle(self.0 as HANDLE) };
-        }
     }
 }
 
@@ -190,7 +162,7 @@ impl Child {
     }
 }
 
-fn spawn_inheriting(program: &Path, pipe: NotifyPipe) -> Option<Child> {
+fn caller_handles() -> Vec<InheritedCallerHandle> {
     // The caller's standard output and error, when the worker inherits them
     // as they are: spawning gives it copies of its own to write to.
     let mut callers: Vec<InheritedCallerHandle> = [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE]
@@ -207,9 +179,13 @@ fn spawn_inheriting(program: &Path, pipe: NotifyPipe) -> Option<Child> {
         })
         .collect();
     callers.dedup();
+    callers
+}
+
+fn spawn_inheriting(program: &Path, pipe: NotifyPipe, callers: &[InheritedCallerHandle]) -> Option<Child> {
     std::process::Command::new(program)
         .args(std::env::args_os().skip(1))
-        .env(WORKER, pipe.payload(&callers))
+        .env(WORKER, pipe.payload(callers))
         .spawn()
         .ok()
         .map(Child::Std)
@@ -224,7 +200,7 @@ fn spawn_inheriting(program: &Path, pipe: NotifyPipe) -> Option<Child> {
 /// and cargo waited that long for rustc's output: an edit of ruff's dev
 /// build took 5.2 s instead of 2.2 with /INCREMENTAL, and 2.6 s instead of
 /// 2.2 without. `None` if spawning fails.
-fn spawn_worker(program: &Path, pipe: NotifyPipe) -> Option<Child> {
+fn spawn_worker(program: &Path, pipe: NotifyPipe, callers: &[InheritedCallerHandle]) -> Option<Child> {
     use std::os::windows::ffi::OsStrExt as _;
     use windows_sys::Win32::Foundation::{DUPLICATE_SAME_ACCESS, DuplicateHandle};
     use windows_sys::Win32::System::Console::STD_INPUT_HANDLE;
@@ -273,7 +249,7 @@ fn spawn_worker(program: &Path, pipe: NotifyPipe) -> Option<Child> {
         let line = GetCommandLineW();
         std::slice::from_raw_parts(line, (0..).take_while(|&i| *line.add(i) != 0).count() + 1).to_vec()
     };
-    let (name, value) = (wide(WORKER.as_ref()), wide(pipe.payload(&[]).as_ref()));
+    let (name, value) = (wide(WORKER.as_ref()), wide(pipe.payload(callers).as_ref()));
     let mut information: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
     // SAFETY: the list lives in `list` until deleted below; `inherit` and the
     // startup record outlive the call. The CLI runs this before any thread

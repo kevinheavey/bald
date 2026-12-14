@@ -66,3 +66,49 @@ fn layout_partitions_and_sentinel() {
         kani::cover!(n == 512, "two pages");
     }
 }
+
+#[kani::proof]
+fn unplaced_symbol_cannot_contribute_a_function_or_boundary() {
+    use super::{UnwindEntry, symbol_offset};
+    use bald_macho_types::{N_EXT, N_SECT, N_UNDF, Nlist64};
+    let (defined, live): (bool, bool) = kani::any();
+    let (base, input, out, value, addend): (u64, u64, u64, u64, u64) = kani::any();
+    let (length, encoding, lsda_off): (u32, u32, Option<u32>) = kani::any();
+    let symbol = Nlist64 {
+        n_strx: 1,
+        n_type: N_EXT | if defined { N_SECT } else { N_UNDF },
+        n_sect: u8::from(defined),
+        n_desc: 0,
+        n_value: value,
+    };
+    let mut looked_up = false;
+    let offset = symbol_offset(&symbol, &addend.to_le_bytes(), 0, base, || {
+        looked_up = true;
+        live.then_some((out, input))
+    });
+    assert!(looked_up == defined);
+
+    // Form the relocated address modulo 2^64 in wider arithmetic.
+    let absolute =
+        (u128::from(out) + u128::from(value) + u128::from(addend) + (1u128 << 64) - u128::from(input)) as u64;
+    let addressable = defined && live && absolute >= base;
+    assert!(offset.is_some() == addressable);
+    let pair = offset
+        .and_then(|address| UnwindEntry { func_off: address.try_into().ok()?, encoding, lsda_off }.with_end(length));
+    let end = u128::from(absolute.wrapping_sub(base)) + u128::from(length);
+    assert!(pair.is_some() == (addressable && end <= u128::from(u32::MAX)));
+    if let Some([entry, boundary]) = pair {
+        assert!(u64::from(entry.func_off) == absolute - base);
+        assert!(entry.encoding == encoding && entry.lsda_off == lsda_off);
+        assert!(u128::from(boundary.func_off) == end && boundary.encoding == 0 && boundary.lsda_off.is_none());
+        kani::cover!(base == 0 && entry.func_off == 0 && length > 0, "placed at image offset zero");
+        kani::cover!(base > 0 && boundary.func_off == u32::MAX, "last representable boundary");
+    } else {
+        kani::cover!(
+            base == 0 && defined && !live && length > 0 && encoding != 0,
+            "stripped named function at base zero"
+        );
+        kani::cover!(addressable && end > u128::from(u32::MAX), "boundary does not fit");
+        kani::cover!(!defined && !looked_up, "import has no section");
+    }
+}

@@ -3,7 +3,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current catalog covers 145 harnesses with 650 goals. Native
+goals. The current catalog covers 161 harnesses with 715 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -833,6 +833,8 @@ two symbols under arbitrary SysV links or GNU chains and bloom bits, with
 an unwind bound of six. The mutations allow a missing SysV row or one
 missing GNU bloom probe.
 
+## Historical linker decisions across formats
+
 * [X139](../crates/bald-elf-replace-spans/src/cursor/proofs.rs) runs the template
   reservation used by the ELF planner with an arbitrary remaining interval and
   power-of-two alignment. It checks the RELRO choice, failure without cursor
@@ -875,10 +877,105 @@ missing GNU bloom probe.
   the heap base. This covers the growth part of the fix. Export of newly reached
   archive members remains outside the proof.
 
+* [X146](../crates/bald-pe-relink-artifact/tests/kani/drift.rs) checks `Proof::read`
+  on a drifted PE side output. It computes the image's timestamp change and checks
+  retained bytes or the PDB association. The model supplies arbitrary stat fields, a
+  content word and symbolic GUID and age observations, including missing
+  observations.
+
+* [X147](../crates/bald-elf-replace-relink/tests/kani/outcome.rs) exercises the
+  production outcome handling in `bald_elf_replace_relink::run` on a symbolic
+  placement result and zero to three cached warning tags. A recording sink and clock
+  check the result and exact sequence, including duplicates, with no replay on
+  refusal.
+
+* [X148](../crates/bald-lto-input-fd/src/backing_proof.rs) follows `Module::direct`,
+  `Module::descriptor` and `Source::reopen` with arbitrary two-byte original,
+  on-disk, repaired and rewritten contents. The Unix model assumes successful file
+  I/O and staging, no mapped-file shortcut and a generation that changes on rewrite.
+
+* [X149](../crates/bald-wasm-load-order/src/load_order/proofs.rs) checks two nested
+  strong references through `Replay::reference` and `extract`. It varies both
+  trigger indices and whether a file already completed. It checks COMDAT parse
+  starts, member identities and both suspension records used by signature ordering.
+  The model supplies the two input cursors, checks preallocated vector capacity and
+  fixes the unused hash seed. Downstream variant sorting and discarded-symbol
+  binding remain outside this check.
+
+* [X150](../crates/bald-layout-script-state/tests/kani/discarded.rs) checks the GNU
+  `LayoutEnv::defined` decision and `ObjSym::value` for both command-line orders and
+  self-default queries. Both symbols read as zero. The discarded input remains
+  defined after the script. The proof supplies an opening observation and
+  single-entry lookups without competing definitions. It excludes input resolution
+  and PROVIDE selection.
+
+* [X151](../crates/bald-macho-unwind/src/proofs.rs) runs the external UNSIGNED
+  resolver's `symbol_offset` and `UnwindEntry::with_end` for one defined symbol or
+  import, an optional placement, arbitrary 64-bit addresses, little-endian addend
+  and image base, 32-bit length and encoding and optional LSDA. Widened arithmetic
+  checks offset eligibility, function row and zero-encoding boundary for
+  representable pairs.
+
+* [X152](../crates/bald-pe-incr-pdb/src/proofs.rs) runs `alias_edits` and
+  `AliasEdits::apply` with one alias, one ledger entry, a patched caller and a
+  possible outside caller. The decoded ledger, reference lists, symbols and sets use
+  one-key models with nonzero one-byte names.
+
+* [X153](../crates/bald-pe-incr-pdb/src/proofs.rs) follows `alias_edits` through
+  `AliasEdits::apply` and the driver's `alias_publics` construction. It models one
+  decoded alias, one patched object, at most one previous caller, one-byte names,
+  one-key sets and one resolved output with arbitrary offset, section number and
+  provider key.
+
+* [X154](../crates/bald-layout-assign-records/tests/kani/spelling.rs) feeds
+  `symtab_record_unless` into the production `localize_script_records` loop for one
+  global or weak symbol, in fast and general storage. The serial model uses a scalar
+  byte search and symbolic script decisions for literal and stripped names, without
+  inherited nodes or a hidden-local override. The proof checks the final symbol
+  binding.
+
+* [X155](../crates/bald-pe-driver-relink/src/proofs.rs) checks the diagnostic branch
+  after a modeled proof miss or PDB change-time mismatch. It varies link counts,
+  missing metadata, optional PDB and statistics settings and checks both the
+  diagnostic and which paths were queried.
+
+* [X156](../crates/bald-subprocess/src/worker_proofs.rs) follows the `WorkerLaunch`
+  selection through `InheritedCallerHandle::close` for an arbitrary witness. The
+  model supplies two distinct inheritable handles, assumes lossless numeric
+  transport and records close calls without running Windows. A worker handle may
+  reuse a numeric value from the caller.
+
+* [X157](../crates/bald-pe-incr/tests/kani/servers.rs) runs the PE object-change
+  gate and `unchanged_modules` on an optional changed server. A reader supplies one
+  mapped server, a one-byte GUID and one saved type record. Zero to three new bytes
+  represent missing data, truncation, replacement or growth.
+
+* [X158](../crates/bald-macho-symtab-events/src/proofs.rs) checks the
+  `FunctionStabs::forward` transition used in `forward_debug_map` with two
+  successive named functions and their anonymous sizes. It varies addresses,
+  descriptors, lengths and independent folding and translation outcomes through
+  callbacks. The proof checks emitted records, name interning, suppression of orphan
+  sizes and resumption.
+
+* [X159–X160](../crates/bald-output-patch/tests/kani/pages.rs) check
+  `relro_off_shared_page` with a disjoint preceding section of arbitrary type,
+  representable ends and any power-of-two page. The proof checks the first protected
+  byte against the last occupied byte, both range ends and exclusion of TLS
+  zero-fill. For two ordered nonoverlapping LOADs on 4 KiB pages with a congruent,
+  representable file mapping, `empty_load_offset` must preserve the file page of the
+  preceding final byte.
+
+* [X161](../crates/bald-version-script/tests/kani/memo.rs) calls `classify_global`
+  as a writer before `with_default_version`, then as a reader and writer after
+  insertion. A stable two-row table covers either named node, hidden symbols and
+  unmatched globals. Single-threaded models provide zeroed slots, unique node
+  ownership, front insertion, exact-index shifts and pattern results. The production
+  methods perform the cache lookup, code conversion, invalidation and updates.
+
 ## Production fault replay
 
 The [composition catalog](../scripts/kani-compositions.tsv) assigns
-one edit to each of the 145 harnesses. X01 through X21
+one edit to each of the 161 harnesses. X01 through X21
 require 65 explicit witnesses, including two new GC cases. X22 through
 X24 require seven, X25 through X27 ten and X28 through X36 thirty.
 X37 and X38 require seven more witnesses and X39 through X41 twelve.
@@ -897,6 +994,7 @@ X121 through X125 add 22. X126 through X132 add 44.
 
 X133 through X138 add 15.
 X139 through X145 add 37.
+X146 through X161 add 65.
 
 The sort equivalence proof now feeds two even addresses to the production
 ELF64 encoder and checks the reordered sites, first word and encoded

@@ -248,6 +248,8 @@ impl LayoutEnv<'_> {
             .map(|(o, _)| o)
     }
 }
+include!("defined.rs");
+
 impl BaseEnv for LayoutEnv<'_> {
     fn section_ref_processed(&self, section: &SectionRef) -> bool {
         match section {
@@ -316,46 +318,7 @@ impl BaseEnv for LayoutEnv<'_> {
         .value(name, || self.objsyms.get(name).and_then(|symbol| symbol.value(self.outsecs)))
     }
     fn defined(&self, name: &[u8]) -> bool {
-        if self.sc.cli_defined.contains(self.sc.lld, name) {
-            return true;
-        }
-        if let Some(value) =
-            self.defined_at.and_then(|(id, facts)| bald_script_early::observed_defined(facts, id, name))
-        {
-            // Opening facts may describe INSERT assignments that execute later
-            // in layout order. GNU DEFINED needs this pass's writes or actual
-            // input definitions; a self-default also excludes DSO placeholders.
-            let self_default = self.assignment == Some(name);
-            if (self_default || !self.sc.lld)
-                && !self.objsyms.get(name).is_some_and(|symbol| {
-                    matches!(
-                        symbol,
-                        ObjSym::Abs(_) | ObjSym::Sec { .. } | ObjSym::Common { .. } | ObjSym::Merged { .. }
-                    ) || matches!(symbol, ObjSym::Discarded)
-                        || !self_default && matches!(symbol, ObjSym::Output(..) | ObjSym::DefinedOnly)
-                })
-                && !self.syms.contains_key(name)
-                && !self.body.contains_key(name)
-            {
-                return false;
-            }
-            // Native definitions remain visible after input resolution. Later
-            // script/CLI absolute values must still obey the recorded order.
-            return value
-                || !self.sc.lld
-                    && (self.syms.contains_key(name)
-                        || self.body.contains_key(name)
-                        || matches!(
-                            self.objsyms.get(name),
-                            Some(
-                                ObjSym::Sec { .. } | ObjSym::Common { .. } | ObjSym::Merged { .. } | ObjSym::Discarded
-                            )
-                        ));
-        }
-        self.sc.cli_defined.contains(self.sc.lld, name)
-            || self.body.contains_key(name)
-            || self.syms.contains_key(name)
-            || self.objsyms.get(name).is_some_and(|symbol| !matches!(symbol, ObjSym::Bound(_) | ObjSym::Undefined(_)))
+        defined(self, name)
     }
     fn symbol_section(&self, name: &[u8]) -> Option<SectionRef> {
         self.symbol_provenance(name).0
@@ -990,4 +953,9 @@ impl PassInputs<'_> {
     pub fn gnu_relro_adjusted(&self) -> bool {
         !self.lld && matches!(self.previous_relro_len, Some(bald_script_relro_types::RelroAdjustment::Start(..)))
     }
+}
+
+#[cfg(kani)]
+mod proofs {
+    include!("../tests/kani/discarded.rs");
 }

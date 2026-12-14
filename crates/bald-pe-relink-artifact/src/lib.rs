@@ -80,12 +80,7 @@ impl Proof {
         // whose times moved must take. A small artifact the replay payload
         // keeps must still hold its bytes; the PDB, too large to keep, is
         // trusted on its file and size and on naming the image (GUID, age).
-        let dated = cache.loaded().and_then(|loaded| {
-            let image = bald_output_stat::stat_output(request.output())?.identity;
-            ((image.inode, image.device, image.size) == (loaded.out_ino, loaded.out_dev, loaded.out_size)
-                && image.mtime_ns != loaded.out_mtime_ns)
-                .then_some(image.mtime_ns)
-        });
+        let dated = include!("dated.rs");
         let current = sides.proof();
         let drifted = (old != current).then(|| sides.time_drift(&old, dated)).flatten();
         let intact = old == current || drifted.is_some();
@@ -127,22 +122,7 @@ impl Proof {
             return None;
         }
         let drifted = drifted.unwrap_or_default();
-        for path in &drifted {
-            let kept = (sealed.then(|| maps.iter().find(|(p, _)| p == path))).flatten().and_then(|(_, a)| a.bytes());
-            let holds = kept.is_some_and(|kept| std::fs::read(path).is_ok_and(|now| now == kept));
-            // GUID and age survive edits elsewhere in the PDB. Only accept
-            // this proof when the build tool re-dated both outputs together.
-            let redated_pdb = || {
-                request.options.pdb.as_ref() == Some(path)
-                    && dated.is_some_and(|time| {
-                        bald_output_stat::stat_output(path).is_some_and(|stat| stat.identity.mtime_ns == time)
-                    })
-                    && pdb_names_image(request.output(), path)
-            };
-            if !holds && !redated_pdb() {
-                return None;
-            }
-        }
+        include!("drifted.rs");
         let status = if !intact {
             SideOutputProof::Restore(allowed.into_iter().map(Path::to_path_buf).collect())
         } else if !drifted.is_empty() {
@@ -346,4 +326,9 @@ pub fn record(context: &bald_input_load::InputContext<'_>, cache: CacheCommit<'_
             let _ = std::fs::remove_file(&path);
         }
     });
+}
+
+#[cfg(kani)]
+mod drift_proofs {
+    include!("../tests/kani/drift.rs");
 }
