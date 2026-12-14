@@ -1,5 +1,4 @@
 mod debug;
-mod script_frames;
 use bald_gc_edges::parent::ParentWord;
 use bald_gc_pre::GcPre;
 use bald_resolve_types::{Definition, GcParents};
@@ -192,28 +191,10 @@ pub fn kept_metadata_targets(
     roots
 }
 
-/// A replacement script discards unrooted frames before the debug ownership
-/// test. Inserted and default scripts retain the normal frame policy.
-#[derive(Clone, Copy)]
-pub enum FramePolicy {
-    Retain,
-    PruneUnrooted,
-}
+include!("script_frames.rs");
 
-pub fn sweep_gnu(
-    par: &bald_par::Par,
-    pre: &GcPre,
-    live: &Live,
-    files: &[FileRef<'_>],
-    resolution: &bald_resolve_types::Resolution<'_>,
-    discarded: &mut [Option<Vec<bool>>],
-    policy: FramePolicy,
-) {
-    if matches!(policy, FramePolicy::PruneUnrooted) {
-        script_frames::sweep(live, files, discarded);
-    }
-    sweep_metadata(par, pre, live, files, resolution, discarded);
-}
+#[cfg(kani)]
+mod frame_proofs;
 
 /// GNU drops ordinary metadata that refers into collected code. A COMDAT
 /// loss predating GC still diagnoses, and debug/unwind holders keep tombstones.
@@ -228,31 +209,7 @@ fn sweep_metadata(
     let mut dropped = Vec::new();
     let mut debug_candidates = Vec::new();
     for (file, object) in files.iter().enumerate() {
-        // GNU keeps ungrouped special sections only for objects with live code/data.
-        let has_live_alloc = object.sections.iter().enumerate().any(|(section, header)| {
-            header.sh_flags & bald_elf_types::SHF_ALLOC != 0
-                && header.sh_type != bald_elf_types::SHT_NOTE
-                && (live.get(InputSectionId::from_usize_unchecked(file, section))
-                    || pre.collectable[file].get(section / 64).is_none_or(|word| word & (1u64 << (section % 64)) == 0))
-                && !discarded[file].as_ref().is_some_and(|mask| mask[section])
-        });
-        if !has_live_alloc {
-            for (section, header) in object.sections.iter().enumerate() {
-                if header.sh_flags & (bald_elf_types::SHF_ALLOC | bald_elf_types::SHF_GROUP) == 0
-                    && header.sh_type != bald_elf_types::SHT_NOTE
-                    && object.sec_class[section].named()
-                    && !live.get(InputSectionId::from_usize_unchecked(file, section))
-                {
-                    if bald_layout_bin_names::gnu_debugging_section(object.section_name(header)) {
-                        if !discarded[file].as_ref().is_some_and(|mask| mask[section]) {
-                            debug_candidates.push(InputSectionId::from_usize_unchecked(file, section));
-                        }
-                    } else {
-                        discarded[file].get_or_insert_with(|| vec![false; object.sections.len()])[section] = true;
-                    }
-                }
-            }
-        }
+        mark_debug_candidates(object, file, pre, live, discarded, &mut debug_candidates);
         if !object.name_flags.gc_metadata() {
             continue;
         }

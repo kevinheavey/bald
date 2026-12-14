@@ -756,9 +756,8 @@ fn expand_input_script<'link>(
                 Some(script) => script.resolve(&entry.path),
                 None => main_script.resolve(&entry.path),
             };
-            let mut searched = false;
-            let resolved = if direct.is_absolute() {
-                probe(context.input, direct).unwrap_or_else(|path| path)
+            let (resolved, searched) = if direct.is_absolute() {
+                (probe(context.input, direct).unwrap_or_else(|path| path), false)
             } else {
                 let parent = if let Some(script) = included {
                     bald_script_text::script_parent(&script.path)
@@ -773,14 +772,7 @@ fn expand_input_script<'link>(
                 } else {
                     parent.join(&entry.path)
                 };
-                let libraries = &context.libraries;
-                let probe = |candidate| libraries.probe_script_input(par, context.input, candidate, &entry.path);
-                probe(local).or_else(|_| probe(direct.clone())).unwrap_or_else(|_| {
-                    searched = true;
-                    (libraries.all_dirs(context.input).map(|dir| dir.join(&entry.path)))
-                        .find_map(|candidate| probe(candidate).ok())
-                        .unwrap_or(direct)
-                })
+                context.libraries.search_script_input(par, context.input, &entry.path, local, direct)
             };
             if checks_entries {
                 context.input.check_not_output(&entry.path.to_string_lossy(), &resolved)?;

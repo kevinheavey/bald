@@ -295,7 +295,7 @@ impl<'a> LibrarySearch<'a> {
             }
             None => Target::of_file_depth(path, 0, big, Some(input_context), &mut dependencies),
         };
-        if found.is_none_or(|found| found == target) {
+        if matches_target(target, found) {
             return true;
         }
         eprintln!("bald: skipping incompatible {} when searching for {searched}", path.display());
@@ -321,21 +321,6 @@ impl<'a> LibrarySearch<'a> {
         name: &str,
     ) -> Result<PathBuf, PathBuf> {
         self.probe_compatible_for(par, context, path, format_args!("-l{name}"))
-    }
-
-    /// Probe a candidate for a script's `INPUT`/`GROUP` name: GNU ld skips
-    /// one built for another target and searches on, as for `-l`.
-    pub fn probe_script_input(
-        &self,
-        par: &bald_par::Par,
-        context: &InputContext<'_>,
-        path: PathBuf,
-        name: &Path,
-    ) -> Result<PathBuf, PathBuf> {
-        if context.lld() {
-            return probe(context, path);
-        }
-        self.probe_compatible_for(par, context, path, format_args!("{}", name.display()))
     }
 
     fn probe_compatible_for(
@@ -473,6 +458,11 @@ impl<'a> LibrarySearch<'a> {
         .ok_or_else(|| missing_library(input_context, name))
     }
 }
+
+include!("script.rs");
+
+#[cfg(kani)]
+mod proofs;
 
 /// GNU ld skips a found library built for another target. ld.lld does so
 /// too once `-m` names the target (LLD #102490: it refused a host script

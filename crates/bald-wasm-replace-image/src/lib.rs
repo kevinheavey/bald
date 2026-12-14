@@ -305,9 +305,11 @@ pub fn shifted(writes: &mut [(u64, Vec<u8>)], end: Option<usize>, shift: u64) {
     }
 }
 
-/// Record `value` for `key`, or that `key` has no one value.
-pub fn unique<K: std::hash::Hash + Eq, V: PartialEq>(map: &mut hashbrown::HashMap<K, Option<V>>, key: K, value: V) {
-    map.entry(key).and_modify(|old| *old = old.take().filter(|old| *old == value)).or_insert(Some(value));
+include!("locals.rs");
+
+#[cfg(any(kani, test))]
+mod local_proofs {
+    include!("../tests/kani/locals.rs");
 }
 
 /// `name`'s place in `map` (functions or data, by name: place and object)

@@ -105,7 +105,31 @@ enum HighParts {
     Many(FxHashMap<u64, i64>),
     Dense(DenseRange<i64>),
 }
+enum LowError {
+    Missing,
+    Got,
+    Carry(i64, i64),
+}
 impl HighParts {
+    #[inline(always)]
+    fn paired_low(&self, label: u64, addend: i64, lld: bool, got: impl FnOnce() -> bool) -> Result<i64, LowError> {
+        let value = self.get(label).ok_or(LowError::Missing)?;
+        // LLD ignores the addend, as its scan warns.
+        if lld || addend == 0 {
+            return Ok(value);
+        }
+        // GNU ld adds it only when the original high part still holds.
+        if got() {
+            return Err(LowError::Got);
+        }
+        let part = |v: i64| v.wrapping_add(0x800) & !0xfff;
+        let added = value.wrapping_add(addend);
+        if part(value) != part(added) {
+            return Err(LowError::Carry(part(value), part(added)));
+        }
+        Ok(added)
+    }
+
     fn insert(&mut self, address: u64, value: i64, bounds: impl FnOnce() -> (u64, u64, usize, bool)) {
         match self {
             Self::Empty => *self = Self::One(address, value),
@@ -549,28 +573,18 @@ pub fn apply_section<'link, const BE: bool>(
             if !layout.lld && rela.r_addend != 0 && label.sym_type() == bald_elf_types::STT_SECTION {
                 return Err(err("dangerous relocation: %pcrel_lo section symbol with an addend"));
             }
-            let value = hi.get(label.st_value).ok_or_else(|| err("has no matching PCREL_HI20"))?;
-            // LLD ignores the addend, as its scan warns.
-            if layout.lld || rela.r_addend == 0 {
-                return Ok(value);
-            }
-            // GNU ld adds it where the high part, written without it, still
-            // holds: not to a GOT slot's address, nor past a carry into it.
-            let high = relas.iter().find(|high| high.r_offset == label.st_value && is_pcrel_hi20(high.rtype()));
-            if high.is_some_and(|high| high.rtype() == R_RISCV_GOT_HI20) {
-                return Err(err("dangerous relocation: %pcrel_lo with addend isn't allowed for R_RISCV_GOT_HI20"));
-            }
-            let part = |v: i64| v.wrapping_add(0x800) & !0xfff;
-            let added = value.wrapping_add(rela.r_addend);
-            if part(value) != part(added) {
-                return Err(err(&format!(
-                    "dangerous relocation: %pcrel_lo overflow with an addend, the value of %pcrel_hi is {:#x} \
-                     without any addend, but may be {:#x} after adding the %pcrel_lo addend",
-                    part(value),
-                    part(added)
-                )));
-            }
-            Ok(added)
+            let got = || {
+                let high = relas.iter().find(|high| high.r_offset == label.st_value && is_pcrel_hi20(high.rtype()));
+                high.is_some_and(|high| high.rtype() == R_RISCV_GOT_HI20)
+            };
+            hi.paired_low(label.st_value, rela.r_addend, layout.lld, got).map_err(|reason| match reason {
+                LowError::Missing => err("has no matching PCREL_HI20"),
+                LowError::Got => err("dangerous relocation: %pcrel_lo with addend isn't allowed for R_RISCV_GOT_HI20"),
+                LowError::Carry(before, after) => err(&format!(
+                    "dangerous relocation: %pcrel_lo overflow with an addend, the value of %pcrel_hi is {before:#x} \
+                     without any addend, but may be {after:#x} after adding the %pcrel_lo addend"
+                )),
+            })
         };
         match rtype {
             R_RISCV_32 => {
@@ -976,4 +990,9 @@ mod high_part_tests {
         assert_eq!(index.get(8), Some(50));
         assert_eq!(index.get(12), None);
     }
+}
+
+#[cfg(kani)]
+mod proofs {
+    include!("../tests/kani/low.rs");
 }
