@@ -71,10 +71,19 @@ by whole words preserves parity, and `Bitmap<WORD>` uses the same width
 for insertion and flushing. These types leave the sorted-input and
 target-width assumptions of the induction proofs explicit.
 
-Layout consumes a `ReservedTable` on each pass. Only a successful pass
-returns a `SettledTable` that the writer can borrow. This certifies fit for
-that pass. The writer still checks the actual section and output bounds
-before the first store.
+A [layout generation](../crates/bald-layout-settle/src/generation.rs)
+borrows the producing layout exclusively until the reservation decision.
+The other size checks get a shared view. Finishing consumes the generation
+and either drops its words or installs them in the borrowed layout. The
+writer still checks the actual section and output bounds before storing.
+
+An [incremental edit](../crates/bald-elf-replace-relr/src/edit.rs) keeps
+the original dynamic tag locations. Each incoming RELA record either
+stays unpacked, supplies a mapped addend and site together, or rejects the
+edit. Only a completed plan that fits the reserved area can queue the table
+and its two tags. A mapping or size error truncates the byte queue to its
+entry length, preserving other pending work. This is the RELR contribution
+to a patch. The outer writer remains responsible for file publication.
 
 The Rust encoder rotates the byte distance right by two bits for ELF32
 and three for ELF64. An aligned distance becomes a slot index. Any
@@ -82,6 +91,38 @@ misalignment sets a high bit, so a single comparison against 31 or 63
 rejects both gaps and changes of alignment. X65 and X67 check the first
 candidate after a literal or a bitmap against a 128-bit cursor even when
 the stored cursor wraps. X66 checks the slot update independently.
+
+### Loop contracts in Rust
+
+The [encoder harness](../crates/bald-elf-relr/src/window/history.rs) uses
+Kani's experimental loop contracts to check an arbitrary number of
+insertions into a single window. It normalizes the cursor to zero and
+generates in-range slots in any order, including repeats. The invariant
+relates one arbitrary payload bit to the entire prefix and distinguishes
+empty from nonempty payloads. Flushing consumes a nonzero payload and
+preserves the watched bit. A separate bounded proof compares the two-site
+scan against the longest acceptable prefix and checks the next literal.
+
+The [edit harness](../crates/bald-elf-replace-relr/src/transactions.rs)
+tracks one arbitrary even site through a sequence of edit starts, incoming
+records and publication attempts. It uses the production retention,
+routing and capacity decisions. A second observation tracks membership
+and the loaded value independently, including a symbolic load bias. The
+invariant relates both published and staged observations and whether any
+mapping has failed. The proof takes encoded length and mapping success
+as inputs. The byte queue, tag offsets and decoding are exercised by the
+separate concrete rewrite proofs and tests. In particular,
+[`a_rejected_edit_restores_the_write_queue`](../crates/bald-elf-replace-relr/src/proofs.rs)
+starts with one unrelated write, tries two packed addends and checks both
+failure paths against the original offset and arbitrary eight bytes.
+
+Both loops quantify over event counts through `usize::MAX`. Their
+observations compile only under Kani. A cover after a contracted loop
+describes a state allowed by the invariant. It does not establish a
+concrete execution of that length. The proof runner enables
+`-Z loop-contracts` and checks the cover counts. Lean still supplies
+the composition across windows, serialization, decoding and complete
+edit histories in the mathematical model.
 
 The model assumes even, in-width seed addresses and representable new
 packed addresses. An eligible incremental record is relative, has symbol
@@ -166,3 +207,32 @@ and encoding. It used the same 65,536-site inputs and fresh copies, with
 time by 38% for dense and clustered sites, 16% for duplicates and 18% for
 sparse sites. The shuffled case was noisy. This comparison excludes
 address mapping, byte writes and the rest of the incremental link.
+
+### Cursor and publication changes
+
+Against `3ce64a2f13` on the same CPU model and compiler, the cursor and
+nonempty payload types kept the instruction count of the release encoder.
+The comparisons at the slot cutoffs used equivalent strict and inclusive
+bounds. Across 72 paired rounds per case, every fingerprint matched and
+the median time differences ranged from −2.41% to +1.91%.
+
+For the ELF64 rewrite, dropping the site vector before queuing the tags
+made repeated all-unpacked edits about twice as expensive in a standalone library
+benchmark using the glibc allocator. The linker uses its own allocator.
+Over 64 iterations the process made 196 `brk` calls instead of five.
+Keeping the plan alive until publication restored the original count.
+The focused benchmark parsed a dense 16,384-site image once, retained
+one in four sites, and timed `rewrite` with no new records, one record,
+or 16,384 dense, shuffled, mixed or unpacked records. In 100 paired
+rounds, median changes ranged from −10.58% to −0.94%. This includes
+destroying the write queue and excludes file I/O.
+
+The end-to-end comparison used optimized x86-64 `bald-elf` binaries
+(`ci-test`, no default features), one pinned CPU and 160 paired rounds
+per case. Each PIE had 16,384 slots with dense, clustered, irregular,
+sparse or two-byte-offset sites. Each incremental edit changed addends
+and had to report a replacement link. All 1,600 paired ELF files were
+identical. Median wall-time changes ranged from −3.30% to +0.09% for
+full links and −3.78% to −0.25% for incremental links. The middle half
+of each case's differences spanned zero. These runs cannot rule out
+smaller costs or regressions on other machines.

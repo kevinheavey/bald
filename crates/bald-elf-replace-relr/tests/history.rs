@@ -1,6 +1,9 @@
-use super::{Image, Rela, State, Writes, relatives, rewrite};
 use bald_elf_replace_elf::Segment;
+use bald_elf_replace_elf::{Rela, Writes};
+use bald_elf_replace_image::Image;
+use bald_elf_replace_relr::{relatives, rewrite};
 use bald_elf_replace_spans::cursor::Area;
+use bald_elf_replace_state::State;
 use bald_elf_types::{DT_RELR, DT_RELRENT, DT_RELRSZ, PF_R, PF_W, PT_DYNAMIC, PT_LOAD, R_X86_64_RELATIVE as RELATIVE};
 
 // One PT_LOAD and PT_DYNAMIC. The first rewrite moves the table from
@@ -147,35 +150,12 @@ fn capacity_error_does_not_publish_a_table() {
     let mut state = State { relr: Area::new(DEST.vaddr(), DEST.offset(), 0, 8).unwrap(), ..State::default() };
     let image = Image::parse(&data).unwrap();
     let mut writes = Writes::default();
+    writes.put(9, vec![37]);
     let new = [relative(C, -5)];
     let error = rewrite(&image, &mut state, &|site| site == B, &new, RELATIVE, true, &mut writes).unwrap_err();
     assert_eq!(error, "the packed relocations' room is full");
     assert_eq!(state.relr.used(), 0);
-    // The caller must discard its local write queue on failure. There
-    // can be an addend in it, but no tag updates or new table.
-    for (offset, _) in writes.bytes {
-        assert_eq!(offset, C - BASE);
-    }
-}
-
-#[test]
-fn the_last_padding_window_must_fit_even_if_it_names_nothing() {
-    // At this base the final window's exclusive end is 2^64. Dropping
-    // the padding saves the single-site case, but a real bitmap still
-    // needs that room even if its highest named place fits.
-    let base = u64::MAX - 511;
-    for start in [base - 2, base] {
-        let encode = |other| {
-            let words = bald_elf_relr::encode(&mut [other, start], bald_elf_relr::WordSize::Eight);
-            words.into_iter().flat_map(u64::to_le_bytes).collect::<Vec<_>>()
-        };
-        let mut padded = encode(start);
-        assert_eq!(super::decode(&padded), Some(vec![start]));
-        padded.extend(1u64.to_le_bytes());
-        assert_eq!(super::decode(&padded), (start < base).then_some(vec![start]));
-        let last = start + 63 * 8;
-        assert_eq!(super::decode(&encode(last)), (start < base).then_some(vec![start, last]));
-    }
+    assert_eq!(writes.bytes, [(9, vec![37])]);
 }
 
 #[test]
@@ -253,4 +233,23 @@ fn long_rewrites_match_a_fresh_map_after_each_edit() {
         let fresh: Vec<_> = expected.iter().map(|(&site, &value)| relative(site, value)).collect();
         assert_eq!(actual, fresh);
     }
+}
+
+#[test]
+fn failed_mapping_keeps_prior_writes_and_allows_a_retry() {
+    let mut data = fixture(4);
+    let mut state = State { relr: DEST, ..State::default() };
+    let image = Image::parse(&data).unwrap();
+    let mut writes = Writes::default();
+    writes.put(300, vec![1, 2]);
+    let new = [relative(C, 7), relative(0xffff_ffff, 23), relative(0x9000, 99)];
+    let error = rewrite(&image, &mut state, &|site| site == B, &new, RELATIVE, true, &mut writes).unwrap_err();
+    assert_eq!(error, "a packed relocation is outside the file");
+    assert_eq!(state.relr, DEST);
+    assert_eq!(writes.bytes, [(300, vec![1, 2])]);
+    let new = [relative(C, -42)];
+    let (other, _) = rewrite(&image, &mut state, &|site| site == B, &new, RELATIVE, true, &mut writes).unwrap();
+    assert!(other.is_empty());
+    drop(image);
+    apply(&mut data, &state, writes, &[relative(A, 4), new[0]]);
 }

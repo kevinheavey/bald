@@ -54,8 +54,8 @@ CASES = (
               "assert!(matches!(settle_relr(&mut hints.relr, Some(first), ELF64, short), RelrPass::Retry));",
               "src/relr.rs", "bald-layout-records"),
     )),
-    Case("bald-elf-replace-relr", "history::successive_moves_and_removal", "src/history.rs", (
-        Fault("record.addend.to_le_bytes()", "0_i64.to_le_bytes()", "assert!(a == b);"),
+    Case("bald-elf-replace-relr", "successive_moves_and_removal", "tests/history.rs", (
+        Fault("record.addend.to_le_bytes()", "0_i64.to_le_bytes()", "assert!(a == b);", "src/edit.rs"),
         Fault("(!gone(place)).then_some(place)", "(!gone(place) || place.is_multiple_of(8)).then_some(place)",
               "assert_eq!(word(272), 1 | (1 << ((expected[1].offset - expected[0].offset) / 8)));"),
     )),

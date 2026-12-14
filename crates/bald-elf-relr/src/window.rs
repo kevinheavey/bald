@@ -1,4 +1,5 @@
 use super::sites::SortedSites;
+use std::num::NonZeroU64;
 
 // Even sites need not be word aligned. Only literals need a parity check:
 // every accepted slot is a whole number of words from an even cursor.
@@ -20,7 +21,9 @@ impl EvenAddress {
 
     #[inline(always)]
     fn advance<const WORD: u64>(self, words: u64) -> Self {
-        const { assert!(WORD == 4 || WORD == 8) };
+        const {
+            assert!(WORD == 4 || WORD == 8);
+        };
         Self(self.0.wrapping_add(words * WORD))
     }
 }
@@ -49,8 +52,60 @@ impl<const WORD: u64> Bitmap<WORD> {
     }
 
     #[inline(always)]
-    fn entry(self) -> Option<u64> {
-        if self.0 == 0 { None } else { Some((self.0 << 1) | 1) }
+    fn pending(self) -> Option<Pending<WORD>> {
+        NonZeroU64::new(self.0).map(Pending)
+    }
+}
+
+// Only nonempty payloads can advance the window or become encoded words.
+// The all-zero payload is reserved for padding at emission time.
+#[repr(transparent)]
+struct Pending<const WORD: u64>(NonZeroU64);
+
+impl<const WORD: u64> Pending<WORD> {
+    #[inline(always)]
+    fn word(self) -> u64 {
+        (self.0.get() << 1) | 1
+    }
+}
+
+// The input slice and position travel together. The encoder cannot
+// advance independently of the site it actually inspected.
+pub(super) struct Cursor<'a> {
+    sites: SortedSites<'a>,
+    index: usize,
+}
+
+impl<'a> Cursor<'a> {
+    #[inline(always)]
+    pub(super) fn new(sites: SortedSites<'a>) -> Self {
+        Self { sites, index: 0 }
+    }
+
+    #[inline(always)]
+    pub(super) fn literal<const WORD: u64>(&mut self) -> Option<(EvenAddress, Window<WORD>)> {
+        if self.index >= self.sites.addresses().len() {
+            return None;
+        }
+        let (base, next, window) = Window::literal(self.sites, self.index);
+        self.index = next;
+        Some((base, window))
+    }
+
+    #[inline(always)]
+    pub(super) fn fill<const WORD: u64>(&mut self, window: &mut Window<WORD>) {
+        let addrs = self.sites.addresses();
+        // Both attempts stop independently at a gap, residue change
+        // or EOF. A refused site stays at the front of the input.
+        while let Some(&address) = addrs.get(self.index) {
+            if !window.insert(address, &mut self.index) {
+                break;
+            }
+            let Some(&next) = addrs.get(self.index) else { break };
+            if !window.insert(next, &mut self.index) {
+                break;
+            }
+        }
     }
 }
 
@@ -75,7 +130,7 @@ impl<const WORD: u64> Window<WORD> {
     }
 
     #[inline(always)]
-    pub(super) fn literal(sites: SortedSites<'_>, i: usize) -> (EvenAddress, usize, Self) {
+    fn literal(sites: SortedSites<'_>, i: usize) -> (EvenAddress, usize, Self) {
         let addrs = sites.addresses();
         let base = addrs[i];
         let base = EvenAddress::literal(base);
@@ -89,7 +144,7 @@ impl<const WORD: u64> Window<WORD> {
     }
 
     #[inline(always)]
-    pub(super) fn insert(&mut self, address: u64, index: &mut usize) -> bool {
+    fn insert(&mut self, address: u64, index: &mut usize) -> bool {
         if !self.bitmap.insert(self.cursor, address) {
             return false;
         }
@@ -99,7 +154,7 @@ impl<const WORD: u64> Window<WORD> {
 
     #[inline(always)]
     pub(super) fn flush(&mut self) -> Option<u64> {
-        let entry = self.bitmap.entry()?;
+        let entry = self.bitmap.pending()?.word();
         *self = Self::new(self.cursor.advance::<WORD>(Bitmap::<WORD>::SLOTS));
         Some(entry)
     }
@@ -107,3 +162,6 @@ impl<const WORD: u64> Window<WORD> {
 
 #[cfg(kani)]
 mod induction;
+
+#[cfg(all(kani, test))]
+mod history;

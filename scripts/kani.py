@@ -310,12 +310,20 @@ def main() -> int:
         for package in group:
             command.extend(["-p", package])
         crate = group[0] if len(group) == 1 else None
+        if crate in {"bald-elf-relr", "bald-elf-replace-relr"}:
+            command.extend(["-Z", "loop-contracts"])
         expected = REQUIRED.get(crate, {})
         if crate == "bald-args-parse-macho":
             # Compiling dylib_versions alone needs more than 7 GiB.
             # Serialize test binaries before checking their harnesses in pairs.
             jobs = ["--jobs", "2", "--output-format=terse"] if args.parallel else []
             rc = verify([*command, *jobs], ROOT, dict(env, CARGO_BUILD_JOBS="1"), expected)
+        elif crate == "bald-elf-replace-relr":
+            # The loop contract's shadow memory scales with the number
+            # of object identifiers. CBMC checks exhaustion separately.
+            jobs = ["--jobs", "2", "--output-format=terse"] if args.parallel else []
+            rc = verify([*command, *jobs, "-Z", "unstable-options", "--cbmc-args",
+                         "--object-bits", "11"], ROOT, env, expected)
         elif crate == "bald-output-patch":
             # Use explicit arrays for the 202-byte field preview. Avoid
             # variable elimination over the possible overlapping reads.

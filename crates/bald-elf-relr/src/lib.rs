@@ -1,6 +1,8 @@
 //! Encode ELF RELR relative-relocation tables: each entry is an address, or
 //! a bitmap of the words after the previous address that also need one.
 
+#![cfg_attr(all(kani, test), feature(stmt_expr_attributes, proc_macro_hygiene))]
+
 #[cfg(test)]
 fn encode_relr(addrs: &mut [u64]) -> Vec<u64> {
     encode(addrs, WordSize::Eight)
@@ -83,29 +85,16 @@ mod sites;
 mod window;
 
 use sites::SortedSites;
-use window::Window;
+use window::Cursor;
 
 #[inline(always)]
 fn encode_words<const WORD: u64>(sites: SortedSites<'_>) -> Vec<u64> {
-    let addrs = sites.addresses();
+    let mut input = Cursor::new(sites);
     let mut out = Vec::new();
-    let mut i = 0;
-    while i < addrs.len() {
-        let (base, next, mut window) = Window::<WORD>::literal(sites, i);
+    while let Some((base, mut window)) = input.literal::<WORD>() {
         out.push(base.get());
-        i = next;
         loop {
-            // Try two sites per loop back edge. Each insertion still
-            // stops independently at a gap, a residue change or EOF.
-            while let Some(&address) = addrs.get(i) {
-                if !window.insert(address, &mut i) {
-                    break;
-                }
-                let Some(&next) = addrs.get(i) else { break };
-                if !window.insert(next, &mut i) {
-                    break;
-                }
-            }
+            input.fill(&mut window);
             let Some(entry) = window.flush() else { break };
             out.push(entry);
         }

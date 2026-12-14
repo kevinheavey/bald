@@ -185,6 +185,8 @@ def replay(root, case, verified):
     }
     target = "--tests" if crate in test_crates else "--lib"
     command = ["cargo", "kani", target, "-Z", "stubbing", "-p", crate, "--harness", case.harness]
+    if crate == "bald-elf-relr":
+        command.extend(["-Z", "loop-contracts"])
     env = kani_environment()
     env.update(CARGO_INCREMENTAL="0", CARGO_TARGET_DIR=str(root / "target"))
     path = root / case.source
