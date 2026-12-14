@@ -857,3 +857,51 @@ pub fn is_coff(data: &[u8]) -> bool {
                     || (bald_binary_read::read_u32_le(data, 8) == Some(0)
                         && bald_binary_read::read_u32_le(data, 12) == Some(0)))))
 }
+
+#[cfg(kani)]
+impl<'a> CoffObject<'a> {
+    /// One predecoded .debug$S section for driver policy proofs.
+    pub fn debug_symbols_for_proof(machine: u16, data: &'a [u8]) -> Self {
+        let header = ObjectHeader {
+            machine,
+            number_of_sections: 1,
+            time_date_stamp: 0,
+            pointer_to_symbol_table: 0,
+            number_of_symbols: 0,
+            size_of_optional_header: 0,
+            characteristics: 0,
+        };
+        let mut section = SectionHeader::default();
+        section.name = *b".debug$S";
+        section.pointer_to_raw_data = 60;
+        section.size_of_raw_data = (data.len() - 60) as u32;
+        CoffObject {
+            origin: Default::default(),
+            name: String::new(),
+            data,
+            header,
+            sections: vec![section],
+            symbols: Vec::new(),
+            selected_comdats: Vec::new(),
+            hotpatch_padding: 0,
+            lto_generated: false,
+            lto_summary: false,
+            symbol_records: &[],
+            symbol_format: SymbolFormat::Regular,
+            defined_external_count: 0,
+            string_table_off: 0,
+            section_names: vec![SectionName { start: usize::MAX, end: 8 }],
+            droppable_sections: vec![1],
+            gnu_lto_sections: false,
+            directive_options: 0,
+            directives: Vec::new(),
+            directive_start: 0,
+            raw_directives: Default::default(),
+            relocations: Vec::new(),
+            name_ids: Default::default(),
+            markers: Default::default(),
+            non_gnu_directives: Vec::new(),
+            non_gnu: Default::default(),
+        }
+    }
+}

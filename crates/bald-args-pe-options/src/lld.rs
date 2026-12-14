@@ -100,14 +100,9 @@ pub fn handle(
             pe.timestamp_explicit = true;
         }
         "functionpadmin" => {
-            use bald_args_pe::FunctionPadding;
-            pe.function_pad_min = match value {
-                None | Some("") => FunctionPadding::MachineDefault,
-                Some(text) => match bald_args_pe_values::number(text).ok().and_then(|n| u32::try_from(n).ok()) {
-                    Some(n) => FunctionPadding::Bytes(n),
-                    None => return Err(msg(format!("/functionpadmin: invalid argument: {text}"))),
-                },
-            };
+            if let Err(text) = bald_args_pe_values::set_function_padding(&mut pe.function_pad_min, value) {
+                return Err(msg(format!("/functionpadmin: invalid argument: {text}")));
+            }
         }
         "dependentloadflag" => {
             let Some(text) = value.filter(|s| !s.is_empty()) else {

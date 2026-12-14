@@ -28,6 +28,9 @@ from kani_coverage import COMPLETE, INCOMPLETE, REQUIRED, check_names, verify
 from static_elf_verification import kani_environment, verify_loader_string_harnesses, verify_output_conflict_harnesses
 
 KANI_VERSION = "0.68.0"
+# The CodeView reader compares all eight bytes of ".debug$S". Keep
+# the longer bound local to that comparison in both proofs and replays.
+PE_PADDING_BOUNDS = ("-Z", "unstable-options", "--cbmc-args", "--unwindset", "memcmp.0:9")
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -329,6 +332,8 @@ def main() -> int:
             # variable elimination over the possible overlapping reads.
             rc = verify([*command, *flags, "--solver", "minisat", "-Z", "unstable-options",
                          "--cbmc-args", "--no-sat-preprocessor", "--arrays-uf-never"], ROOT, env, expected)
+        elif crate == "bald-pe-driver-lld-options":
+            rc = verify([*command, *flags, *PE_PADDING_BOUNDS], ROOT, env, expected)
         elif crate == "bald-pe-incr-suffix-order":
             # CBMC 6.11's array field splitting loses the moved span when
             # Vec::retain removes the first of two owners. Model whole arrays.

@@ -60,7 +60,7 @@ class Mutations(unittest.TestCase):
     def test_compositions_cover_distinct_harnesses_and_share_base(self):
         cases = runner["catalog"](runner["ROOT"])
         composed = [case for name, case in cases.items() if name.startswith("X")]
-        self.assertEqual(len({(c.proof, c.harness) for c in composed}), 100)
+        self.assertEqual(len({(c.proof, c.harness) for c in composed}), 103)
         planner = runpy.run_path(str(Path(__file__).with_name("kani-changes.py")))
         selected = {"crates": planner["crates_with_proofs"](), "mutations": sorted(cases)}
         jobs = planner["matrix"](selected, cases, full_review=True)["include"]
@@ -75,6 +75,14 @@ class Mutations(unittest.TestCase):
                     self.assertCountEqual([case.name for batch in batches for case in batch], group)
                     if "X12" in group:
                         self.assertTrue(any({"PUB2.publish", "X12"} <= {c.name for c in batch} for batch in batches))
+
+    def test_codeview_comparison_has_its_own_bound(self):
+        cases = runner["catalog"](runner["ROOT"])
+        with patch.object(subprocess, "run") as invoke:
+            for name in ("X102", "X103"):
+                runner["verify"](Path("."), {}, ["cargo", "kani"], cases[name])
+                args = invoke.call_args.args[0]
+                self.assertEqual("memcmp.0:9" in args, name == "X103")
 
     def test_gc_requires_discovered_loop_bounds(self):
         case = runner["catalog"](runner["ROOT"])["X14"]

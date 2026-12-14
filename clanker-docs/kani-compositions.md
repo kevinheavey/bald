@@ -3,7 +3,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current catalog covers 100 harnesses with 425 goals. Native
+goals. The current catalog covers 103 harnesses with 449 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -625,10 +625,36 @@ does not unwind the entire linker over an unbounded input.
   models the parallel collector by concatenating the two iterators.
   It excludes scheduling, parsing and the contents of the merged table.
 
+### Mach-O string offsets and PE function padding
+
+* [X101](../crates/bald-macho-linkedit/src/proofs.rs) computes the
+  end of nine independently sized streams (0–16 bytes each) and checks
+  the first eight-byte boundary at or above both that end and a 32-bit
+  reservation. It checks all ten output ranges and slice identities,
+  the optional signature's offset and size, and the final file and
+  segment sizes. The start, caller-written string length and reservation
+  span their full types. Signing uses the fallback name `a.out`.
+  The proof substitutes diagnostic formatting and backtrace handling.
+* [X102](../crates/bald-args-pe-values/src/padding_proofs.rs) checks
+  updating the padding setting from a missing or empty value, or
+  `0x` and nine arbitrary ASCII bytes. This represents every 32-bit
+  count and includes overflow and invalid digits. Failed parses must
+  return the original argument and leave the prior setting untouched.
+  [X103](../crates/bald-pe-driver-lld-options/src/proofs.rs) starts
+  from every setting and 16-bit machine code. It checks the selected
+  count, rejection for incompatible settings and the effect on one
+  object's previous padding. A decoded COFF object supplies a C13
+  signature with or without a compile record whose flags are arbitrary.
+  The proof runs the CodeView flag reader and covers native x64's
+  implicit eligibility. It excludes outer COFF parsing and code layout.
+  Both runners give `memcmp` nine iterations to compare the eight-byte
+  section name. X103 uses three for the nested scans. The clean proof
+  took 55 seconds of solver time locally and the fault replay took 57.
+
 ## Production fault replay
 
 The [composition catalog](../scripts/kani-compositions.tsv) assigns
-one production edit to each of the 100 harnesses. X01 through X21
+one production edit to each of the 103 harnesses. X01 through X21
 require 65 explicit witnesses, including two new GC cases. X22 through
 X24 require seven, X25 through X27 ten and X28 through X36 thirty.
 X37 and X38 require seven more witnesses and X39 through X41 twelve.
@@ -640,6 +666,7 @@ X88 through X89 add thirteen and X90 through X91 nine.
 X92 and X93 add eleven. X94 adds four.
 X95 and X96 add thirteen and X97 adds six.
 X98 and X99 add seven. X100 adds eight.
+X101 adds seven and X102 and X103 add seventeen.
 
 The sort equivalence proof now feeds two even addresses to the production
 ELF64 encoder and checks the reordered sites, first word and encoded
@@ -665,6 +692,13 @@ the intended assertion or validator diagnostic. The Kani workflow
 runs it on schedule and on dispatch with mutations enabled.
 
 ## Reproducing the checks
+
+To reproduce the five historical cases covered by X95–X99 and X101–X103, run
+
+```sh
+python3 scripts/kani.py --parallel bald-wasm-memory-layout bald-arm-exidx bald-layout-bin-sframe bald-macho-linkedit bald-args-pe-values bald-pe-driver-lld-options
+python3 scripts/kani-mutations.py --exact X95 X96 X97 X98 X99 X101 X102 X103
+```
 
 To reproduce the five historical cases covered by X83–X93, run
 
