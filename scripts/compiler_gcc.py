@@ -4,6 +4,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 import fnmatch
+import json
 from pathlib import Path
 import re
 import shlex
@@ -22,6 +23,7 @@ class Program:
     execute: bool
     flags: list[str]
     archive: bool = False
+    link_options: tuple[str, ...] = ()
 
 
 def options(text, directive):
@@ -42,6 +44,22 @@ def lto_enabled(flags):
 
 
 def discover(root, suites):
+    # Freeze the selected GCC 14 variants for both survey and catalog generation.
+    # Never retry a failure with different flags at test time.
+    path = Path(__file__).parent / "fixtures/compiler-corpus/gcc-options.json"
+    overrides = {flag: set(names) for flag, names in json.loads(path.read_text()).items()}
+    for case in programs(root, suites):
+        name = str(case.files[0].relative_to(root))
+        for flag, names in overrides.items():
+            if name in names:
+                if flag.startswith("-Wl,"):
+                    case.link_options += (flag,)
+                else:
+                    case.flags.append(flag)
+        yield case
+
+
+def programs(root, suites):
     if "torture" in suites:
         folder = root / "gcc.c-torture/execute"
         for src in sorted(folder.rglob("*.[cS]")):
@@ -69,7 +87,7 @@ def discover(root, suites):
                 action = re.search(r"\{\s*dg-lto-do\s+([\w-]+)", text)
                 action = action[1] if action else "run"
                 stem = src.stem[:-1]
-                files = sorted(src.parent.glob(stem + "[0-9]*" + src.suffix),
+                files = sorted(src.parent.glob(stem + "[0-9]*.[cC]"),
                                key=lambda p: int(p.stem[len(stem):]))
                 # Select one upstream option set. For compile-only cases, exercise
                 # IR merging with a relocatable link instead of requiring main.
@@ -91,11 +109,26 @@ def discover(root, suites):
                 action = re.search(r"\{\s*dg-do\s+(run|link)\b", text)
                 if action:
                     extra = [src.parent / name for name in options(text, "additional-sources")]
-                    # G++ 14 defaults to C++17. Honor simple newer dialect
-                    # requirements, with explicit dg-options taking precedence.
-                    standard = re.match(r"\s*\{\s*target c\+\+(20|23|26)\s*\}", text[action.end():])
-                    flags = [f"-std=gnu++{standard[1]}"] if tree == "g++.dg" and standard else []
+                    flags = []
+                    if tree == "g++.dg":
+                        flags = cxx_dialect(src.relative_to(folder), text, text[action.end():])
                     yield Program("dg", [src, *extra], action[1] == "run", flags)
+
+
+def cxx_dialect(path, text, target):
+    """Select a dialect for common g++-dg predicates on the C++17 host."""
+    for directive in ("options", "additional-options"):
+        if any(arg.startswith("-std=") for arg in options(text, directive)):
+            return []
+    standard = re.match(r"\s*\{\s*target c\+\+(20|23|26|14_down)\s*\}", target)
+    if standard:
+        return ["-std=gnu++" + standard[1].removesuffix("_down")]
+    if re.match(r"\s*\{ target \{ c\+\+11 && c\+\+14_down \} \}", target):
+        return ["-std=gnu++14"]
+    if re.match(r"\s*\{ target \{ c\+\+23 && float\d+_runtime \} \}", target):
+        return ["-std=gnu++23"]
+    # lib/g++-dg.exp sets the minimum dialect for this directory.
+    return ["-std=gnu++20"] if path.parts[0] == "coroutines" else []
 
 
 def defaults(src):
@@ -109,9 +142,15 @@ def defaults(src):
 def compile_flags(case, src):
     text = src.read_text(errors="replace")
     flags = defaults(src) + case.flags + options(text, "options") + options(text, "additional-options")
+    # LTO programs can mix C and C++. The entry point selects the driver
+    # for the whole program, and g++ treats .c inputs as C++ by default.
+    if case.suite == "lto" and case.files[0].suffix == ".C" and src.suffix == ".c":
+        flags += ["-x", "c"]
     if case.suite == "compat" and src.name.startswith("new1_"):
         flags.append("-O0")
-    return flags
+    # GCC 14 lacks these diagnostics from the newer suite. Keep codegen options.
+    return [arg for arg in flags if arg not in ("-fdump-tree-crc", "-fdump-tree-crc-details")
+            and not arg.startswith("-Wzero-init-padding-bits=")]
 
 
 def invoke(directory, step, argv, timeout=60):
@@ -138,7 +177,11 @@ def link(directory, prefix, driver, flags, objects, execute, expected, timeout):
     # A language override intended for source files must not apply to ELF inputs.
     if "-x" in flags:
         flags = [*flags, "-x", "none"]
-    libs = [] if "-nostdlib" in flags or "-r" in flags else ["-lm"]
+    # --as-needed requires the objects to precede the libraries they use.
+    libs = [flag for flag in flags if flag.startswith("-l")]
+    flags = [flag for flag in flags if not flag.startswith("-l")]
+    if "-nostdlib" not in flags and "-r" not in flags:
+        libs.append("-lm")
     rc = invoke(directory, "link", [driver, f"-B{prefix}/", *flags, *objects, *libs, "-o", "app"])
     if not (directory / "link.argv").exists():
         return {"status": "DRIVER_FAIL", "exit": rc}
@@ -163,7 +206,24 @@ def recipe(case):
     compile_timeout = 60 * int(factor[1]) if factor else 60
     # dg-additional-sources share their entry point's driver options.
     units = [compile_flags(case, case.files[0] if case.suite == "dg" else src) for src in case.files]
+    src = case.files[0]
+    # G++ normally treats even .c files as C++. The mixed ABI tests pass
+    # -x c for their C companions, while the entry point is still C++.
+    if (case.suite == "dg" and src.suffix == ".C" and any(f.suffix == ".c" for f in case.files[1:])
+            and "-x" in units[0]):
+        index = units[0].index("-x")
+        if units[0][index + 1:index + 2] == ["c"]:
+            del units[0][index:index + 2]
     link_flags = units[0] + options(text, "extra-ld-options")
+    # lib/atomic-dg.exp links the atomic suite against libatomic. Native GCC
+    # also emits library calls for 128-bit operations on x86-64.
+    if (src.parent.name == "atomic" or "dg-require-effective-target sync_int_128_runtime" in text
+            or 'dg-additional-options "-latomic" { target libatomic_available }' in text):
+        if "-latomic" not in link_flags:
+            link_flags.append("-latomic")
+    if 'dg-additional-options "-no-pie" { target pie_enabled }' in text:
+        link_flags.append("-no-pie")
+    link_flags.extend(case.link_options)
     if "-r" in link_flags:
         link_flags.append("-no-pie")
     return units, link_flags, compile_timeout

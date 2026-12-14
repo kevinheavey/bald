@@ -82,7 +82,8 @@ impl Program<'_> {
         } else {
             cmd.arg(format!("-B{}/", bin.display()));
         }
-        cmd.args(&flags);
+        // With --as-needed, library arguments must follow the objects that use them.
+        cmd.args(flags.iter().filter(|arg| !arg.starts_with("-l")));
         if has("-x") {
             cmd.args(["-x", "none"]);
         }
@@ -95,6 +96,7 @@ impl Program<'_> {
             cmd.arg("-Wl,--threads=1");
         }
         cmd.args(objects);
+        cmd.args(flags.iter().filter(|arg| arg.starts_with("-l")));
         if !has("-r") && !has("-nostdlib") {
             cmd.arg("-lm");
         }
