@@ -185,12 +185,8 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
         None
     };
     let data_end = memory_end;
-    let stack_bottom = if opts.module.stack_first || opts.pic() { 0 } else { AlignmentPower(4).align(memory_end)? };
-    ensure!(opts.module.stack_size.is_multiple_of(16), "stack size must be 16-byte aligned");
-    let stack_top = stack_bottom.checked_add(opts.module.stack_size).context("stack size overflow")?;
-    // As in wasm-ld, the heap base is aligned only when __heap_base is
-    // defined; otherwise memory sizes count from the end of the data, which
-    // follows the stack by default.
+    let stack = Stack::place(data_end, opts.module.stack_size, opts.module.stack_first, opts.pic())
+        .map_err(anyhow::Error::msg)?;
     let synthetic = &symbols[symbols.partition_point(|r| r.0 < resolved.synthetic_object)..];
     // An `--incremental` image leaves room after its data for a re-placing
     // patch (`bald_wasm_room::DataExtent`).
@@ -199,13 +195,14 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
     } else {
         data_end
     };
-    let heap_end = stack_top.max(reserved);
-    let heap_base = if heap_referenced || synthetic.iter().any(|r| objects[r.0].symbols[r.1].name == "__heap_base") {
-        AlignmentPower(4).align(heap_end)?
-    } else {
-        heap_end
-    };
-    ensure!(heap_base <= resolved.address_limit, "linear memory overflow");
+    let heap_base = stack
+        .heap_base(
+            reserved,
+            heap_referenced,
+            || synthetic.iter().any(|r| objects[r.0].symbols[r.1].name == "__heap_base"),
+            resolved.address_limit,
+        )
+        .map_err(anyhow::Error::msg)?;
     let memory_type = opts.memory_type(heap_base, memory64)?;
     Ok(LaidOut {
         memory: MemoryState {
@@ -224,7 +221,7 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
             passive_elements,
             passive_ids,
             retained_dwarf,
-            stack_top,
+            stack_top: stack.top,
             strings,
             tls,
         },
@@ -233,7 +230,46 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
         objects,
         section_bounds,
         data_start,
-        stack_bottom,
+        stack_bottom: stack.bottom,
         heap_base,
     })
 }
+
+// Stack addresses are relative to zero in PIC output, even when the
+// command line orders the stack after the static data.
+struct Stack {
+    bottom: u64,
+    top: u64,
+}
+
+impl Stack {
+    #[inline(always)]
+    fn place(data_end: u64, size: u64, first: bool, pic: bool) -> Result<Self, &'static str> {
+        let bottom = if first || pic { 0 } else { bald_wasm_select::select::checked_align(data_end, 4)? };
+        if !size.is_multiple_of(16) {
+            return Err("stack size must be 16-byte aligned");
+        }
+        let top = bottom.checked_add(size).ok_or("stack size overflow")?;
+        Ok(Self { bottom, top })
+    }
+
+    // As in wasm-ld, align the heap only when __heap_base is needed.
+    #[inline(always)]
+    fn heap_base(
+        &self,
+        reserved: u64,
+        referenced: bool,
+        defined: impl FnOnce() -> bool,
+        limit: u64,
+    ) -> Result<u64, &'static str> {
+        let end = self.top.max(reserved);
+        let base = if referenced || defined() { bald_wasm_select::select::checked_align(end, 4)? } else { end };
+        if base > limit {
+            return Err("linear memory overflow");
+        }
+        Ok(base)
+    }
+}
+
+#[cfg(kani)]
+mod proofs;
