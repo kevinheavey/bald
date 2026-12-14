@@ -66,9 +66,17 @@ fn publish(root: &Path, driver: &Path, name: &str, route: &str) -> Stage {
 }
 
 fn report(stages: &[&Stage], code: i32) -> Value {
+    report_with_copy(stages, None, code)
+}
+
+fn report_with_copy(stages: &[&Stage], package: Option<&Path>, code: i32) -> Value {
     let (last, prior) = stages.split_last().unwrap();
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_bald-validate"));
-    cmd.args(["--json", "--replay-capture"]).arg(&last.0).arg(&last.1);
+    cmd.args(["--json", "--replay-capture"]);
+    if let Some(path) = package {
+        cmd.arg("--stripped-copy").arg(path);
+    }
+    cmd.arg(&last.0).arg(&last.1);
     for stage in prior {
         cmd.arg("--after").arg(&stage.0).arg(&stage.1);
     }
@@ -251,6 +259,25 @@ fn packed_moves(options: &str) {
     assert!(baseline.frames >= 2);
     if options.contains("--icf=all") {
         assert_eq!(baseline.folded, 1);
+        let named = root.join("named");
+        let package = root.join("stripped");
+        fs::write(&named, second.load().image).unwrap();
+        let status = Command::new("llvm-objcopy").arg("--strip-all").arg(&named).arg(&package).status().unwrap();
+        assert!(status.success());
+        fs::remove_file(named).unwrap();
+        let check = |code| report_with_copy(&[&cold, &first, &second], Some(&package), code);
+        let mut bytes = fs::read(&package).unwrap();
+        let ok = check(0);
+        assert_eq!(ok["profile"]["stripped_copy_sha256"], digest(&bytes));
+        assert!(ok["established"].as_array().unwrap().iter().any(|s| s == "stripped_copy"));
+        let elf = parse(&bytes).unwrap();
+        let moved = elf.sections.iter().find(|s| s.name == b".bald.text").unwrap().offset as usize;
+        bytes[moved] ^= 1;
+        fs::write(&package, bytes).unwrap();
+        let bad = check(1);
+        assert_eq!(bad["verified_links"], 2);
+        assert_eq!(bad["failed_capture"], 3);
+        assert!(bad["first_failure"].as_str().unwrap().contains("allocated section"));
         let mut pinned = cold.load();
         pinned.invocation.keep_unique.push("right".into());
         let bad = validate_invocation(&pinned.invocation, &pinned.image);

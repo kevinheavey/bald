@@ -770,7 +770,11 @@ pub fn stripped_pair(named: &[u8], stripped: &[u8]) -> Result<(), Error> {
     // llvm-objcopy compacts the file by shifting extension loads to fill
     // space once used by the symbol table. Verify the new mappings, including
     // every extension's file offset, before comparing their virtual contents.
-    check_static(&package, None, None, Some(stripped), true, false, Some((&original, named)))?;
+    // The verified GNU marker can leave up to seven file-backed
+    // alignment bytes before BSS. The load comparison below includes them.
+    let clone_table =
+        original.symbols.iter().any(|s| s.name == b"__TMC_END__" && (s.bind, s.kind, s.vis, s.size) == (1, 1, 2, 0));
+    check_static(&package, None, None, Some(stripped), true, clone_table, Some((&original, named)))?;
     let alloc = |s: &&Section<'_>| s.flags & 2 != 0;
     let mut right = package.sections.iter().filter(alloc);
     let same = original.sections.iter().filter(alloc).all(|a| {

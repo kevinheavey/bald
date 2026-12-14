@@ -14,7 +14,7 @@ fn address(word: Option<OsString>) -> Result<u64, String> {
     .map_err(|_| format!("invalid address {s}"))
 }
 
-const USAGE: &str = "bald-validate [--json] [--driver=gnu|--driver=lld] [--build-id=STYLE] [--gc-sections] [--stripped] [--emit-relocs] [--icf=safe|--icf=all [--keep-unique=NAME]...] [--reserved|--replaced [--history TSV_OR_JSON] [--stripped-from IMAGE]] [--pie|--pie-relr] [--text ADDR] [--data ADDR] IMAGE OBJECT...\nbald-validate [--json] --invocation DRIVER LINKER-ARG...\nbald-validate [--json] --replay-capture DIR SHA256 [--after DIR SHA256]...\nbald-validate [--json] --relocatable IMAGE OBJECT...";
+const USAGE: &str = "bald-validate [--json] [--driver=gnu|--driver=lld] [--build-id=STYLE] [--gc-sections] [--stripped] [--emit-relocs] [--icf=safe|--icf=all [--keep-unique=NAME]...] [--reserved|--replaced [--history TSV_OR_JSON] [--stripped-from IMAGE]] [--pie|--pie-relr] [--text ADDR] [--data ADDR] IMAGE OBJECT...\nbald-validate [--json] --invocation DRIVER LINKER-ARG...\nbald-validate [--json] --replay-capture [--stripped-copy IMAGE] DIR SHA256 [--after DIR SHA256]...\nbald-validate [--json] --relocatable IMAGE OBJECT...";
 
 #[derive(Default)]
 pub struct Raw {
@@ -116,4 +116,13 @@ pub fn invocation(args: &[OsString]) -> Result<(bald_validate_invocation::Invoca
     };
     let image = std::fs::read(&invocation.output).map_err(|e| format!("{}: {e}", invocation.output.display()))?;
     Ok((invocation, image))
+}
+
+pub fn stripped_copy(
+    args: &mut std::iter::Peekable<impl Iterator<Item = OsString>>,
+) -> Result<Option<PathBuf>, super::Failure> {
+    if args.next_if(|s| s == "--stripped-copy").is_none() {
+        return Ok(None);
+    }
+    args.next().map(PathBuf::from).map(Some).ok_or_else(|| super::Failure::Usage("expected stripped executable".into()))
 }

@@ -47,7 +47,28 @@ impl<'a> Options<'a> {
         if self.replaced && (self.reserved || self.stripped) {
             return Err("re-placement needs unstripped output and no fixed slots".into());
         }
+        let gnu = self.driver == Some(bald_validate_invocation::Driver::Gnu);
+        if self.emit_relocs && (client || self.reserved || self.replaced || self.stripped && !gnu) {
+            return Err("retained records need a full standalone link and GNU mode if stripped".into());
+        }
+        if self.pie.is_some() && self.eh_frame_hdr && self.reserved {
+            return Err("reserved PIE unwind search table".into());
+        }
         Ok(())
+    }
+
+    pub fn direct_client(&self) -> Result<(Self, bald_validate_pie::Mode), String> {
+        if self.emit_relocs
+            || self.text.is_some()
+            || self.data.is_some()
+            || self.gc_sections && !(self.replaced || self.reserved)
+            || self.eh_frame_hdr
+        {
+            return Err("unsupported direct client layout".into());
+        }
+        let mode = self.pie.unwrap_or(bald_validate_pie::Mode::Rela);
+        let opts = Options { pie: None, ..*self };
+        Ok((opts, mode))
     }
 
     pub fn command(cmd: &bald_validate_invocation::Invocation, keep_unique: &'a [&'a [u8]]) -> Self {
@@ -124,6 +145,9 @@ impl Coverage {
             "verified {} contributions, {} relocation fields, {} bytes, {} unwind records, {} dynamic fields, {} retained relocations",
             self.sections, self.fields, self.bytes, self.frames, self.dynamic_fields, self.retained_fields
         );
+        if self.checks.stripped_copy {
+            message.push_str("\nverified stripped copy");
+        }
         if self.folded != 0 {
             message.push_str(&format!("\nverified {} folded contributions", self.folded));
         }
