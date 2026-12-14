@@ -321,3 +321,19 @@ fn lib_member_reloc_apply_off_out_of_bounds() {
     let error = run_err(console(&t, "bad.exe").arg("/include:bad").args([entry(&t), library]));
     assert!(error.contains("relocat"), "{error}");
 }
+
+#[test]
+fn input_with_long_path() {
+    let t = P::new();
+    let component = "f".repeat(100);
+    let dir = t.dir.path().join(&component).join(&component);
+    fs::create_dir_all(&dir).unwrap();
+    let input = dir.join(format!("{component}.obj"));
+    fs::copy(entry(&t), &input).unwrap();
+    // Give the driver a plain absolute path longer than Windows MAX_PATH.
+    let path = input.to_str().unwrap();
+    let path = path.strip_prefix(r"\\?\").unwrap_or(path);
+    assert!(path.len() > 260);
+    run(link(&t, "long.dll").args(["/dll", "/entry:entry", path]));
+    assert_eq!(pe_section_bytes(&t.path("long.dll"), b".text"), b"\xc3");
+}
