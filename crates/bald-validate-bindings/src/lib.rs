@@ -214,10 +214,14 @@ impl<'a> Bindings<'a> {
         Ok(())
     }
 
-    pub fn has_special_definitions(&self, allow_ifunc: bool) -> bool {
+    pub fn has_common(&self) -> bool {
+        !self.commons.is_empty()
+    }
+
+    pub fn has_special_definitions(&self, allow_ifunc: bool, allow_common: bool) -> bool {
         // A COMMON overridden by a strong definition after resolve()
         // does not allocate a slot. Its references use the regular winner.
-        self.has_absolute || !self.commons.is_empty() || self.ifunc && !allow_ifunc
+        self.has_absolute || self.has_common() && !allow_common || self.ifunc && !allow_ifunc
     }
 
     pub fn complete(&mut self, defer_unresolved: bool) -> Result<(), Error> {
@@ -451,7 +455,7 @@ impl<'a> Bindings<'a> {
         for (&name, d) in &self.defs {
             let expected = objects[d.file].symbols[d.row];
             if expected.section == SHN_COMMON {
-                continue; // Metadata and location were checked by common_prefix.
+                continue; // Metadata and location were checked by common_end.
             }
             if dead.contains(&(d.file, expected.section)) {
                 if globals.contains_key(name) {

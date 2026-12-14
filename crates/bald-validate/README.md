@@ -36,7 +36,17 @@ Put `--json` first to emit one `bald.validate.v1` record with the same exit
 code. Only `verified` supplies coverage. Counts describe the final image.
 `observed` reports selected input relocations before collection and load sizes
 separately. Missing measurements are null. Replay lists capture hashes oldest
-first and numbers failures from one.
+first and numbers failures from one. For final links, the sum of
+`counts.checked_relocations` by source ELF type and disposition equals
+`counts.relocation_fields`. Both rows of a relaxed TLS pair count. Unwind,
+dynamic writes and retained records have separate counters.
+
+For a small contradictory replay, run
+`cargo run --locked -p bald-validate --example reduce_capture -- NEW_DIR --replay-capture DIR SHA256 [--after DIR SHA256]...`.
+This drops publications and expanded arguments while preserving the failed
+image and exact diagnostic. The synthetic fixture in `NEW_DIR` contains
+only surviving inputs and lookup evidence. Pass the `validator_args` array
+from `regression.json` to `bald-validate`. Keep the original pins separately.
 
 ## Linux x86-64 V1 scope
 

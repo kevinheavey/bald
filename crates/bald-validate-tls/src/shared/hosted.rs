@@ -69,6 +69,27 @@ impl<'a> Prefix<'a> {
         }
     }
 
+    // TLS can precede GLOB_DAT words, alignment padding or an incremental
+    // reserve. Use the loader writes (or the resolver operand) to
+    // locate the TLS words and let dispatch check the exact partition.
+    fn words(&mut self, reserved: bool, addr: u64, size: usize) -> Result<Section<'a>, ReadError> {
+        let got = self.got.ok_or("missing hosted TLS GOT")?;
+        if !reserved && addr.checked_add(size as u64) == got.addr.checked_add(got.size) {
+            return split(&mut self.got, size);
+        }
+        let delta = addr.checked_sub(got.addr).ok_or("TLS slot below GOT")?;
+        let data = got
+            .data
+            .get(usize::try_from(delta).map_err(|_| "TLS slot overflow")?..)
+            .and_then(|s| s.get(..size))
+            .ok_or("TLS slot outside GOT")?;
+        let size = data.len() as u64;
+        let end = addr.checked_add(size).ok_or("TLS slot overflow")?;
+        self.module_words.extend((addr..end).step_by(8));
+        let offset = got.offset.checked_add(delta).ok_or("TLS file offset overflow")?;
+        Ok(Section { addr, data, size, offset, ..got })
+    }
+
     // LLD can sort the local symbol-zero module relocation before
     // GLOB_DAT. It must immediately follow the verified RELATIVE prefix.
     pub fn start(&self, relative: usize) -> Result<usize, ReadError> {
@@ -176,39 +197,30 @@ impl<'a> Prefix<'a> {
                 if count == 0 {
                     return Err("missing dynamic TLS module".into());
                 }
-                // In an incremental DSO the TLS pairs precede a zero reserve
-                // and possibly an alignment word. Derive the start from the
-                // writes. pairs() checks every site, symbol and addend. The
-                // ordinary GOT pass also accounts for these occupied words.
-                let words = if reserved {
-                    let addr = rows
-                        .data
-                        .as_chunks::<24>()
-                        .0
-                        .iter()
-                        .chain(layout.early.map(|(_, r)| r))
-                        .map(|r| super::long(r))
-                        .min()
-                        .ok_or("missing TLS GOT pair")?;
-                    let offset = addr.checked_sub(got.addr).ok_or("TLS pair below GOT")?;
-                    let data = got
-                        .data
-                        .get(usize::try_from(offset).map_err(|_| "TLS pair offset overflow")?..)
-                        .and_then(|s| s.get(..count * 16))
-                        .ok_or("TLS pairs outside GOT")?;
-                    let size = data.len() as u64;
-                    layout.module_words.extend((addr..addr + size).step_by(8));
-                    let offset = got.offset.checked_add(offset).ok_or("TLS file offset overflow")?;
-                    Section { addr, data, size, offset, ..got }
-                } else {
-                    split(&mut layout.got, count * 16)?
-                };
+                let addr = rows
+                    .data
+                    .as_chunks::<24>()
+                    .0
+                    .iter()
+                    .chain(layout.early.map(|(_, r)| r))
+                    .map(|r| super::long(r))
+                    .min()
+                    .ok_or("missing TLS GOT pair")?;
+                let words = layout.words(reserved, addr, count * 16)?;
                 zero(words)?;
                 layout.pairs = Some((words, rows));
             }
             Model::Initial => {
                 let rows = records(&mut layout.data, &[elf::R_X86_64_TPOFF64])?;
-                let words = split(&mut layout.got, rows.data.len() / 3)?;
+                let start = rows
+                    .data
+                    .as_chunks::<24>()
+                    .0
+                    .iter()
+                    .map(|r| super::long(r))
+                    .min()
+                    .ok_or("missing initial TLS slot")?;
+                let words = layout.words(reserved, start, rows.data.len() / 3)?;
                 zero(words)?;
                 layout.singles = Some(singles(rows, elf::R_X86_64_TPOFF64, words.addr, 8)?);
                 layout.static_tls = true;
@@ -216,8 +228,9 @@ impl<'a> Prefix<'a> {
             Model::Descriptor => {
                 let rows = records(&mut layout.jumps, &[elf::R_X86_64_TLSDESC])?;
                 let descriptors = split(&mut layout.header, rows.data.len() / 24 * 16)?;
-                let word = split(&mut layout.got, 8)?;
                 let stub = split(&mut layout.plt, 16)?;
+                let addr = view.tags.take(elf::DT_TLSDESC_GOT).ok_or("missing TLSDESC GOT tag")?;
+                let word = layout.words(reserved, addr, 8)?;
                 zero(word)?;
                 zero(descriptors)?;
                 let header = layout.header.ok_or("missing descriptor header")?;
@@ -227,7 +240,6 @@ impl<'a> Prefix<'a> {
                 if !resolver_stub(stub.data, stub.addr, header.addr, word.addr) {
                     return Err("wrong hosted TLSDESC resolver".into());
                 }
-                view.tags.require(elf::DT_TLSDESC_GOT, word.addr)?;
                 view.tags.require(elf::DT_TLSDESC_PLT, stub.addr)?;
                 layout.singles = Some(singles(rows, elf::R_X86_64_TLSDESC, descriptors.addr, 16)?);
             }

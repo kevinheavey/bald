@@ -117,6 +117,57 @@ def summary(trials):
     return rows
 
 
+def release_rows(report):
+    """Recheck the per-publication evidence before using a prior run for comparison."""
+    trials = report["trials"]
+    require(report["status"] == "verified" and len(trials) == report["completed"] == report["planned"]
+            and len(trials) > 0 and len(trials) % 2 == 0 and "current" not in report, "incomplete scale report")
+    rows = {}
+    for i, trial in enumerate(trials):
+        direction = ("add", "remove")[i % 2]
+        require(trial["direction"] == direction and trial["repetition"] == i // 2 + 1, "wrong trial order")
+        require([s["stage"] for s in trial["stages"]] == list(STAGES[1:]), "missing publication")
+        for stage in trial["stages"]:
+            verified = stage["validation"]
+            require(verified["status"] == "verified" and not verified["blockers"]
+                    and verified["pin"] == stage["pin"], "incomplete validation")
+            if stage["stage"] in ("leaf", "dependency"):
+                require(stage["stale"]["status"] == "contradiction" and "error" not in stage["stale"],
+                        "missing stale control")
+            rows[f'{direction}/{trial["repetition"]}/{stage["stage"]}'] = stage
+    return rows
+
+
+def compare(previous, current):
+    """Review route drift even if the fallback itself validated successfully."""
+    require(previous["package"] == current["package"], "different scale packages")
+    before, after = release_rows(previous), release_rows(current)
+    review, changes, deltas = {}, {}, {}
+    for key, old in before.items():
+        new = after.get(key)
+        if new is None:
+            review[key] = ["missing publication"]
+            continue
+        reasons = []
+        if old["route"] != new["route"] or old.get("fallback") != new.get("fallback"):
+            changes[key] = [dict(route=row["route"], fallback=row.get("fallback")) for row in (old, new)]
+            reasons.append("route changed")
+        a, b = (row["validation"]["verdict"] for row in (old, new))
+        if not set(a["established"]).issubset(b["established"]) or a["excluded"] != b["excluded"]:
+            reasons.append("changed obligations or exclusions")
+        if any(b["counts"].get(field) != count for field, count in a["counts"].items()):
+            reasons.append("changed coverage")
+        if reasons:
+            review[key] = reasons
+        if old["pin"] == new["pin"] and key not in changes:
+            deltas[key] = {k: new[k] - old[k] for k in METRICS}
+    if current["steady_replays"] < previous["steady_replays"]:
+        review["steady_replays"] = ["fewer replays"]
+    return dict(previous_tools_sha256=previous["tools_sha256"], review=review, route_changes=changes,
+                matched_pin_deltas=deltas, planned_links=current["planned"] * (len(STAGES)-1),
+                verified_links=len(after))
+
+
 def run(args, root, report):
     tools = {key: getattr(args, key).resolve(strict=True) for key in ("linker", "validator", "snapshot", "profiler")}
 
@@ -181,6 +232,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("linker", "snapshot", "validator", "profiler", "json"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--baseline", type=Path, help="review route and coverage changes since this scale report")
     parser.add_argument("--package", choices=("bald", "bald-lto-build"), default="bald")
     parser.add_argument("--repetitions", type=positive_int, default=3, help="histories per direction")
     parser.add_argument("--scratch", type=Path, help="existing directory on a filesystem supporting replacement")
@@ -193,18 +245,32 @@ def main():
     if args.max_growth_kib is not None and args.steady_replays < 12:
         parser.error("a growth budget requires at least 12 steady replays")
 
+    if args.baseline:
+        if args.baseline.resolve() == args.json.resolve():
+            parser.error("keep the baseline separate from the new report")
+        try:
+            previous = json.loads(args.baseline.read_bytes())
+            release_rows(previous)
+            require(previous["package"] == args.package, "different scale packages")
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            parser.error(f"invalid scale baseline: {error}")
     report = dict(package=args.package, planned=args.repetitions * 2, completed=0, trials=[], status="running")
     report.update(steady_replays=args.steady_replays, max_growth_kib=args.max_growth_kib)
     try:
         with tempfile.TemporaryDirectory(dir=args.scratch) as root:
             run(args, Path(root).resolve(), report)
+        report["status"] = "verified"
+        if args.baseline:
+            report["comparison"] = compare(previous, report)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         report.update(status="failed", error=str(error))
         save_json(args.json, report)
         print(error, file=sys.stderr)
         return 1
-    report["status"] = "verified"
     save_json(args.json, report)
+    if report.get("comparison", {}).get("review"):
+        print("Scale results require review", report["comparison"]["review"], file=sys.stderr)
+        return 1
     return 0
 
 

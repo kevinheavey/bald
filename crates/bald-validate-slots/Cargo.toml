@@ -15,5 +15,6 @@ bald-validate-reserve = { path = "../bald-validate-reserve" }
 bald-validate-capture = { path = "../bald-validate-capture" }
 bald-validate-invocation = { path = "../bald-validate-invocation" }
 bald-validate-elf = { path = "../bald-validate-elf" }
+bald-validate-history = { path = "../bald-validate-history" }
 bald-validate-merge = { path = "../bald-validate-merge" }
 bald-validate-placement = { path = "../bald-validate-placement" }

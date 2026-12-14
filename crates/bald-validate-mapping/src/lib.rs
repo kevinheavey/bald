@@ -188,6 +188,13 @@ pub fn check_incremental_client(
     let moved = hosted::tables::moved(elf, image, old)?;
     let transfer = hosted::tls::transfer(elf, image, old.and_then(|t| t.tls.as_ref()))?;
     client_loads(elf, true, shared, true, Padding::Hosted(image, clone_table, moved, old), transfer.as_ref())?;
+    if shared
+        && moved.is_none()
+        && transfer.is_none()
+        && let Some(initial) = old
+    {
+        return initial.got_spare(elf);
+    }
     Ok(transfer.map(|t| t.spare))
 }
 
@@ -638,7 +645,8 @@ fn check_contents(
                     let (remaining, retired) = initial.header_padding(s, image)?;
                     retired_rows = retired;
                     remaining
-                } else if let Padding::Hosted(_, _, Some(initial), _) = padding
+                } else if let Padding::Hosted(_, _, moved, old) = padding
+                    && let Some(initial) = moved.or(old.filter(|_| profile.shared))
                     && s.name == b".rela.dyn"
                 {
                     initial.remaining(s, profile.shared)?

@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 #[derive(Default, Debug)]
 pub struct Forwarders {
-    // Exactly one named strong function occupying the whole contribution.
+    // Distinct, non-overlapping strong functions at their own entry addresses.
     functions: BTreeMap<u64, (Vec<u8>, bool)>,
     jumps: BTreeMap<u64, u64>,
 }
@@ -17,21 +17,15 @@ impl Forwarders {
     pub(super) fn collect(objects: &[Elf<'_>], image: &Elf<'_>, locations: &Locations) -> Self {
         let mut candidates = BTreeMap::new();
         for (file, obj) in objects.iter().enumerate() {
-            for sym in &obj.symbols {
+            for sym in bald_validate_history::forward::candidates(obj) {
                 let Some(loc) = locations.get(&(file, sym.section)) else { continue };
-                if (sym.bind, sym.kind, sym.value) != (1, 2, 0)
-                    || sym.name.is_empty()
-                    || sym.size < 5
-                    || sym.size != obj.sections[sym.section].size
-                {
-                    continue;
-                }
+                let Some(pc) = loc.address.checked_add(sym.value) else { continue };
                 let moved = match image.sections[loc.output].name {
                     b".text" => false,
                     b".bald.text" => true,
                     _ => continue,
                 };
-                candidates.entry(loc.address).and_modify(|v| *v = None).or_insert(Some((sym.name, moved)));
+                candidates.entry(pc).and_modify(|v| *v = None).or_insert(Some((sym.name, moved)));
             }
         }
         let functions =
@@ -76,7 +70,7 @@ impl Forwarders {
         Ok(())
     }
 
-    /// Each released slot can contain one jump at its old entry, followed
+    /// Each retired function can contain one jump at its old entry, followed
     /// only by traps. The caller has already verified the slot bounds and
     /// the trap fill. Check both endpoints using the same rules as for
     /// static links, before permitting any caller to retain its old field.

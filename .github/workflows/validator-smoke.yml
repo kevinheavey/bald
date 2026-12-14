@@ -114,6 +114,11 @@ jobs:
             --linker "$BALD_INTERNAL_TEST_GC_LINKER" --validator "$PWD/target/debug/bald-validate"
           cargo test --locked -p bald-validate-history -p bald-validate-placement -p bald-validate-application
           cargo build --locked -p bald-validate-capture --example link_snapshot
+          cargo build --locked -p bald-validate --example reduce_capture
+          BALD_INTERNAL_TEST_REDUCER="$PWD/target/debug/examples/reduce_capture" \
+            BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/debug/examples/link_snapshot" \
+            BALD_INTERNAL_TEST_VALIDATOR="$PWD/target/debug/bald-validate" \
+            python3 scripts/test_validator_corpus.py CompilerProbe.test_reduce_a_resealed_stale_startup_inside_a_history
           BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/debug/examples/link_snapshot" \
             cargo test --locked -p bald-validate --test hosted_winner --test hosted_versions --test hosted_order -- --ignored
           cargo test --locked -p bald-validate --test dynamic_history --test mixed --test got

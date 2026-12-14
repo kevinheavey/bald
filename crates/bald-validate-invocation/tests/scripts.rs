@@ -222,3 +222,56 @@ fn includes_require_complete_non_recursive_scripts_and_unambiguous_search_state(
         assert!(matches!(result, Err(Error::Unsupported(_))), "{outer}: {result:?}");
     }
 }
+
+#[test]
+fn section_start_aliases_and_script_expressions_are_bounded() {
+    let cwd = Path::new("/work");
+    let invoke = |options: &str, text: &str| {
+        let words = args(&format!("ld.bfd --no-incremental {options} main.ld"));
+        capture_with(cwd, &words, |p| match p.to_str().unwrap() {
+            "/work/main.ld" => Ok(b"INPUT(a.o) INCLUDE bounds.ld".to_vec()),
+            "/work/bounds.ld" => Ok(text.as_bytes().to_vec()),
+            "/work/a.o" => Ok(b"\x7fELF".to_vec()),
+            _ => Err(missing()),
+        })
+    };
+    let script = "stop = ADDR(.text) + SIZEOF(.text); ASSERT(SIZEOF(.text) == 0x20, \"bad size\")";
+    for section in [".text", ".data", ".bss"] {
+        let option = format!("-T{}", &section[1..]);
+        let standard = invoke(&format!("--section-start={section}=0x410000"), script).unwrap().placement;
+        for alias in [&option, &format!("-{option}"), "-section-start", "--section-start"] {
+            let prefix = if alias.ends_with("start") { format!("{section}=") } else { String::new() };
+            for separator in [" ", "="] {
+                let request = format!("{alias}{separator}{prefix}0x410000");
+                assert_eq!(invoke(&request, script).unwrap().placement, standard, "{request}");
+            }
+        }
+    }
+    for options in [
+        "--section-start=.text",
+        "--section-start=.text=12",
+        "--section-start=.text=0x1badZ",
+        "-Ttext=0x10000000000000000",
+        "-Tdata=0x1 --section-start=.data=0x2",
+        "-Tbss=",
+        "--incremental",
+        "-pie",
+        "-shared",
+        "-s",
+    ] {
+        assert!(matches!(invoke(options, script), Err(Error::Unsupported(_))), "{options}");
+    }
+    for text in [
+        "s = ADDR(.text) + ADDR(.data);",
+        "s = ADDR(.text); s = ADDR(.data);",
+        "s = ALIGN(ADDR(.text), 0x3);",
+        "s = ALIGN(ADDR(.text), 0x0);",
+        "s = . + 0x1;",
+        "s = LOADADDR(.text);",
+        "ASSERT(ADDR(.text) > 0x4000, \"bad\")",
+        "ASSERT(ADDR(.text) == 0x4000)",
+        "s = ADDR(.text) + SIZEOF(.text) * 0x2;",
+    ] {
+        assert!(matches!(invoke("", text), Err(Error::Unsupported(_))), "{text}");
+    }
+}

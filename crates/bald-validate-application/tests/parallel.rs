@@ -41,6 +41,10 @@ fn library(dir: &Path, saved: &Path, code: &str) {
     fs::write(&wrapper, "#!/bin/sh\nexec \"$SNAPSHOT\" run \"$DEST\" \"$PWD/ld.bfd\" \"$@\" >\"$DEST.pin\"\n").unwrap();
     fs::set_permissions(wrapper, fs::Permissions::from_mode(0o755)).unwrap();
     fs::write(dir.join("api.map"), "DEMO_1 { global: answer; };").unwrap();
+    publish_library(dir, saved, "lib", code);
+}
+
+fn publish_library(dir: &Path, saved: &Path, name: &str, code: &str) {
     fs::write(dir.join("api.c"), code).unwrap();
     assert!(
         Command::new("gcc")
@@ -59,7 +63,7 @@ fn library(dir: &Path, saved: &Path, code: &str) {
             .success()
     );
     assert!(
-        compile(dir, saved, "lib")
+        compile(dir, saved, name)
             .args([
                 "-fPIC",
                 "-shared",
@@ -147,38 +151,65 @@ fn recover_one_interrupted_client_without_relinking_its_peer() {
     // Resume from the completed object of the interrupted job.
     publish("b.o", "b1");
     let resumed = stage(dir, Cached, ("a1", Cached), ("b1", Published));
+    // An ABI-compatible provider reset leaves this client's executable
+    // byte-identical. The captured DSO must still be from this generation.
+    fs::rename(dir.join("libdemo.so"), dir.join("previous.so")).unwrap();
+    publish_library(
+        dir,
+        saved,
+        "reset",
+        "extern int puts(const char*); volatile int value=42; int answer(void) { puts(\"demo\"); return value; }",
+    );
+    publish("b.o", "b2");
+    let mut reset = stage(dir, Published, ("a1", Cached), ("b2", Published));
+    reset.library.capture = "reset".into();
+    reset.clients[1].provider = Some("reset".into());
+    assert_ne!(resumed.library.sha256, reset.library.sha256);
+    assert_eq!(resumed.clients[1].sha256, reset.clients[1].sha256);
     source.close().unwrap();
 
-    let mut events: Vec<_> = ["lib", "a0", "b0", "a1", "b1"]
+    let mut events: Vec<_> = ["lib", "a0", "b0", "a1", "b1", "reset", "b2"]
         .into_iter()
         .map(|name| Event {
             name: name.to_owned(),
             pin: fs::read_to_string(saved.join(format!("{name}.pin"))).unwrap().trim().to_owned(),
-            kind: if name == "lib" { Kind::Reset } else { Kind::Client },
+            kind: if matches!(name, "lib" | "reset") { Kind::Reset } else { Kind::Client },
         })
         .collect();
-    let builds = vec![cold, partial, resumed];
+    let builds = vec![cold, partial, resumed, reset];
     let path = saved.join("builds.json");
     let pin = seal_builds(&path, events.clone(), builds.clone()).unwrap();
     let report = bald_validate_application::replay_report(&path, &pin).unwrap();
-    assert_eq!(report.verified_links, 5);
+    assert_eq!(report.verified_links, 7);
     let counts: Vec<_> =
         report.builds.unwrap().iter().map(|c| (c.outputs, c.verified_links, c.cached, c.interrupted)).collect();
-    assert_eq!(counts, [(3, 3, 0, 0), (3, 1, 1, 1), (3, 1, 2, 0)]);
+    assert_eq!(counts, [(3, 3, 0, 0), (3, 1, 1, 1), (3, 1, 2, 0), (3, 2, 1, 0)]);
     let rows = report.comparisons;
-    assert_eq!(rows.len(), 4);
+    assert_eq!(rows.len(), 10);
     assert!(rows.iter().all(|row| row.required == 1 && row.missing == 0));
+
+    fs::rename(saved.join("b2"), saved.join("unused2")).unwrap();
+    copy_capture(saved, "b1", "b2");
+    let mut stale = events.clone();
+    stale[6].pin = events[4].pin.clone();
+    let wrong = saved.join("stale.json");
+    let pin = seal_builds(&wrong, stale, builds.clone()).unwrap();
+    assert!(replay(&wrong, &pin).unwrap_err().contains("b2: wrong provider file for reset"));
 
     // A valid earlier capture, with its correct pin, still contradicts
     // the independently observed executable in the resumed build.
     fs::rename(saved.join("b1"), saved.join("unused")).unwrap();
-    fs::create_dir(saved.join("b1")).unwrap();
-    for entry in fs::read_dir(saved.join("b0")).unwrap() {
-        let entry = entry.unwrap();
-        fs::hard_link(entry.path(), saved.join("b1").join(entry.file_name())).unwrap();
-    }
+    copy_capture(saved, "b0", "b1");
     events[4].pin = events[2].pin.clone();
     let wrong = saved.join("wrong.json");
     let pin = seal_builds(&wrong, events, builds).unwrap();
     assert!(replay(&wrong, &pin).unwrap_err().contains("b1: capture disagrees with published output"));
+}
+
+fn copy_capture(saved: &Path, from: &str, to: &str) {
+    fs::create_dir(saved.join(to)).unwrap();
+    for entry in fs::read_dir(saved.join(from)).unwrap() {
+        let entry = entry.unwrap();
+        fs::hard_link(entry.path(), saved.join(to).join(entry.file_name())).unwrap();
+    }
 }

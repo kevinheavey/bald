@@ -1,0 +1,48 @@
+use bald_validate_elf::{Elf, Section, Symbol};
+use bald_validate_history::forward::candidates;
+
+#[test]
+fn only_disjoint_entry_ranges_can_host_jumps() {
+    let section = Section {
+        name: b".text",
+        kind: 1,
+        flags: 6,
+        addr: 0,
+        offset: 0,
+        size: 16,
+        align: 1,
+        entsize: 0,
+        link: 0,
+        info: 0,
+        data: &[0xcc; 16],
+    };
+    let first = Symbol { name: b"a", kind: 2, bind: 1, vis: 0, section: 1, value: 0, size: 6 };
+    let second = Symbol { name: b"b", value: 6, size: 10, ..first };
+    let mut obj = Elf {
+        kind: 1,
+        entry: 0,
+        phoff: 0,
+        sections: vec![section; 2],
+        segments: Vec::new(),
+        symbols: vec![second, first],
+        relas: Vec::new(),
+    };
+    assert_eq!(candidates(&obj).len(), 2);
+    for extra in [
+        Symbol { name: b"alias", bind: 2, ..second },
+        Symbol { name: b"label", value: 9, bind: 0, size: 0, ..second },
+        Symbol { name: b"overlap", value: 12, size: 4, ..second },
+    ] {
+        obj.symbols.push(extra);
+        let valid = candidates(&obj);
+        assert_eq!(valid.len(), 1);
+        assert_eq!(valid[0].name, first.name);
+        obj.symbols.pop();
+    }
+    obj.symbols[0].value = 5;
+    assert!(candidates(&obj).is_empty());
+    obj.symbols[0].value = u64::MAX;
+    assert_eq!(candidates(&obj).len(), 1);
+    obj.symbols[1].size = 4;
+    assert!(candidates(&obj).is_empty());
+}

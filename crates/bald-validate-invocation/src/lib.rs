@@ -86,7 +86,8 @@ pub struct Invocation {
     pub directories: Vec<PathBuf>,
     /// One record per occurrence. Never deduplicate arguments by file name.
     pub inputs: Vec<Input>,
-    /// Input-only scripts, in first-visit order for each occurrence.
+    pub placement: bald_validate_paths::placement::Placement,
+    /// Implicit scripts, in first-visit order for each occurrence.
     pub scripts: Vec<Script>,
     pub output: PathBuf,
     pub entry: Option<String>,
@@ -174,6 +175,16 @@ impl Invocation {
     /// The hosted profile must check eager binding and the absence of
     /// stripped debug sections. Keep exact spellings in old captures.
     pub fn checkable_options(&self) -> bool {
+        if !self.placement.is_empty()
+            && (!self.no_incremental
+                || self.shared
+                || self.pie
+                || self.uses_dsos()
+                || self.placement.defines_symbols()
+                    && (self.stripped || self.inputs.iter().any(|i| !i.bytes.starts_with(b"\x7fELF"))))
+        {
+            return false;
+        }
         if self.rpath.is_some() && !self.uses_dsos() {
             return false;
         }
@@ -275,6 +286,7 @@ pub fn inventory_with<B: Into<Arc<[u8]>>>(
         directories: directories.iter().map(|dir| paths.physical(dir)).collect(),
         inputs,
         scripts,
+        placement: flags.placement,
         output: paths.physical(Path::new(flags.output.unwrap_or("a.out"))),
         entry: flags.entry.map(String::from),
         gc_sections: flags.gc_sections,

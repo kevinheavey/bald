@@ -199,6 +199,7 @@ fn command(cmd: &Invocation, image: &[u8], initial: Option<retired::Pass<'_>>) -
     }
     hosted::executable(cmd, image).map_err(output_error)?;
     let selected = bald_validate_invocation::select_static(cmd)?;
+    cmd.placement.check(image, &selected, cmd.driver == bald_validate_invocation::Driver::Gnu).map_err(output_error)?;
     validate(&options, &selected, image)
 }
 
@@ -385,12 +386,15 @@ fn check<'a>(
     if let Some(cmd) = invocation {
         hosted::check_output(cmd, &out).map_err(output_error)?;
     }
-    if bindings.has_special_definitions(request.is_some())
+    let gnu = options.driver == Some(bald_validate_invocation::Driver::Gnu);
+    let plain = gnu && request.is_some() && !shared && !options.reserved && !options.gc_sections;
+    let tail = plain && bindings.has_common();
+    if bindings.has_special_definitions(request.is_some(), tail)
         && (dynamic || options.reserved || options.replaced || options.emit_relocs || options.icf.is_some())
     {
-        return Err(Error::Unsupported("absolute, COMMON and IFUNC definitions need a full static link".into()));
+        return Err(Error::Unsupported("absolute, COMMON or IFUNC definition in unsupported layout".into()));
     }
-    let common = bindings.common_prefix(&objects, &dead, &out, options.gc_sections)?;
+    let common = if tail { 0 } else { bindings.common_end(&objects, &dead, &out, options.gc_sections, 0)? };
     let step = match step {
         Some((pass, owners)) => pass.prepare(&out, image, inputs, owners, &dead).map_err(output_error)?,
         None => None,
@@ -450,7 +454,7 @@ fn check<'a>(
         .map_err(output_error)?;
     bald_validate_startup::stack_policy(&objects, &out, options.driver, options.execstack, options.emit_relocs)
         .map_err(output_error)?;
-    let layout =
+    let mut layout =
         layout.aligned_for_edits(&objects, &out, &old.grown, &old.prior, &mut old.released, plugin.is_some())?;
     let plain = layout.rodata_size();
     retired::check(initial, &out, moved, plain).map_err(output_error)?;
@@ -481,10 +485,16 @@ fn check<'a>(
         forwarding = stubs;
         locations
     } else {
-        let mut layout = layout;
         if request.is_some() {
             for s in bald_validate_client::shared_storage(&out).map_err(output_error)? {
+                if tail && s.name == b".bss" {
+                    return Err(Error::Unsupported("COPY and COMMON in .bss".into()));
+                }
                 layout.share(&objects, s.name, s.prefix, s.total)?;
+            }
+            if tail {
+                let end = bindings.common_end(&objects, &dead, &out, false, layout.bss_size())?;
+                layout.share(&objects, b".bss", 0, end)?;
             }
         }
         layout.locate(&objects, &out, options.gc_sections, pooled, |name| {
@@ -575,11 +585,7 @@ fn check<'a>(
     let mut got = if dynamic {
         client.as_ref().map_or_else(bald_validate_got::Table::client, bald_validate_client::Client::local_got)
     } else {
-        bald_validate_got::Table::with_driver(
-            &out,
-            options.replaced || options.reserved,
-            options.driver == Some(bald_validate_invocation::Driver::Gnu),
-        )?
+        bald_validate_got::Table::with_driver(&out, options.replaced || options.reserved, gnu)?
     };
     let mut coverage = Coverage { sections: pool.sections, bytes: pool.bytes, ..Coverage::default() };
     for (file, obj) in objects.iter().enumerate() {

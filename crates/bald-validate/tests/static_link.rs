@@ -260,7 +260,27 @@ fn structured_verdict_distinguishes_evidence_from_output_and_balances_loads() {
         let used = ["header_bytes", "section_bytes", "zero_fill_bytes", "file_gap_bytes", "zero_gap_bytes"]
             .map(|key| load[key].as_u64().unwrap());
         assert_eq!(load["memory_bytes"], used.iter().sum::<u64>());
+        let mut cursor = load["vaddr"].as_u64().unwrap();
+        for span in load["regions"].as_array().unwrap() {
+            assert_eq!(span["vaddr"], cursor);
+            assert_eq!(span["file_offset"].is_null(), span["section"] == ".bss");
+            cursor += span["bytes"].as_u64().unwrap();
+        }
+        assert_eq!(load["memory_bytes"], cursor - load["vaddr"].as_u64().unwrap());
+        let counts = load["by_kind"].as_object().unwrap();
+        assert_eq!(load["memory_bytes"], counts.values().map(|n| n.as_u64().unwrap()).sum::<u64>());
+        assert!(!counts.contains_key("unclassified_gap"));
     }
+    // Moving .bss into .data leaves the same aggregate byte count.
+    // The interval walk must report the overlap and suppress totals.
+    let mut overlap = image.clone();
+    let bss = section(&overlap, b".bss") + 16;
+    overlap[bss..bss + 8].copy_from_slice(&(word(&image, bss) - 8).to_le_bytes());
+    fs::write(dir.join("out"), overlap).unwrap();
+    let bad = report(&args, 1, "contradiction");
+    assert!(bad["observed"]["loads"].is_null());
+    let error = bad["observed"]["load_accounting_error"].as_str().unwrap();
+    assert!(error.contains("overlap") && error.contains(".bss"), "{error}");
     let pos = offset(&image, b".text") + 1;
     image[pos] ^= 8;
     fs::write(dir.join("out"), image).unwrap();
@@ -279,4 +299,197 @@ fn structured_verdict_distinguishes_evidence_from_output_and_balances_loads() {
     assert_eq!(missing["planned_links"], 2);
     assert_eq!(missing["verified_links"], 0);
     assert_eq!(missing["failed_capture"], 1);
+}
+
+#[test]
+fn explicit_addresses_and_script_values_are_independent_obligations() {
+    use bald_validate::validate_invocation;
+    use bald_validate_invocation::capture;
+    use std::ffi::OsString;
+    use std::os::unix::process::CommandExt;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let bald = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER");
+    let bss = if bald.is_some() { ".bss\n.space 16\n" } else { "" };
+    let source = format!(
+        ".globl _start\n.text\n_start: ret\n.data\n.quad _start\n{bss}.section .note.GNU-stack,\"\",@progbits\n"
+    );
+    fs::write(dir.join("input.s"), source).unwrap();
+    run(dir, Command::new("as").args(["input.s", "-o", "input.o"]), 0);
+    let script = r#"
+        INPUT(input.o)
+        text_start = ADDR(.text);
+        text_end = ADDR(.text) + SIZEOF(.text);
+        next_data = ALIGN(ADDR(.text) + SIZEOF(.text), 0x1000);
+        data_size = SIZEOF(.data);
+        ASSERT(ADDR(.data) == ALIGN(ADDR(.text) + SIZEOF(.text), 0x1000), "check pages")
+    "#;
+    let file = dir.join("layout.ld");
+    for driver in ["ld.bfd", "ld.lld"] {
+        for base in [0x500000, 0x700000] {
+            fs::write(&file, script).unwrap();
+            let mut argv =
+                [driver, "-static", "--build-id=none", "layout.ld", "-o", "app"].map(OsString::from).to_vec();
+            argv.push(format!("-Ttext={:#x}", base + 0x1000).into());
+            argv.push(format!("--section-start=.data={:#x}", base + 0x2000).into());
+            let mut command = if let Some(path) = &bald {
+                argv.push(format!("-Tbss={:#x}", base + 0x3000).into());
+                let mut command = Command::new(path);
+                command.arg0(driver).args(["--no-fork", "--no-incremental"]);
+                command
+            } else {
+                Command::new(driver)
+            };
+            run(dir, command.args(&argv[1..]), 0);
+            argv.push("--no-incremental".into());
+            let image = fs::read(dir.join("app")).unwrap();
+            let request = capture(dir, &argv).unwrap();
+            validate_invocation(&request, &image).unwrap();
+
+            let reject = |args: &[OsString], bytes: &[u8], why: &str| {
+                let result = validate_invocation(&capture(dir, args).unwrap(), bytes);
+                assert!(matches!(&result, Err(Error::Contradiction(e)) if e.contains(why)), "{driver}: {result:?}");
+            };
+            for i in 6..argv.len() - 1 {
+                let mut wrong = argv.clone();
+                let (option, _) = argv[i].to_str().unwrap().rsplit_once('=').unwrap();
+                wrong[i] = format!("{option}=0x901000").into();
+                reject(&wrong, &image, "wrong requested section address");
+            }
+            for symbol in [b"text_end".as_slice(), b"data_size", b"next_data"] {
+                let mut wrong = image.clone();
+                wrong[symbol_value(&image, symbol)] ^= 1;
+                reject(&argv, &wrong, "wrong script symbol");
+            }
+            // Preserve a legal index and the exact value, changing only whether
+            // ALIGN is absolute (GNU) or relative to the text section (LLD).
+            let at = symbol_value(&image, b"next_data");
+            let mut wrong = image.clone();
+            let other: u16 = if driver == "ld.bfd" { 1 } else { 0xfff1 };
+            wrong[at - 2..at].copy_from_slice(&other.to_le_bytes());
+            reject(&argv, &wrong, "wrong script symbol next_data");
+            fs::write(&file, script.replace("ASSERT(ADDR(.data)", "ASSERT(ADDR(.text)")).unwrap();
+            reject(&argv, &image, "script assertion failed");
+            fs::write(&file, script.replace("text_end = ADDR(.text)", "text_end = ADDR(.data)")).unwrap();
+            reject(&argv, &image, "wrong script symbol text_end");
+        }
+    }
+}
+
+#[test]
+fn compiler_text_classes_priority_arrays_and_readonly_orphans() {
+    use bald_validate::validate_invocation;
+    use bald_validate_invocation::capture;
+    use std::os::unix::process::CommandExt;
+    let Some(bald) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let source = r#"
+volatile int observed;
+#define ROUTINE(name, section_name, val) __attribute__((section(section_name))) void name(void) { observed=val; }
+ROUTINE(hot_fn,".text.hot.work",1)
+ROUTINE(exit_fn,".text.exit.work",2)
+ROUTINE(rare_fn,".text.unlikely.work",3)
+ROUTINE(start_fn,".text.startup.work",4)
+ROUTINE(cold_fn,".text.cold.work",5)
+__attribute__((constructor(905))) void late_ctor(void) { observed=6; }
+__attribute__((constructor(205))) void early_ctor(void) { observed=7; }
+__attribute__((destructor(905))) void late_dtor(void) { observed=8; }
+__attribute__((destructor(205))) void early_dtor(void) { observed=9; }
+__attribute__((section("registry"))) const int reflected[] = {11,22};
+void _start(void) { observed=10; }
+"#;
+    fs::write(dir.join("order.c"), source).unwrap();
+    for compiler in ["gcc", "clang"] {
+        let mut cc = Command::new(compiler);
+        if compiler == "clang" {
+            cc.arg("-fno-addrsig");
+        }
+        run(dir, cc.args(["-Os", "-ffreestanding", "-fno-pic", "-fno-asynchronous-unwind-tables", "-c", "order.c"]), 0);
+        for driver in ["ld.bfd", "ld.lld"] {
+            let args = [driver, "-static", "--no-fork", "--no-incremental", "--build-id=none", "order.o", "-o", "app"];
+            let cmd = capture(dir, &args.map(Into::into)).unwrap();
+            run(dir, Command::new(&bald).arg0(driver).args(&args[1..]), 0);
+            let image = fs::read(dir.join("app")).unwrap();
+            validate_invocation(&cmd, &image).unwrap();
+            let address = |name| word(&image, symbol_value(&image, name));
+            assert_eq!(address(b"rare_fn") < address(b"hot_fn"), driver == "ld.bfd");
+            for (name, first) in [(b".init_array".as_slice(), b"early_ctor"), (b".fini_array", b"early_dtor")] {
+                assert_eq!(word(&image, offset(&image, name)), address(first));
+            }
+            for (name, width) in [(b".init_array".as_slice(), 8), (b".fini_array", 8), (b"registry", 4)] {
+                let at = offset(&image, name);
+                let mut wrong = image.clone();
+                wrong[at..at + 2 * width].rotate_left(width);
+                assert!(matches!(validate_invocation(&cmd, &wrong), Err(Error::Contradiction(_))));
+            }
+            // Exchange the hot and cold bodies while retaining their addresses.
+            let pos = |sym| offset(&image, b".text") + address(sym) - word(&image, section(&image, b".text") + 16);
+            let hot = pos(b"hot_fn");
+            let cold = pos(b"cold_fn");
+            let size = |sym| word(&image, symbol_value(&image, sym) + 8);
+            assert_eq!(size(b"hot_fn"), size(b"cold_fn"));
+            let mut wrong = image.clone();
+            for i in 0..size(b"hot_fn") {
+                wrong.swap(hot + i, cold + i);
+            }
+            assert!(matches!(validate_invocation(&cmd, &wrong), Err(Error::Contradiction(_))));
+        }
+    }
+}
+
+#[test]
+fn changing_only_the_static_command_changes_the_required_evidence() {
+    use bald_validate::validate_invocation;
+    use bald_validate_invocation::capture;
+    use std::os::unix::process::CommandExt;
+    let Some(bald) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fs::write(
+        dir.join("piece.s"),
+        ".globl _start\n_start: ret\n.data\n.quad _start\n.section .note.GNU-stack,\"\",@progbits\n",
+    )
+    .unwrap();
+    run(dir, Command::new("as").args(["piece.s", "-o", "piece.o"]), 0);
+    for driver in ["ld.bfd", "ld.lld"] {
+        let args = [driver, "-static", "--no-fork", "--no-incremental", "--build-id=none", "piece.o", "-o", "app"];
+        run(dir, Command::new(&bald).arg0(driver).args(&args[1..]), 0);
+        let image = fs::read(dir.join("app")).unwrap();
+        let check = |flags: &str| {
+            let argv: Vec<_> = args.into_iter().chain(flags.split_whitespace()).map(Into::into).collect();
+            validate_invocation(&capture(dir, &argv).unwrap(), &image)
+        };
+        let expected = check("").unwrap();
+        for flags in [
+            "-m elf_x86_64 --threads=1 --stats",
+            "--no-gc-sections --no-eh-frame-hdr",
+            "--gc-sections --no-gc-sections",
+            "-z execstack -z noexecstack",
+            "--build-id --build-id=none",
+            "-z relro -z now -O1",
+            "--hash-style=gnu",
+            "--hash-style=sysv",
+            "--hash-style=both",
+        ] {
+            assert_eq!(check(flags).unwrap(), expected, "{driver} {flags}");
+        }
+        for (flags, reason) in [
+            ("-s", "strip mode"),
+            ("--strip-all", "strip mode"),
+            ("--no-gc-sections --gc-sections", "unexplained output section"),
+            ("-q", "missing retained relocation"),
+            ("--emit-relocs", "missing retained relocation"),
+            ("-z noexecstack -z execstack", "PT_GNU_STACK"),
+            ("--build-id", "missing .note.gnu.build-id"),
+            ("--build-id=sha1", "missing .note.gnu.build-id"),
+        ] {
+            let result = check(flags);
+            assert!(
+                matches!(&result, Err(Error::Contradiction(s)) if s.contains(reason)),
+                "{driver} {flags}: {result:?}"
+            );
+        }
+    }
 }

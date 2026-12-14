@@ -22344,6 +22344,7 @@ name = "bald-validate-capture"
 version = "0.1.0"
 dependencies = [
  "bald-validate-invocation",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",
@@ -22562,6 +22563,9 @@ dependencies = [
 [[package]]
 name = "bald-validate-paths"
 version = "0.1.0"
+dependencies = [
+ "bald-validate-elf",
+]
 
 [[package]]
 name = "bald-validate-pe"
@@ -22663,6 +22667,7 @@ version = "0.1.0"
 dependencies = [
  "bald-validate-capture",
  "bald-validate-elf",
+ "bald-validate-history",
  "bald-validate-invocation",
  "bald-validate-merge",
  "bald-validate-placement",

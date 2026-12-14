@@ -1,3 +1,4 @@
+mod structural;
 use super::*;
 
 fn compare(dir: &Path, args: &[String], edited: &Replay, run: impl Fn(&Path)) {

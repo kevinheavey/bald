@@ -1,4 +1,4 @@
-//! Expand input-only scripts, preserving the lookup order and group boundaries.
+//! Expand implicit scripts, preserving the lookup order and group boundaries.
 use crate::options::{Flags, Operand};
 use crate::{Error, Error::Unsupported, Files, Input, Script, search};
 use bald_validate_paths::{
@@ -8,6 +8,7 @@ use bald_validate_paths::{
 use std::path::PathBuf;
 
 struct Discovery<'a> {
+    placement: &'a mut bald_validate_paths::placement::Placement,
     paths: Paths<'a>,
     directories: &'a mut Vec<PathBuf>,
     nostdlib: bool,
@@ -49,6 +50,10 @@ impl Discovery<'_> {
         self.scripts.push(Script { file, inputs: self.inputs.len()..self.inputs.len() });
         for directive in directives {
             let (group, items) = match directive {
+                Directive::Constraint(rule) => {
+                    self.placement.add(rule).map_err(Unsupported)?;
+                    continue;
+                }
                 Directive::Search(name) => {
                     // GNU may use later search directories for earlier inputs.
                     // Check only a prefix before the first input of this script.
@@ -105,6 +110,7 @@ pub(crate) fn discover(
     let mut d = Discovery {
         paths,
         directories,
+        placement: &mut flags.placement,
         nostdlib: flags.nostdlib,
         inputs: Vec::new(),
         scripts: Vec::new(),

@@ -13,7 +13,14 @@ use std::process::Command;
 fn library(current: bool) -> Replay {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
-    fs::write(dir.join("versions.map"), "DEMO_1 {}; DEMO_2 {};").unwrap();
+    // Like liblzma_linux.map, put the wildcard in an early node and
+    // list the same public name under each explicit .symver definition.
+    let map = if current {
+        "DEMO_1 { global: answer; local: *; }; DEMO_2 { global: answer; } DEMO_1;"
+    } else {
+        "DEMO_1 {}; DEMO_2 {};"
+    };
+    fs::write(dir.join("versions.map"), map).unwrap();
     let default = if current { "@" } else { "@@" };
     let next = if current { "@@" } else { "@" };
     let source = format!(
@@ -161,6 +168,12 @@ int main(void){printf("%d\n",answer(40));}
 #[test]
 #[ignore = "requires GCC, glibc, Bald and link_snapshot"]
 fn versioned_data_aliases_survive_independent_load_biases() {
+    for packed in [false, true] {
+        data_aliases(packed);
+    }
+}
+
+fn data_aliases(packed: bool) {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     fs::write(dir.join("versions.map"), "DATA_1 { global: items; alternate; };").unwrap();
@@ -188,6 +201,10 @@ long *volatile self=&hidden;
     let app = tempfile::tempdir().unwrap();
     let dir = app.path();
     fs::write(dir.join("libdemo.so"), &provider.image).unwrap();
+    let mut args = vec!["-fPIC", "-pie", "./libdemo.so", "-Wl,--build-id=0x1234abcd"];
+    if packed {
+        args.push("-Wl,-z,pack-relative-relocs");
+    }
     let saved = hosted::capture(
         dir,
         "gcc",
@@ -201,7 +218,7 @@ long *volatile left=items+1;
 long *volatile right=alternate+1;
 int main(void){printf("%ld %ld %d\n",*self,*left,left==right);}
 "#,
-        &["-fPIC", "-pie", "./libdemo.so", "-Wl,--build-id=0x1234abcd"],
+        &args,
     );
     validate_invocation(&saved.invocation, &saved.image).unwrap();
     let result = Command::new(dir.join("app")).env_clear().env("LD_LIBRARY_PATH", dir).output().unwrap();
@@ -227,6 +244,36 @@ int main(void){printf("%ld %ld %d\n",*self,*left,left==right);}
     let err = validate_invocation(&saved.invocation, &bad).unwrap_err();
     assert!(matches!(&err,Error::Contradiction(s) if s.contains("wrong imported pointer")), "{err}");
 
+    let mut packed_sites = Vec::new();
+    if packed {
+        let section = |name: &[u8]| executable.sections.iter().find(|s| s.name == name).unwrap();
+        let relr = section(b".relr.dyn");
+        // Expand the bitmap independently of the checker. A set bit uses
+        // the in-place addend, unlike an explicit RELATIVE relocation.
+        let mut cursor = 0;
+        for word in relr.data.as_chunks::<8>().0 {
+            let entry = u64::from_le_bytes(*word);
+            if entry & 1 == 0 {
+                packed_sites.push(entry);
+                cursor = entry + 8;
+            } else {
+                for bit in 1..64 {
+                    if entry & (1 << bit) != 0 {
+                        packed_sites.push(cursor);
+                    }
+                    cursor += 8;
+                }
+            }
+        }
+        let import = executable.symbols.iter().find(|s| s.name == b"left").unwrap();
+        for target in [import.value, section(b".text").addr] {
+            let mut wrong = saved.image.clone();
+            let at = relr.offset as usize;
+            wrong[at..at + 8].copy_from_slice(&target.to_le_bytes());
+            let err = validate_invocation(&saved.invocation, &wrong).unwrap_err();
+            assert!(matches!(&err,Error::Contradiction(s) if s.contains("unexpected RELR site")), "{err}");
+        }
+    }
     for (main_base, dso_base) in
         [(0x400000_u64, 0x7500_0000_0000_u64), (0x5500_0000_0000, 0x7500_0000_0000), (0x400000, 0x6800_0000_0000)]
     {
@@ -235,6 +282,12 @@ int main(void){printf("%ld %ld %d\n",*self,*left,left==right);}
             let value = |name: &[u8]| image.symbols.iter().find(|s| s.name == name).unwrap().value;
             let symbols = section(b".dynsym").as_chunks::<24>().0;
             let applied = |site: &[u8]| {
+                if packed && bias == main_base && site == b"self" {
+                    assert_eq!(packed_sites.iter().filter(|&&at| at == value(site)).count(), 1);
+                    let data = image.sections.iter().find(|s| s.name == b".data").unwrap();
+                    let at = (value(site) - data.addr) as usize;
+                    return bias + u64::from_le_bytes(data.data[at..at + 8].try_into().unwrap());
+                }
                 let row = section(b".rela.dyn")
                     .as_chunks::<24>()
                     .0

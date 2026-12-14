@@ -172,6 +172,26 @@ fn extension(
                 }
             }
             candidates.retain(anchored);
+            // A moved LSDA may contain relocated typeinfo pointers.
+            // Only a file with independently identified code growth can
+            // explain a new LSDA this way. A matching size in unchanged CRT
+            // code cannot justify missing history. Check final FDEs below.
+            if candidates.is_empty() && unique.is_none() {
+                for &id @ (file, section) in locations.keys() {
+                    let s = objects[file].sections[section];
+                    if s.name.starts_with(b".gcc_except_table")
+                        && previous.prior.text.keys().any(|&(f, _)| f == file)
+                        && (s.flags, s.kind) == (2, 1)
+                        && !s.data.is_empty()
+                        && s.size == s.data.len() as u64
+                        && s.size <= out.size - current as u64
+                        && !dead.contains(&id)
+                        && !proposals.contains_key(&id)
+                    {
+                        candidates.push(id);
+                    }
+                }
+            }
             // Preserve a unique payload proposal when its reference was
             // damaged or its containing code moved. It still needs proof.
             if candidates.is_empty()
@@ -382,9 +402,7 @@ pub fn update(
                 // addends. Never replace verified cold words with values
                 // reconstructed from the current input.
                 let out = image.sections[old.output];
-                let original = if out.name == b".rodata"
-                    && let Some((addr, data)) = previous.original_rodata()
-                {
+                let original = if let Some((addr, data)) = previous.original(out.name) {
                     let bytes = read(Section { addr, data, ..out }, old.address, size)?;
                     if previous.grown.get(&id).is_some_and(|&old| old != bytes) {
                         return Err(Unsupported("missing prior read-only copy".into()));

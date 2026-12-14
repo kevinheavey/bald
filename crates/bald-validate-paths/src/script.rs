@@ -1,10 +1,11 @@
-//! File references in implicit ELF scripts. Reject assignments, placement,
-//! and other directives whose effects the input inventory cannot establish.
+//! Dependencies and explicit constraints in implicit ELF scripts.
+use crate::placement::{Constraint, constraint};
 
 pub enum Directive<'a> {
     List { group: bool, items: Vec<(&'a str, bool)> },
     Include(&'a str),
     Search(&'a str),
+    Constraint(Constraint),
 }
 
 fn tokens(mut text: &str) -> Result<Vec<&str>, String> {
@@ -22,14 +23,14 @@ fn tokens(mut text: &str) -> Result<Vec<&str>, String> {
             let end = rest.find('"').ok_or("unterminated quoted script name")? + 2;
             words.push(&text[..end]);
             text = &text[end..];
-            if text.starts_with(|c: char| !c.is_ascii_whitespace() && !"();".contains(c)) {
+            if text.starts_with(|c: char| !c.is_ascii_whitespace() && !"();,".contains(c)) {
                 return Err("expected separator after quoted script name".into());
             }
-        } else if text.starts_with(['(', ')', ';']) {
+        } else if text.starts_with(['(', ')', ';', ',']) {
             words.push(&text[..1]);
             text = &text[1..];
         } else {
-            let end = text.find(|c: char| c.is_ascii_whitespace() || "();".contains(c)).unwrap_or(text.len());
+            let end = text.find(|c: char| c.is_ascii_whitespace() || "();,".contains(c)).unwrap_or(text.len());
             let word = &text[..end];
             if !word.bytes().all(|b| b.is_ascii_alphanumeric() || b"./_:+-$=".contains(&b)) {
                 return Err(format!("script token {word:?}"));
@@ -43,7 +44,7 @@ fn tokens(mut text: &str) -> Result<Vec<&str>, String> {
 fn path(token: Option<&str>) -> Result<&str, String> {
     let word = token.ok_or("expected a script path")?;
     let word = word.strip_prefix('"').and_then(|rest| rest.strip_suffix('"')).unwrap_or(word);
-    if matches!(word, "" | "(" | ")" | ";") || word.contains('\\') || word.chars().any(char::is_control) {
+    if matches!(word, "" | "(" | ")" | ";" | ",") || word.contains('\\') || word.chars().any(char::is_control) {
         return Err(format!("invalid script path {word:?}"));
     }
     Ok(word)
@@ -55,6 +56,10 @@ pub fn parse(text: &str) -> Result<Vec<Directive<'_>>, String> {
     let mut directives = Vec::new();
     let mut format = false;
     while let Some(op) = tokens.next() {
+        if op == "ASSERT" || tokens.peek() == Some(&"=") {
+            directives.push(Directive::Constraint(constraint(op, &mut tokens)?));
+            continue;
+        }
         if op == "INCLUDE" {
             let name = path(tokens.next())?;
             if name.contains(['$', '=']) {

@@ -30,6 +30,7 @@ pub(crate) struct Operand<'a> {
 
 #[derive(Default)]
 pub(crate) struct Flags<'a> {
+    pub placement: bald_validate_paths::placement::Placement,
     pub nostdlib: bool,
     pub chroot: Option<&'a str>,
     pub sysroot: Option<&'a str>,
@@ -60,8 +61,9 @@ pub(crate) struct Flags<'a> {
 
 // No abbreviation, arbitrary option clusters, or plugin options. Unknown
 // switches can change the set of inputs or the meaning of the whole link.
-pub(crate) fn parse(words: &[String]) -> Result<Flags<'_>, Error> {
+pub(crate) fn parse(driver: Driver, words: &[String]) -> Result<Flags<'_>, Error> {
     let mut flags = Flags::default();
+    let gnu = driver == Driver::Gnu;
     let mut stack = Vec::new();
     let mut state = State::default();
     let mut group = None;
@@ -75,6 +77,18 @@ pub(crate) fn parse(words: &[String]) -> Result<Flags<'_>, Error> {
                 .ok_or_else(|| Unsupported(format!("expected operand after {arg}")))
         };
         match arg {
+            _ if let (
+                opt @ ("-Ttext" | "--Ttext" | "-Tdata" | "--Tdata" | "-Tbss" | "--Tbss" | "--section-start"
+                | "-section-start"),
+                value,
+            ) = arg.split_once('=').map_or((arg, None), |(o, v)| (o, Some(v))) =>
+            {
+                let value = match value {
+                    Some(v) => v,
+                    None => next()?,
+                };
+                flags.placement.start(opt, value).map_err(Unsupported)?;
+            }
             "-static" | "--static" | "-Bstatic" => state.static_only = true,
             "-Bdynamic" => state.static_only = false,
             "--as-needed" => state.as_needed = true,
@@ -116,9 +130,12 @@ pub(crate) fn parse(words: &[String]) -> Result<Flags<'_>, Error> {
             _ if let Some(style) = arg.strip_prefix("--build-id=") => {
                 flags.build_id = style.parse().map_err(Unsupported)?;
             }
-            "-pie" | "--pie" if !flags.shared => flags.pie = true,
-            "-no-pie" | "--no-pie" if !flags.shared => flags.pie = false,
-            "-shared" | "--shared" if !flags.pie => flags.shared = true,
+            "--no-build-id" if gnu => flags.build_id = Default::default(),
+            // GNU selects one mode. LLD checks shared against the final PIE setting.
+            "-pie" | "--pie" => (flags.pie, flags.shared) = (true, !gnu && flags.shared),
+            "-no-pie" | "--no-pie" => (flags.pie, flags.shared) = (false, !gnu && flags.shared),
+            "-nopie" | "--nopie" if gnu => (flags.pie, flags.shared) = (false, false),
+            "-shared" | "--shared" => (flags.pie, flags.shared) = (!gnu && flags.pie, true),
             "-h" | "-soname" | "--soname" => flags.soname = Some(next()?),
             _ if let Some(name) = arg.strip_prefix("--soname=").or_else(|| arg.strip_prefix("-soname=")) => {
                 flags.soname = Some(name)
@@ -198,6 +215,9 @@ pub(crate) fn parse(words: &[String]) -> Result<Flags<'_>, Error> {
     }
     if flags.operands.is_empty() {
         return Err(Unsupported("expected at least one link input".into()));
+    }
+    if flags.pie && flags.shared {
+        return Err(Unsupported("LLD shared output with PIE enabled".into()));
     }
     if flags.relr && !flags.pie {
         return Err(Unsupported("RELR outside PIE".into()));

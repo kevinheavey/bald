@@ -5,7 +5,11 @@ linker=$(realpath "$1")
 snapshot=$(realpath "$2")
 validator=$(realpath "$3")
 root=$(mktemp -d)
-trap 'rm -rf "$root"' EXIT
+target=/dev/shm
+if [[ $(stat -c %d "$root") == "$(stat -c %d "$target")" ]]; then target=/tmp; fi
+transfer=$(mktemp -d "$target/bald-replay.XXXXXX")
+trap 'rm -rf "$root" "$transfer"' EXIT
+[[ $(stat -c %d "$root") != "$(stat -c %d "$transfer")" ]]
 mkdir -p "$root"/{build,saved}
 cd "$root/build"
 mkdir -p "real sdk/lib" "real sdk/lib extra" "rsp dir" shim
@@ -20,7 +24,7 @@ ln -s ld.bfd shim/ld.lld
 printf '.text\n.globl hello\nhello: ret\n.section .note.GNU-stack,"",@progbits\n' | as -o hello.o
 ar crs 'sdk/lib extra/libhello.a' hello.o
 echo 'SEARCH_DIR("sdk/lib extra") INCLUDE "inner inc.ld"' >sdk/lib/libscript.a
-echo 'GROUP(-lhello)' >'sdk/lib extra/inner inc.ld'
+echo 'GROUP(-lhello) ASSERT(ADDR(.text) == ALIGN(ADDR(.text), 0x1000), "unexpected text address")' >'sdk/lib extra/inner inc.ld'
 echo '-L=/early -L=/early -L=/lib -lscript' >'compiler inner'
 echo '@compiler\ inner --no-incremental' >'rsp dir/outer'
 echo 'extern void hello(void); void _start(void) { hello(); }' >'start c.c'
@@ -48,13 +52,28 @@ for compiler in gcc clang rustc; do
     fi
 done
 
+# Invalid byte spellings must fail before starting the linker.
+odd=$'bad-\xff.o'
+cp hello.o "$odd"
+printf '%s\n' "$odd" > invalid.rsp
+printf 'INPUT("%s")\n' "$odd" > invalid.ld
+for arg in "$odd" @invalid.rsp invalid.ld; do
+    if "$snapshot" run "$root/bad" "$PWD/bald" -static --no-incremental "$arg" -o bad 2>error; then
+        exit 1
+    fi
+    grep -q 'UTF-8' error
+    [[ ! -e bad && ! -e "$root/bad" ]]
+done
+
 cd "$root"
-rm -rf build
+mv saved/*.pin .
+cp -r saved "$transfer/"
+rm -rf build saved
 for compiler in gcc clang rustc; do
     echo "$compiler"
-    bwrap --clearenv --ro-bind "$validator" /check --ro-bind "$root/saved/$compiler" /capture \
+    bwrap --clearenv --ro-bind "$validator" /check --ro-bind "$transfer/saved/$compiler" /capture \
         --ro-bind /lib64/ld-linux-x86-64.so.2 /lib64/ld-linux-x86-64.so.2 \
         --ro-bind /lib/x86_64-linux-gnu/libc.so.6 /lib/x86_64-linux-gnu/libc.so.6 \
         --ro-bind /lib/x86_64-linux-gnu/libgcc_s.so.1 /lib/x86_64-linux-gnu/libgcc_s.so.1 \
-        -- /check --replay-capture /capture "$(cat "saved/$compiler.pin")"
+        -- /check --replay-capture /capture "$(cat "$compiler.pin")"
 done

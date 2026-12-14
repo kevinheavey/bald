@@ -1,5 +1,5 @@
 //! Named GNU nodes with at most one previously declared parent.
-//! Local rules accept exact names, zlib's `_*` and a final `*` only.
+//! Local rules accept exact names, zlib's `_*` and one `*` fallback.
 use bald_validate_elf::ReadError;
 use bald_validate_elf::ReadError::Unsupported;
 use object::elf;
@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct Script<'a> {
     pub(crate) nodes: Vec<&'a [u8]>,
     indices: BTreeMap<&'a [u8], u16>,
-    global: BTreeMap<&'a [u8], u16>,
+    global: BTreeMap<&'a [u8], BTreeSet<u16>>,
     pub(crate) parents: Vec<Option<&'a [u8]>>,
     local: BTreeSet<&'a [u8]>,
     local_underscore: bool,
@@ -65,8 +65,8 @@ impl<'a> Script<'a> {
         let mut tokens = Tokens(source);
         while let Some(node) = tokens.next() {
             identifier(node)?;
-            if script.local_rest || script.indices.contains_key(node) || script.nodes.len() >= 0x7ffe {
-                return Err(Unsupported("duplicate or misplaced version node".into()));
+            if script.indices.contains_key(node) || script.nodes.len() >= 0x7ffe {
+                return Err(Unsupported("duplicate or excessive version node".into()));
             }
             script.nodes.push(node);
             let version = script.nodes.len() as u16 + 1;
@@ -83,8 +83,8 @@ impl<'a> Script<'a> {
             while !tokens.at_global_end() {
                 let name = tokens.next().ok_or_else(|| Unsupported("truncated version script".into()))?;
                 identifier(name)?;
-                if script.local.contains(name) || script.global.insert(name, version).is_some() {
-                    return Err(Unsupported("multiple versions for one exact script name".into()));
+                if script.local.contains(name) || !script.global.entry(name).or_default().insert(version) {
+                    return Err(Unsupported("duplicate exact script name".into()));
                 }
                 tokens.require(b";")?;
             }
@@ -96,7 +96,7 @@ impl<'a> Script<'a> {
                 loop {
                     let name = tokens.next().ok_or_else(|| Unsupported("truncated local clause".into()))?;
                     match name {
-                        b"*" => script.local_rest = true,
+                        b"*" if !script.local_rest => script.local_rest = true,
                         b"_*" if !script.local_underscore => script.local_underscore = true,
                         _ => {
                             identifier(name)?;
@@ -106,7 +106,7 @@ impl<'a> Script<'a> {
                         }
                     }
                     tokens.require(b";")?;
-                    if script.local_rest || tokens.at_global_end() {
+                    if tokens.at_global_end() {
                         break;
                     }
                 }
@@ -141,7 +141,8 @@ impl<'a> Script<'a> {
     pub fn assign<'b>(&self, name: &'b [u8]) -> Result<Option<(&'b [u8], u16)>, ReadError> {
         let Some(index) = name.iter().position(|&b| b == b'@') else {
             return Ok(match self.global.get(name) {
-                Some(&version) => Some((name, version)),
+                Some(versions) if versions.len() == 1 => Some((name, *versions.first().unwrap())),
+                Some(_) => return Err(Unsupported("multiple versions for one plain script name".into())),
                 None if self.local_rest
                     || self.local.contains(name)
                     || self.local_underscore && name.starts_with(b"_") =>
@@ -157,14 +158,16 @@ impl<'a> Script<'a> {
             Some(default) => (default, 0),
             None => (suffix, elf::VERSYM_HIDDEN),
         };
+        let &node = self.indices.get(version).ok_or("undefined .symver version")?;
+        // GNU maps can repeat a public name in several nodes (liblzma).
+        // Only explicit .symver aliases disambiguate those declarations.
         if base.is_empty()
-            || self.global.contains_key(base)
+            || self.global.get(base).is_some_and(|nodes| !nodes.contains(&node))
             || self.local.contains(base)
             || self.local_underscore && base.starts_with(b"_")
         {
             return Err(Unsupported("ambiguous .symver assignment".into()));
         }
-        let &node = self.indices.get(version).ok_or("undefined .symver version")?;
         Ok(Some((base, node | flags)))
     }
 }

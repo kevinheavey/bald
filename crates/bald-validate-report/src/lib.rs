@@ -66,6 +66,7 @@ pub struct Report {
     pub pins: Vec<String>,
     profile: Value,
     observed: Value,
+    previous: inventory::Previous,
     required: Vec<&'static str>,
     malformed: Option<usize>,
 }
@@ -80,6 +81,7 @@ impl Report {
             pins: Vec::new(),
             profile: Value::Null,
             observed: Value::Null,
+            previous: inventory::Previous::default(),
             required: Vec::new(),
             malformed: None,
         }
@@ -162,8 +164,18 @@ impl Report {
         }
     }
 
+    pub fn previous(&mut self, image: Option<&[u8]>) {
+        if self.json
+            && let Some(image) = image
+        {
+            self.previous = inventory::previous(image);
+        }
+    }
+
     fn inventory(&mut self, objects: Option<&[&[u8]]>, image: &[u8]) {
-        self.observed = json!({"file_bytes":image.len(), "loads":inventory::loads(image),
+        let loads = inventory::loads(image, &self.previous);
+        self.observed = json!({"file_bytes":image.len(), "loads":loads.as_ref().ok(),
+            "load_accounting_error":loads.err(),
             "selected_inputs":objects.map(|v|inventory::objects(v,&mut self.malformed))});
     }
 

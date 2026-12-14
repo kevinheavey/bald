@@ -40,3 +40,29 @@ pub fn route(
     }
     canonical
 }
+
+/// Return only unambiguous strong function entries. The five-byte stub
+/// must fit in its own function, even when multiple functions share a
+/// section. An alias or a partially overlapping function disqualifies both.
+pub fn candidates<'a>(object: &bald_validate_elf::Elf<'a>) -> Vec<bald_validate_elf::Symbol<'a>> {
+    let mut functions: Vec<_> = object.symbols.iter().copied().filter(|s| s.kind == 2 && s.section != 0).collect();
+    functions.sort_unstable_by_key(|s| (s.section, s.value));
+    let mut limit = None;
+    let mut eligible = Vec::new();
+    for (i, &s) in functions.iter().enumerate() {
+        let Some(section) = object.sections.get(s.section) else { continue };
+        let prev = limit.unwrap_or((s.section, 0));
+        let end = s.value.saturating_add(s.size.max(1));
+        limit = Some(prev.max((s.section, end)));
+        if s.bind == 1
+            && !s.name.is_empty()
+            && s.size >= 5
+            && s.value.checked_add(s.size).is_some_and(|e| e <= section.size)
+            && prev <= (s.section, s.value)
+            && functions.get(i + 1).is_none_or(|next| (s.section, end) <= (next.section, next.value))
+        {
+            eligible.push(s);
+        }
+    }
+    eligible
+}

@@ -19,6 +19,15 @@ struct Reservation {
     written: Box<[u8]>,
 }
 
+// The ordinary symbol table starts immediately after the spare loads.
+// If it outgrows its original file space it may be appended instead.
+struct Symbols {
+    base: u64,
+    offset: u64,
+    size: u64,
+    file_end: u64,
+}
+
 /// Keep the cold ranges and previously written extents of moved tables.
 pub struct Initial {
     pub tls: Option<crate::tls::Template>,
@@ -29,6 +38,8 @@ pub struct Initial {
     rela_size: u64,
     pub(super) capacities: [u64; 3],
     allocated: Option<[Reservation; 4]>,
+    symbols: Option<Symbols>,
+    got: Option<(u64, u64)>,
 }
 
 pub fn retain(elf: &Elf<'_>, image: &[u8]) -> Result<Option<Initial>, Error> {
@@ -63,6 +74,8 @@ pub fn retain(elf: &Elf<'_>, image: &[u8]) -> Result<Option<Initial>, Error> {
         rela: rela.addr,
         rela_size: rela.size,
         capacities: capacities(elf)?,
+        symbols: None,
+        got: unique(elf, b".got")?.map(|s| (s.addr, s.size)),
         allocated: None,
     }))
 }
@@ -119,7 +132,52 @@ impl Initial {
         } else {
             None
         };
-        Ok(Self { header, data: bytes(self.start, self.data.len())?, tls: None, allocated, ..*self })
+        let table = crate::required(elf, b".symtab")?;
+        let symbols = Some(Symbols {
+            base: self.symbol_base(&table)?,
+            offset: table.offset,
+            size: table.size,
+            file_end: image.len() as u64,
+        });
+        Ok(Self { symbols, header, data: bytes(self.start, self.data.len())?, tls: None, allocated, ..*self })
+    }
+
+    pub(super) fn symbol_base(&self, table: &Section<'_>) -> Result<u64, Error> {
+        let Some(old) = &self.symbols else { return Ok(table.offset) };
+        if table.offset != old.offset
+            && (old.file_end.checked_next_multiple_of(8) != Some(table.offset) || table.size <= old.size)
+        {
+            return Err("misplaced appended symbol table".into());
+        }
+        Ok(old.base)
+    }
+
+    /// New GLOB_DAT writes can occupy a contiguous prefix of the old
+    /// reserve. Dispatch independently checks each site, symbol and use.
+    pub fn got_spare(&self, elf: &Elf<'_>) -> Result<Option<u64>, Error> {
+        let Some(rela) = unique(elf, b".rela.dyn")? else { return Ok(None) };
+        if rela.size <= self.rela_size || unique(elf, b".data.rel.ro")?.is_some() {
+            return Ok(None);
+        }
+        let rows = rela.data.get(self.rela_size as usize..).ok_or("short added relocation table")?;
+        if rows.is_empty()
+            || !rows.len().is_multiple_of(24)
+            || rows.as_chunks::<24>().0.iter().any(|r| r[8..12] != 6u32.to_le_bytes())
+        {
+            return Ok(None);
+        }
+        let got = crate::required(elf, b".got")?;
+        if self.got != Some((got.addr, got.size)) {
+            return Err("changed GOT reservation".into());
+        }
+        let start = end(got.addr, got.size)?.checked_sub(16384).ok_or("short GOT reserve")?;
+        for (i, r) in rows.as_chunks::<24>().0.iter().enumerate() {
+            if r[..8] != end(start, i as u64 * 8)?.to_le_bytes() {
+                return Err("unexpected new GOT site".into());
+            }
+        }
+        let used = (rows.len() as u64 / 24 * 8).next_multiple_of(16);
+        Ok(Some(16384u64.checked_sub(used).ok_or("GOT reserve exceeded")?))
     }
 
     /// Only the number of search rows may change. Their contents and
@@ -237,6 +295,8 @@ mod tests {
             rela: 0,
             rela_size: 24,
             capacities: [0; 3],
+            symbols: None,
+            got: None,
             allocated: None,
         };
         let mut image = [0; 36];

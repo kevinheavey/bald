@@ -454,3 +454,44 @@ fn runtime_path_value_order_and_tag_follow_the_captured_driver() {
         }
     }
 }
+
+// Regression for 7afe36cc33. A COPY of the only name used by main must
+// also interpose the provider's other strong name and its weak alias.
+#[test]
+#[ignore = "requires GCC, glibc, Bald and the link_snapshot example"]
+fn gnu_copy_includes_the_providers_other_strong_name() {
+    use std::process::Command;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    std::fs::write(
+        dir.join("provider.c"),
+        r#"
+            volatile int a=1;
+            extern volatile int b __attribute__((weak,alias("a")));
+            extern volatile int c __attribute__((alias("a")));
+            int same(void) {return a==b && b==c;}
+        "#,
+    )
+    .unwrap();
+    assert!(
+        Command::new("gcc")
+            .current_dir(dir)
+            .args(["-O2", "-fPIC", "-shared", "-Wl,-soname,libdemo.so", "-o", "libdemo.so", "provider.c"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let saved = hosted::capture(
+        dir,
+        "gcc",
+        "bfd",
+        "extern volatile int a; extern int same(void); int main(void) {a=5; return !same();}",
+        &["-fPIE", "-pie", "-fno-use-linker-plugin", "-Wl,--build-id=0x1234abcd", "./libdemo.so"],
+    );
+    validate_invocation(&saved.invocation, &saved.image).unwrap();
+    let out = bald_validate_elf::parse_pie(&saved.image).unwrap();
+    let rela = out.sections.iter().find(|s| s.name == b".rela.dyn").unwrap();
+    assert_eq!(rela.data.as_chunks::<24>().0.iter().filter(|r| r[8..12] == 5u32.to_le_bytes()).count(), 1);
+    assert!(Command::new(dir.join("app")).env_clear().env("LD_LIBRARY_PATH", dir).status().unwrap().success());
+}

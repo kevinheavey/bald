@@ -162,6 +162,8 @@ impl Prior {
     }
 }
 
+pub type Entries = Vec<(u64, Vec<u8>)>;
+
 /// For whole-object replacement, the code slots can have a different
 /// cardinality from the currently required functions. The only purpose of
 /// the old slots is to establish the extent and permissible destinations.
@@ -170,8 +172,8 @@ pub struct Released {
     pub cold: Vec<(u64, u64)>, // (size, alignment) in cold contribution order
     pub live: Vec<usize>,
     pub addresses: Vec<(u64, u64)>,
-    /// Cold slot index to the unique strong function that occupied it.
-    pub functions: BTreeMap<usize, Vec<u8>>,
+    /// Offsets and unambiguous function names within each cold slot.
+    pub functions: BTreeMap<usize, Entries>,
 }
 
 #[derive(Default)]
@@ -426,6 +428,10 @@ impl Layout {
     /// Size derived from ordinary inputs before any generated veneers.
     pub fn text_size(&self) -> u64 {
         self.sizes.get(b".text".as_slice()).copied().unwrap_or_default()
+    }
+
+    pub fn bss_size(&self) -> u64 {
+        self.sizes.get(b".bss".as_slice()).copied().unwrap_or_default()
     }
 
     pub fn rodata_size(&self) -> u64 {

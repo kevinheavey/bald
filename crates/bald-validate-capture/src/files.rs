@@ -51,6 +51,10 @@ pub struct Capture {
 }
 
 impl Capture {
+    pub fn directory(&self) -> &Path {
+        &self.directory
+    }
+
     pub fn pin(&self) -> &str {
         &self.pin
     }
