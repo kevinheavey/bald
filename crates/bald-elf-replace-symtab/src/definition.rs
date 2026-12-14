@@ -1,5 +1,5 @@
 use bald_elf_replace_elf::Symbol;
-use bald_elf_types::{STB_LOCAL, STT_FILE, STT_SECTION, STT_TLS};
+use bald_elf_types::{STB_LOCAL, STT_FILE, STT_FUNC, STT_SECTION, STT_TLS};
 
 /// A definition whose section is live and whose name this owner supplies.
 pub(super) struct Definition<'a> {
@@ -40,24 +40,29 @@ pub(super) fn locate<'a>(
 }
 
 impl Definition<'_> {
-    /// A moved function keeps its exported address. Its ordinary symbol
-    /// points to the implementation, where a debugger should stop.
+    /// A moved function keeps its exported address. Only the forwarding
+    /// jump occupies that entry. The ordinary symbol describes the full
+    /// implementation at its new address, where a debugger should stop.
     pub(super) fn rows(
         &self,
         offset: u32,
+        thunk_size: u64,
         section_of: impl Fn(u64) -> u32,
         tls_location: impl FnOnce(u64) -> Result<(u64, u32), &'static str>,
     ) -> Result<(Symbol, Symbol), &'static str> {
         let symbol = self.symbol;
         let tls = symbol.kind() == STT_TLS;
         let (value, shndx) = if tls { tls_location(self.value)? } else { (self.value, section_of(self.value)) };
-        let exported = Symbol { name: offset, value, shndx, ..symbol };
+        let mut exported = Symbol { name: offset, value, shndx, ..symbol };
         let mut entry = exported;
         if !tls && symbol.binding() != STB_LOCAL {
             let body = self.base.checked_add(symbol.value).ok_or("a global symbol's address overflows")?;
             if value != body {
                 entry.value = body;
                 entry.shndx = section_of(body);
+                if symbol.kind() == STT_FUNC {
+                    exported.size = thunk_size;
+                }
             }
         }
         Ok((entry, exported))

@@ -169,6 +169,14 @@ fn mutations(saved: &Replay) {
 #[test]
 #[ignore = "requires GCC, glibc, Bald and the link_snapshot example"]
 fn incremental_provider_keeps_a_verified_entry_for_an_existing_client() {
+    // GCC 14 emits a body that overlaps answer if placed at the old
+    // entry in the first case, and runs beyond .text in the second.
+    for additions in [4, 10] {
+        incremental_provider(additions);
+    }
+}
+
+fn incremental_provider(additions: usize) {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     let mut link = hosted::compiler(dir, "gcc", "bfd");
@@ -185,7 +193,7 @@ fn incremental_provider_keeps_a_verified_entry_for_an_existing_client() {
     ]);
     let mut publish = |route: &str, count: u8, grow: bool| {
         if route != "null-link" {
-            let extra = if grow { "n+=counter;n+=counter;n+=counter;n+=counter;" } else { "" };
+            let extra = "n+=counter;".repeat(if grow { additions } else { 0 });
             let source = PROVIDER
                 .replace("counter=7", &format!("counter={count}"))
                 .replace("return n+1;", &format!("{extra}return n+1+counter;"));
@@ -252,20 +260,30 @@ fn incremental_provider_keeps_a_verified_entry_for_an_existing_client() {
     let text = section(b".text");
     let jump = text.offset + (entry - text.addr);
     assert_eq!(moved.image[jump as usize], 0xe9);
+    assert_eq!(row[16..], 5u64.to_le_bytes());
+    assert!(plus.size > 5);
+    let body_size = plus.size.to_le_bytes();
+    let size_at = rows.offset as usize + i * 24 + 16;
     let frame = section(b".eh_frame");
+    let body = section(b".bald.text").offset;
     for (at, reason) in [
         (jump + 1, "invalid forwarding jump"),
         (jump + 5, "unexplained released code"),
         (rows.offset + i as u64 * 24 + 8, "wrong shared export"),
         (rows.offset + i as u64 * 24 + 16, "wrong shared export"),
         (frame.offset + frame.size, "invalid incremental spare"),
-        (section(b".bald.text").offset, "unrelocated byte"),
+        (body, "unrelocated byte"),
     ] {
         moved.image[at as usize] ^= 1;
         let err = history.validate(&moved).unwrap_err();
         assert!(matches!(&err, Error::Contradiction(s) if s.contains(reason)), "expected {reason}, got {err}");
         moved.image[at as usize] ^= 1;
     }
+    // Restore the old writer's error exactly. No code or address changes.
+    moved.image[size_at..size_at + 8].copy_from_slice(&body_size);
+    let err = history.validate(&moved).unwrap_err();
+    assert!(matches!(&err, Error::Contradiction(s) if s.contains("wrong shared export")), "{err}");
+    moved.image[size_at..size_at + 8].copy_from_slice(&5u64.to_le_bytes());
     history.validate(&moved).unwrap();
-    run(89);
+    run(53 + 9 * additions as u32);
 }

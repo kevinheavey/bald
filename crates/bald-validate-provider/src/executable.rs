@@ -178,13 +178,15 @@ impl<'a> Exports<'a> {
             .ok_or("missing executable export section")?;
         let output = usize::from(u16::from_le_bytes(record[6..8].try_into().unwrap()));
         let section = image.sections.get(output).ok_or("bad executable export section")?;
-        let value = if let Some((entry, body)) = f.entry {
+        let (value, size) = if let Some((entry, body)) = f.entry {
             if value != body || section.name != b".text" {
                 return Err("wrong shared export body".into());
             }
-            entry
+            // This profile has independently decoded an x86-64 E9 rel32
+            // at the old entry. Only the ordinary symbol spans the body.
+            (entry, 5)
         } else {
-            value
+            (value, symbol.size)
         };
         let encoded = if symbol.kind == elf::STT_TLS {
             image
@@ -208,9 +210,9 @@ impl<'a> Exports<'a> {
                     bald_validate_elf::storage::mapped(image, Symbol { section: output, value, ..symbol }).is_none()
                 }
             || value < section.addr
-            || value.checked_add(symbol.size).is_none_or(|end| end > section.addr.saturating_add(section.size))
+            || value.checked_add(size).is_none_or(|end| end > section.addr.saturating_add(section.size))
             || record[8..16] != encoded.to_le_bytes()
-            || record[16..] != symbol.size.to_le_bytes()
+            || record[16..] != size.to_le_bytes()
         {
             let kind = if self.shared() { "shared" } else { "executable" };
             return Err(format!("wrong {kind} export {:?}", String::from_utf8_lossy(name)).into());

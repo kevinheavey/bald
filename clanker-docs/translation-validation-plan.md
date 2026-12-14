@@ -563,13 +563,17 @@ contradicted the same checked history. This case requires a single strong
 function per moved section and an export extent within the original text
 section.
 
-A larger edit exposed a remaining mismatch on GCC 14.2. With ten
-`n+=counter;` statements instead of four in the growth case, Bald moved
-`plus` to a 54-byte body at `0x6a000`. Its dynamic symbol still declared
-54 bytes at `0x11140`, only 41 bytes before the end of `.text`. The
-checker rejected that export. The jump alone cannot establish that the
-entire advertised range belongs to the section. This observation concerns
-the symbol extent and does not establish a runtime failure.
+The larger growth case exposed a linker bug on GCC 14.2. Bald moved
+`plus` to a 54-byte body at `0x6a000` but advertised 54 bytes at
+`0x11140`, only 41 bytes before the end of `.text`. The smaller edit
+already overlapped the next symbol without crossing the section boundary.
+The [symbol writer](../crates/bald-elf-replace-symtab/src/definition.rs)
+now sizes the dynamic entry using the target's forwarding jump and leaves
+the implementation size in the ordinary symbol table. The x86-64 validator
+requires exactly five bytes for the decoded near jump. Both growth cases
+reject substituting the body size. On the larger case, glibc's `dladdr1`
+reported the corrected size at the same address and calls returned the
+same values. Only the dynamic size field and build ID changed.
 
 A stale `struct Record` constant began with the complete bytes of a
 shorter, unrelated input. Consuming that prefix left the checker unable

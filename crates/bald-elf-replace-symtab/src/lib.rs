@@ -245,6 +245,7 @@ pub fn rewrite(
         to.push(entry);
     }
     let mut defined = Vec::new();
+    let thunk_size = image.thunk_size();
     for (k, (object, _)) in objects.iter().enumerate() {
         let laid = &plan.objects[k];
         // STT_FILE has no placement of its own. Carry it with the first
@@ -282,12 +283,12 @@ pub fn rewrite(
                 output.local(
                     name,
                     |file| object.symbol_name(file),
-                    |offset| definition.rows(offset, &section_of, tls_location).map(|(entry, _)| entry),
+                    |offset| definition.rows(offset, thunk_size, &section_of, tls_location).map(|(entry, _)| entry),
                 )?;
                 continue;
             }
             let offset = output.name(name)?;
-            let (mut entry, exported) = definition.rows(offset, &section_of, tls_location)?;
+            let (mut entry, exported) = definition.rows(offset, thunk_size, &section_of, tls_location)?;
             // A hidden global as the image's link writes one. A protected
             // one stays global, and exported where the link exports.
             let form = match () {

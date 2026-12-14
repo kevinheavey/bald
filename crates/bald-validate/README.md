@@ -494,9 +494,11 @@ bytes, even when rustc changes temporary paths.
 A moved public function can keep a dynamic entry in `.text` while its
 ordinary symbol moves to `.bald.text`. Both inputs must identify the
 same strong, default-visible function occupying a whole section.
-The validator checks the old slot's jump and trap fill, the new body,
-the dynamic symbol's original entry and current size, and the caller's
-use of the PLT. It still requires the exported extent to fit its section.
+The validator checks the old slot's jump and trap fill, the new body
+and the caller's use of the PLT. In this x86-64 profile the dynamic
+symbol must cover exactly the five-byte near jump at the original entry.
+The ordinary symbol must cover the complete body at its new address.
+A body-sized dynamic symbol is rejected even if it fits inside `.text`.
 Multi-function slots and arbitrary chains of retired bodies are outside
 this case. A library with neither a following exception table nor a CRT
 ABI note must end the unwind reservation exactly at the end of its
