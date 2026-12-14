@@ -3,7 +3,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current catalog covers 196 harnesses with 868 goals. Native
+goals. The current catalog covers 198 harnesses with 877 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -1136,10 +1136,24 @@ missing GNU bloom probe.
   discard decisions and prior no-strip flags. The fixture uses array-backed storage
   for funcref tables. It omits the instruction and symbol codecs and PIC writes.
 
+* [X197](../crates/bald-elf-replace-debug/src/rewrite/range_proofs.rs) checks ELF
+  debug retirement, range emptying and resolution for a decoded object with one
+  64-byte DWARF32 address-range record and two local code symbols. An unchanged
+  object with a revived section must retire its record, preserve its header and
+  clear all stale tuples. The resolver must supply both the retained and newly
+  placed addresses with independent symbol offsets. A one-entry section map models
+  prior placement. File writes and field encoding are outside the proof.
+
+* [X198](../crates/bald-elf-replace-inputs/src/live/archive.rs) checks caller
+  liveness, scan count and disk reads across a two-member archive with symbolic
+  membership, selection and call flags. The production search skips the changed
+  first member after a rebuild. Paths and names use byte identities and single-entry
+  sets. The read model includes unreadable archives.
+
 ## Production fault replay
 
 The [composition catalog](../scripts/kani-compositions.tsv) assigns
-one edit to each of the 196 harnesses. X01 through X21
+one edit to each of the 198 harnesses. X01 through X21
 require 65 explicit witnesses, including two new GC cases. X22 through
 X24 require seven, X25 through X27 ten and X28 through X36 thirty.
 X37 and X38 require seven more witnesses and X39 through X41 twelve.
@@ -1162,6 +1176,7 @@ X146 through X161 add 65.
 X162 through X170 add 40. X171 through X183 add 55.
 X184 through X185 add 11.
 X186 through X196 add 47.
+X197 through X198 add 9.
 
 The sort equivalence proof now feeds two even addresses to the production
 ELF64 encoder and checks the reordered sites, first word and encoded
@@ -1188,6 +1203,15 @@ the intended assertion or validator diagnostic. The Kani workflow
 runs it on schedule and on dispatch with mutations enabled.
 
 ## Reproducing the checks
+
+X184–X198 cover 15 more distinct fixes from the [same sample](kani-regression-audit.md).
+The clean harnesses reached all 67 coverage goals. Each fault replay must
+fail the named assertion. From a committed revision with Kani 0.68.0, run
+
+```sh
+python3 scripts/kani-mutations.py --exact X184 X185 X186 X187 X188 X189 X190 X191
+python3 scripts/kani-mutations.py --exact X192 X193 X194 X195 X196 X197 X198
+```
 
 X139–X170 address 30 distinct fixes in the [original sample](kani-regression-audit.md).
 The page-mapping and RISC-V relocation fixes each have two proofs.

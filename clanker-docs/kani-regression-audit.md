@@ -5,11 +5,19 @@ caught the selected fault in **10 of 100** cases. In 29 more, a related
 proof left out the relevant input, transition or observation. For 60 we
 found no applicable proof. One cache had already been removed.
 
-After the follow-up proofs, **93 of these same 100 faults** have direct
+After the follow-up proofs, **95 of these same 100 faults** have direct
 counterexamples. One other case has a related check at a lower level.
-The count includes the original ten and 83 distinct follow-up fixes.
+The count includes the original ten and 85 distinct follow-up fixes.
 [The previous 30](kani-compositions.md#historical-linker-decisions-across-formats)
 include 24 previously missing cases and six previously partial cases.
+[The latest 15](kani-compositions.md#historical-replays-beyond-80)
+close 8 gaps and strengthen 7 partial checks.
+
+Five entries remain outside the direct count. The PE exclusion parser
+(bc8e614b99) still lacks a completed replay. The short-page check
+(b2a5fe632e) exercises a lower-level fault. The Mach-O cache
+(35a51f4951) was removed, the map-file behavior (eb1d81b96e) was
+reverted, and the page-size guard (eaa085b715) already existed.
 
 Several misses occurred between stages. For example, the old COFF proof
 checked whether an entry fit in a sorted run. A section with two dollar
@@ -158,6 +166,8 @@ and an expected assertion failure. All bounds below are part of the result.
 | 9ae53db816 | Gap | X194 catches GNU import libraries defining a shared external terminator |
 | d0f5d44ed6 | Gap | X195 catches an empty GNU NOBITS section creating an extra load group |
 | 11362691e1 | Partial | X196 catches an explicit Wasm table displacing the implicit call target at index zero |
+| cfa78535b3 | Gap | X197 catches stale debug ranges when an unchanged object regains a live section |
+| 9f55df78a7 | Partial | X198 catches dropping an unchanged caller when a rebuilt archive is absent from the link list |
 
 The direct replays above caught restored historical decisions.
 X52 tests admission because the current type cannot hold the nil index.
