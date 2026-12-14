@@ -27,6 +27,7 @@ fn finish(result: Result<Coverage, Error>) -> Result<Option<Counts>, Failure> {
     Ok(Some(Counts {
         sections: c.sections,
         fields: c.fields,
+        checked: c.checked,
         bytes: c.bytes,
         frames: c.frames,
         dynamic: c.dynamic_fields,
@@ -65,13 +66,7 @@ fn run(
     r.planned = Some(1);
     if args.next_if(|s| s == "--invocation").is_some() {
         r.mode = "invocation";
-        let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
-        let invocation = match bald_validate_invocation::capture(&cwd, &args.collect::<Vec<_>>()) {
-            Ok(command) => command,
-            Err(bald_validate_invocation::Error::Unsupported(reason)) => return Err(Failure::Unsupported(reason)),
-            Err(e) => return Err(e.to_string().into()),
-        };
-        let image = std::fs::read(&invocation.output).map_err(|e| format!("{}: {e}", invocation.output.display()))?;
+        let (invocation, image) = bald_validate_report::args::invocation(&args.collect::<Vec<_>>())?;
         r.invocation(&invocation, &image);
         return finish(validate_invocation(&invocation, &image));
     }

@@ -32,6 +32,8 @@ fn legal_relaxations_must_reach_the_winner_and_leave_adjacent_bytes_alone() {
     let text = elf.sections.iter().find(|s| s.name == b".text").unwrap();
     let at = text.offset as usize;
     let decoy = elf.symbols.iter().find(|s| s.name == b"decoy").unwrap().value;
+    let disposition = if image[at + 1] == 0x8d { "direct" } else { "immediate" };
+    assert_eq!(report.checked[&42][disposition], 1);
     // Keep a plausible instruction referring to a different live function.
     let wrong = match &image[at..at + 3] {
         [0x4c, 0x8d, 0x2d] => decoy - (text.addr + 7), // Bald LEA
@@ -98,6 +100,7 @@ fn unrelaxed_load_needs_an_exact_protected_slot() {
     let image = fs::read(dir.join("out")).unwrap();
     assert_eq!(validate(&Options::default(), &inputs, &image).unwrap().fields, 1);
     let elf = parse(&image).unwrap();
+    assert_eq!(validate(&Options::default(), &inputs, &image).unwrap().checked[&42]["got_slot"], 1);
     let offset = |name: &[u8]| elf.sections.iter().find(|s| s.name == name).unwrap().offset as usize;
     let relro = elf.segments.iter().position(|p| p.kind == 0x6474_e552).unwrap();
     for (at, reason) in [

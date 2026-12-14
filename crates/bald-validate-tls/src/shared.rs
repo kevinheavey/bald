@@ -48,12 +48,13 @@ impl Plan {
     /// Use the ordinary checker for the PC-relative load or signed
     /// module offset. A TLSDESC_CALL marker changes no bytes, so the
     /// entire two-byte instruction must pass the unchanged-byte check.
-    pub fn fields(&self, file: usize, rows: &mut Vec<Rela>) -> usize {
+    pub fn fields(&self, file: usize, rows: &mut Vec<Rela>, mut normalized: impl FnMut(u32, u32)) -> usize {
         let count = rows.len();
         rows.retain_mut(|r| {
             let Some(&(kind, _)) = self.checked.get(&(file, r.section, r.offset)) else {
                 return true;
             };
+            normalized(r.kind, kind);
             r.kind = kind;
             kind != elf::R_X86_64_TLSDESC_CALL
         });

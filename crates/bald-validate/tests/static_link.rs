@@ -250,6 +250,9 @@ fn structured_verdict_distinguishes_evidence_from_output_and_balances_loads() {
     assert_eq!(record["counts"]["relocation_fields"], 8);
     let histogram = record["observed"]["selected_inputs"]["allocated_relocations"].as_object().unwrap();
     assert_eq!(histogram.len(), 6);
+    for (kind, count) in histogram {
+        assert_eq!(record["counts"]["checked_relocations"][kind]["field"], *count);
+    }
     assert_eq!(histogram.values().map(|n| n.as_u64().unwrap()).sum::<u64>(), 8);
     let loads = record["observed"]["loads"].as_array().unwrap();
     assert!(loads.len() >= 3);

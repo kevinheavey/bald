@@ -71,3 +71,15 @@ impl Raw {
         Ok(Some(Self { history, unique, paths, ..options }))
     }
 }
+
+pub fn invocation(args: &[OsString]) -> Result<(bald_validate_invocation::Invocation, Vec<u8>), super::Failure> {
+    use super::Failure;
+    let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
+    let invocation = match bald_validate_invocation::capture(&cwd, args) {
+        Ok(command) => command,
+        Err(bald_validate_invocation::Error::Unsupported(reason)) => return Err(Failure::Unsupported(reason)),
+        Err(e) => return Err(e.to_string().into()),
+    };
+    let image = std::fs::read(&invocation.output).map_err(|e| format!("{}: {e}", invocation.output.display()))?;
+    Ok((invocation, image))
+}

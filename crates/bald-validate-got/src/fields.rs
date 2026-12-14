@@ -94,7 +94,10 @@ pub fn check_tls<E: From<Error>>(
         if crate::is_got(kind) || crate::tls::paired(kind) {
             let insn = if crate::tls::paired(kind) {
                 let call = rows.next().ok_or_else(|| Error::Unsupported("missing paired TLS call".into()))?;
-                let span = crate::tls::check(&mut code, actual, base, r, call, imported(r), resolve(r)?)?;
+                let dynamic = imported(r);
+                let span = crate::tls::check(&mut code, actual, base, r, call, dynamic, resolve(r)?)?;
+                got.record(kind, if dynamic { "initial_exec" } else { "local_exec" });
+                got.record(call.kind, "tls_pair_call");
                 checked += 1;
                 got.helper_removed |= call.kind == 41;
                 got.local_exec();
@@ -129,6 +132,7 @@ pub fn check_tls<E: From<Error>>(
                 explain(r)
             ))));
         }
+        got.record(kind, "field");
         cursor = field.end;
         checked += 1;
     }

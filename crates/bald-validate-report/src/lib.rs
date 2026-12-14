@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 pub struct Counts {
     pub sections: usize,
     pub fields: usize,
+    pub checked: std::collections::BTreeMap<u32, std::collections::BTreeMap<&'static str, usize>>,
     pub bytes: u64,
     pub frames: usize,
     pub dynamic: usize,
@@ -200,7 +201,7 @@ impl Report {
             json!({
                 "sections":c.sections,"relocation_fields":c.fields,"contributed_bytes":c.bytes,
                 "unwind_records":c.frames,"dynamic_fields":c.dynamic,"retained_relocations":c.retained,
-                "folded":c.folded,"symbols":c.symbols
+                "folded":c.folded,"symbols":c.symbols,"checked_relocations":c.checked
             })
         });
         let excluded = result.as_ref().ok().map(|c| {
