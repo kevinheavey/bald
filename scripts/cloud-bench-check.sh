@@ -1,7 +1,8 @@
 #!/bin/bash
 # Run as a separate process so a failed probe always stops the check.
 set -euo pipefail
-source "$(dirname "$0")/cloud-bench-env.sh"
+scripts=$(cd "$(dirname "$0")" && pwd)
+source "$scripts/cloud-bench-env.sh"
 cd /workspace/bench-cloud
 case "$1" in
 llvm)
@@ -17,14 +18,18 @@ CPP
     "$probe/check"
 ;;
 rust)
-    [[ $(rustc --version) == "rustc 1.99.0 "* ]]
-    for version in 1.99.0 1.98.0; do
-        [[ $(rustup run "$version" rustc --version) == "rustc $version "* ]]
-        rustup run "$version" cargo --version
-    done
-    rustup run 1.99.0 rustfmt --version
-    rustup run 1.99.0 cargo-clippy --version
+    # Probe the same directory override as the release build, not rustup's default.
+    cd "$scripts/.."
+    export RUSTUP_AUTO_INSTALL=0
+    channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
+    [[ -n $channel && $(rustc --version) == "rustc $channel "* ]]
+    cargo --version
+    rustfmt --version
+    cargo-clippy --version
     "$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | sed -n 's/^host: //p')/bin/llvm-objdump" --version >/dev/null
+    # Historical benchmark campaigns also need this older toolchain.
+    [[ $(rustup run 1.98.0 rustc --version) == "rustc 1.98.0 "* ]]
+    rustup run 1.98.0 cargo --version
 ;;
 python)
     [[ $(uv --version) == "uv 0.12.8 "* ]]
