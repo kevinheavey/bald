@@ -98,6 +98,14 @@ def outside_prerequisites(packages):
             if d["name"].startswith("bald-") and d["name"] not in names and d["kind"] in (None, "build")}
 
 
+def known_published(path):
+    """Versions already on crates.io, one "name version" per line, so a rerun
+    skips their lookups (one a second) instead of spending minutes on them."""
+    if path is None:
+        return set()
+    return {tuple(line.split()) for line in Path(path).read_text().splitlines() if len(line.split()) == 2}
+
+
 LOOKUP_ATTEMPTS = 5
 LOOKUP_RETRY_SECONDS = 60
 
@@ -328,6 +336,7 @@ def release_batch(args, root, pause, targets, sleep=time.sleep, clock=time.monot
             raise ReleaseError(f"publish {name} ({requirement}) first; see scripts/README.md")
         time.sleep(pause)
     names = {p["name"] for p in packages}
+    published = known_published(getattr(args, "published", None))
     pending = publish_order(packages)
     unfinished = {p["name"] for p in pending}  # not on crates.io at this version yet
     looked_up, waiting = {}, []
@@ -342,6 +351,10 @@ def release_batch(args, root, pause, targets, sleep=time.sleep, clock=time.monot
                 print(f"Stopped after {released} crates (--limit); rerun to continue", flush=True)
                 return
             name = package["name"]
+            if (name, package["version"]) in published:
+                unfinished.discard(name)
+                progress = True
+                continue
             needs = registry_dependencies(package, names) & unfinished
             if needs and args.publish:
                 later.append(package)
@@ -414,6 +427,8 @@ def main(argv=None):
                         help="Forward Cargo's permission to package uncommitted changes")
     parser.add_argument("--keep-going", action="store_true",
                         help="With --all, skip a crate whose checks fail and go on with the crates that do not need it")
+    parser.add_argument("--published", metavar="FILE",
+                        help='With --all, "name version" lines known to be on crates.io; skips their lookups')
     parser.add_argument("--publish", action="store_true",
                         help="Upload after all checks pass; default is a Cargo publish dry run")
     args = parser.parse_args(argv)

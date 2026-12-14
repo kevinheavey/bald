@@ -257,7 +257,15 @@ fn batch(root: &Path, packages: &[Value], options: Value) -> Value {
     root = Path(data["root"])
     opts = data["options"]
     args = argparse.Namespace(package=None, all=True, target=[], publish=opts.get("publish", False),
-                              allow_dirty=False, limit=opts.get("limit"), keep_going=opts.get("keep_going", False))
+                              allow_dirty=False, limit=opts.get("limit"), keep_going=opts.get("keep_going", False),
+                              published=None)
+    if "published" in opts:
+        args.published = root / "published.txt"
+        args.published.write_text("".join(f"{n} {v}\n" for n, v in opts["published"]))
+    lookups = []
+    def registry(name):
+        lookups.append(name)
+        return opts.get("registry", {}).get(name)
     steps, sleeps, refused, targets = [], [], set(), []
     def upload(command, cwd):
         name = command[command.index("--package") + 1]
@@ -279,7 +287,7 @@ fn batch(root: &Path, packages: &[Value], options: Value) -> Value {
     error = None
     output = io.StringIO()
     with patch.object(release, "workspace_packages", return_value=data["packages"]), \
-         patch.object(release, "registry_crate", side_effect=opts.get("registry", {}).get), \
+         patch.object(release, "registry_crate", side_effect=registry), \
          patch.object(release, "run", side_effect=upload), \
          patch.object(release, "upload_once", side_effect=upload), \
          patch.object(release.tempfile, "mkdtemp", side_effect=mkdtemp), \
@@ -288,7 +296,7 @@ fn batch(root: &Path, packages: &[Value], options: Value) -> Value {
             release.release_all(args, root, pause=0, sleep=sleep, clock=lambda: sum(sleeps))
         except (release.ReleaseError, subprocess.CalledProcessError) as e:
             error = str(e)
-    result = {"steps": steps, "sleeps": sleeps, "error": error, "output": output.getvalue(),
+    result = {"steps": steps, "sleeps": sleeps, "error": error, "output": output.getvalue(), "lookups": lookups,
               "targets_created": len(targets), "targets_left": [p for p in targets if Path(p).exists()]}
 "#,
         json!({"root": root, "packages": packages, "options": options}),
@@ -331,6 +339,33 @@ fn dry_run_and_upload_obey_dependencies_and_limits() {
         .map(|row| &row[0])
         .collect::<Vec<_>>();
     assert_eq!(uploads, ["third", "first"]);
+}
+
+#[test]
+#[ignore = "requires managed Python"]
+fn known_published_versions_skip_their_lookups_and_unblock_dependents() {
+    let temp = tempfile::tempdir().unwrap();
+    let packages = [
+        package(temp.path(), "done", "1.0.0", &[]),
+        package(temp.path(), "next", "1.0.0", &[("done", None, "^1")]),
+        package(temp.path(), "stale", "2.0.0", &[]),
+    ];
+    let run = batch(
+        temp.path(),
+        &packages,
+        json!({"publish": true, "published": [["done", "1.0.0"], ["stale", "1.0.0"]],
+               "registry": {"stale": [{"num": "1.0.0"}]}}),
+    );
+    assert_eq!(run["error"], Value::Null);
+    // Only the listed version counts: stale's 2.0.0 is still looked up and released.
+    let sorted = |rows: Vec<&Value>| {
+        let mut names = rows.into_iter().map(|v| v.as_str().unwrap().to_owned()).collect::<Vec<_>>();
+        names.sort_unstable();
+        names
+    };
+    assert_eq!(sorted(run["lookups"].as_array().unwrap().iter().collect()), ["next", "stale"]);
+    let uploads = run["steps"].as_array().unwrap().iter().filter(|row| row[1] == "publish").map(|row| &row[0]);
+    assert_eq!(sorted(uploads.collect()), ["next", "stale"]);
 }
 
 #[test]
