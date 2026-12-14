@@ -159,6 +159,9 @@ impl<'a> Pass<'a> {
                 return Err(Unsupported("expected initial hosted incremental GNU link".into()));
             }
             Self::Start(cmd, saved) => (cmd, saved),
+            Self::Edit(step) if moved && step.current.stripped => {
+                return Err(Unsupported("packed replacements require a named image".into()));
+            }
             Self::Edit(mut step) if moved => {
                 step.owners = owners;
                 if let Some(tls) = step.initial.tables.as_ref().and_then(|tables| tables.tls.as_ref()) {
@@ -300,7 +303,7 @@ fn provider_owners(
 ) -> Result<bool, ReadError> {
     let old = &step.initial.owners;
     let now = &step.owners;
-    if old.len() != selected.len() || now.len() != current.len() {
+    if selected.len() != current.len() || old.len() != selected.len() || now.len() != current.len() {
         return Ok(false);
     }
     for i in 0..selected.len() {
@@ -338,9 +341,11 @@ pub fn inputs<'a>(
     let selected = initial.members.views();
     // Matching inputs never establishes a live target. It identifies the
     // prior slot to check when exports have appeared or disappeared.
-    let provider_edit = initial.soname.is_some()
-        && selected.len() == current.len()
-        && provider_owners(&step, &selected, current, objects)?;
+    let provider_edit = initial.soname.is_some() && provider_owners(&step, &selected, current, objects)?;
+    let packed_gc = initial.gc_sections && initial.crt_frame.is_some();
+    if packed_gc && !provider_owners(&step, &selected, current, objects)? {
+        return Err(Unsupported("changed collected CRT input ownership".into()));
+    }
     retired.step = Some(step);
     if !provider_edit {
         retired.prior = Prior::from_captures(&selected, current, objects, initial.gc_sections)?;
@@ -368,7 +373,10 @@ pub fn inputs<'a>(
         }
         for (i, (&a, &b)) in prior.sections.iter().zip(&obj.sections).enumerate() {
             if (a.name == b".text" || a.name.starts_with(b".text.")) && a.size != b.size {
-                if initial.gc_sections
+                if packed_gc && initial.dead.contains(&(file, i)) && dead.contains(&(file, i)) {
+                    continue;
+                }
+                if initial.gc_sections && (!packed_gc || initial.dead.contains(&(file, i)))
                     || a.name != b.name
                     || (a.kind, b.kind) != (1, 1)
                     || (a.flags, b.flags) != (6, 6)
