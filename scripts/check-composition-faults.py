@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Replay native checks for the original X01–X21 packages in a Git archive of HEAD.
+"""Replay native checks for X01–X21 and the x86-64 field validator in a Git archive of HEAD.
 
 Use --check to lint the working tree, or pass bald-... package names to run
 a subset. The publication check requires x86-64 Linux, GNU as and a temporary
@@ -40,6 +40,8 @@ class Case:
 
 
 CLOSURE = "assert_eq!(bits(&live), expected);"
+
+FIELD = "assert!(matches!(test(&actual, &rows), Err(Error::Contradiction(_))));"
 
 CASES = (
     Case("bald-output-dyn-relocs", "emitted_sites_and_short_sections", "tests/relr.rs", (
@@ -111,6 +113,14 @@ CASES = (
         Fault("for (fi, writes) in scalar_writes {", "for (fi, writes) in scalar_writes.into_iter().skip(1) {",
               "relocation type 1 at 0x1 ", "src/transitions/prepare.rs"),
     )),
+    Case("bald-validate-got", "fields::tests::adjacent_fields_and_copied_bytes_are_all_checked", "src/fields.rs", (
+        Fault("if observed != Some(address) {",
+              "if observed.is_none() {", FIELD, "src/fields.rs"),
+        Fault("unchanged(original, actual, run)?;", "unchanged(original, actual, run.end..run.end)?;",
+              FIELD, "src/fields.rs"),
+        Fault("unchanged(original, actual, cursor..original.len())?;", "unchanged(original, actual, cursor..cursor)?;",
+              FIELD, "src/fields.rs"),
+    )),
 )
 
 
@@ -134,10 +144,10 @@ def original_packages(root):
 
 
 def validate(root, cases=CASES):
-    packages = original_packages(root)
+    packages = original_packages(root) | {"bald-validate-got"}
     catalog = {case.package for case in CASES}
     if packages != catalog:
-        raise ValueError(f"Native packages differ from X01–X21: {sorted(packages ^ catalog)}")
+        raise ValueError(f"Native packages differ from X01–X21 and the field validator: {sorted(packages ^ catalog)}")
     for case in cases:
         package = case.package
         witness = (root / case.witness if case.witness.endswith(".py")

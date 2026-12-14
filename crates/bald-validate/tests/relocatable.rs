@@ -165,6 +165,37 @@ fn a_zero_initial_field_cannot_hide_a_stale_addend_from_the_second_link() {
     assert!(
         matches!(validate(&opts,&[&joined,&extra],&wrong), Err(FinalError::Contradiction(s)) if s.contains("relocation type 1"))
     );
+
+    // Shift both sections a second time. Track the original .data+10
+    // through .data+26 in joined.o to .data+34 in the executable.
+    let prefix = assemble(
+        dir,
+        "prefix.o",
+        ".data\n.quad 42\n.section .rodata,\"a\",@progbits\n.quad 17\n.section .note.GNU-stack,\"\",@progbits\n",
+    );
+    let opts = Options { emit_relocs: true, ..Options::default() };
+    let final_link = |name: &str, input: &[u8], addend: u64| {
+        let image = emit(dir, &["prefix.o", name, "extra.o"]);
+        let report = validate(&opts, &[&prefix, input, &extra], &image).unwrap();
+        assert_eq!((report.fields, report.retained_fields), (7, 7));
+        let out = parse(&image).unwrap();
+        let data = section(&out, b".data");
+        let site = section(&out, b".rodata");
+        let table = section(&out, b".rela.rodata");
+        assert_eq!(table.data.len(), 24);
+        assert_eq!(&table.data[..8], &(site.addr + 16).to_le_bytes());
+        assert_eq!(&table.data[16..], &addend.to_le_bytes());
+        let row = u32::from_le_bytes(table.data[12..16].try_into().unwrap()) as usize;
+        assert_eq!((out.symbols[row].kind, out.symbols[row].value), (3, data.addr));
+        assert_eq!(&site.data[16..24], &(data.addr + addend).to_le_bytes());
+        image
+    };
+    final_link("joined.o", &joined, 34);
+    // Re-linking the stale object moves its retained row and the actual
+    // pointer together. They agree with each other but violate the input.
+    let coupled = final_link("stale.o", &stale, 18);
+    let result = validate(&opts, &[&prefix, &joined, &extra], &coupled);
+    assert!(matches!(result, Err(FinalError::Contradiction(s)) if s.contains("relocation type 1")));
 }
 
 #[test]

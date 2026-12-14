@@ -91,6 +91,7 @@ pub(super) fn branches(bytes: &[u8]) -> BTreeSet<u64> {
 pub(super) fn pins(
     objects: &[Elf<'_>],
     bindings: &Bindings<'_>,
+    dead: &crate::Discarded,
     mode: Icf,
     keep_unique: &[&[u8]],
     image: &Elf<'_>,
@@ -123,6 +124,11 @@ pub(super) fn pins(
                 }
             }
             for r in &obj.relas {
+                // Unwind PC references describe a range, not an escaping
+                // address. The frame checker accounts for every such field.
+                if dead.contains(&(file, r.section)) || obj.sections[r.section].name == b".eh_frame" {
+                    continue;
+                }
                 if let Some((id, value)) = resolved(objects, bindings, file, r.symbol)?
                     && locations.contains_key(&id)
                     && !(matches!(r.kind, 2 | 4)

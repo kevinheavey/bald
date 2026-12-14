@@ -1,0 +1,18 @@
+[package]
+name = "bald-validate-report"
+version = "0.1.0"
+publish = false
+license.workspace = true
+repository.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bald-validate-invocation = { path = "../bald-validate-invocation" }
+bald-validate-archive = { path = "../bald-validate-archive" }
+bald-validate-pie = { path = "../bald-validate-pie" }
+bald-validate-elf = { path = "../bald-validate-elf" }
+serde_json = "1"

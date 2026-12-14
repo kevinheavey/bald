@@ -32,6 +32,12 @@ or hexadecimal with a `0x` prefix. The library takes the same facts in
 
 Treat every other outcome, including a timeout, as a failed check.
 
+Put `--json` first to emit one `bald.validate.v1` record with the same exit
+code. Only `verified` supplies coverage. Counts describe the final image.
+`observed` reports selected input relocations before collection and load sizes
+separately. Missing measurements are null. Replay lists capture hashes oldest
+first and numbers failures from one.
+
 ## Linux x86-64 V1 scope
 
 The Rust validator is an independent test-time check of **one successful
@@ -177,13 +183,14 @@ Safe mode relies on LLVM's `.llvm_addrsig` compiler contract. It preserves
 the selected address of each listed symbol and conservatively treats all
 symbols of objects without the table as significant. This also applies
 to undefined references resolved in another object. Decline a safe fold
-if a relocation to the function lacks the shape of a direct call or jump.
+if a live code or data reference lacks the shape of a direct call or jump.
 Decode instruction boundaries from each function start in both the input
 and the output. This does not prove the compiler's metadata correct. In either mode, repeat `--keep-unique=NAME` to preserve
 specified global functions. The same options work with `--invocation`.
 
-The current profile excludes section GC, incremental layouts, grouped,
-merged and TLS sections, unwind records, startup fragments and arrays,
+After COMDAT selection and optional section GC, folded functions must agree
+on all unwind records, including resolved exception handlers and tables.
+The profile excludes incremental layouts, merged and TLS sections, startup fragments and arrays,
 GOT rewrites, absolute and common definitions, and retained relocations.
 
 ## Section garbage collection

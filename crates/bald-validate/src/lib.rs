@@ -328,13 +328,7 @@ fn check<'a>(
         return Err(Error::Unsupported("--keep-unique requires explicit ICF mode".into()));
     }
     if options.icf.is_some()
-        && (dynamic
-            || options.stripped
-            || options.gc_sections
-            || options.reserved
-            || options.replaced
-            || options.emit_relocs
-            || options.eh_frame_hdr)
+        && (dynamic || options.stripped || options.reserved || options.replaced || options.emit_relocs)
     {
         return Err(Error::Unsupported("folding requires an unstripped full static link".into()));
     }
@@ -514,8 +508,8 @@ fn check<'a>(
     bindings.pooled = std::mem::take(&mut pool.symbols);
     let mut folded = 0;
     if let Some(mode) = options.icf {
-        let plan =
-            bald_validate_icf::locate(&objects, &out, &bindings, mode, options.keep_unique).map_err(output_error)?;
+        let plan = bald_validate_icf::locate(&objects, &out, &bindings, &dead, mode, options.keep_unique)
+            .map_err(output_error)?;
         folded = plan.folded;
         locations.extend(plan.locations);
     }
@@ -623,7 +617,22 @@ fn check<'a>(
                 let base = loc.address;
                 let via_got =
                     |r: &bald_validate_elf::Rela| client.as_ref().is_some_and(|c| c.got(file, r.symbol).is_some());
-                coverage.fields += fields::check_tls::<Error>(s.data, actual, base, &relas, &mut got, via_got, |r| {
+                let explain = |r: &bald_validate_elf::Rela| {
+                    let sym = obj.symbols[r.symbol];
+                    let name = String::from_utf8_lossy(sym.name);
+                    let section = String::from_utf8_lossy(s.name);
+                    let mut context = format!(", {section} symbol {name:?}");
+                    if let Ok(Some((owner, row))) = bindings.target(file, r.symbol, sym) {
+                        let definition = objects[owner].symbols[row];
+                        context.push_str(&format!(
+                            ", definition input {owner}, symbol {row}, section {} + {:#x}",
+                            definition.section, definition.value
+                        ));
+                    }
+                    context
+                };
+                let pair = (s.data, actual);
+                coverage.fields += fields::check_tls::<Error>(pair, base, &relas, &mut got, via_got, explain, |r| {
                     let paired = bald_validate_got::tls::paired(r.kind);
                     if let Some(client) = &client
                         && let Some(address) =

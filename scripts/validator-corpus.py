@@ -14,7 +14,6 @@ import json
 import math
 import os
 from pathlib import Path
-import re
 import shlex
 import shutil
 import statistics
@@ -140,6 +139,31 @@ def measure(command, code, runs, timeout, env):
     return dict(wall_ms=wall, median_ms=statistics.median(wall), max_rss_kib=rss, peak_rss_kib=max(rss))
 
 
+def verdict(run, pins):
+    """Reject process failures and a verdict for any other sequence of captures."""
+    record = json.loads(run.stdout)
+    codes = {"verified": 0, "contradiction": 1, "unsupported": 2, "invalid_input": 2,
+             "missing_or_invalid_evidence": 3}
+    if (not isinstance(record, dict) or record.get("schema") != "bald.validate.v1"
+            or record.get("mode") != "capture" or record.get("target") != "x86_64-linux"
+            or record.get("capture_sha256") != pins or record.get("planned_links") != len(pins)
+            or codes.get(record.get("status")) != run.returncode or record.get("exit_code") != run.returncode):
+        raise ValueError("mismatched replay verdict")
+    if run.returncode == 0:
+        if (record.get("failed_capture") is not None or record.get("verified_links") != len(pins)
+                or not record.get("required") or record["required"] != record.get("established")
+                or not isinstance(record.get("counts"), dict)
+                or type(record["counts"].get("contributed_bytes")) is not int
+                or record["counts"]["contributed_bytes"] < 0 or not record.get("summary")):
+            raise ValueError("incomplete replay coverage")
+    else:
+        index = record.get("failed_capture")
+        if (type(index) is not int or not 1 <= index <= len(pins) or record.get("verified_links") != index - 1
+                or not record.get("first_failure") or record.get("counts") is not None):
+            raise ValueError("invalid replay failure")
+    return record
+
+
 def replay(name, directory, pin, args, *, after=None, history=()):
     row = dict(application=name, pin=pin, status="blocked", blockers={})
     command = [str(args.validator.absolute()), "--replay-capture", str(directory.absolute()), pin]
@@ -152,16 +176,21 @@ def replay(name, directory, pin, args, *, after=None, history=()):
     try:
         # Keep a complete untimed diagnostic. Only the Rust process classifies
         # the link. An output mismatch is distinct from a missing snapshot.
-        run = subprocess.run(command, env=env, text=True, capture_output=True, timeout=args.timeout)
-        code = run.returncode
-        row.update(exit=code, diagnostic=(run.stdout + run.stderr).strip())
-        if code not in (0, 1, 2):
-            row["blockers"]["replay error"] = "high"
+        run = subprocess.run([command[0], "--json", *command[1:]], env=env, text=True,
+                             capture_output=True, timeout=args.timeout)
+        code = row["exit"] = run.returncode
+        if code not in (0, 1, 2, 3):
+            row.update(outcome="internal_error", diagnostic=run.stderr.strip())
+            row["blockers"]["validator process failed"] = "high"
             return row
-        # A rejected prefix prevented validation of the requested image.
-        # It cannot count as a successful negative control for that image.
-        if prior and run.stderr.startswith("prior capture "):
+        record = verdict(run, [digest for _, digest in prior] + [pin])
+        row.update(outcome=record["status"], diagnostic=record.get("first_failure") or record["summary"],
+                   verdict=record)
+        if code and record["failed_capture"] <= len(prior):
             row["blockers"]["failed prior validation"] = "high"
+            return row
+        if code == 3 or record["status"] == "invalid_input":
+            row["blockers"][record["status"]] = "high"
             return row
         row.update(bytes_read(directory, pin))
         if prior:
@@ -173,17 +202,14 @@ def replay(name, directory, pin, args, *, after=None, history=()):
             row["replay_bytes"] += sum(item["replay_bytes"] for item in records)
         row["status"] = {0: "verified", 1: "contradiction", 2: "unsupported"}[code]
         if code == 0:
-            matched = re.search(r"relocation fields, (\d+) bytes,", run.stdout)
-            if not matched:
-                raise ValueError("missing validator coverage counters")
-            row["contribution_bytes"] = int(matched[1])
+            row["contribution_bytes"] = record["counts"]["contributed_bytes"]
         elif code == 1:
             row["blockers"]["contradiction"] = "high"
             return row
         else:
             # A frozen command can carry options the hosted profile checks.
             # Only blame those options if Rust stopped at that boundary.
-            if row["unchecked"] and row["diagnostic"].startswith("unsupported: unchecked output options"):
+            if row["unchecked"] and (record.get("profile") or {}).get("options_eligible") is False:
                 for option in row["unchecked"]:
                     row["blockers"]["unchecked " + option] = "medium" if option == "--strip-debug" else "high"
             else:
@@ -194,7 +220,11 @@ def replay(name, directory, pin, args, *, after=None, history=()):
                 row["blockers"]["median wall budget exceeded"] = "low"
             if args.max_rss_kib and samples["peak_rss_kib"] > args.max_rss_kib:
                 row["blockers"]["peak RSS budget exceeded"] = "low"
+    except subprocess.TimeoutExpired as error:
+        row.update(outcome="timeout", error=str(error))
+        row["blockers"]["replay timeout"] = "high"
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+        row.setdefault("outcome", "incomplete")
         row["error"] = str(error)
         row["blockers"]["incomplete replay or measurement"] = "high"
     return row

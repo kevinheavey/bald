@@ -67,19 +67,19 @@ pub fn check<E: From<Error>>(
     resolve: impl FnMut(&Rela) -> Result<u64, E>,
 ) -> Result<usize, E> {
     let dynamic = got.dynamic_tls;
-    check_tls(original, actual, base, relocs, got, |_| dynamic, resolve)
+    check_tls((original, actual), base, relocs, got, |_| dynamic, |_| String::new(), resolve)
 }
 
 /// In a PIE, an inter-module TLS reference addresses a GOT slot,
 /// while a reference to its own module can use the fixed TP offset.
 /// The caller determines this from binding before reading any field.
 pub fn check_tls<E: From<Error>>(
-    original: &[u8],
-    actual: &[u8],
+    (original, actual): (&[u8], &[u8]),
     base: u64,
     relocs: &[Rela],
     got: &mut crate::Table<'_>,
     imported: impl Fn(&Rela) -> bool,
+    explain: impl Fn(&Rela) -> String,
     mut resolve: impl FnMut(&Rela) -> Result<u64, E>,
 ) -> Result<usize, E> {
     if original.len() != actual.len() {
@@ -120,10 +120,13 @@ pub fn check_tls<E: From<Error>>(
         let address = resolve(r)?;
         let place = base.checked_add(offset).ok_or_else(|| Error::Contradiction("field address overflow".into()))?;
         let bytes = &actual[field.clone()];
-        if decode(kind, place, addend, bytes) != Some(address) {
+        let observed = decode(kind, place, addend, bytes);
+        if observed != Some(address) {
+            let target = observed.map_or_else(|| "undecodable".into(), |a| format!("{a:#x}"));
             return Err(E::from(Error::Contradiction(format!(
                 "relocation type {kind} at {offset:#x} (VA {place:#x}), symbol {symbol}, addend {addend}, \
-                 expected target {address:#x}, found bytes {bytes:02x?}"
+                 expected target {address:#x}, found bytes {bytes:02x?} (target {target}){}",
+                explain(r)
             ))));
         }
         cursor = field.end;
@@ -139,6 +142,7 @@ fn decoded_pc32_iff_exact_signed_field() {
     let (symbol, place, addend, observed): (u64, u64, i64, u32) = kani::any();
     let kind = if kani::any() { PC32 } else { PLT32 };
     let field = observed.to_le_bytes();
+    assert!(width(kind) == Some(field.len()));
     let target = decode(kind, place, addend, &field).unwrap();
     let wide = i128::from(symbol) + i128::from(addend) - i128::from(place);
     let bits = wide as u64;
@@ -150,6 +154,48 @@ fn decoded_pc32_iff_exact_signed_field() {
     }
     kani::cover!(accepted && kind == PLT32 && addend == -4 && observed == 0x8000_0000, "backward call at limit");
     kani::cover!(!fits && observed == bits as u32, "truncated displacement refused");
+}
+
+#[cfg(kani)]
+#[kani::proof]
+fn narrow_absolute_fields_require_the_abi_extension() {
+    let (symbol, place, addend, observed): (u64, u64, i64, u32) = kani::any();
+    let kind = match kani::any::<u8>() {
+        0 => ABS32,
+        1 => ABS32S,
+        2 => TPOFF32,
+        _ => DTPOFF32,
+    };
+    let field = observed.to_le_bytes();
+    assert!(width(kind) == Some(field.len()));
+    let accepted = decode(kind, place, addend, &field) == Some(symbol);
+    // Evaluate S + A first, then check whether the field fits after ELF64 wraparound.
+    let bits = (i128::from(symbol) + i128::from(addend)) as u64;
+    let fits = if kind == ABS32 { u32::try_from(bits).is_ok() } else { i32::try_from(bits as i64).is_ok() };
+    assert!(accepted == (fits && observed == bits as u32));
+    kani::cover!(accepted && kind == ABS32 && bits == u64::from(u32::MAX), "unsigned maximum");
+    kani::cover!(accepted && kind == ABS32S && bits == i32::MIN as u64, "signed minimum");
+    kani::cover!(!fits && kind == TPOFF32 && bits == 1 << 31 && observed == bits as u32, "positive TP overflow");
+    kani::cover!(accepted && kind == DTPOFF32 && addend == i64::MIN, "minimum addend");
+}
+
+#[cfg(kani)]
+#[kani::proof]
+fn full_width_fields_match_the_forward_expression() {
+    let (symbol, place, addend, observed): (u64, u64, i64, u64) = kani::any();
+    let kind = match kani::any::<u8>() {
+        0 => ABS64,
+        1 => PC64,
+        _ => TPOFF64,
+    };
+    let field = observed.to_le_bytes();
+    assert!(width(kind) == Some(field.len()));
+    let accepted = decode(kind, place, addend, &field) == Some(symbol);
+    let expected = i128::from(symbol) + i128::from(addend) - if kind == PC64 { i128::from(place) } else { 0 };
+    assert!(accepted == (observed == expected as u64));
+    kani::cover!(accepted && kind == PC64 && expected < i128::from(i64::MIN), "backwards across zero");
+    kani::cover!(accepted && kind == ABS64 && expected > i128::from(u64::MAX), "overflow at top of address space");
+    kani::cover!(accepted && kind == TPOFF64 && addend == i64::MAX, "maximum addend");
 }
 
 #[cfg(kani)]
@@ -185,23 +231,44 @@ mod tests {
     }
 
     #[test]
-    fn check_signedness_and_reject_every_truncation() {
-        for (kind, address) in [(ABS32, u32::MAX as u64), (ABS32S, u64::MAX)] {
-            let field = [0xff; 4];
-            let rows = [row(0, kind, 1, 0)];
-            assert!(check::<Error>(&[0; 4], &field, 0, &rows, &mut Default::default(), |_| Ok(address)).is_ok());
-            assert!(
-                check::<Error>(&[0; 4], &field, 0, &rows, &mut Default::default(), |_| Ok(address ^ (u64::MAX << 32)))
-                    .is_err()
-            );
-        }
-        for kind in [PC32, PLT32] {
-            for delta in [i64::from(i32::MIN) - 1, i64::from(i32::MIN), i64::from(i32::MAX), i64::from(i32::MAX) + 1] {
-                let rows = [row(0, kind, 1, -4)];
-                let bytes = (delta as i32).to_le_bytes();
-                let answer =
-                    check::<Error>(&[0; 4], &bytes, 0, &rows, &mut Default::default(), |_| Ok((delta + 4) as u64));
-                assert_eq!(answer.is_ok(), i32::try_from(delta).is_ok());
+    fn field_boundaries_with_extreme_addends() {
+        let min = i128::from(i32::MIN);
+        let max = i128::from(i32::MAX);
+        let unsigned = i128::from(u32::MAX);
+        for kind in [ABS32, ABS32S, PC32, PLT32, DTPOFF32, TPOFF32, ABS64, PC64, TPOFF64] {
+            let full = matches!(kind, ABS64 | PC64 | TPOFF64);
+            let width = if full { 8 } else { 4 };
+            for place in [0, u64::MAX - 8] {
+                let p = if matches!(kind, PC32 | PLT32 | PC64) { i128::from(place) } else { 0 };
+                for addend in [i64::MIN, -4, 0, i64::MAX] {
+                    let rows = [row(0, kind, 1, addend)];
+                    for value in [min - 1, min, -1, 0, max, max + 1, unsigned, unsigned + 1] {
+                        let symbol = (value + p - i128::from(addend)) as u64;
+                        let bytes = (value as u64).to_le_bytes();
+                        let check_target = |address| {
+                            check::<Error>(
+                                &[0; 8][..width],
+                                &bytes[..width],
+                                place,
+                                &rows,
+                                &mut Default::default(),
+                                |_| Ok(address),
+                            )
+                        };
+                        let fits = full
+                            || if kind == ABS32 {
+                                (0..=unsigned).contains(&value)
+                            } else {
+                                (min..=max).contains(&value)
+                            };
+                        if fits {
+                            assert_eq!(check_target(symbol), Ok(1));
+                            assert!(matches!(check_target(symbol ^ (1 << 63)), Err(Error::Contradiction(_))));
+                        } else {
+                            assert!(matches!(check_target(symbol), Err(Error::Contradiction(_))));
+                        }
+                    }
+                }
             }
         }
     }

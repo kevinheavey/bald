@@ -217,3 +217,63 @@ fn command_line_distinguishes_verdicts_from_usage_and_io_errors() {
     fs::write(dir.join(ORDER[0]), &inputs[0]).unwrap();
     check(&["--stripped", "out"], 2);
 }
+
+#[test]
+fn structured_verdict_distinguishes_evidence_from_output_and_balances_loads() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    objects(dir, CALLER);
+    let mut image = link(dir, &ORDER, 0x400000, false);
+    let report = |args: &[&str], code, status: &str| {
+        let result = Command::new(env!("CARGO_BIN_EXE_bald-validate"))
+            .current_dir(dir)
+            .arg("--json")
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(code), "{result:?}");
+        assert!(result.stderr.is_empty(), "{result:?}");
+        let record: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+        assert_eq!(record["schema"], "bald.validate.v1");
+        assert_eq!(record["status"], status, "{record}");
+        assert_eq!(record["exit_code"], code);
+        assert_eq!(record["counts"].is_object(), code == 0);
+        assert_eq!(record["first_failure"].is_null(), code == 0);
+        if code != 0 {
+            assert!(record["established"].as_array().unwrap().is_empty());
+        }
+        record
+    };
+    let args = ["out", ORDER[0], ORDER[1], ORDER[2]];
+    let record = report(&args, 0, "verified");
+    assert_eq!(record["required"], record["established"]);
+    assert_eq!(record["counts"]["relocation_fields"], 8);
+    let histogram = record["observed"]["selected_inputs"]["allocated_relocations"].as_object().unwrap();
+    assert_eq!(histogram.len(), 6);
+    assert_eq!(histogram.values().map(|n| n.as_u64().unwrap()).sum::<u64>(), 8);
+    let loads = record["observed"]["loads"].as_array().unwrap();
+    assert!(loads.len() >= 3);
+    for load in loads {
+        let used = ["header_bytes", "section_bytes", "zero_fill_bytes", "file_gap_bytes", "zero_gap_bytes"]
+            .map(|key| load[key].as_u64().unwrap());
+        assert_eq!(load["memory_bytes"], used.iter().sum::<u64>());
+    }
+    let pos = offset(&image, b".text") + 1;
+    image[pos] ^= 8;
+    fs::write(dir.join("out"), image).unwrap();
+    let bad = report(&args, 1, "contradiction");
+    for part in ["expected target", "found bytes", "(target 0x", "symbol \"foo\"", "definition input 2"] {
+        assert!(bad["first_failure"].as_str().unwrap().contains(part), "{bad}");
+    }
+    assert_eq!(bad["replay_argv"][1], "--json");
+    report(&["--invocation", "ld", "--unknown-validation-option"], 2, "unsupported");
+    report(&["--stripped"], 3, "usage");
+    fs::write(dir.join(ORDER[0]), b"truncated").unwrap();
+    assert_eq!(report(&args, 2, "invalid_input")["malformed_input"], 0);
+    let pin = "a".repeat(64);
+    let missing =
+        report(&["--replay-capture", "end", &pin, "--after", "prior", &pin], 3, "missing_or_invalid_evidence");
+    assert_eq!(missing["planned_links"], 2);
+    assert_eq!(missing["verified_links"], 0);
+    assert_eq!(missing["failed_capture"], 1);
+}

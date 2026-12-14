@@ -247,11 +247,20 @@ fn inputs<'a>(
     address: impl Fn(usize, usize) -> Option<u64>,
     symbol: impl Fn(usize, usize) -> Result<u64, Error>,
 ) -> Result<BTreeMap<u64, Frame<'a>>, Error> {
-    let mut expected = BTreeMap::new();
+    // Folded sections must agree on their *entire* frame sets, including
+    // absent frames. Comparing just the union could accept an FDE inherited
+    // from the wrong function. Resolve handler pointers before comparison.
+    let mut classes = BTreeMap::new();
     for (file, obj) in objects.iter().enumerate() {
         let bad = |why: &str| Unsupported(format!("input {file} .eh_frame: {why}"));
-        for Source { code, delta, mut frame, refs } in sources(obj).map_err(bad)? {
-            if let Some(start) = address(file, code) {
+        let mut by_section = BTreeMap::new();
+        for source in sources(obj).map_err(bad)? {
+            by_section.entry(source.code).or_insert_with(Vec::new).push(source);
+        }
+        for (code, s) in obj.sections.iter().enumerate().filter(|(_, s)| s.flags & 6 == 6 && s.size != 0) {
+            let Some(start) = address(file, code) else { continue };
+            let mut frames = BTreeMap::new();
+            for Source { delta, mut frame, refs, .. } in by_section.remove(&code).into_iter().flatten() {
                 let pc = start.checked_add(delta).ok_or_else(|| bad("address overflow"))?;
                 if let (Some((personality, _, index)), Some(h)) = (refs, &mut frame.handlers) {
                     h.personality = symbol(file, personality)?;
@@ -259,10 +268,22 @@ fn inputs<'a>(
                         .and_then(|base| base.checked_add(h.lsda))
                         .ok_or_else(|| Contradiction("missing or overflowing live LSDA".into()))?;
                 }
-                if expected.insert(pc, frame).is_some() {
+                if frames.insert(pc, frame).is_some() {
                     return Err(bad("duplicate PC"));
                 }
             }
+            let key = (start, s.size);
+            if let Some(other) = classes.insert(key, frames)
+                && other != classes[&key]
+            {
+                return Err(Contradiction(format!(".eh_frame: folded functions disagree at {start:#x}")));
+            }
+        }
+    }
+    let mut expected = BTreeMap::new();
+    for (pc, frame) in classes.into_values().flatten() {
+        if expected.insert(pc, frame).is_some() {
+            return Err(Unsupported("overlapping .eh_frame ranges".into()));
         }
     }
     let mut end = 0;

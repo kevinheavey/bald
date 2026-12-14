@@ -72,9 +72,7 @@ pub fn inventory(
                 expected.fields += s.data.len() / 24;
             }
             if policy.fold
-                && (s.kind == 17
-                    || s.flags & 0x200 != 0
-                    || matches!(s.name, b".eh_frame" | b".init" | b".fini" | b".tm_clone_table")
+                && (matches!(s.name, b".init" | b".fini" | b".tm_clone_table")
                     || bald_validate_tls::is_tls(s)
                     || bald_validate_startup::is_array(s)
                     || bald_validate_merge::is_merge(s))

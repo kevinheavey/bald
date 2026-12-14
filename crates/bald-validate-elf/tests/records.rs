@@ -198,3 +198,65 @@ fn static_cross_targets_require_their_machine_class_and_abi() {
         assert_eq!(reader(&bytes).is_ok(), riscv, "RVC flag");
     }
 }
+
+#[test]
+fn load_congruence_and_exclusive_end_at_every_alignment() {
+    let mut bytes = [0; 120];
+    bytes[..64].copy_from_slice(&header(2));
+    bytes[32] = 64;
+    bytes[54] = 56;
+    bytes[56] = 1;
+    bytes[64] = 1;
+    bytes[72] = 1;
+    bytes[96] = 1;
+    for align in [0, 3, u64::MAX].into_iter().chain((0..64).map(|bit| 1u64 << bit)) {
+        bytes[112..].copy_from_slice(&align.to_le_bytes());
+        for addr in [0, 1, 2, (1 << 63) + 1, u64::MAX - 1, u64::MAX] {
+            bytes[80..88].copy_from_slice(&addr.to_le_bytes());
+            for size in [1, 2, u64::MAX - 1, u64::MAX] {
+                bytes[104..112].copy_from_slice(&size.to_le_bytes());
+                let aligned = align == 0 || (align.count_ones() == 1 && (addr ^ 1) & (align - 1) == 0);
+                let fits = u128::from(addr) + u128::from(size) <= u128::from(u64::MAX);
+                assert_eq!(parse(&bytes).is_ok(), aligned && fits, "align={align} addr={addr} size={size}");
+            }
+        }
+    }
+}
+
+#[test]
+fn file_backed_table_lengths_are_bounded_before_allocation() {
+    use bald_validate_elf::ReadError::Malformed;
+    for at in [TEXT, SYMBOLS, RELA] {
+        let mut bytes = object();
+        bytes[at + 32..at + 40].copy_from_slice(&(u64::MAX - 15).to_le_bytes());
+        assert!(matches!(parse(&bytes), Err(Malformed(e)) if e.contains("exceeds the file")));
+    }
+    // A NOBITS payload has no file cost. Only its address range must fit.
+    let mut bytes = object();
+    bytes[TEXT + 4] = 8;
+    bytes[TEXT + 32..TEXT + 40].fill(0xff);
+    assert!(parse(&bytes).unwrap().sections[1].data.is_empty());
+    bytes[TEXT + 16] = 1;
+    assert!(matches!(parse(&bytes), Err(Malformed(e)) if e == "invalid section 1 metadata"));
+}
+
+#[test]
+fn rela_tables_cannot_reuse_any_part_of_a_record() {
+    use bald_validate_elf::ReadError::Malformed;
+    let mut bytes = object();
+    bytes.extend_from_within(FIELD..);
+    let table = bytes.len();
+    bytes.extend_from_within(64..384);
+    bytes.extend_from_within(RELA..RELA + 64);
+    bytes[40..48].copy_from_slice(&(table as u64).to_le_bytes());
+    bytes[60] = 6;
+    let offset = table + 5 * 64 + 24;
+    for overlap in 0..=24 {
+        bytes[offset..offset + 8].copy_from_slice(&((FIELD + 24 - overlap) as u64).to_le_bytes());
+        if overlap == 0 {
+            assert_eq!(parse(&bytes).unwrap().relas.len(), 2);
+        } else {
+            assert!(matches!(parse(&bytes), Err(Malformed(e)) if e == "overlapping ELF file records"));
+        }
+    }
+}
