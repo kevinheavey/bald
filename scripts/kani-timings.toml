@@ -53,8 +53,9 @@ bald-dynamic = 150
 # Includes RELR stream, publication, rank and writer checks (X76–X80, X82, X94, X128–X132).
 bald-output-dyn-relocs = 855
 bald-layout-settle = 80
-bald-elf-replace-imports-kept = 65
-bald-layout-veneer = 55
+# X17 and X19 now exercise a preceding record and route emission, respectively.
+bald-elf-replace-imports-kept = 150
+bald-layout-veneer = 200
 # Includes X50 and the span and branch invariants, measured locally.
 bald-pe-range-thunks = 150
 # Rounded local timings for the slowest harness in each enlarged
@@ -151,7 +152,7 @@ bald-macho-incr-tables = 30
 bald-macho-unwind-write = 8
 bald-output-apply-util = 8
 bald-pe-directory-merge = 8
-bald-pe-incr-place = 8
+bald-pe-incr-place = 20
 bald-pe-incr-weak-frontier = 8
 bald-pe-write-types = 8
 bald-performance-policy = 8
@@ -252,7 +253,7 @@ version_four_sizes_precede_the_scan_fields = 80
 cie_rewrite_changes_exactly_the_fde_encoding = 50
 
 a_forwarded_call_preserves_the_original_name = 5
-a_relaid_entry_keeps_the_weak_call_to_the_moved_callee = 25
+a_relaid_entry_keeps_the_weak_call_to_the_moved_callee = 90
 accepted_members_follow_serial_demand = 195
 actual_layout_keeps_resolved_table_identities = 130
 add_sub_bases_and_wrapped_coordinates = 75
@@ -262,7 +263,7 @@ all_descriptor_widths_match_wide_endpoints = 15
 an_inactive_byte_cannot_acquire_a_new_value = 15
 auth_partition_survives_equal_size_relayout = 55
 authenticated_loader_recovers_unique_sites = 30
-backward_branch_survives_group_insertion = 20
+backward_branch_survives_group_insertion = 110
 between_returns_every_overlapping_bin = 10
 block_hints_partition_actual_records = 120
 both_chunks_initialize_even_skipped_and_invalid_rows = 10

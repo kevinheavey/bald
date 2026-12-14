@@ -32,6 +32,8 @@ mod proofs {
         plan.inputs.push((0, "a".into(), &a));
         plan.inputs.push((1, "b".into(), &b));
         assert!(plan.only && !plan.compilation && plan.artifact == Artifact::IndexedBitcode);
+        // The host needs the parsed list path for native-prefix handling too.
+        assert!(plan.list.as_ref().is_some_and(|path| path.as_os_str().as_encoded_bytes() == b"L"));
         // The list operand has to reach LLVMgold on either execution path.
         assert!(options.len() == 2);
         assert!(options[usize::from(!SAVE)].as_bytes() == list.as_bytes());

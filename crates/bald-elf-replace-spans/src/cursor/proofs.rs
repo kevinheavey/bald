@@ -113,10 +113,14 @@ fn template_leaves_the_ordinary_prefix_available_for_the_next_patch() {
     let protected: bool = kani::any();
     let before = Cursor { next, end };
     let empty = Cursor { next: 0, end: 0 };
-    let (mut relro, mut data) = if protected { (before, empty) } else { (empty, before) };
+    // A protected segment and an ordinary data prefix may coexist.
+    let (n, e): (u64, u64) = kani::any();
+    kani::assume(n <= e);
+    let alternate = if protected { Cursor { next: n, end: e } } else { empty };
+    let (mut relro, mut data) = if protected { (before, alternate) } else { (empty, before) };
     let result = Cursor::reserve_template(&mut relro, &mut data, initialized, align);
     let (mut used, other) = if protected { (relro, data) } else { (data, relro) };
-    assert!(other.next == 0 && other.end == 0);
+    assert!(other.next == alternate.next && other.end == alternate.end);
     assert!(used.next == next);
     let bytes = u128::from(initialized.max(1));
     let step = u128::from(align.max(8));
@@ -140,6 +144,7 @@ fn template_leaves_the_ordinary_prefix_available_for_the_next_patch() {
         assert!(used.next == next);
     }
     assert!(used.end == start);
+    kani::cover!(protected && alternate.end > alternate.next, "RELRO takes priority over available data");
     kani::cover!(protected && append > 0 && ordinary.is_ok() && used.next == start, "GOT reaches the template exactly");
     kani::cover!(
         !protected && align > 8 && initialized > 0 && ordinary.is_ok(),

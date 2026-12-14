@@ -173,20 +173,23 @@ fn keep(mut path: TempPath) -> Result<PathBuf, tempfile::PathPersistError> {
     Ok(PathBuf::new())
 }
 
-#[kani::proof]
-#[kani::unwind(5)]
-#[kani::stub(std::fs::remove_file, remove)]
-#[kani::stub(tempfile::TempPath::keep, keep)]
-fn real_guard_releases_the_source_name_after_rename() {
-    let file = TempPath::try_from_path("/t").unwrap();
-    let write: bool = kani::any();
-    let rename: bool = kani::any();
+// Exchange leaves the old destination at the temporary name. Only a
+// successful rename (including fallback) should disarm the real guard.
+fn check_guard<const EXCHANGE: bool>(file: TempPath, write: bool, swap: bool, rename: bool) -> (bool, bool) {
+    let mut swapped = false;
     let mut moved = false;
-    let result = super::publish::<false, _, _, _>(
+    let result = super::publish::<EXCHANGE, _, _, _>(
         Ok(file),
         |_| write.then_some(()).ok_or(Error::Write),
-        || unreachable!(),
-        |_| unreachable!(),
+        || {
+            assert!(EXCHANGE);
+            Ok(true)
+        },
+        |_| {
+            assert!(!REMOVED.load(Relaxed));
+            swapped = swap;
+            swap.then_some(()).ok_or(Error::Exchange)
+        },
         |file| file,
         |_| {
             assert!(!REMOVED.load(Relaxed));
@@ -196,11 +199,28 @@ fn real_guard_releases_the_source_name_after_rename() {
         super::after_rename,
     );
 
-    assert!(moved == (write && rename));
-    assert!(result.is_ok() == moved);
+    assert!(swapped == (write && EXCHANGE && swap));
+    assert!(moved == (write && !swapped && rename));
+    assert!(result.is_ok() == (swapped || moved));
     assert!(REMOVED.load(Relaxed) == !moved);
     assert!(!ATTRIBUTES_CHANGED.load(Relaxed));
+    (swapped, moved)
+}
+
+#[kani::proof]
+#[kani::unwind(5)]
+#[kani::stub(std::fs::remove_file, remove)]
+#[kani::stub(tempfile::TempPath::keep, keep)]
+fn real_guard_releases_the_source_name_after_rename() {
+    let (write, exchange, swap, rename) = kani::any();
+    let file = TempPath::try_from_path("/t").unwrap();
+    let (swapped, moved) = if exchange {
+        check_guard::<true>(file, write, swap, rename)
+    } else {
+        check_guard::<false>(file, write, swap, rename)
+    };
+    kani::cover!(swapped, "remove old destination after exchange");
     kani::cover!(moved, "source can already belong to another creator");
-    kani::cover!(write && !rename, "unlink after failed rename");
+    kani::cover!(write && !swapped && !rename, "unlink after failed rename");
     kani::cover!(!write, "unlink after failed write");
 }

@@ -1,3 +1,4 @@
+use bald_elf_replace_inputs_tables::Member;
 use std::cell::Cell;
 
 // One candidate name and at most one archive. No set can contain
@@ -63,23 +64,23 @@ impl Par {
     }
 }
 
-struct Shelf {
+struct Shelf<'a> {
     state: (),
     loaded: (),
     reads: Cell<usize>,
     scans: Cell<usize>,
     changed: bool,
     called: [bool; 2],
-    selected: [bool; 2],
+    members: [&'a Member<'a>; 2],
     readable: bool,
 }
-impl Shelf {
+impl Shelf<'_> {
     fn search(
         &self,
         path: u8,
         listed: bool,
         candidate: bool,
-        skip: [bool; 2],
+        skip: Option<usize>,
         kept: [bool; 2],
     ) -> Option<FxHashSet<u8>> {
         let names = 1u8;
@@ -97,39 +98,56 @@ impl Shelf {
         assert!(*from_disk != self.changed);
         self
     }
-    // Model the member table for this archive. Current bytes for a
-    // rebuild are already supplied, even when read received no paths.
+    // Use the production member filter. Model the decoded call and
+    // section liveness for each member.
     fn live_references(
         &self,
         _: &Par,
         name: u8,
-        skipped: [bool; 2],
+        skipped: Option<usize>,
         (_, _, kept): ((), (), Option<[bool; 2]>),
     ) -> Option<Option<u8>> {
         self.scans.set(self.scans.get() + 1);
         let kept = kept.unwrap();
-        let used = |i: usize| self.selected[i] && !skipped[i] && kept[i] && self.called[i];
-        (self.readable || self.changed).then(|| (used(0) || used(1)).then_some(name))
+        (self.readable || self.changed).then(|| {
+            let used = |i: usize| {
+                self.members[i].selected_and_unchanged(|id| Some(id) == skipped) && kept[i] && self.called[i]
+            };
+            (used(0) || used(1)).then_some(name)
+        })
     }
 }
 
 #[kani::proof]
-#[kani::unwind(3)]
+#[kani::unwind(2)]
 fn rebuilt_archive_retains_unchanged_callers_without_rereading() {
     let changed: bool = kani::any();
     let listed: bool = kani::any();
     let candidate: bool = kani::any();
     let readable: bool = kani::any();
-    let selected: [bool; 2] = kani::any();
-    let kept: [bool; 2] = kani::any();
-    let called: [bool; 2] = kani::any();
-    let skip = [changed, false];
+    let selected: [bool; 2] = [kani::any(), kani::any()];
+    let kept: [bool; 2] = [kani::any(), kani::any()];
+    let called: [bool; 2] = [kani::any(), kani::any()];
+    // Two distinct addresses in one mapping. Either member can be the
+    // replacement, and the skip set contains its byte identity alone.
+    let archive = [0u8, 1];
+    let member = |i: usize| &archive[i..=i];
+    let entry = |i: usize| Member {
+        path: String::new(),
+        name: Some(["a", "b"][i]),
+        data: member(i),
+        recorded: selected[i].then(String::new),
+    };
+    let members = [&entry(0), &entry(1)];
+    let slot = usize::from(kani::any::<bool>());
+    let skip = changed.then(|| member(slot).as_ptr() as usize);
     let shelf =
-        Shelf { state: (), loaded: (), reads: Cell::new(0), scans: Cell::new(0), changed, called, selected, readable };
+        Shelf { state: (), loaded: (), reads: Cell::new(0), scans: Cell::new(0), changed, called, members, readable };
     let live = shelf.search(kani::any(), listed, candidate, skip, kept);
     let sought = candidate && (listed || changed);
-    let old = !changed && selected[0] && called[0] && kept[0];
-    let survivor = selected[1] && called[1] && kept[1];
+    let caller = |i: usize| selected[i] && called[i] && kept[i];
+    let old = !changed && caller(slot);
+    let survivor = caller(1 - slot);
     if sought && !changed && !readable {
         assert!(live.is_none());
     } else {
@@ -139,7 +157,7 @@ fn rebuilt_archive_retains_unchanged_callers_without_rereading() {
     assert!(shelf.reads.get() == usize::from(sought && !changed));
     assert!(shelf.scans.get() == usize::from(sought));
     kani::cover!(changed && !listed && candidate && survivor, "unchanged member still uses name");
-    kani::cover!(changed && candidate && called[0] && kept[0] && selected[0] && !survivor, "only replaced caller");
+    kani::cover!(changed && candidate && caller(slot) && !survivor, "only replaced caller");
     kani::cover!(listed && candidate && !changed && old && readable, "disk caller");
     kani::cover!(listed && candidate && !changed && !readable, "unreadable file");
     kani::cover!(!listed && !changed && candidate, "archive left the link");

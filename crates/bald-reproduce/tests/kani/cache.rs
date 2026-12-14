@@ -42,6 +42,16 @@ fn response_removes_the_cache_group_only() {
     } else {
         check_groups(&["-o", left, "--cache=x", "-L", right], left, right, None);
     }
+    // Native syntax must preserve cache-shaped filenames after the delimiter.
+    let syntax = ResponseSyntax::Linker { driver: Driver::Native, coff_output: false };
+    let words = ["--cache", path, "--", "--cache=x", right];
+    let mut groups = syntax.groups(&words);
+    let option = groups.next().unwrap();
+    check(&option, "--cache", Some(path));
+    assert!(!option.for_response());
+    let tail = groups.next().unwrap();
+    assert!(matches!(tail, Group::LiteralTail(files) if std::ptr::eq(files, &words[3..])));
+    assert!(groups.next().is_none());
     kani::cover!(separate && path == "--");
     kani::cover!(separate && path == "dir with spaces");
     kani::cover!(!separate && left == "--cache=x");

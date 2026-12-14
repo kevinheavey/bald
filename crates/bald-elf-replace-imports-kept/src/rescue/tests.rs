@@ -1,6 +1,6 @@
 // f9 in the edited object used to reach f12 in b.o. The recorded
 // path is broken. A surviving f4 in a.o might still call f12. Both
-// functions have section index zero, but different owners.
+// functions can have the same section index, but different owners.
 use super::walk;
 const A: u32 = 1;
 const B: u32 = 2;
@@ -10,6 +10,7 @@ const B: u32 = 2;
 #[cfg(kani)]
 struct Edges {
     calls: bool,
+    second: bool,
     local: bool,
 }
 
@@ -22,26 +23,32 @@ impl super::References for Edges {
 
     fn callers(&mut self, key: &str, name: &[u8]) -> Option<&[usize]> {
         assert!(key == "a" && name == b"x");
-        Some(if self.calls { &[0] } else { &[] })
+        Some(if !self.calls {
+            &[]
+        } else if self.second {
+            &[1]
+        } else {
+            &[0]
+        })
     }
 }
 
 // The broken chain ends at f12. A live local section (b.o, 1) or the
-// unchanged f4 (a.o, 0) can independently reach it. The name index
+// unchanged f4 (a.o, 0 or 1) can independently reach it. The name index
 // gives a candidate object, whose owner or relocation may be absent.
 #[cfg(kani)]
 #[kani::proof]
 #[kani::unwind(2)]
 fn an_unchanged_caller_rescues_a_broken_chain() {
-    let (calls, recorded, local) = kani::any();
-    let mut edges = Edges { calls, local };
+    let (calls, recorded, local, second) = kani::any();
+    let mut edges = Edges { calls, second, local };
     let live = walk(
         ("b", B, 0),
         &mut edges,
         |_| false,
         |name| if name == b"x" { &["a"] } else { &[] },
         |key| if recorded && key == "a" { A } else { u32::MAX },
-        |who, at| (who == A && at == 0) || (who == B && at == 1),
+        |who, at| (who == A && at == usize::from(second)) || (who == B && at == 1),
         |who, at| {
             assert!(who == B && at == 0);
             true
@@ -49,6 +56,7 @@ fn an_unchanged_caller_rescues_a_broken_chain() {
     );
     assert!(live == (local || (calls && recorded)));
     kani::cover!(live && calls && !local, "f4 still calls f12");
+    kani::cover!(live && !local && second, "caller and callee have different section indices");
     kani::cover!(live && local && !calls, "direct local caller");
     kani::cover!(!live && calls, "unrecorded owner");
     kani::cover!(!live && !calls && recorded, "name without a call");
@@ -71,7 +79,8 @@ fn the_mapped_parent_chain_recovers_only_live_inter_object_calls() {
     }
 
     fn naming(name: &[u8]) -> &'static [&'static str] {
-        if name == b"f12" { &["a"] } else { &["b"] }
+        // An unrecorded candidate must not hide the surviving caller.
+        if name == b"f12" { &["unrecorded", "a"] } else { &["b"] }
     }
 
     const EDITED: u32 = 3;

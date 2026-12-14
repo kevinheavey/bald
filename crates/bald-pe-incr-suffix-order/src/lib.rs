@@ -144,7 +144,7 @@ fn order_error(name: &[u8], namespace: &[u8]) -> String {
 include!("placement.rs");
 
 #[cfg(kani)]
-mod final_placement;
+pub mod final_placement;
 
 pub fn put(out: &mut Vec<u8>, Runs(runs): &Runs) {
     write_usize(out, runs.len());

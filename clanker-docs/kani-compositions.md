@@ -3,7 +3,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current catalog covers 213 harnesses with 944 goals. Native
+goals. The current catalog covers 213 harnesses with 951 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -251,15 +251,17 @@ and refuses an overlap and a pending route.
 
 [One batch](../crates/bald-layout-veneer/tests/proofs/batch.rs) has an
 external call, a backward branch and a call at the exclusive batch end.
-Kani checks 16 slack values, two alignment phases and two ownership
-cases. It starts with three binned calls and two ordered ranges whose
+Kani varies the first call offset (128 to 380 in steps of four), call gap
+(4 to 60 in steps of four), 16 slack values and two ownership cases. It
+queries a single bin with three calls and two ordered ranges whose
 preconditions are checked. The production ownership sweep, reservation
 retry and final slot calculation must keep direct and redirected branches
 within the signed displacement range of −128 through 127 bytes.
-The native fixture also constructs the bin and publishes redirects from
-supplied routes. It excludes parallel scheduling and whole-image routing.
-Reversing the crossing adjustment failed both checks. Including the
-exclusive endpoint failed the native check.
+Kani checks emitted redirect pairs, veneer addresses and targets in
+`group_routes` with one serial part, a linear slot map and a checked
+two-entry sort. Error construction fails the proof. The
+native fixture also constructs the bin and checks published lookups.
+Whole-image routing remains outside the proof.
 
 ## PDB streams through the MSF directory
 
@@ -306,10 +308,11 @@ binding and its caller survives, the static relocation edge must keep
 f19 live. The relocated x86-64 call must then land at its freshly aligned
 address. The check decodes the signed displacement independently and
 checks both neighbouring instruction bytes. It varies the winning
-definition, replacement of the root, direction of the move and an
-eight-bit prefix. Kani supplies decoded facts, the name-to-owner mapping
+definition, replacement of the root, direction of the move, a possible
+earlier record from a replaced owner and an eight-bit prefix.
+Kani supplies decoded facts, the name-to-owner mapping
 and the broken old chain. The native test uses the mapped parent table
-and rescue cache across 80 cases. Ignoring the retained reference during
+and rescue cache across 160 cases. Ignoring the retained reference during
 weak registration failed the liveness check. Whole-cache parsing and
 whole-process execution remain outside the proof.
 
@@ -471,9 +474,11 @@ baseline, individual faults and remaining gaps.
   reverse walk must agree with reachability from the surviving roots
   in two unchanged objects. The proof varies a reference from f4,
   whether its owner is recorded and whether a live local section calls
-  f12. A name match alone cannot keep f12 alive. Kani starts with
-  decoded facts and intact parent chains for the potential callers.
-  A native test varies the call, root, local ancestor and return edge
+  f12. The caller can have section index zero or one. Kani starts with
+  one candidate object, decoded facts and intact parent chains.
+  A name match alone cannot keep f12 alive.
+  A native test puts an unrecorded candidate before the caller and
+  varies the call, root, local ancestor and return edge
   through the mapped parent table and rescue cache. Its 16 cases include
   a detached cycle and a transitive rescue (51df698201).
 * [X49](../crates/bald-layout-relax/tests/proofs/lib.rs) compares the
@@ -715,10 +720,11 @@ does not unwind the entire linker over an unbounded input.
 
 ### Further historical replays
 
-* [X106](../crates/bald-atomic-write/src/proofs.rs) varies write and rename outcomes
+* [X106](../crates/bald-atomic-write/src/proofs.rs) varies write, exchange and rename outcomes
   through the publication routine and the real temporary path guard. A single-name
   model observes unlinks and the Windows attribute update that a call to `keep` can
-  perform. Failed writes and renames must clean up once. A successful rename
+  perform. Failed writes and renames must clean up once. A successful exchange leaves
+  the old destination to clean up. A successful rename (including fallback)
   transfers ownership and ends access to the source name.
 
 * [X107](../crates/bald-special-output/src/proofs.rs) checks the real redirect
@@ -770,9 +776,10 @@ does not unwind the entire linker over an unbounded input.
 
 * [X114](../crates/bald-pe-driver-load/src/proofs.rs) merges two decoded definitions
   under GNU defaults, each with one read or write SECTIONS directive and an
-  independently chosen positional or `/DEF:` origin. With other metadata empty and
-  capacity for both entries, the proof checks the number and order of flags appended
-  to the command.
+  independently chosen positional or `/DEF:` origin. The section names may match or
+  differ. With other metadata empty and space for both decoded entries, the proof
+  checks the length, section name and flag of each directive after appending
+  the merged result and then an empty definition.
 
 * [X115](../crates/bald-pe-image-relocations/src/relocations/proofs.rs) passes two
   first-pass SECTION fields through the deferred rewrite filter and
@@ -789,17 +796,17 @@ does not unwind the entire linker over an unbounded input.
   the definition and that both modes keep library matches.
 
 * [X117](../crates/bald-lto-index/tests/kani/index.rs) checks `Plan::take` and
-  `Plan::indexed` on host and worker paths, including the index list operand and
-  selection of regular bitcode, discarded empty output or saved stages. The proof
-  varies saved stages and two module kinds independently, stubbing path display and
-  the bitstream classifier and assuming an ordinary process. LLVMgold writes the
-  list and output files outside this model.
+  `Plan::indexed` on host and worker paths, including the parsed list path, the
+  retained list operand and selection of regular bitcode, discarded empty output
+  or saved stages. The proof varies saved stages and two module kinds independently.
+  It stubs path display and the bitstream classifier and assumes an ordinary process.
+  LLVMgold writes the list and output files outside this model.
 
 * [X118](../crates/bald-lto-assembly/src/combined/proofs.rs) checks the production
   assembly staging loop in `combined::emit` with an ordered pair of distinct regular
-  LLVM task IDs from zero through nine. It checks the task passed to the staging
+  LLVM task IDs from zero through ten. It checks the task passed to the staging
   path callback, the bytes written in memory and the source and destination pairs.
-  A native test compares all ten target names in the stub with `temporary_path`.
+  A native test compares all eleven target names in the stub with `temporary_path`.
 
 * [X119](../crates/bald-wasm-load-order/src/load_order/proofs.rs) checks both
   permutations of two objects with two winning definitions on the path without
@@ -825,7 +832,8 @@ does not unwind the entire linker over an unbounded input.
 * [X122](../crates/bald-script-dot-offset/src/proofs.rs) checks `eval_assignment` on
   the lowered ASSERT tree over a symbol in its own section, for every 64-bit section
   base and counter. It checks the offset classification and preserves the counter
-  and section. The proof supplies successful expression evaluation, traps an
+  and section. It rejects every nonzero multiplier in the ASSERT recognizer. The
+  proof supplies successful expression evaluation, traps an
   unexpected `eval_dot` and specializes recursive traversal to this tree with the
   production binary rules and no competing script definitions.
 
@@ -834,7 +842,8 @@ does not unwind the entire linker over an unbounded input.
   the prior advertised size from zero through capacity. A two-segment image has
   decoys and single-byte names. A successful overlay model checks write offsets and
   lengths and observes the visible size and an arbitrary byte of the reservation.
-  Payload bytes share a symbolic value so the probe also distinguishes padding.
+  The probed payload byte varies independently of the value shared by the
+  remaining bytes, exposing misplaced bytes as well as incorrect padding.
   Oversize output must be rejected before writing. Encoding the payload is outside
   the proof.
 
@@ -868,11 +877,13 @@ missing GNU bloom probe.
 ## Historical linker decisions across formats
 
 * [X139](../crates/bald-elf-replace-spans/src/cursor/proofs.rs) runs the template
-  reservation used by the ELF planner with an arbitrary remaining interval and
-  power-of-two alignment. It checks the RELRO choice, failure without cursor
-  changes, maximal aligned placement and the one-byte minimum even for zero-only
-  TLS. A subsequent ordinary reservation must fit below the template or leave the
-  cursor unchanged. Only the full-segment diagnostic is stubbed.
+  reservation used by the ELF planner with independent remaining intervals for
+  RELRO and ordinary data and a power-of-two alignment. It checks that RELRO
+  takes priority when both are present, the unused cursor stays unchanged and
+  failure preserves both cursors. It also checks maximal aligned placement
+  and the one-byte minimum even for zero-only TLS. A subsequent ordinary
+  reservation must fit below the template or leave the cursor unchanged. Only the
+  full-segment diagnostic is stubbed.
 
 * [X140](../crates/bald-layout-bin-attrs/tests/kani/stack.rs) checks stack selection
   after an empty property merge, with or without input notes. It varies the full
@@ -928,8 +939,9 @@ missing GNU bloom probe.
 
 * [X149](../crates/bald-wasm-load-order/src/load_order/proofs.rs) checks two nested
   strong references through `Replay::reference` and `extract`. It varies both
-  trigger indices and whether a file already completed. It checks COMDAT parse
-  starts, member identities and both suspension records used by signature ordering.
+  trigger indices, the permutation of name IDs and whether a file already completed.
+  It checks COMDAT parse starts, member identities and both suspension records
+  used by signature ordering.
   The model supplies the two input cursors, checks preallocated vector capacity and
   fixes the unused hash seed. Downstream variant sorting and discarded-symbol
   binding remain outside this check.
@@ -938,8 +950,8 @@ missing GNU bloom probe.
   `LayoutEnv::defined` decision and `ObjSym::value` for both command-line orders and
   self-default queries. Both symbols read as zero. The discarded input remains
   defined after the script. The proof supplies an opening observation and
-  single-entry lookups without competing definitions. It excludes input resolution
-  and PROVIDE selection.
+  single-entry lookups. A current body write must override a negative observation. It
+  excludes input resolution and PROVIDE selection.
 
 * [X151](../crates/bald-macho-unwind/src/proofs.rs) runs the external UNSIGNED
   resolver's `symbol_offset` and `UnwindEntry::with_end` for one defined symbol or
@@ -1019,7 +1031,8 @@ missing GNU bloom probe.
 * [X165](../crates/bald-elf-link-options/tests/kani/lazy_target.rs) checks the lazy
   scan, ELF identity and target inference through link option construction with no
   extracted objects or explicit target. Modelled archive units supply RISC-V headers
-  with symbolic class, byte order and file type.
+  with symbolic class, byte order and file type. A later x86-64 relocatable must
+  leave the first RISC-V target intact.
 
 * [X166](../crates/bald-pe-extract-scan/src/providers/proofs.rs) checks PE provider
   precedence, retry and the GNU extraction guard across two ungrouped archive
@@ -1055,8 +1068,10 @@ missing GNU bloom probe.
 * [X184](../crates/bald-elf-replace-reach/src/rescue.rs) checks reachability and
   every memo entry on a chain of three single-section files reached from a fourth
   file. The first file can change, and each section can acquire a new root
-  independently. Parent and owner indexes are projected. The production walk must
-  propagate rescue to descendants while leaving lost ancestors unreachable.
+  independently. The leaf query starts with an empty memo or reuses the result
+  of an earlier query on the middle section. Parent and owner indexes are projected.
+  The production walk must propagate rescue to descendants while leaving lost
+  ancestors unreachable.
 
 * [X185](../crates/bald-relink-lazy-layout/src/shape/proofs.rs) checks the
   production copy plan on one admitted 32-byte section with one CREL table. The
@@ -1070,7 +1085,9 @@ missing GNU bloom probe.
   borrowed operands of a five- or six-word ELF invocation. Both forms of the cache
   option must be omitted and both surrounding groups retained. The separate value
   and neighbors vary independently over six strings including whitespace, switches
-  and the delimiter. Quoting and path relocation occur later.
+  and the delimiter. A native invocation drops a separate cache option and keeps
+  all literal paths after `--`, including a filename spelled `--cache=x`. Quoting
+  and path relocation occur later.
 
 * [X187](../crates/bald-reproduce/tests/kani/layout.rs) checks the command suffix,
   response groups and effective last-wins layout for two standalone switches or
@@ -1112,10 +1129,12 @@ missing GNU bloom probe.
   discard, code and COMDAT flags and either merge order. The production group
   recorder and patch placement dispatch must offer every surviving private code span
   to suffix ordering, with the exact owner, output, offset and end. Projected COFF
-  headers and a single-key map feed the actual policy. A one-span insertion sink
-  applies the real suffix eligibility check to an otherwise empty run set. Restoring
-  the former code registry rule suppresses the span when both sections survive.
-  Assumes a chosen slot and excludes run storage and SafeSEH reconstruction.
+  headers and a single-key map feed the actual policy. A recording sink
+  checks the request. The companion `published_code_respects_both_markers`
+  takes private code with no registry reflow through production placement.
+  It checks the spans and bounds of four runs in output 1 around the gap
+  `[8, 24)`, including unchanged state on refusal. It uses fixed keys and
+  actual span vectors as in X193.
 
 * [X193](../crates/bald-pe-incr-suffix-order/src/final_placement.rs) checks final
   placement and subsequent eligibility on four runs after removing the original
@@ -1155,9 +1174,10 @@ missing GNU bloom probe.
 
 * [X198](../crates/bald-elf-replace-inputs/src/live/archive.rs) checks caller
   liveness, scan count and disk reads across a two-member archive with symbolic
-  membership, selection and call flags. The production search skips the changed
-  first member after a rebuild. Paths and names use byte identities and single-entry
-  sets. The read model includes unreadable archives.
+  membership, selection and call flags. Either member can change. The production
+  member predicate tests recording and the skipped address in a shared mapping.
+  The model supplies the replaced address, decoded calls and section liveness.
+  Paths and names use single-entry sets. Reads can fail.
 
 ## Revisiting the final five entries
 
@@ -1205,27 +1225,27 @@ missing GNU bloom probe.
 
 The [composition catalog](../scripts/kani-compositions.tsv) assigns
 one edit to each of the 213 harnesses. X01 through X21
-require 65 explicit witnesses, including two new GC cases. X22 through
+require 66 explicit witnesses, including two new GC cases. X22 through
 X24 require seven, X25 through X27 ten and X28 through X36 thirty.
 X37 and X38 require seven more witnesses and X39 through X41 twelve.
 X42 through X44 add seventeen and X45 through X47 thirteen.
-X48 through X52 add 26 and X53 through X62 add 44.
-X63 through X75 add 70. X76 through X79 add 15 and X80 through X82 add 13.
+X48 through X52 add 27 and X53 through X62 add 44.
+X63 through X75 add 71. X76 through X79 add 15 and X80 through X82 add 13.
 X83 through X85 add thirteen and X86 through X87 twelve.
 X88 through X89 add thirteen and X90 through X91 nine.
 X92 and X93 add eleven. X94 adds four.
 X95 and X96 add thirteen and X97 adds six.
 X98 and X99 add seven. X100 adds eight.
 X101 adds seven and X102 and X103 add seventeen. X104 and X105 add thirteen.
-X106 through X109 add 19.
+X106 through X109 add 20.
 X110 through X120 add 51.
-X121 through X125 add 22. X126 through X132 add 44.
+X121 through X125 add 23. X126 through X132 add 44.
 
 X133 through X138 add 15.
-X139 through X145 add 37.
+X139 through X145 add 38.
 X146 through X161 add 65.
 X162 through X170 add 40. X171 through X183 add 55.
-X184 through X185 add 11.
+X184 through X185 add 12.
 X186 through X196 add 47.
 X197 through X198 add 9.
 X199 through X208 add 37.
