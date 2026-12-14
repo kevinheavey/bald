@@ -73,3 +73,6 @@ fn tls_headers_track_each_class_after_rebuilding() {
     kani::cover!(fresh && has_data && !has_zero && zero == 1, "initialized-only image");
     kani::cover!(!fresh && has_data && has_zero && old.align > 64, "no template update");
 }
+
+mod compact;
+mod mixed;

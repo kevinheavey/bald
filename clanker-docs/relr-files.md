@@ -1,5 +1,8 @@
 # From RELR edits to mapped ELF bytes
 
+[The combined theorem](relr-pipeline.md) connects checked input objects to
+repeated mixed-table edits and cold restarts.
+
 Two results answer different questions.
 
 * [EndToEnd.publication](../verification/RelrEndToEnd.lean) predicts the outcome

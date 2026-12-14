@@ -1,4 +1,4 @@
-import RelrFileHistory
+import RelrRustHistory
 
 /-!
 Use the ELF supplied at the beginning as the only file input. After each
@@ -83,6 +83,17 @@ def main : IO Unit := do
     let (predicted, decision) := Decisions.predict 8 false plan (command 8 layout req)
     let expected := forecastWrites 8 false layout plan [req]
     let actual := issued 8 false layout disk req
+    let prior : List Write := [⟨0,[127,69,76,70]⟩]
+    let some mir := RustEdit.transaction layout address capacity (reopen 8 false layout disk).image.table
+      removed.contains rows layout.fields.contains prior
+      | throw (IO.userError s!"MIR arithmetic failed at edit {i+1}")
+    let residualFields := fun (xs : List Record) => xs.map fun (r : Record) => (r.site, r.addend, r.relative, r.symbol)
+    let leftover := match decision with
+      | .published _ => some (residualFields (RustEdit.residual rows))
+      | _ => none
+    unless mir.status == decision && mir.writes == prior ++ actual &&
+        mir.remaining.map residualFields == leftover do
+      throw (IO.userError s!"MIR transaction differs at edit {i+1}")
     unless actual == expected && flatten actual == (← numbers queued) do
       throw (IO.userError s!"write queue mismatch at edit {i+1}")
     let some (next, [status]) := scheduledRun 8 false layout reverseOrder i disk [req]

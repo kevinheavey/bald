@@ -9,6 +9,8 @@ other site zero times. Counting visits matters even when the bias is zero.
 to ordered writes, parallel chunk scheduling, address translation and
 fresh dynamic-tag lookup. It also proves a separate certificate checker
 for actual linked files with mixed relative relocations.
+[The combined theorem](relr-pipeline.md) carries those checks through
+repeated edits using programs derived from Rust MIR.
 
 ## Predicting decisions from requests alone
 

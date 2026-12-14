@@ -13,10 +13,30 @@ export LEAN_PATH="$out"
     cd verification
     for module in RelrCodec RelrHistory RelrScan RelrRefinement RelrDecisions RelrOrder \
         RelrConvergence RelrStore RelrMapping RelrFileHistory RelrMappedHistory RelrDirectory RelrEndToEnd \
-        RelrMixed RelrElf RelrChecked RelrComparison; do
+        RelrMixed RelrElf RelrChecked RelrComparison RelrCorpus RelrObjects \
+        RelrDualCodec RelrDualDisk RelrDualHistory RelrDualLoad RelrDual RelrDualWriter \
+        RelrDualCompact RelrDualScatter RelrDualInPlace RelrDualStrategy \
+        RelrParsed RelrParsedHistory RelrParsedDual \
+        RelrRustDecodeMir RelrRustDecode RelrRustDecodeTablesMir RelrRustDecodeTables \
+        RelrRustDecodeImageMir RelrRustDecodeImage RelrParsedRecords RelrRustDecodeRestore \
+        RelrRustEncodeMir RelrRustEncode RelrRustSettleMir RelrRustSettle RelrRustEmitMir RelrRustEmit \
+        RelrRustEditMir RelrRustEdit RelrRustHistory RelrDualRust RelrParsedRestart RelrParsedTags RelrRustDecodeRestart \
+        RelrObservations RelrPipeline RelrImageAudit; do
         lean -DwarningAsError=true -o "$out/$module.olean" "$module.lean"
     done
 )
+# All generated inputs to the kernel must agree with the pinned compiler.
+# Request a fresh MIR path each time, even with a warm Cargo target.
+for crate in elf image relr; do
+    cargo rustc --locked --lib -p "bald-elf-replace-$crate" -- --emit="mir=$out/$crate.mir"
+done
+python3 verification/relr_decode_image.py --elf "$out/elf.mir" --image "$out/image.mir" --check --mutations
+python3 verification/relr_decode_mir.py --mir "$out/relr.mir" --check --mutations
+python3 verification/relr_decode_tables.py --mir "$out/relr.mir" --check --mutations
+python3 verification/relr_edit_mir.py --mir "$out/relr.mir" --check
+python3 verification/relr_encode_mir.py --check
+python3 verification/relr_settle_mir.py --check
+python3 verification/relr_emit_mir.py --check
 rustc --crate-name bald_elf_relr --edition=2021 --crate-type=rlib crates/bald-elf-relr/src/lib.rs --out-dir "$out"
 rustc --edition=2021 verification/relr_cases.rs --extern bald_elf_relr="$out/libbald_elf_relr.rlib" -o "$out/cases"
 "$out/cases" | lean -DwarningAsError=true --run verification/RelrCheck.lean
@@ -26,9 +46,11 @@ RELR_TRACE="$out/trace" RELR_WRITES="$out/writes" RELR_FILE_HISTORY="$out/file-h
     cargo test --locked -p bald-output-dyn-relocs --test relr_trace --test relr_writes \
     --test relr_file_history -- --ignored
 cargo test --locked -p bald-output-dyn-relocs --test relr_publication
+cargo test --locked -p bald-elf-replace-tables --lib
 lean -DwarningAsError=true --run verification/RelrTrace.lean < "$out/trace"
 lean -DwarningAsError=true --run verification/RelrWrites.lean < "$out/writes"
 lean -DwarningAsError=true --run verification/RelrFileReplay.lean < "$out/file-history"
+lean -DwarningAsError=true --run verification/RelrDualExamples.lean
 
 # Linux x86-64 integration. Build the exact linker under test. Run the
 # freestanding PIE fixtures only on a filesystem supporting write leases.
@@ -52,5 +74,6 @@ if [[ "${1:-}" == --images ]]; then
                 "$states" "$dir/elf$width" "$dir/gnu$width"
         done
     done
+    python3 verification/relr_corpus.py --linker "$linker"
     python3 verification/relr_corrupt.py "$out/full/elf64" "$out/full/elf32"
 fi

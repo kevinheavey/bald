@@ -42,7 +42,7 @@ theorem canonical_ext {xs ys : List Nat} (h : ∀ x, x ∈ xs ↔ x ∈ ys) :
     canonical xs = canonical ys :=
   strict_ext (canonical_sorted _) (canonical_sorted _) (by simpa only [canonical_mem])
 
-private def skip (x : Nat) : List Nat → List Nat
+def skip (x : Nat) : List Nat → List Nat
   | [] => []
   | y :: ys => if x = y then skip x ys else y :: ys
 

@@ -1,0 +1,374 @@
+import RelrCorpus
+
+/-!
+A small static linker specification for the x86 object corpus. It accepts
+one data contribution per object. Only direct absolute word relocations
+against the three named definitions in a single input are supported.
+The output supplies placement addresses but no relocation decisions.
+-/
+namespace Relr.Elf.Objects
+
+open Mixed History
+
+private abbrev Check := Except String
+
+private def guardOk (test : Bool) (reason : String) : Check Unit :=
+  if test then .ok () else .error reason
+
+private structure Section where
+  index : Nat
+  kind : Nat
+  flags : Nat
+  start : Nat
+  size : Nat
+  link : Nat
+  info : Nat
+  stride : Nat
+
+private structure Symbol where
+  name : List Nat
+  sect : Nat
+  binding : Nat
+  value : Nat
+  size : Nat
+
+private structure FileInfo where
+  sections : Array Section
+  table : Nat
+  symbols : Array Symbol
+
+private def readSection (b : ByteArray) (w i p : Nat) : Section :=
+  let u := number b
+  let k := p + 8 + 4*w
+  ⟨i, u (p+4) 4, u (p+8) w, u (p+8+2*w) w, u (p+8+3*w) w,
+   u k 4, u (k+4) 4, u (k+8+w) w⟩
+
+private def nameAt (b : ByteArray) (strings : Section) (i : Nat) : Check (List Nat) := do
+  let mut name := []
+  for j in [i:min (i+128) strings.size] do
+    let c := bytes b (strings.start + j)
+    if c == 0 then return name.reverse
+    name := c :: name
+  throw "unterminated or oversized symbol name"
+
+private def readInfo (w : Nat) (input : Bool) (b : ByteArray) : Check FileInfo := do
+  let u := number b
+  let small := w == 4
+  let eh := if small then 52 else 64
+  let sh := if small then 40 else 64
+  let sy := if small then 16 else 24
+  guardOk ((w == 4 || w == 8) && b.size ≥ eh && u 0 4 == 0x464c457f &&
+    u 4 1 == w/4 && u 5 2 == 0x101 && u 16 2 == (if input then 1 else 3) &&
+    u 18 2 == (if small then 3 else 62) && u 20 4 == 1 &&
+    u (eh-12) 2 == eh && u (eh-6) 2 == sh) "expected x86 ELF"
+  let start := u (24+2*w) w
+  let n := u (eh-4) 2
+  guardOk (n > 0 && n < 0xff00 && start ≥ eh && start + sh*n ≤ b.size) "section headers"
+  let sections := (List.range n).toArray.map fun i => readSection b w i (start+i*sh)
+  if input then
+    guardOk (sections.toList.all fun s =>
+      if s.index == 0 then s.kind == 0 else
+        s.kind != 0 && (s.kind == 8 || s.start + s.size ≤ b.size)) "invalid input section extent"
+  let [st] := sections.toList.filter (fun s => s.kind == 2) | throw "expected one symbol table"
+  let some strings := sections[st.link]? | throw "string table index"
+  guardOk (st.stride == sy && st.size % sy == 0 && st.start + st.size ≤ b.size &&
+    strings.kind == 3 && strings.start + strings.size ≤ b.size) "bad symbol or string table"
+  let mut syms := #[]
+  for i in [:st.size / sy] do
+    let p := st.start + i*sy
+    let info := if small then p+12 else p+4
+    let name ← nameAt b strings (u p 4)
+    syms := syms.push (Symbol.mk name (u (info+2) 2) (u info 1 / 16)
+      (u (p+w) w) (u (p+2*w) w))
+  return ⟨sections, st.index, syms⟩
+
+private def ascii (s : String) := s.toList.map Char.toNat
+
+private def definition (file : FileInfo) (name : String) : Check Symbol := do
+  let key := ascii name
+  let [sym] := file.symbols.toList.filter (fun s => s.name == key) | throw s!"ambiguous or missing {name}"
+  guardOk (sym.sect > 0 && sym.sect < file.sections.size) s!"undefined {name}"
+  return sym
+
+private def targets := ["target", "pivot", "tail"]
+
+private def contributions := ["odd", "north", "east", "south", "west"]
+
+/-- Static source value, independent of the packed convention. The REL
+word or RELA addend is kept separate from the symbol's link address. -/
+structure Slot where
+  site : Nat
+  symbol : Option Nat
+  addend : Nat
+  deriving Repr
+
+private def records (b : ByteArray) (w : Nat) (file : FileInfo) (data : Section)
+    (addresses : List (List Nat × Nat)) : Check (List (Nat × Nat × Nat)) := do
+  let rs := file.sections.toList.filter fun s => (s.kind == 4 || s.kind == 9) && s.info == data.index
+  if rs.isEmpty then return []
+  let [r] := rs | throw "multiple input relocation sections"
+  let stride := if w == 4 then 8 else 24
+  guardOk (r.kind == (if w == 4 then 9 else 4) && r.stride == stride &&
+    r.size % stride == 0 && r.start + r.size ≤ b.size && r.link == file.table) "bad static relocation table"
+  let mut result := []
+  for i in [:r.size / stride] do
+    let p := r.start + i*stride
+    let offset := number b p w
+    let info := number b (p+w) w
+    let radix := if w == 4 then 256 else 2^32
+    -- R_386_32 and R_X86_64_64 both have type number one.
+    guardOk (offset + w ≤ data.size && info % radix == 1) "expected absolute data relocation"
+    let some sym := file.symbols[info / radix]? | throw "relocation symbol index"
+    guardOk (sym.binding == 1 || sym.binding == 2) "expected external symbol"
+    let some value := addresses.lookup sym.name | throw "unknown relocation target"
+    let addend := if w == 4 then number b (data.start + offset) w else number b (p+2*w) w
+    result := (offset, value, addend) :: result
+  return result.reverse
+
+/-- The address-free contribution of one word from an input section.
+A symbol is represented by its offset from the input anchor. -/
+structure Recipe where
+  label : String
+  offset : Nat
+  displacement : Option Nat
+  addend : Nat
+
+private def slots (w : Nat) (b : ByteArray) (info : FileInfo) (label : String)
+    (addresses : List (List Nat × Nat)) : Check (List Recipe) := do
+  let site ← definition info label
+  let [data] := info.sections.toList.filter (fun s => s.size > 0 && (s.flags &&& 3) == 3)
+    | throw "expected one nonempty writable contribution"
+  guardOk (site.binding == 1 && site.sect == data.index && data.kind == 1 &&
+    data.flags == 3 && data.start + data.size ≤ b.size &&
+    site.value + site.size ≤ data.size && site.size > 0 && site.size % w == 0) "invalid object data extent"
+  let mut relocations ← records b w info data addresses
+  let mut result := []
+  for i in [:site.size / w] do
+    let offset := site.value + i*w
+    if let (p, v, a) :: tail := relocations then
+      if p == offset then
+        result := Recipe.mk label (i*w) (some v) a :: result
+        relocations := tail
+        continue
+    result := Recipe.mk label (i*w) none (number b (data.start + offset) w) :: result
+  guardOk relocations.isEmpty "unmatched static relocation"
+  return result.reverse
+
+structure Plan where
+  symbols : List (List Nat × Nat)
+  recipes : List Recipe
+
+/-- Derive static addends, references and displacements solely from the
+ET_REL inputs. All target symbols live in one read-only contribution. -/
+def plan (w : Nat) (inputs : List ByteArray) : Check Plan := do
+  guardOk (inputs.length == contributions.length) "expected five objects"
+  let files ← inputs.mapM (readInfo w true)
+  let some owner := files[1]? | throw "missing definition object"
+  let original ← definition owner "target"
+  let some ro := owner.sections[original.sect]? | throw "definition section"
+  let some obj := inputs[1]? | throw "missing definition bytes"
+  guardOk (ro.kind == 1 && ro.flags == 2 && ro.start + ro.size ≤ obj.size) "expected read-only definitions"
+  for name in targets ++ contributions do
+    let key := ascii name
+    let defs := files.bind fun info => info.symbols.toList.filter (fun s => s.name == key && s.sect != 0)
+    guardOk (defs.length == 1) "conflicting or missing definitions"
+  let mut displacements := []
+  for name in targets do
+    let sym ← definition owner name
+    guardOk (sym.sect == original.sect && original.value ≤ sym.value && sym.value < ro.size &&
+      sym.binding == (if name == "pivot" then 2 else 1)) "wrong input definition"
+    displacements := (ascii name, sym.value - original.value) :: displacements
+  let mut groups := []
+  for input in inputs, info in files, label in contributions do
+    let row ← slots w input info label displacements
+    groups := row :: groups
+  return ⟨displacements, groups.reverse.join⟩
+
+private def positions (w : Nat) (b : ByteArray) (p : Plan) : Check (Nat × (String → Nat)) := do
+  let output ← readInfo w false b
+  let anchor := (← definition output "target").value
+  for name in targets do
+    let some displacement := p.symbols.lookup (ascii name) | throw "missing input definition"
+    let address := (← definition output name).value
+    guardOk (address == anchor + displacement) "changed definition spacing"
+  let mut bases := []
+  for label in contributions do
+    bases := (label, (← definition output label).value) :: bases
+  return (anchor, fun label => (bases.lookup label).getD 0)
+
+def Recipe.place (anchor : Nat) (base : String → Nat) (r : Recipe) : Slot :=
+  ⟨base r.label + r.offset, r.displacement.map (anchor + ·), r.addend⟩
+
+def inputWidth (inputs : List ByteArray) : Nat :=
+  if inputs.head?.map (fun b => bytes b 4) == some 1 then 4 else 8
+
+/-- Output placements are used only after computing the input plan. -/
+def resolve (w : Nat) (b : ByteArray) (inputs : List ByteArray) : Check (Nat × List Slot) :=
+  if w != inputWidth inputs then .error "different object width" else
+    match plan w inputs with
+    | .error reason => .error reason
+    | .ok p =>
+      match positions w b p with
+      | .error reason => .error reason
+      | .ok (anchor, base) => .ok (anchor, p.recipes.map (Recipe.place anchor base))
+
+def Slot.request (w : Nat) (packed : Bool) (s : Slot) : Field :=
+  match s.symbol with
+  | none => ⟨s.site, .fixed, s.addend⟩
+  | some v => ⟨s.site, if packed && s.site % 2 == 0 then .implicit else .explicit,
+      (v + s.addend) % modulus w⟩
+
+def Slot.runtime (w bias : Nat) (s : Slot) :=
+  match s.symbol with
+  | none => s.addend
+  | some v => (bias + v + s.addend) % modulus w
+
+/-- Check the association supplied by the generator against the actual
+assembled objects, including the constants and the odd control word. -/
+def auditObjects (b : ByteArray) (inputs : List ByteArray) (fs : List Field)
+    (present strict : Bool) (anchor : Nat) : Except String (Parsed × List Observation) :=
+  match auditSource b fs present strict anchor with
+  | .error reason => .error reason
+  | .ok (e, out) =>
+    match resolve e.width b inputs with
+    | .error reason => .error reason
+    | .ok (origin, source) =>
+      if origin = anchor ∧ source.map (Slot.request e.width present) = fs then .ok (e, out)
+      else .error "different input object fields"
+
+private def asRead (w : Nat) (packed : Bool) (s : Slot) : Field :=
+  let f := s.request w packed
+  if w == 4 && f.kind == .explicit then { f with kind := .implicit } else f
+
+private theorem slot_spec (s : Slot) (w bias : Nat) (packed : Bool) :
+    let f := asRead w packed s
+    f.site = s.site ∧ (if f.kind = .fixed then 0 else 1) =
+      (if s.symbol.isSome then 1 else 0) ∧ intended w bias f = s.runtime w bias := by
+  cases s with
+  | mk p v a =>
+    cases v with
+    | none => simp [asRead, Slot.request, intended, Slot.runtime]
+    | some v =>
+      have arith : ((v + a) % modulus w + bias) % modulus w = (bias + v + a) % modulus w := by
+        rw [Nat.mod_add_mod, Nat.add_comm (v+a) bias, Nat.add_assoc]
+      simp only [asRead, Slot.request, intended, Slot.runtime]
+      split <;> split <;> simp [arith]
+
+/-- For every source slot extracted from the original objects, the
+loaded word equals the original constant or the relocated symbol plus
+its original addend. This holds for any interleaving of both tables,
+including when static input and final dynamic relocation types differ. -/
+theorem object_sound {b : ByteArray} {inputs : List ByteArray} {fs : List Field}
+    {present strict : Bool} {anchor : Nat} {e : Parsed} {out : List Observation}
+    (accepted : auditObjects b inputs fs present strict anchor = .ok (e, out)) :
+    auditSource b fs present strict anchor = .ok (e, out) ∧
+    ∃ source, resolve e.width b inputs = .ok (anchor, source) ∧
+      source.map (Slot.request e.width present) = fs ∧
+      ∀ bias ops, ops.Perm e.ops → ∀ s ∈ source,
+        peek e.width (loaded b e bias ops) s.site = s.runtime e.width bias ∧
+        visits ops s.site = if s.symbol.isSome then 1 else 0 := by
+  unfold auditObjects at accepted
+  cases ha : auditSource b fs present strict anchor with
+  | error reason => rw [ha] at accepted; contradiction
+  | ok pair =>
+    obtain ⟨img, vals⟩ := pair
+    simp only [ha] at accepted
+    cases hr : resolve img.width b inputs with
+    | error reason => rw [hr] at accepted; contradiction
+    | ok data =>
+      obtain ⟨origin, source⟩ := data
+      simp only [hr] at accepted
+      split at accepted
+      · rename_i h
+        obtain ⟨rfl, eq⟩ := h
+        cases accepted
+        refine ⟨rfl, source, hr, eq, ?_⟩
+        intro bias ops perm s hs
+        have result := ((source_sound ha).2 bias ops perm).1
+        have physicalOrder : (physical fs).Perm fs := List.mergeSort_perm _ _
+        have member : s.request e.width present ∈ physical fs :=
+          physicalOrder.mem_iff.mpr (by rw [← eq]; exact List.mem_map_of_mem _ hs)
+        have norm : asRead e.width present s ∈ normalize e.width (physical fs) :=
+          List.mem_map_of_mem _ member
+        obtain ⟨site, count, value⟩ := slot_spec s e.width bias present
+        have val := result.values _ norm
+        have n := result.counts _ norm
+        rw [site, value] at val
+        rw [site, count] at n
+        exact ⟨val, n⟩
+      · contradiction
+
+
+def Recipe.sample (w : Nat) (r : Recipe) : Observation :=
+  match r.displacement with
+  | none => (0, r.addend)
+  | some d => (1, (d + r.addend) % modulus w)
+
+private theorem place_signature (w : Nat) (hw : w = 4 ∨ w = 8) (anchor : Nat)
+    (base : String → Nat) (packed : Bool) (rs : List Recipe) :
+    signature w anchor ((rs.map (Recipe.place anchor base)).map (Slot.request w packed)) =
+      rs.map (Recipe.sample w) := by
+  simp only [signature, List.map_map, Function.comp_def]
+  apply List.map_congr_left
+  intro r _
+  cases r with
+  | mk name offset v addend =>
+    cases v with
+    | none => simp [Recipe.place, Slot.request, Recipe.sample]
+    | some d =>
+      have eq := displacement w hw (d + addend) 0 anchor
+      simp only [Nat.zero_add, Nat.zero_mod, Nat.sub_zero, Nat.add_mod_right] at eq
+      rw [Nat.add_comm (d + addend) anchor, ← Nat.add_assoc] at eq
+      simp only [Recipe.place, Slot.request, Recipe.sample, Option.map_some]
+      split <;> simp [eq]
+
+/-- The entire comparison vector can be computed without any output
+file, using only the original input object bytes. -/
+theorem object_prediction {b : ByteArray} {inputs : List ByteArray} {fs : List Field}
+    {present strict : Bool} {anchor : Nat} {e : Parsed} {out : List Observation}
+    (accepted : auditObjects b inputs fs present strict anchor = .ok (e, out)) :
+    ∃ p, plan (inputWidth inputs) inputs = .ok p ∧
+      out = p.recipes.map (Recipe.sample (inputWidth inputs)) := by
+  obtain ⟨audited, source, ok, req, _⟩ := object_sound accepted
+  have sig : out = signature e.width anchor fs := by
+    unfold auditSource at audited
+    split at audited
+    · contradiction
+    · cases audited; rfl
+  rw [sig, ← req]
+  unfold resolve at ok
+  split at ok
+  · contradiction
+  · rename_i h
+    have width : e.width = inputWidth inputs := by simpa using h
+    rw [width] at ok ⊢
+    cases hp : plan (inputWidth inputs) inputs with
+    | error reason => rw [hp] at ok; contradiction
+    | ok p =>
+      simp only [hp] at ok
+      split at ok
+      · contradiction
+      · cases ok
+        have hw : inputWidth inputs = 4 ∨ inputWidth inputs = 8 := by
+          unfold inputWidth
+          split <;> simp
+        exact ⟨p, rfl, place_signature _ hw _ _ _ _⟩
+
+/-- Any two accepted outputs from identical inputs have the same
+observations in source order. No signature equality, width, order,
+placement, packing or bias relation is required of the outputs. -/
+theorem object_equivalent {b c : ByteArray} {inputs : List ByteArray}
+    {e d : Parsed} {fs gs : List Field} {p q s t : Bool}
+    {a z : Nat} {x y : List Observation}
+    (left : auditObjects b inputs fs p s a = .ok (e, x))
+    (right : auditObjects c inputs gs q t z = .ok (d, y))
+    (bias₁ bias₂ : Nat) {xs ys : List Action} (hx : xs.Perm e.ops) (hy : ys.Perm d.ops) :
+    observe b e a bias₁ xs (fs.map Field.site) = observe c d z bias₂ ys (gs.map Field.site) := by
+  have compare := source_equivalent (object_sound left).1 (object_sound right).1 bias₁ bias₂ hx hy
+  obtain ⟨l, hl, rfl⟩ := object_prediction left
+  obtain ⟨r, hr, rfl⟩ := object_prediction right
+  rw [hl] at hr
+  cases hr
+  exact compare.mpr rfl
+
+end Relr.Elf.Objects

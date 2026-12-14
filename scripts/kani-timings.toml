@@ -2,7 +2,7 @@
 # Include earlier harnesses when updating multi-proof suites.
 bald-layout-builtin-step = 75
 bald-output-renamed = 125
-bald-elf-replace-tables = 55
+bald-elf-replace-tables = 375
 bald-macho-commands = 60
 bald-pe-driver-load = 55
 bald-pe-driver-inputs = 45
@@ -184,6 +184,17 @@ bald-wasm-image-layout = 100
 # Divide by (cases + 1) and round to the nearest five seconds per run.
 # The default is 35 seconds for unlisted harnesses.
 [mutations]
+# X199–X208, local estimates per invocation.
+rela_slice_and_index_agree_across_a_record_boundary = 25
+residual_walk_stops_at_the_first_unbound_symbol = 25
+residual_relative_count_preserves_every_partitioned_row = 30
+architecture_selects_the_packed_route_and_the_residual_prefix = 25
+mixed_tables_apply_the_bias_once_and_preserve_every_other_byte = 45
+in_place_requires_matching_addresses_sizes_and_a_valid_count = 15
+relative_append_admits_exactly_the_complete_byte_extent = 20
+holes_and_append_leave_one_copy_of_each_surviving_relative = 65
+the_tail_donor_skips_removed_rows_even_at_the_old_end = 70
+count_guard_constrains_only_the_nonrelative_suffix = 15
 # X171–X183, local estimates per invocation.
 sorted_write_sweep_marks_both_sides_of_every_collision = 8
 every_parallel_piece_preserves_its_parent_byte_and_extent = 8
