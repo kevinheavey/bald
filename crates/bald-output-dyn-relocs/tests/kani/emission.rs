@@ -75,3 +75,58 @@ fn arbitrary_relr_slot_recovers_the_current_word_or_padding() {
     kani::cover!(count == 0 && index > 65535 && decoded == 1 && elf32 && big, "empty ELF32 padding");
     kani::cover!(index + 1 == slots && index > count && decoded == 1 && !elf32 && !big, "later ELF64 filler");
 }
+
+// Observe one arbitrary byte of the file throughout the canonical LE
+// write. The byte belongs either to a unique slot or to the untouched
+// complement. Use the absolute file position for the specification,
+// independently of RelrSlots::range.
+#[kani::proof]
+#[kani::unwind(9)]
+fn the_writer_sets_each_reserved_byte_exactly_once() {
+    let size = if kani::any() { 4_usize } else { 8 };
+    let (offset, length, limit, count): (usize, usize, usize, usize) = kani::any();
+    let (i, watch): (usize, usize) = kani::any();
+    kani::assume(watch < limit && limit <= isize::MAX as usize);
+    let Some(table) = RelrSlots::checked(offset as u64, length as u64, size, count, limit) else {
+        return;
+    };
+    kani::assume(i <= table.slots);
+    let inside = (offset..offset + length).contains(&watch);
+    let relative = watch.wrapping_sub(offset);
+    let owner = relative / size;
+    let original: u8 = kani::any();
+    let payload: u64 = kani::any();
+    let word = if owner < count { payload } else { 1 };
+    let expected = (word >> (8 * (relative % size))) as u8;
+    let written = inside && owner < i;
+    let mut stores = u8::from(written);
+    let mut byte = if written { expected } else { original };
+    if i == 0 {
+        assert!(stores == 0 && byte == original);
+    }
+
+    let mut remaining = i..table.slots;
+    if let Some(index) = remaining.next() {
+        let range = table.range(index);
+        let mut slot = [0u8; 8];
+        table.emit(&mut slot[..range.len()], index, |read| {
+            assert!(read == i && read < count);
+            if read == owner { payload } else { kani::any() }
+        });
+        if range.contains(&watch) {
+            stores += 1;
+            byte = slot[watch - range.start];
+        }
+        assert!(remaining.start == i + 1);
+        let expected_stores = u8::from(inside && owner < remaining.start);
+        assert!(stores == expected_stores);
+        assert!(byte == if expected_stores == 1 { expected } else { original });
+        kani::cover!(i > 65535 && !written && stores == 1 && byte != original && i < count, "late change");
+        kani::cover!(inside && owner == i && count == 0 && byte == 1, "first byte of an empty-table pad");
+        kani::cover!(written && i >= count && byte != original, "earlier change survives padding");
+    } else {
+        assert!(i == table.slots && stores == u8::from(inside));
+        assert!(byte == if inside { expected } else { original });
+        kani::cover!(i > 0 && watch == offset + length, "first byte past the table");
+    }
+}

@@ -71,3 +71,76 @@ fn paired_scan_leaves_the_first_refused_site_pending() {
     prefix::<4>();
     prefix::<8>();
 }
+
+// A whole paired iteration must agree with the two suspended scans
+// used by the stream proof, even in the middle of an existing bitmap.
+fn resume<const W: u64>() {
+    let (at, count): (usize, usize) = kani::any();
+    kani::assume(at > 0 && at <= isize::MAX as usize / 8 - 2 && count <= 2);
+    let (a, b, cursor, mask): (u64, u64, u64, u64) = kani::any();
+    kani::assume(a <= b && (a | b | cursor) & 1 == 0 && mask >> (W * 8 - 1) == 0);
+    let get = |i: usize| {
+        assert!(i >= at && i <= at + 2);
+        (i - at < count).then_some(if i == at { a } else { b })
+    };
+    let mut window = Window::<W>::new(EvenAddress::literal(cursor));
+    window.bitmap.0 = mask;
+    let mut index = at;
+    let mut reads = 0;
+    window.fill_from(&mut index, |i| {
+        assert!(i == at + reads);
+        reads += 1;
+        get(i)
+    });
+    let mut reference = crate::Encoding::<W> { cursor, mask };
+    let first = count >= 1 && reference.insert(a, at);
+    let second = first && count == 2 && reference.insert(b, at + 1);
+    let stop = at + usize::from(first) + usize::from(second);
+    assert!(index == stop && window.bitmap.0 == reference.mask);
+    assert!(window.cursor.get() == cursor && reads == stop - at + 1);
+
+    let after = Window::<W>::after_literal(EvenAddress::literal(cursor), at - 1, get);
+    let same = count > 0 && a == cursor;
+    assert!(after == at + usize::from(same) + usize::from(same && count == 2 && b == cursor));
+    kani::cover!(count == 2 && first && !second && mask != 0, "refusal in a partial window");
+    kani::cover!(at > 65535 && second && a != b, "late distinct pair");
+    kani::cover!(at + 2 == isize::MAX as usize / 8 && after == at + 2, "final two duplicates");
+}
+
+#[kani::proof]
+#[kani::unwind(4)]
+fn paired_scan_resumes_at_any_position() {
+    resume::<4>();
+    resume::<8>();
+}
+
+// Isolate storage from sorting and scanning. Force a reallocation on
+// the second flush. Both windows may contain any nonempty bitmap.
+fn growth<const W: u64>() {
+    let (base, first, second): (u64, u64, u64) = kani::any();
+    let slots = W * 8 - 1;
+    let limit = if W == 4 { u64::from(u32::MAX) } else { u64::MAX };
+    kani::assume(base & 1 == 0 && base <= limit - W * (1 + 2 * slots));
+    kani::assume(first != 0 && second != 0 && (first | second) >> slots == 0);
+    let (literal, mut encoder) = crate::Encoding::<W>::literal(base);
+    let mut words = Vec::with_capacity(2);
+    words.push(literal);
+    encoder.mask = first;
+    words.push(encoder.flush().unwrap());
+    assert!(words.len() == words.capacity());
+    encoder.mask = second;
+    words.push(encoder.flush().unwrap());
+    assert!(words.len() == 3 && words.capacity() >= 3);
+    assert!(words[0] == base && words[1] == (first << 1 | 1));
+    assert!(words[2] == (second << 1 | 1));
+    assert!(encoder.cursor == base + W * (1 + 2 * slots) && encoder.mask == 0);
+    kani::cover!(words[1] == limit && words[2] == 3, "full bitmap survives growth");
+    kani::cover!(words[2] == limit && base % W == 2, "full bitmap appended after growth");
+}
+
+#[kani::proof]
+#[kani::unwind(3)]
+fn consecutive_windows_survive_output_growth() {
+    growth::<4>();
+    growth::<8>();
+}

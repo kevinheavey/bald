@@ -308,3 +308,10 @@ pub struct Encoding<const W: u64> {
     pub cursor: u64,
     pub mask: u64,
 }
+
+/// Concrete compare-and-reorder case for the permutation proof.
+#[cfg(kani)]
+pub fn sorted_pair(mut pair: [u64; 2]) -> [u64; 2] {
+    let input = SortedSites::sort(&mut pair);
+    [input.addresses()[0], input.addresses()[1]]
+}

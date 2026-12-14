@@ -16,8 +16,8 @@ bald-layout-dyn-gnu-order = 630
 bald-pdb-msf = 300
 bald-gc-mark = 750
 bald-dynamic = 150
-# Includes the four RELR stream and publication checks (X76–X79).
-bald-output-dyn-relocs = 300
+# Includes RELR stream, publication, rank and byte checks (X76–X80, X82).
+bald-output-dyn-relocs = 480
 bald-layout-settle = 80
 bald-elf-replace-imports-kept = 65
 bald-layout-veneer = 55
@@ -53,7 +53,7 @@ bald-elf-incr-endbr-scalar = 195
 # Two concurrent archive rollback and undo log checks.
 bald-macho-patch-saved = 55
 bald-pdb-msf-write = 90
-bald-elf-relr = 205
+bald-elf-relr = 235
 bald-pe-write-reloc = 95
 bald-output-build = 50
 bald-args-parse-a = 275

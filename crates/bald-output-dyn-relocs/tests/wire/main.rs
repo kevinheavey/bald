@@ -85,7 +85,7 @@ impl Stream {
         self.mask = enc.mask;
     }
 
-    fn step<const W: u64>(&mut self, query: u64, big: bool) {
+    fn step<const W: u64>(&mut self, query: u64, big: bool, next: Option<u64>) {
         if self.sealed == 1 {
             // The reserved output must fit a Rust slice.
             kani::assume(self.words < isize::MAX as usize / W as usize);
@@ -94,7 +94,7 @@ impl Stream {
             return;
         }
         let mut enc = Encoding::<W> { cursor: self.base as u64, mask: self.mask };
-        if self.retry == 0 && kani::any() {
+        if self.retry == 0 && next.is_none() {
             if self.mask != 0 {
                 self.flush(enc, query, big);
             } else {
@@ -108,13 +108,13 @@ impl Stream {
             self.held
         } else {
             kani::assume(self.consumed < isize::MAX as usize / 8);
-            let site: u64 = kani::any();
+            let site = next.unwrap();
             kani::assume(site >= self.last && site & 1 == 0 && (W == 8 || site <= u64::from(u32::MAX)));
             site
         };
-        if self.words != 0 && self.mask == 0 && Encoding::<W>::duplicate(self.last, site) {
+        if self.words != 0 && self.mask == 0 && Encoding::<W>::duplicate(self.last, site, self.consumed) {
             assert!(site == self.last);
-        } else if self.words != 0 && enc.insert(site) {
+        } else if self.words != 0 && enc.insert(site, self.consumed) {
             self.mask = enc.mask;
         } else if self.mask != 0 {
             assert!(enc.mask == self.mask && self.retry == 0);
@@ -193,7 +193,7 @@ fn stream<const W: u64>() -> Stream {
         assert!(s.seen == s.visits);
         assert!(s.words - s.padding <= s.consumed);
     }
-    s.step::<W>(query, big);
+    s.step::<W>(query, big, kani::any());
     assert!(invariant::<W>(&s, query, big));
     kani::cover!(s.words > 65535 && s.sealed == 1 && s.visits == 1, "long table hits");
     kani::cover!(s.padding > 1 && s.visits == 0 && s.words > s.padding, "padded table misses");
@@ -215,3 +215,4 @@ fn elf32_stream_visits_exactly_the_input_sites() {
 }
 
 mod history;
+mod ranks;
