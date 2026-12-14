@@ -21,8 +21,11 @@ failures. Replay starts with no previous file, so a rejection cannot be
 the first event in the command manifest.
 
 The theorem quantifies over all histories accepted by this offline
-checker. Production never runs it. A bug in the producer can still cause
-it to emit an image that fails certification.
+checker. An [opt-in driver](link-driver.md) also checks each candidate
+before publication. It retries with a fresh link if the incremental
+attempt fails or produces an invalid candidate. If neither passes, the
+previous public file remains intact. The default Rust command runs
+without this gate.
 
 ## What the proof connects
 
@@ -59,7 +62,9 @@ a stale pointer even if the caller, pointer and target all moved.
   restoration and retry conditions with explicit external service models.
   The exhaustive native rename check covers 289,000 ordered input graphs.
   [Wire tests](cache-wire.md) exercise the production serializer, mapped
-  records, retained output and refusal paths. [Dependency checks](link-dependencies.md)
+  records, retained output and refusal paths. The Linux stamp proof
+  covers arbitrary metadata values and saved bytes.
+  [Dependency checks](link-dependencies.md)
   compare each successful warm cache with the current files and command.
   Lean proves the recorded paths plus the script suffice to reconstruct
   the supported inputs given their actual contents. Matching finite hashes
@@ -117,7 +122,9 @@ It does not compare padding, abandoned storage, every symbol-table byte
 or every program-header field. The conclusions use the executable
 reader's interpretation of ELF.
 
-A universal theorem about the Rust driver would additionally need to
+The [publication theorem](../verification/LinkDriver.lean) covers
+arbitrary responses from both producer runs under an atomic publication
+contract. A universal theorem about the unwrapped Rust driver would need to
 show that every supported invocation supplies complete inputs and
 metadata, makes the required fallback decisions and always passes the
 certificate. The full driver, general script evaluator, Rust archive reader,
