@@ -3,7 +3,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current catalog covers 132 harnesses with 598 goals. Native
+goals. The current catalog covers 138 harnesses with 613 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -819,10 +819,24 @@ does not unwind the entire linker over an unbounded input.
   mentions the defined name and which name has a native reference. It uses real IR
   claims with a two-slot set model for membership and removal.
 
+## Linux x86-64 validator
+
+[X133–X136](../crates/bald-validate-got/src/fields.rs) compare field decoding
+with the forward ABI expressions modulo 2⁶⁴ for arbitrary symbols, places,
+addends and observed bits. They cover direct PC32/PLT32, PC64, absolute
+32/32S/64 and TLS TPOFF32/64 and DTPOFF32, assuming a resolved target.
+Two four- or eight-byte fields must partition a section with the unchanged
+runs, including adjacent fields and empty tails.
+
+[X137–X138](../crates/bald-validate-elf/src/hash.rs) check one bucket with
+two symbols under arbitrary SysV links or GNU chains and bloom bits, with
+an unwind bound of six. The mutations allow a missing SysV row or one
+missing GNU bloom probe.
+
 ## Production fault replay
 
 The [composition catalog](../scripts/kani-compositions.tsv) assigns
-one production edit to each of the 132 harnesses. X01 through X21
+one edit to each of the 138 harnesses. X01 through X21
 require 65 explicit witnesses, including two new GC cases. X22 through
 X24 require seven, X25 through X27 ten and X28 through X36 thirty.
 X37 and X38 require seven more witnesses and X39 through X41 twelve.
@@ -838,6 +852,8 @@ X101 adds seven and X102 and X103 add seventeen. X104 and X105 add thirteen.
 X106 through X109 add 19.
 X110 through X120 add 51.
 X121 through X125 add 22. X126 through X132 add 44.
+
+X133 through X138 add 15.
 
 The sort equivalence proof now feeds two even addresses to the production
 ELF64 encoder and checks the reordered sites, first word and encoded
@@ -856,7 +872,8 @@ The ordinary Kani runner reads the same witness counts. It checks each
 harness separately in parallel output, rejects incomplete solver reports
 and fails if loop discovery loses a harness. The
 [native replay](../scripts/check-composition-faults.py) also runs 22
-production changes across the original twelve packages. These cases
+production changes across the original twelve packages and three validator
+changes that skip checking a target, a copied run or the suffix. These cases
 exercise full inputs, real files or larger bounds. The replay builds
 an isolated archive of HEAD, checks each clean baseline and requires
 the intended assertion or validator diagnostic. The Kani workflow

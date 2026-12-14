@@ -28,12 +28,12 @@ pub(super) fn fields(objects: &[Elf<'_>], bindings: &Bindings<'_>, locations: &L
     let mut fields = Fields::new();
     for (file, obj) in objects.iter().enumerate() {
         for r in &obj.relas {
-            if !matches!(r.kind, 1 | 2 | 4 | 10 | 11 | 24) {
-                return Err(Unsupported(format!("ICF field type {}", r.kind)));
-            }
             let input = (file, r.section);
             if !locations.contains_key(&input) {
                 continue;
+            }
+            if !matches!(r.kind, 1 | 2 | 4 | 10 | 11 | 24) {
+                return Err(Unsupported(format!("ICF field type {}", r.kind)));
             }
             let size = width(r.kind).ok_or_else(|| Unsupported(format!("ICF field width {}", r.kind)))?;
             let Some((id, value)) = resolved(objects, bindings, file, r.symbol)? else {

@@ -9,7 +9,7 @@
 mod relation;
 mod significance;
 
-use bald_validate_bindings::{Bindings, Error as BindingError};
+use bald_validate_bindings::{Bindings, Error as BindingError, gc::Discarded};
 use bald_validate_elf::{
     Elf, ReadError as Error,
     ReadError::{Malformed as Bad, Unsupported},
@@ -104,6 +104,7 @@ pub fn locate(
     objects: &[Elf<'_>],
     image: &Elf<'_>,
     bindings: &Bindings<'_>,
+    dead: &Discarded,
     mode: Icf,
     keep_unique: &[&[u8]],
 ) -> Result<ResultMap, Error> {
@@ -133,6 +134,7 @@ pub fn locate(
                 && s.kind == 2
                 && s.value == 0
                 && s.section != 0
+                && !dead.contains(&(file, s.section))
                 && obj.sections.get(s.section).is_some_and(|t| t.size == s.size && code(t))
                 && resolved(objects, bindings, file, row)? == Some(((file, s.section), 0))
             {
@@ -141,8 +143,12 @@ pub fn locate(
         }
         for (idx, s) in obj.sections.iter().enumerate().filter(|(_, s)| code(s)) {
             let id = (file, idx);
+            if dead.contains(&id) {
+                continue;
+            }
+            // COMDAT selection and the GC walk already established the live members.
             let align = s.align.max(1);
-            if s.flags != 6 || s.kind != 1 || !align.is_power_of_two() || s.size != s.data.len() as u64 {
+            if s.flags & !0x200 != 6 || s.kind != 1 || !align.is_power_of_two() || s.size != s.data.len() as u64 {
                 return Err(Unsupported("nonordinary code in folding profile".into()));
             }
             if s.size == 0 {
@@ -175,7 +181,7 @@ pub fn locate(
             locations.insert(id, Location { output, address });
         }
     }
-    let pins = significance::pins(objects, bindings, mode, keep_unique, image, &locations)?;
+    let pins = significance::pins(objects, bindings, dead, mode, keep_unique, image, &locations)?;
     let fields = relation::fields(objects, bindings, &locations)?;
     for class in classes.values().filter(|c| c.members.len() > 1) {
         pins.check(&class.members)?;

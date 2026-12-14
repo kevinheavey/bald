@@ -1,14 +1,11 @@
 #![forbid(unsafe_code)]
 use bald_validate::{Coverage, Error, Options, validate, validate_history, validate_invocation};
-use bald_validate_invocation::Icf;
-use bald_validate_pie::Mode;
-use std::{ffi::OsString, path::PathBuf, process::ExitCode};
-
-const USAGE: &str = "bald-validate [--gc-sections] [--stripped] [--emit-relocs] [--icf=safe|--icf=all [--keep-unique=NAME]...] [--reserved|--replaced [--history TSV]] [--pie|--pie-relr] [--text ADDR] [--data ADDR] IMAGE OBJECT...\nbald-validate --invocation DRIVER LINKER-ARG...\nbald-validate --replay-capture DIR SHA256 [--after DIR SHA256]...\nbald-validate --relocatable IMAGE OBJECT...";
+use bald_validate_report::{Counts, Failure, Report, args::Raw};
+use std::{ffi::OsString, process::ExitCode};
 
 fn address(word: Option<OsString>) -> Result<u64, String> {
     let Some(s) = word.as_deref().and_then(|v| v.to_str()) else {
-        return Err(USAGE.into());
+        return Err("expected address".into());
     };
     match s.strip_prefix("0x") {
         Some(hex) => u64::from_str_radix(hex, 16),
@@ -17,142 +14,120 @@ fn address(word: Option<OsString>) -> Result<u64, String> {
     .map_err(|_| format!("invalid address {s}"))
 }
 
-fn run() -> Result<u8, String> {
-    let mut args = std::env::args_os().skip(1).peekable();
+fn failure(error: Error) -> Failure {
+    match error {
+        Error::Contradiction(e) => Failure::Contradiction(e),
+        Error::Unsupported(e) => Failure::Unsupported(e),
+    }
+}
+
+fn finish(result: Result<Coverage, Error>) -> Result<Option<Counts>, Failure> {
+    let c = result.map_err(failure)?;
+    let d = c.excluded_debug;
+    Ok(Some(Counts {
+        sections: c.sections,
+        fields: c.fields,
+        bytes: c.bytes,
+        frames: c.frames,
+        dynamic: c.dynamic_fields,
+        retained: c.retained_fields,
+        folded: c.folded,
+        debug: (d.sections, d.fields, d.bytes),
+        symbols: None,
+    }))
+}
+
+fn run(
+    r: &mut Report,
+    mut args: std::iter::Peekable<impl Iterator<Item = OsString>>,
+) -> Result<Option<Counts>, Failure> {
     if args.next_if(|s| s == "--replay-capture").is_some() {
-        let (first, remaining) = bald_validate_capture::files::captures(args)?;
+        r.mode = "capture";
+        let (first, remaining) = bald_validate_capture::files::captures(args).map_err(Failure::Usage)?;
+        r.pins = std::iter::once(&first).chain(&remaining).map(|c| c.pin().to_owned()).collect();
+        r.planned = Some(r.pins.len());
         let mut current = first.load(None)?;
         let Some((last, middle)) = remaining.split_last() else {
-            return Ok(report(validate_invocation(&current.invocation, &current.image)));
+            r.invocation(&current.invocation, &current.image);
+            return finish(validate_invocation(&current.invocation, &current.image));
         };
-        let failed = |stage: usize, error| {
-            eprintln!("prior capture {stage} failed");
-            Ok(report(Err(error)))
-        };
-        let mut history = match bald_validate::HostedHistory::start(&current) {
-            Ok(valid) => valid,
-            Err(error) => return failed(1, error),
-        };
-        for (i, capture) in middle.iter().enumerate() {
+        let mut history = bald_validate::HostedHistory::start(&current).map_err(failure)?;
+        for capture in middle {
+            r.stage += 1;
             current = capture.load(Some(current))?;
-            if let Err(error) = history.validate(&current) {
-                return failed(i + 2, error);
-            }
+            history.validate(&current).map_err(failure)?;
         }
-        return Ok(report(history.validate(&last.load(Some(current))?)));
+        r.stage += 1;
+        let last = last.load(Some(current))?;
+        r.invocation(&last.invocation, &last.image);
+        return finish(history.validate(&last));
     }
+    r.planned = Some(1);
     if args.next_if(|s| s == "--invocation").is_some() {
+        r.mode = "invocation";
         let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
         let invocation = match bald_validate_invocation::capture(&cwd, &args.collect::<Vec<_>>()) {
             Ok(command) => command,
-            Err(bald_validate_invocation::Error::Unsupported(reason)) => {
-                return Ok(report(Err(Error::Unsupported(reason))));
-            }
-            Err(e) => return Err(e.to_string()),
+            Err(bald_validate_invocation::Error::Unsupported(reason)) => return Err(Failure::Unsupported(reason)),
+            Err(e) => return Err(e.to_string().into()),
         };
         let image = std::fs::read(&invocation.output).map_err(|e| format!("{}: {e}", invocation.output.display()))?;
-        return Ok(report(validate_invocation(&invocation, &image)));
+        r.invocation(&invocation, &image);
+        return finish(validate_invocation(&invocation, &image));
     }
     let relocatable = args.next_if(|s| s == "--relocatable").is_some();
-    let mut options = Options::default();
-    let mut unique = Vec::new();
-    let mut paths = Vec::new();
-    let mut history = None;
-    while let Some(arg) = args.next() {
-        match arg.to_str() {
-            Some("--help") => {
-                println!("{USAGE}");
-                return Ok(0);
-            }
-            Some(s) if relocatable && s.starts_with('-') && s != "--" => return Err(USAGE.into()),
-            Some("--history") if history.is_none() => history = Some(PathBuf::from(args.next().ok_or(USAGE)?)),
-            Some("--pie") if options.pie.is_none() => options.pie = Some(Mode::Rela),
-            Some("--pie-relr") if options.pie.is_none() => options.pie = Some(Mode::Relr),
-            Some("--emit-relocs") => options.emit_relocs = true,
-            Some("--icf=safe") if options.icf.is_none() => options.icf = Some(Icf::Safe),
-            Some("--icf=all") if options.icf.is_none() => options.icf = Some(Icf::All),
-            Some(s)
-                if let Some(name) = s.strip_prefix("--keep-unique=")
-                    && !name.is_empty() =>
-            {
-                unique.push(name.to_owned())
-            }
-            Some("--gc-sections") => options.gc_sections = true,
-            Some("--replaced") => options.replaced = true,
-            Some("--reserved") => options.reserved = true,
-            Some("--stripped") => options.stripped = true,
-            Some("--text") => options.text = Some(address(args.next())?),
-            Some("--data") => options.data = Some(address(args.next())?),
-            Some("--") => {
-                paths.extend(args.map(PathBuf::from));
-                break;
-            }
-            Some(s) if s.starts_with('-') => return Err(USAGE.into()),
-            _ => paths.push(PathBuf::from(arg)),
-        }
-    }
-    let keep_unique: Vec<_> = unique.iter().map(String::as_bytes).collect();
-    options.keep_unique = &keep_unique;
-    if paths.len() < 2 {
-        return Err(USAGE.into());
-    }
-    let files = bald_validate_capture::files::Stage::read(&paths)?;
-    let objects = files.inputs();
     if relocatable {
-        return Ok(match bald_validate_relocatable::validate(&objects, &files.image) {
-            Ok(c) => {
-                println!(
-                    "verified {} contributions, {} retained relocations, {} bytes, {} symbols",
-                    c.sections, c.fields, c.bytes, c.symbols
-                );
-                0
-            }
-            Err(bald_validate_relocatable::Error::Unsupported(e)) => report(Err(Error::Unsupported(e))),
-            Err(bald_validate_relocatable::Error::Contradiction(e)) => report(Err(Error::Contradiction(e))),
-        });
+        r.mode = "relocatable";
     }
-    let result = if let Some(path) = history {
-        let stages = bald_validate_capture::files::history(&path)?;
+    let Some(raw) = Raw::parse(args, relocatable, address).map_err(Failure::Usage)? else { return Ok(None) };
+    let stages = if let Some(path) = &raw.history {
+        r.mode = "history";
+        r.planned = None;
+        bald_validate_capture::files::history(path)?
+    } else {
+        Vec::new()
+    };
+    r.planned = Some(stages.len() + 1);
+    let files = bald_validate_capture::files::Stage::read(&raw.paths)?;
+    let objects = files.inputs();
+    r.direct(&raw, &objects, &files.image);
+    if relocatable {
+        let c = bald_validate_relocatable::validate(&objects, &files.image).map_err(|e| failure(e.into()))?;
+        return Ok(Some(Counts {
+            sections: c.sections,
+            retained: c.fields,
+            bytes: c.bytes,
+            symbols: Some(c.symbols),
+            ..Counts::default()
+        }));
+    }
+    let keep_unique: Vec<_> = raw.unique.iter().map(String::as_bytes).collect();
+    let options = Options {
+        keep_unique: &keep_unique,
+        icf: raw.icf,
+        pie: raw.pie,
+        gc_sections: raw.gc_sections,
+        stripped: raw.stripped,
+        emit_relocs: raw.emit_relocs,
+        text: raw.text,
+        data: raw.data,
+        replaced: raw.replaced,
+        reserved: raw.reserved,
+        ..Options::default()
+    };
+    finish(if stages.is_empty() {
+        validate(&options, &objects, &files.image)
+    } else {
         let prior = stages.iter().map(|stage| (stage.image.as_slice(), stage.inputs()));
         validate_history(&options, prior, &objects, &files.image)
-    } else {
-        validate(&options, &objects, &files.image)
-    };
-    Ok(report(result))
-}
-
-fn report(result: Result<Coverage, Error>) -> u8 {
-    match result {
-        Ok(c) => {
-            println!(
-                "verified {} contributions, {} relocation fields, {} bytes, {} unwind records, {} dynamic fields, {} retained relocations",
-                c.sections, c.fields, c.bytes, c.frames, c.dynamic_fields, c.retained_fields
-            );
-            if c.folded != 0 {
-                println!("verified {} folded contributions", c.folded);
-            }
-            let d = c.excluded_debug;
-            if d.sections != 0 {
-                println!(
-                    "excluded {} non-allocated input DWARF sections, {} relocation fields, {} bytes",
-                    d.sections, d.fields, d.bytes
-                );
-            }
-            0
-        }
-        Err(e) => {
-            eprintln!("{e}");
-            match e {
-                Error::Contradiction(_) => 1,
-                Error::Unsupported(_) => 2,
-            }
-        }
-    }
+    })
 }
 
 fn main() -> ExitCode {
-    ExitCode::from(run().unwrap_or_else(|e| {
-        eprintln!("{e}");
-        3
-    }))
+    let mut args = std::env::args_os().skip(1).peekable();
+    let mut report = Report::new(args.next_if(|s| s == "--json").is_some());
+    match run(&mut report, args).transpose() {
+        None => ExitCode::SUCCESS,
+        Some(result) => ExitCode::from(report.finish(result)),
+    }
 }

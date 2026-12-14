@@ -225,7 +225,9 @@ fn respect_unique_requests_in_both_frontends() {
         run(dir, Command::new(CLI).args(invocation).args(unique).args(NAMES), status);
     }
     run(dir, Command::new(CLI).args(invocation).args(["--icf=safe", "--icf=all"]).args(NAMES), 2);
-    run(dir, Command::new(CLI).args(invocation).args(["--icf=safe", "--gc-sections"]).args(NAMES), 2);
+    let combined = ["--icf=safe", "--gc-sections"];
+    link(dir, &combined);
+    run(dir, Command::new(CLI).args(invocation).args(combined).args(NAMES), 0);
 }
 
 #[test]
@@ -294,4 +296,119 @@ fn ordinary_link_accepts_only_valid_address_significance_metadata() {
     let at = section(&inputs[0], b".llvm_addrsig");
     inputs[0][at] = 0x7f;
     assert!(matches!(verify(&inputs,&ordinary),Err(Error::Unsupported(s)) if s.contains(".llvm_addrsig")));
+}
+
+#[test]
+fn optimized_cpp_folds_only_equivalent_live_functions_and_unwind_records() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fs::write(
+        dir.join("entry.cc"),
+        r#"
+extern "C" int ta(int), tb(int);
+extern "C" int (*volatile p)(int) = ta;
+extern "C" int _start() {
+    try { return ta(1) + tb(2) + p(3); }
+    catch (...) { return 4; }
+}
+"#,
+    )
+    .unwrap();
+    let stubs = r#"
+extern "C" int __gxx_personality_v0(...) { return 0; }
+extern "C" void* __cxa_begin_catch(void *arg) { return arg; }
+extern "C" void __cxa_end_catch() {}
+"#;
+    for (suffix, runtime) in [("a", stubs), ("b", "")] {
+        fs::write(
+            dir.join(format!("{suffix}.cc")),
+            format!(
+                r#"
+__attribute__((noinline)) inline int plus(int x) {{ return x+1; }}
+extern "C" __attribute__((noinline)) int l{suffix}(int x) {{ return plus(x) + 2; }}
+extern "C" int t{suffix}(int x) {{ return l{suffix}(x) + 3; }}
+extern "C" int dead{suffix}(int x) {{ return plus(x) + 4; }}
+{runtime}
+"#
+            ),
+        )
+        .unwrap();
+    }
+    run(
+        dir,
+        Command::new("clang++").args([
+            "-c",
+            "-O2",
+            "-ffreestanding",
+            "-fno-pie",
+            "-fno-pic",
+            "-ffunction-sections",
+            "-fasynchronous-unwind-tables",
+            "-fno-stack-protector",
+            "entry.cc",
+            "a.cc",
+            "b.cc",
+        ]),
+        0,
+    );
+    let inputs = NAMES.map(|n| fs::read(dir.join(n)).unwrap());
+    let opts = Options { icf: Some(Safe), gc_sections: true, eh_frame_hdr: true, ..Options::default() };
+    let verify = |files: &Inputs, out: &[u8]| validate(&opts, &files.each_ref().map(Vec::as_slice), out);
+    let produce = |mode| link(dir, &["--gc-sections", "--eh-frame-hdr", mode]);
+    let safe = produce("--icf=safe");
+    let coverage = verify(&inputs, &safe).unwrap();
+    assert_eq!((coverage.sections, coverage.folded, coverage.frames), (11, 1, 8));
+    reject(verify(&inputs, &produce("--icf=all")), "address-significant");
+    assert_eq!(verify(&inputs, &produce("--icf=none")).unwrap().frames, 9);
+
+    // Choose the other representative and change text order without
+    // changing the validator's inputs, including the COMDAT winner.
+    fs::write(dir.join("a.o"), &inputs[2]).unwrap();
+    fs::write(dir.join("b.o"), &inputs[1]).unwrap();
+    let alternate = produce("--icf=safe");
+    assert_ne!(safe, alternate);
+    assert_eq!(verify(&inputs, &alternate).unwrap(), coverage);
+
+    // The discarded duplicate and the collected function cannot supply
+    // code, but the selected COMDAT contribution must still match.
+    let mut changed = inputs.clone();
+    for (file, name) in [(2, ".text._Z4plusi"), (2, ".text.deadb"), (1, ".text._Z4plusi")] {
+        let at = section(&changed[file], name.as_bytes());
+        changed[file][at] ^= 1;
+        if file == 2 {
+            assert_eq!(verify(&changed, &safe).unwrap(), coverage);
+        } else {
+            reject(verify(&changed, &safe), "unrelocated byte");
+        }
+    }
+
+    // Keep lb's machine bytes, but call the live tb instead of plus.
+    let mut changed = inputs.clone();
+    let b = parse(&inputs[2]).unwrap();
+    let target = b.symbols.iter().position(|s| s.name == b"tb").unwrap() as u32;
+    let at = section(&inputs[2], b".rela.text.lb") + 12;
+    changed[2][at..at + 4].copy_from_slice(&target.to_le_bytes());
+    reject(verify(&changed, &safe), "target class");
+
+    // A shorter input range cannot disappear into the surviving FDE.
+    let mut changed = inputs.clone();
+    let pc = b
+        .relas
+        .iter()
+        .find(|r| {
+            b.sections[r.section].name == b".eh_frame" && b.sections[b.symbols[r.symbol].section].name == b".text.lb"
+        })
+        .unwrap();
+    let range = section(&inputs[2], b".eh_frame") + pc.offset as usize + 4;
+    changed[2][range] -= 1;
+    reject(verify(&changed, &safe), "folded functions disagree");
+
+    // Replace one search pointer with another real record.
+    let mut bad = safe.clone();
+    let at = section(&safe, b".eh_frame_hdr") + 16;
+    bad.copy_within(at + 8..at + 12, at);
+    reject(verify(&inputs, &bad), "search entry");
+    let mut bad = safe.clone();
+    bad[section(&safe, b".gcc_except_table") + 6] ^= 1;
+    reject(verify(&inputs, &bad), "unrelocated byte");
 }

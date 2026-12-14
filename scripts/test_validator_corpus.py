@@ -112,10 +112,22 @@ class Corpus(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "snapshot changed"):
             survey.bytes_read(self.root, "0" * 64)
 
-    def check(self, code, message):
+    @staticmethod
+    def result(pins, code=0, message="", failed=None, eligible=True):
+        stage = failed or len(pins)
+        record = dict(schema="bald.validate.v1", target="x86_64-linux", mode="capture", exit_code=code,
+                      capture_sha256=pins, planned_links=len(pins), verified_links=stage - 1 if code else len(pins),
+                      status=["verified", "contradiction", "unsupported", "missing_or_invalid_evidence"][code],
+                      summary=None if code else "verified", first_failure=message or None,
+                      required=["mapping"], established=[] if code else ["mapping"],
+                      profile=dict(options_eligible=eligible), failed_capture=stage if code else None,
+                      counts=None if code else dict(contributed_bytes=40))
+        return subprocess.CompletedProcess([], code, json.dumps(record), "")
+
+    def check(self, code, message, eligible=True):
         args = SimpleNamespace(validator=Path(__file__), timeout=1, runs=3, max_ms=4, max_rss_kib=100)
         pin, _ = self.snapshot(["-z now", "-z relro"] if code == 2 else [])
-        run = subprocess.CompletedProcess([], code, message, "")
+        run = self.result([pin], code, message if code else "", eligible=eligible)
         with patch.object(subprocess, "run", return_value=run), patch.object(
             survey, "measure", return_value=dict(median_ms=5, peak_rss_kib=101)
         ):
@@ -129,18 +141,19 @@ class Corpus(unittest.TestCase):
             if file.is_file():
                 shutil.copyfile(file, initial / file.name)
         args = SimpleNamespace(validator=Path(__file__), timeout=1, runs=3, max_ms=None, max_rss_kib=None)
-        result = subprocess.CompletedProcess([], 0, "verified 1 contributions, 2 relocation fields, 40 bytes,", "")
+        result = self.result([pin, pin])
         with patch.object(subprocess, "run", return_value=result) as run, patch.object(
             survey, "measure", return_value={}
         ) as measure:
             row = survey.replay("case", self.root, pin, args, after=(initial, pin))
             command = [str(args.validator.absolute()), "--replay-capture", str(self.root), pin,
                        "--after", str(initial), pin]
-            self.assertEqual(run.call_args.args[0], command)
+            self.assertEqual(run.call_args.args[0], [command[0], "--json", *command[1:]])
             self.assertEqual(measure.call_args.args[0], command)
             self.assertEqual(row["after"]["pin"], pin)
             self.assertEqual(row["after"]["replay_bytes"], size + 12)
             self.assertEqual(row["replay_bytes"], 2 * (size + 12))
+            run.return_value = self.result(["0" * 64, pin])
             bad = survey.replay("case", self.root, pin, args, after=(initial, "0" * 64))
             self.assertEqual(bad["status"], "blocked")
             self.assertIn("snapshot changed", bad["error"])
@@ -158,12 +171,12 @@ class Corpus(unittest.TestCase):
                 "--capture", "single", str(self.root), pin, "--validator", __file__,
                 "--json", str(self.root / "report.json"), "--runs", "0",
                 "--after", "app", str(cold), pin, "--after", "app", str(mid), pin]
-        result = subprocess.CompletedProcess([], 0, "verified 1 contributions, 2 relocation fields, 40 bytes,", "")
-        with patch.object(subprocess, "run", return_value=result) as run, patch.object(sys, "argv", args):
+        result = [self.result([pin] * 3), self.result([pin])]
+        with patch.object(subprocess, "run", side_effect=result) as run, patch.object(sys, "argv", args):
             self.assertEqual(survey.main(), 0)
             first, single = [call.args[0] for call in run.call_args_list]
             self.assertEqual(first, [*single, "--after", str(cold), pin, "--after", str(mid), pin])
-            self.assertEqual(len(single), 4)
+            self.assertEqual(len(single), 5)
         first, single = json.loads((self.root / "report.json").read_text())["captures"]
         self.assertEqual(first["replay_bytes"], 3 * (size + 12))
         self.assertEqual([row["pin"] for row in first["history"]], [pin, pin])
@@ -177,7 +190,7 @@ class Corpus(unittest.TestCase):
         pin, _ = self.snapshot([])
         args = SimpleNamespace(validator=Path(__file__), timeout=1, runs=3)
         prior = [(self.root, pin), (self.root, pin)]
-        result = subprocess.CompletedProcess([], 1, "", "prior capture 2 failed\ncontradiction: stale")
+        result = self.result([pin] * 3, 1, "contradiction: stale", failed=2)
         with patch.object(subprocess, "run", return_value=result), patch.object(survey, "measure") as measure:
             row = survey.replay("case", self.root, pin, args, history=prior)
             self.assertEqual(row["status"], "blocked")
@@ -196,7 +209,7 @@ class Corpus(unittest.TestCase):
         self.assertEqual(self.check(3, "missing")["status"], "blocked")
 
     def test_retain_all_unsupported_options(self):
-        row = self.check(2, 'unsupported: unchecked output options ["-z now", "-z relro"]')
+        row = self.check(2, 'unsupported: unchecked output options ["-z now", "-z relro"]', eligible=False)
         self.assertEqual(row["status"], "unsupported")
         for option in ("-z now", "-z relro"):
             self.assertIn("unchecked " + option, row["blockers"])
@@ -207,6 +220,22 @@ class Corpus(unittest.TestCase):
         self.assertIn(diagnostic, row["blockers"])
         self.assertNotIn("unchecked -z now", row["blockers"])
         self.assertEqual(row["unchecked"], ["-z now", "-z relro"])
+
+    def test_incomplete_or_mismatched_results_never_pass(self):
+        pin, _ = self.snapshot([])
+        args = SimpleNamespace(validator=Path(__file__), timeout=1, runs=0)
+        for result, expected in [(self.result(["wrong"]), "incomplete"),
+                                 (subprocess.CompletedProcess([], 101, "", "panic"), "internal_error"),
+                                 (subprocess.CompletedProcess([], 0, "verified", ""), "incomplete"),
+                                 (subprocess.TimeoutExpired("checker", 1), "timeout")]:
+            with patch.object(subprocess, "run", side_effect=[result]):
+                row = survey.replay("case", self.root, pin, args)
+                self.assertEqual((row["status"], row["outcome"]), ("blocked", expected))
+        run = self.result([pin])
+        for key, value in [("established", []), ("counts", None), ("verified_links", 0)]:
+            run.stdout = json.dumps(dict(json.loads(self.result([pin]).stdout), **{key: value}))
+            with self.assertRaisesRegex(ValueError, "incomplete replay coverage"):
+                survey.verdict(run, [pin])
 
     def test_failed_or_changed_replay_is_not_a_sample(self):
         for result in [(1.0, 2, True, "unsupported"), (0.0, 0, False, "interrupted")]:

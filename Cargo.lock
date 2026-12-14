@@ -22265,6 +22265,7 @@ dependencies = [
  "bald-validate-provider",
  "bald-validate-relocatable",
  "bald-validate-replacement",
+ "bald-validate-report",
  "bald-validate-slots",
  "bald-validate-startup",
  "bald-validate-tls",
@@ -22622,6 +22623,17 @@ dependencies = [
  "bald-validate-merge",
  "bald-validate-placement",
  "bald-validate-slots",
+]
+
+[[package]]
+name = "bald-validate-report"
+version = "0.1.0"
+dependencies = [
+ "bald-validate-archive",
+ "bald-validate-elf",
+ "bald-validate-invocation",
+ "bald-validate-pie",
+ "serde_json",
 ]
 
 [[package]]
