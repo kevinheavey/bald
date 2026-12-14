@@ -21,14 +21,18 @@ EDITS = {"leaf": LEAF, "dependency": DEPENDENCY, "restore-dependency": DEPENDENC
 # Isolate a release string change without editing any Rust source.
 BASE_REVISION = "bd05712fdb"
 REVISIONS = {"revision": "cc20397ea6", "restore-revision": BASE_REVISION}
+STATS = ("crates/core/main.rs", "files contained matches", "files featuring matches")
+PATCH_EDITS = {"stats": STATS, "restore-stats": STATS}
 
 
-def stage_names(release):
+def stage_names(release, patch=False):
+    if patch:
+        return ["cold", "noop", *PATCH_EDITS, "restart"]
     return ["cold", "noop", *(REVISIONS if release else ()), *EDITS, "restart"]
 
 
 def stable_name(name):
-    # rustc assigns a fresh session suffix even to reused dev codegen
+    # rustc assigns a fresh session suffix even to reused incremental codegen
     # units. Preserve the unit identity and check for collisions in materialize.
     match = re.fullmatch(r"(rg\.[a-z0-9]{25})\.[a-z0-9]{7}\.rcgu\.o", name)
     return match[1] + ".rcgu.o" if match else name
@@ -39,6 +43,10 @@ def exercise(app, label, samples, release):
         revision = REVISIONS.get(label, BASE_REVISION)
         version = subprocess.check_output([app, "-V"], text=True, timeout=30)
         require(f"(rev {revision})" in version, f"wrong revision in {version}")
+    if label in PATCH_EDITS:
+        out = subprocess.check_output([app, "--no-config", "--stats", "rg"], input="rg\n", text=True, timeout=30)
+        expected = STATS[2] if label == "stats" else STATS[1]
+        require(f"1 {expected}" in out.splitlines(), f"{label} wrong match count {out}")
     cargo.capture.check_search(app)
     diagnostic = LEAF[2] if label in ("leaf", "dependency", "restore-dependency") else LEAF[1]
     run = subprocess.run([app, "--no-config"], input="", text=True, capture_output=True, timeout=30)
@@ -65,7 +73,13 @@ def prepare(args):
     cli, = [p for p in json.loads(metadata)["packages"] if p["name"] == "grep-cli"]
     shutil.copytree(Path(cli["manifest_path"]).parent, root / "grep-cli")
     (root / ".cargo").mkdir(exist_ok=True)
-    (root / ".cargo/config.toml").write_text('paths = ["grep-cli"]\n')
+    config = 'paths = ["grep-cli"]\n'
+    if args.release_patch:
+        # Keep release optimization but isolate a small reversible edit in
+        # its own codegen unit. Leave the published release profile intact.
+        env.update(CARGO_INCREMENTAL="1", CARGO_PROFILE_RELEASE_DEBUG="0")
+        config += "[profile.release.package.ripgrep]\ncodegen-units = 64\n"
+    (root / ".cargo/config.toml").write_text(config)
     return root, driver, env, digest
 
 
@@ -75,7 +89,8 @@ def inventory(records, programs, label, root):
     require(len(programs) == len(scripts) + 1 == len(SCRIPTS) + 1
             and {p.parents[2].name for p in scripts} == SCRIPTS, "unexpected native link inventory")
     active = {p: r for p, r in programs.items() if not r["fresh"]}
-    expected = programs.keys() if label == "cold" else {app} if label in EDITS or label in REVISIONS else set()
+    edited = label in EDITS or label in REVISIONS or label in PATCH_EDITS
+    expected = programs.keys() if label == "cold" else {app} if edited else set()
     require(active.keys() == expected, f"{label} unexpected native rebuilds {list(active)}")
     libs = [r for r in records if r["reason"] == "compiler-artifact" and r["target"]["kind"] in (["lib"], ["rlib"])]
     cli, = [r for r in libs if r["target"]["name"] == "grep_cli"]
@@ -107,11 +122,12 @@ def stages(args, root, driver, env, samples, report):
         # The tarball has no .git. Avoid an enclosing checkout overriding
         # RIPGREP_BUILD_GIT_HASH via the package's build script.
         env["GIT_CEILING_DIRECTORIES"] = str(root.parent)
-    for label in stage_names(args.release):
+    edits = PATCH_EDITS if args.release_patch else EDITS
+    for label in stage_names(args.release, args.release_patch):
         if args.release:
             env["RIPGREP_BUILD_GIT_HASH"] = REVISIONS.get(label, BASE_REVISION)
-        if label in EDITS:
-            file, old, new = EDITS[label]
+        if label in edits:
+            file, old, new = edits[label]
             if label.startswith("restore-"):
                 old, new = new, old
             path = root / file
@@ -145,6 +161,11 @@ def stages(args, root, driver, env, samples, report):
 
 def check_delta(row, release):
     label, changed = row["stage"], row["changed"]
+    if label in PATCH_EDITS:
+        require(len(changed) == 1 and changed[0].startswith("rg.") and changed[0].endswith(".rcgu.o"),
+                f"{label} expected one changed object, got {changed}")
+        require(row["route"] in ("patch-link", "replace-link"), f"{label} expected incremental release link")
+        return
     if label not in EDITS and label not in REVISIONS:
         require(not changed, f"{label} unexpected changed inputs {changed}")
         return
@@ -166,11 +187,14 @@ def check_delta(row, release):
         require(row["route"] in ("patch-link", "replace-link"), f"{label} expected incremental edit {row['fallback']}")
 
 
-def check_restored(stages, release=False):
+def check_restored(stages, release=False, patch=False):
     # Compare Cargo's ordinary links. A valid incremental layout can
     # still retain released slots after all source changes are undone.
-    require([s["stage"] for s in stages] == stage_names(release), "incomplete ripgrep history")
+    require([s["stage"] for s in stages] == stage_names(release, patch), "incomplete ripgrep history")
     digests = {s["stage"]: s["output_sha256"] for s in stages}
+    if patch:
+        require(digests["restore-stats"] == digests["cold"] != digests["stats"], "wrong stats reversal")
+        return
     if release:
         require(digests["restore-revision"] == digests["cold"] != digests["revision"], "wrong revision reversal")
     require(digests["restore-dependency"] == digests["leaf"], "dependency reversal changed the leaf build")
@@ -179,7 +203,8 @@ def check_restored(stages, release=False):
 
 def verify(args, output):
     root, driver, env, digest = prepare(args)
-    report = dict(profile="release" if args.release else "dev", source_sha256=digest, driver_sha256=sha256_file(driver),
+    profile = "release-patch" if args.release_patch else "release" if args.release else "dev"
+    report = dict(profile=profile, source_sha256=digest, driver_sha256=sha256_file(driver),
                   validator_sha256=sha256_file(args.validator), stages=[], incremental=[])
     samples = args.work / "samples"
     samples.mkdir()
@@ -190,7 +215,7 @@ def verify(args, output):
         check_delta(row, args.release)
         exercise(output, row["stage"], samples, args.release)
         report["incremental"].append(row)
-    check_restored(report["stages"], args.release)
+    check_restored(report["stages"], args.release, args.release_patch)
     require(report["validator_sha256"] == sha256_file(args.validator), "validator changed")
     return report
 
@@ -199,10 +224,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("linker", "snapshot", "validator", "ripgrep-crate", "json"):
         parser.add_argument("--" + name, type=Path, required=True)
-    parser.add_argument("--release", action="store_true")
+    profiles = parser.add_mutually_exclusive_group()
+    profiles.add_argument("--release", action="store_true")
+    profiles.add_argument("--release-patch", action="store_true",
+                          help="require a real optimized edit and reversal with incremental rustc and 64 codegen units")
     parser.add_argument("--output-dir", type=Path, help="parent for temporary incremental output, must allow edits")
     parser.set_defaults(package="ripgrep", timeout=600, runs=0, share_inputs=False, replay_only=False)
     args = parser.parse_args()
+    args.release = args.release or args.release_patch
     args.snapshot = args.snapshot.resolve(strict=True)
     with tempfile.TemporaryDirectory() as work, tempfile.TemporaryDirectory(dir=args.output_dir) as outputs:
         args.work = Path(work).resolve()
