@@ -79,12 +79,12 @@ pub fn encode_auth(addrs: &mut [u64]) -> Vec<u64> {
     out
 }
 
-// One window of not-yet-emitted loader slots. At the address limit the
-// exclusive end saturates to an odd sentinel, beyond every legal site.
+// The cursor is the first bitmap slot, modulo 2^64. If it wraps after
+// a literal or bitmap, the remaining sorted sites are all near u64::MAX.
+// Their distance from the wrapped cursor is too large for another slot.
 #[derive(Clone, Copy)]
 struct Window<const WORD: u64> {
     cursor: u64,
-    end: u64,
     bitmap: u64,
 }
 
@@ -95,14 +95,15 @@ fn after_duplicate(base: u64, candidate: Option<&u64>, at: usize) -> Option<usiz
 }
 
 impl<const WORD: u64> Window<WORD> {
+    const SLOTS: u64 = WORD * 8 - 1;
+
     #[inline(always)]
     fn new(cursor: u64) -> Self {
-        let bits = WORD * 8 - 1;
-        Self { cursor, end: cursor.saturating_add(bits * WORD), bitmap: 0 }
+        Self { cursor, bitmap: 0 }
     }
 
     #[inline(always)]
-    fn literal(addrs: &[u64], i: usize) -> (u64, usize, Option<Self>) {
+    fn literal(addrs: &[u64], i: usize) -> (u64, usize, Self) {
         let base = addrs[i];
         assert_eq!(base & 1, 0, "RELR address {base:#x} is odd");
         // Repeated literals precede the first slot. Later repeats land
@@ -111,16 +112,19 @@ impl<const WORD: u64> Window<WORD> {
         while let Some(after) = after_duplicate(base, addrs.get(next), next) {
             next = after;
         }
-        (base, next, base.checked_add(WORD).map(Self::new))
+        (base, next, Self::new(base.wrapping_add(WORD)))
     }
 
     #[inline(always)]
     fn insert(&mut self, address: u64, index: &mut usize) -> bool {
-        // A different residue starts a new run, even in this window.
-        if address >= self.end || !address.wrapping_sub(self.cursor).is_multiple_of(WORD) {
+        // Rotate the byte distance into a slot index. Misalignment moves
+        // a low bit to the top, so one comparison rejects both gaps and
+        // changes of residue. A site below the cursor wraps to a large
+        // distance because it follows the previous site in sorted order.
+        let bit = address.wrapping_sub(self.cursor).rotate_right(WORD.trailing_zeros());
+        if bit >= Self::SLOTS {
             return false;
         }
-        let bit = (address - self.cursor) / WORD;
         self.bitmap |= 1u64 << bit;
         *index += 1;
         true
@@ -132,7 +136,7 @@ impl<const WORD: u64> Window<WORD> {
             return None;
         }
         let entry = (self.bitmap << 1) | 1;
-        *self = Self::new(self.end);
+        *self = Self::new(self.cursor.wrapping_add(Self::SLOTS * WORD));
         Some(entry)
     }
 }
@@ -143,13 +147,18 @@ fn encode_words<const WORD: u64>(addrs: &mut [u64]) -> Vec<u64> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < addrs.len() {
-        let (base, next, window) = Window::<WORD>::literal(addrs, i);
+        let (base, next, mut window) = Window::<WORD>::literal(addrs, i);
         out.push(base);
         i = next;
-        let Some(mut window) = window else { continue };
         loop {
+            // Try two sites per loop back edge. Each insertion still
+            // stops independently at a gap, a residue change or EOF.
             while let Some(&address) = addrs.get(i) {
                 if !window.insert(address, &mut i) {
+                    break;
+                }
+                let Some(&next) = addrs.get(i) else { break };
+                if !window.insert(next, &mut i) {
                     break;
                 }
             }
@@ -327,6 +336,13 @@ mod tests {
             }
             assert_eq!(decoded, expected);
         }
+    }
+
+    #[test]
+    #[should_panic(expected = "is odd")]
+    fn wrapped_bitmap_cursor_cannot_consume_an_odd_address() {
+        let last = u64::MAX - 1;
+        encode_relr(&mut [last - 8, last, u64::MAX]);
     }
 
     #[test]

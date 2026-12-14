@@ -13,9 +13,8 @@ fn slots<const W: u64>() -> u64 {
     if W == 4 { 31 } else { 63 }
 }
 
-// The loader advances in mathematical addresses. An encoder cursor
-// beyond u64::MAX is either absent after a literal or saturated after
-// a bitmap. Neither can admit another even site in that run.
+// The loader advances in mathematical addresses. Check a wrapped
+// encoder cursor against this wider address space at both transitions.
 fn end<const W: u64>(cursor: u64) -> u128 {
     u128::from(cursor) + u128::from(slots::<W>()) * u128::from(W)
 }
@@ -30,7 +29,7 @@ fn literal<const W: u64>() {
     let skip = super::after_duplicate(a, Some(&b), at);
     assert!(skip == (a == b).then_some(at + 1));
     assert!(super::after_duplicate(a, None, at).is_none());
-    let (word, next, window) = Window::<W>::literal(&[a, b], 0);
+    let (word, next, mut window) = Window::<W>::literal(&[a, b], 0);
     // Inserting another equal site before the remainder consumes one
     // more input and changes neither the emitted literal nor the cursor.
     let (again, after, repeated) = Window::<W>::literal(&[a, a, b], 0);
@@ -38,19 +37,16 @@ fn literal<const W: u64>() {
     assert!(next == if a == b { 2 } else { 1 });
     assert!(after == next + 1);
     let cursor = u128::from(a) + u128::from(W);
-    assert!(window.is_some() == (cursor <= u128::from(u64::MAX)));
-    assert!(repeated.is_some() == window.is_some());
+    assert!(window.cursor == cursor as u64 && window.bitmap == 0);
+    assert!(window.cursor == repeated.cursor && repeated.bitmap == 0);
     kani::cover!(a == b && a == limit::<W>() - 1, "duplicate literal at the last even address");
     kani::cover!(b - a == 2 && a % W == 0, "distinct site below the first bitmap slot");
-    if let Some(w) = window {
-        let other = repeated.unwrap();
-        assert!(u128::from(w.cursor) == cursor && w.bitmap == 0);
-        assert!(w.end == end::<W>(w.cursor).min(u128::from(u64::MAX)) as u64);
-        assert!(w.cursor == other.cursor && w.end == other.end && other.bitmap == 0);
-        // The next distinct site may precede slot zero only when it
-        // belongs to a different residue and must start another run.
-        assert!(a == b || b >= w.cursor || b % W != w.cursor % W);
-    }
+    // Any following site must agree with the mathematical cursor, even
+    // when adding the word size to the literal overflowed.
+    let mut index = 0;
+    let fits = b > a && (b - a).is_multiple_of(W) && (b - a) / W <= slots::<W>();
+    assert!(window.insert(b, &mut index) == fits && index == usize::from(fits));
+    assert!(a == b || u128::from(b) >= cursor || b % W != a % W);
 }
 
 #[kani::proof]
@@ -63,7 +59,7 @@ fn a_literal_starts_one_run_regardless_of_multiplicity() {
 fn insert<const W: u64>() {
     let (cursor, previous, address, mask, watch): (u64, u64, u64, u64, u64) = kani::any();
     kani::assume((previous | address) & 1 == 0 && previous <= address && address <= limit::<W>());
-    kani::assume(cursor & 1 == 0 || cursor == u64::MAX);
+    kani::assume(cursor & 1 == 0);
     kani::assume(watch < slots::<W>() && mask >> slots::<W>() == 0);
     let origin = u128::from(cursor);
     if mask == 0 {
@@ -89,7 +85,7 @@ fn insert<const W: u64>() {
     let fits = address >= cursor && u128::from(address) < end::<W>(cursor) && address % W == cursor % W;
     assert!(accepted == fits);
     assert!(index == at + usize::from(fits));
-    assert!(w.cursor == cursor && w.end == end::<W>(cursor).min(u128::from(u64::MAX)) as u64);
+    assert!(w.cursor == cursor);
     kani::cover!(accepted && address == previous, "repeat an existing bitmap site");
     kani::cover!(accepted && address == limit::<W>() - 1, "last even site in a partial final window");
     kani::cover!(accepted && w.bitmap == (1u64 << slots::<W>()) - 1, "fill the entire bitmap");
@@ -131,10 +127,9 @@ fn flush<const W: u64>() {
         assert!(site(watch) <= site(top) && site(watch) % 2 == 0);
     }
     let next = site(slots::<W>());
-    let expected = next.min(u128::from(u64::MAX)) as u64;
+    let expected = next as u64;
     assert!(window.cursor == expected && window.bitmap == 0);
-    assert!(site(top) < u128::from(window.cursor));
-    assert!(window.end == end::<W>(expected).min(u128::from(u64::MAX)) as u64);
+    assert!(site(top) < next);
     // At EOF there is never another entry for an emptied window.
     assert!(window.flush().is_none());
     kani::cover!(mask == (1u64 << slots::<W>()) - 1, "every slot emitted");
@@ -146,7 +141,7 @@ fn flush<const W: u64>() {
     let address: u64 = kani::any();
     kani::assume(address & 1 == 0 && address <= limit::<W>() && u128::from(address) > site(top));
     kani::assume(u128::from(address) >= next || address % W != cursor % W);
-    assert!(address >= window.cursor || address % W != window.cursor % W);
+    assert!(u128::from(address) >= next || address % W != window.cursor % W);
     let mut index = 0;
     let accepted = window.insert(address, &mut index);
     let a = u128::from(address);

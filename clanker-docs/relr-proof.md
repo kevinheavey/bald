@@ -57,11 +57,18 @@ also exercise concrete combinations of these stages.
 | --- | --- |
 | [X63](../crates/bald-reloc/tests/packing/check.rs) | Given a resolved base-relative site, the collector and dynamic writer agree on packed, ordinary, unaligned and typed fields across 21 architecture variants. Varies GNU and LLD modes, tags, relocation number, alignment, optional caps of 1, 2 or 4, and one deletion with representable coordinates. The oracle uses ABI numbers. Building a prefix of many deletions is outside this proof. |
 | [X64](../crates/bald-layout-placement/tests/kani/legacy.rs) | Reversing any whole-word legacy array twice restores every byte offset and preserves its residue for four- and eight-byte words. |
-| [X65–X67](../crates/bald-elf-relr/src/induction.rs) | A literal consumes its duplicate run one step at a time. Inserting a sorted site sets exactly its slot, and flushing a nonempty mask emits precisely the pending bits and advances. Varies the prior mask, observed bit and cursor, including saturation at the address limit. |
+| [X65–X67](../crates/bald-elf-relr/src/induction.rs) | A literal consumes its duplicate run one step at a time. Inserting a sorted site sets exactly its slot, and flushing a nonempty mask emits precisely the pending bits and advances. Varies the prior mask, observed bit and cursor, including wraparound at the address limit, checked against a wider mathematical cursor. |
 | [X68](../crates/bald-layout-settle/src/relr.rs) | One settlement pass forwards the current table only on success and preserves a prior aligned reservation on retry. Other tables supply their fit decision. |
 | [X69–X70](../crates/bald-output-dyn-relocs/tests/kani/) | Refuse invalid, short or ragged reservations before writing. At any valid index the emitted word is the current entry or padding value one, with the correct byte range. The later target byte swap is separate. |
 | [X71–X74](../crates/bald-elf-replace-relr/src/induction.rs) | One checked cursor transition, one iteration over remaining bits, and per-record retention, routing, file mapping and fallback. X74 checks the first packable record when no table exists, given the prefix's packability. |
 | [X75](../crates/bald-reloc/tests/packing/check.rs) | Given GOT lookup, binding and resolver facts, an eligible address slot survives collection for arbitrary signed addends and representable slot addresses. A native test exercises the actual lookup. |
+
+The Rust encoder rotates the byte distance right by two bits for ELF32
+and three for ELF64. An aligned distance becomes a slot index. Any
+misalignment sets a high bit, so a single comparison against 31 or 63
+rejects both gaps and changes of alignment. X65 and X67 check the first
+candidate after a literal or a bitmap against a 128-bit cursor even when
+the stored cursor wraps. X66 checks the slot update independently.
 
 The model assumes even, in-width seed addresses and representable new
 packed addresses. An eligible incremental record is relative, has symbol
@@ -110,3 +117,25 @@ python3 scripts/kani.py --parallel bald-reloc bald-layout-placement bald-elf-rel
 python3 scripts/kani-mutations.py --exact X63 X64 X65 X66 X67 X68 X69 X70 X71 X72 X73 X74 X75
 cargo test -p bald --test elf_dynamic_links --test incremental_relinks -- packed_dynamic_relocations relr_history
 ```
+
+## Encoder performance
+
+The inner loop tries two sites per iteration. Either can stop the scan
+without consuming the pending address. X66 checks one insertion, and the
+three-site loader proofs exercise both positions and a window transition.
+
+To measure the encoder, build the [RELR benchmark](../crates/bald-elf-relr/benches/relr.rs)
+with `cargo build --release -p bald-elf-relr --bench relr`. Run the resulting
+binary with a case and iteration count, for example `4-dense 125`. Compare
+`words` and `fingerprint` before comparing elapsed times. The measurement
+includes input copying, sorting, encoding and output destruction.
+
+On a Xeon Platinum 8573C with Rust 1.100.0 and release ThinLTO, 72 rounds
+pinned to one CPU rotated all six orders of the original encoder
+(`a364d1aefb`), the proof refactor (`a10169938d`) and the paired loop.
+The earlier 12% dense ELF32 slowdown did not reproduce under these
+conditions. Median paired times fell by about 15% on dense inputs of
+both widths relative to the proof refactor. Duplicate and clustered
+inputs took 13–14% less time. Shuffled inputs showed no clear change.
+Sparse ELF32 took 14% less time. Sparse ELF64 was within noise, including
+a separate 150-round run. These timings apply only to this microbenchmark.
