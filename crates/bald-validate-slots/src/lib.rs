@@ -10,6 +10,7 @@ use bald_validate_invocation::{Invocation, Origin, select_dynamic};
 use bald_validate_merge::is_merge;
 use bald_validate_merge::prior::{self, Span};
 use bald_validate_placement::ordinary::{Entries, Prior, Released};
+use bald_validate_placement::{Location, Locations};
 use std::collections::{BTreeMap, BTreeSet};
 
 type Id = (usize, usize);
@@ -391,6 +392,51 @@ pub fn inputs<'a>(
 }
 
 impl Inputs<'_> {
+    /// A whole protected table may move into the spare between the active GOT
+    /// words and the TLS allocation. An object symbol proposes a placement.
+    /// The caller checks every live symbol, byte and loader write there.
+    pub fn protected(
+        &self,
+        objects: &[Elf<'_>],
+        image: &Elf<'_>,
+        locations: &mut Locations,
+        spare: u64,
+    ) -> Result<(), ReadError> {
+        let Some(step) = &self.step else { return Ok(()) };
+        let Some(template) = step.initial.tables.as_ref().and_then(|t| t.tls.as_ref()) else { return Ok(()) };
+        let (index, got) = output(image, b".got")?;
+        let Some(anchor) = image.symbols.iter().find(|s| s.section == index && s.kind == 1 && s.bind == 1) else {
+            return Ok(());
+        };
+        let (original, old) = output(image, b".data.rel.ro")?;
+        let mut tables = locations.iter_mut().filter(|(_, loc)| loc.output == original);
+        let Some((&(file, section), loc)) = tables.next() else { return Err("missing protected input".into()) };
+        let obj = &objects[file];
+        let input = obj.sections[section];
+        if tables.next().is_some() || loc.address != old.addr || input.size != old.size || input.size == 0 {
+            return Err(Unsupported("expected a single whole protected input".into()));
+        }
+        if !template.retired_pointers(&old) {
+            return Err("changed retired protected pointers".into());
+        }
+        let symbol = obj
+            .symbols
+            .iter()
+            .find(|s| s.section == section && s.kind == 1 && s.bind == 1 && s.name == anchor.name && !s.name.is_empty())
+            .ok_or("missing protected object anchor")?;
+        let address = anchor.value.checked_sub(symbol.value).ok_or("protected anchor underflow")?;
+        let end = got.addr.checked_add(got.size).ok_or("GOT extent overflow")?;
+        if spare > got.size
+            || address < end - spare
+            || address.checked_add(input.size).is_none_or(|e| e > end)
+            || !address.is_multiple_of(input.align.max(1))
+        {
+            return Err("protected table outside GOT spare".into());
+        }
+        *loc = Location { output: index, address };
+        Ok(())
+    }
+
     pub fn original(&self, output: &[u8]) -> Option<(u64, &[u8])> {
         let initial = self.step.as_ref()?.initial;
         let saved = match output {

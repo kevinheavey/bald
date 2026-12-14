@@ -5,6 +5,7 @@
 use crate::{Elf, Error, LOAD, Segment, Unsupported, end, required, unique};
 
 const SPARE: u64 = 16384;
+type PointerTable = (u64, Box<[u8]>);
 
 pub struct Template {
     load: Segment,
@@ -12,6 +13,7 @@ pub struct Template {
     got: u64,
     capacity: u64,
     protected: Option<(u64, u64)>,
+    pointers: Option<PointerTable>,
     tail: Box<[u8]>,
     active: usize,
 }
@@ -55,12 +57,28 @@ pub fn retain(elf: &Elf<'_>, image: &[u8]) -> Result<Option<Template>, Error> {
         got: got.addr,
         capacity: got.size,
         protected: unique(elf, b".data.rel.ro")?.map(|s| (s.addr, s.size)),
+        pointers: pointers(elf)?,
         tail: Box::default(),
         active: 0,
     }))
 }
 
+// Only a whole table that can fit in the reserve is eligible for transfer.
+fn pointers(elf: &Elf<'_>) -> Result<Option<PointerTable>, Error> {
+    Ok(unique(elf, b".data.rel.ro")?
+        .filter(|s| s.size <= SPARE + (s.size / 4).next_multiple_of(16))
+        .map(|s| (s.offset, s.data.into())))
+}
+
 impl Template {
+    pub fn retired_pointers(&self, section: &crate::Section<'_>) -> bool {
+        self.protected == Some((section.addr, section.size))
+            && self
+                .pointers
+                .as_ref()
+                .is_some_and(|(offset, bytes)| *offset == section.offset && bytes.as_ref() == section.data)
+    }
+
     /// Keep the next candidate separate until all checks on this link succeed.
     pub fn next(&self, elf: &Elf<'_>, image: &[u8]) -> Result<Option<Self>, Error> {
         let Some(got) = unique(elf, b".got")? else { return Ok(None) };
@@ -78,6 +96,7 @@ impl Template {
             got: self.got,
             capacity: self.capacity,
             protected: self.protected,
+            pointers: pointers(elf)?,
             tail: tail.into(),
             active: tls.data.len(),
         }))

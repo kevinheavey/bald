@@ -15,10 +15,29 @@ fn consumer(cold: &Replay, source: &str) -> impl Fn(&Path, &str) + use<> {
 #[test]
 #[ignore = "requires GNU C++, glibc, Bald and link_snapshot"]
 fn exceptions_tls_versions() {
+    structural_edit(false);
+}
+
+#[test]
+#[ignore = "requires GNU C++, glibc, Bald and link_snapshot"]
+fn exceptions_tls_versions_and_moved_pointers() {
+    structural_edit(true);
+}
+
+fn structural_edit(move_pointers: bool) {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     let build = |width: usize, n: usize| {
         let grow = "n+=counter;".repeat(n);
+        let dispatch = "extern int (*const dispatch[])(int)={plus,spare};";
+        let backup = "extern int (*const backup[])(int)={spare,plus};";
+        let (first, second) = if !move_pointers {
+            (dispatch, "")
+        } else if width == 3 {
+            (dispatch, backup)
+        } else {
+            (backup, dispatch)
+        };
         let src = format!(
             r#"
 #include <stdio.h>
@@ -29,7 +48,8 @@ __attribute__((constructor)) static void init(){{puts("init");}}
 __attribute__((destructor)) static void fini(){{puts("fini");}}
 __attribute__((noinline)) int plus(int n){{if(n<0) throw n; {grow} return n+local[{width}-1]+local[0]++;}}
 int spare(int n){{return n+3;}}
-extern int (*const dispatch[])(int)={{plus,spare}};
+{first}
+{second}
 int answer(int n){{try {{return plus(n);}} catch(int e) {{ {grow} return e+n;}}}}
 }}
 "#
@@ -43,6 +63,7 @@ int answer(int n){{try {{return plus(n);}} catch(int e) {{ {grow} return e+n;}}}
                     "-fPIC",
                     "-ffunction-sections",
                     "-fno-reorder-functions",
+                    "-fno-toplevel-reorder",
                     "-fno-reorder-blocks-and-partition",
                     "-c",
                     "lib.cc"
@@ -70,9 +91,36 @@ int main(void) {
     printf("%d %d %d %d\n",a,b,p[1](3),answer(3));
 }"#,
     );
+    let mut previous = slot(&cold.image, b"dispatch").0;
     for (width, n) in [(7, 5), (3, 12)] {
         build(width, n);
         let mut edit = publish(dir, &args, "replace-link");
+        if move_pointers {
+            let dispatch = slot(&edit.image, b"dispatch").0;
+            let got = section(&edit.image, b".got");
+            assert!(dispatch != previous && dispatch >= got.addr && dispatch + 16 <= got.addr + got.size);
+            let pointer = got.offset + (dispatch - got.addr);
+            let active = got.addr.to_le_bytes();
+            let symtab = section(&edit.image, b".symtab");
+            let i = symtab
+                .data
+                .as_chunks::<24>()
+                .0
+                .iter()
+                .position(|r| {
+                    r[4] == 0x11
+                        && (got.addr..got.addr + got.size).contains(&u64::from_le_bytes(r[8..16].try_into().unwrap()))
+                })
+                .unwrap();
+            let anchor = symtab.offset + 24 * i as u64 + 8;
+            damage(&mut history, &mut edit, anchor, &active, "outside GOT spare");
+            damage(&mut history, &mut edit, pointer, &[1], "nonzero incremental GOT spare");
+            let rows = section(&edit.image, b".rela.dyn");
+            let i = rows.data.as_chunks::<24>().0.iter().position(|r| r[..8] == dispatch.to_le_bytes()).unwrap();
+            let field = rows.offset + 24 * i as u64;
+            damage(&mut history, &mut edit, field, &previous.to_le_bytes(), "pointer");
+            previous = dispatch;
+        }
         let tls = section(&edit.image, b".tdata");
         let old = section(&cold.image, b".tdata");
         assert!(tls.addr > old.addr);
@@ -80,7 +128,8 @@ int main(void) {
         let lsda = section(&edit.image, b".bald.rodata");
         assert!(lsda.size > 0 && lsda.addr > retired.addr);
         assert!(section(&edit.image, b".eh_frame").size > section(&cold.image, b".eh_frame").size);
-        let pointer = section(&edit.image, b".data.rel.ro").offset;
+        let relro = section(&edit.image, b".data.rel.ro");
+        let old_pointer = relro.offset;
         for sym in [b"plus".as_slice(), b"answer"] {
             assert_ne!(slot(&cold.image, sym).0, slot(&edit.image, sym).0);
         }
@@ -89,7 +138,7 @@ int main(void) {
             (tls.offset, "unrelocated byte"),
             (retired.offset + retired.size - 1, "unexplained retired read-only bytes"),
             (lsda.offset, "unrelocated byte"),
-            (pointer, "relocation type"),
+            (old_pointer, if move_pointers { "changed retired protected pointers" } else { "relocation type" }),
         ];
         for (at, reason) in checks {
             let wrong = edit.image[at as usize] ^ 1;

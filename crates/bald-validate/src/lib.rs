@@ -510,6 +510,9 @@ fn check<'a>(
         })?
     };
     let mut handoff = if moved {
+        if let (true, Some(spare)) = (shared, tls_spare) {
+            old.protected(&objects, &out, &mut locations, spare).map_err(output_error)?;
+        }
         bald_validate_replacement::update(&objects, &out, &dead, &mut locations, &mut pool, &mut old)
             .map_err(output_error)?
     } else {
