@@ -1,5 +1,6 @@
 mod gnu;
 mod lld;
+pub mod output;
 use bald_input_types as input;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::{Deletions, Placement};

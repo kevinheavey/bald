@@ -3,7 +3,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current catalog covers 208 harnesses with 914 goals. Native
+goals. The current catalog covers 211 harnesses with 933 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -1159,10 +1159,35 @@ missing GNU bloom probe.
   first member after a rebuild. Paths and names use byte identities and single-entry
   sets. The read model includes unreadable archives.
 
+## Revisiting the final five entries
+
+* [X209](../crates/bald-layout-script-segments/tests/kani/pages.rs) checks all
+  64-bit script page sizes. Admission must preserve a nonzero power of two or return
+  the original invalid value for the diagnostic. For two ordered file bytes with
+  equal permissions, GNU demand-paged LOAD splitting must agree with an independent
+  page-index calculation. The mutation treats an invalid size as one byte. The
+  original parent already rejected it.
+
+* [X210](../crates/bald-elf-map/src/output/proofs.rs) checks map output for final
+  and relocatable ELF links under GNU and LLD. Path presence, print requests,
+  cross-reference-only output and independent file and stdout results vary. The
+  proof compares the render mode, byte sequence, sink order and tagged error. A file
+  error must stop stdout. Real filesystem writes, transaction commit and diagnostic
+  formatting are outside the model. The mutation restores the superseded nonfatal
+  GNU branch.
+
+* [X211](../crates/bald-macho-incr-image/tests/kani/overlay.rs) loads and edits the
+  final body page before the Mach-O link-edit handoff. With two mapped four-byte
+  pages, all nonempty body extents and all valid edit positions vary. Only
+  page-aligned limits may widen. An accepted handoff must retain the modified byte,
+  its neighbors, the file length and the page index. The mutation permits promotion
+  of a partial resident page. The historical scheduler failure is replayed
+  separately.
+
 ## Production fault replay
 
 The [composition catalog](../scripts/kani-compositions.tsv) assigns
-one edit to each of the 208 harnesses. X01 through X21
+one edit to each of the 211 harnesses. X01 through X21
 require 65 explicit witnesses, including two new GC cases. X22 through
 X24 require seven, X25 through X27 ten and X28 through X36 thirty.
 X37 and X38 require seven more witnesses and X39 through X41 twelve.
@@ -1187,6 +1212,7 @@ X184 through X185 add 11.
 X186 through X196 add 47.
 X197 through X198 add 9.
 X199 through X208 add 37.
+X209 through X211 add 19.
 
 The sort equivalence proof now feeds two even addresses to the production
 ELF64 encoder and checks the reordered sites, first word and encoded

@@ -88,6 +88,7 @@ fn declared_load_and_lld_place_the_same_bytes_after_tls() {
 }
 
 include!("../tests/kani/at.rs");
+include!("../tests/kani/pages.rs");
 
 // GNU PR 26907. Both allocated sections begin at the same address
 // strictly inside a page. Either one can appear first in script order.
