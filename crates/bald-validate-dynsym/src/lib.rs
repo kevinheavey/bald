@@ -4,7 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod dependencies;
-mod script;
+pub mod script;
 mod tables;
 
 use bald_validate_elf::ReadError::Unsupported;

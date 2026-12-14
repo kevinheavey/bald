@@ -108,12 +108,16 @@ pub fn exports<'a>(
     bindings: &Bindings<'a>,
     req: Request<'_>,
 ) -> Result<Exports<'a>, ReadError> {
-    Exports::derive(
+    let exports = Exports::derive(
         cmd.into_iter().flat_map(|c| c.exported_names()),
         cmd.and_then(|c| c.soname.as_deref().map(str::as_bytes)),
         plugin.map(|p| p.names),
         objects,
         bindings.winners().map(|(f, r)| (f, objects[f].symbols[r])),
         req.libraries.iter().map(|d| d.library),
-    )
+    )?;
+    match cmd.filter(|c| c.soname.is_some()).and_then(|c| c.version_script.as_ref()) {
+        Some((_, source)) => exports.versioned(source),
+        None => Ok(exports),
+    }
 }

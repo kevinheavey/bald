@@ -11,7 +11,15 @@ struct Header {
     rows: Box<[u8]>,
 }
 
-/// Keep only cold ranges needed to account for retired tables.
+// The first size determines the reservation. A later shrink overwrites
+// just the active prefix and leaves previously published rows mapped.
+struct Reservation {
+    size: u64,
+    offset: u64,
+    written: Box<[u8]>,
+}
+
+/// Keep the cold ranges and previously written extents of moved tables.
 pub struct Initial {
     pub tls: Option<crate::tls::Template>,
     header: Option<Header>,
@@ -20,7 +28,7 @@ pub struct Initial {
     rela: u64,
     rela_size: u64,
     pub(super) capacities: [u64; 3],
-    allocated: Option<[u64; 4]>,
+    allocated: Option<[Reservation; 4]>,
 }
 
 pub fn retain(elf: &Elf<'_>, image: &[u8]) -> Result<Option<Initial>, Error> {
@@ -92,20 +100,25 @@ impl Initial {
         };
         // Each table gets its reservation exactly once. A later edit
         // can resize the contents without moving the other three.
-        let mut allocated = self.allocated;
         let symbols = crate::required(elf, b".dynsym")?;
-        if symbols.addr >= crate::required(elf, b".bald.rodata")?.addr {
-            if allocated.is_none() {
-                allocated = Some([
-                    symbols.size,
-                    crate::required(elf, b".dynstr")?.size,
-                    crate::required(elf, b".gnu.hash")?.size,
-                    crate::required(elf, b".gnu.version")?.size,
-                ]);
-            }
-        } else if allocated.is_some() {
+        let allocated = if symbols.addr >= crate::required(elf, b".bald.rodata")?.addr {
+            let reserve = |i: usize, s: Section<'_>| -> Result<Reservation, Error> {
+                let old = self.allocated.as_ref().map(|tables| &tables[i]);
+                let size = old.map_or(s.size, |r| r.size);
+                let len = s.data.len().max(old.map_or(0, |r| r.written.len()));
+                Ok(Reservation { size, offset: s.offset, written: bytes(s.offset, len)? })
+            };
+            Some([
+                reserve(0, symbols)?,
+                reserve(1, crate::required(elf, b".dynstr")?)?,
+                reserve(2, crate::required(elf, b".gnu.hash")?)?,
+                reserve(3, crate::required(elf, b".gnu.version")?)?,
+            ])
+        } else if self.allocated.is_some() {
             return Err("restored retired dynamic tables".into());
-        }
+        } else {
+            None
+        };
         Ok(Self { header, data: bytes(self.start, self.data.len())?, tls: None, allocated, ..*self })
     }
 
@@ -179,7 +192,8 @@ pub(super) fn extensions(
     };
     let mut tail = p.filesz;
     for (i, (s, (name, kind, align))) in extra.iter().rev().zip(expected).enumerate() {
-        let size = initial.allocated.map_or(s.size, |allocated| allocated[i]);
+        let prior = initial.allocated.as_ref().map(|tables| &tables[i]);
+        let size = prior.map_or(s.size, |r| r.size);
         let cap = end(end(size, size)?, 0x10000)?;
         let offset = tail.checked_sub(cap).ok_or("moved loader table overflow")? & !15;
         if s.size == 0
@@ -189,7 +203,20 @@ pub(super) fn extensions(
         {
             return Err("invalid moved loader table".into());
         }
-        zero(end(s.offset, s.size)?, end(p.offset, tail)?)?;
+        let mut unused = end(s.offset, s.size)?;
+        if let Some(old) = prior {
+            if s.offset != old.offset {
+                return Err("moved existing loader reservation".into());
+            }
+            if let Some(rows) = old.written.get(s.size as usize..) {
+                let limit = end(unused, rows.len() as u64)?;
+                if image.get(unused as usize..limit as usize) != Some(rows) {
+                    return Err("retired loader rows changed".into());
+                }
+                unused = limit;
+            }
+        }
+        zero(unused, end(p.offset, tail)?)?;
         tail = offset;
     }
     zero(end(spare.offset, spare.size)?, end(p.offset, tail)?)

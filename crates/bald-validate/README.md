@@ -492,8 +492,8 @@ The [shared-library test](tests/hosted_shared.rs) keeps one executable
 linked against the original library. It checks a null link, a data patch
 and a growing exported function, loading each publication in a fresh
 process. The library must have no interpreter or entry point. Histories
-require the original SONAME or the same anonymous Rust export script
-bytes, even when rustc changes temporary paths.
+require the same SONAME and version script bytes when present.
+Script paths may change between compiler invocations.
 
 A moved public function can keep a dynamic entry in `.text` while its
 ordinary symbol moves to `.bald.text`. Both inputs must identify the
@@ -518,6 +518,28 @@ first reservations. Unused names can persist in an exact prefix of the
 last verified string table. Live names, hash entries, symbol records and
 references are checked against current inputs. Retired loader bytes and
 unwind search rows must match the last verified publication.
+
+The [two-object tests](tests/hosted_publication.rs) move functions in
+both objects twice. When several definition sets change together, the
+checker can match direct objects at the same positions by distinct,
+unchanged input paths. It cannot use an archive path to identify a
+member. The tests rename, remove and restore two exports and check
+both the original client and newly linked clients. When a relocated
+table shrinks, the retired suffix must match the last checked bytes
+through the largest written extent. Space beyond that must stay zero.
+
+For hosted GNU libraries with a SONAME, the checker accepts named,
+parentless version nodes with exact global names. It checks definition
+records, absolute version symbols and each export's version against
+the input script. Imports must refer to their own providers. This case
+excludes localization, inheritance, wildcard matching and `.symver`
+aliases. The versioned test checks full relinks when the export set
+changes and replacements when the bodies grow.
+
+The interruption test aborts before the final cache marker and checks
+the published image before recovery. Run all three cases with the
+test-hook build from the interrupted commits step in
+[deep validation](../../.github/workflows/deep-validation.yml).
 
 Multiple functions per forwarded slot, chains of jumps and arbitrary
 changes to the set of input files remain outside this case. A library

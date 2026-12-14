@@ -235,13 +235,25 @@ pub fn inputs<'a>(
     let mut retired = Inputs::default();
     let Some(step) = step else { return Ok(retired) };
     let initial = step.initial;
-    retired.step = Some(step);
     let selected = initial.members.views();
-    // A DSO can add or drop exports. When exactly one input changed,
-    // its position is unambiguous even with a different definition set.
-    let provider_edit = initial.soname.is_some()
-        && selected.len() == current.len()
-        && selected.iter().zip(current).filter(|(a, b)| a != b).count() == 1;
+    // A DSO can add or drop exports, changing the definition set. One
+    // changed position is unambiguous. For several edits require distinct
+    // direct inputs at the same captured paths in both selections.
+    let provider_edit = initial.soname.is_some() && selected.len() == current.len() && {
+        let changed: Vec<_> =
+            selected.iter().zip(current).enumerate().filter_map(|(i, (a, b))| (a != b).then_some(i)).collect();
+        changed.len() <= 1
+            || Members::record(&step.current.inputs, current).is_some_and(|now| {
+                let mut paths = BTreeSet::new();
+                changed.into_iter().all(|i| {
+                    initial
+                        .members
+                        .whole_path(i)
+                        .is_some_and(|path| now.whole_path(i) == Some(path) && paths.insert(path))
+                })
+            })
+    };
+    retired.step = Some(step);
     if !provider_edit {
         retired.prior = Prior::from_captures(&selected, current, objects, initial.gc_sections)?;
     }

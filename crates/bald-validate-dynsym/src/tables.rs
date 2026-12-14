@@ -4,7 +4,7 @@ use crate::script::Script;
 use crate::{Binding, HashStyle, Request, generated, half, hash, word};
 use bald_validate_dispatch as dispatch;
 use bald_validate_elf::ReadError::Unsupported;
-use bald_validate_elf::{Elf, ReadError, Section, dynamic};
+use bald_validate_elf::{Elf, ReadError, dynamic};
 use object::elf;
 
 pub(super) struct Tables<'a> {
@@ -21,33 +21,50 @@ pub(super) struct Tables<'a> {
     pub tls: Option<bald_validate_tls::shared::Slots>,
 }
 
-fn verify_nodes<'a>(tables: &mut Tables<'a>, expected: &[&[u8]], definitions: Section<'a>) -> Result<(), ReadError> {
-    let records = definitions.data.as_chunks::<28>().0;
-    if records.len() != expected.len() + 1 {
-        return Err("wrong number of version definitions".into());
-    }
-    let names = std::iter::once(tables.soname).chain(expected.iter().copied());
-    for (i, (record, expected)) in records.iter().zip(names).enumerate() {
-        let name = dynamic::string(tables.strings, word(&record[20..]))?;
-        let flags = if i == 0 { elf::VER_FLG_BASE } else { 0 };
-        let next = if i + 1 == records.len() { 0 } else { 28 };
-        if name != expected
-            || half(record) != elf::VER_DEF_CURRENT
-            || half(&record[2..]) != flags
-            || usize::from(half(&record[4..])) != i + 1
-            || half(&record[6..]) != 1
-            || word(&record[8..]) != hash::sysv(name)
-            || word(&record[12..]) != 20
-            || word(&record[16..]) != next
-            || word(&record[24..]) != 0
-        {
-            return Err(format!("wrong version definition {}", i + 1).into());
+impl Script<'_> {
+    /// Check the loader view against the captured script. Return only names
+    /// backed by the verified output string table.
+    pub fn verify_nodes<'a>(&self, view: &mut dynamic::Tables<'a>, soname: &[u8]) -> Result<Vec<&'a [u8]>, ReadError> {
+        if self.nodes.is_empty() {
+            if view.section(b".gnu.version_d").is_some() {
+                return Err("unexpected symbol version tables".into());
+            }
+            return Ok(Vec::new());
         }
-        if i != 0 {
-            tables.nodes.push(name);
+        let mut nodes = Vec::new();
+        let definitions = view.section(b".gnu.version_d").ok_or("missing .gnu.version_d")?;
+        view.tags.require(elf::DT_VERDEF, definitions.addr)?;
+        view.tags.require(elf::DT_VERDEFNUM, (self.nodes.len() + 1) as u64)?;
+        if definitions.info != self.nodes.len() + 1 || !definitions.size.is_multiple_of(28) {
+            return Err("invalid symbol version tables".into());
         }
+        let records = definitions.data.as_chunks::<28>().0;
+        if records.len() != self.nodes.len() + 1 {
+            return Err("wrong number of version definitions".into());
+        }
+        let names = std::iter::once(soname).chain(self.nodes.iter().copied());
+        for (i, (record, expected)) in records.iter().zip(names).enumerate() {
+            let name = dynamic::string(view.strings.data, word(&record[20..]))?;
+            let flags = if i == 0 { elf::VER_FLG_BASE } else { 0 };
+            let next = if i + 1 == records.len() { 0 } else { 28 };
+            if name != expected
+                || half(record) != elf::VER_DEF_CURRENT
+                || half(&record[2..]) != flags
+                || usize::from(half(&record[4..])) != i + 1
+                || half(&record[6..]) != 1
+                || word(&record[8..]) != hash::sysv(name)
+                || word(&record[12..]) != 20
+                || word(&record[16..]) != next
+                || word(&record[24..]) != 0
+            {
+                return Err(format!("wrong version definition {}", i + 1).into());
+            }
+            if i != 0 {
+                nodes.push(name);
+            }
+        }
+        Ok(nodes)
     }
-    Ok(())
 }
 
 pub(super) fn read<'a>(
@@ -73,7 +90,7 @@ pub(super) fn read<'a>(
         symbols: view.symbols.data,
         strings: view.strings.data,
         soname,
-        nodes: Vec::new(),
+        nodes: script.verify_nodes(&mut view, soname)?,
         slots: Vec::new(),
         tls: None,
         versions: imports.versions(&mut view, script.nodes.len())?,
@@ -85,17 +102,6 @@ pub(super) fn read<'a>(
         || tables.gnu.is_some() != (request.hashes != HashStyle::Sysv)
     {
         return Err("wrong shared library hash style".into());
-    }
-    if !script.nodes.is_empty() {
-        let definitions = view.section(b".gnu.version_d").ok_or("missing .gnu.version_d")?;
-        view.tags.require(elf::DT_VERDEF, definitions.addr)?;
-        view.tags.require(elf::DT_VERDEFNUM, (script.nodes.len() + 1) as u64)?;
-        if definitions.info != script.nodes.len() + 1 || !definitions.size.is_multiple_of(28) {
-            return Err("invalid symbol version tables".into());
-        }
-        verify_nodes(&mut tables, &script.nodes, definitions)?;
-    } else if view.section(b".gnu.version_d").is_some() {
-        return Err("unexpected symbol version tables".into());
     }
     let globals = view.section(b".rela.dyn").is_some_and(|s| {
         !s.data.is_empty() && s.data.as_chunks::<24>().0.iter().all(|r| word(&r[8..]) == elf::R_X86_64_GLOB_DAT)
