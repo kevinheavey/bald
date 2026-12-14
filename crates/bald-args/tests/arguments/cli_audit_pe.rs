@@ -92,6 +92,17 @@ fn help_and_lto_level_spellings() {
     assert!(coff(&["/opt:lldlto=+3"]).is_err());
 }
 
+#[test]
+fn only_llvm_treats_colons_as_part_of_an_excluded_symbol() {
+    let exclude = "--exclude-symbols=a:b,c";
+    let args = ["-m", "i386pep", "a.obj", exclude];
+    assert_eq!(parsed("ld.lld", &args).unwrap().pe.excluded_symbols, ["a:b", "c"]);
+    assert_eq!(parsed("ld.bfd", &args).unwrap().pe.excluded_symbols, ["a", "b", "c"]);
+    for words in [["/DLL", exclude, "a.obj"], [exclude, "/DLL", "a.obj"]] {
+        assert_eq!(parsed("bald", &words).unwrap().pe.excluded_symbols, ["a", "b", "c"]);
+    }
+}
+
 /// ld.lld's MinGW driver passes these on as lld-link does: an empty minor
 /// version is 0, an empty symbol list excludes nothing, and an empty
 /// `--Xlink=` argument is skipped.

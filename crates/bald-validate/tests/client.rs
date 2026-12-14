@@ -642,6 +642,8 @@ fn initial_exec_checks_the_module_even_when_both_offsets_are_zero() {
     }
 }
 
+// These TLS fixtures exercise the classic helper PLT. Some GCC builds
+// default to IBT and induce a split PLT, tested separately below.
 fn gcc_tls(dir: &Path, mode: &str) -> Vec<u8> {
     let source = r#"
         extern __thread int tls_a, tls_b, zero_b;
@@ -656,6 +658,7 @@ fn gcc_tls(dir: &Path, mode: &str) -> Vec<u8> {
             "-fPIC",
             "-fno-asynchronous-unwind-tables",
             "-fno-stack-protector",
+            "-fcf-protection=none",
             mode,
             "-c",
             "input.c",
@@ -784,6 +787,7 @@ fn gcc_provider(dir: &Path, visibility: &str, mode: &str) -> (Vec<u8>, Vec<u8>) 
             "-fPIC",
             "-fno-asynchronous-unwind-tables",
             "-fno-stack-protector",
+            "-fcf-protection=none",
             mode,
             "-c",
             "input.c",
@@ -895,11 +899,17 @@ fn dynamic_module_pairs_and_helper_use_the_frozen_loader() {
     let loader = bald_validate_provider::read(&bytes).unwrap();
     let helper = loader.lookup(b"__tls_get_addr", None).unwrap();
     fs::write(dir.join("ld-linux-x86-64.so.2"), &bytes).unwrap();
+    // The loader can use libc's allocator for dynamic TLS. Include libc
+    // in the checked dependency order as well as in the runtime fixture.
+    let path = Command::new("gcc").arg("-print-file-name=libc.so.6").output().unwrap();
+    assert!(path.status.success());
+    let libc_bytes = fs::read(String::from_utf8(path.stdout).unwrap().trim()).unwrap();
+    let libc = bald_validate_provider::read(&libc_bytes).unwrap();
+    fs::write(dir.join("libc.so.6"), &libc_bytes).unwrap();
     for visibility in ["", "static", "__attribute__((visibility(\"hidden\")))"] {
         let (obj, output) = gcc_provider(dir, visibility, "-mtls-dialect=gnu");
         let library = provider_call(&obj, &output, "libtls.so", Binding::Preemptible).unwrap();
-        let libraries =
-            [Dependency { library: &library, as_needed: false }, Dependency { library: &loader, as_needed: false }];
+        let libraries = [&library, &loader, &libc].map(|library| Dependency { library, as_needed: false });
         let req = Request { search: Some(Search::Runpath(b"$ORIGIN")), ..request(&libraries) };
         let (input, app) = build(dir, "call read_pair@PLT; mov %eax,%edi; mov $60,%eax; syscall", req);
         let client = validate(&input, &app, req).unwrap();
@@ -914,7 +924,7 @@ fn dynamic_module_pairs_and_helper_use_the_frozen_loader() {
         // Removing the helper from lookup must fail even with a
         // matching SONAME and the original interpreter path.
         let empty = Library::external(loader.soname(), Vec::new());
-        let missing = [libraries[0], Dependency { library: &empty, as_needed: false }];
+        let missing = [libraries[0], Dependency { library: &empty, as_needed: false }, libraries[2]];
         let err = validate(&input, &app, Request { libraries: &missing, ..req }).unwrap_err();
         assert!(matches!(err,Error::Contradiction(msg) if msg.contains("__tls_get_addr")));
 

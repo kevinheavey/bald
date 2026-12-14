@@ -53,6 +53,7 @@ fn exclusions_append_to_the_right_list_and_consume_only_the_operand() {
             for flag in ["--exclude-symbols", "--exclude-modules-for-implib"] {
                 let operand = ",λ:β,,z,z,:";
                 let mut pe = PeArgs {
+                    lld_mingw: lld,
                     excluded_symbols: vec!["old".to_owned()],
                     excluded_modules: vec!["old".to_owned()],
                     ..PeArgs::default()

@@ -94,7 +94,7 @@ impl Program {
 
     /// Every initialized function pointer in the uncollected profile
     /// requires a loader adjustment. Empty tables contain a literal zero.
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
     pub fn pointers(&self) -> usize {
         self.units.iter().flat_map(|u| &u.tables).map(|t| t.entries.len()).sum()
     }
