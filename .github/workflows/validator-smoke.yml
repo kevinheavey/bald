@@ -65,6 +65,7 @@ jobs:
           python3 scripts/test_validator_cargo_edits.py
           python3 scripts/test_validator_cargo_build.py
           python3 scripts/test_validator_scale.py
+          python3 scripts/test_validator_candidate.py
           python3 scripts/test_validator_corpus.py Corpus
       # Keep target/ fresh so --built checks the dependency files from this run.
       - name: Restore compiler cache

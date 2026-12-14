@@ -485,6 +485,8 @@ fn a_folded_member_can_move_without_retiring_the_representative() {
                     "out",
                 ]),
             );
+            run(dir, Command::new("llvm-objcopy").args(["--strip-all", "out", "package"]));
+            let package = fs::read(dir.join("package")).unwrap();
             let image = fs::read(dir.join("out")).unwrap();
             let elf = bald_validate_elf::parse(&image).unwrap();
             let text = elf.sections.iter().find(|s| s.name == b".text").unwrap();
@@ -515,9 +517,214 @@ fn a_folded_member_can_move_without_retiring_the_representative() {
                 let result = history.validate(&inputs, bad);
                 assert!(matches!(&result, Err(Error::Contradiction(_))), "stage {stage}, byte {field}: {result:?}");
             }
-            let report = history.validate(&inputs, image).unwrap();
+            if let Some(moved) = ext {
+                let mut stale = package.clone();
+                let stripped = bald_validate_elf::parse(&package).unwrap();
+                let code = stripped.sections.iter().find(|s| s.addr == moved.addr && s.name == moved.name).unwrap();
+                stale[code.offset as usize] ^= 1;
+                assert!(matches!(
+                    history.validate_stripped(&inputs, image.clone(), &stale),
+                    Err(Error::Contradiction(_))
+                ));
+            }
+            let report = history.validate_stripped(&inputs, image, &package).unwrap();
             assert_eq!(report.folded, usize::from(stage == 0));
             assert_eq!(report.frames, if stage == 0 { 4 } else { 5 });
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires Bald and a filesystem that supports in-place updates"]
+fn startup_order_and_constant_ownership_follow_each_edit() {
+    let linker = fs::canonicalize(std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER").unwrap()).unwrap();
+    for (name, driver) in [("ld.bfd", Driver::Gnu), ("ld.lld", Driver::Lld)] {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        let mut history =
+            bald_validate::RawHistory::new(Options { replaced: true, driver: Some(driver), ..Options::default() });
+        let mut prior_first = None;
+        let mut prior_second = None;
+        for (stage, (hooks, expected)) in [
+            (vec![(200, "second"), (100, "first")], 12),
+            (vec![(200, "second"), (100, "first")], 12),
+            (vec![(200, "second"), (300, "first"), (100, "third")], 123),
+            (vec![(200, "third"), (100, "first")], 13),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut asm = String::from(
+                r#"
+            .section .text.start,"ax"
+            .globl _start
+            .type _start,@function
+        _start:
+            .cfi_startproc
+            xor %edi,%edi
+            lea __init_array_start(%rip),%rbx
+            lea __init_array_end(%rip),%rbp
+        1:  call *(%rbx)
+            add $8,%rbx
+            cmp %rbp,%rbx
+            jne 1b
+            mov $60,%eax
+            syscall
+            .cfi_endproc
+            .size _start,.-_start
+            .section .note.GNU-stack,"",@progbits
+            "#,
+            );
+            for function in ["first", "second", "third"] {
+                if stage == 3 && function == "second" {
+                    continue;
+                }
+                let nops = if function == "second" && stage == 1 { 128 } else { 0 };
+                asm.push_str(&format!(
+                    r#"
+             .section .text.{function},"ax"
+             .globl {function}
+             .type {function},@function
+        {function}:
+             .cfi_startproc
+             imul $10,%edi,%edi
+             add .L{function}(%rip),%edi
+             .rept {nops}
+             nop
+             .endr
+             ret
+             .cfi_endproc
+             .size {function},.-{function}
+                "#
+                ));
+            }
+            // Exchange two constant references without moving the third,
+            // then remove both the middle atom and its only reference.
+            let atoms = if stage < 2 { ["first", "second", "third"] } else { ["third", "second", "first"] };
+            for function in atoms {
+                if stage == 3 && function == "second" {
+                    continue;
+                }
+                let digit = match function {
+                    "first" => {
+                        if stage == 2 {
+                            3
+                        } else {
+                            1
+                        }
+                    }
+                    "second" => 2,
+                    _ => {
+                        if stage == 2 {
+                            1
+                        } else {
+                            3
+                        }
+                    }
+                };
+                asm.push_str(&format!(
+                    "\n.section rodata.cst32,\"aM\",@progbits,32\n.balign 32\n.L{function}: .long {digit}\n.zero 28\n"
+                ));
+            }
+            for (priority, function) in hooks {
+                asm.push_str(&format!(
+                    "\n.section .init_array.{priority},\"aw\",@init_array\n.balign 8\n.quad {function}\n"
+                ));
+            }
+            fs::write(dir.join("input.s"), asm).unwrap();
+            run(dir, Command::new("as").args(["input.s", "-o", "input.o"]));
+            let input = fs::read(dir.join("input.o")).unwrap();
+            run(
+                dir,
+                Command::new(&linker).arg0(name).args([
+                    "--no-fork",
+                    "--incremental",
+                    "--eh-frame-hdr",
+                    "-static",
+                    "input.o",
+                    "-o",
+                    "out",
+                ]),
+            );
+            let image = fs::read(dir.join("out")).unwrap();
+            let elf = bald_validate_elf::parse(&image).unwrap();
+            let section = |name: &[u8]| *elf.sections.iter().find(|s| s.name == name).unwrap();
+            run(
+                dir,
+                Command::new(&linker).arg0(name).args([
+                    "--no-fork",
+                    "--incremental",
+                    "--eh-frame-hdr",
+                    "-static",
+                    "--strip-all",
+                    "input.o",
+                    "-o",
+                    "stripped",
+                ]),
+            );
+            let package = fs::read(dir.join("stripped")).unwrap();
+            let driver_arg = if driver == Driver::Lld { "--driver=lld" } else { "--driver=gnu" };
+            let response = Command::new(env!("CARGO_BIN_EXE_bald-validate"))
+                .current_dir(dir)
+                .args(["--json", driver_arg, "--replaced", "--stripped-from", "out", "stripped", "input.o"])
+                .output()
+                .unwrap();
+            let report: serde_json::Value = serde_json::from_slice(&response.stdout).unwrap();
+            assert!(response.status.success(), "{report}");
+            assert!(report["established"].as_array().unwrap().iter().any(|s| s == "stripped_copy"));
+            let slots = section(b".init_array").offset as usize;
+            let constants = section(b"rodata.cst32");
+            let pool = constants.offset as usize;
+            let locate = |digit| {
+                constants
+                    .data
+                    .as_chunks::<32>()
+                    .0
+                    .iter()
+                    .position(|atom| atom[0] == digit)
+                    .map(|i| constants.addr + (32 * i) as u64)
+            };
+            let first = locate(if stage == 2 { 3 } else { 1 }).unwrap();
+            if stage >= 2 {
+                let old = prior_first.unwrap();
+                assert_ne!(old, first);
+                let second = locate(2);
+                if stage == 2 {
+                    assert_eq!(second, prior_second);
+                } else {
+                    assert_eq!(second, None);
+                }
+                let text = section(b".text");
+                let entry = elf.symbols.iter().find(|s| s.name == b"first").unwrap().value;
+                // imul imm8,edi,edi then add disp32(%rip),edi
+                let field = (text.offset + entry - text.addr + 5) as usize;
+                let displacement =
+                    |target: u64| i32::try_from(i128::from(target) - i128::from(entry + 9)).unwrap().to_le_bytes();
+                assert_eq!(image[field..field + 4], displacement(first));
+                let mut stale = image.clone();
+                stale[field..field + 4].copy_from_slice(&displacement(old));
+                assert!(matches!(history.validate(&[&input], stale), Err(Error::Contradiction(_))));
+            }
+            prior_first = Some(first);
+            prior_second = locate(2);
+            let mut bad = image.clone();
+            bad[slots..slots + 16].rotate_left(8);
+            let result = history.validate(&[&input], bad);
+            assert!(matches!(result, Err(Error::Contradiction(_))), "{driver:?} stage {stage} {result:?}");
+            let mut bad = image.clone();
+            bad[pool] ^= 1;
+            assert!(history.validate(&[&input], bad).is_err());
+            let mut stale = package.clone();
+            stale[slots..slots + 16].rotate_left(8);
+            assert!(matches!(
+                history.validate_stripped(&[&input], image.clone(), &stale),
+                Err(Error::Contradiction(_))
+            ));
+            let verified = history
+                .validate_stripped(&[&input], image, &package)
+                .unwrap_or_else(|why| panic!("{driver:?} stage {stage}: {why}"));
+            assert!(verified.checks.stripped_copy);
+            assert_eq!(Command::new(dir.join("out")).status().unwrap().code(), Some(expected & 255));
         }
     }
 }

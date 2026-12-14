@@ -55,7 +55,7 @@ pub struct Elf<'a> {
     pub relas: Vec<Rela>,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Section<'a> {
     pub name: &'a [u8],
     pub kind: u32,

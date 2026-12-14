@@ -13,7 +13,7 @@ CASES = (
     ("build-id/src/lib.rs", "build-id/notes", "descriptor == &hash.finalize()[..]",
      "descriptor[..16] == hash.finalize()[..16]"),
     ("got/src/lib.rs", "got/table", "if observed != target {", "if observed != target && observed == 0 {"),
-    ("history/src/forward.rs", "history/entries", "if before == after", "if before.len() == after.len()"),
+    ("history/src/forward.rs", "history/entries", "if before == after", "if std::mem::size_of_val(before) == std::mem::size_of_val(after)"),
     ("history/src/unwind.rs", "history/unwind", "raw.get(range) == Some(bytes)",
      "raw.get(range).is_some_and(|old| old.len() == bytes.len())"),
     ("history/src/tls.rs", "history/tls", 'outside(load, tls).ok_or("invalid moved TLS mapping")?',

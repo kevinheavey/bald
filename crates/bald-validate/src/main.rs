@@ -73,7 +73,11 @@ fn run(
     let files = bald_validate_capture::files::Stage::read(&raw.paths)?;
     let inputs: Vec<_> = files.objects.iter().map(Vec::as_slice).collect();
     r.direct(&raw, &inputs, &files.image);
-    let c = if raw.history.is_some() {
+    let c = if let Some(path) = &raw.stripped_from {
+        let named =
+            std::fs::read(path).map_err(|why| format!("cannot read placement witness {}: {why}", path.display()))?;
+        prior.validate_stripped(&inputs, named, &files.image)
+    } else if raw.history.is_some() {
         prior.validate(&inputs, files.image)
     } else {
         validate(&options, &inputs, &files.image)

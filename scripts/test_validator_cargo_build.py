@@ -137,6 +137,13 @@ class NativeLinks(unittest.TestCase):
 
 
 class CargoGraph(unittest.TestCase):
+    def test_workspace_edit_sites_are_present_and_unique(self):
+        for label in ("leaf", "dependency"):
+            file, original, replacement = graph.CHANGES[label]
+            source = (graph.ROOT / file).read_text()
+            self.assertEqual(source.count(original), 1, file)
+            self.assertNotIn(replacement, source, file)
+
     def programs(self, rebuilt):
         programs = {}
         for kind, names in [("bin", graph.BINS), ("example", {graph.SNAPSHOT}),
@@ -267,6 +274,24 @@ class CargoGraph(unittest.TestCase):
 
 
 class Ripgrep(unittest.TestCase):
+    def test_original_release_fallback_does_not_count_as_a_patch(self):
+        reason = "InspectionBytePolicy { bytes: 4372200, limit: 1048576 }"
+        rows = []
+        for stage in ripgrep.stage_names(True)[2:-1]:
+            changed = ["rg.unit.rcgu.o"]
+            if stage.endswith("dependency"):
+                changed += ["libgrep_cli-ab.rlib", "libgrep-cd.rlib"]
+            rows.append(dict(stage=stage, changed=changed, route="startup",
+                             replacement=dict(outcome="not tried", reason=reason)))
+        routes = ripgrep.edit_routes(rows, True, False)
+        self.assertFalse(routes["patch-link"] or routes["replace-link"])
+        self.assertEqual(routes["fallback"], dict.fromkeys(ripgrep.stage_names(True)[2:-1], reason))
+        with self.assertRaisesRegex(ValueError, "incomplete ripgrep"):
+            ripgrep.edit_routes([rows[0], *rows], True, False)
+        rows[0]["route"] = "null-link"
+        with self.assertRaises(ValueError):
+            ripgrep.edit_routes(rows, True, False)
+
     def test_ripgrep_binary_must_come_from_its_own_package(self):
         file = Path("/target/debug/rg")
         programs = {file: dict(kind="bin", target="rg")}

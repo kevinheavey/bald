@@ -393,6 +393,10 @@ fn check_loads(
                 _ => group,
             };
             let unwind_sections = match unwind_sections {
+                [pool, rest @ ..] if !dynamic && pool.name == b"rodata.cst32" => rest,
+                _ => unwind_sections,
+            };
+            let unwind_sections = match unwind_sections {
                 [gdb, rest @ ..] if client && gdb.name == b".debug_gdb_scripts" => rest,
                 _ => unwind_sections,
             };
@@ -734,6 +738,67 @@ fn spare(p: &Segment, s: &Section<'_>, image: &[u8], reserved_rela: bool) -> Res
     for range in [p.offset..s.offset, tail..limit] {
         if image.get(range.start as usize..range.end as usize).is_none_or(|bytes| bytes.iter().any(|&b| b != 0)) {
             return Err(Contradiction(format!("unexplained bytes outside {}", String::from_utf8_lossy(s.name))));
+        }
+    }
+    Ok(())
+}
+
+/// Compare Bald's stripped and named forms of the same static incremental
+/// image. The caller must independently validate the named form against all
+/// inputs and predecessors before using it as a placement witness.
+pub fn stripped_pair(named: &[u8], stripped: &[u8]) -> Result<(), Error> {
+    let original = bald_validate_elf::parse(named)?;
+    let package = bald_validate_elf::parse(stripped)?;
+    if original.kind != 2 || original.symbols.is_empty() {
+        return Err(Unsupported("expected a named static executable as placement evidence".into()));
+    }
+    if package.sections.iter().any(|s| s.kind == 2) {
+        return Err(Contradiction("stripped executable retains its symbol table".into()));
+    }
+    // ELF64 e_shoff, e_shnum and e_shstrndx may change. Require a
+    // mapped header table at the standard offset, with no unexamined gap.
+    if original.phoff != 64 || named[..40] != stripped[..40] || named[48..60] != stripped[48..60] {
+        return Err(Contradiction("stripping changed the executable headers".into()));
+    }
+    // llvm-objcopy compacts the file by shifting extension loads to fill
+    // space once used by the symbol table. Verify the new mappings, including
+    // every extension's file offset, before comparing their virtual contents.
+    check_static(&package, None, None, Some(stripped), true, false, Some((&original, named)))?;
+    let alloc = |s: &&Section<'_>| s.flags & 2 != 0;
+    let mut right = package.sections.iter().filter(alloc);
+    let same = original.sections.iter().filter(alloc).all(|a| {
+        let Some(b) = right.next() else { return false };
+        let offset = if a.name.starts_with(b".bald.") { b.offset } else { a.offset };
+        Section { offset, ..*a } == *b
+    });
+    if !same || right.next().is_some() {
+        return Err(Contradiction("stripping changed an allocated section".into()));
+    }
+    let headers = 64 + original.segments.len() * 56;
+    let mut file_end = 0;
+    for (i, (a, b)) in original.segments.iter().zip(&package.segments).enumerate() {
+        let at = 64 + i * 56;
+        // Every field except p_offset must agree, including p_paddr.
+        if named[at..at + 8] != stripped[at..at + 8]
+            || named[at + 16..at + 56] != stripped[at + 16..at + 56]
+            || a.offset != b.offset && (a.kind != LOAD || a.offset == 0 || b.offset == 0)
+        {
+            return Err(Contradiction(format!("stripping changed program header {i}")));
+        }
+        if a.kind != LOAD || a.filesz == 0 {
+            continue;
+        }
+        if b.offset < file_end {
+            return Err(Contradiction("overlapping stripped load ranges".into()));
+        }
+        file_end = end(b.offset, b.filesz)?;
+        // Check unclaimed padding, reserved slots and retired ranges too.
+        let skip = if a.offset == 0 { headers as u64 } else { 0 };
+        if a.filesz < skip
+            || named[(a.offset + skip) as usize..(a.offset + a.filesz) as usize]
+                != stripped[(b.offset + skip) as usize..file_end as usize]
+        {
+            return Err(Contradiction("stripping changed a load segment".into()));
         }
     }
     Ok(())

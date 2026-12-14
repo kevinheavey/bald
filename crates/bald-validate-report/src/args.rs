@@ -1,5 +1,5 @@
 use bald_validate_evidence::Options;
-use bald_validate_invocation::Icf;
+use bald_validate_invocation::{Driver, Icf};
 use bald_validate_pie::Mode;
 use std::{ffi::OsString, path::PathBuf};
 
@@ -14,11 +14,12 @@ fn address(word: Option<OsString>) -> Result<u64, String> {
     .map_err(|_| format!("invalid address {s}"))
 }
 
-const USAGE: &str = "bald-validate [--json] [--build-id=STYLE] [--gc-sections] [--stripped] [--emit-relocs] [--icf=safe|--icf=all [--keep-unique=NAME]...] [--reserved|--replaced [--history TSV_OR_JSON]] [--pie|--pie-relr] [--text ADDR] [--data ADDR] IMAGE OBJECT...\nbald-validate [--json] --invocation DRIVER LINKER-ARG...\nbald-validate [--json] --replay-capture DIR SHA256 [--after DIR SHA256]...\nbald-validate [--json] --relocatable IMAGE OBJECT...";
+const USAGE: &str = "bald-validate [--json] [--driver=gnu|--driver=lld] [--build-id=STYLE] [--gc-sections] [--stripped] [--emit-relocs] [--icf=safe|--icf=all [--keep-unique=NAME]...] [--reserved|--replaced [--history TSV_OR_JSON] [--stripped-from IMAGE]] [--pie|--pie-relr] [--text ADDR] [--data ADDR] IMAGE OBJECT...\nbald-validate [--json] --invocation DRIVER LINKER-ARG...\nbald-validate [--json] --replay-capture DIR SHA256 [--after DIR SHA256]...\nbald-validate [--json] --relocatable IMAGE OBJECT...";
 
 #[derive(Default)]
 pub struct Raw {
     pub relocatable: bool,
+    pub driver: Option<Driver>,
     pub build_id: bald_validate_build_id::BuildId,
     pub history: Option<PathBuf>,
     pub paths: Vec<PathBuf>,
@@ -28,6 +29,7 @@ pub struct Raw {
     pub unique: Vec<String>,
     pub gc_sections: bool,
     pub stripped: bool,
+    pub stripped_from: Option<PathBuf>,
     pub emit_relocs: bool,
     pub replaced: bool,
     pub reserved: bool,
@@ -37,6 +39,7 @@ pub struct Raw {
 impl Raw {
     pub fn options<'a>(&self, keep_unique: &'a [&'a [u8]]) -> Options<'a> {
         Options {
+            driver: self.driver,
             build_id: self.build_id,
             keep_unique,
             icf: self.icf,
@@ -63,6 +66,8 @@ impl Raw {
                     return Ok(None);
                 }
                 Some(s) if relocatable && s.starts_with('-') && s != "--" => return Err(USAGE.into()),
+                Some("--driver=gnu") if options.driver.is_none() => options.driver = Some(Driver::Gnu),
+                Some("--driver=lld") if options.driver.is_none() => options.driver = Some(Driver::Lld),
                 Some("--history") if history.is_none() => history = Some(PathBuf::from(args.next().ok_or(USAGE)?)),
                 Some(s) if let Some(id) = s.strip_prefix("--build-id=") => options.build_id = id.parse()?,
                 Some("--pie") if options.pie.is_none() => options.pie = Some(Mode::Rela),
@@ -79,6 +84,9 @@ impl Raw {
                 Some("--gc-sections") => options.gc_sections = true,
                 Some("--replaced") => options.replaced = true,
                 Some("--reserved") => options.reserved = true,
+                Some("--stripped-from") if options.stripped_from.is_none() => {
+                    options.stripped_from = Some(PathBuf::from(args.next().ok_or(USAGE)?));
+                }
                 Some("--stripped") => options.stripped = true,
                 Some("--text") => options.text = Some(address(args.next())?),
                 Some("--data") => options.data = Some(address(args.next())?),
@@ -91,7 +99,7 @@ impl Raw {
             }
         }
 
-        if paths.len() < 2 {
+        if paths.len() < 2 || options.stripped_from.is_some() && (!options.replaced || options.stripped) {
             return Err(USAGE.into());
         }
         Ok(Some(Self { history, unique, paths, ..options }))
