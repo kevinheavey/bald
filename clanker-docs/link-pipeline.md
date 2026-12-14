@@ -81,11 +81,15 @@ combined evidence for each successful image. Three negative controls
 remove the notes, cache bytes or reported regular paths from an
 otherwise acceptable case.
 
-The path theorem is conditional. Native histories record route statistics
-and files. They do not record every internal return or show that an
-arbitrary Rust invocation provides all the evidence. Applying the theorem
-to an execution requires faithful reports and call handoffs for that
-execution, stable inputs, and the filesystem effects of successful calls.
-The Rust service implementations, optimizer and OS are outside the
-composition. In particular no theorem infers a correct executable from
-a successful exit alone.
+The [observed build](link-observer-build.md) records the full and fast
+return paths and transaction outcomes during the warm invocation.
+[The recognizer](../verification/LinkObserved.lean) constructs the call
+witness from this stream and checks the full path's input bytes and file
+selection. The ordinary build supplies the comparison history.
+
+The path theorem requires faithful reports and call handoffs, stable
+inputs and the filesystem effects of successful calls. The
+[rollback](link-rollback.md) and [short write](link-partial.md) checks
+model specific effects under explicit OS contracts. The Rust service
+implementations, optimizer and OS remain outside the composition.
+No theorem infers a correct executable from a successful exit alone.
