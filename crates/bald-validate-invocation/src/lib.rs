@@ -135,7 +135,6 @@ impl Invocation {
             && !self.pie
             && !self.shared
             && !self.emit_relocs
-            && self.icf.is_none()
             && self.inputs.iter().all(|i| i.state.static_only)
             && !self.uses_dsos()
     }

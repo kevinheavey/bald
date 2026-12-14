@@ -175,6 +175,8 @@ fn retired_rows_follow_the_sealed_command_across_processes() {
 fn packed_crt_keeps_one_function_address_through_two_moves() {
     packed_moves("");
     packed_moves("--gc-sections");
+    packed_moves("--gc-sections --icf=all");
+    packed_moves("--icf=safe");
     packed_moves("--gc-sections -s");
 }
 
@@ -188,7 +190,15 @@ fn packed_moves(options: &str) {
         assert!(gcc.status.success());
         fs::copy(String::from_utf8(gcc.stdout).unwrap().trim(), work.join(name)).unwrap();
     }
-    fs::write(work.join("inputs.rsp"), format!("{options} crtbeginS.o main.o crtendS.o")).unwrap();
+    let twins = if options.contains("--icf") {
+        for name in ["left", "right"] {
+            assemble(&work, name, "nop\nret");
+        }
+        "left.o right.o"
+    } else {
+        ""
+    };
+    fs::write(work.join("inputs.rsp"), format!("{options} crtbeginS.o main.o {twins} crtendS.o")).unwrap();
     assemble(
         &work,
         "_start",
@@ -205,12 +215,14 @@ fn packed_moves(options: &str) {
     "#,
     );
     let stripped = options.ends_with("-s");
+    let calls = if twins.is_empty() { "" } else { "call left\ncall right" };
     let link = |label, padding| {
         assemble(
             &work,
             "main",
             &format!(
                 r#"
+            {calls}
             .fill {padding},1,0x90
             lea main(%rip),%rax
             cmp saved(%rip),%rax
@@ -237,6 +249,15 @@ fn packed_moves(options: &str) {
     assert!(matches!(CaptureHistory::start(&first.load()), Err(Error::Unsupported(_))));
     let (mut history, baseline) = CaptureHistory::start_with_coverage(&original).unwrap();
     assert!(baseline.frames >= 2);
+    if options.contains("--icf=all") {
+        assert_eq!(baseline.folded, 1);
+        let mut pinned = cold.load();
+        pinned.invocation.keep_unique.push("right".into());
+        let bad = validate_invocation(&pinned.invocation, &pinned.image);
+        assert!(matches!(&bad, Err(Error::Contradiction(s)) if s.contains("unique function")), "{bad:?}");
+    } else {
+        assert_eq!(baseline.folded, 0);
+    }
     let addr = |image: &[u8]| parse(image).unwrap().symbols.iter().find(|s| s.name == b"main").unwrap().value;
     let entry = addr(&original.image);
     let mut last = entry;
@@ -257,6 +278,7 @@ fn packed_moves(options: &str) {
         edit.image[at..at + 8].copy_from_slice(&entry.to_le_bytes());
         let accepted = history.validate(&edit).unwrap();
         assert_eq!(accepted.frames, baseline.frames);
+        assert_eq!(accepted.folded, baseline.folded);
         assert!(accepted.extensions.iter().any(|&(address, _)| address == body));
         last = body;
     }

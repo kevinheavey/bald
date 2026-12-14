@@ -100,8 +100,9 @@ pub fn verify<'a>(
     let mut coverage = Coverage { excluded_debug, ..Coverage::default() };
     let (bindings, dead) = select(&mut objects, request, gc, icf.is_some())?;
     coverage.checks.collection = gc;
-    let (layout, counts) = crate::inventory(&objects, options, None, &dead, 0, &Default::default())
-        .map_err(classify!(bald_validate_placement))?;
+    let (layout, counts) =
+        crate::inventory(&objects, options, None, &dead, 0, &Default::default(), &Default::default())
+            .map_err(classify!(bald_validate_placement))?;
     if objects.iter().flat_map(|o| &o.sections).any(|s| s.flags & 0x80 != 0 || s.name == b".preinit_array") {
         return Err(Unsupported("ordered library contribution".into()));
     }

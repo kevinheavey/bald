@@ -354,18 +354,7 @@ fn check<'a>(
     let shared = invocation.is_some_and(|c| c.shared);
     let fixed = matches!(request, Some((_, false, _)));
     let dynamic = options.pie.is_some() || request.is_some();
-    if options.icf.is_none() && !options.keep_unique.is_empty() {
-        return Err(Error::Unsupported("--keep-unique requires explicit ICF mode".into()));
-    }
-    if options.icf.is_some() && request.is_some() {
-        return Err(Error::Unsupported("folding requires a standalone image".into()));
-    }
-    if options.pie.is_some() && (options.replaced || options.text.is_some() || options.data.is_some()) {
-        return Err(Error::Unsupported("PIE with re-placement or fixed bases".into()));
-    }
-    if options.replaced && (options.reserved || options.stripped) {
-        return Err(Error::Unsupported("re-placement needs unstripped output and no fixed slots".into()));
-    }
+    options.check_layout(request.is_some()).map_err(Error::Unsupported)?;
     let selected = inputs
         .iter()
         .any(|b| b.starts_with(b"!<arch>\n"))
@@ -435,8 +424,18 @@ fn check<'a>(
     };
     let initial = step.as_ref().map(|s| s.initial);
     let mut old = retired::inputs(step, inputs, &objects, &dead)?;
+    let code = if let Some(mode) = options.icf {
+        let shape = if options.packed_crt() {
+            bald_validate_icf::Layout::Crt
+        } else {
+            bald_validate_icf::Layout::new(options.reserved, options.replaced, options.stripped)
+        };
+        bald_validate_icf::locate(&objects, &out, &bindings, &dead, mode, options.keep_unique, shape)?
+    } else {
+        Default::default()
+    };
     let (layout, expected) =
-        bald_validate_input::inventory(&objects, options, bindings.metadata, &dead, common, &old.prior)?;
+        bald_validate_input::inventory(&objects, options, bindings.metadata, &dead, common, &old.prior, &code.folded)?;
     if options.emit_relocs && (request.is_some() || options.reserved || options.replaced || options.stripped && !gnu) {
         return Err(Error::Unsupported("retained records need a full standalone link and GNU mode if stripped".into()));
     }
@@ -497,12 +496,6 @@ fn check<'a>(
     let pie_tls = options.pie.is_some() && out.segments.iter().any(|s| s.kind == 7);
     let mut forwarding = Forwarders::default();
     let mut shared_common = None;
-    let code = if let Some(mode) = options.icf {
-        let shape = bald_validate_icf::Layout::new(options.reserved, options.replaced, options.stripped);
-        bald_validate_icf::locate(&objects, &out, &bindings, &dead, mode, options.keep_unique, shape)?
-    } else {
-        Default::default()
-    };
     let mut locations = if options.replaced {
         let merged: Vec<_> = out
             .sections
@@ -553,7 +546,7 @@ fn check<'a>(
         layout.locate(&objects, &out, options.gc_sections, pooled, |name| {
             moved && name.starts_with(b".bald.")
                 || pool.owns_separate(name)
-                || options.icf.is_some() && name == b".text"
+                || options.icf.is_some() && !options.packed_crt() && name == b".text"
                 || bald_validate_tls::generated(name)
                 || (!dynamic || pie_tls) && bald_validate_got::generated(name)
                 || request.is_some() && bald_validate_client::generated(name)
@@ -578,6 +571,9 @@ fn check<'a>(
         exports.forward(forwarding.entries())?;
     }
     bindings.pooled = std::mem::take(&mut pool.symbols);
+    if options.packed_crt() {
+        code.check_placements(&locations)?;
+    }
     locations.extend(code.locations);
     let tls = bald_validate_tls::locate(&objects, &out, &dead, &mut locations)?;
     checks.tls = true;

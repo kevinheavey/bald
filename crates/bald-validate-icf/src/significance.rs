@@ -103,6 +103,10 @@ pub(super) fn pins(
     for (file, obj) in objects.iter().enumerate() {
         let rows = significant(obj)?;
         for (row, s) in obj.symbols.iter().enumerate().skip(1) {
+            // Bindings accepts this linker marker only when unreferenced.
+            if s.name == b"_GLOBAL_OFFSET_TABLE_" && s.section == 0 {
+                continue;
+            }
             let explicit = s.bind != 0 && unique.contains(s.name);
             if !(explicit || mode == Icf::Safe && rows.contains(&row)) {
                 continue;

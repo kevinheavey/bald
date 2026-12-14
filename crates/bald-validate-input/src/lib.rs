@@ -32,12 +32,13 @@ pub fn inventory(
     dead: &gc::Discarded,
     common: u64,
     prior: &Prior,
+    folded: &gc::Discarded,
 ) -> Result<(Layout, bald_validate_evidence::Coverage), Error> {
     use bald_validate_invocation::Driver;
     // GNU static CRT links reserve the GOT but keep GNU text packing.
-    let fold = options.icf.is_some();
     let gnu = options.driver == Some(Driver::Gnu) && !options.replaced;
-    let packed = options.reserved && gnu && options.eh_frame_hdr;
+    let packed = options.packed_crt();
+    let fold = options.icf.is_some() && !packed;
     if packed && !objects.iter().any(|obj| obj.sections.iter().any(|s| s.name == b".tm_clone_table")) {
         return Err(Error::Unsupported("incremental GNU CRT layout requires startup objects".into()));
     }
@@ -109,7 +110,7 @@ pub fn inventory(
                         return Err(Error::Unsupported("registry requires full uncollected placement".into()));
                     }
                 } else {
-                    ordinary.push(((file, idx), s, discarded));
+                    ordinary.push(((file, idx), s, discarded || folded.contains(&(file, idx))));
                 }
             }
             if !discarded && s.size != 0 {

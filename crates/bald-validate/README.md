@@ -913,6 +913,13 @@ The plugin and wrapper must match across the history. Stripped rebuilds
 are checked independently. A move requires a named image. The musl driver can pass a loader path with `-static`. The path must stay fixed
 and the executable must still have no interpreter segment.
 
+For `--icf=safe` and `--icf=all`, the checker uses whole-function
+symbols to identify shared bodies. A unique local symbol can identify
+a CRT function whose weak alias lost resolution. The checker verifies
+every shared body's bytes, relocation targets and address significance,
+then places one representative alongside the remaining CRT code.
+Stripped links with folding require a separate named image.
+
 Start with a verified image before the first move. The checker retains
 the selected baseline objects to reconstruct packed slots. A moved
 function must match its current object and every surviving call. An old
