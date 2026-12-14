@@ -66,7 +66,8 @@ bald-elf-incr-endbr-scalar = 195
 # Two concurrent archive rollback and undo log checks.
 bald-macho-patch-saved = 55
 bald-pdb-msf-write = 90
-bald-elf-relr = 235
+# Includes the paired scan and encoder traversal (X81, X100).
+bald-elf-relr = 250
 bald-pe-write-reloc = 95
 bald-output-build = 50
 bald-args-parse-a = 275
@@ -325,6 +326,7 @@ retained_candidates_keep_fresh_indices = 80
 retained_map_requires_both_generation_identities = 20
 retained_shares_follow_the_winning_owner = 80
 retry_keeps_the_final_bitmap = 45
+runs_emit_exactly_the_completed_scans = 15
 scaled_chunks_keep_records_and_rebase_references = 50
 section_plans_publish_exactly_the_serial_fragments = 15
 section_switch_replaces_the_prepared_cache = 65

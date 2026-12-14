@@ -3,13 +3,13 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current catalog covers 99 harnesses with 417 goals. Native
+goals. The current catalog covers 100 harnesses with 425 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
 
 [RELR loader equivalence across edits](relr-proof.md) connects X01–X09,
-X63–X82 and X94 to a Lean proof for arbitrary finite histories. It describes
+X63–X82, X94 and X100 to a Lean proof for arbitrary finite histories. It describes
 which steps are proved on Rust and which assumptions remain.
 
 ### Induction across words and publications
@@ -33,6 +33,14 @@ over an arbitrary checked reservation. Each slot is written once in
 order. The observed word agrees with the isolated slot used by X76–X79
 and reads back correctly in both byte orders. The replay shortens the
 loop by one slot while leaving the per-slot operations unchanged.
+
+X100 checks both loops in the [RELR encoder](../crates/bald-elf-relr/src/lib.rs)
+by induction on completed scans. Every scan that consumes sites produces
+one word in order. Kani checks the word at any output index, strict
+progress on both back edges and complete consumption at exit. The
+[proof](../crates/bald-elf-relr/tests/kani/traversal.rs) abstracts scan
+results and vector storage. The replay forces the lowest payload bit
+on in every bitmap, preserving the tag and word count.
 
 ### Encoding and writing
 
@@ -620,7 +628,7 @@ does not unwind the entire linker over an unbounded input.
 ## Production fault replay
 
 The [composition catalog](../scripts/kani-compositions.tsv) assigns
-one production edit to each of the 99 harnesses. X01 through X21
+one production edit to each of the 100 harnesses. X01 through X21
 require 65 explicit witnesses, including two new GC cases. X22 through
 X24 require seven, X25 through X27 ten and X28 through X36 thirty.
 X37 and X38 require seven more witnesses and X39 through X41 twelve.
@@ -631,7 +639,7 @@ X83 through X85 add thirteen and X86 through X87 twelve.
 X88 through X89 add thirteen and X90 through X91 nine.
 X92 and X93 add eleven. X94 adds four.
 X95 and X96 add thirteen and X97 adds six.
-X98 and X99 add seven.
+X98 and X99 add seven. X100 adds eight.
 
 The sort equivalence proof now feeds two even addresses to the production
 ELF64 encoder and checks the reordered sites, first word and encoded

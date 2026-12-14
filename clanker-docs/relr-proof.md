@@ -68,6 +68,7 @@ also exercise concrete combinations of these stages.
 | [X81](../crates/bald-elf-relr/src/window/history.rs) | At an arbitrary position, paired and suspended scans agree on the stopping index and pending bits. The literal scan consumes precisely the equal prefix in the same two-site segment. |
 | [X82](../crates/bald-output-dyn-relocs/tests/kani/emission.rs) | Across arbitrary output prefixes, a watched byte receives the correct payload or filler exactly once inside the reservation and no stores outside it. |
 | [X94](../crates/bald-output-dyn-relocs/tests/kani/emission.rs) | The production loop fills every checked slot in order. The word at an arbitrary position matches the isolated stream operation and reads back as payload or padding in both byte orders. |
+| [X100](../crates/bald-elf-relr/tests/kani/traversal.rs) | For both widths, the encoder emits the exact sequence of literal and bitmap words specified by completed scans. Each loop makes progress and the encoder consumes all sites. Scan results and vector storage are symbolic. |
 
 Full links and incremental rewrites borrow the same `SortedSites` view.
 The encoder consumes duplicate literals and sets repeated bitmap bits
@@ -178,7 +179,27 @@ that membership agrees with the independent reference and visit count.
 The encoder uses the same duplicate and paired scans on slices and on
 the single-site inputs of the stream proof. X81 checks the two-site
 case from any valid position and pending bitmap, including refusal of
-the second site. A full attempt fixes its whole-word reservation before
+the second site.
+
+X100 shares both encoder loops with production through `encode_runs!`.
+A symbolic input supplies a literal or a nonempty bitmap, each consuming
+any positive number of remaining sites. It independently chooses whether
+the next scan continues that run. A refusal leaves the next literal
+pending. The harness records the expected word at an arbitrary index
+when the scan completes. A separate observer records the word actually
+pushed at that index. The traversal uses the real literal initializer
+on a singleton and the real window flush, including cursor wraparound.
+
+The proof checks the empty prefix, then starts each loop body from
+an arbitrary state satisfying its invariant. At a back edge it checks
+the invariant again and proves that fewer sites remain. At an inner
+exit it checks the return to the literal loop. At an outer exit it
+checks complete consumption, exact word count and the observed value.
+The first word must be even, every word must fit the target width and
+none can be padding. The unwind setting of three covers these individual
+transitions. The prefix can be as long as a Rust slice permits.
+
+A full attempt fixes its whole-word reservation before
 collecting sites. After sealing the stream, each remaining slot emits
 one pad. At settlement the total word count must equal the larger of
 the reservation and the data count.
@@ -219,9 +240,11 @@ target width for every load bias.
 **Remaining boundary.** The general argument uses the standard library
 contract that sorting yields a nondecreasing permutation. Kani checks
 the rank argument and a concrete pair, leaving the implementation of
-arbitrary-length sorting trusted. It models iteration of the outer
-encoder and publication loops, collection storage, placement inputs
-and nonoverlapping mapped fields. The writer loop proof abstracts slice
+arbitrary-length sorting trusted. X100 assumes the results of completed
+scans. Connecting those summaries to every slice by composing X65–X67
+and X81 still requires a separate argument. Kani models the publication
+loop, collection storage, placement inputs and nonoverlapping mapped
+fields. The writer loop proof abstracts slice
 storage and stops at the per-word conversion. Scheduling the parallel
 byte swap and publishing the file remain outside the proof. X01–X09
 exercise concrete combinations. Lean independently proves the mathematical
@@ -277,7 +300,7 @@ set `TMPDIR` to a suitable tmpfs.
 ```sh
 scripts/check-relr-proof.sh
 python3 scripts/kani.py --parallel bald-reloc bald-layout-placement bald-elf-relr bald-layout-records bald-layout-settle bald-output-dyn-relocs bald-elf-replace-relr
-python3 scripts/kani-mutations.py --exact X63 X64 X65 X66 X67 X68 X69 X70 X71 X72 X73 X74 X75 X76 X77 X78 X79 X80 X81 X82 X94
+python3 scripts/kani-mutations.py --exact X63 X64 X65 X66 X67 X68 X69 X70 X71 X72 X73 X74 X75 X76 X77 X78 X79 X80 X81 X82 X94 X100
 cargo test -p bald-output-dyn-relocs --test relr
 cargo test -p bald --test elf_dynamic_links --test incremental_relinks -- packed_dynamic_relocations relr_history
 ```
@@ -354,6 +377,11 @@ x86-64 encoder object byte for byte under Rust 1.100.0. The release
 ThinLTO benchmark also had an identical executable `.text` section and
 matching word counts and fingerprints for all ten cases. These checks
 apply to this compiler and target.
+
+Sharing the two encoder loops for X100 also preserved the optimized
+x86-64 object and the ThinLTO benchmark's executable `.text` section
+byte for byte against `e407493883` with Rust 1.100.0. All ten word
+counts and fingerprints matched.
 
 ## Writer performance
 

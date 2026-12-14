@@ -98,3 +98,4 @@ X96	wasm-memory-layout	crates/bald-wasm-memory-layout/src/proofs.rs	heap_follows
 X97	arm-exidx	crates/bald-arm-exidx/src/proofs.rs	exidx_merge_respects_every_boundary_and_terminal	if kept < slots	if false && kept < slots	function == end	6
 X98	layout-bin-sframe	crates/bald-layout-bin-sframe/src/proofs.rs	only_mapped_nonempty_tables_reach_the_planner	.filter(move |&(section, _)| size(section) != 0)	.filter(move |_| { let _ = &size; true })	tables.next().is_none()	4
 X99	layout-bin-sframe	crates/bald-layout-bin-sframe/src/proofs.rs	retiring_the_plan_only_changes_contributing_sections	placements[input.file().index()][input.section().index()].out_sec = DROPPED;	placements[0][input.section().index()].out_sec = DROPPED;	new.out_sec == expected	3
+X100	elf-relr	crates/bald-elf-relr/tests/kani/traversal.rs	runs_emit_exactly_the_completed_scans	$out.push(entry);	$out.push(entry | 2);	s.expected == o.observed	8

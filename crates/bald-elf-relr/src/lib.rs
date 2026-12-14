@@ -82,23 +82,36 @@ pub fn encode_auth(addrs: &mut [u64]) -> Vec<u64> {
 }
 
 mod sites;
-mod window;
 
 use sites::SortedSites;
 use window::Cursor;
+
+// Expand the same control flow over concrete slices and over symbolic
+// scans. The proof checks the invariant at each loop head and stops on
+// a back edge, after checking preservation and strict progress.
+macro_rules! encode_runs {
+    ($input:ident, $out:ident, $width:ident $(, $proof:ident)?) => {
+        loop {
+            $(if $proof.outer(&mut $input, &mut $out) { return; })?
+            let Some((base, mut window)) = $input.literal::<$width>() else { break };
+            $out.push(base.get());
+            loop {
+                $(if $proof.inner(&mut $input, &mut $out, &mut window) { return; })?
+                $input.fill(&mut window);
+                let Some(entry) = window.flush() else { break };
+                $out.push(entry);
+            }
+        }
+    };
+}
+
+mod window;
 
 #[inline(always)]
 fn encode_words<const WORD: u64>(sites: SortedSites<'_>) -> Vec<u64> {
     let mut input = Cursor::new(sites);
     let mut out = Vec::new();
-    while let Some((base, mut window)) = input.literal::<WORD>() {
-        out.push(base.get());
-        loop {
-            input.fill(&mut window);
-            let Some(entry) = window.flush() else { break };
-            out.push(entry);
-        }
-    }
+    encode_runs!(input, out, WORD);
     out
 }
 

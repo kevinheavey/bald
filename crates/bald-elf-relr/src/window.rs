@@ -218,3 +218,8 @@ impl<const W: u64> super::Encoding<W> {
         word
     }
 }
+
+#[cfg(all(kani, test))]
+mod traversal {
+    include!("../tests/kani/traversal.rs");
+}
