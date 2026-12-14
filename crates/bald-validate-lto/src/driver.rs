@@ -1,4 +1,4 @@
-//! Captured Clang links with direct bitcode and an optional IR archive. The native
+//! Captured Clang links with direct bitcode and optional IR archives. The native
 //! executable checker sees the generated objects at the same position.
 //! It must independently prove the archive, DSO and loader obligations.
 use crate::{Coverage, Mode, Producer, read_modules, resolution::Scope};
@@ -51,7 +51,9 @@ fn profile(cmd: &Invocation) -> Result<Plan<'_>, Error> {
     let end = start + files.len();
     let mode = if cmd.argv.iter().any(|s| s == "-plugin-opt=thinlto") { Mode::Thin } else { Mode::Full };
     let mut plan = Plan { mode, range: start..end, files };
-    if let Some(archive) = cmd.inputs.get(end)
+    let mut archives = Vec::new();
+    let mut names = Vec::new();
+    while let Some(archive) = cmd.inputs.get(plan.range.end)
         && archive.bytes.starts_with(b"!<arch>\n")
         && archive.path.parent() == Some(&cmd.cwd)
     {
@@ -60,8 +62,15 @@ fn profile(cmd: &Invocation) -> Result<Plan<'_>, Error> {
             || cmd.argv.iter().filter(|a| *a == name).count() != 1
             || archive.group.is_some()
             || archive.state != cmd.inputs[start].state
-            || cmd.inputs[..start].iter().any(|f| !regular(&f.bytes))
         {
+            return Err(bad());
+        }
+        names.push(name);
+        archives.push(archive.bytes.as_ref());
+        plan.range.end += 1;
+    }
+    if !archives.is_empty() {
+        if cmd.inputs[..start].iter().any(|f| !regular(&f.bytes)) {
             return Err(bad());
         }
         let direct = read_modules(&plan.inputs(), mode)?;
@@ -70,16 +79,16 @@ fn profile(cmd: &Invocation) -> Result<Plan<'_>, Error> {
             let obj = bald_validate_elf::parse(&f.bytes).map_err(|why| Unsupported(why.to_string()))?;
             native.extend(obj.symbols.iter().filter_map(|s| (s.bind != 0).then_some(s.name)));
         }
-        let selected = bald_validate_bitcode::archive::select(&archive.bytes, mode.stage(), &direct, &native)
+        let selected = bald_validate_bitcode::archive::select(&archives, mode.stage(), &direct, &native)
             .map_err(|why| Unsupported(why.into()))?;
-        for member in selected {
+        for (index, member) in selected {
+            let name = names[index];
             let suffix = match cmd.driver {
                 Driver::Gnu => String::new(),
                 Driver::Lld => format!(" at {}", member.offset),
             };
             plan.files.push((format!("{name}({}{suffix})", member.name), member.data));
         }
-        plan.range.end += 1;
     }
     if cmd.scripts.iter().any(|s| s.inputs.start < plan.range.end && s.inputs.end > start) {
         return Err(bad());

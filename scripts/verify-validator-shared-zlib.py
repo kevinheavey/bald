@@ -39,7 +39,7 @@ def build(args, work, stage, target, dependency, digest, after=()):
     return dest / image
 
 
-def reject_reparented(validator, capture):
+def reject_reparented(validator, capture, name, old, new):
     # Change only the proposed parent to another, earlier node. Preserve
     # the original output and every assigned symbol and version name.
     with tempfile.TemporaryDirectory(dir=capture.parent) as tmp:
@@ -49,11 +49,10 @@ def reject_reparented(validator, capture):
             if blob.name != "manifest.json":
                 os.link(blob, dest / blob.name)
         manifest = json.loads((capture / "manifest.json").read_bytes())
-        script, = (f for f in manifest["files"] if Path(f["path"]).name == "zlib.map")
+        script, = (f for f in manifest["files"] if Path(f["path"]).name == name)
         data = (capture / script["sha256"]).read_bytes()
-        old = b"} ZLIB_1.2.0.2;"
         require(data.count(old) == 1, "expected upstream version chain")
-        changed = data.replace(old, b"} ZLIB_1.2.0;")
+        changed = data.replace(old, new)
         script["sha256"] = hashlib.sha256(changed).hexdigest()
         with (dest / script["sha256"]).open("xb") as blob:
             blob.write(changed)
@@ -96,7 +95,7 @@ def main():
             require(library.name != previous.name, "library edit left image unchanged")
             checks.reject_stale(args.validator, library.parent, previous, after)
         else:
-            reject_reparented(args.validator, library.parent)
+            reject_reparented(args.validator, library.parent, "zlib.map", b"} ZLIB_1.2.0.2;", b"} ZLIB_1.2.0;")
         if not args.full:
             after.append(library.parent)
         app = work / "minigzipsh"

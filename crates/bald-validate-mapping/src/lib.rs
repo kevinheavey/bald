@@ -528,7 +528,7 @@ fn check_contents(
                 4
             }
             b".gnu.version_r" | b".rela.plt" if dynamic => 4,
-            b".plt" | b".plt.got" if dynamic && s.kind == 1 && s.flags == 6 => 5,
+            b".plt" | b".plt.sec" | b".plt.got" if dynamic && s.kind == 1 && s.flags == 6 => 5,
             b".dynamic" if dynamic => 6,
             b".tdata"
                 if (!dynamic || client || elf.entry == 0 || matches!(padding, Padding::Reserved(_)))

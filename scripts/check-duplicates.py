@@ -1,5 +1,5 @@
 #!/usr/bin/env -S uv run --managed-python --python 3.13 --script
-"""Run the pinned token and syntax-tree clone scans; findings are advisory."""
+"""Run the pinned token and syntax-tree clone scans; optionally guard validator independence."""
 
 import argparse
 from collections import Counter
@@ -41,7 +41,7 @@ def canonical_report(report: dict, root: Path, mode: str) -> dict:
     }
 
 
-def scan(root: Path, output: Path, mode: str) -> dict:
+def scan(root: Path, output: Path, mode: str, *, validator_boundary=False) -> dict:
     installed = subprocess.check_output(["node", str(LAUNCHER), "--version"], text=True).strip()
     if installed != f"jscpd {VERSION}":
         raise RuntimeError(f"Expected jscpd {VERSION}, got {installed}; run npm ci --prefix scripts")
@@ -62,6 +62,12 @@ def scan(root: Path, output: Path, mode: str) -> dict:
     (output / "findings.json").write_text(json.dumps(stable, indent=2, sort_keys=True) + "\n")
     counts = Counter(finding["kind"] for finding in stable["findings"])
     print(f"{mode}: {dict(sorted(counts.items()))}; reports in {output}", flush=True)
+    if validator_boundary:
+        from script_support import load_script
+        guard = load_script("check-validator-dependencies.py")
+        review = guard.check_clones(root, stable, report["statistics"]["formats"]["rust"])
+        for location in review:
+            print(f"Review structural match across validator boundary: {location}")
     return stable
 
 
@@ -69,12 +75,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=("exact", "near", "all"), default="all")
     parser.add_argument("--output", type=Path, default=ROOT / "target/duplicate-code")
+    parser.add_argument("--validator-boundary", action="store_true",
+                        help="reject exact clones across validator and linker crates, report near matches")
     arguments = parser.parse_args()
     if not LAUNCHER.is_file():
         parser.error("Install the pinned scanner first: npm ci --prefix scripts --ignore-scripts")
     modes = ("exact", "near") if arguments.mode == "all" else (arguments.mode,)
     for mode in modes:
-        scan(ROOT, arguments.output.resolve() / mode, mode)
+        scan(ROOT, arguments.output.resolve() / mode, mode, validator_boundary=arguments.validator_boundary)
 
 
 if __name__ == "__main__":

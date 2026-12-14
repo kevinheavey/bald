@@ -184,6 +184,7 @@ pub fn generated(name: &[u8]) -> bool {
             | b".gnu.version_d"
             | b".dynamic"
             | b".plt"
+            | b".plt.sec"
             | b".got.plt"
             | b".got"
             | b".plt.got"

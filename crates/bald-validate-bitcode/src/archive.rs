@@ -1,5 +1,5 @@
 //! Indexed GNU archives containing LLVM modules only. Admit the case
-//! where exactly one member is demanded at each step. This makes the
+//! where exactly one member is demanded per archive at each step. This makes the
 //! resulting backend order independent of the archive scan strategy.
 use crate::{Binding, Module, Result, Stage, read};
 use object::archive::Header;
@@ -68,14 +68,24 @@ fn inspect(bytes: &[u8], stage: Stage) -> Result<Archive<'_>> {
 /// definitions of candidate archive names need order-sensitive selection
 /// and are explicitly outside this profile.
 pub fn select<'a>(
-    bytes: &'a [u8],
+    archives: &[&'a [u8]],
     stage: Stage,
     direct: &[Module<'_>],
     native: &BTreeSet<&[u8]>,
-) -> Result<Vec<Member<'a>>> {
-    let Archive { files, exports } = inspect(bytes, stage)?;
-    if exports.keys().any(|name| native.contains(name.as_bytes())) {
-        return Err("mixed native and IR archive demand");
+) -> Result<Vec<(usize, Member<'a>)>> {
+    let mut files = Vec::new();
+    let mut exports = BTreeMap::new();
+    for (i, &archive) in archives.iter().enumerate() {
+        let archive = inspect(archive, stage)?;
+        for (name, member) in archive.exports {
+            if native.contains(name.as_bytes()) {
+                return Err("mixed native and IR archive demand");
+            }
+            if exports.insert(name, (i, member)).is_some() {
+                return Err("ambiguous cross-archive LLVM export");
+            }
+        }
+        files.push(archive.files);
     }
     let mut pending = BTreeSet::new();
     let mut seen = BTreeSet::new();
@@ -91,17 +101,22 @@ pub fn select<'a>(
         }
     }
     let mut result = Vec::new();
-    while let Some(i) = pending.pop_first() {
-        if !pending.is_empty() {
+    // GNU scans the archives in command order. A backwards demand
+    // could be selected by LLD but missed by GNU. Admit neither case.
+    while let Some((i, j)) = pending.pop_first() {
+        if pending.first().is_some_and(|&(k, _)| k == i) {
             return Err("simultaneously demanded LLVM archive members");
         }
-        seen.insert(i);
-        result.push(files[i].0);
-        for &(name, b) in &files[i].1.symbols {
+        seen.insert((i, j));
+        result.push((i, files[i][j].0));
+        for &(name, b) in &files[i][j].1.symbols {
             if b == Binding::Undefined
                 && let Some(index) = needed(name)
                 && !seen.contains(&index)
             {
+                if index.0 < i {
+                    return Err("backwards LLVM archive demand");
+                }
                 pending.insert(index);
             }
         }

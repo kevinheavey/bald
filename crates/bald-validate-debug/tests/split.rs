@@ -257,6 +257,71 @@ fn map_and_id(dir: &std::path::Path, compiler: &str, inputs: &[&[u8]]) {
     }
 }
 
+fn compile_unit(dir: &std::path::Path, source: &str, target: &str, split: bool) {
+    let run = |cmd: &mut Command| {
+        let output = cmd.current_dir(dir).output().unwrap();
+        assert!(output.status.success(), "{cmd:?} {output:?}");
+    };
+    if source.ends_with(".rs") {
+        let mut compiler = Command::new("rustc");
+        if split {
+            compiler.args(["-Csplit-debuginfo=unpacked", "-Csave-temps"]);
+        }
+        run(compiler.args([
+            "--crate-type=lib",
+            "--emit=obj",
+            "--edition=2024",
+            "-O",
+            "-g",
+            "-Cpanic=abort",
+            "-Cdwarf-version=5",
+            "-Crelocation-model=static",
+            source,
+            "-o",
+            target,
+        ]));
+    } else {
+        let mut compiler = Command::new("clang++");
+        if split {
+            compiler.arg("-gsplit-dwarf");
+        }
+        run(compiler.args([
+            "-O2",
+            "-ffreestanding",
+            "-fno-pie",
+            "-ffunction-sections",
+            "-fno-exceptions",
+            "-gdwarf-5",
+            "-c",
+            source,
+            "-o",
+            target,
+        ]));
+    }
+}
+
+fn gc_link(dir: &std::path::Path, inputs: &[&str], sha1: bool) {
+    let output = Command::new("./ld.bfd")
+        .args([
+            "--no-fork",
+            "--no-incremental",
+            "-static",
+            "--gc-sections",
+            "-e",
+            "_start",
+            if sha1 { "--build-id=sha1" } else { "--build-id=none" },
+            "--compress-debug-sections=zlib",
+            "--separate-debug-file=app.debug",
+            "-o",
+            "app",
+        ])
+        .args(inputs)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+}
+
 #[test]
 fn optimized_units_with_inline_ranges_gc_and_compressed_debug() {
     use bald_validate_debug::{Request, verify};
@@ -265,10 +330,6 @@ fn optimized_units_with_inline_ranges_gc_and_compressed_debug() {
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path();
         symlink(fs::canonicalize(&linker).unwrap(), dir.join("ld.bfd")).unwrap();
-        let run = |cmd: &mut Command| {
-            let output = cmd.current_dir(dir).output().unwrap();
-            assert!(output.status.success(), "{cmd:?} {output:?}");
-        };
         if rust {
             fs::write(
                 dir.join("inline.rs"),
@@ -281,23 +342,6 @@ fn optimized_units_with_inline_ranges_gc_and_compressed_debug() {
 "#,
             )
             .unwrap();
-            let mut compiler = Command::new("rustc");
-            if split {
-                compiler.args(["-Csplit-debuginfo=unpacked", "-Csave-temps"]);
-            }
-            run(compiler.args([
-                "--crate-type=lib",
-                "--emit=obj",
-                "--edition=2024",
-                "-O",
-                "-g",
-                "-Cpanic=abort",
-                "-Cdwarf-version=5",
-                "-Crelocation-model=static",
-                "inline.rs",
-                "-o",
-                "unit.o",
-            ]));
         } else {
             fs::write(
                 dir.join("inline.cc"),
@@ -309,37 +353,9 @@ extern "C" int _start(int x) { return twice(x) - 1; }
 "#,
             )
             .unwrap();
-            let mut compiler = Command::new("clang++");
-            if split {
-                compiler.arg("-gsplit-dwarf");
-            }
-            run(compiler.args([
-                "-O2",
-                "-ffreestanding",
-                "-fno-pie",
-                "-ffunction-sections",
-                "-fno-exceptions",
-                "-gdwarf-5",
-                "-c",
-                "inline.cc",
-                "-o",
-                "unit.o",
-            ]));
         }
-        run(Command::new("./ld.bfd").args([
-            "--no-fork",
-            "--no-incremental",
-            "-static",
-            "--gc-sections",
-            "-e",
-            "_start",
-            if rust && split { "--build-id=sha1" } else { "--build-id=none" },
-            "--compress-debug-sections=zlib",
-            "--separate-debug-file=app.debug",
-            "-o",
-            "app",
-            "unit.o",
-        ]));
+        compile_unit(dir, if rust { "inline.rs" } else { "inline.cc" }, "unit.o", split);
+        gc_link(dir, &["unit.o"], rust && split);
         let [input, program, debug] = ["unit.o", "app", "app.debug"].map(|name| fs::read(dir.join(name)).unwrap());
         let path =
             fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).find(|p| p.extension().is_some_and(|s| s == "dwo"));
@@ -388,4 +404,58 @@ extern "C" int _start(int x) { return twice(x) - 1; }
             disagreement(check(&damaged, None), "exceeds input size");
         }
     }
+}
+
+#[test]
+fn mixed_cpp_and_rust_skeletons_require_their_own_split_units() {
+    use bald_validate_debug::{Request, verify};
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    symlink(fs::canonicalize(&linker).unwrap(), dir.join("ld.bfd")).unwrap();
+    fs::write(
+        dir.join("main.cc"),
+        r#"
+inline int twice(int x) { volatile int y = x; return y * 2; }
+int unused(int x) { return twice(x) + 7; }
+extern "C" int adjust(int);
+extern "C" int _start(int x) { return adjust(twice(x)) - 1; }
+"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.join("math.rs"),
+        r#"
+#![no_std]
+#[inline(always)] fn twice(x:i32) -> i32 { core::hint::black_box(x.wrapping_mul(2)) }
+#[unsafe(no_mangle)] pub extern "C" fn adjust(x:i32) -> i32 { twice(x).wrapping_add(9) }
+#[unsafe(no_mangle)] pub extern "C" fn discarded(x:i32) -> i32 { twice(x).wrapping_add(7) }
+"#,
+    )
+    .unwrap();
+    compile_unit(dir, "main.cc", "main.o", true);
+    compile_unit(dir, "math.rs", "math.o", true);
+    gc_link(dir, &["main.o", "math.o"], true);
+    let [cpp, rust, app, debug, main_dwo] =
+        ["main.o", "math.o", "app", "app.debug", "main.dwo"].map(|name| fs::read(dir.join(name)).unwrap());
+    let path = fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.extension().is_some_and(|s| s == "dwo") && !p.ends_with("main.dwo"))
+        .unwrap();
+    let math_dwo = fs::read(&path).unwrap();
+    let check = |first: &[u8], second: Option<&[u8]>| {
+        let mut request = Request { gc_sections: true, build_id: "sha1".parse().unwrap(), ..Default::default() };
+        request.dwo.insert(b"main.dwo", first);
+        if let Some(data) = second {
+            request.dwo.insert(path.file_name().unwrap().as_encoded_bytes(), data);
+        }
+        verify(&[&cpp, &rust], &app, b"app.debug", &debug, request)
+    };
+    let report = check(&main_dwo, Some(&math_dwo)).unwrap();
+    assert_eq!((report.runtime.sections, report.runtime.fields), (2, 1));
+    assert_eq!((report.units, report.functions, report.discarded_functions), (2, 2, 2));
+    assert!(report.compressed_sections > 0 && report.inline_ranges >= 2);
+    assert!(matches!(check(&main_dwo, None), Err(Error::Unsupported(s)) if s.contains("missing compiler DWO")));
+    disagreement(check(&math_dwo, Some(&main_dwo)), "wrong split compilation unit");
 }

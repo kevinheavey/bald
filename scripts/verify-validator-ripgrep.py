@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check trusted ripgrep builds and incremental links across two reversible edits."""
+"""Check trusted ripgrep builds and incremental links across reversible edits."""
 import argparse
 import json
 from pathlib import Path
@@ -18,6 +18,13 @@ LIBS = {"grep_cli", "grep"}
 LEAF = ("crates/core/flags/hiargs.rs", "one pattern to execute a search", "one pattern to perform a search")
 DEPENDENCY = ("grep-cli/src/human.rs", '"K" => value.checked_mul(1 << 10)', '"K" => value.checked_mul(1_000)')
 EDITS = {"leaf": LEAF, "dependency": DEPENDENCY, "restore-dependency": DEPENDENCY, "restore-leaf": LEAF}
+# Isolate a release string change without editing any Rust source.
+BASE_REVISION = "bd05712fdb"
+REVISIONS = {"revision": "cc20397ea6", "restore-revision": BASE_REVISION}
+
+
+def stage_names(release):
+    return ["cold", "noop", *(REVISIONS if release else ()), *EDITS, "restart"]
 
 
 def stable_name(name):
@@ -27,7 +34,11 @@ def stable_name(name):
     return match[1] + ".rcgu.o" if match else name
 
 
-def exercise(app, label, samples):
+def exercise(app, label, samples, release):
+    if release:
+        revision = REVISIONS.get(label, BASE_REVISION)
+        version = subprocess.check_output([app, "-V"], text=True, timeout=30)
+        require(f"(rev {revision})" in version, f"wrong revision in {version}")
     cargo.capture.check_search(app)
     diagnostic = LEAF[2] if label in ("leaf", "dependency", "restore-dependency") else LEAF[1]
     run = subprocess.run([app, "--no-config"], input="", text=True, capture_output=True, timeout=30)
@@ -64,7 +75,7 @@ def inventory(records, programs, label, root):
     require(len(programs) == len(scripts) + 1 == len(SCRIPTS) + 1
             and {p.parents[2].name for p in scripts} == SCRIPTS, "unexpected native link inventory")
     active = {p: r for p, r in programs.items() if not r["fresh"]}
-    expected = programs.keys() if label == "cold" else {app} if label in EDITS else set()
+    expected = programs.keys() if label == "cold" else {app} if label in EDITS or label in REVISIONS else set()
     require(active.keys() == expected, f"{label} unexpected native rebuilds {list(active)}")
     libs = [r for r in records if r["reason"] == "compiler-artifact" and r["target"]["kind"] in (["lib"], ["rlib"])]
     cli, = [r for r in libs if r["target"]["name"] == "grep_cli"]
@@ -93,7 +104,12 @@ def stages(args, root, driver, env, samples, report):
     targets = ["--bin", "rg"]
     if args.release:
         targets.append("--release")
-    for label in ("cold", "noop", *EDITS, "restart"):
+        # The tarball has no .git. Avoid an enclosing checkout overriding
+        # RIPGREP_BUILD_GIT_HASH via the package's build script.
+        env["GIT_CEILING_DIRECTORIES"] = str(root.parent)
+    for label in stage_names(args.release):
+        if args.release:
+            env["RIPGREP_BUILD_GIT_HASH"] = REVISIONS.get(label, BASE_REVISION)
         if label in EDITS:
             file, old, new = EDITS[label]
             if label.startswith("restore-"):
@@ -114,14 +130,14 @@ def stages(args, root, driver, env, samples, report):
             if current:
                 row, = stage["links"]
                 row["stale"] = graph.reject_predecessor(args, current[0], captured[app][0])
-                if EDITS[label] == DEPENDENCY:
+                if EDITS.get(label) == DEPENDENCY:
                     archive, = [p for p, (name, _) in archives.items() if name == "grep_cli"]
                     row["stale_archive"] = graph.reject_old_input(args, current, captured[app], archive, "contradiction:")
                 # Only one prior Cargo link is needed, even for large debug builds.
                 shutil.rmtree(current[0].parent.parent)
             current = captured[app]
         check_archives(current, archives)
-        exercise(app, label, samples)
+        exercise(app, label, samples, args.release)
         report["stages"].append(stage)
         previous = programs
         yield label, current
@@ -129,27 +145,34 @@ def stages(args, root, driver, env, samples, report):
 
 def check_delta(row, release):
     label, changed = row["stage"], row["changed"]
-    if label not in EDITS:
+    if label not in EDITS and label not in REVISIONS:
         require(not changed, f"{label} unexpected changed inputs {changed}")
         return
     archives = [p for p in changed if p.startswith("lib") and p.endswith(".rlib")]
     objects = [p for p in changed if p.startswith("rg.") and p.endswith(".rcgu.o")]
-    dependency = EDITS[label] == DEPENDENCY
+    dependency = EDITS.get(label) == DEPENDENCY
     expected = LIBS if dependency else set()
     require(len(archives) == len(expected) and {p[3:].rsplit("-", 1)[0] for p in archives} == expected
             and len(archives) + len(objects) == len(changed), f"{label} unexpected inputs {changed}")
     if not dependency:
         require(objects, "missing changed rg codegen unit")
+    if release and row["route"] == "startup":
+        detail = row.get("replacement", {})
+        match = re.search(r"InspectionBytePolicy \{ bytes: (\d+), limit: (\d+) \}", detail.get("reason", ""))
+        require(detail.get("outcome") == "not tried" and match and int(match[1]) > int(match[2]) > 0,
+                f"{label} unexpected release fallback {detail}")
     if not release:
         require(len(objects) == (0 if dependency else 1), f"{label} unexpected dev objects {objects}")
         require(row["route"] in ("patch-link", "replace-link"), f"{label} expected incremental edit {row['fallback']}")
 
 
-def check_restored(stages):
+def check_restored(stages, release=False):
     # Compare Cargo's ordinary links. A valid incremental layout can
     # still retain released slots after all source changes are undone.
-    require([s["stage"] for s in stages] == ["cold", "noop", *EDITS, "restart"], "incomplete ripgrep history")
+    require([s["stage"] for s in stages] == stage_names(release), "incomplete ripgrep history")
     digests = {s["stage"]: s["output_sha256"] for s in stages}
+    if release:
+        require(digests["restore-revision"] == digests["cold"] != digests["revision"], "wrong revision reversal")
     require(digests["restore-dependency"] == digests["leaf"], "dependency reversal changed the leaf build")
     require(digests["restore-leaf"] == digests["cold"], "source reversal changed the cold build")
 
@@ -165,9 +188,9 @@ def verify(args, output):
     inputs = stages(args, root, driver, env, samples, report)
     for row in graph.publications(args, driver, output, "rg", inputs, stable_name=stable_name):
         check_delta(row, args.release)
-        exercise(output, row["stage"], samples)
+        exercise(output, row["stage"], samples, args.release)
         report["incremental"].append(row)
-    check_restored(report["stages"])
+    check_restored(report["stages"], args.release)
     require(report["validator_sha256"] == sha256_file(args.validator), "validator changed")
     return report
 
