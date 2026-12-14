@@ -211,6 +211,10 @@
    "manifest": "chromium-775573f2-775573f25968.json",
    "sha256": "244dab62163036af1c2bec1e1ca9578abf755ffd08828c78fcad902881e49272"
   },
+  "compiler-corpus": {
+   "manifest": "compiler-corpus-3d8f71962fdc-d2ab372c302d.json",
+   "sha256": "1682d0a843b164e7584ff3374456144296a907fc47c2885f1817140026f94ca2"
+  },
   "crates-mpl": {
    "manifest": "crates-mpl-0a91b8d19b2c1be6.json",
    "sha256": "2a3dc3edf149e6a5fa14643735d2eed30c509b1b00f8602f8ae586ac404a2c36"
