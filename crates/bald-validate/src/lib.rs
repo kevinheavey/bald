@@ -369,7 +369,7 @@ fn check<'a>(
     let mut exports = if let Some((req, _, _)) = request
         && options.driver.is_some()
     {
-        plugin::exports(invocation, plugin.as_ref(), &objects, &bindings, req).map_err(output_error)?
+        plugin::exports(invocation, plugin.as_ref(), &objects, &mut bindings, req).map_err(output_error)?
     } else {
         Default::default()
     };

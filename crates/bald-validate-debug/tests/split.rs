@@ -55,31 +55,41 @@ int f(int value) {return add(value);}
             let result = Command::new(compiler).current_dir(dir).args(args).output().unwrap();
             assert!(result.status.success(), "{compiler} {args:?} {result:?}");
         };
-        cc(&[
-            "-ffreestanding",
-            "-fno-pie",
-            "-ffunction-sections",
-            "-gdwarf-5",
-            "-O1",
-            "-fno-stack-protector",
-            "-fcf-protection=none",
-            "-c",
-            "a.c",
-            "b.c",
-        ]);
-        cc(&[
-            "-fuse-ld=bfd",
-            "-B./",
-            "-nostdlib",
-            "-static",
-            "-Wl,--no-incremental,--build-id=none,--separate-debug-file=app.debug,-e,_start",
-            "-o",
-            "app",
-            "a.o",
-            "b.o",
-        ]);
-        assert!(Command::new(dir.join("app")).status().unwrap().success());
-        let [a, b, app, debug] = ["a.o", "b.o", "app", "app.debug"].map(|name| fs::read(dir.join(name)).unwrap());
+        let build = || {
+            cc(&[
+                "-ffreestanding",
+                "-fno-pie",
+                "-ffunction-sections",
+                "-gdwarf-5",
+                "-O1",
+                "-fno-stack-protector",
+                "-fcf-protection=none",
+                "-c",
+                "a.c",
+                "b.c",
+            ]);
+            cc(&[
+                "-fuse-ld=bfd",
+                "-B./",
+                "-nostdlib",
+                "-static",
+                "-Wl,--no-incremental,--build-id=none,--separate-debug-file=app.debug,-e,_start",
+                "-o",
+                "app",
+                "a.o",
+                "b.o",
+            ]);
+            assert!(Command::new(dir.join("app")).status().unwrap().success());
+            let [a, b, app, debug] = ["a.o", "b.o", "app", "app.debug"].map(|name| fs::read(dir.join(name)).unwrap());
+            let options =
+                bald_validate::Options { driver: Some(bald_validate_invocation::Driver::Gnu), ..Default::default() };
+            let native = bald_validate::validate(&options, &[&a, &b], &app).unwrap();
+            let report = verify_split(&[&a, &b], &app, b"app.debug", &debug).unwrap();
+            assert_eq!(native.sections, report.runtime.sections);
+            assert!(report.line_rows >= 4);
+            (a, b, app, debug)
+        };
+        let (a, b, app, debug) = build();
         let verify =
             |first: &[u8], program: &[u8], data: &[u8]| verify_split(&[first, &b], program, b"app.debug", data);
         let coverage = verify(&a, &app, &debug).unwrap();
@@ -144,6 +154,50 @@ int f(int value) {return add(value);}
         };
         let damaged = rename(&debug);
         disagreement(verify(&rename(&a), &refresh(&app, &damaged), &damaged), "subprogram");
+        // Grow an earlier function, moving f, and change its source line.
+        let address = |app: &[u8], data: &[u8], line: usize| {
+            let elf = bald_validate_elf::parse(app).unwrap();
+            let addr = elf.symbols.iter().find(|s| s.name == b"f").unwrap().value;
+            fs::write(dir.join("lines.debug"), data).unwrap();
+            let resolved = Command::new("addr2line")
+                .current_dir(dir)
+                .args(["-e", "lines.debug", &format!("{addr:x}")])
+                .output()
+                .unwrap();
+            assert!(
+                resolved.status.success()
+                    && String::from_utf8_lossy(&resolved.stdout).trim_end().ends_with(&format!("b.c:{line}")),
+                "{resolved:?}"
+            );
+            addr
+        };
+        let old = address(&app, &debug, 3);
+        let entry = dir.join("a.c");
+        let source = fs::read_to_string(&entry).unwrap();
+        let extra = "value=copy;".repeat(20);
+        fs::write(entry, source.replace("return f(value)", &format!("volatile int copy=value;{extra}return f(value)")))
+            .unwrap();
+        let other = dir.join("b.c");
+        fs::write(&other, format!("\n\n{}", fs::read_to_string(&other).unwrap())).unwrap();
+        let (a, b, moved, mut companion) = build();
+        let current = address(&moved, &companion, 5);
+        assert_ne!(old, current);
+        let inputs = [a.as_slice(), b.as_slice()];
+        disagreement(verify_split(&inputs, &moved, b"app.debug", &debug), "checksum");
+        assert!(matches!(
+            verify_split(&inputs, &refresh(&moved, &debug), b"app.debug", &debug),
+            Err(Error::Contradiction(_))
+        ));
+        // Substitute only the old line address, retaining the new line
+        // program, symbol table and a matching debuglink checksum.
+        let line = section(&companion, b".debug_line");
+        let start =
+            companion[line.clone()].windows(8).position(|bytes| bytes == current.to_le_bytes()).unwrap() + line.start;
+        companion[start..start + 8].copy_from_slice(&old.to_le_bytes());
+        disagreement(
+            verify_split(&inputs, &refresh(&moved, &companion), b"app.debug", &companion),
+            "wrong code address",
+        );
     }
 }
 

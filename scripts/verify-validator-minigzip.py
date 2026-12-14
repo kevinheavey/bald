@@ -37,14 +37,14 @@ def environment():
             if k not in {"CFLAGS", "CPPFLAGS", "LDFLAGS", "MAKEFLAGS", "MAKEFILES"} and not k.startswith("BALD_")}
 
 
-def setup(args, cc, root):
+def setup(args, cc, root, *, shared=False):
     root.mkdir()
     data = args.zlib.read_bytes()
     require(hashlib.sha256(data).hexdigest() == ZLIB_SHA256, "wrong zlib source archive")
     with tarfile.open(fileobj=io.BytesIO(data)) as archive:
         archive.extractall(root, filter="data")
     work = root / "zlib-1.3.1"
-    subprocess.run(["sh", "./configure", "--static"], cwd=work, env=dict(environment(), CC=cc),
+    subprocess.run(["sh", "./configure", "--shared" if shared else "--static"], cwd=work, env=dict(environment(), CC=cc),
                    stdout=subprocess.DEVNULL, check=True, timeout=90)
     (root / "ld.bfd").symlink_to(args.linker)
     shim = root / "shim"

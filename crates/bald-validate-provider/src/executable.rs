@@ -16,6 +16,7 @@ struct Definition<'a> {
 #[derive(Default)]
 pub struct Exports<'a> {
     definitions: BTreeMap<&'a [u8], Definition<'a>>,
+    assigned: BTreeMap<(&'a [u8], u16), &'a [u8]>,
     soname: Option<&'a [u8]>,
     script: Script<'a>,
     markers: BTreeMap<&'a [u8], u16>,
@@ -95,16 +96,32 @@ impl<'a> Exports<'a> {
     }
 
     /// GNU publishes one absolute object for each named version definition.
-    pub fn versioned(mut self, source: &'a [u8]) -> Result<Self, ReadError> {
+    pub fn versioned(mut self, source: &'a [u8], mut localize: impl FnMut(&'a [u8])) -> Result<Self, ReadError> {
         self.script = Script::parse(Some(source))?;
-        if self.soname.is_none() || self.script.localizes_rest() || self.definitions.keys().any(|n| n.contains(&b'@')) {
-            return Err(ReadError::Unsupported("hosted version script requires exact public names".into()));
+        if self.soname.is_none() {
+            return Err(ReadError::Unsupported("hosted version script requires a SONAME".into()));
         }
         for (i, &name) in self.script.nodes().iter().enumerate() {
-            if self.definitions.contains_key(name) {
-                return Err(ReadError::Unsupported("version node shadows default export".into()));
-            }
             self.markers.insert(name, i as u16 + 2);
+        }
+        // Two versions may share the same ELF name and hash. A version
+        // index identifies the requested body, and the hidden bit decides
+        // whether a newly linked unqualified caller can select it.
+        let mut defaults = BTreeSet::new();
+        let mut versions = BTreeSet::new();
+        for (raw, definition) in std::mem::take(&mut self.definitions) {
+            let Some((name, version)) = self.script.assign(raw)? else {
+                localize(raw);
+                continue;
+            };
+            if self.markers.contains_key(name)
+                || !versions.insert((name, version & elf::VERSYM_VERSION))
+                || version & elf::VERSYM_HIDDEN == 0 && !defaults.insert(name)
+            {
+                return Err(ReadError::Unsupported("ambiguous versioned shared export".into()));
+            }
+            self.assigned.insert((name, version), raw);
+            self.definitions.insert(raw, definition);
         }
         Ok(self)
     }
@@ -204,7 +221,18 @@ impl<'a> Exports<'a> {
             }
             return Ok(());
         }
-        let f = self.definitions.remove(name).ok_or("unexpected executable export")?;
+        let raw = if self.script.nodes().is_empty() {
+            if version != elf::VER_NDX_GLOBAL || name.contains(&b'@') {
+                return Err("wrong executable export version".into());
+            }
+            name
+        } else {
+            *self
+                .assigned
+                .get(&(name, version))
+                .ok_or_else(|| format!("wrong shared export version {:?}", String::from_utf8_lossy(name)))?
+        };
+        let f = self.definitions.remove(raw).ok_or("unexpected executable export")?;
         let symbol = f.symbol;
         let value = address(f.file, symbol.section)
             .and_then(|base| base.checked_add(symbol.value))
@@ -232,13 +260,7 @@ impl<'a> Exports<'a> {
         } else {
             value
         };
-        let assigned = if self.script.nodes().is_empty() {
-            elf::VER_NDX_GLOBAL
-        } else {
-            self.script.assign(name)?.ok_or("localized hosted export")?.1
-        };
-        if version != assigned
-            || record[4] != ((symbol.bind << 4) | symbol.kind)
+        if record[4] != ((symbol.bind << 4) | symbol.kind)
             || record[5] != symbol.vis
             || matches!(symbol.kind, elf::STT_FUNC | elf::STT_GNU_IFUNC) && section.flags & 6 != 6
             || symbol.kind == elf::STT_OBJECT

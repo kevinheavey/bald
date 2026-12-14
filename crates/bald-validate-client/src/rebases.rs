@@ -29,7 +29,8 @@ pub(super) fn check(
             if client.indirect.relocated((file, r.symbol)) {
                 continue;
             }
-            if let Some(&row) = client.imported_pointers.get(&(file, r.symbol)) {
+            let published = client.published_pointers.get(&(file, r.section, r.offset)).map(|(row, _)| row);
+            if let Some(&row) = client.imported_pointers.get(&(file, r.symbol)).or(published) {
                 let name = source
                     .name
                     .strip_prefix(b".data.rel.local.DW.ref.")

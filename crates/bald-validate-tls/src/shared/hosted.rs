@@ -14,6 +14,8 @@ pub struct Prefix<'a> {
     pub data: Option<Section<'a>>,
     pub module_words: std::collections::BTreeSet<u64>,
     pub static_tls: bool,
+    /// Absolute pointer rows removed from data after the TLS records.
+    pub pointer_tail: usize,
     pairs: Option<(Section<'a>, Section<'a>)>,
     singles: Option<Slots>,
     early: Option<(usize, &'a [u8; 24])>,
@@ -60,6 +62,7 @@ impl<'a> Prefix<'a> {
             data: view.section(b".rela.dyn"),
             module_words: Default::default(),
             static_tls: false,
+            pointer_tail: 0,
             pairs: None,
             singles: None,
             early: None,
@@ -85,6 +88,7 @@ impl<'a> Prefix<'a> {
         shared: bool,
         now: bool,
         localized: bool,
+        reserved: bool,
     ) -> Result<Self, ReadError> {
         let mut layout = Self::ordinary(view);
         if !shared {
@@ -111,6 +115,11 @@ impl<'a> Prefix<'a> {
         }
         match model {
             Model::Module => {
+                // GNU absolute pointers follow the module records. The
+                // rebase pass checks them against the full loader table.
+                if reserved && !localized {
+                    layout.pointer_tail = records(&mut layout.data, &[elf::R_X86_64_64])?.data.len() / 24;
+                }
                 let rows = records(&mut layout.data, &[elf::R_X86_64_DTPMOD64, elf::R_X86_64_DTPOFF64])?;
                 // rustc localizes every TLS definition. DTPMOD64 writes
                 // one word, the next holds a link-time module offset.
@@ -167,7 +176,33 @@ impl<'a> Prefix<'a> {
                 if count == 0 {
                     return Err("missing dynamic TLS module".into());
                 }
-                let words = split(&mut layout.got, count * 16)?;
+                // In an incremental DSO the TLS pairs precede a zero reserve
+                // and possibly an alignment word. Derive the start from the
+                // writes. pairs() checks every site, symbol and addend. The
+                // ordinary GOT pass also accounts for these occupied words.
+                let words = if reserved {
+                    let addr = rows
+                        .data
+                        .as_chunks::<24>()
+                        .0
+                        .iter()
+                        .chain(layout.early.map(|(_, r)| r))
+                        .map(|r| super::long(r))
+                        .min()
+                        .ok_or("missing TLS GOT pair")?;
+                    let offset = addr.checked_sub(got.addr).ok_or("TLS pair below GOT")?;
+                    let data = got
+                        .data
+                        .get(usize::try_from(offset).map_err(|_| "TLS pair offset overflow")?..)
+                        .and_then(|s| s.get(..count * 16))
+                        .ok_or("TLS pairs outside GOT")?;
+                    let size = data.len() as u64;
+                    layout.module_words.extend((addr..addr + size).step_by(8));
+                    let offset = got.offset.checked_add(offset).ok_or("TLS file offset overflow")?;
+                    Section { addr, data, size, offset, ..got }
+                } else {
+                    split(&mut layout.got, count * 16)?
+                };
                 zero(words)?;
                 layout.pairs = Some((words, rows));
             }

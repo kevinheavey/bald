@@ -10,13 +10,14 @@ fn malformed(e: gimli::Error) -> Error {
     bad(&e.to_string())
 }
 
-pub(super) fn check(objects: &[Elf<'_>], debug: &Elf<'_>, code: &[Functions<'_>]) -> Result<(), Error> {
+pub(super) fn check(objects: &[Elf<'_>], debug: &Elf<'_>, code: &[Functions<'_>]) -> Result<usize, Error> {
     let dwarf = Dwarf::load(|id: SectionId| {
         let bytes = debug.sections.iter().find(|s| s.name == id.name().as_bytes()).map_or(&[][..], |s| s.data);
         Ok(EndianSlice::new(bytes, LittleEndian))
     })
     .map_err(malformed)?;
     let mut units = dwarf.units();
+    let mut lines = 0;
     let mut aranges = dwarf.debug_aranges.headers();
     for (object, functions) in objects.iter().zip(code) {
         let header = units.next().map_err(malformed)?.ok_or_else(|| bad("missing compilation unit"))?;
@@ -54,6 +55,36 @@ pub(super) fn check(objects: &[Elf<'_>], debug: &Elf<'_>, code: &[Functions<'_>]
         if !extents.is_empty() {
             return Err(bad("missing compilation-unit range"));
         }
+        // The input field check establishes the line program bytes. Also
+        // execute that program and check the address intervals as a debugger
+        // sees them. Here each function occupies its own input section.
+        let program = unit.line_program.clone().ok_or_else(|| unsupported("missing line program"))?;
+        let mut rows = program.rows();
+        let mut extents = functions.values().map(|f| (f.start, f.end)).collect::<std::collections::BTreeMap<_, _>>();
+        let mut active = None;
+        while let Some((header, row)) = rows.next_row().map_err(malformed)? {
+            let addr = row.address();
+            if row.end_sequence() {
+                let Some((_, end)) = active.take() else { return Err(bad("empty line sequence")) };
+                if addr != end {
+                    return Err(bad("wrong line sequence end"));
+                }
+            } else {
+                let (last, end) = match active {
+                    Some(bounds) => bounds,
+                    None => (addr, extents.remove(&addr).ok_or_else(|| bad("wrong line sequence start"))?),
+                };
+                // GCC can emit a zero-length row at the exclusive end.
+                if addr < last || addr > end || row.file(header).is_none() {
+                    return Err(bad("invalid line row"));
+                }
+                active = Some((addr, end));
+                lines += 1;
+            }
+        }
+        if active.is_some() || !extents.is_empty() {
+            return Err(bad("incomplete line sequences"));
+        }
         let mut expected = functions.values().map(|f| (f.name, f.start, f.end)).collect::<BTreeSet<_>>();
         let mut entries = unit.entries();
         while let Some(entry) = entries.next_dfs().map_err(malformed)? {
@@ -78,5 +109,5 @@ pub(super) fn check(objects: &[Elf<'_>], debug: &Elf<'_>, code: &[Functions<'_>]
     if units.next().map_err(malformed)?.is_some() {
         return Err(bad("extra compilation unit"));
     }
-    Ok(())
+    Ok(lines)
 }

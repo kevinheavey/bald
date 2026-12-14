@@ -1,5 +1,5 @@
-//! GNU hosted PIE: a growing TLS template can move downwards from the
-//! end of the GOT reservation. Preserve only the now-inactive template
+//! A growing TLS template in a hosted GNU PIE or shared library can move
+//! downwards from the end of the GOT reservation. Preserve only the now-inactive template
 //! prefix and the successive tail allocations. Active words and references
 //! are still checked against the current objects, not this history.
 use crate::{Elf, Error, LOAD, Segment, Unsupported, end, required, unique};
@@ -11,6 +11,7 @@ pub struct Template {
     prefix: std::sync::Arc<[u8]>,
     got: u64,
     capacity: u64,
+    protected: Option<(u64, u64)>,
     tail: Box<[u8]>,
     active: usize,
 }
@@ -41,7 +42,6 @@ pub fn retain(elf: &Elf<'_>, image: &[u8]) -> Result<Option<Template>, Error> {
         || init.addr >= got.addr
         || end(got.offset, got.size)? > end(load.offset, load.filesz)?
         || got.size < SPARE
-        || unique(elf, b".data.rel.ro")?.is_some()
     {
         return Ok(None);
     }
@@ -54,6 +54,7 @@ pub fn retain(elf: &Elf<'_>, image: &[u8]) -> Result<Option<Template>, Error> {
         prefix: prefix.into(),
         got: got.addr,
         capacity: got.size,
+        protected: unique(elf, b".data.rel.ro")?.map(|s| (s.addr, s.size)),
         tail: Box::default(),
         active: 0,
     }))
@@ -76,6 +77,7 @@ impl Template {
             prefix: self.prefix.clone(),
             got: self.got,
             capacity: self.capacity,
+            protected: self.protected,
             tail: tail.into(),
             active: tls.data.len(),
         }))
@@ -110,13 +112,18 @@ pub fn transfer(elf: &Elf<'_>, image: &[u8], old: Option<&Template>) -> Result<O
     if got.addr != old.got
         || end(got.addr, got.size)? != tls.addr
         || end(got.offset, got.size)? != tls.offset
-        || unique(elf, b".data.rel.ro")?.is_some()
+        || unique(elf, b".data.rel.ro")?.map(|s| (s.addr, s.size)) != old.protected
         || tls.size != tls.data.len() as u64
         || tls.size == 0
         || tls.size > consumed
     {
         return Err("invalid hosted TLS transfer".into());
     }
+    // Protected pointers keep their independently rounded quarter-sized
+    // allowance. Only the ordinary 16 KiB reserve can fund this transfer.
+    // The pointer contents are checked against current inputs on each link.
+    let extra = old.protected.map_or(0, |(_, size)| (size / 4).next_multiple_of(16));
+    let spare = end(spare, extra)?;
     let tail = range(image, tls.offset, end(got.offset, old.capacity)?)?;
     let old_start = tail.len().checked_sub(old.tail.len()).ok_or("TLS storage moved backwards")?;
     // A patch in the current slot can rewrite its active template. A
@@ -178,6 +185,31 @@ mod tests {
                 section(b".got", GOT, END - GOT - consumed),
             ],
         }
+    }
+
+    #[test]
+    fn protected_pointers_keep_their_separate_spare() {
+        let mut data = vec![0; END];
+        data[24..32].fill(5);
+        let protected = |consumed, size| {
+            let mut elf = template(&data, consumed, size);
+            let init = elf.sections[1];
+            elf.sections.push(Section {
+                name: b".data.rel.ro",
+                addr: init.addr + 8,
+                offset: init.offset + 8,
+                data: &data[24..32],
+                ..init
+            });
+            elf
+        };
+        let old = retain(&protected(0, 12), &data).unwrap().unwrap();
+        let mut edit = protected(32, 28);
+        let t = transfer(&edit, &data, Some(&old)).unwrap().unwrap();
+        assert_eq!(t.spare, SPARE - 32 + 16);
+        edit.sections.last_mut().unwrap().size = 0;
+        assert!(matches!(transfer(&edit, &data, Some(&old)), Err(Error::Malformed(_))));
+        assert!(transfer(&template(&data, 32, 28), &data, Some(&old)).is_err());
     }
 
     #[test]

@@ -119,7 +119,7 @@ fn require_native(elf: &Elf<'_>) -> Result<(), Error> {
 }
 
 impl<'a> Object<'a> {
-    fn read(bytes: &'a [u8], native_only: bool) -> Result<Self, Error> {
+    fn read(bytes: &'a [u8], native_only: bool, aliases: bool) -> Result<Self, Error> {
         use object::elf;
         let elf = parse(bytes).map_err(|error| Error::Unsupported(error.to_string()))?;
         if elf.kind != elf::ET_REL || elf.sections.is_empty() || !elf.segments.is_empty() {
@@ -136,7 +136,7 @@ impl<'a> Object<'a> {
         // Static archive lookup uses indexed names even for hidden or
         // protected definitions. Binding checks the actual chosen rows.
         let mut names = BTreeSet::new();
-        for s in elf.symbols.into_iter().filter(|s| s.bind != elf::STB_LOCAL) {
+        for (row, s) in elf.symbols.into_iter().enumerate().filter(|(_, s)| s.bind != elf::STB_LOCAL) {
             let common = s.section == usize::from(elf::SHN_COMMON);
             let tls = s.kind == elf::STT_TLS;
             let unsupported = |why: &str| {
@@ -148,6 +148,12 @@ impl<'a> Object<'a> {
             if s.bind > elf::STB_WEAK && !unique
                 || s.name.is_empty()
                 || s.name.contains(&b'@')
+                    && (!aliases
+                        || s.section == 0
+                        || (s.kind, s.bind, s.vis) != (elf::STT_FUNC, elf::STB_GLOBAL, elf::STV_DEFAULT)
+                        || s.size == 0
+                        || groups.get(s.section) != Some(&None)
+                        || elf.relas.iter().any(|r| r.symbol == row))
                 || !matches!(
                     s.kind,
                     elf::STT_NOTYPE
@@ -270,7 +276,7 @@ fn members<'a>(input: &Input<'a>) -> Result<Vec<Object<'a>>, Error> {
         {
             continue;
         }
-        let mut obj = Object::read(data, input.native_only).map_err(|error| match error {
+        let mut obj = Object::read(data, input.native_only, false).map_err(|error| match error {
             Error::Unsupported(reason) => Error::Unsupported(format!(
                 "archive member {:?} at {offset:#x}: {reason}",
                 String::from_utf8_lossy(member.name())
@@ -323,7 +329,7 @@ struct Operand {
     group: Option<usize>,
 }
 
-fn read<'a>(input: &Input<'a>, objects: &mut Vec<Object<'a>>) -> Result<Operand, Error> {
+fn read<'a>(input: &Input<'a>, objects: &mut Vec<Object<'a>>, shared: bool) -> Result<Operand, Error> {
     let start = objects.len();
     let archive = input.bytes.starts_with(&MAGIC) || input.bytes.starts_with(&THIN_MAGIC);
     if archive {
@@ -332,7 +338,7 @@ fn read<'a>(input: &Input<'a>, objects: &mut Vec<Object<'a>>) -> Result<Operand,
         if !input.thin.is_empty() {
             return Err(Error::Unsupported("thin snapshots on a direct object".into()));
         }
-        objects.push(Object::read(input.bytes, input.native_only)?);
+        objects.push(Object::read(input.bytes, input.native_only, shared)?);
     }
     Ok(Operand { objects: start..objects.len(), lazy: archive && !input.whole_archive, group: input.group })
 }
@@ -375,7 +381,7 @@ fn ordered<'a>(
                 group: input.group,
             })
         } else {
-            read(input, &mut objects)
+            read(input, &mut objects, entry.is_none())
         }
         .map_err(|e| match e {
             Error::Unsupported(reason) => Error::Unsupported(format!("input {i}: {reason}")),
@@ -392,6 +398,7 @@ fn ordered<'a>(
     if let Some(scope) = dsos {
         scope.check(&operands, &objects, &selected)?;
         if entry.is_none() {
+            scope.check_aliases(&objects)?;
             // Record the actual selected occurrence, even when a repeated
             // archive shares the very same immutable buffer.
             scope.owners = selected

@@ -1,15 +1,18 @@
-//! Exact-name version nodes, with optional final `local: *;`.
-//! No inheritance, anonymous nodes, C++ patterns or glob matching.
+//! Named GNU nodes with at most one previously declared parent.
+//! Local rules accept exact names, zlib's `_*` and a final `*` only.
 use bald_validate_elf::ReadError;
 use bald_validate_elf::ReadError::Unsupported;
 use object::elf;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default)]
 pub struct Script<'a> {
     pub(crate) nodes: Vec<&'a [u8]>,
     indices: BTreeMap<&'a [u8], u16>,
     global: BTreeMap<&'a [u8], u16>,
+    pub(crate) parents: Vec<Option<&'a [u8]>>,
+    local: BTreeSet<&'a [u8]>,
+    local_underscore: bool,
     local_rest: bool,
 }
 
@@ -19,10 +22,10 @@ impl<'a> Tokens<'a> {
     fn next(&mut self) -> Option<&'a [u8]> {
         self.0 = self.0.trim_ascii_start();
         let first = *self.0.first()?;
-        let n = if b"{}:;*".contains(&first) {
+        let n = if b"{}:;".contains(&first) {
             1
         } else {
-            self.0.iter().take_while(|&&b| !b.is_ascii_whitespace() && !b"{}:;*".contains(&b)).count()
+            self.0.iter().take_while(|&&b| !b.is_ascii_whitespace() && !b"{}:;".contains(&b)).count()
         };
         let (token, rest) = self.0.split_at(n);
         self.0 = rest;
@@ -69,28 +72,57 @@ impl<'a> Script<'a> {
             let version = script.nodes.len() as u16 + 1;
             script.indices.insert(node, version);
             tokens.require(b"{")?;
-            if tokens.eat(b"global") {
+            let explicit = tokens.eat(b"global");
+            let implicit = !explicit && !tokens.at_global_end();
+            if explicit {
                 tokens.require(b":")?;
                 if tokens.at_global_end() {
                     return Err(Unsupported("empty global version clause".into()));
                 }
-                while !tokens.at_global_end() {
-                    let name = tokens.next().ok_or_else(|| Unsupported("truncated version script".into()))?;
-                    identifier(name)?;
-                    if script.global.insert(name, version).is_some() {
-                        return Err(Unsupported("multiple versions for one exact script name".into()));
-                    }
-                    tokens.require(b";")?;
+            }
+            while !tokens.at_global_end() {
+                let name = tokens.next().ok_or_else(|| Unsupported("truncated version script".into()))?;
+                identifier(name)?;
+                if script.local.contains(name) || script.global.insert(name, version).is_some() {
+                    return Err(Unsupported("multiple versions for one exact script name".into()));
                 }
+                tokens.require(b";")?;
             }
             if tokens.eat(b"local") {
+                if implicit {
+                    return Err(Unsupported("mixed implicit global and local scopes".into()));
+                }
                 tokens.require(b":")?;
-                tokens.require(b"*")?;
-                tokens.require(b";")?;
-                script.local_rest = true;
+                loop {
+                    let name = tokens.next().ok_or_else(|| Unsupported("truncated local clause".into()))?;
+                    match name {
+                        b"*" => script.local_rest = true,
+                        b"_*" if !script.local_underscore => script.local_underscore = true,
+                        _ => {
+                            identifier(name)?;
+                            if script.global.contains_key(name) || !script.local.insert(name) {
+                                return Err(Unsupported("ambiguous local version rule".into()));
+                            }
+                        }
+                    }
+                    tokens.require(b";")?;
+                    if script.local_rest || tokens.at_global_end() {
+                        break;
+                    }
+                }
             }
             tokens.require(b"}")?;
-            tokens.require(b";")?;
+            let parent = if tokens.eat(b";") {
+                None
+            } else {
+                let name = tokens.next().ok_or_else(|| Unsupported("missing version parent".into()))?;
+                if name == node || !script.indices.contains_key(name) {
+                    return Err(Unsupported("expected a previously declared version parent".into()));
+                }
+                tokens.require(b";")?;
+                Some(name)
+            };
+            script.parents.push(parent);
         }
         if script.nodes.is_empty() {
             return Err(Unsupported("empty version script".into()));
@@ -110,7 +142,12 @@ impl<'a> Script<'a> {
         let Some(index) = name.iter().position(|&b| b == b'@') else {
             return Ok(match self.global.get(name) {
                 Some(&version) => Some((name, version)),
-                None if self.local_rest => None,
+                None if self.local_rest
+                    || self.local.contains(name)
+                    || self.local_underscore && name.starts_with(b"_") =>
+                {
+                    None
+                }
                 None => Some((name, elf::VER_NDX_GLOBAL)),
             });
         };
@@ -120,7 +157,11 @@ impl<'a> Script<'a> {
             Some(default) => (default, 0),
             None => (suffix, elf::VERSYM_HIDDEN),
         };
-        if base.is_empty() || self.global.contains_key(base) {
+        if base.is_empty()
+            || self.global.contains_key(base)
+            || self.local.contains(base)
+            || self.local_underscore && base.starts_with(b"_")
+        {
             return Err(Unsupported("ambiguous .symver assignment".into()));
         }
         let &node = self.indices.get(version).ok_or("undefined .symver version")?;

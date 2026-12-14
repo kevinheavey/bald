@@ -1,5 +1,5 @@
 //! Reconcile the loader's dynamic array with the section and table views.
-//! A one-auxiliary-entry version definition describes one parentless node.
+//! Follow the script to predict record boundaries and auxiliary names.
 use crate::script::Script;
 use crate::{Binding, HashStyle, Request, generated, half, hash, word};
 use bald_validate_dispatch as dispatch;
@@ -35,33 +35,41 @@ impl Script<'_> {
         let definitions = view.section(b".gnu.version_d").ok_or("missing .gnu.version_d")?;
         view.tags.require(elf::DT_VERDEF, definitions.addr)?;
         view.tags.require(elf::DT_VERDEFNUM, (self.nodes.len() + 1) as u64)?;
-        if definitions.info != self.nodes.len() + 1 || !definitions.size.is_multiple_of(28) {
+        if definitions.info != self.nodes.len() + 1 {
             return Err("invalid symbol version tables".into());
         }
-        let records = definitions.data.as_chunks::<28>().0;
-        if records.len() != self.nodes.len() + 1 {
-            return Err("wrong number of version definitions".into());
-        }
-        let names = std::iter::once(soname).chain(self.nodes.iter().copied());
-        for (i, (record, expected)) in records.iter().zip(names).enumerate() {
+        let mut rest = definitions.data;
+        let names = std::iter::once((soname, None)).chain(self.nodes.iter().copied().zip(self.parents.iter().copied()));
+        for (i, (expected, parent)) in names.enumerate() {
+            let size = if parent.is_some() { 36 } else { 28 };
+            let record = rest.get(..size).ok_or("truncated version definition")?;
+            rest = &rest[size..];
             let name = dynamic::string(view.strings.data, word(&record[20..]))?;
             let flags = if i == 0 { elf::VER_FLG_BASE } else { 0 };
-            let next = if i + 1 == records.len() { 0 } else { 28 };
+            let next = if i == self.nodes.len() { 0 } else { size as u32 };
+            if let Some(parent) = parent
+                && (dynamic::string(view.strings.data, word(&record[28..]))? != parent || word(&record[32..]) != 0)
+            {
+                return Err(format!("wrong parent of version definition {}", i + 1).into());
+            }
             if name != expected
                 || half(record) != elf::VER_DEF_CURRENT
                 || half(&record[2..]) != flags
                 || usize::from(half(&record[4..])) != i + 1
-                || half(&record[6..]) != 1
+                || half(&record[6..]) != 1 + u16::from(parent.is_some())
                 || word(&record[8..]) != hash::sysv(name)
                 || word(&record[12..]) != 20
                 || word(&record[16..]) != next
-                || word(&record[24..]) != 0
+                || word(&record[24..]) != (size - 28) as u32
             {
                 return Err(format!("wrong version definition {}", i + 1).into());
             }
             if i != 0 {
                 nodes.push(name);
             }
+        }
+        if !rest.is_empty() {
+            return Err("extra version definition bytes".into());
         }
         Ok(nodes)
     }

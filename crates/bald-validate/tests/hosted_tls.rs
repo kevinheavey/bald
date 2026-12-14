@@ -4,7 +4,7 @@
 #![forbid(unsafe_code)]
 mod hosted;
 
-use bald_validate::{Error, validate_invocation};
+use bald_validate::{Error, HostedHistory, validate_invocation};
 use bald_validate_capture::Replay;
 use bald_validate_elf::{Elf, Section, parse_pie};
 use std::fs;
@@ -285,7 +285,9 @@ fn shared_tls_imports_and_a_coherent_stale_reader() {
                 checked(&saved);
                 let elf = parse_pie(&saved.image).unwrap();
                 assert_eq!(elf.segments.iter().any(|p| p.kind == 7), i == 1);
-                paired_swap(&saved, &elf);
+                let bad = swapped(&saved, &elf);
+                let err = validate_invocation(&saved.invocation, &bad).unwrap_err();
+                assert!(matches!(&err,Error::Contradiction(s) if s.contains("expected target")), "{err}");
                 saved
             };
             let old = reader("-UREVERSED");
@@ -325,7 +327,7 @@ fn shared_tls_imports_and_a_coherent_stale_reader() {
     }
 }
 
-fn paired_swap(saved: &Replay, elf: &Elf<'_>) {
+fn swapped(saved: &Replay, elf: &Elf<'_>) -> Vec<u8> {
     let table = section(elf, b".dynsym");
     let names = section(elf, b".dynstr").data;
     let index = |name: &[u8]| {
@@ -355,6 +357,224 @@ fn paired_swap(saved: &Replay, elf: &Elf<'_>) {
         }
     }
     assert!(matches!(count, 2 | 4));
-    let err = validate_invocation(&saved.invocation, &bad).unwrap_err();
-    assert!(matches!(&err,Error::Contradiction(s) if s.contains("expected target")), "{err}");
+    bad
+}
+
+const MOVING: &str = r#"
+#include <stdio.h>
+extern __thread int alpha, beta;
+extern int from_alpha(int), from_beta(int);
+__thread int data[N]={VAL,[N-1]=7};
+__thread int zero[N];
+__attribute__((constructor)) static void init(void){puts("hello");}
+int (* const dispatch[2])(int)={from_alpha,from_beta};
+int FUNC(int x){return x+400;}
+int answer(int x){return x+alpha+100*beta+data[0]++ +data[N-1]+zero[N-1]++;}
+"#;
+const THREADS: &str = r#"
+#include <pthread.h>
+#include <stdio.h>
+#include <dlfcn.h>
+extern __thread int alpha, beta;
+extern int answer(int);
+typedef int (*function)(int);
+static void *task(void *p){
+    const function *table=dlsym(RTLD_DEFAULT,"dispatch");
+    if (!table) return p;
+    int first=answer(3), next=answer(3);
+    printf("%d %d %d %d\n",first,next,table[0](1),table[1](1));
+    return p;
+}
+int main(void){
+    pthread_t thread;
+    printf("%d %d\n",dlsym(RTLD_DEFAULT,"plus")!=NULL,dlsym(RTLD_DEFAULT,"more")!=NULL);
+    alpha=31;
+    beta=5;
+    task(NULL);
+    if (pthread_create(&thread,NULL,task,NULL)) return 1;
+    return pthread_join(thread,NULL);
+}
+"#;
+
+#[test]
+#[ignore = "requires GCC, glibc, Bald and the link_snapshot example"]
+fn tls_transfer_with_protected_pointers_and_renamed_exports() {
+    let side = |name: &str, value: i32| {
+        let tmp = tempfile::tempdir().unwrap();
+        let source = format!(
+            "#include <stdio.h>\n__thread int {name}={value};\nint from_{name}(int n){{return {value}+n;}}\n__attribute__((constructor)) static void init(void){{puts(\"{name}\");}}\n"
+        );
+        let link = hosted::capture(
+            tmp.path(),
+            "gcc",
+            "bfd",
+            &source,
+            &["-fPIC", "-shared", &format!("-Wl,-soname,lib{name}.so")],
+        );
+        validate_invocation(&link.invocation, &link.image).unwrap();
+        let elf = parse_pie(&link.image).unwrap();
+        assert!(elf.symbols.iter().any(|s| s.name == name.as_bytes() && s.kind == 6 && s.value == 0));
+        link
+    };
+    let alpha = side("alpha", 11);
+    let beta = side("beta", 23);
+    let check_inputs = |link: &Replay| {
+        let selected = bald_validate_invocation::select_dynamic(&link.invocation).unwrap();
+        for expected in [&alpha, &beta] {
+            assert!(selected.dsos.iter().any(|d| d.bytes.as_ref() == expected.image.as_slice()));
+        }
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fs::write(dir.join("libalpha.so"), &alpha.image).unwrap();
+    fs::write(dir.join("libbeta.so"), &beta.image).unwrap();
+    fs::write(dir.join("reader.c"), MOVING).unwrap();
+    let mut gcc = hosted::compiler(dir, "gcc", "bfd");
+    fs::write(dir.join("shim/ld.bfd"), "#!/bin/sh\nexec \"$SNAPSHOT\" run-edits frozen \"$DRIVER\" \"$@\" >pin\n")
+        .unwrap();
+    gcc.args([
+        "-Bshim/",
+        "-fuse-ld=bfd",
+        "-shared",
+        "-Wl,--incremental,--no-fork,--stats,--eh-frame-hdr,-soname,libdemo.so,--build-id=0x1234abcd",
+        "reader.o",
+        "./libalpha.so",
+        "./libbeta.so",
+        "-o",
+        "libdemo.so",
+    ]);
+    let mut publish = |n: i32, value: i32, name: &str, route: &str| {
+        if route != "null-link" {
+            assert!(
+                Command::new("gcc")
+                    .current_dir(dir)
+                    .args([
+                        "-fPIC",
+                        "-O2",
+                        "-ffunction-sections",
+                        "-fno-reorder-functions",
+                        &format!("-DN={n}"),
+                        &format!("-DVAL={value}"),
+                        &format!("-DFUNC={name}"),
+                        "-c",
+                        "reader.c"
+                    ])
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        }
+        let result = gcc.output().unwrap();
+        let log = String::from_utf8_lossy(&result.stderr);
+        assert!(result.status.success() && log.contains(&format!("{route}:")), "{log}");
+        let frozen = dir.join("frozen");
+        let saved =
+            bald_validate_capture::replay(&frozen, fs::read_to_string(dir.join("pin")).unwrap().trim()).unwrap();
+        fs::remove_dir_all(frozen).unwrap();
+        assert_eq!(saved.image, fs::read(dir.join("libdemo.so")).unwrap());
+        check_inputs(&saved);
+        saved
+    };
+    let cold = publish(3, 1, "plus", "startup");
+    let mut history = HostedHistory::start(&cold).unwrap();
+    let client = tempfile::tempdir().unwrap();
+    for name in ["libalpha.so", "libbeta.so", "libdemo.so"] {
+        fs::copy(dir.join(name), client.path().join(name)).unwrap();
+    }
+    let app = hosted::capture(
+        client.path(),
+        "gcc",
+        "bfd",
+        THREADS,
+        &["-fPIE", "-pie", "./libdemo.so", "./libalpha.so", "./libbeta.so"],
+    );
+    check_inputs(&app);
+    let selected = bald_validate_invocation::select_dynamic(&app.invocation).unwrap();
+    assert!(selected.dsos.iter().any(|d| d.bytes.as_ref() == cold.image.as_slice()));
+    validate_invocation(&app.invocation, &app.image).unwrap();
+    let run = |value: i32, names: &str| {
+        let result = Command::new(client.path().join("app")).env_clear().env("LD_LIBRARY_PATH", dir).output().unwrap();
+        assert!(result.status.success(), "{result:?}");
+        // Each call adds the two external TLS words and both local
+        // endpoints. The second call sees two per-thread increments.
+        let main = 3 + 31 + 100 * 5 + value + 7;
+        let worker = 3 + 11 + 100 * 23 + value + 7;
+        let expected =
+            format!("beta\nalpha\nhello\n{names}\n{} {} 12 24\n{} {} 12 24\n", main, main + 2, worker, worker + 2);
+        assert_eq!(result.stdout, expected.as_bytes());
+    };
+    run(1, "1 0");
+    let start = parse_pie(&cold.image).unwrap();
+    let original = section(&start, b".tdata").offset;
+    let mut previous = None;
+    for (n, value, name, names) in [(7, 2, "more", "0 1"), (3, 3, "plus", "1 0")] {
+        let edit = publish(n, value, name, "replace-link");
+        let elf = parse_pie(&edit.image).unwrap();
+        let moved = section(&elf, b".tdata");
+        let got = section(&elf, b".got");
+        assert_eq!(section(&elf, b".data.rel.ro").size, 16);
+        assert_eq!(got.offset + got.size, moved.offset);
+        assert!(moved.offset > original);
+        assert_ne!(section(&start, b".dynsym").offset, section(&elf, b".dynsym").offset);
+        reject_wrong_transfer(&mut history, &edit, &elf, original, previous);
+        previous = Some(moved.offset);
+        history.validate(&edit).unwrap();
+        run(value, names);
+    }
+    history.validate(&publish(3, 3, "plus", "null-link")).unwrap();
+    run(3, "1 0");
+}
+
+// Swap both words of each module pair, then independently swap two
+// complete pointer bindings. Every replacement target exists in scope.
+fn reject_wrong_transfer(
+    history: &mut HostedHistory,
+    edit: &Replay,
+    elf: &Elf<'_>,
+    original: u64,
+    previous: Option<u64>,
+) {
+    let mut reject = |image, reason: &str| {
+        let bad = Replay {
+            invocation: edit.invocation.clone(),
+            environment: edit.environment.clone(),
+            driver_sha256: edit.driver_sha256.clone(),
+            image,
+        };
+        let err = history.validate(&bad).unwrap_err();
+        assert!(matches!(&err, Error::Contradiction(s) if s.contains(reason)), "expected {reason}, got {err}");
+    };
+    reject(swapped(edit, elf), "expected target");
+    let table = section(elf, b".rela.dyn");
+    let mut wrong = edit.image.clone();
+    let end = (table.offset + table.size) as usize;
+    let pointers = section(elf, b".data.rel.ro");
+    for at in [end - 48, end - 24] {
+        let site = u64::from_le_bytes(wrong[at..at + 8].try_into().unwrap());
+        assert!((pointers.addr..pointers.addr + pointers.size).contains(&site));
+    }
+    for i in 12..16 {
+        wrong.swap(end - 48 + i, end - 24 + i);
+    }
+    reject(wrong, "wrong imported pointer");
+    let got = section(elf, b".got");
+    let moved = section(elf, b".tdata").offset;
+    let module = table.data.as_chunks::<24>().0.iter().find(|r| r[8..12] == 16u32.to_le_bytes()).unwrap();
+    let slot = u64::from_le_bytes(module[..8].try_into().unwrap());
+    for (offset, reason) in [
+        (original, "retired hosted TLS prefix"),
+        (moved, "unrelocated byte"),
+        (moved - 1, "GOT spare"),
+        (got.offset + slot - got.addr, "nonzero initial dynamic TLS word"),
+    ] {
+        let mut wrong = edit.image.clone();
+        wrong[offset as usize] ^= 1;
+        reject(wrong, reason);
+    }
+    if let Some(old) = previous {
+        assert!(moved < old);
+        let mut wrong = edit.image.clone();
+        wrong[old as usize] ^= 1;
+        reject(wrong, "retired hosted TLS tail");
+    }
 }

@@ -106,7 +106,8 @@ fn hex(bytes: &[u8]) -> String {
     name
 }
 
-fn digest(bytes: &[u8]) -> String {
+/// SHA-256 in the hexadecimal form used by the pinned snapshot format.
+pub fn digest(bytes: &[u8]) -> String {
     hex(&Sha256::digest(bytes))
 }
 
@@ -385,7 +386,8 @@ fn hash_name(name: &str) -> bool {
     name.len() == 64 && name.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-fn verified_file(path: &Path, expected: &str) -> io::Result<Vec<u8>> {
+/// Read a regular file only if its bytes match an independently supplied pin.
+pub fn verified_file(path: &Path, expected: &str) -> io::Result<Vec<u8>> {
     let metadata = path.symlink_metadata()?;
     if !hash_name(expected) || !metadata.is_file() {
         return Err(invalid("expected a regular file and SHA-256 digest"));
