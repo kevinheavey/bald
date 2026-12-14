@@ -87,9 +87,13 @@ fn link_command<'a>(dir: &'a Path, versions: bool, files: &[&str]) -> impl Fn(&s
 }
 
 fn publication_args(dir: &Path, versions: bool, files: &[&str]) -> Vec<String> {
+    driver_args(dir, "gcc", versions, files)
+}
+
+fn driver_args(dir: &Path, cc: &str, versions: bool, files: &[&str]) -> Vec<String> {
     // Obtain the host's CRT paths and library search order once. Run the
     // linker directly so GCC cannot unlink the output after SIGABRT.
-    let mut gcc = hosted::compiler(dir, "gcc", "bfd");
+    let mut gcc = hosted::compiler(dir, cc, "bfd");
     fs::write(dir.join("shim/ld.bfd"), "#!/bin/sh\nprintf '%s\\0' \"$@\" >arguments\n").unwrap();
     if versions {
         fs::write(dir.join("exports.map"), "DEMO_1 { global: plus; counter; }; DEMO_2 { global: second; answer; };")

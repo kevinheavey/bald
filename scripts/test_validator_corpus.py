@@ -190,6 +190,20 @@ class Corpus(unittest.TestCase):
         with patch.object(sys, "argv", args), patch.object(sys, "stderr"), self.assertRaises(SystemExit):
             survey.main()
 
+    def test_checked_field_inventory_must_balance(self):
+        run = self.result(["pin"])
+        value = json.loads(run.stdout)
+        counts = value["counts"]
+        counts.update(relocation_fields=1, checked_relocations={"42": {"direct": 1}})
+        run.stdout = json.dumps(value)
+        self.assertEqual(survey.verdict(run, ["pin"])["counts"], counts)
+        for bad in ({}, {"42": {"direct": True}}, {"42": {"direct": 1, "got_slot": 1}},
+                    {"42": {}}, {"42": None}, {"2": {"field": -1}, "9": {"direct": 2}}):
+            counts["checked_relocations"] = bad
+            run.stdout = json.dumps(value)
+            with self.assertRaisesRegex(ValueError, "inventory"):
+                survey.verdict(run, ["pin"])
+
     def test_scorecard_review_requires_the_same_pinned_coverage(self):
         pin, _ = self.snapshot([])
         old = self.root / "prior.json"
@@ -323,8 +337,9 @@ class CompilerProbe(unittest.TestCase):
             wrapper = shim / "ld.bfd"
             wrapper.write_text('#!/bin/sh\nexec "$SNAPSHOT" run-edits cold "$DRIVER" "$@" >pin\n')
             wrapper.chmod(0o700)
+            subprocess.run(["ar", "rcs", "unused.a"], cwd=root, check=True)
             subprocess.run(["gcc", "-B", shim, "-fuse-ld=bfd", "-fno-use-linker-plugin",
-                            "-Wl,--no-fork,--incremental", "-pie", "-x", "c", "-", "-o", "app"],
+                            "-Wl,--no-fork,--incremental,--threads=1", "-pie", "unused.a", "-x", "c", "-", "-o", "app"],
                            env=dict(os.environ, DRIVER=str(driver), SNAPSHOT=str(snapshot)), cwd=root,
                            input=b"int main(void) { return 0; }", check=True, timeout=30)
             cold = root / "cold"
@@ -342,6 +357,30 @@ class CompilerProbe(unittest.TestCase):
             self.assertIn("unrelocated byte", row["diagnostic"])
             self.assertEqual(row["reduced_argv"], [str(validator), "--replay-capture", str(root / "stale"), stale["pin"]])
             run = subprocess.run(row["reduced_argv"], capture_output=True, text=True, timeout=30)
+            self.assertEqual((run.returncode, run.stderr.strip()), (1, row["diagnostic"]))
+            reducer = os.environ.get("BALD_INTERNAL_TEST_REDUCER")
+            if not reducer:
+                return
+            (root / "unused.a").unlink()
+            saved = root / "regression"
+            command = [reducer, saved, "--replay-capture", cold, pin, "--after", cold, pin,
+                       "--after", cold, pin, "--after", root / "stale", stale["pin"]]
+            subprocess.run(command, check=True, capture_output=True, timeout=45)
+            case = json.loads((saved / "regression.json").read_bytes())
+            self.assertEqual(case["original_failed_capture"], 3)
+            self.assertEqual(case["first_failure"], row["diagnostic"])
+            self.assertEqual(len(case["validator_args"]), 3)
+            manifest = json.loads((saved / "0/manifest.json").read_bytes())
+            self.assertNotIn("--threads=1", manifest["record"]["argv"])
+            self.assertNotIn("unused.a", manifest["record"]["argv"])
+            self.assertFalse(any(Path(f["path"]).name == "unused.a" for f in manifest["files"]))
+            original = json.loads((cold / "manifest.json").read_bytes())
+            self.assertTrue(any(Path(f["path"]).name == "unused.a" for f in original["files"]))
+            self.assertEqual(manifest["output_sha256"], original["output_sha256"])
+            self.assertEqual(sha256_file(cold / "manifest.json"), pin)
+            shutil.rmtree(cold)
+            shutil.rmtree(root / "stale")
+            run = subprocess.run([validator, *case["validator_args"]], capture_output=True, text=True, timeout=30)
             self.assertEqual((run.returncode, run.stderr.strip()), (1, row["diagnostic"]))
 
     def test_pinned_workload_gate(self):

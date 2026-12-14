@@ -59,6 +59,7 @@ fn run(
             history.validate(&current).map_err(failure)?;
         }
         r.stage += 1;
+        r.previous(Some(&current.image));
         let last = last.load(Some(current))?;
         r.invocation(&last.invocation, &last.image);
         return finish(history.validate(&last));
@@ -85,6 +86,7 @@ fn run(
     r.planned = Some(stages.len() + 1);
     let files = bald_validate_capture::files::Stage::read(&raw.paths)?;
     let objects = files.inputs();
+    r.previous(stages.last().map(|s| s.image.as_slice()));
     r.direct(&raw, &objects, &files.image);
     if relocatable {
         let c = bald_validate_relocatable::validate(&objects, &files.image).map_err(|e| failure(e.into()))?;

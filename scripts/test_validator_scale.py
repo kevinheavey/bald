@@ -108,6 +108,29 @@ class Scale(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "changed steady replay"):
                 scale.measure("profiler", self.capture, self.work, stages, 12)
 
+    def test_review_route_changes_missing_controls_and_coverage(self):
+        sample = self.measure(self.profile)
+        for row in sample["stages"]:
+            row["validation"]["verdict"] = dict(established=["mapping"], excluded={}, counts={"sections": 2})
+        report = dict(status="verified", planned=2, completed=2, package="bald", tools_sha256={},
+                      steady_replays=12, trials=[dict(copy.deepcopy(sample), direction=d, repetition=1)
+                                                for d in ("add", "remove")])
+        changed = copy.deepcopy(report)
+        self.assertFalse(scale.compare(report, changed)["review"])
+        leaf = changed["trials"][0]["stages"][2]
+        leaf.update(route="startup", fallback="inspection limit")
+        leaf["validation"]["verdict"]["counts"]["sections"] = 1
+        changed["trials"][1]["stages"][1]["pin"] = "other"
+        changed["trials"][1]["stages"][1]["validation"]["pin"] = "other"
+        diff = scale.compare(report, changed)
+        self.assertEqual(diff["review"], {"add/1/leaf": ["route changed", "changed coverage"]})
+        self.assertEqual(diff["route_changes"]["add/1/leaf"][1]["route"], "startup")
+        self.assertEqual(len(diff["matched_pin_deltas"]), 8)
+        self.assertEqual(diff["verified_links"], 10)
+        leaf["stale"]["status"] = "verified"
+        with self.assertRaisesRegex(ValueError, "missing stale"):
+            scale.compare(report, changed)
+
     def test_summary_keeps_directions_routes_and_stages_separate(self):
         trial = dict(self.measure(self.profile), direction="add")
         repeat = copy.deepcopy(trial)

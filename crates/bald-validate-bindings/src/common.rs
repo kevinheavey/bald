@@ -1,4 +1,4 @@
-//! GNU static COMMON symbols. Derive which names need space before
+//! GNU COMMON symbols. Derive which names need space before
 //! inspecting their proposed order in the output symbol table.
 use crate::{Bindings, Definition, Error, SHN_COMMON, gc::Discarded, label};
 use bald_validate_elf::{Elf, Symbol};
@@ -41,21 +41,21 @@ impl<'a> Bindings<'a> {
         });
     }
 
-    /// Check an unstripped executable with COMMON slots packed at the start
-    /// of .bss. Ordinary placement checks the remaining contributions and
-    /// the exact section extent. No slot order is prescribed.
-    pub fn common_prefix(
+    /// COMMON slots start at offset zero or follow the ordinary .bss
+    /// contributions in hosted GNU links. Placement checks the exact extent.
+    pub fn common_end(
         &mut self,
         objects: &[Elf<'_>],
         dead: &Discarded,
         out: &Elf<'_>,
         gc: bool,
+        mut end: u64,
     ) -> Result<u64, Error> {
         if self.commons.is_empty() {
-            return Ok(0);
+            return Ok(end);
         }
-        if out.kind != 2 || out.symbols.is_empty() {
-            return Err(Error::Unsupported("COMMON needs an unstripped static executable".into()));
+        if out.symbols.is_empty() {
+            return Err(Error::Unsupported("COMMON needs an unstripped executable".into()));
         }
         let mut live = BTreeSet::new();
         if gc {
@@ -108,7 +108,6 @@ impl<'a> Bindings<'a> {
         }
         slots.sort_unstable();
         let mut packed = true;
-        let mut end = 0u64;
         for (start, align, size) in slots {
             if start < end {
                 return Err(Error::Contradiction("overlapping COMMON slots".into()));

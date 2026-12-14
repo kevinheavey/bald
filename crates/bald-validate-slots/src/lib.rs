@@ -9,7 +9,7 @@ use bald_validate_elf::{Elf, ReadError, Section, parse, parse_pie};
 use bald_validate_invocation::{Invocation, Origin, select_dynamic};
 use bald_validate_merge::is_merge;
 use bald_validate_merge::prior::{self, Span};
-use bald_validate_placement::ordinary::{Prior, Released};
+use bald_validate_placement::ordinary::{Entries, Prior, Released};
 use std::collections::{BTreeMap, BTreeSet};
 
 type Id = (usize, usize);
@@ -53,6 +53,7 @@ pub struct Baseline {
     members: Members,
     owners: Vec<Origin>,
     pool: Option<(u64, Box<[u8]>)>,
+    exceptions: Option<(u64, Box<[u8]>)>,
 }
 
 // Key by absolute address, retaining the original input position and
@@ -207,6 +208,12 @@ fn snapshot(
         members,
         owners,
         pool,
+        exceptions: if cold.sections.iter().any(|s| s.name == b".gcc_except_table") {
+            let (_, s) = output(cold, b".gcc_except_table")?;
+            Some((s.addr, s.data.into()))
+        } else {
+            None
+        },
     })
 }
 
@@ -233,7 +240,7 @@ pub struct Inputs<'a> {
     step: Option<Step<'a>>,
     pub main: Option<Id>,
     /// Stable, unambiguous function identities at released shared-library entries.
-    pub entries: BTreeMap<Id, Vec<u8>>,
+    pub entries: BTreeMap<Id, Entries>,
     pub prior: Prior,
     pub released: BTreeMap<usize, Released>,
     /// Old payloads for plain, relocation-free read-only sections that
@@ -322,6 +329,13 @@ pub fn inputs<'a>(
         if prior.sections.len() != obj.sections.len() {
             return Err(Unsupported("edited object changed section count".into()));
         }
+        if initial.soname.is_some() {
+            for sym in bald_validate_history::forward::candidates(&prior) {
+                if sym.vis == 0 {
+                    retired.entries.entry((file, sym.section)).or_default().push((sym.value, sym.name.to_vec()));
+                }
+            }
+        }
         for (i, (&a, &b)) in prior.sections.iter().zip(&obj.sections).enumerate() {
             if (a.name == b".text" || a.name.starts_with(b".text.")) && a.size != b.size {
                 if initial.gc_sections
@@ -340,23 +354,7 @@ pub fn inputs<'a>(
                         .iter()
                         .any(|sym| sym.name == b"main" && (sym.section, sym.value, sym.bind, sym.kind) == (i, 0, 1, 2))
                 };
-                if initial.soname.is_some() {
-                    let whole = |sym: &&bald_validate_elf::Symbol<'_>| {
-                        (sym.section, sym.value, sym.bind, sym.kind, sym.vis) == (i, 0, 1, 2, 0) && !sym.name.is_empty()
-                    };
-                    let mut old = prior.symbols.iter().filter(whole);
-                    let mut new = obj.symbols.iter().filter(whole);
-                    if let (Some(from), Some(to)) = (old.next(), new.next())
-                        && old.next().is_none()
-                        && new.next().is_none()
-                        && from.size == a.size
-                        && from.size >= 5
-                        && to.size == b.size
-                        && from.name == to.name
-                    {
-                        retired.entries.insert((file, i), from.name.to_vec());
-                    }
-                } else if main(&prior) && main(obj) && retired.main.replace((file, i)).is_some() {
+                if initial.soname.is_none() && main(&prior) && main(obj) && retired.main.replace((file, i)).is_some() {
                     return Err(Unsupported("ambiguous changed main function".into()));
                 }
                 retired.prior.text.insert((file, i), a.size);
@@ -393,8 +391,14 @@ pub fn inputs<'a>(
 }
 
 impl Inputs<'_> {
-    pub fn original_rodata(&self) -> Option<(u64, &[u8])> {
-        self.step.as_ref()?.initial.pool.as_ref().map(|(addr, data)| (*addr, data.as_ref()))
+    pub fn original(&self, output: &[u8]) -> Option<(u64, &[u8])> {
+        let initial = self.step.as_ref()?.initial;
+        let saved = match output {
+            b".rodata" => &initial.pool,
+            b".gcc_except_table" => &initial.exceptions,
+            _ => return None,
+        };
+        saved.as_ref().map(|(addr, data)| (*addr, data.as_ref()))
     }
 
     // When a growing section moves past a previous replacement, the old
@@ -481,20 +485,12 @@ impl<'a> Inputs<'a> {
                 new.len()
             )));
         }
-        // A retired entry can still be reached by an unedited direct
-        // caller. Keep only unambiguous, whole-slot strong definitions.
-        let mut names = BTreeMap::new();
-        for sym in &prior.symbols {
-            if (sym.bind, sym.kind, sym.value) == (1, 2, 0)
-                && !sym.name.is_empty()
-                && sym.size >= 5
-                && let Ok(slot) = cold.binary_search(&sym.section)
-                && sym.size == prior.sections[sym.section].size
-            {
-                names.entry(slot).and_modify(|n| *n = None).or_insert(Some(sym.name));
+        let mut functions = BTreeMap::<usize, Entries>::new();
+        for sym in bald_validate_history::forward::candidates(prior) {
+            if let Ok(slot) = cold.binary_search(&sym.section) {
+                functions.entry(slot).or_default().push((sym.value, sym.name.to_vec()));
             }
         }
-        let functions = names.into_iter().filter_map(|(slot, name)| Some((slot, name?.to_vec()))).collect();
         let cold = cold
             .into_iter()
             .map(|i| {

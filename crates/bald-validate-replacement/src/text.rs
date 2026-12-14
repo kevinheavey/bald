@@ -53,9 +53,6 @@ pub fn update_text(
         let obj = objects.get(file).ok_or("missing edited object")?;
         if let Some(group) = previous.released.get(&file) {
             for (index, &(address, size)) in group.addresses.iter().enumerate() {
-                if let Some(name) = group.functions.get(&index) {
-                    old_functions.insert(address, name.as_slice());
-                }
                 if size == 0 {
                     continue;
                 }
@@ -64,6 +61,9 @@ pub fn update_text(
                     || slots.insert(address, Slot { size, used: 0 }).is_some()
                 {
                     return Err("invalid collected text slot".into());
+                }
+                for (offset, name) in group.functions.get(&index).into_iter().flatten() {
+                    old_functions.insert(address + offset, name.as_slice());
                 }
             }
             live.extend(group.live.iter().map(|&i| (file, i)));
@@ -85,8 +85,8 @@ pub fn update_text(
             {
                 return Err("invalid released text slot".into());
             }
-            if let Some(name) = previous.entries.get(&id) {
-                old_functions.insert(old.address, name.as_slice());
+            for (offset, name) in previous.entries.get(&id).into_iter().flatten() {
+                old_functions.insert(old.address + offset, name.as_slice());
             }
             live.insert(id);
         }
@@ -172,16 +172,17 @@ pub fn update_text(
         cursor = address + slot.size;
         let start = address + slot.used - text.addr;
         let gap = &text.data[start as usize..(cursor - text.addr) as usize];
-        let gap = if slot.used == 0 && gap.starts_with(&[0xe9]) {
-            let name = old_functions.get(&address).ok_or("unidentified released code jump")?;
+        let mut gap = gap;
+        while let Some(skip) = gap.iter().position(|&b| b != 0xcc) {
+            gap = &gap[skip..];
+            let site = cursor - gap.len() as u64;
+            if slot.used != 0 || gap[0] != 0xe9 {
+                return Err(format!("unexplained released code at {site:#x}").into());
+            }
+            let name = old_functions.get(&site).ok_or("unidentified released code jump")?;
             let (code, rest) = gap.split_first_chunk::<5>().ok_or("truncated released code jump")?;
-            jumps.push((address, *name, code));
-            rest
-        } else {
-            gap
-        };
-        if gap.iter().any(|&b| b != 0xcc) {
-            return Err(format!("unexplained released code at {:#x}", text.addr + start).into());
+            jumps.push((site, *name, code));
+            gap = rest;
         }
     }
     // A later DSO replacement can repack the previously checked range

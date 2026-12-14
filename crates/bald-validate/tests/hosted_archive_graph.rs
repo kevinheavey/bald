@@ -110,7 +110,7 @@ extern __typeof__(second) pick __attribute__((alias("second"),visibility("hidden
         }
         // The back edge from first() pulls helper on a group rescan.
         // Change the thin index and the size of the referenced object.
-        let padding = if i == 1 { "int growth[128]={1};" } else { "" };
+        let padding = ["int datum=1;", "int growth[128]={1};", "int datum=2;", "int value=2;"][i];
         fs::write(
             dir.join("helper.c"),
             format!("extern int bonus(void); int helper(void){{return bonus();}} {padding}"),
@@ -142,7 +142,7 @@ extern __typeof__(second) pick __attribute__((alias("second"),visibility("hidden
     run(dir, "ar", &["crsDT", "without.a", "helper.o"]);
     let without = fs::read(dir.join("without.a")).unwrap();
     tmp.close().unwrap();
-    let mut previous: Option<bald_validate_invocation::Input> = None;
+    let mut history: Vec<bald_validate_invocation::Input> = Vec::new();
     for (step, ((bundle, pin, image), members)) in captures.into_iter().zip(steps).enumerate() {
         let mut saved = replay(&bundle, pin.trim()).unwrap();
         assert!(!saved.invocation.cwd.exists());
@@ -165,27 +165,34 @@ extern __typeof__(second) pick __attribute__((alias("second"),visibility("hidden
         check(&saved, matches!(step, 1 | 2));
         let pos = saved.invocation.inputs.iter().position(|x| x.path.ends_with("early.a")).unwrap();
         let current = saved.invocation.inputs[pos].clone();
-        if let Some(old) = previous
-            && step <= 2
-        {
+        if let Some(old) = history.last() {
+            let mut mixed = saved.invocation.clone();
+            mixed.inputs[pos].thin[0] = old.thin[0].clone();
+            let err = validate_invocation(&mixed, &saved.image).unwrap_err();
             assert_ne!(old.bytes, current.bytes);
             assert_eq!(
                 old.thin[0].len().cmp(&current.thin[0].len()),
-                if step == 1 { std::cmp::Ordering::Less } else { std::cmp::Ordering::Greater }
+                [std::cmp::Ordering::Less, std::cmp::Ordering::Greater, std::cmp::Ordering::Equal][step - 1]
             );
-            saved.invocation.inputs[pos].thin[0] = old.thin[0].clone();
+            let why = if step == 3 { "archive index mismatch" } else { "size mismatch" };
+            assert!(matches!(&err,Error::Unsupported(s) if s.contains(why)), "{err:?}");
+        }
+        if step == 2 {
+            // Identical name, index and size. Only the contributed bytes changed.
+            assert_eq!(history[0].bytes, current.bytes);
+            saved.invocation.inputs[pos].thin[0] = history[0].thin[0].clone();
             let err = validate_invocation(&saved.invocation, &saved.image).unwrap_err();
-            assert!(matches!(&err,Error::Unsupported(s) if s.contains("size mismatch")), "{err:?}");
+            assert!(matches!(&err,Error::Contradiction(s) if s.contains("unrelocated byte")), "{err:?}");
         }
         if step == 3 {
             // Without the strong marker, the tentative definition would
-            // need a COMMON slot. Those still require a static executable.
+            // need a COMMON slot, unsupported in this reserved layout.
             saved.invocation.inputs[pos].bytes = without.clone().into();
             saved.invocation.inputs[pos].thin.truncate(1);
             let err = validate_invocation(&saved.invocation, &saved.image).unwrap_err();
             assert!(matches!(&err,Error::Unsupported(s) if s.contains("COMMON")), "{err:?}");
         }
-        previous = Some(current);
+        history.push(current);
     }
 }
 
@@ -226,5 +233,41 @@ fn check(saved: &Replay, strong: bool) {
             let err = validate_invocation(&saved.invocation, &wrong).unwrap_err();
             assert!(matches!(&err,Error::Contradiction(s) if s.contains("expected target")), "{err:?}");
         }
+    }
+}
+
+#[test]
+#[ignore = "requires GCC, GNU ar, glibc, Bald and link_snapshot"]
+fn hosted_common_coalesces_size_and_alignment_after_bss() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fs::write(dir.join("other.c"), "long marker[1] __attribute__((aligned(64)));").unwrap();
+    run(dir, "gcc", &["-fcommon", "-O2", "-fPIE", "-c", "other.c"]);
+    let saved = hosted::capture(
+        dir,
+        "gcc",
+        "bfd",
+        r#"
+#include <stdio.h>
+long marker[4];
+long *volatile slot = marker + 2;
+int main(void) { marker[2] = 42; printf("%ld %ld\n", *slot, marker[3]); }
+"#,
+        &["-fcommon", "-fPIE", "-pie", "other.o", "-Wl,--build-id=0x1234abcd"],
+    );
+    validate_invocation(&saved.invocation, &saved.image).unwrap();
+    assert_eq!(Command::new(dir.join("app")).output().unwrap().stdout, b"42 0\n");
+    let elf = bald_validate_elf::parse_pie(&saved.image).unwrap();
+    let index = elf.symbols.iter().position(|s| s.name == b"marker").unwrap();
+    let marker = elf.symbols[index];
+    let bss = elf.sections[marker.section];
+    assert_eq!((marker.value - bss.addr, marker.size, bss.align), (64, 32, 64));
+    let table = elf.sections.iter().find(|s| s.name == b".symtab").unwrap();
+    let at = table.offset as usize + 24 * index;
+    for (field, value, reason) in [(16, 8, "wrong COMMON"), (8, bss.addr, "overlapping COMMON")] {
+        let mut changed = saved.image.clone();
+        changed[at + field..at + field + 8].copy_from_slice(&value.to_le_bytes());
+        let err = validate_invocation(&saved.invocation, &changed).unwrap_err();
+        assert!(matches!(&err, Error::Contradiction(s) if s.contains(reason)), "{err}");
     }
 }

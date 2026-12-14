@@ -14,9 +14,11 @@ pub(super) fn parse<'a>(
     words: &'a [String],
     files: &mut Files<'_>,
 ) -> Result<(Flags<'a>, Option<GccPlugin>), Error> {
-    let [flag, plugin, wrapper, resolution, rest @ ..] = words else { return Ok((options::parse(words)?, None)) };
+    let [flag, plugin, wrapper, resolution, rest @ ..] = words else {
+        return Ok((options::parse(driver, words)?, None));
+    };
     if flag != "-plugin" || driver != Driver::Gnu {
-        return Ok((options::parse(words)?, None));
+        return Ok((options::parse(driver, words)?, None));
     }
     let bad = || Unsupported("expected GCC's ordinary linker plugin options".into());
     let plugin = Path::new(plugin);
@@ -31,7 +33,7 @@ pub(super) fn parse<'a>(
     }
     const PASS: &str = "-plugin-opt=-pass-through=";
     let n = rest.iter().take_while(|word| word.starts_with(PASS)).count();
-    let flags = options::parse(&rest[n..])?;
+    let flags = options::parse(driver, &rest[n..])?;
     if flags.chroot.is_some() || flags.shared && flags.soname.is_none() {
         return Err(bad());
     }

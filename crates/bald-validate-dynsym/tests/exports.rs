@@ -278,6 +278,8 @@ fn version_policy_comes_from_the_requested_script() {
         b"V1 { global: left; local: left; };",
         b"V1 {}; V1 {};",
         b"V1 { global: left; }; V2 { global: left; };",
+        b"V1 { global: left; left; };",
+        b"V1 { local: *; }; V2 { local: *; };",
     ] {
         let other = Request { version_script: Some(unsupported), ..req };
         assert!(matches!(validate(&input, &output, other), Err(ReadError::Unsupported(_))));

@@ -249,7 +249,14 @@ fn no_best_effort_expansion_or_search_on_incomplete_inputs() {
         "ld.bfd -l",
         "ld.bfd -l:",
         "ld.lld --entry=",
-        "ld.bfd -shared -pie x.o",
+        "ld.lld -shared -pie x.o",
+        "ld.lld -pie -shared x.o",
+        "ld.lld -nopie x.o",
+        "ld.lld --nopie x.o",
+        "ld.lld --no-build-id x.o",
+        "ld.lld -undefined-version x.o",
+        "ld.lld -export-dynamic-symbol=x x.o",
+        "ld.bfd --incremental-full x.o",
         "ld.lld -r x.o",
         "ld.bfd --unknown x.o",
     ] {
@@ -451,5 +458,24 @@ fn exact_allocator_export_arguments_are_inventory_only() {
         raw.push(format!("--export-dynamic-symbol{suffix}").into());
         assert!(matches!(inventory(&raw), Err(Error::Unsupported(_))));
         raw.pop();
+    }
+}
+
+#[test]
+fn mode_selection_uses_driver_and_argument_order() {
+    for (argv, pie, shared) in [
+        ("ld.bfd -shared -pie", true, false),
+        ("ld.bfd -pie -shared", false, true),
+        ("ld.bfd -shared -no-pie", false, false),
+        ("ld.bfd -pie -shared -no-pie", false, false),
+        ("ld.lld -pie -shared -no-pie", false, true),
+        ("ld.lld -no-pie -shared", false, true),
+        ("ld.bfd -pie --nopie", false, false),
+        ("ld.bfd -shared -nopie --build-id --no-build-id", false, false),
+    ] {
+        let args: Vec<OsString> = argv.split_ascii_whitespace().chain(["x.o"]).map(Into::into).collect();
+        let cmd = capture_with(Path::new("/work"), &args, |_| Ok(vec![1])).unwrap();
+        assert_eq!((cmd.pie, cmd.shared), (pie, shared), "{argv}");
+        assert_eq!(cmd.build_id, bald_validate_build_id::BuildId::default());
     }
 }

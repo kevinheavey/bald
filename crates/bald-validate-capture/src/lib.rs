@@ -6,6 +6,9 @@
 #![forbid(unsafe_code)]
 pub mod files;
 pub mod members;
+pub mod reduction;
+#[cfg(target_os = "linux")]
+mod watch;
 
 use bald_validate_invocation::{Invocation, inventory_with};
 use serde::{Deserialize, Serialize};
@@ -81,6 +84,8 @@ pub type Discover =
     fn(&Record, &[OsString], &mut dyn FnMut(&Path) -> io::Result<Vec<u8>>) -> io::Result<(Invocation, Vec<PathBuf>)>;
 
 pub struct Prepared {
+    #[cfg(target_os = "linux")]
+    watches: watch::Watches,
     generations: Vec<(PathBuf, Generation)>,
     sidecars: Vec<PathBuf>,
     manifest: Manifest,
@@ -261,8 +266,9 @@ impl Record {
 
     /// The caller identifies the actual executable and its argv[0] spelling.
     /// Keep the working tree unchanged from this call through seal(). The
-    /// recorder trusts the process to use these paths. Endpoint checks cannot
-    /// detect all temporary redirects, transient hits or coarse-clock writes.
+    /// recorder trusts the process to use these paths. Linux also monitors
+    /// temporary redirects and writes on local filesystems. Mount changes,
+    /// mmap writes and remote mutations can escape filesystem notifications.
     pub fn prepare(self, driver: &Path) -> io::Result<Prepared> {
         self.prepare_using(driver, ordinary, true)
     }
@@ -276,11 +282,18 @@ impl Record {
 
     fn prepare_using(self, driver: &Path, discover: Discover, prefix_only: bool) -> io::Result<Prepared> {
         let argv = self.arguments(driver)?;
+        #[cfg(target_os = "linux")]
+        let mut watches = watch::Watches::new()?;
+        #[cfg(target_os = "linux")]
+        watches.track(driver)?;
         let (driver_sha256, generation) = read_generation(driver, |_| Ok(()))?;
         let mut generations = vec![(driver.to_owned(), generation)];
         let mut files = Vec::new();
-        let (link, sidecars) =
-            discover(&self, &argv, &mut |path| observe(path, &mut files, &mut generations, prefix_only))?;
+        let (link, sidecars) = discover(&self, &argv, &mut |path| {
+            #[cfg(target_os = "linux")]
+            watches.track(path)?;
+            observe(path, &mut files, &mut generations, prefix_only)
+        })?;
         let mut unique = BTreeSet::new();
         for path in &sidecars {
             if path == &link.output
@@ -299,7 +312,14 @@ impl Record {
             unchecked: link.unchecked,
             output_sha256: String::new(),
         };
-        Ok(Prepared { generations, manifest, output: link.output, sidecars })
+        Ok(Prepared {
+            #[cfg(target_os = "linux")]
+            watches,
+            generations,
+            manifest,
+            output: link.output,
+            sidecars,
+        })
     }
 }
 
@@ -438,6 +458,8 @@ impl Prepared {
                 return Err(changed(&path));
             }
         }
+        #[cfg(target_os = "linux")]
+        self.watches.check()?;
         let bytes = serde_json::to_vec_pretty(manifest)?;
         File::create_new(dir.join("manifest.json"))?.write_all(&bytes)?;
         Ok(digest(&bytes))

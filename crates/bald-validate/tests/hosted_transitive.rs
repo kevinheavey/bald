@@ -273,6 +273,14 @@ fn diamond_search_and_version_binding_follow_distinct_loader_rules() {
     fs::write(dir.join("map"), "LEAF_1 { global: target; };").unwrap();
     let definition =
         |value| format!(".globl target; .type target,@function; target: mov ${value},%eax; ret; .size target,.-target");
+    // Two providers have identical SONAME and symbol spelling. Only
+    // the private one satisfies the wrappers' version requirements.
+    let shadow = sandbox.join("shadow");
+    fs::create_dir(&shadow).unwrap();
+    fs::write(dir.join("other.map"), "LEAF_2 { global: target; };").unwrap();
+    let stale = link(dir, leaf, &definition(17), &["--version-script=other.map"]);
+    let outdated = library(&stale.image, &stale, &[]).unwrap();
+    fs::copy(dir.join(leaf), shadow.join(leaf)).unwrap();
     let a = link(dir, leaf, &definition(7), &["--version-script=map"]);
     let b = link(dir, early, &definition(19), &[]);
     let owner = library(&a.image, &a, &[]).unwrap();
@@ -338,7 +346,27 @@ fn diamond_search_and_version_binding_follow_distinct_loader_rules() {
                 validate_client(&[&inputs[0].bytes], &app.image, Request { search: Some(wrong), ..request }, false)
                     .is_err()
             );
+            let mut stale = deps.clone();
+            stale[3].library = &outdated;
+            let result =
+                validate_client(&[&inputs[0].bytes], &app.image, Request { libraries: &stale, ..request }, false);
+            let error = result.err().unwrap();
+            assert!(
+                matches!(&error,Error::Contradiction(s) if s.contains("missing required transitive version")),
+                "{error}"
+            );
+
             fs::copy(dir.join("app"), sandbox.join("app")).unwrap();
+            // DT_RPATH precedes LD_LIBRARY_PATH, DT_RUNPATH follows it.
+            // A version check fails even if an interposer would handle the call.
+            let out = Command::new(sandbox.join("app")).env_clear().env("LD_LIBRARY_PATH", &shadow).output().unwrap();
+            if legacy {
+                assert_eq!(out.status.code(), Some(if retained { 38 } else { 14 }));
+            } else {
+                let why = String::from_utf8_lossy(&out.stderr);
+                assert_ne!(out.status.code(), Some(if retained { 38 } else { 14 }));
+                assert!(why.contains("LEAF_1") && why.contains("shadow/libbald_leaf.so"), "{why}");
+            }
             if legacy || own_path {
                 run(&sandbox, if retained { 38 } else { 14 });
             } else {

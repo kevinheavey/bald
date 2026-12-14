@@ -80,6 +80,7 @@ pub fn spare(
     };
     let symtab = required(elf, b".symtab")?;
     let strings = required(elf, b".strtab")?;
+    let symbol_base = if let Some(old) = moved { old.symbol_base(&symtab)? } else { symtab.offset };
     let sizes = if let Some(old) = moved { old.capacities } else { capacities(elf)? };
     let skip = sizes[..index].iter().copied().try_fold(0, end)?;
     let rest = sizes[index..].iter().copied().try_fold(0, end)?;
@@ -88,7 +89,7 @@ pub fn spare(
         || p.align != PAGE
         || !p.offset.is_multiple_of(PAGE)
         || p.vaddr != end(base, skip)?
-        || end(p.offset, rest)? != symtab.offset
+        || end(p.offset, rest)? != symbol_base
         || end(strings.offset, strings.size)? > code.offset
         || p.flags != permissions
         || p.filesz != sizes[index]

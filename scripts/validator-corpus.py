@@ -156,6 +156,17 @@ def verdict(run, pins):
                 or type(record["counts"].get("contributed_bytes")) is not int
                 or record["counts"]["contributed_bytes"] < 0 or not record.get("summary")):
             raise ValueError("incomplete replay coverage")
+        counts = record["counts"]
+        if "checked_relocations" in counts:
+            table = counts["checked_relocations"]
+            if (not isinstance(table, dict)
+                    or any(not kind.isdecimal() or str(int(kind)) != kind or not isinstance(row, dict) or not row
+                           for kind, row in table.items())
+                    or any(not label or type(n) is not int or n <= 0
+                           for row in table.values() for label, n in row.items())
+                    or type(counts.get("relocation_fields")) is not int
+                    or sum(sum(row.values()) for row in table.values()) != counts["relocation_fields"]):
+                raise ValueError("inconsistent checked relocation inventory")
     else:
         index = record.get("failed_capture")
         if (type(index) is not int or not 1 <= index <= len(pins) or record.get("verified_links") != index - 1
@@ -476,7 +487,8 @@ def compare(previous, current):
             lost[name] = "changed captures"
             continue
         if (not set(old["established"]).issubset(new["established"])
-                or new["counts"] != old["counts"] or new["excluded"] != old["excluded"]):
+                or any(new["counts"].get(k) != v or k not in new["counts"] for k, v in old["counts"].items())
+                or new["excluded"] != old["excluded"]):
             lost[name] = "changed coverage"
         prior, now = old["measurements"], new["measurements"]
         if prior.keys() - now.keys():

@@ -193,7 +193,7 @@ impl<'a> Exports<'a> {
         }
         for (entry, body, name) in entries {
             let f = self.definitions.get_mut(name).ok_or("missing forwarded export")?;
-            if (f.symbol.bind, f.symbol.kind, f.symbol.value) != (elf::STB_GLOBAL, elf::STT_FUNC, 0)
+            if (f.symbol.bind, f.symbol.kind) != (elf::STB_GLOBAL, elf::STT_FUNC)
                 || f.entry.replace((entry, body)).is_some()
             {
                 return Err("invalid forwarded export".into());

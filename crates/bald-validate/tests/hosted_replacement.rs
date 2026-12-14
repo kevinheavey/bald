@@ -670,9 +670,8 @@ fn only_a_verified_intermediate_copy_can_justify_inactive_extension_bytes() {
     let (field, stale) = redirect(&elf, b"getx", copy.addr);
     assert_eq!(copy.data, b"\x15\0\x0a\0extra\0\x15\0");
     let mut history = bald_validate::HostedHistory::start(&initial).unwrap();
-    assert!(
-        matches!(history.validate(&third),Err(Error::Unsupported(s)) if s.contains("no unique read-only extension"))
-    );
+    let result = history.validate(&third);
+    assert!(matches!(&result,Err(Error::Unsupported(s)) if s.contains("no unique read-only extension")), "{result:?}");
     let verify = history.validate(&first).unwrap();
     history.validate(&second).unwrap();
     for at in 0..2 {
@@ -703,9 +702,8 @@ fn only_a_verified_intermediate_copy_can_justify_inactive_extension_bytes() {
     initial.image[old] ^= 1;
     assert_eq!(history.validate(&third).unwrap(), grown);
     history.validate(&initial).unwrap();
-    assert!(
-        matches!(history.validate(&third),Err(Error::Unsupported(s)) if s.contains("no unique read-only extension"))
-    );
+    let result = history.validate(&third);
+    assert!(matches!(&result,Err(Error::Unsupported(s)) if s.contains("no unique read-only extension")), "{result:?}");
 
     // A damaged first image cannot provide evidence even when its
     // replacement strings are correct. Verify a later check fails, too.
@@ -715,9 +713,8 @@ fn only_a_verified_intermediate_copy_can_justify_inactive_extension_bytes() {
     let immediate = (code.offset + x.value - code.addr + 9) as usize;
     first.image[immediate] ^= 1;
     assert!(matches!(history.validate(&first), Err(Error::Contradiction(_))));
-    assert!(
-        matches!(history.validate(&third),Err(Error::Unsupported(s)) if s.contains("no unique read-only extension"))
-    );
+    let result = history.validate(&third);
+    assert!(matches!(&result,Err(Error::Unsupported(s)) if s.contains("no unique read-only extension")), "{result:?}");
     first.image[immediate] ^= 1;
     history.validate(&first).unwrap();
     assert_eq!(history.validate(&third).unwrap(), grown);

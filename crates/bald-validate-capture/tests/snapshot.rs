@@ -696,3 +696,64 @@ fn impossible_process_arguments_and_unrepresentable_paths_are_rejected_at_prepar
     fs::write(root.join("inner"), b"-Llate \xff.o").unwrap();
     assert!(matches!(record_for(root).prepare(&driver), Err(e) if e.to_string().contains("UTF-8")));
 }
+
+#[test]
+fn restored_redirects_and_transient_search_hits_prevent_publication() {
+    use std::os::unix::fs::symlink;
+    for case in ["driver", "script", "sdk", "candidate", "missing-dir", "dangling", "sibling"] {
+        let source = tempfile::tempdir().unwrap();
+        let dir = source.path();
+        let rec = fixture(dir);
+        let rename = |a: &str, b: &str| fs::rename(dir.join(a), dir.join(b)).unwrap();
+        let temporary = |file: &str| {
+            fs::write(dir.join(file), "temporary").unwrap();
+            fs::remove_file(dir.join(file)).unwrap();
+        };
+        rename("ld.bfd", "original");
+        symlink("original", dir.join("ld.bfd")).unwrap();
+        rename("late", "actual");
+        symlink("actual", dir.join("sdk")).unwrap();
+        symlink("sdk", dir.join("late")).unwrap();
+        if case == "missing-dir" {
+            fs::remove_dir(dir.join("early")).unwrap();
+        } else if case == "dangling" {
+            symlink("../missing.a", dir.join("early/libpick.a")).unwrap();
+        } else if case == "script" {
+            rename("entry.o", "actual.o");
+            fs::write(dir.join("entry.o"), "INPUT(actual.o)").unwrap();
+            rename("entry.o", "script");
+            symlink("script", dir.join("entry.o")).unwrap();
+        }
+        let prepared = rec.prepare(&dir.join("ld.bfd")).unwrap();
+        match case {
+            "candidate" => temporary("early/libpick.a"),
+            "missing-dir" => {
+                fs::create_dir(dir.join("early")).unwrap();
+                temporary("early/libpick.a");
+                fs::remove_dir(dir.join("early")).unwrap();
+            }
+            "dangling" => temporary("missing.a"),
+            "sibling" => temporary("early/unrelated.a"),
+            _ => {
+                let name = match case {
+                    "driver" => "ld.bfd",
+                    "script" => "entry.o",
+                    _ => "sdk",
+                };
+                rename(name, "saved");
+                symlink("early", dir.join(name)).unwrap();
+                fs::remove_file(dir.join(name)).unwrap();
+                rename("saved", name);
+            }
+        }
+        let snapshot = dir.join("frozen");
+        let result = prepared.seal(&snapshot);
+        if case == "sibling" {
+            result.unwrap();
+        } else {
+            let error = result.unwrap_err();
+            assert!(error.to_string().contains("changed during capture"), "{case}: {error}");
+            assert!(!snapshot.join("manifest.json").exists());
+        }
+    }
+}

@@ -27,7 +27,11 @@ absolute path with its intended basename, e.g. a symlink named `ld.bfd`
 for GNU mode. The harness clears the child environment except for the
 compiler protocol allowlist in [lib.rs](src/lib.rs). Use a new destination
 and keep the link inputs unchanged through publication. It rechecks even
-unsuccessful path lookups before writing the manifest.
+unsuccessful path lookups before writing the manifest. On Linux it also
+watches input files and directory entries with inotify. Temporary symlink
+changes, transient search hits, lost events or unavailable watches prevent
+publication. Mount changes, remote filesystem updates and writes through
+memory mappings can escape these checks.
 
 For tests that require a particular incremental route, `run-edits` takes
 the same arguments as `run`. It sets and records the fixed test setting
