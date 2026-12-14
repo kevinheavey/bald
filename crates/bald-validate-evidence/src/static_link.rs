@@ -8,6 +8,7 @@ use std::path::PathBuf;
 pub struct StaticProfile {
     output: PathBuf,
     driver: Driver,
+    interpreter: Option<String>,
     gc: bool,
     icf: Option<Icf>,
     unique: Vec<String>,
@@ -25,7 +26,8 @@ impl StaticProfile {
             && !cmd.relocatable
             && !cmd.shared
             && !cmd.pie
-            && cmd.interpreter.is_none()
+            // musl-gcc also passes -dynamic-linker for static CRT links.
+            && (cmd.interpreter.is_none() || cmd.incremental_crt())
             && cmd.gcc_plugin.is_none()
             && cmd.inputs.iter().all(|input| input.state.static_only)
             && !cmd.uses_dsos()
@@ -35,6 +37,7 @@ impl StaticProfile {
         Self::eligible(cmd).then(|| Self {
             output: cmd.output.clone(),
             driver: cmd.driver,
+            interpreter: cmd.interpreter.clone(),
             gc: cmd.gc_sections,
             icf: cmd.icf,
             unique: cmd.keep_unique.clone(),

@@ -42,8 +42,10 @@ fn compatible_pool(a: Section<'_>, b: Section<'_>) -> bool {
 /// Retain only the checked pool, members and layout evidence needed for
 /// later publications. Unselected input buffers can be released.
 pub struct Baseline {
+    /// Original .eh_frame address, file offset and size for packed static CRT.
+    pub crt_frame: Option<(u64, u64, u64)>,
     copies: Copies,
-    // Address and length of the last checked DSO code extension. No
+    // Address and length of the last checked code extension. No
     // retired instruction can supply a byte of the next live image.
     text: Option<(u64, u64)>,
     pub strings: Box<[u8]>,
@@ -151,9 +153,9 @@ impl<'a> Pass<'a> {
         let moved = out.sections.iter().any(|s| s.name.starts_with(b".bald."));
         let (cmd, saved) = match self {
             Self::Start(..) if moved => {
-                return Err(Unsupported("expected initial and re-placed hosted captures".into()));
+                return Err(Unsupported("expected initial capture before replacement".into()));
             }
-            Self::Start(cmd, _) if !cmd.incremental_client() => {
+            Self::Start(cmd, _) if !cmd.incremental_client() && !cmd.incremental_crt() => {
                 return Err(Unsupported("expected initial hosted incremental GNU link".into()));
             }
             Self::Start(cmd, saved) => (cmd, saved),
@@ -164,8 +166,10 @@ impl<'a> Pass<'a> {
                 }
                 if step.initial.soname.is_some() {
                     step.next.tables = step.initial.tables.as_ref().map(|t| t.next_shared(out, image)).transpose()?;
-                    let (_, extension) = output(out, b".bald.text")?;
                     step.next.strings = output(out, b".dynstr")?.1.data.into();
+                }
+                if step.initial.soname.is_some() || step.initial.crt_frame.is_some() {
+                    let (_, extension) = output(out, b".bald.text")?;
                     step.next.text = Some((extension.addr, extension.size));
                 }
                 return Ok(Some(step));
@@ -217,6 +221,12 @@ fn snapshot(
     let tables = bald_validate_reserve::tables::retain(cold, image)?;
     let members = Members::record(&cmd.inputs, inputs).ok_or("selection outside captured inputs")?;
     Ok(Baseline {
+        crt_frame: if cmd.incremental_crt() {
+            let (_, f) = output(cold, b".eh_frame")?;
+            Some((f.addr, f.offset, f.size))
+        } else {
+            None
+        },
         copies: Copies::new(),
         text: None,
         strings: if cmd.soname.is_some() { output(cold, b".dynstr")?.1.data.into() } else { Box::default() },
@@ -240,7 +250,7 @@ fn snapshot(
 pub fn check(initial: Option<&Baseline>, image: &Elf<'_>, moved: bool, plain: u64) -> Result<(), ReadError> {
     let Some(initial) = initial else { return Ok(()) };
     if !moved {
-        return Err(Unsupported("expected initial and re-placed hosted captures".into()));
+        return Err(Unsupported("expected initial capture before replacement".into()));
     }
     let (data, new) = match (&initial.pool, rodata(image)?) {
         (None, None) if plain == 0 => return Ok(()),
@@ -349,7 +359,7 @@ pub fn inputs<'a>(
         if prior.sections.len() != obj.sections.len() {
             return Err(Unsupported("edited object changed section count".into()));
         }
-        if initial.soname.is_some() {
+        if initial.soname.is_some() || initial.crt_frame.is_some() {
             for (sym, identity) in bald_validate_history::forward::candidates(file, &prior) {
                 if sym.vis == 0 {
                     retired.entries.entry((file, sym.section)).or_default().push((sym.value, identity));
@@ -544,6 +554,10 @@ impl Inputs<'_> {
 }
 
 impl<'a> Inputs<'a> {
+    pub fn packed_crt(&self) -> bool {
+        self.step.as_ref().is_some_and(|step| step.initial.crt_frame.is_some())
+    }
+
     pub fn prior_text(&self) -> Option<(u64, u64)> {
         self.step.as_ref()?.initial.text
     }

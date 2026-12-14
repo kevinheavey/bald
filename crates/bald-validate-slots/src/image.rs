@@ -37,3 +37,38 @@ impl History {
         }
     }
 }
+
+/// Packed GNU links need the original object slots as well as the last
+/// verified unwind bytes. Publish both only after the same check succeeds.
+#[derive(Default)]
+pub struct Captured {
+    images: History,
+    packed: Option<Box<super::Baseline>>,
+}
+
+impl Captured {
+    pub fn advance<T, E: From<ReadError>>(
+        &mut self,
+        cmd: &bald_validate_invocation::Invocation,
+        image: &[u8],
+        packed: bool,
+        check: impl FnOnce(Option<&Prior<'_>>, Option<super::Pass<'_>>) -> Result<(T, Forwarders), E>,
+    ) -> Result<T, E> {
+        self.images.advance(image.into(), |_, prior| {
+            if prior.is_some() && packed != self.packed.is_some() {
+                return Err(ReadError::Unsupported("changed static CRT layout".into()).into());
+            }
+            if !packed {
+                return check(prior, None);
+            }
+            if let Some(old) = &mut self.packed {
+                return old.advance(cmd, |step| check(prior, Some(super::Pass::Edit(step))));
+            }
+            let mut saved = None;
+            let result = check(None, Some(super::Pass::Start(cmd, &mut saved)))?;
+            let baseline = saved.ok_or_else(|| ReadError::from("missing initial CRT layout"))?;
+            self.packed = Some(Box::new(baseline));
+            Ok(result)
+        })
+    }
+}

@@ -203,13 +203,13 @@ pub fn update_text(
             gap = rest;
         }
     }
-    // A later DSO replacement can repack the previously checked range
+    // A later replacement can repack the previously checked range
     // and append to it. Retired bytes must trap. Beyond the old end
     // there is still no license for gaps other than required alignment.
     let end = extension.addr + extension.size;
     let prior_end = match previous.prior_text() {
         Some((base, size)) if base == extension.addr && size <= extension.size => base + size,
-        Some(_) => return Err("changed shared text reservation".into()),
+        Some(_) => return Err("changed text reservation".into()),
         None => extension.addr,
     };
     let gap = |a: u64, b: u64| &extension.data[(a - extension.addr) as usize..(b - extension.addr) as usize];
@@ -220,7 +220,7 @@ pub fn update_text(
         }
         let start = cursor.max(prior_end.min(address));
         if gap(cursor, start).iter().any(|&b| b != 0xcc) {
-            return Err("unexplained retired shared code".into());
+            return Err("unexplained retired code".into());
         }
         if start.checked_next_multiple_of(align) != Some(address) || !code_alignment_padding(gap(start, address)) {
             return Err("invalid replacement text extension".into());
@@ -229,7 +229,7 @@ pub fn update_text(
     }
     if cursor < prior_end {
         if gap(cursor, prior_end).iter().any(|&b| b != 0xcc) {
-            return Err("unexplained retired shared code".into());
+            return Err("unexplained retired code".into());
         }
         cursor = prior_end;
     }

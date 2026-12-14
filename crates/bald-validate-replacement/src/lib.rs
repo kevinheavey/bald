@@ -1,4 +1,4 @@
-//! Check GNU hosted re-placement from the current objects and image.
+//! Check GNU packed re-placement from the current objects and image.
 //!
 //! The ordinary layout gives disjoint candidate slots. A whole, live,
 //! read-only contribution in a patch load identifies a file whose cold
@@ -217,7 +217,12 @@ fn extension(
         known.insert(id.0);
         current = offset.checked_add(input.data.len()).filter(|&v| v <= out.data.len()).ok_or("short extension")?;
     }
-    if proposals.is_empty() && (previous.released.is_empty() && previous.prior.data.is_none() || out.size != 0) {
+    // Static CRT code can grow without any change to the read-only pool.
+    // A later edit can return it to the cold slot, leaving just traps.
+    let packed_text = previous.packed_crt() && (!previous.prior.text.is_empty() || previous.prior_text().is_some());
+    if proposals.is_empty()
+        && (previous.released.is_empty() && previous.prior.data.is_none() && !packed_text || out.size != 0)
+    {
         return Err(Unsupported("hosted replacement needs a read-only extension".into()));
     }
     Ok(proposals)
@@ -341,6 +346,9 @@ pub fn update(
     // A collected, code-only object has no read-only payload to anchor
     // its identity. A verified cold/current pair supplies its slots.
     let mut changed: BTreeSet<_> = ext.keys().map(|id| id.0).collect();
+    if previous.packed_crt() {
+        changed.extend(previous.prior.text.keys().map(|id| id.0));
+    }
     for &file in previous.released.keys() {
         let obj = objects.get(file).ok_or("missing edited code object")?;
         if obj.sections.iter().enumerate().all(|(i, s)| {

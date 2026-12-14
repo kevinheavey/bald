@@ -62,7 +62,28 @@ def corruptions(image, obj):
     yield "pthread_create redirected to pthread_join", "expected target", bad
 
 
-def controls(directory, manifest, cases, args, *, modes=False):
+def replacement_corruptions(cold, image):
+    before, after = Elf(cold), Elf(image)
+    symbols = section(after, ".symtab")
+    marker, = [i for i, sym in enumerate(after.symbols(symbols)) if sym["name"] == "__FRAME_END__"]
+    dep, = [sym for sym in before.symbols(section(before, ".symtab")) if sym["name"] == "dep"]
+    text = section(after, ".text")
+    site = text["offset"] + dep["value"] - text["addr"]
+    extra = section(after, ".bald.text")
+    require(image[site] == 0xe9 and extra["size"] and image[extra["offset"]] == 0xcc,
+            "expected a forwarding jump and a retired first copy")
+    for label, reason, offset in [
+        ("wrong forwarding target", "invalid forwarding jump", site + 1),
+        ("changed retired body", "unexplained retired code", extra["offset"]),
+        ("moved CRT frame label", "__FRAME_END__", symbols["offset"] + marker * symbols["entsize"] + 8),
+        ("wrong unwind row", "incorrect or unsorted search entry", section(after, ".eh_frame_hdr")["offset"] + 12),
+    ]:
+        bad = bytearray(image)
+        bad[offset] ^= 1
+        yield label, reason, bad
+
+
+def controls(directory, manifest, cases, args, *, modes=False, history=()):
     # Re-pin only the changed image or command in a separate bundle. A stale digest
     # or missing blob is a harness failure, not a semantic rejection.
     checks = []
@@ -75,8 +96,8 @@ def controls(directory, manifest, cases, args, *, modes=False):
         def reject(label, changed, code, reason):
             path = damaged / "manifest.json"
             path.write_text(json.dumps(changed))
-            result = subprocess.run([args.validator, "--replay-capture", damaged, sha256_file(path)],
-                                    capture_output=True, text=True, timeout=args.timeout)
+            command = survey.capture_command(args.validator, damaged, sha256_file(path), history)
+            result = subprocess.run(command, capture_output=True, text=True, timeout=args.timeout)
             require(result.returncode == code and reason in result.stderr, f"{label}: {result}")
             checks.append(label)
 
@@ -152,7 +173,7 @@ def history(cc, name, args):
         shim = work / "shim"
         shim.mkdir()
         wrapper = shim / "ld.bfd"
-        wrapper.write_text('#!/bin/sh\nexec "$SNAPSHOT" run "$DEST" "$REAL" "$@" >"$DEST.pin"\n')
+        wrapper.write_text('#!/bin/sh\nexec "$SNAPSHOT" run-edits "$DEST" "$REAL" "$@" >"$DEST.pin"\n')
         wrapper.chmod(0o700)
         env = dict(capture.apps.controlled_environment(), SNAPSHOT=str(args.snapshot.resolve()), REAL=str(driver))
         objects = [name + ".o", "dep.o"]
@@ -199,19 +220,34 @@ def history(cc, name, args):
         publish("after-fallback", "patch-link", 41)
         publish("restart", "null-link", 41)
 
+        # Grow a dependency twice, leaving a jump in its original packed
+        # slot, then restore it after a process restart.
+        for label, size, value in [("move", 128, 24), ("move-again", 256, 25)]:
+            compile_one("dep", f'int dep(void) {{ __asm__ volatile(".fill {size},1,0x90"); return {value}; }}\n')
+            publish(label, "replace-link", value + 18)
+        publish("moved-restart", "null-link", 43)
+        compile_one("dep", "int dep(void) { return 23; }\n")
+        publish("restore", "replace-link", 41)
+
         # The linker, output and current objects are unavailable at replay.
         for filename in [*objects, "app", "ld.bfd"]:
             (work / filename).unlink()
         previous = None
         rows = []
+        history = []
         for label, route, expected in stages:
             dest = work / label
             pin = (work / (label + ".pin")).read_text().strip()
-            row = survey.replay(name, dest, pin, args)
-            require(row["status"] == "verified" and not row["blockers"], str(row))
+            if route == "startup":
+                history.clear()
+            row = survey.replay(name, dest, pin, args, history=history)
+            require(row["status"] == "verified" and not row["blockers"],
+                    f"{label}: {row.get('diagnostic')} {row.get('error')}")
             manifest = json.loads((dest / "manifest.json").read_bytes())
             image = (dest / row["output_sha256"]).read_bytes()
             row.update(stage=label, route=route, expected_exit=expected, controls=[])
+            if route == "startup":
+                baseline = image
             if previous is None:
                 # Keep the command intact. A writable PT_GNU_RELRO must fail even
                 # when the compiler explicitly requested -z relro.
@@ -225,8 +261,12 @@ def history(cc, name, args):
                 require(image == previous, f"{label}: changed no-op image")
             else:
                 # A new object can change entry, extents or symbols first.
-                reason = "contradiction:" if label == "structural" else "unrelocated byte"
-                row["controls"] = controls(dest, manifest, [("stale image", reason, previous)], args)
+                reason = "contradiction:" if label == "structural" or route == "replace-link" else "unrelocated byte"
+                cases = [("stale image", reason, previous)]
+                if label == "move-again":
+                    cases.extend(replacement_corruptions(baseline, image))
+                row["controls"] = controls(dest, manifest, cases, args, history=history)
+            history.append((dest, pin))
             previous = image
             rows.append(row)
         return rows
@@ -238,7 +278,7 @@ def main():
     parser.add_argument("--linker", type=Path, required=True)
     parser.add_argument("--snapshot", type=Path, required=True, help="link_snapshot example binary")
     parser.add_argument("--validator", type=Path, required=True)
-    parser.add_argument("--edits", action="store_true", help="also check a seven-stage incremental history")
+    parser.add_argument("--edits", action="store_true", help="also check a packed CRT incremental history")
     parser.add_argument("--json", type=Path, help="local result and per-run samples")
     parser.add_argument("--runs", type=int, default=3, help="samples per metric, 0 to omit timing and GNU time")
     parser.set_defaults(timeout=120, max_ms=None, max_rss_kib=None)
