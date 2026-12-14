@@ -2,8 +2,8 @@
 //! it replaces goes, and the bytes to write.
 use crate::{BodyIndex, FunctionIndex, Old, Placement, Placing, Plan, Resolver, SegmentPlacement};
 use bald_wasm_object::object::Chunk;
-use bald_wasm_replace_image::Image;
 use bald_wasm_replace_image::append::{padded, thunk};
+use bald_wasm_replace_image::{Image, find_local};
 
 use bald_wasm_replace_state::State;
 use hashbrown::HashSet;
@@ -78,7 +78,7 @@ pub fn plan<'a>(
                     // A name an unchanged input defines too is the same item:
                     // this copy goes last, references keep the one they have.
                     let slot = match s.local() {
-                        true => old.locals.get(&(unit.as_ref(), s.name)).copied().flatten(),
+                        true => find_local(&old.locals, &unit, s.name),
                         false => old.owned.get(s.name).copied(),
                     };
                     // A slot keeps its type: a function of another, as a
@@ -269,11 +269,7 @@ pub fn plan<'a>(
         let unit = bald_input_name::stable_input_name(&p.object.name);
         let named = p.object.symbols.iter().filter(|s| s.kind == 0 && !s.undefined() && !s.name.is_empty());
         named.map(move |s| {
-            let was = if s.local() {
-                locals.get(&(unit.as_ref(), s.name)).copied().flatten()
-            } else {
-                owned.get(s.name).copied()
-            };
+            let was = if s.local() { find_local(locals, &unit, s.name) } else { owned.get(s.name).copied() };
             let ci = (s.index as usize).checked_sub(p.object.imports.len());
             (s.name, was.map(BodyIndex), ci.and_then(|ci| p.bodies.get(ci).copied().flatten()).map(Placement::index))
         })

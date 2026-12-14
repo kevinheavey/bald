@@ -3,7 +3,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current catalog covers 161 harnesses with 715 goals. Native
+goals. The current catalog covers 170 harnesses with 755 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -972,10 +972,56 @@ missing GNU bloom probe.
   ownership, front insertion, exact-index shifts and pattern results. The production
   methods perform the cache lookup, code conversion, invalidation and updates.
 
+* [X162–X163](../crates/bald-output-apply-riscv64/tests/kani/low.rs) check RISC-V
+  low relocations after section-symbol validation with one indexed high and symbolic
+  labels, addends, values and GOT classification. LLD uses the label unchanged. GNU
+  requires the signed low displacement to agree with the existing high. Both proofs
+  check missing pairs and decode I and S fields on arbitrary instruction words,
+  preserving unrelated bits.
+
+* [X164](../crates/bald-gc-state/src/frame_proofs.rs) checks frame pruning, debug
+  candidate selection and sweep order on a three-section object with symbolic
+  liveness, discard flags, code eligibility and both frame policies. A stub discards
+  all selected metadata candidates under the assumption of no incoming references.
+
+* [X165](../crates/bald-elf-link-options/tests/kani/lazy_target.rs) checks the lazy
+  scan, ELF identity and target inference through link option construction with no
+  extracted objects or explicit target. Modelled archive units supply RISC-V headers
+  with symbolic class, byte order and file type.
+
+* [X166](../crates/bald-pe-extract-scan/src/providers/proofs.rs) checks PE provider
+  precedence, retry and the GNU extraction guard across two ungrouped archive
+  positions with a symbolic prior import definition. There is at most one member per
+  name with arbitrary offsets, including a shared member. The auto-import directory
+  has one entry and there are no additional providers.
+
+* [X167](../crates/bald-elf-replace-resolve/tests/kani/placement.rs) checks the
+  refusal and lazy escape cache against widened range arithmetic for one decoded
+  section and one original range, with no earlier appended data. Placement, flags,
+  liveness, zero filling, addresses and sizes vary. The shared library observation
+  is supplied as an optional name.
+
+* [X168](../crates/bald-elf-replace-copies/src/election.rs) checks three definitions
+  of one ELF name with distinct symbolic link ranks, arbitrary provider selection,
+  at most one strong definition and an optional prior owner. Single-slot collections
+  expose the elected index for comparison with an independent priority minimum.
+
+* [X169](../crates/bald-input-libsearch/src/proofs.rs) checks the selected input,
+  probe order, count, search flag and direct fallback against the first acceptable
+  candidate. Modelled paths and filesystem responses cover local and direct names
+  and two search directories, with symbolic presence and optional four-byte
+  identities.
+
+* [X170](../crates/bald-wasm-replace-image/tests/kani/locals.rs) checks recording
+  and reclaiming local function slots across two units with arbitrary body indices,
+  either insertion order and an optional second definition. A two-entry model
+  replaces hash storage. Production code chooses the keys and handles ambiguity. A
+  native test uses hashbrown.
+
 ## Production fault replay
 
 The [composition catalog](../scripts/kani-compositions.tsv) assigns
-one edit to each of the 161 harnesses. X01 through X21
+one edit to each of the 170 harnesses. X01 through X21
 require 65 explicit witnesses, including two new GC cases. X22 through
 X24 require seven, X25 through X27 ten and X28 through X36 thirty.
 X37 and X38 require seven more witnesses and X39 through X41 twelve.
@@ -995,6 +1041,7 @@ X121 through X125 add 22. X126 through X132 add 44.
 X133 through X138 add 15.
 X139 through X145 add 37.
 X146 through X161 add 65.
+X162 through X170 add 40.
 
 The sort equivalence proof now feeds two even addresses to the production
 ELF64 encoder and checks the reordered sites, first word and encoded
@@ -1021,6 +1068,18 @@ the intended assertion or validator diagnostic. The Kani workflow
 runs it on schedule and on dispatch with mutations enabled.
 
 ## Reproducing the checks
+
+X139–X170 address 30 distinct fixes in the [original sample](kani-regression-audit.md).
+The page-mapping and RISC-V relocation fixes each have two proofs.
+The 32 clean harnesses reached all 142 named coverage goals. To repeat
+the clean checks and the 32 fault replays from a committed revision, run
+
+```sh
+python3 scripts/kani-mutations.py --exact X139 X140 X141 X142 X143 X144 X145 X146
+python3 scripts/kani-mutations.py --exact X147 X148 X149 X150 X151 X152 X153 X154
+python3 scripts/kani-mutations.py --exact X155 X156 X157 X158 X159 X160 X161 X162
+python3 scripts/kani-mutations.py --exact X163 X164 X165 X166 X167 X168 X169 X170
+```
 
 X106–X125 each cover one historical decision. Together they add 92 named
 witnesses. To repeat the clean checks and all twenty fault replays with

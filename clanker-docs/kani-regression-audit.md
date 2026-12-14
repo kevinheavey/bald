@@ -5,8 +5,11 @@ caught the selected fault in **10 of 100** cases. In 29 more, a related
 proof left out the relevant input, transition or observation. For 60 we
 found no applicable proof. One cache had already been removed.
 
-After the follow-up proofs, **72 of these same 100 faults** have direct
+After the follow-up proofs, **80 of these same 100 faults** have direct
 counterexamples. One other case has a related check at a lower level.
+The count includes the original ten and 70 distinct follow-up fixes.
+[The latest 30](kani-compositions.md#historical-linker-decisions-across-formats)
+include 24 previously missing cases and six previously partial cases.
 
 Several misses occurred between stages. For example, the old COFF proof
 checked whether an entry fit in a sorted run. A section with two dollar
@@ -134,6 +137,14 @@ and an expected assertion failure. All bounds below are part of the result.
 | 1929b27fac | Gap | X158 catches forwarding an orphan Mach-O N_FUN size after its function was dropped |
 | d1d8a0b027 | Gap | X159–X160 catch RELRO and empty LOAD mappings changing neighboring pages |
 | bf18dea97b | Partial | X161 detects reusing stale global classifications after inserting a default version |
+| 591f17ebf3 | Gap | X162–X163 catch displaced LLD label lookups and unchecked GNU low additions in RISC-V relocation pairs |
+| 6024cd022b | Partial | X164 catches metadata sweeping before frame pruning, which can retain debug data with no live owner |
+| 296ba9c217 | Gap | X165 catches target inference rejecting a lazy archive despite an available relocatable header |
+| 2bb7ab6c79 | Gap | X166 catches reloading an already defined import slot after resolving a bare reference |
+| 926e8e7f17 | Gap | X167 catches accepting moved writable storage outside an original range observed by a shared library |
+| 704fcfb751 | Partial | X168 catches retaining a stale or missing owner instead of electing the selected definition |
+| 279d6e59e7 | Gap | X169 catches stopping GNU script input search at an incompatible file |
+| fdba56ef81 | Gap | X170 catches merging local functions with the same name in distinct Wasm units |
 
 The direct replays above caught restored historical decisions.
 X52 tests admission because the current type cannot hold the nil index.
@@ -148,10 +159,15 @@ X42–X43 cover ARMv7 interworking from the second parent of merge
 32c8bf9b57, which falls outside the non-merge selection. The tables
 below retain the original classifications.
 
-One frozen entry needs a qualification. The [parent of eaa085b715](https://github.com/kevinheavey/bald/blob/4d1611f8c521d127bbce43f49e26e27936117584/crates/bald-layout-script-segments/src/lib.rs#L113-L118)
+The [parent of eaa085b715](https://github.com/kevinheavey/bald/blob/4d1611f8c521d127bbce43f49e26e27936117584/crates/bald-layout-script-segments/src/lib.rs#L113-L118)
 already rejected zero and non-power-of-two page sizes. Removing that
 guard would introduce a new fault. We kept the original denominator and
 gave this entry no credit in the follow-up count.
+
+The linker's reference behavior also changed for GNU map files.
+[42a1bf3985](https://github.com/kevinheavey/bald/commit/42a1bf39858b43667b5fa887047f2e0c25380cab)
+reverted eb1d81b96e to follow binutils 2.44. The frozen sample retains
+that entry, but we give no credit for enforcing the superseded behavior.
 
 ## Caught (10)
 

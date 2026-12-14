@@ -18,8 +18,8 @@ pub struct Old<'s> {
     /// take the places of.
     pub owned: HashMap<&'s str, u32>,
     pub owned_data: HashMap<&'s str, u64>,
-    /// Local functions of the replaced inputs, by name.
-    pub locals: HashMap<(&'s str, &'s str), Option<u32>>,
+    /// Local functions of the replaced inputs, by stable unit and name.
+    pub locals: bald_wasm_replace_image::LocalFunctions<'s>,
     /// Local data of the replaced inputs, by name.
     pub local_data: HashMap<&'s str, Option<u64>>,
     /// Read-only constants of the replaced inputs, by their bytes.
@@ -75,7 +75,7 @@ impl<'s> Old<'s> {
                         old.owned.entry(f.name.as_str()).or_insert(f.body);
                     }
                 } else if replacing {
-                    bald_wasm_replace_image::unique(&mut old.locals, (object.name.as_str(), f.name.as_str()), f.body);
+                    bald_wasm_replace_image::record_local(&mut old.locals, &object.name, &f.name, f.body);
                 }
             }
             for d in &object.data {

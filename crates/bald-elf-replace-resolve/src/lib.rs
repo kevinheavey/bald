@@ -62,11 +62,7 @@ pub fn resolve<'a>(
         ),
     };
     let escaped_data = std::cell::OnceCell::new();
-    // A shared library reads a data bound through `.dynsym`, where no object
-    // shows it: data placed past the original ranges is outside them.
-    if let Some(name) = options.library_bound
-        && *escaped_data.get_or_init(|| bounds::escaped(image, objects, plan))
-    {
+    if let Some(name) = bounds::library_escape(options.library_bound, &escaped_data, image, objects, plan) {
         return Err(format!("a shared library reads {}, which moved data would escape", String::from_utf8_lossy(name)));
     }
     let held = std::cell::OnceCell::new();
