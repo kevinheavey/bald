@@ -45,6 +45,11 @@ fn rescued_sections_hold_descendants_but_not_ancestors() {
     let mut noted = vec![0; 3];
     let changed = |owner| owner == 3 && root_changed;
     let rescued = |owner: u32, section| section == 0 && roots[owner as usize];
+    // A prior query can populate the memo before the dependent section is visited.
+    if kani::any() {
+        let prior = reach.walk(CacheOwner(1), SectionInFile(0), (&changed, Some(&rescued)), Some(&mut noted));
+        assert!(prior == middle);
+    }
     let held = reach.walk(CacheOwner(2), SectionInFile(0), (&changed, Some(&rescued)), Some(&mut noted));
     assert!(held == leaf);
     let note = |value| if value { HELD } else { HELD + 1 };
