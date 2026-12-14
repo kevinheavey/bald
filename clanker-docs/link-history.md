@@ -50,15 +50,20 @@ forwarding jumps. [LinkReplay](../verification/LinkReplay.lean) separately
 reconstructs ordinary input sections from object bytes and audits both
 executables. Its manifest covers 104 successful pairs and both rejected revisions with
 their before and after images. The three jump cases are
-outside its direct placement model. Ordered archive member files, the section
-GC switch and the optional absolute assignment value are supplied by the
-fixture. Parsing archive indices, flags and script syntax belongs to the
-native exercise.
+outside its direct placement model. Each manifest line records the observed route, output and
+reference paths (before and after paths on rejection), a snapshot directory
+and the warm process arguments excluding argv[0]. Lean opens the named
+objects, archive and script there. It checks the GNU index against the
+actual members and derives GC and the assignment from the command and
+script. The fixture remains responsible for capturing the invocation and
+files faithfully.
 
 The driver damages each of the twelve fields in the promoted image separately
 and requires rejection by the Python checker. The Lean controls change a
 direct call, a pointer, a relative word, an opcode, the entry point, segment
-permissions and one provider's input instruction. Two additional controls
+permissions and one provider's input instruction. They also change the GC switch, add an
+unknown option, change a flag assignment, alter or extend the script,
+and corrupt the archive index offset or symbol name. Two additional controls
 change the near jump opcode and displacement. Each must fail for its
 expected reason. No damaged file is executed.
 

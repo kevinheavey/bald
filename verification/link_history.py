@@ -215,32 +215,62 @@ def lean_controls(trace):
     # The first row is the unmodified direct seed. Make independent
     # corruptions in both the producer's input and its observed file.
     row = trace.links[0].split()
-    source = Path(row[7])
+    source = Path(row[3]) / "left.o"
     out = Path(row[1])
-    raw = out.read_bytes()
     elf, _, _ = static_image(out, None)
     load = next(i for i, p in enumerate(elf.segments) if p["type"] == 1 and p["flags"] == 5)
     # Fields in each 5-token tuple are kind, file offset, place, target, addend.
     fields = trace.layout[0].split()[1:]
     call, pointer, delta = (int(fields[5 * field + 1]) for field in (1, 4, 5))
     stale = "observed bytes do not implement current source"
-    controls = [
-        (1, call, stale), (1, pointer, stale), (1, delta, stale),
-        (1, call - 1, stale), (1, 24, "wrong entry point"),
-        (1, elf.phoff + load * elf.phentsize + 4, "load permissions"),
-        (7, section(Elf(source.read_bytes()), ".text")["offset"] + 1, stale),
-    ]
-    for idx, offset, reason in controls:
-        modified = row.copy()
-        damaged = bytearray(raw if idx == 1 else source.read_bytes())
-        damaged[offset] ^= 1
-        mutant = trace.root / "damaged"
-        mutant.write_bytes(damaged)
-        modified[idx] = str(mutant)
-        result = subprocess.run(command, text=True, input=" ".join(modified) + "\n", capture_output=True)
+    def reject(args, reason):
+        result = subprocess.run(command, text=True, input=" ".join(args) + "\n", capture_output=True)
         require(result.returncode > 0 and reason in result.stderr,
-                f"expected {reason} for control {idx}/{offset}, got {result}")
-    print(f"Lean rejected {len(controls)} ET_REL and executable mutations.", flush=True)
+                f"expected {reason} for {args}, got {result}")
+
+    def changed(args, path, data, reason):
+        # Reuse the captured names and argv, including -T and the archive.
+        original = path.read_bytes()
+        try:
+            path.write_bytes(data)
+            reject(args, reason)
+        finally:
+            path.write_bytes(original)
+
+    controls = [
+        (out, call, stale), (out, pointer, stale), (out, delta, stale),
+        (out, call - 1, stale), (out, 24, "wrong entry point"),
+        (out, elf.phoff + load * elf.phentsize + 4, "load permissions"),
+        (source, section(Elf(source.read_bytes()), ".text")["offset"] + 1, stale),
+    ]
+    for path, offset, reason in controls:
+        damaged = bytearray(path.read_bytes())
+        damaged[offset] ^= 1
+        changed(row, path, damaged, reason)
+
+    def example(arg):
+        return next(line.split() for line in trace.links if arg in line.split()[4:])
+
+    reject([*row, "--unknown"], "unsupported static link arguments")
+    gc = example("--gc-sections")
+    reject(gc[:-1], "ambiguous or missing unused")
+    assignment = example("--defsym=setting=101")
+    reject([*assignment[:-1], "--defsym=setting=103"], "stale absolute assignment")
+    script = example("-T")
+    path = Path(script[3]) / "value.ld"
+    changed(script, path, b"setting = 113;\n", "stale absolute assignment")
+    changed(script, path, path.read_bytes() + b"setting = 113;\n", "invalid setting script")
+
+    archive = example("lib.a")
+    path = Path(archive[3]) / "lib.a"
+    # GNU armap follows the magic and first 60-byte header. Check an
+    # incorrect member offset and an incorrect symbol independently.
+    count, = struct.unpack_from(">I", path.read_bytes(), 68)
+    for offset in (72, 72 + 4 * count):
+        damaged = bytearray(path.read_bytes())
+        damaged[offset] ^= 1
+        changed(archive, path, damaged, "archive index mismatch")
+    print("Lean rejected source, executable, argv, script and archive mutations.", flush=True)
 
 
 def thunk_controls(trace, replay):
@@ -274,7 +304,7 @@ class Trace:
         require(not any(c.isspace() for c in str(root)), "manifest paths cannot contain whitespace")
         root.mkdir()
 
-    def append(self, work, route, args, members, options, result, ref):
+    def append(self, work, route, argv, result, ref):
         snap = self.root / str(len(self.layout) // 2)
         snap.mkdir()
         for name, image in (("out", result), ("fresh", ref)):
@@ -283,24 +313,20 @@ class Trace:
             self.layout.append(" ".join(map(str, [path, *image.fields, "|", *image.entries])))
         if result.thunk:
             return
-        self.inputs(work, snap, [route, snap / "out", snap / "fresh"], args, members, options)
+        self.inputs(work, snap, [route, snap / "out", snap / "fresh"], argv)
 
-    def rejection(self, work, before, after, args):
+    def rejection(self, work, before, after, argv):
         snap = self.root / f"reject-{len(self.links)}"
         snap.mkdir()
         (snap / "before").write_bytes(before)
         (snap / "after").write_bytes(after)
-        self.inputs(work, snap, ["rejected", snap / "before", snap / "after"], args, [], {})
+        self.inputs(work, snap, ["rejected", snap / "before", snap / "after"], argv)
 
-    def inputs(self, work, snap, paths, args, members, options):
-        direct = ["entry.o", "caller0.o", "caller1.o", *(x for x in args if x.endswith(".o"))]
-        for name in (*direct, *members):
-            (snap / name).write_bytes((work / name).read_bytes())
-        fields = [*paths, len(direct), *(snap / p for p in direct),
-                  len(members), *(snap / p for p in members), int(options.get("gc", False))]
-        if "setting" in options:
-            fields.append(options["setting"])
-        self.links.append(" ".join(map(str, fields)))
+    def inputs(self, work, snap, paths, argv):
+        for name in argv:
+            if name.endswith((".o", ".a", ".ld")):
+                (snap / name).write_bytes((work / name).read_bytes())
+        self.links.append(" ".join(map(str, [*paths, snap, *argv])))
 
 
 class History:
@@ -324,7 +350,7 @@ class History:
                    "-e", "_start", "-o", "out" if warm else "fresh", "entry.o", "caller0.o", "caller1.o", *args]
         return subprocess.run(command, env=env, cwd=self.work, capture_output=True, text=True, timeout=30)
 
-    def step(self, label, value, args=("left.o", "right.o"), *, routes=(), move=False, members=(), **options):
+    def step(self, label, value, args=("left.o", "right.o"), *, routes=(), move=False, **options):
         fresh = self.work / "fresh"
         fresh.unlink(missing_ok=True)
         run = self.invoke(args, False)
@@ -342,7 +368,7 @@ class History:
             raise ValueError(f"{label} {route}: {err}\n{run.stderr}") from err
         require(not move or self.last != result.body, f"{label}: entry did not move")
         if self.trace:
-            self.trace.append(self.work, route, args, members, options, result, ref)
+            self.trace.append(self.work, route, run.args[1:], result, ref)
         if result.thunk:
             self.stats["via thunk"] += 1
         self.stats[route] += 1
@@ -357,7 +383,7 @@ class History:
         after = self.out.read_bytes()
         require(after == before, f"{label}: LLD policy lost the last good image")
         if self.trace:
-            self.trace.rejection(self.work, before, after, args)
+            self.trace.rejection(self.work, before, after, run.args[1:])
         self.stats["rejected"] += 1
 
 
@@ -463,7 +489,7 @@ def selection(h):
         if direct:
             provider(w, "direct", "strong", 53)
             args.insert(0, "direct.o")
-        h.step("archive", 53 if direct else (b if reverse else a), args, members=members)
+        h.step("archive", 53 if direct else (b if reverse else a), args)
 
 
 def config(h):
