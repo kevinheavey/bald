@@ -12,16 +12,16 @@ which expands the command separately with an empty cache.
 [The builder](../verification/link_observed_build.py) obtains the compiled
 libraries and dependency directories of the locked, no-default-features
 Cargo build. Where a dependency occurs twice, it requires a unique
-artifact suffix in the runtime consumer's Rust metadata. It copies four
+artifact suffix in the runtime consumer's Rust metadata. It copies seven
 source directories to temporary storage, inserts observers into their
-`lib.rs` files, and recompiles those crates, the ELF frontend and the
-executable with rustc. The driver gains access to the script expression
+`lib.rs` files, and recompiles those crates and every dependent in the
+ELF build graph in dependency order with rustc. The driver gains access to the script expression
 type so the observer can inspect a constant assignment. No production
 file is edited.
 
 [The insertions](../verification/link_observe.py) require a unique source
 anchor at every observation point. Eight controls remove or duplicate
-one anchor per crate. Calls keep their original operands. Result observers
+one anchor per original driver, runtime, relink and outcome crate. Calls keep their original operands. Result observers
 borrow values through `inspect`, `inspect_err` or a shared reference before
 the caller consumes them. Input records go to temporary files and
 `BALD_OBS` lines on standard error.
@@ -32,6 +32,9 @@ the caller consumes them. Input records go to temporary files and
 | `bald-elf-driver` | Parsed GC and assignment values, script and direct paths, fast return, full input bytes and names, preparation result, file selection, full finish result |
 | `bald-elf-relink` | Plan verdict and the results of any lazy, replacement and ordinary fast completion calls reached |
 | `bald-link-outcome` | Side reports, dependency file, publication and rollback results, fast or cold abandonment branch |
+| `bald-elf-replace-moves` | [Requests, readers, charges and adoption rounds](link-rounds.md) |
+| `bald-elf-replace-plan` | [Unpinned allocation requests, cursor state and results](link-rooms.md) |
+| `bald-elf-replace-spans` | Ordered free rooms and cached misses for the requested kinds |
 
 The observed arguments omit the program name. The protocol requires the
 fixture's whitespace-free tokens, direct paths, ordinary relocatables,
@@ -56,6 +59,11 @@ finish call. The other 42 commands returned successfully from a fast
 call, including 22 replacement successes. Fast paths report parsed
 arguments and handoffs. They supply no full expansion that could be
 checked against newly read raw bytes.
+
+A separate [growing table](link-rounds.md) adds a full link with five
+objects and three replacements. Together the 113 commands supplied 335
+raw units in 68 full preparations and completed 45 fast links. The
+[allocator replay](link-rooms.md) checks 159 decisions across these runs.
 
 The [late failure checks](../verification/link_observe_failures.py)
 repeat the five [dependency file failures](link-transaction.md). Each

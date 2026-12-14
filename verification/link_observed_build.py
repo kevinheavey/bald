@@ -1,52 +1,76 @@
-"""Build a test-only ELF executable with observations inside the production calls.
-
-Recompile only the enclosing crates, in dependency order. All lower-level
-services come from the Cargo build under test. No source tree is patched.
-"""
+"""Recompile the observers and all their callers in a private directory."""
+from graphlib import TopologicalSorter
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import tomllib
 
-from link_probe import artifacts
+from link_probe import artifacts, cargo_artifacts
 
 ROOT = Path(__file__).resolve().parents[1]
-OBSERVED = ("bald-link-outcome", "bald-native-runtime", "bald-elf-relink", "bald-elf-driver")
-ORDER = (*OBSERVED, "bald-elf-frontend", "bald-elf")
+MOVES = "bald-elf-replace-moves"
+ROOMS = {"bald-elf-replace-plan", "bald-elf-replace-spans"}
+OBSERVED = {"bald-link-outcome", "bald-native-runtime", "bald-elf-relink", "bald-elf-driver", MOVES, *ROOMS}
+
+
+def graph(events):
+    """Follow normal dependencies in the pinned Linux no-default-features build."""
+    manifests = {}
+    deps = {}
+    for event in events:
+        path = Path(event["manifest_path"])
+        if path.parent.parent != ROOT / "crates" or event["target"]["kind"] not in (["lib"], ["bin"]):
+            continue
+        crate = path.parent.name
+        manifest = tomllib.loads(path.read_text())
+        manifests[crate] = (manifest["package"]["version"], event["features"])
+        direct = set(manifest.get("dependencies", {}))
+        for target, table in manifest.get("target", {}).items():
+            if target in ('cfg(target_os = "linux")', 'cfg(unix)'):
+                direct.update(table.get("dependencies", {}))
+        if crate == "bald-elf-driver":
+            direct.add("bald-script-expr")
+        deps[crate] = direct
+    order = {}
+    for name in TopologicalSorter(deps).static_order():
+        if name in OBSERVED or (name in deps and deps[name].intersection(order)):
+            if manifests[name][1]:
+                raise ValueError(f"unexpected features on {name}")
+            order[name] = (manifests[name][0], sorted(deps[name]))
+    if not OBSERVED.issubset(order) or "bald-elf" not in order:
+        raise ValueError("incomplete observer build graph")
+    return order
 
 
 def build(root, instrument):
-    manifests = {}
-    dependencies = {}
-    for crate in ORDER:
-        manifest = tomllib.loads((ROOT / "crates" / crate / "Cargo.toml").read_text())
-        manifests[crate] = manifest
-        direct = set(manifest["dependencies"])
-        for target, table in manifest.get("target", {}).items():
-            if target == 'cfg(target_os = "linux")':
-                direct.update(table["dependencies"])
-            elif target != "cfg(windows)":
-                raise ValueError(f"unsupported target {target}")
-        if crate == "bald-elf-driver":
-            direct.add("bald-script-expr")
-        dependencies[crate] = sorted(direct)
-    original = set().union(*dependencies.values()).difference(ORDER)
-    libs, dirs = artifacts({s.replace("-", "_") for s in original}, consumer="bald_native_runtime")
+    from link_rooms import instrument as rooms
+    from link_rounds import instrument as rounds
+
+    events = cargo_artifacts()
+    order = graph(events)
+    external = {d.replace("-", "_") for _, deps in order.values() for d in deps if d not in order}
+    libs, dirs = artifacts(external, consumer="bald_native_runtime", events=events)
     common = ["rustc", "--edition=2024", "-Cstrip=debuginfo", "-Cmetadata=bald_observed",
               f"-Ldependency={root}", *(f"-Ldependency={d}" for d in sorted(dirs))]
-    for crate in ORDER:
+    for crate, (version, direct) in order.items():
         name = crate.replace("-", "_")
         src = ROOT / "crates" / crate / "src"
         if crate in OBSERVED:
             src = shutil.copytree(src, root / crate)
             file = src / "lib.rs"
-            file.write_text(instrument(crate, file.read_text()))
+            source = file.read_text()
+            if crate == MOVES:
+                file.write_text(rounds(source))
+            elif crate in ROOMS:
+                file.write_text(rooms(crate, source))
+            else:
+                file.write_text(instrument(crate, source))
         flags = [*common, "--crate-name", name]
-        for dep in dependencies[crate]:
+        for dep in direct:
             key = dep.replace("-", "_")
             flags.extend(["--extern", f"{key}={libs[key]}"])
-        env = dict(os.environ, CARGO_PKG_VERSION=manifests[crate]["package"]["version"])
+        env = dict(os.environ, CARGO_PKG_VERSION=version)
         if crate == "bald-elf":
             path = root / "ld.lld"
             subprocess.run([*flags, src / "main.rs", "-o", path], env=env, check=True)

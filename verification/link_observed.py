@@ -6,6 +6,8 @@ import tempfile
 
 from link_history import History, Trace, movement, selection, config, stale, winners
 from link_observed_build import build
+from link_moving import moving
+from link_rooms import check as check_rooms
 from link_observe import check_insertions, instrument
 from link_observe_failures import check_failures
 
@@ -27,7 +29,9 @@ class Observed(History):
         for path in self.work.glob("obs-unit-*"):
             path.unlink()
         result = super().invoke(args, True)
-        rows = [s.removeprefix("BALD_OBS ") for s in result.stderr.splitlines() if s.startswith("BALD_OBS ")]
+        self.observations = result.stderr.splitlines()
+        self.trace.allocations.extend(s for s in self.observations if s.startswith("BALD_ROOM "))
+        rows = [s.removeprefix("BALD_OBS ") for s in self.observations if s.startswith("BALD_OBS ")]
         if not rows:
             raise ValueError(f"missing observation: {result.stderr}")
         (self.work / "observed").write_text("\n".join(rows) + "\n")
@@ -35,6 +39,10 @@ class Observed(History):
 
 
 class Capture(Trace):
+    def __init__(self, root):
+        super().__init__(root)
+        self.allocations = []
+
     def inputs(self, work, snap, paths, argv):
         (work / "observed").rename(snap / "observed")
         for path in work.glob("obs-unit-*"):
@@ -50,7 +58,7 @@ def capture(root, linker, observer):
             test(h, 2)
         else:
             test(h)
-    return trace.links
+    return trace.links, trace.allocations
 
 
 def compare(links, baseline):
@@ -81,8 +89,12 @@ def main():
         root = Path(temp).resolve()
         observer = build(root, instrument)
         check_failures(observer)
-        links = capture(root, args.linker.resolve(strict=True), observer)
+        linker = args.linker.resolve(strict=True)
+        links, allocations = capture(root, linker, observer)
         compare(links, args.baseline)
+        table = Observed(root / "table", linker, observer, Capture(root / "table-observed"))
+        links.extend(moving(root, linker, table, compare))
+        check_rooms(allocations + table.trace.allocations)
         subprocess.run(["lean", "-DwarningAsError=true", "--run", HERE / "LinkObservedReplay.lean"],
                        input="\n".join(links) + "\n", text=True, check=True)
 

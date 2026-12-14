@@ -1,0 +1,71 @@
+"""Observe the allocator inside lay_out in a private instrumented build."""
+from pathlib import Path
+import subprocess
+
+HERE = Path(__file__).resolve().parent
+
+ACCESSOR = """
+impl Own {
+    pub fn verification_rooms(&self, kinds: &[usize]) -> String {
+        use std::fmt::Write as _;
+        let mut output = String::new();
+        for &kind in kinds {
+            write!(output, "{kind}:").unwrap();
+            if let Some(bucket) = self.0.get(kind) {
+                if let Some((n, align)) = bucket.last_miss {
+                    write!(output, "{n},{align}").unwrap();
+                } else {
+                    output.push('-');
+                }
+                for room in &bucket.rooms {
+                    write!(output, ":{},{}", room.size, room.start).unwrap();
+                }
+            } else {
+                output.push('-');
+            }
+            output.push(';');
+        }
+        if output.is_empty() { output.push('_'); }
+        output
+    }
+}
+"""
+
+CALL = """        let again = if bytes || section.size == 0 { None } else { own.take(kinds, section.size, section.align) };
+        let at = match again {
+            Some(at) => at,
+            None => area.take(section.size, section.align)?,
+        };"""
+
+OBSERVED = """        let skipped = bytes || section.size == 0;
+        let before_cursor = (area.next(), area.end());
+        let before = if skipped { "_".to_string() } else { own.verification_rooms(kinds) };
+        let again = if bytes || section.size == 0 { None } else { own.take(kinds, section.size, section.align) };
+        let after = if skipped { "_".to_string() } else { own.verification_rooms(kinds) };
+        let result = match again {
+            Some(at) => Ok(at),
+            None => area.take(section.size, section.align),
+        };
+        eprintln!("BALD_ROOM {} {} {} {} {} {} {} {} {} {} {}", section.size, section.align,
+            u8::from(bytes), before_cursor.0, before_cursor.1, before, u8::from(again.is_some()),
+            result.as_ref().map_or_else(|_| "-".to_string(), |addr| addr.to_string()),
+            area.next(), area.end(), after);
+        let at = result?;"""
+
+
+def instrument(crate: str, source: str) -> str:
+    if crate == "bald-elf-replace-spans" and source.count("pub struct Own(") == 1:
+        return source + ACCESSOR
+    if crate == "bald-elf-replace-plan" and source.count(CALL) == 1:
+        return source.replace(CALL, OBSERVED)
+    raise ValueError(f"unexpected allocator source in {crate}")
+
+
+def check(rows: list[str]) -> int:
+    """Check all recorded calls, including those inside attempts later abandoned."""
+    events = [line.strip() for line in rows if line.startswith("BALD_ROOM ")]
+    subprocess.run(
+        ["lean", "-DwarningAsError=true", "--run", HERE / "LinkRoomsReplay.lean"],
+        input="\n".join(events) + "\n", text=True, check=True,
+    )
+    return len(events)
