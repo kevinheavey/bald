@@ -50,8 +50,8 @@ bald-layout-dyn-gnu-order = 630
 bald-pdb-msf = 300
 bald-gc-mark = 750
 bald-dynamic = 150
-# Includes RELR stream, publication, rank and writer checks (X76–X80, X82, X94).
-bald-output-dyn-relocs = 530
+# Includes RELR stream, publication, rank and writer checks (X76–X80, X82, X94, X128–X132).
+bald-output-dyn-relocs = 855
 bald-layout-settle = 80
 bald-elf-replace-imports-kept = 65
 bald-layout-veneer = 55
@@ -87,8 +87,8 @@ bald-elf-incr-endbr-scalar = 195
 # Two concurrent archive rollback and undo log checks.
 bald-macho-patch-saved = 55
 bald-pdb-msf-write = 90
-# Includes the scans and encoder traversal (X81, X100, X104–X105).
-bald-elf-relr = 275
+# Includes the scans, traversal and loader induction (X81, X100, X104–X105, X126–X127).
+bald-elf-relr = 340
 bald-pe-write-reloc = 95
 bald-output-build = 50
 bald-args-parse-a = 390
@@ -374,6 +374,13 @@ retry_keeps_the_final_bitmap = 45
 runs_emit_exactly_the_completed_scans = 15
 literal_scan_consumes_exactly_the_equal_prefix = 5
 bitmap_scan_consumes_exactly_the_encodable_prefix = 20
+elf32_encoder_pushes_visit_each_input_site_once = 35
+elf64_encoder_pushes_visit_each_input_site_once = 40
+the_written_reservation_preserves_loader_effects = 155
+a_rela_row_updates_exactly_the_mapped_addend_bytes = 35
+exchanging_rela_rows_changes_only_a_colliding_addend = 85
+a_common_suffix_erases_the_difference_at_its_first_matching_write = 40
+only_a_published_patch_exposes_a_staged_difference = 10
 scaled_chunks_keep_records_and_rebase_references = 50
 section_plans_publish_exactly_the_serial_fragments = 15
 section_switch_replaces_the_prepared_cache = 65

@@ -280,3 +280,8 @@ mod traversal {
 mod scans {
     include!("../tests/kani/scans.rs");
 }
+
+#[cfg(all(kani, test))]
+mod loader {
+    include!("../tests/kani/loader.rs");
+}

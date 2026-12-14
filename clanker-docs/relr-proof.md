@@ -5,7 +5,77 @@ table produces the same word at **every address** as an independent model
 that never sees a table. The loader visits each live site once and every
 other site zero times. Counting visits matters even when the bias is zero.
 
-## What the theorem covers
+## Predicting decisions from requests alone
+
+[Relr.Decisions.history_loader](../verification/RelrDecisions.lean)
+quantifies over any finite sequence of placements, images without a
+table and incremental edit requests. The predictor keeps logical sites,
+padding, tag presence and a function from addresses to application words.
+It counts canonical words to decide capacity, checks cursor limits on
+those words and uses the last eligible record to determine each addend.
+It never consumes a physical outcome or reads back a physical table.
+
+`checkpoint` proves that starting from any valid logical plan and its
+rendered image, the two executions agree on **every decision** and the
+entire final state. This includes tag presence, exact bytes and application
+memory. A valid plan may contain duplicates, be out of order, or have so
+much padding that an incremental read will fail. `checkpoint_loader`
+then proves the visit and value claims at every address. The theorem
+applies to every prefix, including a failed edit followed by a successful
+one. The logical and physical models share eligibility rules, requests,
+mapping predicates and the decision about whether other layout sizes fit.
+
+### When two histories produce different loaded words
+
+[Relr.Order.aligned_run](../verification/RelrOrder.lean) compares two
+histories of arbitrary length starting with the same publication bytes
+and tag presence, even if the table is malformed. Corresponding commands
+have the same kind, removals, mappings and size constraints. Placements
+must supply the same set of sites and patches the same set of packed
+targets. Their order, multiplicities, addends and initial application
+words may all differ. Under these conditions every decision and the
+final published table agree. This covers any permutation of a patch's
+records and applies to every prefix.
+
+For two such histories starting without a table, `distinguish` proves
+that one logical forecast suffices for both. At any address, for any
+common bias, the loaded words differ exactly when the reference values
+differ modulo the target width. The last committed matching record
+wins until a full replacement resets application memory. A rejected
+patch can never mask a difference. This comparison concerns the RELR
+stage and excludes the effects of residual relocations.
+
+### From machine arithmetic to publication
+
+[RelrScan.lean](../verification/RelrScan.lean) models paired attempts
+with an accumulated OR mask. The production-style scan subtracts two
+64-bit bit vectors and rotates the difference right by two or three.
+`rotateIndex_eq` decomposes the rotation into a quotient and residue.
+The sorted suffix stays within one window behind the mathematical
+cursor, so wrapping cannot turn a site below it into an accepted slot.
+`machineEncode_eq` proves **exact word equality** with the canonical
+codec, including duplicate runs, partial pairs and cursor wrap. Sorting
+in this model uses Lean's merge sort.
+
+[RelrRefinement.lean](../verification/RelrRefinement.lean) uses that scan
+on duplicate-bearing inputs. `history_exact` proves equality to the
+canonical execution from any starting state, even a malformed table.
+`incremental_bound` proves that a successful checked read can only return
+sites that fit the machine encoder. The proof handles arbitrary byte
+lists and does not assume a prior successful encoding.
+
+* `atomic` proves an exact extent and byte bounds on publication. All
+  other outcomes leave the previous physical state intact. `discard`
+  shows that deleting one failed attempt preserves all later outcomes.
+* `retry_fits` proves a placement's byte hint suffices when other sizes
+  fit and the address set stays the same. Input order, multiplicities
+  and application words can all change.
+* `patch_commits_iff` gives the exact ELF64 little-endian acceptance
+  conditions in the model. The prior table must exist and be readable,
+  packed sites must fit and map, and the new encoded extent must fit.
+  With no table and no new eligible records, the result is unchanged.
+
+## Underlying codec and committed edits
 
 [Relr.History.wire_history_loader](../verification/RelrHistory.lean)
 quantifies over ELF32 and ELF64, both byte orders, arbitrary initial word
@@ -71,6 +141,9 @@ also exercise concrete combinations of these stages.
 | [X100](../crates/bald-elf-relr/tests/kani/traversal.rs) | For both widths, the encoder emits the exact sequence of literal and bitmap words specified by completed scans. Each loop makes progress and the encoder consumes all sites. Scan results and vector storage are symbolic. |
 | [X104](../crates/bald-elf-relr/tests/kani/scans.rs) | At any position the literal scan reports EOF or consumes exactly the equal prefix, preserves the next site and initializes an empty window. |
 | [X105](../crates/bald-elf-relr/tests/kani/scans.rs) | The paired scan consumes the longest encodable prefix, marks exactly its slots and leaves the first refused site pending. The flush emits a word exactly when the prefix is nonempty. |
+| [X126–X127](../crates/bald-elf-relr/tests/kani/loader.rs) | For either width, all four production encoder loops preserve exact loader membership at any address. Inputs are sorted, even, in-width sites. The loader observes pushes directly. |
+| [X128](../crates/bald-output-dyn-relocs/tests/kani/emission.rs) | Connect a selected wire word to its cursor, visit, biased value and checked incremental read, including arbitrary padding. |
+| [X129–X132](../crates/bald-output-dyn-relocs/tests/wire/history/records.rs) | Check a RELA row from bytes through routing, then the effect of an adjacent exchange, a common suffix and publication on the loaded value. |
 
 Full links and incremental rewrites borrow the same `SortedSites` view.
 The encoder consumes duplicate literals and sets repeated bitmap bits
@@ -227,6 +300,23 @@ covers one step and the two-cell reference loop. A [native regression
 test](../crates/bald-elf-relr/tests/scan_runs.rs) checks the exact words
 for real slices with 65,536 and 65,537 copies of a literal and a slot.
 
+X126 and X127 run the production `encode_runs!` traversal, both real
+`Cursor` scans, slot insertion and flush in **one induction** per width.
+The input supplies the next one or two sorted sites at an arbitrary
+position, with explicit checks on the absolute read indices. A separate
+loader sees only words pushed by the traversal. Its cursor uses 128-bit
+arithmetic, so even the last bitmap can advance past the address space.
+
+At each loop head a query has already received one visit, is owed one
+visit by an exact pending bit, or has never occurred. The proof checks
+the initial state, the transition at each back edge and the exit to
+the enclosing loop. A refusal leaves a strictly later site for the
+next scan. Duplicate sites can only repeat a pending bit or the current
+literal. At exit there is no outstanding bit. The loader has visited the
+query exactly once if it occurred, and zero times otherwise. The unwind
+bound covers a single induction step. No completed scan is supplied as
+an input to these two proofs.
+
 A full attempt fixes its whole-word reservation before
 collecting sites. After sealing the stream, each remaining slot emits
 one pad. At settlement the total word count must equal the larger of
@@ -256,6 +346,17 @@ supplies the prefix predicate. Both the ordinary proof runner and fault
 replay use 11 object identifier bits for this suite to keep CBMC's loop
 tracking within memory. CBMC checks for identifier exhaustion.
 
+X128 uses the same production loop on a reservation starting at zero.
+It selects any word, reads the tag and queried bitmap bit from their
+actual bytes in either byte order and checks the cursor, visit count
+and value after adding the bias. The reference uses the requested
+word. The prefix supplies a visit count, failure state and cursor
+below 2⁷², enough for a maximal Rust slice of bitmaps. For a selected
+pad the cursor advances from the payload end by the full padding
+prefix. The ELF64 little-endian case also checks the incremental
+reader and iterator. Failure persists across later literals, and an
+empty payload with a leading pad has no cursor to advance.
+
 A patch starts from the previous publication. It applies removal once
 to the watched site and allows arbitrary other retained sites. It runs
 routing and `EditPlan::push` in input order. A one-element queue per
@@ -265,14 +366,26 @@ mapping, fit check or layout retry leaves the previous observation
 unchanged. Kani checks the resulting visit count and value modulo the
 target width for every load bias.
 
+X129–X132 compare two orderings of the same edit at an arbitrary
+application word. They start with the checked little-endian RELA row
+and the actual routing and append operations. An adjacent exchange
+preserves both input ranks, liveness and failure state. It changes a
+staged value exactly when two mapped packed writes to the query carry
+different addends. A later matching write erases the difference.
+With a common sealed stream the difference reaches the loader exactly
+when the edit publishes, and adding the same bias preserves it modulo
+the word size. This result assumes fixed disjoint mappings and does
+not authorize reordering residual RELA records.
+
 **Remaining boundary.** The general argument uses the standard library
 contract that sorting yields a nondecreasing permutation. Kani checks
 the rank argument and a concrete pair, leaving the implementation of
 arbitrary-length sorting trusted. The scan proofs rely on the slice
 contract that a read at a valid index agrees with the same cell in
 a subslice. They quantify over positions without allocating the entire
-symbolic slice. The connection between these local proofs and X100 is
-a composition argument across harnesses. Kani models the publication
+symbolic slice. X126–X127 directly connect the scans to loader visits
+on pushed words. Connecting those pushes through vector storage to the
+writer still requires composition across harnesses. Kani models the publication
 loop, collection storage, placement inputs and nonoverlapping mapped
 fields. The writer loop proof abstracts slice storage and stops at
 the per-word conversion. Scheduling the parallel
@@ -280,12 +393,13 @@ byte swap and publishing the file remain outside the proof. X01–X09
 exercise concrete combinations. Lean independently proves the mathematical
 composition over whole lists and byte streams.
 
-The model assumes even, in-width seed addresses and representable new
-packed addresses. An eligible incremental record is relative, has symbol
+The machine model checks even, in-width placement addresses and
+representability of new packed addresses. An eligible incremental record is relative, has symbol
 index zero and is even-addressed. Application words are independent, so
 overlapping fields at distinct addresses are outside the claim. The
-caller supplies removals, mapping and acceptance decisions apart from
-the checked reader. The theorem stops before applying residual RELA
+caller supplies removals, mapping, available space and the fit of
+unrelated sections. The decision theorem predicts acceptance from
+these inputs. The theorem stops before applying residual RELA
 records. It does not establish convergence of the entire layout loop,
 correctness of symbol resolution, a refinement of all Rust control flow
 to Lean, or correctness of the operating system loader.
@@ -294,10 +408,35 @@ to Lean, or correctness of the operating system loader.
 
 [RelrCheck.lean](../verification/RelrCheck.lean) rejects unexpected axioms
 in the theorem dependencies. [The Rust generator](../verification/relr_cases.rs)
-runs the real encoder on 1,744 inputs and serializes the result by shifts.
+runs the real encoder on 1,908 inputs and serializes the result by shifts.
 Lean checks exact bytes and recovered sites in both byte orders. Cases
-include all triples from a boundary set and every bitmap slot. This is
-a finite comparison between implementations.
+include every bitmap slot, all triples from a boundary set, long
+duplicate runs and shuffled streams near both address limits.
+
+[RelrTrace.lean](../verification/RelrTrace.lean) replays 174
+[production attempts](../crates/bald-output-dyn-relocs/tests/relr_trace.rs)
+across four width and byte-order histories. The physical model and
+logical predictor advance independently from requests. At each step
+the check compares status, hint or published extent, tag presence,
+bytes and field observations. The trace includes 2,873 checks of
+implicit addends, visit counts and values at a bias of −256. It uses
+the real settlement, section writer, byte swap and ELF64 rewrite.
+Incremental steps wrap the previous table in a fixture and apply the
+ordered field writes to the trace's memory.
+
+[Native publication tests](../crates/bald-output-dyn-relocs/tests/relr_publication.rs)
+also carry the actual file bytes across 24 rewrites, alternating the
+table destination. They compare tags, guard bytes, queued writes,
+residual records and loader effects at four biases with a fresh map.
+They exercise mapping and capacity failures and malformed prior tables.
+
+A separate test runs all 720 orders of six packed records targeting
+three sites. Every order produces the same two RELR words, but there
+are eight distinct file images. One common write reduces this to four.
+Overwriting both other sites leaves a single identical file. Every
+step also attempts an unmapped write and a one-byte-short reservation
+before publishing. These executable checks sample the correspondence
+between Rust and Lean.
 
 [The long-table test](../crates/bald-output-dyn-relocs/tests/relr.rs)
 writes 65,538 data words and enough padding to reach three words beyond
@@ -330,8 +469,8 @@ set `TMPDIR` to a suitable tmpfs.
 ```sh
 scripts/check-relr-proof.sh
 python3 scripts/kani.py --parallel bald-reloc bald-layout-placement bald-elf-relr bald-layout-records bald-layout-settle bald-output-dyn-relocs bald-elf-replace-relr
-python3 scripts/kani-mutations.py --exact X63 X64 X65 X66 X67 X68 X69 X70 X71 X72 X73 X74 X75 X76 X77 X78 X79 X80 X81 X82 X94 X100 X104 X105
-cargo test -p bald-output-dyn-relocs --test relr
+python3 scripts/kani-mutations.py --exact X63 X64 X65 X66 X67 X68 X69 X70 X71 X72 X73 X74 X75 X76 X77 X78 X79 X80 X81 X82 X94 X100 X104 X105 X126 X127 X128 X129 X130 X131 X132
+cargo test -p bald-output-dyn-relocs --test relr --test relr_publication
 cargo test -p bald --test elf_dynamic_links --test incremental_relinks -- packed_dynamic_relocations relr_history
 ```
 
@@ -418,6 +557,11 @@ For X104–X105, the optimized `encode` disassembly without LTO matched
 ThinLTO benchmark the only changes inside `encode` were four address
 displacements on the odd-address panic paths. All ten word counts and
 fingerprints matched.
+
+For X126–X132 the changes are confined to verification, tests and
+their dependencies. Against `15dd3446d3`, Rust 1.100.0 on x86-64
+produced a byte-identical optimized encoder object and ThinLTO benchmark
+`.text` section. All ten word counts and fingerprints matched.
 
 ## Writer performance
 

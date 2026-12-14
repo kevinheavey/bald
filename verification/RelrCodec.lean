@@ -128,7 +128,7 @@ theorem roundTrip (w : Nat) (_hw : w = 4 ∨ w = 8) (xs : List Nat)
 /-- The packed stream cannot require more words than there are input
 sites, and each word fits the target. The bit budget leaves room for
 the tag even when all slots in a window are set. -/
-private theorem packBounds (w : Nat) (hw : w = 4 ∨ w = 8) (k : Nat)
+theorem packBounds (w : Nat) (hw : w = 4 ∨ w = 8) (k : Nat)
     (cur : Option Nat) (xs : List Nat) (hf : ∀ x ∈ xs, x < 256 ^ w) :
     (pack w k cur xs).length ≤ xs.length ∧
       ∀ t ∈ pack w k cur xs, t < 256 ^ w := by
@@ -203,7 +203,7 @@ theorem byteSize (w : Nat) (be : Bool) (words : List Nat) :
     simp only [serialize, List.length_append, wordSize, List.length_cons, Nat.mul_succ] at *
     omega
 
-private theorem readSerialized (w : Nat) (be : Bool) (words : List Nat) (fit : ∀ x ∈ words, x < 256 ^ w) :
+theorem readSerialized (w : Nat) (be : Bool) (words : List Nat) (fit : ∀ x ∈ words, x < 256 ^ w) :
     readWords w be words.length (serialize w be words) = words := by
   induction words with
   | nil => rfl
