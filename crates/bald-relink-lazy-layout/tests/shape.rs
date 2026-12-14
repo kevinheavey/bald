@@ -109,3 +109,41 @@ fn identical_sources_with_different_copied_sections_have_distinct_fingerprints()
     assert_ne!(expected[0], expected[1]);
     assert_eq!(capture.take().iter().map(|r| r.hash).collect::<Vec<_>>(), expected);
 }
+
+#[test]
+fn decoded_crel_pairs_leave_only_raw_gaps() {
+    let mut data = input();
+    let jobs = jobs(&data);
+    let view = Elf64View::parse(&data).unwrap();
+    let bytes = view.section(jobs[0].section.index()).unwrap().file_range(data.len()).unwrap();
+    let (index, rela) =
+        view.sections().enumerate().find(|(_, s)| view.section_name(*s) == Some(b".rela.data")).unwrap();
+    let at = rela.file_range(data.len()).unwrap().start;
+    let header = view.section_table_offset() + index * 64;
+    Le::put_at(&mut data, header + 4, bald_elf_types::SHT_CREL);
+    Le::put_at(&mut data, header + 32, 5u64);
+    Le::put_at(&mut data, header + 56, 1u64);
+    // Two explicit-addend rows scaled by four, with signed type deltas.
+    let widths = [(1u8, 8), (2, 4), (10, 4), (11, 4), (24, 8)];
+    for (x, w) in widths {
+        for (y, v) in widths {
+            for delta in [0u8, 1, 2, 4, 12] {
+                data[at..at + 5].copy_from_slice(&[22, 10, x, (delta << 3) | 2, y.wrapping_sub(x) & 127]);
+                let plan = build(&data, &jobs).unwrap();
+                let second = 4 + usize::from(delta) * 4;
+                for (i, pos) in bytes.clone().enumerate() {
+                    let raw = !(4..4 + w).contains(&i) && !(second..second + v).contains(&i);
+                    let mut outputs = plan
+                        .copies
+                        .iter()
+                        .filter(|c| c.source.contains(&pos))
+                        .map(|c| c.output + (pos - c.source.start) as u64);
+                    assert_eq!(outputs.next(), raw.then_some(4096 + i as u64));
+                    assert_eq!(outputs.next(), None);
+                }
+            }
+        }
+    }
+    data[at] &= !4;
+    assert!(build(&data, &jobs).is_none());
+}

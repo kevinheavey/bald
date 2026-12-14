@@ -5,10 +5,10 @@ caught the selected fault in **10 of 100** cases. In 29 more, a related
 proof left out the relevant input, transition or observation. For 60 we
 found no applicable proof. One cache had already been removed.
 
-After the follow-up proofs, **80 of these same 100 faults** have direct
+After the follow-up proofs, **82 of these same 100 faults** have direct
 counterexamples. One other case has a related check at a lower level.
-The count includes the original ten and 70 distinct follow-up fixes.
-[The latest 30](kani-compositions.md#historical-linker-decisions-across-formats)
+The count includes the original ten and 72 distinct follow-up fixes.
+[The previous 30](kani-compositions.md#historical-linker-decisions-across-formats)
 include 24 previously missing cases and six previously partial cases.
 
 Several misses occurred between stages. For example, the old COFF proof
@@ -145,6 +145,8 @@ and an expected assertion failure. All bounds below are part of the result.
 | 704fcfb751 | Partial | X168 catches retaining a stale or missing owner instead of electing the selected definition |
 | 279d6e59e7 | Gap | X169 catches stopping GNU script input search at an incompatible file |
 | fdba56ef81 | Gap | X170 catches merging local functions with the same name in distinct Wasm units |
+| 738e631dce | Partial | X184 catches a rescued intermediate section losing its live descendants |
+| 8d69f90451 | Partial | X185 catches lazy ELF copies overwriting applied CREL fields |
 
 The direct replays above caught restored historical decisions.
 X52 tests admission because the current type cannot hold the nil index.
