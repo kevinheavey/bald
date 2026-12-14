@@ -307,6 +307,14 @@ capture archive in both consumers. Each resealed capture must produce
 a contradiction. These mismatched captures are checked offline and
 never executed.
 
+The `serde_derive` history also replays the original export script under
+a stable path. Only one codegen unit and `rmeta.o` may change on each
+macro transition. A fresh rustc loads every checked plugin with the
+matching `serde` archive from the benchmark capture. The resulting probe
+must report `struct Probe`, then `record Probe`, then `struct Probe` again.
+The probe itself uses the system linker and serves as a behavior check.
+The report records full fallbacks separately from fast relinks.
+
 The Rust compiler and Cargo remain trusted. This checks the native links
 and their observed inputs. It does not prove code generation, macro
 expansion or the correctness of the build scheduler.

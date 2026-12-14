@@ -133,6 +133,35 @@ class CargoGraph(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "wrong affected dependencies"):
                 graph.check_archives(history, libraries, graph.BENCH)
 
+    def test_rustc_script_moves_without_losing_the_original_observation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "target"
+            dest = root / "list"
+            for stage, text in enumerate(["original", "original", "other"]):
+                path = str(target / f"rustc{stage}" / "list")
+                blob = root / str(stage)
+                blob.write_text(text)
+                digest = sha256_file(blob)
+                blob.replace(root / digest)
+                argv = ["--version-script=" + path, "--no-incremental", "-o", "original.so"]
+                capture = dict(record=dict(argv=argv), files=[dict(path=path, sha256=digest)])
+                words, redirects, changed = graph.materialize(root, capture, root, root / "app.so", target)
+                self.assertEqual(redirects, {path: dest})
+                self.assertEqual(words[0], "--version-script=" + str(dest))
+                self.assertEqual(sha256_file(dest), digest)
+                self.assertEqual(changed, ["list"] if stage == 2 else [])
+            with self.assertRaisesRegex(ValueError, "unexpected export script"):
+                graph.materialize(root, capture, root, root / "app.so", root / "elsewhere")
+
+    def test_macro_edits_change_only_one_codegen_unit_and_metadata(self):
+        code = "serde_derive-1234.serde_derive.hash-cgu.13.rcgu.o"
+        for label in graph.MACRO_EDITS:
+            graph.check_delta(graph.DERIVE, label, [code, "rmeta.o"])
+            for wrong in ([code], ["rmeta.o"], [code, "rmeta.o", "list"], ["rmeta.o", "other-cgu.1.rcgu.o"]):
+                with self.subTest(stage=label, inputs=wrong), self.assertRaises(ValueError):
+                    graph.check_delta(graph.DERIVE, label, wrong)
+
     def test_macro_deltas_require_direct_and_transitive_expansions(self):
         for name, libs in [(graph.SNAPSHOT, {"bald_validate_capture"}), (graph.VALIDATOR, graph.LIBRARIES),
                            (graph.BENCH, {"bald_bench_support"})]:

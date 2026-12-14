@@ -194,7 +194,11 @@ def materialize(source, original, directory, output, target, *, stable_name=None
     changed = []
     owners = set()
     for i, word in enumerate(words):
-        path = Path(word)
+        script = word.startswith("--version-script=")
+        key = word.removeprefix("--version-script=")
+        path = Path(key)
+        if script:
+            require(path.is_relative_to(target) and path.name == "list", "unexpected export script")
         if word.startswith("-L") and word.endswith("/raw-dylibs"):
             parent = Path(word[2:])
             require(parent.is_relative_to(target), "unexpected raw library search")
@@ -203,9 +207,9 @@ def materialize(source, original, directory, output, target, *, stable_name=None
                     require(not digest, "populated raw library search")
                     redirects[key] = raw / Path(key).name
             words[i] = "-L" + str(raw)
-        elif path.is_relative_to(target) and path.suffix in (".rlib", ".o"):
+        elif script or path.is_relative_to(target) and path.suffix in (".rlib", ".o"):
             dest = directory / (stable_name(path.name) if stable_name else path.name)
-            digest = files[word]
+            digest = files[key]
             require(digest and dest not in owners, f"ambiguous object {word}")
             owners.add(dest)
             if not dest.exists() or sha256_file(dest) != digest:
@@ -214,13 +218,17 @@ def materialize(source, original, directory, output, target, *, stable_name=None
                 pending = directory / "next"
                 shutil.copyfile(source / digest, pending)
                 pending.replace(dest)
-            redirects[word] = dest
-            words[i] = str(dest)
+            redirects[key] = dest
+            words[i] = ("--version-script=" if script else "") + str(dest)
     return words, redirects, sorted(changed)
 
 
 def check_delta(name, label, changed):
-    if label == "leaf":
+    if name == DERIVE and label in MACRO_EDITS:
+        require(len(changed) == 2 and "rmeta.o" in changed
+                and any(p.startswith("serde_derive-") and "-cgu." in p and p.endswith(".rcgu.o") for p in changed),
+                f"unexpected derive inputs {changed}")
+    elif label == "leaf":
         require(name == VALIDATOR and len(changed) == 1 and "-cgu." in changed[0]
                 and changed[0].endswith(".rcgu.o"), f"unexpected leaf inputs {changed}")
     elif label == "dependency" or label in MACRO_EDITS:
@@ -294,6 +302,52 @@ def incremental(args, driver, output, probe, name, stages):
     return history
 
 
+def derive_history(args, driver, outputs, probe, stages, consumers, archives):
+    # Load each independently linked plugin into a fresh compiler process.
+    # Exercising the Cargo-built apps alone would use Cargo's full link.
+    source = probe / "expand.rs"
+    source.write_text("""
+#[derive(serde_derive::Deserialize, Debug)]
+struct Probe { _field: u8 }
+fn main() {
+    use serde::de::value::{Error, UnitDeserializer};
+    let err = <Probe as serde::Deserialize>::deserialize(UnitDeserializer::<Error>::new()).unwrap_err();
+    println!("{err}");
+}
+""")
+    serde_path, = [p for p, (lib, _) in archives.items() if lib == "serde"]
+    serde = probe / serde_path.name
+    core, = [p for p, (lib, _) in archives.items() if lib == "serde_core"]
+    output = outputs / "libserde_derive.so"
+    app = probe / "expand"
+    history = []
+    for row in publications(args, driver, output, DERIVE, stages.items()):
+        label = row["stage"]
+        check_delta(DERIVE, label, row["changed"])
+        if label in MACRO_EDITS:
+            args.destination = args.work / DERIVE / label
+            row["controls"] = cargo.proc_macro_controls(args, row["pin"])
+        # The serde archive records the hash of the derive it re-exports.
+        # Recover the matching generation from the checked consumer.
+        directory, pin = consumers[label]
+        digest, = [f["sha256"] for f in pinned(directory, pin)["files"] if f["path"] == str(serde_path)]
+        shutil.copyfile(directory / digest, serde)
+        require(sha256_file(serde) == digest, "changed serde archive")
+        row["serde_sha256"] = digest
+        require(sha256_file(core) == archives[core][1] and sha256_file(output) == row["output_sha256"],
+                "compiler inputs changed after validation")
+        subprocess.run(["rustc", "--edition=2021", source, "--extern", f"serde_derive={output}",
+                        "--extern", f"serde={serde}", f"-Ldependency={core.parent}",
+                        f"-Ldependency={outputs}", "-o", app],
+                       check=True, timeout=120)
+        result = subprocess.check_output([app], text=True, timeout=30).strip()
+        kind = "record" if label == "macro" else "struct"
+        require(result == f"invalid type: unit value, expected {kind} Probe", f"wrong derive expansion {result}")
+        row["expansion"] = result
+        history.append(row)
+    return history
+
+
 def verify(args, outputs):
     root = args.work / "workspace"
     root.mkdir()
@@ -360,8 +414,13 @@ def verify(args, outputs):
                 exercise(file, name, label, probe)
         previous = programs
         report["stages"].append(stage)
-    report["incremental"] = {name: incremental(args, driver, outputs / name, probe, name, histories[name])
-                             for name in sorted(APPS)}
+    report["incremental"] = {
+        DERIVE: derive_history(args, driver, outputs, probe, histories[DERIVE], histories[BENCH], archives)
+    }
+    shutil.rmtree(args.work / DERIVE)
+    for name in sorted(APPS):
+        report["incremental"][name] = incremental(args, driver, outputs / name, probe, name, histories[name])
+        shutil.rmtree(args.work / name)
     require(report["validator_sha256"] == sha256_file(args.validator), "validator changed")
     return report
 
