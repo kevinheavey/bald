@@ -227,15 +227,7 @@ pub fn run(
     let placed = if serial { run(par) } else { bald_elf_replace_again::schedule::sized(par, output, run) };
     // Read now: the attempt may have noted something beside it.
     let spaced = bald_elf_replace_spaced::Record::of(context.cache_read().cache_path());
-    match &placed {
-        Ok(()) => {
-            spaced.placed(attempt.began.elapsed());
-            for warning in &attempt.changes.cache.warnings {
-                diagnostics.replay_warning(warning);
-            }
-        }
-        Err(reason) => spaced.refused_for(attempt.began.elapsed(), reason),
-    }
+    include!("outcome.rs");
     placed
 }
 
@@ -808,3 +800,6 @@ fn competitors<'a>(
     }
     Ok(())
 }
+
+#[cfg(kani)]
+include!("../tests/kani/outcome.rs");

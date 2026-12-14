@@ -5,7 +5,7 @@ caught the selected fault in **10 of 100** cases. In 29 more, a related
 proof left out the relevant input, transition or observation. For 60 we
 found no applicable proof. One cache had already been removed.
 
-After the follow-up proofs, **57 of these same 100 faults** have direct
+After the follow-up proofs, **72 of these same 100 faults** have direct
 counterexamples. One other case has a related check at a lower level.
 
 Several misses occurred between stages. For example, the old COFF proof
@@ -119,6 +119,21 @@ and an expected assertion failure. All bounds below are part of the result.
 | d3ba2d0eeb | Gap | X143 detects a declined ELF patch retaining the slot needed by a full link |
 | ac71722d58 | Gap | X144 distinguishes malformed native option names from invalid bytes in recognized option values |
 | 932e602bf8 | Gap | X145 detects a Wasm patch outgrowing the published data end |
+| 6170eee70f | Gap | X146 rejects a re-dated PDB with a matching association but an unrelated timestamp |
+| 7f22ffe380 | Gap | X147 catches losing cached warnings after successful structural ELF placement |
+| fdcd5bc406 | Gap | X148 detects an LLVM descriptor returning different bytes on a same-length rewrite |
+| 91a96229ab | Partial | X149 detects loss of encounter order when Wasm extraction interrupts a file twice |
+| ce64544f58 | Gap | X150 distinguishes a discarded definition from absolute zero when GNU DEFINED sees a later input |
+| eb7c7c6a31 | Partial | X151 detects a stripped function contributing a Mach-O unwind record at image base zero |
+| c0eb7831db | Gap | X152 detects double publication or retirement of a PE auto-import alias |
+| 9bfb7ae396 | Gap | X153 detects a missing PDB public when an alias gains or regains a caller |
+| 6473879e17 | Gap | X154 catches using a stale global classification when LLD strips a symbol suffix |
+| aa61fc1b5b | Gap | X155 detects an extra Unix link to a PDB even after the change time invalidates its proof |
+| 07b260d335 | Gap | X156 catches closing unrelated Windows worker handles after an explicit inheritance list |
+| 310e7f6421 | Gap | X157 detects skipping the shared compiler PDB growth check when no object changed |
+| 1929b27fac | Gap | X158 catches forwarding an orphan Mach-O N_FUN size after its function was dropped |
+| d1d8a0b027 | Gap | X159–X160 catch RELRO and empty LOAD mappings changing neighboring pages |
+| bf18dea97b | Partial | X161 detects reusing stale global classifications after inserting a default version |
 
 The direct replays above caught restored historical decisions.
 X52 tests admission because the current type cannot hold the nil index.

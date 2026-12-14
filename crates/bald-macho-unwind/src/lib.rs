@@ -22,6 +22,37 @@ pub struct UnwindEntry {
     pub lsda_off: Option<u32>,
 }
 
+/// An external UNSIGNED field holds an addend. A section definition needs
+/// both its output placement and the input address it is relative to.
+/// In a zero-based image, offset zero is a real address, so an absent
+/// placement must stay absent.
+#[inline(always)]
+pub fn symbol_offset(
+    symbol: &bald_macho_types::Nlist64,
+    bytes: &[u8],
+    field: usize,
+    base: u64,
+    placement: impl FnOnce() -> Option<(u64, u64)>,
+) -> Option<u64> {
+    if !symbol.is_defined_sect() {
+        return None;
+    }
+    let addend = bald_binary_read::read_u64_le(bytes, field)?;
+    let (out, input) = placement()?;
+    let addr = out.wrapping_add(symbol.n_value.wrapping_add(addend).wrapping_sub(input));
+    addr.checked_sub(base)
+}
+
+impl UnwindEntry {
+    /// The zero-encoding row prevents a function's unwind rules extending
+    /// into an uncovered gap.
+    #[inline(always)]
+    pub fn with_end(self, length: u32) -> Option<[Self; 2]> {
+        let func_off = self.func_off.checked_add(length)?;
+        Some([self, Self { func_off, encoding: 0, lsda_off: None }])
+    }
+}
+
 /// Max regular-page entries: a page is 4 KiB; header 8 + 8 bytes/entry.
 const PAGE_ENTRIES: usize = (0x1000 - 8) / 8;
 

@@ -32,33 +32,22 @@ impl CuResolver<'_> {
         let obj = &self.objects[self.object_index.index()];
         let field_off_i64 = i64::try_from(field_off).ok()?;
         let r = *self.relocations.get(&field_off_i64)?;
-        let addr = if r.is_extern() {
+        if r.is_extern() {
             let symbol_id = SymbolId::from_raw(r.symbolnum());
             let sym = obj.symbols.get(symbol_id.index())?;
-            if sym.is_defined_sect() {
-                // The field holds the addend, as for any extern UNSIGNED.
-                let addend = read_u64_le(self.bytes, field_off)?;
+            return bald_macho_unwind::symbol_offset(sym, self.bytes, field_off, self.base, || {
                 let sect = *obj.sym_sect.get(symbol_id.index())?;
-                // A dead-stripped function has no address: no record. (In
-                // an image based at 0, a dylib or bundle, `final_addr`'s 0
-                // for it is a real offset, the image's first bytes.)
                 let out = section_out_addr(self.out_secs, self.placements, self.object_index, sect)?;
-                let in_sec = obj.sections.get(sect.index())?;
-                out.wrapping_add(sym.n_value.wrapping_add(addend).wrapping_sub(in_sec.addr))
-            } else {
-                // Extern to an import (e.g. a personality) — handled via the GOT,
-                // not here.
-                return None;
-            }
-        } else {
-            // Non-extern: the field holds the in-object address; rebase it into the
-            // referenced section's output location.
-            let field_val = read_u64_le(self.bytes, field_off)?;
-            let sect = InputSectionId::from_macho_ordinal(r.symbolnum())?;
-            let in_sec = obj.sections.get(sect.index())?;
-            let out = section_out_addr(self.out_secs, self.placements, self.object_index, sect)?;
-            out.checked_add(field_val.checked_sub(in_sec.addr)?)?
-        };
+                Some((out, obj.sections.get(sect.index())?.addr))
+            });
+        }
+        // Non-extern: the field holds the in-object address; rebase it into the
+        // referenced section's output location.
+        let field_val = read_u64_le(self.bytes, field_off)?;
+        let sect = InputSectionId::from_macho_ordinal(r.symbolnum())?;
+        let in_sec = obj.sections.get(sect.index())?;
+        let out = section_out_addr(self.out_secs, self.placements, self.object_index, sect)?;
+        let addr = out.checked_add(field_val.checked_sub(in_sec.addr)?)?;
         addr.checked_sub(self.base)
     }
 }
@@ -412,11 +401,12 @@ pub fn object_entries(inputs: &UnwindInfoInputs<'_>, oi: usize) -> Result<(Vec<U
             }
             let func_off = u32::try_from(func_off)
                 .map_err(|error| int_context(error, "Mach-O compact-unwind function offset exceeds u32"))?;
-            let function_end =
-                func_off.checked_add(length).context("Mach-O compact-unwind function end exceeds u32")?;
-            end_off = end_off.max(function_end);
-            entries.push(UnwindEntry { func_off, encoding, lsda_off });
-            entries.push(UnwindEntry { func_off: function_end, encoding: 0, lsda_off: None });
+            let [entry, boundary] = UnwindEntry { func_off, encoding, lsda_off }
+                .with_end(length)
+                .context("Mach-O compact-unwind function end exceeds u32")?;
+            end_off = end_off.max(boundary.func_off);
+            entries.push(entry);
+            entries.push(boundary);
         }
     }
     Ok((entries, end_off))

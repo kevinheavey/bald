@@ -85,22 +85,9 @@ fn attempt(
     {
         bald_output_retain::restore_side(par, pdb, cache_path, PDB_KEPT);
     }
-    let Some(proof) = Proof::read(par, cache.read(), request) else {
-        if stats {
-            // Creating a Cargo uplift changes the PDB ctime, so the side proof
-            // can decline before the destination check sees the extra link.
-            #[cfg(unix)]
-            if std::iter::once(request.output()).chain(request.options.pdb.as_deref()).any(|path| {
-                use std::os::unix::fs::MetadataExt;
-                path.metadata().is_ok_and(|meta| meta.nlink() > 1)
-            }) {
-                eprintln!("bald: fast relink declined: the output or PDB has other hard links");
-                return None;
-            }
-            eprintln!("bald: fast relink declined: PE side outputs changed or proof unavailable");
-        }
-        return None;
-    };
+    #[cfg(unix)]
+    use std::os::unix::fs::MetadataExt as _;
+    let proof = include!("side_proof.rs");
     // Without the full link's warnings, which a relink prints again, link in full.
     let Some(warned) = cache.cache_path().and_then(bald_pe_relink_warnings::load) else {
         if stats {
