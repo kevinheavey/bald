@@ -338,9 +338,14 @@ for LTO in thin full; do
         gen_cpp "$LTO_DIR"
         ( cd "$LTO_DIR" && ls *.cpp | TMPDIR=/tmp xargs -P "$(nproc)" -I{} \
             clang++ -c -O2 -flto="$LTO" -fno-exceptions -fno-stack-protector -o {}.o {} )
-        clang++ -### -flto="$LTO" -fuse-ld=gold -nostdlib /dev/null -o /dev/null 2>&1 \
+        # Both GNU drivers request LLVMgold.so. Some hosts ship only ld.bfd.
+        plugin_ld=gold
+        if ! command -v ld.gold >/dev/null; then plugin_ld=bfd; fi
+        plugin=$(clang++ -### -flto="$LTO" -fuse-ld="$plugin_ld" -nostdlib /dev/null -o /dev/null 2>&1 \
             | tr ' ' '\n' | grep -A1 '^"-plugin"$' | tail -1 | tr -d '"' \
-            | xargs realpath > "$LTO_DIR/plugin"
+            | xargs realpath -e)
+        test -f "$plugin"
+        printf '%s\n' "$plugin" > "$LTO_DIR/plugin"
     fi
 done
 
