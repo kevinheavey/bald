@@ -5,11 +5,10 @@ pub mod debug;
 pub mod gc;
 const SHN_ABS: usize = 0xfff1;
 const SHN_COMMON: usize = 0xfff2;
-use bald_validate_placement::{Location, ordinary::family};
+use bald_validate_placement::{Locations, ordinary::family};
 use bald_validate_startup::{is_boundary, is_data_limit};
 use gc::Discarded;
 
-type Locations = BTreeMap<(usize, usize), Location>;
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
     Unsupported(String),
@@ -323,7 +322,7 @@ impl<'a> Bindings<'a> {
         &self,
         objects: &[Elf<'_>],
         locations: &Locations,
-        out: &Elf<'_>,
+        (out, forwarded_entry): (&Elf<'_>, Option<u64>),
         (stripped, lld, retained, discard): (bool, bool, bool, bool),
         (dead, folded): (&Discarded, &Discarded),
         hosted: Option<(&bald_validate_client::Client<'_>, bald_validate_client::Request<'_>)>,
@@ -341,7 +340,8 @@ impl<'a> Bindings<'a> {
             if family(input.name) != Some(b".text") || sym.value >= input.size {
                 return Err(Error::Unsupported("entry outside input code".into()));
             }
-            if out.entry != self.value(sym, locations, file)?.1 {
+            let body = self.value(sym, locations, file)?.1;
+            if out.entry != body && forwarded_entry != Some(body) {
                 return Err(Error::Contradiction("wrong entry address".into()));
             }
         }

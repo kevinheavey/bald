@@ -615,7 +615,11 @@ fn check<'a>(
     let hosted = client.as_ref().zip(request.map(|r| r.0));
     let discard = invocation.is_some_and(|c| c.placement.discard_all);
     let symbols = (options.stripped, lld, options.emit_relocs, discard);
-    bindings.check_symbols(&objects, &locations, &out, symbols, (&dead, &code.folded), hosted)?;
+    // A moved _start may keep the previous ELF entry only through its verified jump.
+    let forwarded = previous.filter(|p| p.elf.entry == out.entry).and_then(|_| {
+        forwarding.entries().find_map(|(site, body, name)| (site == out.entry && name == b"_start").then_some(body))
+    });
+    bindings.check_symbols(&objects, &locations, (&out, forwarded), symbols, (&dead, &code.folded), hosted)?;
     let mut iplt = if dynamic { ifunc::Table::default() } else { ifunc::Table::new(&out)? };
     let mut got = if dynamic {
         client.as_ref().map_or_else(bald_validate_got::Table::client, bald_validate_client::Client::local_got)

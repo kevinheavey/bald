@@ -168,6 +168,7 @@ fn replay(linker: &Path, seed: u64, edits: &[&str], counts: &[usize]) -> Result<
             search: None,
             hashes: if shape.options.contains(&"--hash-style=gnu") { HashStyle::Gnu } else { HashStyle::Both },
             now: shape.options.contains(&"now"),
+            legacy_dtags: false,
         };
         let frames = !shape.flags.contains(&"-fno-asynchronous-unwind-tables");
         let packed = shape.options.contains(&"pack-relative-relocs");
@@ -216,22 +217,23 @@ fn replay(linker: &Path, seed: u64, edits: &[&str], counts: &[usize]) -> Result<
                 );
             }
         }
-        if (seed, step) == (184131, 3) {
-            // The new lfun1 import is inside f7, which has no live
-            // caller. Root f7 by changing just its SHF_GNU_RETAIN bit.
-            // Neither previous image may then omit its body.
-            let obj = Image::read(&c.dir.join(&inputs[1]));
-            let index = obj.sections.iter().position(|s| s.name == ".text.f7").context("no f7")?;
-            let mut retained = objects[1].clone();
+        if step == 3 && matches!(seed, 184131 | 218707) {
+            // The new import is in a discarded function. Set only SHF_GNU_RETAIN
+            // to make its omission an error in both the relink and the scratch link.
+            let (unit, name) = if seed == 184131 { (1, "f7") } else { (0, "f1") };
+            let obj = Image::read(&c.dir.join(&inputs[unit]));
+            let section = format!(".text.{name}");
+            let index = obj.sections.iter().position(|s| s.name == section).context("missing function section")?;
+            let mut retained = objects[unit].clone();
             let table = u64::from_le_bytes(retained[40..48].try_into().unwrap()) as usize;
             retained[table + 64 * index + 10] |= 0x20;
             let mut changed = bytes.clone();
-            changed[1] = &retained;
+            changed[unit] = &retained;
             for (image, prior) in [(&current, true), (&scratch, false)] {
                 let result = verify(&changed, image, prior);
                 ensure!(
-                    matches!(&result,Err(Error::Contradiction(msg)) if msg.contains("missing live function") && msg.contains("f7")),
-                    "newly live f7: {result:?}"
+                    matches!(&result,Err(Error::Contradiction(msg)) if msg.contains("missing live function") && msg.contains(name)),
+                    "newly live {name}: {result:?}"
                 );
             }
         }
@@ -343,9 +345,9 @@ fn replay(linker: &Path, seed: u64, edits: &[&str], counts: &[usize]) -> Result<
             // to weak leaves the old layout legal. LLD localizes both.
             if (seed, step) == (150970, 3) {
                 ensure!(result.is_ok(), "localized hidden binding changed: {result:?}");
-            } else if seed == 184131 && matches!(step, 1 | 3) {
-                // Both edits are confined to discarded code. At step 1
-                // f4 loses a call, at step 3 f7 gains a provider call.
+            } else if matches!((seed, step), (184131, 1 | 3) | (218707, 3)) {
+                // Only discarded code changes. At step 1 f4 loses a call.
+                // At step 3 f7 or f1 gains a provider call.
                 ensure!(result.is_ok(), "dead code changed the client: {result:?}");
             } else {
                 ensure!(matches!(result, Err(Error::Contradiction(_))), "stale seed {seed} stage {step}: {result:?}");
@@ -353,19 +355,31 @@ fn replay(linker: &Path, seed: u64, edits: &[&str], counts: &[usize]) -> Result<
         }
         if layout {
             let image = Image::read(&c.dir.join("out"));
+            if (seed, step) == (365516, 2) {
+                // Moving _start can preserve e_entry through a verified jump.
+                // An interior address in that slot must still be rejected.
+                let mut bad = current.clone();
+                bad[24] ^= 1;
+                let result = validate(&bad, true);
+                ensure!(
+                    matches!(&result, Err(Error::Contradiction(msg)) if msg.contains("wrong entry address")),
+                    "{result:?}"
+                );
+            }
             // The relinked caller in this history still branches to
             // the retired entry. A moved body is insufficient evidence.
             if seed == 63036 && step >= 3 {
                 let text = image.expect(".text");
                 let pc = text.offset as usize;
-                assert_eq!(current[pc], 0xe9);
+                let jump = if current[pc..].starts_with(&[0xf3, 0x0f, 0x1e, 0xfa]) { pc + 4 } else { pc };
+                assert_eq!(current[jump], 0xe9);
                 ensure!(matches!(validate(&current,false),Err(Error::Unsupported(msg)) if msg.contains("prior")));
                 let mut bad = current.clone();
-                bad[pc + 1] ^= 1;
+                bad[jump + 1] ^= 1;
                 ensure!(
                     matches!(validate(&bad,true),Err(Error::Contradiction(msg)) if msg.contains("forwarding jump"))
                 );
-                bad[pc..pc + 5].fill(0xcc);
+                bad[pc..jump + 5].fill(0xcc);
                 ensure!(
                     matches!(validate(&bad,true),Err(Error::Contradiction(msg)) if msg.contains("relocation type 4"))
                 );
