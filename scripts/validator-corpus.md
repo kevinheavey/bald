@@ -88,6 +88,19 @@ its output and the sealed copy. The workflow retains the JSON report
 including completed rows on interruption. An unconfigured or skipped
 workflow provides no application evidence.
 
+For one workload without the dedicated runner, dispatch the
+[streamed workflow](../.github/workflows/validator-stream.yml) on main.
+
+```sh
+gh workflow run validator-stream.yml --ref main -f workload=clang-release
+```
+
+Each dispatch reads the entire 27 GB archive from Zenodo on a GitHub-hosted
+runner. Only the selected workload is extracted. The job checks the pins
+and stale-input control described above and uploads the JSON report.
+The other six rows remain unmeasured. Large debug links can exceed the
+hosted runner's memory or temporary space.
+
 ## Seal one compiler probe
 
 Build the [snapshot harness and validator](../crates/bald-validate-capture/README.md).

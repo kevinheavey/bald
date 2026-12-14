@@ -1,0 +1,72 @@
+name: Linux validator streamed workload
+
+# One original link on a GitHub-hosted runner. Keep this manual because
+# even a single workload requires reading the complete 27 GB archive.
+on:
+  workflow_dispatch:
+    inputs:
+      workload:
+        description: Original Mold workload to extract and validate
+        type: choice
+        required: true
+        default: clang-release
+        options:
+          - clang-release
+          - clang-debug
+          - clickhouse-release
+          - firefox-debug
+          - firefox-release
+          - godot-release
+          - chrome-release-x86_64
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validator-stream
+  cancel-in-progress: false
+
+jobs:
+  replay:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    container:
+      image: ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
+      options: --init -v /tmp:/tmp --ulimit core=0
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/pinned-ubuntu
+        with:
+          disable-host-core-handler: 'false'
+          packages: time
+      - name: Build tools and exercise the stream with miniature inputs
+        run: |
+          cargo build --locked --release -p bald-elf -p bald-validate
+          cargo build --locked --release -p bald-validate-capture --example link_snapshot
+          BALD_INTERNAL_TEST_GC_LINKER=target/release/bald-elf \
+            BALD_INTERNAL_TEST_SNAPSHOT=target/release/examples/link_snapshot \
+            BALD_INTERNAL_TEST_VALIDATOR=target/release/bald-validate \
+            python3 scripts/test_validator_corpus.py Corpus.test_selected_stream_checks_archive_and_files CompilerProbe.test_pinned_workload_gate
+      - name: Verify archive and workload pins, replay the link and reject a stale input
+        env:
+          WORKLOAD: ${{ inputs.workload }}
+        run: |
+          set -euo pipefail
+          url=$(PYTHONPATH=scripts python3 -c 'from large_cpp_corpus import ARCHIVE_URL; print(ARCHIVE_URL)')
+          curl --proto '=https' --fail --location --show-error --silent "$url" |
+            python3 scripts/validator-corpus.py --archive - --workload "$WORKLOAD" \
+              --linker target/release/bald-elf --snapshot target/release/examples/link_snapshot \
+              --validator target/release/bald-validate --timeout 1800 --runs 3 \
+              --json "$RUNNER_TEMP/workload.json"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: validator-stream-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/workload.json
+          if-no-files-found: error
