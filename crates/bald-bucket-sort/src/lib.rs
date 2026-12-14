@@ -21,9 +21,9 @@ pub fn sort_by_position<T: Ord + Copy + Send + Sync>(
     position: impl Fn(&T) -> u64 + Sync,
 ) {
     let n = items.len();
-    // Below `DIRECT`, rayon's sort partitions on one thread anyway, and the
-    // linear pass over position ranges keeps ascending runs as they are.
-    if n >= 4096 && (n < DIRECT || rayon::current_num_threads() == 1) {
+    // Multithreaded, the one-thread pass over position ranges saves CPU
+    // below `DIRECT` but lengthens the write: Blender release +3% wall.
+    if n >= 4096 && rayon::current_num_threads() == 1 {
         if items.is_sorted() {
             return;
         }
