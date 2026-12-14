@@ -1,20 +1,15 @@
-import LinkInvocation
+import LinkSnapshot
+import LinkDependencies
+import LinkUnwind
 
 open LinkPlan LinkObjects LinkLayout
 
-private def snapshot (dir : System.FilePath) (args : List String) : IO Invocation := do
-  let cmd ← IO.ofExcept (LinkConfig.parse args)
-  let names := cmd.regular ++ cmd.archive.toList ++ cmd.script.toList
-  let files ← names.eraseDups.mapM fun (name : String) => do
-    return (name, ← IO.FS.readBinFile (dir / name))
-  return ⟨args, fun name => match files.lookup name with
-    | some b => .ok b
-    | none => .error s!"missing {name}"⟩
-
-private def check (path : String) (j : Job) (c : Cache) : IO Output := do
+private def check (path : String) (j : Job) (objects : List ByteArray) : IO Output := do
   let b ← IO.FS.readBinFile path
-  match audit j c b with
-  | .ok o => return o
+  match audit j [] b with
+  | .ok o =>
+    IO.ofExcept (Unwind.audit objects j o.layout b)
+    return o
   | .error e => throw (IO.userError s!"{path}: {e}")
 
 def main : IO Unit := do
@@ -57,8 +52,12 @@ def main : IO Unit := do
     let some (job,result) := observed | do
       refused := refused + 1
       continue
+    let notes := (← IO.FS.readFile (System.FilePath.mk dir / "dependencies")).splitOn " "
+    IO.ofExcept (dependencies invocation notes)
     last := some b
-    let reference ← check freshPath job []
+    let objects := attempt.source.regular ++ attempt.source.archive
+    IO.ofExcept (Unwind.audit objects job result.layout b)
+    let reference ← check freshPath job objects
     let rev : Revision := ⟨job.source, result.layout, result.image.size, reference.layout,
       reference.image.size, route != "full", cold⟩
     let (choice,next) := step st rev

@@ -63,7 +63,10 @@ and the warm process arguments excluding argv[0]. Lean opens the named
 objects, archive and script there. It checks the GNU index against the
 actual members and derives GC and the assignment from the command and
 script. The fixture remains responsible for capturing the invocation and
-files faithfully.
+files faithfully. Each successful snapshot includes the
+[validated dependency paths](link-dependencies.md). Lean checks them
+against the command, then checks [unwind ranges](link-unwind.md) in
+both executable images, including the ranges of moved functions.
 
 The driver damages each of the twelve fields in the promoted image separately
 and requires rejection by the Python checker. The Lean controls change a
@@ -79,7 +82,8 @@ Each must fail for its expected reason. No damaged file is executed.
 
 ## Reproduction
 
-Use GNU as and ar on x86-64 Linux. The work directory must support native
+Use GNU as and ar on x86-64 Linux. Snapshot runs also need GNU readelf,
+`/proc/self/status` and `libxxhash.so.0` with XXH3 support. The work directory must support native
 execution and in-place writes with leases. OverlayFS can force fallback and
 will fail the mandatory patch checks. For example, on an executable tmpfs
 with sufficient space, run the native suite with
