@@ -140,6 +140,8 @@ same execution. Statistics alone cannot recover internal call results.
   inside the instrumented links. On [three table moves](link-rounds.md)
   the planner added the unchanged reader each time. The last reservation,
   the published symbol and the address loaded by the reader agreed.
+  For the two later moves, the previous ELF section end and segment
+  boundary supplied both allocation limits independently.
 * [Driver dispatch](link-dispatch.md) checks normal Rust control flow.
   Lean independently reads rustc text and checks all 12 dispatch tables
   for missing and spurious return traces. This still trusts the event

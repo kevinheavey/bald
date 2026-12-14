@@ -1,4 +1,7 @@
 """Keep a reader unchanged as its table outgrows three successive placements."""
+from pathlib import Path
+import subprocess
+
 from link_history import History, Trace, assemble, mapped, require, static_image, symbols
 import link_rounds
 
@@ -17,6 +20,7 @@ ret
 .size target,.-target
 """)
     before = None
+    reservations = []
     rounds = 0
     for size in (16, 64, 256, 1024):
         assemble(history.work, "right", f"""
@@ -46,10 +50,16 @@ table:
             require(nonempty and all(fields[1] == str(size) for fields in nonempty)
                     and nonempty[-1][8] == str(current),
                     "last table reservation disagrees with committed symbol")
+            reservations.append(" ".join(nonempty[-1]))
             rounds += link_rounds.check(history.work, history.observations, objects,
                                         ["right.o"], prior_size=prior, moved=["table"])
         before = current
     if observed:
+        paths = [link.split()[1] for link in history.trace.links[1:]]
+        require(len(paths) == len(reservations) == 3, "incomplete table history")
+        replay = Path(__file__).with_name("LinkRoomsReplay.lean")
+        subprocess.run(["lean", "-DwarningAsError=true", "--run", replay, *paths],
+                       input="\n".join(reservations) + "\n", text=True, check=True)
         require(rounds >= 3, "missing adoption rounds on table growth")
         print(f"Replayed {rounds} in-flight movement rounds across three table moves", flush=True)
 
