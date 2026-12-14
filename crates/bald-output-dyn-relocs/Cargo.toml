@@ -36,6 +36,10 @@ bald-relink-reuse.workspace = true
 
 
 [dev-dependencies]
+bald-elf-byteorder.workspace = true
+bald-elf-replace-relr.workspace = true
+bald-elf-replace-elf.workspace = true
+bald-elf-replace-spans.workspace = true
 bald-address-domains.workspace = true
 bald-elf-relr.workspace = true
 bald-layout-merge-types.workspace = true

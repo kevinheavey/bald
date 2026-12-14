@@ -300,3 +300,11 @@ mod tests {
         assert!(encode_relr(&mut v).len() * 8 < n * 24 / 4);
     }
 }
+
+/// State at the boundary between two encoder operations. Only the
+/// cross-crate Kani harness may suspend and resume a bitmap this way.
+#[cfg(kani)]
+pub struct Encoding<const W: u64> {
+    pub cursor: u64,
+    pub mask: u64,
+}

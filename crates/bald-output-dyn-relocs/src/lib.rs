@@ -946,3 +946,19 @@ fn write_auth_data<'link, const IFUNCS: bool>(
         Ok(())
     })
 }
+
+/// Emit the next data or padding word into an isolated slot. The slot's
+/// position in the reservation is preserved even for long prefixes.
+#[cfg(kani)]
+pub fn emit_observed(size: usize, index: usize, word: Option<u64>) -> [u8; 8] {
+    let len = (index + 1) * size;
+    let count = index + usize::from(word.is_some());
+    let slots = RelrSlots::checked(0, len as u64, size, count, len).unwrap();
+    assert!(slots.range(index) == (index * size..len));
+    let mut bytes = [0; 8];
+    slots.emit(&mut bytes[..size], index, |i| {
+        assert!(i == index);
+        word.unwrap()
+    });
+    bytes
+}

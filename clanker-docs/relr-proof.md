@@ -62,6 +62,8 @@ also exercise concrete combinations of these stages.
 | [X69–X70](../crates/bald-output-dyn-relocs/tests/kani/) | Refuse invalid, short or ragged reservations before writing. At any valid index the emitted word is the current entry or padding value one, with the correct byte range. The later target byte swap is separate. |
 | [X71–X74](../crates/bald-elf-replace-relr/src/induction.rs) | One checked cursor transition, one iteration over remaining bits, and per-record retention, routing, file mapping and fallback. X74 checks the first packable record when no table exists, given the prefix's packability. |
 | [X75](../crates/bald-reloc/tests/packing/check.rs) | Given GOT lookup, binding and resolver facts, an eligible address slot survives collection for arbitrary signed addends and representable slot addresses. A native test exercises the actual lookup. |
+| [X76–X77](../crates/bald-output-dyn-relocs/tests/wire/main.rs) | Arbitrary sorted site prefixes, pending and emitted membership, word count, serialization, loader visits and checked ELF64 reads. |
+| [X78–X79](../crates/bald-output-dyn-relocs/tests/wire/history.rs) | Composition across placement attempts, successful and refused edits, and the final loader value at any address. |
 
 Full links and incremental rewrites borrow the same `SortedSites` view.
 The encoder consumes duplicate literals and sets repeated bitmap bits
@@ -120,9 +122,58 @@ Both loops quantify over event counts through `usize::MAX`. Their
 observations compile only under Kani. A cover after a contracted loop
 describes a state allowed by the invariant. It does not establish a
 concrete execution of that length. The proof runner enables
-`-Z loop-contracts` and checks the cover counts. Lean still supplies
-the composition across windows, serialization, decoding and complete
-edit histories in the mathematical model.
+`-Z loop-contracts` and checks the cover counts.
+
+### From a sorted stream to the published value
+
+X76–X79 use explicit induction. Kani checks initialization, preservation
+from every state satisfying the invariant, and the result at a completed
+prefix. The unwind limit of ten covers loops inside a step, including
+the bytes of a single word. It does not limit the number of windows,
+records or attempts. As with any inductive step, a cover can describe
+an invariant state whose reachability from the empty state is unknown.
+
+For one arbitrary query, the stream invariant counts input membership
+as a loader visit plus a possible pending bit. A refusal can flush a
+bitmap but must keep the refused site for the next step. A nonempty
+bitmap accounts for at least one consumed input beyond the words already
+emitted. At the end there is no pending bit, every present site has
+exactly one visit and the number of data words is at most the number
+of input sites. Repeated inputs and zero load bias cannot hide a second
+visit.
+
+The harness calls the encoder's literal, duplicate, insertion and flush
+operations, the section writer's slot emission and the big-endian word
+swap. It reconstructs the loader word by byte position. The little-endian
+ELF64 path also checks the incremental cursor and the first remaining
+iterator result after skipping slots below the query, using the suffix
+partition of X72. It remembers a rejected read until the next publication.
+Padding can advance beyond the address limit. Once past the largest
+possible data cursor, only padding is possible and its exact position
+cannot affect the observation.
+
+The history invariant relates the published image and the pending edit
+to an independent membership and addend calculation. A full placement
+supplies a fresh input observation. Settlement carries the current
+observation as its opaque payload alongside the stream's actual word
+count. A patch starts from the old publication, applies the removal,
+then runs routing and `EditPlan::push` in input order. A one-element queue
+per append captures the new site, file offset and bytes or residual RELA
+record. A checked push stub rules out growth. Publication compares the
+computed length to the reserved area. A failed read, mapping, fit check
+or layout retry leaves the previous observation unchanged. Kani checks
+the resulting visit count and value modulo the target width for every
+load bias.
+
+**Remaining boundary.** The proof supplies an ordered, even, in-width
+input stream. At publication it assumes that sorting preserved the
+watched address's membership in the staged input. It never assumes that
+the decoded output contains that address. It models iteration, queue
+prefixes, nonoverlapping mapped words and placement inputs. It does not
+verify arbitrary `Vec` storage, the library sort, the entire writer or
+the filesystem transaction. X01–X09 exercise concrete combinations.
+Lean independently proves the mathematical composition over whole lists
+and byte streams.
 
 The model assumes even, in-width seed addresses and representable new
 packed addresses. An eligible incremental record is relative, has symbol
@@ -168,7 +219,7 @@ set `TMPDIR` to a suitable tmpfs.
 ```sh
 scripts/check-relr-proof.sh
 python3 scripts/kani.py --parallel bald-reloc bald-layout-placement bald-elf-relr bald-layout-records bald-layout-settle bald-output-dyn-relocs bald-elf-replace-relr
-python3 scripts/kani-mutations.py --exact X63 X64 X65 X66 X67 X68 X69 X70 X71 X72 X73 X74 X75
+python3 scripts/kani-mutations.py --exact X63 X64 X65 X66 X67 X68 X69 X70 X71 X72 X73 X74 X75 X76 X77 X78 X79
 cargo test -p bald --test elf_dynamic_links --test incremental_relinks -- packed_dynamic_relocations relr_history
 ```
 

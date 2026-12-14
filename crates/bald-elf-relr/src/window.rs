@@ -165,3 +165,35 @@ mod induction;
 
 #[cfg(all(kani, test))]
 mod history;
+
+#[cfg(kani)]
+impl<const W: u64> super::Encoding<W> {
+    pub fn literal(site: u64) -> (u64, Self) {
+        let input = [site];
+        let mut sites = Cursor::new(SortedSites::singleton(&input));
+        let (address, window) = sites.literal::<W>().unwrap();
+        assert!(sites.index == 1);
+        (address.get(), Self { cursor: window.cursor.get(), mask: window.bitmap.0 })
+    }
+
+    pub fn duplicate(previous: u64, site: u64) -> bool {
+        after_duplicate(previous, Some(&site), 0).is_some()
+    }
+
+    pub fn insert(&mut self, site: u64) -> bool {
+        let mut w = Window { cursor: EvenAddress(self.cursor), bitmap: Bitmap::<W>(self.mask) };
+        let mut index = 0;
+        let accepted = w.insert(site, &mut index);
+        assert!(index == usize::from(accepted) && w.cursor.get() == self.cursor);
+        self.mask = w.bitmap.0;
+        accepted
+    }
+
+    pub fn flush(&mut self) -> Option<u64> {
+        let mut w = Window { cursor: EvenAddress(self.cursor), bitmap: Bitmap::<W>(self.mask) };
+        let word = w.flush();
+        self.cursor = w.cursor.get();
+        self.mask = w.bitmap.0;
+        word
+    }
+}
