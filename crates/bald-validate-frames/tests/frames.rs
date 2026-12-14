@@ -217,18 +217,12 @@ fn the_signal_trampoline_marker_survives_translation() {
     assert_eq!(check_one(&image), Ok(1));
 }
 
-#[test]
-fn edited_exception_tables_are_anchored_by_live_pcs_and_input_addends() {
-    // Two Rust cleanup records in one table. The first FDE is retired
-    // and still points at the previous table. Only its successor counts.
-    let cie =
-        [24, 0, 0, 0, 0, 0, 0, 0, 1, b'z', b'P', b'L', b'R', 0, 1, 0x78, 16, 7, 0x9b, 0, 0, 0, 0, 0x1b, 0x1b, 0, 0, 0];
-    let fde = |pos: u8| [20, 0, 0, 0, pos + 4, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0];
-    let input = [&cie[..], &fde(28), &fde(52)].concat();
-    let mut obj = object(&input);
-    let table = [0xff, 0xff, 1, 4, 0, 1, 3, 0].repeat(2);
+const CLEANUP: [u8; 8] = [0xff, 0xff, 1, 4, 0, 1, 3, 0];
+
+fn cleanup_object<'a>(input: &'a [u8], table: &'a [u8]) -> Elf<'a> {
+    let mut obj = object(input);
     obj.sections.extend([
-        section(b".gcc_except_table.f", 0, &table),
+        section(b".gcc_except_table.f", 0, table),
         Section { flags: 3, ..section(b".data.DW.ref.rust_eh_personality", 0, &[0; 8]) },
     ]);
     let local = obj.symbols[0];
@@ -237,6 +231,19 @@ fn edited_exception_tables_are_anchored_by_live_pcs_and_input_addends() {
         Symbol { name: b"DW.ref.rust_eh_personality", section: 3, bind: 2, kind: 1, vis: 2, size: 8, value: 0 },
         Symbol { name: b"rust_eh_personality", section: 0, bind: 1, kind: 0, ..local },
     ]);
+    obj
+}
+
+#[test]
+fn edited_exception_tables_are_anchored_by_live_pcs_and_input_addends() {
+    // Two Rust cleanup records in one table. The first FDE is retired
+    // and still points at the previous table. Only its successor counts.
+    let cie =
+        [24, 0, 0, 0, 0, 0, 0, 0, 1, b'z', b'P', b'L', b'R', 0, 1, 0x78, 16, 7, 0x9b, 0, 0, 0, 0, 0x1b, 0x1b, 0, 0, 0];
+    let fde = |pos: u8| [20, 0, 0, 0, pos + 4, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0];
+    let input = [&cie[..], &fde(28), &fde(52)].concat();
+    let table = CLEANUP.repeat(2);
+    let mut obj = cleanup_object(&input, &table);
     let rela = obj.relas[0];
     obj.relas = vec![
         Rela { offset: 19, symbol: 2, addend: 0, ..rela },
@@ -279,4 +286,156 @@ fn edited_exception_tables_are_anchored_by_live_pcs_and_input_addends() {
     data[69] ^= 1;
     data[93] ^= 1;
     assert!(matches!(anchors(&data), Err(Error::Contradiction(_))));
+}
+
+fn one_frame(header: &[u8]) -> (Vec<u8>, Vec<u8>) {
+    // A fixed-size CIE with trailing DW_CFA_nop instructions. Keep the
+    // section size and FDE site independent of the alignment's spelling.
+    let mut bytes = vec![36, 0, 0, 0, 0, 0, 0, 0];
+    bytes.extend_from_slice(header);
+    assert!(bytes.len() <= 40);
+    bytes.resize(40, 0);
+    bytes.extend(FDE);
+    bytes[44] = 44;
+    let mut image = bytes.clone();
+    image[48..52].copy_from_slice(&(-0x102ei32).to_le_bytes());
+    (bytes, image)
+}
+
+fn check_one(input: &[u8], image: &[u8]) -> Result<usize, Error> {
+    let mut obj = object(input);
+    obj.relas[0].offset = 48;
+    check(&[obj], &output(image, None), address, false)
+}
+
+#[test]
+fn data_alignment_is_signed_and_preserved_at_every_width() {
+    for width in 1..=10 {
+        let mut header = b"\x04zR\0\x08\0\x01".to_vec();
+        if width == 1 {
+            header.push(0x78);
+        } else {
+            header.push(0xf8);
+            header.extend(std::iter::repeat_n(0xff, width - 2));
+            header.push(0x7f);
+        }
+        header.extend([16, 1, 0x1b]);
+        let (input, mut image) = one_frame(&header);
+        assert_eq!(check_one(&input, &image), Ok(1));
+        // A valid -7 is still the wrong alignment for this input.
+        image[15] ^= 1;
+        assert!(matches!(check_one(&input, &image), Err(Error::Contradiction(_))));
+    }
+}
+
+#[test]
+fn signed_and_unsigned_tenth_groups_have_different_limits() {
+    for signed in [false, true] {
+        let mut header = b"\x03zRS\0".to_vec();
+        if signed {
+            header.push(1);
+        }
+        header.extend([0xff; 9]);
+        let last = header.len();
+        // If the tenth byte continues, even a terminating eleventh group
+        // cannot make the number valid. RIP uses a padded ULEB in v3.
+        header.push(0);
+        if !signed {
+            header.push(0x78);
+        }
+        header.extend([0x90, 0, 0x81, 0, 0x1b]);
+        for group in 0..=255 {
+            header[last] = group;
+            let (input, image) = one_frame(&header);
+            let result = check_one(&input, &image);
+            if group == 0 || group == if signed { 0x7f } else { 1 } {
+                assert_eq!(result, Ok(1));
+            } else {
+                assert!(matches!(result, Err(Error::Unsupported(_))), "{signed} {group}");
+            }
+        }
+    }
+}
+
+#[test]
+fn invalid_headers_fail_even_when_the_image_matches() {
+    let valid = b"\x04zR\0\x08\0\x01\x78\x10\x01\x1b";
+    let (good, _) = one_frame(valid);
+    for (at, byte) in [(0, 2), (4, 4), (5, 1), (6, 0), (8, 15), (9, 2), (10, 3)] {
+        let mut header = *valid;
+        header[at] = byte;
+        let (input, image) = one_frame(&header);
+        assert!(matches!(check_one(&input, &image), Err(Error::Unsupported(_))));
+        assert!(matches!(check_one(&good, &image), Err(Error::Contradiction(_))));
+    }
+    // Stop the CIE in the middle of the signed field, immediately
+    // before a valid FDE whose length byte would terminate the LEB.
+    let mut truncated = good;
+    truncated[0] = 12;
+    truncated[15] = 0xf8;
+    truncated.drain(16..40);
+    truncated[20] = 20;
+    let mut obj = object(&truncated);
+    obj.relas[0].offset = 24;
+    assert!(
+        matches!(check(&[obj], &output(&[], None), address, false), Err(Error::Unsupported(s)) if s.contains("truncated"))
+    );
+}
+
+#[test]
+fn shifted_personality_and_lsda_fields_require_the_exact_relocations() {
+    // Version 4 and a ten-byte -8 move the personality from byte 19 to
+    // byte 30. The two-byte FDE augmentation length moves the LSDA too.
+    let mut input = vec![36, 0, 0, 0, 0, 0, 0, 0, 4, b'z', b'P', b'L', b'R', 0, 8, 0, 1, 0xf8];
+    input.extend([0xff; 8]);
+    input.extend([0x7f, 16, 7, 0x9b, 0, 0, 0, 0, 0x1b, 0x1b, 0, 0, 0, 0]);
+    input.extend([20, 0, 0, 0, 44, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0x84, 0, 0, 0, 0, 0, 0, 0]);
+    let mut obj = cleanup_object(&input, &CLEANUP);
+    let rela = obj.relas[0];
+    obj.relas = vec![
+        Rela { offset: 30, symbol: 2, addend: 0, ..rela },
+        Rela { offset: 48, ..rela },
+        Rela { offset: 58, symbol: 1, addend: 0, ..rela },
+        Rela { section: 3, offset: 0, kind: 1, symbol: 3, addend: 0 },
+    ];
+    let mut image = input.clone();
+    for (at, addr) in [(30, 0x4000), (48, 0x1002), (58, 0x3000)] {
+        image[at..at + 4].copy_from_slice(&(addr - 0x2000 - at as i32).to_le_bytes());
+    }
+    let verify = |obj: &Elf<'_>, bytes: &[u8]| {
+        bald_validate_frames::check_resolved(
+            std::slice::from_ref(obj),
+            &output(bytes, None),
+            |_, section| match section {
+                1 => Some(0x1000),
+                2 => Some(0x3000),
+                _ => None,
+            },
+            |_, row| {
+                assert_eq!(row, 2);
+                Ok(0x4000)
+            },
+            false,
+            false,
+        )
+    };
+    assert_eq!(verify(&obj, &image), Ok(1));
+    for at in [17, 30, 36, 48, 58, 62] {
+        let mut changed = image.clone();
+        changed[at] ^= 1;
+        assert!(matches!(verify(&obj, &changed), Err(Error::Contradiction(_))), "{at}");
+    }
+    // Keep the same LSDA target and total size but shorten the length
+    // field and add a nop. The changed encoding must be detected.
+    let mut changed = image.clone();
+    changed[56] = 4;
+    changed[57..61].copy_from_slice(&(0x3000i32 - 0x2000 - 57).to_le_bytes());
+    changed[61] = 0;
+    assert!(matches!(verify(&obj, &changed), Err(Error::Contradiction(_))));
+    for (row, old) in [(0, 19), (2, 57)] {
+        let saved = obj.relas[row].offset;
+        obj.relas[row].offset = old;
+        assert!(matches!(verify(&obj, &image), Err(Error::Unsupported(_))));
+        obj.relas[row].offset = saved;
+    }
 }

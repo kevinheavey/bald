@@ -3,6 +3,7 @@ type Result<T> = std::result::Result<T, &'static str>;
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub(super) struct Handlers {
     pub indirect: bool,
+    pub field: u8,
     pub personality: u64,
     pub lsda: u64,
 }
