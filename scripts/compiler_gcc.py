@@ -24,6 +24,7 @@ class Program:
     flags: list[str]
     archive: bool = False
     link_options: tuple[str, ...] = ()
+    expect: dict | None = None
 
 
 def options(text, directive):
@@ -48,6 +49,7 @@ def discover(root, suites):
     # Never retry a failure with different flags at test time.
     path = Path(__file__).parent / "fixtures/compiler-corpus/gcc-options.json"
     overrides = {flag: set(names) for flag, names in json.loads(path.read_text()).items()}
+    expectations = json.loads(path.with_name("gcc-expectations.json").read_text())
     for case in programs(root, suites):
         name = str(case.files[0].relative_to(root))
         for flag, names in overrides.items():
@@ -56,6 +58,22 @@ def discover(root, suites):
                     case.link_options += (flag,)
                 else:
                     case.flags.append(flag)
+        case.expect = expectations.get(name)
+        if case.expect:
+            text = case.files[0].read_text(errors="replace")
+            if case.files[0].parent.name == "hwasan":
+                case.flags.append("-fsanitize=hwaddress")
+            if case.expect.get("output") == "asan":
+                if "-fsanitize=address" not in options(text, "options"):
+                    case.flags.append("-fsanitize=address")
+                if "target pthread" in text:
+                    case.flags.append("-pthread")
+                if "-D__NO_INLINE__" in text:
+                    case.flags.append("-D__NO_INLINE__")
+                # These tests run at one optimization level in asan.exp.
+                level = re.search(r'dg-skip-if ""\s+\{ \*-\*-\* \}\s+\{ "\*" \}\s+\{ "(-O[0-3s])" \}', text)
+                if level:
+                    case.flags.append(level[1])
         yield case
 
 
@@ -172,7 +190,53 @@ def linker_prefix(directory, tool):
     return directory
 
 
-def link(directory, prefix, driver, flags, objects, execute, expected, timeout):
+def checked_output(expect, rc, raw):
+    """Return comparable output, or None for an invalid execution. See oracle.rs."""
+    expect = expect or {}
+    if rc != expect.get("status", 0) or any(s.encode() not in raw for s in expect.get("contains", [])):
+        return None
+    mode = expect.get("output")
+    if mode is None:
+        return raw
+    if mode == "atomic":
+        # c11-atomic-exec-5.c races two valid outcomes. Only the split varies.
+        names = []
+        for line in raw.splitlines():
+            m = re.fullmatch(rb"([a-z0-9_]+) \(a\) ([0-9]+) pass, 0 fail; \(b\) ([0-9]+) pass, 0 fail", line)
+            if not m or int(m[2]) + int(m[3]) != 10000:
+                return None
+            names.append(m[1])
+        return b"\n".join(names) if len(names) == 95 else None
+    if mode == "asan":
+        # Backtraces include each linker's paths, addresses and build IDs.
+        headers = re.findall(rb"ERROR: AddressSanitizer: ([-a-z]+) on address", raw)
+        accesses = re.findall(rb"(?m)^(READ|WRITE) of size ([0-9]+) at ", raw)
+        if len(headers) != 1 or len(accesses) != 1 or b"==ABORTING" not in raw:
+            return None
+        return b" ".join([headers[0], *accesses[0]])
+    if mode == "ubsan":
+        # Keep all source locations, error descriptions and notes. The
+        # accompanying memory dumps contain process-specific bytes.
+        raw = b"\n".join(line for line in raw.split(b"\n")
+                         if b": runtime error:" in line or b": note:" in line)
+    elif mode != "pointers":
+        raise ValueError(f"unknown output comparison: {mode}")
+    # Preserve pointer equality and all surrounding bytes, including small
+    # hex constants. Only the named pointer-printing tests opt into this.
+    addresses = {}
+
+    # Some old fixtures use %x for pointers, so select only their address column.
+    pattern = expect.get("pointer", r"(0x[0-9a-f]{10,16})\b")
+
+    def replace(match):
+        ident = addresses.setdefault(match[1], len(addresses))
+        return raw[match.start():match.start(1)] + f"<ptr{ident}>".encode() + raw[match.end(1):match.end()]
+
+    result = re.sub(pattern.encode(), replace, raw)
+    return result if addresses else None
+
+
+def link(directory, prefix, driver, flags, objects, execute, expected, timeout, expect=None):
     directory.mkdir()
     # A language override intended for source files must not apply to ELF inputs.
     if "-x" in flags:
@@ -192,9 +256,12 @@ def link(directory, prefix, driver, flags, objects, execute, expected, timeout):
             rc = invoke(directory, "run", ["./app"], timeout)
         except OSError as error:
             return {"status": "EXEC_FAIL", "error": str(error)}
-        if rc:
+        actual = checked_output(expect, rc, (directory / "run.log").read_bytes())
+        if actual is None:
             return {"status": "RUN_FAIL", "exit": rc}
-        if expected is not None and (directory / "run.log").read_bytes() != expected:
+        if expected is None:
+            return {"status": "PASS", "output": actual}
+        if actual != expected:
             return {"status": "OUTPUT_MISMATCH"}
     return {"status": "PASS"}
 
@@ -202,6 +269,11 @@ def link(directory, prefix, driver, flags, objects, execute, expected, timeout):
 def recipe(case):
     """Freeze per-translation-unit compiler options before either harness runs."""
     text = case.files[0].read_text(errors="replace")
+    # Never qualify an upstream negative test on an ordinary zero exit.
+    # dg-xfail is a separate, often target-specific, annotation.
+    should_fail = re.search(r"\{\s*dg-shouldfail\b", text)
+    if bool(should_fail) != bool((case.expect or {}).get("status")) or (case.expect and not case.execute):
+        raise ValueError(f"execution expectation disagrees with directives: {case.files[0]}")
     factor = re.search(r"\{\s*dg-timeout-factor\s+(\d+)\s*\}", text)
     compile_timeout = 60 * int(factor[1]) if factor else 60
     # dg-additional-sources share their entry point's driver options.
@@ -256,20 +328,20 @@ def exercise(work, name, case, prefixes, args):
     ref = "bfd" if lto_enabled(link_flags) else "lld"
     ref_flags = link_flags + (["-Wl,--threads=1"] if ref == "lld" else [])
     baseline = link(directory / "reference", prefixes[ref], driver, ref_flags, objects,
-                    case.execute, None, args.timeout)
+                    case.execute, None, args.timeout, case.expect)
     baseline.update(reference=ref, action="run" if case.execute else "link")
     if baseline["status"] != "PASS":
         return baseline, None
-    output = (directory / "reference/run.log").read_bytes() if case.execute else None
+    output = baseline.pop("output", None)
     bald_flags = [*link_flags, "-Wl,--no-fork,--threads=1"]
     candidate = link(directory / "bald", prefixes["bald-" + ref], driver, bald_flags, objects,
-                     case.execute, output, args.timeout)
+                     case.execute, output, args.timeout, case.expect)
     if candidate["status"] == "OUTPUT_MISMATCH":
         # A program may print e.g. ASLR-dependent addresses. Confirm that the
         # reference itself has repeatable output before reporting a difference.
         ref_dir = directory / "reference"
         rc = invoke(ref_dir, "repeat", ["./app"], args.timeout)
-        if rc or (ref_dir / "repeat.log").read_bytes() != output:
+        if checked_output(case.expect, rc, (ref_dir / "repeat.log").read_bytes()) != output:
             baseline.update(status="UNSTABLE_OUTPUT", repeat_exit=rc)
             return baseline, None
     if candidate["status"] == "PASS" and not args.keep_passes:

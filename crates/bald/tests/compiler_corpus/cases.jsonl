@@ -2180,24 +2180,24 @@
 {"name":"g++.dg/abi/vthunk1.C","suite":"dg","action":"link"}
 {"name":"g++.dg/asan/asan_test.C","suite":"dg","action":"run","args":[["-std=c++11","-fsanitize=address","-fno-builtin","-Wall","-Werror","-Wno-alloc-size-larger-than","-Wno-array-bounds","-Wno-stringop-overflow","-Wno-stringop-overread","-g","-DASAN_UAR=0","-DASAN_HAS_EXCEPTIONS=1","-DASAN_HAS_BLACKLIST=0","-DSANITIZER_USE_DEJAGNU_GTEST=1","-lasan","-lpthread"],["-std=c++11","-fsanitize=address","-fno-builtin","-Wall","-Werror","-Wno-alloc-size-larger-than","-Wno-array-bounds","-Wno-stringop-overflow","-Wno-stringop-overread","-g","-DASAN_UAR=0","-DASAN_HAS_EXCEPTIONS=1","-DASAN_HAS_BLACKLIST=0","-DSANITIZER_USE_DEJAGNU_GTEST=1","-lasan","-lpthread"]],"extra":["g++.dg/asan/asan_globals_test-wrapper.cc"]}
 {"name":"g++.dg/asan/coroutines1.C","suite":"dg","action":"run","args":[["-std=gnu++20","-fsanitize=address"]]}
-{"name":"g++.dg/asan/deep-stack-uaf-1.C","suite":"dg","action":"run","args":[["-fno-omit-frame-pointer","-fno-optimize-sibling-calls"]]}
-{"name":"g++.dg/asan/deep-tail-call-1.C","suite":"dg","action":"run","args":[["-fno-omit-frame-pointer","-fno-optimize-sibling-calls"]]}
-{"name":"g++.dg/asan/deep-thread-stack-1.C","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"g++.dg/asan/deep-stack-uaf-1.C","suite":"dg","action":"run","args":[["-fsanitize=address","-fno-omit-frame-pointer","-fno-optimize-sibling-calls"]],"expect":{"status":1,"output":"asan","contains":["ERROR: AddressSanitizer: heap-use-after-free on address"]}}
+{"name":"g++.dg/asan/deep-tail-call-1.C","suite":"dg","action":"run","args":[["-fsanitize=address","-fno-omit-frame-pointer","-fno-optimize-sibling-calls"]],"expect":{"status":1,"output":"asan","contains":["ERROR: AddressSanitizer: global-buffer-overflow on address"]}}
+{"name":"g++.dg/asan/deep-thread-stack-1.C","suite":"dg","action":"run","args":[["-fsanitize=address","-pthread"]],"expect":{"status":1,"output":"asan","contains":["ERROR: AddressSanitizer: heap-use-after-free on address","WRITE of size 4"]}}
 {"name":"g++.dg/asan/default-options-1.C","suite":"dg","action":"run"}
-{"name":"g++.dg/asan/function-argument-1.C","suite":"dg","action":"run","args":[["-fsanitize=address","-fno-sanitize-address-use-after-scope"]],"ignore":"reference RUN_FAIL"}
-{"name":"g++.dg/asan/function-argument-2.C","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
-{"name":"g++.dg/asan/function-argument-3.C","suite":"dg","action":"run","args":[["-Wno-psabi"]],"ignore":"reference RUN_FAIL"}
-{"name":"g++.dg/asan/function-argument-4.C","suite":"dg","action":"run"}
+{"name":"g++.dg/asan/function-argument-1.C","suite":"dg","action":"run","args":[["-fsanitize=address","-fno-sanitize-address-use-after-scope"]],"expect":{"status":1,"output":"asan","contains":["ERROR: AddressSanitizer: stack-buffer-underflow on address","'arg'","READ of size "]}}
+{"name":"g++.dg/asan/function-argument-2.C","suite":"dg","action":"run","args":[["-fsanitize=address"]],"expect":{"status":1,"output":"asan","contains":["ERROR: AddressSanitizer: stack-buffer-overflow on address","'arg'","READ of size "]}}
+{"name":"g++.dg/asan/function-argument-3.C","suite":"dg","action":"run","args":[["-fsanitize=address","-Wno-psabi"]],"expect":{"status":1,"output":"asan","contains":["ERROR: AddressSanitizer: stack-buffer-overflow on address","'arg'","READ of size "]}}
+{"name":"g++.dg/asan/function-argument-4.C","suite":"dg","action":"run","args":[["-fsanitize=address"]],"expect":{"status":1,"output":"asan","contains":["ERROR: AddressSanitizer: stack-buffer-overflow on address","'arg'","READ of size "]}}
 {"name":"g++.dg/asan/initlist1.C","suite":"dg","action":"run","args":[["-fsanitize=address"]]}
 {"name":"g++.dg/asan/interception-failure-test-1.C","suite":"dg","action":"run","args":[["-fno-builtin-malloc","-fno-builtin-free"]]}
-{"name":"g++.dg/asan/interception-malloc-test-1.C","suite":"dg","action":"run","args":[["-fno-builtin-free"]],"ignore":"reference LINK_FAIL"}
-{"name":"g++.dg/asan/interception-test-1.C","suite":"dg","action":"run","args":[["-fno-builtin-malloc","-fno-builtin-free"]],"ignore":"reference LINK_FAIL"}
-{"name":"g++.dg/asan/large-func-test-1.C","suite":"dg","action":"run"}
+{"name":"g++.dg/asan/interception-malloc-test-1.C","suite":"dg","action":"run","args":[["-fsanitize=address","-D__NO_INLINE__","-fno-builtin-free"]],"expect":{"status":1,"output":"asan","contains":["ERROR: AddressSanitizer: heap-use-after-free on address","malloc call"]}}
+{"name":"g++.dg/asan/interception-test-1.C","suite":"dg","action":"run","args":[["-fsanitize=address","-D__NO_INLINE__","-fno-builtin-malloc","-fno-builtin-free"]],"expect":{"status":1,"output":"asan","contains":["ERROR: AddressSanitizer: heap-use-after-free on address","my_strtol_interceptor"]}}
+{"name":"g++.dg/asan/large-func-test-1.C","suite":"dg","action":"run","args":[["-fsanitize=address"]],"expect":{"status":1,"output":"asan","contains":["ERROR: AddressSanitizer: heap-buffer-overflow on address","READ of size 4"]}}
 {"name":"g++.dg/asan/pr118763.C","suite":"dg","action":"run"}
 {"name":"g++.dg/asan/pr120201-1.C","suite":"dg","action":"run","args":[["-O3","-std=c++23","-fsanitize=address"]],"ignore":"reference RUN_FAIL"}
 {"name":"g++.dg/asan/pr55617.C","suite":"dg","action":"run"}
 {"name":"g++.dg/asan/pr62017.C","suite":"dg","action":"run"}
-{"name":"g++.dg/asan/pr69276.C","suite":"dg","action":"run"}
+{"name":"g++.dg/asan/pr69276.C","suite":"dg","action":"run","args":[["-fsanitize=address","-O0"]],"expect":{"status":1,"output":"asan","contains":["ERROR: AddressSanitizer: heap-buffer-overflow on address"]}}
 {"name":"g++.dg/asan/pr77396-2.C","suite":"dg","action":"run"}
 {"name":"g++.dg/asan/pr77396.C","suite":"dg","action":"run"}
 {"name":"g++.dg/asan/pr78651.C","suite":"dg","action":"run"}
@@ -2206,15 +2206,15 @@
 {"name":"g++.dg/asan/pr85774.C","suite":"dg","action":"run"}
 {"name":"g++.dg/asan/pr90570.C","suite":"dg","action":"run"}
 {"name":"g++.dg/asan/pr97414.C","suite":"dg","action":"run","args":[["-fsanitize=address,pointer-compare,pointer-subtract"]]}
-{"name":"g++.dg/asan/use-after-scope-1.C","suite":"dg","action":"run"}
-{"name":"g++.dg/asan/use-after-scope-2.C","suite":"dg","action":"run"}
-{"name":"g++.dg/asan/use-after-scope-3.C","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"g++.dg/asan/use-after-scope-1.C","suite":"dg","action":"run","args":[["-fsanitize=address"]],"expect":{"status":1,"output":"asan","contains":["ERROR: AddressSanitizer: stack-use-after-scope on address","READ of size 4"]}}
+{"name":"g++.dg/asan/use-after-scope-2.C","suite":"dg","action":"run","args":[["-fsanitize=address"]],"expect":{"status":1,"output":"asan","contains":["ERROR: AddressSanitizer: stack-use-after-scope on address","READ of size 4"]}}
+{"name":"g++.dg/asan/use-after-scope-3.C","suite":"dg","action":"run","args":[["-fsanitize=address"]],"expect":{"status":1,"output":"asan","contains":["ERROR: AddressSanitizer: stack-use-after-scope on address","READ of size 4"]}}
 {"name":"g++.dg/asan/use-after-scope-5.C","suite":"dg","action":"run"}
-{"name":"g++.dg/asan/use-after-scope-types-1.C","suite":"dg","action":"run"}
-{"name":"g++.dg/asan/use-after-scope-types-2.C","suite":"dg","action":"run"}
-{"name":"g++.dg/asan/use-after-scope-types-3.C","suite":"dg","action":"run"}
-{"name":"g++.dg/asan/use-after-scope-types-4.C","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
-{"name":"g++.dg/asan/use-after-scope-types-5.C","suite":"dg","action":"run"}
+{"name":"g++.dg/asan/use-after-scope-types-1.C","suite":"dg","action":"run","args":[["-fsanitize=address"]],"expect":{"status":1,"output":"asan","contains":["ERROR: AddressSanitizer: stack-use-after-scope on address","WRITE of size "]}}
+{"name":"g++.dg/asan/use-after-scope-types-2.C","suite":"dg","action":"run","args":[["-fsanitize=address"]],"expect":{"status":1,"output":"asan","contains":["ERROR: AddressSanitizer: stack-use-after-scope on address","WRITE of size "]}}
+{"name":"g++.dg/asan/use-after-scope-types-3.C","suite":"dg","action":"run","args":[["-fsanitize=address"]],"expect":{"status":1,"output":"asan","contains":["ERROR: AddressSanitizer: stack-use-after-scope on address","WRITE of size "]}}
+{"name":"g++.dg/asan/use-after-scope-types-4.C","suite":"dg","action":"run","args":[["-fsanitize=address"]],"expect":{"status":1,"output":"asan","contains":["ERROR: AddressSanitizer: stack-use-after-scope on address","READ of size "]}}
+{"name":"g++.dg/asan/use-after-scope-types-5.C","suite":"dg","action":"run","args":[["-fsanitize=address"]],"expect":{"status":1,"output":"asan","contains":["ERROR: AddressSanitizer: stack-use-after-scope on address","WRITE of size "]}}
 {"name":"g++.dg/cdce3.C","suite":"dg","action":"run","args":[["-O2","-fmath-errno","-fdump-tree-cdce-details","-lm","-fno-allocation-dce"]]}
 {"name":"g++.dg/compat/abi/bitfield1_main.C","suite":"compat","action":"run","args":[["-std=gnu++14","-w","-ansi","-pedantic-errors","-funsigned-bitfields"],["-std=gnu++14","-w","-ansi","-pedantic-errors","-funsigned-bitfields"],["-std=gnu++14","-w","-ansi","-pedantic-errors","-funsigned-bitfields"]],"extra":["g++.dg/compat/abi/bitfield1_x.C","g++.dg/compat/abi/bitfield1_y.C"]}
 {"name":"g++.dg/compat/abi/bitfield2_main.C","suite":"compat","action":"run","args":[["-std=gnu++14","-w","-ansi","-pedantic-errors","-fsigned-bitfields"],["-std=gnu++14","-w","-ansi","-pedantic-errors","-fsigned-bitfields"],["-std=gnu++14","-w","-ansi","-pedantic-errors","-fsigned-bitfields"]],"extra":["g++.dg/compat/abi/bitfield2_x.C","g++.dg/compat/abi/bitfield2_y.C"]}
@@ -2308,9 +2308,9 @@
 {"name":"g++.dg/conversion/cond4.C","suite":"dg","action":"run"}
 {"name":"g++.dg/conversion/enum1.C","suite":"dg","action":"run","args":[["-O2","-finline-functions"]]}
 {"name":"g++.dg/conversion/ptrmem8.C","suite":"dg","action":"run"}
-{"name":"g++.dg/coroutines/pr100611.C","suite":"dg","action":"run","args":[["-std=gnu++20"]],"ignore":"reference UNSTABLE_OUTPUT"}
+{"name":"g++.dg/coroutines/pr100611.C","suite":"dg","action":"run","args":[["-std=gnu++20"]],"expect":{"output":"pointers"}}
 {"name":"g++.dg/coroutines/pr101367.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
-{"name":"g++.dg/coroutines/pr101976.C","suite":"dg","action":"run","args":[["-std=gnu++20"]],"ignore":"reference UNSTABLE_OUTPUT"}
+{"name":"g++.dg/coroutines/pr101976.C","suite":"dg","action":"run","args":[["-std=gnu++20"]],"expect":{"output":"pointers"}}
 {"name":"g++.dg/coroutines/pr106188.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
 {"name":"g++.dg/coroutines/pr110855.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
 {"name":"g++.dg/coroutines/pr110871.C","suite":"dg","action":"run","args":[["-std=gnu++26","-fcontracts","-fcontract-evaluation-semantic=observe"]],"ignore":"reference COMPILE_FAIL"}
@@ -2322,8 +2322,8 @@
 {"name":"g++.dg/coroutines/pr95599.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
 {"name":"g++.dg/coroutines/pr95711.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
 {"name":"g++.dg/coroutines/pr97587.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
-{"name":"g++.dg/coroutines/pr99576_1.C","suite":"dg","action":"run","args":[["-std=gnu++20"]],"ignore":"reference UNSTABLE_OUTPUT"}
-{"name":"g++.dg/coroutines/pr99576_2.C","suite":"dg","action":"run","args":[["-std=gnu++20"]],"ignore":"reference UNSTABLE_OUTPUT"}
+{"name":"g++.dg/coroutines/pr99576_1.C","suite":"dg","action":"run","args":[["-std=gnu++20"]],"expect":{"output":"pointers"}}
+{"name":"g++.dg/coroutines/pr99576_2.C","suite":"dg","action":"run","args":[["-std=gnu++20"]],"expect":{"output":"pointers"}}
 {"name":"g++.dg/coroutines/range-for1.C","suite":"dg","action":"run","args":[["-std=gnu++20","-frange-for-ext-temps"]],"ignore":"reference COMPILE_FAIL"}
 {"name":"g++.dg/coroutines/range-for2.C","suite":"dg","action":"run","args":[["-std=c++23","-O2"]],"ignore":"reference RUN_FAIL"}
 {"name":"g++.dg/coroutines/symmetric-transfer-00-basic.C","suite":"dg","action":"run","args":[["-std=gnu++20","-O2"]]}
@@ -2511,7 +2511,7 @@
 {"name":"g++.dg/cpp0x/constexpr-static3.C","suite":"dg","action":"run","args":[["-save-temps"]]}
 {"name":"g++.dg/cpp0x/constexpr-static4.C","suite":"dg","action":"run"}
 {"name":"g++.dg/cpp0x/constexpr-template11.C","suite":"dg","action":"link"}
-{"name":"g++.dg/cpp0x/constexpr-tuple.C","suite":"dg","action":"run","ignore":"reference UNSTABLE_OUTPUT"}
+{"name":"g++.dg/cpp0x/constexpr-tuple.C","suite":"dg","action":"run","expect":{"output":"pointers"}}
 {"name":"g++.dg/cpp0x/constexpr-virtual6.C","suite":"dg","action":"run"}
 {"name":"g++.dg/cpp0x/constexpr-wstring1.C","suite":"dg","action":"run"}
 {"name":"g++.dg/cpp0x/dc10.C","suite":"dg","action":"run"}
@@ -3252,9 +3252,9 @@
 {"name":"g++.dg/ext/pr99508.C","suite":"dg","action":"link"}
 {"name":"g++.dg/ext/pragma-unroll-lambda-lto.C","suite":"dg","action":"link","args":[["-O2","-flto","-fdump-rtl-loop2_unroll"]],"gnu":true}
 {"name":"g++.dg/ext/pretty2.C","suite":"dg","action":"run"}
-{"name":"g++.dg/ext/stmtexpr1.C","suite":"dg","action":"run","ignore":"reference UNSTABLE_OUTPUT"}
+{"name":"g++.dg/ext/stmtexpr1.C","suite":"dg","action":"run","expect":{"output":"pointers"}}
 {"name":"g++.dg/ext/stmtexpr19.C","suite":"dg","action":"link"}
-{"name":"g++.dg/ext/stmtexpr2.C","suite":"dg","action":"run","ignore":"reference UNSTABLE_OUTPUT"}
+{"name":"g++.dg/ext/stmtexpr2.C","suite":"dg","action":"run","expect":{"output":"pointers"}}
 {"name":"g++.dg/ext/stmtexpr27.C","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
 {"name":"g++.dg/ext/stmtexpr29.C","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
 {"name":"g++.dg/ext/stmtexpr6.C","suite":"dg","action":"run"}
@@ -3401,7 +3401,7 @@
 {"name":"g++.dg/init/dtor3.C","suite":"dg","action":"run"}
 {"name":"g++.dg/init/elide1.C","suite":"dg","action":"run"}
 {"name":"g++.dg/init/elide2.C","suite":"dg","action":"run"}
-{"name":"g++.dg/init/elide3.C","suite":"dg","action":"run","ignore":"reference UNSTABLE_OUTPUT"}
+{"name":"g++.dg/init/elide3.C","suite":"dg","action":"run","expect":{"output":"pointers"}}
 {"name":"g++.dg/init/elide5.C","suite":"dg","action":"link"}
 {"name":"g++.dg/init/elide9.C","suite":"dg","action":"run"}
 {"name":"g++.dg/init/empty1.C","suite":"dg","action":"run"}
@@ -3801,7 +3801,7 @@
 {"name":"g++.dg/opt/20050511-1.C","suite":"dg","action":"run","args":[["-w"]]}
 {"name":"g++.dg/opt/20260703-1.C","suite":"dg","action":"run","args":[["-O2"]]}
 {"name":"g++.dg/opt/alias1.C","suite":"dg","action":"run","args":[["-O2","-fstrict-aliasing"]]}
-{"name":"g++.dg/opt/alias2.C","suite":"dg","action":"run","args":[["-O2"]],"ignore":"reference UNSTABLE_OUTPUT"}
+{"name":"g++.dg/opt/alias2.C","suite":"dg","action":"run","args":[["-O2"]],"expect":{"output":"pointers","pointer":"(?m)^(?:aa|bb) ([0-9a-f]{1,8}) "}}
 {"name":"g++.dg/opt/alias4.C","suite":"dg","action":"run","args":[["-O2"]]}
 {"name":"g++.dg/opt/anchor1.C","suite":"dg","action":"run","args":[["-O2"]]}
 {"name":"g++.dg/opt/bitfield1.C","suite":"dg","action":"run","args":[["-w","-O2"]]}
@@ -3933,7 +3933,7 @@
 {"name":"g++.dg/opt/temp2.C","suite":"dg","action":"run"}
 {"name":"g++.dg/opt/thunk1.C","suite":"dg","action":"run"}
 {"name":"g++.dg/opt/thunk2.C","suite":"dg","action":"run","args":[["-O0"]]}
-{"name":"g++.dg/opt/tmp1.C","suite":"dg","action":"run","ignore":"reference UNSTABLE_OUTPUT"}
+{"name":"g++.dg/opt/tmp1.C","suite":"dg","action":"run","expect":{"output":"pointers"}}
 {"name":"g++.dg/opt/typeinfo1.C","suite":"dg","action":"run","args":[["-O2"]]}
 {"name":"g++.dg/opt/unroll1.C","suite":"dg","action":"run","args":[["-O2","-fno-exceptions","-funroll-loops"]]}
 {"name":"g++.dg/opt/vrp2.C","suite":"dg","action":"run","args":[["-O2"]]}
@@ -4068,7 +4068,7 @@
 {"name":"g++.dg/tc1/dr164.C","suite":"dg","action":"link"}
 {"name":"g++.dg/tc1/dr185.C","suite":"dg","action":"run"}
 {"name":"g++.dg/tc1/dr193.C","suite":"dg","action":"run"}
-{"name":"g++.dg/tc1/dr20.C","suite":"dg","action":"run","ignore":"reference UNSTABLE_OUTPUT"}
+{"name":"g++.dg/tc1/dr20.C","suite":"dg","action":"run","expect":{"output":"pointers","pointer":"(?m)^[0-9]+ ([0-9a-f]{1,8})$"}}
 {"name":"g++.dg/tc1/dr48.C","suite":"dg","action":"link"}
 {"name":"g++.dg/template/anon3.C","suite":"dg","action":"run"}
 {"name":"g++.dg/template/arg6.C","suite":"dg","action":"run"}
@@ -4396,8 +4396,8 @@
 {"name":"g++.dg/tree-ssa/strlenopt-2.C","suite":"dg","action":"run","args":[["-O2","-Wall"]]}
 {"name":"g++.dg/tsan/pthread_cond_clockwait.C","suite":"dg","action":"run","args":[["-fsanitize=thread","-lpthread"]]}
 {"name":"g++.dg/ubsan/align-1.C","suite":"dg","action":"run","args":[["-fsanitize=alignment","-Wall","-Wno-unused-variable","-std=c++11"]]}
-{"name":"g++.dg/ubsan/align-2.C","suite":"dg","action":"run","args":[["-fsanitize=alignment","-Wall","-Wno-unused-variable","-Wno-address-of-packed-member","-std=c++11"]],"ignore":"reference UNSTABLE_OUTPUT"}
-{"name":"g++.dg/ubsan/align-3.C","suite":"dg","action":"run","args":[["-fsanitize=alignment","-Wall","-Wno-unused-variable","-std=c++11"]],"ignore":"reference UNSTABLE_OUTPUT"}
+{"name":"g++.dg/ubsan/align-2.C","suite":"dg","action":"run","args":[["-fsanitize=alignment","-Wall","-Wno-unused-variable","-Wno-address-of-packed-member","-std=c++11"]],"expect":{"output":"ubsan","contains":["runtime error: reference binding to misaligned address"]}}
+{"name":"g++.dg/ubsan/align-3.C","suite":"dg","action":"run","args":[["-fsanitize=alignment","-Wall","-Wno-unused-variable","-std=c++11"]],"expect":{"output":"ubsan","contains":["runtime error: member call on misaligned address"]}}
 {"name":"g++.dg/ubsan/align-4.C","suite":"dg","action":"run","args":[["-fsanitize=alignment","-std=c++11","-fno-sanitize-recover=alignment"]]}
 {"name":"g++.dg/ubsan/bounds-1.C","suite":"dg","action":"run","args":[["-fsanitize=bounds","-fsanitize-recover=bounds"]]}
 {"name":"g++.dg/ubsan/cxx11-shift-1.C","suite":"dg","action":"run","args":[["-fsanitize=shift","-w","-fno-sanitize-recover=shift","-std=c++11"]]}
@@ -4409,8 +4409,8 @@
 {"name":"g++.dg/ubsan/null-1.C","suite":"dg","action":"run","args":[["-fsanitize=null","-Wall","-Wno-unused-variable","-std=c++11"]]}
 {"name":"g++.dg/ubsan/null-2.C","suite":"dg","action":"run","args":[["-fsanitize=null","-Wall","-Wno-unused-variable","-std=c++11"]]}
 {"name":"g++.dg/ubsan/null-3.C","suite":"dg","action":"run","args":[["-fsanitize=null"]]}
-{"name":"g++.dg/ubsan/null-4.C","suite":"dg","action":"run","args":[["-O","-fsanitize=null","-fno-sanitize-recover=null","-fdump-tree-sanopt-details"]],"ignore":"reference RUN_FAIL"}
-{"name":"g++.dg/ubsan/null-5.C","suite":"dg","action":"run","args":[["-O","-fsanitize=null","-fsanitize-undefined-trap-on-error","-fdump-tree-sanopt-details"]],"ignore":"reference RUN_FAIL"}
+{"name":"g++.dg/ubsan/null-4.C","suite":"dg","action":"run","args":[["-O","-fsanitize=null","-fno-sanitize-recover=null","-fdump-tree-sanopt-details"]],"expect":{"status":1,"contains":["runtime error: reference binding to null pointer of type 'int'"]}}
+{"name":"g++.dg/ubsan/null-5.C","suite":"dg","action":"run","args":[["-O","-fsanitize=null","-fsanitize-undefined-trap-on-error","-fdump-tree-sanopt-details"]],"expect":{"status":-4}}
 {"name":"g++.dg/ubsan/null-6.C","suite":"dg","action":"run","args":[["-fsanitize=null"]]}
 {"name":"g++.dg/ubsan/null-8.C","suite":"dg","action":"run","args":[["-fsanitize=null","-std=c++14"]]}
 {"name":"g++.dg/ubsan/pr101210.C","suite":"dg","action":"run","args":[["-fsanitize=null,alignment","-fno-sanitize-recover=null,alignment"]]}
@@ -4419,40 +4419,40 @@
 {"name":"g++.dg/ubsan/pr126459.C","suite":"dg","action":"run","args":[["-Wno-psabi","-fsanitize=signed-integer-overflow"]]}
 {"name":"g++.dg/ubsan/pr60569.C","suite":"dg","action":"link","args":[["-fsanitize=undefined","-flto"]],"gnu":true}
 {"name":"g++.dg/ubsan/pr64632.C","suite":"dg","action":"run","args":[["-fsanitize=vptr","-fno-sanitize-recover=vptr"]]}
-{"name":"g++.dg/ubsan/pr70035.C","suite":"dg","action":"run","args":[["-fsanitize=vptr","-fno-sanitize-recover=undefined","-fno-implicit-constexpr"]],"ignore":"reference RUN_FAIL"}
+{"name":"g++.dg/ubsan/pr70035.C","suite":"dg","action":"run","args":[["-fsanitize=vptr","-fno-sanitize-recover=undefined","-fno-implicit-constexpr"]],"expect":{"status":1,"output":"ubsan","contains":["runtime error: member call on address"]}}
 {"name":"g++.dg/ubsan/pr70135.C","suite":"dg","action":"run","args":[["-fsanitize=bounds","-std=c++14"]]}
 {"name":"g++.dg/ubsan/pr70147-1.C","suite":"dg","action":"run","args":[["-fsanitize=vptr"]]}
-{"name":"g++.dg/ubsan/pr70147-2.C","suite":"dg","action":"run","args":[["-fsanitize=vptr"]],"ignore":"reference UNSTABLE_OUTPUT"}
+{"name":"g++.dg/ubsan/pr70147-2.C","suite":"dg","action":"run","args":[["-fsanitize=vptr"]],"expect":{"output":"ubsan","contains":["runtime error: member call on address"]}}
 {"name":"g++.dg/ubsan/pr80386.C","suite":"dg","action":"run","args":[["-fsanitize=undefined","-fno-sanitize-recover"]]}
 {"name":"g++.dg/ubsan/pr81281.C","suite":"dg","action":"run","args":[["-fsanitize=undefined","-fno-sanitize-recover=undefined"],["-fsanitize=undefined","-fno-sanitize-recover=undefined"]],"extra":["g++.dg/ubsan/pr81281-aux.cc"]}
 {"name":"g++.dg/ubsan/pr82353-2.C","suite":"dg","action":"run","args":[["-fsanitize=undefined","-fno-sanitize-recover=undefined","-std=c++11","-O2","-w"],["-fsanitize=undefined","-fno-sanitize-recover=undefined","-std=c++11","-O2","-w"]],"extra":["g++.dg/ubsan/pr82353-2-aux.cc"]}
 {"name":"g++.dg/ubsan/pr83555.C","suite":"dg","action":"run","args":[["-fsanitize=null"]]}
 {"name":"g++.dg/ubsan/pr95693.C","suite":"dg","action":"run","args":[["-O2","-fsanitize=undefined","-fno-sanitize-recover=undefined"]]}
-{"name":"g++.dg/ubsan/return-1.C","suite":"dg","action":"run","args":[["-fsanitize=return","-Wno-return-type"]],"ignore":"reference RUN_FAIL"}
+{"name":"g++.dg/ubsan/return-1.C","suite":"dg","action":"run","args":[["-fsanitize=return","-Wno-return-type"]],"expect":{"status":1,"contains":["runtime error: execution reached the end of a value-returning function without returning a value"]}}
 {"name":"g++.dg/ubsan/return-2.C","suite":"dg","action":"run","args":[["-fsanitize=return","-fno-sanitize-recover=return","-Wno-return-type"]]}
-{"name":"g++.dg/ubsan/return-4.C","suite":"dg","action":"run","args":[["-fsanitize=return","-w"]],"ignore":"reference RUN_FAIL"}
-{"name":"g++.dg/ubsan/return-5.C","suite":"dg","action":"run","args":[["-fsanitize=return","-w"]],"ignore":"reference RUN_FAIL"}
-{"name":"g++.dg/ubsan/return-6.C","suite":"dg","action":"run","args":[["-fsanitize=return","-w"]],"ignore":"reference RUN_FAIL"}
-{"name":"g++.dg/ubsan/return-7.C","suite":"dg","action":"run","args":[["-fsanitize=undefined","-Wno-return-type"]],"ignore":"reference RUN_FAIL"}
-{"name":"g++.dg/ubsan/return-8a.C","suite":"dg","action":"run","args":[["-O0"]],"ignore":"reference RUN_FAIL"}
-{"name":"g++.dg/ubsan/return-8b.C","suite":"dg","action":"run","args":[["-O","-fsanitize=unreachable"]],"ignore":"reference RUN_FAIL"}
-{"name":"g++.dg/ubsan/return-8d.C","suite":"dg","action":"run","args":[["-Og"]],"ignore":"reference RUN_FAIL"}
-{"name":"g++.dg/ubsan/return-8e.C","suite":"dg","action":"run","args":[["-O2"]],"ignore":"reference RUN_FAIL"}
+{"name":"g++.dg/ubsan/return-4.C","suite":"dg","action":"run","args":[["-fsanitize=return","-w"]],"expect":{"status":1,"contains":["runtime error: execution reached the end of a value-returning function without returning a value"]}}
+{"name":"g++.dg/ubsan/return-5.C","suite":"dg","action":"run","args":[["-fsanitize=return","-w"]],"expect":{"status":1,"contains":["runtime error: execution reached the end of a value-returning function without returning a value"]}}
+{"name":"g++.dg/ubsan/return-6.C","suite":"dg","action":"run","args":[["-fsanitize=return","-w"]],"expect":{"status":1,"contains":["runtime error: execution reached the end of a value-returning function without returning a value"]}}
+{"name":"g++.dg/ubsan/return-7.C","suite":"dg","action":"run","args":[["-fsanitize=undefined","-Wno-return-type"]],"expect":{"status":1,"contains":["runtime error: execution reached the end of a value-returning function without returning a value"]}}
+{"name":"g++.dg/ubsan/return-8a.C","suite":"dg","action":"run","args":[["-O0"]],"expect":{"status":-4}}
+{"name":"g++.dg/ubsan/return-8b.C","suite":"dg","action":"run","args":[["-O","-fsanitize=unreachable"]],"expect":{"status":1,"contains":["runtime error: execution reached an unreachable program point"]}}
+{"name":"g++.dg/ubsan/return-8d.C","suite":"dg","action":"run","args":[["-Og"]],"expect":{"status":-4}}
+{"name":"g++.dg/ubsan/return-8e.C","suite":"dg","action":"run","args":[["-O2"]],"expect":{"status":-4}}
 {"name":"g++.dg/ubsan/static-init-2.C","suite":"dg","action":"run","args":[["-fsanitize=null","-std=c++11"]]}
 {"name":"g++.dg/ubsan/static-init-3.C","suite":"dg","action":"run","args":[["-fsanitize=null","-std=c++11"]]}
-{"name":"g++.dg/ubsan/vla-1.C","suite":"dg","action":"run","args":[["-Wno-vla","-Wno-stringop-overflow","-fsanitize=undefined"]],"ignore":"reference UNSTABLE_OUTPUT"}
-{"name":"g++.dg/ubsan/vptr-1.C","suite":"dg","action":"run","args":[["-fsanitize=vptr"]],"ignore":"reference UNSTABLE_OUTPUT"}
+{"name":"g++.dg/ubsan/vla-1.C","suite":"dg","action":"run","args":[["-Wno-vla","-Wno-stringop-overflow","-fsanitize=undefined"]],"expect":{"output":"ubsan","contains":["runtime error: index 1 out of bounds for type 'int [*]'"]}}
+{"name":"g++.dg/ubsan/vptr-1.C","suite":"dg","action":"run","args":[["-fsanitize=vptr"]],"expect":{"output":"ubsan","contains":["runtime error: member access within address"]}}
 {"name":"g++.dg/ubsan/vptr-10.C","suite":"dg","action":"run","args":[["-fsanitize=vptr","-fno-sanitize-recover=vptr"]]}
 {"name":"g++.dg/ubsan/vptr-11.C","suite":"dg","action":"run","args":[["-fsanitize=vptr","-fno-sanitize-recover=vptr"]]}
-{"name":"g++.dg/ubsan/vptr-12.C","suite":"dg","action":"run","args":[["-fsanitize=vptr","-fno-sanitize-recover=vptr"]],"ignore":"reference RUN_FAIL"}
+{"name":"g++.dg/ubsan/vptr-12.C","suite":"dg","action":"run","args":[["-fsanitize=vptr","-fno-sanitize-recover=vptr"]],"expect":{"status":1,"output":"ubsan","contains":["runtime error: member call on address"]}}
 {"name":"g++.dg/ubsan/vptr-13.C","suite":"dg","action":"run","args":[["-fsanitize=vptr","-fno-sanitize-recover=vptr"]]}
 {"name":"g++.dg/ubsan/vptr-14.C","suite":"dg","action":"run","args":[["-fsanitize=vptr","-fno-sanitize-recover=vptr"]]}
 {"name":"g++.dg/ubsan/vptr-15.C","suite":"dg","action":"run","args":[["-fsanitize=vptr","-fno-sanitize-recover=vptr"]]}
-{"name":"g++.dg/ubsan/vptr-2.C","suite":"dg","action":"run","args":[["-fsanitize=vptr"]],"ignore":"reference UNSTABLE_OUTPUT"}
-{"name":"g++.dg/ubsan/vptr-3.C","suite":"dg","action":"run","args":[["-fsanitize=vptr"]],"ignore":"reference UNSTABLE_OUTPUT"}
+{"name":"g++.dg/ubsan/vptr-2.C","suite":"dg","action":"run","args":[["-fsanitize=vptr"]],"expect":{"output":"ubsan","contains":["runtime error: member access within address"]}}
+{"name":"g++.dg/ubsan/vptr-3.C","suite":"dg","action":"run","args":[["-fsanitize=vptr"]],"expect":{"output":"ubsan","contains":["runtime error: member access within address"]}}
 {"name":"g++.dg/ubsan/vptr-5.C","suite":"dg","action":"run","args":[["-fsanitize=vptr"]]}
-{"name":"g++.dg/ubsan/vptr-8.C","suite":"dg","action":"run","args":[["-fsanitize=vptr","-fno-sanitize-recover=vptr"]],"ignore":"reference RUN_FAIL"}
-{"name":"g++.dg/ubsan/vptr-9.C","suite":"dg","action":"run","args":[["-fsanitize=vptr","-fno-sanitize-recover=undefined"]],"ignore":"reference RUN_FAIL"}
+{"name":"g++.dg/ubsan/vptr-8.C","suite":"dg","action":"run","args":[["-fsanitize=vptr","-fno-sanitize-recover=vptr"]],"expect":{"status":1,"output":"ubsan","contains":["runtime error: cast to virtual base of address"]}}
+{"name":"g++.dg/ubsan/vptr-9.C","suite":"dg","action":"run","args":[["-fsanitize=vptr","-fno-sanitize-recover=undefined"]],"expect":{"status":1,"output":"ubsan","contains":["runtime error: cast to virtual base of address"]}}
 {"name":"g++.dg/warn/Wconversion-null-2.C","suite":"dg","action":"link"}
 {"name":"g++.dg/warn/Wconversion-null.C","suite":"dg","action":"link","args":[["-Wconversion","-Wno-conversion-null","-Wno-pointer-arith"]]}
 {"name":"g++.dg/warn/Wnonnull11.C","suite":"dg","action":"run","args":[["-O1","-Wall"]]}
@@ -6197,7 +6197,7 @@
 {"name":"gcc.c-torture/execute/pushpop_macro.c","suite":"torture","action":"run"}
 {"name":"gcc.c-torture/execute/regstack-1.c","suite":"torture","action":"run"}
 {"name":"gcc.c-torture/execute/restrict-1.c","suite":"torture","action":"run","args":[["-fgnu89-inline"]]}
-{"name":"gcc.c-torture/execute/return-addr.c","suite":"torture","action":"run","ignore":"reference UNSTABLE_OUTPUT"}
+{"name":"gcc.c-torture/execute/return-addr.c","suite":"torture","action":"run","expect":{"output":"pointers"}}
 {"name":"gcc.c-torture/execute/scal-to-vec1.c","suite":"torture","action":"run"}
 {"name":"gcc.c-torture/execute/scal-to-vec2.c","suite":"torture","action":"run"}
 {"name":"gcc.c-torture/execute/scal-to-vec3.c","suite":"torture","action":"run"}
@@ -6389,28 +6389,28 @@
 {"name":"gcc.dg/array-4.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/array-init-2.c","suite":"dg","action":"run","args":[["-O2"]]}
 {"name":"gcc.dg/aru-2.c","suite":"dg","action":"run","args":[["-O2","-pg"]]}
-{"name":"gcc.dg/asan/bitint-1.c","suite":"dg","action":"run"}
-{"name":"gcc.dg/asan/bitint-2.c","suite":"dg","action":"run"}
+{"name":"gcc.dg/asan/bitint-1.c","suite":"dg","action":"run","args":[["-fsanitize=address","-O2"]],"expect":{"status":1,"output":"asan","contains":["ERROR: AddressSanitizer: stack-use-after-scope on address","READ of size "]},"ignore":"reference COMPILE_FAIL"}
+{"name":"gcc.dg/asan/bitint-2.c","suite":"dg","action":"run","args":[["-fsanitize=address","-O2"]],"expect":{"status":1,"output":"asan","contains":["ERROR: AddressSanitizer: stack-use-after-scope on address","WRITE of size "]},"ignore":"reference COMPILE_FAIL"}
 {"name":"gcc.dg/asan/nosanitize-and-inline.c","suite":"dg","action":"run"}
-{"name":"gcc.dg/asan/pr105396.c","suite":"dg","action":"run"}
-{"name":"gcc.dg/asan/pr105714.c","suite":"dg","action":"run"}
+{"name":"gcc.dg/asan/pr105396.c","suite":"dg","action":"run","args":[["-fsanitize=address","-O0"]],"expect":{"status":1,"output":"asan","contains":["ERROR: AddressSanitizer: stack-buffer-overflow on address"]}}
+{"name":"gcc.dg/asan/pr105714.c","suite":"dg","action":"run","args":[["-fsanitize=address","-Os"]],"expect":{"status":1,"output":"asan","contains":["ERROR: AddressSanitizer: global-buffer-overflow on address"]}}
 {"name":"gcc.dg/asan/pr110027.c","suite":"dg","action":"run"}
-{"name":"gcc.dg/asan/pr110676.c","suite":"dg","action":"run"}
-{"name":"gcc.dg/asan/pr78541.c","suite":"dg","action":"run"}
+{"name":"gcc.dg/asan/pr110676.c","suite":"dg","action":"run","args":[["-fsanitize=address","-O0"]],"expect":{"status":1,"output":"asan","contains":["ERROR: AddressSanitizer: stack-buffer-overflow on address"]}}
+{"name":"gcc.dg/asan/pr78541.c","suite":"dg","action":"run","args":[["-fsanitize=address"]],"expect":{"status":1,"output":"asan","contains":["ERROR: AddressSanitizer: stack-use-after-scope on address"]}}
 {"name":"gcc.dg/asan/pr79196.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/asan/pr80166.c","suite":"dg","action":"run","args":[["-Wno-stringop-overflow"]]}
 {"name":"gcc.dg/asan/pr81186.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/asan/pr81923.c","suite":"dg","action":"link"}
-{"name":"gcc.dg/asan/use-after-scope-1.c","suite":"dg","action":"run"}
-{"name":"gcc.dg/asan/use-after-scope-10.c","suite":"dg","action":"run","args":[["-fdump-tree-asan1"]],"ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/asan/use-after-scope-1.c","suite":"dg","action":"run","args":[["-fsanitize=address"]],"expect":{"status":1,"output":"asan","contains":["ERROR: AddressSanitizer: stack-use-after-scope on address","READ of size 1"]}}
+{"name":"gcc.dg/asan/use-after-scope-10.c","suite":"dg","action":"run","args":[["-fsanitize=address","-O2","-fdump-tree-asan1"]],"expect":{"status":1,"output":"asan","contains":["ERROR: AddressSanitizer: stack-use-after-scope on address","WRITE of size "]}}
 {"name":"gcc.dg/asan/use-after-scope-11.c","suite":"dg","action":"run"}
-{"name":"gcc.dg/asan/use-after-scope-2.c","suite":"dg","action":"run"}
-{"name":"gcc.dg/asan/use-after-scope-3.c","suite":"dg","action":"run"}
+{"name":"gcc.dg/asan/use-after-scope-2.c","suite":"dg","action":"run","args":[["-fsanitize=address"]],"expect":{"status":1,"output":"asan","contains":["ERROR: AddressSanitizer: stack-use-after-scope on address","READ of size 4"]}}
+{"name":"gcc.dg/asan/use-after-scope-3.c","suite":"dg","action":"run","args":[["-fsanitize=address","-O0"]],"expect":{"status":1,"output":"asan","contains":["ERROR: AddressSanitizer: stack-use-after-scope on address","WRITE of size 1"]}}
 {"name":"gcc.dg/asan/use-after-scope-4.c","suite":"dg","action":"run","args":[["-fno-stack-protector"]]}
-{"name":"gcc.dg/asan/use-after-scope-5.c","suite":"dg","action":"run"}
+{"name":"gcc.dg/asan/use-after-scope-5.c","suite":"dg","action":"run","args":[["-fsanitize=address"]],"expect":{"status":1,"output":"asan","contains":["ERROR: AddressSanitizer: stack-use-after-scope on address","READ of size 4"]}}
 {"name":"gcc.dg/asan/use-after-scope-6.c","suite":"dg","action":"run","args":[["--param","asan-stack=0"]]}
 {"name":"gcc.dg/asan/use-after-scope-7.c","suite":"dg","action":"run","args":[["-fno-sanitize-address-use-after-scope"]]}
-{"name":"gcc.dg/asan/use-after-scope-9.c","suite":"dg","action":"run","args":[["-fdump-tree-asan1","-ffat-lto-objects"]]}
+{"name":"gcc.dg/asan/use-after-scope-9.c","suite":"dg","action":"run","args":[["-fsanitize=address","-O2","-fdump-tree-asan1","-ffat-lto-objects"]],"expect":{"status":1,"output":"asan","contains":["ERROR: AddressSanitizer: stack-use-after-scope on address","READ of size "]}}
 {"name":"gcc.dg/asan/use-after-scope-goto-1.c","suite":"dg","action":"run","args":[["-fdump-tree-asan0"]]}
 {"name":"gcc.dg/asan/use-after-scope-goto-2.c","suite":"dg","action":"run","args":[["-fdump-tree-asan0"]]}
 {"name":"gcc.dg/asan/use-after-scope-switch-1.c","suite":"dg","action":"run","args":[["-fdump-tree-gimple"]]}
@@ -6458,7 +6458,7 @@
 {"name":"gcc.dg/atomic/c11-atomic-exec-2.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]],"link":["-latomic"]}
 {"name":"gcc.dg/atomic/c11-atomic-exec-3.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]],"link":["-latomic"]}
 {"name":"gcc.dg/atomic/c11-atomic-exec-4.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors","-pthread","-U_POSIX_C_SOURCE","-D_POSIX_C_SOURCE=200809L"]],"link":["-latomic"]}
-{"name":"gcc.dg/atomic/c11-atomic-exec-5.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors","-pthread","-U_POSIX_C_SOURCE","-D_POSIX_C_SOURCE=200809L"]],"link":["-latomic"],"timeout":120,"ignore":"reference UNSTABLE_OUTPUT"}
+{"name":"gcc.dg/atomic/c11-atomic-exec-5.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors","-pthread","-U_POSIX_C_SOURCE","-D_POSIX_C_SOURCE=200809L"]],"link":["-latomic"],"expect":{"output":"atomic"},"timeout":120}
 {"name":"gcc.dg/atomic/c11-atomic-exec-6.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]],"link":["-latomic"]}
 {"name":"gcc.dg/atomic/c11-atomic-exec-7.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors","-fdump-tree-original"]],"link":["-latomic"]}
 {"name":"gcc.dg/atomic/c23-stdatomic-lockfree-char8_t.c","suite":"dg","action":"run","args":[["-std=c23","-pedantic-errors"]],"link":["-latomic"]}
@@ -7020,7 +7020,7 @@
 {"name":"gcc.dg/field-merge-31.c","suite":"dg","action":"run","args":[["-O1","-fdump-tree-ifcombine-details"]]}
 {"name":"gcc.dg/field-merge-4.c","suite":"dg","action":"run","args":[["-O"]]}
 {"name":"gcc.dg/field-merge-5.c","suite":"dg","action":"run","args":[["-O"]]}
-{"name":"gcc.dg/field-merge-6.c","suite":"dg","action":"run","args":[["-O"]]}
+{"name":"gcc.dg/field-merge-6.c","suite":"dg","action":"run","args":[["-O"]],"expect":{"status":-11},"ignore":"reference RUN_FAIL"}
 {"name":"gcc.dg/field-merge-8.c","suite":"dg","action":"run","args":[["-O"]]}
 {"name":"gcc.dg/field-merge-9.c","suite":"dg","action":"run","args":[["-O","-fdump-tree-ifcombine-details"]]}
 {"name":"gcc.dg/fixed-point/binary.c","suite":"dg","action":"run","args":[["-std=gnu99"]],"ignore":"reference COMPILE_FAIL"}
@@ -7245,8 +7245,8 @@
 {"name":"gcc.dg/hex-round-1.c","suite":"dg","action":"link","args":[["-O","-std=gnu99"]]}
 {"name":"gcc.dg/hex-round-2.c","suite":"dg","action":"link","args":[["-O","-std=gnu99"]]}
 {"name":"gcc.dg/hwasan/nested-functions-0.c","suite":"dg","action":"run","ignore":"reference LINK_FAIL"}
-{"name":"gcc.dg/hwasan/nested-functions-1.c","suite":"dg","action":"run","ignore":"reference LINK_FAIL"}
-{"name":"gcc.dg/hwasan/nested-functions-2.c","suite":"dg","action":"run","ignore":"reference LINK_FAIL"}
+{"name":"gcc.dg/hwasan/nested-functions-1.c","suite":"dg","action":"run","args":[["-fsanitize=hwaddress"]],"expect":{"status":99,"contains":["HWAddressSanitizer: tag-mismatch on address","WRITE of size 4"]},"ignore":"reference LINK_FAIL"}
+{"name":"gcc.dg/hwasan/nested-functions-2.c","suite":"dg","action":"run","args":[["-fsanitize=hwaddress"]],"expect":{"status":99,"contains":["HWAddressSanitizer: tag-mismatch on address","WRITE of size 4"]},"ignore":"reference LINK_FAIL"}
 {"name":"gcc.dg/ia64-sync-1.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/ia64-sync-2.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/ia64-sync-3.c","suite":"dg","action":"run"}
@@ -7298,7 +7298,7 @@
 {"name":"gcc.dg/ipa/ipa-pta-7.c","suite":"dg","action":"run","args":[["-O2","-fno-early-inlining","-fipa-pta"]]}
 {"name":"gcc.dg/ipa/ipa-pta-8.c","suite":"dg","action":"run","args":[["-O2","-fno-early-inlining","-fipa-pta"]]}
 {"name":"gcc.dg/ipa/ipa-pta-9.c","suite":"dg","action":"run","args":[["-O2","-fipa-pta"]]}
-{"name":"gcc.dg/ipa/ipa-sra-1.c","suite":"dg","action":"run","args":[["-O2","-fipa-sra","-fdump-ipa-sra-details"]],"ignore":"reference UNSTABLE_OUTPUT"}
+{"name":"gcc.dg/ipa/ipa-sra-1.c","suite":"dg","action":"run","args":[["-O2","-fipa-sra","-fdump-ipa-sra-details"]],"expect":{"output":"pointers"}}
 {"name":"gcc.dg/ipa/ipa-sra-12.c","suite":"dg","action":"run","args":[["-O2","-fipa-sra","-fdump-ipa-sra"]]}
 {"name":"gcc.dg/ipa/ipa-sra-13.c","suite":"dg","action":"run","args":[["-O2","-fipa-sra","-fdump-ipa-sra"]]}
 {"name":"gcc.dg/ipa/ipa-sra-14.c","suite":"dg","action":"run","args":[["-O2","-fipa-sra","-fdump-ipa-sra"]]}
@@ -7364,7 +7364,7 @@
 {"name":"gcc.dg/loop-split.c","suite":"dg","action":"run","args":[["-O2","-fsplit-loops","-fdump-tree-lsplit-details"]]}
 {"name":"gcc.dg/loop-unswitch-4.c","suite":"dg","action":"run","args":[["-O2","-funswitch-loops"]]}
 {"name":"gcc.dg/loop-unswitch-5.c","suite":"dg","action":"run","args":[["-fno-tree-vrp","-O2","-funswitch-loops"]]}
-{"name":"gcc.dg/lowbit-cmp-trapv-1.c","suite":"dg","action":"run","args":[["-ftrapv","-O2"]],"ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/lowbit-cmp-trapv-1.c","suite":"dg","action":"run","args":[["-ftrapv","-O2"]],"expect":{"status":-6}}
 {"name":"gcc.dg/lsr-div1.c","suite":"dg","action":"run","args":[["-O2","-fdump-rtl-combine-all"]]}
 {"name":"gcc.dg/lto/20080908_0.c","suite":"lto","action":"link","args":[["-flto","-r","-nostdlib"]],"link":["-no-pie"],"gnu":true}
 {"name":"gcc.dg/lto/20080917_0.c","suite":"lto","action":"link","args":[["-flto","-O2","-funsigned-char","-r","-nostdlib"]],"link":["-no-pie"],"gnu":true}
@@ -7396,7 +7396,7 @@
 {"name":"gcc.dg/lto/20090206-1_0.c","suite":"lto","action":"link","args":[["-fPIC","-r","-nostdlib","-flto","-flto-partition=1to1","-msse2"]],"link":["-flinker-output=nolto-rel","-no-pie"],"gnu":true}
 {"name":"gcc.dg/lto/20090206-2_0.c","suite":"lto","action":"link","args":[["-flto","-flto-partition=1to1","-fPIC"]],"gnu":true}
 {"name":"gcc.dg/lto/20090210_0.c","suite":"lto","action":"run","args":[["-flto"],["-flto"]],"extra":["gcc.dg/lto/20090210_1.c"],"gnu":true}
-{"name":"gcc.dg/lto/20090213_0.c","suite":"lto","action":"run","args":[["-flto"],["-flto"]],"extra":["gcc.dg/lto/20090213_1.c"],"gnu":true,"ignore":"reference UNSTABLE_OUTPUT"}
+{"name":"gcc.dg/lto/20090213_0.c","suite":"lto","action":"run","args":[["-flto"],["-flto"]],"extra":["gcc.dg/lto/20090213_1.c"],"gnu":true,"expect":{"output":"pointers"}}
 {"name":"gcc.dg/lto/20090218-1_0.c","suite":"lto","action":"run","args":[["-flto"],["-flto","-fgnu89-inline"]],"extra":["gcc.dg/lto/20090218-1_1.c"],"gnu":true}
 {"name":"gcc.dg/lto/20090218-2_0.c","suite":"lto","action":"run","args":[["-flto"],["-flto","-fgnu89-inline"]],"extra":["gcc.dg/lto/20090218-2_1.c"],"gnu":true}
 {"name":"gcc.dg/lto/20090218_0.c","suite":"lto","action":"run","args":[["-flto"],["-flto"],["-flto"],["-flto"]],"extra":["gcc.dg/lto/20090218_1.c","gcc.dg/lto/20090218_2.c","gcc.dg/lto/20090218_3.c"],"gnu":true}
@@ -8053,7 +8053,7 @@
 {"name":"gcc.dg/pr81979.c","suite":"dg","action":"link","args":[["-O2","-w"]]}
 {"name":"gcc.dg/pr82004.c","suite":"dg","action":"run","args":[["-Ofast"]]}
 {"name":"gcc.dg/pr82190.c","suite":"dg","action":"run","args":[["-O2","-fno-optimize-strlen","-fweb"]]}
-{"name":"gcc.dg/pr82274-1.c","suite":"dg","action":"run","args":[["-ftrapv"]],"ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/pr82274-1.c","suite":"dg","action":"run","args":[["-ftrapv"]],"expect":{"status":-6}}
 {"name":"gcc.dg/pr82274-2.c","suite":"dg","action":"run","args":[["-O2"]]}
 {"name":"gcc.dg/pr82703.c","suite":"dg","action":"run","args":[["-O2","-fno-tree-sra","-ftree-vectorize"]]}
 {"name":"gcc.dg/pr82788.c","suite":"dg","action":"run","args":[["-O2","-fstack-clash-protection","--param","stack-clash-protection-probe-interval=10","--param","stack-clash-protection-guard-size=12"]]}
@@ -8174,11 +8174,11 @@
 {"name":"gcc.dg/setjmp-4.c","suite":"dg","action":"run","args":[["-O"]]}
 {"name":"gcc.dg/short-compare-1.c","suite":"dg","action":"run","args":[["-O"]]}
 {"name":"gcc.dg/short-compare-2.c","suite":"dg","action":"run","args":[["-O"]]}
-{"name":"gcc.dg/shouldfail-abort.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/shouldfail-exit-neg.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/shouldfail-exit-pos.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/shouldfail-return-neg.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/shouldfail-return-pos.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/shouldfail-abort.c","suite":"dg","action":"run","expect":{"status":-6}}
+{"name":"gcc.dg/shouldfail-exit-neg.c","suite":"dg","action":"run","expect":{"status":255}}
+{"name":"gcc.dg/shouldfail-exit-pos.c","suite":"dg","action":"run","expect":{"status":1}}
+{"name":"gcc.dg/shouldfail-return-neg.c","suite":"dg","action":"run","expect":{"status":255}}
+{"name":"gcc.dg/shouldfail-return-pos.c","suite":"dg","action":"run","expect":{"status":1}}
 {"name":"gcc.dg/sibcall-1.c","suite":"dg","action":"run","args":[["-O2","-foptimize-sibling-calls","-fdisable-tree-thread1"]]}
 {"name":"gcc.dg/sibcall-10.c","suite":"dg","action":"run","args":[["-O2","-foptimize-sibling-calls"]]}
 {"name":"gcc.dg/sibcall-2.c","suite":"dg","action":"run","args":[["-O2","-foptimize-sibling-calls"]]}
@@ -8860,7 +8860,7 @@
 {"name":"gcc.dg/torture/long-mul-64-run.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/lowbit-cmp-1.c","suite":"dg","action":"run","args":[["-fwrapv"]]}
 {"name":"gcc.dg/torture/matrix-1.c","suite":"dg","action":"run","args":[["-fwhole-program"]]}
-{"name":"gcc.dg/torture/matrix-2.c","suite":"dg","action":"run","args":[["-fwhole-program"]],"ignore":"reference UNSTABLE_OUTPUT"}
+{"name":"gcc.dg/torture/matrix-2.c","suite":"dg","action":"run","args":[["-fwhole-program"]],"expect":{"output":"pointers","pointer":"(?m)^([0-9a-f]{1,8})(?: |$)"}}
 {"name":"gcc.dg/torture/matrix-5.c","suite":"dg","action":"run","args":[["-fwhole-program"]]}
 {"name":"gcc.dg/torture/matrix-6.c","suite":"dg","action":"run","args":[["-fwhole-program"]],"ignore":"reference UNSTABLE_OUTPUT"}
 {"name":"gcc.dg/torture/memcpy-1.c","suite":"dg","action":"run"}
@@ -9139,7 +9139,7 @@
 {"name":"gcc.dg/torture/pr126313.c","suite":"dg","action":"run","args":[["-O0"]]}
 {"name":"gcc.dg/torture/pr126415.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr126458-1.c","suite":"dg","action":"run"}
-{"name":"gcc.dg/torture/pr126459-2.c","suite":"dg","action":"run","args":[["-ftrapv"]],"ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/pr126459-2.c","suite":"dg","action":"run","args":[["-ftrapv"]],"expect":{"status":-6}}
 {"name":"gcc.dg/torture/pr126459.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr126460.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr126462.c","suite":"dg","action":"run"}
@@ -9150,7 +9150,7 @@
 {"name":"gcc.dg/torture/pr126564.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr126566.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr126576.c","suite":"dg","action":"run","args":[["-O0"]]}
-{"name":"gcc.dg/torture/pr126627.c","suite":"dg","action":"run","args":[["-ftrapv"]],"ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/pr126627.c","suite":"dg","action":"run","args":[["-ftrapv"]],"expect":{"status":-6}}
 {"name":"gcc.dg/torture/pr126650.c","suite":"dg","action":"run","args":[["-O0"]]}
 {"name":"gcc.dg/torture/pr126658.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr126934-1.c","suite":"dg","action":"run"}
@@ -10171,7 +10171,7 @@
 {"name":"gcc.dg/ubsan/bitint-3.c","suite":"dg","action":"run","args":[["-fsanitize=signed-integer-overflow,shift","-fsanitize-recover=signed-integer-overflow,shift"]]}
 {"name":"gcc.dg/ubsan/bitint-4.c","suite":"dg","action":"run","args":[["-fsanitize=shift","-fsanitize-recover=shift"]]}
 {"name":"gcc.dg/ubsan/bounds-2.c","suite":"dg","action":"run","args":[["-fsanitize=bounds"]]}
-{"name":"gcc.dg/ubsan/bounds-3.c","suite":"dg","action":"run","args":[["-fsanitize=bounds","-fno-sanitize-recover=bounds"]],"ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/ubsan/bounds-3.c","suite":"dg","action":"run","args":[["-fsanitize=bounds","-fno-sanitize-recover=bounds"]],"expect":{"status":1,"contains":["runtime error: index 2 out of bounds for type 'S [2]'"]}}
 {"name":"gcc.dg/ubsan/bounds-4.c","suite":"dg","action":"run","args":[["-fsanitize=bounds","-fsanitize-recover=bounds"]]}
 {"name":"gcc.dg/ubsan/bounds-4a.c","suite":"dg","action":"run","args":[["-fsanitize=bounds","-fsanitize-recover=bounds","-fstrict-flex-arrays=0"]]}
 {"name":"gcc.dg/ubsan/bounds-4b.c","suite":"dg","action":"run","args":[["-fsanitize=bounds","-fsanitize-recover=bounds","-fstrict-flex-arrays=1"]]}
@@ -10183,8 +10183,8 @@
 {"name":"gcc.dg/ubsan/c99-shift-2.c","suite":"dg","action":"run","args":[["-fsanitize=shift","-w","-std=c99"]]}
 {"name":"gcc.dg/ubsan/c99-shift-3.c","suite":"dg","action":"run","args":[["-fsanitize=shift-base","-fno-sanitize=shift-exponent","-w","-std=c99"]]}
 {"name":"gcc.dg/ubsan/c99-shift-4.c","suite":"dg","action":"run","args":[["-fsanitize=shift-exponent","-fno-sanitize=shift-base","-w","-std=c99"]]}
-{"name":"gcc.dg/ubsan/c99-shift-5.c","suite":"dg","action":"run","args":[["-fsanitize=shift","-fsanitize-recover=shift-base","-fno-sanitize-recover=shift-exponent","-w","-std=c99"]],"ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/ubsan/c99-shift-6.c","suite":"dg","action":"run","args":[["-fsanitize=shift","-fsanitize-recover=shift-exponent","-fno-sanitize-recover=shift-base","-w","-std=c99"]],"ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/ubsan/c99-shift-5.c","suite":"dg","action":"run","args":[["-fsanitize=shift","-fsanitize-recover=shift-base","-fno-sanitize-recover=shift-exponent","-w","-std=c99"]],"expect":{"status":1,"contains":["runtime error: shift exponent 129 is too large for 32-bit type 'int'"]}}
+{"name":"gcc.dg/ubsan/c99-shift-6.c","suite":"dg","action":"run","args":[["-fsanitize=shift","-fsanitize-recover=shift-exponent","-fno-sanitize-recover=shift-base","-w","-std=c99"]],"expect":{"status":1,"contains":["runtime error: left shift of negative value -42"]}}
 {"name":"gcc.dg/ubsan/c99-wrapv-shift-1.c","suite":"dg","action":"run","args":[["-fsanitize=shift","-fwrapv","-w","-std=c99"]]}
 {"name":"gcc.dg/ubsan/c99-wrapv-shift-2.c","suite":"dg","action":"run","args":[["-fsanitize=shift","-fwrapv","-w","-std=c99"]]}
 {"name":"gcc.dg/ubsan/counted-by-anonymous-bounds-1.c","suite":"dg","action":"run","args":[["-O2","-fms-extensions","-fsanitize=bounds"]]}
@@ -10196,8 +10196,8 @@
 {"name":"gcc.dg/ubsan/flex-array-counted-by-bounds.c","suite":"dg","action":"run","args":[["-fsanitize=bounds"]]}
 {"name":"gcc.dg/ubsan/float-cast-overflow-bf.c","suite":"dg","action":"run","args":[["-fsanitize=float-cast-overflow"]]}
 {"name":"gcc.dg/ubsan/ipa-icf-1.c","suite":"dg","action":"run","args":[["-fsanitize=undefined","-fipa-icf"]]}
-{"name":"gcc.dg/ubsan/object-size-9.c","suite":"dg","action":"run","args":[["-fsanitize=undefined"]],"ignore":"reference UNSTABLE_OUTPUT"}
-{"name":"gcc.dg/ubsan/object-size-dyn.c","suite":"dg","action":"run","args":[["-fsanitize=undefined"]],"ignore":"reference UNSTABLE_OUTPUT"}
+{"name":"gcc.dg/ubsan/object-size-9.c","suite":"dg","action":"run","args":[["-fsanitize=undefined"]],"expect":{"output":"ubsan","contains":["runtime error: load of address"]}}
+{"name":"gcc.dg/ubsan/object-size-dyn.c","suite":"dg","action":"run","args":[["-fsanitize=undefined"]],"expect":{"output":"ubsan","contains":["runtime error: load of address"]}}
 {"name":"gcc.dg/ubsan/pointer-counted-by-bounds-124230-char.c","suite":"dg","action":"run","args":[["-fsanitize=bounds"]]}
 {"name":"gcc.dg/ubsan/pointer-counted-by-bounds-124230-float.c","suite":"dg","action":"run","args":[["-fsanitize=bounds"]]}
 {"name":"gcc.dg/ubsan/pointer-counted-by-bounds-124230-struct.c","suite":"dg","action":"run","args":[["-fsanitize=bounds"]]}
@@ -10208,7 +10208,7 @@
 {"name":"gcc.dg/ubsan/pointer-counted-by-bounds-4.c","suite":"dg","action":"run","args":[["-fsanitize=bounds"]]}
 {"name":"gcc.dg/ubsan/pointer-counted-by-bounds-5.c","suite":"dg","action":"run","args":[["-fsanitize=bounds"]]}
 {"name":"gcc.dg/ubsan/pointer-counted-by-bounds.c","suite":"dg","action":"run","args":[["-fsanitize=bounds"]]}
-{"name":"gcc.dg/ubsan/pr108995.c","suite":"dg","action":"run","args":[["-fsanitize=undefined","-fno-sanitize-recover=undefined"]]}
+{"name":"gcc.dg/ubsan/pr108995.c","suite":"dg","action":"run","args":[["-O0","-fsanitize=undefined","-fno-sanitize-recover=undefined"]],"expect":{"status":1,"contains":["runtime error: signed integer overflow:"]}}
 {"name":"gcc.dg/ubsan/pr120837.c","suite":"dg","action":"run","args":[["-O1","-fsanitize=undefined","-fno-sanitize-recover=undefined"]],"ignore":"reference RUN_FAIL"}
 {"name":"gcc.dg/ubsan/pr67662.c","suite":"dg","action":"run","args":[["-fsanitize=undefined"]]}
 {"name":"gcc.dg/ubsan/pr78248.c","suite":"dg","action":"run","args":[["-fsanitize=undefined"]]}
@@ -10216,8 +10216,8 @@
 {"name":"gcc.dg/ubsan/pr79757-5.c","suite":"dg","action":"run","args":[["-fsanitize=undefined"]]}
 {"name":"gcc.dg/ubsan/pr81162.c","suite":"dg","action":"run","args":[["-fsanitize=undefined","-O2"]]}
 {"name":"gcc.dg/ubsan/pr82498.c","suite":"dg","action":"run","args":[["-fsanitize=undefined","-fno-sanitize-recover=undefined"]]}
-{"name":"gcc.dg/ubsan/pr84508-1.c","suite":"dg","action":"run","args":[["-fsanitize=undefined"]],"ignore":"reference UNSTABLE_OUTPUT"}
-{"name":"gcc.dg/ubsan/pr84508-2.c","suite":"dg","action":"run","args":[["-fsanitize=undefined"]],"ignore":"reference UNSTABLE_OUTPUT"}
+{"name":"gcc.dg/ubsan/pr84508-1.c","suite":"dg","action":"run","args":[["-fsanitize=undefined"]],"expect":{"output":"ubsan","contains":["runtime error: load of misaligned address"]}}
+{"name":"gcc.dg/ubsan/pr84508-2.c","suite":"dg","action":"run","args":[["-fsanitize=undefined"]],"expect":{"output":"ubsan","contains":["runtime error: load of misaligned address"]}}
 {"name":"gcc.dg/ubsan/pr88234.c","suite":"dg","action":"run","args":[["-fsanitize=signed-integer-overflow","-fno-sanitize-recover=signed-integer-overflow","-O2","-maltivec"]],"ignore":"reference COMPILE_FAIL"}
 {"name":"gcc.dg/ubsan/pr95810.c","suite":"dg","action":"run","args":[["-fsanitize=undefined","-fno-sanitize-recover=undefined"]]}
 {"name":"gcc.dg/ucnid-1-utf8.c","suite":"dg","action":"run","args":[["-std=c99","-g"]]}

@@ -171,21 +171,22 @@ The Rust harness verifies the archive before extracting it into a fresh
 temporary directory. It builds each GCC program once and gives both linkers
 the same objects, including archives and GCC plugin LTO inputs. Link-only
 cases must produce an output through the selected linker. Execution cases
-must also exit successfully and match reference output. For LLVM, Ninja builds
+must match the expected status and reference output under the
+[GCC execution checks](#gcc-execution-checks). For LLVM, Ninja builds
 only the selected targets. Rust replays each recorded Clang link with Bald
 and runs the original lit checks on both versions. The reference linker
 determines Bald's personality. GCC plugin links use GNU mode and LLD
 comparisons use LLD mode.
 
-Of 10,325 cases, 9,622 are enabled on the GCC 14 and Clang 18 host.
-The remaining 703 GCC cases are recorded individually in the catalog.
+Of 10,325 cases, 9,682 are enabled on the GCC 14 and Clang 18 host.
+The remaining 643 GCC cases are recorded individually in the catalog.
 
 | Reason for exclusion | Cases |
 | --- | ---: |
-| Compilation failed | 376 |
-| Reference link failed | 46 |
-| Reference execution failed | 252 |
-| Reference output varied between runs | 28 |
+| Compilation failed | 378 |
+| Reference link failed | 44 |
+| Reference execution did not meet expectations | 219 |
+| Reference output varied between runs | 1 |
 | GCC 14 emitted a zero-byte `main` | 1 |
 
 Use `--ignored` to select excluded cases or
@@ -205,6 +206,27 @@ unqualified. Both unqualified cases and Bald failures yield a nonzero exit.
 Failed runs print a directory with logs and failing objects. `--keep`
 retains successful cases too.
 
+#### GCC execution checks
+
+The default requires exit zero and byte-for-byte equality of combined stdout
+and stderr. The [exception list](fixtures/compiler-corpus/gcc-expectations.json)
+is shared by the survey and catalog generator. For GCC's `dg-shouldfail` tests,
+both programs must produce the specified exit code or Unix signal (stored as
+a negative number). A successful exit, a timeout or a different crash fails
+the check. A target-specific `dg-xfail` does not authorize a failure.
+
+Only listed programs use special output comparisons. Retained logs contain the raw output.
+
+- AddressSanitizer tests require a single complete report of the expected kind.
+  Compare the operation and byte count, ignoring addresses and backtraces.
+- For UBSan reports with memory dumps, compare every runtime error and note
+  including source locations, omitting the raw memory bytes.
+- For addresses, number distinct pointers in order of appearance to preserve
+  equality. Three tests print truncated pointers with `%x` and select just
+  the address column. All surrounding text must still match.
+- The atomic race must report the same 95 subtests in order, each with
+  10,000 successful iterations and zero failures across its two outcomes.
+
 #### GCC recipes
 
 The [generator](compiler_gcc.py) selects language modes, groups mixed C and
@@ -213,8 +235,8 @@ It omits CRC dump requests and padding warnings unsupported by GCC 14.
 The programs still run their own checks. The harness does not evaluate
 DejaGNU diagnostics or compiler dump assertions.
 
-[Per-case options](fixtures/compiler-corpus/gcc-options.json) pin 97 programs
-to `-O0` where GCC 14 fails the default `-O2` run, including 89 torture tests
+[Per-case options](fixtures/compiler-corpus/gcc-options.json) pin 98 programs
+to `-O0` where GCC 14 misses the expected result at `-O2`, including 89 torture tests
 that GCC exercises at multiple optimization levels. No explicit upstream
 optimization level is replaced. The file also selects C++14 for a legacy
 boolean increment test and opts 14 nested-function tests into an executable
@@ -347,9 +369,9 @@ complex target conditions, diagnostic checks,
 optimization matrices or generated compatibility tests. GCC compiles the
 objects once. GNU ld.bfd (or `BALD_REFERENCE_GNU_LD`) handles GCC
 plugin LTO references and pinned LLD handles ordinary objects. Link tests
-require an output file. Run tests require exit zero and matching combined
-output. When output differs, the
-runner repeats the reference to detect unstable output such as addresses.
+require an output file. Run tests use the same [execution checks](#gcc-execution-checks)
+as the Rust harness. When output differs, the runner repeats the reference
+to detect unstable output.
 
 LLVM uses its own CMake targets and lit RUN and VERIFY commands. A Clang
 launcher records each executable link with the pinned LLD. After the

@@ -109,9 +109,7 @@ impl Program<'_> {
             return Ok(Vec::new());
         }
         ensure!(self.case.action == "run", "invalid action");
-        invoke(&dir, "run", &mut Command::new("./app"), self.run.opts.timeout)
-            .with_context(|| format!("{side} execution"))?;
-        Ok(fs::read(dir.join("run.log"))?)
+        self.case.expect.run(&dir, "run", self.run.opts.timeout).with_context(|| format!("{side} execution"))
     }
 }
 
@@ -140,8 +138,8 @@ pub(super) fn test(run: &Run, case: &Case) -> Result<()> {
     let actual = program.link(&objects, true)?;
     if expected != actual {
         let dir = program.dir.join("reference");
-        invoke(&dir, "repeat", &mut Command::new("./app"), run.opts.timeout).context(Unqualified)?;
-        if expected != fs::read(dir.join("repeat.log"))? {
+        let repeat = case.expect.run(&dir, "repeat", run.opts.timeout).context(Unqualified)?;
+        if expected != repeat {
             return Err(anyhow::anyhow!("unstable reference output")).context(Unqualified);
         }
         anyhow::bail!("output differs from reference, see {}", program.dir.display());
