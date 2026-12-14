@@ -14,7 +14,7 @@ pub struct Member<'a> {
     pub thin: bool,
 }
 
-type Owners<'a> = Vec<(usize, Option<Member<'a>>)>;
+pub(super) type Owners<'a> = Vec<(usize, Option<Member<'a>>)>;
 
 pub struct Selection<'a> {
     /// Selected regular inputs in object order, including PIE archive members.
@@ -26,7 +26,6 @@ pub struct Selection<'a> {
 
 #[derive(Default)]
 pub(super) struct Scope<'a> {
-    pub(super) owners: Owners<'a>,
     unconditional_first: bool,
     indices: Vec<usize>,
     defined: BTreeSet<Name<'a>>,
@@ -43,8 +42,9 @@ pub fn select<'a>(mode: Mode, inputs: &[Input<'a>], entry: Option<&'a [u8]>) -> 
 /// must have checked the absence of --as-needed on this occurrence.
 pub fn select_prefixed<'a>(mode: Mode, inputs: &[Input<'a>], entry: Option<&'a [u8]>) -> Result<Selection<'a>, Error> {
     let mut scope = Scope { unconditional_first: true, ..Scope::default() };
-    let objects = crate::ordered(mode, inputs, Some(entry.unwrap_or(b"_start")), Some(&mut scope))?;
-    Ok(Selection { objects, owners: scope.owners, shared: scope.indices })
+    let mut owners = Vec::new();
+    let objects = crate::ordered(mode, inputs, Some(entry.unwrap_or(b"_start")), Some(&mut scope), Some(&mut owners))?;
+    Ok(Selection { objects, owners, shared: scope.indices })
 }
 
 /// Shared links have no implicit entry demand, even if an archive can
@@ -55,8 +55,9 @@ pub fn select_shared<'a>(mode: Mode, inputs: &[Input<'a>]) -> Result<Selection<'
 
 fn selected<'a>(mode: Mode, inputs: &[Input<'a>], entry: Option<&'a [u8]>) -> Result<Selection<'a>, Error> {
     let mut scope = Scope::default();
-    let objects = crate::ordered(mode, inputs, entry, Some(&mut scope))?;
-    Ok(Selection { objects, owners: scope.owners, shared: scope.indices })
+    let mut owners = Vec::new();
+    let objects = crate::ordered(mode, inputs, entry, Some(&mut scope), Some(&mut owners))?;
+    Ok(Selection { objects, owners, shared: scope.indices })
 }
 
 impl<'a> Scope<'a> {

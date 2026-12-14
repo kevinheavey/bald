@@ -33,6 +33,11 @@ Copy the history file and capture directories together, then run
 cargo run --locked -p bald-validate-application -- /path/to/history.json "$history_pin"
 ```
 
+Use `seal_builds` to bind the published paths and digests, cached clients and
+interrupted attempts for a fixed client set. An interrupted attempt must retain
+the previous output and publish a fresh result on retry. Pass `--report` before
+the history path for per-build totals alongside the comparisons.
+
 The command exits unsuccessfully without a report if a capture is
 missing, malformed, unsupported or inconsistent. After complete success,
 stdout is a JSON array with each publication and client name, the number

@@ -207,6 +207,7 @@ def replay(name, directory, pin, args, *, after=None, history=()):
     if after and history:
         raise ValueError("use one predecessor or one ordered history")
     prior = [after] if after else list(history)
+    row["planned_links"] = len(prior) + 1
     command = capture_command(args.validator, directory, pin, prior)
     env = bench_env.controlled_environment()
     try:
@@ -435,9 +436,59 @@ def check_workloads(report, args):
     report.update(workload_blockers=ranked(selected), workload_results=Counter(r["status"] for r in selected))
 
 
+def scorecard(report):
+    """Count requested sequences separately from their links and negative controls."""
+    records = {}
+    for entry in [*report["workloads"], *report.get("captures", [])]:
+        original = "workload" in entry
+        name = entry["workload"] if original else entry["application"]
+        if original and name not in report.get("requested", []):
+            continue
+        row = entry.get("replay", {}) if original else entry
+        proof = row.get("verdict", {})
+        complete = entry["status"] == "verified" and not entry["blockers"]
+        records[name] = dict(
+            status=entry["status"], complete=complete, attempted=bool(row),
+            planned_links=row.get("planned_links", 1), verified_links=proof.get("verified_links"),
+            pins=proof.get("capture_sha256"), established=proof.get("established", []),
+            counts=proof.get("counts"), excluded=proof.get("excluded"),
+            measurements={k: row["samples"][k] for k in ("median_ms", "peak_rss_kib") if k in row.get("samples", {})},
+        )
+    rows = list(records.values())
+    return dict(schema="bald.corpus.v1", sequences=records, planned=len(rows),
+                attempted=sum(r["attempted"] for r in rows), complete=sum(r["complete"] for r in rows),
+                planned_links=sum(r["planned_links"] for r in rows),
+                verified_links=sum(r["verified_links"] or 0 for r in rows),
+                unknown_progress=sum(r["attempted"] and r["verified_links"] is None for r in rows))
+
+
+def compare(previous, current):
+    """Only compare measurements of identical snapshots, including the predecessor chain."""
+    lost, deltas = {}, {}
+    for name, old in previous["sequences"].items():
+        if not old["complete"]:
+            continue
+        new = current["sequences"].get(name)
+        if not new or not new["complete"]:
+            lost[name] = "missing or incomplete"
+            continue
+        if new["pins"] != old["pins"]:
+            lost[name] = "changed captures"
+            continue
+        if (not set(old["established"]).issubset(new["established"])
+                or new["counts"] != old["counts"] or new["excluded"] != old["excluded"]):
+            lost[name] = "changed coverage"
+        prior, now = old["measurements"], new["measurements"]
+        if prior.keys() - now.keys():
+            lost.setdefault(name, "missing measurements")
+        deltas[name] = {k: now[k] - prior[k] for k in prior.keys() & now.keys()}
+    return dict(review=lost, measurement_deltas=deltas)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--json", type=Path, required=True)
+    parser.add_argument("--baseline", type=Path, help="fail on missing or changed previously verified coverage")
     inputs = parser.add_mutually_exclusive_group()
     inputs.add_argument("--inputs", type=Path, help="prepared Mold README corpus root")
     inputs.add_argument("--archive", type=Path, help="pinned bench.tar.gz file, or - for a single workload on stdin")
@@ -482,6 +533,13 @@ def main():
             parser.error("--after requires a matching --capture name")
         histories[name].append((Path(directory), pin))
 
+    if args.baseline:
+        if args.baseline.resolve() == args.json.resolve():
+            parser.error("keep the reviewed baseline separate from the new report")
+        previous = json.loads(args.baseline.read_bytes())
+        if (previous.get("scorecard", {}).get("schema") != "bald.corpus.v1" or "in_progress" in previous
+                or previous["scorecard"] != scorecard(previous)):
+            parser.error("expected a completed corpus report with consistent totals")
     applications = inventory(args.inputs, args.workload or WORKLOADS)
     report = dict(archive_md5=corpus.ARCHIVE_MD5, manifest_sha256=sha256_file(corpus.MOLD_MANIFEST),
                   workloads=applications, workload_blockers=ranked(applications))
@@ -501,7 +559,14 @@ def main():
         if sha256_file(args.validator) != digest:
             parser.error("validator changed during measurement")
         report.update(captures=captures, capture_blockers=ranked(captures))
+    report["scorecard"] = scorecard(report)
+    if args.baseline:
+        report["comparison"] = compare(previous["scorecard"], report["scorecard"])
+        report["comparison"]["validator_sha256"] = previous.get("validator_sha256")
     save_json(args.json, report)
+    if args.baseline and report["comparison"]["review"]:
+        print("Coverage requires review", report["comparison"]["review"], file=sys.stderr)
+        return 1
     print(f"{sum('inventory_sha256' in r for r in applications)}/7 application input sets inventoried;"
           f" {sum(r['status'] == 'verified' for r in applications)}/7 workload checks passed;"
           f" {sum(r['status'] == 'verified' for r in captures)}/{len(captures)} local snapshots verified")

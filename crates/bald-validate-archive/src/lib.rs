@@ -347,7 +347,19 @@ fn read<'a>(input: &Input<'a>, objects: &mut Vec<Object<'a>>, shared: bool) -> R
 /// A group identifier denotes one contiguous, non-nested --start-group block.
 /// Undefined demands left by selection are checked for liveness after GC.
 pub fn select_with<'a>(mode: Mode, inputs: &[Input<'a>], entry: Option<&'a [u8]>) -> Result<Vec<&'a [u8]>, Error> {
-    ordered(mode, inputs, Some(entry.unwrap_or(b"_start")), None)
+    ordered(mode, inputs, Some(entry.unwrap_or(b"_start")), None, None)
+}
+
+/// Same static policy as select_with, retaining the exact operand and member
+/// supplying each selected object for diagnostics.
+pub fn attributed<'a>(
+    mode: Mode,
+    inputs: &[Input<'a>],
+    entry: Option<&'a [u8]>,
+) -> Result<dynamic::Selection<'a>, Error> {
+    let mut owners = Vec::new();
+    let objects = ordered(mode, inputs, Some(entry.unwrap_or(b"_start")), None, Some(&mut owners))?;
+    Ok(dynamic::Selection { objects, owners, shared: Vec::new() })
 }
 
 fn ordered<'a>(
@@ -355,6 +367,7 @@ fn ordered<'a>(
     inputs: &[Input<'a>],
     entry: Option<&'a [u8]>,
     mut dsos: Option<&mut dynamic::Scope<'a>>,
+    owners: Option<&mut dynamic::Owners<'a>>,
 ) -> Result<Vec<&'a [u8]>, Error> {
     if entry.is_some_and(|entry| entry.is_empty() || entry.contains(&0)) {
         return Err(Error::Unsupported("invalid archive entry name".into()));
@@ -400,9 +413,11 @@ fn ordered<'a>(
         if entry.is_none() {
             scope.check_aliases(&objects)?;
         }
+    }
+    if let Some(owners) = owners {
         // Record the actual selected occurrence, even when a repeated
         // archive shares the very same immutable buffer.
-        scope.owners = selected
+        *owners = selected
             .iter()
             .map(|&i| {
                 let file = operands.partition_point(|op| op.objects.end <= i);
