@@ -34,6 +34,7 @@ Each script's `--help` (or docstring) has its options.
 | Find copied code | `uv run --script scripts/check-duplicates.py` | First run `npm ci --prefix scripts --ignore-scripts --no-audit --no-fund`. Matches are review candidates: test oracles deliberately reimplement behaviour, and sharing code with production would weaken them. Compare `findings.json`, not the native reports (they hold timestamps and absolute paths). |
 | Find fixed and correlated parameters | `dejasu` | Run from the Bald workspace root. See [Fixed parameter audit](#fixed-parameter-audit). |
 | Prepare a Linux cloud agent | `scripts/setup.sh` | Steps run concurrently so the cloud environment cache (which needs setup to finish in about five minutes) applies. `BALD_SETUP_BENCH=1` also builds the reference linkers and benchmark workloads. |
+| Refresh the compact cloud benchmark snapshot | `bash /workspace/bald/scripts/setup-cloud-bench.sh` | Verify cached tools, build all three release linkers and validate 14 workloads at one and four threads. See [snapshot requirements](#compact-cloud-benchmark-snapshot). |
 | Prepare a Windows host | `scripts/setup-windows.ps1` | See [Native Windows bootstrap](#native-windows-bootstrap). |
 | Compare native PE linkers | `scripts/bench-pe.ps1` | Candidate/baseline Bald, RAD, LLD and MSVC link. |
 | Build the release linker | `scripts/build-release.sh` | Plain release build; PGO is off (see [pgo/README.md](../pgo/README.md)). |
@@ -255,6 +256,34 @@ complete review of the public interface. Extend it by whole contract classes
 (precedence, defaults, unsupported controls, transport, cached behavior), and
 review the help/defaults inventory for asymmetries whose intended behavior
 cannot be inferred from another linker. All work artifacts stay out of Git.
+
+## Compact cloud benchmark snapshot
+
+Use this single line as the cloud install script.
+
+```sh
+bash /workspace/bald/scripts/setup-cloud-bench.sh
+```
+
+This refresh assumes the prepared Linux snapshot with the checkout at
+`/workspace/bald`, retained packages in `/workspace/tooling/apt/archives`,
+reference sources and fixtures under `/workspace/reference`, and compact
+ripgrep captures under `/workspace/bench-cloud`. Use `scripts/setup.sh` for
+general Linux development on a fresh machine.
+
+The SHA-256 manifest in `scripts/cloud-bench.sha256` matches the signed
+Debian trixie package index dated 2026-09-12. Restore missing or damaged
+archives from the snapshot. The rolling mirror has dropped the pinned
+Clang build. Each toolchain is probed separately and repaired only on failure.
+Keep Cargo build directories in the checkout across snapshots. Linking
+them to temporary storage forces a new release build after restoration.
+
+The installer times tool checks, preparation and validation. It runs all
+84 functional checks and 42 provenance traces, then writes
+`/workspace/bench-cloud/readiness.json`. Run it on an idle machine with at
+least four allowed CPUs and working strace. For later shells, source
+`/workspace/bald/scripts/cloud-bench-env.sh` and set
+`BALD_REFERENCE=/workspace/reference`. No timed benchmark campaign runs during setup.
 
 ## Publishing a crate
 
