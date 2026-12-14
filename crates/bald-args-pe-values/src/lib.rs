@@ -131,3 +131,24 @@ pub fn trim_order_record(mut line: &[u8]) -> &[u8] {
     }
     line
 }
+
+/// Set /FUNCTIONPADMIN only after a complete, in-range count. An empty
+/// argument defers the choice to the output machine.
+#[inline(always)]
+pub fn set_function_padding<'a>(
+    slot: &mut bald_args_pe::FunctionPadding,
+    value: Option<&'a str>,
+) -> Result<(), &'a str> {
+    use bald_args_pe::FunctionPadding;
+    *slot = match value {
+        None | Some("") => FunctionPadding::MachineDefault,
+        Some(text) => match bald_args_spelling::numbers::llvm_unsigned(text, 0).and_then(|n| u32::try_from(n).ok()) {
+            Some(n) => FunctionPadding::Bytes(n),
+            None => return Err(text),
+        },
+    };
+    Ok(())
+}
+
+#[cfg(kani)]
+mod padding_proofs;

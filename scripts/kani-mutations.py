@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from kani_coverage import INCOMPLETE
-from kani import (KANI_VERSION, ROOT, balanced_shards, harness_options, installed_version,
+from kani import (KANI_VERSION, PE_PADDING_BOUNDS, ROOT, balanced_shards, harness_options, installed_version,
                   kani_environment, mutation_groups)
 
 
@@ -92,7 +92,7 @@ def catalog(root):
                 raise ValueError(f"{name} missing or duplicate composition")
             targets.add((proof, harness))
             add(name, location, Path(proof), harness, before, after, assertion, int(covers))
-        if len(targets) != 100:
+        if len(targets) != 103:
             raise ValueError("Incomplete composition catalog")
     return cases
 
@@ -165,6 +165,8 @@ def verify(root, env, command, case):
         if "--unwindset" not in options:
             return subprocess.CompletedProcess(command, 2, "Missing GC loop bounds")
         cmd.extend(["--solver", "minisat", *options])
+    elif crate == "bald-pe-driver-lld-options":
+        cmd.extend(PE_PADDING_BOUNDS)
     elif crate == "bald-output-dyn-relocs":
         cmd.extend(["-Z", "unstable-options", "--cbmc-args", "--object-bits", "11"])
     elif crate == "bald-output-patch":
