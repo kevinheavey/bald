@@ -3,7 +3,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current catalog covers 138 harnesses with 613 goals. Native
+goals. The current catalog covers 145 harnesses with 650 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -833,10 +833,52 @@ two symbols under arbitrary SysV links or GNU chains and bloom bits, with
 an unwind bound of six. The mutations allow a missing SysV row or one
 missing GNU bloom probe.
 
+* [X139](../crates/bald-elf-replace-spans/src/cursor/proofs.rs) runs the template
+  reservation used by the ELF planner with an arbitrary remaining interval and
+  power-of-two alignment. It checks the RELRO choice, failure without cursor
+  changes, maximal aligned placement and the one-byte minimum even for zero-only
+  TLS. A subsequent ordinary reservation must fit below the template or leave the
+  cursor unchanged. Only the full-segment diagnostic is stubbed.
+
+* [X140](../crates/bald-layout-bin-attrs/tests/kani/stack.rs) checks stack selection
+  after an empty property merge, with or without input notes. It varies the full
+  64-bit request and both linker modes on little- and big-endian AArch64, i386 and
+  x86-64. It checks record count and decodes the property type, payload width and
+  value from the encoded output.
+
+* [X141](../crates/bald-cache-path-policy/src/proofs.rs) checks
+  `CachePaths::check_base` and `is_cache_magic` against a stable file with arbitrary
+  length, eight header bytes, file type and independent open, stat and read
+  outcomes. It checks read attempts and overwrite permission, including failed reads
+  that leave bytes in the buffer.
+
+* [X142](../crates/bald-input-cache-store/tests/kani/release.rs) runs
+  `settle_output_before_release`, `output_identity` and the in-place refresh branch
+  for an existing cache. It varies capture failure, early release, identities before
+  and after release and refresh success, modeling stat, sealing and header writes.
+
+* [X143](../crates/bald-elf-replace-again/src/proofs.rs) checks whether a full link
+  can reserve the same transaction slot after `ProvisionalImage` stages an edit and
+  runs `write_and_publish`. It varies staging, write, image and ledger publication
+  outcomes, assumes successful discard and runs the spawned task eagerly.
+
+* [X144](../crates/bald-native-argv/src/proofs.rs) classifies native option words of
+  up to six arbitrary bytes, including ordinary UTF-8 spellings and empty input. A
+  symbolic answer models driver recognition. It checks classification, whether
+  recognition runs at all and the exact borrowed directory span for non-Mach-O
+  joined `-L`.
+
+* [X145](../crates/bald-wasm-room/src/proofs.rs) checks the limit used by Wasm
+  symbol assignment between `DataExtent::for_image` and one `reserve_aligned` patch.
+  With a supplied stack-first reserve policy, arbitrary valid ranges, segment sizes
+  and alignment powers through 32, the published limit must cover growth and stay at
+  the heap base. This covers the growth part of the fix. Export of newly reached
+  archive members remains outside the proof.
+
 ## Production fault replay
 
 The [composition catalog](../scripts/kani-compositions.tsv) assigns
-one edit to each of the 138 harnesses. X01 through X21
+one edit to each of the 145 harnesses. X01 through X21
 require 65 explicit witnesses, including two new GC cases. X22 through
 X24 require seven, X25 through X27 ten and X28 through X36 thirty.
 X37 and X38 require seven more witnesses and X39 through X41 twelve.
@@ -854,6 +896,7 @@ X110 through X120 add 51.
 X121 through X125 add 22. X126 through X132 add 44.
 
 X133 through X138 add 15.
+X139 through X145 add 37.
 
 The sort equivalence proof now feeds two even addresses to the production
 ELF64 encoder and checks the reordered sites, first word and encoded

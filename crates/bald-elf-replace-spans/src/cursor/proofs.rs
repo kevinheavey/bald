@@ -101,3 +101,50 @@ fn aligned_tail_preserves_the_used_prefix() {
         assert_eq!(cursor.end(), end);
     }
 }
+
+// Input to the planner after laying out the template. The previous
+// patch determines the available end. A missing RELRO has both cursors zero.
+#[kani::proof]
+#[kani::stub(Cursor::full, diagnostic)]
+fn template_leaves_the_ordinary_prefix_available_for_the_next_patch() {
+    let (next, end, initialized, append): (u64, u64, u64, u64) = kani::any();
+    kani::assume(next <= end && end != 0);
+    let align = 1u64 << (kani::any::<u8>() & 63);
+    let protected: bool = kani::any();
+    let before = Cursor { next, end };
+    let empty = Cursor { next: 0, end: 0 };
+    let (mut relro, mut data) = if protected { (before, empty) } else { (empty, before) };
+    let result = Cursor::reserve_template(&mut relro, &mut data, initialized, align);
+    let (mut used, other) = if protected { (relro, data) } else { (data, relro) };
+    assert!(other.next == 0 && other.end == 0);
+    assert!(used.next == next);
+    let bytes = u128::from(initialized.max(1));
+    let step = u128::from(align.max(8));
+    let mask = step - 1;
+    let first = (u128::from(next) + mask) & !mask;
+    assert!(result.is_ok() == (first + bytes <= u128::from(end)));
+    let Ok(start) = result else {
+        assert!(used.end == end);
+        kani::cover!(end == next && initialized == 0, "even an empty template needs a byte");
+        return;
+    };
+    assert!(start >= next && used.end == start && start & 7 == 0 && start & (align - 1) == 0);
+    let limit = u128::from(start) + bytes;
+    assert!(limit <= u128::from(end) && limit + step > u128::from(end));
+    let ordinary = used.take(append, 8);
+    let at = (u128::from(next) + 7) & !7;
+    assert!(ordinary.is_ok() == (at + u128::from(append) <= u128::from(start)));
+    if let Ok(p) = ordinary {
+        assert!(u128::from(p) == at && used.next == p + append && used.next <= start);
+    } else {
+        assert!(used.next == next);
+    }
+    assert!(used.end == start);
+    kani::cover!(protected && append > 0 && ordinary.is_ok() && used.next == start, "GOT reaches the template exactly");
+    kani::cover!(
+        !protected && align > 8 && initialized > 0 && ordinary.is_ok(),
+        "data segment with strong TLS alignment"
+    );
+    kani::cover!(!protected && initialized == 0 && end - start == 1, "zero-only TLS keeps its own byte");
+    kani::cover!(ordinary.is_err() && at + u128::from(append) <= u128::from(end), "new allocation would enter TLS");
+}

@@ -91,6 +91,14 @@ impl Cursor {
         self.take_aligned(aligned, size)
     }
 
+    /// Place .tdata in the protected segment when one exists. Keep the
+    /// ordinary data or GOT prefix contiguous and the GOT whole-word sized.
+    #[inline(always)]
+    pub fn reserve_template(relro: &mut Self, data: &mut Self, initialized: u64, align: u64) -> Result<u64, String> {
+        let area = if relro.end() != 0 { relro } else { data };
+        area.take_tail(initialized.max(1), align.max(8))
+    }
+
     /// Reserve a suffix so the growing prefix can never run into it.
     /// The caller records the returned boundary for the next patch.
     pub fn take_tail(&mut self, size: u64, align: u64) -> Result<u64, String> {
