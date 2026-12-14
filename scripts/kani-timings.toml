@@ -3,6 +3,15 @@
 # cost from args-spelling to args-threads. PE gap, ordered state and Mach-O
 # estimates use local Kani 0.68.0 timings. The new COFF, Wasm, SFrame
 # and CFI suites use rounded local estimates pending hosted timings.
+# Local Kani 0.68 estimates for suites with X83–X93. For the rewriter
+# add the new CIE check to the existing CFI suite estimate.
+bald-eh-frame-read = 175
+bald-eh-frame-rewrite = 200
+bald-wasm-room = 50
+bald-layout-script-segments = 50
+bald-elf-i386 = 10
+bald-output-apply-i386 = 30
+bald-macho-eh-prune = 15
 bald-layout-dyn-strings = 1100
 # Local suite time with two concurrent cache decoder checks.
 bald-layout-bin-merge-scan = 140
@@ -66,7 +75,6 @@ bald-args-native = 175
 bald-wasm-options = 152
 bald-wasm-replace-image = 147
 bald-elf-replace-population = 145
-bald-eh-frame-rewrite = 143
 bald-sframe = 141
 bald-pe-write-headers = 140
 bald-pe-incr-gaps = 127
@@ -148,6 +156,19 @@ bald-wasm-image-layout = 100
 # Divide by (cases + 1) and round to the nearest five seconds per run.
 # The default is 35 seconds for unlisted harnesses.
 [mutations]
+# X83–X93 use local clean and fault runs until hosted timings are available.
+name_length_preserves_all_significant_bits_and_cursor = 10
+custom_name_cannot_borrow_length_or_data_from_the_next_section = 25
+every_declared_length_fits_exactly_the_remaining_payload = 5
+at_load_preserves_header_distance_and_rejects_wrap = 25
+lowered_filehdr_start_charges_the_virtual_gap_once = 5
+got32_scan_and_retained_fields_agree = 5
+got32_branches_reach_the_target_after_loading = 15
+post_split_count_and_every_section_fit_the_ordinal_field = 5
+frame_pair_names_the_containing_atom_and_preserves_flags = 5
+version_four_sizes_precede_the_scan_fields = 80
+cie_rewrite_changes_exactly_the_fde_encoding = 50
+
 a_forwarded_call_preserves_the_original_name = 5
 a_relaid_entry_keeps_the_weak_call_to_the_moved_callee = 25
 accepted_members_follow_serial_demand = 195

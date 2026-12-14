@@ -3,7 +3,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current catalog covers 91 harnesses with 376 goals. Native
+goals. The current catalog covers 93 harnesses with 387 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -560,10 +560,29 @@ does not unwind the entire linker over an unbounded input.
   and flag bits of both relocation records for x86-64 and ARM64. Atom
   splitting and frame parsing precede the checks.
 
+### DWARF version 4 frame records
+
+* [X92](../crates/bald-eh-frame-read/src/proofs.rs) checks every prefix
+  of a 20-byte version 4 `zR` CIE after record framing. Both layout
+  bytes are arbitrary. The proof checks GNU acceptance, the exact FDE
+  encoding, the LLD rejection policy and the error category on short
+  inputs. The alignment factors use one byte each and the return
+  register uses one or two bytes.
+* [X93](../crates/bald-eh-frame-rewrite/src/cie_proofs.rs) checks the
+  rewriter on complete 20-byte `zR` records for versions 1, 3 and 4,
+  both byte orders, 4- and 8-byte words and every encoding byte. It
+  checks whether conversion applies, the augmentation mode, the absence
+  of insertions, the signedness and width, the new encoding, every
+  other byte and the offset mapping. The same field
+  bounds apply, with a single byte for the v1 register. A substitute
+  for the CFI scanner checks the start of the NOP suffix and returns
+  no relocation sites. Diagnostics and insertion of a missing R fail
+  the proof if reached.
+
 ## Production fault replay
 
 The [composition catalog](../scripts/kani-compositions.tsv) assigns
-one production edit to each of the 91 harnesses. X01 through X21
+one production edit to each of the 93 harnesses. X01 through X21
 require 65 explicit witnesses, including two new GC cases. X22 through
 X24 require seven, X25 through X27 ten and X28 through X36 thirty.
 X37 and X38 require seven more witnesses and X39 through X41 twelve.
@@ -572,6 +591,7 @@ X48 through X52 add 26 and X53 through X62 add 44.
 X63 through X75 add 70. X76 through X79 add 15 and X80 through X82 add 13.
 X83 through X85 add thirteen and X86 through X87 twelve.
 X88 through X89 add thirteen and X90 through X91 nine.
+X92 and X93 add eleven.
 
 The sort equivalence proof now feeds two even addresses to the production
 ELF64 encoder and checks the reordered sites, first word and encoded
@@ -597,6 +617,13 @@ the intended assertion or validator diagnostic. The Kani workflow
 runs it on schedule and on dispatch with mutations enabled.
 
 ## Reproducing the checks
+
+To reproduce the five historical cases covered by X83–X93, run
+
+```sh
+python3 scripts/kani.py --parallel bald-wasm-room bald-layout-script-segments bald-elf-i386 bald-output-apply-i386 bald-macho-eh-prune bald-eh-frame-read bald-eh-frame-rewrite
+python3 scripts/kani-mutations.py --exact X83 X84 X85 X86 X87 X88 X89 X90 X91 X92 X93
+```
 
 For X48–X62, run the symbolic checks, replay the five historical
 decisions and ten additional faults, and exercise the native paths with

@@ -187,41 +187,7 @@ pub fn cie(bytes: &[u8], word: usize, big: bool) -> Result<Option<Cie>> {
     if let Some(encoding_at) = encoding_at {
         record.bytes[encoding_at] = relative;
     } else {
-        // An empty augmentation becomes zR; FDEs also gain a zero augmentation
-        // length. Existing z-augmentations gain R at the front, so their old
-        // data fields and relocations need only an insertion translation.
-        if mode == Augmentation::InsertSize {
-            record.insertions = vec![(9, 2), (size_at, 2)];
-            record.bytes.splice(size_at..size_at, [1, relative]);
-            record.bytes.splice(9..9, *b"zR");
-        } else if mode == Augmentation::ExistingZ {
-            let mut size = data_end - data_start + 1;
-            let mut prefix = Vec::new();
-            loop {
-                let low = (size & 127) as u8;
-                size >>= 7;
-                prefix.push(low | if size != 0 { 128 } else { 0 });
-                if size == 0 {
-                    break;
-                }
-            }
-            // Valid LEBs need not be minimal. Keep their encoded width so
-            // adding R never deletes bytes or creates a negative translation.
-            while prefix.len() < data_start - size_at {
-                let last = prefix.len() - 1;
-                prefix[last] |= 128;
-                prefix.push(0);
-            }
-            let extra = prefix.len() - (data_start - size_at) + 1;
-            prefix.push(relative);
-            record.bytes.splice(size_at..data_start, prefix);
-            record.insertions = vec![(10, 1), (data_start, extra)];
-            record.bytes.insert(10, b'R');
-        } else {
-            record.insertions = vec![(9, 1), (size_at, 1)];
-            record.bytes.insert(size_at, relative);
-            record.bytes.insert(9, b'R');
-        }
+        insert_encoding(&mut record, mode, size_at, data_start, data_end, relative);
     }
     record.fields = cfi::locations(bytes, cfi_at, width)?;
     while !record.bytes.len().is_multiple_of(4) {
@@ -230,6 +196,56 @@ pub fn cie(bytes: &[u8], word: usize, big: bool) -> Result<Option<Cie>> {
     length(&mut record, big)?;
     Ok(Some(Cie { record, encoding: relative, augmentation: mode, width }))
 }
+
+#[inline(always)]
+fn insert_encoding(
+    record: &mut Record,
+    mode: Augmentation,
+    size_at: usize,
+    data_start: usize,
+    data_end: usize,
+    relative: u8,
+) {
+    // An empty augmentation becomes zR; FDEs also gain a zero augmentation
+    // length. Existing z-augmentations gain R at the front, so their old
+    // data fields and relocations need only an insertion translation.
+    if mode == Augmentation::InsertSize {
+        record.insertions = vec![(9, 2), (size_at, 2)];
+        record.bytes.splice(size_at..size_at, [1, relative]);
+        record.bytes.splice(9..9, *b"zR");
+    } else if mode == Augmentation::ExistingZ {
+        let mut size = data_end - data_start + 1;
+        let mut prefix = Vec::new();
+        loop {
+            let low = (size & 127) as u8;
+            size >>= 7;
+            prefix.push(low | if size != 0 { 128 } else { 0 });
+            if size == 0 {
+                break;
+            }
+        }
+        // Valid LEBs need not be minimal. Keep their encoded width so
+        // adding R never deletes bytes or creates a negative translation.
+        while prefix.len() < data_start - size_at {
+            let last = prefix.len() - 1;
+            prefix[last] |= 128;
+            prefix.push(0);
+        }
+        let extra = prefix.len() - (data_start - size_at) + 1;
+        prefix.push(relative);
+        record.bytes.splice(size_at..data_start, prefix);
+        record.insertions = vec![(10, 1), (data_start, extra)];
+        record.bytes.insert(10, b'R');
+    } else {
+        record.insertions = vec![(9, 1), (size_at, 1)];
+        record.bytes.insert(size_at, relative);
+        record.bytes.insert(9, b'R');
+    }
+}
+
+#[cfg(kani)]
+mod cie_proofs;
+
 pub fn fde(bytes: &[u8], cie: &Cie, big: bool) -> Result<Record> {
     let mut at = 8 + 2 * cie.width;
     if cie.augmentation == Augmentation::ExistingZ {
