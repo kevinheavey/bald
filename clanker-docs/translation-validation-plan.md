@@ -12,7 +12,7 @@ Bald linking itself. Each profile still has limits. Use the
 [current contract](../crates/bald-validate/README.md) to choose a profile
 and the evidence below to see which applications have actually passed.
 
-[Start here](#next-three-reviews) · [Link requirements](#contract-for-every-milestone) ·
+[Next Linux milestones](#next-linux-milestones) · [Link requirements](#contract-for-every-milestone) ·
 [Work queue](#work-queue) · [Other targets](#7-other-architectures-and-formats) ·
 [Reporting](#reporting-and-decisions)
 
@@ -920,15 +920,97 @@ rejection behavior.
   down the missing evidence and leave the claim open. Maintain a narrow
   differential or property test in the meantime.
 
-### Next three reviews
+## Next Linux milestones
 
-1. **Self-link.** Repeat the large structural histories on a dedicated
-   runner. Measure retained memory and per-stage costs before setting
-   budgets for scheduled checks.
-2. **Build coverage.** Extend the two-object case to selected archive
-   members with stable member identities. Check a version script change
-   through a fresh link and a consumer requiring the old version.
-3. **Application evidence.** Replay captured project links with their
-   original flags and report blockers, validation costs and mutations
-   separately from any benchmark times. Keep all seven application
-   targets open until their own complete replays pass.
+**Proposed work after V1, 14 December 2026.** Start with one question.
+Can an application keep using a library after two archive members change,
+an export moves, and a rebuild is interrupted? Check the library, the
+original executable and the rebuilt executable from their respective
+inputs. Separately decide whether each executable can use the particular
+library now installed. A correct old link can be incompatible with a
+correct new library.
+
+Use Linux x86-64 first. Keep the independent Rust checker off the link
+path. Use the compiler harnesses to collect inputs and run programs.
+For each row, keep a valid example, a narrowly damaged example that fails
+for the intended reason, and a clear boundary for missing evidence.
+Record the observed route. A clean fallback exercises recovery and
+cannot establish that replacement worked.
+
+**Start together** with 1, 5, 9 and 21. They use different evidence.
+Combine the first three in 12. Begin 22 whenever the first pinned inputs
+are available. Reorder later features according to failures in real builds.
+
+### A. Identify what changed inside a library
+
+Build on the [archive edits](../scripts/verify-validator-archive-edits.py)
+and [two-object publications](../crates/bald-validate/tests/hosted_publication.rs).
+Both work separately. The new case changes the exported definitions
+of several selected archive members in a hosted shared library.
+
+| # | Work | Evidence needed to close it |
+| --- | --- | --- |
+| 1 | Identify regular archive members across rebuilds | Distinguish repeated archives and duplicate names. Grow the first member so the next offset changes. Establish each match from captured inputs or report ambiguity. Reject a swapped owner. |
+| 2 | Follow external members of thin archives | Edit two backing objects and replay after removing the build tree. Catch a stale external object even when the archive file is unchanged. |
+| 3 | Recompute the winning definitions | Add a reference that pulls a new member, switch a weak winner to a strong one, then undo it. Reject a call to the displaced body even when that body still exists. |
+| 4 | Move code across archive members | Grow two functions twice, shrink one and remove the other. Check entry jumps, callers, address-taken pointers and unwind ranges. Reject a jump into the right archive but the wrong function. |
+
+### B. Check upgrades from both clients' perspectives
+
+Extend the [provider and client tests](../crates/bald-validate/tests/hosted_service.rs).
+Keep the SONAME fixed for the first three steps. Preserve the original
+client's link-time inputs when testing a proposed runtime replacement.
+
+| # | Work | Evidence needed to close it |
+| --- | --- | --- |
+| 5 | Change only the version script | With identical objects, replace a required version. Validate the fresh library and rebuilt client, identify the old client's unsatisfied requirement and compare with glibc. |
+| 6 | Preserve an old interface while changing the default | Introduce two versions of one hosted function. Prove which implementation each client requests. Reject a swapped default even when names and hashes agree. |
+| 7 | Check realistic export controls | Start with exact globals and a final local wildcard. Then cover parent nodes exercised by a real script. Check public lookup, hidden helpers and version ancestry separately. |
+| 8 | Follow transitive providers | Use an executable, a wrapper library and two competing providers in a frozen search scope. Change dependency order and retention. Reject a coherent call and lookup record that select an ineligible provider. |
+
+### C. Check the whole update and recovery
+
+The [existing publication test](../crates/bald-validate/tests/hosted_publication.rs)
+already checks one interrupted table move. Now combine changes that
+compete for space or cross a publication boundary.
+
+| # | Work | Evidence needed to close it |
+| --- | --- | --- |
+| 9 | Interrupt a second resize | After moving the tables, shrink, partially regrow and shrink again. Interrupt each transition in separate runs. Check retired rows against the last verified bytes and reject a plausible older suffix. |
+| 10 | Combine TLS and export changes | Move a TLS template in a library with a separate `.data.rel.ro` section while exports change. Check GOT ownership, protected pointers and initialization on two threads. Reject an equal offset in another module. |
+| 11 | Replay an ordered application history | Extend the existing pinned Cargo history approach to libraries and clients. Cover a missing step, reordered steps, a failed validation and a full reset. Only accepted predecessors may supply evidence. |
+| 12 | Run the combined upgrade | Build the library from two changing archive members. Move exports, rename an optional export, interrupt publication, recover, restart, edit again and rebuild the client. Check every published image, both clients' requirements and a rollback. |
+
+**First milestone closes at 12.** Require both a compatible update and
+a deliberate ABI break, each with the expected result for the original
+client. Exercise a genuine replacement and a genuine full recovery. Keep
+the provider and both client captures independently replayable. A loader
+probe corroborates a prediction about the frozen libraries. It cannot
+establish correctness for arbitrary runtime search paths or plugins.
+
+### D. Make real builds drive the next extensions
+
+| # | Work | Evidence needed to close it |
+| --- | --- | --- |
+| 13 | Build shared zlib and minigzip | Reuse the [pinned zlib source](../scripts/verify-validator-minigzip.py). Keep the upstream version map. Check the library and executable, rebuild after a library edit and verify compression round trips. Record any unsupported script construct before implementing it. |
+| 14 | Exercise C++ across a library boundary | Move a virtual method and throw across the boundary. Verify vtables, RTTI, landing pads and unwind entries. Reject a pointer to a different, valid method. |
+| 15 | Extend Ninja beyond its existing executable edits | Replay an archive change through both Ninja and its test executable. Verify the exact archive each consumed and reject a stale switch entry or typeinfo reference. |
+| 16 | Exercise a mixed Cargo and native build | Have a build script rebuild a C archive used by two Rust binaries. Account for each native link and cached output. Interrupt between consumers, then verify the resumed build and reject a stale native member. |
+| 17 | Explain release ripgrep fallbacks | Record the first decline for each existing release edit. If a supported release edit reaches replacement, prove the full history and undo. Keep genuine full links and any linker optimization work separately reported. |
+| 18 | Check a real ThinLTO rebuild | Change a cross-unit import in an application. Bind the resolution transcript and emitted native objects to that build. Reject a stale transcript or mismatched native object. Compiler optimization remains trusted. |
+| 19 | Pair debug information with edited code | Follow a moved function through a real split-debug build. Require the right companion, range and line mapping. Reject an old companion paired with a new image. Report native and debug verdicts separately. |
+| 20 | Test the validator against plausible wrong answers | For each new history change a target and its supporting metadata together. Include a legal alternative layout. Reduce any silent acceptance to a small regression and run it in smoke CI. Start this work alongside each feature. |
+
+### E. Establish scale and repeatability in parallel
+
+| # | Work | Evidence needed to close it |
+| --- | --- | --- |
+| 21 | Repeat Bald's large self-link histories | On a dedicated runner repeat cold, function addition, removal, dependency and restart cases. Report time, peak RSS, scratch space and retained memory by stage. Set scheduling budgets from those runs. |
+| 22 | Replay the original Clang release link | Use the [single-workload path](../scripts/validator-corpus.md#link-and-validate-the-seven-benchmark-workloads). Keep original flags and input hashes, verify the image and reject the pinned damaged input. Record the first blocker if it fails. |
+| 23 | Expand the original application set | Follow with Clang debug, then prioritize shared blockers across ClickHouse, Firefox debug and release, Godot and Chrome. Keep seven distinct results. Missing inputs remain unmeasured. |
+| 24 | Keep passing histories passing | Add small regressions to smoke CI, compiler histories to deep validation and measured large runs to scheduled jobs. Report complete histories over attempted and planned, route changes, unsupported cases and the command to reproduce each failure. |
+
+At each review, show the largest complete build, the longest fully
+checked history, the last wrong image rejected and the next blocker
+that affects multiple applications. Keep the [seven original workloads](#6-application-corpus-and-continuous-use)
+separate from rebuildable projects. Neither depends on the other.
