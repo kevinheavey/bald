@@ -74,6 +74,13 @@ construction. Both paths require successful completion and commit.
 The theorem assumes the paths and the checked snapshot describe the
 same execution. Statistics alone cannot recover internal call results.
 
+* [Observed calls](link-observer-build.md) supply those results from
+  a private build of the Rust linker. Lean checked 68 full preparations
+  including two refusals, and 45 fast completions. On full paths it
+  matched the bytes of all 335 input units, including eight archive
+  members, and the selected file ordinals. All 113 commands agreed with
+  ordinary runs on inputs, routes and output bytes. Fast paths use
+  saved state and do not supply a fresh expansion.
 * [Input expansion](link-inputs.md) reruns the production argument reader
   and expander. Lean matched 540 units across all 109 default commands
   and 2,785 across 558 commands in the longer walk. This includes the
@@ -126,6 +133,13 @@ same execution. Statistics alone cannot recover internal call results.
   [Production.transition](../verification/LinkProduction.lean) proves
   agreement on every live physical field, including forwarding jumps,
   for a checked pair and reverse-index answer.
+* [Movement filtering](link-prefilter.md) checked 106 prior cache
+  snapshots. Separate Rust probes checked 12,316 [adoption budget](link-adoption.md)
+  pairs and 9,838 [allocation decisions](link-allocation.md), including
+  4,688 refusals. Lean also replayed 159 [unpinned allocations](link-rooms.md)
+  inside the instrumented links. On [three table moves](link-rounds.md)
+  the planner added the unchanged reader each time. The last reservation,
+  the published symbol and the address loaded by the reader agreed.
 * [Driver dispatch](link-dispatch.md) checks normal Rust control flow.
   Lean independently reads rustc text and checks all 12 dispatch tables
   for missing and spurious return traces. This still trusts the event
@@ -138,6 +152,13 @@ same execution. Statistics alone cannot recover internal call results.
   dependency-file failure trials both command keys were cleared on all
   three fast routes. Each trial recovered with a full link matching
   a cold incremental build byte for byte, followed by a null hit.
+* [Filesystem rollback](link-rollback.md) distinguishes errors that leave
+  the old file, the new file or neither at the public name. The native
+  comparison covered 3,032 revisions including 13 rollback errors.
+  [Short writes](link-partial.md) checked 197 cache updates through sync,
+  reopen and retry. A failed withdrawal can clear the strict command key
+  while leaving the rename key intact. Every retry in these trials matched
+  a cold link and the next unchanged link hit the cache.
 
 ## Limits and reproduction
 
@@ -164,19 +185,24 @@ reader's interpretation of ELF.
 
 The [publication theorem](../verification/LinkDriver.lean) covers
 arbitrary responses from both producer runs under an atomic publication
-contract. Three gaps remain for the default Rust driver.
+contract. Three conditions still limit what can be concluded about
+the default Rust driver.
 
-1. Prove that the original invocation supplies the complete input and
-   archive population, metadata and call results. The probes run again
-   on the captured files. The archive diagnostics disable caching.
-2. Connect the actual allocator, cache prefilter, movement requests,
-   repeated adoption and budget decisions to the verified placement and
-   repair conditions. The current checks validate observed endpoints
-   and a sufficient repair between them.
-3. Establish the concrete effects of partial writes, failed restoration,
-   publication and cache persistence. The proofs cover call order and
-   conditional effects. They cannot promise that all OS operations
-   succeed or that every successful Rust exit passes the certificate.
+1. **Invocation.** The in-process records rely on faithful observation
+   sites, stable inputs and accurate transport of the records. Agreement
+   with the ordinary build on these runs does not prove equivalence for
+   all executions. Internal cache reads and the full chronology of archive
+   extraction remain outside the observed call stream.
+2. **Placement.** The allocator proof starts with supplied free intervals,
+   segment bounds and ownership. It does not derive them from the prior
+   ELF and cache, or cover every pinned or folded placement. The growing
+   table connects one movement path to the published bytes. General
+   coverage of movement requests across retries and promotions remains open.
+3. **Storage.** The effect proofs require the stated syscall and metadata
+   contracts. The synchronized short-write tests cover specific cache
+   records. Mapped writes, concurrent writers, process death and durability
+   after power loss remain outside the result. A successful exit alone
+   still does not imply a certified executable.
 
 The general script evaluator, compiler, library contracts and OS remain
 outside the proof. The two ELF subsets have different placement and loader rules.
