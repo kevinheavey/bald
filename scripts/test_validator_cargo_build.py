@@ -284,6 +284,21 @@ class Ripgrep(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "revision reversal"):
                 ripgrep.check_restored([*stages[:i], dict(stages[i], output_sha256=wrong), *stages[i + 1:]], True)
 
+    def test_optimized_patch_requires_a_real_edit_in_both_directions(self):
+        stages = [dict(stage=label, output_sha256=digest)
+                  for label, digest in zip(ripgrep.stage_names(True, True), "aabaa", strict=True)]
+        ripgrep.check_restored(stages, True, True)
+        for i in (2, 3):
+            label = stages[i]["stage"]
+            with self.assertRaisesRegex(ValueError, "wrong stats reversal"):
+                ripgrep.check_restored([*stages[:i], dict(stages[i], output_sha256="a" if i == 2 else "b"),
+                                        *stages[i + 1:]], True, True)
+            row = dict(stage=label, changed=["rg.abc.rcgu.o"], route="patch-link")
+            ripgrep.check_delta(row, True)
+            for bad in [dict(route="startup"), dict(changed=[]), dict(changed=["libgrep.rlib"])]:
+                with self.subTest(label=label, bad=bad), self.assertRaises(ValueError):
+                    ripgrep.check_delta(dict(row, **bad), True)
+
     def test_dependency_edits_need_both_archives_and_a_real_dev_relink(self):
         libs = ["libgrep_cli-123.rlib", "libgrep-456.rlib"]
         obj = "rg.abc.rcgu.o"
