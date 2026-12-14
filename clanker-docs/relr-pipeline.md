@@ -1,5 +1,8 @@
 # From input objects through repeated ELF edits
 
+[Relinking from object revisions](relr-revisions.md) extends this proof by
+deriving the initial checkpoint and subsequent edits from raw files.
+
 [Relr.Pipeline.from_objects](../verification/RelrPipeline.lean) starts
 with a successful check of five input objects against a mixed, little-endian
 ELF64 image. It connects two questions. Did the link produce the right

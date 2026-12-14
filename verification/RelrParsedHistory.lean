@@ -206,11 +206,16 @@ structure Readback (b : ByteArray) (e : Parsed) (d : Map) (a n : Nat) (t : Table
   visible : Visible 8 false d (disk b)
   contents : (reopen 8 false (layout d) (disk b)).image.table = payload b (some t)
 
+/-- The known keys are present at a checked checkpoint. A missing key
+has a default offset only to keep the projection total. -/
+def delta (b : ByteArray) (e : Parsed) (key : Nat) :=
+  ((region e).locate (bytes b) key).getD 0 - e.dynamic.offset
+
 theorem readback {t : Table} (s : Sound b e ts) (m : Manifest b e fs)
     (addr : ts.lookup key = some t.address) (len : ts.lookup k = some t.size)
     (mapped : mapRange e.segments b.size t.address t.size = some t.offset)
     (diff : key ≠ k) :
-    ∃ i j, Readback b e (toMap b e fs i j) key k t := by
+    Readback b e (toMap b e fs (delta b e key) (delta b e k)) key k t := by
   obtain ⟨i,a⟩ := s.located m.width addr
   obtain ⟨j,c⟩ := s.located m.width len
   let d := toMap b e fs i j
@@ -222,7 +227,8 @@ theorem readback {t : Table} (s : Sound b e ts) (m : Manifest b e fs)
   have cv : fetch 8 false (bytes b) (layout d).sizeTag = t.size := by rw [cc]; exact c.value
   have atTable : offset d t.address = t.offset :=
     congrArg (fun x : Option Nat => x.getD 0) (mapRange_sound mapped).1
-  refine ⟨i,j,check_pair s m a c diff,reserved s m i j,
+  simp only [delta, a.located, c.located, Option.getD_some, Nat.add_sub_cancel_left]
+  refine ⟨check_pair s m a c diff,reserved s m i j,
     a.located.trans (congrArg some aa.symm), c.located.trans (congrArg some cc.symm), ?_, ?_⟩
   · change Visible 8 false d (disk b)
     simp only [Visible,disk,av,cv,atTable]
@@ -311,16 +317,19 @@ private theorem state_eq {x y : State} (t : x.image.table = y.image.table)
   rcases y with ⟨⟨d,e⟩,f⟩
   simp_all
 
-theorem checkpoint (s : Sound b e ts) (m : Manifest b e fs) (has : ∃ t, e.relr = some t) :
-    ∃ i j, Checkpoint b e fs (toMap b e fs i j) := by
+theorem checkpoint_at (s : Sound b e ts) (m : Manifest b e fs) (has : ∃ t, e.relr = some t) :
+    Checkpoint b e fs (toMap b e fs (delta b e 36) (delta b e 35)) := by
   obtain ⟨t,has⟩ := has
   have pack := s.packed
   rw [has,TableSpec] at pack
-  obtain ⟨i,j,r⟩ := readback (t := t) s m pack.1 pack.2.1 pack.2.2.2.2.1 (by decide)
-  let d := toMap b e fs i j
-  refine ⟨i,j,r.check,⟨r.address,r.length⟩,r.reserved,r.visible,?_,m.valid,manifest_covers fs⟩
+  have r := readback (t := t) s m pack.1 pack.2.1 pack.2.2.2.2.1 (by decide)
+  let d := toMap b e fs (delta b e 36) (delta b e 35)
+  refine ⟨r.check,⟨r.address,r.length⟩,r.reserved,r.visible,?_,m.valid,manifest_covers fs⟩
   have eq := m.render d
   rw [has] at eq
   exact state_eq (r.contents.trans eq.symm) rfl rfl
+
+theorem checkpoint (s : Sound b e ts) (m : Manifest b e fs) (has : ∃ t, e.relr = some t) :
+    ∃ i j, Checkpoint b e fs (toMap b e fs i j) := ⟨_, _, checkpoint_at s m has⟩
 
 end Relr.Elf.Metadata

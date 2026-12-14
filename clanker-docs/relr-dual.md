@@ -96,11 +96,13 @@ the table.
 
 [Rust.publication](../verification/RelrDualRust.lean) specializes the
 strategy result to incremental patches meeting the Rust size conditions.
-It runs the translated packed-table logic on each edit. When reusing the
+It runs the translated RELR transaction and full RELA writer. When reusing the
 explicit table, it retains the entire RELR write prefix from that
 transaction and replaces only the RELA rebuild suffix. The proof counts
 the actual nonempty writes, including the case where the explicit table
-shrinks to zero. The sparse RELA code itself uses the compaction model.
+shrinks to zero. [The translated sparse writer](relr-sparse.md) now
+supplies the in-place queue. Its proof compares the iterator passes
+with the independent compaction model.
 
 These are proofs about executable Lean definitions. The
 [corresponding Rust checks](relr-mixed-kani.md) exercise production row

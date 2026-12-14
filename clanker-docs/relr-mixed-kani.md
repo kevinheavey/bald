@@ -30,6 +30,8 @@ use these bounds.
   reconstructs the count and byte cutoff given the counts to its left
   and right. The native test checks the actual multi-row sort. Kani
   did not verify the direct three-record sort and readback.
+  The [general ordering proof](relr-order.md) handles arbitrary row
+  counts under the stable-sort contract.
 * For x86-64, AArch64 and RV64, the actual machine lookup and routing
   of an arbitrary record must agree with the respective ABI numbers
   8, 1027 and 3. Residual rows retain all four fields. Prefix membership

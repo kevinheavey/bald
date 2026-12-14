@@ -2,7 +2,11 @@ import Lean
 import RelrOrder
 import RelrConvergence
 import RelrEndToEnd
-import RelrPipeline
+import RelrRevisionRollback
+import RelrSourceEditOptimal
+import RelrRawReuse
+import RelrRawEpoch
+import RelrSparseOrder
 import RelrDualStrategy
 import RelrRustDecodeRestore
 import RelrRustEmit
@@ -54,6 +58,31 @@ run_cmd do
     ``RustEmit.wrapper, ``RustEmit.physical, ``RustEmit.settled_loader, ``RustEmit.publication,
     ``RustEdit.consume_exact, ``RustEdit.rewrite_exact, ``RustEdit.transaction_exact, ``RustEdit.file_exact,
     ``RustEdit.run_exact, ``RustEdit.publication, ``RustEdit.rebuilt, ``Pipeline.from_objects,
+    ``Elf.Raw.audited, ``Elf.Raw.complete, ``Elf.Raw.valid, ``Elf.Raw.compare, ``Elf.Raw.identical_iff,
+    ``Elf.Raw.published, ``Elf.Raw.refusal, ``Elf.Raw.split_run, ``Elf.Raw.history, ``Elf.Raw.equivalent,
+    ``Elf.Raw.same_revisions, ``Elf.Raw.placed, ``Elf.Raw.unchanged, ``Elf.Raw.reuse_iff, ``Elf.Raw.reuse_domain,
+    ``Elf.Raw.reusable_exact, ``Elf.Raw.withdrawn, ``Elf.Raw.advance_exact, ``Elf.Raw.after_withdrawal,
+    ``Elf.Raw.checked_sequence, ``Elf.Raw.epochs, ``Elf.Raw.same_decisions,
+    ``Elf.Metadata.recovered,
+    ``RustOrder.search_exact, ``RustOrder.probe_bounds, ``RustOrder.ordered, ``RustOrder.stable_reference,
+    ``RustOrder.wire, ``RustOrder.writes, ``RustOrder.rebuild_exact, ``RustOrder.prepare_exact,
+    ``RustOrder.run_exact, ``RustOrder.publication,
+    ``Sparse.admitted, ``Sparse.ascending, ``Sparse.fill_exact, ``Sparse.stage_exact, ``Sparse.arithmetic,
+    ``Sparse.rollback, ``Sparse.publication, ``Sparse.plan_exact, ``Sparse.equivalent,
+    ``Elf.Cold.ranges, ``Elf.Cold.resume, ``Elf.Cold.simulation, ``Elf.Cold.publication, ``Elf.Cold.unpacked_exact,
+    ``Elf.Cold.tables, ``Elf.Cold.reparse, ``Elf.Cold.publication_parsed, ``Elf.Cold.checkpoint,
+    ``Elf.Cold.observations, ``Elf.Cold.arrayRun_exact,
+    ``Elf.Cold.rollback, ``Elf.Cold.refused_history,
+    ``SourceEdit.feasible, ``SourceEdit.admission, ``SourceEdit.success, ``SourceEdit.signature,
+    ``SourceEdit.signature_iff,
+    ``SourceEdit.Delta.feasible, ``SourceEdit.Delta.allowed, ``SourceEdit.Delta.valid,
+    ``SourceEdit.Delta.admission, ``SourceEdit.Delta.same, ``SourceEdit.Delta.signature,
+    ``SourceEdit.Delta.signature_iff, ``SourceEdit.Delta.achieved, ``SourceEdit.Delta.incoming_exact,
+    ``SourceEdit.Delta.minimal,
+    ``Revision.start_sound, ``Revision.from_bytes, ``Revision.eligible_exact, ``Revision.legal_exact,
+    ``Revision.checked, ``Revision.decisions, ``Revision.forecast_prefix, ``Revision.length, ``Revision.compile,
+    ``Revision.publication, ``Revision.end_to_end, ``Revision.equivalent, ``Revision.restart,
+    ``Elf.stage_exact, ``Elf.replay_exact,
     ``FileHistory.materialize_step, ``FileHistory.loadArray_exact] do
     for ax in ← Lean.collectAxioms theoremName do
       unless [``propext, ``Classical.choice, ``Quot.sound].contains ax do

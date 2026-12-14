@@ -1,8 +1,9 @@
 import RelrDualStrategy
-import RelrRustHistory
+import RelrSparse
+import RelrOrderMirHistory
 
 /-!
-Use the translated RELR rewrite on every edit, even in a history
+Use the translated RELR rewrite and both RELA writers in a history
 alternating between full and sparse RELA publication. When sparse
 reuse is possible, replace just the rebuild suffix of the queue.
 -/
@@ -20,7 +21,9 @@ def select (d : Layouts) (e : Edit) (f : File) (s : Snapshot) (flag : Bool)
   | none => full
   | some o =>
     let tail := rebuild s.right e (e.next s.rows) (some o)
-    full.take (full.length - tail.length) ++ changes d e o s.rows
+    match Sparse.plan d e o s.rows with
+    | some ws => full.take (full.length - tail.length) ++ ws
+    | none => full
 
 private theorem keep_left (left right : List Write) :
     (left ++ right).take ((left ++ right).length - right.length) = left := by
@@ -43,7 +46,18 @@ theorem select_exact (r : Ready d p f) (cnt : Counter d f idx p.rela)
         simp only [Bool.and_eq_true] at guard
         exact ⟨guard.1.1.1.2, cnt.1.symm.trans h⟩
       · cases h
-    rw [enabled.2, records, if_pos enabled.1]
+    have capacity : 24 * (e.next p.rela).length ≤ e.capacity := by
+      have pass := enabled.1
+      unfold assess at pass
+      cases code : (candidate d p e).2 <;>
+        simp only [code, verdict] at pass <;> try cases pass
+      split at pass
+      · rename_i ok
+        simp only [screen, Bool.and_eq_true, decide_eq_true_eq] at ok
+        exact ok.1.1.1.2
+      · cases pass
+    dsimp only
+    rw [Sparse.plan_exact d e o _ capacity, enabled.2, records, if_pos enabled.1]
     have issued_eq : issued 8 false d.left (disk f) e.request =
         putAll (batch 8 false d.left e.request
           (Decisions.render 8 false (candidate d p e).1.relr).image.table (candidate d p e).2) := by
@@ -55,7 +69,7 @@ theorem select_exact (r : Ready d p f) (cnt : Counter d f idx p.rela)
 def attempt (d : Layouts) (flag : Bool) (schedule : Scheduler)
     (i : Nat) (f : File) (e : Edit) : Option (File × Report) := do
   let s ← scan d f
-  let (full, report) ← RustEdit.prepare .rebuild d f e s
+  let (full, report) ← RustOrder.prepare RustOrder.reference d f e s
   let ws := select d e f s flag report full
   let (out, ok) := dispatch s.left f (schedule i ws)
   if ok then some (out,report) else none
@@ -65,6 +79,7 @@ theorem attempt_exact (static : Static d) (r : Ready d p f) (cnt : Counter d f i
     (flag : Bool) (schedule : Scheduler) (i : Nat) :
     attempt d flag schedule i f e = Strategy.attempt d flag schedule i f e := by
   rw [attempt, Strategy.attempt, scan_exact r]
+  simp only [RustOrder.prepare_exact RustOrder.stable_reference]
   simp only [Option.bind_eq_bind, Option.some_bind, RustEdit.prepare_exact .rebuild static r size e feasible,
     RustEdit.model, stage_exact r cnt]
   rw [select_exact r cnt, stage_exact r cnt]
