@@ -16,6 +16,7 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from static_elf_verification import require, section, static_image
 from elf_facts import Elf
+from link_unwind import controls as unwind_controls
 from verify_static_relink_image import mapped, symbols
 
 
@@ -302,6 +303,8 @@ def lean_controls(trace):
         break
     else:
         raise ValueError("no forwarded source revision exercised")
+    changed(row, Path(row[3]) / "dependencies", b"entry.o", "missing cache dependency")
+    unwind_controls(trace, changed)
     print("Lean rejected source, executable, forwarding, argv, script, archive and rejection mutations.", flush=True)
 
 
@@ -337,8 +340,11 @@ class Trace:
         root.mkdir()
 
     def append(self, work, route, argv, result, ref):
+        from link_dependencies import check_dependencies
+
         snap = self.root / str(len(self.layout) // 2)
         snap.mkdir()
+        (snap / "dependencies").write_text(" ".join(check_dependencies(work, argv)))
         for name, image in (("out", result), ("fresh", ref)):
             path = snap / name
             path.write_bytes((work / name).read_bytes())

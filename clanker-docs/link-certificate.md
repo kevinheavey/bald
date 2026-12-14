@@ -37,6 +37,7 @@ it to emit an image that fails certification.
 | [Revision policy](../verification/LinkHistory.lean) | Try repair or force a full build. If repair declines, try a fresh layout. Refusal preserves the entire modeled state. For all finite revisions, each success agrees with every successful fresh construction of the same source. This theorem covers the executable Lean algorithm. |
 | [Actual files](../verification/LinkAudit.lean) | Recover each live section through its surviving labels, check binding, symbol size, entry, PT_LOAD coverage and permissions, and compare every reconstructed field with the physical file. |
 | [Forwarding](../verification/LinkForward.lean) | Infer one public entry from an ABS64 reference. Check its executable mapping, the jump and every redirected use. Every other field must still agree byte for byte with the direct reconstruction. |
+| [Unwind ranges](link-unwind.md) | Match live section ranges to physical frame records and the search index. For every program counter, lookup returns exactly the live range containing it. |
 | [History certificate](../verification/LinkCertificate.lean) | For direct and forwarded images, the body layout provides a feasible fallback. The Lean policy succeeds with the same observations for any old image, cache, proposed placement and reuse flag. The omission theorems characterize exactly which physical fields a whole-field writer may skip, including the jump. |
 
 At a **fixed placement** with the same entry strategy, equality means
@@ -57,8 +58,12 @@ a stale pointer even if the caller, pointer and target all moved.
   production Rust bodies. They check the fast-link gates, input verdict,
   restoration and retry conditions with explicit external service models.
   The exhaustive native rename check covers 289,000 ordered input graphs.
-  The cache wire format and completeness of dependency recording remain
-  separate from the Lean binding cache.
+  [Wire tests](cache-wire.md) exercise the production serializer, mapped
+  records, retained output and refusal paths. [Dependency checks](link-dependencies.md)
+  compare each successful warm cache with the current files and command.
+  Lean proves the recorded paths plus the script suffice to reconstruct
+  the supported inputs given their actual contents. Matching finite hashes
+  alone cannot establish byte equality.
 * [Static histories](link-history.md) exercise 107 successful pairs of
   actual incremental and fresh links, plus two rejected revisions. In
   the recorded run, reconstruction checked 25,322 source fields across all
@@ -95,8 +100,9 @@ newline, with a canonical unsigned decimal 64-bit value.
 Forwarding is limited to a single retained entry for `target`. It needs a
 zero-addend ABS64 pointer and accepts only such pointers, PC32 data words
 with zero addend and E8 PLT32 calls with addend −4 for that name. The
-E9 jump must reach the body in one hop. The reader skips .eh_frame.
-It checks neither unwind metadata nor arbitrary machine instructions.
+E9 jump must reach the body in one hop. A separate replay pass checks
+`.eh_frame` and `.eh_frame_hdr` for the fixture's fixed x86-64 CFI format.
+It does not interpret general DWARF programs or machine instructions.
 It does not compare padding, abandoned storage, every symbol-table byte
 or every program-header field. The conclusions use the executable
 reader's interpretation of ELF.
@@ -110,7 +116,7 @@ claim. The two ELF subsets have different placement and loader rules.
 Combining their evidence does not establish a general dynamic linker.
 
 Run these commands on Linux x86-64 with the pinned Rust compiler, Kani
-0.68, Lean 4.12, GNU binutils and a temporary filesystem supporting
+0.68, Lean 4.12, GNU binutils, libxxhash.so.0 and a temporary filesystem supporting
 execution and write leases. See [the native run](link-history.md) for
 the optional exhaustive triples and [the image suite](relr-files.md)
 for tool prerequisites.
@@ -120,5 +126,5 @@ python3 verification/link_cache.py
 scripts/check-relr-proof.sh --images
 ```
 
-The checks live outside the production crate graph. No release code,
+The checks run in verification tools and test targets. No release code,
 cache format or linker flags change.
