@@ -493,6 +493,39 @@ interning happens inside the per-file load pass that Bald already makes,
 and resolution reads per-file ID arrays in file order instead of probing a
 shared map at random.
 
+### Toward it: what was tried (2026-12-14)
+
+Stage A (scratch patch `/root/auld-eval/stageA-interned.patch`): one
+lock-free name table per shard, interned from the summary hashes in a pass
+of its own, replacing phase 1 and shard numbering. Outputs byte-identical
+on the corpus, but Godot resolve went from 19-20 ms to 33-40 ms: the
+interning pass missed the cache on every probe (12.6 MB of slots spread
+over the L3 domains) with nothing to overlap the misses with, and the walk,
+now scanning every file's slots per shard, cost more than phase 1 had.
+Bald's per-shard maps stay L2-sized; a shared table only pays if probing
+it happens inside the pass that already reads the name strings (Auld's
+`internSymbols` costs about what Bald's summary hashing alone does).
+
+Single-threaded, the resolution core is not far from the prototype: Godot
+walk 15 ms, phase 1 5 ms, COMDAT 4 ms for 618k occurrences (the
+`resolve` phase's 95 ms also holds pre-layout classification and
+`bin_core`, joined with it). The walk's time is misses on the ELF symbol
+read: 16 shards each touch a sparse slice of every file's symbol table.
+
+Landed the same day (byte-identical outputs): absolute words are no longer
+reread for files that name no TLS target (4709955c1a; Godot user cycles
+-1%); mid-size `.eh_frame_hdr` tables sort by position ranges, and relative
+`.rela.dyn` runs by a stable scatter over offset ranges (44360f02bc; Godot
+user cycles -1.5 to -2%, Clang flat).
+
+Open, not done: the allocated-relocation range proof at parse streams all
+of Godot's ~110 MB of RELA once more (about 1.5% of user CPU) before the
+scan streams it again. GC links already defer it to the GC precompute,
+which walks every table right after parse; without GC, layout
+classification, merge prescans and ICF read tables before the scan, and
+the appliers index unchecked, so moving the proof into the scan needs
+those readers audited first.
+
 ## Startup input pricing is not a lever (i9, 2026-12-10)
 
 Pricing Chrome's 19k command-line inputs (`prime_input_sizes`) takes ~4 ms
