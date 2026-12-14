@@ -213,7 +213,7 @@ fn definitions<'a>(
             return Err(Unsupported("expected direct ET_REL library input".into()));
         }
         for (row, &s) in object.symbols.iter().enumerate().filter(|(_, s)| s.bind != elf::STB_LOCAL) {
-            if imports.references.contains_key(&(file, row)) {
+            if imports.references.contains_key(&(file, row)) || imports.internal.contains_key(&(file, row)) {
                 continue;
             }
             if bald_validate_tls::shared::marker(&s)
@@ -436,9 +436,14 @@ pub fn check_with_dependencies<'a>(
             if s.section == 0 && library.targets.contains_key(&(file, r.symbol)) {
                 continue;
             }
+            let (owner, row) = demands.internal.get(&(file, r.symbol)).copied().unwrap_or((file, r.symbol));
+            let s = &objects[owner].symbols[row];
             let (_, base) =
-                location(file, s.section).ok_or_else(|| Unsupported("nonlocal shared relocation".into()))?;
-            if object.sections.get(s.section).is_none_or(|t| s.value > t.size || t.flags & u64::from(elf::SHF_TLS) != 0)
+                location(owner, s.section).ok_or_else(|| Unsupported("nonlocal shared relocation".into()))?;
+            if objects[owner]
+                .sections
+                .get(s.section)
+                .is_none_or(|t| s.value > t.size || t.flags & u64::from(elf::SHF_TLS) != 0)
                 || s.kind == elf::STT_TLS
                 || s.name.contains(&b'@')
             {

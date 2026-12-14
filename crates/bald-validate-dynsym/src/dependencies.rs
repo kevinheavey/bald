@@ -17,6 +17,7 @@ pub(super) struct Interface<'a> {
 
 pub(super) struct Expected<'a> {
     pub symbols: BTreeMap<&'a [u8], Interface<'a>>,
+    pub internal: BTreeMap<(usize, usize), (usize, usize)>,
     pub references: BTreeMap<(usize, usize), &'a [u8]>,
     needed: Vec<&'a [u8]>,
     runpath: Option<&'a [u8]>,
@@ -28,6 +29,19 @@ pub(super) fn derive<'a>(
     soname: &[u8],
     deps: Dependencies<'a>,
 ) -> Result<Expected<'a>, ReadError> {
+    // Only resolve ordinary references to unique strong definitions in a
+    // standalone library. definitions() separately rejects duplicate names.
+    let mut defined = BTreeMap::new();
+    if deps.libraries.is_empty() {
+        for (file, object) in objects.iter().enumerate() {
+            for (row, s) in object.symbols.iter().enumerate() {
+                if s.section != 0 && s.bind == elf::STB_GLOBAL && s.vis == elf::STV_DEFAULT {
+                    defined.insert(s.name, (file, row));
+                }
+            }
+        }
+    }
+    let mut internal = BTreeMap::new();
     let mut references = BTreeMap::new();
     let mut demands = BTreeMap::new();
     for (file, object) in objects.iter().enumerate() {
@@ -54,9 +68,18 @@ pub(super) fn derive<'a>(
                 || parts.next().is_some()
                 || (s.bind, s.vis, s.size, s.value) != (elf::STB_GLOBAL, elf::STV_DEFAULT, 0, 0)
                 || s.kind != elf::STT_NOTYPE && s.kind != kind
-                || demands.insert(name, (kind, version)).is_some_and(|old| old != (kind, version))
             {
                 return Err(Unsupported("unsupported or conflicting shared import".into()));
+            }
+            if let Some(&(owner, row)) = defined.get(name) {
+                if version.is_some() || objects[owner].symbols[row].kind != kind {
+                    return Err(Unsupported("incompatible shared input reference".into()));
+                }
+                internal.insert((file, r.symbol), (owner, row));
+                continue;
+            }
+            if demands.insert(name, (kind, version)).is_some_and(|old| old != (kind, version)) {
+                return Err(Unsupported("conflicting shared import".into()));
             }
             references.insert((file, r.symbol), name);
         }
@@ -89,7 +112,7 @@ pub(super) fn derive<'a>(
     if symbols.len() != demands.len() {
         return Err(Unsupported("unresolved shared object import".into()));
     }
-    Ok(Expected { symbols, references, needed, runpath: deps.runpath })
+    Ok(Expected { symbols, references, internal, needed, runpath: deps.runpath })
 }
 
 impl Expected<'_> {
@@ -128,9 +151,9 @@ impl Expected<'_> {
         Ok(Import { row, name, kind, size, required })
     }
 
-    pub fn bind(self, slots: &[Slots], library: &mut crate::Library<'_>) -> Result<(), ReadError> {
+    pub fn bind(&self, slots: &[Slots], library: &mut crate::Library<'_>) -> Result<(), ReadError> {
         let by_name: BTreeMap<_, _> = library.imports.iter().map(|i| (i.name, i)).collect();
-        for (reference, name) in self.references {
+        for (&reference, &name) in &self.references {
             let i = by_name.get(name).ok_or("missing shared import")?;
             let slot = slots.get(i.row - 1).ok_or("missing shared import dispatch")?;
             let target = if i.kind == elf::STT_FUNC {
