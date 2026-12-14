@@ -9,7 +9,10 @@ use std::path::Path;
 use std::process::Command;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let args = env::args().skip(1).collect::<Vec<_>>();
+    let args = env::args_os()
+        .skip(1)
+        .map(|arg| arg.into_string().map_err(|_| "non-UTF-8 process argument"))
+        .collect::<Result<Vec<_>, _>>()?;
     match args.as_slice() {
         [op, dir, rest @ ..] if matches!(op.as_str(), "run" | "run-edits" | "run-shared" | "run-prelinked") => {
             let (prior, driver, args) = match rest {

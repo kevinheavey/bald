@@ -4,6 +4,8 @@ use crate::{Error, is_got};
 use bald_validate_elf::Rela;
 use std::ops::Range;
 
+pub(super) const CODE_4_GOTPCRELX: u32 = 43;
+
 pub(super) enum Reference {
     Direct(u64),
     Immediate(u64),
@@ -39,10 +41,19 @@ impl<'a> Code<'a> {
 
 fn input(code: &mut Code<'_>, at: usize, kind: u32) -> Option<(usize, u8, u8, u8)> {
     let (prefix, &[op, mode]) = code.bytes.get(..at)?.split_last_chunk::<2>()?;
-    let (rex, before) = match prefix.split_last() {
-        Some((&byte @ (0x44 | 0x48 | 0x4c), rest)) if kind != 41 && code.boundary(rest.len()) => (byte, rest),
-        _ if kind != 42 && code.boundary(prefix.len()) => (0, prefix),
-        _ => return None,
+    // Canonical REX2 RIP-relative operands with registers 16..31.
+    // R4 is set. M0, X4, B4, X3 and B3 must all be clear.
+    let (rex, before) = if kind == CODE_4_GOTPCRELX {
+        let (rest, &[0xd5, payload @ (0x40 | 0x44 | 0x48 | 0x4c)]) = prefix.split_last_chunk::<2>()? else {
+            return None;
+        };
+        code.boundary(rest.len()).then_some((payload, rest))?
+    } else {
+        match prefix.split_last() {
+            Some((&byte @ (0x44 | 0x48 | 0x4c), rest)) if kind != 41 && code.boundary(rest.len()) => (byte, rest),
+            _ if kind != 42 && code.boundary(prefix.len()) => (0, prefix),
+            _ => return None,
+        }
     };
     if op == 0xff {
         if rex != 0 || !matches!(mode, 0x15 | 0x25) {
@@ -63,8 +74,9 @@ fn relative(base: u64, next: usize, field: &[u8]) -> Result<u64, Error> {
 
 // Rewritten register-immediate instructions encode the destination in r/m,
 // so an extended register moves its high bit from REX.R to REX.B.
-fn immediate(header: &[u8], rex: u8, op: u8, mode: u8) -> bool {
-    let prefix = if rex == 0 { 0 } else { (rex & 0x48) | ((rex >> 2) & 1) };
+fn immediate(header: &[u8], rex: u8, op: u8, mode: u8, apx: bool) -> bool {
+    // In REX2, R4 becomes B4 in addition to R3 becoming B3.
+    let prefix = if apx { 0x10 | (rex & 8) } else { rex & 0x48 } | ((rex >> 2) & 1);
     let (opcode, extension) = match op {
         0x8b => (0xc7, 0),
         0x85 => (0xf7, 0),
@@ -107,7 +119,17 @@ pub(super) fn check(
     }
     let (start, rex, op, mode) =
         input(code, at, r.kind).ok_or_else(|| Error::Unsupported(format!("GOT instruction at offset {at:#x}")))?;
-    let header = &actual[start..at];
+    let apx = r.kind == CODE_4_GOTPCRELX;
+    if apx {
+        if actual[start] != 0xd5 {
+            return Err(Error::Contradiction("changed REX2 prefix".into()));
+        }
+        // iced-x86 cannot decode APX. We just checked the input prefix,
+        // opcode, RIP-relative ModR/M, displacement extent and boundary.
+        code.verified = end;
+    }
+    let prefix = start + usize::from(apx);
+    let header = &actual[prefix..at];
     let field = &actual[at..end];
     // Both initial-exec forms consume a signed TP displacement. A MOV
     // becomes a constant. ADD may become LEA with the same register as
@@ -115,13 +137,13 @@ pub(super) fn check(
     if r.kind == crate::GOTTPOFF && (!matches!(rex, 0x48 | 0x4c) || !matches!(op, 0x8b | 0x03)) {
         return Err(Error::Unsupported("unexpected GOTTPOFF instruction".into()));
     }
-    let reference = if header == &original[start..at] {
+    let reference = if header == &original[prefix..at] {
         Reference::Slot(relative(base, end, field)?)
     } else if r.kind == crate::GOTTPOFF {
         let reg = (mode >> 3) & 7;
         // The RSP/R12 encoding would need an extra SIB byte.
         let same_base = op == 0x03 && reg != 4 && header == [rex | ((rex >> 2) & 1), 0x8d, 0x80 | (reg << 3) | reg];
-        if !same_base && !immediate(header, rex, op, mode) {
+        if !same_base && !immediate(header, rex, op, mode, apx) {
             return Err(Error::Contradiction("invalid GOTTPOFF relaxation".into()));
         }
         Reference::Immediate(i64::from(i32::from_le_bytes(field.try_into().unwrap())) as u64)
@@ -132,7 +154,7 @@ pub(super) fn check(
         || op == 0x8b && header == &([rex, 0x8d, mode])[usize::from(rex == 0)..]
     {
         Reference::Direct(relative(base, end, field)?)
-    } else if op != 0xff && immediate(header, rex, op, mode) {
+    } else if op != 0xff && immediate(header, rex, op, mode, apx) {
         let value = i32::from_le_bytes(field.try_into().unwrap());
         Reference::Immediate(if rex & 8 != 0 { i64::from(value) as u64 } else { u64::from(value as u32) })
     } else {

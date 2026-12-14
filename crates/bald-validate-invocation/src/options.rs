@@ -30,6 +30,7 @@ pub(crate) struct Operand<'a> {
 
 #[derive(Default)]
 pub(crate) struct Flags<'a> {
+    pub nostdlib: bool,
     pub chroot: Option<&'a str>,
     pub sysroot: Option<&'a str>,
     pub directories: Vec<&'a str>,
@@ -159,7 +160,8 @@ pub(crate) fn parse(words: &[String]) -> Result<Flags<'_>, Error> {
             }
             "--no-undefined-version" | "--strip-debug" | "-O1" => flags.unchecked.push(arg.to_owned()),
             "-m" if next()? == "elf_x86_64" => {}
-            "--no-fork" | "--threads=1" | "--stats" | "-nostdlib" => {}
+            "-nostdlib" => flags.nostdlib = true,
+            "--no-fork" | "--threads=1" | "--stats" => {}
             _ => {
                 let (name, library) = match arg {
                     "-l" | "--library" => (next()?, true),

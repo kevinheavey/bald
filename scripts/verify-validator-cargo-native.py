@@ -32,16 +32,52 @@ fn main() {
 '''
 
 
-def project(root, env):
+def release_workspace(root, panic):
+    # Exercise both a compile-time host dependency and a target library.
+    with (root / "Cargo.toml").open("a") as f:
+        f.write(f"""
+[workspace]
+members = ["ordinal", "consumer"]
+[dependencies]
+ordinal = {{ path = "ordinal" }}
+consumer = {{ path = "consumer" }}
+[profile.release]
+panic = "{panic}"
+codegen-units = 4
+""")
+    for name in ("ordinal", "consumer"):
+        (root / name / "src").mkdir(parents=True)
+        manifest = f'[package]\nname="{name}"\nversion="0.1.0"\nedition="2024"\n'
+        if name == "ordinal":
+            manifest += '[lib]\nproc-macro=true\n'
+        (root / name / "Cargo.toml").write_text(manifest)
+    (root / "ordinal/src/lib.rs").write_text("""
+use proc_macro::TokenStream;
+#[proc_macro]
+pub fn index(input: TokenStream) -> TokenStream {
+    match input.to_string().as_str() {
+        "left" => "0", "right" => "1", _ => panic!("unknown consumer")
+    }.parse().unwrap()
+}
+""")
+    (root / "consumer/src/lib.rs").write_text(
+        "#[inline(never)] pub fn total(value: i32, index: i32) -> i32 { value + index }\n")
+
+
+def project(root, env, panic):
     (root / "src/bin").mkdir(parents=True)
     shutil.copyfile(graph.ROOT / "rust-toolchain.toml", root / "rust-toolchain.toml")
     (root / "Cargo.toml").write_text('[package]\nname="native-pair"\nversion="0.1.0"\nedition="2024"\n')
     (root / "build.rs").write_text(BUILD)
     (root / "other.c").write_text("int other(void) { return 17; }\n")
+    if panic:
+        release_workspace(root, panic)
     for i, app in enumerate(APPS):
+        value = "unsafe { answer() + other() }"
+        result = f"consumer::total({value}, ordinal::index!({app}))" if panic else f"{value} + {i}"
         (root / f"src/bin/{app}.rs").write_text(
             'unsafe extern "C" { fn answer() -> i32; fn other() -> i32; }\n'
-            'fn main() { println!("{}", unsafe { answer() + other() } + ' + str(i) + '); }\n')
+            'fn main() { println!("{}", ' + result + '); }\n')
     subprocess.run(["cargo", "generate-lockfile", "--offline"], env=env, cwd=root, check=True, timeout=60)
 
 
@@ -50,8 +86,7 @@ def exercise(app, name, value):
     require(output == f"{value + 17 + APPS.index(name)}\n".encode(), f"{app} unexpected result {output}")
 
 
-def archive_digest(capture, path):
-    manifest = graph.pinned(*capture)
+def archive_digest(manifest, path):
     row, = [r for r in manifest["files"] if r["path"] == str(path)]
     require(row["sha256"] and manifest["record"]["argv"].count("-lanswer") == 1, "missing C archive")
     return row["sha256"]
@@ -64,10 +99,13 @@ def builds(args, driver, root, env, report):
         if label not in ("noop", "restart"):
             (root / "answer.c").write_text(f"int answer(void) {{ return {value}; }}\n")
         links = args.work / ("links-" + label)
-        records = cargo.compile_targets(root, links, env, ["--bins"])
+        targets = ["--release", "--bins"] if args.release_workspace else ["--bins"]
+        records = cargo.compile_targets(root, links, env, targets)
         programs = cargo.native_artifacts(records, previous)
         apps = {r["target"]: p for p, r in programs.items() if r["kind"] == "bin"}
-        require(apps.keys() == set(APPS) and len(programs) == 3
+        macros = [r["target"] for r in programs.values() if r["kind"] == "proc-macro"]
+        require(macros == (["ordinal"] if args.release_workspace else []), "wrong proc-macro inventory")
+        require(apps.keys() == set(APPS) and len(programs) == 3 + len(macros)
                 and sum(r["kind"] == "custom-build" for r in programs.values()) == 1, "wrong native inventory")
         active = {p: r for p, r in programs.items() if not r["fresh"]}
         expected = programs.keys() if label == "cold" else set() if label in ("noop", "restart") else set(apps.values())
@@ -91,7 +129,14 @@ def builds(args, driver, root, env, report):
             history = histories[name]
             prior = next(reversed(history.values())) if history else None
             current = captures.get(path, prior)
-            require(archive_digest(current, archive) == digest, "archive does not match build script output")
+            manifest = graph.pinned(*current)
+            require(archive_digest(manifest, archive) == digest, "archive does not match build script output")
+            if args.release_workspace:
+                files = {Path(f["path"]).name for f in manifest["files"] if f["sha256"]}
+                units = sum(p.startswith(name + ".") and "-cgu." in p and p.endswith(".rcgu.o") for p in files)
+                require(units >= 2 and any(p.startswith("libconsumer-") and p.endswith(".rlib") for p in files),
+                        f"{name} missing codegen units or Rust dependency")
+                stage.setdefault("observed_codegen_units", {})[name] = units
             if prior and path in captures:
                 row, = [r for r in stage["links"] if r["target"] == name]
                 row["stale_archive"] = graph.reject_old_input(args, prior, current, archive, "unrelocated byte")
@@ -140,6 +185,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("linker", "snapshot", "validator", "json"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--release-workspace", choices=("abort", "unwind"),
+                        help="check release-profile Cargo links with a proc macro and Rust library")
     parser.add_argument("--commit-crash", action="store_true", help="interrupt the second consumer with test hooks")
     parser.set_defaults(package="native-pair", timeout=600, runs=0, share_inputs=False, replay_only=False)
     args = parser.parse_args()
@@ -148,11 +195,13 @@ def main():
         args.work = Path(tmp).resolve()
         driver, env = cargo.setup(args.work, args)
         root, outputs = args.work / "project", args.work / "outputs"
-        project(root, env)
+        project(root, env, args.release_workspace)
         outputs.mkdir()
         report = dict(driver_sha256=sha256_file(driver), validator_sha256=sha256_file(args.validator),
                       stages=[], incremental=[])
         histories = builds(args, driver, root, env, report)
+        if args.release_workspace:
+            report["release"] = dict(panic=args.release_workspace, requested_codegen_units=4)
         publish(args, driver, outputs, histories, report)
         require(report["validator_sha256"] == sha256_file(args.validator), "validator changed")
     save_json(args.json, report)

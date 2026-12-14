@@ -19,7 +19,7 @@ pub enum Error {
 pub const GOTTPOFF: u32 = 22;
 
 pub fn is_got(kind: u32) -> bool {
-    matches!(kind, 9 | GOTTPOFF | 41 | 42) // GOTPCREL, GOTPCRELX, REX_GOTPCRELX
+    matches!(kind, 9 | GOTTPOFF | 41 | 42 | instruction::CODE_4_GOTPCRELX)
 }
 
 pub fn generated(name: &[u8]) -> bool {

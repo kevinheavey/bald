@@ -197,7 +197,7 @@ fn extension(
         known.insert(id.0);
         current = offset.checked_add(input.data.len()).filter(|&v| v <= out.data.len()).ok_or("short extension")?;
     }
-    if proposals.is_empty() && (previous.released.is_empty() || out.size != 0) {
+    if proposals.is_empty() && (previous.released.is_empty() && previous.prior.data.is_none() || out.size != 0) {
         return Err(Unsupported("hosted replacement needs a read-only extension".into()));
     }
     Ok(proposals)
@@ -296,8 +296,25 @@ pub fn update(
     previous: &mut retired::Inputs<'_>,
 ) -> Result<text::Handoff, ReadError> {
     let (extra, ro) = output(image, b".bald.rodata")?;
-    if ro.flags != 2 || output(image, b".bald.data")?.1.size != 0 {
-        return Err(Unsupported("expected read-only and text replacements".into()));
+    if ro.flags != 2 {
+        return Err("writable read-only extension".into());
+    }
+    let (writable, data) = output(image, b".bald.data")?;
+    if let Some((id, bytes)) = &previous.prior.data {
+        let input = objects[id.0].sections[id.1];
+        let old = locations.get_mut(id).ok_or("missing original data slot")?;
+        let original = image.sections[old.output];
+        if original.name != b".data" || read(original, old.address, bytes.len() as u64)? != bytes.as_ref() {
+            return Err("changed retired data slot".into());
+        }
+        // Only a single whole contribution can occupy this extension.
+        // All live references, symbols and bytes use the new location.
+        if data.flags != 3 || data.size != input.size || !data.addr.is_multiple_of(input.align.max(1)) {
+            return Err("wrong writable extension".into());
+        }
+        *old = Location { output: writable, address: data.addr };
+    } else if data.size != 0 {
+        return Err(Unsupported("writable extension needs a checked original data slot".into()));
     }
     let mut ext = extension(objects, dead, image, ro, locations, previous)?;
     let boundaries: BTreeSet<_> = ext.iter().map(|(&(f, i), &addr)| (f, addr + objects[f].sections[i].size)).collect();

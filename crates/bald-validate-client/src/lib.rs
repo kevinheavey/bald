@@ -553,6 +553,9 @@ pub fn check<'a>(
             return Err(format!("wrong PLT or GOT use for import {}", import.row).into());
         }
     }
+    if bald_validate_pie::writes::check(image, &view, request.now)? != client.dynamic_fields {
+        return Err("inconsistent dynamic field count".into());
+    }
     view.tags.finish()?;
     Ok(client)
 }

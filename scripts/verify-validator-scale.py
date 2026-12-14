@@ -61,12 +61,28 @@ def checked_stages(history, package, direction, pin, tools):
     return stages[1:]
 
 
-def measure(profiler, capture, work, stages):
+def measure(profiler, capture, work, stages, steady=0):
     last = stages[-1]
     args = [profiler, work / last["stage"], last["pin"]]
-    for stage in stages[:-1]:
+    for stage in [*stages[:-1], *([last] * steady)]:
         args.extend(["--after", work / stage["stage"], stage["pin"]])
     result = json.loads(subprocess.check_output(args))
+    if steady:
+        # Recheck exactly the same publication. The distinct label keeps these
+        # observations out of link counts and route frequencies.
+        rows = result["stages"][len(stages):]
+        require(len(rows) == steady, "incomplete steady replay")
+        for i, row in enumerate(rows, len(stages) + 1):
+            require((row["stage"], row["pin"], row["image_bytes"]) ==
+                    (i, last["pin"], last["validation"]["image_bytes"]), "changed steady replay")
+        result["stages"] = result["stages"][:len(stages)]
+        result["steady"] = dict(replays=rows)
+        # Compare disjoint quartiles to reduce sensitivity to allocator noise.
+        width = max(1, len(rows) // 4)
+        for field in ("rss_after_image_drop_kib", "load_ms", "validate_ms"):
+            values = [r[field] for r in rows]
+            start, end = statistics.median(values[:width]), statistics.median(values[-width:])
+            result["steady"][field] = dict(first=start, last=end, delta=end-start, maximum=max(values))
     seen = set()
     size = allocated(capture, seen)
     for i, (stage, row) in enumerate(zip(stages, result["stages"], strict=True), 1):
@@ -142,7 +158,11 @@ def run(args, root, report):
                     stages = checked_stages(json.loads(data), args.package, direction, pin, report["tools_sha256"])
                     current["phase"] = "profile"
                     save_json(args.json, report)
-                    trial = measure(tools["profiler"], capture, work, stages)
+                    trial = measure(tools["profiler"], capture, work, stages, args.steady_replays)
+                    if args.max_growth_kib is not None:
+                        current["steady"] = trial["steady"]
+                        require(trial["steady"]["rss_after_image_drop_kib"]["delta"] <= args.max_growth_kib,
+                                "steady replay RSS growth exceeded budget")
                     require(identities() == report["tools_sha256"], "tool changed during scale run")
                 except Exception:
                     if history.exists():
@@ -164,8 +184,17 @@ def main():
     parser.add_argument("--package", choices=("bald", "bald-lto-build"), default="bald")
     parser.add_argument("--repetitions", type=positive_int, default=3, help="histories per direction")
     parser.add_argument("--scratch", type=Path, help="existing directory on a filesystem supporting replacement")
+    parser.add_argument("--steady-replays", type=positive_int, default=0,
+                        help="extra rechecks of the unchanged last capture in the same Rust process")
+    parser.add_argument("--max-growth-kib", type=positive_int, help="limit the median RSS increase between quartiles")
     args = parser.parse_args()
+    if args.steady_replays and not 4 <= args.steady_replays <= 256:
+        parser.error("use 4–256 steady replays")
+    if args.max_growth_kib is not None and args.steady_replays < 12:
+        parser.error("a growth budget requires at least 12 steady replays")
+
     report = dict(package=args.package, planned=args.repetitions * 2, completed=0, trials=[], status="running")
+    report.update(steady_replays=args.steady_replays, max_growth_kib=args.max_growth_kib)
     try:
         with tempfile.TemporaryDirectory(dir=args.scratch) as root:
             run(args, Path(root).resolve(), report)

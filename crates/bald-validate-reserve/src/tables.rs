@@ -227,7 +227,7 @@ mod tests {
     use super::{Header, Initial, Section};
 
     #[test]
-    fn only_whole_retired_search_rows_explain_a_shrinking_header() {
+    fn exact_table_limits_and_retired_search_rows() {
         let rows = [7; 28]; // fixed header and two rows
         let initial = Initial {
             tls: None,
@@ -235,7 +235,7 @@ mod tests {
             start: 0,
             data: Box::new([]),
             rela: 0,
-            rela_size: 0,
+            rela_size: 24,
             capacities: [0; 3],
             allocated: None,
         };
@@ -256,9 +256,15 @@ mod tests {
         };
         assert_eq!(initial.header_padding(&s, &image).unwrap(), (0x10024, 8));
         assert_eq!(initial.header_padding(&Section { size: 36, ..s }, &image).unwrap(), (0x10014, 0));
+        // Both reservations end partway through a row. Accept the last
+        // whole entry and refuse another one, even with the right stride.
+        assert_eq!(initial.header_padding(&Section { size: 0x10034, ..s }, &image).unwrap(), (4, 0));
+        let rela = Section { name: b".rela.dyn", addr: 0, size: 2732 * 24, ..s };
+        assert_eq!(initial.remaining(&rela, true).unwrap(), 16);
+        assert!(initial.remaining(&Section { size: rela.size + 24, ..rela }, true).is_err());
         for bad in [
             Section { size: 24, ..s },
-            Section { size: 0x10040 + 4, ..s },
+            Section { size: 0x1003c, ..s },
             Section { addr: 0x2004, ..s },
             Section { offset: 0, ..s },
         ] {

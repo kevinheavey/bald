@@ -26,19 +26,51 @@ __asm__(".symver legacy,answer{default}DEMO_1,remove");
 __asm__(".symver current,answer{next}DEMO_2,remove");
 "#
     );
-    let saved = hosted::capture(
-        dir,
-        "gcc",
-        "bfd",
-        &source,
-        &["-fPIC", "-shared", "-Wl,--version-script=versions.map,-soname,libdemo.so,--build-id=0x1234abcd"],
-    );
+    let mut args =
+        vec!["-fPIC", "-shared", "-Wl,--version-script=versions.map,-soname,libdemo.so,--build-id=0x1234abcd"];
+    let source = if current {
+        // Pull the two aliases via a distinct, hidden member definition.
+        fs::write(
+            dir.join("versions.c"),
+            source
+                + r#"
+__attribute__((visibility("hidden"))) int pull(void){return 9;}
+"#,
+        )
+        .unwrap();
+        let compile = Command::new("gcc").current_dir(dir).args(["-O2", "-fPIC", "-c", "versions.c"]).status().unwrap();
+        assert!(compile.success());
+        assert!(
+            Command::new("ar").current_dir(dir).args(["rcs", "versions.a", "versions.o"]).status().unwrap().success()
+        );
+        args.push("versions.a");
+        r#"extern int pull(void) __attribute__((visibility("hidden")));
+__attribute__((visibility("hidden"))) int anchor(void){return pull();}"#
+            .into()
+    } else {
+        source
+    };
+    let saved = hosted::capture(dir, "gcc", "bfd", &source, &args);
     validate_invocation(&saved.invocation, &saved.image).unwrap();
+    if current {
+        // Even a member that would not be pulled can compete for the
+        // default version's plain name. The selection proof excludes it.
+        fs::write(dir.join("unused.c"), "int answer(int n){return n;}").unwrap();
+        assert!(Command::new("gcc").current_dir(dir).args(["-c", "unused.c"]).status().unwrap().success());
+        assert!(
+            Command::new("ar").current_dir(dir).args(["rcs", "versions.a", "unused.o"]).status().unwrap().success()
+        );
+        let mut changed = saved.invocation.clone();
+        let archive = changed.inputs.iter_mut().find(|i| i.path.ends_with("versions.a")).unwrap();
+        archive.bytes = fs::read(dir.join("versions.a")).unwrap().into();
+        let error = validate_invocation(&changed, &saved.image).unwrap_err();
+        assert!(matches!(&error,Error::Unsupported(s) if s.contains("versioned export participates")), "{error}");
+    }
     saved
 }
 
 #[test]
-#[ignore = "requires GCC, glibc, Bald and link_snapshot"]
+#[ignore = "requires GCC, GNU ar, glibc, Bald and link_snapshot"]
 fn preserve_explicit_requirement_across_default_change() {
     let old = library(false);
     let new = library(true);
@@ -124,4 +156,113 @@ int main(void){printf("%d\n",answer(40));}
     }
     let error = validate_invocation(&new.invocation, &rebound).unwrap_err();
     assert!(matches!(&error, Error::Contradiction(s) if s.contains("wrong shared export")), "{error}");
+}
+
+#[test]
+#[ignore = "requires GCC, glibc, Bald and link_snapshot"]
+fn versioned_data_aliases_survive_independent_load_biases() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fs::write(dir.join("versions.map"), "DATA_1 { global: items; alternate; };").unwrap();
+    let provider = hosted::capture(
+        dir,
+        "gcc",
+        "bfd",
+        r#"
+#include <stdio.h>
+__attribute__((constructor)) static void init(void){puts("init");}
+long items[2]={3,11};
+extern long alternate[2] __attribute__((alias("items")));
+static long hidden=7;
+long *volatile self=&hidden;
+"#,
+        &["-fPIC", "-shared", "-Wl,--version-script=versions.map,-soname,libdemo.so,--build-id=0x1234abcd"],
+    );
+    validate_invocation(&provider.invocation, &provider.image).unwrap();
+    let library = read(&provider.image).unwrap();
+    let item = library.lookup(b"items", Some(b"DATA_1")).unwrap();
+    let alias = library.lookup(b"alternate", Some(b"DATA_1")).unwrap();
+    assert_ne!(item.row, alias.row);
+    assert_eq!(item.symbol.value, alias.symbol.value);
+
+    let app = tempfile::tempdir().unwrap();
+    let dir = app.path();
+    fs::write(dir.join("libdemo.so"), &provider.image).unwrap();
+    let saved = hosted::capture(
+        dir,
+        "gcc",
+        "bfd",
+        r#"
+#include <stdio.h>
+extern long items[],alternate[];
+static long hidden=13;
+static long *volatile self=&hidden;
+long *volatile left=items+1;
+long *volatile right=alternate+1;
+int main(void){printf("%ld %ld %d\n",*self,*left,left==right);}
+"#,
+        &["-fPIC", "-pie", "./libdemo.so", "-Wl,--build-id=0x1234abcd"],
+    );
+    validate_invocation(&saved.invocation, &saved.image).unwrap();
+    let result = Command::new(dir.join("app")).env_clear().env("LD_LIBRARY_PATH", dir).output().unwrap();
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(result.stdout, b"init\n13 11 1\n");
+
+    // Independently apply just the verified fixture's pointer writes.
+    // Change one bias at a time so a mistaken choice of module is visible.
+    let executable = bald_validate_elf::parse_pie(&saved.image).unwrap();
+    let shared = bald_validate_elf::parse_pie(&provider.image).unwrap();
+    let rela = executable.sections.iter().find(|s| s.name == b".rela.dyn").unwrap();
+    let symbol_at = |name: &[u8]| {
+        let site = executable.symbols.iter().find(|s| s.name == name).unwrap().value;
+        let index = rela.data.as_chunks::<24>().0.iter().position(|r| r[..8] == site.to_le_bytes()).unwrap();
+        rela.offset as usize + index * 24 + 12
+    };
+    // The two addresses happen to agree, so even running this mutant
+    // would miss the swapped name. Binding is checked per input site.
+    let mut bad = saved.image.clone();
+    let (left, right) = (symbol_at(b"left"), symbol_at(b"right"));
+    bad[left..left + 4].copy_from_slice(&saved.image[right..right + 4]);
+    assert_ne!(bad, saved.image);
+    let err = validate_invocation(&saved.invocation, &bad).unwrap_err();
+    assert!(matches!(&err,Error::Contradiction(s) if s.contains("wrong imported pointer")), "{err}");
+
+    for (main_base, dso_base) in
+        [(0x400000_u64, 0x7500_0000_0000_u64), (0x5500_0000_0000, 0x7500_0000_0000), (0x400000, 0x6800_0000_0000)]
+    {
+        for (image, bias) in [(&executable, main_base), (&shared, dso_base)] {
+            let section = |name: &[u8]| image.sections.iter().find(|s| s.name == name).unwrap().data;
+            let value = |name: &[u8]| image.symbols.iter().find(|s| s.name == name).unwrap().value;
+            let symbols = section(b".dynsym").as_chunks::<24>().0;
+            let applied = |site: &[u8]| {
+                let row = section(b".rela.dyn")
+                    .as_chunks::<24>()
+                    .0
+                    .iter()
+                    .find(|r| r[..8] == value(site).to_le_bytes())
+                    .unwrap();
+                let addend = i64::from_le_bytes(row[16..].try_into().unwrap());
+                let base = match u32::from_le_bytes(row[8..12].try_into().unwrap()) {
+                    8 => bias, // RELATIVE
+                    1 => {
+                        // absolute via a versioned symbol
+                        let sym = symbols[u32::from_le_bytes(row[12..16].try_into().unwrap()) as usize];
+                        let name = bald_validate_elf::dynamic::string(
+                            section(b".dynstr"),
+                            u32::from_le_bytes(sym[..4].try_into().unwrap()),
+                        )
+                        .unwrap();
+                        dso_base + library.lookup(name, Some(b"DATA_1")).unwrap().symbol.value
+                    }
+                    other => panic!("unexpected pointer kind {other}"),
+                };
+                base.checked_add_signed(addend).unwrap()
+            };
+            assert_eq!(applied(b"self"), bias + value(b"hidden"));
+            if bias == main_base {
+                assert_eq!(applied(b"left"), dso_base + item.symbol.value + 8);
+                assert_eq!(applied(b"right"), applied(b"left"));
+            }
+        }
+    }
 }

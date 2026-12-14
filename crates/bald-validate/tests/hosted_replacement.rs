@@ -828,3 +828,52 @@ fn adding_and_removing_a_function_changes_live_frames_and_retires_only_old_rows(
         }
     }
 }
+
+#[test]
+#[ignore = "requires GCC, glibc, Bald and the link_snapshot example"]
+fn unchanged_suffix_still_belongs_to_the_replaced_string() {
+    let temp = setup();
+    let dir = temp.path();
+    let getter = |value| {
+        assemble(
+            dir,
+            "x.o",
+            &format!(
+                r#"
+        .section .text.getx,"ax",@progbits
+        .globl getx
+        .type getx,@function
+    getx:
+        .cfi_startproc
+        movzbl .Lvalue+1(%rip),%eax
+        movzbl .Lvalue(%rip),%edi
+        addl %eax,%edi
+        jmp gety
+        .cfi_endproc
+        .size getx,.-getx
+        .section .rodata.str1.1,"aMS",@progbits,1
+    .Lvalue:
+        .byte {value},20,0
+    "#
+            ),
+        )
+    };
+    getter(19);
+    let cold = link(dir, 0, 55);
+    getter(21);
+    let mut edit = link(dir, 1, 57);
+    bald_validate::validate_after(&cold, &edit).unwrap();
+    let elf = parse_pie(&edit.image).unwrap();
+    let section = |name: &[u8]| elf.sections.iter().find(|s| s.name == name).unwrap();
+    let old = section(b".rodata");
+    let new = section(b".bald.rodata");
+    let offset = old.data.windows(3).position(|s| s == [19, 20, 0]).unwrap();
+    assert_eq!(new.data, [21, 20, 0]);
+    // The byte read at offset one and the terminator are identical.
+    // Only the base reference now reaches the copy in the extension.
+    let (field, stale) = redirect(&elf, b"getx", old.addr + offset as u64 + 1);
+    assert_eq!(edit.image[field.clone()], redirect(&elf, b"getx", new.addr + 1).1);
+    edit.image[field].copy_from_slice(&stale);
+    let err = bald_validate::validate_after(&cold, &edit).unwrap_err();
+    assert!(matches!(&err,Error::Contradiction(s) if s.contains("anchor")), "{err}");
+}

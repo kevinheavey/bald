@@ -600,3 +600,99 @@ fn rooted_response_snapshot_rechecks_prior_candidates_and_needs_no_host_tree() {
     assert_eq!(link.output, cwd.join("image/bin/app"));
     assert_eq!(saved.image, b"rooted image");
 }
+
+#[test]
+fn equal_bytes_do_not_excuse_a_different_file_generation() {
+    for file in ["entry.o", "ld.bfd", "late/libpick.a", "inner"] {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let stage = fixture(root).prepare(&root.join("ld.bfd")).unwrap();
+        let path = root.join(file);
+        let bytes = fs::read(&path).unwrap();
+        fs::write(&path, "what the linker could have seen").unwrap();
+        fs::write(root.join("replacement"), bytes).unwrap();
+        fs::rename(root.join("replacement"), &path).unwrap();
+        let dir = root.join("snapshot");
+        let error = stage.seal(&dir).unwrap_err();
+        assert!(error.to_string().contains("generation changed"), "{file}: {error}");
+        assert!(!dir.join("manifest.json").exists());
+    }
+}
+
+#[test]
+fn nested_responses_and_scripts_survive_removing_a_symlinked_sdk() {
+    for driver in ["ld.bfd", "ld.lld"] {
+        let source = tempfile::tempdir().unwrap();
+        let destination = tempfile::tempdir().unwrap();
+        let root = source.path().to_owned();
+        for dir in ["real sdk/lib", "real sdk/lib extra", "rsp dir"] {
+            fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        std::os::unix::fs::symlink("real sdk", root.join("sdk")).unwrap();
+        for (name, contents) in [
+            (driver, "driver"),
+            ("rsp dir/outer", r#"--sysroot=sdk -static @inner\ rsp -o app\ name"#),
+            ("inner rsp", r#""st art.o" -L=/early -L=/early -L=/lib -lscript"#),
+            ("st art.o", "\x7fELFentry"),
+            ("real sdk/lib/libscript.a", r#"SEARCH_DIR("sdk/lib extra") INCLUDE "inner inc.ld""#),
+            ("real sdk/lib extra/inner inc.ld", "GROUP( -lhello )"),
+            ("real sdk/lib extra/libhello.a", "!<arch>\n"),
+            ("app name", "result"),
+        ] {
+            fs::write(root.join(name), contents).unwrap();
+        }
+        let prepare = || {
+            Record { cwd: root.clone(), argv: vec!["@rsp dir/outer".into()], environment: Default::default() }
+                .prepare(&root.join(driver))
+                .unwrap()
+        };
+        let pending = prepare();
+        fs::write(root.join("inner inc.ld"), "GROUP( -lhello )").unwrap();
+        let error = pending.seal(&root.join("changed")).unwrap_err();
+        assert!(error.to_string().contains("search result changed"), "{error}");
+        fs::remove_file(root.join("inner inc.ld")).unwrap();
+
+        let saved = root.join("snapshot");
+        let pin = prepare().seal(&saved).unwrap();
+        let moved = destination.path().join("copy");
+        fs::create_dir(&moved).unwrap();
+        for entry in fs::read_dir(saved).unwrap() {
+            let entry = entry.unwrap();
+            fs::copy(entry.path(), moved.join(entry.file_name())).unwrap();
+        }
+        source.close().unwrap();
+        let cmd = replay(&moved, &pin).unwrap().invocation;
+        assert_eq!(cmd.output, root.join("app name"));
+        assert_eq!(cmd.inputs[0].path, root.join("st art.o"));
+        assert_eq!(cmd.inputs[1].path, root.join("sdk/lib extra/libhello.a"));
+        assert_eq!(cmd.scripts[1].file.path, root.join("sdk/lib extra/inner inc.ld"));
+        let duplicate = root.join("sdk/early/inner inc.ld");
+        assert_eq!(
+            cmd.scripts[1].file.missing,
+            [root.join("inner inc.ld"), duplicate.clone(), duplicate, root.join("sdk/lib/inner inc.ld")]
+        );
+        assert_eq!(cmd.scripts[0].inputs, 1..2);
+        assert_eq!(cmd.scripts[1].inputs, 1..2);
+        assert!(cmd.inputs[1].group.is_some());
+        assert!(cmd.unchecked.is_empty());
+        fs::remove_file(moved.join(hash(b"GROUP( -lhello )"))).unwrap();
+        assert!(replay(&moved, &pin).is_err());
+    }
+}
+
+#[test]
+fn impossible_process_arguments_and_unrepresentable_paths_are_rejected_at_prepare() {
+    use std::os::unix::ffi::OsStrExt;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let driver = root.join("ld.bfd");
+    let mut bad = fixture(root);
+    bad.environment.insert("COLLECT_GCC".into(), "gcc\0alias".into());
+    assert!(bad.prepare(&driver).is_err());
+    let odd = root.join(std::ffi::OsStr::from_bytes(b"\xff"));
+    fs::create_dir(&odd).unwrap();
+    let record = Record { cwd: odd, argv: vec!["missing.o".into()], environment: Default::default() };
+    assert!(matches!(record.prepare(&driver), Err(e) if e.to_string().contains("UTF-8")));
+    fs::write(root.join("inner"), b"-Llate \xff.o").unwrap();
+    assert!(matches!(record_for(root).prepare(&driver), Err(e) if e.to_string().contains("UTF-8")));
+}

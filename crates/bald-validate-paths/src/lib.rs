@@ -3,6 +3,8 @@
 //! and thin members). A relative name in a rooted link still uses the cwd.
 #![forbid(unsafe_code)]
 
+pub mod script;
+
 use std::path::{Component, Path, PathBuf};
 
 #[derive(Clone, Copy)]

@@ -1,0 +1,230 @@
+#![cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu", not(kani)))]
+#![forbid(unsafe_code)]
+mod hosted;
+use bald_validate::{Error, validate_invocation};
+use bald_validate_capture::{Replay, replay};
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+
+fn run(dir: &Path, tool: &str, args: &[&str]) {
+    let out = Command::new(tool).current_dir(dir).args(args).output().unwrap();
+    assert!(out.status.success(), "{tool} {args:?} {out:?}");
+}
+
+#[test]
+#[ignore = "requires GCC, GNU ar, glibc, Bald and link_snapshot"]
+fn change_winner_across_archive_rebuilds() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    // Use a versioned protected symbol from the last provider.
+    fs::write(dir.join("dep.c"), r#"__attribute__((visibility("protected"))) int bonus(void){return 5;}"#).unwrap();
+    fs::write(dir.join("dep.map"), "DEMO_1 { global: bonus; };").unwrap();
+    run(
+        dir,
+        "gcc",
+        &["-O2", "-fPIC", "-shared", "-Wl,--version-script=dep.map,-soname,libdemo.so", "dep.c", "-o", "libdemo.so"],
+    );
+    fs::write(
+        dir.join("main.c"),
+        r#"
+#include <stdio.h>
+extern int first(void), probe(void);
+extern int pick(void) __attribute__((visibility("hidden")));
+int marker;
+int (*volatile slot)(void) = pick;
+int main(void){printf("%d %d %d %d\n",probe(),slot(),first(),marker);}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.join("probe.s"),
+        r#"
+.globl probe
+.type probe,@function
+.hidden pick
+probe: push %rcx
+call pick
+pop %rcx
+ret
+.size probe,.-probe
+.section .note.GNU-stack,"",@progbits
+"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.join("weak.c"),
+        r#"
+extern int helper(void);
+int first(void){return helper()+16;}
+extern __typeof__(first) pick __attribute__((weak,alias("first"),visibility("hidden")));
+"#,
+    )
+    .unwrap();
+
+    fs::write(
+        dir.join("strong.c"),
+        r#"
+int second(void){return 43;}
+extern __typeof__(second) pick __attribute__((alias("second"),visibility("hidden")));
+"#,
+    )
+    .unwrap();
+    fs::write(dir.join("other.c"), "int unused(void){return 11;}").unwrap();
+    fs::write(dir.join("marker.c"), "int marker=9;").unwrap();
+    run(
+        dir,
+        "gcc",
+        &["-fcommon", "-fPIE", "-O2", "-c", "main.c", "probe.s", "weak.c", "strong.c", "other.c", "marker.c"],
+    );
+    let store = tempfile::tempdir().unwrap();
+    let mut captures = Vec::new();
+    let mut gcc = hosted::compiler(dir, "gcc", "bfd");
+    gcc.args([
+        "-B",
+        "shim/",
+        "-fno-use-linker-plugin",
+        "-fuse-ld=bfd",
+        "-pie",
+        "-Wl,--incremental,--stats,--no-fork,--build-id=0x1234abcd",
+        "main.o",
+        "probe.o",
+        "-Wl,--start-group",
+        "early.a",
+        "pair.a",
+        "-Wl,--end-group",
+        "./libdemo.so",
+        "-o",
+        "app",
+    ]);
+    let steps: &[&[&str]] = &[
+        &["weak.o", "other.o"],
+        &["strong.o", "weak.o", "other.o"],
+        &["other.o", "renamed.o", "weak.o"],
+        &["other.o", "weak.o"],
+    ];
+    for (i, members) in steps.iter().enumerate() {
+        if i != 0 {
+            fs::remove_file(dir.join("pair.a")).unwrap();
+            fs::remove_file(dir.join("early.a")).unwrap();
+        }
+        // The back edge from first() pulls helper on a group rescan.
+        // Change the thin index and the size of the referenced object.
+        let padding = if i == 1 { "int growth[128]={1};" } else { "" };
+        fs::write(
+            dir.join("helper.c"),
+            format!("extern int bonus(void); int helper(void){{return bonus();}} {padding}"),
+        )
+        .unwrap();
+        run(dir, "gcc", &["-fPIE", "-O2", "-c", "helper.c"]);
+        run(dir, "ar", &["crsDT", "early.a", "helper.o", "marker.o"]);
+        if i == 2 {
+            fs::rename(dir.join("strong.o"), dir.join("renamed.o")).unwrap();
+        }
+        let mut args = vec!["crsD", "pair.a"];
+        args.extend_from_slice(members);
+        run(dir, "ar", &args);
+        let out = gcc.output().unwrap();
+        let log = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success() && log.contains("startup:"), "{log}");
+        if i != 0 {
+            assert!(log.contains("replace-declined:"), "{log}");
+        }
+        let pin = fs::read_to_string(dir.join("pin")).unwrap();
+        let bundle = store.path().join(i.to_string());
+        fs::rename(dir.join("frozen"), &bundle).unwrap();
+        captures.push((bundle, pin, fs::read(dir.join("app")).unwrap()));
+        let strong = matches!(i, 1 | 2);
+        let out = Command::new(dir.join("app")).env_clear().env("LD_LIBRARY_PATH", dir).output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(out.stdout, if strong { b"43 43 21 9\n" } else { b"21 21 21 9\n" });
+    }
+    run(dir, "ar", &["crsDT", "without.a", "helper.o"]);
+    let without = fs::read(dir.join("without.a")).unwrap();
+    tmp.close().unwrap();
+    let mut previous: Option<bald_validate_invocation::Input> = None;
+    for (step, ((bundle, pin, image), members)) in captures.into_iter().zip(steps).enumerate() {
+        let mut saved = replay(&bundle, pin.trim()).unwrap();
+        assert!(!saved.invocation.cwd.exists());
+        assert_eq!(saved.image, image);
+        validate_invocation(&saved.invocation, &saved.image).unwrap();
+        let selected = bald_validate_invocation::select_dynamic(&saved.invocation).unwrap();
+        let actual: Vec<_> = selected
+            .owners
+            .iter()
+            .filter(|o| o.path.ends_with("pair.a"))
+            .map(|o| o.member.as_ref().unwrap().clone())
+            .collect();
+        let expected: Vec<_> = members
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| **m != "other.o")
+            .map(|(i, m)| (i, m.as_bytes().to_vec(), false))
+            .collect();
+        assert_eq!(actual, expected);
+        check(&saved, matches!(step, 1 | 2));
+        let pos = saved.invocation.inputs.iter().position(|x| x.path.ends_with("early.a")).unwrap();
+        let current = saved.invocation.inputs[pos].clone();
+        if let Some(old) = previous
+            && step <= 2
+        {
+            assert_ne!(old.bytes, current.bytes);
+            assert_eq!(
+                old.thin[0].len().cmp(&current.thin[0].len()),
+                if step == 1 { std::cmp::Ordering::Less } else { std::cmp::Ordering::Greater }
+            );
+            saved.invocation.inputs[pos].thin[0] = old.thin[0].clone();
+            let err = validate_invocation(&saved.invocation, &saved.image).unwrap_err();
+            assert!(matches!(&err,Error::Unsupported(s) if s.contains("size mismatch")), "{err:?}");
+        }
+        if step == 3 {
+            // Without the strong marker, the tentative definition would
+            // need a COMMON slot. Those still require a static executable.
+            saved.invocation.inputs[pos].bytes = without.clone().into();
+            saved.invocation.inputs[pos].thin.truncate(1);
+            let err = validate_invocation(&saved.invocation, &saved.image).unwrap_err();
+            assert!(matches!(&err,Error::Unsupported(s) if s.contains("COMMON")), "{err:?}");
+        }
+        previous = Some(current);
+    }
+}
+
+fn check(saved: &Replay, strong: bool) {
+    let image = &saved.image;
+    let elf = bald_validate_elf::parse_pie(image).unwrap();
+    let addr = |name: &[u8]| elf.symbols.iter().find(|s| s.name == name).unwrap().value;
+    let section = |name: &[u8]| elf.sections.iter().find(|s| s.name == name).unwrap();
+    let file_offset = |name: &[u8], at: u64| {
+        let s = section(name);
+        (s.offset + at - s.addr) as usize
+    };
+    let winner = if strong { addr(b"second") } else { addr(b"first") };
+    assert_eq!(addr(b"pick"), winner);
+    let call = addr(b"probe") + 1;
+    let site = file_offset(b".text", call);
+    assert_eq!(image[site], 0xe8);
+    let rel = |target: u64| i32::try_from(i128::from(target) - i128::from(call) - 5).unwrap().to_le_bytes();
+    assert_eq!(image[site + 1..site + 5], rel(winner));
+    let slot = addr(b"slot");
+    let ptr = file_offset(b".data", slot);
+    let table = section(b".rela.dyn");
+    let row = table.data.as_chunks::<24>().0.iter().position(|r| r[..8] == slot.to_le_bytes()).unwrap();
+    let addend = table.offset as usize + row * 24 + 16;
+    assert_eq!(image[addend - 8..addend], 8u64.to_le_bytes());
+    assert_eq!(image[addend..addend + 8], winner.to_le_bytes());
+    assert_eq!(image[ptr..ptr + 8], winner.to_le_bytes());
+    if strong {
+        let old = addr(b"first");
+        for direct in [true, false] {
+            let mut wrong = image.clone();
+            if direct {
+                wrong[site + 1..site + 5].copy_from_slice(&rel(old));
+            } else {
+                wrong[addend..addend + 8].copy_from_slice(&old.to_le_bytes());
+                wrong[ptr..ptr + 8].copy_from_slice(&old.to_le_bytes());
+            }
+            let err = validate_invocation(&saved.invocation, &wrong).unwrap_err();
+            assert!(matches!(&err,Error::Contradiction(s) if s.contains("expected target")), "{err:?}");
+        }
+    }
+}

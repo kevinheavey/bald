@@ -450,3 +450,59 @@ fn backward_pull_stays_with_its_requester_after_an_independent_member() {
     assert_eq!(select_with(Mode::BaldLld, &inputs, None).unwrap(), [&entry[..], &b, &a, &c]);
     assert_eq!(select_with(Mode::BaldGnu, &inputs, None).unwrap(), [&entry[..], &b, &c, &a]);
 }
+
+#[test]
+fn every_three_archive_demand_graph() {
+    // One owner per symbol, one member per grouped archive. Enumerate all
+    // strong/weak assignments on six directed edges and three root uses.
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let refs = |from: usize, mask: usize| {
+        let mut source = String::new();
+        for to in (0..3).filter(|&to| to != from) {
+            if mask & (1 << to) == 0 {
+                source.push_str(&format!(".weak f{to}\n"));
+            }
+            source.push_str(&format!(".quad f{to}\n"));
+        }
+        source
+    };
+    let roots: [_; 8] =
+        std::array::from_fn(|mask| object(dir, "root.o", &format!(".globl _start\n_start:\n{}", refs(3, mask))));
+    let members: [Vec<_>; 3] = std::array::from_fn(|i| {
+        (0..8)
+            .filter(|&mask| mask & (1 << i) == 0)
+            .map(|mask| {
+                let bytes = object(dir, "m.o", &format!(".globl f{i}\nf{i}:\n{}", refs(i, mask)));
+                (mask, bytes, archive(dir, "m.a", &["m.o"]))
+            })
+            .collect()
+    });
+    for graph in 0..64 {
+        let vertices: [_; 3] = std::array::from_fn(|i| &members[i][(graph >> (2 * i)) & 3]);
+        for (root_mask, root) in roots.iter().enumerate() {
+            // Reachability is the intersection of every closed superset
+            // of the roots. No extraction order or scan is involved.
+            let expected = (0..8)
+                .filter(|&set| {
+                    root_mask & !set == 0
+                        && vertices.iter().enumerate().all(|(i, v)| set & (1 << i) == 0 || v.0 & !set == 0)
+                })
+                .fold(7, |a, b| a & b);
+            let mut args = vec![file(root)];
+            args.extend(vertices.map(|v| Input { group: Some(1), ..file(&v.2) }));
+            for mode in [Mode::Gnu, Mode::BaldGnu, Mode::BaldLld] {
+                let actual = select_with(mode, &args, None).unwrap();
+                assert_eq!(actual[0], root);
+                assert_eq!(actual.len(), 1 + expected.count_ones() as usize);
+                for (i, v) in vertices.iter().enumerate() {
+                    assert_eq!(
+                        actual.contains(&v.1.as_slice()),
+                        expected & (1 << i) != 0,
+                        "graph {graph}, roots {root_mask}, member {i}"
+                    );
+                }
+            }
+        }
+    }
+}

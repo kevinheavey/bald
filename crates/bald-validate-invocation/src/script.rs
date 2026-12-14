@@ -1,136 +1,70 @@
-//! Input-only linker scripts. Parse the entire file before following any
-//! references. Layout, assignments and search-state changes are out of scope.
+//! Expand input-only scripts, preserving the lookup order and group boundaries.
 use crate::options::{Flags, Operand};
 use crate::{Error, Error::Unsupported, Files, Input, Script, search};
-use bald_validate_paths::Paths;
+use bald_validate_paths::{
+    Paths,
+    script::{Directive, is_script, parse},
+};
 use std::path::PathBuf;
-
-struct List<'a> {
-    group: bool,
-    items: Vec<(&'a str, bool)>,
-}
-
-fn tokens(mut text: &str) -> Result<Vec<&str>, Error> {
-    let mut words = Vec::new();
-    loop {
-        text = text.trim_ascii_start();
-        if text.is_empty() {
-            return Ok(words);
-        }
-        if let Some(comment) = text.strip_prefix("/*") {
-            text = comment.split_once("*/").ok_or_else(|| Unsupported("unterminated script comment".into()))?.1;
-        } else if text.starts_with('#') {
-            text = text.split_once('\n').map_or("", |(_, rest)| rest);
-        } else if text.starts_with(['(', ')', ';']) {
-            words.push(&text[..1]);
-            text = &text[1..];
-        } else {
-            let end = text.find(|c: char| c.is_ascii_whitespace() || "()".contains(c)).unwrap_or(text.len());
-            let word = &text[..end];
-            if !word.bytes().all(|b| b.is_ascii_alphanumeric() || b"./_:+-$=".contains(&b)) {
-                return Err(Unsupported(format!("script token {word:?}")));
-            }
-            words.push(word);
-            text = &text[end..];
-        }
-    }
-}
-
-fn lists(text: &str) -> Result<Vec<List<'_>>, Error> {
-    let words = tokens(text)?;
-    let mut tokens = words.into_iter().peekable();
-    let mut lists = Vec::new();
-    let mut format = false;
-    while let Some(op) = tokens.next() {
-        if tokens.next() != Some("(") {
-            return Err(Unsupported(format!("expected '(' after script directive {op}")));
-        }
-        match op {
-            "OUTPUT_FORMAT" if lists.is_empty() && !format => {
-                if tokens.next() != Some("elf64-x86-64") || tokens.next() != Some(")") {
-                    return Err(Unsupported("expected x86-64 script output format".into()));
-                }
-                format = true;
-            }
-            "INPUT" | "GROUP" => {
-                let mut list = List { group: op == "GROUP", items: Vec::new() };
-                let mut needed = false;
-                loop {
-                    match tokens.next() {
-                        Some(")") if needed => needed = false,
-                        Some(")") if !list.items.is_empty() => break,
-                        Some("AS_NEEDED") if !needed && tokens.next() == Some("(") && tokens.peek() != Some(&")") => {
-                            needed = true;
-                        }
-                        Some("AS_NEEDED" | ")" | "(" | ";") | None => {
-                            return Err(Unsupported(format!("invalid {op} list")));
-                        }
-                        Some(word) => list.items.push((word, needed)),
-                    }
-                }
-                lists.push(list);
-            }
-            _ => return Err(Unsupported(format!("script directive {op}"))),
-        }
-        tokens.next_if_eq(&";");
-    }
-    if lists.is_empty() {
-        return Err(Unsupported("script contains no input lists".into()));
-    }
-    Ok(lists)
-}
-
-fn is_script(bytes: &[u8]) -> bool {
-    if bytes.starts_with(b"BC\xc0\xde")
-        || bytes.starts_with(b"\x7fELF")
-        || bytes.starts_with(b"!<arch>\n")
-        || bytes.starts_with(b"!<thin>\n")
-    {
-        return false;
-    }
-    let text = bytes.trim_ascii_start();
-    text.iter().any(|c| matches!(c, b'(' | b'{' | b'='))
-        || [b"/*".as_slice(), b"#", b"INPUT", b"GROUP", b"OUTPUT_FORMAT", b"INCLUDE"]
-            .iter()
-            .any(|prefix| text.starts_with(prefix))
-}
 
 struct Discovery<'a> {
     paths: Paths<'a>,
-    directories: &'a [PathBuf],
+    directories: &'a mut Vec<PathBuf>,
+    nostdlib: bool,
     inputs: Vec<Input>,
     scripts: Vec<Script>,
-    stack: Vec<PathBuf>,
+    stack: Vec<(PathBuf, bool)>,
     budget: usize,
     next_group: usize,
     unchecked: &'a mut Vec<String>,
 }
 
 impl Discovery<'_> {
-    fn include(&mut self, op: Operand<'_>, files: &mut Files<'_>) -> Result<(), Error> {
-        let origin = self.stack.last().map(PathBuf::as_path);
-        let (logical, file) = search::resolve(self.paths, self.directories, op, origin, files)?;
+    fn include(&mut self, op: Operand<'_>, included: bool, first: usize, files: &mut Files<'_>) -> Result<(), Error> {
+        // A GNU INCLUDE contributes text to the enclosing script. LLD
+        // resolves relative inputs beside the file containing the directive.
+        let origin = self.stack.iter().rev().find(|(_, inc)| !inc || !self.paths.gnu).map(|(p, _)| p.as_path());
+        let (logical, file) = search::resolve(self.paths, self.directories, op, origin, included, files)?;
         let bytes = &file.bytes;
         if !is_script(bytes) {
+            if included {
+                return Err(Unsupported(format!("expected a script in INCLUDE: {}", file.path.display())));
+            }
             // Unknown opaque input formats remain subject to the object reader.
             self.inputs.push(file);
             return Ok(());
         }
-        if self.stack.len() >= 16 || self.stack.contains(&logical) {
+        if self.stack.len() >= 16 || self.stack.iter().any(|(p, _)| *p == logical) {
             return Err(Unsupported(format!("recursive or deeply nested script {}", file.path.display())));
         }
         self.budget =
             self.budget.checked_sub(bytes.len()).ok_or_else(|| Unsupported("script expansion exceeds 8 MiB".into()))?;
         let data = bytes.clone();
         let text = std::str::from_utf8(&data).map_err(|_| Unsupported("expected a UTF-8 input script".into()))?;
-        let lists = lists(text).map_err(|e| Unsupported(format!("{}: {e}", file.path.display())))?;
+        let directives = parse(text).map_err(|e| Unsupported(format!("{}: {e}", file.path.display())))?;
         let index = self.scripts.len();
         let inherited = file.group;
         let state = file.state;
-        self.stack.push(logical);
+        self.stack.push((logical, included));
         self.scripts.push(Script { file, inputs: self.inputs.len()..self.inputs.len() });
-        for list in lists {
-            let group = match (inherited, list.group) {
+        for directive in directives {
+            let (group, items) = match directive {
+                Directive::Search(name) => {
+                    // GNU may use later search directories for earlier inputs.
+                    // Check only a prefix before the first input of this script.
+                    if self.nostdlib || self.inputs.len() != first {
+                        return Err(Unsupported("late or disabled script SEARCH_DIR".into()));
+                    }
+                    self.directories.push(PathBuf::from(name));
+                    continue;
+                }
+                Directive::Include(name) => {
+                    self.include(Operand { name, library: false, state, group: inherited }, true, first, files)?;
+                    continue;
+                }
+                Directive::List { group, items } => (group, items),
+            };
+            let group = match (inherited, group) {
                 (Some(id), true) => {
                     // Inventory must still discover dependencies, but a single
                     // group id cannot describe nested GNU archive rescans.
@@ -143,7 +77,7 @@ impl Discovery<'_> {
                 }
                 (_, false) => inherited,
             };
-            for (word, needed) in list.items {
+            for (word, needed) in items {
                 let mut state = state;
                 state.as_needed |= needed;
                 let (name, library) = if let Some(name) = word.strip_prefix("-l") {
@@ -153,7 +87,7 @@ impl Discovery<'_> {
                 } else {
                     (word, false)
                 };
-                self.include(Operand { name, library, state, group }, files)?;
+                self.include(Operand { name, library, state, group }, false, self.inputs.len(), files)?;
             }
         }
         self.scripts[index].inputs.end = self.inputs.len();
@@ -164,13 +98,14 @@ impl Discovery<'_> {
 
 pub(crate) fn discover(
     paths: Paths<'_>,
-    directories: &[PathBuf],
+    directories: &mut Vec<PathBuf>,
     flags: &mut Flags<'_>,
     files: &mut Files<'_>,
 ) -> Result<(Vec<Input>, Vec<Script>), Error> {
     let mut d = Discovery {
         paths,
         directories,
+        nostdlib: flags.nostdlib,
         inputs: Vec::new(),
         scripts: Vec::new(),
         stack: Vec::new(),
@@ -179,7 +114,10 @@ pub(crate) fn discover(
         unchecked: &mut flags.unchecked,
     };
     for op in flags.operands.drain(..) {
-        d.include(op, files)?;
+        d.include(op, false, d.inputs.len(), files)?;
+    }
+    if d.inputs.is_empty() {
+        return Err(Unsupported("no inputs after expanding scripts".into()));
     }
     Ok((d.inputs, d.scripts))
 }

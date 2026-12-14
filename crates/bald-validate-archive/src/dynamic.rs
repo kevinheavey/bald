@@ -17,7 +17,7 @@ pub struct Member<'a> {
 type Owners<'a> = Vec<(usize, Option<Member<'a>>)>;
 
 pub struct Selection<'a> {
-    /// Selected shared-library inputs in object order.
+    /// Selected regular inputs in object order, including PIE archive members.
     pub owners: Owners<'a>,
     pub objects: Vec<&'a [u8]>,
     /// Indices into the ordered argument list, retaining repeated libraries.
@@ -111,8 +111,8 @@ impl<'a> Scope<'a> {
         Ok(())
     }
 
-    // Direct .symver functions are exports only. Even an unselected member
-    // or an omitted DSO may affect selection if it mentions the base name.
+    // A .symver function can accompany a member pulled by an unrelated
+    // name. Check every member and DSO for competing base-name uses.
     pub(super) fn check_aliases(&self, objects: &[Object<'a>]) -> Result<(), Error> {
         let mut names = objects.iter().flat_map(|o| o.tls.iter().map(|&(n, _)| n));
         let aliases: BTreeSet<_> = names
@@ -155,10 +155,10 @@ impl<'a> Scope<'a> {
         for (pos, operand) in operands.iter().enumerate() {
             for i in operand.objects.clone() {
                 let obj = &objects[i];
-                // No static member in this profile can export an explicit
-                // @version. Exclude an extra pull only when *every* DSO use
-                // is qualified and its named provider is present. For a late
-                // archive require that provider to precede the archive.
+                // check_aliases excludes DSO uses of .symver exports.
+                // An ordinary name cannot cause another pull when every
+                // DSO use is qualified and its named provider is present.
+                // For a late archive the provider must precede the archive.
                 if operand.lazy {
                     for &(name, _) in &obj.definitions {
                         let Some(uses) = self.requirements.get(name) else { continue };

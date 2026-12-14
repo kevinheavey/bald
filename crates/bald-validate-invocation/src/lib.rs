@@ -183,8 +183,12 @@ impl Invocation {
                 && (!self.pie || self.interpreter.is_some() && self.uses_dsos())
                 && self.unchecked.iter().all(|flag| {
                     matches!(flag.as_str(), "-z relro" | "-z now" | "-O1")
-                        || self.plugin() && matches!(flag.as_str(), "--strip-debug" | "--no-undefined-version")
-                        || (flag == "--strip-debug" || flag.starts_with("--export-dynamic-symbol="))
+                        || self.plugin() && flag == "--no-undefined-version"
+                        || flag == "--strip-debug"
+                            && (self.plugin()
+                                || self.uses_dsos()
+                                    && (self.interpreter.is_some() || self.shared && self.no_incremental))
+                        || flag.starts_with("--export-dynamic-symbol=")
                             && self.interpreter.is_some()
                             && self.uses_dsos()
                 })
@@ -258,8 +262,8 @@ pub fn inventory_with<B: Into<Arc<[u8]>>>(
     } else {
         None
     };
-    let directories = flags.directories.iter().map(|dir| paths.expand(dir, true)).collect::<Vec<_>>();
-    let (inputs, scripts) = script::discover(paths, &directories, &mut flags, &mut files)?;
+    let mut directories = flags.directories.iter().map(|dir| paths.expand(dir, true)).collect::<Vec<_>>();
+    let (inputs, scripts) = script::discover(paths, &mut directories, &mut flags, &mut files)?;
     Ok(Invocation {
         gcc_plugin,
         require_native: false,

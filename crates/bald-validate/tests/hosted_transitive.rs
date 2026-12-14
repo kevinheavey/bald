@@ -255,3 +255,99 @@ ret
         }
     }
 }
+
+#[test]
+#[ignore = "requires GNU as, glibc and Bald"]
+fn diamond_search_and_version_binding_follow_distinct_loader_rules() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let driver = fs::canonicalize(std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER").unwrap()).unwrap();
+    symlink(driver, dir.join("ld.bfd")).unwrap();
+    let sandbox = dir.join("runtime");
+    let plugins = sandbox.join("plugins");
+    let private = plugins.join("private");
+    fs::create_dir_all(&private).unwrap();
+    let leaf = "libbald_leaf.so";
+    let early = "libbald_early.so";
+    let wrappers = ["libbald_first.so", "libbald_second.so"];
+    fs::write(dir.join("map"), "LEAF_1 { global: target; };").unwrap();
+    let definition =
+        |value| format!(".globl target; .type target,@function; target: mov ${value},%eax; ret; .size target,.-target");
+    let a = link(dir, leaf, &definition(7), &["--version-script=map"]);
+    let b = link(dir, early, &definition(19), &[]);
+    let owner = library(&a.image, &a, &[]).unwrap();
+    let interposer = library(&b.image, &b, &[]).unwrap();
+    fs::copy(dir.join(leaf), private.join(leaf)).unwrap();
+    fs::copy(dir.join(early), plugins.join(early)).unwrap();
+
+    for (legacy, own_path) in [(true, false), (false, false), (false, true)] {
+        let mut args = vec!["--as-needed", leaf];
+        if own_path {
+            args.extend(["--enable-new-dtags", "-rpath", "$ORIGIN/private"]);
+        }
+        let build = |name, func| {
+            let code = format!(".globl {func}; .type {func},@function; {func}: jmp target@PLT; .size {func},.-{func}");
+            let image = link(dir, name, &code, &args);
+            fs::copy(dir.join(name), plugins.join(name)).unwrap();
+            image
+        };
+        let first = build(wrappers[0], "first");
+        let second = build(wrappers[1], "second");
+        let one = library(&first.image, &first, &[&owner]).unwrap();
+        let two = library(&second.image, &second, &[&owner]).unwrap();
+        for wrapper in [&one, &two] {
+            assert_eq!(wrapper.needed(), [leaf.as_bytes()]);
+            assert_eq!(wrapper.imports()[0].required, Some((leaf.as_bytes(), b"LEAF_1".as_slice())));
+        }
+        for retained in [false, true] {
+            let path = "$ORIGIN/plugins:$ORIGIN/plugins/private";
+            let dtags = if legacy { "--disable-new-dtags" } else { "--enable-new-dtags" };
+            let flag = if retained { "--no-as-needed" } else { "--as-needed" };
+            let app = link(
+                dir,
+                "app",
+                ".globl _start; _start: call first@PLT; mov %eax,%ebx; call second@PLT; lea (%rbx,%rax),%edi; mov $60,%eax; syscall",
+                &[dtags, "-rpath", path, flag, early, "--as-needed", wrappers[0], wrappers[1], leaf],
+            );
+            let inputs = &app.invocation.inputs;
+            let deps: Vec<_> = inputs[1..]
+                .iter()
+                .zip([&interposer, &one, &two, &owner])
+                .map(|(p, library)| Dependency { library, as_needed: p.state.as_needed })
+                .collect();
+            let tag = if legacy { Search::Rpath(path.as_bytes()) } else { Search::Runpath(path.as_bytes()) };
+            let request = Request {
+                libraries: &deps,
+                interpreter: Some(INTERP.as_bytes()),
+                search: Some(tag),
+                hashes: HashStyle::Both,
+                now: false,
+            };
+            let (_, client) = validate_client(&[&inputs[0].bytes], &app.image, request, false).unwrap();
+            assert_eq!(client.needed(), if retained { vec![0, 1, 2] } else { vec![1, 2] });
+            assert_eq!(client.loaded(), if retained { vec![0, 1, 2, 3] } else { vec![1, 2, 3] });
+            let winner = if retained { 0 } else { 3 };
+            let row = deps[winner].library.lookup(b"target", None).unwrap().row;
+            assert_eq!(client.provider_calls().len(), 2);
+            for (binding, from) in client.provider_calls().iter().zip([1, 2]) {
+                assert_eq!(binding.reference, (from, deps[from].library.imports()[0].row));
+                assert_eq!(binding.definition, (winner, row));
+            }
+            let wrong = if legacy { Search::Runpath(path.as_bytes()) } else { Search::Rpath(path.as_bytes()) };
+            assert!(
+                validate_client(&[&inputs[0].bytes], &app.image, Request { search: Some(wrong), ..request }, false)
+                    .is_err()
+            );
+            fs::copy(dir.join("app"), sandbox.join("app")).unwrap();
+            if legacy || own_path {
+                run(&sandbox, if retained { 38 } else { 14 });
+            } else {
+                // DT_RUNPATH is direct-only. Even an earlier interposer cannot
+                // supply the missing DT_NEEDED edge and version definition.
+                let out = Command::new(sandbox.join("app")).env_clear().output().unwrap();
+                assert_eq!(out.status.code(), Some(127));
+                assert!(String::from_utf8_lossy(&out.stderr).contains(leaf));
+            }
+        }
+    }
+}

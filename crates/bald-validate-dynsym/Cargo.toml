@@ -13,6 +13,7 @@ workspace = true
 [dependencies]
 bald-validate-dispatch = { path = "../bald-validate-dispatch" }
 bald-validate-elf = { path = "../bald-validate-elf" }
+bald-validate-pie = { path = "../bald-validate-pie" }
 bald-validate-tls = { path = "../bald-validate-tls" }
 object = { version = "0.38.1", default-features = false, features = ["elf"] }
 

@@ -6,6 +6,7 @@ pub mod gc;
 const SHN_ABS: usize = 0xfff1;
 const SHN_COMMON: usize = 0xfff2;
 use bald_validate_placement::{Location, ordinary::family};
+use bald_validate_startup::{is_boundary, is_data_limit};
 use gc::Discarded;
 
 type Locations = BTreeMap<(usize, usize), Location>;
@@ -45,7 +46,7 @@ pub struct Bindings<'a> {
     visibility: BTreeMap<&'a [u8], u8>,
     required: BTreeSet<&'a [u8]>,
     tls_helpers: BTreeSet<(usize, usize)>,
-    special: bool,
+    has_absolute: bool,
     ifunc: bool,
     absolute: BTreeMap<&'a [u8], (u64, u64, u8)>,
     commons: BTreeMap<&'a [u8], common::Common>,
@@ -121,7 +122,7 @@ impl<'a> Bindings<'a> {
             if obj.sections.get(s.section).is_some_and(|s| s.kind == 17) || discarded.contains(&(file, s.section)) {
                 continue;
             }
-            if is_warning(obj, s.section) || s.section == 0 && bald_validate_startup::is_boundary(s.name) {
+            if is_warning(obj, s.section) || s.section == 0 && is_boundary(s.name) {
                 continue;
             }
             if s.bind > 2
@@ -173,7 +174,7 @@ impl<'a> Bindings<'a> {
                 }
                 continue;
             }
-            self.special |= matches!(s.section, SHN_ABS | SHN_COMMON);
+            self.has_absolute |= s.section == SHN_ABS;
             if matches!(s.section, SHN_ABS | SHN_COMMON) && matches!(s.name, b"_start" | b"_init" | b"_fini") {
                 return Err(Error::Unsupported("absolute or common startup symbol".into()));
             }
@@ -214,7 +215,9 @@ impl<'a> Bindings<'a> {
     }
 
     pub fn has_special_definitions(&self, allow_ifunc: bool) -> bool {
-        self.special || self.ifunc && !allow_ifunc
+        // A COMMON overridden by a strong definition after resolve()
+        // does not allocate a slot. Its references use the regular winner.
+        self.has_absolute || !self.commons.is_empty() || self.ifunc && !allow_ifunc
     }
 
     pub fn complete(&mut self, defer_unresolved: bool) -> Result<(), Error> {
@@ -229,7 +232,10 @@ impl<'a> Bindings<'a> {
             return Err(Error::Unsupported("user-defined TLS resolver".into()));
         }
         self.resolve_commons();
-        if !defer_unresolved && let Some(&name) = self.required.iter().find(|name| !self.defs.contains_key(**name)) {
+        if !defer_unresolved
+            && let Some(&name) =
+                self.required.iter().find(|name| !self.defs.contains_key(**name) && !is_data_limit(name))
+        {
             return Err(Error::Contradiction(format!("unresolved strong name {:?}", label(name))));
         }
         if !shared && !self.defs.contains_key(b"_start".as_slice()) {
@@ -259,6 +265,10 @@ impl<'a> Bindings<'a> {
         self.visibility.insert(name, 2);
     }
 
+    pub fn defines(&self, name: &[u8]) -> bool {
+        self.defs.contains_key(name)
+    }
+
     pub fn winners(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
         self.defs.values().map(|d| (d.file, d.row))
     }
@@ -275,7 +285,7 @@ impl<'a> Bindings<'a> {
         }
         match self.defs.get(s.name) {
             Some(d) => Ok(Some((d.file, d.row))),
-            None if s.bind == 2 || bald_validate_startup::is_boundary(s.name) => Ok(None),
+            None if s.bind == 2 || is_boundary(s.name) || is_data_limit(s.name) => Ok(None),
             None => Err(Error::Contradiction(format!("unresolved {:?}", label(s.name)))),
         }
     }
@@ -360,7 +370,7 @@ impl<'a> Bindings<'a> {
             if s.kind == 10 && (s.bind == 0 || !self.defs.contains_key(s.name)) {
                 return Err(Error::Contradiction("unexplained IFUNC definition".into()));
             }
-            if bald_validate_startup::is_boundary(s.name) {
+            if is_boundary(s.name) {
                 continue;
             }
             if anchors && local(s) && matches!(s.name, b"_GLOBAL_OFFSET_TABLE_" | b"_DYNAMIC") {

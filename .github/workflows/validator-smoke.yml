@@ -63,6 +63,7 @@ jobs:
           python3 scripts/test_validator_cargo_edits.py
           python3 scripts/test_validator_cargo_build.py
           python3 scripts/test_validator_scale.py
+          python3 scripts/test_validator_corpus.py Corpus
       # Keep target/ fresh so --built checks the dependency files from this run.
       - name: Restore compiler cache
         id: compiler-cache
@@ -114,7 +115,7 @@ jobs:
           cargo test --locked -p bald-validate-history -p bald-validate-placement -p bald-validate-application
           cargo build --locked -p bald-validate-capture --example link_snapshot
           BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/debug/examples/link_snapshot" \
-            cargo test --locked -p bald-validate --test hosted_winner --test hosted_versions -- --ignored
+            cargo test --locked -p bald-validate --test hosted_winner --test hosted_versions --test hosted_order -- --ignored
           cargo test --locked -p bald-validate --test dynamic_history --test mixed
           python3 scripts/verify-validator-edits.py --linker "$BALD_INTERNAL_TEST_GC_LINKER" \
             --validator target/debug/bald-validate

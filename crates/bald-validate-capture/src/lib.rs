@@ -81,6 +81,7 @@ pub type Discover =
     fn(&Record, &[OsString], &mut dyn FnMut(&Path) -> io::Result<Vec<u8>>) -> io::Result<(Invocation, Vec<PathBuf>)>;
 
 pub struct Prepared {
+    generations: Vec<(PathBuf, Generation)>,
     sidecars: Vec<PathBuf>,
     manifest: Manifest,
     output: PathBuf,
@@ -111,35 +112,76 @@ pub fn digest(bytes: &[u8]) -> String {
     hex(&Sha256::digest(bytes))
 }
 
-fn stream(path: &Path, mut consume: impl FnMut(&[u8]) -> io::Result<()>) -> io::Result<String> {
-    if !path.metadata()?.is_file() {
+// Local capture guard only. Device/inode and times must never become replay
+// requirements. Reads change atime; ctime detects writes that restore mtime.
+#[derive(PartialEq)]
+struct Generation {
+    #[cfg(unix)]
+    identity: (u64, u64, i64, i64),
+    modified: Option<std::time::SystemTime>,
+    length: u64,
+}
+
+impl From<fs::Metadata> for Generation {
+    fn from(m: fs::Metadata) -> Self {
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt;
+        Self {
+            #[cfg(unix)]
+            identity: (m.dev(), m.ino(), m.ctime(), m.ctime_nsec()),
+            modified: m.modified().ok(),
+            length: m.len(),
+        }
+    }
+}
+
+fn changed(path: &Path) -> io::Error {
+    invalid(format!("file generation changed during capture: {}", path.display()))
+}
+
+fn stream(path: &Path, consume: impl FnMut(&[u8]) -> io::Result<()>) -> io::Result<String> {
+    read_generation(path, consume).map(|(hash, _)| hash)
+}
+
+fn read_generation(path: &Path, mut consume: impl FnMut(&[u8]) -> io::Result<()>) -> io::Result<(String, Generation)> {
+    let metadata = path.metadata()?;
+    if !metadata.is_file() {
         return Err(invalid(format!("not a regular file: {}", path.display())));
     }
-    let mut file = File::open(path)?;
+    let before = Generation::from(metadata);
+    // Only a missing initial lookup is evidence of a search miss.
+    let mut file = File::open(path).map_err(|e| if e.kind() == io::ErrorKind::NotFound { changed(path) } else { e })?;
+    if Generation::from(file.metadata()?) != before {
+        return Err(changed(path));
+    }
     let mut hash = Sha256::new();
     let mut buffer = vec![0; 65536];
     loop {
         let n = file.read(&mut buffer)?;
         if n == 0 {
-            return Ok(hex(&hash.finalize()));
+            if Generation::from(file.metadata()?) != before {
+                return Err(changed(path));
+            }
+            return Ok((hex(&hash.finalize()), before));
         }
         hash.update(&buffer[..n]);
         consume(&buffer[..n])?;
     }
 }
 
-fn driver_digest(path: &Path) -> io::Result<String> {
-    stream(path, |_| Ok(()))
-}
-
 // For ordinary path discovery before the link, ELF inputs and regular
 // archives introduce no additional paths. Retain a prefix only if it
 // contains a NUL (so it cannot be a valid response file). Keep all thin
 // archives, scripts and text intact. Always hash every byte.
-fn observe(path: &Path, files: &mut Vec<Observation>, prefix_only: bool) -> io::Result<Vec<u8>> {
+fn observe(
+    path: &Path,
+    files: &mut Vec<Observation>,
+    generations: &mut Vec<(PathBuf, Generation)>,
+    prefix_only: bool,
+) -> io::Result<Vec<u8>> {
     let mut data = Vec::new();
     let mut binary = false;
-    let hash = stream(path, |chunk| {
+    let hash = read_generation(path, |chunk| {
         if !binary {
             let prefix = &chunk[..128.min(chunk.len())];
             binary = prefix_only
@@ -149,6 +191,10 @@ fn observe(path: &Path, files: &mut Vec<Observation>, prefix_only: bool) -> io::
             data.extend_from_slice(if binary { prefix } else { chunk });
         }
         Ok(())
+    })
+    .map(|(hash, generation)| {
+        generations.push((path.to_owned(), generation));
+        hash
     });
     files.push(Observation { path: path.into(), sha256: hash.as_ref().ok().cloned() });
     hash.map(|_| data)
@@ -202,6 +248,11 @@ impl Record {
         {
             return Err(invalid("unexpected environment key in compiler record"));
         }
+        if [driver, &self.cwd].iter().any(|p| p.to_str().is_none_or(|s| s.contains('\0')))
+            || self.argv.iter().chain(self.environment.values()).any(|v| v.contains('\0'))
+        {
+            return Err(invalid("expected UTF-8 process arguments and paths without NUL"));
+        }
         if !driver.is_absolute() || !self.cwd.is_absolute() {
             return Err(invalid("expected absolute driver and working directory paths"));
         }
@@ -209,7 +260,9 @@ impl Record {
     }
 
     /// The caller identifies the actual executable and its argv[0] spelling.
-    /// Keep the working tree unchanged from this call through seal().
+    /// Keep the working tree unchanged from this call through seal(). The
+    /// recorder trusts the process to use these paths. Endpoint checks cannot
+    /// detect all temporary redirects, transient hits or coarse-clock writes.
     pub fn prepare(self, driver: &Path) -> io::Result<Prepared> {
         self.prepare_using(driver, ordinary, true)
     }
@@ -223,8 +276,11 @@ impl Record {
 
     fn prepare_using(self, driver: &Path, discover: Discover, prefix_only: bool) -> io::Result<Prepared> {
         let argv = self.arguments(driver)?;
+        let (driver_sha256, generation) = read_generation(driver, |_| Ok(()))?;
+        let mut generations = vec![(driver.to_owned(), generation)];
         let mut files = Vec::new();
-        let (link, sidecars) = discover(&self, &argv, &mut |path| observe(path, &mut files, prefix_only))?;
+        let (link, sidecars) =
+            discover(&self, &argv, &mut |path| observe(path, &mut files, &mut generations, prefix_only))?;
         let mut unique = BTreeSet::new();
         for path in &sidecars {
             if path == &link.output
@@ -238,12 +294,12 @@ impl Record {
             version: VERSION,
             record: self,
             driver: driver.into(),
-            driver_sha256: driver_digest(driver)?,
+            driver_sha256,
             files,
             unchecked: link.unchecked,
             output_sha256: String::new(),
         };
-        Ok(Prepared { manifest, output: link.output, sidecars })
+        Ok(Prepared { generations, manifest, output: link.output, sidecars })
     }
 }
 
@@ -302,7 +358,7 @@ impl Prepared {
             return Err(invalid("missing prior snapshot"));
         }
         let manifest = &mut self.manifest;
-        if driver_digest(&manifest.driver)? != manifest.driver_sha256 {
+        if stream(&manifest.driver, |_| Ok(()))? != manifest.driver_sha256 {
             return Err(invalid("linker changed during capture"));
         }
         // The adapter derives these paths again on replay. The bytes use
@@ -311,8 +367,9 @@ impl Prepared {
             if !path.symlink_metadata()?.is_file() {
                 return Err(invalid("expected a regular auxiliary output"));
             }
-            let sha256 = Some(stream(&path, |_| Ok(()))?);
-            manifest.files.push(Observation { path, sha256 });
+            let (hash, generation) = read_generation(&path, |_| Ok(()))?;
+            self.generations.push((path.clone(), generation));
+            manifest.files.push(Observation { path, sha256: Some(hash) });
         }
         let mut staged = BTreeSet::new();
         if prelinked {
@@ -374,6 +431,11 @@ impl Prepared {
                 fs::remove_file(pending)?;
             } else {
                 fs::rename(pending, dir.join(&manifest.output_sha256))?;
+            }
+        }
+        for (path, expected) in self.generations {
+            if Generation::from(path.metadata()?) != expected {
+                return Err(changed(&path));
             }
         }
         let bytes = serde_json::to_vec_pretty(manifest)?;

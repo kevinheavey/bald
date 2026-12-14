@@ -16,7 +16,7 @@ const PROVIDER: &str = r#"
 __thread int left_token=11, common_token=101;
 __thread int left_zero;
 __attribute__((constructor)) static void init(void){puts("left");}
-static __thread int local;
+static __thread int local __attribute__((tls_model("local-dynamic")));
 int left(void){return left_token+common_token+left_zero+local++;}
 #else
 __thread int right_token=23, common_token=202;
@@ -30,8 +30,9 @@ const CLIENT: &str = r#"
 #include <stdio.h>
 extern __thread int left_token, right_token, common_token;
 extern int left(void), right(void);
+static __thread volatile int own __attribute__((aligned(64),tls_model("local-exec"))) = 37;
 static void *task(void *p){
- printf("%d %d %d %d %d\n",left_token,right_token,common_token,left(),right());
+ printf("%d %d %d %d %d %d\n",left_token,right_token,common_token,left(),right(),own);
  return p;
 }
 int main(void){
@@ -39,6 +40,7 @@ int main(void){
  left_token=33;
  right_token=44;
  common_token+=5;
+ own+=6;
  task(NULL);
  if (pthread_create(&thread,NULL,task,NULL)) return 1;
  return pthread_join(thread,NULL);
@@ -97,7 +99,7 @@ fn hosted_tls_module_identity_and_interposition() {
             let result = Command::new(dir.join("app")).env_clear().env("LD_LIBRARY_PATH", dir).output().unwrap();
             assert!(result.status.success(), "{result:?}");
             let expected = format!(
-                "{order}\n33 44 {} {} {}\n11 23 {initial} {} {}\n",
+                "{order}\n33 44 {} {} {} 43\n11 23 {initial} {} {} 37\n",
                 initial + 5,
                 initial + 38,
                 initial + 49,
@@ -162,6 +164,16 @@ fn mutations(saved: &Replay) {
     }
     reject(&bad, "expected target");
     if !shared {
+        // The import displacements coexist with a cache-line-aligned
+        // static module. Keep all TPOFF64 imports intact but halve its
+        // required alignment, changing the TP-relative local layout.
+        let header = elf.segments.iter().position(|p| p.kind == 7).unwrap();
+        assert_eq!(elf.segments[header].align, 64);
+        let align = elf.phoff as usize + header * 56 + 48;
+        let mut bad = saved.image.clone();
+        bad[align] = 32;
+        let error = validate_invocation(&saved.invocation, &bad).unwrap_err();
+        assert!(matches!(&error, Error::Contradiction(s) if s.contains("TLS")), "{error}");
         let dynamic = section(&elf, b".dynamic");
         let offsets = dynamic
             .data

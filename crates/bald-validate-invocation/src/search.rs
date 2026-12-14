@@ -22,12 +22,15 @@ pub(crate) fn resolve(
     directories: &[PathBuf],
     operand: Operand<'_>,
     script: Option<&Path>,
+    included: bool,
     files: &mut Files<'_>,
 ) -> Result<(PathBuf, Input), Error> {
     let Operand { name, library, state, group } = operand;
     let mut missing = Vec::new();
     let (logical, path, bytes) = if library || script.is_some() {
-        let paths = if !library && let Some(origin) = script {
+        let paths = if included {
+            std::iter::once(PathBuf::from(name)).chain(directories.iter().map(|dir| dir.join(name))).collect()
+        } else if !library && let Some(origin) = script {
             roots.script_paths(directories, origin, name).map_err(Unsupported)?
         } else {
             // A .a in an earlier directory beats a .so in a later one.

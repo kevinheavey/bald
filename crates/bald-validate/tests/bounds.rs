@@ -90,3 +90,110 @@ fn lld_mode_hidden_bounds_and_absent_array_anchors() {
     let output = fs::read(dir.join("out")).unwrap();
     assert_eq!(validate_invocation(&command, &output).unwrap().fields, 7);
 }
+
+#[test]
+fn readonly_registry_has_exact_bounds_after_alignment() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fs::write(
+        dir.join("first.c"),
+        r#"
+extern const int __start_plugins[], __stop_plugins[];
+const int *table[]={__start_plugins,__start_plugins+1,__stop_plugins};
+const int first __attribute__((section("plugins"),aligned(4)))=17;
+void _start(void){}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.join("second.c"),
+        r#"
+const int second __attribute__((section("plugins"),aligned(32)))=29;
+"#,
+    )
+    .unwrap();
+    run(
+        dir,
+        Command::new("gcc").args(["-c", "-O2", "-fno-asynchronous-unwind-tables", "-fno-pie", "first.c", "second.c"]),
+    );
+    let a = fs::read(dir.join("first.o")).unwrap();
+    let b = fs::read(dir.join("second.o")).unwrap();
+    for stripped in [false, true] {
+        let options = Options { stripped, ..Default::default() };
+        let out = link(dir, &["first.o", "second.o"], false, stripped);
+        let validate = |image: &[u8]| validate(&options, &[&a, &b], image);
+        assert_eq!(validate(&out).unwrap().fields, 3);
+        let elf = parse(&out).unwrap();
+        let section = |name: &[u8]| elf.sections.iter().find(|s| s.name == name).unwrap();
+        let registry = section(b"plugins");
+        assert_eq!((registry.align, registry.size), (32, 36));
+        let base = registry.offset as usize;
+        let mut bad = out.clone();
+        bad.swap(base, base + 32);
+        assert!(matches!(validate(&bad), Err(Error::Contradiction(_))));
+        bad = out.clone();
+        bad[base + 4] = 1;
+        assert!(matches!(validate(&bad),Err(Error::Contradiction(s)) if s.contains("padding")));
+        let pointers = section(b".data");
+        for (i, value) in [registry.addr, registry.addr + 4, registry.addr + 36].into_iter().enumerate() {
+            let field = pointers.offset as usize + 8 * i;
+            assert_eq!(out[field..field + 8], value.to_le_bytes());
+            let mut bad = out.clone();
+            let stale = (value ^ 4).to_le_bytes();
+            bad[field..field + 8].copy_from_slice(&stale);
+            assert!(matches!(validate(&bad),Err(Error::Contradiction(s)) if s.contains("expected target")));
+            if !stripped && i != 1 {
+                let name = if i == 0 { b"__start_plugins".as_slice() } else { b"__stop_plugins" };
+                let row = elf.symbols.iter().position(|s| s.name == name).unwrap();
+                let at = section(b".symtab").offset as usize + row * 24 + 8;
+                bad[at..at + 8].copy_from_slice(&stale);
+                assert!(matches!(validate(&bad),Err(Error::Contradiction(s)) if s.contains("invalid output boundary")));
+            }
+        }
+    }
+}
+
+#[test]
+fn default_data_limits_respect_alignment_and_driver_padding() {
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    assemble(
+        dir,
+        "ranges.o",
+        r#"
+.globl _start
+_start:
+.quad _edata, __bss_start, _end
+.data
+.byte 1,2,3
+.bss
+.balign 32
+.zero 5
+"#,
+    );
+    for (driver, extent) in [("ld.bfd", 8), ("ld.lld", 5)] {
+        let args = [driver, "--no-fork", "--no-incremental", "-static", "-o", "out", "ranges.o"];
+        let cmd = capture(dir, &args.map(Into::into)).unwrap();
+        run(dir, Command::new(fs::canonicalize(&linker).unwrap()).arg0(driver).args(&args[1..]));
+        let out = fs::read(dir.join("out")).unwrap();
+        assert_eq!(validate_invocation(&cmd, &out).unwrap().fields, 3);
+        let elf = parse(&out).unwrap();
+        let section = |name: &[u8]| elf.sections.iter().find(|s| s.name == name).unwrap();
+        let data = section(b".data").addr;
+        let bss = section(b".bss").addr;
+        assert_eq!(bss, data + 32);
+        for (index, value) in [data + 3, bss, bss + extent].into_iter().enumerate() {
+            let name = [b"_edata".as_slice(), b"__bss_start", b"_end"][index];
+            let row = elf.symbols.iter().position(|s| s.name == name).unwrap();
+            let mut bad = out.clone();
+            for at in
+                [section(b".text").offset as usize + 8 * index, section(b".symtab").offset as usize + 24 * row + 8]
+            {
+                assert_eq!(out[at..at + 8], value.to_le_bytes());
+                bad[at..at + 8].copy_from_slice(&(value - 1).to_le_bytes());
+                assert!(matches!(validate_invocation(&cmd, &bad), Err(Error::Contradiction(_))));
+            }
+        }
+    }
+}
