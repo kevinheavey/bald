@@ -17,6 +17,26 @@ fn section() -> Placement {
     Placement { out_sec, offset: kani::any() }
 }
 
+// The filters and map are stateless. Check what gets appended after
+// any enumerated prefix, including sections past the ELF short index.
+fn check_next_table(file: u32, target: OutputSectionId) {
+    let index: u32 = kani::any();
+    let size: u64 = kani::any();
+    let placement = section();
+    let mapped = placement.out_sec == target.into();
+    let expected = (mapped && size > 0).then_some(super::InputSectionId::from_u32(file, index));
+    let read = std::cell::Cell::new(false);
+    let next = std::iter::once((index as usize, &placement));
+    let mut tables = super::tables(file as usize, next, target, |i| {
+        assert!(!read.replace(true) && i == index as usize);
+        size
+    });
+    let actual = tables.next();
+    assert!(actual == expected);
+    assert!(tables.next().is_none() && read.get() == mapped);
+    kani::cover!(index > u32::from(u16::MAX) && actual.is_some(), "extended section index retained");
+}
+
 // The per-file iterator that feeds the parallel collector. Check the
 // entire sequence against the placement tags, independent of decoding.
 #[kani::proof]
@@ -24,10 +44,11 @@ fn section() -> Placement {
 fn only_mapped_nonempty_tables_reach_the_planner() {
     let file: u32 = kani::any();
     let target = output();
+    check_next_table(file, target);
     let placements = [section(), section(), section(), section()];
     let sizes: [u64; 4] = kani::any();
     let n = kani::any_where(|n: &usize| *n <= placements.len());
-    let mut tables = super::tables(file as usize, &placements[..n], target, |i| {
+    let mut tables = super::tables(file as usize, placements[..n].iter().enumerate(), target, |i| {
         assert!(placements[i].out_sec == target.into());
         sizes[i]
     });
@@ -61,7 +82,7 @@ fn only_mapped_nonempty_tables_reach_the_planner() {
 // Model the ordered collection of two files. Once the plan succeeds,
 // dropping its inputs must preserve all offsets and other placements.
 #[kani::proof]
-#[kani::unwind(6)]
+#[kani::unwind(5)]
 fn retiring_the_plan_only_changes_contributing_sections() {
     let target = output();
     let before = [[section(), section()], [section(), section()]];
@@ -69,7 +90,7 @@ fn retiring_the_plan_only_changes_contributing_sections() {
     let mut inputs = [super::InputSectionId::from_u32(0, 0); 4];
     let mut n = 0;
     for file in 0..2 {
-        for input in super::tables(file, &before[file], target, |i| sizes[file][i]) {
+        for input in super::tables(file, before[file].iter().enumerate(), target, |i| sizes[file][i]) {
             inputs[n] = input;
             n += 1;
         }

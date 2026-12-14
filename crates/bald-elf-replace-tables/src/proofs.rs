@@ -34,15 +34,23 @@ fn tls_headers_track_each_class_after_rebuilding() {
     let zero_index = 1 - data_index;
     let has_data: bool = kani::any();
     let has_zero: bool = kani::any();
+    // Place the observed header at any index among two independent
+    // neighbors. A copy from either can change the probed byte.
     let raw: [u8; 64] = kani::any();
     let old = Section::read(&raw, 0).unwrap();
-    let mut sections = [old; 3];
+    let neighbor = || Section::read(&kani::any::<[u8; 64]>(), 0).unwrap();
+    let (a, b) = (neighbor(), neighbor());
+    let i = kani::any_where(|i: &usize| *i < 3);
+    let mut sections = match i {
+        0 => [old, a, b],
+        1 => [a, old, b],
+        _ => [a, b, old],
+    };
     bald_elf_replace_headers::refresh_tls(&mut sections, alignments, |name| match name {
         b".tdata" => has_data.then_some(data_index),
         b".tbss" => has_zero.then_some(zero_index),
         _ => panic!("unexpected TLS section"),
     });
-    let i = kani::any_where(|i: &usize| *i < 3);
     let expected = if fresh && has_zero && i == zero_index {
         zero
     } else if fresh && has_data && i == data_index {
@@ -68,6 +76,10 @@ fn tls_headers_track_each_class_after_rebuilding() {
     kani::cover!(
         fresh && data > zero && zero > 1 && has_zero && i == zero_index && emitted != old.align,
         ".tbss has weaker alignment"
+    );
+    kani::cover!(
+        fresh && has_data && i == data_index && i == 1 && probe == 0 && bytes[0] != a.name as u8,
+        "preserve a distinct .tdata name"
     );
     kani::cover!(fresh && !has_data && has_zero && data == 1, "zero-only image");
     kani::cover!(fresh && has_data && !has_zero && zero == 1, "initialized-only image");

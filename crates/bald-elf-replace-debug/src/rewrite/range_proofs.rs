@@ -1,6 +1,6 @@
 // Input after ELF decoding. One unchanged object owns section 1,
 // whose address is saved. Section 2 becomes live or stays dead.
-// The output contains one 64-byte DWARF32 .debug_aranges record.
+// The output contains one or two 64-byte DWARF32 .debug_aranges records.
 use self as bald_elf_replace_plan;
 use super::{Resolved, STB_LOCAL, empty_ranges};
 const NAME: &[u8] = b".debug_aranges";
@@ -69,15 +69,24 @@ fn revived_section_replaces_the_old_range_set() {
     let replacement: u64 = kani::any();
     let (u, v): (u64, u64) = kani::any();
     kani::assume(u <= u64::MAX - retained && u <= u64::MAX - replacement && v <= u64::MAX - placed);
-    let mut previous = [0u8; LEN];
+    let pair: bool = kani::any();
+    let bytes_used = if pair { 2 * LEN } else { LEN };
+    let mut previous = [0u8; 2 * LEN];
     previous[0] = 60;
     previous[4] = 2;
     previous[10] = 8;
     previous[16..24].copy_from_slice(&retained.to_le_bytes());
     previous[24] = 1;
+    previous[LEN] = 60;
+    previous[LEN + 4] = 2;
+    previous[LEN + 6] = 1;
+    previous[LEN + 10] = 8;
+    previous[LEN + 16..LEN + 24].copy_from_slice(&placed.to_le_bytes());
+    previous[LEN + 24] = 1;
 
     let object = Object { symbols: &[Symbol { shndx: 1, value: u }, Symbol { shndx: 2, value: v }] };
-    let old = Old { present: unchanged.then_some(Present(retained)), debug: vec![(NAME.to_vec(), 0, LEN as u64)] };
+    let old =
+        Old { present: unchanged.then_some(Present(retained)), debug: vec![(NAME.to_vec(), 0, bytes_used as u64)] };
     let laid = Laid {
         live: [false, !unchanged, revived || !unchanged],
         address: [None, (!unchanged).then_some(replacement), Some(placed)],
@@ -93,16 +102,18 @@ fn revived_section_replaces_the_old_range_set() {
         kani::cover!(unchanged && !revived, "object needs no rewrite");
         return;
     };
-    assert!(name.as_ptr() == old.debug[0].0.as_ptr() && *at == 0 && *len == 64);
+    assert!(name.as_ptr() == old.debug[0].0.as_ptr() && *at == 0 && *len == bytes_used as u64);
     let mut bytes = previous;
-    empty_ranges(&mut bytes).unwrap();
-    let probe = usize::from(kani::any::<u8>() % 64);
-    assert!(bytes[probe] == if probe < 16 { previous[probe] } else { 0 });
+    empty_ranges(&mut bytes[..bytes_used]).unwrap();
+    let probe = usize::from(kani::any::<u8>() % 128);
+    let cleared = probe < bytes_used && probe % LEN >= 16;
+    assert!(bytes[probe] == if cleared { 0 } else { previous[probe] });
+    kani::cover!(pair && probe == LEN + 24 && unchanged, "second tuple length retired");
 
     // Each new tuple names a local code symbol. Check the two addresses
     // sent to the field encoder independently of the stale range set.
     let address = |s| {
-        let resolved = resolve_symbol(&object, &old, &laid, &[0], &[(0, 64)], s).unwrap();
+        let resolved = resolve_symbol(&object, &old, &laid, &[0], &[(0, bytes_used as u64)], s).unwrap();
         let Resolved::Address(addr) = resolved else { unreachable!() };
         addr
     };

@@ -131,39 +131,55 @@ fn reserved_push<T, A: std::alloc::Allocator>(list: &mut Vec<T, A>, entry: T) {
     assert!(list.push_within_capacity(entry).is_ok());
 }
 
-// Two names in two objects. Each winner may have discarded copies
-// or strong references at the same symbol index in the other object.
+// Three files are the smallest domain where a permutation can differ
+// from its inverse. Each losing file can have a discarded copy or a
+// strong reference at the winning symbol's original index.
 #[kani::proof]
 #[kani::stub(std::vec::Vec::new, reserved)]
 #[kani::stub(std::vec::Vec::push, reserved_push)]
-#[kani::unwind(3)]
+#[kani::unwind(4)]
 fn permuted_definitions_follow_their_original_owners_once() {
     use super::{Symbol, Symbols};
-    let swap: bool = kani::any();
-    let order = if swap { [1, 0] } else { [0, 1] };
-    let x = usize::from(kani::any::<bool>());
-    let y = usize::from(kani::any::<bool>());
+    let permutation: u8 = kani::any();
+    let order: &[usize] = match permutation {
+        0 => &[0, 1],
+        1 => &[1, 0],
+        2 => &[0, 1, 2],
+        3 => &[1, 0, 2],
+        4 => &[0, 2, 1],
+        5 => &[2, 1, 0],
+        6 => &[1, 2, 0],
+        _ => &[2, 0, 1],
+    };
+    let x = kani::any_where(|i: &usize| *i < order.len());
+    let y = kani::any_where(|i: &usize| *i < order.len());
     let first = kani::any::<u32>() as usize;
     let second = kani::any::<u32>() as usize;
     kani::assume(first < second);
 
-    let copies: [bool; 2] = kani::any();
-    let other: [bool; 2] = kani::any();
+    let copies: [bool; 3] = kani::any();
+    let other: [bool; 3] = kani::any();
     let x_entry = |file: usize| Symbol::new(0, first, file == x || copies[file]);
     let y_entry = |file: usize| Symbol::new(2, second, file == y || other[file]);
-    let symbols =
-        Symbols { symbols: vec![x_entry(0), y_entry(0), x_entry(1), y_entry(1)], ranges: vec![(0, 2), (2, 4)] };
+    let mut symbols = Symbols {
+        symbols: vec![x_entry(0), y_entry(0), x_entry(1), y_entry(1), x_entry(2), y_entry(2)],
+        ranges: vec![(0, 2), (2, 4), (4, 6)],
+    };
+    symbols.ranges.truncate(order.len());
+    symbols.symbols.truncate(order.len() * 2);
     let mut slots = [Some(("x", (x, first))), None, Some(("y", (y, second)))];
-    symbols.move_definitions(&mut slots, &order);
+    symbols.move_definitions(&mut slots, order);
     let (name, (new_x, i)) = slots[0].unwrap();
     let (other_name, (new_y, j)) = slots[2].unwrap();
     assert!(order[new_x] == x && order[new_y] == y);
     assert!(i == first && j == second && name == "x" && other_name == "y");
     assert!(slots[1].is_none());
 
+    let swap = permutation == 1;
     kani::cover!(swap && x == 1 && copies[0], "winner swaps with discarded copy");
     kani::cover!(swap && y == 1 && !other[0], "winner swaps with strong reference");
-    kani::cover!(!swap && x != y, "owners do not move");
+    kani::cover!(new_x == x && new_y == y && x != y, "owners do not move");
+    kani::cover!(permutation == 6 && x == 2 && new_x == 1 && copies[1], "cycle passes a discarded copy");
     kani::cover!(new_x == y && new_y == x && x != y, "different winners exchange places");
     kani::cover!(new_x == new_y && new_x != x, "two winners in one moved file");
 }

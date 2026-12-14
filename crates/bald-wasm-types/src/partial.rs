@@ -164,8 +164,18 @@ fn partial_table_marker_preserves_unrelocated_calls_at_zero() {
         Operand { kind: Kind::Type, start: 2, end: 7, index: kani::any() },
         Operand { kind: Kind::TableUse, start: 7, end: if short { 8 } else { 12 }, index: 0 },
     ];
-    let code = [Chunk { discarded, bytes: &operands, relocs: &[Reloc { kind: 6 }] }];
-    let partial = Object { tables: &imports[..1], symbols: &symbols, table_types: &types, code: &code };
+    // A prior discarded call or a live relocated call cannot settle the
+    // decision for the rest of the function bodies.
+    let prefix: bool = kani::any();
+    let skipped: bool = kani::any();
+    let mut first = operands;
+    first[1].end = 12;
+    let code = [
+        Chunk { discarded: skipped, bytes: &first, relocs: &[Reloc { kind: 6 }] },
+        Chunk { discarded, bytes: &operands, relocs: &[Reloc { kind: 6 }] },
+    ];
+    let code = &code[usize::from(!prefix)..];
+    let partial = Object { tables: &imports[..1], symbols: &symbols, table_types: &types, code };
     let refs = [(0, 0), (0, 1)];
     let Ok(layout) = Tables::layout(&[partial], &refs, &[vec![]], None, Some((false, examples::table(0)))) else {
         panic!("valid table layout rejected")
@@ -180,6 +190,8 @@ fn partial_table_marker_preserves_unrelocated_calls_at_zero() {
     assert!(layout.definitions[expected as usize].minimum == 0);
     assert!(layout.definitions[(1 - expected) as usize].minimum == 1);
     assert!(symbols[0].flags == (flags | if legacy { 0x80 } else { 0 }));
+    kani::cover!(pin && prefix && !skipped, "implicit call after a relocated call");
+    kani::cover!(pin && prefix && skipped, "implicit call after a discarded chunk");
     kani::cover!(pin && !already_marked, "legacy call needs a new marker");
     kani::cover!(pin && already_marked, "prior no-strip flag preserved");
     kani::cover!(short && discarded, "discarded call cannot pin");

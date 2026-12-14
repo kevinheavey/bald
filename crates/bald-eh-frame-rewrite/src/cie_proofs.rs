@@ -28,6 +28,10 @@ fn unexpected_insert(_: &mut super::Record, _: super::Augmentation, _: usize, _:
 
 #[allow(dead_code, reason = "Kani substitution")]
 fn nops(bytes: &[u8], at: usize, _: usize) -> anyhow::Result<Vec<usize>> {
+    if bytes.len() == 28 {
+        assert_eq!(at, 28);
+        return Ok(Vec::new());
+    }
     let register = if bytes[8] == 4 { 16 } else { 14 };
     let wide = bytes[8] != 1 && bytes[register] >= 128;
     assert_eq!(at, register + 3 + usize::from(wide));
@@ -98,4 +102,32 @@ fn cie_rewrite_changes_exactly_the_fde_encoding() {
         kani::cover!(version == 1 && raw[14] >= 128 && width == 8, "v1 high return register");
         kani::cover!(version == 3 && wide && width == 4, "v3 extended register");
     }
+}
+
+#[kani::stub(super::insert_encoding, unexpected_insert)]
+#[kani::stub(super::cfi::locations, nops)]
+#[kani::proof]
+#[kani::stub(bald_error::implementation::missing, diagnostics::reject)]
+#[kani::stub(bald_error::implementation::literal, diagnostics::reject)]
+#[kani::stub(bald_error::implementation::message, diagnostics::message)]
+#[kani::stub(bald_error::implementation::integer_context, diagnostics::integer)]
+#[kani::stub(std::fmt::format, diagnostics::format)]
+#[kani::stub(<anyhow::Error as std::ops::Drop>::drop, diagnostics::drop)]
+#[kani::unwind(11)]
+fn conversion_preserves_signed_data_alignment() {
+    // A ten-byte data alignment ends with one bit and its sign
+    // extension. Conversion must pass over it without changing it.
+    let mut full: [u8; 28] = kani::any();
+    full[..15].copy_from_slice(&[24, 0, 0, 0, 0, 0, 0, 0, 4, b'z', b'R', 0, 8, 0, 1]);
+    for byte in &mut full[15..24] {
+        *byte |= 128;
+    }
+    full[24] = if kani::any() { 0x7f } else { 0 };
+    full[25..].copy_from_slice(&[16, 1, 0]);
+    let Ok(Some(plan)) = super::cie(&full, 8, false) else { panic!("valid data alignment rejected") };
+    full[27] = 0x1c;
+    let probe = kani::any_where(|p: &usize| *p < full.len());
+    assert!(plan.encoding == 0x1c && plan.record.bytes.len() == full.len());
+    assert!(plan.record.bytes[probe] == full[probe]);
+    kani::cover!(full[24] == 0x7f && plan.encoding == 0x1c, "negative ten-byte data alignment before conversion");
 }

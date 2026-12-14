@@ -30,7 +30,14 @@ fn object(machine: u16, sections: &[Section], symbols: &[(&(u8, u8), i16, u8)]) 
         let width = if machine == IMAGE_FILE_MACHINE_I386 { 4 } else { 8 };
         assert!(sections[0].name == b".idata$5" && sections[0].data.len() == width);
         assert!(sections[1].name == b".idata$4" && sections[1].data.len() == width);
-        assert!(index == 3 && sections[2].name == b".idata$7");
+        let at = usize::from(kani::any::<u8>()) % width;
+        for slot in &sections[..2] {
+            assert!(slot.data[at] == 0 && slot.relocations.is_empty());
+            assert!(slot.characteristics == DATA | if width == 4 { ALIGN_4 } else { ALIGN_8 });
+        }
+        let dll = &sections[2];
+        assert!(index == 3 && dll.name == b".idata$7" && dll.data == b"x\0");
+        assert!(dll.characteristics == ALIGN_2 | DATA && dll.relocations.is_empty());
     } else {
         assert!(sections.len() == 1 && sections[0].name == b".idata$3");
     }

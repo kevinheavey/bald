@@ -163,3 +163,28 @@ fn version_four_sizes_precede_the_scan_fields() {
     kani::cover!(gnu && n == 13, "truncated segment size");
     kani::cover!(gnu && raw[12] == word as u8 && raw[13] > 0 && n == end, "segmented v4");
 }
+
+#[kani::proof]
+#[kani::unwind(11)]
+fn signed_data_alignment_agrees_in_scan_and_replacement() {
+    use super::augmentation::{AugmentationScan, CieErrorKind, fde_encoding, replacement_cie};
+
+    // At bit 63 a signed LEB must end in 0 or 0x7f. Compare the
+    // replacement parser and the ordinary scanner against that rule.
+    let mut full: [u8; 28] = kani::any();
+    full[..15].copy_from_slice(&[24, 0, 0, 0, 0, 0, 0, 0, 4, b'z', b'R', 0, 8, 0, 1]);
+    for byte in &mut full[15..24] {
+        *byte |= 128;
+    }
+    full[25..27].copy_from_slice(&[16, 1]);
+    let scan = fde_encoding(&full, 8, AugmentationScan::All);
+    let patch = replacement_cie(&full).map(|cie| cie.fde);
+    assert!(patch == scan);
+    if matches!(full[24], 0 | 0x7f) {
+        assert!(scan == Ok(full[27]));
+    } else {
+        let error = scan.unwrap_err();
+        assert!(error.kind() == CieErrorKind::MalformedLeb128 && error.offset() == 25);
+    }
+    kani::cover!(full[24] == 0x7f && patch.is_ok(), "negative ten-byte data alignment survives replacement");
+}

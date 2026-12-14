@@ -123,16 +123,22 @@ fn no_object_edits_still_require_valid_compiler_pdb_growth() {
     let used: bool = kani::any();
     let has_server: bool = kani::any();
     let has_pdb: bool = kani::any();
-    let server = (if used { "a" } else { "b" }, &now[..length as usize]);
-    let servers = has_server.then_some(server);
+    // At most one of two changed servers belongs to this link. The
+    // foreign server can precede the one whose prefix must be checked.
+    let both = has_server && kani::any();
+    let mine = ("a", &now[..length as usize]);
+    // Production enumerates the changed paths in BTreeMap order.
+    let foreign = (if used { "b" } else { "0" }, if both { &[][..] } else { &now[..length as usize] });
+    let changed = if used { [mine, foreign] } else { [foreign, mine] };
+    let servers = &changed[..usize::from(has_server) + usize::from(both)];
     let pdb = has_pdb.then_some(Pdb { bytes: &old, file: kani::any() });
     let (edited, removed, gone): (bool, bool, bool) = kani::any();
     let one = |present: bool| if present { &[()][..] } else { &[][..] };
-    let result = unchanged(one(edited), one(removed), one(gone), servers.as_slice(), pdb);
+    let result = unchanged(one(edited), one(removed), one(gone), servers, pdb);
 
     let none = !edited && !removed && !gone;
     let preserved = length >= 2 && old[0] == now[0] && old[1] == now[1];
-    let shared = none && has_server && has_pdb && used;
+    let shared = none && has_server && has_pdb && (used || both);
     let refuse = !edited && has_server && (removed || gone) || shared && !preserved;
     assert!(result.is_err() == refuse);
     assert!(result.ok() == (!refuse).then_some(none));
@@ -140,6 +146,7 @@ fn no_object_edits_still_require_valid_compiler_pdb_growth() {
     kani::cover!(shared && old[0] == now[0] && old[1] != now[1] && length >= 2, "old record rewritten");
     kani::cover!(shared && old[0] != now[0] && length == 3, "new compiler PDB GUID");
     kani::cover!(shared && length == 1, "missing old record");
-    kani::cover!(none && has_server && has_pdb && !used && length == 0, "unused damaged server ignored");
+    kani::cover!(none && has_server && has_pdb && !used && !both && length == 0, "unused damaged server ignored");
+    kani::cover!(shared && both && !used && !preserved, "second server was rewritten");
     kani::cover!(has_server && !edited && removed, "removal without selected objects");
 }

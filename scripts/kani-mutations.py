@@ -240,9 +240,11 @@ def replay_batch(root, cases):
 
 
 def parallel_batches(cases):
-    # Response expansion needs several GiB. Keep it and the trace-heavy
-    # directory and lookup proofs alone on the runner.
-    exclusive = {"bald-response", "bald-pdb-msf", "bald-layout-dyn-gnu-order"}
+    # X196 and X213 can each use over 4 GiB. Run them alone like
+    # response expansion and the trace-heavy directory and lookup proofs.
+    exclusive = {
+        "bald-response", "bald-pdb-msf", "bald-layout-dyn-gnu-order", "bald-wasm-types", "bald-args-parse-b",
+    }
     shared = {case.name: case for case in cases if case.proof.parts[1] not in exclusive}
     _, workers = balanced_shards(mutation_groups(shared.values()), 2)
     if len(workers) < 2:

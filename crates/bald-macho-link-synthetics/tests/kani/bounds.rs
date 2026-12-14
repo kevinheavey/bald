@@ -108,8 +108,12 @@ fn routed_section_bounds_bracket_the_same_output() {
     let size: u64 = kani::any();
     kani::assume(size <= u64::MAX - addr);
     let target = OutSec { segname: seg, sectname: sect, addr, extent: size.into(), zerofill: false };
-    let decoy = OutSec { segname: "__ALT", sectname: sect, addr: 0, extent: 0.into(), zerofill: false };
-    let pair = [decoy, target];
+    // A near match may share either component, in either position.
+    let same_segment: bool = kani::any();
+    let (segname, sectname) = if same_segment { (seg, "__alt") } else { ("__ALT", sect) };
+    let decoy = OutSec { segname, sectname, addr: 0, extent: 0.into(), zerofill: false };
+    let first: bool = kani::any();
+    let pair = if first { [target, decoy] } else { [decoy, target] };
     let mut output = Vec { pair, added: 0 };
 
     let left = 0;
@@ -119,9 +123,11 @@ fn routed_section_bounds_bracket_the_same_output() {
     let end = SectionBoundary::bind(right, "__DATA", raw, true, &mut output, &routing);
     assert!(output.len() == 2);
     assert!(start.name == left && end.name == right);
-    assert!(start.section.index() == 1 && start.section == end.section);
+    assert!(start.section.index() == usize::from(!first) && start.section == end.section);
     assert!(start.address(&output) == addr);
     assert!(end.address(&output) == addr + size);
+    kani::cover!(!first && same_segment && rename_section, "same segment before a renamed section");
+    kani::cover!(first && implicit, "routed section precedes decoy");
     kani::cover!(implicit && !rename_segment && size > 0, "automatic move");
     kani::cover!(implicit && rename_segment && size > 0, "move followed by segment rename");
     kani::cover!(rename_section && data_const == Some(true) && size > 0, "rename overrides move");

@@ -58,7 +58,7 @@ fn record_settled_output(path: &Path, identity: u64) {
     assert!(path.settled.replace(Some(identity)).is_none());
 }
 fn settle_output_best_effort(path: &Path) {
-    path.retried.set(true);
+    assert!(!path.retried.replace(true));
 }
 
 mod bald_output_stat {
@@ -147,6 +147,10 @@ fn refresh_cannot_certify_a_replacement_after_failed_capture() {
     assert!(result.is_ok() == header.update_ok);
     assert!(identity == permitted.then_some(before));
     assert!(out.retried.get() == (!captured && !releasing));
+    // Later callers must neither settle again nor observe a new identity.
+    out.current.set(Some(after));
+    assert!(output_identity(&par, &out, &out) == identity);
+    kani::cover!(!releasing && !captured && before != after && identity.is_some(), "retry caches the first identity");
     kani::cover!(releasing && !stat_ok && touch && before != after && result.is_ok(), "failed stat then replacement");
     kani::cover!(releasing && !touch && before != after && result.is_ok(), "failed touch then replacement");
     kani::cover!(releasing && captured && before != after && result.is_ok(), "pre-release identity retained");

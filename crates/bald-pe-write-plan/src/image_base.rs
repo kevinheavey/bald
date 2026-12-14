@@ -13,6 +13,10 @@ pub fn auto_image_base(output: &str, i386: bool, start: Option<u64>) -> u64 {
     }
     hash = hash.wrapping_add(len + (len << 17));
     hash ^= hash >> 2;
+    base_from_hash(hash, i386, start)
+}
+
+fn base_from_hash(hash: u64, i386: bool, start: Option<u64>) -> u64 {
     // GNU ld's pe.em and pep.em: the 32-bit range is smaller, and the
     // 32-bit ImageBase field truncates a sum past 4 GiB.
     if i386 {
@@ -39,4 +43,23 @@ mod tests {
         assert_eq!(super::auto_image_base("a.dll", true, Some(0x6000_0000)), 0x64d8_0000);
         assert_eq!(super::auto_image_base("a.dll", true, Some(0xffff_f000)), 0x04d7_f000);
     }
+}
+
+// Treat the completed hash as unconstrained. Check the exact slot and
+// field truncation independently of the name length or character set.
+#[cfg(kani)]
+#[kani::proof]
+fn automatic_base_matches_every_final_hash() {
+    let (hash, i386, start): (u64, bool, Option<u64>) = kani::any();
+    let base = base_from_hash(hash, i386, start);
+    let (origin, offset) = if i386 {
+        (start.unwrap_or(0x6150_0000), (hash / 4 % 1024) * 262_144)
+    } else {
+        (start.unwrap_or(0x1_c000_0000), (hash % 131_072) * 65_536)
+    };
+    let exact = u128::from(origin) + u128::from(offset);
+    let expected = if i386 { u64::from(exact as u32) } else { exact as u64 };
+    assert!(base == expected);
+    kani::cover!(i386 && exact > u128::from(u32::MAX) && offset == 0x0ffc_0000, "last PE32 slot wraps");
+    kani::cover!(!i386 && exact > u128::from(u64::MAX), "PE32+ wraps");
 }

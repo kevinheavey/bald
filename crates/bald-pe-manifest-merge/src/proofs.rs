@@ -5,7 +5,7 @@ include!("rules.rs");
 // Both parsed trees have a single path with a single attribute at the
 // leaf. Store that shape on the stack. Each parent receives at most
 // one child, so an append is observable via the count and its contents
-// are never read by the merge. Any append on success violates the oracle.
+// are never read by the merge. Only an unrelated namespace should append.
 #[derive(Default, PartialEq)]
 struct Name(&'static str);
 impl Name {
@@ -88,6 +88,7 @@ impl<'a> IntoIterator for Children<'a> {
     }
 }
 
+const FOREIGN: &str = "urn:other";
 const VERSIONS: [&str; 3] =
     ["urn:schemas-microsoft-com:asm.v1", "urn:schemas-microsoft-com:asm.v2", "urn:schemas-microsoft-com:asm.v3"];
 macro_rules! node {
@@ -131,6 +132,7 @@ const _: () = {
         REPEATED,
         ASSEMBLY_VERSIONS,
         &VERSIONS,
+        &[FOREIGN],
         &["assembly", "trustInfo", "security", "requestedPrivileges", "requestedExecutionLevel", "level"],
     ];
     let mut i = 0;
@@ -177,14 +179,20 @@ fn schema_versions_share_one_execution_level() {
     // Execution level values need only support equality.
     let (x, y) = (kani::any::<u8>(), kani::any::<u8>());
     let mut into = trust!(VERSIONS[a], x);
-    let from = trust!(VERSIONS[b], y);
+    let unrelated: bool = kani::any();
+    let namespace = if unrelated { FOREIGN } else { VERSIONS[b] };
+    let from = trust!(namespace, y);
     assert!(SINGLE.contains(&"security") && SINGLE.contains(&"requestedPrivileges"));
     let accepted = merge_into(&mut into, from).is_some();
-    assert!(accepted == (x == y));
+    if unrelated {
+        assert!(accepted && into.children.appended);
+    } else {
+        assert!(accepted == (x == y));
+    }
     if accepted {
         let mut parent = &into;
         for name in ["trustInfo", "requestedExecutionLevel"] {
-            assert!(parent.children.len() == 1);
+            assert!(parent.children.len() == 1 + usize::from(unrelated && name == "trustInfo"));
             parent = parent.children.first.as_deref().unwrap();
             assert!(parent.name.0 == name && parent.namespace == VERSIONS[a]);
         }
@@ -192,7 +200,8 @@ fn schema_versions_share_one_execution_level() {
         assert!(parent.attributes.0 == Some(("level", x)));
     }
     kani::cover!(a == 2 && b == 1 && !accepted, "v2 conflicts with v3");
-    kani::cover!(a == 2 && b == 0 && accepted, "v1 folds into v3");
+    kani::cover!(unrelated && x != y, "foreign namespace is not an assembly conflict");
+    kani::cover!(!unrelated && a == 2 && b == 0 && accepted, "v1 folds into v3");
     kani::cover!(a == b && !accepted, "same version conflict");
-    kani::cover!(a == 0 && b == 2 && accepted, "reverse order");
+    kani::cover!(!unrelated && a == 0 && b == 2 && accepted, "reverse order");
 }

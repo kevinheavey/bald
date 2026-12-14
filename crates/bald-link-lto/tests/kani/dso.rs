@@ -69,17 +69,25 @@ mod proofs {
             claim(1, mode, if same { x } else { y }, LDPK_UNDEF, mention),
         ];
         let mut native = NativeSymbols { references: FxHashSet([Some(x), Some(y)]) };
-        let dso_only = vec![if native_use { y } else { x }];
+        let native_y: bool = kani::any();
+        let mut dso_only = Vec::with_capacity(2);
+        if !native_use {
+            dso_only.push(x);
+        }
+        if !native_y {
+            dso_only.push(y);
+        }
         forget_hidden_dso_references(&mut native, &claimed, dso_only);
 
         // Default and protected visibility allow references from other DSOs.
         let visible = |v| v == 0 || v == 3;
         let exported = visible(definition) && (!loaded || !same || visible(mention));
         let keep_x = native_use || exported;
-        let keep_y = !native_use || same || !loaded || visible(mention);
+        let keep_y = native_y || same || !loaded || visible(mention);
         assert!(native.references.contains(x) == keep_x);
         assert!(native.references.contains(y) == keep_y);
         assert!(native.references.0 == [keep_x.then_some(x), keep_y.then_some(y)]);
+        kani::cover!(!keep_x && !keep_y, "both hidden names removed from one reference set");
         kani::cover!(definition == 2 && !native_use, "hidden definition with a DSO reference only");
         kani::cover!(definition == 1 && native_use, "internal definition retained for native code");
         kani::cover!(visible(definition) && !exported, "loaded reference constrains the definition");

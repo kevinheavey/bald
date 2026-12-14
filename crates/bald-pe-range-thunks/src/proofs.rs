@@ -57,7 +57,15 @@ fn two_reserved_sites_have_one_writer_and_one_destination() {
         has_raw: true,
         initialized_size: None,
     };
-    let sites = [0x10000u64, 0x17ffc];
+    // Both sites reach the shared island even at the shortest branch width.
+    let displacements: [i16; 2] = kani::any();
+    let sites = displacements.map(|d| section.rva.wrapping_sub_signed(i64::from(d & !3)));
+    kani::assume(sites[0] != sites[1]);
+    for site in sites {
+        kani::assume(site < section.rva || site >= section.rva + 12);
+    }
+    let width = || [16, 21, 28][usize::from(kani::any::<u8>() % 3)];
+    let bits = [width(), width()];
     let writer = usize::from(kani::any::<bool>());
     let addend = kani::any::<i32>() & !3;
     let effective = u64::from(kani::any::<u32>() & !3);
@@ -69,30 +77,44 @@ fn two_reserved_sites_have_one_writer_and_one_destination() {
     // would otherwise be invisible after both sites finish.
     let initial: [[u8; 12]; 2] = kani::any();
     let mut effects = initial;
-    let reaches = |site: u64| i16::try_from(effective as i64 - site as i64).is_ok();
+    // Sign-extend the encoded byte displacement independently of fits_signed.
+    let decode = |i: usize, delta: i64| match bits[i] {
+        16 => i64::from(delta as i16),
+        21 => (delta << 43) >> 43,
+        28 => (delta << 36) >> 36,
+        _ => unreachable!(),
+    };
+    let reaches = |i: usize| {
+        let delta = effective as i64 - sites[i] as i64;
+        decode(i, delta) == delta
+    };
     for i in 0..2 {
         let Ok(rva) = route(
             SharedMut::new(&mut effects[i]),
             &thunks,
             std::slice::from_ref(&section),
-            (id(i), 16),
+            (id(i), bits[i]),
             sites[i],
             target,
         ) else {
             panic!()
         };
         let delta = rva.wrapping_add_signed(i64::from(addend)).wrapping_sub(sites[i]) as i64;
-        assert!(i16::try_from(delta).is_ok() && delta % 4 == 0);
-        let branch = sites[i].wrapping_add_signed(i64::from(delta as i16));
-        let expected = if reaches(sites[i]) { effective } else { section.rva };
+        assert!(decode(i, delta) == delta && delta % 4 == 0);
+        let branch = sites[i].wrapping_add_signed(decode(i, delta));
+        let expected = if reaches(i) { effective } else { section.rva };
         assert!(branch == expected);
     }
     let probe = kani::any_where(|k: &usize| *k < 12);
     assert!(effects[1 - writer][probe] == initial[1 - writer][probe]);
     assert!(destination(&effects[writer], section.rva) == effective);
-    kani::cover!(writer == 0 && reaches(sites[0]) && !reaches(sites[1]), "near writer, far peer");
-    kani::cover!(writer == 1 && reaches(sites[1]) && !reaches(sites[0]), "other writer, far peer");
-    kani::cover!(effective == sites[0] - 32768, "most negative direct displacement");
-    kani::cover!(effective == sites[1] + 32768, "first positive overflow");
+    kani::cover!(writer == 0 && reaches(0) && !reaches(1), "near writer, far peer");
+    kani::cover!(writer == 1 && reaches(1) && !reaches(0), "other writer, far peer");
+    kani::cover!(bits[0] == 16 && effective == sites[0] - 32768, "most negative direct displacement");
+    kani::cover!(bits[1] == 16 && effective == sites[1] + 32768, "first positive overflow");
+    kani::cover!(
+        bits[0] == 21 && bits[1] == 28 && !reaches(0) && reaches(1),
+        "only the widest branch reaches directly"
+    );
     kani::cover!(effective < 4096 && addend < 0, "negative page and addend");
 }

@@ -98,16 +98,25 @@ mod memo_proofs {
         assert!(fresh.nodes.0[0].name.is_some());
         assert!(fresh.nodes.0[1].id == 1 && fresh.nodes.0[2].id == 2);
         let j = usize::from(kani::any::<bool>());
-        let expected = match names[j][0] {
+        let classify = |code| match code {
             0 => Some(ExportVersion::Node(1)),
             1 => Some(ExportVersion::Node(2)),
             2 => None,
             _ => Some(ExportVersion::Node(0)),
         };
+        let expected = classify(names[j][0]);
         let read = fresh.classify_global::<false>(&names, j);
         assert!(read == expected);
         assert!(fresh.classify_global::<true>(&names, j) == expected);
         assert!(fresh.classify_global::<false>(&names, j) == expected);
+        // Another table of the same length may request the same slot.
+        // It must neither read the warmed row nor replace its classification.
+        let other = [names[1], names[0]];
+        let alternate = classify(other[j][0]);
+        assert!(fresh.classify_global::<false>(&other, j) == alternate);
+        assert!(fresh.classify_global::<true>(&other, j) == alternate);
+        assert!(fresh.classify_global::<false>(&names, j) == expected);
+        kani::cover!(alternate != expected, "same index in another table has a different class");
         kani::cover!(i == j && before == Some(ExportVersion::Node(1)), "second cached node shifted");
         kani::cover!(i == j && before == Some(ExportVersion::Base), "base export takes default");
         kani::cover!(i == j && before.is_none(), "hidden name remains hidden");

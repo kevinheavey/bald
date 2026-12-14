@@ -250,13 +250,6 @@ impl<'a> LibrarySearch<'a> {
             })
             .as_deref()
     }
-    /// Explicit paths precede lazy GNU defaults, including for script INPUTs.
-    pub fn all_dirs(&self, context: &InputContext<'_>) -> impl Iterator<Item = &PathBuf> {
-        self.dirs
-            .iter()
-            .chain(std::iter::once_with(move || self.defaults(context)).flatten().flat_map(|search| search.dirs.iter()))
-    }
-
     /// Skip libraries built for anything but `target`.
     pub fn with_target(mut self, target: Option<Target>) -> Self {
         self.target = target;

@@ -67,9 +67,12 @@ fn claimed_and_reopened_descriptors_preserve_prepared_bytes() {
     let rewrite: bool = kani::any();
     let path = Rc::new(Cell::new(File { bytes: initial, change_time: 0 }));
     let memory = module::Module::memory(&original);
-    let module = module::Module::direct(&path, memory.bytes(), |_| None);
+    let mapped: bool = kani::any();
+    let mapping = if initial == original { &original } else { &initial };
+    let module = module::Module::direct(&path, memory.bytes(), |_| mapped.then_some(mapping));
     let prepared = if repair { &repaired } else { &original };
-    let (claimed, source) = module.descriptor(prepared, true).ok().unwrap();
+    let retain: bool = kani::any();
+    let (claimed, source) = module.descriptor(prepared, retain).ok().unwrap();
     let reusable = original == initial && !repair;
     assert!(claimed.bytes == *prepared);
     assert!(claimed.staged != reusable);
@@ -78,9 +81,17 @@ fn claimed_and_reopened_descriptors_preserve_prepared_bytes() {
     }
     let reopened = source.reopen(prepared).ok().unwrap();
     assert!(reopened.bytes == *prepared);
-    assert!(reopened.staged == (!reusable || rewrite));
+    assert!(reopened.staged == (!reusable || !retain || rewrite));
+
+    // The retained source belongs to the original slice. Another module
+    // can supply equally long data even when the file generation is stable.
+    let other: [u8; 2] = kani::any();
+    let different = source.reopen(&other).ok().unwrap();
+    assert!(different.bytes == other && different.staged);
+    kani::cover!(retain && reusable && !rewrite && other != original, "other slice cannot reuse the backing");
+    kani::cover!(mapped && !repair && original != initial, "unrelated mapping still needs a byte comparison");
     kani::cover!(!reusable && initial != original && !repair, "unrelated same-sized file");
     kani::cover!(repair && original != repaired && original == initial, "metadata repair after opening");
-    kani::cover!(reusable && rewrite && later != original, "equal-length rewrite after claim");
-    kani::cover!(reusable && !rewrite, "unchanged file reused twice");
+    kani::cover!(retain && reusable && rewrite && later != original, "equal-length rewrite after claim");
+    kani::cover!(retain && reusable && !rewrite, "unchanged file reused twice");
 }
