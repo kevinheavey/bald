@@ -115,8 +115,13 @@ impl Attempt {
 
         let r = Rela { offset: kani::any(), kind: kani::any(), sym: kani::any(), addend: kani::any() };
         let location: Option<u64> = kani::any();
+        let _ = self.patch(query, kind, r, location);
+    }
+
+    fn patch(&mut self, query: u64, kind: u32, r: Rela, location: Option<u64>) -> Result<Option<(u64, [u8; 8])>, ()> {
         let mapped = location.is_some();
-        match observation::add(&r, kind, location) {
+        let routed = observation::add(&r, kind, location);
+        match routed {
             Err(()) => self.failed = true,
             Ok(Some((site, bytes))) => {
                 self.inputs.push(site, query);
@@ -132,6 +137,13 @@ impl Attempt {
                 self.expected = Reference { live: true, value: r.addend as u64 };
             }
         }
+        routed
+    }
+
+    fn select_patch<const W: u64>(&self, candidate: Physical, capacity: u64) -> (Option<Physical>, bool) {
+        let area = Area::new(0, 0, 0, capacity).unwrap();
+        let fits = area.with_used(self.wire.words as u64 * W).is_some();
+        ((!self.failed && fits).then_some(candidate), !self.blocked && self.wire.words as u64 <= capacity / W)
     }
 
     fn publish<const W: u64>(&self, old: Published, hint: &mut u64) -> Published {
@@ -151,10 +163,7 @@ impl Attempt {
             assert!(*hint == s.words as u64 * W);
             (ready, other_fit && count as u64 <= slots)
         } else {
-            let capacity: u64 = kani::any();
-            let area = Area::new(0, 0, 0, capacity).unwrap();
-            let fits = area.with_used(s.words as u64 * W).is_some();
-            ((!self.failed && fits).then_some(candidate), !self.blocked && s.words as u64 <= capacity / W)
+            self.select_patch::<W>(candidate, kani::any())
         };
         assert!(selected.is_some() == accept);
         let image = selected.unwrap_or(old.image);
@@ -227,3 +236,5 @@ fn elf64_history_loads_the_last_published_value() {
 fn elf32_history_loads_the_last_published_value() {
     history::<4>();
 }
+
+mod records;

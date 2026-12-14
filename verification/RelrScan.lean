@@ -1,0 +1,466 @@
+import RelrHistory
+
+/-!
+The Rust encoder visits sorted sites and absorbs duplicates during the
+scan. The codec specification visits slots after deduplication. We prove
+exact word equality for both a mathematical scan and an executable model
+with paired attempts, a wrapping cursor and 64-bit subtraction and rotation.
+-/
+namespace Relr
+open History
+
+private theorem strict_ext {xs ys : List Nat} (hxs : xs.Pairwise (· < ·))
+    (hys : ys.Pairwise (· < ·)) (h : ∀ x, x ∈ xs ↔ x ∈ ys) : xs = ys := by
+  induction xs generalizing ys with
+  | nil =>
+    cases ys with
+    | nil => rfl
+    | cons y ys => simpa using (h y).mpr (by simp)
+  | cons x xs ih =>
+    cases ys with
+    | nil => simpa using (h x).mp (by simp)
+    | cons y ys =>
+      obtain ⟨hx, hxs'⟩ := List.pairwise_cons.mp hxs
+      obtain ⟨hy, hys'⟩ := List.pairwise_cons.mp hys
+      have e : x = y := by
+        rcases List.mem_cons.mp ((h x).mp (by simp)) with e | a
+        · exact e
+        rcases List.mem_cons.mp ((h y).mpr (by simp)) with e | b
+        · exact e.symm
+        exact False.elim (Nat.lt_asymm (hy _ a) (hx _ b))
+      subst y
+      congr 1
+      apply ih hxs' hys'
+      intro z
+      by_cases e : z = x
+      · subst z
+        exact iff_of_false (fun ha => Nat.lt_irrefl x (hx _ ha))
+          (fun hb => Nat.lt_irrefl x (hy _ hb))
+      simpa [e] using h z
+
+theorem canonical_ext {xs ys : List Nat} (h : ∀ x, x ∈ xs ↔ x ∈ ys) :
+    canonical xs = canonical ys :=
+  strict_ext (canonical_sorted _) (canonical_sorted _) (by simpa only [canonical_mem])
+
+private def skip (x : Nat) : List Nat → List Nat
+  | [] => []
+  | y :: ys => if x = y then skip x ys else y :: ys
+
+private theorem skip_spec (x : Nat) (xs : List Nat) (hs : (x :: xs).Pairwise (· ≤ ·)) :
+    (skip x xs).Pairwise (· ≤ ·) ∧ (skip x xs).length ≤ xs.length ∧
+    (∀ y ∈ skip x xs, x < y) ∧ (∀ y, y ∈ x :: skip x xs ↔ y ∈ x :: xs) := by
+  induction xs with
+  | nil => simp [skip]
+  | cons y ys ih =>
+    obtain ⟨hx, hys⟩ := List.pairwise_cons.mp hs
+    by_cases e : x = y
+    · subst y
+      obtain ⟨a,b,c,d⟩ := ih hys
+      rw [skip, if_pos rfl]
+      exact ⟨a, by simp; omega, c, fun z => by rw [d]; simp⟩
+    rw [skip, if_neg e]
+    have xy : x < y := by have := hx y (by simp); omega
+    refine ⟨hys, Nat.le_refl _, ?_, fun _ => Iff.rfl⟩
+    intro z hz
+    rcases List.mem_cons.mp hz with rfl | h
+    · exact xy
+    · exact Nat.lt_of_lt_of_le xy (List.rel_of_pairwise_cons hys h)
+
+private theorem canonical_head (x : Nat) (xs : List Nat) (hs : (x :: xs).Pairwise (· ≤ ·)) :
+    canonical (x :: xs) = x :: canonical (skip x xs) := by
+  obtain ⟨_,_,a,b⟩ := skip_spec x xs hs
+  apply strict_ext (canonical_sorted _)
+  · exact List.pairwise_cons.mpr ⟨fun y hy => a y ((canonical_mem _ _).mp hy), canonical_sorted _⟩
+  · intro y
+    rw [canonical_mem, ← b, List.mem_cons, List.mem_cons, canonical_mem]
+
+def mark (w n c x : Nat) : Option Nat :=
+  if c ≤ x ∧ (x - c) % w = 0 ∧ (x - c) / w < n
+  then some (2 ^ ((x - c) / w)) else none
+
+/-- Visit one site per step, setting its bit with an idempotent OR. Both
+a changed residue and a gap return the entire unconsumed suffix. -/
+def scanWindow (w n c : Nat) : List Nat → Nat × List Nat
+  | [] => (0, [])
+  | x :: xs =>
+    match mark w n c x with
+    | none => (0, x :: xs)
+    | some bit =>
+      let r := scanWindow w n c xs
+      (bit ||| r.1, r.2)
+
+private theorem mark_next (w : Nat) (hw : w = 4 ∨ w = 8) (n c x : Nat) (hx : x ≠ c) :
+    mark w (n+1) c x = (mark w n (c+w) x).map (2 * ·) := by
+  unfold mark
+  have e : (c ≤ x ∧ (x - c) % w = 0 ∧ (x - c) / w < n + 1) ↔
+      (c + w ≤ x ∧ (x - (c + w)) % w = 0 ∧ (x - (c + w)) / w < n) := by
+    rcases hw with rfl | rfl <;> omega
+  simp only [e]
+  split
+  · have d : (x - c) / w = (x - (c + w)) / w + 1 := by
+      rcases hw with rfl | rfl <;> omega
+    simp [d, Nat.pow_succ, Nat.mul_comm]
+  · rfl
+
+private theorem or_shift (a b : Nat) : 2 * (a ||| b) = (2 * a ||| 2 * b) := by
+  apply Nat.eq_of_testBit_eq
+  intro i
+  cases i with
+  | zero => simp
+  | succ i => simp [Nat.testBit_succ, Nat.or_div_two]
+
+private theorem empty_window (w n c : Nat) : window w n c [] = (0, []) := by
+  cases n <;> rfl
+
+private theorem advance (w n c : Nat) (xs : List Nat) (h : ∀ x ∈ xs, c < x) :
+    window w (n+1) c xs = (2 * (window w n (c+w) xs).1, (window w n (c+w) xs).2) := by
+  cases xs with
+  | nil => simp [empty_window]
+  | cons y ys =>
+    have ne : y ≠ c := by have := h y (by simp); omega
+    simp [window, ne]
+
+-- One site-oriented step of the slot-oriented specification. Once
+-- the first site has been placed, later sites cannot change its slot.
+private theorem window_step (w : Nat) (hw : w = 4 ∨ w = 8) (n c x : Nat)
+    (xs : List Nat) (h : ∀ y ∈ xs, x < y) :
+    window w n c (x :: xs) =
+      match mark w n c x with
+      | none => (0, x :: xs)
+      | some bit => (bit ||| (window w n c xs).1, (window w n c xs).2) := by
+  induction n generalizing c with
+  | zero => simp [window, mark]
+  | succ n ih =>
+    by_cases e : x = c
+    · subst x
+      rw [advance w n c xs h]
+      have lo : ∀ a : Nat, 2 * a + 1 = (1 ||| 2 * a) := by
+        intro a
+        apply Nat.eq_of_testBit_eq
+        intro i
+        cases i with
+        | zero => simp; omega
+        | succ i => simp [Nat.testBit_succ, Nat.or_div_two, show (2 * a + 1) / 2 = a by omega]
+      simp [window, mark, lo]
+    rw [mark_next w hw n c x e, window, if_neg (by simp [e]), ih]
+    cases hm : mark w n (c+w) x with
+    | none => simp [e]
+    | some bit =>
+      have lb : c + w ≤ x := by
+        unfold mark at hm
+        split at hm
+        · rename_i hm'
+          exact hm'.1
+        · contradiction
+      have hc : ∀ y ∈ xs, c < y := by intro y hy; have := h y hy; omega
+      rw [advance w n c xs hc]
+      simp [or_shift, e]
+
+private theorem mark_twice (a b : Nat) : (a ||| (a ||| b)) = (a ||| b) := by
+  apply Nat.eq_of_testBit_eq
+  intro i
+  simp only [Nat.testBit_or]
+  cases a.testBit i <;> simp
+
+/-- Equality includes the first refused address and the entire canonical
+remainder. Repeated sites within the accepted prefix set the same bit. -/
+theorem scanWindow_eq (w : Nat) (hw : w = 4 ∨ w = 8) (n c : Nat) (xs : List Nat)
+    (hs : xs.Pairwise (· ≤ ·)) :
+    ((scanWindow w n c xs).1, canonical (scanWindow w n c xs).2) =
+      window w n c (canonical xs) := by
+  induction xs with
+  | nil => simp [canonical, scanWindow, empty_window]
+  | cons x xs ih =>
+    have step := ih hs.of_cons
+    have hsk := skip_spec x xs hs
+    have strict : ∀ y ∈ canonical (skip x xs), x < y :=
+      fun y hy => hsk.2.2.1 y ((canonical_mem _ _).mp hy)
+    have hc := canonical_head x xs hs
+    have spec := window_step w hw n c x _ strict
+    rw [hc, spec, scanWindow]
+    cases m : mark w n c x with
+    | none => simp [hc]
+    | some bit =>
+      by_cases d : x ∈ xs
+      · have dup : canonical xs = canonical (x :: xs) := by
+          apply canonical_ext
+          intro y
+          rw [List.mem_cons]
+          constructor
+          · exact Or.inr
+          · rintro (rfl | a)
+            · exact d
+            · exact a
+        rw [dup, hc, spec] at step
+        simp [m] at step
+        simp [step.1, step.2, mark_twice]
+      · have distinct : canonical xs = canonical (skip x xs) := by
+          apply canonical_ext
+          intro y
+          by_cases ey : y = x
+          · subst y
+            exact iff_of_false d (fun hy => Nat.lt_irrefl x (hsk.2.2.1 x hy))
+          simpa [ey] using (hsk.2.2.2 y).symm
+        rw [distinct] at step
+        have first := congrArg Prod.fst step
+        have rest := congrArg Prod.snd step
+        simp only at first rest
+        simp [first, rest]
+
+private theorem scan_progress (w n c : Nat) (xs : List Nat) :
+    let r := scanWindow w n c xs
+    List.Sublist r.2 xs ∧ (r.1 ≠ 0 → r.2.length < xs.length) := by
+  induction xs with
+  | nil => simp [scanWindow]
+  | cons x xs ih =>
+    rw [scanWindow]
+    cases mark w n c x with
+    | none => simp
+    | some bit =>
+      exact ⟨List.Sublist.cons _ ih.1, fun _ => Nat.lt_succ_of_le ih.1.length_le⟩
+
+private theorem window_progress (w n c : Nat) (xs : List Nat) :
+    let r := window w n c xs
+    r.2.length ≤ xs.length ∧ (r.1 ≠ 0 → r.2.length < xs.length) := by
+  induction n generalizing c xs with
+  | zero => simp [window]
+  | succ n ih =>
+    cases xs with
+    | nil => simp [empty_window]
+    | cons x xs =>
+      by_cases e : x = c
+      · have a := (ih (c+w) xs).1
+        simp [window, e]
+        omega
+      · obtain ⟨a,b⟩ := ih (c+w) (x :: xs)
+        simp only [List.length_cons] at a b
+        simp [window, e]
+        omega
+
+/-- The two attempts share a pending mask. A refusal returns the first
+unconsumed address even when the first attempt succeeded. -/
+def pairScan (pick : Nat → Option Nat) : Nat → List Nat → Nat × List Nat
+  | mask, [] => (mask, [])
+  | mask, [x] =>
+    match pick x with
+    | none => (mask, [x])
+    | some a => (mask ||| a, [])
+  | mask, x :: y :: xs =>
+    match pick x with
+    | none => (mask, x :: y :: xs)
+    | some a =>
+      match pick y with
+      | none => (mask ||| a, y :: xs)
+      | some b => pairScan pick (mask ||| a ||| b) xs
+
+private theorem or_assoc (a b c : Nat) : (a ||| b ||| c) = (a ||| (b ||| c)) := by
+  apply Nat.eq_of_testBit_eq
+  intro i
+  simp only [Nat.testBit_or, Bool.or_assoc]
+
+/-- The paired accumulator and single-site specification agree even in
+a partially filled window and at a final unpaired site. -/
+theorem pairScan_eq (w n c : Nat) (pick : Nat → Option Nat) (mask : Nat) (xs : List Nat)
+    (hp : ∀ x ∈ xs, pick x = mark w n c x) :
+    pairScan pick mask xs = (mask ||| (scanWindow w n c xs).1, (scanWindow w n c xs).2) := by
+  match xs with
+  | [] => simp [pairScan, scanWindow]
+  | [x] =>
+    rw [pairScan, hp x (by simp), scanWindow]
+    cases mark w n c x <;> simp [scanWindow]
+  | x :: y :: xs =>
+    rw [pairScan, hp x (by simp), scanWindow]
+    cases mark w n c x with
+    | none => simp
+    | some a =>
+      simp only [hp y (by simp), scanWindow]
+      cases mark w n c y with
+      | none => simp
+      | some b =>
+        have rest := pairScan_eq w n c pick (mask ||| a ||| b) xs (fun z h => hp z (by simp [h]))
+        simp only [rest]
+        simp [or_assoc]
+
+private abbrev modulus64 : Nat := 2 ^ 64
+
+private theorem or_split (k lo hi : Nat) (small : lo < 2 ^ k) :
+    (lo ||| (hi * 2^k)) = lo + hi * 2^k := by
+  rw [Nat.mul_comm hi, Nat.add_comm lo, Nat.mul_add_lt_is_or small]
+  apply Nat.eq_of_testBit_eq
+  intro i
+  simp [Bool.or_comm]
+
+private theorem rotateRight_index (d : BitVec 64) (n : Nat) (hn : n < 64) :
+    (d.rotateRight n).toNat = d.toNat / (2^n) + d.toNat % (2^n) * 2^(64-n) := by
+  have split : 2 ^ 64 = 2 ^ n * 2 ^ (64 - n) := by
+    rw [← Nat.pow_add, Nat.add_sub_of_le (Nat.le_of_lt hn)]
+  rw [BitVec.rotateRight_eq_rotateRightAux_of_lt hn, BitVec.rotateRightAux,
+    BitVec.toNat_or, BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight, Nat.shiftLeft_eq,
+    Nat.shiftRight_eq_div_pow, split, Nat.mul_mod_mul_right]
+  apply or_split
+  rw [Nat.div_lt_iff_lt_mul (Nat.two_pow_pos _), Nat.mul_comm, ← split]
+  exact d.isLt
+
+/-- Expand the 64-bit rotation into the quotient and the low residue
+moved to the highest bits. The cursor can already exceed 2^64. -/
+theorem rotateIndex_eq (w : Nat) (hw : w = 4 ∨ w = 8) (c x : Nat) (hx : x < modulus64) :
+    let d := (x + modulus64 - c % modulus64) % modulus64
+    ((BitVec.ofNat 64 x - BitVec.ofNat 64 c).rotateRight (if w = 4 then 2 else 3)).toNat =
+      d / w + d % w * (modulus64 / w) := by
+  let k := if w = 4 then 2 else 3
+  have hk : k < 64 := by dsimp only [k]; split <;> decide
+  have width : 2^k = w := by rcases hw with rfl | rfl <;> rfl
+  have rest : 2^(64-k) = modulus64 / w := by rcases hw with rfl | rfl <;> rfl
+  rw [rotateRight_index _ k hk, BitVec.toNat_sub, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt hx, width, rest]
+  have eq : 2^64 - c % 2^64 + x = x + modulus64 - c % modulus64 := by
+    have := Nat.mod_lt c (Nat.two_pow_pos 64)
+    unfold modulus64
+    omega
+  rw [eq]
+
+/-- Rust subtracts in 64 bits and rotates by two or three positions.
+A wrong residue moves to the top and fails the slot comparison. -/
+def rotateMark (w c x : Nat) : Option Nat :=
+  let distance := BitVec.ofNat 64 x - BitVec.ofNat 64 c
+  let index := (distance.rotateRight (if w = 4 then 2 else 3)).toNat
+  if index < slots w then some (2 ^ index) else none
+
+/-- The next sorted input cannot trail the mathematical cursor by
+more than one window. In particular an overflow after the last site
+cannot make a wrapped low slot look like another valid high address. -/
+theorem rotateMark_eq (w : Nat) (hw : w = 4 ∨ w = 8) (c x : Nat)
+    (hf : x < modulus64) (hc : c ≤ x + slots w * w) :
+    rotateMark w (c % modulus64) x = mark w (slots w) c x := by
+  unfold rotateMark mark
+  dsimp only
+  rw [rotateIndex_eq w hw _ x hf, Nat.mod_mod]
+  split
+  · rename_i ok
+    have valid : c ≤ x ∧ (x - c) % w = 0 ∧ (x - c) / w < slots w := by
+      rcases hw with rfl | rfl <;> simp [slots, modulus64] at * <;> omega
+    rw [if_pos valid]
+    have csmall := Nat.lt_of_le_of_lt valid.1 hf
+    rw [Nat.mod_eq_of_lt csmall, show x + modulus64 - c = x - c + modulus64 by omega,
+      Nat.add_mod_right, Nat.mod_eq_of_lt (show x - c < modulus64 by omega), valid.2.1]
+    simp
+  · rw [if_neg (by rcases hw with rfl | rfl <;> simp [slots, modulus64] at * <;> omega)]
+
+/-- Carry the mask between attempts, the cursor between words and the
+reversed output prefix between encoder steps. The two implementations
+below differ only in cursor arithmetic and single-site classification. -/
+def scanPack (w : Nat) (wrap : Nat → Nat) (pick : Nat → Nat → Option Nat) :
+    Nat → Option Nat → List Nat → List Nat → List Nat
+  | 0, _, _, acc => acc.reverse
+  | _ + 1, _, [], acc => acc.reverse
+  | k + 1, none, x :: xs, acc =>
+    scanPack w wrap pick k (some (wrap (x+w))) (skip x xs) (x :: acc)
+  | k + 1, some c, x :: xs, acc =>
+    let r := pairScan (pick c) 0 (x :: xs)
+    if r.1 = 0 then scanPack w wrap pick k (some (wrap (x+w))) (skip x xs) (x :: acc)
+    else scanPack w wrap pick k (some (wrap (c + slots w * w))) r.2 ((2*r.1 + 1) :: acc)
+
+def scanEncode (w : Nat) (xs : List Nat) :=
+  scanPack w id (mark w (slots w)) xs.length none xs []
+
+def machineEncode (w : Nat) (xs : List Nat) :=
+  scanPack w (· % modulus64) (rotateMark w) xs.length none xs []
+
+private theorem head_reached (w n c x : Nat) (xs : List Nat)
+    (h : (scanWindow w n c (x :: xs)).1 ≠ 0) : c ≤ x := by
+  rw [scanWindow] at h
+  cases m : mark w n c x with
+  | none => simp [m] at h
+  | some bit =>
+    unfold mark at m
+    split at m
+    · rename_i a
+      exact a.1
+    · contradiction
+
+-- Each side has its own recursion budget. Removing duplicates changes
+-- the input length without changing any word or output position.
+theorem scanPack_eq (w : Nat) (hw : w = 4 ∨ w = 8) (wrap : Nat → Nat)
+    (pick : Nat → Nat → Option Nat)
+    (step : ∀ c d, wrap (wrap c + d) = wrap (c+d))
+    (k j : Nat) (cur : Option Nat) (xs acc : List Nat) (hs : xs.Pairwise (· ≤ ·))
+    (hk : xs.length ≤ k) (hj : (canonical xs).length ≤ j)
+    (hc : ∀ x ∈ xs, cur.getD 0 ≤ x + slots w * w)
+    (hp : ∀ x ∈ xs, ∀ c, c ≤ x + slots w * w → pick (wrap c) x = mark w (slots w) c x) :
+    scanPack w wrap pick k (cur.map wrap) xs acc =
+      acc.reverse ++ pack w j cur (canonical xs) := by
+  induction k generalizing j cur xs acc with
+  | zero =>
+    have e : xs = [] := List.eq_nil_of_length_eq_zero (by omega)
+    subst xs
+    cases j <;> simp [canonical, scanPack, pack]
+  | succ k ih =>
+    cases xs with
+    | nil => cases j <;> simp [canonical, scanPack, pack]
+    | cons x xs =>
+      have head := canonical_head x xs hs
+      rw [head, List.length_cons] at hj
+      cases j with
+      | zero => omega
+      | succ j =>
+        obtain ⟨sorted, len, gt, mem⟩ := skip_spec x xs hs
+        have direct := ih j (some (x+w)) _ (x :: acc) sorted
+          (Nat.le_trans len (by simpa using hk)) (by omega) (by
+            intro y hy
+            have := gt y hy
+            have span : w ≤ slots w * w := by rcases hw with rfl | rfl <;> decide
+            simp only [Option.getD_some]
+            omega)
+          (fun y hy => hp y ((mem y).mp (by simp [hy])))
+        simp only [Option.map_some, List.reverse_cons, List.append_assoc, List.singleton_append] at direct
+        rw [head]
+        cases cur with
+        | none => exact direct
+        | some c =>
+          let r := scanWindow w (slots w) c (x :: xs)
+          have paired := pairScan_eq w (slots w) c (pick (wrap c)) 0 (x :: xs)
+            (fun y hy => hp y hy c (hc y hy))
+          rw [Nat.zero_or] at paired
+          have eq := scanWindow_eq w hw (slots w) c (x :: xs) hs
+          rw [head] at eq
+          obtain ⟨sub, less⟩ := scan_progress w (slots w) c (x :: xs)
+          have rest := (window_progress w (slots w) c (x :: canonical (skip x xs))).2
+          rw [← eq] at rest
+          simp only [Option.map_some, scanPack, pack, paired, ← eq, direct, step]
+          split
+          · exact direct
+          · rename_i nz
+            have raw := Nat.lt_of_lt_of_le (less nz) hk
+            have norm := rest nz
+            simp only [List.length_cons] at norm
+            have reached := head_reached w (slots w) c x xs nz
+            have moved := ih j (some (c + slots w * w)) r.2 ((2*r.1 + 1) :: acc)
+              (hs.sublist sub) (Nat.le_of_lt_succ raw)
+              (Nat.le_trans (Nat.le_of_lt_succ norm) (by omega)) (by
+                intro y hy
+                have xy : x ≤ y := by
+                  rcases List.mem_cons.mp (sub.subset hy) with e | tail
+                  · exact Nat.le_of_eq e.symm
+                  · exact List.rel_of_pairwise_cons hs tail
+                exact Nat.add_le_add_right (Nat.le_trans reached xy) _)
+              (fun y hy => hp y (sub.subset hy))
+            simpa only [r, Option.map_some, List.reverse_cons, List.append_assoc,
+              List.singleton_append] using moved
+
+/-- Scanning a sorted input containing duplicates yields the exact
+words for its strictly ordered support. -/
+theorem scanEncode_eq (w : Nat) (hw : w = 4 ∨ w = 8) (xs : List Nat)
+    (hs : xs.Pairwise (· ≤ ·)) : scanEncode w xs = encode w (canonical xs) :=
+  scanPack_eq w hw id (mark w (slots w)) (by intros; rfl) _ _ none xs [] hs
+    (Nat.le_refl _) (Nat.le_refl _) (fun _ _ => Nat.zero_le _) (by intros; rfl)
+
+/-- The 64-bit cursor and rotation preserve the complete word stream,
+including when the loader's mathematical cursor crosses 2^64. -/
+theorem machineEncode_eq (w : Nat) (hw : w = 4 ∨ w = 8) (xs : List Nat)
+    (hs : xs.Pairwise (· ≤ ·)) (hf : ∀ x ∈ xs, x < 2 ^ 64) :
+    machineEncode w xs = encode w (canonical xs) :=
+  scanPack_eq w hw (· % modulus64) (rotateMark w) (fun _ _ => Nat.mod_add_mod _ _ _)
+    _ _ none xs [] hs (Nat.le_refl _) (Nat.le_refl _) (fun _ _ => Nat.zero_le _)
+    (fun x hx c => rotateMark_eq w hw c x (hf x hx))
+
+end Relr

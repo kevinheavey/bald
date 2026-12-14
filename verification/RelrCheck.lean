@@ -1,11 +1,19 @@
 import Lean
-import RelrHistory
+import RelrOrder
 
 open Relr
 
 -- Fail on an admitted goal or a new axiom anywhere in the proof tree.
 run_cmd do
-  for theoremName in [``History.checked_history_loader, ``History.wire_history_loader, ``reservation, ``settled, ``incrementalSpec] do
+  for theoremName in [
+    ``History.checked_history_loader, ``History.wire_history_loader, ``reservation, ``settled,
+    ``incrementalSpec, ``scanWindow_eq, ``scanEncode_eq, ``pairScan_eq, ``rotateIndex_eq,
+    ``rotateMark_eq, ``machineEncode_eq,
+    ``Refinement.atomic, ``Refinement.discard, ``Refinement.production_eq, ``Refinement.history_exact,
+    ``Refinement.incremental_bound, ``Refinement.retry_fits, ``Refinement.patch_commits_iff,
+    ``Refinement.history_loader, ``Decisions.checked_read, ``Decisions.checkpoint,
+    ``Decisions.checkpoint_loader, ``Decisions.history_exact, ``Decisions.history_loader,
+    ``Order.permuted, ``Order.aligned_run, ``Order.distinguish] do
     for ax in ← Lean.collectAxioms theoremName do
       unless [``propext, ``Classical.choice, ``Quot.sound].contains ax do
         throwError "unexpected axiom {ax} in {theoremName}"
@@ -22,10 +30,14 @@ private def check (line : String) : IO Unit := do
   let [width, raw, le, be] := line.trim.splitOn "|"
     | throw (IO.userError "expected width, input sites and two byte streams")
   let some w := width.toNat? | throw (IO.userError "bad width")
-  let sites := History.canonical (← numbers raw)
+  let input ← numbers raw
+  let sites := History.canonical input
+  let words := Refinement.production w input
+  unless words == encode w sites do
+    throw (IO.userError s!"machine and canonical encoders disagree at width {w}, sites {raw}")
   for (big, field) in [(false, le), (true, be)] do
     let data ← numbers field
-    unless data == emit w big sites 0 && readWire w big data == sites do
+    unless data == serialize w big words && readWire w big data == sites do
       throw (IO.userError s!"RELR mismatch for width {w}, big endian {big}, sites {raw}")
 
 def main : IO Unit := do

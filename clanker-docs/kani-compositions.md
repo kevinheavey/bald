@@ -3,14 +3,15 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current catalog covers 125 harnesses with 554 goals. Native
+goals. The current catalog covers 132 harnesses with 598 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
 
 [RELR loader equivalence across edits](relr-proof.md) connects X01–X09,
-X63–X82, X94, X100 and X104–X105 to a Lean proof for arbitrary finite
-histories. It describes which steps are proved on Rust and which assumptions remain.
+X63–X82, X94, X100, X104–X105 and X126–X132 to a Lean proof for
+arbitrary finite histories. It describes the Rust proofs and remaining
+assumptions.
 
 ### Induction across words and publications
 
@@ -51,7 +52,27 @@ assumes standard slice indexing and sorted, even, in-width input. The
 mutations skip a site after a duplicate and end a paired scan early
 once the index exceeds 65,535.
 
+[X126 and X127](../crates/bald-elf-relr/tests/kani/loader.rs) check the
+encoder and a loader together. At every loop head a site in the consumed
+prefix has either been visited once or has a pending bit. The loader
+observes only pushed words, with a wide cursor. The same assumptions
+about sorted input and indexing apply. The faults alter a literal
+address and force the highest payload bit.
+
 ### Encoding and writing
+
+[X128](../crates/bald-output-dyn-relocs/tests/kani/emission.rs) follows
+one word of the production writer through target byte order, loader
+visits and bias addition. It checks the incremental reader on ELF64
+little-endian data, including refusals in long padding runs. The
+mutation moves a decoded slot back by one.
+
+[X129 through X132](../crates/bald-output-dyn-relocs/tests/wire/history/records.rs)
+check a little-endian RELA row and when swapping two rows changes a
+loaded word. Two different addends must target the same mapped word,
+survive all later writes and reach publication. The faults negate an
+addend, clear its low byte, admit a symbol reference and reject an
+exact fit.
 
 [ELF32 and ELF64 pairs](../crates/bald-output-dyn-relocs/tests/relr.rs)
 pass two arbitrary even addresses of the target width to the real sort,
@@ -801,7 +822,7 @@ does not unwind the entire linker over an unbounded input.
 ## Production fault replay
 
 The [composition catalog](../scripts/kani-compositions.tsv) assigns
-one production edit to each of the 125 harnesses. X01 through X21
+one production edit to each of the 132 harnesses. X01 through X21
 require 65 explicit witnesses, including two new GC cases. X22 through
 X24 require seven, X25 through X27 ten and X28 through X36 thirty.
 X37 and X38 require seven more witnesses and X39 through X41 twelve.
@@ -816,7 +837,7 @@ X98 and X99 add seven. X100 adds eight.
 X101 adds seven and X102 and X103 add seventeen. X104 and X105 add thirteen.
 X106 through X109 add 19.
 X110 through X120 add 51.
-X121 through X125 add 22.
+X121 through X125 add 22. X126 through X132 add 44.
 
 The sort equivalence proof now feeds two even addresses to the production
 ELF64 encoder and checks the reordered sites, first word and encoded
