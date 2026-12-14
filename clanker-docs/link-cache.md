@@ -57,6 +57,14 @@ class. For the 1,016 accepted cases it checks the exact direct-list, note
 and index writes, key-check destinations and both new command hashes.
 This enumeration uses the standard library hash maps in place of FxHash.
 
+## From persisted bytes
+
+[Cache wire tests](cache-wire.md) exercise the production serializer,
+mmap reader, retained-output restoration and fast admission together.
+They include damage to a recorded cache and a retained copy with the
+right length and mtime but the wrong content. Restoration can change
+the destination before fast admission declines the restored bytes.
+
 ## Proof boundaries
 
 The checks are separate. Admission sees symbolic manifest and rename

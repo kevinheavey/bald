@@ -76,6 +76,7 @@ lean -DwarningAsError=true --run verification/LinkLayoutExamples.lean
 # Linux x86-64 integration. Build the exact linker under test. Run the
 # freestanding PIE fixtures only on a filesystem supporting write leases.
 if [[ "${1:-}" == --images ]]; then
+    cargo test --locked -p bald-input-cache-store --test cache_wire
     cargo build --locked -p bald-elf --no-default-features
     linker="${CARGO_TARGET_DIR:-target}/debug/bald-elf"
     lean -DwarningAsError=true --run verification/LinkResolveNative.lean |
