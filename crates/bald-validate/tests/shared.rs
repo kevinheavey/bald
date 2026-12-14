@@ -498,3 +498,23 @@ fn shared_unqualified_call_uses_the_default_alias_in_both_drivers() {
         assert!(!result.status.success() && String::from_utf8_lossy(&result.stderr).contains("out of range"));
     }
 }
+
+#[test]
+fn safe_icf_keeps_exported_addresses_distinct_even_with_empty_addrsig() {
+    if std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER").is_none()
+        || Command::new("clang").arg("--version").output().is_err()
+    {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fs::write(dir.join("twins.c"), "int f(void){return 4;} int g(void){return 4;}").unwrap();
+    run(dir, Command::new("clang").args(["-O2", "-faddrsig", "-ffunction-sections", "-fPIC", "-c", "twins.c"]));
+    for driver in ["ld.bfd", "ld.lld"] {
+        let (safe, _, c) = linked(dir, driver, &["--icf=safe", "twins.o"]);
+        assert_eq!(c.folded, 0);
+        let (_, folded, c) = linked(dir, driver, &["--icf=all", "twins.o"]);
+        assert_eq!(c.folded, 1);
+        assert!(matches!(validate_invocation(&safe, &folded), Err(Error::Contradiction(_))));
+    }
+}

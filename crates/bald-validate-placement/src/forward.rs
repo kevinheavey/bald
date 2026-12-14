@@ -3,13 +3,13 @@
 //! and associate both entries with the same current strong definition.
 use crate::{Error, Locations};
 use bald_validate_elf::{Elf, Rela};
-use bald_validate_history::forward::{JumpError, checked_jump, route};
+use bald_validate_history::forward::{Identity, JumpError, checked_jump, route};
 use std::collections::BTreeMap;
 
 #[derive(Default, Debug)]
 pub struct Forwarders {
     // Distinct, non-overlapping strong functions at their own entry addresses.
-    functions: BTreeMap<u64, (Vec<u8>, bool)>,
+    functions: BTreeMap<u64, (Identity, bool)>,
     jumps: BTreeMap<u64, u64>,
 }
 
@@ -17,7 +17,7 @@ impl Forwarders {
     pub(super) fn collect(objects: &[Elf<'_>], image: &Elf<'_>, locations: &Locations) -> Self {
         let mut candidates = BTreeMap::new();
         for (file, obj) in objects.iter().enumerate() {
-            for sym in bald_validate_history::forward::candidates(obj) {
+            for (sym, identity) in bald_validate_history::forward::candidates(file, obj) {
                 let Some(loc) = locations.get(&(file, sym.section)) else { continue };
                 let Some(pc) = loc.address.checked_add(sym.value) else { continue };
                 let moved = match image.sections[loc.output].name {
@@ -25,11 +25,10 @@ impl Forwarders {
                     b".bald.text" => true,
                     _ => continue,
                 };
-                candidates.entry(pc).and_modify(|v| *v = None).or_insert(Some((sym.name, moved)));
+                candidates.entry(pc).and_modify(|v| *v = None).or_insert(Some((identity, moved)));
             }
         }
-        let functions =
-            candidates.into_iter().filter_map(|(pc, c)| c.map(|(name, moved)| (pc, (name.to_vec(), moved)))).collect();
+        let functions = candidates.into_iter().filter_map(|(pc, c)| Some((pc, c?))).collect();
         Self { functions, jumps: BTreeMap::new() }
     }
 
@@ -54,8 +53,8 @@ impl Forwarders {
                 site,
                 [*a, *b, *c, *d],
                 old.jumps.get(&site).copied(),
-                |pc| old.functions.get(&pc).map(|(name, _)| name.as_slice()),
-                |pc| self.functions.get(&pc).map(|(name, moved)| (name.as_slice(), *moved)),
+                |pc| old.functions.get(&pc).map(|(name, _)| name),
+                |pc| self.functions.get(&pc).map(|(name, moved)| (name, *moved)),
             );
             let invalid = || Error::Contradiction(format!("invalid forwarding jump at {site:#x}"));
             let target = valid.map_err(|why| match why {
@@ -78,7 +77,7 @@ impl Forwarders {
         objects: &[Elf<'_>],
         image: &Elf<'_>,
         locations: &Locations,
-        jumps: &[(u64, &[u8], &[u8; 5])],
+        jumps: &[(u64, &Identity, &[u8; 5])],
     ) -> Result<Self, Error> {
         if jumps.is_empty() {
             return Ok(Self::default());
@@ -86,7 +85,7 @@ impl Forwarders {
         let mut old = Self::default();
         let mut current = Self::collect(objects, image, locations);
         for &(pc, name, code) in jumps {
-            old.functions.insert(pc, (name.to_vec(), false));
+            old.functions.insert(pc, (name.clone(), false));
             current.record(pc, code, Some(&old))?;
         }
         Ok(current)
@@ -94,7 +93,9 @@ impl Forwarders {
 
     /// Each pair has a verified old entry, near jump and same-name current body.
     pub fn entries(&self) -> impl Iterator<Item = (u64, u64, &[u8])> {
-        self.jumps.iter().map(|(&site, &body)| (site, body, self.functions[&body].0.as_slice()))
+        self.jumps.iter().flat_map(|(&site, &body)| {
+            self.functions[&body].0.exports().iter().map(move |name| (site, body, name.as_slice()))
+        })
     }
 
     pub fn needs_decode(&self, base: u64) -> bool {
@@ -115,13 +116,18 @@ fn jumps_require_history_identity_and_direct_call_fields() {
     let pc = 0x1000;
     let dest = 0x2000;
     let direct = BTreeMap::from([(1, pc)]);
-    let old = Forwarders { functions: BTreeMap::from([(pc, (b"a".to_vec(), false))]), ..Forwarders::default() };
-    let mut current =
-        Forwarders { functions: BTreeMap::from([(dest, (b"b".to_vec(), true))]), ..Forwarders::default() };
+    let old = Forwarders {
+        functions: BTreeMap::from([(pc, (Identity::Global(vec![b"a".to_vec()]), false))]),
+        ..Forwarders::default()
+    };
+    let mut current = Forwarders {
+        functions: BTreeMap::from([(dest, (Identity::Global(vec![b"b".to_vec()]), true))]),
+        ..Forwarders::default()
+    };
     let code = [0xe9, 0xfb, 0x0f, 0, 0, 0xcc];
     assert!(matches!(current.record(pc, &code, None), Err(Error::Unsupported(_))));
     assert!(matches!(current.record(pc, &code, Some(&old)), Err(Error::Contradiction(_))));
-    current.functions.insert(dest, (b"a".to_vec(), true));
+    current.functions.insert(dest, (Identity::Global(vec![b"a".to_vec()]), true));
     current.record(pc, &code, Some(&old)).unwrap();
     let call = Rela { section: 1, offset: 1, kind: 4, symbol: 1, addend: -4 };
     assert_eq!(current.route(&direct, &call, dest), pc);

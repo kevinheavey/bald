@@ -101,6 +101,7 @@ struct Object<'a> {
     bytes: &'a [u8],
     definitions: Vec<(Name<'a>, Strength)>,
     regular_winners: BTreeSet<Name<'a>>,
+    non_plain: Vec<Name<'a>>,
     demands: Vec<Name<'a>>,
     tls: Vec<(Name<'a>, bool)>,
     groups: BTreeMap<Name<'a>, Exports<'a>>,
@@ -189,6 +190,13 @@ impl<'a> Object<'a> {
                 return Err(unsupported("TLS definition outside SHF_TLS"));
             }
             obj.tls.push((s.name, tls));
+            if s.vis != elf::STV_DEFAULT
+                || s.bind != elf::STB_GLOBAL
+                || !(s.kind == elf::STT_FUNC || s.section == 0 && s.kind == elf::STT_NOTYPE)
+                || s.section != 0 && (s.size == 0 || groups.get(s.section) != Some(&None))
+            {
+                obj.non_plain.push(s.name);
+            }
             if s.section != 0 {
                 // Absolute definitions participate just like section-relative
                 // providers. The ELF reader checked special section indices.
@@ -411,11 +419,8 @@ fn ordered<'a>(
             && input.bytes.starts_with(b"\x7fELF")
             && input.bytes.get(16..18) == Some(&[3, 0])
         {
-            scope.record(i, input).map(|()| Operand {
-                objects: objects.len()..objects.len(),
-                lazy: false,
-                group: input.group,
-            })
+            let objects = objects.len()..objects.len();
+            scope.record(i, input).map(|()| Operand { objects, lazy: false, group: input.group })
         } else {
             read(input, &mut objects, entry.is_none(), dsos.is_some() && entry.is_some())
         }
@@ -436,6 +441,9 @@ fn ordered<'a>(
             }
         }
     }
+    if let (Some(scope), Some(entry)) = (&mut dsos, entry) {
+        scope.discharge(&operands, &mut objects, entry);
+    }
     let selected = match policy::order(mode, &operands, &objects, entry, rules) {
         // Until we've excluded interactions with the DSO set, a clash
         // in the static projection cannot establish a contradiction.
@@ -451,13 +459,8 @@ fn ordered<'a>(
     if let Some(owners) = owners {
         // Record the actual selected occurrence, even when a repeated
         // archive shares the very same immutable buffer.
-        *owners = selected
-            .iter()
-            .map(|&i| {
-                let file = operands.partition_point(|op| op.objects.end <= i);
-                (file, objects[i].member)
-            })
-            .collect();
+        let file = |i| operands.partition_point(|op| op.objects.end <= i);
+        *owners = selected.iter().map(|&i| (file(i), objects[i].member)).collect();
     }
     Ok(selected.into_iter().map(|i| objects[i].bytes).collect())
 }

@@ -412,8 +412,8 @@ pub fn select_dynamic(cmd: &Invocation) -> Result<DynamicInputs<'_>, bald_valida
     let dso = |a: &Input| a.bytes.starts_with(b"\x7fELF") && a.bytes.get(16..18) == Some(&[3, 0]);
     let selected = if cmd.shared {
         dynamic::select_shared(mode, &files)?
-    } else if cmd.inputs.first().is_some_and(dso) && cmd.inputs.iter().all(|a| !a.state.as_needed || !dso(a)) {
-        dynamic::select_prefixed(mode, &files, cmd.entry.as_deref().map(str::as_bytes))?
+    } else if cmd.inputs.iter().all(|a| !a.state.as_needed || !dso(a)) {
+        dynamic::select_eager(mode, &files, cmd.entry.as_deref().map(str::as_bytes))?
     } else {
         dynamic::select(mode, &files, cmd.entry.as_deref().map(str::as_bytes))?
     };

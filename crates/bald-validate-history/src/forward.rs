@@ -8,12 +8,12 @@ pub enum JumpError {
 
 /// The previous lookup follows the prior accepted jump, if any. The
 /// current lookup returns the name and whether the body moved.
-pub fn checked_jump<'a, 'b>(
+pub fn checked_jump<'a, 'b, T: Eq + ?Sized + 'a + 'b>(
     site: u64,
     bytes: [u8; 4],
     old_jump: Option<u64>,
-    previous: impl FnOnce(u64) -> Option<&'a [u8]>,
-    current: impl FnOnce(u64) -> Option<(&'b [u8], bool)>,
+    previous: impl FnOnce(u64) -> Option<&'a T>,
+    current: impl FnOnce(u64) -> Option<(&'b T, bool)>,
 ) -> Result<u64, JumpError> {
     let target = site
         .checked_add(5)
@@ -41,28 +41,65 @@ pub fn route(
     canonical
 }
 
-/// Return only unambiguous strong function entries. The five-byte stub
-/// must fit in its own function, even when multiple functions share a
-/// section. An alias or a partially overlapping function disqualifies both.
-pub fn candidates<'a>(object: &bald_validate_elf::Elf<'a>) -> Vec<bald_validate_elf::Symbol<'a>> {
+/// A strong entry can have multiple names. Local names have no
+/// cross-file meaning, even if two translation units use the same spelling.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Identity {
+    Global(Vec<Vec<u8>>),
+    Local { file: usize, section: usize, label: Vec<u8>, offset: u64, name: Vec<u8> },
+}
+
+impl Identity {
+    pub fn exports(&self) -> &[Vec<u8>] {
+        match self {
+            Self::Global(names) => names,
+            Self::Local { .. } => &[],
+        }
+    }
+}
+
+/// An entry needs five bytes of its own. Group exact aliases before
+/// checking the ranges to either side. Partial overlaps and weak winners
+/// cannot identify a forwarding slot.
+pub fn candidates<'a>(
+    file: usize,
+    object: &bald_validate_elf::Elf<'a>,
+) -> Vec<(bald_validate_elf::Symbol<'a>, Identity)> {
     let mut functions: Vec<_> = object.symbols.iter().copied().filter(|s| s.kind == 2 && s.section != 0).collect();
-    functions.sort_unstable_by_key(|s| (s.section, s.value));
+    functions.sort_unstable_by_key(|s| (s.section, s.value, s.name));
+    let mut remaining = functions.as_slice();
     let mut limit = None;
     let mut eligible = Vec::new();
-    for (i, &s) in functions.iter().enumerate() {
+    while let Some(&s) = remaining.first() {
+        let count = remaining.partition_point(|a| (a.section, a.value) == (s.section, s.value));
+        let group = &remaining[..count];
+        remaining = &remaining[count..];
         let Some(section) = object.sections.get(s.section) else { continue };
         let prev = limit.unwrap_or((s.section, 0));
-        let end = s.value.saturating_add(s.size.max(1));
+        let end = group.iter().map(|a| s.value.saturating_add(a.size.max(1))).max().unwrap();
         limit = Some(prev.max((s.section, end)));
-        if s.bind == 1
-            && !s.name.is_empty()
-            && s.size >= 5
-            && s.value.checked_add(s.size).is_some_and(|e| e <= section.size)
-            && prev <= (s.section, s.value)
-            && functions.get(i + 1).is_none_or(|next| (s.section, end) <= (next.section, next.value))
+        if s.size < 5
+            || s.value.checked_add(s.size).is_none_or(|e| e > section.size)
+            || prev > (s.section, s.value)
+            || remaining.first().is_some_and(|next| (s.section, end) > (next.section, next.value))
+            || group.iter().any(|a| a.name.is_empty() || (a.size, a.vis, a.bind) != (s.size, s.vis, s.bind))
         {
-            eligible.push(s);
+            continue;
         }
+        let identity = match s.bind {
+            1 if group.windows(2).all(|w| w[0].name != w[1].name) => {
+                Identity::Global(group.iter().map(|a| a.name.to_vec()).collect())
+            }
+            0 if count == 1 => Identity::Local {
+                file,
+                section: s.section,
+                label: section.name.to_vec(),
+                offset: s.value,
+                name: s.name.to_vec(),
+            },
+            _ => continue,
+        };
+        eligible.push((s, identity));
     }
     eligible
 }

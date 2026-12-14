@@ -895,3 +895,69 @@ fn unchanged_suffix_still_belongs_to_the_replaced_string() {
         edit.image[field..field + 4].copy_from_slice(&original);
     }
 }
+
+#[test]
+#[ignore = "requires GCC, glibc, Bald and the link_snapshot example"]
+fn local_helpers_in_two_edited_inputs_keep_their_individual_owners() {
+    let temp = setup();
+    let dir = temp.path();
+    let build = |stage: u8| {
+        for (file, name, byte, amount, tail) in
+            [("x.o", "getx", 10, 1, "mov %eax,%edi; jmp gety"), ("y.o", "gety", 20, 2, "add %edi,%eax; ret")]
+        {
+            let text = format!(
+                r#"
+                .section .text.{name},"ax"
+                .globl {name}
+                .type {name},@function
+            {name}:
+                .cfi_startproc
+                call helper
+                {tail}
+                .cfi_endproc
+                .size {name},.-{name}
+                .section .text.helper,"ax"
+                .local helper
+                .type helper,@function
+            helper:
+                .cfi_startproc
+                movzbl .Ltag(%rip),%eax
+                add ${amount},%eax
+                .rept {growth}
+                nop
+                .endr
+                ret
+                .cfi_endproc
+                .size helper,.-helper
+                .section .rodata.str1.1,"aMS",@progbits,1
+            .Ltag:
+                .byte {value},0
+            "#,
+                growth = u32::from(stage) * 128,
+                value = byte + stage
+            );
+            assemble(dir, file, &text);
+        }
+        link_objects(dir, stage, 33 + i32::from(stage) * 2, &["x.o", "y.o"])
+    };
+    let initial = build(0);
+    let mut edit = build(1);
+    bald_validate::validate_after(&initial, &edit).unwrap();
+    let elf = parse_pie(&edit.image).unwrap();
+    let extension = elf.sections.iter().position(|s| s.name == b".bald.text").unwrap();
+    assert_eq!(elf.symbols.iter().filter(|s| s.name == b"helper" && s.section == extension).count(), 2);
+    let call = |name: &[u8]| {
+        let sym = elf.symbols.iter().find(|s| s.name == name).unwrap();
+        let section = elf.sections[sym.section];
+        let site = (section.offset + sym.value - section.addr) as usize;
+        assert_eq!(edit.image[site], 0xe8);
+        let disp = i32::from_le_bytes(edit.image[site + 1..site + 5].try_into().unwrap());
+        (site + 1, sym.value + 5, (sym.value + 5).checked_add_signed(i64::from(disp)).unwrap())
+    };
+    let (field, next, own) = call(b"getx");
+    let (_, _, other) = call(b"gety");
+    assert_ne!(own, other);
+    let swapped = i32::try_from(i128::from(other) - i128::from(next)).unwrap();
+    edit.image[field..field + 4].copy_from_slice(&swapped.to_le_bytes());
+    assert!(matches!(bald_validate::validate_after(&initial, &edit), Err(Error::Contradiction(_))));
+}

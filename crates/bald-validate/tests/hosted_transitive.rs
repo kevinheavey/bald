@@ -281,6 +281,14 @@ fn diamond_search_and_version_binding_follow_distinct_loader_rules() {
     let stale = link(dir, leaf, &definition(17), &["--version-script=other.map"]);
     let outdated = library(&stale.image, &stale, &[]).unwrap();
     fs::copy(dir.join(leaf), shadow.join(leaf)).unwrap();
+    // Two compatible leaves can have the same public rows but different
+    // implementations. Check the actual file selected as well as the result.
+    let other = sandbox.join("other");
+    fs::create_dir(&other).unwrap();
+    symlink(dir.join("ld.bfd"), other.join("ld.bfd")).unwrap();
+    fs::copy(dir.join("map"), other.join("map")).unwrap();
+    let alternate = link(&other, leaf, &definition(13), &["--version-script=map"]);
+    library(&alternate.image, &alternate, &[]).unwrap();
     let a = link(dir, leaf, &definition(7), &["--version-script=map"]);
     let b = link(dir, early, &definition(19), &[]);
     let owner = library(&a.image, &a, &[]).unwrap();
@@ -367,6 +375,38 @@ fn diamond_search_and_version_binding_follow_distinct_loader_rules() {
                 assert_ne!(out.status.code(), Some(if retained { 38 } else { 14 }));
                 assert!(why.contains("LEAF_1") && why.contains("shadow/libbald_leaf.so"), "{why}");
             }
+            let exe = sandbox.join("app");
+            let listing = Command::new(INTERP)
+                .arg("--list")
+                .arg(&exe)
+                .env_clear()
+                .env("LD_LIBRARY_PATH", &other)
+                .output()
+                .unwrap();
+            assert!(listing.status.success(), "{listing:?}");
+            let lines = String::from_utf8(listing.stdout).unwrap();
+            let paths: Vec<_> = lines
+                .lines()
+                .filter_map(|line| {
+                    let (name, location) = line.trim().split_once(" => ")?;
+                    (name == leaf).then(|| location.rsplit_once(" (0x").unwrap().0)
+                })
+                .collect();
+            assert_eq!(paths.len(), 1, "{lines}");
+            let (root, expected) = if legacy { (&private, &a.image) } else { (&other, &alternate.image) };
+            assert_eq!(fs::canonicalize(paths[0]).unwrap(), fs::canonicalize(root.join(leaf)).unwrap());
+            assert_eq!(&fs::read(paths[0]).unwrap(), expected);
+            let result = Command::new(exe).env_clear().env("LD_LIBRARY_PATH", &other).status().unwrap();
+            assert_eq!(
+                result.code(),
+                Some(if retained {
+                    38
+                } else if legacy {
+                    14
+                } else {
+                    26
+                })
+            );
             if legacy || own_path {
                 run(&sandbox, if retained { 38 } else { 14 });
             } else {

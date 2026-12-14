@@ -14,5 +14,6 @@ workspace = true
 bald-validate-slots = { path = "../bald-validate-slots" }
 bald-validate-elf = { path = "../bald-validate-elf" }
 bald-validate-frames = { path = "../bald-validate-frames" }
+bald-validate-history = { path = "../bald-validate-history" }
 bald-validate-merge = { path = "../bald-validate-merge" }
 bald-validate-placement = { path = "../bald-validate-placement" }

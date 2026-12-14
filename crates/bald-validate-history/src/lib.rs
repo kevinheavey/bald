@@ -4,6 +4,7 @@
 use bald_validate_elf::ReadError::{Malformed as Contradiction, Unsupported};
 use bald_validate_elf::{Elf, ReadError as Error, Section, Segment};
 
+pub mod anchors;
 pub mod data;
 pub mod forward;
 pub mod relr;
