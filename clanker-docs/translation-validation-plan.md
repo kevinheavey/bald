@@ -938,12 +938,13 @@ Record the observed route. A clean fallback exercises recovery and
 cannot establish that replacement worked.
 
 **Linux progress.** The [hosted publication tests](../crates/bald-validate/tests/hosted_publication.rs)
-cover 1, 2, 5, 9 and the combined history in 12. Regular archives take
+cover 1, 2, 4, 5, 9 and the combined history in 12. Regular archives take
 the replacement path. The thin case uses same-size patches. Recovery,
 the combined versioned rename and version script changes use full links.
 Two clients and eight publications replay from pins held by the test.
-The general ordered history checks in 11 remain open. Item 4 still needs
-mixed shrink and removal with address-taken references. Work on 21 has
+The general ordered history checks in 11 remain open. In 4 the removed
+function has an optional lookup. Removing an export with an outstanding
+dynamic relocation instead triggered a full link. Work on 21 has
 a [continuous replay profiler](../scripts/validator-corpus.md#profile-a-continuous-linux-replay).
 Shared workspace runs cannot set dedicated runner budgets.
 

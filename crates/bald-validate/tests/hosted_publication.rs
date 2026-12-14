@@ -720,3 +720,111 @@ fn archive_upgrade_with_an_interrupted_move_and_abi_rollback() {
         }
     }
 }
+
+#[test]
+#[ignore = "requires GCC, GNU ar, glibc, Bald and link_snapshot"]
+fn mixed_archive_shrink_and_removal_with_address_taken_client() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let prepare = |n: usize, remove: bool| {
+        let add = "n+=counter;".repeat(n);
+        fs::write(
+            dir.join("left.c"),
+            format!(
+                r#"
+#include <stdio.h>
+__attribute__((constructor)) static void init(void){{puts("init");}}
+volatile int counter=9;
+int plus(int n){{{add}return n+1+counter;}}
+"#
+            ),
+        )
+        .unwrap();
+        let second = if remove { String::new() } else { format!("int second(int n){{{add}return n+3+counter;}}") };
+        fs::write(
+            dir.join("right.c"),
+            format!(
+                r#"
+#include <stdio.h>
+__attribute__((destructor)) static void fini(void){{puts("fini");}}
+extern volatile int counter;
+extern int plus(int);
+int answer(int value){{return plus(value)+counter;}}
+{second}
+"#
+            ),
+        )
+        .unwrap();
+        compile_sources(dir);
+        archive(dir, false);
+    };
+    prepare(0, false);
+    let publish = link_command(dir, false, &["-Wl,--whole-archive", "pair.a", "-Wl,--no-whole-archive"]);
+    let cold = publish("startup");
+    let mut history = HostedHistory::start(&cold).unwrap();
+    let client = tempfile::tempdir().unwrap();
+    fs::write(client.path().join("libdemo.so"), &cold.image).unwrap();
+    let source = r#"
+#include <dlfcn.h>
+#include <stdio.h>
+extern int answer(int), plus(int);
+int (*volatile saved)(int)=plus;
+int main(void) {
+    int (*optional)(int)=dlsym(RTLD_DEFAULT,"second");
+    printf("%d %d %d\n",answer(34),saved(7),optional?optional(4):0);
+    return saved!=dlsym(RTLD_DEFAULT,"plus");
+}
+"#;
+    let app = hosted::capture(
+        client.path(),
+        "gcc",
+        "bfd",
+        source,
+        &["-fPIE", "-pie", "-Wl,--build-id=0x1234abcd", "./libdemo.so"],
+    );
+    validate_invocation(&app.invocation, &app.image).unwrap();
+    // Retarget the saved client pointer to another valid function.
+    let saved = slot(&app.image, b"saved").0;
+    let relas = section(&app.image, b".rela.dyn");
+    let index = relas.data.as_chunks::<24>().0.iter().position(|r| r[0..8] == saved.to_le_bytes()).unwrap();
+    let names = section(&app.image, b".dynstr").data;
+    let answer = section(&app.image, b".dynsym")
+        .data
+        .as_chunks::<24>()
+        .0
+        .iter()
+        .position(|r| {
+            let at = u32::from_le_bytes(r[0..4].try_into().unwrap()) as usize;
+            names[at..].starts_with(b"answer\0")
+        })
+        .unwrap();
+    let mut bad = app.image.clone();
+    let at = relas.offset as usize + 24 * index + 12;
+    bad[at..at + 4].copy_from_slice(&(answer as u32).to_le_bytes());
+    let err = validate_invocation(&app.invocation, &bad).unwrap_err();
+    assert!(matches!(&err, Error::Contradiction(s) if s.contains("wrong imported pointer relocation")), "{err:?}");
+    let run = |answer: usize, plus: usize, second: usize| {
+        let result = Command::new(client.path().join("app")).env_clear().env("LD_LIBRARY_PATH", dir).output().unwrap();
+        assert!(result.status.success(), "{result:?}");
+        assert_eq!(result.stdout, format!("init\n{answer} {plus} {second}\nfini\n").as_bytes());
+    };
+    run(53, 17, 16);
+    let mut previous = slot(&cold.image, b"plus").1;
+    let rows = section(&cold.image, b".eh_frame_hdr").size;
+    for (n, remove) in [(4, false), (14, false), (4, true)] {
+        prepare(n, remove);
+        let mut edit = publish("replace-link");
+        let size = slot(&edit.image, b"plus").1;
+        assert!(if remove { size < previous } else { size > previous });
+        previous = size;
+        if remove {
+            let header = section(&edit.image, b".eh_frame_hdr");
+            assert_eq!(header.size + 8, rows);
+            let at = header.offset + header.size;
+            let bad = edit.image[at as usize] ^ 1;
+            damage(&mut history, &mut edit, at, &[bad], "retired frame search rows");
+        }
+        history.validate(&edit).unwrap();
+        run(53 + 9 * n, 17 + 9 * n, if remove { 0 } else { 16 + 9 * n });
+    }
+}
