@@ -104,9 +104,9 @@ fn restoration_requires_the_whole_stamp_and_a_matching_seal() {
         assert_eq!(link.verdict(), (Err(Miss::OutputChanged), false));
         assert!(!link.out.exists());
     }
-    each_flip(&mut bytes, 0..40, |bad, at| {
+    each_flip(&mut bytes, 0..40, |bad, _at| {
         fs::write(&stamp, bad).unwrap();
-        assert_eq!(link.verdict(), (Err(Miss::OutputChanged), false), "stamp byte {at}");
+        assert_eq!(link.verdict(), (Err(Miss::OutputChanged), false), "stamp byte {_at}");
         assert!(!link.out.exists());
     });
     fs::write(&stamp, bytes).unwrap();
@@ -173,14 +173,14 @@ fn headers_and_notes_reject_damage_before_restoring() {
     // Every immutable header byte, its checksum and the complemented
     // revision field. Mutable command keys are withdrawn separately.
     for range in [0..32, 60..102, 103..112, 216..248] {
-        each_flip(&mut bytes, range, |bad, at| {
-            assert!(CacheHeader::decode(bad).is_none(), "header byte {at}");
+        each_flip(&mut bytes, range, |bad, _at| {
+            assert!(CacheHeader::decode(bad).is_none(), "header byte {_at}");
         });
     }
     for range in [40..44, header.notes_offset..header.notes_offset + header.notes_len] {
-        each_flip(&mut bytes, range, |bad, at| {
+        each_flip(&mut bytes, range, |bad, _at| {
             fs::write(&link.cache, bad).unwrap();
-            assert_eq!(link.verdict(), (Err(Miss::ManifestMissing), false), "note byte {at}");
+            assert_eq!(link.verdict(), (Err(Miss::ManifestMissing), false), "note byte {_at}");
         });
     }
     let mut damaged = bytes.clone();
