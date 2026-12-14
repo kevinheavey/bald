@@ -207,8 +207,8 @@ impl Table<'_> {
             )
             .ok_or("a packed relocation is outside the file")?;
         }
-        places.sort_unstable();
-        places.dedup();
+        // The encoder sorts once and absorbs repeats in both literals
+        // and bitmaps, including overlap between retained and new sites.
         let words = bald_elf_relr::encode(&mut places, bald_elf_relr::WordSize::Eight);
         let mut bytes = Vec::with_capacity(words.len() * 8);
         for word in words {

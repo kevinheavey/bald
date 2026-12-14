@@ -6795,6 +6795,7 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-layout-options",
  "bald-layout-placement",
+ "bald-layout-records",
  "bald-layout-relax",
  "bald-layout-relax-drift",
  "bald-layout-relax-loongarch64",
@@ -8762,6 +8763,7 @@ dependencies = [
 name = "bald-layout-records"
 version = "3.0.0"
 dependencies = [
+ "bald-elf-types",
  "bald-layout-merge-types",
 ]
 
@@ -9485,8 +9487,8 @@ dependencies = [
  "bald-join",
  "bald-layout-bin-script",
  "bald-layout-bin-types",
- "bald-layout-merge-types",
  "bald-layout-placement",
+ "bald-layout-records",
  "bald-layout-script-replay",
  "bald-layout-script-types",
  "bald-layout-types",
@@ -13909,6 +13911,7 @@ dependencies = [
  "bald-input-types",
  "bald-layout-merge-types",
  "bald-layout-placement",
+ "bald-layout-records",
  "bald-layout-types",
  "bald-output-dyn-records",
  "bald-output-record-copy",

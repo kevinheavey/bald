@@ -17,8 +17,8 @@ pub enum WordSize {
 }
 
 /// The RELR entries relocating every address in `addrs`, which is sorted in
-/// place. With four-byte entries each bitmap covers 31 words rather than
-/// 63, and every returned value fits in four bytes.
+/// place. Repeated addresses are encoded once. With four-byte entries
+/// each bitmap covers 31 words and input addresses must fit in 32 bits.
 ///
 /// # Panics
 ///
@@ -27,8 +27,8 @@ pub enum WordSize {
 pub fn encode(addrs: &mut [u64], word: WordSize) -> Vec<u64> {
     // Specialized per size, so slot arithmetic is a shift, not a division.
     match word {
-        WordSize::Four => encode_words::<4>(addrs),
-        WordSize::Eight => encode_words::<8>(addrs),
+        WordSize::Four => encode_words::<4>(SortedSites::sort(addrs)),
+        WordSize::Eight => encode_words::<8>(SortedSites::sort(addrs)),
     }
 }
 
@@ -79,76 +79,20 @@ pub fn encode_auth(addrs: &mut [u64]) -> Vec<u64> {
     out
 }
 
-// The cursor is the first bitmap slot, modulo 2^64. If it wraps after
-// a literal or bitmap, the remaining sorted sites are all near u64::MAX.
-// Their distance from the wrapped cursor is too large for another slot.
-#[derive(Clone, Copy)]
-struct Window<const WORD: u64> {
-    cursor: u64,
-    bitmap: u64,
-}
+mod sites;
+mod window;
 
-// One step over the literal's equal run, at any input position.
-#[inline(always)]
-fn after_duplicate(base: u64, candidate: Option<&u64>, at: usize) -> Option<usize> {
-    (candidate == Some(&base)).then(|| at + 1)
-}
-
-impl<const WORD: u64> Window<WORD> {
-    const SLOTS: u64 = WORD * 8 - 1;
-
-    #[inline(always)]
-    fn new(cursor: u64) -> Self {
-        Self { cursor, bitmap: 0 }
-    }
-
-    #[inline(always)]
-    fn literal(addrs: &[u64], i: usize) -> (u64, usize, Self) {
-        let base = addrs[i];
-        assert_eq!(base & 1, 0, "RELR address {base:#x} is odd");
-        // Repeated literals precede the first slot. Later repeats land
-        // on a bit already set and are consumed by insert.
-        let mut next = i + 1;
-        while let Some(after) = after_duplicate(base, addrs.get(next), next) {
-            next = after;
-        }
-        (base, next, Self::new(base.wrapping_add(WORD)))
-    }
-
-    #[inline(always)]
-    fn insert(&mut self, address: u64, index: &mut usize) -> bool {
-        // Rotate the byte distance into a slot index. Misalignment moves
-        // a low bit to the top, so one comparison rejects both gaps and
-        // changes of residue. A site below the cursor wraps to a large
-        // distance because it follows the previous site in sorted order.
-        let bit = address.wrapping_sub(self.cursor).rotate_right(WORD.trailing_zeros());
-        if bit >= Self::SLOTS {
-            return false;
-        }
-        self.bitmap |= 1u64 << bit;
-        *index += 1;
-        true
-    }
-
-    #[inline(always)]
-    fn flush(&mut self) -> Option<u64> {
-        if self.bitmap == 0 {
-            return None;
-        }
-        let entry = (self.bitmap << 1) | 1;
-        *self = Self::new(self.cursor.wrapping_add(Self::SLOTS * WORD));
-        Some(entry)
-    }
-}
+use sites::SortedSites;
+use window::Window;
 
 #[inline(always)]
-fn encode_words<const WORD: u64>(addrs: &mut [u64]) -> Vec<u64> {
-    addrs.sort_unstable();
+fn encode_words<const WORD: u64>(sites: SortedSites<'_>) -> Vec<u64> {
+    let addrs = sites.addresses();
     let mut out = Vec::new();
     let mut i = 0;
     while i < addrs.len() {
-        let (base, next, mut window) = Window::<WORD>::literal(addrs, i);
-        out.push(base);
+        let (base, next, mut window) = Window::<WORD>::literal(sites, i);
+        out.push(base.get());
         i = next;
         loop {
             // Try two sites per loop back edge. Each insertion still
@@ -168,9 +112,6 @@ fn encode_words<const WORD: u64>(addrs: &mut [u64]) -> Vec<u64> {
     }
     out
 }
-
-#[cfg(kani)]
-mod induction;
 
 #[cfg(test)]
 fn decode_relr32(words: &[u64]) -> Vec<u64> {

@@ -23,6 +23,7 @@ bald-elf-abi.workspace = true
 bald-elf-types.workspace = true
 bald-input-types.workspace = true
 bald-layout-placement.workspace = true
+bald-layout-records.workspace = true
 bald-layout-types.workspace = true
 bald-resolve-types.workspace = true
 bald-reloc.workspace = true

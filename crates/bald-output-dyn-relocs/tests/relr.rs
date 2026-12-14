@@ -4,12 +4,14 @@ use bald_address_domains::FileOffset;
 use bald_elf_relr::{WordSize, encode};
 use bald_elf_types::{Arch, SHF_ALLOC, SHT_RELR};
 use bald_layout_merge_types::OutputSectionId;
+use bald_layout_records::relr::{EntrySize, RelrPass, ReservedTable, settle};
 use bald_output_dyn_records::context::{RelocationInfo, RelocationLayout};
 use bald_output_dyn_relocs::write_relr;
 use bald_test_support_output_section::section;
 
 fn emit(arch: Arch, words: &[u64], offset: u64, len: u64, out: &mut [u8]) -> anyhow::Result<()> {
-    let width = arch.word_size();
+    let size = EntrySize::of(arch);
+    let width = size.bytes();
     let mut sec = section(b".relr.dyn", SHF_ALLOC, SHT_RELR, len, width, 0);
     sec.offset = FileOffset::new(offset);
     let layout = RelocationLayout {
@@ -54,7 +56,11 @@ fn emit(arch: Arch, words: &[u64], offset: u64, len: u64, out: &mut [u8]) -> any
         dynsym_map: &Default::default(),
         loader: true,
     };
-    write_relr(out, layout, info, Some(words))
+    // Vary the final section independently so even a settled encoding
+    // must pass the writer's bounds and alignment checks.
+    let reservation = ReservedTable { bytes: width * words.len() as u64, words };
+    let RelrPass::Ready(table) = settle(&mut 0, Some(reservation), size, true) else { unreachable!() };
+    write_relr(out, layout, info, table)
 }
 
 // Include one word on each side so an incorrect start or stride is observable.

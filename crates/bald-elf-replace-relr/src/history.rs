@@ -109,6 +109,20 @@ fn successive_moves_and_removal() {
 }
 
 #[test]
+fn retained_and_new_sites_overlap_in_both_literal_and_bitmap() {
+    let mut data = fixture(4);
+    let mut state = State { relr: DEST, ..State::default() };
+    let mut writes = Writes::default();
+    let image = Image::parse(&data).unwrap();
+    let new = [relative(B, -7), relative(A, 12)];
+    let (other, extent) = rewrite(&image, &mut state, &|_| false, &new, RELATIVE, true, &mut writes).unwrap();
+    assert!(other.is_empty());
+    assert_eq!(extent, Some((DEST.vaddr(), DEST.offset(), 16)));
+    drop(image);
+    apply(&mut data, &state, writes, &[new[1], new[0]]);
+}
+
+#[test]
 fn only_even_symbol_free_relatives_leave_rela() {
     let mut data = fixture(4);
     let mut state = State { relr: DEST, ..State::default() };

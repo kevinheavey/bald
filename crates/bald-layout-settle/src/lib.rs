@@ -8,7 +8,7 @@ mod absolute;
 mod unwind;
 use bald_elf_types::SHF_ALLOC;
 use bald_input_types::FileRef;
-use bald_layout_merge_types::OutputSectionId;
+use bald_layout_records::relr::{EntrySize, RelrPass, ReservedTable, settle as settle_relr};
 use bald_layout_script_types::FragKind;
 use bald_layout_types::Layout;
 use bald_reloc_records::Relocations;
@@ -41,42 +41,6 @@ impl SizeHints {
     };
 }
 
-// A retry carries only the reservation. Even an unchanged word count
-// says nothing about which addresses the next layout will relocate.
-enum RelrPass<T> {
-    Retry,
-    Ready(Option<T>),
-}
-
-impl SizeHints {
-    fn relr_pass(&mut self, table: Option<(u64, Vec<u64>)>, word: u64, other_sizes_fit: bool) -> RelrPass<Vec<u64>> {
-        self.settle_relr(table, word, other_sizes_fit, Vec::len)
-    }
-
-    // The decision observes only this pass's length. Its contents must move
-    // unchanged to the writer, or be discarded in their entirety on retry.
-    fn settle_relr<T>(
-        &mut self,
-        table: Option<(u64, T)>,
-        word: u64,
-        other_sizes_fit: bool,
-        len: impl FnOnce(&T) -> usize,
-    ) -> RelrPass<T> {
-        let words = if let Some((available, words)) = table {
-            let count = len(&words);
-            let needed = count as u64 * word;
-            self.relr = available.max(needed);
-            if needed > available {
-                return RelrPass::Retry;
-            }
-            Some(words)
-        } else {
-            None
-        };
-        if other_sizes_fit { RelrPass::Ready(words) } else { RelrPass::Retry }
-    }
-}
-
 #[cfg(test)]
 mod relr;
 
@@ -90,9 +54,10 @@ pub fn settle<'link>(
     files: &[FileRef<'link>],
     resolution: &mut Resolution<'link>,
     mut layout: Layout<'link>,
-    (_relr, word): (Option<OutputSectionId>, u64),
+    entry_size: EntrySize,
     mut relayout: impl FnMut(&mut Resolution<'link>, SizeHints) -> Result<Layout<'link>>,
 ) -> Result<Layout<'link>> {
+    let word = entry_size.bytes();
     let mut hints = SizeHints::NONE;
     for _ in 0..PASSES {
         let absolute = absolute::addresses(&layout);
@@ -111,7 +76,7 @@ pub fn settle<'link>(
         let table = match relr {
             Some(id) => {
                 let words = bald_reloc::relr_words(par, files, resolution, &layout, word)?;
-                Some((layout.sections.outsecs[id].size, words))
+                Some(ReservedTable { bytes: layout.sections.outsecs[id].size, words })
             }
             None => None,
         };
@@ -146,7 +111,7 @@ pub fn settle<'link>(
         };
         let other_sizes_fit =
             auth_fits && eh_fits && absolute_fits && wide == hints.wide_eh_frame_hdr && plt_unwind == hints.plt_unwind;
-        if let RelrPass::Ready(words) = hints.relr_pass(table, word, other_sizes_fit) {
+        if let RelrPass::Ready(words) = settle_relr(&mut hints.relr, table, entry_size, other_sizes_fit) {
             // Only the settled image's ASSERTs count.
             if let Some(message) = &layout.script.assertion_failure {
                 return Err(bald_error::message_bytes(

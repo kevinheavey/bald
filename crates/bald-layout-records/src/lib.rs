@@ -1,5 +1,7 @@
 use bald_layout_merge_types::OutputSectionId;
 
+pub mod relr;
+
 /// One merged GNU property, including the 16-byte AArch64 PAuth core identity.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

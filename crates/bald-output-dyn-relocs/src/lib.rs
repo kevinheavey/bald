@@ -847,7 +847,7 @@ pub fn write_relr(
     out: &mut [u8],
     layout: RelocationLayout<'_, '_>,
     dynamic: RelocationInfo<'_>,
-    words: Option<&[u64]>,
+    words: Option<bald_layout_records::relr::SettledTable<&[u64]>>,
 ) -> Result<()> {
     let Some(relr_sec) = dynamic.relr_dyn_sec else {
         return Ok(());
@@ -858,6 +858,7 @@ pub fn write_relr(
     let Some(words) = words else {
         bail!("internal error: layout did not encode .relr.dyn");
     };
+    let words = words.words();
     let section = &layout.outsecs[relr_sec];
     let size = layout.arch.word_size() as usize;
     let Some(table) = RelrSlots::checked(section.offset.get(), section.size, size, words.len(), out.len()) else {

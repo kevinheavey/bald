@@ -26,7 +26,7 @@ DRV4	eh-frame-rewrite/cfi.rs	mixed_operands_preserve_set_location_offsets	emit(a
 DRV5	eh-frame-read	mixed_formats_advance_to_the_terminator_or_fail_once	self.offset = end;	self.offset = total;	b.format() == Format::Dwarf64 && b.offset() == 10 && b.end() == end as usize && it.offset == end as usize
 DRV6	bumpalloc-classes	least_sufficient_bucket	(size + 15) >> 4	(size + 16) >> 4	super::bucket_size(class - 1) < n && n <= size && size <= super::MAGAZINE_LIMIT
 DRV7	call-graph-sort/cdsort.rs	total_score_order	Self(order, src, dst, edge)	Self(order, dst, src, edge)	first.cmp(&second) == (-a).total_cmp(&-b).then(x.cmp(&y))
-ELF1	elf-relr	elf32_loader_recovers_exactly_three_sites	const SLOTS: u64 = WORD * 8 - 1;	const SLOTS: u64 = WORD * 8;	entry <= u64::from(u32::MAX)
+ELF1	elf-relr/window.rs	elf32_loader_recovers_exactly_three_sites	const SLOTS: u64 = WORD * 8 - 1;	const SLOTS: u64 = WORD * 8;	entry <= u64::from(u32::MAX)
 ELF10	arm-a8	thumb_branch_roundtrip	j1 << 13 | j2 << 11	j2 << 13 | j1 << 11	super::decode(word, at) == Some((kind, target))
 ELF2	elf-relr	authenticated_loader_recovers_unique_sites	distance >= 63 * 8 || !distance.is_multiple_of(8)	distance >= 63 * 8	bits != 0 && bits & (bits - 1) == 0
 ELF3	riscv-encoding	branch_fields_and_reach_match_the_isa	(b11 << 7)	(b11 << 8)	decoded == value

@@ -57,11 +57,24 @@ also exercise concrete combinations of these stages.
 | --- | --- |
 | [X63](../crates/bald-reloc/tests/packing/check.rs) | Given a resolved base-relative site, the collector and dynamic writer agree on packed, ordinary, unaligned and typed fields across 21 architecture variants. Varies GNU and LLD modes, tags, relocation number, alignment, optional caps of 1, 2 or 4, and one deletion with representable coordinates. The oracle uses ABI numbers. Building a prefix of many deletions is outside this proof. |
 | [X64](../crates/bald-layout-placement/tests/kani/legacy.rs) | Reversing any whole-word legacy array twice restores every byte offset and preserves its residue for four- and eight-byte words. |
-| [X65–X67](../crates/bald-elf-relr/src/induction.rs) | A literal consumes its duplicate run one step at a time. Inserting a sorted site sets exactly its slot, and flushing a nonempty mask emits precisely the pending bits and advances. Varies the prior mask, observed bit and cursor, including wraparound at the address limit, checked against a wider mathematical cursor. |
-| [X68](../crates/bald-layout-settle/src/relr.rs) | One settlement pass forwards the current table only on success and preserves a prior aligned reservation on retry. Other tables supply their fit decision. |
+| [X65–X67](../crates/bald-elf-relr/src/window/induction.rs) | A literal consumes its duplicate run one step at a time. Inserting a sorted site sets exactly its slot, and flushing a nonempty mask emits precisely the pending bits and advances. Varies the prior mask, observed bit and cursor, including wraparound at the address limit, checked against a wider mathematical cursor. |
+| [X68](../crates/bald-layout-records/src/relr.rs) | One settlement pass forwards the current table only on success and preserves a prior aligned reservation on retry. Other tables supply their fit decision. |
 | [X69–X70](../crates/bald-output-dyn-relocs/tests/kani/) | Refuse invalid, short or ragged reservations before writing. At any valid index the emitted word is the current entry or padding value one, with the correct byte range. The later target byte swap is separate. |
 | [X71–X74](../crates/bald-elf-replace-relr/src/induction.rs) | One checked cursor transition, one iteration over remaining bits, and per-record retention, routing, file mapping and fallback. X74 checks the first packable record when no table exists, given the prefix's packability. |
 | [X75](../crates/bald-reloc/tests/packing/check.rs) | Given GOT lookup, binding and resolver facts, an eligible address slot survives collection for arbitrary signed addends and representable slot addresses. A native test exercises the actual lookup. |
+
+Full links and incremental rewrites borrow the same `SortedSites` view.
+The encoder consumes duplicate literals and sets repeated bitmap bits
+idempotently. A rewrite therefore needs no separate sort or deduplication
+before encoding. A literal establishes an `EvenAddress`. Advancing
+by whole words preserves parity, and `Bitmap<WORD>` uses the same width
+for insertion and flushing. These types leave the sorted-input and
+target-width assumptions of the induction proofs explicit.
+
+Layout consumes a `ReservedTable` on each pass. Only a successful pass
+returns a `SettledTable` that the writer can borrow. This certifies fit for
+that pass. The writer still checks the actual section and output bounds
+before the first store.
 
 The Rust encoder rotates the byte distance right by two bits for ELF32
 and three for ELF64. An aligned distance becomes a slot index. Any
@@ -113,7 +126,7 @@ set `TMPDIR` to a suitable tmpfs.
 
 ```sh
 scripts/check-relr-proof.sh
-python3 scripts/kani.py --parallel bald-reloc bald-layout-placement bald-elf-relr bald-layout-settle bald-output-dyn-relocs bald-elf-replace-relr
+python3 scripts/kani.py --parallel bald-reloc bald-layout-placement bald-elf-relr bald-layout-records bald-layout-settle bald-output-dyn-relocs bald-elf-replace-relr
 python3 scripts/kani-mutations.py --exact X63 X64 X65 X66 X67 X68 X69 X70 X71 X72 X73 X74 X75
 cargo test -p bald --test elf_dynamic_links --test incremental_relinks -- packed_dynamic_relocations relr_history
 ```
@@ -139,3 +152,17 @@ both widths relative to the proof refactor. Duplicate and clustered
 inputs took 13–14% less time. Shuffled inputs showed no clear change.
 Sparse ELF32 took 14% less time. Sparse ELF64 was within noise, including
 a separate 150-round run. These timings apply only to this microbenchmark.
+
+For the typed encoder, the release benchmark's x86-64 `encode` disassembly
+matched `70b90223bd` byte for byte, including loop placement. In 72
+alternating paired rounds on the same CPU model and compiler, the median
+time differences across ten cases were within ±2.4%. Every output word
+count and fingerprint matched.
+
+A separate ELF64 comparison timed just the rewrite's site preparation
+and encoding. It used the same 65,536-site inputs and fresh copies, with
+`sort_unstable` and `dedup` before `encode` in the baseline. Letting
+`encode` do the single sort and absorb duplicates reduced median paired
+time by 38% for dense and clustered sites, 16% for duplicates and 18% for
+sparse sites. The shuffled case was noisy. This comparison excludes
+address mapping, byte writes and the rest of the incremental link.
