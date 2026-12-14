@@ -16,7 +16,7 @@ fuzz_target!(|data: &[u8]| {
     else {
         return;
     };
-    if scan.is_lto || !scan.summary_known {
+    if scan.is_lto() || !scan.summary_known() {
         return;
     }
 
@@ -25,8 +25,7 @@ fuzz_target!(|data: &[u8]| {
     // one row per global symbol, in order, with the same name, and an
     // undefined or weak row exactly where the parsed symbol is one.
     let parsed = bald_input_storage::LinkStorage::new();
-    let Ok(object) =
-        bald_test_support_par::par(|par| bald_input_parse::parse_object(par, &parsed, "fuzz.o", data))
+    let Ok(object) = bald_test_support_par::par(|par| bald_input_parse::parse_object(par, &parsed, "fuzz.o", data))
     else {
         return;
     };

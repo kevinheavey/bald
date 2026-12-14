@@ -126,7 +126,7 @@ command = [sys.executable, "-c", "import sys; print(open(sys.argv[1], 'rb').read
            "@IN@", "one"]
 with contextlib.redirect_stdout(io.StringIO()):
     assert support.finish_mutations(1, {}, clean) == 0 and not clean.exists()
-    with patch.object(support, "run_crash_command", return_value=("HANG", b"")):
+    with patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired(command, 10)):
         for content, mode in [(b"a", "one"), (b"a", "one"), (b"a", "two"), (b"b", "one")]:
             command[-1] = mode
             support.run_mutation(str(root), seen, command, content, suffix=".a")

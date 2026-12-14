@@ -231,8 +231,7 @@ fn symbol_order(objects: &[MachoObject], placed: &[AtomId]) -> Vec<u8> {
         let object = &objects[file];
         for (index, symbol) in object.symbols.iter().enumerate() {
             if symbol.is_defined_sect()
-                && let Some(&slot) =
-                    slots.get(&AtomId::from_indices_unchecked(file, object.sym_sect[index].index()))
+                && let Some(&slot) = slots.get(&AtomId::from_indices_unchecked(file, object.sym_sect[index].index()))
             {
                 names[slot].push(object.sym_name(symbol));
             }

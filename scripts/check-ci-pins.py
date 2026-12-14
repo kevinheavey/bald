@@ -8,8 +8,9 @@
 GitHub's runner images cannot be pinned, so Linux jobs run in ubuntu:24.04
 pinned by digest and install from one snapshot of Ubuntu's archive
 (.github/actions/pinned-ubuntu). Every container must name that one image,
-every job in it must run the pinned-ubuntu action, and a Linux job outside
-it must be listed below with the reason it follows the moving runner. macOS
+and only the isolated validator replay uses the bare image without the
+pinned-ubuntu action. Linux jobs outside the container must be listed below
+with the reason they follow the moving runner. macOS
 and Windows jobs cannot run that container; they select pinned Xcode and
 Homebrew LLVM (pinned-macos) or MSVC toolset and Windows SDK
 (pinned-windows) on the image instead.
@@ -104,7 +105,11 @@ def problems():
                 found.append(f"{where} lacks -v /tmp:/tmp: test-all.sh refuses an OverlayFS /tmp")
             if ((job.get("defaults") or {}).get("run") or {}).get("shell") != "bash":
                 found.append(f"{where} lacks defaults.run.shell bash: container steps default to sh")
-            if SETUP not in uses:
+            if (path.name, name) == ("validator-smoke.yml", "replay"):
+                # Replay must work without a source checkout or installed toolchain.
+                if any(action and not action.startswith("actions/download-artifact@") for action in uses):
+                    found.append(f"{where} may only download the replay artifact and run it in the bare image")
+            elif SETUP not in uses:
                 found.append(f"{where} runs in the container without {SETUP}")
     return found
 

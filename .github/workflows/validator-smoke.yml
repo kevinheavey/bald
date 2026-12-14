@@ -40,10 +40,10 @@ jobs:
     timeout-minutes: 15
     outputs:
       replay_digest: ${{ steps.bundle.outputs.digest }}
-    container:
+    container: &validator-container
       image: ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
       options: --init -v /tmp:/tmp --ulimit core=0
-    defaults:
+    defaults: &validator-defaults
       run:
         shell: bash
     env:
@@ -164,15 +164,14 @@ jobs:
     needs: smoke
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    container:
-      image: ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
+    container: *validator-container
+    defaults: *validator-defaults
     steps:
       - uses: actions/download-artifact@v8
         with:
           name: isolated-replay
           path: replay
       - name: Replay on a separate runner without the source tree or toolchain
-        shell: bash
         env:
           EXPECTED: ${{ needs.smoke.outputs.replay_digest }}
         run: |
