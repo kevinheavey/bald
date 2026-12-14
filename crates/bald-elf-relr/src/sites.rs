@@ -21,6 +21,11 @@ impl<'a> SortedSites<'a> {
 
 #[cfg(kani)]
 impl<'a> SortedSites<'a> {
+    #[cfg(test)]
+    pub(super) fn view(sorted: &'a [u64]) -> Self {
+        Self(sorted)
+    }
+
     pub(super) fn singleton(site: &'a [u64; 1]) -> Self {
         Self(site)
     }

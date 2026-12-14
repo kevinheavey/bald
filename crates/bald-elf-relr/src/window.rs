@@ -69,22 +69,68 @@ impl<const WORD: u64> Pending<WORD> {
     }
 }
 
+// Both scans use the same indexed read on slices and on suspended
+// inputs. Only the induction harness observes the loop heads.
+pub(super) trait Scan {
+    fn read(&mut self, i: usize) -> Option<u64>;
+
+    #[cfg(all(kani, test))]
+    fn duplicate_head(&mut self, _next: &mut usize) {}
+
+    #[cfg(all(kani, test))]
+    fn pair_head<const W: u64>(&mut self, _next: &mut usize, _window: &mut Window<W>) {}
+}
+
+impl<F: FnMut(usize) -> Option<u64>> Scan for F {
+    #[inline(always)]
+    fn read(&mut self, i: usize) -> Option<u64> {
+        self(i)
+    }
+}
+
+impl Scan for SortedSites<'_> {
+    #[inline(always)]
+    fn read(&mut self, i: usize) -> Option<u64> {
+        self.addresses().get(i).copied()
+    }
+}
+
+pub(super) trait Input: Scan + Copy + std::ops::Index<usize, Output = u64> {
+    fn len(self) -> usize;
+}
+
+impl std::ops::Index<usize> for SortedSites<'_> {
+    type Output = u64;
+
+    #[inline(always)]
+    fn index(&self, i: usize) -> &Self::Output {
+        &self.addresses()[i]
+    }
+}
+
+impl Input for SortedSites<'_> {
+    #[inline(always)]
+    fn len(self) -> usize {
+        self.addresses().len()
+    }
+}
+
 // The input slice and position travel together. The encoder cannot
 // advance independently of the site it actually inspected.
-pub(super) struct Cursor<'a> {
-    sites: SortedSites<'a>,
+pub(super) struct Cursor<S> {
+    sites: S,
     index: usize,
 }
 
-impl<'a> Cursor<'a> {
+impl<S: Input> Cursor<S> {
     #[inline(always)]
-    pub(super) fn new(sites: SortedSites<'a>) -> Self {
+    pub(super) fn new(sites: S) -> Self {
         Self { sites, index: 0 }
     }
 
     #[inline(always)]
     pub(super) fn literal<const WORD: u64>(&mut self) -> Option<(EvenAddress, Window<WORD>)> {
-        if self.index >= self.sites.addresses().len() {
+        if self.index >= self.sites.len() {
             return None;
         }
         let (base, next, window) = Window::literal(self.sites, self.index);
@@ -94,8 +140,7 @@ impl<'a> Cursor<'a> {
 
     #[inline(always)]
     pub(super) fn fill<const WORD: u64>(&mut self, window: &mut Window<WORD>) {
-        let addrs = self.sites.addresses();
-        window.fill_from(&mut self.index, |i| addrs.get(i).copied());
+        window.fill_from(&mut self.index, self.sites);
     }
 }
 
@@ -120,34 +165,41 @@ impl<const WORD: u64> Window<WORD> {
     }
 
     #[inline(always)]
-    fn literal(sites: SortedSites<'_>, i: usize) -> (EvenAddress, usize, Self) {
-        let addrs = sites.addresses();
+    fn literal(addrs: impl Input, i: usize) -> (EvenAddress, usize, Self) {
         let base = addrs[i];
         let base = EvenAddress::literal(base);
         // Repeated literals precede the first slot. Later repeats land
         // on a bit already set and are consumed by insert.
-        let next = Self::after_literal(base, i, |at| addrs.get(at).copied());
+        let next = Self::after_literal(base, i, addrs);
         (base, next, Self::new(base.advance::<WORD>(1)))
     }
 
     #[inline(always)]
-    fn after_literal(base: EvenAddress, i: usize, mut get: impl FnMut(usize) -> Option<u64>) -> usize {
+    fn after_literal(base: EvenAddress, i: usize, mut sites: impl Scan) -> usize {
         let mut next = i + 1;
-        while let Some(after) = after_duplicate(base.get(), get(next).as_ref(), next) {
+        while let Some(after) = {
+            #[cfg(all(kani, test))]
+            sites.duplicate_head(&mut next);
+            after_duplicate(base.get(), sites.read(next).as_ref(), next)
+        } {
             next = after;
         }
         next
     }
 
     #[inline(always)]
-    fn fill_from(&mut self, index: &mut usize, mut get: impl FnMut(usize) -> Option<u64>) {
+    fn fill_from(&mut self, index: &mut usize, mut sites: impl Scan) {
         // Both attempts stop independently at a gap, residue change
         // or EOF. A refused site stays at the front of the input.
-        while let Some(address) = get(*index) {
+        while let Some(address) = {
+            #[cfg(all(kani, test))]
+            sites.pair_head(index, self);
+            sites.read(*index)
+        } {
             if !self.insert(address, index) {
                 break;
             }
-            let Some(next) = get(*index) else { break };
+            let Some(next) = sites.read(*index) else { break };
             if !self.insert(next, index) {
                 break;
             }
@@ -222,4 +274,9 @@ impl<const W: u64> super::Encoding<W> {
 #[cfg(all(kani, test))]
 mod traversal {
     include!("../tests/kani/traversal.rs");
+}
+
+#[cfg(all(kani, test))]
+mod scans {
+    include!("../tests/kani/scans.rs");
 }
