@@ -513,8 +513,10 @@ fn malformed_input_has_the_same_operand_number_before_and_after_capture() {
         record
     };
     let argv = ["-static", "--no-incremental", "-o", "out", ORDER[0], ORDER[1], ORDER[2]];
-    fs::write(dir.join(ORDER[1]), b"\x7fELFtruncated").unwrap();
-    fs::write(dir.join("ld.bfd"), b"test driver").unwrap();
+    // Write both files in a child and wait for it to exit. Otherwise a concurrent
+    // test can spawn with a writable descriptor and trigger CLOSE_WRITE after prepare.
+    let setup = r#"printf '\177ELFtruncated' > "$1" && printf 'test driver' > ld.bfd"#;
+    run(dir, Command::new("sh").args(["-c", setup, "sh", ORDER[1]]), 0);
     let pin = bald_validate_capture::Record {
         argv: argv.map(str::to_owned).to_vec(),
         cwd: dir.to_owned(),
