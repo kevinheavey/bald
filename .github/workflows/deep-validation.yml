@@ -49,7 +49,7 @@ jobs:
           sudo dpkg --add-architecture i386
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y \
-            clang lld llvm llvm-dev mingw-w64 wine wine32:i386 wine64 musl-tools bison flex texinfo zlib1g-dev libbrotli-dev gdb \
+            clang lld llvm llvm-dev ninja-build mingw-w64 wine wine32:i386 wine64 musl-tools bison flex texinfo zlib1g-dev libbrotli-dev gdb \
             pkg-config libfreetype-dev libx11-dev libxext-dev libgl-dev libegl-dev \
             g++-aarch64-linux-gnu g++-riscv64-linux-gnu gcc-arm-linux-gnueabihf \
             gcc-s390x-linux-gnu gcc-sparc64-linux-gnu gcc-m68k-linux-gnu gcc-sh4-linux-gnu \
@@ -74,7 +74,9 @@ jobs:
             cargo test --locked --profile ci-test -p bald-validate \
               --test musl --test glibc --test static_cpp --test executable_exports --test pie_local \
               --test hosted_dynamic --test hosted_ifunc --test hosted_replacement --test hosted_shared --test proc_macro --test hosted_tls \
-              --test hosted_totals --test hosted_vtables -- --ignored --test-threads=1
+              --test hosted_winner --test hosted_versions --test hosted_script --test hosted_transitive --test hosted_cpp \
+              --test hosted_service --test hosted_totals --test hosted_vtables -- --ignored --test-threads=1
+          cargo test --locked --profile ci-test -p bald-validate-debug --test split
           python3 scripts/verify-validator-floors.py --linker "$BALD_INTERNAL_TEST_GC_LINKER" \
             --snapshot "$PWD/target/ci-test/examples/link_snapshot" --validator "$BALD_INTERNAL_TEST_VALIDATOR" --edits --runs 0
           python3 scripts/verify-static-link-core.py --linker target/release/bald-elf --validator target/ci-test/bald-validate
@@ -144,17 +146,65 @@ jobs:
             --linker target/ci-test/bald-elf --validator target/ci-test/bald-validate \
             --snapshot target/ci-test/examples/link_snapshot
           probes="$(mktemp -d)"
-          trap 'rm -rf "$probes"' EXIT
-          python3 scripts/verify-validator-cargo-graph.py --commit-crash \
+          planned=(cargo-native cargo-graph minigzip shared-zlib thinlto ninja)
+          attempted=0
+          completed=0
+          summarize_histories() {
+            echo "Linux rebuilds completed $completed of $attempted attempted and ${#planned[@]} planned." >> "$GITHUB_STEP_SUMMARY"
+            rm -rf "$probes"
+          }
+          trap summarize_histories EXIT
+          check_history() {
+            local name=$1
+            shift
+            test "$name" = "${planned[attempted]}"
+            attempted=$((attempted + 1))
+            local log="$probes/$name.log"
+            echo "::group::$name"
+            printf '%q ' python3 "scripts/verify-validator-$name.py" "$@"
+            echo
+            set -o pipefail
+            if python3 "scripts/verify-validator-$name.py" "$@" 2>&1 | tee "$log"; then
+              completed=$((completed + 1))
+              echo "* $name passed" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::endgroup::"
+              echo "* $name failed. See its command and diagnostic in the job log." >> "$GITHUB_STEP_SUMMARY"
+              return 1
+            fi
+            echo "::endgroup::"
+            # Display observed paths separately from the pass/fail decision.
+            awk '{for(i=1;i<=NF;i++) if ($i ~ /^(startup|patch-link|replace-link|null-link|interrupted)$/) {rows[$i]++; break}}
+                 END {for (route in rows) print "  * " route, rows[route]}' "$log" >> "$GITHUB_STEP_SUMMARY"
+          }
+          check_history cargo-native --commit-crash \
+            --linker target/ci-test/bald-elf --validator target/ci-test/bald-validate \
+            --snapshot target/ci-test/examples/link_snapshot --json "$probes/native.json"
+          check_history cargo-graph --commit-crash \
             --linker target/ci-test/bald-elf --validator target/ci-test/bald-validate \
             --snapshot target/ci-test/examples/link_snapshot --json "$probes/graph.json"
           curl -fsSL --retry 3 -o "$probes/zlib.tar.gz" \
             https://deb.debian.org/debian/pool/main/z/zlib/zlib_1.3.dfsg+really1.3.1.orig.tar.gz
           # The harness verifies the pinned archive before extraction.
-          python3 scripts/verify-validator-minigzip.py --commit-crash \
+          check_history minigzip --commit-crash \
             --linker target/ci-test/bald-elf --validator target/ci-test/bald-validate \
             --snapshot target/ci-test/examples/link_snapshot --zlib "$probes/zlib.tar.gz" \
             --destination "$probes/minigzip"
+          tools=(--linker "$PWD/target/release/bald-elf" --snapshot "$PWD/target/ci-test/examples/link_snapshot"
+                 --validator "$PWD/target/ci-test/bald-validate")
+          check_history shared-zlib "${tools[@]}" --zlib "$probes/zlib.tar.gz" \
+            --destination "$probes/shared-zlib"
+          cargo build --locked --profile ci-test -p bald-validate-lto --example capture_lto
+          check_history thinlto --linker target/release/bald-elf \
+            --capture target/ci-test/examples/capture_lto --zlib "$probes/zlib.tar.gz" --destination "$probes/thin"
+          curl -fsSL --retry 3 -o "$probes/ninja.tar.gz" \
+            https://deb.debian.org/debian/pool/main/n/ninja-build/ninja-build_1.12.1.orig.tar.gz
+          curl -fsSL --retry 3 -o "$probes/gtest.tar.gz" \
+            https://deb.debian.org/debian/pool/main/g/googletest/googletest_1.16.0.orig.tar.gz
+          check_history ninja "${tools[@]}" --compiler clang++ --edits \
+            --ninja "$(command -v ninja)" --source "$probes/ninja.tar.gz" --gtest "$probes/gtest.tar.gz" \
+            --destination "$probes/ninja"
+          test "$completed" -eq "${#planned[@]}"
           cargo build --locked --profile ci-test --no-default-features -p bald-pe -p bald-validate-pe
           WINEPREFIX="$probes/wine" python3 scripts/verify-validator-pe.py --debug --wine wine \
             --linker target/ci-test/bald-pe --validator target/ci-test/bald-validate-pe --zlib "$probes/zlib.tar.gz"

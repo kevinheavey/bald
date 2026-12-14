@@ -206,6 +206,13 @@ def exercise(app, name, version, dependency):
     return text.strip()
 
 
+def replacement_reason(stderr):
+    # A generic patch failure can hide why re-placement was declined.
+    detail = re.search(r"^bald: incremental re-place (declined|not tried): (.+)$", stderr, re.M)
+    if detail:
+        return dict(outcome=detail[1], reason=detail[2])
+
+
 def check_route(label, stderr, share_inputs):
     route, = re.findall(r"^bald:\s+(startup|null-link|patch-link|replace-link):", stderr, re.M)
     decline = re.search(r"^bald: fast relink declined: (.+)$", stderr, re.M)
@@ -362,11 +369,8 @@ def publish(args, original, prepared, label, previous):
     stage = dict(stage=label, route=route, pin=pin, version=text)
     if fallback:
         stage["fallback"] = fallback
-        # The generic in-place patch failure can hide why the linker
-        # declined to re-place this particular object.
-        detail = re.search(r"^bald: incremental re-place (declined|not tried): (.+)$", run.stderr, re.M)
-        if detail:
-            stage["replacement"] = dict(outcome=detail[1], reason=detail[2])
+        if detail := replacement_reason(run.stderr):
+            stage["replacement"] = detail
     if args.package == "bald":
         with tempfile.TemporaryDirectory(dir=work) as tmp:
             stage["probe_sha256"] = load_script("capture-validator-cargo.py").compare(Path(tmp), driver, work / output)

@@ -48,6 +48,38 @@ class NativeLinks(unittest.TestCase):
         with self.assertRaises(ValueError):
             build.artifact_key({file: dict(kind="custom-build")}, generated, file.name)
 
+    def test_native_search_replays_only_the_captured_archive(self):
+        target = self.root / "target"
+        search = target / "debug/build/native-pair/key/out"
+        archive = str(search / "libanswer.a")
+        absent = str(target / "raw-dylibs/libanswer.a")
+        manifest = dict(record=dict(argv=["--no-incremental", "-L" + str(Path(absent).parent), "-L" + str(search),
+                                          "-lanswer", "-o", "app"]),
+                        files=[dict(path=absent, sha256=None), dict(path=archive, sha256=None)])
+        for data, changes in [(b"first", []), (b"second", ["libanswer.a"]), (b"second", [])]:
+            src = self.root / "archive"
+            src.write_bytes(data)
+            digest = sha256_file(src)
+            src.replace(self.root / digest)
+            manifest["files"][1]["sha256"] = digest
+            words, paths, changed = graph.materialize(self.root, manifest, self.root, self.root / "app", target)
+            self.assertEqual(changes, changed)
+            self.assertEqual(paths[archive].read_bytes(), data)
+            self.assertFalse(paths[absent].exists())
+            self.assertEqual(words[1:3], ["-L" + str(paths[key].parent) for key in (absent, archive)])
+        manifest["files"][0]["sha256"] = digest
+        with self.assertRaisesRegex(ValueError, "unexpected library search"):
+            graph.materialize(self.root, manifest, self.root, self.root / "app", target)
+
+    def test_preserve_first_replacement_decision(self):
+        patch = "bald: fast relink declined: proof: changed inputs are not safely patchable\n"
+        specific = "bald: incremental re-place not tried: InspectionBytePolicy\n"
+        later = "bald: incremental re-place declined: changed export\n"
+        self.assertIsNone(graph.edits.replacement_reason(patch))
+        self.assertEqual(graph.edits.replacement_reason(specific + patch + later),
+                         dict(outcome="not tried", reason="InspectionBytePolicy"))
+        self.assertEqual(graph.edits.replacement_reason(later), dict(outcome="declined", reason="changed export"))
+
     def test_cached_outputs_need_the_original_path_identity_and_digest(self):
         first = build.native_artifacts(self.rows)
         cached = [dict(row, fresh=True) for row in self.rows]

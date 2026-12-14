@@ -191,35 +191,46 @@ def materialize(source, original, directory, output, target, *, stable_name=None
     words.append("--stats")
     redirects = {}
     files = {r["path"]: r["sha256"] for r in original["files"]}
-    raw = directory / "raw-dylibs"
     changed = []
     owners = set()
+
+    def install(key, dest):
+        digest = files[key]
+        require(digest and dest not in owners, f"ambiguous object {key}")
+        owners.add(dest)
+        if not dest.exists() or sha256_file(dest) != digest:
+            if dest.exists():
+                changed.append(dest.name)
+            pending = directory / "next"
+            shutil.copyfile(source / digest, pending)
+            pending.replace(dest)
+        redirects[key] = dest
+
     for i, word in enumerate(words):
         script = word.startswith("--version-script=")
         key = word.removeprefix("--version-script=")
         path = Path(key)
         if script:
             require(path.is_relative_to(target) and path.name == "list", "unexpected export script")
-        if word.startswith("-L") and word.endswith("/raw-dylibs"):
+        if word.startswith("-L") and (word.endswith("/raw-dylibs") or Path(word[2:]).is_relative_to(target)):
             parent = Path(word[2:])
             require(parent.is_relative_to(target), "unexpected raw library search")
-            for key, digest in files.items():
-                if Path(key).parent == parent:
-                    require(not digest, "populated raw library search")
-                    redirects[key] = raw / Path(key).name
-            words[i] = "-L" + str(raw)
+            raw = parent.name == "raw-dylibs"
+            search = directory / ("raw-dylibs" if raw else f"search-{i}")
+            for lookup, digest in files.items():
+                if Path(lookup).parent != parent:
+                    continue
+                dest = search / Path(lookup).name
+                if digest:
+                    require(not raw and dest.suffix == ".a", "unexpected library search result")
+                    search.mkdir(exist_ok=True)
+                    install(lookup, dest)
+                else:
+                    redirects[lookup] = dest
+            words[i] = "-L" + str(search)
         elif script or path.is_relative_to(target) and path.suffix in (".rlib", ".o"):
             dest = directory / (stable_name(path.name) if stable_name else path.name)
-            digest = files[key]
-            require(digest and dest not in owners, f"ambiguous object {word}")
-            owners.add(dest)
-            if not dest.exists() or sha256_file(dest) != digest:
-                if dest.exists():
-                    changed.append(dest.name)
-                pending = directory / "next"
-                shutil.copyfile(source / digest, pending)
-                pending.replace(dest)
-            redirects[key] = dest
+            install(key, dest)
             words[i] = ("--version-script=" if script else "") + str(dest)
     return words, redirects, sorted(changed)
 
@@ -251,7 +262,7 @@ def reject_predecessor(args, before, current, after=None):
     return stale["diagnostic"]
 
 
-def publications(args, driver, output, name, stages, *, stable_name=None):
+def publications(args, driver, output, name, stages, *, stable_name=None, interrupted_archive=None):
     """Replay a sequence of Cargo captures using one incremental output."""
     directory = args.work / name
     directory.mkdir()
@@ -266,9 +277,13 @@ def publications(args, driver, output, name, stages, *, stable_name=None):
         require(words == first, f"{name} changed command or input order")
         dest = directory / label
         if label == "interrupted":
-            check_delta(name, "dependency", changed)
+            if interrupted_archive is None:
+                check_delta(name, "dependency", changed)
+            else:
+                require(changed == [interrupted_archive], f"unexpected interrupted inputs {changed}")
             archive, = changed
-            digest = interrupt(args.snapshot, driver, previous, previous_pin, dest, directory / archive)
+            path, = [p for p in redirects.values() if p.name == archive and p.is_file()]
+            digest = interrupt(args.snapshot, driver, previous, previous_pin, dest, path, cwd=directory)
             route, fallback = "interrupted", None
         else:
             run = subprocess.run([args.snapshot, "run-edits", dest, driver, *words], cwd=directory,
@@ -289,6 +304,8 @@ def publications(args, driver, output, name, stages, *, stable_name=None):
         require(row["status"] == "verified" and not row["blockers"], f"{label} {row}")
         row.update(stage=label, route=route, changed=changed, output_sha256=saved["output_sha256"],
                    cargo_pin=pin, fallback=fallback)
+        if fallback and (detail := edits.replacement_reason(run.stderr)):
+            row["replacement"] = detail
         if label in ("noop", "restart"):
             require(row["output_sha256"] == last_digest, "null link changed image")
         elif label == "recovery":
