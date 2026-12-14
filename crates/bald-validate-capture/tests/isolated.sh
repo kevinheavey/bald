@@ -1,9 +1,11 @@
 #!/bin/bash
-# Opt-in Debian x86-64 smoke test. Pass paths to bald, link_snapshot and bald-validate.
+# Linux x86-64. Pass bald, link_snapshot, bald-validate and optionally a new transfer directory.
 set -euo pipefail
 linker=$(realpath "$1")
 snapshot=$(realpath "$2")
 validator=$(realpath "$3")
+bundle=
+if [[ $# == 4 ]]; then bundle=$(realpath -m "$4"); fi
 root=$(mktemp -d)
 target=/dev/shm
 if [[ $(stat -c %d "$root") == "$(stat -c %d "$target")" ]]; then target=/tmp; fi
@@ -69,6 +71,13 @@ cd "$root"
 mv saved/*.pin .
 cp -r saved "$transfer/"
 rm -rf build saved
+if [[ -n $bundle ]]; then
+    mkdir "$bundle"
+    cp -r "$transfer/saved" "$bundle/"
+    cp "$validator" "$bundle/check"
+    cp gcc.pin clang.pin rustc.pin "$bundle/"
+    exit 0
+fi
 for compiler in gcc clang rustc; do
     echo "$compiler"
     bwrap --clearenv --ro-bind "$validator" /check --ro-bind "$transfer/saved/$compiler" /capture \

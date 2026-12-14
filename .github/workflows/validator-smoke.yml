@@ -38,6 +38,8 @@ jobs:
     if: github.event.action != 'closed'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    outputs:
+      replay_digest: ${{ steps.bundle.outputs.digest }}
     container:
       image: ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
       options: --init -v /tmp:/tmp --ulimit core=0
@@ -121,9 +123,24 @@ jobs:
             python3 scripts/test_validator_corpus.py CompilerProbe.test_reduce_a_resealed_stale_startup_inside_a_history
           BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/debug/examples/link_snapshot" \
             cargo test --locked -p bald-validate --test hosted_winner --test hosted_versions --test hosted_order -- --ignored
-          cargo test --locked -p bald-validate --test dynamic_history --test mixed --test got
+          cargo test --locked -p bald-validate --test dynamic_history --test mixed --test got --test shared
           python3 scripts/verify-validator-edits.py --linker "$BALD_INTERNAL_TEST_GC_LINKER" \
             --validator target/debug/bald-validate
+      - name: Capture GCC, Clang and Rust links and remove their build tree
+        id: bundle
+        run: |
+          bash crates/bald-validate-capture/tests/isolated.sh target/debug/bald-elf \
+            target/debug/examples/link_snapshot target/debug/bald-validate replay
+          cd replay
+          digest=$(sha256sum check gcc.pin clang.pin rustc.pin | sha256sum)
+          echo "digest=${digest%% *}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: isolated-replay
+          path: replay/
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
       - name: Report compiler cache usage
         id: compiler-stats
         env:
@@ -141,3 +158,37 @@ jobs:
         with:
           path: ${{ runner.temp }}/validator-sccache
           key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
+
+  replay:
+    needs: smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: isolated-replay
+          path: replay
+      - name: Replay on a separate runner without the source tree or toolchain
+        shell: bash
+        env:
+          EXPECTED: ${{ needs.smoke.outputs.replay_digest }}
+        run: |
+          set -euo pipefail
+          cd replay
+          digest=$(sha256sum check gcc.pin clang.pin rustc.pin | sha256sum)
+          test "${digest%% *}" = "$EXPECTED"
+          chmod -R a+rX saved
+          chmod 755 . check
+          mkdir lib64 lib
+          cp -L /lib64/ld-linux-x86-64.so.2 lib64/
+          cp -L /lib/x86_64-linux-gnu/{libc.so.6,libgcc_s.so.1} lib/
+          replay=(env -i /usr/sbin/chroot --userspec=65534:65534 . /check --replay-capture)
+          for cc in gcc clang rustc; do
+            echo "$cc"
+            "${replay[@]}" "/saved/$cc" "$(cat "$cc.pin")"
+          done
+          status=0
+          "${replay[@]}" /saved/gcc "$(cat clang.pin)" || status=$?
+          test "$status" = 3
