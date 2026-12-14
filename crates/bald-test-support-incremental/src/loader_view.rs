@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::Path;
 use std::process::Command;
 
@@ -5,6 +6,36 @@ fn readelf(image: &Path, arguments: &[&str]) -> String {
     let out = Command::new("readelf").arg("-W").args(arguments).arg(image).output().unwrap();
     assert!(out.status.success(), "readelf {arguments:?} {}", image.display());
     String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+// A forwarded export describes the jump at the old address. Its ordinary
+// symbol describes the implementation, whose size a fresh link exports.
+fn x86_jump_target(entry: u64, code: &[u8]) -> Option<u64> {
+    let next = entry.checked_add(code.len() as u64)?;
+    let jump = code.strip_prefix(&[0xf3, 0x0f, 0x1e, 0xfa]).unwrap_or(code);
+    let displacement = i32::from_le_bytes(jump.strip_prefix(&[0xe9])?.try_into().ok()?);
+    next.checked_add_signed(i64::from(displacement))
+}
+
+fn symbol_table<'a>(listing: &'a str, name: &str) -> &'a str {
+    listing
+        .split("Symbol table '")
+        .filter_map(|table| table.split_once('\''))
+        .find_map(|(key, rows)| (key == name).then_some(rows))
+        .unwrap_or_default()
+}
+
+fn function_bodies(table: &str) -> HashMap<&str, (u64, &str)> {
+    let mut bodies = HashMap::new();
+    for line in table.lines() {
+        let fields: Vec<_> = line.split_whitespace().collect();
+        if let [_, address, size, "FUNC", "GLOBAL" | "WEAK", _, section, name, ..] = fields[..]
+            && section.parse::<usize>().is_ok()
+        {
+            bodies.insert(name, (u64::from_str_radix(address, 16).unwrap(), size));
+        }
+    }
+    bodies
 }
 
 /// What the loader, and a tool that reads what an image depends on, see of
@@ -15,12 +46,20 @@ fn readelf(image: &Path, arguments: &[&str]) -> String {
 /// here; nor is how an import is bound (a slot the loader fills at once or
 /// on the first call).
 pub fn loader_view(image: &Path) -> Vec<String> {
+    view_with_symbols(image, &readelf(image, &["-s"]))
+}
+
+fn view_with_symbols(image: &Path, listing: &str) -> Vec<String> {
     let mut view = Vec::new();
     // A RISC-V function is as long as its link's relaxation left its
     // code, which a patch does not relax: its size is layout, as its
     // address is.
-    let relaxed = readelf(image, &["-h"]).lines().any(|line| line.contains("Machine:") && line.contains("RISC-V"));
-    for line in readelf(image, &["--dyn-syms"]).lines() {
+    let header = readelf(image, &["-h"]);
+    let machine = header.lines().find(|line| line.contains("Machine:")).unwrap_or_default();
+    let relaxed = machine.contains("RISC-V");
+    let bodies =
+        if machine.contains("X86-64") { function_bodies(symbol_table(listing, ".symtab")) } else { HashMap::new() };
+    for line in symbol_table(listing, ".dynsym").lines() {
         let fields: Vec<&str> = line.split_whitespace().collect();
         if let [index, _, size, kind, binding, visibility, section, name, ..] = fields[..]
             && index.strip_suffix(':').is_some_and(|index| index.parse::<u32>().is_ok_and(|index| index != 0))
@@ -28,6 +67,21 @@ pub fn loader_view(image: &Path) -> Vec<String> {
             let defined = match section {
                 "UND" => "undefined".to_owned(),
                 _ if relaxed && kind == "FUNC" => "defined".to_owned(),
+                _ if kind == "FUNC"
+                    && let Some(&(body, body_size)) = bodies.get(name.split('@').next().unwrap()) =>
+                {
+                    let entry = u64::from_str_radix(fields[1], 16).unwrap();
+                    if entry == body {
+                        format!("defined size {size}")
+                    } else if let Ok(len @ (5 | 9)) = size.parse()
+                        && x86_jump_target(entry, &bald_test_support_base::elf_tools::read_at_va(image, entry, len))
+                            == Some(body)
+                    {
+                        format!("defined size {body_size}")
+                    } else {
+                        format!("invalid forwarding entry at {entry:#x} size {size} for {body:#x}")
+                    }
+                }
                 _ => format!("defined size {size}"),
             };
             // A thread-local's value is where it is in each thread's
@@ -79,7 +133,7 @@ pub fn loader_view(image: &Path) -> Vec<String> {
             _ => {}
         }
     }
-    for line in readelf(image, &["-h"]).lines().filter(|line| line.trim_start().starts_with("Type:")) {
+    for line in header.lines().filter(|line| line.trim_start().starts_with("Type:")) {
         view.push(line.split_whitespace().collect::<Vec<_>>().join(" "));
     }
     for line in readelf(image, &["-n"]).lines() {
@@ -132,9 +186,8 @@ pub fn loader_view(image: &Path) -> Vec<String> {
 /// where a full link would mark it default again.
 /// Nothing reads that mark but the next patch, which links in full where
 /// it would matter.
-fn global_symbols(image: &Path) -> Vec<String> {
-    let listing = readelf(image, &["-s"]);
-    let table = listing.split("Symbol table '.symtab'").nth(1).unwrap_or_default();
+fn global_symbols(listing: &str) -> Vec<String> {
+    let table = symbol_table(listing, ".symtab");
     let mut symbols = Vec::new();
     for line in table.lines() {
         let fields: Vec<&str> = line.split_whitespace().collect();
@@ -164,8 +217,13 @@ pub fn loads_like_folded(patched: &Path, fresh: &Path) -> Result<(), String> {
 }
 
 fn differs<const SYMBOLS: bool>(patched: &Path, fresh: &Path) -> Result<(), String> {
-    let (was, now) = if SYMBOLS { (global_symbols(fresh), global_symbols(patched)) } else { Default::default() };
-    let (patched, fresh) = (loader_view(patched), loader_view(fresh));
+    let inspect = |image: &Path| {
+        let listing = readelf(image, &["-s"]);
+        let globals = if SYMBOLS { global_symbols(&listing) } else { Vec::new() };
+        (view_with_symbols(image, &listing), globals)
+    };
+    let (patched, now) = inspect(patched);
+    let (fresh, was) = inspect(fresh);
     let only = |a: &[String], b: &[String]| a.iter().filter(|line| !b.contains(line)).cloned().collect::<Vec<_>>();
     let (more, mut fewer) = (only(&patched, &fresh), only(&fresh, &patched));
     fewer.extend(only(&was, &now));
@@ -183,4 +241,14 @@ pub fn assert_loads_like(patched: &Path, fresh: &Path) {
     if let Err(difference) = loads_like(patched, fresh) {
         panic!("{difference}");
     }
+}
+
+#[test]
+fn forwarding_requires_the_exact_jump_extent_and_destination() {
+    assert_eq!(x86_jump_target(0x1000, &[0xe9, 3, 0, 0, 0]), Some(0x1008));
+    let guarded = [0xf3, 0x0f, 0x1e, 0xfa, 0xe9, 0xe7, 0xff, 0xff, 0xff];
+    assert_eq!(x86_jump_target(0x2000, &guarded), Some(0x1ff0));
+    assert_eq!(x86_jump_target(0x2000, &guarded[..5]), None);
+    assert_eq!(x86_jump_target(0x1000, &[0xe9, 3, 0, 0, 0, 0xcc]), None);
+    assert_eq!(x86_jump_target(0x1000, &[0xe8, 3, 0, 0, 0]), None);
 }

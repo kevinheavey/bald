@@ -109,7 +109,8 @@ fn handle_option<'arg, I: Iterator<Item = &'arg str>>(
         }
         "--exclude-symbols" | "--exclude-modules-for-implib" => {
             let names = if option == "--exclude-symbols" { &mut pe.excluded_symbols } else { &mut pe.excluded_modules };
-            names.extend(exclusion_names(operand()?, lld).map(str::to_owned));
+            // The automatic driver accepts GNU colon lists even with its LLD defaults.
+            names.extend(exclusion_names(operand()?, pe.lld_mingw).map(str::to_owned));
         }
         "--export" => {
             let value = operand()?;
