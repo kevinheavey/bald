@@ -60,6 +60,8 @@ struct Options {
     jobs: usize,
     timeout: u32,
     keep: bool,
+    /// `--format terse`: list names only, as libtest does (nextest reads it).
+    terse: bool,
 }
 
 impl Options {
@@ -91,7 +93,11 @@ impl Options {
                 }
                 "--test-threads" => opts.jobs = value()?.parse()?,
                 "--timeout" => opts.timeout = value()?.parse()?,
-                "--format" => ensure!(matches!(value()?.as_str(), "pretty" | "terse"), "expected pretty or terse"),
+                "--format" => {
+                    let format = value()?;
+                    ensure!(matches!(format.as_str(), "pretty" | "terse"), "expected pretty or terse");
+                    opts.terse = format == "terse";
+                }
                 "--color" => {
                     value()?;
                 }
@@ -236,7 +242,9 @@ fn main() -> Result<()> {
         for case in &selected {
             println!("{}: test", case.name);
         }
-        println!("\n{} tests, 0 benchmarks", selected.len());
+        if !opts.terse {
+            println!("\n{} tests, 0 benchmarks", selected.len());
+        }
         return Ok(());
     }
     ensure!(cfg!(all(target_os = "linux", target_arch = "x86_64")), "requires x86-64 Linux");
