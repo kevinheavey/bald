@@ -12,5 +12,12 @@ RUN cd /opt/bald-ci && RUNNER_TEMP=/tmp bash rustup.sh && rm /tmp/rustup-init &&
     rustup toolchain install && rustup default "$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)"
 
 FROM base AS validation
-COPY .github/ci-images/validation-packages /opt/bald-ci/
-RUN bash /opt/bald-ci/install.sh validation
+# Independent downloads let Docker overlap transfer and extraction.
+COPY .github/ci-images/wine-packages /opt/bald-ci/
+RUN bash /opt/bald-ci/install.sh wine
+COPY .github/ci-images/cross-packages /opt/bald-ci/
+RUN bash /opt/bald-ci/install.sh cross
+COPY .github/ci-images/llvm-packages /opt/bald-ci/
+RUN bash /opt/bald-ci/install.sh llvm
+COPY .github/ci-images/mingw-packages /opt/bald-ci/
+RUN bash /opt/bald-ci/install.sh mingw

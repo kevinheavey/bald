@@ -17,7 +17,10 @@ if [[ "$1" == validation ]]; then
     wine --version
     dpkg-query -W wine32:i386
     echo 'int main(void) { return 0; }' > probe.c
-    x86_64-w64-mingw32-gcc probe.c -o win.exe
+    for arch in x86_64 i686; do
+        "$arch-w64-mingw32-gcc" probe.c -o "$arch.exe"
+        "$arch-w64-mingw32-g++" probe.c -o "$arch-cxx.exe"
+    done
     aarch64-linux-gnu-gcc -static probe.c -o arm
     qemu-aarch64-static ./arm
 fi

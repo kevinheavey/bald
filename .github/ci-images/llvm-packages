@@ -1,0 +1,2 @@
+clang lld llvm llvm-dev ninja-build musl-tools bison flex texinfo zlib1g-dev libbrotli-dev gdb
+pkg-config libfreetype-dev libx11-dev libxext-dev libgl-dev libegl-dev
