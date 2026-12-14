@@ -82,6 +82,26 @@ fn shared_cie_preserves_every_field_and_instruction() {
 }
 
 #[test]
+fn folded_sections_compare_frames_by_pc_and_reject_duplicate_pcs() {
+    let mut input = [&CIE[..], &FDE, &FDE].concat();
+    input[48] = 48; // The second FDE refers back to the same CIE.
+    let mut objects = [object(&input), object(&input)];
+    for obj in &mut objects {
+        obj.sections[1] = Section { flags: 6, ..section(b".text.f", 0, &[0; 26]) };
+        obj.relas.push(Rela { section: 0, offset: 52, kind: 2, symbol: 0, addend: 18 });
+    }
+    // The same two functions appear in opposite FDE order.
+    objects[1].relas[0].addend = 18;
+    objects[1].relas[1].addend = 2;
+    let good = records();
+    let image = output(&good, None);
+    let shared = |_, idx| address(0, idx);
+    assert_eq!(check(&objects, &image, shared, false), Ok(2));
+    objects[1].relas[0].addend = 2;
+    assert!(matches!(check(&objects, &image, shared, false), Err(Error::Unsupported(s)) if s.contains("duplicate PC")));
+}
+
+#[test]
 fn a_fold_cannot_inherit_unwind_rules_from_only_one_member() {
     let input = [&CIE[..], &FDE].concat();
     let mut objects = [object(&input), object(&input)];
