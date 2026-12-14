@@ -512,70 +512,64 @@ fn ordered_padding<'a>(
     if rows.windows(2).any(|w| w[0].2 >= w[1].2) || rows.iter().map(|&(_, _, (g, _))| g % 16).is_sorted() {
         return None;
     }
-    let mut holes = BTreeMap::new();
+    // The first member of a class starts at the maximum alignment
+    // requested anywhere in that class. This includes zeroes even when
+    // the next independently located atom has stricter alignment.
+    let mut maxima = [1; 32];
+    for (&atom, variants) in &copies.origins {
+        let g = group(atom);
+        maxima[g] = maxima[g].max(*variants.keys().next_back()?);
+    }
+    // Merge the first requests for zeroes into the independently
+    // ordered neighbours. A single gap can contain several copies of
+    // a zero, each forced by a later, stronger alignment.
+    let mut pending = Vec::new();
+    for &z in zeroes.keys() {
+        for (&align, &origin) in &copies.origins[&z] {
+            pending.push(((group(z), origin), z, align));
+        }
+    }
+    pending.sort_unstable();
+    let mut pending = pending.into_iter().peekable();
+    let mut satisfied = Locations::new();
     let mut result = Locations::new();
     let mut lower = BTreeMap::new();
-    for (&z, &align) in zeroes {
-        let variants = &copies.origins[&z];
-        let mut origins: Vec<_> = variants.iter().map(|(&a, &o)| (o, a)).collect();
-        origins.sort_unstable();
-        let mut satisfied = 0;
-        for (origin, required) in origins {
-            // One copy can already satisfy later, stronger alignments.
-            if required <= satisfied {
-                continue;
-            }
-            let key = (group(z), origin);
-            let i = rows.partition_point(|row| row.2 < key);
-            let &(end, _, next) = rows.get(i)?;
-            if i == 0 || next <= key || next.0 != key.0 {
-                return None;
-            }
-            // Within a group the left neighbour forces the start.
-            // At a boundary require an exact fit against the right.
-            // Check both sides, including any trailing fill, below.
-            let (before, left, prev) = rows[i - 1];
-            let at = if prev.0 == key.0 {
-                before.checked_add(left.data.len() as u64)?.checked_next_multiple_of(required)?
-            } else {
-                end.checked_sub(z.data.len() as u64)?
-            };
-            if !at.is_multiple_of(required) || at >= end || holes.insert(i, (at, z, key)).is_some() {
-                return None;
-            }
-            satisfied = copies.class(z, at);
-            if satisfied == align {
-                result.insert(z, at);
-                break;
-            }
-            lower.insert((z, satisfied), out.addr.checked_add(at)?);
-        }
-    }
-
-    // Every inter-atom gap, including those before a proposed zero,
-    // must be shorter than the alignment of the first occurrence or,
-    // at a class boundary, the alignment required by that whole class.
-    let mut maxima = [1; 32];
-    for &(at, atom, (g, _)) in rows.iter().chain(holes.values()) {
-        maxima[g] = maxima[g].max(copies.class(atom, at));
-    }
     let mut previous = None;
     let mut cursor = plain;
-    for (i, &row) in rows.iter().enumerate() {
-        for (at, atom, (g, origin)) in holes.remove(&i).into_iter().chain([row]) {
-            let align = if previous == Some(g) {
-                *copies.origins[&atom].iter().find(|(_, start)| **start == origin)?.0
-            } else {
-                maxima[g]
-            };
-            if !at.is_multiple_of(align) || at.checked_sub(cursor)? >= align {
+    for (at, atom, key @ (g, origin)) in rows {
+        while let Some(((group, _), z, required)) = pending.next_if(|&(k, _, _)| k < key) {
+            if required <= satisfied.get(&z).copied().unwrap_or(0) {
+                continue;
+            }
+            // Require two independently located neighbours. A class
+            // boundary can precede the zero but cannot follow it.
+            if previous.is_none() || group != g {
                 return None;
             }
+            let align = if previous == Some(g) { required } else { maxima[g] };
+            let start = cursor.checked_next_multiple_of(align)?;
+            cursor = start.checked_add(z.data.len() as u64)?;
+            let class = copies.class(z, start);
+            satisfied.insert(z, class);
+            if class == zeroes[&z] {
+                result.insert(z, start);
+            } else {
+                lower.insert((z, class), out.addr.checked_add(start)?);
+            }
             previous = Some(g);
-            cursor = at.checked_add(atom.data.len() as u64)?;
         }
+        let align = if previous == Some(g) {
+            *copies.origins[&atom].iter().find(|(_, start)| **start == origin)?.0
+        } else {
+            maxima[g]
+        };
+        if cursor.checked_next_multiple_of(align)? != at {
+            return None;
+        }
+        previous = Some(g);
+        cursor = at.checked_add(atom.data.len() as u64)?;
     }
-    if cursor != out.size {
+    if cursor != out.size || result.len() != zeroes.len() {
         return None;
     }
     copies.lower.extend(lower);
