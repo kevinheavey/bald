@@ -1,6 +1,7 @@
 //! AMD64 COFF objects and archive members. All offsets, field widths, addends and symbol
 //! identities come from the objects, before looking at the linked image.
 pub mod archive;
+mod codeview;
 pub mod implib;
 mod optimize;
 use anyhow::{Context, Result, bail, ensure};
@@ -293,7 +294,10 @@ impl<'a> Inputs<'a> {
             );
             let kind = name.split('$').next().unwrap();
             if matches!(name, ".debug$S" | ".debug$T") && flags & !pe::IMAGE_SCN_LNK_COMDAT == 0x42300040 {
-                self.codeview = true;
+                self.codeview |= name != ".debug$S"
+                    || flags != 0x42300040
+                    || !section.coff_relocations()?.is_empty()
+                    || !codeview::compiler_only(section.data()?);
                 continue;
             }
             if name == ".llvm_addrsig" && flags & pe::IMAGE_SCN_LNK_REMOVE != 0 {

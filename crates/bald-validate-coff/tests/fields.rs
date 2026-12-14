@@ -85,3 +85,43 @@ fn va_and_rva_have_distinct_base_and_loader_obligations() {
         .unwrap();
     assert_eq!(sites, BTreeMap::from([(0x2000, 0x1ff8)]));
 }
+
+fn needs_pdb(data: &[u8], name: &[u8; 8]) -> bool {
+    // Add one discardable debug section before the text and symbol data.
+    let mut raw = object(&[]);
+    raw[2] = 2;
+    raw[8] += 40;
+    raw[40] += 40;
+    raw[44] += 40;
+    let mut debug = [0; 40];
+    debug[..8].copy_from_slice(name);
+    debug[16..20].copy_from_slice(&(data.len() as u32).to_le_bytes());
+    debug[20..24].copy_from_slice(&(raw.len() as u32 + 40).to_le_bytes());
+    debug[36..].copy_from_slice(&0x42300040u32.to_le_bytes());
+    raw.splice(60..60, debug);
+    raw.extend(data);
+    Inputs::parse(&[raw]).unwrap().codeview
+}
+
+#[test]
+fn only_complete_identity_records_can_omit_the_pdb() {
+    // C13, symbols, empty S_OBJNAME, S_COMPILE3 with an x64 version string.
+    let mut data = vec![4, 0, 0, 0, 0xf1, 0, 0, 0, 44, 0, 0, 0, 10, 0, 1, 0x11];
+    data.extend([0; 8]);
+    data.extend([30, 0, 0x3c, 0x11, 0, 0, 0, 0, 0xd0, 0]);
+    data.extend([0; 16]);
+    data.extend(b"clang\0");
+    assert!(!needs_pdb(&data, b".debug$S"));
+    assert!(needs_pdb(&data, b".debug$T"));
+    for end in 0..data.len() {
+        assert!(needs_pdb(&data[..end], b".debug$S"));
+    }
+    for offset in [0, 4, 8, 12, 14, 24, 26, 32, 55] {
+        data[offset] ^= 1;
+        assert!(needs_pdb(&data, b".debug$S"), "offset {offset}");
+        data[offset] ^= 1;
+    }
+    data.extend([2, 0, 6, 0]); // S_END, even with the updated subsection size
+    data[8] += 4;
+    assert!(needs_pdb(&data, b".debug$S"));
+}
