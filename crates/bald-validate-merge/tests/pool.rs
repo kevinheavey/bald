@@ -1170,3 +1170,64 @@ fn a_zero_before_trailing_fill_can_serve_two_weaker_alignments() {
         assert!(mixed(&objects, &bad).is_err(), "{i}");
     }
 }
+
+#[test]
+fn adjacent_zero_copies_in_one_gap_need_both_alignments() {
+    // Group 15 has no nonzero separator between the two copies.
+    // Group 30 rules out the 16-class ordering.
+    let mut objects =
+        [input(b"006\0"), fixed(&[0; 8], 8), fixed(&[0; 8], 8), input(b"031\0"), fixed(b"0000000000000045", 16)];
+    objects[1].sections[1].align = 4;
+    for i in [1, 2] {
+        objects[i].relas.push(reference(0));
+    }
+    let mut bytes = [0; 48];
+    bytes[..4].copy_from_slice(b"006\0");
+    bytes[24..28].copy_from_slice(b"031\0");
+    bytes[32..].copy_from_slice(b"0000000000000045");
+    let pool = mixed(&objects, &bytes).unwrap();
+    assert_eq!(pool.resolve(1, &reference(0)), Some(BASE + 4));
+    assert_eq!(pool.resolve(2, &reference(0)), Some(BASE + 16));
+    for i in 4..24 {
+        let mut bad = bytes;
+        bad[i] = 1;
+        assert!(mixed(&objects, &bad).is_err(), "{i}");
+    }
+    // The same bytes are also a plausible single-copy layout with
+    // leading fill. An eight-aligned request cannot use offset four.
+    objects.swap(1, 2);
+    let other = mixed(&objects, &bytes).unwrap();
+    assert_eq!(other.resolve(1, &reference(0)), Some(BASE + 16));
+}
+
+#[test]
+fn a_zero_starting_a_class_can_have_padding_on_both_sides() {
+    // Group 14 ends at 13. Group 15 must start at 16, so the eight
+    // bytes just before its next 16-aligned atom are still padding.
+    // The other gap, before the group 23 string, also fits either size.
+    let mut objects = [
+        input(b"000000000005\0"),
+        fixed(&[0; 8], 8),
+        fixed(b"0000000000000025", 16),
+        input(b"031\0"),
+        fixed(&[0; 16], 16),
+        input(b"010\0"),
+    ];
+    objects[4].sections[1].align = 8;
+    for i in [1, 4] {
+        objects[i].relas.push(reference(0));
+    }
+    let mut bytes = [0; 76];
+    bytes[..12].copy_from_slice(b"000000000005");
+    bytes[32..48].copy_from_slice(b"0000000000000025");
+    bytes[48..52].copy_from_slice(b"031\0");
+    bytes[72..].copy_from_slice(b"010\0");
+    let pool = mixed(&objects, &bytes).unwrap();
+    assert_eq!(pool.resolve(1, &reference(0)), Some(BASE + 16));
+    assert_eq!(pool.resolve(4, &reference(0)), Some(BASE + 56));
+    for i in (13..32).chain(52..72) {
+        let mut bad = bytes;
+        bad[i] = 1;
+        assert!(mixed(&objects, &bad).is_err(), "{i}");
+    }
+}
