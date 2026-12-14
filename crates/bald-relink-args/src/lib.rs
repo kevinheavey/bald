@@ -190,6 +190,20 @@ fn rustc_natvis(arg: &str) -> Option<Natvis<'_>> {
     Some(Natvis::Content { path, key: format!("{prefix}{stable}#{digest:016x}") })
 }
 
+#[inline(always)]
+fn normalize_natvis(a: &str, is_direct: bool, hashed: &mut Vec<std::path::PathBuf>) -> Option<String> {
+    if is_direct {
+        return None;
+    }
+    match rustc_natvis(a)? {
+        Natvis::Content { path, key } => {
+            hashed.push(path.into());
+            Some(key)
+        }
+        Natvis::Path | Natvis::Unreadable => None,
+    }
+}
+
 /// End a run of rlibs in the churn identity: their names' sum, as one item.
 fn fold_rlibs(churn: &mut u64, rlibs: &mut Option<u64>) {
     if let Some(sum) = rlibs.take() {
@@ -254,18 +268,7 @@ pub fn hash_with_natvis<'a>(
             .filter(|_| !is_direct)
             .and_then(empty_rustc_search_dir)
             .map(|dir| if a.starts_with("-L") { format!("-L{dir}") } else { dir });
-        let normalized = normalized.or_else(|| {
-            if is_direct {
-                return None;
-            }
-            match rustc_natvis(a)? {
-                Natvis::Content { path, key } => {
-                    hashed.push(path.into());
-                    Some(key)
-                }
-                Natvis::Path | Natvis::Unreadable => None,
-            }
-        });
+        let normalized = normalized.or_else(|| normalize_natvis(a, is_direct, hashed));
         let a: &str = normalized.as_deref().unwrap_or(a);
         if is_direct {
             hash_bytes(&mut strict, a.as_bytes());
@@ -444,3 +447,6 @@ mod tests {
         assert_eq!(first, native_relink_hashes(hashes, true, false, 100));
     }
 }
+
+#[cfg(all(kani, unix))]
+mod proofs;

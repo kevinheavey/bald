@@ -1,3 +1,20 @@
+# X106–X125. Rounded local Kani 0.68 estimates under concurrent load.
+# Include earlier harnesses when updating multi-proof suites.
+bald-layout-builtin-step = 75
+bald-output-renamed = 125
+bald-elf-replace-tables = 55
+bald-macho-commands = 60
+bald-pe-driver-load = 55
+bald-pe-driver-inputs = 45
+bald-lto-index = 125
+bald-wasm-load-order = 65
+bald-special-output = 5
+bald-wasm-object = 5
+bald-lto-assembly = 10
+bald-wasm-archive = 25
+bald-script-dot-offset = 20
+bald-relink-args = 10
+bald-link-lto = 25
 # Hosted Actions runs 48637741967 and 48781625870. Adjust the five
 # refactored suites using local measurements and move the worker-count
 # cost from args-spelling to args-threads. PE gap, ordered state and Mach-O
@@ -74,7 +91,7 @@ bald-pdb-msf-write = 90
 bald-elf-relr = 275
 bald-pe-write-reloc = 95
 bald-output-build = 50
-bald-args-parse-a = 275
+bald-args-parse-a = 390
 bald-args-parse-macho = 262
 bald-args-parse-b = 257
 bald-coff-tail-merge = 250
@@ -130,7 +147,7 @@ bald-layout-bin-chunks = 8
 bald-macho-incr-imports = 8
 bald-macho-incr-live = 8
 bald-macho-incr-slots = 8
-bald-macho-incr-tables = 8
+bald-macho-incr-tables = 30
 bald-macho-unwind-write = 8
 bald-output-apply-util = 8
 bald-pe-directory-merge = 8
@@ -164,6 +181,27 @@ bald-wasm-image-layout = 100
 # Divide by (cases + 1) and round to the nearest five seconds per run.
 # The default is 35 seconds for unlisted harnesses.
 [mutations]
+# X106–X125, rounded per invocation across clean and fault runs.
+real_guard_releases_the_source_name_after_rename = 5
+redirected_failure_does_not_unlink_a_new_owner = 5
+got_discovery_never_resolves_a_type_index = 5
+lazy_got_places_the_first_writable_slot_on_the_protection_boundary = 50
+only_the_sealed_predecessor_is_restored = 55
+rollback_restores_only_the_unwritten_move = 70
+tls_headers_track_each_class_after_rebuilding = 45
+segment_sizes_reserve_space_but_section_headers_hide_private_tails = 55
+definition_origin_controls_merged_section_directives = 30
+deferred_section_sentinels_count_reloc_once = 20
+driver_roots_respect_definition_and_input_kind = 30
+indexed_llvm_keeps_the_list_and_selects_regular_output = 70
+assembly_follows_callback_ids_across_holes = 10
+permuted_definitions_follow_their_original_owners_once = 35
+lazy_member_must_match_the_selected_memory_width = 25
+separate_symbol_operands_follow_the_dialect_and_file_kind = 105
+section_symbol_assert_preserves_the_counter = 15
+rewritten_unwind_table_is_visible_in_full_and_reserve_is_zeroed = 20
+only_successfully_hashed_natvis_paths_omit_their_notes = 10
+only_dso_references_to_nonexportable_claims_are_removed = 25
 pic_stack_ignores_data_extent_and_preserves_size = 5
 heap_follows_both_ranges_and_aligns_only_when_needed = 5
 exidx_merge_respects_every_boundary_and_terminal = 35

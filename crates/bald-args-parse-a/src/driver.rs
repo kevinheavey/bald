@@ -53,19 +53,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             state.common.args.entry.set_explicit(symbol);
             state.common.args.thumb_entry = true;
         }
-        // GNU interprets a directory as an rpath. LLD always treats -R as an rpath.
-        "-R" | "--just-symbols" => {
-            let value = next(arg)?.to_string();
-            let rpath = state.common.mode.lld()
-                && arg == "-R"
-                && (!state.common.gold
-                    || !bald_args_script::r_is_just_symbols(
-                        state.common.args.chroot.as_deref(),
-                        &value,
-                        &mut state.common.aux_hash,
-                    ));
-            just_symbols_or_rpath(value, rpath, &mut state);
-        }
+        "-R" | "--just-symbols" => separate_symbols_or_rpath(arg, next(arg)?.to_string(), &mut state),
         value if value.starts_with("--just-symbols=") => {
             just_symbols_or_rpath(value["--just-symbols=".len()..].to_string(), false, &mut state);
         }
@@ -276,15 +264,23 @@ fn set_threads(common: &mut CommonState<'_>, value: &str) -> Result<()> {
     })?;
     Ok(())
 }
+// Gold checks files for -R even though it otherwise follows LLD.
+#[inline(always)]
+fn separate_symbols_or_rpath(arg: &str, value: String, state: &mut State<'_, '_>) {
+    let root = state.common.args.chroot.as_deref();
+    let rpath = state.common.mode.lld()
+        && arg == "-R"
+        && (!state.common.gold || !bald_args_script::r_is_just_symbols(root, &value, &mut state.common.aux_hash));
+    just_symbols_or_rpath(value, rpath, state);
+}
 
 #[cold]
 fn just_symbols_or_rpath(value: String, rpath: bool, state: &mut State<'_, '_>) {
     let root = state.common.args.chroot.as_deref();
-    if rpath
-        || !state.common.mode.lld() && !bald_args_script::r_is_just_symbols(root, &value, &mut state.common.aux_hash)
-    {
+    let lld = state.common.mode.lld();
+    if rpath || !lld && !bald_args_script::r_is_just_symbols(root, &value, &mut state.common.aux_hash) {
         state.common.args.rpath.push(value);
-    } else if !state.common.mode.lld() && bald_args_script::r_is_archive(root, &value, &mut state.common.aux_hash) {
+    } else if !lld && bald_args_script::r_is_archive(root, &value, &mut state.common.aux_hash) {
         let mut input = state.input.input::<true>(InputKind::File(value.into()));
         input.binary = false;
         state.input.inputs.push(input);
@@ -292,4 +288,8 @@ fn just_symbols_or_rpath(value: String, rpath: bool, state: &mut State<'_, '_>) 
         state.elf_link.args.just_symbols.push(value);
         state.elf_link.args.just_symbol_positions.push(state.input.inputs.len());
     }
+}
+#[cfg(kani)]
+mod proofs {
+    include!("../tests/kani/symbols.rs");
 }

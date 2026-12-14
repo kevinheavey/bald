@@ -3,7 +3,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current catalog covers 120 harnesses with 532 goals. Native
+goals. The current catalog covers 125 harnesses with 554 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -744,9 +744,9 @@ does not unwind the entire linker over an unbounded input.
 
 * [X118](../crates/bald-lto-assembly/src/combined/proofs.rs) checks the production
   assembly staging loop in `combined::emit` with an ordered pair of distinct regular
-  LLVM task IDs from zero through nine. It follows each task and its bytes through a
-  successful in-memory write and checks the source and destination pairs. A native
-  test compares the ten target names used by the stub with `temporary_path`.
+  LLVM task IDs from zero through nine. It checks the task passed to the staging
+  path callback, the bytes written in memory and the source and destination pairs.
+  A native test compares all ten target names in the stub with `temporary_path`.
 
 * [X119](../crates/bald-wasm-load-order/src/load_order/proofs.rs) checks both
   permutations of two objects with two winning definitions on the path without
@@ -763,10 +763,45 @@ does not unwind the entire linker over an unbounded input.
   Diagnostic formatting, member spelling, backtraces and error destruction are
   stubbed.
 
+* [X121](../crates/bald-args-parse-a/tests/kani/symbols.rs) checks operand routing
+  after distinguishing short and long symbol options in GNU, Gold and LLD modes. A
+  one-byte path models a non-file, regular file or archive. Filesystem probes are
+  stubbed and there is no chroot. It varies the presence of a prior operand and
+  checks symbol position, preserved arguments and the auxiliary hash.
+
+* [X122](../crates/bald-script-dot-offset/src/proofs.rs) checks `eval_assignment` on
+  the lowered ASSERT tree over a symbol in its own section, for every 64-bit section
+  base and counter. It checks the offset classification and preserves the counter
+  and section. The proof supplies successful expression evaluation, traps an
+  unexpected `eval_dot` and specializes recursive traversal to this tree with the
+  production binary rules and no competing script definitions.
+
+* [X123](../crates/bald-macho-incr-tables/tests/kani/unwind.rs) checks publication
+  after placement for 74, 76 or 84 supplied bytes in a 76-byte reservation, varying
+  the prior advertised size from zero through capacity. A two-segment image has
+  decoys and single-byte names. A successful overlay model checks write offsets and
+  lengths and observes the visible size and an arbitrary byte of the reservation.
+  Payload bytes share a symbolic value so the probe also distinguishes padding.
+  Oversize output must be rejected before writing. Encoding the payload is outside
+  the proof.
+
+* [X124](../crates/bald-relink-args/src/proofs.rs) checks the normalization used by
+  `hash_with_natvis`, then the resulting key, recorded path and either candidate
+  note from `noted`. For one option spelling it varies temporary status, direct
+  input treatment, readability and a byte of content. The Unix model unrolls the
+  seven-byte prefix comparison, classifies the path, models reads, observes the hash
+  call, represents the formatted key and compares single-component names.
+
+* [X125](../crates/bald-link-lto/tests/kani/dso.rs) checks
+  `forget_hidden_dso_references` with two names, one needed only by a shared
+  library. It varies both ELF visibilities, probe status, whether the second claim
+  mentions the defined name and which name has a native reference. It uses real IR
+  claims with a two-slot set model for membership and removal.
+
 ## Production fault replay
 
 The [composition catalog](../scripts/kani-compositions.tsv) assigns
-one production edit to each of the 120 harnesses. X01 through X21
+one production edit to each of the 125 harnesses. X01 through X21
 require 65 explicit witnesses, including two new GC cases. X22 through
 X24 require seven, X25 through X27 ten and X28 through X36 thirty.
 X37 and X38 require seven more witnesses and X39 through X41 twelve.
@@ -781,6 +816,7 @@ X98 and X99 add seven. X100 adds eight.
 X101 adds seven and X102 and X103 add seventeen. X104 and X105 add thirteen.
 X106 through X109 add 19.
 X110 through X120 add 51.
+X121 through X125 add 22.
 
 The sort equivalence proof now feeds two even addresses to the production
 ELF64 encoder and checks the reordered sites, first word and encoded
@@ -806,6 +842,15 @@ the intended assertion or validator diagnostic. The Kani workflow
 runs it on schedule and on dispatch with mutations enabled.
 
 ## Reproducing the checks
+
+X106–X125 each cover one historical decision. Together they add 92 named
+witnesses. To repeat the clean checks and all twenty fault replays with
+Kani 0.68.0 from a committed revision, run
+
+```sh
+python3 scripts/kani-mutations.py --exact X106 X107 X108 X109 X110 X111 X112 X113 X114 X115
+python3 scripts/kani-mutations.py --exact X116 X117 X118 X119 X120 X121 X122 X123 X124 X125
+```
 
 To reproduce the five historical cases covered by X95–X99 and X101–X103, run
 
