@@ -3,6 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/cloud-bench-env.sh
+# A caller's rustup override would take precedence over rust-toolchain.toml.
+unset RUSTUP_TOOLCHAIN
 if (( $# > 1 )) || [[ $# == 1 && $1 != --diagnostic ]]; then
     echo "Usage: $0 [--diagnostic]" >&2
     exit 2

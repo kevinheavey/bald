@@ -27,8 +27,10 @@ if ! bash "$scripts/cloud-bench-check.sh" rust; then
         curl -fsSL https://sh.rustup.rs -o rustup-init.sh
         bash rustup-init.sh -y --no-modify-path --default-toolchain none
     fi
-    rustup toolchain install 1.99.0 --profile minimal --component clippy,rustfmt,llvm-tools
-    rustup toolchain install 1.98.0 --profile minimal
+    # With no toolchain argument rustup reads the channel, profile and components
+    # from the checkout's rust-toolchain.toml.
+    (cd "$scripts/.." && rustup toolchain install --no-self-update)
+    rustup toolchain install 1.98.0 --profile minimal --no-self-update --no-update
     bash "$scripts/cloud-bench-check.sh" rust
 fi
 if ! bash "$scripts/cloud-bench-check.sh" python; then
