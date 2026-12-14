@@ -35,7 +35,9 @@ export LEAN_PATH="$out"
         LinkPlan LinkHistory LinkResolveTargets LinkObjects LinkAudit LinkForward LinkCertificate \
         LinkAr LinkConfig LinkInvocation LinkInputs LinkDependencies LinkSnapshot LinkDiscovery LinkPlacement LinkUnwind \
         LinkBindingMir LinkBinding LinkRepairMir LinkRepair LinkBindingRepair \
-        LinkComdatMir LinkComdat LinkClosureMir LinkClosure LinkDriver LinkProduction \
+        LinkComdatMir LinkComdat LinkClosureMir LinkClosure \
+        LinkAdoptionMir LinkAdoption LinkPrefilterMir LinkPrefilter LinkAllocationMir LinkAllocation \
+        LinkDriver LinkProduction \
         LinkDispatchMir LinkDispatch LinkDispatchGraph LinkDispatchSites \
         LinkTransactionMir LinkTransaction LinkRollbackMir LinkRollback LinkPartialMir LinkPartial \
         LinkPipeline LinkObserved LinkCacheWireMir LinkCacheWire; do
@@ -52,6 +54,8 @@ python3 verification/link_dispatch.py "$out"
 python3 verification/link_transaction_mir.py "$out"
 python3 verification/link_partial_mir.py "$out/input-cache-io.mir"
 python3 verification/link_rollback_mir.py
+python3 verification/link_adoption_mir.py --check
+python3 verification/link_prefilter_mir.py
 python3 verification/link_comdat_mir.py --check
 python3 verification/link_closure_mir.py
 lean -DwarningAsError=true --run verification/LinkDispatchGraphReplay.lean "$out"
@@ -64,6 +68,7 @@ done
 cargo rustc --locked --lib -p bald-elf-replace -- --emit="mir=$out/replace.mir"
 python3 verification/relr_planner_mir.py --spans "$out/spans.mir" --plan "$out/plan.mir" \
     --replace "$out/replace.mir" --tables "$out/tables.mir"
+python3 verification/link_allocation_mir.py --spans "$out/spans.mir" --plan "$out/plan.mir"
 python3 verification/relr_validate.py --elf "$out/elf.mir" --mir "$out/relr.mir" --check --mutations
 python3 verification/relr_decode_image.py --elf "$out/elf.mir" --image "$out/image.mir" --check --mutations
 python3 verification/relr_decode_mir.py --mir "$out/relr.mir" --check --mutations
@@ -110,6 +115,7 @@ if [[ "${1:-}" == --images ]]; then
     python3 verification/link_observed.py --linker "$linker" --baseline "$out/links"
     python3 verification/link_rollback.py
     python3 verification/link_partial.py --linker "$linker"
+    python3 verification/link_prefilter.py
     for corpus in full stress; do
         dir="$out/$corpus"
         mkdir "$dir"
