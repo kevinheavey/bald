@@ -89,16 +89,28 @@ where
         // The key is the category alone: a stable partition into four.
         return partition(par, records, |record| key(record).0);
     }
-    if !records.is_sorted_by_key(&key) {
-        // Each key reads the symbol table: compute it once per record, and
-        // sort in parallel. The index breaks ties, so the order is stable,
-        // as GNU ordering requires. Gathering into a copy keeps the
-        // permutation parallel; applying it in place walks cycles serially.
-        use rayon::prelude::*;
-        let mut keyed: Vec<_> = par.iter(&*records).enumerate().map(|(index, record)| (key(record), index)).collect();
-        par.sort_unstable(&mut keyed);
-        let sorted: Vec<[u8; N]> = par.iter(&keyed).map(|&(_, index)| records[index]).collect();
-        par.iter_mut(records).zip(sorted).for_each(|(record, sorted)| *record = sorted);
+    if records.is_sorted_by_key(&key) {
+        return;
+    }
+    // The category leads the key: a stable partition by it, then a stable
+    // sort of each category's run by the rest, is one stable sort by the
+    // whole key. The runs arrive mostly in order (Godot's 303k relative
+    // records hold about 1,200 ascending runs, Chrome's 1M about 7,000), and
+    // a stable merge sort takes those runs as they are: sorting a keyed copy
+    // of every record cost 2.4% of Godot release's user cycles.
+    partition(par, records, |record| key(record).0);
+    let rest_of_key = |record: &[u8; N]| {
+        let (_, symbol, offset) = key(record);
+        (symbol, offset)
+    };
+    let mut rest = records;
+    while let Some(first) = rest.first() {
+        let category = key(first).0;
+        let (run, tail) = rest.split_at_mut(rest.partition_point(|record| key(record).0 == category));
+        if !run.is_sorted_by_key(rest_of_key) {
+            par.sort_by_key(run, rest_of_key);
+        }
+        rest = tail;
     }
 }
 
