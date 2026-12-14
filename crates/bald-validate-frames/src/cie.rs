@@ -39,7 +39,7 @@ pub(super) struct Personality {
     pub field: u8,
 }
 
-pub(super) fn parse(bytes: &[u8], offset: usize, address: Option<u64>) -> Result<Option<Personality>> {
+pub(super) fn parse(bytes: &[u8], offset: usize, address: Option<u64>) -> Result<(u8, Option<Personality>)> {
     let mut data = bytes;
     let version = byte(&mut data)?;
     let handler = match data {
@@ -69,8 +69,8 @@ pub(super) fn parse(bytes: &[u8], offset: usize, address: Option<u64>) -> Result
         return Err("expected RIP return register");
     }
     let size = unsigned(&mut data)?;
-    match (handler, size, data) {
-        (false, 1, [0x1b, ..]) => Ok(None),
+    let personality = match (handler, size, data) {
+        (false, 1, [0x1b, ..]) => None,
         (true, 7, [encoding, _, _, _, _, lsda, 0x1b, ..]) => {
             let indirect = match (*encoding, *lsda) {
                 (3, 3) => false,
@@ -79,8 +79,10 @@ pub(super) fn parse(bytes: &[u8], offset: usize, address: Option<u64>) -> Result
             };
             let field = bytes.len() - data.len() + 1;
             let address = except::pointer(address, offset + 8 + field, word(data, 1)?, indirect)?;
-            Ok(Some(Personality { indirect, address, field: field as u8 }))
+            Some(Personality { indirect, address, field: field as u8 })
         }
-        _ => Err("invalid common record augmentation"),
-    }
+        _ => return Err("invalid common record augmentation"),
+    };
+    // Only fixed-size augmentations and at most four LEBs precede the CFI.
+    Ok(((bytes.len() - data.len() + size as usize) as u8, personality))
 }

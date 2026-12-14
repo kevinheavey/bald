@@ -731,19 +731,23 @@ fn startup_order_and_constant_ownership_follow_each_edit() {
 
 #[test]
 fn signed_alignment_follows_the_cie_across_relinks() {
-    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
-    let linker = fs::canonicalize(linker).unwrap();
+    let linker = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER").map(|path| fs::canonicalize(path).unwrap());
     for (driver, version, sizes) in [("ld.bfd", 4, ".byte 8,0"), ("ld.lld", 3, ""), ("ld.bfd", 1, "")] {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path();
         for mode in ["--no-incremental", "--incremental"] {
+            if mode == "--incremental" && linker.is_none() {
+                continue;
+            }
             let mut previous = None;
-            let mut history = bald_validate::RawHistory::new(Options {
-                replaced: true,
+            let options = Options {
+                replaced: mode == "--incremental",
+                eh_frame_hdr: true,
                 gc_sections: true,
                 driver: Some(if driver == "ld.bfd" { Driver::Gnu } else { Driver::Lld }),
                 ..Options::default()
-            });
+            };
+            let mut history = bald_validate::RawHistory::new(options);
             // Only the CIE changes. The code and FDE range stay identical.
             for alignment in ["0x78", "0xf8,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0x7f", "0x78"] {
                 let source = format!(
@@ -780,12 +784,29 @@ _start: ret
                 fs::write(dir.join("input.s"), source).unwrap();
                 run(dir, Command::new("as").args(["input.s", "-o", "input.o"]));
                 let args = ["-static", mode, "--no-fork", "--eh-frame-hdr", "--gc-sections", "input.o", "-o", "app"];
-                run(dir, Command::new(&linker).arg0(driver).args(args));
+                if let Some(path) = &linker {
+                    run(dir, Command::new(path).arg0(driver).args(args));
+                } else {
+                    // GNU ld can remove four trailing nops from both the CIE and FDE.
+                    run(
+                        dir,
+                        Command::new(driver).args([
+                            "-static",
+                            "--eh-frame-hdr",
+                            "--gc-sections",
+                            "input.o",
+                            "-o",
+                            "app",
+                        ]),
+                    );
+                }
                 let input = fs::read(dir.join("input.o")).unwrap();
                 let image = fs::read(dir.join("app")).unwrap();
                 let mut check = |data: &[u8]| {
-                    if mode == "--incremental" {
+                    if options.replaced {
                         history.validate(&[&input], data.to_vec())
+                    } else if linker.is_none() {
+                        validate(&options, &[&input], data)
                     } else {
                         let argv: Vec<_> = std::iter::once(driver).chain(args).map(std::ffi::OsString::from).collect();
                         let cmd = bald_validate_invocation::capture(dir, &argv).unwrap();
