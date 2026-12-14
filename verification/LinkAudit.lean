@@ -1,0 +1,100 @@
+import LinkObjects
+import LinkHistory
+
+namespace LinkObjects
+open LinkPlan LinkResolve LinkLayout Relr.Elf Relr.Elf.Objects Relr.Mapping
+
+def labelMatches (j : Job) (p : Part) (sym : Symbol) : Bool :=
+  if sym.binding == 0 then true else
+  (lookup j.source.input (key sym.name)).any fun d => d.sectionId == p.block.id
+
+def baseOf (j : Job) (p : Part) (out : FileInfo) : ResultOf Nat := do
+  let mut addr := none
+  for sym in p.labels do
+    if !labelMatches j p sym then continue
+    let [found] := out.symbols.toList.filter (fun s =>
+      s.name == sym.name && s.sect > 0 && s.sect < out.sections.size)
+      | throw s!"ambiguous or missing {String.mk (sym.name.map Char.ofNat)}"
+    need (found.binding == sym.binding && found.value ≥ sym.value &&
+      found.size == sym.size) "binding, size or address mismatch"
+    let a := found.value - sym.value
+    need (addr.isNone || addr == some a) "inconsistent input placement"
+    addr := some a
+  let some a := addr | throw "no surviving section label"
+  return a
+
+def placements (j : Job) (b : ByteArray) : ResultOf Layout := do
+  let f ← readInfoAs 8 2 b
+  let start := number b 32 8
+  let n := number b 56 2
+  need (start ≥ 64 && number b 54 2 == 56 && n > 0 && start + n*56 ≤ b.size) "PHDR extent"
+  let ps := (List.range n).map (fun i => header b 8 (start + i*56))
+  need (layoutOk ps b.size && ps.all (fun seg => seg.kind != 2 && seg.kind != 3))
+    "expected static PT_LOAD layout"
+  let mut layout := []
+  if let some value := j.setting then
+    let [a] := f.symbols.toList.filter (fun s => s.name == settingName)
+      | throw "missing absolute assignment"
+    need (a.sect == 0xfff1 && a.binding == 1 && a.value == value) "stale absolute assignment"
+    layout := [Base.mk 0 0 0]
+  for p in j.parts do
+    let a ← baseOf j p f
+    let some off := mapRange ps b.size a p.size | throw "unmapped contribution"
+    let some idx := ps.findIdx? (hit a) | throw "missing load segment"
+    let flags := number b (start + idx*56 + 4) 4
+    need (flags &&& 4 == 4 && (flags &&& 1 == 1) == (p.flags &&& 4 == 4) &&
+      (flags &&& 2 == 2) == (p.flags &&& 1 == 1)) "load permissions"
+    layout := Base.mk p.block.id a off :: layout
+  need (number b 24 8 == target layout j.start) "wrong entry point"
+  return layout
+
+/-- No expected addresses or fields are supplied by the test driver. -/
+def audit (j : Job) (c : Cache) (b : ByteArray) : ResultOf Output := do
+  let l ← placements j b
+  let fs := plan j.source l (cached j.source.input c)
+  let img : Image := ⟨b.size, fs, bytes b⟩
+  if valid j.source.input && covered j.source l && decide (Valid img) then return ⟨l,img⟩
+  else throw "observed bytes do not implement current source"
+
+theorem audited {j : Job} {c : Cache} {b : ByteArray} {o : Output}
+    (h : audit j c b = .ok o) :
+    placements j b = .ok o.layout ∧ o.image.bytes = bytes b ∧
+      o.image.size = b.size ∧ Correct j.source o := by
+  unfold audit at h
+  cases pl : placements j b with
+  | error e => simp [pl, Except.bind, Bind.bind] at h
+  | ok l =>
+    simp only [pl, Bind.bind, Except.bind, pure, Except.pure] at h
+    split at h
+    · rename_i ok
+      have a := (Bool.and_eq_true _ _).mp ok
+      have pre := (Bool.and_eq_true _ _).mp a.1
+      injection h with eq
+      subst o
+      exact ⟨rfl,rfl,rfl,(valid_exact _).mp pre.1,pre.2,of_decide_eq_true a.2,cache_independent _ _ _⟩
+    · contradiction
+
+/-- Derive an independently generated full image from the production
+result's placement. No assumption about a separately audited reference. -/
+theorem direct {j : Job} {c : Cache} {b : ByteArray} {o : Output}
+    (h : audit j c b = .ok o) :
+    ∃ ref, rebuild j.source o.layout b.size = some ref ∧
+      observations o = observations ref ∧
+      ∀ f ∈ o.image.fields, Relr.Store.read (bytes b) f.file f.width =
+        Relr.Store.read ref.image.bytes f.file f.width := by
+  obtain ⟨_,file,sz,cert⟩ := audited h
+  have allowed := cert.valid.1
+  rw [cert.fields,sz] at allowed
+  have existsRef : (rebuild j.source o.layout b.size).isSome := by
+    simp [rebuild, LinkLayout.fresh, publish, allowed, guard, cert.placed]
+  obtain ⟨ref,ok⟩ := Option.isSome_iff_exists.mp existsRef
+  have rc := rebuild_correct cert.resolved ok
+  refine ⟨ref,ok,equivalent cert rc,?_⟩
+  have same : ref.layout = o.layout := by
+    simp [rebuild, LinkLayout.fresh, publish, allowed, guard, cert.placed] at ok
+    rw [← ok]
+  intro f mem
+  have hm : f ∈ ref.image.fields := by rw [rc.fields,same,← cert.fields]; exact mem
+  rw [← file,cert.valid.2 _ mem,rc.valid.2 _ hm]
+
+end LinkObjects

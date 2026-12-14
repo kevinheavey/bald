@@ -17,38 +17,44 @@ variable {b : ByteArray} {d : Dual.Layouts} {p : Dual.Plan} {j : Job} {r : Bindi
 def Safe (b : ByteArray) (d : Dual.Layouts) (e : Dual.Edit) :=
   Dual.Allowed d e ∧ RustEdit.Feasible d e ∧ Cold.Space b d e
 
-theorem Checked.safe (h : Checked b d p j v) (delta : Bool) :
-    Safe b d (patch delta p v.request) := by
-  unfold patch
-  split
+theorem Checked.safe (h : Checked b d p j v) (mode : Mode) :
+    Safe b d (patch mode p v.request) := by
+  cases mode <;> rw [patch]
   · exact ⟨(Delta.allowed _ _ _).mpr h.allowed, Delta.feasible h.suitable p,
       ⟨h.space.left, h.space.right⟩⟩
   · exact ⟨h.allowed, feasible h.suitable, h.space⟩
+  · split
+    · rename_i cert
+      exact ⟨(Planner.allowed _ _ _).mpr h.allowed,
+        Planner.feasible h.suitable (Planner.certify_exact.mp cert), ⟨h.space.left,h.space.right⟩⟩
+    · exact ⟨h.allowed, feasible h.suitable, h.space⟩
 
 theorem Checked.advance (h : Checked b d p j v) (valid : Dual.Valid d p)
-    (prior : Represents d p r) (delta : Bool) :
-    let state := Dual.predict d p (patch delta p v.request)
+    (prior : Represents d p r) (mode : Mode) :
+    let state := Dual.predict d p (patch mode p v.request)
     Represents d state.1 (if state.2.ok then v.binding j else r) := by
   dsimp only
   split
   · rename_i pass
     have sig : (v.request.fields.map Field.site).map
-        (Pipeline.expected (Dual.predict d p (patch delta p v.request)).1 v.anchor) =
+        (Pipeline.expected (Dual.predict d p (patch mode p v.request)).1 v.anchor) =
         signature 8 v.anchor v.request.fields := by
-      unfold patch at pass ⊢
-      split at pass
-      · rename_i yes
-        rw [if_pos yes]
-        exact Delta.signature valid h.suitable h.fixed pass _
-      · rename_i no
-        rw [if_neg no]
-        exact SourceEdit.signature h.suitable h.fixed pass _
+      cases mode <;> rw [patch] at pass ⊢
+      · exact Delta.signature valid h.suitable h.fixed pass _
+      · exact SourceEdit.signature h.suitable h.fixed pass _
+      · split at pass
+        · rename_i cert
+          rw [if_pos cert]
+          exact Planner.signature valid h.suitable h.fixed (Planner.certify_exact.mp cert) pass _
+        · rename_i rejected
+          rw [if_neg rejected]
+          exact SourceEdit.signature h.suitable h.fixed pass _
     refine ⟨?_, h.prediction.trans (congrArg Except.ok sig.symm)⟩
     intro a ha
     obtain ⟨f,m,rfl⟩ := List.mem_map.mp ha
     exact h.suitable.covered f m
   · rename_i fail
-    have unchanged : (Dual.predict d p (patch delta p v.request)).1 = p :=
+    have unchanged : (Dual.predict d p (patch mode p v.request)).1 = p :=
       if_neg fail
     rw [unchanged]
     exact prior

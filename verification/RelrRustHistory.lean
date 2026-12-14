@@ -1,4 +1,4 @@
-import RelrRustEdit
+import RelrValidateEdit
 import RelrDualWriter
 import RelrRustDecodeTables
 
@@ -106,7 +106,9 @@ def fileTransaction (image : RustTables.Image) (d : Layout) (a cap : Nat)
   | .missing => none
   | .malformed => some (refuse prior .unreadable)
   | .found (addr, size) old =>
-    Mir.rewrite encoder addr size a (d.offset a) cap old gone rs (locate d mapped) prior
+    -- Choose the x86-64 RELATIVE kind for abstract rows. The theorem
+    -- below applies for any relative kind and any original row order.
+    Validate.rewriteAt addr size d a cap old gone (Validate.rowsOf 8 rs) 8 mapped prior
 
 def prepare (style : Style) (d : Dual.Layouts) (f : File) (e : Dual.Edit) (s : Dual.Snapshot) :
     Option (List Write × Dual.Report) :=
@@ -181,7 +183,9 @@ theorem file_exact (r : Dual.Ready d p f) (limit : d.relr.size < 2^64)
   have small := (checkpoint r limit).2.2.2
   simp only [fileTransaction, transaction, h, RustDecode.decode_exact _ valid small,
     Option.bind_eq_bind, Option.some_bind]
-  cases readIncremental (Decisions.render 8 false p.relr).image.table <;> rfl
+  cases readIncremental (Decisions.render 8 false p.relr).image.table with
+  | none => rfl
+  | some sites => exact Validate.file_rewrite _ _ _ _ _ sites _ _ 8 _ _
 
 def model (style : Style) (d : Dual.Layouts) (f : File) (e : Dual.Edit) (s : Dual.Snapshot) :=
   match style with

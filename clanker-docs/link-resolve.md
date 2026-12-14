@@ -1,0 +1,109 @@
+# From ordinary ELF symbol requests to relocated targets
+
+An unchanged caller can need a new target even if every byte in its object
+is identical. An extracted archive member can satisfy another pending
+request as a side effect. A competing group can discard the section that
+used to define the name. Removing one edge can detach an entire cycle of
+functions. Checking a list of changed definitions alone misses these cases.
+
+[LinkPlan.step_targets](../verification/LinkResolveTargets.lean) applies to
+every accepted patch or fallback in the executable Lean revision model.
+Take an extraction trace, a surviving reference reachable from the roots
+(or retained with GC off), its name, and either a strong demand for that
+name or the existence of a surviving definition. The theorem derives a
+**unique winner by position**. At a PC32 or PLT32 call with addend −4 the
+decoded destination is that winner's current address. At an absolute
+64-bit pointer with zero addend the eight output bytes give the same
+address. No input identifies the winner or supplies the computed live
+set. [Correct.targets](../verification/LinkResolveTargets.lean) also works
+with the certificate produced by [audited](../verification/LinkAudit.lean)
+for an accepted real image. These claims concern relocation fields. They
+assume the site's role as a call or pointer and the supplied placement.
+
+## Proof structure
+
+* [select_exact and select_closed](../verification/LinkResolveArchive.lean)
+  characterize an arbitrary number of archive pulls. The first eligible
+  strong reference in demand order pulls the first provider in index
+  order. A weak definition can satisfy it. Each pull removes a member
+  from the pool and appends its references. The finite pool bounds the
+  number of steps even through cycles. On termination every strong
+  demand with a provider among the original objects is satisfied before
+  group elimination. The trace relation checks the positions of both
+  the demand and its provider independently of the executable scans.
+* [losers_exact](../verification/LinkResolveCorrect.lean) says a section is
+  masked exactly when it belongs to a group preceded by another group of
+  the same signature. Every member of a losing group is removed before
+  strength is compared. [lookup_ordered and accepted_exact](../verification/LinkResolveContract.lean)
+  characterize the winner and acceptance using the ordered survivors.
+  A strong definition wins over weak ones. With only weak definitions the
+  earliest wins. Duplicate strong definitions and unresolved strong
+  references reject a strict link. A missing weak has no winner and
+  projects to zero in the standalone static address model.
+* [live_exact](../verification/LinkResolveSections.lean) proves both
+  directions of equivalence with finite paths from roots, including
+  cycles and disconnected graphs. The graph algorithm terminates by
+  consuming edges. For reuse, agreement on roots and on outgoing edges
+  of old live nodes suffices to ignore changes in dead regions.
+  [active_iff](../verification/LinkResolveTargets.lean) derives these
+  paths directly from surviving sites and positional winners.
+* [slot_reuse_exact](../verification/LinkResolveVisibility.lean) separately
+  treats a resolved ordinary definition in LLD mode. For the same name,
+  a binding remains equivalent under **every** earlier loader result
+  exactly when its local value and interposability agree. This captures
+  changes to visibility and symbolic binding even at a fixed address.
+  It takes effective visibility, script exclusion, dynamic-list membership
+  and earlier lookup as inputs. The static revision theorem does not
+  extend to arbitrary DSO loading.
+
+## Connection to Bald and limits
+
+[LinkResolve](../verification/LinkResolve.lean) models regular native
+inputs followed by one indexed archive, ordered by the chosen demand
+policy. It consumes symbol rows in effective load order, globally unique
+section IDs, interned name keys and group membership. The
+[object reader](../verification/LinkObjects.lean) uses the definition value
+as a section offset. The layout supplies the base. The native selection
+fixtures use distinct marker words as values so that equal-rank winners
+are observable independently of their addresses.
+
+The [Rust binding harness](../crates/bald-resolve-binding/src/binding_proofs.rs)
+checks the production transition for direct input definitions in load
+order. [prefix_exact](../verification/LinkResolveContract.lean) proves the
+corresponding first-weak and first-strong summaries and accumulated strict
+collision flag agree with the ordered specification for lists of any
+length. Their correspondence is by inspection. This does not translate
+the Kani harness into Lean or prove Rust's scheduling of those transitions.
+The [archive queue](../crates/bald-resolve-extract-drain/src/lib.rs),
+[group walk](../crates/bald-resolve-comdat/src/discard.rs),
+[ordinary binder](../crates/bald-resolve-binding/src/lib.rs) and
+[binding policy](../crates/bald-layout-dyn-common/src/binding.rs) support
+additional cases. The model excludes interleaved eager and lazy arrivals,
+alternative extraction frontiers, COMMON, GNU unique, legacy linkonce,
+symbol versions, aliases, IFUNC, TLS, LTO and script interpretation.
+All ordinary strong declarations in selected objects count as demands.
+The strict policy can reject inputs a real driver accepts after GC.
+The graph proof requires all relevant edges and roots as inputs. The
+static planner builds ordinary relocation edges and uses an explicit
+root list. Extra roots and special dependencies such as unwind metadata
+need separate treatment.
+
+## Reproduction
+
+Run `scripts/check-relr-proof.sh --images` with the
+[Linux prerequisites](relr-files.md#reproduction-and-evidence). The script
+checks the proof modules and [examples](../verification/LinkResolveExamples.lean).
+[LinkResolveNative](../verification/LinkResolveNative.lean) emits both
+assembly and predictions before seeing any linker output. The
+[reader](../verification/link_resolve_cases.py) checks 147 fresh x86-64
+Bald links in LLD mode.
+
+| Cases | Observation |
+| ---: | --- |
+| 67 | Winning marker words read through relocated pointers, zero for unresolved weak references, and exact membership including backward archive dependencies and competing providers |
+| 11 | Ten duplicate diagnostics and one missing strong definition |
+| 64 | Every directed graph on three sections without self edges, comparing all surviving node symbols with GC enabled |
+| 5 | Five symbolic binding modes, each with 16 combinations of visibility, strength and symbol kind. All 80 slot relocations must name the expected symbol or be relative with the correct local addend |
+
+The native cases are differential tests. All checks run outside production
+linking.

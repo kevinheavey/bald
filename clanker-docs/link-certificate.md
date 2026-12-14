@@ -1,0 +1,107 @@
+# What an incremental ELF link can certify
+
+Suppose a caller still refers to a weak function. The function grows,
+another object adds a strong definition, and the caller never changes.
+A matching timestamp on the caller says nothing about where its call
+and its saved function pointer should go.
+
+[LinkObjects.from_bytes](../verification/LinkCertificate.lean) checks
+a finite history of static x86-64 ELF outputs against their **current
+object files**. For each successful direct link, one executable suffices.
+The checker reconstructs the source contributions, determines the winner
+for each reference, recovers the placement, then derives the bytes of
+a fresh link at that placement. Every live relocation and ordinary byte
+in the reconstructed contributions must agree. It can also check
+rejected revisions by comparing the complete prior and subsequent files
+and proving that the input violates the strict resolution rules.
+
+The theorem quantifies over all histories accepted by this offline
+checker. Production never runs it. A bug in the producer can still cause
+it to emit an image that fails certification.
+
+## What the proof connects
+
+| Stage | Result |
+| --- | --- |
+| [ELF inputs](../verification/LinkObjects.lean) | Read ET_REL section data, names, symbols, COMDAT groups and RELA records. Keep a literal for every ordinary byte outside a relocation. Assign section identities by file and section index. |
+| [Resolution](link-resolve.md) | Follow ordered archive demand, discard losing groups, select the first surviving strong definition or the first weak one, then compute reachability from the entry when GC is enabled. A separate positional specification gives the winner. |
+| [Binding reuse](../verification/LinkPlan.lean) | Validate cached rows against their ordered candidates and independent winner rule. No cache integrity premise is needed. A row can never supply a placed address. The old cache and an arbitrary extra list can contain stale, missing, extra or contradictory results. |
+| [Layout and repair](link-layout.md) | Compute current virtual places, file offsets, addresses and encodings. Check fit, field separation and coverage. A previously valid physical field can stay only if its required encoding is unchanged. |
+| [Revision policy](../verification/LinkHistory.lean) | Try repair or force a full build. If repair declines, try a fresh layout. Refusal preserves the entire modeled state. For all finite revisions, each success agrees with every successful fresh construction of the same source. This theorem covers the executable Lean algorithm. |
+| [Actual files](../verification/LinkAudit.lean) | Recover each live section through its surviving labels, check binding, symbol size, entry, PT_LOAD coverage and permissions, and compare every reconstructed field with the physical file. |
+| [History certificate](../verification/LinkCertificate.lean) | A certified success provides a feasible fallback layout. For any old image, cache, proposed placement and reuse flag, `replayable` proves the Lean policy succeeds with the same observations using that fallback. `omissions` characterizes exactly which fields may be skipped by a whole-field writer. |
+
+The equality at a **fixed placement** is per-field byte equality.
+For **different placements**, compare in input site order after adding
+back the place for a relative field and subtracting the current resolved
+target modulo 2⁶⁴. This preserves addends and literal bytes. The checker
+also validates the target before normalization.
+[Correct.targets](../verification/LinkResolveTargets.lean) recovers the
+actual destination of a direct call with addend −4 and the value of an
+absolute 64-bit function pointer with zero addend from the output bytes.
+Both must address the winner selected by the source rules. This catches
+a stale pointer even if the caller, pointer and target all moved.
+
+## Evidence from Rust
+
+* [Cache admission](link-cache.md) has six Kani harnesses using extracted
+  production Rust bodies. They check the fast-link gates, input verdict,
+  restoration and retry conditions with explicit external service models.
+  The exhaustive native rename check covers 289,000 ordered input graphs.
+  The cache wire format and completeness of dependency recording remain
+  separate from the Lean binding cache.
+* [Static histories](link-history.md) exercise 107 successful pairs of
+  actual incremental and fresh links, plus two rejected revisions. In
+  the recorded run, direct ELF reconstruction checked 24,482 fields
+  across 104 pairs. Three pairs used a forwarding jump. A separate
+  [thunk proof](../verification/LinkLayoutThunk.lean) checks the shared
+  public entry and follows the jump to the selected body, with coordinates
+  supplied by the native checker. All pairs also run on the CPU.
+* [Mixed RELR and RELA](relr-planner.md) handles a different ELF subset.
+  `Planner.from_objects` computes whole-object retirement from accepted
+  source revisions and checks the survivor and replacement decomposition.
+  The [file transaction](../verification/RelrRustHistory.lean) executes
+  retention and routing with [checked MIR bodies](relr-validate.md).
+  The object strategy can legitimately issue more records than the
+  minimum. Both agree on the observations.
+* Existing [Rust movement proofs](static-relink-closure.md) cover
+  publication, dependency lookup and field writing. They use specific
+  cache and ELF contracts. The Rust binding induction step and Lean
+  prefix summary agree by inspection. There is no automated transfer of
+  arbitrary Kani conclusions into Lean.
+
+## Limits and reproduction
+
+The static checker expects regular objects followed by one ordered list
+of indexed archive members, ordinary default-visible names, named
+nonempty allocated PROGBITS contributions, and file-backed static
+little-endian x86-64 output. It accepts ABS64, PC32, PLT32, 32, 32S
+and PC64, with a surviving definition for each live relocation. The
+fixture supplies the archive order, GC switch and optional absolute
+`setting` assignment. The reader skips .eh_frame. It checks neither
+unwind metadata nor the meaning of arbitrary machine instructions.
+It does not compare padding, abandoned storage, every symbol-table byte
+or every program-header field. The conclusions use the executable
+reader's interpretation of ELF.
+
+A universal theorem about the Rust driver would additionally need to
+show that every supported invocation supplies complete inputs and
+metadata, makes the required fallback decisions and always passes the
+certificate. The full driver, script evaluator, archive index reader,
+cache creation, OS, library contracts and compiler remain outside that
+claim. The two ELF subsets have different placement and loader rules.
+Combining their evidence does not establish a general dynamic linker.
+
+Run these commands on Linux x86-64 with the pinned Rust compiler, Kani
+0.68, Lean 4.12, GNU binutils and a temporary filesystem supporting
+execution and write leases. See [the native run](link-history.md) for
+the optional exhaustive triples and [the image suite](relr-files.md)
+for tool prerequisites.
+
+```sh
+python3 verification/link_cache.py
+scripts/check-relr-proof.sh --images
+```
+
+The checks live outside the production crate graph. No release code,
+cache format or linker flags change.
