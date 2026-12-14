@@ -202,6 +202,19 @@ int main(void) {{ printf("%d %d %d %d\n", answer(34), plus(7), {left}(6), {right
     assert_eq!(result.stdout, b"init\n351 143 9 8\nfini\n");
 }
 
+// Damage only the rel32 field. IBT forwarding stubs start with ENDBR64,
+// and the displacement is relative to the end of the following jmp.
+fn redirect(image: &[u8], entry: u64, target: u64) -> (u64, [u8; 4]) {
+    let elf = bald_validate_elf::parse_pie(image).unwrap();
+    let text = elf.sections.iter().find(|s| s.name == b".text").unwrap();
+    let prefix = if bald_validate_elf::properties::ibt(&elf).unwrap() { 4 } else { 0 };
+    let jump = entry + prefix;
+    let at = text.offset + jump - text.addr;
+    assert_eq!(image[at as usize], 0xe9);
+    let displacement = i32::try_from(i128::from(target) - i128::from(jump + 5)).unwrap();
+    (at + 1, displacement.to_le_bytes())
+}
+
 enum Scenario {
     Interrupted,
     Versioned,
@@ -229,21 +242,14 @@ fn exercise(scenario: Scenario) {
     let mut history = HostedHistory::start(&cold).unwrap();
     let run = client(dir, &cold);
     run(0, true);
-    let text = section(&cold.image, b".text");
     for n in [4, 14] {
         compile(dir, n, Some(ORIGINAL));
         let mut edit = publish("replace-link");
         for (name, other) in [(b"plus".as_slice(), b"second".as_slice()), (b"second", b"plus")] {
             let entry = slot(&cold.image, name).0;
             let wrong = slot(&edit.image, other).0;
-            let rel = i32::try_from(wrong - (entry + 5)).unwrap();
-            damage(
-                &mut history,
-                &mut edit,
-                text.offset + entry - text.addr + 1,
-                &rel.to_le_bytes(),
-                "invalid forwarding jump",
-            );
+            let (at, rel) = redirect(&edit.image, entry, wrong);
+            damage(&mut history, &mut edit, at, &rel, "invalid forwarding jump");
         }
         if versions {
             check_versions(&mut history, &mut edit);
@@ -415,17 +421,10 @@ fn same_named_archive_members_move_before_renaming_and_removal() {
                 matches!(history.validate(&edit),Err(Error::Unsupported(s)) if s.contains("changed object definition set"))
             );
             edit.invocation.inputs[pos].bytes = actual;
-            let text = section(&cold.image, b".text");
             let entry = slot(&cold.image, b"plus").0;
             let target = slot(&edit.image, b"second").0;
-            let displacement = i32::try_from(target - (entry + 5)).unwrap();
-            damage(
-                &mut history,
-                &mut edit,
-                text.offset + entry - text.addr + 1,
-                &displacement.to_le_bytes(),
-                "invalid forwarding jump",
-            );
+            let (at, rel) = redirect(&edit.image, entry, target);
+            damage(&mut history, &mut edit, at, &rel, "invalid forwarding jump");
         }
         history.validate(&edit).unwrap();
         run(n, names == Some(ORIGINAL));
@@ -747,11 +746,10 @@ fn archive_upgrade_with_an_interrupted_move_and_abi_rollback() {
     let image = |name: &str, index: usize| replay(&root.join(name), &events[index].pin).unwrap().image;
     let cold = image("cold", 0);
     let mut bad_image = image("interrupted", 3);
-    let text = section(&cold, b".text");
     let from = slot(&cold, b"plus").0;
     let to = slot(&bad_image, b"second").0;
-    let at = (text.offset + from - text.addr + 1) as usize;
-    bad_image[at..at + 4].copy_from_slice(&i32::try_from(to - (from + 5)).unwrap().to_le_bytes());
+    let (at, rel) = redirect(&bad_image, from, to);
+    bad_image[at as usize..at as usize + 4].copy_from_slice(&rel);
     let hash = bald_validate_capture::digest(&bad_image);
     fs::write(root.join("interrupted").join(&hash), bad_image).unwrap();
     manifest["output_sha256"] = hash.into();

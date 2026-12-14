@@ -161,9 +161,9 @@ def history(args, cc, work):
         libs = ["./libleft.so", "./libright.so"]
         if i >= 6:
             libs.reverse()
-        options = ["-pie", *libs]
-        if i >= 9:
-            options.append("-Wl,-z,now")
+        # Ubuntu GCC defaults to eager binding. The stale-image control
+        # at stage 9 requires a real change in the dynamic flags.
+        options = ["-pie", *libs, "-Wl,-z,now" if i >= 9 else "-Wl,-z,lazy"]
         image = link(i, "app", options, route, stale)
         check_threads(work, left, right, i >= 6, bump)
         if i in (2, 3, 4):
