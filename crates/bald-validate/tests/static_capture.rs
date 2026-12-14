@@ -1,8 +1,6 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64", not(kani)))]
 #![forbid(unsafe_code)]
 
-// The archive member is live, discarded, then live again. The middle
-// image can only be explained by authenticating a prior search table.
 use bald_validate::{CaptureHistory, Error, validate_after, validate_invocation};
 use bald_validate_capture::{EDIT_SPACING, Record, Replay, digest, replay};
 use bald_validate_elf::parse;
@@ -42,7 +40,6 @@ fn publish(root: &Path, driver: &Path, name: &str, route: &str) -> Stage {
     let argv = [
         "-static",
         "--incremental",
-        "--gc-sections",
         "--eh-frame-hdr",
         "--no-fork",
         "--threads=1",
@@ -81,20 +78,27 @@ fn report(stages: &[&Stage], code: i32) -> Value {
     report
 }
 
+fn setup(root: &Path, linker: std::ffi::OsString) -> (PathBuf, PathBuf) {
+    let work = root.join("build");
+    fs::create_dir(&work).unwrap();
+    let driver = work.join("ld.bfd");
+    std::os::unix::fs::symlink(fs::canonicalize(linker).unwrap(), &driver).unwrap();
+    (work, driver)
+}
+
+// The archive member is live, discarded, then live again. The middle
+// image can only be explained by authenticating a prior search table.
 #[test]
 fn retired_rows_follow_the_sealed_command_across_processes() {
     let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
-    let work = root.join("build");
-    fs::create_dir(&work).unwrap();
-    let driver = work.join("ld.bfd");
-    std::os::unix::fs::symlink(fs::canonicalize(linker).unwrap(), &driver).unwrap();
+    let (work, driver) = setup(root, linker);
     assemble(&work, "_start", "call entry\nret");
     assemble(&work, "entry", "call leaf\nret");
     assemble(&work, "leaf", "mov $7,%eax\nret");
     assert!(Command::new("ar").current_dir(&work).args(["rcs", "lib.a", "leaf.o"]).status().unwrap().success());
-    fs::write(work.join("inputs.rsp"), "entry.o lib.a").unwrap();
+    fs::write(work.join("inputs.rsp"), "--gc-sections entry.o lib.a").unwrap();
     let cold = publish(root, &driver, "cold", "startup:");
     assemble(&work, "entry", "mov $2,%eax\nret\n.rept 128\nnop\n.endr");
     let edit = publish(root, &driver, "edit", "replace-link:");
@@ -165,4 +169,82 @@ fn retired_rows_follow_the_sealed_command_across_processes() {
     let invalid = report(&[&cold, &edit, &restored], 3);
     assert_eq!(invalid["failed_capture"], 2);
     assert_eq!(invalid["status"], "missing_or_invalid_evidence");
+}
+
+#[test]
+fn packed_crt_keeps_one_function_address_through_two_moves() {
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let (work, driver) = setup(root, linker);
+    for name in ["crtbeginS.o", "crtendS.o"] {
+        let gcc = Command::new("gcc").arg(format!("-print-file-name={name}")).output().unwrap();
+        assert!(gcc.status.success());
+        fs::copy(String::from_utf8(gcc.stdout).unwrap().trim(), work.join(name)).unwrap();
+    }
+    fs::write(work.join("inputs.rsp"), "crtbeginS.o main.o crtendS.o").unwrap();
+    assemble(
+        &work,
+        "_start",
+        r#"
+        mov main@GOTPCREL(%rip),%rdi
+        call *%rdi
+        mov %eax,%edi
+        mov $60,%eax
+        syscall
+        .pushsection .data,"aw"
+        .globl saved
+        saved: .quad main
+        .popsection
+    "#,
+    );
+    let link = |label, padding| {
+        assemble(
+            &work,
+            "main",
+            &format!(
+                r#"
+            .fill {padding},1,0x90
+            lea main(%rip),%rax
+            cmp saved(%rip),%rax
+            setne %al
+            movzbl %al,%eax
+            ret
+        "#
+            ),
+        );
+        publish(root, &driver, label, if padding == 0 { "startup:" } else { "replace-link:" })
+    };
+    let cold = link("cold", 0);
+    let first = link("first", 128);
+    let second = link("second", 256);
+    fs::remove_dir_all(work).unwrap();
+    let original = cold.load();
+    assert_eq!(report(&[&cold, &first, &second], 0)["verified_links"], 3);
+    assert!(matches!(CaptureHistory::start(&first.load()), Err(Error::Unsupported(_))));
+    let (mut history, baseline) = CaptureHistory::start_with_coverage(&original).unwrap();
+    assert!(baseline.frames >= 2);
+    let addr = |image: &[u8]| parse(image).unwrap().symbols.iter().find(|s| s.name == b"main").unwrap().value;
+    let entry = addr(&original.image);
+    let mut last = entry;
+    for stage in [first, second] {
+        let mut edit = stage.load();
+        let body = addr(&edit.image);
+        assert_ne!(body, last);
+        assert_ne!(body, entry);
+        let elf = parse(&edit.image).unwrap();
+        let saved = elf.symbols.iter().find(|s| s.name == b"saved").unwrap();
+        let data = &elf.sections[saved.section];
+        let at = (data.offset + saved.value - data.addr) as usize;
+        assert_eq!(edit.image[at..at + 8], entry.to_le_bytes());
+        // Both addresses execute the same code. Only one compares equal to &main.
+        edit.image[at..at + 8].copy_from_slice(&body.to_le_bytes());
+        let bad = history.validate(&edit);
+        assert!(matches!(&bad, Err(Error::Contradiction(s)) if s.contains("expected target")), "{bad:?}");
+        edit.image[at..at + 8].copy_from_slice(&entry.to_le_bytes());
+        let accepted = history.validate(&edit).unwrap();
+        assert_eq!(accepted.frames, baseline.frames);
+        assert!(accepted.extensions.iter().any(|&(address, _)| address == body));
+        last = body;
+    }
 }

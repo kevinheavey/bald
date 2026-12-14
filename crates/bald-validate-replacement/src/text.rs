@@ -162,7 +162,8 @@ pub fn update_text(
         return Err("missing changed function symbol".into());
     }
     let mut handoff = Handoff::default();
-    if let Some(id) = previous.main
+    if !previous.packed_crt()
+        && let Some(id) = previous.main
         && let (Some(old), Some(new)) = (locations.get(&id), updates.get(&id))
         && new.output == extra
     {
@@ -242,7 +243,8 @@ pub fn update_text(
         let Some((pad, stub)) = tail.split_at_checked((next - cursor) as usize) else {
             return Err("short replacement text tail".into());
         };
-        if handoff.entry.is_none()
+        if previous.packed_crt()
+            || handoff.entry.is_none()
             || pad.iter().any(|&v| v != 0xcc)
             || !matches!(stub, [0xff, 0x25, _, _, _, _, 0xcc, 0xcc])
         {
@@ -263,26 +265,75 @@ fn relative(next: u64, displacement: &[u8]) -> Option<u64> {
     next.checked_add_signed(i64::from(i32::from_le_bytes(displacement.try_into().ok()?)))
 }
 
-/// The only indirect startup case allowed is glibc's function argument.
-/// The checker separately verifies binding to __libc_start_main in libc.
+/// Static packed links preserve function addresses. Hosted startup has
+/// a separate, narrowly checked glibc argument to __libc_start_main.
 #[derive(Default, Debug)]
 pub struct Handoff {
     pub forwarding: Forwarders,
     pub main: Option<Id>,
     pub stub: Option<(u64, u64)>,
     entry: Option<(Id, u64, u64)>,
+    pinned: BTreeMap<Vec<u8>, (u64, u64)>,
 }
 
 impl Handoff {
-    pub fn route(&self, source: Id, r: &Rela, canonical: u64) -> u64 {
+    /// A packed function can have two distinct addresses. Its ordinary
+    /// symbol and unwind rows describe the new body. All pointers must
+    /// still agree on the original entry, even across subsequent moves.
+    pub fn pin(&mut self, prior: &bald_validate_slots::image::Prior<'_>) -> Result<(), ReadError> {
+        if self.forwarding.entries().next().is_none() {
+            return Ok(());
+        }
+        let mut old = BTreeMap::new();
+        for sym in &prior.elf.symbols {
+            if (sym.bind, sym.kind, sym.vis) == (1, 2, 0)
+                && prior.elf.sections.get(sym.section).is_some_and(|s| s.name == b".text")
+            {
+                old.insert(sym.name, sym.value);
+            }
+        }
+        for (entry, _, name) in prior.forwarding.entries() {
+            old.insert(name, entry);
+        }
+        for (entry, body, name) in self.forwarding.entries() {
+            if old.get(name) != Some(&entry) || self.pinned.insert(name.to_vec(), (entry, body)).is_some() {
+                return Err("changed packed function entry".into());
+            }
+        }
+        Ok(())
+    }
+
+    pub fn route(
+        &self,
+        source: Id,
+        r: &Rela,
+        sym: bald_validate_elf::Symbol<'_>,
+        canonical: u64,
+        direct: &BTreeMap<u64, u64>,
+    ) -> Result<u64, ReadError> {
+        if sym.bind != 0
+            && let Some(&(entry, body)) = self.pinned.get(sym.name)
+        {
+            // Only a decoded branch may bypass the stable public entry.
+            if (r.kind, r.addend) == (4, -4) && direct.contains_key(&r.offset) {
+                return Ok(canonical);
+            }
+            if canonical != body {
+                return Err("wrong packed function definition".into());
+            }
+            return match (r.kind, r.addend) {
+                (1 | 10 | 11, 0) | (2 | 9 | 41 | 42, -4) => Ok(entry),
+                _ => Err(ReadError::Unsupported("offset into a forwarded packed function".into())),
+            };
+        }
         if let Some((start, via, dest)) = self.entry
             && source == start
             && (r.offset, r.kind, r.addend) == (23, 42, -4)
             && canonical == dest
         {
-            return via;
+            return Ok(via);
         }
-        canonical
+        Ok(canonical)
     }
 }
 
