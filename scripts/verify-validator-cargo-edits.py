@@ -214,7 +214,13 @@ def replacement_reason(stderr):
 
 
 def check_route(label, stderr, share_inputs):
-    route, = re.findall(r"^bald:\s+(startup|null-link|patch-link|replace-link):", stderr, re.M)
+    routes = re.findall(r"^bald:\s+(startup|null-link|patch-link|replace-link):", stderr, re.M)
+    # The two-stage ELF driver can time startup before it tries a fast
+    # relink. A full link continues into input expansion instead.
+    if len(routes) == 2 and routes[0] == "startup" and routes[1] != "startup":
+        require(not re.search(r"^bald:\s+expand:", stderr, re.M), stderr)
+        routes.pop(0)
+    route, = routes
     decline = re.search(r"^bald: fast relink declined: (.+)$", stderr, re.M)
     fallback = decline.group(1) if decline else None
     require(route_allowed(label, route, fallback, share_inputs), stderr)

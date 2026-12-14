@@ -629,9 +629,11 @@ python3 scripts/capture-validator-cargo.py --package ripgrep --ripgrep-crate "$c
 
 Use the same pinned archive, Cargo cache and tools as above. The [campaign](verify-validator-ripgrep.py)
 runs trusted code in a temporary source tree. It uses Cargo's path override
-for a private copy of the locked `grep-cli` crate. It preserves ripgrep's
-profiles, including incremental Rust compilation in dev. Allow several GiB
-of temporary space. Add `--output-dir /dev/shm` if the default directory
+for a private copy of the locked `grep-cli` crate. The dev run sets
+`CARGO_INCREMENTAL=1` so Cargo uses incremental code generation even in CI.
+This keeps unrelated codegen units stable across dependency edits.
+The ordinary release run keeps incremental compilation off. Allow several
+GiB of temporary space. Add `--output-dir /dev/shm` if the default directory
 uses OverlayFS and the host has executable tmpfs.
 
 ```sh

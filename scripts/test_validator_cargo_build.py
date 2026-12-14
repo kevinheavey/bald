@@ -274,6 +274,22 @@ class CargoGraph(unittest.TestCase):
 
 
 class Ripgrep(unittest.TestCase):
+    def test_incremental_codegen_is_explicit_in_ci(self):
+        for release, patch_build, expected in [(False, False, "1"), (True, False, "0"), (True, True, "1")]:
+            with self.subTest(release=release, patch=patch_build), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                args = SimpleNamespace(work=root, ripgrep_crate=None, release=release, release_patch=patch_build)
+                cli = root / "registry" / "grep-cli"
+                cli.mkdir(parents=True)
+                metadata = dict(packages=[dict(name="grep-cli", manifest_path=str(cli / "Cargo.toml"))])
+                env = dict(CI="true", CARGO_INCREMENTAL="0", CARGO_PROFILE_DEV_DEBUG="0")
+                with patch.object(ripgrep.cargo.capture, "ripgrep_manifest", return_value=(root / "Cargo.toml", "")), \
+                        patch.object(ripgrep.cargo, "setup", return_value=(None, env)), \
+                        patch.object(ripgrep.subprocess, "check_output", return_value=json.dumps(metadata)):
+                    _, _, actual, _ = ripgrep.prepare(args)
+                self.assertEqual(actual["CARGO_INCREMENTAL"], expected)
+                self.assertNotIn("CARGO_PROFILE_DEV_DEBUG", actual)
+
     def test_original_release_fallback_does_not_count_as_a_patch(self):
         reason = "InspectionBytePolicy { bytes: 4372200, limit: 1048576 }"
         rows = []

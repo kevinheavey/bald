@@ -77,6 +77,16 @@ class CargoEdits(unittest.TestCase):
             with self.assertRaises(ValueError):
                 edits.check_observations(self.origin, bad, redirects, expected)
 
+    def test_two_stage_startup_can_precede_a_fast_relink(self):
+        startup = "bald:  startup: 1 ms\nbald: bootstrap-pool: 0.1 ms\n"
+        for name in ("null-link", "patch-link", "replace-link"):
+            label = "noop" if name == "null-link" else "leaf"
+            fast = f"bald: {name}: 1 ms\n"
+            self.assertEqual(edits.check_route(label, startup + fast, False), (name, None))
+            for extra in (fast, startup, "bald: expand: 1 ms\n", "bald: fast relink declined: changed inputs\n"):
+                with self.assertRaises(ValueError):
+                    edits.check_route(label, startup + extra + fast, False)
+
     def test_hard_link_fallback_is_distinct_from_a_restart_noop(self):
         startup = "bald:  startup: 12.3 ms"
         full = "bald: fast relink declined: changed inputs\n" + startup
