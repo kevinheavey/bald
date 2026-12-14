@@ -8761,7 +8761,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-records"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "bald-elf-types",
  "bald-layout-merge-types",
@@ -18301,7 +18301,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-section-gc"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -18350,7 +18350,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-section-order"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -18372,7 +18372,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-section-placement"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-arithmetic",
@@ -18413,7 +18413,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-section-reuse"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-coff",
  "bald-coff-types",
@@ -18832,7 +18832,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-write-symbols"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-arithmetic",
