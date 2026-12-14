@@ -366,6 +366,21 @@ fn compiler_interpreter_and_unwind_requests_are_explicit() {
 }
 
 #[test]
+fn incremental_static_crt_accepts_relro_but_preserves_other_option_checks() {
+    let check = |flags: &str| {
+        let line = format!("ld.bfd -static --eh-frame-hdr -z relro {flags} crt.o");
+        let argv = args(&line.split_whitespace().collect::<Vec<_>>());
+        capture_with(Path::new("/work"), &argv, |_| Ok(vec![0]))
+    };
+    let cmd = check("--incremental").unwrap();
+    assert_eq!(cmd.unchecked, ["-z relro"]);
+    assert!(matches!(check(""), Err(Error::Unsupported(s)) if s.contains("explicit executable layout")));
+    for other in ["-r", "-pie", "--gc-sections", "--no-eh-frame-hdr", "--strip-debug", "-z text", "-z now", "-O1"] {
+        assert!(matches!(check(&format!("--incremental {other}")), Err(Error::Unsupported(_))), "{other}");
+    }
+}
+
+#[test]
 fn static_rust_flags_retain_their_image_obligations() {
     let cwd = Path::new("/test");
     let mut raw = args(&["ld.lld", "--no-incremental", "-z", "relro", "-z", "now", "-O1", "entry.o"]);

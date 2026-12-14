@@ -196,8 +196,10 @@ fallback on the new object, another dependency patch and a restart no-op.
 Every image must run with the expected exit and pass replay after removal of
 the original objects and executable. Route diagnostics establish which code
 ran, independently of the Rust verdict. Four re-pinned stale images must
-contradict current inputs. A capture without an explicit layout must remain
-unsupported and a false nonincremental claim must contradict the GOT size.
+contradict current inputs. The validator must reject a writable
+`PT_GNU_RELRO` header on the cold image, including when the compiler adds
+`-z relro`. A capture without an explicit layout must remain unsupported
+and a false nonincremental claim must contradict the GOT size.
 
 The incremental command profile here uses the GNU driver, static inputs,
 `--incremental --eh-frame-hdr`, no compiler plugin, no section GC and an
