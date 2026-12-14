@@ -700,16 +700,21 @@ pub fn finish_deferred(
     for result in results {
         rewritten.extend(result?);
     }
-    if !applied.absolute_sections.is_empty() {
+    discard_rewritten(&mut applied.absolute_sections, &mut rewritten);
+    Ok(())
+}
+
+#[inline(always)]
+fn discard_rewritten(sites: &mut Vec<usize>, rewritten: &mut [std::ops::Range<usize>]) {
+    if !sites.is_empty() {
         // Disjoint file ranges: a sorted search keeps a DWARF link with many
         // deferred sections linear in its sites.
         rewritten.sort_unstable_by_key(|range| (range.start, range.end));
-        applied.absolute_sections.retain(|&at| {
+        sites.retain(|&at| {
             let next = rewritten.partition_point(|range| range.start <= at);
             next == 0 || rewritten[next - 1].end <= at
         });
     }
-    Ok(())
 }
 /// Resolve absolute/image-base/import entries through ordinary name resolution.
 pub fn entry_rva(

@@ -3,7 +3,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current catalog covers 109 harnesses with 481 goals. Native
+goals. The current catalog covers 120 harnesses with 532 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -688,10 +688,85 @@ does not unwind the entire linker over an unbounded input.
   ordinary section placement. It checks both final cursors, LOAD congruence and the
   boundary of the writable slots.
 
+* [X110](../crates/bald-output-renamed/src/proofs.rs) runs `checked` with one
+  regular predecessor and an absent working name. Acceptance requires the recorded
+  identity and a matching digest. It checks both file names and the subsequent
+  rollback on either side of the copy limit. The sequential Linux model has two file
+  slots, arbitrary metadata with a size of at least four, successful guard
+  acquisition and a collision-free digest over four variable bytes.
+
+* [X111](../crates/bald-output-renamed/src/proofs.rs) uses the same model after a
+  large output moves, with a captured change time. It varies the file type,
+  identity, time, contents and occupancy of both names. It checks that an unrelated
+  rollback cannot act, then checks the owner's `Rollback::put_back` result and both
+  final names. An unchanged file can return only to a free destination.
+
+* [X112](../crates/bald-elf-replace-tables/src/proofs.rs) starts with supplied
+  alignment maxima for initialized and zeroed TLS, each any power of two
+  representable in 64 bits. It checks placement under both GNU and LLD rules,
+  optional template replacement and encoding after `refresh_tls`. A lookup model
+  varies section presence and order. A symbolic probe checks the alignment and
+  preservation of unrelated bytes across two candidate headers and a bystander.
+  Computing the maxima from input sections is outside this proof.
+
+* [X113](../crates/bald-macho-commands/src/proofs.rs) decodes 32-bit ARM and 64-bit
+  ARM records emitted by `write_segment_with_sects` for initialized and zerofill
+  sections stored in reverse order. For arbitrary sizes and private tails fitting
+  the address space after a 4096-byte prefix, it checks segment spans, addresses,
+  offsets and visible sizes. Only diagnostics are stubbed.
+
+* [X114](../crates/bald-pe-driver-load/src/proofs.rs) merges two decoded definitions
+  under GNU defaults, each with one read or write SECTIONS directive and an
+  independently chosen positional or `/DEF:` origin. With other metadata empty and
+  capacity for both entries, the proof checks the number and order of flags appended
+  to the command.
+
+* [X115](../crates/bald-pe-image-relocations/src/relocations/proofs.rs) passes two
+  first-pass SECTION fields through the deferred rewrite filter and
+  `finish_absolute_sections` in a seven-byte image. Two arbitrary disjoint ranges
+  may cover whole fields in either job order. Given each pass's field values and a
+  positive section count with room for the relocation section and sentinel, it
+  checks retained sites, final bytes and padding.
+
+* [X116](../crates/bald-pe-driver-inputs/src/proofs.rs) routes one `-u` and one
+  distinct optional request through `optional_includes` in both modes, with no
+  globs. Stand-ins supply one decoded archive or COFF entry and exact sets. Names
+  are symbolic single bytes. The COFF entry has an arbitrary storage class and
+  signed eight-bit section number. The proof checks that GNU object roots depend on
+  the definition and that both modes keep library matches.
+
+* [X117](../crates/bald-lto-index/tests/kani/index.rs) checks `Plan::take` and
+  `Plan::indexed` on host and worker paths, including the index list operand and
+  selection of regular bitcode, discarded empty output or saved stages. The proof
+  varies saved stages and two module kinds independently, stubbing path display and
+  the bitstream classifier and assuming an ordinary process. LLVMgold writes the
+  list and output files outside this model.
+
+* [X118](../crates/bald-lto-assembly/src/combined/proofs.rs) checks the production
+  assembly staging loop in `combined::emit` with an ordered pair of distinct regular
+  LLVM task IDs from zero through nine. It follows each task and its bytes through a
+  successful in-memory write and checks the source and destination pairs. A native
+  test compares the ten target names used by the stub with `temporary_path`.
+
+* [X119](../crates/bald-wasm-load-order/src/load_order/proofs.rs) checks both
+  permutations of two objects with two winning definitions on the path without
+  rebinding. With arbitrary ordered symbol indices, references and discarded copies,
+  it maps each new owner back to the original and checks names, symbol indices and
+  an empty slot. A Kani stub preallocates two move entries and checks every push
+  fits.
+
+* [X120](../crates/bald-wasm-archive/src/archive/proofs.rs) checks the `MemberWidth`
+  scan used by `Lazy::read` with one imported or defined memory and linking
+  metadata. It varies the shared and memory64 flags, ordered one-byte limits and
+  target. Acceptance requires a matching width or an unspecified target. Section
+  framing, feature-list decoding and symbol parsing are outside this check.
+  Diagnostic formatting, member spelling, backtraces and error destruction are
+  stubbed.
+
 ## Production fault replay
 
 The [composition catalog](../scripts/kani-compositions.tsv) assigns
-one production edit to each of the 109 harnesses. X01 through X21
+one production edit to each of the 120 harnesses. X01 through X21
 require 65 explicit witnesses, including two new GC cases. X22 through
 X24 require seven, X25 through X27 ten and X28 through X36 thirty.
 X37 and X38 require seven more witnesses and X39 through X41 twelve.
@@ -705,6 +780,7 @@ X95 and X96 add thirteen and X97 adds six.
 X98 and X99 add seven. X100 adds eight.
 X101 adds seven and X102 and X103 add seventeen. X104 and X105 add thirteen.
 X106 through X109 add 19.
+X110 through X120 add 51.
 
 The sort equivalence proof now feeds two even addresses to the production
 ELF64 encoder and checks the reordered sites, first word and encoded

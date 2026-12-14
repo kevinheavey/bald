@@ -118,3 +118,52 @@ fn only_the_first_demand_in_an_offer_extracts() {
     kani::cover!(earlier && ordinary && !trigger);
     kani::cover!(tracked && unresolved && name == Name::Provided && member == Member::Lazy);
 }
+
+// Preallocate the move list and check on every push that the two
+// winner slots suffice. Only allocator growth is outside the proof.
+#[allow(dead_code, reason = "used by kani::stub")]
+fn reserved<T>() -> Vec<T> {
+    Vec::with_capacity(2)
+}
+
+#[allow(dead_code, reason = "used by kani::stub")]
+fn reserved_push<T, A: std::alloc::Allocator>(list: &mut Vec<T, A>, entry: T) {
+    assert!(list.push_within_capacity(entry).is_ok());
+}
+
+// Two names in two objects. Each winner may have discarded copies
+// or strong references at the same symbol index in the other object.
+#[kani::proof]
+#[kani::stub(std::vec::Vec::new, reserved)]
+#[kani::stub(std::vec::Vec::push, reserved_push)]
+#[kani::unwind(3)]
+fn permuted_definitions_follow_their_original_owners_once() {
+    use super::{Symbol, Symbols};
+    let swap: bool = kani::any();
+    let order = if swap { [1, 0] } else { [0, 1] };
+    let x = usize::from(kani::any::<bool>());
+    let y = usize::from(kani::any::<bool>());
+    let first = kani::any::<u32>() as usize;
+    let second = kani::any::<u32>() as usize;
+    kani::assume(first < second);
+
+    let copies: [bool; 2] = kani::any();
+    let other: [bool; 2] = kani::any();
+    let x_entry = |file: usize| Symbol::new(0, first, file == x || copies[file]);
+    let y_entry = |file: usize| Symbol::new(2, second, file == y || other[file]);
+    let symbols =
+        Symbols { symbols: vec![x_entry(0), y_entry(0), x_entry(1), y_entry(1)], ranges: vec![(0, 2), (2, 4)] };
+    let mut slots = [Some(("x", (x, first))), None, Some(("y", (y, second)))];
+    symbols.move_definitions(&mut slots, &order);
+    let (name, (new_x, i)) = slots[0].unwrap();
+    let (other_name, (new_y, j)) = slots[2].unwrap();
+    assert!(order[new_x] == x && order[new_y] == y);
+    assert!(i == first && j == second && name == "x" && other_name == "y");
+    assert!(slots[1].is_none());
+
+    kani::cover!(swap && x == 1 && copies[0], "winner swaps with discarded copy");
+    kani::cover!(swap && y == 1 && !other[0], "winner swaps with strong reference");
+    kani::cover!(!swap && x != y, "owners do not move");
+    kani::cover!(new_x == y && new_y == x && x != y, "different winners exchange places");
+    kani::cover!(new_x == new_y && new_x != x, "two winners in one moved file");
+}

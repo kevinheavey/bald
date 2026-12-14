@@ -107,7 +107,7 @@ pub fn rewrite(
         rela_dyn,
         relr,
         dynamic: moved,
-        tls_align: plan.template.map(|t| (t.initialized_align, t.zeroed_align)),
+        tls_align: tls_alignments(plan.template),
         versioned: exports.and_then(|e| e.versioned),
     })
 }
@@ -301,3 +301,11 @@ fn relative_prefix_matches_stable_wire_order() {
         assert_eq!(ordered.records.iter().map(|r| r.offset).collect::<Vec<_>>(), order);
     }
 }
+
+#[inline(always)]
+fn tls_alignments(template: Option<bald_elf_replace_tls::Rebuilt>) -> Option<(u64, u64)> {
+    template.map(|t| (t.initialized_align, t.zeroed_align))
+}
+
+#[cfg(kani)]
+mod proofs;

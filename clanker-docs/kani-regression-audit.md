@@ -5,7 +5,7 @@ caught the selected fault in **10 of 100** cases. In 29 more, a related
 proof left out the relevant input, transition or observation. For 60 we
 found no applicable proof. One cache had already been removed.
 
-After the follow-up proofs, **34 of these same 100 faults** have direct
+After the follow-up proofs, **45 of these same 100 faults** have direct
 counterexamples. One other case has a related check at a lower level.
 
 Several misses occurred between stages. For example, the old COFF proof
@@ -96,6 +96,17 @@ and an expected assertion failure. All bounds below are part of the result.
 | 2469b071d4 | Gap | X107 catches a second removal after rollback when the failed link used a redirected output |
 | cd85b67fd4 | Gap | X108 detects eager Wasm symbol lookups on type indices that may exceed the symbol count |
 | 99ac99dbfc | Gap | X109 catches aligning the lazy GOT header to the LOAD page instead of the smaller protection page |
+| 0d7a6dfbf4 | Gap | X110 checks identity and content before copying or moving a predecessor |
+| 418de39cda | Gap | X111 catches rollback of modified bytes even when metadata and change time match |
+| 615b1e9e73 | Gap | X112 detects stale TLS section alignments in encoded ELF headers after placement |
+| f55c37a1f0 | Gap | X113 detects reserved growth bytes published as Mach-O section contents |
+| 0c7bf76617 | Gap | X114 catches dropping explicit SECTIONS directives under GNU defaults |
+| 92c0e6498b | Gap | X115 detects a PE SECTION sentinel counting the relocation section twice |
+| 5f974a8855 | Gap | X116 detects GNU garbage collection losing an ordinary object definition requested with `-u` |
+| 1e58cda0e2 | Partial | X117 detects loss of the LLVMgold index list option for a regular partition |
+| a780a759ca | Gap | X118 detects assembly output renamed using dense ordinals despite gaps in LLVM task IDs |
+| deb69eaf69 | Gap | X119 detects a Wasm definition moving twice when new and old positions coincide |
+| 009ce8d0cf | Gap | X120 detects a mismatched memory width accepted during a lazy Wasm member scan |
 
 The direct replays above caught restored historical decisions.
 X52 tests admission because the current type cannot hold the nil index.

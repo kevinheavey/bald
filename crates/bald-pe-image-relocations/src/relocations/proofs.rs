@@ -59,3 +59,47 @@ fn repeated_types_reuse_the_first_step() {
     let (fourth, _) = visit(d);
     assert!(fourth == (d == a).then_some(x).or((d == b).then_some(y)).or((d == c).then_some(z)));
 }
+
+// Two arbitrary disjoint deferred sections in either job order. Their
+// boundaries cannot split the first-pass fields at 1..3 and 4..6.
+#[kani::proof]
+#[kani::unwind(4)]
+fn deferred_section_sentinels_count_reloc_once() {
+    let boundary = || {
+        let n: usize = kani::any();
+        kani::assume(n <= 7 && n != 2 && n != 5);
+        n
+    };
+    let mut rewritten = [boundary()..boundary(), boundary()..boundary()];
+    let [a, b] = &rewritten;
+    kani::assume(!a.is_empty() && !b.is_empty() && (a.end <= b.start || b.end <= a.start));
+    let left = a.contains(&1) || b.contains(&1);
+    let right = a.contains(&4) || b.contains(&4);
+    let reversed = a.start == 4 && b.end == 4;
+    let count: u16 = kani::any();
+    let reloc: bool = kani::any();
+    kani::assume(count > 0 && count <= u16::MAX - 2);
+    let provisional = (count + 1).to_le_bytes();
+    let final_value = (count + 1 + u16::from(reloc)).to_le_bytes();
+    let [x, y] = if left { final_value } else { provisional };
+    let [z, w] = if right { final_value } else { provisional };
+    let [p, q, r]: [u8; 3] = kani::any();
+    let mut file = [p, x, y, q, z, w, r];
+    let mut sites = vec![4, 1];
+    super::discard_rewritten(&mut sites, &mut rewritten);
+    super::finish_absolute_sections(&mut file, &sites, reloc);
+    assert!([file[1], file[2]] == final_value);
+    assert!([file[4], file[5]] == final_value);
+    assert!(file[0] == p && file[3] == q && file[6] == r);
+    assert!(sites.len() == usize::from(!left) + usize::from(!right));
+    if !left {
+        assert!(sites[usize::from(!right)] == 1);
+    }
+    if !right {
+        assert!(sites[0] == 4);
+    }
+    kani::cover!(reloc && reversed && !left, "adjacent reversed jobs rewrite only the right field");
+    kani::cover!(reloc && left && right, "both fields final");
+    kani::cover!(reloc && !left && !right, "both fields provisional");
+    kani::cover!(!reloc && left && !right, "no base relocation header");
+}

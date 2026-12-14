@@ -10,7 +10,6 @@ rust-version.workspace = true
 
 [dependencies]
 bald-par.workspace = true
-bald-input-archive.workspace = true
 bald-llvm-wasm-metadata.workspace = true
 bald-wasm-binary.workspace = true
 rayon.workspace = true
@@ -19,6 +18,9 @@ hashbrown.workspace = true
 bald-wasm-sections.workspace = true
 bald-wasm-types.workspace = true
 bald-wasm-value-types.workspace = true
+
+[target.'cfg(not(kani))'.dependencies]
+bald-input-archive.workspace = true
 
 [lints]
 workspace = true

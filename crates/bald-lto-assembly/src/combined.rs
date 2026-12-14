@@ -4,11 +4,14 @@ use anyhow::{Context, Result};
 use bald_llvm_lto_adapter::adapter::{self, Options};
 use bald_llvm_lto_bridge::Compiler;
 use bald_llvm_lto_core::Lib;
-use bald_llvm_lto_types::{Module, Resolutions, temporary_path};
+use bald_llvm_lto_types::{Module, Resolutions, TaskId, temporary_path};
 use bald_lto_abi::{
     LDPO_EXEC, LDPR_PREVAILING_DEF, LDPR_PREVAILING_DEF_IRONLY, LDPR_PREVAILING_DEF_IRONLY_EXP, LDPR_RESOLVED_DYN,
 };
-use std::{ffi::c_int, path::Path};
+use std::{
+    ffi::c_int,
+    path::{Path, PathBuf},
+};
 
 fn matching(plugin: &str, options: &Options) -> Option<(Lib, Compiler)> {
     let path = Path::new(plugin).canonicalize().ok()?;
@@ -87,14 +90,33 @@ pub fn emit(
         std::fs::write(&source, results.last_key_value().context("missing LTO bitcode")?.1)?;
         files.push((source, output.to_owned()));
     } else {
-        for (task, result) in results {
-            let (module, bytes) = adapter::split_named(&result);
+        stage_assembly(output, results, &mut files, |task, bytes| {
             let source = directory.path().join(task.0.to_string());
             std::fs::write(&source, bytes)?;
-            files.push((source, temporary_path(output, Path::new(std::str::from_utf8(module)?), task, "s")));
-        }
+            Ok(source)
+        })?;
     }
     super::Publication { directory: directory.path().to_owned(), files, sidecars: Some((prefix, output.to_owned())) }
         .publish()?;
     Ok(true)
 }
+
+// Only tasks that produced output reach this loop. Use the same LLVM
+// identity for the staged bytes and their final LLD assembly name.
+#[inline(always)]
+fn stage_assembly(
+    output: &Path,
+    results: impl IntoIterator<Item = (TaskId, Vec<u8>)>,
+    files: &mut Vec<(PathBuf, PathBuf)>,
+    mut write: impl FnMut(TaskId, &[u8]) -> Result<PathBuf>,
+) -> Result<()> {
+    for (task, result) in results {
+        let (module, bytes) = adapter::split_named(&result);
+        let source = write(task, bytes)?;
+        files.push((source, temporary_path(output, Path::new(std::str::from_utf8(module)?), task, "s")));
+    }
+    Ok(())
+}
+
+#[cfg(any(test, kani))]
+mod proofs;
