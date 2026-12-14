@@ -93,6 +93,8 @@ def catalog(root, llvm_names, failures):
             row["link"] = link[len(units[0]):]
         if gcc.lto_enabled(link):
             row["gnu"] = True
+        if program.expect:
+            row["expect"] = program.expect
         if program.archive:
             row["archive"] = True
         if timeout != 60:

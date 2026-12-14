@@ -62,7 +62,7 @@ class ExpandedTests(unittest.TestCase):
         names = [case["name"] for case in cases]
         self.assertEqual(names, sorted(set(names)))
         self.assertEqual(len(cases), 10325)
-        self.assertEqual(sum("ignore" not in case for case in cases), 9622)
+        self.assertEqual(sum("ignore" not in case for case in cases), 9682)
         for case in cases:
             self.assertEqual(case["action"] == "lit", case["suite"] == "llvm")
             if "args" in case:
@@ -82,6 +82,70 @@ class ExpandedTests(unittest.TestCase):
                     else:
                         for unit in case["args"]:
                             self.assertIn(flag, unit)
+
+    def test_pinned_execution_expectations(self):
+        _, *rows = map(json.loads, corpus.CATALOG.read_text().splitlines())
+        rules = json.loads((corpus.FIXTURES / "gcc-expectations.json").read_text())
+        self.assertEqual(rules, {row["name"]: row["expect"] for row in rows if "expect" in row})
+        for row in rows:
+            if "expect" not in row:
+                continue
+            with self.subTest(name=row["name"]):
+                self.assertEqual(row["action"], "run")
+                rule = row["expect"]
+                self.assertIn(rule.get("status", 0), (0, 1, 99, 255, -4, -6, -11))
+                if rule.get("output") == "asan":
+                    self.assertIn("-fsanitize=address", row["args"][0])
+                    self.assertEqual(rule["status"], 1)
+                    self.assertTrue(rule["contains"])
+
+    def test_failure_must_be_explicit_in_source_and_recipe(self):
+        src = self.write("gcc.dg/test.c", '/* { dg-do run } { dg-shouldfail "" } */')
+        case = gcc.Program("dg", [src], True, [])
+        with self.assertRaisesRegex(ValueError, "execution expectation"):
+            gcc.recipe(case)
+        case.expect = {"status": 1}
+        gcc.recipe(case)
+        src.write_text('/* { dg-do run } { dg-xfail-run-if "" { *-*-* } } */')
+        with self.assertRaisesRegex(ValueError, "execution expectation"):
+            gcc.recipe(case)
+
+    def test_expected_failure_checks_status_and_diagnostics(self):
+        check = gcc.checked_output
+        self.assertEqual(check(None, 0, b"\xff"), b"\xff")
+        self.assertIsNone(check(None, -6, b""))
+        self.assertEqual(check({"status": -6}, -6, b""), b"")
+        rule = {"status": 1, "contains": ["runtime error: index"]}
+        log = b"runtime error: index 2\n"
+        self.assertEqual(check(rule, 1, log), log)
+        for rc in (0, -11, -6, 124, 255):
+            self.assertIsNone(check(rule, rc, log))
+        self.assertIsNone(check(rule, 1, b"runtime error: other"))
+
+    def test_sanitizer_diagnostics(self):
+        rule = {"output": "asan", "status": 1, "contains": ["AddressSanitizer: stack-buffer-overflow"]}
+        log = b"==42==ERROR: AddressSanitizer: stack-buffer-overflow on address 0x123\nREAD of size 4 at 0x123\n==42==ABORTING"
+        self.assertEqual(gcc.checked_output(rule, 1, log), b"stack-buffer-overflow READ 4")
+        for bad in (log[:-1], log.replace(b"stack", b"heap"), log + b"\n" + log):
+            self.assertIsNone(gcc.checked_output(rule, 1, bad))
+        ubsan = {"output": "ubsan", "contains": ["runtime error: load"]}
+        log = b"x.c:7: runtime error: load of address 0x123456789abc\n0x123456789abc: note: here\n 00 01\n"
+        self.assertEqual(gcc.checked_output(ubsan, 0, log),
+                         b"x.c:7: runtime error: load of address <ptr0>\n<ptr0>: note: here")
+
+    def test_nondeterministic_output(self):
+        rule = {"output": "pointers"}
+        before = b"0x123456789abc 0x123456789abc 0x6\n"
+        normalized = gcc.checked_output(rule, 0, before)
+        self.assertEqual(normalized, b"<ptr0> <ptr0> 0x6\n")
+        self.assertEqual(normalized, gcc.checked_output(rule, 0, before.replace(b"abc", b"fff")))
+        self.assertNotEqual(normalized, gcc.checked_output(rule, 0, before.replace(b"abc", b"fff", 1)))
+        self.assertIsNone(gcc.checked_output(rule, 0, b"no pointers"))
+        rule = {"output": "atomic"}
+        log = b"test (a) 4927 pass, 0 fail; (b) 5073 pass, 0 fail\n" * 95
+        self.assertEqual(gcc.checked_output(rule, 0, log), b"\n".join([b"test"] * 95))
+        for bad in (log.replace(b"0 fail", b"1 fail"), log.replace(b"4927", b"4928"), log.split(b"\n", 1)[1]):
+            self.assertIsNone(gcc.checked_output(rule, 0, bad))
 
     def test_gcc_driver_options(self):
         self.write("g++.dg/coroutines/test.C", "// { dg-do run }")

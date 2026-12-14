@@ -96,7 +96,8 @@
     "gcc.dg/torture/pr128943.c",
     "gcc.dg/torture/pr129169.c",
     "gcc.dg/torture/pr129412.c",
-    "gcc.dg/torture/pr58416.c"
+    "gcc.dg/torture/pr58416.c",
+    "gcc.dg/ubsan/pr108995.c"
   ],
   "-std=gnu++14": [
     "g++.dg/expr/bitfield4.C"

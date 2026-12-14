@@ -2,6 +2,7 @@
 //! to list the generated catalog. See scripts/README.md for the update process.
 mod gcc;
 mod llvm;
+mod oracle;
 
 use anyhow::{Context, Result, bail, ensure};
 use bald_test_support_lld::{Flavor, reference_lld_path};
@@ -28,6 +29,8 @@ struct Case {
     suite: String,
     action: String,
     ignore: Option<String>,
+    #[serde(default)]
+    expect: oracle::Expectation,
     #[serde(default)]
     args: Vec<Vec<String>>,
     #[serde(default)]
