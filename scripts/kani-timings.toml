@@ -25,8 +25,8 @@ bald-layout-dyn-gnu-order = 630
 bald-pdb-msf = 300
 bald-gc-mark = 750
 bald-dynamic = 150
-# Includes RELR stream, publication, rank and byte checks (X76–X80, X82).
-bald-output-dyn-relocs = 480
+# Includes RELR stream, publication, rank and writer checks (X76–X80, X82, X94).
+bald-output-dyn-relocs = 530
 bald-layout-settle = 80
 bald-elf-replace-imports-kept = 65
 bald-layout-veneer = 55

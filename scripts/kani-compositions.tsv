@@ -92,3 +92,4 @@ X90	macho-eh-prune/implicit.rs	crates/bald-macho-eh-prune/src/implicit/proofs.rs
 X91	macho-eh-prune/implicit.rs	crates/bald-macho-eh-prune/src/implicit/proofs.rs	frame_pair_names_the_containing_atom_and_preserves_flags	| (length << 25) | section.0	| (length << 25) | section.0 | (1 << 24)	high == flags	6
 X92	eh-frame-read/augmentation.rs	crates/bald-eh-frame-read/src/proofs.rs	version_four_sizes_precede_the_scan_fields	if !PATCH && !matches!(version, 1 | 3) && !dwarf4 {	if !PATCH && !matches!(version, 1 | 3) {	result.is_ok() == accept	5
 X93	eh-frame-rewrite	crates/bald-eh-frame-rewrite/src/cie_proofs.rs	cie_rewrite_changes_exactly_the_fde_encoding	if version == 4 {	if false {	result.is_some() == convert	6
+X94	output-dyn-relocs	crates/bald-output-dyn-relocs/tests/kani/emission.rs	the_production_loop_writes_the_entire_reservation	while next < slots {	while next + 1 < slots {	file.writes == length / size	4

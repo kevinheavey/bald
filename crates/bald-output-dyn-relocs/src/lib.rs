@@ -1,3 +1,5 @@
+#![cfg_attr(all(kani, test), feature(stmt_expr_attributes, proc_macro_hygiene))]
+
 use anyhow::{Result, bail};
 use bald_elf_abi::Rela;
 use bald_elf_arch_dynamic::{r_abs64, r_copy, r_glob_dat, r_irelative, r_relative, r_tpoff64};
@@ -864,9 +866,13 @@ pub fn write_relr(
     let Some(table) = RelrSlots::checked(section.offset.get(), section.size, size, words.len(), out.len()) else {
         bail!("internal error: invalid .relr.dyn reservation for {} words in {} bytes", words.len(), section.size);
     };
-    for index in 0..table.slots {
-        table.emit(&mut out[table.range(index)], index, |i| words[i]);
-    }
+    table.write(
+        out,
+        |out, range| &mut out[range],
+        |i| words[i],
+        #[cfg(all(kani, test))]
+        |_, _| true,
+    );
     Ok(())
 }
 
@@ -888,6 +894,32 @@ impl RelrSlots {
             return None;
         }
         Some(Self { offset, size, count, slots })
+    }
+
+    // Only the backing storage differs between slices and the watched
+    // byte in the proof. Both use the same traversal, ranges and stores.
+    #[inline(always)]
+    fn write<T>(
+        &self,
+        initial: T,
+        slot: impl Fn(&mut T, std::ops::Range<usize>) -> &mut [u8],
+        word: impl Fn(usize) -> u64,
+        #[cfg(all(kani, test))] prefix: impl Fn(&T, usize) -> bool,
+    ) -> T {
+        let slots = self.slots;
+        let mut out = initial;
+        let mut next = 0;
+        #[cfg_attr(all(kani, test), kani::loop_invariant(next <= slots && prefix(&out, next)))]
+        while next < slots {
+            let index = next;
+            next += 1;
+            // Carry the updated buffer by value so the loop contract
+            // can identify exactly which state changes in this step.
+            let mut buffer = out;
+            self.emit(slot(&mut buffer, self.range(index)), index, &word);
+            out = buffer;
+        }
+        out
     }
 
     fn range(&self, index: usize) -> std::ops::Range<usize> {

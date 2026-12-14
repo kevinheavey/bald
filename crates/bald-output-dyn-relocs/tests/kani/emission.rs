@@ -130,3 +130,77 @@ fn the_writer_sets_each_reserved_byte_exactly_once() {
         kani::cover!(i > 0 && watch == offset + length, "first byte past the table");
     }
 }
+
+#[cfg(test)]
+#[derive(Default)]
+struct WatchedWord {
+    writes: usize,
+    hits: u8,
+    bytes: [u8; 8],
+    scratch: [u8; 8],
+}
+
+// Track the whole slot containing an arbitrary file byte. Writes to
+// other slots go to scratch. The byte can also be outside the section,
+// including the sentinel one past the end of a zero-length file.
+#[cfg(test)]
+#[kani::proof]
+#[kani::unwind(9)]
+fn the_production_loop_writes_the_entire_reservation() {
+    let (offset, length, limit, count, watch): (usize, usize, usize, usize, usize) = kani::any();
+    let size = if kani::any() { 4_usize } else { 8 };
+    kani::assume(watch <= limit && limit <= isize::MAX as usize);
+    let Some(table) = RelrSlots::checked(offset as u64, length as u64, size, count, limit) else {
+        return;
+    };
+    let inside = (offset..offset + length).contains(&watch);
+    let owner = watch.wrapping_sub(offset) / size;
+    let original: u64 = kani::any();
+    let data: u64 = kani::any();
+    let mask = if size == 4 { u64::from(u32::MAX) } else { u64::MAX };
+    let value = if owner < count { data & mask } else { 1 };
+    let expected = (original & !mask) | value;
+    let file = table.write(
+        WatchedWord { bytes: original.to_le_bytes(), ..WatchedWord::default() },
+        |file, range| {
+            assert!(range.start == offset + file.writes * size);
+            assert!(range.end == range.start + size && range.end <= limit);
+            file.writes += 1;
+            if range.contains(&watch) {
+                file.hits += 1;
+                &mut file.bytes[..range.len()]
+            } else {
+                &mut file.scratch[..range.len()]
+            }
+        },
+        |i| {
+            assert!(i < count);
+            if i == owner { data } else { kani::any() }
+        },
+        |file, i| {
+            let written = inside && owner < i;
+            file.writes == i
+                && file.hits == u8::from(written)
+                && u64::from_le_bytes(file.bytes) == if written { expected } else { original }
+        },
+    );
+    assert!(file.writes == length / size);
+    assert!(file.hits == u8::from(inside));
+    assert!(u64::from_le_bytes(file.bytes) == if inside { expected } else { original });
+    kani::cover!(limit == 0 && file.writes == 0, "empty file");
+    kani::cover!(file.writes > count && watch == offset + length && file.hits == 0, "first byte past padding");
+    if inside {
+        // The stream and publication proofs use the isolated slot. Its
+        // bytes must agree regardless of the rest of the reservation.
+        let isolated = super::emit_observed(size, owner, (owner < count).then_some(data));
+        assert!(isolated[..size] == file.bytes[..size]);
+        let big: bool = kani::any();
+        let mut wire = file.bytes;
+        if big {
+            bald_elf_byteorder::flip_observed(&mut wire, size as u64);
+        }
+        assert!(bald_elf_byteorder::read(&wire, 0, size, big) == Some(value));
+        kani::cover!(owner > 65535 && owner + 1 == count && !big && value == u64::MAX, "late ELF64 payload");
+        kani::cover!(file.writes > 65535 && count == 0 && big && size == 4 && value == 1, "empty ELF32 padding");
+    }
+}

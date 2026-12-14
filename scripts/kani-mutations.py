@@ -92,7 +92,7 @@ def catalog(root):
                 raise ValueError(f"{name} missing or duplicate composition")
             targets.add((proof, harness))
             add(name, location, Path(proof), harness, before, after, assertion, int(covers))
-        if len(targets) != 93:
+        if len(targets) != 94:
             raise ValueError("Incomplete composition catalog")
     return cases
 
@@ -165,6 +165,8 @@ def verify(root, env, command, case):
         if "--unwindset" not in options:
             return subprocess.CompletedProcess(command, 2, "Missing GC loop bounds")
         cmd.extend(["--solver", "minisat", *options])
+    elif crate == "bald-output-dyn-relocs":
+        cmd.extend(["-Z", "unstable-options", "--cbmc-args", "--object-bits", "11"])
     elif crate == "bald-output-patch":
         cmd.extend(["--solver", "minisat", "-Z", "unstable-options", "--cbmc-args",
                     "--no-sat-preprocessor", "--arrays-uf-never"])
@@ -185,7 +187,7 @@ def replay(root, case, verified):
     }
     target = "--tests" if crate in test_crates else "--lib"
     command = ["cargo", "kani", target, "-Z", "stubbing", "-p", crate, "--harness", case.harness]
-    if crate == "bald-elf-relr":
+    if crate in {"bald-elf-relr", "bald-output-dyn-relocs"}:
         command.extend(["-Z", "loop-contracts"])
     env = kani_environment()
     env.update(CARGO_INCREMENTAL="0", CARGO_TARGET_DIR=str(root / "target"))

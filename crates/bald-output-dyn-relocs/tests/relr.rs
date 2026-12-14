@@ -273,7 +273,9 @@ fn malformed_reservations_leave_the_file_untouched() {
     }
 }
 
+#[cfg(not(kani))]
 #[test]
+#[allow(clippy::disallowed_methods, reason = "test entry point for the parallel byte swap")]
 fn every_slot_of_a_long_table_matches_the_payload_and_padding() {
     for (arch, class) in [(Arch::X86, WordSize::Four), (Arch::X86_64, WordSize::Eight)] {
         let width = arch.word_size();
@@ -281,7 +283,9 @@ fn every_slot_of_a_long_table_matches_the_payload_and_padding() {
         let words = encode(&mut sites, class);
         assert_eq!(words.len(), 65_538);
         let size = width as usize;
-        let len = size * (words.len() + 65_537);
+        // Cross the parallel swap threshold at both widths and leave
+        // three padding words in the final partial chunk.
+        let len = (1 << 20) + 3 * size;
         let mut out = vec![0xa5; len + 16];
         emit(arch, &words, 8, len as u64, &mut out).unwrap();
         for i in 0..len / size {
@@ -293,6 +297,12 @@ fn every_slot_of_a_long_table_matches_the_payload_and_padding() {
                 3
             };
             assert_eq!(entry(&out, size, i), expected);
+        }
+        let section = &mut out[8..8 + len];
+        bald_par::Par::enter(|par| bald_elf_byteorder::swap_words(par, section, size));
+        for (i, bytes) in section.chunks_exact(size).enumerate() {
+            let expected = words.get(i).copied().unwrap_or(1).to_be_bytes();
+            assert_eq!(bytes, &expected[8 - size..], "big-endian slot {i}");
         }
         assert_eq!(out[..8], [0xa5; 8]);
         assert_eq!(out[8 + len..], [0xa5; 8]);
