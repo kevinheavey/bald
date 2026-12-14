@@ -48,9 +48,14 @@ files with field coordinates recovered by Python. The default walk supplies
 1,296 relocation fields per side. This includes the three images using
 forwarding jumps. [LinkReplay](../verification/LinkReplay.lean) separately
 reconstructs ordinary input sections from object bytes and audits both
-executables. Its manifest covers 104 successful pairs and both rejected revisions with
-their before and after images. The three jump cases are
-outside its direct placement model. Each manifest line records the observed route, output and
+executables. Its manifest covers all 107 successful pairs and both rejected
+revisions. If direct placement fails, Lean tries a single forwarding entry.
+It recovers the entry from a source pointer and the jump offset from
+PT_LOAD. The next repair starts from the actual published bytes, including
+the jump. The default run checked 25,322 live source fields, plus the
+opcode and displacement of each of the three jumps.
+
+Each manifest line records the observed route, output and
 reference paths (before and after paths on rejection), a snapshot directory
 and the warm process arguments excluding argv[0]. Lean opens the named
 objects, archive and script there. It checks the GNU index against the
@@ -61,10 +66,12 @@ files faithfully.
 The driver damages each of the twelve fields in the promoted image separately
 and requires rejection by the Python checker. The Lean controls change a
 direct call, a pointer, a relative word, an opcode, the entry point, segment
-permissions and one provider's input instruction. They also change the GC switch, add an
-unknown option, change a flag assignment, alter or extend the script,
-and corrupt the archive index offset or symbol name. Two additional controls
-change the near jump opcode and displacement. Each must fail for its
+permissions and one provider's input instruction. They also change the GC
+switch, add an unknown option, change a flag assignment, alter or extend
+the script, and corrupt the archive index offset or symbol name. Both
+replays check damage to the near jump opcode and displacement. Command
+replay also checks a redirected call, a relative word and an unrelated
+field in the same image. Each must fail for its
 expected reason. No damaged file is executed.
 
 ## Reproduction
@@ -81,7 +88,7 @@ TMPDIR=/dev/shm python3 verification/link_history.py --linker target/debug/bald-
 
 Add `--triples` for the longer walk. With Lean modules built on
 `LEAN_PATH`, the following also replays layouts and runs the negative controls,
-then checks the direct object manifest. Keep the snapshot directory outside
+then checks the command manifest. Keep the snapshot directory outside
 the checkout. Use an absolute temporary path without spaces.
 
 ```sh

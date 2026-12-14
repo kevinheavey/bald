@@ -22,6 +22,7 @@ def main : IO Unit := do
   let mut st : State := ⟨⟨[],⟨0,[],fun _ => 0⟩⟩,[]⟩
   let mut count := 0
   let mut refused := 0
+  let mut forwarded := 0
   let mut total := 0
   let mut cold := []
   repeat
@@ -40,9 +41,17 @@ def main : IO Unit := do
     let attempt ← match Record.decode ⟨invocation,seen,cold⟩ with
       | .ok a => pure a
       | .error e => throw (IO.userError s!"{dir}: {e}")
+    -- Try the direct certificate first. The manifest contains no indication
+    -- of whether the published file used a forwarding entry.
     let (newCache,observed) ← match accept st.cache attempt with
       | .ok pair => pure pair
-      | .error e => throw (IO.userError s!"{out}: {e}")
+      | .error e => do
+        if route == "rejected" then throw (IO.userError s!"{out}: {e}")
+        match accept st.cache {attempt with seen := .forwarded b} with
+        | .ok pair =>
+          forwarded := forwarded + 1
+          pure pair
+        | .error err => throw (IO.userError s!"{out}: {e}, {err}")
     let some (job,result) := observed | do
       refused := refused + 1
       continue
@@ -68,8 +77,10 @@ def main : IO Unit := do
       unless newCache.any (fun r => r.result.isSome) &&
           newCache.all (fun r => cached job.source.input cold r.key == r.result) do
         throw (IO.userError "stale binding survived admission")
-    st := ⟨result,newCache⟩
+    -- Repair the next revision from the physical bytes even when result
+    -- is a logical direct reconstruction. Repair needs no old field list.
+    st := ⟨⟨result.layout,⟨b.size,[],Relr.Elf.bytes b⟩⟩,newCache⟩
     count := count + 1
     total := total + result.image.fields.length
   unless count > 0 do throw (IO.userError "empty trace")
-  IO.println s!"Reconstructed {count} pairs from ET_REL, {total} live fields including literal bytes, {refused} verified rejections."
+  IO.println s!"Reconstructed {count} pairs from ET_REL ({forwarded} forwarded), {total} live fields including literal bytes, {refused} verified rejections."
