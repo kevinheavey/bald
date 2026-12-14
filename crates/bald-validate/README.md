@@ -318,8 +318,11 @@ LEB128. Both must fit in 64 bits. It checks the original encoding, including
 padding, even when two encodings represent the same value.
 
 Each live frame must describe the correct code range and preserve its
-unwind instructions. An unwind record never makes code live. The report
-counts these records separately. Signal-frame markers must survive linking.
+unwind instructions. GNU ld may shorten a CIE or ordinary frame by four
+trailing no-op bytes for alignment. The checker must first establish that
+the retained instructions end at an opcode boundary. An unwind record
+never makes code live. The report counts these records separately.
+Signal-frame markers must survive linking.
 For the supported C cleanup and C++ catch records the validator locates
 the personality and LSDA fields from the decoded headers and checks their
 relocations, call-site ranges and type references against live code and

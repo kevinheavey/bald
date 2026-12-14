@@ -439,3 +439,26 @@ fn shifted_personality_and_lsda_fields_require_the_exact_relocations() {
         obj.relas[row].offset = saved;
     }
 }
+
+#[test]
+fn cie_padding_can_shrink_only_after_complete_instructions() {
+    let mut header = b"\x04zR\0\x08\0\x01\xf8".to_vec();
+    header.extend([0xff; 8]);
+    header.extend([0x7f, 16, 1, 0x1b, 12, 7, 8, 0x90, 1]);
+    let (mut input, mut image) = one_frame(&header);
+    // GNU ld compacts the 40-byte CIE and fixes both relative pointers.
+    image.drain(36..40);
+    image[0] = 32;
+    image[40] = 40;
+    image[44..48].copy_from_slice(&(-0x102ai32).to_le_bytes());
+    assert_eq!(check_one(&input, &image), Ok(1));
+    input[36] = 0x41;
+    assert!(matches!(check_one(&input, &image), Err(Error::Contradiction(_))));
+    input[36] = 0;
+
+    // DW_CFA_offset with a zero operand. The first removed byte belongs
+    // to the instruction even though the final four bytes are all zero.
+    input[35] = 0x90;
+    image[35] = 0x90;
+    assert!(matches!(check_one(&input, &image), Err(Error::Contradiction(_))));
+}

@@ -24,29 +24,33 @@ struct Frame<'a> {
     handlers: Option<Handlers>,
     range: u32,
     augmentation_width: u8,
+    cie_header: u8,
     instructions: &'a [u8],
 }
 
 impl Frame<'_> {
     // The relocated personality is checked by its resolved address. Every
-    // other CIE byte must agree. The FDE length field encodes either 0 or 4,
+    // other header byte must agree. The FDE augmentation length is 0 or 4,
     // so checking its width also preserves the exact padding.
     fn same_header(&self, other: &Self) -> bool {
-        if self.augmentation_width != other.augmentation_width {
+        if self.augmentation_width != other.augmentation_width || self.cie_header != other.cie_header {
             return false;
         }
-        match (self.handlers, other.handlers) {
-            (None, None) => self.common == other.common,
+        let (header, rules) = self.common.split_at(usize::from(self.cie_header));
+        let (expected, original) = other.common.split_at(usize::from(other.cie_header));
+        let matches = match (self.handlers, other.handlers) {
+            (None, None) => header == expected,
             (Some(a), Some(b)) if a.field == b.field => {
                 let at = usize::from(a.field);
-                self.common[..at] == other.common[..at] && self.common[at + 4..] == other.common[at + 4..]
+                header[..at] == expected[..at] && header[at + 4..] == expected[at + 4..]
             }
             _ => false,
-        }
+        };
+        matches && rules.len() <= original.len() && same_instructions(rules, original, self.cie_header)
     }
 }
 
-// GNU ld may align an FDE to four bytes instead of eight by omitting
+// GNU ld may align a record to four bytes instead of eight by omitting
 // four trailing DW_CFA_nops. Only allow the difference at a known opcode
 // boundary. A zero byte can also be the final operand of a real instruction.
 fn same_instructions(a: &[u8], b: &[u8], width: u8) -> bool {
@@ -54,14 +58,15 @@ fn same_instructions(a: &[u8], b: &[u8], width: u8) -> bool {
         return true;
     }
     let (mut short, long) = if a.len() < b.len() { (a, b) } else { (b, a) };
-    // The zR FDE starts with 16 fixed bytes and a ULEB augmentation length.
+    // The omitted fixed prefix is eight bytes for a CIE and 16 for an FDE.
     if (short.len() + usize::from(width)) % 8 != 4 || long.strip_prefix(short) != Some(&[0; 4]) {
         return false;
     }
     while !short.is_empty() {
         short = match short {
-            [0 | 0x40..=0x7f, tail @ ..] => tail, // nop or advance_loc
-            [0x0e, 0..=0x7f, tail @ ..] => tail,  // def_cfa_offset with a one-byte ULEB
+            [0 | 0x40..=0x7f, tail @ ..] => tail,              // nop or advance_loc
+            [0x0e | 0x80..=0xbf, 0..=0x7f, tail @ ..] => tail, // def_cfa_offset or offset
+            [0x0c, 0..=0x7f, 0..=0x7f, tail @ ..] => tail,     // def_cfa
             _ => return false,
         };
     }
@@ -122,11 +127,11 @@ fn records(
             let id = word(body, 0)? as usize;
             if id == 0 {
                 let bytes = &body[4..];
-                let handler = cie::parse(bytes, offset, address)?;
-                common.insert(offset, (bytes, handler, false));
+                let (header, handler) = cie::parse(bytes, offset, address)?;
+                common.insert(offset, (bytes, header, handler, false));
             } else {
                 let target = base.checked_sub(id).ok_or("invalid common record pointer")?;
-                let (cie, handler, used) = common.get_mut(&target).ok_or("missing common record")?;
+                let (cie, header, handler, used) = common.get_mut(&target).ok_or("missing common record")?;
                 *used = true;
                 let initial = word(body, 4)? as i32;
                 let range = word(body, 8)?;
@@ -146,14 +151,21 @@ fn records(
                     }
                     _ => return Err("invalid frame augmentation"),
                 };
-                let frame = Frame { common: cie, handlers, range, instructions, augmentation_width: width as u8 };
+                let frame = Frame {
+                    common: cie,
+                    cie_header: *header,
+                    handlers,
+                    range,
+                    instructions,
+                    augmentation_width: width as u8,
+                };
                 return Ok(Some(Record { offset, cie: target, initial, frame }));
             }
         }
         if require_terminator && !terminated {
             return Err("missing terminator");
         }
-        if common.values().any(|(_, _, used)| !used) {
+        if common.values().any(|(_, _, _, used)| !used) {
             return Err("unreferenced common record");
         }
         Ok(None)
@@ -531,6 +543,7 @@ pub fn check_resolved(
                 common: b"\x01zR\0\x01\x78\x10\x01\x1b\x0c\x07\x08\x90\x01\0\0",
                 handlers: None,
                 augmentation_width: 1,
+                cie_header: 9,
                 range: u32::try_from(s.size).map_err(|_| Unsupported("oversized PLT".into()))?,
                 instructions,
             };
