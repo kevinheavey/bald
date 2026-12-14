@@ -16,20 +16,34 @@ fn run(
 ) -> Result<Option<Coverage>, Failure> {
     if args.next_if(|s| s == "--replay-capture").is_some() {
         r.mode = "capture";
+        let package = bald_validate_report::args::stripped_copy(&mut args)?;
         let (first, remaining) = bald_validate_capture::files::captures(args).map_err(Failure::Usage)?;
         r.pins = std::iter::once(&first).chain(&remaining).map(|c| c.pin().to_owned()).collect();
         r.planned = Some(r.pins.len());
         let mut current = first.load(None)?;
         r.invocation(&current.invocation, &current.image);
-        if remaining.is_empty() {
-            return validate_invocation(&current.invocation, &current.image).map(Some).map_err(failure);
-        }
-        let (mut history, mut c) = bald_validate::CaptureHistory::start_with_coverage(&current).map_err(failure)?;
-        for capture in remaining {
-            r.advance(c)?;
-            current = capture.load(Some(current))?;
-            r.invocation(&current.invocation, &current.image);
-            c = history.validate(&current).map_err(failure)?;
+        let mut c = if remaining.is_empty() {
+            validate_invocation(&current.invocation, &current.image).map_err(failure)?
+        } else {
+            let (mut history, mut c) = bald_validate::CaptureHistory::start_with_coverage(&current).map_err(failure)?;
+            for capture in remaining {
+                r.advance(c)?;
+                current = capture.load(Some(current))?;
+                r.invocation(&current.invocation, &current.image);
+                c = history.validate(&current).map_err(failure)?;
+            }
+            c
+        };
+        if let Some(path) = package {
+            if !bald_validate_evidence::static_link::StaticProfile::eligible(&current.invocation)
+                || current.invocation.stripped
+            {
+                return Err(Failure::Unsupported("expected a named static incremental capture".into()));
+            }
+            let bytes = std::fs::read(&path).map_err(|why| format!("cannot read {}: {why}", path.display()))?;
+            r.stripped_copy(bald_validate_capture::digest(&bytes));
+            bald_validate_mapping::stripped_pair(&current.image, &bytes).map_err(|e| failure(e.into()))?;
+            c.checks.stripped_copy = true;
         }
         return Ok(Some(c));
     }

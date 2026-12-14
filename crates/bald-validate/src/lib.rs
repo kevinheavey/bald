@@ -324,16 +324,7 @@ pub fn validate_client_history<'a, 'h>(
     if inputs.iter().any(|b| b.starts_with(b"!<arch>\n")) {
         return Err(Error::Unsupported("client requires direct objects".into()));
     }
-    if options.emit_relocs
-        || options.text.is_some()
-        || options.data.is_some()
-        || options.gc_sections && !(options.replaced || options.reserved)
-        || options.eh_frame_hdr
-    {
-        return Err(Error::Unsupported("unsupported direct client layout".into()));
-    }
-    let mode = options.pie.unwrap_or(bald_validate_pie::Mode::Rela);
-    let opts = Options { pie: None, ..*options };
+    let (opts, mode) = options.direct_client().map_err(Error::Unsupported)?;
     let request = Some((request, true, mode));
     let previous = check_prior(&opts, history, request)?;
     let (coverage, _, client) = check(&opts, inputs, image, previous.as_ref(), request, None)?;
@@ -436,18 +427,12 @@ fn check<'a>(
     };
     let (layout, expected) =
         bald_validate_input::inventory(&objects, options, bindings.metadata, &dead, common, &old.prior, &code.folded)?;
-    if options.emit_relocs && (request.is_some() || options.reserved || options.replaced || options.stripped && !gnu) {
-        return Err(Error::Unsupported("retained records need a full standalone link and GNU mode if stripped".into()));
-    }
     if !options.emit_relocs && !out.relas.is_empty() {
         return Err(Error::Unsupported("retained output relocation records".into()));
     }
     let table_requested = options.replaced || options.eh_frame_hdr;
     if !table_requested && options.driver.is_some() && out.segments.iter().any(|p| p.kind == 0x6474_e550) {
         return Err(Error::Contradiction("unexpected PT_GNU_EH_FRAME without --eh-frame-hdr".into()));
-    }
-    if options.pie.is_some() && table_requested && options.reserved {
-        return Err(Error::Unsupported("reserved PIE unwind search table".into()));
     }
     let has_frame = out.sections.iter().any(|s| s.name == b".eh_frame" && s.size != 0);
     let clone_table = objects.iter().any(|obj| obj.sections.iter().any(|s| s.name == b".tm_clone_table"));

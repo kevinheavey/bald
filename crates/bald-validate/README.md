@@ -918,7 +918,7 @@ symbols to identify shared bodies. A unique local symbol can identify
 a CRT function whose weak alias lost resolution. The checker verifies
 every shared body's bytes, relocation targets and address significance,
 then places one representative alongside the remaining CRT code.
-Stripped links with folding require a separate named image.
+Direct replay of a stripped packed link with folding is unsupported.
 
 Start with a verified image before the first move. The checker retains
 the selected baseline objects to reconstruct packed slots. A moved
@@ -935,8 +935,22 @@ the baseline only after its checks pass.
 The [musl edit tests](../../scripts/validator-corpus.md#exercise-the-projects-three-linux-floor-programs)
 exercise repeated moves, restart and return to the original slot. Changes
 to the set of definitions or the shape of the edited object's sections
-can require a fresh baseline. For stripped images and raw object lists,
-use the modes below.
+can require a fresh baseline.
+
+To check a package stripped after a move, supply the named captures in
+the usual order and the final stripped file separately. For example,
+
+```sh
+bald-validate --json --replay-capture --stripped-copy app.stripped \
+  moved "$(cat moved.pin)" --after cold "$(cat cold.pin)"
+```
+
+The capture pins authenticate the named history. The checker compares
+the package with the final verified image, including all allocated
+sections, old slots, and the contents of moved loads. The final JSON
+profile records the file's SHA-256 as `stripped_copy_sha256`. A successful
+comparison establishes `stripped_copy` on the final stage only. The
+package itself is outside the pinned capture.
 
 ## Incremental images
 

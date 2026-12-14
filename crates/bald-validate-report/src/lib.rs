@@ -57,6 +57,13 @@ impl Report {
         }
     }
 
+    pub fn stripped_copy(&mut self, digest: String) {
+        if self.json {
+            self.profile["stripped_copy_sha256"] = digest.into();
+            self.required.push("stripped_copy");
+        }
+    }
+
     pub fn invocation(&mut self, cmd: &Invocation, image: &[u8]) {
         if !self.json {
             return;
