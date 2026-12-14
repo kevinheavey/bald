@@ -357,6 +357,16 @@ pub fn attributed<'a>(
     inputs: &[Input<'a>],
     entry: Option<&'a [u8]>,
 ) -> Result<dynamic::Selection<'a>, Error> {
+    // Plain shared inputs require no archive policy. Preserve the library
+    // checker's wider set of direct symbol versions and definitions.
+    if entry.is_none() && inputs.iter().all(|i| i.bytes.starts_with(b"\x7fELF") && !i.native_only && i.thin.is_empty())
+    {
+        return Ok(dynamic::Selection {
+            objects: inputs.iter().map(|i| i.bytes).collect(),
+            owners: (0..inputs.len()).map(|i| (i, None)).collect(),
+            shared: Vec::new(),
+        });
+    }
     let mut owners = Vec::new();
     let objects = ordered(mode, inputs, entry, None, Some(&mut owners))?;
     Ok(dynamic::Selection { objects, owners, shared: Vec::new() })
@@ -402,6 +412,10 @@ fn ordered<'a>(
         })?;
         operands.push(operand);
     }
+    if entry.is_none() {
+        // Check aliases even in lazy members before deciding which to pull.
+        dsos.as_deref().unwrap_or(&dynamic::Scope::default()).check_aliases(&objects)?;
+    }
     let selected = match policy::order(mode, &operands, &objects, entry) {
         // Until we've excluded interactions with the DSO set, a clash
         // in the static projection cannot establish a contradiction.
@@ -410,9 +424,6 @@ fn ordered<'a>(
     };
     if let Some(scope) = dsos {
         scope.check(&operands, &objects, &selected)?;
-        if entry.is_none() {
-            scope.check_aliases(&objects)?;
-        }
     }
     if let Some(owners) = owners {
         // Record the actual selected occurrence, even when a repeated

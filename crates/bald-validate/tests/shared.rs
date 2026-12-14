@@ -93,10 +93,17 @@ fn shared_archive_origins_have_no_implicit_entry() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     let entry = ".text\n.globl _start\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n";
-    let source = ".text\n.globl api\n.type api,@function\napi: mov $1,%eax\nret\n.size api,.-api\n.section .note.GNU-stack,\"\",@progbits\n";
+    let source = ".text\n.globl api\n.type api,@function\napi: mov $1,%eax\nret\n.size api,.-api\n.data\n.globl datum\n.type datum,@object\ndatum: .long 3\n.size datum,4\n.section .note.GNU-stack,\"\",@progbits\n";
+    let caller = ".text\n.globl call_api\n.type call_api,@function\ncall_api: mov datum@GOTPCREL(%rip),%rax\njmp api@PLT\n.size call_api,.-call_api\n.section .note.GNU-stack,\"\",@progbits\n";
+    assemble(dir, "caller.o", caller);
     assemble(dir, "start.o", entry);
     run(dir, Command::new("ar").args(["rcs", "lazy.a", "start.o"]));
-    for (archive, flags, thin) in [("lib.a", "rcs", false), ("thin.a", "rcsT", true)] {
+    for (archive, flags, thin, lazy) in [
+        ("lib.a", "rcs", false, false),
+        ("thin.a", "rcsT", true, false),
+        ("lib.a", "rcs", false, true),
+        ("thin.a", "rcsT", true, true),
+    ] {
         assemble(dir, "api.o", source);
         run(dir, Command::new("ar").args([flags, archive, "api.o"]));
         let args = [
@@ -110,7 +117,7 @@ fn shared_archive_origins_have_no_implicit_entry() {
             "-o",
             "out",
             "lazy.a",
-            "--whole-archive",
+            if lazy { "caller.o" } else { "--whole-archive" },
             archive,
             "--no-whole-archive",
         ];
@@ -129,14 +136,29 @@ fn shared_archive_origins_have_no_implicit_entry() {
             assert_eq!(result.status.code(), Some(code), "{result:?}");
             let verdict: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
             let origins = verdict["profile"]["origins"].as_array().unwrap();
-            assert_eq!(origins.len(), 1);
-            assert_eq!(origins[0]["operand"], 1);
-            assert_eq!(origins[0]["archive_member"]["name"], "api.o");
-            assert_eq!(origins[0]["archive_member"]["thin"], thin);
+            assert_eq!(origins.len(), 1 + usize::from(lazy));
+            let member = origins.last().unwrap();
+            assert_eq!(member["operand"], origins.len());
+            assert_eq!(member["archive_member"]["name"], "api.o");
+            assert_eq!(member["archive_member"]["thin"], thin);
             assert!(verdict["malformed_input"].is_null());
             verdict
         };
         assert_eq!(report(0)["status"], "verified");
+        if lazy {
+            let mut image = fs::read(dir.join("out")).unwrap();
+            let elf = parse_pie(&image).unwrap();
+            let text = elf.sections.iter().find(|s| s.name == b".text").unwrap();
+            let call = elf.symbols.iter().find(|s| s.name == b"call_api").unwrap();
+            let offset = (text.offset + call.value - text.addr) as usize;
+            for field in [offset + 3, offset + 8] {
+                image[field] ^= 1;
+                fs::write(dir.join("out"), &image).unwrap();
+                assert_eq!(report(1)["status"], "contradiction");
+                image[field] ^= 1;
+            }
+            fs::write(dir.join("out"), image).unwrap();
+        }
         assemble(dir, "api.o", &source.replace("$1", "$2"));
         if !thin {
             run(dir, Command::new("ar").args([flags, archive, "api.o"]));

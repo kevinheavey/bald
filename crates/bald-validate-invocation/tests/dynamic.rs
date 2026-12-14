@@ -38,6 +38,32 @@ fn link(dir: &Path, words: &str) -> Invocation {
 }
 
 #[test]
+fn standalone_library_checks_demands_even_in_unselected_members() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fixture(dir);
+    fs::write(
+        dir.join("alias.s"),
+        ".globl impl\n.type impl,@function\nimpl: ret\n.size impl,.-impl\n.symver impl,hello@@V\n",
+    )
+    .unwrap();
+    run(dir, "as", &["--64", "-o", "alias.o", "alias.s"]);
+    run(dir, "ar", &["crs", "versioned.a", "alias.o"]);
+    for driver in ["ld.bfd", "ld.lld"] {
+        let select = |args: &str| {
+            let cmd = link(dir, &format!("{driver} -shared -soname libtest.so {args}"));
+            bald_validate_invocation::select_with_origins(&cmd)
+                .map(|s| s.owners.iter().map(|o| o.position).collect::<Vec<_>>())
+        };
+        assert_eq!(select("consumer.o libunused.a versioned.a").unwrap(), [0, 1]);
+        let Err(Error::Unsupported(reason)) = select("start.o versioned.a libhello.a thin.a") else {
+            panic!("versioned alias could change archive selection")
+        };
+        assert!(reason.contains("versioned export"), "{reason}");
+    }
+}
+
+#[test]
 fn shared_library_selection_has_no_implicit_start_symbol() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
