@@ -112,3 +112,41 @@ fn unrelaxed_load_needs_an_exact_protected_slot() {
         reject(&inputs, &changed, reason);
     }
 }
+
+// Regression for 4ab99baeb1. The last byte of movb happens to resemble
+// REX.WR, but it belongs to an entirely different instruction.
+#[test]
+fn legacy_gotpcrel_does_not_own_the_previous_immediate() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fs::write(
+        dir.join("entry.s"),
+        r#"
+.text
+.globl _start
+_start: xor %edx,%edx
+movb $0x4c,%dl
+movl data@GOTPCREL(%rip),%ecx
+ret
+.data
+data:.long 1
+"#,
+    )
+    .unwrap();
+    run(dir, Command::new("as").args(["--64", "-mrelax-relocations=no", "-o", "entry.o", "entry.s"]));
+    let object = fs::read(dir.join("entry.o")).unwrap();
+    let input = parse(&object).unwrap();
+    assert_eq!(input.relas.len(), 1);
+    assert_eq!((input.relas[0].kind, input.relas[0].offset), (9, 6));
+    let mut image = link(dir, &["entry.o"], false, false);
+    let output = parse(&image).unwrap();
+    let text = output.sections.iter().find(|s| s.name == b".text").unwrap();
+    let target = output.sections.iter().find(|s| s.name == b".data").unwrap().addr;
+    let start = text.offset as usize;
+    assert_eq!(&text.data[2..6], &[0xb2, 0x4c, 0x8d, 0x0d]);
+    assert_eq!(validate(&Options::default(), &[&object], &image).unwrap().fields, 1);
+    // Reproduce the obsolete immediate rewrite with the correct target.
+    image[start + 3..start + 6].copy_from_slice(&[0x49, 0xc7, 0xc1]);
+    image[start + 6..start + 10].copy_from_slice(&u32::try_from(target).unwrap().to_le_bytes());
+    reject(&[&object], &image, "unrelocated byte at 0x3 expected 0x4c, found 0x49");
+}
