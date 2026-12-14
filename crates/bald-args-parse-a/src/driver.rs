@@ -266,7 +266,7 @@ fn set_threads(common: &mut CommonState<'_>, value: &str) -> Result<()> {
 }
 // Gold checks files for -R even though it otherwise follows LLD.
 #[inline(always)]
-fn separate_symbols_or_rpath(arg: &str, value: String, state: &mut State<'_, '_>) {
+pub(super) fn separate_symbols_or_rpath(arg: &str, value: String, state: &mut State<'_, '_>) {
     let root = state.common.args.chroot.as_deref();
     let rpath = state.common.mode.lld()
         && arg == "-R"
@@ -288,8 +288,4 @@ fn just_symbols_or_rpath(value: String, rpath: bool, state: &mut State<'_, '_>) 
         state.elf_link.args.just_symbols.push(value);
         state.elf_link.args.just_symbol_positions.push(state.input.inputs.len());
     }
-}
-#[cfg(kani)]
-mod proofs {
-    include!("../tests/kani/symbols.rs");
 }

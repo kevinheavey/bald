@@ -59,10 +59,10 @@ fn mapped_export_lists_parse_as_tokens_do() {
         format!("{{\n  global:\n{}    missing\n  local:\n    *;\n}};\n", body(&v0, "\n")),
         format!("{{\n  global:\n{}  local:\n    *;\n}};\n{{ global: more; }};\n", body(&v0, "\n")),
     ];
-    for (index, text) in scripts.iter().enumerate() {
+    for (_index, text) in scripts.iter().enumerate() {
         for lld in [false, true] {
             let (tokens, mapped) = both(text, lld);
-            assert_eq!(tokens, mapped, "script {index}, lld {lld}");
+            assert_eq!(tokens, mapped, "script {_index}, lld {lld}");
         }
     }
 }

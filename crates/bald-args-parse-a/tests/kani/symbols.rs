@@ -1,4 +1,5 @@
-use super::{State, separate_symbols_or_rpath};
+// Register this proof in the library only. Two integration tests also include driver.rs.
+use super::driver::{State, separate_symbols_or_rpath};
 use bald_args_state::ParseState;
 use std::path::Path;
 
