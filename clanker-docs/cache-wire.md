@@ -55,3 +55,30 @@ outside this test.
 These are finite tests. They do not establish checksum collision resistance,
 safe recovery from arbitrary coordinated changes, the completeness of
 dependency recording, or behavior under concurrent filesystem changes.
+
+## Proof of the Linux copy stamp
+
+[LinkCacheWire](../verification/LinkCacheWire.lean) checks the retained
+copy's stamp for all five unsigned 64-bit fields. `round_trip` recovers
+size, mtime, inode, device and ctime in that order from 40 little-endian
+bytes. `intact_exact` characterizes acceptance for arbitrary side-file
+contents, failed reads, failed stats and nonregular files. For a stamp
+written from an earlier stat, `reuse_exact` proves that the gate succeeds
+exactly when every current metadata field matches.
+
+The [translator](../verification/link_cache_wire_mir.py) compiles
+`bald-output-retain` with the pinned compiler. It checks the normal
+blocks of `stamp`, `metadata_stamp`, `intact` and both closures against a
+fixed MIR pattern. It extracts the field projections, byte order and
+comparison into [Lean](../verification/LinkCacheWireMir.lean). The five
+enumerated stores at offsets 0, 8, 16, 24 and 32 cover the entire array.
+Mutation checks require a changed translation for a repeated field,
+reversed endianness or inverted equality, and refusal for a changed
+stride or loop branch.
+
+Run `python3 verification/link_cache_wire_mir.py --check` to check the
+translation. `scripts/check-relr-proof.sh` also checks the Lean theorems.
+The translator and library contracts for filesystem results, iteration,
+byte stores and equality remain trusted. A matching stamp alone says
+nothing about changes that leave the observed metadata identical. The
+digest and output checks above cover separate steps in admission.

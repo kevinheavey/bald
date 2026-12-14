@@ -35,7 +35,7 @@ export LEAN_PATH="$out"
         LinkPlan LinkHistory LinkResolveTargets LinkObjects LinkAudit LinkForward LinkCertificate \
         LinkAr LinkConfig LinkInvocation LinkDependencies LinkSnapshot LinkUnwind \
         LinkBindingMir LinkBinding LinkRepairMir LinkRepair LinkBindingRepair \
-        LinkDispatchMir LinkDispatch; do
+        LinkDispatchMir LinkDispatch LinkCacheWireMir LinkCacheWire; do
         lean -DwarningAsError=true -o "$out/$module.olean" "$module.lean"
     done
 )
@@ -45,6 +45,7 @@ for crate in fast-relink elf-relink elf-driver; do
     cargo rustc --locked --lib -p "bald-$crate" -- --emit="mir=$out/$crate.mir"
 done
 python3 verification/link_dispatch.py "$out"
+python3 verification/link_cache_wire_mir.py --check
 python3 verification/link_binding_mir.py --check
 python3 verification/link_repair_mir.py --check --mutations
 for crate in elf image relr tables spans plan; do
