@@ -95,6 +95,14 @@ jobs:
               --json "$probes/$package-links.json"
           done
           python3 scripts/verify-validator-cargo-graph.py "${tools[@]}" --json "$probes/graph.json"
+          crate="$probes/ripgrep-14.1.1.crate"
+          curl -fsSL --retry 3 -o "$crate" https://static.crates.io/crates/ripgrep/ripgrep-14.1.1.crate
+          echo "f77b8032dc584527975f34aa5a897d0ef5a785573fda778771a614ff9da501d9  $crate" | sha256sum -c -
+          tar -xzf "$crate" -C "$probes"
+          cargo fetch --locked --target x86_64-unknown-linux-gnu --manifest-path "$probes/ripgrep-14.1.1/Cargo.toml"
+          python3 scripts/verify-validator-ripgrep.py "${tools[@]}" --ripgrep-crate "$crate" --json "$probes/rg-dev.json"
+          python3 scripts/verify-validator-ripgrep.py "${tools[@]}" --ripgrep-crate "$crate" --release \
+            --json "$probes/rg-release.json"
           python3 scripts/capture-validator-cargo.py "${tools[@]}" --package bald-lto-build \
             --destination "$probes/cli" --json "$probes/cli.json" --runs 0
           pin="$(jq -er .pin "$probes/cli.json")"

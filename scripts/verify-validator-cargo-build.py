@@ -94,13 +94,15 @@ def artifacts(records, *, require_macro=False):
 def artifact_key(programs, output, package):
     if output in programs:
         return output
-    # Cargo publishes the binary under its package name, while rustc
+    # Cargo publishes the binary under its target name, while rustc
     # links the crate name in the per-unit output directory. The graph
     # campaign also publishes one named example in debug/examples.
     # check() still compares every image digest with the published file.
     for file, artifact in programs.items():
         if artifact["kind"] == "bin" and file.name == (package or artifact["target"]):
             root = file.parent / "build" / file.name
+        elif package == "ripgrep" and artifact["kind"] == "bin" and artifact["target"] == file.name == "rg":
+            root = file.parent / "build" / package
         elif (package is None and artifact["kind"] == "example"
               and file.parts[-2:] == ("examples", "link_snapshot")):
             root = file.parent.parent / "build" / "bald-validate-capture"

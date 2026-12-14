@@ -473,6 +473,12 @@ codegen units and archives. Replays must reject the preceding image
 and individually substituted stale inputs. Unrelated native artifacts
 must keep their digests.
 
+The [ripgrep campaign](../../scripts/validator-corpus.md#verify-every-native-link-across-ripgrep-edits)
+follows a CLI edit and a dependency change through dev and release builds.
+It checks all native links, exercises the file size filter in each executable
+and verifies both reversals. It reports the incremental route separately
+from the verdict on each published image.
+
 ### Hosted GNU replacements
 
 The [replacement checks](../bald-validate-replacement/src/lib.rs) cover

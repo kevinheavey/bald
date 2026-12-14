@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""Check trusted ripgrep builds and incremental links across two reversible edits."""
+import argparse
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+
+from script_support import load_script, save_json, sha256_file
+from static_elf_verification import require
+
+graph = load_script("verify-validator-cargo-graph.py")
+cargo = graph.cargo
+SCRIPTS = {"anyhow", "crossbeam-utils", "libc", "ripgrep", "serde", "serde_json"}
+LIBS = {"grep_cli", "grep"}
+LEAF = ("crates/core/flags/hiargs.rs", "one pattern to execute a search", "one pattern to perform a search")
+DEPENDENCY = ("grep-cli/src/human.rs", '"K" => value.checked_mul(1 << 10)', '"K" => value.checked_mul(1_000)')
+EDITS = {"leaf": LEAF, "dependency": DEPENDENCY, "restore-dependency": DEPENDENCY, "restore-leaf": LEAF}
+
+
+def stable_name(name):
+    # rustc assigns a fresh session suffix even to reused dev codegen
+    # units. Preserve the unit identity and check for collisions in materialize.
+    match = re.fullmatch(r"(rg\.[a-z0-9]{25})\.[a-z0-9]{7}\.rcgu\.o", name)
+    return match[1] + ".rcgu.o" if match else name
+
+
+def exercise(app, label, samples):
+    cargo.capture.check_search(app)
+    diagnostic = LEAF[2] if label in ("leaf", "dependency", "restore-dependency") else LEAF[1]
+    run = subprocess.run([app, "--no-config"], input="", text=True, capture_output=True, timeout=30)
+    require(run.returncode == 2 and diagnostic in run.stderr, f"{label} unexpected diagnostic {run}")
+    # ripgrep applies the limit during directory traversal. The middle
+    # file distinguishes 1,024 bytes from the edited dependency's 1,000.
+    run = subprocess.run([app, "--no-config", "--max-filesize=1K", "-l", "needle", "."], cwd=samples,
+                         input="", text=True, capture_output=True, timeout=30)
+    expected = ["./small"] if label == "dependency" else ["./middle", "./small"]
+    require(run.returncode == 0 and sorted(run.stdout.splitlines()) == expected, f"{label} wrong size filter {run}")
+
+
+def prepare(args):
+    manifest, digest = cargo.capture.ripgrep_manifest(args.work, args.ripgrep_crate)
+    root = manifest.parent
+    # Keep Cargo on the same toolchain as Bald in the isolated directory.
+    shutil.copyfile(graph.ROOT / "rust-toolchain.toml", root / "rust-toolchain.toml")
+    driver, env = cargo.setup(args.work, args)
+    # Preserve both published profiles, including dev incremental codegen.
+    del env["CARGO_INCREMENTAL"], env["CARGO_PROFILE_DEV_DEBUG"]
+    metadata = subprocess.check_output(
+        ["cargo", "metadata", "--locked", "--offline", "--format-version=1",
+         "--filter-platform", "x86_64-unknown-linux-gnu"], cwd=root, env=env, timeout=120)
+    cli, = [p for p in json.loads(metadata)["packages"] if p["name"] == "grep-cli"]
+    shutil.copytree(Path(cli["manifest_path"]).parent, root / "grep-cli")
+    (root / ".cargo").mkdir(exist_ok=True)
+    (root / ".cargo/config.toml").write_text('paths = ["grep-cli"]\n')
+    return root, driver, env, digest
+
+
+def inventory(records, programs, label, root):
+    app, = [p for p, r in programs.items() if r["kind"] == "bin" and r["target"] == "rg"]
+    scripts = [p for p, r in programs.items() if r["kind"] == "custom-build"]
+    require(len(programs) == len(scripts) + 1 == len(SCRIPTS) + 1
+            and {p.parents[2].name for p in scripts} == SCRIPTS, "unexpected native link inventory")
+    active = {p: r for p, r in programs.items() if not r["fresh"]}
+    expected = programs.keys() if label == "cold" else {app} if label in EDITS else set()
+    require(active.keys() == expected, f"{label} unexpected native rebuilds {list(active)}")
+    libs = [r for r in records if r["reason"] == "compiler-artifact" and r["target"]["kind"] in (["lib"], ["rlib"])]
+    cli, = [r for r in libs if r["target"]["name"] == "grep_cli"]
+    require(Path(cli["manifest_path"]) == root / "grep-cli/Cargo.toml", "ignored grep-cli override")
+    rebuilt = {r["target"]["name"] for r in libs if not r["fresh"]}
+    if label != "cold":
+        require(rebuilt == (LIBS if EDITS.get(label) == DEPENDENCY else set()), f"{label} rebuilt {rebuilt}")
+    archives = {Path(p): (r["target"]["name"], sha256_file(p)) for r in libs for p in r["filenames"]
+                if p.endswith(".rlib")}
+    return app, active, rebuilt, archives
+
+
+def check_archives(capture, archives):
+    seen = set()
+    for row in graph.pinned(*capture)["files"]:
+        path = Path(row["path"])
+        if path.suffix != ".rlib" or "rustlib" in path.parts:
+            continue
+        require(path in archives and archives[path][1] == row["sha256"], f"wrong Cargo archive {path}")
+        seen.add(archives[path][0])
+    require(LIBS <= seen, "missing grep dependency")
+
+
+def stages(args, root, driver, env, samples, report):
+    previous = current = None
+    targets = ["--bin", "rg"]
+    if args.release:
+        targets.append("--release")
+    for label in ("cold", "noop", *EDITS, "restart"):
+        if label in EDITS:
+            file, old, new = EDITS[label]
+            if label.startswith("restore-"):
+                old, new = new, old
+            path = root / file
+            source = path.read_text()
+            require(source.count(old) == 1, f"missing edit site {file}")
+            path.write_text(source.replace(old, new))
+        links = args.work / ("links-" + label)
+        records = cargo.compile_targets(root, links, env, targets)
+        programs = cargo.native_artifacts(records, previous)
+        app, active, rebuilt, archives = inventory(records, programs, label, root)
+        stage = dict(stage=label, driver_sha256=report["driver_sha256"], links=[], libraries=sorted(rebuilt),
+                     cached=len(programs) - len(active), output_sha256=programs[app]["sha256"])
+        captured = cargo.check(links, driver, active, stage, args)
+        require(all(r.get("controls") for r in stage["links"]), f"unchecked link in {label}")
+        if app in captured:
+            if current:
+                row, = stage["links"]
+                row["stale"] = graph.reject_predecessor(args, current[0], captured[app][0])
+                if EDITS[label] == DEPENDENCY:
+                    archive, = [p for p, (name, _) in archives.items() if name == "grep_cli"]
+                    row["stale_archive"] = graph.reject_old_input(args, current, captured[app], archive, "contradiction:")
+                # Only one prior Cargo link is needed, even for large debug builds.
+                shutil.rmtree(current[0].parent.parent)
+            current = captured[app]
+        check_archives(current, archives)
+        exercise(app, label, samples)
+        report["stages"].append(stage)
+        previous = programs
+        yield label, current
+
+
+def check_delta(row, release):
+    label, changed = row["stage"], row["changed"]
+    if label not in EDITS:
+        require(not changed, f"{label} unexpected changed inputs {changed}")
+        return
+    archives = [p for p in changed if p.startswith("lib") and p.endswith(".rlib")]
+    objects = [p for p in changed if p.startswith("rg.") and p.endswith(".rcgu.o")]
+    dependency = EDITS[label] == DEPENDENCY
+    expected = LIBS if dependency else set()
+    require(len(archives) == len(expected) and {p[3:].rsplit("-", 1)[0] for p in archives} == expected
+            and len(archives) + len(objects) == len(changed), f"{label} unexpected inputs {changed}")
+    if not dependency:
+        require(objects, "missing changed rg codegen unit")
+    if not release:
+        require(len(objects) == (0 if dependency else 1), f"{label} unexpected dev objects {objects}")
+        require(row["route"] in ("patch-link", "replace-link"), f"{label} expected incremental edit {row['fallback']}")
+
+
+def check_restored(stages):
+    # Compare Cargo's ordinary links. A valid incremental layout can
+    # still retain released slots after all source changes are undone.
+    require([s["stage"] for s in stages] == ["cold", "noop", *EDITS, "restart"], "incomplete ripgrep history")
+    digests = {s["stage"]: s["output_sha256"] for s in stages}
+    require(digests["restore-dependency"] == digests["leaf"], "dependency reversal changed the leaf build")
+    require(digests["restore-leaf"] == digests["cold"], "source reversal changed the cold build")
+
+
+def verify(args, output):
+    root, driver, env, digest = prepare(args)
+    report = dict(profile="release" if args.release else "dev", source_sha256=digest, driver_sha256=sha256_file(driver),
+                  validator_sha256=sha256_file(args.validator), stages=[], incremental=[])
+    samples = args.work / "samples"
+    samples.mkdir()
+    for name, size in [("small", 1000), ("middle", 1010), ("large", 1025)]:
+        (samples / name).write_bytes(b"needle".ljust(size, b"."))
+    inputs = stages(args, root, driver, env, samples, report)
+    for row in graph.publications(args, driver, output, "rg", inputs, stable_name=stable_name):
+        check_delta(row, args.release)
+        exercise(output, row["stage"], samples)
+        report["incremental"].append(row)
+    check_restored(report["stages"])
+    require(report["validator_sha256"] == sha256_file(args.validator), "validator changed")
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("linker", "snapshot", "validator", "ripgrep-crate", "json"):
+        parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--release", action="store_true")
+    parser.add_argument("--output-dir", type=Path, help="parent for temporary incremental output, must allow edits")
+    parser.set_defaults(package="ripgrep", timeout=600, runs=0, share_inputs=False, replay_only=False)
+    args = parser.parse_args()
+    args.snapshot = args.snapshot.resolve(strict=True)
+    with tempfile.TemporaryDirectory() as work, tempfile.TemporaryDirectory(dir=args.output_dir) as outputs:
+        args.work = Path(work).resolve()
+        report = verify(args, Path(outputs).resolve() / "rg")
+    save_json(args.json, report)
+    print(report["profile"], sum(len(s["links"]) for s in report["stages"]), "Cargo links and",
+          len(report["incremental"]), "incremental publications checked")
+
+
+if __name__ == "__main__":
+    main()

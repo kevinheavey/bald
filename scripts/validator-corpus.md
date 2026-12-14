@@ -501,6 +501,42 @@ python3 scripts/capture-validator-cargo.py --package ripgrep --ripgrep-crate "$c
     --destination "$work/release" --json "$work/release.json"
 ```
 
+### Verify every native link across ripgrep edits
+
+Use the same pinned archive, Cargo cache and tools as above. The [campaign](verify-validator-ripgrep.py)
+runs trusted code in a temporary source tree. It uses Cargo's path override
+for a private copy of the locked `grep-cli` crate. It preserves ripgrep's
+profiles, including incremental Rust compilation in dev. Allow several GiB
+of temporary space. Add `--output-dir /dev/shm` if the default directory
+uses OverlayFS and the host has executable tmpfs.
+
+```sh
+tools=(--linker "$ld" --snapshot "$snapshot" --validator "$validator" --ripgrep-crate "$crate")
+python3 scripts/verify-validator-ripgrep.py "${tools[@]}" --json "$work/rg-dev.json"
+python3 scripts/verify-validator-ripgrep.py "${tools[@]}" --release --json "$work/rg-release.json"
+```
+
+Each profile starts with six build scripts and `rg`. A no-op must invoke
+no linker. The campaign edits a missing-pattern diagnostic, changes
+`grep-cli` to interpret `1K` as 1,000 bytes, then restores those edits in
+reverse order and repeats the unchanged build. Only `rg` should relink on
+each edit. Dependency changes must also rebuild the `grep_cli` and `grep`
+archives. Each reversal must reproduce the corresponding Cargo image.
+
+The separate incremental history uses the same captured inputs. The harness
+removes the changing compiler session suffix from dev codegen unit filenames,
+checks that the names remain distinct, and verifies every input digest and
+lookup in order. Dev edits require a patch or replacement. Release can fall
+back to a full link with a recorded reason. A restored incremental image can
+have a different layout from the cold image. Each unchanged restart must
+preserve its immediate predecessor byte for byte.
+
+Both histories check a Unicode match, a miss, the CLI diagnostic and directory
+searches of 1,000, 1,010 and 1,025 byte files. The middle file must disappear
+only during the dependency edit. Replays must reject stale executables, a
+separately substituted previous `grep_cli` archive and individual entry
+instruction and pointer mutations. Non-allocated DWARF remains excluded.
+
 ## Check removal of a live weak alias
 
 ```sh

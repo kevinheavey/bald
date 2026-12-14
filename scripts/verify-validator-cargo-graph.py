@@ -179,7 +179,7 @@ def check_edit(args, label, row, old, current, archives):
         row["stale_metadata"] = reject_old_input(args, old, current, Path("rmeta.o"), "wrong .rustc metadata")
 
 
-def materialize(source, original, directory, output, target):
+def materialize(source, original, directory, output, target, *, stable_name=None):
     # rustc removes the codegen units and randomizes the raw-dylibs path.
     # Stable names let Bald observe the actual content changes. Recheck
     # every positive and negative lookup against the original afterwards.
@@ -204,13 +204,13 @@ def materialize(source, original, directory, output, target):
                     redirects[key] = raw / Path(key).name
             words[i] = "-L" + str(raw)
         elif path.is_relative_to(target) and path.suffix in (".rlib", ".o"):
-            dest = directory / path.name
+            dest = directory / (stable_name(path.name) if stable_name else path.name)
             digest = files[word]
             require(digest and dest not in owners, f"ambiguous object {word}")
             owners.add(dest)
             if not dest.exists() or sha256_file(dest) != digest:
                 if dest.exists():
-                    changed.append(path.name)
+                    changed.append(dest.name)
                 pending = directory / "next"
                 shutil.copyfile(source / digest, pending)
                 pending.replace(dest)
@@ -242,15 +242,16 @@ def reject_predecessor(args, before, current, after=None):
     return stale["diagnostic"]
 
 
-def incremental(args, driver, output, probe, name, stages):
+def publications(args, driver, output, name, stages, *, stable_name=None):
+    """Replay a sequence of Cargo captures using one incremental output."""
     directory = args.work / name
     directory.mkdir()
     first = previous = baseline = None
-    history = []
-    for label, (source, pin) in stages.items():
+    last_digest = None
+    for label, (source, pin) in stages:
         original = pinned(source, pin)
-        words, redirects, changed = materialize(source, original, directory, output, args.work / "target")
-        check_delta(name, label, changed)
+        words, redirects, changed = materialize(source, original, directory, output, args.work / "target",
+                                                stable_name=stable_name)
         if first is None:
             first = words
         require(words == first, f"{name} changed command or input order")
@@ -258,10 +259,6 @@ def incremental(args, driver, output, probe, name, stages):
         run = subprocess.run([args.snapshot, "run-edits", dest, driver, *words], cwd=directory,
                              capture_output=True, text=True, timeout=args.timeout, check=True)
         route, fallback = edits.check_route(label, run.stderr, False)
-        if label == "leaf" or label == "dependency" and name == SNAPSHOT:
-            require(route == "replace-link", f"{name} {label} needs a replacement: {run.stderr}")
-        if label in MACRO_EDITS and name != VALIDATOR:
-            require(route in ("patch-link", "replace-link"), f"{name} {label} needs a fast relink: {run.stderr}")
         digest = run.stdout.strip()
         saved = pinned(dest, digest)
         edits.check_observations(original, saved, redirects, {})
@@ -272,16 +269,28 @@ def incremental(args, driver, output, probe, name, stages):
         require(row["status"] == "verified" and not row["blockers"], f"{label} {row}")
         row.update(stage=label, route=route, changed=changed, output_sha256=saved["output_sha256"],
                    cargo_pin=pin, fallback=fallback)
-        if label in CHANGES:
-            row["stale"] = reject_predecessor(args, previous, dest, baseline)
+        if label in ("noop", "restart"):
+            require(row["output_sha256"] == last_digest, "null link changed image")
         elif previous:
-            require(row["output_sha256"] == history[-1]["output_sha256"], "null link changed image")
-        exercise(output, name, label, probe)
+            row["stale"] = reject_predecessor(args, previous, dest, baseline)
         if route == "startup":
             baseline = (dest, digest)
-        previous = dest
-        history.append(row)
+        previous, last_digest = dest, row["output_sha256"]
         print(name, label, route, row["diagnostic"].splitlines()[0], flush=True)
+        yield row
+
+
+def incremental(args, driver, output, probe, name, stages):
+    history = []
+    for row in publications(args, driver, output, name, stages.items()):
+        label, route = row["stage"], row["route"]
+        check_delta(name, label, row["changed"])
+        if label == "leaf" or label == "dependency" and name == SNAPSHOT:
+            require(route == "replace-link", f"{name} {label} needs a replacement: {route}")
+        if label in MACRO_EDITS and name != VALIDATOR:
+            require(route in ("patch-link", "replace-link"), f"{name} {label} needs a fast relink: {route}")
+        exercise(output, name, label, probe)
+        history.append(row)
     return history
 
 
