@@ -161,6 +161,8 @@ pub fn update_text(
     if updates.len() != live.len() {
         return Err("missing changed function symbol".into());
     }
+    let ibt = bald_validate_elf::properties::ibt(image)?;
+    let width = if ibt { 9 } else { 5 };
     let mut handoff = Handoff::default();
     if !previous.packed_crt()
         && let Some(id) = previous.main
@@ -170,14 +172,15 @@ pub fn update_text(
         let slot = slots.get_mut(&old.address).ok_or("missing previous main slot")?;
         let start = (old.address - text.addr) as usize;
         let code = &text.data[start..start + slot.size as usize];
+        let code = if ibt { code.strip_prefix(&ENDBR64).ok_or("missing main ENDBR64")? } else { code };
         if slot.used != 0
             || !matches!(code, [0xe9, ..])
             || code.len() < 5
-            || old.address.checked_add(5).and_then(|next| relative(next, &code[1..5])) != Some(new.address)
+            || old.address.checked_add(width).and_then(|next| relative(next, &code[1..5])) != Some(new.address)
         {
             return Err("wrong forwarding jump for main".into());
         }
-        slot.used = 5;
+        slot.used = width;
         let source = startup(objects, image.entry, locations)?;
         handoff.entry = Some((source, old.address, new.address));
         handoff.main = Some(id);
@@ -195,11 +198,12 @@ pub fn update_text(
         while let Some(skip) = gap.iter().position(|&b| b != 0xcc) {
             gap = &gap[skip..];
             let site = cursor - gap.len() as u64;
-            if slot.used != 0 || gap[0] != 0xe9 {
+            let forwarding = if ibt { gap.starts_with(&ENDBR64) } else { gap[0] == 0xe9 };
+            if slot.used != 0 || !forwarding {
                 return Err(format!("unexplained released code at {site:#x}").into());
             }
             let name = old_functions.get(&site).ok_or("unidentified released code jump")?;
-            let (code, rest) = gap.split_first_chunk::<5>().ok_or("truncated released code jump")?;
+            let (code, rest) = gap.split_at_checked(width as usize).ok_or("truncated released code jump")?;
             jumps.push((site, *name, code));
             gap = rest;
         }
@@ -272,7 +276,7 @@ pub struct Handoff {
     pub forwarding: Forwarders,
     pub main: Option<Id>,
     pub stub: Option<(u64, u64)>,
-    entry: Option<(Id, u64, u64)>,
+    entry: Option<((Id, u64), u64, u64)>,
     pinned: BTreeMap<Vec<u8>, (u64, u64)>,
 }
 
@@ -326,9 +330,9 @@ impl Handoff {
                 _ => Err(ReadError::Unsupported("offset into a forwarded packed function".into())),
             };
         }
-        if let Some((start, via, dest)) = self.entry
+        if let Some(((start, offset), via, dest)) = self.entry
             && source == start
-            && (r.offset, r.kind, r.addend) == (23, 42, -4)
+            && (r.offset, r.kind, r.addend) == (offset, 42, -4)
             && canonical == dest
         {
             return Ok(via);
@@ -337,9 +341,11 @@ impl Handoff {
     }
 }
 
+const ENDBR64: [u8; 4] = [0xf3, 0x0f, 0x1e, 0xfa];
+
 // Exact SysV x86-64 glibc entry stub: load main into RDI and immediately
 // call the runtime. No arbitrary pointer use can rely on jump equivalence.
-fn startup(objects: &[Elf<'_>], entry: u64, locations: &Locations) -> Result<Id, ReadError> {
+fn startup(objects: &[Elf<'_>], entry: u64, locations: &Locations) -> Result<(Id, u64), ReadError> {
     const START: &[u8] = &[
         0x31, 0xed, 0x49, 0x89, 0xd1, 0x5e, 0x48, 0x89, 0xe2, 0x48, 0x83, 0xe4, 0xf0, 0x50, 0x54, 0x45, 0x31, 0xc0,
         0x31, 0xc9, 0x48, 0x8b, 0x3d, 0, 0, 0, 0, 0xff, 0x15, 0, 0, 0, 0, 0xf4,
@@ -352,13 +358,19 @@ fn startup(objects: &[Elf<'_>], entry: u64, locations: &Locations) -> Result<Id,
                 continue;
             }
             let id = (f, r.section);
-            let mut rows = obj.relas.iter().filter(|t| t.section == r.section && t.offset != 23);
-            if start.replace(id).is_some()
+            let section = obj.sections.get(r.section).ok_or("invalid startup section")?;
+            let (code, offset) = match section.data.strip_prefix(&ENDBR64) {
+                Some(body) => (body, 27),
+                None => (section.data, 23),
+            };
+            let mut rows = obj.relas.iter().filter(|t| t.section == r.section && t.offset != offset);
+            if start.replace((id, offset)).is_some()
                 || locations.get(&id).is_none_or(|loc| loc.address != entry)
-                || obj.sections.get(r.section).is_none_or(|s| s.data != START || s.flags != 6)
-                || (sym.section, sym.bind, r.offset, r.kind, r.addend) != (0, 1, 23, 42, -4)
+                || code != START
+                || section.flags != 6
+                || (sym.section, sym.bind, r.offset, r.kind, r.addend) != (0, 1, offset, 42, -4)
                 || !rows.next().is_some_and(|t| {
-                    (t.offset, t.kind, t.addend) == (29, 41, -4)
+                    (t.offset, t.kind, t.addend) == (offset + 6, 41, -4)
                         && obj
                             .symbols
                             .get(t.symbol)

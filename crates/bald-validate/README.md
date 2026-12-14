@@ -125,9 +125,10 @@ or prove it received the correct files.
   symbol cannot excuse a misdirected call.
 
 * Check x86 GNU property reduction across the selected input objects before
-  section GC. FEATURE_1_AND intersects, including absent masks as zero.
+  section GC. Combine masks by union across notes within one object.
+  Across objects FEATURE_1_AND intersects, including absent masks as zero.
   GNU_PROPERTY_1_NEEDED indirect access combines by union. Require the
-  resulting note or its omission and matching note and property headers.
+  single resulting note or its omission and matching note and property headers.
   Check the union of x86 ISA-1 needed masks and the Linux ABI tag
   including its note header. Forced features are unsupported.
 * Require a read-only-after-relocation prefix for `.data.rel.ro`, including
@@ -302,7 +303,8 @@ rebasing. Tests model aligned load bases across 32-bit boundaries and near the t
 
 For the supported GNU layout, check each live IFUNC reference against
 the stub, the writable slot and the IRELATIVE record for the input-derived
-resolver. This establishes which resolver the loader will call. Its return
+resolver. Require ENDBR64 exactly when the image advertises IBT and
+check the jump from its actual instruction end. The resolver's return
 value depends on the runtime. Check static TLS initialization, zero-fill,
 alignment, symbol offsets and local-exec fields, including the supported
 initial-exec MOV rewrite. See [IFUNC](tests/ifunc.rs) and [TLS](tests/tls.rs).
@@ -542,7 +544,8 @@ ordinary symbol moves to `.bald.text`. Both inputs must identify the
 same strong, default-visible function occupying a whole section.
 The validator checks the old slot's jump and trap fill, the new body
 and the caller's use of the PLT. In this x86-64 profile the dynamic
-symbol must cover exactly the five-byte near jump at the original entry.
+symbol covers the five-byte near jump at the original entry and, when
+IBT is enabled, its four-byte ENDBR64 prefix.
 The ordinary symbol must cover the complete body at its new address.
 A body-sized dynamic symbol is rejected even if it fits inside `.text`.
 Repeated moves may reuse the verified extension or append aligned

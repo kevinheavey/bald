@@ -71,36 +71,55 @@ pub struct Table {
 
 pub mod hosted;
 
-fn stub_targets(stub: &[u8; 16], address: u64, slot: u64) -> bool {
-    let displacement = i32::from_le_bytes(stub[2..6].try_into().unwrap());
-    stub[..2] == [0xff, 0x25]
-        && stub[6..] == [0x90; 10]
-        && address.checked_add(6).and_then(|next| next.checked_add_signed(i64::from(displacement))) == Some(slot)
+const ENDBR64: [u8; 4] = [0xf3, 0x0f, 0x1e, 0xfa];
+
+fn stub_targets(stub: &[u8; 16], address: u64, slot: u64, ibt: bool) -> bool {
+    let start = match ibt {
+        true if stub[..4] == ENDBR64 && stub[10..] == [0x90; 6] => 4,
+        false if stub[6..] == [0x90; 10] => 0,
+        _ => return false,
+    };
+    let jump = &stub[start..start + 6];
+    let displacement = i32::from_le_bytes(jump[2..].try_into().unwrap());
+    let next = address.checked_add(start as u64 + 6);
+    jump[..2] == [0xff, 0x25] && next.and_then(|pc| pc.checked_add_signed(i64::from(displacement))) == Some(slot)
 }
 
 #[cfg(kani)]
 #[kani::proof]
 fn iplt_displacement_reaches_exactly_one_word_without_wraparound() {
     let (address, slot, delta): (u64, u64, i32) = kani::any();
+    let ibt: bool = kani::any();
     let mut stub = [0x90; 16];
-    stub[..2].copy_from_slice(&[0xff, 0x25]);
-    stub[2..6].copy_from_slice(&delta.to_le_bytes());
-    let next = i128::from(address) + 6;
+    let start = if ibt { 4 } else { 0 };
+    if ibt {
+        stub[..4].copy_from_slice(&ENDBR64);
+    }
+    stub[start..start + 2].copy_from_slice(&[0xff, 0x25]);
+    stub[start + 2..start + 6].copy_from_slice(&delta.to_le_bytes());
+    let next = i128::from(address) + if ibt { 10 } else { 6 };
     let target = next + i128::from(delta);
-    let valid = stub_targets(&stub, address, slot);
+    let valid = stub_targets(&stub, address, slot, ibt);
     assert_eq!(valid, next <= i128::from(u64::MAX) && target == i128::from(slot));
     kani::cover!(valid && delta < 0, "negative displacement reaches its word");
     kani::cover!(valid && delta > 0, "positive displacement reaches its word");
 }
 
 impl Table {
-    fn slots(&mut self, plt: Section<'_>, got: Section<'_>, initializers: &[u8]) -> Result<(), ReadError> {
+    fn slots(
+        &mut self,
+        image: &Elf<'_>,
+        plt: Section<'_>,
+        got: Section<'_>,
+        initializers: &[u8],
+    ) -> Result<(), ReadError> {
+        let ibt = bald_validate_elf::properties::ibt(image)?;
         let slots =
             plt.data.as_chunks::<16>().0.iter().zip(got.data.as_chunks::<8>().0).zip(initializers.as_chunks::<24>().0);
         for (index, ((stub, word), row)) in slots.enumerate().rev() {
             let slot = got.addr + index as u64 * 8;
             let address = plt.addr + index as u64 * 16;
-            if !stub_targets(stub, address, slot) {
+            if !stub_targets(stub, address, slot, ibt) {
                 return Err(format!("invalid IPLT instruction at {address:#x}").into());
             }
             // Every runtime write has symbol index zero, a unique destination,
@@ -137,7 +156,7 @@ impl Table {
             return Err("wrong IPLT slot count".into());
         }
         let (initializers, pointers) = rela.data.split_at(prefix);
-        table.slots(plt, got, initializers)?;
+        table.slots(image, plt, got, initializers)?;
         for row in pointers.as_chunks::<24>().0 {
             let at = u64::from_le_bytes(row[..8].try_into().unwrap());
             let resolver = u64::from_le_bytes(row[16..].try_into().unwrap());

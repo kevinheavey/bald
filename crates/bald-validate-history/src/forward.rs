@@ -10,13 +10,14 @@ pub enum JumpError {
 /// current lookup returns the name and whether the body moved.
 pub fn checked_jump<'a, 'b, T: Eq + ?Sized + 'a + 'b>(
     site: u64,
+    ibt: bool,
     bytes: [u8; 4],
     old_jump: Option<u64>,
     previous: impl FnOnce(u64) -> Option<&'a T>,
     current: impl FnOnce(u64) -> Option<(&'b T, bool)>,
 ) -> Result<u64, JumpError> {
     let target = site
-        .checked_add(5)
+        .checked_add(if ibt { 9 } else { 5 })
         .and_then(|next| next.checked_add_signed(i32::from_le_bytes(bytes).into()))
         .ok_or(JumpError::Overflow)?;
     match (previous(old_jump.unwrap_or(site)), current(target)) {

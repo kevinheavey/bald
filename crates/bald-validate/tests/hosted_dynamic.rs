@@ -119,6 +119,12 @@ fn mutations(saved: &Replay) {
     let start = text.offset + main.value - text.addr;
     change(start, "unrelocated byte");
     let plt = section(b".plt");
+    let calls = if bald_validate_elf::properties::ibt(&out).unwrap() {
+        let secure = section(b".plt.sec");
+        secure.addr..secure.addr + secure.size
+    } else {
+        plt.addr + 16..plt.addr + plt.size
+    };
     let code = &image[start as usize..(start + main.size) as usize];
     let call = code
         .windows(5)
@@ -126,7 +132,7 @@ fn mutations(saved: &Replay) {
         .find(|(i, ins)| {
             let disp = i32::from_le_bytes(ins[1..].try_into().unwrap());
             let target = (main.value + *i as u64 + 5).wrapping_add_signed(i64::from(disp));
-            ins[0] == 0xe8 && (plt.addr + 16..plt.addr + plt.size).contains(&target)
+            ins[0] == 0xe8 && calls.contains(&target)
         })
         .unwrap()
         .0;

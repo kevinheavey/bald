@@ -60,6 +60,10 @@ fn heap_and_tls_with_real_libc_resolvers() {
     assert_eq!(&saved.image[at as usize..at as usize + 4], &7i32.to_le_bytes());
     change(at, "unrelocated byte");
 
+    let stub = section(b".iplt");
+    for delta in [0, 4, 6, 15] {
+        change(stub.offset + delta, "invalid IPLT instruction");
+    }
     let slots = section(b".igot");
     let rela = section(b".rela.iplt");
     assert_eq!(coverage.dynamic_fields, rela.data.len() / 24);

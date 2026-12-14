@@ -124,6 +124,21 @@ fn every_note_byte_and_both_segment_views_matter() {
 }
 
 #[test]
+fn merge_notes_within_each_object_before_intersecting_features() {
+    let good = note(false, 3);
+    let repeated = good.repeat(2);
+    check(&[elf(&repeated, false)], &elf(&good, true)).unwrap();
+    assert!(matches!(check(&[elf(&good, false)], &elf(&repeated, true)), Err(ReadError::Malformed(_))));
+
+    let split = [note(true, 1), note(false, 2)].concat();
+    check(&[elf(&split, false)], &elf(&note(true, 3), true)).unwrap();
+    let other = note(false, 6);
+    let objects = [elf(&split, false), elf(&other, false)];
+    check(&objects, &elf(&note(true, 2), true)).unwrap();
+    assert!(matches!(check(&objects, &elf(&note(true, 3), true)), Err(ReadError::Malformed(_))));
+}
+
+#[test]
 fn an_unannotated_input_cannot_hide_an_unknown_property_or_damaged_record() {
     let good = note(false, 3);
     let absent = elf(&[], true);
@@ -134,8 +149,11 @@ fn an_unannotated_input_cannot_hide_an_unknown_property_or_damaged_record() {
     for end in 1..good.len() {
         reject(elf(&good[..end], false));
     }
-    for bytes in [note(false, 16), [good.as_slice(), &good].concat()] {
-        reject(elf(&bytes, false));
+    reject(elf(&note(false, 16), false));
+    for (field, value) in [(4, 0), (4, 15), (4, 32), (12, 0), (24, 16), (28, 1)] {
+        let mut bad = good.repeat(2);
+        bad[good.len() + field] = value;
+        reject(elf(&bad, false));
     }
     for field in [16, 20, 28] {
         let mut bad = good.clone();
