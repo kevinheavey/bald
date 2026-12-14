@@ -3,6 +3,10 @@ name: Linux deep validation
 on:
   workflow_dispatch:
     inputs:
+      bootstrap:
+        description: Install tools from pinned Ubuntu instead of pulling the validation image
+        type: boolean
+        default: false
       kani_run:
         description: Full Kani run ID for this SHA (required for candidate acceptance)
         type: string
@@ -11,6 +15,7 @@ on:
 permissions:
   contents: read
   actions: read
+  packages: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -24,9 +29,15 @@ env:
 jobs:
   campaign:
     runs-on: ubuntu-24.04
-    # Pinned: see .github/actions/pinned-ubuntu.
+    # Forks can run without access to this repository's GHCR packages.
     container:
-      image: ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
+      image: >-
+        ${{ (inputs.bootstrap || github.repository != 'kevinheavey/bald')
+            && 'ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea'
+            || 'ghcr.io/kevinheavey/bald-ci-validation@sha256:ebc8f4d1e1c6e84914315f3883671e87f81b1650c205c9ed8ae01a07264e1d25' }}
+      credentials:
+        username: ${{ !inputs.bootstrap && github.repository == 'kevinheavey/bald' && github.actor || '' }}
+        password: ${{ !inputs.bootstrap && github.repository == 'kevinheavey/bald' && secrets.GITHUB_TOKEN || '' }}
       # init reaps orphans (GitHub's PID 1 here is tail); privileged gives the
       # job the root powers it has through sudo on the runner itself; /tmp is
       # the runner's own filesystem, not the container's OverlayFS; no core files
@@ -39,7 +50,29 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
+      - name: Read validation packages for a bootstrap run
+        if: inputs.bootstrap || github.repository != 'kevinheavey/bald'
+        id: bootstrap
+        run: echo "packages=$(xargs < .github/ci-images/validation-packages)" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/pinned-ubuntu
+        if: steps.bootstrap.outcome == 'success'
+        with:
+          i386: 'true'
+          packages: ${{ steps.bootstrap.outputs.packages }}
+      - name: Check the preinstalled toolchain
+        if: steps.bootstrap.outcome == 'skipped'
+        run: |
+          for file in rust-toolchain.toml .github/actions/pinned-ubuntu/{snapshot,base-packages,rustup.sh} \
+                      .github/ci-images/{validation-packages,install.sh}; do
+            cmp "$file" "/opt/bald-ci/${file##*/}" || {
+              echo "::error::Refresh the validation image digest or dispatch with bootstrap enabled"
+              exit 1
+            }
+          done
+          echo "BALD_UBUNTU_SNAPSHOT=$(cat /opt/bald-ci/snapshot)" >> "$GITHUB_ENV"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          # Apply the same per-runner crash handling as pinned-ubuntu.
+          echo core > /proc/sys/kernel/core_pattern
       - name: Install uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
@@ -50,17 +83,6 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24.19.0'
-      - name: Install validation toolchains
-        run: |
-          sudo dpkg --add-architecture i386
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y \
-            clang lld llvm llvm-dev ninja-build mingw-w64 wine wine32:i386 wine64 musl-tools bison flex texinfo zlib1g-dev libbrotli-dev gdb \
-            pkg-config libfreetype-dev libx11-dev libxext-dev libgl-dev libegl-dev \
-            g++-aarch64-linux-gnu g++-riscv64-linux-gnu gcc-arm-linux-gnueabihf \
-            gcc-s390x-linux-gnu gcc-sparc64-linux-gnu gcc-m68k-linux-gnu gcc-sh4-linux-gnu \
-            libc6-dev-armhf-cross libc6-dev-s390x-cross libc6-dev-sparc64-cross \
-            libc6-dev-m68k-cross libc6-dev-sh4-cross qemu-user-static
       - uses: ./.github/actions/gnu-binutils
       - name: Release builds and validation harnesses
         id: release

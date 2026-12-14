@@ -7,15 +7,17 @@
 
 GitHub's runner images cannot be pinned, so Linux jobs run in ubuntu:24.04
 pinned by digest and install from one snapshot of Ubuntu's archive
-(.github/actions/pinned-ubuntu). Every container must name that one image,
-and only the isolated validator replay uses the bare image without the
-pinned-ubuntu action. Linux jobs outside the container must be listed below
+(.github/actions/pinned-ubuntu). Deep validation can pull the same setup
+preinstalled by digest. Only the isolated validator replay uses the bare
+image without the pinned-ubuntu action. Linux jobs outside the container
+must be listed below
 with the reason they follow the moving runner. macOS
 and Windows jobs cannot run that container; they select pinned Xcode and
 Homebrew LLVM (pinned-macos) or MSVC toolset and Windows SDK
 (pinned-windows) on the image instead.
 """
 
+import re
 import sys
 import tomllib
 from collections import Counter
@@ -99,7 +101,14 @@ def problems():
                                  "pin it or list it in UNPINNED with a reason")
                 continue
             image = str(container.get("image", ""))
-            if IMAGE not in image:
+            if (path.name, name) == ("deep-validation.yml", "campaign"):
+                # Check both alternatives. A pinned bootstrap alone would also
+                # satisfy the substring check for the runner matrices below.
+                choices = re.findall(r"'([^']+)'", image)
+                if (len(choices) != 3 or choices[:2] != ["kevinheavey/bald", IMAGE]
+                        or not re.fullmatch(r"ghcr\.io/kevinheavey/bald-ci-validation@sha256:[a-f0-9]{64}", choices[2])):
+                    found.append(f"{where} must pin the validation and bootstrap images by digest")
+            elif IMAGE not in image:
                 found.append(f"{where} uses container {image!r}, not {IMAGE}")
             options = str(container.get("options", ""))
             if "--init" not in options:
