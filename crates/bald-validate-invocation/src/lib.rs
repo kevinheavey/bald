@@ -6,15 +6,12 @@
 
 mod gcc;
 mod options;
-use bald_validate_paths::response;
 mod script;
 mod search;
 
-use bald_validate_paths::files::Files;
-use std::ffi::OsString;
-use std::io;
+use bald_validate_paths::{files::Files, response};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::{ffi::OsString, io, sync::Arc};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Driver {
@@ -213,7 +210,10 @@ impl Invocation {
         if self.rpath.is_some() && !self.uses_dsos() {
             return Err("runtime search path without shared library inputs".into());
         }
+        // Static mapping checks the protected prefix and PT_GNU_RELRO even with reserved space.
+        let relro_only = self.unchecked.iter().all(|flag| flag == "-z relro");
         if self.unchecked.is_empty()
+            || relro_only && !self.relocatable && self.incremental_crt()
             || (self.no_incremental || self.incremental_client())
                 && (!self.shared || (self.soname.is_some() || self.plugin()) && self.uses_dsos())
                 && (!self.pie || self.interpreter.is_some() && self.uses_dsos())
@@ -230,6 +230,8 @@ impl Invocation {
                 })
         {
             Ok(())
+        } else if relro_only && !self.incremental && !self.no_incremental && !self.shared && !self.relocatable {
+            Err(format!("expected an explicit executable layout to check {:?}", self.unchecked))
         } else {
             Err(format!("output options {:?}", self.unchecked))
         }

@@ -213,7 +213,14 @@ def history(cc, name, args):
             image = (dest / row["output_sha256"]).read_bytes()
             row.update(stage=label, route=route, expected_exit=expected, controls=[])
             if previous is None:
-                row["controls"] = controls(dest, manifest, [], args, modes=True)
+                # Keep the command intact. A writable PT_GNU_RELRO must fail even
+                # when the compiler explicitly requested -z relro.
+                elf = Elf(image)
+                index, = [i for i, segment in enumerate(elf.segments) if segment["type"] == 0x6474E552]
+                bad = bytearray(image)
+                bad[elf.phoff + index * elf.phentsize + 4] |= 2  # ELF64 p_flags, PF_W
+                cases = [("writable RELRO", "invalid PT_GNU_RELRO", bad)]
+                row["controls"] = controls(dest, manifest, cases, args, modes=True)
             elif route == "null-link":
                 require(image == previous, f"{label}: changed no-op image")
             else:

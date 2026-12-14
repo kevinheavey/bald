@@ -95,7 +95,11 @@ def history(args, cc, work):
         sealed = {Path(f["path"]): f["sha256"] for f in record["files"]}
         for path in (archive, work / "client.o"):
             require(sealed[path] == sha256_file(path), f"{label}: wrong sealed input {path}")
-        require(not record["unchecked"] and image.name == sha256_file(work / "app"), f"{label}: incomplete capture")
+        # Ubuntu drivers request RELRO and sometimes eager binding. Replay
+        # checks both against the image after validating the capture below.
+        unexpected = set(record["unchecked"]) - {"-z relro", "-z now"}
+        require(not unexpected, f"{label}: unexpected options {sorted(unexpected)}")
+        require(image.name == sha256_file(work / "app"), f"{label}: incomplete capture")
         print(cc, label, route, checks.validate(args.validator, dest, after), flush=True)
 
         app = subprocess.run(["./app", "1"], cwd=work, env=env, input="data\n", capture_output=True, text=True, timeout=10)
