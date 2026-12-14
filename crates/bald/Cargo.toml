@@ -34,6 +34,8 @@ bald-bumpalloc.workspace = true
 bald-memory-advice.workspace = true
 
 [dev-dependencies]
+anyhow.workspace = true
+serde = { version = "1", features = ["derive"] }
 bald-elf-replace-elf.workspace = true
 bald-elf-replace-image.workspace = true
 bald-elf-replace-relr.workspace = true
@@ -513,3 +515,8 @@ path = "tests/pe_upstream/rust_run_make/main.rs"
 [[test]]
 name = "pe_lld_upstream"
 path = "tests/pe_upstream/lld/main.rs"
+
+[[test]]
+name = "compiler_corpus"
+path = "tests/compiler_corpus/main.rs"
+harness = false
