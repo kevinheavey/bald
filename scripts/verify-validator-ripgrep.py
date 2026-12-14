@@ -65,8 +65,11 @@ def prepare(args):
     # Keep Cargo on the same toolchain as Bald in the isolated directory.
     shutil.copyfile(graph.ROOT / "rust-toolchain.toml", root / "rust-toolchain.toml")
     driver, env = cargo.setup(args.work, args)
-    # Preserve both published profiles, including dev incremental codegen.
-    del env["CARGO_INCREMENTAL"], env["CARGO_PROFILE_DEV_DEBUG"]
+    del env["CARGO_PROFILE_DEV_DEBUG"]
+    # Cargo disables incremental codegen under CI. The dev edit checks
+    # require stable codegen units across dependency rebuilds.
+    if not args.release:
+        env["CARGO_INCREMENTAL"] = "1"
     metadata = subprocess.check_output(
         ["cargo", "metadata", "--locked", "--offline", "--format-version=1",
          "--filter-platform", "x86_64-unknown-linux-gnu"], cwd=root, env=env, timeout=120)
