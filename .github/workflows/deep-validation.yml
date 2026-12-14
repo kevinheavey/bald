@@ -65,16 +65,20 @@ jobs:
           cargo build --locked --release -p bald-validate-capture --example link_snapshot
           # Cargo's dep-info points into the build runner's own source tree.
           python3 scripts/check-validator-dependencies.py --built target/release/bald-validate target/release/bald-elf
-          digest=$(python3 scripts/verify-validator-candidate.py "$RUNNER_TEMP/candidate.json" --start)
+          # A multiline upload path can mix host and container temp paths.
+          # Pass a single directory so both files land at the artifact root.
+          bundle="$RUNNER_TEMP/deep-inputs"
+          mkdir "$bundle"
+          digest=$(python3 scripts/verify-validator-candidate.py "$bundle/candidate.json" --start)
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           tar -cf - target/release/{bald,bald-elf,bald-validate,examples/link_snapshot} target/ci-test/libbald-lto.so |
-            zstd -T0 -1 -o "$RUNNER_TEMP/candidate.tar.zst"
+            zstd -T0 -1 -o "$bundle/candidate.tar.zst"
+          test -s "$bundle/candidate.json"
+          test -s "$bundle/candidate.tar.zst"
       - uses: actions/upload-artifact@v7
         with:
           name: deep-inputs-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/candidate.json
-            ${{ runner.temp }}/candidate.tar.zst
+          path: ${{ runner.temp }}/deep-inputs
           compression-level: 0
           retention-days: 2
           if-no-files-found: error
