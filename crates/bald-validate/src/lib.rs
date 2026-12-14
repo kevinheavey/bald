@@ -571,6 +571,9 @@ fn check<'a>(
         Default::default()
     };
     if moved {
+        if let Some(prior) = previous.filter(|_| packed_history) {
+            handoff.pin(prior)?;
+        }
         forwarding = std::mem::take(&mut handoff.forwarding);
         exports.forward(forwarding.entries())?;
     }
@@ -772,9 +775,9 @@ fn check<'a>(
                     if let Some(&v) = bounds.get(sym.name) {
                         return Ok(v);
                     }
-                    pool.field(file, r, base, actual)
-                        .map_or_else(|| address().map_err(Error::from), Ok)
-                        .map(|canonical| handoff.route((file, idx), r, forwarding.route(&direct, r, canonical)))
+                    let body = pool.field(file, r, base, actual).map_or_else(|| address().map_err(Error::from), Ok)?;
+                    let target = forwarding.route(&direct, r, body);
+                    Ok(handoff.route((file, idx), r, sym, target, &direct)?)
                 })
                 .map_err(|e| e.context(&format!("input {file}, section {idx}")))?;
             }

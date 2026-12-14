@@ -915,7 +915,11 @@ Start with a verified image before the first move. The checker retains
 the selected baseline objects to reconstruct packed slots. A moved
 function must match its current object and every surviving call. An old
 entry can contain a checked near jump to the same function. Released
-code must otherwise contain traps. Appended unwind records leave
+code must otherwise contain traps. When a strong global function keeps
+a verified jump at its original entry, the ordinary symbol and unwind
+rows describe its moved body. Function pointers, including the startup
+argument for `main`, must agree on the original entry. A decoded direct
+call may reach the body directly. Appended unwind records leave
 `__FRAME_END__` at its original address. A self-contained rebuild replaces
 the baseline only after its checks pass.
 
