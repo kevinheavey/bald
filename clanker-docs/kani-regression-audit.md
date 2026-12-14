@@ -5,7 +5,7 @@ caught the selected fault in **10 of 100** cases. In 29 more, a related
 proof left out the relevant input, transition or observation. For 60 we
 found no applicable proof. One cache had already been removed.
 
-After the follow-up proofs, **24 of these same 100 faults** have direct
+After the follow-up proofs, **25 of these same 100 faults** have direct
 counterexamples. One other case has a related check at a lower level.
 
 Several misses occurred between stages. For example, the old COFF proof
@@ -86,6 +86,7 @@ and an expected assertion failure. All bounds below are part of the result.
 | cc979b76ad | Gap | X86–X87 check placement from a GNU LOAD's AT address through the first file-backed section and header mapping. Omitting the header prefix changes both its load address and its file offset |
 | 9e257cdf3a | Gap | X88–X89 restore the old i386 GOT branch relaxation for fixed targets. The branch then reaches the wrong address under a nonzero load bias |
 | 8ec5154624 | Gap | X90–X91 catch admission of a split section count exceeding 24 bits and detect a stray bit in the emitted Mach-O frame relocation flags |
+| a61b38dd22 | Partial | X92–X93 catch the reader rejecting valid GNU v4 records and the rewriter treating the two layout bytes as alignment factors |
 
 The direct replays above caught restored historical decisions.
 X52 tests admission because the current type cannot hold the nil index.
