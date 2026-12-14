@@ -9,7 +9,7 @@ import subprocess
 from script_support import save_json, sha256_file
 
 PROFILES = ("release", "static", "archives", "hosted", "cargo", "cross", "histories", "differential")
-BINARIES = ("bald-elf", "bald-validate", "examples/link_snapshot")
+BINARIES = ("bald", "bald-elf", "bald-validate", "examples/link_snapshot")
 
 
 def output(*command):
@@ -22,6 +22,7 @@ def identity():
         raise ValueError("candidate requires a clean checkout of the workflow SHA")
     return dict(revision=revision, run=os.environ["GITHUB_RUN_ID"], attempt=os.environ["GITHUB_RUN_ATTEMPT"],
                 binaries={name: sha256_file(Path("target/release") / name) for name in BINARIES},
+                lto_helper=sha256_file(Path("target/ci-test/libbald-lto.so")),
                 tools={name: output(name, "--version").splitlines()[0]
                        for name in ("rustc", "cargo", "gcc", "clang", "ld", "ld.lld", "musl-gcc")})
 
@@ -60,9 +61,17 @@ def proofs(run_id, revision):
                 result=proof_result(revision, run, jobs))
 
 
+def check(path, expected_digest):
+    if not expected_digest or sha256_file(path) != expected_digest:
+        raise ValueError("candidate manifest digest mismatch")
+    if json.loads(path.read_bytes()) != identity():
+        raise ValueError("candidate binaries, tools, checkout or workflow attempt changed")
+
+
 def finish(path, profiles, expected_digest, run_id):
     report = dict(revision=os.environ["GITHUB_SHA"], run=os.environ["GITHUB_RUN_ID"],
                   attempt=os.environ["GITHUB_RUN_ATTEMPT"], profiles=profiles, scale="deferred",
+                  validation_job=os.environ.get("VALIDATION_JOB") or "missing",
                   excluded=["Windows", "macOS"], harness_profile="ci-test", candidate="missing", proofs=dict(result="missing"))
     try:
         if expected_digest and path.exists():
@@ -80,7 +89,8 @@ def finish(path, profiles, expected_digest, run_id):
             report["proofs"] = dict(run=run_id, result="unavailable")
             report["proofs"] = proofs(run_id, os.environ["GITHUB_SHA"])
     finally:
-        complete = (report["candidate"] == "verified"
+        # The validation job also checks identity after its five profiles finish.
+        complete = (report["candidate"] == "verified" and report["validation_job"] == "success"
                     and profiles == dict.fromkeys(PROFILES, "success"))
         report["accepted"] = complete and report["proofs"]["result"] == "success"
         save_json(path, report)
@@ -92,11 +102,15 @@ def finish(path, profiles, expected_digest, run_id):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", type=Path)
-    parser.add_argument("--start", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--start", action="store_true")
+    mode.add_argument("--check", action="store_true")
     args = parser.parse_args()
     if args.start:
         save_json(args.path, identity())
         print(sha256_file(args.path))
+    elif args.check:
+        check(args.path, os.environ.get("MANIFEST_SHA256"))
     else:
         profiles = {name: os.environ.get("PROFILE_" + name.upper()) or "missing" for name in PROFILES}
         if not finish(args.path, profiles, os.environ.get("MANIFEST_SHA256"), os.environ.get("KANI_RUN")):

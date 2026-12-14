@@ -16,7 +16,7 @@ class Candidate(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.path = Path(directory.name) / "candidate.json"
-        env = patch.dict(os.environ, GITHUB_SHA="sha", GITHUB_RUN_ID="12", GITHUB_RUN_ATTEMPT="1")
+        env = patch.dict(os.environ, GITHUB_SHA="sha", GITHUB_RUN_ID="12", GITHUB_RUN_ATTEMPT="1", VALIDATION_JOB="success")
         env.start()
         self.addCleanup(env.stop)
         self.manifest = dict(revision="sha", binaries={"bald-validate": "abc"}, attempt="1", run="12")
@@ -36,6 +36,27 @@ class Candidate(unittest.TestCase):
             self.assertFalse(ok)
             self.assertEqual(result["candidate"], "changed")
         self.assertFalse(self.record(digest="stale")[0])
+
+    def test_restored_inputs_must_match_before_and_after_testing(self):
+        save_json(self.path, self.manifest)
+        digest = sha256_file(self.path)
+        with patch.object(candidate, "identity", return_value=self.manifest):
+            candidate.check(self.path, digest)
+            for wrong in (None, "stale"):
+                with self.assertRaisesRegex(ValueError, "digest"):
+                    candidate.check(self.path, wrong)
+        for changed in (dict(attempt="2"), dict(run="13"), dict(revision="other"),
+                        dict(binaries={}), dict(lto_helper="rebuilt"), dict(tools={})):
+            with patch.object(candidate, "identity", return_value=self.manifest | changed):
+                with self.assertRaisesRegex(ValueError, "changed"):
+                    candidate.check(self.path, digest)
+
+    def test_job_must_pass_even_when_every_profile_passed(self):
+        for job in ("failure", "cancelled", "skipped", ""):
+            with patch.dict(os.environ, VALIDATION_JOB=job):
+                ok, report = self.record()
+                self.assertFalse(ok)
+                self.assertFalse(report["accepted"])
 
     def test_skipped_and_missing_profiles(self):
         for status in ("skipped", "missing", "failure", "cancelled"):

@@ -27,10 +27,10 @@ env:
   BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL: "0"
 
 jobs:
-  campaign:
+  release:
     runs-on: ubuntu-24.04
     # Forks can run without access to this repository's GHCR packages.
-    container:
+    container: &container
       image: >-
         ${{ (inputs.bootstrap || github.repository != 'kevinheavey/bald')
             && 'ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea'
@@ -44,46 +44,18 @@ jobs:
       # (see .github/actions/pinned-ubuntu).
       options: --init --privileged -v /tmp:/tmp --ulimit core=0
     # Container steps default to sh; the jobs' steps are written for bash.
-    defaults:
+    defaults: &defaults
       run:
         shell: bash
-    timeout-minutes: 120
+    timeout-minutes: 60
+    outputs:
+      digest: ${{ steps.release.outputs.digest }}
     steps:
       - uses: actions/checkout@v7
-      - name: Read validation packages for a bootstrap run
-        if: inputs.bootstrap || github.repository != 'kevinheavey/bald'
-        id: bootstrap
-        run: echo "packages=$(cat .github/ci-images/*-packages | xargs)" >> "$GITHUB_OUTPUT"
-      - uses: ./.github/actions/pinned-ubuntu
-        if: steps.bootstrap.outcome == 'success'
+      - &setup
+        uses: ./.github/actions/deep-validation
         with:
-          i386: 'true'
-          packages: ${{ steps.bootstrap.outputs.packages }}
-      - name: Check the preinstalled toolchain
-        if: steps.bootstrap.outcome == 'skipped'
-        run: |
-          for file in rust-toolchain.toml .github/actions/pinned-ubuntu/{snapshot,base-packages,rustup.sh} \
-                      .github/ci-images/{*-packages,install.sh}; do
-            cmp "$file" "/opt/bald-ci/${file##*/}" || {
-              echo "::error::Refresh the validation image digest or dispatch with bootstrap enabled"
-              exit 1
-            }
-          done
-          echo "BALD_UBUNTU_SNAPSHOT=$(cat /opt/bald-ci/snapshot)" >> "$GITHUB_ENV"
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          # Apply the same per-runner crash handling as pinned-ubuntu.
-          echo core > /proc/sys/kernel/core_pattern
-      - name: Install uv
-        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
-        with:
-          resolution-strategy: lowest
-          enable-cache: false
-      - name: Install uv-managed Python
-        run: uv python install
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '24.19.0'
-      - uses: ./.github/actions/gnu-binutils
+          bootstrap: ${{ inputs.bootstrap || github.repository != 'kevinheavey/bald' }}
       - name: Release builds and validation harnesses
         id: release
         run: |
@@ -91,17 +63,58 @@ jobs:
           python3 scripts/test_validator_candidate.py
           cargo build --locked --release -p bald-validate
           cargo build --locked --release -p bald-validate-capture --example link_snapshot
+          # Cargo's dep-info points into the build runner's own source tree.
+          python3 scripts/check-validator-dependencies.py --built target/release/bald-validate target/release/bald-elf
           digest=$(python3 scripts/verify-validator-candidate.py "$RUNNER_TEMP/candidate.json" --start)
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          tar -cf - target/release/{bald,bald-elf,bald-validate,examples/link_snapshot} target/ci-test/libbald-lto.so |
+            zstd -T0 -1 -o "$RUNNER_TEMP/candidate.tar.zst"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: deep-inputs-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/candidate.json
+            ${{ runner.temp }}/candidate.tar.zst
+          compression-level: 0
+          retention-days: 2
+          if-no-files-found: error
+
+  validation:
+    needs: release
+    runs-on: ubuntu-24.04
+    container: *container
+    defaults: *defaults
+    timeout-minutes: 60
+    env:
+      MANIFEST_SHA256: ${{ needs.release.outputs.digest }}
+    outputs:
+      static: ${{ steps.static.outcome }}
+      archives: ${{ steps.archives.outcome }}
+      hosted: ${{ steps.hosted.outcome }}
+      cargo: ${{ steps.cargo.outcome }}
+      cross: ${{ steps.cross.outcome }}
+    steps:
+      - uses: actions/checkout@v7
+      - *setup
+      - &download
+        uses: actions/download-artifact@v8
+        with:
+          name: deep-inputs-${{ github.run_attempt }}
+          path: ${{ runner.temp }}
+      - &restore
+        name: Restore and verify the candidate
+        run: |
+          tar --zstd -xf "$RUNNER_TEMP/candidate.tar.zst"
+          python3 scripts/verify-validator-candidate.py "$RUNNER_TEMP/candidate.json" --check
           echo "BALD_INTERNAL_TEST_GC_LINKER=$PWD/target/release/bald-elf" >> "$GITHUB_ENV"
           echo "BALD_INTERNAL_TEST_VALIDATOR=$PWD/target/release/bald-validate" >> "$GITHUB_ENV"
       - name: Validate static images, stale fields and publication
         id: static
         run: |
           python3 scripts/test_validator_dependencies.py
-          python3 scripts/check-validator-mutations.py
+          # Cargo metadata populates this fresh runner's registry before the offline mutations.
           python3 scripts/check-validator-dependencies.py
-          python3 scripts/check-validator-dependencies.py --built target/release/bald-validate target/release/bald-elf
+          python3 scripts/check-validator-mutations.py
           python3 scripts/verify-validator-floors.py --linker "$BALD_INTERNAL_TEST_GC_LINKER" \
             --snapshot "$PWD/target/release/examples/link_snapshot" --validator "$BALD_INTERNAL_TEST_VALIDATOR" --edits --runs 0
           python3 scripts/verify-static-link-core.py --linker target/release/bald-elf --validator target/release/bald-validate
@@ -189,9 +202,27 @@ jobs:
             cargo test --locked --profile ci-test -p bald-validate --test inventory -- --ignored
           cargo test --locked --profile ci-test -p bald-test-support-fuzz --example fuzz-incremental validate_generated_edits -- --ignored
           cargo test --locked --profile ci-test -p bald-test-support-fuzz --example fuzz-incremental-dynamic -- --include-ignored
+      - &verify
+        name: Verify the candidate after testing
+        run: python3 scripts/verify-validator-candidate.py "$RUNNER_TEMP/candidate.json" --check
+
+  histories:
+    needs: release
+    runs-on: ubuntu-24.04
+    container: *container
+    defaults: *defaults
+    timeout-minutes: 60
+    env:
+      MANIFEST_SHA256: ${{ needs.release.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v7
+      - *setup
+      - *download
+      - *restore
       - name: Check published images across interrupted commits
-        id: histories
         run: |
+          # The Cargo graph history runs offline on a fresh runner.
+          cargo fetch --locked --target x86_64-unknown-linux-gnu
           cargo build --locked --profile ci-test -p bald-elf -p bald-env --no-default-features --features bald-env/test-hooks
           BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/ci-test/bald-elf" \
             BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/release/examples/link_snapshot" \
@@ -281,25 +312,57 @@ jobs:
           curl -fsSL --retry 3 -o "$probes/mingw.deb" https://deb.debian.org/debian/pool/main/m/mingw-w64/mingw-w64-x86-64-dev_12.0.0-5_all.deb
           WINEPREFIX="$probes/wine" python3 scripts/verify-validator-pe-app.py --wine wine --mingw "$probes/mingw.deb" \
             --linker target/ci-test/bald-pe --validator target/ci-test/bald-validate-pe --zlib "$probes/zlib.tar.gz"
+      - *verify
+
+  differential:
+    needs: release
+    runs-on: ubuntu-24.04
+    container: *container
+    defaults: *defaults
+    timeout-minutes: 60
+    env:
+      MANIFEST_SHA256: ${{ needs.release.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v7
+      - *setup
+      - *download
+      - *restore
       - name: Full differential and semantic campaign
-        id: differential
         env:
           FUZZ_SECS: 20
-        run: scripts/test-all.sh --deep-tests
+        run: |
+          python3 scripts/test_incremental_elf_oracle.py
+          scripts/test-all.sh --deep-tests prebuilt
+      - *verify
+
+  candidate:
+    needs: [release, validation, histories, differential]
+    if: always()
+    runs-on: ubuntu-24.04
+    container: *container
+    defaults: *defaults
+    timeout-minutes: 60
+    env:
+      MANIFEST_SHA256: ${{ needs.release.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v7
+      - *setup
+      - *download
+      - *restore
       - name: Check the release candidate and record missing or skipped work
         if: always()
         env:
           GITHUB_TOKEN: ${{ github.token }}
           KANI_RUN: ${{ inputs.kani_run }}
-          MANIFEST_SHA256: ${{ steps.release.outputs.digest }}
-          PROFILE_RELEASE: ${{ steps.release.outcome }}
-          PROFILE_STATIC: ${{ steps.static.outcome }}
-          PROFILE_ARCHIVES: ${{ steps.archives.outcome }}
-          PROFILE_HOSTED: ${{ steps.hosted.outcome }}
-          PROFILE_CARGO: ${{ steps.cargo.outcome }}
-          PROFILE_CROSS: ${{ steps.cross.outcome }}
-          PROFILE_HISTORIES: ${{ steps.histories.outcome }}
-          PROFILE_DIFFERENTIAL: ${{ steps.differential.outcome }}
+          VALIDATION_JOB: ${{ needs.validation.result }}
+          PROFILE_RELEASE: ${{ needs.release.result }}
+          PROFILE_STATIC: ${{ needs.validation.outputs.static }}
+          PROFILE_ARCHIVES: ${{ needs.validation.outputs.archives }}
+          PROFILE_HOSTED: ${{ needs.validation.outputs.hosted }}
+          PROFILE_CARGO: ${{ needs.validation.outputs.cargo }}
+          PROFILE_CROSS: ${{ needs.validation.outputs.cross }}
+          PROFILE_HISTORIES: ${{ needs.histories.result }}
+          PROFILE_DIFFERENTIAL: ${{ needs.differential.result }}
         run: python3 scripts/verify-validator-candidate.py "$RUNNER_TEMP/candidate.json"
       - uses: actions/upload-artifact@v7
         if: always()

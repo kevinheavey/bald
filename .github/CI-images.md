@@ -12,6 +12,19 @@ layers. Both MinGW architectures use Ubuntu's default Win32 thread model.
 The bootstrap path combines the same four package lists. The repository checkout,
 uv-managed Python, Node and reference binutils stay in the job.
 
+## Deep validation jobs
+
+The release job builds and checks the binaries once. It uploads the universal
+linker, ELF linker, validator, snapshot tool and native LTO helper together
+with a manifest. The validation suites, interrupted builds and differential
+campaign run in parallel, checking the manifest and file hashes before and
+after testing. Each job builds its own test harnesses.
+
+The candidate job records all eight profile outcomes, including missing or
+skipped work. Acceptance requires a full Kani run on the same revision.
+Use **Re-run all jobs** for fresh evidence. A partial rerun cannot reuse
+another attempt’s candidate.
+
 ## Refreshing the pin
 
 1. Change the shared inputs under `.github/actions/pinned-ubuntu/`, the
