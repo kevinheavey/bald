@@ -1512,7 +1512,7 @@ dependencies = [
 
 [[package]]
 name = "bald-coff"
-version = "4.0.1"
+version = "4.1.0"
 dependencies = [
  "anyhow",
  "bald-ar",
@@ -2233,7 +2233,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-crel"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "bald-elf-abi",
@@ -15817,7 +15817,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-driver-lld-options"
-version = "5.0.0"
+version = "5.1.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -17593,7 +17593,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-incr-suffix-order"
-version = "3.1.0"
+version = "3.2.0"
 dependencies = [
  "bald-cache-codec",
  "bald-coff-types",
