@@ -1,8 +1,8 @@
 //! Retained relocations describe the already-applied GNU GOT32X rewrite.
 use anyhow::Result;
 use bald_elf_abi::Rela;
-use bald_elf_i386::{Got32Use, got32_use};
-use bald_elf_types::{R_386_32, R_386_GOTOFF, R_386_PC32, STT_GNU_IFUNC};
+use bald_elf_i386::got32_use;
+use bald_elf_types::STT_GNU_IFUNC;
 use bald_input_types::ObjectFile;
 use bald_reloc_scan::{GF_BASE_REL, GF_DYNAMIC, GF_IFUNC, GF_INTERPOSABLE, GF_RELAXABLE};
 
@@ -24,11 +24,6 @@ pub fn retained(
         || !object.symbols[symbol].is_abs() && !object.symbols[symbol].is_undef(),
         |flags| flags & (GF_BASE_REL | GF_DYNAMIC) != 0,
     );
-    Ok(match got32_use(object.section_bytes(section)?, relocation.r_offset, (pic, relative), kind, addend) {
-        Got32Use::Slot => (kind, offset, addend),
-        Got32Use::Lea => (R_386_GOTOFF, offset, addend),
-        Got32Use::Immediate => (R_386_32, offset, addend),
-        Got32Use::Call => (R_386_PC32, offset - u64::from(suffix), -4),
-        Got32Use::Jump => (R_386_PC32, offset - 1, -4),
-    })
+    let form = got32_use(object.section_bytes(section)?, relocation.r_offset, (pic, relative), kind, addend);
+    Ok(form.retained((kind, offset, addend), suffix))
 }

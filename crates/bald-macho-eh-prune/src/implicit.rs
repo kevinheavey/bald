@@ -20,6 +20,7 @@ impl Ordinal {
 }
 
 #[derive(Clone, Copy)]
+#[repr(u32)]
 enum Field {
     Unsigned32,
     Signed32,
@@ -47,11 +48,38 @@ impl Field {
         let length = self.width().trailing_zeros();
         RelocationInfo { r_address: address, r_info: (kind << 28) | (length << 25) | section.0 }
     }
+
+    #[inline(always)]
+    fn pair(self, address: i32, subtractor: u32, own: Ordinal, target: Ordinal) -> [RelocationInfo; 2] {
+        [self.relocation(address, subtractor, own), self.relocation(address, UNSIGNED, target)]
+    }
 }
 
-fn check_ordinals(count: usize) -> anyhow::Result<()> {
+// Resolve the target by address, preserving its original post-split ordinal.
+#[inline(always)]
+fn containing(ranges: &[(u64, u64, Ordinal)], target: u64) -> Option<Ordinal> {
+    let at = ranges.partition_point(|&(start, _, _)| start <= target);
+    let &(_, end, ordinal) = ranges.get(at.checked_sub(1)?)?;
+    (target < end).then_some(ordinal)
+}
+
+#[inline(always)]
+fn subtractor(cputype: i32) -> u32 {
+    u32::from(if cputype == CPU_TYPE_X86_64 { X86_64_RELOC_SUBTRACTOR } else { ARM64_RELOC_SUBTRACTOR })
+}
+
+struct TooManySections;
+
+impl From<TooManySections> for anyhow::Error {
+    #[inline]
+    fn from(_: TooManySections) -> Self {
+        anyhow::anyhow!("too many Mach-O sections for a 24-bit frame relocation")
+    }
+}
+
+fn check_ordinals(count: usize) -> Result<(), TooManySections> {
     if count > 0x00ff_ffff {
-        anyhow::bail!("too many Mach-O sections for a 24-bit frame relocation");
+        return Err(TooManySections);
     }
     Ok(())
 }
@@ -108,8 +136,7 @@ pub fn validate_frame_targets(object: &MachoObject) -> anyhow::Result<()> {
 fn implicit_pairs(object: &MachoObject, index: usize) -> (Vec<RelocationInfo>, Option<(usize, u64)>) {
     let section = &object.sections[index];
     let bytes = object.section_bytes(section);
-    let subtractor =
-        u32::from(if object.cputype == CPU_TYPE_X86_64 { X86_64_RELOC_SUBTRACTOR } else { ARM64_RELOC_SUBTRACTOR });
+    let subtractor = subtractor(object.cputype);
     let relocated: FxHashSet<i32> = section.relocs.iter().map(|r| r.r_address).collect();
     // Where an in-object address lies: (start, end, section ordinal).
     let mut ranges: Vec<(u64, u64, Ordinal)> = (object.sections.iter().enumerate())
@@ -144,15 +171,12 @@ fn implicit_pairs(object: &MachoObject, index: usize) -> (Vec<RelocationInfo>, O
         };
         let value = value.filter(|&value| value != 0)?;
         let target = (section.addr.checked_add(at as u64)).map(|field| field.wrapping_add_signed(value))?;
-        let at = ranges.partition_point(|&(start, _, _)| start <= target);
-        let Some(&(_, end, ordinal)) = at.checked_sub(1).and_then(|at| ranges.get(at)) else {
+        let Some(ordinal) = containing(&ranges, target) else {
             return Some(target);
         };
-        if target >= end {
-            return Some(target);
-        }
-        pairs.push(field.relocation(address, subtractor, own));
-        pairs.push(field.relocation(address, UNSIGNED, ordinal));
+        let [first, second] = field.pair(address, subtractor, own, ordinal);
+        pairs.push(first);
+        pairs.push(second);
         None
     };
     let mut outside = None;
@@ -234,3 +258,6 @@ mod tests {
         assert!(super::check_ordinals(0x0100_0000).is_err());
     }
 }
+
+#[cfg(kani)]
+mod proofs;

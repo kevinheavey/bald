@@ -3,7 +3,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current catalog covers 87 harnesses with 354 goals. Native
+goals. The current catalog covers 91 harnesses with 376 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -538,10 +538,32 @@ does not unwind the entire linker over an unbounded input.
   cursor exceeds 64 bits. Neither harness chooses the LOAD's members,
   reconstructs a NOBITS-only segment or serializes a program header.
 
+### Branch rewriting and synthetic frame relocations
+
+* [X88](../crates/bald-elf-i386/src/proofs.rs) independently decodes
+  every instruction window through eight bytes, including arbitrary
+  relocation kinds, offsets and addends. It checks the GOT32X decision
+  and the kind, offset and addend retained after rewriting.
+  [X89](../crates/bald-output-apply-i386/src/site/proofs.rs) follows a
+  complete GNU call or jump through the actual direct and slot writers.
+  It decodes the instruction after a symbolic 32-bit load bias, checks
+  both call padding policies and preserves the neighboring bytes.
+  It assumes an allocated, locally bound non-IFUNC site with a non-SIB
+  base, the resolved movement flag and an assigned slot for indirect
+  branches. The proof checks the address of that slot, excluding its
+  contents and the dynamic loader.
+* [X90–X91](../crates/bald-macho-eh-prune/src/implicit/proofs.rs)
+  compare the section count after splitting and the one-based ordinal
+  with the 24-bit field limit for all machine-sized inputs. Starting
+  with two sorted disjoint atom ranges, a frame site and a resolved
+  target, X91 checks the selected section, pair order, address, width
+  and flag bits of both relocation records for x86-64 and ARM64. Atom
+  splitting and frame parsing precede the checks.
+
 ## Production fault replay
 
 The [composition catalog](../scripts/kani-compositions.tsv) assigns
-one production edit to each of the 87 harnesses. X01 through X21
+one production edit to each of the 91 harnesses. X01 through X21
 require 65 explicit witnesses, including two new GC cases. X22 through
 X24 require seven, X25 through X27 ten and X28 through X36 thirty.
 X37 and X38 require seven more witnesses and X39 through X41 twelve.
@@ -549,6 +571,7 @@ X42 through X44 add seventeen and X45 through X47 thirteen.
 X48 through X52 add 26 and X53 through X62 add 44.
 X63 through X75 add 70. X76 through X79 add 15 and X80 through X82 add 13.
 X83 through X85 add thirteen and X86 through X87 twelve.
+X88 through X89 add thirteen and X90 through X91 nine.
 
 The sort equivalence proof now feeds two even addresses to the production
 ELF64 encoder and checks the reordered sites, first word and encoded

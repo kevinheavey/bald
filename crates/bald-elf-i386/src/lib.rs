@@ -121,6 +121,22 @@ pub enum Got32Use {
     Call,
     Jump,
 }
+
+impl Got32Use {
+    /// The retained relocation must describe the rewritten field, which
+    /// starts one byte earlier for a jump or a suffix-padded call.
+    #[inline(always)]
+    pub fn retained(self, (kind, offset, addend): (u32, u64, i64), suffix: bool) -> (u32, u64, i64) {
+        match self {
+            Self::Slot => (kind, offset, addend),
+            Self::Lea => (R_386_GOTOFF, offset, addend),
+            Self::Immediate => (R_386_32, offset, addend),
+            Self::Call => (R_386_PC32, offset - u64::from(suffix), -4),
+            Self::Jump => (R_386_PC32, offset - 1, -4),
+        }
+    }
+}
+
 /// `pic` is set for a position-independent output, `moves` where the
 /// target's address moves with the load address.
 #[inline]
@@ -160,3 +176,6 @@ pub fn got32_use(bytes: &[u8], offset: u64, (pic, moves): (bool, bool), kind: u3
     }
     if based && opcode == 0x8b { Got32Use::Lea } else { Got32Use::Slot }
 }
+
+#[cfg(kani)]
+mod proofs;
