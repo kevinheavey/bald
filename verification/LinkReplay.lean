@@ -1,12 +1,15 @@
-import LinkCertificate
+import LinkInvocation
 
 open LinkPlan LinkObjects LinkLayout
 
-private def inputs (args : List String) : IO (List ByteArray × List String) := do
-  let n :: paths := args | throw (IO.userError "count missing")
-  let some k := n.toNat? | throw (IO.userError "invalid count")
-  unless k ≤ paths.length do throw (IO.userError "missing input")
-  return (← (paths.take k).mapM (fun p => IO.FS.readBinFile (System.FilePath.mk p)), paths.drop k)
+private def snapshot (dir : System.FilePath) (args : List String) : IO Invocation := do
+  let cmd ← IO.ofExcept (LinkConfig.parse args)
+  let names := cmd.regular ++ cmd.archive.toList ++ cmd.script.toList
+  let files ← names.eraseDups.mapM fun (name : String) => do
+    return (name, ← IO.FS.readBinFile (dir / name))
+  return ⟨args, fun name => match files.lookup name with
+    | some b => .ok b
+    | none => .error s!"missing {name}"⟩
 
 private def check (path : String) (j : Job) (c : Cache) : IO Output := do
   let b ← IO.FS.readBinFile path
@@ -24,18 +27,9 @@ def main : IO Unit := do
   repeat
     let line ← stdin.getLine
     if line.isEmpty then break
-    let route :: out :: freshPath :: rest := line.trim.splitOn " "
+    let route :: out :: freshPath :: dir :: args := line.trim.splitOn " "
       | throw (IO.userError "missing output")
-    let (direct,xs) ← inputs rest
-    let (archive,gc :: assignments) ← inputs xs | throw (IO.userError "bad job")
-    unless gc == "1" || gc == "0" do throw (IO.userError "bad GC option")
-    let setting ← match assignments with
-      | [] => pure none
-      | [v] => do
-        let some value := v.toNat? | throw (IO.userError "invalid assignment")
-        pure (some value)
-      | _ => throw (IO.userError "extra inputs")
-    let source : Inputs := ⟨direct,archive,gc == "1",setting⟩
+    let invocation ← snapshot dir args
     let b ← IO.FS.readBinFile out
     let seen ← if route == "rejected" then do
       pure (Seen.rejected b (← IO.FS.readBinFile freshPath))
@@ -43,7 +37,10 @@ def main : IO Unit := do
       unless ["null","patch","replace","full"].contains route do
         throw (IO.userError "unknown route")
       pure (Seen.published b)
-    let (newCache,observed) ← match accept st.cache ⟨source,seen,cold⟩ with
+    let attempt ← match Record.decode ⟨invocation,seen,cold⟩ with
+      | .ok a => pure a
+      | .error e => throw (IO.userError s!"{dir}: {e}")
+    let (newCache,observed) ← match accept st.cache attempt with
       | .ok pair => pure pair
       | .error e => throw (IO.userError s!"{out}: {e}")
     let some (job,result) := observed | do

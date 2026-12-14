@@ -32,7 +32,8 @@ export LEAN_PATH="$out"
         RelrRevisionStore RelrRevisionLoader RelrRevisionExecute RelrRevisionRollback RelrPlannerSources \
         LinkResolve LinkResolveArchive LinkResolveCorrect LinkResolveSections LinkResolveVisibility \
         LinkResolveContract LinkResolveExamples LinkLayout LinkLayoutClosure LinkLayoutThunk \
-        LinkPlan LinkHistory LinkResolveTargets LinkObjects LinkAudit LinkCertificate; do
+        LinkPlan LinkHistory LinkResolveTargets LinkObjects LinkAudit LinkCertificate \
+        LinkAr LinkConfig LinkInvocation; do
         lean -DwarningAsError=true -o "$out/$module.olean" "$module.lean"
     done
 )

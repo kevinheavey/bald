@@ -5,9 +5,9 @@ another object adds a strong definition, and the caller never changes.
 A matching timestamp on the caller says nothing about where its call
 and its saved function pointer should go.
 
-[LinkObjects.from_bytes](../verification/LinkCertificate.lean) checks
-a finite history of static x86-64 ELF outputs against their **current
-object files**. For each successful direct link, one executable suffices.
+[LinkObjects.from_commands](../verification/LinkInvocation.lean) checks
+a finite history of static x86-64 ELF outputs against the **captured
+command and its input files**. For each successful direct link, one executable suffices.
 The checker reconstructs the source contributions, determines the winner
 for each reference, recovers the placement, then derives the bytes of
 a fresh link at that placement. Every live relocation and ordinary byte
@@ -23,6 +23,8 @@ it to emit an image that fails certification.
 
 | Stage | Result |
 | --- | --- |
+| [Command](../verification/LinkConfig.lean) | Require the entire recorded argument list to round-trip. Derive input order and GC. Read the optional absolute assignment from a decimal flag or the exact script bytes. |
+| [Archive](../verification/LinkAr.lean) | Walk physical GNU archive headers. Match every index name and member offset against the embedded objects in order. For any remaining pool of members the first index hit agrees with a scan of their definitions. |
 | [ELF inputs](../verification/LinkObjects.lean) | Read ET_REL section data, names, symbols, COMDAT groups and RELA records. Keep a literal for every ordinary byte outside a relocation. Assign section identities by file and section index. |
 | [Resolution](link-resolve.md) | Follow ordered archive demand, discard losing groups, select the first surviving strong definition or the first weak one, then compute reachability from the entry when GC is enabled. A separate positional specification gives the winner. |
 | [Binding reuse](../verification/LinkPlan.lean) | Validate cached rows against their ordered candidates and independent winner rule. No cache integrity premise is needed. A row can never supply a placed address. The old cache and an arbitrary extra list can contain stale, missing, extra or contradictory results. |
@@ -77,8 +79,12 @@ of indexed archive members, ordinary default-visible names, named
 nonempty allocated PROGBITS contributions, and file-backed static
 little-endian x86-64 output. It accepts ABS64, PC32, PLT32, 32, 32S
 and PC64, with a surviving definition for each live relocation. The
-fixture supplies the archive order, GC switch and optional absolute
-`setting` assignment. The reader skips .eh_frame. It checks neither
+command reader accepts the fixture's fixed warm flags, simple object
+basenames, at most one GNU archive with a 32-bit index and short names,
+optional `--gc-sections` and one optional `--defsym=setting=N` or
+`-T file.ld`. The entire script must be `setting = N;` followed by a
+newline, with a canonical unsigned decimal 64-bit value. The reader
+skips .eh_frame. It checks neither
 unwind metadata nor the meaning of arbitrary machine instructions.
 It does not compare padding, abandoned storage, every symbol-table byte
 or every program-header field. The conclusions use the executable
@@ -87,7 +93,7 @@ reader's interpretation of ELF.
 A universal theorem about the Rust driver would additionally need to
 show that every supported invocation supplies complete inputs and
 metadata, makes the required fallback decisions and always passes the
-certificate. The full driver, script evaluator, archive index reader,
+certificate. The full driver, general script evaluator, Rust archive reader,
 cache creation, OS, library contracts and compiler remain outside that
 claim. The two ELF subsets have different placement and loader rules.
 Combining their evidence does not establish a general dynamic linker.
