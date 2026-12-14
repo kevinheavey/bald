@@ -1,7 +1,7 @@
 //! reduce_capture NEW_DIR --replay-capture DIR SHA256 [--after DIR SHA256]...
 //! For small failures only. Recheck every surviving predecessor on every trial.
 #![forbid(unsafe_code)]
-use bald_validate::{Error, HostedHistory, validate_invocation};
+use bald_validate::{CaptureHistory, Error, validate_invocation};
 use bald_validate_capture::{files::captures, reduction::Frozen};
 use serde_json::json;
 use std::{fs, path::PathBuf};
@@ -11,7 +11,7 @@ fn failure(stages: &[Frozen]) -> Option<(usize, Error)> {
     if stages.len() == 1 {
         return validate_invocation(&first.invocation, &first.image).err().map(|e| (0, e));
     }
-    let mut history = match HostedHistory::start(first) {
+    let mut history = match CaptureHistory::start(first) {
         Ok(history) => history,
         Err(e) => return Some((0, e)),
     };

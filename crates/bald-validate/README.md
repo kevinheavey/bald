@@ -92,8 +92,8 @@ second reads [frozen inputs](../bald-validate-capture/README.md), including
 response files, missing earlier library candidates and external thin archive
 members. Replay reconstructs the invocation using only those recorded
 lookups. Both forms reject output options that were recorded only for
-inventory. Choose the layout explicitly. The static GNU profile also
-checks `--incremental --eh-frame-hdr` and the supported build ID notes.
+inventory. Choose the layout explicitly. For [static replacements](#captured-static-replacements),
+use `-static --incremental --eh-frame-hdr` and keep the output unstripped.
 A valid digest alone cannot establish that the current inputs produced
 the executable.
 
@@ -875,6 +875,37 @@ whole archives and thin member snapshots. Ambiguous interleaved or
 reordered providers remain unsupported. The input-script reader handles
 a narrow set of input lists, groups, as-needed lists and x86-64 format
 declarations. It rejects unaccounted assignments.
+
+## Captured static replacements
+
+For GNU and LLD driver modes, replay an unstripped static executable with
+`_start` and an unwind search table. Supply the latest capture first and
+list its predecessors from oldest to newest. Each pin is the SHA-256 of
+that capture's manifest, saved independently at publication time.
+
+```sh
+bald-validate --json --replay-capture "$latest" "$latest_pin" \
+  --after "$cold" "$cold_pin" --after "$edit" "$edit_pin"
+```
+
+Keep the recorded output path, driver, section GC, identical code folding,
+unique symbols, stack policy and build ID settings fixed. Replay resolves
+each command's inputs, archive members and symbol requests again. The
+[capture test](tests/static_capture.rs) removes a call to an archive
+member, relinks unchanged in another process and restores the call.
+It deletes the build tree before replay.
+
+A single `--invocation` or capture can establish a self-contained image.
+When retired bytes or jumps need a predecessor, Rust callers can use
+`CaptureHistory::start(&cold)` and `history.validate(&edit)` in publication
+order. The static checker keeps the last verified image and forwarding
+jumps. A failed stage leaves that state intact. Pins authenticate each
+capture separately. The caller supplies the order and must start a new
+history after a full fallback. These checks establish neither the linker's
+route nor its cache contents.
+
+Packed GNU CRT links remain single-image checks. For stripped images and
+raw object lists, use the modes below.
 
 ## Incremental images
 

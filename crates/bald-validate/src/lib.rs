@@ -4,13 +4,15 @@
 
 use bald_validate_bindings::{Bindings, debug, gc};
 use bald_validate_capture::Replay;
-use bald_validate_elf::{Elf, ReadError, parse, properties};
+use bald_validate_elf::{ReadError, parse, properties};
+use bald_validate_evidence::static_link::StaticProfile;
 use bald_validate_got::fields;
 use bald_validate_input::{hosted, plugin};
 use bald_validate_invocation::Invocation;
 use bald_validate_mapping as mapping;
-use bald_validate_placement::{Location, forward::Forwarders, ordinary::Layout};
+use bald_validate_placement::{Location, forward::Forwarders};
 use bald_validate_slots as retired;
+use bald_validate_slots::image::{History, Prior};
 use bald_validate_startup::ifunc;
 use std::{collections::BTreeMap, fmt};
 
@@ -59,31 +61,12 @@ macro_rules! convert_error {
 convert_error!(bald_validate_got, bald_validate_bindings, bald_validate_frames, bald_validate_placement);
 convert_error!(bald_validate_merge, bald_validate_relocatable, bald_validate_archive);
 
-fn inventory(
-    objects: &[Elf<'_>],
-    options: &Options,
-    dead: &gc::Discarded,
-    common: u64,
-    prior: &bald_validate_placement::ordinary::Prior,
-    metadata: Option<(usize, usize)>,
-) -> Result<(Layout, Coverage), Error> {
-    let policy = bald_validate_input::Policy {
-        metadata,
-        gc: options.gc_sections,
-        fold: options.icf.is_some(),
-        reserved: options.reserved,
-        driver: options.driver,
-        replaced: options.replaced,
-        header: options.eh_frame_hdr,
-    };
-    let (layout, c) = bald_validate_input::inventory(objects, policy, dead, common, prior)?;
-    Ok((layout, Coverage { sections: c.sections, bytes: c.bytes, fields: c.fields, ..Coverage::default() }))
-}
-
-fn output_error(error: ReadError) -> Error {
-    match error {
-        ReadError::Unsupported(reason) => Error::Unsupported(reason),
-        ReadError::Malformed(reason) => Error::Contradiction(reason),
+impl From<ReadError> for Error {
+    fn from(error: ReadError) -> Error {
+        match error {
+            ReadError::Unsupported(reason) => Error::Unsupported(reason),
+            ReadError::Malformed(reason) => Error::Contradiction(reason),
+        }
     }
 }
 
@@ -119,8 +102,50 @@ impl HostedHistory {
     }
 }
 
+/// Ordered, independently authenticated linker captures. No failed edit
+/// can supply evidence for a later publication.
+pub struct CaptureHistory(Chain);
+
+enum Chain {
+    Hosted(Box<HostedHistory>),
+    Static(StaticProfile, History),
+}
+
+impl CaptureHistory {
+    pub fn start(initial: &Replay) -> Result<Self, Error> {
+        Self::start_with_coverage(initial).map(|(state, _)| state)
+    }
+
+    pub fn start_with_coverage(initial: &Replay) -> Result<(Self, Coverage), Error> {
+        if let Some(profile) = StaticProfile::new(&initial.invocation) {
+            let mut state = Self(Chain::Static(profile, History::default()));
+            let coverage = state.validate(initial).map_err(|e| e.context("initial link"))?;
+            return Ok((state, coverage));
+        }
+        let (state, coverage) = HostedHistory::start_with_coverage(initial)?;
+        Ok((Self(Chain::Hosted(Box::new(state))), coverage))
+    }
+
+    pub fn validate(&mut self, edit: &Replay) -> Result<Coverage, Error> {
+        let cmd = &edit.invocation;
+        match &mut self.0 {
+            Chain::Hosted(state) => state.validate(edit),
+            Chain::Static(profile, state) => {
+                if StaticProfile::new(cmd).as_ref() != Some(profile) {
+                    return Err(Error::Unsupported("incompatible static incremental commands".into()));
+                }
+                cmd.check_options().map_err(Error::Unsupported)?;
+                let unique: Vec<_> = cmd.keep_unique.iter().map(String::as_bytes).collect();
+                state.advance(edit.image.as_slice().into(), |image, prior| {
+                    executable(cmd, Options::command(cmd, &unique), image, prior, true)
+                })
+            }
+        }
+    }
+}
+
 pub fn validate_after(initial: impl std::borrow::Borrow<Replay>, edit: &Replay) -> Result<Coverage, Error> {
-    let mut history = HostedHistory::start(initial.borrow())?;
+    let mut history = CaptureHistory::start(initial.borrow())?;
     drop(initial);
     history.validate(edit)
 }
@@ -143,26 +168,47 @@ fn command(cmd: &Invocation, image: &[u8], initial: Option<retired::Pass<'_>>) -
             let request = Some((request, cmd.pie || cmd.shared, mode));
             let context = Some((cmd, initial.map(|pass| (pass, owners))));
             check(&options, objects, image, None, request, context).map(|(c, ..)| c)
-        })
-        .map_err(output_error)?;
+        })?;
     }
     if (cmd.shared || cmd.pie) && cmd.interpreter.is_some() {
         return Err(Error::Unsupported("dynamic interpreter without a provider".into()));
     }
     if cmd.shared && (cmd.no_incremental || cmd.incremental) && cmd.entry.is_none() {
-        let request = hosted::library_request(cmd).map_err(output_error)?;
+        let request = hosted::library_request(cmd)?;
         let inputs = bald_validate_invocation::select_with_origins(cmd)?.objects;
         if cmd.symbols.no_undefined {
-            cmd.symbols.check_defined(&bald_validate_input::objects(&inputs)?).map_err(output_error)?;
+            cmd.symbols.check_defined(&bald_validate_input::objects(&inputs)?)?;
         }
         return validate_library_with_binding(&options, &inputs, image, request, hosted::binding(cmd)).map(|(c, _)| c);
     }
-    hosted::executable(cmd, image).map_err(output_error)?;
+    executable(cmd, options, image, None, false).map(|(coverage, _)| coverage)
+}
+
+fn executable(
+    cmd: &Invocation,
+    mut options: Options,
+    image: &[u8],
+    previous: Option<&Prior<'_>>,
+    history: bool,
+) -> Result<(Coverage, Forwarders), Error> {
+    hosted::executable(cmd, image)?;
     let selected = bald_validate_invocation::select_static(cmd)?;
-    cmd.placement
-        .check(image, &selected, cmd.driver == bald_validate_invocation::Driver::Gnu, cmd.pie)
-        .map_err(output_error)?;
-    check(&options, &selected, image, None, None, Some((cmd, None))).map(|(c, ..)| c)
+    cmd.placement.check(image, &selected, cmd.driver == bald_validate_invocation::Driver::Gnu, cmd.pie)?;
+    if StaticProfile::eligible(cmd) {
+        // Packed GNU CRT links have their own placement rules. Select from
+        // the inputs, never from extension sections in the proposed image.
+        let crt = cmd.incremental_crt()
+            && bald_validate_input::objects(&selected)?
+                .iter()
+                .any(|o| o.sections.iter().any(|s| s.name == b".tm_clone_table"));
+        if crt && history {
+            return Err(Error::Unsupported("packed CRT replacement history".into()));
+        }
+        options.reserved = crt;
+        options.replaced = !crt;
+    }
+    let (coverage, checked, _) = check(&options, &selected, image, previous, None, Some((cmd, None)))?;
+    Ok((coverage, checked.forwarding))
 }
 
 /// Verify an image for the specified invocation. The input order includes repeated files.
@@ -187,17 +233,17 @@ pub fn validate_history<'a>(
 
 /// Streaming raw history. The only surviving bytes are the last verified
 /// image. No caller-provided image can become a baseline without validation.
-pub struct RawHistory<'a>(Options<'a>, Option<(Vec<u8>, Forwarders)>);
+pub struct RawHistory<'a>(Options<'a>, History);
 
 impl<'a> RawHistory<'a> {
     pub fn new(options: Options<'a>) -> Self {
-        Self(options, None)
+        Self(options, History::default())
     }
 
     /// Verify the named placement witness and stripped image together.
     /// Only a successful pair can advance the named history.
     pub fn validate_stripped(&mut self, inputs: &[&[u8]], named: Vec<u8>, stripped: &[u8]) -> Result<Coverage, Error> {
-        mapping::stripped_pair(&named, stripped).map_err(output_error)?;
+        mapping::stripped_pair(&named, stripped)?;
         let mut c = self.validate(inputs, named)?;
         c.checks.stripped_copy = true;
         Ok(c)
@@ -207,33 +253,13 @@ impl<'a> RawHistory<'a> {
         if !self.0.replaced {
             return Err(Error::Unsupported("prior images require re-placement".into()));
         }
-        let (bytes, prior) = match self.1.take() {
-            Some((bytes, forwarding)) => (bytes, Some(forwarding)),
-            None => (Vec::new(), None),
-        };
-        let previous = prior
-            .map(|forwarding| parse(&bytes).map(|elf| Prior { elf, bytes: &bytes, forwarding }))
-            .transpose()
-            .map_err(output_error)?;
-        match check(&self.0, inputs, &image, previous.as_ref(), None, None) {
-            Ok((coverage, verified, _)) => {
-                let forwarding = verified.forwarding;
-                self.1 = Some((image, forwarding));
-                Ok(coverage)
-            }
-            Err(error) => {
-                self.1 = previous.map(|p| p.forwarding).map(|f| (bytes, f));
-                Err(error)
-            }
-        }
+        self.1.advance(image.into(), |bytes, prior| {
+            let (coverage, verified, _) = check(&self.0, inputs, bytes, prior, None, None)?;
+            Ok((coverage, verified.forwarding))
+        })
     }
 }
 
-struct Prior<'a> {
-    elf: Elf<'a>,
-    bytes: &'a [u8],
-    forwarding: Forwarders,
-}
 type ClientRequest<'a> = (bald_validate_client::Request<'a>, bool, bald_validate_pie::Mode);
 
 fn check_prior<'h>(
@@ -352,11 +378,11 @@ fn check<'a>(
     let inputs = selected.as_deref().unwrap_or(inputs);
     let mut objects = bald_validate_input::objects(inputs)?;
     if let Some(cmd) = invocation {
-        cmd.symbols.redirect(&mut objects).map_err(output_error)?;
-        cmd.symbols.check_defined(&objects).map_err(output_error)?;
+        cmd.symbols.redirect(&mut objects)?;
+        cmd.symbols.check_defined(&objects)?;
     }
     let mut bindings = Bindings::default();
-    let plugin = plugin::read(invocation, &objects).map_err(output_error)?;
+    let plugin = plugin::read(invocation, &objects)?;
     bindings.metadata = plugin.as_ref().map(|p| p.id);
     let excluded_debug = debug::exclude(&mut objects)?;
     let gnu = options.driver == Some(bald_validate_invocation::Driver::Gnu);
@@ -371,15 +397,14 @@ fn check<'a>(
     let mut exports = if let Some((req, _, _)) = request
         && options.driver.is_some()
     {
-        plugin::exports(invocation, plugin.as_ref(), &objects, &mut bindings, req).map_err(output_error)?
+        plugin::exports(invocation, plugin.as_ref(), &objects, &mut bindings, req)?
     } else {
         Default::default()
     };
     let forced = invocation
         .filter(|_| request.is_none())
         .map(|c| c.symbols.live_roots(&objects, bindings.winners()))
-        .transpose()
-        .map_err(output_error)?
+        .transpose()?
         .unwrap_or_default();
     let dead = if options.gc_sections {
         gc::discarded(&objects, &bindings, &groups, fields::width, request.is_some(), exports.roots().chain(forced))?
@@ -395,10 +420,9 @@ fn check<'a>(
         bald_validate_elf::parse_pie(image)
     } else {
         parse(image)
-    }
-    .map_err(output_error)?;
+    }?;
     if let Some(cmd) = invocation {
-        hosted::check_output(cmd, &out).map_err(output_error)?;
+        hosted::check_output(cmd, &out)?;
     }
     let plain = gnu && request.is_some() && !shared && !options.reserved && !options.gc_sections;
     let tail = plain && bindings.has_common();
@@ -409,12 +433,13 @@ fn check<'a>(
     }
     let common = if tail { 0 } else { bindings.common_end(&objects, &dead, &out, options.gc_sections, 0)? };
     let step = match step {
-        Some((pass, owners)) => pass.prepare(&out, image, inputs, owners, &dead).map_err(output_error)?,
+        Some((pass, owners)) => pass.prepare(&out, image, inputs, owners, &dead)?,
         None => None,
     };
     let initial = step.as_ref().map(|s| s.initial);
-    let mut old = retired::inputs(step, inputs, &objects, &dead).map_err(output_error)?;
-    let (layout, expected) = inventory(&objects, options, &dead, common, &old.prior, bindings.metadata)?;
+    let mut old = retired::inputs(step, inputs, &objects, &dead)?;
+    let (layout, expected) =
+        bald_validate_input::inventory(&objects, options, bindings.metadata, &dead, common, &old.prior)?;
     if options.emit_relocs && (request.is_some() || options.reserved || options.replaced || options.stripped && !gnu) {
         return Err(Error::Unsupported("retained records need a full standalone link and GNU mode if stripped".into()));
     }
@@ -436,20 +461,17 @@ fn check<'a>(
     let predecessor = previous.map(|p| (&p.elf, p.bytes));
     if dynamic && options.reserved && options.driver.is_some() && options.eh_frame_hdr {
         let tables = initial.and_then(|i| i.tables.as_ref());
-        tls_spare =
-            mapping::check_incremental_client(&out, image, clone_table, shared, tables).map_err(output_error)?;
+        tls_spare = mapping::check_incremental_client(&out, image, clone_table, shared, tables)?;
     } else if dynamic && (options.reserved || options.replaced) {
-        mapping::check_reserved_pie(&out, image, options.replaced, predecessor).map_err(output_error)?;
+        mapping::check_reserved_pie(&out, image, options.replaced, predecessor)?;
     } else if shared {
-        mapping::check_hosted_shared(&out, table_requested && has_frame, clone_table.then_some(image))
-            .map_err(output_error)?;
+        mapping::check_hosted_shared(&out, table_requested && has_frame, clone_table.then_some(image))?;
     } else if request.is_some() && options.driver.is_some() {
-        mapping::check_client(&out, !fixed, table_requested && has_frame, clone_table.then_some(image))
-            .map_err(output_error)?;
+        mapping::check_client(&out, !fixed, table_requested && has_frame, clone_table.then_some(image))?;
     } else if dynamic {
-        mapping::check_dynamic(&out, false, table_requested && has_frame).map_err(output_error)?;
+        mapping::check_dynamic(&out, false, table_requested && has_frame)?;
     } else if invocation.is_some_and(|c| c.placement.scripted()) {
-        mapping::check_script(&out).map_err(output_error)?;
+        mapping::check_script(&out)?;
     } else {
         mapping::check_static(
             &out,
@@ -459,21 +481,18 @@ fn check<'a>(
             options.replaced || options.eh_frame_hdr && has_frame,
             clone_table,
             predecessor,
-        )
-        .map_err(output_error)?;
+        )?;
     }
     let mut checks = bald_validate_evidence::Checks { collection: options.gc_sections, ..Default::default() };
-    options.build_id.check(&out, image).map_err(output_error)?;
+    options.build_id.check(&out, image)?;
     checks.build_id = true;
-    properties::check_with_driver(&objects, &out, options.driver == Some(bald_validate_invocation::Driver::Lld))
-        .map_err(output_error)?;
-    bald_validate_startup::stack_policy(&objects, &out, options.driver, options.execstack, options.emit_relocs)
-        .map_err(output_error)?;
+    properties::check_with_driver(&objects, &out, options.driver == Some(bald_validate_invocation::Driver::Lld))?;
+    bald_validate_startup::stack_policy(&objects, &out, options.driver, options.execstack, options.emit_relocs)?;
     checks.protections = true;
     let mut layout =
         layout.aligned_for_edits(&objects, &out, &old.grown, &old.prior, &mut old.released, plugin.is_some())?;
     let plain = layout.rodata_size();
-    retired::check(initial, &out, moved, plain).map_err(output_error)?;
+    retired::check(initial, &out, moved, plain)?;
     let mut pool = bald_validate_merge::check_pool(&objects, &out, &dead, plain, options.gc_sections, &old.atoms)?;
     let pooled = (pool.output_size > plain).then_some(pool.output_size);
     let lld = options.driver == Some(bald_validate_invocation::Driver::Lld);
@@ -482,8 +501,7 @@ fn check<'a>(
     let mut shared_common = None;
     let code = if let Some(mode) = options.icf {
         let shape = bald_validate_icf::Layout::new(options.reserved, options.replaced, options.stripped);
-        bald_validate_icf::locate(&objects, &out, &bindings, &dead, mode, options.keep_unique, shape)
-            .map_err(output_error)?
+        bald_validate_icf::locate(&objects, &out, &bindings, &dead, mode, options.keep_unique, shape)?
     } else {
         Default::default()
     };
@@ -509,12 +527,12 @@ fn check<'a>(
                     || request.is_some() && bald_validate_client::generated(name)
             },
         )?;
-        code.check_placements(&locations).map_err(output_error)?;
+        code.check_placements(&locations)?;
         forwarding = stubs;
         locations
     } else {
         if request.is_some() {
-            for s in bald_validate_client::shared_storage(&out).map_err(output_error)? {
+            for s in bald_validate_client::shared_storage(&out)? {
                 if tail && s.name == b".bss" {
                     let align = bindings.common_align();
                     let prefix = s
@@ -548,32 +566,28 @@ fn check<'a>(
     };
     let mut handoff = if moved {
         if let (true, Some(spare)) = (shared, tls_spare) {
-            old.protected(&objects, &out, &mut locations, spare).map_err(output_error)?;
+            old.protected(&objects, &out, &mut locations, spare)?;
         }
-        bald_validate_replacement::update(&objects, &out, &dead, &mut locations, &mut pool, &mut old)
-            .map_err(output_error)?
+        bald_validate_replacement::update(&objects, &out, &dead, &mut locations, &mut pool, &mut old)?
     } else {
         Default::default()
     };
     if moved {
         forwarding = std::mem::take(&mut handoff.forwarding);
-        exports.forward(forwarding.entries()).map_err(output_error)?;
+        exports.forward(forwarding.entries())?;
     }
     bindings.pooled = std::mem::take(&mut pool.symbols);
     locations.extend(code.locations);
-    let tls = bald_validate_tls::locate(&objects, &out, &dead, &mut locations).map_err(output_error)?;
+    let tls = bald_validate_tls::locate(&objects, &out, &dead, &mut locations)?;
     checks.tls = true;
     if pie_tls {
-        bald_validate_pie::tls_anchors(&out, options.reserved, options.stripped).map_err(output_error)?;
+        bald_validate_pie::tls_anchors(&out, options.reserved, options.stripped)?;
     }
-    let mut startup = bald_validate_startup::locate(&objects, &out, &groups.discarded).map_err(output_error)?;
-    startup.extend(
-        bald_validate_input::registry::locate(&objects, &out, &dead, |id| locations.get(&id).map(|p| p.address))
-            .map_err(output_error)?,
-    );
-    startup.extend(
-        bald_validate_startup::crt::locate(&objects, &out, options.driver, &dead, moved).map_err(output_error)?,
-    );
+    let mut startup = bald_validate_startup::locate(&objects, &out, &groups.discarded)?;
+    startup.extend(bald_validate_input::registry::locate(&objects, &out, &dead, |id| {
+        locations.get(&id).map(|p| p.address)
+    })?);
+    startup.extend(bald_validate_startup::crt::locate(&objects, &out, options.driver, &dead, moved)?);
     startup.extend(bald_validate_frames::registration_start(&objects, &out, |file, section| {
         locations.get(&(file, section)).map(|loc| loc.address)
     })?);
@@ -581,19 +595,16 @@ fn check<'a>(
         return Err(Error::Unsupported("re-placed startup contributions".into()));
     }
     if let Some(p) = plugin {
-        startup.push(p.placement(&out).map_err(output_error)?);
+        startup.push(p.placement(&out)?);
     }
     for (id, output, address) in startup {
         if locations.insert(id, Location { output, address }).is_some() {
             return Err(Error::Contradiction("duplicate startup placement".into()));
         }
     }
-    groups.check_output(&out, |id| locations.get(&id).map(|p| (p.output, p.address))).map_err(output_error)?;
-    let mut bounds =
-        bald_validate_startup::boundaries(&objects, &out, options.driver, options.stripped).map_err(output_error)?;
-    bounds.extend(
-        bald_validate_input::registry::bounds(&objects, &out, options.stripped, &bindings).map_err(output_error)?,
-    );
+    groups.check_output(&out, |id| locations.get(&id).map(|p| (p.output, p.address)))?;
+    let mut bounds = bald_validate_startup::boundaries(&objects, &out, options.driver, options.stripped)?;
+    bounds.extend(bald_validate_input::registry::bounds(&objects, &out, options.stripped, &bindings)?);
     let client = request
         .map(|(req, _, mode)| {
             bald_validate_client::check(
@@ -617,14 +628,13 @@ fn check<'a>(
                 },
             )
         })
-        .transpose()
-        .map_err(output_error)?;
+        .transpose()?;
     checks.versions = client.is_some();
     let hosted = client.as_ref().zip(request.map(|r| r.0));
     let discard = invocation.is_some_and(|c| c.placement.discard_all);
     let symbols = (options.stripped, lld, options.emit_relocs, discard);
     bindings.check_symbols(&objects, &locations, &out, symbols, (&dead, &code.folded), hosted)?;
-    let mut iplt = if dynamic { ifunc::Table::default() } else { ifunc::Table::new(&out).map_err(output_error)? };
+    let mut iplt = if dynamic { ifunc::Table::default() } else { ifunc::Table::new(&out)? };
     let mut got = if dynamic {
         client.as_ref().map_or_else(bald_validate_got::Table::client, bald_validate_client::Client::local_got)
     } else {
@@ -693,7 +703,7 @@ fn check<'a>(
                 coverage.fields += fields::check_tls::<Error>(pair, base, &relas, &mut got, via_got, explain, |r| {
                     let paired = bald_validate_got::tls::paired(r.kind);
                     if let Some(client) = &client
-                        && let Some(address) = hosted::field_target(client, file, r, fixed).map_err(output_error)?
+                        && let Some(address) = hosted::field_target(client, file, r, fixed)?
                     {
                         return Ok(address);
                     }
@@ -715,7 +725,7 @@ fn check<'a>(
                             .as_ref()
                             .ok_or_else(|| Error::Unsupported("missing TLSLD module".into()))?
                             .local_dynamic(address()?, lld, r)
-                            .map_err(output_error);
+                            .map_err(Error::from);
                     }
                     let indirect_tls = paired || r.kind == bald_validate_got::GOTTPOFF;
                     if bald_validate_tls::is_tpoff(r.kind) || indirect_tls {
@@ -732,7 +742,7 @@ fn check<'a>(
                             && (sym.section, sym.bind, sym.kind, sym.value, sym.size) == (0, 2, 6, 0, 0)
                         {
                             return bald_validate_tls::Module::weak_tpoff(tls.as_ref(), lld, &offset)
-                                .map_err(output_error);
+                                .map_err(Error::from);
                         }
                         if !is_tls || sym.kind != 6 {
                             return Err(Error::Unsupported("expected a TLS winner".into()));
@@ -741,7 +751,7 @@ fn check<'a>(
                             .as_ref()
                             .ok_or_else(|| Error::Unsupported("missing TLS module".into()))?
                             .tpoff(address()?, &offset)
-                            .map_err(output_error);
+                            .map_err(Error::from);
                     }
                     if is_tls || sym.kind == 6 {
                         return Err(Error::Unsupported("unexpected TLS relocation".into()));
@@ -759,7 +769,7 @@ fn check<'a>(
                         let resolver = address()?;
                         return iplt
                             .resolve((owner, row), resolver, loc.address, s.flags & 1 != 0, r)
-                            .map_err(output_error);
+                            .map_err(Error::from);
                     }
                     if let Some(&v) = bounds.get(sym.name) {
                         return Ok(v);
@@ -787,7 +797,7 @@ fn check<'a>(
     coverage.checked = checked;
     checks.folding = options.icf.is_some();
     coverage.folded = code.folded.len();
-    coverage.dynamic_fields = iplt.finish().map_err(output_error)?;
+    coverage.dynamic_fields = iplt.finish()?;
     coverage.excluded_debug = excluded_debug;
     coverage.frames = bald_validate_frames::check_resolved(
         &objects,
@@ -839,8 +849,7 @@ fn check<'a>(
                 bindings.address(&objects, &locations, file, row).ok().map(Target::Relative)
             },
             mode,
-        )
-        .map_err(output_error)?;
+        )?;
         coverage.checks.dynamic = true;
     }
     if options.emit_relocs {
@@ -890,5 +899,5 @@ pub fn validate_library_with_dependencies<'a>(
     binding: bald_validate_dynsym::Binding,
     dependencies: bald_validate_dynsym::Dependencies<'_>,
 ) -> Result<(Coverage, bald_validate_dynsym::Library<'a>), Error> {
-    bald_validate_input::library::verify(options, inputs, image, request, binding, dependencies).map_err(output_error)
+    bald_validate_input::library::verify(options, inputs, image, request, binding, dependencies).map_err(Error::from)
 }

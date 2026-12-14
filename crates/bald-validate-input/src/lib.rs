@@ -25,40 +25,25 @@ pub fn objects<'a>(inputs: &[&'a [u8]]) -> Result<Vec<Elf<'a>>, Error> {
         .collect()
 }
 
-pub struct Policy {
-    pub metadata: Option<(usize, usize)>,
-    pub gc: bool,
-    pub fold: bool,
-    pub reserved: bool,
-    pub driver: Option<bald_validate_invocation::Driver>,
-    pub replaced: bool,
-    pub header: bool,
-}
-
-#[derive(Default)]
-pub struct Counts {
-    pub sections: usize,
-    pub bytes: u64,
-    pub fields: usize,
-}
-
 pub fn inventory(
     objects: &[Elf<'_>],
-    policy: Policy,
+    options: &bald_validate_evidence::Options,
+    metadata: Option<(usize, usize)>,
     dead: &gc::Discarded,
     common: u64,
     prior: &Prior,
-) -> Result<(Layout, Counts), Error> {
+) -> Result<(Layout, bald_validate_evidence::Coverage), Error> {
     use bald_validate_invocation::Driver;
     // GNU static CRT links reserve the GOT but keep GNU text packing.
-    let gnu = policy.driver == Some(Driver::Gnu) && !policy.replaced;
-    let packed = policy.reserved && gnu && policy.header;
+    let fold = options.icf.is_some();
+    let gnu = options.driver == Some(Driver::Gnu) && !options.replaced;
+    let packed = options.reserved && gnu && options.eh_frame_hdr;
     if packed && !objects.iter().any(|obj| obj.sections.iter().any(|s| s.name == b".tm_clone_table")) {
         return Err(Error::Unsupported("incremental GNU CRT layout requires startup objects".into()));
     }
-    let reserved = policy.reserved && !packed;
+    let reserved = options.reserved && !packed;
     let mut ordinary = Vec::new();
-    let mut expected = Counts::default();
+    let mut expected = bald_validate_evidence::Coverage::default();
     for (file, obj) in objects.iter().enumerate() {
         if obj.kind != 1 || obj.sections.is_empty() || !obj.segments.is_empty() {
             return Err(Error::Unsupported("expected a direct ET_REL input".into()));
@@ -72,7 +57,7 @@ pub fn inventory(
                 // Count advertised records independently from decoded rows.
                 expected.fields += s.data.len() / 24;
             }
-            if policy.fold
+            if fold
                 && (matches!(s.name, b".init" | b".fini" | b".tm_clone_table")
                     || bald_validate_startup::is_array(s)
                     || bald_validate_merge::is_merge(s))
@@ -80,13 +65,13 @@ pub fn inventory(
                 return Err(Error::Unsupported("folding requires ordinary code and data".into()));
             }
             if s.name == b".note.stapsdt" {
-                if reserved || policy.fold {
+                if reserved || fold {
                     return Err(Error::Unsupported("SystemTap probes need ordinary placement".into()));
                 }
                 probes::check(obj, idx).map_err(|why| Error::Unsupported(format!("input {file}: {why}")))?;
-            } else if s.flags & 2 == 0 && policy.metadata != Some((file, idx)) {
+            } else if s.flags & 2 == 0 && metadata != Some((file, idx)) {
                 if s.name == b".llvm_addrsig" {
-                    if !policy.fold {
+                    if !fold {
                         bald_validate_icf::check_addrsig(obj).map_err(|e| match e {
                             ReadError::Malformed(msg) => Error::Contradiction(msg),
                             ReadError::Unsupported(msg) => Error::Unsupported(msg),
@@ -109,17 +94,17 @@ pub fn inventory(
                 continue; // Checked separately below.
             }
             let discarded = dead.contains(&(file, idx));
-            if policy.metadata != Some((file, idx))
+            if metadata != Some((file, idx))
                 && !bald_validate_tls::is_tls(s)
                 && !bald_validate_startup::is_array(s)
                 && !bald_validate_merge::is_merge(s)
-                && !(policy.fold && bald_validate_icf::code(s))
+                && !(fold && bald_validate_icf::code(s))
             {
                 if bald_validate_elf::is_identifier(s.name) {
-                    if policy.fold
-                        || policy.replaced
-                        || policy.reserved
-                        || (policy.gc || discarded) && s.name != bald_validate_groups::PATCHABLE
+                    if fold
+                        || options.replaced
+                        || options.reserved
+                        || (options.gc_sections || discarded) && s.name != bald_validate_groups::PATCHABLE
                     {
                         return Err(Error::Unsupported("registry requires full uncollected placement".into()));
                     }
@@ -138,7 +123,7 @@ pub fn inventory(
     }
     if !prior.order.is_empty() {
         let rank: BTreeMap<_, _> = prior.order.iter().copied().enumerate().map(|(i, f)| (f, i)).collect();
-        if policy.gc || prior.order.len() != objects.len() || !rank.keys().copied().eq(0..objects.len()) {
+        if options.gc_sections || prior.order.len() != objects.len() || !rank.keys().copied().eq(0..objects.len()) {
             return Err(Error::Unsupported("expected a permutation of all uncollected inputs".into()));
         }
         ordinary.sort_by_key(|(id, _, _)| rank[&id.0]);
@@ -151,7 +136,7 @@ pub fn inventory(
             .get(id.0)
             .and_then(|obj| obj.sections.get(id.1))
             .ok_or_else(|| Error::Unsupported("unknown prior code slot".into()))?;
-        if policy.gc
+        if options.gc_sections
             || dead.contains(&id)
             || size == 0
             || s.size == 0
@@ -170,7 +155,7 @@ pub fn inventory(
             .get(id.0)
             .and_then(|o| o.sections.get(id.1))
             .ok_or_else(|| Error::Unsupported("unknown prior data slot".into()))?;
-        if policy.gc
+        if options.gc_sections
             || dead.contains(id)
             || (s.kind, s.flags, s.name) != (1, 3, b".data")
             || bytes.is_empty()
@@ -192,8 +177,8 @@ pub fn inventory(
         ordinary,
         common,
         gnu && !reserved,
-        policy.driver == Some(Driver::Lld),
-        policy.gc,
+        options.driver == Some(Driver::Lld),
+        options.gc_sections,
         reserved,
     )?;
     Ok((layout, expected))

@@ -24,7 +24,7 @@ fn run(
         if remaining.is_empty() {
             return validate_invocation(&current.invocation, &current.image).map(Some).map_err(failure);
         }
-        let (mut history, mut c) = bald_validate::HostedHistory::start_with_coverage(&current).map_err(failure)?;
+        let (mut history, mut c) = bald_validate::CaptureHistory::start_with_coverage(&current).map_err(failure)?;
         for capture in remaining {
             r.advance(c)?;
             current = capture.load(Some(current))?;

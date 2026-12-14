@@ -125,7 +125,7 @@ jobs:
               CompilerProbe.test_nested_responses_and_oversized_elf_tables_under_process_limits
           BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/debug/examples/link_snapshot" \
             cargo test --locked -p bald-validate --test hosted_winner --test hosted_versions --test hosted_order --test hosted_archive_graph -- --ignored
-          cargo test --locked -p bald-validate --test command_options --test groups --test relocatable --test retained_modes --test dynamic_history --test mixed --test got --test shared
+          cargo test --locked -p bald-validate --test command_options --test groups --test relocatable --test retained_modes --test static_capture --test dynamic_history --test mixed --test got --test shared
           python3 scripts/verify-validator-edits.py --linker "$BALD_INTERNAL_TEST_GC_LINKER" \
             --validator target/debug/bald-validate
       - name: Capture GCC, Clang and Rust links and remove their build tree

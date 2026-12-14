@@ -1,9 +1,9 @@
-//! Linux-only measurement of one continuous, pinned hosted replay.
+//! Linux-only measurement of one continuous, pinned replay.
 //! Same DIR PIN [--after DIR PIN]... arguments as --replay-capture.
 //! Emit one JSON document only after the whole history succeeds.
 #![forbid(unsafe_code)]
 
-use bald_validate::HostedHistory;
+use bald_validate::CaptureHistory;
 use bald_validate_capture::files::captures;
 use serde_json::json;
 use std::time::Instant;
@@ -25,7 +25,7 @@ fn main() -> Result<(), String> {
     let (cold, edits) = captures(std::env::args_os().skip(1))?;
     let mut stages = Vec::new();
     let mut previous = None;
-    let mut history: Option<HostedHistory> = None;
+    let mut history: Option<CaptureHistory> = None;
     for (i, capture) in std::iter::once(cold).chain(edits).enumerate() {
         let stage = i + 1;
         let start = Instant::now();
@@ -36,7 +36,7 @@ fn main() -> Result<(), String> {
         if let Some(prior) = &mut history {
             prior.validate(&current).map_err(error)?;
         } else {
-            history = Some(HostedHistory::start(&current).map_err(error)?);
+            history = Some(CaptureHistory::start(&current).map_err(error)?);
         }
         let elapsed = check.elapsed();
         let image_bytes = current.image.len();
