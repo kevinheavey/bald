@@ -861,11 +861,10 @@ fn run(
                 let _ = sweep.map(std::thread::JoinHandle::join);
             }
             Err(error) => {
-                let remove_previous = redirect.is_none()
-                    && parsed.elf.linking.ld_lld
-                    && !bald_special_output::input_is_output(&error)
-                    && output_transaction.paths().iter().any(|path| path == &parsed.common.output);
-                drop(redirect);
+                let failed = bald_special_output::abandon(redirect, parsed.elf.linking.ld_lld, || {
+                    !bald_special_output::input_is_output(&error)
+                        && output_transaction.paths().iter().any(|path| path == &parsed.common.output)
+                });
                 bald_link_outcome::rollback_output_reporting(color, output_transaction);
                 bald_link_outcome::disown_failed_commit(cache_handles.commit());
                 let dependencies = input_context.dependencies();
@@ -898,9 +897,7 @@ fn run(
                         }
                     }
                 }
-                if remove_previous {
-                    let _ = std::fs::remove_file(&parsed.common.output);
-                }
+                failed.after_rollback(&parsed.common.output);
                 return Err(error.into());
             }
         }

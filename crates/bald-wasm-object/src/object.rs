@@ -1,6 +1,7 @@
 pub mod relocations;
 
 use anyhow::{Context, Result, ensure};
+use bald_wasm_binary::Ref;
 use bald_wasm_const_expr::global::GlobalRef;
 use relocations::{Relocations, Relocs};
 
@@ -100,6 +101,15 @@ impl Reloc {
     #[inline]
     pub fn index(&self) -> usize {
         self.index as usize
+    }
+
+    /// Non-PIC GOT.func discovery must never resolve a type index as a symbol.
+    #[inline(always)]
+    pub fn resolve_got_function(&self, object: usize, resolve: impl FnOnce(Ref) -> Ref) -> Option<Ref> {
+        if !matches!(self.kind, 2 | 7 | 13 | 19) {
+            return None;
+        }
+        self.symbol_index().map(|index| resolve((object, index.0 as usize)))
     }
 
     pub fn width_for(kind: u8) -> usize {
@@ -543,3 +553,6 @@ impl GotModule {
         }
     }
 }
+
+#[cfg(kani)]
+include!("../tests/kani/imports.rs");
