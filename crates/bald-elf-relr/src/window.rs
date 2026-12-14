@@ -95,17 +95,7 @@ impl<'a> Cursor<'a> {
     #[inline(always)]
     pub(super) fn fill<const WORD: u64>(&mut self, window: &mut Window<WORD>) {
         let addrs = self.sites.addresses();
-        // Both attempts stop independently at a gap, residue change
-        // or EOF. A refused site stays at the front of the input.
-        while let Some(&address) = addrs.get(self.index) {
-            if !window.insert(address, &mut self.index) {
-                break;
-            }
-            let Some(&next) = addrs.get(self.index) else { break };
-            if !window.insert(next, &mut self.index) {
-                break;
-            }
-        }
+        window.fill_from(&mut self.index, |i| addrs.get(i).copied());
     }
 }
 
@@ -136,11 +126,32 @@ impl<const WORD: u64> Window<WORD> {
         let base = EvenAddress::literal(base);
         // Repeated literals precede the first slot. Later repeats land
         // on a bit already set and are consumed by insert.
+        let next = Self::after_literal(base, i, |at| addrs.get(at).copied());
+        (base, next, Self::new(base.advance::<WORD>(1)))
+    }
+
+    #[inline(always)]
+    fn after_literal(base: EvenAddress, i: usize, mut get: impl FnMut(usize) -> Option<u64>) -> usize {
         let mut next = i + 1;
-        while let Some(after) = after_duplicate(base.get(), addrs.get(next), next) {
+        while let Some(after) = after_duplicate(base.get(), get(next).as_ref(), next) {
             next = after;
         }
-        (base, next, Self::new(base.advance::<WORD>(1)))
+        next
+    }
+
+    #[inline(always)]
+    fn fill_from(&mut self, index: &mut usize, mut get: impl FnMut(usize) -> Option<u64>) {
+        // Both attempts stop independently at a gap, residue change
+        // or EOF. A refused site stays at the front of the input.
+        while let Some(address) = get(*index) {
+            if !self.insert(address, index) {
+                break;
+            }
+            let Some(next) = get(*index) else { break };
+            if !self.insert(next, index) {
+                break;
+            }
+        }
     }
 
     #[inline(always)]
@@ -176,17 +187,27 @@ impl<const W: u64> super::Encoding<W> {
         (address.get(), Self { cursor: window.cursor.get(), mask: window.bitmap.0 })
     }
 
-    pub fn duplicate(previous: u64, site: u64) -> bool {
-        after_duplicate(previous, Some(&site), 0).is_some()
+    // Suspend the real scans after a single available input. The pair
+    // proof checks that continuing on the next element has the same effect.
+    pub fn duplicate(previous: u64, site: u64, at: usize) -> bool {
+        let end = Window::<W>::after_literal(EvenAddress::literal(previous), at - 1, |i| {
+            assert!(i == at || i == at + 1);
+            (i == at).then_some(site)
+        });
+        assert!(end == at || end == at + 1);
+        end != at
     }
 
-    pub fn insert(&mut self, site: u64) -> bool {
+    pub fn insert(&mut self, site: u64, at: usize) -> bool {
         let mut w = Window { cursor: EvenAddress(self.cursor), bitmap: Bitmap::<W>(self.mask) };
-        let mut index = 0;
-        let accepted = w.insert(site, &mut index);
-        assert!(index == usize::from(accepted) && w.cursor.get() == self.cursor);
+        let mut index = at;
+        w.fill_from(&mut index, |i| {
+            assert!(i == at || i == at + 1);
+            (i == at).then_some(site)
+        });
+        assert!((index == at || index == at + 1) && w.cursor.get() == self.cursor);
         self.mask = w.bitmap.0;
-        accepted
+        index != at
     }
 
     pub fn flush(&mut self) -> Option<u64> {

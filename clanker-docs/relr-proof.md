@@ -64,6 +64,9 @@ also exercise concrete combinations of these stages.
 | [X75](../crates/bald-reloc/tests/packing/check.rs) | Given GOT lookup, binding and resolver facts, an eligible address slot survives collection for arbitrary signed addends and representable slot addresses. A native test exercises the actual lookup. |
 | [X76–X77](../crates/bald-output-dyn-relocs/tests/wire/main.rs) | Arbitrary sorted site prefixes, pending and emitted membership, word count, serialization, loader visits and checked ELF64 reads. |
 | [X78–X79](../crates/bald-output-dyn-relocs/tests/wire/history.rs) | Composition across placement attempts, successful and refused edits, and the final loader value at any address. |
+| [X80](../crates/bald-output-dyn-relocs/tests/wire/ranks.rs) | An adjacent exchange preserves both partition points for any prefix. The actual sort constructor orders any two values and preserves their counts. |
+| [X81](../crates/bald-elf-relr/src/window/history.rs) | At an arbitrary position, paired and suspended scans agree on the stopping index and pending bits. The literal scan consumes precisely the equal prefix in the same two-site segment. |
+| [X82](../crates/bald-output-dyn-relocs/tests/kani/emission.rs) | Across arbitrary output prefixes, a watched byte receives the correct payload or filler exactly once inside the reservation and no stores outside it. |
 
 Full links and incremental rewrites borrow the same `SortedSites` view.
 The encoder consumes duplicate literals and sets repeated bitmap bits
@@ -105,6 +108,13 @@ empty from nonempty payloads. Flushing consumes a nonzero payload and
 preserves the watched bit. A separate bounded proof compares the two-site
 scan against the longest acceptable prefix and checks the next literal.
 
+A bounded storage check starts with a production literal and two
+arbitrary nonempty bitmap payloads. It flushes both windows and pushes
+all three words into a real `Vec` with initial capacity two. The second
+flush forces growth. Kani checks all three words and the resulting
+cursor at both widths. This isolates storage from sorting and scanning.
+The general stream proof still relies on the vector contract.
+
 The [edit harness](../crates/bald-elf-replace-relr/src/transactions.rs)
 tracks one arbitrary even site through a sequence of edit starts, incoming
 records and publication attempts. It uses the production retention,
@@ -124,7 +134,7 @@ describes a state allowed by the invariant. It does not establish a
 concrete execution of that length. The proof runner enables
 `-Z loop-contracts` and checks the cover counts.
 
-### From a sorted stream to the published value
+### From unsorted sites to the published value
 
 X76–X79 use explicit induction. Kani checks initialization, preservation
 from every state satisfying the invariant, and the result at a completed
@@ -152,28 +162,49 @@ Padding can advance beyond the address limit. Once past the largest
 possible data cursor, only padding is possible and its exact position
 cannot affect the observation.
 
-The history invariant relates the published image and the pending edit
-to an independent membership and addend calculation. A full placement
-supplies a fresh input observation. Settlement carries the current
-observation as its opaque payload alongside the stream's actual word
-count. A patch starts from the old publication, applies the removal,
-then runs routing and `EditPlan::push` in input order. A one-element queue
-per append captures the new site, file offset and bytes or residual RELA
-record. A checked push stub rules out growth. Publication compares the
-computed length to the reserved area. A failed read, mapping, fit check
-or layout retry leaves the previous observation unchanged. Kani checks
-the resulting visit count and value modulo the target width for every
-load bias.
+The history proof collects sites in arbitrary order. For a watched
+address `q`, it counts all inputs, those below `q`, and those at or below
+`q`. X80 checks that swapping two neighbors at any cut preserves all
+three counts. Any permutation is a sequence of such swaps. A companion
+induction on sorted prefixes checks that the two partition points
+classify every index, including the full run of duplicates. The proof
+generates the next input from these counts. Within each unequal run the
+values can vary subject to ordering, parity and width. The counts fix
+the equal run and the end of input. A refused site keeps its exact value.
+At publication Kani asserts that the input was consumed completely and
+that membership agrees with the independent reference and visit count.
 
-**Remaining boundary.** The proof supplies an ordered, even, in-width
-input stream. At publication it assumes that sorting preserved the
-watched address's membership in the staged input. It never assumes that
-the decoded output contains that address. It models iteration, queue
-prefixes, nonoverlapping mapped words and placement inputs. It does not
-verify arbitrary `Vec` storage, the library sort, the entire writer or
-the filesystem transaction. X01–X09 exercise concrete combinations.
-Lean independently proves the mathematical composition over whole lists
-and byte streams.
+The encoder uses the same duplicate and paired scans on slices and on
+the single-site inputs of the stream proof. X81 checks the two-site
+case from any valid position and pending bitmap, including refusal of
+the second site. A full attempt fixes its whole-word reservation before
+collecting sites. After sealing the stream, each remaining slot emits
+one pad. At settlement the total word count must equal the larger of
+the reservation and the data count. X82 separately tracks one absolute
+file byte through the writer's range iteration, slot calculation and
+emission. It checks the byte value and number of stores at every prefix.
+This covers the canonical little-endian write. The stream proof checks
+the subsequent per-word endian conversion.
+
+A patch starts from the previous publication. It applies removal once
+to the watched site and allows arbitrary other retained sites. It runs
+routing and `EditPlan::push` in input order. A one-element queue per
+append captures the new site, file offset and bytes or residual RELA
+record. A checked push stub rules out growth there. A failed read,
+mapping, fit check or layout retry leaves the previous observation
+unchanged. Kani checks the resulting visit count and value modulo the
+target width for every load bias.
+
+**Remaining boundary.** The general argument uses the standard library
+contract that sorting yields a nondecreasing permutation. Kani checks
+the rank argument and a concrete pair, leaving the implementation of
+arbitrary-length sorting trusted. It models iteration of the outer
+encoder, writer and publication loops, collection storage, placement
+inputs and nonoverlapping mapped fields. The byte and stream invariants
+are separate checks connected by the indexed word contract. No single
+Kani run materializes arbitrary vectors or verifies the filesystem
+transaction. X01–X09 exercise concrete combinations. Lean independently
+proves the mathematical composition over whole lists and byte streams.
 
 The model assumes even, in-width seed addresses and representable new
 packed addresses. An eligible incremental record is relative, has symbol
@@ -219,7 +250,7 @@ set `TMPDIR` to a suitable tmpfs.
 ```sh
 scripts/check-relr-proof.sh
 python3 scripts/kani.py --parallel bald-reloc bald-layout-placement bald-elf-relr bald-layout-records bald-layout-settle bald-output-dyn-relocs bald-elf-replace-relr
-python3 scripts/kani-mutations.py --exact X63 X64 X65 X66 X67 X68 X69 X70 X71 X72 X73 X74 X75 X76 X77 X78 X79
+python3 scripts/kani-mutations.py --exact X63 X64 X65 X66 X67 X68 X69 X70 X71 X72 X73 X74 X75 X76 X77 X78 X79 X80 X81 X82
 cargo test -p bald --test elf_dynamic_links --test incremental_relinks -- packed_dynamic_relocations relr_history
 ```
 
@@ -287,3 +318,11 @@ identical. Median wall-time changes ranged from −3.30% to +0.09% for
 full links and −3.78% to −0.25% for incremental links. The middle half
 of each case's differences spanned zero. These runs cannot rule out
 smaller costs or regressions on other machines.
+
+### Sharing the production scans with Kani
+
+Against `9692a9aa0b`, extracting the two scans preserved the optimized
+x86-64 encoder object byte for byte under Rust 1.100.0. The release
+ThinLTO benchmark also had an identical executable `.text` section and
+matching word counts and fingerprints for all ten cases. These checks
+apply to this compiler and target.
