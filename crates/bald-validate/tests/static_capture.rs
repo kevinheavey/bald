@@ -173,6 +173,12 @@ fn retired_rows_follow_the_sealed_command_across_processes() {
 
 #[test]
 fn packed_crt_keeps_one_function_address_through_two_moves() {
+    packed_moves("");
+    packed_moves("--gc-sections");
+    packed_moves("--gc-sections -s");
+}
+
+fn packed_moves(options: &str) {
     let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
@@ -182,7 +188,7 @@ fn packed_crt_keeps_one_function_address_through_two_moves() {
         assert!(gcc.status.success());
         fs::copy(String::from_utf8(gcc.stdout).unwrap().trim(), work.join(name)).unwrap();
     }
-    fs::write(work.join("inputs.rsp"), "crtbeginS.o main.o crtendS.o").unwrap();
+    fs::write(work.join("inputs.rsp"), format!("{options} crtbeginS.o main.o crtendS.o")).unwrap();
     assemble(
         &work,
         "_start",
@@ -198,6 +204,7 @@ fn packed_crt_keeps_one_function_address_through_two_moves() {
         .popsection
     "#,
     );
+    let stripped = options.ends_with("-s");
     let link = |label, padding| {
         assemble(
             &work,
@@ -213,10 +220,16 @@ fn packed_crt_keeps_one_function_address_through_two_moves() {
         "#
             ),
         );
-        publish(root, &driver, label, if padding == 0 { "startup:" } else { "replace-link:" })
+        publish(root, &driver, label, if padding == 0 || stripped { "startup:" } else { "replace-link:" })
     };
     let cold = link("cold", 0);
     let first = link("first", 128);
+    if stripped {
+        fs::remove_dir_all(work).unwrap();
+        assert!(parse(&first.load().image).unwrap().symbols.is_empty());
+        assert_eq!(report(&[&cold, &first], 0)["verified_links"], 2);
+        return;
+    }
     let second = link("second", 256);
     fs::remove_dir_all(work).unwrap();
     let original = cold.load();

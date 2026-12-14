@@ -907,8 +907,10 @@ route nor its cache contents.
 ### Packed GNU CRT histories
 
 Replay accepts static GNU links with the GCC startup marker pair, packed
-text, a reserved GOT and no section GC, folding or compiler plugin. The
-musl driver can pass a loader path with `-static`. The path must stay fixed
+text and a reserved GOT. Section GC is supported for moves of live code
+with stable input ownership. GCC's native-only plugin prefix is allowed.
+The plugin and wrapper must match across the history. Stripped rebuilds
+are checked independently. A move requires a named image. The musl driver can pass a loader path with `-static`. The path must stay fixed
 and the executable must still have no interpreter segment.
 
 Start with a verified image before the first move. The checker retains

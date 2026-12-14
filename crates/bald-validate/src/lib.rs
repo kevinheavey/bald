@@ -108,7 +108,7 @@ pub struct CaptureHistory(Chain);
 
 enum Chain {
     Hosted(Box<HostedHistory>),
-    Static(StaticProfile, Captured),
+    Static(Box<StaticProfile>, Captured),
 }
 
 impl CaptureHistory {
@@ -118,7 +118,7 @@ impl CaptureHistory {
 
     pub fn start_with_coverage(initial: &Replay) -> Result<(Self, Coverage), Error> {
         if let Some(profile) = StaticProfile::new(&initial.invocation) {
-            let mut state = Self(Chain::Static(profile, Captured::default()));
+            let mut state = Self(Chain::Static(Box::new(profile), Captured::default()));
             let coverage = state.validate(initial).map_err(|e| e.context("initial link"))?;
             return Ok((state, coverage));
         }

@@ -1,13 +1,15 @@
 //! Invocation facts which must stay fixed while a static executable moves.
 //! Resolve operands, archives, and symbol requests afresh at every stage.
 use bald_validate_build_id::BuildId;
-use bald_validate_invocation::{Driver, Icf, Invocation};
+use bald_validate_invocation::{Driver, GccPlugin, Icf, Invocation};
 use std::path::PathBuf;
 
 #[derive(PartialEq, Eq)]
 pub struct StaticProfile {
     output: PathBuf,
     driver: Driver,
+    plugin: Option<GccPlugin>,
+    stripped: bool,
     interpreter: Option<String>,
     gc: bool,
     icf: Option<Icf>,
@@ -21,22 +23,26 @@ impl StaticProfile {
         cmd.incremental
             && !cmd.no_incremental
             && cmd.eh_frame_hdr
-            && !cmd.stripped
             && !cmd.emit_relocs
             && !cmd.relocatable
             && !cmd.shared
             && !cmd.pie
-            // musl-gcc also passes -dynamic-linker for static CRT links.
-            && (cmd.interpreter.is_none() || cmd.incremental_crt())
-            && cmd.gcc_plugin.is_none()
+            && (Self::standalone(cmd) || cmd.incremental_crt())
             && cmd.inputs.iter().all(|input| input.state.static_only)
             && !cmd.uses_dsos()
+    }
+
+    // The musl driver passes -dynamic-linker even with -static.
+    pub fn standalone(cmd: &Invocation) -> bool {
+        cmd.interpreter.is_none() && cmd.gcc_plugin.is_none() && !cmd.stripped
     }
 
     pub fn new(cmd: &Invocation) -> Option<Self> {
         Self::eligible(cmd).then(|| Self {
             output: cmd.output.clone(),
             driver: cmd.driver,
+            plugin: cmd.gcc_plugin.clone(),
+            stripped: cmd.stripped,
             interpreter: cmd.interpreter.clone(),
             gc: cmd.gc_sections,
             icf: cmd.icf,

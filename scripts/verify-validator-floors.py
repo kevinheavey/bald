@@ -186,7 +186,7 @@ def history(cc, name, args):
 
         def publish(label, route, expected):
             dest = work / label
-            command = [cc, "-B", shim, "-fuse-ld=bfd", "-fno-use-linker-plugin", "-static", "-pthread",
+            command = [cc, "-B", shim, "-fuse-ld=bfd", "-static", "-pthread",
                        "-Wl,--incremental,--eh-frame-hdr,--no-fork,--threads=1,--stats", "-o", "app", *objects]
             run = subprocess.run(command, cwd=work, env=dict(env, DEST=str(dest)), capture_output=True,
                                  text=True, timeout=args.timeout)

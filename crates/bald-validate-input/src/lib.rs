@@ -136,7 +136,7 @@ pub fn inventory(
             .get(id.0)
             .and_then(|obj| obj.sections.get(id.1))
             .ok_or_else(|| Error::Unsupported("unknown prior code slot".into()))?;
-        if options.gc_sections
+        if options.gc_sections && !packed
             || dead.contains(&id)
             || size == 0
             || s.size == 0

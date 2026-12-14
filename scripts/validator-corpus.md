@@ -206,7 +206,8 @@ The validator must reject a writable
 and a false nonincremental claim must contradict the GOT size.
 
 The incremental command profile here uses the GNU driver, static inputs,
-`--incremental --eh-frame-hdr`, no compiler plugin, no section GC and an
+`--incremental --eh-frame-hdr`, the driver’s default native plugin options,
+no section GC and an
 unstripped executable with the checked CRT marker pair. It checks packed
 text and the incremental GOT reserve. The history covers patches, fallback
 and re-placement on the three project programs only.

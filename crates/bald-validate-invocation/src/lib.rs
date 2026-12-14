@@ -131,13 +131,11 @@ impl Invocation {
             && !self.no_incremental
             && self.driver == Driver::Gnu
             && self.eh_frame_hdr
-            && !self.stripped
-            && !self.gc_sections
+            && !self.relocatable
             && !self.pie
             && !self.shared
             && !self.emit_relocs
             && self.icf.is_none()
-            && self.gcc_plugin.is_none()
             && self.inputs.iter().all(|i| i.state.static_only)
             && !self.uses_dsos()
     }

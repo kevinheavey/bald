@@ -375,7 +375,10 @@ fn incremental_static_crt_accepts_relro_but_preserves_other_option_checks() {
     let cmd = check("--incremental").unwrap();
     assert_eq!(cmd.unchecked, ["-z relro"]);
     assert!(matches!(check(""), Err(Error::Unsupported(s)) if s.contains("explicit executable layout")));
-    for other in ["-r", "-pie", "--gc-sections", "--no-eh-frame-hdr", "--strip-debug", "-z text", "-z now", "-O1"] {
+    for extra in ["--gc-sections", "-s", "--gc-sections -s"] {
+        assert!(check(&format!("--incremental {extra}")).unwrap().incremental_crt());
+    }
+    for other in ["-r", "-pie", "--no-eh-frame-hdr", "--strip-debug", "-z text", "-z now", "-O1"] {
         assert!(matches!(check(&format!("--incremental {other}")), Err(Error::Unsupported(_))), "{other}");
     }
 }
@@ -454,7 +457,7 @@ fn incremental_crt_requires_an_explicit_static_driver_profile() {
     raw.push("--incremental".into());
     let incremental = capture(&raw);
     assert!(incremental.incremental_crt() && !incremental.no_incremental);
-    for other in ["--no-incremental", "-pie", "-shared", "-s", "--gc-sections", "--no-eh-frame-hdr", "-q"] {
+    for other in ["--no-incremental", "-pie", "-shared", "-r", "--no-eh-frame-hdr", "-q"] {
         raw.push(other.into());
         assert!(!capture(&raw).incremental_crt(), "{other}");
         raw.pop();
