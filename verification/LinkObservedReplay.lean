@@ -1,0 +1,85 @@
+import LinkObserved
+import LinkSnapshot
+
+open LinkObjects LinkObjects.Observed
+open System (FilePath)
+
+private def load (dir : FilePath) (route : String) : IO Observed.Record := do
+  let text ← IO.FS.readFile (dir / "observed")
+  unless text.endsWith "\n" do throw (IO.userError "truncated observation")
+  let count := ((← dir.readDir).toList.filter (·.fileName.startsWith "obs-unit-")).length
+  let raw ← (List.range count).mapM fun n => IO.FS.readBinFile (dir / s!"obs-unit-{n}")
+  return ⟨route,(text.splitOn "\n").dropLast,raw⟩
+
+private def negative (r : Observed.Record) (v : Invocation) (report : LinkInputs.Report)
+    (i : LinkResolve.Input) : IO Unit := do
+  if let .ok _ := identify r v report i then
+    throw (IO.userError "accepted modified observed call or input")
+
+private def replaceLine (r : Observed.Record) (key replacement : String) : Observed.Record :=
+  {r with lines := r.lines.map (fun s => if s.startsWith key then replacement else s)}
+
+def main : IO Unit := do
+  let stdin ← IO.getStdin
+  let mut last := none
+  let mut kinds := []
+  let mut full := 0
+  let mut warm := 0
+  let mut refused := 0
+  let mut members := 0
+  let mut units := 0
+  repeat
+    let line ← stdin.getLine
+    if line.isEmpty then break
+    let route :: path :: reference :: root :: args := line.trim.splitOn " "
+      | throw (IO.userError "incomplete invocation")
+    let dir := FilePath.mk root
+    let v ← snapshot dir args
+    let cmd ← IO.ofExcept (LinkConfig.parse args)
+    let src ← IO.ofExcept (v.inputs cmd)
+    let report : LinkInputs.Report := ⟨cmd.regular,cmd.archive,cmd.script,src⟩
+    let r ← load dir route
+    let file ← IO.FS.readBinFile path
+    let i ← if route == "rejected" then do
+      IO.ofExcept (LinkInputs.check v report)
+      let seen := Seen.rejected file (← IO.FS.readBinFile reference)
+      IO.ofExcept (follows last seen)
+      let _ ← IO.ofExcept (accept [] ⟨src,seen,[]⟩)
+      pure (← IO.ofExcept (decode src.regular src.archive src.setting)).1
+    else do
+      let a ← IO.ofExcept (Driver.check v file)
+      let notes := (← IO.FS.readFile (dir / "dependencies")).splitOn " "
+      let c ← IO.ofExcept (Production.check a ⟨report,notes,← IO.FS.readBinFile (dir / "cache"),
+        ← IO.FS.readBinFile (dir / "replace")⟩)
+      pure c.job.source.input
+    let identified ← IO.ofExcept (identify r v report i)
+    let k := identified.val
+    kinds := k :: kinds
+    if !k.success then
+      refused := refused + 1
+      negative (replaceLine r "rollback " "rollback err") v report i
+    else
+      last := some file
+    if k.warm then
+      warm := warm + 1
+      negative {r with lines := r.lines.erase "cached"} v report i
+      negative {r with raw := [file]} v report i
+    else
+      full := full + 1
+      units := units + r.raw.length
+      members := members + src.archive.length
+      negative {r with raw := r.raw.reverse} v report i
+      negative (replaceLine r "selected " "selected 0") v report i
+      if !src.archive.isEmpty then
+        negative {r with raw := r.raw.dropLast} v report i
+    negative (replaceLine r "argv " "argv") v report i
+    negative (replaceLine r "config " "config") v report i
+    negative (replaceLine r "fast " "fast err") v report i
+    negative {r with lines := r.lines.dropLast} v report i
+    negative {r with route := if k.warm then "full" else "null"} v report i
+    if k.success then
+      negative (replaceLine r "commit " "commit err") v report i
+      negative (replaceLine r "publish " "publish err") v report i
+  unless [Kind.cold,.retry,.replace,.patch,.nullHit].all kinds.contains &&
+      refused > 0 && members > 0 do throw (IO.userError "missing observed paths")
+  IO.println s!"Observed {full} full preparations ({units} units, {members} members, {refused} refused) and {warm} fast completions."

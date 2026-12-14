@@ -37,7 +37,7 @@ export LEAN_PATH="$out"
         LinkBindingMir LinkBinding LinkRepairMir LinkRepair LinkBindingRepair \
         LinkComdatMir LinkComdat LinkClosureMir LinkClosure LinkDriver LinkProduction \
         LinkDispatchMir LinkDispatch LinkDispatchGraph LinkDispatchSites \
-        LinkTransactionMir LinkTransaction LinkRollbackMir LinkRollback LinkPipeline LinkCacheWireMir LinkCacheWire; do
+        LinkTransactionMir LinkTransaction LinkRollbackMir LinkRollback LinkPipeline LinkObserved LinkCacheWireMir LinkCacheWire; do
         lean -DwarningAsError=true -o "$out/$module.olean" "$module.lean"
     done
 )
@@ -105,6 +105,7 @@ if [[ "${1:-}" == --images ]]; then
     python3 verification/link_transaction.py --linker "$linker"
     lean -DwarningAsError=true --run verification/LinkReplay.lean < "$out/links"
     python3 verification/link_driver.py --linker "$linker" "$out/links"
+    python3 verification/link_observed.py --linker "$linker" --baseline "$out/links"
     python3 verification/link_rollback.py
     for corpus in full stress; do
         dir="$out/$corpus"
