@@ -51,6 +51,10 @@ pub struct Capture {
 }
 
 impl Capture {
+    pub fn pin(&self) -> &str {
+        &self.pin
+    }
+
     /// Discard the previous image before reading the next. Only an exact
     /// match against a newly authenticated blob can share its allocation.
     pub fn load(&self, previous: Option<crate::Replay>) -> Result<crate::Replay, String> {

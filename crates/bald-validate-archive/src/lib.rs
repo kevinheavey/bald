@@ -97,6 +97,7 @@ type Exports<'a> = BTreeMap<Name<'a>, (Strength, u8, u8)>;
 
 #[derive(Default)]
 struct Object<'a> {
+    member: Option<dynamic::Member<'a>>,
     bytes: &'a [u8],
     definitions: Vec<(Name<'a>, Strength)>,
     regular_winners: BTreeSet<Name<'a>>,
@@ -269,7 +270,7 @@ fn members<'a>(input: &Input<'a>) -> Result<Vec<Object<'a>>, Error> {
         {
             continue;
         }
-        let obj = Object::read(data, input.native_only).map_err(|error| match error {
+        let mut obj = Object::read(data, input.native_only).map_err(|error| match error {
             Error::Unsupported(reason) => Error::Unsupported(format!(
                 "archive member {:?} at {offset:#x}: {reason}",
                 String::from_utf8_lossy(member.name())
@@ -282,6 +283,7 @@ fn members<'a>(input: &Input<'a>) -> Result<Vec<Object<'a>>, Error> {
                 return Err(Error::Unsupported(format!("archive index mismatch at member {offset:#x}")));
             }
         }
+        obj.member = Some(dynamic::Member { index: i, name: member.name(), thin: member.is_thin() });
         objects.push(obj);
     }
     if index.next().is_some() {
@@ -389,6 +391,17 @@ fn ordered<'a>(
     };
     if let Some(scope) = dsos {
         scope.check(&operands, &objects, &selected)?;
+        if entry.is_none() {
+            // Record the actual selected occurrence, even when a repeated
+            // archive shares the very same immutable buffer.
+            scope.owners = selected
+                .iter()
+                .map(|&i| {
+                    let file = operands.partition_point(|op| op.objects.end <= i);
+                    (file, objects[i].member)
+                })
+                .collect();
+        }
     }
     Ok(selected.into_iter().map(|i| objects[i].bytes).collect())
 }

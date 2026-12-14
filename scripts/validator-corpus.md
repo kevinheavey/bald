@@ -479,6 +479,27 @@ Adding `--stale-controls` creates temporary hard links beside the work
 directory and changes inode change times, so reserve that option for
 completed histories in a writable location.
 
+### Profile a continuous Linux replay
+
+For an incremental sequence with trusted pins, measure all stages in
+one validator process. Give the final capture first, followed by its
+predecessors in chronological order. For example, from the workspace root
+
+```sh
+cargo run --release --locked -p bald-validate --example profile_history -- \
+    "$work/restart" "$restart_pin" --after "$work/cold" "$cold_pin" \
+    --after "$work/noop" "$noop_pin" --after "$work/leaf" "$leaf_pin" \
+    --after "$work/dependency" "$dependency_pin" > profile.json
+```
+
+Use the history harness above to check the order and allowed input
+changes. The example checks the supplied captures and prints JSON only
+after the whole sequence passes. It separates loading from validation,
+drops each output image and retains inputs for checked reuse. Linux
+`VmHWM` is a cumulative process peak. The RSS samples after dropping the
+last inputs and then the history include allocator retention. They do
+not measure live Rust allocations. Run separately from linker timings.
+
 ## Validate a Cargo workspace rebuild
 
 This command reuses [the benchmark fixture](bench-cargo-workspace.py)

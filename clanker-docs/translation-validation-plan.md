@@ -937,16 +937,26 @@ for the intended reason, and a clear boundary for missing evidence.
 Record the observed route. A clean fallback exercises recovery and
 cannot establish that replacement worked.
 
-**Start together** with 1, 5, 9 and 21. They use different evidence.
-Combine the first three in 12. Begin 22 whenever the first pinned inputs
-are available. Reorder later features according to failures in real builds.
+**Linux progress.** The [hosted publication tests](../crates/bald-validate/tests/hosted_publication.rs)
+cover 1, 2, 5, 9 and the combined history in 12. Regular archives take
+the replacement path. The thin case uses same-size patches. Recovery,
+the combined versioned rename and version script changes use full links.
+Two clients and eight publications replay from pins held by the test.
+The general ordered history checks in 11 remain open. Item 4 still needs
+mixed shrink and removal with address-taken references. Work on 21 has
+a [continuous replay profiler](../scripts/validator-corpus.md#profile-a-continuous-linux-replay).
+Shared workspace runs cannot set dedicated runner budgets.
+
+**Next in parallel** are 3, 6, 10 and 11. Use 13 to identify real script
+requirements for 7. Begin 22 whenever the first pinned inputs are
+available. Reorder later features according to failures in real builds.
 
 ### A. Identify what changed inside a library
 
 Build on the [archive edits](../scripts/verify-validator-archive-edits.py)
 and [two-object publications](../crates/bald-validate/tests/hosted_publication.rs).
-Both work separately. The new case changes the exported definitions
-of several selected archive members in a hosted shared library.
+The combined case changes the exported definitions of several selected
+archive members in a hosted shared library.
 
 | # | Work | Evidence needed to close it |
 | --- | --- | --- |

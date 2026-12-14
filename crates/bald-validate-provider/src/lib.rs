@@ -6,6 +6,7 @@
 pub mod binding;
 pub mod executable;
 pub mod lookup;
+pub mod upgrade;
 
 use bald_validate_dynsym::{Export, Library};
 use bald_validate_elf::{Elf, ReadError, Section, Symbol, hash, parse_pie};

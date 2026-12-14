@@ -16,7 +16,10 @@ pub fn check_output(cmd: &Invocation, out: &bald_validate_elf::Elf<'_>) -> Resul
     Ok(())
 }
 
-pub fn with_client<R>(cmd: &Invocation, validate: impl FnOnce(&[&[u8]], Request<'_>) -> R) -> Result<R, ReadError> {
+pub fn with_client<R>(
+    cmd: &Invocation,
+    validate: impl FnOnce(&[&[u8]], Request<'_>, Vec<bald_validate_invocation::Origin>) -> R,
+) -> Result<R, ReadError> {
     if cmd.shared && (cmd.interpreter.is_some() || cmd.entry.is_some() || cmd.gc_sections && !cmd.plugin() || cmd.pie) {
         return Err(Unsupported("unsupported hosted shared object entry, interpreter, GC or PIE".into()));
     }
@@ -76,7 +79,7 @@ pub fn with_client<R>(cmd: &Invocation, validate: impl FnOnce(&[&[u8]], Request<
         }),
         now: cmd.unchecked.iter().any(|f| f == "-z now"),
     };
-    Ok(validate(&selected.objects, request))
+    Ok(validate(&selected.objects, request, selected.owners))
 }
 
 pub fn library_request(cmd: &Invocation) -> Result<bald_validate_dynsym::Request<'_>, ReadError> {

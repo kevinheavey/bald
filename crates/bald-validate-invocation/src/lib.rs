@@ -322,9 +322,19 @@ impl Files<'_> {
     }
 }
 
+/// Stable across archive size changes. The argument position separates
+/// repeated files and the physical ordinal separates duplicate names.
+#[derive(PartialEq, Eq)]
+pub struct Origin {
+    pub path: PathBuf,
+    pub position: usize,
+    pub member: Option<(usize, Vec<u8>, bool)>,
+}
+
 /// Hosted input occurrences. The caller must validate the dynamic
 /// providers, as-needed decisions, interpreter and output options separately.
 pub struct DynamicInputs<'a> {
+    pub owners: Vec<Origin>,
     pub objects: Vec<&'a [u8]>,
     pub dsos: Vec<&'a Input>,
 }
@@ -378,5 +388,14 @@ pub fn select_dynamic(cmd: &Invocation) -> Result<DynamicInputs<'_>, bald_valida
     if dsos.iter().any(|arg| arg.state.static_only) {
         return Err(Unsupported("shared object in static search mode".into()));
     }
-    Ok(DynamicInputs { objects: selected.objects, dsos })
+    let owners = selected
+        .owners
+        .into_iter()
+        .map(|(position, member)| Origin {
+            path: cmd.inputs[position].path.clone(),
+            position,
+            member: member.map(|m| (m.index, m.name.to_vec(), m.thin)),
+        })
+        .collect();
+    Ok(DynamicInputs { objects: selected.objects, dsos, owners })
 }

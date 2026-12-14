@@ -280,7 +280,7 @@ impl Layout {
         image: &Elf<'_>,
         grown: &BTreeMap<Input, &[u8]>,
     ) -> Result<Self, Error> {
-        self.aligned_for_edits(objects, image, grown, &mut BTreeMap::new(), false)
+        self.aligned_for_edits(objects, image, grown, &Prior::default(), &mut BTreeMap::new(), false)
     }
 
     pub fn aligned_for_edits(
@@ -288,13 +288,14 @@ impl Layout {
         objects: &[Elf<'_>],
         image: &Elf<'_>,
         grown: &BTreeMap<Input, &[u8]>,
+        prior: &Prior,
         text: &mut BTreeMap<usize, Released>,
         plugin: bool,
     ) -> Result<Self, Error> {
         if !plugin && text.is_empty() && !bald_validate_elf::dynamic::is_client(image) {
             return Ok(self);
         }
-        // An uncollected DSO with a single edited object retains input
+        // An uncollected DSO with matching origins retains input
         // order. Rebuild only the ordinary text groups for its old slots.
         if !text.is_empty() && self.groups.is_empty() && self.gnu {
             for (&(file, section), &(name, _)) in &self.offsets {
@@ -344,6 +345,8 @@ impl Layout {
             } else {
                 for i in members {
                     let size = grown.get(&(file, i)).map_or(input[i].size, |s| s.len() as u64);
+                    // A sibling object may still occupy its original code slots.
+                    let size = prior.text.get(&(file, i)).copied().unwrap_or(size);
                     slots.push((i, size, input[i].align.max(1)));
                 }
             }
