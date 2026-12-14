@@ -1,0 +1,95 @@
+import LinkDispatchSites
+
+open LinkDispatch LinkDispatch.Graph
+
+abbrev Result := Except String
+abbrev Choices := List (Nat × String)
+
+private def bb (s : String) : Result Nat := do
+  unless s.startsWith "bb" do throw s
+  let some n := (s.drop 2).toNat? | throw s
+  return n
+
+private def successors (term : String) : Result (List (String × Nat)) := do
+  if term == "return;" || term == "unreachable;" then return []
+  if term.startsWith "goto -> " && term.endsWith ";" then
+    return [("", ← bb ((term.drop 8).dropRight 1))]
+  let [op, tail] := term.splitOn " -> [" | throw term
+  unless tail.endsWith "];" do throw term
+  let targets := (tail.dropRight 2).splitOn ", "
+  if op.startsWith "switchInt(" then
+    targets.mapM fun arm => do
+      let [key, dest] := arm.splitOn ": " | throw arm
+      unless key == "otherwise" || key.toNat?.isSome do throw arm
+      return (key, ← bb dest)
+  else
+    let [normal, unwind] := targets | throw term
+    let [tag, dest] := normal.splitOn ": " | throw term
+    unless (tag == "return" || tag == "success") &&
+        (unwind == "unwind continue" || unwind == "unwind unreachable" || unwind.startsWith "unwind: bb") do throw term
+    return [("", ← bb dest)]
+
+private def parse (mir name : String) (labels : Labels) (forced : Choices) : Result Code := do
+  let [_, rest] := mir.splitOn ("\nfn " ++ name ++ "(") | throw s!"function {name}"
+  let body := (rest.splitOn "\n}").head!
+  let mut code : Code := []
+  let mut choices : Choices := []
+  let mut expected := 0
+  for chunk in (body.splitOn "\n    bb").drop 1 do
+    let header :: lines := chunk.splitOn "\n" | throw chunk
+    let cleanup := header.endsWith " (cleanup): {"
+    let some pc := (header.takeWhile Char.isDigit).toNat? | throw header
+    unless pc == expected do throw s!"unexpected block {pc}"
+    expected := expected + 1
+    if cleanup then continue
+    unless header == s!"{pc}: " ++ "{" do throw header
+    let some term := (lines.takeWhile (· != "    }")).getLast? | throw header
+    let mut events := []
+    if let some (snippet, event) := labels.sites.lookup pc then
+      unless (chunk.splitOn snippet).length > 1 do throw s!"missing {snippet}"
+      events := [event]
+    let mut edges := []
+    for (arm, dest) in ← successors term.trim do
+      choices := (pc, arm) :: choices
+      if (forced.lookup pc).getD arm == arm then
+        let es := labels.arms.filterMap fun (n, key, e) =>
+          if n == pc && key == arm then some e else none
+        edges := (dest, es) :: edges
+    code := (pc, ⟨events, term.trim == "return;", edges⟩) :: code
+  unless !code.isEmpty && labels.sites.all (fun s => (code.lookup s.1).isSome) &&
+      labels.arms.all (fun (n, k, _) => choices.contains (n, k)) &&
+      forced.all choices.contains &&
+      code.all (fun b => b.2.edges.all (fun e => (code.lookup e.1).isSome)) do
+    throw s!"invalid labels or edges for {name}"
+  return code
+
+private def audit (mir name : String) (labels : Labels) (table : List Trace)
+    (variants : List Choices := [[]]) : IO Unit := do
+  let gs ← IO.ofExcept (variants.mapM (parse mir name labels))
+  unless check gs table do throw (IO.userError s!"inexact dispatch table for {name}")
+  if check gs table.tail || check gs ([.classify, .classify] :: table) then
+    throw (IO.userError s!"accepted a modified table for {name}")
+
+def main (args : List String) : IO Unit := do
+  let [path] := args | throw (IO.userError "expected MIR directory")
+  let dir := System.FilePath.mk path
+  let fast ← IO.FS.readFile (dir / "fast-relink.mir")
+  let elf ← IO.FS.readFile (dir / "elf-relink.mir")
+  let driver ← IO.FS.readFile (dir / "elf-driver.mir")
+  -- is_err() and the later discriminant inspect the same patch Result.
+  audit fast "complete_fast_relink_mode" modeLabels Mir.mode
+    [[(27,"0"), (30,"0")], [(27,"otherwise"), (30,"1")]]
+  audit fast "complete_fast_relink_mode::{closure#1}" publishLabels Mir.publish
+  audit elf "complete" completeLabels Mir.complete
+  audit elf "complete::{closure#0}" postLabels Mir.post
+  audit driver "link" outerLabels Mir.outer
+  audit driver "fast_relink" fastLabels Mir.fast
+  audit driver "link_inner" innerLabels Mir.inner
+  audit driver "link_full" fullLabels Mir.full
+  audit driver "link_expanded" expandedLabels Mir.expanded
+  -- Both pool tests inspect the same FastRelinkCheck.
+  let staged := fun t v => audit driver "link_full_two_stage" stagedLabels t v
+  staged Mir.precreated [[(15,"0"), (18,"otherwise"), (41,"otherwise"), (44,"0")]]
+  staged Mir.bootstrap [[(15,"otherwise"), (18,"0"), (41,"1"), (44,"otherwise")]]
+  staged Mir.completed [[(15,"otherwise"), (18,"0"), (41,"otherwise"), (44,"0")]]
+  IO.println "Lean checked all 12 dispatch tables against rustc MIR and rejected 24 altered tables."

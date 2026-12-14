@@ -1,0 +1,148 @@
+import LinkDispatchGraph
+
+/-! Reviewed MIR event sites and correlated switch choices. The replay
+reads edges directly from rustc and compares against the generated tables. -/
+namespace LinkDispatch.Graph
+
+structure Labels where
+  sites : List (Nat × String × Event)
+  arms : List (Nat × String × Event)
+
+def modeLabels : Labels := ⟨
+  [(4, " = commit_null(", .commitNull),
+   (12, "::Some(move _26)", .success),
+   (20, "::None", .decline),
+   (21, "::Some(move _42)", .failure),
+   (24, " = patch_output_beside(", .patch),
+   (25, "::and_then", .publishOnOk),
+   (28, "OutputTransaction::discard(", .discard),
+   (39, " = commit_patch(", .commitPatch),
+   (45, "::Some(move _79)", .success),
+   (49, "::None", .decline),
+   (70, "::None", .decline)],
+  [(0, "0", .full),
+   (0, "1", .nullLink),
+   (0, "2", .patchLink),
+   (5, "0", .ok),
+   (5, "1", .err),
+   (14, "0", .other),
+   (14, "otherwise", .missing),
+   (30, "0", .ok),
+   (30, "1", .err)]⟩
+
+def publishLabels : Labels := ⟨
+  [(0, "OutputTransaction::publish(", .publish),
+   (1, "::map::<", .mapDirty)],
+  []⟩
+
+def completeLabels : Labels := ⟨
+  [(6, "OutputTransaction::discard(", .discard),
+   (19, "::Some(move _33)", .success),
+   (26, "::recover(", .recover),
+   (27, "::None", .decline),
+   (29, " = run(", .replace),
+   (32, "::Some(move _50)", .success),
+   (41, "complete_fast_relink_mode(", .mode),
+   (44, "::recover(", .recover),
+   (45, "::None", .decline),
+   (46, "::and_then", .andThen),
+   (47, "::Some(move _72)", .propagate),
+   (90, "::apply(", .lazy)],
+  [(0, "1", .hasLazy),
+   (0, "0", .noLazy),
+   (4, "0", .ok),
+   (4, "1", .err),
+   (28, "1", .hasReplace),
+   (28, "0", .noReplace),
+   (30, "0", .ok),
+   (30, "1", .err),
+   (42, "1", .some),
+   (42, "0", .none)]⟩
+
+def postLabels : Labels := ⟨
+  [(24, "::context::<", .requireMap),
+   (28, " = replay(", .replay),
+   (29, "::from_residual(", .failure),
+   (32, "::from_residual(", .failure),
+   (35, "::Ok(const ())", .success)],
+  [(21, "0", .noMap),
+   (21, "1", .mapFile),
+   (26, "0", .ok),
+   (26, "1", .err),
+   (31, "0", .ok),
+   (31, "1", .err)]⟩
+
+def innerLabels : Labels := ⟨
+  [(28, "FastRelinkCheck::PrecreatedPostPool", .precreated),
+   (29, "FastRelinkCheck::BootstrapPool", .bootstrap),
+   (30, "_0 = link_full_two_stage", .twoStage),
+   (31, " = fast_relink(", .fast),
+   (33, "_0 = move _48;", .propagate),
+   (51, "FastRelinkCheck::AlreadyCompleted", .completed),
+   (77, "::from_residual(", .failure),
+   (86, "::from_residual(", .failure),
+   (93, "_0 = Par::install", .singleStage),
+   (97, "::call_mut(", .singleStage),
+   (98, "_0 = Par::scope", .singleStage)],
+  [(32, "0", .none),
+   (32, "1", .some)]⟩
+
+def fullLabels : Labels := ⟨
+  [(21, "::from_residual(", .failure),
+   (22, " = expand_inputs", .expand),
+   (26, "::from_residual(", .failure),
+   (31, "::from_residual(", .failure),
+   (35, " = apply_expanded_scripts(", .scripts),
+   (39, "::from_residual(", .failure),
+   (44, " = append_implied_inputs(", .implied),
+   (48, "::from_residual(", .failure),
+   (55, "::from_residual(", .failure),
+   (57, "_0 = Par::install", .expanded),
+   (58, "::call_once(", .expanded)],
+  []⟩
+
+def expandedLabels : Labels := ⟨
+  [(0, " = prepare_link_expanded(", .prepare),
+   (4, "_0 = finish_link_expanded(", .finish),
+   (5, "::from_residual(", .failure)],
+  [(2, "0", .ok),
+   (2, "1", .err)]⟩
+
+def outerLabels : Labels := ⟨
+  [(14, " = link_inner", .inner),
+   (15, "::with_kind(", .classify),
+   (37, "_0 = move _26;", .propagate)],
+  []⟩
+
+def fastLabels : Labels := ⟨
+  [(2, "::call(", .cached),
+   (3, "Par::install", .cached),
+   (6, "_0 = bald_elf_relink::complete(", .complete)],
+  []⟩
+
+def stagedLabels : Labels := ⟨
+  [(9, "::from_residual(", .failure),
+   (21, "::Err(copy _34)", .failure),
+   (23, " = fast_relink(", .fast),
+   (30, "_0 = move _43;", .propagate),
+   (39, "::from_residual(", .failure),
+   (45, " = fast_relink(", .fast),
+   (52, "_0 = move _74;", .propagate),
+   (63, "::from_residual(", .failure),
+   (64, "Par::install::<(Option<CompactArena", .expand),
+   (68, "::from_residual(", .failure),
+   (73, "::from_residual(", .failure),
+   (76, " = apply_expanded_scripts(", .scripts),
+   (80, "::from_residual(", .failure),
+   (93, " = append_implied_inputs(", .implied),
+   (97, "::from_residual(", .failure),
+   (102, "::Err(copy _165)", .failure),
+   (112, "::from_residual(", .failure),
+   (119, "::from_residual(", .failure),
+   (123, "_0 = Par::install", .expanded)],
+  [(25, "0", .none),
+   (25, "1", .some),
+   (46, "0", .none),
+   (46, "1", .some)]⟩
+
+end LinkDispatch.Graph
