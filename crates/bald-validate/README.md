@@ -987,7 +987,9 @@ export BALD_INTERNAL_TEST_VALIDATOR="$PWD/target/debug/bald-validate"
 cargo test --locked -p bald-validate --tests
 python3 scripts/verify-static-link-core.py --linker target/debug/bald-elf --validator target/debug/bald-validate
 python3 scripts/verify-static-relink-closure.py --binary target/debug/bald-elf --validator target/debug/bald-validate
-python3 scripts/verify-validator-edits.py --linker target/debug/bald-elf --validator target/debug/bald-validate
+cargo build --locked -p bald-validate-capture --example link_snapshot
+python3 scripts/verify-validator-edits.py --linker target/debug/bald-elf --validator target/debug/bald-validate \
+  --snapshot target/debug/examples/link_snapshot
 cargo test --locked -p bald-test-support-fuzz --example fuzz-incremental validate_generated_edits -- --ignored
 ```
 
@@ -1003,6 +1005,10 @@ The edit driver requires the expected full, patch, re-placement or null
 route. For each GC stage it validates both the incremental image and a
 fresh non-incremental Bald link against the current inputs, compares
 coverage and checks execution against GNU ld and the expected status.
+With `--snapshot`, the same incremental link also produces a sealed
+capture. Replay must match the coverage from the raw objects at every
+stage, including weak caller edits, detached cycles, archive member changes
+and transfers of symbol ownership. A full rebuild starts a new capture chain.
 The unaligned field case uses the same reserved layout on both sides
 and compares every byte. It also checks that only the eight-byte field
 can change across edits.

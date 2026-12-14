@@ -68,6 +68,7 @@ def link(work, command, env, route):
     observed = re.findall(r"^bald:\s+(startup|null-link|patch-link|replace-link):", run.stderr, re.M)
     expected = "startup" if route == "full" else f"{route}-link"
     require(run.returncode == 0 and observed == [expected], f"{work.name}: expected {expected}\n{run.stderr}")
+    return run.stdout
 
 
 def validate(work, validator, image, reason=None):
