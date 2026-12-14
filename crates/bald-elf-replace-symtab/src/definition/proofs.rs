@@ -48,19 +48,22 @@ fn live_owners_publish_the_winning_body_and_pin() {
     assert!(def.name == name);
     let offset: u32 = kani::any();
     let output_section = |value| if value < split { 7 } else { 8 };
-    let rows = def.rows(offset, output_section, |_| unreachable!());
+    let thunk_size: u64 = kani::any();
+    let rows = def.rows(offset, thunk_size, output_section, |_| unreachable!());
     let Some(body) = body else {
         assert!(rows.is_err());
         return;
     };
     let (ordinary, exported) = rows.unwrap();
     // Decode each ELF field independently at its wire offset.
-    for (encoded, address) in [(ordinary.encode(), body), (exported.encode(), if local { body } else { pin })] {
+    let address = if local { body } else { pin };
+    let extent = if address == body { size } else { thunk_size };
+    for (encoded, address, bytes) in [(ordinary.encode(), body, size), (exported.encode(), address, extent)] {
         assert!(encoded[..4] == offset.to_le_bytes());
         assert!(encoded[4] == input[4] && encoded[5] == 0);
         assert!(u16::from_le_bytes([encoded[6], encoded[7]]) == if address < split { 7 } else { 8 });
         assert!(encoded[8..16] == address.to_le_bytes());
-        assert!(encoded[16..] == size.to_le_bytes());
+        assert!(encoded[16..] == bytes.to_le_bytes());
     }
     kani::cover!(!local && pin < split && body >= split, "a pinned global moves to another output section");
 }
