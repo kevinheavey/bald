@@ -215,7 +215,7 @@ impl Invocation {
                 && (!self.shared || (self.soname.is_some() || self.plugin()) && self.uses_dsos())
                 && (!self.pie || self.interpreter.is_some() && self.uses_dsos())
                 && self.unchecked.iter().all(|flag| {
-                    matches!(flag.as_str(), "-z relro" | "-z now" | "-O1")
+                    matches!(flag.as_str(), "-z relro" | "-z now" | "-z lazy" | "-O1")
                         || self.plugin() && flag == "--no-undefined-version"
                         || flag == "--strip-debug"
                             && (self.plugin()

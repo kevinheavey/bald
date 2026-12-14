@@ -61,6 +61,7 @@ fn successive_moves_match_the_entire_old_name() {
     let check = |name: &'static [u8]| {
         checked_jump(
             32,
+            false,
             27i32.to_le_bytes(),
             Some(48),
             |addr| (addr == 48).then_some(b"foo".as_slice()),

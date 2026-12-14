@@ -215,6 +215,7 @@ ret
                 search: Some(Search::Runpath(b"$ORIGIN")),
                 hashes: HashStyle::Both,
                 now: false,
+                legacy_dtags: false,
             };
             let (_, client) = validate_client(&[&inputs[0].bytes], &app.image, request, false).unwrap();
             let needed = if retain { vec![0, 1] } else { vec![0] };
@@ -338,6 +339,7 @@ fn diamond_search_and_version_binding_follow_distinct_loader_rules() {
                 search: Some(tag),
                 hashes: HashStyle::Both,
                 now: false,
+                legacy_dtags: false,
             };
             let (_, client) = validate_client(&[&inputs[0].bytes], &app.image, request, false).unwrap();
             assert_eq!(client.needed(), if retained { vec![0, 1, 2] } else { vec![1, 2] });

@@ -273,9 +273,12 @@ fn incremental_provider(additions: usize) {
     let entry = u64::from_le_bytes(row[8..16].try_into().unwrap());
     let text = section(b".text");
     let jump = text.offset + (entry - text.addr);
+    let prefix = if bald_validate_elf::properties::ibt(&elf).unwrap() { 4 } else { 0 };
+    let width = prefix + 5u64;
+    let jump = jump + prefix;
     assert_eq!(moved.image[jump as usize], 0xe9);
-    assert_eq!(row[16..], 5u64.to_le_bytes());
-    assert!(plus.size > 5);
+    assert_eq!(row[16..], width.to_le_bytes());
+    assert!(plus.size > width);
     let body_size = plus.size.to_le_bytes();
     let size_at = rows.offset as usize + i * 24 + 16;
     let frame = section(b".eh_frame");
@@ -297,7 +300,7 @@ fn incremental_provider(additions: usize) {
     moved.image[size_at..size_at + 8].copy_from_slice(&body_size);
     let err = history.validate(&moved).unwrap_err();
     assert!(matches!(&err, Error::Contradiction(s) if s.contains("wrong shared export")), "{err}");
-    moved.image[size_at..size_at + 8].copy_from_slice(&5u64.to_le_bytes());
+    moved.image[size_at..size_at + 8].copy_from_slice(&width.to_le_bytes());
     history.validate(&moved).unwrap();
     run(53 + 9 * additions as u32);
 }
@@ -349,7 +352,9 @@ int main(void) {
     run(0, true);
     let entry = slot(&cold.image, b"plus").0;
     let text = section(&cold.image, b".text");
-    let jump = text.offset + entry - text.addr;
+    let text_image = bald_validate_elf::parse_pie(&cold.image).unwrap();
+    let prefix = if bald_validate_elf::properties::ibt(&text_image).unwrap() { 4 } else { 0 };
+    let jump = text.offset + entry - text.addr + prefix;
     let mut previous = cold.image.clone();
     for n in [4, 12, 25, 1] {
         let mut edit = publish("replace-link", Some(&source(n, true)));
@@ -372,16 +377,16 @@ int main(void) {
             assert_ne!(old, new);
             assert_ne!(slot(&previous, b"second").0, other);
             for wrong in [old, other] {
-                let rel = i32::try_from(wrong - (entry + 5)).unwrap();
+                let rel = i32::try_from(wrong - (entry + prefix + 5)).unwrap();
                 damage(&mut history, &mut edit, jump + 1, &rel.to_le_bytes(), "invalid forwarding jump");
             }
             let retired = offset + old - start;
             assert_eq!(edit.image[retired as usize], 0xcc);
-            damage(&mut history, &mut edit, retired, &[previous[retired as usize]], "retired shared code");
+            damage(&mut history, &mut edit, retired, &[previous[retired as usize]], "unexplained retired code");
         }
         if n == 1 {
             assert!(size < slot(&previous, b"plus").1);
-            damage(&mut history, &mut edit, tail, &[0x90], "retired shared code");
+            damage(&mut history, &mut edit, tail, &[0x90], "unexplained retired code");
         }
         history.validate(&edit).unwrap();
         run(n, true);

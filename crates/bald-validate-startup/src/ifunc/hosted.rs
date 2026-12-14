@@ -93,7 +93,7 @@ pub fn check(
         plan.plt_tail = n;
         suffix(view, b".rela.plt", n)?
     };
-    table.slots(plt, got, initializers)?;
+    table.slots(image, plt, got, initializers)?;
     let mut pointers = BTreeMap::new();
     let mut called = BTreeSet::new();
     for (file, obj) in objects.iter().enumerate() {

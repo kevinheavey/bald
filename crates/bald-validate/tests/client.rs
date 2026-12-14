@@ -101,6 +101,7 @@ fn request<'a>(libraries: &'a [Dependency<'a>]) -> Request<'a> {
     Request {
         libraries,
         now: false,
+        legacy_dtags: false,
         interpreter: Some(INTERP.as_bytes()),
         search: Some(Search::Runpath(SEARCH.as_bytes())),
         hashes: HashStyle::Both,

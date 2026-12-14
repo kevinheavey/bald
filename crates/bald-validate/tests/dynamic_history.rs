@@ -193,6 +193,7 @@ impl Stage {
             search: Some(Search::Runpath(b"$ORIGIN")),
             hashes: Both,
             now: self.now,
+            legacy_dtags: false,
         };
         let opts = Options { reserved: true, pie: Some(self.mode), ..Options::default() };
         let (coverage, _) = validate_client_with_layout(&[&self.object], image, req, &opts)?;
@@ -452,8 +453,14 @@ _start: mov $60,%eax; xor %edi,%edi; syscall
         ],
     );
     let deps = [Dependency { library: &library, as_needed: false }];
-    let request =
-        Request { libraries: &deps, interpreter: Some(LOADER.as_bytes()), search: None, hashes: Both, now: false };
+    let request = Request {
+        libraries: &deps,
+        interpreter: Some(LOADER.as_bytes()),
+        search: None,
+        hashes: Both,
+        now: false,
+        legacy_dtags: false,
+    };
     let opts = Options { reserved: true, pie: Some(Mode::Relr), ..Options::default() };
     let validate = |image: &[u8]| {
         validate_client_with_layout(&[&object], image, request, &opts)
@@ -574,8 +581,14 @@ fn packed_edits_match_fresh_images() {
         "liba.so",
         "entry.o",
     ];
-    let request =
-        Request { libraries: &deps, interpreter: Some(LOADER.as_bytes()), search: None, hashes: Both, now: false };
+    let request = Request {
+        libraries: &deps,
+        interpreter: Some(LOADER.as_bytes()),
+        search: None,
+        hashes: Both,
+        now: false,
+        legacy_dtags: false,
+    };
     let options = Options { driver: Some(Driver::Gnu), replaced: true, pie: Some(Mode::Relr), ..Options::default() };
     let mut prior = Vec::<(Vec<u8>, Vec<u8>)>::new();
     // Slots 63 and 64 straddle the first bitmap's upper boundary.

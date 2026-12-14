@@ -30,8 +30,8 @@ pub struct Request<'a> {
     pub interpreter: Option<&'a [u8]>,
     pub search: Option<Search<'a>>,
     pub hashes: HashStyle,
-    /// True for -z now, false for the default lazy binding.
-    pub now: bool,
+    pub now: bool,          // -z now
+    pub legacy_dtags: bool, // --disable-new-dtags, even without a search path
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -302,7 +302,7 @@ pub fn check<'a>(
         exports.plugin,
         reserved,
     )?;
-    exports.tags(image, &mut view, &mut names, request.now, prefix.static_tls)?;
+    exports.tags(image, &mut view, &mut names, request.now, prefix.static_tls, !lld && request.legacy_dtags)?;
     let local = dispatch::local_slots(image, &prefix, reserved, stub, tls_spare)?;
 
     let abi = if mode == bald_validate_pie::Mode::Relr {

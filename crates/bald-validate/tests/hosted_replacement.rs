@@ -592,6 +592,8 @@ fn new_import_after_a_copy_moves_dynamic_tables_and_main() {
     let code = section(b".bald.text");
     let stub = code.offset + code.size - 8;
     let entry = out.entry;
+    let start = &edit.image[entry as usize..];
+    let main_field = if start.starts_with(&[0xf3, 0x0f, 0x1e, 0xfa]) { 27 } else { 23 };
     let original = initial_elf.symbols.iter().find(|s| s.name == b"main").unwrap().value;
     let main = out.symbols.iter().find(|s| s.name == b"main").unwrap().value;
     assert_eq!(main, code.addr);
@@ -611,7 +613,7 @@ fn new_import_after_a_copy_moves_dynamic_tables_and_main() {
         (original, "forwarding jump"),
         (original + 1, "forwarding jump"),
         (original + 5, "unexplained released code"),
-        (entry + 23, "relocation"),
+        (entry + main_field, "relocation"),
         (code.offset + 16, "relocation"),
         (stub, "replacement text tail"),
         (stub + 2, "GLOB_DAT"),

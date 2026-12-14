@@ -55,7 +55,7 @@ jobs:
       - uses: ./.github/actions/pinned-ubuntu
         with:
           disable-host-core-handler: 'false'
-          packages: clang lld sccache
+          packages: clang lld llvm sccache
       - name: Check both directions of the Cargo graph
         run: |
           python3 scripts/test_validator_dependencies.py

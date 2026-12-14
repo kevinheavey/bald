@@ -87,6 +87,7 @@ pub fn with_client<R>(
     }
     let libraries =
         providers.iter().map(|(library, as_needed)| Dependency { library, as_needed: *as_needed }).collect::<Vec<_>>();
+    let binding = cmd.unchecked.iter().map(String::as_str).rfind(|s| matches!(*s, "-z now" | "-z lazy"));
     let request = Request {
         libraries: &libraries,
         hashes,
@@ -94,7 +95,8 @@ pub fn with_client<R>(
         search: cmd.rpath.as_deref().map(|value| {
             if cmd.legacy_rpath { Search::Rpath(value.as_bytes()) } else { Search::Runpath(value.as_bytes()) }
         }),
-        now: cmd.unchecked.iter().any(|f| f == "-z now"),
+        legacy_dtags: cmd.legacy_rpath,
+        now: binding == Some("-z now"),
     };
     Ok(validate(&selected.objects, request, selected.owners))
 }

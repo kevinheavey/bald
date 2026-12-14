@@ -204,7 +204,7 @@ pub(crate) fn parse(driver: Driver, words: &[String]) -> Result<Flags<'_>, Error
                 "separate-code" => flags.placement.separate_code = true,
                 "pack-relative-relocs" => flags.relr = true,
                 opt @ ("execstack" | "noexecstack") => flags.execstack = Some(opt == "execstack"),
-                opt @ ("relro" | "now" | "text") => flags.unchecked.push(format!("-z {opt}")),
+                opt @ ("relro" | "now" | "lazy" | "text") => flags.unchecked.push(format!("-z {opt}")),
                 opt => return Err(Unsupported(format!("linker option -z {opt}"))),
             },
             "-dynamic-linker" | "--dynamic-linker" => flags.interpreter = Some(next()?),

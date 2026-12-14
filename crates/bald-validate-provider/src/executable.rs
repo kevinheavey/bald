@@ -139,9 +139,13 @@ impl<'a> Exports<'a> {
         names: &mut BTreeSet<&'b [u8]>,
         now: bool,
         static_tls: bool,
+        legacy: bool,
     ) -> Result<(), ReadError> {
         let mode = if now { elf::DF_BIND_NOW } else { 0 } | if static_tls { elf::DF_STATIC_TLS } else { 0 };
-        if mode != 0 {
+        // GNU ld uses the standalone tag unless static TLS requires DT_FLAGS.
+        if legacy && now && !static_tls {
+            view.tags.require(elf::DT_BIND_NOW, 0)?;
+        } else if mode != 0 {
             view.tags.require(elf::DT_FLAGS, u64::from(mode))?;
         }
         names.extend(self.script.verify_nodes(view, self.soname.unwrap_or_default())?);
@@ -245,7 +249,7 @@ impl<'a> Exports<'a> {
             }
             // This profile has independently decoded an x86-64 E9 rel32
             // at the old entry. Only the ordinary symbol spans the body.
-            (entry, 5)
+            (entry, if bald_validate_elf::properties::ibt(image)? { 9 } else { 5 })
         } else {
             (value, symbol.size)
         };

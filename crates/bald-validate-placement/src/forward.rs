@@ -11,10 +11,11 @@ pub struct Forwarders {
     // Distinct, non-overlapping strong functions at their own entry addresses.
     functions: BTreeMap<u64, (Identity, bool)>,
     jumps: BTreeMap<u64, u64>,
+    ibt: bool,
 }
 
 impl Forwarders {
-    pub(super) fn collect(objects: &[Elf<'_>], image: &Elf<'_>, locations: &Locations) -> Self {
+    pub(super) fn collect(objects: &[Elf<'_>], image: &Elf<'_>, locations: &Locations) -> Result<Self, Error> {
         let mut candidates = BTreeMap::new();
         for (file, obj) in objects.iter().enumerate() {
             for (sym, identity) in bald_validate_history::forward::candidates(file, obj) {
@@ -29,7 +30,8 @@ impl Forwarders {
             }
         }
         let functions = candidates.into_iter().filter_map(|(pc, c)| Some((pc, c?))).collect();
-        Self { functions, jumps: BTreeMap::new() }
+        let ibt = bald_validate_elf::properties::ibt(image).map_err(|e| Error::Contradiction(e.to_string()))?;
+        Ok(Self { functions, jumps: BTreeMap::new(), ibt })
     }
 
     pub(super) fn record(&mut self, pc: u64, bytes: &[u8], previous: Option<&Self>) -> Result<(), Error> {
@@ -41,7 +43,14 @@ impl Forwarders {
             }
             // Adjacent retired functions can share one gap. Each jump
             // independently needs a prior entry and a current body.
-            let [0xe9, a, b, c, d, ..] = &bytes[i..] else {
+            let code = if self.ibt {
+                bytes[i..]
+                    .strip_prefix(&[0xf3, 0x0f, 0x1e, 0xfa])
+                    .ok_or_else(|| Error::Contradiction("missing forwarding ENDBR64".into()))?
+            } else {
+                &bytes[i..]
+            };
+            let [0xe9, a, b, c, d, ..] = code else {
                 return Err(Error::Contradiction("unexplained bytes in re-placed code".into()));
             };
             let Some(old) = previous else {
@@ -51,6 +60,7 @@ impl Forwarders {
             let site = pc.checked_add(i as u64).ok_or_else(overflow)?;
             let valid = checked_jump(
                 site,
+                self.ibt,
                 [*a, *b, *c, *d],
                 old.jumps.get(&site).copied(),
                 |pc| old.functions.get(&pc).map(|(name, _)| name),
@@ -64,7 +74,7 @@ impl Forwarders {
             if self.jumps.insert(site, target).is_some() {
                 return Err(invalid());
             }
-            i += 5;
+            i += if self.ibt { 9 } else { 5 };
         }
         Ok(())
     }
@@ -77,13 +87,13 @@ impl Forwarders {
         objects: &[Elf<'_>],
         image: &Elf<'_>,
         locations: &Locations,
-        jumps: &[(u64, &Identity, &[u8; 5])],
+        jumps: &[(u64, &Identity, &[u8])],
     ) -> Result<Self, Error> {
         if jumps.is_empty() {
             return Ok(Self::default());
         }
         let mut old = Self::default();
-        let mut current = Self::collect(objects, image, locations);
+        let mut current = Self::collect(objects, image, locations)?;
         for &(pc, name, code) in jumps {
             old.functions.insert(pc, (name.clone(), false));
             current.record(pc, code, Some(&old))?;
@@ -158,15 +168,17 @@ fn a_forwarded_call_preserves_the_original_name() {
         Some(pc) => pc,
         None => site,
     };
+    let ibt: bool = kani::any();
     let approved = checked_jump(
         site,
+        ibt,
         rel.to_le_bytes(),
         previous,
         |pc| (present && pc == old_body).then_some(&original),
         |pc| (pc == body).then_some((&name, moved)),
     )
     .ok();
-    let next = i128::from(site) + 5;
+    let next = i128::from(site) + if ibt { 9 } else { 5 };
     let valid = next <= i128::from(u64::MAX) && next + i128::from(rel) == i128::from(body);
     let same_body = valid && present && moved && name == original;
     assert!(approved == same_body.then_some(body));

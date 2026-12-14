@@ -16,50 +16,50 @@ fn note<'a>(image: &Elf<'a>, output: bool) -> Result<Option<(Section<'a>, Proper
     let mut notes = image.sections.iter().copied().enumerate().filter(|(_, s)| s.name == b".note.gnu.property");
     let Some((index, s)) = notes.next() else { return Ok(None) };
     if notes.next().is_some()
-        || s.kind != elf::SHT_NOTE
         // Rust emits a non-allocated property note in its symbol-only
         // object. It still participates in the feature intersection.
         || s.flags != u64::from(elf::SHF_ALLOC) && (output || s.flags != 0)
-        || s.align != 8
         || !s.addr.is_multiple_of(8)
         || !s.offset.is_multiple_of(8)
-        || s.entsize != 0
-        || s.link != 0
-        || s.info != 0
+        || (s.kind, s.align, s.entsize, s.link, s.info) != (elf::SHT_NOTE, 8, 0, 0, 0)
+        || s.data.is_empty()
         || s.size != s.data.len() as u64
         || image.relas.iter().any(|r| r.section == index)
     {
         return Err("invalid or duplicate section".into());
     }
-    // One NT_GNU_PROPERTY_TYPE_0 note. Each supported 32-bit property has
-    // an eight-byte header and four bytes of zero padding on ELF64.
-    let rows = object::pod::slice_from_all_bytes::<[[u8; 4]; 4]>(s.data).map_err(|_| "partial note record")?;
-    let Some(([namesz, descsz, kind, owner], rows)) = rows.split_first() else {
-        return Err("missing note header".into());
-    };
-    if rows.is_empty()
-        || u32::from_le_bytes(*namesz) != 4
-        || u32::from_le_bytes(*descsz) as usize != s.data.len() - 16
-        || u32::from_le_bytes(*kind) != elf::NT_GNU_PROPERTY_TYPE_0
-        || owner != b"GNU\0"
-    {
-        return Err("invalid note header or descriptor length".into());
-    }
+    // glibc can concatenate several notes. Union their masks within this
+    // object before intersecting features across objects. Output has one note.
+    let mut rows = object::pod::slice_from_all_bytes::<[[u8; 4]; 4]>(s.data).map_err(|_| "partial note record")?;
     let mut result = Properties::default();
-    let mut prev = 0;
-    for row in rows {
-        let [kind, size, value, padding] = row.map(u32::from_le_bytes);
-        if kind <= prev || size != 4 || padding != 0 || output && value == 0 {
-            return Err(format!("invalid descriptor {kind:#x}"));
+    while let Some(([namesz, descsz, kind, owner], rest)) = rows.split_first() {
+        let len = u32::from_le_bytes(*descsz) as usize;
+        if u32::from_le_bytes(*namesz) != 4
+            || u32::from_le_bytes(*kind) != elf::NT_GNU_PROPERTY_TYPE_0
+            || owner != b"GNU\0"
+            || len == 0
+            || !len.is_multiple_of(16)
+            || output && len != std::mem::size_of_val(rest)
+        {
+            return Err("invalid note header or descriptor length".into());
         }
-        match kind {
-            elf::GNU_PROPERTY_1_NEEDED if value <= 1 => result.needed = value,
-            elf::GNU_PROPERTY_X86_FEATURE_1_AND if value & !FEATURES == 0 => result.features = value,
-            // x86-64 baseline and levels v2, v3 and v4.
-            elf::GNU_PROPERTY_X86_ISA_1_NEEDED if value & !0xf == 0 => result.isa = value,
-            _ => return Err(format!("unsupported property {kind:#x} with value {value:#x}")),
+        let (entries, tail) = rest.split_at_checked(len / 16).ok_or("truncated note descriptor")?;
+        rows = tail;
+        let mut prev = 0;
+        for row in entries {
+            let [kind, size, value, padding] = row.map(u32::from_le_bytes);
+            if kind <= prev || size != 4 || padding != 0 || output && value == 0 {
+                return Err(format!("invalid descriptor {kind:#x}"));
+            }
+            match kind {
+                elf::GNU_PROPERTY_1_NEEDED if value <= 1 => result.needed |= value,
+                elf::GNU_PROPERTY_X86_FEATURE_1_AND if value & !FEATURES == 0 => result.features |= value,
+                // x86-64 baseline and levels v2, v3 and v4.
+                elf::GNU_PROPERTY_X86_ISA_1_NEEDED if value & !0xf == 0 => result.isa |= value,
+                _ => return Err(format!("unsupported property {kind:#x} with value {value:#x}")),
+            }
+            prev = kind;
         }
-        prev = kind;
     }
     Ok(Some((s, result)))
 }

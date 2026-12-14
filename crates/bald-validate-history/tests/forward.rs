@@ -14,6 +14,7 @@ fn moved_body_preserves_the_old_identity() {
     let moved: bool = kani::any();
     let result = checked_jump(
         site,
+        false,
         displacement.to_le_bytes(),
         prior,
         |addr| (addr == previous).then_some(&old),

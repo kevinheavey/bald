@@ -236,7 +236,7 @@ pub fn locate_accounted(
     }
     let allow_jumps = image.kind == 2 || lld;
     let mut forwarding =
-        if allow_jumps { Forwarders::collect(objects, image, &locations) } else { Forwarders::default() };
+        if allow_jumps { Forwarders::collect(objects, image, &locations)? } else { Forwarders::default() };
     for (idx, mut out) in outputs {
         out.check(&image.sections[idx], previous, &mut forwarding, allow_jumps)?;
     }

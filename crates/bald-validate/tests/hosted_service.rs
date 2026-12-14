@@ -62,10 +62,11 @@ int main(void) {{
         self.compile("leaf.c", &format!("int leaf(void){{return {value};}}"));
     }
 
-    fn link(&self, cmd: &mut Command, route: &str, provider: bool) -> Replay {
+    #[track_caller]
+    fn link(&self, cmd: &mut Command, route: &str, provider: bool, prior: Option<&Replay>) -> Replay {
         let run = cmd.current_dir(self.dir).output().unwrap();
         let stderr = String::from_utf8_lossy(&run.stderr);
-        assert!(run.status.success() && stderr.contains(route), "{cmd:?}: {stderr}");
+        assert!(run.status.success() && stderr.contains(route), "expected {route} for {cmd:?}: {stderr}");
         let pin = if provider { run.stdout } else { fs::read(self.dir.join("pin")).unwrap() };
         let dir = self.dir.join("frozen");
         let saved = replay(&dir, std::str::from_utf8(&pin).unwrap().trim()).unwrap();
@@ -73,7 +74,11 @@ int main(void) {{
         let invocation = &saved.invocation;
         assert!(invocation.incremental && invocation.shared == provider);
         assert_eq!(saved.image, fs::read(&invocation.output).unwrap());
-        let checked = validate_invocation(invocation, &saved.image).unwrap();
+        let checked = match prior {
+            Some(old) => bald_validate::validate_after(old, &saved),
+            None => validate_invocation(invocation, &saved.image),
+        }
+        .unwrap();
         if !provider {
             assert!(checked.dynamic_fields > 0 && checked.frames > 0 && checked.fields > 0);
             assert_eq!(invocation.gcc_plugin.is_some(), self.compiler == "gcc");
@@ -104,7 +109,7 @@ int main(void) {{
             "-o",
             &file,
         ]);
-        let saved = self.link(&mut cmd, route, true);
+        let saved = self.link(&mut cmd, route, true, None);
         let path = self.dir.join(soname);
         if !path.exists() {
             symlink(file, path).unwrap();
@@ -112,11 +117,20 @@ int main(void) {{
         saved
     }
 
+    #[track_caller]
     fn client(&self, provider: &Replay, now: bool, route: &str, value: u8) -> Replay {
-        self.with_libraries(&[("service", provider)], now, route, value)
+        self.with_libraries(&[("service", provider)], now, route, value, None)
     }
 
-    fn with_libraries(&self, providers: &[(&str, &Replay)], now: bool, route: &str, value: u8) -> Replay {
+    #[track_caller]
+    fn with_libraries(
+        &self,
+        providers: &[(&str, &Replay)],
+        now: bool,
+        route: &str,
+        value: u8,
+        prior: Option<&Replay>,
+    ) -> Replay {
         let mut cmd = Command::new(self.compiler);
         cmd.env("SNAPSHOT", &self.snapshot)
             .env("DRIVER", self.dir.join("ld.bfd"))
@@ -129,12 +143,15 @@ int main(void) {{
         }
         if now {
             cmd.arg("-Wl,-z,now");
+        } else if providers.len() == 1 {
+            // Ubuntu GCC passes -z now by default. Exercise a real mode switch.
+            cmd.arg("-Wl,-z,lazy");
         }
         cmd.args(["main.o", "leaf.o", "-L.", "-o", "app"]);
         for &(name, _) in providers {
             cmd.arg(format!("-l{name}"));
         }
-        let saved = self.link(&mut cmd, route, false);
+        let saved = self.link(&mut cmd, route, false, prior);
         for &(name, provider) in providers {
             let file = format!("lib{name}.so");
             let input = saved.invocation.inputs.iter().find(|f| f.path.ends_with(&file)).unwrap();
@@ -188,15 +205,16 @@ fn hosted_provider_and_client_edits() {
         build.main(1, 3);
         let tls = build.client(&renamed, false, "patch-link:", 35);
         stale(&tls, &replaced, "unrelocated byte");
-        build.main(3, 3);
-        let grown = build.client(&renamed, false, "startup:", 35);
-        stale(&grown, &tls, "PT_TLS");
         let eager = build.client(&renamed, true, "startup:", 35);
-        stale(&eager, &grown, "dynamic tag");
+        stale(&eager, &tls, "dynamic tag");
         build.leaf(22);
         let last = build.client(&renamed, true, "patch-link:", 36);
         stale(&last, &eager, "unrelocated byte");
         assert_eq!(build.client(&renamed, true, "null-link:", 36).image, last.image);
+        // Growing the TLS block moves it into the incremental reserve.
+        build.main(3, 3);
+        let grown = build.with_libraries(&[("service", &renamed)], true, "replace-link:", 36, Some(&last));
+        stale(&grown, &last, "PT_TLS");
     }
 }
 
@@ -263,8 +281,9 @@ int main(void) {
         );
         build.leaf(20);
         let right = tls_provider(&build, "right", 1, 4, 5, "startup:");
-        let client =
-            |left, route, expected| build.with_libraries(&[("left", left), ("right", &right)], false, route, expected);
+        let client = |left, route, expected| {
+            build.with_libraries(&[("left", left), ("right", &right)], false, route, expected, None)
+        };
         let first = tls_provider(&build, "left", 1, 4, 7, "startup:");
         let start = client(&first, "startup:", 42);
         imports_use(&start, GOTTPOFF);
@@ -284,7 +303,7 @@ int main(void) {
         build.leaf(21);
         let changed = client(&aligned, "patch-link:", 47);
         stale(&changed, &large, "unrelocated byte");
-        let reordered = build.with_libraries(&[("right", &right), ("left", &aligned)], false, "startup:", 47);
+        let reordered = build.with_libraries(&[("right", &right), ("left", &aligned)], false, "startup:", 47, None);
         stale(&reordered, &changed, "DT_NEEDED");
         swap_tls_modules(&reordered);
         // Change just how the client addresses the same two modules.
@@ -298,7 +317,7 @@ int main(void) {
                 cc.arg("-mtls-dialect=gnu2");
             }
             assert!(cc.status().unwrap().success());
-            let app = build.with_libraries(&[("right", &right), ("left", &aligned)], false, "startup:", 47);
+            let app = build.with_libraries(&[("right", &right), ("left", &aligned)], false, "startup:", 47, None);
             imports_use(&app, kind);
             let result = validate_invocation(&app.invocation, &previous.image);
             assert!(matches!(result, Err(Error::Contradiction(_))), "{result:?}");

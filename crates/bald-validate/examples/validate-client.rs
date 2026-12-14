@@ -40,6 +40,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let request = Request {
         libraries: &libraries,
         now: false,
+        legacy_dtags: false,
         interpreter: Some(b"/lib64/ld-linux-x86-64.so.2"),
         search: Some(Search::Runpath(b"$ORIGIN")),
         hashes: HashStyle::Both,

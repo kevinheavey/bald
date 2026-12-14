@@ -185,15 +185,15 @@ pub fn locate(objects: &[Elf<'_>], image: &Elf<'_>, discarded: &BTreeSet<Id>) ->
             return Err(format!("wrong {} extent", String::from_utf8_lossy(name)).into());
         }
         previous_end = Some(cursor);
-        let text = image
-            .sections
-            .iter()
-            .find(|s| s.name == b".text" && s.flags & !RETAIN == 6)
-            .ok_or("missing startup code")?;
+        // Incremental links can move a constructor into the code extension.
+        // Its exact target is checked against the input relocation separately.
+        let code = image.sections.iter().filter(|s| {
+            matches!(s.name, b".text" | b".bald.text") && s.flags & !RETAIN == 6 && s.kind == elf::SHT_PROGBITS
+        });
         for entry in output.data.as_chunks::<8>().0 {
             let addr = u64::from_le_bytes(*entry);
-            if addr < text.addr || addr - text.addr >= text.size {
-                return Err(format!("startup pointer outside .text at {addr:#x}").into());
+            if !code.clone().any(|s| addr >= s.addr && addr - s.addr < s.size) {
+                return Err(format!("startup pointer outside executable code at {addr:#x}").into());
             }
         }
     }
