@@ -67,6 +67,7 @@ also exercise concrete combinations of these stages.
 | [X80](../crates/bald-output-dyn-relocs/tests/wire/ranks.rs) | An adjacent exchange preserves both partition points for any prefix. The actual sort constructor orders any two values and preserves their counts. |
 | [X81](../crates/bald-elf-relr/src/window/history.rs) | At an arbitrary position, paired and suspended scans agree on the stopping index and pending bits. The literal scan consumes precisely the equal prefix in the same two-site segment. |
 | [X82](../crates/bald-output-dyn-relocs/tests/kani/emission.rs) | Across arbitrary output prefixes, a watched byte receives the correct payload or filler exactly once inside the reservation and no stores outside it. |
+| [X94](../crates/bald-output-dyn-relocs/tests/kani/emission.rs) | The production loop fills every checked slot in order. The word at an arbitrary position matches the isolated stream operation and reads back as payload or padding in both byte orders. |
 
 Full links and incremental rewrites borrow the same `SortedSites` view.
 The encoder consumes duplicate literals and sets repeated bitmap bits
@@ -180,11 +181,31 @@ case from any valid position and pending bitmap, including refusal of
 the second site. A full attempt fixes its whole-word reservation before
 collecting sites. After sealing the stream, each remaining slot emits
 one pad. At settlement the total word count must equal the larger of
-the reservation and the data count. X82 separately tracks one absolute
-file byte through the writer's range iteration, slot calculation and
-emission. It checks the byte value and number of stores at every prefix.
-This covers the canonical little-endian write. The stream proof checks
-the subsequent per-word endian conversion.
+the reservation and the data count.
+
+X82 checks a single step of the canonical little-endian write at any
+prefix. X94 puts a loop invariant on the production traversal itself.
+The harness chooses a file position, which can fall outside the table.
+For a position inside the table it keeps the entire word containing that
+byte. Every other store uses scratch space. The input supplies a fixed
+value for that word and arbitrary values for other payload words.
+
+The invariant ties the number of stores to the next index and records
+whether the watched word has already been written. The proof checks the
+range of each store against the count so far. On exit the number of
+stores equals the reservation in words. A watched word must have received
+one store inside the table and none outside it. For an in-table word
+Kani compares all four or eight bytes with `emit_observed`, the operation
+used in X76–X79. It then runs the per-word target byte swap when requested
+and reads back the payload or filler. The unwind bound of nine covers
+operations on one word. The reservation length is symbolic.
+
+The loop carries the updated output by value so Kani can identify the
+state to replace when checking the invariant. The ordinary writer uses
+borrowed slices. The Kani harness substitutes the observed storage and
+supplies the prefix predicate. Both the ordinary proof runner and fault
+replay use 11 object identifier bits for this suite to keep CBMC's loop
+tracking within memory. CBMC checks for identifier exhaustion.
 
 A patch starts from the previous publication. It applies removal once
 to the watched site and allows arbitrary other retained sites. It runs
@@ -199,12 +220,12 @@ target width for every load bias.
 contract that sorting yields a nondecreasing permutation. Kani checks
 the rank argument and a concrete pair, leaving the implementation of
 arbitrary-length sorting trusted. It models iteration of the outer
-encoder, writer and publication loops, collection storage, placement
-inputs and nonoverlapping mapped fields. The byte and stream invariants
-are separate checks connected by the indexed word contract. No single
-Kani run materializes arbitrary vectors or verifies the filesystem
-transaction. X01–X09 exercise concrete combinations. Lean independently
-proves the mathematical composition over whole lists and byte streams.
+encoder and publication loops, collection storage, placement inputs
+and nonoverlapping mapped fields. The writer loop proof abstracts slice
+storage and stops at the per-word conversion. Scheduling the parallel
+byte swap and publishing the file remain outside the proof. X01–X09
+exercise concrete combinations. Lean independently proves the mathematical
+composition over whole lists and byte streams.
 
 The model assumes even, in-width seed addresses and representable new
 packed addresses. An eligible incremental record is relative, has symbol
@@ -224,6 +245,12 @@ runs the real encoder on 1,744 inputs and serializes the result by shifts.
 Lean checks exact bytes and recovered sites in both byte orders. Cases
 include all triples from a boundary set and every bitmap slot. This is
 a finite comparison between implementations.
+
+[The long-table test](../crates/bald-output-dyn-relocs/tests/relr.rs)
+writes 65,538 data words and enough padding to reach three words beyond
+1 MiB at each width. It checks every little-endian output word, runs the
+parallel byte swap and compares every big-endian word, including the last
+partial chunk. Guard bytes on both sides must survive.
 
 [The x86-64 Linux history](../crates/bald/tests/incremental_relinks/relr_history.rs)
 builds 13 states, each packed and unpacked, both incrementally and from
@@ -250,7 +277,8 @@ set `TMPDIR` to a suitable tmpfs.
 ```sh
 scripts/check-relr-proof.sh
 python3 scripts/kani.py --parallel bald-reloc bald-layout-placement bald-elf-relr bald-layout-records bald-layout-settle bald-output-dyn-relocs bald-elf-replace-relr
-python3 scripts/kani-mutations.py --exact X63 X64 X65 X66 X67 X68 X69 X70 X71 X72 X73 X74 X75 X76 X77 X78 X79 X80 X81 X82
+python3 scripts/kani-mutations.py --exact X63 X64 X65 X66 X67 X68 X69 X70 X71 X72 X73 X74 X75 X76 X77 X78 X79 X80 X81 X82 X94
+cargo test -p bald-output-dyn-relocs --test relr
 cargo test -p bald --test elf_dynamic_links --test incremental_relinks -- packed_dynamic_relocations relr_history
 ```
 
@@ -326,3 +354,13 @@ x86-64 encoder object byte for byte under Rust 1.100.0. The release
 ThinLTO benchmark also had an identical executable `.text` section and
 matching word counts and fingerprints for all ten cases. These checks
 apply to this compiler and target.
+
+## Writer performance
+
+Against `122ddb1192` with Rust 1.100.0 on x86-64, the optimized
+`write_relr` function had identical instruction bytes with LTO disabled.
+In the release ThinLTO `relr` integration test binary, both versions
+occupied 427 bytes at the same address. The only byte changes were two
+displacements for source locations on bounds-error paths. The loop and
+the rest of the successful path matched byte for byte. These comparisons
+hold for the tested compiler and target.

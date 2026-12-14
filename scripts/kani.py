@@ -310,7 +310,7 @@ def main() -> int:
         for package in group:
             command.extend(["-p", package])
         crate = group[0] if len(group) == 1 else None
-        if crate in {"bald-elf-relr", "bald-elf-replace-relr"}:
+        if crate in {"bald-elf-relr", "bald-elf-replace-relr", "bald-output-dyn-relocs"}:
             command.extend(["-Z", "loop-contracts"])
         expected = REQUIRED.get(crate, {})
         if crate == "bald-args-parse-macho":
@@ -318,7 +318,7 @@ def main() -> int:
             # Serialize test binaries before checking their harnesses in pairs.
             jobs = ["--jobs", "2", "--output-format=terse"] if args.parallel else []
             rc = verify([*command, *jobs], ROOT, dict(env, CARGO_BUILD_JOBS="1"), expected)
-        elif crate == "bald-elf-replace-relr":
+        elif crate in {"bald-elf-replace-relr", "bald-output-dyn-relocs"}:
             # The loop contract's shadow memory scales with the number
             # of object identifiers. CBMC checks exhaustion separately.
             jobs = ["--jobs", "2", "--output-format=terse"] if args.parallel else []

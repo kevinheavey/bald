@@ -3,13 +3,13 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current catalog covers 93 harnesses with 387 goals. Native
+goals. The current catalog covers 94 harnesses with 391 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
 
-[RELR loader equivalence across edits](relr-proof.md) connects X01–X09
-and X63–X82 to a Lean proof for arbitrary finite histories. It describes
+[RELR loader equivalence across edits](relr-proof.md) connects X01–X09,
+X63–X82 and X94 to a Lean proof for arbitrary finite histories. It describes
 which steps are proved on Rust and which assumptions remain.
 
 ### Induction across words and publications
@@ -27,9 +27,12 @@ Adjacent exchanges preserve both counts. A companion proof classifies
 every position of a sorted prefix. This uses the standard library's
 sorted-permutation contract. X81 compares the production paired scan to
 two single-site steps at an arbitrary offset, with an existing bitmap.
-X82 follows an arbitrary file byte through the canonical little-endian
-writer. Each reserved byte receives exactly one store, and bytes outside
-the reservation keep their initial values.
+X82 checks the effect of one store on an arbitrary file byte after
+any valid prefix. X94 checks the [production writer loop](../crates/bald-output-dyn-relocs/src/lib.rs)
+over an arbitrary checked reservation. Each slot is written once in
+order. The observed word agrees with the isolated slot used by X76–X79
+and reads back correctly in both byte orders. The replay shortens the
+loop by one slot while leaving the per-slot operations unchanged.
 
 ### Encoding and writing
 
@@ -582,7 +585,7 @@ does not unwind the entire linker over an unbounded input.
 ## Production fault replay
 
 The [composition catalog](../scripts/kani-compositions.tsv) assigns
-one production edit to each of the 93 harnesses. X01 through X21
+one production edit to each of the 94 harnesses. X01 through X21
 require 65 explicit witnesses, including two new GC cases. X22 through
 X24 require seven, X25 through X27 ten and X28 through X36 thirty.
 X37 and X38 require seven more witnesses and X39 through X41 twelve.
@@ -591,7 +594,7 @@ X48 through X52 add 26 and X53 through X62 add 44.
 X63 through X75 add 70. X76 through X79 add 15 and X80 through X82 add 13.
 X83 through X85 add thirteen and X86 through X87 twelve.
 X88 through X89 add thirteen and X90 through X91 nine.
-X92 and X93 add eleven.
+X92 and X93 add eleven. X94 adds four.
 
 The sort equivalence proof now feeds two even addresses to the production
 ELF64 encoder and checks the reordered sites, first word and encoded
