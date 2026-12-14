@@ -4,6 +4,32 @@ use bald_arithmetic::Pow2Alignment;
 use bald_elf_types::{SHF_TLS, SHF_WRITE};
 use bald_layout_merge_types::OutputSection;
 
+/// LOAD congruence and the protection boundary may use different page sizes.
+#[derive(Clone, Copy)]
+pub struct Pages {
+    pub load: Pow2Alignment,
+    pub relro: Pow2Alignment,
+}
+
+impl Pages {
+    /// Place the reserved GOT words immediately below the first possible
+    /// protection boundary. Advance both cursors by the same file padding.
+    #[inline(always)]
+    pub fn lazy_got(self, address: &mut u64, offset: &mut u64, prefix: u64) -> Result<(), &'static str> {
+        let end = address
+            .checked_add(prefix)
+            .and_then(|end| self.relro.checked_align_up(end))
+            .ok_or("lazy GOT header address overflows")?;
+        let start = end - prefix;
+        *offset = offset.checked_add(start - *address).ok_or("lazy GOT header file offset overflows")?;
+        *address = start;
+        Ok(())
+    }
+}
+
+#[cfg(kani)]
+mod proofs;
+
 pub struct Step<'a> {
     pub section: &'a mut OutputSection,
     pub magic: Magic,

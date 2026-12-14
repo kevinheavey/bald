@@ -1166,7 +1166,7 @@ preparation paths matched the previous implementations.
 
 ### ALT1 publication and cleanup
 
-The [production publication code](../crates/bald-atomic-write/src/lib.rs#L50)
+The [production publication code](../crates/bald-atomic-write/src/lib.rs#L55)
 makes the decisions for both APIs. Kani 0.68.0 checked a single publication
 against a model with a missing destination, regular file, directory or
 symlink. It varied creation, writing, metadata lookup, exchange and rename

@@ -712,11 +712,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             .chain(live_data.iter().map(|(oi, di)| (oi, &objects[oi].data[di])))
         {
             for rel in objects[oi].relocs(chunk) {
-                if !matches!(rel.kind, 2 | 7 | 13 | 19) {
-                    continue;
-                }
-                let Some(index) = rel.symbol_index() else { continue };
-                let r = resolve((oi, index.0 as usize));
+                let Some(r) = rel.resolve_got_function(oi, resolve) else { continue };
                 let s = &objects[r.0].symbols[r.1];
                 if s.kind != 0 || !s.undefined() || values.get(&r).is_none() {
                     continue;

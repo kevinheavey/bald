@@ -150,3 +150,57 @@ fn exchange_or_fallback_publishes_once_and_cleans_up() {
     kani::cover!(exchanged && !swapped && moved, "failed exchange then successful rename");
     kani::cover!(exchanged && !swapped && !moved, "both operations failed");
 }
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use tempfile::TempPath;
+
+static REMOVED: AtomicBool = AtomicBool::new(false);
+static ATTRIBUTES_CHANGED: AtomicBool = AtomicBool::new(false);
+
+#[expect(dead_code, reason = "Kani stub")]
+fn remove<P: AsRef<Path>>(_: P) -> std::io::Result<()> {
+    assert!(!REMOVED.swap(true, Relaxed));
+    Ok(())
+}
+
+// Windows may update the attributes of whatever file currently occupies
+// the name. The Unix implementation of keep would mask this side effect.
+#[expect(dead_code, reason = "Kani stub")]
+fn keep(mut path: TempPath) -> Result<PathBuf, tempfile::PathPersistError> {
+    ATTRIBUTES_CHANGED.store(true, Relaxed);
+    path.disable_cleanup(true);
+    Ok(PathBuf::new())
+}
+
+#[kani::proof]
+#[kani::unwind(5)]
+#[kani::stub(std::fs::remove_file, remove)]
+#[kani::stub(tempfile::TempPath::keep, keep)]
+fn real_guard_releases_the_source_name_after_rename() {
+    let file = TempPath::try_from_path("/t").unwrap();
+    let write: bool = kani::any();
+    let rename: bool = kani::any();
+    let mut moved = false;
+    let result = super::publish::<false, _, _, _>(
+        Ok(file),
+        |_| write.then_some(()).ok_or(Error::Write),
+        || unreachable!(),
+        |_| unreachable!(),
+        |file| file,
+        |_| {
+            assert!(!REMOVED.load(Relaxed));
+            moved = rename;
+            rename.then_some(()).ok_or(Error::Rename)
+        },
+        super::after_rename,
+    );
+
+    assert!(moved == (write && rename));
+    assert!(result.is_ok() == moved);
+    assert!(REMOVED.load(Relaxed) == !moved);
+    assert!(!ATTRIBUTES_CHANGED.load(Relaxed));
+    kani::cover!(moved, "source can already belong to another creator");
+    kani::cover!(write && !rename, "unlink after failed rename");
+    kani::cover!(!write, "unlink after failed write");
+}

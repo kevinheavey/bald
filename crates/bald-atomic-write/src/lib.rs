@@ -39,10 +39,15 @@ fn replace_impl<const EXCHANGE: bool>(path: &Path, write: impl FnOnce(&mut File)
         // std's rename replaces a destination that another handle has open or
         // mapped. tempfile's persist uses MoveFileEx on Windows, which refuses.
         |temporary| rename(temporary, path),
-        // keep() can update attributes on Windows. The source name is
-        // already gone, so disarm the guard without touching the path.
-        |mut temporary| temporary.disable_cleanup(true),
+        after_rename,
     )
+}
+
+// keep() can update attributes on Windows. The source name is already gone,
+// so disarm the guard without touching the path.
+#[inline]
+fn after_rename(mut temporary: tempfile::TempPath) {
+    temporary.disable_cleanup(true);
 }
 
 // Keep the publication and guard lifetime decisions here. The filesystem

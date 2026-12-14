@@ -192,6 +192,7 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
     let page = if headerless && control.ld_lld { 1 } else { page };
     let pages = Pow2Alignment::new(page).context("invalid LOAD page alignment")?;
     let relro_page = Pow2Alignment::new(control.relro_page(arch, page)).context("invalid RELRO page alignment")?;
+    let page_sizes = bald_layout_builtin_step::Pages { load: pages, relro: relro_page };
     let bss = (bss_word != 0).then(|| outsecs.iter().position(|s| s.name.as_ref() == b".bss" && s.size != 0)).flatten();
     let bss_size = bss.map_or(0, |id| outsecs[id].size);
     let data_start = gnu_insert
@@ -620,17 +621,7 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
                 let prefix = if exact { 0 } else { lazy_header(section, got_plt_header) };
                 let prefix_contiguous = prefix != 0 && (relro_start.is_none() || prev_relro && *relro_end == *vaddr);
                 if prefix != 0 {
-                    // The reserved GOT words end RELRO. Using the full LOAD alignment here
-                    // can pad the file by megabytes before the writable lazy slots.
-                    let end = vaddr
-                        .checked_add(prefix)
-                        .and_then(|end| relro_page.checked_align_up(end))
-                        .ok_or_else(|| missing("lazy GOT header address overflows"))?;
-                    let start = end - prefix;
-                    *off = off
-                        .checked_add(start - *vaddr)
-                        .ok_or_else(|| missing("lazy GOT header file offset overflows"))?;
-                    *vaddr = start;
+                    page_sizes.lazy_got(vaddr, off, prefix).map_err(missing)?;
                     prev_relro = false;
                 }
                 if bss == Some(sec.index()) {
@@ -655,7 +646,7 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
                     bald_layout_builtin_step::Step {
                         section: &mut *section,
                         magic: if raw_lld || control.ld_lld && magic == Magic::NMagic { Magic::OMagic } else { magic },
-                        page: if magic == Magic::Normal { relro_page } else { pages },
+                        page: if magic == Magic::Normal { page_sizes.relro } else { page_sizes.load },
                         relro,
                         segment_address: seg_vaddr,
                         segment_offset: seg_off,

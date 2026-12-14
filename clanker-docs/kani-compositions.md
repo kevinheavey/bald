@@ -3,7 +3,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current catalog covers 105 harnesses with 462 goals. Native
+goals. The current catalog covers 109 harnesses with 481 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -660,10 +660,38 @@ does not unwind the entire linker over an unbounded input.
   section name. X103 uses three for the nested scans. The clean proof
   took 55 seconds of solver time locally and the fault replay took 57.
 
+### Further historical replays
+
+* [X106](../crates/bald-atomic-write/src/proofs.rs) varies write and rename outcomes
+  through the publication routine and the real temporary path guard. A single-name
+  model observes unlinks and the Windows attribute update that a call to `keep` can
+  perform. Failed writes and renames must clean up once. A successful rename
+  transfers ownership and ends access to the source name.
+
+* [X107](../crates/bald-special-output/src/proofs.rs) checks the real redirect
+  destructor and the later cleanup decision with a single-name filesystem model.
+  Redirection, linker mode, input protection, path tracking and reuse during
+  rollback vary independently. The path lookup and rollback itself are modeled by
+  their effects.
+
+* [X108](../crates/bald-wasm-object/tests/kani/imports.rs) checks one compact or
+  wide relocation in non-PIC GOT function discovery. For arbitrary relocation kinds
+  and indices valid in the respective table, the proof observes both the argument to
+  the symbol resolver and the result passed to import selection. The resolver may
+  redirect to an arbitrary symbol.
+
+* [X109](../crates/bald-layout-builtin-step/src/proofs.rs) starts with an eligible
+  lazy GOT, a nonempty header of whole words and two supplied power-of-two page
+  sizes from eight bytes through 2^63, with the protection page no larger than the
+  LOAD page. It solves for the minimum file padding using the low address bits,
+  checks address and offset overflow separately and follows the header through
+  ordinary section placement. It checks both final cursors, LOAD congruence and the
+  boundary of the writable slots.
+
 ## Production fault replay
 
 The [composition catalog](../scripts/kani-compositions.tsv) assigns
-one production edit to each of the 105 harnesses. X01 through X21
+one production edit to each of the 109 harnesses. X01 through X21
 require 65 explicit witnesses, including two new GC cases. X22 through
 X24 require seven, X25 through X27 ten and X28 through X36 thirty.
 X37 and X38 require seven more witnesses and X39 through X41 twelve.
@@ -676,6 +704,7 @@ X92 and X93 add eleven. X94 adds four.
 X95 and X96 add thirteen and X97 adds six.
 X98 and X99 add seven. X100 adds eight.
 X101 adds seven and X102 and X103 add seventeen. X104 and X105 add thirteen.
+X106 through X109 add 19.
 
 The sort equivalence proof now feeds two even addresses to the production
 ELF64 encoder and checks the reordered sites, first word and encoded

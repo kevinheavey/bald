@@ -29,6 +29,31 @@ impl Drop for TemporaryOutput {
     }
 }
 
+/// Cleanup left to do after rolling back a failed link.
+#[must_use]
+pub struct FailedOutput(bool);
+
+/// Drop a redirect before rollback. Only an ordinary output may still
+/// need ld.lld's removal of the previous file after rollback.
+#[inline]
+pub fn abandon(redirect: Option<Redirect>, ld_lld: bool, eligible: impl FnOnce() -> bool) -> FailedOutput {
+    let remove_previous = redirect.is_none() && ld_lld && eligible();
+    drop(redirect);
+    FailedOutput(remove_previous)
+}
+
+impl FailedOutput {
+    #[inline]
+    pub fn after_rollback(self, output: &Path) {
+        if self.0 {
+            let _ = std::fs::remove_file(output);
+        }
+    }
+}
+
+#[cfg(kani)]
+mod proofs;
+
 /// Where `finish` delivers the temporary file's bytes.
 enum Sink {
     /// The target is `/dev/null`, which discards whatever is written to it.
