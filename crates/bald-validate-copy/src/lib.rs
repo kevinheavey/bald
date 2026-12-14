@@ -162,12 +162,16 @@ struct Site {
 
 #[derive(Default)]
 pub struct Copies {
+    common: Option<(u64, u64, u64)>,
     sites: BTreeMap<usize, Site>,
     aliases: BTreeSet<usize>,
     placements: BTreeMap<Definition, (usize, u64)>,
 }
 
 impl Copies {
+    pub fn new(common: Option<(u64, u64, u64)>) -> Self {
+        Self { common, ..Self::default() }
+    }
     pub fn contains(&self, row: usize) -> bool {
         self.sites.contains_key(&row) || self.aliases.contains(&row)
     }
@@ -255,7 +259,26 @@ impl Copies {
             }
             let mut matches = image.sections.iter().filter(|s| s.name == name);
             let s = matches.next().ok_or("missing COPY storage")?;
-            if let Some(block) = ordinary(objects, &address, s)? {
+            let ordinary = ordinary(objects, &address, s)?;
+            if let Some((start, end, align)) = self.common.filter(|_| !relro) {
+                // The static checker independently places each ordinary
+                // input then every aligned COMMON slot within this block.
+                if start >= end
+                    || end > s.size
+                    || align == 0
+                    || ordinary
+                        .as_ref()
+                        .is_some_and(|block| block.address != s.addr + start || block.size > end - start)
+                {
+                    return Err("invalid ordinary and COMMON extent".into());
+                }
+                regions.push(Region {
+                    address: s.addr + start,
+                    size: end - start,
+                    align: align.max(ordinary.map_or(1, |o| o.align)),
+                    ordinary: true,
+                });
+            } else if let Some(block) = ordinary {
                 regions.push(block);
             }
             let align = regions.iter().map(|r| r.align).max().unwrap();

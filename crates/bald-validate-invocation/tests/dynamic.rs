@@ -114,7 +114,7 @@ fn reject_ambiguous_interactions_and_unchecked_archive_members() {
     for (args, reason) in [
         ("start.o thin.a libconsumer.so.1 libunused.a", "DSO reference"),
         ("start.o thin.a libhello.a libhello.so.1", "competes with a shared definition"),
-        ("libhello.so.1 start.o thin.a", "nonisolated input"),
+        ("--as-needed libhello.so.1 start.o thin.a", "nonisolated input"),
         ("start.o thin.a -Bstatic libhello.so.1", "static search mode"),
         ("start.o thin.a", "no explicit shared library"),
     ] {
@@ -199,13 +199,64 @@ fn an_unconditional_first_provider_cannot_affect_archive_pulls() {
     assert_eq!(select_dynamic(&cmd).unwrap().objects, [cmd.inputs[1].bytes.as_ref(), cmd.inputs[2].thin[0].as_ref()]);
     for (tail, reason) in [
         ("--as-needed libhello.so.1 start.o thin.a", "nonisolated input"),
-        ("libconsumer.so.1 start.o thin.a", "no imports"),
-        ("libhello.so.1 start.o thin.a libconsumer.so.1", "single leading provider"),
+        ("libconsumer.so.1 start.o thin.a", "missing leading provider"),
+        ("libhello.so.1 start.o thin.a libconsumer.so.1", "missing leading provider"),
         // Even unused archive definitions must be disjoint.
         ("libhello.so.1 unused.o libhello.a", "competes with leading provider"),
     ] {
         let cmd = link(dir, &format!("{prefix} {tail}"));
         let Err(Error::Unsupported(message)) = select_dynamic(&cmd) else { panic!("accepted {tail}") };
         assert!(message.contains(reason), "{tail}: {message}");
+    }
+}
+
+#[test]
+fn leading_and_interleaved_providers_cannot_change_disjoint_pulls() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fixture(dir);
+    run(dir, "ld.bfd", &["-shared", "-soname", "libowner.so", "-o", "libowner.so", "unused.o"]);
+    for driver in ["ld.bfd", "ld.lld"] {
+        for args in [
+            "libconsumer.so.1 libowner.so libhello.so.1 start.o thin.a",
+            "libconsumer.so.1 start.o libhello.so.1 thin.a libowner.so",
+            "start.o --as-needed libhello.so.1 --start-group thin.a --end-group",
+        ] {
+            let cmd = link(dir, &format!("{driver} {args}"));
+            let selected = select_dynamic(&cmd).unwrap();
+            let observed: Vec<_> =
+                selected.dsos.iter().map(|input| input.path.file_name().unwrap().to_str().unwrap()).collect();
+            let ordered: Vec<_> = args.split_whitespace().filter(|arg| arg.starts_with("lib")).collect();
+            assert_eq!(observed, ordered);
+            assert_eq!(selected.owners.len(), 2);
+            assert_eq!(selected.owners[1].member.as_ref().unwrap().1, b"selected.o");
+        }
+        for tail in [
+            "libconsumer.so.1 start.o thin.a libunused.a",
+            "libconsumer.so.1 libowner.so start.o thin.a libunused.a",
+            "libhello.so.1 start.o thin.a --as-needed libowner.so",
+        ] {
+            assert!(matches!(select_dynamic(&link(dir, &format!("{driver} {tail}"))), Err(Error::Unsupported(_))));
+        }
+    }
+}
+
+#[test]
+fn a_nondefault_version_in_an_unused_member_cannot_answer_a_plain_demand() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fixture(dir);
+    let source = ".globl impl\n.type impl,@function\nimpl: ret\n.size impl,.-impl\n.symver impl,hello@V\n";
+    fs::write(dir.join("version.s"), source).unwrap();
+    run(dir, "as", &["-o", "version.o", "version.s"]);
+    run(dir, "ar", &["crs", "old.a", "version.o"]);
+    for driver in ["ld.bfd", "ld.lld"] {
+        for archives in ["old.a libhello.a", "libhello.a old.a"] {
+            let cmd = link(dir, &format!("{driver} -shared -soname demo.so start.o {archives} thin.a"));
+            let selected = bald_validate_invocation::select_with_origins(&cmd).unwrap();
+            assert_eq!(selected.objects.len(), 3);
+            assert!(selected.owners[1].path.ends_with("libhello.a"));
+            assert_eq!(selected.owners[1].member.as_ref().unwrap().1, b"provider.o");
+        }
     }
 }

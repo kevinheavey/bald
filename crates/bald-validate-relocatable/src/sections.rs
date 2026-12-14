@@ -5,6 +5,22 @@ use bald_validate_elf::{Elf, Section};
 use bald_validate_placement::ordinary::{code_alignment_padding, family};
 use std::collections::{BTreeMap, BTreeSet};
 
+// Only plain, non-mergeable DWARF contributions have concatenative layout.
+// The final checker independently reapplies each symbolic field to these bytes.
+pub(super) fn debug(s: &Section<'_>) -> bool {
+    (s.kind, s.addr, s.flags, s.info, s.link, s.entsize) == (1, 0, 0, 0, 0, 0)
+        && matches!(
+            s.name,
+            b".debug_addr"
+                | b".debug_aranges"
+                | b".debug_info"
+                | b".debug_abbrev"
+                | b".debug_ranges"
+                | b".debug_loc"
+                | b".debug_line"
+        )
+}
+
 fn ordinary(s: &Section<'_>) -> bool {
     if s.link != 0 || s.info != 0 || s.entsize != 0 {
         return false;
@@ -25,12 +41,12 @@ fn table(s: &Section<'_>, elf: &Elf<'_>, seen: &mut BTreeSet<usize>) -> bool {
         && seen.insert(s.info)
         && s.name.strip_prefix(b".rela") == Some(target.name)
         && target.kind == 1
-        && ordinary(target)
+        && (ordinary(target) || debug(target))
 }
 
 pub(super) fn final_tables(elf: &Elf<'_>) -> Result<(), Error> {
     let mut seen = BTreeSet::new();
-    if elf.sections.iter().any(|s| s.kind == 4 && !table(s, elf, &mut seen)) {
+    if elf.sections.iter().any(|s| s.kind == 4 && (elf.kind != 3 || s.flags & 2 == 0) && !table(s, elf, &mut seen)) {
         return Err(Error::Contradiction("invalid retained relocation table".into()));
     }
     Ok(())
@@ -39,7 +55,7 @@ pub(super) fn final_tables(elf: &Elf<'_>) -> Result<(), Error> {
 // The reader already checks the ELF null row, table boundaries, symbol
 // indices, RELA sizes and each sh_link. Also exclude sections with behavior
 // beyond ordinary concatenation and relocations into ignored metadata.
-pub(super) fn profile(elf: &Elf<'_>) -> Result<(), String> {
+pub(super) fn profile(elf: &Elf<'_>, partial: bool) -> Result<(), String> {
     if elf.kind != 1 || elf.entry != 0 || !elf.segments.is_empty() || elf.sections.is_empty() {
         return Err("expected ET_REL without program headers".into());
     }
@@ -50,7 +66,17 @@ pub(super) fn profile(elf: &Elf<'_>) -> Result<(), String> {
             (2, 0) => s.name == b".symtab" && s.align == 8,
             (3, 0) => matches!(s.name, b".strtab" | b".shstrtab") && metadata.insert(s.name),
             (4, 64) => table(s, elf, &mut tables),
-            (1, 0) => s.name == b".note.GNU-stack" && s.size == 0 && metadata.insert(s.name),
+            (17, 0) if partial => true, // groups::check verifies the header and membership.
+            (1, 0x206) if partial => s.addr == 0 && ordinary(&Section { flags: 6, ..*s }),
+            (1, 0) if debug(s) => true,
+            (1, 0 | 4) => {
+                s.name == b".note.GNU-stack"
+                    && s.size == 0
+                    && s.entsize == 0
+                    && s.link == 0
+                    && s.info == 0
+                    && metadata.insert(s.name)
+            }
             (1, 48) => s.name == b".comment" && s.entsize == 1 && metadata.insert(s.name),
             _ => s.addr == 0 && ordinary(s),
         };
@@ -73,7 +99,7 @@ pub(super) struct Layout<'a>(BTreeMap<&'a [u8], Extent>);
 impl<'a> Layout<'a> {
     pub(super) fn new(out: &Elf<'a>) -> Result<Self, Error> {
         let mut sections = BTreeMap::new();
-        for (index, s) in out.sections.iter().enumerate().filter(|(_, s)| s.flags & 2 != 0) {
+        for (index, s) in out.sections.iter().enumerate().filter(|(_, s)| s.flags & 2 != 0 || debug(s)) {
             if sections.insert(s.name, Extent { index, ..Extent::default() }).is_some() {
                 return Err(Error::Contradiction(format!("duplicate output section {index}")));
             }
@@ -86,9 +112,13 @@ impl<'a> Layout<'a> {
         obj: &Elf<'_>,
         out: &Elf<'_>,
         coverage: &mut Coverage,
+        discarded: &BTreeSet<usize>,
     ) -> Result<Vec<Option<Place>>, Error> {
         let mut places = vec![None; obj.sections.len()];
-        for (idx, s) in obj.sections.iter().enumerate().filter(|(_, s)| s.flags & 2 != 0) {
+        for (idx, s) in obj.sections.iter().enumerate().filter(|(_, s)| s.flags & 2 != 0 || debug(s)) {
+            if discarded.contains(&idx) {
+                continue;
+            }
             let name = String::from_utf8_lossy(s.name);
             let e = self
                 .0
@@ -117,6 +147,9 @@ impl<'a> Layout<'a> {
             places[idx] = Some(Place { section: e.index, offset });
             e.used = offset + s.size;
             e.align = e.align.max(align);
+            if debug(s) {
+                continue;
+            }
             coverage.sections += usize::from(s.size != 0);
             coverage.bytes = coverage
                 .bytes

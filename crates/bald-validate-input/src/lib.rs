@@ -74,7 +74,6 @@ pub fn inventory(
             }
             if policy.fold
                 && (matches!(s.name, b".init" | b".fini" | b".tm_clone_table")
-                    || bald_validate_tls::is_tls(s)
                     || bald_validate_startup::is_array(s)
                     || bald_validate_merge::is_merge(s))
             {
@@ -117,7 +116,11 @@ pub fn inventory(
                 && !(policy.fold && bald_validate_icf::code(s))
             {
                 if bald_validate_elf::is_identifier(s.name) {
-                    if policy.gc || policy.fold || policy.replaced || policy.reserved || discarded {
+                    if policy.fold
+                        || policy.replaced
+                        || policy.reserved
+                        || (policy.gc || discarded) && s.name != bald_validate_groups::PATCHABLE
+                    {
                         return Err(Error::Unsupported("registry requires full uncollected placement".into()));
                     }
                 } else {

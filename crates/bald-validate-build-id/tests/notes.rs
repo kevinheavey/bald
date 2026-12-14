@@ -115,7 +115,26 @@ fn omitted_duplicate_or_misaddressed_notes() {
 
 #[test]
 fn unknown_or_ambiguous_styles_stay_out_of_scope() {
-    for style in ["uuid", "unknown", "0x", "0xab", "0x12:345678", "0x1234567", "0x123456+8", "0x123456é"] {
+    for style in ["unknown", "0x", "0xab", "0x12:345678", "0x1234567", "0x123456+8", "0x123456é"] {
         assert!(style.parse::<BuildId>().is_err(), "{style}");
     }
+}
+
+#[test]
+fn uuid_is_a_single_opaque_sixteen_byte_note() {
+    let id = "uuid".parse::<BuildId>().unwrap();
+    assert!(id.is_uuid());
+    let mut bytes = image("123456789abcdef0123456789abcdef0");
+    id.check(&elf(&bytes), &bytes).unwrap();
+    bytes[80] ^= 1;
+    id.check(&elf(&bytes), &bytes).unwrap();
+    let mut duplicate = elf(&bytes);
+    duplicate.sections.push(duplicate.sections[0]);
+    assert!(id.check(&duplicate, &bytes).is_err());
+    for n in [12, 20] {
+        let bad = image(&"aa".repeat(n));
+        assert!(id.check(&elf(&bad), &bad).is_err());
+    }
+    bytes[72] ^= 1;
+    assert!(id.check(&elf(&bytes), &bytes).is_err());
 }

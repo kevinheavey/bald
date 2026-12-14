@@ -24,3 +24,7 @@ bald-validate-invocation = { path = "../bald-validate-invocation" }
 bald-validate-provider = { path = "../bald-validate-provider" }
 bald-validate-client = { path = "../bald-validate-client" }
 bald-validate-dynsym = { path = "../bald-validate-dynsym" }
+bald-validate-frames = { path = "../bald-validate-frames" }
+bald-validate-groups = { path = "../bald-validate-groups" }
+bald-validate-mapping = { path = "../bald-validate-mapping" }
+bald-validate-evidence = { path = "../bald-validate-evidence" }

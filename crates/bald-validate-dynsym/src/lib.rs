@@ -76,6 +76,7 @@ pub struct Library<'a> {
     versym: Option<&'a [u8]>,
     targets: BTreeMap<(usize, usize), u64>,
     preemptible: BTreeSet<usize>,
+    pub relative_fields: usize,
     got: BTreeSet<(usize, usize)>,
     tls: bald_validate_tls::shared::Plan,
 }
@@ -108,6 +109,7 @@ impl<'a> Library<'a> {
             versym: None,
             targets: BTreeMap::new(),
             preemptible: BTreeSet::new(),
+            relative_fields: 0,
             got: BTreeSet::new(),
             tls: Default::default(),
         }
@@ -328,7 +330,19 @@ pub fn check_with_dependencies<'a>(
         .iter()
         .enumerate()
         .any(|(file, o)| o.relas.iter().any(|r| got(r.kind) && location(file, r.section).is_some()));
-    let tables = tables::read(image, request, &script, binding, got_input, &demands)?;
+    // An absolute local pointer must have one loader rebase. The field
+    // checker independently proves its pre-bias word against the definition.
+    let mut rebases = bald_validate_pie::Rebases::new(bald_validate_pie::Mode::Rela);
+    let mut relative_fields = 0;
+    for (file, object) in objects.iter().enumerate() {
+        for r in object.relas.iter().filter(|r| r.kind == elf::R_X86_64_64) {
+            if let Some((_, base)) = location(file, r.section) {
+                rebases.insert(&object.sections[r.section], base, r, image)?;
+                relative_fields += 1;
+            }
+        }
+    }
+    let tables = tables::read(image, request, &script, binding, got_input, rebases, &demands)?;
     let mut exports = Vec::new();
     let mut names = BTreeSet::from([tables.soname]);
     names.extend(tables.nodes.iter().copied());
@@ -409,6 +423,7 @@ pub fn check_with_dependencies<'a>(
     }
     let mut library = Library::external_image(tables.soname, exports, image);
     library.imports = imports;
+    library.relative_fields = relative_fields;
     library.needed = tables.needed;
     demands.bind(&tables.slots, &mut library)?;
     if let Some(tls) = tables.tls {
@@ -429,8 +444,10 @@ pub fn check_with_dependencies<'a>(
             if location(file, r.section).is_none() || library.tls.target(file, r).is_some() {
                 continue;
             }
-            if !got(r.kind) && !matches!(r.kind, elf::R_X86_64_PLT32 | elf::R_X86_64_PC32 | elf::R_X86_64_PC64) {
-                return Err(Unsupported("non-PC-relative shared field".into()));
+            if !got(r.kind)
+                && !matches!(r.kind, elf::R_X86_64_PLT32 | elf::R_X86_64_PC32 | elf::R_X86_64_PC64 | elf::R_X86_64_64)
+            {
+                return Err(Unsupported("unsupported shared field".into()));
             }
             let s = object.symbols.get(r.symbol).ok_or("missing shared relocation symbol")?;
             if s.section == 0 && library.targets.contains_key(&(file, r.symbol)) {
@@ -438,6 +455,14 @@ pub fn check_with_dependencies<'a>(
             }
             let (owner, row) = demands.internal.get(&(file, r.symbol)).copied().unwrap_or((file, r.symbol));
             let s = &objects[owner].symbols[row];
+            // A local mergeable reference is resolved per field by
+            // the caller's independent pool checker, never via a GOT.
+            if s.bind == 0
+                && !got(r.kind)
+                && objects[owner].sections.get(s.section).is_some_and(|sec| sec.flags & 0x12 == 0x12)
+            {
+                continue;
+            }
             let (_, base) =
                 location(owner, s.section).ok_or_else(|| Unsupported("nonlocal shared relocation".into()))?;
             if objects[owner]
@@ -445,7 +470,6 @@ pub fn check_with_dependencies<'a>(
                 .get(s.section)
                 .is_none_or(|t| s.value > t.size || t.flags & u64::from(elf::SHF_TLS) != 0)
                 || s.kind == elf::STT_TLS
-                || s.name.contains(&b'@')
             {
                 return Err(Unsupported("special shared reference".into()));
             }
@@ -453,15 +477,22 @@ pub fn check_with_dependencies<'a>(
                 || s.vis != elf::STV_DEFAULT
                 || binding == Binding::Symbolic
                 || binding == Binding::SymbolicFunctions && s.kind == elf::STT_FUNC;
-            let target = if !local && let Some(export) = library.lookup(s.name, None) {
-                if export.version.is_some() {
-                    return Err(Unsupported("versioned preemptible DSO access".into()));
+            let name = if let Some(at) = s.name.iter().position(|&c| c == b'@') {
+                if !s.name[at..].starts_with(b"@@") {
+                    return Err(Unsupported("reference to nondefault alias".into()));
                 }
+                &s.name[..at]
+            } else {
+                s.name
+            };
+            let target = if !local && let Some(export) = library.lookup(name, None) {
+                // A script-versioned default is reached via the same
+                // verified .dynsym row, including its checked version.
                 let slot = tables.slots.get(export.row - 1).ok_or("missing preemptible dispatch")?;
                 library.preemptible.insert(export.row);
                 if r.kind == elf::R_X86_64_PLT32 && s.kind == elf::STT_FUNC {
                     slot.plt.ok_or("missing preemptible PLT entry")?
-                } else if got(r.kind) && r.addend == -4 && s.kind == elf::STT_OBJECT {
+                } else if got(r.kind) && r.addend == -4 && matches!(s.kind, elf::STT_OBJECT | elf::STT_FUNC) {
                     library.got.insert((file, r.symbol));
                     slot.got.ok_or("missing preemptible GOT entry")?
                 } else {
@@ -470,7 +501,9 @@ pub fn check_with_dependencies<'a>(
             } else {
                 base.checked_add(s.value).ok_or("shared target overflow")?
             };
-            library.targets.insert((file, r.symbol), target);
+            if library.targets.insert((file, r.symbol), target).is_some_and(|old| old != target) {
+                return Err(Unsupported("shared reference needs distinct GOT and PLT targets".into()));
+            }
         }
     }
     if tables.slots.iter().map(|s| usize::from(s.plt.is_some()) + usize::from(s.got.is_some())).sum::<usize>()

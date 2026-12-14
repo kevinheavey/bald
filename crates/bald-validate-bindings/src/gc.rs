@@ -39,6 +39,7 @@ pub fn discarded(
                 if (bald_validate_startup::is_array(s)
                     || matches!(s.name, b".init" | b".fini" | b".note.ABI-tag" | b".note.stapsdt")
                     || s.name == b".eh_frame" && s.data == [0; 4]
+                    || s.name == bald_validate_groups::PATCHABLE && s.flags == 3
                     || s.flags & RETAIN != 0)
                     && !groups.discarded.contains(&(file, idx))
                 {

@@ -27,15 +27,22 @@ impl Stage {
 
 /// Each nonempty TSV row names an image and its ordered objects.
 /// Resolve every relative path from the history's own directory.
-pub fn history(path: &Path) -> Result<Vec<Stage>, String> {
+pub fn history(path: &Path) -> Result<Vec<Vec<PathBuf>>, String> {
     let rows = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let root = path.parent().ok_or("missing history directory")?;
+    // A JSON list of path lists also admits Linux paths containing tabs and newlines.
+    // Resolve paths now, load each stage only after its predecessor has passed.
+    let paths: Vec<Vec<String>> = if path.extension().is_some_and(|ext| ext == "json") {
+        serde_json::from_str(&rows).map_err(|e| format!("history: {e}"))?
+    } else {
+        rows.lines().map(|row| row.split('\t').map(str::to_owned).collect()).collect()
+    };
     let mut stages = Vec::new();
-    for row in rows.lines() {
-        if row.split('\t').any(str::is_empty) || !row.contains('\t') {
+    for row in paths {
+        if row.iter().any(String::is_empty) || row.len() < 2 {
             return Err("expected IMAGE<TAB>OBJECT...".into());
         }
-        stages.push(Stage::read(&row.split('\t').map(|s| root.join(s)).collect::<Vec<_>>())?);
+        stages.push(row.into_iter().map(|s| root.join(s)).collect());
     }
     if stages.is_empty() {
         return Err("empty history".into());

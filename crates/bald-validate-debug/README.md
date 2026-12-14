@@ -64,11 +64,10 @@ paths without whitespace and the default memory configuration.
 
 ## Checked scope
 
-The profile is a fresh, statically linked x86-64 GNU-mode executable with
-default placement and no section GC. Use direct objects with
-one complete DWARF 5 compilation unit each and a unique strong, named
-function occupying each nonempty code section. The ordinary runtime pass
-must succeed first. The companion must retain all ordinary DWARF sections
+Use direct x86-64 objects with one DWARF 5 compilation unit each.
+Functions may share a section if their names, extents and final addresses
+identify a single placement. The GNU map check requires one function per
+section. The ordinary runtime pass must succeed first. The companion must retain all ordinary DWARF sections
 with input-order concatenation and alignment, except for deduplicated
 string tables. The checker validates every referenced string and the set
 of complete strings. It checks every debug relocation and all ordinary
@@ -81,15 +80,21 @@ with the final function extents from the runtime pass. Tests change both
 the input and companion while preserving the CRC and field relationships
 to exercise these independent range checks.
 
-The line program must describe a sequence for each function. Rows use
-valid file indices, stay ordered within the function and terminate at
+The line program must describe a sequence for each code section. Rows use
+valid file indices, stay ordered within the section and terminate at
 its exclusive end. A GCC row at that end may have zero length. Rebuilding
 with a larger preceding function moves a second function to a new address
 and source line. Both GCC and Clang tests check the two fresh links,
 compare with `addr2line` and reject a stale companion or old line address
 even after recomputing the checksum.
 
-This does not validate the compiler's line numbers, source paths,
-expressions or inline call trees. It does not cover split compilation
-units (`.dwo` or `.dwp`), stripped symbol tables, garbage collection
-tombstones, compressed DWARF, suffix-merged pools or incremental edits.
+For static links, `verify` also checks GC tombstones, compressed DWARF
+and split units. Keep `CompilerPins::record` from compiler completion
+separately and call `CompilerPins::verify` to distinguish changed or
+missing inputs from a bad link.
+
+For standalone GNU PIEs and shared libraries without a build ID,
+`verify_dynamic` takes the runtime invocation, the unstripped image,
+the companion name and bytes, and optionally a subsequent stripped
+image. It revalidates the stripped image and compares allocated sections.
+The compiler's source locations and inline decisions remain trusted.

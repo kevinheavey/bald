@@ -1,5 +1,8 @@
 """Tests for the native link inventory of a fresh Cargo build."""
+import json
 import tempfile
+from types import SimpleNamespace
+from unittest.mock import patch
 import unittest
 from pathlib import Path
 
@@ -30,6 +33,30 @@ class NativeLinks(unittest.TestCase):
             links = self.root / "links"
             links.mkdir()
             build.check(links, None, {self.root / "proc-macro": programs[self.root / "proc-macro"]}, {}, None)
+
+    def test_failed_auxiliary_checker_preserves_native_link_evidence(self):
+        links = self.root / "links"
+        driver = self.root / "ld.bfd"
+        driver.write_bytes(b"driver")
+        args = SimpleNamespace(package="bald-elf", validator=driver, linker=driver, json=self.root / "report.json")
+        for n, (target, artifact) in enumerate(build.artifacts(self.rows).items()):
+            path = links / str(n)
+            manifest = path / "image" / "manifest.json"
+            save_json(manifest, dict(driver=str(driver), driver_sha256=sha256_file(driver),
+                                     record=dict(argv=["-o", str(target)]), output_sha256=artifact["sha256"]))
+            (path / "pin").write_text(sha256_file(manifest))
+        with patch.object(build, "build", return_value=(driver, links, self.rows)), \
+                patch.object(build.capture.survey, "replay", side_effect=lambda *_: dict(status="verified", blockers={})), \
+                patch.object(build.capture, "rust_main_controls", autospec=True, return_value=["rejected"]), \
+                patch.object(build, "proc_macro_controls", autospec=True, side_effect=ValueError("stale metadata accepted")):
+            self.assertEqual(build.verify(args), 1)
+        report = json.loads(args.json.read_bytes())
+        self.assertEqual((report["status"], report["verified_links"], report["planned_links"]), ("blocked", 2, 3))
+        self.assertEqual(len(report["links"]), 3)
+        failure = report["first_failure"]
+        self.assertEqual((failure["checker"], failure["target"], failure["reason"]),
+                         ("proc_macro_controls", "proc-macro", "stale metadata accepted"))
+        self.assertEqual(failure["pin"], (links / "2" / "pin").read_text())
 
     def test_build_with_macros_cannot_silently_lose_coverage(self):
         self.assertEqual(len(build.artifacts(self.rows[:2])), 2)

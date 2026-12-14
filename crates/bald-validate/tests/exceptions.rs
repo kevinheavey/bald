@@ -494,3 +494,53 @@ extern "C" void _Unwind_Resume(void*) { __builtin_trap(); }
         }
     }
 }
+
+#[test]
+fn fixed_width_c_cleanup_fields_must_stay_inside_their_function() {
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let linker = fs::canonicalize(linker).unwrap();
+    let args = ["ld.bfd", "--no-incremental", "-static", "-o", "app", "site.o"].map(OsString::from);
+    let source = r#".text
+.globl _start
+.type _start,@function
+_start:
+.cfi_startproc
+.cfi_personality 3,__gcc_personality_v0
+.cfi_lsda 3,.Ll
+.Lstart:
+ nop
+.Lend:
+ ret
+.Llanding:
+ ret
+.cfi_endproc
+.size _start,.-_start
+.globl __gcc_personality_v0
+.type __gcc_personality_v0,@function
+__gcc_personality_v0:
+ ret
+.size __gcc_personality_v0,.-__gcc_personality_v0
+.section .gcc_except_table,"a",@progbits
+.Ll:
+ .byte 0xff,0xff,2,7
+ .short .Lstart-_start,.Lend-.Lstart,.Llanding-_start
+ .uleb128 0
+.section .note.GNU-stack,"",@progbits
+"#;
+    for beyond_end in [false, true] {
+        // Relink the corresponding bad input too. Mere byte equality
+        // with the input would let this invalid landing pad through.
+        let offset = if beyond_end { ".Llanding-_start+1" } else { ".Llanding-_start" };
+        fs::write(dir.join("site.s"), source.replace(".Llanding-_start", offset)).unwrap();
+        run(dir, Command::new("as").args(["--64", "-o", "site.o", "site.s"]));
+        run(dir, Command::new(&linker).arg0("ld.bfd").args(&args[1..]));
+        let result = validate_invocation(&capture(dir, &args).unwrap(), &fs::read(dir.join("app")).unwrap());
+        if beyond_end {
+            assert!(result.unwrap_err().to_string().contains("LSDA call site outside FDE"));
+        } else {
+            assert_eq!(result.unwrap().frames, 1);
+        }
+    }
+}

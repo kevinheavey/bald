@@ -91,24 +91,42 @@ impl Baseline {
         current: &Invocation,
         verify: impl FnOnce(Step<'_>) -> Result<T, E>,
     ) -> Result<T, E> {
-        let mut next = Pending::default();
-        let mut reset = None;
-        let checked = verify(Step { initial: self, current, owners: Vec::new(), next: &mut next, reset: &mut reset })?;
-        if let Some(new) = reset {
-            *self = new;
-        } else {
-            self.copies = next.copies;
-            self.strings = next.strings;
-            self.text = next.text;
-            if next.tables.is_some() {
-                self.tables = next.tables;
-            }
-            if let Some(tables) = &mut self.tables {
-                tables.tls = next.tls;
-            }
-        }
-        Ok(checked)
+        publish(
+            self,
+            |initial, next, reset| verify(Step { initial, current, owners: Vec::new(), next, reset }),
+            Self::apply,
+        )
     }
+
+    fn apply(&mut self, next: Pending) {
+        self.copies = next.copies;
+        self.strings = next.strings;
+        self.text = next.text;
+        if next.tables.is_some() {
+            self.tables = next.tables;
+        }
+        if let Some(tables) = &mut self.tables {
+            tables.tls = next.tls;
+        }
+    }
+}
+
+// Verification sees the predecessor only through a shared reference. It
+// can stage a patch or a new baseline. Only one is published on success.
+fn publish<S, P: Default, T, E>(
+    state: &mut S,
+    verify: impl FnOnce(&S, &mut P, &mut Option<S>) -> Result<T, E>,
+    apply: impl FnOnce(&mut S, P),
+) -> Result<T, E> {
+    let mut patch = P::default();
+    let mut reset = None;
+    let checked = verify(state, &mut patch, &mut reset)?;
+    if let Some(new) = reset {
+        *state = new;
+    } else {
+        apply(state, patch);
+    }
+    Ok(checked)
 }
 
 pub type Selected<'a> = (Pass<'a>, Vec<Origin>);
@@ -392,7 +410,7 @@ pub fn inputs<'a>(
 }
 
 impl Inputs<'_> {
-    /// A whole protected table may move into the spare between the active GOT
+    /// Whole protected tables may move into the spare between the active GOT
     /// words and the TLS allocation. An object symbol proposes a placement.
     /// The caller checks every live symbol, byte and loader write there.
     pub fn protected(
@@ -405,35 +423,77 @@ impl Inputs<'_> {
         let Some(step) = &self.step else { return Ok(()) };
         let Some(template) = step.initial.tables.as_ref().and_then(|t| t.tls.as_ref()) else { return Ok(()) };
         let (index, got) = output(image, b".got")?;
-        let Some(anchor) = image.symbols.iter().find(|s| s.section == index && s.kind == 1 && s.bind == 1) else {
+        let anchors = image.symbols.iter().filter(|s| s.section == index && s.kind == 1 && s.bind == 1);
+        if anchors.clone().next().is_none() {
             return Ok(());
-        };
-        let (original, old) = output(image, b".data.rel.ro")?;
-        let mut tables = locations.iter_mut().filter(|(_, loc)| loc.output == original);
-        let Some((&(file, section), loc)) = tables.next() else { return Err("missing protected input".into()) };
-        let obj = &objects[file];
-        let input = obj.sections[section];
-        if tables.next().is_some() || loc.address != old.addr || input.size != old.size || input.size == 0 {
-            return Err(Unsupported("expected a single whole protected input".into()));
         }
+        let (original, old) = output(image, b".data.rel.ro")?;
         if !template.retired_pointers(&old) {
             return Err("changed retired protected pointers".into());
         }
-        let symbol = obj
-            .symbols
-            .iter()
-            .find(|s| s.section == section && s.kind == 1 && s.bind == 1 && s.name == anchor.name && !s.name.is_empty())
-            .ok_or("missing protected object anchor")?;
-        let address = anchor.value.checked_sub(symbol.value).ok_or("protected anchor underflow")?;
-        let end = got.addr.checked_add(got.size).ok_or("GOT extent overflow")?;
-        if spare > got.size
-            || address < end - spare
-            || address.checked_add(input.size).is_none_or(|e| e > end)
-            || !address.is_multiple_of(input.align.max(1))
-        {
-            return Err("protected table outside GOT spare".into());
+        // Every retired table must be independently located. Input sizes
+        // (including any unlabelled words) determine the occupied ranges.
+        let tables: BTreeSet<_> =
+            locations.iter().filter_map(|(&id, loc)| (loc.output == original).then_some(id)).collect();
+        let mut span: Vec<_> =
+            tables.iter().map(|&id| (locations[&id].address, objects[id.0].sections[id.1].size)).collect();
+        span.sort_unstable();
+        let mut cursor = old.addr;
+        for (address, size) in span {
+            if address != cursor {
+                return Err(Unsupported("expected contiguous protected inputs".into()));
+            }
+            cursor = cursor.checked_add(size).ok_or("protected input overflow")?;
         }
-        *loc = Location { output: index, address };
+        if cursor.checked_sub(old.addr) != Some(old.size) {
+            return Err(Unsupported("expected complete protected inputs".into()));
+        }
+        let mut symbols = BTreeMap::new();
+        for (file, obj) in objects.iter().enumerate() {
+            for sym in &obj.symbols {
+                let id = (file, sym.section);
+                if sym.kind == 1
+                    && sym.bind == 1
+                    && tables.contains(&id)
+                    && !sym.name.is_empty()
+                    && symbols.insert(sym.name, (id, sym.value)).is_some()
+                {
+                    return Err(Unsupported("ambiguous protected object anchor".into()));
+                }
+            }
+        }
+        let end = got.addr.checked_add(got.size).ok_or("GOT extent overflow")?;
+        let begin = end.checked_sub(spare).filter(|&start| start >= got.addr).ok_or("bad GOT spare")?;
+        let mut proposed = BTreeMap::new();
+        for anchor in anchors {
+            let &(id, offset) = symbols.get(anchor.name).ok_or("missing protected object anchor")?;
+            let address = anchor.value.checked_sub(offset).ok_or("protected anchor underflow")?;
+            let input = objects[id.0].sections[id.1];
+            if input.size == 0
+                || address < begin
+                || address.checked_add(input.size).is_none_or(|e| e > end)
+                || !address.is_multiple_of(input.align.max(1))
+            {
+                return Err("protected table outside GOT spare".into());
+            }
+            if proposed.insert(id, address).is_some_and(|old| old != address) {
+                return Err("conflicting protected object anchors".into());
+            }
+        }
+        if proposed.len() != tables.len() {
+            return Err(Unsupported("expected a moved anchor for each protected input".into()));
+        }
+        let mut ranges: Vec<_> = proposed
+            .iter()
+            .map(|(&(file, section), &start)| (start, start + objects[file].sections[section].size))
+            .collect();
+        ranges.sort_unstable();
+        if ranges.windows(2).any(|pair| pair[0].1 > pair[1].0) {
+            return Err("overlapping protected tables".into());
+        }
+        for (id, address) in proposed {
+            locations.insert(id, Location { output: index, address });
+        }
         Ok(())
     }
 
@@ -580,3 +640,9 @@ impl<'a> Inputs<'a> {
         Ok(())
     }
 }
+
+#[cfg(all(test, not(kani)))]
+mod tests;
+
+#[cfg(kani)]
+mod publication;

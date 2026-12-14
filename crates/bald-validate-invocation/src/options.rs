@@ -1,3 +1,4 @@
+use crate::Symbolic;
 use crate::{Driver, Error, Error::Unsupported, HashStyle, Icf, State};
 use std::ffi::OsString;
 use std::path::Path;
@@ -30,6 +31,8 @@ pub(crate) struct Operand<'a> {
 
 #[derive(Default)]
 pub(crate) struct Flags<'a> {
+    pub symbols: bald_validate_paths::symbols::Rules,
+    pub layout: Option<&'a str>,
     pub placement: bald_validate_paths::placement::Placement,
     pub nostdlib: bool,
     pub chroot: Option<&'a str>,
@@ -41,12 +44,14 @@ pub(crate) struct Flags<'a> {
     pub gc_sections: bool,
     pub stripped: bool,
     pub emit_relocs: bool,
+    pub relocatable: bool,
     pub icf: Option<Icf>,
     pub keep_unique: Vec<String>,
     pub incremental: Option<bool>,
     pub build_id: bald_validate_build_id::BuildId,
     pub pie: bool,
     pub shared: bool,
+    pub symbolic: Option<Symbolic>,
     pub hash_style: Option<HashStyle>,
     pub rpath: Vec<&'a str>,
     pub legacy_rpath: bool,
@@ -64,9 +69,11 @@ pub(crate) struct Flags<'a> {
 pub(crate) fn parse(driver: Driver, words: &[String]) -> Result<Flags<'_>, Error> {
     let mut flags = Flags::default();
     let gnu = driver == Driver::Gnu;
+    let mut hash = None;
+    let mut base = None;
     let mut stack = Vec::new();
     let mut state = State::default();
-    let mut group = None;
+    let mut groups = Vec::new();
     let mut no_interpreter = false;
     let mut args = words.iter().map(String::as_str).enumerate();
     while let Some((pos, arg)) = args.next() {
@@ -89,6 +96,26 @@ pub(crate) fn parse(driver: Driver, words: &[String]) -> Result<Flags<'_>, Error
                 };
                 flags.placement.start(opt, value).map_err(Unsupported)?;
             }
+            "-r" | "--relocatable" => flags.relocatable = true,
+            "-u" | "--undefined" => flags.symbols.force(next()?, false)?,
+            "--require-defined" if gnu => flags.symbols.force(next()?, true)?,
+            _ if gnu && let Some(n) = arg.strip_prefix("--require-defined=") => flags.symbols.force(n, true)?,
+            _ if let Some(n) = arg.strip_prefix("--undefined=") => flags.symbols.force(n, false)?,
+            "--wrap" => flags.symbols.wrap(next()?)?,
+            _ if let Some(n) = arg.strip_prefix("--wrap=") => flags.symbols.wrap(n)?,
+            "--no-undefined" => flags.symbols.no_undefined = true,
+            "-T" | "--script" if flags.layout.is_none() => flags.layout = Some(next()?),
+            _ if flags.layout.is_none()
+                && let Some(name) = arg.strip_prefix("--script=") =>
+            {
+                flags.layout = Some(name)
+            }
+            "--warn-common" => {}
+            "--discard-all" | "-x" => flags.placement.discard_all = true,
+            "--defsym" => flags.placement.defsym(next()?)?,
+            _ if let Some(value) = arg.strip_prefix("--defsym=") => flags.placement.defsym(value)?,
+            "-Bsymbolic" => flags.symbolic = Some(Symbolic::All),
+            "-Bsymbolic-functions" => flags.symbolic = Some(Symbolic::Functions),
             "-static" | "--static" | "-Bstatic" => state.static_only = true,
             "-Bdynamic" => state.static_only = false,
             "--as-needed" => state.as_needed = true,
@@ -97,8 +124,11 @@ pub(crate) fn parse(driver: Driver, words: &[String]) -> Result<Flags<'_>, Error
             "--no-whole-archive" => state.whole_archive = false,
             "--push-state" => stack.push(state),
             "--pop-state" => state = stack.pop().ok_or_else(|| Unsupported("unmatched --pop-state".into()))?,
-            "--start-group" | "-(" if group.is_none() => group = Some(pos),
-            "--end-group" | "-)" if group.is_some() => group = None,
+            // Nested GNU groups belong to the outermost rescan range.
+            "--start-group" | "-(" if gnu || groups.is_empty() => groups.push(pos),
+            "--end-group" | "-)" => {
+                groups.pop().ok_or_else(|| Unsupported("unmatched --end-group".into()))?;
+            }
             "--chroot" | "-chroot" => flags.chroot = Some(next()?),
             _ if let Some(value) = arg.strip_prefix("--chroot=").or_else(|| arg.strip_prefix("-chroot=")) => {
                 flags.chroot = Some(value)
@@ -152,11 +182,26 @@ pub(crate) fn parse(driver: Driver, words: &[String]) -> Result<Flags<'_>, Error
             _ if let Some(value) = arg.strip_prefix("-rpath=").or_else(|| arg.strip_prefix("--rpath=")) => {
                 flags.rpath.push(value)
             }
-            "--hash-style=gnu" => flags.hash_style = Some(HashStyle::Gnu),
-            "--hash-style=sysv" => flags.hash_style = Some(HashStyle::Sysv),
-            "--hash-style=both" => flags.hash_style = Some(HashStyle::Both),
+            // GNU diagnoses each occurrence. LLD reads the final value
+            // after complete argument expansion, including response files.
+            _ if let Some(value) = arg.strip_prefix("--hash-style=") => {
+                if gnu {
+                    hash_style(value)?;
+                }
+                hash = Some(value);
+            }
+            _ if let Some(value) = arg.strip_prefix("--image-base=") => {
+                if gnu {
+                    flags.placement.base(value)?;
+                }
+                base = Some(value);
+            }
             "--pack-dyn-relocs=relr" => flags.relr = true,
             "-z" => match next()? {
+                "nodynamic-undefined-weak" => flags.symbols.dynamic_weak = Some(false),
+                "dynamic-undefined-weak" => flags.symbols.dynamic_weak = Some(true),
+                "retpolineplt" => flags.symbols.retpoline = true,
+                "separate-code" => flags.placement.separate_code = true,
                 "pack-relative-relocs" => flags.relr = true,
                 opt @ ("execstack" | "noexecstack") => flags.execstack = Some(opt == "execstack"),
                 opt @ ("relro" | "now" | "text") => flags.unchecked.push(format!("-z {opt}")),
@@ -192,11 +237,18 @@ pub(crate) fn parse(driver: Driver, words: &[String]) -> Result<Flags<'_>, Error
                     _ if arg.starts_with('-') => return Err(Unsupported(format!("linker option {arg}"))),
                     _ => (arg, false),
                 };
-                flags.operands.push(Operand { name, library, state, group });
+                flags.operands.push(Operand { name, library, state, group: groups.first().copied() });
             }
         }
     }
-    if !stack.is_empty() || group.is_some() {
+    flags.hash_style = hash.map(hash_style).transpose()?;
+    if let Some(value) = base {
+        flags.placement.base(value)?;
+    }
+    if flags.symbolic.is_some() && (!flags.shared || flags.relocatable) {
+        return Err(Unsupported("symbolic binding requires a shared library".into()));
+    }
+    if !stack.is_empty() || !groups.is_empty() {
         return Err(Unsupported("unclosed group or input state".into()));
     }
     if flags.interpreter == Some("") || flags.interpreter.is_some() && no_interpreter {
@@ -222,5 +274,20 @@ pub(crate) fn parse(driver: Driver, words: &[String]) -> Result<Flags<'_>, Error
     if flags.relr && !flags.pie {
         return Err(Unsupported("RELR outside PIE".into()));
     }
+    // Partial links search static libraries even when -r follows -l.
+    if flags.relocatable {
+        for op in &mut flags.operands {
+            op.state.static_only = true;
+        }
+    }
     Ok(flags)
+}
+
+fn hash_style(value: &str) -> Result<HashStyle, Error> {
+    match value {
+        "gnu" => Ok(HashStyle::Gnu),
+        "sysv" => Ok(HashStyle::Sysv),
+        "both" => Ok(HashStyle::Both),
+        _ => Err(Unsupported(format!("linker option --hash-style={value}"))),
+    }
 }

@@ -452,10 +452,130 @@ extern "C" int _start(int x) { return adjust(twice(x)) - 1; }
         }
         verify(&[&cpp, &rust], &app, b"app.debug", &debug, request)
     };
+    use bald_validate_debug::{CompilerPins, PinnedError};
+    let mut request = Request { gc_sections: true, build_id: "sha1".parse().unwrap(), ..Default::default() };
+    let rust_name = path.file_name().unwrap().as_encoded_bytes();
+    request.dwo.insert(b"main.dwo", &main_dwo);
+    request.dwo.insert(rust_name, &math_dwo);
+    let pins = CompilerPins::record(&[&cpp, &rust], &request);
+    let run = |req| pins.verify(&[&cpp, &rust], &app, b"app.debug", &debug, req);
+    run(request.clone()).unwrap();
+    assert!(matches!(
+        pins.verify(&[&rust, &cpp], &app, b"app.debug", &debug, request.clone()),
+        Err(PinnedError::Evidence("changed compiler object"))
+    ));
+    request.dwo.remove(rust_name);
+    assert!(matches!(run(request.clone()), Err(PinnedError::Evidence("missing compiler DWO"))));
+    // Change one byte outside the split unit header. Matching names and
+    // DWARF IDs alone would not bind this part of the sidecar.
+    let mut stale = math_dwo.clone();
+    *stale.last_mut().unwrap() ^= 1;
+    request.dwo.insert(rust_name, &stale);
+    assert!(matches!(run(request), Err(PinnedError::Evidence("changed compiler DWO"))));
     let report = check(&main_dwo, Some(&math_dwo)).unwrap();
     assert_eq!((report.runtime.sections, report.runtime.fields), (2, 1));
     assert_eq!((report.units, report.functions, report.discarded_functions), (2, 2, 2));
     assert!(report.compressed_sections > 0 && report.inline_ranges >= 2);
     assert!(matches!(check(&main_dwo, None), Err(Error::Unsupported(s)) if s.contains("missing compiler DWO")));
     disagreement(check(&math_dwo, Some(&main_dwo)), "wrong split compilation unit");
+}
+
+#[test]
+fn local_functions_share_one_line_sequence_but_keep_distinct_named_ranges() {
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    symlink(fs::canonicalize(linker).unwrap(), dir.join("ld.bfd")).unwrap();
+    fs::write(
+        dir.join("multi.c"),
+        r#"
+static inline int twice(int x){ volatile int y = x; return y * 2; }
+__attribute__((noinline)) static int first(int x) {return twice(x)+5;}
+__attribute__((noinline)) static int second(int x) {return twice(x)-3;}
+int _start(int x) {return first(x)+second(x);}
+"#,
+    )
+    .unwrap();
+    for args in [
+        &["-ffreestanding", "-fno-pie", "-gdwarf-5", "-O1", "-c", "multi.c"][..],
+        &[
+            "-fuse-ld=bfd",
+            "-B./",
+            "-nostdlib",
+            "-static",
+            "-Wl,--no-incremental,--build-id=none,--separate-debug-file=app.debug,-e,_start",
+            "-o",
+            "app",
+            "multi.o",
+        ],
+    ] {
+        let out = Command::new("clang").current_dir(dir).args(args).output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+    }
+    let [input, app, mut debug] = ["multi.o", "app", "app.debug"].map(|n| fs::read(dir.join(n)).unwrap());
+    let run = |data: &[u8]| verify_split(&[&input], &refresh(&app, data), b"app.debug", data);
+    let report = run(&debug).unwrap();
+    assert_eq!(report.functions, 3);
+    assert!(report.inline_ranges > 0);
+    let addr = section(&debug, b".debug_addr");
+    let records = &mut debug[addr];
+    let program = bald_validate_elf::parse(&app).unwrap();
+    let at = |name: &[u8]| {
+        let pc = program.symbols.iter().find(|s| s.name == name).unwrap().value.to_le_bytes();
+        records.windows(8).position(|b| b == pc).unwrap()
+    };
+    let (first, second) = (at(b"first"), at(b"second"));
+    records.copy_within(first..first + 8, second);
+    disagreement(run(&debug), "wrong code address");
+}
+
+#[test]
+fn separated_pie_and_library_preserve_loaded_code_through_strip() {
+    use bald_validate_debug::verify_dynamic;
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    for (symbol, args) in [("_start", "-pie -e _start"), ("exported", "-shared -soname libtest.so")] {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        symlink(fs::canonicalize(&linker).unwrap(), dir.join("ld.bfd")).unwrap();
+        let run = |tool: &str, args: &[&str]| {
+            let out = Command::new(tool).current_dir(dir).args(args).output().unwrap();
+            assert!(out.status.success(), "{out:?}");
+        };
+        let spellings =
+            format!("ld.bfd --no-incremental --no-fork --hash-style=both --build-id=none {args} -o app main.o");
+        let build = |id| {
+            let line = if id == 7 { "\n" } else { "" };
+            fs::write(dir.join("main.c"), format!("{line}int {symbol}(int x) {{return x + {id};}}")).unwrap();
+            run("clang", &["-ffreestanding", "-fPIC", "-gdwarf-5", "-O1", "-c", "main.c"]);
+            let mut flags = spellings.split_whitespace().skip(1).collect::<Vec<_>>();
+            flags.push("--separate-debug-file=app.debug");
+            run("./ld.bfd", &flags);
+            run("objcopy", &["--strip-all", "app", "stripped"]);
+            ["app", "stripped", "app.debug"].map(|n| fs::read(dir.join(n)).unwrap())
+        };
+        let [_, old, old_debug] = build(7);
+        let [app, stripped, mut debug] = build(8);
+        let cmd =
+            bald_validate_invocation::capture(dir, &spellings.split_whitespace().map(Into::into).collect::<Vec<_>>())
+                .unwrap();
+        let verify = |data: &[u8], package: &[u8]| verify_dynamic(&cmd, &app, b"app.debug", data, Some(package));
+        verify(&debug, &stripped).unwrap();
+        assert!(verify(&debug, &old).is_err());
+        let image = bald_validate_elf::parse_pie(&debug).unwrap();
+        let off = image.sections.iter().find(|s| s.name == b".debug_info").unwrap().offset as usize;
+        debug[off] ^= 1;
+        let refresh = |bytes: &[u8], data: &[u8]| {
+            let mut bytes = bytes.to_vec();
+            let image = bald_validate_elf::parse_pie(&bytes).unwrap();
+            let section = image.sections.iter().find(|s| s.name == b".gnu_debuglink").unwrap();
+            let end = (section.offset + section.size) as usize;
+            bytes[end - 4..end].copy_from_slice(&crc32fast::hash(data).to_le_bytes());
+            bytes
+        };
+        for companion in [&debug, &old_debug] {
+            let app = refresh(&app, companion);
+            let stripped = refresh(&stripped, companion);
+            disagreement(verify_dynamic(&cmd, &app, b"app.debug", companion, Some(&stripped)), "DWARF payload");
+        }
+    }
 }

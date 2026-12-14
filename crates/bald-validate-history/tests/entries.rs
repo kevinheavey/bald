@@ -46,3 +46,19 @@ fn only_disjoint_entry_ranges_can_host_jumps() {
     obj.symbols[1].size = 4;
     assert!(candidates(&obj).is_empty());
 }
+
+#[test]
+fn successive_moves_match_the_entire_old_name() {
+    use bald_validate_history::forward::{JumpError, checked_jump};
+    let check = |name: &'static [u8]| {
+        checked_jump(
+            32,
+            27i32.to_le_bytes(),
+            Some(48),
+            |addr| (addr == 48).then_some(b"foo"),
+            |addr| (addr == 64).then_some((name, true)),
+        )
+    };
+    assert!(matches!(check(b"foo"), Ok(64)));
+    assert!(matches!(check(b"foe"), Err(JumpError::WrongBody)));
+}

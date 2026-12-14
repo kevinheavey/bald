@@ -757,3 +757,56 @@ fn restored_redirects_and_transient_search_hits_prevent_publication() {
         }
     }
 }
+
+#[test]
+fn closing_a_pre_dirtied_shared_mapping_blocks_publication() {
+    use std::io::{Read, Write};
+    use std::process::{Command, Stdio};
+    let source = tempfile::tempdir().unwrap();
+    let root = source.path();
+    let record = fixture(root);
+    let original = fs::read(root.join("entry.o")).unwrap();
+    fs::hard_link(root.join("entry.o"), root.join("alias")).unwrap();
+    // Make the page writable before prepare. Neither the second write nor
+    // restoration has to update the timestamps or generate IN_MODIFY.
+    let mut child = Command::new("python3")
+        .current_dir(root)
+        .args([
+            "-c",
+            r#"
+import mmap
+with open('alias','r+b') as f, mmap.mmap(f.fileno(),0) as m:
+    m[5] = m[5]
+    print('Y', flush=True)
+    input()
+    m[5] ^= 1
+    m[5] ^= 1
+"#,
+        ])
+        .stdout(Stdio::piped())
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut ready = [0];
+    child.stdout.take().unwrap().read_exact(&mut ready).unwrap();
+    assert_eq!(&ready, b"Y");
+    let prepared = record.prepare(&root.join("ld.bfd")).unwrap();
+    child.stdin.take().unwrap().write_all(b"\n").unwrap();
+    assert!(child.wait().unwrap().success());
+    assert_eq!(fs::read(root.join("entry.o")).unwrap(), original);
+    assert!(prepared.seal(&root.join("bundle")).unwrap_err().to_string().contains("changed during capture"));
+    assert!(!root.join("bundle/manifest.json").exists());
+}
+
+#[test]
+fn unobservable_search_directory_is_not_an_ordinary_search_miss() {
+    if !Path::new("/proc/version").exists() {
+        return;
+    }
+    let source = tempfile::tempdir().unwrap();
+    let root = source.path();
+    let record = fixture(root);
+    fs::write(root.join("inner"), "-L/proc -Llate entry.o -lpick").unwrap();
+    assert!(matches!(record.prepare(&root.join("ld.bfd")), Err(e)
+        if e.to_string().contains("unverified capture filesystem")));
+}

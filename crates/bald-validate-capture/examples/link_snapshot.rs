@@ -11,7 +11,8 @@ use std::process::Command;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = env::args_os()
         .skip(1)
-        .map(|arg| arg.into_string().map_err(|_| "non-UTF-8 process argument"))
+        .enumerate()
+        .map(|(i, arg)| arg.into_string().map_err(|s| format!("non-UTF-8 process argument {}: {s:?}", i + 1)))
         .collect::<Result<Vec<_>, _>>()?;
     match args.as_slice() {
         [op, dir, rest @ ..] if matches!(op.as_str(), "run" | "run-edits" | "run-shared" | "run-prelinked") => {

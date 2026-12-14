@@ -154,6 +154,8 @@ pub fn pointers(
 
 #[derive(Default)]
 pub struct Counts {
+    /// All client imports originate from explicit symbol roots without any live uses.
+    pub roots_only: bool,
     pub tls_spare: Option<u64>,
     pub relatives: usize,
     pub trailing: usize,
@@ -174,7 +176,7 @@ pub fn check(
     now: bool,
     tls_resolver: Option<u32>,
     reserved: bool,
-    Counts { tls_spare, relatives, trailing, iplt, local_count, stub, mixed }: Counts,
+    Counts { roots_only, tls_spare, relatives, trailing, iplt, local_count, stub, mixed }: Counts,
     layout: &Prefix<'_>,
 ) -> Result<Vec<Slots>, ReadError> {
     let count = (view.symbols.data.len() / 24).checked_sub(1).ok_or("missing dynamic symbol sentinel")?;
@@ -197,8 +199,8 @@ pub fn check(
         s.size = limit as u64;
     }
     let ibt = bald_validate_elf::properties::ibt(image)?;
-    if ibt && indirect.is_some() {
-        return Err(ReadError::Unsupported("IBT and folded PLT GOT".into()));
+    if indirect.is_some_and(|s| (s.entsize == 16) != ibt) {
+        return Err("PLT GOT entry width disagrees with IBT".into());
     }
     if secure.is_some() != (ibt && jumps.is_some()) {
         return Err("split PLT disagrees with IBT and jump relocations".into());
@@ -257,7 +259,11 @@ pub fn check(
     // first import. Local pointers can still require loader writes.
     // A client with only absolute imported pointers may also lack a GOT.
     let empty_reserve = reserved && split.is_some() && got.is_some() && global_rows.is_empty() && local_count == 0;
-    if count == 0 && image.entry != 0 && !empty_reserve || trailing > 0 && got.is_none() && split.is_none() {
+    // An export-only DSO can have rebased initializer pointers without
+    // any calls or accesses through dispatch tables.
+    if (count == 0 || roots_only) && image.entry != 0 && !empty_reserve
+        || (trailing > 0 || relatives > 0 && image.entry == 0 && !reserved) && got.is_none() && split.is_none()
+    {
         if [got, split, jumps, plt, indirect].iter().any(Option::is_some)
             || !global_rows.is_empty()
             || tls_resolver.is_some()
@@ -317,7 +323,16 @@ pub fn check(
     }
     if let Some(plt) = plt {
         view.tags.require(elf::DT_PLTGOT, header.addr)?;
-        if plt.size != (prefix / 8 - 2) * 16 || (jumps.is_none() && indirect.is_none()) {
+        let retpoline = plt.entsize == 32 || plt.data.first() == Some(&0xe8);
+        let size = if retpoline {
+            if ibt || indirect.is_some() || (plt.entsize == 32) == now {
+                return Err("inconsistent retpoline profile".into());
+            }
+            (prefix / 8 - 3) * plt.entsize + if now { 32 } else { 48 }
+        } else {
+            (prefix / 8 - 2) * 16
+        };
+        if plt.size != size || (jumps.is_none() && indirect.is_none()) {
             return Err("wrong PLT dimensions".into());
         }
         // GNU ld can reserve a zero PLT entry for a removed GD helper.
@@ -398,15 +413,21 @@ pub fn check(
             return Err("duplicate incremental call target".into());
         }
     }
-    // GNU ld can share an eager GOT slot with an eight-byte jump stub
-    // when the same function is both called and taken by address.
+    // GNU ld can share an eager GOT slot with a jump stub when
+    // the same function is both called and taken by address.
     if let Some(section) = indirect {
-        for (i, stub) in section.data.as_chunks::<8>().0.iter().enumerate() {
-            let entry = section.addr + 8 * i as u64;
-            let slot = rip(entry + 6, &stub[2..]);
+        for (i, stub) in section.data.chunks_exact(section.entsize as usize).enumerate() {
+            let entry = section.addr + section.entsize * i as u64;
+            let slot = if ibt {
+                ibt_slot(stub, entry)?
+            } else {
+                if stub[..2] != [0xff, 0x25] || stub[6..] != [0x66, 0x90] {
+                    return Err("invalid PLT GOT stub".into());
+                }
+                rip(entry + 6, &stub[2..])
+            };
             let &symbol = globals.get(&slot).ok_or("PLT GOT stub targets a non-GLOB_DAT slot")?;
-            if stub[..2] != [0xff, 0x25] || stub[6..] != [0x66, 0x90] || slots[symbol - 1].plt.replace(entry).is_some()
-            {
+            if slots[symbol - 1].plt.replace(entry).is_some() {
                 return Err("invalid or duplicate PLT GOT stub".into());
             }
         }
@@ -420,7 +441,7 @@ pub fn helper(view: &dynamic::Tables<'_>) -> Result<u64, ReadError> {
     let plt = view.section(b".plt").ok_or("missing TLS helper PLT")?;
     let got = view.section(b".got.plt").ok_or("missing TLS helper GOT")?;
     let rows = view.section(b".rela.plt").ok_or("missing TLS helper relocation")?;
-    if plt.size != 32 || got.size != 32 || rows.size != 24 {
+    if plt.entsize != 16 || plt.size != 32 || got.size != 32 || rows.size != 24 {
         return Err("wrong TLS helper dispatch dimensions".into());
     }
     let mut slots = [Slots::default()];
@@ -438,11 +459,13 @@ fn check_stubs(
     empty: bool,
 ) -> Result<(), ReadError> {
     let first = &plt.data[..16];
-    if first[..2] != [0xff, 0x35]
-        || rip(plt.addr + 6, &first[2..]) != got.addr + 8
-        || first[6..8] != [0xff, 0x25]
-        || rip(plt.addr + 12, &first[8..]) != got.addr + 16
-        || (first[12..] != [0x90; 4] && first[12..] != [0x0f, 0x1f, 0x40, 0])
+    let retpoline = plt.entsize == 32 || first[0] == 0xe8;
+    if !retpoline
+        && (first[..2] != [0xff, 0x35]
+            || rip(plt.addr + 6, &first[2..]) != got.addr + 8
+            || first[6..8] != [0xff, 0x25]
+            || rip(plt.addr + 12, &first[8..]) != got.addr + 16
+            || (first[12..] != [0x90; 4] && first[12..] != [0x0f, 0x1f, 0x40, 0]))
     {
         return Err("wrong PLT resolver entry".into());
     }
@@ -467,6 +490,9 @@ fn check_stubs(
         {
             return Err(format!("invalid JUMP_SLOT record {index}").into());
         }
+    }
+    if retpoline {
+        return check_retpoline(plt, got, jumps, slots);
     }
     if let Some(calls) = secure {
         return check_split(calls, plt, got, jumps, slots);
@@ -495,10 +521,7 @@ fn check_split(
 ) -> Result<(), ReadError> {
     for (i, stub) in calls.data.as_chunks::<16>().0.iter().enumerate() {
         let entry = calls.addr.checked_add(16 * i as u64).ok_or("split PLT overflow")?;
-        if stub[..6] != [0xf3, 0x0f, 0x1e, 0xfa, 0xff, 0x25] || stub[10..] != [0x66, 0x0f, 0x1f, 0x44, 0, 0] {
-            return Err("invalid split PLT entry".into());
-        }
-        let slot = rip(entry.checked_add(10).ok_or("split PLT overflow")?, &stub[6..]);
+        let slot = ibt_slot(stub, entry)?;
         let (index, symbol) = jumps.remove(&slot).ok_or("split PLT jump has no unique JUMP_SLOT")?;
         let target = long(&got.data[(slot - got.addr) as usize..]);
         let offset = target.checked_sub(lazy.addr).ok_or("lazy PLT address below table")?;
@@ -567,4 +590,75 @@ fn absolute_pointer_batches_have_exact_members() {
     assert!(check(&[p, g, i], 1, true).is_err());
     assert!(check(&[g], 0, true).is_err());
     assert!(check(&[p, p, g], 0, true).is_err());
+}
+
+fn ibt_slot(stub: &[u8], entry: u64) -> Result<u64, ReadError> {
+    if stub[..6] != [0xf3, 0x0f, 0x1e, 0xfa, 0xff, 0x25] || stub[10..] != [0x66, 0x0f, 0x1f, 0x44, 0, 0] {
+        return Err("invalid split PLT entry".into());
+    }
+    Ok(rip(entry.checked_add(10).ok_or("split PLT overflow")?, &stub[6..]))
+}
+
+// Both policies enter a common thunk that returns via r11. Lazy
+// entries must additionally push the index of their own relocation.
+fn check_retpoline(
+    plt: Section<'_>,
+    got: Section<'_>,
+    mut jumps: BTreeMap<u64, (usize, usize)>,
+    slots: &mut [Slots],
+) -> Result<(), ReadError> {
+    let lazy = plt.entsize == 32;
+    let size = if lazy { 48 } else { 32 };
+    let first = plt.data.get(..size).ok_or("short retpoline PLT")?;
+    let thunk = plt.addr + size as u64 - 16;
+    let mut call = first;
+    if lazy {
+        if first[..2] != [0xff, 0x35]
+            || rip(plt.addr + 6, &first[2..]) != got.addr + 8
+            || first[6..9] != [0x4c, 0x8b, 0x1d]
+            || rip(plt.addr + 13, &first[9..]) != got.addr + 16
+        {
+            return Err("wrong retpoline PLT resolver slots".into());
+        }
+        call = &first[13..];
+    }
+    let spin = plt.addr + if lazy { 18 } else { 5 };
+    if call[0] != 0xe8
+        || rip(spin, &call[1..]) != thunk
+        || call[5..12] != [0xf3, 0x90, 0x0f, 0xae, 0xe8, 0xeb, 0xf9]
+        || call[12..call.len() - 16].iter().any(|b| *b != 0xcc)
+        || first[size - 16..size - 11] != [0x4c, 0x89, 0x1c, 0x24, 0xc3]
+        || first[size - 11..] != [0xcc; 11]
+    {
+        return Err("wrong retpoline PLT thunk".into());
+    }
+    for (i, s) in plt.data[size..].chunks_exact(plt.entsize as usize).enumerate() {
+        let entry = plt.addr + size as u64 + plt.entsize * i as u64;
+        let slot = rip(entry + 7, &s[3..]);
+        let (index, symbol) = jumps.remove(&slot).ok_or("retpoline PLT GOT destination")?;
+        let init = long(&got.data[(slot - got.addr) as usize..]);
+        if s[..3] != [0x4c, 0x8b, 0x1d]
+            || rip(entry + 12, &s[8..]) != if lazy { thunk } else { plt.addr }
+            || if lazy {
+                init != entry + 17
+                    || s[7] != 0xe8
+                    || s[12] != 0xe9
+                    || rip(entry + 17, &s[13..]) != spin
+                    || s[17] != 0x68
+                    || word(&s[18..]) as usize != index
+                    || s[22] != 0xe9
+                    || rip(entry + 27, &s[23..]) != plt.addr
+                    || s[27..] != [0xcc; 5]
+            } else {
+                init != 0 || s[7] != 0xe9 || s[12..] != [0xcc; 4]
+            }
+        {
+            return Err("wrong retpoline PLT dispatch".into());
+        }
+        slots[symbol - 1].plt = Some(entry);
+    }
+    if !jumps.is_empty() {
+        return Err("missing retpoline PLT entry".into());
+    }
+    Ok(())
 }

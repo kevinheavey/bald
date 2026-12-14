@@ -32,7 +32,7 @@ pub(super) fn fields(objects: &[Elf<'_>], bindings: &Bindings<'_>, locations: &L
             if !locations.contains_key(&input) {
                 continue;
             }
-            if !matches!(r.kind, 1 | 2 | 4 | 10 | 11 | 24) {
+            if !matches!(r.kind, 1 | 2 | 4 | 10 | 11 | 18 | 23 | 24) {
                 return Err(Unsupported(format!("ICF field type {}", r.kind)));
             }
             let size = width(r.kind).ok_or_else(|| Unsupported(format!("ICF field width {}", r.kind)))?;

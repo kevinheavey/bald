@@ -65,7 +65,7 @@ fn frame_end(
 ) -> Result<u64, Error> {
     let frame = find(image, b".eh_frame")?;
     let mut end = start;
-    for f in functions.values() {
+    for f in functions.values().flat_map(|s| &s.functions) {
         let &(_, field) = sites.get(&f.start).ok_or_else(|| unsupported("map requires one FDE per function"))?;
         let pos = field - 8;
         let size = u32::from_le_bytes(frame.data[pos as usize..][..4].try_into().unwrap());
@@ -115,8 +115,11 @@ pub(super) fn check(
                 tokens.extent(s.name, addr, size)?;
                 tokens.word(path)?;
                 if let Some(f) = functions.get(&index) {
-                    tokens.number(f.start)?;
-                    tokens.word(f.name)?;
+                    let [member] = f.functions.as_slice() else {
+                        return Err(unsupported("map with multiple functions in one section"));
+                    };
+                    tokens.number(member.start)?;
+                    tokens.word(member.name)?;
                 }
                 cursor = addr.checked_add(size).ok_or_else(|| bad("map extent"))?;
             }

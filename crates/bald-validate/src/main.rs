@@ -1,18 +1,7 @@
 #![forbid(unsafe_code)]
-use bald_validate::{Coverage, Error, Options, validate, validate_history, validate_invocation};
-use bald_validate_report::{Counts, Failure, Report, args::Raw};
+use bald_validate::{Coverage, Error, RawHistory, validate, validate_invocation};
+use bald_validate_report::{Failure, Report, args::Raw};
 use std::{ffi::OsString, process::ExitCode};
-
-fn address(word: Option<OsString>) -> Result<u64, String> {
-    let Some(s) = word.as_deref().and_then(|v| v.to_str()) else {
-        return Err("expected address".into());
-    };
-    match s.strip_prefix("0x") {
-        Some(hex) => u64::from_str_radix(hex, 16),
-        None => s.parse(),
-    }
-    .map_err(|_| format!("invalid address {s}"))
-}
 
 fn failure(error: Error) -> Failure {
     match error {
@@ -21,61 +10,41 @@ fn failure(error: Error) -> Failure {
     }
 }
 
-fn finish(result: Result<Coverage, Error>) -> Result<Option<Counts>, Failure> {
-    let c = result.map_err(failure)?;
-    let d = c.excluded_debug;
-    Ok(Some(Counts {
-        sections: c.sections,
-        fields: c.fields,
-        checked: c.checked,
-        bytes: c.bytes,
-        frames: c.frames,
-        dynamic: c.dynamic_fields,
-        retained: c.retained_fields,
-        folded: c.folded,
-        debug: (d.sections, d.fields, d.bytes),
-        symbols: None,
-    }))
-}
-
 fn run(
     r: &mut Report,
     mut args: std::iter::Peekable<impl Iterator<Item = OsString>>,
-) -> Result<Option<Counts>, Failure> {
+) -> Result<Option<Coverage>, Failure> {
     if args.next_if(|s| s == "--replay-capture").is_some() {
         r.mode = "capture";
         let (first, remaining) = bald_validate_capture::files::captures(args).map_err(Failure::Usage)?;
         r.pins = std::iter::once(&first).chain(&remaining).map(|c| c.pin().to_owned()).collect();
         r.planned = Some(r.pins.len());
         let mut current = first.load(None)?;
-        let Some((last, middle)) = remaining.split_last() else {
-            r.invocation(&current.invocation, &current.image);
-            return finish(validate_invocation(&current.invocation, &current.image));
-        };
-        let mut history = bald_validate::HostedHistory::start(&current).map_err(failure)?;
-        for capture in middle {
-            r.stage += 1;
-            current = capture.load(Some(current))?;
-            history.validate(&current).map_err(failure)?;
+        r.invocation(&current.invocation, &current.image);
+        if remaining.is_empty() {
+            return validate_invocation(&current.invocation, &current.image).map(Some).map_err(failure);
         }
-        r.stage += 1;
-        r.previous(Some(&current.image));
-        let last = last.load(Some(current))?;
-        r.invocation(&last.invocation, &last.image);
-        return finish(history.validate(&last));
+        let (mut history, mut c) = bald_validate::HostedHistory::start_with_coverage(&current).map_err(failure)?;
+        for capture in remaining {
+            r.advance(c)?;
+            current = capture.load(Some(current))?;
+            r.invocation(&current.invocation, &current.image);
+            c = history.validate(&current).map_err(failure)?;
+        }
+        return Ok(Some(c));
     }
     r.planned = Some(1);
     if args.next_if(|s| s == "--invocation").is_some() {
         r.mode = "invocation";
         let (invocation, image) = bald_validate_report::args::invocation(&args.collect::<Vec<_>>())?;
         r.invocation(&invocation, &image);
-        return finish(validate_invocation(&invocation, &image));
+        return validate_invocation(&invocation, &image).map(Some).map_err(failure);
     }
     let relocatable = args.next_if(|s| s == "--relocatable").is_some();
     if relocatable {
         r.mode = "relocatable";
     }
-    let Some(raw) = Raw::parse(args, relocatable, address).map_err(Failure::Usage)? else { return Ok(None) };
+    let Some(raw) = Raw::parse(args, relocatable).map_err(Failure::Usage)? else { return Ok(None) };
     let stages = if let Some(path) = &raw.history {
         r.mode = "history";
         r.planned = None;
@@ -84,40 +53,32 @@ fn run(
         Vec::new()
     };
     r.planned = Some(stages.len() + 1);
-    let files = bald_validate_capture::files::Stage::read(&raw.paths)?;
-    let objects = files.inputs();
-    r.previous(stages.last().map(|s| s.image.as_slice()));
-    r.direct(&raw, &objects, &files.image);
     if relocatable {
+        let files = bald_validate_capture::files::Stage::read(&raw.paths)?;
+        let objects = files.inputs();
+        r.direct(&raw, &objects, &files.image);
         let c = bald_validate_relocatable::validate(&objects, &files.image).map_err(|e| failure(e.into()))?;
-        return Ok(Some(Counts {
-            sections: c.sections,
-            retained: c.fields,
-            bytes: c.bytes,
-            symbols: Some(c.symbols),
-            ..Counts::default()
-        }));
+        return Ok(Some(c.into()));
     }
     let keep_unique: Vec<_> = raw.unique.iter().map(String::as_bytes).collect();
-    let options = Options {
-        keep_unique: &keep_unique,
-        icf: raw.icf,
-        pie: raw.pie,
-        gc_sections: raw.gc_sections,
-        stripped: raw.stripped,
-        emit_relocs: raw.emit_relocs,
-        text: raw.text,
-        data: raw.data,
-        replaced: raw.replaced,
-        reserved: raw.reserved,
-        ..Options::default()
-    };
-    finish(if stages.is_empty() {
-        validate(&options, &objects, &files.image)
+    let options = raw.options(&keep_unique);
+    let mut prior = RawHistory::new(options);
+    for paths in stages {
+        let files = bald_validate_capture::files::Stage::read(&paths)?;
+        let inputs: Vec<_> = files.objects.iter().map(Vec::as_slice).collect();
+        r.direct(&raw, &inputs, &files.image);
+        let c = prior.validate(&inputs, files.image).map_err(failure)?;
+        r.advance(c)?;
+    }
+    let files = bald_validate_capture::files::Stage::read(&raw.paths)?;
+    let inputs: Vec<_> = files.objects.iter().map(Vec::as_slice).collect();
+    r.direct(&raw, &inputs, &files.image);
+    let c = if raw.history.is_some() {
+        prior.validate(&inputs, files.image)
     } else {
-        let prior = stages.iter().map(|stage| (stage.image.as_slice(), stage.inputs()));
-        validate_history(&options, prior, &objects, &files.image)
-    })
+        validate(&options, &inputs, &files.image)
+    };
+    c.map(Some).map_err(failure)
 }
 
 fn main() -> ExitCode {

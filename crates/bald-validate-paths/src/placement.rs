@@ -28,6 +28,10 @@ pub enum Constraint {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Placement {
+    base: Option<u64>,
+    pub separate_code: bool,
+    layout: Vec<String>,
+    pub discard_all: bool,
     starts: BTreeMap<String, u64>,
     assertions: Vec<(Expression, Expression)>,
     symbols: BTreeMap<String, Expression>,
@@ -155,6 +159,108 @@ impl Expression {
 }
 
 impl Placement {
+    pub fn scripted(&self) -> bool {
+        !self.layout.is_empty()
+    }
+
+    // Each rule names its input family exactly. Never predict location
+    // counters across sections: demand explicit starts for load boundaries.
+    pub fn script(&mut self, bytes: &[u8]) -> Result<(), String> {
+        if !self.is_empty() || bytes.len() > 8 * 1024 * 1024 {
+            return Err("combined or oversized layout script".into());
+        }
+        let text = std::str::from_utf8(bytes).map_err(|_| "expected a UTF-8 layout script")?;
+        let mut words = super::script::tokens(text, true)?.into_iter().peekable();
+        expect(&mut words, "SECTIONS")?;
+        expect(&mut words, "{")?;
+        while words.next_if_eq(&"}").is_none() {
+            let base = if words.next_if_eq(&".").is_some() {
+                expect(&mut words, "=")?;
+                let addr = number(words.next().ok_or("missing script address")?)?;
+                expect(&mut words, ";")?;
+                Some(addr)
+            } else {
+                None
+            };
+            let name = words.next().ok_or("missing output section")?;
+            if !matches!(name, ".text" | ".data" | ".rodata" | ".bss") || self.layout.iter().any(|n| n == name) {
+                return Err(format!("unsupported or repeated script section {name}"));
+            }
+            if let Some(addr) = base {
+                if addr % 4096 != 0 {
+                    return Err(format!("expected page boundary for {name}"));
+                }
+                self.starts.insert(name.into(), addr);
+            } else if name != ".bss" || !self.layout.last().is_some_and(|n| n == ".data") {
+                return Err(format!("expected explicit page address for {name}"));
+            }
+            for token in [":", "{", "*", "(", name, ")", "}"] {
+                expect(&mut words, token)?;
+            }
+            self.layout.push(name.into());
+        }
+        if words.next().is_some() || !self.starts.contains_key(".text") {
+            return Err("unsupported layout outside explicit .text rules".into());
+        }
+        Ok(())
+    }
+
+    fn check_script(&self, elf: &Elf<'_>, inputs: &[&[u8]]) -> Result<(), ReadError> {
+        for bytes in inputs {
+            let obj = parse(bytes).map_err(|e| Unsupported(e.to_string()))?;
+            if obj
+                .sections
+                .iter()
+                .any(|s| s.size != 0 && s.flags & 2 != 0 && !self.layout.iter().any(|name| name.as_bytes() == s.name))
+            {
+                return Err(Unsupported("orphan input outside explicit SECTIONS layout".into()));
+            }
+        }
+        if !elf
+            .sections
+            .iter()
+            .filter(|s| s.size != 0 && s.flags & 2 != 0)
+            .map(|s| s.name)
+            .eq(self.layout.iter().map(String::as_bytes))
+        {
+            return Err("script section order or inventory".into());
+        }
+        Ok(())
+    }
+
+    pub fn base(&mut self, value: &str) -> Result<(), String> {
+        let base = number(value)?;
+        if base % 4096 != 0 {
+            return Err("expected a page-aligned --image-base".into());
+        }
+        self.base = Some(base);
+        Ok(())
+    }
+
+    pub fn defsym(&mut self, value: &str) -> Result<(), String> {
+        let (name, literal) = value.split_once('=').ok_or("expected --defsym=name=value")?;
+        if !is_identifier(name.as_bytes()) {
+            return Err("unsupported --defsym name".into());
+        }
+        let n = if literal.starts_with("0x") {
+            number(literal)?
+        } else if literal.starts_with('0') && literal.len() > 1 || !literal.bytes().all(|c| c.is_ascii_digit()) {
+            return Err("expected a decimal or hexadecimal --defsym constant".into());
+        } else {
+            literal.parse().map_err(|_| "invalid --defsym constant")?
+        };
+        self.add(Constraint::Define(name.into(), Expression { first: Term::Number(n), plus: None, align: None }))
+    }
+
+    pub fn addresses_only(&self) -> bool {
+        self.layout.is_empty()
+            && self.symbols.is_empty()
+            && self.assertions.is_empty()
+            && self.base.is_none()
+            && !self.discard_all
+            && !self.separate_code
+    }
+
     pub fn start(&mut self, option: &str, arg: &str) -> Result<(), String> {
         let (name, addr) = match option {
             "-Ttext" | "--Ttext" => (".text", arg),
@@ -182,18 +288,44 @@ impl Placement {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.starts.is_empty() && self.assertions.is_empty() && self.symbols.is_empty()
+        self.starts.is_empty() && self.addresses_only()
     }
 
     pub fn defines_symbols(&self) -> bool {
         !self.symbols.is_empty()
     }
 
-    pub fn check(&self, image: &[u8], inputs: &[&[u8]], gnu: bool) -> Result<(), ReadError> {
+    pub fn check(&self, image: &[u8], inputs: &[&[u8]], gnu: bool, pie: bool) -> Result<(), ReadError> {
         if self.is_empty() {
             return Ok(());
         }
-        let elf = parse(image)?;
+        let elf = if pie { bald_validate_elf::parse_pie(image)? } else { parse(image)? };
+        if self.scripted() {
+            self.check_script(&elf, inputs)?;
+        }
+        if let Some(base) = self.base
+            && !elf.segments.iter().any(|p| p.kind == 1 && p.offset == 0 && p.vaddr == base && p.filesz >= 64)
+        {
+            return Err(format!("wrong --image-base, expected {base:#x}").into());
+        }
+        if self.discard_all && elf.symbols.iter().skip(1).any(|s| s.bind == 0) {
+            return Err("local symbol retained with --discard-all".into());
+        }
+        if self.separate_code {
+            // The mapping checker verifies virtual separation. File pages
+            // of code must not be shared with adjacent non-code loads either.
+            let mut last = None;
+            for p in elf.segments.iter().filter(|p| p.kind == 1 && p.filesz != 0) {
+                let exec = p.flags & 1 != 0;
+                if let Some((page, prev)) = last
+                    && exec != prev
+                    && p.offset / 4096 <= page
+                {
+                    return Err("executable and non-executable loads share file pages".into());
+                }
+                last = Some((p.offset.checked_add(p.filesz - 1).ok_or("file range overflow")? / 4096, exec));
+            }
+        }
         for (name, address) in &self.starts {
             if allocated(&elf, name)?.1 != *address {
                 return Err(format!("wrong requested section address for {name}, expected {address:#x}").into());

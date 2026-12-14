@@ -7,6 +7,7 @@ use object::elf;
 use std::collections::{BTreeMap, BTreeSet};
 
 type Id = (usize, usize);
+pub const PATCHABLE: &[u8] = b"__patchable_function_entries";
 const GROUP: u64 = elf::SHF_GROUP as u64;
 const ORDERED: u64 = elf::SHF_LINK_ORDER as u64;
 const ALLOC: u64 = elf::SHF_ALLOC as u64;
@@ -17,7 +18,7 @@ pub struct Selection {
     /// discarded members, even though only allocated sections enter GC.
     pub discarded: BTreeSet<Id>,
     edges: BTreeMap<Id, Vec<Id>>,
-    ordered: Vec<(Id, Id)>,
+    ordered: Vec<(Id, Id, bool)>,
 }
 
 impl Selection {
@@ -35,25 +36,27 @@ impl Selection {
         }
         let mut linked = BTreeSet::new();
         let mut order = Vec::new();
-        for &(id, owner) in &self.ordered {
+        for &(id, owner, patchable) in &self.ordered {
             let (output, address, text, target) = match (locate(id), locate(owner)) {
                 (Some((output, address)), Some((text, target))) => (output, address, text, target),
                 (None, None) => continue,
                 _ => return Err(format!("inconsistent liveness of associated section {id:?}").into()),
             };
+            let (name, flags) =
+                if patchable { (PATCHABLE, ALLOC | ORDERED | 1) } else { (b".rodata".as_slice(), ALLOC | ORDERED) };
             if !image
                 .sections
                 .get(output)
-                .is_some_and(|s| s.name == b".rodata" && s.flags == ALLOC | ORDERED && s.link == text && s.info == 0)
+                .is_some_and(|s| s.name == name && s.flags == flags && s.link == text && s.info == 0)
                 || !image.sections.get(text).is_some_and(|s| s.name == b".text")
             {
                 return Err(format!("wrong output SHF_LINK_ORDER for section {id:?}").into());
             }
             linked.insert(output);
-            order.push((address, target));
+            order.push((output, address, target));
         }
         order.sort_unstable();
-        if order.windows(2).any(|p| p[0].0 == p[1].0 || p[0].1 > p[1].1) {
+        if order.windows(2).any(|p| p[0].0 == p[1].0 && (p[0].1 == p[1].1 || p[0].2 > p[1].2)) {
             return Err("associated sections do not follow their targets in address order".into());
         }
         for (index, s) in image.sections.iter().enumerate() {
@@ -71,16 +74,17 @@ impl Selection {
 pub fn signatures<'a>(obj: &Elf<'a>) -> Result<Vec<Option<&'a [u8]>>, ReadError> {
     let mut member_of = vec![None; obj.sections.len()];
     let mut seen = BTreeSet::new();
+    let mut repeated = BTreeSet::new();
     for (index, group) in obj.sections.iter().enumerate().filter(|(_, s)| s.kind == elf::SHT_GROUP) {
         members(obj, index, group, &mut member_of)?;
         let name = signature(obj, group);
         if !seen.insert(name) {
-            return Err(ReadError::Unsupported(format!(
-                "repeated COMDAT signature {:?}",
-                String::from_utf8_lossy(name)
-            )));
+            repeated.insert(index);
         }
     }
+    // Include ordered metadata that follows a discarded member. A
+    // public definition in either would need separate demand rules.
+    let mut lost = BTreeSet::new();
     let mut result = Vec::with_capacity(obj.sections.len());
     for (index, s) in obj.sections.iter().enumerate() {
         let mut group = member_of[index];
@@ -92,7 +96,13 @@ pub fn signatures<'a>(obj: &Elf<'a>) -> Result<Vec<Option<&'a [u8]>>, ReadError>
             check_ordered(s, owner, group, member_of[s.link])?;
             group = member_of[s.link];
         }
+        if group.is_some_and(|id| repeated.contains(&id)) {
+            lost.insert(index);
+        }
         result.push(group.map(|id| signature(obj, &obj.sections[id])));
+    }
+    if !lost.is_empty() && obj.symbols.iter().any(|s| s.bind != elf::STB_LOCAL && lost.contains(&s.section)) {
+        return Err(ReadError::Unsupported("public definition in a repeated COMDAT copy".into()));
     }
     Ok(result)
 }
@@ -100,13 +110,22 @@ pub fn signatures<'a>(obj: &Elf<'a>) -> Result<Vec<Option<&'a [u8]>>, ReadError>
 /// Select the first group with each byte-string signature. Validate every
 /// group, including those a previous occurrence will cause us to discard.
 pub fn select(objects: &[Elf<'_>]) -> Result<Selection, ReadError> {
+    select_for(objects, false)
+}
+
+/// GNU final links deduplicate .gnu.linkonce.t.KEY both against the
+/// same legacy section and against a single-member COMDAT signed KEY.
+/// Multiple-member groups only compete with other COMDATs.
+pub fn select_for(objects: &[Elf<'_>], gnu: bool) -> Result<Selection, ReadError> {
     let mut signatures = BTreeSet::new();
+    let mut single = BTreeSet::new();
     let mut result = Selection::default();
     for (file, obj) in objects.iter().enumerate() {
         let mut member_of = vec![None; obj.sections.len()];
         for (index, group) in obj.sections.iter().enumerate().filter(|(_, s)| s.kind == elf::SHT_GROUP) {
             let members = members(obj, index, group, &mut member_of)?;
-            if !signatures.insert(signature(obj, group)) {
+            let key = signature(obj, group);
+            if !signatures.insert(key) || gnu && members.len() == 1 && !single.insert(key) {
                 result.discarded.extend(members.into_iter().map(|idx| (file, idx)));
                 continue;
             }
@@ -120,6 +139,18 @@ pub fn select(objects: &[Elf<'_>]) -> Result<Selection, ReadError> {
             }
         }
         for (index, s) in obj.sections.iter().enumerate() {
+            if let Some(key) = s.name.strip_prefix(b".gnu.linkonce.t.") {
+                if !gnu
+                    || key.is_empty()
+                    || s.kind != elf::SHT_PROGBITS
+                    || s.flags != ALLOC | u64::from(elf::SHF_EXECINSTR)
+                {
+                    return Err(ReadError::Unsupported("expected legacy ungrouped text".into()));
+                }
+                if !single.insert(key) {
+                    result.discarded.insert((file, index));
+                }
+            }
             if (s.flags & GROUP != 0) != member_of[index].is_some() {
                 return Err(format!("input {file}: SHF_GROUP mismatch in section {index}").into());
             }
@@ -130,7 +161,7 @@ pub fn select(objects: &[Elf<'_>]) -> Result<Selection, ReadError> {
                     result.discarded.insert((file, index));
                 } else {
                     result.edges.entry((file, s.link)).or_default().push((file, index));
-                    result.ordered.push(((file, index), (file, s.link)));
+                    result.ordered.push(((file, index), (file, s.link), s.name == PATCHABLE));
                 }
             }
         }
@@ -242,16 +273,21 @@ fn check_ordered(
     if section.link == 0 || section.info != 0 || owner.flags & ORDERED != 0 || group.is_some() && group != owner_group {
         return Err("invalid SHF_LINK_ORDER association".into());
     }
+    let metadata = if section.name == PATCHABLE {
+        section.flags == ALLOC | ORDERED | 1
+    } else {
+        section.flags & !GROUP == ALLOC | ORDERED
+            && (section.name == b".rodata" || section.name.starts_with(b".rodata."))
+    };
     if section.kind != elf::SHT_PROGBITS
-        || section.flags & !GROUP != ALLOC | ORDERED
+        || !metadata
         || section.size == 0
-        || !(section.name == b".rodata" || section.name.starts_with(b".rodata."))
         || owner.kind != elf::SHT_PROGBITS
         || owner.flags & !GROUP != ALLOC | u64::from(elf::SHF_EXECINSTR)
         || owner.size == 0
         || !(owner.name == b".text" || owner.name.starts_with(b".text."))
     {
-        return Err(ReadError::Unsupported("expected read-only metadata associated with code".into()));
+        return Err(ReadError::Unsupported("expected metadata associated with code".into()));
     }
     Ok(())
 }

@@ -8,6 +8,7 @@ use bald_validate_paths::{
 use std::path::PathBuf;
 
 struct Discovery<'a> {
+    symbols: &'a mut bald_validate_paths::symbols::Rules,
     placement: &'a mut bald_validate_paths::placement::Placement,
     paths: Paths<'a>,
     directories: &'a mut Vec<PathBuf>,
@@ -50,6 +51,10 @@ impl Discovery<'_> {
         self.scripts.push(Script { file, inputs: self.inputs.len()..self.inputs.len() });
         for directive in directives {
             let (group, items) = match directive {
+                Directive::Extern(name) => {
+                    self.symbols.force(name, false)?;
+                    continue;
+                }
                 Directive::Constraint(rule) => {
                     self.placement.add(rule).map_err(Unsupported)?;
                     continue;
@@ -110,6 +115,7 @@ pub(crate) fn discover(
     let mut d = Discovery {
         paths,
         directories,
+        symbols: &mut flags.symbols,
         placement: &mut flags.placement,
         nostdlib: flags.nostdlib,
         inputs: Vec::new(),
@@ -119,6 +125,13 @@ pub(crate) fn discover(
         next_group: flags.operands.iter().filter_map(|op| op.group).max().unwrap_or(0),
         unchecked: &mut flags.unchecked,
     };
+    if let Some(name) = flags.layout {
+        let path = paths.physical(std::path::Path::new(name));
+        let bytes = files.require(&path)?;
+        d.placement.script(&bytes)?;
+        let file = Input { path, bytes, thin: vec![], state: Default::default(), group: None, missing: vec![] };
+        d.scripts.push(Script { file, inputs: 0..0 });
+    }
     for op in flags.operands.drain(..) {
         d.include(op, false, d.inputs.len(), files)?;
     }

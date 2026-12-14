@@ -294,6 +294,7 @@ fn mixed_replacements_check_each_prior_image_and_each_retired_range() {
         history.push(current);
     }
 
+    verify_reports(dir, &history);
     // Prove the history itself was checked, including the first image
     // whose former data appears in every later image.
     let last = history.pop().unwrap();
@@ -304,4 +305,64 @@ fn mixed_replacements_check_each_prior_image_and_each_retired_range() {
         matches!(&answer,Err(Error::Contradiction(s)) if s.contains("history stage 0") && s.contains("unrelocated byte")),
         "{answer:?}"
     );
+}
+
+fn verify_reports(dir: &Path, stages: &[Stage]) {
+    let mut rows = Vec::new();
+    for (n, stage) in stages.iter().enumerate() {
+        let mut paths = vec![format!("{n}\timage")];
+        fs::write(dir.join(&paths[0]), &stage.image).unwrap();
+        for (name, bytes) in NAMES.iter().zip(&stage.objects) {
+            let path = format!("{n}-{name}");
+            fs::write(dir.join(&path), bytes).unwrap();
+            paths.push(path);
+        }
+        rows.push(paths);
+    }
+    let (last, prior) = rows.split_last().unwrap();
+    fs::write(dir.join("prior.json"), serde_json::to_vec(prior).unwrap()).unwrap();
+    let report = |code| {
+        let run = Command::new(env!("CARGO_BIN_EXE_bald-validate"))
+            .current_dir(dir)
+            .args(["--json", "--gc-sections", "--replaced", "--history", "prior.json"])
+            .args(last)
+            .output()
+            .unwrap();
+        let r: serde_json::Value = serde_json::from_slice(&run.stdout).unwrap();
+        assert_eq!(run.status.code(), Some(code), "{r}");
+        r
+    };
+    let all = report(0);
+    assert_eq!(all["verified_links"], stages.len());
+    assert!(all["failed_stage"].is_null());
+    let checked = all["stages"].as_array().unwrap();
+    for (stage, record) in stages.iter().zip(checked) {
+        let elf = parse(&stage.image).unwrap();
+        let rows = record["extensions"].as_array().unwrap();
+        for s in elf.sections.iter().filter(|s| matches!(s.name, b".bald.data" | b".bald.text" | b".bald.rodata")) {
+            let mut end = s.addr;
+            for row in rows.iter().filter(|row| row["section"].as_str().unwrap().as_bytes() == s.name) {
+                assert_eq!(row["vaddr"], end);
+                end += row["bytes"].as_u64().unwrap();
+            }
+            assert_eq!(end, s.addr + s.size);
+        }
+    }
+    assert!(checked[2]["extensions"].as_array().unwrap().iter().any(|r| r["kind"] == "retired"));
+    for (name, total) in all["verified_totals"].as_object().unwrap() {
+        assert_eq!(checked.iter().map(|item| item[name].as_u64().unwrap()).sum::<u64>(), *total);
+    }
+    for i in [0, stages.len() / 2, stages.len() - 1] {
+        let path = dir.join(&rows[i][0]);
+        fs::write(&path, b"truncated").unwrap();
+        let r = report(1);
+        assert_eq!(r["failed_stage"], i + 1);
+        assert_eq!(r["verified_links"], i);
+        assert_eq!(&r["stages"].as_array().unwrap()[..], &checked[..i]);
+        fs::remove_file(&path).unwrap();
+        let r = report(3);
+        assert_eq!(r["failed_stage"], i + 1);
+        assert_eq!(r["verified_links"], i);
+        fs::write(path, &stages[i].image).unwrap();
+    }
 }

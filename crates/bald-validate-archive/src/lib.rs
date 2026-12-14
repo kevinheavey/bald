@@ -119,7 +119,7 @@ fn require_native(elf: &Elf<'_>) -> Result<(), Error> {
 }
 
 impl<'a> Object<'a> {
-    fn read(bytes: &'a [u8], native_only: bool, aliases: bool) -> Result<Self, Error> {
+    fn read(bytes: &'a [u8], native_only: bool, aliases: bool, imports: bool) -> Result<Self, Error> {
         use object::elf;
         let elf = parse(bytes).map_err(|error| Error::Unsupported(error.to_string()))?;
         if elf.kind != elf::ET_REL || elf.sections.is_empty() || !elf.segments.is_empty() {
@@ -148,6 +148,13 @@ impl<'a> Object<'a> {
             if s.bind > elf::STB_WEAK && !unique
                 || s.name.is_empty()
                 || s.name.contains(&b'@')
+                    && !(imports
+                        && s.section == 0
+                        && s.bind == elf::STB_GLOBAL
+                        && s.vis == elf::STV_DEFAULT
+                        && matches!(s.kind, elf::STT_NOTYPE | elf::STT_FUNC)
+                        && s.name.split(|&c| c == b'@').count() == 2
+                        && elf.relas.iter().any(|r| r.symbol == row))
                     && (!aliases
                         || s.section == 0
                         || (s.kind, s.bind, s.vis) != (elf::STT_FUNC, elf::STB_GLOBAL, elf::STV_DEFAULT)
@@ -218,9 +225,7 @@ impl<'a> Object<'a> {
     }
 }
 
-// Only accept archives whose index names every definition in member order.
-// This permits a direct scan of ordinary members without trusting an index
-// to omit a provider, redirect a name or reorder competing definitions.
+// Require the index to name every definition in member order.
 fn members<'a>(input: &Input<'a>, shared: bool) -> Result<Vec<Object<'a>>, Error> {
     let bytes = input.bytes;
     let thin = thin_members(bytes)?;
@@ -265,9 +270,7 @@ fn members<'a>(input: &Input<'a>, shared: bool) -> Result<Vec<Object<'a>>, Error
         if bitcode(data) {
             return Err(Error::Unsupported(format!("bitcode-only archive member at {offset:#x}")));
         }
-        // Older rlibs store raw, non-object Rust metadata. The index must
-        // still describe only the ELF providers. A metadata filename alone
-        // can never hide an actual object. Whole-archive requires objects.
+        // Older rlibs store raw Rust metadata. Whole-archive still requires objects.
         if !input.native_only
             && !input.whole_archive
             && matches!(member.name(), b"lib.rmeta" | b"rust.metadata.bin")
@@ -276,7 +279,7 @@ fn members<'a>(input: &Input<'a>, shared: bool) -> Result<Vec<Object<'a>>, Error
         {
             continue;
         }
-        let mut obj = Object::read(data, input.native_only, shared).map_err(|error| match error {
+        let mut obj = Object::read(data, input.native_only, shared, false).map_err(|error| match error {
             Error::Unsupported(reason) => Error::Unsupported(format!(
                 "archive member {:?} at {offset:#x}: {reason}",
                 String::from_utf8_lossy(member.name())
@@ -303,9 +306,9 @@ fn members<'a>(input: &Input<'a>, shared: bool) -> Result<Vec<Object<'a>>, Error
 pub enum Mode {
     /// Positional GNU lookup. Decline otherwise unresolved backward pulls.
     Gnu,
-    /// Positional lookup with Bald's fallback for an isolated chain of
-    /// otherwise unresolved demands. Mixed group rescans and interleaving
-    /// backward pulls are outside this contract.
+    /// Partial links leave backward demands undefined for the final consumer.
+    PartialGnu,
+    /// Positional lookup with fallback for an isolated chain of unresolved demands.
     BaldGnu,
     /// Bald's default lazy archive mode.
     BaldLld,
@@ -329,7 +332,7 @@ struct Operand {
     group: Option<usize>,
 }
 
-fn read<'a>(input: &Input<'a>, objects: &mut Vec<Object<'a>>, shared: bool) -> Result<Operand, Error> {
+fn read<'a>(input: &Input<'a>, objects: &mut Vec<Object<'a>>, shared: bool, imports: bool) -> Result<Operand, Error> {
     let start = objects.len();
     let archive = input.bytes.starts_with(&MAGIC) || input.bytes.starts_with(&THIN_MAGIC);
     if archive {
@@ -338,7 +341,7 @@ fn read<'a>(input: &Input<'a>, objects: &mut Vec<Object<'a>>, shared: bool) -> R
         if !input.thin.is_empty() {
             return Err(Error::Unsupported("thin snapshots on a direct object".into()));
         }
-        objects.push(Object::read(input.bytes, input.native_only, shared)?);
+        objects.push(Object::read(input.bytes, input.native_only, shared, imports)?);
     }
     Ok(Operand { objects: start..objects.len(), lazy: archive && !input.whole_archive, group: input.group })
 }
@@ -347,7 +350,8 @@ fn read<'a>(input: &Input<'a>, objects: &mut Vec<Object<'a>>, shared: bool) -> R
 /// A group identifier denotes one contiguous, non-nested --start-group block.
 /// Undefined demands left by selection are checked for liveness after GC.
 pub fn select_with<'a>(mode: Mode, inputs: &[Input<'a>], entry: Option<&'a [u8]>) -> Result<Vec<&'a [u8]>, Error> {
-    ordered(mode, inputs, Some(entry.unwrap_or(b"_start")), None, None)
+    let entry = entry.or((mode != Mode::PartialGnu).then_some(b"_start"));
+    ordered(mode, inputs, entry, None, None, None)
 }
 
 /// Select without DSO inputs and retain the supplying operand and member.
@@ -356,6 +360,15 @@ pub fn attributed<'a>(
     mode: Mode,
     inputs: &[Input<'a>],
     entry: Option<&'a [u8]>,
+) -> Result<dynamic::Selection<'a>, Error> {
+    attributed_with(mode, inputs, entry, None)
+}
+
+pub fn attributed_with<'a>(
+    mode: Mode,
+    inputs: &[Input<'a>],
+    entry: Option<&'a [u8]>,
+    rules: Option<&'a bald_validate_paths::symbols::Rules>,
 ) -> Result<dynamic::Selection<'a>, Error> {
     // Plain shared inputs require no archive policy. Preserve the library
     // checker's wider set of direct symbol versions and definitions.
@@ -368,7 +381,7 @@ pub fn attributed<'a>(
         });
     }
     let mut owners = Vec::new();
-    let objects = ordered(mode, inputs, entry, None, Some(&mut owners))?;
+    let objects = ordered(mode, inputs, entry, None, Some(&mut owners), rules)?;
     Ok(dynamic::Selection { objects, owners, shared: Vec::new() })
 }
 
@@ -378,6 +391,7 @@ fn ordered<'a>(
     entry: Option<&'a [u8]>,
     mut dsos: Option<&mut dynamic::Scope<'a>>,
     owners: Option<&mut dynamic::Owners<'a>>,
+    rules: Option<&'a bald_validate_paths::symbols::Rules>,
 ) -> Result<Vec<&'a [u8]>, Error> {
     if entry.is_some_and(|entry| entry.is_empty() || entry.contains(&0)) {
         return Err(Error::Unsupported("invalid archive entry name".into()));
@@ -392,8 +406,7 @@ fn ordered<'a>(
         {
             return Err(Error::Unsupported(format!("discontiguous group {id}")));
         }
-        // Preserve the DSO's place in its script group even though it
-        // contributes no ET_REL bytes to the archive selection pass.
+        // Keep DSO group positions in the static projection.
         let operand = if let Some(scope) = &mut dsos
             && input.bytes.starts_with(b"\x7fELF")
             && input.bytes.get(16..18) == Some(&[3, 0])
@@ -404,7 +417,7 @@ fn ordered<'a>(
                 group: input.group,
             })
         } else {
-            read(input, &mut objects, entry.is_none())
+            read(input, &mut objects, entry.is_none(), dsos.is_some() && entry.is_some())
         }
         .map_err(|e| match e {
             Error::Unsupported(reason) => Error::Unsupported(format!("input {i}: {reason}")),
@@ -412,16 +425,26 @@ fn ordered<'a>(
         })?;
         operands.push(operand);
     }
-    if entry.is_none() {
-        // Check aliases even in lazy members before deciding which to pull.
-        dsos.as_deref().unwrap_or(&dynamic::Scope::default()).check_aliases(&objects)?;
+    if let Some(rules) = rules {
+        for obj in &mut objects {
+            for demand in &mut obj.demands {
+                // GNU looks for the redirected name immediately. LLD first
+                // resolves the original symbol and pulls the wrapper later.
+                if mode != Mode::BaldLld || demand.starts_with(b"__real_") {
+                    *demand = rules.redirected(demand);
+                }
+            }
+        }
     }
-    let selected = match policy::order(mode, &operands, &objects, entry) {
+    let selected = match policy::order(mode, &operands, &objects, entry, rules) {
         // Until we've excluded interactions with the DSO set, a clash
         // in the static projection cannot establish a contradiction.
         Err(Error::Contradiction(why)) if dsos.is_some() => return Err(Error::Unsupported(why)),
         other => other?,
     };
+    if entry.is_none() {
+        dsos.as_deref().unwrap_or(&dynamic::Scope::default()).check_aliases(&objects, &selected)?;
+    }
     if let Some(scope) = dsos {
         scope.check(&operands, &objects, &selected)?;
     }
@@ -439,11 +462,19 @@ fn ordered<'a>(
     Ok(selected.into_iter().map(|i| objects[i].bytes).collect())
 }
 
-/// Original positional contract: regular GNU archives, -e _start, no groups.
-pub fn select<'a>(inputs: &[&'a [u8]]) -> Result<Vec<&'a [u8]>, Error> {
+fn positional<'a>(inputs: &[&'a [u8]]) -> Result<Vec<Input<'a>>, Error> {
     if inputs.iter().any(|bytes| bytes.starts_with(&THIN_MAGIC)) {
         return Err(Error::Unsupported("thin archive without invocation".into()));
     }
-    let files: Vec<_> = inputs.iter().map(|&bytes| Input { bytes, ..Input::default() }).collect();
-    select_with(Mode::Gnu, &files, None)
+    Ok(inputs.iter().map(|&bytes| Input { bytes, ..Input::default() }).collect())
+}
+
+/// Direct -r has GNU positional semantics and no implicit entry demand.
+pub fn select_partial<'a>(inputs: &[&'a [u8]]) -> Result<Vec<&'a [u8]>, Error> {
+    Ok(attributed(Mode::PartialGnu, &positional(inputs)?, None)?.objects)
+}
+
+/// Original positional contract: regular GNU archives, -e _start, no groups.
+pub fn select<'a>(inputs: &[&'a [u8]]) -> Result<Vec<&'a [u8]>, Error> {
+    select_with(Mode::Gnu, &positional(inputs)?, None)
 }

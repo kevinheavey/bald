@@ -13,6 +13,9 @@ pub enum Status {
     /// Interrupted before publication. The old file must still exist and
     /// the next build must supply a fresh, checked publication.
     Interrupted,
+    /// An explicit client retirement binds the last published generation.
+    /// A later reintroduction requires a fresh publication.
+    Removed,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -38,12 +41,12 @@ pub(super) type Outputs<'a> = BTreeMap<&'a str, &'a Artifact>;
 
 // Bind every fresh capture exactly once. Subsequent rows may refer only to
 // the preceding generation of the same output, even for byte-identical files.
-pub(super) fn index<'a>(events: &[Event], builds: &'a [Build]) -> Result<Outputs<'a>, String> {
+pub(super) fn index<'a>(events: &[Event], builds: &'a [Build], changing: bool) -> Result<Outputs<'a>, String> {
     let mut events = events.iter();
     let mut outputs = Outputs::new();
     let mut prior = BTreeMap::<&Path, &Artifact>::new();
     for (generation, stage) in builds.iter().enumerate() {
-        if stage.library.provider.is_some() || stage.clients.is_empty() {
+        if stage.library.provider.is_some() || stage.clients.is_empty() && !changing {
             return Err(format!("build {generation}: expected a library and its clients"));
         }
         let mut current = BTreeMap::new();
@@ -58,7 +61,7 @@ pub(super) fn index<'a>(events: &[Event], builds: &'a [Build]) -> Result<Outputs
                 return Err(format!("build {generation}: invalid or duplicate output {output:?}"));
             }
             let old = prior.get(output);
-            if generation > 0 && old.is_none_or(|old| old.provider.is_some() != (i != 0)) {
+            if generation > 0 && old.map_or(!changing || i == 0, |old| old.provider.is_some() != (i != 0)) {
                 return Err(format!("build {generation}: unexpected output or role {output:?}"));
             }
             match row.status {
@@ -72,23 +75,25 @@ pub(super) fn index<'a>(events: &[Event], builds: &'a [Build]) -> Result<Outputs
                     }
                     outputs.insert(name, row);
                 }
-                Status::Cached | Status::Interrupted => {
+                Status::Cached | Status::Interrupted | Status::Removed => {
                     let old = old.ok_or_else(|| format!("{name}: no prior publication"))?;
                     if old.output.as_os_str() != output.as_os_str()
                         || old.capture != *name
                         || old.sha256 != row.sha256
                         || old.provider != row.provider
                         || old.status == Status::Interrupted
-                        || i == 0 && row.status == Status::Interrupted
+                        || i == 0 && row.status != Status::Cached
+                        || row.status == Status::Removed && !changing
                     {
                         return Err(format!("{name}: expected the previous complete publication or a fresh retry"));
                     }
                 }
             }
         }
-        if generation > 0 && prior.len() != current.len() {
+        if prior.keys().any(|path| !current.contains_key(path)) {
             return Err(format!("build {generation}: missing output"));
         }
+        current.retain(|_, row| row.status != Status::Removed);
         prior = current;
     }
     if events.next().is_some() || prior.values().any(|a| a.status == Status::Interrupted) {
@@ -104,19 +109,21 @@ pub struct Totals {
     pub verified_links: usize,
     pub cached: usize,
     pub interrupted: usize,
+    pub removed: usize,
 }
 
 impl Build {
     pub(super) fn totals(&self) -> Totals {
         let mut counts = Totals::default();
         for row in std::iter::once(&self.library).chain(&self.clients) {
-            counts.outputs += 1;
             match row.status {
                 Status::Published => counts.verified_links += 1,
                 Status::Interrupted => counts.interrupted += 1,
                 Status::Cached => counts.cached += 1,
+                Status::Removed => counts.removed += 1,
             }
         }
+        counts.outputs = counts.cached + counts.interrupted + counts.verified_links;
         counts
     }
 }

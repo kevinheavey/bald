@@ -69,7 +69,7 @@ section GC, ICF, incremental links and shared-library outputs.
 
 ### A bitcode archive
 
-A single indexed GNU archive of bitcode can immediately follow the
+Indexed GNU archives of bitcode can immediately follow the
 direct modules. In a fresh directory, repeat the shim setup above and
 use these inputs. The program again prints `A`.
 
@@ -96,8 +96,9 @@ Both the resolution transcript and the captured backend order must
 match. LLD's archive member identities include the physical header
 offset. The GNU driver numbers ThinLTO backend outputs in module order.
 
-Use unique simple member names, one bare archive filename in the working
-directory and unchanged input switches. Before the bitcode run only
+Use unique simple member names, bare archive filenames in the working
+directory, one LLVM producer and unchanged input switches. Cross-archive
+demand must proceed in command order. Before the bitcode run only
 direct native objects are supported. Each extraction step must demand a
 single member. Duplicate providers, native references or definitions of
 archive exports, thin archives, groups and whole-archive selection are
@@ -177,5 +178,8 @@ After removing the build tree, replay checks all three full GNU links.
 Freshly sealed variants of the edited capture substitute the original
 resolution transcript, post-import module and native importer object
 one at a time. Each must yield a semantic contradiction. The harness
-writes the capture pins and results to `results.json`. The compiler
-remains trusted for the implementation of imported functions.
+writes the capture pins and results to `results.json`. With `--archive thin`,
+a cache hit must match a previous miss for the same compiler, ordered IR
+dependencies and backend object. The retained import digest is also
+compared with the fresh import dump. The compiler remains trusted for
+the implementation of imported functions.

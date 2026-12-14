@@ -1,4 +1,4 @@
-//! GNU separate debug files for complete, unstripped x86-64 static links.
+//! GNU separate debug files for complete x86-64 static, PIE and shared links.
 //! Runtime and debug claims are reported separately for the same immutable
 //! inputs. Neither CRC equality nor a companion symbol table proves placement.
 #![forbid(unsafe_code)]
@@ -13,7 +13,8 @@ use bald_validate::{Error, Options};
 use bald_validate_bindings::debug::is_debug;
 use bald_validate_build_id::BuildId;
 use bald_validate_elf::{Elf, Section};
-use bald_validate_invocation::Driver;
+use bald_validate_invocation::{Driver, Invocation};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug)]
@@ -70,14 +71,19 @@ fn link(image: &Elf<'_>, name: &[u8], data: &[u8]) -> Result<(), Error> {
 }
 
 fn skeleton(program: &Elf<'_>, debug: &Elf<'_>) -> Result<(), Error> {
-    if (debug.kind, debug.entry, debug.phoff) != (2, program.entry, program.phoff)
+    if (debug.kind, debug.entry, debug.phoff) != (program.kind, program.entry, program.phoff)
         || debug.segments.len() != program.segments.len()
         || !debug.relas.is_empty()
     {
         return Err(bad("inconsistent ELF header or retained relocations"));
     }
     for (a, b) in program.segments.iter().zip(&debug.segments) {
-        let filesz = if a.kind == 1 && a.offset != 0 { 0 } else { a.filesz };
+        let filesz = match (program.kind, a.offset) {
+            (3, 0) if a.kind == 1 => program.phoff + 56 * program.segments.len() as u64,
+            (3, _) => 0,
+            (_, offset) if a.kind == 1 && offset != 0 => 0,
+            _ => a.filesz,
+        };
         if (a.kind, a.flags, a.vaddr, a.offset, a.memsz, a.align, filesz)
             != (b.kind, b.flags, b.vaddr, b.offset, b.memsz, b.align, b.filesz)
         {
@@ -103,7 +109,7 @@ fn skeleton(program: &Elf<'_>, debug: &Elf<'_>) -> Result<(), Error> {
                 || program.sections.get(i).is_none_or(|a| a.name != s.name)
                 || (main.flags, main.addr, main.size, main.align, main.entsize)
                     != (s.flags, s.addr, s.size, s.align, s.entsize)
-                || (s.link, s.info) != (0, 0)
+                || (s.link, s.info) != (main.link, main.info)
             {
                 return Err(bad("inconsistent allocated section mirror"));
             }
@@ -126,61 +132,77 @@ struct Function<'a> {
     start: u64,
     end: u64,
 }
-type Functions<'a> = BTreeMap<usize, Function<'a>>;
+struct Code<'a> {
+    start: u64,
+    end: u64,
+    functions: Vec<Function<'a>>,
+}
+type Functions<'a> = BTreeMap<usize, Code<'a>>;
 
-// This profile requires one strong named function per nonempty executable
-// input section. The ordinary validator already proved these symbol values.
+// DWARF line sequences and CU ranges can span multiple functions and
+// padding. Recover the extent of the input section separately from the
+// named DIE ranges. Every live function must agree on one placement.
 fn functions<'a>(obj: &Elf<'a>, image: &Elf<'_>, gc: bool) -> Result<Functions<'a>, Error> {
-    let mut functions = BTreeMap::new();
+    let mut code = BTreeMap::new();
     let mut names = BTreeSet::new();
     for (index, s) in obj.sections.iter().enumerate().filter(|(_, s)| s.flags & 6 == 6 && s.size != 0) {
-        let mut candidates = obj.symbols.iter().filter(|sym| sym.section == index && sym.kind == 2);
-        let Some(sym) = candidates.next() else {
-            return Err(unsupported("unnamed code section"));
-        };
-        if candidates.next().is_some()
-            || sym.name.is_empty()
-            || !names.insert(sym.name)
-            || (sym.bind, sym.vis, sym.value, sym.size) != (1, 0, 0, s.size)
-        {
-            return Err(unsupported("expected a unique strong whole function"));
-        }
-        let mut records = image.symbols.iter().filter(|out| out.bind == 1 && out.name == sym.name);
-        let Some(out) = records.next() else {
-            // The native checker has proved both the GC live set and exact
-            // symbol inventory. Bald zeros every discarded code reference.
-            if !gc {
-                return Err(bad("missing live function"));
+        let mut members = obj.symbols.iter().filter(|sym| sym.section == index && sym.kind == 2).collect::<Vec<_>>();
+        members.sort_unstable_by_key(|sym| sym.value);
+        let mut pos = 0;
+        let mut functions = Vec::new();
+        let mut base = None;
+        for sym in members {
+            if sym.name.is_empty()
+                || !names.insert(sym.name)
+                || sym.vis != 0
+                || sym.bind > 1
+                || sym.value < pos
+                || sym.size == 0
+                || sym.value.checked_add(sym.size).is_none_or(|end| end > s.size)
+            {
+                return Err(unsupported("expected distinct nonoverlapping functions"));
             }
-            functions.insert(index, Function { name: sym.name, start: 0, end: s.size });
-            continue;
-        };
-        if records.next().is_some()
-            || out.value == 0
-            || out.kind != 2
-            || out.size != s.size
-            || !image.sections.get(out.section).is_some_and(|section| section.name == b".text")
-        {
-            return Err(bad("ambiguous live function"));
+            pos = sym.value + sym.size;
+            let mut records = image.symbols.iter().filter(|out| out.bind == sym.bind && out.name == sym.name);
+            let (at, start) = if let Some(out) = records.next() {
+                if records.next().is_some()
+                    || out.kind != 2
+                    || out.size != sym.size
+                    || !image.sections.get(out.section).is_some_and(|section| section.name == b".text")
+                {
+                    return Err(bad("ambiguous live function"));
+                }
+                if out.value <= sym.value {
+                    return Err(bad("invalid function address"));
+                }
+                (out.value - sym.value, out.value)
+            } else if gc && sym.bind == 1 {
+                (0, 0)
+            } else {
+                return Err(bad("missing live function"));
+            };
+            if base.replace(at).is_some_and(|old| old != at) {
+                return Err(bad("inconsistent code placement"));
+            }
+            let end = start.checked_add(sym.size).ok_or_else(|| bad("code address overflow"))?;
+            functions.push(Function { name: sym.name, start, end });
         }
-        let end = out.value.checked_add(s.size).ok_or_else(|| bad("code address overflow"))?;
-        functions.insert(index, Function { name: sym.name, start: out.value, end });
+        let start = base.ok_or_else(|| unsupported("unnamed code section"))?;
+        let end = start.checked_add(s.size).ok_or_else(|| bad("code address overflow"))?;
+        code.insert(index, Code { start, end, functions });
     }
-    if functions.is_empty() {
+    if code.is_empty() {
         return Err(unsupported("expected code in every object"));
     }
-    Ok(functions)
+    Ok(code)
 }
 
-/// Validate a fresh GNU-mode static link with default placement, no section
-/// GC, no build ID, and a requested separate debug file. The basename comes
-/// from the trusted request. Inputs are ordered, direct compiler objects.
+/// Fresh GNU static link with default placement and ordered direct objects.
 pub fn verify_split(inputs: &[&[u8]], program: &[u8], name: &[u8], companion: &[u8]) -> Result<Coverage, Error> {
     verify_split_with(inputs, program, name, companion, BuildId::default(), None)
 }
 
-/// Require the requested GNU build ID and, when supplied, a complete
-/// map for these same inputs. A content ID covers the pre-split image.
+/// Check the requested pre-split build ID and optional map.
 pub fn verify_split_with(
     inputs: &[&[u8]],
     program: &[u8],
@@ -192,7 +214,7 @@ pub fn verify_split_with(
     verify(inputs, program, name, companion, Request { build_id: request, map, ..Default::default() })
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Request<'a> {
     pub build_id: BuildId,
     pub map: Option<map::Map<'a>>,
@@ -209,7 +231,7 @@ pub fn verify(
     companion: &[u8],
     request: Request<'_>,
 ) -> Result<Coverage, Error> {
-    let Request { build_id, map, gc_sections, dwo } = request;
+    let Request { build_id, map, gc_sections, .. } = request;
     let image = bald_validate_elf::parse(program).map_err(|why| bad(&why.to_string()))?;
     link(&image, name, companion)?;
     let mut debug = bald_validate_elf::parse_companion(companion).map_err(|why| bad(&why.to_string()))?;
@@ -233,29 +255,128 @@ pub fn verify(
     };
     let options = Options { driver: Some(Driver::Gnu), build_id, gc_sections, ..Options::default() };
     let runtime = bald_validate::validate(&options, inputs, program)?;
+    dwarf(inputs, &image, &debug, runtime, request, compressed_sections)
+}
+
+/// Check a standalone GNU PIE or DSO and optional later stripped package.
+pub fn verify_dynamic(
+    cmd: &Invocation,
+    program: &[u8],
+    name: &[u8],
+    companion: &[u8],
+    stripped: Option<&[u8]>,
+) -> Result<Coverage, Error> {
+    if cmd.driver != Driver::Gnu
+        || !(cmd.pie || cmd.shared)
+        || cmd.uses_dsos()
+        || cmd.stripped
+        || cmd.build_id != BuildId::default()
+        || cmd.icf.is_some()
+        || cmd.incremental
+    {
+        return Err(unsupported("expected a standalone GNU dynamic link without a build ID"));
+    }
+    let inputs = cmd.inputs.iter().map(|f| f.bytes.as_ref()).collect::<Vec<_>>();
+    let image = bald_validate_elf::parse_pie(program).map_err(|e| bad(&e.to_string()))?;
+    let debug = bald_validate_elf::parse_pie(companion).map_err(|e| bad(&e.to_string()))?;
+    link(&image, name, companion)?;
+    skeleton(&image, &debug)?;
+    let mut runtime = bald_validate::validate_invocation(cmd, program)?;
+    if let Some(bytes) = stripped {
+        let mut package = cmd.clone();
+        package.stripped = true;
+        runtime = bald_validate::validate_invocation(&package, bytes)?;
+        let final_image = bald_validate_elf::parse_pie(bytes).map_err(|e| bad(&e.to_string()))?;
+        link(&final_image, name, companion)?;
+        for s in image.sections.iter().filter(|s| s.flags & 2 != 0) {
+            let other = find(&final_image, s.name)?;
+            if (s.addr, s.size, s.data) != (other.addr, other.size, other.data) {
+                return Err(bad("stripped image changed a loaded section"));
+            }
+        }
+    }
+    dwarf(&inputs, &image, &debug, runtime, Request { gc_sections: cmd.gc_sections, ..Default::default() }, 0)
+}
+
+fn dwarf(
+    inputs: &[&[u8]],
+    image: &Elf<'_>,
+    debug: &Elf<'_>,
+    runtime: bald_validate::Coverage,
+    request: Request<'_>,
+    compressed_sections: usize,
+) -> Result<Coverage, Error> {
+    let Request { gc_sections, map, dwo, .. } = request;
     let objects = inputs
         .iter()
         .map(|b| bald_validate_elf::parse(b).map_err(|e| unsupported(&e.to_string())))
         .collect::<Result<Vec<_>, _>>()?;
-    let code = objects.iter().map(|obj| functions(obj, &image, gc_sections)).collect::<Result<Vec<_>, _>>()?;
-    let (debug_sections, debug_fields) = fields::check(&objects, &debug, &code)?;
+    let code = objects.iter().map(|obj| functions(obj, image, gc_sections)).collect::<Result<Vec<_>, _>>()?;
+    let (debug_sections, debug_fields) = fields::check(&objects, debug, &code)?;
     if (debug_sections, debug_fields) != (runtime.excluded_debug.sections, runtime.excluded_debug.fields) {
         return Err(bad("unaccounted input DWARF"));
     }
-    let (line_rows, inline_ranges) = ranges::check(&objects, &debug, &code, dwo)?;
-    let discarded_functions = code.iter().flat_map(|m| m.values()).filter(|f| f.start == 0).count();
+    let (line_rows, inline_ranges) = ranges::check(&objects, debug, &code, dwo)?;
+    let members = code.iter().flat_map(|m| m.values()).flat_map(|s| &s.functions);
+    let discarded_functions = members.clone().filter(|f| f.start == 0).count();
     if let Some(map) = map {
-        map::check(map, &image, &debug, &objects, &code)?;
+        map::check(map, image, debug, &objects, &code)?;
     }
     Ok(Coverage {
         runtime,
         units: objects.len(),
         line_rows,
-        functions: code.iter().map(BTreeMap::len).sum::<usize>() - discarded_functions,
+        functions: members.count() - discarded_functions,
         discarded_functions,
         inline_ranges,
         compressed_sections,
         debug_sections,
         debug_fields,
     })
+}
+
+/// Retain independently at compiler completion, before linking.
+#[derive(Debug)]
+pub struct CompilerPins {
+    pub objects: Vec<[u8; 32]>,
+    pub units: BTreeMap<Vec<u8>, [u8; 32]>,
+}
+
+#[derive(Debug)]
+pub enum PinnedError {
+    Evidence(&'static str),
+    Link(Error),
+}
+
+impl CompilerPins {
+    pub fn record(inputs: &[&[u8]], request: &Request<'_>) -> Self {
+        Self {
+            objects: inputs.iter().map(|data| Sha256::digest(data).into()).collect(),
+            units: request.dwo.iter().map(|(name, data)| (name.to_vec(), Sha256::digest(data).into())).collect(),
+        }
+    }
+
+    pub fn verify(
+        &self,
+        inputs: &[&[u8]],
+        program: &[u8],
+        name: &[u8],
+        companion: &[u8],
+        request: Request<'_>,
+    ) -> Result<Coverage, PinnedError> {
+        let actual = Self::record(inputs, &request);
+        if actual.objects != self.objects {
+            return Err(PinnedError::Evidence("changed compiler object"));
+        }
+        for (name, expected) in &self.units {
+            let digest = actual.units.get(name).ok_or(PinnedError::Evidence("missing compiler DWO"))?;
+            if digest != expected {
+                return Err(PinnedError::Evidence("changed compiler DWO"));
+            }
+        }
+        if actual.units.len() != self.units.len() {
+            return Err(PinnedError::Evidence("unrecorded compiler DWO"));
+        }
+        verify(inputs, program, name, companion, request).map_err(PinnedError::Link)
+    }
 }

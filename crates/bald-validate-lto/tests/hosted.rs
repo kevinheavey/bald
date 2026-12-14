@@ -71,7 +71,10 @@ fn direct_inputs(dir: &Path, mode: &str, thin: bool) -> Vec<&'static str> {
     "#,
     )
     .unwrap();
-    fs::write(dir.join("native.c"), "int native(int x) {return x+44;}\n").unwrap();
+    // The regular object and IR both import putchar. It is a DSO
+    // requirement, never a definition that the backend must generate.
+    fs::write(dir.join("native.c"), "extern int putchar(int); int native(int x) {return x<0 ? putchar(x) : x+44;}")
+        .unwrap();
     run(dir, Command::new("clang").args(["-c", "-O2", mode, "main.c", "scale.c"]));
     run(dir, Command::new("clang").args(["-c", "-O2", "native.c"]));
     if thin { vec!["native.o", "main.o", "scale.o"] } else { vec!["main.o", "scale.o", "native.o"] }
@@ -140,6 +143,18 @@ fn archive_demand_crosses_only_forwards_to_an_unambiguous_provider() {
             let result = validate(&saved, &extra).unwrap();
             assert_eq!((result.modules, result.resolutions, result.imports), (3, 6, thin.then_some(3)));
             let first = saved.invocation.inputs.iter().position(|f| f.path.ends_with("libscale.a")).unwrap();
+            // The selected member keeps the same v3 table layout and
+            // symbols, but belongs to another compiler generation.
+            use bald_validate_bitcode::{Stage, read};
+            let stage = if thin { Stage::Thin } else { Stage::Full };
+            let producer = read(&saved.invocation.inputs[first - 1].bytes, stage).unwrap().producer.to_vec();
+            let original = saved.invocation.inputs[first].bytes.clone();
+            let at = original.windows(producer.len()).rposition(|s| s == producer).unwrap();
+            std::sync::Arc::make_mut(&mut saved.invocation.inputs[first].bytes)[at + producer.len() - 1] ^= 1;
+            assert!(
+                matches!(validate(&saved,&extra),Err(Error::Unsupported(s)) if s.contains("mixed LLVM producers") && s.contains("libscale.a(scale.o") && s.contains("main.o"))
+            );
+            saved.invocation.inputs[first].bytes = original;
             saved.invocation.inputs.swap(first, first + 1);
             assert!(matches!(validate(&saved, &extra), Err(Error::Unsupported(s)) if s.contains("backwards")));
             saved.invocation.inputs[first].bytes = saved.invocation.inputs[first + 1].bytes.clone();

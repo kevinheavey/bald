@@ -1788,3 +1788,189 @@ fn a_transitive_version_is_required_even_when_an_earlier_definition_wins() {
         }
     }
 }
+
+#[test]
+fn noncall_pc32_denotes_the_canonical_plt_address() {
+    if std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER").is_none() {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let provider = assemble(
+        dir,
+        r#"
+        .globl public, identity
+        .type public,@function
+        public: mov $17,%eax
+        ret
+        .size public,.-public
+        .type identity,@function
+        identity: mov public@GOTPCREL(%rip),%rax
+        ret
+        .size identity,.-identity
+    "#,
+    );
+    run(dir, linker().args(["-shared", "-soname", "liba.so", "-o", "liba.so", "input.o"]));
+    let image = fs::read(dir.join("liba.so")).unwrap();
+    let request_lib = bald_validate_dynsym::Request {
+        soname: b"liba.so",
+        hashes: HashStyle::Both,
+        version_script: None,
+        version_symbols: true,
+    };
+    let (_, lib) = validate_library(&Options::default(), &[&provider], &image, request_lib).unwrap();
+    let libraries = [Dependency { library: &lib, as_needed: true }];
+    for now in [true, false] {
+        let req = Request { search: Some(Search::Runpath(b"$ORIGIN")), now, ..request(&libraries) };
+        let input = assemble(
+            dir,
+            r#"
+            .globl _start
+            _start: lea public(%rip),%rbx
+            call identity@PLT
+            cmp %rax,%rbx
+            jne 1f
+            call *%rbx
+            mov %eax,%edi
+            jmp 2f
+            1: mov $1,%edi
+            2:
+            mov $60,%eax
+            syscall
+        "#,
+        );
+        for mode in ["-pie", "-no-pie"] {
+            let bytes = link_as(dir, req, mode);
+            let validate = |data: &[u8]| {
+                let (_, c) = if mode == "-pie" {
+                    validate_client(&[&input], data, req, false)?
+                } else {
+                    bald_validate::validate_client_fixed(&[&input], data, req, false)?
+                };
+                let i = c.imports().iter().find(|i| i.name == b"public").unwrap();
+                assert_eq!(i.plt, i.address);
+                Ok::<_, Error>(i.plt.unwrap())
+            };
+            let address = validate(&bytes).unwrap();
+            let elf =
+                if mode == "-pie" { parse_pie(&bytes) } else { bald_validate_elf::parse_dynamic_exec(&bytes) }.unwrap();
+            let text = section(&elf, b".text");
+            let disp = i32::from_le_bytes(text.data[3..7].try_into().unwrap());
+            assert_eq!((text.addr + 7).checked_add_signed(i64::from(disp)), Some(address));
+            let mut wrong = bytes.clone();
+            wrong[text.offset as usize + 3] ^= 1;
+            assert!(matches!(validate(&wrong), Err(Error::Contradiction(_))));
+            if cfg!(target_env = "gnu") && Path::new(INTERP).exists() {
+                let status = Command::new(INTERP).arg(dir.join("app")).env_clear().status().unwrap();
+                assert_eq!(status.code(), Some(17));
+            }
+        }
+    }
+}
+
+#[test]
+fn ibt_got_stub_and_lazy_split_entry_must_both_be_intact() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    let a = Provider::build(dir, "a", 17);
+    let lib = a.validate();
+    let deps = [Dependency { library: &lib, as_needed: true }];
+    let req = request(&deps);
+    let input = assemble(
+        dir,
+        r#"
+        .section .note.gnu.property,"a",@note
+        .balign 8
+        .long 4,16,5
+        .asciz "GNU"
+        .long 0xc0000002,4,1,0
+        .text
+        .globl _start
+        _start: endbr64
+        mov only_a@GOTPCREL(%rip),%rax
+        call only_a@PLT
+        call public@PLT
+        ret"#,
+    );
+    // GNU ld folds the first call into .plt.got. Bald uses two
+    // split entries. Both must land at their own resolved slot.
+    let image = link_input(dir, req);
+    validate(&input, &image, req).unwrap();
+    let elf = parse_pie(&image).unwrap();
+    let name = if std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER").is_some() { b".plt.sec" } else { b".plt.got" };
+    let stub = section(&elf, name.as_slice());
+    for i in [0, 6] {
+        let mut wrong = image.clone();
+        wrong[stub.offset as usize + i] ^= 1;
+        assert!(matches!(validate(&input, &wrong, req), Err(Error::Contradiction(_))));
+    }
+}
+
+#[test]
+fn retpoline_plt_checks_thunk_slot_and_push_index() {
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    let a = Provider::build(dir, "a", 17);
+    assemble(dir, ".globl _start\n_start: call only_a@PLT\ncall public@PLT\nret");
+    for driver in ["ld.bfd", "ld.lld"] {
+        for now in [true, false] {
+            let mut args = vec![
+                driver,
+                "--no-fork",
+                "--no-incremental",
+                "--build-id=none",
+                "--hash-style=both",
+                "-pie",
+                "--dynamic-linker",
+                INTERP,
+                "-o",
+                "app",
+                "-z",
+                "retpolineplt",
+            ];
+            if now {
+                args.extend(["-z", "now"]);
+            }
+            args.extend(["input.o", &a.name]);
+            run(dir, Command::new(fs::canonicalize(&linker).unwrap()).arg0(driver).args(&args[1..]));
+            let capture = |args: &[&str]| {
+                bald_validate_invocation::capture(dir, &args.iter().map(Into::into).collect::<Vec<_>>()).unwrap()
+            };
+            let cmd = capture(&args);
+            let data = fs::read(dir.join("app")).unwrap();
+            assert_eq!(bald_validate::validate_invocation(&cmd, &data).unwrap().dynamic_fields, 2);
+            let elf = parse_pie(&data).unwrap();
+            let plt = section(&elf, b".plt");
+            for i in if now { [1, 16, 35, 40] } else { [2, 32, 51, 66] } {
+                let mut wrong = data.clone();
+                wrong[plt.offset as usize + i] ^= 1;
+                assert!(matches!(bald_validate::validate_invocation(&cmd, &wrong), Err(Error::Contradiction(_))));
+            }
+            args.drain(10..12);
+            assert!(bald_validate::validate_invocation(&capture(&args), &data).is_err());
+        }
+    }
+}
+
+#[test]
+fn removal_of_an_old_alias_only_invalidates_the_compatibility_client() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let both = dual_provider(dir, "V1 {}; V2 {};", true);
+    let lib = both.validate();
+    let deps = [Dependency { library: &lib, as_needed: true }];
+    let req = request(&deps);
+    let old = build(dir, ".symver compat,public@V1; call compat@PLT", req);
+    let current = build(dir, "call public@PLT", req);
+    for ((input, app), version) in [(&old, b"V1"), (&current, b"V2")] {
+        let client = validate(input, app, req).unwrap();
+        assert_eq!(client.imports()[0].version, Some(version.as_slice()));
+    }
+    let replacement = Provider::build(dir, "b", 2);
+    let lib = replacement.validate();
+    let deps = [Dependency { library: &lib, as_needed: true }];
+    let req = request(&deps);
+    assert!(matches!(validate(&old.0, &old.1, req), Err(Error::Contradiction(_))));
+    validate(&current.0, &current.1, req).unwrap();
+}

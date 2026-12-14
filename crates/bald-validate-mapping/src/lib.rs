@@ -44,6 +44,17 @@ pub fn check32(elf: &Elf<'_>) -> Result<(), Error> {
     check_loads(elf, None, None, None, Profile { elf32: true, ..Profile::default() }, Padding::Plain)
 }
 
+/// The admitted SECTIONS grammar locates every load explicitly and omits
+/// FILEHDR and PHDRS. The header bytes remain outside all load segments.
+pub fn check_script(elf: &Elf<'_>) -> Result<(), Error> {
+    if elf.kind != 2
+        || elf.segments.iter().any(|p| p.kind == LOAD && p.offset < elf.phoff + 56 * elf.segments.len() as u64)
+    {
+        return Err(Contradiction("unexpected mapped headers in scripted executable".into()));
+    }
+    check_loads(elf, None, None, None, Profile { scripted: true, ..Profile::default() }, Padding::Plain)
+}
+
 pub fn check_static(
     elf: &Elf<'_>,
     text: Option<u64>,
@@ -109,10 +120,10 @@ pub fn check_aarch64(elf: &Elf<'_>) -> Result<(), Error> {
 /// Check the mapping part of the PIE profile. The dynamic checker must
 /// separately verify PT_INTERP and PT_DYNAMIC and their associated sections.
 pub fn check_pie(elf: &Elf<'_>) -> Result<(), Error> {
-    if elf.kind != 3 {
-        return Err(Contradiction("expected ET_DYN".into()));
+    if elf.segments.iter().any(|s| s.kind == 7) {
+        return Err(Unsupported("standalone mapping needs a TLS proof".into()));
     }
-    check_loads(elf, None, None, None, Profile::default(), Padding::Plain)
+    check_dynamic(elf, false, false)
 }
 
 #[derive(Clone, Copy)]
@@ -143,15 +154,16 @@ pub fn check_reserved_pie(
 }
 
 /// A shared library has no executable entry in this profile.
-pub fn check_shared(elf: &Elf<'_>) -> Result<(), Error> {
-    if elf.kind != 3 || elf.entry != 0 {
-        return Err(Contradiction("expected shared ET_DYN with no entry".into()));
+pub fn check_dynamic(elf: &Elf<'_>, shared: bool, frames: bool) -> Result<(), Error> {
+    if elf.kind != 3 || shared && elf.entry != 0 {
+        return Err(Contradiction("expected ET_DYN with matching entry policy".into()));
     }
-    check_loads(elf, None, None, None, Profile { shared: true, ..Profile::default() }, Padding::Plain)
+    check_loads(elf, None, None, None, Profile { shared, frames, ..Profile::default() }, Padding::Plain)
 }
 
 #[derive(Clone, Copy, Default)]
 struct Profile {
+    scripted: bool,
     elf32: bool,
     shared: bool,
     client: bool,
@@ -260,7 +272,6 @@ fn check_loads(
 ) -> Result<(), Error> {
     let Profile { shared, client, frames: frame_header, retired, .. } = profile;
     let dynamic = elf.kind == 3 || client;
-    let tls = !dynamic || shared || client || matches!(padding, Padding::Reserved(_));
     if elf.sections.is_empty() {
         return Err(Unsupported("expected section headers".into()));
     }
@@ -280,7 +291,7 @@ fn check_loads(
         // The separately checked TLS module zero-fills .tbss. It can
         // overlap ordinary data and does not occupy space in a PT_LOAD.
         .filter(|s| !(profile.arm_relro == Some(PAGE) && s.name == b".relro_padding"))
-        .filter(|s| !(tls && s.name == b".tbss" && s.kind == 8 && s.flags == 0x403))
+        .filter(|s| !(s.name == b".tbss" && s.kind == 8 && s.flags == 0x403))
         .filter(|s| {
             s.flags & 2 != 0
                 && (s.size != 0
@@ -328,7 +339,7 @@ fn check_loads(
                 continue;
             }
             GNU_RELRO => continue,
-            7 if tls => continue, // PT_TLS is checked against the input module.
+            7 => continue, // PT_TLS is checked against the input module.
             // Separate note checkers match payloads and their headers.
             NOTE if properties || other_notes => continue,
             GNU_PROPERTY if properties => continue,
@@ -420,7 +431,7 @@ fn check_loads(
     if ranges.windows(2).any(|pair| pair[0].1 > pair[1].0) {
         return Err(Contradiction("overlapping file ranges in PT_LOADs".into()));
     }
-    if !pending.is_empty() || mapped_header.is_none() || phdr.is_some() && phdr != mapped_header {
+    if !pending.is_empty() || mapped_header.is_none() && !profile.scripted || phdr.is_some() && phdr != mapped_header {
         return Err(Contradiction("unmapped section or incorrect header mapping".into()));
     }
     let base = |name: &[u8]| elf.sections.iter().find(|s| s.flags & 2 != 0 && s.name == name).map(|s| s.addr);
@@ -510,6 +521,11 @@ fn check_contents(
             b".rela.iplt" if !dynamic => 4,
             b".igot" if !dynamic || client => 6,
             b".stapsdt.base" if !dynamic => 4,
+            b"__patchable_function_entries"
+                if !dynamic && !profile.elf32 && s.kind == 1 && matches!(s.flags, 3 | 0x83) =>
+            {
+                6
+            }
             name if !dynamic
                 && !profile.elf32
                 && s.kind == 1
@@ -530,14 +546,8 @@ fn check_contents(
             b".gnu.version_r" | b".rela.plt" if dynamic => 4,
             b".plt" | b".plt.sec" | b".plt.got" if dynamic && s.kind == 1 && s.flags == 6 => 5,
             b".dynamic" if dynamic => 6,
-            b".tdata"
-                if (!dynamic || client || elf.entry == 0 || matches!(padding, Padding::Reserved(_)))
-                    && s.kind == 1
-                    && s.flags == 0x403 =>
-            {
-                6
-            }
-            b".preinit_array" | b".init_array" | b".fini_array" if !dynamic || client => 6,
+            b".tdata" if s.kind == 1 && s.flags == 0x403 => 6,
+            b".preinit_array" | b".init_array" | b".fini_array" if !dynamic || client || profile.shared => 6,
             b".got" | b".got.plt" if s.kind == 1 && s.flags == 3 => 6,
             b".data.rel.ro" if s.kind == 1 && s.flags == 3 => 6,
             b".eh_frame_hdr" if frames => 4,

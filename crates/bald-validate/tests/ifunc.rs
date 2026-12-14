@@ -163,3 +163,44 @@ fn aliases_sharing_resolver_code_need_distinct_justified_entries() {
     assert!(matches!(validate(&options, &[&one, &symbols], &output),
         Err(Error::Contradiction(reason)) if reason.contains("unexplained IPLT entries")));
 }
+
+#[test]
+fn one_checked_resolver_can_choose_two_implementations_at_runtime() {
+    if std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER").is_none() {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    // The caller pushes only the return address. The kernel's argc is
+    // therefore the next stack word when our resolver runs.
+    let source = r#"
+.globl first
+.type first,@gnu_indirect_function
+first:
+    lea .Lone(%rip), %rax
+    lea .Ltwo(%rip), %rdx
+    cmpq $1,8(%rsp)
+    cmovne %rdx,%rax
+    ret
+.size first,.-first
+.Lone: mov $5,%eax
+    ret
+.Ltwo: mov $9,%eax
+    ret
+.section .note.GNU-stack,"",@progbits
+"#;
+    let entry = assemble(dir, "entry.o", ENTRY);
+    let code = assemble(dir, "code.o", source);
+    let fixed = assemble(dir, "fixed.o", &resolver("second", 3));
+    let image = link(dir, &["entry.o", "code.o", "fixed.o"], false, false);
+    let check = |bytes: &[u8]| validate(&Options::default(), &[&entry, &code, &fixed], bytes);
+    assert_eq!(check(&image).unwrap().dynamic_fields, 3);
+    let mut cmd = Command::new(dir.join("out"));
+    assert_eq!(cmd.status().unwrap().code(), Some(13));
+    assert_eq!(cmd.arg("alternate").status().unwrap().code(), Some(21));
+    let elf = parse(&image).unwrap();
+    let records = elf.sections.iter().find(|s| s.name == b".rela.iplt").unwrap();
+    let mut wrong = image.clone();
+    wrong[records.offset as usize + 16] ^= 1;
+    assert!(matches!(check(&wrong), Err(Error::Contradiction(_))));
+}

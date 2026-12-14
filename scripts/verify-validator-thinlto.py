@@ -32,9 +32,29 @@ def sidecars(archive, policy):
     return [TRANSCRIPT, *objects, *(f"{unit}.3.import.bc" for unit in units)]
 
 
-def cached_link(link, env, root, inputs, command, stage, policy):
-    # LLVMgold skips the import dump on a cache hit. Compare every
-    # artifact it *does* emit to a fresh, independently replayed link.
+def backend_sources(link, policy):
+    # This fixture has one call chain: strategy -> selected policy -> bound.
+    # Pin the actual member bytes rather than the entire archive, since the
+    # unselected policy must not explain a cache hit.
+    def member(archive, name):
+        data = subprocess.check_output(["llvm-ar", "p", archive, name], cwd=link, timeout=30)
+        require(data.startswith(b"BC\xc0\xde"), f"missing IR member {name}")
+        return hashlib.sha256(data).hexdigest()
+
+    units = archive_units(policy)
+    return dict(zip(units, (sha256_file(link / "strategy.o"), member(LIBRARY, f"{policy}.o"),
+                            member(LIMITS, "bound.o")), strict=True))
+
+
+def check_hit(origin, producer, sources, native):
+    require(origin["producer"] == producer, "cached backend from another producer")
+    require(origin["inputs"] == sources, "stale backend import chain")
+    require(origin["native"] == native, "substituted backend object")
+
+
+def cached_link(link, env, root, inputs, command, stage, policy, origins, producer):
+    # LLVMgold skips import dumps on cache hits. Require an earlier
+    # miss with matching IR closure and producer before the fresh check.
     # Start with an empty working directory so a previous backend cannot
     # supply a missing output.
     cache = root / "cache"
@@ -50,25 +70,48 @@ def cached_link(link, env, root, inputs, command, stage, policy):
         after = {p.name: sha256_file(p) for p in cache.glob("llvmcache-*")}
         require(previous.items() <= after.items(), "backend cache entry changed")
         created = set(after) - set(previous)
-        misses = []
+        evidence = {}
         hits = []
+        sources = backend_sources(link, policy)
+        units = archive_units(policy)
+        if stage == "edit":
+            # The obsolete object is still in the cache. Rule it out from
+            # the new IR and old cache evidence alone, without a fresh image.
+            old = next(v for v in origins.values() if "strategy.o" in v["inputs"])
+            try:
+                check_hit(old, producer, sources, old["native"])
+            except ValueError as error:
+                require(str(error) == "stale backend import chain", "wrong stale cache diagnosis")
+            else:
+                raise ValueError("accepted stale strategy import")
         for name in ("app", TRANSCRIPT):
             require(sha256_file(link / name) == sha256_file(fresh / name), f"cached link changed {name}")
-        for i, module in enumerate(archive_units(policy), 1):
+        for i, module in enumerate(units, 1):
             native = f"app.lto.o{i}"
             digest = sha256_file(link / native)
-            require(digest == sha256_file(fresh / native), f"wrong cached backend {module}")
+            chain = {name: sources[name] for name in units[i - 1:]}
             post = f"{module}.3.import.bc"
+            # Digest matches may be ambiguous when two modules generate
+            # identical objects. Never assign those to an arbitrary key.
+            keys = [key for key in after if after[key] == digest]
+            require(len(keys) == 1, f"ambiguous or absent backend object for {module}")
+            key = keys[0]
             if (link / post).exists():
-                misses.append(digest)
-                require(sha256_file(link / post) == sha256_file(fresh / post), f"changed import {post}")
+                require(key in created, f"unexpected backend miss for {module}")
+                created.remove(key)
+                origins[key] = dict(stage=stage, producer=producer, inputs=chain, native=digest,
+                                    post_import=sha256_file(link / post))
             else:
-                require(digest in previous.values(), f"no cached object for {module}")
+                require(key in previous and key in origins, f"no recorded backend for {module}")
+                check_hit(origins[key], producer, chain, digest)
                 hits.append(module)
-        require(sorted(misses) == sorted(after[k] for k in created), "wrong new cache entries")
+            evidence[module] = dict(key=key, **origins[key])
+            require(origins[key]["post_import"] == sha256_file(fresh / post), f"changed import {post}")
+            require(digest == sha256_file(fresh / native), f"wrong cached backend {module}")
+        require(not created, "unaccounted backend cache entries")
         expected = {"cold": [], "edit": [BOUND], "restore": archive_units(policy)}
         require(hits == expected[stage], f"{stage} unexpected cache hits {hits}")
-        return hits
+        return hits, evidence
 
 
 def build(args, temp):
@@ -105,6 +148,8 @@ def build(args, temp):
         env["BALD_LLVM_PLUGIN"] = os.environ["BALD_LLVM_PLUGIN"]
     driver = root / "ld.bfd"
     results = []
+    origins = {}
+    compiler = sha256_file(Path(shutil.which("clang")))
     for stage, policy in [("cold", "fixed"), ("edit", "huffman"), ("restore", "fixed")]:
         (work / "strategy.c").write_text(
             f"extern int {policy}(void); int strategy(void) {{return {policy}();}}\n")
@@ -137,8 +182,13 @@ def build(args, temp):
         require(decoded == zlib.PAYLOAD, "minigzip round trip failed")
         results.append(dict(stage=stage, policy=policy, pin=pin,
                             compressed_sha256=hashlib.sha256(compressed).hexdigest()))
+        plugins = {entry["sha256"] for entry in manifest["files"] if Path(entry["path"]).name == "LLVMgold.so"}
+        require(len(plugins) == 1, "expected one pinned LLVMgold producer")
+        producer = dict(clang=compiler, llvmgold=plugins.pop())
+        results[-1]["producer"] = producer
         if args.archive == "thin":
-            results[-1]["backend_hits"] = cached_link(link, env, root, inputs, command, stage, policy)
+            hits, evidence = cached_link(link, env, root, inputs, command, stage, policy, origins, producer)
+            results[-1].update(backend_hits=hits, backend_evidence=evidence)
         shutil.rmtree(link)
     return results
 

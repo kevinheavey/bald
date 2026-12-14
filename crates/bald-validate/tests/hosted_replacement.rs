@@ -368,6 +368,9 @@ fn check_switch(mixed: bool) {
     let section = |name: &[u8]| elf.sections.iter().find(|s| s.name == name).unwrap();
     let old = section(b".rodata");
     let new = section(b".bald.rodata");
+    assert!(baseline.extensions.is_empty());
+    let mut baseline = baseline;
+    baseline.extensions.push((new.addr, new.size));
     let cold = parse_pie(&initial.image).unwrap();
     let original = cold.sections.iter().find(|s| s.name == b".rodata").unwrap();
     if mixed {
@@ -843,6 +846,8 @@ fn unchanged_suffix_still_belongs_to_the_replaced_string() {
     getx:
         .cfi_startproc
         movzbl .Lvalue+1(%rip),%eax
+        movzbl .Lsuffix+1(%rip),%ecx
+        movzbl .Lsuffix(%rip),%edx
         movzbl .Lvalue(%rip),%edi
         addl %eax,%edi
         jmp gety
@@ -850,7 +855,9 @@ fn unchanged_suffix_still_belongs_to_the_replaced_string() {
         .size getx,.-getx
         .section .rodata.str1.1,"aMS",@progbits,1
     .Lvalue:
-        .byte {value},20,0
+        .byte {value}
+    .Lsuffix:
+        .byte 20,0
     "#
             ),
         )
@@ -866,11 +873,25 @@ fn unchanged_suffix_still_belongs_to_the_replaced_string() {
     let new = section(b".bald.rodata");
     let offset = old.data.windows(3).position(|s| s == [19, 20, 0]).unwrap();
     assert_eq!(new.data, [21, 20, 0]);
-    // The byte read at offset one and the terminator are identical.
-    // Only the base reference now reaches the copy in the extension.
-    let (field, stale) = redirect(&elf, b"getx", old.addr + offset as u64 + 1);
-    assert_eq!(edit.image[field.clone()], redirect(&elf, b"getx", new.addr + 1).1);
-    edit.image[field].copy_from_slice(&stale);
-    let err = bald_validate::validate_after(&cold, &edit).unwrap_err();
-    assert!(matches!(&err,Error::Contradiction(s) if s.contains("anchor")), "{err}");
+    // A reference into the original string, a suffix label and its
+    // terminator all touch identical bytes in the retired copy. Each
+    // displacement must still be relative to the new base.
+    let getx = elf.symbols.iter().find(|s| s.name == b"getx").unwrap();
+    let code = elf.sections[getx.section];
+    let mut mutations = Vec::new();
+    for (instruction, addend) in [(0, 1), (7, 2), (14, 1)] {
+        let pc = getx.value + instruction;
+        let field = (code.offset + pc - code.addr + 3) as usize;
+        let disp = |target: u64| i32::try_from(i128::from(target) - i128::from(pc + 7)).unwrap().to_le_bytes();
+        assert_eq!(edit.image[field..field + 4], disp(new.addr + addend));
+        for target in [old.addr + offset as u64 + addend, new.addr + new.size] {
+            mutations.push((field, disp(target), disp(new.addr + addend)));
+        }
+    }
+    for (field, wrong, original) in mutations {
+        edit.image[field..field + 4].copy_from_slice(&wrong);
+        let err = bald_validate::validate_after(&cold, &edit).unwrap_err();
+        assert!(matches!(&err,Error::Contradiction(s) if s.contains("anchor")), "{err}");
+        edit.image[field..field + 4].copy_from_slice(&original);
+    }
 }

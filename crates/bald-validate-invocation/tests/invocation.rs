@@ -242,7 +242,7 @@ fn no_best_effort_expansion_or_search_on_incomplete_inputs() {
         "ld.lld --pop-state x.o",
         "ld.bfd --push-state x.o",
         "ld.bfd --start-group x.o",
-        "ld.bfd --start-group --start-group x.o --end-group --end-group",
+        "ld.lld --start-group --start-group x.o --end-group --end-group",
         "ld.bfd --end-group x.o",
         "ld.lld --sysroot",
         "ld.bfd -L",
@@ -257,11 +257,19 @@ fn no_best_effort_expansion_or_search_on_incomplete_inputs() {
         "ld.lld -undefined-version x.o",
         "ld.lld -export-dynamic-symbol=x x.o",
         "ld.bfd --incremental-full x.o",
-        "ld.lld -r x.o",
         "ld.bfd --unknown x.o",
     ] {
         let argv = args(&raw.split_ascii_whitespace().collect::<Vec<_>>());
         assert!(matches!(capture_with(cwd, &argv, |_| Ok(vec![])), Err(Error::Unsupported(_))), "{raw}");
+    }
+    for flag in ["-r", "--relocatable"] {
+        let argv = args(&["ld.lld", "-L.", "-lx", flag]);
+        let cmd = capture_with(cwd, &argv, |path| {
+            assert!(path.ends_with("libx.a"));
+            Ok(b"\x7fELF".to_vec())
+        })
+        .unwrap();
+        assert!(cmd.relocatable && cmd.inputs[0].state.static_only);
     }
     let argv = args(&["ld.bfd", "@input"]);
     for bad in ["@input", "a.o \"missing", "a.o\\", "'' x.o", "x.o\0 -s", "'\\escape'"] {

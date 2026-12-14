@@ -22,12 +22,14 @@ fn reproduces(stages: &[Frozen], reason: &Error) -> bool {
     failure(stages).is_some_and(|(i, e)| i + 1 == stages.len() && &e == reason)
 }
 
-fn minimize(stages: &mut Vec<Frozen>, reason: &Error) {
+fn minimize(stages: &mut Vec<Frozen>, reason: &Error) -> Vec<usize> {
+    let mut sources: Vec<_> = (1..=stages.len()).collect();
     loop {
         let mut reduced = false;
         for i in (0..stages.len() - 1).rev() {
             let stage = stages.remove(i);
             if reproduces(stages, reason) {
+                sources.remove(i);
                 reduced = true;
             } else {
                 stages.insert(i, stage);
@@ -54,7 +56,7 @@ fn minimize(stages: &mut Vec<Frozen>, reason: &Error) {
             }
         }
         if !reduced {
-            return;
+            return sources;
         }
     }
 }
@@ -74,22 +76,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if !reproduces(&stages, &reason) {
         return Err("failure requires initial history context".into());
     }
-    minimize(&mut stages, &reason);
+    let sources = minimize(&mut stages, &reason);
+    let pins: Vec<_> = std::iter::once(&first).chain(&rest).map(|s| s.pin()).collect();
     fs::create_dir(&out)?;
     let mut argv = vec![];
+    let mut relative = vec![];
     for i in std::iter::once(stages.len() - 1).chain(0..stages.len() - 1) {
         let path = out.join(i.to_string());
         let pin = stages[i].write(&path)?;
-        argv.push(if argv.is_empty() { "--replay-capture".to_string() } else { "--after".to_string() });
-        argv.push(path.to_str().ok_or("expected UTF-8 destination")?.to_owned());
-        argv.push(pin);
+        let flag = if argv.is_empty() { "--replay-capture" } else { "--after" };
+        relative.extend([flag.to_owned(), i.to_string(), pin.clone()]);
+        argv.extend([flag.to_owned(), path.to_str().ok_or("expected UTF-8 destination")?.to_owned(), pin]);
     }
     let (start, edits) = captures(argv.iter().skip(1).map(Into::into))?;
     let saved = std::iter::once(&start).chain(&edits).map(Frozen::load).collect::<Result<Vec<_>, _>>()?;
     if !reproduces(&saved, &reason) {
         return Err("saved case changed failure".into());
     }
-    let report = json!({"synthetic":true,"original_failed_capture":index+1,"first_failure":reason.to_string(),"validator_args":argv});
+    let report = json!({
+        "synthetic":true,"original_failed_capture":index+1,"first_failure":reason.to_string(),
+        "original_pins":pins,"retained_stages":sources,"validator_args":argv,"relative_validator_args":relative
+    });
     fs::write(out.join("regression.json"), serde_json::to_vec_pretty(&report)?)?;
     println!("{report}");
     Ok(())

@@ -72,7 +72,7 @@ fn overwrite(bytes: &mut [u8], start: usize, value: u64) {
 }
 
 #[test]
-fn relative_pointers_and_rip_displacement_at_two_load_bases() {
+fn relative_pointers_and_rip_displacement_at_aligned_load_boundaries() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     let inputs = fixture(dir);
@@ -87,7 +87,22 @@ fn relative_pointers_and_rip_displacement_at_two_load_bases() {
             let data = section(&image, b".data");
             let text = section(&image, b".text");
             let disp = i32::from_le_bytes(text.data[3..7].try_into().unwrap());
-            for bias in [0x0040_0000u64, 0x7f00_0000_0000] {
+            let loads = || image.segments.iter().filter(|p| p.kind == 1);
+            let alignment = loads().map(|p| p.align).max().unwrap();
+            let span = loads().map(|p| p.vaddr + p.memsz).max().unwrap();
+            let top = ((1u64 << 47) - 1 - span) & !(alignment - 1);
+            // Cross the signed 32-bit and unsigned 32-bit boundaries, then
+            // place the last load as high as possible below the canonical split.
+            for bias in [
+                alignment,
+                0x0040_0000,
+                (1 << 31) - alignment,
+                1 << 31,
+                (1 << 32) - alignment,
+                1 << 32,
+                0x7f00_0000_0000,
+                top,
+            ] {
                 for p in image.segments.iter().filter(|p| p.kind == 1) {
                     assert!(bias.is_multiple_of(p.align));
                     assert!(bias + p.vaddr + p.memsz < (1 << 47));

@@ -94,10 +94,11 @@ fn three_function_call_graphs() {
             }
             for pins in 0..8 {
                 let unique: Vec<_> = (0..3).filter(|i| pins & (1 << i) != 0).map(|i| NAMES[i]).collect();
-                let result = locate(&objects, &image, &bindings, &dead, Icf::All, &unique);
+                let result =
+                    locate(&objects, &image, &bindings, &dead, Icf::All, &unique, bald_validate_icf::Layout::Packed);
                 if compatible(graph, class, pins) {
                     let map = result.unwrap();
-                    assert_eq!(map.folded, 3 - count);
+                    assert_eq!(map.folded.len(), 3 - count);
                     for (i, &slot) in class.iter().enumerate() {
                         assert_eq!(map.locations[&(0, i + 1)].address, 4096 + 6 * slot as u64);
                     }

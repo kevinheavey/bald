@@ -11,6 +11,9 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+bald-validate-evidence = { path = "../bald-validate-evidence" }
+object = { version = "0.38.1", default-features = false, features = ["read_core", "archive", "std", "unaligned"] }
+bald-validate-build-id = { path = "../bald-validate-build-id" }
 bald-validate-invocation = { path = "../bald-validate-invocation" }
 bald-validate-archive = { path = "../bald-validate-archive" }
 bald-validate-pie = { path = "../bald-validate-pie" }

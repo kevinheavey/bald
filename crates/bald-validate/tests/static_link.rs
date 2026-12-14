@@ -493,3 +493,118 @@ fn changing_only_the_static_command_changes_the_required_evidence() {
         }
     }
 }
+
+#[test]
+fn malformed_input_has_the_same_operand_number_before_and_after_capture() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    objects(dir, CALLER);
+    link(dir, &ORDER, 0x400000, false);
+    let report = |args: &[&str], status| {
+        let result = Command::new(env!("CARGO_BIN_EXE_bald-validate"))
+            .current_dir(dir)
+            .arg("--json")
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(2), "{result:?}");
+        let record: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+        assert_eq!(record["status"], status, "{record}");
+        record
+    };
+    let argv = ["-static", "--no-incremental", "-o", "out", ORDER[0], ORDER[1], ORDER[2]];
+    fs::write(dir.join(ORDER[1]), b"\x7fELFtruncated").unwrap();
+    fs::write(dir.join("ld.bfd"), b"test driver").unwrap();
+    let pin = bald_validate_capture::Record {
+        argv: argv.map(str::to_owned).to_vec(),
+        cwd: dir.to_owned(),
+        environment: Default::default(),
+    }
+    .prepare(&dir.join("ld.bfd"))
+    .unwrap()
+    .seal(&dir.join("snapshot"))
+    .unwrap();
+    for args in [
+        &["out", ORDER[0], ORDER[1], ORDER[2]][..],
+        &[&["--invocation", "ld.bfd"][..], &argv].concat(),
+        &["--replay-capture", "snapshot", &pin],
+    ] {
+        assert_eq!(report(args, "invalid_input")["malformed_input"], 1);
+    }
+    run(dir, Command::new("ar").args(["crS", "unindexed.a", ORDER[2]]), 0);
+    let args = ["--relocatable", "out", ORDER[0], "unindexed.a"];
+    assert!(report(&args, "unsupported")["malformed_input"].is_null());
+    fs::write(dir.join("unindexed.a"), b"!<arch>\ndamaged").unwrap();
+    assert_eq!(report(&args, "invalid_input")["malformed_input"], 1);
+}
+
+#[test]
+fn failure_report_round_trips_non_utf8_path_arguments() {
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
+    let directory = tempfile::tempdir().unwrap();
+    let dir = directory.path();
+    objects(dir, CALLER);
+    link(dir, &ORDER, 0x400000, false);
+    let filename = std::ffi::OsStr::from_bytes(b"\xff.o");
+    fs::rename(dir.join(ORDER[0]), dir.join(filename)).unwrap();
+    let run = || {
+        Command::new(env!("CARGO_BIN_EXE_bald-validate"))
+            .current_dir(dir)
+            .args(["--json", "out"])
+            .arg(filename)
+            .args(&ORDER[1..])
+            .output()
+            .unwrap()
+    };
+    assert!(run().status.success());
+    fs::write(dir.join(filename), b"broken").unwrap();
+    let result = run();
+    let report: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(report["status"], "invalid_input");
+    assert!(report["replay_argv"].is_null());
+    let raw: Vec<Vec<u8>> = serde_json::from_value(report["replay_argv_bytes"].clone()).unwrap();
+    assert_eq!(raw[3], filename.as_bytes());
+    let mut argv = raw.into_iter().map(std::ffi::OsString::from_vec);
+    let again = Command::new(argv.next().unwrap()).current_dir(dir).args(argv).output().unwrap();
+    assert_eq!(again.status, result.status);
+    assert_eq!(again.stdout, result.stdout);
+}
+
+#[test]
+fn coordinated_symbol_code_and_pointer_moves_still_obey_input_order() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let mut inputs = objects(dir, CALLER);
+    // Give the two providers different bodies with identical extents.
+    let value = offset(&inputs[1], b".text") + 1;
+    assert_eq!(inputs[1][value], 42);
+    inputs[1][value] = 17;
+    fs::write(dir.join(ORDER[1]), &inputs[1]).unwrap();
+    let [caller, weak, strong] = inputs.each_ref().map(Vec::as_slice);
+    for stripped in [false, true] {
+        let opts = Options { stripped, ..Options::default() };
+        let first = link(dir, &ORDER, 0x400000, stripped);
+        let other = link(dir, &[ORDER[0], ORDER[2], ORDER[1]], 0x400000, stripped);
+        // GNU ld changes the call, pointer fields and symbol address together.
+        // Neither the symbol table nor a consistency check against the new
+        // code and references can distinguish the two ordered commands.
+        let mut winners = Vec::new();
+        for image in [&first, &other] {
+            let t = offset(image, b".text");
+            let target = word(image, 24) + 5 + usize::from(image[t + 1]);
+            assert_eq!(word(image, offset(image, b".data")), target);
+            assert_eq!(image[t + (target - word(image, 24)) + 1], 42);
+            if !stripped {
+                assert_eq!(word(image, symbol_value(image, b"foo")), target);
+            }
+            winners.push(target);
+        }
+        assert_ne!(winners[0], winners[1]);
+        for (ordered, correct, wrong) in
+            [([caller, weak, strong], &first, &other), ([caller, strong, weak], &other, &first)]
+        {
+            validate(&opts, &ordered, correct).unwrap();
+            assert!(matches!(validate(&opts, &ordered, wrong), Err(Error::Contradiction(_))));
+        }
+    }
+}

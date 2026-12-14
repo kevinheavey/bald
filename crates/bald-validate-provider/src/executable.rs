@@ -336,3 +336,27 @@ pub fn relr_requirement<'a>(
     }
     Ok(Some((index, ABI)))
 }
+
+pub fn interpreter(image: &Elf<'_>, view: &dynamic::Tables<'_>, expected: Option<&[u8]>) -> Result<(), ReadError> {
+    let mut headers = image.segments.iter().enumerate().filter(|(_, p)| p.kind == elf::PT_INTERP);
+    let Some(path) = expected else {
+        if headers.next().is_some() || view.section(b".interp").is_some() {
+            return Err("unexpected ELF interpreter".into());
+        }
+        return Ok(());
+    };
+    let s = view.section(b".interp").ok_or("missing interpreter path")?;
+    let (index, p) = headers.next().ok_or("missing PT_INTERP")?;
+    if headers.next().is_some()
+        || image.segments[..index].iter().any(|p| p.kind == elf::PT_LOAD)
+        || (p.vaddr, p.offset, p.filesz, p.memsz) != (s.addr, s.offset, s.size, s.size)
+        || p.flags != elf::PF_R
+        || p.align != 1
+        || path.is_empty()
+        || path.contains(&0)
+        || s.data.strip_suffix(&[0]) != Some(path)
+    {
+        return Err("wrong PT_INTERP or interpreter path".into());
+    }
+    Ok(())
+}

@@ -155,7 +155,8 @@ def compare(previous, current):
         a, b = (row["validation"]["verdict"] for row in (old, new))
         if not set(a["established"]).issubset(b["established"]) or a["excluded"] != b["excluded"]:
             reasons.append("changed obligations or exclusions")
-        if any(b["counts"].get(field) != count for field, count in a["counts"].items()):
+        if (any(b["counts"].get(field) != count for field, count in a["counts"].items())
+                or a.get("stages") is not None and a["stages"] != b.get("stages")):
             reasons.append("changed coverage")
         if reasons:
             review[key] = reasons

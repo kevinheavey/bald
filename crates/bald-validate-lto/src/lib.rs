@@ -122,8 +122,15 @@ fn read_modules<'a>(files: &[(&str, &'a [u8])], mode: Mode) -> Result<Vec<bitcod
         }
         modules.push(bitcode::read(bytes, mode.stage()).map_err(|e| Unsupported(format!("{file}: {e}")))?);
     }
-    if modules.iter().any(|m| m.producer != modules[0].producer) {
-        return Err(Unsupported("mixed LLVM producers".into()));
+    for ((path, _), module) in files.iter().zip(&modules).skip(1) {
+        if module.producer != modules[0].producer {
+            return Err(Unsupported(format!(
+                "mixed LLVM producers: {} ({}) and {path} ({})",
+                files[0].0,
+                String::from_utf8_lossy(modules[0].producer),
+                String::from_utf8_lossy(module.producer)
+            )));
+        }
     }
     Ok(modules)
 }

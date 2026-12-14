@@ -231,3 +231,68 @@ fn matching_pointers_cannot_promote_alignment_fill_to_a_zero_constant() {
         assert!(matches!(&error, Error::Contradiction(s) if s.contains("expected target")), "{error}");
     }
 }
+
+#[test]
+fn named_zero_disambiguates_two_slots_without_using_the_relocated_words() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = assemble(
+        dir.path(),
+        "input.o",
+        r#"
+.text
+.globl _start
+_start: ret
+.section .rodata.a,"aM",@progbits,4
+.p2align 2
+.Lzero4: .long 0
+.section .rodata.b,"aM",@progbits,8
+.p2align 3
+.type zero8,@object
+.size zero8,8
+zero8: .quad 0
+.Lother: .quad 0
+.section .rodata.c,"aMS",@progbits,1
+.p2align 3
+.asciz "abcdefghijklmno"
+.asciz "9876543"
+.data
+.quad .Lzero4, zero8, .Lother+3
+.section .note.GNU-stack,"",@progbits
+"#,
+    );
+    // Either an aligned four-byte or eight-byte zero fits before each string.
+    // Supply a known valid ordering independent of the local linker.
+    assemble(
+        dir.path(),
+        "image.o",
+        r#"
+.text
+.globl _start
+_start: ret
+.section .rodata,"a",@progbits
+.p2align 3
+.Lzero4: .long 0
+.p2align 3
+.asciz "abcdefghijklmno"
+.type zero8,@object
+.size zero8,8
+zero8: .quad 0
+.asciz "9876543"
+.data
+.quad .Lzero4, zero8, zero8+3
+.section .note.GNU-stack,"",@progbits
+"#,
+    );
+    let image = link(dir.path(), &["image.o"], false, false);
+    let options = Options::default();
+    assert_eq!(validate(&options, &[&input], &image).unwrap().fields, 3);
+    let parsed = parse(&image).unwrap();
+    let data = parsed.sections.iter().find(|s| s.name == b".data").unwrap();
+    for offset in [0, 8, 16] {
+        let mut bad = image.clone();
+        bad[data.offset as usize + offset] ^= 1;
+        assert!(
+            matches!(validate(&options,&[&input],&bad),Err(Error::Contradiction(s)) if s.contains("expected target"))
+        );
+    }
+}

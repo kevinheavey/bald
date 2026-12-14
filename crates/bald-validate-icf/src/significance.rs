@@ -1,7 +1,7 @@
 //! Safe folding relies on the compiler's address-significance contract.
 //! Follow the selected definition even for references marked in a different
 //! file. Without metadata, preserve every symbol address used by the object.
-use crate::{Bad, Error, Icf, Input, Locations, Unsupported, code, resolved};
+use crate::{Bad, Error, Icf, Input, Locations, Unsupported, resolved};
 use bald_validate_bindings::Bindings;
 use bald_validate_elf::Elf;
 use iced_x86::{Code, Decoder, DecoderOptions};
@@ -98,7 +98,8 @@ pub(super) fn pins(
     locations: &Locations,
 ) -> Result<Pins, Error> {
     let mut pins = Pins::default();
-    let mut unique: BTreeSet<_> = keep_unique.iter().copied().collect();
+    // Both personalities apply --keep-unique to resolved global names only.
+    let unique: BTreeSet<_> = keep_unique.iter().copied().collect();
     for (file, obj) in objects.iter().enumerate() {
         let rows = significant(obj)?;
         for (row, s) in obj.symbols.iter().enumerate().skip(1) {
@@ -108,9 +109,6 @@ pub(super) fn pins(
             }
             if let Some((id, _)) = resolved(objects, bindings, file, row)? {
                 pins.required.insert(id);
-                if explicit && objects[id.0].sections.get(id.1).is_some_and(code) {
-                    unique.remove(s.name);
-                }
             }
         }
         if mode == Icf::Safe {
@@ -140,9 +138,6 @@ pub(super) fn pins(
                 }
             }
         }
-    }
-    if !unique.is_empty() {
-        return Err(Unsupported("expected a defined global function with --keep-unique".into()));
     }
     Ok(pins)
 }
