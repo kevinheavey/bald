@@ -102,6 +102,23 @@ pub fn layout(
     layout_retained(outsecs, order, headers_size, base, policy, &Default::default())
 }
 
+// A physical AT base includes the mapped header prefix. Count it once,
+// whether placement already lowered the segment's VMA or not.
+#[inline(always)]
+fn load_cursor(
+    segment: &mut Segment,
+    addr: u64,
+    lld: bool,
+    group_physical: &[Option<bald_layout_script_phdr::bases::Physical>],
+    group_index: usize,
+) -> u128 {
+    if !lld && let Some(physical) = group_physical.get(group_index).copied().flatten() {
+        let prefix = physical.headers.filter(|_| segment.vaddr == addr).map(|at| segment.offset.saturating_sub(at));
+        segment.paddr = physical.address.wrapping_add(prefix.unwrap_or(0));
+    }
+    u128::from(segment.paddr) + u128::from(addr - segment.vaddr)
+}
+
 // The cursor includes the LOAD's header prefix and may already be past
 // the address space. Keep that error distinct from file offset overflow.
 #[inline(always)]
@@ -482,17 +499,7 @@ fn layout_retained(
             // offset stays congruent modulo the page, so the image loads).
             align: natural_alignment,
         };
-        if !policy.script.lld
-            && let Some(physical) = group_physical.get(group_index).copied().flatten()
-        {
-            // Headers mapped below the first section sit at AT; it loads past them.
-            let prefix =
-                physical.headers.filter(|_| segment.vaddr == o.addr).map(|at| segment_offset.saturating_sub(at));
-            segment.paddr = physical.address.wrapping_add(prefix.unwrap_or(0));
-        }
-        // A physical AT base includes the mapped header prefix. Keep that
-        // prefix before adjusting the first section's load address.
-        let mut lma_end = u128::from(segment.paddr) + u128::from(o.addr - segment.vaddr);
+        let mut lma_end = load_cursor(&mut segment, o.addr, policy.script.lld, &group_physical, group_index);
         // A declared LOAD holds the zeros of a NOBITS section ahead of a
         // loaded one in the file, where ld puts the section too.
         let last_loaded = (group.iter()).rposition(|&(_, s)| !outsecs[s].is_nobits());

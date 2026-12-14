@@ -393,17 +393,15 @@ pub fn declared_phdrs(inputs: &DeclaredPhdrInputs<'_>) -> Result<(Vec<Phdr>, Vec
             // is known.
             headers_only.push(out.len());
         } else if d.filehdr || d.phdrs {
-            let head_off = if d.filehdr { 0 } else { ehdr_size(arch) };
             let head_len = if d.phdrs { headers_size } else { ehdr_size(arch) };
-            let back = offset.min(head_off);
-            let distance = offset - back;
-            if d.p_type == PT_LOAD && (vaddr < distance || !lld && paddr < distance) {
+            let Some((back, distance)) = bases::header_rewind(offset, vaddr, paddr, arch, d.filehdr, d.p_type, lld)
+            else {
                 return Err(bald_error::implementation::literal(if lld {
                     "could not allocate headers"
                 } else {
                     "not enough room for program headers in LOAD segment"
                 }));
-            }
+            };
             if lld && paddr < distance {
                 lma_end += 1u128 << 64;
             }

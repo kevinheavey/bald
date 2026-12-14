@@ -3,7 +3,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current catalog covers 82 harnesses with 329 goals. Native
+goals. The current catalog covers 87 harnesses with 354 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -515,16 +515,40 @@ does not unwind the entire linker over an unbounded input.
   than the new primary. A native test checks lookup and application of
   the edits on a vector with 258 classes.
 
+### Section boundaries and mapped headers
+
+* [X83–X85](../crates/bald-wasm-room/src/proofs.rs) check the name of a
+  Wasm custom section given its payload and end offsets. X83 reconstructs
+  up to ten ULEB digits in reverse with a 128-bit accumulator, checking the
+  value and cursor even for truncated or overflowing lengths. X84 compares
+  the actual borrowed slice and absolute next offset for arbitrary bounds
+  in a 14-byte image. The next section cannot supply the terminator or any
+  name bytes. X85 runs the same range calculation on zero-sized elements
+  for every possible byte-slice extent, one to ten consumed bytes and any
+  64-bit declared size. It checks the absolute end and acceptance without
+  allocating a large image. Section discovery precedes these checks.
+* [X86–X87](../crates/bald-layout-script-segments/tests/kani/at.rs)
+  start with a GNU LOAD, an evaluated AT expression and one selected
+  file-backed member. X86 covers all FILEHDR and PHDRS combinations for
+  i386 and x86-64, with arbitrary power-of-two alignment and a representable
+  first congruent position. It checks the LMA, file offset, extent and
+  header rewind, including insufficient virtual space and a wrapped header
+  prefix. X87 covers a FILEHDR segment whose virtual base was already
+  lowered. The gap must be charged once, with an error if the initial
+  cursor exceeds 64 bits. Neither harness chooses the LOAD's members,
+  reconstructs a NOBITS-only segment or serializes a program header.
+
 ## Production fault replay
 
 The [composition catalog](../scripts/kani-compositions.tsv) assigns
-one production edit to each of the 82 harnesses. X01 through X21
+one production edit to each of the 87 harnesses. X01 through X21
 require 65 explicit witnesses, including two new GC cases. X22 through
 X24 require seven, X25 through X27 ten and X28 through X36 thirty.
 X37 and X38 require seven more witnesses and X39 through X41 twelve.
 X42 through X44 add seventeen and X45 through X47 thirteen.
 X48 through X52 add 26 and X53 through X62 add 44.
 X63 through X75 add 70. X76 through X79 add 15 and X80 through X82 add 13.
+X83 through X85 add thirteen and X86 through X87 twelve.
 
 The sort equivalence proof now feeds two even addresses to the production
 ELF64 encoder and checks the reordered sites, first word and encoded

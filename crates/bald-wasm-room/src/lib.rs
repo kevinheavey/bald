@@ -73,9 +73,16 @@ pub fn sections(image: &[u8]) -> Option<Vec<Section>> {
 pub fn custom_name(image: &[u8], section: Section) -> Option<(&[u8], usize)> {
     let payload = image.get(section.payload..section.end)?;
     let mut at = 0;
-    let len = usize::try_from(uleb(payload, &mut at)?).ok()?;
-    let end = at.checked_add(len)?;
-    Some((payload.get(at..end)?, section.payload + end))
+    let len = uleb(payload, &mut at)?;
+    take_name(payload, section.payload, at, len)
+}
+
+// The bounds depend only on the element count. The proof uses zero-sized
+// elements to cover the full range of possible payload lengths.
+#[inline(always)]
+fn take_name<T>(payload: &[T], base: usize, at: usize, len: u64) -> Option<(&[T], usize)> {
+    let end = at.checked_add(usize::try_from(len).ok()?)?;
+    Some((payload.get(at..end)?, base + end))
 }
 
 /// How much room follows a section of `size` payload bytes: debug sections

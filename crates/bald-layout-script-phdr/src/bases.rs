@@ -19,6 +19,36 @@ pub struct Physical {
     pub headers: Option<u64>,
 }
 
+impl Physical {
+    /// Bind an evaluated LOAD address to the first included file header.
+    #[inline(always)]
+    pub fn evaluated(address: u64, arch: Arch, filehdr: bool, phdrs: bool) -> Self {
+        let headers = (filehdr || phdrs).then(|| if filehdr { 0 } else { bald_layout_placement::ehdr_size(arch) });
+        Self { address, headers }
+    }
+}
+
+/// Extend a nonempty segment back to its mapped headers. GNU LOADs must
+/// have room below both the virtual and physical section addresses.
+#[inline(always)]
+pub fn header_rewind(
+    offset: u64,
+    vaddr: u64,
+    paddr: u64,
+    arch: Arch,
+    filehdr: bool,
+    p_type: u32,
+    lld: bool,
+) -> Option<(u64, u64)> {
+    let head_off = if filehdr { 0 } else { bald_layout_placement::ehdr_size(arch) };
+    let back = offset.min(head_off);
+    let distance = offset - back;
+    if p_type == PT_LOAD && (vaddr < distance || !lld && paddr < distance) {
+        return None;
+    }
+    Some((back, distance))
+}
+
 /// Evaluate only the cold GNU PHDRS AT expressions needed by file placement.
 pub fn load_addresses(
     sc: &Sections,
@@ -48,11 +78,7 @@ pub fn load_addresses(
                             None,
                         )
                         .map_err(|error| bald_error::implementation::message(format!("PHDRS AT: {error}")))
-                        .map(|address| Physical {
-                            address,
-                            headers: (decl.filehdr || decl.phdrs)
-                                .then(|| if decl.filehdr { 0 } else { bald_layout_placement::ehdr_size(arch) }),
-                        })
+                        .map(|address| Physical::evaluated(address, arch, decl.filehdr, decl.phdrs))
                     })
                     .transpose()
             })

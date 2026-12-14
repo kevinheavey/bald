@@ -86,3 +86,5 @@ fn declared_load_and_lld_place_the_same_bytes_after_tls() {
     kani::cover!(first.addr == last.addr && requested > lower && len != 0, "overlay at a distinct load address");
     kani::cover!(requested < lower && len != 0 && expected + len == u64::MAX, "last representable file end");
 }
+
+include!("../tests/kani/at.rs");
