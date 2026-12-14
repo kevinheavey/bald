@@ -53,8 +53,22 @@ caller.
 
 ## Scope and reproduction
 
-This proof relies on the compiler, template review and Python projection.
-It treats external service results as arbitrary, assumes the standard
+[Lean replay](../verification/LinkDispatchGraphReplay.lean) reads the
+normal blocks, switch arms, call returns and jumps directly from rustc
+text. It applies [reviewed event labels](../verification/LinkDispatchSites.lean)
+and fixes correlated switch choices for the same patch result or pool mode.
+The [exact_table theorem](../verification/LinkDispatchGraph.lean) proves
+that acceptance implies both inclusions between a table and all finite
+return traces of the parsed graphs. Search only adds reachable states.
+The checker requires the entry and closure under every successor, so
+running out of search fuel cannot hide a longer returning path. Removing
+one trace and inserting a spurious one are tested separately on every table.
+
+The proof relies on the compiler, text interpretation, template review,
+event labels, correlated choices and faithful execution of the Lean checks.
+Python still guards instruction templates and generates the proposed tables.
+The Lean check independently verifies their path enumeration.
+The driver model treats external service results as arbitrary, assumes the standard
 library and thread pool call contracts, and excludes panic, unwind,
 nontermination and process failures. A discard event establishes a call.
 It supplies no guarantee that an OS operation succeeded or previous bytes
@@ -76,6 +90,10 @@ python3 verification/link_dispatch.py "$out"
 export LEAN_PATH="$out"
 lean -DwarningAsError=true -o "$out/LinkDispatchMir.olean" verification/LinkDispatchMir.lean
 lean -DwarningAsError=true verification/LinkDispatch.lean
+for mod in LinkDispatchGraph LinkDispatchSites; do
+    lean -DwarningAsError=true -o "$out/$mod.olean" "verification/$mod.lean"
+done
+lean -DwarningAsError=true --run verification/LinkDispatchGraphReplay.lean "$out"
 ```
 
 Seven changed branch graphs must alter the projected paths even when the
