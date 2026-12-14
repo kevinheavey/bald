@@ -12,6 +12,10 @@ bald-layout-script-segments = 50
 bald-elf-i386 = 10
 bald-output-apply-i386 = 30
 bald-macho-eh-prune = 15
+# Local solver costs for the memory layout and unwind table checks.
+bald-wasm-memory-layout = 20
+bald-arm-exidx = 45
+bald-layout-bin-sframe = 90
 bald-layout-dyn-strings = 1100
 # Local suite time with two concurrent cache decoder checks.
 bald-layout-bin-merge-scan = 140
@@ -130,7 +134,6 @@ bald-pe-incr-weak-frontier = 8
 bald-pe-write-types = 8
 bald-performance-policy = 8
 bald-resolve-binding = 8
-bald-wasm-memory-layout = 8
 bald-wasm-select = 8
 bald-x86-got-relax = 8
 
@@ -156,6 +159,11 @@ bald-wasm-image-layout = 100
 # Divide by (cases + 1) and round to the nearest five seconds per run.
 # The default is 35 seconds for unlisted harnesses.
 [mutations]
+pic_stack_ignores_data_extent_and_preserves_size = 5
+heap_follows_both_ranges_and_aligns_only_when_needed = 5
+exidx_merge_respects_every_boundary_and_terminal = 35
+only_mapped_nonempty_tables_reach_the_planner = 25
+retiring_the_plan_only_changes_contributing_sections = 55
 # X83–X93 use local clean and fault runs until hosted timings are available.
 name_length_preserves_all_significant_bits_and_cursor = 10
 custom_name_cannot_borrow_length_or_data_from_the_next_section = 25

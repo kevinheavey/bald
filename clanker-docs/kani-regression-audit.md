@@ -5,7 +5,7 @@ caught the selected fault in **10 of 100** cases. In 29 more, a related
 proof left out the relevant input, transition or observation. For 60 we
 found no applicable proof. One cache had already been removed.
 
-After the follow-up proofs, **25 of these same 100 faults** have direct
+After the follow-up proofs, **28 of these same 100 faults** have direct
 counterexamples. One other case has a related check at a lower level.
 
 Several misses occurred between stages. For example, the old COFF proof
@@ -87,6 +87,9 @@ and an expected assertion failure. All bounds below are part of the result.
 | 9e257cdf3a | Gap | X88–X89 restore the old i386 GOT branch relaxation for fixed targets. The branch then reaches the wrong address under a nonzero load bias |
 | 8ec5154624 | Gap | X90–X91 catch admission of a split section count exceeding 24 bits and detect a stray bit in the emitted Mach-O frame relocation flags |
 | a61b38dd22 | Partial | X92–X93 catch the reader rejecting valid GNU v4 records and the rewriter treating the two layout bytes as alignment factors |
+| 451cbb9252 | Gap | X95–X96 catch placing the PIC stack after data and omitting heap alignment when only a reference requests it |
+| 5a250810ee | Gap | X97 detects a merged intermediate boundary taking the reserved slot for LLD's final CANTUNWIND row |
+| 5525da65ed | Partial | X98 catches empty SFrame sections reaching the planner. X99 checks that only the sections consumed by a successful plan are dropped |
 
 The direct replays above caught restored historical decisions.
 X52 tests admission because the current type cannot hold the nil index.

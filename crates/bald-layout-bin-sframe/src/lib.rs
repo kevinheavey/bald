@@ -4,6 +4,7 @@
 
 use anyhow::Result;
 use bald_input_types::{FileRef, InputSectionId};
+use bald_layout_merge_types::OutputSectionId;
 use bald_layout_placement::{DROPPED, Placement};
 use bald_layout_script_types::OutSecs;
 use bald_layout_types::MetadataSection;
@@ -26,12 +27,7 @@ pub fn merge(
     let inputs: Vec<InputSectionId> = {
         (par.iter(&*placements).enumerate())
             .flat_map_iter(|(file, placements)| {
-                // An empty input (GNU as 2.45's, for an object with nothing
-                // to unwind, such as glibc's Scrt1.o) holds no table.
-                (placements.iter().enumerate())
-                    .filter(move |(_, placement)| placement.out_sec.output_section() == Some(output))
-                    .filter(move |&(shndx, _)| files[file].sections[shndx].sh_size != 0)
-                    .map(move |(shndx, _)| InputSectionId::from_usize_unchecked(file, shndx))
+                tables(file, placements, output, move |section| files[file].sections[section].sh_size)
             })
             .collect()
     };
@@ -44,11 +40,36 @@ pub fn merge(
             anyhow::bail!("cannot merge .sframe: {reason}");
         }
     };
-    for input in &inputs {
-        placements[input.file().index()][input.section().index()].out_sec = DROPPED;
-    }
+    retire(placements, &inputs);
     let osec = &mut outsecs.secs[output];
     osec.align = 8;
     osec.size = plan.size();
     Ok(Some(MetadataSection::new(output, plan)))
 }
+
+// Only look up the header for sections mapped to this output. Empty
+// .sframe sections (including those emitted by GNU as 2.45) have no table.
+#[inline(always)]
+fn tables(
+    file: usize,
+    placements: &[Placement],
+    output: OutputSectionId,
+    size: impl Fn(usize) -> u64,
+) -> impl Iterator<Item = InputSectionId> {
+    placements
+        .iter()
+        .enumerate()
+        .filter(move |(_, placement)| placement.out_sec.output_section() == Some(output))
+        .filter(move |&(section, _)| size(section) != 0)
+        .map(move |(section, _)| InputSectionId::from_usize_unchecked(file, section))
+}
+
+#[inline(always)]
+fn retire(placements: &mut [&mut [Placement]], inputs: &[InputSectionId]) {
+    for input in inputs {
+        placements[input.file().index()][input.section().index()].out_sec = DROPPED;
+    }
+}
+
+#[cfg(kani)]
+mod proofs;

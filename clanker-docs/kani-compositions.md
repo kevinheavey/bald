@@ -3,7 +3,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current catalog covers 94 harnesses with 391 goals. Native
+goals. The current catalog covers 99 harnesses with 417 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -582,10 +582,45 @@ does not unwind the entire linker over an unbounded input.
   no relocation sites. Diagnostics and insertion of a missing R fail
   the proof if reached.
 
+### Wasm memory and ARM unwind layout
+
+* [X95–X96](../crates/bald-wasm-memory-layout/src/proofs.rs) compare
+  stack placement and heap selection to 128-bit arithmetic. X95 checks
+  every 64-bit data end and stack size, both ordering and PIC flags,
+  alignment errors and overflow. X96 follows a successful placement
+  through the heap address limit. It covers either source of the
+  alignment request and a reserved end at or above the data end for
+  stack-first layouts. It assumes the resolved options, data extent
+  and synthetic symbol membership. Memory page selection follows the
+  checked operations.
+* [X97](../crates/bald-arm-exidx/src/proofs.rs) starts with three sorted
+  code boundaries and an end marker after tie resolution. It computes
+  which rows must survive, assigns spare rows in address order and
+  decodes every output position from the ARM exception index writer.
+  It checks the function address, descriptor, terminal row and bytes
+  after the reservation for both byte orders, GNU and LLD policies,
+  merging on or off and every sufficient reservation up to four rows.
+  Each target must fit the signed 31-bit displacement from every slot.
+  The proof includes inline descriptions and CANTUNWIND, excluding
+  external unwind records, relocation tracking and range collection.
+
+### SFrame input selection and placement
+
+* [X98–X99](../crates/bald-layout-bin-sframe/src/proofs.rs) follow
+  section identifiers from the placement table into SFrame planning
+  and back to the original file. X98 checks the exact ordered list
+  for up to four placements, any 32-bit file index, all representable
+  output targets, all special placement states and 64-bit section
+  sizes. It also checks that unrelated headers are never read.
+  X99 collects two sections from each of two files, assumes planning
+  succeeds and checks every resulting placement and offset. The proof
+  models the parallel collector by concatenating the two iterators.
+  It excludes scheduling, parsing and the contents of the merged table.
+
 ## Production fault replay
 
 The [composition catalog](../scripts/kani-compositions.tsv) assigns
-one production edit to each of the 94 harnesses. X01 through X21
+one production edit to each of the 99 harnesses. X01 through X21
 require 65 explicit witnesses, including two new GC cases. X22 through
 X24 require seven, X25 through X27 ten and X28 through X36 thirty.
 X37 and X38 require seven more witnesses and X39 through X41 twelve.
@@ -595,6 +630,8 @@ X63 through X75 add 70. X76 through X79 add 15 and X80 through X82 add 13.
 X83 through X85 add thirteen and X86 through X87 twelve.
 X88 through X89 add thirteen and X90 through X91 nine.
 X92 and X93 add eleven. X94 adds four.
+X95 and X96 add thirteen and X97 adds six.
+X98 and X99 add seven.
 
 The sort equivalence proof now feeds two even addresses to the production
 ELF64 encoder and checks the reordered sites, first word and encoded

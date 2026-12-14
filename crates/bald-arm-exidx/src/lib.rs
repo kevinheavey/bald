@@ -19,6 +19,9 @@
 //! over several output sections gets each sorted in place, the first taking
 //! the added entries.
 
+#[cfg(kani)]
+mod proofs;
+
 #[cfg(test)]
 mod tests;
 

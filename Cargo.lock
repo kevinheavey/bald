@@ -7690,6 +7690,7 @@ dependencies = [
  "anyhow",
  "bald-args-diagnostics",
  "bald-input-types",
+ "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-script-types",
  "bald-layout-types",

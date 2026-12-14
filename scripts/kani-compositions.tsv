@@ -93,3 +93,8 @@ X91	macho-eh-prune/implicit.rs	crates/bald-macho-eh-prune/src/implicit/proofs.rs
 X92	eh-frame-read/augmentation.rs	crates/bald-eh-frame-read/src/proofs.rs	version_four_sizes_precede_the_scan_fields	if !PATCH && !matches!(version, 1 | 3) && !dwarf4 {	if !PATCH && !matches!(version, 1 | 3) {	result.is_ok() == accept	5
 X93	eh-frame-rewrite	crates/bald-eh-frame-rewrite/src/cie_proofs.rs	cie_rewrite_changes_exactly_the_fde_encoding	if version == 4 {	if false {	result.is_some() == convert	6
 X94	output-dyn-relocs	crates/bald-output-dyn-relocs/tests/kani/emission.rs	the_production_loop_writes_the_entire_reservation	while next < slots {	while next + 1 < slots {	file.writes == length / size	4
+X95	wasm-memory-layout	crates/bald-wasm-memory-layout/src/proofs.rs	pic_stack_ignores_data_extent_and_preserves_size	if first || pic {	if first || pic && false {	stack.bottom == 0	6
+X96	wasm-memory-layout	crates/bald-wasm-memory-layout/src/proofs.rs	heap_follows_both_ranges_and_aligns_only_when_needed	if referenced || defined() {	if referenced && false || defined() {	u128::from(base) == expected	7
+X97	arm-exidx	crates/bald-arm-exidx/src/proofs.rs	exidx_merge_respects_every_boundary_and_terminal	if kept < slots	if false && kept < slots	function == end	6
+X98	layout-bin-sframe	crates/bald-layout-bin-sframe/src/proofs.rs	only_mapped_nonempty_tables_reach_the_planner	.filter(move |&(section, _)| size(section) != 0)	.filter(move |_| { let _ = &size; true })	tables.next().is_none()	4
+X99	layout-bin-sframe	crates/bald-layout-bin-sframe/src/proofs.rs	retiring_the_plan_only_changes_contributing_sections	placements[input.file().index()][input.section().index()].out_sec = DROPPED;	placements[0][input.section().index()].out_sec = DROPPED;	new.out_sec == expected	3
