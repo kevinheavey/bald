@@ -209,3 +209,13 @@ pub fn fields(
     }
     markers
 }
+
+/// Choose packed layout from the selected startup objects, never the output.
+pub fn packed(cmd: &Invocation, inputs: &[&[u8]]) -> Result<bool, bald_validate_placement::Error> {
+    let crt = cmd.incremental_crt()
+        && super::objects(inputs)?.iter().any(|o| o.sections.iter().any(|s| s.name == b".tm_clone_table"));
+    if !crt && cmd.interpreter.is_some() {
+        return Err(bald_validate_placement::Error::Unsupported("interpreter without static CRT".into()));
+    }
+    Ok(crt)
+}

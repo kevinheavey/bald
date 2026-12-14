@@ -904,8 +904,26 @@ capture separately. The caller supplies the order and must start a new
 history after a full fallback. These checks establish neither the linker's
 route nor its cache contents.
 
-Packed GNU CRT links remain single-image checks. For stripped images and
-raw object lists, use the modes below.
+### Packed GNU CRT histories
+
+Replay accepts static GNU links with the GCC startup marker pair, packed
+text, a reserved GOT and no section GC, folding or compiler plugin. The
+musl driver can pass a loader path with `-static`. The path must stay fixed
+and the executable must still have no interpreter segment.
+
+Start with a verified image before the first move. The checker retains
+the selected baseline objects to reconstruct packed slots. A moved
+function must match its current object and every surviving call. An old
+entry can contain a checked near jump to the same function. Released
+code must otherwise contain traps. Appended unwind records leave
+`__FRAME_END__` at its original address. A self-contained rebuild replaces
+the baseline only after its checks pass.
+
+The [musl edit tests](../../scripts/validator-corpus.md#exercise-the-projects-three-linux-floor-programs)
+exercise repeated moves, restart and return to the original slot. Changes
+to the set of definitions or the shape of the edited object's sections
+can require a fresh baseline. For stripped images and raw object lists,
+use the modes below.
 
 ## Incremental images
 

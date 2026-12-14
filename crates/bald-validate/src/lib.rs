@@ -12,7 +12,7 @@ use bald_validate_invocation::Invocation;
 use bald_validate_mapping as mapping;
 use bald_validate_placement::{Location, forward::Forwarders};
 use bald_validate_slots as retired;
-use bald_validate_slots::image::{History, Prior};
+use bald_validate_slots::image::{Captured, History, Prior};
 use bald_validate_startup::ifunc;
 use std::{collections::BTreeMap, fmt};
 
@@ -108,7 +108,7 @@ pub struct CaptureHistory(Chain);
 
 enum Chain {
     Hosted(Box<HostedHistory>),
-    Static(StaticProfile, History),
+    Static(StaticProfile, Captured),
 }
 
 impl CaptureHistory {
@@ -118,7 +118,7 @@ impl CaptureHistory {
 
     pub fn start_with_coverage(initial: &Replay) -> Result<(Self, Coverage), Error> {
         if let Some(profile) = StaticProfile::new(&initial.invocation) {
-            let mut state = Self(Chain::Static(profile, History::default()));
+            let mut state = Self(Chain::Static(profile, Captured::default()));
             let coverage = state.validate(initial).map_err(|e| e.context("initial link"))?;
             return Ok((state, coverage));
         }
@@ -136,9 +136,7 @@ impl CaptureHistory {
                 }
                 cmd.check_options().map_err(Error::Unsupported)?;
                 let unique: Vec<_> = cmd.keep_unique.iter().map(String::as_bytes).collect();
-                state.advance(edit.image.as_slice().into(), |image, prior| {
-                    executable(cmd, Options::command(cmd, &unique), image, prior, true)
-                })
+                executable(cmd, Options::command(cmd, &unique), &edit.image, Some(state))
             }
         }
     }
@@ -181,34 +179,32 @@ fn command(cmd: &Invocation, image: &[u8], initial: Option<retired::Pass<'_>>) -
         }
         return validate_library_with_binding(&options, &inputs, image, request, hosted::binding(cmd)).map(|(c, _)| c);
     }
-    executable(cmd, options, image, None, false).map(|(coverage, _)| coverage)
+    executable(cmd, options, image, None)
 }
 
 fn executable(
     cmd: &Invocation,
     mut options: Options,
     image: &[u8],
-    previous: Option<&Prior<'_>>,
-    history: bool,
-) -> Result<(Coverage, Forwarders), Error> {
+    history: Option<&mut Captured>,
+) -> Result<Coverage, Error> {
     hosted::executable(cmd, image)?;
-    let selected = bald_validate_invocation::select_static(cmd)?;
-    cmd.placement.check(image, &selected, cmd.driver == bald_validate_invocation::Driver::Gnu, cmd.pie)?;
+    let selected = bald_validate_invocation::select_with_origins(cmd)?;
+    let inputs = &selected.objects;
+    cmd.placement.check(image, inputs, cmd.driver == bald_validate_invocation::Driver::Gnu, cmd.pie)?;
     if StaticProfile::eligible(cmd) {
-        // Packed GNU CRT links have their own placement rules. Select from
-        // the inputs, never from extension sections in the proposed image.
-        let crt = cmd.incremental_crt()
-            && bald_validate_input::objects(&selected)?
-                .iter()
-                .any(|o| o.sections.iter().any(|s| s.name == b".tm_clone_table"));
-        if crt && history {
-            return Err(Error::Unsupported("packed CRT replacement history".into()));
-        }
-        options.reserved = crt;
-        options.replaced = !crt;
+        options.reserved = hosted::packed(cmd, inputs)?;
+        options.replaced = !options.reserved;
     }
-    let (coverage, checked, _) = check(&options, &selected, image, previous, None, Some((cmd, None)))?;
-    Ok((coverage, checked.forwarding))
+    let verify = |prior: Option<&Prior<'_>>, pass: Option<retired::Pass<'_>>| {
+        let context = Some((cmd, pass.map(|p| (p, selected.owners))));
+        let (c, checked, _) = check(&options, inputs, image, prior, None, context)?;
+        Ok((c, checked.forwarding))
+    };
+    match history {
+        Some(state) => state.advance(cmd, image, options.reserved, verify),
+        None => verify(None, None).map(|(c, _)| c),
+    }
 }
 
 /// Verify an image for the specified invocation. The input order includes repeated files.
@@ -432,6 +428,7 @@ fn check<'a>(
         return Err(Error::Unsupported("absolute, COMMON or IFUNC definition in unsupported layout".into()));
     }
     let common = if tail { 0 } else { bindings.common_end(&objects, &dead, &out, options.gc_sections, 0)? };
+    let packed_history = !dynamic && step.is_some();
     let step = match step {
         Some((pass, owners)) => pass.prepare(&out, image, inputs, owners, &dead)?,
         None => None,
@@ -456,10 +453,11 @@ fn check<'a>(
     let has_frame = out.sections.iter().any(|s| s.name == b".eh_frame" && s.size != 0);
     let clone_table = objects.iter().any(|obj| obj.sections.iter().any(|s| s.name == b".tm_clone_table"));
     let mut tls_spare = None;
-    let moved =
-        dynamic && options.reserved && options.driver.is_some() && options.eh_frame_hdr && mapping::hosted_spares(&out);
+    let crt_frame = initial.and_then(|i| i.crt_frame);
+    let incremental_client = dynamic && options.reserved && options.driver.is_some() && options.eh_frame_hdr;
+    let moved = crt_frame.is_some() || incremental_client && mapping::hosted_spares(&out);
     let predecessor = previous.map(|p| (&p.elf, p.bytes));
-    if dynamic && options.reserved && options.driver.is_some() && options.eh_frame_hdr {
+    if incremental_client {
         let tables = initial.and_then(|i| i.tables.as_ref());
         tls_spare = mapping::check_incremental_client(&out, image, clone_table, shared, tables)?;
     } else if dynamic && (options.reserved || options.replaced) {
@@ -477,7 +475,7 @@ fn check<'a>(
             &out,
             options.text,
             options.data,
-            options.replaced.then_some(image),
+            (options.replaced || packed_history).then_some(image),
             options.replaced || options.eh_frame_hdr && has_frame,
             clone_table,
             predecessor,
@@ -587,7 +585,7 @@ fn check<'a>(
     startup.extend(bald_validate_input::registry::locate(&objects, &out, &dead, |id| {
         locations.get(&id).map(|p| p.address)
     })?);
-    startup.extend(bald_validate_startup::crt::locate(&objects, &out, options.driver, &dead, moved)?);
+    startup.extend(bald_validate_startup::crt::locate(&objects, &out, options.driver, &dead, moved, crt_frame)?);
     startup.extend(bald_validate_frames::registration_start(&objects, &out, |file, section| {
         locations.get(&(file, section)).map(|loc| loc.address)
     })?);

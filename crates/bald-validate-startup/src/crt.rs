@@ -72,7 +72,8 @@ pub fn locate(
     image: &Elf<'_>,
     driver: Option<Driver>,
     dead: &BTreeSet<Id>,
-    hosted_replacement: bool,
+    moved: bool,
+    original: Option<(u64, u64, u64)>,
 ) -> Result<Vec<Placement>, ReadError> {
     let mut tables = Vec::new();
     let mut frame = None;
@@ -137,14 +138,19 @@ pub fn locate(
             .find(|(_, s)| s.name == b".eh_frame")
             .ok_or("missing CRT frame terminator")?;
         let lld = driver == Some(Driver::Lld);
-        if hosted_replacement || lld {
+        if moved || lld {
             // A discarded terminator marker cannot remain a relocation target.
             let obj = &objects[id.0];
             if obj.relas.iter().any(|r| obj.symbols.get(r.symbol).is_some_and(|t| t.section == id.1)) {
                 return Err(ReadError::Unsupported("referenced discarded CRT frame terminator".into()));
             }
         }
-        let frame_size = if hosted_replacement {
+        let frame_size = if let Some((addr, offset, size)) = original {
+            if (s.addr, s.offset) != (addr, offset) || s.size < size {
+                return Err("changed original CRT unwind extent".into());
+            }
+            size
+        } else if moved {
             if driver != Some(Driver::Gnu) || !crate::hosted(image) {
                 return Err(ReadError::Unsupported("expected a hosted GNU replacement".into()));
             }

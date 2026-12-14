@@ -47,6 +47,7 @@ fn tables(n: u8) -> tables::Initial {
 // independently staged field and on a full replacement baseline.
 fn baseline(n: u8) -> Baseline {
     Baseline {
+        crt_frame: None,
         copies: [(n.into(), ((0, 0), Box::from([n])))].into(),
         text: Some((n.into(), 8)),
         strings: Box::from([n]),
