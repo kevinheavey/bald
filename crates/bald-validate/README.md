@@ -559,8 +559,14 @@ check the published image before recovery and reject an older, once-valid
 retired row. A combined test replays eight saved library publications
 against both clients after deleting all three build trees. The test
 provides the ordered pins and starts a fresh history when the version
-script changes. Run all nine cases with the test-hook build from the
-interrupted commits step in
+script changes.
+
+Another case shrinks a moved function and removes its sibling after two
+growth steps. The original client compares a relocated function pointer
+with the loader's lookup and calls the optional export while available.
+Redirecting the pointer to a different valid export fails validation.
+Run all ten cases with the test-hook build from the interrupted commits
+step in
 [deep validation](../../.github/workflows/deep-validation.yml).
 
 Multiple functions per forwarded slot, chains of jumps and arbitrary
