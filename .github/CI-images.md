@@ -7,13 +7,15 @@ Ubuntu container instead. Forks take this path automatically.
 The **Linux CI images** workflow builds both amd64 stages on main when the
 Docker inputs, pinned Ubuntu action, Rust toolchain or publisher change.
 The base includes the common Ubuntu packages and Rust. The validation
-stage adds the cross compilers, LLVM, Wine and QEMU. The repository checkout,
+stage installs Wine, cross compilers and QEMU, LLVM, and MinGW in separate
+layers. Both MinGW architectures use Ubuntu's default Win32 thread model.
+The bootstrap path combines the same four package lists. The repository checkout,
 uv-managed Python, Node and reference binutils stay in the job.
 
 ## Refreshing the pin
 
 1. Change the shared inputs under `.github/actions/pinned-ubuntu/`, the
-   validation package list under `.github/ci-images/`, or `rust-toolchain.toml`.
+   validation lists under `.github/ci-images/*-packages`, or `rust-toolchain.toml`.
 2. Wait for **Linux CI images** on main. Check that the two clean runners
    pulled the published digests and passed their offline tests. Compare
    the validation pull time with setup on a bootstrap run.

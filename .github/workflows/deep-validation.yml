@@ -34,7 +34,7 @@ jobs:
       image: >-
         ${{ (inputs.bootstrap || github.repository != 'kevinheavey/bald')
             && 'ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea'
-            || 'ghcr.io/kevinheavey/bald-ci-validation@sha256:ebc8f4d1e1c6e84914315f3883671e87f81b1650c205c9ed8ae01a07264e1d25' }}
+            || 'ghcr.io/kevinheavey/bald-ci-validation@sha256:aa0e3d97ca1a142f2e0e623fc8d05424cce1e7780cbdee5a9b51dbbb35096d9f' }}
       credentials:
         username: ${{ !inputs.bootstrap && github.repository == 'kevinheavey/bald' && github.actor || '' }}
         password: ${{ !inputs.bootstrap && github.repository == 'kevinheavey/bald' && secrets.GITHUB_TOKEN || '' }}
@@ -53,7 +53,7 @@ jobs:
       - name: Read validation packages for a bootstrap run
         if: inputs.bootstrap || github.repository != 'kevinheavey/bald'
         id: bootstrap
-        run: echo "packages=$(xargs < .github/ci-images/validation-packages)" >> "$GITHUB_OUTPUT"
+        run: echo "packages=$(cat .github/ci-images/*-packages | xargs)" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/pinned-ubuntu
         if: steps.bootstrap.outcome == 'success'
         with:
@@ -63,7 +63,7 @@ jobs:
         if: steps.bootstrap.outcome == 'skipped'
         run: |
           for file in rust-toolchain.toml .github/actions/pinned-ubuntu/{snapshot,base-packages,rustup.sh} \
-                      .github/ci-images/{validation-packages,install.sh}; do
+                      .github/ci-images/{*-packages,install.sh}; do
             cmp "$file" "/opt/bald-ci/${file##*/}" || {
               echo "::error::Refresh the validation image digest or dispatch with bootstrap enabled"
               exit 1
