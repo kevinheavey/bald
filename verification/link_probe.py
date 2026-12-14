@@ -6,23 +6,25 @@ import subprocess
 HERE = Path(__file__).resolve().parent
 
 
-def artifacts(names, *, consumer=None):
+def cargo_artifacts():
     run = subprocess.run(
         ["cargo", "build", "--locked", "-p", "bald-elf", "--no-default-features",
          "--message-format=json-render-diagnostics"],
         cwd=HERE.parent, check=True, stdout=subprocess.PIPE, text=True,
     )
+    return [e for e in map(json.loads, run.stdout.splitlines()) if e["reason"] == "compiler-artifact"]
+
+
+def artifacts(names, *, consumer=None, events=None):
     candidates, deps, metadata = {}, set(), []
-    for line in run.stdout.splitlines():
-        event = json.loads(line)
-        if event["reason"] == "compiler-artifact":
-            name = event["target"]["name"]
-            for filename in event["filenames"]:
-                deps.add(Path(filename).parent)
-                if name == consumer and filename.endswith(".rmeta"):
-                    metadata.append(Path(filename))
-                if filename.endswith(".rlib") and name in names:
-                    candidates.setdefault(name, []).append(filename)
+    for event in cargo_artifacts() if events is None else events:
+        name = event["target"]["name"]
+        for filename in event["filenames"]:
+            deps.add(Path(filename).parent)
+            if name == consumer and filename.endswith(".rmeta"):
+                metadata.append(Path(filename))
+            if filename.endswith(".rlib") and name in names:
+                candidates.setdefault(name, []).append(filename)
     libs = {}
     for name, paths in candidates.items():
         if len(paths) > 1 and len(metadata) == 1:
