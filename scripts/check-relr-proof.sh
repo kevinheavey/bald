@@ -37,7 +37,7 @@ export LEAN_PATH="$out"
         LinkBindingMir LinkBinding LinkRepairMir LinkRepair LinkBindingRepair \
         LinkComdatMir LinkComdat LinkClosureMir LinkClosure LinkDriver LinkProduction \
         LinkDispatchMir LinkDispatch LinkDispatchGraph LinkDispatchSites \
-        LinkTransactionMir LinkTransaction LinkPipeline LinkCacheWireMir LinkCacheWire; do
+        LinkTransactionMir LinkTransaction LinkRollbackMir LinkRollback LinkPipeline LinkCacheWireMir LinkCacheWire; do
         lean -DwarningAsError=true -o "$out/$module.olean" "$module.lean"
     done
 )
@@ -49,6 +49,7 @@ for crate in fast-relink elf-relink elf-driver native-runtime link-outcome outpu
 done
 python3 verification/link_dispatch.py "$out"
 python3 verification/link_transaction_mir.py "$out"
+python3 verification/link_rollback_mir.py
 python3 verification/link_comdat_mir.py --check
 python3 verification/link_closure_mir.py
 lean -DwarningAsError=true --run verification/LinkDispatchGraphReplay.lean "$out"
@@ -104,6 +105,7 @@ if [[ "${1:-}" == --images ]]; then
     python3 verification/link_transaction.py --linker "$linker"
     lean -DwarningAsError=true --run verification/LinkReplay.lean < "$out/links"
     python3 verification/link_driver.py --linker "$linker" "$out/links"
+    python3 verification/link_rollback.py
     for corpus in full stress; do
         dir="$out/$corpus"
         mkdir "$dir"
