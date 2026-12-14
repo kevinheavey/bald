@@ -114,6 +114,26 @@ fn edits_use_only_released_slots_and_the_checked_extension() {
 }
 
 #[test]
+fn aliases_share_a_location_but_each_anchor_can_only_match_once() {
+    let main = [[0xcc; 4].as_slice(), &[1; 4], &[0xcc; 3], &[0x90], &[0xcc; 9], &[0; 3], &[4; 4]].concat();
+    let extra = [[2; 7].as_slice(), &[0xcc], &[3; 9]].concat();
+    let mut inputs = objects();
+    inputs[0].symbols.push(function(b"alias", 1, 0, 7));
+    let mut out = image(&main, &extra);
+    let alias = function(b"alias", 1, 0x2000, 7);
+    out.symbols.push(alias);
+    update_text(&inputs, &out, &[0], &mut cold(), &Default::default()).unwrap();
+
+    out.symbols.push(alias);
+    let mut locations = cold();
+    assert!(matches!(
+        update_text(&inputs, &out, &[0], &mut locations, &Default::default()),
+        Err(ReadError::Malformed(_))
+    ));
+    assert_eq!(locations, cold());
+}
+
+#[test]
 fn an_anchor_cannot_shorten_a_multi_function_section() {
     let mut inputs = objects();
     inputs[0].symbols[1].size = 4;
