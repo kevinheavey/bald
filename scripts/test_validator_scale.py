@@ -92,6 +92,23 @@ class Scale(unittest.TestCase):
         expected += self.work.stat().st_blocks + link.lstat().st_blocks
         self.assertEqual(result["retained_allocated_bytes"], 512 * expected)
 
+    def test_external_live_directory_is_bound_to_the_trial_and_counted_once(self):
+        output = self.root / "live"
+        output.mkdir()
+        (output / "cache").write_bytes(b"x" * 8192)
+        (self.work / "shared").hardlink_to(output / "cache")
+        before = self.measure(copy.deepcopy(self.profile))
+        self.history["origin"]["output_dir"] = str(output)
+        with self.assertRaisesRegex(ValueError, "does not belong"):
+            scale.checked_stages(self.history, "bald", "add", "source", self.tools, self.root / "other")
+        stages = scale.checked_stages(self.history, "bald", "add", "source", self.tools, output)
+        with patch.object(scale.subprocess, "check_output", return_value=json.dumps(self.profile)):
+            after = scale.measure("profiler", self.capture, self.work, stages, output=output)
+        self.assertEqual(after["stages"], before["stages"])
+        self.assertEqual(after["output_allocated_bytes"], output.stat().st_blocks * 512)
+        self.assertEqual(after["retained_allocated_bytes"],
+                         before["retained_allocated_bytes"] + after["output_allocated_bytes"])
+
     def test_replay_growth_does_not_inflate_publication_counts(self):
         samples = self.profile["stages"]
         for i in range(12):

@@ -522,6 +522,12 @@ python3 scripts/verify-validator-scale.py --linker "$bald" --snapshot "$snapshot
     --scratch "$scratch" --json /tmp/scale.json
 ```
 
+On OverlayFS keep the large build and sealed captures on `--scratch` and
+pass `--output-scratch /dev/shm` for the live image and incremental cache
+if that volume is executable and has enough space. Each trial uses a fresh
+directory there. The retained total includes both volumes, counting shared
+files once. Per-stage prefix sizes still count only the sealed captures.
+
 Use `--package bald-lto-build --repetitions 2` for a smaller rehearsal.
 The [weekly workflow](../.github/workflows/validator-scale.yml) requires
 the dedicated corpus runner and repository variable `BALD_VALIDATOR_SCALE`
