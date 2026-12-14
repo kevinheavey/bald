@@ -136,6 +136,15 @@ fn load_plugin<'link>(
             .file_name()
             .and_then(|file| file.to_str())
             .is_some_and(|file| file.contains("lto_plugin"));
+    let barriers = if !config.lld
+        && !wrap.is_empty()
+        && Path::new(&plugin_path).file_name().and_then(|name| name.to_str()).is_some_and(|s| s.starts_with("LLVMgold"))
+    {
+        runtime::gnu_barriers(raw, wrap)
+    } else {
+        None
+    };
+    let wrap = barriers.as_deref().unwrap_or(wrap);
     let mut options = Control::without(config.arguments, &[Kind::SaveTemps]);
     let mut resolution_file = None;
     let mut gcc_wrapper = None;
