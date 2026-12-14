@@ -20,7 +20,9 @@ pub fn with_client<R>(cmd: &Invocation, validate: impl FnOnce(&[&[u8]], Request<
     if cmd.shared && (cmd.interpreter.is_some() || cmd.entry.is_some() || cmd.gc_sections && !cmd.plugin() || cmd.pie) {
         return Err(Unsupported("unsupported hosted shared object entry, interpreter, GC or PIE".into()));
     }
-    if !cmd.plugin() && (cmd.soname.is_some() != cmd.shared || cmd.version_script.is_some())
+    if !cmd.plugin()
+        && (cmd.soname.is_some() != cmd.shared
+            || cmd.version_script.is_some() && cmd.driver != bald_validate_invocation::Driver::Gnu)
         || !(cmd.no_incremental || cmd.incremental_client())
         || cmd.entry.as_deref().is_some_and(|s| s != "_start")
     {

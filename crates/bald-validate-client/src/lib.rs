@@ -5,13 +5,11 @@
 
 mod providers;
 mod rebases;
-mod versions;
 
 use bald_validate_dispatch as dispatch;
 use bald_validate_dynsym::{HashStyle, Library};
 use bald_validate_elf::{Elf, ReadError, dynamic};
-use bald_validate_provider::binding;
-use bald_validate_provider::executable;
+use bald_validate_provider::{binding, executable};
 use object::elf;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -191,6 +189,7 @@ pub fn generated(name: &[u8]) -> bool {
             | b".gnu.hash"
             | b".gnu.version"
             | b".gnu.version_r"
+            | b".gnu.version_d"
             | b".dynamic"
             | b".plt"
             | b".got.plt"
@@ -340,7 +339,14 @@ pub fn check<'a>(
     } else {
         None
     };
-    let versions = versions::read(&mut view, request.libraries, &expected, abi, lld)?;
+    let needs = expected.iter().filter_map(|(&(_, version), d)| version.map(|v| (v, d.info >> 4 == elf::STB_WEAK)));
+    let versions = dispatch::versions::read(
+        &mut view,
+        |soname| request.libraries.iter().position(|d| d.library.soname() == soname),
+        needs.chain(abi.map(|v| (v, false))),
+        lld,
+        exports.version_count(),
+    )?;
     if let Some((_, name)) = abi {
         names.insert(name);
     }
@@ -373,13 +379,13 @@ pub fn check<'a>(
     };
     for (row, record) in view.symbols.data.as_chunks::<24>().0.iter().enumerate().skip(1) {
         let name = dynamic::string(view.strings.data, word(record))?;
-        let (index, version) = versions.lookup(row)?;
         if !published.is_empty() || expected.is_empty() && exports.len_rows() > 0 {
-            exports.consume(image, &address, name, record, index)?;
+            exports.consume(image, &address, name, record, versions.index(row)?)?;
             names.insert(name);
             published.push((name, true));
             continue;
         }
+        let (index, version) = versions.lookup(row)?;
         let symbol = if name == helper && eliminated && version.is_none() {
             eliminated = false;
             providers::Expected { info: elf::STB_GLOBAL << 4, ..providers::Expected::default() }

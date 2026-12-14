@@ -536,6 +536,14 @@ fn retained_members_are_exact_views_of_the_original_inputs() {
     let thin = files[1].thin[0].as_ref();
     let order = [part, whole, part, thin];
     let saved = Members::record(&files, &order).unwrap();
+    assert_eq!(saved.whole_path(1), Some(files[0].path.as_path()));
+    for i in [0, 2, 3] {
+        assert!(saved.whole_path(i).is_none());
+    }
+    let mut alias = files[0].clone();
+    alias.path = root.join("alias.o");
+    let duplicated = Members::record(&[files[0].clone(), alias], &[whole]).unwrap();
+    assert!(duplicated.whole_path(0).is_none());
     for (&actual, expected) in saved.views().iter().zip(order) {
         assert!(std::ptr::eq(actual, expected));
     }

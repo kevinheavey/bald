@@ -596,6 +596,23 @@ Retired code needs the last checked extension bounds. Retired tables
 and search rows need their last verified bytes, which may differ from
 the cold ones after a function moves.
 
+The [two-object history](../crates/bald-validate/tests/hosted_publication.rs)
+followed simultaneous moves through a consumer rebuild. Renaming two
+exports relocated four loader tables. Removing both exports afterward
+left old symbol, GNU hash and version rows beyond the new live ends.
+These bytes matched the last verified publication. Mutating any of
+the three suffixes failed validation. A separate run aborted when
+removing the two exports first moved the tables. The interrupted
+image passed validation and ran under the existing client before the
+full recovery link, unchanged restart and restoration.
+
+With two named GNU version nodes, both growth steps used replacement.
+Bald declined replacement for removal and restoration. Both full links
+were checked with the same script and original client. The validator
+rejected a different assignment of the same names, a hidden default
+export, a wrong version marker, a corrupted definition hash and a libc
+import that borrowed a local definition index.
+
 The Cargo build exposed another constant-pool ambiguity in the validator
 itself. A short `.plt` constant and the longer `.plt.got` could both
 reach the same aligned neighbour. The shorter spelling left nonzero
@@ -908,9 +925,9 @@ rejection behavior.
 1. **Self-link.** Repeat the large structural histories on a dedicated
    runner. Measure retained memory and per-stage costs before setting
    budgets for scheduled checks.
-2. **Build coverage.** Follow simultaneous edits to more than one
-   provider object through a client rebuild. Check renamed and versioned
-   exports and interruption during a change to the loader tables.
+2. **Build coverage.** Extend the two-object case to selected archive
+   members with stable member identities. Check a version script change
+   through a fresh link and a consumer requiring the old version.
 3. **Application evidence.** Replay captured project links with their
    original flags and report blockers, validation costs and mutations
    separately from any benchmark times. Keep all seven application

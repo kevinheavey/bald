@@ -6,8 +6,8 @@ use object::elf;
 use std::collections::BTreeMap;
 
 #[derive(Default)]
-pub(super) struct Script<'a> {
-    pub nodes: Vec<&'a [u8]>,
+pub struct Script<'a> {
+    pub(crate) nodes: Vec<&'a [u8]>,
     indices: BTreeMap<&'a [u8], u16>,
     global: BTreeMap<&'a [u8], u16>,
     local_rest: bool,
@@ -96,6 +96,14 @@ impl<'a> Script<'a> {
             return Err(Unsupported("empty version script".into()));
         }
         Ok(script)
+    }
+
+    pub fn nodes(&self) -> &[&'a [u8]] {
+        &self.nodes
+    }
+
+    pub fn localizes_rest(&self) -> bool {
+        self.local_rest
     }
 
     pub fn assign<'b>(&self, name: &'b [u8]) -> Result<Option<(&'b [u8], u16)>, ReadError> {

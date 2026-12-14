@@ -1,6 +1,6 @@
 //! The dynamic definitions published by a hosted executable or library. This profile
 //! accepts exact function names, hosted DSO objects and trusted, frozen DSO lookup surfaces.
-use bald_validate_dynsym::{HashStyle, Library};
+use bald_validate_dynsym::{HashStyle, Library, script::Script};
 use bald_validate_elf::{Elf, ReadError, Symbol, dynamic, hash};
 use object::elf;
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,6 +17,8 @@ struct Definition<'a> {
 pub struct Exports<'a> {
     definitions: BTreeMap<&'a [u8], Definition<'a>>,
     soname: Option<&'a [u8]>,
+    script: Script<'a>,
+    markers: BTreeMap<&'a [u8], u16>,
     pub plugin: bool,
 }
 
@@ -51,7 +53,7 @@ impl<'a> Exports<'a> {
                 }
             }
         }
-        let mut exports = Self { definitions: BTreeMap::new(), soname, plugin: plugin.is_some() };
+        let mut exports = Self { soname, plugin: plugin.is_some(), ..Self::default() };
         for (file, symbol) in definitions {
             let name = symbol.name;
             if plugin.is_some_and(|names| !names.contains(&name)) {
@@ -92,6 +94,25 @@ impl<'a> Exports<'a> {
         Ok(exports)
     }
 
+    /// GNU publishes one absolute object for each named version definition.
+    pub fn versioned(mut self, source: &'a [u8]) -> Result<Self, ReadError> {
+        self.script = Script::parse(Some(source))?;
+        if self.soname.is_none() || self.script.localizes_rest() || self.definitions.keys().any(|n| n.contains(&b'@')) {
+            return Err(ReadError::Unsupported("hosted version script requires exact public names".into()));
+        }
+        for (i, &name) in self.script.nodes().iter().enumerate() {
+            if self.definitions.contains_key(name) {
+                return Err(ReadError::Unsupported("version node shadows default export".into()));
+            }
+            self.markers.insert(name, i as u16 + 2);
+        }
+        Ok(self)
+    }
+
+    pub fn version_count(&self) -> usize {
+        self.script.nodes().len()
+    }
+
     /// An anonymous plugin has no SONAME. Neither DSO requests DT_DEBUG
     /// or DF_1_PIE. All other loader checks are shared with executables.
     pub fn tags<'b>(
@@ -106,6 +127,7 @@ impl<'a> Exports<'a> {
         if mode != 0 {
             view.tags.require(elf::DT_FLAGS, u64::from(mode))?;
         }
+        names.extend(self.script.verify_nodes(view, self.soname.unwrap_or_default())?);
         let mut flags = if now { elf::DF_1_NOW } else { 0 };
         if let Some(expected) = self.soname {
             let at = view.tags.take(elf::DT_SONAME).ok_or("missing shared SONAME")?;
@@ -135,7 +157,7 @@ impl<'a> Exports<'a> {
     }
 
     pub fn len_rows(&self) -> usize {
-        self.definitions.len()
+        self.definitions.len() + self.markers.len()
     }
 
     pub fn check_scope(&self, needed: &[usize]) -> Result<(), ReadError> {
@@ -171,6 +193,17 @@ impl<'a> Exports<'a> {
         record: &[u8; 24],
         version: u16,
     ) -> Result<(), ReadError> {
+        if let Some(index) = self.markers.remove(name) {
+            if version != index
+                || record[4] != (elf::STB_GLOBAL << 4 | elf::STT_OBJECT)
+                || record[5] != elf::STV_DEFAULT
+                || record[6..8] != elf::SHN_ABS.to_le_bytes()
+                || record[8..] != [0; 16]
+            {
+                return Err("wrong GNU version symbol".into());
+            }
+            return Ok(());
+        }
         let f = self.definitions.remove(name).ok_or("unexpected executable export")?;
         let symbol = f.symbol;
         let value = address(f.file, symbol.section)
@@ -199,7 +232,12 @@ impl<'a> Exports<'a> {
         } else {
             value
         };
-        if version != elf::VER_NDX_GLOBAL
+        let assigned = if self.script.nodes().is_empty() {
+            elf::VER_NDX_GLOBAL
+        } else {
+            self.script.assign(name)?.ok_or("localized hosted export")?.1
+        };
+        if version != assigned
             || record[4] != ((symbol.bind << 4) | symbol.kind)
             || record[5] != symbol.vis
             || matches!(symbol.kind, elf::STT_FUNC | elf::STT_GNU_IFUNC) && section.flags & 6 != 6
