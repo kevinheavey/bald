@@ -27,6 +27,15 @@ from static_elf_verification import require, section
 NINJA_SHA256 = "821bdff48a3f683bc4bb3b6f0b5fe7b2d647cf65d52aeb63328c91a6c6df285a"
 
 
+def read_manifest(capture):
+    manifest = json.loads((capture / "manifest.json").read_bytes())
+    # Ubuntu drivers request RELRO and sometimes eager binding. Hosted
+    # replay checks both against the linked image, after capture.
+    unexpected = set(manifest["unchecked"]) - {"-z relro", "-z now"}
+    require(not unexpected, f"{capture}: unexpected options {sorted(unexpected)}")
+    return manifest
+
+
 def build(args, cc, source):
     root = args.destination / cc
     root.mkdir()
@@ -46,8 +55,7 @@ def build(args, cc, source):
                DEST=str(root / "capture"), DRIVER=str(root / "ld.bfd"), SNAPSHOT=str(args.snapshot))
     subprocess.run([sys.executable, "configure.py"], cwd=work, env=env, timeout=60, check=True)
     subprocess.run([args.ninja, "-j1", "ninja"], cwd=work, env=env, timeout=600, check=True)
-    manifest = json.loads((root / "capture/manifest.json").read_bytes())
-    require(not manifest["unchecked"], f"{cc} has unchecked options {manifest['unchecked']}")
+    manifest = read_manifest(root / "capture")
     require(sha256_file(work / "ninja") == manifest["output_sha256"], f"{cc} captured a different output")
     return work, root / "capture", env
 
@@ -222,10 +230,10 @@ def test_publication(args, work, env, inputs, stage, expected_archive, previous)
     capture.with_suffix(".log").write_text(result.stdout + result.stderr)
     routes = re.findall(r"^bald:\s+(startup|null-link|patch-link|replace-link):", result.stderr, re.M)
     require(result.returncode == 0 and routes == [route], f"ninja_test #{stage}: expected {route}, got {result.stderr}")
-    manifest = json.loads((capture / "manifest.json").read_bytes())
+    manifest = read_manifest(capture)
     archive_input(manifest, expected_archive)
     digest = manifest["output_sha256"]
-    require(not manifest["unchecked"] and digest == sha256_file(exe), "inconsistent ninja_test capture")
+    require(digest == sha256_file(exe), "inconsistent ninja_test capture")
     initial = root / "0" if previous else None
     print("ninja_test", stage, route, replay(args.validator, capture, initial=initial), flush=True)
     if stage == 3:
@@ -276,10 +284,10 @@ def history(args, cc, work, env, test_inputs=None):
         if stage == 2 and route == "startup":
             require("InspectionBytePolicy" in result.stderr, f"unexpected GCC fallback: {result.stderr}")
         exe = work / "ninja"
-        manifest = json.loads((dest / "manifest.json").read_bytes())
+        manifest = read_manifest(dest)
         archive_input(manifest, archive)
         digest = manifest["output_sha256"]
-        require(not manifest["unchecked"] and digest == sha256_file(exe), f"{cc} #{stage}: inconsistent capture")
+        require(digest == sha256_file(exe), f"{cc} #{stage}: inconsistent capture")
         version = subprocess.check_output([exe, "--version"], cwd=work, timeout=10)
         require(version.strip() == (b"1.12.2" if stage >= 3 else b"1.12.1"), f"unexpected version {version!r}")
         help_result = subprocess.run([exe, "--help"], cwd=work, capture_output=True, timeout=10)
@@ -315,8 +323,8 @@ def lld_link(args, work, env):
     subprocess.run(["clang++", "-B../shim/", "-fuse-ld=lld", "-Wl,--no-incremental,--no-fork",
                     "-o", "ninja-lld", "build/ninja.o", "build/libninja.a"],
                    cwd=work, env=env, check=True, timeout=120)
-    manifest = json.loads((capture / "manifest.json").read_bytes())
-    require(not manifest["unchecked"] and sha256_file(work / "ninja-lld") == manifest["output_sha256"],
+    manifest = read_manifest(capture)
+    require(sha256_file(work / "ninja-lld") == manifest["output_sha256"],
             "wrong ld.lld capture")
     print("clang++ ld.lld", replay(args.validator, capture), flush=True)
     exercise(work, "ninja-lld")
@@ -355,8 +363,8 @@ def google_test(args, work, env):
     subprocess.run(["clang++", *env["LDFLAGS"].split(), "-o", exe, *inputs],
                    cwd=work, env=env, check=True, timeout=120)
     capture = root / "capture"
-    manifest = json.loads((capture / "manifest.json").read_bytes())
-    require(not manifest["unchecked"] and sha256_file(exe) == manifest["output_sha256"], "wrong test capture")
+    manifest = read_manifest(capture)
+    require(sha256_file(exe) == manifest["output_sha256"], "wrong test capture")
     print("ninja_test", replay(args.validator, capture), flush=True)
     reject(args.validator, root, capture, "rtti")
     run_tests(exe, env, "tests")

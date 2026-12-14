@@ -144,6 +144,10 @@ class CargoGraph(unittest.TestCase):
             self.assertEqual(source.count(original), 1, file)
             self.assertNotIn(replacement, source, file)
 
+    def test_leaf_edit_preserves_format_string_byte_length(self):
+        _, original, replacement = graph.CHANGES["leaf"]
+        self.assertEqual(len(original.encode()), len(replacement.encode()))
+
     def programs(self, rebuilt):
         programs = {}
         for kind, names in [("bin", graph.BINS), ("example", {graph.SNAPSHOT}),

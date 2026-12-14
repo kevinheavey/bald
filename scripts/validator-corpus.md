@@ -306,11 +306,15 @@ freshness flags against the observed links and published file digests.
 | --- | --- |
 | Cold | All native artifacts |
 | No change | None |
-| Change an address diagnostic in the CLI | Only `bald-validate` |
+| Change the placement witness diagnostic in the CLI | Only `bald-validate` |
 | Change a digest diagnostic in `bald-validate-capture` | Four Rust libraries, then `bald-validate` and `link_snapshot` |
 | Change the generated Serde type diagnostic | `serde_derive`, six Rust libraries, then `bald-bench`, `bald-validate` and `link_snapshot` |
 | Restore the derive source | Same rebuild, with the exact pre-macro image and archive digests |
 | Restart without changes | None |
+
+The CLI edit preserves the byte length of the Rust format string. A change
+in length can change the formatter specialization and the required archive
+members. This stage requires a replacement with just one changed object.
 
 The macro changes the expected type from `struct` to `record` in the
 generated deserializer. Passing JSON `null` to the benchmark plan reader

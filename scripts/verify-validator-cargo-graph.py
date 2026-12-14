@@ -37,7 +37,10 @@ EDITED = 'StructForm::Struct => format!("record {}"'
 CHANGES = {
     "macro": (DERIVE_FILE, ORIGINAL, EDITED),
     "restore": (DERIVE_FILE, EDITED, ORIGINAL),
-    "leaf": ("crates/bald-validate/src/main.rs", "cannot read placement witness", "cannot read unstripped image"),
+    # Changing the format string length changes rustc's fmt::Arguments
+    # specialization and can drop demand for a selected archive member.
+    # Keep this a one-object replacement with the same archive dependencies.
+    "leaf": ("crates/bald-validate/src/main.rs", "cannot read placement witness", "cannot read unstripped binary"),
     "dependency": ("crates/bald-validate-capture/src/lib.rs", "SHA-256 mismatch:", "SHA-256 conflict:"),
 }
 
@@ -328,7 +331,8 @@ def incremental(args, driver, output, probe, name, stages):
         label, route = row["stage"], row["route"]
         check_delta(name, label, row["changed"])
         if label == "leaf" or label == "dependency" and name == SNAPSHOT:
-            require(route == "replace-link", f"{name} {label} needs a replacement: {route}")
+            detail = row.get("replacement") or row.get("fallback")
+            require(route == "replace-link", f"{name} {label} needs a replacement: {route} ({detail})")
         if label in MACRO_EDITS and name != VALIDATOR:
             require(route in ("patch-link", "replace-link"), f"{name} {label} needs a fast relink: {route}")
         exercise(output, name, label, probe)
