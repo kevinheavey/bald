@@ -92,4 +92,12 @@ def main (args : List String) : IO Unit := do
   staged Mir.precreated [[(15,"0"), (18,"otherwise"), (41,"otherwise"), (44,"0")]]
   staged Mir.bootstrap [[(15,"otherwise"), (18,"0"), (41,"1"), (44,"otherwise")]]
   staged Mir.completed [[(15,"otherwise"), (18,"0"), (41,"otherwise"), (44,"0")]]
-  IO.println "Lean checked all 12 dispatch tables against rustc MIR and rejected 24 altered tables."
+  -- Keep the labels and table fixed. The independent reader must notice
+  -- a new return path as well as fail closed on an unknown terminator.
+  let changed := driver.replace "[1: bb33, 0: bb34," "[1: bb34, 0: bb33,"
+  let graph ← IO.ofExcept (parse changed "link_inner" innerLabels [])
+  if check [graph] Mir.inner then throw (IO.userError "missed swapped fast result")
+  let malformed := driver.replace "switchInt(move _47) -> [1: bb33" "unknown() -> [1: bb33"
+  if let .ok _ := parse malformed "link_inner" innerLabels [] then
+    throw (IO.userError "accepted unsupported MIR terminator")
+  IO.println "Lean checked all 12 dispatch tables against rustc MIR and rejected 24 altered tables and two MIR edits."

@@ -63,6 +63,9 @@ return traces of the parsed graphs. Search only adds reachable states.
 The checker requires the entry and closure under every successor, so
 running out of search fuel cannot hide a longer returning path. Removing
 one trace and inserting a spurious one are tested separately on every table.
+Two raw MIR controls swap the fast result edges and introduce an unknown
+terminator. The first must still parse but disagree with the table. The
+second must fail parsing.
 
 The proof relies on the compiler, text interpretation, template review,
 event labels, correlated choices and faithful execution of the Lean checks.

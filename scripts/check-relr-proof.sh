@@ -50,6 +50,7 @@ done
 python3 verification/link_dispatch.py "$out"
 python3 verification/link_transaction_mir.py "$out"
 python3 verification/link_comdat_mir.py --check
+python3 verification/link_closure_mir.py
 lean -DwarningAsError=true --run verification/LinkDispatchGraphReplay.lean "$out"
 python3 verification/link_cache_wire_mir.py --check
 python3 verification/link_binding_mir.py --check

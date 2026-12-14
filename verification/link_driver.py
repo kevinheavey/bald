@@ -29,8 +29,15 @@ def session(linker, root):
                 raise RuntimeError(f"unexpected driver reply {status!r} for {line}")
             return status
 
-        yield submit
-        child.stdin.close()
+        try:
+            yield submit
+        except Exception as error:
+            errors.seek(0)
+            if details := errors.read().strip():
+                error.add_note(f"Checked driver diagnostics:\n{details[-4096:]}")
+            raise
+        finally:
+            child.stdin.close()
         if child.wait(timeout=30):
             errors.seek(0)
             raise RuntimeError(errors.read())

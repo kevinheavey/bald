@@ -44,7 +44,8 @@ users, changed files and owners of new or relocated sites.
 
 ## Replay and scope
 
-Run `scripts/check-relr-proof.sh --images`. With the compiled modules on
+Run `scripts/check-relr-proof.sh` for the proof and MIR checks. Include
+`--images` to replay the histories. With the compiled modules on
 `LEAN_PATH` and the [history](link-history.md) still available, rerun
 `python3 verification/link_closure.py --manifest "$work/links"`.
 
