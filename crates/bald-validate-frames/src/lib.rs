@@ -3,6 +3,7 @@
 //! compiler's rules. The correctness of the rules themselves is out of scope.
 #![forbid(unsafe_code)]
 
+mod cie;
 mod except;
 pub mod hosted;
 use bald_validate_elf::{Elf, Section};
@@ -22,19 +23,39 @@ struct Frame<'a> {
     common: &'a [u8],
     handlers: Option<Handlers>,
     range: u32,
+    augmentation_width: u8,
     instructions: &'a [u8],
+}
+
+impl Frame<'_> {
+    // The relocated personality is checked by its resolved address. Every
+    // other CIE byte must agree. The FDE length field encodes either 0 or 4,
+    // so checking its width also preserves the exact padding.
+    fn same_header(&self, other: &Self) -> bool {
+        if self.augmentation_width != other.augmentation_width {
+            return false;
+        }
+        match (self.handlers, other.handlers) {
+            (None, None) => self.common == other.common,
+            (Some(a), Some(b)) if a.field == b.field => {
+                let at = usize::from(a.field);
+                self.common[..at] == other.common[..at] && self.common[at + 4..] == other.common[at + 4..]
+            }
+            _ => false,
+        }
+    }
 }
 
 // GNU ld may align an FDE to four bytes instead of eight by omitting
 // four trailing DW_CFA_nops. Only allow the difference at a known opcode
 // boundary. A zero byte can also be the final operand of a real instruction.
-fn same_instructions(a: &[u8], b: &[u8]) -> bool {
+fn same_instructions(a: &[u8], b: &[u8], width: u8) -> bool {
     if a == b {
         return true;
     }
     let (mut short, long) = if a.len() < b.len() { (a, b) } else { (b, a) };
-    // 17 bytes precede the instructions in the supported zR FDE.
-    if short.len() % 8 != 3 || long.strip_prefix(short) != Some(&[0; 4]) {
+    // The zR FDE starts with 16 fixed bytes and a ULEB augmentation length.
+    if (short.len() + usize::from(width)) % 8 != 4 || long.strip_prefix(short) != Some(&[0; 4]) {
         return false;
     }
     while !short.is_empty() {
@@ -100,26 +121,9 @@ fn records(
             }
             let id = word(body, 0)? as usize;
             if id == 0 {
-                // x86-64 DWARF v1, code/data alignments 1/-8, RIP = 16,
-                // PC-relative sdata4 PCs. zPLR also names a personality and
-                // the encoding of the language-specific data pointer.
-                // S marks a signal trampoline. Preserve it in the comparison.
-                let (instructions, handler) = if body[4..].starts_with(b"\x01zR\0\x01\x78\x10\x01\x1b")
-                    || body[4..].starts_with(b"\x01zRS\0\x01\x78\x10\x01\x1b")
-                {
-                    (&body[4..], None)
-                } else if body[4..].starts_with(b"\x01zPLR\0\x01\x78\x10\x07") && body.len() >= 21 {
-                    let indirect = match (body[14], body[19], body[20]) {
-                        (3, 3, 0x1b) => false,
-                        (0x9b, 0x1b, 0x1b) => true,
-                        _ => return Err("unsupported personality or LSDA encoding"),
-                    };
-                    let ptr = except::pointer(address, offset + 19, word(body, 15)?, indirect)?;
-                    (&body[21..], Some((indirect, ptr)))
-                } else {
-                    return Err("unsupported common record encoding");
-                };
-                common.insert(offset, (instructions, handler, false));
+                let bytes = &body[4..];
+                let handler = cie::parse(bytes, offset, address)?;
+                common.insert(offset, (bytes, handler, false));
             } else {
                 let target = base.checked_sub(id).ok_or("invalid common record pointer")?;
                 let (cie, handler, used) = common.get_mut(&target).ok_or("missing common record")?;
@@ -129,15 +133,20 @@ fn records(
                 if range > i32::MAX as u32 {
                     return Err("invalid range");
                 }
-                let (handlers, instructions) = match (*handler, body.get(12)) {
-                    (None, Some(0)) => (None, &body[13..]),
-                    (Some((indirect, personality)), Some(4)) => {
-                        let lsda = except::pointer(address, offset + 17, word(body, 13)?, indirect)?;
-                        (Some(Handlers { indirect, personality, lsda }), &body[17..])
+                let mut instructions = &body[12..];
+                let size = cie::unsigned(&mut instructions)?;
+                let width = body.len() - 12 - instructions.len();
+                let handlers = match (*handler, size) {
+                    (None, 0) => None,
+                    (Some(h), 4) => {
+                        let value = word(instructions, 0)?;
+                        let lsda = except::pointer(address, offset + 16 + width, value, h.indirect)?;
+                        instructions = &instructions[4..];
+                        Some(Handlers { indirect: h.indirect, personality: h.address, field: h.field, lsda })
                     }
                     _ => return Err("invalid frame augmentation"),
                 };
-                let frame = Frame { common: cie, handlers, range, instructions };
+                let frame = Frame { common: cie, handlers, range, instructions, augmentation_width: width as u8 };
                 return Ok(Some(Record { offset, cie: target, initial, frame }));
             }
         }
@@ -214,8 +223,8 @@ fn sources<'a>(obj: &Elf<'a>) -> Result<Vec<Source<'a>>, &'static str> {
         }
         let refs = if let Some(h) = &mut frame.handlers {
             let kind = if h.indirect { 2 } else { 10 };
-            let personality = relocation(cie + 19, kind)?;
-            let table = relocation(offset + 17, kind)?;
+            let personality = relocation(cie + 8 + usize::from(h.field), kind)?;
+            let table = relocation(offset + 16 + usize::from(frame.augmentation_width), kind)?;
             let tables = tables.get_or_insert_with(|| bald_validate_lsda::Tables::new(obj));
             let index = tables.add(personality, table, h.indirect, frame.range)?;
             h.lsda = u64::try_from(table.addend).map_err(|_| "negative LSDA offset")?;
@@ -521,6 +530,7 @@ pub fn check_resolved(
             let frame = Frame {
                 common: b"\x01zR\0\x01\x78\x10\x01\x1b\x0c\x07\x08\x90\x01\0\0",
                 handlers: None,
+                augmentation_width: 1,
                 range: u32::try_from(s.size).map_err(|_| Unsupported("oversized PLT".into()))?,
                 instructions,
             };
@@ -562,12 +572,12 @@ pub fn check_resolved(
         if frame.handlers != expected.handlers {
             return Err(Contradiction(format!(".eh_frame: wrong personality or LSDA at PC {pc:#x}")));
         }
-        if frame.common != expected.common
+        if !frame.same_header(&expected)
             || frame.range != expected.range
             || if frame.handlers.is_some() {
                 frame.instructions != expected.instructions
             } else {
-                !same_instructions(frame.instructions, expected.instructions)
+                !same_instructions(frame.instructions, expected.instructions, frame.augmentation_width)
             }
         {
             return Err(Contradiction(format!(".eh_frame: wrong range, common record or instructions at PC {pc:#x}")));

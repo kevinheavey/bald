@@ -309,15 +309,23 @@ initial-exec MOV rewrite. See [IFUNC](tests/ifunc.rs) and [TLS](tests/tls.rs).
 
 ## Ordinary unwind records
 
-The validator checks the compiler's x86-64 DWARF32 `zR` records with
-PC-relative 32-bit pointers to local code sections. It checks live code
-ranges, common records and instruction bytes. An unwind record describes
-code and never makes it live. The report counts these records separately.
-Signal-frame markers and the supported C cleanup and C++ catch records
-also carry obligations. Check LSDA offsets, call-site ranges, personality
-and type references against the live code and data. See the [exception
-tests](tests/exceptions.rs). Compiler correctness and general exception
-handling are outside this check.
+The x86-64 checker accepts DWARF32 common information entries (CIEs)
+of versions 1, 3 and 4 with `zR`, `zRS` or `zPLR` augmentation. It expects
+RIP as the return register and 32-bit PC-relative code pointers. Version 4
+requires eight-byte addresses and no segment selector. The checker reads
+the code alignment as unsigned LEB128 and the data alignment as signed
+LEB128. Both must fit in 64 bits. It checks the original encoding, including
+padding, even when two encodings represent the same value.
+
+Each live frame must describe the correct code range and preserve its
+unwind instructions. An unwind record never makes code live. The report
+counts these records separately. Signal-frame markers must survive linking.
+For the supported C cleanup and C++ catch records the validator locates
+the personality and LSDA fields from the decoded headers and checks their
+relocations, call-site ranges and type references against live code and
+data. See the [frame tests](../bald-validate-frames/tests/frames.rs) and
+[exception tests](tests/exceptions.rs). Compiler correctness and general
+exception handling are outside this check.
 
 ## Incremental PIE clients
 

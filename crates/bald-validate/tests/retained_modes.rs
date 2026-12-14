@@ -728,3 +728,75 @@ fn startup_order_and_constant_ownership_follow_each_edit() {
         }
     }
 }
+
+#[test]
+fn signed_alignment_follows_the_cie_across_relinks() {
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let linker = fs::canonicalize(linker).unwrap();
+    for (driver, version, sizes) in [("ld.bfd", 4, ".byte 8,0"), ("ld.lld", 3, ""), ("ld.bfd", 1, "")] {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        for mode in ["--no-incremental", "--incremental"] {
+            let mut previous = None;
+            let mut history = bald_validate::RawHistory::new(Options {
+                replaced: true,
+                gc_sections: true,
+                driver: Some(if driver == "ld.bfd" { Driver::Gnu } else { Driver::Lld }),
+                ..Options::default()
+            });
+            // Only the CIE changes. The code and FDE range stay identical.
+            for alignment in ["0x78", "0xf8,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0x7f", "0x78"] {
+                let source = format!(
+                    r#"
+.text
+.globl _start
+.type _start,@function
+_start: ret
+.size _start,.-_start
+.section .eh_frame,"a",@progbits
+.balign 8
+.Lcie:
+.long .Lfde - .Lcie - 4
+.long 0
+.byte {version}
+.asciz "zR"
+{sizes}
+.byte 1
+.byte {alignment}
+.byte 16,1,0x1b
+.byte 12,7,8,0x90,1
+.balign 8
+.Lfde:
+.long .Lend - .Lfde - 4
+.long . - .Lcie
+.long _start - .
+.long 1
+.byte 0
+.balign 8
+.Lend:
+.section .note.GNU-stack,"",@progbits
+"#
+                );
+                fs::write(dir.join("input.s"), source).unwrap();
+                run(dir, Command::new("as").args(["input.s", "-o", "input.o"]));
+                let args = ["-static", mode, "--no-fork", "--eh-frame-hdr", "--gc-sections", "input.o", "-o", "app"];
+                run(dir, Command::new(&linker).arg0(driver).args(args));
+                let input = fs::read(dir.join("input.o")).unwrap();
+                let image = fs::read(dir.join("app")).unwrap();
+                let mut check = |data: &[u8]| {
+                    if mode == "--incremental" {
+                        history.validate(&[&input], data.to_vec())
+                    } else {
+                        let argv: Vec<_> = std::iter::once(driver).chain(args).map(std::ffi::OsString::from).collect();
+                        let cmd = bald_validate_invocation::capture(dir, &argv).unwrap();
+                        bald_validate::validate_invocation(&cmd, data)
+                    }
+                };
+                if let Some(old) = previous.replace(image.clone()) {
+                    assert!(matches!(check(&old), Err(Error::Contradiction(_))));
+                }
+                assert_eq!(check(&image).unwrap().frames, 1);
+            }
+        }
+    }
+}

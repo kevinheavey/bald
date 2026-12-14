@@ -66,7 +66,7 @@ fn frame(image: &Elf<'_>, start: u64, expected: &crate::Frame<'_>) -> Check<Hand
         if pc == start {
             if current.range != expected.range
                 || current.instructions != expected.instructions
-                || current.common != expected.common
+                || !current.same_header(expected)
             {
                 return Err("wrong handler frame");
             }
