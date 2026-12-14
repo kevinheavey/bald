@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 struct Definition<'a> {
     file: usize,
     symbol: Symbol<'a>,
+    entry: Option<(u64, u64)>,
     explicit: bool,
     clashes: Vec<usize>,
 }
@@ -78,7 +79,7 @@ impl<'a> Exports<'a> {
             }
             exports.definitions.insert(
                 name,
-                Definition { file, symbol, explicit, clashes: providers.remove(name).unwrap_or_default() },
+                Definition { file, symbol, entry: None, explicit, clashes: providers.remove(name).unwrap_or_default() },
             );
         }
         if exports.shared() {
@@ -145,6 +146,23 @@ impl<'a> Exports<'a> {
         Ok(())
     }
 
+    /// A shared function can keep a stable dynamic address. The caller has
+    /// checked the entire former slot and the jump to the new body.
+    pub fn forward<'b>(&mut self, entries: impl Iterator<Item = (u64, u64, &'b [u8])>) -> Result<(), ReadError> {
+        if self.soname.is_none() {
+            return Ok(());
+        }
+        for (entry, body, name) in entries {
+            let f = self.definitions.get_mut(name).ok_or("missing forwarded export")?;
+            if (f.symbol.bind, f.symbol.kind, f.symbol.value) != (elf::STB_GLOBAL, elf::STT_FUNC, 0)
+                || f.entry.replace((entry, body)).is_some()
+            {
+                return Err("invalid forwarded export".into());
+            }
+        }
+        Ok(())
+    }
+
     pub fn consume(
         &mut self,
         image: &Elf<'_>,
@@ -160,6 +178,14 @@ impl<'a> Exports<'a> {
             .ok_or("missing executable export section")?;
         let output = usize::from(u16::from_le_bytes(record[6..8].try_into().unwrap()));
         let section = image.sections.get(output).ok_or("bad executable export section")?;
+        let value = if let Some((entry, body)) = f.entry {
+            if value != body || section.name != b".text" {
+                return Err("wrong shared export body".into());
+            }
+            entry
+        } else {
+            value
+        };
         let encoded = if symbol.kind == elf::STT_TLS {
             image
                 .segments

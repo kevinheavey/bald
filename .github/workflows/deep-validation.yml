@@ -73,7 +73,7 @@ jobs:
           BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/ci-test/examples/link_snapshot" \
             cargo test --locked --profile ci-test -p bald-validate \
               --test musl --test glibc --test static_cpp --test executable_exports --test pie_local \
-              --test hosted_dynamic --test hosted_ifunc --test hosted_replacement --test proc_macro --test hosted_tls \
+              --test hosted_dynamic --test hosted_ifunc --test hosted_replacement --test hosted_shared --test proc_macro --test hosted_tls \
               --test hosted_totals --test hosted_vtables -- --ignored --test-threads=1
           python3 scripts/verify-validator-floors.py --linker "$BALD_INTERNAL_TEST_GC_LINKER" \
             --snapshot "$PWD/target/ci-test/examples/link_snapshot" --validator "$BALD_INTERNAL_TEST_VALIDATOR" --edits --runs 0

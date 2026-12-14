@@ -166,17 +166,14 @@ struct Profile {
 /// interpreter request and path, dynamic tags and eager/lazy binding.
 pub fn check_client(elf: &Elf<'_>, pie: bool, frame_header: bool, clone_image: Option<&[u8]>) -> Result<(), Error> {
     let padding = clone_image.map_or(Padding::Plain, |bytes| Padding::CloneTable(Some(bytes)));
-    client_loads(elf, pie, frame_header, padding, None)
+    client_loads(elf, pie, false, frame_header, padding, None)
 }
 
 /// Require hosted segment conventions, no interpreter and no entry point.
 /// The client checker additionally requires a matching SONAME.
 pub fn check_hosted_shared(elf: &Elf<'_>, frames: bool, clone_image: Option<&[u8]>) -> Result<(), Error> {
-    if elf.kind != 3 || elf.entry != 0 || elf.segments.iter().any(|p| p.kind == 3) {
-        return Err(Contradiction("expected shared ET_DYN with no interpreter or entry".into()));
-    }
     let padding = clone_image.map_or(Padding::Plain, |bytes| Padding::CloneTable(Some(bytes)));
-    check_loads(elf, None, None, None, Profile { shared: true, client: true, frames, ..Profile::default() }, padding)
+    client_loads(elf, true, true, frames, padding, None)
 }
 
 /// A GNU incremental CRT link reserves loader and unwind tables even
@@ -185,11 +182,12 @@ pub fn check_incremental_client(
     elf: &Elf<'_>,
     image: &[u8],
     clone_table: bool,
+    shared: bool,
     old: Option<&Initial>,
 ) -> Result<Option<u64>, Error> {
     let moved = hosted::tables::moved(elf, image, old)?;
     let transfer = hosted::tls::transfer(elf, image, old.and_then(|t| t.tls.as_ref()))?;
-    client_loads(elf, true, true, Padding::Hosted(image, clone_table, moved, old), transfer.as_ref())?;
+    client_loads(elf, true, shared, true, Padding::Hosted(image, clone_table, moved, old), transfer.as_ref())?;
     Ok(transfer.map(|t| t.spare))
 }
 
@@ -202,10 +200,14 @@ pub fn hosted_spares(elf: &Elf<'_>) -> bool {
 fn client_loads(
     elf: &Elf<'_>,
     pie: bool,
+    shared: bool,
     frame_header: bool,
     padding: Padding<'_>,
     transfer: Option<&hosted::tls::Transfer>,
 ) -> Result<(), Error> {
+    if shared && (elf.entry != 0 || elf.segments.iter().any(|p| p.kind == 3)) {
+        return Err(Contradiction("expected shared ET_DYN with no interpreter or entry".into()));
+    }
     if !matches!((elf.kind, pie), (3, true) | (2, false)) {
         return Err(Contradiction("wrong executable type for dynamic client".into()));
     }
@@ -227,6 +229,7 @@ fn client_loads(
         }
     }
     let profile = Profile {
+        shared,
         client: true,
         frames: frame_header,
         retired: transfer.map(|t| t.retired),

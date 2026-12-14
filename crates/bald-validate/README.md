@@ -443,13 +443,16 @@ cargo test --locked --profile ci-test -p bald-validate \
 
 The [proc-macro test](tests/proc_macro.rs) links a Linux x86-64 library,
 checks it, then asks rustc to load it and expand a macro. The GNU profile
-requires a non-incremental shared link with section GC, no SONAME and an
+accepts full and incremental shared links with section GC, no SONAME and an
 anonymous version script naming exactly two Rust exports with the same
 crate hash. Other definitions become local after resolution. The checker
 compares the compiler's file-only `.rustc` payload byte for byte, checks
 the mapped declaration slice and its relocation, and checks both dynamic
 symbols. It also checks localized GD and LD thread-local references,
 including the module writes and offsets in interleaved GOT pairs.
+The test also patches an independently compiled Rust helper while the
+macro's own compiler inputs remain fixed. Fresh rustc processes expand
+both versions and require the corresponding integer in an array length.
 
 A later, single-use private PC-relative constant can refer to either of
 two independently located, byte-identical copies when an over-aligned
@@ -479,10 +482,30 @@ It checks all native links, exercises the file size filter in each executable
 and verifies both reversals. It reports the incremental route separately
 from the verdict on each published image.
 
+### Incremental GNU shared libraries
+
+The [shared-library test](tests/hosted_shared.rs) keeps one executable
+linked against the original library. It checks a null link, a data patch
+and a growing exported function, loading each publication in a fresh
+process. The library must have no interpreter or entry point. Histories
+require the original SONAME or the same anonymous Rust export script
+bytes, even when rustc changes temporary paths.
+
+A moved public function can keep a dynamic entry in `.text` while its
+ordinary symbol moves to `.bald.text`. Both inputs must identify the
+same strong, default-visible function occupying a whole section.
+The validator checks the old slot's jump and trap fill, the new body,
+the dynamic symbol's original entry and current size, and the caller's
+use of the PLT. It still requires the exported extent to fit its section.
+Multi-function slots and arbitrary chains of retired bodies are outside
+this case. A library with neither a following exception table nor a CRT
+ABI note must end the unwind reservation exactly at the end of its
+read-only load.
+
 ### Hosted GNU replacements
 
 The [replacement checks](../bald-validate-replacement/src/lib.rs) cover
-a narrow class of unstripped incremental PIEs with CRT startup objects,
+unstripped incremental PIEs and selected shared libraries with CRT startup objects,
 packed text, an unwind index and reserved loads. An identifiable live
 read-only copy proposes which file released its old slots. Leading
 function symbols propose whole code section moves. The checker requires aligned,

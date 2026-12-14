@@ -118,22 +118,39 @@ pub fn spare(
 /// may append records while keeping the following exception table or CRT
 /// ABI note fixed. The original slot has twice the cold size plus 256 KiB.
 fn frame_extent(elf: &Elf<'_>, s: &Section<'_>) -> Result<(u64, u64), Error> {
-    let (next, kind) = match unique(elf, b".gcc_except_table")? {
-        Some(table) => (table, 1),
-        None => {
-            let note = required(elf, b".note.ABI-tag")?;
-            if note.size != 32 {
-                return Err("invalid ABI note after hosted unwind table".into());
-            }
-            (note, 7)
+    let next = if let Some(table) = unique(elf, b".gcc_except_table")? {
+        Some((table, 1))
+    } else if let Some(note) = unique(elf, b".note.ABI-tag")? {
+        if note.size != 32 {
+            return Err("invalid ABI note after hosted unwind table".into());
         }
+        Some((note, 7))
+    } else {
+        None
     };
-    let capacity = next.offset.checked_sub(s.offset).ok_or("reversed hosted unwind tables")?;
+    let (offset, addr) = if let Some((next, kind)) = next {
+        if (next.kind, next.flags, next.align) != (kind, 2, 4) {
+            return Err("invalid section after hosted unwind table".into());
+        }
+        (next.offset, next.addr)
+    } else {
+        // A shared library without exception tables or the executable's
+        // CRT note can end its read-only load with the frame reservation.
+        let mut loads = elf
+            .segments
+            .iter()
+            .filter(|p| p.kind == LOAD && s.offset.checked_sub(p.offset).is_some_and(|d| d < p.filesz));
+        let Some(p) = loads.next() else { return Err("unmapped hosted unwind table".into()) };
+        if elf.kind != 3 || elf.entry != 0 || loads.next().is_some() || p.flags != 4 || p.filesz != p.memsz {
+            return Err("invalid final hosted unwind mapping".into());
+        }
+        (end(p.offset, p.filesz)?, end(p.vaddr, p.memsz)?)
+    };
+    let capacity = offset.checked_sub(s.offset).ok_or("reversed hosted unwind tables")?;
     let doubled = capacity.checked_sub(0x4_0000).ok_or("missing hosted unwind reserve")?;
     if doubled == 0
         || !doubled.is_multiple_of(8)
-        || next.addr != end(s.addr, capacity)?
-        || (next.kind, next.flags, next.align) != (kind, 2, 4)
+        || addr != end(s.addr, capacity)?
         || (s.kind, s.flags, s.align) != (1, 2, 8)
         || !s.size.is_multiple_of(4)
         || s.size < doubled / 2

@@ -165,3 +165,107 @@ fn mutations(saved: &Replay) {
         );
     }
 }
+
+#[test]
+#[ignore = "requires GCC, glibc, Bald and the link_snapshot example"]
+fn incremental_provider_keeps_a_verified_entry_for_an_existing_client() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let mut link = hosted::compiler(dir, "gcc", "bfd");
+    link.args([
+        "-B",
+        "shim/",
+        "-fno-use-linker-plugin",
+        "-fuse-ld=bfd",
+        "-shared",
+        "-Wl,-soname,libdemo.so,--incremental,--no-fork,--stats,--eh-frame-hdr,--build-id=0x1234abcd",
+        "-o",
+        "libdemo.so",
+        "provider.o",
+    ]);
+    let mut publish = |route: &str, count: u8, grow: bool| {
+        if route != "null-link" {
+            let extra = if grow { "n+=counter;n+=counter;n+=counter;n+=counter;" } else { "" };
+            let source = PROVIDER
+                .replace("counter=7", &format!("counter={count}"))
+                .replace("return n+1;", &format!("{extra}return n+1+counter;"));
+            fs::write(dir.join("provider.c"), source).unwrap();
+            assert!(
+                Command::new("gcc")
+                    .current_dir(dir)
+                    .args(["-O2", "-ffunction-sections", "-fPIC", "-fsemantic-interposition", "-c", "provider.c"])
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        }
+        let result = link.output().unwrap();
+        let log = String::from_utf8_lossy(&result.stderr);
+        assert!(result.status.success() && log.contains(&format!("{route}:")), "{log}");
+        let pin = fs::read_to_string(dir.join("pin")).unwrap();
+        let bundle = dir.join(route);
+        fs::rename(dir.join("frozen"), &bundle).unwrap();
+        let saved = bald_validate_capture::replay(&bundle, pin.trim()).unwrap();
+        assert_eq!(saved.image, fs::read(dir.join("libdemo.so")).unwrap());
+        saved
+    };
+    let cold = publish("startup", 7, false);
+    let mut history = bald_validate::HostedHistory::start(&cold).unwrap();
+    mutations(&cold);
+    let client = tempfile::tempdir().unwrap();
+    fs::write(client.path().join("libdemo.so"), &cold.image).unwrap();
+    let app = hosted::capture(client.path(), "gcc", "bfd", CLIENT, &["-fPIE", "-pie", "./libdemo.so"]);
+    validate_invocation(&app.invocation, &app.image).unwrap();
+    let run = |value: u32| {
+        let result = Command::new(client.path().join("app")).env_clear().env("LD_LIBRARY_PATH", dir).output().unwrap();
+        assert!(result.status.success(), "{result:?}");
+        assert_eq!(result.stdout, format!("init\n{value}\nfini\n").as_bytes());
+    };
+    run(49);
+    let noop = publish("null-link", 7, false);
+    assert_eq!(cold.image, noop.image);
+    history.validate(&noop).unwrap();
+    let mut patch = publish("patch-link", 9, false);
+    assert!(matches!(validate_invocation(&patch.invocation, &cold.image), Err(Error::Contradiction(_))));
+    patch.invocation.soname = Some("libother.so".into());
+    assert!(matches!(history.validate(&patch), Err(Error::Unsupported(_))));
+    patch.invocation.soname = Some("libdemo.so".into());
+    history.validate(&patch).unwrap();
+    run(53);
+
+    let mut moved = publish("replace-link", 9, true);
+    let elf = bald_validate_elf::parse_pie(&moved.image).unwrap();
+    let section = |name: &[u8]| *elf.sections.iter().find(|s| s.name == name).unwrap();
+    let plus = elf.symbols.iter().find(|s| s.name == b"plus").unwrap();
+    assert_eq!(elf.sections[plus.section].name, b".bald.text");
+    let rows = section(b".dynsym");
+    let names = section(b".dynstr").data;
+    let (i, row) = rows
+        .data
+        .as_chunks::<24>()
+        .0
+        .iter()
+        .enumerate()
+        .find(|(_, r)| names[u32::from_le_bytes(r[..4].try_into().unwrap()) as usize..].starts_with(b"plus\0"))
+        .unwrap();
+    let entry = u64::from_le_bytes(row[8..16].try_into().unwrap());
+    let text = section(b".text");
+    let jump = text.offset + (entry - text.addr);
+    assert_eq!(moved.image[jump as usize], 0xe9);
+    let frame = section(b".eh_frame");
+    for (at, reason) in [
+        (jump + 1, "invalid forwarding jump"),
+        (jump + 5, "unexplained released code"),
+        (rows.offset + i as u64 * 24 + 8, "wrong shared export"),
+        (rows.offset + i as u64 * 24 + 16, "wrong shared export"),
+        (frame.offset + frame.size, "invalid incremental spare"),
+        (section(b".bald.text").offset, "unrelocated byte"),
+    ] {
+        moved.image[at as usize] ^= 1;
+        let err = history.validate(&moved).unwrap_err();
+        assert!(matches!(&err, Error::Contradiction(s) if s.contains(reason)), "expected {reason}, got {err}");
+        moved.image[at as usize] ^= 1;
+    }
+    history.validate(&moved).unwrap();
+    run(89);
+}

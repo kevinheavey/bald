@@ -51,6 +51,30 @@ fn appended_frames_must_fit_the_original_room() {
 }
 
 #[test]
+fn final_frame_reserve_requires_one_exact_read_only_mapping() {
+    let frame = section(b".eh_frame", 0x2000, 0x60);
+    let load =
+        Segment { kind: LOAD, flags: 4, offset: 0x1000, vaddr: 0x1000, filesz: 0x41080, memsz: 0x41080, align: 4096 };
+    let mut elf = image(vec![frame]);
+    elf.segments.push(load);
+    assert_eq!(frame_padding(&elf, &frame).unwrap(), 0x40020);
+    for bad in [
+        Segment { flags: 6, ..load },
+        Segment { vaddr: 0x2000, ..load },
+        Segment { filesz: 0x4107c, memsz: 0x4107c, ..load },
+        Segment { filesz: 0x41078, ..load },
+    ] {
+        elf.segments[0] = bad;
+        assert!(frame_padding(&elf, &frame).is_err());
+    }
+    elf.segments = vec![load, load];
+    assert!(frame_padding(&elf, &frame).is_err());
+    elf.segments.pop();
+    elf.entry = 0x1100;
+    assert!(frame_padding(&elf, &frame).is_err());
+}
+
+#[test]
 fn patch_loads_have_exact_permissions_positions_sizes_and_zero_tails() {
     let mut elf = image(vec![
         section(b".text", 0, 0x1000),
