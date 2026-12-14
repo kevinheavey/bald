@@ -537,13 +537,27 @@ Current references still need independent validation. The thin archive
 case patches two external objects without changing the archive, removes
 the input tree and rejects either stale external object on replay.
 
-For hosted GNU libraries with a SONAME, the checker accepts named,
-parentless version nodes with exact global names. It checks definition
-records, absolute version symbols and each export's version against
-the input script. Imports must refer to their own providers. This case
-excludes localization, inheritance, wildcard matching and `.symver`
-aliases. The versioned test checks full relinks when the export set
-changes and replacements when the bodies grow.
+The [winner test](tests/hosted_winner.rs) adds a reference to a strong
+archive member and then removes it. Both transitions take full links.
+A displaced weak body can remain valid code. A call to it still fails,
+even if the symbol table agrees with the wrong call.
+
+For hosted GNU libraries with a SONAME, check named version nodes,
+each node's optional earlier parent, exact global and local names,
+the local `_*` rule and a final local `*`. The [shared zlib history](../../scripts/verify-validator-shared-zlib.py)
+uses the upstream version map. The [version tests](tests/hosted_versions.rs)
+also cover two direct strong function definitions with the same base
+name. The default and non-default aliases must agree with the version
+bits and code addresses, independently of row order. Aliases participating
+in archive selection or input relocations remain unsupported.
+
+The [transitive lookup case](tests/hosted_transitive.rs) checks a wrapper
+and two competing providers in a fixed scope, including dependency order
+and a changed set of retained libraries. The [C++ test](tests/hosted_cpp.rs)
+moves a virtual method twice while an existing client dispatches to it,
+checks class identity and catches an exception. For a preemptible
+function pointer the symbol selected for the loader write and the
+initial word in the image are checked separately.
 
 For an independently checked client and replacement library,
 [upgrade::functions](../bald-validate-provider/src/upgrade.rs) compares
@@ -557,9 +571,10 @@ The interruption tests abort before the final cache marker, including
 separate runs for shrink, partial regrowth and a second shrink. They
 check the published image before recovery and reject an older, once-valid
 retired row. A combined test replays eight saved library publications
-against both clients after deleting all three build trees. The test
-provides the ordered pins and starts a fresh history when the version
-script changes.
+against both clients after deleting all three build trees. The [application replay command](../bald-validate-application/README.md)
+uses an independently retained digest over the event order, roles and
+capture pins. Every client must have selected the latest published bytes
+at its own link. A version script change starts a fresh history.
 
 Another case shrinks a moved function and removes its sibling after two
 growth steps. The original client compares a relocated function pointer
@@ -662,8 +677,10 @@ changes and restarts. In the supported layout, the initial TLS template
 precedes the constructors and a later one can consume the end of the GOT
 reserve. Replay accounts for inactive bytes from verified predecessors,
 checks the remaining GOT space and still checks the current TLS fields.
-Transfers with a separate `.data.rel.ro` section remain outside this
-profile. A two-thread execution check observes initialization and binding.
+The [shared library case](tests/hosted_tls.rs) combines export edits
+with global-dynamic TLS, a stable `.data.rel.ro` extent and protected
+dispatch pointers. Two threads check initialization and binding. Equal
+offsets in different modules are distinguished by their loader records.
 
 ```sh
 python3 scripts/verify-validator-hosted-tls.py \
@@ -745,8 +762,10 @@ Add `--lld` to check a second cold Clang++ link through Bald's LLD
 personality. Use `--gtest /path/to/googletest_1.16.0.orig.tar.gz` with
 the [pinned archive](https://deb.debian.org/debian/pool/main/g/googletest/googletest_1.16.0.orig.tar.gz)
 to build and validate the Clang++ test executable, change a typeinfo
-reference as a negative control and execute 381 tests. This run excludes
-`SubprocessTest`. Both this edit harness and minigzip disable the driver's
+reference as a negative control and execute 381 tests. With `--edits`, the two executables
+must consume the same archive digest before and after the version change.
+The checker rejects a stale image and an incorrect switch target in either
+consumer. This run excludes `SubprocessTest`. Both this edit harness and minigzip disable the driver's
 timing-based replacement backoff to keep route checks reproducible.
 Neither measures normal driver performance.
 

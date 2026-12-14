@@ -111,6 +111,26 @@ impl<'a> Scope<'a> {
         Ok(())
     }
 
+    // Direct .symver functions are exports only. Even an unselected member
+    // or an omitted DSO may affect selection if it mentions the base name.
+    pub(super) fn check_aliases(&self, objects: &[Object<'a>]) -> Result<(), Error> {
+        let mut names = objects.iter().flat_map(|o| o.tls.iter().map(|&(n, _)| n));
+        let aliases: BTreeSet<_> = names
+            .clone()
+            .filter_map(|name| {
+                let at = name.iter().position(|&b| b == b'@')?;
+                Some(&name[..at])
+            })
+            .collect();
+        if !aliases.is_empty()
+            && (names.any(|n| aliases.contains(n))
+                || aliases.iter().any(|n| self.defined.contains(n) || self.undefined.contains(n)))
+        {
+            return Err(Unsupported("versioned export participates in symbol selection".into()));
+        }
+        Ok(())
+    }
+
     pub(super) fn check(&self, operands: &[Operand], objects: &[Object<'a>], selected: &[usize]) -> Result<(), Error> {
         let Some(&first) = self.indices.first() else {
             return Err(Unsupported("no explicit shared library".into()));

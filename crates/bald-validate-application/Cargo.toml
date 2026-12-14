@@ -1,0 +1,23 @@
+[package]
+name = "bald-validate-application"
+version = "0.1.0"
+publish = false
+license.workspace = true
+repository.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bald-validate = { path = "../bald-validate" }
+bald-validate-capture = { path = "../bald-validate-capture" }
+bald-validate-elf = { path = "../bald-validate-elf" }
+bald-validate-invocation = { path = "../bald-validate-invocation" }
+bald-validate-provider = { path = "../bald-validate-provider" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile.workspace = true

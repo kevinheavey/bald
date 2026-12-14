@@ -31,10 +31,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         [op, dir, digest] if op == "replay" => {
             let (frozen, outputs) = replay_with(Path::new(dir), digest, discover)?;
             let report = validate(&frozen, &outputs)?;
+            let imports = report.imports.unwrap_or(0);
+            let suffix = if imports == 1 { "" } else { "s" };
             println!(
-                "verified {} LLVM decisions, {} imported definitions, {} native contributions, {} fields and {} loader writes. Compiler output trusted.",
+                "verified {} LLVM decisions, {imports} imported definition{suffix}, {} native contributions, {} fields and {} loader writes. Compiler output trusted.",
                 report.resolutions,
-                report.imports.unwrap_or(0),
                 report.native.sections,
                 report.native.fields,
                 report.native.dynamic_fields

@@ -19,6 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct Coverage {
     pub runtime: bald_validate::Coverage,
     pub units: usize,
+    pub line_rows: usize,
     pub functions: usize,
     pub debug_sections: usize,
     pub debug_fields: usize,
@@ -193,13 +194,14 @@ pub fn verify_split_with(
     if (debug_sections, debug_fields) != (runtime.excluded_debug.sections, runtime.excluded_debug.fields) {
         return Err(bad("unaccounted input DWARF"));
     }
-    ranges::check(&objects, &debug, &code)?;
+    let line_rows = ranges::check(&objects, &debug, &code)?;
     if let Some(map) = map {
         map::check(map, &image, &debug, &objects, &code)?;
     }
     Ok(Coverage {
         runtime,
         units: objects.len(),
+        line_rows,
         functions: code.iter().map(BTreeMap::len).sum(),
         debug_sections,
         debug_fields,

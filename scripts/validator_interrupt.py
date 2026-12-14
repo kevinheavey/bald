@@ -7,7 +7,7 @@ from script_support import sha256_file
 from static_elf_verification import require
 
 
-def interrupt(snapshot, driver, previous, previous_pin, dest, changed):
+def interrupt(snapshot, driver, previous, previous_pin, dest, changed, *, cwd=None):
     # Reuse exactly the previous compiler invocation, changing one input.
     # link_snapshot intentionally strips crash hooks and rejects aborted
     # links. Import the interrupted image before the next process can repair it.
@@ -15,8 +15,8 @@ def interrupt(snapshot, driver, previous, previous_pin, dest, changed):
     require(sha256_file(manifest) == previous_pin, "changed predecessor")
     expected = json.loads(manifest.read_bytes())
     record = expected["record"]
-    work = changed.parent
-    require(record["cwd"] == str(work), "wrong replay directory")
+    work = cwd or changed.parent
+    require(record["cwd"] == str(work) and changed.is_relative_to(work), "wrong replay directory")
     digest = sha256_file(changed)
     entry, = [row for row in expected["files"] if row["path"] == str(changed)]
     require(entry["sha256"] != digest, "missing edit before interruption")

@@ -254,6 +254,11 @@ impl<'a> Bindings<'a> {
         Ok(())
     }
 
+    /// A named version script can demote a visible definition after resolution.
+    pub fn localize(&mut self, name: &'a [u8]) {
+        self.visibility.insert(name, 2);
+    }
+
     pub fn winners(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
         self.defs.values().map(|d| (d.file, d.row))
     }

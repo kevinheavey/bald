@@ -201,6 +201,15 @@ pub fn check(
     let got = layout.got;
     let prefix = prefix_size(jumps);
     let rows = data.map_or(&[][..], |s| s.data.as_chunks::<24>().0);
+    let trailing = if layout.pointer_tail == 0 {
+        trailing
+    } else if !mixed && stub.is_none() && layout.pointer_tail == trailing {
+        // Both the verified pointer suffix and the TLS records before it
+        // have already been removed from this view.
+        0
+    } else {
+        return Err("unexpected pointer suffix after TLS module records".into());
+    };
     let end = rows.len().checked_sub(trailing).ok_or("short relocation suffix")?;
     let start = layout.start(relatives)?;
     let globals = rows.get(start..end).ok_or("short relative relocation prefix")?;
@@ -319,6 +328,9 @@ pub fn check(
         let got = got.ok_or("missing .got")?;
         let first = got.addr + if split.is_some() || bare { 0 } else { prefix };
         let end = first + global_bytes;
+        if layout.module_words.iter().any(|addr| !(first..end).contains(addr)) {
+            return Err("TLS slot outside active GOT".into());
+        }
         if reserved && got.data[global_bytes as usize..].iter().any(|&b| b != 0) {
             return Err("nonzero incremental GOT spare".into());
         }

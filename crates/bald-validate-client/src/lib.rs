@@ -64,6 +64,7 @@ pub struct Client<'a> {
     references: BTreeMap<(usize, usize), usize>,
     preemptible: BTreeMap<(usize, usize), dispatch::Slots>,
     imported_pointers: BTreeMap<(usize, usize), usize>,
+    published_pointers: dispatch::published::Pointers,
     dynamic_fields: usize,
     pie: bool,
     lld: bool,
@@ -145,8 +146,11 @@ impl<'a> Client<'a> {
 
     /// Before the loader writes S + A, GNU mode seeds the word with
     /// any existing PLT address plus A. LLD mode stores just A.
-    pub fn pointer(&self, file: usize, symbol: usize) -> Option<u64> {
-        let &row = self.imported_pointers.get(&(file, symbol))?;
+    pub fn pointer(&self, file: usize, r: &bald_validate_elf::Rela) -> Option<u64> {
+        if let Some(&(_, seed)) = self.published_pointers.get(&(file, r.section, r.offset)) {
+            return Some(seed);
+        }
+        let &row = self.imported_pointers.get(&(file, r.symbol))?;
         Some(if self.lld { 0 } else { self.imports[row - 1].plt.unwrap_or(0) })
     }
 
@@ -330,6 +334,7 @@ pub fn check<'a>(
         exports.shared(),
         request.now,
         exports.plugin,
+        reserved,
     )?;
     exports.tags(image, &mut view, &mut names, request.now, prefix.static_tls)?;
     let local = dispatch::local_slots(image, &prefix, reserved, stub, tls_spare)?;
@@ -369,6 +374,7 @@ pub fn check<'a>(
         references: BTreeMap::new(),
         preemptible: BTreeMap::new(),
         imported_pointers: BTreeMap::new(),
+        published_pointers: Default::default(),
         dynamic_fields,
         local,
         pie: image.kind == elf::ET_DYN,
@@ -461,6 +467,10 @@ pub fn check<'a>(
     let fresh = view.strings.data.strip_prefix(prior_strings).unwrap_or(view.strings.data);
     if fresh.split(|&b| b == 0).any(|s| !s.is_empty() && !names.contains(s)) {
         return Err("unexplained client dynamic string".into());
+    }
+    if exports.shared() {
+        client.published_pointers =
+            dispatch::published::pointers(objects, image, &address, view.symbols.data, &published)?;
     }
     let (relatives, packed, trailing, mixed) = rebases::check(objects, image, &mut view, &address, mode, &client)?;
     // A replacement may append a new GLOB_DAT after the COPY block.

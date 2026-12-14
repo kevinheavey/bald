@@ -137,7 +137,7 @@ def mutate(work, name, data):
     return reason
 
 
-def reject(validator, work, capture, name):
+def reject(validator, work, capture, name, initial=None):
     # Re-seal just the differing input or executable. A failed digest
     # check is never a passing control.
     with tempfile.TemporaryDirectory(dir=capture.parent) as temp:
@@ -160,7 +160,7 @@ def reject(validator, work, capture, name):
         manifest = dest / "manifest.json"
         manifest.write_text(json.dumps(record))
         dest.with_suffix(".pin").write_text(sha256_file(manifest))
-        print(" ", name, replay(validator, dest, reason), flush=True)
+        print(" ", name, replay(validator, dest, reason, initial), flush=True)
 
 
 def weak_version(validator, work, env):
@@ -206,12 +206,50 @@ def edit(work, name, old, new):
     path.write_text(data.replace(old, new))
 
 
-def history(args, cc, work, env):
+def archive_input(manifest, expected):
+    entries = [f["sha256"] for f in manifest["files"] if Path(f["path"]).name == "libninja.a" and f["sha256"]]
+    require(entries == [expected], f"wrong libninja.a capture {entries}, expected {expected}")
+
+
+def test_publication(args, work, env, inputs, stage, expected_archive, previous):
+    root = work.parent / "gtest"
+    exe = root / "ninja_test"
+    capture = root / str(stage)
+    route = {0: "startup", 3: "replace-link", 4: "null-link"}[stage]
+    result = subprocess.run(["clang++", "-B../shim/", "-fuse-ld=bfd", "-Wl,--no-fork,--incremental,--stats",
+                             "-o", exe, *inputs], cwd=work, capture_output=True, text=True, timeout=180,
+                            env=dict(env, DEST=str(capture), BALD_CACHE=str(root / "cache")))
+    capture.with_suffix(".log").write_text(result.stdout + result.stderr)
+    routes = re.findall(r"^bald:\s+(startup|null-link|patch-link|replace-link):", result.stderr, re.M)
+    require(result.returncode == 0 and routes == [route], f"ninja_test #{stage}: expected {route}, got {result.stderr}")
+    manifest = json.loads((capture / "manifest.json").read_bytes())
+    archive_input(manifest, expected_archive)
+    digest = manifest["output_sha256"]
+    require(not manifest["unchecked"] and digest == sha256_file(exe), "inconsistent ninja_test capture")
+    initial = root / "0" if previous else None
+    print("ninja_test", stage, route, replay(args.validator, capture, initial=initial), flush=True)
+    if stage == 3:
+        require(previous.name != digest, "archive edit left ninja_test unchanged")
+        reject_stale(args.validator, capture, initial, previous)
+        reject(args.validator, work, capture, "switch", initial)
+        reject(args.validator, root, capture, "rtti", initial)
+    if stage == 4:
+        require(previous.name == digest, "restart rewrote ninja_test")
+    run_tests(exe, env, f"tests-{stage}")
+    return capture / digest
+
+
+def history(args, cc, work, env, test_inputs=None):
     # Reuse the cold build's objects. Each step runs a new compiler
     # driver process and captures its actual linker command.
     root = work.parent
     env = dict(env, BALD_CACHE=str(root / "cache"), BALD_INTERNAL_REPLACE_SPACING="0")
     previous = None
+    prior_test = None
+    archive = sha256_file(work / "build/libninja.a")
+    archive_input(json.loads((root / "capture/manifest.json").read_bytes()), archive)
+    if test_inputs:
+        archive_input(json.loads((root / "gtest/capture/manifest.json").read_bytes()), archive)
     initial = None
     # GCC 14 emits an object larger than the inspection limit. Require
     # a real fallback followed by successful archive re-placement.
@@ -224,6 +262,10 @@ def history(args, cc, work, env):
         if stage in (2, 3):
             target = "build/ninja.o" if stage == 2 else "build/libninja.a"
             subprocess.run([args.ninja, "-j1", target], cwd=work, env=env, timeout=180, check=True)
+        if stage == 3:
+            updated = sha256_file(work / "build/libninja.a")
+            require(updated != archive, "version edit left libninja.a unchanged")
+            archive = updated
         dest = root / str(stage)
         result = subprocess.run([cc, "-Lbuild", "-B../shim/", "-fuse-ld=bfd", "-Wl,--no-fork,--incremental,--stats",
                                  "-o", "ninja", "build/ninja.o", "-lninja"], cwd=work, env=dict(env, DEST=str(dest)),
@@ -235,6 +277,7 @@ def history(args, cc, work, env):
             require("InspectionBytePolicy" in result.stderr, f"unexpected GCC fallback: {result.stderr}")
         exe = work / "ninja"
         manifest = json.loads((dest / "manifest.json").read_bytes())
+        archive_input(manifest, archive)
         digest = manifest["output_sha256"]
         require(not manifest["unchecked"] and digest == sha256_file(exe), f"{cc} #{stage}: inconsistent capture")
         version = subprocess.check_output([exe, "--version"], cwd=work, timeout=10)
@@ -247,6 +290,15 @@ def history(args, cc, work, env):
         if stage in (2, 3):
             require(previous.name != digest, f"{cc} #{stage}: edit left output unchanged")
             reject_stale(args.validator, dest, initial, previous)
+        if route == "null-link":
+            require(previous.name == digest, "restart rewrote ninja")
+        if stage == 3:
+            reject(args.validator, work, dest, "switch", initial)
+        if test_inputs and stage in (0, 3, 4):
+            # The leaf edit affects only ninja.o. Both consumers must
+            # read precisely the same archive across the shared edit.
+            prior_test = test_publication(args, work, env, test_inputs, stage, archive, prior_test)
+            print("  shared libninja.a", archive, flush=True)
         if route == "startup":
             initial = dest
         previous = dest / digest
@@ -299,19 +351,26 @@ def google_test(args, work, env):
     subprocess.run(["ar", "crs", static, compile_object(lib / "src/gtest-all.cc")], check=True, timeout=30)
     objects = [compile_object(Path(src)) for src in sources]
     exe = root / "ninja_test"
-    subprocess.run(["clang++", *env["LDFLAGS"].split(), "-o", exe, *objects, "build/libninja.a", static, "-pthread"],
+    inputs = [*objects, "build/libninja.a", static, "-pthread"]
+    subprocess.run(["clang++", *env["LDFLAGS"].split(), "-o", exe, *inputs],
                    cwd=work, env=env, check=True, timeout=120)
     capture = root / "capture"
     manifest = json.loads((capture / "manifest.json").read_bytes())
     require(not manifest["unchecked"] and sha256_file(exe) == manifest["output_sha256"], "wrong test capture")
     print("ninja_test", replay(args.validator, capture), flush=True)
     reject(args.validator, root, capture, "rtti")
+    run_tests(exe, env, "tests")
+    return inputs
+
+
+def run_tests(exe, env, label):
+    root = exe.parent
     # Omit the subprocess suite with its intentional signals and 1024+
     # simultaneous child processes. Require the remaining suites to run.
-    with (root / "tests.log").open("xb") as log:
-        subprocess.run([exe, "--gtest_filter=-SubprocessTest.*", "--gtest_output=json:tests.json"],
+    with (root / f"{label}.log").open("xb") as log:
+        subprocess.run([exe, "--gtest_filter=-SubprocessTest.*", f"--gtest_output=json:{label}.json"],
                        cwd=root, env=env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=120)
-    result = json.loads((root / "tests.json").read_bytes())
+    result = json.loads((root / f"{label}.json").read_bytes())
     cases = [case for suite in result["testsuites"] for case in suite["testsuite"]]
     require(len(cases) == 381 and not result["failures"] and all(case["result"] == "COMPLETED" for case in cases),
             "incomplete Ninja tests")
@@ -326,7 +385,8 @@ def main():
     parser.add_argument("--edits", action="store_true", help="also check a leaf edit and an archive edit")
     parser.add_argument("--lld", action="store_true", help="also link the cold Clang inputs via ld.lld")
     parser.add_argument("--gtest", type=Path,
-                        help="also build ninja_test with clang++ and googletest_1.16.0.orig.tar.gz")
+                        help="build ninja_test with clang++ and googletest_1.16.0.orig.tar.gz, "
+                             "including archive replacement and restart when paired with --edits")
     args = parser.parse_args()
     if (args.gtest or args.lld) and args.compiler and "clang++" not in args.compiler:
         parser.error("--gtest and --lld need the clang++ profile")
@@ -347,10 +407,9 @@ def main():
             weak_version(args.validator, work, env)
         if cc == "clang++" and args.lld:
             lld_link(args, work, env)
-        if cc == "clang++" and args.gtest:
-            google_test(args, work, env)
+        test_inputs = google_test(args, work, env) if cc == "clang++" and args.gtest else None
         if args.edits:
-            history(args, cc, work, env)
+            history(args, cc, work, env, test_inputs)
 
 
 if __name__ == "__main__":

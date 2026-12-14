@@ -105,7 +105,7 @@ pub fn exports<'a>(
     cmd: Option<&'a Invocation>,
     plugin: Option<&Plugin<'_>>,
     objects: &[Elf<'a>],
-    bindings: &Bindings<'a>,
+    bindings: &mut Bindings<'a>,
     req: Request<'_>,
 ) -> Result<Exports<'a>, ReadError> {
     let exports = Exports::derive(
@@ -117,7 +117,7 @@ pub fn exports<'a>(
         req.libraries.iter().map(|d| d.library),
     )?;
     match cmd.filter(|c| c.soname.is_some()).and_then(|c| c.version_script.as_ref()) {
-        Some((_, source)) => exports.versioned(source),
+        Some((_, source)) => exports.versioned(source, |name| bindings.localize(name)),
         None => Ok(exports),
     }
 }

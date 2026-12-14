@@ -600,40 +600,46 @@ fn thin_member_edits_survive_removing_the_input_tree() {
     history.validate(&edit).unwrap();
 }
 
-// Save the pin outside each snapshot and keep the sequence in the test.
+// Bind the order and roles of all snapshots to a separate history pin.
 // The checker never runs a captured program or trusts an ordinal from a link.
 #[test]
 #[ignore = "requires GCC, GNU ar, glibc, Bald with test hooks and link_snapshot"]
 fn archive_upgrade_with_an_interrupted_move_and_abi_rollback() {
+    use bald_validate_application::{self as application, Event, Kind};
     use bald_validate_provider::upgrade::functions;
     let saved = tempfile::tempdir().unwrap();
-    let mut pins = Vec::new();
-    let hold = |dir: &Path, name: &str| {
+    let mut events = Vec::new();
+    let hold = |dir: &Path, name: &str, kind: Kind| {
         let pin = fs::read_to_string(dir.join("pin")).unwrap();
         fs::rename(dir.join("frozen"), saved.path().join(name)).unwrap();
-        pin.trim().to_owned()
+        Event { name: name.to_owned(), pin: pin.trim().to_owned(), kind }
     };
-    let mut build = |dir: &Path, name: &'static str, provider: &Replay| {
+    let build = |events: &mut Vec<Event>, dir: &Path, name: &str, provider: &Replay| {
         fs::write(dir.join("libdemo.so"), &provider.image).unwrap();
         let app = hosted::capture(dir, "gcc", "bfd", CLIENT, &["-fPIE", "-pie", "./libdemo.so"]);
         validate_invocation(&app.invocation, &app.image).unwrap();
         let inputs = bald_validate_invocation::select_dynamic(&app.invocation).unwrap();
         assert!(inputs.dsos.iter().any(|file| file.bytes.as_ref() == provider.image));
-        pins.push((name, hold(dir, name)));
+        events.push(hold(dir, name, Kind::Client));
         app
     };
     let work = tempfile::tempdir().unwrap();
     let dir = work.path();
     let before = tempfile::tempdir().unwrap();
     let after = tempfile::tempdir().unwrap();
-    let mut stages = Vec::new();
     {
         compile(dir, 0, Some(ORIGINAL));
         archive(dir, false);
         let link = link_command(dir, true, &["-Wl,--whole-archive", "pair.a", "-Wl,--no-whole-archive"]);
-        let mut publish = |name: &str, route: &str| {
+        let publish = |events: &mut Vec<Event>, name: &str, route: &str| {
             let saved = link(route);
-            stages.push((name.to_string(), hold(dir, name)));
+            let kind = match route {
+                "startup" => Kind::Reset,
+                "null-link" => Kind::Unchanged,
+                "abort" | "replace-link" => Kind::Moved,
+                _ => panic!("unexpected route"),
+            };
+            events.push(hold(dir, name, kind));
             saved
         };
         let run = |app: &Path, expected: Option<&[u8]>| {
@@ -651,9 +657,9 @@ fn archive_upgrade_with_an_interrupted_move_and_abi_rollback() {
                 assert!(String::from_utf8_lossy(&result.stderr).contains("DEMO_"), "{result:?}");
             }
         };
-        let cold = publish("cold", "startup");
+        let cold = publish(&mut events, "cold", "startup");
         let mut history = HostedHistory::start(&cold).unwrap();
-        let old = build(before.path(), "original", &cold);
+        let old = build(&mut events, before.path(), "original", &cold);
         run(before.path(), Some(b"init\n99 17 9 8\nfini\n"));
         for (n, name, route, expected) in [
             (4, "move", "replace-link", b"init\n171 53 9 8\nfini\n".as_slice()),
@@ -661,63 +667,90 @@ fn archive_upgrade_with_an_interrupted_move_and_abi_rollback() {
         ] {
             compile(dir, n, Some(ORIGINAL));
             archive(dir, false);
-            let next = publish(name, route);
+            let next = publish(&mut events, name, route);
             assert!(section(&next.image, b".bald.text").size > 0);
             history.validate(&next).unwrap();
             assert!(functions(&old.image, &next.image).unwrap().iter().all(|r| r.definition.is_some()));
             run(before.path(), Some(expected));
         }
-        let recovered = publish("recovered", "startup");
+        let recovered = publish(&mut events, "recovered", "startup");
         history.validate(&recovered).unwrap();
         run(before.path(), Some(b"init\n351 143 9 8\nfini\n"));
-        let restarted = publish("restart", "null-link");
+        let restarted = publish(&mut events, "restart", "null-link");
         assert_eq!(recovered.image, restarted.image);
         history.validate(&restarted).unwrap();
         compile(dir, 14, Some(RENAMED));
         archive(dir, false);
-        let renamed = publish("renamed", "startup");
+        let renamed = publish(&mut events, "renamed", "startup");
         history.validate(&renamed).unwrap();
         run(before.path(), Some(b"init\n351 143 -1 -1\nfini\n"));
         let map = dir.join("exports.map");
         let original = fs::read_to_string(&map).unwrap();
         fs::write(&map, original.replace("DEMO_1", "DEMO_3")).unwrap();
-        let broken = publish("new-abi", "startup");
+        let broken = publish(&mut events, "new-abi", "startup");
         HostedHistory::start(&broken).unwrap();
         run(before.path(), None);
-        build(after.path(), "rebuilt", &broken);
+        build(&mut events, after.path(), "rebuilt", &broken);
         run(after.path(), Some(b"init\n351 143 -1 -1\nfini\n"));
         fs::write(&map, original).unwrap();
-        let restored = publish("rollback", "startup");
+        let restored = publish(&mut events, "rollback", "startup");
         HostedHistory::start(&restored).unwrap();
         run(before.path(), Some(b"init\n351 143 -1 -1\nfini\n"));
         run(after.path(), None);
     }
+    let root = saved.path();
+    let path = root.join("history.json");
+    let pin = application::seal(&path, events.clone()).unwrap();
     drop((work, before, after));
-    let load = |name: &str, pin: &str| replay(&saved.path().join(name), pin);
-    let clients = pins
-        .into_iter()
-        .map(|(name, pin)| {
-            let app = load(name, &pin).unwrap();
-            validate_invocation(&app.invocation, &app.image).unwrap();
-            app
-        })
-        .collect::<Vec<_>>();
-    // A substituted predecessor cannot satisfy the original pin.
-    assert!(load("interrupted", &stages[1].1).is_err());
-    let mut history = None;
-    for (name, pin) in stages {
-        let next = load(&name, &pin).unwrap();
-        match &mut history {
-            Some(h) if !matches!(name.as_str(), "new-abi" | "rollback") => {
-                HostedHistory::validate(h, &next).unwrap();
-            }
-            _ => history = Some(HostedHistory::start(&next).unwrap()),
-        }
-        for (client, want) in clients.iter().zip([name != "new-abi", name == "new-abi"]) {
-            let requirements = functions(&client.image, &next.image).unwrap();
-            assert_eq!(requirements.len(), 2);
-            assert_eq!(requirements.iter().all(|r| r.definition.is_some()), want, "{name}");
-        }
+    // Even if a reset follows the absent step, the prefix must check.
+    fs::rename(root.join("interrupted"), root.join("absent")).unwrap();
+    let err = application::replay(&path, &pin).unwrap_err();
+    assert!(err.contains("interrupted: missing capture"), "{err}");
+    fs::rename(root.join("absent"), root.join("interrupted")).unwrap();
+    // Moving the original client to the next, ABI-compatible publication
+    // changes its claimed provider. Even a newly pinned plan must fail.
+    let bad = |file: &str, events: Vec<Event>| {
+        let path = root.join(file);
+        let pin = application::seal(&path, events).unwrap();
+        application::replay(&path, &pin).unwrap_err()
+    };
+    let mut wrong = events.clone();
+    wrong.swap(1, 2);
+    let err = bad("client.json", wrong);
+    assert!(err.contains("original: did not link against move"), "{err}");
+    let mut wrong = events.clone();
+    wrong[2].kind = Kind::Reset;
+    let err = bad("reset.json", wrong);
+    assert!(err.contains("move: unsupported") && err.contains("initial"), "{err}");
+    // Recompute BOTH pins after damaging the interrupted image. The
+    // semantic contradiction must abort before the subsequent full reset.
+    let changed = root.join("interrupted/manifest.json");
+    let original = fs::read(&changed).unwrap();
+    let mut manifest: serde_json::Value = serde_json::from_slice(&original).unwrap();
+    let image = |name: &str, index: usize| replay(&root.join(name), &events[index].pin).unwrap().image;
+    let cold = image("cold", 0);
+    let mut bad_image = image("interrupted", 3);
+    let text = section(&cold, b".text");
+    let from = slot(&cold, b"plus").0;
+    let to = slot(&bad_image, b"second").0;
+    let at = (text.offset + from - text.addr + 1) as usize;
+    bad_image[at..at + 4].copy_from_slice(&i32::try_from(to - (from + 5)).unwrap().to_le_bytes());
+    let hash = bald_validate_capture::digest(&bad_image);
+    fs::write(root.join("interrupted").join(&hash), bad_image).unwrap();
+    manifest["output_sha256"] = hash.into();
+    let bytes = serde_json::to_vec(&manifest).unwrap();
+    fs::write(&changed, &bytes).unwrap();
+    events[3].pin = bald_validate_capture::digest(&bytes);
+    let err = bad("wrong.json", events);
+    assert!(err.contains("interrupted: contradiction") && err.contains("invalid forwarding jump"), "{err}");
+    fs::write(changed, original).unwrap();
+
+    let rows = application::replay(&path, &pin).unwrap();
+    assert_eq!(rows.len(), 16);
+    for row in rows {
+        assert_eq!(row.required, 2);
+        let compatible = (row.publication == "new-abi") == (row.client == "rebuilt");
+        assert_eq!(row.missing == 0, compatible, "{row:?}");
     }
 }
 

@@ -151,3 +151,31 @@ modules while leaving the importer unchanged. They reject stale resolutions,
 misplaced backend definitions, changed post-import snapshots and damaged
 native links. Hosted tests also execute the output, remove the build
 tree, replay the snapshot and check that a changed compiler blob fails.
+
+## Rebuild minigzip with a different ThinLTO import
+
+Use the [pinned zlib 1.3.1 archive](../../scripts/verify-validator-minigzip.py),
+an LTO-enabled Bald, and Clang with matching LLVMgold. Build the capture
+example above and supply an unused destination.
+
+```sh
+python3 scripts/verify-validator-thinlto.py \
+  --linker "$BALD_INTERNAL_TEST_LTO_LINKER" \
+  --capture "$BALD_INTERNAL_TEST_LTO_CAPTURE" \
+  --zlib "$ZLIB_ARCHIVE" --destination /tmp/minigzip-thin
+```
+
+The harness extracts gzip's initial compression strategy into three
+ThinLTO modules. It changes one cross-module call from fixed coding to
+Huffman-only coding and back. It links the ordinary native zlib objects
+directly. Every stage runs minigzip in both directions and checks the
+stream independently with Python gzip. The command line, driver and
+other input digests must remain fixed. The final manifest must match
+the initial one exactly.
+
+After removing the build tree, replay checks all three full GNU links.
+Freshly sealed variants of the edited capture substitute the original
+resolution transcript, post-import module and native importer object
+one at a time. Each must yield a semantic contradiction. The harness
+writes the capture pins and results to `results.json`. The compiler
+remains trusted for the implementation of imported functions.

@@ -81,6 +81,14 @@ with the final function extents from the runtime pass. Tests change both
 the input and companion while preserving the CRC and field relationships
 to exercise these independent range checks.
 
+The line program must describe a sequence for each function. Rows use
+valid file indices, stay ordered within the function and terminate at
+its exclusive end. A GCC row at that end may have zero length. Rebuilding
+with a larger preceding function moves a second function to a new address
+and source line. Both GCC and Clang tests check the two fresh links,
+compare with `addr2line` and reject a stale companion or old line address
+even after recomputing the checksum.
+
 This does not validate the compiler's line numbers, source paths,
 expressions or inline call trees. It does not cover split compilation
 units (`.dwo` or `.dwp`), stripped symbol tables, garbage collection

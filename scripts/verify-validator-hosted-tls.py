@@ -12,6 +12,7 @@ import tempfile
 from elf_facts import Elf
 from script_support import load_script, sha256_file
 from static_elf_verification import require, section
+from validator_interrupt import interrupt
 
 captures = load_script("verify-validator-minigzip.py")
 
@@ -61,7 +62,9 @@ def history(args, cc, work):
         dest = work / f"{stage}-{name.split('.')[0]}"
         app = name == "app"
         if route == "interrupted":
-            captures.interrupt(args.snapshot, driver, after[-1], dest, work / "app.o")
+            previous_pin = after[-1].with_suffix(".pin").read_text().strip()
+            pin = interrupt(args.snapshot, driver, after[-1], previous_pin, dest, work / "app.o")
+            dest.with_suffix(".pin").write_text(pin + "\n")
         else:
             env = dict(captures.environment(), SNAPSHOT=str(args.snapshot), DRIVER=str(driver), DEST=str(dest))
             layout = "--incremental" if app else "--no-incremental"

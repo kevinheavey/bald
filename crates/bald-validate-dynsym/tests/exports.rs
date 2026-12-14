@@ -270,11 +270,48 @@ fn version_policy_comes_from_the_requested_script() {
     assert!(matches!(err, ReadError::Malformed(s) if s.contains("unexpected dynamic symbol or version")));
     for unsupported in [
         b"V1 { global: left*; };".as_slice(),
-        b"V1 {}; V2 {} V1;",
+        b"V1 {}; V2 {} V2;",
+        b"V1 {} V2; V2 {};",
+        b"V1 {}; V2 {} V1 V1;",
+        b"V1 { local: left*; };",
+        b"V1 { left; local: *; };",
+        b"V1 { global: left; local: left; };",
         b"V1 {}; V1 {};",
         b"V1 { global: left; }; V2 { global: left; };",
     ] {
         let other = Request { version_script: Some(unsupported), ..req };
         assert!(matches!(validate(&input, &output, other), Err(ReadError::Unsupported(_))));
+    }
+}
+
+#[test]
+fn local_rules_and_exact_version_parents() {
+    let tmp = tempfile::tempdir().unwrap();
+    let source = API.replace("custom", "_helper");
+    let map = b"V1 { global: left; local: ptr; _*; }; V2 { right; } V1; V3 { local_api; } V2;";
+    let req = request(HashStyle::Both, Some(map));
+    let (input, output) = build(tmp.path(), &source, req);
+    let library = validate(&input, &output, req).unwrap();
+    assert!(library.lookup(b"ptr", None).is_none());
+    assert!(library.lookup(b"_helper", None).is_none());
+    assert!(library.lookup(b"right", Some(b"V2")).is_some());
+    assert!(library.lookup(b"right", Some(b"V1")).is_none());
+    // Replace the last parent with the name of another valid node. All
+    // exported symbols, hashes, version indices and lookup results agree.
+    let image = parse_pie(&output).unwrap();
+    let defs = section(&image, b".gnu.version_d");
+    if !req.version_symbols {
+        assert_eq!(defs.size, 4 * 28);
+        return;
+    }
+    let last = defs.offset as usize + 28 * 2 + 36;
+    let mut bad = output.clone();
+    bad[last + 28..last + 32].copy_from_slice(&defs.data[28 + 20..28 + 24]);
+    let err = validate(&input, &bad, req).unwrap_err();
+    assert!(matches!(err, ReadError::Malformed(s) if s.contains("wrong parent")));
+    for field in [6, 16, 24, 32] {
+        let mut bad = output.clone();
+        bad[last + field] ^= 1;
+        assert!(matches!(validate(&input, &bad, req), Err(ReadError::Malformed(_))));
     }
 }

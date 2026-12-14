@@ -49,9 +49,15 @@ pub fn check<'a>(
     let mut scope = Scope::default();
     let mut executable = std::collections::BTreeMap::new();
     let symbols = view.symbols.data.as_chunks::<24>().0;
+    let versions = view.section(b".gnu.version");
     for (i, &(name, hashed)) in rows.iter().enumerate() {
         let row = i + 1;
         let s = symbols.get(row).ok_or("missing executable definition")?;
+        // A non-default .symver definition cannot stand in for a plain
+        // executable override. Its exact version was checked on publication.
+        if versions.and_then(|v| v.data.get(row * 2 + 1)).is_some_and(|byte| byte & 0x80 != 0) {
+            continue;
+        }
         if s[6..8] != [0; 2] && (!hashed || executable.insert(name, (row, s)).is_some()) {
             return Err(Unsupported("ambiguous executable definition".into()));
         }
@@ -93,7 +99,7 @@ pub fn check<'a>(
                 if kind != s[4] & 15
                     || kind == elf::STT_TLS
                     || kind == elf::STT_OBJECT && s[16..] != size.to_le_bytes()
-                    || view.section(b".gnu.version").is_some_and(|v| v.data.get(row * 2..row * 2 + 2) != Some(&[1, 0]))
+                    || versions.is_some_and(|v| v.data.get(row * 2..row * 2 + 2) != Some(&[1, 0]))
                 {
                     return Err(Unsupported("incompatible or versioned executable interposition".into()));
                 }

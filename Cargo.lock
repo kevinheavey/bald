@@ -22239,6 +22239,7 @@ dependencies = [
 name = "bald-validate"
 version = "0.1.0"
 dependencies = [
+ "bald-validate-application",
  "bald-validate-archive",
  "bald-validate-bindings",
  "bald-validate-build-id",
@@ -22274,6 +22275,20 @@ dependencies = [
  "bald-validate-mapping",
  "bald-validate-placement",
  "object",
+ "tempfile",
+]
+
+[[package]]
+name = "bald-validate-application"
+version = "0.1.0"
+dependencies = [
+ "bald-validate",
+ "bald-validate-capture",
+ "bald-validate-elf",
+ "bald-validate-invocation",
+ "bald-validate-provider",
+ "serde",
+ "serde_json",
  "tempfile",
 ]
 

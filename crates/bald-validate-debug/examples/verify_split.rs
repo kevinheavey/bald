@@ -48,8 +48,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         result.runtime.sections, result.runtime.fields, result.runtime.frames
     );
     println!(
-        "checked {} DWARF contributions, {} fields, {} units and {} function ranges",
-        result.debug_sections, result.debug_fields, result.units, result.functions
+        "checked {} DWARF contributions, {} fields, {} units, {} function ranges and {} line rows",
+        result.debug_sections, result.debug_fields, result.units, result.functions, result.line_rows
     );
     if map.is_some() {
         println!("checked GNU map");
