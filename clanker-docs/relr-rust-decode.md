@@ -1,0 +1,137 @@
+# From Rust MIR to a cold RELR read
+
+An incremental link can close the file and forget every parsed object.
+After reopening, the replacement code needs the two RELR directory
+destinations, the old sites in order and their signed implicit addends.
+The strongest result here is
+[`RustImage.cold_outcome`](../verification/RelrRustDecodeRestart.lean).
+For either mixed RELR and RELA history supported by
+[`Restart.Outcome`](../verification/RelrParsedRestart.lean), every schedule
+produces the same finite file. Starting from those bytes, the translated
+RELR reader and writer agree with the forecast transaction on **any next
+patch**, including its prior queue and a possible refusal. This assumes an
+accepted ELF64 input, the matching initial layout, the existing history
+conditions and preservation of the ELF header and program header array.
+The result does not require a second successful audit of the edited file.
+
+## What is compiled
+
+The [proof script](../scripts/check-relr-proof.sh) asks the workspace
+Rust compiler for MIR from three actual library crates. Three narrow
+translators consume that MIR. They regenerate Lean definitions in memory
+and require equality with the definitions used by the kernel.
+
+| Translator | Rust bodies | Scope |
+| --- | ---: | --- |
+| [Decoder](../verification/relr_decode_mir.py) | 5 | Cursor initialization and read, bitmap construction and iteration, the two loops of `decode` |
+| [Table](../verification/relr_decode_tables.py) | 8 | `Tags::read`, `table`, `relatives` and five closures |
+| [Image](../verification/relr_decode_image.py) | 14 | `span`, three integer reads, `Segment::read`, `Elf::offset_of`, `Image::deref`, `Dynamic::get`, directory selection and scanning, including their closures |
+
+The decoder translator follows basic blocks and symbolically evaluates
+integer operations, state updates, option branches and arithmetic
+assertions. For the loops and larger library expressions, the translators
+recognize structured regions from the graph. They check operand bindings,
+captures, normal successor edges, loop back edges, early returns, pushes,
+drops and projections. Constants and selected fields become operands in
+the generated program. Rust names some imported constants without their
+definitions in MIR. The translators check those definitions and named
+field indices against the corresponding source declarations.
+
+The 51 translation controls change the input **MIR**. Twenty-four check
+that supported changes alter specific expressions in the generated
+program. Twenty-seven require the translator to reject an unsupported
+change, such as routing a push to the wrong loop, reversing a checked
+slice or using the wrong byte order. They test the translation boundary
+separately from mutations of production Rust checked with Kani.
+
+## Decoder contract
+
+[`RustDecode.decode_exact`](../verification/RelrRustDecode.lean) quantifies
+over every finite byte list whose elements fit in eight bits and whose
+length fits in 64 bits. It proves equality with `readIncremental` from the
+[codec proof](../verification/RelrCodec.lean). The translated reader
+distinguishes an assertion failure or exhausted fuel from a Rust
+`None`. Only the latter can occur under the theorem's hypotheses and
+library assumptions. A trailing partial word, a leading bitmap or an
+unrepresentable exclusive cursor end returns `None`. This includes a
+padding bitmap with no set bits. A failure late in the input discards
+the preceding output.
+
+The proof uses the identity that clearing the lowest set bit with
+`x & (x - 1)` removes exactly the site selected by `trailing_zeros`
+from the bit-by-bit reference expansion. The 64 units of inner-loop
+fuel cover up to 63 emitted sites and the final empty test. There is
+no fixed bound on the number of input words in the loop proof.
+Unsorted addresses, duplicates and literal resets are all allowed.
+
+A nonempty table of n entries can produce at most **1 + 63(n − 1)**
+sites. `decoder_peak_attained` reaches that bound with one zero literal and
+all subsequent payload bits set when the final cursor fits. The Rust
+reader initially reserves 8n elements. `vector_budget` gives a sufficient
+size condition for that reservation and subsequent doubling at every
+full-buffer push. If 512n is less than 2⁶³ then all such byte counts
+are representable on a 64-bit host. The capacity argument assumes that
+growth policy. It cannot guarantee successful allocation.
+
+## Reading physical records
+
+[`RustImage.image_exact`](../verification/RelrRustDecodeImage.lean)
+checks the generated image helpers under the load-map conditions.
+Each complete dynamic row contributes its own starting offset, tag and
+value until the first null. Duplicate keys select the earliest row.
+The logical directory uses **value** offsets, eight bytes beyond the
+row offsets returned by Rust. The writer adds those eight bytes back.
+A second distinction is that Rust translates the first byte of a word
+and checks the remaining bytes against file size. It does not check
+the entire extent against the same load segment. The stronger proof
+of mapped reads uses certified whole ranges.
+
+[`RustTables.inspect_exact` and `relatives_exact`](../verification/RelrRustDecodeTables.lean)
+characterize both reader interfaces given the directory and translation
+contracts, including malformed input. Missing either key makes the table
+absent. A bad range or failed decode makes it malformed. The public
+record iterator returns an empty list in both cases. For a valid table
+it filters individual unavailable addends and preserves the order and
+multiplicity of all other records. `signed_bits` establishes that
+interpreting each 64-bit word as signed preserves all of its bits.
+On a valid, covered, readable checkpoint no site is lost.
+
+[`RustImage.restore_exact` and `restored_records`](../verification/RelrRustDecodeRestore.lean)
+connect these interfaces to a real ELF byte array. The first requires
+the ELF64 [parser](../verification/RelrElf.lean) to accept. The second
+also requires the strict packed-file audit and recovers the signed
+records requested by its field manifest. Both use a file size plus
+16 below 2⁶⁴ to justify the scan's final checked addition. This holds
+for Rust slices on the target. The checks are for the relative-only
+little-endian x86-64 fixture format described in the
+[file proof](relr-files.md).
+
+## Trust boundary and reproduction
+
+The kernel checks the generated Lean programs. The Python translations,
+the pinned compiler's textual MIR format and its correspondence to
+executed Rust remain trusted. The compiler runs in the development
+profile with overflow assertions. Optimizer and machine-code
+correctness, allocation, unwinding and the standard library contracts
+for slices, byte conversion, iterators, options, results and vectors
+are outside the proof. The header loop and the connection between
+individual helpers are Lean adapters. They consume the file again
+using ELF64 offsets and strides. They do not translate all of
+`Elf::parse` or `Image::parse_with_rewrites`, including symbol and
+architecture handling. The 64-bit host assumption and the size
+hypotheses matter for the arithmetic assertions.
+
+From the repository root run `scripts/check-relr-proof.sh` with the pinned
+compiler and Lean 4.12.0. To check just this translation boundary each
+of the following commands builds its own MIR.
+
+```sh
+python3 verification/relr_decode_mir.py --check --mutations
+python3 verification/relr_decode_tables.py --check --mutations
+python3 verification/relr_decode_image.py --check --mutations
+```
+
+The integrated script shares compiler output between checks. To inspect
+an intentional Rust change, use the affected translator's `--write` mode,
+review the generated Lean diff and rerun the kernel checks. An unknown
+control-flow shape requires a reviewed translation rule first.

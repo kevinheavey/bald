@@ -2,7 +2,10 @@ import Lean
 import RelrOrder
 import RelrConvergence
 import RelrEndToEnd
-import RelrComparison
+import RelrPipeline
+import RelrDualStrategy
+import RelrRustDecodeRestore
+import RelrRustEmit
 
 open Relr
 
@@ -30,6 +33,27 @@ run_cmd do
     ``MappedHistory.write_virtual, ``MappedHistory.execute_virtual, ``MappedHistory.history_loader,
     ``Directory.locate_step, ``Directory.parse_exact, ``Directory.runRaw_exact, ``EndToEnd.publication,
     ``Mixed.permutation, ``Mixed.exact, ``Elf.frame, ``Elf.sound, ``Elf.equivalent, ``Elf.audit_sound,
+    ``Dual.rela_roundtrip, ``Dual.scan_exact, ``Dual.transition, ``Dual.scheduled, ``Dual.restart,
+    ``Dual.independent, ``Dual.publication, ``Dual.Rebuild.publication, ``Dual.Rebuild.reordered,
+    ``Dual.Compact.sparse_exact, ``Dual.Compact.hole_balance, ``Dual.Compact.partition,
+    ``Dual.InPlace.sparse_commit, ``Dual.Strategy.publication, ``Dual.Rust.publication, ``Dual.Compact.sparse_wire, ``Dual.Compact.placed,
+    ``Elf.source_sound, ``Elf.source_equivalent, ``Elf.Objects.object_sound,
+    ``Elf.Objects.object_prediction, ``Elf.Objects.object_equivalent, ``Elf.Metadata.parse_sound,
+    ``Elf.Metadata.checkpoint, ``Elf.Metadata.dual, ``Elf.Metadata.absent, ``Elf.Metadata.present,
+    ``Elf.Metadata.signed_records, ``Elf.Metadata.publication, ``Elf.Restart.history, ``Elf.Restart.directory, ``Elf.Restart.reparse_tags,
+    ``RustDecode.peak_bound, ``RustDecode.peak_attained, ``RustDecode.vector_budget, ``RustDecode.decoder_peak, ``RustDecode.decoder_peak_attained,
+    ``RustDecode.push_exact, ``RustDecode.words_exact, ``RustDecode.decode_exact, ``RustDecode.decode_spec,
+    ``RustTables.signed_bits, ``RustTables.table_exact, ``RustTables.parsed_records, ``RustTables.inspect_exact,
+    ``RustTables.relatives_exact, ``RustTables.checkpoint_records, ``RustTables.history_records,
+    ``RustImage.span_exact, ``RustImage.segment_exact, ``RustImage.offset_exact, ``RustImage.scan_exact,
+    ``RustImage.get_exact, ``RustImage.image_exact, ``RustImage.headers_exact, ``RustImage.restore_exact,
+    ``RustImage.restored_after, ``RustImage.cold_outcome, ``RustImage.restored_records,
+    ``RustEncode.correct, ``RustEncode.simulate, ``RustEncode.paired,
+    ``RustEncode.skip_exact, ``RustEncode.flush_exact, ``RustEncode.public, ``RustSettle.active,
+    ``RustSettle.history, ``RustSettle.converges, ``RustEmit.admission, ``RustEmit.traversal, ``RustEmit.exact_write,
+    ``RustEmit.wrapper, ``RustEmit.physical, ``RustEmit.settled_loader, ``RustEmit.publication,
+    ``RustEdit.consume_exact, ``RustEdit.rewrite_exact, ``RustEdit.transaction_exact, ``RustEdit.file_exact,
+    ``RustEdit.run_exact, ``RustEdit.publication, ``RustEdit.rebuilt, ``Pipeline.from_objects,
     ``FileHistory.materialize_step, ``FileHistory.loadArray_exact] do
     for ax in ← Lean.collectAxioms theoremName do
       unless [``propext, ``Classical.choice, ``Quot.sound].contains ax do

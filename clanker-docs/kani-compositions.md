@@ -3,7 +3,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current catalog covers 198 harnesses with 877 goals. Native
+goals. The current catalog covers 208 harnesses with 914 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -12,6 +12,15 @@ tests exercise larger interfaces that the verifier does not model.
 X63–X82, X94, X100, X104–X105 and X126–X132 to a Lean proof for
 arbitrary finite histories. It describes the Rust proofs and remaining
 assumptions.
+
+### Packed and explicit records in the same file
+
+[X199–X203](../crates/bald-elf-replace-tables/src/proofs/mixed.rs) follow ELF64 RELA records through encoding,
+binding, the relative prefix, architecture selection and mixed RELR/RELA
+application. [X204–X208](../crates/bald-elf-replace-tables/src/proofs/compact.rs) cover admission, hole filling,
+append indices and tail donors during in-place replacement.
+The [mixed relocation checks](relr-mixed-kani.md) document the exact bounds
+and their relationship to [the general proofs](relr-pipeline.md).
 
 ### From a write queue to a reopened ELF
 
@@ -1153,7 +1162,7 @@ missing GNU bloom probe.
 ## Production fault replay
 
 The [composition catalog](../scripts/kani-compositions.tsv) assigns
-one edit to each of the 198 harnesses. X01 through X21
+one edit to each of the 208 harnesses. X01 through X21
 require 65 explicit witnesses, including two new GC cases. X22 through
 X24 require seven, X25 through X27 ten and X28 through X36 thirty.
 X37 and X38 require seven more witnesses and X39 through X41 twelve.
@@ -1177,6 +1186,7 @@ X162 through X170 add 40. X171 through X183 add 55.
 X184 through X185 add 11.
 X186 through X196 add 47.
 X197 through X198 add 9.
+X199 through X208 add 37.
 
 The sort equivalence proof now feeds two even addresses to the production
 ELF64 encoder and checks the reordered sites, first word and encoded

@@ -39,16 +39,16 @@ def field (b : ByteArray) (e : Parsed) := word b e.width e.segments
 
 abbrev Tags := List (Nat × Nat)
 
-private def need (condition : Bool) (why : String) : Except String Unit :=
+def need (condition : Bool) (why : String) : Except String Unit :=
   if condition then .ok () else .error why
 
-private def header (b : ByteArray) (w p : Nat) : Segment :=
+def header (b : ByteArray) (w p : Nat) : Segment :=
   let u := number b
   let start := p + w
   let len := start + 3*w
   ⟨u p 4, u start w, u (start+w) w, u len w, u (len+w) w⟩
 
-private def tags (b : ByteArray) (w : Nat) (s : Segment) : Except String Tags := do
+def tags (b : ByteArray) (w : Nat) (s : Segment) : Except String Tags := do
   need (s.filesz % (2*w) == 0 && s.offset + s.filesz ≤ b.size) "truncated PT_DYNAMIC"
   let mut result := []
   for i in [:s.filesz / (2*w)] do
@@ -59,7 +59,7 @@ private def tags (b : ByteArray) (w : Nat) (s : Segment) : Except String Tags :=
     result := (key, number b (off+w) w) :: result
   throw "unterminated PT_DYNAMIC"
 
-private def table (b : ByteArray) (ss : List Segment) (ts : Tags)
+def table (b : ByteArray) (ss : List Segment) (ts : Tags)
     (address size stride unit : Nat) : Except String (Option Table) := do
   match ts.lookup address, ts.lookup size, ts.lookup stride with
   | none, none, none => return none
@@ -74,7 +74,7 @@ def payload (b : ByteArray) (t : Option Table) :=
   | none => []
   | some a => Store.read (bytes b) a.offset a.size
 
-private def unpacked (b : ByteArray) (w : Nat) (t : Table) : Except String (List Action) := do
+def unpacked (b : ByteArray) (w : Nat) (t : Table) : Except String (List Action) := do
   let stride := if w == 4 then 8 else 24
   let mut ops := []
   for i in [:t.size / stride] do

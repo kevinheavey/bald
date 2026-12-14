@@ -25,11 +25,11 @@ def layout (d : Map) : Layout :=
 
 /-- A sorted linear scan suffices for pairwise separation. Duplicate
 records at the same address all describe one application field. -/
-private def scatter (w : Nat) : List Nat → Bool
+def scatter (w : Nat) : List Nat → Bool
   | x :: y :: ys => decide (x = y ∨ x + w ≤ y) && scatter w (y :: ys)
   | _ => true
 
-private def splitRange (a n b m : Nat) := decide (a + n ≤ b ∨ b + m ≤ a)
+def splitRange (a n b m : Nat) := decide (a + n ≤ b ∨ b + m ≤ a)
 
 def check (w : Nat) (d : Map) : Bool :=
   layoutOk d.segments d.size &&
