@@ -537,12 +537,39 @@ expected type in each build. Restoring the macro recovered the pre-edit
 digests of every Cargo image and archive. Compiler code generation
 and the macro's semantics remain trusted.
 
-All **33 Cargo links** and **18 incremental publications** passed.
+All **33 Cargo links** and **23 incremental publications** passed.
 The CLI-only change used replacement. On both macro transitions
 `bald-bench` patched in place, `link_snapshot` used replacement and
-`bald-validate` fell back to a checked full link. The checker rejected
-70 individual object mutations, 20 stale images, eight stale archives,
-four stale codegen units and two stale compiler metadata objects.
+both `bald-validate` and `serde_derive` fell back to checked full links.
+The checker rejected 76 individual object mutations, 22 stale images,
+eight stale archives, four stale codegen units and two stale compiler
+metadata objects.
+
+Five of the incremental publications belong to the derive itself.
+A fresh rustc loaded each checked library with its matching captured
+`serde` archive. The expansion described a `struct Probe` before the
+edit, a `record Probe` after it and a `struct Probe` after restoration.
+Changing both the Rust code and metadata still needs full relinking in
+this example. The separate [Rust dependency test](../crates/bald-validate/tests/proc_macro.rs)
+required an in-place patch and checked the changed expansion in rustc.
+
+The [shared provider history](../crates/bald-validate/tests/hosted_shared.rs)
+kept the client executable fixed through a null link, data patch and
+function replacement. The final dynamic export still named its original
+entry. The validator checked the jump from the prior slot to the current
+body, the reserved unwind space and the interposable call. Mutations to
+the jump, trap padding, symbol value, size, unwind padding or body each
+contradicted the same checked history. This case requires a single strong
+function per moved section and an export extent within the original text
+section.
+
+A larger edit exposed a remaining mismatch on GCC 14.2. With ten
+`n+=counter;` statements instead of four in the growth case, Bald moved
+`plus` to a 54-byte body at `0x6a000`. Its dynamic symbol still declared
+54 bytes at `0x11140`, only 41 bytes before the end of `.text`. The
+checker rejected that export. The jump alone cannot establish that the
+entire advertised range belongs to the section. This observation concerns
+the symbol extent and does not establish a runtime failure.
 
 A stale `struct Record` constant began with the complete bytes of a
 shorter, unrelated input. Consuming that prefix left the checker unable
