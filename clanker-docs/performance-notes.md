@@ -518,6 +518,15 @@ reread for files that name no TLS target (4709955c1a; Godot user cycles
 `.rela.dyn` runs by a stable scatter over offset ranges (44360f02bc; Godot
 user cycles -1.5 to -2%, Clang flat).
 
+Pricing Auld's interning where Bald already reads the names: interning
+every archive member's global into one shared 2^20-slot table inside the
+summary scan (prefetched eight ahead, results unused) cost +1.6-2.0% of
+Godot release user cycles and +2.2-2.7% of Clang's (all members, loaded or
+not, as Auld does). What IDs could replace, phase 1 with shard numbering
+and the one-pass map, is about 6.5% of user samples, so a front end built
+on them nets 3-4% at best, before any renumbering pass that keeps the
+global order deterministic.
+
 Open, not done: the allocated-relocation range proof at parse streams all
 of Godot's ~110 MB of RELA once more (about 1.5% of user CPU) before the
 scan streams it again. GC links already defer it to the GC precompute,
