@@ -1,5 +1,8 @@
 import Lean
 import RelrOrder
+import RelrConvergence
+import RelrEndToEnd
+import RelrComparison
 
 open Relr
 
@@ -13,7 +16,21 @@ run_cmd do
     ``Refinement.incremental_bound, ``Refinement.retry_fits, ``Refinement.patch_commits_iff,
     ``Refinement.history_loader, ``Decisions.checked_read, ``Decisions.checkpoint,
     ``Decisions.checkpoint_loader, ``Decisions.history_exact, ``Decisions.history_loader,
-    ``Order.permuted, ``Order.aligned_run, ``Order.distinguish] do
+    ``Order.permuted, ``Order.aligned_run, ``Order.distinguish,
+    ``Convergence.exhausted, ``Convergence.execution, ``Convergence.settled_loader,
+    ``Store.last_byte, ``Store.frame, ``Store.reopen_table, ``Store.sweep_sound, ``Store.admission,
+    ``Store.scheduled_events, ``Store.store_scheduled, ``Store.store_error, ``Store.staged_replay,
+    ``Store.certificate_sound, ``Store.parallel_certificate,
+    ``FileHistory.scheduled_loader, ``FileHistory.trace_events, ``FileHistory.rollback,
+    ``FileHistory.load_frame, ``FileHistory.history_frame, ``FileHistory.execute_exact,
+    ``FileHistory.issued_bound, ``FileHistory.publish_tags, ``FileHistory.addends_exact,
+    ``Mapping.offsetOf_first, ``Mapping.mapRange_sound, ``Mapping.mapRange_disjoint,
+    ``Mapping.loaded_range, ``Mapping.bss, ``Mapping.patchOffset_eq, ``Mapping.patchOffset_disjoint,
+    ``MappedHistory.safe_of_check, ``MappedHistory.room_of_available,
+    ``MappedHistory.write_virtual, ``MappedHistory.execute_virtual, ``MappedHistory.history_loader,
+    ``Directory.locate_step, ``Directory.parse_exact, ``Directory.runRaw_exact, ``EndToEnd.publication,
+    ``Mixed.permutation, ``Mixed.exact, ``Elf.frame, ``Elf.sound, ``Elf.equivalent, ``Elf.audit_sound,
+    ``FileHistory.materialize_step, ``FileHistory.loadArray_exact] do
     for ax in ← Lean.collectAxioms theoremName do
       unless [``propext, ``Classical.choice, ``Quot.sound].contains ax do
         throwError "unexpected axiom {ax} in {theoremName}"

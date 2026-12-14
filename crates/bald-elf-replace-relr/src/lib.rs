@@ -315,3 +315,8 @@ pub mod observation {
         Ok(super::edit::appended(routed, record, offset.unwrap_or(0)))
     }
 }
+
+#[cfg(all(kani, test))]
+mod published {
+    include!("../tests/kani/relr_loaded.rs");
+}

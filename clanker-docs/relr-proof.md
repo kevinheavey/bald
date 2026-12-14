@@ -5,6 +5,11 @@ table produces the same word at **every address** as an independent model
 that never sees a table. The loader visits each live site once and every
 other site zero times. Counting visits matters even when the bias is zero.
 
+[From RELR edits to mapped ELF bytes](relr-files.md) extends this result
+to ordered writes, parallel chunk scheduling, address translation and
+fresh dynamic-tag lookup. It also proves a separate certificate checker
+for actual linked files with mixed relative relocations.
+
 ## Predicting decisions from requests alone
 
 [Relr.Decisions.history_loader](../verification/RelrDecisions.lean)
@@ -388,8 +393,9 @@ on pushed words. Connecting those pushes through vector storage to the
 writer still requires composition across harnesses. Kani models the publication
 loop, collection storage, placement inputs and nonoverlapping mapped
 fields. The writer loop proof abstracts slice storage and stops at
-the per-word conversion. Scheduling the parallel
-byte swap and publishing the file remain outside the proof. X01–X09
+the per-word conversion. The [file proof](relr-files.md) handles
+the scheduling of replacement writes. Parallel byte swapping and
+operating system publication remain outside the proof. X01–X09
 exercise concrete combinations. Lean independently proves the mathematical
 composition over whole lists and byte streams.
 
@@ -399,10 +405,11 @@ index zero and is even-addressed. Application words are independent, so
 overlapping fields at distinct addresses are outside the claim. The
 caller supplies removals, mapping, available space and the fit of
 unrelated sections. The decision theorem predicts acceptance from
-these inputs. The theorem stops before applying residual RELA
-records. It does not establish convergence of the entire layout loop,
+these inputs. The history theorem stops before applying residual
+RELA records. The file checker covers symbol-free relative RELA.
+The conditional retry bound leaves convergence of the entire layout loop,
 correctness of symbol resolution, a refinement of all Rust control flow
-to Lean, or correctness of the operating system loader.
+to Lean and correctness of the operating system loader open.
 
 ## Executable checks
 

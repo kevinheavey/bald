@@ -70,3 +70,17 @@ fn emitted_loads_map_file_bytes_and_exclude_bss() {
     kani::cover!(address == writable + data_bytes, "first BSS byte has no file offset");
     kani::cover!(address == writable + data_bytes - 1, "last initialized byte has a file offset");
 }
+
+impl<'a> Elf<'a> {
+    // The table bounds, count and section absence are fixed. Keep the
+    // actual little-endian segment readers and the resulting vector.
+    pub fn observed_pair(data: &'a [u8]) -> Option<Self> {
+        Some(Self {
+            data,
+            header: Header { kind: 3, machine: 62, phoff: 64, shoff: 0, phnum: 2, shstrndx: 0 },
+            segments: vec![Segment::read(data, 64)?, Segment::read(data, 120)?],
+            sections: Vec::new(),
+            extended: None,
+        })
+    }
+}

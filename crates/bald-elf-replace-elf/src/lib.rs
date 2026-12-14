@@ -153,6 +153,65 @@ struct ImageCopy {
     to: OutputOffset,
     length: u64,
 }
+const PIECE: usize = 2 << 20;
+
+#[inline]
+fn piece_offset(at: u64, n: usize) -> u64 {
+    at + (n * PIECE) as u64
+}
+
+// Share a sweep step with the proof's indexed observation of `alone`.
+// The farthest-reaching prior write is the only one we may still have
+// to mark. All others ending after this start already met that write.
+macro_rules! extend_sweep {
+    ($alone:ident, $reach:ident, $furthest:ident, $i:ident, $at:expr, $len:expr) => {{
+        if $at < $reach {
+            $alone[$i] = false;
+            $furthest.into_iter().for_each(|other: usize| $alone[other] = false);
+        }
+        if $at + $len as u64 > $reach {
+            ($reach, $furthest) = ($at + $len as u64, Some($i));
+        }
+    }};
+}
+
+// The production iterators also operate on the proof's stack-backed
+// rows. Only isolated pieces can enter the parallel executor.
+macro_rules! isolated_pieces {
+    ($writes:expr, $alone:ident) => {{
+        let apart = $writes.iter().zip(&$alone).filter(|(_, alone)| **alone).map(|(write, _)| write);
+        apart.flat_map(|(at, bytes)| {
+            bytes.chunks(PIECE).enumerate().map(move |(n, piece)| (piece_offset(*at, n), piece))
+        })
+    }};
+}
+
+macro_rules! store_overlaps {
+    ($writes:expr, $alone:ident, $put:ident) => {{
+        let met = $writes.iter().zip(&$alone).filter(|(_, alone)| !**alone);
+        met.into_iter().try_for_each(|((at, bytes), _)| $put(bytes, *at))
+    }};
+}
+
+// Keep the admission check and the raw copy together. This macro
+// requires an unsafe call site with an exclusive destination range.
+// Kani substitutes only the error payload.
+macro_rules! mapped_write {
+    ($base:ident, $length:ident, $bytes:ident, $at:ident, $error:expr) => {{
+        let end = usize::try_from($at).ok().and_then(|at| at.checked_add($bytes.len()));
+        if end.is_none_or(|end| end > $length) {
+            return Err($error);
+        }
+        std::ptr::copy_nonoverlapping($bytes.as_ptr(), ($base + $at as usize) as *mut u8, $bytes.len());
+        Ok(())
+    }};
+}
+
+#[cfg(kani)]
+mod write_proofs {
+    include!("../tests/kani/writes.rs");
+}
+
 impl Writes {
     pub fn put(&mut self, offset: u64, bytes: Vec<u8>) {
         if !bytes.is_empty() {
@@ -174,15 +233,11 @@ impl Writes {
     pub fn store_in(&self, par: &Par, file: &mut [u8]) -> std::io::Result<()> {
         let (base, length) = (file.as_mut_ptr() as usize, file.len());
         self.store(par, &|bytes, at| {
-            let end = usize::try_from(at).ok().and_then(|at| at.checked_add(bytes.len()));
-            if end.is_none_or(|end| end > length) {
-                return Err(std::io::Error::other("a write is past the end of the output"));
+            // SAFETY: this call borrows the whole file alone. `store`
+            // sends overlapping ranges to one thread in their order.
+            unsafe {
+                mapped_write!(base, length, bytes, at, std::io::Error::other("a write is past the end of the output"))
             }
-            // SAFETY: the range is inside `file`, which this call borrows
-            // alone; `store` hands ranges that overlap to one thread, in
-            // their order, and the others to one thread each.
-            unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), (base + at as usize) as *mut u8, bytes.len()) };
-            Ok(())
         })
     }
 
@@ -196,7 +251,6 @@ impl Writes {
         put: &(dyn Fn(&[u8], u64) -> std::io::Result<()> + Sync),
     ) -> std::io::Result<()> {
         use rayon::iter::ParallelIterator as _;
-        const PIECE: usize = 2 << 20;
         let mut by_place: Vec<usize> = (0..self.bytes.len()).collect();
         by_place.sort_unstable_by_key(|&i| self.bytes[i].0);
         // One that starts before the furthest end so far meets the write
@@ -205,27 +259,15 @@ impl Writes {
         let (mut reach, mut furthest) = (0u64, None);
         for &i in &by_place {
             let (at, bytes) = &self.bytes[i];
-            if *at < reach {
-                alone[i] = false;
-                furthest.into_iter().for_each(|other: usize| alone[other] = false);
-            }
-            if at + bytes.len() as u64 > reach {
-                (reach, furthest) = (at + bytes.len() as u64, Some(i));
-            }
+            extend_sweep!(alone, reach, furthest, i, *at, bytes.len());
         }
-        let apart = self.bytes.iter().zip(&alone).filter(|(_, alone)| **alone).map(|(write, _)| write);
-        let pieces: Vec<(u64, &[u8])> = apart
-            .flat_map(|(at, bytes)| {
-                bytes.chunks(PIECE).enumerate().map(move |(n, piece)| (at + (n * PIECE) as u64, piece))
-            })
-            .collect();
+        let pieces: Vec<(u64, &[u8])> = isolated_pieces!(self.bytes, alone).collect();
         if pieces.iter().map(|(_, piece)| piece.len()).sum::<usize>() < 2 * PIECE {
             pieces.iter().try_for_each(|(at, piece)| put(piece, *at))?;
         } else {
             par.iter(&pieces).try_for_each(|(at, piece)| put(piece, *at))?;
         }
-        let met = self.bytes.iter().zip(&alone).filter(|(_, alone)| !**alone);
-        met.into_iter().try_for_each(|((at, bytes), _)| put(bytes, *at))
+        store_overlaps!(self.bytes, alone, put)
     }
 }
 
