@@ -204,11 +204,7 @@ fn parse_cie<const PATCH: bool>(cie_bytes: &[u8], absptr: usize, scan: Augmentat
         }
     }
     r.uleb()?; // code alignment factor
-    if PATCH {
-        r.uleb()?; // replacement reads the extent of the encoded data alignment
-    } else {
-        r.sleb()?;
-    }
+    r.sleb()?; // data alignment factor, including signed ten-byte encodings
     if version == 1 {
         r.u8()?; // return address register
     } else {

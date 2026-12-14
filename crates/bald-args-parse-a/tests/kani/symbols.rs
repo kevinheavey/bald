@@ -46,20 +46,23 @@ fn separate_symbol_operands_follow_the_dialect_and_file_kind() {
     }
     s.input.binary_format = kani::any();
     s.common.args.rpath = Vec::with_capacity(1);
-    s.elf_link.args.just_symbols = Vec::with_capacity(1);
-    s.elf_link.args.just_symbol_positions = Vec::with_capacity(1);
-    separate_symbols_or_rpath(
-        if short { "-R" } else { "--just-symbols" },
-        value.to_owned(),
-        &mut State {
-            input: &mut s.input,
-            formats: &mut s.script.input_format_events,
-            common: &mut s.common,
-            macho: &mut s.macho,
-            elf_link: &mut s.elf_link,
-            elf_dynamic: &mut s.elf_dynamic,
-        },
-    );
+    s.elf_link.args.just_symbols = Vec::with_capacity(2);
+    s.elf_link.args.just_symbol_positions = Vec::with_capacity(2);
+    let route = |s: &mut ParseState<'_>, arg: &str, path: &str| {
+        separate_symbols_or_rpath(
+            arg,
+            path.to_owned(),
+            &mut State {
+                input: &mut s.input,
+                formats: &mut s.script.input_format_events,
+                common: &mut s.common,
+                macho: &mut s.macho,
+                elf_link: &mut s.elf_link,
+                elf_dynamic: &mut s.elf_dynamic,
+            },
+        );
+    };
+    route(s, if short { "-R" } else { "--just-symbols" }, value);
 
     let is_file = first != b'd';
     let input = !lld && first == b'a';
@@ -95,6 +98,21 @@ fn separate_symbol_operands_follow_the_dialect_and_file_kind() {
         old
     };
     assert!(s.common.aux_hash == expected);
+    // An archive contributes an input position. A previous symbols file
+    // or search directory does not. The next explicit file exercises both.
+    route(s, "--just-symbols", "f");
+    let at = usize::from(symbols);
+    assert!(s.elf_link.args.just_symbols.len() == at + 1);
+    assert!(s.elf_link.args.just_symbol_positions.len() == at + 1);
+    assert!(s.elf_link.args.just_symbols[at] == "f");
+    assert!(s.elf_link.args.just_symbol_positions[at] == prior + usize::from(input));
+    if symbols {
+        assert!(s.elf_link.args.just_symbols[0] == value && s.elf_link.args.just_symbol_positions[0] == prior);
+    }
+    let next =
+        if lld { expected } else { (expected.rotate_left(13) ^ bald_args_values::fnv1a(b"f") ^ 1).rotate_left(13) };
+    assert!(s.common.aux_hash == next);
+    kani::cover!(earlier && input, "explicit symbols file follows a plain input and a GNU archive");
     kani::cover!(gold && short && symbols && earlier, "Gold file records its position");
     kani::cover!(gold && short && rpath, "Gold directory becomes a search path");
     kani::cover!(lld && !gold && short && is_file && rpath, "LLD treats a file as a search path");

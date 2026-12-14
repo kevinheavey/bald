@@ -25,7 +25,7 @@ relr_bitmap_emits_exactly_the_advertised_slots = 2
 "proofs::exchange_or_fallback_publishes_once_and_cleans_up" = 11
 
 [bald-lto-session-wire]
-"proofs::drain_after_first_claim_error" = 5
+"proofs::drain_after_first_claim_error" = 8
 
 [bald-debug-compress]
 "proofs::references_and_literals_restore_exact_bytes" = 4
@@ -49,3 +49,15 @@ relr_bitmap_emits_exactly_the_advertised_slots = 2
 
 [bald-pe-incr-place]
 "place::private_code::markers::published_code_respects_both_markers" = 3
+
+[bald-pe-write-plan]
+"image_base::automatic_base_matches_every_final_hash" = 2
+
+[bald-pe-range-thunks]
+"proofs::two_reserved_sites_have_one_writer_and_one_destination" = 6
+
+[bald-eh-frame-read]
+"proofs::signed_data_alignment_agrees_in_scan_and_replacement" = 1
+
+[bald-eh-frame-rewrite]
+"cie_proofs::conversion_preserves_signed_data_alignment" = 1

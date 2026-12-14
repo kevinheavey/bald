@@ -27,7 +27,9 @@ pub fn merge(
     let inputs: Vec<InputSectionId> = {
         (par.iter(&*placements).enumerate())
             .flat_map_iter(|(file, placements)| {
-                tables(file, placements, output, move |section| files[file].sections[section].sh_size)
+                tables(file, placements.iter().enumerate(), output, move |section| {
+                    files[file].sections[section].sh_size
+                })
             })
             .collect()
     };
@@ -50,15 +52,13 @@ pub fn merge(
 // Only look up the header for sections mapped to this output. Empty
 // .sframe sections (including those emitted by GNU as 2.45) have no table.
 #[inline(always)]
-fn tables(
+fn tables<'a>(
     file: usize,
-    placements: &[Placement],
+    placements: impl Iterator<Item = (usize, &'a Placement)>,
     output: OutputSectionId,
     size: impl Fn(usize) -> u64,
 ) -> impl Iterator<Item = InputSectionId> {
     placements
-        .iter()
-        .enumerate()
         .filter(move |(_, placement)| placement.out_sec.output_section() == Some(output))
         .filter(move |&(section, _)| size(section) != 0)
         .map(move |(section, _)| InputSectionId::from_usize_unchecked(file, section))

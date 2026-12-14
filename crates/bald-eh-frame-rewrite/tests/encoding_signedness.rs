@@ -53,3 +53,28 @@ fn version_four_inserts_zr_after_the_return_register() {
         assert!(parse(&original).unwrap().is_none());
     }
 }
+
+#[test]
+fn data_alignment_accepts_signed_padding_and_rejects_overflow() {
+    for width in 1..=10 {
+        let mut raw = vec![24, 0, 0, 0, 0, 0, 0, 0, 4, b'z', b'R', 0, 8, 0, 1];
+        // A data alignment factor of -8 with optional sign extension.
+        raw.push(if width == 1 { 0x78 } else { 0xf8 });
+        if width > 1 {
+            raw.extend(std::iter::repeat_n(0xff, width - 2));
+            raw.push(0x7f);
+        }
+        raw.extend_from_slice(&[16, 1, 0]);
+        raw.resize(28, 0);
+        let plan = cie(&raw, 8, false).unwrap().unwrap();
+        raw[17 + width] = 0x1c;
+        assert_eq!(plan.record.bytes, raw);
+        if width == 10 {
+            assert!(cie(&raw[..24], 8, false).is_err());
+            for last in 0..=255 {
+                raw[24] = last;
+                assert_eq!(cie(&raw, 8, false).is_ok(), matches!(last, 0 | 0x7f));
+            }
+        }
+    }
+}

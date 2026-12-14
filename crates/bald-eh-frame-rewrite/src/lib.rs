@@ -1,4 +1,5 @@
 use anyhow::Result;
+use bald_binary_read::leb128::{Leb128Error, read_sleb128, read_uleb128};
 pub mod cfi;
 
 #[derive(Clone)]
@@ -42,24 +43,16 @@ impl Plan {
         self.records.binary_search_by_key(&offset, |row| row.0).ok().map(|i| &self.records[i].1)
     }
 }
-fn leb(bytes: &[u8], at: &mut usize) -> Result<u64> {
-    let mut value = 0u64;
-    for shift in (0..70).step_by(7) {
-        let byte =
-            *bytes.get(*at).ok_or_else(|| bald_error::implementation::missing("eh_frame: truncated augmentation"))?;
-        *at += 1;
-        let part = u64::from(byte & 127)
-            .checked_shl(shift)
-            .ok_or_else(|| bald_error::implementation::missing("eh_frame: augmentation LEB overflow"))?;
-        if shift == 63 && byte & 126 != 0 {
-            return Err(bald_error::implementation::literal("eh_frame: augmentation LEB overflow"));
-        }
-        value |= part;
-        if byte & 128 == 0 {
-            return Ok(value);
+fn leb_error(error: Leb128Error) -> anyhow::Error {
+    match error {
+        Leb128Error::Truncated => bald_error::implementation::missing("eh_frame: truncated augmentation"),
+        Leb128Error::Overflow | Leb128Error::TooLong => {
+            bald_error::implementation::literal("eh_frame: augmentation LEB overflow")
         }
     }
-    Err(bald_error::implementation::literal("eh_frame: augmentation LEB overflow"))
+}
+fn leb(bytes: &[u8], at: &mut usize) -> Result<u64> {
+    read_uleb128(bytes, at).map_err(leb_error)
 }
 fn skip(bytes: &[u8], at: &mut usize, width: usize) -> Result<()> {
     *at = at
@@ -105,8 +98,8 @@ pub fn cie(bytes: &[u8], word: usize, big: bool) -> Result<Option<Cie>> {
             return Ok(None);
         }
     }
-    leb(bytes, &mut at)?;
-    leb(bytes, &mut at)?;
+    leb(bytes, &mut at)?; // code alignment factor
+    read_sleb128(bytes, &mut at).map_err(leb_error)?; // data alignment factor
     if version == 1 {
         skip(bytes, &mut at, 1)?;
     } else {

@@ -150,6 +150,13 @@ class Mutations(unittest.TestCase):
         for cases in ([heavy], [self.a, heavy], [self.a, self.c]):
             self.assertEqual(batches(cases), (cases, []))
 
+    def test_large_compositions_run_outside_the_parallel_pool(self):
+        cases = runner["catalog"](runner["ROOT"])
+        large = [cases["X196"], cases["X213"]]
+        serial, workers = runner["parallel_batches"]([self.a, *large, self.b])
+        self.assertEqual(serial, large)
+        self.assertCountEqual(workers, [[self.a], [self.b]])
+
     def test_replay_continues_and_restores(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

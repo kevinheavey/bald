@@ -835,7 +835,8 @@ remains serial unless requested.
   indices against wide wire offsets, every field in either symbolic record
   and the region accessor on 32 bytes. The stride, field-source and path
   mutations fail independently. Excludes backing I/O.
-  PE2 supplies a coherent reservation for two 16-bit branch sites. Either
+  PE2 supplies a coherent reservation for two aligned sites within 16-bit
+  reach of the thunk. Widths vary independently over 16, 21 and 28 bits. Either
   may own the thunk, even when the writer reaches the target directly.
   Check both signed routes and decode the emitted instructions for aligned
   i32 addends and u32 destinations. Omitting addend compensation changes
@@ -1277,7 +1278,9 @@ pipe in place of the plugin diagnostic. The [worker](../crates/bald-lto-session-
 now consumes the remaining frames without calling the plugin again.
 For up to four complete frames Kani 0.68.0 checked ordered delivery of
 indices and use flags through the first failure, full consumption and
-preservation of that error. All five coverage goals were reached.
+preservation of that error. A separate step starts with an arbitrary
+prior result and checks polling, callbacks and error precedence for a
+frame, a transport failure or EOF. All eight coverage goals were reached.
 Stopping early, continuing callbacks and swallowing the error each failed
 the expected assertion. Native wire tests check frame boundaries, every
 truncated prefix of a three-input batch and an invalid use flag.

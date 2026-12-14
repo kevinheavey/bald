@@ -35,7 +35,7 @@ impl<K, V> Entry<'_, K, V> {
 #[cfg(kani)]
 include!("../../src/locals.rs");
 
-fn check(a: u32, b: u32, reverse: bool, again: Option<u32>) {
+fn check(a: u32, b: u32, reverse: bool, again: Option<u32>, last: u32) {
     let mut locals = LocalFunctions::default();
     let mut rows = [("a", a), ("b", b)];
     if reverse {
@@ -54,13 +54,19 @@ fn check(a: u32, b: u32, reverse: bool, again: Option<u32>) {
     let ambiguous = again.is_some_and(|other| other != a);
     assert!(find_local(&locals, "a", "f") == (!ambiguous).then_some(a));
     assert!(find_local(&locals, "b", "f") == Some(b));
+    // These prefixes reach every populated state for a key: one unique
+    // body or conflicting bodies. A further record cannot undo ambiguity.
+    record_local(&mut locals, "a", "f", last);
+    let unique = !ambiguous && last == a;
+    assert!(find_local(&locals, "a", "f") == unique.then_some(a));
+    assert!(find_local(&locals, "b", "f") == Some(b));
 }
 
 #[cfg(all(test, not(kani)))]
 #[test]
 fn real_map_distinguishes_unit_and_local_ambiguity() {
-    check(4, 8, false, Some(9));
-    check(8, 4, true, None);
+    check(4, 8, false, Some(9), 4);
+    check(8, 4, true, None, 8);
 }
 
 #[cfg(kani)]
@@ -68,8 +74,9 @@ fn real_map_distinguishes_unit_and_local_ambiguity() {
 #[kani::unwind(5)]
 fn distinct_units_reclaim_their_own_local_function() {
     let (a, b, reverse, again): (u32, u32, bool, Option<u32>) = kani::any();
-    check(a, b, reverse, again);
+    let last = kani::any();
+    check(a, b, reverse, again, last);
     kani::cover!(a != b && reverse && again.is_none(), "distinct units, distinct bodies");
     kani::cover!(a == b && again == Some(a), "repeated identical definition");
-    kani::cover!(a != b && again.is_some_and(|other| other != a), "ambiguity limited to one unit");
+    kani::cover!(last == a && a != b && again.is_some_and(|other| other != a), "ambiguity limited to one unit");
 }

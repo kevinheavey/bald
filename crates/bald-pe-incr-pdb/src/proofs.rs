@@ -1,4 +1,4 @@
-// One alias key, one patched object and one outside object. Supply the
+// One alias key, two patched objects and one outside object. Supply the
 // decoded ledger, reference lists, symbols and resolution. The single-key
 // sets below check capacity on insert; one-byte names key injectively.
 use bald_pe_incr_model::Resolved;
@@ -87,7 +87,7 @@ struct Output {
 pub struct State<'a> {
     roots: Option<Roots>,
     pseudo: Option<&'a u128>,
-    in_patch: [usize; 1],
+    in_patch: &'static [usize],
     users: &'static [u32],
     outputs: [Output; 1],
     offset: u32,
@@ -113,71 +113,83 @@ impl CoffObject<'_> {
 
 include!("aliases.rs");
 
-fn state(key: u8, users: u8) -> State<'static> {
+fn state(key: u8, users: u8, in_patch: &'static [usize]) -> State<'static> {
+    // The second patched object is a potential new caller. Only the
+    // first and the outside object can have prior references.
     let users: &[_] = match users & 3 {
         0 => &[],
         1 => &[0],
-        2 => &[1],
-        _ => &[0, 1],
+        2 => &[2],
+        _ => &[0, 2],
     };
     State {
         roots: Some(Roots { key: u128::from(key), provider: kani::any() }),
         pseudo: None,
-        in_patch: [0],
+        in_patch,
         users,
         outputs: [Output { rva: u64::from(kani::any::<u32>()) }],
         offset: kani::any(),
     }
 }
 
-fn edit(state: &State<'_>, name: &[u8], storage_class: u8, section_number: i32) -> (Vec<Vec<u8>>, Option<u128>) {
+fn object(name: &[u8], storage_class: u8, section_number: i32) -> CoffObject<'_> {
     let symbols = [bald_coff_types::Symbol { storage_class, section_number, ..bald_coff_types::Symbol::placeholder() }];
+    CoffObject { name, symbols }
+}
+
+fn edit(state: &State<'_>, objects: &[(usize, CoffObject<'_>)]) -> (Vec<Vec<u8>>, Option<u128>) {
     let mut retired = rustc_hash::FxHashSet::default();
-    let added = alias_edits(state, &[(0, CoffObject { name, symbols })]).apply(&mut retired);
+    let added = alias_edits(state, objects).apply(&mut retired);
     (added, retired.0)
 }
 
 #[kani::proof]
 #[kani::unwind(3)]
 fn auto_imports_have_exclusive_public_ownership() {
-    let (name, ledger, users, class, section): (u8, u8, u8, u8, i32) = kani::any();
-    kani::assume(name != 0 && ledger != 0);
-    let mut state = state(name, users);
+    let (name, ledger, users, class, section, other): (u8, u8, u8, u8, i32, u8) = kani::any();
+    kani::assume(name != 0 && ledger != 0 && other != 0);
+    let mut state = state(name, users, &[0, 1]);
     let key = u128::from(ledger);
     state.pseudo = Some(&key);
-    let (added, retired) = edit(&state, &[name], class, section);
+    let (added, retired) = edit(&state, &[(0, object(&[other], class, section)), (1, object(&[name], class, section))]);
     let current = class == 2 && section == 0;
     let owns = name != ledger;
     assert!(added.len() == usize::from(current && owns));
+    std::mem::forget(added);
     let remove = owns && !current && users & 3 == 1;
     assert!(retired == remove.then_some(u128::from(name)));
     kani::cover!(!owns && current && users & 3 == 0, "first reference published by ledger");
     kani::cover!(!owns && !current && users & 3 == 1, "only ledger can retire name");
     kani::cover!(owns && current, "ordinary alias coexists with ledger");
     kani::cover!(remove, "only ordinary alias is retired");
+    kani::cover!(current && owns && other == name, "both objects request one public");
+    kani::cover!(current && owns && other != name, "only the second object requests the alias");
 }
 
 #[kani::proof]
 #[kani::unwind(2)]
 fn replacement_callers_publish_the_new_alias_address() {
     let (key, name, users, section): (u8, u8, u8, u16) = kani::any();
-    kani::assume(key != 0 && name != 0 && section != 0 && users < 3);
-    let state = state(key, users);
-    let (added, retired) = edit(&state, &[name], 2, 0);
+    kani::assume(key != 0 && name != 0 && section != 0);
+    let state = state(key, users, &[0]);
+    let (added, retired) = edit(&state, &[(0, object(&[name], 2, 0))]);
     let records = alias_publics(&state, &[section], &added).unwrap();
-    assert!(records.len() == usize::from(key == name));
-    if key == name {
+    let current = key == name;
+    assert!(records.len() == usize::from(current));
+    if current {
         let (public, provider) = &records[0];
-        assert!(public.name == [name]);
+        assert!(public.name == [key]);
         assert!(public.section == section && public.offset == state.offset);
         assert!(*provider == state.roots.as_ref().unwrap().provider);
     }
-    let remove = users & 3 == 1 && key != name;
+    let remove = users & 3 == 1 && !current;
     assert!(retired == remove.then_some(u128::from(key)));
     kani::cover!(key == name && users & 3 == 0 && state.offset != 0, "first caller");
     kani::cover!(key == name && users & 3 == 1, "refresh with no outside callers");
-    kani::cover!(key != name && users == 2, "outside caller retains public");
+    kani::cover!(!current && users & 3 == 2, "outside caller retains public");
     kani::cover!(remove, "last caller gone");
+    kani::cover!(current && users & 3 == 3, "replacement and outside caller coexist");
+    kani::cover!(!current && users & 3 == 3, "outside caller retains the alias after patching");
     std::mem::forget(records);
     std::mem::forget(added);
 }

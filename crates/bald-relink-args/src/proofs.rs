@@ -70,18 +70,27 @@ fn only_successfully_hashed_natvis_paths_omit_their_notes() {
     let same: bool = kani::any();
     let paths = [PathBuf::from(if same { &arg[8..] } else { "p" })];
     let direct: bool = kani::any();
-    let mut hashed = Vec::with_capacity(1);
+    // An earlier argument may already have recorded an unrelated digest.
+    let earlier: bool = kani::any();
+    let mut hashed = Vec::with_capacity(2);
+    if earlier {
+        hashed.push(PathBuf::from("q"));
+    }
     let key = super::normalize_natvis(arg, direct, &mut hashed);
     let by_content = !direct && temporary && readable;
     assert!(READ.load(Relaxed) == (!direct && temporary));
     assert!(key.as_deref() == by_content.then_some("#"));
     assert!(HASHED.load(Relaxed) == by_content);
-    assert!(hashed.len() == usize::from(by_content));
+    assert!(hashed.len() == usize::from(earlier) + usize::from(by_content));
+    if earlier {
+        assert!(hashed[0].as_os_str().as_encoded_bytes() == b"q");
+    }
     if by_content {
-        assert!(hashed[0].as_os_str().as_encoded_bytes() == b"t");
+        assert!(hashed[usize::from(earlier)].as_os_str().as_encoded_bytes() == b"t");
     }
     let noted = super::noted(&paths, &hashed).next().is_some();
     assert!(noted == !(same && by_content));
+    kani::cover!(earlier && same && by_content, "second content key suppresses its own note");
     kani::cover!(by_content && !same, "other dependency retained");
     kani::cover!(by_content && same, "readable temporary path replaced by a content key");
     kani::cover!(!direct && temporary && !readable && same, "unreadable temporary still noted");

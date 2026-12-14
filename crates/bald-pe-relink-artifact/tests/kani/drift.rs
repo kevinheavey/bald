@@ -1,4 +1,4 @@
-// One side output already classified as drifted. Stat, artifact reads and
+// One or two side outputs classified as drifted. Stat, artifact reads and
 // parsed CodeView/PDB associations are independent symbolic observations.
 #[derive(Clone, Copy)]
 struct Identity {
@@ -77,10 +77,14 @@ impl Artifact {
     }
 }
 
-fn admit(cache: &Cache, request: &Request, path: Path, sealed: bool, kept: Option<u32>) -> Option<()> {
+fn admit(
+    cache: &Cache,
+    request: &Request,
+    sealed: bool,
+    maps: [(Path, Artifact); 2],
+    drifted: Vec<Path>,
+) -> Option<()> {
     let dated = include!("../../src/dated.rs");
-    let maps = [(path, Artifact(kept))];
-    let drifted = [path];
     include!("../../src/drifted.rs");
     Some(())
 }
@@ -104,7 +108,18 @@ fn a_drifted_pdb_needs_bytes_or_a_joint_redate() {
     let is_pdb: bool = kani::any();
     let request = Request { image, options: Options { pdb: is_pdb.then_some(side) } };
     let (sealed, kept): (bool, Option<u32>) = kani::any();
-    let accepted = admit(&cache, &request, side, sealed, kept).is_some();
+    // A different side file can share both the timestamp and association.
+    // Only the requested PDB can use that evidence instead of sealed bytes.
+    let other = Path { name: 2, contents: kani::any(), ..side };
+    let extra: Option<u32> = kani::any();
+    let maps = [(other, Artifact(extra)), (side, Artifact(kept))];
+    let two: bool = kani::any();
+    let mut drifted = Vec::with_capacity(2);
+    drifted.push(side);
+    if two {
+        drifted.push(other);
+    }
+    let accepted = admit(&cache, &request, sealed, maps, drifted).is_some();
     let bytes_match = sealed && kept.is_some() && kept == side.contents;
     let paired = match (image.association, side.association) {
         (Some((guid, age)), Some((other_guid, other_age))) => guid == other_guid && age == other_age,
@@ -112,8 +127,12 @@ fn a_drifted_pdb_needs_bytes_or_a_joint_redate() {
     };
     let stats = cache.0.is_some() && image.stat.is_some() && side.stat.is_some();
     let joint = stats && same_file && changed && now.mtime_ns == side_time;
-    let expected = bytes_match || (is_pdb && paired && joint);
+    let first = bytes_match || (is_pdb && paired && joint);
+    let second = sealed && extra.is_some() && extra == other.contents;
+    let expected = first && (!two || second);
     assert!(accepted == expected);
+    kani::cover!(two && first && !second, "invalid second artifact vetoes the first");
+    kani::cover!(two && accepted && !bytes_match, "jointly redated PDB and matching side file");
     kani::cover!(bytes_match && !joint, "sealed bytes still suffice");
     kani::cover!(accepted && !bytes_match, "matching GUID and age after joint re-date");
     kani::cover!(!accepted && joint && is_pdb && !paired, "matching dates but wrong association");

@@ -108,6 +108,8 @@ The fix links show the original changes. Proof links point to the primary harnes
 
 ### Bounded property (63)
 
+The [follow-up review](kani-bounded-review.md) records the later changes and remaining limits for each of these 63 cases. The table below preserves the original assessment.
+
 | Historical fix and behavior | Proof | Evidence and limits |
 | --- | --- | --- |
 | [fae925fcf2](https://github.com/kevinheavey/bald/commit/fae925fcf2a64de1dff81ccedd6aab2c77877865) An LTO batch drains all frames after a failed claim and returns the first error without further callbacks | [ALT3.drain](https://github.com/kevinheavey/bald/blob/c823576b967fc0acac456d5a7620ec038c2bbfd4/crates/bald-lto-session-wire/src/proofs.rs#L5) | All lengths 0–4 and per-frame use and failure flags. Checks consumption, call order and first error for complete frames. Transport failure excluded. |

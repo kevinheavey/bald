@@ -87,15 +87,16 @@ fn alias_inherits_the_exact_edited_or_retained_provider() {
     psi[4] = 8;
     psi[32] = 16;
     let mut global = [0u8; 32];
-    // A co-located non-provider comes first. The target's old record may
-    // be at that address or later in PSI order, including another section.
+    // A non-provider comes first, before or at the requested address.
+    // The target may be there or later, including another section.
     let section: u16 = kani::any();
     let offset: u32 = kani::any();
     let old_section: u16 = kani::any();
     let old_offset: u32 = kani::any();
     kani::assume(section != 0 && (section < old_section || (section == old_section && offset <= old_offset)));
     let retained: bool = kani::any();
-    encode(&mut global[..16], b'x', section, offset, !retained);
+    let first = if kani::any() { offset.saturating_sub(1) } else { offset };
+    encode(&mut global[..16], b'x', section, first, !retained);
     encode(&mut global[16..], b't', old_section, old_offset, retained);
     let target: bool = kani::any();
     let edited = PublicSymbol {
@@ -106,22 +107,32 @@ fn alias_inherits_the_exact_edited_or_retained_provider() {
     };
     let hit = target && edited.section == section && edited.offset == offset;
     let prior = old_section == section && old_offset == offset;
-    let expected = if hit { edited.function } else { prior && retained };
-    let mut publics = Vec::with_capacity(2);
+    let fallback: bool = kani::any();
+    let expected = if hit {
+        edited.function
+    } else if prior {
+        retained
+    } else {
+        fallback
+    };
+    // A preceding edited definition at the same address must neither
+    // satisfy the alias nor prevent a later exact match.
+    let mut publics = Vec::with_capacity(3);
+    publics.push(PublicSymbol { name: b"z", section, offset, function: kani::any() });
     publics.push(edited);
-    let alias = PublicSymbol { name: b"a", section, offset, function: false };
+    let alias = PublicSymbol { name: b"a", section, offset, function: fallback };
     let aliases = PublicAliases { symbols: vec![(alias, key(b"t"))], name_key: key };
     assert!(aliases.append(&mut publics, &psi, &global).is_ok());
-    assert!(publics.len() == 2);
-    let result = &publics[1];
+    assert!(publics.len() == 3);
+    let result = &publics[2];
     assert!(result.name == b"a" && result.section == section && result.offset == offset);
     assert!(result.function == expected);
     kani::cover!(hit && prior && retained && !expected, "patched data replaces retained function");
     kani::cover!(hit && prior && !retained && expected, "patched function replaces retained data");
     kani::cover!(
-        !target && publics[0].section == section && publics[0].offset == offset && expected,
+        !target && publics[1].section == section && publics[1].offset == offset && expected,
         "same address, different name"
     );
-    kani::cover!(!hit && prior && retained, "retained provider follows co-located data");
-    kani::cover!(!hit && !prior && retained, "provider present only at the wrong address");
+    kani::cover!(!hit && first == offset && prior && retained, "retained provider follows co-located data");
+    kani::cover!(!hit && !prior && retained && !fallback, "provider present only at the wrong address");
 }

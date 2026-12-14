@@ -92,10 +92,21 @@ fn driver_roots_respect_definition_and_input_kind() {
     kani::assume(name != 0 && requested != 0);
     let input = [u8::from(archive), name, class, section];
     let root = [requested];
-    let roots =
-        driver_optional_includes(&bald_par::Par, lld, &[], std::iter::once(root.as_slice()), &[], &[&input]).unwrap();
+    // An optional library request may precede -u. GNU must skip that
+    // prefix for ordinary objects, while both requests reach archives.
+    let extra: bool = kani::any();
+    kani::assume(!extra || requested != b'x');
+    let prefix = [String::from("x")];
+    // Keep the collected vector length concrete on each branch.
+    let includes = |options: &[String]| {
+        driver_optional_includes(&bald_par::Par, lld, options, std::iter::once(root.as_slice()), &[], &[&input])
+            .unwrap()
+    };
+    let roots = if extra { includes(&prefix) } else { includes(&[]) };
     let requested_here = name == requested;
-    let expected = if archive { requested_here } else { !lld && requested_here && class == 2 && section != 0 };
+    let optional = extra && name == b'x';
+    let expected =
+        if archive { requested_here || optional } else { !lld && requested_here && class == 2 && section != 0 };
     assert!(roots.len() == usize::from(expected));
     if expected {
         assert!(roots[0].as_slice() == [name]);
@@ -105,7 +116,9 @@ fn driver_roots_respect_definition_and_input_kind() {
     kani::cover!(!archive && lld && requested_here && class == 2 && section == 1, "LLD skips the same definition");
     kani::cover!(!archive && !lld && !requested_here && class == 2 && section == 1, "other external definition");
     kani::cover!(archive && expected && lld && requested_here, "LLD -u library request");
-    kani::cover!(archive && expected && !lld, "GNU -u library request");
+    kani::cover!(archive && requested_here && !lld, "GNU -u library request");
+    kani::cover!(!archive && !lld && optional && class == 2 && section == 1, "optional prefix skips a GNU object");
+    kani::cover!(archive && optional && lld, "optional prefix reaches the library");
     kani::cover!(!archive && !lld && requested_here && class == 2 && section == 0, "undefined external");
     kani::cover!(!archive && !lld && requested_here && class == 3 && section == 1, "local definition");
 }

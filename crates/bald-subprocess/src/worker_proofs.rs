@@ -6,11 +6,19 @@ include!("worker_handles.rs");
 
 static OUT: AtomicUsize = AtomicUsize::new(0);
 static ERR: AtomicUsize = AtomicUsize::new(0);
+static COUNT: AtomicUsize = AtomicUsize::new(0);
 static WITNESS: AtomicUsize = AtomicUsize::new(0);
 static CLOSED: AtomicBool = AtomicBool::new(false);
 
-fn caller_handles() -> [InheritedCallerHandle; 2] {
-    [InheritedCallerHandle(OUT.load(Relaxed)), InheritedCallerHandle(ERR.load(Relaxed))]
+fn caller_handles() -> Vec<InheritedCallerHandle> {
+    let mut handles = Vec::with_capacity(2);
+    if COUNT.load(Relaxed) > 0 {
+        handles.push(InheritedCallerHandle(OUT.load(Relaxed)));
+    }
+    if COUNT.load(Relaxed) == 2 {
+        handles.push(InheritedCallerHandle(ERR.load(Relaxed)));
+    }
+    handles
 }
 
 type HANDLE = usize;
@@ -42,7 +50,10 @@ fn spawn_inheriting(_: &Path, pipe: NotifyPipe, callers: &[InheritedCallerHandle
 #[kani::unwind(4)]
 fn a_listed_worker_never_closes_an_unrelated_handle() {
     let (out, err, witness, pipe): (usize, usize, usize, usize) = kani::any();
-    // Two distinct inheritable handles after the parent's deduplication.
+    // Filtering and deduplication yield zero, one or two distinct handles.
+    let count: usize = kani::any();
+    kani::assume(count <= 2);
+    COUNT.store(count, Relaxed);
     kani::assume(out != 0 && err != 0 && out != err);
     OUT.store(out, Relaxed);
     ERR.store(err, Relaxed);
@@ -56,11 +67,15 @@ fn a_listed_worker_never_closes_an_unrelated_handle() {
     for value in child.values.into_iter().flatten() {
         InheritedCallerHandle(value).close(child.pipe, &ours);
     }
-    let inherited = !listed && (out == witness || err == witness);
+    let first = !listed && count >= 1;
+    let second = !listed && count == 2;
+    let inherited = (first && out == witness) || (second && err == witness);
     let protected = witness == pipe.0 || witness == ours[0] || witness == ours[1];
     assert!(CLOSED.load(Relaxed) == (inherited && !protected));
-    assert!(child.values == if listed { [None, None] } else { [Some(out), Some(err)] });
-    kani::cover!(listed && witness == out && !protected, "listed worker reused a caller's handle value");
+    assert!(child.values == [first.then_some(out), second.then_some(err)]);
+    kani::cover!(!listed && count == 0, "no caller handles inherited");
+    kani::cover!(count == 1 && inherited && !protected, "one deduplicated caller handle closed");
+    kani::cover!(listed && count > 0 && witness == out && !protected, "listed worker reused a caller's handle value");
     kani::cover!(inherited && witness == err && !protected, "fallback closes inherited stderr");
     kani::cover!(inherited && witness == ours[0], "worker's standard handle survives");
     kani::cover!(inherited && witness == pipe.0, "notification pipe survives");

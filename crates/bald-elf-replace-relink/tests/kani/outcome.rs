@@ -21,10 +21,10 @@ mod outcome {
     struct Record(Option<(u32, Option<u8>)>);
     impl Record {
         fn placed(&mut self, elapsed: u32) {
-            self.0 = Some((elapsed, None));
+            assert!(self.0.replace((elapsed, None)).is_none());
         }
         fn refused_for(&mut self, elapsed: u32, reason: &u8) {
-            self.0 = Some((elapsed, Some(*reason)));
+            assert!(self.0.replace((elapsed, Some(*reason))).is_none());
         }
     }
     struct Sink(Vec<u8>);
@@ -37,7 +37,7 @@ mod outcome {
     #[kani::proof]
     #[kani::unwind(5)]
     fn placement_success_replays_the_retained_sequence_once() {
-        let warnings: [u8; 3] = kani::any();
+        let warnings: [u8; 4] = kani::any();
         let count: usize = kani::any();
         kani::assume(count <= warnings.len());
         let elapsed: u32 = kani::any();
@@ -46,13 +46,20 @@ mod outcome {
         let attempt = Attempt { began: Clock(elapsed), changes: Changes { cache } };
         let placed = refusal.map_or(Ok(()), Err);
         let mut spaced = Record::default();
-        let mut diagnostics = Sink(Vec::new());
+        // A prior diagnostic must survive both a refusal and a replay.
+        let prior: Option<u8> = kani::any();
+        let mut diagnostics = Sink(Vec::with_capacity(5));
+        diagnostics.0.extend(prior);
+        let start = usize::from(prior.is_some());
         include!("../../src/outcome.rs");
 
         assert!(spaced.0 == Some((elapsed, refusal)));
-        let expected = if refusal.is_none() { count } else { 0 };
+        let replayed = if refusal.is_none() { count } else { 0 };
+        let expected = start + replayed;
         assert!(diagnostics.0.len() == expected);
-        assert!(diagnostics.0 == warnings[..expected]);
+        assert!(diagnostics.0[..start] == *prior.as_slice());
+        assert!(diagnostics.0[start..] == warnings[..replayed]);
+        kani::cover!(replayed == 4 && prior == Some(warnings[0]), "append all four even after identical text");
         kani::cover!(count == 3 && refusal.is_some(), "declined attempt leaves the full link to report warnings");
         kani::cover!(count == 0 && refusal.is_none(), "success without warnings");
         kani::cover!(

@@ -68,14 +68,14 @@ pub fn read_claims(input: &mut impl Read, mut claim: impl FnMut(&str, Vec<u8>, b
         ensure!(used <= 1, "invalid isolated LTO use flag");
         Ok((name, data, used != 0))
     });
-    drain_batch(frames, |(name, data, used)| claim(&name, data, used))
+    drain_batch(Ok(()), frames, |(name, data, used)| claim(&name, data, used))
 }
 
 fn drain_batch<T, E>(
+    mut result: Result<(), E>,
     frames: impl Iterator<Item = Result<T, E>>,
     mut claim: impl FnMut(T) -> Result<(), E>,
 ) -> Result<(), E> {
-    let mut result = Ok(());
     for frame in frames {
         let frame = frame?;
         if result.is_ok() {

@@ -69,31 +69,41 @@ fn owner_follows_selected_definitions_in_link_order() {
     kani::assume(strong <= 3); // 3 means all weak, no duplicate strong definitions.
     let rank: [usize; 3] = kani::any();
     kani::assume(rank[0] != rank[1] && rank[1] != rank[2] && rank[0] != rank[2]);
-    let incumbent: bool = kani::any();
-    let mut owner = FxHashMap(x, incumbent.then_some(ObjectIndex(0)));
+    let known: [bool; 3] = kani::any();
+    let incumbent = kani::any::<bool>().then(|| usize::from(kani::any::<u8>() % 3));
+    let mut owner = FxHashMap(x, incumbent.map(ObjectIndex));
     let objects = [0, 1, 2].map(|i| {
         let binding = if i == strong { STB_GLOBAL } else { STB_WEAK };
         Object { name: x, symbols: [Symbol { name: 0, info: binding << 4, other: 0, shndx: 1, value: 0, size: 1 }] }
     });
     let defines = selected.map(|present| FxHashSet(present.then_some(x)));
-    let result = elect(objects.iter(), &defines, &mut owner, &|i| Some(LinkOrder(rank[i.0])));
-    assert!(result.is_ok());
+    let result = elect(objects.iter(), &defines, &mut owner, &|i| known[i.0].then_some(LinkOrder(rank[i.0])));
     let winner = owner.get(x).map(|i| i.0);
-    let pinned = incumbent && selected[0];
+    let pinned = incumbent.is_some_and(|i| selected[i]);
+    // Order matters exactly when two or more selected weak candidates
+    // precede the first selected strong one. A live incumbent skips election.
+    let stop = (0..3).find(|&i| selected[i] && i == usize::from(strong)).unwrap_or(3);
+    let prefix = |i: usize| i < stop && selected[i];
+    let ambiguous = (0..3).filter(|&i| prefix(i)).count() > 1 && (0..3).any(|i| prefix(i) && !known[i]);
+    assert!(result.is_err() == (!pinned && ambiguous));
+    if result.is_err() {
+        assert!(winner == incumbent);
+        return;
+    }
     if pinned || !selected.iter().any(|&s| s) {
-        assert!(winner == incumbent.then_some(0));
+        assert!(winner == incumbent);
     } else {
         let best = (0..3).filter(|&i| selected[i]).min_by_key(|&i| (u8::from(i != usize::from(strong)), rank[i]));
         assert!(winner == best);
     }
-    kani::cover!(pinned && strong == 2 && selected[2], "live incumbent defers promotion");
+    kani::cover!(pinned && incumbent == Some(0) && strong == 2 && selected[2], "live incumbent defers promotion");
     kani::cover!(
-        incumbent && !selected[0] && winner == Some(2) && strong == 2 && selected[1],
+        incumbent == Some(0) && !selected[0] && winner == Some(2) && strong == 2 && selected[1],
         "strong replaces stale owner"
     );
     kani::cover!(
-        !incumbent && strong == 3 && selected == [true; 3] && winner == Some(2),
+        incumbent.is_none() && strong == 3 && selected == [true; 3] && winner == Some(2),
         "third weak is first in link order"
     );
-    kani::cover!(!incumbent && !selected[0] && strong == 0 && winner == Some(1), "unselected strong ignored");
+    kani::cover!(incumbent.is_none() && !selected[0] && strong == 0 && winner == Some(1), "unselected strong ignored");
 }

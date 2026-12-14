@@ -1365,6 +1365,7 @@ name = "bald-eh-frame-rewrite"
 version = "2.0.0"
 dependencies = [
  "anyhow",
+ "bald-binary-read",
  "bald-error",
 ]
 

@@ -46,6 +46,7 @@ mod bald_output_io {
     }
     pub(crate) struct OutputTransaction {
         pub(super) slot: Cell<Option<(u16, u8)>>,
+        pub(super) attempted: Cell<bool>,
         pub(super) published: Cell<bool>,
         pub(super) publish_ok: bool,
     }
@@ -68,6 +69,7 @@ mod bald_output_io {
         }
         pub(super) fn publish(&self, _: &super::bald_par::Par) -> Result<(), ()> {
             assert!(self.slot.get().is_some());
+            assert!(!self.attempted.replace(true));
             self.published.set(self.publish_ok);
             self.publish_ok.then_some(()).ok_or(())
         }
@@ -101,6 +103,7 @@ fn declined_patch_releases_the_full_link_destination() {
     let (write_ok, required, staged, save_ok, parallel): (bool, bool, bool, bool, bool) = kani::any();
     let tx = bald_output_io::OutputTransaction {
         slot: Cell::new(None),
+        attempted: Cell::new(false),
         published: Cell::new(false),
         publish_ok: kani::any(),
     };
@@ -118,6 +121,8 @@ fn declined_patch_releases_the_full_link_destination() {
     });
     let image_ok = write_ok && tx.publish_ok;
     let accepted = image_ok && (!required || (staged && save_ok));
+    // Discard returns a slot but cannot undo an externally visible publish.
+    assert!(tx.attempted.get() == (write_ok && (!required || staged)));
     assert!(result.is_ok() == accepted);
     assert!(state.asked_to_save.get() == Some(image_ok && staged));
     assert!(result.ok().flatten() == if accepted && save_ok { state.staged } else { None });
@@ -129,6 +134,6 @@ fn declined_patch_releases_the_full_link_destination() {
     kani::cover!(image_ok && required && staged && !save_ok && !parallel, "ledger rename failed after image");
     kani::cover!(image_ok && required && staged && !save_ok && parallel, "joined staging then ledger failure");
     kani::cover!(accepted && !required && !save_ok, "optional state not saved");
-    kani::cover!(image_ok && required && !staged, "required staging failed");
+    kani::cover!(image_ok && required && !staged && !tx.attempted.get(), "required staging failed");
     kani::cover!(accepted && required, "both published");
 }

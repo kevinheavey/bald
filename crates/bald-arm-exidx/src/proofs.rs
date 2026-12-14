@@ -18,12 +18,43 @@ fn description() -> u32 {
     if kani::any() { 1 } else { 0x8000_0000 | kani::any::<u32>() }
 }
 
+// After any prefix of distinct, covered functions only the last
+// description affects elision. None is the initial state. External
+// references may have identical words but refer to different tables.
+fn check_merge_step() {
+    use super::{Description, Walk, unwind_kind};
+    let prior = match kani::any::<u8>() {
+        0 => None,
+        1 => Some(Description::CantUnwind),
+        2 => Some(Description::Table),
+        _ => Some(Description::Inline(kani::any::<u32>() | 0x8000_0000)),
+    };
+    let (word, relocated, merge): (u32, bool, bool) = kani::any();
+    let mut walk = Walk { last: prior, merge };
+    let keep = walk.keeps(unwind_kind(word, relocated));
+    let (next, expected) = if relocated || (word < 0x8000_0000 && word != 1) {
+        (Description::Table, true)
+    } else if word == 1 {
+        (Description::CantUnwind, prior != Some(Description::CantUnwind))
+    } else {
+        let inline = Description::Inline(word);
+        (inline, !merge || prior != Some(inline))
+    };
+    assert!(keep == expected);
+    assert!(walk.last == Some(next) && walk.merge == merge);
+    kani::cover!(
+        merge && prior == Some(Description::Table) && relocated && word == 1 && keep,
+        "a relocated CANTUNWIND word keeps a second table reference"
+    );
+}
+
 #[kani::proof]
 #[kani::stub(bald_error::internal, diagnostics::internal)]
 #[kani::stub(anyhow::__private::format_err, diagnostics::range)]
 #[kani::stub(<anyhow::Error as std::ops::Drop>::drop, diagnostics::drop)]
 #[kani::unwind(5)]
 fn exidx_merge_respects_every_boundary_and_terminal() {
+    check_merge_step();
     let table = kani::any::<u32>();
     kani::assume(table <= u32::MAX - 31);
     let [a, b, c, end] = kani::any::<[u32; 4]>();

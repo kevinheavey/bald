@@ -23,20 +23,21 @@ mod spelling {
             None
         }
     }
-    struct Script {
+    struct Script<'a> {
+        spelling: &'a [u8],
         global: bool,
         bare: bool,
     }
-    impl Script {
+    impl Script<'_> {
         fn classify_global<const REMEMBER: bool>(&self, globals: &[Global<'_>], i: usize) -> Option<()> {
-            assert!(!REMEMBER && globals[i].name() == b"f@@V");
+            assert!(!REMEMBER && globals[i].name() == self.spelling);
             self.global.then_some(())
         }
         fn classify(&self, name: &[u8]) -> Option<()> {
             if name == b"f" {
                 self.bare.then_some(())
             } else {
-                assert!(name == b"f@@V");
+                assert!(name == self.spelling);
                 self.global.then_some(())
             }
         }
@@ -51,8 +52,10 @@ mod spelling {
     #[kani::stub(bald_byte_search::find, find)]
     #[kani::unwind(5)]
     fn version_memo_cannot_change_a_rewritten_symtab_binding() {
-        let global = b"f@@V".as_slice();
-        let strip: bool = kani::any();
+        let default: bool = kani::any();
+        let global = if default { b"f@@V".as_slice() } else { b"f@V" };
+        let keep: bool = kani::any();
+        let lld: bool = kani::any();
         let fast: bool = kani::any();
         let defined: bool = kani::any();
         let binding = if kani::any() { STB_GLOBAL } else { STB_WEAK };
@@ -65,7 +68,8 @@ mod spelling {
             st_value: 0,
             st_size: 0,
         };
-        let (symbol, name) = symtab_record_unless(input, global, false, true, || !strip);
+        let (symbol, name) = symtab_record_unless(input, global, false, lld, || keep);
+        let strip = lld && !keep && (!defined || default);
         assert!(name == if strip { b"f".as_slice() } else { global });
         let records = &mut if fast {
             GlobalRecords::Fast(vec![Some(FastGlobalOut { symbol, name })])
@@ -77,7 +81,7 @@ mod spelling {
             g.def = Definition::LinkerDefined;
         }
         let resolution = &Resolution { globals: [g], inherited_version_nodes: None };
-        let script = &Script { global: kani::any(), bare: kani::any() };
+        let script = &Script { spelling: global, global: kani::any(), bare: kani::any() };
         let (par, files, cached_classes_current, hidden_local) = (Serial, (), true, false);
         include!("../../src/localize.rs");
 
@@ -89,6 +93,10 @@ mod spelling {
         kani::cover!(defined && strip && script.global && !script.bare && fast, "bare spelling is local");
         kani::cover!(defined && strip && !script.global && script.bare && !fast, "bare spelling stays global");
         kani::cover!(defined && !strip && !script.global && script.bare, "literal spelling uses the memo");
+        kani::cover!(
+            defined && !default && lld && !keep && script.global != script.bare,
+            "non-default definition keeps its suffix"
+        );
         kani::cover!(!defined && strip && !script.bare, "imports retain their binding");
     }
 }

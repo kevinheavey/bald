@@ -368,13 +368,14 @@ def main() -> int:
                 print(error, file=sys.stderr)
                 rc = 1
         elif args.parallel and crate in {
-            "bald-response", "bald-layout-bin-merge-scan", "bald-output-record-copy", "bald-validate-history",
+            "bald-response", "bald-args-parse-b", "bald-layout-bin-merge-scan",
+            "bald-output-record-copy", "bald-validate-history",
         }:
-            # The response frame and tokenizer each use several GiB.
+            # The response frame, tokenizer and X213 each use several GiB.
             # Merge decoder checks peak near 2.2 GiB and the record
             # queue harness alone needs more than 4 GiB. Keep the eight
             # history checks in pairs to bound concurrent solver memory.
-            jobs = "1" if crate == "bald-response" else "2"
+            jobs = "1" if crate in {"bald-response", "bald-args-parse-b"} else "2"
             rc = verify([*command, "--jobs", jobs, "--output-format=terse"], ROOT, env, expected)
         else:
             rc = verify([*command, *flags], ROOT, env, expected)

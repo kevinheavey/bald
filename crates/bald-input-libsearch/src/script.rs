@@ -4,6 +4,13 @@ fn matches_target(target: Target, found: Option<Target>) -> bool {
 }
 
 impl LibrarySearch<'_> {
+    /// Explicit paths precede lazy GNU defaults, including for script INPUTs.
+    pub fn all_dirs(&self, context: &InputContext<'_>) -> impl Iterator<Item = &PathBuf> {
+        self.dirs
+            .iter()
+            .chain(std::iter::once_with(move || self.defaults(context)).flatten().flat_map(|search| search.dirs.iter()))
+    }
+
     /// Probe a candidate for a script's `INPUT`/`GROUP` name: GNU ld skips
     /// one built for another target and searches on, as for `-l`.
     pub fn probe_script_input(
