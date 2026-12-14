@@ -45,3 +45,36 @@ fn gnu_auto_import_preserves_operand_ownership_and_the_first_pe_option() {
         }
     }
 }
+
+#[test]
+fn exclusions_append_to_the_right_list_and_consume_only_the_operand() {
+    for lld in [false, true] {
+        for joined in [false, true] {
+            for flag in ["--exclude-symbols", "--exclude-modules-for-implib"] {
+                let operand = ",λ:β,,z,z,:";
+                let mut pe = PeArgs {
+                    excluded_symbols: vec!["old".to_owned()],
+                    excluded_modules: vec!["old".to_owned()],
+                    ..PeArgs::default()
+                };
+                let arg = if joined { format!("{flag}={operand}") } else { flag.to_owned() };
+                let mut rest = (!joined).then_some(operand).into_iter().chain(["next"]);
+                assert!(
+                    pe::handle((&arg, &arg), &mut rest, lld, Some(true), &mut pe, &mut SizeErrors::default()).unwrap()
+                );
+                assert_eq!(rest.next(), Some("next"));
+                let (selected, other) = if flag == "--exclude-symbols" {
+                    (pe.excluded_symbols, pe.excluded_modules)
+                } else {
+                    (pe.excluded_modules, pe.excluded_symbols)
+                };
+                assert_eq!(other, ["old"]);
+                if lld {
+                    assert_eq!(selected, ["old", "λ:β", "z", "z", ":"]);
+                } else {
+                    assert_eq!(selected, ["old", "λ", "β", "z", "z"]);
+                }
+            }
+        }
+    }
+}

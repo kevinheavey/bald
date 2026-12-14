@@ -3,7 +3,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current catalog covers 211 harnesses with 933 goals. Native
+goals. The current catalog covers 213 harnesses with 944 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -1184,10 +1184,27 @@ missing GNU bloom probe.
   of a partial resident page. The historical scheduler failure is replayed
   separately.
 
+* [X212](../crates/bald-macho-core/tests/kani/patch_headers.rs) checks current
+  Mach-O placement, repair dispatch and the emitted section size for a matched
+  custom array. The allocation, prior visible size and proposed cursor span the full
+  field widths. An oversized cursor must fail. Otherwise the allocation stays fixed
+  and any required repair writes the cursor in little-endian order at the header's
+  size field. The proof supplies exact-array classification, fixed alignment and one
+  output slot. Losing the private tail exposes reserve bytes. This checks the live
+  path independently of the deleted plan cache.
+
+* [X213](../crates/bald-args-parse-b/src/exclusions.rs) checks the PE exclusion rule
+  on every Unicode scalar and compares the real split iterator against an
+  independent byte scanner on every three-byte ASCII operand under both drivers. The
+  complete ordered sequence of offsets and lengths distinguishes duplicates, empty
+  fields and embedded colons. A native test exercises joined and separate options,
+  Unicode names, list selection, appending and operand consumption. Restoring GNU
+  delimiters for LLD changes the resulting names.
+
 ## Production fault replay
 
 The [composition catalog](../scripts/kani-compositions.tsv) assigns
-one edit to each of the 211 harnesses. X01 through X21
+one edit to each of the 213 harnesses. X01 through X21
 require 65 explicit witnesses, including two new GC cases. X22 through
 X24 require seven, X25 through X27 ten and X28 through X36 thirty.
 X37 and X38 require seven more witnesses and X39 through X41 twelve.
@@ -1213,6 +1230,7 @@ X186 through X196 add 47.
 X197 through X198 add 9.
 X199 through X208 add 37.
 X209 through X211 add 19.
+X212 through X213 add 11.
 
 The sort equivalence proof now feeds two even addresses to the production
 ELF64 encoder and checks the reordered sites, first word and encoded
@@ -1239,6 +1257,16 @@ the intended assertion or validator diagnostic. The Kani workflow
 runs it on schedule and on dispatch with mutations enabled.
 
 ## Reproducing the checks
+
+For the [last five entries in the original sample](kani-regression-audit.md),
+the current-code probes have 30 named coverage goals. The two Mach-O
+replays also need the original Git history. They check ten more goals
+on the fixed commits and expect assertion failures on their parents.
+
+```sh
+python3 scripts/kani-mutations.py --exact X209 X210 X211 X212 X213
+python3 verification/macho_replay.py
+```
 
 X184–X198 cover 15 more distinct fixes from the [same sample](kani-regression-audit.md).
 The clean harnesses reached all 67 coverage goals. Each fault replay must

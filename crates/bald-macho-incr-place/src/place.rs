@@ -104,6 +104,8 @@ fn fail<T>(message: impl Into<String>) -> Result<T, Refusal> {
     Err(Refusal::Fail(bald_relink_reason::Decline::proof(message)))
 }
 
+include!("place/extent.rs");
+
 /// `old_bytes` reads the image; `new_imports` supplies new dylib ordinals.
 /// `linker_held` identifies metadata consumers; `required` names must stay defined.
 #[expect(clippy::too_many_arguments)]
@@ -641,10 +643,7 @@ pub fn prepare(
             && !(section.in_segment(bald_macho_types::Segment::Text)
                 && section.is_section(bald_macho_types::SectionKind::UnwindInfo))
         {
-            alignments_changed |= cursors[i] != state.section(i).cursor;
-            let size = section.extent.allocated();
-            let tail = size.checked_sub(cursors[i]).ok_or("custom section overflow")?;
-            section.extent = bald_macho_core::SectionExtent::checked(size, tail).unwrap();
+            update_exact_extent(&mut section.extent, state.section(i).cursor, cursors[i], &mut alignments_changed)?;
         }
         section.parts.sort_unstable_by_key(|(_, offset)| *offset);
     }

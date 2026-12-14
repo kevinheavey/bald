@@ -946,3 +946,8 @@ pub fn validate_id_capacities(
 fn text_eh_frame(segname: &str, sectname: &str) -> bool {
     bald_macho_types::Segment::Text.is(segname) && bald_macho_types::SectionKind::EhFrame.is(sectname)
 }
+
+#[cfg(kani)]
+mod patch_headers {
+    include!("../tests/kani/patch_headers.rs");
+}

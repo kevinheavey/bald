@@ -109,9 +109,7 @@ fn handle_option<'arg, I: Iterator<Item = &'arg str>>(
         }
         "--exclude-symbols" | "--exclude-modules-for-implib" => {
             let names = if option == "--exclude-symbols" { &mut pe.excluded_symbols } else { &mut pe.excluded_modules };
-            // GNU ld also separates names with `:`; lld-link's /exclude-symbols only with `,`.
-            let separators: &[char] = if lld { &[','] } else { &[',', ':'] };
-            names.extend(operand()?.split(separators).filter(|s| !s.is_empty()).map(str::to_owned));
+            names.extend(exclusion_names(operand()?, lld).map(str::to_owned));
         }
         "--export" => {
             let value = operand()?;
@@ -173,4 +171,15 @@ fn handle_option<'arg, I: Iterator<Item = &'arg str>>(
         _ => return Ok(false),
     }
     Ok(true)
+}
+
+// GNU ld also separates names with ':' while lld-link only uses ','.
+#[inline(always)]
+pub(super) fn exclusion_separator(lld: bool) -> impl Fn(char) -> bool {
+    move |ch| ch == ',' || (!lld && ch == ':')
+}
+
+#[inline(always)]
+pub(super) fn exclusion_names(value: &str, lld: bool) -> impl Iterator<Item = &str> {
+    value.split(exclusion_separator(lld)).filter(|s| !s.is_empty())
 }
