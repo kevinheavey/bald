@@ -2,6 +2,7 @@
 //! Account for them from a checked initial link of the same shape. Never use
 //! old bytes to discharge a live reference in the current link.
 #![forbid(unsafe_code)]
+pub mod image;
 use bald_validate_capture::Replay;
 use bald_validate_capture::members::Members;
 use bald_validate_elf::ReadError::Unsupported;

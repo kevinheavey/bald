@@ -100,8 +100,7 @@ pub fn verify<'a>(
     let mut coverage = Coverage { excluded_debug, ..Coverage::default() };
     let (bindings, dead) = select(&mut objects, request, gc, icf.is_some())?;
     coverage.checks.collection = gc;
-    let policy = crate::Policy { metadata: None, gc, fold: icf.is_some(), reserved, driver, replaced: false, header };
-    let (layout, counts) = crate::inventory(&objects, policy, &dead, 0, &Default::default())
+    let (layout, counts) = crate::inventory(&objects, options, None, &dead, 0, &Default::default())
         .map_err(classify!(bald_validate_placement))?;
     if objects.iter().flat_map(|o| &o.sections).any(|s| s.flags & 0x80 != 0 || s.name == b".preinit_array") {
         return Err(Unsupported("ordered library contribution".into()));
@@ -193,7 +192,7 @@ fn check(
     out: &Elf<'_>,
     locations: &BTreeMap<(usize, usize), Location>,
     exports: &bald_validate_dynsym::Library<'_>,
-    counts: &crate::Counts,
+    counts: &Coverage,
     pool: &bald_validate_merge::Pool,
 ) -> Result<bald_validate_got::Inventory, Error> {
     let mut relas = BTreeMap::<_, Vec<_>>::new();

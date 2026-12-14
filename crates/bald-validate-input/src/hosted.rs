@@ -136,6 +136,7 @@ pub fn executable(cmd: &Invocation, image: &[u8]) -> Result<(), ReadError> {
         || cmd.shared
         || !(cmd.no_incremental
             || cmd.incremental_crt()
+            || bald_validate_evidence::static_link::StaticProfile::eligible(cmd)
             || cmd.incremental && !cmd.eh_frame_hdr && cmd.gcc_plugin.is_none())
         || cmd.entry.as_deref().is_some_and(|s| s != "_start")
     {
