@@ -26,9 +26,14 @@ pub fn generated(name: &[u8]) -> bool {
     matches!(name, b".got" | b".got.plt")
 }
 
+/// Original ELF type, then how the checked output consumes this field.
+pub type Inventory = BTreeMap<u32, BTreeMap<&'static str, usize>>;
+
 /// A static image has no resolver. Its GOT PLT header is three zero words.
 #[derive(Debug, Default)]
 pub struct Table<'a> {
+    checked: Inventory,
+    normalized: BTreeMap<u32, usize>,
     got: Option<Section<'a>>,
     plt: bool,
     incremental: bool,
@@ -43,6 +48,33 @@ pub struct Table<'a> {
 }
 
 impl<'a> Table<'a> {
+    fn record(&mut self, kind: u32, disposition: &'static str) {
+        *self.checked.entry(kind).or_default().entry(disposition).or_default() += 1;
+    }
+
+    // Hosted GOT and TLS references are reduced to plain fields before
+    // checking. Transfer those counts back to the original ELF type.
+    pub fn normalized(&mut self, source: u32, kind: u32, disposition: &'static str) {
+        self.record(source, disposition);
+        if kind != tls::TLSDESC_CALL {
+            *self.normalized.entry(kind).or_default() += 1;
+        }
+    }
+
+    pub fn inventory(&mut self, fields: usize) -> Result<Inventory, Error> {
+        for (kind, n) in &self.normalized {
+            let counts = self.checked.entry(*kind).or_default();
+            let raw = counts.entry("field").or_default();
+            *raw = raw.checked_sub(*n).ok_or_else(|| Error::Contradiction("missing normalized field".into()))?;
+            counts.retain(|_, n| *n != 0);
+        }
+        self.checked.retain(|_, counts| !counts.is_empty());
+        if self.checked.values().flat_map(|counts| counts.values()).sum::<usize>() != fields {
+            return Err(Error::Contradiction("incomplete relocation inventory".into()));
+        }
+        Ok(std::mem::take(&mut self.checked))
+    }
+
     /// Paired GD and TLSDESC inputs must use a verified dynamic TLS
     /// slot rather than a fixed displacement.
     pub fn client() -> Self {
@@ -152,6 +184,14 @@ impl<'a> Table<'a> {
         target: u64,
     ) -> Result<Range<usize>, Error> {
         let (range, reference) = instruction::check(code, actual, base, r)?;
+        self.record(
+            r.kind,
+            match reference {
+                instruction::Reference::Slot(_) => "got_slot",
+                instruction::Reference::Immediate(_) => "immediate",
+                instruction::Reference::Direct(_) => "direct",
+            },
+        );
         let observed = match reference {
             // The thread displacement is invariant under load bias. A
             // PIE-local slot, on the other hand, has a RELATIVE write.

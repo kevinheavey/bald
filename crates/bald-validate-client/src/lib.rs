@@ -75,18 +75,6 @@ pub struct Client<'a> {
 }
 
 impl<'a> Client<'a> {
-    /// Convert independently validated GOT and shared TLS references
-    /// into ordinary signed fields. Only no-byte markers are removed.
-    pub fn fields(&self, file: usize, relas: &mut Vec<bald_validate_elf::Rela>) -> usize {
-        let markers = self.tls.fields(file, relas);
-        for r in relas {
-            if bald_validate_got::is_got(r.kind) && self.got(file, r.symbol).is_some() {
-                r.kind = elf::R_X86_64_PC32;
-            }
-        }
-        markers
-    }
-
     /// Dependency indices in breadth-first glibc lookup order.
     pub fn loaded(&self) -> &[usize] {
         &self.loaded

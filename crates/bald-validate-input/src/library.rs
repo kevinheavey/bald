@@ -12,7 +12,7 @@ pub fn check(
     exports: &bald_validate_dynsym::Library<'_>,
     sections: usize,
     expected_fields: usize,
-) -> Result<(), Error> {
+) -> Result<bald_validate_got::Inventory, Error> {
     let mut relas = BTreeMap::<_, Vec<_>>::new();
     for (file, object) in objects.iter().enumerate() {
         for &r in &object.relas {
@@ -39,14 +39,8 @@ pub fn check(
                 .ok_or_else(|| Error::Contradiction("truncated library contribution".into()))?;
             let mut rows = relas.remove(&(file, idx)).unwrap_or_default();
             rows.sort_by_key(|r| r.offset);
-            fields += exports.tls().fields(file, &mut rows);
-            for r in &mut rows {
-                if bald_validate_got::is_got(r.kind) && exports.through_got(file, r.symbol) {
-                    // A preemptible GOT load must still reach its checked
-                    // slot. All instruction bytes outside disp32 must match.
-                    r.kind = 2;
-                }
-            }
+            fields +=
+                crate::hosted::fields(file, &mut rows, &mut got, exports.tls(), |sym| exports.through_got(file, sym));
             fields += fields::check::<Error>(s.data, data, loc.address, &rows, &mut got, |r| {
                 exports
                     .tls()
@@ -67,5 +61,5 @@ pub fn check(
     if sections != checked || fields != expected_fields || !relas.is_empty() {
         return Err(Error::Contradiction("missing library contribution or field".into()));
     }
-    Ok(())
+    got.inventory(fields)
 }

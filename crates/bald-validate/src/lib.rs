@@ -6,7 +6,7 @@ use bald_validate_bindings::{Bindings, debug, gc};
 use bald_validate_capture::Replay;
 use bald_validate_elf::{Elf, ReadError, parse, properties};
 use bald_validate_got::fields;
-use bald_validate_input::plugin;
+use bald_validate_input::{hosted, plugin};
 use bald_validate_invocation::Invocation;
 use bald_validate_mapping as mapping;
 use bald_validate_placement::{Location, forward::Forwarders, ordinary::Layout};
@@ -39,10 +39,11 @@ pub struct Options<'a> {
 
 /// Nonempty input contributions, checked relocation fields and contributed bytes
 /// (including zero fill, excluding padding). Returned only after complete coverage.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Coverage {
     pub sections: usize,
     pub fields: usize,
+    pub checked: bald_validate_got::Inventory,
     pub bytes: u64,
     /// Live unwind descriptions, checked separately from ordinary contributions.
     pub frames: usize,
@@ -181,7 +182,7 @@ fn command(cmd: &Invocation, image: &[u8], initial: Option<retired::Pass<'_>>) -
     if cmd.uses_dsos() {
         let mode = options.pie.unwrap_or(bald_validate_pie::Mode::Rela);
         let options = Options { pie: None, ..options };
-        return bald_validate_input::hosted::with_client(cmd, |objects, request, owners| {
+        return hosted::with_client(cmd, |objects, request, owners| {
             let request = Some((request, cmd.pie || cmd.shared, mode));
             let context = Some((cmd, initial.map(|pass| (pass, owners))));
             check(&options, objects, image, None, request, context).map(|(c, ..)| c)
@@ -192,11 +193,11 @@ fn command(cmd: &Invocation, image: &[u8], initial: Option<retired::Pass<'_>>) -
         return Err(Error::Unsupported("dynamic interpreter or unwind table".into()));
     }
     if cmd.shared && (cmd.no_incremental || cmd.incremental) && cmd.entry.is_none() {
-        let request = bald_validate_input::hosted::library_request(cmd).map_err(output_error)?;
+        let request = hosted::library_request(cmd).map_err(output_error)?;
         let inputs: Vec<_> = cmd.inputs.iter().map(|i| i.bytes.as_ref()).collect();
         return validate_library(&options, &inputs, image, request).map(|(c, _)| c);
     }
-    bald_validate_input::hosted::executable(cmd, image).map_err(output_error)?;
+    hosted::executable(cmd, image).map_err(output_error)?;
     let selected = bald_validate_invocation::select_static(cmd)?;
     validate(&options, &selected, image)
 }
@@ -382,7 +383,7 @@ fn check<'a>(
     }
     .map_err(output_error)?;
     if let Some(cmd) = invocation {
-        bald_validate_input::hosted::check_output(cmd, &out).map_err(output_error)?;
+        hosted::check_output(cmd, &out).map_err(output_error)?;
     }
     if bindings.has_special_definitions(request.is_some())
         && (dynamic || options.reserved || options.replaced || options.emit_relocs || options.icf.is_some())
@@ -619,7 +620,8 @@ fn check<'a>(
                 let mut relas = std::mem::take(&mut tables[idx]);
                 relas.sort_by_key(|r| r.offset);
                 if let Some(client) = &client {
-                    coverage.fields += client.fields(file, &mut relas);
+                    coverage.fields +=
+                        hosted::fields(file, &mut relas, &mut got, &client.tls, |sym| client.got(file, sym).is_some());
                 }
                 let base = loc.address;
                 let via_got =
@@ -642,8 +644,7 @@ fn check<'a>(
                 coverage.fields += fields::check_tls::<Error>(pair, base, &relas, &mut got, via_got, explain, |r| {
                     let paired = bald_validate_got::tls::paired(r.kind);
                     if let Some(client) = &client
-                        && let Some(address) =
-                            bald_validate_input::hosted::field_target(client, file, r, fixed).map_err(output_error)?
+                        && let Some(address) = hosted::field_target(client, file, r, fixed).map_err(output_error)?
                     {
                         return Ok(address);
                     }
@@ -728,10 +729,12 @@ fn check<'a>(
             return Err(Error::Unsupported(format!("input {file}: relocation outside initialized contributions")));
         }
     }
+    let checked = got.inventory(coverage.fields)?;
     got.finish()?;
     if expected != coverage {
         return Err(Error::Contradiction(format!("incomplete scan, expected {:?}, checked {coverage:?}", expected)));
     }
+    coverage.checked = checked;
     coverage.folded = folded;
     coverage.dynamic_fields = iplt.finish().map_err(output_error)?;
     coverage.excluded_debug = excluded_debug;
@@ -850,7 +853,8 @@ pub fn validate_library_with_dependencies<'a>(
         dependencies,
     )
     .map_err(output_error)?;
-    bald_validate_input::library::check(&objects, &out, &locations, &exports, coverage.sections, coverage.fields)?;
+    coverage.checked =
+        bald_validate_input::library::check(&objects, &out, &locations, &exports, coverage.sections, coverage.fields)?;
     coverage.frames = bald_validate_frames::check(&objects, &out, address, false)?;
     coverage.dynamic_fields = exports.preemptible().len() + exports.imports().len() + exports.tls().writes();
     Ok((coverage, exports))

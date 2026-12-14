@@ -165,3 +165,22 @@ pub fn field_target(
     };
     Ok(address)
 }
+
+/// A preemptible GOT load must reach its checked slot, with all bytes
+/// outside the displacement unchanged. Keep the source type in the audit.
+pub fn fields(
+    file: usize,
+    rows: &mut Vec<bald_validate_elf::Rela>,
+    got: &mut bald_validate_got::Table<'_>,
+    tls: &bald_validate_tls::shared::Plan,
+    through_got: impl Fn(usize) -> bool,
+) -> usize {
+    let markers = tls.fields(file, rows, |a, b| got.normalized(a, b, "dynamic_tls"));
+    for r in rows {
+        if bald_validate_got::is_got(r.kind) && through_got(r.symbol) {
+            got.normalized(r.kind, 2, "dynamic_got");
+            r.kind = 2; // R_X86_64_PC32
+        }
+    }
+    markers
+}
