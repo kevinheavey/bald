@@ -41,6 +41,10 @@ jobs:
   # Run the independent ThinLTO links concurrently, as on Linux. Only the
   # universal builder saves the shared compiler cache.
   build-release:
+    outputs:
+      universal: ${{ steps.validated.outputs.universal }}
+      elf: ${{ steps.validated.outputs.elf }}
+      macho-pe-wasm: ${{ steps.validated.outputs.macho-pe-wasm }}
     permissions:
       contents: read
       actions: read
@@ -49,7 +53,8 @@ jobs:
       matrix:
         group: [universal, elf, macho-pe-wasm]
     runs-on: macos-15
-    timeout-minutes: 90
+    # Allow the last builder time for both the build and acceptance.
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-macos
@@ -59,8 +64,43 @@ jobs:
         with:
           group: ${{ matrix.group }}
 
+      - name: Check whether the other release builders have finished
+        id: ready
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GROUP: ${{ matrix.group }}
+          BUILDERS: ${{ strategy.job-total }}
+        run: |
+          # The attempt includes successful siblings retained on a partial rerun.
+          # If builders finish together or the API is unavailable, use the fallback.
+          if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" |
+              jq -e --arg self "$GITHUB_JOB ($GROUP)" --argjson total "$BUILDERS" '
+                [.jobs[] | select(.name | startswith("build-release ("))] |
+                length == $total and any(.name == $self) and
+                all(.name == $self or .conclusion == "success")
+              ' >/dev/null; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Run macOS acceptance on this builder
+        if: steps.ready.outputs.ready == 'true'
+        uses: ./.github/actions/validate-prebuilt
+        with:
+          local-group: ${{ matrix.group }}
+      - name: Record successful acceptance for this attempt
+        id: validated
+        if: steps.ready.outputs.ready == 'true'
+        env:
+          GROUP: ${{ matrix.group }}
+        run: echo "$GROUP=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
   macos:
     needs: build-release
+    # A retained builder's output from a previous attempt cannot cover a new build.
+    if: >-
+      needs.build-release.outputs.universal != github.run_attempt &&
+      needs.build-release.outputs.elf != github.run_attempt &&
+      needs.build-release.outputs.macho-pe-wasm != github.run_attempt
     # Apple silicon: arm64 output runs natively, x86-64 through Rosetta.
     runs-on: macos-15
     timeout-minutes: 90
@@ -70,13 +110,3 @@ jobs:
       - name: LLVM tools
         run: echo "$(brew --prefix llvm@18)/bin" >> "$GITHUB_PATH"
       - uses: ./.github/actions/validate-prebuilt
-      - name: Real Mach-O applications
-        run: |
-          uv run --script scripts/real-macho.py \
-            --require rust \
-            --require llvm \
-            --require cpp_thread \
-            --require objc \
-            --require objc_cat \
-            --require swift \
-            --require swift_dynamic

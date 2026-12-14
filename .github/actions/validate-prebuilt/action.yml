@@ -47,3 +47,15 @@ runs:
         else
           scripts/test-all.sh --release-checks prebuilt
         fi
+    - name: Real Mach-O applications
+      if: runner.os == 'macOS'
+      shell: bash
+      run: |
+        uv run --script scripts/real-macho.py \
+          --require rust \
+          --require llvm \
+          --require cpp_thread \
+          --require objc \
+          --require objc_cat \
+          --require swift \
+          --require swift_dynamic
