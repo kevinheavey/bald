@@ -1,5 +1,7 @@
 mod compat;
 mod core;
+#[cfg(kani)]
+mod exclusions;
 mod layout;
 mod pe;
 use anyhow::{Result, bail};

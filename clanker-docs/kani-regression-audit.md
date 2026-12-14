@@ -5,17 +5,18 @@ caught the selected fault in **10 of 100** cases. In 29 more, a related
 proof left out the relevant input, transition or observation. For 60 we
 found no applicable proof. One cache had already been removed.
 
-After the follow-up proofs, **95 of these same 100 faults** have direct
-counterexamples. One other case has a related check at a lower level.
-The count includes the original ten and 85 distinct follow-up fixes.
-[The previous 30](kani-compositions.md#historical-linker-decisions-across-formats)
-include 24 previously missing cases and six previously partial cases.
-[The latest 15](kani-compositions.md#historical-replays-beyond-80)
-close 8 gaps and strengthen 7 partial checks.
+After the follow-up proofs, **96 of these same 100 faults** have direct
+counterexamples in the current implementation. That includes the original
+ten and 86 distinct follow-up fixes. The last direct catch, bc8e614b99,
+checks how MinGW splits excluded names. A colon inside a name is a
+separator under GNU ld and part of the name under LLD.
 
-The direct count excludes the two [historical Mach-O replays](#historical-mach-o-replays)
-and two corrections to the original audit. The MinGW exclusion parser
-(bc8e614b99) is still open.
+The other four entries now have explicit outcomes. Two [historical
+Mach-O replays](#historical-mach-o-replays) catch the original bugs on
+the parent commits, but the cache or transition involved has since
+disappeared. Two [corrections](#corrections-to-the-original-sample)
+explain why the page-size and map-file entries cannot support the
+original claims. Neither group contributes to the 96.
 
 Several misses occurred between stages. For example, the old COFF proof
 checked whether an entry fit in a sorted run. A section with two dollar
@@ -166,6 +167,7 @@ and an expected assertion failure. All bounds below are part of the result.
 | 11362691e1 | Partial | X196 catches an explicit Wasm table displacing the implicit call target at index zero |
 | cfa78535b3 | Gap | X197 catches stale debug ranges when an unchanged object regains a live section |
 | 9f55df78a7 | Partial | X198 catches dropping an unchanged caller when a rebuilt archive is absent from the link list |
+| bc8e614b99 | Gap | X213 catches splitting MinGW LLD names at colons by checking all output ranges in order |
 
 The direct replays above caught restored historical decisions.
 X52 tests admission because the current type cannot hold the nil index.
@@ -204,7 +206,9 @@ temporary crates without changing the checkout.
   Saving and applying the section must preserve the allocation, private
   tail and visible header size while retaining the new input part. Names
   are interned and storage transports every saved field unchanged. The
-  parent reports the reserved bytes as visible content.
+  parent reports the reserved bytes as visible content. The current
+  [X212](kani-compositions.md#revisiting-the-final-five-entries) checks
+  incremental placement through the header repair instead.
 * [b2a5fe632e](../verification/macho_overlay_replay.rs) uses the former
   limit change, write path, chunk scheduler and partial copy. The model
   supplies one resident page of one to four bytes. The request stays
