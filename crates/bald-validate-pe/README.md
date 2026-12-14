@@ -76,8 +76,10 @@ The client check alone cannot say which DLL the operating system will load.
 
 The harness option `--debug` builds the EXE from CodeView objects with
 `/debug /pdb:app.pdb`. Add `--pdb app.pdb` to the Rust EXE command.
-The DLL command is unchanged. A CodeView input or PE debug directory
-without a supplied PDB fails validation.
+The DLL command is unchanged. A PE debug directory or CodeView debug
+information requires a PDB. Clang 22 also emits compiler identification
+without `-g`. A relocation-free, non-COMDAT `.debug$S` containing only
+an empty object name and an x64 compiler version does not require a PDB.
 
 The [PDB reader](src/pdb.rs) checks the PE debug record's file offset,
 RVA, absolute path, RSDS GUID and age against the MSF 7 side file. It
