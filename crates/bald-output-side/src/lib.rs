@@ -1,6 +1,6 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_input_cache_io::stat_path;
-use std::io::Write as _;
+use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 
 /// Record published paths, including ctime so replacing or restoring a file
@@ -179,16 +179,7 @@ pub fn save_with(path: &Path, write: impl FnOnce(&mut std::fs::File) -> std::io:
     bald_atomic_write::replace_with(path, write).ok()
 }
 
-pub fn read_bounded<const MAXIMUM: usize>(path: &Path) -> Option<Vec<u8>> {
-    use std::io::Read;
-    let file = bald_input_cache_io::open_regular::<false>(path).ok()?;
-    if file.metadata().ok()?.len() > MAXIMUM as u64 {
-        return None;
-    }
-    let mut bytes = Vec::new();
-    file.take(MAXIMUM as u64 + 1).read_to_end(&mut bytes).ok()?;
-    (bytes.len() <= MAXIMUM).then_some(bytes)
-}
+include!("read_bounded.rs");
 
 #[cfg(test)]
 mod tests {

@@ -60,33 +60,73 @@ fn repeated_types_reuse_the_first_step() {
     assert!(fourth == (d == a).then_some(x).or((d == b).then_some(y)).or((d == c).then_some(z)));
 }
 
-// Two arbitrary disjoint deferred sections in either job order. Their
+// Up to three arbitrary disjoint deferred sections in any job order. Their
 // boundaries cannot split the first-pass fields at 1..3 and 4..6.
 #[kani::proof]
 #[kani::unwind(4)]
 fn deferred_section_sentinels_count_reloc_once() {
+    use bald_pe_image_layout::layout::next_section_number;
+    use bald_pe_relocation_routing::absolute_section_number;
+
+    let count: usize = kani::any();
+    let reloc: bool = kani::any();
+    let maximum = usize::from(u16::MAX);
+    if count != 0 {
+        let Ok(number) = next_section_number(count - 1) else {
+            assert!(count > maximum);
+            kani::cover!(count == maximum + 1, "initial layout rejects too many sections");
+            return;
+        };
+        assert!(usize::from(number) == count);
+    }
+    if reloc {
+        let Ok(number) = next_section_number(count) else {
+            assert!(count == maximum);
+            kani::cover!(count == maximum, "no room for the relocation header");
+            return;
+        };
+        assert!(usize::from(number) == count + 1);
+    }
+    let total = count + usize::from(reloc);
+    assert!(total <= maximum);
+    let rtype = if kani::any() { 10 } else { 13 };
+    let provisional = absolute_section_number(count, rtype).unwrap().to_le_bytes();
+    let rewritten_value = absolute_section_number(total, rtype).unwrap().to_le_bytes();
+    // The 16-bit sentinel, unlike the header count, wraps at 65536.
+    let final_value = ((total + 1) as u16).to_le_bytes();
+
     let boundary = || {
         let n: usize = kani::any();
         kani::assume(n <= 7 && n != 2 && n != 5);
         n
     };
-    let mut rewritten = [boundary()..boundary(), boundary()..boundary()];
-    let [a, b] = &rewritten;
-    kani::assume(!a.is_empty() && !b.is_empty() && (a.end <= b.start || b.end <= a.start));
-    let left = a.contains(&1) || b.contains(&1);
-    let right = a.contains(&4) || b.contains(&4);
-    let reversed = a.start == 4 && b.end == 4;
-    let count: u16 = kani::any();
-    let reloc: bool = kani::any();
-    kani::assume(count > 0 && count <= u16::MAX - 2);
-    let provisional = (count + 1).to_le_bytes();
-    let final_value = (count + 1 + u16::from(reloc)).to_le_bytes();
-    let [x, y] = if left { final_value } else { provisional };
-    let [z, w] = if right { final_value } else { provisional };
+    let mut ranges = [boundary()..boundary(), boundary()..boundary(), boundary()..boundary()];
+    let jobs: usize = kani::any();
+    kani::assume(jobs <= ranges.len());
+    let rewritten = &ranges[..jobs];
+    let (mut left, mut right) = (false, false);
+    for (index, job) in rewritten.iter().enumerate() {
+        kani::assume(!job.is_empty());
+        for prior in &rewritten[..index] {
+            kani::assume(prior.end <= job.start || job.end <= prior.start);
+        }
+        left |= job.contains(&1);
+        right |= job.contains(&4);
+    }
+    let reversed = jobs == 2 && rewritten[0].start == 4 && rewritten[1].end == 4;
+    let middle_last = jobs == 3 && rewritten[0].start > rewritten[2].start && rewritten[1].start < rewritten[2].start;
+    let [x, y] = if left { rewritten_value } else { provisional };
+    let [z, w] = if right { rewritten_value } else { provisional };
     let [p, q, r]: [u8; 3] = kani::any();
     let mut file = [p, x, y, q, z, w, r];
     let mut sites = vec![4, 1];
-    super::discard_rewritten(&mut sites, &mut rewritten);
+    // Fixed slice lengths keep the large-input sort paths out of the proof.
+    match jobs {
+        0 => super::discard_rewritten(&mut sites, &mut []),
+        1 => super::discard_rewritten(&mut sites, &mut ranges[..1]),
+        2 => super::discard_rewritten(&mut sites, &mut ranges[..2]),
+        _ => super::discard_rewritten(&mut sites, &mut ranges),
+    }
     super::finish_absolute_sections(&mut file, &sites, reloc);
     assert!([file[1], file[2]] == final_value);
     assert!([file[4], file[5]] == final_value);
@@ -98,6 +138,9 @@ fn deferred_section_sentinels_count_reloc_once() {
     if !right {
         assert!(sites[0] == 4);
     }
+    kani::cover!(reloc && middle_last && left && right, "middle section rewritten last");
+    kani::cover!(reloc && total == maximum && left && !right, "sentinel wraps on rewrite and increment");
+    kani::cover!(!reloc && count == maximum && jobs == 0, "maximum count without relocations");
     kani::cover!(reloc && reversed && !left, "adjacent reversed jobs rewrite only the right field");
     kani::cover!(reloc && left && right, "both fields final");
     kani::cover!(reloc && !left && !right, "both fields provisional");

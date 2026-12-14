@@ -120,6 +120,39 @@ fn lld_ignores_augmentation_after_r() {
     linked(&dir, "ld.lld", &["x.o", "-o", "out", "--eh-frame-hdr"]);
 }
 
+/// The scanner and the absolute-to-relative converter must agree on a
+/// ten-byte SLEB128 spelling of -8. Its final 0x7f is sign extension.
+#[test]
+fn gnu_pie_converts_an_absolute_fde_after_padded_signed_alignment() {
+    let dir = scratch_dir();
+    assemble(
+        &dir,
+        "padded",
+        r#".text
+        .globl _start
+        _start: ret
+        .section .eh_frame,"a",@unwind
+        cie: .long 1f-0f
+        0: .long 0
+        .byte 4
+        .asciz "zR"
+        .byte 8,0,1
+        .byte 0xf8,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0x7f
+        .byte 16,1,0
+        .balign 8
+        1: .long 3f-2f
+        2: .long 2b-cie
+        .quad _start,1
+        .byte 0
+        .balign 8
+        3:"#,
+    );
+    linked(&dir, "ld", &["padded.o", "-pie", "--no-dynamic-linker", "--eh-frame-hdr", "-o", "out"]);
+    let image = dir.join("out");
+    let start = bald_test_support_base::elf_tools::sym_addr(&image, "_start");
+    assert_eq!(fdes(&image), [(start, start + 1)]);
+}
+
 /// GNU ld 2.42 and 2.44 refuse an absolute 4-byte FDE pc_begin (`R_X86_64_32`,
 /// CIE encoding sdata4) in a shared library or PIE: "relocation R_X86_64_32
 /// against symbol `_start' can not be used when making a shared object;

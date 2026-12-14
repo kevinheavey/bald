@@ -280,3 +280,49 @@ fn a_deleted_implicit_manifest_requires_its_sealed_generation() {
         }
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn unavailable_cache_proof_reports_the_pdb_hard_link() {
+    use std::os::unix::fs::MetadataExt as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let output = dir.path().join("app.exe");
+    let pdb = dir.path().join("app.pdb");
+    std::fs::write(&output, b"image").unwrap();
+    std::fs::write(&pdb, b"symbols").unwrap();
+    let storage = LinkStorage::new();
+    let mode = CacheMode::Path(dir.path().join("cache"));
+    let session = open_for_output(&storage, &mode, &output, 7, 8, 0, true).unwrap();
+    let handles = CacheHandles::new(Some(&session));
+    let cache = handles.recorder();
+    let path = proof_path(cache.read()).unwrap();
+    let common = common(&output);
+    let options = PeArgs { pdb: Some(pdb.clone()), ..Default::default() };
+    let transaction = OutputTransaction::default();
+    let diagnostics = Diagnostics::default();
+    let request = &request(&common, &transaction, &options, &diagnostics);
+    assert!(request.cache_side_outputs().contains(&pdb));
+    let check = |expected: &str| {
+        let stats = true;
+        let mut diagnostic = None;
+        macro_rules! eprintln {
+            ($message:literal) => {
+                assert!(diagnostic.replace($message).is_none())
+            };
+        }
+        let proof = bald_test_support_par::par(|par| {
+            let proof = include!("../../bald-pe-driver-relink/src/side_proof.rs");
+            Some(proof)
+        });
+        assert!(proof.is_none());
+        assert_eq!(diagnostic, Some(expected));
+    };
+    assert!(!path.exists());
+    check("bald: fast relink declined: PE side outputs changed or proof unavailable");
+    std::fs::hard_link(&pdb, dir.path().join("uplift.pdb")).unwrap();
+    let linked = "bald: fast relink declined: the output or PDB has other hard links";
+    check(linked);
+    std::fs::File::create(&path).unwrap().set_len((1 << 20) + 1).unwrap();
+    check(linked);
+}

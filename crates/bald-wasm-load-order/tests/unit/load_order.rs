@@ -277,12 +277,9 @@ fn signature_miss_extracts_a_provider_without_a_pending_reference() {
     // The main file needs names 1 and 0. Member 0 satisfies 1 and
     // needs 2 from member 1. Both members also define 0. Member 2
     // only offers 0, whose pending reference went to the first member.
-    for (called, weak_reference, weak_definition, extract) in [
-        (true, false, true, true),
-        (false, false, true, false),
-        (true, true, true, false),
-        (true, false, false, false),
-    ] {
+    for (called, weak_reference, weak_definition, extract) in
+        [(true, false, true, true), (false, false, true, false), (true, true, true, false), (true, false, false, false)]
+    {
         let mut symbols = Symbols::default();
         let mut main = symbols.start(0);
         main.push(Symbol::new(1, 0, false));
@@ -370,4 +367,65 @@ fn a_long_offer_chooses_one_trigger_and_then_extracts_earlier_providers() {
     let earlier = (0..LAST).rev().map(|id| (id, Some(id)));
     assert!(replay.extractions.iter().copied().eq(lazy.chain(trigger).chain(earlier)));
     assert!(replay.unselected.iter().copied().eq((0..LAST).rev().map(|id| (id, id))));
+}
+
+#[test]
+fn a_nested_reference_neither_reopens_the_caller_nor_extracts_a_competing_provider() {
+    // File 0 calls x as A. File 1 defines x as B, so the first provider
+    // stays lazy. File 2 selects A again. The last provider offers x and
+    // b, but before defining either it needs the earlier provider of y.
+    for (unfilled, needs_b) in [(true, false), (true, true), (false, true)] {
+        for [first, last] in [[0, 1], [1, 0]] {
+            for back in [0, 1] {
+                let mut symbols = Symbols::default();
+                let mut main = symbols.start(0);
+                main.push(Symbol::new(0, 0, false));
+                if needs_b {
+                    main.push(Symbol::new(1, 1, false));
+                }
+                symbols.start(1).push(Symbol::new(0, 0, true).with_weak(true));
+                symbols.start(2).push(Symbol::new(0, 0, true).with_weak(unfilled));
+                let mut child = symbols.start(3);
+                child.push(Symbol::new(back, 0, false));
+                child.push(Symbol::new(1 - back, 1, false));
+                child.push(Symbol::new(2, 2, true));
+                let mut caller = symbols.start(4);
+                caller.push(Symbol::new(2, 7, false));
+                caller.push(Symbol::new(first, 8, true));
+                caller.push(Symbol::new(last, 9, true));
+
+                let trigger = if unfilled && needs_b { first } else { usize::from(needs_b) };
+                let replay = order(&Input {
+                    trace: false,
+                    eager: 3,
+                    positions: &[2, 2, 3],
+                    definitions: &[&[0], &[2], &[first, last]],
+                    provider: &|id| Some([0, 2, 1][id]),
+                    members: &[None, Some(3), Some(4)],
+                    symbols: &symbols,
+                    bitcode: &Symbols::default(),
+                    bitcode_positions: &[],
+                    bitcode_members: &[None; 3],
+                    selected_for: &[None, Some(2), Some(trigger)],
+                    roots: &[],
+                    generated: &[],
+                    active: &[true; 5],
+                    names: 3,
+                    libraries: &[],
+                    variants: &[
+                        Variant { file: 0, position: 0, class: 0, called: true },
+                        Variant { file: 1, position: 0, class: 1, called: false },
+                        Variant { file: 2, position: 0, class: 0, called: false },
+                        Variant { file: 3, position: back as u32, class: 0, called: true },
+                        Variant { file: 4, position: 1 + first as u32, class: 0, called: false },
+                    ],
+                });
+                assert_eq!(replay.extractions, [(0, None), (1, None), (2, Some(trigger)), (1, Some(2))]);
+                assert!(replay.unselected.is_empty());
+                assert_eq!(replay.suspensions, [(4, 7, 3)]);
+                assert_eq!(replay.parse.comdats(), [0, 1, 2, 4, 3]);
+                assert_eq!(replay.list.layout(), [0, 1, 2, 3, 4]);
+            }
+        }
+    }
 }

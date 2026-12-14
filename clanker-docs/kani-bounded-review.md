@@ -3,7 +3,8 @@
 The [original review](kani-generality.md#bounded-property-63) classified 63
 historical fixes as bounded. This pass started at `d84cbb3f1a`. It changes
 the evidence for 44 cases. Two others had already changed since the frozen
-review. The last table records the 17 decisions we left alone.
+review. The 17 cases retained in that pass are covered by a
+[follow-up](#follow-up-on-the-remaining-17) below.
 
 We prioritized a bound when one more item could change the result, a fixed
 input made two different decisions indistinguishable, or a small piece of
@@ -119,7 +120,7 @@ These are review findings, without a claim that a new mutant passed.
 | X185 | Two decoded fields with descending and overlapping windows. | Connect section admission and wire decoding to the byte edits. |
 | X187 | Exact replay of two words in both override orders. | Find an explicit option later in a nested response. |
 
-## Verification results
+## Verification results for the first pass
 
 Kani 0.68.0 verified 50 clean harnesses and reached all 268 explicit
 goals. These include 44 numbered compositions, the two signed alignment
@@ -176,3 +177,117 @@ cargo kani --lib -Z stubbing -p bald-elf-replace-state \
   --harness replay_commits_the_accepted_delta_against_the_saved_count \
   --output-format terse --jobs 1
 ```
+
+## Follow-up on the remaining 17
+
+At `1c308ad6fb`, the proofs could pass even if the production code made
+each of the mistakes below. A mistake here is a deliberate edit in a
+disposable checkout. It does not mean the shipped linker had that bug.
+The [composition notes](kani-compositions.md) give the exact input bounds.
+
+| Case | Injected mistake | What distinguishes it now |
+| --- | --- | --- |
+| WAS4 | Look for a predecessor at or below the exclusive end. | After a single insertion the concrete map must skip a key at the query bound. A native test inserts 128 adjacent claims in reverse order. |
+| X44 | Only push child response frames at depth zero. | A nested selector can change an already expanded outer word on retry. |
+| X46–X47 | Search only the first eight bytes for a dollar sign. | Place a long name against a retained marker and check splits through 16 bytes. A native test uses a 256-byte namespace. |
+| X49 | Remove a restored call by swapping in the last deletion. | The three deletions following it must stay in order. |
+| X50 | Check only the first target when pruning branches. | The second branch alone can need a thunk. Both relocation identities must survive. |
+| X51 | Suppress competing extraction only for provided names. | A nested reference revisits an already defined name while its caller is suspended. |
+| X86–X87 | Always use the first or always the last AT expression. | Each LOAD uses its own cursor even when another has a higher AT. A native test separates them with PT_NOTE. |
+| X101 | Narrow a stream length before checking it. | Call the layout conversion with an arbitrary length, including 4 GiB, without allocating the payload. |
+| X102–X103 | Treat a single digit as the default or stop after the first object. | Vary numeric spelling and check each object's independent hotpatch flag and prior padding. |
+| X107 | Retry a failed temporary unlink. | Check the exact attempts and ownership across rollback and name reuse. |
+| X113 | Write the virtual address as the file offset. | Vary both origins independently for ARM and ARM64. |
+| X115 | Sort only the first two deferred ranges. | A third range can cover an earlier field. Separately check section numbers at their 16-bit limits. |
+| X144 | Stop looking past leading dashes after six bytes. | Vary twelve bytes and run the actual validator with up to 4,096 dashes in a Unix test. |
+| X155 | Accept a read one byte over the limit after a successful stat. | File growth can force the same fallback as a missing proof. A Unix test checks actual reads and hard links. |
+| X164 | Classify every name beginning with `.eh_frame` as a frame. | The separately live `.eh_frame_hdr` can be the only owner retaining debug info. |
+| X185 | Ignore the high offset scale bit in the CREL decoder. | Scaled wire offsets determine which bytes survive a real copy. A native test checks a Clang object with 125 relocation pairs. |
+| X187 | Scan only the first two replay words for a layout switch. | The third word can determine the layout, including after native expansion of nested files. |
+
+These remain bounded checks. In particular, the native exercises of actual
+file I/O, validator dispatch and complete Wasm replay cover selected inputs.
+The Wasm reservation and CREL checks supplement the existing proofs so
+that the wider abstract inputs remain covered.
+
+### Repeating the follow-up
+
+In the clean runs, 19 numbered proofs reached 137 goals. The WAS4 history
+and the related X149 replay added three each. The five companion proofs
+added 16 more, for **159 goals across 26 harnesses**. The old checks
+accepted the individual edits above. The revised proofs or their
+companions rejected them. All 21 catalog edits failed at their specified
+assertions. Some local runs omitted automatic assertion reachability
+checks. They still checked all named witnesses and loop unwinding.
+
+Use Kani 0.68.0 from a committed checkout. The last command includes
+other proofs in the same crates and checks the companion counts in
+[`kani-covers.toml`](../scripts/kani-covers.toml).
+
+```sh
+python3 scripts/kani-mutations.py --exact WAS4 X44 X46 X47 X49 X50 X51 X86 X87
+python3 scripts/kani-mutations.py --exact X101 X102 X103 X107 X113 X115 X144
+python3 scripts/kani-mutations.py --exact X149 X155 X164 X185 X187
+python3 scripts/kani.py bald-wasm-replace-check bald-pe-incr-suffix-order bald-pe-driver-lld-options bald-relink-lazy-layout
+```
+
+For an independent fault, change `offset.wrapping_shl(scale)` to
+`offset.wrapping_shl(scale & 1)` in the [CREL record
+decoder](../crates/bald-elf-crel/src/lib.rs). The original X185 takes
+already decoded offsets, so its seven goals still pass. The wire proof
+fails on both plan admission and the value of the selected output byte.
+
+### Cost of the signed-alignment fix
+
+The [GNU PIE regression](../crates/bald/tests/elf_debug_unwind/eh_frame_output.rs)
+assembles an explicit ten-byte encoding of −8. With the old reader the
+link failed with `augmentation LEB overflow`. With the fix it produced the
+expected one-byte FDE range. All 13 tests in that file passed.
+
+We compared release builds of `1c308ad6fb` with and without the two
+unwind-crate changes and corresponding lockfile entry. The comparison
+restored those files from `2a9825594e`. Both used Rust 1.100.0, default
+features and ThinLTO on the same four-vCPU x86-64 Linux host. This
+isolates the earlier fix from the subsequent proof changes.
+
+Each row used 18 pairs, nine in each order, with one and four linker
+threads measured separately. The [timing helper](../scripts/bench_exec.py)
+measured the linker process through exit with `--no-fork`. Each output
+was checked outside the timed interval. The full links used warm input
+pages, a fresh output and `BALD_CACHE=0`. All traced input identities
+were unchanged. The second run used fresh byte-for-byte copies of both
+linkers on tmpfs and equal-length driver paths. Both runs wrote outputs
+to tmpfs.
+
+* The general suite comprised four object chains, three C++ builds,
+  three archive extraction densities, 12,288 custom sections, a shared
+  library and debug and release builds of ripgrep.
+* The GNU PIE stress case used 8,192 distinct CIEs with ordinary −8
+  encodings and absolute pointers. Untimed checks verified the 8,192
+  FDEs and relative pointer encodings with `readelf -wf`.
+* The cached relinks changed a function in a C object with 512 helper
+  functions. Two sessions of nine measured edits per thread count stayed
+  within the reserved unwind space. Every timed link reported
+  `replace-link` and produced the expected program output.
+* Controls paired identical copies of the fixed linker on four workloads
+  with four threads.
+
+The [statistics](../scripts/bench_stats.py) below give equal-weight
+geometric means of paired fixed/old wall times and 95% within-row
+bootstrap intervals. Positive numbers mean slower. The intervals cover
+measurement noise within one run, excluding changes between runs.
+
+| Workload | Original executables | Executable copies on tmpfs |
+| --- | ---: | ---: |
+| General suite | +14.1% (+10.0 to +18.4%) | −6.9% (−10.6 to −3.1%) |
+| 8,192 CIE conversions | +11.4% (−4.5 to +31.3%) | −6.4% (−20.8 to +10.6%) |
+| ELF replacement | +8.7% (−4.7 to +23.3%) | −7.8% (−20.9 to +6.9%) |
+| Identical-binary controls | −0.9% (−9.8 to +8.8%) | −2.6% (−9.2 to +5.2%) |
+
+The apparent difference reverses even on startup. Interleaving the four
+executable paths over 24 rounds of `--version` gave medians of 1.81 ms
+before and 2.98 ms after on the original paths, then 2.71 ms before and
+2.26 ms after for the copies. This command does no linking. Executable
+placement and run-to-run variation can overwhelm the effect of the
+decoder. Neither targeted aggregate shows a repeatable regression. These
+runs cannot rule out a smaller performance cost.

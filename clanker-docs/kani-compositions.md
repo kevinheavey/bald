@@ -3,7 +3,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current catalog covers 213 harnesses with 999 goals. Native
+goals. The current catalog covers 213 harnesses with 1,034 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -450,11 +450,12 @@ baseline, individual faults and remaining gaps.
   parent of 32c8bf9b57 before ARMv7 integration.
 * [X44](../crates/bald-response/tests/kani/discovery.rs) compares
   automatic response expansion to a fresh expansion under the final
-  quoting policy. Two files independently supply symbolic option markers,
+  quoting policy. Two files, adjacent or nested, supply symbolic option markers,
   payloads and native transport flags under each policy. The proof checks
   stored bytes, spans, order and flags after the actual rollback and
-  retry (559efca463). It models tokenization and simple option discovery,
-  assumes no LINK defaults and excludes nested files.
+  retry (559efca463). Both passes use the shared traversal on a checked
+  three-slot stack. It models tokenization and simple option discovery
+  and assumes no LINK defaults.
 
 * [X45](../crates/bald-macho-incr-image/tests/kani/overlay.rs) checks
   the production scheduler and partial copy on two four-byte pages.
@@ -462,13 +463,17 @@ baseline, individual faults and remaining gaps.
   A rejected write must leave the exact first-page prefix already
   committed, if any. The cached slices are supplied directly. The public
   transition now excludes this short-page state (b2a5fe632e).
-* [X46–X47](../crates/bald-pe-incr-suffix-order/src/proofs.rs) check
-  COFF names containing multiple dollar signs (c0e4723029). For two names
-  up to four bytes each, compare replacement acceptance to whole-name
-  byte order when the common prefix contains a separator. The prior
-  contribution can be present or removed. A separate proof checks the
-  first split, every recovered byte and exemptions for names up to eight
-  bytes. Both allow arbitrary bytes including NUL.
+* [X46–X47](../crates/bald-pe-incr-suffix-order/src/proofs.rs) check COFF names
+  containing multiple dollar signs (c0e4723029). For two names up to four bytes
+  each, compare replacement acceptance to whole-name byte order with a common
+  separator and a retained or removed contribution. A companion checks a 13-byte name
+  in the `.registry` run against a retained `m$z` marker. Check every
+  three-byte suffix for fit. On rejection or an equal suffix check
+  placement, the run bounds and the exact call to widen. This fixes
+  the directory to one run and checks widening separately. A native
+  test inserts new keys in a 256-byte namespace.
+  The split proof checks exemptions and every recovered byte for
+  arbitrary names up to 16 bytes, including NUL.
 * [X48](../crates/bald-elf-replace-imports-kept/src/rescue/tests.rs)
   starts after an edit breaks the recorded path to f12. The production
   reverse walk must agree with reachability from the surviving roots
@@ -481,32 +486,31 @@ baseline, individual faults and remaining gaps.
   varies the call, root, local ancestor and return edge
   through the mapped parent table and rescue cache. Its 16 cases include
   a detached cycle and a transitive rescue (51df698201).
-* [X49](../crates/bald-layout-relax/tests/proofs/lib.rs) compares the
-  RISC-V deletion plan with the next aligned address computed from
-  surviving instruction lengths. Three calls each lose four or six
-  bytes. A further four-byte deletion can overlap marked padding.
-  With even bases from 0 to 510 and four or eight marked bytes at
-  offset 26 or 30, the proof checks refusal or the exact ordered cuts
-  and final address. This includes the six-byte gap with only four
-  marked bytes that requires restoring the last shortened call
-  (9e2f8c0545).
-* [X50](../crates/bald-pe-range-thunks/src/known/proofs.rs) runs both
-  ARM64 pruning checks on one branch in three 4 KiB outputs, with code
-  on either side of data. It supplies the resolved input symbol and
-  varies the branch width, direction, aligned offsets, addend and
-  page-aligned growth. An independent displacement check requires a
-  surviving thunk candidate whenever growth puts the branch out of
-  range. It also checks same-output and fixed-image pruning. The
-  [native test](../crates/bald/tests/pe/arm64_branches.rs) decodes
-  the emitted branch and its thunk (bb6c12a072).
-* [X51](../crates/bald-wasm-load-order/src/load_order/proofs.rs) follows
-  a Wasm reference and two definitions with arbitrary signature classes
-  through variant selection and the decision to extract a lazy member.
-  A direct call can remain undefined after two weak definitions. The
-  first name needing the member must trigger extraction, even without
-  a pending reference. Both offer orders and a competing ordinary
-  undefined name are covered. The native test exercises the actual
-  lookup table and selection across three members (e124118346).
+* [X49](../crates/bald-layout-relax/tests/proofs/lib.rs) compares the RISC-V
+  deletion plan with the next aligned address computed from surviving
+  instruction lengths. Three calls each lose four or six bytes. One later
+  deletion can overlap marked padding. For even bases from 0 to 510 and four or
+  eight marked bytes at offset 26 or 30, check refusal or the exact cuts and
+  final address. A second layout puts three four-byte deletions on either side
+  of the third call. A six-byte gap with only four marked bytes forces
+  restoration of that call without reordering the remaining cuts (9e2f8c0545).
+* [X50](../crates/bald-pe-range-thunks/src/known/proofs.rs) runs both ARM64
+  pruning checks on three 4 KiB outputs, with code on either side of data. For
+  one branch vary width, direction, offsets, addend and page-aligned growth.
+  Compare the decision with an independent displacement calculation. Also check
+  two adjacent TBZ sites at offsets zero and four with independent local or
+  cross-output destinations. In incremental mode either cross-output target must
+  preserve both sites in order. The proof supplies resolved symbols. The [native
+  test](../crates/bald/tests/pe/arm64_branches.rs) decodes the emitted branch
+  and its thunk (bb6c12a072).
+* [X51](../crates/bald-wasm-load-order/src/load_order/proofs.rs) follows a Wasm
+  reference and two definitions with arbitrary signature classes through variant
+  selection. A direct call can remain undefined after two weak definitions.
+  Check the first trigger in both offer orders, including an ordinary undefined
+  competitor. Three lazy members exercise nested extraction. A child revisits
+  both names of the suspended caller in either order. The proof projects nested
+  parses onto references and checks the stack and extraction order. Native tests
+  also process definitions and resume the caller (e124118346).
 * [X52](../crates/bald-pdb-dbi/src/proofs.rs) checks every 16-bit
   module stream index through the admission rule used by the public
   constructor and the production field writer (44a4dcba35). In a
@@ -606,13 +610,15 @@ does not unwind the entire linker over an unbounded input.
   64-bit declared size. It checks the absolute end and acceptance without
   allocating a large image. Section discovery precedes these checks.
 * [X86–X87](../crates/bald-layout-script-segments/tests/kani/at.rs)
-  start with a GNU LOAD, an evaluated AT expression and one selected
-  file-backed member. X86 covers all FILEHDR and PHDRS combinations for
+  start with one selected file-backed member. X86 selects either of two
+  GNU LOADs. The other AT expression can be independent or absent.
+  It covers all FILEHDR and PHDRS combinations for
   i386 and x86-64, with arbitrary power-of-two alignment and a representable
   first congruent position. It checks the LMA, file offset, extent and
   header rewind, including insufficient virtual space and a wrapped header
   prefix. X87 covers a FILEHDR segment whose virtual base was already
-  lowered. The gap must be charged once, with an error if the initial
+  lowered, including a later LOAD with its own AT. The gap must be
+  charged once, with an error if the initial
   cursor exceeds 64 bits. Neither harness chooses the LOAD's members,
   reconstructs a NOBITS-only segment or serializes a program header.
 
@@ -706,22 +712,22 @@ does not unwind the entire linker over an unbounded input.
   the optional signature's offset and size, and the final file and
   segment sizes. The start, caller-written string length and reservation
   span their full types. Signing uses the fallback name `a.out`.
-  The proof substitutes diagnostic formatting and backtrace handling.
-* [X102](../crates/bald-args-pe-values/src/padding_proofs.rs) checks
-  updating the padding setting from a missing or empty value, or
-  `0x` and nine arbitrary ASCII bytes. This represents every 32-bit
-  count and includes overflow and invalid digits. Failed parses must
-  return the original argument and leave the prior setting untouched.
-  [X103](../crates/bald-pe-driver-lld-options/src/proofs.rs) starts
-  from every setting and 16-bit machine code. It checks the selected
-  count, rejection for incompatible settings and the effect on one
-  object's previous padding. A decoded COFF object supplies a C13
-  signature with or without a compile record whose flags are arbitrary.
-  The proof runs the CodeView flag reader and covers native x64's
-  implicit eligibility. It excludes outer COFF parsing and code layout.
-  Both runners give `memcmp` nine iterations to compare the eight-byte
-  section name. X103 uses three for the nested scans. The clean proof
-  took 55 seconds of solver time locally and the fault replay took 57.
+  The shared payload size conversion is also checked for every `usize`,
+  including the first length above 32 bits. The proof substitutes
+  diagnostic formatting and backtrace handling.
+* [X102](../crates/bald-args-pe-values/src/padding_proofs.rs) checks missing and
+  empty values, up to ten decimal or leading-zero octal bytes, and either hex
+  prefix with zero to nine suffix bytes. Arbitrary ASCII covers invalid digits
+  and overflow. Check the exact value or the original error argument and
+  unchanged slot. [X103](../crates/bald-pe-driver-lld-options/src/proofs.rs)
+  starts from every setting and 16-bit machine code. Check rejection or
+  the selected count and the effect on one decoded object. The proof
+  equates the production CodeView reader to a single-record accessor
+  for an optional compile record with arbitrary flags. A companion uses
+  this accessor on two independently marked objects, varying explicit
+  32-bit counts, prior padding, hotpatch compatibility and the native
+  x64 override. A native test parses three COFF objects. The Kani
+  proofs exclude outer COFF parsing and code layout.
 
 ### Further historical replays
 
@@ -733,10 +739,10 @@ does not unwind the entire linker over an unbounded input.
   transfers ownership and ends access to the source name.
 
 * [X107](../crates/bald-special-output/src/proofs.rs) checks the real redirect
-  destructor and the later cleanup decision with a single-name filesystem model.
-  Redirection, linker mode, input protection, path tracking and reuse during
-  rollback vary independently. The path lookup and rollback itself are modeled by
-  their effects.
+  destructor and later cleanup in a single-name filesystem model. Redirection,
+  linker mode, input protection, path tracking, unlink failure and reuse during
+  rollback can vary. The proof checks file presence and exact unlink attempts.
+  Path lookup and rollback are modeled by their effects.
 
 * [X108](../crates/bald-wasm-object/tests/kani/imports.rs) checks one compact or
   wide relocation in non-PIC GOT function discovery. For arbitrary relocation kinds
@@ -778,11 +784,11 @@ does not unwind the entire linker over an unbounded input.
   All three 64-byte headers have independent contents. Computing the maxima from
   input sections is outside this proof.
 
-* [X113](../crates/bald-macho-commands/src/proofs.rs) decodes 32-bit ARM and 64-bit
-  ARM records emitted by `write_segment_with_sects` for initialized and zerofill
-  sections stored in reverse order. For arbitrary sizes and private tails fitting
-  the address space after a 4096-byte prefix, it checks segment spans, addresses,
-  offsets and visible sizes. Only diagnostics are stubbed.
+* [X113](../crates/bald-macho-commands/src/proofs.rs) decodes 32-bit ARM and
+  64-bit ARM records emitted by `write_segment_with_sects` for initialized and
+  zerofill sections in reverse order. Vary the virtual base and file offset
+  independently. For representable extents and private tails, check segment
+  spans, addresses, offsets and visible sizes. Only diagnostics are stubbed.
 
 * [X114](../crates/bald-pe-driver-load/src/proofs.rs) merges two decoded definitions
   under GNU defaults, each with one read or write SECTIONS directive and an
@@ -791,12 +797,13 @@ does not unwind the entire linker over an unbounded input.
   checks the length, section name and flag of each directive after appending
   the merged result and then an empty definition.
 
-* [X115](../crates/bald-pe-image-relocations/src/relocations/proofs.rs) passes two
-  first-pass SECTION fields through the deferred rewrite filter and
-  `finish_absolute_sections` in a seven-byte image. Two arbitrary disjoint ranges
-  may cover whole fields in either job order. Given each pass's field values and a
-  positive section count with room for the relocation section and sentinel, it
-  checks retained sites, final bytes and padding.
+* [X115](../crates/bald-pe-image-relocations/src/relocations/proofs.rs) checks
+  header numbering before and after appending a relocation section for arbitrary
+  section counts. At 65,535 sections the absolute SECTION sentinel wraps to
+  zero. Two unsplit SECTION fields pass through the deferred rewrite filter and
+  `finish_absolute_sections` in seven bytes. Check retained sites, final bytes
+  and padding with zero to three disjoint ranges in any order. This excludes
+  scheduling and allocation of the image.
 
 * [X116](../crates/bald-pe-driver-inputs/src/proofs.rs) routes one `-u` with or
   without a preceding distinct optional request through `optional_includes` in
@@ -931,7 +938,7 @@ missing GNU bloom probe.
   remained empty.
 
 * [X144](../crates/bald-native-argv/src/proofs.rs) classifies native option words of
-  up to six arbitrary bytes, including ordinary UTF-8 spellings and empty input. A
+  up to twelve arbitrary bytes, including UTF-8 spellings and empty input. A
   symbolic answer models driver recognition. It checks classification, whether
   recognition runs at all and the exact borrowed directory span for non-Mach-O
   joined `-L`.
@@ -1006,10 +1013,12 @@ missing GNU bloom probe.
   the final binding for `f@V` and `f@@V` in GNU and LLD modes, including the
   spelling override.
 
-* [X155](../crates/bald-pe-driver-relink/src/proofs.rs) checks the diagnostic branch
-  after a modeled proof miss or PDB change-time mismatch. It varies link counts,
-  missing metadata, optional PDB and statistics settings and checks both the
-  diagnostic and which paths were queried.
+* [X155](../crates/bald-pe-driver-relink/src/proofs.rs) runs the bounded proof
+  reader and Unix diagnostic fallback. Modeled I/O covers failed open, metadata
+  and read operations and growth beyond 1 MiB after the size check. For a
+  decoded record only the PDB change time matters. Vary metadata, link counts,
+  optional PDB and statistics settings. Check the diagnostic and paths queried.
+  A native test uses real proof reads and a hard-linked PDB.
 
 * [X156](../crates/bald-subprocess/src/worker_proofs.rs) follows the
   `WorkerLaunch` selection through `InheritedCallerHandle::close` for an
@@ -1058,10 +1067,11 @@ missing GNU bloom probe.
   check missing pairs and decode I and S fields on arbitrary instruction words,
   preserving unrelated bits.
 
-* [X164](../crates/bald-gc-state/src/frame_proofs.rs) checks frame pruning, debug
-  candidate selection and sweep order on a three-section object with symbolic
-  liveness, discard flags, code eligibility and both frame policies. A stub discards
-  all selected metadata candidates under the assumption of no incoming references.
+* [X164](../crates/bald-gc-state/src/frame_proofs.rs) checks frame pruning,
+  debug ownership and sweep order for a frame (plain or suffixed), code, debug
+  info and a separately live `.eh_frame_hdr`. Vary prior discard flags,
+  collectability and both frame policies. A stub discards selected debug
+  candidates assuming no incoming references.
 
 * [X165](../crates/bald-elf-link-options/tests/kani/lazy_target.rs) checks the lazy
   scan, ELF identity and target inference through link option construction with no
@@ -1122,6 +1132,14 @@ missing GNU bloom probe.
   cover all supported widths, no-ops, overlaps and invalid fields. A symbolic byte
   probe checks exact gap coverage, and every copy must be ordered, in range and
   translated to the correct output address. Implicit addends must be refused.
+  One companion checks the admitted ranges and CREL directory of a
+  four-section ELF64 object. Another models those disjoint slices at
+  fixed offsets and runs the production decoder on two explicit records
+  in five bytes. It applies the gap writes, checking an arbitrary byte
+  and both guards. It retains the bounded sort and substitutes the
+  fingerprint and error representation. It uses two preallocated rows
+  with the production full decoder. A native test connects the
+  stages on a Clang object with 125 relocation pairs.
 
 * [X186](../crates/bald-reproduce/tests/kani/cache.rs) checks response filtering and
   borrowed operands of a five- or six-word ELF invocation. Both forms of the cache
@@ -1132,8 +1150,8 @@ missing GNU bloom probe.
   and path relocation occur later.
 
 * [X187](../crates/bald-reproduce/tests/kani/layout.rs) checks the command suffix,
-  response groups and effective last-wins layout for two standalone switches or
-  input names. The native and Wasm writers share the suffix. Independent original
+  response groups and effective last-wins layout for two or three standalone
+  switches or input names. The native and Wasm writers share the suffix. Independent original
   and replay defaults model environment and debug probe results, including the
   chroot case.
 
@@ -1321,7 +1339,7 @@ python3 verification/macho_replay.py
 ```
 
 X184–X198 cover 15 more distinct fixes from the [same sample](kani-regression-audit.md).
-The clean harnesses require 80 coverage goals. Each fault replay must
+The clean harnesses require 82 coverage goals. Each fault replay must
 fail the named assertion. From a committed revision with Kani 0.68.0, run
 
 ```sh
@@ -1331,7 +1349,7 @@ python3 scripts/kani-mutations.py --exact X192 X193 X194 X195 X196 X197 X198
 
 X139–X170 address 30 distinct fixes in the [original sample](kani-regression-audit.md).
 The page-mapping and RISC-V relocation fixes each have two proofs.
-The 32 clean harnesses require 165 named coverage goals. To repeat
+The 32 clean harnesses require 172 named coverage goals. To repeat
 the clean checks and the 32 fault replays from a committed revision, run
 
 ```sh
@@ -1341,7 +1359,7 @@ python3 scripts/kani-mutations.py --exact X155 X156 X157 X158 X159 X160 X161 X16
 python3 scripts/kani-mutations.py --exact X163 X164 X165 X166 X167 X168 X169 X170
 ```
 
-X106–X125 each cover one historical decision. Together they require 105 named
+X106–X125 each cover one historical decision. Together they require 114 named
 witnesses. To repeat the clean checks and all twenty fault replays with
 Kani 0.68.0 from a committed revision, run
 

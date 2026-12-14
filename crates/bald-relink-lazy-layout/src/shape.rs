@@ -12,6 +12,15 @@ pub struct Copy {
     pub source: Range<usize>,
     pub output: u64,
 }
+impl Copy {
+    /// Apply one raw gap after the patcher has validated all source and destination ranges.
+    #[inline]
+    pub fn apply(&self, data: &[u8], image: &mut [u8]) -> Result<(), std::num::TryFromIntError> {
+        let start = usize::try_from(self.output)?;
+        image[start..start + self.source.len()].copy_from_slice(&data[self.source.clone()]);
+        Ok(())
+    }
+}
 pub struct Shape {
     pub hash: u64,
     pub copies: Vec<Copy>,

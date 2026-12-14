@@ -91,6 +91,17 @@ fn unexpected_trace(_: &std::backtrace::Backtrace, _: &mut std::fmt::Formatter<'
 fn string_reservation_and_signing_follow_indirect_symbols() {
     use super::{LinkeditLayout, LinkeditPayload};
 
+    // Exercise the same conversion used for each piece without allocating
+    // a multi-gigabyte slice. Keep the byte-backed layout check below.
+    let bytes: usize = kani::any();
+    let converted = super::payload_size(bytes, "symbol-table");
+    assert!(converted.is_ok() == ((bytes as u128) <= u128::from(u32::MAX)));
+    if let Ok(size) = converted {
+        assert_eq!(size as usize, bytes);
+    }
+    kani::cover!(bytes as u128 == 1 << 32, "one piece exceeds the field by one byte");
+    kani::cover!(bytes == u32::MAX as usize, "largest representable piece");
+
     let start: u64 = kani::any();
     let reserved: u32 = kani::any();
     let len: usize = kani::any();

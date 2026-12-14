@@ -216,6 +216,24 @@ mod tests {
     }
 
     #[test]
+    fn long_nested_names_constrain_later_placements() {
+        let namespace = [b'r'; 256];
+        let name = |suffix: &[u8]| [namespace.as_slice(), b"$", suffix].concat();
+        let (lower, upper) = (name(b"a$x"), name(b"z$x"));
+        let mut recorder = Recorder::default();
+        recorder.note(0, 1, &lower, DATA, 0, 8);
+        recorder.note(1, 1, &upper, DATA, 32, 8);
+        let mut runs = recorder.runs();
+
+        let middle = name(b"m$x");
+        assert!(place(&mut runs, 2, 1, (&middle, DATA), 40, 48).is_err());
+        place(&mut runs, 2, 1, (&middle, DATA), 16, 24).unwrap();
+        let later = name(b"n$x");
+        assert!(place(&mut runs, 3, 1, (&later, DATA), 8, 16).is_err());
+        place(&mut runs, 3, 1, (&later, DATA), 24, 32).unwrap();
+    }
+
+    #[test]
     fn a_placement_between_its_neighbours_joins_its_run() {
         let mut runs = recorded();
         assert_eq!(runs.0.len(), 3, "COMDAT code has no run");

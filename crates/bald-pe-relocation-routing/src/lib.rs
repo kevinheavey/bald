@@ -12,6 +12,11 @@ use bald_pe_write_prepare::Prepared;
 use bald_pe_write_reloc::arm64_branch_bits;
 use bald_pe_write_types::RelocationSite;
 
+/// MSVC's 16-bit SECTION sentinel for absolute and synthetic header symbols.
+pub fn absolute_section_number(count: usize, rtype: u16) -> Option<u16> {
+    matches!(rtype, 10 | 13).then(|| (count as u16).wrapping_add(1))
+}
+
 pub fn target_section(
     target: bald_pe_write_plan::RelocTarget,
     prepared: &Prepared<'_>,
@@ -24,8 +29,7 @@ pub fn target_section(
             .flatten()
     };
     let Some(out) = target.out().or_else(synthetic) else {
-        // MSVC's SECTION sentinel for absolute and synthetic header symbols.
-        return Ok((None, matches!(rtype, 10 | 13).then(|| (prepared.order.len() as u16).wrapping_add(1))));
+        return Ok((None, absolute_section_number(prepared.order.len(), rtype)));
     };
     let out = prepared.canonical(out);
     let offset = target

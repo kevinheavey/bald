@@ -31,14 +31,16 @@ def result(n):
 class RequiredCovers(unittest.TestCase):
     def test_suffix_placement_keeps_array_flags_local_to_older_proofs(self):
         placement = "final_placement::final_grown_placement_preserves_both_markers"
+        long_name = "proofs::long::long_name_placement"
         removal = "proofs::after_removal_fits_agrees_with_every_retained_contribution"
         flags = ("--no-array-field-sensitivity",)
         for parallel in (False, True):
-            reports = [(placement, ""), (removal, "")]
-            groups = list(kani.harness_groups(reports, flags, parallel, {placement: 4}))
-            self.assertEqual(len(groups), 2)
+            reports = [(placement, ""), (removal, ""), (long_name, "")]
+            groups = list(kani.harness_groups(reports, flags, parallel, {placement: 4, long_name: 3}))
+            self.assertEqual(len(groups), 3)
             by_name = {tuple(names): (list(args), covers) for names, args, covers in groups}
             self.assertEqual(by_name[(placement,)], ([], 4))
+            self.assertEqual(by_name[(long_name,)], (list(kani.EXPLICIT_ARRAYS), 3))
             self.assertEqual(by_name[(removal,)], (["-Z", "unstable-options", "--cbmc-args", *flags], 0))
 
     def test_every_composition_uses_its_mutation_baseline(self):

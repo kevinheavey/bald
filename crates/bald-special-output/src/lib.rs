@@ -434,6 +434,21 @@ fn partial_delivery_and_abandoned_output_remove_the_temporary_file() {
 
 #[cfg(test)]
 #[test]
+fn failed_temporary_removal_never_retries_on_a_reused_name() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("temporary");
+    // A directory makes remove_file fail even under a privileged user.
+    std::fs::create_dir(&path).unwrap();
+    let redirect = Redirect { target: "-".into(), temporary: TemporaryOutput(path.clone()), sink: Sink::Stdout };
+    let failed = abandon(Some(redirect), true, || true);
+    std::fs::remove_dir(&path).unwrap();
+    std::fs::write(&path, b"new owner").unwrap();
+    failed.after_rollback(&path);
+    assert_eq!(std::fs::read(&path).unwrap(), b"new owner");
+}
+
+#[cfg(test)]
+#[test]
 fn delivered_file_lives_until_notification_even_on_error() {
     for fail in [true, false] {
         let mut path = PathBuf::from("-");

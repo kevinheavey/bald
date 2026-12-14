@@ -44,7 +44,14 @@ fn at_load_preserves_header_distance_and_rejects_wrap() {
         memsz: 0,
         align: 1,
     };
-    let mut cursor = super::load_cursor(&mut segment, addr, false, &[Some(physical)], 0);
+    // AT expressions are indexed by LOAD. A different LOAD can have
+    // its own AT (with independent header flags), or no AT at all.
+    let (pair, second, present): (bool, bool, bool) = kani::any();
+    let other: u64 = kani::any();
+    let neighbor = present.then_some(Physical::evaluated(other, arch, kani::any(), kani::any()));
+    let (bases, index) = if pair && second { ([neighbor, Some(physical)], 1) } else { ([Some(physical), neighbor], 0) };
+    let mut cursor = super::load_cursor(&mut segment, addr, false, &bases[..1 + usize::from(pair)], index);
+    let initial = cursor;
     let file = declared_offset(&mut member, &mut cursor, segment.paddr, segment.offset).unwrap();
 
     // Placement uses modular addresses. Even a requested LMA above a
@@ -53,6 +60,9 @@ fn at_load_preserves_header_distance_and_rejects_wrap() {
     let start = (exact as u64).max(request);
     let off = u128::from(nominal) + u128::from(start - exact as u64);
     assert_eq!(member.lma.get(), start);
+    assert_eq!(initial, u128::from(exact as u64));
+    kani::cover!(index == 1 && present && other != at && phdrs && request < at, "second LOAD selects its own AT");
+    kani::cover!(index == 1 && !present && filehdr && request > at, "second LOAD after an absent AT");
     assert_eq!(cursor, u128::from(start) + u128::from(size));
     assert_eq!(file, u64::try_from(off).ok());
     let Some(pos) = file.filter(|n| n.checked_add(size).is_some()) else {
@@ -109,10 +119,16 @@ fn lowered_filehdr_start_charges_the_virtual_gap_once() {
         memsz: 0,
         align: 1,
     };
-    let mut cursor = super::load_cursor(&mut segment, addr, false, &[Some(base)], 0);
+    // The lowered FILEHDR LOAD is always first. A subsequent AT
+    // must not affect either the base or the virtual gap.
+    let pair: bool = kani::any();
+    let other: u64 = kani::any();
+    let bases = [Some(base), Some(Physical::evaluated(other, arch, kani::any(), kani::any()))];
+    let mut cursor = super::load_cursor(&mut segment, addr, false, &bases[..1 + usize::from(pair)], 0);
     let floor = u128::from(at) + u128::from(gap);
     assert_eq!(cursor, floor);
     assert_eq!(segment.paddr, at);
+    kani::cover!(pair && other > at && floor < u128::from(request), "lowered LOAD ignores a later higher AT");
     let result = declared_offset(&mut member, &mut cursor, segment.paddr, segment.offset);
     if floor > u128::from(u64::MAX) {
         assert!(result.is_err());

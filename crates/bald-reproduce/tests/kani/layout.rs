@@ -1,7 +1,7 @@
 use super::{Group, ResponseSyntax, replay_response};
 
 // Every candidate is a standalone word. Check once per candidate that
-// response generation retains it as such, before choosing either position.
+// response generation retains it as such, before choosing the sequence.
 fn retained(word: &str) {
     let argv = [word];
     let mut groups = ResponseSyntax::Wasm.groups(&argv);
@@ -21,14 +21,20 @@ fn replay_preserves_effective_layout_across_default_changes() {
     retained(options[1].0);
     retained(options[2].0);
     let (first, left) = options[usize::from(kani::any::<u8>() % 3)];
-    let (last, right) = options[usize::from(kani::any::<u8>() % 3)];
-    let argv = [first, last];
+    let (second, right) = options[usize::from(kani::any::<u8>() % 3)];
+    // Response expansion can supply a later override after both initial words.
+    let (tail, later) = options[usize::from(kani::any::<u8>() % 3)];
+    let extended: bool = kani::any();
     // Independent defaults include changes in environment or debug probing.
     let original_default: bool = kani::any();
     let replay_default: bool = kani::any();
-    let explicit = right.or(left);
+    let explicit = later.filter(|_| extended).or(right).or(left);
     let original = explicit.unwrap_or(original_default);
-    let response = replay_response(&argv, Some(original), false);
+    let response = if extended {
+        replay_response(&[first, second, tail], Some(original), false)
+    } else {
+        replay_response(&[first, second], Some(original), false)
+    };
     // The three legal command suffixes have different lengths. Verify
     // every byte by arbitrary index instead of unrolling three memcmps.
     let (mut replayed, expected) = match response.len() {
@@ -39,7 +45,8 @@ fn replay_preserves_effective_layout_across_default_changes() {
     };
     let index = usize::from(kani::any::<u8>()) % expected.len();
     assert_eq!(response.as_bytes()[index], expected.as_bytes()[index]);
-    for arg in argv {
+    // A missing final word has the same effect as an ordinary input.
+    for arg in [first, second, if extended { tail } else { "input.o" }] {
         match arg {
             "--incremental" => replayed = true,
             "--no-incremental" => replayed = false,
@@ -52,4 +59,6 @@ fn replay_preserves_effective_layout_across_default_changes() {
     kani::cover!(explicit.is_none() && !original && replay_default);
     kani::cover!(left == Some(false) && right == Some(true));
     kani::cover!(left == Some(true) && right == Some(false));
+    kani::cover!(extended && left.is_none() && right.is_none() && later.is_some(), "only a late option");
+    kani::cover!(extended && right == Some(false) && later == Some(true), "late option overrides an earlier one");
 }

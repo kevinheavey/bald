@@ -24,9 +24,9 @@ fn margin_covers_every_aligned_drift() {
 
 // Three one-page outputs, with a data page between the two code pages.
 // A local branch fits even the shortest immediate before incremental growth.
-// Supply the decoded site and symbol and run both production pruning passes.
+// Supply a decoded branch or an adjacent pair to both pruning passes.
 #[kani::proof]
-#[kani::unwind(5)]
+#[kani::unwind(4)]
 fn tail_growth_cannot_discard_an_out_of_range_branch() {
     use super::{Destination, Location};
     use crate::{BranchAddend, ImportThunks, OutSec, OutputSectionId, SectionPlan, Site, Target};
@@ -68,6 +68,40 @@ fn tail_growth_cannot_discard_an_out_of_range_branch() {
         placements: vec![vec![placement(source), placement(target)]],
         outsecs: vec![code(true), code(false), code(true)],
     });
+    let span = crate::image_span(&sections.outsecs, crate::ImageSpan::start(1, 0).unwrap(), 4096).unwrap();
+    let imports = std::mem::ManuallyDrop::new(ImportThunks::default());
+    if kani::any() {
+        // Two TBZs, both directly reachable before growth. A 64 KiB
+        // reserve makes each cross-output branch unreachable. The exact
+        // pass must keep both sites whenever either crosses outputs.
+        let site = |relocation| Site {
+            object: 0,
+            section: 0,
+            relocation,
+            offset: (4 * relocation) as u64,
+            bits: crate::arm64_branch_bits(IMAGE_REL_ARM64_BRANCH14).unwrap(),
+            #[cfg(target_pointer_width = "64")]
+            addend: BranchAddend::default(),
+            target: Target::Local(0, relocation, BranchAddend::default()),
+        };
+        let second: bool = kani::any();
+        let destination =
+            |other: bool| Some(Destination::Input(Location { object: 0, section: usize::from(other), value: 0 }));
+        let mut pair = vec![site(0), site(1)];
+        crate::prune_sites(&mut pair, &sections, (span, true), None, (&imports, 0), |sites| {
+            assert!(sites.len() == 2 && sites[0].relocation == 0 && sites[1].relocation == 1);
+            vec![destination(cross), destination(second)]
+        });
+        if cross || second {
+            assert!(pair.len() == 2);
+            assert!(pair[0].relocation == 0 && pair[0].offset == 0);
+            assert!(pair[1].relocation == 1 && pair[1].offset == 4);
+        } else {
+            assert!(pair.is_empty());
+        }
+        kani::cover!(!cross && second && pair.len() == 2, "only the second branch needs a thunk");
+        return;
+    }
     let offset = || kani::any::<u32>() & 4092;
     let (pc, symbol, effective) = (offset(), offset(), offset());
     let addend = BranchAddend::new(effective as i32 - symbol as i32).unwrap();
@@ -82,8 +116,6 @@ fn tail_growth_cannot_discard_an_out_of_range_branch() {
         target: Target::Local(0, 0, addend),
     };
     let mut kept = vec![site];
-    let span = crate::image_span(&sections.outsecs, crate::ImageSpan::start(1, 0).unwrap(), 4096).unwrap();
-    let imports = std::mem::ManuallyDrop::new(ImportThunks::default());
     crate::prune_sites(&mut kept, &sections, (span, incremental), None, (&imports, 0), |_| {
         vec![Some(Destination::Input(Location { object: 0, section: usize::from(cross), value: symbol }))]
     });

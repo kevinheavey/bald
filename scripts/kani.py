@@ -31,6 +31,11 @@ KANI_VERSION = "0.68.0"
 # The CodeView reader compares all eight bytes of ".debug$S". Keep
 # the longer bound local to that comparison in both proofs and replays.
 PE_PADDING_BOUNDS = ("-Z", "unstable-options", "--cbmc-args", "--unwindset", "memcmp.0:9")
+# Variable elimination over overlapping reads and paired branch targets
+# can exhaust memory. Use the same solver for proofs and fault replays.
+EXPLICIT_ARRAYS = ("--solver", "minisat", "-Z", "unstable-options", "--cbmc-args",
+                   "--no-sat-preprocessor", "--arrays-uf-never")
+ARRAY_CRATES = {"bald-output-patch", "bald-pe-range-thunks", "bald-relink-lazy-layout"}
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -125,6 +130,8 @@ def installed_version() -> str | None:
 def harness_options(harness, report, cbmc_args):
     """Use the same compiler-specific loop bounds on clean and mutated code."""
     backend = ["-Z", "unstable-options"]
+    if harness == "proofs::long::long_name_placement":
+        return list(EXPLICIT_ARRAYS), 0
     # Whole arrays cost several GiB on final placement. Keep that
     # setting for the older suffix proofs, including the retain case.
     if (cbmc_args == ("--no-array-field-sensitivity",)
@@ -332,11 +339,8 @@ def main() -> int:
             jobs = ["--jobs", "2", "--output-format=terse"] if args.parallel else []
             rc = verify([*command, *jobs, "-Z", "unstable-options", "--cbmc-args",
                          "--object-bits", "11"], ROOT, env, expected)
-        elif crate == "bald-output-patch":
-            # Use explicit arrays for the 202-byte field preview. Avoid
-            # variable elimination over the possible overlapping reads.
-            rc = verify([*command, *flags, "--solver", "minisat", "-Z", "unstable-options",
-                         "--cbmc-args", "--no-sat-preprocessor", "--arrays-uf-never"], ROOT, env, expected)
+        elif crate in ARRAY_CRATES:
+            rc = verify([*command, *flags, *EXPLICIT_ARRAYS], ROOT, env, expected)
         elif crate == "bald-pe-driver-lld-options":
             rc = verify([*command, *flags, *PE_PADDING_BOUNDS], ROOT, env, expected)
         elif crate == "bald-pe-incr-suffix-order":
