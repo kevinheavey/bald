@@ -27,6 +27,13 @@ attempt fails or produces an invalid candidate. If neither passes, the
 previous public file remains intact. The default Rust command runs
 without this gate.
 
+The [combined production proof](link-pipeline.md) now connects a
+successful normal Rust path to a checked snapshot under explicit call
+and capture assumptions. **Native failure does not guarantee preservation.**
+In a [late failure test](link-transaction.md) outside the command grammar
+below, three of five invocations removed the previous executable. The
+opt-in driver isolates the public file from these producer effects.
+
 ## What the proof connects
 
 | Stage | Result |
@@ -57,6 +64,23 @@ a stale pointer even if the caller, pointer and target all moved.
 
 ## Evidence from Rust
 
+[Pipeline.certified](../verification/LinkPipeline.lean) combines the
+normal dispatch and transaction paths with an approved file, the expanded
+input bytes and the cache placement. A fast success selects reuse in
+reconstruction. A decline followed by successful expansion selects a full
+build. For arbitrary old state and supplemental binding rows, the result
+has usable refreshed bindings and agrees with every successful fresh
+construction. Both paths require successful completion and commit.
+The theorem assumes the paths and the checked snapshot describe the
+same execution. Statistics alone cannot recover internal call results.
+
+* [Input expansion](link-inputs.md) reruns the production argument reader
+  and expander. Lean matched 540 units across all 109 default commands
+  and 2,785 across 558 commands in the longer walk. This includes the
+  unselected archive members. [Archive discovery](link-discovery.md)
+  checked 65 pulls in 31 diagnostic reruns, with each triggering symbol,
+  referrer and provider justified. The original five incremental archive
+  images also passed for those inputs.
 * [Cache admission](link-cache.md) has six Kani harnesses using extracted
   production Rust bodies. They check the fast-link gates, input verdict,
   restoration and retry conditions with explicit external service models.
@@ -87,17 +111,33 @@ a stale pointer even if the caller, pointer and target all moved.
   publication, dependency lookup and field writing. They use specific
   cache and ELF contracts. There is no automated transfer of arbitrary
   Kani conclusions into Lean.
-* [Rust binding](link-binding-mir.md) and [field repair](link-repair-mir.md)
-  now use translations of the pinned compiler's MIR. The combined
-  [step_eq](../verification/LinkBindingRepair.lean) proves agreement with
-  the Lean revision policy, including route, bytes and cache. Replay runs
-  this step. The proof assumes effective load order and uses the Lean
-  planner for live fields, dependencies and reuse.
+* [COMDAT selection](link-comdat.md), [binding](link-binding-mir.md)
+  and [field repair](link-repair-mir.md) use translations of Rust MIR.
+  [LinkComdat.step_eq](../verification/LinkComdat.lean) proves agreement
+  with the Lean policy, including route, bytes and cache. This relies on
+  effective input order, valid section indices, stable shard streams
+  and distinct signature keys on this link.
+* [Cache placement](link-placement.md) recovers the repair proposal
+  from raw copy and replacement records. Lean matched 843 contributions
+  and 75 replacement objects across the 107 successful default images.
+  [Selective repair](link-closure-mir.md) checked production reverse
+  lookups on 106 adjacent transitions, retaining 11,483 fields. In 57
+  negative controls an omitted user would have left a stale field.
+  [Production.transition](../verification/LinkProduction.lean) proves
+  agreement on every live physical field, including forwarding jumps,
+  for a checked pair and reverse-index answer.
 * [Driver dispatch](link-dispatch.md) checks normal Rust control flow.
-  Only a fast decline can lead to full expansion. Some errors propagate
-  directly, including a map replay failure after a successful patch.
-  The proof checks which services are called. Their disk effects remain
-  separate obligations.
+  Lean independently reads rustc text and checks all 12 dispatch tables
+  for missing and spurious return traces. This still trusts the event
+  labels, correlated switch choices and interpretation of MIR. Other
+  translations, including transaction paths, still use Python extractors.
+* [Publication and rollback](link-transaction.md) follow the calls to
+  install, commit, remove, restore and withdraw cache identities.
+  Every normal error after entering the backend result split requests
+  rollback and abandonment. These calls can fail. In the five native
+  dependency-file failure trials both command keys were cleared on all
+  three fast routes. Each trial recovered with a full link matching
+  a cold incremental build byte for byte, followed by a null hit.
 
 ## Limits and reproduction
 
@@ -124,12 +164,22 @@ reader's interpretation of ELF.
 
 The [publication theorem](../verification/LinkDriver.lean) covers
 arbitrary responses from both producer runs under an atomic publication
-contract. A universal theorem about the unwrapped Rust driver would need to
-show that every supported invocation supplies complete inputs and
-metadata, makes the required fallback decisions and always passes the
-certificate. The full driver, general script evaluator, Rust archive reader,
-cache creation, OS, library contracts and compiler remain outside that
-claim. The two ELF subsets have different placement and loader rules.
+contract. Three gaps remain for the default Rust driver.
+
+1. Prove that the original invocation supplies the complete input and
+   archive population, metadata and call results. The probes run again
+   on the captured files. The archive diagnostics disable caching.
+2. Connect the actual allocator, cache prefilter, movement requests,
+   repeated adoption and budget decisions to the verified placement and
+   repair conditions. The current checks validate observed endpoints
+   and a sufficient repair between them.
+3. Establish the concrete effects of partial writes, failed restoration,
+   publication and cache persistence. The proofs cover call order and
+   conditional effects. They cannot promise that all OS operations
+   succeed or that every successful Rust exit passes the certificate.
+
+The general script evaluator, compiler, library contracts and OS remain
+outside the proof. The two ELF subsets have different placement and loader rules.
 Combining their evidence does not establish a general dynamic linker.
 
 Run these commands on Linux x86-64 with the pinned Rust compiler, Kani
