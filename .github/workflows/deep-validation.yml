@@ -204,6 +204,9 @@ jobs:
           check_history shared-zlib "${tools[@]}" --zlib "$probes/zlib.tar.gz" \
             --destination "$probes/shared-zlib"
           cargo build --locked --profile ci-test -p bald-validate-lto --example capture_lto
+          BALD_INTERNAL_TEST_LTO_LINKER="$PWD/target/release/bald-elf" \
+            BALD_INTERNAL_TEST_LTO_CAPTURE="$PWD/target/ci-test/examples/capture_lto" \
+            cargo test --locked --profile ci-test -p bald-validate-lto --test hosted --test interactions -- --ignored
           check_history thinlto --linker target/release/bald-elf \
             --capture target/ci-test/examples/capture_lto --zlib "$probes/zlib.tar.gz" --destination "$probes/thin"
           for mode in thin full; do

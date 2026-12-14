@@ -65,6 +65,30 @@ fn triple(raw: &[RawInput<'_>], live: &[bool]) -> Option<Vec<u8>> {
         RawInput::Object(_) | RawInput::Lto(_) | RawInput::Member(_) | RawInput::Dso(_) => None,
     })
 }
+// LLVMgold exports each __wrap_ function named by get_wrap_symbols,
+// even when no input needs it. Native and __real_ references already
+// reach the plugin through GNU resolution. Preserve barriers for IR
+// originals and for libcalls the backend can introduce after resolution.
+pub(super) fn gnu_barriers(raw: &[RawInput<'_>], wrap: &[String]) -> Option<Vec<String>> {
+    let mut absent: FxHashSet<_> = wrap.iter().map(|s| s.as_bytes()).collect();
+    for input in raw {
+        if let RawInput::Lto(ir) = input {
+            if !bald_input_scan::is_bitcode(ir.data) {
+                return None;
+            }
+            for sym in ir.syms? {
+                absent.remove(sym.name());
+            }
+        }
+    }
+    if absent.is_empty() {
+        return None;
+    }
+    let target = triple(raw, &vec![true; raw.len()])?;
+    let calls = bald_lto_runtime_symbols::runtime_names(&target, None);
+    Some(wrap.iter().filter(|s| !absent.contains(s.as_bytes()) || calls.contains(s.as_bytes())).cloned().collect())
+}
+
 /// GNU ld extracts a member for a libcall codegen adds too. Only members
 /// with a weak definition the IR also has need care, so find those first by
 /// the scan's name hashes, and read the target's libcalls only for them.
