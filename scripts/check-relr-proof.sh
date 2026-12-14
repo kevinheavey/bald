@@ -37,18 +37,20 @@ export LEAN_PATH="$out"
         LinkBindingMir LinkBinding LinkRepairMir LinkRepair LinkBindingRepair \
         LinkComdatMir LinkComdat LinkClosureMir LinkClosure LinkDriver LinkProduction \
         LinkDispatchMir LinkDispatch LinkDispatchGraph LinkDispatchSites \
-        LinkTransactionMir LinkTransaction LinkRollbackMir LinkRollback LinkPipeline LinkObserved LinkCacheWireMir LinkCacheWire; do
+        LinkTransactionMir LinkTransaction LinkRollbackMir LinkRollback LinkPartialMir LinkPartial \
+        LinkPipeline LinkObserved LinkCacheWireMir LinkCacheWire; do
         lean -DwarningAsError=true -o "$out/$module.olean" "$module.lean"
     done
 )
 # All generated inputs to the kernel must agree with the pinned compiler.
 # Request a fresh MIR path each time, even with a warm Cargo target.
 for crate in fast-relink elf-relink elf-driver native-runtime link-outcome output-io \
-        fast-relink-commit input-cache-store input-cache-format; do
+        fast-relink-commit input-cache-store input-cache-format input-cache-io; do
     cargo rustc --locked --lib -p "bald-$crate" -- --emit="mir=$out/$crate.mir"
 done
 python3 verification/link_dispatch.py "$out"
 python3 verification/link_transaction_mir.py "$out"
+python3 verification/link_partial_mir.py "$out/input-cache-io.mir"
 python3 verification/link_rollback_mir.py
 python3 verification/link_comdat_mir.py --check
 python3 verification/link_closure_mir.py
@@ -107,6 +109,7 @@ if [[ "${1:-}" == --images ]]; then
     python3 verification/link_driver.py --linker "$linker" "$out/links"
     python3 verification/link_observed.py --linker "$linker" --baseline "$out/links"
     python3 verification/link_rollback.py
+    python3 verification/link_partial.py --linker "$linker"
     for corpus in full stress; do
         dir="$out/$corpus"
         mkdir "$dir"
