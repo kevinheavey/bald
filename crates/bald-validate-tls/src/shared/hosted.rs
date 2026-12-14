@@ -117,7 +117,7 @@ impl<'a> Prefix<'a> {
             Model::Module => {
                 // GNU absolute pointers follow the module records. The
                 // rebase pass checks them against the full loader table.
-                if reserved && !localized {
+                if !localized {
                     layout.pointer_tail = records(&mut layout.data, &[elf::R_X86_64_64])?.data.len() / 24;
                 }
                 let rows = records(&mut layout.data, &[elf::R_X86_64_DTPMOD64, elf::R_X86_64_DTPOFF64])?;

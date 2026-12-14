@@ -92,6 +92,22 @@ class Scale(unittest.TestCase):
         expected += self.work.stat().st_blocks + link.lstat().st_blocks
         self.assertEqual(result["retained_allocated_bytes"], 512 * expected)
 
+    def test_replay_growth_does_not_inflate_publication_counts(self):
+        samples = self.profile["stages"]
+        for i in range(12):
+            samples.append(dict(samples[-1], stage=len(samples)+1, rss_after_image_drop_kib=200+i*10))
+        stages = self.checked(self.history)
+        with patch.object(scale.subprocess, "check_output", return_value=json.dumps(self.profile)) as run:
+            trial = scale.measure("profiler", self.capture, self.work, stages, 12)
+        self.assertEqual(len(trial["stages"]), 5)
+        self.assertEqual(run.call_args.args[0].count("--after"), 16)
+        self.assertEqual(trial["steady"]["rss_after_image_drop_kib"],
+                         dict(first=210, last=300, delta=90, maximum=310))
+        samples[6]["pin"] = "wrong"
+        with patch.object(scale.subprocess, "check_output", return_value=json.dumps(self.profile)):
+            with self.assertRaisesRegex(ValueError, "changed steady replay"):
+                scale.measure("profiler", self.capture, self.work, stages, 12)
+
     def test_summary_keeps_directions_routes_and_stages_separate(self):
         trial = dict(self.measure(self.profile), direction="add")
         repeat = copy.deepcopy(trial)

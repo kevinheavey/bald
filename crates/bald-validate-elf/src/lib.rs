@@ -39,6 +39,11 @@ impl std::fmt::Display for ReadError {
 
 impl std::error::Error for ReadError {}
 
+/// ELF section names eligible for __start_NAME and __stop_NAME.
+pub fn is_identifier(name: &[u8]) -> bool {
+    name.first().is_some_and(|b| !b.is_ascii_digit()) && name.iter().all(|b| b.is_ascii_alphanumeric() || *b == b'_')
+}
+
 #[derive(Debug)]
 pub struct Elf<'a> {
     pub kind: u16,
@@ -227,33 +232,39 @@ fn segments(header: &elf::FileHeader64<Le>, data: &[u8]) -> Result<Vec<Segment>,
 /// Read all records in the ordinary, single-static-symbol-table ELF64 profile.
 /// Unsupported features and incomplete records both prevent a successful read.
 pub fn parse(data: &[u8]) -> Result<Elf<'_>, ReadError> {
-    read(data, elf::EM_X86_64, None)
+    read(data, elf::EM_X86_64, None, false)
 }
 
 /// Read an ET_DYN image. Dynamic records remain available as section
 /// bytes. The PIE checker validates the loader's tables from those bytes,
 /// independently of the optional static symbol table and input RELAs.
 pub fn parse_pie(data: &[u8]) -> Result<Elf<'_>, ReadError> {
-    read(data, elf::EM_X86_64, Some(elf::ET_DYN))
+    read(data, elf::EM_X86_64, Some(elf::ET_DYN), false)
 }
 
 /// Fixed-address executables also carry dynamic records when linked
 /// against shared objects. Keep this explicit to preserve the static reader.
 pub fn parse_dynamic_exec(data: &[u8]) -> Result<Elf<'_>, ReadError> {
-    read(data, elf::EM_X86_64, Some(elf::ET_EXEC))
+    read(data, elf::EM_X86_64, Some(elf::ET_EXEC), false)
 }
 
 /// Static little-endian AArch64 inputs for the separate direct-object profile.
 pub fn parse_aarch64(data: &[u8]) -> Result<Elf<'_>, ReadError> {
-    read(data, elf::EM_AARCH64, None)
+    read(data, elf::EM_AARCH64, None, false)
 }
 
 /// Static little-endian RISC-V LP64, integer calling convention.
 pub fn parse_riscv64(data: &[u8]) -> Result<Elf<'_>, ReadError> {
-    read(data, elf::EM_RISCV, None)
+    read(data, elf::EM_RISCV, None, false)
 }
 
-fn read(data: &[u8], machine: u16, dynamic: Option<u16>) -> Result<Elf<'_>, ReadError> {
+/// Read a separate debug file, leaving compressed DWARF payloads and
+/// their compression headers intact for validation by the caller.
+pub fn parse_companion(data: &[u8]) -> Result<Elf<'_>, ReadError> {
+    read(data, elf::EM_X86_64, None, true)
+}
+
+fn read(data: &[u8], machine: u16, dynamic: Option<u16>, companion: bool) -> Result<Elf<'_>, ReadError> {
     let header = elf::FileHeader64::<Le>::parse(data).map_err(|e| e.to_string())?;
     let kind = header.e_type(Le);
     if !header.is_little_endian()
@@ -340,7 +351,13 @@ fn read(data: &[u8], machine: u16, dynamic: Option<u16>) -> Result<Elf<'_>, Read
         {
             return Err(format!("invalid section {index} metadata").into());
         }
-        if section.flags & u64::from(elf::SHF_COMPRESSED) != 0 {
+        if section.flags & u64::from(elf::SHF_COMPRESSED) != 0
+            && !(companion
+                && kind == elf::ET_EXEC
+                && section.kind == elf::SHT_PROGBITS
+                && section.flags & 2 == 0
+                && section.name.starts_with(b".debug_"))
+        {
             return Err(ReadError::Unsupported(format!("compressed section {index}")));
         }
         match section.kind {

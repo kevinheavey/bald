@@ -52,8 +52,7 @@ pub struct Baseline {
     dead: BTreeSet<Id>,
     members: Members,
     owners: Vec<Origin>,
-    addr: u64,
-    data: Box<[u8]>,
+    pool: Option<(u64, Box<[u8]>)>,
 }
 
 // Key by absolute address, retaining the original input position and
@@ -176,6 +175,15 @@ pub fn retain(initial: &Replay) -> Result<Baseline, ReadError> {
     saved.ok_or_else(|| Unsupported("expected initial hosted incremental GNU link".into()))
 }
 
+// A shared object can have neither plain constants nor mergeable data.
+// Preserve absence separately from a present zero-length section.
+fn rodata<'a>(image: &Elf<'a>) -> Result<Option<Section<'a>>, ReadError> {
+    if image.sections.iter().any(|s| s.name == b".rodata") {
+        return output(image, b".rodata").map(|(_, section)| Some(section));
+    }
+    Ok(None)
+}
+
 fn snapshot(
     cmd: &Invocation,
     cold: &Elf<'_>,
@@ -184,10 +192,7 @@ fn snapshot(
     owners: Vec<Origin>,
     dead: &BTreeSet<Id>,
 ) -> Result<Baseline, ReadError> {
-    let old = output(cold, b".rodata")?.1;
-    if old.size != old.data.len() as u64 {
-        return Err(Unsupported("expected file-backed initial pool".into()));
-    }
+    let pool = rodata(cold)?.map(|old| (old.addr, old.data.into()));
     let tables = bald_validate_reserve::tables::retain(cold, image)?;
     let members = Members::record(&cmd.inputs, inputs).ok_or("selection outside captured inputs")?;
     Ok(Baseline {
@@ -201,8 +206,7 @@ fn snapshot(
         dead: if cmd.gc_sections { dead.clone() } else { BTreeSet::new() },
         members,
         owners,
-        addr: old.addr,
-        data: old.data.into(),
+        pool,
     })
 }
 
@@ -211,15 +215,14 @@ pub fn check(initial: Option<&Baseline>, image: &Elf<'_>, moved: bool, plain: u6
     if !moved {
         return Err(Unsupported("expected initial and re-placed hosted captures".into()));
     }
-    let new = output(image, b".rodata")?.1;
-    if initial.addr != new.addr
-        || initial.data.len() as u64 != new.size
-        || new.data.len() != initial.data.len()
-        || plain > new.size
-    {
-        return Err(Unsupported("changed extent of initial pool".into()));
-    }
-    if initial.data[plain as usize..] != new.data[plain as usize..] {
+    let (data, new) = match (&initial.pool, rodata(image)?) {
+        (None, None) if plain == 0 => return Ok(()),
+        (Some((addr, data)), Some(new)) if *addr == new.addr && data.len() == new.data.len() && plain <= new.size => {
+            (data, new)
+        }
+        _ => return Err(Unsupported("changed extent of initial pool".into())),
+    };
+    if data[plain as usize..] != new.data[plain as usize..] {
         return Err("retained pool differs from the checked initial link".into());
     }
     Ok(())
@@ -358,6 +361,16 @@ pub fn inputs<'a>(
                 }
                 retired.prior.text.insert((file, i), a.size);
             }
+            if provider_edit && !initial.gc_sections && a.name == b".data" && a.size != b.size {
+                if (a.kind, a.flags, b.kind, b.flags, b.name, b.align) != (1, 3, 1, 3, a.name, a.align)
+                    || !(1..b.size).contains(&a.size)
+                    || prior.relas.iter().chain(&obj.relas).any(|r| r.section == i)
+                    || retired.prior.data.is_some()
+                {
+                    return Err(Unsupported("expected one growing plain data slot".into()));
+                }
+                retired.prior.data = Some(((file, i), a.data.into()));
+            }
             if initial.gc_sections && a.name.starts_with(b".rodata.") && a.flags == 2 && a.size != b.size {
                 if (a.kind, b.kind, b.name, b.flags, b.align) != (1, 1, a.name, a.flags, a.align)
                     || !(1..b.size).contains(&a.size)
@@ -381,7 +394,7 @@ pub fn inputs<'a>(
 
 impl Inputs<'_> {
     pub fn original_rodata(&self) -> Option<(u64, &[u8])> {
-        self.step.as_ref().map(|s| (s.initial.addr, s.initial.data.as_ref()))
+        self.step.as_ref()?.initial.pool.as_ref().map(|(addr, data)| (*addr, data.as_ref()))
     }
 
     // When a growing section moves past a previous replacement, the old

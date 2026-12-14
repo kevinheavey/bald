@@ -106,3 +106,48 @@ fn an_ordinary_field_end_cannot_authorize_a_rewrite_inside_an_immediate() {
     let rows = [rela(42, 3), Rela { addend: 0, ..rela(10, 9) }, rela(42, 16)];
     assert!(matches!(check(&original, &actual, &rows), Err(Error::Unsupported(_))));
 }
+
+#[test]
+fn rex2_relaxations_preserve_register_width_opcode_and_instruction_extent() {
+    // movq foo@GOTPCREL(%rip), %r27; addq foo@GOTPCREL(%rip), %r19
+    let original = [0xd5, 0x4c, 0x8b, 0x1d, 0, 0, 0, 0, 0xd5, 0x48, 0x03, 0x1d, 0, 0, 0, 0, 0xc3];
+    let rows = [rela(43, 4), rela(43, 12)];
+    let check = |before: &[u8], after: &[u8], rows: &[Rela]| {
+        bald_validate_got::fields::check::<Error>(before, after, 0x1000, rows, &mut Table::default(), |_| Ok(0x1020))
+    };
+    for mov in [[0xd5, 0x4c, 0x8d, 0x1d, 24, 0, 0, 0], [0xd5, 0x19, 0xc7, 0xc3, 0x20, 0x10, 0, 0]] {
+        let mut out = [mov.as_slice(), &[0xd5, 0x18, 0x81, 0xc3, 0x20, 0x10, 0, 0, 0xc3]].concat();
+        assert_eq!(check(&original, &out, &rows), Ok(2));
+        for i in 0..out.len() {
+            out[i] ^= 1;
+            assert!(check(&original, &out, &rows).is_err(), "changed byte {i}");
+            out[i] ^= 1;
+        }
+        for bit in [0x80, 0x40, 0x20, 0x10, 0x08, 0x04, 0x02, 0x01] {
+            let mut bad = original;
+            bad[1] ^= bit;
+            assert!(check(&bad, &out, &rows).is_err());
+        }
+        let embedded = [&[0x48, 0xb8], original.as_slice()].concat();
+        assert!(check(&embedded, &[&[0x48, 0xb8], out.as_slice()].concat(), &[rela(43, 6), rela(43, 14)]).is_err());
+    }
+    // A real slot remains valid with the same input instruction.
+    let mut table = Table::client_with_locals(true, &[(0x1008, 0x1020)].into());
+    assert_eq!(table.check(&original, &original, 0x1000, &rows[0], 0x1020), Ok(0..8));
+    table.finish().unwrap();
+}
+
+#[test]
+fn rex2_immediates_respect_signed_and_unsigned_limits() {
+    for (payload, immediate, min, max) in
+        [(0x4c, 0x19, i128::from(i32::MIN), i128::from(i32::MAX)), (0x44, 0x11, 0, i128::from(u32::MAX))]
+    {
+        let before = [0xd5, payload, 0x8b, 0x1d, 0, 0, 0, 0];
+        for target in [min - 1, min, max, max + 1] {
+            let mut after = [0xd5, immediate, 0xc7, 0xc3, 0, 0, 0, 0];
+            after[4..].copy_from_slice(&(target as u32).to_le_bytes());
+            let result = Table::default().check(&before, &after, 0, &rela(43, 4), target as u64);
+            assert_eq!(result.is_ok(), (min..=max).contains(&target), "target {target}");
+        }
+    }
+}

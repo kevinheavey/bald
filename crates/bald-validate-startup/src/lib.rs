@@ -26,7 +26,7 @@ pub fn is_array(section: &Section<'_>) -> bool {
 
 /// Output sections accounted for here rather than by ordinary placement.
 pub fn generated(name: &[u8]) -> bool {
-    name == b".tm_clone_table" || ARRAYS.iter().any(|&(base, _)| name == base)
+    bald_validate_elf::is_identifier(name) || name == b".tm_clone_table" || ARRAYS.iter().any(|&(base, _)| name == base)
 }
 
 /// Bind loader hooks to the independently placed sections. Ordinary
@@ -218,9 +218,21 @@ pub fn locate(objects: &[Elf<'_>], image: &Elf<'_>, discarded: &BTreeSet<Id>) ->
     Ok(placements)
 }
 
-/// Script-defined bounds for the default x86-64 startup sequence. Their
-/// names are exact, so similarly named user symbols still bind normally.
+/// Bounds of startup arrays, read-only registries and mapped headers.
 pub fn is_boundary(name: &[u8]) -> bool {
+    registry_name(name).is_some() || startup_boundary(name)
+}
+
+pub fn is_data_limit(name: &[u8]) -> bool {
+    matches!(name, b"_edata" | b"__bss_start" | b"_end")
+}
+
+pub fn registry_name(name: &[u8]) -> Option<&[u8]> {
+    let section = name.strip_prefix(b"__start_").or_else(|| name.strip_prefix(b"__stop_"))?;
+    bald_validate_elf::is_identifier(section).then_some(section)
+}
+
+fn startup_boundary(name: &[u8]) -> bool {
     boundary(name).is_some() || ifunc::boundary(name) || name == b"__ehdr_start"
 }
 
@@ -308,7 +320,7 @@ pub fn boundaries<'a>(
 ) -> Result<BTreeMap<&'a [u8], u64>, ReadError> {
     let mut expected = BTreeMap::new();
     for symbol in objects.iter().flat_map(|obj| &obj.symbols) {
-        if !is_boundary(symbol.name) {
+        if !startup_boundary(symbol.name) {
             continue;
         }
         if image.kind != elf::ET_EXEC && !dynamic::is_client(image)
@@ -330,7 +342,7 @@ pub fn boundaries<'a>(
     let mut seen = BTreeSet::new();
     let visibility =
         if driver == Some(bald_validate_invocation::Driver::Lld) { elf::STV_HIDDEN } else { elf::STV_DEFAULT };
-    for s in image.symbols.iter().filter(|s| is_boundary(s.name)) {
+    for s in image.symbols.iter().filter(|s| startup_boundary(s.name)) {
         let mark = expected.get(s.name).ok_or("unrequested startup boundary")?;
         if stripped
             || !seen.insert(s.name)

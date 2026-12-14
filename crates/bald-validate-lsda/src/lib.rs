@@ -231,19 +231,34 @@ fn check_record<'a>(
     }
     let actions = input.end()?;
     let mut end = 0;
-    // LLVM aligns individual Rust tables to four bytes. A negative
-    // filter -1 points to an empty exception specification beginning
-    // at the type table base (a single terminating ULEB128 zero).
+    // A filter of -1 names the exception specification beginning at
+    // the type table base. GCC and Clang encode a zero-terminated list
+    // of type indices here. Rust emits only the empty specification.
     let extent = base.unwrap_or(actions);
-    let specification = rust && base.is_some() && bytes.len() > extent;
-    // Clang rounds a cleanup-only record up to four bytes. Its call
-    // table length excludes the zero padding, which cannot hold actions.
-    let size = if rust || aligned && base.is_none() && bytes.len().is_multiple_of(4) {
-        (extent + usize::from(specification)).next_multiple_of(4)
+    let specification = base.is_some() && bytes.len() > extent;
+    let mut types = BTreeSet::new();
+    let mut tail = Reader { bytes, at: extent };
+    if specification {
+        loop {
+            let index = tail.unsigned()?;
+            if index == 0 {
+                break;
+            }
+            if rust {
+                return Err("nonempty Rust exception specification");
+            }
+            let slot = index.checked_mul(4).and_then(|n| extent.checked_sub(n)).ok_or("invalid specification type")?;
+            types.insert(slot);
+        }
+    }
+    // GCC leaves the final specification unpadded. Clang and rustc
+    // round up to four bytes, including for cleanup-only records.
+    let size = if rust || aligned && (base.is_none() || specification) && bytes.len().is_multiple_of(4) {
+        tail.at.next_multiple_of(4)
     } else {
-        extent
+        tail.at
     };
-    if size != bytes.len() || actions > extent || bytes[extent..].iter().any(|&b| b != 0) {
+    if size != bytes.len() || actions > extent || bytes[tail.at..].iter().any(|&b| b != 0) {
         return Err("LSDA extent disagrees with FDE boundary");
     }
     let mut pending = BTreeSet::new();
@@ -273,8 +288,11 @@ fn check_record<'a>(
     // records sequentially, including those unused type slots. The
     // displacement to another action is relative to the second SLEB.
     let mut links = BTreeMap::new();
-    let mut slots = BTreeSet::new();
-    let mut limit = extent;
+    let mut slots = types.clone();
+    let mut limit = slots.first().copied().unwrap_or(extent);
+    if actions > limit {
+        return Err("specification type overlaps call sites");
+    }
     let mut used_specification = false;
     while input.at < limit {
         let pos = input.at;
@@ -305,7 +323,7 @@ fn check_record<'a>(
         pending.remove(&pos);
     }
     if used_specification != specification {
-        return Err("unreferenced Rust exception specification");
+        return Err("unreferenced exception specification");
     }
     if !pending.is_empty() {
         return Err("call site references a missing action");
@@ -334,6 +352,9 @@ fn check_record<'a>(
         }
     }
     for at in slots {
+        if types.contains(&at) {
+            return Err("unrelocated exception specification type");
+        }
         if bytes[at..at + 4] != [0; 4] {
             return Err("nonzero unrelocated exception type");
         }
@@ -359,6 +380,23 @@ fn rust_empty_exception_specification_is_separate_from_action_padding() {
         assert!(check(&bad).is_err(), "{pos}");
     }
     check(&[0xff, 0xff, 1, 5, 0, 130, 0, 0, 0, 0, 0, 0]).unwrap();
+}
+
+#[test]
+#[cfg(not(kani))]
+fn exception_specifications_require_a_complete_relocated_type_list() {
+    let bytes = [0xff, 3, 17, 1, 4, 4, 5, 14, 1, 0x7f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 0, 0];
+    let fields = [12, 16].map(|offset| Rela { section: 0, offset, kind: 10, symbol: 1, addend: 0 });
+    let check = |data: &[u8]| check_record(data, fields.iter(), 20, false, false, true);
+    check(&bytes).unwrap();
+    check(&bytes[..23]).unwrap();
+    assert!(check(&bytes[..22]).is_err());
+    assert!(lsda(&bytes[..23], fields[..1].iter(), 20, false).is_err());
+    for (at, value) in [(9, 0x7e), (9, 0), (21, 3), (21, 9), (23, 1)] {
+        let mut wrong = bytes;
+        wrong[at] = value;
+        assert!(check(&wrong).is_err(), "{at}");
+    }
 }
 
 #[test]

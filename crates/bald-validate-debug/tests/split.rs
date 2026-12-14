@@ -8,7 +8,7 @@ use std::os::unix::fs::symlink;
 use std::process::Command;
 
 fn section(bytes: &[u8], name: &[u8]) -> std::ops::Range<usize> {
-    let obj = bald_validate_elf::parse(bytes).unwrap();
+    let obj = bald_validate_elf::parse_companion(bytes).unwrap();
     let s = obj.sections.iter().find(|s| s.name == name).unwrap();
     s.offset as usize..(s.offset + s.size) as usize
 }
@@ -254,5 +254,138 @@ fn map_and_id(dir: &std::path::Path, compiler: &str, inputs: &[&[u8]]) {
         let mut extra = map.clone();
         extra.extend_from_slice(b" 0x401001 pass\n");
         disagreement(verify(&image, &debug, &extra), "extra map");
+    }
+}
+
+#[test]
+fn optimized_units_with_inline_ranges_gc_and_compressed_debug() {
+    use bald_validate_debug::{Request, verify};
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    for (rust, split) in [(false, false), (false, true), (true, false), (true, true)] {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        symlink(fs::canonicalize(&linker).unwrap(), dir.join("ld.bfd")).unwrap();
+        let run = |cmd: &mut Command| {
+            let output = cmd.current_dir(dir).output().unwrap();
+            assert!(output.status.success(), "{cmd:?} {output:?}");
+        };
+        if rust {
+            fs::write(
+                dir.join("inline.rs"),
+                r#"
+#![no_std]
+#[inline(always)] fn twice(x:i32) -> i32 { core::hint::black_box(x.wrapping_mul(2)) }
+#[unsafe(no_mangle)] pub extern "C" fn extra(x:i32)->i32 { twice(x).wrapping_add(9) }
+#[unsafe(no_mangle)] pub extern "C" fn unused(x:i32)->i32 { twice(x).wrapping_add(7) }
+#[unsafe(no_mangle)] pub extern "C" fn _start(x:i32)->i32 { twice(x).wrapping_sub(1) }
+"#,
+            )
+            .unwrap();
+            let mut compiler = Command::new("rustc");
+            if split {
+                compiler.args(["-Csplit-debuginfo=unpacked", "-Csave-temps"]);
+            }
+            run(compiler.args([
+                "--crate-type=lib",
+                "--emit=obj",
+                "--edition=2024",
+                "-O",
+                "-g",
+                "-Cpanic=abort",
+                "-Cdwarf-version=5",
+                "-Crelocation-model=static",
+                "inline.rs",
+                "-o",
+                "unit.o",
+            ]));
+        } else {
+            fs::write(
+                dir.join("inline.cc"),
+                r#"
+inline int twice(int x){ volatile int y = x; return y * 2; }
+int extra(int x) { return twice(x) + 9; }
+int unused(int x) { return twice(x) + 7; }
+extern "C" int _start(int x) { return twice(x) - 1; }
+"#,
+            )
+            .unwrap();
+            let mut compiler = Command::new("clang++");
+            if split {
+                compiler.arg("-gsplit-dwarf");
+            }
+            run(compiler.args([
+                "-O2",
+                "-ffreestanding",
+                "-fno-pie",
+                "-ffunction-sections",
+                "-fno-exceptions",
+                "-gdwarf-5",
+                "-c",
+                "inline.cc",
+                "-o",
+                "unit.o",
+            ]));
+        }
+        run(Command::new("./ld.bfd").args([
+            "--no-fork",
+            "--no-incremental",
+            "-static",
+            "--gc-sections",
+            "-e",
+            "_start",
+            if rust && split { "--build-id=sha1" } else { "--build-id=none" },
+            "--compress-debug-sections=zlib",
+            "--separate-debug-file=app.debug",
+            "-o",
+            "app",
+            "unit.o",
+        ]));
+        let [input, program, debug] = ["unit.o", "app", "app.debug"].map(|name| fs::read(dir.join(name)).unwrap());
+        let path =
+            fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).find(|p| p.extension().is_some_and(|s| s == "dwo"));
+        assert_eq!(path.is_some(), split);
+        let dwo = path.as_ref().map(|p| fs::read(p).unwrap());
+        let check = |data: &[u8], child: Option<&[u8]>| {
+            let mut req = Request { gc_sections: true, ..Default::default() };
+            if rust && split {
+                req.build_id = "sha1".parse().unwrap();
+            }
+            if let Some(file) = child {
+                req.dwo.insert(path.as_ref().unwrap().file_name().unwrap().as_encoded_bytes(), file);
+            }
+            verify(&[&input], &refresh(&program, data), b"app.debug", data, req)
+        };
+        assert_eq!(program, refresh(&program, &debug));
+        let report = check(&debug, dwo.as_deref()).unwrap();
+        assert_eq!((report.runtime.sections, report.functions, report.discarded_functions), (1, 1, 2));
+        assert!(report.inline_ranges > 0);
+        if let Some(mut wrong) = dwo {
+            if !rust {
+                // Even a reference to another real function is wrong for
+                // a collected function. Restore the checksum independently.
+                let mut stale = debug.clone();
+                let table = section(&debug, b".debug_addr");
+                let at = table.start + 8;
+                assert_eq!(stale[at..at + 8], [0; 8]);
+                let pc = bald_validate_elf::parse(&program).unwrap().entry;
+                stale[at..at + 8].copy_from_slice(&pc.to_le_bytes());
+                disagreement(check(&stale, Some(&wrong)), "wrong code address");
+            }
+            // Same filenames and valid encodings, different unit identity.
+            let at = section(&wrong, b".debug_info.dwo").start + 12;
+            wrong[at] ^= 1;
+            disagreement(check(&debug, Some(&wrong)), "wrong split compilation unit");
+        } else {
+            assert!(report.compressed_sections > 0);
+            let elf = bald_validate_elf::parse_companion(&debug).unwrap();
+            let s = elf.sections.iter().find(|s| s.flags & 0x800 != 0).unwrap();
+            let mut damaged = debug.clone();
+            damaged[(s.offset + s.size) as usize - 1] ^= 1;
+            disagreement(check(&damaged, None), "zlib stream");
+            let mut damaged = debug.clone();
+            let size = s.offset as usize + 8;
+            damaged[size..size + 8].copy_from_slice(&u64::MAX.to_le_bytes());
+            disagreement(check(&damaged, None), "exceeds input size");
+        }
     }
 }

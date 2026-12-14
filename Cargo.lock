@@ -22405,6 +22405,7 @@ dependencies = [
  "bald-validate-invocation",
  "crc32fast",
  "gimli",
+ "miniz_oxide",
  "tempfile",
 ]
 
@@ -22423,6 +22424,7 @@ version = "0.1.0"
 dependencies = [
  "bald-validate-dispatch",
  "bald-validate-elf",
+ "bald-validate-pie",
  "bald-validate-tls",
  "object",
  "tempfile",

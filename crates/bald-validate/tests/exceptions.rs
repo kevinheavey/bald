@@ -366,3 +366,113 @@ int main() { return run(0) + run(11) + run(-1); }
         }
     }
 }
+
+#[test]
+fn optimized_cpp_exception_specifications_track_their_function_after_movement() {
+    use bald_validate::{Options, validate};
+    use bald_validate_invocation::{Driver, Icf};
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fs::write(
+        dir.join("handler.cc"),
+        r#"
+extern void may_throw(int);
+struct Guard { ~Guard(); };
+extern "C" __attribute__((noinline)) int guarded(int x) throw(int,double) {
+    may_throw(x);
+    return x;
+}
+extern "C" int run(int x) {
+    try { Guard g; return guarded(x); }
+    catch (int) { return 42; }
+    catch (...) { return -1; }
+}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.join("stub.cc"),
+        STUB.to_owned()
+            + r#"
+struct Guard { ~Guard(); };
+Guard::~Guard() {}
+extern "C" { int _ZTId = 2; }
+extern "C" void __cxa_call_unexpected(void*) { __builtin_trap(); }
+extern "C" void _Unwind_Resume(void*) { __builtin_trap(); }
+"#,
+    )
+    .unwrap();
+    for compiler in ["g++", "clang++"] {
+        run(
+            dir,
+            Command::new(compiler).args([
+                "-std=c++14",
+                "-Wno-deprecated",
+                "-O2",
+                "-ffunction-sections",
+                "-fno-pie",
+                "-fno-pic",
+                "-fno-stack-protector",
+                "-fcf-protection=none",
+                "-c",
+                "handler.cc",
+                "stub.cc",
+            ]),
+        );
+        let mut previous = None;
+        for order in [["handler.o", "stub.o"], ["stub.o", "handler.o"]] {
+            let mut ld = if let Some(path) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") {
+                let mut candidate = Command::new(fs::canonicalize(path).unwrap());
+                candidate.arg0("ld.lld").args(["--no-fork", "--no-incremental"]);
+                candidate
+            } else {
+                Command::new("ld.lld")
+            };
+            let mut opts =
+                Options { gc_sections: true, eh_frame_hdr: true, driver: Some(Driver::Lld), ..Default::default() };
+            if compiler == "clang++" {
+                ld.arg("--icf=safe");
+                opts.icf = Some(Icf::Safe);
+            }
+            run(
+                dir,
+                ld.args(["--gc-sections", "--eh-frame-hdr", "-static", "--build-id=none", "-e", "_start", "-o", "app"])
+                    .args(order),
+            );
+            let files = order.map(|name| fs::read(dir.join(name)).unwrap());
+            let image = fs::read(dir.join("app")).unwrap();
+            let check = |data: &[u8]| validate(&opts, &files.each_ref().map(Vec::as_slice), data);
+            let report = check(&image).unwrap();
+            let elf = parse(&image).unwrap();
+            if compiler == "clang++" {
+                assert!(report.folded > 0);
+            } else {
+                assert!(elf.symbols.iter().any(|s| s.name == b"guarded.cold"));
+            }
+            let sites = bald_validate_frames::initial_pc_sites(&elf).unwrap();
+            let address = |name: &[u8]| elf.symbols.iter().find(|s| s.name == name).unwrap().value;
+            let pointer = |pc: u64| {
+                let (section, offset) = sites[&pc];
+                (elf.sections[section].offset + offset + 9) as usize
+            };
+            let pc = address(b"guarded");
+            assert_ne!(previous.replace(pc), Some(pc));
+            let field = pointer(pc);
+            let other = pointer(address(b"run"));
+            let mut wrong = image.clone();
+            wrong.copy_within(other..other + 4, field);
+            assert!(matches!(check(&wrong),Err(Error::Contradiction(s)) if s.contains("wrong personality or LSDA")));
+
+            // Change just the second permitted type. The landing pad, chain,
+            // type pointers and all native instructions still match.
+            let table = elf.sections.iter().find(|s| s.name == b".gcc_except_table").unwrap();
+            let target = u32::from_le_bytes(image[field..field + 4].try_into().unwrap());
+            let start = (table.offset + (u64::from(target) - table.addr)) as usize;
+            let spec = start + 3 + image[start + 2] as usize;
+            assert_eq!(&image[spec..spec + 3], &[1, 2, 0]);
+            let mut wrong = image.clone();
+            wrong[spec + 1] = 1;
+            assert!(matches!(check(&wrong),Err(Error::Contradiction(s)) if s.contains("unrelocated byte")));
+        }
+    }
+}

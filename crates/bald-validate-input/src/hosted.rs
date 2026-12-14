@@ -8,10 +8,15 @@ use std::collections::BTreeMap;
 
 /// Use the same parsed output as the placement and relocation checks.
 pub fn check_output(cmd: &Invocation, out: &bald_validate_elf::Elf<'_>) -> Result<(), ReadError> {
-    if cmd.unchecked.iter().any(|f| f == "--strip-debug")
-        && out.sections.iter().any(|s| s.name.starts_with(b".debug") || s.name.starts_with(b".zdebug"))
+    if (cmd.stripped || cmd.unchecked.iter().any(|f| f == "--strip-debug"))
+        && out.sections.iter().any(|s| {
+            // rustc's allocated debugger-script pointer belongs to the runtime image.
+            (s.name.starts_with(b".debug") || s.name.starts_with(b".zdebug"))
+                && !(s.name == b".debug_gdb_scripts" && s.kind == 1 && s.flags == 0x32)
+        })
     {
-        return Err(ReadError::Malformed("debug sections retained despite --strip-debug".into()));
+        let flag = if cmd.stripped { "--strip-all" } else { "--strip-debug" };
+        return Err(ReadError::Malformed(format!("debug sections retained despite {flag}")));
     }
     Ok(())
 }

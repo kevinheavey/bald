@@ -161,7 +161,7 @@ fn reject_unknown_script_semantics_cycles_and_partial_lists() {
         "INPUT(a.o) ignored = 7;",
         "SECTIONS { .text : { *(.text) } }",
         "OUTPUT_FORMAT(elf32-i386) INPUT(a.o)",
-        "SEARCH_DIR(/extra) INPUT(a.o)",
+        "INPUT(a.o) SEARCH_DIR(/extra)",
         "INPUT ()",
         "GROUP",
         "INPUT(AS_NEEDED())",
@@ -179,5 +179,46 @@ fn reject_unknown_script_semantics_cycles_and_partial_lists() {
             _ => Ok(b"\x7fELF".to_vec()),
         });
         assert!(matches!(result, Err(Error::Unsupported(_))), "{script}: {result:?}");
+    }
+}
+
+#[test]
+fn included_text_has_a_driver_specific_parent_and_preserves_state() {
+    for (driver, expected) in [("ld.bfd", "/wrappers/leaf input.o"), ("ld.lld", "/aux/leaf input.o")] {
+        let argv = args(&format!("{driver} -L/aux --whole-archive /wrappers/main.ld -lafter"));
+        let cmd = capture_with(Path::new("/work"), &argv, |path| match path.to_str().unwrap() {
+            "/wrappers/main.ld" => Ok(b"SEARCH_DIR(/other); INCLUDE child.ld;".to_vec()),
+            "/aux/child.ld" => Ok(br#"INPUT(AS_NEEDED("leaf input.o"))"#.to_vec()),
+            "/wrappers/leaf input.o" | "/aux/leaf input.o" => Ok(b"\x7fELF".to_vec()),
+            "/other/libafter.a" => Ok(b"!<arch>\n".to_vec()),
+            _ => Err(missing()),
+        })
+        .unwrap();
+        assert_eq!(cmd.inputs[0].path, Path::new(expected));
+        assert!(cmd.inputs[0].state.whole_archive && cmd.inputs[0].state.as_needed);
+        assert!(!cmd.inputs[1].state.as_needed);
+        assert_eq!(cmd.inputs[1].missing, ["/aux/libafter.so", "/aux/libafter.a", "/other/libafter.so"].map(Path::new));
+        assert_eq!(cmd.scripts[1].file.missing, [Path::new("/work/child.ld")]);
+    }
+}
+
+#[test]
+fn includes_require_complete_non_recursive_scripts_and_unambiguous_search_state() {
+    for (flags, outer, inner) in [
+        ("", "INCLUDE sub.ld", "INCLUDE main.ld"),
+        ("", "INCLUDE sub.ld", "SECTIONS { .text : { *(.text) } }"),
+        ("", "INCLUDE sub.ld", "\x7fELF"),
+        ("", "INPUT(a.o) INCLUDE sub.ld", "SEARCH_DIR(d) INPUT(b.o)"),
+        ("", "INCLUDE \"unterminated", ""),
+        ("-nostdlib", "SEARCH_DIR(d) INPUT(a.o)", ""),
+        ("", "SEARCH_DIR(=/lib) INPUT(a.o)", ""),
+    ] {
+        let argv = args(&format!("ld.bfd {flags} main.ld"));
+        let result = capture_with(Path::new("/work"), &argv, |path| match path.to_str().unwrap() {
+            "/work/main.ld" => Ok(outer.as_bytes().to_vec()),
+            "/work/sub.ld" => Ok(inner.as_bytes().to_vec()),
+            _ => Ok(b"\x7fELF".to_vec()),
+        });
+        assert!(matches!(result, Err(Error::Unsupported(_))), "{outer}: {result:?}");
     }
 }

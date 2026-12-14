@@ -3,6 +3,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu", not(kani)))]
 #![forbid(unsafe_code)]
 mod dso;
+mod edits;
 mod hosted;
 use bald_validate::{Error, HostedHistory, validate_invocation};
 use bald_validate_capture::{EDIT_SPACING, Record, Replay, replay};
@@ -81,6 +82,11 @@ fn publisher(dir: &Path, versions: bool) -> impl Fn(&str) -> Replay + '_ {
 }
 
 fn link_command<'a>(dir: &'a Path, versions: bool, files: &[&str]) -> impl Fn(&str) -> Replay + 'a {
+    let args = publication_args(dir, versions, files);
+    move |route| publish(dir, &args, route)
+}
+
+fn publication_args(dir: &Path, versions: bool, files: &[&str]) -> Vec<String> {
     // Obtain the host's CRT paths and library search order once. Run the
     // linker directly so GCC cannot unlink the output after SIGABRT.
     let mut gcc = hosted::compiler(dir, "gcc", "bfd");
@@ -106,37 +112,39 @@ fn link_command<'a>(dir: &'a Path, versions: bool, files: &[&str]) -> impl Fn(&s
         .unwrap()
         .success()
     );
-    let args = fs::read_to_string(dir.join("arguments")).unwrap();
+    fs::read_to_string(dir.join("arguments")).unwrap().split_terminator('\0').map(String::from).collect()
+}
+
+fn publish(dir: &Path, args: &[String], route: &str) -> Replay {
     let driver = dir.join("ld.bfd");
-    move |route| {
-        let record = Record {
-            cwd: dir.into(),
-            argv: args.split_terminator('\0').map(String::from).collect(),
-            environment: [(EDIT_SPACING.into(), "0".into())].into(),
-        };
-        let mut cmd = Command::new(&driver);
-        cmd.current_dir(dir).args(&record.argv).env_clear().envs(&record.environment);
-        let prepared = record.prepare(&driver).unwrap();
-        if route == "abort" {
-            cmd.env("BALD_INTERNAL_TEST_COMMIT_CRASH", "1");
-        }
-        let result = cmd.output().unwrap();
-        let log = String::from_utf8_lossy(&result.stderr);
-        if route == "abort" {
-            assert_eq!(result.status.signal(), Some(6), "{log}");
-        } else {
-            assert!(result.status.success() && log.contains(&format!("{route}:")), "{log}");
-        }
-        let bundle = dir.join("frozen");
-        if bundle.exists() {
-            fs::remove_dir_all(&bundle).unwrap();
-        }
-        let pin = prepared.seal(&bundle).unwrap();
-        fs::write(dir.join("pin"), &pin).unwrap();
-        let saved = replay(&bundle, &pin).unwrap();
-        assert_eq!(saved.image, fs::read(dir.join("libdemo.so")).unwrap());
-        saved
+    let record =
+        Record { cwd: dir.into(), argv: args.to_vec(), environment: [(EDIT_SPACING.into(), "0".into())].into() };
+    let mut cmd = Command::new(&driver);
+    cmd.current_dir(dir).args(&record.argv).env_clear().envs(&record.environment);
+    let prepared = record.prepare(&driver).unwrap();
+    if route == "abort" {
+        cmd.env("BALD_INTERNAL_TEST_COMMIT_CRASH", "1");
     }
+    let result = cmd.output().unwrap();
+    let log = String::from_utf8_lossy(&result.stderr);
+    if route == "abort" {
+        assert_eq!(result.status.signal(), Some(6), "{log}");
+    } else {
+        assert!(
+            result.status.success() && route.split('|').any(|r| log.contains(&format!("{r}:"))),
+            "expected {route}, got {log}"
+        );
+    }
+    let bundle = dir.join("frozen");
+    if bundle.exists() {
+        fs::remove_dir_all(&bundle).unwrap();
+    }
+    let pin = prepared.seal(&bundle).unwrap();
+    fs::write(dir.join("pin"), &pin).unwrap();
+    let saved = replay(&bundle, &pin).unwrap();
+    let out = args.iter().position(|a| a == "-o").unwrap();
+    assert_eq!(saved.image, fs::read(dir.join(&args[out + 1])).unwrap());
+    saved
 }
 
 const CLIENT: &str = r#"
@@ -151,15 +159,20 @@ int main(void) {
 "#;
 
 fn client<'a>(dir: &'a Path, cold: &Replay) -> impl Fn(usize, bool) + 'a {
+    let run = client_at(cold);
+    move |n, optional| run(dir, n, optional, "")
+}
+
+fn client_at(cold: &Replay) -> impl Fn(&Path, usize, bool, &str) + use<> {
     let tmp = tempfile::tempdir().unwrap();
     fs::write(tmp.path().join("libdemo.so"), &cold.image).unwrap();
     let app = hosted::capture(tmp.path(), "gcc", "bfd", CLIENT, &["-fPIE", "-pie", "./libdemo.so"]);
     validate_invocation(&app.invocation, &app.image).unwrap();
-    move |n, optional| {
+    move |dir, n, optional, prefix| {
         let result = Command::new(tmp.path().join("app")).env_clear().env("LD_LIBRARY_PATH", dir).output().unwrap();
         assert!(result.status.success(), "{result:?}");
         let expected =
-            format!("init\n{} {} {}\nfini\n", 99 + 18 * n, 17 + 9 * n, if optional { "9 8" } else { "-1 -1" });
+            format!("{prefix}init\n{} {} {}\nfini\n", 99 + 18 * n, 17 + 9 * n, if optional { "9 8" } else { "-1 -1" });
         assert_eq!(result.stdout, expected.as_bytes());
     }
 }

@@ -82,6 +82,24 @@ fn shared_cie_preserves_every_field_and_instruction() {
 }
 
 #[test]
+fn a_fold_cannot_inherit_unwind_rules_from_only_one_member() {
+    let input = [&CIE[..], &FDE].concat();
+    let mut objects = [object(&input), object(&input)];
+    let records = records();
+    let image = output(&records[..44], None);
+    let shared = |_, idx| address(0, idx);
+    assert_eq!(check(&objects, &image, shared, false), Ok(1));
+    objects[1].sections[0] = section(b".eh_frame", 0, &[]);
+    objects[1].relas.clear();
+    for _ in 0..2 {
+        assert!(
+            matches!(check(&objects,&image,shared,false),Err(Error::Contradiction(s)) if s.contains("folded functions disagree"))
+        );
+        objects.reverse();
+    }
+}
+
+#[test]
 fn retired_records_must_leave_the_search_table() {
     let input = [&CIE[..], &FDE].concat();
     let objects = [object(&input), object(&input)];

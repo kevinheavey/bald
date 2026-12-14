@@ -107,10 +107,10 @@ pub fn reserved_size(size: u64) -> Result<u64, Error> {
 /// semantic order, file identities and contribution counts everywhere else.
 #[derive(Default)]
 pub struct Prior {
-    /// Initial position to current input index, or empty for identity.
-    pub order: Vec<usize>,
-    /// Original code slot sizes, keyed by current live input identity.
+    pub order: Vec<usize>, // initial to current index, or empty for identity
     pub text: BTreeMap<Input, u64>,
+    /// Original bytes of a relocation-free writable slot that grew.
+    pub data: Option<(Input, Box<[u8]>)>,
 }
 
 fn definitions<'a>(obj: &Elf<'a>) -> Vec<&'a [u8]> {

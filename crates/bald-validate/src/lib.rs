@@ -518,6 +518,7 @@ fn check<'a>(
         return Err(Error::Unsupported("expected static TLS module".into()));
     }
     let mut startup = bald_validate_startup::locate(&objects, &out, &groups.discarded).map_err(output_error)?;
+    startup.extend(bald_validate_input::registry::locate(&objects, &out).map_err(output_error)?);
     startup.extend(
         bald_validate_startup::crt::locate(&objects, &out, options.driver, &dead, moved).map_err(output_error)?,
     );
@@ -536,8 +537,11 @@ fn check<'a>(
         }
     }
     groups.check_output(&out, |id| locations.get(&id).map(|p| (p.output, p.address))).map_err(output_error)?;
-    let bounds =
+    let mut bounds =
         bald_validate_startup::boundaries(&objects, &out, options.driver, options.stripped).map_err(output_error)?;
+    bounds.extend(
+        bald_validate_input::registry::bounds(&objects, &out, options.stripped, &bindings).map_err(output_error)?,
+    );
     let client = request
         .map(|(req, _, mode)| {
             bald_validate_client::check(

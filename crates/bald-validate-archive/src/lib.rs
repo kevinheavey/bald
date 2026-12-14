@@ -221,7 +221,7 @@ impl<'a> Object<'a> {
 // Only accept archives whose index names every definition in member order.
 // This permits a direct scan of ordinary members without trusting an index
 // to omit a provider, redirect a name or reorder competing definitions.
-fn members<'a>(input: &Input<'a>) -> Result<Vec<Object<'a>>, Error> {
+fn members<'a>(input: &Input<'a>, shared: bool) -> Result<Vec<Object<'a>>, Error> {
     let bytes = input.bytes;
     let thin = thin_members(bytes)?;
     if thin.len() != input.thin.len() {
@@ -276,7 +276,7 @@ fn members<'a>(input: &Input<'a>) -> Result<Vec<Object<'a>>, Error> {
         {
             continue;
         }
-        let mut obj = Object::read(data, input.native_only, false).map_err(|error| match error {
+        let mut obj = Object::read(data, input.native_only, shared).map_err(|error| match error {
             Error::Unsupported(reason) => Error::Unsupported(format!(
                 "archive member {:?} at {offset:#x}: {reason}",
                 String::from_utf8_lossy(member.name())
@@ -333,7 +333,7 @@ fn read<'a>(input: &Input<'a>, objects: &mut Vec<Object<'a>>, shared: bool) -> R
     let start = objects.len();
     let archive = input.bytes.starts_with(&MAGIC) || input.bytes.starts_with(&THIN_MAGIC);
     if archive {
-        objects.extend(members(input)?);
+        objects.extend(members(input, shared)?);
     } else {
         if !input.thin.is_empty() {
             return Err(Error::Unsupported("thin snapshots on a direct object".into()));
@@ -399,16 +399,16 @@ fn ordered<'a>(
         scope.check(&operands, &objects, &selected)?;
         if entry.is_none() {
             scope.check_aliases(&objects)?;
-            // Record the actual selected occurrence, even when a repeated
-            // archive shares the very same immutable buffer.
-            scope.owners = selected
-                .iter()
-                .map(|&i| {
-                    let file = operands.partition_point(|op| op.objects.end <= i);
-                    (file, objects[i].member)
-                })
-                .collect();
         }
+        // Record the actual selected occurrence, even when a repeated
+        // archive shares the very same immutable buffer.
+        scope.owners = selected
+            .iter()
+            .map(|&i| {
+                let file = operands.partition_point(|op| op.objects.end <= i);
+                (file, objects[i].member)
+            })
+            .collect();
     }
     Ok(selected.into_iter().map(|i| objects[i].bytes).collect())
 }

@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod dynamic;
+pub mod writes;
 
 use bald_validate_elf::ReadError::Unsupported;
 use bald_validate_elf::{Elf, ReadError, Rela, Section};
@@ -64,7 +65,11 @@ pub fn check(
             }
         }
     }
-    sites.check(tables.rela, tables.relr)
+    let bytes = |name: &[u8]| tables.section(name).map_or(&[][..], |s| s.data);
+    let count = sites.check(bytes(b".rela.dyn"), bytes(b".relr.dyn"))?;
+    writes::check(image, &tables, false)?;
+    tables.tags.finish()?;
+    Ok(count)
 }
 
 /// Absolute pointers in live, writable PIE inputs. Shared by import-free

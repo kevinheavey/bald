@@ -164,14 +164,50 @@ def verdict(run, pins):
     return record
 
 
+def capture_command(validator, directory, pin, prior):
+    command = [str(validator.absolute()), "--replay-capture", str(directory.absolute()), pin]
+    for path, digest in prior:
+        command.extend(["--after", str(path.absolute()), digest])
+    return command
+
+
+def reduce_history(args, captures, failure):
+    """Trim the suffix and drop predecessors while preserving the exact contradiction."""
+    index = failure["failed_capture"] - 1
+    target = captures[index]
+    options = argparse.Namespace(validator=args.validator, timeout=args.timeout, runs=0)
+
+    def reproduces(prior):
+        row = replay("reduction", *target, options, history=prior)
+        # replay leaves earlier failures blocked, including an identical
+        # diagnostic on a different publication.
+        return row["status"] == "contradiction" and row["diagnostic"] == failure["first_failure"]
+
+    prior = captures[:index]
+    if not reproduces(prior):
+        return None
+    if prior and reproduces([]):
+        prior = []
+    else:
+        # Removing an older edit can make a previously needed step
+        # dispensable. Restart after each successful deletion.
+        while len(prior) > 1:
+            for i in range(len(prior)):
+                trial = prior[:i] + prior[i + 1:]
+                if reproduces(trial):
+                    prior = trial
+                    break
+            else:
+                break
+    return capture_command(args.validator, *target, prior)
+
+
 def replay(name, directory, pin, args, *, after=None, history=()):
     row = dict(application=name, pin=pin, status="blocked", blockers={})
-    command = [str(args.validator.absolute()), "--replay-capture", str(directory.absolute()), pin]
     if after and history:
         raise ValueError("use one predecessor or one ordered history")
     prior = [after] if after else list(history)
-    for path, digest in prior:
-        command.extend(["--after", str(path.absolute()), digest])
+    command = capture_command(args.validator, directory, pin, prior)
     env = bench_env.controlled_environment()
     try:
         # Keep a complete untimed diagnostic. Only the Rust process classifies
@@ -409,6 +445,8 @@ def main():
     parser.add_argument("--capture", nargs=3, metavar=("NAME", "DIR", "SHA256"), action="append", default=[])
     parser.add_argument("--after", nargs=3, metavar=("NAME", "DIR", "SHA256"), action="append", default=[],
                         help="prior capture for NAME, repeat oldest first")
+    parser.add_argument("--reduce-history", action="store_true",
+                        help="replay shorter histories and record an argv reproducing the first contradiction")
     parser.add_argument("--linker", type=Path, help="run the pinned workload gate with this Bald executable")
     parser.add_argument("--snapshot", type=Path, help="link_snapshot example binary for --linker")
     parser.add_argument("--validator", type=Path)
@@ -422,6 +460,8 @@ def main():
     if args.archive or args.linker or args.snapshot:
         if not ((args.inputs or args.archive) and args.linker and args.snapshot and args.validator):
             parser.error("workload replay requires --inputs or --archive, plus --linker, --snapshot and --validator")
+    if args.reduce_history and not args.after:
+        parser.error("--reduce-history requires --after")
     if args.capture and not args.validator:
         parser.error("--capture requires --validator")
     if args.workload and not (args.inputs or args.archive):
@@ -453,6 +493,9 @@ def main():
             check_workloads(report, args)
         for name, directory, pin in args.capture:
             row = replay(name, Path(directory), pin, args, history=histories[name])
+            if args.reduce_history and histories[name] and row.get("outcome") == "contradiction":
+                chain = [*histories[name], (Path(directory), pin)]
+                row["reduced_argv"] = reduce_history(args, chain, row["verdict"])
             captures.append(row)
             print(name, row["status"], row.get("samples", {}), flush=True)
         if sha256_file(args.validator) != digest:

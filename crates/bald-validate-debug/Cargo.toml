@@ -19,6 +19,7 @@ bald-validate-frames = { path = "../bald-validate-frames" }
 bald-validate-invocation = { path = "../bald-validate-invocation" }
 crc32fast.workspace = true
 gimli.workspace = true
+miniz_oxide.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

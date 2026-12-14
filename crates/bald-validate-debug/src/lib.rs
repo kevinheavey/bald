@@ -3,6 +3,7 @@
 //! inputs. Neither CRC equality nor a companion symbol table proves placement.
 #![forbid(unsafe_code)]
 
+mod compressed;
 mod fields;
 pub mod map;
 pub mod projection;
@@ -21,6 +22,9 @@ pub struct Coverage {
     pub units: usize,
     pub line_rows: usize,
     pub functions: usize,
+    pub discarded_functions: usize,
+    pub inline_ranges: usize,
+    pub compressed_sections: usize,
     pub debug_sections: usize,
     pub debug_fields: usize,
 }
@@ -126,7 +130,7 @@ type Functions<'a> = BTreeMap<usize, Function<'a>>;
 
 // This profile requires one strong named function per nonempty executable
 // input section. The ordinary validator already proved these symbol values.
-fn functions<'a>(obj: &Elf<'a>, image: &Elf<'_>) -> Result<Functions<'a>, Error> {
+fn functions<'a>(obj: &Elf<'a>, image: &Elf<'_>, gc: bool) -> Result<Functions<'a>, Error> {
     let mut functions = BTreeMap::new();
     let mut names = BTreeSet::new();
     for (index, s) in obj.sections.iter().enumerate().filter(|(_, s)| s.flags & 6 == 6 && s.size != 0) {
@@ -143,9 +147,16 @@ fn functions<'a>(obj: &Elf<'a>, image: &Elf<'_>) -> Result<Functions<'a>, Error>
         }
         let mut records = image.symbols.iter().filter(|out| out.bind == 1 && out.name == sym.name);
         let Some(out) = records.next() else {
-            return Err(bad("missing live function"));
+            // The native checker has proved both the GC live set and exact
+            // symbol inventory. Bald zeros every discarded code reference.
+            if !gc {
+                return Err(bad("missing live function"));
+            }
+            functions.insert(index, Function { name: sym.name, start: 0, end: s.size });
+            continue;
         };
         if records.next().is_some()
+            || out.value == 0
             || out.kind != 2
             || out.size != s.size
             || !image.sections.get(out.section).is_some_and(|section| section.name == b".text")
@@ -178,23 +189,61 @@ pub fn verify_split_with(
     request: BuildId,
     map: Option<map::Map<'_>>,
 ) -> Result<Coverage, Error> {
+    verify(inputs, program, name, companion, Request { build_id: request, map, ..Default::default() })
+}
+
+#[derive(Default)]
+pub struct Request<'a> {
+    pub build_id: BuildId,
+    pub map: Option<map::Map<'a>>,
+    pub gc_sections: bool,
+    /// Trusted compiler outputs keyed by the skeleton unit's DWO name.
+    /// No path from debug information is opened by the validator.
+    pub dwo: BTreeMap<&'a [u8], &'a [u8]>,
+}
+
+pub fn verify(
+    inputs: &[&[u8]],
+    program: &[u8],
+    name: &[u8],
+    companion: &[u8],
+    request: Request<'_>,
+) -> Result<Coverage, Error> {
+    let Request { build_id, map, gc_sections, dwo } = request;
     let image = bald_validate_elf::parse(program).map_err(|why| bad(&why.to_string()))?;
     link(&image, name, companion)?;
-    let debug = bald_validate_elf::parse(companion).map_err(|why| bad(&why.to_string()))?;
+    let mut debug = bald_validate_elf::parse_companion(companion).map_err(|why| bad(&why.to_string()))?;
+    let mut expanded = Vec::new();
+    let budget = inputs
+        .iter()
+        .try_fold(0u64, |n, b| n.checked_add(b.len() as u64))
+        .ok_or_else(|| unsupported("inputs too large"))?;
+    let compressed_sections = compressed::expand(&mut debug, &mut expanded, budget)?;
     skeleton(&image, &debug)?;
-    let build_id = projection::verified_id(request, program, &image, companion, &debug)?;
-    let options = Options { driver: Some(Driver::Gnu), build_id, ..Options::default() };
+    if map.is_some() && (gc_sections || compressed_sections != 0) {
+        return Err(unsupported("map with compressed or collected DWARF"));
+    }
+    // The build ID covers on-disk payloads before the split, including
+    // compression headers. Project from that original representation.
+    let build_id = if compressed_sections != 0 && build_id != BuildId::default() {
+        let raw = bald_validate_elf::parse_companion(companion).map_err(|why| bad(&why.to_string()))?;
+        projection::verified_id(build_id, program, &image, companion, &raw)?
+    } else {
+        projection::verified_id(build_id, program, &image, companion, &debug)?
+    };
+    let options = Options { driver: Some(Driver::Gnu), build_id, gc_sections, ..Options::default() };
     let runtime = bald_validate::validate(&options, inputs, program)?;
     let objects = inputs
         .iter()
         .map(|b| bald_validate_elf::parse(b).map_err(|e| unsupported(&e.to_string())))
         .collect::<Result<Vec<_>, _>>()?;
-    let code = objects.iter().map(|obj| functions(obj, &image)).collect::<Result<Vec<_>, _>>()?;
+    let code = objects.iter().map(|obj| functions(obj, &image, gc_sections)).collect::<Result<Vec<_>, _>>()?;
     let (debug_sections, debug_fields) = fields::check(&objects, &debug, &code)?;
     if (debug_sections, debug_fields) != (runtime.excluded_debug.sections, runtime.excluded_debug.fields) {
         return Err(bad("unaccounted input DWARF"));
     }
-    let line_rows = ranges::check(&objects, &debug, &code)?;
+    let (line_rows, inline_ranges) = ranges::check(&objects, &debug, &code, dwo)?;
+    let discarded_functions = code.iter().flat_map(|m| m.values()).filter(|f| f.start == 0).count();
     if let Some(map) = map {
         map::check(map, &image, &debug, &objects, &code)?;
     }
@@ -202,7 +251,10 @@ pub fn verify_split_with(
         runtime,
         units: objects.len(),
         line_rows,
-        functions: code.iter().map(BTreeMap::len).sum(),
+        functions: code.iter().map(BTreeMap::len).sum::<usize>() - discarded_functions,
+        discarded_functions,
+        inline_ranges,
+        compressed_sections,
         debug_sections,
         debug_fields,
     })

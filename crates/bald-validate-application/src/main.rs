@@ -2,11 +2,16 @@
 use std::path::Path;
 
 fn main() -> Result<(), String> {
-    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let mut args = std::env::args_os().skip(1).peekable();
+    let summary = args.next_if(|s| s == "--report").is_some();
+    let args: Vec<_> = args.collect();
     let [path, pin] = &args[..] else {
-        return Err("usage: bald-validate-application HISTORY.json SHA256".into());
+        return Err("usage: bald-validate-application [--report] HISTORY.json SHA256".into());
     };
-    let rows = bald_validate_application::replay(Path::new(path), pin.to_str().ok_or("expected history digest")?)?;
-    println!("{}", serde_json::to_string_pretty(&rows).map_err(|err| err.to_string())?);
+    let report =
+        bald_validate_application::replay_report(Path::new(path), pin.to_str().ok_or("expected history digest")?)?;
+    let out =
+        if summary { serde_json::to_string_pretty(&report) } else { serde_json::to_string_pretty(&report.comparisons) };
+    println!("{}", out.map_err(|err| err.to_string())?);
     Ok(())
 }

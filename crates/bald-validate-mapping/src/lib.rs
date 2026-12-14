@@ -503,6 +503,14 @@ fn check_contents(
             b".rela.iplt" if !dynamic => 4,
             b".igot" if !dynamic || client => 6,
             b".stapsdt.base" if !dynamic => 4,
+            name if !dynamic
+                && !profile.elf32
+                && s.kind == 1
+                && s.flags == 2
+                && bald_validate_elf::is_identifier(name) =>
+            {
+                4
+            }
             b".debug_gdb_scripts" if (!dynamic || client) && s.kind == 1 && s.flags == 0x32 => 4,
             b".gcc_except_table" | b".note.ABI-tag" | b"rodata.cst32" if !dynamic || client => 4,
             b".rodata" | b".eh_frame" | b".note.gnu.property" | b".note.gnu.build-id" => 4,

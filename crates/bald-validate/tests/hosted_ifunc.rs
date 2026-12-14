@@ -20,7 +20,8 @@ int a(void) __attribute__((ifunc("resolver_a")));
 int b(void) __attribute__((ifunc("resolver_b")));
 #ifdef LIBRARY
 __attribute__((constructor)) static void init(void){puts("init");}
-int both(void){return 100*a()+b();}
+volatile int counter=5;
+int both(void){return 100*a()+b()+counter;}
 #else
 #ifdef POINTERS
 fn volatile fp_a=a;
@@ -122,10 +123,16 @@ fn mutations(saved: &Replay, pointers: bool) {
 const CLIENT: &str = r#"
 #include <stdio.h>
 extern int a(void), b(void), both(void);
-#ifdef OVERRIDE
+#if defined(OVERRIDE) || defined(COPY)
 int a(void){return 13;}
 #endif
-int main(void){printf("%d %d\n",100*a()+b(),both());}
+int main(void){
+#ifdef COPY
+ extern volatile int counter;
+ counter+=2;
+#endif
+ printf("%d %d\n",100*a()+b(),both());
+}
 "#;
 
 #[test]
@@ -150,17 +157,32 @@ fn preemptible_shared_resolvers_and_an_executable_override() {
             );
             validate_invocation(&library.invocation, &library.image).unwrap();
             shared_mutations(&library, mode);
-            for (extra, expected) in [("-UOVERRIDE", "1123"), ("-DOVERRIDE", "1323")] {
+            for (flags, expected) in [
+                (["-fPIE", "-pie", "-UOVERRIDE"], "1123 1128"),
+                (["-fPIE", "-pie", "-DOVERRIDE"], "1323 1328"),
+                (["-fno-pie", "-no-pie", "-DCOPY"], "1323 1330"),
+            ] {
                 let tmp = tempfile::tempdir().unwrap();
                 let dir = tmp.path();
                 fs::write(dir.join("libdemo.so"), &library.image).unwrap();
-                let app = hosted::capture(dir, cc, driver, CLIENT, &["-fPIE", "-pie", extra, mode, "./libdemo.so"]);
+                let app =
+                    hosted::capture(dir, cc, driver, CLIENT, &[flags[0], flags[1], flags[2], mode, "./libdemo.so"]);
                 let selected = bald_validate_invocation::select_dynamic(&app.invocation).unwrap();
                 assert!(selected.dsos.iter().any(|d| d.bytes.as_ref() == library.image.as_slice()));
                 validate_invocation(&app.invocation, &app.image).unwrap();
+                if flags[2] == "-DCOPY" {
+                    let image = bald_validate_elf::parse_dynamic_exec(&app.image).unwrap();
+                    let rela = image.sections.iter().find(|s| s.name == b".rela.dyn").unwrap();
+                    let copy =
+                        rela.data.as_chunks::<24>().0.iter().position(|r| r[8..12] == 5u32.to_le_bytes()).unwrap();
+                    let mut bad = app.image.clone();
+                    bad[rela.offset as usize + 24 * copy] ^= 4;
+                    let err = validate_invocation(&app.invocation, &bad).unwrap_err();
+                    assert!(matches!(err, Error::Contradiction(_)), "{err}");
+                }
                 let result = Command::new(dir.join("app")).env_clear().env("LD_LIBRARY_PATH", dir).output().unwrap();
                 assert!(result.status.success(), "{result:?}");
-                assert_eq!(result.stdout, format!("init\n{expected} {expected}\n").as_bytes());
+                assert_eq!(result.stdout, format!("init\n{expected}\n").as_bytes());
             }
         }
     }

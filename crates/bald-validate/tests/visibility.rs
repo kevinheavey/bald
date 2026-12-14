@@ -68,3 +68,46 @@ fn lld_localized_hidden_winner_is_not_a_same_named_local() {
         assert!(matches!(bald_validate::validate_invocation(&command, &bad), Err(Error::Contradiction(_))));
     }
 }
+
+#[test]
+fn every_three_file_winner_and_reference_strength() {
+    use bald_validate_bindings::{Bindings, Error::Contradiction};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    // Rank zero is absence. Each of three independent object occurrences
+    // may also supply a weak, tentative or strong object definition.
+    let bytes = [
+        ".data\n",
+        ".data\n.weak f\n.type f,@object\nf: .long 1\n",
+        ".comm f,4,4\n",
+        ".data\n.globl f\n.type f,@object\nf: .long 2\n",
+    ]
+    .map(|s| assemble(dir, "definition.o", s));
+    let choices = bytes.each_ref().map(|b| parse(b).unwrap());
+    for weak in [false, true] {
+        let declaration = if weak { ".weak f" } else { ".globl f" };
+        let bytes = assemble(dir, "user.o", &format!(".globl _start\n{declaration}\n_start: .quad f\n"));
+        let user = parse(&bytes).unwrap();
+        let row = user.relas[0].symbol;
+        for case in 0usize..64 {
+            let ranks = [case & 3, (case >> 2) & 3, (case >> 4) & 3];
+            let mut bindings = Bindings::default();
+            bindings.add(0, &user, &Default::default()).unwrap();
+            let result = ranks
+                .iter()
+                .enumerate()
+                .try_for_each(|(i, &rank)| bindings.add(i + 1, &choices[rank], &Default::default()))
+                .and_then(|()| bindings.complete(false));
+            let best = *ranks.iter().max().unwrap();
+            if ranks.iter().filter(|&&rank| rank == 3).count() > 1 || best == 0 && !weak {
+                assert!(matches!(result, Err(Contradiction(_))), "{ranks:?}");
+                continue;
+            }
+            result.unwrap();
+            let actual = bindings.target(0, row, user.symbols[row]).unwrap().map(|(file, _)| file);
+            let expected = ranks.iter().position(|&r| r == best && r != 0).map(|i| i + 1);
+            assert_eq!(actual, expected, "{ranks:?}, weak={weak}");
+        }
+    }
+}

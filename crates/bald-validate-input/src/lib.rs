@@ -5,6 +5,7 @@
 
 pub mod plugin;
 mod probes;
+pub mod registry;
 
 use bald_validate_bindings::{debug, gc};
 use bald_validate_elf::{Elf, ReadError};
@@ -115,7 +116,13 @@ pub fn inventory(
                 && !bald_validate_merge::is_merge(s)
                 && !(policy.fold && bald_validate_icf::code(s))
             {
-                ordinary.push(((file, idx), s, discarded));
+                if bald_validate_elf::is_identifier(s.name) {
+                    if policy.gc || policy.fold || policy.replaced || policy.reserved || discarded {
+                        return Err(Error::Unsupported("registry requires full uncollected placement".into()));
+                    }
+                } else {
+                    ordinary.push(((file, idx), s, discarded));
+                }
             }
             if !discarded && s.size != 0 {
                 expected.sections += 1;
@@ -134,7 +141,7 @@ pub fn inventory(
         ordinary.sort_by_key(|(id, _, _)| rank[&id.0]);
     }
     // Coverage and current field locations keep current sizes. Reconstruct
-    // old text slot capacities solely for the ordinary placement proposal.
+    // old slot capacities solely for the ordinary placement proposal.
     let mut previous = BTreeMap::new();
     for (&id, &size) in &prior.text {
         let s = objects
@@ -154,6 +161,22 @@ pub fn inventory(
         let mut old = *s;
         old.size = size;
         previous.insert(id, old);
+    }
+    if let Some((id, bytes)) = &prior.data {
+        let mut s = *objects
+            .get(id.0)
+            .and_then(|o| o.sections.get(id.1))
+            .ok_or_else(|| Error::Unsupported("unknown prior data slot".into()))?;
+        if policy.gc
+            || dead.contains(id)
+            || (s.kind, s.flags, s.name) != (1, 3, b".data")
+            || bytes.is_empty()
+            || bytes.len() as u64 >= s.size
+        {
+            return Err(Error::Unsupported("invalid prior data slot".into()));
+        }
+        s.size = bytes.len() as u64;
+        previous.insert(*id, s);
     }
     if !previous.is_empty() {
         for (id, s, _) in &mut ordinary {

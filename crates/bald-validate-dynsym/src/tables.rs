@@ -127,6 +127,7 @@ pub(super) fn read<'a>(
             None
         };
         tables.tls = Some(bald_validate_tls::shared::read(image, &mut view, helper)?);
+        bald_validate_pie::writes::check(image, &view, false)?;
         view.tags.finish()?;
         return Ok(tables);
     }
@@ -149,6 +150,7 @@ pub(super) fn read<'a>(
         let layout = bald_validate_tls::shared::hosted::Prefix::ordinary(&view);
         tables.slots = dispatch::check(image, &mut view, false, None, false, dispatch::Counts::default(), &layout)?;
     }
+    bald_validate_pie::writes::check(image, &view, false)?;
     view.tags.finish()?;
     Ok(tables)
 }

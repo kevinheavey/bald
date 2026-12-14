@@ -36,7 +36,8 @@ fn field(
     if r.kind == 1
         && let Some(f) = code.get(&sym.section)
     {
-        if !bytes.starts_with(&(f.start + addend as u64).to_le_bytes()) {
+        let target = if f.start == 0 { 0 } else { f.start + addend as u64 };
+        if !bytes.starts_with(&target.to_le_bytes()) {
             return Err(bad("wrong code address in DWARF"));
         }
         return Ok(8);

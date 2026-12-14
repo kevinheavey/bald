@@ -131,3 +131,48 @@ fn explicit_retain_root_follows_an_edge_to_a_different_file() {
     let missing = link(dir, &["start.o", "target.o"], true, true);
     assert!(matches!(validate(&options, &inputs, &missing), Err(Error::Contradiction(_))));
 }
+
+#[test]
+fn every_three_node_graph_and_root_set() {
+    use bald_validate_bindings::{Bindings, gc::discarded};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let names = ["a", "b", "c"];
+    let objects = ["_start", "a", "b", "c"].map(|name| {
+        std::array::from_fn::<_, 8, _>(|mask| {
+            let mut source = format!(".globl {name}\n{name}: ret\n");
+            for (i, to) in names.iter().enumerate() {
+                if mask & (1 << i) != 0 {
+                    source.push_str(&format!(".quad {to}\n"));
+                }
+            }
+            assemble(tmp.path(), "node.o", &source)
+        })
+    });
+    // Three possible roots and nine directed edges, including self
+    // edges. Compute closure by allowing one intermediate at a time.
+    for bits in 0usize..4096 {
+        let mut paths: [_; 4] = std::array::from_fn(|i| (bits >> (3 * i)) & 7);
+        let inputs: [_; 4] = std::array::from_fn(|i| bald_validate_elf::parse(&objects[i][paths[i]]).unwrap());
+        for k in 0..3 {
+            let via = paths[k + 1];
+            for p in &mut paths {
+                if *p & (1 << k) != 0 {
+                    *p |= via;
+                }
+            }
+        }
+        let groups = bald_validate_groups::select(&inputs).unwrap();
+        let mut bindings = Bindings::default();
+        for (i, input) in inputs.iter().enumerate() {
+            bindings.add(i, input, &groups.discarded).unwrap();
+        }
+        bindings.complete(false).unwrap();
+        let dead =
+            discarded(&inputs, &bindings, &groups, |kind| (kind == 1).then_some(8), false, std::iter::empty()).unwrap();
+        for (i, input) in inputs.iter().enumerate().skip(1) {
+            let section = input.sections.iter().position(|s| s.name == b".text").unwrap();
+            assert_eq!(dead.contains(&(i, section)), paths[0] & (1 << (i - 1)) == 0, "edges {bits:012b} node {i}");
+        }
+    }
+}

@@ -200,6 +200,27 @@ class Corpus(unittest.TestCase):
             with self.assertRaises(ValueError):
                 survey.replay("case", self.root, pin, args, history=prior, after=prior[0])
 
+    def test_reduction_preserves_the_failing_capture_and_diagnostic(self):
+        args = SimpleNamespace(validator=Path(__file__), timeout=1)
+        calls = []
+
+        def check(name, directory, pin, options, history):
+            self.assertEqual((pin, options.runs), ("d", 0))
+            prior = "".join(digest for _, digest in history)
+            calls.append(prior)
+            return dict(status="blocked" if prior == "bc" else "contradiction",
+                        diagnostic="same" if prior in ("abc", "bc", "ab", "b") else "different")
+
+        sequence = [(self.root / c, c) for c in "abcde"]
+        failed = dict(failed_capture=4, first_failure="same")
+        with patch.object(survey, "replay", side_effect=check):
+            reduced = survey.reduce_history(args, sequence, failed)
+        self.assertEqual(calls, ["abc", "", "bc", "ac", "ab", "b"])
+        self.assertEqual(reduced[1:], ["--replay-capture", str(self.root / "d"), "d",
+                                      "--after", str(self.root / "b"), "b"])
+        with patch.object(survey, "replay", return_value=dict(status="verified")):
+            self.assertIsNone(survey.reduce_history(args, sequence, failed))
+
     def test_separate_rust_status_and_budgets(self):
         result = self.check(0, "verified 1 contributions, 2 relocation fields, 40 bytes, 0 unwind records")
         self.assertEqual(result["status"], "verified")
@@ -253,6 +274,38 @@ class CompilerProbe(unittest.TestCase):
         if not any(os.getenv(key) for key in keys):
             self.skipTest("set linker, snapshot and validator paths to run a real compiler probe")
         return [Path(os.environ[key]).resolve(strict=True) for key in keys]
+
+    def test_reduce_a_resealed_stale_startup_inside_a_history(self):
+        linker, snapshot, validator = self.tools()
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            driver = root / "ld.bfd"
+            driver.symlink_to(linker)
+            shim = root / "shim"
+            shim.mkdir()
+            wrapper = shim / "ld.bfd"
+            wrapper.write_text('#!/bin/sh\nexec "$SNAPSHOT" run-edits cold "$DRIVER" "$@" >pin\n')
+            wrapper.chmod(0o700)
+            subprocess.run(["gcc", "-B", shim, "-fuse-ld=bfd", "-fno-use-linker-plugin",
+                            "-Wl,--no-fork,--incremental", "-pie", "-x", "c", "-", "-o", "app"],
+                           env=dict(os.environ, DRIVER=str(driver), SNAPSHOT=str(snapshot)), cwd=root,
+                           input=b"int main(void) { return 0; }", check=True, timeout=30)
+            cold = root / "cold"
+            pin = (root / "pin").read_text().strip()
+            stale = survey.stale_startup(cold, json.loads((cold / "manifest.json").read_bytes()),
+                                         SimpleNamespace(validator=validator, timeout=30))
+            report = root / "result.json"
+            args = ["survey", "--validator", str(validator), "--json", str(report), "--reduce-history", "--runs", "0",
+                    "--capture", "case", str(cold), pin, "--after", "case", str(cold), pin,
+                    "--after", "case", str(cold), pin, "--after", "case", str(root / "stale"), stale["pin"]]
+            with patch.object(sys, "argv", args), patch.object(sys, "stdout", io.StringIO()):
+                self.assertEqual(survey.main(), 1)
+            row, = json.loads(report.read_text())["captures"]
+            self.assertEqual((row["status"], row["verdict"]["failed_capture"]), ("blocked", 3))
+            self.assertIn("unrelocated byte", row["diagnostic"])
+            self.assertEqual(row["reduced_argv"], [str(validator), "--replay-capture", str(root / "stale"), stale["pin"]])
+            run = subprocess.run(row["reduced_argv"], capture_output=True, text=True, timeout=30)
+            self.assertEqual((run.returncode, run.stderr.strip()), (1, row["diagnostic"]))
 
     def test_pinned_workload_gate(self):
         # These miniature replacements test the seven-row harness. The actual
