@@ -1,0 +1,19 @@
+{
+  "schema": "bald.artifact",
+  "kind": "sources",
+  "platform": "any",
+  "name": "compiler-corpus",
+  "key": "3d8f71962fdc-d2ab372c302d",
+  "root": "compiler-corpus",
+  "parts": [
+    {
+      "asset": "compiler-corpus-3d8f71962fdc-d2ab372c302d.part0.tar.zst",
+      "sha256": "a30c9814ac9ac1d44889392d71ddc847d3b93268dd96f273310e332f287a3a4a",
+      "bytes": 79162978,
+      "files": 58950
+    }
+  ],
+  "host_inputs": [],
+  "directories": [],
+  "symlinks": []
+}
