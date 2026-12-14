@@ -6,6 +6,7 @@ survive cleanup. Scratch counts allocated blocks for retained files, counting
 hard links once, not the peak during compilation. RSS includes the allocator.
 """
 import argparse
+from contextlib import nullcontext
 import hashlib
 import json
 from pathlib import Path
@@ -36,9 +37,11 @@ def allocated(root, seen):
     return size
 
 
-def checked_stages(history, package, direction, pin, tools):
+def checked_stages(history, package, direction, pin, tools, output=None):
     expected = dict(package=package, pin=pin, linker_sha256=tools["linker"], share_inputs=True,
                     edit_function=direction)
+    if output is not None:
+        expected["output_dir"] = str(output)
     require(history["origin"] == expected and history["validator_sha256"] == tools["validator"],
             "history does not belong to this capture and toolchain")
     stages = history["stages"]
@@ -61,7 +64,7 @@ def checked_stages(history, package, direction, pin, tools):
     return stages[1:]
 
 
-def measure(profiler, capture, work, stages, steady=0):
+def measure(profiler, capture, work, stages, steady=0, output=None):
     last = stages[-1]
     args = [profiler, work / last["stage"], last["pin"]]
     for stage in [*stages[:-1], *([last] * steady)]:
@@ -98,6 +101,9 @@ def measure(profiler, capture, work, stages, steady=0):
             row["stale"] = stage["stale"]
     # Do not skip the non-capture part of work, including the live image and cache.
     result["retained_allocated_bytes"] = size + allocated(work, seen)
+    if output is not None:
+        result["output_allocated_bytes"] = allocated(output, seen)
+        result["retained_allocated_bytes"] += result["output_allocated_bytes"]
     return result
 
 
@@ -197,20 +203,23 @@ def run(args, root, report):
             current = report["current"] = dict(phase="edits", direction=direction, repetition=repetition)
             save_json(args.json, report)
             print(f"{direction} {repetition}/{args.repetitions}", flush=True)
-            with tempfile.TemporaryDirectory(dir=root) as tmp:
+            live = tempfile.TemporaryDirectory(dir=args.output_scratch) if args.output_scratch else nullcontext()
+            with tempfile.TemporaryDirectory(dir=root) as tmp, live as separate:
+                output = Path(separate).resolve() / "live" if separate else None
+                placement = ["--output-dir", output] if output else []
                 work = Path(tmp) / "work"
                 history = work / "history.json"
                 start = time.monotonic()
                 try:
                     subprocess.run([sys.executable, SCRIPTS / "verify-validator-cargo-edits.py", *common,
                                     "--capture", capture, "--pin", pin, "--work", work, "--share-inputs",
-                                    "--edit-function", direction, "--stale-controls"], check=True)
+                                    "--edit-function", direction, "--stale-controls", *placement], check=True)
                     elapsed = time.monotonic() - start
                     data = history.read_bytes()
-                    stages = checked_stages(json.loads(data), args.package, direction, pin, report["tools_sha256"])
+                    stages = checked_stages(json.loads(data), args.package, direction, pin, report["tools_sha256"], output)
                     current["phase"] = "profile"
                     save_json(args.json, report)
-                    trial = measure(tools["profiler"], capture, work, stages, args.steady_replays)
+                    trial = measure(tools["profiler"], capture, work, stages, args.steady_replays, output)
                     if args.max_growth_kib is not None:
                         current["steady"] = trial["steady"]
                         require(trial["steady"]["rss_after_image_drop_kib"]["delta"] <= args.max_growth_kib,
@@ -236,7 +245,9 @@ def main():
     parser.add_argument("--baseline", type=Path, help="review route and coverage changes since this scale report")
     parser.add_argument("--package", choices=("bald", "bald-lto-build"), default="bald")
     parser.add_argument("--repetitions", type=positive_int, default=3, help="histories per direction")
-    parser.add_argument("--scratch", type=Path, help="existing directory on a filesystem supporting replacement")
+    parser.add_argument("--scratch", type=Path, help="existing directory for captures and build artifacts")
+    parser.add_argument("--output-scratch", type=Path,
+                        help="separate parent for live images and caches on a filesystem supporting replacement")
     parser.add_argument("--steady-replays", type=positive_int, default=0,
                         help="extra rechecks of the unchanged last capture in the same Rust process")
     parser.add_argument("--max-growth-kib", type=positive_int, help="limit the median RSS increase between quartiles")
