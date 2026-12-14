@@ -21,11 +21,11 @@ def identity(binary):
     return {"path": str(binary), "sha256": digest}
 
 
-def run(command, cwd, log, *, env=None, timeout=1800):
+def run(command, cwd, log, *, env=None, timeout=1800, stdin=None):
     """Keep the full output, and terminate descendants when a test hangs."""
     with Path(log).open("w") as output:
         child = subprocess.Popen([str(arg) for arg in command], cwd=cwd,
-                                 stdout=output, stderr=subprocess.STDOUT,
+                                 stdin=stdin, stdout=output, stderr=subprocess.STDOUT,
                                  env=env, start_new_session=os.name != "nt")
         try:
             return child.wait(timeout=timeout)

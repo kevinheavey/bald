@@ -1,0 +1,247 @@
+"""Discover native linker workloads from GCC sources, independent of DejaGNU."""
+
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass
+import fnmatch
+from pathlib import Path
+import re
+import shlex
+import shutil
+import subprocess
+
+from upstream_testsuite import run
+
+SUITES = ("torture", "dg", "compat", "lto")
+
+
+@dataclass
+class Program:
+    suite: str
+    files: list[Path]
+    execute: bool
+    flags: list[str]
+    archive: bool = False
+
+
+def options(text, directive):
+    """Only unconditional options. Target predicates require DejaGNU."""
+    pattern = r'\{\s*dg-' + directive + r'\s+(?:"([^"]*)"|\{([^{}]*)\}|([^\s{}"]+))\s*\}'
+    return [arg for match in re.finditer(pattern, text)
+            for arg in shlex.split(match[1] or match[2] or match[3] or "")]
+
+
+def lto_enabled(flags):
+    # -flto-partition=... controls partitioning but does not enable LTO.
+    for flag in reversed(flags):
+        if flag == "-fno-lto":
+            return False
+        if flag == "-flto" or flag.startswith("-flto="):
+            return True
+    return False
+
+
+def discover(root, suites):
+    if "torture" in suites:
+        folder = root / "gcc.c-torture/execute"
+        for src in sorted(folder.rglob("*.[cS]")):
+            if src.parent.name == "lib" or src.name.endswith("-lib.c"):
+                continue
+            files, flags = [src], []
+            if src.parent.name == "builtins":
+                files += [src.with_name(src.stem + "-lib.c"), src.parent / "lib/main.c"]
+                flags = ["-fno-tree-dse", "-fno-tree-loop-distribute-patterns",
+                         "-fno-tracer", "-fno-ipa-ra", "-fno-inline-functions"]
+            if src.parent.name == "ieee":
+                flags.append("-fno-inline")
+            yield Program("torture", files, True, flags)
+    for tree in ("gcc.dg", "g++.dg"):
+        folder = root / tree
+        if "compat" in suites:
+            for src in sorted((folder / "compat").rglob("*_main.[cC]")):
+                files = [src.with_name(src.name.replace("_main.", "_" + part + "."))
+                         for part in ("main", "x", "y")]
+                flags = ["-std=gnu++14"] if tree == "g++.dg" else []
+                yield Program("compat", files, True, flags)
+        if "lto" in suites:
+            for src in sorted((folder / "lto").glob("*_0.[cC]")):
+                text = src.read_text(errors="replace")
+                action = re.search(r"\{\s*dg-lto-do\s+([\w-]+)", text)
+                action = action[1] if action else "run"
+                stem = src.stem[:-1]
+                files = sorted(src.parent.glob(stem + "[0-9]*" + src.suffix),
+                               key=lambda p: int(p.stem[len(stem):]))
+                # Select one upstream option set. For compile-only cases, exercise
+                # IR merging with a relocatable link instead of requiring main.
+                opts = re.search(r'\{\s*dg-lto-options\s*\{\s*[{"]([^}"]*)', text)
+                flags = shlex.split(opts[1]) if opts else []
+                flags += options(text, "lto-additional-options")
+                if action in ("assemble", "incr-link"):
+                    flags += ["-r", "-nostdlib"]
+                if not lto_enabled(flags):
+                    flags.insert(0, "-flto")
+                yield Program("lto", files, action == "run", flags, action == "ar-link")
+        if "dg" in suites:
+            for src in sorted(folder.rglob("*")):
+                if src.suffix not in (".c", ".C", ".cc", ".cpp") or not src.is_file():
+                    continue
+                if src.relative_to(folder).parts[0] in ("compat", "lto"):
+                    continue
+                text = src.read_text(errors="replace")
+                action = re.search(r"\{\s*dg-do\s+(run|link)\b", text)
+                if action:
+                    extra = [src.parent / name for name in options(text, "additional-sources")]
+                    # G++ 14 defaults to C++17. Honor simple newer dialect
+                    # requirements, with explicit dg-options taking precedence.
+                    standard = re.match(r"\s*\{\s*target c\+\+(20|23|26)\s*\}", text[action.end():])
+                    flags = [f"-std=gnu++{standard[1]}"] if tree == "g++.dg" and standard else []
+                    yield Program("dg", [src, *extra], action[1] == "run", flags)
+
+
+def defaults(src):
+    flags = ["-O2", "-w", "-ffunction-sections", "-fdata-sections"]
+    if src.suffix == ".c":
+        flags += ["-Wno-error=implicit-int", "-Wno-error=implicit-function-declaration",
+                  "-Wno-error=incompatible-pointer-types", "-Wno-error=int-conversion"]
+    return flags
+
+
+def compile_flags(case, src):
+    text = src.read_text(errors="replace")
+    flags = defaults(src) + case.flags + options(text, "options") + options(text, "additional-options")
+    if case.suite == "compat" and src.name.startswith("new1_"):
+        flags.append("-O0")
+    return flags
+
+
+def invoke(directory, step, argv, timeout=60):
+    with (directory / "commands.log").open("a") as out:
+        print(shlex.join(map(str, argv)), file=out)
+    return run(argv, directory, directory / (step + ".log"), stdin=subprocess.DEVNULL,
+               timeout=timeout)
+
+
+def linker_prefix(directory, tool):
+    """Write before starting workers so no concurrent fork inherits a writable ld."""
+    directory.mkdir(parents=True)
+    # A private -B prefix and a trace distinguish actual links from a driver
+    # that silently selected its default linker.
+    shim = directory / "ld"
+    shim.write_text('#!/bin/sh\nprintf "%s\\0" "$@" > link.argv\nexec '
+                    + shlex.quote(str(tool)) + ' "$@"\n')
+    shim.chmod(0o755)
+    return directory
+
+
+def link(directory, prefix, driver, flags, objects, execute, expected, timeout):
+    directory.mkdir()
+    # A language override intended for source files must not apply to ELF inputs.
+    if "-x" in flags:
+        flags = [*flags, "-x", "none"]
+    libs = [] if "-nostdlib" in flags or "-r" in flags else ["-lm"]
+    rc = invoke(directory, "link", [driver, f"-B{prefix}/", *flags, *objects, *libs, "-o", "app"])
+    if not (directory / "link.argv").exists():
+        return {"status": "DRIVER_FAIL", "exit": rc}
+    if rc or not (directory / "app").is_file():
+        return {"status": "LINK_FAIL", "exit": rc}
+    if execute:
+        try:
+            rc = invoke(directory, "run", ["./app"], timeout)
+        except OSError as error:
+            return {"status": "EXEC_FAIL", "error": str(error)}
+        if rc:
+            return {"status": "RUN_FAIL", "exit": rc}
+        if expected is not None and (directory / "run.log").read_bytes() != expected:
+            return {"status": "OUTPUT_MISMATCH"}
+    return {"status": "PASS"}
+
+
+def recipe(case):
+    """Freeze per-translation-unit compiler options before either harness runs."""
+    text = case.files[0].read_text(errors="replace")
+    factor = re.search(r"\{\s*dg-timeout-factor\s+(\d+)\s*\}", text)
+    compile_timeout = 60 * int(factor[1]) if factor else 60
+    # dg-additional-sources share their entry point's driver options.
+    units = [compile_flags(case, case.files[0] if case.suite == "dg" else src) for src in case.files]
+    link_flags = units[0] + options(text, "extra-ld-options")
+    if "-r" in link_flags:
+        link_flags.append("-no-pie")
+    return units, link_flags, compile_timeout
+
+
+def exercise(work, name, case, prefixes, args):
+    directory = work / name
+    directory.mkdir(parents=True)
+    driver = "g++" if case.files[0].suffix in (".C", ".cc", ".cpp") else "gcc"
+    for src in case.files:
+        if not src.is_file():
+            return {"status": "MISSING_SOURCE", "file": src.name}, None
+    units, link_flags, compile_timeout = recipe(case)
+    objects = []
+    for i, (src, flags) in enumerate(zip(case.files, units, strict=True)):
+        obj = directory / f"{i}.o"
+        rc = invoke(directory, f"compile-{i}", [driver, *flags, "-c", src, "-o", obj], compile_timeout)
+        if rc or not obj.is_file():
+            return {"status": "COMPILE_FAIL", "file": src.name, "exit": rc}, None
+        objects.append(obj)
+    if case.archive:
+        archive = directory / "parts.a"
+        rc = invoke(directory, "archive", ["gcc-ar", "rcs", archive, *objects[1:]], timeout=300)
+        if rc:
+            return {"status": "ARCHIVE_FAIL", "exit": rc}, None
+        objects = [objects[0], archive]
+    if "-r" not in link_flags and args.mode == "gc":
+        link_flags.append("-Wl,--gc-sections")
+    # GCC's LTO objects need liblto_plugin.so. LLD cannot consume that format.
+    ref = "bfd" if lto_enabled(link_flags) else "lld"
+    ref_flags = link_flags + (["-Wl,--threads=1"] if ref == "lld" else [])
+    baseline = link(directory / "reference", prefixes[ref], driver, ref_flags, objects,
+                    case.execute, None, args.timeout)
+    baseline.update(reference=ref, action="run" if case.execute else "link")
+    if baseline["status"] != "PASS":
+        return baseline, None
+    output = (directory / "reference/run.log").read_bytes() if case.execute else None
+    bald_flags = [*link_flags, "-Wl,--no-fork,--threads=1"]
+    candidate = link(directory / "bald", prefixes["bald-" + ref], driver, bald_flags, objects,
+                     case.execute, output, args.timeout)
+    if candidate["status"] == "OUTPUT_MISMATCH":
+        # A program may print e.g. ASLR-dependent addresses. Confirm that the
+        # reference itself has repeatable output before reporting a difference.
+        ref_dir = directory / "reference"
+        rc = invoke(ref_dir, "repeat", ["./app"], args.timeout)
+        if rc or (ref_dir / "repeat.log").read_bytes() != output:
+            baseline.update(status="UNSTABLE_OUTPUT", repeat_exit=rc)
+            return baseline, None
+    if candidate["status"] == "PASS" and not args.keep_passes:
+        shutil.rmtree(directory)
+    return baseline, candidate
+
+
+def run_gcc(work, root, tools, args):
+    programs = {str(p.files[0].relative_to(root)): p for p in discover(root, args.suite)}
+    selected = [k for k in programs if fnmatch.fnmatchcase(k, args.case)]
+    print("GCC selection:", dict(Counter(programs[k].suite for k in selected)), flush=True)
+    baseline, candidate = {}, {}
+    if args.list:
+        print(*selected, sep="\n")
+        return baseline, candidate
+    prefixes = {}
+    for ref in ("bfd", "lld"):
+        prefixes[ref] = linker_prefix(work / "bin" / ref, tools[ref])
+        alias = work / ("ld." + ref)
+        alias.symlink_to(tools["bald"])
+        prefixes["bald-" + ref] = linker_prefix(work / "bin" / ("bald-" + ref), alias)
+    with ThreadPoolExecutor(args.jobs) as pool:
+        tasks = {pool.submit(exercise, work, key, programs[key], prefixes, args): key
+                 for key in selected}
+        for i, task in enumerate(as_completed(tasks), 1):
+            key = tasks[task]
+            before, after = task.result()
+            baseline[key] = {**before, "suite": programs[key].suite}
+            if after:
+                candidate[key] = after
+                if after["status"] != "PASS":
+                    print(key, after, flush=True)
+            if i % 250 == 0 or i == len(selected):
+                print(f"GCC {i}/{len(selected)}, {len(candidate)} reference passes", flush=True)
+    return dict(sorted(baseline.items())), dict(sorted(candidate.items()))

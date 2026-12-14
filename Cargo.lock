@@ -33,6 +33,7 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 name = "bald"
 version = "1.0.0"
 dependencies = [
+ "anyhow",
  "bald-aarch64-encoding",
  "bald-args",
  "bald-binary-read",
@@ -105,6 +106,7 @@ dependencies = [
  "mold-mimalloc-sys",
  "rayon",
  "regex-lite",
+ "serde",
  "serde_json",
  "tempfile",
 ]
