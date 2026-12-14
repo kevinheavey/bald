@@ -84,6 +84,22 @@ fn archive_extraction_follows_the_driver_even_when_the_argv_otherwise_matches() 
         let original = fs::read(&first).unwrap();
         fs::copy(dir.join("later.o"), &first).unwrap();
         check(driver, &thin, 1);
+        let bad = Command::new(&validator)
+            .env_clear()
+            .current_dir(dir)
+            .args(["--json", "--invocation", driver])
+            .args(flags)
+            .args(thin)
+            .output()
+            .unwrap();
+        assert_eq!(bad.status.code(), Some(1));
+        let record: serde_json::Value = serde_json::from_slice(&bad.stdout).unwrap();
+        let origin = &record["profile"]["origins"][1];
+        assert_eq!(origin["operand"], 1);
+        assert!(origin["path"].as_str().unwrap().ends_with("thin.a"));
+        assert_eq!(origin["archive_member"]["name"], "first.o");
+        assert_eq!(origin["archive_member"]["thin"], true);
+        assert!(record["first_failure"].as_str().unwrap().contains("input 1, section"));
         fs::write(first, original).unwrap();
     }
 }

@@ -9,6 +9,12 @@ x86-64 V1 application checks. See the [exit criteria](../clanker-docs/translatio
 and [fresh Cargo build](#check-the-native-links-in-a-fresh-cargo-build)
 for the local campaign.
 
+Every completed report includes a `scorecard`. It counts pinned sequences and
+their constituent links separately. `--baseline previous.json` compares the
+same captures and fails on lost coverage, different pins or missing measurements.
+`--reduce-history` tries shorter predecessor lists and saves `reduced_argv`
+only if the same pinned output still fails with the same contradiction.
+
 ## Inventory a provisioned benchmark host
 
 ```sh

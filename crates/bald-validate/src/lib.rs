@@ -406,6 +406,9 @@ fn check<'a>(
         return Err(Error::Unsupported("retained output relocation records".into()));
     }
     let table_requested = options.replaced || options.eh_frame_hdr;
+    if !table_requested && options.driver.is_some() && out.segments.iter().any(|p| p.kind == 0x6474_e550) {
+        return Err(Error::Contradiction("unexpected PT_GNU_EH_FRAME without --eh-frame-hdr".into()));
+    }
     if options.pie.is_some() && table_requested {
         return Err(Error::Unsupported("PIE unwind search table".into()));
     }

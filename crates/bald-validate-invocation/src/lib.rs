@@ -388,9 +388,27 @@ pub fn select_dynamic(cmd: &Invocation) -> Result<DynamicInputs<'_>, bald_valida
     } else {
         dynamic::select(mode, &files, cmd.entry.as_deref().map(str::as_bytes))?
     };
+    attributed(cmd, selected)
+}
+
+/// Retain source identity even for duplicate object names or repeated
+/// archives. Selection still happens before inspecting the output.
+pub fn select_with_origins(cmd: &Invocation) -> Result<DynamicInputs<'_>, bald_validate_archive::Error> {
+    if cmd.uses_dsos() {
+        return select_dynamic(cmd);
+    }
+    let (mode, files) = archive_arguments(cmd);
+    let selected = bald_validate_archive::attributed(mode, &files, cmd.entry.as_deref().map(str::as_bytes))?;
+    attributed(cmd, selected)
+}
+
+fn attributed<'a>(
+    cmd: &'a Invocation,
+    selected: bald_validate_archive::dynamic::Selection<'a>,
+) -> Result<DynamicInputs<'a>, bald_validate_archive::Error> {
     let dsos: Vec<_> = selected.shared.iter().map(|&i| &cmd.inputs[i]).collect();
     if dsos.iter().any(|arg| arg.state.static_only) {
-        return Err(Unsupported("shared object in static search mode".into()));
+        return Err(bald_validate_archive::Error::Unsupported("shared object in static search mode".into()));
     }
     let owners = selected
         .owners

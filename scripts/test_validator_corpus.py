@@ -177,7 +177,11 @@ class Corpus(unittest.TestCase):
             first, single = [call.args[0] for call in run.call_args_list]
             self.assertEqual(first, [*single, "--after", str(cold), pin, "--after", str(mid), pin])
             self.assertEqual(len(single), 5)
-        first, single = json.loads((self.root / "report.json").read_text())["captures"]
+        report = json.loads((self.root / "report.json").read_text())
+        score = report["scorecard"]
+        self.assertEqual((score["planned"], score["attempted"], score["complete"]), (2, 2, 2))
+        self.assertEqual((score["planned_links"], score["verified_links"]), (4, 4))
+        first, single = report["captures"]
         self.assertEqual(first["replay_bytes"], 3 * (size + 12))
         self.assertEqual([row["pin"] for row in first["history"]], [pin, pin])
         self.assertNotIn("history", single)
@@ -185,6 +189,39 @@ class Corpus(unittest.TestCase):
         args[-3] = "unknown"
         with patch.object(sys, "argv", args), patch.object(sys, "stderr"), self.assertRaises(SystemExit):
             survey.main()
+
+    def test_scorecard_review_requires_the_same_pinned_coverage(self):
+        pin, _ = self.snapshot([])
+        old = self.root / "prior.json"
+        new = self.root / "next.json"
+        args = ["validator-corpus", "--capture", "demo", str(self.root), pin, "--validator", __file__,
+                "--runs", "0", "--json", str(old)]
+        def run(result, expected):
+            with patch.object(subprocess, "run", return_value=result), patch.object(sys, "argv", args), \
+                    patch.object(sys, "stdout"), patch.object(sys, "stderr"):
+                self.assertEqual(survey.main(), expected)
+        run(self.result([pin]), 0)
+        args[-1] = str(new)
+        args.extend(["--baseline", str(old)])
+        run(self.result([pin]), 0)
+        self.assertEqual(json.loads(new.read_bytes())["comparison"]["review"], {})
+        result = self.result([pin])
+        data = json.loads(result.stdout)
+        data["counts"]["contributed_bytes"] -= 1
+        result.stdout = json.dumps(data)
+        run(result, 1)
+        self.assertEqual(json.loads(new.read_bytes())["comparison"]["review"], {"demo": "changed coverage"})
+        args[2] = "different"
+        run(self.result([pin]), 1)
+        self.assertEqual(json.loads(new.read_bytes())["comparison"]["review"], {"demo": "missing or incomplete"})
+
+    def test_control_failure_and_unknown_progress_remain_visible(self):
+        blocked = dict(application="a", status="blocked", blockers={"stale control": "high"})
+        original = dict(blocked, workload="clang-release", replay=dict(
+            verdict=dict(capture_sha256=["a"], verified_links=1)))
+        score = survey.scorecard(dict(requested=["clang-release"], workloads=[original], captures=[blocked]))
+        self.assertEqual((score["planned"], score["attempted"], score["complete"]), (2, 2, 0))
+        self.assertEqual((score["planned_links"], score["verified_links"], score["unknown_progress"]), (2, 1, 1))
 
     def test_failure_in_prior_capture_cannot_satisfy_a_negative_control(self):
         pin, _ = self.snapshot([])

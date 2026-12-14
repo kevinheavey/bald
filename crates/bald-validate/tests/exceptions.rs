@@ -136,6 +136,24 @@ fn direct_and_indirect_typed_handlers_are_live_only_for_reachable_code() {
             let output = fs::read(dir.join("app")).unwrap();
             let coverage = validate_invocation(&cmd, &output).unwrap();
             assert_eq!(coverage.frames, 6);
+            // Reparse the actual command with one extra argument. Leave every
+            // byte of both the inputs and output alone.
+            for flag in ["--threads=1", "--no-fork", "--stats", "--eh-frame-hdr", "--no-eh-frame-hdr", "--strip-all"] {
+                let mut changed = argv.clone();
+                changed.push(flag.into());
+                let observed = validate_invocation(&capture(dir, &changed).unwrap(), &output);
+                match flag {
+                    "--no-eh-frame-hdr" => assert!(
+                        matches!(observed,Err(Error::Contradiction(ref message)) if message.contains("PT_GNU_EH_FRAME")),
+                        "{observed:?}"
+                    ),
+                    "--strip-all" => assert!(
+                        matches!(observed,Err(Error::Contradiction(ref message)) if message.contains("strip mode")),
+                        "{observed:?}"
+                    ),
+                    _ => assert_eq!(observed.unwrap(), coverage),
+                }
+            }
             assert_eq!(Command::new(dir.join("app")).status().unwrap().code(), Some(47));
 
             let image = parse(&output).unwrap();

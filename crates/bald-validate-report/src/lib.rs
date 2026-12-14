@@ -3,7 +3,7 @@
 pub mod args;
 mod inventory;
 
-use bald_validate_invocation::{Invocation, select_dynamic, select_static};
+use bald_validate_invocation::{Invocation, select_with_origins};
 use serde_json::{Value, json};
 
 #[derive(Default)]
@@ -94,12 +94,15 @@ impl Report {
             "pie":cmd.pie, "shared":cmd.shared, "incremental":cmd.incremental,
             "gc_sections":cmd.gc_sections, "stripped":cmd.stripped, "emit_relocs":cmd.emit_relocs,
             "icf":cmd.icf.map(|m|format!("{m:?}")), "relr":cmd.relr, "conditional_options":cmd.unchecked,
-            "options_eligible":cmd.checkable_options()
+            "options_eligible":cmd.checkable_options(),"entry":cmd.entry,"execstack":cmd.execstack,
+            "eh_frame_hdr":cmd.eh_frame_hdr,"keep_unique":cmd.keep_unique,
+            "interpreter":cmd.interpreter,"soname":cmd.soname,
+            "hash_style":cmd.hash_style.map(|s|format!("{s:?}")),"rpath":cmd.rpath,"legacy_rpath":cmd.legacy_rpath
         });
         self.required.push("invocation");
         self.obligations(cmd.gc_sections, cmd.icf.is_some(), cmd.emit_relocs, cmd.uses_dsos() || cmd.shared || cmd.pie);
-        let objects = if cmd.uses_dsos() {
-            select_dynamic(cmd).map(|v| {
+        let objects = if !cmd.shared || cmd.uses_dsos() {
+            select_with_origins(cmd).map(|v| {
                 self.profile["origins"] = Value::Array(
                     v.owners
                         .iter()
@@ -115,10 +118,8 @@ impl Report {
                 );
                 v.objects
             })
-        } else if cmd.shared {
-            Ok(cmd.inputs.iter().map(|i| i.bytes.as_ref()).collect())
         } else {
-            select_static(cmd)
+            Ok(cmd.inputs.iter().map(|i| i.bytes.as_ref()).collect())
         };
         self.inventory(objects.ok().as_deref(), image);
     }
