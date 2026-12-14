@@ -1,7 +1,7 @@
 //! Reconcile the loader's dynamic array with the section and table views.
 //! Follow the script to predict record boundaries and auxiliary names.
 use crate::script::Script;
-use crate::{Binding, HashStyle, Request, generated, half, hash, word};
+use crate::{Binding, HashStyle, Request, generated, word};
 use bald_validate_dispatch as dispatch;
 use bald_validate_elf::ReadError::Unsupported;
 use bald_validate_elf::{Elf, ReadError, dynamic};
@@ -25,53 +25,7 @@ impl Script<'_> {
     /// Check the loader view against the captured script. Return only names
     /// backed by the verified output string table.
     pub fn verify_nodes<'a>(&self, view: &mut dynamic::Tables<'a>, soname: &[u8]) -> Result<Vec<&'a [u8]>, ReadError> {
-        if self.nodes.is_empty() {
-            if view.section(b".gnu.version_d").is_some() {
-                return Err("unexpected symbol version tables".into());
-            }
-            return Ok(Vec::new());
-        }
-        let mut nodes = Vec::new();
-        let definitions = view.section(b".gnu.version_d").ok_or("missing .gnu.version_d")?;
-        view.tags.require(elf::DT_VERDEF, definitions.addr)?;
-        view.tags.require(elf::DT_VERDEFNUM, (self.nodes.len() + 1) as u64)?;
-        if definitions.info != self.nodes.len() + 1 {
-            return Err("invalid symbol version tables".into());
-        }
-        let mut rest = definitions.data;
-        let names = std::iter::once((soname, None)).chain(self.nodes.iter().copied().zip(self.parents.iter().copied()));
-        for (i, (expected, parent)) in names.enumerate() {
-            let size = if parent.is_some() { 36 } else { 28 };
-            let record = rest.get(..size).ok_or("truncated version definition")?;
-            rest = &rest[size..];
-            let name = dynamic::string(view.strings.data, word(&record[20..]))?;
-            let flags = if i == 0 { elf::VER_FLG_BASE } else { 0 };
-            let next = if i == self.nodes.len() { 0 } else { size as u32 };
-            if let Some(parent) = parent
-                && (dynamic::string(view.strings.data, word(&record[28..]))? != parent || word(&record[32..]) != 0)
-            {
-                return Err(format!("wrong parent of version definition {}", i + 1).into());
-            }
-            if name != expected
-                || half(record) != elf::VER_DEF_CURRENT
-                || half(&record[2..]) != flags
-                || usize::from(half(&record[4..])) != i + 1
-                || half(&record[6..]) != 1 + u16::from(parent.is_some())
-                || word(&record[8..]) != hash::sysv(name)
-                || word(&record[12..]) != 20
-                || word(&record[16..]) != next
-                || word(&record[24..]) != (size - 28) as u32
-            {
-                return Err(format!("wrong version definition {}", i + 1).into());
-            }
-            if i != 0 {
-                nodes.push(name);
-            }
-        }
-        if !rest.is_empty() {
-            return Err("extra version definition bytes".into());
-        }
-        Ok(nodes)
+        dispatch::versions::verify_nodes(view, soname, &self.nodes, &self.parents)
     }
 }
 
@@ -81,12 +35,15 @@ pub(super) fn read<'a>(
     script: &Script<'_>,
     binding: Binding,
     got_input: bool,
+    rebases: bald_validate_pie::Rebases,
     imports: &crate::dependencies::Expected<'_>,
 ) -> Result<Tables<'a>, ReadError> {
     if image.entry != 0 {
         return Err(Unsupported("shared library with entry point".into()));
     }
     let mut view = dynamic::read(image, generated)?;
+    bald_validate_pie::dynamic::check_startup(image, &mut view.tags)?;
+    let (relatives, _) = rebases.check_client(&mut view)?;
     let offset = view.tags.take(elf::DT_SONAME).ok_or("missing DT_SONAME")?;
     let soname = dynamic::string(view.strings.data, offset)?;
     if soname.is_empty() || soname != request.soname {
@@ -114,7 +71,7 @@ pub(super) fn read<'a>(
     let globals = view.section(b".rela.dyn").is_some_and(|s| {
         !s.data.is_empty() && s.data.as_chunks::<24>().0.iter().all(|r| word(&r[8..]) == elf::R_X86_64_GLOB_DAT)
     });
-    if !globals && (view.section(b".got").is_some() || view.section(b".rela.dyn").is_some()) {
+    if relatives == 0 && !globals && (view.section(b".got").is_some() || view.section(b".rela.dyn").is_some()) {
         if !imports.symbols.is_empty() {
             return Err(Unsupported("mixed dynamic TLS and shared imports".into()));
         }
@@ -140,15 +97,17 @@ pub(super) fn read<'a>(
         return Err("unexpected shared object binding flags".into());
     }
     if globals
+        || relatives != 0
         || view.section(b".plt").is_some()
         || view.section(b".got.plt").is_some()
         || view.section(b".rela.plt").is_some()
     {
-        if view.section(b".rela.plt").is_none() && !got_input {
+        if view.section(b".rela.plt").is_none() && !got_input && relatives == 0 {
             return Err("unused shared object PLT".into());
         }
         let layout = bald_validate_tls::shared::hosted::Prefix::ordinary(&view);
-        tables.slots = dispatch::check(image, &mut view, false, None, false, dispatch::Counts::default(), &layout)?;
+        let counts = dispatch::Counts { relatives, ..Default::default() };
+        tables.slots = dispatch::check(image, &mut view, false, None, false, counts, &layout)?;
     }
     bald_validate_pie::writes::check(image, &view, false)?;
     view.tags.finish()?;

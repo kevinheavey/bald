@@ -102,6 +102,99 @@ def patch_retry(work, linker, checks, interrupted):
             cycle.verify_edit(work, linker, objects, env, stage, value, "null-link", checks)
 
 
+def implicit_cache(work, driver, validator):
+    # A first default link has a different layout contract from a relink.
+    env = dict(os.environ)
+    for key in ("BALD_CACHE", "BALD_INCREMENTAL", "BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL"):
+        env.pop(key, None)
+    cache = work / ".out.bald-cache.d/out.bald-cache"
+    args = ["--stats", "-static", "--gc-sections", "--no-fork", "--threads=1", "--build-id=none",
+            "--eh-frame-hdr", "-e", "_start", "-o", "out", "entry.o"]
+    out = work / "out"
+
+    def link(value, route, deferred=None):
+        source = cycle.function("_start", f"mov ${value},%edi\nmov $60,%eax\nsyscall")
+        subprocess.run(["as", "-g", "-o", "entry.o"], input=source, text=True, cwd=work, check=True)
+        log = subprocess.run([driver, *args], env=env, cwd=work, capture_output=True,
+                             check=True, text=True, timeout=30).stderr
+        require(re.findall(r"^bald:\s+(startup|null-link|patch-link|replace-link):", log, re.M) == [route], log)
+        require(cache.is_file() == (deferred is None), log)
+        body = out.read_bytes()
+        if deferred:
+            require(f"deferred ({deferred})" in log, log)
+            plain = [*args[:-2], "plain", "entry.o"]
+            subprocess.run([driver, "--no-incremental", *plain], env=env, cwd=work,
+                           check=True, capture_output=True, timeout=30)
+            require(body == (work / "plain").read_bytes(), "unexpected first-link layout")
+            check = ["--invocation", "ld.bfd", "--no-incremental", *plain]
+        else:
+            check = ["--replaced", "--gc-sections", *history_args(work), "out", "entry.o"]
+        subprocess.run([validator, *check], cwd=work, stdout=subprocess.DEVNULL, check=True, timeout=30)
+        if not deferred:
+            remember(work, body, [("entry.o", (work / "entry.o").read_bytes())])
+        return body
+
+    cold = link(41, "startup", "first link")
+    out.rename(work / "moved")
+    require(link(41, "startup", "its last output was moved or changed") == cold, "changed after rename")
+    prepared = link(41, "startup")
+    require(len(prepared) > len(cold), "missing reservations")
+    patched = link(42, "patch-link")
+    require(patched != prepared and link(42, "null-link") == patched, "wrong patch or restart")
+    require((work / "moved").read_bytes() == cold, "overwrote moved output")
+
+
+def forked_rustc(work, driver, validator, style):
+    # As a Linux subreaper we can distinguish the linker's return to Cargo
+    # from completion of its detached cache writes, without a sleep.
+    import ctypes
+    require(ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) == 0, "could not adopt forked linker")
+    unit = "program.hash.abc1234.rcgu.o"
+    body = cycle.function("_start", "mov edi,41\nmov eax,60\nsyscall")
+    body += '.section .debug_str,"MS",@progbits,1\n.fill 8388608,1,65\n.byte 0\n'
+    source = f'#![no_std]\ncore::arch::global_asm!(r#"{body}"#);'
+    subprocess.run(["rustc", "--crate-type=lib", "--emit=obj", "-Cpanic=abort", "-o", unit, "-"],
+                   cwd=work, input=source, text=True, check=True)
+    cache = work / "cache"
+    env = dict(os.environ, BALD_CACHE=str(cache))
+    args = [driver, "--stats", "--fork", "--incremental", "-static", "--gc-sections", "--threads=1",
+            f"--build-id={style}", "--eh-frame-hdr", "-e", "_start", "-o", "out", unit]
+    check = [validator, "--replaced", "--gc-sections", f"--build-id={style}", "out", unit]
+    out, peer = work / "out", work / "cargo"
+    original = None
+    for stage in range(3):
+        if stage:
+            out.unlink()  # rustc deletes its previous output before calling the linker
+        with (work / "log").open("wb") as log:
+            subprocess.run(args, cwd=work, env=env, stderr=log, check=True)
+        if stage == 1:
+            os.link(out, peer)
+            stamp = peer.stat()
+            with peer.open("r+b") as f:
+                f.seek(offset)
+                f.write(b"\x2a")
+            os.utime(peer, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        _, status = os.waitpid(-1, 0)
+        require(os.waitstatus_to_exitcode(status) == 0, "forked teardown failed")
+        if stage == 0:
+            original = out.read_bytes()
+            image = Elf(original)
+            offset = section(image, ".text")["offset"] + 1
+            require(original[offset] == 41, "unexpected Rust instruction")
+        if stage == 1:
+            require(out.read_bytes()[offset] == 42, "writer missed the published inode")
+            rejected = subprocess.run(check, cwd=work, capture_output=True, timeout=30)
+            require(rejected.returncode == 1, f"modified hard link escaped validation: {rejected}")
+            kept = work / "cache.output"
+            require(not kept.exists() or kept.read_bytes() == original, "writer bytes retained")
+            method = re.findall(r"output retention: (.+)", (work / "log").read_text())
+            print(f"Rust fork ({style}): {method or 'no snapshot reported'}, kept={kept.exists()}")
+        else:
+            require(out.read_bytes() == original, "recovered the writer generation")
+            subprocess.run(check, cwd=work, stdout=subprocess.DEVNULL, check=True, timeout=30)
+    require(peer.read_bytes()[offset] == 42, "recovery rewrote Cargo's hard link")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linker", type=Path, required=True)
@@ -119,6 +212,9 @@ def main():
             path.mkdir()
             return path
 
+        implicit_cache(work("implicit"), driver, checks.validator)
+        for style in ("none", "sha1"):
+            forked_rustc(work("fork-" + style), driver, checks.validator, style)
         cycle.history(work("staging"), driver, "archive-staging", checks)
         cycle.changed_archive(work("changed"), driver, checks)
         cycle.transferred_member(work("transferred"), driver, checks)

@@ -271,3 +271,102 @@ int main(void) { marker[2] = 42; printf("%ld %ld\n", *slot, marker[3]); }
         assert!(matches!(&err, Error::Contradiction(s) if s.contains(reason)), "{err}");
     }
 }
+
+#[test]
+#[ignore = "requires GCC, glibc, Bald and link_snapshot"]
+fn copy_storage_respects_ordinary_and_common_alignment() {
+    for flags in [["-fPIE", "-pie"], ["-fno-pie", "-no-pie"]] {
+        let saved = hosted::link(
+            "gcc",
+            "bfd",
+            r#"
+#include <stdio.h>
+#include <unistd.h>
+long marker[4] __attribute__((aligned(64)));
+long *volatile slot = marker + 2;
+int main(void) { marker[2] = 42; printf("%ld %d\n", *slot, optind); }
+"#,
+            &["-fcommon", flags[0], flags[1], "-Wl,--build-id=0x1234abcd"],
+            b"42 1\n",
+        );
+        validate_invocation(&saved.invocation, &saved.image).unwrap();
+        let elf = if saved.invocation.pie {
+            bald_validate_elf::parse_pie(&saved.image)
+        } else {
+            bald_validate_elf::parse_dynamic_exec(&saved.image)
+        }
+        .unwrap();
+        let symtab = elf.sections.iter().find(|s| s.name == b".symtab").unwrap();
+        let row = elf.symbols.iter().position(|s| s.name == b"marker").unwrap();
+        let marker = elf.symbols[row];
+        let bss = elf.sections[marker.section];
+        assert_eq!(marker.value - bss.addr, 128);
+        let at = symtab.offset as usize + row * 24 + 8;
+        for offset in [0, 64, 127] {
+            let mut bad = saved.image.clone();
+            bad[at..at + 8].copy_from_slice(&(bss.addr + offset).to_le_bytes());
+            let err = validate_invocation(&saved.invocation, &bad).unwrap_err();
+            assert!(matches!(&err, Error::Contradiction(s) if s.contains("COMMON")), "{err}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires GNU as, ar, ld and Bald"]
+fn selected_archive_and_needed_libraries_are_independent_across_reorders() {
+    use std::os::unix::process::CommandExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let linker = fs::canonicalize(std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER").unwrap()).unwrap();
+    for (name, body) in [
+        ("hello", "call dep@PLT; ret"),
+        ("dep", "mov $12,%eax; ret"),
+        ("worker", "mov $34,%eax; ret"),
+        ("_start", "call hello@PLT; call worker; ret"),
+    ] {
+        let source = format!(
+            ".globl {name}\n.type {name},@function\n{name}: {body}\n.size {name},.-{name}\n.section .note.GNU-stack,\"\",@progbits\n"
+        );
+        fs::write(dir.join("input.s"), source).unwrap();
+        run(dir, "as", &["-o", &format!("{name}.o"), "input.s"]);
+    }
+    run(dir, "ar", &["crs", "workers.a", "worker.o"]);
+    run(dir, "ld.bfd", &["-shared", "--hash-style=both", "-soname", "libdep.so", "-o", "libdep.so", "dep.o"]);
+    run(
+        dir,
+        "ld.bfd",
+        &["-shared", "--hash-style=both", "-soname", "libhello.so", "-o", "libhello.so", "hello.o", "libdep.so"],
+    );
+    for driver in ["ld.bfd", "ld.lld"] {
+        let check = |order: &str| {
+            let mut args = vec![
+                "--no-incremental",
+                "--no-fork",
+                "--hash-style=both",
+                "-pie",
+                "-e",
+                "_start",
+                "--dynamic-linker=/lib64/ld-linux-x86-64.so.2",
+                "-o",
+                "pie",
+            ];
+            args.extend(order.split_whitespace());
+            let cmd: Vec<_> = std::iter::once(driver).chain(args.iter().copied()).map(Into::into).collect();
+            let snapshot = bald_validate_invocation::capture(dir, &cmd).unwrap();
+            let result = Command::new(&linker).arg0(driver).current_dir(dir).args(args).output().unwrap();
+            assert!(result.status.success(), "{result:?}");
+            let image = fs::read(dir.join("pie")).unwrap();
+            let coverage = validate_invocation(&snapshot, &image).unwrap();
+            assert_eq!((coverage.sections, coverage.fields, coverage.dynamic_fields), (2, 2, 1));
+            (snapshot, image)
+        };
+        let (first, both) = check("libhello.so _start.o workers.a libdep.so");
+        let (second, one) = check("_start.o --as-needed libhello.so --start-group workers.a --end-group libdep.so");
+        for (cmd, wrong) in [(&first, &one), (&second, &both)] {
+            let error = validate_invocation(cmd, wrong).unwrap_err();
+            assert!(matches!(&error, Error::Contradiction(_)), "{error}");
+        }
+        let (reverse, _) = check("libdep.so libhello.so _start.o workers.a");
+        assert!(matches!(validate_invocation(&reverse, &both), Err(Error::Contradiction(_))));
+    }
+}

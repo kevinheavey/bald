@@ -14,6 +14,7 @@ pub(super) enum Access {
     Plt,
     Direct,
     Copy,
+    PcRelative,
     DynamicPointer,
 }
 
@@ -30,7 +31,8 @@ pub(super) struct Expected {
 
 impl Expected {
     pub fn direct(&self) -> bool {
-        self.owner.is_some() || self.references.iter().any(|&(_, _, a)| matches!(a, Access::Copy | Access::Direct))
+        self.owner.is_some()
+            || self.references.iter().any(|&(_, _, a)| matches!(a, Access::Copy | Access::Direct | Access::PcRelative))
     }
 }
 
@@ -63,6 +65,11 @@ fn demands<'a>(
         for s in &obj.symbols {
             if s.section != 0 && s.bind != elf::STB_LOCAL && live(file, s.section) {
                 local.insert(s.name);
+                if s.kind == elf::STT_FUNC
+                    && let Some(at) = s.name.windows(2).position(|p| p == b"@@")
+                {
+                    local.insert(&s.name[..at]);
+                }
             }
         }
     }
@@ -70,8 +77,7 @@ fn demands<'a>(
     let mut absolute_weak = BTreeSet::new();
     let mut resolver = None;
     for (file, obj) in objects.iter().enumerate() {
-        // A compiler can require a particular runtime even without a
-        // relocation. libstdc++ uses this for ios_base_library_init.
+        // libstdc++ can require ios_base_library_init without a relocation.
         // Section GC removes declarations with no live use.
         if !gc {
             let used: BTreeSet<_> = obj.relas.iter().map(|r| r.symbol).collect();
@@ -133,9 +139,11 @@ fn demands<'a>(
                 && (r.addend >= -4 || matches!(r.addend, -5 | -6 | -8)) // An immediate can follow disp32.
                 && section.flags & 4 != 0
                 && s.bind == elf::STB_GLOBAL
-                && s.kind != elf::STT_FUNC
+                && (r.addend == -4 || s.kind != elf::STT_FUNC)
             {
-                Access::Copy
+                // The selected provider determines whether a plain PC32
+                // needs a COPY object or the function's canonical PLT.
+                if r.addend == -4 { Access::PcRelative } else { Access::Copy }
             } else if fixed
                 && matches!(r.kind, elf::R_X86_64_32 | elf::R_X86_64_32S | elf::R_X86_64_64)
                 && section.flags & 4 != 0
@@ -255,9 +263,19 @@ pub(super) fn resolve<'a>(
     fixed: bool,
     lld: bool,
     gc: bool,
-    reserved: bool,
+    (reserved, forced): (bool, &'a [Vec<u8>]),
 ) -> Result<Scope<'a>, ReadError> {
     let (mut unresolved, resolver) = demands(objects, live, libraries, fixed, lld, gc)?;
+    // A command-line reference selects a provider even without a field.
+    // LLD omits its dynamic import, GNU records it. Keep the two cases
+    // separate from genuine references with access and binding constraints.
+    let roots: BTreeSet<_> = forced.iter().map(Vec::as_slice).collect();
+    for &name in &roots {
+        if objects.iter().flat_map(|o| &o.symbols).any(|s| s.bind != 0 && s.name == name) {
+            return Err(Unsupported("forced symbol also named by regular input".into()));
+        }
+        unresolved.push(Demand { name, ..Default::default() });
+    }
     if unresolved.is_empty() && (fixed || resolver.is_some() && !reserved || !libraries.iter().any(|d| !d.as_needed)) {
         return Err(Unsupported("client without imports".into()));
     }
@@ -314,6 +332,9 @@ pub(super) fn resolve<'a>(
             None if d.weak && d.version.is_none() => (None, None, d.kind),
             None => return Err(format!("missing provider for {:?}", String::from_utf8_lossy(d.name)).into()),
         };
+        if lld && roots.contains(d.name) {
+            continue;
+        }
         let local_version = lld && definition.is_none();
         let definition = scope.runtime(d.name, version.map(|(_, v)| v), definition, kind)?;
         let bind = if d.weak { elf::STB_WEAK } else { elf::STB_GLOBAL };

@@ -122,6 +122,8 @@ pub fn read<'a>(image: &Elf<'a>, generated: impl Fn(&[u8]) -> bool) -> Result<Ta
             if sections.insert(s.name, (i, s)).is_some() {
                 return Err(format!("duplicate {}", String::from_utf8_lossy(s.name)).into());
             }
+        } else if s.kind == elf::SHT_RELA && s.flags == 64 && !image.relas.is_empty() {
+            continue; // Explicitly decoded --emit-relocs records, checked by the final-link validator.
         } else if matches!(
             s.kind,
             elf::SHT_DYNAMIC
@@ -152,6 +154,8 @@ pub fn read<'a>(image: &Elf<'a>, generated: impl Fn(&[u8]) -> bool) -> Result<Ta
             b".relr.dyn" => (elf::SHT_RELR, 2, 8, 8, 0, 0),
             b".gnu.version" => (elf::SHT_GNU_VERSYM, 2, 2, 2, sym_idx, 0),
             b".interp" => (elf::SHT_PROGBITS, 2, 1, 0, 0, 0),
+            b".plt" if s.entsize == 32 => (elf::SHT_PROGBITS, 6, 16, 32, 0, 0),
+            b".plt.got" if s.entsize == 16 => (elf::SHT_PROGBITS, 6, 16, 16, 0, 0),
             b".plt" | b".plt.sec" => (elf::SHT_PROGBITS, 6, 16, 16, 0, 0),
             b".iplt" => (elf::SHT_PROGBITS, 6, 16, 0, 0, 0),
             b".igot" => (elf::SHT_PROGBITS, 3, 8, 0, 0, 0),
@@ -171,7 +175,7 @@ pub fn read<'a>(image: &Elf<'a>, generated: impl Fn(&[u8]) -> bool) -> Result<Ta
         let align = if expected.2 == 4 && s.align == 8 { 4 } else { s.align };
         if (s.kind, s.flags, align, s.entsize, s.link, s.info) != expected
             || s.data.len() as u64 != s.size
-            || !s.size.is_multiple_of(s.entsize.max(1))
+            || !s.size.is_multiple_of(if name == b".plt" { 16 } else { s.entsize.max(1) })
             || !s.addr.is_multiple_of(s.align)
         {
             return Err(format!("malformed {} header in section {i}", String::from_utf8_lossy(name)).into());

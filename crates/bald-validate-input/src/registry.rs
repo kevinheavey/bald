@@ -1,31 +1,51 @@
-//! Read-only registries emitted by C section attributes. Preserve each
+//! Read-only C registries and patchable function entry tables. Preserve each
 //! input contribution and the padding between differently aligned records.
 use bald_validate_elf::{Elf, ReadError, Section, is_identifier};
+use bald_validate_groups::PATCHABLE;
 use bald_validate_startup::{is_data_limit, registry_name};
 use std::collections::{BTreeMap, BTreeSet};
 
 type Placement = ((usize, usize), usize, u64);
 
 fn valid(s: &Section<'_>) -> bool {
-    (s.kind, s.flags, s.info, s.link, s.entsize) == (1, 2, 0, 0, 0)
+    let attrs = if s.name == PATCHABLE {
+        s.align == 8 && s.size.is_multiple_of(8) && (s.flags == 3 && s.link == 0 || s.flags == 0x83 && s.link != 0)
+    } else {
+        s.flags == 2 && s.link == 0
+    };
+    attrs
+        && (s.kind, s.info, s.entsize) == (1, 0, 0)
         && s.size != 0
         && s.size == s.data.len() as u64
         && s.align.is_power_of_two()
 }
 
-pub fn locate(objects: &[Elf<'_>], image: &Elf<'_>) -> Result<Vec<Placement>, ReadError> {
+pub fn locate(
+    objects: &[Elf<'_>],
+    image: &Elf<'_>,
+    dead: &bald_validate_bindings::gc::Discarded,
+    address: impl Fn((usize, usize)) -> Option<u64>,
+) -> Result<Vec<Placement>, ReadError> {
     let mut inputs = BTreeMap::<_, Vec<_>>::new();
     for (file, obj) in objects.iter().enumerate() {
         for (idx, s) in obj.sections.iter().enumerate().filter(|(_, s)| is_identifier(s.name)) {
             if !valid(s) || image.kind != 2 || bald_validate_elf::dynamic::is_client(image) {
-                return Err(ReadError::Unsupported("expected a static read-only registry".into()));
+                return Err(ReadError::Unsupported("expected a static registry".into()));
             }
-            inputs.entry(s.name).or_default().push(((file, idx), s));
+            if !dead.contains(&(file, idx)) {
+                inputs.entry(s.name).or_default().push(((file, idx), s));
+            }
         }
     }
     let mut placements = Vec::new();
     for (output, s) in image.sections.iter().enumerate().filter(|(_, s)| is_identifier(s.name)) {
-        let parts = inputs.remove(s.name).ok_or("unexplained or duplicate output registry")?;
+        let mut parts = inputs.remove(s.name).ok_or("unexplained or duplicate output registry")?;
+        if parts.iter().any(|(_, input)| input.flags != s.flags) {
+            return Err("wrong registry permissions or ordering".into());
+        }
+        if s.name == PATCHABLE && s.flags == 0x83 {
+            parts.sort_by_key(|((file, _), part)| address((*file, part.link)));
+        }
         if !valid(s) || !s.addr.is_multiple_of(s.align) || Some(s.align) != parts.iter().map(|(_, p)| p.align).max() {
             return Err("invalid output registry metadata".into());
         }
@@ -83,7 +103,7 @@ pub fn bounds<'a>(
         .sections
         .iter()
         .enumerate()
-        .filter(|(_, s)| is_identifier(s.name) && valid(s))
+        .filter(|(_, s)| is_identifier(s.name) && s.flags == 2 && valid(s))
         .map(|(i, s)| (s.name, (i, s)))
         .collect();
     let symbols = || objects.iter().flat_map(|o| &o.symbols);

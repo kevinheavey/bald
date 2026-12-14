@@ -29,14 +29,22 @@ pub(super) fn derive<'a>(
     soname: &[u8],
     deps: Dependencies<'a>,
 ) -> Result<Expected<'a>, ReadError> {
-    // Only resolve ordinary references to unique strong definitions in a
-    // standalone library. definitions() separately rejects duplicate names.
+    // Object definitions precede dependency imports. definitions()
+    // separately rejects duplicate names, including weak ones.
     let mut defined = BTreeMap::new();
-    if deps.libraries.is_empty() {
-        for (file, object) in objects.iter().enumerate() {
-            for (row, s) in object.symbols.iter().enumerate() {
-                if s.section != 0 && s.bind == elf::STB_GLOBAL && s.vis == elf::STV_DEFAULT {
-                    defined.insert(s.name, (file, row));
+    for (file, object) in objects.iter().enumerate() {
+        for (row, s) in object.symbols.iter().enumerate() {
+            if s.section != 0 && matches!(s.bind, elf::STB_GLOBAL | elf::STB_WEAK) {
+                let name = if let Some(at) = s.name.windows(2).position(|w| w == b"@@") {
+                    if s.vis != elf::STV_DEFAULT {
+                        return Err(Unsupported("non-public default alias".into()));
+                    }
+                    &s.name[..at]
+                } else {
+                    s.name
+                };
+                if defined.insert(name, (file, row)).is_some() {
+                    return Err(Unsupported("competing shared definitions".into()));
                 }
             }
         }
@@ -66,17 +74,23 @@ pub(super) fn derive<'a>(
                 || name.is_empty()
                 || version == Some(&[])
                 || parts.next().is_some()
-                || (s.bind, s.vis, s.size, s.value) != (elf::STB_GLOBAL, elf::STV_DEFAULT, 0, 0)
+                || !matches!(s.bind, elf::STB_GLOBAL | elf::STB_WEAK)
+                || (s.size, s.value) != (0, 0)
                 || s.kind != elf::STT_NOTYPE && s.kind != kind
             {
                 return Err(Unsupported("unsupported or conflicting shared import".into()));
             }
             if let Some(&(owner, row)) = defined.get(name) {
-                if version.is_some() || objects[owner].symbols[row].kind != kind {
+                let definition = objects[owner].symbols[row];
+                if version.is_some() || definition.kind != kind || s.vis != elf::STV_DEFAULT && s.vis != definition.vis
+                {
                     return Err(Unsupported("incompatible shared input reference".into()));
                 }
                 internal.insert((file, r.symbol), (owner, row));
                 continue;
+            }
+            if (s.bind, s.vis) != (elf::STB_GLOBAL, elf::STV_DEFAULT) {
+                return Err(Unsupported("weak or hidden external shared import".into()));
             }
             if demands.insert(name, (kind, version)).is_some_and(|old| old != (kind, version)) {
                 return Err(Unsupported("conflicting shared import".into()));

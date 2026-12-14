@@ -11,6 +11,19 @@ use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Component, Path, PathBuf};
 
+// inotify observes local changes only. Check directories as well as
+// files, since a remotely created higher-priority candidate is a change.
+// Overlay mounts still require a local backing store and stable mounts.
+fn local(path: &Path) -> io::Result<()> {
+    let kind = rustix::fs::statfs(path)?.f_type as u32;
+    match kind {
+        0xef53 | 0x58465342 | 0x9123683e | 0x2fc12fc1 // ext*, XFS, Btrfs, ZFS
+        | 0x01021994 | 0x858458f6 | 0x794c7630 // tmpfs, ramfs, overlayfs
+        | 0xf2f52010 | 0xe0f5e1e2 | 0x73717368 => Ok(()), // F2FS, EROFS, SquashFS
+        _ => Err(invalid(format!("unverified capture filesystem {kind:#x} at {}", path.display()))),
+    }
+}
+
 pub(super) struct Watches {
     fd: OwnedFd,
     dirs: BTreeMap<PathBuf, i32>,
@@ -46,6 +59,7 @@ impl Watches {
             let wd = if let Some(&wd) = self.dirs.get(&current) {
                 wd
             } else {
+                local(&current)?;
                 let mask = WatchFlags::ONLYDIR
                     | WatchFlags::DONT_FOLLOW
                     | WatchFlags::CREATE
@@ -76,7 +90,12 @@ impl Watches {
                     current = resolved;
                 }
                 Ok(m) if m.is_file() => {
-                    let wd = inotify::add_watch(&self.fd, &current, WatchFlags::MODIFY | WatchFlags::DONT_FOLLOW)?;
+                    local(&current)?;
+                    // Shared mmap writes need not produce MODIFY. Retire the
+                    // capture on close of any writable handle, even through
+                    // another name and even if its final contents match.
+                    let mask = WatchFlags::MODIFY | WatchFlags::CLOSE_WRITE | WatchFlags::DONT_FOLLOW;
+                    let wd = inotify::add_watch(&self.fd, &current, mask)?;
                     self.paths.insert(wd, current.clone());
                 }
                 Ok(_) => {}

@@ -166,3 +166,335 @@ fn shared_archive_origins_have_no_implicit_entry() {
         assert_eq!(report(1)["status"], "contradiction");
     }
 }
+
+use bald_validate::{Coverage, validate_invocation};
+use bald_validate_invocation::{Invocation, capture};
+use std::os::unix::process::CommandExt;
+use std::path::Path;
+
+fn linked(dir: &Path, driver: &str, arguments: &[&str]) -> (Invocation, Vec<u8>, Coverage) {
+    let mut args = vec![driver, "--no-fork", "--no-incremental", "--build-id=none", "-o", "libapi.so"];
+    if !arguments.contains(&"-pie") && !arguments.contains(&"-no-pie") {
+        args.extend(["-shared", "--hash-style=both", "-soname", "libapi.so"]);
+    }
+    args.extend(arguments);
+    let linker = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER").unwrap();
+    run(dir, Command::new(fs::canonicalize(linker).unwrap()).arg0(driver).args(&args[1..]));
+    let cmd = capture(dir, &args.iter().map(Into::into).collect::<Vec<_>>()).unwrap();
+    let data = fs::read(dir.join("libapi.so")).unwrap();
+    let coverage = validate_invocation(&cmd, &data).unwrap_or_else(|e| panic!("{args:?}: {e}"));
+    (cmd, data, coverage)
+}
+
+fn corrupt(cmd: &Invocation, data: &[u8], section: &[u8], offset: usize) {
+    let elf = parse_pie(data).or_else(|_| bald_validate_elf::parse(data)).unwrap();
+    let s = elf.sections.iter().find(|s| s.name == section).unwrap();
+    assert!(offset < s.data.len());
+    let mut bad = data.to_owned();
+    bad[s.offset as usize + offset] ^= 1;
+    let e = validate_invocation(cmd, &bad).unwrap_err();
+    assert!(matches!(e, Error::Contradiction(_)), "{section:?}: {e}");
+}
+
+fn compile(dir: &Path, name: &str, source: &str, debug: bool) {
+    fs::write(dir.join(name), source).unwrap();
+    let cc = if name.ends_with(".cpp") { "g++" } else { "gcc" };
+    let mut cmd = Command::new(cc);
+    if debug {
+        cmd.arg("-g");
+    }
+    run(dir, cmd.args(["-O2", "-fPIC", "-ffunction-sections", "-c", name]));
+}
+
+#[test]
+fn standalone_gc_folding_debug_and_unwind() {
+    if std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER").is_none() {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    compile(
+        dir,
+        "lib.c",
+        r#"
+        #define H __attribute__((visibility("hidden"),noinline))
+        H int live(int x){return x*13;}
+        H int dead(int x){return x*31;}
+        H int same(int x){return x*13;}
+        int api(int x){return live(x);}
+    "#,
+        true,
+    );
+    compile(dir, "entry.c", "void _start(void){}", false);
+    for driver in ["ld.bfd", "ld.lld"] {
+        let (gc, data, c) = linked(dir, driver, &["--gc-sections", "--eh-frame-hdr", "lib.o"]);
+        assert_eq!((c.sections, c.frames), (2, 2));
+        assert!(c.excluded_debug.sections > 0 && c.excluded_debug.fields > 0);
+        corrupt(&gc, &data, b".text", 0);
+        corrupt(&gc, &data, b".eh_frame_hdr", 12);
+        let (full, uncollected, all) = linked(dir, driver, &["--eh-frame-hdr", "lib.o"]);
+        assert_eq!(all.sections, 4);
+        assert!(validate_invocation(&gc, &uncollected).is_err());
+        assert!(validate_invocation(&full, &data).is_err());
+        let (fold, folded, c) = linked(dir, driver, &["--icf=all", "lib.o"]);
+        assert_eq!((c.folded, c.frames), (1, 3));
+        corrupt(&fold, &folded, b".text", 0);
+        let (safe, _, c) = linked(dir, driver, &["--icf=safe", "lib.o"]);
+        assert_eq!(c.folded, 0);
+        assert!(validate_invocation(&safe, &folded).is_err());
+        let (strip, stripped, c) = linked(dir, driver, &["--strip-all", "lib.o"]);
+        assert_eq!(c.excluded_debug, all.excluded_debug);
+        corrupt(&strip, &stripped, b".text", 0);
+        let (pie, data, c) = linked(dir, driver, &["-pie", "--eh-frame-hdr", "entry.o"]);
+        assert_eq!(c.frames, 1);
+        corrupt(&pie, &data, b".eh_frame_hdr", 16);
+    }
+}
+
+#[test]
+fn cpp_shared_comdat_strings_and_sorted_constructors() {
+    if std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER").is_none() {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    for (name, priority) in [("first", 211), ("second", 111)] {
+        compile(
+            dir,
+            &format!("{name}.cpp"),
+            &format!(
+                r#"
+            __attribute__((noinline,visibility("hidden"))) inline int hidden(int x) {{
+                asm volatile ("" : "+r"(x)); return x+5;
+            }}
+            extern "C" int {name}(){{ return hidden(17); }}
+            extern "C" const char *{name}_message(){{return "hello";}}
+            static volatile int acc;
+            __attribute__((constructor({priority}))) static void init(){{acc+={priority};}}
+        "#
+            ),
+            false,
+        );
+    }
+    for driver in ["ld.bfd", "ld.lld"] {
+        let (cmd, data, c) = linked(dir, driver, &["--gc-sections", "--eh-frame-hdr", "first.o", "second.o"]);
+        assert_eq!(c.dynamic_fields, 2);
+        let elf = parse_pie(&data).unwrap();
+        let hidden = elf.symbols.iter().find(|sym| sym.name == b"_Z6hiddeni").unwrap();
+        corrupt(&cmd, &data, b".text", (hidden.value - elf.sections[hidden.section].addr) as usize);
+        corrupt(&cmd, &data, b".rodata", 0);
+        corrupt(&cmd, &data, b".rela.dyn", 16);
+        // Swap both the initial words and the corresponding loader
+        // addends. They agree with each other but violate priority order.
+        let mut wrong = data.clone();
+        for (name, offset, stride) in [(b".init_array".as_slice(), 0, 8), (b".rela.dyn", 16, 24)] {
+            let at = elf.sections.iter().find(|s| s.name == name).unwrap().offset as usize + offset;
+            for i in at..at + 8 {
+                wrong.swap(i, i + stride);
+            }
+        }
+        assert!(matches!(validate_invocation(&cmd, &wrong), Err(Error::Contradiction(_))));
+    }
+}
+
+#[test]
+fn versioned_preemption_and_symbolic_flags_follow_actual_calls() {
+    if std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER").is_none() {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    compile(
+        dir,
+        "definitions.c",
+        r#"
+        __attribute__((visibility("hidden"))) int priv(void){return 7;}
+        __attribute__((weak)) int foo(void){return 5;}
+        int data=7;
+    "#,
+        false,
+    );
+    compile(dir, "users.c", "extern int data,priv(void),foo(void);int bar(void){return priv()+foo()+data;}", false);
+    fs::write(dir.join("map"), "V1 { global: data; foo; bar; };").unwrap();
+    fs::write(
+        dir.join("main.c"),
+        "int data=30; int foo(void){return 20;} extern int bar(void); int main(void){return bar();}",
+    )
+    .unwrap();
+    for driver in ["ld.bfd", "ld.lld"] {
+        for (option, writes, answer) in
+            [("--version-script=map", 2, 57), ("-Bsymbolic-functions", 1, 42), ("-Bsymbolic", 0, 19)]
+        {
+            let (cmd, data, c) = linked(dir, driver, &[option, "definitions.o", "users.o"]);
+            assert_eq!(c.dynamic_fields, writes);
+            if writes == 2 {
+                corrupt(&cmd, &data, b".gnu.version", 2);
+                corrupt(&cmd, &data, b".rela.plt", 12);
+            }
+            if writes > 0 {
+                corrupt(&cmd, &data, b".rela.dyn", 12);
+            }
+            run(dir, Command::new("gcc").args(["-rdynamic", "main.c", "./libapi.so", "-o", "app"]));
+            let status = Command::new(dir.join("app")).env_clear().env("LD_LIBRARY_PATH", dir).status().unwrap();
+            assert_eq!(status.code(), Some(answer));
+        }
+    }
+}
+
+#[test]
+fn pie_absolute_constants_keep_their_value_without_a_loader_write() {
+    if std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER").is_none() {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    assemble(
+        dir,
+        "abs.o",
+        ".text\n.globl _start\n_start: mov $abs,%eax\nret\n.section .note.GNU-stack,\"\",@progbits\n",
+    );
+    assemble(dir, "def.o", ".globl abs\n.set abs,0x12345678\n.section .note.GNU-stack,\"\",@progbits\n");
+    assemble(dir, "overflow.o", ".globl abs\n.set abs,0x100000000\n.section .note.GNU-stack,\"\",@progbits\n");
+    for driver in ["ld.bfd", "ld.lld"] {
+        let (cmd, data, coverage) = linked(dir, driver, &["-pie", "abs.o", "def.o"]);
+        assert_eq!(coverage.dynamic_fields, 0);
+        corrupt(&cmd, &data, b".text", 1);
+        let linker = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER").unwrap();
+        let result = Command::new(fs::canonicalize(linker).unwrap())
+            .arg0(driver)
+            .current_dir(dir)
+            .args(["--no-fork", "--no-incremental", "-pie", "-o", "overflow", "abs.o", "overflow.o"])
+            .output()
+            .unwrap();
+        assert!(!result.status.success() && String::from_utf8_lossy(&result.stderr).contains("out of range"));
+    }
+}
+
+#[test]
+fn weak_data_policy_controls_symbolic_writes_and_local_zero() {
+    if std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER").is_none() {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    assemble(
+        dir,
+        "weak.o",
+        ".weak foo\n.text\n.globl _start\n_start: ret\n.data\n.quad foo\n.quad _start\n.section .note.GNU-stack,\"\",@progbits\n",
+    );
+    for driver in ["ld.bfd", "ld.lld"] {
+        for mode in ["-pie", "-no-pie"] {
+            for policy in ["dynamic-undefined-weak", "nodynamic-undefined-weak"] {
+                let (cmd, data, coverage) = linked(dir, driver, &[mode, "-z", policy, "--hash-style=both", "weak.o"]);
+                let symbolic = mode == "-pie" && driver == "ld.lld" && policy == "dynamic-undefined-weak";
+                assert_eq!(coverage.dynamic_fields, usize::from(mode == "-pie") + usize::from(symbolic));
+                corrupt(&cmd, &data, b".data", 0);
+                if symbolic {
+                    for (section, offset) in [
+                        (b".dynsym".as_slice(), 28),
+                        (b".dynstr", 1),
+                        (b".gnu.hash", 16),
+                        (b".hash", 12),
+                        (b".rela.dyn", 24),
+                        (b".rela.dyn", 36),
+                        (b".rela.dyn", 40),
+                    ] {
+                        corrupt(&cmd, &data, section, offset);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn pic_address_of_an_undefined_weak_cannot_bind_to_zero() {
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    for visibility in [".hidden foo", ""] {
+        for (field, kind) in [("lea foo(%rip),%rax", "R_X86_64_PC32"), (".quad foo@GOTOFF", "R_X86_64_GOTOFF64")] {
+            assemble(
+                dir,
+                "weak.o",
+                &format!(
+                    ".text\n.weak foo\n{visibility}\n.globl _start\n_start: {field}\nret\n.section .note.GNU-stack,\"\",@progbits\n"
+                ),
+            );
+            for driver in ["ld.bfd", "ld.lld"] {
+                for mode in ["-pie", "-shared"] {
+                    let result = Command::new(fs::canonicalize(&linker).unwrap())
+                        .current_dir(dir)
+                        .arg0(driver)
+                        .args([
+                            "--no-fork",
+                            "--no-incremental",
+                            mode,
+                            "-z",
+                            "nodynamic-undefined-weak",
+                            "-o",
+                            "out",
+                            "weak.o",
+                        ])
+                        .output()
+                        .unwrap();
+                    let stderr = String::from_utf8_lossy(&result.stderr);
+                    assert!(!result.status.success() && !dir.join("out").exists());
+                    assert!(stderr.contains(kind) && stderr.contains("undefined weak"), "{stderr}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn shared_unqualified_call_uses_the_default_alias_in_both_drivers() {
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let aliases = r#"
+        .globl current
+        .type current,@function
+        current: mov $2,%eax
+        ret
+        .size current,.-current
+        .symver current,value@@V2,remove
+        .globl old
+        .type old,@function
+        old: mov $1,%eax
+        ret
+        .size old,.-old
+        .symver old,value@V1,remove
+        .section .note.GNU-stack,"",@progbits
+    "#;
+    assemble(dir, "aliases.o", aliases);
+    assemble(
+        dir,
+        "caller.o",
+        ".globl caller\n.type caller,@function\ncaller: jmp value@PLT\n.size caller,.-caller\n.section .note.GNU-stack,\"\",@progbits\n",
+    );
+    assemble(
+        dir,
+        "overflow.o",
+        ".globl _start\n_start: mov $value+0x100000000,%eax\nret\n.section .note.GNU-stack,\"\",@progbits\n",
+    );
+    fs::write(dir.join("map"), "V1 {}; V2 {};").unwrap();
+    for driver in ["ld.bfd", "ld.lld"] {
+        let (cmd, data, _) = linked(dir, driver, &["--version-script=map", "aliases.o", "caller.o"]);
+        let exports = bald_validate_provider::read(&data).unwrap();
+        let compat = exports.lookup(b"value", Some(b"V1")).unwrap();
+        let image = parse_pie(&data).unwrap();
+        let slot = image.sections.iter().find(|s| s.name == b".rela.plt").unwrap();
+        let at = slot.offset as usize + 12;
+        let mut wrong = data.clone();
+        wrong[at..at + 4].copy_from_slice(&(compat.row as u32).to_le_bytes());
+        assert!(matches!(validate_invocation(&cmd, &wrong), Err(Error::Contradiction(_))));
+        let result = Command::new(fs::canonicalize(&linker).unwrap())
+            .arg0(driver)
+            .current_dir(dir)
+            .args(["--no-fork", "--no-incremental", "-no-pie", "-o", "overflow", "overflow.o", "libapi.so"])
+            .output()
+            .unwrap();
+        assert!(!result.status.success() && String::from_utf8_lossy(&result.stderr).contains("out of range"));
+    }
+}

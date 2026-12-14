@@ -213,3 +213,126 @@ fn copy_capture(saved: &Path, from: &str, to: &str) {
         fs::hard_link(entry.path(), saved.join(to).join(entry.file_name())).unwrap();
     }
 }
+
+#[test]
+#[ignore = "requires GCC, glibc, Bald and link_snapshot"]
+fn replace_a_retired_client_with_a_fixed_executable() {
+    use Status::{Cached, Published, Removed};
+    use bald_validate_application::seal_changing_builds;
+    let source = tempfile::tempdir().unwrap();
+    let storage = tempfile::tempdir().unwrap();
+    let (dir, saved) = (source.path(), storage.path());
+    library(dir, saved, "int answer(void) { return 12; }");
+    fs::write(dir.join("a.c"), "extern int answer(void); int main(void){return answer();}").unwrap();
+    for (name, mode, codegen) in [("a", "-pie", "-fPIE"), ("b", "-no-pie", "-fno-pie")] {
+        assert!(
+            compile(dir, saved, name)
+                .args([mode, codegen, "-Wl,--no-incremental,--no-fork", "a.c", "./libdemo.so", "-o", name])
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+    let events: Vec<_> = ["lib", "a", "b"]
+        .into_iter()
+        .map(|name| Event {
+            name: name.into(),
+            pin: fs::read_to_string(saved.join(format!("{name}.pin"))).unwrap().trim().to_owned(),
+            kind: if name == "lib" { Kind::Reset } else { Kind::Client },
+        })
+        .collect();
+    let mut builds = vec![
+        Build {
+            library: observed(dir, "libdemo.so", "lib", Published),
+            clients: vec![observed(dir, "a", "a", Published)],
+        },
+        stage(dir, Cached, ("a", Removed), ("b", Published)),
+        Build { library: observed(dir, "libdemo.so", "lib", Cached), clients: vec![observed(dir, "b", "b", Cached)] },
+    ];
+    fs::remove_file(dir.join("a")).unwrap();
+    source.close().unwrap();
+    let file = saved.join("history.json");
+    assert!(seal_builds(&file, events.clone(), builds.clone()).is_err());
+    let pin = seal_changing_builds(&file, events.clone(), builds.clone()).unwrap();
+    let report = bald_validate_application::replay_report(&file, &pin).unwrap();
+    assert_eq!(report.verified_links, 3);
+    assert_eq!(report.comparisons.len(), 2);
+    assert!(report.comparisons.iter().all(|c| c.missing == 0 && c.required == 1));
+    let totals = report.builds.unwrap();
+    assert_eq!((totals[1].outputs, totals[1].removed, totals[2].cached), (2, 1, 2));
+    let path = saved.join("bad.json");
+    builds[1].clients[0].sha256 = "0".repeat(64);
+    assert!(seal_changing_builds(&path, events.clone(), builds.clone()).is_err());
+    builds[1].clients.remove(0);
+    assert!(seal_changing_builds(&path, events, builds).unwrap_err().contains("missing output"));
+}
+
+#[test]
+#[ignore = "requires GCC, glibc, Bald and link_snapshot"]
+fn interleaved_providers_bind_each_generation_independently() {
+    use bald_validate_application::{replay_report, seal_graph};
+    let source = tempfile::tempdir().unwrap();
+    let storage = tempfile::tempdir().unwrap();
+    let (dir, saved) = (source.path(), storage.path());
+    library(dir, saved, "int answer(void){ return 1; }");
+    fs::write(dir.join("peer.c"), "int peer(void){return 19;}").unwrap();
+    fs::write(dir.join("peer.map"), "PEER_1 {global: peer;};").unwrap();
+    assert!(
+        compile(dir, saved, "peer")
+            .args([
+                "-fPIC",
+                "-shared",
+                "peer.c",
+                "-Wl,--incremental,--no-fork,--build-id=0x1234abcd,-soname,libpeer.so,--version-script=peer.map",
+                "-o",
+                "libpeer.so"
+            ])
+            .status()
+            .unwrap()
+            .success()
+    );
+    fs::write(dir.join("a.c"), "extern int answer(void),peer(void); int main(void){return answer()+peer();}").unwrap();
+    let publish = |name| {
+        assert!(
+            compile(dir, saved, name)
+                .args([
+                    "-fPIE",
+                    "-pie",
+                    "-Wl,--no-incremental,--no-fork",
+                    "a.c",
+                    "./libdemo.so",
+                    "./libpeer.so",
+                    "-o",
+                    "a"
+                ])
+                .status()
+                .unwrap()
+                .success()
+        );
+    };
+    publish("before");
+    fs::rename(dir.join("libdemo.so"), dir.join("saved.so")).unwrap();
+    publish_library(dir, saved, "new", "int answer(void){ return 2; }");
+    publish("after");
+    source.close().unwrap();
+    let mut events: Vec<_> = ["lib", "peer", "before", "new", "after"]
+        .into_iter()
+        .map(|name| Event {
+            name: name.into(),
+            pin: fs::read_to_string(saved.join(format!("{name}.pin"))).unwrap().trim().to_owned(),
+            kind: if matches!(name, "before" | "after") { Kind::Client } else { Kind::Reset },
+        })
+        .collect();
+    let file = saved.join("plan");
+    let pin = seal_graph(&file, events.clone()).unwrap();
+    let report = replay_report(&file, &pin).unwrap();
+    assert_eq!(report.verified_links, 5);
+    assert_eq!(report.comparisons.len(), 6);
+    assert!(report.comparisons.iter().all(|c| c.missing == 0 && c.required == 1));
+    // Same exported names, same versions, same client bytes. Only a check
+    // of each captured dependency against the time of its own update fails.
+    events.swap(2, 3);
+    let file = saved.join("bad");
+    let pin = seal_graph(&file, events).unwrap();
+    assert!(replay_report(&file, &pin).unwrap_err().contains("before: did not link against new"));
+}

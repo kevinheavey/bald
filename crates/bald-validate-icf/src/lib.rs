@@ -1,4 +1,4 @@
-//! Check proposed code folding in ordinary unstripped x86-64 ET_EXEC.
+//! Check proposed code folding in standalone x86-64 ET_EXEC and PIE.
 //! Discover candidate classes from the emitted symbol addresses. A fold
 //! must satisfy every check, but no particular pair is required to fold.
 //!
@@ -8,6 +8,7 @@
 
 mod relation;
 mod significance;
+mod stripped;
 
 use bald_validate_bindings::{Bindings, Error as BindingError, gc::Discarded};
 use bald_validate_elf::{
@@ -18,19 +19,19 @@ use bald_validate_elf::{
 use bald_validate_invocation::Icf;
 use bald_validate_placement::{
     Location,
-    ordinary::{code_alignment_padding, family},
+    ordinary::{code_alignment_padding, family, reserved_size},
 };
 use std::collections::BTreeMap;
 
 type Input = (usize, usize);
 type Locations = BTreeMap<Input, Location>;
 
-#[derive(Debug)]
+#[derive(Default, Debug)]
 pub struct ResultMap {
     pub locations: Locations,
-    /// Number of nonempty text contributions sharing storage beyond
-    /// the first member at each address.
-    pub folded: usize,
+    /// GNU omits the local symbols of folded nonrepresentatives.
+    /// The fields and global symbols of these members still count.
+    pub folded: Discarded,
 }
 
 fn resolved(
@@ -71,6 +72,7 @@ fn check_layout(
     output: &Section<'_>,
     classes: &BTreeMap<u64, Class>,
     mut empty: BTreeMap<u64, usize>,
+    reserved: bool,
 ) -> Result<(), Error> {
     let mut cursor = 0;
     for (&address, class) in classes {
@@ -93,11 +95,61 @@ fn check_layout(
             return Err(Bad("invalid padding between function classes".into()));
         }
         cursor = start + class.size;
+        if reserved {
+            // One slot per emitted body, regardless of the number of
+            // aliases. Padding belongs to that slot even for the last body.
+            let size = reserved_size(class.size).map_err(|_| Unsupported("fold reservation overflow".into()))?;
+            let end = start.checked_add(size).filter(|&n| n <= output.size).ok_or("truncated fold slot")?;
+            if !code_alignment_padding(&output.data[cursor as usize..end as usize]) {
+                return Err(Bad("invalid fold slot padding".into()));
+            }
+            cursor = end;
+        }
     }
     if cursor != output.size {
         return Err(Bad("unowned trailing code after function classes".into()));
     }
     Ok(())
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Layout {
+    Packed,
+    /// A reduced --emit-relocs symbol table cannot stand in for full anchors.
+    Stripped,
+    Reserved,
+    /// Caller must check each representative with locate_accounted,
+    /// including all gaps, old forwarding jumps and extension bytes.
+    Replaced,
+}
+
+impl Layout {
+    pub fn new(reserved: bool, replaced: bool, stripped: bool) -> Self {
+        if replaced {
+            Self::Replaced
+        } else if reserved {
+            Self::Reserved
+        } else if stripped {
+            Self::Stripped
+        } else {
+            Self::Packed
+        }
+    }
+}
+
+impl ResultMap {
+    pub fn representatives(&self) -> impl Iterator<Item = (Input, &'static [u8])> {
+        self.locations.keys().filter(|id| !self.folded.contains(id)).map(|&id| (id, b".text".as_slice()))
+    }
+
+    pub fn check_placements(&self, locations: &Locations) -> Result<(), Error> {
+        for (id, _) in self.representatives() {
+            if locations.get(&id) != self.locations.get(&id) {
+                return Err(Bad("fold representative changed placement".into()));
+            }
+        }
+        Ok(())
+    }
 }
 
 pub fn locate(
@@ -107,6 +159,7 @@ pub fn locate(
     dead: &Discarded,
     mode: Icf,
     keep_unique: &[&[u8]],
+    layout: Layout,
 ) -> Result<ResultMap, Error> {
     let mut text = image.sections.iter().enumerate().filter(|(_, s)| s.flags & 2 != 0 && s.name == b".text");
     let (output, dest) = text.next().ok_or("missing .text")?;
@@ -124,6 +177,19 @@ pub fn locate(
             return Err(Bad("duplicate output symbol".into()));
         }
     }
+    // A DSO can localize hidden definitions. A unique local FUNC
+    // remains a candidate only for that hidden input anchor.
+    let mut localized = BTreeMap::new();
+    if image.kind == 3 && image.entry == 0 {
+        for s in image.symbols.iter().filter(|s| s.bind == 0 && s.kind == 2 && s.section == output) {
+            localized.entry(s.name).and_modify(|v| *v = None).or_insert(Some(s));
+        }
+    }
+    let inferred = if layout == Layout::Stripped || image.symbols.is_empty() {
+        Some(stripped::discover(objects, image, bindings, dest)?)
+    } else {
+        None
+    };
     let mut classes = BTreeMap::<u64, Class>::new();
     let mut empty = BTreeMap::new();
     let mut locations = Locations::new();
@@ -155,20 +221,37 @@ pub fn locate(
                 *empty.entry(align).or_default() += 1;
                 continue;
             }
-            let name = anchors
+            let anchor = anchors
                 .get(&idx)
-                .ok_or_else(|| Unsupported(format!("input {id:?}: expected whole-function anchor")))?
-                .name;
-            let sym = symbols
-                .get(name)
-                .ok_or_else(|| Bad(format!("missing ICF anchor {:?}", String::from_utf8_lossy(name))))?;
-            let address = sym.value;
+                .ok_or_else(|| Unsupported(format!("input {id:?}: expected whole-function anchor")))?;
+            let name = anchor.name;
+            let (output, address) = if let Some(proposals) = &inferred {
+                let pc = *proposals
+                    .get(&id)
+                    .ok_or_else(|| Unsupported(format!("input {id:?}: no stripped code witness")))?;
+                (output, pc)
+            } else {
+                symbols
+                    .get(name)
+                    .copied()
+                    .or_else(|| {
+                        localized.get(name).copied().flatten().filter(|s| anchor.vis == 2 && s.size == anchor.size)
+                    })
+                    .map(|s| (s.section, s.value))
+                    .ok_or_else(|| Bad(format!("missing ICF anchor {:?}", String::from_utf8_lossy(name))))?
+            };
+            let dest = image
+                .sections
+                .get(output)
+                .filter(|s| {
+                    (s.name == b".text" || layout == Layout::Replaced && s.name == b".bald.text")
+                        && s.kind == 1
+                        && s.flags == 6
+                        && s.size == s.data.len() as u64
+                })
+                .ok_or("invalid ICF output section")?;
             let offset = address.wrapping_sub(dest.addr);
-            if sym.section != output
-                || offset > dest.size
-                || s.size > dest.size - offset
-                || !address.is_multiple_of(align)
-            {
+            if offset > dest.size || s.size > dest.size - offset || !address.is_multiple_of(align) {
                 return Err(Bad(format!("invalid ICF placement for {id:?}")));
             }
             let class = classes.entry(address).or_default();
@@ -183,12 +266,18 @@ pub fn locate(
     }
     let pins = significance::pins(objects, bindings, dead, mode, keep_unique, image, &locations)?;
     let fields = relation::fields(objects, bindings, &locations)?;
+    let mut folded = Discarded::new();
     for class in classes.values().filter(|c| c.members.len() > 1) {
         pins.check(&class.members)?;
         relation::check(objects, &fields, &class.members)?;
+        // The most-aligned input owns the body, with ties in input order.
+        let leader = class.members.iter().find(|&&(f, i)| objects[f].sections[i].align.max(1) == class.align);
+        folded.extend(class.members.iter().filter(|&m| Some(m) != leader).copied());
     }
-    check_layout(dest, &classes, empty)?;
-    Ok(ResultMap { folded: locations.len() - classes.len(), locations })
+    if layout != Layout::Replaced {
+        check_layout(dest, &classes, empty, layout == Layout::Reserved)?;
+    }
+    Ok(ResultMap { folded, locations })
 }
 
 /// Map displacement offsets to direct call/jump targets in the linked

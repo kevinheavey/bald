@@ -218,10 +218,10 @@ impl<'a> Bindings<'a> {
         !self.commons.is_empty()
     }
 
-    pub fn has_special_definitions(&self, allow_ifunc: bool, allow_common: bool) -> bool {
+    pub fn has_special_definitions(&self, allow_ifunc: bool, allow_common: bool, allow_absolute: bool) -> bool {
         // A COMMON overridden by a strong definition after resolve()
         // does not allocate a slot. Its references use the regular winner.
-        self.has_absolute || self.has_common() && !allow_common || self.ifunc && !allow_ifunc
+        self.has_absolute && !allow_absolute || self.has_common() && !allow_common || self.ifunc && !allow_ifunc
     }
 
     pub fn complete(&mut self, defer_unresolved: bool) -> Result<(), Error> {
@@ -324,8 +324,8 @@ impl<'a> Bindings<'a> {
         objects: &[Elf<'_>],
         locations: &Locations,
         out: &Elf<'_>,
-        (stripped, lld): (bool, bool),
-        dead: &Discarded,
+        (stripped, lld, retained, discard): (bool, bool, bool, bool),
+        (dead, folded): (&Discarded, &Discarded),
         hosted: Option<(&bald_validate_client::Client<'_>, bald_validate_client::Request<'_>)>,
     ) -> Result<(), Error> {
         let client = self.shared || bald_validate_elf::dynamic::is_client(out);
@@ -345,7 +345,8 @@ impl<'a> Bindings<'a> {
                 return Err(Error::Contradiction("wrong entry address".into()));
             }
         }
-        if stripped != out.symbols.is_empty() {
+        // GNU --strip-all --emit-relocs keeps a reduced table, inventoried with the retained records.
+        if (stripped && !retained) != out.symbols.is_empty() {
             return Err(Error::Contradiction("symbol table disagrees with strip mode".into()));
         }
         if stripped {
@@ -365,9 +366,9 @@ impl<'a> Bindings<'a> {
             };
             Ok::<_, Error>((section, address))
         };
-        // CRT validation has already required the exact owner, visibility
-        // and value of each generated anchor when a clone table is present.
-        let anchors = client && objects.iter().flat_map(|o| &o.sections).any(|s| s.name == b".tm_clone_table");
+        // The CRT and standalone PIE TLS checks establish their own anchors.
+        let anchors = client && objects.iter().flat_map(|o| &o.sections).any(|s| s.name == b".tm_clone_table")
+            || !client && out.kind == 3 && out.segments.iter().any(|s| s.kind == 7);
         let mut globals = BTreeMap::new();
         let mut locals = BTreeMap::new();
         for s in &out.symbols {
@@ -387,8 +388,7 @@ impl<'a> Bindings<'a> {
                 && local(s)
                 && s.name == b"_DYNAMIC"
                 && s.size == 0
-                && s.kind == 0
-                && s.vis == 2
+                && ((s.kind, s.vis) == (0, 2) || !lld && !client && retained && (s.kind, s.vis) == (1, 0))
                 && out.sections.get(s.section).is_some_and(|t| t.name == b".dynamic" && s.value == t.addr)
             {
                 continue;
@@ -494,9 +494,10 @@ impl<'a> Bindings<'a> {
         }
         // Match repeated local names across files as a multiset.
         for (file, obj) in objects.iter().enumerate() {
-            for &s in obj.symbols.iter().filter(|s| local(s)) {
+            for &s in obj.symbols.iter().filter(|s| !discard && local(s)) {
                 if obj.sections.get(s.section).is_some_and(|s| s.kind == 17)
                     || dead.contains(&(file, s.section))
+                    || !lld && folded.contains(&(file, s.section))
                     || is_warning(obj, s.section)
                 {
                     continue;
@@ -517,7 +518,7 @@ impl<'a> Bindings<'a> {
                 *count -= 1;
             }
         }
-        if !dead.is_empty() && locals.values().any(|&count| count != 0) {
+        if !(dead.is_empty() && folded.is_empty()) && locals.values().any(|&count| count != 0) {
             return Err(Error::Contradiction("unexpected retained local symbol".into()));
         }
         Ok(())

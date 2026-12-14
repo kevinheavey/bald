@@ -22253,6 +22253,7 @@ dependencies = [
  "bald-validate-client",
  "bald-validate-dynsym",
  "bald-validate-elf",
+ "bald-validate-evidence",
  "bald-validate-frames",
  "bald-validate-got",
  "bald-validate-groups",
@@ -22294,6 +22295,7 @@ dependencies = [
  "bald-validate-elf",
  "bald-validate-invocation",
  "bald-validate-provider",
+ "object",
  "serde",
  "serde_json",
  "tempfile",
@@ -22305,6 +22307,7 @@ version = "0.1.0"
 dependencies = [
  "bald-validate-elf",
  "bald-validate-groups",
+ "bald-validate-paths",
  "bald-validate-provider",
  "object",
  "tempfile",
@@ -22408,6 +22411,7 @@ dependencies = [
  "crc32fast",
  "gimli",
  "miniz_oxide",
+ "sha2",
  "tempfile",
 ]
 
@@ -22448,6 +22452,18 @@ dependencies = [
  "bald-validate-placement",
  "object",
  "tempfile",
+]
+
+[[package]]
+name = "bald-validate-evidence"
+version = "0.1.0"
+dependencies = [
+ "bald-validate-bindings",
+ "bald-validate-build-id",
+ "bald-validate-got",
+ "bald-validate-invocation",
+ "bald-validate-pie",
+ "bald-validate-relocatable",
 ]
 
 [[package]]
@@ -22503,9 +22519,13 @@ dependencies = [
  "bald-validate-client",
  "bald-validate-dynsym",
  "bald-validate-elf",
+ "bald-validate-evidence",
+ "bald-validate-frames",
  "bald-validate-got",
+ "bald-validate-groups",
  "bald-validate-icf",
  "bald-validate-invocation",
+ "bald-validate-mapping",
  "bald-validate-merge",
  "bald-validate-placement",
  "bald-validate-provider",
@@ -22616,8 +22636,11 @@ dependencies = [
 name = "bald-validate-relocatable"
 version = "0.1.0"
 dependencies = [
+ "bald-validate-archive",
  "bald-validate-elf",
  "bald-validate-frames",
+ "bald-validate-groups",
+ "bald-validate-invocation",
  "bald-validate-placement",
 ]
 
@@ -22637,9 +22660,12 @@ name = "bald-validate-report"
 version = "0.1.0"
 dependencies = [
  "bald-validate-archive",
+ "bald-validate-build-id",
  "bald-validate-elf",
+ "bald-validate-evidence",
  "bald-validate-invocation",
  "bald-validate-pie",
+ "object",
  "serde_json",
 ]
 

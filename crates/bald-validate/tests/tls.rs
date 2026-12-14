@@ -228,3 +228,86 @@ fn local_dynamic_relaxation_checks_both_the_base_and_its_uses() {
         }
     }
 }
+
+#[test]
+fn static_and_pie_local_exec_edits_preserve_the_tls_template() {
+    use std::os::unix::process::CommandExt;
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let source = r#"
+.text
+.globl _start
+.type _start,@function
+_start:
+mov %fs:x@tpoff,%edi
+lea y@tpoff(%rax),%rcx
+ret
+.size _start,.-_start
+.section .tdata,"awT",@progbits
+.balign 4
+.globl x
+x: .long 77
+.section .tbss,"awT",@nobits
+.balign 32
+.globl y
+y: .skip 6
+.section .note.GNU-stack,"",@progbits
+"#;
+    for (driver, mode) in [("ld.bfd", "-static"), ("ld.bfd", "-pie"), ("ld.lld", "-pie")] {
+        let pie = mode == "-pie";
+        let name = format!("out-{driver}{mode}");
+        for (value, zero) in [(77, 6), (83, 38), (77, 6)] {
+            let input = assemble(
+                dir,
+                "module.o",
+                &source.replace(".long 77", &format!(".long {value}")).replace(".skip 6", &format!(".skip {zero}")),
+            );
+            for reserved in [false, true] {
+                let path = if reserved { &name } else { "fresh" };
+                let args = [
+                    mode,
+                    if reserved { "--incremental" } else { "--no-incremental" },
+                    "--no-fork",
+                    "-o",
+                    path,
+                    "module.o",
+                ];
+                run(dir, Command::new(&linker).arg0(driver).args(args));
+                let image = fs::read(dir.join(path)).unwrap();
+                let options = Options {
+                    reserved,
+                    pie: pie.then_some(bald_validate_pie::Mode::Rela),
+                    driver: Some(if driver == "ld.bfd" {
+                        bald_validate_invocation::Driver::Gnu
+                    } else {
+                        bald_validate_invocation::Driver::Lld
+                    }),
+                    ..Options::default()
+                };
+                let check = |bytes: &[u8]| validate(&options, &[&input], bytes);
+                let report = check(&image).unwrap();
+                let argv: Vec<_> = std::iter::once(driver).chain(args).map(std::ffi::OsString::from).collect();
+                let invocation = bald_validate_invocation::capture(dir, &argv).unwrap();
+                bald_validate::validate_invocation(&invocation, &image).unwrap();
+                assert_eq!((report.fields, report.dynamic_fields), (2, 0));
+                let elf = if pie { bald_validate_elf::parse_pie(&image) } else { parse(&image) }.unwrap();
+                let tls = elf.segments.iter().position(|s| s.kind == 7).unwrap();
+                let header = elf.segments[tls];
+                assert_eq!((header.filesz, header.memsz, header.align), (4, 32 + zero, 32));
+                let mut offsets = vec![header.offset, elf.phoff + 56 * tls as u64 + 40];
+                offsets
+                    .extend(elf.sections.iter().filter(|s| matches!(s.name, b".got" | b".got.plt")).map(|s| s.offset));
+                let text = elf.sections.iter().find(|s| s.name == b".text").unwrap();
+                offsets.push(text.offset + 4);
+                for at in offsets {
+                    let mut wrong = image.clone();
+                    wrong[at as usize] ^= 1;
+                    assert!(matches!(check(&wrong), Err(Error::Contradiction(_))), "accepted change at {at:#x}");
+                }
+            }
+        }
+    }
+}

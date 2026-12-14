@@ -10,6 +10,7 @@ pub fn objects(objects: &[&[u8]], malformed: &mut Option<usize>) -> Option<Value
     for (i, b) in objects.iter().enumerate() {
         let obj = match parse(b) {
             Ok(obj) => obj,
+            Err(ReadError::Malformed(_)) if super::malformed::foreign(b) => return None,
             Err(ReadError::Malformed(_)) => {
                 *malformed = Some(i);
                 return None;
@@ -106,6 +107,22 @@ impl Load<'_> {
         let offset = (start < self.split).then(|| self.segment.offset + (start - self.segment.vaddr));
         self.regions.push(json!({"vaddr":start,"file_offset":offset,"bytes":end-start,"kind":kind,"section":label}));
         *self.totals.entry(kind).or_default() += end - start;
+    }
+
+    // Check the emitted partition independently of the walk that built it.
+    fn complete(&self) -> Result<(), String> {
+        let mut cursor = self.segment.vaddr;
+        for region in &self.regions {
+            if region["vaddr"] != cursor {
+                return Err(format!("missing or repeated load bytes at {cursor:#x}"));
+            }
+            cursor = end(cursor, region["bytes"].as_u64().ok_or("missing region size")?)?;
+        }
+        let p = self.segment;
+        if cursor != end(p.vaddr, p.memsz)? || self.totals.values().sum::<u64>() != p.memsz {
+            return Err(format!("incomplete load inventory at {:#x}", p.vaddr));
+        }
+        Ok(())
     }
 
     fn gap(&mut self, mut start: u64, end: u64, before: &[u8], next: Option<&Section<'_>>) {
@@ -243,6 +260,7 @@ pub(super) fn loads(bytes: &[u8], previous: &Previous) -> Result<Vec<Value>, Str
             if s.kind == 8 { zero += s.size } else { file += s.size }
         }
         load.gap(cursor, limit, before, None);
+        load.complete()?;
         loads.push(json!({"vaddr":p.vaddr,"flags":p.flags,"memory_bytes":p.memsz,
             "header_bytes":prefix,"section_bytes":file,"zero_fill_bytes":zero,
             "file_gap_bytes":p.filesz-file-prefix,"zero_gap_bytes":(p.memsz-p.filesz)-zero,
@@ -283,5 +301,9 @@ mod tests {
         assert_eq!(load.regions[3]["section"], ".gnu.hash");
         assert_eq!(load.regions[3]["file_offset"], 96);
         assert!(load.regions[4]["file_offset"].is_null());
+        load.complete().unwrap();
+        // The by-kind totals still balance despite the missing range.
+        load.regions.remove(2);
+        assert!(load.complete().is_err());
     }
 }

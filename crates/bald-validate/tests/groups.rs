@@ -122,3 +122,162 @@ fn gcc_and_clang_template_instantiations_share_one_definition() {
         assert_eq!((report.sections, report.fields), (2, 1));
     }
 }
+
+#[test]
+fn gnu_linkonce_competes_with_only_same_key_single_member_groups() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let stack = ".section .note.GNU-stack,\"\",@progbits\n";
+    let entry = assemble(dir, "entry.o", &format!("{ENTRY}{stack}"));
+    let legacy =
+        assemble(dir, "old.o", &format!(".section .gnu.linkonce.t.foo,\"ax\"\n.weak foo\nfoo: nop; ret\n{stack}"));
+    let group = ".section .text.foo,\"axG\",@progbits,foo,comdat\n.weak foo\nfoo: ret\n";
+    let single = assemble(dir, "single.o", &format!("{group}{stack}"));
+    let multi =
+        assemble(dir, "multi.o", &format!("{group}.section .rodata.x,\"aG\",@progbits,foo,comdat\n.long 1\n{stack}"));
+    let other = assemble(dir, "other.o", &format!("{}{stack}", group.replace("foo", "bar")));
+    let opts = Options { driver: Some(bald_validate_invocation::Driver::Gnu), ..Options::default() };
+    let check = |a, b, left: &[u8], right: &[u8], sections| {
+        let out = link(dir, &["entry.o", a, b], false, false);
+        let c = validate(&opts, &[&entry, left, right], &out).unwrap();
+        assert_eq!(c.sections, sections);
+        out
+    };
+    let first = check("old.o", "single.o", &legacy, &single, 2);
+    let second = check("single.o", "old.o", &single, &legacy, 2);
+    assert!(matches!(validate(&opts, &[&entry, &legacy, &single], &second), Err(Error::Contradiction(_))));
+    assert!(matches!(validate(&opts, &[&entry, &single, &legacy], &first), Err(Error::Contradiction(_))));
+    check("old.o", "old.o", &legacy, &legacy, 2);
+    check("old.o", "other.o", &legacy, &other, 3);
+    let both = check("old.o", "multi.o", &legacy, &multi, 4);
+    assert!(matches!(validate(&opts, &[&entry, &legacy, &single], &both), Err(Error::Contradiction(_))));
+}
+
+#[test]
+fn patchable_entries_root_code_only_without_link_order() {
+    use std::os::unix::process::CommandExt;
+    let Some(ld) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let opts = Options { gc_sections: true, ..Options::default() };
+    for driver in ["ld.bfd", "ld.lld"] {
+        for (ordered, live, expected) in [(false, false, 3), (true, false, 1), (true, true, 3)] {
+            let owner = if ordered { "\"awo\",@progbits,.text.probe" } else { "\"aw\",@progbits" };
+            let call = if live { "call probe" } else { "" };
+            let src = format!(
+                r#"
+.globl _start
+_start: {call}
+ret
+.section .text.probe,"ax",@progbits
+probe: nop; ret
+.section __patchable_function_entries,{owner}
+.p2align 3
+.quad probe
+.section .note.GNU-stack,"",@progbits
+"#
+            );
+            let input = assemble(dir, "in.o", &src);
+            let result = Command::new(fs::canonicalize(&ld).unwrap())
+                .arg0(driver)
+                .current_dir(dir)
+                .args([
+                    "--no-incremental",
+                    "--no-fork",
+                    "-static",
+                    "--gc-sections",
+                    "-e",
+                    "_start",
+                    "-o",
+                    "out",
+                    "in.o",
+                ])
+                .output()
+                .unwrap();
+            assert!(result.status.success(), "{result:?}");
+            assert_eq!(String::from_utf8_lossy(&result.stderr).contains("has no SHF_LINK_ORDER"), !ordered);
+            let mut output = fs::read(dir.join("out")).unwrap();
+            let c = validate(&opts, &[&input], &output).unwrap();
+            assert_eq!(c.sections, expected);
+            let elf = parse(&output).unwrap();
+            let table = elf.sections.iter().find(|s| s.name == b"__patchable_function_entries");
+            assert_eq!(table.is_some(), !ordered || live);
+            if let Some(s) = table {
+                let at = s.offset as usize;
+                output[at] ^= 1;
+                assert!(matches!(validate(&opts, &[&input], &output), Err(Error::Contradiction(_))));
+            }
+        }
+    }
+}
+
+#[test]
+fn ordered_patch_entries_omit_dead_owners_and_cannot_exchange_live_targets() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let source = r#"
+.globl _start
+_start: call beta
+call gamma
+ret
+.macro entry target
+.section .text.\target,"ax",@progbits
+\target: nop; ret
+.section __patchable_function_entries,"awo",@progbits,.text.\target
+.p2align 3
+.quad \target
+.endm
+entry alpha
+entry beta
+entry gamma
+.section .note.GNU-stack,"",@progbits
+"#;
+    let obj = assemble(dir, "probe.o", source);
+    let mut image = link(dir, &["probe.o"], true, false);
+    let opts = Options { gc_sections: true, ..Options::default() };
+    let c = validate(&opts, &[&obj], &image).unwrap();
+    assert_eq!((c.sections, c.fields), (5, 4));
+    let elf = parse(&image).unwrap();
+    let table = elf.sections.iter().find(|s| s.name == b"__patchable_function_entries").unwrap();
+    assert_eq!(table.size, 16);
+    let start = table.offset as usize;
+    image[start..start + 16].rotate_left(8);
+    assert!(matches!(validate(&opts, &[&obj], &image), Err(Error::Contradiction(_))));
+}
+
+#[test]
+fn repeated_private_group_signature_in_one_object_keeps_the_first_member_set() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let source = r#"
+.globl _start
+_start: ret
+.section .text.a,"axG",@progbits,foo,comdat
+.local foo
+foo: ret
+.section .text.b,"axG",@progbits,bar,comdat
+.local bar
+bar: nop; ret
+.section .note.GNU-stack,"",@progbits
+"#;
+    let mut object = assemble(dir, "two.o", source);
+    let both = link(dir, &["two.o"], false, false);
+    // GNU as would put sections sharing the same key into one group.
+    // Give the two local signatures the same name after assembly.
+    let pos = object.windows(5).position(|w| w == b"\0bar\0").unwrap();
+    object[pos + 1..pos + 4].copy_from_slice(b"foo");
+    fs::write(dir.join("two.o"), &object).unwrap();
+    let one = link(dir, &["two.o"], false, false);
+    let args = ["ld.bfd", "--no-incremental", "-static", "-e", "_start", "-o", "out", "two.o"].map(Into::into);
+    let cmd = bald_validate_invocation::capture(dir, &args).unwrap();
+    assert_eq!(bald_validate::validate_invocation(&cmd, &one).unwrap().sections, 2);
+    assert!(matches!(bald_validate::validate_invocation(&cmd, &both), Err(Error::Contradiction(_))));
+    let elf = parse(&object).unwrap();
+    let at = elf.sections.iter().find(|s| s.kind == 17).unwrap().offset as usize;
+    object[at] = 2;
+    fs::write(dir.join("two.o"), &object).unwrap();
+    let cmd = bald_validate_invocation::capture(dir, &args).unwrap();
+    assert!(
+        matches!(bald_validate::validate_invocation(&cmd,&one),Err(Error::Unsupported(why)) if why.contains("GRP_COMDAT"))
+    );
+}

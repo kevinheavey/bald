@@ -144,7 +144,7 @@ impl<'a> Tables<'a> {
             }
             for (&start, record) in records.iter().rev() {
                 let bytes = data.get(start..end).ok_or("invalid LSDA bounds")?;
-                if record.c_cleanup && !bytes.starts_with(&[0xff, 0xff, 1]) {
+                if record.c_cleanup && !bytes.starts_with(&[0xff, 0xff]) {
                     return Err("unexpected type table in C cleanup");
                 }
                 let mut fields = Vec::new();
@@ -201,6 +201,19 @@ impl Reader<'_> {
         usize::try_from(self.leb(false)?).map_err(|_| "LSDA offset overflow")
     }
 
+    // DW_EH_PE_udata2/4/8 and DW_EH_PE_uleb128. The action
+    // index following three encoded fields is always a ULEB128.
+    fn offset(&mut self, encoding: u8) -> Result<usize> {
+        if encoding == 1 {
+            return self.unsigned();
+        }
+        let mut bytes = [0; 8];
+        for byte in &mut bytes[..1 << (encoding - 1)] {
+            *byte = self.byte()?;
+        }
+        usize::try_from(u64::from_le_bytes(bytes)).map_err(|_| "LSDA offset overflow")
+    }
+
     fn end(&mut self) -> Result<usize> {
         self.unsigned()?.checked_add(self.at).filter(|v| *v <= self.bytes.len()).ok_or("truncated LSDA table")
     }
@@ -221,13 +234,16 @@ fn check_record<'a>(
         return Err("explicit LSDA landing pad base");
     }
     let encoding = input.byte()?;
-    let base = match encoding {
-        0xff => None,
-        n if n == if indirect { 0x9b } else { 3 } => Some(input.end()?),
+    let (base, width, relocation) = match (encoding, indirect) {
+        (0xff, _) => (None, 4, 0),
+        (0x9b, true) => (Some(input.end()?), 4, 2),
+        (3, false) => (Some(input.end()?), 4, 10),
+        (0 | 4, false) => (Some(input.end()?), 8, 1),
         _ => return Err("unknown LSDA type encoding"),
     };
-    if input.byte()? != 1 {
-        return Err("expected ULEB128 call-site fields");
+    let encoding = input.byte()?;
+    if !(1..=4).contains(&encoding) {
+        return Err("unsupported LSDA call-site encoding");
     }
     let actions = input.end()?;
     let mut end = 0;
@@ -247,7 +263,8 @@ fn check_record<'a>(
             if rust {
                 return Err("nonempty Rust exception specification");
             }
-            let slot = index.checked_mul(4).and_then(|n| extent.checked_sub(n)).ok_or("invalid specification type")?;
+            let slot =
+                index.checked_mul(width).and_then(|n| extent.checked_sub(n)).ok_or("invalid specification type")?;
             types.insert(slot);
         }
     }
@@ -263,9 +280,9 @@ fn check_record<'a>(
     }
     let mut pending = BTreeSet::new();
     while input.at < actions {
-        let start = input.unsigned()?;
-        let length = input.unsigned()?;
-        let landing = input.unsigned()?;
+        let start = input.offset(encoding)?;
+        let length = input.offset(encoding)?;
+        let landing = input.offset(encoding)?;
         let action = input.unsigned()?;
         if start < end
             || start > range as usize
@@ -296,7 +313,7 @@ fn check_record<'a>(
     let mut used_specification = false;
     while input.at < limit {
         let pos = input.at;
-        if limit - pos <= 3 && bytes[pos..limit].iter().all(|&b| b == 0) && !pending.contains(&pos) {
+        if limit - pos < width && bytes[pos..limit].iter().all(|&b| b == 0) && !pending.contains(&pos) {
             break; // alignment before the first type slot
         }
         let filter = match input.leb(true)? {
@@ -307,8 +324,10 @@ fn check_record<'a>(
             n => usize::try_from(n).map_err(|_| "negative LSDA exception specification")?,
         };
         if filter != 0 {
-            let slot =
-                filter.checked_mul(4).and_then(|delta| base?.checked_sub(delta)).ok_or("invalid LSDA type index")?;
+            let slot = filter
+                .checked_mul(width)
+                .and_then(|delta| base?.checked_sub(delta))
+                .ok_or("invalid LSDA type index")?;
             slots.insert(slot);
             limit = limit.min(slot);
         }
@@ -347,7 +366,7 @@ fn check_record<'a>(
     }
     for field in relocs {
         let at = usize::try_from(field.offset).map_err(|_| "LSDA relocation offset")?;
-        if field.kind != if indirect { 2 } else { 10 } || !slots.remove(&at) {
+        if field.kind != relocation || !slots.remove(&at) {
             return Err("relocation outside LSDA type table");
         }
     }
@@ -355,7 +374,7 @@ fn check_record<'a>(
         if types.contains(&at) {
             return Err("unrelocated exception specification type");
         }
-        if bytes[at..at + 4] != [0; 4] {
+        if bytes[at..at + width].iter().any(|&v| v != 0) {
             return Err("nonzero unrelocated exception type");
         }
     }
@@ -552,4 +571,48 @@ fn unsorted_fields_and_shared_cells_remain_owned_exactly_once() {
     obj.sections[3].data = &[0; 16];
     obj.relas[2].symbol = 2;
     assert!(check(&obj).is_err());
+}
+
+#[test]
+#[cfg(not(kani))]
+fn fixed_width_sites_bound_every_interval_and_preserve_uleb_actions() {
+    for encoding in 2..=4 {
+        let width = 1usize << (encoding - 1);
+        let mut bytes = vec![0xff, 0xff, encoding, (3 * width + 1) as u8];
+        for offset in [251u64, 6, 257] {
+            bytes.extend_from_slice(&offset.to_le_bytes()[..width]);
+        }
+        bytes.push(0);
+        let check = |data: &[u8]| lsda(data, std::iter::empty(), 258, false);
+        check(&bytes).unwrap();
+        for i in 0..bytes.len() {
+            assert!(check(&bytes[..i]).is_err());
+        }
+        for field in 0..3 {
+            let mut bad = bytes.clone();
+            bad[4 + width * field] += 2;
+            assert_eq!(check(&bad), Err("LSDA call site outside FDE or overlapping"));
+        }
+        bytes[4..4 + width].fill(255);
+        assert!(check(&bytes).is_err());
+    }
+}
+
+#[test]
+#[cfg(not(kani))]
+fn gcc_large_model_absolute_typeinfo_chain() {
+    // g++ -O1 -mcmodel=large -fno-pic. Two handlers, int then long,
+    // with a backwards action chain and seven alignment bytes.
+    let mut data = [0u8; 40];
+    data[..17].copy_from_slice(&[0xff, 0, 37, 1, 8, 11, 2, 22, 3, 47, 2, 0, 0, 2, 0, 1, 0x7d]);
+    let fields = [24, 32].map(|offset| Rela { section: 1, offset, kind: 1, symbol: 1, addend: 0 });
+    let check = |data: &[u8], fields: &[Rela]| lsda(data, fields.iter(), 60, false);
+    check(&data, &fields).unwrap();
+    assert!(check(&data, &[fields[0], Rela { kind: 10, ..fields[1] }]).is_err());
+    assert!(check(&data, &[fields[0], Rela { offset: 28, ..fields[1] }]).is_err());
+    data[1] = 0x13;
+    assert_eq!(check(&data, &fields), Err("unknown LSDA type encoding"));
+    data[1] = 0;
+    data[13] = 6;
+    assert_eq!(check(&data, &fields), Err("invalid LSDA type index"));
 }

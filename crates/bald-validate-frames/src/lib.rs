@@ -172,6 +172,7 @@ fn section<'a>(elf: &Elf<'a>, name: &[u8]) -> Result<Option<(usize, Section<'a>)
 }
 
 struct Source<'a> {
+    function: Option<usize>,
     code: usize,
     delta: u64,
     frame: Frame<'a>,
@@ -200,13 +201,16 @@ fn sources<'a>(obj: &Elf<'a>) -> Result<Vec<Source<'a>>, &'static str> {
         let r = relocation(offset + 8, 2)?;
         let sym = obj.symbols.get(r.symbol).ok_or("missing symbol")?;
         let code = obj.sections.get(sym.section).ok_or("missing code section")?;
-        let delta = u64::try_from(r.addend).map_err(|_| "negative PC offset")?;
-        if (sym.bind, sym.kind, sym.value) != (0, 3, 0)
-            || code.flags & 6 != 6
+        let (delta, function) = match (sym.bind, sym.kind, sym.value) {
+            (0, 3, 0) => (u64::try_from(r.addend).map_err(|_| "negative PC offset")?, None),
+            (1, 2, value) if r.addend == 0 && sym.size == u64::from(frame.range) => (value, Some(r.symbol)),
+            _ => return Err("expected a section or a strong whole function for the frame PC"),
+        };
+        if code.flags & 6 != 6
             || frame.range == 0
-            || delta + u64::from(frame.range) > code.size
+            || delta.checked_add(u64::from(frame.range)).is_none_or(|end| end > code.size)
         {
-            return Err("expected a nonempty range within a local executable section");
+            return Err("expected a nonempty range within an executable section");
         }
         let refs = if let Some(h) = &mut frame.handlers {
             let kind = if h.indirect { 2 } else { 10 };
@@ -219,7 +223,7 @@ fn sources<'a>(obj: &Elf<'a>) -> Result<Vec<Source<'a>>, &'static str> {
         } else {
             None
         };
-        result.push(Source { code: sym.section, delta, frame, refs });
+        result.push(Source { function, code: sym.section, delta, frame, refs });
     }
     if let Some(tables) = tables {
         tables.finish()?;
@@ -260,8 +264,13 @@ fn inputs<'a>(
         for (code, s) in obj.sections.iter().enumerate().filter(|(_, s)| s.flags & 6 == 6 && s.size != 0) {
             let Some(start) = address(file, code) else { continue };
             let mut frames = BTreeMap::new();
-            for Source { delta, mut frame, refs, .. } in by_section.remove(&code).into_iter().flatten() {
+            for Source { function, delta, mut frame, refs, .. } in by_section.remove(&code).into_iter().flatten() {
                 let pc = start.checked_add(delta).ok_or_else(|| bad("address overflow"))?;
+                if let Some(row) = function
+                    && symbol(file, row)? != pc
+                {
+                    return Err(Contradiction("frame names a different function definition".into()));
+                }
                 if let (Some((personality, _, index)), Some(h)) = (refs, &mut frame.handlers) {
                     h.personality = symbol(file, personality)?;
                     h.lsda = address(file, index)
@@ -351,7 +360,7 @@ pub fn lsda_anchors(
 ) -> Result<BTreeMap<usize, u64>, Error> {
     let bad = |why: &str| Contradiction(format!(".eh_frame LSDA placement: {why}"));
     let mut needed = BTreeMap::new();
-    for Source { code, delta, frame, refs } in
+    for Source { code, delta, frame, refs, .. } in
         sources(object).map_err(|why| Unsupported(format!("input .eh_frame: {why}")))?
     {
         let (Some((_, _, index)), Some(handler)) = (refs, frame.handlers) else { continue };
@@ -497,7 +506,11 @@ pub fn check_resolved(
     // PLT0 pushes an extra word. Inside each lazy entry the stack
     // changes at byte 11 (classic) or 9 (IBT). The split call entries
     // themselves never push. Dispatch independently checks both tables.
-    if requested && let Some(plt) = image.sections.iter().find(|s| s.name == b".plt") {
+    // A standalone DSO can carry a synthetic PLT frame alongside
+    // ordinary input frames even without a search table.
+    if (requested || image.kind == 3 && image.entry == 0 && !required.is_empty())
+        && let Some(plt) = image.sections.iter().find(|s| s.name == b".plt")
+    {
         let calls = image.sections.iter().find(|s| s.name == b".plt.sec");
         let mut add = |s: &Section<'_>, instructions| {
             let frame = Frame {

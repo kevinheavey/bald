@@ -8,14 +8,26 @@ use std::collections::BTreeMap;
 
 /// Use the same parsed output as the placement and relocation checks.
 pub fn check_output(cmd: &Invocation, out: &bald_validate_elf::Elf<'_>) -> Result<(), ReadError> {
-    if (cmd.stripped || cmd.unchecked.iter().any(|f| f == "--strip-debug"))
+    for plt in
+        out.sections.iter().filter(|s| matches!(s.name, b".plt" | b".plt.got" | b".plt.sec" | b".iplt") && s.size != 0)
+    {
+        let retpoline = plt.name == b".plt" && (plt.entsize == 32 || plt.data.first() == Some(&0xe8));
+        if retpoline != cmd.symbols.retpoline {
+            return Err(ReadError::Malformed("retpoline PLT policy".into()));
+        }
+    }
+    check_strip(out, cmd.stripped, cmd.unchecked.iter().any(|f| f == "--strip-debug"))
+}
+
+pub(super) fn check_strip(out: &bald_validate_elf::Elf<'_>, stripped: bool, debug: bool) -> Result<(), ReadError> {
+    if (stripped || debug)
         && out.sections.iter().any(|s| {
             // rustc's allocated debugger-script pointer belongs to the runtime image.
             (s.name.starts_with(b".debug") || s.name.starts_with(b".zdebug"))
                 && !(s.name == b".debug_gdb_scripts" && s.kind == 1 && s.flags == 0x32)
         })
     {
-        let flag = if cmd.stripped { "--strip-all" } else { "--strip-debug" };
+        let flag = if stripped { "--strip-all" } else { "--strip-debug" };
         return Err(ReadError::Malformed(format!("debug sections retained despite {flag}")));
     }
     Ok(())
@@ -87,6 +99,16 @@ pub fn with_client<R>(
     Ok(validate(&selected.objects, request, selected.owners))
 }
 
+pub fn binding(cmd: &Invocation) -> bald_validate_dynsym::Binding {
+    use bald_validate_dynsym::Binding;
+    use bald_validate_invocation::Symbolic;
+    match cmd.symbolic {
+        None => Binding::Preemptible,
+        Some(Symbolic::All) => Binding::Symbolic,
+        Some(Symbolic::Functions) => Binding::SymbolicFunctions,
+    }
+}
+
 pub fn library_request(cmd: &Invocation) -> Result<bald_validate_dynsym::Request<'_>, ReadError> {
     if cmd.gcc_plugin.is_some() {
         return Err(Unsupported("GCC shared objects require native input selection".into()));
@@ -112,7 +134,9 @@ pub fn executable(cmd: &Invocation, image: &[u8]) -> Result<(), ReadError> {
     if cmd.soname.is_some()
         || cmd.version_script.is_some()
         || cmd.shared
-        || !(cmd.no_incremental || cmd.incremental_crt())
+        || !(cmd.no_incremental
+            || cmd.incremental_crt()
+            || cmd.incremental && !cmd.eh_frame_hdr && cmd.gcc_plugin.is_none())
         || cmd.entry.as_deref().is_some_and(|s| s != "_start")
     {
         return Err(Unsupported("expected an explicit executable layout with _start".into()));

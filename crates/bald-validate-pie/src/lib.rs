@@ -1,9 +1,10 @@
 //! x86-64 PIE contract for a loader that applies RELA and RELR before
-//! entering the program, without imports, interposition or an interpreter.
+//! entering the program, without dependencies or an interpreter. Explicit
+//! weak data imports require symbolic writes after the relative prefix.
 //! This checks the artifact, not whether a kernel invokes such a loader.
 #![forbid(unsafe_code)]
 
-mod dynamic;
+pub mod dynamic;
 pub mod writes;
 
 use bald_validate_elf::ReadError::Unsupported;
@@ -41,7 +42,28 @@ pub fn check(
     target: impl Fn(usize, &Rela) -> Option<u64>,
     mode: Mode,
 ) -> Result<usize, ReadError> {
-    let tables = dynamic::check(image)?;
+    check_resolved(objects, image, address, |file, r| target(file, r).map(Target::Relative), mode)
+}
+
+pub enum Target {
+    Relative(u64),
+    Absolute,
+    ThreadOffset,
+    /// Undefined weak data reference. An explicit request in LLD mode
+    /// keeps the symbolic relocation even without an interpreter.
+    Weak(bool),
+}
+
+/// The field checker has already proved the file value. A SHN_ABS
+/// winner has no load bias, so neither its field nor the loader may add one.
+pub fn check_resolved(
+    objects: &[Elf<'_>],
+    image: &Elf<'_>,
+    address: impl Fn(usize, usize) -> Option<u64>,
+    target: impl Fn(usize, &Rela) -> Option<Target>,
+    mode: Mode,
+) -> Result<usize, ReadError> {
+    let mut weak = dynamic::Weak::default();
     let mut sites = Rebases::new(mode);
     for (file, object) in objects.iter().enumerate() {
         for r in &object.relas {
@@ -49,6 +71,23 @@ pub fn check(
             let symbol = target(file, r).ok_or_else(|| {
                 Unsupported(format!("PIE target outside load image in input {file}, symbol {}", r.symbol))
             })?;
+            if let Target::Weak(import) = symbol {
+                weak.insert(object, base, r, import)?;
+                continue;
+            }
+            if matches!(symbol, Target::ThreadOffset) {
+                // The enclosing field check established S - TP. Both shift by the load bias.
+                if matches!(r.kind, elf::R_X86_64_TPOFF32 | elf::R_X86_64_TPOFF64) {
+                    continue;
+                }
+                return Err(Unsupported("PIE TLS requires local-exec fields".into()));
+            }
+            let Target::Relative(symbol) = symbol else {
+                if matches!(r.kind, elf::R_X86_64_32 | elf::R_X86_64_32S | elf::R_X86_64_64) {
+                    continue;
+                }
+                return Err(Unsupported("bias-dependent PIE reference to an absolute symbol".into()));
+            };
             match r.kind {
                 // Both S and P move by the same bias. The static check
                 // of S + A - P therefore holds at every legal load base.
@@ -65,8 +104,11 @@ pub fn check(
             }
         }
     }
+    let count_weak = weak.len();
+    let tables = dynamic::check(image, weak)?;
     let bytes = |name: &[u8]| tables.section(name).map_or(&[][..], |s| s.data);
-    let count = sites.check(bytes(b".rela.dyn"), bytes(b".relr.dyn"))?;
+    let rela = bytes(b".rela.dyn");
+    let count = count_weak + sites.check(&rela[..rela.len() - count_weak * 24], bytes(b".relr.dyn"))?;
     writes::check(image, &tables, false)?;
     tables.tags.finish()?;
     Ok(count)
@@ -237,4 +279,51 @@ fn unbiased_addend_iff_loaded_address_is_correct() {
     let expected = i128::from(bias) + i128::from(symbol) + i128::from(addend);
     assert!((wire == relative(symbol, addend)) == (bias.wrapping_add(wire) == expected as u64));
     kani::cover!(addend < 0 && wire == relative(symbol, addend) && expected < 0, "wrapped subtraction");
+}
+
+/// A self-contained PIE can use a local-exec TLS field without a GOT
+/// lookup. The assembler may request the GOT symbol anyway. Check the
+/// entire header and any reserved storage, with no live indirect slots.
+pub fn tls_anchors(image: &Elf<'_>, reserved: bool, stripped: bool) -> Result<(), ReadError> {
+    let find = |name: &[u8]| {
+        let mut iter = image.sections.iter().enumerate().filter(|(_, s)| s.name == name);
+        let first = iter.next();
+        if iter.next().is_some() {
+            return Err("duplicate standalone TLS table");
+        }
+        Ok(first)
+    };
+    let dynamic = find(b".dynamic")?.ok_or("missing dynamic anchor")?;
+    let plt = find(b".got.plt")?;
+    let ordinary = |s: &Section<'_>| (s.kind, s.flags, s.align, s.link, s.info) == (1, 3, 8, 0, 0);
+    if let Some((_, s)) = find(b".got")?
+        && (!reserved || !ordinary(s) || s.entsize != 0 || s.size != 16384 || s.data.iter().any(|&b| b != 0))
+    {
+        return Err("invalid standalone TLS GOT reserve".into());
+    }
+    if let Some((_, s)) = plt
+        && (!ordinary(s)
+            || !matches!(s.entsize, 0 | 8)
+            || s.data.len() != 24
+            || word(s.data) != dynamic.1.addr
+            || s.data[8..] != [0; 16])
+    {
+        return Err("invalid standalone TLS GOT header".into());
+    }
+    for (name, owner) in [(b"_DYNAMIC".as_slice(), Some(dynamic)), (b"_GLOBAL_OFFSET_TABLE_", plt)] {
+        let mut anchors = image.symbols.iter().filter(|s| s.name == name);
+        match (anchors.next(), owner) {
+            (None, None) => {}
+            (None, Some(_)) if stripped => {}
+            (Some(s), Some((i, t)))
+                if s.section == i
+                    && s.value == t.addr
+                    && s.bind == 0
+                    && s.size == 0
+                    && matches!((s.kind, s.vis), (0, 2) | (1, 0))
+                    && anchors.next().is_none() => {}
+            _ => return Err("invalid standalone TLS GOT anchor".into()),
+        }
+    }
+    Ok(())
 }

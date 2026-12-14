@@ -215,7 +215,13 @@ impl<'a> Selection<'a> {
     // earlier lazy members pulled by this member, in archive occurrence
     // order, without moving them across a previous independent demand.
     // A direct object or whole-archive member always precedes its pulls.
-    fn lld(&mut self, operands: &[Operand], objects: &[Object<'a>], entry: Option<Name<'a>>) -> Result<(), Error> {
+    fn lld(
+        &mut self,
+        operands: &[Operand],
+        objects: &[Object<'a>],
+        entry: Option<Name<'a>>,
+        rules: Option<&'a bald_validate_paths::symbols::Rules>,
+    ) -> Result<(), Error> {
         let mut providers = Providers::new();
         for op in operands {
             for i in op.objects.clone() {
@@ -230,6 +236,18 @@ impl<'a> Selection<'a> {
                     self.demand(&obj.demands, &providers, objects)?;
                     self.place_lazy(first, objects)?;
                 }
+            }
+        }
+        for (original, wrapper) in rules.into_iter().flat_map(|r| r.wrappers()) {
+            if (self.defined.contains_key(original)
+                || providers.contains_key(original)
+                || self.needed.contains(original))
+                && !self.defined.contains_key(wrapper)
+            {
+                self.needed.insert(wrapper);
+                let start = self.order.len();
+                self.demand(&[wrapper], &providers, objects)?;
+                self.place_lazy(start, objects)?;
             }
         }
         // Unlike GNU, the LLD driver forces the entry after regular inputs.
@@ -250,15 +268,19 @@ pub(super) fn order<'a>(
     operands: &[Operand],
     objects: &[Object<'a>],
     entry: Option<Name<'a>>,
+    rules: Option<&'a bald_validate_paths::symbols::Rules>,
 ) -> Result<Vec<usize>, Error> {
     let mut selection = Selection::default();
+    selection.needed.extend(rules.into_iter().flat_map(|r| &r.roots).map(Vec::as_slice));
     match mode {
-        Mode::Gnu | Mode::BaldGnu => {
+        Mode::Gnu | Mode::BaldGnu | Mode::PartialGnu => {
             selection.needed.extend(entry);
             selection.gnu(mode, operands, objects)?;
-            selection.backward(mode, operands, objects)?;
+            if mode != Mode::PartialGnu {
+                selection.backward(mode, operands, objects)?;
+            }
         }
-        Mode::BaldLld => selection.lld(operands, objects, entry)?,
+        Mode::BaldLld => selection.lld(operands, objects, entry, rules)?,
     }
     Ok(selection.order)
 }

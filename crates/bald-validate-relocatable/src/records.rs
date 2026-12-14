@@ -22,6 +22,7 @@ enum Target<'a> {
     Section(usize),
 }
 
+#[derive(PartialEq, Eq)]
 struct Field<'a> {
     target: Target<'a>,
     kind: u32,
@@ -31,8 +32,8 @@ struct Field<'a> {
 pub(super) type Site = (usize, u64);
 
 pub(super) enum Origin<'a> {
-    Input,
-    FinalInput(&'a BTreeMap<Site, Site>),
+    Input(&'a BTreeSet<usize>, Option<crate::Driver>),
+    FinalInput(&'a BTreeMap<Site, Site>, &'a dyn Fn(usize) -> bool),
     Output,
 }
 
@@ -91,8 +92,26 @@ impl<'a> Records<'a> {
         let mut sections = BTreeSet::new();
         // Final images can add linker-defined symbols. Their full binding
         // check is separate; here check all rows named by a retained RELA.
-        let referenced = (elf.kind == 2).then(|| elf.relas.iter().map(|r| r.symbol).collect::<BTreeSet<_>>());
+        let referenced = (elf.kind != 1).then(|| elf.relas.iter().map(|r| r.symbol).collect::<BTreeSet<_>>());
         for (row, &s) in elf.symbols.iter().enumerate().skip(1) {
+            if let Origin::Input(discarded, driver) = origin
+                && discarded.contains(&s.section)
+            {
+                // Both Bald modes keep lost weak definitions as undefined.
+                // The LLD personality also keeps strong ones. A direct
+                // partial check follows GNU ld's omission of both.
+                // Never give a relocation a target in a discarded copy.
+                if s.bind != 0 {
+                    let original = named(elf, s, Some(Place { section: s.section, offset: 0 }))?;
+                    if driver == Some(crate::Driver::Lld) || driver.is_some() && s.bind == 2 {
+                        self.global(Named { section: 0, value: 0, size: 0, ..original }, false)?;
+                    }
+                }
+                continue;
+            }
+            if matches!(origin, Origin::FinalInput(_, dead) if dead(s.section)) {
+                continue;
+            }
             if referenced.as_ref().is_some_and(|rows| !rows.contains(&row)) {
                 continue;
             }
@@ -102,7 +121,7 @@ impl<'a> Records<'a> {
             }
             if s.kind == 3 {
                 let section = elf.sections.get(s.section).ok_or("invalid section symbol")?;
-                let base = if elf.kind == 2 { section.addr } else { 0 };
+                let base = if elf.kind == 1 { 0 } else { section.addr };
                 if s.bind != 0
                     || s.vis != 0
                     || s.value != base
@@ -114,8 +133,10 @@ impl<'a> Records<'a> {
                 }
                 if let Some(p) = place {
                     targets[row] = Some((Target::Section(p.section), p.offset));
-                } else if !(matches!(section.name, b".comment" | b".note.GNU-stack")
-                    || matches!(origin, Origin::FinalInput(_)) && section.name == b".eh_frame")
+                } else if !(section.kind == 17
+                    || matches!(section.name, b".comment" | b".note.GNU-stack")
+                    || matches!(origin, Origin::FinalInput(..))
+                        && (section.name == b".eh_frame" || section.flags & 2 != 0 && section.size == 0))
                 {
                     return Err(format!("unknown section symbol {row}"));
                 }
@@ -134,6 +155,20 @@ impl<'a> Records<'a> {
 
         let mut spans = Vec::new();
         for r in &elf.relas {
+            if let Origin::FinalInput(frames, dead) = origin
+                && if elf.sections[r.section].name == b".eh_frame" {
+                    !frames.contains_key(&(r.section, r.offset))
+                } else {
+                    dead(r.section)
+                }
+            {
+                continue;
+            }
+            if elf.sections[r.section].flags & 2 != 0
+                && elf.sections.get(elf.symbols[r.symbol].section).is_some_and(crate::sections::debug)
+            {
+                return Err("allocated field refers to debug metadata".into());
+            }
             let width = match r.kind {
                 1 | 24 => 8,
                 2 | 4 | 10 | 11 => 4,
@@ -151,7 +186,7 @@ impl<'a> Records<'a> {
                 targets.get(r.symbol).copied().flatten().ok_or("relocation to null or metadata symbol")?;
             let addend = i64::try_from(i128::from(r.addend) + i128::from(adjustment))
                 .map_err(|_| "adjusted relocation addend overflow")?;
-            let key = if let Origin::FinalInput(frames) = origin
+            let key = if let Origin::FinalInput(frames, _) = origin
                 && section.name == b".eh_frame"
             {
                 *frames.get(&(r.section, offset)).ok_or("unmapped frame PC")?
@@ -159,13 +194,50 @@ impl<'a> Records<'a> {
                 let p = places.get(r.section).copied().flatten().ok_or("relocation outside ordinary sections")?;
                 (p.section, p.offset + offset)
             };
-            if self.fields.insert(key, Field { target, kind: r.kind, addend }).is_some() {
-                return Err("duplicate retained relocation site".into());
+            let field = Field { target, kind: r.kind, addend };
+            if let Some(previous) = self.fields.get(&key) {
+                // Distinct contributions may have a common body after ICF.
+                // Require the same symbolic record, not merely the same value.
+                if !matches!(origin, Origin::FinalInput(..)) || previous != &field {
+                    return Err("duplicate retained relocation site".into());
+                }
+            } else {
+                self.fields.insert(key, field);
             }
         }
         spans.sort_unstable();
         if spans.windows(2).any(|p| p[0].0 == p[1].0 && p[0].2 > p[1].1) {
             return Err("overlapping retained relocation fields".into());
+        }
+        Ok(())
+    }
+
+    // These fields were excluded from runtime liveness. The expected row
+    // names its independent target in final section coordinates.
+    pub(super) fn debug_bytes(&self, image: &Elf<'_>, index: usize, mut bytes: Vec<u8>) -> Result<(), Error> {
+        for (&(_, offset), field) in self.fields.range((index, 0)..=(index, u64::MAX)) {
+            let (section, delta) = match field.target {
+                Target::Section(section) => (section, 0),
+                Target::Global(name) => {
+                    let s = self.globals[name];
+                    (s.section, s.value)
+                }
+                Target::Local(s) => (s.section, s.value),
+            };
+            if section == 0 {
+                return Err(Error::Unsupported("undefined retained debug target".into()));
+            }
+            let value = i128::from(image.sections[section].addr) + i128::from(delta) + i128::from(field.addend);
+            let width = match field.kind {
+                1 if u64::try_from(value).is_ok() => 8,
+                10 if u32::try_from(value).is_ok() => 4,
+                _ => return Err(Error::Unsupported("retained debug relocation type or range".into())),
+            };
+            let start = offset as usize;
+            bytes[start..start + width].copy_from_slice(&value.to_le_bytes()[..width]);
+        }
+        if bytes != image.sections[index].data {
+            return Err(Error::Contradiction("wrong relocated debug bytes".into()));
         }
         Ok(())
     }

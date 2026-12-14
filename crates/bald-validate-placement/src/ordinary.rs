@@ -213,7 +213,7 @@ impl Layout {
                         return (rank, Some(b".text".as_slice()));
                     }
                 }
-                if member(b".text.cold") {
+                if member(b".text.cold") || gnu && name.starts_with(b".gnu.linkonce.t.") {
                     return (4, Some(b".text".as_slice()));
                 }
                 if member(b".data.rel") && !member(b".data.rel.ro") {
@@ -396,10 +396,8 @@ impl Layout {
         self.offsets.iter().map(|(&id, &(name, _))| (id, name))
     }
 
-    /// Extend the family to include storage for imported data. Preserve
-    /// the ordinary contributions as one aligned block, in input order.
-    /// The caller checks all generated objects and the full extent.
-    pub fn share(&mut self, objects: &[Elf<'_>], name: &'static [u8], prefix: u64, total: u64) -> Result<(), Error> {
+    /// Return the offset of the aligned ordinary block within shared storage.
+    pub fn share(&mut self, objects: &[Elf<'_>], name: &'static [u8], prefix: u64, total: u64) -> Result<u64, Error> {
         if !matches!(name, b".bss" | b".data.rel.ro") || prefix > total {
             return Err(Error::Contradiction("invalid shared section extent".into()));
         }
@@ -422,7 +420,7 @@ impl Layout {
                 *offset += start;
             }
         }
-        Ok(())
+        Ok(start)
     }
 
     /// Size derived from ordinary inputs before any generated veneers.

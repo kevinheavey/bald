@@ -33,7 +33,12 @@ or hexadecimal with a `0x` prefix. The library takes the same facts in
 Treat every other outcome, including a timeout, as a failed check.
 
 Put `--json` first to emit one `bald.validate.v1` record with the same exit
-code. Only `verified` supplies coverage. Counts describe the final image.
+code. Only `verified` supplies final-image `counts`. `stages` and
+`verified_totals` describe the accepted prefix even on failure.
+`failed_stage` is one-based. `malformed_input` is a zero-based operand index.
+For incremental extensions, per-stage `extensions` subdivides the mapped
+section into live, newly reused, retired and unused bytes relative to
+this history. Do not add these bytes to the enclosing load totals.
 `observed` reports selected input relocations before collection and load sizes
 separately. Missing measurements are null. Replay lists capture hashes oldest
 first and numbers failures from one. For final links, the sum of
@@ -46,7 +51,9 @@ For a small contradictory replay, run
 This drops publications and expanded arguments while preserving the failed
 image and exact diagnostic. The synthetic fixture in `NEW_DIR` contains
 only surviving inputs and lookup evidence. Pass the `validator_args` array
-from `regression.json` to `bald-validate`. Keep the original pins separately.
+from `regression.json` to `bald-validate`, or run `relative_validator_args` from
+the saved directory after moving it. `retained_stages` indexes the original
+ordered pins from one. Keep the original pins separately.
 
 ## Linux x86-64 V1 scope
 
@@ -285,7 +292,11 @@ the tail of a load segment. The checker verifies
 the dynamic tables and pairs each relative write with one retained input
 pointer. It checks both the pre-bias field and the RELA addend or expanded
 RELR site. The dynamic count reports these same pointers separately.
-Tests model two load bases. The checker does not run a loader.
+For captured invocations, writable pointers to undefined weak names
+may also bind to zero or require symbolic loader writes. The checker
+derives that choice from the driver and explicit weak policy, and verifies
+the symbol and each relocation addend. Absolute constants require no
+rebasing. Tests model aligned load bases across 32-bit boundaries and near the top of the lower canonical range. The checker does not run a loader.
 
 ## Static dispatch and TLS
 
@@ -420,7 +431,10 @@ BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/debug/bald-elf" \
 ## Shared library providers
 
 A captured `-shared` link requires a SONAME, explicit hash style, no
-entry and direct objects with ordinary, relocation-free code and data.
+entry and selected relocatable objects. The checker handles section GC,
+COMDAT selection, unstripped ICF, mergeable data, startup arrays, unwind
+records and supported local and preemptible references. It checks binding
+under `-Bsymbolic` and `-Bsymbolic-functions`. Debug bytes are excluded.
 Check every contributed byte, the dynamic symbol table, visibility,
 version aliases, the supported exact-name version script, and loader
 lookup through the requested GNU or SysV tables. The API
@@ -821,14 +835,18 @@ objects. The compiler's translation of function bodies remains trusted.
 
 ```sh
 target/debug/bald-validate --relocatable combined.o a.o b.o
+target/debug/bald-validate --invocation ld.bfd -r -o combined.o a.o libmembers.a
 target/debug/bald-validate app entry.o combined.o
 target/debug/bald-validate --emit-relocs retained entry.o combined.o
 ```
 
 Check a partial link and its consumer separately. A later link can
 correctly implement an already wrong addend. Partial-link checking matches
-contributions, symbols and RELA sites across renumbering. The retained
-profile checks final relocation rows independently of the applied fields,
+contributions, symbols and RELA sites across renumbering. Direct partial
+checks use GNU positional archives without an implicit entry demand. Use
+the original invocation for thin members, LLD lazy extraction and exact
+driver rules for stack markers and discarded single-member code COMDATs.
+The retained profile checks final relocation rows independently of the applied fields,
 including initial PCs in supported unwind records. It requires a full
 unstripped static image without GC.
 
@@ -869,7 +887,9 @@ image. Unused space after `.eh_frame` in its load must be zero.
 When deleted code leaves initialized data or retired unwind rows, use
 `--history earlier.tsv`. Each line contains a previous image path followed
 by that step's ordered inputs, separated by tabs, relative to the TSV
-directory. List prior stages oldest first, excluding the current stage.
+directory. For paths containing tabs or newlines, `--history earlier.json`
+accepts an array of path arrays in the same order. List prior stages oldest
+first, excluding the current stage.
 Use the same options for the chain. The validator checks every stage
 before allowing a nonzero gap to match the identical range in its
 immediate predecessor. This never justifies a current pointer or executable
@@ -887,6 +907,7 @@ a verified slot in the preceding image.
 
 ```sh
 cargo test --locked -p 'bald-validate*'
+python3 scripts/check-validator-mutations.py
 python3 scripts/kani.py bald-validate-got
 python3 scripts/kani.py bald-validate-pool bald-validate-merge bald-validate-replacement
 python3 scripts/kani.py bald-validate-bindings

@@ -29,29 +29,6 @@ pub fn generated(name: &[u8]) -> bool {
     bald_validate_elf::is_identifier(name) || name == b".tm_clone_table" || ARRAYS.iter().any(|&(base, _)| name == base)
 }
 
-/// Bind loader hooks to the independently placed sections. Ordinary
-/// field checks cover each array entry, including PIE runtime writes.
-pub fn check_tags(image: &Elf<'_>, tags: &mut dynamic::Tags) -> Result<(), ReadError> {
-    for (name, pointer, size) in [
-        (b".init".as_slice(), elf::DT_INIT, None),
-        (b".fini", elf::DT_FINI, None),
-        (b".preinit_array", elf::DT_PREINIT_ARRAY, Some(elf::DT_PREINIT_ARRAYSZ)),
-        (b".init_array", elf::DT_INIT_ARRAY, Some(elf::DT_INIT_ARRAYSZ)),
-        (b".fini_array", elf::DT_FINI_ARRAY, Some(elf::DT_FINI_ARRAYSZ)),
-    ] {
-        let mut sections = image.sections.iter().filter(|s| s.name == name);
-        let section = sections.next();
-        if sections.next().is_some()
-            || section.is_some_and(|s| s.size == 0 || s.flags & 2 == 0)
-            || tags.take(pointer) != section.map(|s| s.addr)
-            || size.is_some_and(|tag| tags.take(tag) != section.map(|s| s.size))
-        {
-            return Err(format!("wrong dynamic startup tags for {}", String::from_utf8_lossy(name)).into());
-        }
-    }
-    Ok(())
-}
-
 fn priority(name: &[u8], base: &[u8]) -> Option<u32> {
     if name == base {
         // Unsuffixed sections follow even an explicit priority of 65535.

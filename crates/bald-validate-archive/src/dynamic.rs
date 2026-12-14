@@ -35,28 +35,30 @@ pub(super) struct Scope<'a> {
 }
 
 pub fn select<'a>(mode: Mode, inputs: &[Input<'a>], entry: Option<&'a [u8]>) -> Result<Selection<'a>, Error> {
-    selected(mode, inputs, Some(entry.unwrap_or(b"_start")))
+    selected(mode, inputs, Some(entry.unwrap_or(b"_start")), false)
 }
 
-/// A single unconditional DSO before the regular inputs. The caller
-/// must have checked the absence of --as-needed on this occurrence.
+/// A leading unconditional DSO. The caller must check that all DSOs
+/// in this order are unconditional before using the static projection.
 pub fn select_prefixed<'a>(mode: Mode, inputs: &[Input<'a>], entry: Option<&'a [u8]>) -> Result<Selection<'a>, Error> {
-    let mut scope = Scope { unconditional_first: true, ..Scope::default() };
-    let mut owners = Vec::new();
-    let objects = crate::ordered(mode, inputs, Some(entry.unwrap_or(b"_start")), Some(&mut scope), Some(&mut owners))?;
-    Ok(Selection { objects, owners, shared: scope.indices })
+    selected(mode, inputs, Some(entry.unwrap_or(b"_start")), true)
 }
 
 /// Shared links have no implicit entry demand, even if an archive can
 /// supply _start. All ordinary strong references still participate.
 pub fn select_shared<'a>(mode: Mode, inputs: &[Input<'a>]) -> Result<Selection<'a>, Error> {
-    selected(mode, inputs, None)
+    selected(mode, inputs, None, false)
 }
 
-fn selected<'a>(mode: Mode, inputs: &[Input<'a>], entry: Option<&'a [u8]>) -> Result<Selection<'a>, Error> {
-    let mut scope = Scope::default();
+fn selected<'a>(
+    mode: Mode,
+    inputs: &[Input<'a>],
+    entry: Option<&'a [u8]>,
+    unconditional_first: bool,
+) -> Result<Selection<'a>, Error> {
+    let mut scope = Scope { unconditional_first, ..Scope::default() };
     let mut owners = Vec::new();
-    let objects = crate::ordered(mode, inputs, entry, Some(&mut scope), Some(&mut owners))?;
+    let objects = crate::ordered(mode, inputs, entry, Some(&mut scope), Some(&mut owners), None)?;
     Ok(Selection { objects, owners, shared: scope.indices })
 }
 
@@ -112,22 +114,39 @@ impl<'a> Scope<'a> {
         Ok(())
     }
 
-    // A .symver function can accompany a member pulled by an unrelated
-    // name. Check every member and DSO for competing base-name uses.
-    pub(super) fn check_aliases(&self, objects: &[Object<'a>]) -> Result<(), Error> {
-        let mut names = objects.iter().flat_map(|o| o.tls.iter().map(|&(n, _)| n));
-        let aliases: BTreeSet<_> = names
-            .clone()
-            .filter_map(|name| {
-                let at = name.iter().position(|&b| b == b'@')?;
-                Some(&name[..at])
-            })
-            .collect();
-        if !aliases.is_empty()
-            && (names.any(|n| aliases.contains(n))
-                || aliases.iter().any(|n| self.defined.contains(n) || self.undefined.contains(n)))
-        {
-            return Err(Unsupported("versioned export participates in symbol selection".into()));
+    // Only the default foo@@V can satisfy an unqualified demand for foo.
+    pub(super) fn check_aliases(&self, objects: &[Object<'a>], selected: &[usize]) -> Result<(), Error> {
+        if !objects.iter().flat_map(|o| &o.definitions).any(|(n, _)| n.contains(&b'@')) {
+            return Ok(());
+        }
+        let chosen: BTreeSet<_> = selected.iter().copied().collect();
+        let plain: BTreeSet<_> = objects.iter().flat_map(|o| o.tls.iter().map(|&(n, _)| n)).collect();
+        // A direct foo@@V may serve a plain call if no archive member,
+        // ordinary definition or DSO can supply or demand a competing row.
+        let mut defaults = BTreeMap::new();
+        let mut definitions = BTreeSet::new();
+        for o in objects {
+            for &(name, _) in &o.definitions {
+                definitions.insert(name);
+                if let Some(at) = name.windows(2).position(|s| s == b"@@") {
+                    let direct = o.member.is_none();
+                    defaults.entry(&name[..at]).and_modify(|v| *v = false).or_insert(direct);
+                }
+            }
+        }
+        for (i, o) in objects.iter().enumerate() {
+            for &(name, _) in &o.definitions {
+                let Some(at) = name.iter().position(|&b| b == b'@') else { continue };
+                let base = &name[..at];
+                if self.defined.contains(base)
+                    || self.undefined.contains(base)
+                    || plain.contains(base)
+                        && (definitions.contains(base) || defaults.get(base) != Some(&true))
+                        && (chosen.contains(&i) || name[at + 1..].contains(&b'@') || at + 1 == name.len())
+                {
+                    return Err(Unsupported("versioned export participates in symbol selection".into()));
+                }
+            }
         }
         Ok(())
     }
@@ -137,10 +156,10 @@ impl<'a> Scope<'a> {
             return Err(Unsupported("no explicit shared library".into()));
         };
         if self.unconditional_first {
-            // The provider must neither introduce demands nor satisfy
-            // any demand that could pull a member, even an unused one.
-            if self.indices != [0] || !self.undefined.is_empty() {
-                return Err(Unsupported("expected a single leading provider with no imports".into()));
+            // Every possible provider of DSO imports is outside the
+            // archives. The client still checks versions and DT_NEEDED.
+            if first != 0 || !self.undefined.is_subset(&self.defined) {
+                return Err(Unsupported("missing leading provider for DSO imports".into()));
             }
             if objects.iter().flat_map(|o| &o.definitions).any(|(name, _)| self.defined.contains(name)) {
                 return Err(Unsupported("regular definition competes with leading provider".into()));
@@ -184,18 +203,17 @@ impl<'a> Scope<'a> {
                     continue;
                 }
                 // A late reference might change an earlier --as-needed decision.
-                // Permit trailing CRT definitions only when no DSO can bind them.
+                // A trailing direct or lazy definition with no demands
+                // and no DSO overlap cannot change the projection.
                 if pos > first
-                    && (operand.lazy
-                        || !obj.demands.is_empty()
+                    && (!obj.demands.is_empty()
                         || obj.tls.iter().any(|(name, _)| self.defined.contains(name) || self.undefined.contains(name)))
                 {
                     return Err(Unsupported("nonisolated input after shared library".into()));
                 }
                 // A weak function or object in a selected member
                 // outranks a later DSO. Require the executable export
-                // check for public winners. The earlier constraints
-                // rule out late pulls and archive demands from DSOs.
+                // check for public winners. Late pulls must be disjoint.
                 if operand.lazy
                     && let Some(&(name, _)) = obj
                         .definitions

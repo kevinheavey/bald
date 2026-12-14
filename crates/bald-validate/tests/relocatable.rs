@@ -434,3 +434,205 @@ extra: .long 3
     let missing = link(dir, &names, false, false);
     check(&missing, "missing retained relocation");
 }
+
+fn check_partial(dir: &Path, args: &[&str], code: i32) -> serde_json::Value {
+    let output =
+        Command::new(env!("CARGO_BIN_EXE_bald-validate")).current_dir(dir).arg("--json").args(args).output().unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(output.status.code(), Some(code), "{args:?}: {report}");
+    report
+}
+
+#[test]
+fn partial_archive_selection_survives_snapshot_replay_and_the_final_link() {
+    use bald_validate_capture::Record;
+    use std::os::unix::fs::symlink;
+    for thin in [false, true] {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let driver = dir.join("ld.bfd");
+        let bald = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER");
+        let ld = bald.as_deref().map_or(Path::new("/usr/bin/ld.bfd"), Path::new);
+        symlink(fs::canonicalize(ld).unwrap(), &driver).unwrap();
+        assemble(dir, "a.o", FIRST);
+        let mut b = assemble(dir, "b.o", SECOND);
+        assemble(dir, "unused.o", ".text\n.globl unused\nunused: ret\n");
+        let ar = || {
+            run(dir, Command::new("ar").args([if thin { "crsT" } else { "crs" }, "libmembers.a", "unused.o", "b.o"]));
+        };
+        ar();
+        // A -l before -r still searches archives only.
+        fs::write(dir.join("libmembers.so"), "not a library").unwrap();
+        let mut args = vec!["a.o", "-L.", "-lmembers", "-r", "-o", "joined.o"];
+        if bald.is_some() {
+            args.extend(["--no-fork", "--no-incremental"]);
+        }
+        let argv = args.iter().map(|a| a.to_string()).collect();
+        let capture = Record { cwd: dir.into(), argv, environment: Default::default() }.prepare(&driver).unwrap();
+        run(dir, Command::new(&driver).args(&args));
+        let pin = capture.seal(&dir.join("saved")).unwrap();
+        let mut cli = vec!["--invocation", "ld.bfd"];
+        cli.extend(args);
+        let report = check_partial(dir, &cli, 0);
+        let member = &report["profile"]["origins"][1]["archive_member"];
+        assert_eq!(member["name"], "b.o");
+        assert_eq!(member["index"], 1);
+        assert_eq!(member["thin"], thin);
+        assert_eq!(report["counts"]["retained_relocations"], 7);
+        assert_eq!(report["counts"]["symbols"], 9);
+        let direct = ["--relocatable", "joined.o", "a.o", "libmembers.a"];
+        if !thin {
+            assert_eq!(check_partial(dir, &direct, 0)["counts"], report["counts"]);
+        }
+        let joined = fs::read(dir.join("joined.o")).unwrap();
+        let extra =
+            assemble(dir, "extra.o", ".data\n.globl extra\nextra: .long 3\n.section .note.GNU-stack,\"\",@progbits\n");
+        let image = link(dir, &["joined.o", "extra.o"], false, false);
+        validate(&Options::default(), &[&joined, &extra], &image).unwrap();
+
+        // Same archive index, symbol set, file size and valid instructions.
+        // Only the member's constant changed after the original partial link.
+        let at = section(&parse(&b).unwrap(), b".data").offset as usize + 8;
+        b[at] ^= 1;
+        fs::write(dir.join("b.o"), b).unwrap();
+        if !thin {
+            ar();
+            check_partial(dir, &direct, 1);
+        }
+        let invalid = check_partial(dir, &cli, 1);
+        assert!(invalid["first_failure"].as_str().unwrap().contains("changed contribution bytes"));
+        fs::remove_file(dir.join("libmembers.a")).unwrap();
+        fs::remove_file(dir.join("b.o")).unwrap();
+        fs::remove_file(dir.join("joined.o")).unwrap();
+        assert_eq!(check_partial(dir, &["--replay-capture", "saved", &pin], 0)["counts"], report["counts"]);
+    }
+}
+
+#[test]
+fn partial_archive_has_no_entry_demand_and_retains_undefined_names_in_gnu_order() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let (a, b, joined) = fixture(dir);
+    run(dir, Command::new("ar").args(["crs", "start.a", "a.o"]));
+    run(dir, Command::new("ar").args(["crs", "lib.a", "b.o"]));
+    // The same inputs in backward order have different legal outputs
+    // in the GNU and LLD personalities. Never choose by looking at either.
+    let unresolved = combine(dir, &["a.o"]);
+    fs::write(dir.join("both.o"), &joined).unwrap();
+    let gnu = ["--invocation", "ld.bfd", "--relocatable", "lib.a", "a.o", "-o", "joined.o"];
+    let lld = ["--invocation", "ld.lld", "-r", "lib.a", "a.o", "-o", "both.o"];
+    check_partial(dir, &gnu, 0);
+    check_partial(dir, &lld, 0);
+    fs::write(dir.join("joined.o"), &joined).unwrap();
+    fs::write(dir.join("both.o"), &unresolved).unwrap();
+    check_partial(dir, &gnu, 1);
+    check_partial(dir, &lld, 1);
+    let without_start = combine(dir, &["b.o", "start.a"]);
+    let archive = fs::read(dir.join("start.a")).unwrap();
+    partial(&[&b, &archive], &without_start).unwrap();
+    assert!(matches!(partial(&[&b, &a], &without_start), Err(Error::Contradiction(_))));
+    for flag in ["--gc-sections", "--strip-all", "--icf=all", "--pie", "--shared", "--build-id=sha1"] {
+        check_partial(dir, &["--invocation", "ld.bfd", "-r", flag, "-o", "joined.o", "b.o", "start.a"], 2);
+    }
+}
+
+#[test]
+fn partial_stack_marker_and_retained_target_follow_the_command() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let (_, _, mut joined) = fixture(dir);
+    let at = section(&parse(&joined).unwrap(), b".rela.rodata").offset as usize + 16;
+    joined[at] ^= 1;
+    fs::write(dir.join("joined.o"), joined).unwrap();
+    for args in [
+        &["--relocatable", "joined.o", "a.o", "b.o"][..],
+        &["--invocation", "ld.bfd", "-r", "a.o", "b.o", "-o", "joined.o"],
+    ] {
+        assert!(check_partial(dir, args, 1)["first_failure"].as_str().unwrap().contains("retained relocation addend"));
+    }
+    assemble(dir, "a.o", ".globl _start\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n");
+    for note in ["", ".section .note.GNU-stack,\"x\",@progbits\n"] {
+        assemble(dir, "other.o", &format!(".text\nret\n{note}"));
+        let mut bytes = combine(dir, &["a.o", "other.o"]);
+        let index = parse(&bytes).unwrap().sections.iter().position(|s| s.name == b".note.GNU-stack").unwrap();
+        let at = u64::from_le_bytes(bytes[40..48].try_into().unwrap()) as usize + index * 64 + 8;
+        let gnu = ["--invocation", "ld.bfd", "-r", "-o", "joined.o", "a.o", "other.o"];
+        let lld = ["--invocation", "ld.lld", "-r", "-o", "joined.o", "a.o", "other.o"];
+        for marker in [4, 0] {
+            bytes[at] = marker;
+            fs::write(dir.join("joined.o"), &bytes).unwrap();
+            check_partial(dir, &gnu, i32::from(marker != 4));
+            check_partial(dir, &lld, i32::from(marker != 0));
+            let mut final_image = link(dir, &["joined.o"], false, false);
+            let options = Options { driver: Some(bald_validate_invocation::Driver::Gnu), ..Options::default() };
+            validate(&options, &[&bytes], &final_image).unwrap();
+            let elf = parse(&final_image).unwrap();
+            let stack = elf.segments.iter().position(|s| s.kind == 0x6474_e551).unwrap();
+            assert_eq!(elf.segments[stack].flags & 1, u32::from(marker == 4));
+            let flag = elf.phoff as usize + stack * 56 + 4;
+            final_image[flag] ^= 1;
+            assert!(matches!(validate(&options, &[&bytes], &final_image), Err(FinalError::Contradiction(_))));
+        }
+    }
+}
+
+#[test]
+fn discarded_comdat_copy_can_leave_undefined_globals_but_never_definitions() {
+    use std::os::unix::process::CommandExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let source = r#"
+.section .text.pick,"axG",@progbits,pick,comdat
+.weak pick
+.type pick,@function
+pick: ret
+.size pick,.-pick
+.globl unique
+.type unique,@function
+unique: ret
+.size unique,.-unique
+.section .note.GNU-stack,"",@progbits
+"#;
+    assemble(dir, "a.o", &source.replace("unique", "only_a"));
+    let bald = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER").is_some();
+    let b = source.replace("unique", "only_b");
+    assemble(dir, "b.o", &if bald { b.replace(".globl", ".weak") } else { b });
+    for driver in ["ld.bfd", "ld.lld"] {
+        if driver == "ld.lld" && !bald {
+            continue;
+        }
+        for (first, second, lost, binding) in
+            [("a.o", "b.o", "only_b", if bald { 2 } else { 1 }), ("b.o", "a.o", "only_a", 1)]
+        {
+            let args = ["-r", "-o", "joined.o", first, second];
+            run(dir, linker().arg0(driver).args(args));
+            let mut cli = vec!["--invocation", driver];
+            cli.extend(args);
+            check_partial(dir, &cli, 0);
+            let mut output = fs::read(dir.join("joined.o")).unwrap();
+            let image = parse(&output).unwrap();
+            let lost = image.symbols.iter().position(|s| s.name == lost.as_bytes());
+            let mut other = cli.clone();
+            other[1] = if driver == "ld.bfd" { "ld.lld" } else { "ld.bfd" };
+            check_partial(dir, &other, if binding == 2 { 0 } else { 1 });
+            if driver == "ld.lld" || binding == 2 {
+                let row = lost.unwrap();
+                let symbol = image.symbols[row];
+                assert_eq!((symbol.bind, symbol.section, symbol.kind), (binding, 0, 2));
+                let at = section(&image, b".symtab").offset as usize + 24 * row;
+                let winner = image.symbols.iter().find(|s| s.name == b"pick").unwrap().section;
+                output[at + 4] ^= 0x30;
+                fs::write(dir.join("joined.o"), &output).unwrap();
+                check_partial(dir, &cli, 1);
+                output[at + 4] ^= 0x30;
+                output[at + 6..at + 8].copy_from_slice(&(winner as u16).to_le_bytes());
+            } else {
+                assert_eq!(lost, None);
+                let at = section(&image, b".group").offset as usize + 4;
+                output[at..at + 4].fill(0);
+            }
+            fs::write(dir.join("joined.o"), &output).unwrap();
+            check_partial(dir, &cli, 1);
+        }
+    }
+}

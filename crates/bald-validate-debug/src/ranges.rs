@@ -88,7 +88,7 @@ pub(super) fn check(
         }
         // The input field check establishes the line program bytes. Also
         // execute that program and check the address intervals as a debugger
-        // sees them. Here each function occupies its own input section.
+        // sees them. Each sequence here spans an entire input section.
         let program = unit.line_program.clone().ok_or_else(|| unsupported("missing line program"))?;
         let mut rows = program.rows();
         let mut active = None;
@@ -173,7 +173,8 @@ fn subprograms<'a>(
     unit: &gimli::Unit<Reader<'a>>,
     functions: &Functions<'_>,
 ) -> Result<usize, Error> {
-    let mut expected = functions.values().map(|f| (f.name, f.start, f.end)).collect::<BTreeSet<_>>();
+    let mut expected =
+        functions.values().flat_map(|s| &s.functions).map(|f| (f.name, f.start, f.end)).collect::<BTreeSet<_>>();
     let mut entries = unit.entries();
     let mut current = None;
     let mut inline = 0;

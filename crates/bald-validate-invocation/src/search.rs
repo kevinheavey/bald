@@ -2,21 +2,6 @@ use crate::{Error, Error::Unsupported, Files, Input, options::Operand};
 use bald_validate_paths::Paths;
 use std::path::{Path, PathBuf};
 
-fn candidates(name: &str, static_only: bool) -> Result<Vec<String>, Error> {
-    if name.contains('/') || matches!(name, "" | ":") {
-        return Err(Unsupported(format!("expected a library basename after -l, got {name:?}")));
-    }
-    if let Some(exact) = name.strip_prefix(':') {
-        return Ok(vec![exact.to_owned()]);
-    }
-    let mut names = Vec::new();
-    if !static_only {
-        names.push(format!("lib{name}.so"));
-    }
-    names.push(format!("lib{name}.a"));
-    Ok(names)
-}
-
 pub(crate) fn resolve(
     roots: Paths<'_>,
     directories: &[PathBuf],
@@ -34,7 +19,7 @@ pub(crate) fn resolve(
             roots.script_paths(directories, origin, name).map_err(Unsupported)?
         } else {
             // A .a in an earlier directory beats a .so in a later one.
-            let names = candidates(name, state.static_only)?;
+            let names = bald_validate_paths::files::candidates(name, state.static_only)?;
             directories.iter().flat_map(|dir| names.iter().map(|n| dir.join(n))).collect()
         };
         let mut found = None;

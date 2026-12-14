@@ -204,6 +204,36 @@ class Corpus(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "inventory"):
                 survey.verdict(run, ["pin"])
 
+    def test_stage_coverage_cannot_hide_changed_options_or_field_subtypes(self):
+        run = self.result(["old", "new"])
+        original = json.loads(run.stdout)
+        original["counts"].update(checked_relocations={"42": {"got_slot": 1}}, relocation_fields=1)
+        row = dict(original["counts"], input_operands=2, selected_inputs=2, file_bytes=64, sections=1,
+                   unwind_records=0, dynamic_fields=0, retained_relocations=0, folded=0,
+                   excluded_debug_sections=1, excluded_debug_fields=2, excluded_debug_bytes=16)
+        original["verified_totals"] = {k: v * 2 for k, v in row.items() if type(v) is int}
+        original["stages"] = [dict(row, stage=n, established=["mapping"], options=dict(gc_sections=True, icf="All"))
+                              for n in (1, 2)]
+
+        def score(record):
+            run.stdout = json.dumps(record)
+            proof = survey.verdict(run, ["old", "new"])
+            return survey.scorecard(dict(workloads=[], captures=[dict(
+                status="verified", blockers={}, verdict=proof, application="demo", planned_links=2)]))
+
+        baseline = score(original)
+        self.assertFalse(survey.compare(baseline, score(original))["review"])
+        for field, changed in [("options", dict(gc_sections=True)), ("checked_relocations", {"42": {"direct": 1}})]:
+            after = json.loads(json.dumps(original))
+            after["stages"][0][field] = changed
+            self.assertEqual(survey.compare(baseline, score(after))["review"], {"demo": "changed coverage"})
+        original["stages"][0]["excluded_debug_bytes"] = 1
+        with self.assertRaisesRegex(ValueError, "stage totals"):
+            score(original)
+        original["stages"].pop()
+        with self.assertRaisesRegex(ValueError, "stage count"):
+            score(original)
+
     def test_scorecard_review_requires_the_same_pinned_coverage(self):
         pin, _ = self.snapshot([])
         old = self.root / "prior.json"
@@ -326,6 +356,40 @@ class CompilerProbe(unittest.TestCase):
             self.skipTest("set linker, snapshot and validator paths to run a real compiler probe")
         return [Path(os.environ[key]).resolve(strict=True) for key in keys]
 
+    def test_nested_responses_and_oversized_elf_tables_under_process_limits(self):
+        _, _, validator = self.tools()
+        import resource
+
+        def limits():
+            for key, cap in [(resource.RLIMIT_AS, 128 << 20), (resource.RLIMIT_CPU, 4)]:
+                resource.setrlimit(key, (cap, cap))
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = b'.globl _start\n_start: ret\n.section .note.GNU-stack,"",@progbits\n'
+            subprocess.run(["as", "--64", "-o", "app.o"], cwd=root, input=source, check=True)
+            subprocess.run(["ld.bfd", "--build-id=none", "-static", "-o", "app", "app.o"], cwd=root, check=True)
+            (root / "args.rsp").write_text("@inner.rsp")
+            (root / "inner.rsp").write_text("app.o")
+
+            def check(code, status):
+                command = [validator, "--json", "--invocation", "ld.bfd", "--no-incremental",
+                           "-static", "-o", "app", "@args.rsp"]
+                run = subprocess.run(command, cwd=root, preexec_fn=limits, timeout=10, capture_output=True)
+                self.assertEqual((run.returncode, run.stderr), (code, b""))
+                record = json.loads(run.stdout)
+                self.assertEqual(record["status"], status)
+                return record
+
+            check(0, "verified")
+            original = (root / "app.o").read_bytes()
+            # Oversized section table, impossible string index, then impossible table offsets.
+            for offset, size in [(60, 2), (62, 2), (40, 8), (32, 8)]:
+                data = bytearray(original)
+                data[offset:offset+size] = ((1 << (8*size)) - 257).to_bytes(size, "little")
+                (root / "app.o").write_bytes(data)
+                self.assertEqual(check(2, "invalid_input")["malformed_input"], 0)
+
     def test_reduce_a_resealed_stale_startup_inside_a_history(self):
         linker, snapshot, validator = self.tools()
         with TemporaryDirectory() as tmp:
@@ -335,21 +399,26 @@ class CompilerProbe(unittest.TestCase):
             shim = root / "shim"
             shim.mkdir()
             wrapper = shim / "ld.bfd"
-            wrapper.write_text('#!/bin/sh\nexec "$SNAPSHOT" run-edits cold "$DRIVER" "$@" >pin\n')
+            wrapper.write_text('#!/bin/sh\nexec "$SNAPSHOT" run-edits "$STAGE" "$DRIVER" "$@" >pin\n')
             wrapper.chmod(0o700)
             subprocess.run(["ar", "rcs", "unused.a"], cwd=root, check=True)
-            subprocess.run(["gcc", "-B", shim, "-fuse-ld=bfd", "-fno-use-linker-plugin",
-                            "-Wl,--no-fork,--incremental,--threads=1", "-pie", "unused.a", "-x", "c", "-", "-o", "app"],
-                           env=dict(os.environ, DRIVER=str(driver), SNAPSHOT=str(snapshot)), cwd=root,
-                           input=b"int main(void) { return 0; }", check=True, timeout=30)
-            cold = root / "cold"
-            pin = (root / "pin").read_text().strip()
-            stale = survey.stale_startup(cold, json.loads((cold / "manifest.json").read_bytes()),
+            def publish(stage, value):
+                subprocess.run(["gcc", "-B", shim, "-fuse-ld=bfd", "-fno-use-linker-plugin",
+                                "-Wl,--no-fork,--incremental,--threads=1", "-pie", "unused.a", "-x", "c", "-",
+                                "-o", "app"],
+                               env=dict(os.environ, DRIVER=str(driver), SNAPSHOT=str(snapshot), STAGE=stage), cwd=root,
+                               input=f"int main(void) {{ return {value}; }}".encode(), check=True, timeout=30)
+                return root / stage, (root / "pin").read_text().strip()
+
+            cold, pin = publish("cold", 0)
+            edit, edited = publish("edit", 1)
+            self.assertNotEqual(pin, edited)
+            stale = survey.stale_startup(edit, json.loads((edit / "manifest.json").read_bytes()),
                                          SimpleNamespace(validator=validator, timeout=30))
             report = root / "result.json"
             args = ["survey", "--validator", str(validator), "--json", str(report), "--reduce-history", "--runs", "0",
                     "--capture", "case", str(cold), pin, "--after", "case", str(cold), pin,
-                    "--after", "case", str(cold), pin, "--after", "case", str(root / "stale"), stale["pin"]]
+                    "--after", "case", str(edit), edited, "--after", "case", str(root / "stale"), stale["pin"]]
             with patch.object(sys, "argv", args), patch.object(sys, "stdout", io.StringIO()):
                 self.assertEqual(survey.main(), 1)
             row, = json.loads(report.read_text())["captures"]
@@ -364,23 +433,31 @@ class CompilerProbe(unittest.TestCase):
             (root / "unused.a").unlink()
             saved = root / "regression"
             command = [reducer, saved, "--replay-capture", cold, pin, "--after", cold, pin,
-                       "--after", cold, pin, "--after", root / "stale", stale["pin"]]
+                       "--after", edit, edited, "--after", root / "stale", stale["pin"]]
             subprocess.run(command, check=True, capture_output=True, timeout=45)
             case = json.loads((saved / "regression.json").read_bytes())
             self.assertEqual(case["original_failed_capture"], 3)
+            self.assertEqual(case["original_pins"], [pin, edited, stale["pin"], pin])
+            self.assertEqual(case["retained_stages"], [3])
             self.assertEqual(case["first_failure"], row["diagnostic"])
             self.assertEqual(len(case["validator_args"]), 3)
             manifest = json.loads((saved / "0/manifest.json").read_bytes())
             self.assertNotIn("--threads=1", manifest["record"]["argv"])
             self.assertNotIn("unused.a", manifest["record"]["argv"])
             self.assertFalse(any(Path(f["path"]).name == "unused.a" for f in manifest["files"]))
-            original = json.loads((cold / "manifest.json").read_bytes())
+            original = json.loads((edit / "manifest.json").read_bytes())
             self.assertTrue(any(Path(f["path"]).name == "unused.a" for f in original["files"]))
             self.assertEqual(manifest["output_sha256"], original["output_sha256"])
             self.assertEqual(sha256_file(cold / "manifest.json"), pin)
             shutil.rmtree(cold)
+            shutil.rmtree(edit)
             shutil.rmtree(root / "stale")
             run = subprocess.run([validator, *case["validator_args"]], capture_output=True, text=True, timeout=30)
+            self.assertEqual((run.returncode, run.stderr.strip()), (1, row["diagnostic"]))
+
+            relocated = saved.rename(root / "moved")
+            run = subprocess.run([validator, *case["relative_validator_args"]], cwd=relocated,
+                                 capture_output=True, text=True, timeout=30)
             self.assertEqual((run.returncode, run.stderr.strip()), (1, row["diagnostic"]))
 
     def test_pinned_workload_gate(self):

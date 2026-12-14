@@ -3,16 +3,18 @@
 //! A partial link leaves RELA records for a later consumer. Check the
 //! unmodified section contents *and* those records, including which symbol
 //! each row references. Numeric section and symbol indices are file-local.
-//! No archives, scripts, section groups, merging, stripping or garbage
+//! Single-member code COMDATs only. No scripts, merging, stripping or garbage
 //! collection. A later executable needs its own final-link validation.
 //! FILE rows and nonallocated compiler comments carry no placement
 //! obligations. References into this metadata are outside the profile.
 #![forbid(unsafe_code)]
 
+mod groups;
 mod records;
 mod sections;
 
 use bald_validate_elf::{Elf, ReadError, parse};
+use bald_validate_invocation::{Driver, Invocation};
 use bald_validate_placement::Location;
 use records::{Origin, Records, Site};
 use std::collections::BTreeMap;
@@ -51,31 +53,92 @@ fn object(bytes: &[u8], file: Option<usize>) -> Result<Elf<'_>, Error> {
         ReadError::Malformed(reason) => bad(reason),
         ReadError::Unsupported(reason) => Error::Unsupported(reason),
     })?;
-    sections::profile(&elf).map_err(bad)?;
+    sections::profile(&elf, true).map_err(bad)?;
     Ok(elf)
 }
 
-/// The order includes every occurrence of each regular input object.
-pub fn validate(inputs: &[&[u8]], image: &[u8]) -> Result<Coverage, Error> {
-    let objects = inputs.iter().enumerate().map(|(i, b)| object(b, Some(i))).collect::<Result<Vec<_>, _>>()?;
-    let out = object(image, None)?;
-    // Both sides may omit a stack declaration. Preserve an explicit
-    // nonexecutable requirement and decline mixed legacy policy.
-    let stack = |e: &Elf<'_>| e.sections.iter().any(|s| s.name == b".note.GNU-stack");
-    if objects.iter().any(stack) {
-        if !objects.iter().all(stack) {
-            return Err(Error::Unsupported("mixed stack declarations".into()));
-        }
-        if !stack(&out) {
-            return Err(Error::Contradiction("missing nonexecutable stack declaration".into()));
+impl From<bald_validate_archive::Error> for Error {
+    fn from(error: bald_validate_archive::Error) -> Self {
+        match error {
+            bald_validate_archive::Error::Unsupported(why) => Self::Unsupported(why),
+            bald_validate_archive::Error::Contradiction(why) => Self::Contradiction(why),
         }
     }
+}
+
+/// The order includes each input occurrence. Direct archives have
+/// positional GNU semantics. Thin archives require invocation evidence.
+pub fn validate(inputs: &[&[u8]], image: &[u8]) -> Result<Coverage, Error> {
+    check(&bald_validate_archive::select_partial(inputs)?, image, None)
+}
+
+/// Select from frozen inputs under the actual driver's archive rules.
+/// Partial links have no implicit entry demand, and may leave unresolved
+/// references for the final linker.
+pub fn validate_invocation(cmd: &Invocation, image: &[u8]) -> Result<Coverage, Error> {
+    cmd.check_options().map_err(Error::Unsupported)?;
+    if !cmd.relocatable
+        || cmd.pie
+        || cmd.shared
+        || cmd.entry.is_some()
+        || cmd.uses_dsos()
+        || cmd.gcc_plugin.is_some()
+        || cmd.require_native
+        || !cmd.placement.is_empty()
+        || !cmd.scripts.is_empty()
+        || cmd.gc_sections
+        || cmd.stripped
+        || cmd.emit_relocs
+        || cmd.icf.is_some()
+        || !cmd.keep_unique.is_empty()
+        || cmd.incremental
+        || cmd.build_id != Default::default()
+        || cmd.hash_style.is_some()
+        || cmd.rpath.is_some()
+        || cmd.legacy_rpath
+        || cmd.relr
+        || cmd.execstack.is_some()
+        || cmd.eh_frame_hdr
+        || cmd.interpreter.is_some()
+        || cmd.soname.is_some()
+        || cmd.version_script.is_some()
+        || !cmd.unchecked.is_empty()
+    {
+        return Err(Error::Unsupported("expected an ordinary -r link without final-image options".into()));
+    }
+    check(&bald_validate_invocation::select_static(cmd)?, image, Some(cmd.driver))
+}
+
+fn stack(elf: &Elf<'_>) -> Option<bool> {
+    elf.sections.iter().find(|s| s.name == b".note.GNU-stack").map(|s| s.flags == 4)
+}
+
+fn check(inputs: &[&[u8]], image: &[u8], driver: Option<Driver>) -> Result<Coverage, Error> {
+    let objects = inputs.iter().enumerate().map(|(i, b)| object(b, Some(i))).collect::<Result<Vec<_>, _>>()?;
+    let out = object(image, None)?;
+    let marked = objects.iter().filter_map(stack).count();
+    let executable = objects.iter().filter_map(stack).any(|x| x);
+    let observed = stack(&out);
+    // GNU Bald retains missing-marker legacy policy when only some
+    // inputs have markers. Recent GNU ld can default those to noexec.
+    // LLD's partial output always has a non-executable marker.
+    let gnu = (marked != 0).then_some(executable || marked != objects.len());
+    let valid = match driver {
+        Some(Driver::Gnu) => observed == gnu,
+        Some(Driver::Lld) => observed == Some(false),
+        None => observed == gnu || observed == Some(false),
+    };
+    if !valid {
+        return Err(Error::Contradiction("wrong partial GNU stack declaration".into()));
+    }
+    let discarded = groups::check(&objects, &out)?;
     let mut coverage = Coverage::default();
     let mut layout = sections::Layout::new(&out)?;
     let mut expected = Records::default();
     for (i, obj) in objects.iter().enumerate() {
-        let places = layout.place(obj, &out, &mut coverage)?;
-        expected.add(obj, &places, Origin::Input).map_err(|s| Error::Unsupported(format!("input {i}: {s}")))?;
+        let places = layout.place(obj, &out, &mut coverage, &discarded[i])?;
+        let origin = Origin::Input(&discarded[i], driver);
+        expected.add(obj, &places, origin).map_err(|s| Error::Unsupported(format!("input {i}: {s}")))?;
     }
     let identity = layout.finish(&out)?;
     if coverage.sections == 0 {
@@ -87,26 +150,44 @@ pub fn validate(inputs: &[&[u8]], image: &[u8]) -> Result<Coverage, Error> {
     Ok(coverage)
 }
 
-/// Check retained RELAs in an unstripped ET_EXEC (`--emit-relocs`). The
-/// caller independently checks final placements, bindings and relocated
-/// bytes. This profile requires every allocated input contribution, with
-/// no garbage collection or merge sections. Includes retained PC fields
-/// in independently checked unwind records.
-pub fn retained(objects: &[Elf<'_>], image: &Elf<'_>, locations: &Locations) -> Result<usize, Error> {
-    if image.kind != 2 {
-        return Err(Error::Unsupported("retained records require ET_EXEC".into()));
-    }
+/// Decode static records separately from the loader's allocated RELA/RELR tables.
+pub fn parse_retained_pie(data: &[u8]) -> Result<Elf<'_>, ReadError> {
+    let mut image = bald_validate_elf::parse_pie(data)?;
+    image.relas = bald_validate_elf::relocations(image.kind, &image.sections, image.symbols.len())?;
+    Ok(image)
+}
+
+/// Compare --emit-relocs records at independently checked live placements.
+/// The caller has verified relocated bytes, fold classes and unwind records.
+pub fn retained(
+    objects: &[Elf<'_>],
+    image: &Elf<'_>,
+    locations: &Locations,
+    dead: &std::collections::BTreeSet<(usize, usize)>,
+    stripped: bool,
+) -> Result<usize, Error> {
     sections::final_tables(image)?;
-    let mut sites = bald_validate_frames::initial_pc_sites(image).map_err(|e| match e {
+    if stripped {
+        stripped_symbols(image)?;
+    }
+    let sites = bald_validate_frames::initial_pc_sites(image).map_err(|e| match e {
         bald_validate_frames::Error::Unsupported(s) => Error::Unsupported(s),
         bald_validate_frames::Error::Contradiction(s) => Error::Contradiction(s),
     })?;
+    let mut debug = BTreeMap::new();
+    for (idx, s) in image.sections.iter().enumerate().filter(|(_, s)| sections::debug(s)) {
+        if debug.insert(s.name, (idx, Vec::new(), 0u64)).is_some() {
+            return Err(Error::Contradiction("duplicate retained debug contribution".into()));
+        }
+    }
+    let mut seen = std::collections::BTreeSet::new();
     let mut expected = Records::default();
     for (file, obj) in objects.iter().enumerate() {
-        sections::profile(obj).map_err(Error::Unsupported)?;
+        sections::profile(obj, false).map_err(Error::Unsupported)?;
+        let discarded = |idx| dead.contains(&(file, idx));
         let mut places = vec![None; obj.sections.len()];
         for (idx, s) in obj.sections.iter().enumerate().filter(|(_, s)| s.flags & 2 != 0) {
-            if s.name == b".eh_frame" {
+            if s.name == b".eh_frame" || discarded(idx) {
                 continue;
             }
             let Some(loc) = locations.get(&(file, idx)) else {
@@ -126,19 +207,38 @@ pub fn retained(objects: &[Elf<'_>], image: &Elf<'_>, locations: &Locations) -> 
                 .ok_or_else(|| Error::Contradiction("invalid retained contribution range".into()))?;
             places[idx] = Some(Place { section: loc.output, offset });
         }
-        let frames = frame_sites(obj, file, locations, &mut sites)?;
+        for (idx, s) in obj.sections.iter().enumerate().filter(|(_, s)| sections::debug(s)) {
+            let (section, bytes, align) =
+                debug.get_mut(s.name).ok_or_else(|| Error::Contradiction("missing retained debug section".into()))?;
+            let alignment = s.align.max(1);
+            *align = (*align).max(alignment);
+            let offset = (bytes.len() as u64)
+                .checked_next_multiple_of(alignment)
+                .filter(|&offset| offset.checked_add(s.size).is_some_and(|end| end <= image.sections[*section].size))
+                .ok_or_else(|| Error::Contradiction("invalid debug contribution extent".into()))?;
+            bytes.resize(offset as usize, 0);
+            bytes.extend_from_slice(s.data);
+            places[idx] = Some(Place { section: *section, offset });
+        }
+        let frames = frame_sites(obj, file, locations, &sites, &mut seen, &discarded)?;
         expected
-            .add(obj, &places, Origin::FinalInput(&frames))
+            .add(obj, &places, Origin::FinalInput(&frames, &discarded))
             .map_err(|s| Error::Unsupported(format!("input {file}: {s}")))?;
     }
-    if !sites.is_empty() {
+    for (idx, bytes, align) in debug.into_values() {
+        if image.sections[idx].align != align || align == 0 {
+            return Err(Error::Contradiction("unexpected retained debug section or alignment".into()));
+        }
+        expected.debug_bytes(image, idx, bytes)?;
+    }
+    if seen.len() != sites.len() {
         return Err(Error::Contradiction("extra retained frame sites".into()));
     }
     let identity: Vec<_> = image
         .sections
         .iter()
         .enumerate()
-        .map(|(section, s)| (s.flags & 2 != 0).then_some(Place { section, offset: 0 }))
+        .map(|(section, s)| (s.flags & 2 != 0 || sections::debug(s)).then_some(Place { section, offset: 0 }))
         .collect();
     let mut observed = Records::default();
     observed.add(image, &identity, Origin::Output).map_err(Error::Contradiction)?;
@@ -152,21 +252,52 @@ fn frame_sites(
     obj: &Elf<'_>,
     file: usize,
     locations: &Locations,
-    sites: &mut BTreeMap<u64, Site>,
+    sites: &BTreeMap<u64, Site>,
+    seen: &mut std::collections::BTreeSet<u64>,
+    discarded: &dyn Fn(usize) -> bool,
 ) -> Result<BTreeMap<Site, Site>, Error> {
     let mut result = BTreeMap::new();
     for r in obj.relas.iter().filter(|r| obj.sections.get(r.section).is_some_and(|s| s.name == b".eh_frame")) {
         let sym = obj.symbols.get(r.symbol).ok_or_else(|| Error::Unsupported("unknown frame symbol".into()))?;
-        if (sym.bind, sym.kind, r.kind) != (0, 3, 2) || r.addend < 0 {
-            return Err(Error::Unsupported("expected local PC32 frame reference".into()));
+        if sym.section == 0 || !matches!((sym.bind, sym.kind), (0, 3) | (1, 2)) || r.kind != 2 {
+            return Err(Error::Unsupported("expected PC-relative frame reference to defined code".into()));
+        }
+        if discarded(sym.section) {
+            continue;
         }
         let pc = locations
             .get(&(file, sym.section))
-            .and_then(|p| p.address.checked_add_signed(r.addend))
+            .and_then(|p| p.address.checked_add(sym.value)?.checked_add_signed(r.addend))
             .ok_or_else(|| Error::Unsupported("unplaced frame target".into()))?;
         let site =
-            sites.remove(&pc).ok_or_else(|| Error::Contradiction(format!("missing retained frame for {pc:#x}")))?;
+            *sites.get(&pc).ok_or_else(|| Error::Contradiction(format!("missing retained frame for {pc:#x}")))?;
+        seen.insert(pc);
         result.insert((r.section, r.offset), site);
     }
     Ok(result)
+}
+
+// GNU strip-all retains section anchors plus precisely the symbols used
+// by surviving rows. Records::compare_fields checks the named targets.
+fn stripped_symbols(image: &Elf<'_>) -> Result<(), Error> {
+    let referenced: std::collections::BTreeSet<_> = image.relas.iter().map(|r| r.symbol).collect();
+    let mut sections = std::collections::BTreeSet::new();
+    for (row, s) in image.symbols.iter().enumerate().skip(1) {
+        if s.kind == 3 {
+            if s.bind != 0
+                || s.vis != 0
+                || s.size != 0
+                || !s.name.is_empty()
+                || !sections.insert(s.section)
+                || !image.sections.get(s.section).is_some_and(|t| {
+                    (t.flags & 2 != 0 || t.name == b".note.GNU-stack" && t.size == 0) && s.value == t.addr
+                })
+            {
+                return Err(Error::Contradiction("invalid stripped section symbol".into()));
+            }
+        } else if !referenced.contains(&row) {
+            return Err(Error::Contradiction("unexpected unreferenced symbol after stripping".into()));
+        }
+    }
+    Ok(())
 }

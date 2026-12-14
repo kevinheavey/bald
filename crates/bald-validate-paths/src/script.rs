@@ -6,9 +6,11 @@ pub enum Directive<'a> {
     Include(&'a str),
     Search(&'a str),
     Constraint(Constraint),
+    Extern(&'a str),
 }
 
-fn tokens(mut text: &str) -> Result<Vec<&str>, String> {
+pub(super) fn tokens(mut text: &str, layout: bool) -> Result<Vec<&str>, String> {
+    let separators = if layout { "();,{}:*=" } else { "();," };
     let mut words = Vec::new();
     loop {
         text = text.trim_ascii_start();
@@ -26,11 +28,11 @@ fn tokens(mut text: &str) -> Result<Vec<&str>, String> {
             if text.starts_with(|c: char| !c.is_ascii_whitespace() && !"();,".contains(c)) {
                 return Err("expected separator after quoted script name".into());
             }
-        } else if text.starts_with(['(', ')', ';', ',']) {
+        } else if text.starts_with(|c: char| separators.contains(c)) {
             words.push(&text[..1]);
             text = &text[1..];
         } else {
-            let end = text.find(|c: char| c.is_ascii_whitespace() || "();,".contains(c)).unwrap_or(text.len());
+            let end = text.find(|c: char| c.is_ascii_whitespace() || separators.contains(c)).unwrap_or(text.len());
             let word = &text[..end];
             if !word.bytes().all(|b| b.is_ascii_alphanumeric() || b"./_:+-$=".contains(&b)) {
                 return Err(format!("script token {word:?}"));
@@ -51,7 +53,7 @@ fn path(token: Option<&str>) -> Result<&str, String> {
 }
 
 pub fn parse(text: &str) -> Result<Vec<Directive<'_>>, String> {
-    let words = tokens(text)?;
+    let words = tokens(text, false)?;
     let mut tokens = words.into_iter().peekable();
     let mut directives = Vec::new();
     let mut format = false;
@@ -73,6 +75,15 @@ pub fn parse(text: &str) -> Result<Vec<Directive<'_>>, String> {
             return Err(format!("expected '(' after script directive {op}"));
         }
         match op {
+            "EXTERN" => {
+                let name = tokens.next().ok_or("missing EXTERN name")?;
+                if tokens.next() != Some(")") {
+                    return Err("expected single EXTERN symbol".into());
+                }
+                directives.push(Directive::Extern(name));
+                tokens.next_if_eq(&";");
+                continue;
+            }
             "OUTPUT_FORMAT" if directives.is_empty() && !format => {
                 if tokens.next() != Some("elf64-x86-64") || tokens.next() != Some(")") {
                     return Err("expected x86-64 script output format".into());

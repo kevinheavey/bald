@@ -154,15 +154,12 @@ fn symbols<'a>(
     Ok(result)
 }
 
-fn relocations(
-    kind: u16,
-    sections: &[Section<'_>],
-    symtab: Option<usize>,
-    symbol_count: usize,
-) -> Result<Vec<Rela>, String> {
+/// Ordinary RELAs use the static symbol table. ET_DYN loader writes are checked separately.
+pub fn relocations(kind: u16, sections: &[Section<'_>], symbol_count: usize) -> Result<Vec<Rela>, String> {
+    let symtab = sections.iter().position(|s| s.kind == elf::SHT_SYMTAB);
     // The caller already proved these extents are disjoint in the file.
     // Avoid geometric growth when retaining many input objects at once.
-    let tables = sections.iter().filter(|s| s.kind == elf::SHT_RELA);
+    let tables = sections.iter().filter(|s| s.kind == elf::SHT_RELA && (kind != elf::ET_DYN || s.flags & 2 == 0));
     let iplt =
         |s: &Section| kind == elf::ET_EXEC && s.name == b".rela.iplt" && s.flags == 2 && s.link == 0 && s.info == 0;
     let count = tables.clone().filter(|s| !iplt(s)).map(|s| s.data.len() / 24).sum();
@@ -235,9 +232,7 @@ pub fn parse(data: &[u8]) -> Result<Elf<'_>, ReadError> {
     read(data, elf::EM_X86_64, None, false)
 }
 
-/// Read an ET_DYN image. Dynamic records remain available as section
-/// bytes. The PIE checker validates the loader's tables from those bytes,
-/// independently of the optional static symbol table and input RELAs.
+/// Read ET_DYN. Loader tables remain section bytes, independently of optional retained RELAs.
 pub fn parse_pie(data: &[u8]) -> Result<Elf<'_>, ReadError> {
     read(data, elf::EM_X86_64, Some(elf::ET_DYN), false)
 }
@@ -398,6 +393,6 @@ fn read(data: &[u8], machine: u16, dynamic: Option<u16>, companion: bool) -> Res
         Some(i) => symbols(headers, &sections[i], data)?,
         None => Vec::new(),
     };
-    let relas = if dynamic.is_some() { Vec::new() } else { relocations(kind, &sections, symtab, symbols.len())? };
+    let relas = if dynamic.is_some() { Vec::new() } else { relocations(kind, &sections, symbols.len())? };
     Ok(Elf { kind, entry: header.e_entry(Le), phoff, sections, segments, symbols, relas })
 }

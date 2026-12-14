@@ -287,7 +287,7 @@ pub fn locate_accounted(
             out.ranges.push((offset, offset + s.size, align));
         }
     }
-    let allow_jumps = lld && image.kind == 3;
+    let allow_jumps = image.kind == 2 || lld;
     let mut forwarding =
         if allow_jumps { Forwarders::collect(objects, image, &locations) } else { Forwarders::default() };
     for (idx, mut out) in outputs {

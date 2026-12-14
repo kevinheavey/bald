@@ -55,6 +55,11 @@ __attribute__((visibility("hidden"))) int pull(void){return 9;}
 __attribute__((visibility("hidden"))) int anchor(void){return pull();}"#
             .into()
     } else {
+        fs::write(dir.join("caller.c"), "extern int answer(int); int caller(int n){return answer(n);}").unwrap();
+        assert!(
+            Command::new("gcc").current_dir(dir).args(["-O2", "-fPIC", "-c", "caller.c"]).status().unwrap().success()
+        );
+        args.push("caller.o");
         source
     };
     let saved = hosted::capture(dir, "gcc", "bfd", &source, &args);
@@ -81,6 +86,19 @@ __attribute__((visibility("hidden"))) int anchor(void){return pull();}"#
 fn preserve_explicit_requirement_across_default_change() {
     let old = library(false);
     let new = library(true);
+    // A plain call in a different object must use the default row. A
+    // compatibility row may have the same name and hash but different code.
+    let exports = read(&old.image).unwrap();
+    let selected = exports.lookup(b"answer", None).unwrap().row;
+    let other = exports.lookup(b"answer", Some(b"DEMO_2")).unwrap().row;
+    let elf = bald_validate_elf::parse_pie(&old.image).unwrap();
+    let calls = elf.sections.iter().find(|s| s.name == b".rela.plt").unwrap();
+    let index =
+        calls.data.as_chunks::<24>().0.iter().position(|row| row[12..16] == (selected as u32).to_le_bytes()).unwrap();
+    let at = calls.offset as usize + index * 24 + 12;
+    let mut wrong = old.image.clone();
+    wrong[at..at + 4].copy_from_slice(&(other as u32).to_le_bytes());
+    assert!(matches!(validate_invocation(&old.invocation, &wrong), Err(Error::Contradiction(_))));
     let exports = read(&new.image).unwrap();
     let legacy = exports.lookup(b"answer", Some(b"DEMO_1")).unwrap();
     let current = exports.lookup(b"answer", Some(b"DEMO_2")).unwrap();

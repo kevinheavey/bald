@@ -25,7 +25,10 @@ pub fn check(
         return Ok(references);
     }
     let rows = symbols.as_chunks::<24>().0;
-    let names: BTreeMap<_, _> = published.iter().enumerate().map(|(i, &(name, _))| (name, i)).collect();
+    // A bare name binds to the sole non-hidden version, even when
+    // compatibility rows follow the default in the hash bucket.
+    let names: BTreeMap<_, _> =
+        published.iter().enumerate().filter_map(|(i, &(name, default))| default.then_some((name, i))).collect();
     let mut uses = vec![(false, false); slots.len()];
     for (file, object) in objects.iter().enumerate() {
         for r in &object.relas {
@@ -78,8 +81,10 @@ pub fn pointers(
     let rows = symbols.as_chunks::<24>().0;
     let first = rows.len().checked_sub(published.len()).ok_or("short export table")?;
     let mut exports = BTreeMap::new();
-    for (i, &(name, _)) in published.iter().enumerate() {
-        exports.entry(name).and_modify(|row| *row = None).or_insert(Some(first + i));
+    for (i, &(name, default)) in published.iter().enumerate() {
+        if default {
+            exports.entry(name).and_modify(|row| *row = None).or_insert(Some(first + i));
+        }
     }
     let moved = image.sections.iter().any(|s| s.name == b".bald.text");
     let mut pointers = Pointers::default();

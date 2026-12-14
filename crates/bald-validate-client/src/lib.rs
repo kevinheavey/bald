@@ -1,6 +1,5 @@
-//! Check executable imports against a frozen graph of ELF providers.
-//! Supply every reachable checked DSO among the link candidates. No
-//! preload, IFUNC evaluation, filesystem lookup or runtime plug-ins.
+//! Check ELF client imports against the supplied, closed graph of providers.
+//! Runtime preload, IFUNC evaluation and filesystem lookup are outside this check.
 #![forbid(unsafe_code)]
 
 mod providers;
@@ -200,30 +199,6 @@ fn word(bytes: &[u8]) -> u32 {
     u32::from_le_bytes(bytes[..4].try_into().unwrap())
 }
 
-fn interpreter(image: &Elf<'_>, view: &dynamic::Tables<'_>, expected: Option<&[u8]>) -> Result<(), ReadError> {
-    let mut headers = image.segments.iter().enumerate().filter(|(_, p)| p.kind == elf::PT_INTERP);
-    let Some(path) = expected else {
-        if headers.next().is_some() || view.section(b".interp").is_some() {
-            return Err("unexpected ELF interpreter".into());
-        }
-        return Ok(());
-    };
-    let s = view.section(b".interp").ok_or("missing interpreter path")?;
-    let (index, p) = headers.next().ok_or("missing PT_INTERP")?;
-    if headers.next().is_some()
-        || image.segments[..index].iter().any(|p| p.kind == elf::PT_LOAD)
-        || (p.vaddr, p.offset, p.filesz, p.memsz) != (s.addr, s.offset, s.size, s.size)
-        || p.flags != elf::PF_R
-        || p.align != 1
-        || path.is_empty()
-        || path.contains(&0)
-        || s.data.strip_suffix(&[0]) != Some(path)
-    {
-        return Err("wrong PT_INTERP or interpreter path".into());
-    }
-    Ok(())
-}
-
 fn search<'a>(
     view: &mut dynamic::Tables<'a>,
     request: Request<'_>,
@@ -259,6 +234,9 @@ fn search<'a>(
 }
 
 pub struct Options<'a> {
+    pub forced: &'a [Vec<u8>],
+    /// Checked ordinary + COMMON block in shared .bss (start, end, COMMON alignment).
+    pub common: Option<(u64, u64, u64)>,
     pub main: Option<(usize, usize)>,
     pub stub: Option<(u64, u64)>,
     pub reserved: bool,
@@ -280,21 +258,20 @@ pub fn check<'a>(
     request: Request<'_>,
     options: Options<'_>,
 ) -> Result<Client<'a>, ReadError> {
-    let Options { tls_spare, reserved, lld, gc, mode, mut exports, main, stub, prior_strings } = options;
+    let Options { common, tls_spare, reserved, lld, gc, mode, mut exports, main, stub, prior_strings, forced } =
+        options;
     if main.is_some_and(|id| exports.roots().any(|e| e == id)) {
         return Err(ReadError::Unsupported("exported forwarded main".into()));
     }
     let providers::Scope { loaded, needed, mut expected, resolver } = providers::resolve(
         objects,
-        // An object defined in a live merge pool can satisfy another
-        // object's undefined reference. Such sections need not have a
-        // contiguous base address. Their own relocation tables are forbidden.
+        // A live merge pool can satisfy a reference without a contiguous base.
         |f, s| address(f, s).is_some() || pooled(f, s),
         request.libraries,
         image.kind == elf::ET_EXEC,
         lld,
         gc,
-        reserved,
+        (reserved, forced),
     )?;
     let primaries =
         expected.values().filter(|s| s.info & 15 == elf::STT_OBJECT && s.direct()).filter_map(|s| s.definition);
@@ -312,9 +289,9 @@ pub fn check<'a>(
     exports.check_scope(&needed)?;
     let mut published = Vec::new();
     let mut view = dynamic::read(image, generated)?;
-    bald_validate_startup::check_tags(image, &mut view.tags)?;
+    bald_validate_pie::dynamic::check_startup(image, &mut view.tags)?;
     let mut names = BTreeSet::new();
-    interpreter(image, &view, request.interpreter)?;
+    executable::interpreter(image, &view, request.interpreter)?;
     search(&mut view, request, &needed, &mut names)?;
     let prefix = bald_validate_tls::shared::hosted::Prefix::read(
         objects,
@@ -350,7 +327,7 @@ pub fn check<'a>(
     let helper = b"__tls_get_addr".as_slice();
     let mut eliminated = reserved && resolver.is_some() && !expected.keys().any(|(name, _)| *name == helper);
     let mut uses = Vec::new();
-    let mut copies = bald_validate_copy::Copies::default();
+    let mut copies = bald_validate_copy::Copies::new(common);
     let dynamic_fields = [b".rela.plt", b".rela.dyn"]
         .iter()
         .filter_map(|&name| view.section(name))
@@ -375,9 +352,10 @@ pub fn check<'a>(
     for (row, record) in view.symbols.data.as_chunks::<24>().0.iter().enumerate().skip(1) {
         let name = dynamic::string(view.strings.data, word(record))?;
         if !published.is_empty() || expected.is_empty() && exports.len_rows() > 0 {
-            exports.consume(image, &address, name, record, versions.index(row)?)?;
+            let index = versions.index(row)?;
+            exports.consume(image, &address, name, record, index)?;
             names.insert(name);
-            published.push((name, true));
+            published.push((name, index & elf::VERSYM_HIDDEN == 0));
             continue;
         }
         let (index, version) = versions.lookup(row)?;
@@ -428,9 +406,14 @@ pub fn check<'a>(
         });
         let mut plt = exports.shared() && resolver.is_some() && name == helper;
         let mut got = false;
+        let mut pc_relative = false;
         for (file, symbol, access) in symbol.references {
             match access {
                 providers::Access::Copy => {}
+                providers::Access::PcRelative => {
+                    plt |= !copy;
+                    pc_relative = true;
+                }
                 providers::Access::Direct | providers::Access::DynamicPointer if copy => {}
                 providers::Access::Got if copy => return Err(ReadError::Unsupported("mixed COPY and GOT".into())),
                 providers::Access::Got => got = true,
@@ -441,8 +424,11 @@ pub fn check<'a>(
             }
             client.references.insert((file, symbol), row);
         }
-        // For a DSO, the TLS plan consumes every IE, GD or descriptor
-        // word. No ordinary GOT slot may remain for that import.
+        // GOT loads are normalized to PC32 before field checking.
+        if got && pc_relative {
+            return Err(ReadError::Unsupported("mixed canonical PC32 and GOT".into()));
+        }
+        // In a DSO the TLS plan owns all IE, GD and descriptor words.
         uses.push((plt, got && !(exports.shared() && symbol.tls_offset.is_some())));
     }
     if exports.len_rows() != 0 {
@@ -451,8 +437,7 @@ pub fn check<'a>(
     if !expected.is_empty() {
         return Err("missing client import".into());
     }
-    // Removing an export can leave an unused name at its old offset.
-    // Every live name above was checked independently of this prefix.
+    // Removed exports can leave unused names in the old string prefix.
     let fresh = view.strings.data.strip_prefix(prior_strings).unwrap_or(view.strings.data);
     if fresh.split(|&b| b == 0).any(|s| !s.is_empty() && !names.contains(s)) {
         return Err("unexplained client dynamic string".into());
@@ -463,20 +448,29 @@ pub fn check<'a>(
     }
     let (relatives, packed, trailing, mixed) = rebases::check(objects, image, &mut view, &address, mode, &client)?;
     // A replacement may append a new GLOB_DAT after the COPY block.
-    // Dispatch verifies that row and the new RX jump independently.
     if stub.is_some() && trailing != 0 {
         return Err(ReadError::Unsupported("new call after pointer relocations".into()));
     }
     let trailing = copies.check(image, &view, trailing + usize::from(stub.is_some()), lld, objects, &address)?;
     client.dynamic_fields += packed;
     let local_count = client.local.len();
+    let roots_only = !forced.is_empty() && client.references.is_empty() && local_count == 0 && resolver.is_none();
     let slots = dispatch::check(
         image,
         &mut view,
         request.now,
         resolver,
         reserved,
-        dispatch::Counts { tls_spare, relatives, trailing, iplt: client.indirect.plt_tail, local_count, stub, mixed },
+        dispatch::Counts {
+            roots_only,
+            tls_spare,
+            relatives,
+            trailing,
+            iplt: client.indirect.plt_tail,
+            local_count,
+            stub,
+            mixed,
+        },
         &prefix,
     )?;
     let helper = client.imports.iter().position(|i| i.name == helper).and_then(|i| slots.get(i)?.plt);
@@ -521,7 +515,7 @@ pub fn check<'a>(
                     || folded.is_some_and(|s| i.plt.is_some_and(|va| (s.addr..s.addr + s.size).contains(&va))),
             )
         })
-        .chain(published)
+        .chain(published.into_iter().map(|(name, _)| (name, true)))
         .collect::<Vec<_>>();
     executable::hashes(&view, request.hashes, &rows)?;
     client.scope = binding::check(&client.loaded, |i| request.libraries[i].library, &view, &rows)?;

@@ -733,6 +733,13 @@ fn locate<'a>(
                         || (at + atom.data.len() as u64).checked_next_multiple_of(next) == Some(end)
                 });
             }
+            // A uniquely named zero can disambiguate an otherwise valid
+            // gap. Require the entire independently derived gap candidate,
+            // including alignment and ordering. Handle split copies above.
+            options.retain(|&(at, atom)| {
+                copies.origins[&atom].len() != 1
+                    || copies.zero.get(atom.data).is_none_or(|&address| address == out.addr + at)
+            });
             if options.is_empty() {
                 return Err(Error::Contradiction("unexplained zero atom gap".into()));
             }

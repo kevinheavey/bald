@@ -1,14 +1,14 @@
-//! Independently pinned test histories for a versioned library and its PIE clients.
+//! Independently pinned test histories for a library and its executable clients.
 //! The caller supplies the trusted event order. Each client links against
 //! the latest publication, then its requirements are compared against every
 //! checked publication, including those before it was built.
 #![forbid(unsafe_code)]
 pub mod build;
+pub mod interface;
 
 use bald_validate::{HostedHistory, validate_invocation};
 use bald_validate_capture::{Replay, digest, verified_file};
 use bald_validate_invocation::select_dynamic;
-use bald_validate_provider::upgrade::functions;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::fs::File;
@@ -43,6 +43,8 @@ pub struct Comparison {
     pub client: String,
     pub required: usize,
     pub missing: usize,
+    pub incompatible: Vec<interface::Issue>,
+    pub optional_missing: usize,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -54,7 +56,7 @@ struct Plan {
     builds: Option<Vec<build::Build>>,
 }
 
-fn check(events: &[Event]) -> Result<(), String> {
+fn check(events: &[Event], grouped: bool) -> Result<(), String> {
     if events.first().is_none_or(|e| e.kind != Kind::Reset) || !events.iter().any(|e| e.kind == Kind::Client) {
         return Err("expected an initial reset and at least one client".into());
     }
@@ -70,7 +72,7 @@ fn check(events: &[Event]) -> Result<(), String> {
         if e.pin.len() != 64 || !e.pin.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(format!("{}: invalid capture pin", e.name));
         }
-        if e.kind == Kind::Unchanged && previous != Some(&e.pin) {
+        if !grouped && e.kind == Kind::Unchanged && previous != Some(&e.pin) {
             return Err(format!("{}: expected unchanged capture", e.name));
         }
         if e.kind != Kind::Client {
@@ -90,10 +92,21 @@ pub fn seal_builds(path: &Path, events: Vec<Event>, builds: Vec<build::Build>) -
     write(path, Plan { version: 2, events, builds: Some(builds) })
 }
 
+/// Like seal_builds, with explicit client removal records and newly published clients.
+pub fn seal_changing_builds(path: &Path, events: Vec<Event>, builds: Vec<build::Build>) -> Result<String, String> {
+    write(path, Plan { version: 3, events, builds: Some(builds) })
+}
+
+/// Interleaved histories of independent providers. Each captured client
+/// must link against the last publication of every tracked DSO it uses.
+pub fn seal_graph(path: &Path, events: Vec<Event>) -> Result<String, String> {
+    write(path, Plan { version: 4, events, builds: None })
+}
+
 fn write(path: &Path, plan: Plan) -> Result<String, String> {
-    check(&plan.events)?;
+    check(&plan.events, plan.version == 4)?;
     if let Some(builds) = &plan.builds {
-        build::index(&plan.events, builds)?;
+        build::index(&plan.events, builds, plan.version == 3)?;
     }
     let bytes = serde_json::to_vec_pretty(&plan).map_err(|e| e.to_string())?;
     File::create_new(path).and_then(|mut f| f.write_all(&bytes)).map_err(|e| e.to_string())?;
@@ -103,10 +116,10 @@ fn write(path: &Path, plan: Plan) -> Result<String, String> {
 fn open(path: &Path, pin: &str) -> Result<Plan, String> {
     let bytes = verified_file(path, pin).map_err(|e| format!("history: {e}"))?;
     let plan: Plan = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-    if !matches!((plan.version, &plan.builds), (1, None) | (2, Some(_))) {
+    if !matches!((plan.version, &plan.builds), (1 | 4, None) | (2 | 3, Some(_))) {
         return Err("unsupported application history version".into());
     }
-    check(&plan.events)?;
+    check(&plan.events, plan.version == 4)?;
     Ok(plan)
 }
 
@@ -129,8 +142,7 @@ impl Event {
 struct Client<'a> {
     name: &'a str,
     linked_to: &'a str,
-    image: Vec<u8>,
-    libraries: Vec<String>,
+    requirements: interface::Requirements,
 }
 
 // Check each client against its own frozen dependencies first. The publication
@@ -140,16 +152,17 @@ fn clients<'a>(root: &Path, events: &'a [Event], outputs: &build::Outputs<'_>) -
     let mut published = None;
     for e in events {
         if e.kind != Kind::Client {
-            published = Some(e.name.as_str());
+            published = Some(e);
             continue;
         }
         let app = e.load(root, outputs)?;
-        if !app.invocation.pie || app.invocation.shared {
-            return Err(format!("{}: expected a PIE client", e.name));
+        if !app.invocation.uses_dsos() || app.invocation.shared {
+            return Err(format!("{}: expected a dynamic executable", e.name));
         }
         validate_invocation(&app.invocation, &app.image).map_err(|err| format!("{}: {err}", e.name))?;
         let selected = select_dynamic(&app.invocation).map_err(|err| format!("{}: {err:?}", e.name))?;
-        let linked_to = published.ok_or("client before provider")?;
+        let publication = published.ok_or("client before provider")?;
+        let linked_to = publication.name.as_str();
         if let Some(provider) = outputs.get(linked_to)
             && !selected
                 .dsos
@@ -158,12 +171,15 @@ fn clients<'a>(root: &Path, events: &'a [Event], outputs: &build::Outputs<'_>) -
         {
             return Err(format!("{}: wrong provider file for {linked_to}", e.name));
         }
-        clients.push(Client {
-            name: &e.name,
-            linked_to,
-            libraries: selected.dsos.iter().map(|input| digest(&input.bytes)).collect(),
-            image: app.image,
-        });
+        let library = publication.load(root, outputs)?;
+        let inputs: Vec<&[u8]> = selected.dsos.iter().map(|input| input.bytes.as_ref()).collect();
+        let index = inputs
+            .iter()
+            .position(|bytes| *bytes == library.image)
+            .ok_or_else(|| format!("{}: did not link against {linked_to}", e.name))?;
+        let requirements = interface::requirements(&app.image, &inputs, index)
+            .map_err(|err| format!("{} with {linked_to}: {err}", e.name))?;
+        clients.push(Client { name: &e.name, linked_to, requirements });
     }
     Ok(clients)
 }
@@ -199,23 +215,96 @@ pub struct Report {
     pub verified_links: usize,
     pub builds: Option<Vec<build::Totals>>,
     pub comparisons: Vec<Comparison>,
+    pub excluded: [&'static str; 3],
 }
 
 pub fn replay_report(path: &Path, pin: &str) -> Result<Report, String> {
     let plan = open(path, pin)?;
     let root = path.parent().ok_or("expected a history file")?;
     let outputs = match &plan.builds {
-        Some(builds) => build::index(&plan.events, builds)?,
+        Some(builds) => build::index(&plan.events, builds, plan.version == 3)?,
         None => build::Outputs::new(),
     };
-    let clients = clients(root, &plan.events, &outputs)?;
+    let comparisons = if plan.version == 4 {
+        let mut rows = Vec::new();
+        for group in graph(root, &plan.events, &outputs)? {
+            check(&group, false)?;
+            rows.extend(compare(root, &group, &outputs)?);
+        }
+        rows
+    } else {
+        compare(root, &plan.events, &outputs)?
+    };
+    Ok(Report {
+        schema: "bald.application.v1",
+        history_sha256: pin.to_owned(),
+        verified_links: plan.events.len(),
+        builds: plan.builds.as_ref().map(|v| v.iter().map(build::Build::totals).collect()),
+        comparisons,
+        excluded: ["calling_conventions", "data_layouts", "runtime_interposition"],
+    })
+}
+
+// Derive edges from the independently captured inputs. In particular,
+// knowing a successful old client cannot justify silently omitting a DSO
+// that appears in that link. Grouping does not establish a verdict.
+fn graph(root: &Path, events: &[Event], outputs: &build::Outputs<'_>) -> Result<Vec<Vec<Event>>, String> {
+    use std::collections::BTreeMap;
+    let mut tracks = BTreeMap::<Vec<u8>, Vec<Event>>::new();
+    let mut paths = BTreeMap::new();
+    let mut edges = Vec::new();
+    for event in events {
+        let replay = event.load(root, outputs)?;
+        let cmd = &replay.invocation;
+        let selected = select_dynamic(cmd).map_err(|e| format!("{}: {e:?}", event.name))?;
+        let mut deps = BTreeMap::new();
+        for file in selected.dsos {
+            let provider = bald_validate_provider::read(&file.bytes).map_err(|e| e.to_string())?;
+            if deps.insert(provider.soname().to_vec(), &file.bytes).is_some_and(|old| old != &file.bytes) {
+                return Err(format!("{}: ambiguous provider SONAME", event.name));
+            }
+        }
+        let owner = if event.kind == Kind::Client {
+            None
+        } else {
+            let name = cmd.soname.as_ref().ok_or("missing SONAME")?.as_bytes().to_vec();
+            if paths.insert(cmd.output.clone(), name.clone()).is_some_and(|old| old != name) {
+                return Err("provider path reused under a different SONAME".into());
+            }
+            tracks.entry(name.clone()).or_default();
+            Some(name)
+        };
+        edges.push((event, owner, deps.into_keys().collect::<Vec<_>>()));
+    }
+    for (event, owner, deps) in edges {
+        let mut matched = false;
+        for dep in deps {
+            if let Some(track) = tracks.get_mut(&dep) {
+                if owner.is_some() {
+                    return Err("tracked providers must be independent".into());
+                }
+                track.push(event.clone());
+                matched = true;
+            }
+        }
+        if let Some(name) = owner {
+            tracks.get_mut(&name).unwrap().push(event.clone());
+        } else if !matched {
+            return Err(format!("{}: no tracked provider", event.name));
+        }
+    }
+    Ok(tracks.into_values().collect())
+}
+
+fn compare(root: &Path, events: &[Event], outputs: &build::Outputs<'_>) -> Result<Vec<Comparison>, String> {
+    let clients = clients(root, events, outputs)?;
     let mut baseline = None;
     let mut previous = None;
     let mut previous_hash = None;
     let mut report = Vec::new();
-    for event in plan.events.iter().filter(|e| e.kind != Kind::Client) {
+    for event in events.iter().filter(|e| e.kind != Kind::Client) {
         let name = &event.name;
-        let mut next = event.load(root, &outputs)?;
+        let mut next = event.load(root, outputs)?;
         if !next.invocation.shared
             || next.invocation.soname.is_none()
             || previous.as_ref().is_some_and(|old| !same_link(old, &next))
@@ -244,19 +333,20 @@ pub fn replay_report(path: &Path, pin: &str) -> Result<Report, String> {
             Kind::Client => unreachable!(),
         }
         for client in &clients {
-            if client.linked_to == name && !client.libraries.contains(&hash) {
-                return Err(format!("{}: did not link against {name}", client.name));
-            }
-            let imports =
-                functions(&client.image, &next.image).map_err(|err| format!("{} with {name}: {err}", client.name))?;
-            let missing = imports.iter().filter(|r| r.definition.is_none()).count();
+            let (incompatible, optional_missing) = client
+                .requirements
+                .compare(&next.image)
+                .map_err(|err| format!("{} with {name}: {err}", client.name))?;
+            let missing = incompatible.len();
             if missing != 0 && client.linked_to == name {
                 return Err(format!("{}: unmet requirements at link time", client.name));
             }
             report.push(Comparison {
                 publication: name.clone(),
                 client: client.name.to_owned(),
-                required: imports.len(),
+                required: client.requirements.required(),
+                incompatible,
+                optional_missing,
                 missing,
             });
         }
@@ -264,11 +354,5 @@ pub fn replay_report(path: &Path, pin: &str) -> Result<Report, String> {
         previous = Some(next);
         previous_hash = Some(hash);
     }
-    Ok(Report {
-        schema: "bald.application.v1",
-        history_sha256: pin.to_owned(),
-        verified_links: plan.events.len(),
-        builds: plan.builds.as_ref().map(|v| v.iter().map(build::Build::totals).collect()),
-        comparisons: report,
-    })
+    Ok(report)
 }

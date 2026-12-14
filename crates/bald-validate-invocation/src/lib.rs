@@ -6,11 +6,11 @@
 
 mod gcc;
 mod options;
-mod response;
+use bald_validate_paths::response;
 mod script;
 mod search;
 
-use std::collections::BTreeMap;
+use bald_validate_paths::files::Files;
 use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -20,6 +20,12 @@ use std::sync::Arc;
 pub enum Driver {
     Gnu,
     Lld,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Symbolic {
+    All,
+    Functions,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,6 +92,7 @@ pub struct Invocation {
     pub directories: Vec<PathBuf>,
     /// One record per occurrence. Never deduplicate arguments by file name.
     pub inputs: Vec<Input>,
+    pub symbols: bald_validate_paths::symbols::Rules,
     pub placement: bald_validate_paths::placement::Placement,
     /// Implicit scripts, in first-visit order for each occurrence.
     pub scripts: Vec<Script>,
@@ -94,6 +101,7 @@ pub struct Invocation {
     pub gc_sections: bool,
     pub stripped: bool,
     pub emit_relocs: bool,
+    pub relocatable: bool,
     pub icf: Option<Icf>,
     pub keep_unique: Vec<String>,
     /// Neither flag is true if the command left layout policy implicit.
@@ -102,6 +110,7 @@ pub struct Invocation {
     pub build_id: bald_validate_build_id::BuildId,
     pub pie: bool,
     pub shared: bool,
+    pub symbolic: Option<Symbolic>,
     pub hash_style: Option<HashStyle>,
     /// Literal loader search entries. Do not expand $ORIGIN or rebase absolute entries.
     pub rpath: Option<String>,
@@ -175,20 +184,36 @@ impl Invocation {
     /// The hosted profile must check eager binding and the absence of
     /// stripped debug sections. Keep exact spellings in old captures.
     pub fn checkable_options(&self) -> bool {
+        self.check_options().is_ok()
+    }
+
+    pub fn check_options(&self) -> Result<(), String> {
+        self.symbols.standalone(self.shared, self.pie, self.uses_dsos(), self.relocatable, self.emit_relocs)?;
+        let archives = self.inputs.iter().any(|i| !i.bytes.starts_with(b"\x7fELF"));
+        if !self.symbols.roots.is_empty() && self.uses_dsos() && archives {
+            return Err("forced dynamic reference with an archive".into());
+        }
+        if self.symbolic.is_some() && (!self.shared || self.uses_dsos()) {
+            return Err("symbolic binding requires a standalone shared library".into());
+        }
         if !self.placement.is_empty()
             && (!self.no_incremental
                 || self.shared
-                || self.pie
+                || self.pie && !self.placement.addresses_only()
+                || self.placement.discard_all && self.emit_relocs
+                || self.relocatable
                 || self.uses_dsos()
-                || self.placement.defines_symbols()
-                    && (self.stripped || self.inputs.iter().any(|i| !i.bytes.starts_with(b"\x7fELF"))))
+                || self.placement.defines_symbols() && (self.stripped || archives))
         {
-            return false;
+            return Err(format!(
+                "unsupported placement {:?} for PIE={}, shared={}, incremental={}",
+                self.placement, self.pie, self.shared, !self.no_incremental
+            ));
         }
         if self.rpath.is_some() && !self.uses_dsos() {
-            return false;
+            return Err("runtime search path without shared library inputs".into());
         }
-        self.unchecked.is_empty()
+        if self.unchecked.is_empty()
             || (self.no_incremental || self.incremental_client())
                 && (!self.shared || (self.soname.is_some() || self.plugin()) && self.uses_dsos())
                 && (!self.pie || self.interpreter.is_some() && self.uses_dsos())
@@ -203,6 +228,11 @@ impl Invocation {
                             && self.interpreter.is_some()
                             && self.uses_dsos()
                 })
+        {
+            Ok(())
+        } else {
+            Err(format!("output options {:?}", self.unchecked))
+        }
     }
 }
 
@@ -223,6 +253,18 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+impl From<io::Error> for Error {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error.to_string())
+    }
+}
+
+impl From<String> for Error {
+    fn from(reason: String) -> Self {
+        Self::Unsupported(reason)
+    }
+}
+
 /// Snapshot the linker's inputs and search failures. No output is opened.
 pub fn capture(cwd: &Path, argv: &[OsString]) -> Result<Invocation, Error> {
     capture_with(cwd, argv, |path| {
@@ -242,9 +284,7 @@ pub fn capture_with(
     read: impl FnMut(&Path) -> io::Result<Vec<u8>>,
 ) -> Result<Invocation, Error> {
     let cmd = inventory_with(cwd, argv, read)?;
-    if !cmd.checkable_options() {
-        return Err(Error::Unsupported(format!("output options {:?}", cmd.unchecked)));
-    }
+    cmd.check_options()?;
     Ok(cmd)
 }
 
@@ -259,10 +299,11 @@ pub fn inventory_with<B: Into<Arc<[u8]>>>(
     if !cwd.is_absolute() {
         return Err(Error::Unsupported("expected an absolute working directory".into()));
     }
-    let mut files = Files { read: &mut |path| read(path).map(Into::into), cache: BTreeMap::new() };
+    let mut lookup = |path: &Path| read(path).map(Into::into);
+    let mut files = Files::new(&mut lookup);
     let (driver, args) = options::driver(argv)?;
     let mut responses = Vec::new();
-    let expanded = response::expand(cwd, args, &mut responses, &mut files)?;
+    let expanded = response::expand(cwd, args, &mut responses, |path| files.require(path).map_err(Error::from))?;
     let (mut flags, gcc_plugin) = gcc::parse(driver, &expanded, &mut files)?;
     let paths =
         bald_validate_paths::Paths { cwd, chroot: flags.chroot, sysroot: flags.sysroot, gnu: driver == Driver::Gnu };
@@ -286,12 +327,14 @@ pub fn inventory_with<B: Into<Arc<[u8]>>>(
         directories: directories.iter().map(|dir| paths.physical(dir)).collect(),
         inputs,
         scripts,
+        symbols: flags.symbols,
         placement: flags.placement,
         output: paths.physical(Path::new(flags.output.unwrap_or("a.out"))),
         entry: flags.entry.map(String::from),
         gc_sections: flags.gc_sections,
         stripped: flags.stripped,
         emit_relocs: flags.emit_relocs,
+        relocatable: flags.relocatable,
         icf: flags.icf,
         keep_unique: flags.keep_unique,
         no_incremental: flags.incremental == Some(false),
@@ -299,6 +342,7 @@ pub fn inventory_with<B: Into<Arc<[u8]>>>(
         build_id: flags.build_id,
         pie: flags.pie,
         shared: flags.shared,
+        symbolic: flags.symbolic,
         hash_style: flags.hash_style,
         rpath: paths.runtime(&flags.rpath).map_err(Error::Unsupported)?,
         legacy_rpath: flags.legacy_rpath,
@@ -311,31 +355,6 @@ pub fn inventory_with<B: Into<Arc<[u8]>>>(
         unchecked: flags.unchecked,
         expanded,
     })
-}
-
-struct Files<'a> {
-    read: &'a mut dyn FnMut(&Path) -> io::Result<Arc<[u8]>>,
-    // Preserve the exact spelling, including trailing slashes.
-    cache: BTreeMap<OsString, Option<Arc<[u8]>>>,
-}
-
-impl Files<'_> {
-    fn lookup(&mut self, path: &Path) -> Result<Option<Arc<[u8]>>, Error> {
-        if let Some(value) = self.cache.get(path.as_os_str()) {
-            return Ok(value.clone());
-        }
-        let bytes = match (self.read)(path) {
-            Ok(bytes) => Some(bytes),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-            Err(e) => return Err(Error::Io(format!("{}: {e}", path.display()))),
-        };
-        self.cache.insert(path.into(), bytes.clone());
-        Ok(bytes)
-    }
-
-    fn require(&mut self, path: &Path) -> Result<Arc<[u8]>, Error> {
-        self.lookup(path)?.ok_or_else(|| Error::Io(format!("missing input {}", path.display())))
-    }
 }
 
 /// Stable across archive size changes. The argument position separates
@@ -358,6 +377,7 @@ pub struct DynamicInputs<'a> {
 fn archive_arguments(cmd: &Invocation) -> (bald_validate_archive::Mode, Vec<bald_validate_archive::Input<'_>>) {
     use bald_validate_archive::{Input as Argument, Mode};
     let mode = match cmd.driver {
+        Driver::Gnu if cmd.relocatable => Mode::PartialGnu,
         Driver::Gnu => Mode::BaldGnu,
         Driver::Lld => Mode::BaldLld,
     };
@@ -376,8 +396,10 @@ fn archive_arguments(cmd: &Invocation) -> (bald_validate_archive::Mode, Vec<bald
 }
 
 pub fn select_static(cmd: &Invocation) -> Result<Vec<&[u8]>, bald_validate_archive::Error> {
-    let (mode, files) = archive_arguments(cmd);
-    bald_validate_archive::select_with(mode, &files, cmd.entry.as_deref().map(str::as_bytes))
+    if cmd.uses_dsos() {
+        return Err(bald_validate_archive::Error::Unsupported("shared input in static link".into()));
+    }
+    Ok(select_with_origins(cmd)?.objects)
 }
 
 /// Split after script expansion. Never use DT_NEEDED to select inputs.
@@ -387,15 +409,10 @@ pub fn select_dynamic(cmd: &Invocation) -> Result<DynamicInputs<'_>, bald_valida
         return Err(Unsupported("expected a hosted link with checkable input options".into()));
     }
     let (mode, files) = archive_arguments(cmd);
+    let dso = |a: &Input| a.bytes.starts_with(b"\x7fELF") && a.bytes.get(16..18) == Some(&[3, 0]);
     let selected = if cmd.shared {
         dynamic::select_shared(mode, &files)?
-    } else if cmd.incremental
-        && cmd.pie
-        && cmd.driver == Driver::Lld
-        && cmd.inputs.first().is_some_and(|a| {
-            !a.state.as_needed && a.bytes.starts_with(b"\x7fELF") && a.bytes.get(16..18) == Some(&[3, 0])
-        })
-    {
+    } else if cmd.inputs.first().is_some_and(dso) && cmd.inputs.iter().all(|a| !a.state.as_needed || !dso(a)) {
         dynamic::select_prefixed(mode, &files, cmd.entry.as_deref().map(str::as_bytes))?
     } else {
         dynamic::select(mode, &files, cmd.entry.as_deref().map(str::as_bytes))?
@@ -410,8 +427,8 @@ pub fn select_with_origins(cmd: &Invocation) -> Result<DynamicInputs<'_>, bald_v
         return select_dynamic(cmd);
     }
     let (mode, files) = archive_arguments(cmd);
-    let entry = cmd.entry.as_deref().or((!cmd.shared).then_some("_start"));
-    let selected = bald_validate_archive::attributed(mode, &files, entry.map(str::as_bytes))?;
+    let entry = cmd.entry.as_deref().or((!cmd.shared && !cmd.relocatable).then_some("_start"));
+    let selected = bald_validate_archive::attributed_with(mode, &files, entry.map(str::as_bytes), Some(&cmd.symbols))?;
     attributed(cmd, selected)
 }
 

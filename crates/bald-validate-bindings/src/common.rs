@@ -41,8 +41,9 @@ impl<'a> Bindings<'a> {
         });
     }
 
-    /// COMMON slots start at offset zero or follow the ordinary .bss
-    /// contributions in hosted GNU links. Placement checks the exact extent.
+    pub fn common_align(&self) -> u64 {
+        self.commons.values().map(|c| c.align).max().unwrap_or(1)
+    }
     pub fn common_end(
         &mut self,
         objects: &[Elf<'_>],

@@ -114,16 +114,17 @@ jobs:
           cargo test --locked -p bald-validate --test client composition
           python3 scripts/verify-validator-archive-alias.py \
             --linker "$BALD_INTERNAL_TEST_GC_LINKER" --validator "$PWD/target/debug/bald-validate"
-          cargo test --locked -p bald-validate-history -p bald-validate-placement -p bald-validate-application
+          cargo test --locked -p bald-validate-history -p bald-validate-placement -p bald-validate-slots -p bald-validate-report -p bald-validate-application
           cargo build --locked -p bald-validate-capture --example link_snapshot
           cargo build --locked -p bald-validate --example reduce_capture
           BALD_INTERNAL_TEST_REDUCER="$PWD/target/debug/examples/reduce_capture" \
             BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/debug/examples/link_snapshot" \
             BALD_INTERNAL_TEST_VALIDATOR="$PWD/target/debug/bald-validate" \
-            python3 scripts/test_validator_corpus.py CompilerProbe.test_reduce_a_resealed_stale_startup_inside_a_history
+            python3 scripts/test_validator_corpus.py CompilerProbe.test_reduce_a_resealed_stale_startup_inside_a_history \
+              CompilerProbe.test_nested_responses_and_oversized_elf_tables_under_process_limits
           BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/debug/examples/link_snapshot" \
-            cargo test --locked -p bald-validate --test hosted_winner --test hosted_versions --test hosted_order -- --ignored
-          cargo test --locked -p bald-validate --test dynamic_history --test mixed --test got --test shared
+            cargo test --locked -p bald-validate --test hosted_winner --test hosted_versions --test hosted_order --test hosted_archive_graph -- --ignored
+          cargo test --locked -p bald-validate --test command_options --test groups --test relocatable --test retained_modes --test dynamic_history --test mixed --test got --test shared
           python3 scripts/verify-validator-edits.py --linker "$BALD_INTERNAL_TEST_GC_LINKER" \
             --validator target/debug/bald-validate
       - name: Capture GCC, Clang and Rust links and remove their build tree

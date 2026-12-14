@@ -1,0 +1,126 @@
+//! Requested link semantics and the evidence a successful checker returns.
+//! Shared by executable and library checks, independently of the CLI and JSON.
+#![forbid(unsafe_code)]
+
+/// These facts come from the invocation, never from the image.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Options<'a> {
+    pub icf: Option<bald_validate_invocation::Icf>,
+    pub keep_unique: &'a [&'a [u8]],
+    pub stripped: bool,
+    pub emit_relocs: bool,
+    /// Collect unreachable input sections from the entry and explicit retain roots.
+    pub gc_sections: bool,
+    /// The link uses the ordinary x86-64 incremental text reservation policy.
+    pub reserved: bool,
+    /// Unstripped incremental code and data with independent placement evidence.
+    pub replaced: bool,
+    /// Require ET_DYN and check the specified dynamic pointer representation.
+    pub pie: Option<bald_validate_pie::Mode>,
+    pub driver: Option<bald_validate_invocation::Driver>,
+    pub execstack: Option<bool>,
+    pub build_id: bald_validate_build_id::BuildId,
+    pub eh_frame_hdr: bool,
+    pub text: Option<u64>,
+    pub data: Option<u64>,
+}
+
+impl<'a> Options<'a> {
+    pub fn command(cmd: &bald_validate_invocation::Invocation, keep_unique: &'a [&'a [u8]]) -> Self {
+        Self {
+            reserved: cmd.incremental,
+            icf: cmd.icf,
+            keep_unique,
+            stripped: cmd.stripped,
+            emit_relocs: cmd.emit_relocs,
+            gc_sections: cmd.gc_sections,
+            driver: Some(cmd.driver),
+            execstack: cmd.execstack,
+            build_id: cmd.build_id,
+            eh_frame_hdr: cmd.eh_frame_hdr,
+            pie: cmd.pie.then_some(if cmd.relr {
+                bald_validate_pie::Mode::Relr
+            } else {
+                bald_validate_pie::Mode::Rela
+            }),
+            ..Options::default()
+        }
+    }
+}
+
+/// Evidence returned by the checking path. Even an absent note, unwind table
+/// or TLS module has a policy to check on a final image.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Checks {
+    pub build_id: bool,
+    pub protections: bool,
+    pub tls: bool,
+    pub versions: bool,
+    pub unwind: bool,
+    pub contributions: bool,
+    pub collection: bool,
+    pub folding: bool,
+    pub retained: bool,
+    pub dynamic: bool,
+}
+
+/// Nonempty input contributions, checked relocation fields and contributed bytes
+/// (including zero fill, excluding padding). Returned only after complete coverage.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Coverage {
+    pub checks: Checks,
+    /// Checked (VA, length) pairs inside incremental extension sections.
+    pub extensions: Vec<(u64, u64)>,
+    pub sections: usize,
+    pub fields: usize,
+    pub checked: bald_validate_got::Inventory,
+    pub bytes: u64,
+    /// Live unwind descriptions, checked separately from ordinary contributions.
+    pub frames: usize,
+    /// Distinct dynamic relocations, including static startup IRELATIVE writes.
+    pub dynamic_fields: usize,
+    pub retained_fields: usize,
+    pub partial_symbols: Option<usize>,
+    /// Number of additional functions sharing a checked placement.
+    pub folded: usize,
+    /// Non-allocated input DWARF outside the checked runtime image.
+    pub excluded_debug: bald_validate_bindings::debug::Exclusions,
+}
+
+impl Coverage {
+    pub fn summary(&self) -> String {
+        if let Some(symbols) = self.partial_symbols {
+            return format!(
+                "verified {} contributions, {} retained relocations, {} bytes, {} symbols",
+                self.sections, self.retained_fields, self.bytes, symbols
+            );
+        }
+        let mut message = format!(
+            "verified {} contributions, {} relocation fields, {} bytes, {} unwind records, {} dynamic fields, {} retained relocations",
+            self.sections, self.fields, self.bytes, self.frames, self.dynamic_fields, self.retained_fields
+        );
+        if self.folded != 0 {
+            message.push_str(&format!("\nverified {} folded contributions", self.folded));
+        }
+        let bald_validate_bindings::debug::Exclusions { sections, fields, bytes } = self.excluded_debug;
+        if sections != 0 {
+            message.push_str(&format!(
+                "\nexcluded {sections} non-allocated input DWARF sections, {fields} relocation fields, {bytes} bytes"
+            ));
+        }
+        message
+    }
+}
+
+impl From<bald_validate_relocatable::Coverage> for Coverage {
+    fn from(partial: bald_validate_relocatable::Coverage) -> Self {
+        Self {
+            sections: partial.sections,
+            retained_fields: partial.fields,
+            bytes: partial.bytes,
+            partial_symbols: Some(partial.symbols),
+            checks: Checks { contributions: true, retained: true, ..Checks::default() },
+            ..Self::default()
+        }
+    }
+}

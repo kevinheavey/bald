@@ -76,9 +76,11 @@ impl<'a> Scope<'a> {
             for &(name, _) in modules.iter().flat_map(|m| &m.symbols) {
                 owners.entry(name).or_insert(Owner::Dynamic);
             }
-            if roots.iter().any(|name| !matches!(owners.get(name), Some(Owner::Ir(..)))) {
-                return Err(Unsupported("mixed native and dynamic IR reference".into()));
-            }
+            // A regular object can reference both an IR definition and a
+            // function the IR also imports. Only IR winners must survive
+            // codegen. Native and DSO references stay in the projected link,
+            // with generated calls checked separately by generated().
+            roots.retain(|name| matches!(owners.get(name), Some(Owner::Ir(..))));
         }
         Ok(Self { roots, owners })
     }

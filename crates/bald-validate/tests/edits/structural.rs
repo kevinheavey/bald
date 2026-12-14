@@ -15,16 +15,22 @@ fn consumer(cold: &Replay, source: &str) -> impl Fn(&Path, &str) + use<> {
 #[test]
 #[ignore = "requires GNU C++, glibc, Bald and link_snapshot"]
 fn exceptions_tls_versions() {
-    structural_edit(false);
+    structural_edit(false, false);
 }
 
 #[test]
 #[ignore = "requires GNU C++, glibc, Bald and link_snapshot"]
 fn exceptions_tls_versions_and_moved_pointers() {
-    structural_edit(true);
+    structural_edit(true, false);
 }
 
-fn structural_edit(move_pointers: bool) {
+#[test]
+#[ignore = "requires GNU C++, glibc, Bald and link_snapshot"]
+fn exceptions_tls_and_two_moved_tables() {
+    structural_edit(true, true);
+}
+
+fn structural_edit(move_pointers: bool, two: bool) {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     let build = |width: usize, n: usize| {
@@ -38,6 +44,14 @@ fn structural_edit(move_pointers: bool) {
         } else {
             (backup, dispatch)
         };
+        let extra = if two {
+            format!("{first}\n{second}")
+                .replace("dispatch", "more")
+                .replace("backup", "unused")
+                .replace("extern int", r#"extern __attribute__((section(".data.rel.ro.extra"))) int"#)
+        } else {
+            String::new()
+        };
         let src = format!(
             r#"
 #include <stdio.h>
@@ -50,6 +64,7 @@ __attribute__((noinline)) int plus(int n){{if(n<0) throw n; {grow} return n+loca
 int spare(int n){{return n+3;}}
 {first}
 {second}
+{extra}
 int answer(int n){{try {{return plus(n);}} catch(int e) {{ {grow} return e+n;}}}}
 }}
 "#
@@ -99,6 +114,14 @@ int main(void) {
             let dispatch = slot(&edit.image, b"dispatch").0;
             let got = section(&edit.image, b".got");
             assert!(dispatch != previous && dispatch >= got.addr && dispatch + 16 <= got.addr + got.size);
+            if two {
+                let more = slot(&edit.image, b"more").0;
+                assert!(
+                    more != dispatch && more >= got.addr && more + 16 <= got.addr + got.size,
+                    "dispatch={dispatch:#x} more={more:#x} got={:#x}",
+                    got.addr
+                );
+            }
             let pointer = got.offset + (dispatch - got.addr);
             let active = got.addr.to_le_bytes();
             let symtab = section(&edit.image, b".symtab");
@@ -113,6 +136,22 @@ int main(void) {
                 })
                 .unwrap();
             let anchor = symtab.offset + 24 * i as u64 + 8;
+            if two {
+                let copy = slot(&edit.image, b"more").0;
+                let mut aliased = symtab.data.to_vec();
+                let mut changed = 0;
+                for row in aliased.as_chunks_mut::<24>().0 {
+                    let address = u64::from_le_bytes(row[8..16].try_into().unwrap());
+                    if row[4] == 0x11 && [copy, slot(&edit.image, b"unused").0].contains(&address) {
+                        let target = if address == copy { dispatch } else { slot(&edit.image, b"backup").0 };
+                        row[8..16].copy_from_slice(&target.to_le_bytes());
+                        changed += 1;
+                    }
+                }
+                assert_eq!(changed, 2);
+                let at = symtab.offset;
+                damage(&mut history, &mut edit, at, &aliased, "overlapping protected tables");
+            }
             damage(&mut history, &mut edit, anchor, &active, "outside GOT spare");
             damage(&mut history, &mut edit, pointer, &[1], "nonzero incremental GOT spare");
             let rows = section(&edit.image, b".rela.dyn");
@@ -338,9 +377,23 @@ static void *work(void *arg){int a=models()+own++; printf("%d %d\n",a,models()+o
 int main(void){pthread_t t; work(NULL);return pthread_create(&t,NULL,work,NULL)||pthread_join(t,NULL);}
 "#,
         );
-        for (len, v) in [(19, 2), (3, 3)] {
+        // A changed TLSDESC template can patch in place. Growing it
+        // still requires a fresh link when the descriptor must move.
+        let steps = if model == "-mtls-dialect=gnu2" {
+            &[(3, 2, "patch-link"), (19, 3, route), (19, 4, "patch-link"), (3, 5, route)][..]
+        } else {
+            &[(19, 2, route), (3, 3, route)]
+        };
+        for &(len, v, route) in steps {
             build(len, v);
             let mut edit = publish(dir, &args, route);
+            if route == "patch-link" {
+                let rows = section(&edit.image, b".rela.plt");
+                let i = rows.data.as_chunks::<24>().0.iter().position(|row| row[8..12] == 36u32.to_le_bytes()).unwrap();
+                let field = rows.offset + 24 * i as u64;
+                let wrong = edit.image[field as usize] ^ 8;
+                damage(&mut history, &mut edit, field, &[wrong], "invalid TLS relocation");
+            }
             let tls = section(&edit.image, b".tdata");
             assert_eq!(tls.align, 64);
             assert!(tls.addr.is_multiple_of(64));

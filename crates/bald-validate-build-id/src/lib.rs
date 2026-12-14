@@ -13,10 +13,11 @@ enum Style {
     None,
     Content(usize),
     Sha256,
+    Uuid,
     Literal([u8; 32], usize),
 }
 
-/// The disabled default or an explicit deterministic build ID request.
+/// The disabled default or an explicit build ID request.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct BuildId(Style);
 
@@ -27,6 +28,7 @@ impl std::str::FromStr for BuildId {
         let style = match name {
             "none" => Style::None,
             "sha1" | "tree" => Style::Content(20),
+            "uuid" => Style::Uuid,
             "md5" => Style::Content(16),
             "fast" => Style::Content(8),
             "sha256" => Style::Sha256,
@@ -53,6 +55,12 @@ impl std::str::FromStr for BuildId {
 }
 
 impl BuildId {
+    /// The linker draws an opaque 16-byte identifier. No content digest
+    /// or RFC version bits are promised for this style.
+    pub fn is_uuid(self) -> bool {
+        self.0 == Style::Uuid
+    }
+
     /// Check the build ID PT_NOTE. The properties checker verifies the
     /// GNU property and Linux ABI note segments.
     pub fn check(self, elf: &Elf<'_>, image: &[u8]) -> Result<(), ReadError> {
@@ -66,6 +74,7 @@ impl BuildId {
             Style::None => return Err("unexpected build ID note".into()),
             Style::Content(n) | Style::Literal(_, n) => n,
             Style::Sha256 => 32,
+            Style::Uuid => 16,
         };
         let s = sections.next().ok_or("missing .note.gnu.build-id")?;
         let p = segments.next().ok_or("missing build ID PT_NOTE")?;
@@ -105,6 +114,7 @@ impl BuildId {
         let descriptor = &data[16..];
         let valid = match self.0 {
             Style::None => false,
+            Style::Uuid => true,
             Style::Literal(bytes, len) => descriptor == &bytes[..len],
             // Cover the whole image, including non-allocated sections
             // and gaps. Mask only the existing descriptor.

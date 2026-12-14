@@ -139,6 +139,46 @@ def measure(command, code, runs, timeout, env):
     return dict(wall_ms=wall, median_ms=statistics.median(wall), max_rss_kib=rss, peak_rss_kib=max(rss))
 
 
+def check_fields(counts):
+    if "checked_relocations" in counts:
+        table = counts["checked_relocations"]
+        if (not isinstance(table, dict)
+                or any(not kind.isdecimal() or str(int(kind)) != kind or not isinstance(row, dict) or not row
+                       for kind, row in table.items())
+                or any(not label or type(n) is not int or n <= 0
+                       for row in table.values() for label, n in row.items())
+                or type(counts.get("relocation_fields")) is not int
+                or sum(sum(row.values()) for row in table.values()) != counts["relocation_fields"]):
+            raise ValueError("inconsistent checked relocation inventory")
+
+
+def check_stages(record):
+    """Prior links must still contribute evidence when the last capture fails."""
+    rows = record.get("stages")
+    totals = record.get("verified_totals")
+    if not isinstance(rows, list) or len(rows) != record["verified_links"] or not isinstance(totals, dict):
+        raise ValueError("inconsistent stage count")
+    expected = Counter()
+    for n, stage in enumerate(rows, 1):
+        if (not isinstance(stage, dict) or stage.get("stage") != n or not stage.get("established")
+                or not isinstance(stage.get("options"), dict) or "checked_relocations" not in stage):
+            raise ValueError("incomplete stage coverage")
+        check_fields(stage)
+        for name in ("input_operands", "selected_inputs", "file_bytes", "sections", "relocation_fields",
+                     "contributed_bytes", "unwind_records", "dynamic_fields", "retained_relocations", "folded",
+                     "excluded_debug_sections", "excluded_debug_fields", "excluded_debug_bytes"):
+            if type(stage.get(name)) is not int or stage[name] < 0:
+                raise ValueError(f"missing stage count for {name}")
+            expected[name] += stage[name]
+    if dict(expected) != totals or any(type(n) is not int for n in totals.values()):
+        raise ValueError("inconsistent stage totals")
+    if record["status"] == "verified":
+        last = rows[-1]
+        if (last["established"] != record["established"]
+                or any(last.get(k) != value for k, value in record["counts"].items() if k != "symbols")):
+            raise ValueError("inconsistent final stage")
+
+
 def verdict(run, pins):
     """Reject process failures and a verdict for any other sequence of captures."""
     record = json.loads(run.stdout)
@@ -157,21 +197,15 @@ def verdict(run, pins):
                 or record["counts"]["contributed_bytes"] < 0 or not record.get("summary")):
             raise ValueError("incomplete replay coverage")
         counts = record["counts"]
-        if "checked_relocations" in counts:
-            table = counts["checked_relocations"]
-            if (not isinstance(table, dict)
-                    or any(not kind.isdecimal() or str(int(kind)) != kind or not isinstance(row, dict) or not row
-                           for kind, row in table.items())
-                    or any(not label or type(n) is not int or n <= 0
-                           for row in table.values() for label, n in row.items())
-                    or type(counts.get("relocation_fields")) is not int
-                    or sum(sum(row.values()) for row in table.values()) != counts["relocation_fields"]):
-                raise ValueError("inconsistent checked relocation inventory")
+        check_fields(counts)
     else:
         index = record.get("failed_capture")
         if (type(index) is not int or not 1 <= index <= len(pins) or record.get("verified_links") != index - 1
                 or not record.get("first_failure") or record.get("counts") is not None):
             raise ValueError("invalid replay failure")
+    # Older v1 records have neither field.
+    if "stages" in record or "verified_totals" in record:
+        check_stages(record)
     return record
 
 
@@ -462,7 +496,7 @@ def scorecard(report):
             status=entry["status"], complete=complete, attempted=bool(row),
             planned_links=row.get("planned_links", 1), verified_links=proof.get("verified_links"),
             pins=proof.get("capture_sha256"), established=proof.get("established", []),
-            counts=proof.get("counts"), excluded=proof.get("excluded"),
+            counts=proof.get("counts"), excluded=proof.get("excluded"), stages=proof.get("stages"),
             measurements={k: row["samples"][k] for k in ("median_ms", "peak_rss_kib") if k in row.get("samples", {})},
         )
     rows = list(records.values())
@@ -488,7 +522,8 @@ def compare(previous, current):
             continue
         if (not set(old["established"]).issubset(new["established"])
                 or any(new["counts"].get(k) != v or k not in new["counts"] for k, v in old["counts"].items())
-                or new["excluded"] != old["excluded"]):
+                or new["excluded"] != old["excluded"]
+                or old.get("stages") is not None and old["stages"] != new.get("stages")):
             lost[name] = "changed coverage"
         prior, now = old["measurements"], new["measurements"]
         if prior.keys() - now.keys():
