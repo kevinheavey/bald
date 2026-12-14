@@ -30,6 +30,9 @@ Each script's `--help` (or docstring) has its options.
 | Check a library release | `uv run --script scripts/publish-crate.py CRATE` | See [below](#publishing-a-crate). |
 | Validate a change | `scripts/test-all.sh` | Needs `cargo-nextest` (`scripts/setup.sh` installs the release CI pins). Lists tests that skip-passed (`scripts/test-skip-census.py` reads nextest's JUnit report). `--full` adds differential, fuzz, soak, self-host and corpus runs. |
 | Check ELF relinks with production defaults | `cargo test --locked -p bald --test incremental_elf -- --ignored production_defaults::` | Linux x86-64. The workspace CI linker shard runs these separately. Compiler subprocesses clear both test overrides, `BALD_CACHE` and `BALD_INCREMENTAL`. The tests check layout selection, cache reuse and output through adaptive backoff. |
+| Run the [Rust compiler corpus](#generated-rust-compiler-corpus) | `cargo test -p bald --test compiler_corpus -- --corpus FILE` | Lists and replays individual GCC and LLVM tests from a verified local bundle. Use `--list` without the bundle. |
+| Run [compiler execution tests](#compiler-execution-tests) | `uv run --script scripts/difftest-compiler-corpus.py WORK` | Runs 24 GCC C++ compatibility and four LLVM MultiSource programs through six ELF link configurations with the pinned LLD and Bald. Supports offline reruns and individual cases. |
+| Run the [expanded compiler suites](#expanded-compiler-suites) | `uv run --script scripts/difftest-compiler-expanded.py WORK --suite torture` | Discovers GCC torture, C and C++ execution/link, compatibility and LTO cases, plus LLVM SingleSource and MultiSource. Replays reference passes with Bald. |
 | Run the `bald` package's tests fast | `cargo nextest run --release -p bald` | About 2.5 min on 96 CPUs, against over an hour for `cargo test`: nextest runs every test of every binary in one pool. `.config/nextest.toml` bounds Wine tests to 12 at a time (each slot keeps a Wine prefix in `target/tmp/bald-wine`, about 1.2 GB a slot), serializes the scale tests and retries the few that expect a patch on a loaded machine. |
 | Find copied code | `uv run --script scripts/check-duplicates.py` | First run `npm ci --prefix scripts --ignore-scripts --no-audit --no-fund`. Matches are review candidates: test oracles deliberately reimplement behaviour, and sharing code with production would weaken them. Compare `findings.json`, not the native reports (they hold timestamps and absolute paths). |
 | Find fixed and correlated parameters | `dejasu` | Run from the Bald workspace root. See [Fixed parameter audit](#fixed-parameter-audit). |
@@ -103,6 +106,251 @@ reference failures stay visible but are not Bald findings. Without `--expect`,
 findings fail the run; `--report-only` surveys. Record a gate with
 `--expect FILE --update` using the same test selection and architectures you
 will check with.
+
+## Compiler execution tests
+
+For routine regression coverage, run the [Rust integration tests](../crates/bald/tests/elf_compiler_corpus.rs)
+on x86-64 Linux with GCC, G++, ar and readelf installed.
+
+```sh
+cargo test -p bald --test elf_compiler_corpus
+```
+
+These tests build tiny local C and C++ fixtures in temporary directories.
+They check that a partial GCC LTO link can be linked again and run, inspect
+stack permissions requested by LTO output, and verify C++ cleanup during
+exception unwinding across archive members. They need no upstream checkout,
+network access for fixtures or reference linker.
+
+Use the differential runners below to find new cases. For a reproducible
+linker issue, reduce the program to the relevant translation units, record
+the upstream test name in a Rust test and assert the observable behavior.
+The runners invoke Bald as `ld.bfd` for GNU comparisons and as `ld.lld`
+for LLD comparisons, including intermediate links.
+
+### Generated Rust compiler corpus
+
+Use [the Cargo test target](../crates/bald/tests/compiler_corpus/main.rs)
+to replay the pinned GCC and LLVM suites. Its [catalog](../crates/bald/tests/compiler_corpus/cases.jsonl)
+records the original source names, translation units, compiler and linker
+options, expected action and any exclusion. Listing needs no corpus.
+Ordinary `cargo test` runs leave these programs disabled.
+
+```sh
+cargo test -p bald --test compiler_corpus -- --list
+cargo test -p bald --test compiler_corpus -- --list --suite compat
+```
+
+On x86-64 Linux, use GCC and G++ 14, GNU binutils, Clang 18 and the pinned
+Rust toolchain. The LLVM cases also use Python 3, CMake, Ninja, lit and
+psutil. Use a development machine where you can execute upstream tests.
+Allow 12 GiB or more for temporary files, mainly for the GCC LTO archive
+stress case. Set `TMPDIR` to an executable filesystem with enough space.
+
+Put the [pinned source bundle](fixtures/compiler-corpus/sources.json) in
+an external work directory if you have a copy. The preparation command
+reuses that file or builds it once from the two SHA-256-verified upstream
+archives (about 507 MiB combined). It needs GNU tar, zstd and curl.
+Use `--offline` to require local inputs. The bundle is 76 MiB and contains
+the upstream notices, sources, inputs and reference outputs.
+
+```sh
+work=/tmp/bald-compiler
+bundle=$(uv run --script scripts/compiler-corpus.py prepare "$work")
+# Run one program or a family with the system compilers.
+cargo test -p bald --test compiler_corpus -- --corpus "$bundle" --exact g++.dg/lto/pr69589_0.C
+cargo test -p bald --test compiler_corpus -- --corpus "$bundle" --suite compat
+# Explore Clang code generation and garbage collection.
+cargo test -p bald --test compiler_corpus -- --corpus "$bundle" --clang --opt 0 --gc g++.dg/compat/eh/
+# Run all qualified cases with the LLVM test tools on PATH.
+uv run --no-project --with cmake==3.31.10 --with ninja==1.13.2 --with lit==23.1.7 \
+  --with psutil==7.2.2 cargo test -p bald --test compiler_corpus -- --corpus "$bundle"
+```
+
+The Rust harness verifies the archive before extracting it into a fresh
+temporary directory. It builds each GCC program once and gives both linkers
+the same objects, including archives and GCC plugin LTO inputs. Link-only
+cases must produce an output through the selected linker. Execution cases
+must also exit successfully and match reference output. For LLVM, Ninja builds
+only the selected targets. Rust replays each recorded Clang link with Bald
+and runs the original lit checks on both versions. The reference linker
+determines Bald's personality. GCC plugin links use GNU mode and LLD
+comparisons use LLD mode.
+
+Of 10,325 cases, 9,271 are enabled. The original GCC 14 and Clang 18 survey
+could not establish a passing reference for 1,052. Two more produced
+an empty `main` with GCC 14. Use `--ignored` to select excluded cases or
+`--include-ignored` to include them in a normal selection. They still need
+to pass when run. See [the suite inventory](#expanded-compiler-suites) for
+overlap between LLVM and GCC.
+
+Filters are case-sensitive substrings, combined with OR. Use `--exact` for
+full names, `--skip FILTER` to exclude names, and `--suite` for one of
+`torture`, `dg`, `compat`, `lto` or `llvm`. The default is four workers
+and a 240-second execution timeout. Set `--test-threads N` or
+`--timeout SECONDS` to change these. `--clang` switches GCC fixtures to
+Clang and LLD. `--opt 0|1|2|3|s` overrides the usual optimization level.
+Compiler-specific options and language extensions can prevent an alternate
+compiler from establishing a reference. The harness reports those cases as
+unqualified. Both unqualified cases and Bald failures yield a nonzero exit.
+Failed runs print a directory with logs and failing objects. `--keep`
+retains successful cases too.
+
+#### Refreshing the catalog
+
+Run `uv run --script scripts/compiler-corpus.py index "$work"` with the
+LLVM tools on PATH to regenerate the catalog offline. This reuses the
+recorded exclusions and rejects changes in the discovered set. To update
+a source revision, change [the pins](compiler_sources.py), run
+`scripts/compiler-corpus.py pack "$work"` with uv and review the resulting
+manifest and archive. Keep the archive outside Git. The release-ready pair
+uses the `sources-any` naming convention in `kevinheavey/bald-artifacts`.
+Copy the reviewed manifest to `scripts/fixtures/compiler-corpus/sources.json`.
+Run the [expanded survey](#expanded-compiler-suites) with all suites in plain
+mode, then pass its `results.json` to `index "$work" --results PATH`.
+Review any new reference exclusions, known differences and inventory counts
+before accepting the update. The generator never automatically excludes a
+Bald failure.
+
+### Small compiler matrix
+
+On x86-64 Linux, install GCC, G++, GNU ar and curl. Use the pinned Rust
+toolchain for LLD. Run from the repo root with an executable work directory
+outside the checkout. The runner builds and executes upstream code.
+
+```sh
+cargo build --release -p bald --no-default-features
+work=/tmp/bald-compiler
+uv run --script scripts/difftest-compiler-corpus.py "$work" --jobs 4
+uv run --script scripts/difftest-compiler-corpus.py "$work" --list
+uv run --script scripts/difftest-compiler-corpus.py "$work" --offline \
+  --case 'gcc/eh/*' --mode archive-gc --mode incremental
+```
+
+Use `--bald PATH` for another build. Each selected suite downloads once into
+`WORK/cache`. Every run verifies the pinned SHA-256 hashes in
+[`fixtures/compiler-corpus`](fixtures/compiler-corpus) before compiling.
+Copy that cache to another work directory for offline runs. No full GCC or
+LLVM checkout, DejaGNU or CMake build is needed.
+
+The [GCC cases](https://github.com/gcc-mirror/gcc/tree/3d8f71962fdc3a880594045bcdc213a78086f1e1/gcc/testsuite/g%2B%2B.dg/compat)
+exercise ABI compatibility, exceptions and initialization across three
+translation units. Each must exit zero with no output. The runner adapts
+selected flags directly. It skips `gcc/abi/pr38736` without AVX and uses
+`-O0` for `gcc/eh/new1` to preserve its allocation checks.
+The [LLVM MultiSource programs](https://github.com/llvm/llvm-test-suite/tree/d2ab372c302d400d6eb6ba9b03f57861a4f82180/MultiSource)
+are `city`, `compiler`, `frame_layout` and `hexxagon` (small input).
+Both executables must match the upstream combined output and exit status.
+
+The runner compiles each program once and passes the same objects to both
+linkers. All six modes produce PIE executables.
+
+| Mode | Operation |
+|---|---|
+| `plain` | Link the objects directly. |
+| `gc` | Discard unused sections. |
+| `archive-gc` | Archive all objects except the one defining main in reverse order, then link with section GC. |
+| `partial-gc` | Each linker first combines the objects with `-r`, then links its own result with section GC. |
+| `icf` | Enable safe identical code folding and section GC. |
+| `incremental` | Change a constructor in an extra object from printing A to printing B. Check both versions with fresh LLD links and Bald's `--incremental` links at the same output path. |
+
+The summary counts reported patch links separately. A correct fallback
+still passes. Check `linkB.log` for the chosen strategy. OverlayFS can
+prevent in-place reuse. For patch coverage use an executable tmpfs when
+available.
+
+Each invocation prints a fresh `WORK/run-*` directory. Its `results.json`
+records tool versions, linker hashes, revisions and both verdicts.
+`findings.tsv` lists cases where only the reference passed. Look in
+`CASE/MODE/{reference,bald}/` for command logs, linker traces, binaries
+and runtime output. Rerun one case with `--case llvm/city --mode gc`.
+By default any reference or candidate failure fails the run. The shared
+`--expect FILE`, `--update` and `--report-only` options are also available.
+Keep run directories out of Git. Run the offline harness tests with
+`uv run --script scripts/test-compiler-corpus.py`.
+
+### Expanded compiler suites
+
+Run `difftest-compiler-expanded.py` for breadth. The smaller runner above
+remains the six-mode smoke test. Use a Bald build with the default LTO
+feature. The GCC suites need gcc, g++, gcc-ar, GNU ld.bfd, GNU tar and
+the pinned Rust toolchain. LLVM also needs Clang/Clang++, llvm-strip,
+CMake, Ninja, make, lit and psutil. The following commands use uv to
+supply the Python-distributed tools.
+
+```sh
+cargo build --release -p bald
+work=/tmp/bald-expanded
+# Run all five suites. Add --bald PATH to select another build.
+uv run --with cmake==3.31.10 --with ninja==1.13.2 --with lit==23.1.7 \
+  --with psutil==7.2.2 --script scripts/difftest-compiler-expanded.py "$work"
+# GCC-only runs need no LLVM test-suite tooling.
+uv run --script scripts/difftest-compiler-expanded.py "$work" --suite torture
+uv run --script scripts/difftest-compiler-expanded.py "$work" --offline \
+  --suite compat --suite lto --mode gc --jobs 4
+uv run --script scripts/difftest-compiler-expanded.py "$work" --offline \
+  --suite dg --case 'g++.dg/eh/*' --keep-passes
+```
+
+The first run fetches the selected upstream archives (about 163 MiB for
+GCC and 344 MiB for LLVM). [The source pins](compiler_sources.py) include
+SHA-256 hashes checked before extraction. `--offline` requires the archives
+in `WORK/cache` and an installed toolchain. Each run extracts a fresh copy
+and builds from source. Budget at least 12 GiB of scratch space for a full
+run, especially for the LTO archive stress test. Keep `WORK` outside the
+checkout.
+Use an isolated development machine where you can run upstream programs.
+Remove old `WORK/run-*` directories when you no longer need the evidence.
+
+| `--suite` | Discovery | Cases on x86-64 Linux |
+|---|---|---:|
+| `torture` | GCC C torture execution programs, including IEEE and builtin tests with their support files | 1,840 |
+| `dg` | C and C++ sources under gcc.dg and g++.dg with explicit `dg-do run` or `dg-do link` | 5,825 |
+| `compat` | C and C++ compatibility programs grouped by `_main`, `_x` and `_y` | 108 |
+| `lto` | GCC and G++ LTO entry points grouped with numbered companion files | 459 |
+| `llvm` | SingleSource and MultiSource test definitions configured by CMake with Clang 18 | 2,093 |
+
+These are discovered cases before reference qualification. LLVM included
+1,484 ports of GCC torture tests on this host. Compiler versions, target
+support, available libraries and timeouts affect the runnable subset.
+
+The GCC adapter uses the source files as linker workloads. It handles
+unconditional options, extra sources and simple C++20/23/26 requirements.
+It takes the first LTO option set and uses a relocatable link for
+assemble-only LTO cases. It does not interpret the full DejaGNU language,
+complex target conditions, diagnostic checks,
+optimization matrices or generated compatibility tests. GCC compiles the
+objects once. GNU ld.bfd (or `BALD_REFERENCE_GNU_LD`) handles GCC
+plugin LTO references and pinned LLD handles ordinary objects. Link tests
+require an output file. Run tests require exit zero and matching combined
+output. When output differs, the
+runner repeats the reference to detect unstable output such as addresses.
+
+LLVM uses its own CMake targets and lit RUN and VERIFY commands. A Clang
+launcher records each executable link with the pinned LLD. After the
+reference lit run, the runner moves each passing program aside and replays
+its driver command against the same objects with Bald. A second lit run
+checks the new programs. Support tools stay linked with LLD.
+
+Use `--list` to discover paths, then `--case 'GLOB'` to select programs.
+LLVM paths start with `SingleSource/` or `MultiSource/` and omit `.test`.
+`--mode plain` is the default. `--mode gc` adds section garbage collection
+to final links. The default execution timeout is 30 seconds. For longer
+LLVM benchmarks use `--suite llvm --timeout 240`. A test that times out
+with the reference linker cannot establish a comparison.
+
+Only reference passes are eligible for comparison. See `results.json`,
+`findings.tsv` and `bald-passes.txt` in the printed run directory. Reference
+failures remain visible. A suite with no eligible cases fails even with
+`--report-only`. Use `--expect FILE --update` and then `--expect FILE` with
+the same selection and mode to detect lost passes. A difference is a lead
+to investigate, particularly for GNU ld versus LLD policy differences.
+
+GCC keeps failing cases with per-stage logs, objects and NUL-separated
+linker arguments. `--keep-passes` keeps successful GCC cases too. For LLVM
+inspect `ninja.log`, `reference-lit.json`, `bald-lit.json` and the binaries,
+`.link.json` records and `.bald.log` files in `build/`. Run offline harness
+checks with `uv run --script scripts/test-compiler-expanded.py`.
 
 ## ELF version bytes
 
