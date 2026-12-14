@@ -259,13 +259,11 @@ fn write_reproduction(
         replay_args.extend(directories.iter().map(|path| format!("/libpath:{}", bald_input_file_name::of_path(path))));
     }
     let argv: Vec<&str> = replay_args.iter().map(String::as_str).collect();
-    // The layout may have come from outside the command line
-    // (`BALD_INCREMENTAL`, GCC's `-O2` in `COLLECT_GCC_OPTIONS`, a rest after
-    // refused patches) or from the inputs' debug information. The replay
-    // command names it, so the replay lays out the same; the response file
-    // stays one the reference linkers read.
-    let layout = (!args.pe.lld_link && !argv.iter().any(|arg| matches!(*arg, "--incremental" | "--no-incremental")))
-        .then_some(if args.elf.linking.incremental { "--incremental" } else { "--no-incremental" });
+    let response = bald_reproduce::replay_response(
+        &argv,
+        (!args.pe.lld_link).then_some(args.elf.linking.incremental),
+        args.pe.lld_link && !args.pe.lld_mingw,
+    );
     {
         bald_reproduce::write(
             par,
@@ -275,7 +273,7 @@ fn write_reproduction(
             dependencies.iter().cloned(),
             &argv,
             bald_args_spelling::program::cli_version(env!("CARGO_PKG_VERSION")),
-            &replay_command(command.program, command.frontend, args.pe.lld_link && !args.pe.lld_mingw, layout),
+            &replay_command(command.program, command.frontend, response),
             output_transaction,
             args.common.chroot.as_deref(),
             elf,
@@ -289,12 +287,7 @@ fn write_reproduction(
     Ok(())
 }
 
-fn replay_command(
-    program: Option<&std::ffi::OsStr>,
-    frontend: Option<InputFormat>,
-    msvc: bool,
-    layout: Option<&str>,
-) -> String {
+fn replay_command(program: Option<&std::ffi::OsStr>, frontend: Option<InputFormat>, response: &str) -> String {
     use bald_args_spelling::program::{flavor, name, target};
     let executable = match frontend {
         Some(InputFormat::Elf) => "bald-elf",
@@ -302,11 +295,6 @@ fn replay_command(
         Some(InputFormat::Coff) => "bald-pe",
         Some(InputFormat::Wasm) => "bald-wasm",
         None => "bald",
-    };
-    let response = match layout {
-        _ if msvc => "/lldignoreenv @response.txt".to_owned(),
-        Some(layout) => format!("{layout} @response.txt"),
-        None => "@response.txt".to_owned(),
     };
     let shell_word = |word: &str| {
         !word.is_empty() && word.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))

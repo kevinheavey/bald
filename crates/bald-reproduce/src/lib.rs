@@ -15,6 +15,27 @@ pub enum ResponseSyntax {
     Wasm,
 }
 
+/// The environment and debug information can select a layout that would
+/// change on replay. Name it in the command, leaving the response file
+/// readable by reference linkers. COFF drivers pass no incremental layout.
+#[inline(always)]
+pub fn replay_response(argv: &[&str], incremental: Option<bool>, msvc: bool) -> &'static str {
+    if msvc {
+        return "/lldignoreenv @response.txt";
+    }
+    match incremental {
+        None => "@response.txt",
+        Some(_) if argv.iter().any(|arg| matches!(*arg, "--incremental" | "--no-incremental")) => "@response.txt",
+        Some(true) => "--incremental @response.txt",
+        Some(false) => "--no-incremental @response.txt",
+    }
+}
+
+#[cfg(kani)]
+mod layout_proofs {
+    include!("../tests/kani/layout.rs");
+}
+
 /// What a command-line path is relative to: the working directory, and the
 /// link's `--chroot` root, if any.
 struct Base<'a> {
@@ -272,26 +293,7 @@ pub fn write(
             }
             continue;
         }
-        // A `--cache` path belongs to the original build: a replay that kept
-        // it would read and rewrite that build's cache, outside the archive
-        // (and the reference linkers refuse it). The cache never changes
-        // what a link writes.
-        if matches!(
-            head,
-            "--rsp-quoting"
-                | "-rsp-quoting"
-                | "--reproduce"
-                | "-reproduce"
-                | "--repro"
-                | "-repro"
-                | "--chroot"
-                | "-chroot"
-                | "--cache"
-        ) || ["--rsp-quoting=", "-rsp-quoting=", "--reproduce=", "-reproduce=", "--chroot=", "-chroot=", "--cache="]
-            .iter()
-            .any(|prefix| head.starts_with(prefix))
-            || lld_link_reproduce(head)
-        {
+        if !group.for_response() {
             continue;
         }
         let arg = head;

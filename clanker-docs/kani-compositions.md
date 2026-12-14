@@ -3,7 +3,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current catalog covers 185 harnesses with 821 goals. Native
+goals. The current catalog covers 196 harnesses with 868 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -1057,10 +1057,89 @@ missing GNU bloom probe.
   probe checks exact gap coverage, and every copy must be ordered, in range and
   translated to the correct output address. Implicit addends must be refused.
 
+* [X186](../crates/bald-reproduce/tests/kani/cache.rs) checks response filtering and
+  borrowed operands of a five- or six-word ELF invocation. Both forms of the cache
+  option must be omitted and both surrounding groups retained. The separate value
+  and neighbors vary independently over six strings including whitespace, switches
+  and the delimiter. Quoting and path relocation occur later.
+
+* [X187](../crates/bald-reproduce/tests/kani/layout.rs) checks the command suffix,
+  response groups and effective last-wins layout for two standalone switches or
+  input names. The native and Wasm writers share the suffix. Independent original
+  and replay defaults model environment and debug probe results, including the
+  chroot case.
+
+* [X188](../crates/bald-pdb-globals/tests/kani/aliases.rs) checks one patch
+  definition and two sorted PSI records under arbitrary section numbers, offsets and
+  flags. The production search, name scan and publication code distinguish stale
+  coordinates and co-located names. One-slot storage and valid records with one-byte
+  names replace the hash table and validating readers.
+
+* [X189](../crates/bald-pe-manifest-merge/src/proofs.rs) checks recursive element
+  equality, namesake lookup and attribute conflicts on two parsed assembly trees.
+  Each has one trustInfo chain and a symbolic execution level. The assembly
+  namespaces vary independently across v1, v2 and v3. Equal levels must merge to one
+  chain and different levels must fail. The model compresses two singleton wrappers
+  after checking their policy and uses bounded slots. XML parsing, serialization and
+  SDK handling are outside the proof.
+
+* [X190](../crates/bald-elf-replace-state/tests/kani/replay.rs) checks when a
+  validated record loads after a nonempty archive replay. One target has a symbolic
+  positive count and a representable nonzero delta. An abandoned attempt must leave
+  the session reusable. The accepted retry must commit the exact count and preserve
+  source identity. Single-slot storage and sequential initialization model the
+  record and cache. File I/O, grouping and owner admission are inputs.
+
+* [X191](../crates/bald-macho-link-synthetics/tests/kani/bounds.rs) checks that both
+  bounds of parsed Mach-O `__DATA,__const` resolve to the correct addresses with a
+  same-name decoy before the matching output, with no append. Constant-data defaults
+  and overrides, explicit section and segment renames and representable address
+  ranges vary. Production routing, binding and resolution use one-entry rename maps,
+  borrowed names, real section extents and a fixed output pair with append counting.
+  Matching raw names spuriously creates an empty section.
+
+* [X192](../crates/bald-pe-incr-place/tests/kani/private_code.rs) checks two COFF
+  contributions sharing one namespace across two recording shards, with a symbolic
+  discard, code and COMDAT flags and either merge order. The production group
+  recorder and patch placement dispatch must offer every surviving private code span
+  to suffix ordering, with the exact owner, output, offset and end. Projected COFF
+  headers and a single-key map feed the actual policy. A one-span insertion sink
+  applies the real suffix eligibility check to an otherwise empty run set. Restoring
+  the former code registry rule suppresses the span when both sections survive.
+  Assumes a chosen slot and excludes run storage and SafeSEH reconstruction.
+
+* [X193](../crates/bald-pe-incr-suffix-order/src/final_placement.rs) checks final
+  placement and subsequent eligibility on four runs after removing the original
+  span. A growing PE contribution must fit between both retained endpoints. The
+  proof checks each owner's span, the new bounds or empty run and eligibility for
+  the next suffix. Keys are fixed across two namespaces, offsets are symbolic and
+  diagnostic rendering is stubbed.
+
+* [X194](../crates/bald-pe-implib/tests/kani/descriptor.rs) checks GNU import
+  library assembly on i386, AMD64 and ARM64. Two libraries supply disjoint
+  descriptor and thunk names as tagged symbolic keys. At the COFF serialization
+  boundary the proof checks an arbitrary byte of the terminator, slot widths, the
+  sole external and advertised symbols. Every pair of members must have disjoint
+  definitions, even when both members are unreferenced.
+
+* [X195](../crates/bald-layout-script-segments/src/proofs.rs) checks the GNU section
+  sort and the resulting LOAD boundary for a retained empty NOBITS and nonempty
+  PROGBITS at the same address strictly inside a 4 KiB page. Script order, write and
+  execute permissions, separate-code policy and representable file size vary. The
+  empty member must precede the loaded bytes on a shared page with no split.
+  Restoring the old sort order creates an extra LOAD. Header emission and retention
+  are outside the proof.
+
+* [X196](../crates/bald-wasm-types/src/partial.rs) checks partial-link flags, table
+  pinning and final layout with a competing explicit table. Both indices, definition
+  order and preserved flags must agree with decoded call operands, relocations,
+  discard decisions and prior no-strip flags. The fixture uses array-backed storage
+  for funcref tables. It omits the instruction and symbol codecs and PIC writes.
+
 ## Production fault replay
 
 The [composition catalog](../scripts/kani-compositions.tsv) assigns
-one edit to each of the 185 harnesses. X01 through X21
+one edit to each of the 196 harnesses. X01 through X21
 require 65 explicit witnesses, including two new GC cases. X22 through
 X24 require seven, X25 through X27 ten and X28 through X36 thirty.
 X37 and X38 require seven more witnesses and X39 through X41 twelve.
@@ -1082,6 +1161,7 @@ X139 through X145 add 37.
 X146 through X161 add 65.
 X162 through X170 add 40. X171 through X183 add 55.
 X184 through X185 add 11.
+X186 through X196 add 47.
 
 The sort equivalence proof now feeds two even addresses to the production
 ELF64 encoder and checks the reordered sites, first word and encoded

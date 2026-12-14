@@ -7,6 +7,7 @@
 //! header included in __TEXT's, as lld gives them: an empty segment where no
 //! input provides one.
 
+use crate::section as output_section;
 use bald_macho_core::{Def, OutSec};
 use bald_macho_ids::OutputSectionId;
 use bald_macho_names::NameId;
@@ -154,27 +155,9 @@ pub fn plan(
             boundaries.deferred.push((name, segment.to_owned(), section.to_owned(), end));
             continue;
         }
-        // Output sections already carry their routed names: `__DATA,__const`
-        // is `__DATA_CONST,__const`, and a `-rename_section` source is its
-        // destination. The bound names the section its inputs went to, as
-        // ld64.lld resolves it; matching the raw name would add an empty
-        // section beside the real one and resolve to that.
-        let (segment, section) =
-            if routing.active() { routing.input(segment, section) } else { routing.unrouted(segment, section) };
-        let index =
-            out_secs.iter().position(|out| out.segname == segment && out.sectname == section).unwrap_or_else(|| {
-                let kind = match section {
-                    "__common" | "__bss" => S_ZEROFILL,
-                    "__thread_bss" => S_THREAD_LOCAL_ZEROFILL,
-                    _ => S_REGULAR,
-                };
-                let mut output = crate::section(segment, section, kind, 0, 0);
-                output.zerofill = matches!(kind, S_ZEROFILL | S_THREAD_LOCAL_ZEROFILL);
-                out_secs.push(output);
-                out_secs.len() - 1
-            });
+        let boundary = SectionBoundary::bind(name, segment, section, end, out_secs, routing);
         globals.insert(name, Def::Common { addr: 0 });
-        boundaries.sections.push(SectionBoundary { name, section: OutputSectionId::from_usize_unchecked(index), end });
+        boundaries.sections.push(boundary);
     }
     Ok(boundaries)
 }
@@ -188,8 +171,7 @@ pub fn resolve(
     globals: &mut FxHashMap<NameId, Def>,
 ) -> anyhow::Result<()> {
     for boundary in &boundaries.sections {
-        let section = &out_secs[boundary.section.index()];
-        let addr = section.addr + if boundary.end { section.extent.allocated() } else { 0 };
+        let addr = boundary.address(out_secs);
         globals.insert(boundary.name, Def::Common { addr });
     }
     for boundary in &boundaries.segments {
@@ -205,6 +187,13 @@ pub fn resolve(
         globals.insert(boundary.name, Def::Common { addr });
     }
     Ok(())
+}
+
+include!("bind.rs");
+
+#[cfg(kani)]
+mod proofs {
+    include!("../tests/kani/bounds.rs");
 }
 
 #[cfg(test)]

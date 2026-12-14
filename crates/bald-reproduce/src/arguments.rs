@@ -67,6 +67,37 @@ impl MachOOperands {
     }
 }
 
+impl Group<'_, '_> {
+    #[inline(always)]
+    pub(super) fn for_response(&self) -> bool {
+        let Self::Words { head, .. } = *self else { return true };
+        // A `--cache` path belongs to the original build: a replay that kept
+        // it would read and rewrite that build's cache, outside the archive
+        // (and the reference linkers refuse it). The cache never changes
+        // what a link writes.
+        !(matches!(
+            head,
+            "--rsp-quoting"
+                | "-rsp-quoting"
+                | "--reproduce"
+                | "-reproduce"
+                | "--repro"
+                | "-repro"
+                | "--chroot"
+                | "-chroot"
+                | "--cache"
+        ) || ["--rsp-quoting=", "-rsp-quoting=", "--reproduce=", "-reproduce=", "--chroot=", "-chroot=", "--cache="]
+            .iter()
+            .any(|prefix| head.starts_with(prefix))
+            || super::lld_link_reproduce(head))
+    }
+}
+
+#[cfg(kani)]
+mod cache {
+    include!("../tests/kani/cache.rs");
+}
+
 #[cfg(test)]
 mod tests {
     use super::MachOOperands;

@@ -730,37 +730,19 @@ fn suffix_runs(
         .runs()
 }
 
-/// Data groups placed under multiple names (`State::groups`).
+include!("registries.rs");
+
+/// Data groups with multiple placed contributions (`State::groups`).
 fn groups(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> Vec<Vec<u8>> {
-    // Two contributions need ordering even if their suffixes are equal.
-    type Seen<'a> = FxHashMap<&'a [u8], bool>;
-    fn join<'a>(seen: &mut Seen<'a>, group: &'a [u8], repeated: bool) {
-        seen.entry(group).and_modify(|many| *many = true).or_insert(repeated);
-    }
-    let p = inputs.prepared;
-    let seen: Seen<'_> = par
+    let mut groups = par
         .iter(inputs.objects)
-        .zip(&p.placements)
-        .fold(Seen::default, |mut seen, (object, placements)| {
-            for (si, placement) in placements.iter().enumerate() {
-                if placement.dropped() || object.sections[si].characteristics & IMAGE_SCN_CNT_CODE != 0 {
-                    continue;
-                }
-                let name = object.section_name_at(si);
-                if let Some(group) = bald_pe_incr_refs::policy::group_of(name) {
-                    join(&mut seen, group, false);
-                }
-            }
+        .zip(&inputs.prepared.placements)
+        .fold(Registries::default, |mut seen, (object, placements)| {
+            seen.note(object, placements);
             seen
         })
-        .reduce(Seen::default, |mut a, b| {
-            for (group, joined) in b {
-                join(&mut a, group, joined);
-            }
-            a
-        });
-    let mut groups: Vec<Vec<u8>> =
-        seen.into_iter().filter(|(_, joined)| *joined).map(|(group, _)| group.to_vec()).collect();
+        .reduce(Registries::default, Registries::merge)
+        .repeated();
     groups.sort_unstable();
     groups
 }
