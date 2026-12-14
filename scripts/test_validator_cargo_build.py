@@ -7,6 +7,7 @@ from script_support import load_script, save_json, sha256_file
 
 build = load_script("verify-validator-cargo-build.py")
 graph = load_script("verify-validator-cargo-graph.py")
+ripgrep = load_script("verify-validator-ripgrep.py")
 
 
 class NativeLinks(unittest.TestCase):
@@ -175,6 +176,65 @@ class CargoGraph(unittest.TestCase):
                                      (graph.VALIDATOR, "restart", [app])]:
             with self.subTest(stage=label), self.assertRaises(ValueError):
                 graph.check_delta(name, label, changed)
+
+
+class Ripgrep(unittest.TestCase):
+    def test_ripgrep_binary_must_come_from_its_own_package(self):
+        file = Path("/target/debug/rg")
+        programs = {file: dict(kind="bin", target="rg")}
+        actual = file.parent / "build/ripgrep/abc/out/rg"
+        self.assertEqual(build.artifact_key(programs, actual, "ripgrep"), file)
+        for path in ["build/rg/abc/out/rg", "build/ripgrep/abc/out/ripgrep", "build/grep/abc/out/rg"]:
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                build.artifact_key(programs, file.parent / path, "ripgrep")
+
+    def test_dev_cgu_names_preserve_identity_across_compiler_sessions(self):
+        unit = "rg.00sah9zs2bgw8eslnzy95uyjq"
+        old = unit + ".1ffrgf2.rcgu.o"
+        new = unit + ".0obt0r2.rcgu.o"
+        self.assertEqual(ripgrep.stable_name(old), unit + ".rcgu.o")
+        self.assertEqual(ripgrep.stable_name(old), ripgrep.stable_name(new))
+        for other in ["libgrep_cli-123.rlib", "rg.rg.568126494f2f040e-cgu.02.rcgu.o", "other." + old]:
+            self.assertEqual(ripgrep.stable_name(other), other)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "digest").write_bytes(b"input")
+            paths = [str(root / "target" / name) for name in (old, new)]
+            manifest = dict(record=dict(argv=["--no-incremental", *paths, "-o", "rg"]),
+                            files=[dict(path=p, sha256="digest") for p in paths])
+            with self.assertRaisesRegex(ValueError, "ambiguous object"):
+                graph.materialize(root, manifest, root, root / "rg", root / "target", stable_name=ripgrep.stable_name)
+
+    def test_restore_must_recover_each_cargo_image_in_order(self):
+        labels = ["cold", "noop", "leaf", "dependency", "restore-dependency", "restore-leaf", "restart"]
+        stages = [dict(stage=k, output_sha256=v) for k, v in zip(labels, "aabcbaa", strict=True)]
+        ripgrep.check_restored(stages)
+        for i in (4, 5):
+            with self.assertRaises(ValueError):
+                ripgrep.check_restored([*stages[:i], dict(stages[i], output_sha256="x"), *stages[i + 1:]])
+        with self.assertRaises(ValueError):
+            ripgrep.check_restored(stages[:-1])
+
+    def test_dependency_edits_need_both_archives_and_a_real_dev_relink(self):
+        libs = ["libgrep_cli-123.rlib", "libgrep-456.rlib"]
+        obj = "rg.abc.rcgu.o"
+        for stage in ("dependency", "restore-dependency"):
+            row = dict(stage=stage, changed=libs, route="replace-link", fallback=None)
+            ripgrep.check_delta(row, False)
+            for bad in [libs[:1], libs[1:], libs + [obj], [*libs, "other.o"]]:
+                with self.subTest(stage=stage, changed=bad), self.assertRaises(ValueError):
+                    ripgrep.check_delta(dict(row, changed=bad), False)
+            full = dict(row, route="startup", fallback="changed inputs")
+            with self.assertRaises(ValueError):
+                ripgrep.check_delta(full, False)
+            ripgrep.check_delta(dict(full, changed=libs + [obj]), True)
+        for stage in ("leaf", "restore-leaf"):
+            row = dict(stage=stage, changed=[obj], route="patch-link", fallback=None)
+            ripgrep.check_delta(row, False)
+            with self.assertRaises(ValueError):
+                ripgrep.check_delta(dict(row, changed=[]), True)
+            with self.assertRaises(ValueError):
+                ripgrep.check_delta(dict(row, changed=libs + [obj]), True)
 
 
 if __name__ == "__main__":

@@ -394,6 +394,23 @@ The default Cargo dev and release profiles of ripgrep 14.1.1 passed from
 frozen commands with 172,490 and 89,040 relocation fields respectively.
 Non-allocated DWARF payloads remain outside the claim.
 
+The [ripgrep edit campaign](../scripts/verify-validator-ripgrep.py) checked
+**22 Cargo links and 14 incremental publications** across the same two
+profiles. Each build included six build scripts. Dev patched the diagnostic
+and its reversal in place and replaced the dependency on both transitions.
+All four release edits fell back to verified full links. Directory searches
+distinguished the two file size limits in both histories. Both reversals
+reproduced their earlier Cargo executables exactly. All 64 negative controls
+contradicted the proposed links, including four substitutions of the old
+`grep_cli` archive with the current executable and other inputs held fixed.
+
+Two [constant pool regressions](../crates/bald-validate-merge/tests/pool.rs)
+came from the dev binary and the release Serde build script. One gap can
+contain several adjacent copies of a zero at different alignments. A zero
+starting a group can have padding on both sides. The checker requires the
+entire observed group order and verifies each gap before using those slots.
+It never reads a pointer to decide which zero the pointer should reach.
+
 [Ninja 1.12.1](../scripts/verify-validator-ninja.py) passed with its
 usual C++ objects, archive and system dependencies. G++ checked 256
 contributions, 5,109 relocation fields, 542 unwind records and 254
