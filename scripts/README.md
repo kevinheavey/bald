@@ -177,9 +177,18 @@ and runs the original lit checks on both versions. The reference linker
 determines Bald's personality. GCC plugin links use GNU mode and LLD
 comparisons use LLD mode.
 
-Of 10,325 cases, 9,271 are enabled. The original GCC 14 and Clang 18 survey
-could not establish a passing reference for 1,052. Two more produced
-an empty `main` with GCC 14. Use `--ignored` to select excluded cases or
+Of 10,325 cases, 9,622 are enabled on the GCC 14 and Clang 18 host.
+The remaining 703 GCC cases are recorded individually in the catalog.
+
+| Reason for exclusion | Cases |
+| --- | ---: |
+| Compilation failed | 376 |
+| Reference link failed | 46 |
+| Reference execution failed | 252 |
+| Reference output varied between runs | 28 |
+| GCC 14 emitted a zero-byte `main` | 1 |
+
+Use `--ignored` to select excluded cases or
 `--include-ignored` to include them in a normal selection. They still need
 to pass when run. See [the suite inventory](#expanded-compiler-suites) for
 overlap between LLVM and GCC.
@@ -196,12 +205,28 @@ unqualified. Both unqualified cases and Bald failures yield a nonzero exit.
 Failed runs print a directory with logs and failing objects. `--keep`
 retains successful cases too.
 
+#### GCC recipes
+
+The [generator](compiler_gcc.py) selects language modes, groups mixed C and
+C++ translation units, and adds libraries such as `-latomic` after the objects.
+It omits CRC dump requests and padding warnings unsupported by GCC 14.
+The programs still run their own checks. The harness does not evaluate
+DejaGNU diagnostics or compiler dump assertions.
+
+[Per-case options](fixtures/compiler-corpus/gcc-options.json) pin 97 programs
+to `-O0` where GCC 14 fails the default `-O2` run, including 89 torture tests
+that GCC exercises at multiple optimization levels. No explicit upstream
+optimization level is replaced. The file also selects C++14 for a legacy
+boolean increment test and opts 14 nested-function tests into an executable
+stack for GCC trampolines. These choices are fixed before either linker runs.
+Use `--opt 2` to retry an unoptimized case at the usual optimization level.
+
 #### Refreshing the catalog
 
 Run `uv run --script scripts/compiler-corpus.py index "$work"` with the
 LLVM tools on PATH to regenerate the catalog offline. This reuses the
 recorded exclusions and rejects changes in the discovered set. To update
-a source revision, change [the pins](compiler_sources.py), run
+a source revision, change [the pins](compiler_sources.py), review the per-case options, run
 `scripts/compiler-corpus.py pack "$work"` with uv and review the resulting
 manifest and archive. Keep the archive outside Git. The release-ready pair
 uses the `sources-any` naming convention in `kevinheavey/bald-artifacts`.

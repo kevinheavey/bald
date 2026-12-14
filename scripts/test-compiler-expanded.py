@@ -62,11 +62,45 @@ class ExpandedTests(unittest.TestCase):
         names = [case["name"] for case in cases]
         self.assertEqual(names, sorted(set(names)))
         self.assertEqual(len(cases), 10325)
-        self.assertEqual(sum("ignore" not in case for case in cases), 9271)
+        self.assertEqual(sum("ignore" not in case for case in cases), 9622)
         for case in cases:
             self.assertEqual(case["action"] == "lit", case["suite"] == "llvm")
             if "args" in case:
                 self.assertEqual(len(case["args"]), 1 + len(case.get("extra", [])), case["name"])
+
+    def test_pinned_gcc_variants(self):
+        _, *cases = map(json.loads, corpus.CATALOG.read_text().splitlines())
+        cases = {row["name"]: row for row in cases}
+        overrides = json.loads((corpus.FIXTURES / "gcc-options.json").read_text())
+        for flag, names in overrides.items():
+            self.assertEqual(names, sorted(set(names)))
+            for name in names:
+                with self.subTest(name=name):
+                    case = cases[name]
+                    if flag.startswith("-Wl,"):
+                        self.assertIn(flag, case["link"])
+                    else:
+                        for unit in case["args"]:
+                            self.assertIn(flag, unit)
+
+    def test_gcc_driver_options(self):
+        self.write("g++.dg/coroutines/test.C", "// { dg-do run }")
+        self.write("g++.dg/coroutines/new.C", '// { dg-do run } { dg-options "-std=c++23" }')
+        self.write("g++.dg/old.C", "// { dg-do run { target { c++11 && c++14_down } } }")
+        self.write("g++.dg/fp.C", "// { dg-do run { target { c++23 && float16_runtime } } }")
+        self.write("g++.dg/abi/both.C", '// { dg-do run } { dg-options "-x c" } { dg-additional-sources "part.c" }')
+        self.write("g++.dg/abi/part.c")
+        self.write("gcc.dg/atomic/test.c", "/* { dg-do link } */")
+        self.write("gcc.dg/plain.c", '/* { dg-do run } { dg-options "-fdump-tree-crc-details -O3" } */')
+        rows = {r["name"]: r for r in corpus.catalog(self.root, [], {})[1:]}
+        self.assertEqual(rows["g++.dg/coroutines/test.C"]["args"], [["-std=gnu++20"]])
+        self.assertEqual(rows["g++.dg/coroutines/new.C"]["args"], [["-std=c++23"]])
+        self.assertEqual(rows["g++.dg/old.C"]["args"], [["-std=gnu++14"]])
+        self.assertEqual(rows["g++.dg/fp.C"]["args"], [["-std=gnu++23"]])
+        self.assertEqual(rows["g++.dg/abi/both.C"]["args"], [[], ["-x", "c"]])
+        self.assertEqual(rows["gcc.dg/atomic/test.c"]["link"], ["-latomic"])
+        self.assertEqual(rows["gcc.dg/plain.c"]["args"], [["-O3"]])
+        self.assertNotIn("link", rows["gcc.dg/plain.c"])
 
     def test_generated_recipes_and_exclusions(self):
         self.write("gcc.dg/lto/foo_0.c", "/* { dg-lto-do assemble } */")
@@ -83,6 +117,16 @@ class ExpandedTests(unittest.TestCase):
         self.assertEqual(cases["gcc.dg/link.c"]["extra"], ["gcc.dg/extra.c"])
         self.assertEqual(cases["gcc.dg/link.c"]["ignore"], "reference LINK_FAIL")
         self.assertEqual(cases["SingleSource/test"]["action"], "lit")
+
+    def test_mixed_language_lto(self):
+        self.write("g++.dg/lto/example_0.C", "// { dg-lto-do run }")
+        self.write("g++.dg/lto/example_1.c", "/* { dg-options {-fcommon} } */")
+        self.write("g++.dg/lto/example_2.C")
+        self.write("g++.dg/lto/example_0.h")
+        _, row = corpus.catalog(self.root, [], {})
+        self.assertEqual(row["extra"], ["g++.dg/lto/example_1.c", "g++.dg/lto/example_2.C"])
+        self.assertEqual(row["args"], [["-flto"], ["-flto", "-fcommon", "-x", "c"], ["-flto"]])
+        self.assertTrue(row["gnu"])
 
     def test_corrupt_bundle_never_reaches_extraction(self):
         part, = json.loads(corpus.MANIFEST.read_text())["parts"]
@@ -118,9 +162,9 @@ class ExpandedTests(unittest.TestCase):
                 ("good", driver, b"output\n", "PASS"),
                 ("bad", driver, b"other", "OUTPUT_MISMATCH"),
                 ("wrong-driver", "/bin/true", b"", "DRIVER_FAIL")):
-            result = gcc.link(self.root / name, prefix, tool, ["-x", "c++"], [], True, expected, 2)
+            result = gcc.link(self.root / name, prefix, tool, ["-x", "c++", "-latomic"], ["a.o"], True, expected, 2)
             self.assertEqual(result["status"], status)
-        self.assertIn(b"-x\0none\0", (self.root / "good/link.argv").read_bytes())
+        self.assertIn(b"-x\0none\0a.o\0-latomic\0-lm\0", (self.root / "good/link.argv").read_bytes())
 
     @staticmethod
     def compile_one(directory, step, argv, timeout):

@@ -71,7 +71,7 @@ def pack(work, offline):
 
 
 def ignore_reason(name):
-    if name in ("gcc.dg/torture/pr121370.c", "gcc.dg/tree-ssa/ssa-fre-116.c"):
+    if name == "gcc.dg/tree-ssa/ssa-fre-116.c":
         return "GCC 14 produced an empty main"
     return None
 

@@ -2123,19 +2123,19 @@
 {"name":"g++.dg/abi/covariant5.C","suite":"dg","action":"run"}
 {"name":"g++.dg/abi/empty10.C","suite":"dg","action":"run","args":[["-fabi-version=0","-w"]],"ignore":"reference RUN_FAIL"}
 {"name":"g++.dg/abi/empty11.C","suite":"dg","action":"run","args":[["-w","-fabi-version=0"]]}
-{"name":"g++.dg/abi/empty12.C","suite":"dg","action":"run","args":[["-Wabi=11","-x","c","-Wno-complain-wrong-lang"],["-Wabi=11","-x","c","-Wno-complain-wrong-lang"]],"extra":["g++.dg/abi/empty12a.c"],"ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/abi/empty13.C","suite":"dg","action":"run","args":[["-x","c","-fabi-version=11","-Wno-complain-wrong-lang"],["-x","c","-fabi-version=11","-Wno-complain-wrong-lang"]],"extra":["g++.dg/abi/empty13a.c"],"ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/abi/empty14.C","suite":"dg","action":"run","args":[["-Wabi=11","-x","c","-Wno-complain-wrong-lang"],["-Wabi=11","-x","c","-Wno-complain-wrong-lang"]],"extra":["g++.dg/abi/empty14a.c"],"ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/abi/empty15.C","suite":"dg","action":"run","args":[["-Wabi=11","-x","c","-Wno-complain-wrong-lang"],["-Wabi=11","-x","c","-Wno-complain-wrong-lang"]],"extra":["g++.dg/abi/empty15a.c"],"ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/abi/empty16.C","suite":"dg","action":"run","args":[["-Wabi=11","-x","c","-Wno-complain-wrong-lang"],["-Wabi=11","-x","c","-Wno-complain-wrong-lang"]],"extra":["g++.dg/abi/empty16a.c"],"ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/abi/empty17.C","suite":"dg","action":"run","args":[["-Wabi=11","-x","c","-Wno-complain-wrong-lang"],["-Wabi=11","-x","c","-Wno-complain-wrong-lang"]],"extra":["g++.dg/abi/empty17a.c"],"ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/abi/empty18.C","suite":"dg","action":"run","args":[["-Wabi=11","-x","c","-Wno-complain-wrong-lang"],["-Wabi=11","-x","c","-Wno-complain-wrong-lang"]],"extra":["g++.dg/abi/empty18a.c"],"ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/abi/empty19.C","suite":"dg","action":"run","args":[["-Wabi=11","-x","c","-Wno-complain-wrong-lang"],["-Wabi=11","-x","c","-Wno-complain-wrong-lang"]],"extra":["g++.dg/abi/empty19a.c"],"ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/abi/empty22.C","suite":"dg","action":"run","args":[["-Wabi=11","-x","c","-Wno-complain-wrong-lang"],["-Wabi=11","-x","c","-Wno-complain-wrong-lang"]],"extra":["g++.dg/abi/empty22a.c"],"ignore":"reference COMPILE_FAIL"}
+{"name":"g++.dg/abi/empty12.C","suite":"dg","action":"run","args":[["-Wabi=11","-Wno-complain-wrong-lang"],["-Wabi=11","-x","c","-Wno-complain-wrong-lang"]],"extra":["g++.dg/abi/empty12a.c"]}
+{"name":"g++.dg/abi/empty13.C","suite":"dg","action":"run","args":[["-fabi-version=11","-Wno-complain-wrong-lang"],["-x","c","-fabi-version=11","-Wno-complain-wrong-lang"]],"extra":["g++.dg/abi/empty13a.c"]}
+{"name":"g++.dg/abi/empty14.C","suite":"dg","action":"run","args":[["-Wabi=11","-Wno-complain-wrong-lang"],["-Wabi=11","-x","c","-Wno-complain-wrong-lang"]],"extra":["g++.dg/abi/empty14a.c"]}
+{"name":"g++.dg/abi/empty15.C","suite":"dg","action":"run","args":[["-Wabi=11","-Wno-complain-wrong-lang"],["-Wabi=11","-x","c","-Wno-complain-wrong-lang"]],"extra":["g++.dg/abi/empty15a.c"]}
+{"name":"g++.dg/abi/empty16.C","suite":"dg","action":"run","args":[["-Wabi=11","-Wno-complain-wrong-lang"],["-Wabi=11","-x","c","-Wno-complain-wrong-lang"]],"extra":["g++.dg/abi/empty16a.c"]}
+{"name":"g++.dg/abi/empty17.C","suite":"dg","action":"run","args":[["-Wabi=11","-Wno-complain-wrong-lang"],["-Wabi=11","-x","c","-Wno-complain-wrong-lang"]],"extra":["g++.dg/abi/empty17a.c"]}
+{"name":"g++.dg/abi/empty18.C","suite":"dg","action":"run","args":[["-Wabi=11","-Wno-complain-wrong-lang"],["-Wabi=11","-x","c","-Wno-complain-wrong-lang"]],"extra":["g++.dg/abi/empty18a.c"]}
+{"name":"g++.dg/abi/empty19.C","suite":"dg","action":"run","args":[["-Wabi=11","-Wno-complain-wrong-lang"],["-Wabi=11","-x","c","-Wno-complain-wrong-lang"]],"extra":["g++.dg/abi/empty19a.c"]}
+{"name":"g++.dg/abi/empty22.C","suite":"dg","action":"run","args":[["-Wabi=11","-Wno-complain-wrong-lang"],["-Wabi=11","-x","c","-Wno-complain-wrong-lang"]],"extra":["g++.dg/abi/empty22a.c"]}
 {"name":"g++.dg/abi/empty23.C","suite":"dg","action":"run","args":[["-Wabi=11"]]}
 {"name":"g++.dg/abi/empty24.C","suite":"dg","action":"run","args":[["-Wabi=11"]]}
-{"name":"g++.dg/abi/empty25.C","suite":"dg","action":"run","args":[["-Wabi=11","-x","c","-Wno-complain-wrong-lang"],["-Wabi=11","-x","c","-Wno-complain-wrong-lang"]],"extra":["g++.dg/abi/empty25a.c"],"ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/abi/empty26.C","suite":"dg","action":"run","args":[["-Wabi=11","-x","c","-Wno-complain-wrong-lang"],["-Wabi=11","-x","c","-Wno-complain-wrong-lang"]],"extra":["g++.dg/abi/empty26a.c"],"ignore":"reference COMPILE_FAIL"}
+{"name":"g++.dg/abi/empty25.C","suite":"dg","action":"run","args":[["-Wabi=11","-Wno-complain-wrong-lang"],["-Wabi=11","-x","c","-Wno-complain-wrong-lang"]],"extra":["g++.dg/abi/empty25a.c"]}
+{"name":"g++.dg/abi/empty26.C","suite":"dg","action":"run","args":[["-Wabi=11","-Wno-complain-wrong-lang"],["-Wabi=11","-x","c","-Wno-complain-wrong-lang"]],"extra":["g++.dg/abi/empty26a.c"]}
 {"name":"g++.dg/abi/empty30.C","suite":"dg","action":"link"}
 {"name":"g++.dg/abi/empty4.C","suite":"dg","action":"run"}
 {"name":"g++.dg/abi/empty7.C","suite":"dg","action":"run","args":[["-fabi-version=0"]],"ignore":"reference RUN_FAIL"}
@@ -2308,156 +2308,156 @@
 {"name":"g++.dg/conversion/cond4.C","suite":"dg","action":"run"}
 {"name":"g++.dg/conversion/enum1.C","suite":"dg","action":"run","args":[["-O2","-finline-functions"]]}
 {"name":"g++.dg/conversion/ptrmem8.C","suite":"dg","action":"run"}
-{"name":"g++.dg/coroutines/pr100611.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/pr101367.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/pr101976.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
+{"name":"g++.dg/coroutines/pr100611.C","suite":"dg","action":"run","args":[["-std=gnu++20"]],"ignore":"reference UNSTABLE_OUTPUT"}
+{"name":"g++.dg/coroutines/pr101367.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/pr101976.C","suite":"dg","action":"run","args":[["-std=gnu++20"]],"ignore":"reference UNSTABLE_OUTPUT"}
 {"name":"g++.dg/coroutines/pr106188.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
-{"name":"g++.dg/coroutines/pr110855.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
+{"name":"g++.dg/coroutines/pr110855.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
 {"name":"g++.dg/coroutines/pr110871.C","suite":"dg","action":"run","args":[["-std=gnu++26","-fcontracts","-fcontract-evaluation-semantic=observe"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/pr116506.C","suite":"dg","action":"run","args":[["-fno-exceptions"]],"ignore":"reference COMPILE_FAIL"}
+{"name":"g++.dg/coroutines/pr116506.C","suite":"dg","action":"run","args":[["-std=gnu++20","-fno-exceptions"]]}
 {"name":"g++.dg/coroutines/pr123975.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
 {"name":"g++.dg/coroutines/pr125376.C","suite":"dg","action":"run","args":[["-std=gnu++26"]],"ignore":"reference RUN_FAIL"}
-{"name":"g++.dg/coroutines/pr95477.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/pr95520.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/pr95599.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/pr95711.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/pr97587.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/pr99576_1.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/pr99576_2.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
+{"name":"g++.dg/coroutines/pr95477.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/pr95520.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/pr95599.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/pr95711.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/pr97587.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/pr99576_1.C","suite":"dg","action":"run","args":[["-std=gnu++20"]],"ignore":"reference UNSTABLE_OUTPUT"}
+{"name":"g++.dg/coroutines/pr99576_2.C","suite":"dg","action":"run","args":[["-std=gnu++20"]],"ignore":"reference UNSTABLE_OUTPUT"}
 {"name":"g++.dg/coroutines/range-for1.C","suite":"dg","action":"run","args":[["-std=gnu++20","-frange-for-ext-temps"]],"ignore":"reference COMPILE_FAIL"}
 {"name":"g++.dg/coroutines/range-for2.C","suite":"dg","action":"run","args":[["-std=c++23","-O2"]],"ignore":"reference RUN_FAIL"}
-{"name":"g++.dg/coroutines/symmetric-transfer-00-basic.C","suite":"dg","action":"run","args":[["-O2"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/alloc-00-gro-on-alloc-fail.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/alloc-01-overload-newdel.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/alloc-02-fail-new-grooaf-check.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/alloc-03-overload-new-1.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/alloc-04-overload-del-use-two-args.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/call-00-co-aw-arg.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/call-01-multiple-co-aw.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/call-02-temp-co-aw.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/call-03-temp-ref-co-aw.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/class-00-co-ret.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/class-01-co-ret-parm.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/class-02-templ-parm.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/class-03-operator-templ-parm.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/class-04-lambda-1.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/class-05-lambda-capture-copy-local.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/class-06-lambda-capture-ref.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/class-07-data-member.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-await-00-trivial.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-await-01-with-value.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-await-02-xform.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-await-03-rhs-op.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-await-04-control-flow.C","suite":"dg","action":"run","args":[["-Wno-unused-label"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-await-05-loop.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-await-06-ovl.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-await-07-tmpl.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-await-08-cascade.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-await-09-pair.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-await-10-template-fn-arg.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-await-11-forwarding.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-await-12-operator-2.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-await-13-return-ref.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-await-14-return-ref-to-auto.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-await-15-return-non-triv.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-await-17-capture-comp-ref.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-await-18-if-cond.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-await-19-while-cond.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-await-20-do-while-cond.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-await-21-switch-value.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-await-22-truth-and-of-if.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-await-24-for-init.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-await-25-for-condition.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-await-26-for-iteration-expr.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-ret-00-void-return-is-ready.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-ret-01-void-return-is-suspend.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-ret-03-different-GRO-type.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-ret-04-GRO-nontriv.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-ret-05-return-value.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-ret-06-template-promise-val-1.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-ret-07-void-cast-expr.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-ret-08-template-cast-ret.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-ret-09-bool-await-susp.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-ret-10-expression-evaluates-once.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-ret-11-co-ret-co-await.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-ret-12-co-ret-fun-co-await.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-ret-13-template-2.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-ret-14-template-3.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-ret-15-default-return_void.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-ret-16-simple-control-flow.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-ret-17-void-ret-coro.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-yield-00-triv.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-yield-01-multi.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-yield-02-loop.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-yield-03-tmpl-nondependent.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-yield-03-tmpl.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-yield-04-complex-local-state.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-yield-05-co-aw.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-yield-06-fun-parm.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-yield-07-template-fn-param.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-yield-08-more-refs.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/co-yield-09-more-templ-refs.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/exceptions-test-0.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/exceptions-test-01-n4849-a.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/func-params-00.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/func-params-01.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/func-params-02.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/func-params-03.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/func-params-04.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/func-params-05.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/func-params-06.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/func-params-07.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/func-params-08.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/func-params-09-awaitable-parms.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/lambda-00-co-ret.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/lambda-01-co-ret-parm.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/lambda-02-co-yield-values.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/lambda-03-auto-parm-1.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
+{"name":"g++.dg/coroutines/symmetric-transfer-00-basic.C","suite":"dg","action":"run","args":[["-std=gnu++20","-O2"]]}
+{"name":"g++.dg/coroutines/torture/alloc-00-gro-on-alloc-fail.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/alloc-01-overload-newdel.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/alloc-02-fail-new-grooaf-check.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/alloc-03-overload-new-1.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/alloc-04-overload-del-use-two-args.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/call-00-co-aw-arg.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/call-01-multiple-co-aw.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/call-02-temp-co-aw.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/call-03-temp-ref-co-aw.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/class-00-co-ret.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/class-01-co-ret-parm.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/class-02-templ-parm.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/class-03-operator-templ-parm.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/class-04-lambda-1.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/class-05-lambda-capture-copy-local.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/class-06-lambda-capture-ref.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/class-07-data-member.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-await-00-trivial.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-await-01-with-value.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-await-02-xform.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-await-03-rhs-op.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-await-04-control-flow.C","suite":"dg","action":"run","args":[["-std=gnu++20","-Wno-unused-label"]]}
+{"name":"g++.dg/coroutines/torture/co-await-05-loop.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-await-06-ovl.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-await-07-tmpl.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-await-08-cascade.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-await-09-pair.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-await-10-template-fn-arg.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-await-11-forwarding.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-await-12-operator-2.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-await-13-return-ref.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-await-14-return-ref-to-auto.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-await-15-return-non-triv.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-await-17-capture-comp-ref.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-await-18-if-cond.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-await-19-while-cond.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-await-20-do-while-cond.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-await-21-switch-value.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-await-22-truth-and-of-if.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-await-24-for-init.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-await-25-for-condition.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-await-26-for-iteration-expr.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-ret-00-void-return-is-ready.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-ret-01-void-return-is-suspend.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-ret-03-different-GRO-type.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-ret-04-GRO-nontriv.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-ret-05-return-value.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-ret-06-template-promise-val-1.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-ret-07-void-cast-expr.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-ret-08-template-cast-ret.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-ret-09-bool-await-susp.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-ret-10-expression-evaluates-once.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-ret-11-co-ret-co-await.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-ret-12-co-ret-fun-co-await.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-ret-13-template-2.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-ret-14-template-3.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-ret-15-default-return_void.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-ret-16-simple-control-flow.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-ret-17-void-ret-coro.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-yield-00-triv.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-yield-01-multi.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-yield-02-loop.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-yield-03-tmpl-nondependent.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-yield-03-tmpl.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-yield-04-complex-local-state.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-yield-05-co-aw.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-yield-06-fun-parm.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-yield-07-template-fn-param.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-yield-08-more-refs.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/co-yield-09-more-templ-refs.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/exceptions-test-0.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/exceptions-test-01-n4849-a.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/func-params-00.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/func-params-01.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/func-params-02.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/func-params-03.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/func-params-04.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/func-params-05.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/func-params-06.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/func-params-07.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/func-params-08.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/func-params-09-awaitable-parms.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/lambda-00-co-ret.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/lambda-01-co-ret-parm.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/lambda-02-co-yield-values.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/lambda-03-auto-parm-1.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
 {"name":"g++.dg/coroutines/torture/lambda-04-templ-parm.C","suite":"dg","action":"run","args":[["-std=c++2a"]]}
-{"name":"g++.dg/coroutines/torture/lambda-05-capture-copy-local.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/lambda-06-multi-capture.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/lambda-07-multi-yield.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/lambda-08-co-ret-parm-ref.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/lambda-09-init-captures.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/lambda-10-mutable.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/local-var-00-const.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/local-var-01-single.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/local-var-02-conditional.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/local-var-03-with-awaits.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/local-var-04-hiding-nested-scopes.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/local-var-05-awaitable.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/local-var-06-structured-binding.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/mid-suspend-destruction-0.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/pr103953.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/pr113773.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
+{"name":"g++.dg/coroutines/torture/lambda-05-capture-copy-local.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/lambda-06-multi-capture.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/lambda-07-multi-yield.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/lambda-08-co-ret-parm-ref.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/lambda-09-init-captures.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/lambda-10-mutable.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/local-var-00-const.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/local-var-01-single.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/local-var-02-conditional.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/local-var-03-with-awaits.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/local-var-04-hiding-nested-scopes.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/local-var-05-awaitable.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/local-var-06-structured-binding.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/mid-suspend-destruction-0.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/pr103953.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/pr113773.C","suite":"dg","action":"run","args":[["-std=gnu++20"]],"ignore":"reference RUN_FAIL"}
 {"name":"g++.dg/coroutines/torture/pr115905.C","suite":"dg","action":"run","args":[["-std=c++20"]],"ignore":"reference RUN_FAIL"}
-{"name":"g++.dg/coroutines/torture/pr115908.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
+{"name":"g++.dg/coroutines/torture/pr115908.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
 {"name":"g++.dg/coroutines/torture/pr119916.C","suite":"dg","action":"run","args":[["-std=c++23"]]}
-{"name":"g++.dg/coroutines/torture/pr120243-unhandled-1.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/pr120243-unhandled-2.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/pr121219.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/pr95003.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/pr95519-00-return_void.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/pr95519-01-initial-suspend.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/pr95519-02-final_suspend.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/pr95519-03-return-value.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/pr95519-04-yield-value.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/pr95519-05-gro.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/pr95519-06-grooaf.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/pr95519-07-unhandled-exception.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/pr95615-00-nothing-throws.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/pr95615-01-promise-ctor-throws.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/pr95615-02-get-return-object-throws.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/pr95615-03-initial-suspend-throws.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/pr95615-04-initial-await-ready-throws.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/pr95615-05-initial-await-suspend-throws.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/pr95615-06-initial-await-resume-throws.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/pr95615-07-body-throws.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/pr95615-08-initial-suspend-throws-uhe-throws.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/pr95615-09-body-throws-uhe-throws.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/pr98704.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/special-termination-00-sync-completion.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/coroutines/torture/special-termination-01-self-destruct.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
+{"name":"g++.dg/coroutines/torture/pr120243-unhandled-1.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/pr120243-unhandled-2.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/pr121219.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/pr95003.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/pr95519-00-return_void.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/pr95519-01-initial-suspend.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/pr95519-02-final_suspend.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/pr95519-03-return-value.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/pr95519-04-yield-value.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/pr95519-05-gro.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/pr95519-06-grooaf.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/pr95519-07-unhandled-exception.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/pr95615-00-nothing-throws.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/pr95615-01-promise-ctor-throws.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/pr95615-02-get-return-object-throws.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/pr95615-03-initial-suspend-throws.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/pr95615-04-initial-await-ready-throws.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/pr95615-05-initial-await-suspend-throws.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/pr95615-06-initial-await-resume-throws.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/pr95615-07-body-throws.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/pr95615-08-initial-suspend-throws-uhe-throws.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/pr95615-09-body-throws-uhe-throws.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/pr98704.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/special-termination-00-sync-completion.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
+{"name":"g++.dg/coroutines/torture/special-termination-01-self-destruct.C","suite":"dg","action":"run","args":[["-std=gnu++20"]]}
 {"name":"g++.dg/cpp/embed-10.C","suite":"dg","action":"run","args":[["-std=gnu++23","--embed-dir=${srcdir}/c-c++-common/cpp/embed-dir"]],"ignore":"reference COMPILE_FAIL"}
 {"name":"g++.dg/cpp/embed-11.C","suite":"dg","action":"run","args":[["-Wunused-value"]],"ignore":"reference COMPILE_FAIL"}
 {"name":"g++.dg/cpp/embed-13.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
@@ -2622,7 +2622,7 @@
 {"name":"g++.dg/cpp0x/noexcept03.C","suite":"dg","action":"run","args":[["-Wnoexcept"]]}
 {"name":"g++.dg/cpp0x/noexcept04.C","suite":"dg","action":"run"}
 {"name":"g++.dg/cpp0x/noexcept06.C","suite":"dg","action":"run","args":[["-Wno-terminate"]]}
-{"name":"g++.dg/cpp0x/noexcept07.C","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"g++.dg/cpp0x/noexcept07.C","suite":"dg","action":"run","args":[["-std=gnu++14"]]}
 {"name":"g++.dg/cpp0x/nolinkage1.C","suite":"dg","action":"link","extra":["g++.dg/cpp0x/nolinkage1a.cc"]}
 {"name":"g++.dg/cpp0x/nsdmi-defer4.C","suite":"dg","action":"run"}
 {"name":"g++.dg/cpp0x/nsdmi-eh1.C","suite":"dg","action":"run"}
@@ -2771,9 +2771,9 @@
 {"name":"g++.dg/cpp1z/aligned-new2.C","suite":"dg","action":"run"}
 {"name":"g++.dg/cpp1z/aligned-new3.C","suite":"dg","action":"run"}
 {"name":"g++.dg/cpp1z/aligned-new5.C","suite":"dg","action":"run","args":[["-faligned-new"]]}
-{"name":"g++.dg/cpp1z/aligned-new6.C","suite":"dg","action":"run","args":[["-faligned-new","-W","-Wall","-Wno-aligned-new"]]}
+{"name":"g++.dg/cpp1z/aligned-new6.C","suite":"dg","action":"run","args":[["-std=gnu++14","-faligned-new","-W","-Wall","-Wno-aligned-new"]]}
 {"name":"g++.dg/cpp1z/aligned-new8.C","suite":"dg","action":"run"}
-{"name":"g++.dg/cpp1z/aligned-new9.C","suite":"dg","action":"run","args":[["-faligned-new=2"]],"ignore":"reference RUN_FAIL"}
+{"name":"g++.dg/cpp1z/aligned-new9.C","suite":"dg","action":"run","args":[["-O0","-faligned-new=2"]]}
 {"name":"g++.dg/cpp1z/array-condition-expr.C","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
 {"name":"g++.dg/cpp1z/byte1.C","suite":"dg","action":"run","args":[["-O3"]]}
 {"name":"g++.dg/cpp1z/constexpr-if17.C","suite":"dg","action":"run"}
@@ -2848,12 +2848,12 @@
 {"name":"g++.dg/cpp23/explicit-obj-lambda5.C","suite":"dg","action":"run","args":[["-std=gnu++23"]]}
 {"name":"g++.dg/cpp23/explicit-obj-lambda8.C","suite":"dg","action":"run","args":[["-std=gnu++23"]]}
 {"name":"g++.dg/cpp23/explicit-obj-lambda9.C","suite":"dg","action":"run","args":[["-std=gnu++23"]]}
-{"name":"g++.dg/cpp23/ext-floating10.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
+{"name":"g++.dg/cpp23/ext-floating10.C","suite":"dg","action":"run","args":[["-std=gnu++23"]]}
 {"name":"g++.dg/cpp23/ext-floating13.C","suite":"dg","action":"link","args":[["-std=gnu++23"]]}
 {"name":"g++.dg/cpp23/ext-floating14.C","suite":"dg","action":"run","args":[["-std=gnu++23","-fexcess-precision=standard"]]}
-{"name":"g++.dg/cpp23/ext-floating7.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/cpp23/ext-floating8.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/cpp23/ext-floating9.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
+{"name":"g++.dg/cpp23/ext-floating7.C","suite":"dg","action":"run","args":[["-std=gnu++23"]]}
+{"name":"g++.dg/cpp23/ext-floating8.C","suite":"dg","action":"run","args":[["-std=gnu++23"]]}
+{"name":"g++.dg/cpp23/ext-floating9.C","suite":"dg","action":"run","args":[["-std=gnu++23"]]}
 {"name":"g++.dg/cpp23/pr117287-attr.C","suite":"dg","action":"run","args":[["-std=gnu++23","-O2","--param=logical-op-non-short-circuit=0"]]}
 {"name":"g++.dg/cpp23/range-for1.C","suite":"dg","action":"run"}
 {"name":"g++.dg/cpp23/range-for2.C","suite":"dg","action":"run"}
@@ -3067,7 +3067,7 @@
 {"name":"g++.dg/eh/ehopt1.C","suite":"dg","action":"run"}
 {"name":"g++.dg/eh/elide1.C","suite":"dg","action":"run"}
 {"name":"g++.dg/eh/elide2.C","suite":"dg","action":"run"}
-{"name":"g++.dg/eh/filter1.C","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"g++.dg/eh/filter1.C","suite":"dg","action":"run","args":[["-O0"]]}
 {"name":"g++.dg/eh/filter2.C","suite":"dg","action":"run","args":[["-O"]]}
 {"name":"g++.dg/eh/forced1.C","suite":"dg","action":"run"}
 {"name":"g++.dg/eh/forced2.C","suite":"dg","action":"run"}
@@ -3111,7 +3111,7 @@
 {"name":"g++.dg/eh/throw5.C","suite":"dg","action":"run"}
 {"name":"g++.dg/eh/uncaught1.C","suite":"dg","action":"run","args":[["-Wno-deprecated"]]}
 {"name":"g++.dg/eh/uncaught4.C","suite":"dg","action":"run","args":[["-Wno-deprecated"]]}
-{"name":"g++.dg/eh/unexpected1.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
+{"name":"g++.dg/eh/unexpected1.C","suite":"dg","action":"run","args":[["-std=gnu++14"]]}
 {"name":"g++.dg/eh/unwind-direct.C","suite":"dg","action":"run","args":[["-Wl,-Bdirect"]],"ignore":"reference LINK_FAIL"}
 {"name":"g++.dg/eh/weak1.C","suite":"dg","action":"run","args":[["-O2"],["-O2"]],"extra":["g++.dg/eh/weak1-a.cc"]}
 {"name":"g++.dg/expr/anew1.C","suite":"dg","action":"run"}
@@ -3119,12 +3119,12 @@
 {"name":"g++.dg/expr/anew3.C","suite":"dg","action":"run"}
 {"name":"g++.dg/expr/anew4.C","suite":"dg","action":"run"}
 {"name":"g++.dg/expr/assign1.C","suite":"dg","action":"run"}
-{"name":"g++.dg/expr/bitfield4.C","suite":"dg","action":"link","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/expr/bitfield5.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
+{"name":"g++.dg/expr/bitfield4.C","suite":"dg","action":"link","args":[["-std=gnu++14"]]}
+{"name":"g++.dg/expr/bitfield5.C","suite":"dg","action":"run","args":[["-std=gnu++14"]]}
 {"name":"g++.dg/expr/bitfield8.C","suite":"dg","action":"run"}
 {"name":"g++.dg/expr/bitfield9.C","suite":"dg","action":"run","args":[["-Wno-overflow"]]}
-{"name":"g++.dg/expr/bool1.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"g++.dg/expr/bool3.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
+{"name":"g++.dg/expr/bool1.C","suite":"dg","action":"run","args":[["-std=gnu++14"]]}
+{"name":"g++.dg/expr/bool3.C","suite":"dg","action":"run","args":[["-std=gnu++14"]]}
 {"name":"g++.dg/expr/cast4.C","suite":"dg","action":"run"}
 {"name":"g++.dg/expr/comma1.C","suite":"dg","action":"run"}
 {"name":"g++.dg/expr/compound-asn1.C","suite":"dg","action":"run","args":[["-Wsequence-point"]]}
@@ -3390,7 +3390,7 @@
 {"name":"g++.dg/init/const14.C","suite":"dg","action":"run","args":[["-fmerge-all-constants"]]}
 {"name":"g++.dg/init/const3.C","suite":"dg","action":"run"}
 {"name":"g++.dg/init/const6.C","suite":"dg","action":"run","args":[["-O2"]]}
-{"name":"g++.dg/init/copy3.C","suite":"dg","action":"run","args":[["-fno-elide-constructors"]],"ignore":"reference RUN_FAIL"}
+{"name":"g++.dg/init/copy3.C","suite":"dg","action":"run","args":[["-std=gnu++14","-fno-elide-constructors"]]}
 {"name":"g++.dg/init/copy5.C","suite":"dg","action":"run","args":[["-O2"]]}
 {"name":"g++.dg/init/ctor1.C","suite":"dg","action":"run"}
 {"name":"g++.dg/init/ctor2.C","suite":"dg","action":"run"}
@@ -3427,7 +3427,7 @@
 {"name":"g++.dg/init/new31.C","suite":"dg","action":"run","args":[["-Wuninitialized"]]}
 {"name":"g++.dg/init/new36.C","suite":"dg","action":"run"}
 {"name":"g++.dg/init/new39.C","suite":"dg","action":"run"}
-{"name":"g++.dg/init/new40.C","suite":"dg","action":"run","args":[["-std=c++03"]],"ignore":"reference RUN_FAIL"}
+{"name":"g++.dg/init/new40.C","suite":"dg","action":"run","args":[["-O0","-std=c++03"]]}
 {"name":"g++.dg/init/new41.C","suite":"dg","action":"run"}
 {"name":"g++.dg/init/new42.C","suite":"dg","action":"run"}
 {"name":"g++.dg/init/new5.C","suite":"dg","action":"run"}
@@ -3618,7 +3618,7 @@
 {"name":"g++.dg/lto/20100423-2_0.C","suite":"lto","action":"link","args":[["-flto","-g","-r","-nostdlib"]],"link":["-no-pie"],"gnu":true}
 {"name":"g++.dg/lto/20100423-3_0.C","suite":"lto","action":"link","args":[["-flto","-g","-r","-nostdlib"]],"link":["-no-pie"],"gnu":true}
 {"name":"g++.dg/lto/20100519-1_0.C","suite":"lto","action":"link","args":[["-flto"]],"gnu":true}
-{"name":"g++.dg/lto/20100603-1_0.C","suite":"lto","action":"link","args":[["-flto"]],"link":["-Wno-lto-type-mismatch"],"gnu":true,"ignore":"reference LINK_FAIL"}
+{"name":"g++.dg/lto/20100603-1_0.C","suite":"lto","action":"link","args":[["-flto"],["-flto","-x","c"]],"extra":["g++.dg/lto/20100603-1_1.c"],"link":["-Wno-lto-type-mismatch"],"gnu":true}
 {"name":"g++.dg/lto/20100721-1_0.C","suite":"lto","action":"link","args":[["-flto","-r","-nostdlib"]],"link":["-no-pie"],"gnu":true}
 {"name":"g++.dg/lto/20100722-1_0.C","suite":"lto","action":"link","args":[["-flto","-r","-nostdlib"]],"link":["-no-pie"],"gnu":true}
 {"name":"g++.dg/lto/20100723-1_0.C","suite":"lto","action":"link","args":[["-fcompare-debug","-flto","-flto-partition=none"]],"gnu":true}
@@ -3633,13 +3633,13 @@
 {"name":"g++.dg/lto/20101015-1_0.C","suite":"lto","action":"link","args":[["-flto","-r","-nostdlib"]],"link":["-no-pie"],"gnu":true}
 {"name":"g++.dg/lto/20101015-2_0.C","suite":"lto","action":"link","args":[["-flto"]],"link":["-r","-nostdlib","-flinker-output=nolto-rel","-no-pie"],"gnu":true}
 {"name":"g++.dg/lto/20101020-1_0.C","suite":"lto","action":"link","args":[["-flto"],["-flto"]],"extra":["g++.dg/lto/20101020-1_1.C"],"gnu":true}
-{"name":"g++.dg/lto/20101126-1_0.C","suite":"lto","action":"run","args":[["-flto"]],"gnu":true,"ignore":"reference LINK_FAIL"}
+{"name":"g++.dg/lto/20101126-1_0.C","suite":"lto","action":"run","args":[["-flto"],["-flto","-x","c"]],"extra":["g++.dg/lto/20101126-1_1.c"],"gnu":true}
 {"name":"g++.dg/lto/20110311-1_0.C","suite":"lto","action":"link","args":[["-flto"]],"link":["-r","-nostdlib","-flinker-output=nolto-rel","-no-pie"],"gnu":true}
 {"name":"g++.dg/lto/alias-1_0.C","suite":"lto","action":"run","args":[["-O3","-flto"],["-O3","-flto"]],"extra":["g++.dg/lto/alias-1_1.C"],"gnu":true}
 {"name":"g++.dg/lto/alias-2_0.C","suite":"lto","action":"run","args":[["-O3","-flto"],["-O3","-flto"]],"extra":["g++.dg/lto/alias-2_1.C"],"gnu":true}
-{"name":"g++.dg/lto/alias-3_0.C","suite":"lto","action":"run","args":[["-O3","-flto","-fno-early-inlining"]],"gnu":true,"ignore":"reference LINK_FAIL"}
+{"name":"g++.dg/lto/alias-3_0.C","suite":"lto","action":"run","args":[["-O3","-flto","-fno-early-inlining"],["-O3","-flto","-fno-early-inlining","-x","c"]],"extra":["g++.dg/lto/alias-3_1.c"],"gnu":true}
 {"name":"g++.dg/lto/alias-4_0.C","suite":"lto","action":"run","args":[["-O3","-flto","-fno-early-inlining","-fdump-ipa-cgraph"]],"gnu":true}
-{"name":"g++.dg/lto/alias-5_0.C","suite":"lto","action":"run","args":[["-O3","-flto"],["-O3","-flto"]],"extra":["g++.dg/lto/alias-5_1.C"],"gnu":true,"ignore":"reference LINK_FAIL"}
+{"name":"g++.dg/lto/alias-5_0.C","suite":"lto","action":"run","args":[["-O3","-flto"],["-O3","-flto"],["-O3","-flto","-x","c"]],"extra":["g++.dg/lto/alias-5_1.C","g++.dg/lto/alias-5_2.c"],"gnu":true}
 {"name":"g++.dg/lto/alignas1_0.C","suite":"lto","action":"link","args":[["-flto","-r","-nostdlib"]],"link":["-no-pie"],"gnu":true}
 {"name":"g++.dg/lto/devirt-13_0.C","suite":"lto","action":"run","args":[["-flto"]],"gnu":true}
 {"name":"g++.dg/lto/devirt-14_0.C","suite":"lto","action":"run","args":[["-flto"]],"gnu":true}
@@ -3670,7 +3670,7 @@
 {"name":"g++.dg/lto/odr-3_0.C","suite":"lto","action":"link","args":[["-flto"],["-flto"]],"extra":["g++.dg/lto/odr-3_1.C"],"gnu":true}
 {"name":"g++.dg/lto/odr-4_0.C","suite":"lto","action":"link","args":[["-O2","-flto"],["-O2","-flto"]],"extra":["g++.dg/lto/odr-4_1.C"],"gnu":true}
 {"name":"g++.dg/lto/odr-5_0.C","suite":"lto","action":"link","args":[["-flto"],["-flto"]],"extra":["g++.dg/lto/odr-5_1.C"],"gnu":true}
-{"name":"g++.dg/lto/odr-6_0.C","suite":"lto","action":"link","args":[["-flto"]],"gnu":true}
+{"name":"g++.dg/lto/odr-6_0.C","suite":"lto","action":"link","args":[["-flto"],["-flto","-fcommon","-x","c"]],"extra":["g++.dg/lto/odr-6_1.c"],"gnu":true}
 {"name":"g++.dg/lto/odr-7_0.C","suite":"lto","action":"link","args":[["-flto"],["-flto"]],"extra":["g++.dg/lto/odr-7_1.C"],"gnu":true}
 {"name":"g++.dg/lto/odr-8_0.C","suite":"lto","action":"link","args":[["-flto"],["-flto"]],"extra":["g++.dg/lto/odr-8_1.C"],"gnu":true}
 {"name":"g++.dg/lto/pr101396_0.C","suite":"lto","action":"link","args":[["-flto"],["-flto"]],"extra":["g++.dg/lto/pr101396_1.C"],"gnu":true}
@@ -3719,8 +3719,8 @@
 {"name":"g++.dg/lto/pr52400_0.C","suite":"lto","action":"run","args":[["-flto"]],"gnu":true}
 {"name":"g++.dg/lto/pr52605_0.C","suite":"lto","action":"link","args":[["-flto","-g"]],"gnu":true}
 {"name":"g++.dg/lto/pr53470_0.C","suite":"lto","action":"link","args":[["-g","-flto"]],"gnu":true}
-{"name":"g++.dg/lto/pr54625-1_0.c","suite":"lto","action":"link","args":[["-O0","-flto","-w","-std=gnu17"]],"link":["-r","-nostdlib","-flinker-output=nolto-rel","-no-pie"],"gnu":true}
-{"name":"g++.dg/lto/pr54625-2_0.c","suite":"lto","action":"link","args":[["-O0","-flto","-w","-std=gnu17"]],"link":["-r","-nostdlib","-flinker-output=nolto-rel","-no-pie"],"gnu":true}
+{"name":"g++.dg/lto/pr54625-1_0.c","suite":"lto","action":"link","args":[["-O0","-flto","-w","-std=gnu17"],["-O0","-flto","-w","-std=gnu17"]],"extra":["g++.dg/lto/pr54625-1_1.C"],"link":["-r","-nostdlib","-flinker-output=nolto-rel","-no-pie"],"gnu":true}
+{"name":"g++.dg/lto/pr54625-2_0.c","suite":"lto","action":"link","args":[["-O0","-flto","-w","-std=gnu17"],["-O0","-flto","-w","-std=gnu17"]],"extra":["g++.dg/lto/pr54625-2_1.C"],"link":["-r","-nostdlib","-flinker-output=nolto-rel","-no-pie"],"gnu":true}
 {"name":"g++.dg/lto/pr60150_0.C","suite":"lto","action":"run","args":[["-flto"],["-flto","-fno-lto"]],"extra":["g++.dg/lto/pr60150_1.C"],"gnu":true}
 {"name":"g++.dg/lto/pr60336_0.C","suite":"lto","action":"run","args":[["-flto"]],"gnu":true}
 {"name":"g++.dg/lto/pr60567_0.C","suite":"lto","action":"link","args":[["-flto","-fno-use-linker-plugin"]],"link":["-r","-no-pie"],"gnu":true}
@@ -3746,10 +3746,10 @@
 {"name":"g++.dg/lto/pr69589_0.C","suite":"lto","action":"link","args":[["-flto","-O2","-rdynamic","-Wno-return-type"],["-flto","-O2","-rdynamic","-Wno-return-type"]],"extra":["g++.dg/lto/pr69589_1.C"],"link":["-r","-nostdlib","-no-pie"],"gnu":true}
 {"name":"g++.dg/lto/pr70029_0.C","suite":"lto","action":"link","args":[["-flto","-r","-nostdlib"]],"link":["-no-pie"],"gnu":true}
 {"name":"g++.dg/lto/pr70929_0.C","suite":"lto","action":"run","args":[["-O3","-flto"],["-O3","-flto"]],"extra":["g++.dg/lto/pr70929_1.C"],"gnu":true}
-{"name":"g++.dg/lto/pr78472_0.c","suite":"lto","action":"link","args":[["-flto"]],"gnu":true}
-{"name":"g++.dg/lto/pr79000_0.C","suite":"lto","action":"link","args":[["-flto","-g"]],"link":["-r","-nostdlib","-no-pie"],"gnu":true}
+{"name":"g++.dg/lto/pr78472_0.c","suite":"lto","action":"link","args":[["-flto"],["-flto"]],"extra":["g++.dg/lto/pr78472_1.C"],"gnu":true}
+{"name":"g++.dg/lto/pr79000_0.C","suite":"lto","action":"link","args":[["-flto","-g"],["-flto","-g","-x","c"]],"extra":["g++.dg/lto/pr79000_1.c"],"link":["-r","-nostdlib","-no-pie"],"gnu":true}
 {"name":"g++.dg/lto/pr79050_0.C","suite":"lto","action":"link","args":[["-flto","-r","-nostdlib"]],"link":["-no-pie"],"gnu":true}
-{"name":"g++.dg/lto/pr79671_0.C","suite":"lto","action":"run","args":[["-flto"]],"gnu":true,"ignore":"reference LINK_FAIL"}
+{"name":"g++.dg/lto/pr79671_0.C","suite":"lto","action":"run","args":[["-flto"],["-flto","-x","c"]],"extra":["g++.dg/lto/pr79671_1.c"],"gnu":true}
 {"name":"g++.dg/lto/pr80287_0.C","suite":"lto","action":"run","args":[["-flto","-std=gnu++17"]],"gnu":true}
 {"name":"g++.dg/lto/pr81940_0.C","suite":"lto","action":"link","args":[["-O","-flto"]],"link":["-r","-nostdlib","-g","-no-pie"],"gnu":true}
 {"name":"g++.dg/lto/pr82027_0.C","suite":"lto","action":"run","args":[["-O3","-flto"]],"gnu":true}
@@ -4185,14 +4185,14 @@
 {"name":"g++.dg/torture/constexpr-array-string.C","suite":"dg","action":"run"}
 {"name":"g++.dg/torture/covariant-1.C","suite":"dg","action":"run"}
 {"name":"g++.dg/torture/except-1.C","suite":"dg","action":"run","args":[["-fexceptions","-fnon-call-exceptions","-fno-delete-dead-exceptions"]]}
-{"name":"g++.dg/torture/phiopt-factor-noncall-eh-1.C","suite":"dg","action":"run","args":[["-fnon-call-exceptions","-ftrapv"]],"ignore":"reference RUN_FAIL"}
+{"name":"g++.dg/torture/phiopt-factor-noncall-eh-1.C","suite":"dg","action":"run","args":[["-O0","-fnon-call-exceptions","-ftrapv"]]}
 {"name":"g++.dg/torture/pr100382.C","suite":"dg","action":"run","args":[["-fno-delete-dead-exceptions"]]}
 {"name":"g++.dg/torture/pr101256.C","suite":"dg","action":"run"}
 {"name":"g++.dg/torture/pr101373.C","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
 {"name":"g++.dg/torture/pr10148.C","suite":"dg","action":"run","args":[["-fno-assume-sane-operators-new-delete"]],"ignore":"reference COMPILE_FAIL"}
 {"name":"g++.dg/torture/pr103040.C","suite":"dg","action":"run","args":[["-fno-early-inlining"]]}
 {"name":"g++.dg/torture/pr103266.C","suite":"dg","action":"run","args":[["-std=c++14"]]}
-{"name":"g++.dg/torture/pr103303.C","suite":"dg","action":"run","args":[["-ftree-slp-vectorize"]],"ignore":"reference RUN_FAIL"}
+{"name":"g++.dg/torture/pr103303.C","suite":"dg","action":"run","args":[["-O0","-ftree-slp-vectorize"]]}
 {"name":"g++.dg/torture/pr103669.C","suite":"dg","action":"run","args":[["--param=modref-max-depth=1"]]}
 {"name":"g++.dg/torture/pr104601.C","suite":"dg","action":"run","args":[["-std=c++17","-Wno-unused-result"]]}
 {"name":"g++.dg/torture/pr105142.C","suite":"dg","action":"run"}
@@ -4202,27 +4202,27 @@
 {"name":"g++.dg/torture/pr108166.C","suite":"dg","action":"run"}
 {"name":"g++.dg/torture/pr109342.C","suite":"dg","action":"run"}
 {"name":"g++.dg/torture/pr111019.C","suite":"dg","action":"run","args":[["-fstrict-aliasing"]]}
-{"name":"g++.dg/torture/pr111245.C","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"g++.dg/torture/pr111245.C","suite":"dg","action":"run","args":[["-O0"]]}
 {"name":"g++.dg/torture/pr111773.C","suite":"dg","action":"run"}
 {"name":"g++.dg/torture/pr113896.C","suite":"dg","action":"run","args":[["-ffast-math"]]}
 {"name":"g++.dg/torture/pr113994.C","suite":"dg","action":"run"}
 {"name":"g++.dg/torture/pr115916.C","suite":"dg","action":"run"}
 {"name":"g++.dg/torture/pr115961-run-1.C","suite":"dg","action":"run"}
-{"name":"g++.dg/torture/pr116098-1.C","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"g++.dg/torture/pr116098-1.C","suite":"dg","action":"run","args":[["-O0"]]}
 {"name":"g++.dg/torture/pr116120-1.C","suite":"dg","action":"run"}
 {"name":"g++.dg/torture/pr116120-2.C","suite":"dg","action":"run"}
 {"name":"g++.dg/torture/pr116783.C","suite":"dg","action":"run","args":[["-fstack-protector-strong","-fno-late-combine-instructions"]],"ignore":"reference COMPILE_FAIL"}
 {"name":"g++.dg/torture/pr119610.C","suite":"dg","action":"run"}
-{"name":"g++.dg/torture/pr119969.C","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
-{"name":"g++.dg/torture/pr120098.C","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
-{"name":"g++.dg/torture/pr120987-1.C","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"g++.dg/torture/pr119969.C","suite":"dg","action":"run","args":[["-O0"]]}
+{"name":"g++.dg/torture/pr120098.C","suite":"dg","action":"run","args":[["-O0"]]}
+{"name":"g++.dg/torture/pr120987-1.C","suite":"dg","action":"run","args":[["-O0"]]}
 {"name":"g++.dg/torture/pr122380.C","suite":"dg","action":"run"}
 {"name":"g++.dg/torture/pr123820-1.C","suite":"dg","action":"run"}
 {"name":"g++.dg/torture/pr124875.C","suite":"dg","action":"run"}
 {"name":"g++.dg/torture/pr127049.C","suite":"dg","action":"run","args":[["-std=c++23"]]}
 {"name":"g++.dg/torture/pr127551.C","suite":"dg","action":"run"}
 {"name":"g++.dg/torture/pr127685.C","suite":"dg","action":"run"}
-{"name":"g++.dg/torture/pr128147.C","suite":"dg","action":"run","args":[["-fnon-call-exceptions","-fno-delete-dead-exceptions"]],"ignore":"reference RUN_FAIL"}
+{"name":"g++.dg/torture/pr128147.C","suite":"dg","action":"run","args":[["-O0","-fnon-call-exceptions","-fno-delete-dead-exceptions"]]}
 {"name":"g++.dg/torture/pr129075.C","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
 {"name":"g++.dg/torture/pr30252.C","suite":"dg","action":"run","args":[["-fstrict-aliasing"]]}
 {"name":"g++.dg/torture/pr30567.C","suite":"dg","action":"run"}
@@ -4520,7 +4520,7 @@
 {"name":"gcc.c-torture/execute/20000815-1.c","suite":"torture","action":"run"}
 {"name":"gcc.c-torture/execute/20000818-1.c","suite":"torture","action":"run"}
 {"name":"gcc.c-torture/execute/20000819-1.c","suite":"torture","action":"run"}
-{"name":"gcc.c-torture/execute/20000822-1.c","suite":"torture","action":"run","ignore":"reference LINK_FAIL"}
+{"name":"gcc.c-torture/execute/20000822-1.c","suite":"torture","action":"run","link":["-Wl,-z,execstack"]}
 {"name":"gcc.c-torture/execute/20000910-1.c","suite":"torture","action":"run"}
 {"name":"gcc.c-torture/execute/20000910-2.c","suite":"torture","action":"run"}
 {"name":"gcc.c-torture/execute/20000914-1.c","suite":"torture","action":"run"}
@@ -5522,10 +5522,10 @@
 {"name":"gcc.c-torture/execute/nest-stdar-1.c","suite":"torture","action":"run"}
 {"name":"gcc.c-torture/execute/nestfunc-1.c","suite":"torture","action":"run"}
 {"name":"gcc.c-torture/execute/nestfunc-2.c","suite":"torture","action":"run"}
-{"name":"gcc.c-torture/execute/nestfunc-3.c","suite":"torture","action":"run","ignore":"reference LINK_FAIL"}
+{"name":"gcc.c-torture/execute/nestfunc-3.c","suite":"torture","action":"run","link":["-Wl,-z,execstack"]}
 {"name":"gcc.c-torture/execute/nestfunc-4.c","suite":"torture","action":"run"}
-{"name":"gcc.c-torture/execute/nestfunc-5.c","suite":"torture","action":"run","ignore":"reference LINK_FAIL"}
-{"name":"gcc.c-torture/execute/nestfunc-6.c","suite":"torture","action":"run","ignore":"reference LINK_FAIL"}
+{"name":"gcc.c-torture/execute/nestfunc-5.c","suite":"torture","action":"run","link":["-Wl,-z,execstack"]}
+{"name":"gcc.c-torture/execute/nestfunc-6.c","suite":"torture","action":"run","link":["-Wl,-z,execstack"]}
 {"name":"gcc.c-torture/execute/nestfunc-7.c","suite":"torture","action":"run"}
 {"name":"gcc.c-torture/execute/p18298.c","suite":"torture","action":"run","args":[["-fgnu89-inline"]]}
 {"name":"gcc.c-torture/execute/packed-1.c","suite":"torture","action":"run"}
@@ -5603,25 +5603,25 @@
 {"name":"gcc.c-torture/execute/pr117095.c","suite":"torture","action":"run"}
 {"name":"gcc.c-torture/execute/pr117432.c","suite":"torture","action":"run","ignore":"reference COMPILE_FAIL"}
 {"name":"gcc.c-torture/execute/pr117498.c","suite":"torture","action":"run"}
-{"name":"gcc.c-torture/execute/pr118623.c","suite":"torture","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"gcc.c-torture/execute/pr118623.c","suite":"torture","action":"run","args":[["-O0"]]}
 {"name":"gcc.c-torture/execute/pr118638.c","suite":"torture","action":"run"}
-{"name":"gcc.c-torture/execute/pr118915.c","suite":"torture","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"gcc.c-torture/execute/pr118915.c","suite":"torture","action":"run","args":[["-O0"]]}
 {"name":"gcc.c-torture/execute/pr119030.c","suite":"torture","action":"run"}
 {"name":"gcc.c-torture/execute/pr119071.c","suite":"torture","action":"run"}
-{"name":"gcc.c-torture/execute/pr119291.c","suite":"torture","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"gcc.c-torture/execute/pr119291.c","suite":"torture","action":"run","args":[["-O0"]]}
 {"name":"gcc.c-torture/execute/pr119428.c","suite":"torture","action":"run"}
 {"name":"gcc.c-torture/execute/pr120630.c","suite":"torture","action":"run"}
 {"name":"gcc.c-torture/execute/pr120677.c","suite":"torture","action":"run"}
 {"name":"gcc.c-torture/execute/pr121957.c","suite":"torture","action":"run"}
 {"name":"gcc.c-torture/execute/pr122000.c","suite":"torture","action":"run"}
-{"name":"gcc.c-torture/execute/pr122943.c","suite":"torture","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"gcc.c-torture/execute/pr122943.c","suite":"torture","action":"run","args":[["-O0"]]}
 {"name":"gcc.c-torture/execute/pr123625-2.c","suite":"torture","action":"run"}
 {"name":"gcc.c-torture/execute/pr123625-3.c","suite":"torture","action":"run"}
 {"name":"gcc.c-torture/execute/pr123625.c","suite":"torture","action":"run"}
 {"name":"gcc.c-torture/execute/pr123753.c","suite":"torture","action":"run"}
 {"name":"gcc.c-torture/execute/pr123864.c","suite":"torture","action":"run","ignore":"reference RUN_FAIL"}
 {"name":"gcc.c-torture/execute/pr123978.c","suite":"torture","action":"run"}
-{"name":"gcc.c-torture/execute/pr124358.c","suite":"torture","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"gcc.c-torture/execute/pr124358.c","suite":"torture","action":"run","args":[["-O0"]]}
 {"name":"gcc.c-torture/execute/pr125291.c","suite":"torture","action":"run"}
 {"name":"gcc.c-torture/execute/pr126405-2.c","suite":"torture","action":"run"}
 {"name":"gcc.c-torture/execute/pr126405-3.c","suite":"torture","action":"run"}
@@ -6317,7 +6317,7 @@
 {"name":"gcc.dg/20020210-1.c","suite":"dg","action":"run","args":[["-O2"]]}
 {"name":"gcc.dg/20020219-1.c","suite":"dg","action":"run","args":[["-O2"]]}
 {"name":"gcc.dg/20020310-1.c","suite":"dg","action":"run","args":[["-O2"]]}
-{"name":"gcc.dg/20020312-2.c","suite":"dg","action":"run","args":[["-O","-fno-pic"]],"ignore":"reference LINK_FAIL"}
+{"name":"gcc.dg/20020312-2.c","suite":"dg","action":"run","args":[["-O","-fno-pic"]],"link":["-no-pie"]}
 {"name":"gcc.dg/20020426-2.c","suite":"dg","action":"run","args":[["-O2"]]}
 {"name":"gcc.dg/20020517-1.c","suite":"dg","action":"run","args":[["-O2"]]}
 {"name":"gcc.dg/20020525-1.c","suite":"dg","action":"run","args":[["-O2"]]}
@@ -6423,12 +6423,12 @@
 {"name":"gcc.dg/atomic-compare-exchange-2.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/atomic-compare-exchange-3.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/atomic-compare-exchange-4.c","suite":"dg","action":"run"}
-{"name":"gcc.dg/atomic-compare-exchange-5.c","suite":"dg","action":"run","ignore":"reference LINK_FAIL"}
+{"name":"gcc.dg/atomic-compare-exchange-5.c","suite":"dg","action":"run","link":["-latomic"]}
 {"name":"gcc.dg/atomic-exchange-1.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/atomic-exchange-2.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/atomic-exchange-3.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/atomic-exchange-4.c","suite":"dg","action":"run"}
-{"name":"gcc.dg/atomic-exchange-5.c","suite":"dg","action":"run","ignore":"reference LINK_FAIL"}
+{"name":"gcc.dg/atomic-exchange-5.c","suite":"dg","action":"run","link":["-latomic"]}
 {"name":"gcc.dg/atomic-fence.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/atomic-flag.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/atomic-generic.c","suite":"dg","action":"run","args":[["-w"],["-w"]],"extra":["gcc.dg/atomic-generic-aux.c"]}
@@ -6436,69 +6436,69 @@
 {"name":"gcc.dg/atomic-load-2.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/atomic-load-3.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/atomic-load-4.c","suite":"dg","action":"run"}
-{"name":"gcc.dg/atomic-load-5.c","suite":"dg","action":"run","ignore":"reference LINK_FAIL"}
-{"name":"gcc.dg/atomic-lockfree.c","suite":"dg","action":"run","args":[["-w"],["-w"]],"extra":["gcc.dg/atomic-lockfree-aux.c"],"ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/atomic-load-5.c","suite":"dg","action":"run","link":["-latomic"]}
+{"name":"gcc.dg/atomic-lockfree.c","suite":"dg","action":"run","args":[["-O0","-w"],["-O0","-w"]],"extra":["gcc.dg/atomic-lockfree-aux.c"]}
 {"name":"gcc.dg/atomic-noinline.c","suite":"dg","action":"run","args":[["-w","-fno-inline-atomics"],["-w","-fno-inline-atomics"]],"extra":["gcc.dg/atomic-noinline-aux.c"]}
 {"name":"gcc.dg/atomic-op-1.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/atomic-op-2.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/atomic-op-3.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/atomic-op-4.c","suite":"dg","action":"run"}
-{"name":"gcc.dg/atomic-op-5.c","suite":"dg","action":"run","ignore":"reference LINK_FAIL"}
+{"name":"gcc.dg/atomic-op-5.c","suite":"dg","action":"run","link":["-latomic"]}
 {"name":"gcc.dg/atomic-store-1.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/atomic-store-2.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/atomic-store-3.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/atomic-store-4.c","suite":"dg","action":"run"}
-{"name":"gcc.dg/atomic-store-5.c","suite":"dg","action":"run","ignore":"reference LINK_FAIL"}
-{"name":"gcc.dg/atomic-store-6.c","suite":"dg","action":"run","ignore":"reference LINK_FAIL"}
+{"name":"gcc.dg/atomic-store-5.c","suite":"dg","action":"run","link":["-latomic"]}
+{"name":"gcc.dg/atomic-store-6.c","suite":"dg","action":"run","link":["-latomic"]}
 {"name":"gcc.dg/atomic-target-overlap-1.c","suite":"dg","action":"run","args":[["-O2","-Wno-sync-nand"]],"ignore":"reference RUN_FAIL"}
 {"name":"gcc.dg/atomic-target-overlap-2.c","suite":"dg","action":"run","args":[["-O2","-fno-inline-atomics"],["-O2","-fno-inline-atomics"]],"extra":["gcc.dg/atomic-target-overlap-2-aux.c"],"ignore":"reference RUN_FAIL"}
 {"name":"gcc.dg/atomic-target-overlap-3.c","suite":"dg","action":"run","args":[["-O2","-Wno-sync-nand"]],"ignore":"reference RUN_FAIL"}
 {"name":"gcc.dg/atomic-target-overlap-4.c","suite":"dg","action":"run","args":[["-O2"]]}
-{"name":"gcc.dg/atomic/c11-atomic-exec-1.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]],"ignore":"reference LINK_FAIL"}
-{"name":"gcc.dg/atomic/c11-atomic-exec-2.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]],"ignore":"reference LINK_FAIL"}
-{"name":"gcc.dg/atomic/c11-atomic-exec-3.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]],"ignore":"reference LINK_FAIL"}
-{"name":"gcc.dg/atomic/c11-atomic-exec-4.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors","-pthread","-U_POSIX_C_SOURCE","-D_POSIX_C_SOURCE=200809L"]],"ignore":"reference LINK_FAIL"}
-{"name":"gcc.dg/atomic/c11-atomic-exec-5.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors","-pthread","-U_POSIX_C_SOURCE","-D_POSIX_C_SOURCE=200809L"]],"timeout":120,"ignore":"reference LINK_FAIL"}
-{"name":"gcc.dg/atomic/c11-atomic-exec-6.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]]}
-{"name":"gcc.dg/atomic/c11-atomic-exec-7.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors","-fdump-tree-original"]]}
-{"name":"gcc.dg/atomic/c23-stdatomic-lockfree-char8_t.c","suite":"dg","action":"run","args":[["-std=c23","-pedantic-errors"]]}
-{"name":"gcc.dg/atomic/gnu23-stdatomic-lockfree-char8_t.c","suite":"dg","action":"run","args":[["-std=gnu23","-pedantic-errors"]]}
-{"name":"gcc.dg/atomic/pr118137.c","suite":"dg","action":"run"}
-{"name":"gcc.dg/atomic/pr65345-4.c","suite":"dg","action":"run","ignore":"reference LINK_FAIL"}
-{"name":"gcc.dg/atomic/pr80640-2.c","suite":"dg","action":"run","args":[["-pthread"]]}
-{"name":"gcc.dg/atomic/pr80640.c","suite":"dg","action":"run","args":[["-pthread"]]}
-{"name":"gcc.dg/atomic/pr81316.c","suite":"dg","action":"run","args":[["-pthread"]]}
-{"name":"gcc.dg/atomic/stdatomic-bitint-1.c","suite":"dg","action":"run","args":[["-std=c23","-pedantic-errors"]],"ignore":"reference LINK_FAIL"}
-{"name":"gcc.dg/atomic/stdatomic-bitint-2.c","suite":"dg","action":"run","args":[["-std=c23","-pedantic-errors"]],"ignore":"reference LINK_FAIL"}
-{"name":"gcc.dg/atomic/stdatomic-compare-exchange-1.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]]}
-{"name":"gcc.dg/atomic/stdatomic-compare-exchange-2.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]]}
-{"name":"gcc.dg/atomic/stdatomic-compare-exchange-3.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]]}
-{"name":"gcc.dg/atomic/stdatomic-compare-exchange-4.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]]}
-{"name":"gcc.dg/atomic/stdatomic-exchange-1.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]]}
-{"name":"gcc.dg/atomic/stdatomic-exchange-2.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]]}
-{"name":"gcc.dg/atomic/stdatomic-exchange-3.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]]}
-{"name":"gcc.dg/atomic/stdatomic-exchange-4.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]]}
-{"name":"gcc.dg/atomic/stdatomic-fence-2.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]],"ignore":"reference LINK_FAIL"}
-{"name":"gcc.dg/atomic/stdatomic-fence.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]]}
-{"name":"gcc.dg/atomic/stdatomic-flag-2.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]],"ignore":"reference LINK_FAIL"}
-{"name":"gcc.dg/atomic/stdatomic-flag.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]]}
-{"name":"gcc.dg/atomic/stdatomic-generic.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]],"ignore":"reference LINK_FAIL"}
-{"name":"gcc.dg/atomic/stdatomic-kill-dep.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]]}
-{"name":"gcc.dg/atomic/stdatomic-load-1.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]]}
-{"name":"gcc.dg/atomic/stdatomic-load-2.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]]}
-{"name":"gcc.dg/atomic/stdatomic-load-3.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]]}
-{"name":"gcc.dg/atomic/stdatomic-load-4.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]]}
-{"name":"gcc.dg/atomic/stdatomic-lockfree.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]]}
-{"name":"gcc.dg/atomic/stdatomic-op-1.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]]}
-{"name":"gcc.dg/atomic/stdatomic-op-2.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]]}
-{"name":"gcc.dg/atomic/stdatomic-op-3.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]]}
-{"name":"gcc.dg/atomic/stdatomic-op-4.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]]}
-{"name":"gcc.dg/atomic/stdatomic-op-5.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors","-fdump-tree-original"]]}
-{"name":"gcc.dg/atomic/stdatomic-store-1.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]]}
-{"name":"gcc.dg/atomic/stdatomic-store-2.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]]}
-{"name":"gcc.dg/atomic/stdatomic-store-3.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]]}
-{"name":"gcc.dg/atomic/stdatomic-store-4.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]]}
-{"name":"gcc.dg/atomic/stdatomic-vm.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]]}
+{"name":"gcc.dg/atomic/c11-atomic-exec-1.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]],"link":["-latomic"]}
+{"name":"gcc.dg/atomic/c11-atomic-exec-2.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]],"link":["-latomic"]}
+{"name":"gcc.dg/atomic/c11-atomic-exec-3.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]],"link":["-latomic"]}
+{"name":"gcc.dg/atomic/c11-atomic-exec-4.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors","-pthread","-U_POSIX_C_SOURCE","-D_POSIX_C_SOURCE=200809L"]],"link":["-latomic"]}
+{"name":"gcc.dg/atomic/c11-atomic-exec-5.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors","-pthread","-U_POSIX_C_SOURCE","-D_POSIX_C_SOURCE=200809L"]],"link":["-latomic"],"timeout":120,"ignore":"reference UNSTABLE_OUTPUT"}
+{"name":"gcc.dg/atomic/c11-atomic-exec-6.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]],"link":["-latomic"]}
+{"name":"gcc.dg/atomic/c11-atomic-exec-7.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors","-fdump-tree-original"]],"link":["-latomic"]}
+{"name":"gcc.dg/atomic/c23-stdatomic-lockfree-char8_t.c","suite":"dg","action":"run","args":[["-std=c23","-pedantic-errors"]],"link":["-latomic"]}
+{"name":"gcc.dg/atomic/gnu23-stdatomic-lockfree-char8_t.c","suite":"dg","action":"run","args":[["-std=gnu23","-pedantic-errors"]],"link":["-latomic"]}
+{"name":"gcc.dg/atomic/pr118137.c","suite":"dg","action":"run","link":["-latomic"]}
+{"name":"gcc.dg/atomic/pr65345-4.c","suite":"dg","action":"run","link":["-latomic"]}
+{"name":"gcc.dg/atomic/pr80640-2.c","suite":"dg","action":"run","args":[["-pthread"]],"link":["-latomic"]}
+{"name":"gcc.dg/atomic/pr80640.c","suite":"dg","action":"run","args":[["-pthread"]],"link":["-latomic"]}
+{"name":"gcc.dg/atomic/pr81316.c","suite":"dg","action":"run","args":[["-pthread"]],"link":["-latomic"]}
+{"name":"gcc.dg/atomic/stdatomic-bitint-1.c","suite":"dg","action":"run","args":[["-std=c23","-pedantic-errors"]],"link":["-latomic"]}
+{"name":"gcc.dg/atomic/stdatomic-bitint-2.c","suite":"dg","action":"run","args":[["-std=c23","-pedantic-errors"]],"link":["-latomic"]}
+{"name":"gcc.dg/atomic/stdatomic-compare-exchange-1.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]],"link":["-latomic"]}
+{"name":"gcc.dg/atomic/stdatomic-compare-exchange-2.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]],"link":["-latomic"]}
+{"name":"gcc.dg/atomic/stdatomic-compare-exchange-3.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]],"link":["-latomic"]}
+{"name":"gcc.dg/atomic/stdatomic-compare-exchange-4.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]],"link":["-latomic"]}
+{"name":"gcc.dg/atomic/stdatomic-exchange-1.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]],"link":["-latomic"]}
+{"name":"gcc.dg/atomic/stdatomic-exchange-2.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]],"link":["-latomic"]}
+{"name":"gcc.dg/atomic/stdatomic-exchange-3.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]],"link":["-latomic"]}
+{"name":"gcc.dg/atomic/stdatomic-exchange-4.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]],"link":["-latomic"]}
+{"name":"gcc.dg/atomic/stdatomic-fence-2.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]],"link":["-latomic"]}
+{"name":"gcc.dg/atomic/stdatomic-fence.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]],"link":["-latomic"]}
+{"name":"gcc.dg/atomic/stdatomic-flag-2.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]],"link":["-latomic"]}
+{"name":"gcc.dg/atomic/stdatomic-flag.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]],"link":["-latomic"]}
+{"name":"gcc.dg/atomic/stdatomic-generic.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]],"link":["-latomic"]}
+{"name":"gcc.dg/atomic/stdatomic-kill-dep.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]],"link":["-latomic"]}
+{"name":"gcc.dg/atomic/stdatomic-load-1.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]],"link":["-latomic"]}
+{"name":"gcc.dg/atomic/stdatomic-load-2.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]],"link":["-latomic"]}
+{"name":"gcc.dg/atomic/stdatomic-load-3.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]],"link":["-latomic"]}
+{"name":"gcc.dg/atomic/stdatomic-load-4.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]],"link":["-latomic"]}
+{"name":"gcc.dg/atomic/stdatomic-lockfree.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]],"link":["-latomic"]}
+{"name":"gcc.dg/atomic/stdatomic-op-1.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]],"link":["-latomic"]}
+{"name":"gcc.dg/atomic/stdatomic-op-2.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]],"link":["-latomic"]}
+{"name":"gcc.dg/atomic/stdatomic-op-3.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]],"link":["-latomic"]}
+{"name":"gcc.dg/atomic/stdatomic-op-4.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]],"link":["-latomic"]}
+{"name":"gcc.dg/atomic/stdatomic-op-5.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors","-fdump-tree-original"]],"link":["-latomic"]}
+{"name":"gcc.dg/atomic/stdatomic-store-1.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]],"link":["-latomic"]}
+{"name":"gcc.dg/atomic/stdatomic-store-2.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]],"link":["-latomic"]}
+{"name":"gcc.dg/atomic/stdatomic-store-3.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]],"link":["-latomic"]}
+{"name":"gcc.dg/atomic/stdatomic-store-4.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]],"link":["-latomic"]}
+{"name":"gcc.dg/atomic/stdatomic-vm.c","suite":"dg","action":"run","args":[["-std=c11","-pedantic-errors"]],"link":["-latomic"]}
 {"name":"gcc.dg/attr-alias-2.c","suite":"dg","action":"link","args":[["-funit-at-a-time"]]}
 {"name":"gcc.dg/attr-alias-3.c","suite":"dg","action":"link","args":[["-O2","-fno-common"]]}
 {"name":"gcc.dg/attr-assume-1.c","suite":"dg","action":"run","args":[["-std=c23"]]}
@@ -6681,23 +6681,23 @@
 {"name":"gcc.dg/c23-digit-separators-1.c","suite":"dg","action":"run","args":[["-std=c23","-pedantic-errors"]]}
 {"name":"gcc.dg/c23-empty-init-1.c","suite":"dg","action":"run","args":[["-std=c23","-pedantic-errors"]]}
 {"name":"gcc.dg/c23-empty-init-5.c","suite":"dg","action":"run","args":[["-std=c23","-pedantic-errors"]],"ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/c23-empty-init-warn-1.c","suite":"dg","action":"run","args":[["-std=c23","-Wzero-init-padding-bits=all"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/c23-empty-init-warn-10.c","suite":"dg","action":"run","args":[["-Wzero-init-padding-bits=unions","-fzero-init-padding-bits=unions"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/c23-empty-init-warn-11.c","suite":"dg","action":"run","args":[["-Wzero-init-padding-bits=standard","-fzero-init-padding-bits=unions"]],"ignore":"reference COMPILE_FAIL"}
+{"name":"gcc.dg/c23-empty-init-warn-1.c","suite":"dg","action":"run","args":[["-std=c23"]]}
+{"name":"gcc.dg/c23-empty-init-warn-10.c","suite":"dg","action":"run","args":[["-fzero-init-padding-bits=unions"]],"ignore":"reference COMPILE_FAIL"}
+{"name":"gcc.dg/c23-empty-init-warn-11.c","suite":"dg","action":"run","args":[["-fzero-init-padding-bits=unions"]],"ignore":"reference COMPILE_FAIL"}
 {"name":"gcc.dg/c23-empty-init-warn-12.c","suite":"dg","action":"run","args":[["-fzero-init-padding-bits=unions"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/c23-empty-init-warn-13.c","suite":"dg","action":"run","args":[["-Wzero-init-padding-bits=all","-fzero-init-padding-bits=all"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/c23-empty-init-warn-14.c","suite":"dg","action":"run","args":[["-Wzero-init-padding-bits=unions","-fzero-init-padding-bits=all"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/c23-empty-init-warn-15.c","suite":"dg","action":"run","args":[["-Wzero-init-padding-bits=standard","-fzero-init-padding-bits=all"]],"ignore":"reference COMPILE_FAIL"}
+{"name":"gcc.dg/c23-empty-init-warn-13.c","suite":"dg","action":"run","args":[["-fzero-init-padding-bits=all"]],"ignore":"reference COMPILE_FAIL"}
+{"name":"gcc.dg/c23-empty-init-warn-14.c","suite":"dg","action":"run","args":[["-fzero-init-padding-bits=all"]],"ignore":"reference COMPILE_FAIL"}
+{"name":"gcc.dg/c23-empty-init-warn-15.c","suite":"dg","action":"run","args":[["-fzero-init-padding-bits=all"]],"ignore":"reference COMPILE_FAIL"}
 {"name":"gcc.dg/c23-empty-init-warn-16.c","suite":"dg","action":"run","args":[["-fzero-init-padding-bits=all"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/c23-empty-init-warn-17.c","suite":"dg","action":"run","args":[["-std=c23","-Wzero-init-padding-bits=all"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/c23-empty-init-warn-2.c","suite":"dg","action":"run","args":[["-std=c23","-Wzero-init-padding-bits=unions"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/c23-empty-init-warn-3.c","suite":"dg","action":"run","args":[["-Wzero-init-padding-bits=standard"]],"ignore":"reference COMPILE_FAIL"}
+{"name":"gcc.dg/c23-empty-init-warn-17.c","suite":"dg","action":"run","args":[["-std=c23"]]}
+{"name":"gcc.dg/c23-empty-init-warn-2.c","suite":"dg","action":"run","args":[["-std=c23"]]}
+{"name":"gcc.dg/c23-empty-init-warn-3.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/c23-empty-init-warn-4.c","suite":"dg","action":"run","args":[["-std=c23"]]}
 {"name":"gcc.dg/c23-empty-init-warn-5.c","suite":"dg","action":"run","args":[["-fzero-init-padding-bits=standard"]],"ignore":"reference COMPILE_FAIL"}
 {"name":"gcc.dg/c23-empty-init-warn-6.c","suite":"dg","action":"run","args":[["-fzero-init-padding-bits=standard"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/c23-empty-init-warn-7.c","suite":"dg","action":"run","args":[["-Wzero-init-padding-bits=standard","-fzero-init-padding-bits=standard"]],"ignore":"reference COMPILE_FAIL"}
+{"name":"gcc.dg/c23-empty-init-warn-7.c","suite":"dg","action":"run","args":[["-fzero-init-padding-bits=standard"]],"ignore":"reference COMPILE_FAIL"}
 {"name":"gcc.dg/c23-empty-init-warn-8.c","suite":"dg","action":"run","args":[["-fzero-init-padding-bits=standard"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/c23-empty-init-warn-9.c","suite":"dg","action":"run","args":[["-std=c23","-Wzero-init-padding-bits=all","-fzero-init-padding-bits=unions"]],"ignore":"reference COMPILE_FAIL"}
+{"name":"gcc.dg/c23-empty-init-warn-9.c","suite":"dg","action":"run","args":[["-std=c23","-fzero-init-padding-bits=unions"]],"ignore":"reference COMPILE_FAIL"}
 {"name":"gcc.dg/c23-enum-6.c","suite":"dg","action":"run","args":[["-std=c23","-pedantic-errors"]]}
 {"name":"gcc.dg/c23-float-1.c","suite":"dg","action":"run","args":[["-std=c23","-pedantic-errors"]]}
 {"name":"gcc.dg/c23-float-12.c","suite":"dg","action":"run","args":[["-std=c23","-pedantic-errors"]]}
@@ -6963,7 +6963,7 @@
 {"name":"gcc.dg/dfp/c23-constants-3.c","suite":"dg","action":"run","args":[["-std=c23","-pedantic-errors"]],"ignore":"reference COMPILE_FAIL"}
 {"name":"gcc.dg/dfp/c23-decimal64x-4.c","suite":"dg","action":"run","args":[["-std=c23","-pedantic-errors"]],"ignore":"reference COMPILE_FAIL"}
 {"name":"gcc.dg/dfp/c23-float-dfp-8.c","suite":"dg","action":"run","args":[["-std=c23"]],"ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/dfp/convert-dfp-round-thread.c","suite":"dg","action":"run","args":[["-std=gnu99","-D_GNU_SOURCE","-pthread"]],"ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/dfp/convert-dfp-round-thread.c","suite":"dg","action":"run","args":[["-O0","-std=gnu99","-D_GNU_SOURCE","-pthread"]]}
 {"name":"gcc.dg/dfp/pr128460.c","suite":"dg","action":"run","args":[["-O1"]],"ignore":"reference RUN_FAIL"}
 {"name":"gcc.dg/dfp/pr94111.c","suite":"dg","action":"run","args":[["-O2"]]}
 {"name":"gcc.dg/dg-output-file-1.c","suite":"dg","action":"run","args":[["-O2"]]}
@@ -7089,23 +7089,23 @@
 {"name":"gcc.dg/gnu11-empty-init-2.c","suite":"dg","action":"run","args":[["-std=gnu11","-fzero-init-padding-bits=standard"]],"ignore":"reference COMPILE_FAIL"}
 {"name":"gcc.dg/gnu11-empty-init-3.c","suite":"dg","action":"run","args":[["-std=gnu11","-fzero-init-padding-bits=unions"]],"ignore":"reference COMPILE_FAIL"}
 {"name":"gcc.dg/gnu11-empty-init-4.c","suite":"dg","action":"run","args":[["-std=gnu11","-fzero-init-padding-bits=all"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/gnu11-empty-init-warn-1.c","suite":"dg","action":"run","args":[["-std=gnu11","-Wzero-init-padding-bits=all"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/gnu11-empty-init-warn-10.c","suite":"dg","action":"run","args":[["-Wzero-init-padding-bits=unions","-fzero-init-padding-bits=unions"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/gnu11-empty-init-warn-11.c","suite":"dg","action":"run","args":[["-Wzero-init-padding-bits=standard","-fzero-init-padding-bits=unions"]],"ignore":"reference COMPILE_FAIL"}
+{"name":"gcc.dg/gnu11-empty-init-warn-1.c","suite":"dg","action":"run","args":[["-std=gnu11"]]}
+{"name":"gcc.dg/gnu11-empty-init-warn-10.c","suite":"dg","action":"run","args":[["-fzero-init-padding-bits=unions"]],"ignore":"reference COMPILE_FAIL"}
+{"name":"gcc.dg/gnu11-empty-init-warn-11.c","suite":"dg","action":"run","args":[["-fzero-init-padding-bits=unions"]],"ignore":"reference COMPILE_FAIL"}
 {"name":"gcc.dg/gnu11-empty-init-warn-12.c","suite":"dg","action":"run","args":[["-fzero-init-padding-bits=unions"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/gnu11-empty-init-warn-13.c","suite":"dg","action":"run","args":[["-Wzero-init-padding-bits=all","-fzero-init-padding-bits=all"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/gnu11-empty-init-warn-14.c","suite":"dg","action":"run","args":[["-Wzero-init-padding-bits=unions","-fzero-init-padding-bits=all"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/gnu11-empty-init-warn-15.c","suite":"dg","action":"run","args":[["-Wzero-init-padding-bits=standard","-fzero-init-padding-bits=all"]],"ignore":"reference COMPILE_FAIL"}
+{"name":"gcc.dg/gnu11-empty-init-warn-13.c","suite":"dg","action":"run","args":[["-fzero-init-padding-bits=all"]],"ignore":"reference COMPILE_FAIL"}
+{"name":"gcc.dg/gnu11-empty-init-warn-14.c","suite":"dg","action":"run","args":[["-fzero-init-padding-bits=all"]],"ignore":"reference COMPILE_FAIL"}
+{"name":"gcc.dg/gnu11-empty-init-warn-15.c","suite":"dg","action":"run","args":[["-fzero-init-padding-bits=all"]],"ignore":"reference COMPILE_FAIL"}
 {"name":"gcc.dg/gnu11-empty-init-warn-16.c","suite":"dg","action":"run","args":[["-fzero-init-padding-bits=all"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/gnu11-empty-init-warn-17.c","suite":"dg","action":"run","args":[["-std=gnu11","-Wzero-init-padding-bits=all"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/gnu11-empty-init-warn-2.c","suite":"dg","action":"run","args":[["-std=gnu11","-Wzero-init-padding-bits=unions"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/gnu11-empty-init-warn-3.c","suite":"dg","action":"run","args":[["-Wzero-init-padding-bits=standard"]],"ignore":"reference COMPILE_FAIL"}
+{"name":"gcc.dg/gnu11-empty-init-warn-17.c","suite":"dg","action":"run","args":[["-std=gnu11"]]}
+{"name":"gcc.dg/gnu11-empty-init-warn-2.c","suite":"dg","action":"run","args":[["-std=gnu11"]]}
+{"name":"gcc.dg/gnu11-empty-init-warn-3.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/gnu11-empty-init-warn-4.c","suite":"dg","action":"run","args":[["-std=gnu11"]]}
 {"name":"gcc.dg/gnu11-empty-init-warn-5.c","suite":"dg","action":"run","args":[["-fzero-init-padding-bits=standard"]],"ignore":"reference COMPILE_FAIL"}
 {"name":"gcc.dg/gnu11-empty-init-warn-6.c","suite":"dg","action":"run","args":[["-fzero-init-padding-bits=standard"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/gnu11-empty-init-warn-7.c","suite":"dg","action":"run","args":[["-Wzero-init-padding-bits=standard","-fzero-init-padding-bits=standard"]],"ignore":"reference COMPILE_FAIL"}
+{"name":"gcc.dg/gnu11-empty-init-warn-7.c","suite":"dg","action":"run","args":[["-fzero-init-padding-bits=standard"]],"ignore":"reference COMPILE_FAIL"}
 {"name":"gcc.dg/gnu11-empty-init-warn-8.c","suite":"dg","action":"run","args":[["-fzero-init-padding-bits=standard"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/gnu11-empty-init-warn-9.c","suite":"dg","action":"run","args":[["-std=gnu11","-Wzero-init-padding-bits=all","-fzero-init-padding-bits=unions"]],"ignore":"reference COMPILE_FAIL"}
+{"name":"gcc.dg/gnu11-empty-init-warn-9.c","suite":"dg","action":"run","args":[["-std=gnu11","-fzero-init-padding-bits=unions"]],"ignore":"reference COMPILE_FAIL"}
 {"name":"gcc.dg/gnu11-typeof-2.c","suite":"dg","action":"link","args":[["-std=gnu11","-O2"]]}
 {"name":"gcc.dg/gnu11-typeof-3.c","suite":"dg","action":"run","args":[["-std=gnu11"]]}
 {"name":"gcc.dg/gnu23-empty-init-1.c","suite":"dg","action":"run","args":[["-std=gnu23"]]}
@@ -7612,9 +7612,9 @@
 {"name":"gcc.dg/nested-func-4.c","suite":"dg","action":"run","args":[["-pg"]]}
 {"name":"gcc.dg/nested-func-8.c","suite":"dg","action":"run","args":[["-O","-fno-inline"]]}
 {"name":"gcc.dg/nested-func-9.c","suite":"dg","action":"run"}
-{"name":"gcc.dg/nested-vla-1.c","suite":"dg","action":"run","args":[["-std=gnu99"]],"ignore":"reference LINK_FAIL"}
-{"name":"gcc.dg/nested-vla-2.c","suite":"dg","action":"run","args":[["-std=gnu99"]],"ignore":"reference LINK_FAIL"}
-{"name":"gcc.dg/nested-vla-3.c","suite":"dg","action":"run","args":[["-std=gnu99"]],"ignore":"reference LINK_FAIL"}
+{"name":"gcc.dg/nested-vla-1.c","suite":"dg","action":"run","args":[["-std=gnu99"]],"link":["-Wl,-z,execstack"]}
+{"name":"gcc.dg/nested-vla-2.c","suite":"dg","action":"run","args":[["-std=gnu99"]],"link":["-Wl,-z,execstack"]}
+{"name":"gcc.dg/nested-vla-3.c","suite":"dg","action":"run","args":[["-std=gnu99"]],"link":["-Wl,-z,execstack"]}
 {"name":"gcc.dg/nextafter-1.c","suite":"dg","action":"run","args":[["-O2","-fno-math-errno","-fno-trapping-math","-fdump-tree-optimized"]]}
 {"name":"gcc.dg/nextafter-2.c","suite":"dg","action":"run","args":[["-O2","-fno-builtin"]]}
 {"name":"gcc.dg/nextafter-3.c","suite":"dg","action":"run","args":[["-O2","-fmath-errno","-fno-trapping-math","-fdump-tree-optimized"]]}
@@ -7793,8 +7793,8 @@
 {"name":"gcc.dg/pr126856.c","suite":"dg","action":"run","args":[["-O2"]]}
 {"name":"gcc.dg/pr126942.c","suite":"dg","action":"run","args":[["-O1"]]}
 {"name":"gcc.dg/pr127336.c","suite":"dg","action":"run","args":[["-O2"]],"ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/pr127492-2.c","suite":"dg","action":"run","args":[["-O2"]],"ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/pr127492.c","suite":"dg","action":"run","args":[["-O2"]],"ignore":"reference LINK_FAIL"}
+{"name":"gcc.dg/pr127492-2.c","suite":"dg","action":"run","args":[["-O2"]],"link":["-latomic"],"ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/pr127492.c","suite":"dg","action":"run","args":[["-O2"]],"link":["-latomic"],"ignore":"reference RUN_FAIL"}
 {"name":"gcc.dg/pr127606.c","suite":"dg","action":"run","args":[["-O3","-fno-guess-branch-probability","-fno-tree-loop-im","-fno-tree-pre","-fno-forward-propagate","-fno-ipa-ra","-fno-tree-ch"]]}
 {"name":"gcc.dg/pr127661-2.c","suite":"dg","action":"run","args":[["-O2","-fno-thread-jumps"]]}
 {"name":"gcc.dg/pr127661.c","suite":"dg","action":"run","args":[["-O2","-fno-thread-jumps"]]}
@@ -7809,8 +7809,8 @@
 {"name":"gcc.dg/pr128453-1.c","suite":"dg","action":"run","args":[["-Ofast"]],"ignore":"reference RUN_FAIL"}
 {"name":"gcc.dg/pr128453-2.c","suite":"dg","action":"run","args":[["-Ofast","-fdump-tree-reassoc1"]]}
 {"name":"gcc.dg/pr128458.c","suite":"dg","action":"run","args":[["-Ofast"]],"ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/pr128518-2.c","suite":"dg","action":"run","args":[["-O0","-std=gnu23"]],"ignore":"reference LINK_FAIL"}
-{"name":"gcc.dg/pr128518.c","suite":"dg","action":"run","args":[["-O1"]],"ignore":"reference LINK_FAIL"}
+{"name":"gcc.dg/pr128518-2.c","suite":"dg","action":"run","args":[["-O0","-std=gnu23"]],"link":["-Wl,-z,execstack"]}
+{"name":"gcc.dg/pr128518.c","suite":"dg","action":"run","args":[["-O1"]],"link":["-Wl,-z,execstack"]}
 {"name":"gcc.dg/pr128519.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/pr128597-3.c","suite":"dg","action":"run","args":[["-O2","-fgimple","-fdump-tree-ifcombine-details"]]}
 {"name":"gcc.dg/pr128597-4.c","suite":"dg","action":"run","args":[["-O2","-fgimple","-fdump-tree-ifcombine-details"]]}
@@ -8192,11 +8192,11 @@
 {"name":"gcc.dg/signbit-5.c","suite":"dg","action":"run","args":[["-O3"]]}
 {"name":"gcc.dg/signbit-6.c","suite":"dg","action":"run","args":[["-O1"]]}
 {"name":"gcc.dg/simulate-thread/atomic-load-int.c","suite":"dg","action":"link"}
-{"name":"gcc.dg/simulate-thread/atomic-load-int128.c","suite":"dg","action":"link","ignore":"reference LINK_FAIL"}
+{"name":"gcc.dg/simulate-thread/atomic-load-int128.c","suite":"dg","action":"link","link":["-latomic"]}
 {"name":"gcc.dg/simulate-thread/atomic-load-longlong.c","suite":"dg","action":"link"}
 {"name":"gcc.dg/simulate-thread/atomic-load-short.c","suite":"dg","action":"link"}
 {"name":"gcc.dg/simulate-thread/atomic-other-int.c","suite":"dg","action":"link"}
-{"name":"gcc.dg/simulate-thread/atomic-other-int128.c","suite":"dg","action":"link","ignore":"reference LINK_FAIL"}
+{"name":"gcc.dg/simulate-thread/atomic-other-int128.c","suite":"dg","action":"link","link":["-latomic"]}
 {"name":"gcc.dg/simulate-thread/atomic-other-longlong.c","suite":"dg","action":"link"}
 {"name":"gcc.dg/simulate-thread/atomic-other-short.c","suite":"dg","action":"link"}
 {"name":"gcc.dg/simulate-thread/speculative-store-2.c","suite":"dg","action":"link","args":[["-fno-allow-store-data-races","-O2"]]}
@@ -8291,11 +8291,11 @@
 {"name":"gcc.dg/sso/t9.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/sso/u5.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/sso/u6.c","suite":"dg","action":"run"}
-{"name":"gcc.dg/ssp-1.c","suite":"dg","action":"run","args":[["-fstack-protector"]],"ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/ssp-2.c","suite":"dg","action":"run","args":[["-fstack-protector"]],"ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/ssp-1.c","suite":"dg","action":"run","args":[["-O0","-fstack-protector"]]}
+{"name":"gcc.dg/ssp-2.c","suite":"dg","action":"run","args":[["-O0","-fstack-protector"]]}
 {"name":"gcc.dg/stack-check-7.c","suite":"dg","action":"run","args":[["-O2","-fstack-clash-protection","-fno-optimize-sibling-calls","--param","stack-clash-protection-probe-interval=12","--param","stack-clash-protection-guard-size=12"]]}
 {"name":"gcc.dg/stack-check-8.c","suite":"dg","action":"run","args":[["-O2","-fstack-clash-protection","-Wno-psabi","-fno-optimize-sibling-calls","--param","stack-clash-protection-probe-interval=12","--param","stack-clash-protection-guard-size=12"]]}
-{"name":"gcc.dg/stackprotectexplicit1.c","suite":"dg","action":"run","args":[["-fstack-protector-explicit"]],"ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/stackprotectexplicit1.c","suite":"dg","action":"run","args":[["-O0","-fstack-protector-explicit"]]}
 {"name":"gcc.dg/stdckdint-1.c","suite":"dg","action":"run","args":[["-std=c23"]]}
 {"name":"gcc.dg/store-motion-fgcse-sm.c","suite":"dg","action":"run","args":[["-O2","-ftree-pre","-fno-tree-loop-im","-fgcse-sm","-fdump-rtl-store_motion"]]}
 {"name":"gcc.dg/store_merging_10.c","suite":"dg","action":"run","args":[["-O2","-fdump-tree-store-merging"]]}
@@ -8478,23 +8478,23 @@
 {"name":"gcc.dg/torture/bitint-10.c","suite":"dg","action":"run","args":[["-std=c23","-pedantic-errors"]]}
 {"name":"gcc.dg/torture/bitint-100.c","suite":"dg","action":"run","args":[["-std=c23","-pedantic-errors"]]}
 {"name":"gcc.dg/torture/bitint-101.c","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/bitint-102.c","suite":"dg","action":"run","args":[["-std=gnu23"]],"ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/bitint-102.c","suite":"dg","action":"run","args":[["-O0","-std=gnu23"]]}
 {"name":"gcc.dg/torture/bitint-103.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
 {"name":"gcc.dg/torture/bitint-104.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
 {"name":"gcc.dg/torture/bitint-105.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
 {"name":"gcc.dg/torture/bitint-106.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/bitint-107.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/bitint-108.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/torture/bitint-109.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/bitint-109.c","suite":"dg","action":"run","args":[["-O0"]]}
 {"name":"gcc.dg/torture/bitint-11.c","suite":"dg","action":"run","args":[["-std=gnu23"]]}
 {"name":"gcc.dg/torture/bitint-110.c","suite":"dg","action":"run","ignore":"reference LINK_FAIL"}
-{"name":"gcc.dg/torture/bitint-111.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/bitint-111.c","suite":"dg","action":"run","args":[["-O0"]]}
 {"name":"gcc.dg/torture/bitint-112.c","suite":"dg","action":"run","args":[["-std=c23","-pedantic-errors"]]}
-{"name":"gcc.dg/torture/bitint-113.c","suite":"dg","action":"run","args":[["-fwrapv"]],"ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/torture/bitint-114.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/torture/bitint-115.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/torture/bitint-116.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/torture/bitint-117.c","suite":"dg","action":"run","args":[["-fno-tree-coalesce-vars"]],"ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/bitint-113.c","suite":"dg","action":"run","args":[["-O0","-fwrapv"]]}
+{"name":"gcc.dg/torture/bitint-114.c","suite":"dg","action":"run","args":[["-O0"]]}
+{"name":"gcc.dg/torture/bitint-115.c","suite":"dg","action":"run","args":[["-O0"]]}
+{"name":"gcc.dg/torture/bitint-116.c","suite":"dg","action":"run","args":[["-O0"]]}
+{"name":"gcc.dg/torture/bitint-117.c","suite":"dg","action":"run","args":[["-O0","-fno-tree-coalesce-vars"]]}
 {"name":"gcc.dg/torture/bitint-12.c","suite":"dg","action":"run","args":[["-std=gnu23"]]}
 {"name":"gcc.dg/torture/bitint-13.c","suite":"dg","action":"run","args":[["-std=gnu23"]]}
 {"name":"gcc.dg/torture/bitint-14.c","suite":"dg","action":"run","args":[["-std=c23","-pedantic-errors"]]}
@@ -8565,7 +8565,7 @@
 {"name":"gcc.dg/torture/bitint-73.c","suite":"dg","action":"run","args":[["-std=c23"]]}
 {"name":"gcc.dg/torture/bitint-74.c","suite":"dg","action":"run","args":[["-std=c23"]]}
 {"name":"gcc.dg/torture/bitint-75.c","suite":"dg","action":"run","args":[["-std=c23"]],"ignore":"reference LINK_FAIL"}
-{"name":"gcc.dg/torture/bitint-76.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/bitint-76.c","suite":"dg","action":"run","args":[["-O0"]]}
 {"name":"gcc.dg/torture/bitint-77.c","suite":"dg","action":"run","args":[["-O2","-fno-tree-forwprop","-fno-tree-copy-prop","-fno-tree-fre"]],"ignore":"reference LINK_FAIL"}
 {"name":"gcc.dg/torture/bitint-78.c","suite":"dg","action":"run","args":[["-std=c23","-pedantic-errors"]]}
 {"name":"gcc.dg/torture/bitint-79.c","suite":"dg","action":"run","args":[["-std=c23","-pedantic-errors"]]}
@@ -8641,62 +8641,62 @@
 {"name":"gcc.dg/torture/clz-ctz-value-at-zero-1.c","suite":"dg","action":"run","args":[["-fgimple"]],"ignore":"reference RUN_FAIL"}
 {"name":"gcc.dg/torture/clz-table-zero-1.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/cmp-of-cmp-fenv-1.c","suite":"dg","action":"run"}
-{"name":"gcc.dg/torture/cmp-of-cmp-fenv-2.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/cmp-of-cmp-fenv-2.c","suite":"dg","action":"run","args":[["-O0"]]}
 {"name":"gcc.dg/torture/cmp-of-cmp-fenv-3.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/convert-dfp-2.c","suite":"dg","action":"run","args":[["-save-temps"]]}
 {"name":"gcc.dg/torture/convert-dfp.c","suite":"dg","action":"run","args":[["-save-temps"]]}
 {"name":"gcc.dg/torture/copy-prop-aggr-zero-1.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/copy-prop-aggr-zero-2.c","suite":"dg","action":"run"}
-{"name":"gcc.dg/torture/crc-1.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details","-fdisable-tree-phiopt2","-fdisable-tree-phiopt3"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-10.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-12.c","suite":"dg","action":"run","args":[["-fdump-tree-crc","-fdisable-tree-phiopt2","-fdisable-tree-phiopt3"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-13.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-14.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-17.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-18.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-21.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-22.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-23.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details","-ftree-cselim"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-25.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-26.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-28.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-34.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details","-w"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-35.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details","-w"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-36.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details","-w"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-37.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details","-w"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-38.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details","-w"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-39.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details","-w"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-4.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-40.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details","-w"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-41.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details","-w"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-5.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details","-w"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-6.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-7.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-8.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-9.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-CCIT-data16-xorOutside_InsideFor.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-CCIT-data16.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details","-w"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-CCIT-data8.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-bitint-2.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-bitint-3.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-coremark16-data16.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details","-w"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-coremark32-data16.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details","-w"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-coremark32-data32.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details","-w"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-coremark32-data8.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details","-w"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-coremark64-data32.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details","-w"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-coremark64-data64.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details","-w"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-coremark8-data8.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details","-w"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-crc32-data16.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details","-w"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-crc32-data8.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details","-w"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-crc32.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details","-w"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-crc64-data32.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details","-w"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-crc64-data64.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details","-w"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-crc8-data8-loop-xorInFor.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-crc8-data8-loop-xorOutsideFor.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-crc8-data8-xorOustideFor.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-crc8.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details","-w"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-loop-exit-1.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/crc-sign-extend-1.c","suite":"dg","action":"run","args":[["-fdump-tree-crc-details"]],"ignore":"reference COMPILE_FAIL"}
+{"name":"gcc.dg/torture/crc-1.c","suite":"dg","action":"run","args":[["-fdisable-tree-phiopt2","-fdisable-tree-phiopt3"]]}
+{"name":"gcc.dg/torture/crc-10.c","suite":"dg","action":"run"}
+{"name":"gcc.dg/torture/crc-12.c","suite":"dg","action":"run","args":[["-fdisable-tree-phiopt2","-fdisable-tree-phiopt3"]]}
+{"name":"gcc.dg/torture/crc-13.c","suite":"dg","action":"run"}
+{"name":"gcc.dg/torture/crc-14.c","suite":"dg","action":"run"}
+{"name":"gcc.dg/torture/crc-17.c","suite":"dg","action":"run"}
+{"name":"gcc.dg/torture/crc-18.c","suite":"dg","action":"run"}
+{"name":"gcc.dg/torture/crc-21.c","suite":"dg","action":"run"}
+{"name":"gcc.dg/torture/crc-22.c","suite":"dg","action":"run"}
+{"name":"gcc.dg/torture/crc-23.c","suite":"dg","action":"run","args":[["-ftree-cselim"]]}
+{"name":"gcc.dg/torture/crc-25.c","suite":"dg","action":"run"}
+{"name":"gcc.dg/torture/crc-26.c","suite":"dg","action":"run"}
+{"name":"gcc.dg/torture/crc-28.c","suite":"dg","action":"run"}
+{"name":"gcc.dg/torture/crc-34.c","suite":"dg","action":"run","args":[["-w"]]}
+{"name":"gcc.dg/torture/crc-35.c","suite":"dg","action":"run","args":[["-w"]]}
+{"name":"gcc.dg/torture/crc-36.c","suite":"dg","action":"run","args":[["-w"]]}
+{"name":"gcc.dg/torture/crc-37.c","suite":"dg","action":"run","args":[["-w"]]}
+{"name":"gcc.dg/torture/crc-38.c","suite":"dg","action":"run","args":[["-w"]]}
+{"name":"gcc.dg/torture/crc-39.c","suite":"dg","action":"run","args":[["-w"]]}
+{"name":"gcc.dg/torture/crc-4.c","suite":"dg","action":"run"}
+{"name":"gcc.dg/torture/crc-40.c","suite":"dg","action":"run","args":[["-w"]]}
+{"name":"gcc.dg/torture/crc-41.c","suite":"dg","action":"run","args":[["-w"]]}
+{"name":"gcc.dg/torture/crc-5.c","suite":"dg","action":"run","args":[["-w"]]}
+{"name":"gcc.dg/torture/crc-6.c","suite":"dg","action":"run"}
+{"name":"gcc.dg/torture/crc-7.c","suite":"dg","action":"run"}
+{"name":"gcc.dg/torture/crc-8.c","suite":"dg","action":"run"}
+{"name":"gcc.dg/torture/crc-9.c","suite":"dg","action":"run"}
+{"name":"gcc.dg/torture/crc-CCIT-data16-xorOutside_InsideFor.c","suite":"dg","action":"run"}
+{"name":"gcc.dg/torture/crc-CCIT-data16.c","suite":"dg","action":"run","args":[["-w"]]}
+{"name":"gcc.dg/torture/crc-CCIT-data8.c","suite":"dg","action":"run"}
+{"name":"gcc.dg/torture/crc-bitint-2.c","suite":"dg","action":"run"}
+{"name":"gcc.dg/torture/crc-bitint-3.c","suite":"dg","action":"run"}
+{"name":"gcc.dg/torture/crc-coremark16-data16.c","suite":"dg","action":"run","args":[["-w"]]}
+{"name":"gcc.dg/torture/crc-coremark32-data16.c","suite":"dg","action":"run","args":[["-w"]]}
+{"name":"gcc.dg/torture/crc-coremark32-data32.c","suite":"dg","action":"run","args":[["-w"]]}
+{"name":"gcc.dg/torture/crc-coremark32-data8.c","suite":"dg","action":"run","args":[["-w"]]}
+{"name":"gcc.dg/torture/crc-coremark64-data32.c","suite":"dg","action":"run","args":[["-w"]]}
+{"name":"gcc.dg/torture/crc-coremark64-data64.c","suite":"dg","action":"run","args":[["-w"]]}
+{"name":"gcc.dg/torture/crc-coremark8-data8.c","suite":"dg","action":"run","args":[["-w"]]}
+{"name":"gcc.dg/torture/crc-crc32-data16.c","suite":"dg","action":"run","args":[["-w"]]}
+{"name":"gcc.dg/torture/crc-crc32-data8.c","suite":"dg","action":"run","args":[["-w"]]}
+{"name":"gcc.dg/torture/crc-crc32.c","suite":"dg","action":"run","args":[["-w"]]}
+{"name":"gcc.dg/torture/crc-crc64-data32.c","suite":"dg","action":"run","args":[["-w"]]}
+{"name":"gcc.dg/torture/crc-crc64-data64.c","suite":"dg","action":"run","args":[["-w"]]}
+{"name":"gcc.dg/torture/crc-crc8-data8-loop-xorInFor.c","suite":"dg","action":"run"}
+{"name":"gcc.dg/torture/crc-crc8-data8-loop-xorOutsideFor.c","suite":"dg","action":"run"}
+{"name":"gcc.dg/torture/crc-crc8-data8-xorOustideFor.c","suite":"dg","action":"run"}
+{"name":"gcc.dg/torture/crc-crc8.c","suite":"dg","action":"run","args":[["-w"]]}
+{"name":"gcc.dg/torture/crc-loop-exit-1.c","suite":"dg","action":"run"}
+{"name":"gcc.dg/torture/crc-sign-extend-1.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/cselim-1.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/ctz-table-zero-1.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/dfp-default-init-1.c","suite":"dg","action":"run"}
@@ -8704,8 +8704,8 @@
 {"name":"gcc.dg/torture/dfp-default-init-3.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/dojump-ssa-cmp-1.c","suite":"dg","action":"run","args":[["-ftrapping-math"]]}
 {"name":"gcc.dg/torture/dse-trivial-auto-var-init.c","suite":"dg","action":"run","args":[["-ftrivial-auto-var-init=zero"]]}
-{"name":"gcc.dg/torture/errno-alias-1.c","suite":"dg","action":"run","extra":["gcc.dg/torture/errno-alias-2.c"],"ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/torture/errno-alias-3.c","suite":"dg","action":"run","args":[["-fipa-pta"],["-fipa-pta"]],"extra":["gcc.dg/torture/errno-alias-2.c"],"ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/errno-alias-1.c","suite":"dg","action":"run","args":[["-O0"],["-O0"]],"extra":["gcc.dg/torture/errno-alias-2.c"]}
+{"name":"gcc.dg/torture/errno-alias-3.c","suite":"dg","action":"run","args":[["-O0","-fipa-pta"],["-O0","-fipa-pta"]],"extra":["gcc.dg/torture/errno-alias-2.c"]}
 {"name":"gcc.dg/torture/final-value-bitwise-1.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/float128-basic.c","suite":"dg","action":"run","args":[["-Wno-old-style-definition"]]}
 {"name":"gcc.dg/torture/float128-builtin.c","suite":"dg","action":"run"}
@@ -8853,7 +8853,7 @@
 {"name":"gcc.dg/torture/inline-mem-cpy-cmp-1.c","suite":"dg","action":"run","args":[["-finline-stringops","-save-temps","-g0","-fno-lto"]],"timeout":120}
 {"name":"gcc.dg/torture/inline-mem-move-1.c","suite":"dg","action":"run","args":[["-finline-stringops=memmove","-save-temps","-g0","-fno-lto"]]}
 {"name":"gcc.dg/torture/ior-range-test-1.c","suite":"dg","action":"run","args":[["-fwrapv"]]}
-{"name":"gcc.dg/torture/ipa-bitfield-predicate-1.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/ipa-bitfield-predicate-1.c","suite":"dg","action":"run","args":[["-O0"]]}
 {"name":"gcc.dg/torture/ipa-pta-2.c","suite":"dg","action":"run","args":[["-fipa-pta"]]}
 {"name":"gcc.dg/torture/ipa-pta-3.c","suite":"dg","action":"run","args":[["-fipa-pta"]]}
 {"name":"gcc.dg/torture/long-mul-128.c","suite":"dg","action":"run"}
@@ -8901,9 +8901,9 @@
 {"name":"gcc.dg/torture/movlltu.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/movlne.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/mul-highpart-1.c","suite":"dg","action":"run","args":[["-ftree-vectorize"]]}
-{"name":"gcc.dg/torture/negate-overflow-1.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/negate-overflow-1.c","suite":"dg","action":"run","args":[["-O0"]]}
 {"name":"gcc.dg/torture/neon-sve-bridge.c","suite":"dg","action":"run","args":[["-march=armv8.2-a+sve"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/niter-bitcount-1.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/niter-bitcount-1.c","suite":"dg","action":"run","args":[["-O0"]]}
 {"name":"gcc.dg/torture/no-callee-saved-run-1a.c","suite":"dg","action":"run","extra":["gcc.dg/torture/no-callee-saved-run-1b.c"]}
 {"name":"gcc.dg/torture/parm-coalesce.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr100053.c","suite":"dg","action":"run"}
@@ -8967,7 +8967,7 @@
 {"name":"gcc.dg/torture/pr108574-3.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr108737.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr109002.c","suite":"dg","action":"run","args":[["-ftree-pre","-ftree-partial-pre"]]}
-{"name":"gcc.dg/torture/pr109184.c","suite":"dg","action":"run","args":[["-floop-interchange","-fno-move-loop-stores"]],"ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/pr109184.c","suite":"dg","action":"run","args":[["-O0","-floop-interchange","-fno-move-loop-stores"]]}
 {"name":"gcc.dg/torture/pr109564-1.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr109564-2.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr109585.c","suite":"dg","action":"run"}
@@ -9015,10 +9015,10 @@
 {"name":"gcc.dg/torture/pr113255.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr113396.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr113630.c","suite":"dg","action":"run","args":[["-fno-strict-aliasing"]]}
-{"name":"gcc.dg/torture/pr113703-1.c","suite":"dg","action":"run","args":[["-fno-tree-vectorize","-fno-tree-loop-distribute-patterns"]],"ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/torture/pr113703-2.c","suite":"dg","action":"run","args":[["-fno-tree-vectorize","-fno-tree-loop-distribute-patterns"]],"ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/torture/pr113703-3.c","suite":"dg","action":"run","args":[["-fwrapv-pointer","-fno-tree-vectorize","-fno-tree-loop-distribute-patterns"]],"ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/torture/pr113703-4.c","suite":"dg","action":"run","args":[["-fwrapv-pointer","-fno-tree-vectorize","-fno-tree-loop-distribute-patterns"]],"ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/pr113703-1.c","suite":"dg","action":"run","args":[["-O0","-fno-tree-vectorize","-fno-tree-loop-distribute-patterns"]]}
+{"name":"gcc.dg/torture/pr113703-2.c","suite":"dg","action":"run","args":[["-O0","-fno-tree-vectorize","-fno-tree-loop-distribute-patterns"]]}
+{"name":"gcc.dg/torture/pr113703-3.c","suite":"dg","action":"run","args":[["-O0","-fwrapv-pointer","-fno-tree-vectorize","-fno-tree-loop-distribute-patterns"]]}
+{"name":"gcc.dg/torture/pr113703-4.c","suite":"dg","action":"run","args":[["-O0","-fwrapv-pointer","-fno-tree-vectorize","-fno-tree-loop-distribute-patterns"]]}
 {"name":"gcc.dg/torture/pr113703-5.c","suite":"dg","action":"run","args":[["-fno-tree-vectorize","-fno-tree-loop-distribute-patterns"]]}
 {"name":"gcc.dg/torture/pr113703-6.c","suite":"dg","action":"run","args":[["-fno-tree-vectorize","-fno-tree-loop-distribute-patterns"]]}
 {"name":"gcc.dg/torture/pr113727.c","suite":"dg","action":"run"}
@@ -9043,7 +9043,7 @@
 {"name":"gcc.dg/torture/pr115869-3.c","suite":"dg","action":"run","args":[["-floop-interchange"]]}
 {"name":"gcc.dg/torture/pr115869-4.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr115869-5.c","suite":"dg","action":"run","args":[["-floop-interchange","-fno-loop-unroll-and-jam"]]}
-{"name":"gcc.dg/torture/pr115869.c","suite":"dg","action":"run","args":[["-floop-interchange"]],"ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/pr115869.c","suite":"dg","action":"run","args":[["-O0","-floop-interchange"]]}
 {"name":"gcc.dg/torture/pr115877.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr116037.c","suite":"dg","action":"run","args":[["-Wno-psabi"]]}
 {"name":"gcc.dg/torture/pr116039.c","suite":"dg","action":"run","args":[["-fsigned-char","-fno-strict-aliasing","-fwrapv"]]}
@@ -9075,8 +9075,8 @@
 {"name":"gcc.dg/torture/pr118174.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr118184.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr118662.c","suite":"dg","action":"run","args":[["-ftree-slp-vectorize","-fno-vect-cost-model"]]}
-{"name":"gcc.dg/torture/pr118922-1.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/torture/pr118953.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/pr118922-1.c","suite":"dg","action":"run","args":[["-O0"]]}
+{"name":"gcc.dg/torture/pr118953.c","suite":"dg","action":"run","args":[["-O0"]]}
 {"name":"gcc.dg/torture/pr118954.c","suite":"dg","action":"run","args":[["-fpredictive-commoning"]]}
 {"name":"gcc.dg/torture/pr119417.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr119973.c","suite":"dg","action":"run","args":[["-fipa-pta"]],"ignore":"reference COMPILE_FAIL"}
@@ -9086,7 +9086,7 @@
 {"name":"gcc.dg/torture/pr120182.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr120242.c","suite":"dg","action":"run","args":[["-fsigned-char","-fno-strict-aliasing","-fwrapv"]]}
 {"name":"gcc.dg/torture/pr120254.c","suite":"dg","action":"run"}
-{"name":"gcc.dg/torture/pr120258-1.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/pr120258-1.c","suite":"dg","action":"run","args":[["-O0"]]}
 {"name":"gcc.dg/torture/pr120322.c","suite":"dg","action":"run","args":[["-fno-early-inlining"]]}
 {"name":"gcc.dg/torture/pr120341-1.c","suite":"dg","action":"run","args":[["-fallow-store-data-races"]]}
 {"name":"gcc.dg/torture/pr120341-2.c","suite":"dg","action":"run","args":[["-fallow-store-data-races"]]}
@@ -9094,7 +9094,7 @@
 {"name":"gcc.dg/torture/pr120813.c","suite":"dg","action":"run","args":[["-fsigned-char","-fno-strict-aliasing","-fwrapv"]]}
 {"name":"gcc.dg/torture/pr121116.c","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
 {"name":"gcc.dg/torture/pr121279-1.c","suite":"dg","action":"run"}
-{"name":"gcc.dg/torture/pr121370.c","suite":"dg","action":"run","ignore":"GCC 14 produced an empty main"}
+{"name":"gcc.dg/torture/pr121370.c","suite":"dg","action":"run","args":[["-O0"]]}
 {"name":"gcc.dg/torture/pr121382.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr121422-1.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr121422-2.c","suite":"dg","action":"run"}
@@ -9109,13 +9109,13 @@
 {"name":"gcc.dg/torture/pr123061.c","suite":"dg","action":"run","args":[["-ffinite-loops"]]}
 {"name":"gcc.dg/torture/pr123175-1.c","suite":"dg","action":"run","args":[["-fgimple"]],"ignore":"reference COMPILE_FAIL"}
 {"name":"gcc.dg/torture/pr123175-2.c","suite":"dg","action":"run","args":[["-fgimple"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/pr123298.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/pr123298.c","suite":"dg","action":"run","args":[["-O0"]]}
 {"name":"gcc.dg/torture/pr123310.c","suite":"dg","action":"run"}
-{"name":"gcc.dg/torture/pr123416.c","suite":"dg","action":"run","args":[["-fno-strict-aliasing"]],"ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/pr123416.c","suite":"dg","action":"run","args":[["-O0","-fno-strict-aliasing"]]}
 {"name":"gcc.dg/torture/pr123636.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr123645-1.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr123645-2.c","suite":"dg","action":"run"}
-{"name":"gcc.dg/torture/pr123864.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/pr123864.c","suite":"dg","action":"run","args":[["-O0"]]}
 {"name":"gcc.dg/torture/pr123887-2.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr123887.c","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
 {"name":"gcc.dg/torture/pr124271.c","suite":"dg","action":"run"}
@@ -9128,113 +9128,113 @@
 {"name":"gcc.dg/torture/pr125653.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr125708-1.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr125730.c","suite":"dg","action":"run"}
-{"name":"gcc.dg/torture/pr125774-1.c","suite":"dg","action":"run","args":[["-fgimple","-fdump-tree-optimized"]],"ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/torture/pr125786.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/pr125774-1.c","suite":"dg","action":"run","args":[["-O0","-fgimple","-fdump-tree-optimized"]]}
+{"name":"gcc.dg/torture/pr125786.c","suite":"dg","action":"run","args":[["-O0"]]}
 {"name":"gcc.dg/torture/pr126008.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr126121.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr126136.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr126153.c","suite":"dg","action":"run","args":[["-O2"]],"ignore":"reference RUN_FAIL"}
 {"name":"gcc.dg/torture/pr126171-2.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr126311.c","suite":"dg","action":"run"}
-{"name":"gcc.dg/torture/pr126313.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/pr126313.c","suite":"dg","action":"run","args":[["-O0"]]}
 {"name":"gcc.dg/torture/pr126415.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr126458-1.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr126459-2.c","suite":"dg","action":"run","args":[["-ftrapv"]],"ignore":"reference RUN_FAIL"}
 {"name":"gcc.dg/torture/pr126459.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr126460.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr126462.c","suite":"dg","action":"run"}
-{"name":"gcc.dg/torture/pr126464.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/pr126464.c","suite":"dg","action":"run","args":[["-O0"]]}
 {"name":"gcc.dg/torture/pr126470-1.c","suite":"dg","action":"run"}
-{"name":"gcc.dg/torture/pr126547.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/pr126547.c","suite":"dg","action":"run","args":[["-O0"]]}
 {"name":"gcc.dg/torture/pr126549.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr126564.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr126566.c","suite":"dg","action":"run"}
-{"name":"gcc.dg/torture/pr126576.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/pr126576.c","suite":"dg","action":"run","args":[["-O0"]]}
 {"name":"gcc.dg/torture/pr126627.c","suite":"dg","action":"run","args":[["-ftrapv"]],"ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/torture/pr126650.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/pr126650.c","suite":"dg","action":"run","args":[["-O0"]]}
 {"name":"gcc.dg/torture/pr126658.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr126934-1.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr127103.c","suite":"dg","action":"run"}
-{"name":"gcc.dg/torture/pr127130-1.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/pr127130-1.c","suite":"dg","action":"run","args":[["-O0"]]}
 {"name":"gcc.dg/torture/pr127130-2.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr127357.c","suite":"dg","action":"run"}
-{"name":"gcc.dg/torture/pr127358-1.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/pr127358-1.c","suite":"dg","action":"run","args":[["-O0"]]}
 {"name":"gcc.dg/torture/pr127367.c","suite":"dg","action":"run"}
-{"name":"gcc.dg/torture/pr127377.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/torture/pr127406.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/pr127377.c","suite":"dg","action":"run","args":[["-O0"]]}
+{"name":"gcc.dg/torture/pr127406.c","suite":"dg","action":"run","args":[["-O0"]]}
 {"name":"gcc.dg/torture/pr127550.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr127689-1.c","suite":"dg","action":"run","args":[["-fno-tree-forwprop"]]}
 {"name":"gcc.dg/torture/pr127760.c","suite":"dg","action":"run"}
-{"name":"gcc.dg/torture/pr127764.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/torture/pr127858.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/pr127764.c","suite":"dg","action":"run","args":[["-O0"]]}
+{"name":"gcc.dg/torture/pr127858.c","suite":"dg","action":"run","args":[["-O0"]]}
 {"name":"gcc.dg/torture/pr127903.c","suite":"dg","action":"run","args":[["-Wno-psabi"]]}
 {"name":"gcc.dg/torture/pr127916.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr127966.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr127981.c","suite":"dg","action":"run","args":[["-fgimple"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/pr128008.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/pr128008.c","suite":"dg","action":"run","args":[["-O0"]]}
 {"name":"gcc.dg/torture/pr128051.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr128054.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr128080-2.c","suite":"dg","action":"run","args":[["-Wno-psabi"]],"ignore":"reference RUN_FAIL"}
 {"name":"gcc.dg/torture/pr128080.c","suite":"dg","action":"run","args":[["-Wno-psabi"]],"ignore":"reference RUN_FAIL"}
 {"name":"gcc.dg/torture/pr128142.c","suite":"dg","action":"run","args":[["-fwrapv","-Wno-psabi"]]}
 {"name":"gcc.dg/torture/pr128198.c","suite":"dg","action":"run","ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/pr128269.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/pr128269.c","suite":"dg","action":"run","args":[["-O0"]]}
 {"name":"gcc.dg/torture/pr128322.c","suite":"dg","action":"run"}
-{"name":"gcc.dg/torture/pr128398.c","suite":"dg","action":"run","args":[["-D_GNU_SOURCE"]],"ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/pr128398.c","suite":"dg","action":"run","args":[["-O0","-D_GNU_SOURCE"]]}
 {"name":"gcc.dg/torture/pr128424.c","suite":"dg","action":"run","args":[["-ftrapping-math"]]}
 {"name":"gcc.dg/torture/pr128451.c","suite":"dg","action":"run","args":[["-Wno-psabi"]],"ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/torture/pr128452.c","suite":"dg","action":"run","args":[["-fassociative-math","-fno-signed-zeros","-fno-trapping-math"]],"ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/torture/pr128461.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/torture/pr128463.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/torture/pr128464.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/torture/pr128482-1.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/torture/pr128482-2.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/torture/pr128482-3.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/pr128452.c","suite":"dg","action":"run","args":[["-O0","-fassociative-math","-fno-signed-zeros","-fno-trapping-math"]]}
+{"name":"gcc.dg/torture/pr128461.c","suite":"dg","action":"run","args":[["-O0"]]}
+{"name":"gcc.dg/torture/pr128463.c","suite":"dg","action":"run","args":[["-O0"]]}
+{"name":"gcc.dg/torture/pr128464.c","suite":"dg","action":"run","args":[["-O0"]]}
+{"name":"gcc.dg/torture/pr128482-1.c","suite":"dg","action":"run","args":[["-O0"]]}
+{"name":"gcc.dg/torture/pr128482-2.c","suite":"dg","action":"run","args":[["-O0"]]}
+{"name":"gcc.dg/torture/pr128482-3.c","suite":"dg","action":"run","args":[["-O0"]]}
 {"name":"gcc.dg/torture/pr128580.c","suite":"dg","action":"run","args":[["-O3","-fno-tree-loop-im","-fno-tree-pre"]],"ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/torture/pr128588.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/torture/pr128589.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/pr128588.c","suite":"dg","action":"run","args":[["-O0"]]}
+{"name":"gcc.dg/torture/pr128589.c","suite":"dg","action":"run","args":[["-O0"]]}
 {"name":"gcc.dg/torture/pr128597-1.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr128597-2.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr128615.c","suite":"dg","action":"run"}
-{"name":"gcc.dg/torture/pr128627.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/torture/pr128628.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/torture/pr128632.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/torture/pr128637-1.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/torture/pr128637-2.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/torture/pr128639.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/torture/pr128641-2.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/torture/pr128641-3.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/torture/pr128641-4.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/torture/pr128641-5.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/torture/pr128641.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/torture/pr128651.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/torture/pr128672-1.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/torture/pr128672-2.c","suite":"dg","action":"run","args":[["-fwrapv"]],"ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/torture/pr128687.c","suite":"dg","action":"run","args":[["-fsigned-zeros"]],"ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/torture/pr128688.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/pr128627.c","suite":"dg","action":"run","args":[["-O0"]]}
+{"name":"gcc.dg/torture/pr128628.c","suite":"dg","action":"run","args":[["-O0"]]}
+{"name":"gcc.dg/torture/pr128632.c","suite":"dg","action":"run","args":[["-O0"]]}
+{"name":"gcc.dg/torture/pr128637-1.c","suite":"dg","action":"run","args":[["-O0"]]}
+{"name":"gcc.dg/torture/pr128637-2.c","suite":"dg","action":"run","args":[["-O0"]]}
+{"name":"gcc.dg/torture/pr128639.c","suite":"dg","action":"run","args":[["-O0"]]}
+{"name":"gcc.dg/torture/pr128641-2.c","suite":"dg","action":"run","args":[["-O0"]]}
+{"name":"gcc.dg/torture/pr128641-3.c","suite":"dg","action":"run","args":[["-O0"]]}
+{"name":"gcc.dg/torture/pr128641-4.c","suite":"dg","action":"run","args":[["-O0"]]}
+{"name":"gcc.dg/torture/pr128641-5.c","suite":"dg","action":"run","args":[["-O0"]]}
+{"name":"gcc.dg/torture/pr128641.c","suite":"dg","action":"run","args":[["-O0"]]}
+{"name":"gcc.dg/torture/pr128651.c","suite":"dg","action":"run","args":[["-O0"]]}
+{"name":"gcc.dg/torture/pr128672-1.c","suite":"dg","action":"run","args":[["-O0"]]}
+{"name":"gcc.dg/torture/pr128672-2.c","suite":"dg","action":"run","args":[["-O0","-fwrapv"]]}
+{"name":"gcc.dg/torture/pr128687.c","suite":"dg","action":"run","args":[["-O0","-fsigned-zeros"]]}
+{"name":"gcc.dg/torture/pr128688.c","suite":"dg","action":"run","args":[["-O0"]]}
 {"name":"gcc.dg/torture/pr128728-1.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr128728-2.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr128747.c","suite":"dg","action":"run"}
-{"name":"gcc.dg/torture/pr128818-1.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/pr128818-1.c","suite":"dg","action":"run","args":[["-O0"]]}
 {"name":"gcc.dg/torture/pr128818-2.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr128818-3.c","suite":"dg","action":"run"}
-{"name":"gcc.dg/torture/pr128884.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/pr128884.c","suite":"dg","action":"run","args":[["-O0"]]}
 {"name":"gcc.dg/torture/pr128885.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr128904-2.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr128904-3.c","suite":"dg","action":"run"}
-{"name":"gcc.dg/torture/pr128904.c","suite":"dg","action":"run","args":[["-ftree-vectorize"]],"ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/pr128904.c","suite":"dg","action":"run","args":[["-O0","-ftree-vectorize"]]}
 {"name":"gcc.dg/torture/pr128910.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr128912.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/torture/pr128943.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/pr128943.c","suite":"dg","action":"run","args":[["-O0"]]}
 {"name":"gcc.dg/torture/pr128997.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr129123-1.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr129123-2.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr129165.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
-{"name":"gcc.dg/torture/pr129169.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/pr129169.c","suite":"dg","action":"run","args":[["-O0"]]}
 {"name":"gcc.dg/torture/pr129189.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr129209.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr129248.c","suite":"dg","action":"run","args":[["-Wno-psabi"]]}
-{"name":"gcc.dg/torture/pr129412.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/pr129412.c","suite":"dg","action":"run","args":[["-O0"]]}
 {"name":"gcc.dg/torture/pr129428.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr16104-1.c","suite":"dg","action":"run","args":[["-msse2"]]}
 {"name":"gcc.dg/torture/pr17526.c","suite":"dg","action":"run"}
@@ -9419,7 +9419,7 @@
 {"name":"gcc.dg/torture/pr58223.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr58228.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr58246.c","suite":"dg","action":"run"}
-{"name":"gcc.dg/torture/pr58416.c","suite":"dg","action":"run","ignore":"reference RUN_FAIL"}
+{"name":"gcc.dg/torture/pr58416.c","suite":"dg","action":"run","args":[["-O0"]]}
 {"name":"gcc.dg/torture/pr58417.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr58553.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr58554.c","suite":"dg","action":"run"}
@@ -9600,7 +9600,7 @@
 {"name":"gcc.dg/torture/pr85989.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr86034.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr86363.c","suite":"dg","action":"run","args":[["-w","-Wno-psabi"]]}
-{"name":"gcc.dg/torture/pr86389.c","suite":"dg","action":"run","args":[["-fipa-pta"]],"ignore":"reference LINK_FAIL"}
+{"name":"gcc.dg/torture/pr86389.c","suite":"dg","action":"run","args":[["-fipa-pta"]],"link":["-Wl,-z,execstack"]}
 {"name":"gcc.dg/torture/pr86438.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr86505.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/pr86554-1.c","suite":"dg","action":"run"}
@@ -9709,8 +9709,8 @@
 {"name":"gcc.dg/torture/stackalign/nested-2.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/stackalign/nested-3.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/stackalign/nested-4.c","suite":"dg","action":"run"}
-{"name":"gcc.dg/torture/stackalign/nested-5.c","suite":"dg","action":"run","ignore":"reference LINK_FAIL"}
-{"name":"gcc.dg/torture/stackalign/nested-6.c","suite":"dg","action":"run","ignore":"reference LINK_FAIL"}
+{"name":"gcc.dg/torture/stackalign/nested-5.c","suite":"dg","action":"run","link":["-Wl,-z,execstack"]}
+{"name":"gcc.dg/torture/stackalign/nested-6.c","suite":"dg","action":"run","link":["-Wl,-z,execstack"]}
 {"name":"gcc.dg/torture/stackalign/non-local-goto-1.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/stackalign/non-local-goto-2.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/stackalign/non-local-goto-3.c","suite":"dg","action":"run"}
@@ -9738,7 +9738,7 @@
 {"name":"gcc.dg/torture/switch-dispatch-run-4.c","suite":"dg","action":"run","args":[["-fduplicate-switch-dispatch"]],"ignore":"reference COMPILE_FAIL"}
 {"name":"gcc.dg/torture/switch-dispatch-run-5.c","suite":"dg","action":"run","args":[["-fduplicate-switch-dispatch","--param=max-goto-duplication-insns=128","--param=case-values-threshold=1"]],"ignore":"reference COMPILE_FAIL"}
 {"name":"gcc.dg/torture/switch-dispatch-run-6.c","suite":"dg","action":"run","args":[["-fpic","-fduplicate-switch-dispatch","--param=max-goto-duplication-insns=128","--param=case-values-threshold=1"]],"ignore":"reference COMPILE_FAIL"}
-{"name":"gcc.dg/torture/switch-dispatch-run-7.c","suite":"dg","action":"run","args":[["-fno-pic","-fduplicate-switch-dispatch","--param=max-goto-duplication-insns=128","--param=case-values-threshold=1"]],"ignore":"reference COMPILE_FAIL"}
+{"name":"gcc.dg/torture/switch-dispatch-run-7.c","suite":"dg","action":"run","args":[["-fno-pic","-fduplicate-switch-dispatch","--param=max-goto-duplication-insns=128","--param=case-values-threshold=1"]],"link":["-no-pie"],"ignore":"reference COMPILE_FAIL"}
 {"name":"gcc.dg/torture/switch-dispatch-run-8.c","suite":"dg","action":"run","args":[["-fduplicate-switch-dispatch","--param=max-goto-duplication-insns=128","--param=case-values-threshold=1"]],"ignore":"reference COMPILE_FAIL"}
 {"name":"gcc.dg/torture/tls/run-gd.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/tls/run-ie.c","suite":"dg","action":"run"}
@@ -9792,7 +9792,7 @@
 {"name":"gcc.dg/torture/vshuf-v8qi.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/vshuf-v8sf.c","suite":"dg","action":"run"}
 {"name":"gcc.dg/torture/vshuf-v8si.c","suite":"dg","action":"run"}
-{"name":"gcc.dg/trampoline-1.c","suite":"dg","action":"run","args":[["-O2"]],"ignore":"reference LINK_FAIL"}
+{"name":"gcc.dg/trampoline-1.c","suite":"dg","action":"run","args":[["-O2"]],"link":["-Wl,-z,execstack"]}
 {"name":"gcc.dg/transparent-union-5.c","suite":"dg","action":"run","args":[["-O"]]}
 {"name":"gcc.dg/tree-ssa/20040121-1.c","suite":"dg","action":"run","args":[["-O3"]]}
 {"name":"gcc.dg/tree-ssa/20040319-1.c","suite":"dg","action":"run","args":[["-O2"]]}
@@ -10110,7 +10110,7 @@
 {"name":"gcc.dg/tree-ssa/strncpy-2.c","suite":"dg","action":"run","args":[["-O2","-Wstringop-truncation"]]}
 {"name":"gcc.dg/tree-ssa/tailcall-3.c","suite":"dg","action":"run","args":[["-O2"]]}
 {"name":"gcc.dg/tree-ssa/tailcall-6.c","suite":"dg","action":"run","args":[["-O1","-foptimize-sibling-calls"]]}
-{"name":"gcc.dg/tree-ssa/tailcall-7-run.c","suite":"dg","action":"run","args":[["-O2"],["-O2"]],"extra":["gcc.dg/tree-ssa/tailcall-7.c"],"ignore":"reference LINK_FAIL"}
+{"name":"gcc.dg/tree-ssa/tailcall-7-run.c","suite":"dg","action":"run","args":[["-O2"],["-O2"]],"extra":["gcc.dg/tree-ssa/tailcall-7.c"],"link":["-Wl,-z,execstack"]}
 {"name":"gcc.dg/tree-ssa/tailcall-8-run.c","suite":"dg","action":"run","args":[["-O2"],["-O2"]],"extra":["gcc.dg/tree-ssa/tailcall-8.c"]}
 {"name":"gcc.dg/tree-ssa/tailrecursion-5.c","suite":"dg","action":"run","args":[["-O1","-foptimize-sibling-calls","-fdump-tree-optimized"]]}
 {"name":"gcc.dg/tree-ssa/tailrecursion-7.c","suite":"dg","action":"run","args":[["-O1","-foptimize-sibling-calls","-fdump-tree-optimized"]]}
