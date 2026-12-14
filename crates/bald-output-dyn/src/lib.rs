@@ -190,7 +190,12 @@ pub fn write_dynamic<'link>(
             }
         }
     }
-    relocs::write_relr(out, relocation_layout, relocation_info, layout.relocations.relr.as_deref())?;
+    relocs::write_relr(
+        out,
+        relocation_layout,
+        relocation_info,
+        layout.relocations.relr.as_ref().map(|table| table.as_view()),
+    )?;
     let packed_size =
         if sections.android_reloc_count > 0 && sections.rela_dyn_sec.is_some_and(|id| !outsecs[id].is_nobits()) {
             let section = &outsecs[sections.rela_dyn_sec.unwrap()];

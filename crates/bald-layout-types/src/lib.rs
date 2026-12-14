@@ -851,7 +851,7 @@ pub struct RelocationLayout {
     /// Final destinations of immutable unconditional branch chains.
     pub branch_routes: bald_veneer_routes::VeneerRoutes,
     /// `.relr.dyn`'s encoded entries, once layout has made them fit.
-    pub relr: Option<Vec<u64>>,
+    pub relr: Option<bald_layout_records::relr::SettledTable<Vec<u64>>>,
     /// Instruction deletions, applied when copying section bytes and
     /// when mapping symbol values / relocation offsets. Empty otherwise.
     pub deletions: Deletions,

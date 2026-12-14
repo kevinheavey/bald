@@ -146,7 +146,8 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
 
     fn compute(&self, resolution: &mut Resolution<'link>, pre: Option<PreLayout<'link>>) -> Result<Layout<'link>> {
         let pack_relative_relocs = self.inputs.options.dynamic.pack_relative_relocs;
-        let (par, inputs, word) = (self.par, &self.inputs, self.retry.arch.word_size());
+        let (par, inputs) = (self.par, &self.inputs);
+        let entry_size = bald_layout_records::relr::EntrySize::of(self.retry.arch);
         if pack_relative_relocs && self.direct() {
             let mut prepared = self.prepare(resolution, &Deletions::default(), pre, Hints::NONE)?;
             let relr = (prepared.shape.dyn_info.as_ref()).and_then(|d| d.layout.relr_dyn_sec);
@@ -156,21 +157,20 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
             if let Some(relr) = relr {
                 let full =
                     |res: &mut Resolution<'link>| finish_with(prepared.duplicate(par, inputs.storage), true, res);
-                let planner = bald_layout_relr_plan::Planner::new(self.diagnostics, inputs.storage, word);
+                let planner = bald_layout_relr_plan::Planner::new(self.diagnostics, inputs.storage, entry_size.bytes());
                 let sections = self.assign_options(true).sections;
                 let size =
                     planner.relr_size(par, (inputs.files, inputs.folds), sections, resolution, &prepared, full)?;
                 self.set_relr_size(&mut prepared, relr, size);
             }
             let layout = finish_with(prepared, false, resolution)?;
-            return bald_layout_settle::settle(par, inputs.files, resolution, layout, (relr, word), |res, hints| {
+            return bald_layout_settle::settle(par, inputs.files, resolution, layout, entry_size, |res, hints| {
                 self.compute_inner(res, None, hints, &mut None)
             });
         }
         let mut reuse = None;
         let l0 = self.compute_inner(resolution, pre, Hints::NONE, &mut reuse)?;
-        let relr = l0.dynamic.info.as_ref().and_then(|d| d.layout.relr_dyn_sec).filter(|_| pack_relative_relocs);
-        bald_layout_settle::settle(par, inputs.files, resolution, l0, (relr, word), |res, hints| {
+        bald_layout_settle::settle(par, inputs.files, resolution, l0, entry_size, |res, hints| {
             self.compute_inner(res, None, hints, &mut reuse)
         })
     }

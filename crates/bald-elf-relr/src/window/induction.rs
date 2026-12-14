@@ -3,7 +3,7 @@
 //! consists of exactly the slots in the pending bitmap, in slot order.
 //! A watched slot ranges over the entire window. Nothing depends on how
 //! many words or duplicate sites preceded the step.
-use super::Window;
+use super::{Bitmap, EvenAddress, SortedSites, Window};
 
 fn limit<const W: u64>() -> u64 {
     if W == 4 { u64::from(u32::MAX) } else { u64::MAX }
@@ -29,16 +29,16 @@ fn literal<const W: u64>() {
     let skip = super::after_duplicate(a, Some(&b), at);
     assert!(skip == (a == b).then_some(at + 1));
     assert!(super::after_duplicate(a, None, at).is_none());
-    let (word, next, mut window) = Window::<W>::literal(&[a, b], 0);
+    let (word, next, mut window) = Window::<W>::literal(SortedSites::sort(&mut [a, b]), 0);
     // Inserting another equal site before the remainder consumes one
     // more input and changes neither the emitted literal nor the cursor.
-    let (again, after, repeated) = Window::<W>::literal(&[a, a, b], 0);
-    assert!(word == a && again == word && word & 1 == 0);
+    let (again, after, repeated) = Window::<W>::literal(SortedSites::sort(&mut [a, a, b]), 0);
+    assert!(word.get() == a && again == word && word.get() & 1 == 0);
     assert!(next == if a == b { 2 } else { 1 });
     assert!(after == next + 1);
     let cursor = u128::from(a) + u128::from(W);
-    assert!(window.cursor == cursor as u64 && window.bitmap == 0);
-    assert!(window.cursor == repeated.cursor && repeated.bitmap == 0);
+    assert!(window.cursor.get() == cursor as u64 && window.bitmap.0 == 0);
+    assert!(window.cursor == repeated.cursor && repeated.bitmap.0 == 0);
     kani::cover!(a == b && a == limit::<W>() - 1, "duplicate literal at the last even address");
     kani::cover!(b - a == 2 && a % W == 0, "distinct site below the first bitmap slot");
     // Any following site must agree with the mathematical cursor, even
@@ -73,8 +73,8 @@ fn insert<const W: u64>() {
         let last = (previous - cursor) / W;
         kani::assume(last < slots::<W>() && mask >> last == 1);
     }
-    let mut w = Window::<W>::new(cursor);
-    w.bitmap = mask;
+    let mut w = Window::<W>::new(EvenAddress::literal(cursor));
+    w.bitmap = Bitmap(mask);
     if mask == 0 {
         assert!(w.flush().is_none());
     }
@@ -85,21 +85,21 @@ fn insert<const W: u64>() {
     let fits = address >= cursor && u128::from(address) < end::<W>(cursor) && address % W == cursor % W;
     assert!(accepted == fits);
     assert!(index == at + usize::from(fits));
-    assert!(w.cursor == cursor);
+    assert!(w.cursor.get() == cursor);
     kani::cover!(accepted && address == previous, "repeat an existing bitmap site");
     kani::cover!(accepted && address == limit::<W>() - 1, "last even site in a partial final window");
-    kani::cover!(accepted && w.bitmap == (1u64 << slots::<W>()) - 1, "fill the entire bitmap");
+    kani::cover!(accepted && w.bitmap.0 == (1u64 << slots::<W>()) - 1, "fill the entire bitmap");
     kani::cover!(!accepted && address < cursor, "reset below the new cursor");
     if accepted {
         let slot = origin + u128::from(watch) * u128::from(W);
         let already = (mask >> watch) & 1 != 0;
-        let marked = (w.bitmap >> watch) & 1 != 0;
+        let marked = (w.bitmap.0 >> watch) & 1 != 0;
         assert!(marked == (already || slot == u128::from(address)));
         assert!(!already || slot <= u128::from(previous));
-        assert!((w.bitmap == mask) == (address == previous));
-        assert!(w.bitmap >> ((address - cursor) / W) == 1);
+        assert!((w.bitmap.0 == mask) == (address == previous));
+        assert!(w.bitmap.0 >> ((address - cursor) / W) == 1);
     } else {
-        assert!(address > previous && w.bitmap == mask);
+        assert!(address > previous && w.bitmap.0 == mask);
     }
 }
 
@@ -118,8 +118,8 @@ fn flush<const W: u64>() {
     kani::assume(mask >> top == 1);
     let site = |slot: u64| u128::from(cursor) + u128::from(slot) * u128::from(W);
     kani::assume(site(top) <= u128::from(limit::<W>()));
-    let mut window = Window::<W>::new(cursor);
-    window.bitmap = mask;
+    let mut window = Window::<W>::new(EvenAddress::literal(cursor));
+    window.bitmap = Bitmap(mask);
     let word = window.flush().unwrap();
     assert!(word > 1 && word & 1 == 1 && word <= limit::<W>());
     assert!(word >> 1 == mask);
@@ -128,7 +128,7 @@ fn flush<const W: u64>() {
     }
     let next = site(slots::<W>());
     let expected = next as u64;
-    assert!(window.cursor == expected && window.bitmap == 0);
+    assert!(window.cursor.get() == expected && window.bitmap.0 == 0);
     assert!(site(top) < next);
     // At EOF there is never another entry for an emptied window.
     assert!(window.flush().is_none());
@@ -141,7 +141,7 @@ fn flush<const W: u64>() {
     let address: u64 = kani::any();
     kani::assume(address & 1 == 0 && address <= limit::<W>() && u128::from(address) > site(top));
     kani::assume(u128::from(address) >= next || address % W != cursor % W);
-    assert!(u128::from(address) >= next || address % W != window.cursor % W);
+    assert!(u128::from(address) >= next || address % W != window.cursor.get() % W);
     let mut index = 0;
     let accepted = window.insert(address, &mut index);
     let a = u128::from(address);

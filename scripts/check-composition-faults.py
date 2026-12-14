@@ -50,8 +50,9 @@ CASES = (
               "pack && (offset & 1 == 0 || address & address_mask == 0)", "assert_eq!(collected, expected);"),
     )),
     Case("bald-layout-settle", "relr::same_size_move", "src/relr.rs", (
-        Fault("if other_sizes_fit {", "if other_sizes_fit || self.relr == 16 {",
-              "assert!(matches!(hints.relr_pass(Some((capacity, words(old))), 8, short), RelrPass::Retry));"),
+        Fault("if other_sizes_fit {", "if other_sizes_fit || *hint == 16 {",
+              "assert!(matches!(settle_relr(&mut hints.relr, Some(first), ELF64, short), RelrPass::Retry));",
+              "src/relr.rs", "bald-layout-records"),
     )),
     Case("bald-elf-replace-relr", "history::successive_moves_and_removal", "src/history.rs", (
         Fault("record.addend.to_le_bytes()", "0_i64.to_le_bytes()", "assert!(a == b);"),
