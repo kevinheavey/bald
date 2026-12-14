@@ -156,7 +156,8 @@ def check_placement(work, validator, objects, counts):
         counts["bad placement or header rejected"] += 1
 
 
-def replay(work, history, linker, validator, counts, broken=False):
+def replay(work, history, linker, validator, counts, broken=False, snapshot=None):
+    predecessors = []
     env = dict(os.environ, BALD_CACHE=str(work / "cache"), BALD_INTERNAL_REPLACE_SPACING="0")
     flags = ["-static", "--gc-sections", "--eh-frame-hdr", "--build-id=none", "-e", "_start"]
     if history is archive_member:
@@ -175,13 +176,27 @@ def replay(work, history, linker, validator, counts, broken=False):
             subprocess.run(["ar", "rcs", "member.a", "member.o"], cwd=work, check=True, timeout=30)
         previous = (work / "out").read_bytes() if step else None
         common = ["--no-fork", "--stats", "--threads=1", *flags]
-        link(work, [linker, "--incremental", *common, "-o", "out", *objects], env, route)
+        command = [linker, "--incremental", *common, "-o", "out", *objects]
+        if snapshot:
+            capture = work / f"capture-{step}"
+            command = [snapshot, "run-edits", capture, *command]
+        pin = link(work, command, env, route).strip()
         if broken and step == 2:
             # Never run the historical bad executable.
             validate(work, validator, objects, reason="relocation type 4")
             counts["historical call rejected"] += 1
             return
         coverage = validate(work, validator, objects)
+        if snapshot:
+            # A full fallback establishes a new baseline, even for the same output path.
+            if route == "full":
+                predecessors.clear()
+            replayed = subprocess.run([validator, "--replay-capture", capture, pin, *predecessors],
+                                      cwd=work, capture_output=True, text=True, timeout=30)
+            require(replayed.returncode == 0 and replayed.stdout == coverage,
+                    f"{history.__name__} {step}: expected {coverage}, got {replayed.stdout}{replayed.stderr}")
+            predecessors.extend(["--after", capture, pin])
+            counts["capture verified"] += 1
         counts[route] += 1
         if history is lost_callee and step == 2:
             check_placement(work, validator, objects, counts)
@@ -222,12 +237,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linker", type=Path, required=True)
     parser.add_argument("--validator", type=Path, required=True)
+    parser.add_argument("--snapshot", type=Path, help="use link_snapshot to capture and replay each GC link")
     parser.add_argument("--broken-linker", type=Path, help="also replay with bald-elf from 3cfb355188^")
     args = parser.parse_args()
     totals = Counter()
     for case in (lost_callee, detached_cycle, transfer, archive_member):
         with tempfile.TemporaryDirectory(prefix=case.__name__) as directory:
-            replay(Path(directory), case, args.linker.resolve(), args.validator.resolve(), totals)
+            replay(Path(directory), case, args.linker.resolve(), args.validator.resolve(), totals,
+                   snapshot=args.snapshot.resolve() if args.snapshot else None)
     with tempfile.TemporaryDirectory(prefix="fields") as directory:
         totals.update(field_history(args.linker.resolve(), args.validator.resolve(), Path(directory)))
     if args.broken_linker:

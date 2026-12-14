@@ -83,7 +83,8 @@ jobs:
           python3 scripts/verify-validator-floors.py --linker "$BALD_INTERNAL_TEST_GC_LINKER" \
             --snapshot "$PWD/target/release/examples/link_snapshot" --validator "$BALD_INTERNAL_TEST_VALIDATOR" --edits --runs 0
           python3 scripts/verify-static-link-core.py --linker target/release/bald-elf --validator target/release/bald-validate
-          python3 scripts/verify-validator-edits.py --linker target/release/bald-elf --validator target/release/bald-validate
+          python3 scripts/verify-validator-edits.py --linker target/release/bald-elf --validator target/release/bald-validate \
+            --snapshot target/release/examples/link_snapshot
           python3 scripts/verify-static-relink-closure.py --binary "$BALD_INTERNAL_TEST_GC_LINKER" --validator "$BALD_INTERNAL_TEST_VALIDATOR"
           python3 scripts/verify-validator-publication.py --linker "$BALD_INTERNAL_TEST_GC_LINKER" --validator "$BALD_INTERNAL_TEST_VALIDATOR"
       - name: Validate archive selection and replacement
