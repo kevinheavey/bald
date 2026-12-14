@@ -2,7 +2,6 @@ use super::{Baseline, Members};
 use bald_validate_elf::{Elf, Section, Segment};
 use bald_validate_invocation::inventory_with;
 use bald_validate_reserve::tables;
-use std::path::Path;
 
 // Only the section metadata consumed by tables::retain is needed here.
 // A distinct RELA address and protected pointer identify each generation.
@@ -65,7 +64,7 @@ fn baseline(n: u8) -> Baseline {
 
 fn invocation() -> bald_validate_invocation::Invocation {
     let args = ["ld.bfd", "-o", "out", "entry.o"].map(Into::into);
-    inventory_with(Path::new("/"), &args, |_| Ok(b"\x7fELF".to_vec())).unwrap()
+    inventory_with(&std::env::current_dir().unwrap(), &args, |_| Ok(b"\x7fELF".to_vec())).unwrap()
 }
 
 #[test]
