@@ -9,13 +9,13 @@ const OUTPUT: OutputSectionId = OutputSectionId::from_u32(0);
 // A long input starts at the first call. Its next boundary is out of
 // reach, forcing a group before the call. One external target forces a
 // veneer. A backward call initially fits but can lose reach as a result.
-fn check(slack: u64, unaligned: bool, aliased: bool) {
-    let first = RANGE + 4 * u64::from(unaligned);
+fn check(first: u64, gap: u64, slack: u64, aliased: bool) {
+    let unaligned = !first.is_multiple_of(8);
     let margin = RANGE / 2;
     let position = group_boundary(first, RANGE - margin, |limit| (first < limit).then_some(first)).unwrap();
     assert!(position == first);
     let end = position + RANGE - margin;
-    let target = BASE + first + 4 - RANGE + slack;
+    let target = BASE + first + gap - RANGE + slack;
     let code = SHF_ALLOC | bald_elf_types::SHF_EXECINSTR;
     let sections = [
         section(b"", code, 1, 512, 8, BASE),
@@ -46,12 +46,11 @@ fn check(slack: u64, unaligned: bool, aliased: bool) {
         end,
         position,
     };
-    // All three calls occupy one 1 MiB bin. Kani starts from the bin
-    // contents (see between_returns_every_overlapping_bin). Native tests
-    // build and select it too. Its last call is at the exclusive batch end.
+    // Both paths select the bin. Kani starts after construction. The
+    // third call falls exactly at the exclusive batch end.
     let rows = [
         Binned { index: 0, site: BASE + first, target: BASE + 0x800 },
-        Binned { index: 1, site: BASE + first + 4, target },
+        Binned { index: 1, site: BASE + first + gap, target },
         Binned { index: 2, site: BASE + end, target: BASE + 0x808 },
     ];
     #[cfg(not(kani))]
@@ -66,10 +65,9 @@ fn check(slack: u64, unaligned: bool, aliased: bool) {
         });
         Bins::new(par, &[calls.to_vec()], &[0, calls.len()], &[OUTPUT], &sections)
     });
-    #[cfg(not(kani))]
-    let rows = bins.between(OUTPUT, 0, end);
     #[cfg(kani)]
-    let rows = rows.as_slice();
+    let bins = bald_veneer_bins::Bins::single_output_bin(BASE, rows.to_vec());
+    let rows = bins.between(OUTPUT, 0, end);
     assert!(rows.len() == 3);
     // One part, distinct targets. Every requested index adds one key.
     let mut crossing = 0;
@@ -97,9 +95,13 @@ fn check(slack: u64, unaligned: bool, aliased: bool) {
     assert!(final_first == BASE + first + bytes);
     assert!(slot == BASE + position + padding);
     assert!(in_reach(final_first, slot));
-    assert!(in_reach(final_first + 4, if reroute { slot + 16 } else { target }));
-    #[cfg(not(kani))]
-    publish(sections, placed, final_first, slot, target, !in_reach(final_first + 4, target));
+    assert!(in_reach(final_first + gap, if reroute { slot + 16 } else { target }));
+    // Keep both route lengths concrete through publication.
+    if in_reach(final_first + gap, target) {
+        publish::<false>(sections, placed, final_first, gap, slot, target);
+    } else {
+        publish::<true>(sections, placed, final_first, gap, slot, target);
+    }
     #[cfg(kani)]
     {
         kani::cover!(crossing != 0 && reroute, "group forces a second veneer");
@@ -110,53 +112,56 @@ fn check(slack: u64, unaligned: bool, aliased: bool) {
 
 // Supply exact routes for this settled batch, retaining excess capacity if
 // the overlapping target happened to stay in reach. Exercise publication.
-#[cfg(not(kani))]
-fn publish(
+fn publish<const INDIRECT: bool>(
     mut sections: [super::OutputSection; 2],
     placed: IslandSection,
     site: u64,
+    gap: u64,
     slot: u64,
     target: u64,
-    indirect: bool,
 ) {
-    use super::{CallRoutes, IslandRef, Islands, Route, RoutedGroup, finalize};
-    let mut branches = vec![(site, BASE + 0x800)];
-    if indirect {
-        branches.push((site + 4, target));
-    }
-    let group = RoutedGroup {
-        island: IslandRef { section: 0, group: 0 },
-        targets: branches.iter().map(|&(_, target)| target).collect(),
-        parts: vec![branches],
+    use super::{IslandRef, Islands, RoutedGroup};
+    let external = BASE + 0x800;
+    let (branches, targets) = if INDIRECT {
+        (vec![(site, external), (site + gap, target)], vec![external, target])
+    } else {
+        (vec![(site, external)], vec![external])
     };
-    let route = Route {
-        ppc64: bald_elf_ppc64::ThunkPolicy { toc: 0, power10: false, save_restore: None },
-        counts: vec![vec![group.targets.len()]],
-        groups: vec![group],
-        pads: Pads::default(),
-    };
+    let group = RoutedGroup { island: IslandRef { section: 0, group: 0 }, targets, parts: vec![branches] };
+    let ppc64 = bald_elf_ppc64::ThunkPolicy { toc: 0, power10: false, save_restore: None };
     sections[0].size += site - BASE - placed.positions[0];
     let islands = Islands { range: RANGE as i64, sections: vec![placed], stride: VENEER_SIZE, ..Default::default() };
-    let mut redirects = CallRoutes::default();
-    let mut veneers = Vec::new();
-    bald_test_support_par::par(|par| {
-        finalize(par, &sections, &[], &mut veneers, &mut redirects, &islands, &route, RANGE as i64)
-    })
-    .unwrap();
-    assert_eq!(redirects.get_at(site, || site - BASE), Some(slot));
-    assert_eq!(redirects.get_at(site + 4, || site + 4 - BASE), indirect.then_some(slot + 16));
-    assert_eq!(veneers.len(), 1 + usize::from(indirect));
-    let emitted = |at, to| veneers.iter().any(|v| v.section() == Some(OUTPUT) && v.address == at && v.target == to);
+    #[cfg(kani)]
+    let veneers = emission::verify(&sections, &islands, &group, ppc64, site, gap, slot, INDIRECT);
+    #[cfg(not(kani))]
+    let veneers = {
+        use super::{CallRoutes, Route, finalize};
+        let route =
+            Route { ppc64, counts: vec![vec![group.targets.len()]], groups: vec![group], pads: Pads::default() };
+        let mut redirects = CallRoutes::default();
+        let mut veneers = Vec::new();
+        bald_test_support_par::par(|par| {
+            finalize(par, &sections, &[], &mut veneers, &mut redirects, &islands, &route, RANGE as i64)
+        })
+        .unwrap();
+        assert_eq!(redirects.get_at(site, || site - BASE), Some(slot));
+        assert_eq!(redirects.get_at(site + gap, || site + gap - BASE), INDIRECT.then_some(slot + 16));
+        assert!(veneers.iter().all(|v| v.section() == Some(OUTPUT)));
+        veneers
+    };
+    assert!(veneers.len() == 1 + usize::from(INDIRECT));
+    let emitted = |at, to| veneers.iter().any(|v| v.address == at && v.target == to);
     assert!(emitted(slot, BASE + 0x800));
-    assert_eq!(emitted(slot + 16, target), indirect);
+    assert!(emitted(slot + 16, target) == INDIRECT);
 }
 
 #[test]
 fn binned_calls_crossing_a_new_group() {
     for slack in (0..=60).step_by(4) {
-        for unaligned in [false, true] {
+        for first in [128, 132] {
             for aliased in [false, true] {
-                check(slack, unaligned, aliased);
+                check(first, 4, slack, aliased);
+                check(first, 60, slack, aliased);
             }
         }
     }
@@ -164,7 +169,18 @@ fn binned_calls_crossing_a_new_group() {
 
 #[cfg(kani)]
 #[kani::proof]
+#[kani::stub(std::fmt::format, emission::unexpected_format)]
+#[kani::stub(<[crate::Veneer]>::sort_unstable_by_key, emission::Pair::<crate::Veneer>::sort)]
+#[kani::stub(bald_error::internal, emission::internal)]
+#[kani::stub(<anyhow::Error as std::ops::Drop>::drop, emission::drop_error)]
 #[kani::unwind(4)]
 fn backward_branch_survives_group_insertion() {
-    check(u64::from(kani::any::<u8>() % 16) * 4, kani::any(), kani::any());
+    let first = RANGE + 4 * u64::from(kani::any::<u8>() % 64);
+    let gap = 4 + 4 * u64::from(kani::any::<u8>() % 15);
+    check(first, gap, u64::from(kani::any::<u8>() % 16) * 4, kani::any());
+}
+
+#[cfg(kani)]
+mod emission {
+    include!("emission.rs");
 }

@@ -1,6 +1,6 @@
 mod lazy_target {
     use super::Arch;
-    use bald_elf_types::EM_RISCV;
+    use bald_elf_types::{EM_RISCV, EM_X86_64};
 
     // Model only views of unextracted units and the options used by
     // inference. Error formatting has no effect on the target decision.
@@ -83,9 +83,16 @@ mod lazy_target {
             ExtractionView::Summary { data: &[], lazy: false }
         };
         let member = ExtractionView::Summary { data: &header, lazy: true };
-        let units = [first, member];
+        // A later relocatable must not override the first lazy target.
+        let mut other = header;
+        other[4] = 2;
+        other[5] = 1;
+        other[16..18].copy_from_slice(&1u16.to_le_bytes());
+        other[18..20].copy_from_slice(&EM_X86_64.to_le_bytes());
+        let units = [first, member, ExtractionView::Summary { data: &other, lazy: true }];
         let start = usize::from(kani::any::<bool>());
-        let arch = infer(&units[start..], ld_lld);
+        let end = if relocatable && kani::any() { 3 } else { 2 };
+        let arch = infer(&units[start..end], ld_lld);
         let expected = match (elf32, big) {
             (true, true) => Arch::Riscv32Be,
             (true, false) => Arch::Riscv32,

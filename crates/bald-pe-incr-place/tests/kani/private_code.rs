@@ -118,3 +118,30 @@ fn private_code_stays_in_suffix_order_after_replacement() {
     kani::cover!(table && !comdat, "data reflow owns a repeated registry");
     kani::cover!(!code && !keep, "discarded data is not a participant");
 }
+
+// The recorder proof establishes that private code bypasses registry
+// reflow. Exercise the placement it requested between two retained runs.
+mod markers {
+    use super::IMAGE_SCN_CNT_CODE;
+    use ::bald_pe_incr_suffix_order::final_placement::{self as bald_pe_incr_suffix_order, Runs};
+
+    include!("../../src/publish.rs");
+
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn published_code_respects_both_markers() {
+        let start: u64 = kani::any();
+        let size: u64 = kani::any();
+        let owner: u32 = kani::any();
+        kani::assume(size > 0 && size <= u64::MAX - start);
+        // Only placement is under test. Avoid modeling destruction of the span vectors.
+        let mut runs = std::mem::ManuallyDrop::new(Runs::for_publication_proof(owner));
+        let accepted = publish_suffix(&mut runs, &[], owner, 1, (b"b$m", IMAGE_SCN_CNT_CODE), start, size).is_ok();
+        let fits = start >= 8 && start + size <= 24;
+        assert!(accepted == fits);
+        assert!(runs.published_span(1, owner) == fits.then_some((owner, start, start + size)));
+        kani::cover!(accepted && start == 8 && start + size == 24, "exact fit between private code markers");
+        kani::cover!(!accepted && start < 8 && start + size <= 24, "cross the lower marker");
+        kani::cover!(!accepted && start >= 8 && start < 24 && start + size > 24, "cross the upper marker");
+    }
+}

@@ -189,12 +189,15 @@ fn extraction_suspends_the_innermost_file_at_its_actual_symbol() {
     let (outer, trigger): (u32, u32) = kani::any();
     kani::assume(trigger != 0);
     let earlier: bool = kani::any();
+    // Archive member indices and symbol IDs are separate namespaces.
+    let first = usize::from(kani::any::<bool>());
+    let second = 1 - first;
     let symbols = Symbols {
         symbols: vec![
-            Symbol::new(0, outer as usize, false),
-            Symbol::new(0, 0, true),
-            Symbol::new(1, trigger as usize, false),
-            Symbol::new(1, 0, true),
+            Symbol::new(first, outer as usize, false),
+            Symbol::new(first, 0, true),
+            Symbol::new(second, trigger as usize, false),
+            Symbol::new(second, 0, true),
         ],
         ranges: vec![(0, 0), (0, 1), (1, 3), (3, 4)],
     };
@@ -202,14 +205,14 @@ fn extraction_suspends_the_innermost_file_at_its_actual_symbol() {
         trace: false,
         eager: 2,
         positions: &[0, 0],
-        definitions: &[&[0], &[1]],
-        provider: &|id| Some(id),
+        definitions: &[&[first], &[second]],
+        provider: &|id| Some(usize::from(id != first)),
         members: &[Some(2), Some(3)],
         symbols: &symbols,
         bitcode: &Symbols::default(),
         bitcode_positions: &[],
         bitcode_members: &[None, None],
-        selected_for: &[Some(0), Some(1)],
+        selected_for: &[Some(first), Some(second)],
         roots: &[],
         generated: &[],
         active: &[earlier, true, true, true],
@@ -250,12 +253,12 @@ fn extraction_suspends_the_innermost_file_at_its_actual_symbol() {
     }
     replay.begin::<false>(1);
     replay.stack[0].1 = 1;
-    replay.reference(0);
+    replay.reference(first);
     assert!(replay.stack[1] == (2, 0));
     replay.stack[1].1 = 2;
-    replay.reference(1);
+    replay.reference(second);
     assert!(replay.stack[2] == (3, 0));
-    replay.reference(1); // Repeated demand cannot suspend another file.
+    replay.reference(second); // Repeated demand cannot suspend another file.
 
     let order = &replay.order;
     let done = usize::from(earlier);
@@ -266,7 +269,7 @@ fn extraction_suspends_the_innermost_file_at_its_actual_symbol() {
     assert!(parsed.len() == 3 && parsed[0] == 1 && parsed[1] == 2 && parsed[2] == 3);
     assert!(order.list.layout().len() == done);
     assert!(order.extractions.len() == 2);
-    assert!(order.extractions[0] == (0, Some(0)) && order.extractions[1] == (1, Some(1)));
+    assert!(order.extractions[0] == (0, Some(first)) && order.extractions[1] == (1, Some(second)));
     kani::cover!(earlier && trigger > outer, "finished prefix before nested extraction");
     kani::cover!(!earlier && outer > trigger, "nested extraction before any file finishes");
     kani::cover!(outer == trigger && outer != 0, "same symbol position in two files");

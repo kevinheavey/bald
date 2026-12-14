@@ -43,7 +43,7 @@ fn discarded_input_keeps_its_definition_after_the_script() {
     // value. Only the latter's visibility depends on command-line order.
     let symbol = if discarded { ObjSym::Discarded } else { ObjSym::Abs(0) };
     let sc = ManuallyDrop::new(Sections::default());
-    let env = LayoutEnv {
+    let mut env = LayoutEnv {
         sc: &sc,
         assignment: Some(if self_default { name } else { b"y" }),
         defined_at: Some((id, &facts)),
@@ -55,6 +55,10 @@ fn discarded_input_keeps_its_definition_after_the_script() {
     let defined = defined(&env, name);
     assert!(defined == (discarded || object < script));
     assert_eq!(env.objsyms.get(name).unwrap().value(&[]), Some(0));
+    // A write made in this pass overrides a negative opening observation.
+    env.body = Table(Some(ObjSym::Abs(0)));
+    assert!(self::defined(&env, name));
+    assert!(!self::defined(&env, b"z"));
     kani::cover!(discarded && object > script && self_default, "self-default before discarded input");
     kani::cover!(discarded && object < script && !self_default, "query after discarded input");
     kani::cover!(!defined && object > script, "later absolute zero");

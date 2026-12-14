@@ -25,16 +25,23 @@ fn history(
     replaced_again: bool,
     backward: bool,
     prefix: u8,
+    changed_first: bool,
     held: impl FnOnce(bool) -> bool,
 ) -> bool {
     // First edit. The re-placed entry still names f18. In the regression
     // it also calls the weak f10, which is at the end of the recorded path.
-    let mut objects = [Object { key: "e".into(), ..Object::default() }];
+    // The changed object may already have a record naming f10. It must
+    // neither supply a retained use nor hide the entry that follows it.
+    let mut records = [
+        Object { key: "b".into(), owner: CHANGED, used: vec![b"f10".to_vec()], ..Object::default() },
+        Object { key: "e".into(), ..Object::default() },
+    ];
+    let objects = if changed_first { &mut records[..] } else { &mut records[1..] };
     // The negative control uses an unrelated leaf f11 instead of f10.
     let other = if calls { *b"f10" } else { *b"f11" };
     let names = vec![b"f18".to_vec(), other.to_vec()];
-    record_uses(&mut objects, vec![("e".into(), names, ENTRY)]);
-    assert!(objects[0].owner == ENTRY);
+    record_uses(objects, vec![("e".into(), names, ENTRY)]);
+    assert!(objects.last().unwrap().owner == ENTRY);
     // Second edit. The changed f18 drops its only call to f19. If the
     // entry changes again it retains only f18. Look up the two sets by
     // linear search instead of hashing their contents.
@@ -110,9 +117,10 @@ fn unexpected_format(_: std::fmt::Arguments<'_>) -> String {
 fn a_relaid_entry_keeps_the_weak_call_to_the_moved_callee() {
     // The historical recorded parent no longer holds. The native test checks
     // the actual mapped chain and that the rescue verdict propagates.
-    let (calls, strong, again, backward, prefix) = kani::any();
-    let live = history(calls, strong, again, backward, prefix, |rescue| rescue);
+    let (calls, strong, again, backward, prefix, changed_first) = kani::any();
+    let live = history(calls, strong, again, backward, prefix, changed_first, |rescue| rescue);
     kani::cover!(live && !backward && prefix == 0, "observed move to 0x254000");
+    kani::cover!(live && changed_first, "entry follows a changed object");
     kani::cover!(live && backward && prefix == 255, "backward displacement");
     kani::cover!(!live && calls && strong && !again, "prevailing strong caller");
     kani::cover!(!live && calls && !strong && again, "entry itself stops calling");
@@ -131,10 +139,10 @@ fn the_replaced_root_breaks_the_old_chain() {
     let moved = |owner| owner == CHANGED || owner == ENTRY;
     assert!(reach.holds(WEAK, 0, &|_| false));
     assert!(!reach.holds(WEAK, 0, &moved));
-    for bits in 0..16 {
+    for bits in 0..32 {
         let bit = |mask: i32| bits & mask != 0;
         for prefix in [0, 1, 15, 16, 255] {
-            history(bit(1), bit(2), bit(4), bit(8), prefix, |rescue| {
+            history(bit(1), bit(2), bit(4), bit(8), prefix, bit(16), |rescue| {
                 let recovered = |owner, section| owner == WEAK && section == 0 && rescue;
                 let mut noted = Vec::new();
                 let live = reach.holds_rescued(WEAK, 0, (&moved, &recovered), &mut noted);

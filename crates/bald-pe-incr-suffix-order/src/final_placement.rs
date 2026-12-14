@@ -36,6 +36,30 @@ fn run(namespace: u8, suffix: u8, span: Option<Span>) -> Run {
     Run { out: 1, namespace: [namespace], suffix: [suffix], spans, bounds: span.map(|(_, start, end)| (start, end)) }
 }
 
+// X192 checks publication into the same fixed set of existing suffixes.
+impl Runs {
+    pub fn for_publication_proof(owner: u32) -> Self {
+        Self([
+            run(b'a', b'a', None),
+            run(b'b', b'a', Some((owner ^ 1, 0, 8))),
+            run(b'b', b'm', None),
+            run(b'b', b'z', Some((owner ^ 2, 24, 32))),
+        ])
+    }
+
+    pub fn published_span(&self, out: u32, owner: u32) -> Option<Span> {
+        let [other, lower, middle, upper] = &self.0;
+        assert!(other.spans.is_empty() && other.bounds.is_none());
+        assert!(lower.spans.as_slice() == [(owner ^ 1, 0, 8)] && lower.bounds == Some((0, 8)));
+        assert!(upper.spans.as_slice() == [(owner ^ 2, 24, 32)] && upper.bounds == Some((24, 32)));
+        assert!(middle.out == out && middle.namespace == [b'b'] && middle.suffix == [b'm']);
+        assert!(middle.spans.len() <= 1);
+        let span = middle.spans.first().copied();
+        assert!(middle.bounds == span.map(|(_, start, end)| (start, end)));
+        span
+    }
+}
+
 fn order_error(_: &[u8], _: &[u8]) -> String {
     String::new()
 }

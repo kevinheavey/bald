@@ -120,7 +120,7 @@ fn a_rewrite_preserves_pointwise_membership_and_rela_order() {
 // Without a table, the only relevant prefix fact is whether any record
 // already required packing. Iterator::any composes this fact by OR.
 #[kani::proof]
-#[kani::unwind(2)]
+#[kani::unwind(3)]
 fn a_missing_table_refuses_the_first_packable_record() {
     let asked: bool = kani::any();
     let relative: u32 = kani::any();
@@ -130,6 +130,16 @@ fn a_missing_table_refuses_the_first_packable_record() {
     let blocked = asked && prior_packable;
     let remaining = super::without_table(asked, &new, relative);
     let eligible = new[0].offset.is_multiple_of(2) && (new[0].kind, new[0].sym) == (relative, 0);
+    // Exercise the production scan across a record boundary as well as the one-record step.
+    let pair = [record(), record()];
+    let fits = |i: usize| pair[i].offset.is_multiple_of(2) && (pair[i].kind, pair[i].sym) == (relative, 0);
+    let scanned = super::without_table(asked, &pair, relative);
+    assert!(scanned.is_none() == (asked && (fits(0) || fits(1))));
+    if let Some(records) = scanned {
+        assert_eq!(records.len(), 2);
+        assert!(records[0] == pair[0] && records[1] == pair[1]);
+    }
+    kani::cover!(asked && !fits(0) && fits(1) && scanned.is_none(), "only the second record needs packing");
     let needs_table = asked && (prior_packable || eligible);
     assert!((blocked || remaining.is_none()) == needs_table);
     if let Some(records) = remaining {

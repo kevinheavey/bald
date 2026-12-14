@@ -85,13 +85,20 @@ fn rewritten_unwind_table_is_visible_in_full_and_reserve_is_zeroed() {
     let byte: u8 = kani::any();
     let mut table = Vec::with_capacity(84);
     table.extend_from_slice(&[byte; 84][..size]);
-    let expected = if probe < size { byte } else { 0 };
+    // Let the observed position differ from every other input position.
+    // This includes uniform tables and makes a misplaced byte observable.
+    let marker: u8 = kani::any();
+    if probe < size {
+        table[probe] = marker;
+    }
+    let expected = if probe < size { marker } else { 0 };
     let accepted = publish_table(&image, &mut file, &section, table).is_ok();
     assert!(accepted == (size <= 76));
     let published = u64::from_le_bytes(file.header);
     let visible = if accepted { advertised.max(size as u64) } else { advertised };
     assert!(published == visible);
     assert!(file.byte == accepted.then_some(expected));
+    kani::cover!(accepted && probe == 1 && marker != byte, "the first two payload bytes differ");
     kani::cover!(size == 76 && advertised == 68 && probe == 75, "table grows to the final reserved byte");
     kani::cover!(size == 74 && advertised == 76 && probe == 75, "larger estimate retained with zero padding");
     kani::cover!(size == 74 && advertised == 0, "zero placement cursor repaired");

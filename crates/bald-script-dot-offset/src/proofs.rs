@@ -49,8 +49,14 @@ fn section_symbol_assert_preserves_the_counter() {
     let (base, here): (u64, u64) = kani::any();
     let env = Section { base, here };
     let assertion = Expr::Assert(Box::new(Expr::Sym("x".into())), "m".into());
-    let product = Expr::Bin(BinOp::Mul, Box::new(Expr::Num(0)), Box::new(assertion));
+    let factor: u64 = kani::any();
+    let product = Expr::Bin(BinOp::Mul, Box::new(Expr::Num(factor)), Box::new(assertion));
     let expression = ManuallyDrop::new(Expr::Bin(BinOp::Add, Box::new(Expr::Dot), Box::new(product)));
+    // Only a zero multiplier makes this a counter-preserving ASSERT.
+    assert!(super::is_section_assert(&expression) == (factor == 0));
+    if factor != 0 {
+        return;
+    }
     let script = ManuallyDrop::new(Sections::default());
     assert!(super::is_offset(&expression, &env, &script, &SectionRef::Output(0)));
     let result = ManuallyDrop::new(eval_assignment(&expression, &env, Some(&SectionRef::Output(0)), true, &script));

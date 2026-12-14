@@ -81,10 +81,7 @@ impl<'a> Tables<'a> {
             for name in names {
                 for (k, global) in self.named(par, name_hash(name)) {
                     let table = &self.tables[k];
-                    if global.defined
-                        || table.member.recorded.is_none()
-                        || skip.contains(&(table.member.data.as_ptr() as usize))
-                    {
+                    if global.defined || !table.member.selected_and_unchanged(|id| skip.contains(&id)) {
                         continue;
                     }
                     let symbol = Symbol::read(table.symtab, global.symbol as usize * SYMBOL_SIZE)?;
@@ -96,9 +93,7 @@ impl<'a> Tables<'a> {
         } else {
             // A longer name cannot match; the terminator lets the longest query's.
             let limit = names.iter().map(Vec::len).max().unwrap_or(0).saturating_add(1);
-            for table in self.tables.iter().filter(|table| {
-                table.member.recorded.is_some() && !skip.contains(&(table.member.data.as_ptr() as usize))
-            }) {
+            for table in self.tables.iter().filter(|t| t.member.selected_and_unchanged(|id| skip.contains(&id))) {
                 let count = table.symtab.len() / SYMBOL_SIZE;
                 for i in table.first_global.min(count)..count {
                     let symbol = Symbol::read(table.symtab, i * SYMBOL_SIZE)?;
@@ -134,6 +129,14 @@ pub struct Member<'a> {
     pub recorded: Option<String>,
 }
 
+impl Member<'_> {
+    /// A rebuilt archive can retain callers alongside a replaced member.
+    /// Test the address of this member's bytes, not the archive path.
+    pub fn selected_and_unchanged(&self, skip: impl FnOnce(usize) -> bool) -> bool {
+        self.recorded.is_some() && !skip(self.data.as_ptr() as usize)
+    }
+}
+
 /// Whether the link is known to keep the section of that index of the
 /// object the cache records under that key.
 pub type Kept<'a> = dyn Fn(&str, usize) -> bool + 'a;
@@ -157,10 +160,8 @@ impl<'t> Tables<'t> {
         if candidates.is_empty() {
             return Some(used);
         }
-        let asked = |table: &&Table<'_>| {
-            table.member.recorded.is_some() && !skip.contains(&(table.member.data.as_ptr() as usize))
-        };
-        let tables: Vec<_> = self.tables.iter().filter(asked).collect();
+        let tables: Vec<_> =
+            self.tables.iter().filter(|t| t.member.selected_and_unchanged(|id| skip.contains(&id))).collect();
         // Which of each object's symbols name one of them, told on every core.
         type Named<'t> = FxHashMap<u32, (&'t [u8], Option<usize>)>;
         let named = |table: &&Table<'t>| -> Option<Named<'t>> {

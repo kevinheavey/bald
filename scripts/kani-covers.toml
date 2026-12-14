@@ -46,3 +46,6 @@ relr_bitmap_emits_exactly_the_advertised_slots = 2
 
 [bald-output-dyn-relocs]
 "ranks::sorted_prefix_classifies_every_input_position" = 3
+
+[bald-pe-incr-place]
+"place::private_code::markers::published_code_respects_both_markers" = 3

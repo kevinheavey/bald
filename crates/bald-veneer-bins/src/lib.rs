@@ -216,6 +216,16 @@ impl Bins {
         let (first, count) = self.runs[self.ranks[output.index()] as usize];
         (self.bin(output, lower)..first + count).map(|b| &self.order[self.bounds[b]..self.bounds[b + 1]])
     }
+
+    /// Pre-binned section for the island insertion proof. The histogram
+    /// and scatter are checked separately in the constructor proof.
+    #[cfg(kani)]
+    pub fn single_output_bin(base: u64, order: Vec<Binned>) -> Self {
+        for call in &order {
+            assert!(call.site >= base && call.site - base < 1 << SHIFT);
+        }
+        Self { runs: vec![(0, 1)], ranks: vec![0], bounds: vec![0, order.len()], order }
+    }
 }
 
 /// One file's branches as planning walks them.

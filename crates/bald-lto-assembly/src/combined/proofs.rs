@@ -7,7 +7,7 @@ fn regular_target(output: &Path, module: &Path, task: TaskId, extension: &str) -
     assert!(output.as_os_str().as_encoded_bytes() == b"o");
     assert!(module.as_os_str().is_empty());
     assert!(extension == "s");
-    const NAMES: [&str; 10] = [
+    const NAMES: [&str; 11] = [
         "o.lto.s",
         "o.lto.1.s",
         "o.lto.2.s",
@@ -18,6 +18,7 @@ fn regular_target(output: &Path, module: &Path, task: TaskId, extension: &str) -
         "o.lto.7.s",
         "o.lto.8.s",
         "o.lto.9.s",
+        "o.lto.10.s",
     ];
     NAMES[task.0 as usize].into()
 }
@@ -25,7 +26,7 @@ fn regular_target(output: &Path, module: &Path, task: TaskId, extension: &str) -
 #[test]
 fn regular_targets_match_llvm_temporary_paths() {
     let (output, module) = (Path::new("o"), Path::new(""));
-    for id in 0..=9 {
+    for id in 0..=10 {
         let task = TaskId(id);
         assert_eq!(regular_target(output, module, task, "s"), super::temporary_path(output, module, task, "s"));
     }
@@ -42,11 +43,11 @@ fn unexpected_error<T>(_: T, _: Option<std::backtrace::Backtrace>) -> anyhow::Er
 #[kani::stub(bald_llvm_lto_types::temporary_path, regular_target)]
 #[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
 #[kani::stub(anyhow::Error::construct_from_std, unexpected_error)]
-#[kani::unwind(10)]
+#[kani::unwind(11)]
 fn assembly_follows_callback_ids_across_holes() {
     let a: u8 = kani::any();
     let b: u8 = kani::any();
-    kani::assume(a < b && b <= 9);
+    kani::assume(a < b && b <= 10);
     let tasks = [(TaskId(a.into()), vec![0, 17]), (TaskId(b.into()), vec![0, 23])];
     let mut files = Vec::new();
     let mut paths = 0;
@@ -76,7 +77,11 @@ fn assembly_follows_callback_ids_across_holes() {
         assert!(source.as_os_str().as_encoded_bytes() == [b'A' + index as u8]);
         let mut numbered = *b"o.lto.0.s";
         numbered[6] += id;
-        let expected: &[u8] = if id == 0 { b"o.lto.s" } else { &numbered };
+        let expected: &[u8] = match id {
+            0 => b"o.lto.s",
+            10 => b"o.lto.10.s",
+            _ => &numbered,
+        };
         assert!(target.as_os_str().as_encoded_bytes() == expected);
     }
     kani::cover!(a == 0 && b == 1, "dense tasks");

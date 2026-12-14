@@ -18,6 +18,9 @@ disappeared. Two [corrections](#corrections-to-the-original-sample)
 explain why the page-size and map-file entries cannot support the
 original claims. Neither group contributes to the 96.
 
+The [generality review](kani-generality.md) assesses the input bounds and
+observations behind each catch and tests fresh faults in the same operations.
+
 Several misses occurred between stages. For example, the old COFF proof
 checked whether an entry fit in a sorted run. A section with two dollar
 signs could still enter the wrong run. The new proof starts from the
