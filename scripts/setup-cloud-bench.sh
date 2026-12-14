@@ -3,8 +3,16 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/cloud-bench-env.sh
-export BALD_REFERENCE=/workspace/reference
-mkdir -p /workspace/bench-cloud
+if (( $# > 1 )) || [[ $# == 1 && $1 != --diagnostic ]]; then
+    echo "Usage: $0 [--diagnostic]" >&2
+    exit 2
+fi
+bench=/workspace/bench-cloud
+mkdir -p "$bench"
+if [[ ${1:-} == --diagnostic && ! -r "$bench/run.py" ]]; then
+    echo "Missing diagnostic runner at $bench/run.py" >&2
+    exit 1
+fi
 
 prepare() (
     scripts/update-benchmark-linkers.sh
@@ -58,6 +66,26 @@ for mode in ['release', 'debug']:
 PY
 )
 
+# Check the host before spending time on release builds.
+strace -qq -o /dev/null -- true
 time bash scripts/cloud-bench-tools.sh
+uv run --managed-python --no-project python - <<'PY'
+import os
+if len(os.sched_getaffinity(0)) < 4:
+    raise SystemExit("The compact benchmark requires at least four allowed CPUs")
+PY
 time prepare
 time uv run --managed-python --no-project python scripts/cloud-bench-validate.py
+
+if [[ ${1:-} == --diagnostic ]]; then
+    # Retain prior measurements even if the next run fails partway through.
+    cd "$bench"
+    if [[ -e results.json || -e summary.csv ]]; then
+        previous=$(mktemp -d "$bench/previous-results.XXXXXXXX")
+        for result in results.json summary.csv; do
+            if [[ -e $result ]]; then cp -p "$result" "$previous/"; fi
+        done
+        echo "Saved previous results in $previous"
+    fi
+    exec uv run --managed-python --no-project python run.py
+fi

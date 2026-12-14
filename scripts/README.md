@@ -282,8 +282,15 @@ The installer times tool checks, preparation and validation. It runs all
 84 functional checks and 42 provenance traces, then writes
 `/workspace/bench-cloud/readiness.json`. Run it on an idle machine with at
 least four allowed CPUs and working strace. For later shells, source
-`/workspace/bald/scripts/cloud-bench-env.sh` and set
-`BALD_REFERENCE=/workspace/reference`. No timed benchmark campaign runs during setup.
+`/workspace/bald/scripts/cloud-bench-env.sh`. It sets the tool paths and
+`BALD_REFERENCE` without building anything. Repeat the install command after
+checkout or source changes before using the benchmark assets. Cargo checks
+all three builds even if an old readiness report exists.
+
+Only when collecting the general cloud diagnostic, add `--diagnostic` to
+that command. It validates first, backs up any previous results.json and
+summary.csv, then runs the snapshot's run.py. Use the relevant experiment
+protocol under `scripts/results` for performance claims.
 
 ## Publishing a crate
 

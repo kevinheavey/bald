@@ -1,4 +1,5 @@
 # Source this file before working in /workspace/bald.
+export BALD_REFERENCE=/workspace/reference
 export RUSTUP_HOME=/workspace/tooling/rustup
 export CARGO_HOME=/workspace/tooling/cargo
 export UV_PYTHON_INSTALL_DIR=/workspace/tooling/python
