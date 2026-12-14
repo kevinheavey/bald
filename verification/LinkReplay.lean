@@ -25,6 +25,7 @@ def main : IO Unit := do
   let mut forwarded := 0
   let mut total := 0
   let mut cold := []
+  let mut last := none
   repeat
     let line ← stdin.getLine
     if line.isEmpty then break
@@ -38,6 +39,7 @@ def main : IO Unit := do
       unless ["null","patch","replace","full"].contains route do
         throw (IO.userError "unknown route")
       pure (Seen.published b)
+    IO.ofExcept (follows last seen)
     let attempt ← match Record.decode ⟨invocation,seen,cold⟩ with
       | .ok a => pure a
       | .error e => throw (IO.userError s!"{dir}: {e}")
@@ -55,6 +57,7 @@ def main : IO Unit := do
     let some (job,result) := observed | do
       refused := refused + 1
       continue
+    last := some b
     let reference ← check freshPath job []
     let rev : Revision := ⟨job.source, result.layout, result.image.size, reference.layout,
       reference.image.size, route != "full", cold⟩

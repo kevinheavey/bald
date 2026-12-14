@@ -223,10 +223,23 @@ def lean_controls(trace):
     fields = trace.layout[0].split()[1:]
     call, pointer, delta = (int(fields[5 * field + 1]) for field in (1, 4, 5))
     stale = "observed bytes do not implement current source"
-    def reject(args, reason):
-        result = subprocess.run(command, text=True, input=" ".join(args) + "\n", capture_output=True)
+
+    def reject(args, reason, prior=""):
+        result = subprocess.run(command, text=True, input=prior + " ".join(args) + "\n", capture_output=True)
         require(result.returncode > 0 and reason in result.stderr,
                 f"expected {reason} for {args}, got {result}")
+
+    # Two equal snapshots from an older image satisfy a local equality
+    # test. They must fail after a different publication in this history.
+    index = next(i for i, line in enumerate(trace.links) if line.startswith("rejected "))
+    previous = trace.links[index - 1]
+    refused = trace.links[index].split()
+    stale_pair = refused.copy()
+    stale_pair[1:3] = [row[1], row[1]]
+    reject(stale_pair, "rejection does not follow the last publication", previous + "\n")
+    damaged_after = refused.copy()
+    damaged_after[2] = row[1]
+    reject(damaged_after, "unjustified rejection or damaged output", previous + "\n")
 
     def changed(args, path, data, reason):
         # Reuse the captured names and argv, including -T and the archive.
@@ -289,7 +302,7 @@ def lean_controls(trace):
         break
     else:
         raise ValueError("no forwarded source revision exercised")
-    print("Lean rejected source, executable, forwarding, argv, script and archive mutations.", flush=True)
+    print("Lean rejected source, executable, forwarding, argv, script, archive and rejection mutations.", flush=True)
 
 
 def thunk_controls(trace, replay):
