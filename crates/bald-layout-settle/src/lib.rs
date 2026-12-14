@@ -5,6 +5,7 @@
 
 use anyhow::{Result, bail};
 mod absolute;
+mod generation;
 mod unwind;
 use bald_elf_types::SHF_ALLOC;
 use bald_input_types::FileRef;
@@ -57,7 +58,6 @@ pub fn settle<'link>(
     entry_size: EntrySize,
     mut relayout: impl FnMut(&mut Resolution<'link>, SizeHints) -> Result<Layout<'link>>,
 ) -> Result<Layout<'link>> {
-    let word = entry_size.bytes();
     let mut hints = SizeHints::NONE;
     for _ in 0..PASSES {
         let absolute = absolute::addresses(&layout);
@@ -72,34 +72,30 @@ pub fn settle<'link>(
         } else {
             true
         };
-        let relr = layout.dynamic.info.as_ref().and_then(|info| info.layout.relr_dyn_sec);
-        let table = match relr {
-            Some(id) => {
-                let words = bald_reloc::relr_words(par, files, resolution, &layout, word)?;
-                Some(ReservedTable { bytes: layout.sections.outsecs[id].size, words })
-            }
-            None => None,
-        };
+        let generation = generation::Generation::encode(&mut layout, par, files, resolution, entry_size)?;
+        let current_layout = generation.layout();
         // Once wide, a table stays wide: the loop cannot oscillate.
-        let wide = hints.wide_eh_frame_hdr || wide_eh_frame_hdr(files, &layout)?;
-        if wide && !layout.target.lld {
+        let wide = hints.wide_eh_frame_hdr || wide_eh_frame_hdr(files, current_layout)?;
+        if wide && !current_layout.target.lld {
             bail!(".eh_frame_hdr entry overflow");
         }
         // A deduplicated LLD table reserves a row per FDE; fewer rows fit,
         // so its count matters only to a relayout another hint forces.
-        let reserved = layout.synthetic.eh.fde_count;
-        let unique = layout.target.lld && layout.synthetic.eh.table == bald_eh_frame_policy::Table::Unique;
-        let counted = unwind::needed(&layout);
-        let count = if counted && !unique { unwind::count(par, files, resolution, &layout)? } else { None };
+        let reserved = current_layout.synthetic.eh.fde_count;
+        let unique =
+            current_layout.target.lld && current_layout.synthetic.eh.table == bald_eh_frame_policy::Table::Unique;
+        let counted = unwind::needed(current_layout);
+        let count = if counted && !unique { unwind::count(par, files, resolution, current_layout)? } else { None };
         let eh_fits = count.is_none_or(|n| n == reserved || unique && n < reserved);
-        let plt_unwind = if let (Some(plan), Some(section)) = (&layout.synthetic.eh.generated, layout.synthetic.eh_sec)
+        let plt_unwind = if let (Some(plan), Some(section)) =
+            (&current_layout.synthetic.eh.generated, current_layout.synthetic.eh_sec)
         {
             let mut current = Some(plan.as_ref());
             let mut result = hints.plt_unwind;
             while let Some(plan) = current {
                 let next = plan.hints(
-                    layout.sections.outsecs[section].addr + layout.synthetic.eh.base,
-                    layout.sections.outsecs[plan.section].addr,
+                    current_layout.sections.outsecs[section].addr + current_layout.synthetic.eh.base,
+                    current_layout.sections.outsecs[plan.section].addr,
                 );
                 result.wide |= next.wide;
                 result.bias |= next.bias;
@@ -111,17 +107,7 @@ pub fn settle<'link>(
         };
         let other_sizes_fit =
             auth_fits && eh_fits && absolute_fits && wide == hints.wide_eh_frame_hdr && plt_unwind == hints.plt_unwind;
-        if let RelrPass::Ready(words) = settle_relr(&mut hints.relr, table, entry_size, other_sizes_fit) {
-            // Only the settled image's ASSERTs count.
-            if let Some(message) = &layout.script.assertion_failure {
-                return Err(bald_error::message_bytes(
-                    bald_error_core::ErrorKind::InvalidInvocation,
-                    "linker script assertion failed: ",
-                    message,
-                )
-                .into_anyhow());
-            }
-            layout.relocations.relr = words;
+        if generation.finish(&mut hints.relr, other_sizes_fit)? {
             if let Some(plan) = auth {
                 layout.dynamic.info.as_mut().unwrap().layout.auth_relr.as_mut().unwrap().words = Some(plan.words);
             }

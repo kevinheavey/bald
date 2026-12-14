@@ -10,6 +10,7 @@
 //! and stays in `.rela.dyn`, as a full link leaves it.
 
 #![cfg_attr(kani, feature(allocator_api, vec_push_within_capacity))]
+#![cfg_attr(all(kani, test), feature(stmt_expr_attributes, proc_macro_hygiene))]
 
 use bald_elf_replace_elf::{Rela, Writes, span};
 
@@ -83,22 +84,33 @@ pub(crate) fn decode(table: &[u8]) -> Option<Vec<u64>> {
     Some(places)
 }
 
-/// A decoded table paired with the dynamic entries to update when it moves.
-struct Table<'a> {
-    places: Vec<u64>,
-    dynamic: &'a Dynamic,
+/// Keep the two destinations from the original lookup. Publication
+/// cannot discover a missing tag after queuing the first update.
+struct Tags {
+    address: u64,
+    size: u64,
 }
 
-fn table<'a>(image: &'a Image<'_>) -> Result<Option<Table<'a>>, String> {
-    let Some(dynamic) = image.dynamic.as_ref() else {
-        return Ok(None);
-    };
-    let (Some((_, address)), Some((_, size))) = (dynamic.get(DT_RELR as u64), dynamic.get(DT_RELRSZ as u64)) else {
+impl Tags {
+    fn read(dynamic: &Dynamic) -> Option<(Self, u64, u64)> {
+        let (address_at, address) = dynamic.get(DT_RELR as u64)?;
+        let (size_at, size) = dynamic.get(DT_RELRSZ as u64)?;
+        Some((Self { address: address_at, size: size_at }, address, size))
+    }
+}
+
+struct Table {
+    places: Vec<u64>,
+    tags: Tags,
+}
+
+fn table(image: &Image<'_>) -> Result<Option<Table>, String> {
+    let Some((tags, address, size)) = image.dynamic.as_ref().and_then(Tags::read) else {
         return Ok(None);
     };
     let bytes = image.elf.offset_of(address).and_then(|offset| span(image.elf.data, offset, size));
     let places = bytes.and_then(decode).ok_or("the packed relocations are malformed")?;
-    Ok(Some(Table { places, dynamic }))
+    Ok(Some(Table { places, tags }))
 }
 
 /// The image's packed relocations as records: each place, and the value
@@ -139,21 +151,19 @@ fn retained(place: u64, gone: &impl Fn(u64) -> bool) -> Option<u64> {
     (!gone(place)).then_some(place)
 }
 
-// Partition each new record once, in encounter order. Only the packed
-// path needs a mapped file location for the implicit addend.
-fn route(
-    record: &Rela,
-    relative: u32,
-    file_offset: &impl Fn(u64) -> Option<u64>,
-    packed: impl FnOnce(u64, &Rela),
-    other: impl FnOnce(Rela),
-) -> Option<()> {
+// The packed route carries both the original record and its mapped
+// addend destination. An unmapped packed site rejects the whole edit.
+enum Route<'a> {
+    Packed { at: u64, record: &'a Rela },
+    Unpacked(&'a Rela),
+}
+
+fn route<'a>(record: &'a Rela, relative: u32, file_offset: &impl Fn(u64) -> Option<u64>) -> Option<Route<'a>> {
     if packable(record, relative) {
-        packed(file_offset(record.offset)?, record);
+        Some(Route::Packed { at: file_offset(record.offset)?, record })
     } else {
-        other(*record);
+        Some(Route::Unpacked(record))
     }
-    Some(())
 }
 
 /// The table without the places `gone` holds of and with those of the
@@ -182,48 +192,7 @@ pub fn rewrite(
     Ok((other, Some((area.vaddr(), area.offset(), area.used()))))
 }
 
-impl Table<'_> {
-    fn rewrite(
-        self,
-        area: Area,
-        file_offset: impl Fn(u64) -> Option<u64>,
-        gone: impl Fn(u64) -> bool,
-        new: &[Rela],
-        relative: u32,
-        writes: &mut Writes,
-    ) -> Result<(Vec<Rela>, Area), String> {
-        let mut places: Vec<u64> = self.places.into_iter().filter_map(|place| retained(place, &gone)).collect();
-        let mut other = Vec::new();
-        for record in new {
-            route(
-                record,
-                relative,
-                &file_offset,
-                |at, record| {
-                    writes.put(at, record.addend.to_le_bytes().to_vec());
-                    places.push(record.offset);
-                },
-                |record| other.push(record),
-            )
-            .ok_or("a packed relocation is outside the file")?;
-        }
-        // The encoder sorts once and absorbs repeats in both literals
-        // and bitmaps, including overlap between retained and new sites.
-        let words = bald_elf_relr::encode(&mut places, bald_elf_relr::WordSize::Eight);
-        let mut bytes = Vec::with_capacity(words.len() * 8);
-        for word in words {
-            bytes.extend_from_slice(&word.to_le_bytes());
-        }
-        let size = bytes.len() as u64;
-        let area = area.with_used(size).ok_or("the packed relocations' room is full")?;
-        for (tag, value) in [(DT_RELR, area.vaddr()), (DT_RELRSZ, size)] {
-            let (at, _) = self.dynamic.get(tag as u64).ok_or("a dynamic entry is missing")?;
-            writes.put(at + 8, value.to_le_bytes().to_vec());
-        }
-        writes.put(area.offset(), bytes);
-        Ok((other, area))
-    }
-}
+mod edit;
 
 #[cfg(kani)]
 mod induction;
@@ -233,6 +202,25 @@ mod proofs;
 #[cfg(test)]
 mod tests {
     use super::decode;
+    #[test]
+    fn the_last_padding_window_must_fit_even_if_it_names_nothing() {
+        // At this base the final window's exclusive end is 2^64. Dropping
+        // the padding saves the single-site case, but a real bitmap still
+        // needs that room even if its highest named place fits.
+        let base = u64::MAX - 511;
+        for start in [base - 2, base] {
+            let encode = |other| {
+                let words = bald_elf_relr::encode(&mut [other, start], bald_elf_relr::WordSize::Eight);
+                words.into_iter().flat_map(u64::to_le_bytes).collect::<Vec<_>>()
+            };
+            let mut padded = encode(start);
+            assert_eq!(super::decode(&padded), Some(vec![start]));
+            padded.extend(1u64.to_le_bytes());
+            assert_eq!(super::decode(&padded), (start < base).then_some(vec![start]));
+            let last = start + 63 * 8;
+            assert_eq!(super::decode(&encode(last)), (start < base).then_some(vec![start, last]));
+        }
+    }
 
     #[test]
     fn a_table_decodes_to_the_places_it_was_made_of() {
@@ -290,5 +278,5 @@ mod tests {
     }
 }
 
-#[cfg(test)]
-mod history;
+#[cfg(all(kani, test))]
+mod transactions;

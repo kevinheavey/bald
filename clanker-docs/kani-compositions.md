@@ -78,11 +78,12 @@ for zero, one or two arbitrary u64 values.
 An independent check uses the two-site encoder specification with zero
 or one trailing padding word. The incremental reader accepts exactly when
 every cursor fits in u64, including a direct increment and the full window
-after each bitmap. The [native test](../crates/bald-elf-replace-relr/src/history.rs)
+after each bitmap. The [native test](../crates/bald-elf-replace-relr/tests/history.rs)
 parses complete ELF64 fixtures again after applying the writes. With only
 eight bytes of room the helper fails before queuing table or tag writes.
-An addend can already be queued. Faults that retained the old site or
-zeroed its replacement addend each failed the comparison.
+Both exhausted room and a missing mapping restore the original queue
+of writes. A subsequent retry can reuse it. Faults that retained the
+old site or zeroed its replacement addend each failed the comparison.
 
 The [capacity test](../crates/bald/tests/elf/replace.rs) grows a four-site
 input to 9,000 ten-byte strides. The data fits while the RELR table runs

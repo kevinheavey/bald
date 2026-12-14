@@ -93,19 +93,18 @@ fn a_rewrite_preserves_pointwise_membership_and_rela_order() {
     let mapped: Option<u64> = kani::any();
     let mut emitted = None;
     let mut carried = None;
-    let accepted = super::route(
-        &new,
-        relative,
-        &|site| {
-            assert_eq!(site, new.offset);
-            mapped
-        },
-        |at, r| {
-            emitted = Some((at, *r));
-            present |= r.offset == query;
-        },
-        |r| carried = Some(r),
-    );
+    let accepted = super::route(&new, relative, &|site| {
+        assert_eq!(site, new.offset);
+        mapped
+    });
+    match accepted {
+        Some(super::Route::Packed { at, record }) => {
+            emitted = Some((at, *record));
+            present |= record.offset == query;
+        }
+        Some(super::Route::Unpacked(record)) => carried = Some(*record),
+        None => {}
+    }
     let eligible = new.offset.is_multiple_of(2) && (new.kind, new.sym) == (relative, 0);
     assert!(accepted.is_some() == (!eligible || mapped.is_some()));
     assert!(carried == (!eligible).then_some(new));

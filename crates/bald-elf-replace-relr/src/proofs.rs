@@ -128,13 +128,14 @@ const B: u64 = A + 8;
 const C: u64 = B + 8;
 const DEST: Area = Area::new(BASE + 264, 264, 0, 16).unwrap();
 
-fn dynamic(address: u64) -> Dynamic {
-    Dynamic {
+fn tags(address: u64) -> super::Tags {
+    let dynamic = Dynamic {
         entries: vec![
             (176, Dyn { tag: DT_RELR as u64, value: address }),
             (192, Dyn { tag: DT_RELRSZ as u64, value: 16 }),
         ],
-    }
+    };
+    super::Tags::read(&dynamic).unwrap().0
 }
 
 fn expect_word(writes: &mut Writes, offset: u64, value: u64) {
@@ -213,7 +214,7 @@ fn bounded_sort_agrees_with_the_library() {
 #[kani::stub(std::vec::Vec::push, reserved_push)]
 #[kani::unwind(3)]
 fn two_edits_replace_the_sites_and_addends_seen_by_the_next_image() {
-    let table = Table { places: vec![A, B], dynamic: &dynamic(BASE + 240) };
+    let table = Table { places: vec![A, B], tags: tags(BASE + 240) };
     let mut writes = Writes::default();
     writes.bytes = Vec::with_capacity(4);
     let c = Rela { kind: RELATIVE, offset: C, sym: 0, addend: kani::any() };
@@ -223,7 +224,7 @@ fn two_edits_replace_the_sites_and_addends_seen_by_the_next_image() {
     assert_eq!(extent, DEST.with_used(16).unwrap());
     let places = pair(writes, c, A, C);
 
-    let table = Table { places, dynamic: &dynamic(extent.vaddr()) };
+    let table = Table { places, tags: tags(extent.vaddr()) };
     let mut writes = Writes::default();
     writes.bytes = Vec::with_capacity(4);
     let b = Rela { kind: RELATIVE, offset: B, sym: 0, addend: kani::any() };
@@ -241,7 +242,7 @@ fn two_edits_replace_the_sites_and_addends_seen_by_the_next_image() {
 #[kani::stub(std::vec::Vec::push, reserved_push)]
 #[kani::unwind(3)]
 fn removing_all_sites_retains_unpacked_rela() {
-    let table = Table { places: vec![A, C], dynamic: &dynamic(DEST.vaddr()) };
+    let table = Table { places: vec![A, C], tags: tags(DEST.vaddr()) };
     let mut writes = Writes::default();
     writes.bytes = Vec::with_capacity(4);
     let class: u8 = kani::any();
@@ -263,4 +264,30 @@ fn removing_all_sites_retains_unpacked_rela() {
     kani::cover!(class == 0, "odd site");
     kani::cover!(class == 1, "symbolic relative");
     kani::cover!(class == 2, "non-relative");
+}
+
+// Fail after queuing at least one addend. The caller already has an
+// unrelated write whose offset and contents must both survive.
+#[kani::proof]
+#[kani::stub(<[u64]>::sort_unstable, sort_pair)]
+#[kani::stub(std::vec::Vec::new, empty)]
+#[kani::stub(std::vec::Vec::push, reserved_push)]
+#[kani::unwind(4)]
+fn a_rejected_edit_restores_the_write_queue() {
+    let table = Table { places: vec![A, B], tags: tags(BASE + 240) };
+    let mut writes = Writes::default();
+    writes.bytes = Vec::with_capacity(3);
+    let prior: u64 = kani::any();
+    writes.put(128, prior.to_le_bytes().to_vec());
+    let b = Rela { kind: RELATIVE, offset: B, sym: 0, addend: kani::any() };
+    let c = Rela { offset: C, addend: kani::any(), ..b };
+    let mapped: bool = kani::any();
+    let file = |site: u64| (site == B || mapped).then_some(site - BASE);
+    let room = Area::new(BASE + 264, 264, 0, if mapped { 8 } else { 16 }).unwrap();
+    let result = table.rewrite(room, file, |_| true, &[b, c], RELATIVE, &mut writes);
+    assert!(result.is_err());
+    expect_word(&mut writes, 128, prior);
+    assert!(writes.bytes.is_empty());
+    kani::cover!(!mapped, "the second addend has no file offset");
+    kani::cover!(mapped, "both addends map but the table does not fit");
 }
