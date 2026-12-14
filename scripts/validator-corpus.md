@@ -500,6 +500,43 @@ drops each output image and retains inputs for checked reuse. Linux
 last inputs and then the history include allocator retention. They do
 not measure live Rust allocations. Run separately from linker timings.
 
+### Repeat the Bald self-link on a dedicated runner
+
+Build the three release tools above and the `profile_history` example.
+The [scale harness](verify-validator-scale.py) captures one application
+and uses it for three repetitions of both function addition and removal.
+Each trial checks a dependency edit, two stale images and restart before
+profiling the continuous replay. Summaries group observations by actual
+link route. Scratch usage counts retained filesystem blocks shared by
+hard links once per prefix. Temporary build peaks can be higher.
+
+```sh
+python3 scripts/verify-validator-scale.py --linker "$bald" --snapshot "$snapshot" \
+    --validator "$validator" --profiler target/release/examples/profile_history \
+    --scratch "$scratch" --json /tmp/scale.json
+```
+
+Use `--package bald-lto-build --repetitions 2` for a smaller rehearsal.
+The [weekly workflow](../.github/workflows/validator-scale.yml) requires
+the dedicated corpus runner and repository variable `BALD_VALIDATOR_SCALE`
+set to `true`. Scheduling budgets still need repeated measurements there.
+
+## Follow a native archive through two Cargo binaries
+
+```sh
+python3 scripts/verify-validator-cargo-native.py --linker "$bald" --snapshot "$snapshot" \
+    --validator "$validator" --commit-crash --json /tmp/native-pair.json
+```
+
+This isolated Cargo package has a build script that compiles two C
+objects into one archive. Check all native links and cached outputs,
+edit one C function and undo the change. The sealed archive consumed
+by each binary must match the build script's output. Pairing either
+new executable with its old archive must fail. The optional
+`--commit-crash` needs a linker with test hooks. It interrupts publication
+of the second binary after updating the first. The harness checks both
+binaries at each boundary, including the interrupted and recovered images.
+
 ## Validate a Cargo workspace rebuild
 
 This command reuses [the benchmark fixture](bench-cargo-workspace.py)
@@ -583,7 +620,11 @@ The separate incremental history uses the same captured inputs. The harness
 removes the changing compiler session suffix from dev codegen unit filenames,
 checks that the names remain distinct, and verifies every input digest and
 lookup in order. Dev edits require a patch or replacement. Release can fall
-back to a full link with a recorded reason. A restored incremental image can
+back to a full link with a recorded reason. When available, the
+`replacement` field also gives the first specific decision and reason.
+For example, all four release edits in the Linux trial changed 15 inputs
+and exceeded the 1 MiB inspection limit. The fallback links still receive
+the full validator and stale-image checks. A restored incremental image can
 have a different layout from the cold image. Each unchanged restart must
 preserve its immediate predecessor byte for byte.
 

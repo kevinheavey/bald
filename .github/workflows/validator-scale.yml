@@ -1,0 +1,44 @@
+name: Linux validator self-link scale
+
+# Opt in with the repository variable BALD_VALIDATOR_SCALE=true on a
+# dedicated host. Never run PR code. Serialize with the original corpus.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '19 2 * * 3'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validator-corpus
+  cancel-in-progress: false
+
+jobs:
+  measure:
+    if: github.ref == 'refs/heads/main' && vars.BALD_VALIDATOR_SCALE == 'true'
+    runs-on: [self-hosted, linux, x64, bald-validator-corpus]
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build the driver, validator, snapshot tool and replay profiler
+        run: |
+          python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))'
+          cargo build --locked --release -p bald-elf -p bald-validate
+          cargo build --locked --release -p bald-validate-capture --example link_snapshot
+          cargo build --locked --release -p bald-validate --example profile_history
+      - name: Repeat full Bald addition and removal histories
+        run: |
+          python3 scripts/verify-validator-scale.py --scratch "$RUNNER_TEMP" \
+            --linker target/release/bald-elf --snapshot target/release/examples/link_snapshot \
+            --validator target/release/bald-validate --profiler target/release/examples/profile_history \
+            --json "$RUNNER_TEMP/validator-scale-${{ github.run_id }}-${{ github.run_attempt }}.json"
+      - name: Retain stage measurements and verdicts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: validator-scale
+          path: ${{ runner.temp }}/validator-scale-${{ github.run_id }}-${{ github.run_attempt }}.json
+          if-no-files-found: error

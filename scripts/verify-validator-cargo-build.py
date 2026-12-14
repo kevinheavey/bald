@@ -101,7 +101,8 @@ def artifact_key(programs, output, package):
     for file, artifact in programs.items():
         if artifact["kind"] == "bin" and file.name == (package or artifact["target"]):
             root = file.parent / "build" / file.name
-        elif package == "ripgrep" and artifact["kind"] == "bin" and artifact["target"] == file.name == "rg":
+        elif (artifact["kind"] == "bin" and artifact["target"] == file.name
+              and (package, file.name) in {("ripgrep", "rg"), ("native-pair", "left"), ("native-pair", "right")}):
             root = file.parent / "build" / package
         elif (package is None and artifact["kind"] == "example"
               and file.parts[-2:] == ("examples", "link_snapshot")):

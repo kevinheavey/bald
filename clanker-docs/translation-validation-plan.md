@@ -937,20 +937,20 @@ for the intended reason, and a clear boundary for missing evidence.
 Record the observed route. A clean fallback exercises recovery and
 cannot establish that replacement worked.
 
-**Linux progress.** The [hosted publication tests](../crates/bald-validate/tests/hosted_publication.rs)
-cover 1, 2, 4, 5, 9 and the combined history in 12. Regular archives take
-the replacement path. The thin case uses same-size patches. Recovery,
-the combined versioned rename and version script changes use full links.
-Two clients and eight publications replay from pins held by the test.
-The general ordered history checks in 11 remain open. In 4 the removed
-function has an optional lookup. Removing an export with an outstanding
-dynamic relocation instead triggered a full link. Work on 21 has
-a [continuous replay profiler](../scripts/validator-corpus.md#profile-a-continuous-linux-replay).
-Shared workspace runs cannot set dedicated runner budgets.
+**Evidence from the Linux campaign, 14 December 2026**
 
-**Next in parallel** are 3, 6, 10 and 11. Use 13 to identify real script
-requirements for 7. Begin 22 whenever the first pinned inputs are
-available. Reorder later features according to failures in real builds.
+| Rows | What passed | Scope and route |
+| --- | --- | --- |
+| 1–4 | [Publication](../crates/bald-validate/tests/hosted_publication.rs) and [winner](../crates/bald-validate/tests/hosted_winner.rs) tests | Regular archive edits include replacements. The thin case uses same-size patches. Changing extraction and restoring the weak winner took full links. Removing the optional function uses dynamic lookup. A remaining dynamic relocation to a removed export triggered a full link. |
+| 5–8 | [Two versions](../crates/bald-validate/tests/hosted_versions.rs), [script](../crates/bald-validate/tests/hosted_script.rs) and [provider order](../crates/bald-validate/tests/hosted_transitive.rs) | Direct isolated strong function aliases, exact names, earlier parents, selected local rules and a fixed transitive scope. The original and rebuilt clients keep their own link-time proofs. |
+| 9–12 | Interrupted shrink, partial regrowth, second shrink, [TLS with exports](../crates/bald-validate/tests/hosted_tls.rs) and [ordered replay](../crates/bald-validate-application/README.md) | Two TLS replacements with a stable protected-data extent. Eight library images and two PIE clients, 16 version checks. An external digest binds order and roles. The recorder is trusted to observe every publication. |
+| 13–15 | [Shared zlib](../scripts/verify-validator-shared-zlib.py), [C++ dispatch and exceptions](../crates/bald-validate/tests/hosted_cpp.rs) and [Ninja](../scripts/verify-validator-ninja.py) | Unmodified upstream zlib map and two provider replacements. Two virtual method moves. Ninja and its test program shared the edited archive. The Clang test run excludes SubprocessTest. |
+| 16–17 | [Mixed native Cargo rebuild](../scripts/validator-corpus.md#follow-a-native-archive-through-two-cargo-binaries) and [release ripgrep](../scripts/verify-validator-ripgrep.py) | Seven Cargo links and eleven native-pair publications including interruption. Each of four release ripgrep edits exceeded the 1 MiB inspection limit and took a full link. |
+| 18–19 | [ThinLTO minigzip](../scripts/verify-validator-thinlto.py) and [separate DWARF](../crates/bald-validate-debug/README.md) | The three IR modules provide the compression policy. Compiler transformations remain trusted. Two fresh split-debug links per compiler move a function to a different address and line. |
+| 20 | Correlated mutations and alternative layouts | Wrong calls with consistent symbols, paired PLT and lookup changes, substituted vtable targets and old debug addresses with refreshed checksums are rejected. Keep adding such cases with each extension. |
+| 21 | [Repeated history measurements](../scripts/validator-corpus.md#repeat-the-bald-self-link-on-a-dedicated-runner) | Four smaller CLI histories exercised the apparatus. Earlier full Bald addition and removal runs used a shared machine. Dedicated repetitions and scheduling budgets remain open. |
+| 22–23 | No original benchmark verdicts | The workspace lacked the corpus. Its proxy refused the pinned Zenodo archive request (HTTP 403). Use the [single workload path](../scripts/validator-corpus.md#link-and-validate-the-seven-benchmark-workloads) for Clang release first. |
+| 24 | Smoke tests, [deep campaign](../.github/workflows/deep-validation.yml) and opt-in scale workflow | Deep validation records attempted and completed application histories, routes and reproduction commands. Scheduled runner results require a provisioned host. |
 
 ### A. Identify what changed inside a library
 
