@@ -579,7 +579,7 @@ bald-layout-options = { path = "crates/bald-layout-options", version = "14.0.0" 
 bald-layout-orphan-diagnostics = { path = "crates/bald-layout-orphan-diagnostics", version = "9.0.0" }
 bald-layout-partial-sections = { path = "crates/bald-layout-partial-sections", version = "11.0.0" }
 bald-layout-placement = { path = "crates/bald-layout-placement", version = "11.0.0" }
-bald-layout-records = { path = "crates/bald-layout-records", version = "3.0.0" }
+bald-layout-records = { path = "crates/bald-layout-records", version = "3.1.0" }
 bald-layout-relax = { path = "crates/bald-layout-relax", version = "8.0.0" }
 bald-layout-relax-drift = { path = "crates/bald-layout-relax-drift", version = "9.0.0" }
 bald-layout-relax-loongarch64 = { path = "crates/bald-layout-relax-loongarch64", version = "4.0.0" }
@@ -1118,12 +1118,12 @@ bald-pe-script-placement = { path = "crates/bald-pe-script-placement", version =
 bald-pe-script-plan = { path = "crates/bald-pe-script-plan", version = "1.0.0" }
 bald-pe-script-synthetic = { path = "crates/bald-pe-script-synthetic", version = "1.0.0" }
 bald-pe-section-discovery = { path = "crates/bald-pe-section-discovery", version = "1.0.0" }
-bald-pe-section-gc = { path = "crates/bald-pe-section-gc", version = "1.0.0" }
+bald-pe-section-gc = { path = "crates/bald-pe-section-gc", version = "2.0.0" }
 bald-pe-section-icf = { path = "crates/bald-pe-section-icf", version = "1.0.0" }
-bald-pe-section-order = { path = "crates/bald-pe-section-order", version = "1.0.0" }
-bald-pe-section-placement = { path = "crates/bald-pe-section-placement", version = "1.0.0" }
+bald-pe-section-order = { path = "crates/bald-pe-section-order", version = "2.0.0" }
+bald-pe-section-placement = { path = "crates/bald-pe-section-placement", version = "2.0.0" }
 bald-pe-section-plan = { path = "crates/bald-pe-section-plan", version = "4.0.0" }
-bald-pe-section-reuse = { path = "crates/bald-pe-section-reuse", version = "1.0.0" }
+bald-pe-section-reuse = { path = "crates/bald-pe-section-reuse", version = "2.0.0" }
 bald-pe-section-symbols = { path = "crates/bald-pe-section-symbols", version = "1.0.0" }
 bald-pe-security = { path = "crates/bald-pe-security", version = "1.0.0" }
 bald-pe-symbol-declarations = { path = "crates/bald-pe-symbol-declarations", version = "4.0.0" }
@@ -1142,7 +1142,7 @@ bald-pe-write-record = { path = "crates/bald-pe-write-record", version = "1.0.0"
 bald-pe-write-prepare = { path = "crates/bald-pe-write-prepare", version = "1.0.0" }
 bald-pe-write-reloc = { path = "crates/bald-pe-write-reloc", version = "4.0.0" }
 bald-pe-write-sections = { path = "crates/bald-pe-write-sections", version = "1.0.0" }
-bald-pe-write-symbols = { path = "crates/bald-pe-write-symbols", version = "1.0.0" }
+bald-pe-write-symbols = { path = "crates/bald-pe-write-symbols", version = "2.0.0" }
 bald-pe-write-types = { path = "crates/bald-pe-write-types", version = "7.0.0" }
 bald-pe-write-validate = { path = "crates/bald-pe-write-validate", version = "1.0.0" }
 bald-pe-write-zero-fill = { path = "crates/bald-pe-write-zero-fill", version = "1.0.0" }
