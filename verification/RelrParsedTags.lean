@@ -164,15 +164,14 @@ structure DirectoryFrame (style : Style) (z : Directory.Region) (f g : File) : P
     (∀ k, dynamicKeys style k → ∀ o, z.locate f k = some o → i < o ∨ o+8 ≤ i) →
     g i = f i
 
-theorem directory (static : Dual.Static d) (r : Dual.Ready d p f)
-    (cnt : countValid style idx d f p) (xs : List Dual.Edit)
-    (allowed : ∀ y ∈ xs, Dual.Allowed d y) :
-    DirectoryFrame style d.region f (queue f (log style idx d p xs)) := by
-  let ws := log style idx d p xs
+theorem directory_of_confined (r : Dual.Ready d p f)
+    (cnt : countValid style idx d f p) {ws : List Write}
+    (guard : ∀ a ∈ ws, confined style d idx a) :
+    DirectoryFrame style d.region f (queue f ws) := by
   have writes (a : Write) (ha : a ∈ ws) :
       Apart a.offset a.bytes.length d.region.start d.region.length ∨
       (a.bytes.length = 8 ∧ ∃ k, dynamicKeys style k ∧ d.region.locate f k = some a.offset) := by
-    rcases confined_log static r cnt xs allowed a ha with other | ⟨len,h⟩
+    rcases guard a ha with other | ⟨len,h⟩
     · exact .inl other
     · exact .inr ⟨len,mutable_tag r cnt h⟩
   have keys : ∀ i < d.region.rows,
@@ -204,6 +203,12 @@ theorem directory (static : Dual.Static d) (r : Dual.Ready d p f)
     · rw [len]
       exact untouched j yes _ hit
 
+
+theorem directory (static : Dual.Static d) (r : Dual.Ready d p f)
+    (cnt : countValid style idx d f p) (xs : List Dual.Edit)
+    (allowed : ∀ y ∈ xs, Dual.Allowed d y) :
+    DirectoryFrame style d.region f (queue f (log style idx d p xs)) := by
+  exact directory_of_confined r cnt (confined_log static r cnt xs allowed)
 
 /-- The actual parser accepts the new dynamic directory, returning the
 same complete list of keys in the original order. The frame additionally

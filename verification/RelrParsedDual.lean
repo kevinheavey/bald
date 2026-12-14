@@ -124,22 +124,29 @@ private theorem valid_dual {d : Dual.Layouts} {p : Dual.Plan}
   rw [slots]
   exact fun x hx => expected_cover fs _ (perm.mem_iff.mp hx)
 
-/-- Recover the initial physical state of the mixed-history theorem.
-The two tables need not be adjacent or sorted relative to one another. -/
-theorem dual_exact (ok : audit b fs true true anchor = .ok (e,out)) (w : e.width = 8)
+def layouts (b : ByteArray) (e : Parsed) (fs : List Field) : Dual.Layouts :=
+  ⟨toMap b e fs (delta b e 36) (delta b e 35),
+    e.dynamic.vaddr + delta b e 7, e.dynamic.vaddr + delta b e 8, region e⟩
+
+def initial (b : ByteArray) (e : Parsed) (fs : List Field) : Dual.Plan :=
+  ⟨plan b e fs (layouts b e fs).relr, (e.other.map (pairs b)).getD []⟩
+
+/-- Both witnesses are executable projections of the input bytes. -/
+theorem recovered (ok : audit b fs true true anchor = .ok (e,out)) (w : e.width = 8)
     (other : e.other.isSome) :
-    ∃ d p, Dual.Static d ∧ Dual.Ready d p (bytes b) ∧ d.relr.size = b.size ∧
-      d.relr.segments = e.segments ∧ d.relr.fields = fs.map Field.site ∧
-      d.region = region e ∧ p.actions = e.ops := by
+    let d := layouts b e fs
+    let p := initial b e fs
+    Dual.Static d ∧ Dual.Ready d p (bytes b) ∧ p.actions = e.ops := by
+  simp only [initial]
   obtain ⟨t,ht⟩ := Option.isSome_iff_exists.mp other
   obtain ⟨ts,s⟩ := parse_sound (audit_sound ok).1
   obtain ⟨m,has⟩ := manifest ok w
-  obtain ⟨i,j,c⟩ := checkpoint s m has
+  have c := checkpoint_at s m has
   have spec := s.other
   rw [w,ht,otherSpec,if_neg (by decide),TableSpec] at spec
-  obtain ⟨k,l,a⟩ := readback (t := t) s m spec.1 spec.2.1 spec.2.2.2.2.1 (by decide)
-  let d : Dual.Layouts :=
-    ⟨toMap b e fs i j, e.dynamic.vaddr+k, e.dynamic.vaddr+l,region e⟩
+  have a := readback (t := t) s m spec.1 spec.2.1 spec.2.2.2.2.1 (by decide)
+  let d := layouts b e fs
+  simp only [ht, Option.map_some, Option.getD_some]
   let p : Dual.Plan := ⟨plan b e fs d.relr, pairs b t⟩
   have same : p.actions = e.ops := by
     rw [s.residual_ops m ht, Dual.Plan.actions]
@@ -148,9 +155,19 @@ theorem dual_exact (ok : audit b fs true true anchor = .ok (e,out)) (w : e.width
   have rep : Dual.Valid d p := valid_dual m c rfl (bounded b t) rfl same
   have encoded := s.residual_bytes w ht
   rw [ht] at encoded
-  exact ⟨d,p,⟨c.check,a.check,c.reserved,m.separate⟩,
+  exact ⟨⟨c.check,a.check,c.reserved,m.separate⟩,
     ⟨rep,⟨c.tagged,a.address,a.length⟩,c.visible,a.visible,c.opened,a.contents.trans encoded⟩,
-    rfl,rfl,rfl,rfl,same⟩
+    same⟩
+
+/-- Recover the initial physical state of the mixed-history theorem.
+The two tables need not be adjacent or sorted relative to one another. -/
+theorem dual_exact (ok : audit b fs true true anchor = .ok (e,out)) (w : e.width = 8)
+    (other : e.other.isSome) :
+    ∃ d p, Dual.Static d ∧ Dual.Ready d p (bytes b) ∧ d.relr.size = b.size ∧
+      d.relr.segments = e.segments ∧ d.relr.fields = fs.map Field.site ∧
+      d.region = region e ∧ p.actions = e.ops := by
+  obtain ⟨static, ready, ops⟩ := recovered ok w other
+  exact ⟨_, _, static, ready, rfl, rfl, rfl, rfl, ops⟩
 
 theorem dual (ok : audit b fs true true anchor = .ok (e,out)) (w : e.width = 8)
     (other : e.other.isSome) :

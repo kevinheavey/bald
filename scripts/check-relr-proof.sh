@@ -14,26 +14,35 @@ export LEAN_PATH="$out"
     for module in RelrCodec RelrHistory RelrScan RelrRefinement RelrDecisions RelrOrder \
         RelrConvergence RelrStore RelrMapping RelrFileHistory RelrMappedHistory RelrDirectory RelrEndToEnd \
         RelrMixed RelrElf RelrChecked RelrComparison RelrCorpus RelrObjects \
+        RelrRaw RelrRawHistory RelrRawTrace RelrRawReuse RelrRawEpoch \
         RelrDualCodec RelrDualDisk RelrDualHistory RelrDualLoad RelrDual RelrDualWriter \
         RelrDualCompact RelrDualScatter RelrDualInPlace RelrDualStrategy \
         RelrParsed RelrParsedHistory RelrParsedDual \
         RelrRustDecodeMir RelrRustDecode RelrRustDecodeTablesMir RelrRustDecodeTables \
+        RelrOrderMir RelrOrderMirProof RelrOrderMirWire \
         RelrRustDecodeImageMir RelrRustDecodeImage RelrParsedRecords RelrRustDecodeRestore \
         RelrRustEncodeMir RelrRustEncode RelrRustSettleMir RelrRustSettle RelrRustEmitMir RelrRustEmit \
-        RelrRustEditMir RelrRustEdit RelrRustHistory RelrDualRust RelrParsedRestart RelrParsedTags RelrRustDecodeRestart \
-        RelrObservations RelrPipeline RelrImageAudit; do
+        RelrSparseMir RelrSparseIndices RelrSparse RelrSparseOrder \
+        RelrRustEditMir RelrRustEdit RelrRustHistory RelrOrderMirHistory RelrDualRust RelrParsedRestart RelrParsedTags RelrRustDecodeRestart \
+        RelrObservations RelrPipeline RelrImageAudit \
+        RelrColdRanges RelrColdRun RelrCold RelrColdUnpack RelrColdTables RelrColdParse \
+        RelrSourceEdit RelrSourceEditDelta RelrSourceEditOptimal \
+        RelrRevision RelrRevisionPlan RelrRevisionHistory RelrRevisionProof \
+        RelrRevisionStore RelrRevisionLoader RelrRevisionExecute RelrRevisionRollback; do
         lean -DwarningAsError=true -o "$out/$module.olean" "$module.lean"
     done
 )
 # All generated inputs to the kernel must agree with the pinned compiler.
 # Request a fresh MIR path each time, even with a warm Cargo target.
-for crate in elf image relr; do
+for crate in elf image relr tables; do
     cargo rustc --locked --lib -p "bald-elf-replace-$crate" -- --emit="mir=$out/$crate.mir"
 done
 python3 verification/relr_decode_image.py --elf "$out/elf.mir" --image "$out/image.mir" --check --mutations
 python3 verification/relr_decode_mir.py --mir "$out/relr.mir" --check --mutations
 python3 verification/relr_decode_tables.py --mir "$out/relr.mir" --check --mutations
 python3 verification/relr_edit_mir.py --mir "$out/relr.mir" --check
+python3 verification/relr_order_mir.py --tables "$out/tables.mir" --elf "$out/elf.mir" --check
+python3 verification/relr_sparse_mir.py --mir "$out/tables.mir" --check
 python3 verification/relr_encode_mir.py --check
 python3 verification/relr_settle_mir.py --check
 python3 verification/relr_emit_mir.py --check
@@ -51,6 +60,7 @@ lean -DwarningAsError=true --run verification/RelrTrace.lean < "$out/trace"
 lean -DwarningAsError=true --run verification/RelrWrites.lean < "$out/writes"
 lean -DwarningAsError=true --run verification/RelrFileReplay.lean < "$out/file-history"
 lean -DwarningAsError=true --run verification/RelrDualExamples.lean
+lean -DwarningAsError=true --run verification/RelrSourceEditExamples.lean
 
 # Linux x86-64 integration. Build the exact linker under test. Run the
 # freestanding PIE fixtures only on a filesystem supporting write leases.
@@ -75,5 +85,6 @@ if [[ "${1:-}" == --images ]]; then
         done
     done
     python3 verification/relr_corpus.py --linker "$linker"
+    python3 verification/relr_raw_corpus.py --linker "$linker"
     python3 verification/relr_corrupt.py "$out/full/elf64" "$out/full/elf32"
 fi

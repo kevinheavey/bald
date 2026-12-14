@@ -304,7 +304,7 @@ def Recipe.sample (w : Nat) (r : Recipe) : Observation :=
   | none => (0, r.addend)
   | some d => (1, (d + r.addend) % modulus w)
 
-private theorem place_signature (w : Nat) (hw : w = 4 ∨ w = 8) (anchor : Nat)
+theorem place_signature (w : Nat) (hw : w = 4 ∨ w = 8) (anchor : Nat)
     (base : String → Nat) (packed : Bool) (rs : List Recipe) :
     signature w anchor ((rs.map (Recipe.place anchor base)).map (Slot.request w packed)) =
       rs.map (Recipe.sample w) := by
