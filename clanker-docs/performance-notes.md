@@ -403,6 +403,96 @@ precompute's assembly and a 5 ms imbalanced seed-definition pass were
 made parallel (f7a059299e); the latter also fixed a racy load-then-store
 raise of definition states.
 
+## Against Auld (EPYC 9454P, 2026-12-14)
+
+Auld (MaskRay's C++ rewrite of LLD's ELF port, output byte-identical to
+LLD) at default threads, ext4 output, `fresh.fork`, 12 rounds, on the 19
+Mold-corpus rows it links (it rejects the Chrome arm64 rows: `-mllvm`):
+geomean Auld/Bald 2.01, Mold/Bald 1.64, Auld/Mold 1.23. Auld beat Mold
+only on small release links (Blender, Clang, Firefox, Godot, PyTorch) and
+was slowest of all on libmergedlo (4.4x Bald) and ClickHouse release.
+
+Its published wins come from 8 threads with the output on tmpfs and its
+`tools/bench.py` pinning the run to one CPU per physical core (8 CPUs).
+There, Clang release: Auld 111-117 ms, Bald 125-128, Mold 150-157; Godot
+release Auld 0.90-0.94x Bald. With the same 8 CPUs on ext4, or tmpfs with
+more CPUs allowed, Bald wins (ext4: Auld 1.10-1.12x). With every CPU busy,
+wall time follows CPU time, and Auld uses less: Godot release at
+`--threads=8` 1.90 G user instructions against Bald's 3.20 G, 1.37 G user
+cycles against 1.59 G (Clang release 801 against 868 ms of CPU). The
+difference is input parsing and resolution: about 7.5k samples of Auld's
+66k (`internSymbols`, `initializeSections/Symbols`, `postParse`) against
+about 27k of Bald's 79k (input parse/scan/types, resolve shards, one-pass
+extraction, classify prepass, COMDAT). Relocation scan and apply cost the
+same. Auld does not scale: at 96 threads its load phase burns 19 s of CPU
+on Chrome release, and 21% of its 8-thread Chrome samples are mmap-lock
+spinning.
+
+Measured and not kept:
+
+| Candidate | Observation |
+|---|---|
+| No output population helpers when the workers fill the allowed CPUs (8 pinned) | Neutral pinned (0.98-1.02); unpinned 1.19-1.22x slower |
+| Populate the output in parallel before writing, as Auld does | Pinned 1.01-1.03, unpinned 1.08-1.11 |
+
+Landed (70300da7e1, a95376e02a): `.rela.dyn` records are stably partitioned
+by category and each run is merge-sorted (Godot's 303k relative records
+arrive as ~1,200 ascending runs), merge membership is read from a per-object
+section bit set instead of each symbol's section header, the second ifunc
+walk runs only when the symbol walk saw one, and misaligned `.group` tables
+are copied in one arena allocation per object. Outputs byte-identical. Godot
+user instructions -2.4%, cycles flat; together -0.7% (Godot) and -1.0%
+(Clang) CPU in the throughput test below.
+
+### Throughput: 8 concurrent links on the same 8 pinned CPUs
+
+`/root/auld-eval/tp.py` (scratch) starts 8 links at once, each in its
+default forking mode, and reads busy time of the pinned CPUs from
+`/proc/stat` until they go idle (rusage misses forked workers and Auld's
+`clone(CLONE_VM)` teardown helper; `perf stat` misses the latter too).
+Medians of 6 batches:
+
+| Link | Bald wall | Auld wall | Bald user / sys CPU-s | Auld user / sys |
+|---|---:|---:|---:|---:|
+| Godot release | 681 ms | 565 ms | 3.42 / 1.90 | 2.82 / 1.73 |
+| Clang release | 753 ms | 665 ms | 3.61 / 2.28 | 3.19 / 2.08 |
+
+So Auld does 14% less CPU work; three quarters of the gap is user time.
+Kernel time is mostly page faults on both. Bald issues 993 MiB of
+`MADV_DONTNEED` per Godot link (arena, heap and input discard at quick
+exit) against Auld's 150 MiB (output only), but a build without the exit
+discard used the same CPU: the kernel's exit teardown does the same work.
+
+Per phase (Godot, 8 pinned CPUs, wall × CPUs from `--stats` against Auld's
+`LLD_TIME=1`): Bald expand + extract + resolve 52 ms wall / ~355 ms CPU,
+Auld `load` 23 ms / 156 ms; Bald layout + write 54 ms / ~360 ms, Auld's
+remaining phases 72 ms / ~520 ms. Bald's back end leads; its front end is
+2.3x Auld's.
+
+### Auld's front end and a prototype of it
+
+Auld loads every file, archive members included, on workers: it reads the
+headers, and hashes each global name once (batches of 16, bucket prefetched)
+into one lock-free table, leaving the file a `Symbol*` per global. The main
+thread then resolves files in command-line order over those pointers (no
+hashing, no lookups), extracting archive members as LLD does, while workers
+set up sections of the files resolution keeps. Bald instead touches each
+global in six passes: summary scan (hash), one-pass member selection (map
+probe), full parse (symbol read again), phase-1 occurrences, shard
+numbering (map insert), and the shard walk.
+
+A standalone prototype (`/root/auld-eval/proto`, scratch) of that model on
+the real inputs, 8 pinned CPUs: Godot (2,883 files, 618k globals, 211k
+names) map + split 8 ms, parallel intern 8-9 ms, serial resolution with
+lazy extraction 14 ms (not yet overlapped with loading): ~31 ms wall and
+~0.1 CPU-s against Bald's 52 ms and ~0.35 CPU-s; Clang release ~36 ms.
+The table must be sized from the symbol counts (sizing it from file bytes
+made it 16M slots and tripled the time in page faults). Unlike the Wild-
+shaped attempts above (keyed resolution, mapped resolution stage 2), the
+interning happens inside the per-file load pass that Bald already makes,
+and resolution reads per-file ID arrays in file order instead of probing a
+shared map at random.
+
 ## Startup input pricing is not a lever (i9, 2026-12-10)
 
 Pricing Chrome's 19k command-line inputs (`prime_input_sizes`) takes ~4 ms
