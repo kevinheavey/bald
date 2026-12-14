@@ -145,8 +145,7 @@ fn main() {
         &effective,
     )
     .unwrap();
-    allocate((&mut copies, &mut aliases), &displaced, &dsos, &resolution, &mut outsecs, &effective, true)
-        .unwrap();
+    allocate((&mut copies, &mut aliases), &displaced, &dsos, &resolution, &mut outsecs, &effective, true).unwrap();
     assert_eq!(copies, expected_copies);
     assert_eq!(aliases, expected_aliases);
     assert_eq!(outsecs.by_name, expected_sections.by_name);

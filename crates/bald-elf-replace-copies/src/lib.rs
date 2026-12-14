@@ -65,7 +65,8 @@ pub fn identical_resolved(
     if relocations.is_empty() {
         return identical(par, object, section, symbol, other, output);
     }
-    let Some(mut mine) = object.elf.bytes(section).and_then(|bytes| span(bytes, symbol.value, symbol.size)).map(<[u8]>::to_vec)
+    let Some(mut mine) =
+        object.elf.bytes(section).and_then(|bytes| span(bytes, symbol.value, symbol.size)).map(<[u8]>::to_vec)
     else {
         return false;
     };

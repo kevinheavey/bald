@@ -67,7 +67,13 @@ impl Slots {
 
     /// Enter a record, or have it replace the one for which `equal` holds:
     /// the later of two equal records is the one found. Whether it replaced.
-    pub fn insert_or_replace(&mut self, hash: u64, index: u32, offset: u32, mut equal: impl FnMut(u32) -> bool) -> bool {
+    pub fn insert_or_replace(
+        &mut self,
+        hash: u64,
+        index: u32,
+        offset: u32,
+        mut equal: impl FnMut(u32) -> bool,
+    ) -> bool {
         if !self.slots.is_empty() {
             let mask = self.slots.len() - 1;
             let mut at = self.start(hash);

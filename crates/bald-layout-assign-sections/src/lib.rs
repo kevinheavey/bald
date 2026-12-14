@@ -872,9 +872,10 @@ pub fn prepare<'link>(
 /// its place instead of zeros, in every thread. Refuse it.
 fn validate_tls_nobits_after_data(outsecs: &[OutputSection], order: &[OutputSectionId]) -> Result<()> {
     let tls = || {
-        order.iter().map(|section| &outsecs[*section]).filter(|s| {
-            s.flags & SHF_ALLOC != 0 && s.flags & SHF_TLS != 0 && s.size != 0
-        })
+        order
+            .iter()
+            .map(|section| &outsecs[*section])
+            .filter(|s| s.flags & SHF_ALLOC != 0 && s.flags & SHF_TLS != 0 && s.size != 0)
     };
     let Some(data) = tls().filter(|s| !s.is_nobits()).max_by_key(|s| s.addr + s.size) else {
         return Ok(());
@@ -915,10 +916,7 @@ mod tls_nobits_tests {
             ]),
             Ok(())
         );
-        assert_eq!(
-            check(&[(b".tdata", tls, SHT_PROGBITS, 0x1000), (b".tbss", tls, SHT_NOBITS, 0x9000)]),
-            Ok(())
-        );
+        assert_eq!(check(&[(b".tdata", tls, SHT_PROGBITS, 0x1000), (b".tbss", tls, SHT_NOBITS, 0x9000)]), Ok(()));
         // `--section-start=.tbss=` below `.tdata`: its zeros come from the file.
         assert_eq!(
             check(&[

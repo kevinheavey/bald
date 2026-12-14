@@ -707,9 +707,10 @@ fn print_symbol_order_lists_the_profiled_order() {
     let (_, output) = t.link_to("ordered.out", &[&first, &second], &[&flag, "-e", "_main", "-static"]);
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let text = std::fs::read_to_string(&order).unwrap();
-    assert_eq!(text.split_whitespace().collect::<Vec<_>>(), [
-        "ltmp0", "_x", "_a", "_b", "_local_c", "ltmp0", "_main", "_z", "_y"
-    ]);
+    assert_eq!(
+        text.split_whitespace().collect::<Vec<_>>(),
+        ["ltmp0", "_x", "_a", "_b", "_local_c", "ltmp0", "_main", "_z", "_y"]
+    );
 
     let unsorted = t.path("unsorted.txt");
     let flag = format!("--print-symbol-order={}", unsorted.display());

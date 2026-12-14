@@ -185,13 +185,15 @@ from unittest.mock import patch
 soak = load_script("soak-incremental.py")
 with patch.object(soak, "ROOT", data["root"]):
     target = soak.Target("target", 0)
+with patch.object(soak, "run", return_value=subprocess.CompletedProcess([], 0)):
+    target.start_link(["bald", "-o", "out"], ["bald", "-o", "scratch.bin"])
 image = Path(target.dir, "out")
 image.write_bytes(b"original")
 history = []
 for route in data["routes"]:
     completed = subprocess.CompletedProcess([], 0, "", f"bald: {route}-link:")
     with patch.object(soak, "run", return_value=completed):
-        target.relink(["bald"])
+        target.relink()
     history.append(target.replaced)
 def unexpected_output(*_args):
     image.write_bytes(b"changed")
@@ -199,7 +201,7 @@ def unexpected_output(*_args):
 failure = None
 with patch.object(soak, "run", side_effect=unexpected_output), contextlib.redirect_stdout(io.StringIO()):
     try:
-        target.relink(["bald"])
+        target.relink()
     except SystemExit as error:
         failure = error.code
 result = [history, failure]

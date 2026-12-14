@@ -2,8 +2,8 @@
 #![forbid(unsafe_code)]
 
 use bald_validate_elf::{Elf, ReadError, Rela, Section, parse, parse_pie};
-use bald_validate_pie::{Mode, check};
 use bald_validate_mapping as mapping;
+use bald_validate_pie::{Mode, check};
 use std::fs;
 use std::process::Command;
 
