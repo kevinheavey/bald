@@ -248,3 +248,6 @@ impl<'a> Bases<'a> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(kani)]
+mod proofs;

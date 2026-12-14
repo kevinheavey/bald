@@ -5,7 +5,7 @@ caught the selected fault in **10 of 100** cases. In 29 more, a related
 proof left out the relevant input, transition or observation. For 60 we
 found no applicable proof. One cache had already been removed.
 
-After the follow-up proofs, **45 of these same 100 faults** have direct
+After the follow-up proofs, **50 of these same 100 faults** have direct
 counterexamples. One other case has a related check at a lower level.
 
 Several misses occurred between stages. For example, the old COFF proof
@@ -107,6 +107,11 @@ and an expected assertion failure. All bounds below are part of the result.
 | a780a759ca | Gap | X118 detects assembly output renamed using dense ordinals despite gaps in LLVM task IDs |
 | deb69eaf69 | Gap | X119 detects a Wasm definition moving twice when new and old positions coincide |
 | 009ce8d0cf | Gap | X120 detects a mismatched memory width accepted during a lazy Wasm member scan |
+| 8d9e175e04 | Gap | X121 catches Gold sending a separate `-R` file operand to the runtime search path |
+| b4938e5a51 | Gap | X122 catches a GNU section ASSERT that adds the section base to the location counter twice |
+| 415742323c | Gap | X123 catches growth of a Mach-O unwind table beyond its advertised size |
+| 3e0677519c | Gap | X124 detects a missing Natvis dependency note when hashing the file failed |
+| af3803d1dc | Gap | X125 detects a DSO reference keeping a hidden GNU IR definition externally visible |
 
 The direct replays above caught restored historical decisions.
 X52 tests admission because the current type cannot hold the nil index.
@@ -120,6 +125,11 @@ X38 also covers an earlier load-address fix outside the window.
 X42–X43 cover ARMv7 interworking from the second parent of merge
 32c8bf9b57, which falls outside the non-merge selection. The tables
 below retain the original classifications.
+
+One frozen entry needs a qualification. The [parent of eaa085b715](https://github.com/kevinheavey/bald/blob/4d1611f8c521d127bbce43f49e26e27936117584/crates/bald-layout-script-segments/src/lib.rs#L113-L118)
+already rejected zero and non-power-of-two page sizes. Removing that
+guard would introduce a new fault. We kept the original denominator and
+gave this entry no credit in the follow-up count.
 
 ## Caught (10)
 

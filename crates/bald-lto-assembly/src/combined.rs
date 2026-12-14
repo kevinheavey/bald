@@ -90,11 +90,13 @@ pub fn emit(
         std::fs::write(&source, results.last_key_value().context("missing LTO bitcode")?.1)?;
         files.push((source, output.to_owned()));
     } else {
-        stage_assembly(output, results, &mut files, |task, bytes| {
-            let source = directory.path().join(task.0.to_string());
-            std::fs::write(&source, bytes)?;
-            Ok(source)
-        })?;
+        stage_assembly(
+            output,
+            results,
+            &mut files,
+            |task| directory.path().join(task.0.to_string()),
+            |source, bytes| std::fs::write(source, bytes),
+        )?;
     }
     super::Publication { directory: directory.path().to_owned(), files, sidecars: Some((prefix, output.to_owned())) }
         .publish()?;
@@ -108,11 +110,13 @@ fn stage_assembly(
     output: &Path,
     results: impl IntoIterator<Item = (TaskId, Vec<u8>)>,
     files: &mut Vec<(PathBuf, PathBuf)>,
-    mut write: impl FnMut(TaskId, &[u8]) -> Result<PathBuf>,
+    mut path: impl FnMut(TaskId) -> PathBuf,
+    mut write: impl FnMut(&Path, &[u8]) -> std::io::Result<()>,
 ) -> Result<()> {
     for (task, result) in results {
         let (module, bytes) = adapter::split_named(&result);
-        let source = write(task, bytes)?;
+        let source = path(task);
+        write(&source, bytes)?;
         files.push((source, temporary_path(output, Path::new(std::str::from_utf8(module)?), task, "s")));
     }
     Ok(())

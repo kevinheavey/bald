@@ -49,17 +49,28 @@ fn assembly_follows_callback_ids_across_holes() {
     kani::assume(a < b && b <= 9);
     let tasks = [(TaskId(a.into()), vec![0, 17]), (TaskId(b.into()), vec![0, 23])];
     let mut files = Vec::new();
+    let mut paths = 0;
     let mut writes = 0;
-    let staged = super::stage_assembly(Path::new("o"), tasks, &mut files, |task, bytes| {
-        let id = [a, b][writes];
-        assert!(task.0 == u32::from(id));
-        assert!(bytes == [[17], [23]][writes]);
-        writes += 1;
-        Ok(if writes == 1 { "A" } else { "B" }.into())
-    });
+    let staged = super::stage_assembly(
+        Path::new("o"),
+        tasks,
+        &mut files,
+        |task| {
+            let id = [a, b][paths];
+            assert!(task.0 == u32::from(id));
+            paths += 1;
+            if paths == 1 { "A" } else { "B" }.into()
+        },
+        |source, bytes| {
+            assert!(source.as_os_str().as_encoded_bytes() == [b'A' + writes as u8]);
+            assert!(bytes == [[17], [23]][writes]);
+            writes += 1;
+            Ok(())
+        },
+    );
     assert!(staged.is_ok());
 
-    assert!(writes == 2 && files.len() == 2);
+    assert!(paths == 2 && writes == 2 && files.len() == 2);
     for (index, id) in [a, b].into_iter().enumerate() {
         let (source, target) = &files[index];
         assert!(source.as_os_str().as_encoded_bytes() == [b'A' + index as u8]);
