@@ -514,9 +514,15 @@ read: 16 shards each touch a sparse slice of every file's symbol table.
 
 Landed the same day (byte-identical outputs): absolute words are no longer
 reread for files that name no TLS target (4709955c1a; Godot user cycles
--1%); mid-size `.eh_frame_hdr` tables sort by position ranges, and relative
-`.rela.dyn` runs by a stable scatter over offset ranges (44360f02bc; Godot
-user cycles -1.5 to -2%, Clang flat).
+-1%); relative `.rela.dyn` runs sort by a stable scatter over offset
+ranges (44360f02bc). The same commit sorted mid-size `.eh_frame_hdr`
+tables with the one-thread position-range pass on any thread count: less
+CPU (Godot user cycles -1.5%), but the sort sits on the write path and
+Blender release lost 3-4% wall, so 8652b59ad0 keeps rayon's sort there
+when several threads run. Full corpus, 10 paired rounds, against main
+without the four commits: geomean wall 1.000, user instructions 0.993;
+the single-link outliers (PyTorch, TensorFlow release) were within the
++-2% an A/A pair of identical binaries shows.
 
 Pricing Auld's interning where Bald already reads the names: interning
 every archive member's global into one shared 2^20-slot table inside the
