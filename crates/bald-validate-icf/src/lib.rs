@@ -121,6 +121,9 @@ pub enum Layout {
     /// Caller must check each representative with locate_accounted,
     /// including all gaps, old forwarding jumps and extension bytes.
     Replaced,
+    /// Only shared whole functions use symbol proposals. The caller
+    /// reconstructs the packed layout of all remaining CRT contributions.
+    Crt,
 }
 
 impl Layout {
@@ -180,10 +183,13 @@ pub fn locate(
     // A DSO can localize hidden definitions. A unique local FUNC
     // remains a candidate only for that hidden input anchor.
     let mut localized = BTreeMap::new();
-    if image.kind == 3 && image.entry == 0 {
+    if layout == Layout::Crt || image.kind == 3 && image.entry == 0 {
         for s in image.symbols.iter().filter(|s| s.bind == 0 && s.kind == 2 && s.section == output) {
             localized.entry(s.name).and_modify(|v| *v = None).or_insert(Some(s));
         }
+    }
+    if layout == Layout::Crt && image.symbols.is_empty() {
+        return Err(Unsupported("packed folding requires a named image".into()));
     }
     let inferred = if layout == Layout::Stripped || image.symbols.is_empty() {
         Some(stripped::discover(objects, image, bindings, dest)?)
@@ -207,6 +213,20 @@ pub fn locate(
                 anchors.entry(s.section).or_insert(s);
             }
         }
+        // A weak alias may lose to a CRT fragment while its local
+        // function still owns the shared body. Only propose a location
+        // for a unique local output name with the full function extent.
+        if layout == Layout::Crt {
+            for &s in &obj.symbols {
+                if (s.bind, s.kind, s.value) == (0, 2, 0)
+                    && !s.name.is_empty()
+                    && obj.sections.get(s.section).is_some_and(|t| t.size == s.size && code(t))
+                    && localized.get(s.name).is_some_and(|a| a.is_some_and(|a| a.size == s.size))
+                {
+                    anchors.entry(s.section).or_insert(s);
+                }
+            }
+        }
         for (idx, s) in obj.sections.iter().enumerate().filter(|(_, s)| code(s)) {
             let id = (file, idx);
             if dead.contains(&id) {
@@ -221,6 +241,9 @@ pub fn locate(
                 *empty.entry(align).or_default() += 1;
                 continue;
             }
+            if layout == Layout::Crt && !anchors.contains_key(&idx) {
+                continue;
+            }
             let anchor = anchors
                 .get(&idx)
                 .ok_or_else(|| Unsupported(format!("input {id:?}: expected whole-function anchor")))?;
@@ -233,9 +256,14 @@ pub fn locate(
             } else {
                 symbols
                     .get(name)
+                    .filter(|_| anchor.bind != 0)
                     .copied()
                     .or_else(|| {
-                        localized.get(name).copied().flatten().filter(|s| anchor.vis == 2 && s.size == anchor.size)
+                        localized
+                            .get(name)
+                            .copied()
+                            .flatten()
+                            .filter(|s| (anchor.bind == 0 || anchor.vis == 2) && s.size == anchor.size)
                     })
                     .map(|s| (s.section, s.value))
                     .ok_or_else(|| Bad(format!("missing ICF anchor {:?}", String::from_utf8_lossy(name))))?
@@ -244,7 +272,7 @@ pub fn locate(
                 .sections
                 .get(output)
                 .filter(|s| {
-                    (s.name == b".text" || layout == Layout::Replaced && s.name == b".bald.text")
+                    (s.name == b".text" || matches!(layout, Layout::Replaced | Layout::Crt) && s.name == b".bald.text")
                         && s.kind == 1
                         && s.flags == 6
                         && s.size == s.data.len() as u64
@@ -265,6 +293,11 @@ pub fn locate(
         }
     }
     let pins = significance::pins(objects, bindings, dead, mode, keep_unique, image, &locations)?;
+    if layout == Layout::Crt {
+        // Singletons may use CRT-specific fields. Ordinary placement and
+        // relocation checks own them, including code with no function name.
+        locations.retain(|_, loc| classes[&loc.address].members.len() > 1);
+    }
     let fields = relation::fields(objects, bindings, &locations)?;
     let mut folded = Discarded::new();
     for class in classes.values().filter(|c| c.members.len() > 1) {
@@ -274,7 +307,7 @@ pub fn locate(
         let leader = class.members.iter().find(|&&(f, i)| objects[f].sections[i].align.max(1) == class.align);
         folded.extend(class.members.iter().filter(|&m| Some(m) != leader).copied());
     }
-    if layout != Layout::Replaced {
+    if !matches!(layout, Layout::Replaced | Layout::Crt) {
         check_layout(dest, &classes, empty, layout == Layout::Reserved)?;
     }
     Ok(ResultMap { folded, locations })

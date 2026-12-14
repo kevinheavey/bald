@@ -27,6 +27,29 @@ pub struct Options<'a> {
 }
 
 impl<'a> Options<'a> {
+    pub fn packed_crt(&self) -> bool {
+        self.reserved
+            && self.driver == Some(bald_validate_invocation::Driver::Gnu)
+            && !self.replaced
+            && self.eh_frame_hdr
+    }
+
+    pub fn check_layout(&self, client: bool) -> Result<(), String> {
+        if self.icf.is_none() && !self.keep_unique.is_empty() {
+            return Err("--keep-unique requires explicit ICF mode".into());
+        }
+        if self.icf.is_some() && client {
+            return Err("folding requires a standalone image".into());
+        }
+        if self.pie.is_some() && (self.replaced || self.text.is_some() || self.data.is_some()) {
+            return Err("PIE with re-placement or fixed bases".into());
+        }
+        if self.replaced && (self.reserved || self.stripped) {
+            return Err("re-placement needs unstripped output and no fixed slots".into());
+        }
+        Ok(())
+    }
+
     pub fn command(cmd: &bald_validate_invocation::Invocation, keep_unique: &'a [&'a [u8]]) -> Self {
         Self {
             reserved: cmd.incremental,
