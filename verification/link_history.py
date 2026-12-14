@@ -382,10 +382,13 @@ class History:
         for i in range(2):
             caller(work, i, "target")
 
+    def program(self, warm):
+        return self.work / "ld.lld"
+
     def invoke(self, args, warm):
         env = dict(os.environ, BALD_CACHE=str(self.work / "cache") if warm else "0",
                    BALD_INTERNAL_REPLACE_SPACING="0", DEBUGINFOD_URLS="")
-        command = [self.work / "ld.lld", "--no-fork", "--threads=1", "--stats", "-static", "--eh-frame-hdr",
+        command = [self.program(warm), "--no-fork", "--threads=1", "--stats", "-static", "--eh-frame-hdr",
                    "--incremental" if warm else "--no-incremental", "--build-id=none",
                    "-e", "_start", "-o", "out" if warm else "fresh", "entry.o", "caller0.o", "caller1.o", *args]
         return subprocess.run(command, env=env, cwd=self.work, capture_output=True, text=True, timeout=30)
