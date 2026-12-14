@@ -755,3 +755,91 @@ fn infer_asan_respects_requested_libraries() {
         }
     }
 }
+
+mod exports;
+
+#[test]
+fn guard_stack_pulls_load_config_before_imports() {
+    let t = P::new();
+    let mut config = [0; 64];
+    config[0] = 64;
+    let member = object(
+        X64,
+        &[
+            Section::new(".rdata", &config, 0x4040_0040),
+            Section::new(".gsref", &[0; 16], 0x4040_0040).with_relocations(&[(0, 1, ADDR64), (8, 2, ADDR64)]),
+        ],
+        &[
+            Symbol::external("_load_config_used", 1, 0),
+            Symbol::external("gs_dependency", 0, 0).function(),
+            Symbol::external("__imp_gs_dependency", 0, 0),
+        ],
+    );
+    let import = short_import("gs_dependency.dll", "gs_dependency", BY_NAME, 0);
+    let provider = archive(
+        &t,
+        "loadcfg.lib",
+        &[
+            ("loadcfg.obj", &member, &["_load_config_used"]),
+            ("import.obj", &import, &["gs_dependency", "__imp_gs_dependency"]),
+        ],
+        true,
+    );
+    let root = write(
+        &t,
+        "root.obj",
+        X64,
+        &[Section::new(".data", &[0; 8], DATA).with_relocations(&[(0, 0, ADDR64)])],
+        &[Symbol::external("gs_anchor", 0, 0)],
+    );
+    for (gs, archived, available) in
+        [(true, false, true), (true, true, true), (false, false, true), (false, true, true), (true, false, false)]
+    {
+        let mut sections = vec![Section::new(".data", &[0; 8], DATA)];
+        let symbols = [Symbol::local("@feat.00", -1, if gs { 0x100 } else { 0 }), Symbol::external("gs_anchor", 1, 0)];
+        let mut cmd = link(&t, "gs-image.dll");
+        cmd.args(["/dll", "/noentry", "/machine:x64", "/opt:noref", "/opt:noicf"]);
+        if archived {
+            // The provider is only visible once the anchor has been extracted.
+            sections.push(Section::new(".drectve", b" /DEFAULTLIB:loadcfg.lib", 0x0010_0a00));
+            let gs_obj = object(X64, &sections, &symbols);
+            let lib = archive(&t, "gs.lib", &[("gs.obj", &gs_obj, &["gs_anchor"])], true);
+            cmd.arg("/libpath:.").arg(&root).arg(lib);
+        } else {
+            cmd.arg("/nodefaultlib").arg(write(&t, "gs.obj", X64, &sections, &symbols));
+            if available {
+                cmd.arg(&provider);
+            }
+        }
+        run(&mut cmd);
+        let dll = t.path("gs-image.dll");
+        let image = fs::read(&dll).unwrap();
+        let optional = optional_header(&image);
+        assert_eq!(Le::get_at::<u32>(&image, optional + 16), 0);
+        // Bald roots _load_config_used even without /GS. RAD requires the feature bit.
+        if !available {
+            assert_eq!(pe_data_directory(&dll, 10), (0, 0));
+            assert_eq!(pe_data_directory(&dll, 1), (0, 0));
+            continue;
+        }
+        let (config_rva, size) = pe_data_directory(&dll, 10);
+        assert_eq!(size, 64);
+        assert_eq!(&at_rva(&image, config_rva)[..64], config);
+        let descriptor = at_rva(&image, pe_data_directory(&dll, 1).0);
+        assert_eq!(&descriptor[20..40], &[0; 20]);
+        assert_eq!(c_string(at_rva(&image, Le::get_at::<u32>(descriptor, 12))), b"gs_dependency.dll");
+        let lookup = at_rva(&image, Le::get_at::<u32>(descriptor, 0));
+        assert_eq!(Le::get_at::<u64>(lookup, 8), 0);
+        let hint = u32::try_from(Le::get_at::<u64>(lookup, 0)).unwrap();
+        assert_eq!(c_string(&at_rva(&image, hint)[2..]), b"gs_dependency");
+
+        let refs = pe_section_bytes(&dll, b".gsref");
+        let base = Le::get_at::<u64>(&image, optional + 24);
+        let iat = Le::get_at::<u32>(descriptor, 16);
+        assert_eq!(&at_rva(&image, iat)[..16], &lookup[..16]);
+        assert_eq!(Le::get_at::<u64>(&refs, 8), base + u64::from(iat));
+        let thunk = u32::try_from(Le::get_at::<u64>(&refs, 0) - base).unwrap();
+        assert_eq!(&at_rva(&image, thunk)[..2], b"\xff\x25");
+        assert_eq!(rel32_destination(&image, thunk, 2), iat);
+    }
+}
