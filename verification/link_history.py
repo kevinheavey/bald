@@ -344,6 +344,7 @@ class Trace:
 
         snap = self.root / str(len(self.layout) // 2)
         snap.mkdir()
+        (snap / "expected").write_bytes(ref.observations)
         (snap / "dependencies").write_text(" ".join(check_dependencies(work, argv)))
         for name, image in (("out", result), ("fresh", ref)):
             path = snap / name

@@ -34,7 +34,7 @@ export LEAN_PATH="$out"
         LinkResolveContract LinkResolveExamples LinkLayout LinkLayoutClosure LinkLayoutThunk \
         LinkPlan LinkHistory LinkResolveTargets LinkObjects LinkAudit LinkForward LinkCertificate \
         LinkAr LinkConfig LinkInvocation LinkDependencies LinkSnapshot LinkUnwind \
-        LinkBindingMir LinkBinding LinkRepairMir LinkRepair LinkBindingRepair \
+        LinkBindingMir LinkBinding LinkRepairMir LinkRepair LinkBindingRepair LinkDriver \
         LinkDispatchMir LinkDispatch LinkCacheWireMir LinkCacheWire; do
         lean -DwarningAsError=true -o "$out/$module.olean" "$module.lean"
     done
@@ -92,6 +92,7 @@ if [[ "${1:-}" == --images ]]; then
         python3 verification/link_resolve_cases.py --linker "$linker"
     python3 verification/link_history.py --linker "$linker" --lean --manifest "$out/links"
     lean -DwarningAsError=true --run verification/LinkReplay.lean < "$out/links"
+    python3 verification/link_driver.py --linker "$linker" "$out/links"
     for corpus in full stress; do
         dir="$out/$corpus"
         mkdir "$dir"
