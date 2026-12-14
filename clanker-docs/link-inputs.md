@@ -39,7 +39,9 @@ walk matched 2,785 units across 558 commands. Both include the two
 revisions rejected at resolution. Ten negative controls change object
 order, path order, object count, a single byte, the GC flag, archive
 order, archive presence, script presence, a script value and an inline
-definition.
+definition. For each successful snapshot the [combined check](link-pipeline.md)
+also requires the output, dependency notes and raw placement records
+from that revision. Older snapshots without cache files need recapture.
 
 This is a separate execution of the production parser and expander on
 captured files. The probe uses an empty cache and no startup size hints.
@@ -48,7 +50,7 @@ not exercise library search, nested scripts, implicit dependencies, LTO
 or arbitrary options. The proof assumes a faithful report. It does not
 establish that every Rust path produces one.
 
-With the Lean modules built, including `LinkSnapshot` and `LinkInputs`,
+With the Lean modules built, including `LinkSnapshot` and `LinkProduction`,
 use the [history manifest](link-history.md#reproduction) and run
 
 ```sh

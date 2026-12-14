@@ -1,4 +1,4 @@
-import LinkBindingRepair
+import LinkComdat
 import LinkInvocation
 import LinkUnwind
 
@@ -141,7 +141,7 @@ theorem history (old : Option ByteArray) (rs : List Request) :
 
 
 /-- One set of inputs and one placement witness both unwind lookup and
-the revision run with the MIR binder and writer. The physical certificate
+the revision run with the MIR COMDAT scan, binder and writer. The physical certificate
 provides a fallback for every proposed placement and old state. -/
 theorem Approval.revision {v : Invocation} (a : Approval v) :
     ∃ cmd i j l t, LinkConfig.parse v.args = .ok cmd ∧ v.inputs cmd = .ok i ∧
@@ -150,7 +150,7 @@ theorem Approval.revision {v : Invocation} (a : Approval v) :
         Unwind.Live (i.regular ++ i.archive) j l s ∧ Unwind.Contains s pc) ∧
       ∀ (old : State) proposed size reuse extra,
         let rev : Revision := ⟨j.source,proposed,size,l,a.file.size,reuse,extra⟩
-        let result := LinkBindingRepair.stepMir old rev
+        let result := LinkComdat.stepMir old rev
         result.1 ≠ .refused ∧ Correct j.source result.2.out ∧
           observations result.2.out = expected j.source := by
   obtain ⟨cmd,i,j,l,parsed,_,inputs,src,placed,unwind,cert⟩ := a.valid
@@ -158,7 +158,7 @@ theorem Approval.revision {v : Invocation} (a : Approval v) :
   refine ⟨cmd,i,j,l,t,parsed,inputs,src,placed,p,lookup,?_⟩
   intro old proposed size reuse extra rev result
   dsimp only [result, rev]
-  rw [LinkBindingRepair.step_eq]
+  rw [LinkComdat.step_eq]
   rcases cert with direct | forwarded
   · obtain ⟨job,o,read,pl,_,_,run⟩ := replayable direct rfl
     change i.read = .ok job at read

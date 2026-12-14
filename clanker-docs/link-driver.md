@@ -48,7 +48,7 @@ runner takes an approval. The following results hold in Lean.
   publication and every subsequent refusal, or proves that the initial
   file (possibly absent) remains after a sequence of failures.
 * `Approval.revision` uses the same inputs and placement for the unwind
-  lookup theorem and [MIR revision policy](link-binding-mir.md).
+  lookup theorem and [MIR revision policy](link-comdat.md).
   The recovered layout gives a feasible fallback for any previous image,
   cache, reuse decision and proposed placement. The resulting normalized
   observations equal those of the source.
@@ -61,7 +61,9 @@ compiler, concurrency and crash durability have no mechanized proof.
 There is no guarantee the producer will return an acceptable candidate.
 The default Rust command does not use this driver. Its
 [dispatch proof](link-dispatch.md) covers normal control flow and
-leaves disk effects to the services it calls.
+the [transaction proof](link-transaction.md) follows publication and
+rollback calls. Neither ensures that failed native links preserve the
+previous executable.
 
 ## Exercise
 
