@@ -76,9 +76,18 @@ jobs:
   relr-theorem:
     needs: plan
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    container:
+      image: ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
+      options: --init -v /tmp:/tmp --ulimit core=0
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/pinned-ubuntu
+        with:
+          disable-host-core-handler: 'false'
       - name: Install Lean 4.12.0
         run: |
           cd "$RUNNER_TEMP"
