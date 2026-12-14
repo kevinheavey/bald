@@ -19,7 +19,10 @@ fn compile(dir: &Path, n: usize, optional: Option<[&str; 2]>) {
     let add = "n+=counter;".repeat(n);
     let [spare, aux] = optional
         .map(|[left, right]| {
-            [format!("int {left}(int n){{return n+3;}}"), format!("int {right}(int n){{return n+4;}}")]
+            [
+                format!("int {left}(int n){{return n+3;}}"),
+                if right.is_empty() { String::new() } else { format!("int {right}(int n){{return n+4;}}") },
+            ]
         })
         .unwrap_or_default();
     fs::write(
@@ -50,6 +53,10 @@ int answer(int value){{ return plus(value)+second(value)+counter; }}
         ),
     )
     .unwrap();
+    compile_sources(dir);
+}
+
+fn compile_sources(dir: &Path) {
     assert!(
         Command::new("gcc")
             .current_dir(dir)
@@ -70,6 +77,10 @@ int answer(int value){{ return plus(value)+second(value)+counter; }}
 }
 
 fn publisher(dir: &Path, versions: bool) -> impl Fn(&str) -> Replay + '_ {
+    link_command(dir, versions, &["left.o", "right.o"])
+}
+
+fn link_command<'a>(dir: &'a Path, versions: bool, files: &[&str]) -> impl Fn(&str) -> Replay + 'a {
     // Obtain the host's CRT paths and library search order once. Run the
     // linker directly so GCC cannot unlink the output after SIGABRT.
     let mut gcc = hosted::compiler(dir, "gcc", "bfd");
@@ -89,9 +100,8 @@ fn publisher(dir: &Path, versions: bool) -> impl Fn(&str) -> Replay + '_ {
             "-Wl,-soname,libdemo.so,--incremental,--no-fork,--stats,--eh-frame-hdr,--build-id=0x1234abcd",
             "-o",
             "libdemo.so",
-            "left.o",
-            "right.o"
         ])
+        .args(files)
         .status()
         .unwrap()
         .success()
@@ -118,18 +128,18 @@ fn publisher(dir: &Path, versions: bool) -> impl Fn(&str) -> Replay + '_ {
             assert!(result.status.success() && log.contains(&format!("{route}:")), "{log}");
         }
         let bundle = dir.join("frozen");
+        if bundle.exists() {
+            fs::remove_dir_all(&bundle).unwrap();
+        }
         let pin = prepared.seal(&bundle).unwrap();
+        fs::write(dir.join("pin"), &pin).unwrap();
         let saved = replay(&bundle, &pin).unwrap();
-        fs::remove_dir_all(bundle).unwrap();
         assert_eq!(saved.image, fs::read(dir.join("libdemo.so")).unwrap());
         saved
     }
 }
 
-fn client<'a>(dir: &'a Path, cold: &Replay) -> impl Fn(usize, bool) + 'a {
-    let tmp = tempfile::tempdir().unwrap();
-    fs::write(tmp.path().join("libdemo.so"), &cold.image).unwrap();
-    let main = r#"
+const CLIENT: &str = r#"
 #include <dlfcn.h>
 #include <stdio.h>
 extern int answer(int), plus(int);
@@ -139,7 +149,11 @@ int main(void) {
     printf("%d %d %d %d\n", answer(34), plus(7), spare ? spare(6) : -1, aux ? aux(4) : -1);
 }
 "#;
-    let app = hosted::capture(tmp.path(), "gcc", "bfd", main, &["-fPIE", "-pie", "./libdemo.so"]);
+
+fn client<'a>(dir: &'a Path, cold: &Replay) -> impl Fn(usize, bool) + 'a {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("libdemo.so"), &cold.image).unwrap();
+    let app = hosted::capture(tmp.path(), "gcc", "bfd", CLIENT, &["-fPIE", "-pie", "./libdemo.so"]);
     validate_invocation(&app.invocation, &app.image).unwrap();
     move |n, optional| {
         let result = Command::new(tmp.path().join("app")).env_clear().env("LD_LIBRARY_PATH", dir).output().unwrap();
@@ -329,4 +343,380 @@ fn check_versions(history: &mut HostedHistory, edit: &mut Replay) {
     let script = edit.invocation.version_script.take();
     assert!(matches!(history.validate(edit), Err(Error::Unsupported(_))));
     edit.invocation.version_script = script;
+}
+
+fn archive(dir: &Path, thin: bool) {
+    for input in ["left", "right"] {
+        fs::create_dir_all(dir.join(input)).unwrap();
+        fs::copy(dir.join(format!("{input}.o")), dir.join(input).join("part.o")).unwrap();
+    }
+    let archive = dir.join("pair.a");
+    if archive.exists() {
+        fs::remove_file(archive).unwrap();
+    }
+    assert!(
+        Command::new("ar")
+            .current_dir(dir)
+            .args([if thin { "crsDT" } else { "crsD" }, "pair.a", "left/part.o", "right/part.o"])
+            .status()
+            .unwrap()
+            .success()
+    );
+}
+
+#[test]
+#[ignore = "requires GCC, GNU ar, glibc, Bald and link_snapshot"]
+fn same_named_archive_members_move_before_renaming_and_removal() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    compile(dir, 0, Some(ORIGINAL));
+    archive(dir, false);
+    let publish = link_command(dir, false, &["-Wl,--whole-archive", "pair.a", "-Wl,--no-whole-archive"]);
+    let cold = publish("startup");
+    let mut history = HostedHistory::start(&cold).unwrap();
+    let run = client(dir, &cold);
+    run(0, true);
+    for (n, names) in [(4, Some(ORIGINAL)), (14, Some(ORIGINAL)), (14, Some(RENAMED)), (14, None)] {
+        compile(dir, n, names);
+        archive(dir, false);
+        let mut edit = publish("replace-link");
+        if names == Some(RENAMED) {
+            // Rebuild the index too, so this is a valid archive with the
+            // same two names and reversed physical owners.
+            assert!(
+                Command::new("ar")
+                    .current_dir(dir)
+                    .args(["crsD", "reversed.a", "right/part.o", "left/part.o"])
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            let pos = edit.invocation.inputs.iter().position(|f| f.path.ends_with("pair.a")).unwrap();
+            let reversed = fs::read(dir.join("reversed.a")).unwrap();
+            let actual = std::mem::replace(&mut edit.invocation.inputs[pos].bytes, reversed.into());
+            assert!(
+                matches!(history.validate(&edit),Err(Error::Unsupported(s)) if s.contains("changed object definition set"))
+            );
+            edit.invocation.inputs[pos].bytes = actual;
+            let text = section(&cold.image, b".text");
+            let entry = slot(&cold.image, b"plus").0;
+            let target = slot(&edit.image, b"second").0;
+            let displacement = i32::try_from(target - (entry + 5)).unwrap();
+            damage(
+                &mut history,
+                &mut edit,
+                text.offset + entry - text.addr + 1,
+                &displacement.to_le_bytes(),
+                "invalid forwarding jump",
+            );
+        }
+        history.validate(&edit).unwrap();
+        run(n, names == Some(ORIGINAL));
+        if names == Some(RENAMED) {
+            rebuild(dir, &edit, RENAMED);
+        }
+    }
+    history.validate(&publish("null-link")).unwrap();
+}
+
+#[test]
+#[ignore = "requires GCC, glibc, Bald with test hooks and link_snapshot"]
+fn interrupted_resizes_keep_exact_retired_rows() {
+    for crash in 0..3 {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        compile(dir, 0, Some(ORIGINAL));
+        let publish = publisher(dir, false);
+        let cold = publish("startup");
+        let mut history = HostedHistory::start(&cold).unwrap();
+        let run = client(dir, &cold);
+        compile(dir, 14, Some(RENAMED));
+        let moved = publish("replace-link");
+        history.validate(&moved).unwrap();
+        run(14, false);
+        let first = section(&moved.image, b".dynsym");
+        let mut previous = moved.image.clone();
+        for (step, names) in [None, Some(["other", ""]), None].into_iter().enumerate().take(crash + 1) {
+            compile(dir, 14, names);
+            let mut edit = publish(if step == crash { "abort" } else { "replace-link" });
+            let symbols = section(&edit.image, b".dynsym");
+            assert_eq!(symbols.offset, first.offset);
+            assert_eq!(symbols.size + if step == 1 { 24 } else { 48 }, first.size);
+            let retired = symbols.offset + symbols.size;
+            let size = symbols.size as usize;
+            assert_eq!(edit.image[retired as usize], previous[retired as usize]);
+            let wrong = edit.image[retired as usize] ^ 1;
+            damage(&mut history, &mut edit, retired, &[wrong], "retired loader rows changed");
+            if step == 2 {
+                let old = &first.data[size..size + 24];
+                damage(&mut history, &mut edit, retired, old, "retired loader rows changed");
+            }
+            history.validate(&edit).unwrap();
+            run(14, false);
+            previous = edit.image;
+        }
+        let recovered = publish("startup");
+        history.validate(&recovered).unwrap();
+        run(14, false);
+        let restart = publish("null-link");
+        assert_eq!(restart.image, recovered.image);
+        history.validate(&restart).unwrap();
+    }
+}
+
+// The lazy occurrence shares backing storage with the forced one.
+// Only archive selection knows which occurrence supplied the two objects.
+#[test]
+#[ignore = "requires GCC, GNU ar, glibc, Bald and link_snapshot"]
+fn repeated_archive_occurrences_and_duplicate_member_names() {
+    for lazy_first in [false, true] {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        compile(dir, 0, Some(ORIGINAL));
+        archive(dir, false);
+        let mut files = vec!["-Wl,--whole-archive", "pair.a", "-Wl,--no-whole-archive"];
+        files.insert(if lazy_first { 0 } else { 3 }, "pair.a");
+        let publish = link_command(dir, false, &files);
+        let cold = publish("startup");
+        HostedHistory::start(&cold).unwrap();
+        let selected = bald_validate_invocation::select_dynamic(&cold.invocation).unwrap();
+        let positions: Vec<_> = cold
+            .invocation
+            .inputs
+            .iter()
+            .enumerate()
+            .filter_map(|(i, f)| f.path.ends_with("pair.a").then_some(i))
+            .collect();
+        assert_eq!(positions.len(), 2);
+        let owners: Vec<_> = selected.owners.iter().filter(|o| o.path.ends_with("pair.a")).collect();
+        assert_eq!(owners.len(), 2);
+        for (ordinal, owner) in owners.iter().enumerate() {
+            assert_eq!(owner.position, positions[usize::from(lazy_first)]);
+            assert_eq!(owner.member, Some((ordinal, b"part.o".to_vec(), false)));
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires GCC, glibc, Bald and link_snapshot"]
+fn version_script_only_upgrade_leaves_the_original_client_proof_intact() {
+    use bald_validate_provider::upgrade::functions;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    compile(dir, 0, Some(ORIGINAL));
+    let publish = publisher(dir, true);
+    let cold = publish("startup");
+    let mut history = HostedHistory::start(&cold).unwrap();
+    let build = |dir: &Path, provider: &Replay| {
+        fs::write(dir.join("libdemo.so"), &provider.image).unwrap();
+        let source = "extern int answer(int),plus(int); int main(void){return answer(34)!=99 || plus(7)!=17;}";
+        let app = hosted::capture(dir, "gcc", "bfd", source, &["-fPIE", "-pie", "./libdemo.so"]);
+        validate_invocation(&app.invocation, &app.image).unwrap();
+        app
+    };
+    let run = |path: &Path| {
+        Command::new(path.join("app")).env_clear().env("LD_LIBRARY_PATH", dir).env("LD_BIND_NOW", "1").output().unwrap()
+    };
+    let original = tempfile::tempdir().unwrap();
+    let old = build(original.path(), &cold);
+    assert!(run(original.path()).status.success());
+    let requirements = functions(&old.image, &cold.image).unwrap();
+    assert_eq!(requirements.len(), 2);
+    assert!(requirements.iter().all(|r| r.definition.is_some()));
+    let map = dir.join("exports.map");
+    let saved = fs::read(&map).unwrap();
+    for script in [
+        "DEMO_3 { global: plus; counter; }; DEMO_2 { global: second; answer; };",
+        "DEMO_1 { global: counter; }; DEMO_2 { global: second; answer; plus; };",
+    ] {
+        fs::write(&map, script).unwrap();
+        let next = publish("startup");
+        assert_eq!(cold.invocation.inputs, next.invocation.inputs);
+        assert!(matches!(history.validate(&next), Err(Error::Unsupported(_))));
+        HostedHistory::start(&next).unwrap();
+        let requirements = functions(&old.image, &next.image).unwrap();
+        let missing: Vec<_> = requirements.iter().filter(|r| r.definition.is_none()).collect();
+        assert_eq!(missing.len(), 1);
+        assert_eq!(missing[0].name, b"plus");
+        assert_eq!(missing[0].version, b"DEMO_1");
+        let failed = run(original.path());
+        assert!(!failed.status.success());
+        assert!(String::from_utf8_lossy(&failed.stderr).contains("DEMO_1"), "{failed:?}");
+        let rebuilt = tempfile::tempdir().unwrap();
+        let new = build(rebuilt.path(), &next);
+        let bindings = functions(&new.image, &next.image).unwrap();
+        assert_eq!(bindings.len(), 2);
+        assert!(bindings.iter().all(|r| r.definition.is_some()));
+        assert!(run(rebuilt.path()).status.success());
+    }
+    // A rollback makes the frozen client usable again.
+    fs::write(map, saved).unwrap();
+    let restored = publish("startup");
+    HostedHistory::start(&restored).unwrap();
+    validate_invocation(&old.invocation, &old.image).unwrap();
+    assert!(run(original.path()).status.success());
+}
+
+#[test]
+#[ignore = "requires GCC, GNU ar, glibc, Bald and link_snapshot"]
+fn thin_member_edits_survive_removing_the_input_tree() {
+    let moved = tempfile::tempdir().unwrap();
+    let bundle = moved.path().join("saved");
+    let (cold, pin) = {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        compile(dir, 0, Some(ORIGINAL));
+        archive(dir, true);
+        let publish = link_command(dir, false, &["-Wl,--whole-archive", "pair.a", "-Wl,--no-whole-archive"]);
+        let cold = publish("startup");
+        let index = fs::read(dir.join("pair.a")).unwrap();
+        for (file, old, new) in [("left.c", "counter=9", "counter=8"), ("right.c", "n+3+counter", "n+4+counter")] {
+            let path = dir.join(file);
+            let source = fs::read_to_string(&path).unwrap();
+            fs::write(&path, source.replace(old, new)).unwrap();
+        }
+        compile_sources(dir);
+        for file in ["left", "right"] {
+            fs::copy(dir.join(format!("{file}.o")), dir.join(file).join("part.o")).unwrap();
+        }
+        let patched = publish("patch-link");
+        assert_eq!(fs::read(dir.join("pair.a")).unwrap(), index);
+        assert_ne!(patched.image, cold.image);
+        fs::rename(dir.join("frozen"), &bundle).unwrap();
+        (cold, fs::read_to_string(dir.join("pin")).unwrap())
+    };
+    assert!(!cold.invocation.cwd.exists());
+    let mut history = HostedHistory::start(&cold).unwrap();
+    let mut edit = replay(&bundle, &pin).unwrap();
+    let pos = edit.invocation.inputs.iter().position(|i| i.path.ends_with("pair.a")).unwrap();
+    for i in 0..2 {
+        let old = &cold.invocation.inputs[pos].thin[i];
+        let current = std::mem::replace(&mut edit.invocation.inputs[pos].thin[i], old.clone());
+        assert_ne!(old, &current);
+        let err = history.validate(&edit).unwrap_err();
+        assert!(matches!(&err, Error::Contradiction(s) if s.contains("unrelocated byte")), "{err}");
+        edit.invocation.inputs[pos].thin[i] = current;
+    }
+    history.validate(&edit).unwrap();
+}
+
+// Save the pin outside each snapshot and keep the sequence in the test.
+// The checker never runs a captured program or trusts an ordinal from a link.
+#[test]
+#[ignore = "requires GCC, GNU ar, glibc, Bald with test hooks and link_snapshot"]
+fn archive_upgrade_with_an_interrupted_move_and_abi_rollback() {
+    use bald_validate_provider::upgrade::functions;
+    let saved = tempfile::tempdir().unwrap();
+    let mut pins = Vec::new();
+    let hold = |dir: &Path, name: &str| {
+        let pin = fs::read_to_string(dir.join("pin")).unwrap();
+        fs::rename(dir.join("frozen"), saved.path().join(name)).unwrap();
+        pin.trim().to_owned()
+    };
+    let mut build = |dir: &Path, name: &'static str, provider: &Replay| {
+        fs::write(dir.join("libdemo.so"), &provider.image).unwrap();
+        let app = hosted::capture(dir, "gcc", "bfd", CLIENT, &["-fPIE", "-pie", "./libdemo.so"]);
+        validate_invocation(&app.invocation, &app.image).unwrap();
+        let inputs = bald_validate_invocation::select_dynamic(&app.invocation).unwrap();
+        assert!(inputs.dsos.iter().any(|file| file.bytes.as_ref() == provider.image));
+        pins.push((name, hold(dir, name)));
+        app
+    };
+    let work = tempfile::tempdir().unwrap();
+    let dir = work.path();
+    let before = tempfile::tempdir().unwrap();
+    let after = tempfile::tempdir().unwrap();
+    let mut stages = Vec::new();
+    {
+        compile(dir, 0, Some(ORIGINAL));
+        archive(dir, false);
+        let link = link_command(dir, true, &["-Wl,--whole-archive", "pair.a", "-Wl,--no-whole-archive"]);
+        let mut publish = |name: &str, route: &str| {
+            let saved = link(route);
+            stages.push((name.to_string(), hold(dir, name)));
+            saved
+        };
+        let run = |app: &Path, expected: Option<&[u8]>| {
+            let result = Command::new(app.join("app"))
+                .env_clear()
+                .env("LD_LIBRARY_PATH", dir)
+                .env("LD_BIND_NOW", "1")
+                .output()
+                .unwrap();
+            if let Some(text) = expected {
+                assert!(result.status.success(), "{result:?}");
+                assert_eq!(result.stdout, text);
+            } else {
+                assert!(!result.status.success());
+                assert!(String::from_utf8_lossy(&result.stderr).contains("DEMO_"), "{result:?}");
+            }
+        };
+        let cold = publish("cold", "startup");
+        let mut history = HostedHistory::start(&cold).unwrap();
+        let old = build(before.path(), "original", &cold);
+        run(before.path(), Some(b"init\n99 17 9 8\nfini\n"));
+        for (n, name, route, expected) in [
+            (4, "move", "replace-link", b"init\n171 53 9 8\nfini\n".as_slice()),
+            (14, "interrupted", "abort", b"init\n351 143 9 8\nfini\n"),
+        ] {
+            compile(dir, n, Some(ORIGINAL));
+            archive(dir, false);
+            let next = publish(name, route);
+            assert!(section(&next.image, b".bald.text").size > 0);
+            history.validate(&next).unwrap();
+            assert!(functions(&old.image, &next.image).unwrap().iter().all(|r| r.definition.is_some()));
+            run(before.path(), Some(expected));
+        }
+        let recovered = publish("recovered", "startup");
+        history.validate(&recovered).unwrap();
+        run(before.path(), Some(b"init\n351 143 9 8\nfini\n"));
+        let restarted = publish("restart", "null-link");
+        assert_eq!(recovered.image, restarted.image);
+        history.validate(&restarted).unwrap();
+        compile(dir, 14, Some(RENAMED));
+        archive(dir, false);
+        let renamed = publish("renamed", "startup");
+        history.validate(&renamed).unwrap();
+        run(before.path(), Some(b"init\n351 143 -1 -1\nfini\n"));
+        let map = dir.join("exports.map");
+        let original = fs::read_to_string(&map).unwrap();
+        fs::write(&map, original.replace("DEMO_1", "DEMO_3")).unwrap();
+        let broken = publish("new-abi", "startup");
+        HostedHistory::start(&broken).unwrap();
+        run(before.path(), None);
+        build(after.path(), "rebuilt", &broken);
+        run(after.path(), Some(b"init\n351 143 -1 -1\nfini\n"));
+        fs::write(&map, original).unwrap();
+        let restored = publish("rollback", "startup");
+        HostedHistory::start(&restored).unwrap();
+        run(before.path(), Some(b"init\n351 143 -1 -1\nfini\n"));
+        run(after.path(), None);
+    }
+    drop((work, before, after));
+    let load = |name: &str, pin: &str| replay(&saved.path().join(name), pin);
+    let clients = pins
+        .into_iter()
+        .map(|(name, pin)| {
+            let app = load(name, &pin).unwrap();
+            validate_invocation(&app.invocation, &app.image).unwrap();
+            app
+        })
+        .collect::<Vec<_>>();
+    // A substituted predecessor cannot satisfy the original pin.
+    assert!(load("interrupted", &stages[1].1).is_err());
+    let mut history = None;
+    for (name, pin) in stages {
+        let next = load(&name, &pin).unwrap();
+        match &mut history {
+            Some(h) if !matches!(name.as_str(), "new-abi" | "rollback") => {
+                HostedHistory::validate(h, &next).unwrap();
+            }
+            _ => history = Some(HostedHistory::start(&next).unwrap()),
+        }
+        for (client, want) in clients.iter().zip([name != "new-abi", name == "new-abi"]) {
+            let requirements = functions(&client.image, &next.image).unwrap();
+            assert_eq!(requirements.len(), 2);
+            assert_eq!(requirements.iter().all(|r| r.definition.is_some()), want, "{name}");
+        }
+    }
 }

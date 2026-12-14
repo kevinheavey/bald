@@ -2,19 +2,17 @@
 //! See the package README for the exact input contract.
 #![forbid(unsafe_code)]
 
+use bald_validate_bindings::{Bindings, debug, gc};
 use bald_validate_capture::Replay;
+use bald_validate_elf::{Elf, ReadError, parse, properties};
 use bald_validate_got::fields;
 use bald_validate_input::plugin;
 use bald_validate_invocation::Invocation;
+use bald_validate_mapping as mapping;
 use bald_validate_placement::{Location, forward::Forwarders, ordinary::Layout};
 use bald_validate_slots as retired;
-
-use bald_validate_bindings::{Bindings, debug, gc};
-use bald_validate_elf::{Elf, ReadError, parse, properties};
-use bald_validate_mapping as mapping;
 use bald_validate_startup::ifunc;
-use std::collections::BTreeMap;
-use std::fmt;
+use std::{collections::BTreeMap, fmt};
 
 /// These facts come from the invocation, never from the image.
 #[derive(Clone, Copy, Debug, Default)]
@@ -183,9 +181,10 @@ fn command(cmd: &Invocation, image: &[u8], initial: Option<retired::Pass<'_>>) -
     if cmd.uses_dsos() {
         let mode = options.pie.unwrap_or(bald_validate_pie::Mode::Rela);
         let options = Options { pie: None, ..options };
-        return bald_validate_input::hosted::with_client(cmd, |objects, request| {
-            check(&options, objects, image, None, Some((request, cmd.pie || cmd.shared, mode)), Some((cmd, initial)))
-                .map(|(c, ..)| c)
+        return bald_validate_input::hosted::with_client(cmd, |objects, request, owners| {
+            let request = Some((request, cmd.pie || cmd.shared, mode));
+            let context = Some((cmd, initial.map(|pass| (pass, owners))));
+            check(&options, objects, image, None, request, context).map(|(c, ..)| c)
         })
         .map_err(output_error)?;
     }
@@ -319,7 +318,7 @@ fn check<'a>(
     image: &'a [u8],
     previous: Option<&Prior<'_>>,
     request: Option<ClientRequest<'_>>,
-    commands: Option<(&Invocation, Option<retired::Pass<'_>>)>,
+    commands: Option<(&Invocation, Option<retired::Selected<'_>>)>,
 ) -> Result<Verdict<'a>, Error> {
     let (invocation, step) = commands.map(|(c, i)| (Some(c), i)).unwrap_or_default();
     let shared = invocation.is_some_and(|c| c.shared);
@@ -397,7 +396,10 @@ fn check<'a>(
         return Err(Error::Unsupported("absolute, COMMON and IFUNC definitions need a full static link".into()));
     }
     let common = bindings.common_prefix(&objects, &dead, &out, options.gc_sections)?;
-    let step = step.map(|s| s.prepare(&out, image, inputs, &dead)).transpose().map_err(output_error)?.flatten();
+    let step = match step {
+        Some((pass, owners)) => pass.prepare(&out, image, inputs, owners, &dead).map_err(output_error)?,
+        None => None,
+    };
     let initial = step.as_ref().map(|s| s.initial);
     let mut old = retired::inputs(step, inputs, &objects, &dead).map_err(output_error)?;
     let (layout, expected) = inventory(&objects, options, &dead, common, &old.prior, bindings.metadata)?;
@@ -450,7 +452,8 @@ fn check<'a>(
         .map_err(output_error)?;
     bald_validate_startup::stack_policy(&objects, &out, options.driver, options.execstack, options.emit_relocs)
         .map_err(output_error)?;
-    let layout = layout.aligned_for_edits(&objects, &out, &old.grown, &mut old.released, plugin.is_some())?;
+    let layout =
+        layout.aligned_for_edits(&objects, &out, &old.grown, &old.prior, &mut old.released, plugin.is_some())?;
     let plain = layout.rodata_size();
     retired::check(initial, &out, moved, plain).map_err(output_error)?;
     let mut pool = bald_validate_merge::check_pool(&objects, &out, &dead, plain, options.gc_sections, &old.atoms)?;

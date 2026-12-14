@@ -2,9 +2,7 @@
 use bald_validate::{Coverage, Error, Options, validate, validate_history, validate_invocation};
 use bald_validate_invocation::Icf;
 use bald_validate_pie::Mode;
-use std::ffi::OsString;
-use std::path::PathBuf;
-use std::process::ExitCode;
+use std::{ffi::OsString, path::PathBuf, process::ExitCode};
 
 const USAGE: &str = "bald-validate [--gc-sections] [--stripped] [--emit-relocs] [--icf=safe|--icf=all [--keep-unique=NAME]...] [--reserved|--replaced [--history TSV]] [--pie|--pie-relr] [--text ADDR] [--data ADDR] IMAGE OBJECT...\nbald-validate --invocation DRIVER LINKER-ARG...\nbald-validate --replay-capture DIR SHA256 [--after DIR SHA256]...\nbald-validate --relocatable IMAGE OBJECT...";
 

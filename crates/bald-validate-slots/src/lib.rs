@@ -2,10 +2,11 @@
 //! Account for them from a checked initial link of the same shape. Never use
 //! old bytes to discharge a live reference in the current link.
 #![forbid(unsafe_code)]
-use bald_validate_capture::{Replay, members::Members};
+use bald_validate_capture::Replay;
+use bald_validate_capture::members::Members;
 use bald_validate_elf::ReadError::Unsupported;
 use bald_validate_elf::{Elf, ReadError, Section, parse, parse_pie};
-use bald_validate_invocation::{Invocation, select_dynamic};
+use bald_validate_invocation::{Invocation, Origin, select_dynamic};
 use bald_validate_merge::is_merge;
 use bald_validate_merge::prior::{self, Span};
 use bald_validate_placement::ordinary::{Prior, Released};
@@ -50,6 +51,7 @@ pub struct Baseline {
     script: Option<std::sync::Arc<[u8]>>,
     dead: BTreeSet<Id>,
     members: Members,
+    owners: Vec<Origin>,
     addr: u64,
     data: Box<[u8]>,
 }
@@ -68,6 +70,7 @@ struct Pending {
 }
 
 pub struct Step<'a> {
+    owners: Vec<Origin>,
     pub initial: &'a Baseline,
     next: &'a mut Pending,
     current: &'a Invocation,
@@ -89,7 +92,7 @@ impl Baseline {
     ) -> Result<T, E> {
         let mut next = Pending::default();
         let mut reset = None;
-        let checked = verify(Step { initial: self, current, next: &mut next, reset: &mut reset })?;
+        let checked = verify(Step { initial: self, current, owners: Vec::new(), next: &mut next, reset: &mut reset })?;
         if let Some(new) = reset {
             *self = new;
         } else {
@@ -107,6 +110,8 @@ impl Baseline {
     }
 }
 
+pub type Selected<'a> = (Pass<'a>, Vec<Origin>);
+
 pub enum Pass<'a> {
     Start(&'a Invocation, &'a mut Option<Baseline>),
     Edit(Step<'a>),
@@ -120,6 +125,7 @@ impl<'a> Pass<'a> {
         out: &Elf<'_>,
         image: &[u8],
         inputs: &[&[u8]],
+        owners: Vec<Origin>,
         dead: &BTreeSet<Id>,
     ) -> Result<Option<Step<'a>>, ReadError> {
         let moved = out.sections.iter().any(|s| s.name.starts_with(b".bald."));
@@ -131,7 +137,8 @@ impl<'a> Pass<'a> {
                 return Err(Unsupported("expected initial hosted incremental GNU link".into()));
             }
             Self::Start(cmd, saved) => (cmd, saved),
-            Self::Edit(step) if moved => {
+            Self::Edit(mut step) if moved => {
+                step.owners = owners;
                 if let Some(tls) = step.initial.tables.as_ref().and_then(|tables| tables.tls.as_ref()) {
                     step.next.tls = tls.next(out, image)?;
                 }
@@ -145,7 +152,7 @@ impl<'a> Pass<'a> {
             }
             Self::Edit(step) => (step.current, step.reset),
         };
-        *saved = Some(snapshot(cmd, out, image, inputs, dead)?);
+        *saved = Some(snapshot(cmd, out, image, inputs, owners, dead)?);
         Ok(None)
     }
 }
@@ -159,7 +166,13 @@ pub fn retain(initial: &Replay) -> Result<Baseline, ReadError> {
     let cold = parse_pie(&initial.image)?;
     let mut saved = None;
     let selected = select_dynamic(&initial.invocation).map_err(|why| Unsupported(format!("{why:?}")))?;
-    Pass::Start(&initial.invocation, &mut saved).prepare(&cold, &initial.image, &selected.objects, &BTreeSet::new())?;
+    Pass::Start(&initial.invocation, &mut saved).prepare(
+        &cold,
+        &initial.image,
+        &selected.objects,
+        selected.owners,
+        &BTreeSet::new(),
+    )?;
     saved.ok_or_else(|| Unsupported("expected initial hosted incremental GNU link".into()))
 }
 
@@ -168,6 +181,7 @@ fn snapshot(
     cold: &Elf<'_>,
     image: &[u8],
     inputs: &[&[u8]],
+    owners: Vec<Origin>,
     dead: &BTreeSet<Id>,
 ) -> Result<Baseline, ReadError> {
     let old = output(cold, b".rodata")?.1;
@@ -186,6 +200,7 @@ fn snapshot(
         script: cmd.version_script.as_ref().map(|(_, bytes)| bytes.clone()),
         dead: if cmd.gc_sections { dead.clone() } else { BTreeSet::new() },
         members,
+        owners,
         addr: old.addr,
         data: old.data.into(),
     })
@@ -224,6 +239,51 @@ pub struct Inputs<'a> {
     pub atoms: BTreeMap<Id, &'a [u8]>,
 }
 
+fn strong_functions<'a>(obj: &Elf<'a>) -> BTreeSet<&'a [u8]> {
+    obj.symbols
+        .iter()
+        .filter(|s| {
+            (s.bind, s.kind, s.vis, s.value) == (1, 2, 0, 0)
+                && !s.name.is_empty()
+                && s.size > 0
+                && obj.sections.get(s.section).is_some_and(|sec| sec.flags == 6 && sec.kind == 1 && sec.size == s.size)
+        })
+        .map(|s| s.name)
+        .collect()
+}
+
+fn provider_owners(
+    step: &Step<'_>,
+    selected: &[&[u8]],
+    current: &[&[u8]],
+    objects: &[Elf<'_>],
+) -> Result<bool, ReadError> {
+    let old = &step.initial.owners;
+    let now = &step.owners;
+    if old.len() != selected.len() || now.len() != current.len() {
+        return Ok(false);
+    }
+    for i in 0..selected.len() {
+        if selected[i] == current[i] {
+            continue;
+        }
+        if old[i] != now[i] {
+            return Ok(false);
+        }
+        if old[i].member.is_some() {
+            // Even an equal ordinal and name can designate a different
+            // member after a reorder. Require a surviving strong definition.
+            let prior = parse(selected[i])?;
+            // COMDAT providers can legally recur in several members.
+            let names = strong_functions(&prior);
+            if names.is_disjoint(&strong_functions(&objects[i])) {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
 /// The previous member order comes from the independently checked prior
 /// link. The current link must resolve its own archive selection.
 pub fn inputs<'a>(
@@ -236,23 +296,11 @@ pub fn inputs<'a>(
     let Some(step) = step else { return Ok(retired) };
     let initial = step.initial;
     let selected = initial.members.views();
-    // A DSO can add or drop exports, changing the definition set. One
-    // changed position is unambiguous. For several edits require distinct
-    // direct inputs at the same captured paths in both selections.
-    let provider_edit = initial.soname.is_some() && selected.len() == current.len() && {
-        let changed: Vec<_> =
-            selected.iter().zip(current).enumerate().filter_map(|(i, (a, b))| (a != b).then_some(i)).collect();
-        changed.len() <= 1
-            || Members::record(&step.current.inputs, current).is_some_and(|now| {
-                let mut paths = BTreeSet::new();
-                changed.into_iter().all(|i| {
-                    initial
-                        .members
-                        .whole_path(i)
-                        .is_some_and(|path| now.whole_path(i) == Some(path) && paths.insert(path))
-                })
-            })
-    };
+    // Matching inputs never establishes a live target. It identifies the
+    // prior slot to check when exports have appeared or disappeared.
+    let provider_edit = initial.soname.is_some()
+        && selected.len() == current.len()
+        && provider_owners(&step, &selected, current, objects)?;
     retired.step = Some(step);
     if !provider_edit {
         retired.prior = Prior::from_captures(&selected, current, objects, initial.gc_sections)?;

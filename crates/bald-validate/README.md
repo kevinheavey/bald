@@ -519,14 +519,23 @@ last verified string table. Live names, hash entries, symbol records and
 references are checked against current inputs. Retired loader bytes and
 unwind search rows must match the last verified publication.
 
-The [two-object tests](tests/hosted_publication.rs) move functions in
-both objects twice. When several definition sets change together, the
-checker can match direct objects at the same positions by distinct,
-unchanged input paths. It cannot use an archive path to identify a
-member. The tests rename, remove and restore two exports and check
-both the original client and newly linked clients. When a relocated
-table shrinks, the retired suffix must match the last checked bytes
-through the largest written extent. Space beyond that must stay zero.
+The [publication tests](tests/hosted_publication.rs) move functions in
+two objects twice, rename and remove exports and check both the original
+client and newly linked clients. When a relocated table shrinks, the
+retired suffix must match the last checked bytes through the largest
+written extent. Space beyond that must stay zero.
+
+When definition sets change together, archive selection supplies the
+actual argument position and path for each object. Repeated archives can
+share one input buffer. For archive members, also match physical ordinal,
+name and regular or thin format. A changed member must retain a strong,
+default-visible function spanning a whole ordinary code section. This
+keeps two same-named members distinct when growth changes their offsets.
+Without this evidence the checker falls back to matching definition sets
+and may report an unsupported edit. The match identifies old slots only.
+Current references still need independent validation. The thin archive
+case patches two external objects without changing the archive, removes
+the input tree and rejects either stale external object on replay.
 
 For hosted GNU libraries with a SONAME, the checker accepts named,
 parentless version nodes with exact global names. It checks definition
@@ -536,9 +545,22 @@ excludes localization, inheritance, wildcard matching and `.symver`
 aliases. The versioned test checks full relinks when the export set
 changes and replacements when the bodies grow.
 
-The interruption test aborts before the final cache marker and checks
-the published image before recovery. Run all three cases with the
-test-hook build from the interrupted commits step in
+For an independently checked client and replacement library,
+[upgrade::functions](../bald-validate-provider/src/upgrade.rs) compares
+the client's strong versioned function imports for that SONAME with
+the replacement exports. A missing name and version can break an upgrade
+even when both links are correct. The client keeps its original link-time
+inputs. This check does not infer calling conventions, interposition or
+general loader search order.
+
+The interruption tests abort before the final cache marker, including
+separate runs for shrink, partial regrowth and a second shrink. They
+check the published image before recovery and reject an older, once-valid
+retired row. A combined test replays eight saved library publications
+against both clients after deleting all three build trees. The test
+provides the ordered pins and starts a fresh history when the version
+script changes. Run all nine cases with the test-hook build from the
+interrupted commits step in
 [deep validation](../../.github/workflows/deep-validation.yml).
 
 Multiple functions per forwarded slot, chains of jumps and arbitrary

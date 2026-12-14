@@ -7,7 +7,18 @@ use object::{LittleEndian as Le, SymbolIndex, read::elf::FileHeader};
 use std::collections::{BTreeMap, BTreeSet};
 type Requirement<'a> = (Name<'a>, Name<'a>);
 
+#[derive(Clone, Copy)]
+pub struct Member<'a> {
+    pub index: usize,
+    pub name: &'a [u8],
+    pub thin: bool,
+}
+
+type Owners<'a> = Vec<(usize, Option<Member<'a>>)>;
+
 pub struct Selection<'a> {
+    /// Selected shared-library inputs in object order.
+    pub owners: Owners<'a>,
     pub objects: Vec<&'a [u8]>,
     /// Indices into the ordered argument list, retaining repeated libraries.
     pub shared: Vec<usize>,
@@ -15,6 +26,7 @@ pub struct Selection<'a> {
 
 #[derive(Default)]
 pub(super) struct Scope<'a> {
+    pub(super) owners: Owners<'a>,
     unconditional_first: bool,
     indices: Vec<usize>,
     defined: BTreeSet<Name<'a>>,
@@ -32,7 +44,7 @@ pub fn select<'a>(mode: Mode, inputs: &[Input<'a>], entry: Option<&'a [u8]>) -> 
 pub fn select_prefixed<'a>(mode: Mode, inputs: &[Input<'a>], entry: Option<&'a [u8]>) -> Result<Selection<'a>, Error> {
     let mut scope = Scope { unconditional_first: true, ..Scope::default() };
     let objects = crate::ordered(mode, inputs, Some(entry.unwrap_or(b"_start")), Some(&mut scope))?;
-    Ok(Selection { objects, shared: scope.indices })
+    Ok(Selection { objects, owners: scope.owners, shared: scope.indices })
 }
 
 /// Shared links have no implicit entry demand, even if an archive can
@@ -44,7 +56,7 @@ pub fn select_shared<'a>(mode: Mode, inputs: &[Input<'a>]) -> Result<Selection<'
 fn selected<'a>(mode: Mode, inputs: &[Input<'a>], entry: Option<&'a [u8]>) -> Result<Selection<'a>, Error> {
     let mut scope = Scope::default();
     let objects = crate::ordered(mode, inputs, entry, Some(&mut scope))?;
-    Ok(Selection { objects, shared: scope.indices })
+    Ok(Selection { objects, owners: scope.owners, shared: scope.indices })
 }
 
 impl<'a> Scope<'a> {
