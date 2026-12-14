@@ -137,3 +137,22 @@ fn arbitrary_relr_pass_forwards_only_the_fitting_current_table() {
     kani::cover!(active && !other_fit && available > need as u64, "spare capacity on retry");
     kani::cover!(!active && ready && prior > 0, "reservation survives removal without words");
 }
+
+/// Use the production pass decision with a count and an opaque observation
+/// of the encoded table in place of its backing allocation.
+#[cfg(kani)]
+pub fn settle_observed<T>(
+    hint: &mut u64,
+    available: u64,
+    count: usize,
+    sample: T,
+    size: EntrySize,
+    other_fit: bool,
+) -> Option<T> {
+    let table = ReservedTable { bytes: available, words: (count, sample) };
+    match settle_by(hint, Some(table), size, other_fit, |words| words.0) {
+        RelrPass::Ready(Some(table)) => Some(table.0.1),
+        RelrPass::Retry => None,
+        RelrPass::Ready(None) => unreachable!(),
+    }
+}

@@ -280,3 +280,38 @@ mod tests {
 
 #[cfg(all(kani, test))]
 mod transactions;
+
+/// Single operations for the cross-crate RELR history proof.
+#[cfg(kani)]
+pub mod observation {
+    use super::{Cursor, Rela, retained, route};
+
+    pub fn read(before: Option<u64>, bytes: [u8; 8], query: u64) -> Option<(u64, u64, u64, bool)> {
+        let mut cursor = Cursor(before);
+        let mut window = cursor.read(bytes)?;
+        let bits = window.bits;
+        // X72 partitions a bitmap at any consumed prefix. Skip lower
+        // slots and ask the real iterator for the next remaining site.
+        let first = query.saturating_sub(window.base) / 8;
+        window.bits &= u64::MAX << first.min(63);
+        let found = window.next() == Some(query);
+        Some((window.base, bits, cursor.0.unwrap(), found))
+    }
+
+    pub fn keep(site: u64, removed: bool) -> bool {
+        retained(site, &|place| {
+            assert!(place == site);
+            removed
+        })
+        .is_some()
+    }
+
+    pub fn add(record: &Rela, kind: u32, offset: Option<u64>) -> Result<Option<(u64, [u8; 8])>, ()> {
+        let routed = route(record, kind, &|site| {
+            assert!(site == record.offset);
+            offset
+        })
+        .ok_or(())?;
+        Ok(super::edit::appended(routed, record, offset.unwrap_or(0)))
+    }
+}

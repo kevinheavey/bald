@@ -82,3 +82,24 @@ impl Table {
         }
     }
 }
+
+/// Observe the appended suffix of each queue for one record. No earlier
+/// element is inspected by push. The caller checks the file offset too.
+#[cfg(kani)]
+pub(super) fn appended(route: Route<'_>, record: &Rela, offset: u64) -> Option<(u64, [u8; 8])> {
+    let mut plan =
+        EditPlan { places: Vec::with_capacity(1), other: Vec::with_capacity(1), tags: Tags { address: 0, size: 0 } };
+    let mut writes = Writes::default();
+    writes.bytes = Vec::with_capacity(1);
+    plan.push(route, &mut writes);
+    let result = if let Some(site) = plan.places.pop() {
+        let (at, bytes) = writes.bytes.pop().unwrap();
+        assert!(at == offset && site == record.offset && bytes.len() == 8);
+        Some((site, bytes.as_slice().try_into().unwrap()))
+    } else {
+        assert!(plan.other.pop() == Some(*record));
+        None
+    };
+    assert!(plan.places.is_empty() && plan.other.is_empty() && writes.bytes.is_empty());
+    result
+}

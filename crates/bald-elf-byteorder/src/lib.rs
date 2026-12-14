@@ -380,3 +380,13 @@ mod tests {
         assert_eq!(read(&bytes, 6, 4, false), None);
     }
 }
+
+/// The single RELR word operation selected by `swap_words`.
+#[cfg(kani)]
+pub fn flip_observed(word: &mut [u8; 8], size: u64) {
+    match size {
+        4 => flip::<4>(word),
+        8 => flip::<8>(word),
+        _ => unreachable!(),
+    }
+}

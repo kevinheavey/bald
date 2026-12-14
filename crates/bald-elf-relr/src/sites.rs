@@ -18,3 +18,10 @@ impl<'a> SortedSites<'a> {
         self.0
     }
 }
+
+#[cfg(kani)]
+impl<'a> SortedSites<'a> {
+    pub(super) fn singleton(site: &'a [u64; 1]) -> Self {
+        Self(site)
+    }
+}
