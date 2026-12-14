@@ -10,6 +10,7 @@ from script_support import save_json, sha256_file
 
 PROFILES = ("release", "static", "archives", "hosted", "cargo", "cross", "histories", "differential")
 BINARIES = ("bald", "bald-elf", "bald-validate", "examples/link_snapshot")
+TOOLS = ("rustc", "cargo", "gcc", "clang", "ld", "ld.lld", "musl-gcc")
 
 
 def output(*command):
@@ -24,7 +25,7 @@ def identity():
                 binaries={name: sha256_file(Path("target/release") / name) for name in BINARIES},
                 lto_helper=sha256_file(Path("target/ci-test/libbald-lto.so")),
                 tools={name: output(name, "--version").splitlines()[0]
-                       for name in ("rustc", "cargo", "gcc", "clang", "ld", "ld.lld", "musl-gcc")})
+                       for name in TOOLS})
 
 
 def proof_result(revision, run, jobs):
@@ -48,16 +49,27 @@ def proof_result(revision, run, jobs):
     return "success"
 
 
-def proofs(run_id, revision):
+def run_jobs(run_id):
     base = f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{int(run_id)}"
     run = json.loads(output("gh", "api", base))
     # Pin a single attempt. A rerun of only failed jobs is insufficient.
     attempt = run["run_attempt"]
     data = json.loads(output("gh", "api", f"{base}/attempts/{attempt}/jobs?per_page=100"))
     jobs = {job["name"]: job["conclusion"] for job in data["jobs"]}
-    if len(jobs) != data["total_count"]:
-        raise ValueError("duplicate or truncated Kani jobs")
-    return dict(run=run_id, attempt=attempt, revision=run["head_sha"], jobs=jobs,
+    if len(jobs) != len(data["jobs"]) or len(jobs) != data["total_count"]:
+        raise ValueError("duplicate or truncated workflow jobs")
+    # GitHub copies successful siblings into a partial retry with new job IDs
+    # and the old start times. They did not execute in the selected attempt.
+    if attempt > 1 and run["conclusion"] == "success" and any(
+            job["conclusion"] == "success" and job["started_at"] < run["run_started_at"]
+            for job in data["jobs"]):
+        raise ValueError("partial rerun includes jobs from an earlier attempt")
+    return run, jobs
+
+
+def proofs(run_id, revision):
+    run, jobs = run_jobs(run_id)
+    return dict(run=run_id, attempt=run["run_attempt"], revision=run["head_sha"], jobs=jobs,
                 result=proof_result(revision, run, jobs))
 
 

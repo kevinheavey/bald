@@ -17,6 +17,7 @@ on:
       - '.github/workflows/validator-corpus.yml'
       - '.github/workflows/validator-scale.yml'
       - '.github/workflows/deep-validation.yml'
+      - '.github/workflows/linux-acceptance.yml'
       - '.github/actions/pinned-ubuntu/**'
   push:
     branches: [main]
