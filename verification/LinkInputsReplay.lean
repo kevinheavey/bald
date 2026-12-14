@@ -1,4 +1,4 @@
-import LinkInputs
+import LinkProduction
 import LinkSnapshot
 
 open LinkObjects LinkInputs
@@ -38,6 +38,7 @@ def main (args : List String) : IO Unit := do
   let stdin ← IO.getStdin
   let mut count := 0
   let mut units := 0
+  let mut accepted := 0
   let mut archive := false
   let mut script := false
   let mut inline := false
@@ -45,11 +46,25 @@ def main (args : List String) : IO Unit := do
   repeat
     let line ← stdin.getLine
     if line.isEmpty then break
-    let _ :: _ :: _ :: dir :: argv := line.trim.splitOn " "
+    let route :: out :: _ :: dir :: argv := line.trim.splitOn " "
       | throw (IO.userError "missing invocation")
     let v ← snapshot dir argv
     let r ← probe exe dir (FilePath.mk root / toString count) argv
-    IO.ofExcept (check v r)
+    if route == "rejected" then
+      IO.ofExcept (check v r)
+    else
+      let path := FilePath.mk dir
+      let notes := (← IO.FS.readFile (path / "dependencies")).splitOn " "
+      let e : Production.Evidence := ⟨r,notes,← IO.FS.readBinFile (path / "cache"),
+        ← IO.FS.readBinFile (path / "replace")⟩
+      let a ← IO.ofExcept (Driver.check v (← IO.FS.readBinFile out))
+      let _ ← IO.ofExcept (Production.check a e)
+      if accepted == 0 then
+        for bad in [{e with notes := []}, {e with cache := ByteArray.empty},
+            {e with report := {r with regular := []}}] do
+          if let .ok _ := Production.check a bad then
+            throw (IO.userError "accepted incomplete production evidence")
+      accepted := accepted + 1
     let i := r.source
     if count == 0 then
       -- Keep the original names and reorder just the bytes, then vice versa.
@@ -78,4 +93,6 @@ def main (args : List String) : IO Unit := do
     count := count + 1
   unless archive && script && inline && collected do
     throw (IO.userError "missing input controls")
+  unless accepted > 0 do throw (IO.userError "no approved output")
+  IO.println s!"Joined {accepted} approved images to production input, dependency and placement records."
   IO.println s!"Matched {units} Rust input units across {count} commands, rejected ten report mutations."

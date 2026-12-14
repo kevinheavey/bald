@@ -34,9 +34,10 @@ export LEAN_PATH="$out"
         LinkResolveContract LinkResolveExamples LinkLayout LinkLayoutClosure LinkLayoutThunk \
         LinkPlan LinkHistory LinkResolveTargets LinkObjects LinkAudit LinkForward LinkCertificate \
         LinkAr LinkConfig LinkInvocation LinkInputs LinkDependencies LinkSnapshot LinkDiscovery LinkPlacement LinkUnwind \
-        LinkBindingMir LinkBinding LinkRepairMir LinkRepair LinkBindingRepair LinkComdatMir LinkComdat LinkClosureMir LinkClosure LinkDriver \
+        LinkBindingMir LinkBinding LinkRepairMir LinkRepair LinkBindingRepair \
+        LinkComdatMir LinkComdat LinkClosureMir LinkClosure LinkDriver LinkProduction \
         LinkDispatchMir LinkDispatch LinkDispatchGraph LinkDispatchSites \
-        LinkTransactionMir LinkTransaction LinkCacheWireMir LinkCacheWire; do
+        LinkTransactionMir LinkTransaction LinkPipeline LinkCacheWireMir LinkCacheWire; do
         lean -DwarningAsError=true -o "$out/$module.olean" "$module.lean"
     done
 )
