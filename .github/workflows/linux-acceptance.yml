@@ -1,0 +1,60 @@
+name: Linux candidate acceptance
+run-name: Accept Linux run ${{ inputs.linux_run }} with Kani run ${{ inputs.kani_run }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      linux_run:
+        description: Successful Linux deep validation run ID on this branch
+        required: true
+        type: string
+      kani_run:
+        description: Successful full Kani run ID for the same commit
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  accept:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: verifier
+          sparse-checkout: scripts
+          persist-credentials: false
+      - name: Identify the tested revision
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LINUX_RUN: ${{ inputs.linux_run }}
+        run: |
+          [[ "$LINUX_RUN" =~ ^[1-9][0-9]*$ ]]
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$LINUX_RUN" --jq .head_sha)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      # The proof planner reads workspace files. Use the revision under test
+      # even if the verifier itself was added after those runs completed.
+      - uses: actions/checkout@v7
+        with:
+          path: tested
+          ref: ${{ steps.source.outputs.sha }}
+          persist-credentials: false
+      - name: Verify both attempts and the Linux manifest
+        working-directory: tested
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LINUX_RUN: ${{ inputs.linux_run }}
+          KANI_RUN: ${{ inputs.kani_run }}
+        run: |
+          python3 ../verifier/scripts/accept-validator-candidate.py "$RUNNER_TEMP/candidate.json"
+          echo "Accepted Linux candidate $(git rev-parse HEAD) using Linux run $LINUX_RUN and Kani run $KANI_RUN." >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-accepted-${{ steps.source.outputs.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/candidate.json
+          if-no-files-found: error
