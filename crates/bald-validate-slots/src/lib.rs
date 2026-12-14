@@ -5,7 +5,7 @@
 use bald_validate_capture::{Replay, members::Members};
 use bald_validate_elf::ReadError::Unsupported;
 use bald_validate_elf::{Elf, ReadError, Section, parse, parse_pie};
-use bald_validate_invocation::{Driver, Invocation, select_dynamic};
+use bald_validate_invocation::{Invocation, select_dynamic};
 use bald_validate_merge::is_merge;
 use bald_validate_merge::prior::{self, Span};
 use bald_validate_placement::ordinary::{Prior, Released};
@@ -36,16 +36,14 @@ fn compatible_pool(a: Section<'_>, b: Section<'_>) -> bool {
         }
 }
 
-fn hosted(cmd: &Invocation) -> bool {
-    cmd.incremental && cmd.driver == Driver::Gnu && cmd.uses_dsos() && cmd.eh_frame_hdr && cmd.pie && !cmd.shared
-}
-
 /// Retain only the checked pool, members and layout evidence needed for
 /// later publications. Unselected input buffers can be released.
 pub struct Baseline {
     copies: Copies,
     pub tables: Option<bald_validate_reserve::tables::Initial>,
     gc_sections: bool,
+    soname: Option<String>,
+    script: Option<std::sync::Arc<[u8]>>,
     dead: BTreeSet<Id>,
     members: Members,
     addr: u64,
@@ -66,7 +64,10 @@ pub struct Step<'a> {
 
 impl Baseline {
     pub fn accepts(&self, edit: &Invocation) -> bool {
-        hosted(edit) && self.gc_sections == edit.gc_sections
+        edit.incremental_client()
+            && self.gc_sections == edit.gc_sections
+            && self.soname == edit.soname
+            && self.script.as_ref() == edit.version_script.as_ref().map(|(_, bytes)| bytes)
     }
 
     pub fn advance<T, E>(
@@ -111,8 +112,8 @@ impl<'a> Pass<'a> {
             Self::Start(..) if moved => {
                 return Err(Unsupported("expected initial and re-placed hosted captures".into()));
             }
-            Self::Start(cmd, _) if !hosted(cmd) => {
-                return Err(Unsupported("expected initial hosted incremental GNU PIE".into()));
+            Self::Start(cmd, _) if !cmd.incremental_client() => {
+                return Err(Unsupported("expected initial hosted incremental GNU link".into()));
             }
             Self::Start(cmd, saved) => (cmd, saved),
             Self::Edit(step) if moved => {
@@ -138,7 +139,7 @@ pub fn retain(initial: &Replay) -> Result<Baseline, ReadError> {
     let mut saved = None;
     let selected = select_dynamic(&initial.invocation).map_err(|why| Unsupported(format!("{why:?}")))?;
     Pass::Start(&initial.invocation, &mut saved).prepare(&cold, &initial.image, &selected.objects, &BTreeSet::new())?;
-    saved.ok_or_else(|| Unsupported("expected initial hosted incremental GNU PIE".into()))
+    saved.ok_or_else(|| Unsupported("expected initial hosted incremental GNU link".into()))
 }
 
 fn snapshot(
@@ -158,6 +159,8 @@ fn snapshot(
         copies: Copies::new(),
         tables,
         gc_sections: cmd.gc_sections,
+        soname: cmd.soname.clone(),
+        script: cmd.version_script.as_ref().map(|(_, bytes)| bytes.clone()),
         dead: if cmd.gc_sections { dead.clone() } else { BTreeSet::new() },
         members,
         addr: old.addr,
@@ -188,6 +191,8 @@ pub fn check(initial: Option<&Baseline>, image: &Elf<'_>, moved: bool, plain: u6
 pub struct Inputs<'a> {
     step: Option<Step<'a>>,
     pub main: Option<Id>,
+    /// Stable, unambiguous function identities at released shared-library entries.
+    pub entries: BTreeMap<Id, Vec<u8>>,
     pub prior: Prior,
     pub released: BTreeMap<usize, Released>,
     /// Old payloads for plain, relocation-free read-only sections that
@@ -242,7 +247,23 @@ pub fn inputs<'a>(
                         .iter()
                         .any(|sym| sym.name == b"main" && (sym.section, sym.value, sym.bind, sym.kind) == (i, 0, 1, 2))
                 };
-                if main(&prior) && main(obj) && retired.main.replace((file, i)).is_some() {
+                if initial.soname.is_some() {
+                    let whole = |sym: &&bald_validate_elf::Symbol<'_>| {
+                        (sym.section, sym.value, sym.bind, sym.kind, sym.vis) == (i, 0, 1, 2, 0) && !sym.name.is_empty()
+                    };
+                    let mut old = prior.symbols.iter().filter(whole);
+                    let mut new = obj.symbols.iter().filter(whole);
+                    if let (Some(from), Some(to)) = (old.next(), new.next())
+                        && old.next().is_none()
+                        && new.next().is_none()
+                        && from.size == a.size
+                        && from.size >= 5
+                        && to.size == b.size
+                        && from.name == to.name
+                    {
+                        retired.entries.insert((file, i), from.name.to_vec());
+                    }
+                } else if main(&prior) && main(obj) && retired.main.replace((file, i)).is_some() {
                     return Err(Unsupported("ambiguous changed main function".into()));
                 }
                 retired.prior.text.insert((file, i), a.size);

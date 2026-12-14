@@ -135,16 +135,19 @@ impl Invocation {
             && !self.uses_dsos()
     }
 
-    /// Compiler-driven PIEs with packed text and reserved loader tables.
+    /// Compiler-driven PIEs and shared libraries with packed text and reserved loader tables.
     pub fn incremental_client(&self) -> bool {
         self.incremental
             && !self.no_incremental
             && self.driver == Driver::Gnu
             && self.eh_frame_hdr
-            && self.pie
-            && !self.shared
             && !self.stripped
-            && self.interpreter.is_some()
+            && (self.pie && !self.shared && self.interpreter.is_some()
+                || self.shared
+                    && !self.pie
+                    && self.interpreter.is_none()
+                    && self.entry.is_none()
+                    && (self.soname.is_some() || self.version_script.is_some()))
             && self.uses_dsos()
     }
 
@@ -164,7 +167,7 @@ impl Invocation {
             && self.version_script.is_some()
             && self.driver == Driver::Gnu
             && self.gc_sections
-            && self.no_incremental
+            && (self.no_incremental || self.incremental_client())
             && self.unchecked.iter().any(|f| f == "--no-undefined-version")
     }
 

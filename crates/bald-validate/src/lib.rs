@@ -140,13 +140,13 @@ impl HostedHistory {
         let mut saved = None;
         let pass = retired::Pass::Start(&initial.invocation, &mut saved);
         command(&initial.invocation, &initial.image, Some(pass)).map_err(|e| e.context("initial link"))?;
-        saved.map(Self).ok_or_else(|| Error::Unsupported("expected initial hosted incremental GNU PIE".into()))
+        saved.map(Self).ok_or_else(|| Error::Unsupported("expected initial hosted incremental GNU link".into()))
     }
 
     /// Retain the new copy evidence only if the entire link passes.
     pub fn validate(&mut self, edit: &Replay) -> Result<Coverage, Error> {
         if !self.0.accepts(&edit.invocation) {
-            return Err(Error::Unsupported("expected two hosted incremental GNU PIE links".into()));
+            return Err(Error::Unsupported("expected compatible hosted incremental GNU links".into()));
         }
         self.0.advance(&edit.invocation, |step| command(&edit.invocation, &edit.image, Some(retired::Pass::Edit(step))))
     }
@@ -367,7 +367,7 @@ fn check<'a>(
     if let Some(p) = &plugin {
         bindings.localize_except(p.names)?;
     }
-    let exports = if let Some((req, _, _)) = request
+    let mut exports = if let Some((req, _, _)) = request
         && options.driver.is_some()
     {
         plugin::exports(invocation, plugin.as_ref(), &objects, &bindings, req).map_err(output_error)?
@@ -420,9 +420,9 @@ fn check<'a>(
         dynamic && options.reserved && options.driver.is_some() && options.eh_frame_hdr && mapping::hosted_spares(&out);
     let predecessor = previous.map(|p| (&p.elf, p.bytes));
     if dynamic && options.reserved && options.driver.is_some() && options.eh_frame_hdr {
+        let tables = initial.and_then(|i| i.tables.as_ref());
         tls_spare =
-            mapping::check_incremental_client(&out, image, clone_table, initial.and_then(|i| i.tables.as_ref()))
-                .map_err(output_error)?;
+            mapping::check_incremental_client(&out, image, clone_table, shared, tables).map_err(output_error)?;
     } else if dynamic && (options.reserved || options.replaced) {
         mapping::check_reserved_pie(&out, image, options.replaced, predecessor).map_err(output_error)?;
     } else if shared {
@@ -506,6 +506,7 @@ fn check<'a>(
     };
     if moved {
         forwarding = std::mem::take(&mut handoff.forwarding);
+        exports.forward(forwarding.entries()).map_err(output_error)?;
     }
     bindings.pooled = std::mem::take(&mut pool.symbols);
     let mut folded = 0;

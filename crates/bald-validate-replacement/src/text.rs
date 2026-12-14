@@ -85,6 +85,9 @@ pub fn update_text(
             {
                 return Err("invalid released text slot".into());
             }
+            if let Some(name) = previous.entries.get(&id) {
+                old_functions.insert(old.address, name.as_slice());
+            }
             live.insert(id);
         }
         for sym in &obj.symbols {

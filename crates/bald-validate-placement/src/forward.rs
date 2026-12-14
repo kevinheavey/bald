@@ -98,6 +98,11 @@ impl Forwarders {
         Ok(current)
     }
 
+    /// Each pair has a verified old entry, near jump and same-name current body.
+    pub fn entries(&self) -> impl Iterator<Item = (u64, u64, &[u8])> {
+        self.jumps.iter().map(|(&site, &body)| (site, body, self.functions[&body].0.as_slice()))
+    }
+
     pub fn needs_decode(&self, base: u64) -> bool {
         !self.jumps.is_empty() && self.functions.contains_key(&base)
     }
