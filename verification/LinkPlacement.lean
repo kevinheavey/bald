@@ -1,0 +1,312 @@
+import LinkInvocation
+
+/-! Recover an independent static placement from the Rust cache and the
+replacement state for its generation. No output symbol table is used. -/
+namespace LinkObjects.Placement
+open LinkPlan Relr.Elf Relr.Mapping
+
+private def round8 (n : Nat) := ((n+7)/8)*8
+
+structure Copy where
+  sec : Nat
+  size : Nat
+  file : Nat
+  deriving Repr
+
+-- Linux CacheEntryRecord and x86-64 PatchBlobHeader. Section flags
+-- determine the number of stored sizes, hashes and proof windows.
+private def copies (b : ByteArray) : ResultOf (List Copy) := do
+  let n := number b 0 4
+  let count := number b 4 4
+  need (112+n ≤ b.size && bytes b 24 &&& 1 == 1 && bytes b 25 == 2)
+    "invalid static placement header"
+  let flags := Relr.Store.read (bytes b) 112 n
+  let sizes := (flags.filter fun f => f &&& 56 == 0 || f &&& 56 == 8).length
+  let hashes := (flags.filter fun f => f &&& 56 == 0).length
+  let windows := (flags.filter fun f => f &&& 4 != 0).length
+  let sym := 112 + round8 n + round8 (4*sizes) + 8*(hashes+windows) +
+    2*round8 (4*n) + round8 (4*number b 28 4)
+  let start := sym + 8*(number b 32 4 + number b 44 4) + 16*number b 68 4
+  need (start+16*count ≤ b.size) "truncated placement jobs"
+  let mut jobs := []
+  for i in [:count] do
+    let p := start+16*i
+    let sec := number b p 4
+    let size := number b (p+4) 4
+    let file := number b (p+8) 8
+    need (sec > 0 && sec < n && (size == 0) == (file == 2^64-1)) "invalid copy job"
+    if size != 0 then jobs := Copy.mk sec size file :: jobs
+  return jobs.reverse
+
+private def names (v : Invocation) (cmd : LinkConfig.Command) : ResultOf (List String) := do
+  let some path := cmd.archive | return cmd.regular
+  let b ← v.file path
+  let (_,ms) ← Ar.read b cmd.regular.length
+  let keys := ms.map fun m =>
+    let field := Relr.Store.read (bytes b) m.offset 16
+    let name := String.mk ((field.takeWhile (· != 47)).map Char.ofNat)
+    s!"{path}({name})"
+  return cmd.regular ++ keys
+
+private def original (b : ByteArray) (cmd : LinkConfig.Command) (keys : List String) (size : Nat) :
+    ResultOf (List (Nat × List Copy)) := do
+  let start := 248+1026*8
+  let n := number b 16 8
+  need ((b.extract 0 8).data == "BALDHCF\x00".toUTF8.data && number b 8 4 == 152 &&
+    start+n*152 ≤ b.size && number b 24 8 == b.size && number b 120 8 == size &&
+    number b 216 16 == 0 && number b 232 16 == 2^128-1) "invalid placement cache"
+  let mut rows := []
+  for i in [:n] do
+    let p := start+152*i
+    let off := number b p 8
+    let len := number b (p+8) 4
+    let data := number b (p+136) 8
+    let stop := data + number b (p+144) 8
+    need (off+len ≤ b.size && stop ≤ b.size) "invalid placement entry"
+    let some name := String.fromUTF8? (b.extract off (off+len)) | throw "bad cache key"
+    if some name == cmd.archive then
+      need (stop == data+16) "invalid archive placement marker"
+      continue
+    let some idx := keys.findIdx? (· == name) | throw "unknown placement key"
+    rows := (idx, ← copies (b.extract data stop)) :: rows
+  return rows.reverse
+
+-- State::encoded is a length-prefixed stream of 64-bit words and names.
+private abbrev Read := StateT Nat (Except String)
+
+private def take (b : ByteArray) (n : Nat) : Read Nat := do
+  let p ← get
+  if p+n > b.size then throw "truncated replacement state"
+  set (p+n)
+  return p
+
+private def word (b : ByteArray) : Read Nat := do
+  return number b (← take b 8) 8
+
+private def text (b : ByteArray) : Read String := do
+  let len ← word b
+  let p ← take b len
+  let some name := String.fromUTF8? (b.extract p (p+len)) | throw "bad replacement name"
+  return name
+
+private def many {α : Type} (b : ByteArray) (f : Read α) : Read (List α) := do
+  let num ← word b
+  if num > (b.size - (← get))/8 then throw "invalid replacement count"
+  let mut values := []
+  for _ in [:num] do values := (← f) :: values
+  return values.reverse
+
+structure Definition where
+  name : String
+  entry : Nat
+  room : Nat
+  flags : Nat
+  body : Nat
+  deriving Repr
+
+structure Replacement where
+  idx : Nat
+  ranges : List (Nat × Nat × Nat)
+  defs : List Definition
+  placed : List (Nat × Nat)
+  deriving Repr
+
+private def replaced (b : ByteArray) (keys : List String) : Read Replacement := do
+  let path ← text b
+  let some idx := keys.findIdx? (· == path) | throw "unknown replacement key"
+  let _ ← word b -- object hash
+  let ranges ← many b (do return (← word b, ← word b, ← word b))
+  if (← word b) != 0 then throw "unexpected replacement TLS"
+  let _ ← many b (text b)
+  let defs ← many b (do return Definition.mk (← text b) (← word b) (← word b) (← word b) (← word b))
+  for _ in [:4] do let _ ← many b (text b)
+  let calls ← word b
+  let _ ← take b (24*(calls-1))
+  let _ ← word b -- owner
+  if (← word b) != 0 || (← word b) != 2^64-1 then throw "unexpected debug or partial replacement"
+  let _ ← take b 16 -- TLS shape and uses
+  if (← word b) != 0 then throw "unexpected TLS reads"
+  let _ ← word b -- quiet signature
+  let placed ← many b (do return (← word b, ← word b))
+  let _ ← word b -- note hash
+  return ⟨idx,ranges,defs,placed⟩
+
+private def state (b : ByteArray) (keys : List String) : Read (List Replacement) := do
+  -- Magic, generation, output size, thirteen areas, five symbol words,
+  -- empty abbreviations, bounds-unused and shared-ownership flags.
+  let _ ← take b 512
+  if (← word b) != 0 then throw "unexpected replacement imports"
+  let _ ← many b (do let _ ← text b; take b 40)
+  let rows ← many b (replaced b keys)
+  if (← word b) != 0 || (← get)+4 != b.size then throw "unexpected replacement trailer"
+  return rows
+
+/-- A stale file may survive a full link. Match the generation and
+output size before interpreting any of its replacement rows. -/
+def current (cache b : ByteArray) : Bool :=
+  b.size ≥ 32 && (b.extract 8 24).data == (cache.extract 44 60).data &&
+    number b 24 8 == number cache 120 8
+
+private def replacements (cache b : ByteArray) (keys : List String) : ResultOf (List Replacement) := do
+  if b.size == 0 then return []
+  need (b.size ≥ 32 && (b.extract 0 8).data == "BALDERPS".toUTF8.data) "invalid replacement state"
+  if !current cache b then return []
+  return (← (state b keys).run 0).1
+
+structure Piece where
+  base : Base
+  size : Nat
+  deriving DecidableEq, Repr
+
+/-- Recover the address from a physical copy job without using a symbol.
+Round-trip the entire interval through the program header mapping. -/
+private def copied (ps : List Segment) (size idx : Nat) (r : Copy) : ResultOf Piece := do
+  let some s := ps.find? (fun s =>
+    s.kind == 1 && s.offset ≤ r.file && r.file+r.size ≤ s.offset+s.filesz)
+    | throw "unmapped copy job"
+  let addr := s.vaddr + (r.file-s.offset)
+  need (mapRange ps size addr r.size == some r.file) "invalid copy mapping"
+  return ⟨⟨idx*65536+r.sec,addr,r.file⟩,r.size⟩
+
+private def moved (ps : List Segment) (b : ByteArray) (r : Replacement) : ResultOf (List Piece) := do
+  let jumps := r.defs.filter fun d => d.entry != d.body
+  let extra := jumps.map fun d => (d.entry,d.room,1)
+  need (r.ranges.drop r.placed.length == extra && r.placed.length ≤ r.ranges.length)
+    "invalid retained jump range"
+  let mut pieces := []
+  for (sec,addr) in r.placed, (base,len,exec) in r.ranges do
+    need (0 < sec && sec < 65536 && base == addr) "inconsistent replacement section"
+    if len == 0 then continue
+    let some off := mapRange ps b.size addr len | throw "unmapped replacement"
+    let some idx := ps.findIdx? (hit addr) | throw "missing replacement load"
+    need (exec == number b (number b 32 8 + idx*56 + 4) 4 % 2) "replacement permissions"
+    pieces := Piece.mk ⟨r.idx*65536+sec,addr,off⟩ len :: pieces
+  return pieces.reverse
+
+structure Metadata where
+  pieces : List Piece
+  replaced : List Replacement
+  deriving Repr
+
+def decode (v : Invocation) (b cache side : ByteArray) : ResultOf Metadata := do
+  let cmd ← LinkConfig.parse v.args
+  let keys ← names v cmd
+  let rows ← original cache cmd keys b.size
+  let changes ← replacements cache side keys
+  let ids := rows.map Prod.fst
+  let overrides := changes.map Replacement.idx
+  need (decide (keys.Nodup ∧ ids.Nodup ∧ overrides.Nodup ∧ ∀ i ∈ overrides, i ∈ ids))
+    "ambiguous placement owner"
+  let start := number b 32 8
+  let n := number b 56 2
+  need (start ≥ 64 && number b 54 2 == 56 && start+n*56 ≤ b.size) "placement PHDR extent"
+  let ps := (List.range n).map (fun i => header b 8 (start+i*56))
+  need (layoutOk ps b.size) "invalid placement segments"
+  let mut pieces := []
+  for (idx,jobs) in rows do
+    if let some r := changes.find? (fun r => r.idx == idx) then
+      pieces := (← moved ps b r) ++ pieces
+    else
+      pieces := (← jobs.mapM (copied ps b.size idx)) ++ pieces
+  return ⟨pieces,changes⟩
+
+/-- Put decoded coordinates in the static audit's reverse part order.
+An absolute assignment consumes no copied storage. -/
+def layout (j : Job) (m : Metadata) : Layout :=
+  let bases := m.pieces.map Piece.base
+  let initial := if j.setting.isSome then [Base.mk 0 0 0] else []
+  j.parts.foldl (fun l p => atId bases p.block.id :: l) initial
+
+def definitions (b : ByteArray) (j : Job) (l : Layout) (r : Replacement) : Bool :=
+  r.defs.all fun d => Id.run do
+    let k := key (d.name.toList.map Char.toNat)
+    let some win := oracle j.source.input k | return false
+    if win.sectionId / 65536 != r.idx || target l win != d.body then return false
+    if k != Forward.name then return d.entry == d.body
+    -- A public entry may move independently of its symbol table body.
+    let some ptr := (Forward.usesOf j).find? (fun a =>
+      a.key == some k && a.kind == .abs64 && a.addend == 0) | return false
+    return number b (Forward.directField j l ptr).file 8 == d.entry
+
+def Matches (j : Job) (l : Layout) (m : Metadata) : Prop :=
+  layout j m = l ∧ (m.pieces.map (fun p => p.base.id)).Nodup ∧
+  m.pieces.Perm (j.parts.map (fun p => Piece.mk (atId l p.block.id) p.size)) ∧
+  ∀ p ∈ j.parts, (atId l p.block.id).id = p.block.id ∧ atId l p.block.id ∈ l
+
+instance (j : Job) (l : Layout) (m : Metadata) : Decidable (Matches j l m) := by
+  unfold Matches
+  infer_instance
+
+def audit (v : Invocation) (j : Job) (l : Layout) (b cache side : ByteArray) : ResultOf Layout := do
+  let m ← decode v b cache side
+  if Matches j l m then
+    if m.replaced.all (definitions b j l) then return layout j m
+    else throw "stale replacement symbol"
+  else throw "placement mismatch"
+
+def Certified (v : Invocation) (j : Job) (l : Layout) (b cache side : ByteArray) : Prop :=
+  ∃ m, decode v b cache side = .ok m ∧ Matches j l m ∧
+    ∀ r ∈ m.replaced, definitions b j l r
+
+theorem audit_sound {v j l b cache side proposal}
+    (h : audit v j l b cache side = .ok proposal) :
+    proposal = l ∧ Certified v j proposal b cache side := by
+  unfold audit at h
+  cases d : decode v b cache side with
+  | error e => simp [d,Bind.bind,Except.bind] at h
+  | ok m =>
+    simp only [d,Bind.bind,Except.bind,pure,Except.pure] at h
+    split at h
+    · rename_i ok
+      split at h
+      · rename_i defs
+        injection h with e
+        rw [← e,ok.1]
+        exact ⟨rfl,m,d,ok,List.all_eq_true.mp defs⟩
+      · contradiction
+    · contradiction
+
+/-- Every live part has its exact coordinates and size in the effective
+records. Conversely every decoded nonempty copy or replacement contributes
+a live part. The permutation in Matches preserves multiplicities. -/
+theorem Certified.exact {v j l b cache side} (ok : Certified v j l b cache side) :
+    ∃ m, decode v b cache side = .ok m ∧
+      ∀ piece, piece ∈ m.pieces ↔ piece.base ∈ l ∧
+        ∃ p ∈ j.parts, piece.base.id = p.block.id ∧ piece.size = p.size ∧
+          piece.base = atId l p.block.id := by
+  obtain ⟨m,d,h,_⟩ := ok
+  refine ⟨m,d,fun piece => ?_⟩
+  rw [h.2.2.1.mem_iff,List.mem_map]
+  constructor
+  · rintro ⟨p,mem,rfl⟩
+    obtain ⟨id,placed⟩ := h.2.2.2 p mem
+    exact ⟨placed,p,mem,id,rfl,rfl⟩
+  · rintro ⟨_,p,mem,_,size,base⟩
+    exact ⟨p,mem,by rw [← size,← base]⟩
+
+/-- For any changed inputs, omissions and stale binding rows, using
+the decoded cache placement gives the same proposal decision and
+state as the independently recovered ELF placement. -/
+theorem proposal_exact {v j l b cache side proposal}
+    (h : audit v j l b cache side = .ok proposal)
+    (st : State) (r : Revision) :
+    step st {r with proposed := proposal} = step st {r with proposed := l} := by
+  rw [(audit_sound h).1]
+
+/-- A structurally recognizable side file outside the current generation
+or output size has exactly the effect of an absent side file. None of
+its counts, names or coordinates can influence the proposal. -/
+theorem stale_ignored (v : Invocation) (j : Job) (l : Layout) (b cache side : ByteArray)
+    (size : 32 ≤ side.size)
+    (magic : (side.extract 0 8).data == "BALDERPS".toUTF8.data)
+    (stale : current cache side = false) :
+    audit v j l b cache side = audit v j l b cache ByteArray.empty := by
+  have ignored : replacements cache side = replacements cache ByteArray.empty := by
+    funext keys
+    have nonempty : side.size ≠ 0 := by omega
+    simp [replacements,nonempty,size,magic,stale,need,Bind.bind,Except.bind]
+    rfl
+  unfold audit decode
+  rw [ignored]
+
+end LinkObjects.Placement

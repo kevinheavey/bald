@@ -1,4 +1,5 @@
 import LinkBindingRepair
+import LinkPlacement
 import LinkSnapshot
 import LinkDependencies
 import LinkUnwind
@@ -58,8 +59,11 @@ def main : IO Unit := do
     last := some b
     let objects := attempt.source.regular ++ attempt.source.archive
     IO.ofExcept (Unwind.audit objects job result.layout b)
+    let proposal ← IO.ofExcept (Placement.audit invocation job result.layout b
+      (← IO.FS.readBinFile (System.FilePath.mk dir / "cache"))
+      (← IO.FS.readBinFile (System.FilePath.mk dir / "replace")))
     let reference ← check freshPath job objects
-    let rev : Revision := ⟨job.source, result.layout, result.image.size, reference.layout,
+    let rev : Revision := ⟨job.source, proposal, result.image.size, reference.layout,
       reference.image.size, route != "full", cold⟩
     let (choice,next) := LinkBindingRepair.stepMir st rev
     unless choice == (if rev.reuse then .patch else .full) &&
