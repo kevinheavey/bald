@@ -35,16 +35,19 @@ export LEAN_PATH="$out"
         LinkPlan LinkHistory LinkResolveTargets LinkObjects LinkAudit LinkForward LinkCertificate \
         LinkAr LinkConfig LinkInvocation LinkInputs LinkDependencies LinkSnapshot LinkDiscovery LinkPlacement LinkUnwind \
         LinkBindingMir LinkBinding LinkRepairMir LinkRepair LinkBindingRepair LinkComdatMir LinkComdat LinkClosureMir LinkClosure LinkDriver \
-        LinkDispatchMir LinkDispatch LinkDispatchGraph LinkDispatchSites LinkCacheWireMir LinkCacheWire; do
+        LinkDispatchMir LinkDispatch LinkDispatchGraph LinkDispatchSites \
+        LinkTransactionMir LinkTransaction LinkCacheWireMir LinkCacheWire; do
         lean -DwarningAsError=true -o "$out/$module.olean" "$module.lean"
     done
 )
 # All generated inputs to the kernel must agree with the pinned compiler.
 # Request a fresh MIR path each time, even with a warm Cargo target.
-for crate in fast-relink elf-relink elf-driver; do
+for crate in fast-relink elf-relink elf-driver native-runtime link-outcome output-io \
+        fast-relink-commit input-cache-store input-cache-format; do
     cargo rustc --locked --lib -p "bald-$crate" -- --emit="mir=$out/$crate.mir"
 done
 python3 verification/link_dispatch.py "$out"
+python3 verification/link_transaction_mir.py "$out"
 python3 verification/link_comdat_mir.py --check
 lean -DwarningAsError=true --run verification/LinkDispatchGraphReplay.lean "$out"
 python3 verification/link_cache_wire_mir.py --check
@@ -96,6 +99,7 @@ if [[ "${1:-}" == --images ]]; then
     python3 verification/link_inputs.py "$out/links"
     python3 verification/link_discovery.py --linker "$linker" "$out/links"
     python3 verification/link_closure.py --manifest "$out/links"
+    python3 verification/link_transaction.py --linker "$linker"
     lean -DwarningAsError=true --run verification/LinkReplay.lean < "$out/links"
     python3 verification/link_driver.py --linker "$linker" "$out/links"
     for corpus in full stress; do
