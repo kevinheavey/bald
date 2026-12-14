@@ -3,7 +3,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current catalog covers 170 harnesses with 755 goals. Native
+goals. The current catalog covers 183 harnesses with 810 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -12,6 +12,29 @@ tests exercise larger interfaces that the verifier does not model.
 X63–X82, X94, X100, X104–X105 and X126–X132 to a Lean proof for
 arbitrary finite histories. It describes the Rust proofs and remaining
 assumptions.
+
+### From a write queue to a reopened ELF
+
+[The file proofs](relr-files.md) cover scheduling, address translation,
+dynamic tags and loader effects at byte granularity. They include a
+certificate checker for linked ELF32 and ELF64 files.
+
+[X171–X177](../crates/bald-elf-replace-elf/tests/kani/writes.rs) check
+the overlap sweep, the inverse of the 2 MiB split, checked copies,
+last-writer order, partial errors, disjoint copies and empty appends.
+The sweep assumes sorted starts and nonwrapping ends. The mixed store
+tests use three word writes with symbolic offsets and sort order.
+The faults drop a collision, truncate an index, reject an exact fit,
+reverse overlapping writes, misroute isolated writes, round an offset
+down and skip a one-byte write.
+
+[X178–X182](../crates/bald-elf-replace-image/tests/relr_mapping.rs)
+check first-match translation, file and zero-fill extents, separation,
+table bounds and dynamic lookup. They use two program headers or three
+dynamic entries. [X183](../crates/bald-elf-replace-relr/tests/kani/relr_loaded.rs) recovers two mapped addends
+from a literal and bitmap. Mutations reverse header or tag precedence,
+use memory size for the file, alias two offsets, clip a short table
+or exchange the two dynamic destinations.
 
 ### Induction across words and publications
 
@@ -1021,7 +1044,7 @@ missing GNU bloom probe.
 ## Production fault replay
 
 The [composition catalog](../scripts/kani-compositions.tsv) assigns
-one edit to each of the 170 harnesses. X01 through X21
+one edit to each of the 183 harnesses. X01 through X21
 require 65 explicit witnesses, including two new GC cases. X22 through
 X24 require seven, X25 through X27 ten and X28 through X36 thirty.
 X37 and X38 require seven more witnesses and X39 through X41 twelve.
@@ -1041,7 +1064,7 @@ X121 through X125 add 22. X126 through X132 add 44.
 X133 through X138 add 15.
 X139 through X145 add 37.
 X146 through X161 add 65.
-X162 through X170 add 40.
+X162 through X170 add 40. X171 through X183 add 55.
 
 The sort equivalence proof now feeds two even addresses to the production
 ELF64 encoder and checks the reordered sites, first word and encoded

@@ -166,7 +166,10 @@ bald-timing = 65
 # to five seconds. Use just the latter for the paired PE checks and
 # the extended output patch proofs, which changed between runs.
 bald-args-pe-options = 1340
-bald-elf-replace-relr = 65
+# File writes, mapped reads and reopening (X171–X183).
+bald-elf-replace-elf = 195
+bald-elf-replace-image = 315
+bald-elf-replace-relr = 130
 bald-macho-thunks = 70
 bald-output-patch = 295
 bald-pauth-relr = 60
@@ -181,6 +184,20 @@ bald-wasm-image-layout = 100
 # Divide by (cases + 1) and round to the nearest five seconds per run.
 # The default is 35 seconds for unlisted harnesses.
 [mutations]
+# X171–X183, local estimates per invocation.
+sorted_write_sweep_marks_both_sides_of_every_collision = 8
+every_parallel_piece_preserves_its_parent_byte_and_extent = 8
+one_mapped_write_checks_the_whole_range_before_copying = 8
+the_last_overlapping_word_wins_at_each_file_byte = 35
+a_rejected_store_exposes_exactly_the_completed_prefix = 60
+disjoint_mapped_writes_commute_and_preserve_the_gap = 25
+queuing_an_addend_preserves_the_earlier_bytes_and_skips_empty_intervals = 10
+reparsed_load_headers_use_the_first_file_backed_match = 35
+every_certified_table_byte_maps_contiguously_and_excludes_bss = 90
+disjoint_application_and_table_extents_do_not_alias_in_the_file = 140
+translated_table_read_needs_both_file_and_segment_bounds = 30
+dynamic_lookup_preserves_the_first_relocation_destinations = 20
+reopening_a_published_table_recovers_the_mapped_addend = 65
 # X106–X125, rounded per invocation across clean and fault runs.
 real_guard_releases_the_source_name_after_rename = 5
 redirected_failure_does_not_unlink_a_new_owner = 5

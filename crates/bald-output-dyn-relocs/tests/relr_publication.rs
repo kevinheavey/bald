@@ -286,3 +286,49 @@ fn record_permutations_share_one_table_until_common_writes_erase_all_differences
     });
     assert_eq!(outcomes.map(|images| images.len()), [8, 4, 1]);
 }
+
+// Realize equality in Convergence.exhausted. Force one more literal
+// per growth pass, then keep moving the sites at fixed capacity while
+// unrelated sections refuse. Even a tie must use the final placement.
+#[test]
+fn moving_placements_can_spend_the_entire_retry_bound() {
+    for (arch, class) in [(Arch::X86, WordSize::Four), (Arch::X86_64, WordSize::Eight)] {
+        let size = EntrySize::of(arch);
+        let width = size.bytes();
+        for cap in 0..=16u64 {
+            for initial in 0..=16u64 {
+                for refusals in 0..=16u64 {
+                    let growth = cap.saturating_sub(initial);
+                    let last = growth + refusals;
+                    let mut hint = initial * width;
+                    for pass in 0..=last {
+                        let count = (initial + pass + 1).min(cap);
+                        let sites: Vec<_> = (0..count).map(|i| 0x4000 + 4096 * i + 2 * pass).collect();
+                        let mut input: Vec<_> = sites.iter().rev().flat_map(|&p| [p, p]).collect();
+                        let words = encode(&mut input, class);
+                        assert_eq!(words, sites);
+                        let attempt = ReservedTable { bytes: hint, words: words.as_slice() };
+                        let other_fit = pass < growth || pass == last;
+                        let result = settle(&mut hint, Some(attempt), size, other_fit);
+                        assert_eq!(hint, width * (initial + (pass + 1).min(growth)));
+                        match result {
+                            RelrPass::Retry => assert!(pass < last),
+                            RelrPass::Ready(current) => {
+                                assert_eq!(pass, last);
+                                let mut out = vec![0xa5; hint as usize];
+                                support::write_settled(arch, current, 0, hint, &mut out).unwrap();
+                                let actual = out.chunks_exact(width as usize).map(|b| read(b, false));
+                                assert!(
+                                    actual.eq(sites
+                                        .iter()
+                                        .copied()
+                                        .chain(std::iter::repeat_n(1, initial.saturating_sub(cap) as usize)))
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
