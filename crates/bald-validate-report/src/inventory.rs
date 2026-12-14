@@ -72,6 +72,7 @@ fn role(s: &Section<'_>) -> &'static str {
         | b".got"
         | b".got.plt"
         | b".plt"
+        | b".plt.sec"
         | b".plt.got"
         | b".iplt"
         | b".igot"

@@ -181,6 +181,7 @@ pub fn check(
     let mut slots = vec![Slots::default(); count];
     let plt = layout.plt;
     let indirect = view.section(b".plt.got");
+    let secure = view.section(b".plt.sec");
     let mut jumps = layout.jumps;
     let full_size = view.section(b".rela.plt").map_or(0, |s| s.size);
     // Hosted GNU IFUNC initializers follow every ordinary JUMP_SLOT.
@@ -194,6 +195,13 @@ pub fn check(
             .ok_or("short IRELATIVE suffix")?;
         s.data = &s.data[..limit];
         s.size = limit as u64;
+    }
+    let ibt = bald_validate_elf::properties::ibt(image)?;
+    if ibt && indirect.is_some() {
+        return Err(ReadError::Unsupported("IBT and folded PLT GOT".into()));
+    }
+    if secure.is_some() != (ibt && jumps.is_some()) {
+        return Err("split PLT disagrees with IBT and jump relocations".into());
     }
     let data = layout.data;
     let dynamic = view.section(b".dynamic").ok_or("missing .dynamic")?;
@@ -319,7 +327,7 @@ pub fn check(
         if empty && (!now || plt.data[16..] != [0; 16] || header.data[24..32] != [0; 8]) {
             return Err("invalid or lazy empty TLS resolver slot".into());
         }
-        check_stubs(plt, header, rows, prefix, &mut slots, empty)?;
+        check_stubs(plt, secure, header, rows, prefix, &mut slots, empty)?;
     } else if jumps.is_some() || indirect.is_some() {
         return Err("missing .plt".into());
     }
@@ -416,12 +424,13 @@ pub fn helper(view: &dynamic::Tables<'_>) -> Result<u64, ReadError> {
         return Err("wrong TLS helper dispatch dimensions".into());
     }
     let mut slots = [Slots::default()];
-    check_stubs(plt, got, rows.data, 32, &mut slots, false)?;
+    check_stubs(plt, None, got, rows.data, 32, &mut slots, false)?;
     slots[0].plt.ok_or_else(|| "missing __tls_get_addr stub".into())
 }
 
 fn check_stubs(
     plt: Section<'_>,
+    secure: Option<Section<'_>>,
     got: Section<'_>,
     reloc: &[u8],
     prefix: u64,
@@ -436,6 +445,9 @@ fn check_stubs(
         || (first[12..] != [0x90; 4] && first[12..] != [0x0f, 0x1f, 0x40, 0])
     {
         return Err("wrong PLT resolver entry".into());
+    }
+    if secure.is_some_and(|s| empty || s.size != plt.size - 16) {
+        return Err("wrong split PLT dimensions".into());
     }
     if empty {
         return Ok(());
@@ -456,12 +468,51 @@ fn check_stubs(
             return Err(format!("invalid JUMP_SLOT record {index}").into());
         }
     }
+    if let Some(calls) = secure {
+        return check_split(calls, plt, got, jumps, slots);
+    }
     for (i, stub) in plt.data.as_chunks::<16>().0.iter().enumerate().skip(1) {
         let entry = plt.addr + 16 * i as u64;
         let (slot, pushed) = decode(stub, entry, plt.addr).ok_or("invalid PLT stub")?;
         let (index, symbol) = jumps.remove(&slot).ok_or("PLT jump has no unique JUMP_SLOT")?;
         if pushed != index || long(&got.data[(slot - got.addr) as usize..]) != entry + 6 {
             return Err(format!("wrong lazy PLT dispatch at {entry:#x}").into());
+        }
+        slots[symbol - 1].plt = Some(entry);
+    }
+    Ok(())
+}
+
+// Each call entry names its own GOT word. That word initially points to
+// an ENDBR64 landing pad in the lazy PLT. Recover both links rather than
+// assuming that the order of either table matches the relocation order.
+fn check_split(
+    calls: Section<'_>,
+    lazy: Section<'_>,
+    got: Section<'_>,
+    mut jumps: BTreeMap<u64, (usize, usize)>,
+    slots: &mut [Slots],
+) -> Result<(), ReadError> {
+    for (i, stub) in calls.data.as_chunks::<16>().0.iter().enumerate() {
+        let entry = calls.addr.checked_add(16 * i as u64).ok_or("split PLT overflow")?;
+        if stub[..6] != [0xf3, 0x0f, 0x1e, 0xfa, 0xff, 0x25] || stub[10..] != [0x66, 0x0f, 0x1f, 0x44, 0, 0] {
+            return Err("invalid split PLT entry".into());
+        }
+        let slot = rip(entry.checked_add(10).ok_or("split PLT overflow")?, &stub[6..]);
+        let (index, symbol) = jumps.remove(&slot).ok_or("split PLT jump has no unique JUMP_SLOT")?;
+        let target = long(&got.data[(slot - got.addr) as usize..]);
+        let offset = target.checked_sub(lazy.addr).ok_or("lazy PLT address below table")?;
+        let row = usize::try_from(offset / 16).map_err(|_| "lazy PLT offset overflow")?;
+        let resolver = lazy.data.as_chunks::<16>().0.get(row).ok_or("lazy PLT address outside table")?;
+        if offset == 0
+            || !offset.is_multiple_of(16)
+            || resolver[..5] != [0xf3, 0x0f, 0x1e, 0xfa, 0x68]
+            || word(&resolver[5..]) as usize != index
+            || resolver[9] != 0xe9
+            || rip(target.checked_add(14).ok_or("lazy PLT overflow")?, &resolver[10..]) != lazy.addr
+            || resolver[14..] != [0x66, 0x90]
+        {
+            return Err(format!("wrong lazy PLT dispatch at {target:#x}").into());
         }
         slots[symbol - 1].plt = Some(entry);
     }

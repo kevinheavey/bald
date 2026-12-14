@@ -3,7 +3,10 @@
 
 use std::collections::BTreeMap;
 use std::fs::{self, File, FileTimes};
+use std::io::{Read, Write};
+use std::os::fd::OwnedFd;
 use std::os::unix::fs::symlink;
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::{Duration, UNIX_EPOCH};
@@ -194,11 +197,28 @@ impl<'a> Fixture<'a> {
         self.outputs.iter().map(|name| fs::read(self.work.join(name)).unwrap()).collect()
     }
 
-    fn uncached(&self, version: usize) -> Vec<Vec<u8>> {
+    fn uncached(&self, version: usize, validator: Option<&Path>) -> Vec<Vec<u8>> {
         self.reset();
         self.install(version, version as u64);
         assert_eq!(Link::from_log(&self.link(self.command().env("BALD_CACHE", "0"), 0)), Link::Full);
-        self.image()
+        // All subsequent observations must be byte-identical to one of these
+        // two images. Validate each distinct image once against both input sets.
+        let image = self.image();
+        if let Some(binary) = validator {
+            for (name, data) in self.names.iter().zip(&self.objects[version]) {
+                assert_eq!(fs::read(self.work.join(name)).unwrap(), *data, "link changed {name}");
+            }
+            let mut command = Command::new(binary);
+            command.current_dir(&self.work).arg("out").args(&self.names);
+            let good = run(&mut command, 0);
+            let expected = format!("verified {} contributions,", self.names.len());
+            assert!(good.stdout.starts_with(expected.as_bytes()), "{good:?}");
+            self.install(1 - version, 2);
+            let stale = run(&mut command, 1);
+            let error = String::from_utf8_lossy(&stale.stderr);
+            assert!(error.starts_with("contradiction:") && error.contains("unrelocated byte at 0x1 "), "{error}");
+        }
+        image
     }
 
     fn seed(&self, oracle: &[Vec<u8>]) {
@@ -209,7 +229,7 @@ impl<'a> Fixture<'a> {
         self.install(self.route.changed(), 1);
     }
 
-    fn interrupt(&self, cut: Option<(usize, usize)>) -> String {
+    fn writer(&self, cut: Option<(usize, usize)>) -> Command {
         let mut command = self.command();
         if self.names.len() == 64 {
             let selector = cut.map_or_else(|| "trace".into(), |(step, prefix)| format!("{step}:{prefix}"));
@@ -222,25 +242,84 @@ impl<'a> Fixture<'a> {
                 .env("CRASH_TEST_WRITE", step)
                 .env("CRASH_TEST_PREFIX", prefix.to_string());
         }
-        self.link(&mut command, if cut.is_some() { 86 } else { 0 })
+        command
     }
 
-    fn check(&self) {
+    fn observe(&self, expected: &[Vec<u8>]) -> String {
+        let (mut reader, writer) = UnixStream::pair().unwrap();
+        reader.set_read_timeout(Some(TIMEOUT)).unwrap();
+        std::thread::scope(move |scope| {
+            let link = scope.spawn(move || {
+                let mut command = self.writer(None);
+                command.stdin(OwnedFd::from(writer)).env("LD_PRELOAD", self.root.join("prefix.so"));
+                let mode = if self.names.len() == 64 { "mapped" } else { "positional" };
+                self.link(command.env("CRASH_TEST_OBSERVE", mode), 0)
+            });
+            let mut observations = 0;
+            let mut marker = [0];
+            while reader.read(&mut marker).unwrap() != 0 {
+                assert_eq!(marker, [b'?']);
+                assert!(self.image() == expected, "partial publication before cache write {observations}");
+                observations += 1;
+                reader.write_all(b"!").unwrap();
+            }
+            let log = link.join().unwrap();
+            assert_eq!(observations, stores(&log).len());
+            eprintln!("{:?}/{}: {observations} concurrent reads", self.route, self.names.len());
+            log
+        })
+    }
+
+    fn restart(&self, expected: &[Vec<u8>]) {
+        let log = self.link(&mut self.command(), 0);
+        assert_eq!(Link::from_log(&log), Link::Null, "{log}");
+        assert!(self.image() == expected, "no-op restart changed the publication");
+    }
+
+    fn faults(&self, writes: &[Store<'_>], oracle: &[Vec<Vec<u8>>; 2]) {
+        let changed = self.route.changed();
+        let mut faults = 0;
+        for (step, store) in writes.iter().enumerate() {
+            for fault in ["enospc", "short"] {
+                if store.len == 1 && fault == "short" {
+                    continue;
+                }
+                self.seed(&oracle[0]);
+                let log = self.link(self.writer(Some((step, store.len / 2))).env("CRASH_TEST_FAULT", fault), 0);
+                assert!(log.lines().any(|line| line == format!("cache-fault {fault}")), "{log}");
+                assert_eq!(stores(&log)[..=step], writes[..=step], "{log}");
+                assert!(self.image() == oracle[changed], "{fault} at {step}: invalid publication");
+                self.link(&mut self.command(), 0);
+                assert!(self.image() == oracle[changed], "{fault} at {step}: invalid recovery");
+                self.restart(&oracle[changed]);
+                self.install(1 - changed, 2);
+                self.link(&mut self.command(), 0);
+                assert!(self.image() == oracle[1 - changed], "{fault} at {step}: stale successor");
+                faults += 1;
+            }
+        }
+        eprintln!("{:?}: {faults} persistence faults", self.route);
+    }
+
+    fn check(&self, validator: Option<&Path>) {
         let route = self.route;
         let files = self.names.len();
-        let oracle = [self.uncached(0), self.uncached(1)];
+        let oracle = [self.uncached(0, validator), self.uncached(1, validator)];
         for (i, name) in self.outputs.iter().enumerate() {
             assert_ne!(oracle[0][i], oracle[1][i], "fixture edit did not affect {name}");
         }
         let changed = route.changed();
         self.seed(&oracle[0]);
-        let trace = self.interrupt(None);
+        let trace =
+            if validator.is_some() { self.observe(&oracle[changed]) } else { self.link(&mut self.writer(None), 0) };
         let writes = stores(&trace);
         assert!(writes.len() >= files.max(2), "{route:?}/{files}: insufficient writes {writes:?}");
         assert_eq!(Link::from_log(&trace), route.expected(), "{route:?}/{files}: {trace}");
         assert!(self.image() == oracle[changed], "{route:?}/{files}: uninterrupted output changed");
-        assert_eq!(Link::from_log(&self.link(&mut self.command(), 0)), Link::Null);
-        assert!(self.image() == oracle[changed], "complete commit did not yield reusable, correct outputs");
+        self.restart(&oracle[changed]);
+        if validator.is_some() && files == 1 {
+            self.faults(&writes, &oracle);
+        }
 
         if files == 63 {
             eprintln!("{route:?}/{files}: positional control passed ({} writes)", writes.len());
@@ -256,7 +335,10 @@ impl<'a> Fixture<'a> {
                 cuts += 1;
                 for retry in [changed, 1 - changed] {
                     self.seed(&oracle[0]);
-                    let log = self.interrupt(Some((step, prefix)));
+                    let log = self.link(&mut self.writer(Some((step, prefix))), 86);
+                    if !route.pe() {
+                        assert!(self.image() == oracle[changed], "{route:?}: stale publication at {step}:{prefix}");
+                    }
                     assert_eq!(stores(&log), writes[..=step], "{route:?}: write {step}, cut {prefix}");
                     if files == 64 {
                         let (old, new) = mapped_cut(&log);
@@ -280,6 +362,9 @@ impl<'a> Fixture<'a> {
                                 actual == oracle[generation][i],
                                 "{route:?}: {recovered:?} produced stale {name} after {store:?}, write {step}, prefix {prefix}, retry {retry}, generation {generation}",
                             );
+                        }
+                        if generation == retry && !route.pe() {
+                            self.restart(&oracle[retry]);
                         }
                         *counts.entry(recovered).or_insert(0) += 1;
                     }
@@ -307,7 +392,8 @@ fn mapped_steps(writes: &[Store<'_>], trace: &str, files: usize) -> Vec<usize> {
     vec![candidates[candidates.len() / 2], checksum, writes.len() - 1]
 }
 
-fn check(routes: &[(Route, usize)]) {
+fn check(routes: &[(Route, usize)], validator: Option<PathBuf>) {
+    let validator = validator.map(|path| path.canonicalize().expect("the selected validator"));
     let binary = PathBuf::from(std::env::var_os("BALD_TEST_LINKER").expect("set BALD_TEST_LINKER"))
         .canonicalize()
         .expect("the selected Bald binary");
@@ -324,18 +410,28 @@ fn check(routes: &[(Route, usize)]) {
                 .args(["-o", "prefix.so"]),
             0,
         );
-        Fixture::new(root, &binary, route, files).check();
+        Fixture::new(root, &binary, route, files).check(validator.as_deref());
     }
 }
 
 #[test]
 #[ignore = "requires a dynamically linked Bald, cc and cross COFF Clang"]
 fn positional_cache_write_prefixes() {
-    check(&[(Route::ElfPatch, 1), (Route::ElfNull, 1), (Route::PePatch, 1)]);
+    check(&[(Route::ElfPatch, 1), (Route::ElfNull, 1), (Route::PePatch, 1)], None);
 }
 
 #[test]
 #[ignore = "requires a dynamically linked Bald with the mapped-crash-test feature and cc"]
 fn elf_mapped_commit_boundary() {
-    check(&[(Route::ElfPatch, 63), (Route::ElfPatch, 64)]);
+    check(
+        &[(Route::ElfPatch, 63), (Route::ElfPatch, 64)],
+        std::env::var_os("BALD_INTERNAL_TEST_VALIDATOR").map(PathBuf::from),
+    );
+}
+
+#[test]
+#[ignore = "requires a dynamically linked ELF Bald, bald-validate and cc"]
+fn elf_positional_publication() {
+    let validator = std::env::var_os("BALD_INTERNAL_TEST_VALIDATOR").expect("set BALD_INTERNAL_TEST_VALIDATOR");
+    check(&[(Route::ElfPatch, 1), (Route::ElfNull, 1)], Some(validator.into()));
 }

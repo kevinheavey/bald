@@ -4,8 +4,10 @@
 Pass --built VALIDATOR LINKER or --built-pe VALIDATOR LINKER immediately after cargo build on Linux to also
 check direct source inclusions such as include! and include_bytes!. This
 requires Cargo's default absolute dep-info paths. It trusts fresh Cargo output
-and checks the first-party crate files recorded for those builds. It cannot
-detect copying, generated code provenance or inactive source inclusions.
+and checks the first-party crate files recorded for those builds. The pinned clone scanner
+also calls check_clones on fresh reports. This catches large literal copies
+and flags structural matches for review. Generated code provenance and
+independently written versions of the same algorithm still need review.
 """
 
 import argparse
@@ -52,6 +54,33 @@ def check(metadata):
                         raise ValueError("forbidden Cargo dependency: " + " -> ".join(names[i] for i in [*path, child]))
                 queue.append([*path, child])
     return len(validators), len(others)
+
+
+def check_clones(root, report, rust):
+    """Classify fresh jscpd findings. Shared fixtures and integration tests
+    are allowed. Renamed pattern lists often match unrelated file formats.
+    """
+    sources = {p.relative_to(root) for pattern in ("*/src/**/*.rs", "*/build.rs")
+               for p in (root / "crates").glob(pattern)}
+    if ({validator(p.parts[1]) for p in sources} != {True, False}
+            or rust["sources"] < len(sources) or rust["tokens"] <= 0):
+        raise ValueError("insufficient Rust scan coverage for the validator boundary")
+    findings = [row for row in report["findings"] if row["format"] == "rust"]
+    if len(findings) != rust["clones"]:
+        raise ValueError("incomplete Rust clone findings")
+    review = []
+    for row in findings:
+        a, b = row["files"]
+        left, right = Path(a["path"]), Path(b["path"])
+        if any(p.is_absolute() or ".." in p.parts or not (root / p).is_file() for p in (left, right)):
+            raise ValueError(f"unknown clone source: {left}, {right}")
+        if left not in sources or right not in sources or validator(left.parts[1]) == validator(right.parts[1]):
+            continue
+        location = f"{left}:{a['start']} and {right}:{b['start']}"
+        if row["kind"] == "exact":
+            raise ValueError(f"exact clone across validator boundary: {location}")
+        review.append(location)
+    return review
 
 
 def check_built(root, binary, package):

@@ -276,6 +276,14 @@ class Ripgrep(unittest.TestCase):
         with self.assertRaises(ValueError):
             ripgrep.check_restored(stages[:-1])
 
+    def test_release_revision_requires_a_change_and_exact_restore(self):
+        stages = [dict(stage=k, output_sha256=v)
+                  for k, v in zip(ripgrep.stage_names(True), "aaxacdcaa", strict=True)]
+        ripgrep.check_restored(stages, True)
+        for i, wrong in [(2, "a"), (3, "x")]:
+            with self.assertRaisesRegex(ValueError, "revision reversal"):
+                ripgrep.check_restored([*stages[:i], dict(stages[i], output_sha256=wrong), *stages[i + 1:]], True)
+
     def test_dependency_edits_need_both_archives_and_a_real_dev_relink(self):
         libs = ["libgrep_cli-123.rlib", "libgrep-456.rlib"]
         obj = "rg.abc.rcgu.o"
@@ -288,7 +296,11 @@ class Ripgrep(unittest.TestCase):
             full = dict(row, route="startup", fallback="changed inputs")
             with self.assertRaises(ValueError):
                 ripgrep.check_delta(full, False)
-            ripgrep.check_delta(dict(full, changed=libs + [obj]), True)
+            detail = dict(outcome="not tried", reason="InspectionBytePolicy { bytes: 1001, limit: 1000 }")
+            ripgrep.check_delta(dict(full, changed=libs + [obj], replacement=detail), True)
+            for reason in ("cache missing", "InspectionBytePolicy { bytes: 1000, limit: 1000 }"):
+                with self.assertRaisesRegex(ValueError, "unexpected release fallback"):
+                    ripgrep.check_delta(dict(full, replacement=dict(detail, reason=reason)), True)
         for stage in ("leaf", "restore-leaf"):
             row = dict(stage=stage, changed=[obj], route="patch-link", fallback=None)
             ripgrep.check_delta(row, False)

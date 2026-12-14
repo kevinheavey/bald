@@ -152,7 +152,7 @@ pub fn read<'a>(image: &Elf<'a>, generated: impl Fn(&[u8]) -> bool) -> Result<Ta
             b".relr.dyn" => (elf::SHT_RELR, 2, 8, 8, 0, 0),
             b".gnu.version" => (elf::SHT_GNU_VERSYM, 2, 2, 2, sym_idx, 0),
             b".interp" => (elf::SHT_PROGBITS, 2, 1, 0, 0, 0),
-            b".plt" => (elf::SHT_PROGBITS, 6, 16, 16, 0, 0),
+            b".plt" | b".plt.sec" => (elf::SHT_PROGBITS, 6, 16, 16, 0, 0),
             b".iplt" => (elf::SHT_PROGBITS, 6, 16, 0, 0, 0),
             b".igot" => (elf::SHT_PROGBITS, 3, 8, 0, 0, 0),
             b".plt.got" => (elf::SHT_PROGBITS, 6, 8, 8, 0, 0),

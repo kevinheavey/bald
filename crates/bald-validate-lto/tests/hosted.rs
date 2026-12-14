@@ -82,6 +82,7 @@ enum Case {
     Direct,
     Archive,
     Alternate,
+    Split,
 }
 
 fn capture(driver: &str, thin: bool, case: Case, frozen: &Path) -> String {
@@ -99,6 +100,12 @@ fn capture(driver: &str, thin: bool, case: Case, frozen: &Path) -> String {
     let mode = if thin { "-flto=thin" } else { "-flto=full" };
     let inputs = match case {
         Case::Direct => direct_inputs(dir, mode, thin),
+        Case::Split => {
+            archive_inputs(dir, mode, false);
+            run(dir, Command::new("llvm-ar").args(["rcs", "libscale.a", "scale.o"]));
+            run(dir, Command::new("llvm-ar").args(["rcs", "libadd.a", "add.o", "unused.o"]));
+            vec!["main.o", "libscale.a", "libadd.a"]
+        }
         Case::Archive | Case::Alternate => archive_inputs(dir, mode, case == Case::Alternate),
     };
     run(
@@ -119,6 +126,26 @@ fn capture(driver: &str, thin: bool, case: Case, frozen: &Path) -> String {
     let pin = fs::read_to_string(dir.join("pin")).unwrap();
     original.close().unwrap();
     pin
+}
+
+#[test]
+#[ignore = "requires Clang, LTO-enabled Bald, LLVMgold, glibc and the capture_lto example"]
+fn archive_demand_crosses_only_forwards_to_an_unambiguous_provider() {
+    for driver in ["bfd", "lld"] {
+        for thin in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let frozen = dir.path().join("split");
+            let pin = capture(driver, thin, Case::Split, &frozen);
+            let (mut saved, extra) = replay_with(&frozen, pin.trim(), discover).unwrap();
+            let result = validate(&saved, &extra).unwrap();
+            assert_eq!((result.modules, result.resolutions, result.imports), (3, 6, thin.then_some(3)));
+            let first = saved.invocation.inputs.iter().position(|f| f.path.ends_with("libscale.a")).unwrap();
+            saved.invocation.inputs.swap(first, first + 1);
+            assert!(matches!(validate(&saved, &extra), Err(Error::Unsupported(s)) if s.contains("backwards")));
+            saved.invocation.inputs[first].bytes = saved.invocation.inputs[first + 1].bytes.clone();
+            assert!(matches!(validate(&saved, &extra), Err(Error::Unsupported(s)) if s.contains("ambiguous")));
+        }
+    }
 }
 
 fn check(driver: &str, thin: bool, archive: bool) {

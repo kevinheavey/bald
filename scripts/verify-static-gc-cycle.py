@@ -306,6 +306,8 @@ def weak_archive(work, driver, cold_selected, fault=None, checks=None):
                           None if recovery else "replace-link", checks)
         if recovery:
             require(recovery in log and "bald: replace-link:" not in log, log)
+            if fault == "commit-crash":
+                verify_edit(work, driver, ["entry.o", "choose.o", "lib.a"], env, stage, int(wanted), "null-link", checks)
         image = Elf((work / "out").read_bytes())
         rows = [r for r in image.symbols(section(image, ".symtab")) if r["name"] == "optional"]
         require(len(rows) == int(wanted or driver.name == "ld.lld"), "wrong number of weak symbol rows after edit")

@@ -494,19 +494,28 @@ pub fn check_resolved(
     requested: bool,
 ) -> Result<usize, Error> {
     let mut required = inputs(objects, address, symbol)?;
-    // The classic x86-64 PLT pushes one or two words while resolving.
-    // Its synthetic unwind program first tracks PLT0 and then uses the
-    // low nibble of RIP to distinguish pushes in each 16-byte stub.
-    // Dispatch has independently proved the stubs and their extent.
+    // PLT0 pushes an extra word. Inside each lazy entry the stack
+    // changes at byte 11 (classic) or 9 (IBT). The split call entries
+    // themselves never push. Dispatch independently checks both tables.
     if requested && let Some(plt) = image.sections.iter().find(|s| s.name == b".plt") {
-        let frame = Frame {
-            common: b"\x01zR\0\x01\x78\x10\x01\x1b\x0c\x07\x08\x90\x01\0\0",
-            handlers: None,
-            range: u32::try_from(plt.size).map_err(|_| Unsupported("oversized PLT".into()))?,
-            instructions: b"\x0e\x10\x46\x0e\x18\x4a\x0f\x0b\x77\x08\x80\0\x3f\x1a\x3b\x2a\x33\x24\x22",
+        let calls = image.sections.iter().find(|s| s.name == b".plt.sec");
+        let mut add = |s: &Section<'_>, instructions| {
+            let frame = Frame {
+                common: b"\x01zR\0\x01\x78\x10\x01\x1b\x0c\x07\x08\x90\x01\0\0",
+                handlers: None,
+                range: u32::try_from(s.size).map_err(|_| Unsupported("oversized PLT".into()))?,
+                instructions,
+            };
+            if required.insert(s.addr, frame).is_some() {
+                return Err(Contradiction("PLT overlaps input FDE".into()));
+            }
+            Ok(())
         };
-        if required.insert(plt.addr, frame).is_some() {
-            return Err(Contradiction("PLT overlaps input FDE".into()));
+        if let Some(calls) = calls {
+            add(plt, b"\x0e\x10\x46\x0e\x18\x4a\x0f\x0b\x77\x08\x80\0\x3f\x1a\x39\x2a\x33\x24\x22")?;
+            add(calls, &[0; 3])?;
+        } else {
+            add(plt, b"\x0e\x10\x46\x0e\x18\x4a\x0f\x0b\x77\x08\x80\0\x3f\x1a\x3b\x2a\x33\x24\x22")?;
         }
     }
     let bad = |why: &str| Contradiction(format!(".eh_frame: {why}"));

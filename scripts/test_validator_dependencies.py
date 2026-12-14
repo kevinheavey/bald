@@ -52,6 +52,56 @@ class Dependencies(unittest.TestCase):
             check(self.metadata)
 
 
+class CloneBoundary(unittest.TestCase):
+    def setUp(self):
+        workspace = tempfile.TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        self.root = Path(workspace.name)
+        validator = self.source("bald-validate-elf/src/parse.rs")
+        linker = self.source("bald-output/src/parse.rs")
+        self.row = {"format": "rust", "kind": "exact", "files": [validator, linker]}
+        self.stats = {"sources": 3, "tokens": 1000, "clones": 1}
+
+    def source(self, name):
+        path = self.root / "crates" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+        return {"path": str(path.relative_to(self.root)), "start": 11}
+
+    def scan(self):
+        return guard.check_clones(self.root, {"findings": [self.row]}, self.stats)
+
+    def test_production_copy_in_either_direction(self):
+        for _ in range(2):
+            with self.assertRaisesRegex(ValueError, "exact clone across validator boundary"):
+                self.scan()
+            self.row["files"].reverse()
+        self.row["files"][0] = self.source("bald-validate/build.rs")
+        with self.assertRaisesRegex(ValueError, "exact clone across validator boundary"):
+            self.scan()
+
+    def test_renamed_match_needs_review(self):
+        self.row["kind"] = "renamed"
+        self.assertEqual(self.scan(), ["crates/bald-validate-elf/src/parse.rs:11 and crates/bald-output/src/parse.rs:11"])
+
+    def test_integration_test_and_same_side_are_allowed(self):
+        for path in ["bald-output/tests/parse.rs", "bald-validate-bindings/src/lib.rs"]:
+            self.row["files"][1] = self.source(path)
+            self.assertEqual(self.scan(), [])
+
+    def test_incomplete_or_stale_scan(self):
+        for field in self.stats:
+            with self.subTest(field=field):
+                value = self.stats[field]
+                self.stats[field] = 0
+                with self.assertRaisesRegex(ValueError, "coverage|incomplete"):
+                    self.scan()
+                self.stats[field] = value
+        self.row["files"][1]["path"] = "crates/bald-output/src/missing.rs"
+        with self.assertRaisesRegex(ValueError, "unknown clone source"):
+            self.scan()
+
+
 class CompiledInputs(unittest.TestCase):
     def setUp(self):
         workspace = tempfile.TemporaryDirectory()

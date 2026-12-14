@@ -27,25 +27,29 @@ class Publications:
             routes = re.findall(r"^bald:\s+(startup|null-link|patch-link|replace-link):", stderr, re.M)
             require(routes == [mode or "startup"], f"{work.name}: expected {mode or 'full'}\n{stderr}")
         image = (work / "out").read_bytes()
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=work) as directory:
             snapshot = Path(directory)
             for name, data in inputs:
                 require(data == (work / name).read_bytes(), f"{work.name}: {name} changed during link")
                 (snapshot / name).write_bytes(data)
 
-            def validate(data, reject=False):
+            objects = [name for name, _ in inputs]
+
+            def validate(data, reject=False, rejected_history=None, stage=None):
                 (snapshot / "image").write_bytes(data)
-                objects = [name for name, _ in inputs]
-                args = [self.validator, "--replaced", "--gc-sections", *history_args(work), "image", *objects]
+                history = ["--history", rejected_history] if rejected_history else history_args(work)
+                args = [self.validator, "--replaced", "--gc-sections", *history, "image", *objects]
                 result = subprocess.run(args, cwd=snapshot, capture_output=True, text=True, timeout=30)
-                if reject:
+                if reject or rejected_history:
                     expected = (result.returncode == 1 and result.stderr.startswith("contradiction:")
-                                and "unrelocated byte at 0x1 " in result.stderr)
+                                and "unrelocated byte at 0x1 " in result.stderr
+                                and (stage is None or f"history stage {stage}:" in result.stderr))
                 else:
                     expected = result.returncode == 0 and result.stdout.startswith("verified ")
-                require(expected, f"{work.name} {mode} stale={reject}: {result.stdout}{result.stderr}")
+                require(expected, f"{work.name} {mode} stale={reject} stage={stage}: {result.stdout}{result.stderr}")
+                return result.stdout
 
-            validate(image)
+            clean = validate(image)
             self.counts[mode or "full"] += 1
             if stale:
                 def placement(data):
@@ -56,15 +60,25 @@ class Publications:
                 require(placement(previous) == placement(image), f"{stale}: expected same-address replacement")
                 validate(previous, reject=True)
                 self.counts["stale " + stale] += 1
+                # A valid successor cannot legitimize a rejected predecessor.
+                # Fork the manifest beside the original to keep its relative paths.
+                accepted = (work / "history.tsv").read_text()
+                (snapshot / "stale").write_bytes(previous)
+                with tempfile.NamedTemporaryFile("w", dir=work) as fork:
+                    fork.write(accepted)
+                    print(*(snapshot.name + "/" + p for p in ["stale", *objects]), sep="\t", file=fork)
+                    fork.flush()
+                    validate(image, rejected_history=fork.name, stage=len(accepted.splitlines()))
+                require(validate(image) == clean, "rejected stage changed the successor's coverage")
+                self.counts["rejected history"] += 1
         remember(work, image, inputs)
 
     def summary(self, interrupted):
         expected = Counter({"full": 14, "null-link": 3, "patch-link": 3, "replace-link": 27,
-                            "stale pick": 3, "stale choose": 3})
+                            "stale pick": 3, "stale choose": 3, "rejected history": 6})
         if interrupted:
-            # A five-image ledger history is added. In the direct patch
-            # history one patch becomes an interruption and a full retry.
-            expected.update({"full": 3, "patch-link": -1, "replace-link": 3, "interrupted": 2})
+            # Both interrupted histories include a full retry and a no-op restart.
+            expected.update({"full": 3, "patch-link": -1, "replace-link": 3, "interrupted": 2, "null-link": 2})
         require(self.counts == expected, f"incomplete Rust publication checks: {self.counts}")
         print(f"Rust GNU publication checks: {dict(self.counts)}", flush=True)
 
@@ -85,6 +99,7 @@ def patch_retry(work, linker, checks, interrupted):
         log = cycle.verify_edit(work, linker, objects, env, stage, value, mode, checks, stale)
         if mode is None:
             require("bald: fast relink declined" in log, log)
+            cycle.verify_edit(work, linker, objects, env, stage, value, "null-link", checks)
 
 
 def main():

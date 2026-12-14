@@ -169,3 +169,7 @@ pub fn check_with_driver(objects: &[Elf<'_>], image: &Elf<'_>, lld: bool) -> Res
     }
     Ok(())
 }
+
+pub fn ibt(image: &Elf<'_>) -> Result<bool, ReadError> {
+    Ok(note(image, true)?.is_some_and(|(_, p)| p.features & elf::GNU_PROPERTY_X86_FEATURE_1_IBT != 0))
+}

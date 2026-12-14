@@ -16,19 +16,65 @@ from static_elf_verification import require
 zlib = load_script("verify-validator-minigzip.py")
 TRANSCRIPT = "app.resolution.txt"
 LIBRARY = "libpolicy.a"
+LIMITS = "liblimits.a"
+BOUND = f"{LIMITS}(bound.o)"
+
+
+def archive_units(policy):
+    return ["strategy.o", f"{LIBRARY}({policy}.o)", BOUND]
 
 
 def sidecars(archive, policy):
     if archive == "full":
         return [TRANSCRIPT, "app.lto.o"]
-    units = ["strategy.o", f"{LIBRARY}({policy}.o)"] if archive else ["strategy.o", "fixed.o", "huffman.o"]
+    units = archive_units(policy) if archive else ["strategy.o", "fixed.o", "huffman.o"]
     objects = [f"app.lto.o{i + 1}" for i in range(len(units))]
     return [TRANSCRIPT, *objects, *(f"{unit}.3.import.bc" for unit in units)]
 
 
+def cached_link(link, env, root, inputs, command, stage, policy):
+    # LLVMgold skips the import dump on a cache hit. Compare every
+    # artifact it *does* emit to a fresh, independently replayed link.
+    # Start with an empty working directory so a previous backend cannot
+    # supply a missing output.
+    cache = root / "cache"
+    cache.mkdir(exist_ok=True)
+    previous = {p.name: sha256_file(p) for p in cache.glob("llvmcache-*")}
+    with tempfile.TemporaryDirectory(dir=root) as tmp:
+        fresh = link.rename(Path(tmp) / "fresh")
+        link.mkdir()
+        for obj in inputs:
+            os.link(fresh / obj, link / obj)
+        subprocess.run(["clang", "-B", root, f"-Wl,-plugin-opt=cache-dir={cache}", *command],
+                       env=env, cwd=link, check=True, timeout=120)
+        after = {p.name: sha256_file(p) for p in cache.glob("llvmcache-*")}
+        require(previous.items() <= after.items(), "backend cache entry changed")
+        created = set(after) - set(previous)
+        misses = []
+        hits = []
+        for name in ("app", TRANSCRIPT):
+            require(sha256_file(link / name) == sha256_file(fresh / name), f"cached link changed {name}")
+        for i, module in enumerate(archive_units(policy), 1):
+            native = f"app.lto.o{i}"
+            digest = sha256_file(link / native)
+            require(digest == sha256_file(fresh / native), f"wrong cached backend {module}")
+            post = f"{module}.3.import.bc"
+            if (link / post).exists():
+                misses.append(digest)
+                require(sha256_file(link / post) == sha256_file(fresh / post), f"changed import {post}")
+            else:
+                require(digest in previous.values(), f"no cached object for {module}")
+                hits.append(module)
+        require(sorted(misses) == sorted(after[k] for k in created), "wrong new cache entries")
+        expected = {"cold": [], "edit": [BOUND], "restore": archive_units(policy)}
+        require(hits == expected[stage], f"{stage} unexpected cache hits {hits}")
+        return hits
+
+
 def build(args, temp):
     # Keep zlib's ordinary objects native. Extract the gzip stream's initial
-    # compression strategy and choose its implementation in a second module.
+    # compression strategy. The selected policy calls a bounds check
+    # in a second archive that stays cacheable when the policy changes.
     root = temp / "build"
     work = zlib.setup(args, "clang", root)
     zlib.edit(work / "gzlib.c", zlib.DEFAULT,
@@ -42,13 +88,19 @@ def build(args, temp):
     members = subprocess.check_output(["ar", "t", "libz.a"], cwd=work, text=True, timeout=30).split()
     units = ["strategy.o", "fixed.o", "huffman.o"]
     for name, option in [("fixed", "Z_FIXED"), ("huffman", "Z_HUFFMAN_ONLY")]:
-        (work / f"{name}.c").write_text(f'#include "zlib.h"\nint {name}(void) {{return {option};}}\n')
+        value = f"bounded({option})" if args.archive else option
+        (work / f"{name}.c").write_text(
+            f'#include "zlib.h"\nint bounded(int); int {name}(void) {{return {value};}}\n')
     mode = "-flto=" + (args.archive or "thin")
     compile_ir = ["clang", "-O2", mode, "-c"]
     subprocess.run([*compile_ir, "fixed.c", "huffman.c"], env=env, cwd=work, check=True, timeout=30)
     if args.archive:
         subprocess.run(["llvm-ar", "rcs", LIBRARY, *units[1:]], env=env, cwd=work, check=True, timeout=30)
-        units = ["strategy.o", LIBRARY]
+        (work / "bound.c").write_text(
+            '#include "zlib.h"\nint bounded(int strategy) {return strategy > Z_FIXED ? Z_DEFAULT_STRATEGY : strategy;}\n')
+        subprocess.run([*compile_ir, "bound.c"], env=env, cwd=work, check=True, timeout=30)
+        subprocess.run(["llvm-ar", "rcs", LIMITS, "bound.o"], env=env, cwd=work, check=True, timeout=30)
+        units = ["strategy.o", LIBRARY, LIMITS]
     if "BALD_LLVM_PLUGIN" in os.environ:
         env["BALD_LLVM_PLUGIN"] = os.environ["BALD_LLVM_PLUGIN"]
     driver = root / "ld.bfd"
@@ -58,7 +110,7 @@ def build(args, temp):
             f"extern int {policy}(void); int strategy(void) {{return {policy}();}}\n")
         if args.archive and stage == "restore":
             # A front-end cache hit. Re-run the linker and backends with
-            # the original module and the unchanged two-member library.
+            # the original module and the unchanged IR archives.
             shutil.copyfile(work / "cold.o", work / "strategy.o")
         else:
             subprocess.run([*compile_ir, "strategy.c"], cwd=work, env=env, check=True, timeout=30)
@@ -71,9 +123,9 @@ def build(args, temp):
         for obj in inputs:
             os.link(work / obj, link / obj)
         dest = args.destination / stage
-        subprocess.run(["clang", "-B", shim.parent, "-fuse-ld=bfd", mode, "-pie",
-                        "-Wl,--no-incremental,--no-fork,--save-temps,--build-id=0x1234abcd",
-                        *inputs, "-o", "app"], cwd=link, check=True, timeout=120,
+        command = ["-fuse-ld=bfd", mode, "-pie",
+                   "-Wl,--no-incremental,--no-fork,--save-temps,--build-id=0x1234abcd", *inputs, "-o", "app"]
+        subprocess.run(["clang", "-B", shim.parent, *command], cwd=link, check=True, timeout=120,
                        env=dict(env, CAPTURE=str(args.capture), DEST=str(dest), DRIVER=str(driver)))
         pin = (link / "pin").read_text().strip()
         require(pin == sha256_file(dest / "manifest.json"), "unsealed compiler link")
@@ -85,6 +137,8 @@ def build(args, temp):
         require(decoded == zlib.PAYLOAD, "minigzip round trip failed")
         results.append(dict(stage=stage, policy=policy, pin=pin,
                             compressed_sha256=hashlib.sha256(compressed).hexdigest()))
+        if args.archive == "thin":
+            results[-1]["backend_hits"] = cached_link(link, env, root, inputs, command, stage, policy)
         shutil.rmtree(link)
     return results
 
@@ -95,7 +149,7 @@ def replay(args, directory, pin, reason=None):
         require(run.returncode == 1 and "Contradiction(" in run.stderr and reason in run.stderr,
                 f"expected contradiction for {reason}, got {run.stdout} {run.stderr}")
         return run.stderr.strip()
-    decisions, imports = (3 if args.archive else 4), int(args.archive != "full")
+    decisions, imports = (5 if args.archive else 4), {None: 1, "full": 0, "thin": 3}[args.archive]
     require(run.returncode == 0 and run.stdout.startswith(f"verified {decisions} LLVM decisions, {imports} imported "),
             f"{directory}: {run.stdout} {run.stderr}")
     return run.stdout.strip()
@@ -167,8 +221,12 @@ def main():
             selected = f"{LIBRARY}({policy}.o)"
             require([line for line in transcript if line.startswith(LIBRARY)] == [selected]
                     and f"-r={selected},{policy},pl" in transcript, "wrong prevailing archive member")
-            stage["archive_sha256"] = file_entry(manifest, LIBRARY)["sha256"]
+            require(f"-r={selected},bounded,l" in transcript and f"-r={BOUND},bounded,pl" in transcript,
+                    "missing transitive archive demand")
+            stage["archives"] = {lib: file_entry(manifest, lib)["sha256"] for lib in (LIBRARY, LIMITS)}
         print(stage["stage"], stage["policy"], stage["validation"], flush=True)
+        if "backend_hits" in stage:
+            print("  LLVM backend cache hits", stage["backend_hits"], flush=True)
     cold, edit, restored = stages
     require(inputs[0] == inputs[1] == inputs[2], "unexpected build input or command change")
     require(cold["sha256"]["strategy.o"] != edit["sha256"]["strategy.o"] and
