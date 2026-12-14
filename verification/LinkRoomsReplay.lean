@@ -1,4 +1,5 @@
 import LinkAllocation
+import RelrObjects
 
 namespace LinkRooms
 open LinkAllocation LinkAllocation.Mir
@@ -130,9 +131,85 @@ def parse (line : String) : Option Trace :=
 
 end LinkRooms
 
+namespace LinkRooms
+open LinkAllocation LinkAllocation.Mir Relr.Elf Relr.Elf.Objects Relr.Mapping
+
+structure Area where
+  base : Nat
+  file : Nat
+  used : Nat
+  stop : Nat
+  table : Nat
+  size : Nat
+
+/-- Read the writable extension from the committed executable, independently
+of any cursor values in the observation stream. -/
+def area (b : ByteArray) : Except String Area := do
+  let f ← readInfoAs 8 2 b
+  let [sym] := f.symbols.toList.filter (fun s => s.name == "table".toList.map Char.toNat)
+    | throw "missing or ambiguous table"
+  let some sec := f.sections[sym.sect]? | throw "missing table section"
+  let some names := f.sections[Relr.Elf.number b 62 2]? | throw "missing section names"
+  need (names.kind == 3 && names.start + names.size ≤ b.size) "bad string table"
+  let sh := Relr.Elf.number b 40 8 + 64 * sym.sect
+  let name ← nameAt b names (Relr.Elf.number b sh 4)
+  let base := Relr.Elf.number b (sh+16) 8
+  need (name == ".bald.data".toList.map Char.toNat && sec.kind == 1 &&
+    sec.flags == 3 && sym.binding == 1 && sym.size > 0) "expected replacement data"
+  let start := Relr.Elf.number b 32 8
+  let n := Relr.Elf.number b 56 2
+  need (start ≥ 64 && Relr.Elf.number b 54 2 == 56 && start + n*56 ≤ b.size) "bad PHDR extent"
+  let ps := (List.range n).map (fun i => header b 8 (start + i*56))
+  let [idx] := (List.range n).filter (fun i => hit base (header b 8 (start + i*56)))
+    | throw "expected one data mapping"
+  let seg := header b 8 (start + idx*56)
+  need (layoutOk ps b.size && Relr.Elf.number b (start + idx*56 + 4) 4 == 6 &&
+    seg.vaddr == base && seg.offset == sec.start && sec.size ≤ seg.filesz &&
+    base ≤ sym.value && sym.value + sym.size == base + sec.size) "inconsistent data mapping"
+  return ⟨base,sec.start,base + sec.size,base + seg.filesz,sym.value,sym.size⟩
+
+def connects (old : Option Area) (a : Area) (t : Trace) : Bool :=
+  let prior := old.map (·.used) |>.getD a.base
+  (old.all fun o => o.base == a.base && o.file == a.file && o.stop == a.stop) &&
+    check t && decide (t.hit = false ∧ t.address = some a.table ∧ t.q.size = a.size ∧
+      t.cursor = ⟨prior,a.stop⟩ ∧ t.next.next = a.used)
+
+/-- The published table starts at the first aligned address after prior
+use, fits in the segment, and advances the section end by its exact size
+plus any alignment padding. -/
+theorem published {old : Option Area} {a : Area} {t : Trace} (ok : connects old a t) :
+    First ((old.map (·.used)).getD a.base) t.q.a a.table ∧
+    a.table + a.size = a.used ∧ a.used ≤ a.stop := by
+  simp only [connects, Bool.and_eq_true, decide_eq_true_eq] at ok
+  obtain ⟨⟨_,valid⟩,miss,addr,size,cursor,used⟩ := ok
+  rcases success valid addr with h | ⟨_,_,first,next,fit,stop⟩
+  · simp [miss] at h
+  · rw [cursor] at first stop
+    rw [used,size] at next
+    rw [used,stop] at fit
+    exact ⟨first,next.symm,fit⟩
+
+def growth (paths : List String) : IO Unit := do
+  let stdin ← IO.getStdin
+  let mut old : Option Area := none
+  for path in paths do
+    let a ← IO.ofExcept (area (← IO.FS.readBinFile path))
+    let some t := parse (← stdin.getLine).trim | throw (IO.userError "missing table reservation")
+    unless connects old a t do throw (IO.userError s!"unexpected table placement in {path}")
+    if connects old {a with used := a.used+1} t || connects old {a with stop := a.stop+1} t ||
+       connects old {a with table := a.table+1} t ||
+       connects (old.map fun o => {o with used := o.used+1}) a t && old.isSome then
+      throw (IO.userError "accepted an altered data extent")
+    old := some a
+  unless (← stdin.getLine).isEmpty do throw (IO.userError "extra reservations")
+  IO.println s!"Matched {paths.length} table reservations to committed ELF section and segment extents."
+
+end LinkRooms
+
 open LinkRooms
 
-def main : IO Unit := do
+def main (args : List String) : IO Unit := do
+  if !args.isEmpty then return ← growth args
   let input ← IO.getStdin
   let mut hits := 0
   let mut reservations := 0

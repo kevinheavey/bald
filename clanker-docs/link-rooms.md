@@ -37,8 +37,28 @@ flipped hit flag, changed address outcome, altered cursor and extra bucket.
 There were no refusals in these histories. The separate allocator probe
 exercises those.
 
+## From cursor to published bytes
+
+For the [growing table](link-rounds.md), replay also reads each published
+ELF. The first reservation starts at the base of the new writable
+`.bald.data` section. Its file offset and virtual address must agree with
+a single read-write PT_LOAD. The segment's file-backed end supplies the
+limit. Both later placements require that same mapping and resume at
+the **previous executable's section end**. This allows the checker to
+derive both cursor bounds without taking them from the trace.
+
+`LinkRooms.published` proves that the symbol is at the first aligned
+address from the resulting cursor, that the symbol end equals the new
+section end and that the latter fits the segment. Replay rejects changes
+to the symbol address, section end, segment limit and previous usage.
+The check uses the last nonempty reservation for each edit. It relies on
+the fixture having just one nonempty unpinned section and does not
+predict the first segment's base before the first replacement.
+
+## Remaining assumptions
+
 The observation applies to each call even if later work abandons the plan.
 It assumes faithful instrumentation and the supplied room ownership, kind
 selection and segment limits. It does not track unrequested kinds, prove
-disjointness of all supplied intervals, cover pinned placements or establish
-which planner attempts reach publication.
+disjointness of all supplied intervals, cover pinned placements or identify
+which attempts reach publication in general.
