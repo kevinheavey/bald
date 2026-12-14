@@ -106,6 +106,7 @@ pub fn update_text(
         return Err(ReadError::Unsupported("expected one leading function anchor per changed code section".into()));
     }
     let mut updates = Locations::new();
+    let mut matched = BTreeSet::new();
     let mut added = BTreeMap::new();
     for sym in &image.symbols {
         let Some(group) = anchors.get(sym.name) else { continue };
@@ -134,6 +135,11 @@ pub fn update_text(
             || !address.is_multiple_of(align)
         {
             return Err(format!("inconsistent replacement function at {address:#x}").into());
+        }
+        // Distinct aliases can share an entry, but each input anchor
+        // can justify only one output symbol, even at the same address.
+        if !matched.insert((id, sym.name)) {
+            return Err("duplicate edited function symbol".into());
         }
         let location = Location { address, output };
         if let Some(previous) = updates.insert(id, location) {
