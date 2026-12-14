@@ -94,7 +94,6 @@ jobs:
             python3 scripts/verify-validator-cargo-build.py "${tools[@]}" --package "$package" \
               --json "$probes/$package-links.json"
           done
-          python3 scripts/verify-validator-cargo-graph.py "${tools[@]}" --json "$probes/graph.json"
           crate="$probes/ripgrep-14.1.1.crate"
           curl -fsSL --retry 3 -o "$crate" https://static.crates.io/crates/ripgrep/ripgrep-14.1.1.crate
           echo "f77b8032dc584527975f34aa5a897d0ef5a785573fda778771a614ff9da501d9  $crate" | sha256sum -c -
@@ -143,6 +142,9 @@ jobs:
             --snapshot target/ci-test/examples/link_snapshot
           probes="$(mktemp -d)"
           trap 'rm -rf "$probes"' EXIT
+          python3 scripts/verify-validator-cargo-graph.py --commit-crash \
+            --linker target/ci-test/bald-elf --validator target/ci-test/bald-validate \
+            --snapshot target/ci-test/examples/link_snapshot --json "$probes/graph.json"
           curl -fsSL --retry 3 -o "$probes/zlib.tar.gz" \
             https://deb.debian.org/debian/pool/main/z/zlib/zlib_1.3.dfsg+really1.3.1.orig.tar.gz
           # The harness verifies the pinned archive before extraction.

@@ -153,7 +153,7 @@ impl<'a> Copies<'a> {
         Ok(())
     }
 
-    fn ordered(&self, occupied: &Occupied<'_>, at: u64, atom: Atom<'_>) -> Option<u64> {
+    fn ordered(&self, occupied: &Occupied<'_>, bytes: &[u8], at: u64, atom: Atom<'_>) -> Option<u64> {
         let (&before, &prev) = occupied.range(..at).next_back()?;
         let (&after, &next) = occupied.range(at..).next()?;
         let start = before + prev.data.len() as u64;
@@ -162,7 +162,11 @@ impl<'a> Copies<'a> {
         (self.origin(prev, before) < origin
             && origin < self.origin(next, after)
             && start.checked_next_multiple_of(self.class(atom, at)) == Some(at)
-            && end.checked_next_multiple_of(self.class(next, after)) == Some(after))
+            && end.checked_next_multiple_of(self.class(next, after)) == Some(after)
+            // Both spellings can reach the same aligned neighbour, but
+            // alignment cannot explain a nonzero suffix of a longer one.
+            && bytes[start as usize..at as usize].iter().all(|&v| v == 0)
+            && bytes[end as usize..after as usize].iter().all(|&v| v == 0))
         .then_some(after)
     }
 
@@ -223,7 +227,7 @@ impl<'a> Copies<'a> {
                 let mut ordered = BTreeMap::new();
                 for (&slot, positions) in &sites {
                     for &at in positions {
-                        if let Some(end) = self.ordered(occupied, at, slot.0) {
+                        if let Some(end) = self.ordered(occupied, index.bytes, at, slot.0) {
                             ordered.entry(end).and_modify(|owner| *owner = None).or_insert(Some((at, slot)));
                         }
                     }
@@ -780,6 +784,47 @@ impl Copies<'_> {
         self.locations = locate(&required, self, out, plain)?;
         Ok(())
     }
+}
+
+#[test]
+fn aligned_neighbour_cannot_hide_a_nonzero_suffix() {
+    // A Rust link also contains stronger copies of each spelling.
+    // The leading six bytes leave the adjacent names unaligned.
+    let mut copies = Copies::default();
+    for (i, (data, alignment)) in [
+        (b"aaaaaa".as_slice(), 1),
+        (b".plt", 1),
+        (b".plt.got", 1),
+        (b"bb", 8),
+        (b".got", 1),
+        (b".plt", 4),
+        (b".got", 4),
+        (b".plt.got", 8),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        copies.record_constant(data, alignment, (0, i), 0);
+    }
+    let data = b"aaaaaa.plt.got\0\0bb";
+    let out = Section {
+        name: b".rodata",
+        kind: 1,
+        flags: 2,
+        addr: 0,
+        offset: 0,
+        size: data.len() as u64,
+        align: 8,
+        entsize: 0,
+        link: 0,
+        info: 0,
+        data,
+    };
+    let mut occupied = Occupied::from([(0, Atom::constant(b"aaaaaa")), (16, Atom::constant(b"bb"))]);
+    copies.claim(&mut occupied, &Index::new(&out, 0), &[]).unwrap();
+    assert_eq!(occupied[&6].data, b".plt.got");
+    assert_eq!(copies.lower.len(), 1);
+    assert_eq!(copies.lower[&(Atom::constant(b".plt.got"), 1)], 6);
 }
 
 #[test]

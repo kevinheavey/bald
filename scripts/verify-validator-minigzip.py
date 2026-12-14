@@ -9,7 +9,6 @@ import json
 import os
 from pathlib import Path
 import re
-import signal
 import subprocess
 import tarfile
 import tempfile
@@ -17,6 +16,7 @@ import tempfile
 from elf_facts import Elf
 from script_support import sha256_file
 from static_elf_verification import require
+from validator_interrupt import interrupt
 
 
 # Debian zlib_1.3.dfsg+really1.3.1.orig.tar.gz
@@ -55,34 +55,6 @@ def setup(args, cc, root):
     return work
 
 
-def interrupt(snapshot, driver, previous, dest, changed):
-    # Reuse exactly the previous compiler invocation, changing one input.
-    # link_snapshot intentionally strips crash hooks and rejects aborted
-    # links. Import the interrupted image before the next process can repair it.
-    manifest = previous / "manifest.json"
-    require(sha256_file(manifest) == previous.with_suffix(".pin").read_text().strip(), "changed predecessor")
-    expected = json.loads(manifest.read_bytes())
-    record = expected["record"]
-    work = changed.parent
-    require(record["cwd"] == str(work), "wrong replay directory")
-    digest = sha256_file(changed)
-    entry, = [row for row in expected["files"] if row["path"] == str(changed)]
-    require(entry["sha256"] != digest, "missing edit before interruption")
-    entry["sha256"] = digest
-    env = dict(record["environment"], BALD_INTERNAL_TEST_COMMIT_CRASH="1")
-    run = subprocess.run([driver, *record["argv"]], cwd=work, env=env, capture_output=True, timeout=60)
-    require(run.returncode == -signal.SIGABRT, f"expected interrupted commit: {run}")
-    require(sha256_file(changed) == digest, "input changed during interrupted link")
-    path = work / "record.json"
-    path.write_text(json.dumps(record))
-    pin = subprocess.check_output([snapshot, "import", dest, driver, path], cwd=work, timeout=60)
-    actual = json.loads((dest / "manifest.json").read_bytes())
-    require(expected["output_sha256"] != actual["output_sha256"], "interruption left stale image")
-    expected["output_sha256"] = actual["output_sha256"]
-    require(actual == expected, f"interruption changed more than {changed} and its linked image")
-    dest.with_suffix(".pin").write_bytes(pin)
-
-
 def build(args, root, work, stage, expected):
     source = work / "test" / "minigzip.c"
     if stage == 2:
@@ -106,7 +78,10 @@ def build(args, root, work, stage, expected):
         # directly so the compiler cannot remove the interrupted image.
         subprocess.run(["make", "-j2", "libz.a"], cwd=work, env=env, check=True,
                        stdout=subprocess.DEVNULL, timeout=120)
-        interrupt(args.snapshot, root / "ld.bfd", root / str(stage - 1), dest, work / "libz.a")
+        previous = root / str(stage - 1)
+        pin = interrupt(args.snapshot, root / "ld.bfd", previous, previous.with_suffix(".pin").read_text().strip(),
+                        dest, work / "libz.a")
+        dest.with_suffix(".pin").write_text(pin + "\n")
         return dest
     # Relink unchanged objects on recovery and no-op restarts.
     force = ["-W", "minigzip.o"] if expected == "null-link" or stage == 8 else []

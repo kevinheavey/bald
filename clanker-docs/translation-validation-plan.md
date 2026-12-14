@@ -537,13 +537,24 @@ expected type in each build. Restoring the macro recovered the pre-edit
 digests of every Cargo image and archive. Compiler code generation
 and the macro's semantics remain trusted.
 
-All **33 Cargo links** and **23 incremental publications** passed.
+All **33 Cargo links** and **23 ordinary incremental publications** passed.
 The CLI-only change used replacement. On both macro transitions
 `bald-bench` patched in place, `link_snapshot` used replacement and
 both `bald-validate` and `serde_derive` fell back to checked full links.
 The checker rejected 76 individual object mutations, 22 stale images,
 eight stale archives, four stale codegen units and two stale compiler
 metadata objects.
+
+The [interruption replay](../scripts/verify-validator-cargo-graph.py)
+added **ten publications** from the same captures. With the CLI updated
+and `link_snapshot` still using the old dependency, both programs gave
+the expected diagnostic for their own version. The second link aborted
+after writing the new image and before committing its cache. The checker
+verified that image before the next linker process started. Recovery
+required a full link with identical inputs, then a null link. Undoing the
+archive edit required a replacement for `link_snapshot`. Both consumers
+then restarted unchanged. This exercises the linker under interruption
+with Cargo inputs. It does not test interruption of Cargo's scheduler.
 
 Five of the incremental publications belong to the derive itself.
 A fresh rustc loaded each checked library with its matching captured
@@ -574,6 +585,23 @@ requires exactly five bytes for the decoded near jump. Both growth cases
 reject substituting the body size. On the larger case, glibc's `dladdr1`
 reported the corrected size at the same address and calls returned the
 same values. Only the dynamic size field and build ID changed.
+
+A second GCC provider history used one unchanged executable through
+three growth edits of two exported functions, a shrink, removal and
+restoration of a third export, and a null link. The client called both
+moved functions and used `dlsym` for the optional one. The validator
+rejected jumps to a retired body or another function, a skipped move,
+stale instructions and damage to unused loader and unwind storage.
+Retired code needs the last checked extension bounds. Retired tables
+and search rows need their last verified bytes, which may differ from
+the cold ones after a function moves.
+
+The Cargo build exposed another constant-pool ambiguity in the validator
+itself. A short `.plt` constant and the longer `.plt.got` could both
+reach the same aligned neighbour. The shorter spelling left nonzero
+bytes in the proposed padding. The [pool checker](../crates/bald-validate-pool/src/lib.rs)
+now checks both gaps before accepting an ordered witness. The preserved
+link verified 52,306 contributions and 160,841 relocation fields.
 
 A stale `struct Record` constant began with the complete bytes of a
 shorter, unrelated input. Consuming that prefix left the checker unable
@@ -880,9 +908,9 @@ rejection behavior.
 1. **Self-link.** Repeat the large structural histories on a dedicated
    runner. Measure retained memory and per-stage costs before setting
    budgets for scheduled checks.
-2. **Build coverage.** Edit a procedural macro itself and follow a change
-   in expanded code into its downstream links. Exercise interruption and
-   recovery during the two-consumer rebuild.
+2. **Build coverage.** Follow simultaneous edits to more than one
+   provider object through a client rebuild. Check renamed and versioned
+   exports and interruption during a change to the loader tables.
 3. **Application evidence.** Replay captured project links with their
    original flags and report blockers, validation costs and mutations
    separately from any benchmark times. Keep all seven application

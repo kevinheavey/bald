@@ -633,7 +633,7 @@ fn check_contents(
                 } else if let Padding::Hosted(_, _, Some(initial), _) = padding
                     && s.name == b".rela.dyn"
                 {
-                    initial.remaining(s)?
+                    initial.remaining(s, profile.shared)?
                 } else {
                     end(s.size, extra)?
                 };

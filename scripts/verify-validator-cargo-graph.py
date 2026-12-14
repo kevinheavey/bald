@@ -15,6 +15,7 @@ import tempfile
 
 from script_support import load_script, save_json, sha256_file
 from static_elf_verification import require
+from validator_interrupt import interrupt
 
 cargo = load_script("verify-validator-cargo-build.py")
 edits = load_script("verify-validator-cargo-edits.py")
@@ -255,7 +256,7 @@ def publications(args, driver, output, name, stages, *, stable_name=None):
     directory = args.work / name
     directory.mkdir()
     first = previous = baseline = None
-    last_digest = None
+    last_digest = previous_pin = None
     for label, (source, pin) in stages:
         original = pinned(source, pin)
         words, redirects, changed = materialize(source, original, directory, output, args.work / "target",
@@ -264,13 +265,24 @@ def publications(args, driver, output, name, stages, *, stable_name=None):
             first = words
         require(words == first, f"{name} changed command or input order")
         dest = directory / label
-        run = subprocess.run([args.snapshot, "run-edits", dest, driver, *words], cwd=directory,
-                             capture_output=True, text=True, timeout=args.timeout, check=True)
-        route, fallback = edits.check_route(label, run.stderr, False)
-        digest = run.stdout.strip()
+        if label == "interrupted":
+            check_delta(name, "dependency", changed)
+            archive, = changed
+            digest = interrupt(args.snapshot, driver, previous, previous_pin, dest, directory / archive)
+            route, fallback = "interrupted", None
+        else:
+            run = subprocess.run([args.snapshot, "run-edits", dest, driver, *words], cwd=directory,
+                                 capture_output=True, text=True, timeout=args.timeout, check=True)
+            route, fallback = edits.check_route(label, run.stderr, False)
+            digest = run.stdout.strip()
         saved = pinned(dest, digest)
         edits.check_observations(original, saved, redirects, {})
         require(saved["output_sha256"] == sha256_file(output), "unsealed incremental output")
+        if label == "recovery":
+            require(route == "startup" and not changed, f"expected full recovery, got {route}")
+            interrupted = pinned(previous, previous_pin)
+            interrupted["output_sha256"] = saved["output_sha256"]
+            require(interrupted == saved, "recovery changed inputs or command")
         if route == "startup":
             baseline = None
         row = cargo.capture.survey.replay(name, dest, digest, args, after=baseline)
@@ -279,11 +291,15 @@ def publications(args, driver, output, name, stages, *, stable_name=None):
                    cargo_pin=pin, fallback=fallback)
         if label in ("noop", "restart"):
             require(row["output_sha256"] == last_digest, "null link changed image")
+        elif label == "recovery":
+            # The interrupted output already has the new semantics. Only
+            # the image from before the edit is necessarily stale.
+            row["stale"] = reject_predecessor(args, directory / "cold", dest)
         elif previous:
             row["stale"] = reject_predecessor(args, previous, dest, baseline)
         if route == "startup":
             baseline = (dest, digest)
-        previous, last_digest = dest, row["output_sha256"]
+        previous, previous_pin, last_digest = dest, digest, row["output_sha256"]
         print(name, label, route, row["diagnostic"].splitlines()[0], flush=True)
         yield row
 
@@ -300,6 +316,56 @@ def incremental(args, driver, output, probe, name, stages):
         exercise(output, name, label, probe)
         history.append(row)
     return history
+
+
+def recover_consumers(args, driver, outputs, probe, histories):
+    # Replay just the shared dependency edit in publication order. Finish
+    # the first consumer, interrupt the second, then undo the edit in both.
+    # Use fresh outputs so the ordinary replace-link is still tested above.
+    root = outputs / "recovery"
+    root.mkdir()
+    streams = {}
+    for name in sorted(CONSUMERS):
+        stages = histories[name]
+        old = stages["leaf" if name == VALIDATOR else "noop"]
+        new = stages["dependency"]
+        sequence = [("cold", old)]
+        if name == SNAPSHOT:
+            sequence.extend([("interrupted", new), ("recovery", new), ("noop", new)])
+        else:
+            sequence.append(("dependency", new))
+        sequence.extend([("undo", old), ("restart", old)])
+        streams[name] = publications(args, driver, root / name, name, sequence)
+
+    result = []
+    latest = {}
+
+    def advance(name, stage):
+        row = next(streams[name])
+        require(row["stage"] == stage, f"unexpected recovery step {row}")
+        edit = stage in ("dependency", "interrupted", "undo")
+        check_delta(name, "dependency" if edit else stage, row["changed"])
+        if name == SNAPSHOT and stage == "undo":
+            require(row["route"] == "replace-link", "recovered cache failed the next replacement")
+        current = stage not in ("cold", "undo", "restart")
+        label = "dependency" if current else ("leaf" if name == VALIDATOR else "cold")
+        latest[name] = row["output_sha256"], label
+        # The other application must still have the last *verified* bytes
+        # and behavior, including at the mixed-version boundary.
+        for app, (digest, version) in latest.items():
+            require(sha256_file(root / app) == digest, f"{stage} disturbed {app}")
+            exercise(root / app, app, version, probe)
+        result.append(dict(row, consumer=name))
+
+    for name in sorted(CONSUMERS):
+        advance(name, "cold")
+    advance(VALIDATOR, "dependency")
+    for stage in ("interrupted", "recovery", "noop"):
+        advance(SNAPSHOT, stage)
+    for stage in ("undo", "restart"):
+        for name in sorted(CONSUMERS):
+            advance(name, stage)
+    return result
 
 
 def derive_history(args, driver, outputs, probe, stages, consumers, archives):
@@ -421,6 +487,8 @@ def verify(args, outputs):
     for name in sorted(APPS):
         report["incremental"][name] = incremental(args, driver, outputs / name, probe, name, histories[name])
         shutil.rmtree(args.work / name)
+    if args.commit_crash:
+        report["recovery"] = recover_consumers(args, driver, outputs, probe, histories)
     require(report["validator_sha256"] == sha256_file(args.validator), "validator changed")
     return report
 
@@ -430,6 +498,8 @@ def main():
     for name in ("linker", "snapshot", "validator", "json"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, help="parent for temporary incremental outputs, must allow edits")
+    parser.add_argument("--commit-crash", action="store_true",
+                        help="also interrupt the second consumer of an archive edit (requires bald-env/test-hooks)")
     parser.set_defaults(package=None, timeout=600, runs=0, share_inputs=False, replay_only=False)
     args = parser.parse_args()
     args.snapshot = args.snapshot.resolve(strict=True)
@@ -438,7 +508,7 @@ def main():
         report = verify(args, Path(outputs).resolve())
     save_json(args.json, report)
     print(sum(len(r["links"]) for r in report["stages"]), "Cargo links and",
-          sum(map(len, report["incremental"].values())), "incremental publications checked")
+          sum(map(len, report["incremental"].values())) + len(report.get("recovery", [])), "incremental publications checked")
 
 
 if __name__ == "__main__":

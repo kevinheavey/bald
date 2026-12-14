@@ -176,9 +176,7 @@ fn incremental_provider_keeps_a_verified_entry_for_an_existing_client() {
     }
 }
 
-fn incremental_provider(additions: usize) {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
+fn publisher<'a>(dir: &'a std::path::Path, flags: &'a [&str]) -> impl FnMut(&str, Option<&str>) -> Replay + 'a {
     let mut link = hosted::compiler(dir, "gcc", "bfd");
     link.args([
         "-B",
@@ -191,16 +189,13 @@ fn incremental_provider(additions: usize) {
         "libdemo.so",
         "provider.o",
     ]);
-    let mut publish = |route: &str, count: u8, grow: bool| {
-        if route != "null-link" {
-            let extra = "n+=counter;".repeat(if grow { additions } else { 0 });
-            let source = PROVIDER
-                .replace("counter=7", &format!("counter={count}"))
-                .replace("return n+1;", &format!("{extra}return n+1+counter;"));
+    move |route, source| {
+        if let Some(source) = source {
             fs::write(dir.join("provider.c"), source).unwrap();
             assert!(
                 Command::new("gcc")
                     .current_dir(dir)
+                    .args(flags)
                     .args(["-O2", "-ffunction-sections", "-fPIC", "-fsemantic-interposition", "-c", "provider.c"])
                     .status()
                     .unwrap()
@@ -211,11 +206,28 @@ fn incremental_provider(additions: usize) {
         let log = String::from_utf8_lossy(&result.stderr);
         assert!(result.status.success() && log.contains(&format!("{route}:")), "{log}");
         let pin = fs::read_to_string(dir.join("pin")).unwrap();
-        let bundle = dir.join(route);
-        fs::rename(dir.join("frozen"), &bundle).unwrap();
+        let bundle = dir.join("frozen");
         let saved = bald_validate_capture::replay(&bundle, pin.trim()).unwrap();
+        fs::remove_dir_all(bundle).unwrap();
         assert_eq!(saved.image, fs::read(dir.join("libdemo.so")).unwrap());
         saved
+    }
+}
+
+fn incremental_provider(additions: usize) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let mut link = publisher(dir, &[]);
+    let mut publish = |route: &str, count: u8, grow: bool| {
+        if route != "null-link" {
+            let extra = "n+=counter;".repeat(if grow { additions } else { 0 });
+            let source = PROVIDER
+                .replace("counter=7", &format!("counter={count}"))
+                .replace("return n+1;", &format!("{extra}return n+1+counter;"));
+            link(route, Some(&source))
+        } else {
+            link(route, None)
+        }
     };
     let cold = publish("startup", 7, false);
     let mut history = bald_validate::HostedHistory::start(&cold).unwrap();
@@ -286,4 +298,142 @@ fn incremental_provider(additions: usize) {
     moved.image[size_at..size_at + 8].copy_from_slice(&5u64.to_le_bytes());
     history.validate(&moved).unwrap();
     run(53 + 9 * additions as u32);
+}
+
+fn section<'a>(image: &'a [u8], name: &[u8]) -> bald_validate_elf::Section<'a> {
+    *bald_validate_elf::parse_pie(image).unwrap().sections.iter().find(|s| s.name == name).unwrap()
+}
+
+fn slot(image: &[u8], name: &[u8]) -> (u64, u64) {
+    let elf = bald_validate_elf::parse_pie(image).unwrap();
+    let symbol = elf.symbols.iter().find(|s| s.name == name).unwrap();
+    (symbol.value, symbol.size)
+}
+
+fn damage(history: &mut bald_validate::HostedHistory, link: &mut Replay, offset: u64, bytes: &[u8], reason: &str) {
+    let range = offset as usize..offset as usize + bytes.len();
+    let old = link.image[range.clone()].to_vec();
+    assert_ne!(old, bytes);
+    link.image[range.clone()].copy_from_slice(bytes);
+    let err = history.validate(link).unwrap_err();
+    assert!(matches!(&err, Error::Contradiction(s) if s.contains(reason)), "expected {reason}, got {err}");
+    link.image[range].copy_from_slice(&old);
+}
+
+#[test]
+#[ignore = "requires GCC, glibc, Bald and the link_snapshot example"]
+fn two_exports_move_again_before_a_third_is_removed_and_restored() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    // Keep constructors in the ordinary text class for the section-count edit.
+    let mut publish = publisher(dir, &["-fno-reorder-functions"]);
+    let source = |n: usize, spare: bool| {
+        let add = "n+=counter;".repeat(n);
+        let spare = if spare { "int spare(int n){return n+3;}" } else { "" };
+        format!(
+            r#"
+#include <stdio.h>
+volatile int counter=9;
+__attribute__((noinline)) int plus(int n){{{add}return n+1+counter;}}
+__attribute__((noinline)) int second(int n){{{add}return n+3+counter;}}
+__attribute__((constructor)) static void open_library(void){{ puts("init"); }}
+__attribute__((destructor)) static void close_library(void){{ puts("fini"); }}
+int answer(int value){{ return plus(value)+second(value)+counter; }}
+{spare}
+"#
+        )
+    };
+    let cold = publish("startup", Some(&source(0, true)));
+    let mut history = bald_validate::HostedHistory::start(&cold).unwrap();
+    let client = tempfile::tempdir().unwrap();
+    fs::write(client.path().join("libdemo.so"), &cold.image).unwrap();
+    let main = r#"
+#include <dlfcn.h>
+#include <stdio.h>
+extern int answer(int);
+int main(void) {
+    int (*optional)(int) = dlsym(RTLD_DEFAULT, "spare");
+    printf("%d %d\n", answer(34), optional ? optional(6) : -1);
+}
+"#;
+    let app = hosted::capture(client.path(), "gcc", "bfd", main, &["-fPIE", "-pie", "./libdemo.so"]);
+    validate_invocation(&app.invocation, &app.image).unwrap();
+    let run = |n: usize, spare: bool| {
+        let result = Command::new(client.path().join("app")).env_clear().env("LD_LIBRARY_PATH", dir).output().unwrap();
+        assert!(result.status.success(), "{result:?}");
+        let expected = format!("init\n{} {}\nfini\n", 99 + 18 * n, if spare { 9 } else { -1 });
+        assert_eq!(result.stdout, expected.as_bytes());
+    };
+    run(0, true);
+    let entry = slot(&cold.image, b"plus").0;
+    let text = section(&cold.image, b".text");
+    let jump = text.offset + entry - text.addr;
+    let mut previous = cold.image.clone();
+    for n in [4, 12, 25, 1] {
+        let mut edit = publish("replace-link", Some(&source(n, true)));
+        let (new, size) = slot(&edit.image, b"plus");
+        let (other, _) = slot(&edit.image, b"second");
+        let (old, _) = slot(&previous, b"plus");
+        let ext = section(&edit.image, b".bald.text");
+        let (start, offset, tail) = (ext.addr, ext.offset, ext.offset + ext.size - 1);
+        assert!(new >= start && other >= start && new != other);
+        if n == 12 {
+            // Trap fill alone cannot justify a missing generation.
+            let mut skipped = bald_validate::HostedHistory::start(&cold).unwrap();
+            let err = skipped.validate(&edit).unwrap_err();
+            assert!(
+                matches!(&err, Error::Contradiction(s) if s.contains("invalid replacement text extension")),
+                "{err}"
+            );
+        }
+        if n == 12 || n == 25 {
+            assert_ne!(old, new);
+            assert_ne!(slot(&previous, b"second").0, other);
+            for wrong in [old, other] {
+                let rel = i32::try_from(wrong - (entry + 5)).unwrap();
+                damage(&mut history, &mut edit, jump + 1, &rel.to_le_bytes(), "invalid forwarding jump");
+            }
+            let retired = offset + old - start;
+            assert_eq!(edit.image[retired as usize], 0xcc);
+            damage(&mut history, &mut edit, retired, &[previous[retired as usize]], "retired shared code");
+        }
+        if n == 1 {
+            assert!(size < slot(&previous, b"plus").1);
+            damage(&mut history, &mut edit, tail, &[0x90], "retired shared code");
+        }
+        history.validate(&edit).unwrap();
+        run(n, true);
+        previous = edit.image;
+    }
+    let old_symbols = section(&previous, b".dynsym");
+    let old_header = section(&previous, b".eh_frame_hdr");
+    let mut removed = publish("replace-link", Some(&source(1, false)));
+    let strings = section(&removed.image, b".dynstr");
+    let unused = strings.offset + strings.data.windows(6).position(|s| s == b"spare\0").unwrap() as u64;
+    let symbols = section(&removed.image, b".dynsym").offset;
+    assert_ne!(symbols, old_symbols.offset);
+    let header = section(&removed.image, b".eh_frame_hdr");
+    assert_eq!(header.size + 8, old_header.size);
+    let retired_row = header.offset + header.size;
+    for (site, why) in [
+        (old_symbols.offset, "retired dynamic tables"),
+        (unused, "unexplained client dynamic string"),
+        (retired_row, "retired frame search rows"),
+    ] {
+        let bad = removed.image[site as usize] ^ 1;
+        damage(&mut history, &mut removed, site, &[bad], why);
+    }
+    history.validate(&removed).unwrap();
+    run(1, false);
+    let mut restored = publish("replace-link", Some(&source(1, true)));
+    let table = section(&restored.image, b".dynsym");
+    assert_eq!(table.offset, symbols);
+    let spare = table.offset + table.size;
+    damage(&mut history, &mut restored, spare, &[1], "unexplained bytes in loader table reserve");
+    history.validate(&restored).unwrap();
+    run(1, true);
+    let restart = publish("null-link", None);
+    assert_eq!(restored.image, restart.image);
+    history.validate(&restart).unwrap();
+    run(1, true);
 }

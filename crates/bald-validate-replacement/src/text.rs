@@ -184,18 +184,35 @@ pub fn update_text(
             return Err(format!("unexplained released code at {:#x}", text.addr + start).into());
         }
     }
-    // Extensions grow consecutively. Admit only required alignment gaps.
+    // A later DSO replacement can repack the previously checked range
+    // and append to it. Retired bytes must trap. Beyond the old end
+    // there is still no license for gaps other than required alignment.
+    let end = extension.addr + extension.size;
+    let prior_end = match previous.prior_text() {
+        Some((base, size)) if base == extension.addr && size <= extension.size => base + size,
+        Some(_) => return Err("changed shared text reservation".into()),
+        None => extension.addr,
+    };
+    let gap = |a: u64, b: u64| &extension.data[(a - extension.addr) as usize..(b - extension.addr) as usize];
     let mut cursor = extension.addr;
     for (address, (size, align)) in added {
-        if cursor.checked_next_multiple_of(align) != Some(address)
-            || address.checked_add(size).is_none_or(|end| end > extension.addr + extension.size)
-            || !code_alignment_padding(
-                &extension.data[(cursor - extension.addr) as usize..(address - extension.addr) as usize],
-            )
-        {
+        if address < cursor || address.checked_add(size).is_none_or(|limit| limit > end) {
+            return Err("invalid replacement text extension".into());
+        }
+        let start = cursor.max(prior_end.min(address));
+        if gap(cursor, start).iter().any(|&b| b != 0xcc) {
+            return Err("unexplained retired shared code".into());
+        }
+        if start.checked_next_multiple_of(align) != Some(address) || !code_alignment_padding(gap(start, address)) {
             return Err("invalid replacement text extension".into());
         }
         cursor = address + size;
+    }
+    if cursor < prior_end {
+        if gap(cursor, prior_end).iter().any(|&b| b != 0xcc) {
+            return Err("unexplained retired shared code".into());
+        }
+        cursor = prior_end;
     }
     if cursor != extension.addr + extension.size {
         // A single new imported call may have an 8-byte eager jump

@@ -291,8 +291,20 @@ impl Layout {
         text: &mut BTreeMap<usize, Released>,
         plugin: bool,
     ) -> Result<Self, Error> {
-        if !plugin && !bald_validate_elf::dynamic::is_client(image) {
+        if !plugin && text.is_empty() && !bald_validate_elf::dynamic::is_client(image) {
             return Ok(self);
+        }
+        // An uncollected DSO with a single edited object retains input
+        // order. Rebuild only the ordinary text groups for its old slots.
+        if !text.is_empty() && self.groups.is_empty() && self.gnu {
+            for (&(file, section), &(name, _)) in &self.offsets {
+                if name == b".text" {
+                    if family(objects[file].sections[section].name) != Some(name) {
+                        return Err(Error::Unsupported("special text class in edited provider".into()));
+                    }
+                    self.groups.entry((name, 4, file)).or_default().push(section);
+                }
+            }
         }
         // NOBITS has no file padding to inspect. Prefer ordinary placement
         // if its rounded extent fits, otherwise try exactly one alternative
