@@ -350,15 +350,15 @@ pub fn select_with<'a>(mode: Mode, inputs: &[Input<'a>], entry: Option<&'a [u8]>
     ordered(mode, inputs, Some(entry.unwrap_or(b"_start")), None, None)
 }
 
-/// Same static policy as select_with, retaining the exact operand and member
-/// supplying each selected object for diagnostics.
+/// Select without DSO inputs and retain the supplying operand and member.
+/// An executable supplies its resolved entry name. A library has no entry demand.
 pub fn attributed<'a>(
     mode: Mode,
     inputs: &[Input<'a>],
     entry: Option<&'a [u8]>,
 ) -> Result<dynamic::Selection<'a>, Error> {
     let mut owners = Vec::new();
-    let objects = ordered(mode, inputs, Some(entry.unwrap_or(b"_start")), None, Some(&mut owners))?;
+    let objects = ordered(mode, inputs, entry, None, Some(&mut owners))?;
     Ok(dynamic::Selection { objects, owners, shared: Vec::new() })
 }
 

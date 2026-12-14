@@ -86,3 +86,61 @@ fn lookup_and_code_must_agree_with_the_same_input() {
         Err(Error::Contradiction(_))
     ));
 }
+
+#[test]
+fn shared_archive_origins_have_no_implicit_entry() {
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let entry = ".text\n.globl _start\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n";
+    let source = ".text\n.globl api\n.type api,@function\napi: mov $1,%eax\nret\n.size api,.-api\n.section .note.GNU-stack,\"\",@progbits\n";
+    assemble(dir, "start.o", entry);
+    run(dir, Command::new("ar").args(["rcs", "lazy.a", "start.o"]));
+    for (archive, flags, thin) in [("lib.a", "rcs", false), ("thin.a", "rcsT", true)] {
+        assemble(dir, "api.o", source);
+        run(dir, Command::new("ar").args([flags, archive, "api.o"]));
+        let args = [
+            "--no-fork",
+            "--no-incremental",
+            "-shared",
+            "--hash-style=both",
+            "-soname",
+            "libapi.so",
+            "--build-id=none",
+            "-o",
+            "out",
+            "lazy.a",
+            "--whole-archive",
+            archive,
+            "--no-whole-archive",
+        ];
+        let ld = dir.join("ld.bfd");
+        if !ld.exists() {
+            std::os::unix::fs::symlink(fs::canonicalize(&linker).unwrap(), &ld).unwrap();
+        }
+        run(dir, Command::new(&ld).args(args));
+        let report = |code| {
+            let result = Command::new(env!("CARGO_BIN_EXE_bald-validate"))
+                .current_dir(dir)
+                .args(["--json", "--invocation", "ld.bfd"])
+                .args(args)
+                .output()
+                .unwrap();
+            assert_eq!(result.status.code(), Some(code), "{result:?}");
+            let verdict: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+            let origins = verdict["profile"]["origins"].as_array().unwrap();
+            assert_eq!(origins.len(), 1);
+            assert_eq!(origins[0]["operand"], 1);
+            assert_eq!(origins[0]["archive_member"]["name"], "api.o");
+            assert_eq!(origins[0]["archive_member"]["thin"], thin);
+            assert!(verdict["malformed_input"].is_null());
+            verdict
+        };
+        assert_eq!(report(0)["status"], "verified");
+        assemble(dir, "api.o", &source.replace("$1", "$2"));
+        if !thin {
+            run(dir, Command::new("ar").args([flags, archive, "api.o"]));
+        }
+        assert_eq!(report(1)["status"], "contradiction");
+    }
+}

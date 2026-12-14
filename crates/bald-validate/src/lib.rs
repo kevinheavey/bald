@@ -194,7 +194,7 @@ fn command(cmd: &Invocation, image: &[u8], initial: Option<retired::Pass<'_>>) -
     }
     if cmd.shared && (cmd.no_incremental || cmd.incremental) && cmd.entry.is_none() {
         let request = hosted::library_request(cmd).map_err(output_error)?;
-        let inputs: Vec<_> = cmd.inputs.iter().map(|i| i.bytes.as_ref()).collect();
+        let inputs = bald_validate_invocation::select_with_origins(cmd)?.objects;
         return validate_library(&options, &inputs, image, request).map(|(c, _)| c);
     }
     hosted::executable(cmd, image).map_err(output_error)?;

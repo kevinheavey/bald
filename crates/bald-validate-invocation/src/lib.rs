@@ -410,7 +410,8 @@ pub fn select_with_origins(cmd: &Invocation) -> Result<DynamicInputs<'_>, bald_v
         return select_dynamic(cmd);
     }
     let (mode, files) = archive_arguments(cmd);
-    let selected = bald_validate_archive::attributed(mode, &files, cmd.entry.as_deref().map(str::as_bytes))?;
+    let entry = cmd.entry.as_deref().or((!cmd.shared).then_some("_start"));
+    let selected = bald_validate_archive::attributed(mode, &files, entry.map(str::as_bytes))?;
     attributed(cmd, selected)
 }
 

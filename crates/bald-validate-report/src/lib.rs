@@ -104,26 +104,22 @@ impl Report {
         });
         self.required.push("invocation");
         self.obligations(cmd.gc_sections, cmd.icf.is_some(), cmd.emit_relocs, cmd.uses_dsos() || cmd.shared || cmd.pie);
-        let objects = if !cmd.shared || cmd.uses_dsos() {
-            select_with_origins(cmd).map(|v| {
-                self.profile["origins"] = Value::Array(
-                    v.owners
-                        .iter()
-                        .map(|o| {
-                            json!({
-                                "operand":o.position, "path":o.path.to_str(),
-                                "archive_member":o.member.as_ref().map(|(index,name,thin)|json!({
-                                    "index":index,"name":String::from_utf8_lossy(name),"thin":thin
-                                }))
-                            })
+        let objects = select_with_origins(cmd).map(|v| {
+            self.profile["origins"] = Value::Array(
+                v.owners
+                    .iter()
+                    .map(|o| {
+                        json!({
+                            "operand":o.position, "path":o.path.to_str(),
+                            "archive_member":o.member.as_ref().map(|(index,name,thin)|json!({
+                                "index":index,"name":String::from_utf8_lossy(name),"thin":thin
+                            }))
                         })
-                        .collect(),
-                );
-                v.objects
-            })
-        } else {
-            Ok(cmd.inputs.iter().map(|i| i.bytes.as_ref()).collect())
-        };
+                    })
+                    .collect(),
+            );
+            v.objects
+        });
         self.inventory(objects.ok().as_deref(), image);
     }
 
