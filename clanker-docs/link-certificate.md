@@ -80,9 +80,19 @@ a stale pointer even if the caller, pointer and target all moved.
   minimum. Both agree on the observations.
 * Existing [Rust movement proofs](static-relink-closure.md) cover
   publication, dependency lookup and field writing. They use specific
-  cache and ELF contracts. The Rust binding induction step and Lean
-  prefix summary agree by inspection. There is no automated transfer of
-  arbitrary Kani conclusions into Lean.
+  cache and ELF contracts. There is no automated transfer of arbitrary
+  Kani conclusions into Lean.
+* [Rust binding](link-binding-mir.md) and [field repair](link-repair-mir.md)
+  now use translations of the pinned compiler's MIR. The combined
+  [step_eq](../verification/LinkBindingRepair.lean) proves agreement with
+  the Lean revision policy, including route, bytes and cache. Replay runs
+  this step. The proof assumes effective load order and uses the Lean
+  planner for live fields, dependencies and reuse.
+* [Driver dispatch](link-dispatch.md) checks normal Rust control flow.
+  Only a fast decline can lead to full expansion. Some errors propagate
+  directly, including a map replay failure after a successful patch.
+  The proof checks which services are called. Their disk effects remain
+  separate obligations.
 
 ## Limits and reproduction
 

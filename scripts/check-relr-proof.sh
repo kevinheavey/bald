@@ -33,12 +33,20 @@ export LEAN_PATH="$out"
         LinkResolve LinkResolveArchive LinkResolveCorrect LinkResolveSections LinkResolveVisibility \
         LinkResolveContract LinkResolveExamples LinkLayout LinkLayoutClosure LinkLayoutThunk \
         LinkPlan LinkHistory LinkResolveTargets LinkObjects LinkAudit LinkForward LinkCertificate \
-        LinkAr LinkConfig LinkInvocation LinkDependencies LinkSnapshot LinkUnwind; do
+        LinkAr LinkConfig LinkInvocation LinkDependencies LinkSnapshot LinkUnwind \
+        LinkBindingMir LinkBinding LinkRepairMir LinkRepair LinkBindingRepair \
+        LinkDispatchMir LinkDispatch; do
         lean -DwarningAsError=true -o "$out/$module.olean" "$module.lean"
     done
 )
 # All generated inputs to the kernel must agree with the pinned compiler.
 # Request a fresh MIR path each time, even with a warm Cargo target.
+for crate in fast-relink elf-relink elf-driver; do
+    cargo rustc --locked --lib -p "bald-$crate" -- --emit="mir=$out/$crate.mir"
+done
+python3 verification/link_dispatch.py "$out"
+python3 verification/link_binding_mir.py --check
+python3 verification/link_repair_mir.py --check --mutations
 for crate in elf image relr tables spans plan; do
     cargo rustc --locked --lib -p "bald-elf-replace-$crate" -- --emit="mir=$out/$crate.mir"
 done

@@ -1,3 +1,4 @@
+import LinkBindingRepair
 import LinkSnapshot
 import LinkDependencies
 import LinkUnwind
@@ -60,7 +61,7 @@ def main : IO Unit := do
     let reference ← check freshPath job objects
     let rev : Revision := ⟨job.source, result.layout, result.image.size, reference.layout,
       reference.image.size, route != "full", cold⟩
-    let (choice,next) := step st rev
+    let (choice,next) := LinkBindingRepair.stepMir st rev
     unless choice == (if rev.reuse then .patch else .full) &&
         observations result == observations reference &&
         observations next.out == observations reference do
@@ -70,11 +71,11 @@ def main : IO Unit := do
       -- Keep these old and poisoned rows in front of later generations.
       cold := newCache.map (fun r => {r with result := none}) ++ newCache
       let damaged := {rev with proposed := [], size := 0, reuse := true, external := cold}
-      let (retried,rebuilt) := step st damaged
+      let (retried,rebuilt) := LinkBindingRepair.stepMir st damaged
       unless retried == .full && observations rebuilt.out == observations result do
         throw (IO.userError "missing placement did not retry the fresh layout")
       let noRoom := {damaged with fallback := [], fullSize := 0}
-      unless (step st noRoom).1 == .refused do
+      unless (LinkBindingRepair.stepMir st noRoom).1 == .refused do
         throw (IO.userError "missing both placements should decline")
       unless newCache.any (fun r => r.result.isSome) &&
           newCache.all (fun r => cached job.source.input cold r.key == r.result) do
