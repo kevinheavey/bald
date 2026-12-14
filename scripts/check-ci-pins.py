@@ -29,6 +29,8 @@ SETUP = "./.github/actions/pinned-ubuntu"
 OTHER_SETUP = {"macos": "./.github/actions/pinned-macos", "windows": "./.github/actions/pinned-windows"}
 # (workflow, job): why the job runs on the runner image itself.
 UNPINNED = {
+    ("ci-images.yml", "publish"): "uses the host Docker daemon to build pinned images",
+    ("ci-images.yml", "pull"): "times pulling the just-built digests on clean hosts",
     ("ci.yml", "duplicates"): "runs only a pinned Node and uv; no toolchain shapes its report",
     ("kani.yml", "plan"): "selects proofs using Git and Python's standard library; only the pinned jobs build and run them",
     ("ci-linux.yml", "newer-llvm"): "tests against the newest apt.llvm.org release by design",
@@ -71,6 +73,9 @@ def fuzz_matrix_problems():
 
 def problems():
     found = fuzz_matrix_problems()
+    dockerfile = (ROOT / ".github/ci-images/Dockerfile").read_text()
+    if dockerfile.splitlines()[0] != f"FROM {IMAGE} AS base":
+        found.append(f"CI images must start from {IMAGE}")
     for path in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
         jobs = (yaml.safe_load(path.read_text()) or {}).get("jobs") or {}
         for name, job in jobs.items():
