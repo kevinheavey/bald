@@ -868,7 +868,7 @@ dependencies = [
 
 [[package]]
 name = "bald-atomic-write"
-version = "2.2.0"
+version = "2.3.0"
 dependencies = [
  "bald-output-rename",
  "bald-path-exchange",
@@ -969,7 +969,7 @@ dependencies = [
 
 [[package]]
 name = "bald-cache-path-policy"
-version = "10.0.0"
+version = "10.1.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -1495,7 +1495,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-elf-i386"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "bald-elf-types",
  "bald-indexed-names",
@@ -2875,7 +2875,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-bin-attrs"
-version = "9.0.0"
+version = "9.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -3581,7 +3581,7 @@ dependencies = [
 
 [[package]]
 name = "bald-native-argv"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "bald-env",
  "bald-input-file-name",
@@ -3674,7 +3674,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-renamed"
-version = "8.0.0"
+version = "8.1.0"
 dependencies = [
  "bald-input-cache-format",
  "bald-input-cache-io",
@@ -4200,7 +4200,7 @@ dependencies = [
 
 [[package]]
 name = "bald-relink-args"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "bald-env",
  "bald-input-name",
@@ -4918,7 +4918,7 @@ dependencies = [
 
 [[package]]
 name = "bald-special-output"
-version = "4.0.0"
+version = "4.1.0"
 dependencies = [
  "anyhow",
  "bald-error",
@@ -5178,7 +5178,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-archive"
-version = "2.0.1"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "bald-input-archive",
@@ -5913,7 +5913,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-load-order"
-version = "4.1.0"
+version = "4.2.0"
 dependencies = [
  "bald-wasm-signature-variants",
  "twox-hash",
@@ -6016,7 +6016,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-object"
-version = "8.0.0"
+version = "8.1.0"
 dependencies = [
  "anyhow",
  "bald-par",
@@ -6377,7 +6377,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-room"
-version = "2.0.0"
+version = "2.1.0"
 
 [[package]]
 name = "bald-wasm-runtime"

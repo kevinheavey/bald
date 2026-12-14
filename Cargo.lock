@@ -1170,7 +1170,7 @@ dependencies = [
 
 [[package]]
 name = "bald-atomic-write"
-version = "2.2.0"
+version = "2.3.0"
 dependencies = [
  "bald-output-rename",
  "bald-par",
@@ -1384,7 +1384,7 @@ dependencies = [
 
 [[package]]
 name = "bald-cache-path-policy"
-version = "10.0.0"
+version = "10.1.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -2794,7 +2794,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-i386"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "bald-elf-types",
  "bald-indexed-names",
@@ -3391,7 +3391,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-relr"
-version = "1.1.0"
+version = "1.2.0"
 
 [[package]]
 name = "bald-elf-replace"
@@ -3571,7 +3571,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-copies"
-version = "9.0.0"
+version = "9.1.0"
 dependencies = [
  "bald-elf-replace-elf",
  "bald-elf-replace-object",
@@ -4373,7 +4373,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-relr"
-version = "8.0.0"
+version = "8.1.0"
 dependencies = [
  "bald-elf-relr",
  "bald-elf-replace-elf",
@@ -5131,7 +5131,7 @@ dependencies = [
 
 [[package]]
 name = "bald-gc-state"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "bald-elf-types",
@@ -6121,7 +6121,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-libsearch"
-version = "7.0.0"
+version = "7.1.0"
 dependencies = [
  "anyhow",
  "bald-ar",
@@ -7301,7 +7301,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-bin-attrs"
-version = "9.0.0"
+version = "9.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -7687,7 +7687,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-bin-sframe"
-version = "10.0.0"
+version = "10.1.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -10369,7 +10369,7 @@ dependencies = [
 
 [[package]]
 name = "bald-lto-input-fd"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "anyhow",
  "bald-input-name",
@@ -11049,7 +11049,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-eh-prune"
-version = "4.0.0"
+version = "4.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -12505,7 +12505,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-symtab-events"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "bald-macho-names",
  "bald-macho-types",
@@ -12587,7 +12587,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-unwind"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -12767,7 +12767,7 @@ dependencies = [
 
 [[package]]
 name = "bald-native-argv"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "bald-env",
  "bald-input-file-name",
@@ -14738,7 +14738,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-renamed"
-version = "8.0.0"
+version = "8.1.0"
 dependencies = [
  "bald-input-cache-format",
  "bald-input-cache-io",
@@ -15787,7 +15787,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-driver-inputs"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -16219,7 +16219,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-scan"
-version = "21.0.0"
+version = "21.1.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -19119,7 +19119,7 @@ dependencies = [
 
 [[package]]
 name = "bald-relink-args"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "bald-env",
  "bald-input-name",
@@ -21589,7 +21589,7 @@ dependencies = [
 
 [[package]]
 name = "bald-special-output"
-version = "4.0.0"
+version = "4.1.0"
 dependencies = [
  "anyhow",
  "bald-error",
@@ -22913,7 +22913,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-archive"
-version = "2.0.1"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "bald-input-archive",
@@ -23683,7 +23683,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-load-order"
-version = "4.1.0"
+version = "4.2.0"
 dependencies = [
  "bald-wasm-signature-variants",
  "twox-hash",
@@ -23795,7 +23795,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-object"
-version = "8.0.0"
+version = "8.1.0"
 dependencies = [
  "anyhow",
  "bald-par",
@@ -24164,7 +24164,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-room"
-version = "2.0.0"
+version = "2.1.0"
 
 [[package]]
 name = "bald-wasm-runtime"
