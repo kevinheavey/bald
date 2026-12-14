@@ -275,6 +275,7 @@ pub struct Options<'a> {
     pub gc: bool,
     pub mode: bald_validate_pie::Mode,
     pub exports: executable::Exports<'a>,
+    pub prior_strings: &'a [u8],
 }
 
 /// All direct objects precede the supplied libraries. Call after mapping
@@ -287,7 +288,7 @@ pub fn check<'a>(
     request: Request<'_>,
     options: Options<'_>,
 ) -> Result<Client<'a>, ReadError> {
-    let Options { tls_spare, reserved, lld, gc, mode, mut exports, main, stub } = options;
+    let Options { tls_spare, reserved, lld, gc, mode, mut exports, main, stub, prior_strings } = options;
     if main.is_some_and(|id| exports.roots().any(|e| e == id)) {
         return Err(ReadError::Unsupported("exported forwarded main".into()));
     }
@@ -449,7 +450,10 @@ pub fn check<'a>(
     if !expected.is_empty() {
         return Err("missing client import".into());
     }
-    if view.strings.data.split(|&b| b == 0).any(|s| !s.is_empty() && !names.contains(s)) {
+    // Removing an export can leave an unused name at its old offset.
+    // Every live name above was checked independently of this prefix.
+    let fresh = view.strings.data.strip_prefix(prior_strings).unwrap_or(view.strings.data);
+    if fresh.split(|&b| b == 0).any(|s| !s.is_empty() && !names.contains(s)) {
         return Err("unexplained client dynamic string".into());
     }
     let (relatives, packed, trailing, mixed) = rebases::check(objects, image, &mut view, &address, mode, &client)?;

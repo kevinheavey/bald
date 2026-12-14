@@ -315,6 +315,33 @@ must report `struct Probe`, then `record Probe`, then `struct Probe` again.
 The probe itself uses the system linker and serves as a behavior check.
 The report records full fallbacks separately from fast relinks.
 
+Add `--commit-crash` with a test-hook linker to replay the shared
+archive edit across both consumers in publication order. The deep
+workflow uses the following build.
+
+```sh
+cargo build --locked --profile ci-test -p bald-elf -p bald-env \
+    --no-default-features --features bald-env/test-hooks
+python3 scripts/verify-validator-cargo-graph.py --commit-crash \
+    --linker target/ci-test/bald-elf --snapshot "$snapshot" \
+    --validator "$validator" --json /tmp/graph-recovery.json
+```
+
+The ten additional publications appear under `recovery`. Both applications
+start with the old archive. The CLI already contains its private edit.
+After publishing the CLI with the new archive, the harness interrupts
+`link_snapshot` just before Bald commits its cache. It requires SIGABRT,
+seals the changed image with the same driver and input observations, and
+validates it before another linker process can repair it. The next link
+must decline the cache, perform a full link with identical inputs and
+reject the pre-edit image. A null link follows. Reversing the archive
+edit must then replace `link_snapshot` incrementally. Both programs must
+restart without relinking. Every step checks each published executable's
+digest and diagnostic, including while they use different archive versions.
+This tests Bald's individual publications from trusted Cargo captures.
+Cargo itself is never interrupted and no atomic update across applications
+is assumed.
+
 The Rust compiler and Cargo remain trusted. This checks the native links
 and their observed inputs. It does not prove code generation, macro
 expansion or the correctness of the build scheduler.

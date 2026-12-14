@@ -100,8 +100,10 @@ pub fn spare(
     {
         return Err("invalid hosted re-placement segment".into());
     }
-    if index == 1 && moved.is_some() {
-        return tables::extensions(p, s, image, extra);
+    if index == 1
+        && let Some(initial) = moved
+    {
+        return tables::extensions(initial, p, s, image, extra);
     }
     if !extra.is_empty() {
         return Err("unexplained hosted spare sections".into());

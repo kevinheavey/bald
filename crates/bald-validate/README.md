@@ -474,7 +474,11 @@ Three executables must show the current generated diagnostic in both
 Cargo builds and separate incremental links made with the captured
 codegen units and archives. Replays must reject the preceding image
 and individually substituted stale inputs. Unrelated native artifacts
-must keep their digests.
+must keep their digests. In the separate `--commit-crash` replay, the
+first consumer finishes before the second aborts during cache commit.
+The checker validates the interrupted publication, full recovery with
+identical inputs, the next replacement and unchanged restarts. It also
+checks that the other consumer retains its verified bytes and behavior.
 
 The [ripgrep campaign](../../scripts/validator-corpus.md#verify-every-native-link-across-ripgrep-edits)
 follows a CLI edit and a dependency change through dev and release builds.
@@ -499,10 +503,26 @@ and the caller's use of the PLT. In this x86-64 profile the dynamic
 symbol must cover exactly the five-byte near jump at the original entry.
 The ordinary symbol must cover the complete body at its new address.
 A body-sized dynamic symbol is rejected even if it fits inside `.text`.
-Multi-function slots and arbitrary chains of retired bodies are outside
-this case. A library with neither a following exception table nor a CRT
-ABI note must end the unwind reservation exactly at the end of its
-read-only load.
+Repeated moves may reuse the verified extension or append aligned
+bodies to it. Each forwarding jump must still go directly to the current
+same-name body. Retired bytes in the previous extent must trap. The
+checker stages new bounds and table evidence until the entire publication
+passes. A rejected edit cannot supply evidence for a subsequent one.
+
+A second history moves two exports, shrinks them, then removes and
+restores a third. Its original executable checks each publication in a
+fresh process, including optional lookup with `dlsym`. The section-count
+change covers one changed object with ordinary text sections and a
+stable non-code layout. The four relocated loader tables retain their
+first reservations. Unused names can persist in an exact prefix of the
+last verified string table. Live names, hash entries, symbol records and
+references are checked against current inputs. Retired loader bytes and
+unwind search rows must match the last verified publication.
+
+Multiple functions per forwarded slot, chains of jumps and arbitrary
+changes to the set of input files remain outside this case. A library
+with neither a following exception table nor a CRT ABI note must end
+the unwind reservation at the end of its read-only load.
 
 ### Hosted GNU replacements
 

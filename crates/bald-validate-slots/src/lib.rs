@@ -40,6 +40,10 @@ fn compatible_pool(a: Section<'_>, b: Section<'_>) -> bool {
 /// later publications. Unselected input buffers can be released.
 pub struct Baseline {
     copies: Copies,
+    // Address and length of the last checked DSO code extension. No
+    // retired instruction can supply a byte of the next live image.
+    text: Option<(u64, u64)>,
+    pub strings: Box<[u8]>,
     pub tables: Option<bald_validate_reserve::tables::Initial>,
     gc_sections: bool,
     soname: Option<String>,
@@ -54,10 +58,18 @@ pub struct Baseline {
 // complete bytes of a contribution. No old output file is retained.
 type Copies = BTreeMap<u64, (Id, Box<[u8]>)>;
 
+#[derive(Default)]
+struct Pending {
+    copies: Copies,
+    text: Option<(u64, u64)>,
+    strings: Box<[u8]>,
+    tables: Option<bald_validate_reserve::tables::Initial>,
+    tls: Option<bald_validate_reserve::tls::Template>,
+}
+
 pub struct Step<'a> {
     pub initial: &'a Baseline,
-    next: &'a mut Copies,
-    next_tls: &'a mut Option<bald_validate_reserve::tls::Template>,
+    next: &'a mut Pending,
     current: &'a Invocation,
     reset: &'a mut Option<Baseline>,
 }
@@ -75,17 +87,20 @@ impl Baseline {
         current: &Invocation,
         verify: impl FnOnce(Step<'_>) -> Result<T, E>,
     ) -> Result<T, E> {
-        let mut next = Copies::new();
+        let mut next = Pending::default();
         let mut reset = None;
-        let mut next_tls = None;
-        let checked =
-            verify(Step { initial: self, current, next: &mut next, reset: &mut reset, next_tls: &mut next_tls })?;
+        let checked = verify(Step { initial: self, current, next: &mut next, reset: &mut reset })?;
         if let Some(new) = reset {
             *self = new;
         } else {
-            self.copies = next;
+            self.copies = next.copies;
+            self.strings = next.strings;
+            self.text = next.text;
+            if next.tables.is_some() {
+                self.tables = next.tables;
+            }
             if let Some(tables) = &mut self.tables {
-                tables.tls = next_tls;
+                tables.tls = next.tls;
             }
         }
         Ok(checked)
@@ -118,7 +133,13 @@ impl<'a> Pass<'a> {
             Self::Start(cmd, saved) => (cmd, saved),
             Self::Edit(step) if moved => {
                 if let Some(tls) = step.initial.tables.as_ref().and_then(|tables| tables.tls.as_ref()) {
-                    *step.next_tls = tls.next(out, image)?;
+                    step.next.tls = tls.next(out, image)?;
+                }
+                if step.initial.soname.is_some() {
+                    step.next.tables = step.initial.tables.as_ref().map(|t| t.next_shared(out, image)).transpose()?;
+                    let (_, extension) = output(out, b".bald.text")?;
+                    step.next.strings = output(out, b".dynstr")?.1.data.into();
+                    step.next.text = Some((extension.addr, extension.size));
                 }
                 return Ok(Some(step));
             }
@@ -157,6 +178,8 @@ fn snapshot(
     let members = Members::record(&cmd.inputs, inputs).ok_or("selection outside captured inputs")?;
     Ok(Baseline {
         copies: Copies::new(),
+        text: None,
+        strings: if cmd.soname.is_some() { output(cold, b".dynstr")?.1.data.into() } else { Box::default() },
         tables,
         gc_sections: cmd.gc_sections,
         soname: cmd.soname.clone(),
@@ -214,7 +237,14 @@ pub fn inputs<'a>(
     let initial = step.initial;
     retired.step = Some(step);
     let selected = initial.members.views();
-    retired.prior = Prior::from_captures(&selected, current, objects, initial.gc_sections)?;
+    // A DSO can add or drop exports. When exactly one input changed,
+    // its position is unambiguous even with a different definition set.
+    let provider_edit = initial.soname.is_some()
+        && selected.len() == current.len()
+        && selected.iter().zip(current).filter(|(a, b)| a != b).count() == 1;
+    if !provider_edit {
+        retired.prior = Prior::from_captures(&selected, current, objects, initial.gc_sections)?;
+    }
     for (pos, bytes) in selected.into_iter().enumerate() {
         let file = retired.prior.order.get(pos).copied().unwrap_or(pos);
         if current[file] == bytes {
@@ -222,7 +252,7 @@ pub fn inputs<'a>(
         }
         let prior = parse(bytes)?;
         let obj = &objects[file];
-        if initial.gc_sections && prior.sections.len() != obj.sections.len() {
+        if (initial.gc_sections || provider_edit) && prior.sections.len() != obj.sections.len() {
             retired.structural(file, &prior, obj, &initial.dead, dead)?;
             continue;
         }
@@ -313,7 +343,7 @@ impl Inputs<'_> {
             Span::Corrupt => return Err(format!("changed inactive extension at {address:#x}").into()),
             Span::Inactive(length) => length,
         };
-        step.next.insert(address, ((pos, section), old.clone()));
+        step.next.copies.insert(address, ((pos, section), old.clone()));
         Ok(Some(length))
     }
 
@@ -323,13 +353,17 @@ impl Inputs<'_> {
             let input = objects[file].sections[section];
             if output == extra && input.flags & 32 != 0 {
                 let pos = self.prior.order.iter().position(|&i| i == file).unwrap_or(file);
-                step.next.insert(address, ((pos, section), input.data.into()));
+                step.next.copies.insert(address, ((pos, section), input.data.into()));
             }
         }
     }
 }
 
 impl<'a> Inputs<'a> {
+    pub fn prior_text(&self) -> Option<(u64, u64)> {
+        self.step.as_ref()?.initial.text
+    }
+
     // Independently enumerate the two live sets. Only the earlier set
     // supplies slot lengths. A function name or section number is never
     // used to claim that a new function owns the corresponding old slot.

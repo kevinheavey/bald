@@ -550,6 +550,7 @@ fn check<'a>(
                 |f, s| bindings.pooled.range((f, s, 0)..=(f, s, u64::MAX)).next().is_some(),
                 req,
                 bald_validate_client::Options {
+                    prior_strings: initial.map_or(&[], |i| i.strings.as_ref()),
                     tls_spare,
                     main: handoff.main,
                     stub: handoff.stub,

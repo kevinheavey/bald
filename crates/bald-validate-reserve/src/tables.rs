@@ -20,6 +20,7 @@ pub struct Initial {
     rela: u64,
     rela_size: u64,
     pub(super) capacities: [u64; 3],
+    allocated: Option<[u64; 4]>,
 }
 
 pub fn retain(elf: &Elf<'_>, image: &[u8]) -> Result<Option<Initial>, Error> {
@@ -54,6 +55,7 @@ pub fn retain(elf: &Elf<'_>, image: &[u8]) -> Result<Option<Initial>, Error> {
         rela: rela.addr,
         rela_size: rela.size,
         capacities: capacities(elf)?,
+        allocated: None,
     }))
 }
 
@@ -77,6 +79,36 @@ pub fn moved<'a>(elf: &Elf<'_>, image: &[u8], initial: Option<&'a Initial>) -> R
 }
 
 impl Initial {
+    /// The next edit may retire loader tables or frame search rows
+    /// modified in this publication. Keep cold bounds and stage the
+    /// current bytes until the caller has verified the entire image.
+    pub fn next_shared(&self, elf: &Elf<'_>, image: &[u8]) -> Result<Self, Error> {
+        let bytes = |offset: u64, size: usize| {
+            image.get(offset as usize..).and_then(|b| b.get(..size)).map(Box::from).ok_or("truncated prior table")
+        };
+        let header = match &self.header {
+            Some(h) => Some(Header { address: h.address, offset: h.offset, rows: bytes(h.offset, h.rows.len())? }),
+            None => None,
+        };
+        // Each table gets its reservation exactly once. A later edit
+        // can resize the contents without moving the other three.
+        let mut allocated = self.allocated;
+        let symbols = crate::required(elf, b".dynsym")?;
+        if symbols.addr >= crate::required(elf, b".bald.rodata")?.addr {
+            if allocated.is_none() {
+                allocated = Some([
+                    symbols.size,
+                    crate::required(elf, b".dynstr")?.size,
+                    crate::required(elf, b".gnu.hash")?.size,
+                    crate::required(elf, b".gnu.version")?.size,
+                ]);
+            }
+        } else if allocated.is_some() {
+            return Err("restored retired dynamic tables".into());
+        }
+        Ok(Self { header, data: bytes(self.start, self.data.len())?, tls: None, allocated, ..*self })
+    }
+
     /// Only the number of search rows may change. Their contents and
     /// ordering are checked against all current FDEs separately.
     pub fn header_padding(&self, s: &Section<'_>, image: &[u8]) -> Result<(u64, u64), Error> {
@@ -109,10 +141,12 @@ impl Initial {
         Ok(needs.addr)
     }
 
-    pub fn remaining(&self, rela: &Section<'_>) -> Result<u64, Error> {
+    pub fn remaining(&self, rela: &Section<'_>, shared: bool) -> Result<u64, Error> {
         let capacity = end(end(self.rela_size, self.rela_size)?, 0x10000)?;
-        if rela.addr != self.rela || rela.size <= self.rela_size {
-            return Err("expected grown dynamic relocation table".into());
+        // Export changes can move the symbol tables without adding
+        // any dynamic relocations. The original reservation still applies.
+        if rela.addr != self.rela || rela.size < self.rela_size || !shared && rela.size == self.rela_size {
+            return Err("unexpected dynamic relocation table extent".into());
         }
         capacity.checked_sub(rela.size).ok_or("dynamic relocation table exceeds initial space".into())
     }
@@ -121,7 +155,13 @@ impl Initial {
 /// Each active table has a 16-aligned reservation growing down from the
 /// end of the read-only load. Check both file and virtual addresses, then
 /// require zeros in every unused interval, including above the last table.
-pub(super) fn extensions(p: &Segment, spare: &Section<'_>, image: &[u8], extra: &[&Section<'_>]) -> Result<(), Error> {
+pub(super) fn extensions(
+    initial: &Initial,
+    p: &Segment,
+    spare: &Section<'_>,
+    image: &[u8],
+    extra: &[&Section<'_>],
+) -> Result<(), Error> {
     let expected = [
         (b".dynsym".as_slice(), 11, 8),
         (b".dynstr", 3, 1),
@@ -138,10 +178,12 @@ pub(super) fn extensions(p: &Segment, spare: &Section<'_>, image: &[u8], extra: 
         Ok(())
     };
     let mut tail = p.filesz;
-    for (s, (name, kind, align)) in extra.iter().rev().zip(expected) {
-        let cap = end(end(s.size, s.size)?, 0x10000)?;
+    for (i, (s, (name, kind, align))) in extra.iter().rev().zip(expected).enumerate() {
+        let size = initial.allocated.map_or(s.size, |allocated| allocated[i]);
+        let cap = end(end(size, size)?, 0x10000)?;
         let offset = tail.checked_sub(cap).ok_or("moved loader table overflow")? & !15;
         if s.size == 0
+            || s.size > cap
             || (s.name, s.kind, s.flags, s.align) != (name, kind, 2, align)
             || (s.offset, s.addr) != (end(p.offset, offset)?, end(p.vaddr, offset)?)
         {
@@ -168,6 +210,7 @@ mod tests {
             rela: 0,
             rela_size: 0,
             capacities: [0; 3],
+            allocated: None,
         };
         let mut image = [0; 36];
         image[24..32].copy_from_slice(&rows[20..]);
