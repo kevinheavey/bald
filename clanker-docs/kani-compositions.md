@@ -3,7 +3,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current catalog covers 183 harnesses with 810 goals. Native
+goals. The current catalog covers 185 harnesses with 821 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -1041,10 +1041,26 @@ missing GNU bloom probe.
   replaces hash storage. Production code chooses the keys and handles ambiguity. A
   native test uses hashbrown.
 
+## Historical replays beyond 80
+
+* [X184](../crates/bald-elf-replace-reach/src/rescue.rs) checks reachability and
+  every memo entry on a chain of three single-section files reached from a fourth
+  file. The first file can change, and each section can acquire a new root
+  independently. Parent and owner indexes are projected. The production walk must
+  propagate rescue to descendants while leaving lost ancestors unreachable.
+
+* [X185](../crates/bald-relink-lazy-layout/src/shape/proofs.rs) checks the
+  production copy plan on one admitted 32-byte section with one CREL table. The
+  section view, fingerprint and decoder are projected. A three-slot buffer uses a
+  comparison and swap for the two windows. Two arbitrary decoded offsets and kinds
+  cover all supported widths, no-ops, overlaps and invalid fields. A symbolic byte
+  probe checks exact gap coverage, and every copy must be ordered, in range and
+  translated to the correct output address. Implicit addends must be refused.
+
 ## Production fault replay
 
 The [composition catalog](../scripts/kani-compositions.tsv) assigns
-one edit to each of the 183 harnesses. X01 through X21
+one edit to each of the 185 harnesses. X01 through X21
 require 65 explicit witnesses, including two new GC cases. X22 through
 X24 require seven, X25 through X27 ten and X28 through X36 thirty.
 X37 and X38 require seven more witnesses and X39 through X41 twelve.
@@ -1065,6 +1081,7 @@ X133 through X138 add 15.
 X139 through X145 add 37.
 X146 through X161 add 65.
 X162 through X170 add 40. X171 through X183 add 55.
+X184 through X185 add 11.
 
 The sort equivalence proof now feeds two even addresses to the production
 ELF64 encoder and checks the reordered sites, first word and encoded
