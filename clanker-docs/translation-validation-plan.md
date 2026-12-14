@@ -979,6 +979,56 @@ live image and cache across both volumes.
 
 These single trials on a shared host leave the dedicated-runner budget open.
 
+#### Resident memory after dropping a Bald history
+
+On 14 December 2026 I replayed one 575,314,496-byte incremental Bald
+image twice in each fresh process with the release
+[history profiler](../scripts/validator-corpus.md#profile-a-continuous-linux-replay)
+built at `8b6fd64a14`. This isolates cold validation and a byte-identical
+no-op. Reuse one sealed cold capture as both arguments with
+`profile_history "$cold" "$pin" --after "$cold" "$pin"`.
+
+All three configurations verified both links on Linux x86-64. Each row
+is one trial on the shared host. RSS is in MiB. The last two readings
+bracket dropping the history after releasing the input and image handles.
+Time sums both validations and excludes loading.
+
+| Allocator | Peak RSS | Before drop | After drop | Validation (s) |
+| --- | ---: | ---: | ---: | ---: |
+| glibc 2.41 defaults | 3,760.6 | 3,211.6 | 2,963.9 | 44.5 |
+| glibc, fixed 128 KiB thresholds | 3,762.5 | 3,200.1 | 1,671.9 | 47.8 |
+| jemalloc 5.3.0, immediate decay | 3,925.0 | 1,603.6 | 27.6 | 49.4 |
+
+The second process used
+`GLIBC_TUNABLES=glibc.malloc.mmap_threshold=131072:glibc.malloc.trim_threshold=131072`.
+The third preloaded `libjemalloc.so.2` with
+`MALLOC_CONF=dirty_decay_ms:0,muzzy_decay_ms:0,stats_print:true`.
+
+A diagnostic exit hook in the default process read `mallinfo2()` after
+the JSON report. It found 3,103,003,072 free arena bytes, 716,352 in use
+and zero bytes in separate malloc mappings. Calling `malloc_trim(0)`
+there reduced `VmRSS` from 3,035,124 to 10,956 KiB. Allocator retention
+explains nearly all the final RSS in this trial.
+
+The peak needs separate work. In another default replay a helper thread
+sampled `mallinfo2().uordblks + hblkhd` about every 50 ms. The highest
+sample was 3.64 GiB during cold validation and 3.65 GiB during the no-op.
+The process peaked at 3.67 GiB RSS. The allocator counts include overhead
+and sampling can miss short peaks. Both maxima came near the end of
+validation.
+
+A separate jemalloc heap profile pointed to the per-section trees in
+`bald_validate_frames::inputs`. Even a single frame needed a whole tree
+node. Sorting a vector sized for that section keeps the complete set
+comparison for folded functions and the duplicate PC check.
+
+I compared this change with `4bf8eb4f64` on the same cold capture and
+no-op. Both runs used glibc defaults, the same sampling hook and release
+builds with LTO disabled and 16 codegen units. Both verified. Peak RSS
+fell from 3,761.0 to 3,114.7 MiB (17.2%). The largest sampled allocation total
+fell from 3,730.0 to 3,101.3 MiB. This single pair measures the two-link replay
+only. Repeat the five-stage trials before setting a budget.
+
 ### A. Identify what changed inside a library
 
 Build on the [archive edits](../scripts/verify-validator-archive-edits.py)

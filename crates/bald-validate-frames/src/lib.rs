@@ -263,8 +263,11 @@ fn inputs<'a>(
         }
         for (code, s) in obj.sections.iter().enumerate().filter(|(_, s)| s.flags & 6 == 6 && s.size != 0) {
             let Some(start) = address(file, code) else { continue };
-            let mut frames = BTreeMap::new();
-            for Source { function, delta, mut frame, refs, .. } in by_section.remove(&code).into_iter().flatten() {
+            // Most sections have just one FDE. Avoid allocating a whole
+            // tree node for each while preserving PC order for folds.
+            let sources = by_section.remove(&code).unwrap_or_default();
+            let mut frames = Vec::with_capacity(sources.len());
+            for Source { function, delta, mut frame, refs, .. } in sources {
                 let pc = start.checked_add(delta).ok_or_else(|| bad("address overflow"))?;
                 if let Some(row) = function
                     && symbol(file, row)? != pc
@@ -277,9 +280,11 @@ fn inputs<'a>(
                         .and_then(|base| base.checked_add(h.lsda))
                         .ok_or_else(|| Contradiction("missing or overflowing live LSDA".into()))?;
                 }
-                if frames.insert(pc, frame).is_some() {
-                    return Err(bad("duplicate PC"));
-                }
+                frames.push((pc, frame));
+            }
+            frames.sort_unstable_by_key(|&(pc, _)| pc);
+            if frames.windows(2).any(|pair| pair[0].0 == pair[1].0) {
+                return Err(bad("duplicate PC"));
             }
             let key = (start, s.size);
             if let Some(other) = classes.insert(key, frames)
