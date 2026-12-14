@@ -72,6 +72,9 @@ pub(super) fn read<'a>(
         !s.data.is_empty() && s.data.as_chunks::<24>().0.iter().all(|r| word(&r[8..]) == elf::R_X86_64_GLOB_DAT)
     });
     if relatives == 0 && !globals && (view.section(b".got").is_some() || view.section(b".rela.dyn").is_some()) {
+        if view.section(b".plt.sec").is_some() {
+            return Err(Unsupported("split PLT in shared TLS profile".into()));
+        }
         if !imports.symbols.is_empty() {
             return Err(Unsupported("mixed dynamic TLS and shared imports".into()));
         }
@@ -99,6 +102,7 @@ pub(super) fn read<'a>(
     if globals
         || relatives != 0
         || view.section(b".plt").is_some()
+        || view.section(b".plt.sec").is_some()
         || view.section(b".got.plt").is_some()
         || view.section(b".rela.plt").is_some()
     {

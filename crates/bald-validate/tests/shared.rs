@@ -518,3 +518,35 @@ fn safe_icf_keeps_exported_addresses_distinct_even_with_empty_addrsig() {
         assert!(matches!(validate_invocation(&safe, &folded), Err(Error::Contradiction(_))));
     }
 }
+
+#[test]
+fn shared_property_note_and_split_plt_are_checked_with_unwind_info() {
+    if std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER").is_none() {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fs::write(dir.join("provider.c"), "int foo(void){return 5;} int data=7;").unwrap();
+    fs::write(
+        dir.join("user.c"),
+        "extern int data,foo(void); int bar(void){return foo()+data;} const char *message(void){return \"hello\";}",
+    )
+    .unwrap();
+    // Cover Ubuntu's default and a plain build on either compiler host.
+    for protection in ["-fcf-protection=none", "-fcf-protection=full"] {
+        run(dir, Command::new("gcc").args(["-O2", "-fPIC", protection, "-c", "provider.c", "user.c"]));
+        for driver in ["ld.bfd", "ld.lld"] {
+            let (cmd, data, _) = linked(dir, driver, &["--eh-frame-hdr", "provider.o", "user.o"]);
+            let elf = parse_pie(&data).unwrap();
+            let protected = protection == "-fcf-protection=full";
+            for name in [b".note.gnu.property".as_slice(), b".plt.sec"] {
+                assert_eq!(elf.sections.iter().any(|s| s.name == name), protected);
+                if protected {
+                    corrupt(&cmd, &data, name, 0);
+                }
+            }
+            corrupt(&cmd, &data, b".plt", 16);
+            corrupt(&cmd, &data, b".eh_frame_hdr", 12);
+        }
+    }
+}

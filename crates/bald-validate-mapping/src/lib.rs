@@ -392,6 +392,13 @@ fn check_loads(
                 [ro, rest @ ..] if ro.name == b".rodata" => rest,
                 _ => group,
             };
+            // GNU can put the property note after optional .rodata in
+            // the unwind load. Its contents and note headers are checked
+            // separately. Keep the complete group for check_contents.
+            let unwind_sections = match unwind_sections {
+                [note, rest @ ..] if dynamic && note.name == b".note.gnu.property" => rest,
+                _ => unwind_sections,
+            };
             let unwind_sections = match unwind_sections {
                 [pool, rest @ ..] if !dynamic && pool.name == b"rodata.cst32" => rest,
                 _ => unwind_sections,
