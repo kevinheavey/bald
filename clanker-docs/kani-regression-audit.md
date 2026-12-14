@@ -5,7 +5,7 @@ caught the selected fault in **10 of 100** cases. In 29 more, a related
 proof left out the relevant input, transition or observation. For 60 we
 found no applicable proof. One cache had already been removed.
 
-After the follow-up proofs, **22 of these same 100 faults** have direct
+After the follow-up proofs, **24 of these same 100 faults** have direct
 counterexamples. One other case has a related check at a lower level.
 
 Several misses occurred between stages. For example, the old COFF proof
@@ -84,6 +84,8 @@ and an expected assertion failure. All bounds below are part of the result.
 | 0c0fa26a97 | Partial | The [X74](relr-proof.md) mutation restores unconditional acceptance when the packed table is missing. The first packable record then fails the fallback assertion |
 | 1393a09bd8 | Partial | X83–X85 catch excess bits in the tenth ULEB byte and names that use bytes from the following section. Both original functions also failed when restored together |
 | cc979b76ad | Gap | X86–X87 check placement from a GNU LOAD's AT address through the first file-backed section and header mapping. Omitting the header prefix changes both its load address and its file offset |
+| 9e257cdf3a | Gap | X88–X89 restore the old i386 GOT branch relaxation for fixed targets. The branch then reaches the wrong address under a nonzero load bias |
+| 8ec5154624 | Gap | X90–X91 catch admission of a split section count exceeding 24 bits and detect a stray bit in the emitted Mach-O frame relocation flags |
 
 The direct replays above caught restored historical decisions.
 X52 tests admission because the current type cannot hold the nil index.

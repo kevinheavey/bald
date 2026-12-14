@@ -36,6 +36,53 @@ impl GotRewrite {
             Got32Use::Jump => Some(Self::Jump),
         }
     }
+    #[inline(always)]
+    fn write(
+        self,
+        dst: &mut [u8],
+        offset: usize,
+        target: i64,
+        (base, got): (u64, u64),
+        (suffix, pad): (bool, u8),
+        err: &dyn Fn(&str) -> anyhow::Error,
+    ) -> Result<()> {
+        let mut field = offset;
+        let value = match self {
+            GotRewrite::Lea => {
+                dst[offset - 2] = 0x8d;
+                target.wrapping_sub(got as i64)
+            }
+            GotRewrite::Immediate => {
+                let opcode = dst[offset - 2];
+                let reg = (dst[offset - 1] >> 3) & 7;
+                dst[offset - 2] = if opcode == 0x8b {
+                    0xc7
+                } else if opcode == 0x85 {
+                    0xf7
+                } else {
+                    0x81
+                };
+                let group = if matches!(opcode, 0x8b | 0x85) { 0 } else { (opcode >> 3) & 7 };
+                dst[offset - 1] = 0xc0 | (group << 3) | reg;
+                target
+            }
+            GotRewrite::Call if !suffix => {
+                dst[offset - 2] = pad;
+                dst[offset - 1] = 0xe8;
+                target.wrapping_sub((base + offset as u64 + 4) as i64)
+            }
+            GotRewrite::Call | GotRewrite::Jump => {
+                dst[offset - 2] = if self == GotRewrite::Call { 0xe8 } else { 0xe9 };
+                field -= 1;
+                dst[offset + 3] = if self == GotRewrite::Call { pad } else { 0x90 };
+                target.wrapping_sub((base + offset as u64 + 3) as i64)
+            }
+        } as u32;
+        dst.get_mut(field..field + 4)
+            .ok_or_else(|| err("has out-of-bounds offset"))?
+            .copy_from_slice(&value.to_le_bytes());
+        Ok(())
+    }
 }
 
 /// Inlined into the shared loop's i386
@@ -109,43 +156,14 @@ pub fn apply_site(dst: &mut [u8], site: Site<'_, '_>, err: &dyn Fn(&str) -> anyh
         bald_elf_i386::Got32Use::Slot
     };
     if let Some(form) = GotRewrite::from_use(form) {
-        let target = site.symbol.wrapping_add(site.addend);
-        let mut field = offset;
-        let value = match form {
-            GotRewrite::Lea => {
-                dst[offset - 2] = 0x8d;
-                target.wrapping_sub(layout.got_base as i64)
-            }
-            GotRewrite::Immediate => {
-                let opcode = dst[offset - 2];
-                let reg = (dst[offset - 1] >> 3) & 7;
-                dst[offset - 2] = if opcode == 0x8b {
-                    0xc7
-                } else if opcode == 0x85 {
-                    0xf7
-                } else {
-                    0x81
-                };
-                let group = if matches!(opcode, 0x8b | 0x85) { 0 } else { (opcode >> 3) & 7 };
-                dst[offset - 1] = 0xc0 | (group << 3) | reg;
-                target
-            }
-            GotRewrite::Call if !layout.x86_call_nop.suffix => {
-                dst[offset - 2] = layout.x86_call_nop.byte;
-                dst[offset - 1] = 0xe8;
-                target.wrapping_sub((job.addr + offset as u64 + 4) as i64)
-            }
-            GotRewrite::Call | GotRewrite::Jump => {
-                dst[offset - 2] = if form == GotRewrite::Call { 0xe8 } else { 0xe9 };
-                field -= 1;
-                dst[offset + 3] = if form == GotRewrite::Call { layout.x86_call_nop.byte } else { 0x90 };
-                target.wrapping_sub((job.addr + offset as u64 + 3) as i64)
-            }
-        } as u32;
-        dst.get_mut(field..field + 4)
-            .ok_or_else(|| err("has out-of-bounds offset"))?
-            .copy_from_slice(&value.to_le_bytes());
-        return Ok(());
+        return form.write(
+            dst,
+            offset,
+            site.symbol.wrapping_add(site.addend),
+            (job.addr, layout.got_base),
+            (layout.x86_call_nop.suffix, layout.x86_call_nop.byte),
+            err,
+        );
     }
     let tls_slot = |kind, policy| -> Result<u64> {
         let key = bald_reloc::got_target(obj, resolution, target)?;
@@ -353,3 +371,6 @@ fn slot_is_the_only_got_use_without_an_instruction_rewrite() {
         assert!(GotRewrite::from_use(usage) == Some(rewrite));
     }
 }
+
+#[cfg(kani)]
+mod proofs;
