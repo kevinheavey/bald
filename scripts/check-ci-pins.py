@@ -78,6 +78,10 @@ def problems():
     dockerfile = (ROOT / ".github/ci-images/Dockerfile").read_text()
     if dockerfile.splitlines()[0] != f"FROM {IMAGE} AS base":
         found.append(f"CI images must start from {IMAGE}")
+    deep_setup = "./.github/actions/deep-validation"
+    deep_steps = yaml.safe_load((ROOT / deep_setup / "action.yml").read_text())["runs"]["steps"]
+    if not any(step.get("uses") == SETUP for step in deep_steps):
+        found.append(f"{deep_setup} lacks {SETUP} for bootstrap runs")
     for path in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
         jobs = (yaml.safe_load(path.read_text()) or {}).get("jobs") or {}
         for name, job in jobs.items():
@@ -101,7 +105,7 @@ def problems():
                                  "pin it or list it in UNPINNED with a reason")
                 continue
             image = str(container.get("image", ""))
-            if (path.name, name) == ("deep-validation.yml", "campaign"):
+            if path.name == "deep-validation.yml":
                 # Check both alternatives. A pinned bootstrap alone would also
                 # satisfy the substring check for the runner matrices below.
                 choices = re.findall(r"'([^']+)'", image)
@@ -123,8 +127,10 @@ def problems():
                 # Replay must work without a source checkout or installed toolchain.
                 if any(action and not action.startswith("actions/download-artifact@") for action in uses):
                     found.append(f"{where} may only download the replay artifact and run it in the bare image")
-            elif SETUP not in uses:
-                found.append(f"{where} runs in the container without {SETUP}")
+            else:
+                required = deep_setup if path.name == "deep-validation.yml" else SETUP
+                if required not in uses:
+                    found.append(f"{where} runs in the container without {required}")
     return found
 
 

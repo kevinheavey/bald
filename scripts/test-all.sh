@@ -55,8 +55,13 @@ case "$MODE" in
                 exit 1
             fi
         fi ;;
-    ""|--full|--workspace-tests|--deep-tests) ;;
-    *) echo "usage: $0 [--full|--release-checks [all|harnesses|binaries|prebuilt [validation-inputs-dir]]|--workspace-tests [cargo test options]|--deep-tests]" >&2; exit 2 ;;
+    --deep-tests)
+        if [[ $# -gt 1 || ( $# -eq 1 && $1 != prebuilt ) ]]; then
+            echo "usage: $0 --deep-tests [prebuilt]" >&2
+            exit 2
+        fi ;;
+    ""|--full|--workspace-tests) ;;
+    *) echo "usage: $0 [--full|--release-checks [all|harnesses|binaries|prebuilt [validation-inputs-dir]]|--workspace-tests [cargo test options]|--deep-tests [prebuilt]]" >&2; exit 2 ;;
 esac
 # Per-fuzzer budget in the --full sweep. Short by default so the gate stays
 # runnable; raise it for a real soak (FUZZ_SECS=300 scripts/test-all.sh --full).
@@ -185,8 +190,16 @@ if [ "$MODE" = "--workspace-tests" ]; then
 fi
 
 if [ "$MODE" = "--deep-tests" ]; then
-    cargo build --release --locked -p bald || exit 1
-    cargo run --quiet --locked -p bald-lto-build -- || exit 1
+    if [ "${1-}" = prebuilt ]; then
+        # Deep validation verifies and shares these exact files across jobs.
+        if [ ! -x target/release/bald ] || [ ! -s target/ci-test/libbald-lto.so ]; then
+            echo "Missing prebuilt Bald or native LTO helper" >&2
+            exit 1
+        fi
+    else
+        cargo build --release --locked -p bald || exit 1
+        cargo run --quiet --locked -p bald-lto-build -- || exit 1
+    fi
     export BALD_REQUIRE_NATIVE_LTO=1
 else
 
@@ -366,7 +379,7 @@ if [ "$MODE" = "--full" ] || [ "$MODE" = "--deep-tests" ]; then
     for arch in x64 arm64; do
         fuzz_command fuzz-pe-relink-behavior
         fuzz_start "fuzz-pe-relink-behavior ($arch)" "${runner[@]}" \
-            --arch "$arch" --seeds 1000 --steps 15 --seconds "$FUZZ_SECS"
+            --bald "$PWD/target/release/bald" --arch "$arch" --seeds 1000 --steps 15 --seconds "$FUZZ_SECS"
     done
     fuzz_fail=0
     fuzz_finish || fuzz_fail=1

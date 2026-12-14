@@ -30,17 +30,38 @@ def global_symbols(elf):
             for s in _symbols(elf) if s["name"] and s["bind"] in (1, 2, 10)}
 
 
+def _export_size(elf, symbol, bodies):
+    if not symbol["shndx"] or (elf.machine == 243 and symbol["type"] == 2):
+        return None
+    body = bodies.get(symbol["name"]) if symbol["type"] == 2 else None
+    entry, size = symbol["value"], symbol["size"]
+    if not body or body["value"] == entry:
+        return size
+    # As in the Rust loader_view, a forwarded x86-64 export's dynamic size
+    # covers only its jump. Verify the whole entry before comparing body sizes.
+    if size in (5, 9) and symbol["shndx"] < len(elf.sections):
+        code = _symbol_bytes(elf, symbol)
+        jump = code.removeprefix(b"\xf3\x0f\x1e\xfa")
+        if len(code) == size and len(jump) == 5 and jump[0] == 0xe9:
+            if entry + size + struct.unpack_from("<i", jump, 1)[0] == body["value"]:
+                return body["size"]
+    raise Mismatch(f"invalid forwarding entry for {symbol['name']} at {entry:#x}")
+
+
 def loader_view(elf):
     facts = {("header", elf.is64, elf.e, elf.type, elf.machine,
               elf.flags, elf.osabi, bool(elf.entry))}
     versions = elf.versions()
     versym = next((s for s in elf.sections if s["type"] == 0x6FFFFFFF), None)
     dynamic = _symbols(elf, True)
+    bodies = {}
+    if elf.machine == 62 and dynamic:
+        bodies = {s["name"]: s for s in _symbols(elf)
+                  if s["type"] == 2 and s["bind"] in (1, 2) and 0 < s["shndx"] < len(elf.sections)}
     for i, symbol in enumerate(dynamic, 1):
         version = elf.u("H", versym["offset"] + 2 * i)[0] if versym else 0
         version_name = versions.get(version & 0x7FFF, "")
-        size = symbol["size"] if symbol["shndx"] and not (
-            elf.machine == 243 and symbol["type"] == 2) else None
+        size = _export_size(elf, symbol, bodies)
         facts.add(("dynamic symbol", symbol["name"], symbol["type"],
                    symbol["bind"], symbol["vis"], symbol["shndx"] != 0,
                    size, version_name, bool(version & 0x8000)))

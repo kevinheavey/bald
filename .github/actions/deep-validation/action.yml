@@ -1,0 +1,46 @@
+name: Linux deep validation environment
+description: Select the pinned toolchain and configure the same reference tools in every job
+inputs:
+  bootstrap:
+    description: Install packages from the pinned Ubuntu snapshot
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Read validation packages for a bootstrap run
+      if: inputs.bootstrap == 'true'
+      id: bootstrap
+      shell: bash
+      run: echo "packages=$(cat .github/ci-images/*-packages | xargs)" >> "$GITHUB_OUTPUT"
+    - uses: ./.github/actions/pinned-ubuntu
+      if: steps.bootstrap.outcome == 'success'
+      with:
+        i386: 'true'
+        packages: ${{ steps.bootstrap.outputs.packages }}
+    - name: Check the preinstalled toolchain
+      if: steps.bootstrap.outcome == 'skipped'
+      shell: bash
+      run: |
+        for file in rust-toolchain.toml .github/actions/pinned-ubuntu/{snapshot,base-packages,rustup.sh} \
+                    .github/ci-images/{*-packages,install.sh}; do
+          cmp "$file" "/opt/bald-ci/${file##*/}" || {
+            echo "::error::Refresh the validation image digest or dispatch with bootstrap enabled"
+            exit 1
+          }
+        done
+        echo "BALD_UBUNTU_SNAPSHOT=$(cat /opt/bald-ci/snapshot)" >> "$GITHUB_ENV"
+        git config --global --add safe.directory "$GITHUB_WORKSPACE"
+        # Apply the same per-runner crash handling as pinned-ubuntu.
+        echo core > /proc/sys/kernel/core_pattern
+    - name: Install uv
+      uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+      with:
+        resolution-strategy: lowest
+        enable-cache: false
+    - name: Install uv-managed Python
+      shell: bash
+      run: uv python install
+    - uses: actions/setup-node@v6
+      with:
+        node-version: '24.19.0'
+    - uses: ./.github/actions/gnu-binutils
