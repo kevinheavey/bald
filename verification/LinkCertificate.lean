@@ -1,4 +1,4 @@
-import LinkAudit
+import LinkForward
 import LinkResolveTargets
 import LinkLayoutClosure
 
@@ -18,6 +18,7 @@ structure Inputs where
 
 inductive Seen where
   | published (file : ByteArray)
+  | forwarded (file : ByteArray)
   | rejected (prior after : ByteArray)
 
 structure Attempt where
@@ -32,6 +33,10 @@ def accept (c : Cache) (a : Attempt) : ResultOf (Cache × Option (Job × Output)
   | .published file =>
     let j ← a.source.read
     let out ← audit j (a.external ++ c) file
+    return (update j.source (a.external ++ c),some (j,out))
+  | .forwarded file =>
+    let j ← a.source.read
+    let out ← forward j file
     return (update j.source (a.external ++ c),some (j,out))
   | .rejected prior after =>
     let (i,_) ← decode a.source.regular a.source.archive a.source.setting
@@ -49,6 +54,13 @@ def Certified (a : Attempt) : Prop :=
         read ref.image.bytes f.file f.width) ∧
       (∀ l size other, rebuild j.source l size = some other →
         observations o = observations other)
+  | .forwarded file =>
+    ∃ j o w, a.source.read = .ok j ∧ placements j file = .ok o.layout ∧
+      rebuild j.source o.layout file.size = some o ∧ Correct j.source o ∧
+      Forward.Checked j o.layout file w ∧
+      ∀ l size other, rebuild j.source l size = some other →
+        (Forward.usesOf j).map (fun a => observe (Forward.physical j o.layout file w)
+          (Forward.field j o.layout w a)) = observations other
   | .rejected prior after =>
     prior = after ∧ ∃ i parts,
       decode a.source.regular a.source.archive a.source.setting = .ok (i,parts) ∧ ¬Sound i
@@ -70,6 +82,17 @@ theorem accept_sound {a : Attempt} {c : Cache} {result}
         obtain ⟨ref,full,obs,fields⟩ := direct r
         exact ⟨job,out,ref,rfl,pl,b,n,h,full,obs,fields,
           fun _ _ _ fresh => equivalent h (rebuild_correct h.resolved fresh)⟩
+  | forwarded file =>
+    rw [act] at ok
+    cases src : a.source.read with
+    | error e => simp [src,Bind.bind,Except.bind] at ok
+    | ok job =>
+      cases r : forward job file with
+      | error e => simp [src,r,Bind.bind,Except.bind] at ok
+      | ok out =>
+        obtain ⟨pl,full,cert,w,physical⟩ := forward_sound r
+        exact ⟨job,out,w,rfl,pl,full,cert,physical,
+          fun _ _ _ fresh => physical.observations_eq (rebuild_correct cert.resolved fresh)⟩
   | rejected prior after =>
     rw [act] at ok
     cases d : decode a.source.regular a.source.archive a.source.setting with
@@ -122,6 +145,46 @@ theorem omissions {a : Attempt} (h : Certified a) {file : ByteArray}
   rw [← cert.fields,← b,← closure_iff old cert.valid.1.2]
   exact forall_congr' fun f => forall_congr' fun mem => by rw [cert.valid.2 f mem]; rfl
 
+/-- Include both fields of the retained jump and every reference to the
+public entry when deciding which physical writes can be omitted. -/
+theorem forwarded_omissions {a : Attempt} (h : Certified a) {file : ByteArray}
+    (event : a.seen = .forwarded file) (old : File) (keep : Field → Bool) :
+    ∃ j l w, a.source.read = .ok j ∧ placements j file = .ok l ∧
+      Forward.Checked j l file w ∧
+      let fs := (Forward.physical j l file w).fields
+      ((∀ f ∈ fs, read (queue old (writes keep fs)) f.file f.width =
+          read (bytes file) f.file f.width) ↔ ∀ f ∈ fs, keep f → Holds old f) := by
+  rw [Certified,event] at h
+  obtain ⟨j,o,w,src,pl,_,_,checked,_⟩ := h
+  refine ⟨j,o.layout,w,src,pl,checked,?_⟩
+  let i := Forward.physical j o.layout file w
+  have v : Valid i := checked.1
+  change (∀ f ∈ i.fields, read (queue old (writes keep i.fields)) f.file f.width =
+    read i.bytes f.file f.width) ↔ _
+  rw [← closure_iff old v.1.2]
+  exact forall_congr' fun f => forall_congr' fun mem => by rw [v.2 f mem]; rfl
+
+private theorem feasible {j : Job} {o ref : Output} {size : Nat}
+    (cert : Correct j.source o) (full : rebuild j.source o.layout size = some ref) :
+    ∀ (old : State) proposal n reuse extra,
+      let job : Revision := ⟨j.source,proposal,n,o.layout,size,reuse,extra⟩
+      let result := step old job
+      result.1 ≠ .refused ∧ Correct j.source result.2.out ∧
+        observations result.2.out = observations o := by
+  intro old proposal n reuse extra job result
+  have d : Decision old job result.1 result.2 := step_exact _ _
+  cases r : result.1 with
+  | refused =>
+    rw [r] at d
+    rcases d.2 with bad | no
+    · exact False.elim (bad cert.resolved)
+    · change rebuild j.source o.layout size = none at no
+      rw [full] at no
+      contradiction
+  | patch | full =>
+    rw [r] at d
+    exact ⟨by decide, d.1, equivalent d.1 cert⟩
+
 /-- A successful producer provides a feasible fallback placement.
 Even an arbitrary prior image, cache, supplemental rows and proposed
 placement cannot then lead to a refusal or to a different observation.
@@ -138,18 +201,24 @@ theorem replayable {a : Attempt} (h : Certified a) {file : ByteArray}
   rw [Certified,event] at h
   obtain ⟨j,o,ref,src,pl,b,_,cert,full,_,_⟩ := h
   refine ⟨j,o,src,pl,b,cert,?_⟩
-  intro old proposal n reuse extra job result
-  have d : Decision old job result.1 result.2 := step_exact _ _
-  cases r : result.1 with
-  | refused =>
-    rw [r] at d
-    rcases d.2 with bad | no
-    · exact False.elim (bad cert.resolved)
-    · change rebuild j.source o.layout file.size = none at no
-      rw [full] at no
-      contradiction
-  | patch | full =>
-    rw [r] at d
-    exact ⟨by decide, d.1, equivalent d.1 cert⟩
+  exact feasible cert full
+
+/-- The direct reconstruction at the recovered body placement supplies
+a fallback even when the physical references use a forwarding entry. -/
+theorem forwarded_replayable {a : Attempt} (h : Certified a) {file : ByteArray}
+    (event : a.seen = .forwarded file) :
+    ∃ j l w, a.source.read = .ok j ∧ placements j file = .ok l ∧
+      Forward.Checked j l file w ∧
+      ∀ (old : State) proposal n reuse extra,
+        let job : Revision := ⟨j.source,proposal,n,l,file.size,reuse,extra⟩
+        let result := step old job
+        result.1 ≠ .refused ∧ Correct j.source result.2.out ∧
+          observations result.2.out = (Forward.usesOf j).map (fun a =>
+            observe (Forward.physical j l file w) (Forward.field j l w a)) := by
+  rw [Certified,event] at h
+  obtain ⟨j,o,w,src,pl,full,cert,checked,_⟩ := h
+  refine ⟨j,o.layout,w,src,pl,checked,?_⟩
+  rw [checked.observations_eq cert]
+  exact feasible cert full
 
 end LinkObjects

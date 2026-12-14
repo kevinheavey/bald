@@ -270,7 +270,26 @@ def lean_controls(trace):
         damaged = bytearray(path.read_bytes())
         damaged[offset] ^= 1
         changed(archive, path, damaged, "archive index mismatch")
-    print("Lean rejected source, executable, argv, script and archive mutations.", flush=True)
+    # The layout trace identifies bytes to damage. LinkReplay receives
+    # only the invocation and files, with no jump or field coordinates.
+    for line in trace.layout[::2]:
+        fields, metadata = line.split(" | ")
+        jumps = [int(x) for x in metadata.split()[1::2] if int(x)]
+        if not jumps:
+            continue
+        path, *sites = fields.split()
+        forwarded = next(link.split() for link in trace.links if link.split()[1] == path)
+        image = Path(path)
+        # Damage E9, its displacement, a call, a non-redirected field,
+        # and a PC-relative word, one at a time.
+        for offset in (jumps[0], jumps[0] + 1, int(sites[6]), int(sites[11]), int(sites[26])):
+            damaged = bytearray(image.read_bytes())
+            damaged[offset] ^= 1
+            changed(forwarded, image, damaged, "invalid forwarding image")
+        break
+    else:
+        raise ValueError("no forwarded source revision exercised")
+    print("Lean rejected source, executable, forwarding, argv, script and archive mutations.", flush=True)
 
 
 def thunk_controls(trace, replay):
@@ -311,8 +330,6 @@ class Trace:
             path = snap / name
             path.write_bytes((work / name).read_bytes())
             self.layout.append(" ".join(map(str, [path, *image.fields, "|", *image.entries])))
-        if result.thunk:
-            return
         self.inputs(work, snap, [route, snap / "out", snap / "fresh"], argv)
 
     def rejection(self, work, before, after, argv):

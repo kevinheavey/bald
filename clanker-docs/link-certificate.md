@@ -7,11 +7,13 @@ and its saved function pointer should go.
 
 [LinkObjects.from_commands](../verification/LinkInvocation.lean) checks
 a finite history of static x86-64 ELF outputs against the **captured
-command and its input files**. For each successful direct link, one executable suffices.
+command and its input files**. Each success needs one executable.
 The checker reconstructs the source contributions, determines the winner
 for each reference, recovers the placement, then derives the bytes of
-a fresh link at that placement. Every live relocation and ordinary byte
-in the reconstructed contributions must agree. It can also check
+a fresh link at that placement. For direct links, every live relocation
+and ordinary byte in the reconstructed contributions must agree.
+For a retained function entry, the checker additionally follows the jump
+from that entry to the selected body. It can also check
 rejected revisions by comparing the complete prior and subsequent files
 and proving that the input violates the strict resolution rules.
 
@@ -31,9 +33,11 @@ it to emit an image that fails certification.
 | [Layout and repair](link-layout.md) | Compute current virtual places, file offsets, addresses and encodings. Check fit, field separation and coverage. A previously valid physical field can stay only if its required encoding is unchanged. |
 | [Revision policy](../verification/LinkHistory.lean) | Try repair or force a full build. If repair declines, try a fresh layout. Refusal preserves the entire modeled state. For all finite revisions, each success agrees with every successful fresh construction of the same source. This theorem covers the executable Lean algorithm. |
 | [Actual files](../verification/LinkAudit.lean) | Recover each live section through its surviving labels, check binding, symbol size, entry, PT_LOAD coverage and permissions, and compare every reconstructed field with the physical file. |
-| [History certificate](../verification/LinkCertificate.lean) | A certified success provides a feasible fallback layout. For any old image, cache, proposed placement and reuse flag, `replayable` proves the Lean policy succeeds with the same observations using that fallback. `omissions` characterizes exactly which fields may be skipped by a whole-field writer. |
+| [Forwarding](../verification/LinkForward.lean) | Infer one public entry from an ABS64 reference. Check its executable mapping, the jump and every redirected use. Every other field must still agree byte for byte with the direct reconstruction. |
+| [History certificate](../verification/LinkCertificate.lean) | For direct and forwarded images, the body layout provides a feasible fallback. The Lean policy succeeds with the same observations for any old image, cache, proposed placement and reuse flag. The omission theorems characterize exactly which physical fields a whole-field writer may skip, including the jump. |
 
-The equality at a **fixed placement** is per-field byte equality.
+At a **fixed placement** with the same entry strategy, equality means
+per-field byte equality.
 For **different placements**, compare in input site order after adding
 back the place for a relative field and subtracting the current resolved
 target modulo 2⁶⁴. This preserves addends and literal bytes. The checker
@@ -54,11 +58,11 @@ a stale pointer even if the caller, pointer and target all moved.
   separate from the Lean binding cache.
 * [Static histories](link-history.md) exercise 107 successful pairs of
   actual incremental and fresh links, plus two rejected revisions. In
-  the recorded run, direct ELF reconstruction checked 24,482 fields
-  across 104 pairs. Three pairs used a forwarding jump. A separate
-  [thunk proof](../verification/LinkLayoutThunk.lean) checks the shared
-  public entry and follows the jump to the selected body, with coordinates
-  supplied by the native checker. All pairs also run on the CPU.
+  the recorded run, reconstruction checked 25,322 source fields across all
+  107 pairs. Three incremental images used a forwarding jump. The command
+  replay needs no jump coordinates. A separate
+  [thunk proof](../verification/LinkLayoutThunk.lean) cross-checks the
+  native checker's coordinates. All pairs also run on the CPU.
 * [Mixed RELR and RELA](relr-planner.md) handles a different ELF subset.
   `Planner.from_objects` computes whole-object retirement from accepted
   source revisions and checks the survivor and replacement decomposition.
@@ -83,9 +87,13 @@ command reader accepts the fixture's fixed warm flags, simple object
 basenames, at most one GNU archive with a 32-bit index and short names,
 optional `--gc-sections` and one optional `--defsym=setting=N` or
 `-T file.ld`. The entire script must be `setting = N;` followed by a
-newline, with a canonical unsigned decimal 64-bit value. The reader
-skips .eh_frame. It checks neither
-unwind metadata nor the meaning of arbitrary machine instructions.
+newline, with a canonical unsigned decimal 64-bit value.
+
+Forwarding is limited to a single retained entry for `target`. It needs a
+zero-addend ABS64 pointer and accepts only such pointers, PC32 data words
+with zero addend and E8 PLT32 calls with addend −4 for that name. The
+E9 jump must reach the body in one hop. The reader skips .eh_frame.
+It checks neither unwind metadata nor arbitrary machine instructions.
 It does not compare padding, abandoned storage, every symbol-table byte
 or every program-header field. The conclusions use the executable
 reader's interpretation of ELF.
