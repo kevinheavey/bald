@@ -473,6 +473,15 @@ extern "C" void _Unwind_Resume(void*) { __builtin_trap(); }
                 let (section, offset) = sites[&pc];
                 (elf.sections[section].offset + offset + 9) as usize
             };
+            // Clang can put the handler in .text.unlikely. It must be
+            // covered by the folding plan, including its instruction bytes.
+            if compiler == "clang++" {
+                let text = elf.sections.iter().find(|s| s.name == b".text").unwrap();
+                let at = text.offset + (address(b"__cxa_call_unexpected") - text.addr);
+                let mut wrong = image.clone();
+                wrong[at as usize] ^= 1;
+                assert!(matches!(check(&wrong),Err(Error::Contradiction(s)) if s.contains("unrelocated byte")));
+            }
             let pc = address(b"guarded");
             assert_ne!(previous.replace(pc), Some(pc));
             let field = pointer(pc);

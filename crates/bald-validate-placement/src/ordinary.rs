@@ -25,6 +25,18 @@ pub fn code_alignment_padding(gap: &[u8]) -> bool {
     gap.iter().all(|&b| b == 0xcc) || gap.chunks(10).all(|c| c == NOPS[c.len()])
 }
 
+fn member(name: &[u8], prefix: &[u8]) -> bool {
+    name == prefix || name.strip_prefix(prefix).is_some_and(|s| s.starts_with(b"."))
+}
+
+/// Text families accepted by both GNU and LLD, in GNU script order.
+/// LLD and ICF need the same membership without sorting by this rank.
+pub fn special_text_rank(name: &[u8]) -> Option<usize> {
+    [b".text.unlikely".as_slice(), b".text.exit", b".text.startup", b".text.hot", b".text.cold"]
+        .iter()
+        .position(|prefix| member(name, prefix))
+}
+
 // A suffix changes the input identity, never its output permissions.
 // Reject special ordering classes before computing placement.
 pub fn family(name: &[u8]) -> Option<&'static [u8]> {
@@ -202,21 +214,14 @@ impl Layout {
             layout.sizes.insert(b".bss", bss_prefix);
         }
         let class = |name: &[u8]| {
-            let member =
-                |prefix: &[u8]| name == prefix || name.strip_prefix(prefix).is_some_and(|s| s.starts_with(b"."));
             if gnu || lld {
-                for (rank, prefix) in [b".text.unlikely".as_slice(), b".text.exit", b".text.startup", b".text.hot"]
-                    .into_iter()
-                    .enumerate()
-                {
-                    if member(prefix) {
-                        return (rank, Some(b".text".as_slice()));
-                    }
+                if let Some(rank) = special_text_rank(name) {
+                    return (rank, Some(b".text".as_slice()));
                 }
-                if member(b".text.cold") || gnu && name.starts_with(b".gnu.linkonce.t.") {
+                if gnu && name.starts_with(b".gnu.linkonce.t.") {
                     return (4, Some(b".text".as_slice()));
                 }
-                if member(b".data.rel") && !member(b".data.rel.ro") {
+                if member(name, b".data.rel") && !member(name, b".data.rel.ro") {
                     return (4, Some(b".data".as_slice()));
                 }
             }
