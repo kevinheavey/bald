@@ -63,7 +63,7 @@ pub fn update_text(
                     return Err("invalid collected text slot".into());
                 }
                 for (offset, name) in group.functions.get(&index).into_iter().flatten() {
-                    old_functions.insert(address + offset, name.as_slice());
+                    old_functions.insert(address + offset, name);
                 }
             }
             live.extend(group.live.iter().map(|&i| (file, i)));
@@ -86,7 +86,7 @@ pub fn update_text(
                 return Err("invalid released text slot".into());
             }
             for (offset, name) in previous.entries.get(&id).into_iter().flatten() {
-                old_functions.insert(old.address + offset, name.as_slice());
+                old_functions.insert(old.address + offset, name);
             }
             live.insert(id);
         }
@@ -97,19 +97,25 @@ pub fn update_text(
                 && sym.value == 0
                 && (1..=obj.sections[id.1].size).contains(&sym.size)
                 && !sym.name.is_empty()
-                && anchors.insert(sym.name, (id, sym)).is_some()
             {
-                return Err(ReadError::Unsupported("ambiguous edited function name".into()));
+                anchors.entry(sym.name).or_insert_with(Vec::new).push((id, sym));
             }
         }
     }
-    if anchors.values().map(|(id, _)| *id).collect::<BTreeSet<_>>() != live || anchors.len() != live.len() {
+    if anchors.values().flatten().map(|(id, _)| *id).collect::<BTreeSet<_>>() != live {
         return Err(ReadError::Unsupported("expected one leading function anchor per changed code section".into()));
     }
     let mut updates = Locations::new();
     let mut added = BTreeMap::new();
     for sym in &image.symbols {
-        let Some(&(id, input)) = anchors.get(sym.name) else { continue };
+        let Some(group) = anchors.get(sym.name) else { continue };
+        let mut matches = group.iter().filter(|(id, input)| {
+            group.len() == 1 || bald_validate_history::anchors::local_body(&objects[id.0], input, image, sym)
+        });
+        let Some(&(id, input)) = matches.next() else { continue };
+        if matches.next().is_some() {
+            return Err(ReadError::Unsupported("indistinguishable edited local functions".into()));
+        }
         let address = sym.value;
         let output = sym.section;
         // GCC can emit the same local clone in many archive members.
@@ -126,9 +132,15 @@ pub fn update_text(
         if (sym.kind, sym.size) != (2, input.size)
             || !localized && (sym.bind, sym.vis) != (input.bind, input.vis)
             || !address.is_multiple_of(align)
-            || updates.insert(id, Location { address, output }).is_some()
         {
             return Err(format!("inconsistent replacement function at {address:#x}").into());
+        }
+        let location = Location { address, output };
+        if let Some(previous) = updates.insert(id, location) {
+            if previous != location {
+                return Err("conflicting edited entry aliases".into());
+            }
+            continue;
         }
         if output == main {
             let slot = slots.get_mut(&address).ok_or("replacement outside released slots")?;

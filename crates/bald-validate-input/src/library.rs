@@ -133,13 +133,23 @@ pub fn verify<'a>(
         .map_err(classify!(bald_validate_placement))?;
 
     if let Some(mode) = icf {
+        let mut unique = keep_unique.to_vec();
+        if mode == bald_validate_invocation::Icf::Safe {
+            let script = Script::parse(request.version_script)?;
+            for (file, row) in bindings.winners() {
+                let s = objects[file].symbols[row];
+                if !matches!(s.vis, 1 | 2) && script.assign(s.name)?.is_some() {
+                    unique.push(s.name);
+                }
+            }
+        }
         let plan = bald_validate_icf::locate(
             &objects,
             out,
             &bindings,
             &dead,
             mode,
-            keep_unique,
+            &unique,
             bald_validate_icf::Layout::Packed,
         )?;
         coverage.checks.folding = true;

@@ -195,6 +195,163 @@ def forked_rustc(work, driver, validator, style):
     require(peer.read_bytes()[offset] == 42, "recovery rewrote Cargo's hard link")
 
 
+def reader_history(work, driver, validator):
+    """Compare racing opens, retained descriptors and mappings with independent links."""
+    from concurrent.futures import ThreadPoolExecutor
+    from contextlib import ExitStack, contextmanager
+    import mmap
+    import socket
+    import threading
+
+    interposer = work / "prefix.so"
+    source = Path(__file__).resolve().parent / "fixtures/cache-write-prefix.c"
+    subprocess.run(["cc", "-shared", "-fPIC", source, "-o", interposer], check=True, timeout=30)
+    cache, output, obj = work / "cache", work / "out", work / "input.o"
+    env = dict(BALD_CACHE=str(cache), BALD_THREADS="1", BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL="0")
+    args = [driver, "-o", "out", "--no-fork", "--stats", "input.o"]
+
+    def validate():
+        subprocess.run([validator, "out", "input.o"], cwd=work, stdout=subprocess.DEVNULL, check=True, timeout=30)
+
+    # Distant changing bytes make a mix of two generations distinguishable.
+    objects, images = {}, {}
+    for n in range(6):
+        body = f"mov ${n}, %eax\nret\n.section .rodata\n.fill 8192,1,{n}" if n else "call absent"
+        asm = f'.globl _start\n_start: {body}\n.section .note.GNU-stack,"",@progbits\n'
+        subprocess.run(["as", "-o", obj], input=asm, text=True, check=True, timeout=30)
+        objects[n] = obj.read_bytes()
+        if n:
+            subprocess.run(args, cwd=work, env=dict(env, BALD_CACHE="0"), check=True, capture_output=True, timeout=30)
+            validate()
+            images[n] = output.read_bytes()
+            output.unlink()
+    require(len(set(images.values())) == 5, "missing distinct generation controls")
+
+    with ExitStack() as stack:
+        readers = []
+        pool = stack.enter_context(ThreadPoolExecutor(max_workers=1))
+
+        def retain(n):
+            handle = stack.enter_context(output.open("rb", buffering=0))
+            view = stack.enter_context(mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ))
+            readers.append((n, handle, view))
+
+        def inspect(n):
+            if n:
+                require(output.read_bytes() == images[n], f"wrong publication {n}")
+            for generation, handle, view in readers:
+                handle.seek(0)
+                require(view[:] == handle.read() == images[generation], f"changed held generation {generation}")
+
+        @contextmanager
+        def racing_opens(*allowed):
+            started, advanced, done = threading.Event(), threading.Event(), threading.Event()
+            expected = tuple(images[i] for i in allowed)
+
+            def sample():
+                while not done.is_set():
+                    try:
+                        image = output.read_bytes()
+                    except FileNotFoundError:
+                        # Withdrawal is permitted. Every successful open must
+                        # yield one complete generation.
+                        continue
+                    require(image in expected, f"partial or stale publication during {allowed}")
+                    if image == expected[-1]:
+                        advanced.set()
+                    else:
+                        require(not advanced.is_set(), f"publication reverted during {allowed}")
+                    started.set()
+
+            observer = pool.submit(sample)
+            try:
+                require(started.wait(5), "reader did not open initial generation")
+                yield
+                require(advanced.wait(5), "reader did not observe the new publication")
+            finally:
+                done.set()
+                observer.result(timeout=5)
+
+        def link(n, *routes):
+            obj.write_bytes(objects[n])
+            run = subprocess.run(args, cwd=work, env=env, capture_output=True, text=True, timeout=30)
+            if n:
+                observed = re.findall(r"^bald:\s+(startup|null-link|patch-link|replace-link):", run.stderr, re.M)
+                require(run.returncode == 0 and len(observed) == 1 and observed[0] in routes, run.stderr)
+                validate()
+            else:
+                require(run.returncode != 0 and "undefined reference to `absent'" in run.stderr, run.stderr)
+                require(not output.exists(), "failed link left an output")
+            inspect(n)
+
+        def watch(n, store=-1, prefix=0):
+            # Reuse the positional-write probe from relink_crash_prefixes.
+            # It waits for a reader before each store, then exits at the cut.
+            obj.write_bytes(objects[n])
+            flags = dict(env, LD_PRELOAD=str(interposer), CRASH_TEST_CACHE=str(cache), CRASH_TEST_WRITE=str(store),
+                         CRASH_TEST_PREFIX=str(prefix), CRASH_TEST_OBSERVE="positional")
+            count = 0
+            left, right = socket.socketpair()
+            with left, right, subprocess.Popen(args, cwd=work, env=flags, stdin=right,
+                                              stderr=subprocess.PIPE, text=True) as writer:
+                right.close()
+                left.settimeout(15)
+                try:
+                    while marker := left.recv(1):
+                        require(marker == b"?", "unexpected cache event")
+                        inspect(n)
+                        count += 1
+                        left.sendall(b"!")
+                    _, log = writer.communicate(timeout=15)
+                finally:
+                    if writer.poll() is None:
+                        writer.kill()
+            writes = [(int(o), int(s)) for o, s in re.findall(r"^cache-write ([0-9]+) ([0-9]+)$", log, re.M)]
+            require(count == len(writes), f"missed cache observation: {log}")
+            if store == -1:
+                require(writer.returncode == 0 and "patch-link:" in log and count > 2, log)
+            else:
+                require(writer.returncode == 86 and count == store + 1, f"missed store {store}: {log}")
+            inspect(n)
+            validate()
+            return writes
+
+        link(1, "startup")
+        retain(1)
+        # A held inode prevents the exclusive patch lease. Observe fallback
+        # after exchanging the output but before invalidating the old cache.
+        with racing_opens(1, 2):
+            (marker, length), = watch(2, 0)
+            require(length == 1, "expected fallback invalidation")
+            retain(2)
+            link(2, "startup")
+
+        # Leave the current inode free so a racing open cannot force another
+        # fallback. Keep reading both earlier mappings throughout recovery.
+        writes = watch(3)
+        require(writes[-1] == (marker, 1), "missing final cache marker")
+        link(2, "patch-link")
+        for store, (_, size) in enumerate(writes):
+            # Cut the same recovered patch at each cache store, leaving a
+            # partial payload where possible and stopping before the marker.
+            seen = watch(3, store, size // 2)
+            require(seen == writes[:store + 1], "recovered patch changed write sequence")
+            link(3, "startup", "null-link")
+            link(2, "patch-link")
+        link(4, "patch-link")
+        link(4, "null-link")
+        retain(4)
+        with racing_opens(4, 5):
+            require(watch(5, 0, 1) == [(marker, 1)], "expected fallback after invalidation")
+            link(5, "startup")
+        link(4, "patch-link")
+        link(5, "patch-link")
+        with racing_opens(5):
+            link(0)
+        link(5, "startup")
+        print(f"Reader history: {len(readers)} held mappings, 2 fallback and {len(writes)} patch interruptions", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linker", type=Path, required=True)
@@ -212,6 +369,8 @@ def main():
             path.mkdir()
             return path
 
+        if args.commit_crash:
+            reader_history(work("readers"), driver, checks.validator)
         implicit_cache(work("implicit"), driver, checks.validator)
         for style in ("none", "sha1"):
             forked_rustc(work("fork-" + style), driver, checks.validator, style)

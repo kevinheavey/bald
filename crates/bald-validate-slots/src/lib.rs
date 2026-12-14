@@ -349,9 +349,9 @@ pub fn inputs<'a>(
             return Err(Unsupported("edited object changed section count".into()));
         }
         if initial.soname.is_some() {
-            for sym in bald_validate_history::forward::candidates(&prior) {
+            for (sym, identity) in bald_validate_history::forward::candidates(file, &prior) {
                 if sym.vis == 0 {
-                    retired.entries.entry((file, sym.section)).or_default().push((sym.value, sym.name.to_vec()));
+                    retired.entries.entry((file, sym.section)).or_default().push((sym.value, identity));
                 }
             }
         }
@@ -592,9 +592,9 @@ impl<'a> Inputs<'a> {
             )));
         }
         let mut functions = BTreeMap::<usize, Entries>::new();
-        for sym in bald_validate_history::forward::candidates(prior) {
+        for (sym, identity) in bald_validate_history::forward::candidates(file, prior) {
             if let Ok(slot) = cold.binary_search(&sym.section) {
-                functions.entry(slot).or_default().push((sym.value, sym.name.to_vec()));
+                functions.entry(slot).or_default().push((sym.value, identity));
             }
         }
         let cold = cold

@@ -11,7 +11,7 @@ pub mod ordinary;
 use bald_validate_history::data::{GapError, Slot};
 use forward::Forwarders;
 
-use bald_validate_elf::{Elf, Section, Symbol};
+use bald_validate_elf::{Elf, Section};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -30,62 +30,9 @@ type Input = (usize, usize);
 pub type Locations = BTreeMap<Input, Location>;
 type Families = BTreeMap<Input, &'static [u8]>;
 
-fn key<'a>(s: &Symbol<'a>, lld: bool) -> Option<(bool, &'a [u8])> {
-    // LLD localizes a hidden global and retains its visibility.
-    let local = s.bind == 0 && !(lld && s.vis == 2);
-    (s.section != 0 && s.kind <= 2 && !s.name.is_empty() && !(local && s.name.starts_with(b".L")))
-        .then_some((local, s.name))
-}
-
-// A named symbol partway through a contribution works as well as a
-// whole-section function. Ignore ambiguous names (e.g. losing weak
-// definitions and repeated local names). Require all unambiguous hints
-// to agree on the base. The binding checker independently verifies the
-// rest of the symbol table, including selected definitions.
 fn anchors(objects: &[Elf<'_>], image: &Elf<'_>, live: &Families, lld: bool) -> Result<Locations, Error> {
-    let mut hints = BTreeMap::new();
-    for (file, obj) in objects.iter().enumerate() {
-        for s in &obj.symbols {
-            let input = (file, s.section);
-            if live.contains_key(&input)
-                && let Some(k) = key(s, lld)
-            {
-                hints.entry(k).and_modify(|candidate| *candidate = None).or_insert(Some((input, s)));
-            }
-        }
-    }
-    let mut emitted = BTreeMap::new();
-    for s in &image.symbols {
-        if let Some(k) = key(s, lld)
-            && hints.get(&k).is_some_and(Option::is_some)
-            && emitted.insert(k, s).is_some()
-        {
-            return Err(Error::Contradiction(format!(
-                "duplicate placement anchor {:?}",
-                String::from_utf8_lossy(s.name)
-            )));
-        }
-    }
-    let mut locations = Locations::new();
-    for (k, candidate) in hints {
-        let Some((id, s)) = candidate else { continue };
-        let Some(sym) = emitted.get(&k) else {
-            let kind = if s.kind == 2 { "function" } else { "symbol" };
-            return Err(Error::Contradiction(format!("missing live {kind} {:?}", String::from_utf8_lossy(s.name))));
-        };
-        let address = sym.value.checked_sub(s.value).ok_or_else(|| Error::Contradiction("anchor underflow".into()))?;
-        let location = Location { output: sym.section, address };
-        let bind = if lld && s.vis == 2 { 0 } else { s.bind };
-        if (sym.bind, sym.kind, sym.size, sym.vis) != (bind, s.kind, s.size, s.vis)
-            || locations.insert(id, location).is_some_and(|other| other != location)
-        {
-            return Err(Error::Contradiction(format!(
-                "inconsistent placement anchor {:?}",
-                String::from_utf8_lossy(s.name)
-            )));
-        }
-    }
-    Ok(locations)
+    let hints = bald_validate_history::anchors::placements(objects, image, live, lld).map_err(Error::Contradiction)?;
+    Ok(hints.into_iter().map(|(id, (output, address))| (id, Location { output, address })).collect())
 }
 
 fn code_padding(address: u64, gap: &[u8], next_align: u64) -> bool {

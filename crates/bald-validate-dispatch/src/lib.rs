@@ -388,10 +388,10 @@ pub fn check(
             // The loader overwrites this field. Bald can prefill the
             // symbol's PLT address when a call also takes the PLT route.
             let initial = long(&got.data[(slot - got.addr) as usize..]);
-            // GNU-mode Bald can prefill a DSO's own data or IFUNC resolver address.
+            // GNU-mode Bald can prefill a DSO's own definition or IFUNC resolver address.
             // The input-derived export must justify that exact value.
             let record = &view.symbols.data[24 * symbol..];
-            let own = matches!(record[4] & 15, elf::STT_OBJECT | elf::STT_GNU_IFUNC)
+            let own = matches!(record[4] & 15, elf::STT_OBJECT | elf::STT_FUNC | elf::STT_GNU_IFUNC)
                 && record[6..8] != [0; 2]
                 && long(&record[8..]) == initial;
             if initial != 0 && !own && (tls || Some(initial) != slots[symbol - 1].plt) {

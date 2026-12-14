@@ -506,3 +506,62 @@ fn every_three_archive_demand_graph() {
         }
     }
 }
+
+#[test]
+fn eager_dso_only_discharges_plain_function_uses_before_lazy_candidates() {
+    use bald_validate_archive::dynamic;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let caller = object(dir, "caller.o", ".globl _start\n_start: call f@PLT\n");
+    let private = object(dir, "private.o", ".globl _start\n.hidden f\n_start: call f\n");
+    let body = object(dir, "body.o", ".globl f\n.type f,@function\nf: ret\n.size f,.-f\n");
+    let lib = archive(dir, "lib.a", &["body.o"]);
+    run(dir, "ld.bfd", &["-shared", "--hash-style=both", "-soname", "libf.so", "-o", "libf.so", "body.o"]);
+    let dso = fs::read(dir.join("libf.so")).unwrap();
+    for mode in [Mode::BaldGnu, Mode::BaldLld] {
+        let select = |args: [&[u8]; 3]| {
+            let inputs = args.map(|bytes| Input { bytes, ..Input::default() });
+            dynamic::select_eager(mode, &inputs, None)
+                .map(|s| s.objects.into_iter().map(<[u8]>::to_vec).collect::<Vec<_>>())
+        };
+        for order in [[&dso[..], &caller, &lib], [&caller, &dso, &lib]] {
+            assert_eq!(select(order).unwrap(), std::slice::from_ref(&caller));
+        }
+        assert_eq!(select([&caller, &lib, &dso]).unwrap(), [caller.clone(), body.clone()]);
+        for order in [[&dso[..], &private, &lib], [&private, &dso, &lib]] {
+            assert!(matches!(select(order), Err(Error::Unsupported(_))));
+        }
+        let inputs = [&caller, &dso, &lib].map(|bytes| Input { bytes, ..Input::default() });
+        assert!(matches!(dynamic::select(mode, &inputs, None), Err(Error::Unsupported(_))));
+    }
+}
+
+#[test]
+fn unselected_nondefault_alias_cannot_compete_with_a_dso_export() {
+    use bald_validate_archive::dynamic;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let caller = object(dir, "caller.o", ".globl consumer\nconsumer: call f@PLT\n");
+    object(dir, "f.o", ".globl f\n.type f,@function\nf: ret\n.size f,.-f\n");
+    run(dir, "ld.bfd", &["-shared", "-soname", "libf.so", "-o", "libf.so", "f.o"]);
+    let dso = fs::read(dir.join("libf.so")).unwrap();
+    run(dir, "ld.bfd", &["-shared", "-soname", "need.so", "-o", "need.so", "caller.o"]);
+    let need = fs::read(dir.join("need.so")).unwrap();
+    for version in ["@V", "@@V"] {
+        let source =
+            format!(".globl impl\n.type impl,@function\nimpl: ret\n.size impl,.-impl\n.symver impl,f{version}\n");
+        object(dir, "version.o", &source);
+        let lib = archive(dir, "archive.a", &["version.o"]);
+        for mode in [Mode::BaldGnu, Mode::BaldLld] {
+            let inputs = [&caller, &lib, &dso].map(|bytes| Input { bytes, ..Input::default() });
+            let selected = dynamic::select_shared(mode, &inputs);
+            if version == "@V" {
+                assert_eq!(selected.unwrap().objects, [caller.as_slice()]);
+                let uses = [&caller, &lib, &need, &dso].map(|bytes| Input { bytes, ..Input::default() });
+                assert!(matches!(dynamic::select_shared(mode, &uses), Err(Error::Unsupported(_))));
+            } else {
+                assert!(matches!(selected, Err(Error::Unsupported(_))));
+            }
+        }
+    }
+}

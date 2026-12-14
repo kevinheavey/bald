@@ -162,7 +162,7 @@ impl Prior {
     }
 }
 
-pub type Entries = Vec<(u64, Vec<u8>)>;
+pub type Entries = Vec<(u64, bald_validate_history::forward::Identity)>;
 
 /// For whole-object replacement, the code slots can have a different
 /// cardinality from the currently required functions. The only purpose of

@@ -314,10 +314,8 @@ int main(void) { marker[2] = 42; printf("%ld %d\n", *slot, optind); }
 #[test]
 #[ignore = "requires GNU as, ar, ld and Bald"]
 fn selected_archive_and_needed_libraries_are_independent_across_reorders() {
-    use std::os::unix::process::CommandExt;
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
-    let linker = fs::canonicalize(std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER").unwrap()).unwrap();
     for (name, body) in [
         ("hello", "call dep@PLT; ret"),
         ("dep", "mov $12,%eax; ret"),
@@ -339,23 +337,7 @@ fn selected_archive_and_needed_libraries_are_independent_across_reorders() {
     );
     for driver in ["ld.bfd", "ld.lld"] {
         let check = |order: &str| {
-            let mut args = vec![
-                "--no-incremental",
-                "--no-fork",
-                "--hash-style=both",
-                "-pie",
-                "-e",
-                "_start",
-                "--dynamic-linker=/lib64/ld-linux-x86-64.so.2",
-                "-o",
-                "pie",
-            ];
-            args.extend(order.split_whitespace());
-            let cmd: Vec<_> = std::iter::once(driver).chain(args.iter().copied()).map(Into::into).collect();
-            let snapshot = bald_validate_invocation::capture(dir, &cmd).unwrap();
-            let result = Command::new(&linker).arg0(driver).current_dir(dir).args(args).output().unwrap();
-            assert!(result.status.success(), "{result:?}");
-            let image = fs::read(dir.join("pie")).unwrap();
+            let (snapshot, image) = pie(dir, driver, order);
             let coverage = validate_invocation(&snapshot, &image).unwrap();
             assert_eq!((coverage.sections, coverage.fields, coverage.dynamic_fields), (2, 2, 1));
             (snapshot, image)
@@ -368,5 +350,96 @@ fn selected_archive_and_needed_libraries_are_independent_across_reorders() {
         }
         let (reverse, _) = check("libdep.so libhello.so _start.o workers.a");
         assert!(matches!(validate_invocation(&reverse, &both), Err(Error::Contradiction(_))));
+    }
+}
+
+fn pie(dir: &Path, driver: &str, order: &str) -> (bald_validate_invocation::Invocation, Vec<u8>) {
+    use std::os::unix::process::CommandExt;
+    let linker = fs::canonicalize(std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER").unwrap()).unwrap();
+    let mut args = vec![
+        "--no-incremental",
+        "--no-fork",
+        "--hash-style=both",
+        "-pie",
+        "-e",
+        "_start",
+        "--dynamic-linker=/lib64/ld-linux-x86-64.so.2",
+        "-o",
+        "pie",
+    ];
+    args.extend(order.split_whitespace());
+    let cmd: Vec<_> = std::iter::once(driver).chain(args.iter().copied()).map(Into::into).collect();
+    let snapshot = bald_validate_invocation::capture(dir, &cmd).unwrap();
+    let result = Command::new(&linker).arg0(driver).current_dir(dir).args(args).output().unwrap();
+    assert!(result.status.success(), "{result:?}");
+    let image = fs::read(dir.join("pie")).unwrap();
+    (snapshot, image)
+}
+
+#[test]
+#[ignore = "requires GNU as, ar, ld and Bald"]
+fn earlier_dso_only_prevents_pulls_for_the_name_it_provides() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    for (name, body) in [
+        ("worker", "mov $34,%eax; ret"),
+        ("extra", "mov $56,%eax; ret"),
+        ("anchor", "ret"),
+        ("_start", "call worker@PLT; call extra; call anchor@PLT; ret"),
+    ] {
+        fs::write(dir.join("input.s"), format!(
+            ".globl {name}\n.type {name},@function\n{name}: {body}\n.size {name},.-{name}\n.section .note.GNU-stack,\"\",@progbits\n"
+        )).unwrap();
+        run(dir, "as", &["-o", &format!("{name}.o"), "input.s"]);
+    }
+    run(
+        dir,
+        "ld.bfd",
+        &["-shared", "--hash-style=both", "-soname", "libw.so", "-o", "libw.so", "worker.o", "anchor.o"],
+    );
+    run(dir, "ld.bfd", &["-r", "-o", "both.o", "worker.o", "extra.o"]);
+    run(dir, "ar", &["crs", "both.a", "both.o"]);
+    run(dir, "ar", &["crsT", "split.a", "worker.o", "extra.o"]);
+    for driver in ["ld.bfd", "ld.lld"] {
+        let check = |order: &str, names: &[&str], dynamic| {
+            let (cmd, image) = pie(dir, driver, order);
+            let selected = bald_validate_invocation::select_dynamic(&cmd).unwrap();
+            let members: Vec<_> = selected
+                .owners
+                .iter()
+                .filter_map(|o| o.member.as_ref().map(|m| std::str::from_utf8(&m.1).unwrap()))
+                .collect();
+            assert_eq!(members, names);
+            let coverage = validate_invocation(&cmd, &image).unwrap();
+            assert_eq!(coverage.dynamic_fields, dynamic);
+            (cmd, image)
+        };
+        let (late, imported) = check("_start.o libw.so split.a", &["extra.o"], 2);
+        check("libw.so _start.o split.a", &["extra.o"], 2);
+        check("libw.so _start.o worker.o split.a", &["extra.o"], 1);
+        let (early, local) = check("_start.o split.a libw.so", &["worker.o", "extra.o"], 1);
+        let (second, combined) = check("libw.so _start.o both.a", &["both.o"], 1);
+        // The dependency still exports worker. Check the regular
+        // winner's published address even though its caller is local.
+        let elf = bald_validate_elf::parse_pie(&combined).unwrap();
+        let table = elf.sections.iter().find(|s| s.name == b".dynsym").unwrap();
+        let strings = elf.sections[table.link].data;
+        let row = table
+            .data
+            .as_chunks::<24>()
+            .0
+            .iter()
+            .position(|s| {
+                let offset = u32::from_le_bytes(s[..4].try_into().unwrap());
+                bald_validate_elf::dynamic::string(strings, offset).unwrap() == b"worker"
+            })
+            .unwrap();
+        let mut bad = combined.clone();
+        bad[table.offset as usize + row * 24 + 8] ^= 1;
+        assert!(matches!(validate_invocation(&second, &bad), Err(Error::Contradiction(_))));
+        for (cmd, wrong) in [(&late, &local), (&early, &imported), (&second, &imported), (&late, &combined)] {
+            let err = validate_invocation(cmd, wrong).unwrap_err();
+            assert!(matches!(err, Error::Contradiction(_)), "{err}");
+        }
     }
 }

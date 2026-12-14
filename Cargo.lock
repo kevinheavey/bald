@@ -22650,6 +22650,7 @@ version = "0.1.0"
 dependencies = [
  "bald-validate-elf",
  "bald-validate-frames",
+ "bald-validate-history",
  "bald-validate-merge",
  "bald-validate-placement",
  "bald-validate-slots",
