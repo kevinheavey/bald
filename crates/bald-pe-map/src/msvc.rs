@@ -375,7 +375,7 @@ fn format_timestamp(timestamp: u32) -> String {
 fn local_time(seconds: i64) -> (i64, usize, u32, usize, u32, u32, u32) {
     // SAFETY: localtime_r reads `time` and writes only `out`.
     let mut out: libc::tm = unsafe { std::mem::zeroed() };
-    let time = seconds as libc::time_t;
+    let time = seconds as _;
     if unsafe { libc::localtime_r(&time, &mut out) }.is_null() {
         return utc(seconds);
     }
