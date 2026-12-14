@@ -3596,7 +3596,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-debug"
-version = "6.0.0"
+version = "6.1.0"
 dependencies = [
  "bald-binary-read",
  "bald-dwarf-read",
@@ -4226,7 +4226,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-reach"
-version = "10.0.0"
+version = "10.1.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-replace-eh",
@@ -17592,7 +17592,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-incr-suffix-order"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "bald-cache-codec",
  "bald-coff-types",
@@ -17924,7 +17924,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-manifest-merge"
-version = "1.0.0"
+version = "1.1.0"
 
 [[package]]
 name = "bald-pe-map"
@@ -19179,7 +19179,7 @@ dependencies = [
 
 [[package]]
 name = "bald-relink-lazy-layout"
-version = "8.0.0"
+version = "8.1.0"
 dependencies = [
  "bald-atomic-write",
  "bald-binary-read",
@@ -19812,7 +19812,7 @@ dependencies = [
 
 [[package]]
 name = "bald-reproduce"
-version = "5.0.0"
+version = "5.1.0"
 dependencies = [
  "anyhow",
  "bald-args-macho",
@@ -24303,7 +24303,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-types"
-version = "5.0.0"
+version = "5.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-write",

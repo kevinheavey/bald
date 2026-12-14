@@ -4228,7 +4228,7 @@ dependencies = [
 
 [[package]]
 name = "bald-relink-lazy-layout"
-version = "8.0.0"
+version = "8.1.0"
 dependencies = [
  "bald-atomic-write",
  "bald-binary-read",
@@ -4303,7 +4303,7 @@ dependencies = [
 
 [[package]]
 name = "bald-reproduce"
-version = "5.0.0"
+version = "5.1.0"
 dependencies = [
  "anyhow",
  "bald-args-macho",
@@ -6504,7 +6504,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-types"
-version = "5.0.0"
+version = "5.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-write",
