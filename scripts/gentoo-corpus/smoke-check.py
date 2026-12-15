@@ -17,8 +17,9 @@ For a finished package with a kept target binpkg (records/target-pkg):
    library with RTLD_NOW (which binds every symbol and runs constructors).
    Each probe gets a few seconds.
 4. Compare exit status, stdout and stderr. A probe that differs is run
-   again with the reference outputs: if the reference disagrees with
-   itself the probe is "flaky", else the difference is the linker's.
+   RERUNS more times with each arm: if the reference disagrees with itself,
+   or the test arm ever matches a reference run, the probe is "flaky", else
+   the difference is the linker's.
 
 This is a smoke check, not a test suite: it catches outputs that do not
 load, crash at startup, lose a symbol version or constructor, or behave
@@ -44,7 +45,30 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 PROBES = (("--version",), ("--help",))
-LIB_PROBE = "import ctypes, os, sys; ctypes.CDLL(sys.argv[1], mode=os.RTLD_NOW)"
+# A library that cannot be loaded on its own because it needs symbols from
+# the program that loads it (a plugin) fails either way; which missing symbol
+# the loader names first depends on relocation order, which linkers may
+# choose. So on "undefined symbol" print every symbol `ldd -r` cannot bind,
+# sorted and once each (ldd -r reports every relocation, and linkers differ
+# in how many relocations they use for a symbol: GNU ld shares a GOT slot
+# through .plt.got where LLD and Bald add a PLT slot), instead of the
+# loader's first one.
+LIB_PROBE = """import ctypes, os, subprocess, sys
+try:
+    ctypes.CDLL(sys.argv[1], mode=os.RTLD_NOW)
+except OSError as e:
+    if "undefined symbol" not in str(e):
+        raise
+    proc = subprocess.run(["ldd", "-r", sys.argv[1]], capture_output=True, text=True)
+    out = proc.stdout + proc.stderr
+    print("cannot load alone; unbound symbols:")
+    print("".join(sorted({l + chr(10) for l in out.splitlines() if "undefined symbol" in l})), end="")
+    sys.exit(1)
+"""
+# Differing probes are rerun this many times per arm: a probe whose output
+# varies between runs of either arm, or whose test output the reference also
+# produces, is "flaky" rather than a linker difference.
+RERUNS = 4
 KEEP_TEXT = 400
 
 
@@ -321,12 +345,17 @@ def check_package(args, pkg: Path, binpkgs: Binpkgs, base_cpvs: set[str]) -> dic
         ref = run_arm("ref")
         test = run_arm("test")
         differing = {k for k in ref if not same(ref[k], test.get(k, {}))}
-        again = run_arm("ref", differing) if differing else {}
+        reruns = [(run_arm("ref", differing), run_arm("test", differing))
+                  for _ in range(RERUNS)] if differing else []
         probes = {}
         for k in ref:
             verdict = "same"
             if k in differing:
-                verdict = "flaky" if not same(ref[k], again[k]) else "differs"
+                ref_runs = [ref[k], *(r[k] for r, _ in reruns)]
+                test_runs = [test.get(k, {}), *(t[k] for _, t in reruns)]
+                ref_varies = any(not same(ref[k], r) for r in ref_runs)
+                overlap = any(same(t, r) for t in test_runs for r in ref_runs)
+                verdict = "flaky" if ref_varies or overlap else "differs"
             probes[k] = {"verdict": verdict, "ref": ref[k], "test": test.get(k)}
         result["probes"] = probes
         timings["probes"] = round(time.monotonic() - t0 - timings["relink"] - timings["root"], 2)
