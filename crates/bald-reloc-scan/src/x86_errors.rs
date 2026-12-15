@@ -17,17 +17,6 @@ pub fn unsupported_relocation(obj: &ObjectFile<'_>, relocation: &Rela) -> anyhow
     ))
 }
 
-#[cold]
-pub fn unsupported_imported_tls(obj: &ObjectFile<'_>, relocation: &Rela) -> anyhow::Error {
-    bald_error::unsupported(format!(
-        "{}: TLS access form {} against imported `{}` is not supported \
-         (only GD/IE for imported thread-locals); recompile with -fPIC",
-        obj.name,
-        rtype_name(relocation.rtype()),
-        symbol_name(obj, relocation)
-    ))
-}
-
 /// LLD can retain an inspection image of a forbidden shared local-exec access.
 #[cold]
 #[inline(never)]

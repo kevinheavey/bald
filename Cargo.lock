@@ -19771,6 +19771,7 @@ dependencies = [
  "bald-elf-error-policy",
  "bald-elf-types",
  "bald-elf-x86-64",
+ "bald-error",
  "bald-got-types",
  "bald-input-types",
  "bald-layout-placement",
