@@ -115,7 +115,7 @@ def verify_output_conflict_harnesses(env=None):
     verify_policy_harnesses((), covers, package="bald-args-native",
                             env=dict(os.environ if env is None else env, CARGO_BUILD_JOBS="1"),
                             extra_args=("-Z", "stubbing", "-Z", "restrict-vtable", "--solver", "minisat"),
-                            cbmc_args=("--arrays-uf-always", "--object-bits", "12"))
+                            cbmc_args=("--arrays-uf-never", "--no-sat-preprocessor", "--object-bits", "12"))
 
 
 def verify_loader_string_harnesses(env=None):
@@ -125,7 +125,7 @@ def verify_loader_string_harnesses(env=None):
     verify_policy_harnesses((), covers,
                             package="bald-layout-dyn-strings", env=env,
                             extra_args=("-Z", "stubbing", "-Z", "restrict-vtable", "--solver", "minisat"),
-                            cbmc_args=("--arrays-uf-always", "--object-bits", "10"))
+                            cbmc_args=("--arrays-uf-never", "--no-sat-preprocessor", "--object-bits", "10"))
 
 
 def build_linker(package="bald-elf"):
