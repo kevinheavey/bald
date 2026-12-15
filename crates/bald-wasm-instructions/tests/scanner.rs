@@ -14,9 +14,10 @@ fn opcode_catalogues_and_immediates_match_previous_walk() {
     }
     for prefix in [0xfb, 0xfc, 0xfd, 0xfe] {
         for opcode in 0..=512 {
-            // The pinned previous-walk oracle predates the FP16 proposal.
+            // The pinned previous-walk oracle predates the FP16 proposal and
+            // relaxed SIMD's bf16 dot product.
             if (prefix == 0xfc && matches!(opcode, 0x30 | 0x31))
-                || (prefix == 0xfd && matches!(opcode, 0x120..=0x122 | 0x130..=0x14f))
+                || (prefix == 0xfd && matches!(opcode, 0x114 | 0x120..=0x122 | 0x130..=0x14f))
             {
                 continue;
             }
@@ -62,9 +63,10 @@ fn control_locals_and_reference_encodings_match_previous_walk() {
 }
 
 #[test]
-fn fp16_immediates_preserve_following_relocation_operands() {
+fn fp16_and_bf16_immediates_preserve_following_relocation_operands() {
     use bald_wasm_instructions::{Kind, scan};
-    for opcode in [0x120, 0x121, 0x122].into_iter().chain(0x130..=0x14f) {
+    // 0x114 is relaxed SIMD's f32x4.relaxed_dot_bf16x8_add_f32, which clang emits.
+    for opcode in [0x114, 0x120, 0x121, 0x122].into_iter().chain(0x130..=0x14f) {
         let mut body = vec![0, 0xfd];
         uint(&mut body, opcode);
         if matches!(opcode, 0x121 | 0x122) {

@@ -110,7 +110,7 @@ impl<F: FnMut(Operand) -> Result<()>, const INTERFACE: bool, const TABLES: bool>
             | 0xd1
             | 0xd5..=0xe1
             | 0xe3..=0xed
-            | 0xef..=0x113
+            | 0xef..=0x114
             | 0x120
             | 0x130..=0x14f => {}
             _ => bail!("unknown SIMD opcode"),
