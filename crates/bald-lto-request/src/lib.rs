@@ -105,6 +105,9 @@ impl Settings {
             | LINKER_REDEFINED;
         ensure!(flags & !MASK == 0 && opt <= 3 && cgo <= 3, "invalid LTO request settings");
         let partitions = std::num::NonZeroU32::new(partitions).context("invalid LTO request settings")?;
+        // LLVM counts threads in an `int`: from 2^31 up it would start none,
+        // and its ThinLTO backend would wait for ever.
+        let threads = threads.min(i32::MAX as u32);
         Ok(Self { flags, opt: IrLevel(opt), cgo: CodegenLevel(cgo), threads, partitions })
     }
     pub fn flags(self) -> u32 {

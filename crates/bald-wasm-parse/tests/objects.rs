@@ -598,3 +598,38 @@ fn unknown_name_subsections_are_skipped_without_validating_their_payload() {
     section(&mut bytes, 0, &linking(&[]));
     assert!(parse::parse("unknown.o".into(), &bytes).unwrap().debug_names.is_empty());
 }
+
+/// As in LLVM, two symbols that take their name from one import repeat it,
+/// and a relocation section applies only to an earlier section.
+#[test]
+fn shared_import_names_and_later_relocation_targets_are_refused() {
+    let mut bytes = HEADER.to_vec();
+    section(&mut bytes, 1, &[1, 0x60, 0, 0]);
+    let mut imports = vec![2];
+    for label in ["a", "b"] {
+        name(&mut imports, "env");
+        name(&mut imports, label);
+        imports.extend_from_slice(&[0, 0]);
+    }
+    section(&mut bytes, 2, &imports);
+    let mut once = bytes.clone();
+    section(&mut once, 0, &linking(&[(8, &[2, 0, 0x10, 0, 0, 0x10, 1])]));
+    assert_eq!(parse::parse("once.o".into(), &once).unwrap().symbols[1].name, "b");
+    section(&mut bytes, 0, &linking(&[(8, &[2, 0, 0x10, 0, 0, 0x10, 0])]));
+    assert!(parse_error("twice.o", &bytes).contains("duplicate symbol name a"));
+
+    let mut bytes = HEADER.to_vec();
+    section(&mut bytes, 1, &[1, 0x60, 0, 0]);
+    section(&mut bytes, 3, &[1, 0]);
+    section(&mut bytes, 10, &[1, 2, 0, 0x0b]);
+    // The sections so far are 0 to 2; this one is 3.
+    for target in [3, 4] {
+        let mut relocs = Vec::new();
+        name(&mut relocs, "reloc.CODE");
+        uint(&mut relocs, target);
+        uint(&mut relocs, 0);
+        let mut later = bytes.clone();
+        section(&mut later, 0, &relocs);
+        assert!(parse_error("later.o", &later).contains("invalid relocation section index"), "{target}");
+    }
+}
