@@ -3,6 +3,9 @@
 struct Inputs {
   std::vector<std::unique_ptr<MemoryBuffer>> buffers;
   std::vector<std::unique_ptr<lto::InputFile>> files;
+  // Each file's current bitcode: a file can hold several modules (split LTO
+  // units), which only the whole buffer lists.
+  std::vector<MemoryBufferRef> sources;
   mutable DenseMap<size_t, StringSet<>> prefixed;
   mutable bool inspectedPrefixes = false;
 };
@@ -25,7 +28,7 @@ static void inspectCoffPrefixes(const Inputs &inputs) {
           return group.second == Comdat::Any && duplicates.lookup(group.first);
         }))
       continue;
-    auto modules = getBitcodeModuleList(inputs.buffers[i]->getMemBufferRef());
+    auto modules = getBitcodeModuleList(inputs.sources[i]);
     if (!modules) {
       consumeError(modules.takeError());
       continue;
@@ -64,6 +67,7 @@ BALD_EXPORT Inputs *bald_lto_inputs_create(const ModuleInput *modules, size_t co
                                             wire::view(modules[i].identifier), false);
     auto file = lto::InputFile::create(buffer->getMemBufferRef());
     if (!file) { report(file.takeError(), context, emit); return nullptr; }
+    inputs->sources.push_back(buffer->getMemBufferRef());
     inputs->buffers.push_back(std::move(buffer));
     inputs->files.push_back(std::move(*file));
   }

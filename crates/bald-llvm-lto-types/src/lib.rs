@@ -115,8 +115,11 @@ pub enum Resolutions {
 impl Resolutions {
     pub fn insert(&mut self, name: &str, bits: u8) {
         match self {
+            // A file with several modules (a split LTO unit) can list a name
+            // twice, defined in one module and referenced from another. Keep
+            // the definition's bits; undefined symbols drop prevailing later.
             Self::Named(map) => {
-                map.insert(name.to_owned(), bits);
+                *map.entry(name.to_owned()).or_default() |= bits;
             }
             Self::Ordered(values) => values.push(bits),
         }

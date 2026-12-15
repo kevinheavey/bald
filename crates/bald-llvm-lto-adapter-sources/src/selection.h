@@ -4,6 +4,7 @@
 #include "llvm/Analysis/ModuleSummaryAnalysis.h"
 #include "llvm/Analysis/ProfileSummaryInfo.h"
 #include "llvm/Transforms/IPO/FunctionImport.h"
+#include "llvm/Bitcode/BitcodeWriter.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/Mangler.h"
@@ -19,16 +20,8 @@ static void discardValue(void *opaque, RunInputBytes name) {
   value.discard = true;
   value.replacement = wire::view(name).str();
 }
-static Error discardComdats(size_t input,
-    std::unique_ptr<lto::InputFile> &file,
-    std::vector<std::unique_ptr<MemoryBuffer>> &buffers, void *policy, Rewrite rewrite) {
-  LLVMContext context;
-  auto &bitcode = file->getSingleBitcodeModule();
-  auto info = bitcode.getLTOInfo();
-  if (!info) return info.takeError();
-  auto parsed = bitcode.parseModule(context);
-  if (!parsed) return parsed.takeError();
-  auto &module = **parsed;
+// Rewrite one module of a file in place.
+static Error discardModule(size_t input, Module &module, void *policy, Rewrite rewrite) {
   std::map<const Comdat *, std::string> names;
   Mangler mangler;
   for (auto &entry : module.getComdatSymbolTable()) {
@@ -72,23 +65,44 @@ static Error discardComdats(size_t input,
     if (!entry.replacement.empty()) value->setName(entry.replacement);
     if (!convertToDeclaration(*value)) value->eraseFromParent();
   }
-  std::optional<ModuleSummaryIndex> summary;
-  ProfileSummaryInfo profile(module);
-  if (info->HasSummary) summary.emplace(buildModuleSummaryIndex(module, nullptr, &profile));
+  return Error::success();
+}
+static Error discardComdats(size_t input, Inputs &inputs, void *policy, Rewrite rewrite) {
+  // A split LTO unit (-fsplit-lto-unit, whole-program devirtualization, CFI)
+  // holds a ThinLTO and a regular LTO module in one file: rewrite and keep
+  // every module, or the other's definitions (vtables) are lost.
+  auto list = getBitcodeModuleList(inputs.sources[input]);
+  if (!list) return list.takeError();
+  LLVMContext context;
   SmallVector<char, 0> bytes;
-  raw_svector_ostream stream(bytes);
-  WriteBitcodeToFile(module, stream, false, summary ? &*summary : nullptr, true);
+  BitcodeWriter writer(bytes);
+  std::vector<std::unique_ptr<Module>> modules;
+  for (auto &bitcode : *list) {
+    auto info = bitcode.getLTOInfo();
+    if (!info) return info.takeError();
+    auto parsed = bitcode.parseModule(context);
+    if (!parsed) return parsed.takeError();
+    auto &module = **parsed;
+    if (auto error = discardModule(input, module, policy, rewrite)) return error;
+    std::optional<ModuleSummaryIndex> summary;
+    ProfileSummaryInfo profile(module);
+    if (info->HasSummary) summary.emplace(buildModuleSummaryIndex(module, nullptr, &profile));
+    writer.writeModule(module, false, summary ? &*summary : nullptr, true);
+    modules.push_back(std::move(*parsed));
+  }
+  writer.writeSymtab();
+  writer.writeStrtab();
   auto buffer = MemoryBuffer::getMemBufferCopy(StringRef(bytes.data(), bytes.size()),
-                                             bitcode.getModuleIdentifier());
+                                             inputs.sources[input].getBufferIdentifier());
   auto replacement = lto::InputFile::create(buffer->getMemBufferRef());
   if (!replacement) return replacement.takeError();
-  buffers.push_back(std::move(buffer));
-  file = std::move(*replacement);
+  inputs.sources[input] = buffer->getMemBufferRef();
+  inputs.buffers.push_back(std::move(buffer));
+  inputs.files[input] = std::move(*replacement);
   return Error::success();
 }
 
 BALD_EXPORT uint32_t bald_lto_inputs_discard(Inputs *inputs, size_t module,
     void *context, Emit emit, void *policy, Rewrite rewrite) {
-  return report(discardComdats(module, inputs->files[module], inputs->buffers,
-                              policy, rewrite), context, emit);
+  return report(discardComdats(module, *inputs, policy, rewrite), context, emit);
 }
