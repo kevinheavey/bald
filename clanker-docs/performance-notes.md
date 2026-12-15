@@ -2942,3 +2942,22 @@ classification (bigger `.got`, timing only), each left the scan within
 0.2 ms. Its user code runs at 0.71 instructions per cycle. A digest of the
 relocations worth scanning, filled by the GC pre-pass (a design is in the
 2026-12-15 session notes), can only remove what those two did.
+
+### Overlapping layout steps, and SMT (2026-12-15)
+
+Layout already keeps its 12 workers busy, so running independent steps at
+once buys only its idle gaps, and those are small.
+
+- The relocation scan beside the merge-string prescan: `bin_core` ran the
+  placement pass and `scan_prepare` together, then the export check and
+  `scan_pre`, while `prescan_merge_with` went on; `bin_finish` ran alone
+  after. Outputs were byte-identical on all four captures; timing was level
+  on every one (ruff 83.2 against 83.3 ms reused, rust-analyzer 188.8
+  against 186.7, typst and CMake within 2 ms). The placement pass's tasks
+  were starved by the merge's in the shared pool, so the scan still started
+  only as the merge ended. Not landed.
+- 16 workers with the idle workers' spin window off (they yield instead):
+  still slower than 12 (ruff fresh 97.2 against 92.4 ms, rust-analyzer fresh
+  208.7 against 198.2). Spinning siblings are not why Bald loses throughput
+  on SMT; Wild, which touches a third to a half of Bald's memory, gains from
+  16 threads on the same CPUs.
