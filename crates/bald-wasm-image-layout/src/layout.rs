@@ -34,6 +34,9 @@ pub struct Image<'ctx, 'a> {
 pub struct Layout<'a> {
     pub signature_stub_ids: HashSet<u64>,
     pub table_functions: Vec<u64>,
+    /// Bodies whose slot a symbol the loader cannot preempt asked for: a
+    /// hidden or local alias of a weak function keeps the library's body.
+    pub pinned_slots: HashSet<u64>,
     pub got: BTreeMap<Ref, u32>,
     pub local_got_count: u32,
     pub table_size: u64,
@@ -294,6 +297,12 @@ pub fn prepare<'ctx, 'a>(
     // Both tables depend on the same live relocations. Preserve their input
     // order in one walk, without materializing a temporary list of chunks.
     let mut tabled = HashSet::new();
+    let mut pinned_slots = HashSet::new();
+    let mut pin = |s: &bald_wasm_object::object::Symbol<'_>, value: u64| {
+        if !(s.weak() && !s.local() && s.flags & 4 == 0) {
+            pinned_slots.insert(value);
+        }
+    };
     let mut imported_slots = HashMap::new();
     let mut undefined_slots = HashMap::new();
     for (i, chunk) in chunks.filter(|(_, chunk)| chunk.needs_table_or_got()) {
@@ -330,6 +339,7 @@ pub fn prepare<'ctx, 'a>(
                         imported_slots.insert(target, undefined_slots[&name]);
                         first
                     } else {
+                        pin(&objects[target.0].symbols[target.1], value);
                         tabled.insert(value)
                     }
                 {
@@ -355,7 +365,9 @@ pub fn prepare<'ctx, 'a>(
         for reference in &objects[oi].global_refs[gi] {
             if reference.kind == 0 {
                 let si = objects[oi].global_symbol(gi, reference)?;
-                let value = values[&resolve((oi, si))];
+                let target = resolve((oi, si));
+                let value = values[&target];
+                pin(&objects[target.0].symbols[target.1], value);
                 if tabled.insert(value) {
                     table_functions.push(value);
                 }
@@ -492,6 +504,7 @@ pub fn prepare<'ctx, 'a>(
         Layout {
             signature_stub_ids,
             table_functions,
+            pinned_slots,
             got,
             local_got_count,
             table_size,

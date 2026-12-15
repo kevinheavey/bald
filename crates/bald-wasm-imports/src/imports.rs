@@ -614,7 +614,9 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
         for (oi, is_data, index) in chunks {
             let chunk = if is_data { &objects[oi].data[index] } else { &objects[oi].code[index] };
             for rel in objects[oi].relocs(chunk) {
-                if !matches!(rel.kind, 2 | 5 | 7 | 13 | 16 | 19) {
+                // A self-relative pointer (LOCREL) has no runtime relocation.
+                let relative = matches!(rel.kind, 23 | 27);
+                if !matches!(rel.kind, 2 | 5 | 7 | 13 | 16 | 19) && !relative {
                     continue;
                 }
                 let Some(index) = rel.symbol_index() else { continue };
@@ -631,7 +633,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                             _ => false,
                         }
                 };
-                if matches!(s.kind, 0 | 1)
+                let preempted = matches!(s.kind, 0 | 1)
                     && !s.absolute()
                     && ((s.undefined() && !synthetic() && !hidden_undefined.contains(&r))
                         || (opts.shared()
@@ -641,9 +643,14 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                             // Without threads a library's TLS is its own
                             // data, which no loader convention resolves
                             // through GOT.mem: use an internal entry.
-                            && (s.flags & 0x100 == 0 || opts.multithreaded())))
-                    && seen_addresses.insert(r)
-                {
+                            && (s.flags & 0x100 == 0 || opts.multithreaded())));
+                ensure!(
+                    !(relative && preempted),
+                    "{}: a relative pointer cannot reach {}, which the loader may preempt",
+                    objects[oi].name,
+                    s.name
+                );
+                if preempted && !relative && seen_addresses.insert(r) {
                     imported_addresses.push(r);
                 }
             }
