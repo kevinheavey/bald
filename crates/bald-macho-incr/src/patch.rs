@@ -1,7 +1,7 @@
 use bald_fast_relink_plan::ForeignChanges;
 use bald_input_cache_state::CacheCommit;
 use bald_input_load::InputContext;
-use bald_macho_incr_changed::{Changed, Changes, changed_objects, selected_first};
+use bald_macho_incr_changed::{Changed, Changes, changed_objects, link_candidates};
 use bald_macho_incr_image::image::OutputImage;
 use bald_macho_incr_image::overlay::Overlay;
 use bald_macho_incr_linkedit::linkedit::SymbolOptions;
@@ -236,17 +236,19 @@ pub fn patch(
         bald_macho_incr_changed::parse(par, changed, request.hidden_archives, request.no_inits, request.dylibs.platform)
     };
     let mut parsed = parse(&changed)?;
-    if let Some(name) = hidden_export(&request.symbols, &parsed) {
+    if let Some(name) = bald_macho_incr_changed::hidden_export(request.symbols.exported, &parsed) {
         return Err(format!("{name} is exported but hidden, which a full link warns about").into());
     }
-    bald_macho_incr_changed::selection::check(
+    let required: Vec<_> = roots.required().chain(entry_target).chain(init_target).collect();
+    let reachability = bald_macho_incr_changed::selection::check(
         par,
         &state,
         &changed,
         &parsed,
         &removed,
         (request.context, &snapshot, changes, &renamed),
-        &roots.required().chain(entry_target).chain(init_target).collect::<Vec<_>>(),
+        &required,
+        !candidates.is_empty(),
     )?;
     let pulled = bald_macho_incr_pull::dropped_definers(par, &changed, &parsed, &state, &removed);
     if !pulled.is_empty() {
@@ -305,21 +307,19 @@ pub fn patch(
         ) {
             Ok(mini) => break (mini, changed),
             Err(bald_macho_incr_place::place::Refusal::Fail(reason)) => return Err(reason),
-            Err(bald_macho_incr_place::place::Refusal::More { pull, mut imports }) => {
-                // A member an archive gained is selected by what it defines.
-                for candidate in &mut candidates {
-                    if candidate.linked.is_some() || !(candidate.defines.iter()).any(|name| imports.contains(name)) {
-                        continue;
-                    }
-                    selected_first(&snapshot, &archives, &candidate.defines, &imports)?;
+            Err(bald_macho_incr_place::place::Refusal::More { pull, mut imports, lost }) => {
+                // A member an archive gained is selected by what it defines: a new name, or one rustc moved out of a lost or rewritten codegen unit.
+                let (wanted, defines) = link_candidates(
+                    &mut candidates,
+                    (&snapshot, &mut archives),
+                    (&imports, &lost),
+                    &mut changed,
+                    &state,
+                )?;
+                if !wanted.is_empty() {
                     let dylibs = (request.context, &image, &request.dylibs);
-                    bald_macho_incr_imports::unexported(par, dylibs, &candidate.defines, &imports)?;
-                    imports.retain(|name| !candidate.defines.contains(name));
-                    let index = state.object_count()
-                        + (changed.iter()).filter(|object| object.index >= state.object_count()).count();
-                    candidate.linked = Some(index);
-                    changed.push(Changed { index, name: candidate.name.clone(), data: candidate.data });
-                    archives[candidate.archive].1[candidate.member].unlinked = None;
+                    bald_macho_incr_imports::unexported(par, dylibs, &wanted, &wanted)?;
+                    imports.retain(|name| !defines.contains(name));
                 }
                 if let Some(name) = imports.iter().find(|name| unlinked_defines.contains(*name)) {
                     return Err(format!("{name} is newly needed, and a member the link left out defines it").into());
@@ -367,6 +367,10 @@ pub fn patch(
             }
         }
     };
+    if reachability {
+        let inputs = (request.context, &snapshot, changes, &renamed[..]);
+        bald_macho_incr_changed::selection::retained(par, &state, inputs, &required, &removed, &changed)?;
+    }
     if let Some(candidate) =
         (candidates.iter()).find(|candidate| candidate.linked.is_none() && candidate.selection_unknown)
     {
@@ -872,17 +876,4 @@ pub fn read_tables_ahead(output: &std::path::Path) {
     let linkedit = image.segment("__LINKEDIT").map(|segment| (segment.fileoff, segment.filesize));
     let ranges: Vec<_> = tables.chain(linkedit).filter(|&(at, len)| at != 0 && len != 0).collect();
     bald_macho_incr_image::image::read_ahead(&file, &ranges);
-}
-
-/// A private-extern definition an export pattern names, which a full link
-/// warns it cannot export: a patch, which replays the cached link's
-/// warnings, would stay silent about it.
-fn hidden_export(options: &bald_macho_incr_linkedit::linkedit::SymbolOptions<'_>, objects: &[bald_macho_input::MachoObject<'_>]) -> Option<String> {
-    let patterns = bald_symbol_pattern::bytes::PatternSet::new(options.exported?);
-    objects.iter().flat_map(|object| object.symbols.iter().map(move |symbol| (object, symbol))).find_map(|(object, symbol)| {
-        let defined = symbol.is_defined_sect() || symbol.is_absolute();
-        let name = object.sym_name(symbol);
-        (!symbol.is_stab() && symbol.is_ext() && symbol.is_private_ext() && defined && patterns.matches(name))
-            .then(|| String::from_utf8_lossy(name).into_owned())
-    })
 }
