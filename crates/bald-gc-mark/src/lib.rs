@@ -635,6 +635,16 @@ fn collect_resolved<'link, const CONDITIONAL: bool>(
         ),
         inputs.discarded,
     );
+    // Root the entry as `gc_early` does: it reaches most of the image, and
+    // left to `gc_finish`'s late roots it was a second drain from one
+    // section (ruff: 0.6 ms more). `gc_finish` checks it again.
+    if let Some(g) = resolution.lookup(inputs.entry)
+        && let Definition::Section(r) = g.def
+        && let Some(x) = files[r.file.index()].sym_real_section(r.sym.index())
+        && early.live.mark_root(InputSectionId::new(r.file, x))
+    {
+        early.worklist.push(InputSectionId::new(r.file, x));
+    }
     gc_drain(par, &mut early, files);
     gc_finish(par, early, inputs)
 }
