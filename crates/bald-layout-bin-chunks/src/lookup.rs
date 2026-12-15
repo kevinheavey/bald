@@ -23,6 +23,10 @@ impl<'link> ChunkLookup<'link> {
     pub fn new(lld: bool, default_script: bool) -> Self {
         Self { lld, default_script: default_script && !lld, hashed: None }
     }
+    #[inline(always)]
+    pub fn lld(&self) -> bool {
+        self.lld
+    }
     /// Accumulate the section type just as successive output lookups would.
     #[inline]
     pub fn merge_type(&self, output: &mut u32, input: u32) {

@@ -456,6 +456,34 @@ fn legacy_ctors_entries_run() {
     assert!(row.contains("INIT_ARRAY"), "{row}");
 }
 
+/// In LLD mode Bald folds `.ctors`/`.dtors` into the arrays as GNU ld does
+/// (LLD drops them from the runtime's view). The folded lists must not turn
+/// the outputs into PROGBITS by LLD's mixed-type rule: they stay
+/// INIT_ARRAY/FINI_ARRAY with pointer-sized entries, as in GNU ld.
+#[test]
+fn lld_mode_folded_legacy_lists_keep_array_section_types() {
+    let Some(t) = TestDir::x86_64() else { return };
+    let src = t.write(
+        "c.c",
+        "#include <stdio.h>\n\
+         static void legacy_ctor(void){ printf(\"ctor\\n\"); }\n\
+         static void legacy_dtor(void){ printf(\"dtor\\n\"); }\n\
+         static void (*const c)(void) __attribute__((section(\".ctors\"), used, aligned(8))) = legacy_ctor;\n\
+         static void (*const d)(void) __attribute__((section(\".dtors\"), used, aligned(8))) = legacy_dtor;\n\
+         int main(void){ printf(\"main\\n\"); return 0; }\n",
+    );
+    for mode in ["-pie", "-no-pie", "-static"] {
+        let exe = t.path("lld.out");
+        with_bald("gcc", &t).args(["-fuse-ld=lld", "-O1", mode, "-o"]).arg(&exe).arg(&src).checked_output();
+        assert_eq!(String::from_utf8_lossy(&run(&exe).stdout), "ctor\nmain\ndtor\n", "{mode}");
+        let text = readelf_stdout(&["-SW"], &exe);
+        for (name, kind) in [(".init_array", "INIT_ARRAY"), (".fini_array", "FINI_ARRAY")] {
+            let row = text.lines().find(|l| l.contains(name)).unwrap_or_else(|| panic!("no {name}: {text}"));
+            assert!(row.contains(kind) && !row.contains("PROGBITS"), "{mode}: {row}");
+        }
+    }
+}
+
 #[test]
 fn legacy_constructor_and_destructor_contributions_reverse_their_entries() {
     skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");

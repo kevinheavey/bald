@@ -79,6 +79,22 @@ fn folded_legacy_name(obj_name: &str, name: &[u8]) -> Option<&'static [u8]> {
     }
     None
 }
+/// The section type a scriptless LLD-personality link gives an input folded by
+/// `folded_legacy_name`. Legacy lists are PROGBITS, and LLD's mixed-type rule
+/// would turn the whole array output into PROGBITS; GNU ld, which folds them
+/// too, keeps the array type, and LLD itself never folds them.
+#[inline(always)]
+pub fn folded_legacy_type<'name>(out_name: &[u8], in_name: impl FnOnce() -> &'name [u8], sh_type: u32) -> u32 {
+    if sh_type != bald_elf_types::SHT_PROGBITS {
+        return sh_type;
+    }
+    let (legacy, array) = match out_name {
+        b".init_array" => (b".ctors", bald_elf_types::SHT_INIT_ARRAY),
+        b".fini_array" => (b".dtors", bald_elf_types::SHT_FINI_ARRAY),
+        _ => return sh_type,
+    };
+    if section_prefix(in_name(), legacy) { array } else { sh_type }
+}
 /// crtbegin/crtend list terminators, excluded by GNU's default script.
 /// Relink checks this because renaming a file changes its section routing.
 pub fn is_crt_list_file(obj_name: &str) -> bool {
