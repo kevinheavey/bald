@@ -37,7 +37,7 @@ MINISAT = ("--solver", "minisat", "-Z", "unstable-options", "--cbmc-args", "--no
 EXPLICIT_ARRAYS = (*MINISAT, "--arrays-uf-never")
 # On X196 and X213 this saves about 2 GiB each with the same cover counts.
 MINISAT_CRATES = {
-    "bald-aarch64-memtag", "bald-args-parse-b", "bald-args-values", "bald-elf-incr-endbr",
+    "bald-aarch64-memtag", "bald-args-parse-a", "bald-args-parse-b", "bald-args-values", "bald-elf-incr-endbr",
     "bald-layout-veneer", "bald-resolve-extract-onepass", "bald-response", "bald-wasm-tables", "bald-wasm-types",
 }
 ARRAY_CRATES = {"bald-output-patch", "bald-pe-range-thunks", "bald-relink-lazy-layout"}
@@ -356,9 +356,9 @@ def main() -> int:
             rc = verify([*command, *jobs, "-Z", "unstable-options", "--cbmc-args",
                          "--object-bits", "11"], ROOT, env, expected)
         elif crate in MINISAT_CRATES:
-            # X213 can now share a runner with a second parser check.
-            # Response frame proofs still use several GiB each.
-            workers = "1" if crate == "bald-response" else "2"
+            # The 17 parse-a checks benefit from four workers. Keep the
+            # response frame proofs serial since each uses several GiB.
+            workers = {"bald-response": "1", "bald-args-parse-a": "4"}.get(crate, "2")
             jobs = ["--jobs", workers, "--output-format=terse"] if args.parallel else []
             rc = verify([*command, *jobs, *MINISAT], ROOT, env, expected)
         elif crate in ARRAY_CRATES:
