@@ -1,7 +1,8 @@
 # Benchmarks
 
 How Bald is measured, and the current results. Raw benchmark evidence stays
-outside Git.
+outside Git. See the [Gentoo ELF linker corpus plan](gentoo-linker-corpus.md)
+for the proposed package compatibility suite.
 
 The README's cold-link table cites one benchmark per format:
 
