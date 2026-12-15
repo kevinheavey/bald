@@ -161,14 +161,12 @@ pub struct DataExtent {
 
 impl DataExtent {
     /// Round the heap boundary up to a quarter-power step and align to 16.
-    pub fn for_image(start: u64, occupied: u64) -> Option<Self> {
+    /// Room is spare: it stops at `limit` (`Options::room_limit`), where the
+    /// memory the image may ask for ends, whatever its data leaves of it.
+    pub fn for_image(start: u64, occupied: u64, limit: u64) -> Option<Self> {
         let span = checked_span(usize::try_from(occupied.saturating_sub(start)).ok()?)?;
         let reserved = start.checked_add(span as u64)?.checked_next_multiple_of(16)?;
-        // Room is spare: a 32-bit image's stops below 4 GiB, where its
-        // addresses end, whatever its data leaves of it.
-        let last = u64::from(u32::MAX) & !15;
-        let reserved = if occupied <= u64::from(u32::MAX) { reserved.min(last).max(occupied) } else { reserved };
-        Self::restore(occupied, reserved)
+        Self::restore(occupied, reserved.min(limit & !15).max(occupied))
     }
 
     pub fn restore(occupied: u64, reserved: u64) -> Option<Self> {
@@ -202,12 +200,16 @@ fn reservations_are_atomic_even_at_the_address_limit() {
     assert_eq!(std::mem::size_of::<DataExtent>(), 16);
     assert_eq!(DataExtent::restore(0, 0), Some(DataExtent::default()));
     assert_eq!(DataExtent::restore(1, 0), None);
-    assert_eq!(DataExtent::for_image(0, u64::MAX), None);
-    assert_eq!(DataExtent::for_image(u64::MAX, u64::MAX), None);
-    let top = DataExtent::for_image(0xffff_0000, 0xffff_0010).unwrap();
+    let last = u64::from(u32::MAX);
+    assert_eq!(DataExtent::for_image(0, u64::MAX, u64::MAX), None);
+    assert_eq!(DataExtent::for_image(u64::MAX, u64::MAX, u64::MAX), None);
+    let top = DataExtent::for_image(0xffff_0000, 0xffff_0010, last).unwrap();
     assert_eq!((top.occupied(), top.reserved()), (0xffff_0010, 0xffff_fff0));
-    let full = DataExtent::for_image(0xffff_fff0, 0xffff_fffe).unwrap();
+    let full = DataExtent::for_image(0xffff_fff0, 0xffff_fffe, last).unwrap();
     assert_eq!(full.reserved(), 0xffff_fffe);
+    // A 64-bit image's room stops at its limit too.
+    let wide = DataExtent::for_image(0x3_ffff_0000, 0x3_ffff_0010, (1 << 34) - 1).unwrap();
+    assert_eq!(wide.reserved(), 0x3_ffff_fff0);
     let mut room = DataExtent::restore(3, 12).unwrap();
     assert_eq!(room.reserve_aligned(64, 0), None);
     assert_eq!(room.reserve_aligned(3, 5), None);
@@ -347,7 +349,7 @@ fn data_base_precedes_stack_and_reserved_end_includes_growth() {
     assert_eq!(data_start(None, None), 1024);
     assert_eq!(data_start(None, Some(8192)), 8192);
     assert_eq!(data_start(Some(0), Some(8192)), 0);
-    let extent = DataExtent::for_image(1024, 1025).unwrap();
+    let extent = DataExtent::for_image(1024, 1025, u64::MAX).unwrap();
     assert_eq!(extent.occupied, 1025);
     assert!(extent.reserved > extent.occupied);
     assert!(extent.reserved.is_multiple_of(16));

@@ -234,6 +234,14 @@ impl Options {
             && !matches!(self.memory.maximum, bald_wasm_memory_policy::Maximum::Bytes(_))
     }
 
+    /// Where an image's room for new data stops: below the largest memory the
+    /// command line may ask for (4 GiB, or 16 GiB for wasm64), less the
+    /// initial heap after it, so that the room never fails a link.
+    pub fn room_limit(&self, memory64: bool) -> u64 {
+        let bytes: u64 = if memory64 { 1 << 34 } else { 1 << 32 };
+        (bytes - 1).saturating_sub(self.memory.heap)
+    }
+
     pub fn memory_type(&self, heap_base: u64, memory64: bool) -> anyhow::Result<bald_wasm_memory_policy::MemoryType> {
         self.memory.limits(heap_base, memory64, self.shared_memory(), self.pic()).map_err(|errors| {
             let messages = errors.diagnostics().into_iter().map(|error| error.to_string());

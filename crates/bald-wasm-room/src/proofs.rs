@@ -158,7 +158,7 @@ fn every_declared_length_fits_exactly_the_remaining_payload() {
 fn added_segment_stays_below_the_published_data_end() {
     let (start, end, size): (u64, u64, u64) = kani::any();
     kani::assume(start <= end);
-    let Some(mut extent) = super::DataExtent::for_image(start, end) else { return };
+    let Some(mut extent) = super::DataExtent::for_image(start, end, kani::any()) else { return };
     let heap = extent.reserved();
     let published = super::published_data_end(end, heap, true);
     assert!(super::published_data_end(end, heap, false) == end);

@@ -187,7 +187,9 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
     // An `--incremental` image leaves room after its data for a re-placing
     // patch (`bald_wasm_room::DataExtent`).
     let reserved = if opts.reserves_memory_room() {
-        bald_wasm_room::DataExtent::for_image(data_start, data_end).context("linear memory overflow")?.reserved()
+        bald_wasm_room::DataExtent::for_image(data_start, data_end, opts.room_limit(memory64))
+            .context("linear memory overflow")?
+            .reserved()
     } else {
         data_end
     };

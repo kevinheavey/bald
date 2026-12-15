@@ -67,6 +67,31 @@ fn incremental_room_stops_at_the_address_limit() {
     t.link(&[&object], &["--export=run", "--global-base=4294901760"], LLD);
 }
 
+/// Room is spare: a wasm64 image's stops below the 16 GiB its memory may
+/// ask for, and neither image's takes from an initial heap that fits.
+#[test]
+fn incremental_room_leaves_the_memory_limit_and_initial_heap() {
+    let Some(t) = W::new() else { return };
+    let source = "int x[4] = {1, 2, 3, 4};\nint run(void) { return x[2]; }";
+    for (wide, limit) in [(false, 1u64 << 32), (true, 1 << 34)] {
+        let target = if wide { "--target=wasm64" } else { "--target=wasm32" };
+        let object = t.obj(&format!("room{limit}"), source, &[target, "-O0", "-g"]);
+        let mode: &[&str] = if wide { &["-mwasm64"] } else { &[] };
+        let heap = format!("--initial-heap={}", limit - 131072);
+        let base = format!("--global-base={}", limit - 384);
+        let cases: [&[&str]; 2] = [&[&heap], &[&base]];
+        for flags in cases {
+            for linker in [BALD, LLD] {
+                let extra: &[&str] = if linker == BALD { &["--incremental"] } else { &[] };
+                let flags = [mode, &["--no-entry", "--export=run"], flags, extra].concat();
+                let out = t.link_named(&[&object], &flags, linker, "room.wasm");
+                let (_, minimum, _, _) = crate::harness::memory_limits(&out, false);
+                assert!(minimum <= limit >> 16, "{linker:?} {flags:?}: {minimum} pages");
+            }
+        }
+    }
+}
+
 /// Report files written over earlier ones leave no copies of them behind.
 #[test]
 fn rewritten_report_files_leave_nothing_behind() {

@@ -867,6 +867,7 @@ pub fn image(
         },
     )?;
     (linked.placed, linked.data_end) = (placed, data_end);
+    linked.room_limit = opts.room_limit(memory_type.memory64());
     Ok(linked)
 }
 
