@@ -1185,7 +1185,8 @@ fn force_turns_unresolved_and_duplicate_symbols_into_warnings() {
 }
 
 /// /WHOLEARCHIVE links every member of a library, whether named alone or
-/// as /WHOLEARCHIVE:lib; /START-LIB objects link only when needed.
+/// as /WHOLEARCHIVE:lib, also inside /START-LIB; /START-LIB objects link
+/// only when needed.
 #[test]
 fn wholearchive_and_lazy_objects() {
     let Some(t) = fixture(&[]) else { return };
@@ -1218,6 +1219,9 @@ fn wholearchive_and_lazy_objects() {
     let b_path = b.display().to_string();
     assert_eq!(link("lazy.exe", &["/start-lib", &a_path, &b_path, "/end-lib", "/include:marker_b"]), (false, true));
     assert_eq!(link("eager.exe", &[&a_path]), (true, false));
+    // A whole archive's members are eager even between /start-lib and /end-lib.
+    assert_eq!(link("whole-lazy.exe", &["/start-lib", &whole, "/end-lib"]), (true, true));
+    assert_eq!(link("whole-all-lazy.exe", &["/wholearchive", "/start-lib", &lib, "/end-lib"]), (true, true));
     // GNU --whole-archive reaches PE links too.
     let gnu = t.path("gnu.exe");
     run(bald("main", &gnu).args(["--whole-archive"]).arg(&library).arg("--no-whole-archive").arg(&exe));

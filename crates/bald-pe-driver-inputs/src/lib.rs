@@ -118,7 +118,9 @@ pub fn expand_whole_archives<'a>(
                 origins.insert(member_path.clone(), u32::try_from(bald_input_file_name::of_path(&path).len())?);
                 out_paths.push(member_path);
                 out_datas.push(bytes);
-                lazy.push(mode.lazy);
+                // As in lld-link, a whole archive's members are eager even
+                // between /start-lib and /end-lib.
+                lazy.push(false);
             }
         }
         if mode.group != 0 {

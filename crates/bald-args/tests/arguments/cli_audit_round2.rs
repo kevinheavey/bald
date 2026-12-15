@@ -86,6 +86,21 @@ fn lld_link_ignores_incremental_beside_explicit_conflicts() {
     }
 }
 
+/// The /incremental that /debug implies is off beside /profile or /order,
+/// without the warning an explicit one gets, so /wx still links.
+#[test]
+fn lld_link_implied_incremental_is_quietly_off_beside_profile_or_order() {
+    let order = std::env::temp_dir().join(format!("bald-order-{}.txt", std::process::id()));
+    std::fs::write(&order, "f\n").unwrap();
+    let order = format!("/order:@{}", order.display());
+    for extra in [&["/debug", "/profile"][..], &["/debug", &order], &["/debug:symtab", "/profile"]] {
+        let args = coff(extra).unwrap();
+        assert!(!args.elf.linking.incremental, "{extra:?}");
+        assert_eq!(args.pe.incremental_ignored, None, "{extra:?}");
+    }
+    assert!(coff(&["/debug"]).unwrap().elf.linking.incremental);
+}
+
 /// An empty /pdbaltpath: records the PDB path; a bare `-` is an input.
 #[test]
 fn lld_link_empty_pdbaltpath_and_dash_input() {
