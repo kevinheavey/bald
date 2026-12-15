@@ -879,6 +879,66 @@ fn incremental_patches_archives_gaining_and_losing_members() {
     check_incremental(&p, &[&main, &scale_o, &p.archive("liboffset.a", &[&offset_o])], true, "119\n", true);
 }
 
+/// rustc moves items between codegen units: a name a lost unit defined
+/// comes from a unit the archive gained, which the patch links because
+/// an object that did not change still calls it.
+#[test]
+fn incremental_patches_names_moved_to_a_new_unit() {
+    let Some(p) = Project::new() else { return };
+    let [main, scale_o] = p.main_and_scale();
+    let lib = |members: &[(&str, &str, String)]| {
+        let objects: Vec<PathBuf> =
+            members.iter().map(|(member, source, src)| renamed_object(&p, member, source, src)).collect();
+        let lib = p.archive("liba-1234abcd.a", &objects.iter().map(PathBuf::as_path).collect::<Vec<_>>());
+        objects.iter().for_each(|object| std::fs::remove_file(object).unwrap());
+        lib
+    };
+    let keep = ("a-1234abcd.0keepkeepkeepkeepkeepkeepkk.131wxgi.rcgu.o", "keep.c", "int kept(void) { return 3; }\n");
+    let first = lib(&[
+        (keep.0, keep.1, keep.2.to_owned()),
+        ("a-1234abcd.11jd5sivzr8zd1erlutcj6h6o.131wxgi.rcgu.o", "offset.c", offset(2)),
+    ]);
+    p.expect_no_patch(&[&main, &scale_o, &first], true);
+    p.settle();
+    let moved = lib(&[
+        (keep.0, keep.1, keep.2.to_owned()),
+        ("a-1234abcd.57lz2kx52zylzgo1gfjr55wbh.0nu6zro.rcgu.o", "moved.c", offset(7)),
+    ]);
+    let (out, stats) = link_incremental(&p, &[&main, &scale_o, &moved], true);
+    assert!(patched(&stats), "{stats}");
+    let map = nm_with(&["-a"], &out);
+    assert!(map.contains("57lz2kx52zylzgo1gfjr55wbh") && !map.contains("11jd5sivzr8zd1erlutcj6h6o"), "{map}");
+    if can_execute_macho() {
+        assert_eq!(String::from_utf8_lossy(&run(&out).stdout), "117\n", "{stats}");
+    }
+}
+
+/// A lost unit's demand on another member may pass to the unit that
+/// replaced it, which the patch proves once it links that unit. A member
+/// nothing demands any more is one a full link leaves out.
+#[test]
+fn moved_units_keep_or_drop_the_members_they_demand() {
+    for (calls_kept, patch, expect) in [(true, true, "120\n"), (false, false, "117\n")] {
+        let Some(p) = Project::new() else { return };
+        let [main, scale_o] = p.main_and_scale();
+        let lib = |unit: &str, src: &str| {
+            let kept = renamed_object(&p, "a-1234abcd.0keepkeepkeepkeepkeepkeepkk.131wxgi.rcgu.o", "kept.c", KEPT);
+            let unit = renamed_object(&p, unit, "unit.c", src);
+            let lib = p.archive("liba-1234abcd.a", &[&kept, &unit]);
+            [kept, unit].iter().for_each(|object| std::fs::remove_file(object).unwrap());
+            lib
+        };
+        const KEPT: &str = "int kept(void) { return 3; }\n";
+        let calling = |by: u32| format!("int kept(void);\nint offset(int x) {{ return x - {by} + kept(); }}\n");
+        let first = lib("a-1234abcd.11jd5sivzr8zd1erlutcj6h6o.131wxgi.rcgu.o", &calling(2));
+        p.expect_no_patch(&[&main, &scale_o, &first], true);
+        p.settle();
+        let source = if calls_kept { calling(7) } else { offset(7) };
+        let moved = lib("a-1234abcd.57lz2kx52zylzgo1gfjr55wbh.0nu6zro.rcgu.o", &source);
+        check_incremental(&p, &[&main, &scale_o, &moved], true, expect, patch);
+    }
+}
+
 #[test]
 fn incremental_thread_locals_patch_chained_images() {
     incremental_thread_locals_patch(true);

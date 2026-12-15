@@ -219,26 +219,25 @@ def harness_groups(reports, cbmc_args, parallel, expected):
     groups = {}
     for harness, report in reports:
         options, _ = harness_options(harness, report, cbmc_args)
-        covers = expected.get(harness, 0)
-        if not parallel or covers:
-            # Check required witness counts for each harness separately.
-            yield [harness], options, covers
+        if not parallel:
+            yield [harness], options
             continue
         # harness_options puts the compiler-specific loop list last.
         bounds = options.pop().split(",") if "--unwindset" in options else []
-        groups.setdefault(tuple(options), []).append((harness, report, bounds))
+        # Only group exact witness checks with other exact witness checks.
+        groups.setdefault((tuple(options), harness in expected), []).append((harness, report, bounds))
 
-    for options, group in groups.items():
+    for (options, _), group in groups.items():
         # Kani shares one CBMC argument list across the group. Two binaries
         # can have different IDs for the same loop. A shared list must give
         # every binary exactly its original bounds, including defaults.
         combined = {bound for _, _, bounds in group for bound in bounds}
         if combined and not all(same_bounds(report, bounds, combined) for _, report, bounds in group):
             for harness, _, bounds in group:
-                yield [harness], [*options, ",".join(bounds)], 0
+                yield [harness], [*options, ",".join(bounds)]
             continue
         args = [*options, ",".join(sorted(combined))] if combined else options
-        yield [name for name, _, _ in group], args, 0
+        yield [name for name, _, _ in group], args
 
 
 def same_bounds(report, bounds, combined):
@@ -265,14 +264,15 @@ def verify_with_loop_bounds(command: list[str], env: dict[str, str], *, expected
         return 1
 
     reports = zip(parts[1::2], parts[2::2], strict=True)
-    for harnesses, options, covers in harness_groups(reports, cbmc_args, parallel, expected):
+    for harnesses, options in harness_groups(reports, cbmc_args, parallel, expected):
+        required = {name: expected[name] for name in harnesses if name in expected}
         args = [*command, "--exact"]
-        if parallel and not covers:
+        if parallel and (not required or len(harnesses) > 1):
             args.extend(["--jobs", "2", "--output-format=terse"])
         for harness in harnesses:
             args.extend(["--harness", harness])
         args.extend(options)
-        if parallel and not covers:
+        if parallel and not required:
             result = subprocess.run(args, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             print(result.stdout, end="", flush=True)
             count = str(len(harnesses))
@@ -281,7 +281,6 @@ def verify_with_loop_bounds(command: list[str], env: dict[str, str], *, expected
                 return 1
             status = result.returncode
         else:
-            required = {harnesses[0]: covers} if covers else {}
             status = verify(args, ROOT, env, required)
         if status:
             return status
@@ -378,13 +377,15 @@ def main() -> int:
                                          dict(env, CARGO_BUILD_JOBS="1"), expected=expected, parallel=args.parallel,
                                          cbmc_args=("--object-bits", "12", "--arrays-uf-never"))
         elif crate == "bald-layout-dyn-gnu-order":
-            rc = verify_with_loop_bounds([*command, "--solver", "minisat"], env, expected=expected,
+            rc = verify_with_loop_bounds([*command, "--solver", "minisat"], env, expected=expected, parallel=args.parallel,
                                          cbmc_args=("--arrays-uf-never",))
         elif crate == "bald-gc-mark":
             # Variable elimination dominates solving the activation scan.
-            rc = verify_with_loop_bounds([*command, "--solver", "minisat"], env, expected=expected,
+            rc = verify_with_loop_bounds([*command, "--solver", "minisat"], env, expected=expected, parallel=args.parallel,
                                          cbmc_args=("--arrays-uf-never", "--no-sat-preprocessor"))
-        elif crate in {"bald-elf-stack-policy", "bald-pdb-msf"}:
+        elif crate == "bald-pdb-msf":
+            rc = verify_with_loop_bounds(command, env, expected=expected, parallel=args.parallel)
+        elif crate == "bald-elf-stack-policy":
             rc = verify_with_loop_bounds(command, env, expected=expected)
         elif crate in bounded_checks:
             try:

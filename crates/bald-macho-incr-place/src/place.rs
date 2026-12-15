@@ -84,8 +84,9 @@ pub enum Refusal {
     Fail(bald_relink_reason::Decline),
     /// The changed objects need more: `pull`, recorded objects that define
     /// names the image dropped, to place too; and `imports`, names the image
-    /// does not import, whose dylibs to find. Then try again.
-    More { pull: Vec<usize>, imports: Vec<String> },
+    /// does not import, whose dylibs to find; and `lost`, recorded names
+    /// still needed that nothing now defines, for gained members. Retry.
+    More { pull: Vec<usize>, imports: Vec<String>, lost: Vec<String> },
 }
 
 impl From<String> for Refusal {
@@ -283,10 +284,11 @@ pub fn prepare(
             return fail(format!("{} changes its absolute binding, which retained consumers use", global.name));
         }
     }
+    let mut lost = Vec::new();
     for index in old.recorded().chain(removed).flat_map(|&object| state.defines(object)) {
         let global = state.global_at(index);
         if !defined.contains(&index) && (used(index) || required(global.name)) {
-            return fail(format!("{} is no longer defined, and retained consumers require it", global.name));
+            lost.push(global.name.to_owned());
         }
     }
     // What the changed objects use: a recorded definition or an import.
@@ -316,7 +318,8 @@ pub fn prepare(
                     continue;
                 }
                 let Some(definer) = global.definer.filter(|d| !old_set.contains(&d.get())) else {
-                    return fail(format!("{} needs {}, which the image does not hold", object.name, global.name));
+                    lost.push(global.name.to_owned());
+                    continue;
                 };
                 if global.addr == 0 && global.flags & GlobalState::ABSOLUTE == 0 {
                     // Dead stripping dropped it: its object joins the patch.
@@ -366,12 +369,14 @@ pub fn prepare(
             }
         }
     }
-    if !(pull.is_empty() && missing.is_empty()) {
+    if !(pull.is_empty() && missing.is_empty() && lost.is_empty()) {
         pull.sort_unstable();
         pull.dedup();
         missing.sort_unstable();
         missing.dedup();
-        return Err(Refusal::More { pull, imports: missing });
+        lost.sort_unstable();
+        lost.dedup();
+        return Err(Refusal::More { pull, imports: missing, lost });
     }
     // A defined name loaded through the GOT needs the slot the image has.
     // The slot holds the recorded address, which the name keeps or a thunk
@@ -787,7 +792,7 @@ pub fn prepare(
         if pull.is_empty() {
             return fail("a moved body's consumers are absent from the reference ledger");
         }
-        return Err(Refusal::More { pull, imports: Vec::new() });
+        return Err(Refusal::More { pull, imports: Vec::new(), lost: Vec::new() });
     }
     // Functions closer than a thunk apart cannot both keep theirs.
     thunks.sort_unstable_by_key(|thunk| thunk.at);

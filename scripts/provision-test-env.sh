@@ -6,7 +6,8 @@
 #
 # Installs, by package: the 32-bit C and C++ libraries gcc -m32 links with
 # (not the multilib metapackages, which conflict with every cross GCC), the
-# clang 18 profiling runtime, DejaGnu and the binutils build tools, and
+# clang 18 profiling runtime, DejaGnu and the binutils build tools, the cross
+# GCCs whose programs difftest-elf-runtime.py runs under qemu, and
 # clang/LLVM 22 from apt.llvm.org. Builds into PREFIX (default /opt/bald-test):
 #
 #   PREFIX/binutils-2.44/bin/ld  GNU ld 2.44, the reference the script-layout
@@ -42,7 +43,8 @@ apt-get install -y --no-install-recommends \
   dejagnu bison flex texinfo curl gnupg ca-certificates xz-utils \
   pkg-config libfreetype-dev libx11-dev libxext-dev libgl-dev libegl-dev \
   qemu-user-static g++-aarch64-linux-gnu g++-riscv64-linux-gnu \
-  g++-powerpc64le-linux-gnu g++-14-loongarch64-linux-gnu
+  g++-powerpc64le-linux-gnu g++-14-loongarch64-linux-gnu \
+  g++-arm-linux-gnueabihf g++-powerpc-linux-gnu g++-powerpc64-linux-gnu g++-s390x-linux-gnu
 
 if ! command -v "clang-$llvm" >/dev/null; then
   curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key \

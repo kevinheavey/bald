@@ -17,6 +17,8 @@ mod chromium_comparison;
 #[cfg(unix)]
 mod elf_exports;
 #[cfg(unix)]
+mod elf_runtime;
+#[cfg(unix)]
 mod gold;
 #[cfg(unix)]
 mod guards;

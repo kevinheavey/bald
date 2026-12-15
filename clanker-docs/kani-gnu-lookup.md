@@ -85,7 +85,9 @@ The runner discovers loop IDs for the installed compiler. Only the null
 symbol precedes the first bucket. Each query compares one byte, a chain
 has at most five entries, and at most four can match the query hash
 after masking the termination bit. Unwinding assertions stay enabled.
-The runner executes the two lookup proofs serially. Automatic assertion
+The command above runs serially. With `--parallel`, the runner checks
+the two lookup proofs together when their loop bounds agree, keeping
+the witness counts separate by harness and worker. Automatic assertion
 reachability generated over 5 GiB of traces for the eight-row fixture,
 exhausting 16 GiB while reading the report. For these two harnesses only,
 the runner instead requires all three explicit coverage goals after the

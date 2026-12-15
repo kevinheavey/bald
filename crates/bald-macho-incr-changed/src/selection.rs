@@ -7,7 +7,10 @@ use bald_macho_input::MachoObject;
 use rustc_hash::FxHashSet;
 
 /// Preserve the ordinary patch path when no demand disappears. Otherwise,
-/// try a rooted reachability proof before paying for a full replan.
+/// try a rooted reachability proof before paying for a full replan. With
+/// `candidates`, members an archive gained, that proof may have to wait
+/// for the members the patch links (`Ok(true)`: call [`retained`] then).
+#[expect(clippy::too_many_arguments)]
 pub fn check(
     par: &bald_par::Par,
     state: &StateView<'_>,
@@ -16,17 +19,33 @@ pub fn check(
     removed: &[usize],
     inputs: crate::reachability::Inputs<'_, '_>,
     required: &[&str],
-) -> Result<(), String> {
+    candidates: bool,
+) -> Result<bool, String> {
     let result = unchanged(state, changed, parsed, removed, inputs.2.churn.is_some());
+    // A new weak definition could make the old winning-copy proof stale.
+    let weak = parsed.iter().any(|object| object.symbols.iter().any(|s| s.is_ext() && s.is_weak_def()));
     if result.is_err()
-        // A new weak definition could make the old winning-copy proof stale.
-        && !parsed.iter().any(|object| object.symbols.iter().any(|s| s.is_ext() && s.is_weak_def()))
+        && !weak
         && possibly_retained(state, changed, parsed, removed, required)
-        && crate::reachability::retained(par, state, inputs, required).is_some()
+        && crate::reachability::retained(par, state, inputs, required, &[], changed).is_some()
     {
-        return Ok(());
+        return Ok(false);
     }
-    result
+    result.map(|()| false).or_else(|error| if candidates && !weak { Ok(true) } else { Err(error) })
+}
+
+/// After a patch links gained members: every member it keeps still loads
+/// from the link's roots, and so does each it links.
+pub fn retained(
+    par: &bald_par::Par,
+    state: &StateView<'_>,
+    inputs: crate::reachability::Inputs<'_, '_>,
+    required: &[&str],
+    removed: &[usize],
+    changed: &[Changed],
+) -> Result<(), String> {
+    (crate::reachability::retained(par, state, inputs, required, removed, changed))
+        .ok_or_else(|| "an archive demand disappeared; selection must be replanned".into())
 }
 
 fn unchanged(

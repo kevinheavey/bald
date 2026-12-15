@@ -260,6 +260,18 @@ largest individual process peaked at 3.56 GiB, down from 4.38 GiB.
 A parallel replay of 14 mutations took 355 seconds, down from 409,
 and caught all 14 at the same assertions.
 
+After loop discovery, `--parallel` can run two compatible harnesses at
+a time. Each binary must retain its own loop bounds, including defaults.
+Harnesses with required witnesses run in separate groups from ordinary
+checks. The runner matches each result to its worker and checks the
+required count for each fully qualified harness name.
+
+With four local CPUs and TCMalloc, the GC, GNU lookup, PE suffix and
+PDB MSF suites took 340, 269, 218 and 92 seconds, down from 548, 394,
+276 and 102. All 25 assertion and cover reports matched. Keep the
+two-worker limit. The largest observed sum of resident memory across
+the verifier processes rose from 5.0 to 7.1 GiB on the GC suite.
+
 On Linux with Kani 0.68, MiniSat without SAT preprocessing reduced
 verification time for X196 from 333 to 251 seconds and X213 from 259
 to 172 seconds. Both retained their witness counts (7 and 6), and both

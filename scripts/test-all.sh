@@ -319,6 +319,9 @@ if [ "$MODE" = "--full" ] || [ "$MODE" = "--deep-tests" ]; then
     echo "== differential sweep (AArch64/RISC-V, 8 semantic each vs GNU ld) =="
     uv run --managed-python --script scripts/difftest-cross.py || exit 1
     echo
+    echo "== runtime differential sweep (4 program families, 5 seeds per target under qemu, vs GNU ld and LLD) =="
+    uv run --managed-python --script scripts/difftest-elf-runtime.py --seeds 5 || exit 1
+    echo
     echo "== differential scale corpus (262k globals vs GNU ld) =="
     uv run --managed-python --script scripts/difftest-scale.py || exit 1
     echo
