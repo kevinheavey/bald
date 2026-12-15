@@ -198,10 +198,11 @@ pub fn finish(state: &mut ParseState<'_>, flags: Flags) -> Result<()> {
     }
     if state.pe.lld_link && !state.elf_link.args.incremental_requested {
         // link.exe: /INCREMENTAL with /DEBUG, unless /OPT:REF or /OPT:ICF
-        // was asked for.
+        // was asked for, or /PROFILE or /ORDER given (quietly, as lld-link).
         let asked_ref = flags.explicit_ref && state.elf_layout.args.gc_sections;
         let asked_icf = flags.explicit_icf && state.common.icf.mode() != bald_args_common::IcfArg::None;
-        state.elf_link.args.incremental = state.pe.debug_keep_sections && !asked_ref && !asked_icf;
+        state.elf_link.args.incremental =
+            state.pe.debug_keep_sections && !asked_ref && !asked_icf && !state.pe.profile && state.pe.order.is_empty();
     }
     let incremental_ref =
         flags.program != pe::Syntax::LldLink && bald_args_pe_compat::incremental_ref_warning(state, flags.explicit_ref);
