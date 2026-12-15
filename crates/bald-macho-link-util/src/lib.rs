@@ -336,6 +336,16 @@ pub fn collect_direct_binds(par: &bald_par::Par, input: &DirectBindInputs<'_>) -
                             data_segment(data_segs, text_seg_idx, field_addr)
                         };
                     let Some((seg, seg_base)) = segment else {
+                        // A bind dropped here leaves the field 0, as a thread-local
+                        // descriptor's thunk renamed into __TEXT would be.
+                        if field_addr < image_base + text_vmsize {
+                            bail!(
+                                "{}: pointer at {field_addr:#x} in read-only {},{} needs a bind (a text relocation)",
+                                obj.name,
+                                sec.segname,
+                                sec.sectname
+                            );
+                        }
                         continue;
                     };
                     binds.push(NamedBind {
