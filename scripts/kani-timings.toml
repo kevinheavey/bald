@@ -54,7 +54,6 @@ bald-layout-bin-sframe = 30
 bald-macho-linkedit = 50
 bald-args-pe-values = 35
 bald-pe-driver-lld-options = 75
-bald-layout-dyn-strings = 260
 # Local suite time with two concurrent cache decoder checks.
 bald-layout-bin-merge-scan = 80
 bald-output-record-copy = 120
@@ -116,13 +115,16 @@ bald-args-parse-macho = 120
 # Same three runs as args-parse-macho. Use a conservative ratio of
 # 438 / 710 since the original run took over 710 s before its last group.
 bald-args-pe-options = 645
-# Actions run 49562319541 with MiniSat.
-bald-args-parse-b = 325
+# Scale the mean of runs 49626612068, 49640437227 and 49653928728 by
+# the local time ratios after excluding backtrace formatting and tuning
+# worker counts (168 / 335, 100 / 195 and 144 / 228 respectively).
+bald-args-parse-b = 165
+bald-args-native = 75
+bald-layout-dyn-strings = 120
 bald-wasm-types = 170
 bald-coff-tail-merge = 90
 bald-elf-replace-eh = 150
 bald-args-threads = 125
-bald-args-native = 320
 bald-wasm-options = 152
 bald-wasm-replace-image = 60
 bald-elf-replace-population = 80

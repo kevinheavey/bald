@@ -115,6 +115,17 @@ class RequiredCovers(unittest.TestCase):
             else:
                 self.assertNotIn("--jobs", command)
 
+    def test_named_elf_checks_bound_compiler_and_verifier_workers(self):
+        for parallel in (False, True):
+            for suite in (kani.verify_loader_string_harnesses, kani.verify_output_conflict_harnesses):
+                env = {"CARGO_BUILD_JOBS": "8"}
+                with patch("static_elf_verification.verify_policy_harnesses") as verify_policy:
+                    suite(env, parallel=parallel)
+                options = verify_policy.call_args.kwargs
+                self.assertEqual(options["env"]["CARGO_BUILD_JOBS"], "2" if parallel else "1")
+                self.assertEqual(options["jobs"], 4 if parallel else None)
+                self.assertEqual(env["CARGO_BUILD_JOBS"], "8")
+
     def test_memory_heavy_proofs_and_mutations_use_the_same_solver(self):
         replay = runpy.run_path(str(Path(__file__).with_name("kani-mutations.py")))
         cases = replay["catalog"](kani.ROOT)
@@ -132,7 +143,7 @@ class RequiredCovers(unittest.TestCase):
             for command in (proof.call_args.args[0], mutation.call_args.args[0]):
                 self.assertEqual(command[command.index("--solver"):], list(kani.MINISAT))
             command = proof.call_args.args[0]
-            workers = {"X121": "4", "MEM5": "3"}
+            workers = {"X121": "4", "X213": "3", "MEM5": "3"}
             self.assertEqual(command[command.index("--jobs") + 1], workers.get(name, "2"))
 
     def test_every_composition_uses_its_mutation_baseline(self):

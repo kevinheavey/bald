@@ -291,11 +291,20 @@ On Linux with Kani 0.68, MiniSat without SAT preprocessing reduced
 verification time for X196 from 333 to 251 seconds and X213 from 259
 to 172 seconds. Both retained their witness counts (7 and 6), and both
 mutations still triggered the expected assertion. Peak memory fell by
-about 2 GiB per harness. The parse-b suite runs two checks at a time.
+about 2 GiB per harness.
 For parse-a, four MiniSat workers reduced two local runs from 304 and
 271 seconds to 264 and 248 seconds. All 17 assertion and witness reports
 matched. The X121 replay still caught the mutation, in 116 seconds
 including the baseline, down from 132.
+
+Seven parse-b harnesses now fail if a handler displays a backtrace,
+keeping symbol resolution out of their verification inputs. The eight
+proofs took 168 seconds on four logical CPUs with three workers, down
+from 335 before these changes. On another four CPUs, the updated
+proofs took 293 seconds with two workers and 221 with three. Peak
+sampled memory rose from 3.4 to 4.7 GiB in that comparison. All 20
+witnesses remained reachable. Making `-z now` clear the binding flag
+failed the loader keyword assertion.
 
 Keep the report-value scan after the fixed `-z` keywords. An earlier
 scan made CBMC run out of memory on `lld_z_pair_transition` in Actions
@@ -356,13 +365,20 @@ explicit arrays without SAT preprocessing reduced local suite times
 from 510 to 391 seconds and 247 to 231 seconds, respectively. All
 43,872 property results matched, including 18 named witnesses.
 
-With `--parallel`, these two suites use four Kani workers while Cargo
-still compiles one job at a time. Kani's terse output omits witness
+With `--parallel`, these two suites use four Kani workers after Cargo
+compiles up to two test binaries at a time. Kani's terse output omits witness
 descriptions, so the runner checks a temporary JSON report for complete
 results and all 18 required witnesses. On four local CPUs with TCMalloc,
 the suites together took 671 seconds with one worker, 442 with two and
 376 with four. All 43,884 property results matched across the three runs.
 Peak sampled resident memory for the loader suite rose from 3.6 to 5.4 GiB.
+
+On four logical CPUs, failing on backtrace formatting reduced the
+loader-string suite from 228 to 166 seconds and the native argument
+suite from 195 to 135 seconds. Compiling in pairs brought those times
+to 144 and 100 seconds. The ten harnesses retained their assertion
+counts and all 18 named witnesses. Dropping a filter and changing a
+diagnostic byte failed the corresponding assertions in separate runs.
 
 ## Verification runs
 

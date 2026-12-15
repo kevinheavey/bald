@@ -361,7 +361,7 @@ def main() -> int:
         elif crate in MINISAT_CRATES:
             # Keep the response frame proofs at two workers. Each can
             # use several GiB and response mutations still run alone.
-            workers = {"bald-args-parse-a": "4", "bald-pdb-type-index": "3"}.get(crate, "2")
+            workers = {"bald-args-parse-a": "4", "bald-args-parse-b": "3", "bald-pdb-type-index": "3"}.get(crate, "2")
             jobs = ["--jobs", workers, "--output-format=terse"] if args.parallel else []
             rc = verify([*command, *jobs, *MINISAT], ROOT, env, expected)
         elif crate in ARRAY_CRATES:

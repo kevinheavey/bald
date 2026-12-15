@@ -11,6 +11,7 @@ pub fn unexpected_drop(_: &mut anyhow::Error) {
 
 #[kani::proof]
 #[kani::stub(<anyhow::Error as std::ops::Drop>::drop, unexpected_drop)]
+#[kani::stub(<std::backtrace::Backtrace as std::fmt::Display>::fmt, unexpected_trace)]
 #[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
 #[kani::unwind(10)]
 fn early_output_validation_preserves_four_error_lines() {
@@ -19,6 +20,7 @@ fn early_output_validation_preserves_four_error_lines() {
 
 #[kani::proof]
 #[kani::stub(<anyhow::Error as std::ops::Drop>::drop, unexpected_drop)]
+#[kani::stub(<std::backtrace::Backtrace as std::fmt::Display>::fmt, unexpected_trace)]
 #[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
 #[kani::unwind(10)]
 fn final_kind_resolution_preserves_three_error_lines() {
@@ -60,4 +62,10 @@ fn check<const INDEX: bool>() {
     } else {
         kani::cover!(byte == expected.len() - 1, "final kind resolution preserves three complete lines");
     }
+}
+
+// Fail if the proof reaches backtrace formatting, keeping the
+// standard library's symbol resolver out of the verifier input.
+pub fn unexpected_trace(_: &std::backtrace::Backtrace, _: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    panic!("unexpected backtrace formatting")
 }
