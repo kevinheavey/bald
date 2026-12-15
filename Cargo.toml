@@ -786,7 +786,6 @@ bald-macho-reloc-target = { path = "crates/bald-macho-reloc-target", version = "
 bald-macho-section-name = { path = "crates/bald-macho-section-name", version = "1.0.0" }
 bald-macho-section-renames = { path = "crates/bald-macho-section-renames", version = "1.0.0" }
 bald-macho-sign = { path = "crates/bald-macho-sign", version = "2.0.0" }
-bald-macho-sign-reuse = { path = "crates/bald-macho-sign-reuse", version = "6.0.0" }
 bald-macho-strtab = { path = "crates/bald-macho-strtab", version = "5.0.0" }
 bald-macho-stubs = { path = "crates/bald-macho-stubs", version = "1.0.0" }
 bald-macho-symbol-plan = { path = "crates/bald-macho-symbol-plan", version = "1.0.0" }

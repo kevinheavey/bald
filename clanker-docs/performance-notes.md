@@ -2704,7 +2704,8 @@ them in costs more than hashing the new pages with the M4's SHA-256
 instructions. Measured right after rebuilding `ruff_linter`, four times:
 189-207 ms with reuse, 121-143 ms without, 100-103 ms with
 `--no-incremental`. With the previous output in memory, reuse saved
-nothing (111 ms against 109 ms). The driver no longer attaches it. A
+nothing (111 ms against 109 ms). The reuse is gone (it was the
+`bald-macho-sign-reuse` crate). A
 paired rerun against c83b2984a0 (`--baseline`): the 21 full links took
 3.64 s instead of 4.13 s, with `macho-commands` at 3-5 ms. Over all 100
 relinks the incremental arm took 5.98 s against 6.51 s (ratio 0.919).

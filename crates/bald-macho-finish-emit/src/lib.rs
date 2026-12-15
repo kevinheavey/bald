@@ -245,7 +245,6 @@ pub fn emit(
     let mut holes = bald_macho_linkedit::padding_holes(contents, image.len() as u64);
     holes.retain(|hole| image[hole.start as usize..hole.end as usize].iter().all(|&b| b == 0));
     let plans = input.context.objects.iter().find_map(|object| object.copy_hashes).filter(|plans| plans.has_deferred());
-    let signature_reuse = input.context.objects.iter().find_map(|object| object.signature_reuse.as_deref());
     let (head, tail) = image.split_at_mut(split);
     let (emitted, early) = bald_execution::threads::scope(|scope| {
         let digest = plans.map(|plans| {
@@ -264,12 +263,7 @@ pub fn emit(
                     let (written, hashes) = bald_par::Par::enter(|par| {
                         par.join(
                             |_| bald_macho_linkedit::write_around_holes(file, tail, split as u64, holes),
-                            |par| {
-                                signature_reuse.map_or_else(
-                                    || bald_macho_sign::page_hashes(par, tail),
-                                    |reuse| reuse.page_hashes(par, tail, split),
-                                )
-                            },
+                            |par| bald_macho_sign::page_hashes(par, tail),
                         )
                     });
                     written.map(|()| hashes)
@@ -288,9 +282,6 @@ pub fn emit(
         }
         (emitted, early)
     });
-    if signature_reuse.is_some_and(|reuse| reuse.reused() != 0) {
-        phase("macho-sign-reuse");
-    }
     let Parts { linkedit, linkedit_start, linkedit_hashes, map, signature } = emitted?;
     let mut early =
         early.transpose().context("cannot write the output image")?.map(|hashes| EarlyWrite { start: split, hashes });
