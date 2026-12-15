@@ -165,8 +165,8 @@ doing every link.
   but are not findings.
 - **Cost estimate.** Two builds plus two test phases per package, about
   twice the package's full-run build time plus up to an hour of tests:
-  roughly a day of the 96-core host for 250 packages at the full run's
-  parallelism. Results go next to the smoke check's and are published in
+  about 100-400 worker-hours for 250 packages, so 4-15 hours of the
+  96-core host at the full run's 28 workers, depending on test lengths. Results go next to the smoke check's and are published in
   the dataset as per-package outcomes (no new objects).
 
 ## Pilot findings (2026-12-15)
