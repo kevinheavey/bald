@@ -38,20 +38,31 @@ macro_rules! response_expansion {
                     continue;
                 };
                 self.expanded.extend_from_slice(&rest[..index]);
+                let native = self.native_argv;
                 let child = self.expand_response(rest[index], depth)?;
                 stack.push((spans, start + index + 1, depth));
+                if !native && self.native_argv {
+                    for (pending, start, _) in &mut stack {
+                        self.escape(&mut pending[*start..]);
+                    }
+                }
                 stack.extend(child.map(|(spans, depth)| (spans, 0, depth)));
             }
             Ok(())
         }
 
+        /// Words read as plain text, argv's too, before a native response file.
+        fn escape(&mut self, spans: &mut [Span]) {
+            for span in spans {
+                if let Some(text) = bald_native_argv::escape_response(self.text(*span)) {
+                    *span = self.push_joined(&[text])[0];
+                }
+            }
+        }
+
         fn escape_nested(&mut self, mut spans: Vec<Span>, response_depth: usize) -> Vec<Span> {
             if self.native_argv && response_depth != 0 {
-                for span in &mut spans {
-                    if let Some(text) = bald_native_argv::escape_response(self.text(*span)) {
-                        *span = self.push_joined(&[text])[0];
-                    }
-                }
+                self.escape(&mut spans);
             }
             spans
         }

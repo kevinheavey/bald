@@ -42,6 +42,12 @@ impl std::ops::Deref for Vec<Span> {
     }
 }
 
+impl std::ops::DerefMut for Vec<Span> {
+    fn deref_mut(&mut self) -> &mut [Span] {
+        &mut self.data[..self.len]
+    }
+}
+
 impl<'a> IntoIterator for &'a mut Vec<Span> {
     type Item = &'a mut Span;
     type IntoIter = std::slice::IterMut<'a, Span>;
@@ -134,6 +140,15 @@ impl Stack {
         if let Some(item) = child {
             self.push(item);
         }
+    }
+}
+
+// expand_all walks the pending frames only when the transport switches on.
+impl<'a> IntoIterator for &'a mut Stack {
+    type Item = &'a mut Row;
+    type IntoIter = std::iter::Flatten<std::slice::IterMut<'a, Option<Row>>>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.rows[..self.len].iter_mut().flatten()
     }
 }
 

@@ -151,3 +151,46 @@ fn automatic_response_files_share_the_quoting_their_command_selects() {
     assert!(cases == 168, "{cases}");
     assert!(failures.is_empty(), "{} of {cases} cases:\n{}", failures.len(), failures.join("\n"));
 }
+
+/// A non-UTF-8 response file turns the native transport on mid-expansion.
+/// Words still waiting, on argv and in an enclosing response file, were read
+/// as plain text: a transport-looking one stays a literal, not a native file.
+#[test]
+fn native_response_escapes_every_pending_word() {
+    let dir = std::env::temp_dir().join(format!("bald-native-rsp-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (native, outer) = (dir.join("native.rsp"), dir.join("outer.rsp"));
+    std::fs::write(&native, b"-o o\xff1\n").unwrap();
+    std::fs::write(&outer, format!("@{} --bald-internal-native-file=79 r", native.display())).unwrap();
+    let literal = |word: &str| format!("--bald-internal-literal-file=--bald-internal-native-file={word}");
+    let cases = [
+        (
+            format!("@{}", native.display()),
+            vec!["--bald-internal-native-file=78", "z"],
+            vec![literal("78"), "z".into()],
+        ),
+        (
+            format!("@{}", outer.display()),
+            vec!["--bald-internal-native-file=78"],
+            vec![literal("79"), "r".into(), literal("78")],
+        ),
+    ];
+    for (response, after, pending) in cases {
+        let output = Command::new(std::env::current_exe().unwrap())
+            .arg0("ld.lld")
+            .args(["--exact", "child_dump", "--nocapture", "--", &response])
+            .args(after)
+            .env("BALD_RESPONSE_ENV_CHILD", "1")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let mut expected = ["--bald-internal-native-argv", "--exact", "child_dump", "--nocapture", "--", "-o"]
+            .map(String::from)
+            .to_vec();
+        expected.push("--bald-internal-native-file=6fff31".into());
+        expected.extend(pending);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(stdout.contains(&format!("EXPANDED={expected:?}")), "{stdout}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
