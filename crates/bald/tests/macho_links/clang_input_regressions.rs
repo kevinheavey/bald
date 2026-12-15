@@ -314,3 +314,29 @@ fn indirect_symbol_pointer_slots_bind_and_rebase_in_64_bit_objects() {
     }
     assert!(failures.is_empty(), "indirect pointer slots were not bound or rebased: {failures:?}");
 }
+
+/// A section in `__LINKEDIT` or `__PAGEZERO`, from an input or a
+/// `section$start$` reference, became a second segment of that name, which
+/// dyld refuses. It is now a link error.
+#[test]
+fn sections_in_linkedit_or_pagezero_are_refused() {
+    let Some(t) = Md::with_tools() else { return };
+    let root = sdk(&t);
+    for (name, data) in [
+        ("linkedit_input", ".section __LINKEDIT,__foo\n.quad 7\n"),
+        ("linkedit_start", ".data\n.quad section$start$__LINKEDIT$__foo\n"),
+        ("pagezero_start", ".data\n.quad section$start$__PAGEZERO$__foo\n"),
+    ] {
+        let source = t.path(&format!("{name}.s"));
+        std::fs::write(&source, format!(".text\n.globl _main\n_main: ret\n{data}")).unwrap();
+        let object = source.with_extension("o");
+        Command::new("llvm-mc")
+            .args(["-triple=arm64-apple-macos11", "-filetype=obj", "-o"])
+            .arg(&object)
+            .arg(&source)
+            .checked_output();
+        let output = link(&bald_executable(), "arm64", &root, &t.path(name), &[&object.display().to_string()]);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success() && stderr.contains("cannot be placed in the"), "{name}: {stderr}");
+    }
+}
