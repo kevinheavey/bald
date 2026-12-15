@@ -2836,6 +2836,47 @@ fn implicit_script_commands_apply_like_ld() {
     assert_eq!(symbol_value(&exe, "derived"), Some(pulled + 1));
 }
 
+/// Under -nostdlib, GNU ld and lld ignore SEARCH_DIR, even for a library
+/// the same script names (with `-T` too).
+#[test]
+fn nostdlib_ignores_a_scripts_own_search_dir() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("main.s", ".globl _start\n_start: call found\n ret\n");
+    let found = t.object("found.s", ".globl found\nfound: ret\n");
+    let dir = t.path("dir");
+    std::fs::create_dir(&dir).unwrap();
+    output_ok(Command::new("ar").arg("rc").arg(dir.join("libfound.a")).arg(&found), "ar");
+    let script = t.write("search.ld", format!("SEARCH_DIR({})\nINPUT(-lfound)\n", dir.display()));
+    let script = script.to_str().unwrap();
+    for flavor in ["ld.bfd", "ld.lld"] {
+        t.link_ok(&["-flavor", flavor, script]);
+        for args in [&["-nostdlib", script][..], &[script, "-nostdlib"], &["-nostdlib", "-T", script]] {
+            let args = [&["-flavor", flavor][..], args].concat();
+            let (_, out) = t.link(&args);
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert!(!out.status.success() && err.contains("-lfound"), "{args:?}: {err}");
+        }
+    }
+}
+
+/// A script read as an input file with output sections: GNU ld's "did you
+/// forget -T?" warning obeys --fatal-warnings and -w; lld gives none.
+#[test]
+fn a_positional_sections_warning_follows_the_warning_options() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("main.s", ".globl _start\n_start: ret\n");
+    let script = t.write("pos.ld", "SECTIONS { .text 0x500000 : { *(.text*) } }\n");
+    let script = script.to_str().unwrap();
+    let warned = |args: &[&str]| {
+        let (_, out) = t.link(args);
+        (out.status.success(), String::from_utf8_lossy(&out.stderr).contains("did you forget -T"))
+    };
+    assert_eq!(warned(&["-flavor", "ld.bfd", script]), (true, true));
+    assert_eq!(warned(&["-flavor", "ld.bfd", "--fatal-warnings", script]), (false, true));
+    assert_eq!(warned(&["-flavor", "ld.bfd", "-w", script]), (true, false));
+    assert_eq!(warned(&["-flavor", "ld.lld", "--fatal-warnings", script]), (true, false));
+}
+
 /// An implicit script may `INCLUDE` another, found next to it or in a `-L`
 /// directory, as GNU ld reads it; editing the included file relinks.
 #[test]

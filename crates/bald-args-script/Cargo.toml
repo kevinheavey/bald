@@ -15,7 +15,6 @@ bald-error-core.workspace = true
 bald-args-defsym-lex.workspace = true
 bald-script-inserts.workspace = true
 bald-script-text.workspace = true
-bald-script-overwrite.workspace = true
 bald-script-relro-types.workspace = true
 bald-script-parse.workspace = true
 bald-script-clause-policy.workspace = true

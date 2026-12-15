@@ -647,7 +647,7 @@ pub fn apply_implicit_scripts(
             if let Some(capture) = &mut provides {
                 capture.layout(elf.script.script_sections.as_deref(), elf.script.defsyms_only, &layout, &script);
             }
-            replace_layout(elf, common, &script.path, layout)?;
+            replace_layout(elf, common, layout)?;
         }
         if !common.relocatable
             && let Some(capture) = &mut provides
@@ -733,12 +733,8 @@ pub fn apply_implicit_scripts(
 fn replace_layout(
     elf: &mut bald_args_elf::ElfArgs,
     common: &bald_args_common::CommonArgs<'_>,
-    path: &str,
     mut layout: Sections,
 ) -> Result<()> {
-    if bald_script_overwrite::warns_positional(layout.commands()) {
-        eprintln!("bald: warning: {path} contains output sections; did you forget -T?");
-    }
     let previous = elf.script.script_sections.take();
     let explicit = previous.is_some() && !elf.script.defsyms_only;
     if let Some(previous) = previous {
