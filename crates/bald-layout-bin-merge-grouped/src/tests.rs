@@ -60,3 +60,33 @@ fn empty_group_preserves_result_ownership_across_workers() {
         });
     }
 }
+
+#[test]
+fn split_tables_keep_input_offsets() {
+    use super::TABLE_PIECE;
+    // Inputs below, at and past the piece size, with a split input between
+    // whole ones: every row's offset is the sum of the lengths before it.
+    let sizes = [3, TABLE_PIECE * 2 + 5, 0, TABLE_PIECE, TABLE_PIECE + 1, 7];
+    let bytes: Vec<Vec<u8>> =
+        sizes.iter().enumerate().map(|(i, &n)| (0..n).map(|j| ((i * 7 + j) % SHARDS) as u8).collect()).collect();
+    let data: Vec<&[u8]> = bytes.iter().map(Vec::as_slice).collect();
+    for workers in [1, 4] {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
+        bald_test_support_par::install(&pool, |par| {
+            let grouped = publish(par, &data).unwrap().unwrap();
+            let inputs = Inputs { name: &[0; 6], align: &[1; 6], data: &data };
+            let storage = LinkStorage::new();
+            let (results, _) = dedup(par, &grouped, inputs, &[SHARDS], false);
+            let rows = tables(par, &storage, &grouped, &results);
+            for (i, input) in data.iter().enumerate() {
+                assert_eq!(rows[i].len(), input.len());
+                for (j, &byte) in input.iter().enumerate() {
+                    let row = rows[i][j];
+                    assert_eq!((row.in_off, row.len, row.shard), (j as u32, 1, byte));
+                    let index = grouped.frag_start[i] + j;
+                    assert_eq!(row.out_off, results[index] & !super::DEDUP_OWNED);
+                }
+            }
+        });
+    }
+}
