@@ -29,7 +29,8 @@ fn lto_handoff_with_default_cache_finishes() {
     .unwrap();
     let object = dir.join("big.o");
     let compiled = Command::new("clang")
-        .args(["--target=wasm32-unknown-unknown", "-O2", "-flto=thin", "-c"])
+        // With debug information, as a link incremental by default has.
+        .args(["--target=wasm32-unknown-unknown", "-O2", "-g", "-flto=thin", "-c"])
         .arg(&source)
         .arg("-o")
         .arg(&object)
