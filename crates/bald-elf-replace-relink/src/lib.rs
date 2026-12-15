@@ -634,6 +634,7 @@ fn place(
                 movable: closure.names(),
                 promotions: closure.promotions(),
                 order: shelf.order,
+                recorded_order: &|par, key| bald_elf_replace_old::order(par, loaded, key),
                 room,
                 several: !attempt.shuffled && !attempt.named_order,
                 template: template.as_ref(),

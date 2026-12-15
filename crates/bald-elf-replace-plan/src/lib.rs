@@ -119,6 +119,9 @@ pub struct Options<'a> {
     /// definitions are known to differ from what is there: they move.
     pub unfold: &'a FxHashSet<Vec<u8>>,
     pub order: &'a (dyn Fn(ObjectIndex) -> Option<LinkOrder> + Sync),
+    /// Each object's place in the full link's order, as the cache records
+    /// it: comparable only with another such place.
+    pub recorded_order: &'a (dyn Fn(ObjectIndex) -> Option<u64> + Sync),
     pub promotions: &'a [Vec<u8>],
     /// Set to lay the thread-local template out afresh: each object's place
     /// in the link's order, for those that have thread-local data. Every
@@ -293,17 +296,38 @@ pub fn plan(
     if !competing.is_empty() {
         return Err(Refused::Moves(Movement::Addresses(competing)));
     }
-    // An earlier copy takes precedence over the old owner.
+    // An earlier copy takes precedence over the old owner, and among the
+    // changed objects that newly define a group, the earliest wins: the
+    // order they are listed in here is not the link's. An archive member
+    // has no command-line place: the full link's order, as the cache
+    // records it, tells two copies apart then. Keeping a copy without
+    // knowing it is the earliest would keep one a full link drops.
     for (k, (object, old)) in objects.iter().enumerate() {
         if old.was.is_some() || old.present.is_some() {
             continue;
         }
+        let here = ObjectIndex(k);
         for group in object.groups.iter().filter(|g| g.comdat) {
-            if let Some(owner) = kept_groups.get_mut(group.signature)
-                && let Some((here, there)) = (options.order)(ObjectIndex(k)).zip((options.order)(*owner))
-                && here < there
-            {
-                *owner = ObjectIndex(k);
+            let owner = match kept_groups.entry(group.signature) {
+                std::collections::hash_map::Entry::Vacant(vacant) => {
+                    vacant.insert(here);
+                    continue;
+                }
+                std::collections::hash_map::Entry::Occupied(owner) => owner.into_mut(),
+            };
+            if *owner == here {
+                continue;
+            }
+            let earlier = match (options.order)(here).zip((options.order)(*owner)) {
+                Some((here, there)) => here < there,
+                None => {
+                    let recorded = (options.recorded_order)(here).zip((options.recorded_order)(*owner));
+                    let (here, there) = recorded.ok_or("unknown order of competing COMDAT copies")?;
+                    here < there
+                }
+            };
+            if earlier {
+                *owner = here;
             }
         }
     }
