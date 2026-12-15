@@ -417,6 +417,50 @@ fn sleb(d: &[u8], i: &mut usize) -> Option<i64> {
     bald_binary_read::leb128::read_sleb128(d, i).ok()
 }
 
+/// The fewest bytes [`padding_cie`] can fill.
+pub const PADDING_CIE_MIN: usize = 13;
+
+/// Fill `gap` in `__eh_frame` with a CIE no FDE names, its instructions all
+/// DW_CFA_nop. Zeros would read as a terminator, ending the section for
+/// readers that walk it (debuggers, libunwind without a hint) before the
+/// frames past the gap; stale records would still claim their functions.
+/// False, changing nothing, if the gap is too small to hold one.
+pub fn padding_cie(gap: &mut [u8]) -> bool {
+    let Some(length) = gap.len().checked_sub(4).and_then(|length| u32::try_from(length).ok()) else {
+        return false;
+    };
+    if gap.len() < PADDING_CIE_MIN || length == u32::MAX {
+        return false;
+    }
+    gap.fill(0);
+    gap[..4].copy_from_slice(&length.to_le_bytes());
+    // id 0 (a CIE), version 1, no augmentation, code alignment 1, data
+    // alignment -8, return address register 16.
+    gap[8..PADDING_CIE_MIN].copy_from_slice(&[1, 0, 1, 0x78, 16]);
+    true
+}
+
+/// Pad the gap each contribution starting at `starts` (sorted offsets into
+/// `section`) leaves before the next: an incremental image gives each its
+/// slack. The gap starts where the contribution's records, walked by their
+/// lengths, end or a zero terminator stands. The last contribution's gap
+/// runs to the end of the section, where a terminator is right.
+pub fn pad_contribution_gaps(section: &mut [u8], starts: &[usize]) {
+    for pair in starts.windows(2) {
+        let (mut at, end) = (pair[0], pair[1].min(section.len()));
+        while let Some(length) = section.get(at..at + 4).map(|word| u32::from_le_bytes(word.try_into().unwrap())) {
+            let next = at.saturating_add(4).saturating_add(length as usize);
+            if length == 0 || length == u32::MAX || next > end {
+                break;
+            }
+            at = next;
+        }
+        if at < end && section[at..end].iter().all(|&byte| byte == 0) {
+            padding_cie(&mut section[at..end]);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

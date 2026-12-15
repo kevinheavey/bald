@@ -419,3 +419,65 @@ fn new_got_entries_for_definitions_name_them_in_the_indirect_table() {
     assert_eq!(named("fresh"), ["_helper"]);
     assert_eq!(named("out"), named("fresh"), "{log}");
 }
+
+#[test]
+fn frames_walk_through_slack_and_moved_functions_keep_one_fde() {
+    skip_unless!(have_tools(), "skipping: Mach-O tools unavailable");
+    let dir = tempfile::tempdir().unwrap();
+    // A 10.14 target gives every function an FDE in `__eh_frame`.
+    let compile = |name: &str, source: &str| {
+        bald_test_support_incremental::compile_asm(dir.path(), "x86_64-apple-macos10.14", name, source);
+    };
+    let function = |name: &str, saves_rbx: bool| {
+        let (push, rule, pop) = if saves_rbx {
+            ("pushq %rbx\n", ".cfi_def_cfa_offset 16\n.cfi_offset %rbx, -16\n", "popq %rbx\n")
+        } else {
+            ("", "", "")
+        };
+        format!(".globl _{name}\n_{name}:\n.cfi_startproc\n{push}{rule}nop\n{pop}ret\n.cfi_endproc\n")
+    };
+    let link = |fresh: bool| {
+        let output = Command::new(bald_executable())
+            .current_dir(dir.path())
+            .args(bald_test_support_incremental::SERIAL_INCREMENTAL)
+            .args(bald_test_support_incremental::dylib_args("x86_64", "11.0", "/frames"))
+            .args(["-o", if fresh { "fresh" } else { "out" }, "a.o", "b.o"])
+            .env("BALD_CACHE", if fresh { "0" } else { "cache" })
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8(output.stderr).unwrap()
+    };
+    // Each FDE's start, walking the section as debuggers do.
+    let walked = |output: &str| {
+        let dump =
+            Command::new("llvm-dwarfdump").arg("--eh-frame").arg(dir.path().join(output)).checked_as("walk __eh_frame");
+        let dump = String::from_utf8(dump.stdout).unwrap();
+        let mut starts: Vec<u64> = (dump.lines().filter(|line| line.contains(" FDE ")))
+            .filter_map(|line| line.split("pc=").nth(1)?.split("...").next())
+            .map(|start| u64::from_str_radix(start, 16).unwrap())
+            .collect();
+        starts.sort_unstable();
+        starts
+    };
+    let addresses = |output: &str, names: &[&str]| {
+        let image = dir.path().join(output);
+        let mut addresses: Vec<u64> = names.iter().map(|name| sym_addr(&image, name)).collect();
+        addresses.sort_unstable();
+        addresses
+    };
+    let text = |functions: &[String]| format!(".text\n{}.subsections_via_symbols\n", functions.concat());
+    compile("a", &text(&[function("first", false), function("moved", false)]));
+    compile("b", &text(&[function("last", false)]));
+    link(false);
+    let names = ["_first", "_moved", "_last"];
+    assert_eq!(walked("out"), addresses("out", &names), "the walk must reach b.o's frames");
+    // `_moved` changes objects and frames; the old FDE must not survive.
+    compile("a", &text(&[function("first", false)]));
+    compile("b", &text(&[function("last", false), function("moved", true)]));
+    let log = link(false);
+    assert!(log.contains("patch-link"), "the relink must patch: {log}");
+    assert_eq!(walked("out"), addresses("out", &names), "{log}");
+    link(true);
+    assert_eq!(walked("fresh"), addresses("fresh", &names));
+}
