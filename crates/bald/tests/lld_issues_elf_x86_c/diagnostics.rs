@@ -23,6 +23,8 @@ fn lld_248619_local_dynamic_access_to_shared_library_tls_is_an_error() {
     assert!(!out.status.success(), "the local-dynamic access to a shared-library variable linked");
     let text = stderr(&out);
     assert!(text.contains("tvar") && !text.contains("panicked"), "{text}");
+    // The objects already are -fPIC: the advice must name the explicit model.
+    assert!(text.contains("-ftls-model=local-dynamic") && !text.contains("recompile with -fPIC"), "{text}");
 }
 
 /// LLD #225546: with `--wrap=memcpy`, an LTO object whose memcpy is lowered

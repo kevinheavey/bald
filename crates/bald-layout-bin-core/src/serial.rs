@@ -284,10 +284,18 @@ fn bin_impl<'link, const COMMON: bool, const ROUTING: bool>(
                     }
                     None => match &orphan_classes {
                         Some(classes) => {
-                            classes.section(&mut outsecs, name, shdr.sh_flags, shdr.sh_type, opts.mode.lld())
+                            let sh_type = if opts.mode.lld() {
+                                bald_layout_bin_names::folded_legacy_type(name, || in_name, shdr.sh_type)
+                            } else {
+                                shdr.sh_type
+                            };
+                            classes.section(&mut outsecs, name, shdr.sh_flags, sh_type, opts.mode.lld())
                         }
                         None if !opts.mode.lld() => outsecs.get_default_sec(name, shdr.sh_flags, shdr.sh_type),
-                        None => outsecs.get_sec_for(name, shdr.sh_flags, shdr.sh_type, true),
+                        None => {
+                            let sh_type = bald_layout_bin_names::folded_legacy_type(name, || in_name, shdr.sh_type);
+                            outsecs.get_sec_for(name, shdr.sh_flags, sh_type, true)
+                        }
                     },
                 }
             };
