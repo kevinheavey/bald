@@ -345,6 +345,9 @@ def release_batch(args, root, pause, targets, sleep=time.sleep, clock=time.monot
     published = known_published(getattr(args, "published", None))
     pending = publish_order(packages)
     unfinished = {p["name"] for p in pending}  # not on crates.io at this version yet
+    # Held crates are never uploaded and stay unfinished, so their dependents wait too.
+    held = sorted(set(getattr(args, "hold", None) or ()) & unfinished)
+    pending = [p for p in pending if p["name"] not in held]
     looked_up, waiting = {}, []
     ready_at = {}  # "new" or "version": when crates.io next accepts that kind
     upload = upload_once if args.publish else run
@@ -409,6 +412,9 @@ def release_batch(args, root, pause, targets, sleep=time.sleep, clock=time.monot
             if not limited_until and failed:
                 print(f"{len(pending)} crates wait for crates that failed: {', '.join(failed)}", flush=True)
                 break
+            if not limited_until and held:
+                print(f"{len(pending)} crates wait for held crates: {', '.join(held)}", flush=True)
+                break
             if not limited_until:
                 raise ReleaseError(f"no crate can go ahead, starting with {pending[0]['name']}")
             delay = max(0.0, min(limited_until) - clock())
@@ -416,6 +422,8 @@ def release_batch(args, root, pause, targets, sleep=time.sleep, clock=time.monot
             sleep(delay)
     if failed:
         print(f"Failed: {', '.join(failed)}", flush=True)
+    if held:
+        print(f"Held back: {', '.join(held)}", flush=True)
     if waiting:
         print(f"{len(waiting)} crates wait for unpublished dependencies, starting with {waiting[0]}", flush=True)
 
@@ -433,6 +441,8 @@ def main(argv=None):
                         help="Forward Cargo's permission to package uncommitted changes")
     parser.add_argument("--keep-going", action="store_true",
                         help="With --all, skip a crate whose checks fail and go on with the crates that do not need it")
+    parser.add_argument("--hold", action="append", default=[], metavar="NAME",
+                        help="With --all, never upload this crate (repeatable); crates that need it wait")
     parser.add_argument("--published", metavar="FILE",
                         help='With --all, "name version" lines known to be on crates.io; skips their lookups')
     parser.add_argument("--publish", action="store_true",

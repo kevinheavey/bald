@@ -258,7 +258,7 @@ fn batch(root: &Path, packages: &[Value], options: Value) -> Value {
     opts = data["options"]
     args = argparse.Namespace(package=None, all=True, target=[], publish=opts.get("publish", False),
                               allow_dirty=False, limit=opts.get("limit"), keep_going=opts.get("keep_going", False),
-                              published=None)
+                              published=None, hold=opts.get("hold", []))
     if "published" in opts:
         args.published = root / "published.txt"
         args.published.write_text("".join(f"{n} {v}\n" for n, v in opts["published"]))
@@ -390,6 +390,27 @@ fn known_published_versions_skip_their_lookups_and_unblock_dependents() {
     assert_eq!(sorted(run["lookups"].as_array().unwrap().iter().collect()), ["next", "stale"]);
     let uploads = run["steps"].as_array().unwrap().iter().filter(|row| row[1] == "publish").map(|row| &row[0]);
     assert_eq!(sorted(uploads.collect()), ["next", "stale"]);
+}
+
+#[test]
+#[ignore = "requires managed Python"]
+fn held_crates_and_their_dependents_are_never_uploaded() {
+    let temp = tempfile::tempdir().unwrap();
+    let packages = [
+        package(temp.path(), "lib", "1.0.0", &[]),
+        package(temp.path(), "tool", "1.0.0", &[("lib", None, "^1")]),
+        package(temp.path(), "wrapper", "1.0.0", &[("tool", None, "^1")]),
+        package(temp.path(), "other", "1.0.0", &[]),
+    ];
+    let run = batch(temp.path(), &packages, json!({"publish": true, "hold": ["tool"]}));
+    assert_eq!(run["error"], Value::Null);
+    let uploads = run["steps"].as_array().unwrap().iter().filter(|row| row[1] == "publish").map(|row| &row[0]);
+    let mut uploads = uploads.map(|v| v.as_str().unwrap().to_owned()).collect::<Vec<_>>();
+    uploads.sort_unstable();
+    assert_eq!(uploads, ["lib", "other"]);
+    let output = run["output"].as_str().unwrap();
+    assert!(output.contains("1 crates wait for held crates: tool"), "{output}");
+    assert!(output.contains("Held back: tool"), "{output}");
 }
 
 #[test]
