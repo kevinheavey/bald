@@ -5,7 +5,7 @@ use bald_wasm_binary::binary;
 pub fn expression(bytes: &[u8]) {
     let mut old = wasmparser::BinaryReader::new(bytes, 0);
     let a = old.read::<wasmparser::ConstExpr<'_>>();
-    if a.as_ref().err().is_some_and(bald_test_support_wasm_instructions::unsupported_fp16) {
+    if a.as_ref().err().is_some_and(bald_test_support_wasm_instructions::unsupported_by_pinned_parser) {
         return;
     }
     let mut new = binary::Reader::new(bytes);
