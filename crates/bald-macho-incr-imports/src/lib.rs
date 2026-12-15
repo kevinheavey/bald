@@ -190,9 +190,11 @@ fn parse(
             bald_macho_dylib_directives::Target { platform: search.platform, min_os: search.min_os? },
         );
         // Changing library ownership still needs the full link's load-command
-        // planning. Hide/add directives only change this provider's exports.
+        // planning, if it moves a name asked about (`None`: every name).
+        // Hide/add directives only change this provider's exports.
         if !dylib.warnings.is_empty()
-            || !moved.is_empty()
+            || (moved.iter().flat_map(|library| &library.exports))
+                .any(|name| needed.is_none_or(|names| names.contains(name.as_slice())))
             || dylib.install_name != install_name
             || dylib.inlined.iter().zip(&inlined_names).any(|(lib, name)| &lib.install_name != name)
         {
