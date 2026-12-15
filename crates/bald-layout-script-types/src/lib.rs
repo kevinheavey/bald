@@ -258,6 +258,11 @@ impl ScriptSecPlan {
             .max()
             .unwrap_or(1)
     }
+    /// Whether an input section, even an empty one, lands here: only then does GNU SUBALIGN replace ALIGN.
+    pub fn places_input(&self, made: &[LinkerMade]) -> bool {
+        let merged = |item: &ScriptItem| matches!(item, ScriptItem::Merged { .. } | ScriptItem::Commons { .. });
+        self.items.iter().any(|item| merged(item) || item.input_like() && !item.assignment_only_or_absent(made))
+    }
     /// Empty backend inputs keep their native alignment under SUBALIGN.
     #[expect(clippy::wildcard_enum_match_arm)]
     pub fn header_alignment(&self, made: &[LinkerMade], subalign: u64, lld: bool) -> u64 {
