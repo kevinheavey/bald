@@ -21,7 +21,8 @@ A rejected revision makes no claim about a new manifest.
 * A script passed with `-T` contributes its path and file contents to the
   command hashes. The checker independently computes both the strict
   and rename hashes, using the captured argv, linker identity, script
-  bytes, working directory, umask and cache namespace. A direct input
+  bytes, working directory, umask, incremental layout and cache
+  namespace. A direct input
   contributes a positional marker to the rename hash. The GC option
   and an inline `--defsym` assignment remain in both hashes.
 

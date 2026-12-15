@@ -508,8 +508,8 @@ fn previous_output(cache: CacheCommit<'_>) -> Option<PreviousOutput> {
         .map(|(_, identity)| identity)
         .or_else(|| bald_output_renamed::previous_identity(output));
     // A cold link disowns the cache it found: the mark it left is newer.
-    if let Some(output) = cache.read().loaded().and_then(AuthoritativeOutput::recorded) {
-        return Some(output.compare(current));
+    if let Some(previous) = cache.read().loaded().and_then(|loaded| AuthoritativeOutput::recorded(loaded, current)) {
+        return Some(previous);
     }
     let Ok(mark) = std::fs::read(first_mark(cache.cache_path()?)) else {
         return Some(PreviousOutput::FirstLink);

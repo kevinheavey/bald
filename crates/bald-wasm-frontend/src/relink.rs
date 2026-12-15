@@ -34,7 +34,11 @@ fn caching(opts: &Options) -> Option<bald_env::CacheMode> {
 pub fn open<'link>(storage: &'link LinkStorage, opts: &Options, argv: &[&str]) -> Option<CacheSession<'link>> {
     let mode = caching(opts)?;
     let argv = opts.relink_args(argv);
-    let hash = args_hash(&argv, opts.aux_hash);
+    // A reused output keeps the layout of the link that wrote it, and that
+    // layout is often decided by no argument (`BALD_INCREMENTAL`, the debug
+    // probe), so the keys name it: a link that decides otherwise misses.
+    let aux_hash = opts.aux_hash ^ u64::from(opts.incremental);
+    let hash = args_hash(&argv, aux_hash);
     // rustc names each codegen unit's object anew on every build. The rename
     // key leaves direct input paths out; the cache still proves the bytes of
     // every renamed file. Reports that name inputs keep the strict key.
@@ -44,7 +48,7 @@ pub fn open<'link>(storage: &'link LinkStorage, opts: &Options, argv: &[&str]) -
         (hash, 0)
     } else {
         let inputs = direct_inputs(opts, &argv).into_iter();
-        let aux = args_hash(&[], opts.aux_hash);
+        let aux = args_hash(&[], aux_hash);
         let hashes = bald_relink_args::argument_hashes(&argv, inputs, std::iter::empty(), None, aux, true);
         (hashes.rename, if opts.incremental { hashes.churn } else { 0 })
     };

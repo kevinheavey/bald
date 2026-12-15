@@ -12,12 +12,21 @@ pub(super) enum PreviousOutput {
 pub(super) struct AuthoritativeOutput(MetadataIdentity);
 
 impl AuthoritativeOutput {
-    pub(super) fn recorded(loaded: &Loaded<'_>) -> Option<Self> {
-        if loaded.recorded_command() == RecordedCommand::Unrecorded {
+    /// What the loaded cache says of `current`, or `None` to ask the mark a
+    /// cold link leaves. A cache with its commands withdrawn is either one a
+    /// cold link disowned, leaving a newer output and mark, or one whose own
+    /// link vetoed its reuse (a side report such as `--why-extract`) and left
+    /// this very output: its identity still proves the output unchanged, and
+    /// the mark, which only first links refresh, would call it changed.
+    pub(super) fn recorded(loaded: &Loaded<'_>, current: Option<MetadataIdentity>) -> Option<PreviousOutput> {
+        let identity = loaded.output().identity();
+        if identity.size == u64::MAX {
             return None;
         }
-        let identity = loaded.output().identity();
-        (identity.size != u64::MAX).then_some(Self(identity))
+        if loaded.recorded_command() != RecordedCommand::Unrecorded {
+            return Some(Self(identity).compare(current));
+        }
+        (current == Some(identity)).then_some(PreviousOutput::Unchanged)
     }
 
     pub(super) fn cold_mark(mark: &[u8]) -> Option<Self> {

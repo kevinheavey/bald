@@ -91,6 +91,43 @@ fn a_first_link_defers_an_unasked_cache_to_the_output_s_next_link() {
     assert!(!named.contains("deferred") && t.path("named.cache").exists(), "{named}");
 }
 
+/// A link that vetoes reuse of its output (a side report such as
+/// `--why-extract`) still records the output it left: the next identical
+/// link finds it unchanged and prepares again rather than deferring as if a
+/// build had moved it, so identical links keep one layout. An output the
+/// build did change still defers.
+#[test]
+fn identical_links_that_veto_reuse_keep_their_layout() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let link = |t: &TestDir| {
+        let result = command_in(bald_executable(), t.dir.path())
+            .args(["--no-fork", "--stats", "-o", "out", "entry.o", "--why-extract=-"])
+            .env_remove("BALD_CACHE")
+            .env_remove("BALD_INCREMENTAL")
+            .env_remove("BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL")
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&result.stderr).into_owned();
+        assert!(result.status.success(), "{stderr}");
+        assert_eq!(run(&t.path("out")).status.code(), Some(42));
+        (stderr, std::fs::read(t.path("out")).unwrap())
+    };
+    t.compile("entry.s", &entry(42), &["-g"]);
+    let (first, _) = link(&t);
+    assert!(first.contains("deferred (first link)"), "{first}");
+    let (_, prepared) = link(&t);
+    for _ in 0..3 {
+        let (again, image) = link(&t);
+        assert!(!again.contains("deferred"), "{again}");
+        assert!(image == prepared, "identical links wrote different outputs");
+    }
+    let mut changed = prepared.clone();
+    changed.push(0);
+    std::fs::write(t.path("out"), &changed).unwrap();
+    let (after_change, _) = link(&t);
+    assert!(after_change.contains("deferred (its last output was moved or changed)"), "{after_change}");
+}
+
 /// A build that links to `<name>.tmp` and renames it to `<name>`
 /// (Firedancer's `-o $@.tmp && mv $@.tmp $@`) still relinks incrementally:
 /// the renamed file is the output the cache describes, so the next link

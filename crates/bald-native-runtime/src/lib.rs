@@ -248,6 +248,8 @@ fn run(
     };
     // Space out patch attempts after refusals.
     let spaced = || bald_elf_replace_spaced::Record::of(cache_file.as_deref()).rests();
+    // The layout the cache keys name: decided before resting or deferring.
+    let layout = parsed.elf.linking.incremental;
     if let Some(left) = (parsed.elf.linking.incremental && !parsed.common.relocatable).then(spaced).flatten() {
         parsed.elf.linking.incremental = false;
         if parsed.common.stats {
@@ -601,7 +603,8 @@ fn run(
                 &parsed.common.inputs,
             );
             hashes.elf(names_matter, parsed.elf.linking.incremental)
-        };
+        }
+        .with_layout(layout);
         let mut cache_session = if input_format != InputFormat::Coff || parsed.elf.linking.incremental {
             bald_input_cache_state::open_for_output(
                 link_storage,
