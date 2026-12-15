@@ -4,7 +4,7 @@ use bald_layout_placement::{Deletions, InputOffset, RebaseKind, SectionDels};
 #[test]
 fn long_jumps_either_way_match_the_stateless_mapping() {
     // 200 four-byte deletions, one every 16 bytes.
-    let dels = SectionDels::new((0..200).map(|i| (i * 16 + 4, 4)).collect());
+    let dels = SectionDels::try_new((0..200).map(|i| (i * 16 + 4, 4)).collect()).unwrap();
     let mut cursor = dels.remapper();
     // Two ascending runs, as a file lists `.L` labels then `L0^A` ones.
     let offsets = (0..3200).step_by(7).chain((0..3200).step_by(13)).chain([3199, 0, 3199, 17]);
@@ -15,7 +15,7 @@ fn long_jumps_either_way_match_the_stateless_mapping() {
 
 #[test]
 fn padding_boundaries_collapse_deleted_interiors_monotonically() {
-    let section = SectionDels::new(vec![(0, 4), (20, 4), (28, 6)]);
+    let section = SectionDels::try_new(vec![(0, 4), (20, 4), (28, 6)]).unwrap();
     assert_eq!(section.remap_boundary(InputOffset(22)).get(), 16);
     assert_eq!(section.remap_boundary(InputOffset(24)).get(), 16);
     assert_eq!(section.remap_boundary(InputOffset(30)).get(), 20);
@@ -36,10 +36,11 @@ fn checked_deletions_refuse_overlap_and_overflow() {
 #[test]
 fn streaming_offsets_match_random_access_at_boundaries_and_backtracks() {
     for ranges in [vec![], vec![(4, 4)], vec![(0, 2), (4, 4), (8, 4), (20, 0), (24, 8)]] {
-        let section = SectionDels::with_rebase(
+        let section = SectionDels::try_with_rebase(
             ranges,
             vec![(2, RebaseKind::RiscvGp), (8, RebaseKind::RiscvTp), (24, RebaseKind::RiscvGp)],
-        );
+        )
+        .unwrap();
         for interleave in 0..3 {
             let mut cursor = section.remapper();
             let offsets =
@@ -72,11 +73,11 @@ fn register_rewrites_do_not_change_layout() {
     let id = InputSectionId::from_usize_unchecked(0, 1);
     let mut deletions = Deletions::default();
     assert!(!deletions.changes_size());
-    deletions.insert(id, SectionDels::with_rebase(vec![], vec![(0, RebaseKind::RiscvGp)]));
+    deletions.insert(id, SectionDels::try_with_rebase(vec![], vec![(0, RebaseKind::RiscvGp)]).unwrap());
     assert!(!deletions.is_empty());
     assert!(!deletions.changes_size());
     assert!(matches!(deletions.relaxed(id, &[0; 8]), std::borrow::Cow::Borrowed(_)));
-    deletions.insert(id, SectionDels::new(vec![(4, 4)]));
+    deletions.insert(id, SectionDels::try_new(vec![(4, 4)]).unwrap());
     assert!(deletions.changes_size());
 }
 
@@ -86,7 +87,7 @@ fn totals_match_materialized_lengths() {
     let bytes = [0; 32];
     for ranges in [vec![], vec![(0, 32)], vec![(0, 2), (4, 0), (8, 4), (30, 2)]] {
         let mut deletions = Deletions::default();
-        deletions.insert(id, SectionDels::new(ranges));
+        deletions.insert(id, SectionDels::try_new(ranges).unwrap());
         assert_eq!(deletions.relaxed(id, &bytes).len(), 32 - deletions.total(id) as usize);
     }
 }
@@ -94,6 +95,16 @@ fn totals_match_materialized_lengths() {
 #[test]
 fn rejects_invalid_ranges_before_publishing_totals() {
     for ranges in [vec![(4, 4), (6, 2)], vec![(8, 1), (4, 1)], vec![(u32::MAX, 1)]] {
-        assert!(std::panic::catch_unwind(|| SectionDels::new(ranges)).is_err());
+        assert!(SectionDels::try_new(ranges).is_none());
     }
+}
+
+#[test]
+fn invalid_tail_does_not_replace_an_existing_edit() {
+    let mut deletions = Deletions::default();
+    let id = InputSectionId::from_u32(0, 1);
+    deletions.insert(id, SectionDels::try_new(vec![(1, 2)]).unwrap());
+    assert!(deletions.try_insert_tail(id, u32::MAX, 1).is_none());
+    assert_eq!(deletions.ranges(id), &[(1, 2)]);
+    assert!(deletions.moves_symbols());
 }

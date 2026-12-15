@@ -30,7 +30,7 @@ fn gnu_exports_use_def_ordinal_rename_and_recovery_grammar() {
         assert_eq!(parsed[0].table_name(), name);
         assert_eq!(parsed[0].ordinal(), ordinal);
         assert_eq!(parsed[0].noname(), noname);
-        assert_eq!(parsed[0].target.as_slice(), b"foo");
+        assert_eq!(parsed[0].target_name().as_slice(), b"foo");
     }
 }
 
@@ -167,6 +167,6 @@ fn overlapping_raw_sections_do_not_truncate_each_others_exports() {
     let object = CoffObject::parse("overlap.obj", &bytes).unwrap();
     let requests = exports(&object).unwrap();
     assert_eq!(requests.len(), 2);
-    assert_eq!(requests[0].target.as_slice(), b"lib-export:bar");
-    assert_eq!(requests[1].target.as_slice(), b"bar");
+    assert_eq!(requests[0].target_name().as_slice(), b"lib-export:bar");
+    assert_eq!(requests[1].target_name().as_slice(), b"bar");
 }

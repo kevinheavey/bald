@@ -1,6 +1,5 @@
 use crate::Options;
 use anyhow::Result;
-use bald_ragged_table::RaggedTable;
 use bald_wasm_output::output::Linked;
 use hashbrown::HashSet;
 use std::borrow::Cow;
@@ -12,8 +11,7 @@ pub struct Finish<'ctx, 'a> {
     pub archive_pool: Option<bald_wasm_inputs::inputs::ArchivePool>,
     pub data_end: u64,
     pub features: BTreeSet<String>,
-    pub function_ids: RaggedTable<Option<u32>>,
-    pub functions: Vec<(usize, usize)>,
+    pub native: bald_wasm_memory_types::NativeFunctions,
     pub global_imports: Vec<bald_wasm_object::object::Import<'a>>,
     pub got: BTreeMap<(usize, usize), u32>,
     pub imports: Vec<(bald_wasm_object::object::Import<'a>, u32)>,
@@ -41,8 +39,7 @@ pub fn finish(par: &bald_par::Par, input: Finish<'_, '_>) -> Result<Linked> {
         archive_pool,
         data_end,
         features,
-        function_ids,
-        functions,
+        native,
         global_imports,
         got,
         imports,
@@ -62,6 +59,8 @@ pub fn finish(par: &bald_par::Par, input: Finish<'_, '_>) -> Result<Linked> {
         wrapper_ids,
         synthetic_wrapper_ids,
     } = input;
+    let functions = native.chunks();
+    let function_ids = native.ids();
     let objects = inputs.objects();
     let active = inputs.active();
     let synthetic = [
@@ -112,8 +111,8 @@ pub fn finish(par: &bald_par::Par, input: Finish<'_, '_>) -> Result<Linked> {
                     &mut names,
                     function_ids[functions[0].0][functions[0].1].expect("missing function index") as usize,
                     objects,
-                    &function_ids,
-                    &functions,
+                    function_ids,
+                    functions,
                     opts.diagnostics.demangle,
                     pool,
                 )
@@ -121,8 +120,8 @@ pub fn finish(par: &bald_par::Par, input: Finish<'_, '_>) -> Result<Linked> {
                 crate::function_names::collect_serial(
                     &mut names,
                     objects,
-                    &function_ids,
-                    &functions,
+                    function_ids,
+                    functions,
                     opts.diagnostics.demangle,
                 )
             };

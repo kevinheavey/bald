@@ -161,7 +161,7 @@ pub fn append_keyed<K: std::borrow::Borrow<str> + Eq + std::hash::Hash>(
     out: &mut Vec<u8>,
     globals: &mut Vec<u8>,
     module: &Module<'_>,
-    names: &FxHashMap<K, u32>,
+    names: &FxHashMap<K, impl Copy + Into<u32>>,
     map: &Map,
     ids: &types::Records,
 ) -> Result<()> {
@@ -171,7 +171,7 @@ pub fn append_keyed<K: std::borrow::Borrow<str> + Eq + std::hash::Hash>(
         .symbol_names
         .iter()
         .map(|(chunk, at, name)| {
-            let id = if name.is_empty() { Some(0) } else { names.get(name.as_str()).copied() };
+            let id = if name.is_empty() { Some(0) } else { names.get(name.as_str()).copied().map(Into::into) };
             (*chunk, *at, id)
         })
         .collect();

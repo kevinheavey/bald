@@ -66,36 +66,33 @@ pub struct DyldInput<'a> {
     pub mode: DyldMode,
 }
 
-pub struct DyldBlobs {
-    pub rebase: Vec<u8>,
-    pub bind: Vec<u8>,
-    /// Classic weak-bind opcodes (empty for chained fixups, which carry
-    /// weak-lookup imports instead).
-    pub weak_bind: Vec<u8>,
+/// Chained fixups carry weak lookup imports in place of classic weak-bind
+/// opcodes. A plan holds the pending chains until the image is relocated.
+pub enum FixupBlobs<C> {
+    Classic { rebase: Vec<u8>, bind: Vec<u8>, weak_bind: Vec<u8> },
+    Chained(C),
+}
+
+pub struct DyldBlobs<C = Vec<u8>> {
+    pub fixups: FixupBlobs<C>,
     /// MH_BINDS_TO_WEAK: some location is weak-bound, in either format.
     pub binds_to_weak: bool,
-    pub chained: Vec<u8>,
     pub function_starts: Vec<u8>,
     pub import_symbols: Vec<NameId>,
     pub import_ordinals: FxHashMap<NameId, DylibOrdinal>,
 }
 
-/// Everything but the chained fixups, which [`DyldPlan::apply`] writes into
-/// the image: planning reads only the layout, so it can run while the image
-/// is relocated.
-pub struct DyldPlan<'a> {
-    blobs: DyldBlobs,
-    chained: Option<ChainedInput<'a>>,
-}
+pub struct DyldPlan<'a>(DyldBlobs<ChainedInput<'a>>);
 
 impl DyldPlan<'_> {
     /// Thread the chained fixups through the relocated image.
     pub fn apply(self, output: &mut [u8]) -> Result<DyldBlobs> {
-        let mut blobs = self.blobs;
-        if let Some(chained) = self.chained {
-            blobs.chained = build_chained(output, chained)?;
-        }
-        Ok(blobs)
+        let DyldBlobs { fixups, binds_to_weak, function_starts, import_symbols, import_ordinals } = self.0;
+        let fixups = match fixups {
+            FixupBlobs::Classic { rebase, bind, weak_bind } => FixupBlobs::Classic { rebase, bind, weak_bind },
+            FixupBlobs::Chained(input) => FixupBlobs::Chained(build_chained(output, input)?),
+        };
+        Ok(DyldBlobs { fixups, binds_to_weak, function_starts, import_symbols, import_ordinals })
     }
 }
 
@@ -326,29 +323,20 @@ pub fn plan<'a>(par: &bald_par::Par, input: DyldInput<'a>) -> Result<DyldPlan<'a
         }
     }
 
-    let chained = chained.then(|| ChainedInput {
-        binds: all_binds,
-        rebases: all_rebases,
-        layout,
-        text_segment,
-        base,
-        page,
-        legacy_chained: !bald_macho_core::offset_chained_pointers(platform_version),
-    });
-
-    Ok(DyldPlan {
-        blobs: DyldBlobs {
-            rebase: rebase_blob,
-            bind: bind_blob,
-            weak_bind: weak_bind_blob,
-            binds_to_weak,
-            chained: Vec::new(),
-            function_starts,
-            import_symbols,
-            import_ordinals: import_set,
-        },
-        chained,
-    })
+    let fixups = if chained {
+        FixupBlobs::Chained(ChainedInput {
+            binds: all_binds,
+            rebases: all_rebases,
+            layout,
+            text_segment,
+            base,
+            page,
+            legacy_chained: !bald_macho_core::offset_chained_pointers(platform_version),
+        })
+    } else {
+        FixupBlobs::Classic { rebase: rebase_blob, bind: bind_blob, weak_bind: weak_bind_blob }
+    };
+    Ok(DyldPlan(DyldBlobs { fixups, binds_to_weak, function_starts, import_symbols, import_ordinals: import_set }))
 }
 
 fn build_function_starts(

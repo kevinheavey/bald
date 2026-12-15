@@ -68,17 +68,56 @@ pub fn ordered(name: &[u8], characteristics: u32) -> Option<SubsectionName<'_>> 
     (!comdat_code && !is_pdata(name)).then_some(parts)
 }
 
+// On 64-bit hosts the split fits in the padding beside the output index.
+// Only the original spelling and output are needed to hash a contribution.
+#[derive(Eq)]
+struct Grouped<'a> {
+    out: u32,
+    dollar: u32,
+    name: &'a [u8],
+}
+
+impl PartialEq for Grouped<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.out == other.out && self.name == other.name
+    }
+}
+
+impl std::hash::Hash for Grouped<'_> {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        (self.out, self.name).hash(state);
+    }
+}
+
+impl<'a> Grouped<'a> {
+    fn new(out: u32, name: &'a [u8], characteristics: u32) -> Option<Self> {
+        let parts = ordered(name, characteristics)?;
+        let dollar = u32::try_from(parts.namespace().bytes().len()).unwrap_or(u32::MAX);
+        Some(Self { out, dollar, name })
+    }
+
+    fn run(self, spans: Vec<Span>) -> Run {
+        // A COFF string table is limited to 32 bits. Preserve support for
+        // larger caller-provided slices by resuming at the saturated offset.
+        let mut at = self.dollar as usize;
+        if self.dollar == u32::MAX {
+            at += self.name[at..].iter().position(|&b| b == b'$').expect("grouped name");
+        }
+        Run::from_parts(self.out, &self.name[..at], &self.name[at + 1..], spans)
+    }
+}
+
 /// The full link's contributions, gathered by output section, name and
 /// object.
 #[derive(Default)]
-pub struct Recorder<'a>(FxHashMap<(u32, &'a [u8]), Vec<Span>>);
+pub struct Recorder<'a>(FxHashMap<Grouped<'a>, Vec<Span>>);
 
 impl<'a> Recorder<'a> {
     /// Note object `owner`'s contribution of `len` bytes at `off` in output
     /// `out`. An object's contributions come together.
     pub fn note(&mut self, owner: u32, out: u32, name: &'a [u8], characteristics: u32, off: u64, len: u64) {
-        if ordered(name, characteristics).is_some() {
-            widen(self.0.entry((out, name)).or_default(), owner, off, off + len);
+        if let Some(grouped) = Grouped::new(out, name, characteristics) {
+            widen(self.0.entry(grouped).or_default(), owner, off, off + len);
         }
     }
 
@@ -93,10 +132,9 @@ impl<'a> Recorder<'a> {
     /// suffix order (an order file, a script) gets none: no constraint.
     pub fn runs(self) -> Runs {
         let mut runs: Vec<Run> = (self.0.into_iter())
-            .map(|((out, name), mut spans)| {
+            .map(|(grouped, mut spans)| {
                 spans.sort_unstable();
-                let name = SubsectionName::parse(name).expect("only grouped names are recorded");
-                Run::new(out, name, spans)
+                grouped.run(spans)
             })
             .collect();
         runs.sort_unstable_by(|a, b| a.order().cmp(&b.order()));
@@ -163,11 +201,11 @@ pub fn put(out: &mut Vec<u8>, Runs(runs): &Runs) {
 
 pub fn read(c: &mut Cursor<'_>) -> Option<Runs> {
     let mut runs = Vec::new();
-    for _ in 0..c.count(4)? {
+    for _ in 0..c.count::<4>()? {
         let out = u32::try_from(c.num()?).ok()?;
         let (namespace, suffix) = (c.blob()?, c.blob()?);
         let mut spans = Vec::new();
-        for _ in 0..c.count(3)? {
+        for _ in 0..c.count::<3>()? {
             let span = (u32::try_from(c.num()?).ok()?, c.word()?, c.word()?);
             if span.1 > span.2 || spans.last().is_some_and(|old: &Span| old.0 > span.0) {
                 return None;
@@ -198,6 +236,23 @@ mod tests {
         recorder.note(3, 1, b".data$rz", DATA, 24, 8);
         recorder.note(1, 1, b".text$mn", COMDAT_CODE, 64, 8);
         recorder.runs()
+    }
+
+    #[test]
+    fn grouped_keys_preserve_spelling_hashes_and_empty_suffixes() {
+        use std::hash::BuildHasher;
+        let hasher = rustc_hash::FxBuildHasher;
+        #[cfg(target_pointer_width = "64")]
+        assert_eq!(size_of::<super::Grouped<'_>>(), size_of::<(u32, &[u8])>());
+        for name in [b"".as_slice(), b".reg", b".pdata$x"] {
+            assert!(super::Grouped::new(4, name, DATA).is_none());
+        }
+        for name in [b".reg$".as_slice(), b"$", b"$$a", b".reg$x$y"] {
+            let key = super::Grouped::new(4, name, DATA).unwrap();
+            assert_eq!(hasher.hash_one(&key), hasher.hash_one((4u32, name)));
+            let expected = super::Run::new(4, super::ordered(name, DATA).unwrap(), vec![]);
+            assert_eq!(key.run(vec![]), expected);
+        }
     }
 
     #[test]

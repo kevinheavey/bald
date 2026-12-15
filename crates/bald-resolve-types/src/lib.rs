@@ -213,6 +213,14 @@ pub enum StrongReference {
     Expression,
 }
 
+impl StrongReference {
+    const FILE_BASE: u32 = 3;
+
+    /// The last file in a nonempty slice has index count - 1. Three
+    /// reserved words leave u32::MAX - 2 representable file indices.
+    pub const MAX_FILES: usize = (u32::MAX - Self::FILE_BASE + 1) as usize;
+}
+
 // Replacing the sentinel-bearing Option<u32> must not enlarge the hot Global
 // record: the explicit state is representationally free.
 const _: [(); std::mem::size_of::<Option<u32>>()] = [(); std::mem::size_of::<Option<StrongReference>>()];
@@ -318,7 +326,7 @@ impl<'link> Global<'link> {
             0 => None,
             1 => Some(StrongReference::Forced),
             2 => Some(StrongReference::Expression),
-            file => Some(StrongReference::File(FileId::from_u32(file - 3))),
+            file => Some(StrongReference::File(FileId::from_u32(file - StrongReference::FILE_BASE))),
         }
     }
     #[inline]
@@ -327,7 +335,9 @@ impl<'link> Global<'link> {
             None => 0,
             Some(StrongReference::Forced) => 1,
             Some(StrongReference::Expression) => 2,
-            Some(StrongReference::File(file)) => file.get().checked_add(3).expect("input file index overflow"),
+            Some(StrongReference::File(file)) => {
+                file.get().checked_add(StrongReference::FILE_BASE).expect("input file index overflow")
+            }
         };
     }
 

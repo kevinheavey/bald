@@ -133,7 +133,7 @@ impl<T: Copy> UninitVec<T> {
         self.0.map(|x| x.into_inner().unwrap())
     }
 }
-fn scan(data: FileRef<'_>) -> Result<Option<Grouped>> {
+fn scan(data: FileRef<'_>) -> Result<Grouped> {
     type Vec<T> = self::Vec<T, 4>;
     let par = Par;
     let merge_inputs = [InputSectionId(0), InputSectionId(1), InputSectionId(2)];
@@ -141,7 +141,7 @@ fn scan(data: FileRef<'_>) -> Result<Option<Grouped>> {
     for i in 0..3 {
         groups.push(scanner::group(data, &merge_inputs, i)?);
     }
-    include!("publish.rs")
+    Ok(include!("publish.rs"))
 }
 
 // Only one distinct byte per shard. Compare the actual byte for duplicates.
@@ -208,7 +208,7 @@ fn empty_group_preserves_each_fragment_and_shard() {
     let a = 1u8;
     let b = u8::from(kani::any::<bool>());
     let data: [&[u8]; 3] = [&[a, 1 - a], &[], &[b]];
-    let grouped = scan(&data).unwrap().unwrap();
+    let grouped = scan(&data).unwrap();
     assert!(grouped.frag_start.len() == 4);
     assert!(grouped.frag_start[0] == 0 && grouped.frag_start[1] == 2);
     assert!(grouped.frag_start[2] == 2 && grouped.frag_start[3] == 3);

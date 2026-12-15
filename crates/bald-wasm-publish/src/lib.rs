@@ -52,7 +52,6 @@ pub fn publish(
     let bytes = match image {
         Image::Full(bytes) => bytes,
         Image::Staged { prefix, remaining } => {
-            debug_assert!(!opts.relocatable());
             return prefix.finish(&remaining, &opts.module.output);
         }
     };

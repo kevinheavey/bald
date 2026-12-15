@@ -160,8 +160,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: LoadedInputs<'ctx, 'a>) -> Resu
             for name in library.exports.keys() {
                 shared_definitions.entry(name.clone()).or_insert(libraries.len());
             }
-            libraries.push(library);
-            positions.library(&objects, &lazy);
+            positions.push_library(&objects, &lazy, &mut libraries, library);
             continue;
         }
         let thin = bytes.starts_with(bald_ar::THIN_MAGIC);
@@ -265,21 +264,24 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: LoadedInputs<'ctx, 'a>) -> Resu
                 if bald_llvm_lto::is_bitcode(member.data) {
                     objects.extend(eager.parse(par, opts, environment, &mut archive_pool)?);
                     if *whole {
-                        lto.add(member.name, member.data, opts)?;
-                        positions.bitcode(&objects, &lazy);
+                        positions.add_bitcode(&objects, &lazy, &mut lto, member.name, member.data, opts)?;
                     } else {
                         let metadata = lto.metadata(member.data, opts)?;
-                        lazy.push(crate::archive::Lazy::bitcode(member.name, member.data, metadata)?);
-                        positions.lazy(&objects);
+                        positions.push_lazy(
+                            &objects,
+                            &mut lazy,
+                            crate::archive::Lazy::bitcode(member.name, member.data, metadata)?,
+                        );
                     }
                 } else if *whole {
                     queue_eager!(member.name.to_owned(), member.data);
                 } else {
-                    lazy.push(
+                    positions.push_lazy(
+                        &objects,
+                        &mut lazy,
                         crate::archive::Lazy::read(member.name, member.data, Some(opts.memory64.unwrap_or(false)))
                             .with_context(|| bald_input_archive::display_name(member.name).into_owned())?,
                     );
-                    positions.lazy(&objects);
                 }
             }
         } else if opts.lazy_inputs.contains(&input_index) {
@@ -291,8 +293,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: LoadedInputs<'ctx, 'a>) -> Resu
                 flush!()?;
                 note_inputs!(bytes);
                 let metadata = lto.metadata(bytes, opts)?;
-                lazy.push(crate::archive::Lazy::bitcode(name, bytes, metadata)?);
-                positions.lazy(&objects);
+                positions.push_lazy(&objects, &mut lazy, crate::archive::Lazy::bitcode(name, bytes, metadata)?);
             } else {
                 if let Some(file) = files.last_mut() {
                     file.kind = InputKind::Object;
@@ -302,8 +303,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: LoadedInputs<'ctx, 'a>) -> Resu
         } else if bald_llvm_lto::is_bitcode(bytes) {
             flush!()?;
             note_inputs!(bytes);
-            lto.add(&bald_input_file_name::of_path(path), bytes, opts)?;
-            positions.bitcode(&objects, &lazy);
+            positions.add_bitcode(&objects, &lazy, &mut lto, &bald_input_file_name::of_path(path), bytes, opts)?;
         } else {
             if let Some(file) = files.last_mut() {
                 file.kind = InputKind::Object;
@@ -361,11 +361,40 @@ struct Positions {
     libraries: Vec<(usize, usize, usize)>,
 }
 impl Positions {
-    fn lazy(&mut self, objects: &[bald_wasm_object::object::Object<'_>]) {
+    fn push_lazy<'a>(
+        &mut self,
+        objects: &[bald_wasm_object::object::Object<'_>],
+        members: &mut Vec<crate::archive::Lazy<'a>>,
+        member: crate::archive::Lazy<'a>,
+    ) {
+        members.push(member);
         self.lazy.push(objects.len());
     }
     fn flush(&mut self, objects: &[bald_wasm_object::object::Object<'_>], members: &[crate::archive::Lazy<'_>]) {
         self.lazy.resize(members.len(), objects.len());
+    }
+    fn add_bitcode<'a>(
+        &mut self,
+        objects: &[bald_wasm_object::object::Object<'_>],
+        members: &[crate::archive::Lazy<'_>],
+        lto: &mut crate::lto::Lto<'a>,
+        name: &str,
+        bytes: &'a [u8],
+        opts: &Options,
+    ) -> Result<()> {
+        lto.add(name, bytes, opts)?;
+        self.bitcode(objects, members);
+        Ok(())
+    }
+    fn push_library(
+        &mut self,
+        objects: &[bald_wasm_object::object::Object<'_>],
+        members: &[crate::archive::Lazy<'_>],
+        libraries: &mut Vec<crate::dso::Library>,
+        library: crate::dso::Library,
+    ) {
+        libraries.push(library);
+        self.library(objects, members);
     }
     fn bitcode(&mut self, objects: &[bald_wasm_object::object::Object<'_>], members: &[crate::archive::Lazy<'_>]) {
         self.bitcode.push((objects.len(), members.len()));
@@ -379,9 +408,14 @@ impl Positions {
 fn loader_positions_distinguish_archive_and_eager_inputs() {
     let mut positions = Positions::default();
     let objects = [bald_wasm_object::object::Object::default()];
-    let members =
-        [0, 1].map(|_| crate::archive::Lazy { name: "same", bytes: b"", definitions: vec![], bitcode_metadata: None });
-    positions.lazy(&[]);
+    let members = [0, 1].map(|_| crate::archive::Lazy::new("same", b"\0asm\x01\0\0\0\0\x09\x07linking\x02").unwrap());
+    let mut rows = Vec::new();
+    positions.push_lazy(
+        &[],
+        &mut rows,
+        crate::archive::Lazy::new("empty", b"\0asm\x01\0\0\0\0\x09\x07linking\x02").unwrap(),
+    );
+    assert_eq!(rows.len(), positions.lazy.len());
     positions.flush(&objects, &members);
     positions.library(&objects, &members);
     positions.bitcode(&objects, &members);

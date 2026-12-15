@@ -54,13 +54,13 @@ fn split_addresses(
 }
 pub(super) fn assign(
     input: AddressInputs<'_, '_, '_>,
+    script: &bald_script_sections::Sections,
     outputs: &mut [OutputSection],
     placements: &mut [&mut [Placement]],
     initial_segments: Vec<Segment>,
     mut data: Vec<ScriptDataSite>,
     mut fills: Vec<ScriptWrite>,
 ) -> Result<AssignedAddresses> {
-    let script = input.script.expect("INSERT reflow has a script");
     let provided = bald_layout_script_imports::provided(script, input.resolution, input.early_defined);
     let geometry = bald_layout_script_pass::prepare_replay(
         (input.arch, input.magic == bald_args_elf::Magic::OMagic),

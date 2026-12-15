@@ -319,7 +319,7 @@ pub fn emit(
         }
         if !table_functions.is_empty() {
             uint(&mut p, 0);
-            table64.element_offset(&mut p, slots.extent().base());
+            table64.element_offset(&mut p, slots.extent().base())?;
             uint(&mut p, table_functions.len().try_into()?);
             for &value in &table_functions {
                 uint(&mut p, value.try_into()?);
@@ -367,7 +367,7 @@ pub fn emit(
         for (group, &base) in data_layout.groups.iter().zip(&data_bases) {
             p.push(u8::from(group.passive));
             if !group.passive {
-                memory64.data_offset(&mut p, base);
+                memory64.data_offset(&mut p, base)?;
             }
             uint(&mut p, group.size.try_into()?);
             let base = p.len();

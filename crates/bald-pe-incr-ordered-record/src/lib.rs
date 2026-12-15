@@ -172,5 +172,12 @@ pub fn record(
         runs[owner as usize].push((out | if fixed { FIXED_RUN } else { 0 }, start, end - start));
         i = j;
     }
-    (runs, Proof::record([&captured.rows[0], &captured.rows[1]], &captured.owners))
+    (
+        runs,
+        Proof::record(
+            [&captured.rows[0], &captured.rows[1]],
+            bald_pe_incr_ordered_state::OrderedOwners::checked(&captured.owners)
+                .expect("one sorted record per COFF input"),
+        ),
+    )
 }

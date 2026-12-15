@@ -286,11 +286,11 @@ pub unsafe fn digest_mapped_prefix(
 mod tests {
     use super::discard_in_background;
 
-    fn mapped_pattern(
+    fn mapped_pattern<const MODULUS: usize>(
         prefix: &str,
         size: u64,
-        modulus: usize,
     ) -> (std::path::PathBuf, std::fs::File, memmap2::MmapMut) {
+        const { assert!(MODULUS > 0) };
         let dir = std::env::temp_dir().join(format!("{prefix}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = std::fs::OpenOptions::new()
@@ -303,14 +303,14 @@ mod tests {
         file.set_len(size).unwrap();
         let mut map = unsafe { memmap2::MmapMut::map_mut(&file).unwrap() };
         for (index, byte) in map.iter_mut().enumerate() {
-            *byte = (index % modulus) as u8;
+            *byte = (index % MODULUS) as u8;
         }
         (dir, file, map)
     }
 
     #[test]
     fn written_bytes_survive_background_discard() {
-        let (dir, _file, map) = mapped_pattern("bald-unmap", 3 << 20, 251);
+        let (dir, _file, map) = mapped_pattern::<251>("bald-unmap", 3 << 20);
         let path = dir.join("out");
         discard_in_background(map).join();
         let bytes = std::fs::read(&path).unwrap();
@@ -320,7 +320,7 @@ mod tests {
 
     #[test]
     fn written_bytes_survive_chunked_discard() {
-        let (dir, _file, mut map) = mapped_pattern("bald-discard", 40 << 20, 239);
+        let (dir, _file, mut map) = mapped_pattern::<239>("bald-discard", 40 << 20);
         let path = dir.join("out");
         bald_test_support_par::par(|par| super::discard_pages(par, &mut map));
         assert!(map.iter().enumerate().all(|(i, &b)| b == (i % 239) as u8));

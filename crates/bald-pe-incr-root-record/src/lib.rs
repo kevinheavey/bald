@@ -92,7 +92,7 @@ pub fn record(par: &bald_par::Par, inputs: &Inputs<'_, '_>, observed: &[(&[u8], 
     let headers = Headers::parse(inputs.image);
     for export in &p.export_requests {
         push(export.name.as_slice(), Action::Selection);
-        let action = if export.forwarder {
+        let action = if export.is_forwarder() {
             Action::Selection
         } else {
             headers
@@ -100,7 +100,7 @@ pub fn record(par: &bald_par::Par, inputs: &Inputs<'_, '_>, observed: &[(&[u8], 
                 .and_then(|h| export_slot(inputs.image, h, export.ordinal))
                 .map_or(Action::Unknown, Action::Export)
         };
-        push(export.target.as_slice(), action);
+        push(export.target_name().as_slice(), action);
     }
     // Declarations keep selection facts; active aliases also record the exact
     // terminal provider selected by the full resolver.

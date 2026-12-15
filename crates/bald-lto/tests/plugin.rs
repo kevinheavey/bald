@@ -75,6 +75,8 @@ fn independent_plugin_abi_descriptors_and_failure_cleanup() {
                 assert!(matches!(result, Err(error) if error.to_string().contains("produced no object files")));
             } else {
                 let added = result.unwrap();
+                assert!(plugin.finish(Vec::new()).is_err());
+                assert!(plugin.claim("late.o", bytes).is_err());
                 if mode == 8 {
                     assert!(added.objects.is_empty());
                 } else {

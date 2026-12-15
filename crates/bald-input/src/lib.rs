@@ -378,7 +378,9 @@ fn expand_inputs_mode<'arg: 'link, 'link>(
     let mut deferred = Vec::new();
     let mut formats = format_events.iter().cloned().peekable();
     if collect_stats && groups.iter().filter(|group| group.is_err()).nth(1).is_some() {
-        return Err(bald_input_errors::report(input_context, groups));
+        let mut remaining = groups.into_iter();
+        let first = remaining.find_map(Result::err).context("missing input failure")?;
+        return Err(bald_input_errors::report(input_context, first, remaining));
     }
     for (index, g) in groups.into_iter().enumerate() {
         if !format_events.is_empty() {
@@ -920,7 +922,7 @@ fn expand_path<'link>(
             par,
             context.input,
             (path, file_path.native().then_some(file_path.as_path())),
-            Some(dso_name.map(str::as_bytes).unwrap_or_else(|| file_path.as_path().as_os_str().as_encoded_bytes())),
+            dso_name.map(str::as_bytes).unwrap_or_else(|| file_path.as_path().as_os_str().as_encoded_bytes()),
             (as_needed, copy_needed),
             data,
             context.static_mode || link_static,

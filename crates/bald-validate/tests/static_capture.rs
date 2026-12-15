@@ -65,12 +65,11 @@ fn publish(root: &Path, driver: &Path, name: &str, route: &str) -> Stage {
     Stage(dir, pin)
 }
 
-fn report(stages: &[&Stage], code: i32) -> Value {
-    report_with_copy(stages, None, code)
+fn report(prior: &[&Stage], last: &Stage, code: i32) -> Value {
+    report_with_copy(prior, last, None, code)
 }
 
-fn report_with_copy(stages: &[&Stage], package: Option<&Path>, code: i32) -> Value {
-    let (last, prior) = stages.split_last().unwrap();
+fn report_with_copy(prior: &[&Stage], last: &Stage, package: Option<&Path>, code: i32) -> Value {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_bald-validate"));
     cmd.args(["--json", "--replay-capture"]);
     if let Some(path) = package {
@@ -116,9 +115,9 @@ fn retired_rows_follow_the_sealed_command_across_processes() {
     fs::remove_dir_all(&work).unwrap();
 
     assert_eq!(edit.1, restart.1);
-    let missing = report(&[&edit], 2);
+    let missing = report(&[], &edit, 2);
     assert!(missing["first_failure"].as_str().unwrap().contains("inactive unwind rows"));
-    let full = report(&[&cold, &edit, &restart, &restored], 0);
+    let full = report(&[&cold, &edit, &restart], &restored, 0);
     assert_eq!(full["verified_links"], 4);
     for (stage, expected) in full["stages"].as_array().unwrap().iter().zip([3, 2, 2, 3]) {
         assert_eq!(stage["selected_inputs"], expected);
@@ -171,10 +170,10 @@ fn retired_rows_follow_the_sealed_command_across_processes() {
     let bytes = serde_json::to_vec_pretty(&record).unwrap();
     fs::write(&manifest, &bytes).unwrap();
     let stale = Stage(edit.0.clone(), digest(&bytes));
-    let rejected = report(&[&cold, &stale, &restored], 1);
+    let rejected = report(&[&cold, &stale], &restored, 1);
     assert_eq!(rejected["failed_capture"], 2);
     assert_eq!(rejected["verified_links"], 1);
-    let invalid = report(&[&cold, &edit, &restored], 3);
+    let invalid = report(&[&cold, &edit], &restored, 3);
     assert_eq!(invalid["failed_capture"], 2);
     assert_eq!(invalid["status"], "missing_or_invalid_evidence");
 }
@@ -247,13 +246,13 @@ fn packed_moves(options: &str) {
     if stripped {
         fs::remove_dir_all(work).unwrap();
         assert!(parse(&first.load().image).unwrap().symbols.is_empty());
-        assert_eq!(report(&[&cold, &first], 0)["verified_links"], 2);
+        assert_eq!(report(&[&cold], &first, 0)["verified_links"], 2);
         return;
     }
     let second = link("second", 256);
     fs::remove_dir_all(work).unwrap();
     let original = cold.load();
-    assert_eq!(report(&[&cold, &first, &second], 0)["verified_links"], 3);
+    assert_eq!(report(&[&cold, &first], &second, 0)["verified_links"], 3);
     assert!(matches!(CaptureHistory::start(&first.load()), Err(Error::Unsupported(_))));
     let (mut history, baseline) = CaptureHistory::start_with_coverage(&original).unwrap();
     assert!(baseline.frames >= 2);
@@ -265,7 +264,7 @@ fn packed_moves(options: &str) {
         let status = Command::new("llvm-objcopy").arg("--strip-all").arg(&named).arg(&package).status().unwrap();
         assert!(status.success());
         fs::remove_file(named).unwrap();
-        let check = |code| report_with_copy(&[&cold, &first, &second], Some(&package), code);
+        let check = |code| report_with_copy(&[&cold, &first], &second, Some(&package), code);
         let mut bytes = fs::read(&package).unwrap();
         let ok = check(0);
         assert_eq!(ok["profile"]["stripped_copy_sha256"], digest(&bytes));

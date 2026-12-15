@@ -3,11 +3,12 @@
 use anyhow::{Result, bail};
 use bald_cardinality::Cardinality;
 use bald_elf_types::{SHF_TLS, STB_WEAK, STT_NOTYPE, STT_TLS};
-use bald_error::implementation::{integer_context as int_context, integer_context_message as int_context_message};
+use bald_error::implementation::integer_context_message as int_context_message;
 use bald_input_name::NameHashKeys;
 use bald_input_storage::{ArenaAlloc, LinkStorage};
 use bald_input_types::{FileId, FileRef, GlobalId, InputSymbolId};
 use bald_parallel_write::{SharedMut, assume_init_prefix, prefetch_ahead};
+use bald_resolve_binding::Displaced;
 use bald_resolve_occ::{FileOccurrences, KEYED, Occ, OccName, WrappedOccurrence};
 use bald_resolve_shard_state::undefined::{Declaration, UndefinedTypes};
 use bald_resolve_shard_state::{LOCAL_MASK, ShardGlobalId, ShardOut, UnrebasedPositionalHistory};
@@ -110,7 +111,9 @@ pub fn resolve_phase1<'link>(
     // Sampled candidates only: the exact lookup below confirms the name.
     let renamed = bald_name_routes::Routes::new(wrap_rename.iter().map(|(name, _)| (*name, 0)));
     // Establish representation bounds before the parallel counting/scatter.
-    u32::try_from(files.len()).map_err(|e| int_context(e, "regular input-file count exceeds u32"))?;
+    if files.len() > StrongReference::MAX_FILES {
+        bail!("regular input-file count exceeds the packed strong-reference limit");
+    }
     let mut occurrences = 0usize;
     for obj in files {
         u32::try_from(obj.symbols.len()).map_err(|conversion_error| {
@@ -315,21 +318,13 @@ fn shard_offsets(counts: &[u32; NSHARDS]) -> [u32; NSHARDS + 1] {
     }
     offsets
 }
-/// Record the history a new winner displaces from `g`.
-fn record_displaced(history: &mut Vec<UnrebasedPositionalHistory>, g: &Global<'_>, global: ShardGlobalId) {
-    match g.rank {
-        RANK_UNDEF => {
-            if let Some(StrongReference::File(file)) = g.strong_ref() {
-                history.push(UnrebasedPositionalHistory::Demand { global, file });
-            }
-        }
-        RANK_WEAK => {
-            let Definition::Section(definition) = g.def else { unreachable!("weak winner is a section definition") };
-            history.push(UnrebasedPositionalHistory::WeakDefinition { global, file: definition.file });
-        }
-        RANK_COMMON => history.push(UnrebasedPositionalHistory::CommonDefinition { global }),
-        _ => {}
-    }
+/// Record only the positional evidence selected by the binding transition.
+fn record_displaced(history: &mut Vec<UnrebasedPositionalHistory>, event: Displaced, global: ShardGlobalId) {
+    history.push(match event {
+        Displaced::Demand(file) => UnrebasedPositionalHistory::Demand { global, file },
+        Displaced::WeakDefinition(file) => UnrebasedPositionalHistory::WeakDefinition { global, file },
+        Displaced::CommonDefinition => UnrebasedPositionalHistory::CommonDefinition { global },
+    });
 }
 /// Resolution state at the phase2/merge boundary. Every OBJECT-file
 /// definition is final here — the finish tail only refines undefined
@@ -738,7 +733,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                 // a weak definition must not change its addressing model.
                 // Ordinary definitions keep TLS bookkeeping off this path.
                 if sym.sym_type() == STT_TLS || g.tls & TLS_REFERENCE != 0 {
-                    record_tls_definition(files, file_idx, sym_idx, g, gidx.get(), &mut tls_touched);
+                    record_tls_definition(files, obj, sym_idx, g, gidx.get(), &mut tls_touched);
                 }
                 if sym.is_common() {
                     saw_common = true;
@@ -753,7 +748,9 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                             }
                         }
                         _ => {
-                            record_displaced(&mut positional_history, g, gidx);
+                            if let Some(event) = Displaced::previous(g) {
+                                record_displaced(&mut positional_history, event, gidx);
+                            }
                             g.def = Definition::Common { size: sym.st_size, align: common_align(sym.st_value) };
                             if let Some(slot) = sections.get_mut(gidx.index()) {
                                 *slot = 0;
@@ -893,7 +890,7 @@ fn same_absolute(files: &[FileRef<'_>], previous: Definition, file: FileRef<'_>,
 #[inline(never)]
 fn record_tls_definition(
     files: &[FileRef<'_>],
-    file: usize,
+    file: FileRef<'_>,
     symbol: usize,
     global: &mut Global<'_>,
     index: u32,
@@ -902,8 +899,8 @@ fn record_tls_definition(
     // An earlier COMMON is TLS only if it was a TLS COMMON.
     let plain_common =
         matches!(global.def, Definition::Common { .. }) && global.tls & bald_resolve_types::TLS_COMMON == 0;
-    if files[file].symbols[symbol].is_common() {
-        if files[file].symbols[symbol].sym_type() == STT_TLS {
+    if file.symbols[symbol].is_common() {
+        if file.symbols[symbol].sym_type() == STT_TLS {
             global.tls |= TLS_REFERENCE | bald_resolve_types::TLS_COMMON;
             if plain_common {
                 global.tls |= TLS_PLAIN_REFERENCE;
@@ -922,7 +919,7 @@ fn record_tls_definition(
                     .sym_real_section(index)
                     .is_some_and(|section| file.sections[section.index()].sh_flags & SHF_TLS != 0))
     };
-    if is_tls(files[file], symbol) {
+    if is_tls(file, symbol) {
         global.tls |= TLS_REFERENCE;
         touched.push(index);
         let plain = match global.def {

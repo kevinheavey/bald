@@ -12,9 +12,6 @@ pub fn activate(state: &mut State<'_>, requests: &[u128]) -> Result<Vec<u128>, D
 }
 #[inline(never)]
 fn activate_present(state: &mut State<'_>, requests: &[u128]) -> Result<Vec<u128>, Decline> {
-    if requests.is_empty() {
-        return Ok(Vec::new());
-    }
     let Some(bytes) = &state.pseudo else {
         return Ok(Vec::new());
     };

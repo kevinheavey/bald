@@ -395,7 +395,11 @@ pub(crate) fn check_import_duplicates(
     Ok(())
 }
 pub fn export_roots<'a>(exports: &'a [bald_pe_export_request::ExportRequest], entry: &'a str) -> Vec<&'a [u8]> {
-    exports.iter().filter_map(|r| (!r.forwarder).then_some(r.target.as_slice())).chain([entry.as_bytes()]).collect()
+    exports
+        .iter()
+        .filter_map(|r| (!r.is_forwarder()).then_some(r.target_name().as_slice()))
+        .chain([entry.as_bytes()])
+        .collect()
 }
 pub fn check_duplicate_weak(
     par: &bald_par::Par,

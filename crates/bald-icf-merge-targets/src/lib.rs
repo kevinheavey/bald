@@ -1,8 +1,9 @@
 //! Use the layout's actual dedup decisions, including mixed alignment.
 use bald_icf_types::Target;
 use bald_input_types::InputSectionId;
-use bald_layout_bin_merge_core::merge_index::MergeIndex;
+mod merge_index;
 use bald_layout_bin_merge_dedup::{PreDedup, PreDedupN, Prescanned};
+use merge_index::MergeIndex;
 
 pub struct MergeTargets<'a> {
     prescan: Option<&'a Prescanned<'a>>,
@@ -13,23 +14,15 @@ impl<'a> MergeTargets<'a> {
     pub fn new(files: usize, prescan: Option<&'a Prescanned<'a>>) -> Self {
         Self {
             prescan,
-            index: MergeIndex::new(
-                files,
-                prescan
-                    .into_iter()
-                    .flat_map(|p| p.merge_inputs.iter())
-                    .map(|id| (id.file().index(), id.section().index())),
-            ),
+            index: MergeIndex::new(files, prescan.into_iter().flat_map(|p| p.merge_inputs.iter().copied())),
         }
     }
 
     pub fn target(&self, section: InputSectionId, offset: u64, extra: u64) -> Target {
-        let mapped = self.index.get(section.file().index(), section.section().index()).zip(self.prescan).and_then(
-            |(input, prescan)| match &prescan.dedup {
-                PreDedup::Small(pd) => target(pd, input.index(), offset, extra),
-                PreDedup::Large(pd) => target(pd, input.index(), offset, extra),
-            },
-        );
+        let mapped = self.index.get(section).zip(self.prescan).and_then(|(input, prescan)| match &prescan.dedup {
+            PreDedup::Small(pd) => target(pd, input.index(), offset, extra),
+            PreDedup::Large(pd) => target(pd, input.index(), offset, extra),
+        });
         mapped.unwrap_or(Target::UnmappedMerge(section, offset, extra))
     }
 }

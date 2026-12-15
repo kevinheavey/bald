@@ -193,19 +193,17 @@ impl<'a> BindingPolicy<'a> {
     /// Classify a resolved definition before the export table exists. ICF
     /// must compare loader-bound references by symbol, even when their local
     /// definitions happen to occupy the same address or fold into one class.
-    pub fn preemptible_definition(&self, files: &[FileRef], resolution: &Resolution<'_>, id: usize) -> bool {
+    pub fn preemptible_definition(&self, files: &[FileRef], resolution: &Resolution<'_>, id: GlobalId) -> bool {
         if !self.may_preempt() {
             return false;
         }
-        let global = &resolution.globals[id];
-        if global.visibility() != 0
-            || !self.preemptible_export::<true>(files, resolution, GlobalId::from_usize_unchecked(id))
-        {
+        let global = &resolution.globals[id.index()];
+        if global.visibility() != 0 || !self.preemptible_export::<true>(files, resolution, id) {
             return false;
         }
         if let Definition::Section(reference) = global.def {
             let object = &files[reference.file.index()];
-            if !(self.lld && resolution.is_defsym_alias(GlobalId::from_usize_unchecked(id)))
+            if !(self.lld && resolution.is_defsym_alias(id))
                 && (archive_member_is_excluded(
                     object.name,
                     object.origin.archive_name_len(),
@@ -216,6 +214,8 @@ impl<'a> BindingPolicy<'a> {
                 return false;
             }
         }
-        !self.version_script.is_some_and(|script| script.classify_global::<false>(&resolution.globals, id).is_none())
+        !self
+            .version_script
+            .is_some_and(|script| script.classify_global::<false>(&resolution.globals, id.index()).is_none())
     }
 }

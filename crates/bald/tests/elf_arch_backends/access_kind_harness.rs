@@ -28,13 +28,13 @@ impl Case {
         Self { dir }
     }
 
-    fn compile(&self, compiler: &[&str], flags: &[&str], source: &str) {
-        command_in(compiler[0], &self.dir).args(&compiler[1..]).args(flags).args(["-c", source]).checked_output();
+    fn compile(&self, compiler: &str, flags: &[&str], source: &str) {
+        command_in(compiler, &self.dir).args(flags).args(["-c", source]).checked_output();
     }
 
     /// Links with `driver` and the linker in `<linker>/`, runs the result
     /// under `runner`: the program output, or `link failed: <diagnostics>`.
-    fn link_and_run(&self, linker: &str, driver: &[&str], runner: &[&str], args: &[&str]) -> String {
+    fn link_and_run(&self, linker: &str, driver: &str, runner: &[&str; 3], args: &[&str]) -> String {
         let exe = format!("{linker}.out");
         if let Err(diagnostics) = self.link(linker, driver, args, &exe) {
             return format!("link failed: {diagnostics}");
@@ -43,11 +43,10 @@ impl Case {
     }
 
     /// `driver <args> -o <output>` with the linker in `<linker>/`.
-    fn link(&self, linker: &str, driver: &[&str], args: &[&str], output: &str) -> Result<(), String> {
+    fn link(&self, linker: &str, driver: &str, args: &[&str], output: &str) -> Result<(), String> {
         let bin = self.dir.join(linker);
-        let mut command = Command::new(driver[0]);
-        command.args(&driver[1..]);
-        if driver[0] == "clang" {
+        let mut command = Command::new(driver);
+        if driver == "clang" {
             command.arg("-fuse-ld=lld").arg(format!("--ld-path={}", bin.join("ld.lld").display()));
         } else {
             command.arg(format!("-B{}/", bin.display()));
@@ -58,7 +57,7 @@ impl Case {
     }
 
     /// Runs `./<exe>` under `runner`: its output and exit code.
-    fn run(&self, runner: &[&str], exe: &str) -> String {
+    fn run(&self, runner: &[&str; 3], exe: &str) -> String {
         let run =
             Command::new(runner[0]).args(&runner[1..]).arg(format!("./{exe}")).current_dir(&self.dir).output().unwrap();
         format!("{}rc={:?}", String::from_utf8_lossy(&run.stdout), run.status.code())
@@ -87,15 +86,15 @@ fn aarch64_lazy_pie_ifunc_address_through_a_small_pic_got_slot_links() {
          int main(void) { printf(\"%d %d\\n\", f(), addr() == (void *)f); return 0; }\n",
     );
     case.dir.write("a.c", "extern int f(void);\nvoid *addr(void) { return (void *)f; }\n");
-    let gcc = ["aarch64-linux-gnu-gcc"];
+    let gcc = "aarch64-linux-gnu-gcc";
     for source in ["m.c", "a.c"] {
-        case.compile(&gcc, &["-O2", "-fpie"], source);
+        case.compile(gcc, &["-O2", "-fpie"], source);
     }
     for kind in ["-pie", "-no-pie"] {
         let args = [kind, "-Wl,-z,lazy", "m.o", "a.o"];
-        let reference = case.link_and_run("ref", &gcc, &qemu, &args);
+        let reference = case.link_and_run("ref", gcc, &qemu, &args);
         assert_eq!(reference, "32 1\nrc=Some(0)", "GNU ld {kind}");
-        assert_eq!(case.link_and_run("bald", &gcc, &qemu, &args), reference, "bald GNU mode {kind}");
+        assert_eq!(case.link_and_run("bald", gcc, &qemu, &args), reference, "bald GNU mode {kind}");
     }
 }
 
@@ -123,16 +122,16 @@ fn gnu_ppc64le_shared_library_from_non_pic_objects_binds_toc_references_locally(
         "m.c",
         "#include <stdio.h>\nextern int get(void);\nint main(void) { printf(\"%d\\n\", get()); return 0; }\n",
     );
-    let gcc = ["powerpc64le-linux-gnu-gcc"];
-    case.compile(&gcc, &["-O2", "-fno-pic", "-fdata-sections"], "l.c");
-    case.compile(&gcc, &["-O2"], "m.c");
+    let gcc = "powerpc64le-linux-gnu-gcc";
+    case.compile(gcc, &["-O2", "-fno-pic", "-fdata-sections"], "l.c");
+    case.compile(gcc, &["-O2"], "m.c");
     for linker in ["ref", "bald"] {
         let lib = format!("lib{linker}.so");
-        if let Err(diagnostics) = case.link(linker, &gcc, &["-shared", "-Wl,-soname,libl.so", "l.o"], &lib) {
+        if let Err(diagnostics) = case.link(linker, gcc, &["-shared", "-Wl,-soname,libl.so", "l.o"], &lib) {
             panic!("{linker} -shared from -fno-pic objects: {diagnostics}");
         }
         std::fs::rename(case.dir.join(&lib), case.dir.join("libl.so")).unwrap();
-        let output = case.link_and_run("ref", &gcc, &qemu, &["m.o", "libl.so", "-Wl,-rpath,$ORIGIN"]);
+        let output = case.link_and_run("ref", gcc, &qemu, &["m.o", "libl.so", "-Wl,-rpath,$ORIGIN"]);
         assert_eq!(output, "10\nrc=Some(0)", "program using the {linker}-linked library");
     }
 }

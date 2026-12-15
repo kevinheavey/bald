@@ -1,6 +1,19 @@
 //! Runtime relocation order: resolvers may read slots filled by earlier records.
 use bald_elf_abi::Sym;
-use bald_elf_types::{Arch, SHN_UNDEF, STT_GNU_IFUNC};
+use bald_elf_types::{Arch, RelocFormat, SHN_UNDEF, STT_GNU_IFUNC};
+
+// Declaration order is loader order and doubles as the bucket index.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[repr(u8)]
+enum Category {
+    Relative,
+    Ordinary,
+    Ifunc,
+    Irelative,
+}
+
+#[cfg(any(test, kani))]
+const CATEGORIES: [Category; 4] = [Category::Relative, Category::Ordinary, Category::Ifunc, Category::Irelative];
 
 struct Order<'a> {
     relative: u32,
@@ -24,12 +37,11 @@ pub fn sort(par: &bald_par::Par, bytes: &mut [u8], arch: Arch, symbols: &[Sym], 
     // Dynamic records are staged little-endian, even for a big-endian target;
     // their owner swaps the complete table after ordering. Constant widths let
     // LLVM use direct integer loads in the repeatedly evaluated key.
-    match arch.reloc_entry_size() {
-        8 => records::<8, false>(par, bytes, &order),
-        12 => records::<12, false>(par, bytes, &order),
-        16 => records::<16, false>(par, bytes, &order),
-        24 => records::<24, false>(par, bytes, &order),
-        _ => unreachable!("ELF relocation record size"),
+    match arch.reloc_format() {
+        RelocFormat::Rel32 => records::<8, false>(par, bytes, &order),
+        RelocFormat::Rela32 => records::<12, false>(par, bytes, &order),
+        RelocFormat::Rel64 => records::<16, false>(par, bytes, &order),
+        RelocFormat::Rela64 => records::<24, false>(par, bytes, &order),
     }
 }
 
@@ -68,25 +80,26 @@ where
         let info = word(width);
         let (symbol, kind) = if width == 4 { (info >> 8, info as u32 & 255) } else { (info >> 32, info as u32) };
         let category = if kind == order.irelative || kind == order.auth_irelative {
-            3
+            Category::Irelative
         } else if !order.lld
             && order
                 .symbols
                 .get(symbol as usize)
                 .is_some_and(|sym| sym.sym_type() == STT_GNU_IFUNC && sym.st_shndx != SHN_UNDEF)
         {
-            2
+            Category::Ifunc
         } else if kind == order.relative {
-            0
+            Category::Relative
         } else {
-            1
+            Category::Ordinary
         };
-        if order.lld && order.combine { (category, symbol, offset) } else { (category, 0, 0) }
+        (category, symbol, offset)
     };
     let (records, remainder) = bytes.as_chunks_mut::<N>();
     debug_assert!(remainder.is_empty());
     if !(order.lld && order.combine) {
-        // The key is the category alone: a stable partition into four.
+        // Project only the category here so the full sort never has to mask
+        // its symbol and offset on each comparison.
         return partition(par, records, |record| key(record).0);
     }
     if records.is_sorted_by_key(&key) {
@@ -146,9 +159,9 @@ fn chunk_starts(counts: &[[usize; 4]]) -> Vec<[usize; 4]> {
 }
 
 #[inline(always)]
-fn scatter<T>(records: &[T], categories: &[u8], mut next: [usize; 4], mut write: impl FnMut(usize, &T)) {
+fn scatter<T>(records: &[T], categories: &[Category], mut next: [usize; 4], mut write: impl FnMut(usize, &T)) {
     for (record, &category) in records.iter().zip(categories) {
-        let slot = &mut next[usize::from(category)];
+        let slot = &mut next[category as usize];
         write(*slot, record);
         *slot += 1;
     }
@@ -156,12 +169,12 @@ fn scatter<T>(records: &[T], categories: &[u8], mut next: [usize; 4], mut write:
 
 #[cfg(test)]
 mod tests {
-    use super::{Order, records};
+    use super::{CATEGORIES, Order, records};
 
     #[test]
     fn partition_is_a_stable_sort_by_category() {
         // Records of 8 bytes: a category, then the original index.
-        let count = 100_000u32;
+        let count = 100_001u32; // Include an unpaired final record.
         let mut records: Vec<[u8; 8]> = (0..count)
             .map(|index| {
                 let category = (index.wrapping_mul(2_654_435_761) >> 30) % 4;
@@ -173,9 +186,13 @@ mod tests {
             .collect();
         let mut expected = records.clone();
         expected.sort_by_key(|record| record[0]);
-        bald_test_support_par::par(|par| super::partition(par, &mut records, |record| u32::from(record[0])));
+        bald_test_support_par::par(|par| {
+            super::partition(par, &mut records, |record| CATEGORIES[usize::from(record[0])])
+        });
         assert_eq!(records, expected);
-        bald_test_support_par::par(|par| super::partition(par, &mut records, |record| u32::from(record[0])));
+        bald_test_support_par::par(|par| {
+            super::partition(par, &mut records, |record| CATEGORIES[usize::from(record[0])])
+        });
         assert_eq!(records, expected);
     }
 

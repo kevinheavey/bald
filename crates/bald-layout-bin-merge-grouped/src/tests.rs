@@ -1,10 +1,10 @@
-use super::{Group, Grouped, Inputs, LinkStorage, Rec, Result, SHARD_BITS, SHARDS, UninitVec, dedup, tables};
+use super::{Group, Grouped, Inputs, LinkStorage, Rec, SHARD_BITS, SHARDS, UninitVec, dedup, tables};
 use rayon::prelude::*;
 
 // One-byte fragments, one distinct byte in each active shard. Feed the
 // publisher the same group shape as the proof, with the real worker pool,
 // hash tables, result writer and final arena-backed fragment tables.
-fn publish(par: &bald_par::Par, data: &[&[u8]]) -> Result<Option<Grouped>> {
+fn publish(par: &bald_par::Par, data: &[&[u8]]) -> Grouped {
     let merge_inputs = data;
     let groups: Vec<Group> = data
         .iter()
@@ -35,7 +35,7 @@ fn empty_group_preserves_result_ownership_across_workers() {
         bald_test_support_par::install(&pool, |par| {
             for last in [0, 1] {
                 let data: [&[u8]; 3] = [&[1, 0], &[], &[last]];
-                let grouped = publish(par, &data).unwrap().unwrap();
+                let grouped = publish(par, &data);
                 assert_eq!(grouped.frag_start, [0, 2, 2, 3]);
                 let inputs = Inputs { name: &[0; 3], align: &[1; 3], data: &data };
                 let storage = LinkStorage::new();
@@ -73,7 +73,7 @@ fn split_tables_keep_input_offsets() {
     for workers in [1, 4] {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
         bald_test_support_par::install(&pool, |par| {
-            let grouped = publish(par, &data).unwrap().unwrap();
+            let grouped = publish(par, &data);
             let inputs = Inputs { name: &[0; 6], align: &[1; 6], data: &data };
             let storage = LinkStorage::new();
             let (results, _) = dedup(par, &grouped, inputs, &[SHARDS], false);

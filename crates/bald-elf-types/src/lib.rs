@@ -26,6 +26,15 @@ pub const EM_PPC: u16 = 20;
 pub const EM_PPC64: u16 = 21;
 pub const EM_SH: u16 = 42;
 pub const EM_SPARCV9: u16 = 43;
+/// Fixed-width ELF relocation formats, with their byte strides.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum RelocFormat {
+    Rel32 = 8,
+    Rela32 = 12,
+    Rel64 = 16,
+    Rela64 = 24,
+}
 /// Target architecture of the link, inferred from the input objects.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Arch {
@@ -235,14 +244,16 @@ impl Arch {
     pub const fn uses_rela(self) -> bool {
         !matches!(self, Arch::X86 | Arch::Arm | Arch::ArmBe)
     }
-    /// Bytes in one relocation record the linker writes: Elf32_Rel,
-    /// Elf32_Rela or Elf64_Rela.
-    pub const fn reloc_entry_size(self) -> u64 {
+    pub const fn reloc_format(self) -> RelocFormat {
         match (self.is_32bit(), self.uses_rela()) {
-            (true, false) => 8,
-            (true, true) => 12,
-            (false, _) => 24,
+            (true, false) => RelocFormat::Rel32,
+            (true, true) => RelocFormat::Rela32,
+            (false, false) => RelocFormat::Rel64,
+            (false, true) => RelocFormat::Rela64,
         }
+    }
+    pub const fn reloc_entry_size(self) -> u64 {
+        self.reloc_format() as u64
     }
     /// The width of a machine word in the output: what a GOT slot holds, and
     /// what an absolute relocation writes.
@@ -289,17 +300,8 @@ impl Arch {
     #[expect(clippy::wildcard_enum_match_arm)]
     pub const fn got_reserved(self) -> u64 {
         match self {
-            Arch::Aarch64
-            | Arch::Aarch64Be
-            | Arch::Ppc64
-            | Arch::Ppc64Be
-            | Arch::Ppc64V1
-            | Arch::Ppc32
-            | Arch::Sparc64
-            | Arch::Riscv64
-            | Arch::Riscv64Be
-            | Arch::Riscv32
-            | Arch::Riscv32Be => 1,
+            Arch::Ppc32 | Arch::Sparc64 => 1,
+            _ if self.is_aarch64() || self.is_ppc64() || self.is_riscv() => 1,
             Arch::S390x => 3,
             _ => 0,
         }
@@ -329,8 +331,7 @@ pub const SHT_STRTAB: u32 = 3;
 pub const SHT_RELA: u32 = 4;
 /// LLVM compact relocation tables (experimental ELF section type).
 pub const SHT_CREL: u32 = 0x4000_0014;
-/// Relocations without addends. None of bald's architectures use these for
-/// code, but LLVM's call-graph profile section names its symbols with one.
+/// Relocations with implicit addends, also used by LLVM call-graph profiles.
 pub const SHT_REL: u32 = 9;
 pub const SHT_NOBITS: u32 = 8;
 pub const SHT_NOTE: u32 = 7;

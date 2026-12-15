@@ -111,11 +111,12 @@ impl<'a> Selection<'a> {
         prefer_nonzero: bool,
         imports: Option<&[bald_coff_archive::ShortImport]>,
     ) -> Result<()> {
-        for index in 0..objects[object].symbols.len() {
-            if objects[object].symbols[index].storage_class != IMAGE_SYM_CLASS_WEAK_EXTERNAL {
+        let input = objects.get(object).context("weak alias object index out of range")?;
+        for (index, symbol) in input.symbols.iter().enumerate() {
+            if symbol.storage_class != IMAGE_SYM_CLASS_WEAK_EXTERNAL {
                 continue;
             }
-            if let Some(alias) = Alias::at(&objects[object], object, index)? {
+            if let Some(alias) = Alias::at(input, object, index)? {
                 self.insert_imported::<ORDERED>(objects, alias, prefer_nonzero, imports);
             }
         }

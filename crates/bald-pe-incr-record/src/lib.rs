@@ -353,7 +353,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
             rooted: &|name: &[u8]| {
                 name == inputs.entry.as_bytes()
                     || p.forced_symbols.contains(&name)
-                    || p.export_requests.iter().any(|e| e.name == name || e.target == name)
+                    || p.export_requests.iter().any(|e| e.name == name || *e.target_name() == name)
                     // A local import's pointer holds its address.
                     || inputs.definitions.contains_key([b"__imp_".as_slice(), name].concat().as_slice())
             },

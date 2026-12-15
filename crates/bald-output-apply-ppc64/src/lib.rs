@@ -4,7 +4,6 @@ use bald_elf_ppc64::{
     R_PPC64_REL16DX_HA, field34, patch34,
 };
 use bald_got_types::{GotEntry, GotTarget};
-use bald_output_apply_util::ppc64::put34;
 mod tls;
 use anyhow::{Result, bail};
 use bald_elf_abi::Rela;
@@ -57,19 +56,19 @@ pub(crate) struct Section<'a, 'link> {
     pub calls: Calls<'a, 'link>,
 }
 impl Section<'_, '_> {
-    fn err(&self, rtype: u32, sym: usize, what: &str) -> anyhow::Error {
+    fn err(&self, rtype: u32, sym: SymbolId, what: &str) -> anyhow::Error {
         let name = rtype_name(rtype).map_or_else(|| format!("type {rtype}"), str::to_owned);
         anyhow::anyhow!("{}: relocation {name} against {} {what}", self.obj.name, self.describe(sym))
     }
-    fn describe(&self, sym: usize) -> String {
-        format!("`{}`", self.obj.sym_display_name(sym))
+    fn describe(&self, sym: SymbolId) -> String {
+        format!("`{}`", self.obj.sym_display_name(sym.index()))
     }
     #[cold]
     #[inline(never)]
     fn range_err(
         &self,
         rtype: u32,
-        sym: usize,
+        sym: SymbolId,
         v: i64,
         bias: i64,
         range: std::ops::RangeInclusive<i64>,
@@ -87,7 +86,7 @@ impl Section<'_, '_> {
     fn check_biased<const BIAS: i64>(
         &self,
         rtype: u32,
-        sym: usize,
+        sym: SymbolId,
         v: i64,
         range: std::ops::RangeInclusive<i64>,
     ) -> Result<()> {
@@ -97,50 +96,50 @@ impl Section<'_, '_> {
         Err(self.range_err(rtype, sym, v, BIAS, range))
     }
     #[inline]
-    fn check(&self, rtype: u32, sym: usize, v: i64, range: std::ops::RangeInclusive<i64>) -> Result<()> {
+    fn check(&self, rtype: u32, sym: SymbolId, v: i64, range: std::ops::RangeInclusive<i64>) -> Result<()> {
         self.check_biased::<0>(rtype, sym, v, range)
     }
     #[inline]
-    fn check16(&self, rtype: u32, sym: usize, v: i64) -> Result<()> {
+    fn check16(&self, rtype: u32, sym: SymbolId, v: i64) -> Result<()> {
         self.check(rtype, sym, v, -0x8000..=0x7fff)
     }
     #[inline]
-    fn check_hi(&self, rtype: u32, sym: usize, v: i64) -> Result<()> {
+    fn check_hi(&self, rtype: u32, sym: SymbolId, v: i64) -> Result<()> {
         self.check(rtype, sym, v, i64::from(i32::MIN)..=i64::from(i32::MAX))
     }
     #[inline]
-    fn check_ha(&self, rtype: u32, sym: usize, v: i64) -> Result<()> {
+    fn check_ha(&self, rtype: u32, sym: SymbolId, v: i64) -> Result<()> {
         self.check_biased::<0x8000>(rtype, sym, v, i64::from(i32::MIN)..=i64::from(i32::MAX))
     }
-    fn global(&self, sym: usize) -> Option<bald_input_types::GlobalId> {
-        (sym >= self.obj.first_global)
-            .then(|| self.resolution.file_globals[self.job.section.file().index()][sym - self.obj.first_global])
+    fn global(&self, sym: SymbolId) -> Option<bald_input_types::GlobalId> {
+        (sym.index() >= self.obj.first_global)
+            .then(|| self.resolution.file_globals[self.job.section.file().index()][sym.index() - self.obj.first_global])
     }
-    fn flags(&self, sym: usize) -> u8 {
+    fn flags(&self, sym: SymbolId) -> u8 {
         self.global(sym).map_or(0, |g| self.layout.global_flags[g.index()])
     }
-    fn interposable(&self, sym: usize) -> bool {
+    fn interposable(&self, sym: SymbolId) -> bool {
         self.flags(sym) & GF_INTERPOSABLE != 0
     }
     /// An unbound weak TLS symbol is at TP offset zero, as its GOT slot is:
     /// `0 - TP` depends on the layout and overflows once TP passes 2 GiB.
-    fn tpoff(&self, rela: &Rela, sym: usize) -> Result<i64> {
+    fn tpoff(&self, rela: &Rela, sym: SymbolId) -> Result<i64> {
         let value = self.value_of(rela, sym)?;
-        let id = InputSymbolId::new(self.job.section.file(), SymbolId::from_usize_unchecked(sym));
+        let id = InputSymbolId::new(self.job.section.file(), sym);
         let zero = value == rela.r_addend && self.layout.weak_tls(self.obj, self.resolution, id);
         Ok(if zero { rela.r_addend } else { value.wrapping_sub(self.tp) })
     }
-    fn value_of(&self, rela: &Rela, sym: usize) -> Result<i64> {
+    fn value_of(&self, rela: &Rela, sym: SymbolId) -> Result<i64> {
         use bald_input_types::symbol_flags::{DISCARDED, MERGE};
         let file = self.job.section.file().index();
-        let flags = self.layout.symbol_flags[file].get(sym).copied().unwrap_or(0);
+        let flags = self.layout.symbol_flags[file].get(sym.index()).copied().unwrap_or(0);
         if flags & (DISCARDED | MERGE) != 0 {
             if flags & DISCARDED != 0 {
                 return Ok(bald_output_apply_routing::discarded::nonalloc_value(
                     self.job,
                     self.obj,
                     self.layout,
-                    sym,
+                    sym.index(),
                     rela.r_offset,
                     rela.r_addend,
                 )? as i64);
@@ -148,26 +147,23 @@ impl Section<'_, '_> {
             return bald_output_apply_merge::merge_value(self.job, self.obj, self.layout, sym, rela.r_addend)
                 .map(|value| value as i64);
         }
-        let Some(value) = self.layout.values[file][sym].get(self.layout.symbol_flags[file][sym]) else {
+        let Some(value) = self.layout.values[file][sym.index()].get(self.layout.symbol_flags[file][sym.index()]) else {
             return Err(bald_error::resolution(format!(
                 "{}: undefined symbol {}",
                 self.obj.name,
-                String::from_utf8_lossy(self.obj.sym_name(&self.obj.symbols[sym]))
+                String::from_utf8_lossy(self.obj.sym_name(&self.obj.symbols[sym.index()]))
             )));
         };
         Ok((value as i64).wrapping_add(rela.r_addend))
     }
-    fn slot(&self, sym: usize, kind: fn(GotTarget) -> GotEntry) -> Result<i64> {
-        if self.layout.symbol_flags[self.job.section.file().index()][sym] & bald_input_types::symbol_flags::DISCARDED
+    fn slot(&self, sym: SymbolId, kind: fn(GotTarget) -> GotEntry) -> Result<i64> {
+        if self.layout.symbol_flags[self.job.section.file().index()][sym.index()]
+            & bald_input_types::symbol_flags::DISCARDED
             != 0
         {
-            discarded::value(self.job, self.obj, self.layout, sym, 0, 0)?;
+            discarded::value(self.job, self.obj, self.layout, sym.index(), 0, 0)?;
         }
-        let target = got_target(
-            self.obj,
-            self.resolution,
-            InputSymbolId::new(self.job.section.file(), SymbolId::from_usize_unchecked(sym)),
-        )?;
+        let target = got_target(self.obj, self.resolution, InputSymbolId::new(self.job.section.file(), sym))?;
         let entry = kind(target);
         if let Some(offset) = self.layout.got.get(&entry) {
             return Ok((self.layout.got_addr + offset) as i64);
@@ -177,14 +173,14 @@ impl Section<'_, '_> {
                 self.obj,
                 self.resolution,
                 self.layout,
-                InputSymbolId::new(self.job.section.file(), SymbolId::from_usize_unchecked(sym)),
+                InputSymbolId::new(self.job.section.file(), sym),
             )?
         {
             return Ok(slot as i64);
         }
         Ok((self.layout.got_addr + self.layout.got.offset_of(entry)?) as i64)
     }
-    fn inline_plt_slot(&self, sym: usize) -> Result<i64> {
+    fn inline_plt_slot(&self, sym: SymbolId) -> Result<i64> {
         if let Some(global) = self.global(sym)
             && let Some(dynamic) = self.layout.dynamic
             && let Some(slot) = dynamic.plt_map.get(&global)
@@ -195,23 +191,15 @@ impl Section<'_, '_> {
         }
         self.slot(sym, GotEntry::Addr)
     }
-    fn address_slot(&self, sym: usize, addend: i64) -> Result<i64> {
+    fn address_slot(&self, sym: SymbolId, addend: i64) -> Result<i64> {
         if addend == 0 {
             return self.slot(sym, GotEntry::Addr);
         }
-        let target = got_target(
-            self.obj,
-            self.resolution,
-            InputSymbolId::new(self.job.section.file(), SymbolId::from_usize_unchecked(sym)),
-        )?;
+        let target = got_target(self.obj, self.resolution, InputSymbolId::new(self.job.section.file(), sym))?;
         Ok((self.layout.got_addr + self.layout.got.address_offset(target, addend)?) as i64)
     }
-    fn tls_offset_slot<const TP: bool>(&self, sym: usize, addend: i64) -> Result<i64> {
-        let target = got_target(
-            self.obj,
-            self.resolution,
-            InputSymbolId::new(self.job.section.file(), SymbolId::from_usize_unchecked(sym)),
-        )?;
+    fn tls_offset_slot<const TP: bool>(&self, sym: SymbolId, addend: i64) -> Result<i64> {
+        let target = got_target(self.obj, self.resolution, InputSymbolId::new(self.job.section.file(), sym))?;
         let offset = if TP {
             let policy = if self.layout.lld {
                 bald_got_types::tls::Addend::Reject
@@ -289,9 +277,9 @@ fn apply_in<'link, A: Abi>(
         if rtype == R_PPC64_NONE {
             continue;
         }
-        let sym = SymbolId::from_u32(rela.sym()).index();
-        if sym >= obj.symbols.len() {
-            bail!("{}: relocation references bad symbol index {sym}", obj.name);
+        let sym = SymbolId::from_u32(rela.sym());
+        if sym.index() >= obj.symbols.len() {
+            bail!("{}: relocation references bad symbol index {}", obj.name, sym.get());
         }
         let off = rela.r_offset as usize;
         let insn = marker_insn(rela.r_offset) as usize;
@@ -302,7 +290,7 @@ fn apply_in<'link, A: Abi>(
             return Err(s.err(rtype, sym, "has out-of-bounds offset"));
         }
         if let Some(debug) = &debug_tombstones
-            && let Some(value) = debug.value(obj, layout, resolution, job, sym)
+            && let Some(value) = debug.value(obj, layout, resolution, job, sym.index())
             && debug.write(rtype, dst, off, value)?
         {
             continue;
@@ -317,7 +305,7 @@ fn apply_in<'link, A: Abi>(
                     obj,
                     resolution,
                     (layout.global_flags, Some(layout.iplt)),
-                    InputSymbolId::new(job.section.file(), SymbolId::from_usize_unchecked(sym)),
+                    InputSymbolId::new(job.section.file(), sym),
                     layout.arch,
                     (rtype, rela.r_addend),
                 ))
@@ -375,7 +363,7 @@ fn apply_in<'link, A: Abi>(
                 write64::<A>(dst, off, 0);
             }
             R_PPC64_DTPREL64 => {
-                let flags = s.layout.symbol_flags[s.job.section.file().index()][sym];
+                let flags = s.layout.symbol_flags[s.job.section.file().index()][sym.index()];
                 let base = dtp_base::<{ DTP_OFFSET as i64 }>(s.layout, flags, s.dtp);
                 let v = s.value_of(rela, sym)?.wrapping_sub(base);
                 write64::<A>(dst, off, v);
@@ -394,7 +382,7 @@ fn apply_in<'link, A: Abi>(
             R_PPC64_REL14 | R_PPC64_REL14_BRTAKEN | R_PPC64_REL14_BRNTAKEN => {
                 let target =
                     s.calls.local_branch(job.section.file().index(), obj, rela, sym, s.value_of(rela, sym)? as u64)?;
-                let v = if target == 0 && obj.symbols[sym].is_undef() {
+                let v = if target == 0 && obj.symbols[sym.index()].is_undef() {
                     0
                 } else {
                     let destination = s
@@ -684,13 +672,18 @@ fn apply_in<'link, A: Abi>(
     }
     Ok(())
 }
-impl bald_output_apply_util::ppc64::RelocationError for Section<'_, '_> {
-    fn relocation_error(&self, rtype: u32, symbol: usize, message: &str) -> anyhow::Error {
-        self.err(rtype, symbol, message)
+
+#[inline]
+fn put34<A: Abi>(s: &Section<'_, '_>, dst: &mut [u8], off: usize, value: i64, rtype: u32, sym: SymbolId) -> Result<()> {
+    if !bald_elf_ppc64::fits34(value) {
+        return Err(s.err(rtype, sym, &format!("is out of range: {value:#x}")));
     }
+    patch34::<A>(&mut dst[off..off + 8], value as u64);
+    Ok(())
 }
+
 /// A call through its local entry, descriptor, or TOC interworking stub.
-fn apply_call<A: Abi>(s: &Section<'_, '_>, dst: &mut [u8], rela: &Rela, sym: usize, p: i64) -> Result<()> {
+fn apply_call<A: Abi>(s: &Section<'_, '_>, dst: &mut [u8], rela: &Rela, sym: SymbolId, p: i64) -> Result<()> {
     bald_output_apply_routing::ppc64::Call { obj: s.obj, job: s.job, layout: s.layout, calls: &s.calls }.apply::<A>(
         dst,
         rela,

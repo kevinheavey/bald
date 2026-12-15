@@ -45,8 +45,7 @@ pub struct FinishInputs<'a, 'link> {
     pub global_syms: Vec<(Sym, &'link [u8])>,
     /// Leading `global_syms` made local (hidden or script-localized).
     pub local_globals: usize,
-    pub local_idxs: Vec<&'link [u32]>,
-    pub global_origins: Vec<Option<InputSymbolId>>,
+    pub origins: Option<bald_layout_types::SymOrigins<'link>>,
     pub emit_relocs: Vec<OutputRelocationSection>,
     pub values: Vec<&'link [SymbolValue]>,
     pub symbol_flags: Vec<&'link [u8]>,
@@ -68,8 +67,7 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
         local_chunks,
         global_syms,
         local_globals,
-        local_idxs,
-        global_origins,
+        origins,
         emit_relocs,
         values,
         symbol_flags,
@@ -132,7 +130,9 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
     if let Some(state) = dyn_info.as_ref().and_then(|info| info.layout.memtag_globals.as_ref()) {
         bald_aarch64_memtag::finish(state, files, &values, &mut sections.outsecs, &mut script_writes)?;
     }
-    let symtab = SymtabPlan { local_chunks, global_syms, local_globals, local_idxs, global_origins };
+    let global_syms = bald_layout_records::GlobalSymbols::new(global_syms, local_globals)
+        .context("local symbol prefix exceeds global symbol count")?;
+    let symtab = SymtabPlan { local_chunks, global_syms, origins };
 
     // Raw resolver addresses for the IRELATIVE records (the canonical
     // values above point at the stubs, deliberately).
@@ -347,7 +347,6 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
             relro_offset,
             relro_size,
             shared,
-            is_pie_exe: pie && !shared,
             android_relr_tags: opts.android_relr_tags,
             mark_plt: opts.mark_plt,
             gnu_unique: opts.gnu_unique,

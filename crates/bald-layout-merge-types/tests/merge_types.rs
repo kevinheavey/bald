@@ -16,6 +16,12 @@ fn a_panicking_lazy_initializer_never_publishes_an_empty_table_on_retry() {
 }
 
 #[test]
+fn empty_fragments_are_not_write_jobs() {
+    assert!(MergeWrite::try_new(b"", 0).is_none());
+    assert_eq!(MergeWrite::try_new(b"\0", 0).unwrap().bytes(), b"\0");
+}
+
+#[test]
 fn merge_write_coalescing_preserves_input_boundaries_and_gaps() {
     let data = *b"abcdefgh";
     let mut writes = Vec::new();

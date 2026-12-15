@@ -425,28 +425,29 @@ fn build_trie<'a>(par: &bald_par::Par, exports: &[&Export<'a>]) -> Vec<TrieNode<
     let empty = || TrieNode { terminal: None, edges: Vec::new(), offset: 0 };
     let mut nodes = Vec::with_capacity(exports.len() * 2);
     nodes.push(empty());
-    // (node, depth) from the root down to the previous name's node.
-    let mut path: Vec<(usize, usize)> = vec![(0, 0)];
+    // Only non-root nodes are popped. An empty path denotes the root.
+    let root = (0, 0);
+    let mut path: Vec<(usize, usize)> = Vec::new();
     for (export, &common) in exports.iter().zip(&shared) {
         let name = export.name;
-        let mut below = None;
-        while path.last().is_some_and(|&(_, depth)| depth > common) {
-            below = path.pop();
+        while let Some(&(child, depth)) = path.last() {
+            if depth <= common {
+                break;
+            }
+            path.pop();
+            let (parent, parent_depth) = path.last().copied().unwrap_or(root);
+            if parent_depth < common {
+                // The shared depth falls inside the edge we just ascended.
+                let middle = nodes.len();
+                let edge = nodes[parent].edges.last_mut().expect("the edge to split");
+                let (prefix, suffix) = edge.0.split_at(common - parent_depth);
+                *edge = (prefix, middle);
+                nodes.push(TrieNode { terminal: None, edges: vec![(suffix, child)], offset: 0 });
+                path.push((middle, common));
+                break;
+            }
         }
-        let &(parent, parent_depth) = path.last().expect("the root has depth zero");
-        if parent_depth < common {
-            // The shared depth falls inside the edge to `below`, which is the
-            // parent's latest edge: split it there.
-            let (child, child_depth) = below.expect("a deeper node was popped");
-            let middle = nodes.len();
-            nodes.push(TrieNode { terminal: None, edges: vec![(&name[common..common], child)], offset: 0 });
-            let edge = nodes[parent].edges.last_mut().expect("the edge to split");
-            let label = edge.0;
-            *edge = (&label[..common - parent_depth], middle);
-            nodes[middle].edges[0].0 = &label[common - parent_depth..child_depth - parent_depth];
-            path.push((middle, common));
-        }
-        let &(node, depth) = path.last().expect("the root has depth zero");
+        let (node, depth) = path.last().copied().unwrap_or(root);
         let node = if name.len() == depth {
             node
         } else {

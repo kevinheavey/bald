@@ -27,7 +27,7 @@ pub fn run<'a, const STRICT: bool>(
     p: &Prepared<'_>,
     objects: &[CoffObject<'_>],
     opts: &'a PeOptions,
-    symbols: Option<&Symbols<'_>>,
+    symbols: &Symbols<'_>,
     headers: u64,
 ) -> Result<Program<'a>> {
     let script = opts.script_sections.as_ref().context("missing PE script")?;
@@ -48,11 +48,9 @@ pub fn run<'a, const STRICT: bool>(
         }
     }
     let mut initial_defined = FxHashSet::default();
-    if let Some(symbols) = symbols {
-        for name in symbols.absolutes.keys() {
-            if !script_names.contains(name) {
-                initial_defined.insert(name.to_vec());
-            }
+    for name in symbols.absolutes.keys() {
+        if !script_names.contains(name) {
+            initial_defined.insert(name.to_vec());
         }
     }
     for object in objects {

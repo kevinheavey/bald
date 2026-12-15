@@ -23,7 +23,7 @@ fn check_table<const WIDTH: u64>() {
         let old = slots[i].users;
         kani::assume(old.live.max(old.strong) <= u32::MAX - increments[i]);
     }
-    table.count(refs.into_iter().map(|second| stubs[usize::from(second)]));
+    table.count(refs.into_iter().map(|second| stubs[usize::from(second)])).unwrap();
     for i in 0..2 {
         let old = slots[i];
         let current = table.get(old.stub).unwrap();

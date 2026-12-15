@@ -3,7 +3,7 @@
 
 use anyhow::{Context, Result, bail};
 use bald_coff::CoffObject;
-use bald_pe_write_types::ExportRenames;
+use bald_pe_write_types::{ExportRenames, ExportSymbol, ExportTarget};
 use bstr::{BStr, BString, ByteSlice};
 
 use std::num::NonZeroU16;
@@ -42,6 +42,14 @@ impl ExportNumbering {
     }
 }
 
+// Store the destination tag alongside the other small fields. Nesting
+// ExportTarget adds a word of padding to each request on 64-bit hosts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Destination {
+    Local,
+    Forwarder,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ExportRequest {
     /// The export's name: what the DLL export table lists unless
@@ -49,9 +57,8 @@ pub struct ExportRequest {
     /// symbols for.
     pub name: BString,
     /// Local COFF definition, or the `DLL.symbol` destination of a forwarder.
-    pub target: BString,
-    /// `name=DLL.symbol` is a PE forwarder rather than a local symbol alias.
-    pub forwarder: bool,
+    target: BString,
+    destination: Destination,
     pub numbering: ExportNumbering,
     pub data: bool,
     pub private: bool,
@@ -63,10 +70,46 @@ pub struct ExportRequest {
 }
 
 impl ExportRequest {
+    pub fn new(name: BString, destination: ExportTarget, numbering: ExportNumbering) -> Self {
+        let (target, destination) = match destination {
+            ExportTarget::Local(name) => (name, Destination::Local),
+            ExportTarget::Forwarder(name) => (name, Destination::Forwarder),
+        };
+        Self { name, target, destination, numbering, data: false, private: false, constant: false, renames: None }
+    }
+    pub fn set_local_target(&mut self, name: BString) {
+        self.target = name;
+        self.destination = Destination::Local;
+    }
+    pub fn into_names(self) -> (BString, BString) {
+        (self.name, self.target)
+    }
+    pub fn assign(self, ordinal: u16) -> AssignedExport {
+        AssignedExport {
+            name: self.name,
+            target: self.target,
+            destination: self.destination,
+            ordinal,
+            explicit_ordinal: self.numbering.number().is_some(),
+            noname: self.numbering.noname(),
+            data: self.data,
+            private: self.private,
+            constant: self.constant,
+            renames: self.renames,
+        }
+    }
+
+    pub fn target_name(&self) -> &BString {
+        &self.target
+    }
+    pub fn is_forwarder(&self) -> bool {
+        self.destination == Destination::Forwarder
+    }
+
     /// The COFF symbol rooted by this export. A dotted unaliased spelling
     /// is still local, so use the parser's decision instead of re-parsing.
     pub fn local_target(&self) -> Option<&[u8]> {
-        (!self.forwarder).then_some(self.target.as_slice())
+        (!self.is_forwarder()).then_some(self.target_name().as_slice())
     }
 
     pub fn ordinal(&self) -> Option<u16> {
@@ -94,8 +137,8 @@ impl ExportRequest {
 /// consume this type, so an export without an ordinal cannot reach them.
 pub struct AssignedExport {
     pub name: BString,
-    pub target: BString,
-    pub forwarder: bool,
+    target: BString,
+    destination: Destination,
     pub ordinal: u16,
     /// Whether the request named `ordinal` rather than being numbered.
     pub explicit_ordinal: bool,
@@ -106,12 +149,48 @@ pub struct AssignedExport {
     pub renames: Option<Box<ExportRenames>>,
 }
 
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(size_of::<ExportRequest>() == 64 && size_of::<AssignedExport>() == 64);
+
 impl AssignedExport {
+    pub fn target_name(&self) -> &BString {
+        &self.target
+    }
+    pub fn is_forwarder(&self) -> bool {
+        self.destination == Destination::Forwarder
+    }
+
+    pub fn export_target(&self) -> ExportTarget {
+        self.destination.with_name(self.target.clone())
+    }
+    pub fn into_symbol(self) -> ExportSymbol {
+        ExportSymbol {
+            name: self.name,
+            target: Some(self.destination.with_name(self.target)),
+            ordinal: self.ordinal,
+            explicit_ordinal: self.explicit_ordinal,
+            is_data: self.data,
+            noname: self.noname,
+            private: self.private,
+            is_constant: self.constant,
+            renames: self.renames,
+        }
+    }
+
     /// The name the DLL export table lists.
     pub fn table_name(&self) -> &BStr {
         (self.renames.as_ref())
             .and_then(|renames| renames.export_as.as_ref().map(|s| s.as_bstr()))
             .unwrap_or(self.name.as_bstr())
+    }
+}
+
+impl Destination {
+    fn with_name(self, name: BString) -> ExportTarget {
+        match self {
+            Self::Local => ExportTarget::Local(name),
+            Self::Forwarder => ExportTarget::Forwarder(name),
+        }
     }
 }
 
@@ -206,17 +285,14 @@ pub fn parse_export(value: &[u8], source: &str) -> Result<ExportRequest> {
     // Unaliased requests retain the same byte spelling in both fields.
     let name = text(name);
     let target = if aliased { text(target) } else { name.clone() };
-    Ok(ExportRequest {
-        name,
-        target,
-        forwarder,
-        numbering,
-        data,
-        private,
-        constant,
-        renames: (export_as.is_some() || import_name.is_some())
-            .then(|| Box::new(ExportRenames { export_as, import_name, ..ExportRenames::default() })),
-    })
+    let target = if forwarder { ExportTarget::Forwarder(target) } else { ExportTarget::Local(target) };
+    let mut request = ExportRequest::new(name, target, numbering);
+    request.data = data;
+    request.private = private;
+    request.constant = constant;
+    request.renames = (export_as.is_some() || import_name.is_some())
+        .then(|| Box::new(ExportRenames { export_as, import_name, ..ExportRenames::default() }));
+    Ok(request)
 }
 
 pub fn collect_exports(objects: &[CoffObject], explicit: &[ExportRequest]) -> Result<Vec<ExportRequest>> {
@@ -246,7 +322,7 @@ mod tests {
     fn exportas_takes_the_rest_of_the_value() {
         let request = parse_export(b"foo=bar,@3,DATA,exportas,baz@4", "test").unwrap();
         assert_eq!(request.name, "foo");
-        assert_eq!(request.target, "bar");
+        assert_eq!(request.target_name(), "bar");
         assert_eq!(request.ordinal(), Some(3));
         assert!(request.data);
         assert_eq!(request.export_as().map(|s| s.as_bytes()), Some(b"baz@4".as_slice()));

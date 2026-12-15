@@ -53,7 +53,7 @@ unsafe fn write_name(base: &Bytes, start: usize, name: &[u8]) {
 #[kani::unwind(6)]
 fn two_runs_publish_each_hash_and_byte_once() {
     struct Symbols {
-        hashes: [DynamicSymbolHash; 4],
+        hashes: Option<[DynamicSymbolHash; 4]>,
         dynstr: Bytes,
     }
     struct Policy {
@@ -65,10 +65,11 @@ fn two_runs_publish_each_hash_and_byte_once() {
     let a = [kani::any::<u8>()];
     let b = [kani::any::<u8>(), kani::any::<u8>()];
     let names: [&[u8]; 4] = [&a, &[], &b, &a];
-    let mut symbols = Symbols { hashes: [(0, 0).into(); 4], dynstr: Bytes([const { Cell::new(None) }; 9], 1) };
+    let mut symbols = Symbols { hashes: None, dynstr: Bytes([const { Cell::new(None) }; 9], 1) };
     symbols.dynstr.0[0].set(Some(0x55));
     let mut offsets = Vec::with_capacity(names.len());
     include!("large.rs");
+    let hashes = symbols.hashes.unwrap();
     assert!(symbols.dynstr.len() == 9);
     let mut next = 1;
     assert!(symbols.dynstr.0[0].get() == Some(0x55));
@@ -85,10 +86,10 @@ fn two_runs_publish_each_hash_and_byte_once() {
         }
         assert!(symbols.dynstr.0[next].get() == Some(0));
         next += 1;
-        assert!(symbols.hashes[i].elf == elf && symbols.hashes[i].gnu == gnu);
+        assert!(hashes[i].elf == elf && hashes[i].gnu == gnu);
     }
     assert!(next == 9);
-    kani::cover!(symbols.hashes[0] == symbols.hashes[3] && symbols.hashes[0] != symbols.hashes[2]);
+    kani::cover!(hashes[0] == hashes[3] && hashes[0] != hashes[2]);
 }
 
 // Discharge the byte-writer contract used by the checked publication

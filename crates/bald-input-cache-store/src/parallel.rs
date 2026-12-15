@@ -17,11 +17,11 @@ pub(super) fn parallel_map<T: Sync, R: Send>(
     items: &[T],
     weight: impl Fn(&T) -> usize,
     map: impl Fn(&T) -> R + Sync,
-) -> Vec<R> {
+) -> std::io::Result<Vec<R>> {
     let bytes = items.iter().fold(0usize, |bytes, item| bytes.saturating_add(weight(item)));
     let threads = threads.min(items.len()).min(bytes / BYTES_PER_THREAD + 1);
     if threads <= 1 {
-        return items.iter().map(map).collect();
+        return Ok(items.iter().map(map).collect());
     }
     let mut order: Vec<usize> = (0..items.len()).collect();
     order.sort_unstable_by_key(|&index| std::cmp::Reverse(weight(&items[index])));
@@ -45,5 +45,26 @@ pub(super) fn parallel_map<T: Sync, R: Send>(
             slots[index] = Some(value);
         }
     });
-    slots.into_iter().map(|slot| slot.expect("every index is claimed once")).collect()
+    // A partial batch can never reach the positional cache writer. Collect
+    // consumes the existing slots, retaining unwind cleanup for owned rows.
+    slots.into_iter().collect::<Option<_>>().ok_or_else(|| std::io::Error::other("incomplete cache batch"))
+}
+
+#[test]
+fn completion_preserves_order_and_drops_partial_work() {
+    use std::sync::Arc;
+    let items = [3, 1, 4, 2];
+    let weight = |i: &usize| *i * BYTES_PER_THREAD;
+    assert!(parallel_map(4, &[], weight, |i| *i).unwrap().is_empty());
+    let actual = parallel_map(4, &items, weight, |&i| if i == 4 { Err(i) } else { Ok(i) }).unwrap();
+    assert_eq!(actual, [Ok(3), Ok(1), Err(4), Ok(2)]);
+    let live = Arc::new(());
+    let panic = std::panic::catch_unwind(|| {
+        parallel_map(4, &items, weight, |&i| {
+            assert_ne!(i, 1);
+            live.clone()
+        })
+    });
+    assert!(panic.is_err());
+    assert_eq!(Arc::strong_count(&live), 1);
 }

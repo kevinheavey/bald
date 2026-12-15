@@ -66,6 +66,23 @@ impl Default for Diagnostics {
     }
 }
 
+/// Only a report write may hold a strong reference alongside the link.
+/// Cloning options never keeps a finished transaction open.
+#[derive(Clone, Debug)]
+pub struct ReportWriter(std::sync::Weak<bald_output_io::OutputTransaction>);
+#[derive(Default)]
+pub struct ReportBatch(std::sync::Arc<bald_output_io::OutputTransaction>);
+
+impl ReportBatch {
+    pub fn writer(&self) -> ReportWriter {
+        ReportWriter(std::sync::Arc::downgrade(&self.0))
+    }
+
+    pub fn finish(self) -> anyhow::Result<bald_output_io::OutputTransaction> {
+        std::sync::Arc::try_unwrap(self.0).map_err(|_| anyhow::anyhow!("report write still active"))
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Options {
     pub module: ModuleOptions,
@@ -75,7 +92,7 @@ pub struct Options {
     pub replan: Option<std::sync::Arc<bald_relink_reuse::Session>>,
     pub reproduce: Option<PathBuf>,
     pub dependency_file: Option<PathBuf>,
-    pub report_transaction: Option<std::sync::Arc<bald_output_io::OutputTransaction>>,
+    pub report_writer: Option<ReportWriter>,
     pub thin_outputs: Option<std::sync::Arc<thin_outputs::ThinOutputs>>,
     pub command_line: Vec<String>,
     pub aux_files: Vec<PathBuf>,
@@ -173,8 +190,9 @@ impl Options {
     }
 
     pub fn write_report(&self, par: &bald_par::Par, path: &std::path::Path, bytes: &[u8]) -> anyhow::Result<()> {
-        if let Some(transaction) = &self.report_transaction {
-            return bald_output_io::write_artifact(par, path, bytes, transaction);
+        if let Some(writer) = &self.report_writer {
+            let transaction = writer.0.upgrade().ok_or_else(|| anyhow::anyhow!("WebAssembly reports are closed"))?;
+            return bald_output_io::write_artifact(par, path, bytes, &transaction);
         }
         let transaction = bald_output_io::OutputTransaction::default();
         bald_output_io::write_artifact(par, path, bytes, &transaction)?;
@@ -333,6 +351,39 @@ impl Options {
     /// would apply no relocation.
     pub fn apply_data_relocs(&self) -> bool {
         self.pic() || self.import_dynamic()
+    }
+}
+
+/// Runtime exports follow lexical name order, including the two non-global cases.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RuntimeExport {
+    Global(SyntheticGlobal),
+    InitTls,
+    IndirectTable,
+}
+
+impl RuntimeExport {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Global(global) => global.name(),
+            Self::InitTls => "__wasm_init_tls",
+            Self::IndirectTable => "__indirect_function_table",
+        }
+    }
+}
+impl std::borrow::Borrow<str> for RuntimeExport {
+    fn borrow(&self) -> &str {
+        self.name()
+    }
+}
+impl Ord for RuntimeExport {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.name().cmp(other.name())
+    }
+}
+impl PartialOrd for RuntimeExport {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
     }
 }
 

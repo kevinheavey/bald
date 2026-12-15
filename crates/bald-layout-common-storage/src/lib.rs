@@ -222,10 +222,28 @@ impl CommonGroup {
         Ok(groups)
     }
 
-    #[inline]
-    fn dimensions(def: Definition) -> (u64, u64) {
-        let Definition::Common { size, align } = def else { unreachable!("unallocated COMMON group") };
-        (size, align)
+    /// Sorting reads only pending definitions. Consume the group so the
+    /// caller can only copy its IDs after the section assignments are made.
+    fn allocate(
+        mut self,
+        globals: &mut [bald_resolve_types::Global<'_>],
+        sort: SortCommon,
+        symbol: impl Fn(&GlobalId) -> usize,
+        mut emit: impl FnMut(GlobalId, &bald_resolve_types::Global<'_>, u64, u64) -> Result<InputSymbolId>,
+    ) -> Result<Vec<GlobalId>> {
+        self.order(sort, symbol, |id| {
+            // A stale ID is rejected by the allocation loop, even when
+            // alignment sorting is disabled or there is only one member.
+            if let Definition::Common { align, .. } = globals[id.index()].def { align } else { 0 }
+        });
+        for &id in &self.0 {
+            let global = &mut globals[id.index()];
+            let Definition::Common { size, align } = global.def else {
+                return Err(bald_error::implementation::missing("COMMON group member already allocated"));
+            };
+            global.def = Definition::Section(emit(id, global, size, align)?);
+        }
+        Ok(self.0)
     }
 
     fn order(&mut self, sort: SortCommon, symbol: impl Fn(&GlobalId) -> usize, alignment: impl Fn(&GlobalId) -> u64) {
@@ -250,6 +268,31 @@ fn common_alignment_sort_preserves_source_order_for_ties() {
     }
 }
 
+#[test]
+fn common_members_are_emitted_before_becoming_section_definitions() {
+    let mut globals = [bald_resolve_types::Global::undefined(b"common")];
+    globals[0].def = Definition::Common { size: 12, align: 8 };
+    let id = GlobalId::from_u32(0);
+    let source = InputSymbolId::from_usize_unchecked(1, 1);
+    let group = CommonGroup(vec![id]);
+    let ids = group
+        .allocate(
+            &mut globals,
+            SortCommon::None,
+            |_| 0,
+            |_, global, size, align| {
+                assert!(matches!(global.def, Definition::Common { .. }));
+                assert_eq!((size, align), (12, 8));
+                Ok(source)
+            },
+        )
+        .unwrap();
+    assert_eq!(globals[0].def.section(), Some(source));
+    assert!(
+        CommonGroup(ids).allocate(&mut globals, SortCommon::Ascending, |_| 0, |_, _, _, _| unreachable!()).is_err()
+    );
+}
+
 fn materialize_owned<'link>(
     par: &bald_par::Par,
     storage: &'link LinkStorage,
@@ -265,16 +308,10 @@ fn materialize_owned<'link>(
     }
     let groups = CommonGroup::collect(files.len(), &resolution.globals, &owners)?;
     let mut added = Vec::new();
-    for (owner_index, mut group) in groups.into_iter().enumerate() {
+    for (owner_index, group) in groups.into_iter().enumerate() {
         if group.0.is_empty() {
             continue;
         }
-        group.order(
-            sort,
-            |id| owners[id].sym.index(),
-            |id| CommonGroup::dimensions(resolution.globals[id.index()].def).1,
-        );
-        let CommonGroup(ids) = group;
         let source = files[owner_index];
         let file_id = FileId::from_usize_unchecked(files.len());
         if matches!(script.common_place_for(Some(source.origin.source(source.name))), Some(Place::Discard)) {
@@ -283,36 +320,40 @@ fn materialize_owned<'link>(
         let mut symbols = vec![Sym::zeroed()];
         let mut strtab = vec![0];
         let (mut block_size, mut block_align) = (0u64, 1u64);
-        for id in &ids {
-            let global = &mut resolution.globals[id.index()];
-            let (size, align) = CommonGroup::dimensions(global.def);
-            let align = align.max(1);
-            block_align = block_align.max(align);
-            if align > MAX_COMMON_ALIGN {
-                return Err(alignment_error(files, &owners, *id, global.name(), align));
-            }
-            block_size = block_size
-                .checked_add(align - 1)
-                .ok_or_else(|| bald_error::implementation::missing("COMMON alignment overflows"))?
-                & !(align - 1);
-            let name_offset =
-                u32::try_from(strtab.len()).map_err(|e| int_context(e, "COMMON symbol names exceed ELF limits"))?;
-            strtab.extend_from_slice(global.name());
-            strtab.push(0);
-            let symbol_index = u32::try_from(symbols.len()).map_err(|e| int_context(e, "too many COMMON symbols"))?;
-            symbols.push(Sym {
-                st_name: name_offset,
-                st_info: (STB_GLOBAL << 4) | STT_OBJECT,
-                st_other: global.visibility(),
-                st_shndx: 1,
-                st_value: block_size,
-                st_size: size,
-            });
-            block_size = block_size
-                .checked_add(size)
-                .ok_or_else(|| bald_error::implementation::missing("COMMON storage overflows"))?;
-            global.def = Definition::Section(InputSymbolId::new(file_id, SymbolId::from_u32(symbol_index)));
-        }
+        let ids = group.allocate(
+            &mut resolution.globals,
+            sort,
+            |id| owners[id].sym.index(),
+            |id, global, size, align| {
+                let align = align.max(1);
+                block_align = block_align.max(align);
+                if align > MAX_COMMON_ALIGN {
+                    return Err(alignment_error(files, &owners, id, global.name(), align));
+                }
+                block_size = block_size
+                    .checked_add(align - 1)
+                    .ok_or_else(|| bald_error::implementation::missing("COMMON alignment overflows"))?
+                    & !(align - 1);
+                let name_offset =
+                    u32::try_from(strtab.len()).map_err(|e| int_context(e, "COMMON symbol names exceed ELF limits"))?;
+                strtab.extend_from_slice(global.name());
+                strtab.push(0);
+                let symbol_index =
+                    u32::try_from(symbols.len()).map_err(|e| int_context(e, "too many COMMON symbols"))?;
+                symbols.push(Sym {
+                    st_name: name_offset,
+                    st_info: (STB_GLOBAL << 4) | STT_OBJECT,
+                    st_other: global.visibility(),
+                    st_shndx: 1,
+                    st_value: block_size,
+                    st_size: size,
+                });
+                block_size = block_size
+                    .checked_add(size)
+                    .ok_or_else(|| bald_error::implementation::missing("COMMON storage overflows"))?;
+                Ok(InputSymbolId::new(file_id, SymbolId::from_u32(symbol_index)))
+            },
+        )?;
         let owner = u32::try_from(owner_index).map_err(|e| int_context(e, "COMMON owner exceeds input limits"))?;
         let object = common_object(storage, source, owner, symbols, strtab, (block_size, block_align), false);
         resolution.file_globals.push(storage.with_arena(|arena| arena.copy_slice(&ids)));

@@ -161,8 +161,6 @@ mod bounds;
 #[cfg(test)]
 mod pc32_tests;
 
-pub mod ppc64;
-
 /// GNU clears discarded fields without evaluating the relocation expression.
 #[cold]
 pub fn discarded_field(

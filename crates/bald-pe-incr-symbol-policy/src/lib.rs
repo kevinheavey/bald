@@ -171,7 +171,7 @@ pub fn write_shapes(out: &mut Vec<u8>, policy: &[u8], shapes: &[[u8; 16]]) {
 }
 pub fn read_shapes(cursor: &mut Cursor<'_>, policy: &[u8], expected: usize) -> Option<Vec<[u8; 16]>> {
     if policy.first().is_some_and(|flags| flags & 1 != 0) {
-        let count = cursor.count(16)?;
+        let count = cursor.count::<16>()?;
         if count != expected {
             return None;
         }

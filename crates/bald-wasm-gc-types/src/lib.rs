@@ -33,7 +33,7 @@ pub struct SelectionState<'a, O = Vec<bald_wasm_object::object::Object<'a>>, A =
     pub objects: O,
     pub pointer_type: u8,
     pub resolution_cache: bald_wasm_values::values::ResolutionCache,
-    pub runtime_exports: BTreeSet<String>,
+    pub runtime_exports: BTreeSet<bald_wasm_options::RuntimeExport>,
     pub section_bounds: hashbrown::HashMap<String, &'a str>,
     pub signature_stubs: hashbrown::HashSet<(usize, usize)>,
     pub heap_referenced: bool,

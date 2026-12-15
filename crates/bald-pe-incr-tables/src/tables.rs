@@ -1,4 +1,5 @@
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_coff_types::PdataRecord;
 /// The base relocations in `table`: (site RVA, IMAGE_REL_BASED_* kind),
 /// without the ABSOLUTE padding entries.
 pub fn parse_relocs(table: &[u8]) -> Option<Vec<(u64, u16)>> {
@@ -42,8 +43,9 @@ pub fn rebuild_relocs(
 }
 
 /// The sorted exception table after a patch: `old`'s records whose function
-/// lies outside `removed`, plus `added`. `width` is 12 (x64) or 8 (ARM64).
-pub fn rebuild_pdata(old: &[u8], width: usize, removed: &[(u64, u64)], added: &[u8]) -> Option<Vec<u8>> {
+/// lies outside `removed`, plus `added`.
+pub fn rebuild_pdata(old: &[u8], format: PdataRecord, removed: &[(u64, u64)], added: &[u8]) -> Option<Vec<u8>> {
+    let width = format.width();
     if !old.len().is_multiple_of(width) || !added.len().is_multiple_of(width) {
         return None;
     }
@@ -124,7 +126,7 @@ mod tests {
             r
         };
         let old = [record(0x1000), record(0x2000), record(0x3000)].concat();
-        let new = rebuild_pdata(&old, 12, &[(0x2000, 0x2100)], &record(0x9000)).unwrap();
+        let new = rebuild_pdata(&old, PdataRecord::X64, &[(0x2000, 0x2100)], &record(0x9000)).unwrap();
         assert_eq!(new, [record(0x1000), record(0x3000), record(0x9000)].concat());
     }
 
@@ -166,7 +168,7 @@ mod tests {
                 records.sort_by_key(|r| begin(&r[..]));
                 records.into_iter().flatten().copied().collect::<Vec<u8>>()
             };
-            assert_eq!(rebuild_pdata(&old, 8, &removed, &added).unwrap(), expected, "sorted={sorted}");
+            assert_eq!(rebuild_pdata(&old, PdataRecord::Arm64, &removed, &added).unwrap(), expected, "sorted={sorted}");
         }
     }
 }

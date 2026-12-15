@@ -9,7 +9,12 @@ use bald_input_load::InputContext;
 /// failing: report all but the last failure here, and return that one.
 #[cold]
 #[inline(never)]
-pub fn report(input_context: &InputContext<'_>, groups: Vec<Result<RawGroup<'_>>>) -> anyhow::Error {
+pub fn report<'link>(
+    input_context: &InputContext<'_>,
+    first: anyhow::Error,
+    remaining: impl Iterator<Item = Result<RawGroup<'link>>>,
+) -> anyhow::Error {
+    let errors = remaining.filter_map(Result::err);
     if input_context.lld() {
         use bald_args_diagnostics::input_errors::{self, Terminal};
         let fallback;
@@ -20,10 +25,10 @@ pub fn report(input_context: &InputContext<'_>, groups: Vec<Result<RawGroup<'_>>
                 &fallback
             }
         };
-        let terminal = input_errors::finish(groups.into_iter(), diagnostics.error_limit(), |error| {
+        let terminal = input_errors::finish_errors(first, errors, diagnostics.error_limit(), |error| {
             diagnostics.input_error(format_args!("{error:#}"));
         });
-        return match terminal.expect("at least two input errors") {
+        return match terminal {
             Terminal::Error(error) => error,
             Terminal::LimitAfter(last) => {
                 let category = bald_error::categorize(ErrorKind::InvalidInput, last).kind();
@@ -31,13 +36,11 @@ pub fn report(input_context: &InputContext<'_>, groups: Vec<Result<RawGroup<'_>>
             }
         };
     }
-    let mut errors: Vec<anyhow::Error> = groups.into_iter().filter_map(Result::err).collect();
-    let last = errors.pop().expect("at least two input errors");
-    for error in errors {
+    errors.fold(first, |error, next| {
         match input_context.diagnostics {
             Some(diagnostics) => diagnostics.recovered_error(format_args!("{error:#}")),
             None => eprintln!("bald: error: {error:#}"),
         }
-    }
-    last
+        next
+    })
 }

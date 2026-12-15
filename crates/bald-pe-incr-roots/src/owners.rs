@@ -1,4 +1,4 @@
-use crate::{Root, root};
+use crate::{Root, Roots};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_cache_codec::Cursor;
 
@@ -34,7 +34,7 @@ pub(super) fn parse<'a, const KIND: u8>(c: &mut Cursor<'a>, rows: &[u8], expecte
     if expected == 0 {
         return Some(&[]);
     }
-    let count = c.count(8)?;
+    let count = c.count::<8>()?;
     if count != expected {
         return None;
     }
@@ -55,20 +55,20 @@ fn parse_present<'a, const KIND: u8>(rows: &[u8], bytes: &'a [u8]) -> Option<&'a
     }
     Some(bytes)
 }
-fn lookup<'a>(rows: &'a [u8], directory: &'a [u8], owner: u32) -> impl Iterator<Item = Root> + 'a {
+fn lookup<'a>(rows: &'a Roots<'_>, directory: &'a [u8], owner: u32) -> impl Iterator<Item = Root> + 'a {
     let entries = directory.as_chunks::<8>().0;
     let start = entries.partition_point(|e| Le::get_at::<u32>(e, 0) < owner);
     entries[start..]
         .iter()
         .take_while(move |e| Le::get_at::<u32>(*e, 0) == owner)
-        .map(move |e| root(&rows.as_chunks::<40>().0[Le::get_at::<u32>(e, 4) as usize]))
+        .map(move |e| rows.at(Le::get_at::<u32>(e, 4) as usize))
 }
 impl super::Roots<'_> {
     pub fn private_for_owner(&self, owner: u32) -> impl Iterator<Item = Root> + '_ {
-        lookup(self.bytes(), self.private.slice(), owner)
+        lookup(self, self.private.slice(), owner)
     }
     pub fn sources_for_owner(&self, owner: u32) -> impl Iterator<Item = Root> + '_ {
-        lookup(self.bytes(), self.sources.slice(), owner)
+        lookup(self, self.sources.slice(), owner)
     }
     #[inline(always)]
     pub fn has_private_sections(&self) -> bool {

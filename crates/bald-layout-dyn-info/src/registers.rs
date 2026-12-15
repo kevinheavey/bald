@@ -74,9 +74,9 @@ pub(super) fn build(
                     .map_err(|error| int_context(error, "SPARC dynamic string table exceeds 4 GiB"))?;
                 symbols.dynstr.extend_from_slice(name);
                 symbols.dynstr.push(0);
-                if !symbols.hashes.is_empty() {
+                if let Some(cache) = &mut symbols.hashes {
                     let hashes = bald_layout_dyn_common::dynamic_symbol_hashes(name, bald_args_elf::HashStyle::Both);
-                    symbols.hashes.push(DynamicSymbolHash::from(hashes));
+                    cache.push(DynamicSymbolHash::from(hashes));
                 }
                 (index, offset)
             };

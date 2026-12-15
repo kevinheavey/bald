@@ -200,7 +200,7 @@ pub fn state(bytes: &[u8]) -> Option<State<'_>> {
     if (0..2).any(|i| before[i] > after[i] || after[i] > total[i]) {
         return None;
     }
-    let n = c.count(24)?;
+    let n = c.count::<24>()?;
     let mut indices = Vec::with_capacity(n);
     let mut owned = Vec::with_capacity(n);
     for _ in 0..n {
@@ -221,7 +221,7 @@ pub fn state(bytes: &[u8]) -> Option<State<'_>> {
         let base = h.blob()?.to_vec();
         let mut mapping = [Vec::new(), Vec::new()];
         for values in &mut mapping {
-            let n = h.count(4)?;
+            let n = h.count::<4>()?;
             for _ in 0..n {
                 values.push(u32::from_le_bytes(h.array()?));
             }

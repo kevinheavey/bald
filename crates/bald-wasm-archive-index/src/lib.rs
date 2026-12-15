@@ -32,23 +32,23 @@ pub fn intern<'a, 'rows>(
     let mut names = Names::default();
     // Native provider metadata estimates capacity, excluding bitcode. Avoid
     // growing and copying both interner arrays repeatedly on large archives.
-    let provider_names: usize = lazy.iter().map(|member| member.definitions.len()).sum();
+    let provider_names: usize = lazy.iter().map(|member| member.native_definitions().len()).sum();
     let parallel_names = archive_pool.map(|pool| &**pool).filter(|pool| {
         pool.current_num_threads() > 1
             && provider_names >= 4 * 1024
             // Medium tables repay parallel hashing only when spellings carry
             // enough bytes. Many short archive names keep the serial path.
             && (provider_names >= 32 * 1024
-                || lazy.iter().flat_map(|member| &member.definitions)
+                || lazy.iter().flat_map(|member| member.native_definitions())
                     .map(|name| name.len()).sum::<usize>() >= PARSE_MIN_BYTES)
-            && lazy.iter().all(|member| member.bitcode_metadata.is_none())
+            && lazy.iter().all(|member| member.is_native())
     });
     let mut member_lengths = Vec::with_capacity(lazy.len());
     *ids = if let Some(pool) = parallel_names {
-        let inputs = lazy.iter().flat_map(|member| member.definitions.iter().copied());
+        let inputs = lazy.iter().flat_map(|member| member.native_definitions().iter().copied());
         let (built, ids) = Names::parallel_inputs(par, inputs, provider_names, pool);
         names = built;
-        member_lengths.extend(lazy.iter().map(|member| member.definitions.len()));
+        member_lengths.extend(lazy.iter().map(|member| member.native_definitions().len()));
         ids
     } else {
         if provider_names >= 4 * 1024 {
@@ -57,8 +57,8 @@ pub fn intern<'a, 'rows>(
         let mut ids = Vec::with_capacity(provider_names);
         for member in lazy {
             let start = ids.len();
-            if member.bitcode_metadata.is_none() {
-                ids.extend(member.definitions.iter().map(|&name| names.intern_input(name)));
+            if member.is_native() {
+                ids.extend(member.native_definitions().iter().map(|&name| names.intern_input(name)));
             } else {
                 ids.extend(member.definitions().map(|name| names.intern(name)));
             }
@@ -67,8 +67,7 @@ pub fn intern<'a, 'rows>(
         ids
     };
     let members = rows(ids, member_lengths);
-    let order = if provider_names == names.symbol_count() && lazy.iter().all(|member| member.bitcode_metadata.is_none())
-    {
+    let order = if provider_names == names.symbol_count() && lazy.iter().all(|member| member.is_native()) {
         IdMemberOrder::new_unique(names.symbol_count(), &members)
     } else {
         IdMemberOrder::new(names.symbol_count(), &members)

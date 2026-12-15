@@ -31,7 +31,8 @@ fn symtab_order(file: &Path, names: &[&str]) -> Vec<String> {
         .collect()
 }
 
-fn link_and_symbolize(dir: &Path, extra: &[&str], names: &[&str]) -> Vec<(Vec<String>, String)> {
+fn link_and_symbolize<const N: usize>(dir: &Path, extra: &[&str], names: &[&str; N]) -> Vec<(Vec<String>, String)> {
+    const { assert!(N > 0) };
     let bald = bald_as(dir, "ld.lld");
     let mut results = Vec::new();
     for (linker, output) in [(reference_lld_path(Flavor::LdLld), "ref"), (bald, "bald")] {

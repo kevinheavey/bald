@@ -19,7 +19,7 @@ pub fn build_module_stream(
 pub fn build_module_stream_keyed<K: std::borrow::Borrow<str> + Eq + std::hash::Hash>(
     par: &bald_par::Par,
     module: &Module<'_>,
-    name_ids: &FxHashMap<K, u32>,
+    name_ids: &FxHashMap<K, impl Copy + Into<u32>>,
     type_map: &types::Map,
     ids: &types::Records,
 ) -> Result<ModuleStream> {
@@ -51,7 +51,7 @@ pub fn build_module_stream_keyed<K: std::borrow::Borrow<str> + Eq + std::hash::H
             .checked_add(*at)
             .and_then(|start| bytes.get_mut(start..start.checked_add(4)?))
             .with_context(|| format!("bad checksum-name patch in module `{}`", module.name))?;
-        dst.copy_from_slice(&id.to_le_bytes());
+        dst.copy_from_slice(&id.into().to_le_bytes());
     }
     // Global-reference byte count; the writer lists `globals` here once
     // their offsets in the global symbol stream are known.

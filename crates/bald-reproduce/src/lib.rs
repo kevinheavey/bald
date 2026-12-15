@@ -600,7 +600,7 @@ fn tar_append_entry<const KIND: u8>(tar: &mut Vec<u8>, name: &str, data: &[u8]) 
         block[100..108].copy_from_slice(if kind == b'5' { b"0000755\0" } else { b"0000644\0" });
         block[108..116].copy_from_slice(b"0000000\0");
         block[116..124].copy_from_slice(b"0000000\0");
-        size_field(&mut block[124..136], size);
+        size_field(block[124..].first_chunk_mut().unwrap(), size);
         block[136..148].copy_from_slice(b"00000000000\0");
         block[148..156].copy_from_slice(b"        ");
         block[156] = kind;
@@ -641,7 +641,7 @@ fn tar_append_entry<const KIND: u8>(tar: &mut Vec<u8>, name: &str, data: &[u8]) 
 
 /// Eleven octal digits hold sizes below 8 GiB; a larger member uses the GNU
 /// base-256 form (high bit set, big-endian binary), which tar readers accept.
-fn size_field(field: &mut [u8], size: usize) {
+fn size_field(field: &mut [u8; 12], size: usize) {
     let size = size as u64;
     if size < 1 << 33 {
         field.copy_from_slice(format!("{size:011o}\0").as_bytes());

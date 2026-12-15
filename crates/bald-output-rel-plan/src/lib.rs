@@ -275,7 +275,7 @@ fn plan_for<'link, const LLD: bool>(
                 )
             };
             if file_name_needed {
-                let (path, member) = obj.origin.file_names(obj.name);
+                let (path, member) = obj.source().encoded_parts();
                 let name = member.unwrap_or(path);
                 let name = name.rsplit('/').next().unwrap_or(name);
                 syms.push(Sym {

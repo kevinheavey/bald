@@ -280,12 +280,10 @@ mod tests {
     use super::{apple_clang_llvm_major, major_from_name, major_of, major_of_file};
     use std::path::Path;
 
-    fn install(root: &Path, resource: Option<&str>, files: &[&str]) {
+    fn install(root: &Path, resource: &str, files: &[&str]) {
         std::fs::create_dir_all(root.join("bin")).unwrap();
         std::fs::create_dir_all(root.join("lib")).unwrap();
-        if let Some(resource) = resource {
-            std::fs::create_dir_all(root.join("lib/clang").join(resource)).unwrap();
-        }
+        std::fs::create_dir_all(root.join("lib/clang").join(resource)).unwrap();
         for file in files {
             std::fs::write(root.join(file), b"").unwrap();
         }
@@ -301,7 +299,7 @@ mod tests {
         assert_eq!(major_from_name("llvm-config"), None);
         let t = tempfile::tempdir().unwrap();
         let root = t.path().join("llvm");
-        install(&root, Some("14.0.6"), &[]);
+        install(&root, "14.0.6", &[]);
         assert_eq!(major_of(&root), Some(14));
     }
 
@@ -340,7 +338,7 @@ mod tests {
             ("opt/homebrew/opt/llvm", "19", 19),
         ] {
             let root = t.path().join(resource).join(root);
-            install(&root, Some(resource), &["lib/libLTO.dylib"]);
+            install(&root, resource, &["lib/libLTO.dylib"]);
             assert_eq!(major_of(&root), Some(major), "{}", root.display());
             assert_eq!(major_of_file(&root.join("lib/libLTO.dylib")), Some(major));
         }
@@ -352,7 +350,7 @@ mod tests {
     fn a_shared_prefix_is_told_by_the_libllvm_its_file_links() {
         let t = tempfile::tempdir().unwrap();
         let usr = t.path().join("usr");
-        install(&usr, Some("18"), &[]);
+        install(&usr, "18", &[]);
         std::fs::create_dir_all(usr.join("lib/clang/19")).unwrap();
         std::fs::create_dir_all(usr.join("lib64")).unwrap();
         let plugin = usr.join("lib64/LLVMgold.so");
@@ -374,13 +372,13 @@ mod tests {
         use super::{Found, find_in, installs_in};
         let t = tempfile::tempdir().unwrap();
         let lib = t.path().join("usr-lib");
-        install(&lib.join("llvm-18"), Some("18"), &["lib/LLVMgold.so"]);
-        install(&lib.join("llvm-25"), Some("25"), &["lib/LLVMgold.so"]);
+        install(&lib.join("llvm-18"), "18", &["lib/LLVMgold.so"]);
+        install(&lib.join("llvm-25"), "25", &["lib/LLVMgold.so"]);
         // Only reachable through a clang-23 on PATH, by its symlink.
         let opt = t.path().join("opt/llvm-23");
-        install(&opt, Some("23"), &["bin/clang", "lib/LLVMgold.so"]);
+        install(&opt, "23", &["bin/clang", "lib/LLVMgold.so"]);
         // A newer release without the file is passed over.
-        install(&lib.join("llvm-24"), Some("24"), &[]);
+        install(&lib.join("llvm-24"), "24", &[]);
         let bin = t.path().join("bin");
         std::fs::create_dir(&bin).unwrap();
         std::os::unix::fs::symlink(opt.join("bin/clang"), bin.join("clang-23")).unwrap();

@@ -9,9 +9,10 @@ pub(super) struct Slots {
 }
 impl Slots {
     pub fn new(sample: &[GotEntry]) -> Option<Self> {
-        let GotEntry::Addr(GotTarget::Local(file, first)) = *sample.first()? else { return None };
+        let [GotEntry::Addr(GotTarget::Local(file, first)), rest @ ..] = sample else { return None };
+        let file = *file;
         let (mut first, mut last) = (first.index(), first.index());
-        for entry in sample {
+        for entry in rest {
             let GotEntry::Addr(GotTarget::Local(owner, symbol)) = *entry else { return None };
             if owner != file {
                 return None;

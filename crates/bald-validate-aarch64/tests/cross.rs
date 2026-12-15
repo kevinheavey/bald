@@ -35,7 +35,7 @@ fn link(dir: &Path, reference: bool, names: &[&str], starts: &[(&[u8], u64)]) ->
     fs::read(out).unwrap()
 }
 
-fn controls(objects: &[&[u8]], image: &[u8], bti: bool) {
+fn controls(objects: &[&[u8]; 3], image: &[u8], bti: bool) {
     let elf = parse_aarch64(image).unwrap();
     let symbol = |name: &[u8]| elf.symbols.iter().find(|s| s.name == name).unwrap();
     let file_offset = |name: &[u8]| {

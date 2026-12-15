@@ -12,7 +12,7 @@ use bald_elf64_view::{Elf64View, SectionHeader, SymbolTable};
 use bald_input_elf32 as elf32;
 use bald_input_name::{NameHashKeys, c_str_hash2, name_bytes_hash, name_confirm};
 use bald_input_storage::LinkStorage;
-use bald_input_types::{GsymMeta, LazyKind, LazyRowSource, LazyRows, LazySym, MemberSymbols};
+use bald_input_types::{ArchiveMetadata, GsymMeta, LazyKind, LazyRowSource, LazyRows, LazySym, MemberSymbols};
 use bald_llvm_irsymtab::SymbolKind;
 use bald_par::Par;
 
@@ -598,7 +598,7 @@ fn scan_native_symbols<'link>(
         // Whether a global's name holds `@` (a symbol version), checked while
         // each name is in cache; local names never need versions.
         let mut holds_at = false;
-        for (gi, symbol) in symtab.globals().enumerate() {
+        let rows = symtab.globals().enumerate().map(|(gi, symbol)| -> Result<_> {
             let st_name = symbol.name_offset();
             if st_name as usize >= strtab.len() {
                 bail!(
@@ -616,7 +616,7 @@ fn scan_native_symbols<'link>(
             // Local visibility also prevents a shared definition from
             // displacing a tentative definition in a selected member.
             let local = symbol.other() & 3 != 0;
-            globals[gi] = GsymMeta {
+            let mut meta = GsymMeta {
                 len: nm.len() as u32,
                 flags: (if local { GsymMeta::LOCAL_REFERENCE } else { 0 })
                     | GsymMeta::replace_flags(u32::from(st_shndx), st_info, symbol.other()),
@@ -626,13 +626,13 @@ fn scan_native_symbols<'link>(
             if matches!(st_info & 15, bald_elf_types::STT_FUNC | bald_elf_types::STT_GNU_IFUNC)
                 || ((0xff00..=0xff1f).contains(&st_shndx) && st_shndx != 0xff02)
             {
-                globals[gi].flags |= GsymMeta::NON_DATA_DEFINITION;
+                meta.flags |= GsymMeta::NON_DATA_DEFINITION;
                 if st_info & 15 == bald_elf_types::STT_GNU_IFUNC && !undefined {
                     storage.note_ifunc_definition();
                 }
             }
             if sparc_registers && st_info & 15 == 13 {
-                globals[gi].flags |= GsymMeta::REGISTER_REFERENCE;
+                meta.flags |= GsymMeta::REGISTER_REFERENCE;
             }
             let binding = st_info >> 4;
             plain &= st_info.wrapping_sub(bald_elf_types::STB_GLOBAL << 4) <= 2;
@@ -649,7 +649,7 @@ fn scan_native_symbols<'link>(
                 && !undefined
                 && view.section(section).is_some_and(|section| section.flags() & SHF_GROUP != 0)
             {
-                globals[gi].flags |= GsymMeta::GROUPED_DEFINITION;
+                meta.flags |= GsymMeta::GROUPED_DEFINITION;
             }
             let kind = if undefined {
                 if binding == STB_WEAK { LazyKind::WeakUndef } else { LazyKind::StrongUndef }
@@ -661,25 +661,25 @@ fn scan_native_symbols<'link>(
             } else {
                 LazyKind::StrongDef
             };
-            globals[gi] = globals[gi].with_kind(kind);
-        }
+            Ok((meta, kind))
+        });
+        let mut globals = ArchiveMetadata::scan(globals, rows)?;
         if holds_at {
             plain = false;
             // Versioned names: whether each definition spells a default version.
-            for (record, row) in records.as_chunks::<24>().0.iter().zip(globals.iter_mut()) {
+            for (gi, record) in records.as_chunks::<24>().0.iter().enumerate() {
+                let row = globals.row(gi);
                 if matches!(row.lazy_kind(), Some(LazyKind::Def | LazyKind::StrongDef)) {
                     let start = u32::from_le_bytes(record[..4].try_into().expect("four bytes")) as usize;
-                    row.flags |= default_version_flag(true, &strtab[start..start + row.len as usize]);
+                    globals.add_flags(gi, default_version_flag(true, &strtab[start..start + row.len as usize]));
                 }
             }
-            if let Some(first) = globals.first_mut() {
-                first.flags |= GsymMeta::MEMBER_NAMES_HOLD_AT;
-            }
+            globals.add_flags(0, GsymMeta::MEMBER_NAMES_HOLD_AT);
         }
-        if plain && let Some(first) = globals.first_mut() {
-            first.flags |= GsymMeta::PLAIN_NATIVE_MEMBER;
+        if plain && nglobals != 0 {
+            globals.add_flags(0, GsymMeta::PLAIN_NATIVE_MEMBER);
         }
-        syms = MemberSymbols::deferred(source[0].write(LazyRowSource::new(storage, records, strtab, globals)));
+        syms = MemberSymbols::deferred(source[0].write(LazyRowSource::scanned(storage, records, strtab, globals)));
     }
     Ok(syms)
 }

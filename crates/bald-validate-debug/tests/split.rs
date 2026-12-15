@@ -559,6 +559,7 @@ fn separated_pie_and_library_preserve_loaded_code_through_strip() {
             bald_validate_invocation::capture(dir, &spellings.split_whitespace().map(Into::into).collect::<Vec<_>>())
                 .unwrap();
         let verify = |data: &[u8], package: &[u8]| verify_dynamic(&cmd, &app, b"app.debug", data, Some(package));
+        verify_dynamic(&cmd, &app, b"app.debug", &debug, None).unwrap();
         verify(&debug, &stripped).unwrap();
         assert!(verify(&debug, &old).is_err());
         let image = bald_validate_elf::parse_pie(&debug).unwrap();

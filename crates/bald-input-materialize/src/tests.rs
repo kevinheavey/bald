@@ -70,7 +70,7 @@ fn one_and_two_workers_preserve_selected_order_prehashes_and_pipeline_origins() 
                     assert_eq!(parsed.name, "lib.a(live.o)");
                     assert_eq!(parsed.origin.rank(), 7);
                     assert_eq!(parsed.origin.archive_name_len(), 5);
-                    assert_eq!(parsed.origin.file_names(parsed.name), ("lib.a", Some("live.o")));
+                    assert_eq!(parsed.source().encoded_parts(), ("lib.a", Some("live.o")));
                     assert!(std::ptr::eq(parsed.gsym_meta, scan.symbols.metadata()));
                     if let Some(prepared) = prepared {
                         assert!(std::ptr::eq(parsed, prepared));

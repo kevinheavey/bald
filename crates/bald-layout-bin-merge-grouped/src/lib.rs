@@ -81,7 +81,7 @@ pub fn scan(par: &bald_par::Par, files: &[FileRef<'_>], merge_inputs: &[InputSec
     let Some(groups) = groups.into_iter().collect::<Option<Vec<Group>>>() else {
         return Ok(None);
     };
-    include!("publish.rs")
+    Ok(Some(include!("publish.rs")))
 }
 
 include!("scan_group.rs");

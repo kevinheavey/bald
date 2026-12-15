@@ -55,7 +55,7 @@ fn a34_implib_05_archive_index_names_each_symbol_once() {
 #[test]
 fn a34_implib_06_constant_import_name_alias_has_no_bare_alias() {
     let mut renamed = symbol("ren");
-    renamed.symbol = Some("f3".into());
+    renamed.target = Some(bald_pe_write_types::ExportTarget::Local("f3".into()));
     renamed.is_constant = true;
     renamed.renames =
         Some(Box::new(bald_pe_write_types::ExportRenames { import_name: Some("f3".into()), ..Default::default() }));

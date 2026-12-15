@@ -24,7 +24,6 @@ use bald_pe_extract_types::{
 };
 use bald_pe_library_machine::coff_data_machine;
 use bald_pe_write_plan::{SUBSYSTEM_CONSOLE, SUBSYSTEM_GUI};
-use std::sync::Arc;
 pub fn load<'link>(
     par: &bald_par::Par,
     input_context: &InputContext<'link>,
@@ -823,7 +822,6 @@ pub fn load<'link>(
         response.extend(fallbacks.requesters.iter().map(|(slot, _)| ("/defaultlib:", paths[*slot].clone())));
         response
     });
-    let symbol_names = bald_pe_driver_extract::finish(extraction_cache, fallbacks);
     if let Some(before) = native_before_lto.filter(|_| !lto.gnu_ld()) {
         inputs::order_lto_objects(&mut objects, |o| {
             if lto.is_generated(o.data) {
@@ -835,9 +833,10 @@ pub fn load<'link>(
             }
         });
     }
+    let (symbol_names, mut selected_objects) = bald_pe_driver_extract::finish(extraction_cache, fallbacks, objects);
     let retained_imports = if !request.gc_sections && lto.has_ir() && !imports.is_empty() {
         let selected: rustc_hash::FxHashSet<_> = imports.iter().map(|i| i.name.as_slice()).collect();
-        let aliases = coff::alternate_names(objects.iter().map(Arc::as_ref))?
+        let aliases = coff::alternate_names(selected_objects.objects())?
             .into_iter()
             .map(|(from, to)| (from.to_vec(), to.to_vec()))
             .collect();
@@ -845,27 +844,7 @@ pub fn load<'link>(
     } else {
         None
     };
-    let objects: Vec<_> = objects
-        .into_iter()
-        .map(|object| {
-            if !lto.is_summary(object.data) {
-                return Ok(object);
-            }
-            let bytes = if let Some((selected, aliases)) = &retained_imports {
-                lto.directive_view_with_imports(object.data, selected, aliases)?
-            } else {
-                lto.directive_view(object.data)
-            }
-            .unwrap();
-            let mut directives = coff::CoffObject::parse(object.name.clone(), bytes)?;
-            directives.origin = object.origin;
-            directives.lto_summary = true;
-            if lto.gnu_ld() {
-                directives.retain_gnu_directives();
-            }
-            Ok(Arc::new(directives))
-        })
-        .collect::<Result<Vec<_>>>()?;
+    selected_objects.replace_summaries(&lto, retained_imports.as_ref())?;
     drop(retained_imports);
     let lto_emitted = lto.take_emitted();
     let mut comdats = lto.take_comdats();
@@ -874,10 +853,10 @@ pub fn load<'link>(
         warnings.append(&mut comdats.strong.warnings);
     }
     let thin_paths = lto.into_thin_paths();
-    let mut objects: Vec<_> = objects
-        .into_iter()
+    let mut objects: Vec<_> = selected_objects
+        .into_owned()
         .map(|object| {
-            let mut object = Arc::into_inner(object).expect("live COFF input has unique ownership after extraction");
+            let mut object = object?;
             if let Some(selected) =
                 comdats.native.get_mut(&(object.data.as_ptr() as usize)).and_then(|rows| rows.pop_front())
             {

@@ -144,7 +144,7 @@ pub fn rewrite(
         .collect();
     fde_offsets.sort_by_key(|fde| fde.address);
     fde_offsets.dedup_by_key(|fde| fde.address);
-    let arch = image.head.arch();
+    let arch = image.head.arch64();
     let inputs = bald_macho_unwind_write::UnwindInfoInputs {
         arch,
         unwind_sec: OutputSectionId::from_usize_unchecked(out),

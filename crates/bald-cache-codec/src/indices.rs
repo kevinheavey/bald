@@ -30,7 +30,7 @@ pub fn decode<const N: usize>(bytes: &[u8]) -> Option<Vec<[usize; N]>> {
     if cursor.take(7)? != MAGIC || cursor.take(1)? != [N as u8] {
         return None;
     }
-    let count = cursor.count(N)?;
+    let count = cursor.bounded_count(core::num::NonZeroUsize::new(N)?)?;
     let payload = cursor.remaining();
     let mut position = 0;
     let mut rows = Vec::with_capacity(count);

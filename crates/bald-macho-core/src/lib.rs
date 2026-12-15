@@ -35,7 +35,28 @@ pub enum Arch {
     /// 32-bit ARM (armv7 family): 28-byte headers, 4-byte pointers.
     Arm,
 }
+/// Architectures with 64-bit load commands and relocation fields.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Arch64 {
+    Arm64,
+    X86_64,
+}
+impl Arch64 {
+    pub const fn arch(self) -> Arch {
+        match self {
+            Self::Arm64 => Arch::Arm64,
+            Self::X86_64 => Arch::X86_64,
+        }
+    }
+}
 impl Arch {
+    pub const fn as_64(self) -> Option<Arch64> {
+        match self {
+            Arch::Arm64 => Some(Arch64::Arm64),
+            Arch::X86_64 => Some(Arch64::X86_64),
+            Arch::Arm => None,
+        }
+    }
     pub fn from_cputype(ct: i32) -> Option<Arch> {
         match ct {
             CPU_TYPE_ARM64 => Some(Arch::Arm64),
@@ -79,7 +100,7 @@ impl Arch {
     }
     /// Whether headers and pointers are the 64-bit forms.
     pub const fn is_64(self) -> bool {
-        !matches!(self, Arch::Arm)
+        self.as_64().is_some()
     }
     /// Pointer width in bytes: GOT, thread-pointer and selector slots.
     pub const fn ptr_size(self) -> u64 {

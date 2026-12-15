@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-coff-types.workspace = true
 bald-par.workspace = true
 bald-binary-read.workspace = true
 bald-pe-write-reloc.workspace = true

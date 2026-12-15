@@ -32,7 +32,7 @@ fn original_strong_ir_binding_strengthens_only_existing_native_weak_uses() {
             bytes[421] = 2;
             let object =
                 bald_test_support_par::par(|par| parse_object(par, &storage, "archive.a(member.o)", &bytes)).unwrap();
-            object.origin = object.origin.with_archive_name_len(9).with_rank(19).with_extraction_order(4);
+            object.origin = object.origin.with_archive_name_len(9).with_rank(19).try_with_load_order(4, true).unwrap();
             let original_data = object.data.as_ptr();
             let original_origin = object.origin;
             let mut inputs = [RawInput::Object(object)];

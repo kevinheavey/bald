@@ -370,13 +370,14 @@ mod whole_section_tests {
         ] {
             deletions.insert(
                 section,
-                SectionDels::with_rebase(
+                SectionDels::try_with_rebase(
                     ranges,
                     vec![
                         (0, bald_layout_placement::RebaseKind::RiscvGp),
                         (24, bald_layout_placement::RebaseKind::RiscvTp),
                     ],
-                ),
+                )
+                .unwrap(),
             );
             let size = 32u64.saturating_sub(deletions.total(section));
             assert_eq!(size, expected);

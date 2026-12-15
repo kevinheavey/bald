@@ -39,7 +39,8 @@ fn s390x_insert_before_bss_keeps_inserted_data_below_edata() {
     let t = TestDir::new();
     assemble_with(
         &t,
-        &["s390x-linux-gnu-as"],
+        "s390x-linux-gnu-as",
+        &[],
         "z",
         "\t.text\n\t.globl _start\n_start:\n\tlarl %r2,_edata\n\tlarl %r3,_end\n1:\tclgr %r2,%r3\n\tjhe 2f\n\
          \tmvi 0(%r2),0\n\tla %r2,1(%r2)\n\tj 1b\n2:\tlarl %r1,hook_tab\n\tllgc %r2,7(%r1)\n\tlghi %r1,1\n\tsvc 0\n\
@@ -70,7 +71,8 @@ fn gnu_arm_exidx_followed_by_other_inputs_in_one_output_section_links() {
     // What gcc -O1 -funwind-tables -mthumb emits for two small functions.
     assemble_with(
         &t,
-        &["arm-linux-gnueabihf-as"],
+        "arm-linux-gnueabihf-as",
+        &[],
         "f",
         "\t.syntax unified\n\t.thumb\n\t.text\n\t.globl g\n\t.type g,%function\n\t.thumb_func\n\
          g:\t.fnstart\n\tldr r3, =k\n\tand r0, r0, #3\n\tldr r0, [r3, r0, lsl #2]\n\tbx lr\n\t.fnend\n\t.size g, .-g\n\
@@ -110,7 +112,8 @@ fn aarch64_empty_bss_keeps_the_arm_bss_aliases_at_the_data_end() {
     let t = TestDir::new();
     assemble_with(
         &t,
-        &["aarch64-linux-gnu-as"],
+        "aarch64-linux-gnu-as",
+        &[],
         "n",
         "\t.text\n\t.globl _start\n_start:\tb _start\n\t.data\n\t.globl dv\ndv:\t.word 7\n",
     );

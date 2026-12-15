@@ -37,7 +37,7 @@ pub(super) fn parse<'a, const WIDTH: usize>(
     if expected == 0 {
         return Some(&[]);
     }
-    let count = c.count(WIDTH)?;
+    let count = c.count::<WIDTH>()?;
     if count != expected {
         return None;
     }

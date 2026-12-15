@@ -218,14 +218,14 @@ impl Snapshot {
         let mut input = Cursor::new(bytes.strip_prefix(MAGIC.as_slice())?);
         let uuid = input.array()?;
         let generation = input.array()?;
-        let unsigned_hashes = (0..input.count(32)?).map(|_| input.array()).collect::<Option<Vec<_>>>()?;
+        let unsigned_hashes = (0..input.count::<32>()?).map(|_| input.array()).collect::<Option<Vec<_>>>()?;
         let debug_map = DebugMap {
             image: input.array()?,
-            names: (0..input.count(24)?)
+            names: (0..input.count::<24>()?)
                 .map(|_| Some(DebugName { at: input.word()?, whole: input.word()?, path: input.word()? }))
                 .collect::<Option<Vec<_>>>()?,
         };
-        let direct_files = (0..input.count(8)?)
+        let direct_files = (0..input.count::<8>()?)
             .map(|_| match input.word()? {
                 u64::MAX => Some(None),
                 index => Some(Some(usize::try_from(index).ok()?)),
@@ -247,7 +247,7 @@ impl Snapshot {
                 let kind = match input.word()? {
                     0 => {
                         let symbols = input.word()?;
-                        for _ in 0..input.count(8)? {
+                        for _ in 0..input.count::<8>()? {
                             let key = input.word()?;
                             if providers.as_slice().last().is_some_and(|&old| old >= key) {
                                 return None;
@@ -263,7 +263,7 @@ impl Snapshot {
                             let windows = input.word()?;
                             let patchable = input.word()? != 0;
                             // Atoms are most of a snapshot: decode each section's in one pass.
-                            let count = input.count(24)?;
+                            let count = input.count::<24>()?;
                             let word = |bytes: &[u8]| u64::from_le_bytes(bytes.try_into().unwrap_or_default());
                             let atoms = (input.take(count * 24)?.as_chunks::<24>().0.iter())
                                 .map(|atom| AtomRecord {

@@ -39,7 +39,10 @@ fn only_owned_error_limits_replace_the_winning_value_and_error() {
         }
         assert_eq!(state.pe.lld_link, selected);
         assert_eq!(state.diagnostics.args.error_limit, expected_limit);
-        assert_eq!(state.coff_limit_error.as_deref(), invalid);
+        assert_eq!(
+            state.coff_limit_error.as_ref().map(|operand| operand.parts()),
+            invalid.and_then(|word| word.split_once(':'))
+        );
         kani::cover!(owned && had_error && value == Some(0));
         kani::cover!(!owned && !named && !selected && word.starts_with('-'));
     }

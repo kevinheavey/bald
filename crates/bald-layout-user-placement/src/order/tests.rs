@@ -1,5 +1,7 @@
 use super::*;
 
+const PAGE: u64 = 4096;
+
 fn signature(segments: Vec<Segment>) -> Vec<[u64; 9]> {
     segments
         .into_iter()
@@ -34,8 +36,8 @@ fn streaming_matches_collected_for_segment_boundaries() {
                 });
             }
             assert_eq!(
-                signature(load_segments(&items, 4096, &positions)),
-                signature(collected_segments(&items, 4096, &positions))
+                signature(load_segments(&items, PAGE, &positions)),
+                signature(collected_segments(&items, &positions))
             );
         }
     }
@@ -57,14 +59,14 @@ fn tls_bss_does_not_split_a_load_or_extend_its_range() {
         })
         .collect();
     assert_eq!(
-        signature(load_segments(&items, 4096, &positions)),
+        signature(load_segments(&items, PAGE, &positions)),
         vec![[u64::from(PF_R), 1, 3, 0x400010, 0x400010, 0x1010, 16, 48, 0]]
     );
 }
 
 // Frozen pre-optimization algorithm: differential oracle for the streaming
 // iterator's consumption at every file-backed/NOBITS/permission boundary.
-fn collected_segments(items: &[Item], page: u64, positions: &FxHashMap<OutputSectionId, usize>) -> Vec<Segment> {
+fn collected_segments(items: &[Item], positions: &FxHashMap<OutputSectionId, usize>) -> Vec<Segment> {
     let items: Vec<&Item> = items.iter().filter(|item| !item.tbss).collect();
     let pos = |item: &Item| item.section.map_or(0, |id| positions[&id]);
     let mut segments = Vec::new();
@@ -78,7 +80,7 @@ fn collected_segments(items: &[Item], page: u64, positions: &FxHashMap<OutputSec
             last: pos(first),
             vaddr: first.addr,
             paddr: first.addr,
-            offset: if first.nobits { first.addr % page } else { first.offset },
+            offset: if first.nobits { first.addr % PAGE } else { first.offset },
             filesz: if first.nobits { 0 } else { first.size },
             memsz: first.size,
             align: 0,

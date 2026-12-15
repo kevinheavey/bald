@@ -231,7 +231,7 @@ pub fn load<'a>(
     let rank = u32::try_from(loc.0)?;
     let arrival = gnu.map(|gnu| gnu.loaded(frontier.event())).transpose()?.unwrap_or(0);
     let object = if let Some(object) = caches.objects.get_mut(&key.object_key()) {
-        set_origin(object, length, rank, arrival);
+        set_origin(object, length, rank, arrival)?;
         object.clone()
     } else {
         let name = match thin_path {
@@ -247,7 +247,7 @@ pub fn load<'a>(
                 None if archive.lazy_object => caches.lto.parse(par, name, bytes)?,
                 None => caches.lto.parse_archive(par, name, bytes, &paths[loc.0], datas[loc.0], loc.1)?,
             };
-        set_origin(&mut object, length, rank, arrival);
+        set_origin(&mut object, length, rank, arrival)?;
         caches.objects.insert(key.object_key(), object.clone());
         object
     };
@@ -400,15 +400,16 @@ where
     }
 }
 
-fn set_origin(object: &mut ParsedCoff<'_>, length: u32, rank: u32, arrival: u32) {
+fn set_origin(object: &mut ParsedCoff<'_>, length: u32, rank: u32, arrival: u32) -> Result<()> {
     if object.origin.archive_name_len() != length
         || object.origin.rank() != rank
         || arrival != 0 && object.origin.load_order() != arrival
     {
         let mut origin = object.origin.with_archive_name_len(length).with_rank(rank);
         if arrival != 0 {
-            origin = origin.with_load_order(arrival, true);
+            origin = origin.try_with_load_order(arrival as usize, true).context("PE load order exceeds 31 bits")?;
         }
         Arc::make_mut(object).origin = origin;
     }
+    Ok(())
 }

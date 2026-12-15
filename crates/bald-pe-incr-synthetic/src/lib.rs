@@ -256,7 +256,7 @@ impl<'a> Guard<'a> {
             }
         }
         let mut slots = Vec::new();
-        for _ in 0..c.count(8)? {
+        for _ in 0..c.count::<8>()? {
             let start = u32::from_le_bytes(c.array()?);
             let end = u32::from_le_bytes(c.array()?);
             if start == 0 || start >= end {
@@ -268,7 +268,7 @@ impl<'a> Guard<'a> {
             return None;
         }
         let mut delay = Vec::new();
-        for _ in 0..c.count(8)? {
+        for _ in 0..c.count::<8>()? {
             let row = (u32::from_le_bytes(c.array()?), u32::from_le_bytes(c.array()?));
             if row.0 == 0 || row.1 == 0 {
                 return None;
@@ -282,7 +282,7 @@ impl<'a> Guard<'a> {
         let mut owners: [BTreeMap<u32, Rows<'a>>; 5] = std::array::from_fn(|_| BTreeMap::new());
         let mut counts: [BTreeMap<u32, u32>; 5] = std::array::from_fn(|_| BTreeMap::new());
         for kind in 0..5 {
-            for _ in 0..c.count(32)? {
+            for _ in 0..c.count::<32>()? {
                 let owner = u32::from_le_bytes(c.array()?);
                 let hash = c.array()?;
                 let count = u32::from_le_bytes(c.array()?);
@@ -292,7 +292,7 @@ impl<'a> Guard<'a> {
                 }
                 owners[kind].insert(owner, Rows { hash, count, data });
             }
-            for _ in 0..c.count(8)? {
+            for _ in 0..c.count::<8>()? {
                 let rva = u32::from_le_bytes(c.array()?);
                 let count = u32::from_le_bytes(c.array()?);
                 if counts[kind].last_key_value().is_some_and(|(&old, _)| old >= rva) {
@@ -302,10 +302,10 @@ impl<'a> Guard<'a> {
             }
         }
         let mut pending = BTreeMap::new();
-        for _ in 0..c.count(24)? {
+        for _ in 0..c.count::<24>()? {
             let key = u128::from_le_bytes(c.array()?);
             let mut users = Vec::new();
-            for _ in 0..c.count(4)? {
+            for _ in 0..c.count::<4>()? {
                 users.push(u32::from_le_bytes(c.array()?));
             }
             if users.is_empty()
@@ -317,14 +317,14 @@ impl<'a> Guard<'a> {
             pending.insert(key, users);
         }
         let mut cf_owners = Vec::new();
-        for _ in 0..c.count(4)? {
+        for _ in 0..c.count::<4>()? {
             cf_owners.push(u32::from_le_bytes(c.array()?));
         }
         if cf_owners.windows(2).any(|w| w[0] >= w[1]) {
             return None;
         }
         let mut untyped = Vec::new();
-        for _ in 0..c.count(16)? {
+        for _ in 0..c.count::<16>()? {
             untyped.push(u128::from_le_bytes(c.array()?));
         }
         if untyped.windows(2).any(|w| w[0] >= w[1]) {

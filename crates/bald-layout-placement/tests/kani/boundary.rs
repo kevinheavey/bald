@@ -7,7 +7,7 @@ fn align_interval_counts_only_surviving_bytes() {
     let (first, second) = (u64::from(a), u64::from(b));
     let (mid, tail) = (first + u64::from(n), second + u64::from(m));
     kani::assume(mid <= second && tail <= u64::from(u32::MAX));
-    let table = SectionDels::new(vec![(a, n), (b, m)]);
+    let table = SectionDels::try_new(vec![(a, n), (b, m)]).unwrap();
     let (lo, hi): (u64, u64) = kani::any();
     kani::assume(lo <= hi);
 

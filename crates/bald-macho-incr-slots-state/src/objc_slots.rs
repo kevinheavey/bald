@@ -55,14 +55,14 @@ impl Slots {
         let table = self.0.as_ref()?;
         Some(table.slots[table.index(stub)?])
     }
-    pub fn count(&mut self, refs: impl Iterator<Item = u64>) {
+    pub fn count(&mut self, refs: impl Iterator<Item = u64>) -> Option<()> {
         for stub in refs {
-            let t = self.0.as_mut().expect("selector references require stubs");
-            let i = t.index(stub).expect("selector stub belongs to the table");
+            let t = self.0.as_mut()?;
+            let i = t.index(stub)?;
             let users = &mut t.slots[i].users;
-            users.live += 1;
-            users.strong += 1;
+            *users = Users { live: users.live.checked_add(1)?, strong: users.strong.checked_add(1)? };
         }
+        Some(())
     }
 }
 
@@ -72,14 +72,17 @@ mod tests {
     #[test]
     fn lookup_requires_a_real_stub() {
         assert!(Slots::default().get(8).is_none());
+        assert!(Slots::default().count([8].into_iter()).is_none());
+        assert_eq!(Slots::default().count(std::iter::empty()), Some(()));
         let mut table = Slots::ordered(
             13.try_into().unwrap(),
             [32, 45].into_iter().map(|stub| ObjcSlot { stub, selref: 8, string: 16, span: 8, users: Users::default() }),
         );
         for addr in [0, 31, 33, 44, 46, 58] {
             assert!(table.get(addr).is_none());
+            assert!(table.count([addr].into_iter()).is_none());
         }
-        table.count([45, 45].into_iter());
+        table.count([45, 45].into_iter()).unwrap();
         assert_eq!(table.get(45).unwrap().users, Users::selectors(2));
         assert_eq!(Users::unpack(u64::from(u32::MAX)).strong, 0);
     }

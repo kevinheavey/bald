@@ -135,3 +135,14 @@ fn gnu_probe_references_and_definitions_do_not_change_ordinary_strong_demand() {
     assert_eq!(undefined, [b"probe_only".as_slice()]);
     assert!(facts.is_some(), "LLD's ordinary original-IR accounting is unchanged");
 }
+
+#[test]
+fn larger_common_prevails_at_a_nonzero_symbol_index() {
+    let mut files = claimed();
+    files[0].symbols.push(symbol("s0", LDPK_COMMON));
+    files[1].mode = ClaimMode::Loaded;
+    files[0].symbols[1].size = 32;
+    let result = build_resolutions(&files, &NativeSymbols::default(), options()).unwrap();
+    assert_eq!(result.rows()[0].1[1], LDPR_PREVAILING_DEF_IRONLY);
+    assert_eq!(result.rows()[1].1[0], LDPR_PREEMPTED_IR);
+}

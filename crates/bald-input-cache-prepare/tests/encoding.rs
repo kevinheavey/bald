@@ -85,7 +85,7 @@ fn direct_encoding_matches_the_existing_wire_bytes_and_bounds_memory() {
                     Vec::new()
                 };
                 let geometry =
-                    OutputGeometry { incremental, slots: true, has_dynsym, symtab_off: 123, dynsym_off: 456 };
+                    OutputGeometry { incremental, slots: true, symtab_off: 123, dynsym_off: has_dynsym.then_some(456) };
                 let fingerprint = fingerprint_for_cache(
                     &data,
                     incremental,
@@ -104,7 +104,7 @@ fn direct_encoding_matches_the_existing_wire_bytes_and_bounds_memory() {
                     data: &data,
                     has_dynsym,
                     symtab_off: geometry.symtab_off,
-                    dynsym_off: geometry.dynsym_off,
+                    dynsym_off: geometry.dynsym_off.unwrap_or(0),
                     opaque: false,
                 })
                 .unwrap();
@@ -132,7 +132,7 @@ fn direct_encoding_matches_the_existing_wire_bytes_and_bounds_memory() {
 fn borrowed_inputs_encode_eagerly_and_keep_symbol_size_dependencies() {
     let data = object(513, true);
     let record = record(&data);
-    let geometry = OutputGeometry { incremental: true, slots: true, has_dynsym: false, symtab_off: 123, dynsym_off: 0 };
+    let geometry = OutputGeometry { incremental: true, slots: true, symtab_off: 123, dynsym_off: None };
     for immutable in [false, true] {
         let (prepared, sized) = fresh(&record, &data, geometry, immutable).unwrap();
         assert!(sized);
@@ -165,9 +165,9 @@ fn a_blob_moved_to_another_placement_is_that_placements_encoding() {
             symtab_slots: &record.sym_slots,
             dynsym_slots: &record.dynsym_slots,
             fde_slots: &record.fde_slots,
-            has_dynsym: geometry.has_dynsym,
+            has_dynsym: geometry.dynsym_off.is_some(),
             symtab_off: geometry.symtab_off,
-            dynsym_off: geometry.dynsym_off,
+            dynsym_off: geometry.dynsym_off.unwrap_or(0),
         }
     }
     for (relocations, sized, progbits_eh_frame) in [(0, false, false), (513, false, true), (513, true, false)] {
@@ -194,8 +194,13 @@ fn a_blob_moved_to_another_placement_is_that_placements_encoding() {
                 before.dynsym_slots.push(SymbolSlot::new(SymbolId::from_u32(1), DynamicSymbolId::from_u32(4)));
                 after.dynsym_slots.push(SymbolSlot::new(SymbolId::from_u32(1), DynamicSymbolId::from_u32(5)));
             }
-            let was = OutputGeometry { incremental: true, slots: false, has_dynsym, symtab_off: 123, dynsym_off: 456 };
-            let now = OutputGeometry { symtab_off: 999, dynsym_off: 888, ..was };
+            let was = OutputGeometry {
+                incremental: true,
+                slots: false,
+                symtab_off: 123,
+                dynsym_off: has_dynsym.then_some(456),
+            };
+            let now = OutputGeometry { symtab_off: 999, dynsym_off: has_dynsym.then_some(888), ..was };
             let old = encode(&before, &data, was);
             // Moved, its unwind entry dropped; or its section dropped too.
             for offset in [0x8000, u64::MAX] {

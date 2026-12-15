@@ -26,8 +26,8 @@ fn main() {
         let mut old = previous::Expression::read(&mut Reader::new(&bytes), true).unwrap();
         old.bind(&symbols, 8).unwrap();
         let old = previous::Element { ty: 0x70, values: vec![old] };
-        let mut new = current::Expression::read(&mut Reader::new(&bytes), true).unwrap();
-        new.bind(&symbols, 8).unwrap();
+        let new = current::Expression::read(&mut Reader::new(&bytes), true).unwrap();
+        let new = new.bind(&symbols, 8).unwrap();
         let new = current::Element { ty: 0x70, values: vec![new] };
         for emit_only in [false, true] {
             let mut samples = [Vec::new(), Vec::new()];
@@ -52,10 +52,9 @@ fn main() {
                         } else if emit_only {
                             new.write(&mut out, black_box(&types), |i| Ok(i + 8192)).unwrap();
                         } else {
-                            let mut value =
-                                current::Expression::read(&mut Reader::new(black_box(&bytes)), true).unwrap();
+                            let value = current::Expression::read(&mut Reader::new(black_box(&bytes)), true).unwrap();
                             value.validate_indices(8, 8, 8).unwrap();
-                            value.bind(&symbols, 8).unwrap();
+                            let value = value.bind(&symbols, 8).unwrap();
                             current::Element { ty: 0x70, values: vec![value] }
                                 .write(&mut out, &types, |i| Ok(i + 8192))
                                 .unwrap();

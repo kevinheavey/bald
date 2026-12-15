@@ -39,10 +39,12 @@ pub fn record_slots<'link>(
 ) {
     use bald_input_cache_types::SymbolSlot;
     use bald_input_types::{SymbolId, SymbolTableId};
-    let SymtabPlan { local_chunks, local_idxs, global_origins, .. } = symtab;
+    let local_chunks = &symtab.local_chunks;
+    let global_origins = symtab.global_origins();
     let mut per_file: Vec<Vec<SymbolSlot<SymbolTableId>>> = vec![Vec::new(); files.len()];
     let mut entry = 1u32;
-    for (fi, idxs) in local_idxs.iter().enumerate() {
+    for (fi, chunk) in local_chunks.iter().enumerate() {
+        let idxs = symtab.local_indices(fi);
         // --emit-relocs appends synthetic section symbols after the input files.
         if files.get(fi).is_some_and(|file| file.cache_record.is_some()) {
             for (k, &in_idx) in idxs.iter().enumerate() {
@@ -56,7 +58,7 @@ pub fn record_slots<'link>(
             // rewrites that name.
             let object = files[fi];
             if idxs.is_empty()
-                && local_chunks[fi].first().is_some_and(|(symbol, _)| symbol.st_info == bald_elf_types::STT_FILE)
+                && chunk.first().is_some_and(|(symbol, _)| symbol.st_info == bald_elf_types::STT_FILE)
                 && !object.symbols[..object.first_global.min(object.symbols.len())]
                     .iter()
                     .any(|symbol| symbol.sym_type() == bald_elf_types::STT_FILE)
@@ -64,7 +66,7 @@ pub fn record_slots<'link>(
                 per_file[fi].push(SymbolSlot::new(SymbolId::from_u32(0), SymbolTableId::from_u32(entry)));
             }
         }
-        entry += local_chunks[fi].len() as u32;
+        entry += chunk.len() as u32;
     }
     for (k, origin) in global_origins.iter().enumerate() {
         if let Some(origin) = origin
@@ -124,7 +126,8 @@ pub fn folds<'link>(
     let defined_in_fold = |file: usize, symbol: usize| {
         files[file].symbols.get(symbol).is_some_and(|symbol| is_folded(file, usize::from(symbol.st_shndx)))
     };
-    let SymtabPlan { local_chunks, local_idxs, global_origins, .. } = symtab;
+    let local_chunks = &symtab.local_chunks;
+    let global_origins = symtab.global_origins();
     // Each file's first `.symtab` entry. A large link folds hundreds of
     // thousands of sections, whose names take 100 ms to hash on one thread.
     let mut first = Vec::with_capacity(files.len());
@@ -135,7 +138,7 @@ pub fn folds<'link>(
     }
     let per_file = |(file, &object): (usize, &bald_input_types::FileRef<'link>)| {
         let entry = first[file];
-        let indices = local_idxs.get(file).copied().unwrap_or_default();
+        let indices = symtab.local_indices(file);
         let locals = indices.iter().enumerate().filter(|&(_, &index)| defined_in_fold(file, index as usize));
         let symbols: Vec<u32> = locals.map(|(k, _)| entry + k as u32).collect();
         // The globals `.symtab` leaves out with their folded sections, each

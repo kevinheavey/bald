@@ -11,9 +11,9 @@ use anyhow::{Context, Result, bail};
 use bald_elf_abi::{Ehdr, Ehdr32, Rela, Shdr, Shdr32, Sym32};
 use bald_elf_arm::{EXIDX_CANTUNWIND, R_ARM_PREL31};
 use bald_elf_types::{
-    Arch, EI_OSABI, ELF_MAGIC, ELFCLASS32, ELFCLASS64, ELFDATA2LSB, ELFOSABI_GNU, ET_REL, EV_CURRENT, SHF_EXECINSTR,
-    SHF_GROUP, SHF_INFO_LINK, SHF_LINK_ORDER, SHN_LORESERVE, SHN_XINDEX, SHT_GROUP, SHT_LLVM_CALL_GRAPH_PROFILE,
-    SHT_PROGBITS, SHT_STRTAB, SHT_SYMTAB, SHT_SYMTAB_SHNDX,
+    Arch, EI_OSABI, ELF_MAGIC, ELFCLASS32, ELFCLASS64, ELFDATA2LSB, ELFOSABI_GNU, ET_REL, EV_CURRENT, RelocFormat,
+    SHF_EXECINSTR, SHF_GROUP, SHF_INFO_LINK, SHF_LINK_ORDER, SHN_LORESERVE, SHN_XINDEX, SHT_GROUP,
+    SHT_LLVM_CALL_GRAPH_PROFILE, SHT_PROGBITS, SHT_STRTAB, SHT_SYMTAB, SHT_SYMTAB_SHNDX,
 };
 use bald_error::implementation::{integer_context as integer, io_context_message as io_msg};
 use bald_input_storage::LinkStorage;
@@ -26,7 +26,7 @@ use bald_output_rel_copy::bounds::{add, output_range};
 use bald_output_rel_copy::image::Image;
 use bald_output_rel_copy::tombstones::write as write_tombstones;
 use bald_output_rel_plan::{RelPlan, plan as plan_relocatable};
-use bald_output_rel_tables::{Encoding, SectionNames, build_section_names, entry_size};
+use bald_output_rel_tables::{Encoding, SectionNames, build_section_names};
 use bald_resolve_types::Resolution;
 use bytemuck::Zeroable;
 use std::path::Path;
@@ -63,10 +63,7 @@ struct OutputLayout {
     crel: Vec<Vec<u8>>,
     payload: PayloadLayout,
     tables: TableOffsets,
-    class32: bool,
-    /// i386's REL rather than RELA (RV32 is ELFCLASS32 and RELA).
-    rel: bool,
-    relocation_entry_size: u64,
+    arch: Arch,
     section_count: usize,
     section_name_table_index: usize,
     needs_extended_indices: bool,
@@ -77,7 +74,7 @@ struct OutputLayout {
 impl OutputLayout {
     #[inline]
     fn encoding(&self, index: usize, section: &OutputSection) -> Encoding<'_> {
-        Encoding::for_section(&self.crel, index, self.rel, section.sh_type)
+        Encoding::for_section(&self.crel, index, self.arch, section.sh_type)
     }
 }
 
@@ -94,7 +91,6 @@ fn layout_payload(
     outsecs: &[OutputSection],
     plan: &mut RelPlan,
     arch: Arch,
-    relocation_entry_size: u64,
     stack_note: bool,
     crel: &[Vec<u8>],
 ) -> Result<PayloadLayout> {
@@ -137,11 +133,9 @@ fn layout_payload(
             indices[index] = Some(next);
         }
         next = next.checked_add(1).context("relocation-section index exceeds u32")?;
-        let size = if let Encoding::Crel(bytes) = Encoding::for_section(crel, index, !arch.uses_rela(), section.sh_type)
-        {
-            bytes.len() as u64
-        } else {
-            byte_size(entries.len(), entry_size(relocation_entry_size, arch.is_32bit(), section), "relocation table")?
+        let size = match Encoding::for_section(crel, index, arch, section.sh_type) {
+            Encoding::Crel(bytes) => bytes.len() as u64,
+            Encoding::Fixed(format) => byte_size(entries.len(), format as u64, "relocation table")?,
         };
         offset = add(offset, size, "relocation table layout")?;
     }
@@ -171,11 +165,9 @@ fn layout_output(
     stack_note: bool,
     crel: Vec<Vec<u8>>,
 ) -> Result<OutputLayout> {
-    let (class32, rel) = (arch.is_32bit(), !arch.uses_rela());
     let needs_extended_indices = plan.sym_xindex.is_some();
-    let relocation_entry_size = arch.reloc_entry_size();
-    let names = build_section_names(outsecs, &plan.out_relas, rel, needs_extended_indices, &crel)?;
-    let payload = layout_payload(outsecs, plan, arch, relocation_entry_size, stack_note, &crel)?;
+    let names = build_section_names(outsecs, &plan.out_relas, arch, needs_extended_indices, &crel)?;
+    let payload = layout_payload(outsecs, plan, arch, stack_note, &crel)?;
 
     let symbol_offset = align_up(payload.end, 8, "symbol table")?;
     let symbol_size = byte_size(plan.syms.len(), sym_size(arch), "symbol table")?;
@@ -226,9 +218,7 @@ fn layout_output(
             section_headers: section_header_offset,
             total,
         },
-        class32,
-        rel,
-        relocation_entry_size,
+        arch,
         section_count,
         section_name_table_index,
         needs_extended_indices,
@@ -287,19 +277,10 @@ fn write_payload_tables(
             .relocations
             .get(section_index)
             .context("relocation table layout is missing an output section")?;
-        if let Encoding::Crel(bytes) = layout.encoding(section_index, &outsecs[section_index]) {
-            copy_output(out, offset, bytes, "CREL relocation table")?;
-            continue;
+        match layout.encoding(section_index, &outsecs[section_index]) {
+            Encoding::Crel(bytes) => copy_output(out, offset, bytes, "CREL relocation table")?,
+            Encoding::Fixed(format) => bald_output_rel_tables::write_relocations(out, offset, relocations, format)?,
         }
-        bald_output_rel_tables::write_relocations(
-            out,
-            offset,
-            relocations,
-            &outsecs[section_index],
-            layout.class32,
-            layout.rel,
-            layout.relocation_entry_size,
-        )?;
     }
     for (group, &group_offset) in plan.groups.iter().zip(&layout.payload.group_offsets) {
         let mut offset = group_offset;
@@ -312,7 +293,7 @@ fn write_payload_tables(
     }
 
     let narrowed: Vec<Sym32>;
-    let symbols: &[u8] = if layout.class32 {
+    let symbols: &[u8] = if layout.arch.is_32bit() {
         narrowed = plan.syms.iter().map(Sym32::try_from).collect::<std::result::Result<_, _>>()?;
         bytemuck::cast_slice(&narrowed)
     } else {
@@ -336,13 +317,14 @@ fn write_payload_tables(
 
 fn write_elf_header(
     layout: &OutputLayout,
-    (arch, output_machine, e_flags, osabi): (Arch, u16, u32, u8),
+    (output_machine, e_flags, osabi): (u16, u32, u8),
     out: &mut Image,
     entry: u64,
 ) -> Result<()> {
+    let arch = layout.arch;
     let mut ident = [0u8; 16];
     ident[..4].copy_from_slice(&ELF_MAGIC);
-    ident[4] = if layout.class32 { ELFCLASS32 } else { ELFCLASS64 };
+    ident[4] = if arch.is_32bit() { ELFCLASS32 } else { ELFCLASS64 };
     ident[5] = ELFDATA2LSB;
     ident[6] = EV_CURRENT;
     ident[EI_OSABI] = osabi;
@@ -367,7 +349,7 @@ fn write_elf_header(
             layout.section_name_table_index as u16
         },
     };
-    if layout.class32 {
+    if arch.is_32bit() {
         let header = Ehdr32::try_from(&header)?;
         copy_output(out, 0, bytemuck::bytes_of(&header), "ELF header")
     } else {
@@ -447,7 +429,6 @@ fn append_relocation_headers(
     bin: &Bin<'_>,
     plan: &RelPlan,
     layout: &OutputLayout,
-    arch: Arch,
     headers: &mut Vec<Shdr>,
 ) -> Result<()> {
     let outsecs = &bin.outsecs.secs;
@@ -464,9 +445,7 @@ fn append_relocation_headers(
         let kind = encoding.section_type();
         let (align, width) = match encoding {
             Encoding::Crel(_) => (1, 1),
-            Encoding::Rel | Encoding::Rela => {
-                (arch.word_size(), entry_size(layout.relocation_entry_size, layout.class32, output_section))
-            }
+            Encoding::Fixed(format) => (layout.arch.word_size(), format as u64),
         };
         let offset = layout.payload.relocations[index];
         headers.push(Shdr {
@@ -486,7 +465,8 @@ fn append_relocation_headers(
     Ok(())
 }
 
-fn append_table_headers(plan: &RelPlan, layout: &OutputLayout, arch: Arch, headers: &mut Vec<Shdr>) -> Result<()> {
+fn append_table_headers(plan: &RelPlan, layout: &OutputLayout, headers: &mut Vec<Shdr>) -> Result<()> {
+    let arch = layout.arch;
     let symbol_table_index = layout.payload.symbol_table_index;
     headers.push(Shdr {
         sh_name: layout.names.symbols,
@@ -536,7 +516,6 @@ fn write_section_headers(
     bin: &Bin<'_>,
     plan: &RelPlan,
     layout: &OutputLayout,
-    arch: Arch,
     lld: bool,
     out: &mut Image,
 ) -> Result<()> {
@@ -553,8 +532,8 @@ fn write_section_headers(
             }
         }
     }
-    append_relocation_headers(bin, plan, layout, arch, &mut headers)?;
-    append_table_headers(plan, layout, arch, &mut headers)?;
+    append_relocation_headers(bin, plan, layout, &mut headers)?;
+    append_table_headers(plan, layout, &mut headers)?;
     // Section header zero carries ELF values outside the reserved u16 range.
     if layout.section_count >= SHN_LORESERVE as usize {
         headers[0].sh_size = layout.section_count as u64;
@@ -567,7 +546,7 @@ fn write_section_headers(
         bail!("relocatable output planned {} section headers but built {}", layout.section_count, headers.len());
     }
     let narrowed: Vec<Shdr32>;
-    let bytes: &[u8] = if layout.class32 {
+    let bytes: &[u8] = if layout.arch.is_32bit() {
         narrowed = headers.iter().map(Shdr32::try_from).collect::<std::result::Result<_, _>>()?;
         bytemuck::cast_slice(&narrowed)
     } else {
@@ -576,13 +555,7 @@ fn write_section_headers(
     copy_output(out, layout.tables.section_headers, bytes, "section-header table")
 }
 
-fn clear_alignment_gaps(
-    out: &mut Image,
-    bin: &Bin<'_>,
-    plan: &RelPlan,
-    layout: &OutputLayout,
-    arch: Arch,
-) -> Result<()> {
+fn clear_alignment_gaps(out: &mut Image, bin: &Bin<'_>, plan: &RelPlan, layout: &OutputLayout) -> Result<()> {
     if !out.sparse {
         return Ok(());
     }
@@ -591,6 +564,7 @@ fn clear_alignment_gaps(
         spans.push(output_range(out.len(), offset, usize::try_from(size)?, "occupied partial output")?);
         Ok(())
     };
+    let arch = layout.arch;
     add(0, ehdr_size(arch))?;
     for (section, &offset) in bin.outsecs.secs.iter().zip(&layout.payload.sections) {
         if !section.is_nobits() {
@@ -711,7 +685,7 @@ pub fn write<'link>(
     let recorder = output.compress.is_none().then_some(output.cache);
     let (data, compress, note_offsets) = (output.script_data, output.compress, output.note_offsets);
     let (mut file, mut output) = create_output(&output, layout.tables.total)?;
-    clear_alignment_gaps(&mut output, bin, &plan, &layout, arch)?;
+    clear_alignment_gaps(&mut output, bin, &plan, &layout)?;
     bald_output_rel_copy::copy(
         files,
         bin,
@@ -727,7 +701,7 @@ pub fn write<'link>(
         copy_output(&mut output, layout.payload.sections[table] + at + 4, &cantunwind, ".ARM.exidx entry")?;
     }
     if !options.lld {
-        merge_sframe(bin, &mut plan, &layout, arch, &mut output)?;
+        merge_sframe(bin, &mut plan, &layout, &mut output)?;
     }
     if !data.is_empty() || !bin.script_fills.is_empty() {
         bald_layout_script_output::apply_relocatable_bytes(
@@ -741,7 +715,7 @@ pub fn write<'link>(
     // SH-4 is RELA in form, but its objects keep the addend in place like
     // REL and say 0 in the record, which is what GNU ld and mold write.
     let sh4 = arch.is_sh4();
-    if layout.rel || sh4 {
+    if !arch.uses_rela() || sh4 {
         bald_output_rel_addends::write_rel_addends(
             arch,
             options.lld,
@@ -772,8 +746,8 @@ pub fn write<'link>(
     } else {
         osabi
     };
-    write_elf_header(&layout, (arch, output_machine, e_flags, osabi), &mut output, entry)?;
-    write_section_headers(files, bin, &plan, &layout, arch, options.lld, &mut output)?;
+    write_elf_header(&layout, (output_machine, e_flags, osabi), &mut output, entry)?;
+    write_section_headers(files, bin, &plan, &layout, options.lld, &mut output)?;
     if arch.big_endian() {
         swap_tables(par, bin, &plan, &layout, &mut output)?;
     }
@@ -806,7 +780,7 @@ pub fn write<'link>(
 
 /// GNU ld merges `-r` inputs' `.sframe` tables into one (ld.lld knows no
 /// SFrame and concatenates them, as the copy above did).
-fn merge_sframe(bin: &Bin<'_>, plan: &mut RelPlan, layout: &OutputLayout, arch: Arch, out: &mut Image) -> Result<()> {
+fn merge_sframe(bin: &Bin<'_>, plan: &mut RelPlan, layout: &OutputLayout, out: &mut Image) -> Result<()> {
     let Some(section) = bin.outsecs.by_name.get(&b".sframe"[..]).map(|id| id.index()) else {
         return Ok(());
     };
@@ -814,7 +788,7 @@ fn merge_sframe(bin: &Bin<'_>, plan: &mut RelPlan, layout: &OutputLayout, arch: 
     let range = output_range(out.len(), layout.payload.sections[section], size, ".sframe")?;
     let relocations = &mut plan.out_relas[section];
     let mut offsets: Vec<u64> = relocations.iter().map(|r| r.r_offset).collect();
-    if bald_sframe::merge_relocatable_checked(&mut out[range], arch.big_endian(), &mut offsets)? {
+    if bald_sframe::merge_relocatable_checked(&mut out[range], layout.arch.big_endian(), &mut offsets)? {
         for (relocation, offset) in relocations.iter_mut().zip(offsets) {
             relocation.r_offset = offset;
         }
@@ -831,8 +805,8 @@ fn swap_tables(
     layout: &OutputLayout,
     out: &mut [u8],
 ) -> Result<()> {
-    use bald_elf_byteorder::{Class, record_size, swap_records};
-    let class = Class::of(layout.class32);
+    use bald_elf_byteorder::{Class, ELF32, ELF64, record_size, swap_records};
+    let class = Class::of(layout.arch.is_32bit());
     let mut table = |offset: u64, count: usize, fields: bald_elf_byteorder::Fields| {
         let width = record_size(fields);
         output_range(out.len(), offset, count * width, "byte-swapped table")
@@ -844,8 +818,10 @@ fn swap_tables(
     for (section, relocations) in plan.out_relas.iter().enumerate() {
         let relocation = match layout.encoding(section, &bin.outsecs.secs[section]) {
             Encoding::Crel(_) => continue,
-            Encoding::Rel => class.rel,
-            Encoding::Rela => class.rela,
+            Encoding::Fixed(RelocFormat::Rel32) => ELF32.rel,
+            Encoding::Fixed(RelocFormat::Rela32) => ELF32.rela,
+            Encoding::Fixed(RelocFormat::Rel64) => ELF64.rel,
+            Encoding::Fixed(RelocFormat::Rela64) => ELF64.rela,
         };
         table(layout.payload.relocations[section], relocations.len(), relocation)?;
     }
@@ -868,6 +844,27 @@ fn swap_tables(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fixed_relocations_fill_exactly_the_planned_records() {
+        let record = Rela { r_offset: 0x1234, r_info: (3 << 32) | 7, r_addend: -2 };
+        for (arch, section, words) in [
+            (Arch::Arm, SHT_PROGBITS, &[0x1234u32, 0x307][..]),
+            (Arch::Riscv32, SHT_PROGBITS, &[0x1234, 0x307, 0xffff_fffe]),
+            (Arch::X86_64, SHT_LLVM_CALL_GRAPH_PROFILE, &[0x1234, 0, 7, 3]),
+            (Arch::X86_64, SHT_PROGBITS, &[0x1234, 0, 7, 3, 0xffff_fffe, 0xffff_ffff]),
+        ] {
+            let Encoding::Fixed(format) = Encoding::for_section(&[], 0, arch, section) else { panic!() };
+            let expected: Vec<u8> = words.iter().copied().flat_map(u32::to_le_bytes).collect();
+            assert_eq!(format as usize, expected.len());
+            let mut image = Image::new(memmap2::MmapMut::map_anon(2 * expected.len() + 2).unwrap(), false);
+            image.fill(0xaa);
+            bald_output_rel_tables::write_relocations(&mut image, 1, &[record; 2], format).unwrap();
+            assert_eq!(image[0], 0xaa);
+            assert_eq!(image[1..image.len() - 1], expected.repeat(2));
+            assert_eq!(image[image.len() - 1], 0xaa);
+        }
+    }
 
     #[test]
     fn alignment_rejects_invalid_and_overflowing_layouts() {

@@ -22,7 +22,7 @@ pub fn definition_file(exports: &[ExportSymbol], image: &[u8]) -> Vec<u8> {
         if let Some(table) = file_at(word(directory + 28)) {
             for export in &mut classified {
                 // A forwarder's RVA names its string in `.edata`, not data.
-                export.is_data = export.forwarder.is_none()
+                export.is_data = export.forwarder().is_none()
                     && u32::from(export.ordinal).checked_sub(base).is_some_and(|index| {
                         let rva = word(table + index as usize * 4);
                         section_at(rva).is_some_and(|at| word(at + 36) & 0x20000000 == 0)

@@ -104,7 +104,7 @@ pub fn expand<'link>(
                     par,
                     input_context,
                     (member.name, None),
-                    Some(fallback.as_bytes()),
+                    fallback.as_bytes(),
                     (!whole_archive, copy_needed),
                     data,
                     false,

@@ -8,17 +8,11 @@ fn options(requests: &[ExportRequest], stdcall: StdcallExports) -> ExportOptions
 }
 
 fn request(name: String) -> ExportRequest {
-    ExportRequest {
-        target: name.clone().into(),
-        name: name.into(),
-        numbering: bald_pe_export_request::ExportNumbering::Auto,
-        forwarder: false,
-
-        data: false,
-        private: false,
-        constant: false,
-        renames: None,
-    }
+    ExportRequest::new(
+        name.clone().into(),
+        bald_pe_write_types::ExportTarget::Local(name.into()),
+        bald_pe_export_request::ExportNumbering::Auto,
+    )
 }
 
 #[test]
@@ -54,7 +48,11 @@ fn reverse_sorted_duplicates_are_numbered_by_name_with_stdcall_renames() {
         let result = plan(&[], &[], &FxHashMap::default(), options(&[], stdcall), true, input.clone(), false).unwrap();
         assert!(result.warnings.is_empty());
         assert!(result.edata.is_some());
-        result.requests.into_iter().map(|r| (r.name.to_string(), r.target.to_string(), r.ordinal)).collect::<Vec<_>>()
+        result
+            .requests
+            .into_iter()
+            .map(|r| (r.name.to_string(), r.target_name().to_string(), r.ordinal))
+            .collect::<Vec<_>>()
     };
     let entry = |name: &str, target: &str, ordinal: u16| (name.to_owned(), target.to_owned(), ordinal);
     assert_eq!(entries(false, false), [entry("f0@8", "f0@8", 1), entry("f1@8", "f1@8", 2), entry("f2@8", "f2@8", 3)]);

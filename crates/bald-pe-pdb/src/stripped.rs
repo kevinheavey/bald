@@ -51,14 +51,15 @@ pub(super) fn write(
         let mut buffer = vec![0];
         for (_, program) in modules.iter().flat_map(|module| &module.frame_data) {
             if !program_ids.contains_key(program.as_str()) {
-                program_ids.insert(program.as_str(), u32::try_from(buffer.len())?);
+                program_ids.insert(program.as_str(), std::num::NonZeroU32::try_from(u32::try_from(buffer.len())?)?);
                 buffer.extend_from_slice(&bald_input_file_name::restore(program.as_bytes()));
                 buffer.push(0);
             }
         }
         let names =
             bald_pdb_model::names::encode(&buffer, program_ids.iter().map(|(name, &id)| super::name_entry(name, id)))?;
-        let remap: FxHashMap<_, _> = program_ids.into_iter().map(|(name, id)| (name_ids[name], id)).collect();
+        let remap: FxHashMap<_, _> =
+            program_ids.into_iter().map(|(name, id)| (name_ids[name].get(), id.get())).collect();
         let mut frames = frames.to_vec();
         for frame in frames.as_chunks_mut::<32>().0 {
             let original = u32::from_le_bytes(frame[20..24].try_into().unwrap());

@@ -18,7 +18,7 @@ fn main() {
                 "alias" => format!("{name}=local_{name}").into_bytes(),
                 "forwarder" => format!("{name}=MODULE.target_{i}").into_bytes(),
                 "attributes" => format!("{name},@17,NONAME,DATA,PRIVATE").into_bytes(),
-                "rename" => format!("{name},==imported_{i},EXPORTAS,listed_{i}").into_bytes(),
+                "rename" => format!("{name}=imported_{i},EXPORTAS,listed_{i}").into_bytes(),
                 _ => name.into_bytes(),
             };
             if shape == "lossy" {

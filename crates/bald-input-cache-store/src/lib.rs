@@ -369,10 +369,8 @@ fn try_persist(
     let incremental = incremental_enabled(read);
     let symbol_tables = output_metadata.symbol_tables();
     let symtab_off = symbol_tables.symtab_offset().unwrap_or(0);
-    let has_dynsym = symbol_tables.dynsym_offset().is_some();
-    let dynsym_off = symbol_tables.dynsym_offset().unwrap_or(0);
-    let geometry =
-        OutputGeometry { incremental, slots: output_metadata.text_slots(), has_dynsym, symtab_off, dynsym_off };
+    let dynsym_off = symbol_tables.dynsym_offset();
+    let geometry = OutputGeometry { incremental, slots: output_metadata.text_slots(), symtab_off, dynsym_off };
     let paths_off =
         CacheHeader::data_offset(count).ok_or_else(|| std::io::Error::other("cache entry table size overflow"))?;
     let paths_len = records.iter().try_fold(0usize, |total, record| {
@@ -385,7 +383,7 @@ fn try_persist(
     // Large stable inputs can retain a digest; do not rehash them merely to share a stat.
     let memo = bald_input_cache_types::note_hash::HashMemo::<{ 64 << 10 }>::new(&notes);
     let refresh = stored
-        .filter(|_| !incremental && !has_dynsym)
+        .filter(|_| !incremental && dynsym_off.is_none())
         .and_then(|l| bald_input_cache_refresh::Refresh::new(l, eff_args, symtab_off));
     // Unchanged archive members of a full link after a full link: what the
     // link before fingerprinted, placed anew. Opaque sections and `.text`
@@ -451,7 +449,7 @@ fn try_persist(
             };
             Ok((ok.then_some(blob), member_hash))
         },
-    )
+    )?
     .into_iter()
     .collect::<std::io::Result<Vec<_>>>()?;
     let (blobs, member_hashes): (Vec<_>, Vec<_>) = prepared.into_iter().unzip();
@@ -503,7 +501,7 @@ fn try_persist(
                 }
             })
         },
-    );
+    )?;
     // Two traversals of the same borrowed pairs. Cloning the iterator
     // copies the cursors only, without duplicating notes or rehashing.
     let hashed_notes = notes.iter().zip(note_hashes.iter().copied());
@@ -678,7 +676,7 @@ fn try_persist(
                 }
                 Ok(())
             },
-        );
+        )?;
         filled.into_iter().collect::<std::io::Result<()>>()?;
         let key_seed = bald_input_cache_check::key_check(name_hash_keys.words());
         for i in 0..count {
@@ -698,7 +696,8 @@ fn try_persist(
     let bytes = members.iter().fold(0usize, |bytes, (r, _, _)| bytes.saturating_add(r.data.len()));
     if incremental && out_stat.is_some() && !members.is_empty() && (!foreground || bytes <= FOREGROUND_MEMBER_BYTES) {
         let weight = |&(r, hash, _): &(&Record<'_>, Option<u64>, u32)| if hash.is_some() { 0 } else { r.data.len() };
-        let hashes = parallel_map(threads, &members, weight, |(r, hash, _)| hash.unwrap_or_else(|| probe_hash(r.data)));
+        let hashes =
+            parallel_map(threads, &members, weight, |(r, hash, _)| hash.unwrap_or_else(|| probe_hash(r.data)))?;
         let named: Vec<(&str, u64)> = members.iter().map(|(r, _, _)| r.path).zip(hashes.iter().copied()).collect();
         let scope = [&generation.0[..], CacheHeader::output_identity_patch(output).bytes()].concat();
         bald_input_member_hashes::save(path, &scope, &named);

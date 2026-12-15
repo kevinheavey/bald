@@ -45,8 +45,7 @@ pub struct MemoryState<'ctx, 'a> {
     pub data_addrs: RaggedTable<Option<u64>>,
     pub data_end: u64,
     pub element_ids: hashbrown::HashMap<(usize, usize), u32>,
-    pub function_ids: RaggedTable<Option<u32>>,
-    pub functions: Vec<(usize, usize)>,
+    pub native: NativeFunctions,
     pub init_flag: Option<u64>,
     pub memory_type: bald_wasm_memory_policy::MemoryType,
     pub live_globals: Vec<(usize, usize)>,
@@ -154,4 +153,48 @@ pub struct Initializer {
 
 pub fn reserve_ctors(opts: &Options) -> bool {
     !opts.module.gc.enabled() && !opts.relocatable()
+}
+
+/// Dense live order and sparse reverse lookup share a single owner. Reordering
+/// may move a chunk but cannot insert a dead one or clear its index.
+pub struct NativeFunctions {
+    chunks: Vec<(usize, usize)>,
+    ids: RaggedTable<Option<u32>>,
+}
+impl NativeFunctions {
+    pub fn new(chunks: Vec<(usize, usize)>, lengths: impl IntoIterator<Item = usize>, start: u32) -> Self {
+        let mut native = Self { chunks, ids: RaggedTable::filled(lengths, None) };
+        native.renumber(|index| start + index as u32);
+        native
+    }
+
+    pub fn chunks(&self) -> &[(usize, usize)] {
+        &self.chunks
+    }
+
+    pub fn ids(&self) -> &RaggedTable<Option<u32>> {
+        &self.ids
+    }
+
+    pub fn prioritize(&mut self, first: impl Fn(&(usize, usize)) -> bool) -> usize {
+        self.chunks.sort_by_key(|r| !first(r));
+        self.chunks.iter().take_while(|r| first(r)).count()
+    }
+
+    pub fn renumber(&mut self, index_of: impl Fn(usize) -> u32) {
+        for (index, &(oi, ci)) in self.chunks.iter().enumerate() {
+            self.ids[oi][ci] = Some(index_of(index));
+        }
+    }
+}
+
+#[test]
+fn synthetic_prefix_renumbers_only_live_functions() {
+    let mut native = NativeFunctions::new(vec![(0, 0), (0, 2), (1, 1)], [3, 2], 4);
+    assert_eq!(native.ids()[0], [Some(4), None, Some(5)]);
+    let prefix = native.prioritize(|&(oi, _)| oi == 1);
+    native.renumber(|i| if i < prefix { 5 } else { 9 + i as u32 });
+    assert_eq!(native.chunks(), &[(1, 1), (0, 0), (0, 2)]);
+    assert_eq!(native.ids()[0], [Some(10), None, Some(11)]);
+    assert_eq!(native.ids()[1], [None, Some(5)]);
 }

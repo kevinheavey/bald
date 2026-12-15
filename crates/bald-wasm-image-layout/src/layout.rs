@@ -20,7 +20,7 @@ pub struct Image<'ctx, 'a> {
     pub numbering: bald_wasm_object::numbering::Layout<'ctx, 'a>,
     pub opts: &'ctx Options,
     pub pointer_type: u8,
-    pub runtime_exports: BTreeSet<String>,
+    pub runtime_exports: BTreeSet<bald_wasm_options::RuntimeExport>,
     pub signature_stubs: hashbrown::HashSet<(usize, usize)>,
     pub synthetic_global_ids: hashbrown::HashMap<bald_wasm_options::SyntheticGlobal, u32>,
     pub table64: bool,
@@ -93,8 +93,7 @@ pub fn prepare<'ctx, 'a>(
         ref commons,
         ref data,
         ref element_ids,
-        ref mut functions,
-        ref mut function_ids,
+        ref mut native,
         ref live_globals,
         ref passive_ids,
         ref retained_dwarf,
@@ -145,7 +144,8 @@ pub fn prepare<'ctx, 'a>(
         });
     let emit_global_relocs = opts.pic()
         && (opts.startup_tls_base(synthetic_globals)
-            || functions
+            || native
+                .chunks()
                 .iter()
                 .map(|&(oi, ci)| (oi, &objects[oi].code[ci]))
                 .chain(data.iter().map(|&(oi, di)| (oi, &objects[oi].data[di])))
@@ -165,8 +165,7 @@ pub fn prepare<'ctx, 'a>(
             .iter()
             .map(|&(oi, si)| (oi, objects[oi].symbols[si].index as usize - objects[oi].imports.len()))
             .collect();
-        functions.sort_by_key(|r| !synthetic.contains(r));
-        signature_prefix = functions.iter().take_while(|r| synthetic.contains(*r)).count();
+        signature_prefix = native.prioritize(|r| synthetic.contains(r));
     }
     let imported = input.memory.resolved.imports.len() as u32;
     let bald_wasm_memory_types::ProvisionalFunctions {
@@ -193,7 +192,7 @@ pub fn prepare<'ctx, 'a>(
         global_relocs_id: emit_global_relocs.then_some(global_relocs_id),
         // __wasm_start calls both __wasm_apply_global_relocs and __wasm_init_memory.
         start_id: (emit_global_relocs && emit_memory_init).then_some(global_relocs_id + 1),
-        function_count: functions.len() as u32,
+        function_count: native.chunks().len() as u32,
     };
     let prefix_count = u32::from(emit_ctors)
         + u32::from(tls_id.is_some())
@@ -202,13 +201,14 @@ pub fn prepare<'ctx, 'a>(
     final_functions.function_count += prefix_count;
     let reserved_prefix = u32::from(bald_wasm_memory_types::reserve_ctors(opts));
     if prefix_count != reserved_prefix || !signature_stubs.is_empty() {
-        for (index, &(oi, ci)) in functions.iter().enumerate() {
-            function_ids[oi][ci] = Some(if index < signature_prefix {
+        native.renumber(|index| {
+            if index < signature_prefix {
                 signature_start + index as u32
             } else {
                 imported + prefix_count + index as u32
-            });
-        }
+            }
+        });
+        let function_ids = native.ids();
         for &r in symbols {
             let symbol = &objects[r.0].symbols[r.1];
             if symbol.kind != 0 {
@@ -273,7 +273,7 @@ pub fn prepare<'ctx, 'a>(
         data.iter().copied().filter(|&(oi, di)| objects[oi].data[di].needs_table_or_got()).collect();
     table_data.sort_unstable();
     let mut table_code =
-        functions.iter().copied().filter(|&(oi, ci)| objects[oi].code[ci].needs_table_or_got()).peekable();
+        native.chunks().iter().copied().filter(|&(oi, ci)| objects[oi].code[ci].needs_table_or_got()).peekable();
     let mut table_data = table_data.into_iter().peekable();
     let chunks = std::iter::from_fn(|| {
         let next_code = table_code.peek().map(|&(oi, _)| oi);
@@ -439,7 +439,7 @@ pub fn prepare<'ctx, 'a>(
     let mut code_offsets =
         bald_wasm_compress::compress::locations::Locations::new(objects.iter().map(|object| object.code.len()));
     let mut code_offset = uint_len(final_functions.function_count) as u32;
-    for group in functions.chunk_by(|a, b| a.0 == b.0) {
+    for group in native.chunks().chunk_by(|a, b| a.0 == b.0) {
         let oi = group[0].0;
         let object = &objects[oi];
         // --incremental: room for each body to grow in place (nops before

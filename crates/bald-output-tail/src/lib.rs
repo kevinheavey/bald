@@ -451,16 +451,17 @@ pub fn write_tail(
                 let (symbols, strings) = unsafe {
                     (view.0.range(first * stride..end * stride), view.1.range(start..start + unit.name_bytes))
                 };
+                let batch = symbols64::Batch::new(unit.entries, symbols);
                 if staged {
                     if unnamed {
-                        symbols64::write_entries::<true>(unit.entries, symbols, start);
+                        batch.write_entries::<true>(start);
                     } else {
-                        symbols64::write_entries::<false>(unit.entries, symbols, start);
+                        batch.write_entries::<false>(start);
                     }
                 } else if unnamed {
-                    symbols64::write::<true>(unit.entries, symbols, strings, start);
+                    batch.write::<true>(strings, start);
                 } else {
-                    symbols64::write::<false>(unit.entries, symbols, strings, start);
+                    batch.write::<false>(strings, start);
                 }
                 return Ok(());
             }

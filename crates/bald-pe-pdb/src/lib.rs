@@ -473,7 +473,7 @@ pub fn write_pdb_with_prepared_types_timed<'a>(
     for (frame, program) in modules.iter().flat_map(|module| &module.frame_data) {
         let id = name_ids.get(program.as_str()).context("FPO program not in /names")?;
         let mut frame = *frame;
-        Le::put_at::<u32>(&mut frame, 20, *id);
+        Le::put_at::<u32>(&mut frame, 20, id.get());
         frames.push(frame);
     }
     frames.sort_by_key(|frame| u32::from_le_bytes([frame[0], frame[1], frame[2], frame[3]]));
@@ -629,11 +629,10 @@ fn release<T>(value: T) {
 
 /// Each /names string's ID. Its keys are owned, so modules can release
 /// their symbols while the names are still being looked up.
-type NameIds = FxHashMap<Box<str>, u32>;
+type NameIds = FxHashMap<Box<str>, std::num::NonZeroU32>;
 
 /// Both full and stripped tables start with the reserved empty string.
-fn name_entry(name: &str, id: u32) -> names::Entry {
-    let offset = std::num::NonZeroU32::new(id).expect("assigned /names offsets start at one");
+fn name_entry(name: &str, offset: std::num::NonZeroU32) -> names::Entry {
     names::Entry::new(&bald_input_file_name::restore(name.as_bytes()), offset)
 }
 
@@ -664,7 +663,10 @@ fn build_names_with_extra(par: &bald_par::Par, modules: &[Module<'_>], extra: &[
             continue;
         }
         let id = u32::try_from(buffer.len()).map_err(|e| int_context(e, "PDB name table exceeds 4 GiB"))?;
-        ids.insert(std::str::from_utf8(source)?.into(), id);
+        ids.insert(
+            std::str::from_utf8(source)?.into(),
+            std::num::NonZeroU32::new(id).context("invalid PDB name offset")?,
+        );
         buffer.extend_from_slice(&bald_input_file_name::restore(source));
         buffer.push(0);
     }

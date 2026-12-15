@@ -2,6 +2,81 @@ use bald_layout_merge_types::OutputSectionId;
 
 pub mod relr;
 
+/// The finalized global records and their prefix of hidden or localized
+/// symbols. Only the prefix contributes to the local count in sh_info.
+/// No mutable access to the records survives the final partition.
+pub struct GlobalSymbols<T> {
+    records: Vec<T>,
+    local_count: usize,
+}
+
+impl<T> Default for GlobalSymbols<T> {
+    fn default() -> Self {
+        Self { records: Vec::new(), local_count: 0 }
+    }
+}
+
+impl<T> GlobalSymbols<T> {
+    pub fn new(records: Vec<T>, local_count: usize) -> Option<Self> {
+        (local_count <= records.len()).then_some(Self { records, local_count })
+    }
+    pub fn local_count(&self) -> usize {
+        self.local_count
+    }
+}
+
+impl<T> std::ops::Deref for GlobalSymbols<T> {
+    type Target = [T];
+    fn deref(&self) -> &[T] {
+        &self.records
+    }
+}
+
+#[test]
+fn global_symbol_prefix_is_bounded() {
+    for locals in 0..=2 {
+        let records = GlobalSymbols::new(vec![1, 2], locals).unwrap();
+        assert_eq!(records.local_count(), locals);
+        assert_eq!(&*records, &[1, 2]);
+    }
+    assert!(GlobalSymbols::<u8>::new(Vec::new(), 1).is_none());
+}
+
+/// Input indices parallel to local chunks and optional origins parallel to
+/// global records. A synthetic chunk occupies one empty index slice.
+pub struct RecordedOrigins<'link, T> {
+    locals: Vec<&'link [u32]>,
+    globals: Vec<Option<T>>,
+}
+impl<'link, T> RecordedOrigins<'link, T> {
+    pub fn new(locals: Vec<&'link [u32]>, globals: Vec<Option<T>>, chunks: usize, records: usize) -> Option<Self> {
+        (locals.len() == chunks && globals.len() == records).then_some(Self { locals, globals })
+    }
+    pub fn local_indices(&self, file: usize) -> &'link [u32] {
+        self.locals.get(file).copied().unwrap_or_default()
+    }
+    pub fn globals(&self) -> &[Option<T>] {
+        &self.globals
+    }
+    pub fn append_synthetic(&mut self) {
+        self.locals.push(&[]);
+    }
+}
+
+#[test]
+fn origins_track_both_symbol_lists() {
+    assert!(RecordedOrigins::<u32>::new(vec![], vec![], 0, 0).is_some());
+    assert!(RecordedOrigins::<u32>::new(vec![&[]], vec![], 0, 0).is_none());
+    assert!(RecordedOrigins::<u32>::new(vec![], vec![None], 0, 0).is_none());
+    let mut origins = RecordedOrigins::new(vec![&[2]], vec![Some(7), None], 1, 2).unwrap();
+    origins.append_synthetic();
+    assert_eq!(origins.local_indices(0), &[2]);
+    assert_eq!(origins.locals.len(), 2);
+    assert!(origins.local_indices(1).is_empty());
+    assert_eq!(origins.globals(), &[Some(7), None]);
+    assert_eq!(size_of::<Option<RecordedOrigins<'_, u32>>>(), size_of::<(Vec<&[u32]>, Vec<Option<u32>>)>());
+}
+
 /// One merged GNU property, including the 16-byte AArch64 PAuth core identity.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

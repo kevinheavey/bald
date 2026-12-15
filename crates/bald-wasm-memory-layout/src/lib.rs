@@ -41,13 +41,9 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
     let mut live_globals: Vec<_> = live_globals.into_iter().collect();
     bald_wasm_global_order::order(objects, &mut live_globals, resolve)?;
     let functions = live_code.into_sorted_positions();
-    let mut function_ids = RaggedTable::filled(objects.iter().map(|object| object.code.len()), None);
     // No-GC output always retains the constructor dispatcher. Reserve its
     // prefix now so ordinary links do not need a second symbol-value walk.
     let function_start = resolved.imports.len() as u32 + u32::from(bald_wasm_memory_types::reserve_ctors(opts));
-    for (index, &(oi, ci)) in functions.iter().enumerate() {
-        function_ids[oi][ci] = Some(function_start + index as u32);
-    }
     let mut data: Vec<_> = live_data.into_sorted_positions();
     data.retain(|&(oi, di)| !objects[oi].runtime_data(di));
     let retained_dwarf = dwarf::protected_objects(opts, objects, (0..objects.len()).filter(|&i| active[i]), resolve);
@@ -212,8 +208,11 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
             data_addrs,
             data_end,
             element_ids,
-            function_ids,
-            functions,
+            native: bald_wasm_memory_types::NativeFunctions::new(
+                functions,
+                objects.iter().map(|object| object.code.len()),
+                function_start,
+            ),
             init_flag,
             memory_type,
             live_globals,

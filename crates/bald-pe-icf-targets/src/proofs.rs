@@ -106,7 +106,8 @@ fn target_ranges_match_relocation_ordinals() {
     let reverse = kani::any::<bool>();
     let par = Par(reverse);
     let classes = [0u32, u32::from(singleton)];
-    let ids = [[CandidateId::from_index(0), CandidateId::ABSENT, CandidateId::from_index(1)]];
+    let ids =
+        [[CandidateId::range(0, 1).next().unwrap().1, CandidateId::ABSENT, CandidateId::range(1, 2).next().unwrap().1]];
     let input = |i| InputSectionRef::from_indices_unchecked(0, i);
     let mut storage = [
         Node { input: input(0), targets: 0..split, children: vec![] },

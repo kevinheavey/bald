@@ -74,12 +74,11 @@ pub fn assign_addresses(
     });
     let inputs = AddressInputs { script: overwrite.as_ref().or(inputs.script), ..inputs };
     if script_plan.is_none()
-        && inputs.script.is_some_and(|script| {
-            script.insert().is_some_and(|_| !script.default_precedes)
-                && (!script.phdrs().is_empty() || insert::reflow_needed(script, inputs.script_plans, outsecs))
-        })
+        && let Some(script) = inputs.script
+        && script.insert().is_some_and(|_| !script.default_precedes)
+        && (!script.phdrs().is_empty() || insert::reflow_needed(script, inputs.script_plans, outsecs))
     {
-        return insert::assign(inputs, outsecs, placements, segments, script_data, script_fills);
+        return insert::assign(inputs, script, outsecs, placements, segments, script_data, script_fills);
     }
     let AddressInputs {
         diagnostics: _,

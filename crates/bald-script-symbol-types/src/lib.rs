@@ -287,24 +287,17 @@ fn assignment_types(
     // from earlier assignments of the same name. Keep the extra graph off
     // unique-assignment, default-visibility and LLD paths.
     let history = nondefault_history.then(|| visibility::inherit(assigned, &sources, previous.as_mut().unwrap()));
-    settle(&mut sources);
+    let values = settle(sources);
     if let Some(history) = history {
-        for (source, inherited) in sources.iter_mut().zip(history) {
-            let TypeSource::Value((_, visibility, _)) = source else {
-                unreachable!("every assignment type was settled")
-            };
-            *visibility = bald_resolve_types::merge_visibility(*visibility, inherited);
-        }
+        values
+            .zip(history)
+            .map(|((kind, visibility, thumb), inherited)| {
+                (kind, bald_resolve_types::merge_visibility(visibility, inherited), thumb)
+            })
+            .collect()
+    } else {
+        values.collect()
     }
-    sources
-        .into_iter()
-        .map(|source| match source {
-            TypeSource::Value(value) => value,
-            TypeSource::Assignment(..) => {
-                unreachable!("every assignment type was settled")
-            }
-        })
-        .collect()
 }
 
 /// The symbol whose value an ld.lld expression passes on unchanged, and so
@@ -410,9 +403,11 @@ fn lld_base(expr: &Expr, assigned: &[u8], resolution: &Resolution<'_>, files: &[
     }
 }
 
-fn settle(sources: &mut [TypeSource]) {
+/// Emit each settled value in assignment order. A later walk can reuse it
+/// without inheriting the separate visibility history of its destination.
+fn settle(mut sources: Vec<TypeSource>) -> impl ExactSizeIterator<Item = (u8, u8, bool)> {
     let mut path = Vec::new();
-    for start in 0..sources.len() {
+    (0..sources.len()).map(move |start| {
         let mut at = start;
         let mut value = loop {
             match sources[at] {
@@ -430,22 +425,22 @@ fn settle(sources: &mut [TypeSource]) {
             value.1 = bald_resolve_types::merge_visibility(value.1, visibility);
             sources[index] = TypeSource::Value(value);
         }
-    }
+        value
+    })
 }
 
 #[test]
 fn cycles_use_default_type_but_retain_visibility() {
     use TypeSource::{Assignment, Value};
-    let mut sources =
-        [Assignment(0, 0), Assignment(2, 2), Assignment(1, 3), Assignment(4, 0), Value((STT_OBJECT, 2, true))];
-    settle(&mut sources);
-    for (source, expected) in sources.into_iter().zip([
+    let sources =
+        vec![Assignment(0, 0), Assignment(2, 2), Assignment(1, 3), Assignment(4, 0), Value((STT_OBJECT, 2, true))];
+    for (source, expected) in settle(sources).zip([
         (STT_NOTYPE, 0, false),
         (STT_NOTYPE, 2, false),
         (STT_NOTYPE, 3, false),
         (STT_OBJECT, 2, true),
         (STT_OBJECT, 2, true),
     ]) {
-        assert!(matches!(source,Value(value) if value==expected));
+        assert_eq!(source, expected);
     }
 }

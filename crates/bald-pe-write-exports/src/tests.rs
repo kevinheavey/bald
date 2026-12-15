@@ -4,16 +4,11 @@ use bstr::ByteSlice;
 use rustc_hash::FxHashMap;
 
 fn request(name: String, ordinal: Option<u16>) -> ExportRequest {
-    ExportRequest {
-        target: name.clone().into(),
-        name: name.into(),
-        numbering: bald_pe_export_request::ExportNumbering::gnu(ordinal.and_then(std::num::NonZeroU16::new), false),
-        forwarder: false,
-        data: false,
-        private: false,
-        constant: false,
-        renames: None,
-    }
+    ExportRequest::new(
+        name.clone().into(),
+        bald_pe_write_types::ExportTarget::Local(name.into()),
+        bald_pe_export_request::ExportNumbering::gnu(ordinal.and_then(std::num::NonZeroU16::new), false),
+    )
 }
 
 #[test]
@@ -125,7 +120,7 @@ fn vectorcall_stdcall_alias_keeps_the_original_target() {
     super::stdcall_names(&mut requests, bald_pe_write_types::StdcallExports { add_alias: true, ..Default::default() });
     assert!(requests.contains_key(b"vfa".as_slice()));
     assert!(!requests.contains_key(b"vfa@".as_slice()));
-    assert_eq!(requests[b"vfa".as_slice()].target, "vfa@@4");
+    assert_eq!(requests[b"vfa".as_slice()].target_name(), "vfa@@4");
 }
 
 #[test]
@@ -175,7 +170,7 @@ fn gnu_aliases_are_plain_and_precede_kill_at() {
             bald_pe_write_types::StdcallExports { kill_at, add_alias: true, ..Default::default() },
         );
         let alias = &requests[b"vf".as_slice()];
-        assert_eq!(alias.target, "vf@@16");
+        assert_eq!(alias.target_name(), "vf@@16");
         assert_eq!(alias.ordinal(), None);
         assert!(!alias.noname() && !alias.private && !alias.data && !alias.constant);
         assert!(requests.contains_key(if kill_at { b"vf@".as_slice() } else { b"vf@@16".as_slice() }));
@@ -200,6 +195,6 @@ fn killed_alias_preserves_explicit_export_metadata() {
         assert_eq!(requests.len(), 1);
         assert_eq!(export.ordinal(), Some(7));
         assert!(export.noname() && export.private && export.data && export.constant);
-        assert_eq!(export.target, name);
+        assert_eq!(*export.target_name(), name);
     }
 }

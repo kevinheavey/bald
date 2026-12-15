@@ -181,41 +181,61 @@ impl<'a> EagerInputs<'a> {
     ) -> Result<Vec<Object<'a>>> {
         use rayon::prelude::*;
         if let Some((par, pool)) = pool.filter(|(_, pool)| pool.current_num_threads() > 1) {
-            // Collect Results, not Result<Vec<_>>: parallel short-circuiting
-            // would make the reported first malformed input nondeterministic.
-            let parsed: Vec<_> = if self.0.len() <= pool.current_num_threads().saturating_mul(4) {
-                // Bounded batches can give every object its own task. Start
-                // larger inputs first, while writing results to input-order
-                // slots so diagnostics and publication keep input order.
-                let mut slots = Vec::with_capacity(self.0.len());
-                slots.resize_with(self.0.len(), || None);
-                let mut jobs: Vec<_> = std::mem::take(&mut self.0).into_iter().zip(slots.iter_mut()).collect();
-                jobs.sort_unstable_by_key(|((_, bytes), _)| std::cmp::Reverse(bytes.len()));
-                par.install_in(pool, |par| {
-                    par.into_iter(jobs).with_max_len(1).for_each(|((name, bytes), slot)| {
-                        // The parse error already names the input.
-                        *slot = Some(crate::parse::parse_for_link(opts, name.clone(), bytes));
-                    });
-                });
-                slots.into_iter().map(|slot| slot.expect("completed parse task")).collect()
-            } else {
-                par.install_in(pool, |par| {
-                    par.into_iter(std::mem::take(&mut self.0))
-                        .map(|(name, bytes)| crate::parse::parse_for_link(opts, name.clone(), bytes))
-                        .collect()
-                })
+            // Publish and diagnose in input order, even when several parses fail.
+            let inputs = std::mem::take(&mut self.0);
+            let parse = |(name, bytes)| crate::parse::parse_for_link(opts, name, bytes);
+            let publish = |object: Result<Object<'a>>| {
+                let object = object?;
+                crate::reports::parsed(opts, &object);
+                Ok(object)
             };
-            parsed
-                .into_iter()
-                .map(|object| {
-                    let object = object?;
-                    crate::reports::parsed(opts, &object);
-                    Ok(object)
-                })
-                .collect()
+            if inputs.len() <= pool.current_num_threads().saturating_mul(4) {
+                ordered_batch(par, pool, inputs, parse).map(publish).collect()
+            } else {
+                let parsed: Vec<_> = par.install_in(pool, |par| par.into_iter(inputs).map(parse).collect());
+                parsed.into_iter().map(publish).collect()
+            }
         } else {
             self.0.drain(..).map(|(name, bytes)| crate::reports::parse(opts, name, bytes)).collect()
         }
+    }
+}
+
+/// Keep exclusive ownership of the slots until every task has joined.
+/// A parser returns a value, so it cannot omit a slot or write another
+/// input's result. Dropping the iterator cleans up unpublished objects.
+fn ordered_batch<'a, T: Send>(
+    par: &bald_par::Par,
+    pool: &rayon::ThreadPool,
+    inputs: Vec<(String, &'a [u8])>,
+    parse: impl Fn((String, &'a [u8])) -> Result<T> + Sync,
+) -> impl Iterator<Item = Result<T>> {
+    use rayon::prelude::*;
+    let mut slots = Vec::with_capacity(inputs.len());
+    slots.resize_with(inputs.len(), || None);
+    let mut jobs: Vec<_> = inputs.into_iter().zip(slots.iter_mut()).collect();
+    jobs.sort_unstable_by_key(|((_, bytes), _)| std::cmp::Reverse(bytes.len()));
+    par.install_in(pool, |par| {
+        par.into_iter(jobs).with_max_len(1).for_each(|(input, slot)| *slot = Some(parse(input)));
+    });
+    slots.into_iter().map(|slot| slot.context("incomplete WebAssembly parse batch")?)
+}
+
+#[test]
+fn largest_first_jobs_publish_in_input_order() {
+    for workers in [1, 2, 4] {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
+        bald_test_support_par::install(&pool, |par| {
+            let inputs =
+                vec![("first".into(), &[0][..]), ("second".into(), &[0; 8][..]), ("third".into(), &[0; 4][..])];
+            let order: Vec<_> =
+                ordered_batch(par, &pool, inputs.clone(), |(_, bytes)| Ok(bytes.len())).collect::<Result<_>>().unwrap();
+            assert_eq!(order, [1, 8, 4]);
+            let mut eager = EagerInputs(inputs);
+            let err = eager.parse_in_pool(&Options::default(), Some((par, &pool))).err().unwrap();
+            assert!(err.to_string().contains("first"));
+            assert!(eager.0.is_empty());
+        });
     }
 }
 

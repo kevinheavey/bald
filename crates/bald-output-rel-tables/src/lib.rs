@@ -1,34 +1,34 @@
 use anyhow::Result;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_elf_abi::{Rela, put_reloc32};
-use bald_elf_types::SHT_LLVM_CALL_GRAPH_PROFILE;
+use bald_elf_types::{Arch, RelocFormat, SHT_LLVM_CALL_GRAPH_PROFILE};
 use bald_layout_merge_types::OutputSection;
 use bald_output_rel_copy::{bounds::output_range, image::Image};
 /// The representation advertised by the name, ELF header and relocation bytes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Encoding<'a> {
     Crel(&'a [u8]),
-    Rel,
-    Rela,
+    Fixed(RelocFormat),
 }
 
 impl<'a> Encoding<'a> {
     #[inline]
-    pub fn for_section(crel: &'a [Vec<u8>], index: usize, native_rel: bool, section_type: u32) -> Self {
+    pub fn for_section(crel: &'a [Vec<u8>], index: usize, arch: Arch, section_type: u32) -> Self {
         if let Some(bytes) = crel.get(index).filter(|bytes| !bytes.is_empty()) {
             Self::Crel(bytes)
-        } else if native_rel || section_type == SHT_LLVM_CALL_GRAPH_PROFILE {
-            Self::Rel
+        } else if section_type == SHT_LLVM_CALL_GRAPH_PROFILE {
+            // LLVM names symbols with REL records even on RELA targets.
+            Self::Fixed(if arch.is_32bit() { RelocFormat::Rel32 } else { RelocFormat::Rel64 })
         } else {
-            Self::Rela
+            Self::Fixed(arch.reloc_format())
         }
     }
 
     fn prefix(self) -> &'static [u8] {
         match self {
             Self::Crel(_) => b".crel",
-            Self::Rel => b".rel",
-            Self::Rela => b".rela",
+            Self::Fixed(RelocFormat::Rel32 | RelocFormat::Rel64) => b".rel",
+            Self::Fixed(RelocFormat::Rela32 | RelocFormat::Rela64) => b".rela",
         }
     }
 
@@ -36,48 +36,35 @@ impl<'a> Encoding<'a> {
     pub fn section_type(self) -> u32 {
         match self {
             Self::Crel(_) => bald_elf_types::SHT_CREL,
-            Self::Rel => bald_elf_types::SHT_REL,
-            Self::Rela => bald_elf_types::SHT_RELA,
+            Self::Fixed(RelocFormat::Rel32 | RelocFormat::Rel64) => bald_elf_types::SHT_REL,
+            Self::Fixed(RelocFormat::Rela32 | RelocFormat::Rela64) => bald_elf_types::SHT_RELA,
         }
     }
 }
 
-#[inline]
-pub fn is_rel(native: bool, section: &OutputSection) -> bool {
-    matches!(Encoding::for_section(&[], 0, native, section.sh_type), Encoding::Rel)
-}
-#[inline]
-pub fn entry_size(native: u64, class32: bool, section: &OutputSection) -> u64 {
-    if section.sh_type == SHT_LLVM_CALL_GRAPH_PROFILE { if class32 { 8 } else { 16 } } else { native }
-}
-pub fn write_relocations(
-    out: &mut Image,
-    offset: u64,
-    records: &[Rela],
-    section: &OutputSection,
-    class32: bool,
-    native_rel: bool,
-    native_size: u64,
-) -> Result<()> {
-    let rel = is_rel(native_rel, section);
-    let width = entry_size(native_size, class32, section) as usize;
-    if class32 || rel {
-        let mut bytes = vec![0; records.len() * width];
-        for (record, bytes) in records.iter().zip(bytes.chunks_exact_mut(width)) {
-            if class32 {
-                put_reloc32(bytes, record, !rel)?;
-            } else {
-                Le::put_at::<u64>(bytes, 0, record.r_offset);
-                bytes[8..].copy_from_slice(&record.r_info.to_le_bytes());
+pub fn write_relocations(out: &mut Image, offset: u64, records: &[Rela], format: RelocFormat) -> Result<()> {
+    let mut encoded;
+    let bytes: &[u8] = match format {
+        RelocFormat::Rela64 => bytemuck::cast_slice(records),
+        RelocFormat::Rel64 => {
+            encoded = vec![0; records.len() * format as usize];
+            for (record, row) in records.iter().zip(encoded.as_chunks_mut::<{ RelocFormat::Rel64 as usize }>().0) {
+                Le::put_at::<u64>(row, 0, record.r_offset);
+                row[8..].copy_from_slice(&record.r_info.to_le_bytes());
             }
+            &encoded
         }
-        let range = output_range(out.len(), offset, bytes.len(), "relocation table")?;
-        out.copy::<true>(range, &bytes);
-    } else {
-        let bytes = bytemuck::cast_slice(records);
-        let range = output_range(out.len(), offset, bytes.len(), "relocation table")?;
-        out.copy::<true>(range, bytes);
-    }
+        RelocFormat::Rel32 | RelocFormat::Rela32 => {
+            let width = format as usize;
+            encoded = vec![0; records.len() * width];
+            for (record, row) in records.iter().zip(encoded.chunks_exact_mut(width)) {
+                put_reloc32(row, record, format == RelocFormat::Rela32)?;
+            }
+            &encoded
+        }
+    };
+    let range = output_range(out.len(), offset, bytes.len(), "relocation table")?;
+    out.copy::<true>(range, bytes);
     Ok(())
 }
 
@@ -100,7 +87,7 @@ pub struct SectionNames {
 pub fn build_section_names(
     outsecs: &[OutputSection],
     relocations: &[Vec<Rela>],
-    rel: bool,
+    arch: Arch,
     needs_extended_indices: bool,
     crel: &[Vec<u8>],
 ) -> Result<SectionNames> {
@@ -129,7 +116,7 @@ pub fn build_section_names(
             continue;
         }
         relocation_names.push(name_offset(&table, "relocation section name")?);
-        table.extend_from_slice(Encoding::for_section(crel, index, rel, section.sh_type).prefix());
+        table.extend_from_slice(Encoding::for_section(crel, index, arch, section.sh_type).prefix());
         table.extend_from_slice(&section.name);
         table.push(0);
     }
@@ -226,15 +213,20 @@ mod tests {
 fn empty_crel_uses_the_targets_native_representation() {
     use bald_elf_types::{SHT_CREL, SHT_LLVM_CALL_GRAPH_PROFILE, SHT_PROGBITS, SHT_REL, SHT_RELA};
     let bytes = [vec![], vec![5, 6, 7]];
-    for (index, rel, section, encoding, prefix, kind) in [
-        (0, true, SHT_PROGBITS, Encoding::Rel, b".rel".as_slice(), SHT_REL),
-        (0, false, SHT_PROGBITS, Encoding::Rela, b".rela", SHT_RELA),
-        (1, false, SHT_PROGBITS, Encoding::Crel(&bytes[1]), b".crel", SHT_CREL),
-        (2, false, SHT_LLVM_CALL_GRAPH_PROFILE, Encoding::Rel, b".rel", SHT_REL),
+    for (index, arch, section, encoding, prefix, kind, width) in [
+        (0, Arch::X86, SHT_PROGBITS, Encoding::Fixed(RelocFormat::Rel32), b".rel".as_slice(), SHT_REL, 8),
+        (0, Arch::Riscv32, SHT_PROGBITS, Encoding::Fixed(RelocFormat::Rela32), b".rela", SHT_RELA, 12),
+        (0, Arch::X86_64, SHT_PROGBITS, Encoding::Fixed(RelocFormat::Rela64), b".rela", SHT_RELA, 24),
+        (1, Arch::X86_64, SHT_PROGBITS, Encoding::Crel(&bytes[1]), b".crel", SHT_CREL, 1),
+        (2, Arch::Riscv32Be, SHT_LLVM_CALL_GRAPH_PROFILE, Encoding::Fixed(RelocFormat::Rel32), b".rel", SHT_REL, 8),
+        (2, Arch::Aarch64Be, SHT_LLVM_CALL_GRAPH_PROFILE, Encoding::Fixed(RelocFormat::Rel64), b".rel", SHT_REL, 16),
     ] {
-        let selected = Encoding::for_section(&bytes, index, rel, section);
+        let selected = Encoding::for_section(&bytes, index, arch, section);
         assert_eq!(selected, encoding);
         assert_eq!(selected.prefix(), prefix);
         assert_eq!(selected.section_type(), kind);
+        if let Encoding::Fixed(format) = selected {
+            assert_eq!(format as usize, width);
+        }
     }
 }

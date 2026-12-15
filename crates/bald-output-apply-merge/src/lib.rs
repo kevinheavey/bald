@@ -1,6 +1,6 @@
 use anyhow::Result;
 
-use bald_input_types::{ObjectFile, SectionId, SymbolValue};
+use bald_input_types::{ObjectFile, SectionId, SymbolId, SymbolValue};
 use bald_layout_merge_types::{FragMap, OutputSection};
 use bald_layout_placement::Placement;
 use bald_merge_radix::PreparedOffsetMap;
@@ -129,10 +129,11 @@ pub fn merge_value(
     job: &Job,
     obj: &ObjectFile<'_>,
     layout: &RelocationLayout<'_, '_>,
-    symbol: usize,
+    symbol: SymbolId,
     addend: i64,
 ) -> Result<u64> {
     let file = job.section.file().index();
+    let symbol = symbol.index();
     let shndx = obj.sym_shndx(symbol) as usize;
     let placement = &layout.placements[file][shndx];
     let map = placement

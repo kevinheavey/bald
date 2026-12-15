@@ -646,7 +646,7 @@ fn decode(bytes: &[u8]) -> Option<(Context, &[u8])> {
     let image_base = c.num()? as u64;
     let state = c.blob()?;
     let source_path = c.string()?;
-    let n = c.count(64)?;
+    let n = c.count::<64>()?;
     let mut outputs = Vec::with_capacity(n);
     for _ in 0..n {
         let name = c.blob()?.to_vec();
@@ -663,7 +663,7 @@ fn decode(bytes: &[u8]) -> Option<(Context, &[u8])> {
         let number = std::num::NonZeroU16::new(u16::try_from(c.num()?).ok()?);
         outputs.push(OutSec { number, name, chars, align, size, rva, file_off, has_raw, initialized_size });
     }
-    let n = c.count(24)?;
+    let n = c.count::<24>()?;
     let mut locals = Vec::with_capacity(n);
     let mut defs = Vec::with_capacity(n);
     for _ in 0..n {

@@ -202,7 +202,7 @@ pub fn build_dyn_info(par: &bald_par::Par, request: DynInfoRequest<'_>) -> Resul
     let aliases = bald_layout_dyn_aliases::build_copy_aliases(
         par,
         &imports.copies,
-        bald_layout_dyn_aliases::AliasTables { dynstr: &mut symbols.dynstr, hashes: &mut symbols.hashes },
+        bald_layout_dyn_aliases::AliasTables { dynstr: &mut symbols.dynstr, hashes: symbols.hashes.as_mut() },
         dsos,
         resolution,
         &effective_dynamic,
@@ -210,7 +210,6 @@ pub fn build_dyn_info(par: &bald_par::Par, request: DynInfoRequest<'_>) -> Resul
             allow_protected: options.lld && options.ignore_data_address_equality,
             lld: options.lld,
             hash_style: options.hash_style,
-            cache_hashes: symbols.cached_hashes,
             retained_dsos: &retained_dsos,
             dso_name_globals,
             displaced: &displaced,
@@ -262,13 +261,14 @@ pub fn build_dyn_info(par: &bald_par::Par, request: DynInfoRequest<'_>) -> Resul
         },
     )?;
     let mut copy_aliases = requirements.copy_aliases;
+    let mut generated = Vec::new();
     bald_layout_dyn_gnu_order::order(
         par,
         bald_layout_dyn_gnu_order::DynsymTables {
             dynstr: &symbols.dynstr,
             dynsyms: &mut symbols.dynsyms,
             name_offsets: &mut symbols.name_offsets,
-            hashes: &mut symbols.hashes,
+            hashes: symbols.hashes.as_mut().unwrap_or(&mut generated),
             map: &mut symbols.map,
             aliases: &mut copy_aliases,
             versym: &mut requirements.symbols,
@@ -277,6 +277,10 @@ pub fn build_dyn_info(par: &bald_par::Par, request: DynInfoRequest<'_>) -> Resul
         options.hash_style != bald_args_elf::HashStyle::Sysv,
         options.hash_style != bald_args_elf::HashStyle::Gnu,
     );
+    // GNU ordering may populate a cache even on the small-table path.
+    if !generated.is_empty() {
+        symbols.hashes = Some(generated);
+    }
     bald_layout_dyn_copies::allocate(
         (&mut imports.copies, &mut copy_aliases),
         &displaced,
@@ -316,7 +320,7 @@ pub fn build_dyn_info(par: &bald_par::Par, request: DynInfoRequest<'_>) -> Resul
         sparc_registers,
         unaligned_base: None,
         dynsym_undef_overrides,
-        dynsym_hashes: symbols.hashes,
+        dynsym_hashes: symbols.hashes.unwrap_or_default(),
         dynsym_map: symbols.map,
         dynstr: symbols.dynstr,
         dynsym_name_offs: symbols.name_offsets,

@@ -10,9 +10,9 @@ impl<'a> Reader<'a> {
             // Every block size divides 128 KiB. Schedule bounded runs rather
             // than one job/copy per page; ordinary PDB streams are contiguous
             // except at the reserved free-page maps.
-            let group = GROUP_BYTES / self.block_size;
+            let group = GROUP_BYTES / self.block_size.0;
             if let Some(source) = &self.source {
-                let bs = self.block_size;
+                let bs = self.block_size.0;
                 let failed = std::sync::atomic::AtomicBool::new(false);
                 par.chunks_mut(&mut out.spare_capacity_mut()[..*size], group * bs)
                     .zip(par.chunks(pages, group))
@@ -49,7 +49,7 @@ impl<'a> Reader<'a> {
                 unsafe { out.set_len(*size) };
                 return Ok(Some(out));
             }
-            par.chunks_mut(&mut out.spare_capacity_mut()[..*size], group * self.block_size)
+            par.chunks_mut(&mut out.spare_capacity_mut()[..*size], group * self.block_size.0)
                 .zip(par.chunks(pages, group))
                 .for_each(|(chunk, pages)| {
                     #[cfg(kani)]
@@ -60,9 +60,9 @@ impl<'a> Reader<'a> {
                         while end < pages.len() && pages[end] == pages[end - 1] + 1 {
                             end += 1;
                         }
-                        let start = first * self.block_size;
-                        let len = (end * self.block_size).min(chunk.len()) - start;
-                        let at = pages[first] as usize * self.block_size;
+                        let start = first * self.block_size.0;
+                        let len = (end * self.block_size.0).min(chunk.len()) - start;
+                        let at = pages[first] as usize * self.block_size.0;
                         let source = &self.bytes[at..at + len];
                         // SAFETY: Reader::new checked every source page. The
                         // run ends at a gap or this group's last page. Rayon
@@ -92,8 +92,8 @@ impl<'a> Reader<'a> {
         }
         let mut out = Vec::with_capacity(capacity);
         for &page in pages {
-            let at = page as usize * self.block_size;
-            let length = (*size - out.len()).min(self.block_size);
+            let at = page as usize * self.block_size.0;
+            let length = (*size - out.len()).min(self.block_size.0);
             out.extend_from_slice(&self.bytes[at..at + length]);
         }
         Ok(Some(out))

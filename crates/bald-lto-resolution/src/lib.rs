@@ -337,6 +337,32 @@ pub enum Winner {
     Ir(usize, usize),
 }
 
+/// Two words, as before. A Vec<PluginSym> spans at most isize::MAX bytes,
+/// so its indices always leave at least two bits free for the definition rank.
+#[derive(Clone, Copy)]
+struct IrDefinition {
+    claim: usize,
+    ranked_index: usize,
+}
+const _: () = assert!(size_of::<PluginSym>() >= 2 && size_of::<IrDefinition>() == 2 * size_of::<usize>());
+impl IrDefinition {
+    fn get(claim: usize, file: &ClaimedFile<'_>, index: usize) -> Option<Self> {
+        let rank = file.symbols[index].definition_rank()?;
+        Some(Self { claim, ranked_index: index << 2 | rank as usize })
+    }
+    fn index(self) -> usize {
+        self.ranked_index >> 2
+    }
+    fn rank(self) -> bald_lto_abi::DefinitionRank {
+        match self.ranked_index & 3 {
+            1 => RANK_WEAK,
+            2 => RANK_COMMON,
+            3 => RANK_STRONG,
+            _ => unreachable!("rank stored only for definitions"),
+        }
+    }
+}
+
 /// Pick each defined name's winner, reporting strong duplicates.
 fn settle(
     claimed: &[ClaimedFile<'_>],
@@ -350,8 +376,8 @@ fn settle(
     let mut local: FxHashSet<&[u8]> = native.local_references.iter().copied().collect();
     // The strongest IR definition per name, the first one among equals.
     let first = |claim: usize, other: usize| claimed[claim].position.before(claimed[other].position);
-    let mut best: FxHashMap<&[u8], (usize, usize)> = Default::default();
-    let mut unique_ir: FxHashMap<&[u8], Vec<(usize, usize)>> = Default::default();
+    let mut best: FxHashMap<&[u8], IrDefinition> = Default::default();
+    let mut unique_ir: FxHashMap<&[u8], Vec<IrDefinition>> = Default::default();
     for (claim, file) in claimed.iter().enumerate() {
         for (index, symbol) in file.symbols.iter().enumerate() {
             if options.comdats.is_some_and(|groups| groups.ir_lost(claim, index)) {
@@ -360,31 +386,32 @@ fn settle(
             if !native.dynamic_commons.is_empty() && !file.probed() && symbol.visibility != 0 {
                 local.insert(lookup_name(&symbol.name, options.lld));
             }
-            let Some(rank) = symbol.definition_rank() else {
+            let Some(incoming) = IrDefinition::get(claim, file, index) else {
                 continue;
             };
             let name = lookup_name(&symbol.name, options.lld);
-            let Some(&(current_claim, current_index)) = best.get(name) else {
-                best.insert(name, (claim, index));
+            let Some(&prior) = best.get(name) else {
+                best.insert(name, incoming);
                 continue;
             };
             if let Some(history) = unique_ir.get_mut(name) {
-                history.push((claim, index));
+                history.push(incoming);
             } else if native.unique_history.contains_key(name) || native.definitions.get(name).is_some_and(|d| d.unique)
             {
-                unique_ir.insert(name, vec![(current_claim, current_index), (claim, index)]);
+                unique_ir.insert(name, vec![prior, incoming]);
             }
-            let current = &claimed[current_claim].symbols[current_index];
-            let current_rank = current.definition_rank().expect("best contains definitions only");
+            let current_claim = prior.claim;
+            let current = &claimed[current_claim].symbols[prior.index()];
+            let (rank, current_rank) = (incoming.rank(), prior.rank());
             // GNU's COMMON probe only shows a member to the plugin: any loaded IR definition prevails.
             if file.probed() != claimed[current_claim].probed() {
                 if !file.probed() {
-                    best.insert(name, (claim, index));
+                    best.insert(name, incoming);
                 }
                 continue;
             }
             if rank > current_rank || rank == RANK_COMMON && current_rank == RANK_COMMON && symbol.size > current.size {
-                best.insert(name, (claim, index));
+                best.insert(name, incoming);
             } else if rank == RANK_STRONG && current_rank == RANK_STRONG && !options.allow_multiple_definitions {
                 bald_args_diagnostics::report_duplicate(
                     options.duplicate_warnings,
@@ -401,12 +428,12 @@ fn settle(
                 && (rank != RANK_COMMON || symbol.size == current.size)
                 && first(claim, current_claim)
             {
-                best.insert(name, (claim, index));
+                best.insert(name, incoming);
             }
         }
     }
     let mut winners = FxHashMap::default();
-    for (name, (claim, index)) in best {
+    for (name, best) in best {
         if native.redefined.contains(name) {
             winners.insert(name.to_vec(), Winner::Native);
             continue;
@@ -427,15 +454,14 @@ fn settle(
                 settle_unique(
                     name,
                     history,
-                    unique_ir.get(name).map_or(std::slice::from_ref(&(claim, index)), Vec::as_slice),
+                    unique_ir.get(name).map_or(std::slice::from_ref(&best), Vec::as_slice),
                     claimed,
                     options,
                 )?,
             );
             continue;
         }
-        let symbol = &claimed[claim].symbols[index];
-        let rank = symbol.definition_rank().expect("best contains definitions only");
+        let (claim, index, rank) = (best.claim, best.index(), best.rank());
         let native_wins = definition.is_some_and(|definition| {
             if claimed[claim].probed() {
                 return true;
@@ -493,36 +519,32 @@ fn settle(
 fn settle_unique(
     name: &[u8],
     native: &[NativeDefinition<'_>],
-    ir: &[(usize, usize)],
+    ir: &[IrDefinition],
     claimed: &[ClaimedFile<'_>],
     options: ResolutionOptions<'_>,
 ) -> Result<Winner> {
-    let event = |(claim, index): (usize, usize)| {
-        let file = &claimed[claim];
-        let symbol = &file.symbols[index];
+    let event = |ir: IrDefinition| {
+        let file = &claimed[ir.claim];
         (
-            NativeDefinition {
-                rank: symbol.definition_rank().expect("IR definition"),
-                file: file.name,
-                position: file.position,
-                unique: false,
-                local: false,
-            },
-            Winner::Ir(claim, index),
+            NativeDefinition { rank: ir.rank(), file: file.name, position: file.position, unique: false, local: false },
+            Winner::Ir(ir.claim, ir.index()),
         )
     };
     let mut history = Vec::with_capacity(native.len() + ir.len());
     history.extend(native.iter().map(|&definition| (definition, Winner::Native)));
     history.extend(ir.iter().copied().map(event));
     history.sort_by_key(|(definition, _)| definition.position.index);
-    settle_unique_history(name, history.into_iter(), options)
+    let Some((&first, rest)) = history.split_first() else {
+        bail!("missing UNIQUE symbol history");
+    };
+    settle_unique_history(name, first, rest.iter().copied(), options)
 }
 fn settle_unique_history<'a>(
     name: &[u8],
-    mut history: impl Iterator<Item = (NativeDefinition<'a>, Winner)>,
+    mut selected: (NativeDefinition<'a>, Winner),
+    history: impl Iterator<Item = (NativeDefinition<'a>, Winner)>,
     options: ResolutionOptions<'_>,
 ) -> Result<Winner> {
-    let mut selected = history.next().expect("UNIQUE history");
     let mut losing_unique = None;
     for incoming in history {
         let (previous, _) = selected;
@@ -856,19 +878,15 @@ mod tests {
         let claimed = [
             ClaimedFile {
                 id: bald_lto_abi::PluginId(0).claim(bald_lto_abi::LocalHandle(0)),
-                mode: ClaimMode::Loaded,
                 name: "weak-ir.o",
                 position: Place::at(0),
-                symbols: vec![symbol("x", LDPK_WEAKDEF)],
-                excluded: false,
+                ..ir(LDPK_WEAKDEF)
             },
             ClaimedFile {
                 id: bald_lto_abi::PluginId(0).claim(bald_lto_abi::LocalHandle(1)),
-                mode: ClaimMode::Loaded,
                 name: "common-ir.o",
                 position: Place::at(2),
-                symbols: vec![symbol("x", LDPK_COMMON)],
-                excluded: false,
+                ..ir(LDPK_COMMON)
             },
         ];
         let mut native = NativeSymbols { lld: true, ..NativeSymbols::default() };
@@ -920,19 +938,15 @@ mod tests {
         let claimed = [
             ClaimedFile {
                 id: bald_lto_abi::PluginId(0).claim(bald_lto_abi::LocalHandle(0)),
-                mode: ClaimMode::Loaded,
                 name: "a.o",
                 position: Place::at(0),
-                symbols: vec![symbol("x", LDPK_DEF)],
-                excluded: false,
+                ..ir(LDPK_DEF)
             },
             ClaimedFile {
                 id: bald_lto_abi::PluginId(0).claim(bald_lto_abi::LocalHandle(1)),
-                mode: ClaimMode::Loaded,
                 name: "b.o",
                 position: Place::at(1),
-                symbols: vec![symbol("x", LDPK_DEF)],
-                excluded: false,
+                ..ir(LDPK_DEF)
             },
         ];
         let native = NativeSymbols::default();
@@ -946,14 +960,7 @@ mod tests {
 
     #[test]
     fn equal_weak_definitions_go_to_the_earlier_input() {
-        let claimed = [ClaimedFile {
-            id: bald_lto_abi::PluginId(0).claim(bald_lto_abi::LocalHandle(0)),
-            mode: ClaimMode::Loaded,
-            name: "ir.o",
-            position: Place::at(1),
-            symbols: vec![symbol("x", LDPK_WEAKDEF)],
-            excluded: false,
-        }];
+        let claimed = [ir(LDPK_WEAKDEF)];
         let mut native = NativeSymbols::default();
         native.record(LazySym::Def(b"x"), "before.o", Place::at(0), true);
         let resolutions = build_resolutions(&claimed, &native, options()).unwrap();
@@ -969,12 +976,9 @@ mod tests {
     #[test]
     fn linker_redefined_names_preempt_ir() {
         let claimed = [ClaimedFile {
-            id: bald_lto_abi::PluginId(0).claim(bald_lto_abi::LocalHandle(0)),
-            mode: ClaimMode::Loaded,
-            name: "ir.o",
             position: Place::at(0),
             symbols: vec![symbol("x", LDPK_DEF), symbol("y", LDPK_UNDEF)],
-            excluded: false,
+            ..ir(LDPK_DEF)
         }];
         let mut native = NativeSymbols::default();
         native.redefined.extend([&b"x"[..], b"y"]);

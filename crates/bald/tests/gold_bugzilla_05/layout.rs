@@ -144,7 +144,9 @@ fn pr_14217_relro_with_tdata_and_aligned_tbss() {
 /// No two `PT_LOAD`s share a `page`-sized page, every one is aligned to
 /// `page`, and file offsets match addresses modulo `page`.
 #[track_caller]
-fn assert_page_separated(f: &Fixture, file: &str, page: u64) {
+fn assert_page_separated<const PAGE: u64>(f: &Fixture, file: &str) {
+    const { assert!(PAGE.is_power_of_two()) };
+    let page = PAGE;
     let loads = f.loads(file);
     assert!(loads.len() >= 2, "{loads:?}");
     for load in &loads {
@@ -166,7 +168,7 @@ fn pr_14356_max_page_size_sets_load_alignment() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     f.gcc("m.c", "int x = 3;\nint main(void) { return x - 3; }\n", &[]);
     f.driver_link_ok("gcc", &["m.o", "-Wl,-z,max-page-size=0x200000", "-o", "m"]);
-    assert_page_separated(&f, "m", 0x200000);
+    assert_page_separated::<0x200000>(&f, "m");
     let run = f.exec("m");
     assert!(run.status.success(), "{:?}\n{}", run.status, stderr(&run));
     if have(&["arm-linux-gnueabihf-gcc"]) {
@@ -175,7 +177,7 @@ fn pr_14356_max_page_size_sets_load_alignment() {
             "arm-linux-gnueabihf-gcc",
             &["-shared", "arm.o", "-Wl,-z,max-page-size=0x8000", "-o", "arm.so"],
         );
-        assert_page_separated(&f, "arm.so", 0x8000);
+        assert_page_separated::<0x8000>(&f, "arm.so");
     }
 }
 
@@ -189,7 +191,7 @@ fn pr_14566_common_page_size_keeps_segments_on_separate_max_pages() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     f.gcc("m.c", "int x = 3;\nint y[100];\nint main(void) { return x - 3 + y[5]; }\n", &[]);
     f.driver_link_ok("gcc", &["m.o", "-Wl,-z,max-page-size=0x10000", "-Wl,-z,common-page-size=0x1000", "-o", "m"]);
-    assert_page_separated(&f, "m", 0x10000);
+    assert_page_separated::<0x10000>(&f, "m");
     let run = f.exec("m");
     assert!(run.status.success(), "{:?}\n{}", run.status, stderr(&run));
 }

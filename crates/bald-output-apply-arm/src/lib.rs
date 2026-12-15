@@ -95,28 +95,6 @@ pub struct ApplyInput {
     pub lld: bool,
 }
 
-impl ApplyInput {
-    /// SB fields consume the symbol state and segment origin, without GOT,
-    /// branch or TLS routing. Other application context is irrelevant.
-    #[inline]
-    pub fn for_static_base(
-        offset: usize,
-        rtype: u32,
-        static_base: i64,
-        symbol: i64,
-        addend: i64,
-        thumb_target: bool,
-    ) -> Self {
-        StaticBaseKind::new(rtype).expect("relocation does not use the ARM static base").input(
-            offset,
-            static_base,
-            symbol,
-            addend,
-            thumb_target,
-        )
-    }
-}
-
 /// A relocation whose field uses a segment origin rather than the place.
 #[derive(Clone, Copy)]
 pub struct StaticBaseKind(u32);
@@ -127,6 +105,8 @@ impl StaticBaseKind {
         bald_elf_arm::static_base_relative(rtype).then_some(Self(rtype))
     }
 
+    /// SB fields consume the symbol state and segment origin, without GOT,
+    /// branch or TLS routing.
     #[inline]
     pub fn input(self, offset: usize, static_base: i64, symbol: i64, addend: i64, thumb_target: bool) -> ApplyInput {
         ApplyInput {

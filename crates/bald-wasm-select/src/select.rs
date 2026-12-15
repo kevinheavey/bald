@@ -219,6 +219,7 @@ fn parallel_definitions<'a>(
     use std::hash::BuildHasher;
     let hasher = hashbrown::DefaultHashBuilder::default();
     let count = pool.current_num_threads().next_power_of_two().min(32) * 2;
+    let shards = crate::definitions::ShardCount::new(count)?;
     let jobs: Vec<_> = objects
         .iter()
         .enumerate()
@@ -256,7 +257,7 @@ fn parallel_definitions<'a>(
                             continue;
                         }
                         let hash = hasher.hash_one(symbol.name);
-                        buckets[crate::definitions::bucket(hash, count)].push((hash, (oi, start + offset)));
+                        buckets[shards.bucket(hash)].push((hash, (oi, start + offset)));
                     }
                 }
                 buckets
@@ -285,7 +286,7 @@ fn parallel_definitions<'a>(
             })
             .collect();
         let tables = tables.into_iter().collect::<Option<Vec<_>>>()?;
-        Some(Definitions::Sharded { hasher, tables })
+        shards.finish(hasher, tables)
     })
 }
 

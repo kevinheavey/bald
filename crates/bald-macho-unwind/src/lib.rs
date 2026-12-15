@@ -492,7 +492,7 @@ mod tests {
         assert!(section_size(usize::MAX, 0, 0).is_err());
     }
 
-    fn append_cie_and_fde(out: &mut Vec<u8>, section_addr: u64, function: u64) -> u32 {
+    fn append_cie_and_fde(out: &mut Vec<u8>, function_offset: i32) -> u32 {
         let cie_at = out.len();
         // CIE: version 1, zR augmentation, pc_begin encoded as pcrel+sdata4.
         let cie_body = [1, b'z', b'R', 0, 1, 0x78, 30, 1, 0x1b, 0, 0, 0];
@@ -503,9 +503,9 @@ mod tests {
         let fde_at = out.len();
         out.extend_from_slice(&12u32.to_le_bytes());
         out.extend_from_slice(&u32::try_from(fde_at + 4 - cie_at).unwrap().to_le_bytes());
-        let field_addr = section_addr + u64::try_from(fde_at).unwrap() + 8;
-        let delta = i64::try_from(function).unwrap() - i64::try_from(field_addr).unwrap();
-        out.extend_from_slice(&i32::try_from(delta).unwrap().to_le_bytes());
+        let field_offset = i32::try_from(fde_at).unwrap() + 8;
+        let delta = function_offset - field_offset;
+        out.extend_from_slice(&delta.to_le_bytes());
         out.extend_from_slice(&4u32.to_le_bytes());
         u32::try_from(fde_at).unwrap()
     }
@@ -514,10 +514,10 @@ mod tests {
     fn fde_scan_continues_after_input_terminators_and_padding() {
         let section_addr = 0x1_0000_0000;
         let mut eh = Vec::new();
-        let first = append_cie_and_fde(&mut eh, section_addr, section_addr + 0x1000);
+        let first = append_cie_and_fde(&mut eh, 0x1000);
         // One input section's terminator followed by alignment padding.
         eh.extend_from_slice(&[0; 12]);
-        let second = append_cie_and_fde(&mut eh, section_addr, section_addr + 0x2000);
+        let second = append_cie_and_fde(&mut eh, 0x2000);
         eh.extend_from_slice(&0u32.to_le_bytes());
 
         assert_eq!(
