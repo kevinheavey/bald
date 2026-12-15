@@ -47,8 +47,18 @@ fn gold_and_mold_z_keywords() {
         let actual = parsed(program, &["-shared", "a.o", "-z", keyword]).elf.linking.z_flags.dt_flags_1;
         assert_eq!(actual, expected, "{program} -z {keyword}");
     }
-    let args = parsed("ld.mold", &["a.o", "-z", "execstack-if-needed"]);
-    assert!(args.elf.linking.z_flags.execstack_if_needed);
+    let z = |program, keyword| parsed(program, &["-shared", "a.o", "-z", keyword]).elf.linking.z_flags;
+    for program in ["ld.gold", "ld.mold"] {
+        assert_eq!(z(program, "textoff").notext, Some(true), "{program}");
+    }
+    assert_eq!(z("ld.gold", "unique").gnu_flags_1 & 1, 1);
+    assert!(z("ld.mold", "ibt").cet.ibt);
+    assert!(z("ld.mold", "rewrite-endbr").cet.rewrite_endbr);
+    // mold's own name is mold, as `clang --ld-path=mold` runs it.
+    for program in ["ld.mold", "mold"] {
+        let args = parsed(program, &["a.o", "-z", "execstack-if-needed"]);
+        assert!(args.elf.linking.z_flags.execstack_if_needed, "{program}");
+    }
 }
 
 /// A joined `-fNAME` is an auxiliary filter in gold and mold, as in GNU ld;
@@ -114,4 +124,10 @@ fn gnu_bare_metal_arm_defaults() {
             assert!(args.elf.dynamic.defsyms.contains(&("_stack".into(), 0x80000)), "{argv:?}");
         }
     }
+}
+
+/// gold takes `--no-define-common`; Bald refused it as "unknown argument".
+#[test]
+fn gold_no_define_common() {
+    assert!(parsed("ld.gold", &["-shared", "a.o", "--no-define-common"]).elf.linking.no_define_common);
 }
