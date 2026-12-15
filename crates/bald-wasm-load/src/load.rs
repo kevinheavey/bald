@@ -144,6 +144,9 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: LoadedInputs<'ctx, 'a>) -> Resu
                 "attempted static link of dynamic object {}",
                 path.display()
             );
+            // The output names the library by its file name (dylink.0's
+            // NEEDED), so a renamed one cannot reuse the cache.
+            bald_input_cache_state::veto_rename(context.cache_recorder());
             let canonical = path.canonicalize()?;
             if let Some(index) = libraries.iter().position(|old| old.name == library.name) {
                 ensure!(
@@ -165,6 +168,8 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: LoadedInputs<'ctx, 'a>) -> Resu
         if thin || bytes.starts_with(bald_ar::ARCHIVE_MAGIC) {
             let imports = path.with_extension("imports");
             if imports.is_file() {
+                // The stub list is found by the archive's name.
+                bald_input_cache_state::veto_rename(context.cache_recorder());
                 let bytes = bald_input_load::mmap_input(par, context, &imports)?;
                 for name in std::str::from_utf8(bytes)?.lines().map(str::trim).filter(|s| !s.is_empty()) {
                     stubs.entry(name.to_owned()).or_default();
