@@ -24,11 +24,15 @@ enum Provider {
 
 pub type Inputs<'a, 'link> = (&'a InputContext<'link>, &'a Snapshot, &'a ForeignChanges, &'a [(String, String)]);
 
+/// `gone` objects need not load; `changed` ones, by their current names,
+/// those indexed past the state's objects among them, must.
 pub fn retained(
     par: &bald_par::Par,
     state: &StateView<'_>,
     (context, snapshot, changes, renamed): Inputs<'_, '_>,
     required: &[&str],
+    gone: &[usize],
+    changed: &[crate::Changed],
 ) -> Option<()> {
     // Membership alone cannot certify the winning copy if extraction order
     // could change which of several weak definitions is first.
@@ -39,20 +43,28 @@ pub fn retained(
     }
     // A gone object has no name, and holds nothing.
     let named = (0..state.object_count()).filter(|&index| !state.object_name(index).is_empty());
-    let indices: FxHashMap<_, _> = named.clone().map(|index| (state.object_name(index), index)).collect();
+    let mut indices: FxHashMap<_, _> = named.clone().map(|index| (state.object_name(index), index)).collect();
     if indices.len() != named.count() {
         return None;
     }
+    indices.extend(changed.iter().map(|object| (object.name.as_str(), object.index)));
+    let count = (changed.iter().map(|object| object.index + 1)).fold(state.object_count(), usize::max);
     let current: FxHashMap<_, _> = renamed.iter().map(|(old, new)| (old.as_str(), new.as_str())).collect();
     let previous: FxHashMap<_, _> = renamed.iter().map(|(old, new)| (new.as_str(), old.as_str())).collect();
     let mut graph = Graph {
         providers: FxHashMap::default(),
-        refs: vec![Vec::new(); state.object_count()],
-        seen: vec![false; state.object_count()],
+        refs: vec![Vec::new(); count],
+        seen: vec![false; count],
         roots: Vec::new(),
     };
-    let paths: Vec<&str> =
-        snapshot.files.iter().map(|file| current.get(file.path.as_str()).copied().unwrap_or(&file.path)).collect();
+    // Codegen units that are gone are not read; new ones are roots.
+    let gone_path = |path: &str| indices.get(path).is_some_and(|index| gone.contains(index));
+    let files: Vec<(&str, bool)> = (snapshot.files.iter())
+        .filter(|file| file.archive || !gone_path(&file.path))
+        .map(|file| (file.path.as_str(), file.archive))
+        .chain(changes.churn.iter().flat_map(|churn| &churn.added).map(|path| (path.as_str(), false)))
+        .collect();
+    let paths: Vec<&str> = files.iter().map(|&(path, _)| current.get(path).copied().unwrap_or(path)).collect();
     let changed = |path: &str| changes.files.iter().find(|file| file.path == path).map(|file| file.data);
     // Unnoted inputs map in parallel; others keep the loader's order.
     let early: Vec<_> = (par.iter(&paths))
@@ -61,22 +73,23 @@ pub fn retained(
         })
         .collect();
     let mut units = Vec::new();
-    for ((file, &path), early) in snapshot.files.iter().zip(&paths).zip(early) {
+    for ((&(original, archive), &path), early) in files.iter().zip(&paths).zip(early) {
         let data = match early {
             Some(data) => data.ok()?,
             None => bald_input_load::mmap_input(par, context, Path::new(path)).ok()?,
         };
-        if file.archive {
+        if archive {
             let name = context.storage().retain(path.to_owned());
             let thin = data.starts_with(bald_ar::THIN_MAGIC);
             let members =
                 bald_input_archive::parse_archive_at_path(par, context, name, Path::new(path), data, thin).ok()?;
             for member in members {
                 let old = previous.get(member.name).copied().unwrap_or(member.name);
-                units.push((member.name, member.data, indices.get(old).copied(), false));
+                let index = indices.get(member.name).or_else(|| indices.get(old)).copied();
+                units.push((member.name, member.data, index.filter(|index| !gone.contains(index)), false));
             }
         } else {
-            units.push((path, data, Some(*indices.get(file.path.as_str())?), true));
+            units.push((path, data, Some(*indices.get(path).or_else(|| indices.get(original))?), true));
         }
     }
     // Unusual layouts/autolink need a full replan, never a guessed edge.
@@ -101,7 +114,7 @@ pub fn retained(
             Some(Provider::Several) | None => {}
         }
     }
-    let mut reached = vec![false; state.object_count()];
+    let mut reached = vec![false; count];
     while let Some(index) = graph.roots.pop() {
         if std::mem::replace(&mut reached[index], true) {
             continue;
@@ -115,7 +128,9 @@ pub fn retained(
     // Unknown loading modes (force_load, ObjC) need no special assumptions:
     // this proof succeeds only if all old members load even as lazy members.
     (reached.into_iter().enumerate())
-        .all(|(index, reached)| reached || state.object_name(index).is_empty())
+        .all(|(index, reached)| {
+            reached || gone.contains(&index) || (index < state.object_count() && state.object_name(index).is_empty())
+        })
         .then_some(())
 }
 
