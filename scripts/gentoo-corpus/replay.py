@@ -252,6 +252,10 @@ def replay_one(args, tool: Path, prefix: list[str], rec_path: Path) -> dict:
                 result["status"] = "identical" if digest == record.get("output_sha256") else "differs"
             else:
                 result["status"] = "linked"
+            if args.keep_outputs:
+                kept = args.keep_outputs / (rec_path.stem + ".out")
+                shutil.copyfile(op, kept)
+                result["kept"] = str(kept)
     return result
 
 
@@ -267,12 +271,16 @@ def main() -> int:
     ap.add_argument("--compare-bytes", action="store_true",
                     help="require byte-identical output (reference replays)")
     ap.add_argument("--json", type=Path)
+    ap.add_argument("--keep-outputs", type=Path,
+                    help="copy each successful output to DIR/<record>.out")
     ap.add_argument("--root-links-file", type=Path,
                     help="JSON list of build-root symlinks (default: read from --base); "
                          "records carrying root_symlinks use their own")
     ap.add_argument("records", nargs="+", type=Path)
     args = ap.parse_args()
     args.scratch.mkdir(parents=True, exist_ok=True)
+    if args.keep_outputs:
+        args.keep_outputs.mkdir(parents=True, exist_ok=True)
     if args.root_links_file:
         args.root_links = json.loads(args.root_links_file.read_text())
     else:

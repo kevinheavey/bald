@@ -1,0 +1,332 @@
+#!/usr/bin/env python3
+"""Run each package's shipped programs and libraries as linked by the
+reference linker and by a linker under test, and compare what they do.
+
+For a finished package with a kept target binpkg (records/target-pkg):
+
+1. Replay the links whose output was installed (matched by GNU build-id)
+   twice, with the record's reference linker and with --linker, keeping
+   both outputs. Both arms are unstripped relinks, so they differ only by
+   linker.
+2. Rebuild the package's runtime root: an overlay on the pinned base with
+   the dependency binpkgs it had installed (same version and USE) and the
+   target's own binpkg unpacked into it.
+3. For each arm, put that arm's outputs at their installed paths and, in a
+   read-only bubblewrap sandbox with no network and no capabilities, run
+   every executable with --version and --help, and load every shared
+   library with RTLD_NOW (which binds every symbol and runs constructors).
+   Each probe gets a few seconds.
+4. Compare exit status, stdout and stderr. A probe that differs is run
+   again with the reference outputs: if the reference disagrees with
+   itself the probe is "flaky", else the difference is the linker's.
+
+This is a smoke check, not a test suite: it catches outputs that do not
+load, crash at startup, lose a symbol version or constructor, or behave
+differently on their first instructions. Results go to
+pkgs/<pkg>/smoke-<label>.json.
+
+    smoke-check.py --results RESULTS --linker /path/to/bald [PKG...]
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+PROBES = (("--version",), ("--help",))
+LIB_PROBE = "import ctypes, os, sys; ctypes.CDLL(sys.argv[1], mode=os.RTLD_NOW)"
+KEEP_TEXT = 400
+
+
+def has_interp(path: Path) -> bool:
+    """Whether an ELF file has a PT_INTERP header (runs as a program)."""
+    with open(path, "rb") as f:
+        head = f.read(64)
+        if head[:4] != b"\x7fELF" or head[4] != 2:
+            return False
+        phoff = int.from_bytes(head[0x20:0x28], "little")
+        phentsize = int.from_bytes(head[0x36:0x38], "little")
+        phnum = int.from_bytes(head[0x38:0x3a], "little")
+        f.seek(phoff)
+        table = f.read(phentsize * phnum)
+    return any(int.from_bytes(table[i * phentsize:i * phentsize + 4], "little") == 3 for i in range(phnum))
+
+
+def parse_packages_index(path: Path) -> dict[str, list[dict]]:
+    """CPV -> entries of a Portage binpkg Packages index."""
+    by_cpv: dict[str, list[dict]] = {}
+    if not path.exists():
+        return by_cpv
+    for block in path.read_text(errors="replace").split("\n\n")[1:]:
+        entry = {}
+        for line in block.splitlines():
+            key, _, value = line.partition(": ")
+            entry[key] = value
+        if "CPV" in entry and "PATH" in entry:
+            by_cpv.setdefault(entry["CPV"], []).append(entry)
+    return by_cpv
+
+
+BINHOST = "https://distfiles.gentoo.org/releases/amd64/binpackages/23.0/x86-64"
+FETCH_LOCK = threading.Lock()
+
+
+class Binpkgs:
+    """Dependency binpkgs: the corpus's own (built from source), the
+    official binhost's that builds downloaded into binpkgs/binhost-gentoo,
+    and, for builds that predate that cache, the official binhost itself,
+    fetched into the same cache."""
+
+    def __init__(self, binpkgs: Path, scratch: Path):
+        self.sources = [(parse_packages_index(binpkgs / "Packages"), binpkgs)]
+        self.cache = binpkgs / "binhost-gentoo"
+        self.sources.append((parse_packages_index(self.cache / "Packages"), self.cache))
+        remote = scratch / "binhost-Packages"
+        if not remote.exists() or time.time() - remote.stat().st_mtime > 86400:
+            subprocess.run(["curl", "-fsSL", "--retry", "3", "-o", str(remote), f"{BINHOST}/Packages"], check=True)
+        self.remote = parse_packages_index(remote)
+
+    def find(self, cpv: str, use: str) -> Path | None:
+        for index, top in self.sources:
+            entry = pick_binpkg(index.get(cpv, []), use)
+            if entry and (top / entry["PATH"]).exists():
+                return top / entry["PATH"]
+        entry = pick_binpkg(self.remote.get(cpv, []), use)
+        if entry is None:
+            return None
+        dest = self.cache / entry["PATH"]
+        with FETCH_LOCK:
+            if not dest.exists():
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                tmp = dest.with_name(dest.name + ".part")
+                subprocess.run(["curl", "-fsSL", "--retry", "3", "-o", str(tmp), f"{BINHOST}/{entry['PATH']}"],
+                               check=True)
+                if entry.get("SIZE") and tmp.stat().st_size != int(entry["SIZE"]):
+                    tmp.unlink()
+                    return None
+                tmp.replace(dest)
+        return dest
+
+
+def pick_binpkg(entries: list[dict], use: str) -> dict | None:
+    """The entry built with exactly this USE, else the closest one."""
+    if not entries:
+        return None
+    want = set(use.split())
+    return max(entries, key=lambda e: (set(e.get("USE", "").split()) == want,
+                                       -len(set(e.get("USE", "").split()) ^ want)))
+
+
+def unpack_gpkg(gpkg: Path, root: Path, tmp: Path) -> None:
+    """Unpack a gpkg's image into root, owners and modes preserved."""
+    names = subprocess.run(["tar", "-tf", str(gpkg)], capture_output=True, text=True, check=True).stdout.split()
+    image = next(n for n in names if "/image.tar" in n)
+    inner = tmp / Path(image).name
+    with open(inner, "wb") as out:
+        subprocess.run(["tar", "-xOf", str(gpkg), image], stdout=out, check=True)
+    subprocess.run(["tar", "-xpf", str(inner), "--numeric-owner", "--strip-components=1", "-C", str(root)],
+                   check=True, capture_output=True)
+    inner.unlink()
+
+
+def sandbox(root: Path, argv: list[str], timeout: float) -> dict:
+    cmd = [
+        "bwrap", "--ro-bind", str(root), "/", "--dev", "/dev", "--proc", "/proc",
+        "--tmpfs", "/tmp", "--tmpfs", "/run", "--tmpfs", "/var/tmp",
+        "--unshare-all", "--die-with-parent", "--new-session", "--cap-drop", "ALL",
+        "--clearenv", "--setenv", "PATH", "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+        "--setenv", "HOME", "/tmp", "--setenv", "LC_ALL", "C", "--setenv", "TERM", "dumb",
+        "--chdir", "/tmp", "--", *argv,
+    ]
+    try:
+        proc = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return {"exit": "timeout"}
+    return {
+        "exit": proc.returncode,
+        "stdout": hashlib.sha256(proc.stdout).hexdigest()[:16],
+        "stderr": hashlib.sha256(proc.stderr).hexdigest()[:16],
+        "text": (proc.stdout + proc.stderr)[:KEEP_TEXT].decode("utf-8", "replace"),
+    }
+
+
+def same(a: dict, b: dict) -> bool:
+    return all(a.get(k) == b.get(k) for k in ("exit", "stdout", "stderr"))
+
+
+def place(root: Path, outputs: dict[str, Path], modes: dict[str, int]) -> None:
+    for path, src in outputs.items():
+        dest = root / path.lstrip("/")
+        tmp = dest.with_name(f".{dest.name}.smoke")
+        shutil.copyfile(src, tmp)
+        os.chmod(tmp, modes[path])
+        tmp.replace(dest)
+
+
+def replay(records: list[Path], linker: str, keep: Path, scratch: Path) -> dict[str, dict]:
+    out = keep.with_suffix(".json")
+    subprocess.run([sys.executable, str(HERE / "replay.py"), "--linker", linker, "--jobs", "4",
+                    "--scratch", str(scratch), "--keep-outputs", str(keep), "--json", str(out),
+                    *map(str, records)], capture_output=True, check=True)
+    return {Path(r["record"]).stem: r for r in json.loads(out.read_text())}
+
+
+def check_package(args, pkg: Path, binpkgs: Binpkgs, base_cpvs: set[str]) -> dict:
+    result: dict = {"package": pkg.name, "label": args.label, "linker": args.linker}
+    rec = pkg / "records"
+    done = json.loads((pkg / "done.json").read_text())
+    links = rec / ("links-lld" if done.get("lld_exit") == 0 else "links-bfd")
+    gpkgs = sorted((rec / "target-pkg").rglob("*.gpkg.tar"))
+    if not gpkgs or not links.is_dir():
+        result["status"] = "no-target-package"
+        return result
+    installed = json.loads((rec / "installed.json").read_text())
+    by_id: dict[str, list[str]] = {}
+    for elf in installed.get("target_elf", []):
+        if elf.get("output_build_id"):
+            by_id.setdefault(elf["output_build_id"], []).append(elf["path"])
+    shipped: dict[str, Path] = {}
+    for r in sorted(links.glob("*.json")):
+        record = json.loads(r.read_text())
+        if record.get("exit") == 0 and record.get("output_build_id") in by_id:
+            shipped[record["output_build_id"]] = r
+    if not shipped:
+        result["status"] = "no-shipped-links"
+        return result
+
+    work = Path(tempfile.mkdtemp(dir=args.scratch, prefix=f"smoke-{pkg.name}-"))
+    merged = work / "merged"
+    mounted = False
+    try:
+        arms = {}
+        for arm, linker in (("ref", "ref"), ("test", args.linker)):
+            replays = replay(list(shipped.values()), linker, work / f"keep-{arm}", args.scratch)
+            arms[arm] = {bid: Path(replays[r.stem]["kept"]) for bid, r in shipped.items()
+                         if replays.get(r.stem, {}).get("kept")}
+            result[f"{arm}_relink"] = {r.stem: [replays.get(r.stem, {}).get("status"),
+                                                (replays.get(r.stem, {}).get("output_sha256") or "")[:16]]
+                                       for r in shipped.values()}
+        ids = sorted(set(arms["ref"]) & set(arms["test"]))
+        if not ids:
+            result["status"] = "relink-failed"
+            return result
+
+        for d in ("upper", "work", "merged"):
+            (work / d).mkdir()
+        subprocess.run(["mount", "-t", "overlay", "overlay", "-o",
+                        f"lowerdir={args.root / 'base'},upperdir={work / 'upper'},workdir={work / 'work'}",
+                        str(merged)], check=True)
+        mounted = True
+        missing = []
+        for p in installed.get("packages", []):
+            cpv = p["cpv"]
+            if cpv in base_cpvs or cpv == installed.get("target"):
+                continue
+            gpkg = binpkgs.find(cpv, p.get("USE", ""))
+            if gpkg is None:
+                missing.append(cpv)
+                continue
+            unpack_gpkg(gpkg, merged, work)
+        result["deps_missing"] = missing
+        for g in gpkgs:
+            unpack_gpkg(g, merged, work)
+        subprocess.run(["chroot", str(merged), "/sbin/ldconfig"], capture_output=True)
+
+        files = {path: arms_bid for arms_bid in ids for path in by_id[arms_bid]
+                 if (merged / path.lstrip("/")).is_file()}
+        modes = {path: (merged / path.lstrip("/")).stat().st_mode & 0o7777 for path in files}
+        programs = {path for path, bid in files.items() if has_interp(arms["ref"][bid])}
+
+        def probes_for(path: str) -> list[tuple[str, ...]]:
+            if path in programs:
+                return [(path, *p) for p in PROBES]
+            return [("/usr/bin/python3", "-c", LIB_PROBE, path)]
+
+        def run_arm(arm: str, only: set | None = None) -> dict:
+            place(merged, {path: arms[arm][bid] for path, bid in files.items()}, modes)
+            out = {}
+            for path in files:
+                for argv in probes_for(path):
+                    key = " ".join((path, *argv[1:])) if path in programs else f"{path} dlopen"
+                    if only is None or key in only:
+                        out[key] = sandbox(merged, list(argv), args.probe_timeout)
+            return out
+
+        ref = run_arm("ref")
+        test = run_arm("test")
+        differing = {k for k in ref if not same(ref[k], test.get(k, {}))}
+        again = run_arm("ref", differing) if differing else {}
+        probes = {}
+        for k in ref:
+            verdict = "same"
+            if k in differing:
+                verdict = "flaky" if not same(ref[k], again[k]) else "differs"
+            probes[k] = {"verdict": verdict, "ref": ref[k], "test": test.get(k)}
+        result["probes"] = probes
+        counts: dict[str, int] = {}
+        for p in probes.values():
+            counts[p["verdict"]] = counts.get(p["verdict"], 0) + 1
+        result["counts"] = counts
+        result["status"] = "differs" if counts.get("differs") else "ok"
+        return result
+    except subprocess.CalledProcessError as e:
+        result["status"] = "error"
+        result["error"] = f"{e.cmd[:3]}: {(e.stderr or b'')[-500:]!r}"
+        return result
+    finally:
+        if mounted:
+            subprocess.run(["umount", str(merged)], capture_output=True)
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--root", type=Path, default=Path("/root/gentoo-corpus"))
+    ap.add_argument("--results", type=Path, required=True)
+    ap.add_argument("--linker", required=True, help="linker under test (path)")
+    ap.add_argument("--label", default="bald")
+    ap.add_argument("--scratch", type=Path, default=Path("/root/gentoo-corpus/scratch"))
+    ap.add_argument("--workers", type=int, default=8)
+    ap.add_argument("--probe-timeout", type=float, default=5.0)
+    ap.add_argument("--redo", action="store_true", help="recheck packages that already have results")
+    ap.add_argument("packages", nargs="*", help="category/name (default: every finished package)")
+    args = ap.parse_args()
+    args.scratch.mkdir(parents=True, exist_ok=True)
+    args.linker = str(Path(args.linker).resolve())
+
+    binpkgs = Binpkgs(args.root / "binpkgs", args.scratch)
+    vdb = args.root / "base" / "var/db/pkg"
+    base_cpvs = {f"{c.name}/{p.name}" for c in vdb.iterdir() for p in c.iterdir()}
+    pkgs = ([args.results / "pkgs" / p.replace("/", "__") for p in args.packages] if args.packages
+            else sorted(p.parent for p in (args.results / "pkgs").glob("*/done.json")))
+    pkgs = [p for p in pkgs if args.redo or not (p / f"smoke-{args.label}.json").exists()]
+
+    def one(pkg: Path) -> None:
+        start = time.monotonic()
+        try:
+            result = check_package(args, pkg, binpkgs, base_cpvs)
+        except Exception as e:  # one package's surprise must not stop the run
+            result = {"package": pkg.name, "status": "error", "error": repr(e)[:500]}
+        result["seconds"] = round(time.monotonic() - start, 1)
+        tmp = pkg / f".smoke-{args.label}.json.tmp"
+        tmp.write_text(json.dumps(result, indent=1) + "\n")
+        tmp.replace(pkg / f"smoke-{args.label}.json")
+        print(pkg.name, result["status"], json.dumps(result.get("counts", {})), result["seconds"], flush=True)
+
+    with ThreadPoolExecutor(args.workers) as pool:
+        list(pool.map(one, pkgs))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

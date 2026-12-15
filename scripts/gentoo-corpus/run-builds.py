@@ -52,7 +52,12 @@ def install_scripts(base: Path) -> None:
         target = dest / name
         data = (HERE / src).read_bytes()
         if not target.exists() or target.read_bytes() != data:
-            target.write_bytes(data)
+            # Replace by rename: a running container's bash still reads
+            # the old script, which an in-place rewrite would corrupt.
+            temp = target.with_name(f".{name}.new")
+            temp.write_bytes(data)
+            temp.chmod(0o755)
+            temp.replace(target)
         target.chmod(0o755)
 
 

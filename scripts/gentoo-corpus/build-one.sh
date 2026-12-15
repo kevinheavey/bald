@@ -53,4 +53,20 @@ for mode in lld bfd; do
 done
 
 python3 /usr/lib/corpus/collect.py "$cpv" > "$rec/installed.json" 2> "$rec/collect.err"
+
+# Keep the installed target as a binary package when it ships linked ELF
+# files: smoke-check.py later runs them with the reference and Bald outputs
+# in a root rebuilt from it and the dependency binpkgs. Huge packages are
+# left out (noted in target-pkg.skipped) to bound disk use.
+if python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("target_elf") else 1)' \
+	"$rec/installed.json" 2>/dev/null; then
+	mkdir -p "$rec/target-pkg"
+	PKGDIR="$rec/target-pkg" FEATURES="-binpkg-signing" quickpkg --include-config=y "=$cpv" \
+		> "$rec/target-pkg.log" 2>&1
+	size=$(du -sb "$rec/target-pkg" | cut -f1)
+	if [ "$size" -gt 536870912 ]; then
+		echo "$size" > "$rec/target-pkg.skipped"
+		rm -rf "$rec/target-pkg"
+	fi
+fi
 date +%s > "$rec/end"

@@ -36,7 +36,9 @@ uv and about 300 GB of free disk for a pilot.
    `--binpkg-respect-use=y --with-bdeps=y` and the shared `DISTDIR` and `PKGDIR`.
    Do not enable `binpkg-request-signature`: locally built dependency packages
    are unsigned. The binhost's own packages are still verified
-   (`verify-signature = true` in `binrepos.conf`).
+   (`verify-signature = true` in `binrepos.conf`). Set that file's `location`
+   to `/var/cache/binpkgs/binhost-gentoo` so downloaded dependencies land in the
+   shared `PKGDIR` mount and survive the job (the smoke check reinstalls them).
 4. In the base, run `getuto` and install `llvm-core/lld`, `app-portage/portage-utils`
    and `app-portage/gentoolkit` from the binhost.
 5. Install the shim. `run-builds.py` copies the in-root scripts to
@@ -66,6 +68,25 @@ scripts/gentoo-corpus/build-sources.py --dataset WORK/dataset --results WORK/pil
 `run-builds.py` resumes: finished packages (`done.json`) are skipped. Stop a run
 with `systemctl --user stop UNIT.scope`. Then unmount anything left under
 `WORK/jobs/` and delete it.
+
+## Smoke-check the outputs
+
+```sh
+scripts/gentoo-corpus/smoke-check.py --results WORK/full --linker /path/to/bald --workers 4
+scripts/gentoo-corpus/smoke-loop.sh WORK/full /path/to/bald 4   # rerun every 15 min during a build run
+```
+
+Each build keeps its installed target as a binpkg (`records/target-pkg`, only
+when it ships linked ELF files, at most 512 MiB). The base's binhost cache
+lives in the shared `WORK/binpkgs/binhost-gentoo`, so dependency binpkgs stay
+around too; `smoke-check.py` fetches any that predate it from the official
+binhost by version and USE. Per package it relinks the installed outputs with
+the reference linker and with `--linker`, rebuilds the runtime root from
+binpkgs, runs each program with `--version` and `--help` and loads each
+library with `RTLD_NOW`, read-only and offline, and compares exit status and
+output between the two arms. Differences are rerun with the reference outputs
+to tell linker differences from flaky programs. Results go to
+`pkgs/*/smoke-LABEL.json`. Package test suites are not run.
 
 ## Capture notes
 
