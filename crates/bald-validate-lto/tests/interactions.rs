@@ -199,3 +199,32 @@ fn lowering_a_memcpy_intrinsic_still_reaches_its_ir_wrapper() {
     out.check(false, 44);
     assert_eq!(out.decisions, "copy.o\n-r=copy.o,copy,plx\n-r=copy.o,__wrap_memcpy,plx\n");
 }
+
+#[test]
+#[ignore = "requires Clang, LTO-enabled Bald, LLVMgold, GNU readelf and glibc"]
+fn gnu_wrap_barriers_distinguish_originals_from_unused_wrappers_across_modules() {
+    let tmp = fixture();
+    let dir = tmp.path();
+    fs::write(
+        dir.join("other.c"),
+        r#"
+        int __wrap_unused(void) { return 19; }
+        int __wrap_other(void) { return 23; }
+    "#,
+    )
+    .unwrap();
+    fs::write(
+        dir.join("both.c"),
+        r#"
+        extern int foo(void), other(void);
+        int main(void) { return foo() + other(); }
+    "#,
+    )
+    .unwrap();
+    run(dir, "clang", &["-O2", "-flto=full", "-c", "both.c", "other.c"]);
+    for flags in ["-Wl,--wrap=foo,--wrap=other", "-Wl,--wrap=other,--wrap=unused,--wrap=foo"] {
+        let link = link(dir, "-fuse-ld=bfd", &["wrapper.o", "other.o", "both.o", flags]);
+        link.check(false, 56);
+        assert!(!link.symbols.iter().any(|s| s == b"__wrap_unused"));
+    }
+}
