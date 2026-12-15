@@ -82,7 +82,16 @@ fn startup_objects_are_recognised_by_name() {
     for name in ["crt1.o", "Scrt1.o", "rcrt1.o", "gcrt1.o", "crti.o", "crtn.o", "crtbeginS.o", "crtend.o"] {
         assert!(startup_object(Path::new(&format!("/usr/lib/{name}"))), "{name}");
     }
-    for name in ["crt2.o", "dllcrt2.o", "clang_rt.crtbegin.o", "clang_rt.crtend-x86_64.o", "crtfastmath.o"] {
+    for name in [
+        "crt2.o",
+        "crt2u.o",
+        "crt1u.o",
+        "gcrt2.o",
+        "dllcrt2.o",
+        "clang_rt.crtbegin.o",
+        "clang_rt.crtend-x86_64.o",
+        "crtfastmath.o",
+    ] {
         assert!(startup_object(Path::new(name)), "{name}");
     }
     for name in ["main.o", "crt1.c", "crtc.o", "crt_parser.o", "concrete.o", "crt.c.o", "clang_rt.builtins.o"] {
