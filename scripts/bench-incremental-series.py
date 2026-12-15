@@ -55,11 +55,10 @@ def outcome(stats: str) -> str:
     """How a Bald link ended, from its --stats lines."""
     if re.search(r'null.link', stats, re.I):
         return 'null'
-    if 'incremental re-place:' in stats:
-        return 're-place'
-    # A patch in place (`patch-link`), or one that re-placed nothing.
+    # A patch in place (`patch-link`), or one that re-placed nothing; a
+    # re-placement can still be declined after it reports what it changes.
     if 'replace-link' in stats or 'patch-link' in stats:
-        return 'patch'
+        return 're-place' if 'incremental re-place:' in stats else 'patch'
     reasons = re.findall(r'(?:re-place (?:not tried|declined)|fast relink declined|incremental link resting)[:]? (.*)',
                          stats)
     return 'full: ' + ' / '.join(reasons) if reasons else 'full'
