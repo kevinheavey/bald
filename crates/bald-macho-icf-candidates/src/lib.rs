@@ -176,6 +176,16 @@ pub fn build(
             if obj.flags & MH_SUBSECTIONS_VIA_SYMBOLS == 0 {
                 return Vec::new();
             }
+            // Unwind identity is compared through `__compact_unwind`. An
+            // object with only `__eh_frame` keeps its CFI and LSDAs in FDEs,
+            // which nothing compares, so its functions must not fold: two
+            // with the same code may catch different exceptions.
+            let section_of = |kind| obj.sections.iter().any(|section| section.is_section(kind));
+            if section_of(bald_macho_types::SectionKind::EhFrame)
+                && !section_of(bald_macho_types::SectionKind::CompactUnwind)
+            {
+                return Vec::new();
+            }
             let foldable = (mode != IcfMode::All).then(|| {
                 let oi = ObjectId::from_usize_unchecked(oi);
                 (significant.as_ref())
