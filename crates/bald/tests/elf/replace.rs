@@ -5606,6 +5606,44 @@ fn a_unique_inline_variable_an_earlier_object_comes_to_hold_is_the_one_kept() {
     relink_and_compare(&t, &inputs, "replace");
 }
 
+/// A `DW.ref.*` group is a pointer to what its name names, alike in every
+/// copy: when the object that held the kept one stops throwing, a changed
+/// object's copy serves as well as an earlier unchanged one, and the relink
+/// is re-placed.
+#[test]
+fn a_personality_pointer_its_owner_drops_moves_to_a_changed_copy() {
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let compile = |t: &TestDir, name: &str, source: &str| {
+        let src = t.path(name);
+        std::fs::write(&src, source).unwrap();
+        let object = src.with_extension("o");
+        let mut command = Command::new("c++");
+        command.args(FLAGS).args(["-fexceptions", "-c", "-o"]);
+        output_ok(command.arg(&object).arg(&src), "compile C++");
+        object
+    };
+    let catcher = |name: &str, add: i32| {
+        format!(
+            "extern \"C\" void thrower(long);\n\
+             extern \"C\" long {name}(long x) {{ try {{ thrower(x); }} catch (...) {{ return x + {add}; }} return 0; }}\n"
+        )
+    };
+    let main = "#include <stdio.h>\nlong fa(long);\nlong fb(long);\nlong fc(long);\n\
+                int main(void) { printf(\"%ld %ld %ld\\n\", fa(1), fb(1), fc(1)); return 0; }\n";
+    let inputs = vec![
+        t.pie("main.c", main),
+        compile(&t, "a.cc", &catcher("fa", 1)),
+        compile(&t, "b.cc", &catcher("fb", 2)),
+        compile(&t, "c.cc", &catcher("fc", 3)),
+        compile(&t, "thrower.cc", "extern \"C\" void thrower(long x) { if (x > 0) throw x; }\n"),
+        PathBuf::from("-lstdc++"),
+    ];
+    expect_route(link(&t, &inputs, false).1, "full");
+    compile(&t, "a.cc", "extern \"C\" long fa(long x) { return x + 1000; }\n");
+    compile(&t, "c.cc", &catcher("fc", 4));
+    relink_and_compare(&t, &inputs, "replace");
+}
+
 /// The object that held a group's kept copy drops it while a later changed
 /// object still has one: the full link keeps the first copy left, here an
 /// unchanged object's, which the image lacks.
