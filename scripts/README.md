@@ -73,6 +73,7 @@ Each script's `--help` (or docstring) has its options.
 | Section-ordering effects | `scripts/bench-section-ordering.py` | |
 | Real linked programs | `scripts/corpus-check.sh` | |
 | Differential fuzzing | `scripts/difftest.py` | |
+| [Runtime differential fuzzing](#runtime-differential-fuzzing) | `uv run --script scripts/difftest-elf-runtime.py [WORK]` | Generated programs linked by GNU ld, LLD and both Bald personalities, run under qemu-user. |
 | LLVM's YAML parser | `scripts/difftest-llvm-yaml.py --compare`, or without it to rewrite `crates/bald-llvm-yaml/tests/llvm/cases.jsonl` | Needs clang++ and LLVM's libraries (`--llvm-config llvm-config-18`). |
 | GNU gold's suite | `scripts/difftest-gold-testsuite.py WORK --expect scripts/expectations/gold-testsuite/bald-passes.txt --semantic-expect scripts/expectations/gold-testsuite/semantic-passes.txt` | Needs GCC/G++, make, bison, flex, texinfo, zlib headers, llvm-dwarfdump and GDB. |
 | Apple's ld64 suite | `scripts/difftest-ld64-testsuite.py WORK --mode native --report-only` (macOS) or `--mode cross --expect scripts/expectations/ld64-cross/bald-passes.txt --assertions-expect scripts/expectations/ld64-cross/bald-assertions.txt` (Linux) | Cross mode uses pinned LLD as reference and does not claim the Apple Makefiles pass. |
@@ -678,6 +679,41 @@ without root, rounding timestamps to whole seconds (`--tick 2` for FAT,
 `--tick 0` for nanoseconds), to exercise the relink cache on coarse
 filesystems; `--readdir-delay S` holds a forked link's teardown open. It exits
 77 without FUSE.
+
+## Runtime differential fuzzing
+
+`difftest-elf-runtime.py` generates small C programs from a seed, links each
+with GNU ld, the pinned LLD, and Bald as `ld.bfd` and as `ld.lld`, runs every
+program (under qemu-user off x86-64) and compares what they print. It covers
+x86-64, AArch64, Arm, PowerPC, ppc64 (GNU personality only: ELFv1), ppc64le,
+RISC-V and s390x, skipping a target whose cross GCC, sysroot, qemu or `ld` is
+missing (`scripts/provision-test-env.sh` installs them all). Programs come in
+four families:
+
+| Family | What the programs exercise |
+| --- | --- |
+| `thunks` | Branches between output sections placed around the target's branch range; the oracle is the same program with everything in `.text`. |
+| `dynamic` | An executable and up to three shared libraries: interposition, copy relocations, versions, protected visibility, IFUNC, cross-module TLS, weak undefined symbols, pointer equality. |
+| `tls` | TLS alignment up to 256 bytes, every TLS model and descriptors, three threads, IFUNC address equality, `ld -r` first. |
+| `init` | Constructor and destructor order with priorities and legacy `.ctors`/`.dtors`, `.preinit_array`, and pointers into merged strings. |
+
+Each family also varies static, static-pie, PIE and non-PIE executables, or
+part of the program in a shared library. Bald as `ld.bfd` must print what GNU
+ld's program prints. Bald as `ld.lld` may print what either reference's
+program prints, or refuse a link LLD refuses: Bald's LLD personality follows
+GNU ld on purpose in places, such as running `.ctors`. The summary counts
+seeds where LLD and GNU ld disagree, and why seeds were skipped.
+
+```bash
+uv run --script scripts/difftest-elf-runtime.py /tmp/rt --seeds 200 --jobs 32
+uv run --script scripts/difftest-elf-runtime.py /tmp/rt --target ppc --family thunks --seed 17 --seeds 1 --keep
+```
+
+A seed generates the same program on every host. A failure keeps
+`WORK/TARGET/FAMILY/SEED` with the sources, `commands.sh` (every compile, link
+and run) and `REPRO.txt`. To add a family, write a generator that returns a
+`Program` (units with their compile flags, and modules: shared libraries, then
+the executable) and register it in `FAMILIES`.
 
 ## Benchmarking against competitors
 
