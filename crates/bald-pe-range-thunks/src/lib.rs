@@ -330,7 +330,11 @@ fn place_reserved(
             elsewhere.push(site);
         }
     }
-    let mut max_align = 4;
+    // Islands keep every later contribution at its alignment. That is
+    // the alignment placement used, which `/guard:cf` raises to 16 for
+    // code beyond what the header declares; the output section's own
+    // alignment records it.
+    let mut max_align = sections.outsecs[text.index()].align.max(4);
     for (object_index, placements) in sections.placements.iter().enumerate() {
         for (section_index, placement) in placements.iter().enumerate() {
             if placement.dropped() || placement.folded || placement.out != text {
