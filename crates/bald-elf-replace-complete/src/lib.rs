@@ -9,7 +9,6 @@ use bald_elf_replace_old::{from_cache, from_state, stable};
 use bald_elf_replace_plan::Old;
 use bald_elf_replace_state::State;
 use bald_elf_types::{SHN_UNDEF, STB_LOCAL, STB_WEAK};
-use bald_par::ParIteratorExt;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::io::Write as _;
@@ -19,180 +18,6 @@ pub mod template;
 use bald_elf_replace_moves::MOST_OBJECTS;
 fn lossy(name: &[u8]) -> String {
     String::from_utf8_lossy(name).into_owned()
-}
-fn tls_runtime(par: &bald_par::Par, image: &Image<'_>, object: &Object<'_>, index: usize) -> bool {
-    matches!(object.symbol_name(index), b"__tls_get_addr" | b"_GLOBAL_OFFSET_TABLE_")
-        && !(0..object.elf.sections.len()).any(|section| {
-            (object.applied_relocations_of(par, section, image.tls_calls).iter()).any(|r| r.sym as usize == index)
-        })
-}
-type Missing = (Vec<Vec<u8>>, Vec<(Vec<u8>, bool)>);
-fn missing<'a>(
-    par: &bald_par::Par,
-    image: &Image<'_>,
-    changed: &[Changed<'a>],
-    reach: &mut Reach<'a>,
-    asked: &FxHashSet<Vec<u8>>,
-) -> Missing {
-    reach.extend(par, image, changed);
-    let defined = &reach.defined;
-    let mut dropped: Vec<Vec<u8>> = (changed.iter())
-        .flat_map(|c| c.old.globals.keys())
-        .filter(|name| !defined.contains(name.as_slice()))
-        .cloned()
-        .collect();
-    dropped.sort_unstable();
-    dropped.dedup();
-    let names: FxHashSet<_> =
-        reach.references.keys().copied().filter(|name| !defined.contains(name) && !asked.contains(*name)).collect();
-    let globals = image.globals(par, &names);
-    let imports = image.imports(par, &names);
-    let mut needed: Vec<_> = names
-        .into_iter()
-        .filter_map(|name| {
-            let weak = reach.references[name];
-            ((dropped.binary_search_by(|old| old.as_slice().cmp(name)).is_ok() || !globals.contains_key(name))
-                && imports.get(name).is_none_or(|import| import.weak && !weak))
-            .then(|| (name.to_vec(), weak))
-        })
-        .collect();
-    needed.sort_unstable();
-    (dropped, needed)
-}
-/// Definitions and references accumulate as `complete` appends objects and
-/// reaches more sections of objects already in the image.
-#[derive(Default)]
-struct Reach<'a> {
-    read: usize,
-    defined: FxHashSet<&'a [u8]>,
-    references: FxHashMap<&'a [u8], bool>,
-    /// The globals present objects define in sections the image lacks.
-    definers: FxHashMap<&'a [u8], Vec<(usize, usize)>>,
-    roots: Vec<Vec<usize>>,
-    live: Vec<Vec<bool>>,
-}
-
-fn present(c: &Changed<'_>, section: usize) -> bool {
-    c.old.present.as_ref().is_some_and(|p| p.contains_key(&section))
-}
-
-impl<'a> Reach<'a> {
-    fn reference(&mut self, name: &'a [u8], weak: bool, queue: &mut Vec<&'a [u8]>) {
-        self.references.entry(name).and_modify(|weak_only| *weak_only &= weak).or_insert_with(|| {
-            queue.push(name);
-            weak
-        });
-    }
-
-    fn extend(&mut self, par: &bald_par::Par, image: &Image<'_>, changed: &[Changed<'a>]) {
-        let start = std::mem::replace(&mut self.read, changed.len());
-        self.roots.resize(changed.len(), Vec::new());
-        self.live.resize(changed.len(), Vec::new());
-        let mut queue = Vec::new();
-        for c in changed[start..].iter().filter(|c| c.old.present.is_none()) {
-            for (i, symbol) in c.object.symbols.iter().enumerate() {
-                if symbol.binding() == STB_LOCAL {
-                    continue;
-                }
-                let name = c.object.symbol_name(i);
-                if symbol.in_section() {
-                    self.defined.insert(name);
-                } else if symbol.shndx == u32::from(SHN_UNDEF)
-                    && !name.is_empty()
-                    && !tls_runtime(par, image, &c.object, i)
-                {
-                    self.reference(name, symbol.binding() == STB_WEAK, &mut queue);
-                }
-            }
-        }
-        type Read<'a> = (usize, Vec<&'a [u8]>, Vec<(&'a [u8], usize)>);
-        let read: Vec<Read<'a>> = (par.iter(&changed[start..]).enumerate())
-            .filter(|(_, c)| c.old.present.is_some())
-            .map(|(at, c)| {
-                let (mut defines, mut absent) = (Vec::new(), Vec::new());
-                for (i, symbol) in c.object.symbols.iter().enumerate() {
-                    if symbol.binding() == STB_LOCAL || !symbol.in_section() {
-                        continue;
-                    }
-                    let name = c.object.symbol_name(i);
-                    defines.push(name);
-                    if !present(c, symbol.shndx as usize) {
-                        absent.push((name, symbol.shndx as usize));
-                    }
-                }
-                (start + at, defines, absent)
-            })
-            .collect();
-        let mut grown = Vec::new();
-        for (at, defines, absent) in read {
-            self.defined.extend(defines);
-            for (name, section) in absent {
-                self.definers.entry(name).or_default().push((at, section));
-                if self.references.contains_key(name) && !self.roots[at].contains(&section) {
-                    self.roots[at].push(section);
-                    grown.push(at);
-                }
-            }
-        }
-        self.walk(par, image, changed, queue, grown);
-    }
-
-    fn walk(
-        &mut self,
-        par: &bald_par::Par,
-        image: &Image<'_>,
-        changed: &[Changed<'a>],
-        mut queue: Vec<&'a [u8]>,
-        mut grown: Vec<usize>,
-    ) {
-        loop {
-            for name in queue.drain(..) {
-                for &(at, section) in self.definers.get(name).into_iter().flatten() {
-                    if !self.roots[at].contains(&section) {
-                        self.roots[at].push(section);
-                        grown.push(at);
-                    }
-                }
-            }
-            grown.sort_unstable();
-            grown.dedup();
-            if grown.is_empty() {
-                return;
-            }
-            let roots = &self.roots;
-            let walked: Vec<_> = (par.iter(&grown))
-                .map_par(|par, &at| {
-                    let c = &changed[at];
-                    let object = &c.object;
-                    let mut sorted = roots[at].clone();
-                    sorted.sort_unstable();
-                    let live = bald_elf_replace_live::live(par, object, sorted, &|i| present(c, i), &|_| true);
-                    let mut found = Vec::new();
-                    for section in (0..live.len()).filter(|&i| live[i] && self.live[at].get(i) != Some(&true)) {
-                        for rela in object.applied_relocations_of(par, section, image.tls_calls) {
-                            let index = rela.sym as usize;
-                            let Some(symbol) = object.symbols.get(index) else {
-                                continue;
-                            };
-                            let name = object.symbol_name(index);
-                            if symbol.binding() != STB_LOCAL && symbol.shndx == u32::from(SHN_UNDEF) && !name.is_empty()
-                            {
-                                found.push((name, symbol.binding() == STB_WEAK));
-                            }
-                        }
-                    }
-                    (at, live, found)
-                })
-                .collect();
-            grown.clear();
-            for (at, live, found) in walked {
-                self.live[at] = live;
-                for (name, weak) in found {
-                    self.reference(name, weak, &mut queue);
-                }
-            }
-        }
-    }
 }
 /// What the objects a patch placed and leaves unchanged use: their records
 /// are the only account of them where a codegen unit's name changed with
@@ -245,10 +70,10 @@ pub fn complete<'a>(
     let mut unused = FxHashSet::default();
     let mut wanted = FxHashSet::default();
     let mut asked: FxHashSet<Vec<u8>> = FxHashSet::default();
-    let mut reach = Reach::default();
+    let mut reach = bald_elf_replace_missing::Reach::default();
     loop {
-        let (dropped, needed) = missing(par, image, &changed, &mut reach, &asked);
-        let fresh: FxHashSet<Vec<u8>> = (dropped.iter().chain(needed.iter().map(|(n, _)| n)))
+        let (dropped, needed, moved) = bald_elf_replace_missing::missing(par, image, &changed, &mut reach, &asked);
+        let fresh: FxHashSet<Vec<u8>> = (dropped.iter().chain(needed.iter().map(|(n, _)| n)).chain(&moved))
             .filter(|name| !asked.contains(*name))
             .cloned()
             .collect();
@@ -269,7 +94,7 @@ pub fn complete<'a>(
         // Names that go which nothing else names, defined or not, are used
         // by nothing: the cache's records say so, with no input read.
         if needed.iter().all(|(name, _)| !fresh.contains(name)) && shelf.named(par, &fresh, &keys).is_empty() {
-            unused.extend(fresh);
+            unused.extend(fresh.into_iter().filter(|name| moved.binary_search(name).is_err()));
             continue;
         }
         let skip: FxHashSet<usize> = changed.iter().map(|c| c.object.identity).collect();
@@ -284,6 +109,17 @@ pub fn complete<'a>(
         }
         if !candidates.is_empty() && !shelf.others.dsos(par, &candidates)?.defined.is_empty() {
             return Err("archive and DSO providers need command-line resolution".into());
+        }
+        for name in moved.iter().filter(|name| fresh.contains(*name)) {
+            if let Some(input) = &seen.incomplete {
+                return Err(format!("{} moves to another copy, and {input} is unreadable", lossy(name)));
+            }
+            if seen.defined.get(name).is_some_and(|&i| held[i].selected) {
+                return Err(format!(
+                    "{} moves to another changed copy, and an unchanged one may come first",
+                    lossy(name)
+                ));
+            }
         }
         let mut pulled: Vec<usize> = Vec::new();
         let state_uses = std::cell::OnceCell::new();
@@ -408,7 +244,9 @@ pub fn transitions<'s>(
                 if matches!(symbol.visibility(), 0 | 3) {
                     visible.insert(name.to_vec());
                 }
-            } else if symbol.shndx == u32::from(SHN_UNDEF) && !name.is_empty() && !tls_runtime(par, image, &c.object, i)
+            } else if symbol.shndx == u32::from(SHN_UNDEF)
+                && !name.is_empty()
+                && !bald_elf_replace_missing::tls_runtime(par, image, &c.object, i)
             {
                 undefined.insert(name.to_vec());
             } else if symbol.shndx == u32::from(SHN_UNDEF) && !name.is_empty() {

@@ -5557,6 +5557,29 @@ fn a_unique_inline_variable_an_earlier_object_comes_to_hold_is_the_one_kept() {
     relink_and_compare(&t, &inputs, "replace");
 }
 
+/// The object that held a group's kept copy drops it while a later changed
+/// object still has one: the full link keeps the first copy left, here an
+/// unchanged object's, which the image lacks.
+#[test]
+fn a_comdat_copy_its_owner_drops_goes_to_the_first_copy_left() {
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let main = "#include <stdio.h>\nlong fa(long);\nlong fb(long);\nlong fc(long);\n\
+                int main(void) { printf(\"%ld %ld %ld\\n\", fa(1), fb(1), fc(1)); return 0; }\n";
+    let copy = |value: i32, name: &str, add: i32| {
+        format!("inline long shared = {value};\nextern \"C\" long {name}(long x) {{ return shared + x + {add}; }}\n")
+    };
+    let inputs = vec![
+        t.pie("main.c", main),
+        compile_cxx(&t, "a.cc", &copy(7, "fa", 0)),
+        compile_cxx(&t, "b.cc", &copy(100, "fb", 0)),
+        compile_cxx(&t, "c.cc", &copy(50, "fc", 0)),
+    ];
+    link(&t, &inputs, false);
+    compile_cxx(&t, "a.cc", "extern \"C\" long fa(long x) { return x; }\n");
+    compile_cxx(&t, "c.cc", &copy(50, "fc", 1));
+    relink_and_compare(&t, &inputs, "full");
+}
+
 /// LLD marks the image GNU's when any input has a unique or IFUNC symbol,
 /// kept or not: an edit that gives an object its first inline variable
 /// marks an image that had none.

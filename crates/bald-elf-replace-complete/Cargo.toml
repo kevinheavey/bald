@@ -13,6 +13,7 @@ bald-elf-replace-budget.workspace = true
 bald-elf-replace-weak.workspace = true
 bald-par.workspace = true
 bald-elf-replace-live.workspace = true
+bald-elf-replace-missing.workspace = true
 bald-elf-replace-moves.workspace = true
 bald-elf-replace-refused.workspace = true
 bald-elf-replace-relay.workspace = true

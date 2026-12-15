@@ -3557,6 +3557,7 @@ dependencies = [
  "bald-elf-replace-inputs",
  "bald-elf-replace-inputs-tables",
  "bald-elf-replace-live",
+ "bald-elf-replace-missing",
  "bald-elf-replace-moves",
  "bald-elf-replace-object",
  "bald-elf-replace-old",
@@ -3991,6 +3992,21 @@ dependencies = [
  "bald-input-cache-format",
  "bald-input-name",
  "bald-input-types",
+ "bald-par",
+ "bald-rayon",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-elf-replace-missing"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-replace",
+ "bald-elf-replace-elf",
+ "bald-elf-replace-image",
+ "bald-elf-replace-live",
+ "bald-elf-replace-object",
+ "bald-elf-types",
  "bald-par",
  "bald-rayon",
  "rustc-hash",
