@@ -285,11 +285,10 @@ pub fn load<'link>(
     }
     paths = object_paths;
     datas = object_datas;
-    let mut i386 = pe_args.machine == Some(bald_coff_types::IMAGE_FILE_MACHINE_I386)
-        || datas.iter().any(|data| {
-            (bald_coff::is_coff(data) || coff_archive::is_archive(data))
-                && coff_data_machine(data) == Some(bald_coff_types::IMAGE_FILE_MACHINE_I386)
-        });
+    // Like lld-link: `/machine`, else the first object's (not any library's).
+    let first = |is: fn(&[u8]) -> bool| datas.iter().filter(|d| is(d)).find_map(|d| coff_data_machine(d));
+    let machine = pe_args.machine.or_else(|| first(bald_coff::is_coff).or_else(|| first(coff_archive::is_archive)));
+    let mut i386 = machine == Some(bald_coff_types::IMAGE_FILE_MACHINE_I386);
     let gnu_underscore = gnu && pe_args.leading_underscore == Some(true);
     let mut prefix = i386 || gnu_underscore;
     if gnu_underscore && !i386 && defaulted_entry && !pe_args.entry.omitted() {
