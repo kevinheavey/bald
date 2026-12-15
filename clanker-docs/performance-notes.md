@@ -2812,6 +2812,32 @@ patches against 78.
   their patches, which HEAD made. The rule is tuned for Rust release
   edits, so it is unchanged.
 
+Two follow-ups (2026-12-16):
+
+- **Renamed units beside a warned input.** a7da1b7c75 refused every
+  rename proof when any cached warning named any input. ruff's cache
+  holds jemalloc's `has version 26.1.0, which is newer than target`
+  warnings, and rustc renames its codegen units each build. So every
+  relink missed the in-place `patch-plain` path (13 ms) and took the
+  churn path: 42 ms, or, without the moved-unit change, a full link.
+  The proof now refuses only when a warning names the file name of an
+  input that was renamed. Test:
+  `renamed_units_beside_a_warned_input_patch_in_place`.
+- **Shrunk exception tables.** Step 63's gap was a `__gcc_except_tab`
+  atom shrinking from 60 to 56 bytes in its old slot. A personality
+  routine finds each table through the unwind information, so the
+  placement gap check now skips that section. Making it non-exact in
+  `SectionPolicy` instead changed the full link's layout and atom keys,
+  and doubled every patch's time. Test:
+  `shrunk_exception_tables_patch_in_their_old_slot`.
+
+With both, paired against the binary from before all three changes:
+6.31 s against 6.57 s (ratio 0.961, median step ratio 1.023), 77
+patches against 76. Steps 34, 63 and 89 patch. Steps 75 and 85 lose
+theirs to the rest that follows the size declines at steps 71 and 72.
+Steps 31 and 98 now stop at "a changed object drops an entry of a
+section that keeps no room".
+
 ### ruff's full link against Wild (Ryzen 9 7950X3D, 2026-12-15)
 
 The series' full links of ruff (157 MB output) took Bald 85 ms against

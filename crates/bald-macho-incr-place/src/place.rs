@@ -670,7 +670,12 @@ pub fn prepare(
                 out_secs[out].parts.push((AtomId::from_indices_unchecked(object_index, atom_index), placement.offset));
             }
             let slot = reuse.map_or(need, |(changed, index)| old_atoms[changed][index].slot);
-            if slot != size && bald_macho_core::section_policy(&atom.segname, &atom.sectname, atom.flags).exact() {
+            // A personality routine finds each exception table through the
+            // unwind information: one that shrank may leave a gap.
+            if slot != size
+                && atom.sectname != "__gcc_except_tab"
+                && bald_macho_core::section_policy(&atom.segname, &atom.sectname, atom.flags).exact()
+            {
                 return fail("a custom section would contain an internal gap");
             }
             placed.push((
