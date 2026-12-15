@@ -1,5 +1,7 @@
 #![cfg(kani)]
 
+pub mod backtrace;
+
 use anyhow::{Result, bail};
 use bald_args_pe::{PeArgs, explicit};
 use std::{mem::ManuallyDrop, path::PathBuf};
@@ -20,6 +22,7 @@ pub fn unexpected_error_drop(_: &mut anyhow::Error) {
 #[kani::unwind(40)]
 #[kani::stub(std::fmt::format, unexpected_format)]
 #[kani::stub(<anyhow::Error as std::ops::Drop>::drop, unexpected_error_drop)]
+#[kani::stub(<std::backtrace::Backtrace as std::fmt::Display>::fmt, backtrace::unexpected_trace)]
 #[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
 fn gnu_pe_size_operands_update_their_field_and_consume_only_their_value() {
     exercise(false);
@@ -29,6 +32,7 @@ fn gnu_pe_size_operands_update_their_field_and_consume_only_their_value() {
 #[kani::unwind(40)]
 #[kani::stub(std::fmt::format, unexpected_format)]
 #[kani::stub(<anyhow::Error as std::ops::Drop>::drop, unexpected_error_drop)]
+#[kani::stub(<std::backtrace::Backtrace as std::fmt::Display>::fmt, backtrace::unexpected_trace)]
 #[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
 fn mingw_size_operands_reset_an_omitted_commit_and_preserve_the_other_pair() {
     exercise(true);

@@ -1,5 +1,7 @@
 #![cfg(kani)]
 
+pub mod backtrace;
+
 use anyhow::Result;
 use bald_args_diagnostics::Diagnostics;
 use bald_args_macho::MachoArgs;
@@ -63,6 +65,7 @@ fn targets(before: bool, after: bool, pac: Option<u8>) -> ([TargetOption; 3], us
 #[kani::unwind(20)]
 #[kani::stub(Diagnostics::warn, unexpected_warning)]
 #[kani::stub(std::fmt::format, unexpected_format)]
+#[kani::stub(<std::backtrace::Backtrace as std::fmt::Display>::fmt, backtrace::unexpected_trace)]
 #[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
 fn layout_keyword_preserves_target_restrictions() {
     check::<true>();
@@ -72,6 +75,7 @@ fn layout_keyword_preserves_target_restrictions() {
 #[kani::unwind(12)]
 #[kani::stub(Diagnostics::warn, unexpected_warning)]
 #[kani::stub(std::fmt::format, unexpected_format)]
+#[kani::stub(<std::backtrace::Backtrace as std::fmt::Display>::fmt, backtrace::unexpected_trace)]
 #[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
 fn pac_keyword_changes_only_its_own_target_restriction() {
     check::<false>();

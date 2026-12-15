@@ -67,3 +67,9 @@ pub fn check_offsets(lld: bool, latest: &str) {
     check_name(&table, names.auxiliaries[0].get(), latest);
     check_name(&table, names.auxiliaries[1].get(), previous);
 }
+
+// Fail if the proof reaches backtrace formatting, keeping the
+// standard library's symbol resolver out of the verifier input.
+pub fn unexpected_trace(_: &std::backtrace::Backtrace, _: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    panic!("unexpected backtrace formatting")
+}

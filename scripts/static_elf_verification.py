@@ -145,14 +145,14 @@ def verify_output_conflict_harnesses(env=None, *, parallel=False):
               "a declined probe returns the pending native banner", "forced native retains a continuing version",
               "library and script records still terminate", "a final native path resumes the link")
     verify_policy_harnesses((), covers, package="bald-args-native", jobs=4 if parallel else None,
-                            env=dict(os.environ if env is None else env, CARGO_BUILD_JOBS="1"),
+                            env=dict(os.environ if env is None else env, CARGO_BUILD_JOBS="2" if parallel else "1"),
                             extra_args=("-Z", "stubbing", "-Z", "restrict-vtable", "--solver", "minisat"),
                             cbmc_args=("--arrays-uf-never", "--no-sat-preprocessor", "--object-bits", "12"))
 
 
 def verify_loader_string_harnesses(env=None, *, parallel=False):
-    # Compile each independent test binary in turn to bound peak compiler memory.
-    env = dict(os.environ if env is None else env, CARGO_BUILD_JOBS="1")
+    # As for the output conflicts, compile at most two test binaries at a time.
+    env = dict(os.environ if env is None else env, CARGO_BUILD_JOBS="2" if parallel else "1")
     covers = ("GNU duplicate names", "GNU distinct names", "LLD duplicate names", "LLD distinct names")
     verify_policy_harnesses((), covers,
                             package="bald-layout-dyn-strings", env=env, jobs=4 if parallel else None,

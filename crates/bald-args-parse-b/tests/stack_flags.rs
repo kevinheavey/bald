@@ -1,5 +1,7 @@
 #![cfg(kani)]
 
+pub mod backtrace;
+
 use bald_args_build_elf::{ElfBuildStates, build_elf_args};
 use bald_args_elf::OutputKind;
 use bald_args_state::ElfLinkState;
@@ -15,6 +17,7 @@ enum Switch {
 }
 
 #[kani::proof]
+#[kani::stub(<std::backtrace::Backtrace as std::fmt::Display>::fmt, backtrace::unexpected_trace)]
 #[kani::unwind(24)]
 fn stack_switches_preserve_precedence_through_the_elf_handoff() {
     let mut link = ElfLinkState::default();

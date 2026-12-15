@@ -1,5 +1,7 @@
 #![cfg(kani)]
 
+pub mod backtrace;
+
 use anyhow::Result;
 use bald_args_common::GcReport;
 use bald_args_diagnostics::Diagnostics;
@@ -31,6 +33,7 @@ pub fn unexpected_drop(_: &mut anyhow::Error) {
 #[kani::unwind(24)]
 #[kani::stub(std::fmt::format, unexpected_format)]
 #[kani::stub(<anyhow::Error as std::ops::Drop>::drop, unexpected_drop)]
+#[kani::stub(<std::backtrace::Backtrace as std::fmt::Display>::fmt, backtrace::unexpected_trace)]
 #[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
 fn disabling_a_gc_report_releases_every_prior_destination_without_consuming_an_input() {
     let mut state = ManuallyDrop::new(ParseState::default());
