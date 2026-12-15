@@ -2500,3 +2500,50 @@ fn members_an_edit_loads_bind_as_in_full() {
     let m2 = "int a(int x) { return 2; }\n__attribute__((weak)) int w(int x) { return 3; }\n";
     relinks_as_scratch(&[], &[("main", main1, main2)], &[&[m1, m2]]);
 }
+
+/// A shared library's file name is its dylink.0 NEEDED entry, so renaming
+/// it, bytes unchanged, links as a scratch link does rather than reusing
+/// the old name.
+#[test]
+fn renamed_shared_libraries_rename_their_needed_entries() {
+    let Some(mut t) = Relink::with_clang(&["--experimental-pic", "-pie", "--export-all"]) else { return };
+    let cflags = ["-O1", "-fPIC", "-fvisibility=default"];
+    let library = t.compile("x.c", "int xf(int x) { return x + 1; }\n", &cflags);
+    let main = t.compile("m.c", "extern int xf(int);\nint run(void) { return xf(1); }\n", &cflags);
+    let shared = |name: &str| {
+        let out = Command::new(bald_test_support_base::bald_executable())
+            .env("BALD_CACHE", "0")
+            .args(["-flavor", "wasm", "--experimental-pic", "-shared", "-o"])
+            .arg(t.path(name))
+            .arg(&library)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    };
+    shared("liba.so");
+    t.inputs = vec![main.to_string_lossy().into_owned(), t.path("liba.so").to_string_lossy().into_owned()];
+    assert_eq!(verdict(&t.link("out.wasm", &[])), Verdict::Full);
+    std::fs::rename(t.path("liba.so"), t.path("libb.so")).unwrap();
+    t.inputs[1] = t.path("libb.so").to_string_lossy().into_owned();
+    relink(&t, &[], Verdict::Full);
+}
+
+/// An archive's `.imports` stub list is found by the archive's name, so a
+/// renamed archive without one fails as a scratch link does.
+#[test]
+fn renamed_archives_lose_their_import_lists() {
+    let Some(mut t) = Relink::with_clang(&["--export=run"]) else { return };
+    let member = t.compile("l.c", "extern int hostf(int);\nint libf(int x) { return hostf(x) + 1; }\n", &["-O1"]);
+    let main = t.compile("m.c", "extern int libf(int);\nint run(void) { return libf(1); }\n", &["-O1"]);
+    let out = Command::new("llvm-ar").arg("rcs").arg(t.path("liba.a")).arg(&member).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    std::fs::write(t.path("liba.imports"), "hostf\n").unwrap();
+    t.inputs = vec![main.to_string_lossy().into_owned(), t.path("liba.a").to_string_lossy().into_owned()];
+    assert_eq!(verdict(&t.link("out.wasm", &[])), Verdict::Full);
+    std::fs::rename(t.path("liba.a"), t.path("libb.a")).unwrap();
+    t.inputs[1] = t.path("libb.a").to_string_lossy().into_owned();
+    for output in ["out.wasm", "scratch/out.wasm"] {
+        let out = t.link(output, &[]);
+        assert!(!out.status.success(), "{output} linked: {}", String::from_utf8_lossy(&out.stderr));
+    }
+}
