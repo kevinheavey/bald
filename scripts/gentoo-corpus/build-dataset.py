@@ -13,6 +13,10 @@ the reference linker and cleared for redistribution, and writes:
     OUT/invocations.parquet  one row per published link
     OUT/objects.parquet      digest -> pack, byte offset, sizes
     OUT/exclusions.parquet   cases and packages left out, with reasons
+    OUT/runtime.parquet      per smoke-checked package: what its runtime root
+                             holds (base, dependency and target binpkgs as
+                             objects), where its shipped outputs go, and the
+                             reference linker's probe results
     OUT/data/pack-NNNNN.tar  plain tar packs of individually zstd-compressed
                              objects (member name = <sha256>.zst)
     OUT/SHA256SUMS
@@ -21,6 +25,14 @@ Objects are packed once. Objects used by many packages go to shared packs
 first, then each package's own objects follow in package order, so a case
 needs its package's packs plus the shared ones, and any single object can be
 fetched with an HTTP range request using objects.parquet.
+
+Runtime roots (smoke-check.py): for each package smoke-checked without
+error, the base root (one tar object), the dependency binpkgs its runtime
+closure needs and the target's own binpkg are stored as ordinary objects, so
+tools/runtime-root.py can rebuild the root anywhere and rerun the probes.
+A package is left out of runtime.parquet (with a reason in exclusions) when a
+shipped link was not published, a dependency binpkg is missing or a runtime
+package restricts redistribution.
 """
 
 from __future__ import annotations
@@ -31,7 +43,9 @@ import json
 import os
 import re
 import sys
+import subprocess
 import tarfile
+import importlib.util
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -82,7 +96,51 @@ def restrict_tokens(value: str) -> set[str]:
     return {t for t in value.replace("(", " ").replace(")", " ").split() if not t.endswith("?")}
 
 
-def write_card(args, package_rows, case_rows, object_rows, exclusions, packages_by_cpv) -> None:
+def load_smoke_check():
+    spec = importlib.util.spec_from_file_location("smoke_check", Path(__file__).resolve().parent / "smoke-check.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def store_file(store: Path, path: Path, level: list[str] = ["-3"]) -> tuple[str, int]:
+    """Add a file to the object store (zstd, keyed by the raw SHA-256)."""
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while chunk := f.read(1 << 20):
+            h.update(chunk)
+    digest = h.hexdigest()
+    dest = store / digest[:2] / f"{digest}.zst"
+    if not dest.exists():
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dest.with_suffix(".tmp")
+        subprocess.run(["zstd", "-q", *level, "-T0", "-f", "-o", str(tmp), str(path)], check=True)
+        tmp.replace(dest)
+    return digest, path.stat().st_size
+
+
+# Base root paths the runtime roots leave out: binpkg and distfile caches
+# (bind-mounted during builds), scratch directories, logs and the corpus's own
+# build scripts. The Portage tree stays: Portage tools read it when probed.
+BASE_EXCLUDE = ("./var/cache/binpkgs", "./var/cache/distfiles", "./var/cache/binhost", "./var/tmp/*",
+                "./tmp/*", "./var/log", "./usr/lib/corpus")
+
+
+def base_object(store: Path, base: Path, scratch: Path) -> tuple[str, int]:
+    """The base root as one reproducible tar (sorted, numeric owners)."""
+    scratch.mkdir(parents=True, exist_ok=True)
+    tar = scratch / "base-root.tar"
+    subprocess.run(["tar", "-C", str(base), "--sort=name", "--numeric-owner", "--xattrs",
+                    "--format=posix", "--pax-option=exthdr.name=%d/PaxHeaders/%f,delete=atime,delete=ctime",
+                    *[f"--exclude={e}" for e in BASE_EXCLUDE], "-cf", str(tar), "."], check=True)
+    try:
+        return store_file(store, tar, ["-15", "--long=27"])
+    finally:
+        tar.unlink()
+
+
+def write_card(args, package_rows, case_rows, object_rows, exclusions, packages_by_cpv,
+               runtime_rows) -> None:
     """Write README.md (dataset card) and LICENSES.md."""
     template = (Path(__file__).resolve().parent / "dataset-card.md").read_text()
     built = sum(r["build_ok"] for r in package_rows)
@@ -124,6 +182,8 @@ def write_card(args, package_rows, case_rows, object_rows, exclusions, packages_
         sources_repo_id=args.sources_repo_id,
         example_case=example["case_id"] if example else "CASE_ID",
         example_package=example["cp"] if example else "dev-libs/libyaml",
+        runtime_example=runtime_rows[0]["cp"] if runtime_rows else "dev-libs/libyaml",
+        runtime_packages=len(runtime_rows),
         coverage="\n".join(lines))
     (args.out / "README.md").write_text(card)
 
@@ -134,6 +194,18 @@ def write_card(args, package_rows, case_rows, object_rows, exclusions, packages_
         for i in c["inputs"]:
             if i["owner"]:
                 used[i["owner"]].add("input")
+    if runtime_rows:
+        vdb = args.work / "base/var/db/pkg"
+        for c in vdb.iterdir():
+            for p in c.iterdir():
+                used[f"{c.name}/{p.name}"].add("runtime")
+                lic = vdb / c.name / p.name / "LICENSE"
+                if lic.exists():
+                    packages_by_cpv.setdefault(f"{c.name}/{p.name}", {"LICENSE": lic.read_text().strip()})
+        for r in runtime_rows:
+            used[r["cpv"]].add("runtime")
+            for d in r["dependencies"]:
+                used[d["cpv"]].add("runtime")
     tokens: dict[str, set[str]] = defaultdict(set)
     for cpv in used:
         lic = packages_by_cpv.get(cpv, {}).get("LICENSE", "")
@@ -169,6 +241,83 @@ def write_card(args, package_rows, case_rows, object_rows, exclusions, packages_
         args.out / "licenses.parquet", compression="zstd")
 
 
+def add_runtime(args, pkg_dirs, case_rows, exclusions, obj_users, obj_size, pkg_objects) -> list[dict]:
+    """Runtime roots of smoke-checked packages (see the module docstring)."""
+    sc = load_smoke_check()
+    binpkgs = sc.Binpkgs(args.work / "binpkgs", args.work / "scratch")
+    vdb = args.work / "base/var/db/pkg"
+    base_cpvs = {f"{c.name}/{p.name}" for c in vdb.iterdir() for p in c.iterdir()}
+    shipped_cases = {(c["cp"], c["attempt"], c["output_build_id"]): c["case_id"]
+                     for c in case_rows if c["role"] == "shipped"}
+    rows, base_digest = [], None
+    for pdir in pkg_dirs:
+        smoke_path = pdir / f"smoke-{args.smoke_label}.json"
+        if not smoke_path.exists():
+            continue
+        smoke = json.loads(smoke_path.read_text())
+        if smoke.get("status") not in ("ok", "differs"):
+            continue
+        done = json.loads((pdir / "done.json").read_text())
+        rec = pdir / "records"
+        installed = json.loads((rec / "installed.json").read_text())
+        attempt = "lld" if done.get("lld_exit") == 0 else "bfd"
+        packages = {p["cpv"]: p for p in installed.get("packages", [])}
+
+        def exclude(reason: str) -> None:
+            exclusions.append({"kind": "runtime", "id": done["cpv"], "cp": done["cp"], "reason": reason,
+                               "record": str(smoke_path)})
+
+        outputs, unpublished = [], []
+        for elf in installed.get("target_elf", []):
+            bid = elf.get("output_build_id")
+            if not bid:
+                continue
+            key = (done["cp"], attempt, bid)
+            if key in shipped_cases:
+                outputs.append({"path": elf["path"], "case_id": shipped_cases[key]})
+            else:
+                # Stays as the binpkg shipped it (reference-linked).
+                unpublished.append(elf["path"])
+        if not outputs:
+            exclude("runtime: no published shipped link")
+            continue
+        gpkgs = sorted((rec / "target-pkg").rglob("*.gpkg.tar"))
+        deps, missing = sc.runtime_plan(installed, gpkgs, binpkgs, base_cpvs)
+        if missing:
+            exclude(f"runtime: dependency binpkg missing: {missing[:3]}")
+            continue
+        restricted = [c for c in [done["cpv"], *deps]
+                      if restrict_tokens(packages.get(c, {}).get("RESTRICT", "")) & WITHHOLD_RESTRICT]
+        if restricted:
+            exclude(f"runtime: package restricts redistribution: {restricted[:3]}")
+            continue
+        if base_digest is None:
+            base_digest, base_size = base_object(args.store, args.work / "base", args.work / "scratch")
+        own = [store_file(args.store, g) for g in gpkgs]
+        dep_objs = [(cpv, *store_file(args.store, path)) for cpv, path in deps.items()]
+        for digest, size in [(base_digest, base_size), *own, *[(d, s) for _, d, s in dep_objs]]:
+            obj_users[digest].add(done["cp"])
+            obj_size[digest] = size
+            pkg_objects[done["cp"]].add(digest)
+        probes = []
+        for key, p in sorted(smoke.get("probes", {}).items()):
+            path, _, rest = key.partition(" ")
+            argv = [path, rest] if rest != "dlopen" else ["/usr/bin/python3", "-c", sc.LIB_PROBE, path]
+            ref = p["ref"]
+            probes.append({"key": key, "argv": argv, "exit": str(ref.get("exit")),
+                           "stdout_sha256_16": ref.get("stdout", ""), "stderr_sha256_16": ref.get("stderr", ""),
+                           "text": ref.get("text", ""), "reference_flaky": p["verdict"] == "flaky"})
+        rows.append({
+            "cp": done["cp"], "cpv": done["cpv"], "base_sha256": base_digest,
+            "target_binpkgs": [d for d, _ in own],
+            "dependencies": [{"cpv": c, "use": packages.get(c, {}).get("USE", ""), "sha256": d}
+                             for c, d, _ in dep_objs],
+            "outputs": outputs, "unpublished_outputs": unpublished, "probes": probes,
+            "probe_timeout": 5.0,
+        })
+    return rows
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--results", type=Path, action="append", required=True)
@@ -187,6 +336,9 @@ def main() -> int:
     ap.add_argument("--gcc-version", default="16.2.1_p20260926")
     ap.add_argument("--lld-version", default="23.1.6")
     ap.add_argument("--bfd-version", default="2.47")
+    ap.add_argument("--work", type=Path, default=Path("/root/gentoo-corpus"),
+                    help="corpus work directory (base root, binpkgs, scratch)")
+    ap.add_argument("--smoke-label", default="bald", help="smoke-check results whose reference arm is published")
     ap.add_argument("--licenses-dir", type=Path,
                     default=Path("/root/gentoo-corpus/base/var/db/repos/gentoo/licenses"))
     args = ap.parse_args()
@@ -304,6 +456,8 @@ def main() -> int:
         unique.append(c)
     case_rows = unique
 
+    runtime_rows = add_runtime(args, pkg_dirs, case_rows, exclusions, obj_users, obj_size, pkg_objects)
+
     # Pack assignment: shared objects first, then per package.
     order: list[str] = []
     shared = sorted(d for d, users in obj_users.items() if len(users) >= args.shared_threshold)
@@ -343,10 +497,12 @@ def main() -> int:
     pq.write_table(pa.Table.from_pylist(package_rows), args.out / "packages.parquet", compression="zstd")
     pq.write_table(pa.Table.from_pylist(case_rows), args.out / "invocations.parquet", compression="zstd")
     pq.write_table(pa.Table.from_pylist(object_rows), args.out / "objects.parquet", compression="zstd")
+    if runtime_rows:
+        pq.write_table(pa.Table.from_pylist(runtime_rows), args.out / "runtime.parquet", compression="zstd")
     pq.write_table(pa.Table.from_pylist(exclusions or [{"kind": "", "id": "", "cp": "", "reason": "", "record": ""}]),
                    args.out / "exclusions.parquet", compression="zstd")
 
-    write_card(args, package_rows, case_rows, object_rows, exclusions, packages_by_cpv)
+    write_card(args, package_rows, case_rows, object_rows, exclusions, packages_by_cpv, runtime_rows)
     import subprocess
     with open(args.out / "selection.jsonl.zst", "wb") as f:
         subprocess.run(["zstd", "-q", "-19", "-c", str(args.selection)], stdout=f, check=True)
@@ -357,7 +513,7 @@ def main() -> int:
     (args.out / "root-symlinks.json").write_text(json.dumps(root_links, indent=1) + "\n")
     tools = args.out / "tools"
     tools.mkdir(exist_ok=True)
-    for name in ("fetch-case.py", "replay.py"):
+    for name in ("fetch-case.py", "replay.py", "runtime-root.py"):
         (tools / name).write_bytes((Path(__file__).resolve().parent / name).read_bytes())
 
     sums = []
@@ -379,6 +535,7 @@ def main() -> int:
         "unique_bytes": sum(o["size"] for o in object_rows),
         "stored_bytes": sum(o["stored_size"] for o in object_rows),
         "packs": pack_no + 1,
+        "runtime_packages": len(runtime_rows),
         "exclusions": Counter(e["reason"].split(":")[0] for e in exclusions),
     }
     (args.out / "summary.json").write_text(json.dumps(summary, indent=1, default=dict) + "\n")

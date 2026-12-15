@@ -151,6 +151,30 @@ def runtime_closure(target_requires: list[str], candidates: dict[str, dict]) -> 
     return chosen
 
 
+def runtime_plan(installed: dict, gpkgs: list[Path], binpkgs: Binpkgs,
+                 base_cpvs: set[str]) -> tuple[dict[str, Path | None], list[str]]:
+    """The dependency binpkgs a package's runtime root needs on top of the
+    base: {cpv: local gpkg path (None if it could not be fetched)}, and the
+    dependencies with no binpkg at all. build-dataset.py publishes the same
+    set."""
+    missing, found = [], {}
+    for p in installed.get("packages", []):
+        cpv = p["cpv"]
+        if cpv in base_cpvs or cpv == installed.get("target"):
+            continue
+        hit = binpkgs.lookup(cpv, p.get("USE", ""))
+        if hit is None:
+            missing.append(cpv)
+        else:
+            found[cpv] = hit
+    target_requires = [so for g in gpkgs for so in sonames(
+        next(iter(parse_packages_index(g.parents[2] / "Packages").values()), [{}])[0].get("REQUIRES", ""))]
+    needed = runtime_closure(target_requires, {cpv: hit[0] for cpv, hit in found.items()})
+    gpkgs_needed = {cpv: found[cpv][1]() for cpv in sorted(needed)}
+    missing += [cpv for cpv, g in gpkgs_needed.items() if g is None]
+    return gpkgs_needed, missing
+
+
 def pick_binpkg(entries: list[dict], use: str) -> dict | None:
     """The entry built with exactly this USE, else the closest one."""
     if not entries:
@@ -264,21 +288,7 @@ def check_package(args, pkg: Path, binpkgs: Binpkgs, base_cpvs: set[str]) -> dic
                         f"lowerdir={args.root / 'base'},upperdir={work / 'upper'},workdir={work / 'work'}",
                         str(merged)], check=True)
         mounted = True
-        missing, found = [], {}
-        for p in installed.get("packages", []):
-            cpv = p["cpv"]
-            if cpv in base_cpvs or cpv == installed.get("target"):
-                continue
-            hit = binpkgs.lookup(cpv, p.get("USE", ""))
-            if hit is None:
-                missing.append(cpv)
-            else:
-                found[cpv] = hit
-        target_requires = [so for g in gpkgs for so in sonames(
-            next(iter(parse_packages_index(g.parents[2] / "Packages").values()), [{}])[0].get("REQUIRES", ""))]
-        needed = runtime_closure(target_requires, {cpv: hit[0] for cpv, hit in found.items()})
-        gpkgs_needed = {cpv: found[cpv][1]() for cpv in sorted(needed)}
-        missing += [cpv for cpv, g in gpkgs_needed.items() if g is None]
+        gpkgs_needed, missing = runtime_plan(installed, gpkgs, binpkgs, base_cpvs)
         with ThreadPoolExecutor(8) as pool:
             list(pool.map(lambda g: unpack_gpkg(g, merged, work), [g for g in gpkgs_needed.values() if g]))
         result["deps_installed"] = len(needed)

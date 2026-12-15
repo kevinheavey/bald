@@ -86,6 +86,7 @@ must be able to recover it without downloading the rest of the corpus.
 | `packages.parquet` | Package version, profile, USE flags, toolchain, source and patch hashes, provenance, license and build result |
 | `invocations.parquet` | Stable case ID, package ID, link role, ordered arguments, working directory, required path-to-digest mappings and reference outcome |
 | `objects.parquet` | Digest, uncompressed size, shard, member name, stored size and provenance |
+| `runtime.parquet` | Per startup-checked package: base, dependency and target binary packages (as objects), output placement and the reference linker's startup-probe results |
 | `data/pack-*.tar.zst` | Immutable packs targeting 256–512 MB each, grouped by related workloads and shared dependencies |
 | `SHA256SUMS` | Checksums for the published indexes and packs |
 

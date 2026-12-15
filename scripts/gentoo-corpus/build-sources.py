@@ -8,7 +8,9 @@
     build-sources.py --dataset DATASET --results RESULTS... --out OUT
 
 Every copyleft package whose object code is in the published corpus (a
-package with published cases, or the owner of a published input) gets its
+package with published cases, the owner of a published input, or a package
+in a published runtime root: the base root's packages and each root's
+dependency and target binpkgs, see runtime.parquet) gets its
 source archives, exactly as the pinned ebuild fetched them with the USE flags
 it was built with, plus its ebuild directory (ebuild, patches, Manifest).
 The tree's eclasses are included once. Archives come from WORK/sources
@@ -130,6 +132,13 @@ def main() -> int:
     contributing = {c["cpv"] for c in inv}
     for c in inv:
         contributing.update(i["owner"] for i in c["inputs"] if i["owner"])
+    runtime = args.dataset / "runtime.parquet"
+    if runtime.exists():
+        for row in pq.read_table(runtime, columns=["cpv", "dependencies"]).to_pylist():
+            contributing.add(row["cpv"])
+            contributing.update(d["cpv"] for d in row["dependencies"])
+        vdb = base / "var/db/pkg"
+        contributing.update(f"{c.name}/{p.name}" for c in vdb.iterdir() for p in c.iterdir())
     info: dict[str, dict] = {}
     for results in args.results:
         for inst in results.glob("pkgs/*/records/installed.json"):
@@ -153,9 +162,19 @@ def main() -> int:
     for cpv in sorted(needed):
         cp = re.match(r"(.+?)-\d", cpv).group(1)
         r = resolved.get(cpv, {})
+        installed_ebuild = None
         if "error" in r:
-            problems.append({"cpv": cpv, "file": "", "problem": r["error"]})
-            continue
+            # Base packages can be older than the pinned tree: take the
+            # archive list and ebuild the installed package recorded.
+            vdb_dir = base / "var/db/pkg" / cpv
+            env = subprocess.run(["bzcat", str(vdb_dir / "environment.bz2")], capture_output=True,
+                                 text=True).stdout if vdb_dir.is_dir() else ""
+            m = re.search(r'^declare -x A="([^"]*)"', env, re.M)
+            if m is None:
+                problems.append({"cpv": cpv, "file": "", "problem": r["error"]})
+                continue
+            r = {"files": sorted(set(m.group(1).split())), "urls": {}}
+            installed_ebuild = vdb_dir / f"{cpv.split('/')[1]}.ebuild"
         dist = manifest(tree, cp)
         for name in r["files"]:
             expect = dist.get(name)
@@ -184,6 +203,9 @@ def main() -> int:
         dst_dir = args.out / "gentoo" / cp
         if src_dir.exists() and not dst_dir.exists():
             shutil.copytree(src_dir, dst_dir)
+        if installed_ebuild is not None and installed_ebuild.exists():
+            dst_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(installed_ebuild, dst_dir / installed_ebuild.name)
     if not (args.out / "gentoo" / "eclass").exists():
         shutil.copytree(tree / "eclass", args.out / "gentoo" / "eclass")
     for name in ("licenses", "profiles"):

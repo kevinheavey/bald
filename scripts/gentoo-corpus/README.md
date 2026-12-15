@@ -90,6 +90,14 @@ output between the two arms. Differences are rerun with the reference outputs
 to tell linker differences from flaky programs. Results go to
 `pkgs/*/smoke-LABEL.json`. Package test suites are not run.
 
+`build-dataset.py` publishes these runtime roots (`runtime.parquet`): the base
+root as one tar object, the same dependency binpkgs (`runtime_plan` in
+`smoke-check.py`) and the target binpkg, plus the reference arm's probe
+results, so `tools/runtime-root.py` reruns the check from the dataset alone.
+`build-sources.py` then covers every package in a published root, the base
+root's included. Keep `WORK/binpkgs` (including `binhost-gentoo`) until the
+dataset is built: the official binhost drops old versions.
+
 ## Capture notes
 
 - The shim adds `--dependency-file` to every link. For a failed link without a

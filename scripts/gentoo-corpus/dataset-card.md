@@ -78,9 +78,10 @@ build was rebuilt with GNU ld; both attempts' links are kept (`attempt`).
 | `invocations.parquet` | one row per case, inputs nested |
 | `packages.parquet` | package version, keyword, effective USE flags, flags, build results, dependency versions and USE |
 | `objects.parquet` | SHA-256 → pack, byte offset and size of the stored object |
-| `exclusions.parquet` | cases and packages left out, with reasons |
-| `data/pack-*.tar` | plain tar files; each member `<sha256>.zst` is one input file compressed with Zstandard |
-| `tools/fetch-case.py`, `tools/replay.py` | fetch and replay scripts |
+| `exclusions.parquet` | cases, packages and runtime roots left out, with reasons |
+| `runtime.parquet` | per startup-checked package: its runtime root's objects, where its shipped outputs go, and the reference linker's probe results |
+| `data/pack-*.tar` | plain tar files; each member `<sha256>.zst` is one object compressed with Zstandard: a link input, or a runtime root's base tar or binary package |
+| `tools/fetch-case.py`, `tools/replay.py`, `tools/runtime-root.py` | fetch, replay and startup-check scripts |
 | `SHA256SUMS` | checksums of everything above |
 
 Each object is stored once. Objects used by many packages are in the first
@@ -108,6 +109,28 @@ Anonymous downloads are rate limited by the Hub (a few thousand requests per
 five minutes); `fetch-case.py` merges nearby objects into one range request
 and waits when told to.
 
+## Checking that relinked programs start
+
+For {runtime_packages:,} packages whose shipped programs and libraries were linked here,
+`runtime.parquet` describes a runtime root: the base system (one tar of the
+build root without its caches), the Gentoo binary packages of the
+dependencies the shipped files need at run time, and the package's own
+binary package. `runtime-root.py` rebuilds that root, puts your linker's
+outputs at their installed paths, and runs every program with `--version`
+and `--help` and loads every shared library with `RTLD_NOW`, in a read-only
+sandbox without network, comparing exit status and output with the reference
+linker's:
+
+```sh
+uv run fetch-case.py --base "$base" --out corpus --package {runtime_example}
+python3 replay.py --store corpus/store --linker /path/to/linker --keep-outputs corpus/mine corpus/cases
+uv run runtime-root.py --base "$base" --out corpus --package {runtime_example} --outputs corpus/mine --probe
+```
+
+This is a smoke check, not a test suite: it catches outputs that do not load,
+crash at startup or behave differently on their first instructions. Probes
+whose reference result varied between runs are marked `reference_flaky`.
+
 ## How it was built
 
 Each package was built in a disposable overlay root over the pinned stage3,
@@ -125,7 +148,8 @@ one. `invocations.parquet` names each input's owning package (`owner`), and
 `packages.parquet` gives each package's `LICENSE`. Only packages accepted by
 `ACCEPT_LICENSE="-* @FREE"` were built, and cases with an input from a package
 with `RESTRICT=bindist` or `RESTRICT=mirror` are excluded. Corresponding sources for every
-copyleft-licensed package are in
+copyleft-licensed package, including every package in a published runtime
+root (the base system's packages among them), are in
 [{sources_repo_id}](https://huggingface.co/datasets/{sources_repo_id}). See
 `LICENSES.md` for the license texts.
 
