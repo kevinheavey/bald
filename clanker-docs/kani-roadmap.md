@@ -305,8 +305,12 @@ two local runs, with peak memory near 2.5 GiB.
 
 The same solver reduced the local response suite from 1,533 to 817
 seconds with identical assertion and witness counts on all 19 proofs.
-All 19 response mutations were caught. Keep those proofs serial since
-a single replay can still use 5 GiB.
+All 19 response mutations were caught. With TCMalloc and four logical
+CPUs, two workers reduced proof time from 644 to 334 seconds. A repeat
+through the CI command took 362 seconds. Assertion and witness counts
+matched for all 19 harnesses in all three runs. Peak sampled resident
+memory across verifier processes rose from 7.6 GiB to 9.3 and 9.7 GiB.
+Keep the two-worker cap and run response mutations alone.
 
 On four local CPUs, the resolver extraction, veneer, ENDBR, Wasm table
 and AArch64 memory tagging suites together took 814 seconds with the

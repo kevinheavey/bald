@@ -117,7 +117,7 @@ class RequiredCovers(unittest.TestCase):
             for command in (proof.call_args.args[0], mutation.call_args.args[0]):
                 self.assertEqual(command[command.index("--solver"):], list(kani.MINISAT))
             command = proof.call_args.args[0]
-            workers = {"DRV3": "1", "X121": "4", "MEM5": "3"}
+            workers = {"X121": "4", "MEM5": "3"}
             self.assertEqual(command[command.index("--jobs") + 1], workers.get(name, "2"))
 
     def test_every_composition_uses_its_mutation_baseline(self):

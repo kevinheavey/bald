@@ -358,9 +358,9 @@ def main() -> int:
             rc = verify([*command, *jobs, "-Z", "unstable-options", "--cbmc-args",
                          "--object-bits", "11"], ROOT, env, expected)
         elif crate in MINISAT_CRATES:
-            # The 17 parse-a checks benefit from four workers. Keep the
-            # response frame proofs serial since each uses several GiB.
-            workers = {"bald-response": "1", "bald-args-parse-a": "4", "bald-pdb-type-index": "3"}.get(crate, "2")
+            # Keep the response frame proofs at two workers. Each can
+            # use several GiB and response mutations still run alone.
+            workers = {"bald-args-parse-a": "4", "bald-pdb-type-index": "3"}.get(crate, "2")
             jobs = ["--jobs", workers, "--output-format=terse"] if args.parallel else []
             rc = verify([*command, *jobs, *MINISAT], ROOT, env, expected)
         elif crate in ARRAY_CRATES:
