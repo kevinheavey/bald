@@ -2,7 +2,7 @@ use bald_macho_ids::{AtomId, InputSectionId, InputSymbolId, ObjectId, SymbolId};
 use bald_macho_input::{MachoObject, MachoSection};
 use bald_macho_names::{NameTable, ObjectNames};
 use bald_macho_read::pairs::paired_relocations;
-use bald_macho_types::{CPU_TYPE_X86_64, RelocationInfo};
+use bald_macho_types::{ARM_NORMALIZED_SCATTERED, CPU_TYPE_ARM, CPU_TYPE_X86_64, RelocationInfo};
 use bald_ragged_table::RaggedTable;
 
 use crate::unwind;
@@ -227,6 +227,12 @@ fn add_section_dependencies(
             if symbol.is_ext() {
                 let name = object_names.get(InputSymbolId::new(object_index, symbol_id));
                 definitions.take_into(name.index(), dependencies);
+            }
+        } else if object.cputype == CPU_TYPE_ARM && reloc.symbolnum() & ARM_NORMALIZED_SCATTERED != 0 {
+            // A scattered ARM entry (a SECTDIFF, or the PAIR naming its
+            // subtrahend) carries its target's input address, not a section.
+            if let Some(section_id) = object.section_containing(u64::from(source.reloc_value(index) as u32)) {
+                dependencies.push(AtomId::new(object_index, section_id));
             }
         } else if let Some(section_id) = InputSectionId::from_macho_ordinal(reloc.symbolnum())
             && section_id.index() < object.sections.len()
