@@ -38,10 +38,49 @@ class RequiredCovers(unittest.TestCase):
             reports = [(placement, ""), (removal, ""), (long_name, "")]
             groups = list(kani.harness_groups(reports, flags, parallel, {placement: 4, long_name: 3}))
             self.assertEqual(len(groups), 3)
-            by_name = {tuple(names): (list(args), covers) for names, args, covers in groups}
-            self.assertEqual(by_name[(placement,)], ([], 4))
-            self.assertEqual(by_name[(long_name,)], (list(kani.EXPLICIT_ARRAYS), 3))
-            self.assertEqual(by_name[(removal,)], (["-Z", "unstable-options", "--cbmc-args", *flags], 0))
+            by_name = {tuple(names): list(args) for names, args in groups}
+            self.assertEqual(by_name[(placement,)], [])
+            self.assertEqual(by_name[(long_name,)], list(kani.EXPLICIT_ARRAYS))
+            self.assertEqual(by_name[(removal,)], ["-Z", "unstable-options", "--cbmc-args", *flags])
+
+    def test_loop_groups_keep_default_bounds_and_witness_checks_separate(self):
+        first, second = list(REQUIRED["bald-layout-dyn-gnu-order"])
+        reports = [(first, "Loop a.0:\n  file lib.rs function memcmp\nLoop b.0:\n  file lib.rs function other\n"),
+                   (second, "Loop b.0:\n  file lib.rs function memcmp\n")]
+        groups = list(kani.harness_groups(reports, (), True, {first: 3, second: 3}))
+        self.assertEqual([(names, args[-1]) for names, args in groups], [([first], "a.0:2"), ([second], "b.0:2")])
+        groups = list(kani.harness_groups([("a", ""), ("b", ""), ("c", "")], (), True, {"a": 1, "c": 2}))
+        self.assertEqual([names for names, _ in groups], [["a", "c"], ["b"]])
+
+    def test_parallel_loop_checks_keep_each_qualified_witness_count(self):
+        expected = {"one_group_scan_preserves_order_and_pending_frontier": 2,
+                    "ordinary_drain_consumes_every_reachable_seed": 3}
+        qualified = {"closure::" + name: count for name, count in expected.items()}
+        listing = "".join(start(name) + f"Loop batch.{i}:\n  file lib.rs function drain_pre::go\n"
+                          for i, name in enumerate(qualified)) + complete(2)
+        with patch("subprocess.run", return_value=SimpleNamespace(returncode=0, stdout=listing)), \
+                patch("kani.verify", return_value=1) as checked:
+            status = kani.verify_with_loop_bounds(["cargo", "kani"], {}, expected=expected, parallel=True)
+        self.assertNotEqual(status, 0)
+        checked.assert_called_once()
+        args, _, _, required = checked.call_args.args
+        self.assertEqual(required, qualified)
+        self.assertIn("--exact", args)
+        self.assertEqual(args[args.index("--jobs") + 1], "2")
+        self.assertEqual([args[i + 1] for i, flag in enumerate(args) if flag == "--harness"], list(qualified))
+        self.assertEqual(args[-1], "batch.0:5,batch.1:1")
+
+    def test_parallel_flag_reaches_loop_discovery_suites(self):
+        crates = ["bald-gc-mark", "bald-layout-dyn-gnu-order", "bald-pdb-msf", "bald-pe-incr-suffix-order"]
+        for flags in ([], ["--parallel"]):
+            with patch.object(sys, "argv", ["kani.py", *flags, *crates]), \
+                    patch.object(kani, "crates_with_proofs", return_value=crates), \
+                    patch.object(kani, "installed_version", return_value=kani.KANI_VERSION), \
+                    patch("kani.verify_with_loop_bounds", return_value=0) as verify_loops, redirect_stdout(StringIO()):
+                self.assertEqual(kani.main(), 0)
+            self.assertEqual(verify_loops.call_count, len(crates))
+            for call in verify_loops.call_args_list:
+                self.assertEqual(call.kwargs.get("parallel", False), bool(flags))
 
     def test_memory_heavy_proofs_and_mutations_use_the_same_solver(self):
         replay = runpy.run_path(str(Path(__file__).with_name("kani-mutations.py")))
