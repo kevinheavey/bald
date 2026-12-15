@@ -61,7 +61,12 @@ fn check_section(
 ) -> Result<()> {
     let Scan { arch, tlv_imports, ref tlv_globals } = *scan;
     let object = &context.objects[object_id.index()];
-    for relocation in &object.sections[section_id.index()].relocs {
+    let section = &object.sections[section_id.index()];
+    // A 32-bit `__thread_ptr` slot holds the descriptor's address.
+    if section.sect_type() == bald_macho_types::S_THREAD_LOCAL_VARIABLE_POINTERS {
+        return Ok(());
+    }
+    for relocation in &section.relocs {
         if is_tlvp_reloc(arch, relocation.r_type())
             || (arch == Arch::Arm64 && relocation.r_type() == bald_macho_types::ARM64_RELOC_ADDEND)
         {
