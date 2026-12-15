@@ -17,9 +17,7 @@ use bald_input_types::{FileId, GlobalId, InputSymbolId, ObjectFile, SectionReloc
 use bald_layout_placement::Placement;
 use bald_layout_types::ImportKind;
 use bald_reloc_records::Relocations;
-use bald_reloc_scan::x86_errors::{
-    local_relative, shared_local_exec, symbol_name, unsupported_imported_tls, unsupported_relocation,
-};
+use bald_reloc_scan::x86_errors::{local_relative, shared_local_exec, symbol_name, unsupported_relocation};
 use bald_reloc_scan::{
     GF_BASE_REL, GF_DYNAMIC, GF_INTERPOSABLE, GF_UNDEFINED_WEAK, ScanCommonInputs, ScanResult, X86ScanOptions,
     absolute_global, absolute_pc_error, dynamic_pc32, gotpcrel_relaxable, gottpoff_relaxable, ifunc_target,
@@ -859,4 +857,18 @@ fn non_tls_target(obj: &ObjectFile, si: usize, relocation: &Rela) -> Result<()> 
         return Ok(());
     }
     bail!("{}: {} against non-TLS symbol `{}`", obj.name, rtype_name(relocation.rtype()), symbol_name(obj, relocation))
+}
+
+#[cold]
+fn unsupported_imported_tls(obj: &ObjectFile<'_>, relocation: &Rela) -> anyhow::Error {
+    // Only an explicit -ftls-model yields these forms for an import; -fPIC does not override it.
+    let model =
+        if matches!(relocation.rtype(), R_X86_64_TPOFF32 | R_X86_64_TPOFF64) { "local-exec" } else { "local-dynamic" };
+    bald_error::unsupported(format!(
+        "{}: TLS access form {} against imported `{}` is not supported: the {model} model needs the variable \
+         defined in this module (only GD/IE reach imported thread-locals); recompile without -ftls-model={model}",
+        obj.name,
+        rtype_name(relocation.rtype()),
+        symbol_name(obj, relocation)
+    ))
 }
