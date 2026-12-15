@@ -626,10 +626,14 @@ fn decorate_targets<const I386: bool>(
 
 /// `--kill-at` exports each `name@N` (or fastcall `@name@N`) as `name`;
 /// `--add-stdcall-alias` exports it as both. Whether `--kill-at` renamed
-/// any.
+/// any. Like GNU ld's `process_def_file_and_drectve`, C++ (`?`-mangled)
+/// names keep their `@`s.
 fn export_rename(name: &[u8], stdcall: StdcallExports) -> Option<&[u8]> {
     if stdcall.msvc {
         return kill_at(name);
+    }
+    if name.starts_with(b"?") {
+        return None;
     }
     let name = name.strip_prefix(b"@").unwrap_or(name);
     let at =
