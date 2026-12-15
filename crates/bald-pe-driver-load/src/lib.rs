@@ -424,7 +424,7 @@ pub fn load<'link>(
     let optional_start = command_directives.len();
     let imported_directives = whole_directives.len();
     let mut late_includes = Vec::new();
-    for name in inputs::driver_optional_includes(
+    for (name, object) in inputs::driver_optional_includes(
         par,
         lld,
         &pe_args.include_optional,
@@ -432,7 +432,7 @@ pub fn load<'link>(
         &pe_args.include_glob,
         &datas,
     )? {
-        if lld {
+        if lld && !object {
             late_includes.push(name);
         } else {
             whole_directives.push(DirectiveOption::Include.spell(&name));

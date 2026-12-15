@@ -1347,6 +1347,22 @@ fn include_discard_and_padding_options() {
     assert!(!file_has_u64(&image, A) && file_has_u64(&image, B));
     let image = link("glob.exe", &["/entry:main", "/includeglob:wanted_*"], &[&exe, &library]);
     assert!(file_has_u64(&image, A) && !file_has_u64(&image, B));
+    // As in lld-link, the glob also roots a plain object's COMDAT definition
+    // under the default /OPT:REF, though nothing references it.
+    const C: u64 = 0x6363_6363_c3c3_c3c3;
+    let local = t.cc_flags(
+        "x86_64-pc-windows-msvc",
+        "glob_obj.c",
+        &format!("unsigned long long wanted_obj = {C:#x}ull;\n"),
+        &["-fdata-sections"],
+    );
+    let image = link("unrooted.exe", &["/entry:main"], &[&exe, &local]);
+    assert!(!file_has_u64(&image, C));
+    let orders: [&[&Path]; 2] = [&[&exe, &local], &[&exe, &library, &local]];
+    for inputs in orders {
+        let image = link("glob-obj.exe", &["/entry:main", "/includeglob:wanted_*"], inputs);
+        assert!(file_has_u64(&image, C));
+    }
 
     let sections = t.cc(
         "sections.c",
