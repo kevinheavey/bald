@@ -466,6 +466,17 @@ See [capture instructions](../../scripts/validator-corpus.md) for larger
 targets and measurement runs. A separate execution probe supplements
 the byte and relocation checks.
 
+For hosted executables, `--export-dynamic` or `-E` makes the visible
+winning definitions in selected objects roots of section GC. The last
+enable or `--no-export-dynamic` wins. Exact `--export-dynamic-symbol=NAME`
+requests still apply when global export is off. The [export tests](tests/executable_exports.rs)
+check functions, data, BSS, TLS, pooled constants and zero-sized CRT
+labels. Hidden names stay private. GNU mode also checks the generated
+`_edata`, `__bss_start` and `_end` against ordinary data and BSS sections.
+The checker requires default visibility for published names and does
+not cover arbitrary export patterns, absolute exports or COMMON storage
+in this profile.
+
 These cases trust the compiler, the supplied shared libraries and the
 runtime loader. The validator uses the captured lookup scope. It cannot
 predict a different search path, an injected library or the result of an

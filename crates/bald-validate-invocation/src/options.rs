@@ -213,6 +213,7 @@ pub(crate) fn parse(driver: Driver, words: &[String]) -> Result<Flags<'_>, Error
             "--no-dynamic-linker" => no_interpreter = true,
             "--eh-frame-hdr" => flags.eh_frame_hdr = true,
             "--no-eh-frame-hdr" => flags.eh_frame_hdr = false,
+            "-E" | "--export-dynamic" | "--no-export-dynamic" => flags.unchecked.push(arg.to_owned()),
             // Exact names only. Preserve the frozen flag list for old captures.
             _ if let Some(name) = arg.strip_prefix("--export-dynamic-symbol=")
                 && !name.is_empty()

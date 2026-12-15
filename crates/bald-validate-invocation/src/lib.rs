@@ -159,8 +159,9 @@ impl Invocation {
         self.inputs.iter().any(|file| file.bytes.starts_with(b"\x7fELF") && file.bytes.get(16..18) == Some(&[3, 0]))
     }
 
-    pub fn exported_names(&self) -> impl Iterator<Item = &[u8]> {
-        self.unchecked.iter().filter_map(|s| s.strip_prefix("--export-dynamic-symbol=").map(str::as_bytes))
+    pub fn export_dynamic(&self) -> bool {
+        let flags = ["--export-dynamic", "-E", "--no-export-dynamic"];
+        self.unchecked.iter().rfind(|s| flags.contains(&s.as_str())).is_some_and(|s| s != "--no-export-dynamic")
     }
 
     /// Candidate for the anonymous Rust plugin profile. The input checker
@@ -207,6 +208,7 @@ impl Invocation {
         if self.rpath.is_some() && !self.uses_dsos() {
             return Err("runtime search path without shared library inputs".into());
         }
+        let hosted = !self.shared && !self.relocatable && self.interpreter.is_some() && self.uses_dsos();
         // Static mapping checks the protected prefix and PT_GNU_RELRO even with reserved space.
         let relro_only = self.unchecked.iter().all(|flag| flag == "-z relro");
         if self.unchecked.is_empty()
@@ -221,9 +223,9 @@ impl Invocation {
                             && (self.plugin()
                                 || self.uses_dsos()
                                     && (self.interpreter.is_some() || self.shared && self.no_incremental))
-                        || flag.starts_with("--export-dynamic-symbol=")
-                            && self.interpreter.is_some()
-                            && self.uses_dsos()
+                        || (flag.starts_with("--export-dynamic-symbol=")
+                            || matches!(flag.as_str(), "--export-dynamic" | "-E" | "--no-export-dynamic"))
+                            && hosted
                 })
         {
             Ok(())

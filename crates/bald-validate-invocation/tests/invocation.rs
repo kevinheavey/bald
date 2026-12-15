@@ -505,3 +505,25 @@ fn mode_selection_uses_driver_and_argument_order() {
         assert_eq!(cmd.build_id, bald_validate_build_id::BuildId::default());
     }
 }
+
+#[test]
+fn export_dynamic_follows_response_order_and_requires_a_hosted_executable() {
+    let cwd = Path::new("/test");
+    let read = |path: &Path| match path.to_str().unwrap() {
+        "/test/rsp" => Ok(b"--export-dynamic --no-export-dynamic -E".to_vec()),
+        "/test/lib.so" => Ok(b"\x7fELF____________\x03\0".to_vec()),
+        _ => Ok(vec![0]),
+    };
+    let mut raw = args(&["ld.lld", "--no-incremental", "main.o", "@rsp"]);
+    assert!(matches!(capture_with(cwd, &raw, read), Err(Error::Unsupported(_))));
+    raw.extend(args(&["-pie", "--dynamic-linker=/lib/ld.so", "lib.so"]));
+    let cmd = capture_with(cwd, &raw, read).unwrap();
+    assert!(cmd.export_dynamic());
+    assert_eq!(cmd.unchecked, ["--export-dynamic", "--no-export-dynamic", "-E"]);
+    raw.extend(args(&["--no-export-dynamic", "--export-dynamic-symbol=callback"]));
+    assert!(!capture_with(cwd, &raw, read).unwrap().export_dynamic());
+    raw.push("--export-dynamic".into());
+    assert!(capture_with(cwd, &raw, read).unwrap().export_dynamic());
+    raw.push("--export-dynamic=foo".into());
+    assert!(matches!(capture_with(cwd, &raw, read), Err(Error::Unsupported(_))));
+}

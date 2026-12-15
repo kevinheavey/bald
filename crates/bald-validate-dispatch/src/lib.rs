@@ -154,7 +154,7 @@ pub fn pointers(
 
 #[derive(Default)]
 pub struct Counts {
-    /// All client imports originate from explicit symbol roots without any live uses.
+    /// Only exports or unused forced imports remain in the executable.
     pub roots_only: bool,
     pub tls_spare: Option<u64>,
     pub relatives: usize,
