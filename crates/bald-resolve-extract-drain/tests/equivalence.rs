@@ -6,7 +6,7 @@ use bald_resolve_extract_chosen::{Chosen, DrainOrder};
 use bald_resolve_extract_drain::{DrainState, drain_with_threshold};
 use bald_resolve_extract_queue::QueueEntry;
 use bald_resolve_extract_types::WhyReferrer;
-use bald_resolve_lazy_table::{EntryRef, LazyTable, build_lazy_table};
+use bald_resolve_lazy_table::{Definition, EntryRef, LazyTable, build_lazy_table};
 use bald_resolve_types::{name_confirm, name_hash};
 
 struct Rng(u64);
@@ -179,7 +179,38 @@ fn run_referrers<const THRESHOLD: usize>(
         )
     })
     .unwrap();
+    // Compare the definition table as well as the live members. A lost
+    // promotion can leave the order unchanged until a later drain.
+    for (index, member) in members.iter().enumerate() {
+        if !live[index] {
+            continue;
+        }
+        for &(kind, symbol) in member {
+            let required = match kind {
+                0 => continue,
+                1 => Definition::Weak,
+                3 => Definition::Common,
+                _ => Definition::Real,
+            };
+            assert!(entry(symbol).unwrap().regular_state(&table) >= required, "member {index}, symbol {symbol}");
+        }
+    }
     (live, order)
+}
+
+#[test]
+fn simultaneous_claims_preserve_definition_promotions() {
+    // Every root claims a distinct member. Adjacent halves define the
+    // same secondary names with different strengths.
+    let count = 512;
+    let names: Vec<_> = (0..count * 3).map(|i| format!("root_{i}").into_bytes()).collect();
+    let members =
+        (0..count * 2).map(|i| vec![(2, i), (if i < count { 2 } else { 1 }, count * 2 + i % count)]).collect();
+    let seeds = (0..count * 2).map(|i| (i, false)).collect();
+    let input = (members, seeds);
+    let serial = run::<{ usize::MAX }>(&input, &names);
+    assert_eq!(serial.1.len(), count * 2);
+    assert_eq!(run::<256>(&input, &names), serial);
 }
 
 #[test]
