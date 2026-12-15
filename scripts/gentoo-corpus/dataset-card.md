@@ -52,8 +52,11 @@ One row of `invocations.parquet` is one execution of the linker: the exact
 argument list (after the compiler driver's expansion), the working directory,
 every file the linker read (objects, archives, thin archive members, shared
 libraries, linker scripts, version scripts, response files) with its SHA-256,
-the symlinks met on the way to it, and the reference outcome: exit status,
-diagnostics, output type, output SHA-256 and GNU build ID.
+the symlinks met on the way to it, the environment variables the linker
+reads (`env`: `LD_RUN_PATH`, `LDEMULATION`, `GNUTARGET`, when set), and the
+reference outcome: exit status, diagnostics, output type, output SHA-256 and
+GNU build ID. GNU ld cases list `/etc/ld.so.conf` among their inputs: GNU ld
+searches the directories it names for shared inputs' own dependencies.
 
 `role` says what the link was for:
 

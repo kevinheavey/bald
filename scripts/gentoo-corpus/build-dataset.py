@@ -67,6 +67,28 @@ def canonical(text: str) -> str:
     return TEMP_NAME.sub("cc######", text)
 
 
+# Environment variables the linkers read (GNU ld: LD_RUN_PATH is the
+# output's run path when no -rpath is given). replay.py sets them.
+LINKER_ENV = ("LD_RUN_PATH", "LDEMULATION", "GNUTARGET")
+
+
+def linker_env(rec: dict) -> dict[str, str]:
+    env = rec.get("env") or {}
+    return {k: env[k] for k in LINKER_ENV if k in env}
+
+
+def add_base_ld_so_conf(rec: dict, base: Path, store: Path) -> None:
+    """GNU ld reads /etc/ld.so.conf to find shared inputs' DT_NEEDED
+    libraries. Records captured before ld-capture.py listed it get the base
+    root's files, as replay.py gave their reference replays."""
+    if rec.get("flavor") != "bfd" or any(i["path"] == "/etc/ld.so.conf" for i in rec.get("inputs", [])):
+        return
+    for src in [base / "etc/ld.so.conf", *sorted((base / "etc/ld.so.conf.d").glob("*.conf"))]:
+        if src.is_file():
+            digest, size = store_file(store, src)
+            rec["inputs"].append({"path": "/" + str(src.relative_to(base)), "sha256": digest, "size": size})
+
+
 def case_id(rec: dict) -> str:
     key = {
         "argv0": rec["argv0"],
@@ -75,6 +97,8 @@ def case_id(rec: dict) -> str:
         "inputs": sorted((canonical(i["path"]), i.get("sha256", "")) for i in
                          rec.get("inputs", []) + rec.get("response_files", [])),
     }
+    if linker_env(rec):
+        key["env"] = linker_env(rec)
     return hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()[:24]
 
 
@@ -391,6 +415,7 @@ def main() -> int:
                 continue
             for rpath in sorted(ldir.glob("*.json")):
                 rec = json.loads(rpath.read_text())
+                add_base_ld_so_conf(rec, args.work / "base", args.store)
                 cid = case_id(rec)
                 reason = None
                 inputs = rec.get("inputs", []) + rec.get("response_files", [])
@@ -441,6 +466,7 @@ def main() -> int:
                     "stderr": rec.get("stderr", "")[:4096], "reference_seconds": rec.get("seconds"),
                     "inputs": input_rows, "replay_status": rr["status"] if rr else None,
                     "ebuild_phase": rec.get("env", {}).get("EBUILD_PHASE"),
+                    "env": json.dumps(linker_env(rec), sort_keys=True),
                 })
         if not build_ok:
             exclusions.append({"kind": "package", "id": done["cpv"], "cp": done["cp"],

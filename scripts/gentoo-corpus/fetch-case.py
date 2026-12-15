@@ -162,6 +162,7 @@ def main() -> int:
             "response_files": [entry(i) for i in c["inputs"] if i["response_file"]],
             "depfile": True,
             "root_symlinks": root_links,
+            "env": json.loads(c.get("env") or "{}"),
         }
         (out_cases / f"{c['case_id']}.json").write_text(json.dumps(record) + "\n")
     print(f"{len(cases)} cases, {len(needed)} objects in {args.out}")
