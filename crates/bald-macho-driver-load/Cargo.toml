@@ -14,7 +14,6 @@ bald-error-core.workspace = true
 bald-args-macho.workspace = true
 bald-macho-eh-prune.workspace = true
 bald-input-file-name.workspace = true
-bald-macho-sign-reuse.workspace = true
 bald-input-copy-hash.workspace = true
 bald-macho-core.workspace = true
 bald-ar.workspace = true

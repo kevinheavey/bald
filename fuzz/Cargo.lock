@@ -3439,7 +3439,6 @@ dependencies = [
  "bald-macho-ids",
  "bald-macho-read",
  "bald-macho-section-name",
- "bald-macho-sign-reuse",
  "bald-macho-types",
  "bald-name-table",
  "bytemuck",
@@ -3460,35 +3459,6 @@ dependencies = [
 [[package]]
 name = "bald-macho-section-name"
 version = "1.0.0"
-
-[[package]]
-name = "bald-macho-sign"
-version = "2.0.0"
-dependencies = [
- "anyhow",
- "bald-binary-read",
- "bald-error",
- "bald-macho-types",
- "bald-par",
- "bald-rayon",
- "bald-sha256",
-]
-
-[[package]]
-name = "bald-macho-sign-reuse"
-version = "6.0.0"
-dependencies = [
- "bald-binary-read",
- "bald-input-cache-format",
- "bald-input-cache-io",
- "bald-input-cache-state",
- "bald-macho-sign",
- "bald-macho-types",
- "bald-output-stat",
- "bald-par",
- "bald-rayon",
- "memmap2",
-]
 
 [[package]]
 name = "bald-macho-tbd-json-schema"
