@@ -7,8 +7,8 @@ use bald_validate_elf::{
     ReadError::{self, Unsupported},
     Section,
 };
-use bald_validate_invocation::Invocation;
-use bald_validate_provider::executable::Exports;
+use bald_validate_exports::Exports;
+use bald_validate_invocation::{Driver, Invocation};
 
 type Id = (usize, usize);
 
@@ -108,12 +108,12 @@ pub fn exports<'a>(
     bindings: &mut Bindings<'a>,
     req: Request<'_>,
 ) -> Result<Exports<'a>, ReadError> {
+    bindings.gnu_export_dynamic = cmd.is_some_and(|c| c.driver == Driver::Gnu && c.export_dynamic());
     let exports = Exports::derive(
-        cmd.into_iter().flat_map(|c| c.exported_names()),
-        cmd.and_then(|c| c.soname.as_deref().map(str::as_bytes)),
+        cmd,
         plugin.map(|p| p.names),
         objects,
-        bindings.winners().map(|(f, r)| (f, objects[f].symbols[r])),
+        bindings.winning_symbols(objects),
         req.libraries.iter().map(|d| d.library),
     )?;
     match cmd.filter(|c| c.soname.is_some()).and_then(|c| c.version_script.as_ref()) {

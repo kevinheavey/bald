@@ -22365,6 +22365,7 @@ dependencies = [
  "bald-validate-dispatch",
  "bald-validate-dynsym",
  "bald-validate-elf",
+ "bald-validate-exports",
  "bald-validate-got",
  "bald-validate-pie",
  "bald-validate-provider",
@@ -22470,6 +22471,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-validate-exports"
+version = "0.1.0"
+dependencies = [
+ "bald-validate-dynsym",
+ "bald-validate-elf",
+ "bald-validate-invocation",
+ "object",
+]
+
+[[package]]
 name = "bald-validate-frames"
 version = "0.1.0"
 dependencies = [
@@ -22523,6 +22534,7 @@ dependencies = [
  "bald-validate-dynsym",
  "bald-validate-elf",
  "bald-validate-evidence",
+ "bald-validate-exports",
  "bald-validate-frames",
  "bald-validate-got",
  "bald-validate-groups",

@@ -469,6 +469,28 @@ class CompilerProbe(unittest.TestCase):
             for workload in survey.WORKLOADS:
                 cwd = root / workload
                 cwd.mkdir()
+                if workload == "clang-release":
+                    # The original response file requests --export-dynamic.
+                    # GC must keep callback even without any callers or imports.
+                    subprocess.run(["as", "--64", "-o", "Scrt1.o"], cwd=cwd, text=True, check=True, input="""
+.globl _start, callback
+.type _start,@function
+_start: nop
+ret
+.size _start,.-_start
+.section .text.callback,"ax"
+.type callback,@function
+callback: ret
+.size callback,.-callback
+""")
+                    subprocess.run(["as", "--64", "-o", "api.o"], cwd=cwd, text=True, check=True,
+                                   input=".globl api\n.type api,@function\napi: ret\n.size api,.-api\n")
+                    subprocess.run(["ld.bfd", "-shared", "--hash-style=gnu", "-soname", "libapi.so",
+                                    "-o", "libapi.so", "api.o"], cwd=cwd, check=True)
+                    (cwd / "nested").write_text("Scrt1.o libapi.so")
+                    (cwd / "rsp").write_text("-pie --export-dynamic --gc-sections --hash-style=gnu "
+                                             "--dynamic-linker=/lib64/ld-linux-x86-64.so.2 --build-id=sha1 @nested")
+                    continue
                 firefox = workload.startswith("firefox")
                 obj = "entry.o" if firefox else "Scrt1.o"
                 subprocess.run(["as", "--64", "-o", obj], input=".globl _start\n_start: nop\nret\n",
@@ -523,7 +545,7 @@ class CompilerProbe(unittest.TestCase):
 
                 # A byte-identical object from a neighbouring workload still
                 # isn't the input named by this workload's pinned inventory.
-                (root / "clang-debug/nested").write_text("../clang-release/Scrt1.o")
+                (root / "clang-debug/nested").write_text("../godot-release/Scrt1.o")
                 (root / "clang-release/rsp").write_text("-static --bogus @nested")
                 report = run(1, "clang-debug", "clang-release", "godot-release")
                 self.assertEqual(report["workload_results"], {"blocked": 2, "verified": 1})

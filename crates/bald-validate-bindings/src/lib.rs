@@ -38,6 +38,7 @@ fn select(previous: Option<Definition>, next: Definition) -> Option<Definition> 
 
 #[derive(Default)]
 pub struct Bindings<'a> {
+    pub gnu_export_dynamic: bool,
     pub metadata: Option<(usize, usize)>,
     shared: bool,
     defs: BTreeMap<&'a [u8], Definition>,
@@ -89,7 +90,7 @@ fn local(s: &Symbol<'_>) -> bool {
 }
 
 impl<'a> Bindings<'a> {
-    fn value(&self, s: Symbol<'_>, locations: &Locations, file: usize) -> Result<(usize, u64), Error> {
+    pub fn value(&self, s: Symbol<'_>, locations: &Locations, file: usize) -> Result<(usize, u64), Error> {
         if s.section == SHN_ABS {
             return Ok((SHN_ABS, s.value));
         }
@@ -112,12 +113,9 @@ impl<'a> Bindings<'a> {
             self.tls_helpers.insert((file, row));
         }
         for (row, &s) in obj.symbols.iter().enumerate().skip(1) {
-            if self.tls_helpers.contains(&(file, row)) {
-                continue;
+            if self.tls_helpers.contains(&(file, row)) || (s.bind, s.kind, s.section) == (0, 4, SHN_ABS) {
+                continue; // TLS helper or STT_FILE
             }
-            if s.bind == 0 && s.kind == 4 && s.section == 0xfff1 {
-                continue;
-            } // STT_FILE
             if obj.sections.get(s.section).is_some_and(|s| s.kind == 17) || discarded.contains(&(file, s.section)) {
                 continue;
             }
@@ -274,6 +272,13 @@ impl<'a> Bindings<'a> {
 
     pub fn winners(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
         self.defs.values().map(|d| (d.file, d.row))
+    }
+
+    pub fn winning_symbols<'b>(&'b self, objects: &'b [Elf<'a>]) -> impl Iterator<Item = (usize, Symbol<'a>)> + 'b {
+        self.winners().map(|(f, r)| {
+            let s = objects[f].symbols[r];
+            (f, Symbol { vis: self.visibility.get(s.name).copied().unwrap_or_default(), ..s })
+        })
     }
 
     pub fn root(&self) -> (usize, usize) {
@@ -433,20 +438,15 @@ impl<'a> Bindings<'a> {
                 return Err(Error::Contradiction(format!("duplicate output symbol {:?}", label(s.name))));
             }
         }
-        // GNU library links localize hidden definitions with default
-        // visibility. GNU PIE does this only for PLT32 references. Charge
-        // the exact tuple to the local multiset, preserving any other
-        // local with the same spelling.
+        // GNU localizes all hidden definitions for DSOs and -E, otherwise only PLT32 targets in PIEs.
+        let localize = !lld && (self.shared || self.gnu_export_dynamic);
         let mut hidden_calls = BTreeSet::new();
-        if !self.shared && client && out.kind == 3 && !lld {
+        if !localize && client && out.kind == 3 && !lld {
             for (file, obj) in objects.iter().enumerate() {
                 for r in &obj.relas {
                     let s = obj.symbols[r.symbol];
-                    if r.kind == 4
-                        && s.bind != 0
-                        && obj.sections[r.section].flags & 2 != 0
-                        && !dead.contains(&(file, r.section))
-                    {
+                    let call = r.kind == 4 && s.bind != 0 && obj.sections[r.section].flags & 2 != 0;
+                    if call && !dead.contains(&(file, r.section)) {
                         hidden_calls.insert(s.name);
                     }
                 }
@@ -473,7 +473,7 @@ impl<'a> Bindings<'a> {
                 }
                 continue;
             }
-            if vis == 2 && (self.shared && !lld || hidden_calls.contains(name)) {
+            if vis == 2 && (localize || hidden_calls.contains(name)) {
                 if globals.contains_key(name) {
                     return Err(Error::Contradiction(format!("global hidden definition {:?}", label(name))));
                 }

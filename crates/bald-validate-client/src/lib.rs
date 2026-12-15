@@ -8,7 +8,7 @@ mod rebases;
 use bald_validate_dispatch as dispatch;
 use bald_validate_dynsym::{HashStyle, Library};
 use bald_validate_elf::{Elf, ReadError, dynamic};
-use bald_validate_provider::{binding, executable};
+use bald_validate_provider::binding;
 use object::elf;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -244,7 +244,7 @@ pub struct Options<'a> {
     pub lld: bool,
     pub gc: bool,
     pub mode: bald_validate_pie::Mode,
-    pub exports: executable::Exports<'a>,
+    pub exports: bald_validate_exports::Exports<'a>,
     pub prior_strings: &'a [u8],
 }
 
@@ -291,7 +291,7 @@ pub fn check<'a>(
     let mut view = dynamic::read(image, generated)?;
     bald_validate_pie::dynamic::check_startup(image, &mut view.tags)?;
     let mut names = BTreeSet::new();
-    executable::interpreter(image, &view, request.interpreter)?;
+    bald_validate_exports::interpreter(image, &view, request.interpreter)?;
     search(&mut view, request, &needed, &mut names)?;
     let prefix = bald_validate_tls::shared::hosted::Prefix::read(
         objects,
@@ -306,7 +306,7 @@ pub fn check<'a>(
     let local = dispatch::local_slots(image, &prefix, reserved, stub, tls_spare)?;
 
     let abi = if mode == bald_validate_pie::Mode::Relr {
-        executable::relr_requirement(|i| request.libraries[i].library, &needed)?
+        bald_validate_exports::relr_requirement(|i| request.libraries[i].library, &needed)?
     } else {
         None
     };
@@ -321,9 +321,8 @@ pub fn check<'a>(
     if let Some((_, name)) = abi {
         names.insert(name);
     }
-    // All uses of the helper must form canonical GD/LD pairs. After
-    // relaxation an unprovided helper can leave a single unversioned
-    // declaration with no PLT/GOT slot or loader write.
+    // After canonical GD/LD relaxation, an unprovided helper may leave
+    // one unversioned declaration with no slot or loader write.
     let helper = b"__tls_get_addr".as_slice();
     let mut eliminated = reserved && resolver.is_some() && !expected.keys().any(|(name, _)| *name == helper);
     let mut uses = Vec::new();
@@ -454,7 +453,8 @@ pub fn check<'a>(
     let trailing = copies.check(image, &view, trailing + usize::from(stub.is_some()), lld, objects, &address)?;
     client.dynamic_fields += packed;
     let local_count = client.local.len();
-    let roots_only = !forced.is_empty() && client.references.is_empty() && local_count == 0 && resolver.is_none();
+    let roots = !forced.is_empty() || client.imports.is_empty() && !published.is_empty();
+    let roots_only = roots && client.references.is_empty() && local_count == 0 && resolver.is_none();
     let slots = dispatch::check(
         image,
         &mut view,
@@ -517,7 +517,7 @@ pub fn check<'a>(
         })
         .chain(published.into_iter().map(|(name, _)| (name, true)))
         .collect::<Vec<_>>();
-    executable::hashes(&view, request.hashes, &rows)?;
+    bald_validate_exports::hashes(&view, request.hashes, &rows)?;
     client.scope = binding::check(&client.loaded, |i| request.libraries[i].library, &view, &rows)?;
     if main.is_some()
         && !client.imports.iter().any(|i| {

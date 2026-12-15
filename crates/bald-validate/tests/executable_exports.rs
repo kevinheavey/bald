@@ -199,3 +199,97 @@ fn pulled_weak_object_has_the_same_address_in_the_executable_and_versioned_provi
         reject(at, 1, "relocation type 1 at");
     }
 }
+
+#[test]
+#[ignore = "requires Clang, glibc, Bald and the link_snapshot example"]
+fn export_dynamic_roots_visible_winners_and_checks_their_storage() {
+    let source = r#"
+#include <stdio.h>
+int callback(int n){return n+1;}
+__attribute__((weak)) int optional(int n){return n+3;}
+__attribute__((visibility("hidden"))) int hidden(int n){return n+5;}
+int initialized=43, uninitialized;
+__thread int thread_value=4;
+int main(void){puts("ok");}
+"#;
+    for driver in ["bfd", "lld"] {
+        let saved = hosted::link(
+            "clang",
+            driver,
+            source,
+            &[
+                "-fPIE",
+                "-pie",
+                "-ffunction-sections",
+                "-fdata-sections",
+                "-Wl,--build-id=0x1234abcd,--gc-sections,--export-dynamic",
+            ],
+            b"ok\n",
+        );
+        let cmd = &saved.invocation;
+        assert!(cmd.export_dynamic());
+        validate_invocation(cmd, &saved.image).unwrap();
+        let image = bald_validate_elf::parse_pie(&saved.image).unwrap();
+        let section = |name: &[u8]| image.sections.iter().find(|s| s.name == name).unwrap();
+        let symbols = section(b".dynsym");
+        let strings = section(b".dynstr").data;
+        let row = |name: &[u8]| {
+            symbols.data.as_chunks::<24>().0.iter().position(|r| {
+                let at = u32::from_le_bytes(r[..4].try_into().unwrap()) as usize;
+                strings[at..].split(|&b| b == 0).next() == Some(name)
+            })
+        };
+        assert!(row(b"hidden").is_none());
+        assert!(!image.symbols.iter().any(|s| s.name == b"hidden"));
+        let reject = |name: &[u8], field: usize, reason: &str| {
+            let mut bad = saved.image.clone();
+            bad[symbols.offset as usize + 24 * row(name).unwrap() + field] ^= 1;
+            let result = validate_invocation(cmd, &bad);
+            assert!(
+                matches!(&result, Err(Error::Contradiction(s)) if s.contains(reason)),
+                "{driver} {name:?} {result:?}"
+            );
+        };
+        for name in [
+            b"callback".as_slice(),
+            b"optional",
+            b"initialized",
+            b"uninitialized",
+            b"thread_value",
+            b"__data_start",
+            b"_IO_stdin_used",
+        ] {
+            reject(name, 8, "wrong executable export");
+        }
+        reject(b"optional", 4, "wrong executable export");
+        reject(b"__data_start", 6, "wrong executable export");
+        for name in [b"_edata".as_slice(), b"__bss_start", b"_end"] {
+            if driver == "bfd" {
+                reject(name, 8, "wrong GNU data limit export");
+            } else {
+                assert!(row(name).is_none());
+            }
+        }
+        // Keep the image intact, but remove its justification for retaining the exports.
+        let mut disabled = cmd.clone();
+        disabled.unchecked.push("--no-export-dynamic".into());
+        assert!(matches!(validate_invocation(&disabled, &saved.image), Err(Error::Contradiction(_))));
+    }
+}
+
+#[test]
+#[ignore = "requires Clang, glibc, Bald and the link_snapshot example"]
+fn missing_exports_fail_even_when_the_image_and_hash_table_agree() {
+    let mut saved = hosted::link(
+        "clang",
+        "lld",
+        "int callback(void){return 37;} int main(void){return 0;}",
+        &["-fPIE", "-pie", "-Wl,-E,--no-export-dynamic"],
+        b"",
+    );
+    assert!(!saved.invocation.export_dynamic());
+    validate_invocation(&saved.invocation, &saved.image).unwrap();
+    saved.invocation.unchecked.push("-E".into());
+    let result = validate_invocation(&saved.invocation, &saved.image);
+    assert!(matches!(&result, Err(Error::Contradiction(s)) if s.contains("missing executable export")), "{result:?}");
+}

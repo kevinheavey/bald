@@ -1,7 +1,9 @@
 //! The dynamic definitions published by a hosted executable or library. This profile
-//! accepts exact function names, hosted DSO objects and trusted, frozen DSO lookup surfaces.
+//! derives export roots from the invocation and resolved inputs before collection.
+#![forbid(unsafe_code)]
 use bald_validate_dynsym::{HashStyle, Library, script::Script};
 use bald_validate_elf::{Elf, ReadError, Symbol, dynamic, hash};
+use bald_validate_invocation::{Driver, Invocation};
 use object::elf;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -10,6 +12,7 @@ struct Definition<'a> {
     symbol: Symbol<'a>,
     entry: Option<(u64, u64)>,
     explicit: bool,
+    location: Option<(usize, u64)>,
     clashes: Vec<usize>,
 }
 
@@ -20,6 +23,8 @@ pub struct Exports<'a> {
     soname: Option<&'a [u8]>,
     script: Script<'a>,
     markers: BTreeMap<&'a [u8], u16>,
+    export_all: bool,
+    limits: BTreeSet<&'static [u8]>,
     pub plugin: bool,
 }
 
@@ -27,14 +32,19 @@ impl<'a> Exports<'a> {
     /// Start with the independently resolved regular definitions. A name
     /// requested by the driver but absent from the link creates no symbol.
     pub fn derive<'b>(
-        requested: impl Iterator<Item = &'b [u8]>,
-        soname: Option<&'a [u8]>,
+        cmd: Option<&'a Invocation>,
         plugin: Option<[&[u8]; 2]>,
         objects: &[Elf<'_>],
         definitions: impl Iterator<Item = (usize, Symbol<'a>)>,
         libraries: impl Iterator<Item = &'b Library<'b>>,
     ) -> Result<Self, ReadError> {
-        let explicit: BTreeSet<_> = requested.collect();
+        let soname = cmd.and_then(|c| c.soname.as_deref().map(str::as_bytes));
+        let export_all = cmd.is_some_and(Invocation::export_dynamic);
+        let explicit: BTreeSet<_> = cmd
+            .into_iter()
+            .flat_map(|c| &c.unchecked)
+            .filter_map(|s| s.strip_prefix("--export-dynamic-symbol=").map(str::as_bytes))
+            .collect();
         let mut providers = BTreeMap::<_, Vec<_>>::new();
         let mut weak_objects = BTreeMap::new();
         for (i, library) in libraries.enumerate() {
@@ -54,13 +64,17 @@ impl<'a> Exports<'a> {
                 }
             }
         }
-        let mut exports = Self { soname, plugin: plugin.is_some(), ..Self::default() };
+        let mut exports = Self { soname, export_all, plugin: plugin.is_some(), ..Self::default() };
+        if export_all && cmd.is_some_and(|c| c.driver == Driver::Gnu) {
+            exports.limits.extend([b"_edata".as_slice(), b"__bss_start", b"_end"]);
+        }
         for (file, symbol) in definitions {
             let name = symbol.name;
             if plugin.is_some_and(|names| !names.contains(&name)) {
                 continue;
             }
-            let explicit = exports.shared() || explicit.contains(name);
+            exports.limits.remove(name);
+            let explicit = export_all || exports.shared() || explicit.contains(name);
             if symbol.vis == elf::STV_HIDDEN || !explicit && !providers.contains_key(name) {
                 continue;
             }
@@ -71,18 +85,33 @@ impl<'a> Exports<'a> {
                 && (symbol.kind, symbol.bind) == (elf::STT_OBJECT, elf::STB_WEAK)
                 && providers[name].len() == 1
                 && weak_objects.get(name) == Some(&symbol.size);
+            // CRT data labels such as __data_start are zero-sized STT_NOTYPE.
+            // Require a real section contribution, never a guessed COMMON or ABS address.
+            if export_all
+                && !objects[file].sections.get(symbol.section).is_some_and(|s| s.flags & u64::from(elf::SHF_ALLOC) != 0)
+            {
+                return Err(ReadError::Unsupported(format!("export storage {:?}", String::from_utf8_lossy(name))));
+            }
             if !(symbol.kind == elf::STT_FUNC
+                || export_all && matches!(symbol.kind, elf::STT_NOTYPE | elf::STT_OBJECT | elf::STT_TLS)
                 || weak_object
                 || exports.shared() && matches!(symbol.kind, elf::STT_OBJECT | elf::STT_GNU_IFUNC | elf::STT_TLS))
                 || !matches!(symbol.bind, elf::STB_GLOBAL | elf::STB_WEAK)
                 || symbol.vis != elf::STV_DEFAULT
-                || symbol.size == 0
+                || symbol.size == 0 && !(export_all && symbol.kind == elf::STT_NOTYPE)
             {
                 return Err(ReadError::Unsupported(format!("executable export {:?}", String::from_utf8_lossy(name))));
             }
             exports.definitions.insert(
                 name,
-                Definition { file, symbol, entry: None, explicit, clashes: providers.remove(name).unwrap_or_default() },
+                Definition {
+                    file,
+                    symbol,
+                    entry: None,
+                    location: None,
+                    explicit,
+                    clashes: providers.remove(name).unwrap_or_default(),
+                },
             );
         }
         if exports.shared() {
@@ -178,7 +207,18 @@ impl<'a> Exports<'a> {
     }
 
     pub fn len_rows(&self) -> usize {
-        self.definitions.len() + self.markers.len()
+        self.definitions.len() + self.markers.len() + self.limits.len()
+    }
+
+    /// A zero-sized label at a section boundary can fit either neighbor.
+    /// Use the independently placed contribution to select the section.
+    pub fn locate<E>(&mut self, place: impl Fn(Symbol<'a>, usize) -> Result<(usize, u64), E>) -> Result<(), E> {
+        if self.export_all {
+            for f in self.definitions.values_mut() {
+                f.location = Some(place(f.symbol, f.file)?);
+            }
+        }
+        Ok(())
     }
 
     pub fn check_scope(&self, needed: &[usize]) -> Result<(), ReadError> {
@@ -214,6 +254,9 @@ impl<'a> Exports<'a> {
         record: &[u8; 24],
         version: u16,
     ) -> Result<(), ReadError> {
+        if self.limits.remove(name) {
+            return check_limit(image, name, record, version);
+        }
         if let Some(index) = self.markers.remove(name) {
             if version != index
                 || record[4] != (elf::STB_GLOBAL << 4 | elf::STT_OBJECT)
@@ -238,8 +281,10 @@ impl<'a> Exports<'a> {
         };
         let f = self.definitions.remove(raw).ok_or("unexpected executable export")?;
         let symbol = f.symbol;
-        let value = address(f.file, symbol.section)
-            .and_then(|base| base.checked_add(symbol.value))
+        let value = f
+            .location
+            .map(|(_, value)| value)
+            .or_else(|| address(f.file, symbol.section).and_then(|base| base.checked_add(symbol.value)))
             .ok_or("missing executable export section")?;
         let output = usize::from(u16::from_le_bytes(record[6..8].try_into().unwrap()));
         let section = image.sections.get(output).ok_or("bad executable export section")?;
@@ -264,7 +309,8 @@ impl<'a> Exports<'a> {
         } else {
             value
         };
-        if record[4] != ((symbol.bind << 4) | symbol.kind)
+        if f.location.is_some_and(|(expected, _)| expected != output)
+            || record[4] != ((symbol.bind << 4) | symbol.kind)
             || record[5] != symbol.vis
             || matches!(symbol.kind, elf::STT_FUNC | elf::STT_GNU_IFUNC) && section.flags & 6 != 6
             || symbol.kind == elf::STT_OBJECT
@@ -283,6 +329,43 @@ impl<'a> Exports<'a> {
         }
         Ok(())
     }
+}
+
+/// GNU mode exports the limits of ordinary initialized and zero-filled data.
+/// Compute them without using either symbol table as a source of addresses.
+fn check_limit(image: &Elf<'_>, name: &[u8], record: &[u8; 24], version: u16) -> Result<(), ReadError> {
+    let (section, kind) = if name == b"_edata" {
+        (b".data".as_slice(), elf::SHT_PROGBITS)
+    } else {
+        (b".bss".as_slice(), elf::SHT_NOBITS)
+    };
+    let (index, s) = image
+        .sections
+        .iter()
+        .enumerate()
+        .find(|(_, s)| s.name == section && s.kind == kind && s.flags == 3 && s.size != 0)
+        .ok_or_else(|| ReadError::Unsupported("GNU export requires ordinary data and BSS".into()))?;
+    let value =
+        if name == b"__bss_start" { s.addr } else { s.addr.checked_add(s.size).ok_or("data limit overflow")? };
+    let mut expected = [0; 24];
+    expected[..4].copy_from_slice(&record[..4]);
+    expected[4] = elf::STB_GLOBAL << 4;
+    expected[6..8].copy_from_slice(&u16::try_from(index).map_err(|_| "data limit section index")?.to_le_bytes());
+    expected[8..16].copy_from_slice(&value.to_le_bytes());
+    if version != elf::VER_NDX_GLOBAL || *record != expected {
+        return Err("wrong GNU data limit export".into());
+    }
+    if !image.symbols.is_empty() {
+        let mut symbols = image.symbols.iter().filter(|s| s.name == name && s.bind != 0);
+        if !symbols
+            .next()
+            .is_some_and(|s| (s.bind, s.kind, s.vis, s.section, s.value, s.size) == (1, 0, 0, index, value, 0))
+            || symbols.next().is_some()
+        {
+            return Err("wrong GNU data limit symbol".into());
+        }
+    }
+    Ok(())
 }
 
 /// Each row records a verified name and whether the name belongs in
