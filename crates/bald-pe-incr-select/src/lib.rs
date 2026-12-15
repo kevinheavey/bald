@@ -43,6 +43,9 @@ pub fn selection(
             .search(key)
             .is_ok_and(|at| state.any_comdats.get(at / 64).is_some_and(|word| word >> (at % 64) & 1 == 1))
     };
+    // Moving a name out of or into an archive member can change the order a
+    // full link pulls members in, and with it which COMDAT copy it keeps.
+    let loose = state.in_patch.iter().all(|&index| !state.objects[index].is_member());
     let first = |si: usize| -> Result<Option<bool>, String> {
         if skipped(object, si) {
             return Ok(None);
@@ -52,13 +55,13 @@ pub fn selection(
         // A new rustc unit's unique function moved from a unit that left,
         // where it was unique too: rustc makes only unique and ANY COMDATs,
         // and the name was no ANY one. So is a name this patch moved here
-        // from an object that gave it up (`State::moved`): no ANY COMDAT,
-        // its one definition stays unique.
+        // from an object that gave it up (`State::moved`), among loose
+        // objects: no ANY COMDAT, its one definition stays unique.
         if let Some(Comdat::Leader { key, selection }) = roles[si]
             && selection == bald_pe_comdat::LeaderMode::NO_DUPLICATES
             && !old.contains_key(keys[si].as_slice())
             && own.contains(&leader_key(si, key))
-            && !((born || state.moved.contains_key(&leader_key(si, key))) && !was_any(leader_key(si, key)))
+            && !((born || (loose && state.moved.contains_key(&leader_key(si, key)))) && !was_any(leader_key(si, key)))
         {
             return Err(format!("{} changes a shared COMDAT's selection policy", object.name));
         }
