@@ -147,6 +147,20 @@ fn gnu_export_renaming_uses_last_at_for_kill_and_first_for_alias() {
 }
 
 #[test]
+fn gnu_kill_at_and_alias_leave_cxx_names_alone() {
+    for (kill_at, add_alias) in [(true, false), (false, true), (true, true)] {
+        let original = request("?foo@@YAXXZ".into(), None);
+        let mut requests: FxHashMap<_, _> = [(original.name.clone(), original)].into_iter().collect();
+        super::stdcall_names(
+            &mut requests,
+            bald_pe_write_types::StdcallExports { kill_at, add_alias, ..Default::default() },
+        );
+        assert_eq!(requests.keys().map(|k| k.to_string()).collect::<Vec<_>>(), ["?foo@@YAXXZ"]);
+        assert!(requests[b"?foo@@YAXXZ".as_slice()].renames.as_ref().is_none_or(|r| !r.killed));
+    }
+}
+
+#[test]
 fn gnu_aliases_are_plain_and_precede_kill_at() {
     for kill_at in [false, true] {
         let mut original = request("vf@@16".into(), Some(3));
