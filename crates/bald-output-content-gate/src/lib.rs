@@ -24,6 +24,8 @@ type EarlyPartial = bald_par::Mutex<Option<DigestPartial>>;
 pub struct EarlyDigest<'a> {
     pub boundary_chunk: usize,
     pub early_partials: &'a [EarlyPartial],
+    /// Drop each hashed chunk's pages too (a streaming write's own output).
+    pub drop_pages: bool,
 }
 
 pub struct ChunkGate<'a> {
@@ -93,6 +95,7 @@ impl<'a> ChunkGate<'a> {
                 (chunk, chunk + 1),
                 (self.chunks, false),
                 self.digest.early_partials,
+                self.digest.drop_pages,
             );
         }
     }
