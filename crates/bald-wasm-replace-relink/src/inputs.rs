@@ -37,6 +37,12 @@ impl<'c, 'p> LinkInputs<'c, 'p> {
 /// The header offset of the member of archive `bytes` that its GNU symbol
 /// map says defines `symbol`.
 fn defining_member(bytes: &[u8], symbol: &str) -> Option<usize> {
+    defining_members(bytes, symbol)?.next()
+}
+
+/// The offsets of the members an archive's symbol table says define
+/// `symbol`, in table order.
+fn defining_members<'b>(bytes: &'b [u8], symbol: &'b str) -> Option<impl Iterator<Item = usize> + 'b> {
     let header = bald_ar::Header::at(bytes, bald_ar::ARCHIVE_MAGIC.len()).ok()?;
     let wide = match header.name_field() {
         f if f.starts_with(b"/ ") => false,
@@ -46,7 +52,7 @@ fn defining_member(bytes: &[u8], symbol: &str) -> Option<usize> {
     let size = bald_ar::decimal_field(header.size_field())?;
     let table = bald_ar::member_body(bytes, header.body_start(), size)?;
     let width = if wide { 8 } else { 4 };
-    let word = |at: usize| -> Option<usize> {
+    let word = move |at: usize| -> Option<usize> {
         let field = table.get(at..at + width)?;
         let mut value = 0usize;
         for &b in field {
@@ -56,16 +62,11 @@ fn defining_member(bytes: &[u8], symbol: &str) -> Option<usize> {
     };
     let count = word(0)?;
     let strings = table.get(width * (count + 1)..)?;
-    let mut wanted = Vec::with_capacity(symbol.len() + 2);
-    wanted.push(0);
-    wanted.extend(symbol.as_bytes());
-    wanted.push(0);
-    let at = match strings.starts_with(&wanted[1..]) {
-        true => 0,
-        false => memchr::memmem::find(strings, &wanted)? + 1,
-    };
-    let slot = memchr::memchr_iter(0, &strings[..at]).count();
-    (slot < count).then(|| word(width * (slot + 1))).flatten()
+    // Each name ends in a NUL: slot `i` is the `i`th of them.
+    let names = strings.split(|&b| b == 0).take(count).enumerate();
+    Some(
+        names.filter(move |(_, name)| *name == symbol.as_bytes()).filter_map(move |(slot, _)| word(width * (slot + 1))),
+    )
 }
 
 /// Member `at` of archive `bytes`: its name and contents.
@@ -102,5 +103,20 @@ impl<'a, 'c, 'p> Inputs<'a> for Pulls<'a, 'c, 'p> {
             return Some((bald_input_name::stable_input_name(&name).into_owned(), data));
         }
         None
+    }
+
+    fn members(&self, symbol: &str) -> Vec<String> {
+        let (list, _) = self.0.paths();
+        let mut found = Vec::new();
+        for (i, path) in list.iter().enumerate() {
+            let Some(bytes) = self.0.map(i).filter(|b| b.starts_with(bald_ar::ARCHIVE_MAGIC)) else { continue };
+            for at in defining_members(bytes, symbol).into_iter().flatten() {
+                let Some(name) = member_at(bytes, at).and_then(|(name, _)| std::str::from_utf8(name).ok()) else {
+                    continue;
+                };
+                found.push(bald_input_name::stable_input_name(&format!("{path}(at {at}:{name})")).into_owned());
+            }
+        }
+        found
     }
 }

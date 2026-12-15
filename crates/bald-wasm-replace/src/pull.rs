@@ -16,6 +16,8 @@ pub trait Inputs<'a> {
     /// The archive member that defines `symbol`, from the first archive
     /// that does: (its stable name, bytes).
     fn member(&self, symbol: &str) -> Option<(String, &'a [u8])>;
+    /// Every archive member that defines `symbol`, by stable name.
+    fn members(&self, symbol: &str) -> Vec<String>;
 }
 
 /// An input a patch pulls from: its record in the state, if the link
@@ -98,12 +100,7 @@ pub(crate) fn pull<'a>(
     placings: &mut Vec<Placing<'a>>,
     inputs: &dyn Inputs<'a>,
 ) -> Result<(), String> {
-    let mut dead: HashMap<&str, usize> = HashMap::new();
-    for (o, object) in state.objects.iter().enumerate() {
-        for name in &object.dead {
-            dead.entry(name.as_str()).or_insert(o);
-        }
-    }
+    let dead = state.left_out();
     let mut defs = HashMap::new();
     let mut work = Vec::new();
     for (p, placing) in placings.iter().enumerate() {
@@ -153,8 +150,10 @@ pub(crate) fn pull<'a>(
         if let Some(name) = missing {
             // Its definer joins the placings, and this chunk is scanned again:
             // a direct input that left it out, or else an archive's member.
+            let several = || Err(format!("several inputs left out a definition of {name}"));
             let (pull, input) = match dead.get(name) {
-                Some(&o) => {
+                Some(None) => return several(),
+                Some(&Some(o)) => {
                     let record = &state.objects[o].name;
                     let input = inputs.open(record).ok_or_else(|| format!("{record} is not an input now"))?;
                     (Pull { record: Some(o), name: record.clone() }, input)
@@ -165,22 +164,28 @@ pub(crate) fn pull<'a>(
                     (pull, (member, bytes))
                 }
             };
+            // Nor does a loaded member record the definitions it left out.
+            let loaded = |m: &String| records.get(m.as_str()).is_some_and(|o| !old.replaced.contains(o));
+            if inputs.members(name).iter().any(|m| *m != pull.name && loaded(m)) {
+                return several();
+            }
             if pull.record.is_some_and(|o| old.replaced.contains(&o)) || !pulled.insert(pull.name.clone()) {
                 return Err(format!("{name} is not defined where it was"));
             }
             let at = placings.len();
             let added = placing(opts, state, pull, input)?;
-            if added.pulled.as_ref().is_some_and(|p| p.record.is_none())
-                && added.object.symbols.iter().any(|s| {
-                    !s.local()
-                        && !s.undefined()
-                        && !s.weak()
-                        && (old.functions.contains_key(s.name)
-                            || old.data.contains_key(s.name)
-                            || defs.contains_key(s.name))
-                })
-            {
-                return Err("a new archive member competes with an existing definition".into());
+            if let Some(member) = added.pulled.as_ref().filter(|p| p.record.is_none()) {
+                // Even a weak definition would shadow an existing one; and the
+                // link extracts members in archive symbol-table order: a name
+                // the placings use that an earlier member defines comes from it.
+                let used: hashbrown::HashSet<&str> =
+                    placings.iter().flat_map(|p| &p.object.symbols).filter(|s| s.undefined()).map(|s| s.name).collect();
+                let has = |n| old.functions.contains_key(n) || old.data.contains_key(n) || defs.contains_key(n);
+                let other = |n| n != name && used.contains(n) && inputs.member(n).is_none_or(|(m, _)| m != member.name);
+                let mut defined = added.object.symbols.iter().filter(|s| !s.local() && !s.undefined());
+                if let Some(s) = defined.find(|s| has(s.name) || other(s.name)) {
+                    return Err(format!("{} competes with a definition another input has or may have", s.name));
+                }
             }
             placings.push(added);
             define(&mut defs, at, &placings[at].object);
