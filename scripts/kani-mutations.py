@@ -18,6 +18,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
+from queue import SimpleQueue
 
 from kani_coverage import INCOMPLETE
 from kani import (ARRAY_CRATES, EXPLICIT_ARRAYS, KANI_VERSION, MINISAT, MINISAT_CRATES, PE_PADDING_BOUNDS, ROOT,
@@ -249,27 +250,39 @@ def parallel_batches(cases):
         "bald-response", "bald-pdb-msf", "bald-layout-dyn-gnu-order", "bald-wasm-types", "bald-args-parse-b",
     }
     shared = {case.name: case for case in cases if case.proof.parts[1] not in exclusive}
-    _, workers = balanced_shards(mutation_groups(shared.values()), MAX_WORKERS)
-    if len(workers) < 2:
+    groups = sorted(mutation_groups(shared.values()), key=lambda group: group[0], reverse=True)
+    if len(groups) < 2:
         return cases, []
     serial = [case for case in cases if case.name not in shared]
-    return serial, [[shared[name] for name in names] for names in workers]
+    return serial, [[shared[name] for name in names] for _, names in groups]
 
 
 def replay_parallel(root, cases):
-    serial, workers = parallel_batches(cases)
-    if not workers:
+    serial, groups = parallel_batches(cases)
+    if not groups:
         return replay_batch(root, serial)
+
+    # Start the longest groups first. Whichever worker finishes next takes
+    # a whole harness, including every edit that reuses its clean baseline.
+    workers = min(MAX_WORKERS, len(groups))
+    pending = SimpleQueue()
+    for group in groups:
+        pending.put(group)
+    for _ in range(workers):
+        pending.put(None)
+
+    def consume(checkout):
+        return replay_batch(checkout, (case for group in iter(pending.get, None) for case in group))
 
     # Copy the pristine archive before any edits or builds. Each worker owns
     # its source files, target directory and verified baseline counts.
     with tempfile.TemporaryDirectory(prefix="kani-mutations-") as tmp:
         roots = [root]
-        for index in range(1, len(workers)):
+        for index in range(1, workers):
             roots.append(shutil.copytree(root, Path(tmp) / str(index), symlinks=True))
         results = {}
-        with ThreadPoolExecutor(max_workers=len(workers)) as pool:
-            for batch in pool.map(replay_batch, roots, workers):
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for batch in pool.map(consume, roots):
                 results.update(batch)
     results.update(replay_batch(root, serial))
     return results

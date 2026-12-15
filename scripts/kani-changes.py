@@ -243,10 +243,10 @@ def mutation_plan(cases, count):
         return sum(seconds for seconds, _ in mutation_groups(batch))
 
     def elapsed(shard):
-        # Use the actual replay split. One heavy baseline cannot be
-        # divided between workers even when the runner has spare capacity.
-        alone, workers = REPLAY["parallel_batches"]([cases[name] for name in shard])
-        return duration(alone) + max(map(duration, workers), default=0)
+        # Simulate each worker taking the next whole harness when free.
+        alone, groups = REPLAY["parallel_batches"]([cases[name] for name in shard])
+        longest, _ = balanced_shards([(duration(group), group) for group in groups], REPLAY["MAX_WORKERS"])
+        return duration(alone) + longest
 
     def pack(work):
         _, shards = balanced_shards(work, count)

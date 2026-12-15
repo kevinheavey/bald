@@ -225,6 +225,11 @@ that share a baseline together and chooses the fewest runners within two
 minutes of the fastest estimated plan. The slowest job must also fit the
 time estimate for the previous split of six suites or five cases per job.
 
+The 175 suites without individual estimates averaged 22 and 20 seconds in
+Actions runs 49621559645 and 49626612068. The planner now budgets 20 seconds
+for each. On the full catalog the updated estimates move one of the 18
+runners to mutation replay, giving ten proof jobs and eight replay jobs.
+
 Within a shard, `--parallel` groups up to four small suites in one Kani
 invocation. Only suites in `SHARED_RUN` are eligible. Required witness
 counts still force a separate invocation. Across ten local groups from
@@ -246,8 +251,9 @@ load. Proof-only sweeps keep nine jobs. In runs 49110011036 and
 245–248. With six proof jobs and twelve mutation jobs, the slowest proof
 job took 68–71 minutes while every mutation job finished in under 29 minutes.
 CI uses `--parallel` to replay independent mutations in up to three copies of
-the same archive, each with a separate Cargo target directory. Cases
-sharing a baseline stay on one worker. Response expansion, PDB MSF,
+the same archive, each with a separate Cargo target directory. Workers
+take the next harness from a shared queue, longest estimate first. Each
+worker runs all edits sharing that baseline. Response expansion, PDB MSF,
 GNU lookup, Wasm type and PE exclusion replays run alone to limit peak
 memory. Local replay remains serial unless requested.
 
@@ -255,6 +261,10 @@ On two sets of four local CPUs, going from two to three workers reduced
 replay time for the same 14 mutations from 276 to 247 seconds and from
 362 to 286 seconds. All 14 failed at the same assertions in every run.
 Peak sampled resident memory across workers rose from 5.2 to 5.8 GiB.
+
+With three workers on four local CPUs, the shared queue reduced replay
+time from 301 to 261 seconds for X130–X150 and from 373 to 335 seconds
+for X70–X90. All 42 mutations failed at the same assertions.
 
 The Kani matrix loads Ubuntu's minimal TCMalloc for the assigned checks
 only. In paired local runs with four logical CPUs per process, the
@@ -305,6 +315,16 @@ matched across all 13 proofs. Their 11 mutation replays fell from 2,472
 to 2,107 seconds in total, including clean baselines. All were caught.
 Keep the five PE address proofs in separate binaries. Combining them
 saved 61 seconds out of 1,154 but raised peak RSS from 3.0 to 7.9 GiB.
+
+Using MiniSat without SAT preprocessing also reduced local times for PDB
+type indices (106 to 55 seconds), veneer bins (149 to 116) and merge
+bounds (99 to 81). All seven harnesses retained their assertion and
+cover counts. The largest sampled sum of resident memory across a suite's
+processes fell from 6.1 to 3.1 GiB. The five mutation replays fell from
+802 to 612 seconds combined and all five failed at the same assertions.
+Keep the default solver for call
+graph sorting. It finished in 101 seconds and both MiniSat trials were
+still running when stopped after 223 seconds.
 
 For the ELF loader string and native output conflict proofs, using
 explicit arrays without SAT preprocessing reduced local suite times
