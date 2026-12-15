@@ -15,9 +15,39 @@ fn compatible(table: &[u8], strings: &[u8], producer: &[u8], modules: usize) -> 
     let Ok(actual_producer) = range::<4, 1>(table, strings) else {
         return Ok(false);
     };
-    Ok(actual_producer == producer && word(table, 16)? == modules)
+    if actual_producer != producer || word(table, 16)? != modules {
+        return Ok(false);
+    }
+    // LLVM trusts a table its own producer wrote, so it must be sound.
+    ensure!(strings_in_bounds(table, strings), "malformed LLVM symbol table");
+    Ok(true)
 }
 
+/// Whether every string the table names lies in `strings`, and every COMDAT
+/// index names a COMDAT: LLVM reads a table its producer wrote unchecked.
+fn strings_in_bounds(table: &[u8], strings: &[u8]) -> bool {
+    let check = || -> Result<()> {
+        // storage::Comdat {Name, SelectionKind}; storage::Symbol {Name,
+        // IRName, ComdatIndex, Flags}; storage::Uncommon {CommonSize,
+        // CommonAlign, COFFWeakExternFallbackName, SectionName}.
+        let comdats = range::<20, 12>(table, table)?;
+        for comdat in comdats.as_chunks::<12>().0 {
+            range::<0, 1>(comdat, strings)?;
+        }
+        for symbol in range::<28, 24>(table, table)?.as_chunks::<24>().0 {
+            range::<0, 1>(symbol, strings)?;
+            range::<8, 1>(symbol, strings)?;
+            let comdat = word(symbol, 16)?;
+            ensure!(comdat == u32::MAX as usize || comdat < comdats.len() / 12, "COMDAT index out of range");
+        }
+        for uncommon in range::<36, 24>(table, table)?.as_chunks::<24>().0 {
+            range::<8, 1>(uncommon, strings)?;
+            range::<16, 1>(uncommon, strings)?;
+        }
+        Ok(())
+    };
+    check().is_ok()
+}
 /// Runtime hints need every name, including format-specific intrinsic entries
 /// deliberately excluded from linker resolution metadata.
 pub(super) fn names<'a>(
@@ -65,7 +95,7 @@ pub(super) fn read<'a>(
         for symbol in symbols[begin * 24..end * 24].as_chunks::<24>().0 {
             let flags = word(symbol, 20)? as u32;
             // LLVM storage::Symbol::FlagBits: visibility=0..1, undefined=3,
-            // weak=4, common=5, global=10, format-specific=11.
+            // weak=4, common=5, global=10, format-specific=11, executable=13.
             if flags & (1 << 10) == 0 || flags & (1 << 11) != 0 {
                 continue;
             }
@@ -91,7 +121,9 @@ pub(super) fn read<'a>(
             };
             metadata.symbols.push((
                 Cow::Borrowed(name),
-                attributes | if word(symbol, 16)? != u32::MAX as usize { crate::wasm_metadata::COMDAT } else { 0 },
+                attributes
+                    | if word(symbol, 16)? != u32::MAX as usize { crate::wasm_metadata::COMDAT } else { 0 }
+                    | if flags & (1 << 13) != 0 { crate::wasm_metadata::FUNCTION } else { crate::wasm_metadata::DATA },
             ));
         }
     }

@@ -458,6 +458,26 @@ impl<'a> Lto<'a> {
             // Lookup-only tables: symbol/input traversal, not hash iteration,
             // determines winners and the worker's resolution order.
             let mut selected = hashbrown::HashMap::<&[u8], (usize, bool)>::new();
+            // Merging the modules would hide a function reference that meets
+            // a data definition (or the reverse): refuse it as a native link
+            // does, where LLVM's symbol table says which each is.
+            let mut kinds = hashbrown::HashMap::<&[u8], bool>::new();
+            for &i in &module_order {
+                for (name, flags) in &self.inputs[i].1.symbols {
+                    use bald_llvm_wasm_metadata::wasm_metadata::{DATA, FUNCTION};
+                    let function = match (flags & FUNCTION != 0, flags & DATA != 0) {
+                        (true, _) => true,
+                        (_, true) => false,
+                        _ => continue,
+                    };
+                    let known = *kinds.entry(name.as_ref()).or_insert(function);
+                    ensure!(
+                        known == function,
+                        "symbol kind mismatch for {}",
+                        bald_args_diagnostics::symbol_name(name, opts.diagnostics.demangle, true)
+                    );
+                }
+            }
             for &i in &module_order {
                 let (_, metadata) = &self.inputs[i];
                 for (name, flags) in &metadata.symbols {
