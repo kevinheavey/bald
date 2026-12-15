@@ -39,9 +39,9 @@ fn preserves_module_order_flags_and_borrowed_names() {
     assert_eq!(
         metadata.symbols,
         vec![
-            (Cow::Borrowed(b"a".as_slice()), 0x1900),
-            (Cow::Borrowed(b"c".as_slice()), 0x500),
-            (Cow::Borrowed(b"d".as_slice()), 0x2200)
+            (Cow::Borrowed(b"a".as_slice()), 0x1900 | crate::wasm_metadata::DATA),
+            (Cow::Borrowed(b"c".as_slice()), 0x500 | crate::wasm_metadata::DATA),
+            (Cow::Borrowed(b"d".as_slice()), 0x2200 | crate::wasm_metadata::DATA)
         ]
     );
     assert!(metadata.symbols.iter().all(|(name, _)| matches!(name, Cow::Borrowed(_))));
@@ -88,7 +88,31 @@ fn malformed_ranges_and_truncation_never_panic() {
 fn keeps_comdat_membership_separate_from_weak_binding() {
     let (mut table, strings) = fixture();
     put(&mut table, 116, 0);
+    // A COMDAT named "LL", over the module records.
+    put(&mut table, 20, 76);
+    put(&mut table, 24, 1);
     let metadata = read(&table, &strings, b"LLVM", 2).unwrap().unwrap();
     assert_ne!(metadata.symbols[0].1 & crate::wasm_metadata::COMDAT, 0);
     assert_eq!(metadata.symbols[1].1 & crate::wasm_metadata::COMDAT, 0);
+}
+
+#[test]
+fn strings_out_of_bounds_are_found() {
+    // A header, one COMDAT, one symbol in it and one uncommon entry.
+    let table = |comdat_name: u32, ir_name: u32, comdat: u32, section: u32| {
+        let mut table = vec![0u8; 76];
+        for (at, value) in [(0, 3), (20, 76), (24, 1), (28, 88), (32, 1), (36, 112), (40, 1)] {
+            put(&mut table, at, value);
+        }
+        let words = [comdat_name, 2, 0, 0, 2, ir_name, 1, comdat, 1 << 10, 0, 0, 0, 0, section, 1];
+        table.extend(words.iter().flat_map(|w| w.to_le_bytes()));
+        table
+    };
+    let strings = b"abcd";
+    assert!(strings_in_bounds(&table(0, 2, 0, 3), strings));
+    assert!(!strings_in_bounds(&table(3, 2, 0, 3), strings));
+    assert!(!strings_in_bounds(&table(0, 0x9090, 0, 3), strings));
+    assert!(!strings_in_bounds(&table(0, 2, 1, 3), strings));
+    assert!(strings_in_bounds(&table(0, 2, u32::MAX, 3), strings));
+    assert!(!strings_in_bounds(&table(0, 2, 0, 4), strings));
 }

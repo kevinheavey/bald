@@ -10,6 +10,10 @@ use std::{
 };
 
 pub const COMDAT: u32 = 1 << 31;
+/// A symbol LLVM's symbol table marks executable (a function), and one it
+/// does not; a reader that cannot tell sets neither.
+pub const FUNCTION: u32 = 1 << 30;
+pub const DATA: u32 = 1 << 29;
 
 pub type Metadata<'a> = ModuleMetadata<Cow<'a, [u8]>>;
 

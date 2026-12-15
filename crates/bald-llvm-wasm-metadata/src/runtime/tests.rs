@@ -126,6 +126,8 @@ fn versioned_runtime_input(name: &[u8], producer: &[u8], version: u32) -> Vec<u8
         (80, 1),
         (88, producer.len() as u32),
         (92, name.len() as u32),
+        // In no COMDAT.
+        (104, u32::MAX),
         // Intrinsics are format-specific: resolution metadata excludes them.
         (108, (1 << 10) | (1 << 11)),
     ] {
