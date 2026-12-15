@@ -305,6 +305,10 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
             state.pe_size_errors.finish()?;
             state.last_wins.finish()?;
             let mut args = finish_parse(diagnostics, state, selected, incremental, rejected)?;
+            // ld64.lld also traces the dylib search when this is set, to any value.
+            if args.macho.ld64_syntax && !args.macho.print_dylib_search {
+                args.macho.print_dylib_search = bald_env::get(bald_env::Var::RcTraceDylibSearching).is_some();
+            }
             args.common.version_banner = banner.take();
             if lld {
                 args.elf.dynamic.lld_binding_defaults();

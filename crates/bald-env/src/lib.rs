@@ -177,6 +177,8 @@ vars! {
     InternalTestPeReplayCheck = "BALD_INTERNAL_TEST_PE_REPLAY_CHECK",
     /// `0`: a PE default-library round walks its selection afresh, not resumed.
     InternalTestPeResume = "BALD_INTERNAL_TEST_PE_RESUME",
+    /// ld64.lld: any value acts as `--print-dylib-search`.
+    RcTraceDylibSearching = "RC_TRACE_DYLIB_SEARCHING",
 }
 
 impl Var {

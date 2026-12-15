@@ -953,6 +953,40 @@ fn z_drops_the_default_search_directories() {
     assert!(stdout.contains("usr/lib/libSystem.tbd, found"), "{stdout}");
 }
 
+/// ld64.lld traces the dylib search when `RC_TRACE_DYLIB_SEARCHING` is set,
+/// to any value, as `--print-dylib-search` does. Bald ignored it.
+#[test]
+fn rc_trace_dylib_searching_prints_the_dylib_search() {
+    let Some((t, stub)) = stub_libsystem() else {
+        return;
+    };
+    let lib = t.path("lib");
+    std::fs::create_dir_all(&lib).unwrap();
+    std::fs::copy(&stub, lib.join("libSystem.tbd")).unwrap();
+    let main = t.cc("main.c", POINTERS);
+    let dir = t.path("");
+    let link = |trace: Option<&str>| {
+        let mut command = uncached(bald_test_support_base::bald_as(&dir, "ld64.lld"));
+        command.current_dir(&dir).env_remove("RC_TRACE_DYLIB_SEARCHING");
+        if let Some(value) = trace {
+            command.env("RC_TRACE_DYLIB_SEARCHING", value);
+        }
+        let output = command
+            .args(["--no-fork", "-arch", "arm64", "-platform_version", "macos", "11.0", "11.0", "-o", "a.out"])
+            .arg("-L")
+            .arg(&lib)
+            .arg("-lSystem")
+            .arg(&main)
+            .checked_as("ld64.lld");
+        String::from_utf8_lossy(&output.stdout).replace('\\', "/")
+    };
+    assert!(!link(None).contains("searched"), "{}", link(None));
+    for value in ["1", "0"] {
+        let stdout = link(Some(value));
+        assert!(stdout.contains("lib/libSystem.tbd, found"), "{value:?}: {stdout}");
+    }
+}
+
 /// `-no_data_in_code_info` drops LC_DATA_IN_CODE; `-data_in_code_info`
 /// and `-function_starts` are the defaults.
 #[test]
