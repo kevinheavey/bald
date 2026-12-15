@@ -78,7 +78,7 @@ def main (args : List String) : IO Unit := do
   let driver ← IO.FS.readFile (dir / "elf-driver.mir")
   -- is_err() and the later discriminant inspect the same patch Result.
   audit fast "complete_fast_relink_mode" modeLabels Mir.mode
-    [[(27,"0"), (30,"0")], [(27,"otherwise"), (30,"1")]]
+    [[(29,"0"), (32,"0")], [(29,"otherwise"), (32,"1")]]
   audit fast "complete_fast_relink_mode::{closure#1}" publishLabels Mir.publish
   audit elf "complete" completeLabels Mir.complete
   audit elf "complete::{closure#0}" postLabels Mir.post

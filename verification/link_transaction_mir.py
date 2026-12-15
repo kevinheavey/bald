@@ -61,27 +61,27 @@ def iteration(g, header):
 
 
 def runtime(g):
-    # bb276 constructs Err on a completion error. Otherwise bb281 sees
+    # bb277 constructs Err on a completion error. Otherwise bb282 sees
     # the commit Result with its payloads mapped on each arm.
     return sorted({word for completion, committed in (("0", "0"), ("0", "1"), ("1", "1"))
                    for word in paths(g, {
                        144: ("::from_residual(", "earlyError"),
-                       264: ("::record_cached_dependencies(", "dependencies"),
-                       273: (" = complete_link(", "complete"),
-                       277: ("OutputTransaction::commit(", "commit"),
-                       282: (" = rollback_output_reporting(", "rollback"),
-                       285: (" = disown_failed_commit(", "abandon"),
-                       287: ("::Err(move _475)", "failure"),
-                       328: ("::finish::", "finish"),
-                       352: ("::Ok(move _643)", "success"),
-                       353: (" = rollback_output_reporting(", "rollback"),
-                       355: (" = disown_failed_commit(", "abandon"),
-                       367: ("::Err(move _609)", "failure"),
-                       387: ("::Err(move _641)", "failure"),
-                   }, {257: {"0": "linked", "1": "backendError"},
-                       275: {"0": "ok", "1": "err"},
-                       281: {"0": "accepted", "1": "refused"}},
-                       {275: completion, 281: committed})})
+                       265: ("::record_cached_dependencies(", "dependencies"),
+                       274: (" = complete_link(", "complete"),
+                       278: ("OutputTransaction::commit(", "commit"),
+                       283: (" = rollback_output_reporting(", "rollback"),
+                       286: (" = disown_failed_commit(", "abandon"),
+                       288: ("::Err(move _477)", "failure"),
+                       329: ("::finish::", "finish"),
+                       353: ("::Ok(move _645)", "success"),
+                       354: (" = rollback_output_reporting(", "rollback"),
+                       356: (" = disown_failed_commit(", "abandon"),
+                       368: ("::Err(move _611)", "failure"),
+                       388: ("::Err(move _643)", "failure"),
+                   }, {258: {"0": "linked", "1": "backendError"},
+                       276: {"0": "ok", "1": "err"},
+                       282: {"0": "accepted", "1": "refused"}},
+                       {276: completion, 282: committed})})
 
 
 def prepare(g):
@@ -113,9 +113,9 @@ def lower(g):
             14: ("write_dependency_file(", "dependency"),
             27: ("::Err(", "failure"),
             28: ("OutputTransaction::publish(", "publish"),
-            61: ("notify_parent(", "notify"),
-            69: ("::Ok(", "success"),
-            **{i: ("::from_residual(", "failure") for i in (6, 11, 18, 33, 39, 66)}
+            63: ("notify_parent(", "notify"),
+            71: ("::Ok(", "success"),
+            **{i: ("::from_residual(", "failure") for i in (6, 11, 18, 33, 39, 68)}
         }, {17: {"0": "dependencyOk", "1": "dependencyError"}, 31: {"0": "ok", "1": "err"}}),
         "commit": paths(g["commit"], {
             0: ("OutputTransaction::publish(", "publish"),
@@ -212,8 +212,8 @@ TEMPLATES = {
     "prepareNull": "ac6865fd7924b25f5e116b1320409ad9928d711010781eb586e5f5dc9ba123f7",
     "openNull": "c215f1163b1530ebff229dfe1c65879e43fbd264c0a95d62bdbc64ea0e798eff",
     "nullCommit": "6daa7e7296921c2e3a0570c5dbde57f5e2edfda5eb498dc1e9644c92a7ee74ab",
-    "runtime": "ca13ac3a2721d6d529f06cd1102ba4c03a1f898987c5b4fb6163956dbab707a9",
-    "complete": "cc52247141a111f9afb19c1b4e2d0f129a8370d2bf27287cb90e93843872f11f",
+    "runtime": "46f80c11b956a19c952d66506e6c519683994e5c3f1304d64c29ce49d7a7198d",
+    "complete": "b2954f55d84c1aab4854d2df6521b253f66131a81d8518b8f4e29d137ed040ca",
     "rollback": "c8231ac08ee5962a20dde60b85f1cb46be2e619ca9fe2c011e183669fcf994ba",
     "abandon": "a1eab6b78d160fc41662867e535caf045317f63131e41aac53ce71c13f5649f3",
     "publish": "47e5fc39acbe7e60ef00da4450f6448b9ae589d60d6bd7b7c42a78754bc6c227",
@@ -280,7 +280,7 @@ def spans(g):
 
 def controls(g, tables):
     changes = [
-        ("runtime", "[0: bb283, 1: bb282,", "[0: bb282, 1: bb283,"),
+        ("runtime", "[0: bb284, 1: bb283,", "[0: bb283, 1: bb284,"),
         ("complete", "[0: bb19, 1: bb18,", "[0: bb18, 1: bb19,"),
         ("commit", "[1: bb2, 0: bb4,", "[1: bb4, 0: bb2,"),
         ("rename", "[0: bb44, 1: bb29,", "[0: bb29, 1: bb44,"),
