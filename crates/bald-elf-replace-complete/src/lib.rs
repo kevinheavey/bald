@@ -114,7 +114,9 @@ pub fn complete<'a>(
             if let Some(input) = &seen.incomplete {
                 return Err(format!("{} moves to another copy, and {input} is unreadable", lossy(name)));
             }
-            if seen.defined.get(name).is_some_and(|&i| held[i].selected) {
+            // A personality's DW.ref group is a pointer to the routine its
+            // name names, alike in every copy, so any copy serves.
+            if seen.defined.get(name).is_some_and(|&i| held[i].selected) && !name.starts_with(b"DW.ref.") {
                 return Err(format!(
                     "{} moves to another changed copy, and an unchanged one may come first",
                     lossy(name)
