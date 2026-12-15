@@ -69,6 +69,8 @@ pub struct MachoArgs {
     pub filelist_inputs: Vec<std::ops::Range<usize>>,
     pub dead_strip: bool,
     pub no_call_graph_profile_sort: bool,
+    /// Balanced-partitioning ordering requests, refused if one is left.
+    pub balanced_order: option_policy::BalancedOrder,
     pub warn_unused_dylibs: bool,
     pub warn_duplicate_libraries: bool,
     pub bundle: bool,

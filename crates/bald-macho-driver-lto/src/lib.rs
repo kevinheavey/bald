@@ -509,7 +509,7 @@ fn select_bitcode_archive_members<'link>(
                 use std::io::Write as _;
                 writeln!(
                     stdout,
-                    "'{}' caused load of {}",
+                    "{} forced load of {}",
                     bald_macho_names::diagnostic_symbol(&names[reason], request.options.demangle),
                     member.name()
                 )

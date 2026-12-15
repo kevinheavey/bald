@@ -189,7 +189,7 @@ pub fn extract_archive_members_in<'link>(
                 for &(member, reason) in &causes {
                     writeln!(
                         stdout,
-                        "'{}' caused load of {}",
+                        "{} forced load of {}",
                         diagnostic_symbol(names[reason].bytes(), demangle),
                         members[member].name()
                     )?;

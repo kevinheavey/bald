@@ -1,5 +1,6 @@
-//! `-sectalign` naming a section by its output (renamed) name, compared with
-//! ld64.lld, and `-r -d` defining common symbols in `__DATA,__common`.
+//! `-sectalign` naming a section by its output (renamed) name, and the last
+//! one winning, compared with ld64.lld, and `-r -d` defining common symbols
+//! in `__DATA,__common`.
 
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_lld::Flavor;
@@ -28,6 +29,32 @@ fn sectalign_applies_to_the_output_segment_and_section_names() {
             assert_eq!(u64::from_str_radix(address, 16).unwrap() % 0x4000, 0, "{case}");
         }
     }
+}
+
+/// The last `-sectalign` for a section wins, as in ld64.lld, even when an
+/// earlier one asked for more. ld64.lld can then set the section below
+/// what its inputs need, misaligning them; Bald keeps their alignment.
+#[test]
+fn the_last_sectalign_wins_without_misaligning_inputs() {
+    let Some(t) = AsmLinks::ready(&["clang", "llvm-readobj"], false) else { return };
+    let source = ".text\n.globl _main\n_main: ret\n.section __TEXT,__const\n.p2align 6\n.quad 7\n";
+    let obj = t.obj_for("last", "x86_64-apple-macos", &[], source);
+    let link = |linker: &std::path::Path, last: &str| {
+        let platform = ["-arch", "x86_64", "-platform_version", "macos", "13.0", "13.0", "-dylib"];
+        let align = ["-sectalign", "__TEXT", "__const", "0x4000", "-sectalign", "__TEXT", "__const", last];
+        t.run_ok(linker, &[&platform[..], &align, &["-o", "out", &obj]].concat());
+        let headers = t.tool("llvm-readobj", &["--sections", "out"]);
+        let record = headers.split("Section {").find(|record| record.contains("Name: __const ")).unwrap().to_owned();
+        let address = record.split_once("Address: 0x").unwrap().1.lines().next().unwrap();
+        let address = u64::from_str_radix(address, 16).unwrap();
+        (record, address)
+    };
+    for linker in t.lld_pair(Flavor::Ld64Lld) {
+        let (record, address) = link(&linker, "0x80");
+        assert!(record.contains("Alignment: 7\n") && address % 0x80 == 0, "{}:\n{record}", linker.display());
+    }
+    let (record, address) = link(&t.bald("ld64.lld"), "0x4");
+    assert!(record.contains("Alignment: 6\n") && address % 0x40 == 0, "{record}");
 }
 
 /// LLD's Mach-O driver does not implement `-r`, so the section and nlist

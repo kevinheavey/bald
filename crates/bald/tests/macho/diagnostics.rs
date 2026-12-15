@@ -228,11 +228,11 @@ fn why_load_names_the_symbol_that_pulled_each_member() {
     let text = String::from_utf8_lossy(&out.stdout);
 
     assert!(
-        text.contains("'_wl_mid' caused load of") && text.contains("wl_mid.o"),
+        text.contains("_wl_mid forced load of") && text.contains("wl_mid.o"),
         "-why_load did not report the member main needed:\n{text}"
     );
     assert!(
-        text.contains("'_wl_deep' caused load of") && text.contains("wl_deep.o"),
+        text.contains("_wl_deep forced load of") && text.contains("wl_deep.o"),
         "-why_load did not report the member pulled in by another member:\n{text}"
     );
     assert!(!text.contains("wl_idle.o"), "-why_load reported a member that nothing pulled in:\n{text}");
