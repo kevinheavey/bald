@@ -78,6 +78,18 @@ reference linkers and known limitations.
   function (`lea f(%rip)`) gives it a canonical PLT entry, as lld does (GNU ld
   refuses it in a PIE). A direct reference to an `STT_NOTYPE` library symbol is
   refused as by lld (m68k and SH-4 keep GNU ld's behaviour).
+- An input `.eh_frame` relocation outside every CIE and FDE (in or after a
+  zero terminator) is refused in LLD mode, as LLD 23 does ("relocation is
+  not in any piece"): a terminator holds no record to relocate, and GNU ld
+  cannot parse such a section either. GNU mode reads the section up to the
+  terminator and drops the relocation, so the output table stays valid and
+  `--gc-sections` collects its target. GNU ld (2.42 to 2.47) instead warns
+  that it cannot parse the section, keeps it and its targets, and writes the
+  relocated bytes (a record length of an address, which unwinders cannot
+  walk). GCC's `gcc_cv_ld_eh_gc_sections` probe, whose whole `.eh_frame` is
+  `.long .L0`, thus answers "no" with Bald in both modes and with LLD, and
+  "yes" with GNU ld; "no" only makes GCC put every LSDA in one
+  `.gcc_except_table`.
 - `--emit-relocs` is refused with `-s`/`--strip-all` (outside `-r`), as by lld.
 - `-r` writes each output relocation section in offset order even when a
   script places input sections out of file order (GNU ld PR 29259); each

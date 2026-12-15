@@ -587,6 +587,19 @@ fn parse_records<'link, const HEADER: bool>(
     if rest.first().is_some_and(|r| (r.r_offset as usize) < walked_end) || !rest.is_sorted_by_key(|r| r.r_offset) {
         return Ok(None);
     }
+    // LLD splits `.eh_frame` into CIEs and FDEs up to a zero terminator and
+    // rejects any relocation outside them: the terminator, or what follows
+    // it, carries no record a relocation could belong to (GCC's
+    // EH-garbage-collection probe writes `.long .L0` as the whole section).
+    // GNU ld also refuses to parse such a section; see
+    // clanker-docs/compatibility.md.
+    if policy.lld && rest.iter().any(|r| r.rtype() != 0) {
+        return Err(bald_error::message(
+            bald_error_core::ErrorKind::InvalidInput,
+            "relocation is not in any piece",
+        )
+        .into());
+    }
     found.cfi |= !out.is_empty();
     if dropped_fde && out.iter().all(Rec::is_cie) {
         out.clear();
