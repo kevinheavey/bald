@@ -7,7 +7,9 @@ use bald_elf_replace_refused::{Movement, Refused};
 use bald_elf_replace_reloc::Target;
 use bald_elf_replace_spans::Spans;
 use bald_elf_replace_spans::cursor::Cursor;
-use bald_elf_types::{SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_NOBITS, SHT_NOTE, STB_WEAK, STT_GNU_IFUNC};
+use bald_elf_types::{
+    SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_NOBITS, SHT_NOTE, STB_GNU_UNIQUE, STB_WEAK, STT_GNU_IFUNC,
+};
 use bald_par::ParIteratorExt;
 use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -276,7 +278,9 @@ pub fn plan(
             if old.was.is_none()
                 && old.present.is_none()
                 && let Some(other) = image_globals.get(name)
-                && other.binding() == STB_WEAK
+                // GCC gives an inline variable's and a local static's copies
+                // STB_GNU_UNIQUE, which competes as a weak copy does.
+                && matches!(other.binding(), STB_WEAK | STB_GNU_UNIQUE)
                 && !in_old(other.value)
                 && !bald_elf_replace_copies::identical_resolved(
                     par,
