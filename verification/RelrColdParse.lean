@@ -28,7 +28,7 @@ private def body (c : ByteArray) (e : Parsed) (ys : Tags) : Except String Parsed
   let front := (readWire 8 false (payload c packed)).map (fun p => Action.mk p none)
   return ⟨8, e.segments, e.dynamic, packed, other, front ++ tail⟩
 
-private theorem skip {cond : Bool} {msg : String} {k : Unit → Except String Parsed}
+private theorem skip {α : Type} {cond : Bool} {msg : String} {k : Unit → Except String α}
     (ok : cond = true) : (need cond msg >>= k) = k () := by rw [ok]; rfl
 
 private theorem start (s : Sound b e ts) (wide : e.width = 8)
@@ -48,7 +48,7 @@ private theorem start (s : Sound b e ts) (wide : e.width = 8)
   have width : (if number c 4 1 == 1 then (4 : Nat) else 8) = 8 := by
     rw [same _ _ (by decide),h.1];rfl
   have front : 52 ≤ c.size := by omega
-  rw [parse]
+  rw [parse,directory]
   rw [skip (by simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq]
                exact ⟨⟨front,(same _ _ (by decide)).trans s.ident.1⟩,(same _ _ (by decide)).trans s.ident.2⟩)]
   dsimp only

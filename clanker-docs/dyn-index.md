@@ -1,0 +1,75 @@
+# Producing the GNU dynamic symbol index
+
+[The export-order proof](dyn-export.md) constructs the ordered suffix
+required below from classified globals and copy aliases.
+
+The Lean theorem `Relr.Dynamic.Index.producer` connects the GNU hash
+writer to `HashIndex.Table.candidates`, the ELF64 lookup procedure in
+[the hash verification](dyn-hash.md). The inputs are a nonempty
+unindexed prefix of dynamic symbols, including symbol zero, and exported
+byte strings ordered by GNU bucket. For every such input it proves
+successful construction and an equivalence for every query and index.
+Lookup returns the index exactly when it lies in the exported suffix and
+its spelling equals the query. This includes empty suffixes, duplicate
+names, hash collisions and absent queries. The proof derives termination
+of each needed chain walk. It requires no successful output revalidation.
+
+## Production code and proof
+
+`verification/dyn_index.py` invokes rustc on `bald-elf-hash` and
+`bald-output-dyn-meta`, checks the normal dev MIR graphs against pinned
+digests, translates scalar data flow and regenerates
+`verification/DynIndexMir.lean`. The default command compares the generated
+text to the checked-in file. The graph checks include the writer's
+preflight, hash source selection, order predicate, index calculation and
+store paths. The scalar translation recovers both byte recurrences,
+the four-byte test, bloom arithmetic, bucket comparisons, symbol number
+and mask from MIR locals. The reviewed loop skeleton models range
+iteration, slice chunks, branches, stores, and the final terminator.
+
+`verification/DynIndex.lean` proves the following steps.
+
+* `zero` establishes the exact word-at-a-time NUL test for all four-byte
+  inputs using kernel-checked arithmetic. `checked_products` bounds the
+  checked integer products. `four_bytes` reduces the optimized polynomial
+  to four wrapping byte updates.
+* `direct_hash` proves the chunked algorithm on arbitrary bytes.
+  `string_hash` covers short names, the first 16 bytes, bounded blocks,
+  tails and arbitrary data after the first NUL. Both produce
+  `HashIndex.gnuHash` on the same name.
+* `dimensions` proves a positive bucket count and a power-of-two word
+  count. `ordered` characterizes successful iteration in both directions.
+  `bloom`, `first_head`, `empty_head` and `chain` prove both required
+  bits, the first symbol of each run, zero empty buckets, all 31-bit
+  fingerprints and the precise chain end bits, including the final row.
+* `candidates` follows the generated bucket head and proves that the
+  existing lookup procedure reaches each matching symbol within its
+  fuel bound. `producer` composes this with hashing, dimensions and
+  successful construction. `wire_size` proves the serialized length.
+
+## Evidence and boundaries
+
+The MIR parser, pinned control skeleton, rustc and Rust library semantics
+are trusted. The model starts with an ordered suffix. Upstream selection,
+sorting and assignment of aliases to dynamic symbol indices remain
+separate obligations. The writer uses word-valued functions for its
+mutable arrays, assuming successful section bounds, representable offsets
+and symbol indices, correct precomputed hashes or valid string offsets,
+and little-endian field stores. The candidate theorem concerns the formed
+table. Byte correspondence to production writes is tested on real files.
+The table writer permits 32-bit words in the model. The composed
+candidate proof uses the ELF64 reader.
+
+With the workspace toolchain, Lean modules and Bald linker built, run
+
+```sh
+python3 verification/dyn_index.py
+python3 verification/dyn_index_native.py --linker target/debug/bald-elf
+```
+
+The replay reads the actual dynamic symbols and GNU table address in 18
+linked shared objects, covering GNU-only and dual-hash output, two imports,
+empty exports, bucket and bloom size changes, long names and 32 colliding
+exports. It recomputes the complete serialized table, checks its loaded
+bytes and candidate lists, and rejects 140 changed header, bloom,
+bucket and chain observations plus a descending bucket sequence.

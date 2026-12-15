@@ -1,0 +1,247 @@
+# Dynamic ELF runtime coverage
+
+The [versioned group proof](dyn-group.md) answers which definition
+supplies an ordinary relocated word. Other questions require additional
+state. A PLT entry can change after startup, two threads need different
+addresses for the same symbol, and copying an object can move the address
+seen by the original provider. The proofs below track how these changes
+interact in memory.
+
+## Evidence by feature
+
+| Feature | Machine-checked result | Independent execution or image check |
+| --- | --- | --- |
+| [Lazy binding](dyn-lazy.md) | Initial PLT state, resolution on demand, failures, exact pending state and cached words after any finite call history in a fixed scope | 12 glibc histories with versioned functions, observed GOT contents, immediate modes and a missing strong import |
+| [Thread-local storage](dyn-tls.md) | PT_TLS initialization, zero fill, isolation and address agreement for general-dynamic, initial-exec and static TLSDESC access | 20 relocated words, 48 addresses and eight blocks across four concurrent threads |
+| [Indirect functions](dyn-ifunc.md) | The winning definition determines whether to invoke a resolver. IRELATIVE uses the load bias and addend. Each site receives its own returned address | Versioned IFUNC and ordinary replacement providers, three calls per load and six words checked per load |
+| [COPY](dyn-copy.md) | Source selection excludes the executable. Provider references see the copy. The transfer preserves bytes beyond the copied prefix | 27 versioned size and hash combinations and 18 changed files |
+| [Constructors and destructors](dyn-lifecycle.md) | Preinit, init and fini order, dependencies, first acquire and final release, balanced handle histories | 148 callback emissions in RELA and RELR runs, including PIE startup and reopen |
+| [Target ABIs](dyn-abi.md) | Classification, implicit and explicit addends, target-endian reads and writes and preservation of surrounding bytes | Bald-linked data DSOs for all 21 architecture variants and a Rust probe of production ABI numbers |
+
+## From archive members to dynamic records
+
+[The combined checks](dyn-link.md) follow x86-64 ET_REL inputs through
+archive selection, live data placement, direct provider retention,
+symbol versions and publication. Read this first for the input
+restrictions and the difference between acceptance of an output and
+a proof about all production runs.
+
+| Stage | Quantified result | Production comparisons |
+| --- | --- | --- |
+| [Rust control flow](dyn-rust.md) | Execution of the recognized provider loop and nested lookups | 14 MIR bodies and 2,560 provider decisions |
+| [Archive extraction](dyn-archive.md) | Unique ordered trace, selected membership and shared definition promotions | 191 linked images and nine Rust queue tests |
+| [GC and COMDAT](dyn-gc.md) | Reachability, signatures, sharding and retention | 34 links, including 80 groups |
+| [Merging](dyn-merge.md) | Section claims, sorting, offsets, bytes and pooling | 44 linked images |
+| [Placement](dyn-place.md) | Aligned layout, LOAD ranges, script arithmetic and pass restarts | 16,384 placement comparisons and 96 links |
+| [Headers](dyn-headers.md) | PT_PHDR and PT_TLS positions, file bounds and write separation | 59 images |
+| [GNU export order](dyn-export.md) | Bucket order, alias indices and lookup starting from unsorted classified symbols | 312 Rust calls and 12 linked pairs |
+| [Repeated TLS references](dyn-tls-use.md) | Symbol, slot and relocation sharing for the supported accesses | 1,203 live uses in 22 consumers |
+| [PLT scratch writes](dyn-scratch.md) | Omitted sections, alias capacities, copy ranges and x86-64 writes | 240 writer cases and 48 links |
+| [Backend decisions](dyn-backend.md) | Site classification, lanes and AArch64 authentication policy | 87,696 ordinary Rust classifications and 53 links |
+| [Relocation order](dyn-order.md) | Conservation of all occurrences across scatter, sort and publication | 4,620 Rust records and 63 linked tables |
+
+## From raw inputs and scripts
+
+[The grouped input theorem](dyn-proof.md) connects [ordinary and thin
+archives](dyn-thin.md), [retention instructions](dyn-mir.md), selected
+providers and mapped output records. It also accepts a user-supplied
+link manifest.
+
+The following results have their own hypotheses and native replays.
+
+* [Conflict restart and ordered extraction](dyn-restart.md),
+  [LTO callbacks and archive rescans](dyn-lto.md) and [DSO demand
+  and diagnostics](dyn-dso.md)
+* [Script parsing, evaluation and selectors](dyn-script.md),
+  [MEMORY, overlays and PHDRS](dyn-region.md), and [GC roots and
+  legacy coalescing](dyn-roots.md)
+* [Chunked packing and sharded pooling](dyn-shard.md), [relocation
+  scanning and synthetic records](dyn-scan.md), and [GNU TLS and
+  specialized PLT layouts](dyn-variant.md)
+
+## Decisions made by the linker
+
+The following checks start from input objects, selected records or
+placed output sections. Each guide describes which decisions its proof
+derives and which earlier stages supply inputs.
+
+| Linker stage | Result | Comparison with Bald |
+| --- | --- | --- |
+| [Direct provider selection](dyn-select.md) | First used SONAME, GNU and LLD policy, matching definitions, version keys and published indices | 2,560 Rust results and 16 versioned links |
+| [GNU hash generation](dyn-index.md) | Exact candidate membership for all queries on bucket-ordered exports, including collisions | 18 linked tables and 140 byte edits |
+| [TLS relocation inputs](dyn-flow.md) | ET_REL references, slot allocation, displacement and descriptor relaxation for the checked instruction forms | 401 input records, 333 slots and 34 relaxations |
+| [TLS layout](dyn-tls-layout.md) | PT_TLS ranges, alignment, file template and x86-64 offsets from placed sections | 16 images and 84 applied fields |
+| [Dynamic relocations](dyn-wire.md) | Width checks, REL and RELA encoding, ordering, publication and decoding of selected records | 1,323 Rust cases on 21 targets |
+| [x86-64 PLT](dyn-plt-x86.md) | Classic and split IBT writes and dispatch, plus retpoline and TLS descriptor byte contracts | 1,156 ordinary slots, 428 retpoline slots and 10 TLS stubs |
+| [Other PLT targets](dyn-plt-arch.md) | Operand fields, branch targets and effective addresses across 20 targets | 370 production entries and 24 linked fixtures |
+
+## How the proofs fit together
+
+[The mixed graph checker](dyn-runtime-graph.md) combines these features
+on x86-64. It follows DT_NEEDED through shared dependencies and cycles,
+checks required versions, relocates providers before reading COPY sources,
+and installs TLS from the relocated memory. Its proof covers arbitrary
+numbers of reachable files, records and calls in an accepted group.
+
+| Additional result | Independent check |
+| --- | --- |
+| [Mixed graphs](dyn-runtime-graph.md) with two COPY objects, marked PLT calls, two TLS blocks containing relocated pointers, IFUNCs, RELR and callbacks | Six glibc loads, 74 trace mutations, 12 changed inputs and 12 policy mismatches |
+| [Concurrent binding](dyn-concurrent.md) with multiple slots and a shared resolver state | 24 three-caller races and one eager run |
+| [Dynamic TLS](dyn-dtv.md) with lazy allocation, thread writes, unload and ID reuse | 96 addresses over three load cycles and four persistent threads |
+| [Object lifetimes](dyn-lifetime.md) with cycles, nested opens and closes, NODELETE and registered destructors | 32 glibc traces |
+| [Portable group loading](dyn-portable.md) with ordered versioned lookup in real files | 126 linked graphs across 21 targets and 78 glibc runs across 13 targets |
+| [Special PLT writes](dyn-special.md) for PowerPC64 ELFv1 descriptors and SPARC64 instructions and indirect entries | Six guest executions including a 32,925-import SPARC64 executable |
+| [Rust emission](dyn-emit.md) for relocation constructors, lazy slots and callback tags | 21 MIR mutations and 232 emitted bytes compared with Lean |
+| [Mixed relocation across ABIs](dyn-parity.md) with COPY, TLS, callback arrays and binding histories | 21 linked pairs, including 18 IFUNC and IRELATIVE cases and 12 descriptor cases |
+| [Live mixed groups](dyn-guest.md) in lazy, immediate and uncached modes | 54 glibc executions on 18 targets and 45 bare-metal executions on five targets, two shared with the glibc suite |
+| [Additional graph execution](dyn-guest.md) using real guest code and measured load biases | 48 freestanding comparisons on eight targets and 30 cross-built glibc startup comparisons on five of those targets |
+| [One process history](dyn-unified.md) with dynamic TLS, nested lifetime events and concurrent publication | Three load cycles with real module-ID reuse, two racing resolutions, an intervening cached call and 24 changed observations |
+| [x86-64 instructions](dyn-machine.md) for resolvers, implementations and callbacks | 24 loads, 12 three-worker races, 96 callback observations, 120 calls and 96 controls |
+| [glibc binding](dyn-glibc.md) with version selection, lookup hash, GSCOPE release and slot publication | 235 instruction encodings checked against the pinned loader and 32 native calls |
+| [VM mapping and dynamic TLS allocation](dyn-kernel.md) including failure paths | 1,344 compiled Linux traces, 80,350 resident bytes, 288 compiled glibc allocation cases, 28 live allocations and 64 waiter schedules |
+| [Production writer control flow and file publication](dyn-flow.md) | 36 MIR bodies, 17 distinguished changes, 115 native cases, six complete files and 263 live TLS accesses |
+
+The portable mixed proofs use each ABI's word width, byte order,
+relocation encodings, TLS offsets and jump representation. The x86-64
+process proof adds shared heap ownership, per-thread data and
+interleavings across callback, binding and unload operations. The
+[physical package builder](../verification/DynUnifiedElf.lean) links
+that proof to ELF symbols, relocation cells and PT_TLS bytes after the
+[VM schedule](../verification/DynKernelGroup.lean) and startup relocation.
+
+## One executable using several features
+
+[The mixed fixture](../verification/dyn_mixed.py) links a freestanding
+x86-64 ET_EXEC and one provider. All three imports use version MIXED.
+The executable reads a 16-byte COPY object, accesses an eight-byte TLS
+object via TPOFF64 and calls an IFUNC via its PLT. Its startup routine
+walks the executable's init array. The constructor makes the first
+call, main calls again, and the startup code invokes the glibc finalizer
+provided in RDX. The fini callback records its execution before the
+program reports the observations.
+
+[DynMixed.lean](../verification/DynMixed.lean) models the initial stores,
+constructor dispatch and later calls on one memory. `cached` ties the
+selected IFUNC to the patch and the first result. `history` proves that
+subsequent calls leave that result in place even if the resolver would
+now return a different address. `preserved` proves that the patch leaves
+the copied bytes, the TLS address and memory outside the three reserved
+ranges intact. `immediate` and `uncached` cover the other two policies.
+
+[The reader](../verification/DynMixedElf.lean) checks both directories,
+versions, symbol tables, hashes, relocation records, PT_TLS template
+and callback pointers. It checks the fixture's short resolver sequence
+and the implementation's return immediate. The [replay](../verification/DynMixedReplay.lean)
+takes the thread pointer and provider load bias from the live trace.
+It compares all 18 fields, including the slot before and after each
+call. It rejects one changed bit in each field. Two genuine traces from
+LD_BIND_NOW and LD_BIND_NOT fail the default policy check and pass
+under their corresponding policies. That fixture uses an assembly harness for the calling convention and
+execution. The [instruction-level comparison](dyn-machine.md) exercises
+the verified decoder and step relation on separate Bald binaries.
+
+## Cross-architecture execution
+
+The ordinary ELF64 group path accepts x86-64, AArch64, RISC-V 64,
+LoongArch64 and PowerPC64 ELFv2 little-endian inputs. It admits ET_EXEC
+roots at zero bias and ET_DYN roots, including PIE. `header_sound`
+connects the decoded machine, file type, width and byte order to the
+supported ABI. `same_machine` rules out foreign libraries and executable
+dependencies. For PPC64 ELFv2 the external address is the global entry
+and the high local-entry bits of st_other do not change visibility.
+
+[The cross test](../verification/dyn_cross.py) builds four non-x86
+versioned PIEs and four DSOs using Clang and the actual Bald linker.
+Each program calls a provider function through its PLT, reads a
+versioned datum, and exposes pointers to V1, default V2, a local word
+and V2 plus an addend. [Lean](../verification/DynCrossReplay.lean)
+checks all four plans and rejects the twelve cross-machine pairings.
+With QEMU and target glibc, it compares all 16 relocated slots at the
+actual load biases. The emulators run the guest instructions. This is
+evidence about those binaries, separate from the general word proofs.
+
+## Reproduction
+
+Run from the checkout with Lean 4.12.0, the pinned Rust toolchain, GNU
+binutils and Python 3 on glibc Linux x86-64. The recorded tests used
+glibc 2.41, including its x86-64 marked PLT semantics. The cross fixture requires
+a Clang build containing all four targets. Set CLANG to its absolute
+path if needed. The script prefers clang-22 when available.
+
+```sh
+scripts/check-relr-proof.sh --dynamic
+```
+
+That command includes the 21-target image matrix and the four cross
+links. For the additional live guest runs, point BALD_CROSS_SYSROOTS
+at a directory containing bin/qemu-{aarch64,riscv64,loongarch64,ppc64le}
+and the aarch64-linux-gnu, riscv64-linux-gnu, loongarch64-linux-gnu and
+powerpc64le-linux-gnu subdirectories with their glibc loaders in lib.
+Debian's qemu-user and libc6-{arm64,riscv64,loong64,ppc64el}-cross
+packages supply this layout under usr. The suite fails if the variable
+is set and a required guest run fails.
+
+```sh
+BALD_CROSS_SYSROOTS=/path/to/usr scripts/check-relr-proof.sh --dynamic
+```
+
+For the twelve-target QEMU matrix, the host x86-64 comparison and
+the special PLT guest programs, set BALD_PORTABLE_SYSROOTS too. See
+[the portable setup](dyn-portable.md) for packages. The special image
+checks require llvm-mc with the PowerPC and SPARC backends. Use LLVM_MC
+to override the binary. With neither sysroot variable the suite still
+checks the linked images for all 21 targets and runs the native tests.
+
+```sh
+CLANG=/path/to/clang LLVM_MC=/path/to/llvm-mc \
+BALD_CROSS_SYSROOTS=/path/to/usr BALD_PORTABLE_SYSROOTS=/path/to/usr \
+scripts/check-relr-proof.sh --dynamic
+```
+
+For the full comparison also supply the [guest programs and five cross-built
+loaders](dyn-guest.md), the [pinned glibc loader](dyn-glibc.md) and the
+[three upstream C source files](dyn-kernel.md). Use the environment
+variables below, with the file names adjusted for your installation.
+The script reports unset optional inputs. With all inputs supplied, a
+missing loader, wrong source digest or failed guest check fails the run.
+
+```sh
+export CLANG=/path/to/clang LLVM_MC=/path/to/llvm-mc
+export BALD_CROSS_SYSROOTS=/path/to/usr BALD_PORTABLE_SYSROOTS=/path/to/usr
+export BALD_GUEST_SYSROOTS="$BALD_PORTABLE_SYSROOTS"
+export BALD_GUEST_RTLD=/path/to/loaders
+export BALD_GLIBC_LOADER=/lib64/ld-linux-x86-64.so.2
+export BALD_LINUX_BINFMT=/path/to/binfmt_elf.c
+export BALD_GLIBC_TLS_SOURCE=/path/to/dl-tls.c
+export BALD_GLIBC_WAIT_SOURCE=/path/to/dl-thread_gscope_wait.c
+scripts/check-relr-proof.sh --images
+```
+
+The full command also runs the static linker image suite. Use
+`--dynamic` for just the dynamic proof chain and comparisons.
+
+## Reading the result
+
+The [audit](../verification/DynCheck.lean) checks transitive axiom
+dependencies for the listed theorems.
+[The additional scan](../verification/DynAuditAll.lean) checks every theorem
+declaration in the imported Dyn and RelrDynamic modules, including private
+and generated lemmas. The allowed dependencies are `propext`,
+`Classical.choice` and `Quot.sound`. A successful Lean check proves
+each statement for every input satisfying its hypotheses. The C source
+projections have their own equivalence and axiom checks. The native
+and simulated runs test the correspondence between those statements
+and particular executables, toolchains, inputs and schedules.
+
+All 21 targets have mixed execution evidence. Eighteen run glibc,
+including five cross-built startup interpreters. LoongArch32 and
+big-endian RISC-V 32 and 64 use freestanding loaders because glibc 2.41
+lacks those ABIs. The deepest combination of lifetime, allocation,
+concurrency and instruction proofs is x86-64 specific. Three targets
+use ordinary function binding where the tested ABI has no IFUNC support.
+
+The compiler, MIR and C translation, ISA semantics and simulators remain
+trusted. The upstream layout and placement inputs, behavior of unmodeled
+calls, lookup paths outside the checked glibc fragments, malloc, kernel VM
+primitives and scheduling still have explicit contracts. These limits
+matter for any claim about a new executable or a different loader build.

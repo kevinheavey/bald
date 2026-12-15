@@ -252,6 +252,8 @@ set_option maxHeartbeats 250000 in
 theorem parse_sound {b : ByteArray} {e : Parsed} (ok : parse b = .ok e) :
     ∃ ts, Sound b e ts := by
   unfold parse at ok
+  obtain ⟨dirs, ok, rest⟩ := bound ok
+  unfold directory at ok
   obtain ⟨id, h⟩ := passed ok
   obtain ⟨head, h⟩ := passed h
   obtain ⟨ph, h⟩ := passed h
@@ -261,7 +263,8 @@ theorem parse_sound {b : ByteArray} {e : Parsed} (ok : parse b = .ok e) :
     rename_i dyn dynEq
     obtain ⟨mapped, h⟩ := passed h
     obtain ⟨ts, got, h⟩ := bound h
-    obtain ⟨packed, pt, h⟩ := bound h
+    cases h
+    obtain ⟨packed, pt, h⟩ := bound rest
     obtain ⟨other, ot, h⟩ := branches h
     obtain ⟨_, h⟩ := passed h
     obtain ⟨h, typed⟩ := rest_bound h
