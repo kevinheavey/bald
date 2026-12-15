@@ -5539,6 +5539,53 @@ fn a_comdat_copy_an_earlier_object_comes_to_hold_is_the_one_kept() {
     relink_and_compare(&t, &inputs, "replace");
 }
 
+/// As above, with the later copy in an archive member, which has no place
+/// on the command line: the full link's order, as the cache records it,
+/// still puts the edited object first.
+#[test]
+fn a_comdat_copy_an_earlier_object_takes_from_an_archive_member_is_the_one_kept() {
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let main = "#include <stdio.h>\nint fa(int);\nint fb(int);\n\
+                int main(void) { printf(\"%d %d\\n\", fa(1), fb(1)); return 0; }\n";
+    let later = "inline int shared(int x) { return x + 1; }\nextern \"C\" int fb(int x) { return shared(x) * 10; }\n";
+    let member = compile_cxx(&t, "b.cc", later);
+    let archive = pack_archive(&t, "libb.a", &[member], "pack");
+    let inputs =
+        vec![t.pie("main.c", main), compile_cxx(&t, "a.cc", "extern \"C\" int fa(int x) { return x; }\n"), archive];
+    link(&t, &inputs, false);
+    compile_cxx(
+        &t,
+        "a.cc",
+        "inline int shared(int x) { return x + 2; }\nextern \"C\" int fa(int x) { return shared(x); }\n",
+    );
+    relink_and_compare(&t, &inputs, "replace");
+}
+
+/// Objects an edit gives copies of a group no object had keep the first
+/// one's, in the link's order: an archive member's is a later one than
+/// the eager object's before it, whatever order the patch reads them in
+/// (by name, the member's comes first).
+#[test]
+fn a_new_comdat_group_of_several_changed_objects_keeps_the_first_copy() {
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let main = "#include <stdio.h>\nint fa(int);\nint fb(int);\n\
+                int main(void) { printf(\"%d %d\\n\", fa(1), fb(1)); return 0; }\n";
+    let unit = |name: &str, add: i32, inline: bool| {
+        let shared = format!("inline int shared(int x) {{ return x + {add}; }}\n");
+        let body = if inline { "shared(x)" } else { "x" };
+        format!("{}extern \"C\" int {name}(int x) {{ return {body} * {add}; }}\n", if inline { &shared } else { "" })
+    };
+    let member = compile_cxx(&t, "b.cc", &unit("fb", 3, false));
+    let archive = pack_archive(&t, "libb.a", &[member], "pack");
+    let inputs = vec![t.pie("main.c", main), compile_cxx(&t, "z.cc", &unit("fa", 2, false)), archive.clone()];
+    link(&t, &inputs, false);
+    compile_cxx(&t, "z.cc", &unit("fa", 2, true));
+    let member = compile_cxx(&t, "b.cc", &unit("fb", 3, true));
+    std::fs::remove_file(&archive).unwrap();
+    pack_archive(&t, "libb.a", &[member], "repack");
+    relink_and_compare(&t, &inputs, "replace");
+}
+
 /// The relinked image runs to a clean exit: a function the link left out
 /// while code still calls it traps where that code calls it.
 #[track_caller]

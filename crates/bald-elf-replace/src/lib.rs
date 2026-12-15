@@ -46,6 +46,9 @@ pub struct Options<'a> {
     pub movable: &'a rustc_hash::FxHashSet<Vec<u8>>,
     /// Closed function names whose original weak provider is being superseded.
     pub order: &'a rustc_hash::FxHashMap<String, usize>,
+    /// Each object's place in the full link's order, as the cache records
+    /// it, by its key: for an archive member, which `order` lacks.
+    pub recorded_order: &'a dyn Fn(&bald_par::Par, &str) -> Option<u64>,
     pub promotions: &'a [Vec<u8>],
     /// The room the full link left: what the loader protects after
     /// relocation, and after the unwind records.
@@ -233,6 +236,15 @@ pub fn patch(
     };
     let shared = options.shared.then(|| added.iter().enumerate().map(export).collect());
     let fixed_local = options.localized.union(&options.scripted).map(Vec::as_slice).collect();
+    // Read only when a copy of a group may lack a command-line place.
+    let grouped = |c: &&Changed<'_>| c.object.groups.iter().any(|group| group.comdat);
+    let recorded_order: Vec<Option<u64>> =
+        if changed.iter().filter(grouped).any(|c| !options.order.contains_key(&c.key)) {
+            let recorded = |c: &Changed<'_>| grouped(&c).then(|| (options.recorded_order)(par, &c.key)).flatten();
+            changed.iter().map(recorded).collect()
+        } else {
+            Vec::new()
+        };
     let planning = bald_elf_replace_plan::Options {
         fixed_local: &fixed_local,
         call_all_fixed: options.hidden != bald_elf_replace_symtab::Hidden::Global,
@@ -249,6 +261,7 @@ pub fn patch(
         unfold: movable,
         promotions: options.promotions,
         order: &|k| options.order.get(&changed[k.0].key).copied().map(bald_elf_replace_copies::LinkOrder),
+        recorded_order: &|k| recorded_order.get(k.0).copied().flatten(),
         template: options.template.map(|order| changed.iter().map(|c| order.get(&c.key).copied()).collect()),
         library_bound: options.library_bound,
     };
