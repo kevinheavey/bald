@@ -5539,6 +5539,24 @@ fn a_comdat_copy_an_earlier_object_comes_to_hold_is_the_one_kept() {
     relink_and_compare(&t, &inputs, "replace");
 }
 
+/// As above, for an inline variable, whose copies GCC gives STB_GNU_UNIQUE
+/// rather than weak binding: the edited object's copy is still kept.
+#[test]
+fn a_unique_inline_variable_an_earlier_object_comes_to_hold_is_the_one_kept() {
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let main = "#include <stdio.h>\nlong fa(long);\nlong fb(long);\n\
+                int main(void) { printf(\"%ld %ld\\n\", fa(1), fb(1)); return 0; }\n";
+    let later = "inline long shared = 100;\nextern \"C\" long fb(long x) { return shared + x; }\n";
+    let inputs = vec![
+        t.pie("main.c", main),
+        compile_cxx(&t, "a.cc", "extern \"C\" long fa(long x) { return x; }\n"),
+        compile_cxx(&t, "b.cc", later),
+    ];
+    link(&t, &inputs, false);
+    compile_cxx(&t, "a.cc", "inline long shared = 7;\nextern \"C\" long fa(long x) { return shared + x; }\n");
+    relink_and_compare(&t, &inputs, "replace");
+}
+
 /// As above, with the later copy in an archive member, which has no place
 /// on the command line: the full link's order, as the cache records it,
 /// still puts the edited object first.
