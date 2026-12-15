@@ -40,6 +40,7 @@ mod threads_exceptions_pic;
 mod threads_tls_exports;
 mod tls_declaration_kinds;
 mod undefined_import_identities;
+mod w10_strings_and_constructors;
 mod w1_dynamic_library_inputs;
 mod w1_parallel_input_order;
 mod w1_pie_and_pic_imports;

@@ -381,6 +381,7 @@ fn link_impl<'a>(
         tls_type,
         get_tls_base_type,
         stubs,
+        constructors: &constructors,
     })?;
     let bald_wasm_gc_types::SelectionState {
         linker_names,

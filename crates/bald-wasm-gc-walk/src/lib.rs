@@ -38,10 +38,21 @@ fn local_no_strip(object: &Object<'_>, s: &Symbol<'_>) -> bool {
         && !(s.kind == 0 && object.export_name(s.index).is_some())
 }
 
-fn root_file(queue: &mut Vec<(usize, usize)>, live_data: &mut Reachable, object: &Object<'_>, oi: usize) {
+fn root_file(
+    queue: &mut Vec<(usize, usize)>,
+    live_data: &mut Reachable,
+    object: &Object<'_>,
+    oi: usize,
+    kept: impl Fn(&str) -> Option<(usize, usize)>,
+) {
+    // A global constructor in a discarded COMDAT still runs: it is the kept
+    // copy, as in wasm-ld. Only a local one goes with its group.
     for &(_, si) in &object.constructors {
-        if !object.discarded(&object.symbols[si]) {
-            queue.push((oi, si));
+        let symbol = &object.symbols[si];
+        match object.discarded(symbol) {
+            false => queue.push((oi, si)),
+            true if !symbol.local() => queue.extend(kept(symbol.name)),
+            true => {}
         }
     }
     // Deliberately honor local NO_STRIP in a live file, unlike wasm-ld, which
@@ -273,7 +284,7 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
             pending.push(i);
         }
         if !defer {
-            root_file(&mut queue, &mut live_data, o, i);
+            root_file(&mut queue, &mut live_data, o, i, |name| selection.defs.get(name).copied());
         }
         if !opts.module.gc.enabled() {
             for (ci, c) in o.code.iter().enumerate() {
@@ -410,7 +421,7 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
             let live = (o.symbols.iter().enumerate()).any(|(si, s)| !s.undefined() && live_symbols.contains(&(oi, si)));
             if live {
                 promoted[oi] = true;
-                root_file(&mut queue, &mut live_data, o, oi);
+                root_file(&mut queue, &mut live_data, o, oi, |name| selection.defs.get(name).copied());
             }
             !live
         });
@@ -462,10 +473,15 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
             continue;
         }
         for &(priority, si) in &o.constructors {
-            if o.discarded(&o.symbols[si]) {
-                continue;
-            }
-            let r = resolve((i, si));
+            let symbol = &o.symbols[si];
+            let r = match o.discarded(symbol) {
+                true if symbol.local() => continue,
+                true => match selection.defs.get(symbol.name) {
+                    Some(&kept) => kept,
+                    None => continue,
+                },
+                false => resolve((i, si)),
+            };
             // wasm-ld drops a constructor's results but cannot pass arguments.
             ensure!(
                 selection.objects[r.0]

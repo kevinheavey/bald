@@ -20,7 +20,11 @@ pub fn activate(
     // once, but retains its key to continue allowing that symbol's import.
     while !stubs.is_empty() {
         let mut dependencies = Vec::new();
-        for &id in needed.iter().chain(weak.iter().filter(|&&id| !native.is_defined(id))) {
+        // As in wasm-ld, a stub's dependencies apply only to a symbol that
+        // stays undefined: one an archive member can still define is left
+        // to extraction.
+        let pending = needed.iter().filter(|&&id| extraction.first_unselected_provider(&id).is_none());
+        for &id in pending.chain(weak.iter().filter(|&&id| !native.is_defined(id))) {
             let name = names.get(id);
             let name = name
                 .strip_prefix("__real_")

@@ -30,6 +30,8 @@ pub struct ImportsInputs<'ctx, 'a> {
     pub tls_type: u32,
     pub get_tls_base_type: Option<u32>,
     pub stubs: hashbrown::HashMap<String, Vec<String>>,
+    /// The constructors `__wasm_call_ctors` calls, by priority.
+    pub constructors: &'ctx [(u32, (usize, usize))],
 }
 pub struct Imports<'a> {
     /// Collected TLS synthetics, named as in wasm-ld's --print-gc-sections.
@@ -60,6 +62,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
         tls_type,
         get_tls_base_type,
         stubs,
+        constructors,
     } = input;
     let inputs = selection.objects.view();
     let objects = inputs.objects();
@@ -884,7 +887,11 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             live_code,
             live_data,
             |r| {
+                // `__wasm_call_ctors` calls a missing weak constructor's
+                // stub, as in wasm-ld.
+                let name = objects[r.0].symbols[r.1].name;
                 (initializers && called_directly().contains(&r))
+                    || constructors.iter().any(|&(_, c)| objects[c.0].symbols[c.1].name == name)
                     || exported_functions.get_or_init(|| exports.values().copied().collect()).contains(&r)
             },
             weak_functions,
