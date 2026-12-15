@@ -124,8 +124,10 @@ Every input file was installed by a Gentoo package or produced while building
 one. `invocations.parquet` names each input's owning package (`owner`), and
 `packages.parquet` gives each package's `LICENSE`. Only packages accepted by
 `ACCEPT_LICENSE="-* @FREE"` were built, and cases with an input from a package
-with `RESTRICT=bindist` or `RESTRICT=mirror` are excluded. See `LICENSES.md`
-for the license texts and where the corresponding sources are.
+with `RESTRICT=bindist` or `RESTRICT=mirror` are excluded. Corresponding sources for every
+copyleft-licensed package are in
+[{sources_repo_id}](https://huggingface.co/datasets/{sources_repo_id}). See
+`LICENSES.md` for the license texts.
 
 ## Coverage and exclusions
 

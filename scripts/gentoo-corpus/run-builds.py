@@ -16,6 +16,7 @@ import argparse
 import json
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -119,6 +120,38 @@ def prune_distfiles(root: Path, results: Path, low_gb: int, high_gb: int) -> Non
     log(results, f"pruned {freed / 2**30:.1f} GiB of distfiles")
 
 
+COPYLEFT = re.compile(r"(^|[^A])(GPL|LGPL|AGPL|MPL|EPL|CDDL|OSL|EUPL|CeCILL|Sleepycat|QPL)")
+
+
+def keep_sources(root: Path, rec: Path, license_text: str) -> int:
+    """Hardlink a copyleft package's source archives into ROOT/sources.
+
+    The published corpus carries these packages' object code, so their
+    corresponding sources are published too. A hard link survives distfile
+    pruning. Returns how many archives were missing from the distfile cache.
+    """
+    if not COPYLEFT.search(license_text):
+        return 0
+    try:
+        names = json.loads((rec / "installed.json").read_text()).get("target_distfiles", [])
+    except (OSError, ValueError):
+        return 0
+    dest = root / "sources"
+    dest.mkdir(exist_ok=True)
+    missing = 0
+    for name in names:
+        src, dst = root / "distfiles" / name, dest / name
+        if dst.exists():
+            continue
+        try:
+            os.link(src, dst)
+        except FileNotFoundError:
+            missing += 1
+        except FileExistsError:
+            pass
+    return missing
+
+
 def run_job(args: argparse.Namespace, row: dict) -> dict:
     cp, cpv, keyword = row["cp"], row["cpv"], row["keyword"]
     slug = cp.replace("/", "__")
@@ -192,6 +225,8 @@ def run_job(args: argparse.Namespace, row: dict) -> dict:
         p = rec / name
         if p.exists():
             result[f"t_{name.replace('.', '_').replace('-', '_')}"] = int(p.read_text())
+    if (result["lld_exit"] == 0 or result["bfd_exit"] == 0) and result["links_lld"] + result["links_bfd"]:
+        result["sources_missing"] = keep_sources(args.root, rec, row.get("license", ""))
     (out / "done.json").write_text(json.dumps(result, indent=1) + "\n")
     log(args.results, f"done {cpv} {elapsed:.0f}s deps={result['deps_exit']} "
         f"lld={result['lld_exit']} bfd={result['bfd_exit']} links={result['links_lld'] + result['links_bfd']} "

@@ -121,6 +121,7 @@ def write_card(args, package_rows, case_rows, object_rows, exclusions, packages_
         tree_commit=args.tree_commit, tree_commit_short=args.tree_commit[:9],
         stage3=args.stage3, gcc_version=args.gcc_version, lld_version=args.lld_version,
         bfd_version=args.bfd_version, repo_id=args.repo_id, revision=args.revision,
+        sources_repo_id=args.sources_repo_id,
         example_case=example["case_id"] if example else "CASE_ID",
         example_package=example["cp"] if example else "dev-libs/libyaml",
         coverage="\n".join(lines))
@@ -143,14 +144,15 @@ def write_card(args, package_rows, case_rows, object_rows, exclusions, packages_
     out = ["# Licenses", "",
            "Input files are covered by the licenses of the Gentoo packages that",
            "installed them or, for files produced during a build, of the package",
-           "being built. Corresponding sources for every package below are the",
-           "distfiles named in the package's `Manifest` in the Gentoo tree at",
-           f"commit `{args.tree_commit}`, available from any Gentoo mirror under",
-           "`distfiles/` by file name, together with the ebuild and its patches in",
-           "that commit.", ""]
-    if (args.out / "sources").exists():
-        out += ["Copies of those distfiles are also published in this dataset under",
-                "`sources/`; see `sources/SHA256SUMS`.", ""]
+           "being built.", "",
+           "For every copyleft-licensed package below (GPL, LGPL, MPL and similar),",
+           "the corresponding source is published in",
+           f"[{args.sources_repo_id}](https://huggingface.co/datasets/{args.sources_repo_id}):",
+           "the exact source archives the ebuild fetched, and the ebuild, patches and",
+           f"`Manifest` from the Gentoo tree at commit `{args.tree_commit}`.",
+           "The same archives are on Gentoo mirrors under `distfiles/` while that",
+           "version stays in the tree. Permissively licensed packages are covered",
+           "by the license texts below.", ""]
     out += ["| License | Packages |", "| --- | --- |"]
     for t in sorted(tokens):
         pk = sorted(tokens[t])
@@ -179,6 +181,7 @@ def main() -> int:
     ap.add_argument("--require-replay", action="store_true", default=True)
     ap.add_argument("--selection", type=Path, default=Path("/root/gentoo-corpus/results/selection.jsonl"))
     ap.add_argument("--repo-id", default="kheavey/gentoo-linker-corpus")
+    ap.add_argument("--sources-repo-id", default="kheavey/gentoo-linker-corpus-sources")
     ap.add_argument("--revision", default="main")
     ap.add_argument("--stage3", default="stage3-amd64-openrc-20261206T170153Z")
     ap.add_argument("--gcc-version", default="16.2.1_p20260926")

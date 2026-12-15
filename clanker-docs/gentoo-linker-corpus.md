@@ -192,3 +192,19 @@ Decisions and fixes from the pilot:
 - **Hugging Face.** Anonymous `/resolve/` downloads are limited to 3,000
   requests per five minutes. `fetch-case.py` merges nearby objects into one
   range request and backs off on HTTP 429.
+- **Corresponding sources (user decision, 2026-12-15).** Published object
+  code includes glibc, GCC runtime and other GPL/LGPL files, and the
+  obligation to provide their sources falls on whoever distributes them.
+  Gentoo mirrors drop old distfiles, and GPLv2 does not allow relying on a
+  third party's server, so pointing at the mirrors is not enough. Every
+  copyleft package whose object code is published (built packages with links
+  and owners of published inputs) gets its exact source archives, ebuild
+  directory and the tree's eclasses in a separate dataset,
+  `kheavey/gentoo-linker-corpus-sources` (`build-sources.py`). Permissive
+  packages get their notices in `LICENSES.md`. The pilot needed 1.4 GB for 184
+  packages. Scaling the whole tree's copyleft sources (74 GB) by the share of
+  packages that link gives a full-run estimate of 35–50 GB. Builds hardlink
+  each copyleft package's archives into `WORK/sources/` so distfile pruning
+  keeps them. Rejected alternatives: a written offer alone (the fallback if Hub
+  storage refuses), and replacing shared libraries with interface stubs (this
+  loses replay fidelity, and static archives would still need sources).

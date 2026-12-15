@@ -51,6 +51,29 @@ def contents(pkgdir: str):
         yield kind, path
 
 
+def distfiles(cpv: str, use: str) -> list[str]:
+    """Source archives the package's ebuild fetched with its installed USE."""
+    try:
+        import portage
+        from portage.dep import use_reduce
+
+        db = portage.db[portage.root]["porttree"].dbapi
+        src, eapi = db.aux_get(cpv, ["SRC_URI", "EAPI"])
+        uris = use_reduce(src, uselist=use.split(), is_src_uri=True, eapi=eapi, flat=True)
+    except Exception:  # noqa: BLE001 - metadata problems must not lose the job
+        return []
+    files = []
+    i = 0
+    while i < len(uris):
+        if i + 2 < len(uris) and uris[i + 1] == "->":
+            files.append(uris[i + 2])
+            i += 3
+        else:
+            files.append(uris[i].rsplit("/", 1)[-1])
+            i += 1
+    return sorted(set(files))
+
+
 def main() -> int:
     target = sys.argv[1]
     packages = []
@@ -99,8 +122,10 @@ def main() -> int:
                 pass
             elf.append(entry)
 
+    target_use = next((p.get("USE", "") for p in packages if p["cpv"] == target), "")
     json.dump({"target": target, "packages": packages, "input_owners": owners,
-               "target_elf": elf}, sys.stdout, separators=(",", ":"))
+               "target_elf": elf, "target_distfiles": distfiles(target, target_use)},
+              sys.stdout, separators=(",", ":"))
     return 0
 
 

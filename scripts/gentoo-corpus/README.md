@@ -18,6 +18,7 @@ default).
 | `replay-results.sh` | host | reference-replays every finished package |
 | `backfill-records.py` | host | updates records captured by an older shim |
 | `build-dataset.py` | host | Parquet indexes, tar packs, dataset card, licenses |
+| `build-sources.py` | host | corresponding sources for copyleft packages (separate dataset) |
 | `fetch-case.py` | anywhere | downloads cases from the published dataset by HTTP range requests |
 
 ## Set up a host
@@ -58,6 +59,8 @@ systemd-run --user --scope -p MemoryMax=200G \
 scripts/gentoo-corpus/replay-results.sh WORK/pilot
 scripts/gentoo-corpus/build-dataset.py --results WORK/pilot --out WORK/dataset \
     --tree-commit COMMIT
+scripts/gentoo-corpus/build-sources.py --dataset WORK/dataset --results WORK/pilot \
+    --out WORK/dataset-sources --tree-commit COMMIT
 ```
 
 `run-builds.py` resumes: finished packages (`done.json`) are skipped. Stop a run
