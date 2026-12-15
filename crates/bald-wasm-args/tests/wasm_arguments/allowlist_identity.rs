@@ -15,3 +15,15 @@ fn allowlist_trims_only_ascii_padding_including_vertical_tab() {
     }
     std::fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn allowlist_skips_comment_lines_like_wasm_ld() {
+    let path = std::env::temp_dir().join(format!("bald-wasm-comments-{}.txt", std::process::id()));
+    let argument = format!("--allow-undefined-file={}", path.display());
+    std::fs::write(&path, "# leading comment\n  #indented\nimp\nother#tail\n").unwrap();
+    let opts = parse(&["-o", "test.wasm", &argument, "input.o"], false).unwrap().unwrap().0;
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(opts.allowed_undefined.len(), 2);
+    assert!(opts.allowed_undefined.contains("imp"));
+    assert!(opts.allowed_undefined.contains("other#tail"));
+}
