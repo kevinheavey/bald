@@ -268,8 +268,6 @@ impl Source<'_, '_> {
 #[cfg(test)]
 mod tests {
     use super::OutputIndex;
-    use bald_address_domains::FileOffset;
-    use bald_address_domains::Lma;
     use bald_layout_merge_types::OutputSection;
     use std::cell::OnceCell;
 
@@ -281,22 +279,9 @@ mod tests {
                 .sections
                 .unwrap();
         let outputs = [true, false, true, false].map(|primary| OutputSection {
-            mbind_node: 0,
-            name: b".same".as_slice().into(),
-            flags: 0,
-            sh_type: 1,
-            size: 0,
-            align: 1,
-            addr: 0,
-            lma: Lma::new(0),
-            offset: FileOffset::new(0),
             inputs: bald_output_section_bits::HostedInputs::NONE,
-            script_command: None,
-            entsize: 0,
-            rank: 0,
             script_name_primary: primary,
-            backend_metadata: bald_output_section_bits::BackendMetadata::NONE,
-            script_input_policy: bald_output_section_bits::ScriptInputPolicy::NONE,
+            ..bald_test_support_output_section::section(b".same", 0, 1, 0, 1, 0)
         });
         let index = OutputIndex { script: &script, outputs: &outputs, entries: OnceCell::new() };
         assert!(index.entries.get().is_none());

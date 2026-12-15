@@ -116,3 +116,26 @@ fn partial_data_keeps_raw_cursor_and_prefix_symbols_after_output_addresses_are_z
     let actual: Vec<_> = bytes.as_chunks::<8>().0.iter().map(|chunk| u64::from_le_bytes(*chunk)).collect();
     assert_eq!(actual, [0x50a000, 0x509130, 0x401031, 0x80, 0x20]);
 }
+
+#[test]
+fn final_layout_effects_are_local_to_one_evaluation_site() {
+    use bald_layout_script_output::FinalLayout;
+    use bald_script_env::BaseEnv;
+
+    let (script, outputs, _) = fixture(false);
+    let symbols = ScriptSymbols { values: &Default::default(), sections: &Default::default() };
+    let objects = FxHashMap::default();
+    let layout = FinalLayout::new(&script, &outputs, symbols, &objects, 64, 4096, Vec::new());
+    let empty = EmptySections::default();
+    layout.with_env(0, None, &empty, false, |env| {
+        env.note_data_segment(0x10000, 65536);
+        env.note_relro_end(1, 2, 3);
+        env.note_headers_read();
+        assert_eq!(env.data_segment_page_size(), 65536);
+    });
+    layout.with_env(8, Some(0), &empty, false, |env| {
+        assert_eq!(env.data_segment_page_size(), 4096);
+        assert_eq!(env.relro_end.get(), None);
+        assert!(!env.headers_used.get());
+    });
+}

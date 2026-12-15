@@ -310,26 +310,12 @@ pub fn write_version_tables(out: &mut [u8], layout: VersionLayout<'_>) -> Result
 mod tests {
     use super::*;
     use bald_address_domains::FileOffset;
-    use bald_address_domains::Lma;
 
     fn section(offset: u64, size: u64) -> OutputSection {
         OutputSection {
-            mbind_node: 0,
-            name: Box::default(),
-            flags: 0,
-            sh_type: 0,
-            align: 1,
-            size,
-            entsize: 0,
-            addr: 0,
-            lma: Lma::new(0),
-            offset: FileOffset::new(offset),
-            rank: 0,
             inputs: bald_output_section_bits::HostedInputs::NONE,
-            script_command: None,
-            script_name_primary: true,
-            backend_metadata: bald_output_section_bits::BackendMetadata::NONE,
-            script_input_policy: bald_output_section_bits::ScriptInputPolicy::NONE,
+            offset: FileOffset::new(offset),
+            ..bald_test_support_output_section::section(b"", 0, 0, size, 1, 0)
         }
     }
 

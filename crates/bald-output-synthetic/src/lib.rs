@@ -777,28 +777,15 @@ fn fill_pattern(table: &mut [u8], pattern: &[u8], phase: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bald_address_domains::{FileOffset, Lma};
+    use bald_address_domains::FileOffset;
     use bald_elf_arm::branch::ThunkStyle;
 
     #[test]
     fn veneers_ignore_debug_ranges_and_write_the_entire_stub() {
         let section = |name: &[u8], flags, addr, offset, size| OutputSection {
-            mbind_node: 0,
-            name: name.into(),
-            flags,
-            sh_type: bald_elf_types::SHT_PROGBITS,
-            align: 4,
-            size,
-            entsize: 0,
-            addr,
-            lma: Lma::at_vma(addr),
-            offset,
-            rank: 0,
             inputs: bald_output_section_bits::HostedInputs::NONE,
-            script_command: None,
-            script_name_primary: true,
-            backend_metadata: bald_output_section_bits::BackendMetadata::NONE,
-            script_input_policy: bald_output_section_bits::ScriptInputPolicy::NONE,
+            offset,
+            ..bald_test_support_output_section::section(name, flags, bald_elf_types::SHT_PROGBITS, size, 4, addr)
         };
         // As in Chrome ARM64, the debug range precedes a later executable
         // section in the internal table and numerically covers its address.
@@ -836,22 +823,15 @@ mod tests {
     fn veneer_and_patch_lengths_cover_what_is_written() {
         use bald_aarch64_errata_types::Patch;
         let sections = [OutputSection {
-            mbind_node: 0,
-            name: b".text".as_slice().into(),
-            flags: SHF_ALLOC | SHF_EXECINSTR,
-            sh_type: bald_elf_types::SHT_PROGBITS,
-            align: 4,
-            size: 256,
-            entsize: 0,
-            addr: 0x1000,
-            lma: Lma::new(0x1000),
-            offset: FileOffset::new(0),
-            rank: 0,
             inputs: bald_output_section_bits::HostedInputs::NONE,
-            script_command: None,
-            script_name_primary: true,
-            backend_metadata: bald_output_section_bits::BackendMetadata::NONE,
-            script_input_policy: bald_output_section_bits::ScriptInputPolicy::NONE,
+            ..bald_test_support_output_section::section(
+                b".text",
+                SHF_ALLOC | SHF_EXECINSTR,
+                bald_elf_types::SHT_PROGBITS,
+                256,
+                4,
+                0x1000,
+            )
         }];
         // The highest byte at or after the stub (offset 64) that `write`
         // touches, whatever was there before.

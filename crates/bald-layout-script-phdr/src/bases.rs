@@ -3,10 +3,10 @@ use anyhow::Result;
 use bald_elf_types::{Arch, PT_LOAD};
 use bald_layout_merge_types::OutputSection;
 use bald_layout_script_empty::EmptySections;
+use bald_layout_script_output::FinalLayout;
 use bald_layout_script_state::{LayoutEnv, ObjSym, ScriptSymbols, evaluate_memory_regions};
 use bald_script_sections::Sections;
 use rustc_hash::FxHashMap;
-use std::cell::Cell;
 
 /// A GNU PHDRS LOAD's evaluated `AT` address.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,31 +96,11 @@ pub(super) fn with_env<T, const RELOCATABLE: bool>(
     evaluate: impl FnOnce(&LayoutEnv<'_>) -> Result<T>,
 ) -> Result<T> {
     let regions = evaluate_memory_regions(sc, page, objects)?;
-    let placed = vec![true; outputs.len()];
-    let env = LayoutEnv {
-        relocatable: RELOCATABLE,
-        assignment: None,
-        defined_at: None,
-        dot_section: None,
-        sc,
-        body: &FxHashMap::default(),
-        asserts: None,
-        dot: 0,
-        syms: symbols.values,
-        sym_sections: symbols.sections,
-        previous: None,
-        outsecs: outputs,
-        placed: &placed,
-        regions: &regions,
-        prev: &FxHashMap::default(),
-        objsyms: objects,
-        relro_end: &Cell::new(None),
-        dataseg: &Cell::new(None),
-        headers_used: &std::cell::Cell::new(false),
-        prev_relro_len: None,
-        headers_size,
-        page,
-        empty: &EmptySections::default(),
-    };
-    evaluate(&env)
+    FinalLayout::new(sc, outputs, symbols, objects, headers_size, page, regions).with_env(
+        0,
+        None,
+        &EmptySections::default(),
+        RELOCATABLE,
+        evaluate,
+    )
 }
