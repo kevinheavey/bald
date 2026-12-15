@@ -5557,6 +5557,25 @@ fn a_unique_inline_variable_an_earlier_object_comes_to_hold_is_the_one_kept() {
     relink_and_compare(&t, &inputs, "replace");
 }
 
+/// LLD marks the image GNU's when any input has a unique or IFUNC symbol,
+/// kept or not: an edit that gives an object its first inline variable
+/// marks an image that had none.
+#[test]
+fn an_lld_image_an_edit_gives_its_first_unique_symbol_is_marked_gnu() {
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let main = "#include <stdio.h>\nlong fa(long);\nint main(void) { printf(\"%ld\\n\", fa(1)); return 0; }\n";
+    let inputs = vec![t.pie("main.c", main), compile_cxx(&t, "a.cc", "extern \"C\" long fa(long x) { return x; }\n")];
+    personality_link(&t, "lld", &[], &inputs, false);
+    compile_cxx(&t, "a.cc", "inline long shared = 7;\nextern \"C\" long fa(long x) { return shared + x; }\n");
+    let (output, log) = personality_link(&t, "lld", &[], &inputs, false);
+    assert_eq!(route(&log), "replace", "{log}");
+    let (fresh, _) = personality_link(&t, "lld", &[], &inputs, true);
+    assert_eq!(output, fresh);
+    let osabi = |image: &str| std::fs::read(t.path(image)).unwrap()[7];
+    assert_eq!(osabi("fresh"), 3, "the fresh link marks the image GNU's");
+    assert_eq!(osabi("out"), osabi("fresh"));
+}
+
 /// As above, with the later copy in an archive member, which has no place
 /// on the command line: the full link's order, as the cache records it,
 /// still puts the edited object first.

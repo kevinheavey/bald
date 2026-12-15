@@ -13,8 +13,10 @@ pub struct Symbols {
     pub names_kept: u64,
     pub names_added: Vec<u8>,
     pub first_global: u32,
-    /// For a GNU link: whether the table has a symbol only the GNU ABI
-    /// describes (a unique one, an indirect function), which marks the image.
+    /// Whether the image needs the GNU ABI mark: for a GNU link, whether the
+    /// table has a symbol only the GNU ABI describes (a unique one, an
+    /// indirect function); for LLD's, whether the table or a changed object
+    /// has one.
     pub gnu_abi: Option<bool>,
     /// The changed objects' global definitions, as the table has them.
     pub defined: Vec<(Vec<u8>, bald_elf_replace_elf::Symbol)>,

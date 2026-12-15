@@ -312,6 +312,13 @@ pub fn plan(
         }
         let here = ObjectIndex(k);
         for group in object.groups.iter().filter(|g| g.comdat) {
+            // An object the patch leaves alone holds the group: every copy
+            // here is dropped below, whatever their order.
+            let elsewhere = !old.globals.contains_key(group.signature)
+                && image_globals.get(group.signature).is_some_and(|symbol| !in_old(symbol.value));
+            if elsewhere && !kept_groups.contains_key(group.signature) {
+                continue;
+            }
             let owner = match kept_groups.entry(group.signature) {
                 std::collections::hash_map::Entry::Vacant(vacant) => {
                     vacant.insert(here);
