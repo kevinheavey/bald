@@ -228,10 +228,22 @@ impl<'view> LinkRequest<'view, '_> {
             .any(|path| key(path).zip(key(stripped)).is_some_and(|(a, b)| equal(a.as_os_str(), b.as_os_str())))
     }
 
-    /// Cache a possible dependency-derived manifest even when no directive is
-    /// visible until inputs load. Missing optional outputs are sealed as missing.
+    /// The import library lld-link writes beside an EXE that exports
+    /// symbols, when neither `/implib` nor `/noimplib` says otherwise. A DLL's
+    /// default is already `out_implib`.
+    pub fn default_implib(&self) -> Option<std::path::PathBuf> {
+        let options = &self.options;
+        (options.lld_link && !options.lld_mingw && !self.common.shared && options.out_implib.is_none())
+            .then(|| bald_args_pe::coff_output_with_extension(self.output(), "lib"))
+            .filter(|path| path != self.output() && !options.no_implib)
+    }
+
+    /// Cache a possible dependency-derived manifest or default import library
+    /// even when no directive or export is visible until inputs load. Missing
+    /// optional outputs are sealed as missing.
     pub fn cache_side_outputs(&self) -> Vec<std::path::PathBuf> {
         let mut paths = self.side_outputs();
+        paths.extend(self.default_implib().filter(|path| !paths.contains(path)));
         if self.implicit_manifest() {
             let path = self.manifest_path();
             if !paths.contains(&path) {

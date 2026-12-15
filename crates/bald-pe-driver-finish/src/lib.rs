@@ -49,9 +49,7 @@ pub fn finish<'link>(
     }
     let command_dll = common.shared;
     let dll = command_dll || !lld && loaded.module_definition.as_ref().is_some_and(|definition| definition.library);
-    let default_implib = (pe_args.lld_link && !pe_args.lld_mingw && !dll)
-        .then(|| bald_args_pe::coff_output_with_extension(output, "lib"))
-        .filter(|path| path != output && !pe_args.no_implib && pe_args.out_implib.is_none());
+    let default_implib = request.default_implib();
     let out_implib = pe_args.out_implib.as_ref().or(default_implib.as_ref());
     let LoadedInputs {
         symbol_names,
