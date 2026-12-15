@@ -31,7 +31,7 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
 name = "bald"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-encoding",
@@ -2029,7 +2029,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-elf"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-build-runtime",
  "bald-bumpalloc",
@@ -10534,7 +10534,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-binary-read",
  "bald-build-runtime",
@@ -15397,7 +15397,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-build-runtime",
  "bald-bumpalloc",
@@ -22938,7 +22938,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm"
-version = "1.0.0"
+version = "1.0.2"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
