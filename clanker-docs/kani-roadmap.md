@@ -229,7 +229,10 @@ Within a shard, `--parallel` groups up to four small suites in one Kani
 invocation. Only suites in `SHARED_RUN` are eligible. Required witness
 counts still force a separate invocation. Across ten local groups from
 the full matrix, batching reduced the combined time from 359 to 292
-seconds. All 53 harness reports matched.
+seconds. All 53 harness reports matched. Adding ten more short suites
+reduced the combined time for six affected groups from 150 to 138
+seconds and from 178 to 160 in a repeat. Both trials used TCMalloc
+and preserved all 40 harness reports in those groups.
 
 The scheduled run checks every suite. To repeat the full review on a
 single revision, dispatch **Kani proofs** with mutation replay enabled.
@@ -247,6 +250,15 @@ the same archive, each with a separate Cargo target directory. Cases
 sharing a baseline stay on one worker. Response expansion, PDB MSF,
 GNU lookup, Wasm type and PE exclusion replays run alone to limit peak
 memory. Local replay remains serial unless requested.
+
+The Kani matrix loads Ubuntu's minimal TCMalloc for the assigned checks
+only. In paired local runs with four logical CPUs per process, the
+parse-a, argument-value, resolver extraction, lazy layout, Wasm type
+and ENDBR suites took 865 seconds in total, down from 1,074. All 31
+harness reports matched, including assertion and cover counts. The
+largest individual process peaked at 3.56 GiB, down from 4.38 GiB.
+A parallel replay of 14 mutations took 355 seconds, down from 409,
+and caught all 14 at the same assertions.
 
 On Linux with Kani 0.68, MiniSat without SAT preprocessing reduced
 verification time for X196 from 333 to 251 seconds and X213 from 259
@@ -1149,7 +1161,7 @@ four-character proof, which reasons about scalars at the formatter boundary.
 | OPT2 | B | Sufficient | [input-cache-merge-scan::encode_into](../crates/bald-input-cache-merge-scan/src/lib.rs#L54) | [two_section_layout](../crates/bald-input-cache-merge-scan/src/proofs.rs#L4) · [empty_first_matches_the_wire_image](../crates/bald-layout-bin-merge-scan/tests/proofs/mixed.rs#L140) · [decode_empty_after_populated](../crates/bald-layout-bin-merge-scan/tests/proofs/mixed.rs#L194) · [decode_empty_at_start](../crates/bald-layout-bin-merge-scan/tests/proofs/mixed.rs#L187) · [decode_populated_at_start](../crates/bald-layout-bin-merge-scan/tests/proofs/mixed.rs#L201) · [grouped_comparisons_cover_each_shard_boundary](../crates/bald-layout-bin-merge-scan/tests/proofs/mixed.rs#L41) · [populated_first_matches_the_wire_image](../crates/bald-layout-bin-merge-scan/tests/proofs/mixed.rs#L148) · [decode_populated_after_empty](../crates/bald-layout-bin-merge-scan/tests/proofs/mixed.rs#L180) | For 17 offsets, encode an empty section and a one-fragment section in either order. Check all bytes, decode both IDs against the same wire layout and reject a 33-offset reader. |
 | OPT3 | B | Sufficient | [pool-topology::distinct_core_mask](../crates/bald-pool-topology/src/lib.rs#L503) | [allowed_representatives](../crates/bald-pool-topology/tests/proofs/lib.rs#L4) · [invalid_sibling_groups](../crates/bald-pool-topology/tests/proofs/lib.rs#L38) · [capped_representatives_across_words](../crates/bald-pool-topology/tests/proofs/lib.rs#L70) | For two sibling classes across a machine-word boundary, compare every selected bit to the capped list of lowest allowed members. Retain the six-CPU checks including malformed groups. |
 | OPT4 | B | Sufficient | [pdb-index::compare](../crates/bald-pdb-index/src/index.rs#L72) | [first_folded_difference_wins](../crates/bald-pdb-index/src/index/proofs.rs#L3) · [long_names_compare_length_before_folded_bytes](../crates/bald-pdb-index/tests/proofs/folded.rs#L36) · [folded_tails_follow_the_first_word](../crates/bald-pdb-index/tests/proofs/folded.rs#L17) | Check length precedence at the folded comparator's public caller and the first differing byte after a shared word prefix. Include unequal tails with one full word and retain the nine-byte case. |
-| OPT5 | B | Sufficient | [timing::json_escape](../crates/bald-timing/src/lib.rs#L322) | [trace_name_round_trips](../crates/bald-timing/src/proofs.rs#L53) | For four characters including a control character and a multibyte scalar, check trace string round-trip with an independent reader. Prefer the regular parser test unless trace validity becomes a release criterion. |
+| OPT5 | B | Sufficient | [timing::json_escape](../crates/bald-timing/src/lib.rs#L328) | [trace_name_round_trips](../crates/bald-timing/src/proofs.rs#L53) | For four characters including a control character and a multibyte scalar, check trace string round-trip with an independent reader. Prefer the regular parser test unless trace validity becomes a release criterion. |
 | OPT6 | B | Sufficient | [input-rank::scan_ranks](../crates/bald-input-rank/src/lib.rs#L17) | [one_step_per_group_run](../crates/bald-input-rank/src/proofs.rs#L27) | Five arbitrary group bytes and a base with room for five steps. Check prefix ranks including consecutive ungrouped inputs and a returning group. |
 
 ## Use other evidence
