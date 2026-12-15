@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use bald_args_common::IcfArg;
 use bald_args_diagnostics::Diagnostics;
 use bald_elf_reports::write_symbol_counts;
@@ -6,6 +6,7 @@ use bald_input_types::{FileRef, InputSectionId, SectionFold};
 use bald_resolve_types as resolve;
 use bald_timing::Timer;
 use rayon::prelude::*;
+use std::io::Write as _;
 use std::path::Path;
 #[derive(Clone, Copy)]
 pub struct WhyLiveOptions<'a> {
@@ -110,15 +111,25 @@ fn report_why_live(
     if !options.gc_sections {
         diagnostics.warn(format_args!("--why-live: nothing was collected, so everything is live (--gc-sections)"));
     }
-    for chain in bald_gc_why_live::why_live(files, resolution, discarded, options.entry, options.symbols, lld)? {
-        let place = |&section: &InputSectionId| section_label(files, section);
-        println!("bald: live symbol: {} in {}", String::from_utf8_lossy(&chain.symbol), place(&chain.section));
-        for step in &chain.referrers {
-            println!(">>> referenced by {}", place(step));
+    let chains = bald_gc_why_live::why_live(files, resolution, discarded, options.entry, options.symbols, lld)?;
+    let mut stdout = std::io::stdout().lock();
+    let place = |&section: &InputSectionId| section_label(files, section);
+    let mut write = || -> std::io::Result<()> {
+        for chain in &chains {
+            writeln!(
+                stdout,
+                "bald: live symbol: {} in {}",
+                String::from_utf8_lossy(&chain.symbol),
+                place(&chain.section)
+            )?;
+            for step in &chain.referrers {
+                writeln!(stdout, ">>> referenced by {}", place(step))?;
+            }
+            writeln!(stdout, ">>> which is {}", chain.root_reason)?;
         }
-        println!(">>> which is {}", chain.root_reason);
-    }
-    Ok(())
+        stdout.flush()
+    };
+    write().context("cannot write --why-live report")
 }
 
 #[expect(clippy::too_many_arguments, reason = "ICF keeps its phase inputs explicit")]
@@ -172,7 +183,10 @@ fn compute_icf(
     };
     let folds = bald_icf::compute(par, files, discarded, resolution, mode, arch, &policy)?;
     if options.print_sections {
-        report_icf(files, &folds, options.binding.lld);
+        let mut stdout = std::io::stdout().lock();
+        report_icf(files, &folds, options.binding.lld, &mut stdout)
+            .and_then(|()| stdout.flush())
+            .context("cannot write --print-icf-sections report")?;
     }
     for fold in &folds {
         let removed = fold.removed();
@@ -276,7 +290,12 @@ fn exported_sections(
     exported
 }
 
-fn report_icf(files: &[FileRef<'_>], folds: &[SectionFold], lld: bool) {
+fn report_icf(
+    files: &[FileRef<'_>],
+    folds: &[SectionFold],
+    lld: bool,
+    writer: &mut dyn std::io::Write,
+) -> std::io::Result<()> {
     let mut by_representative: rustc_hash::FxHashMap<InputSectionId, Vec<InputSectionId>> =
         rustc_hash::FxHashMap::default();
     for fold in folds {
@@ -287,12 +306,13 @@ fn report_icf(files: &[FileRef<'_>], folds: &[SectionFold], lld: bool) {
     representatives.sort();
     for (representative, mut gone) in representatives {
         let prefix = if lld { "" } else { "bald: " };
-        println!("{prefix}selected section {}", describe(representative));
+        writeln!(writer, "{prefix}selected section {}", describe(representative))?;
         gone.sort();
         for section in gone {
-            println!("{prefix}  removing identical section {}", describe(section));
+            writeln!(writer, "{prefix}  removing identical section {}", describe(section))?;
         }
     }
+    Ok(())
 }
 
 /// `file:(section)`, as ld names an input section.

@@ -208,9 +208,9 @@ pub fn synthetic_garbage_collection<'a>(
     stubbed: &std::collections::HashSet<&str>,
     provided: impl Fn(&str) -> bool,
     collected_tls: &bald_wasm_options::CollectedTls,
-) {
+) -> Result<()> {
     if !opts.module.gc.reports() || opts.relocatable() {
-        return;
+        return Ok(());
     }
     let undefined = || {
         (objects.iter().zip(active))
@@ -244,9 +244,15 @@ pub fn synthetic_garbage_collection<'a>(
     if !opts.multithreaded() && !provided("__tls_base") && undefined().any(|s| s.kind == 2 && s.name == "__tls_base") {
         collected.push("__tls_base");
     }
-    for name in collected {
-        println!("removing unused section <internal>:({name})");
-    }
+    use std::io::Write as _;
+    let mut stdout = std::io::stdout().lock();
+    let write = || -> std::io::Result<()> {
+        for name in collected {
+            writeln!(stdout, "removing unused section <internal>:({name})")?;
+        }
+        stdout.flush()
+    };
+    write().context("cannot write --print-gc-sections report")
 }
 
 pub enum Location {

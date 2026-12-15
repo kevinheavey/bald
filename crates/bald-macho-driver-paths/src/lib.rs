@@ -97,7 +97,7 @@ impl Search<'_> {
         let found = path.exists();
         if self.print {
             let verdict = if found { "found" } else { "not found" };
-            println!("searched {}, {verdict}", path.display());
+            print_probe(path, verdict);
         }
         if !found {
             if let Some(missing) = self.missing {
@@ -269,3 +269,11 @@ pub fn macho_target_cputype(
 
 /// `CPU_SUBTYPE_X86_64_H`, the Haswell subtype.
 const X86_64_H: i32 = 8;
+
+/// A `--print-dylib-search` line. A failed write (a closed pipe) loses the
+/// trace but not the link, which `probe`'s callers only ask for a path.
+#[cold]
+fn print_probe(path: &Path, verdict: &str) {
+    use std::io::Write as _;
+    let _ = writeln!(std::io::stdout().lock(), "searched {}, {verdict}", path.display());
+}

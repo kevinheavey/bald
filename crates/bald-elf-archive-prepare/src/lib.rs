@@ -1,6 +1,6 @@
 mod retained;
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use bald_elf_driver_inputs::{catalog_undefined_globs, expand_undefined_globs};
 use bald_elf_driver_state::PreparedLink;
 use bald_elf_reports::{
@@ -359,7 +359,8 @@ where
         options.trace_symbols,
         options.roots.undefined.iter().map(|name| name.as_bytes()),
         options.roots.ld_lld,
-    );
+    )
+    .context("cannot write --trace-symbol report")?;
     bald_elf_reports::symbol_trace::report(
         par,
         &units[start..start + count],

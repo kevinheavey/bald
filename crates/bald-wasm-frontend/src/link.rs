@@ -414,7 +414,7 @@ fn link_impl<'a>(
         &(weak_functions.iter()).map(|stub| objects[stub.symbol.0].symbols[stub.symbol.1].name).collect(),
         |name| bald_wasm_imports::imports::defines(&synthetic_global_ids, name) || defs.contains_key(name),
         &collected_tls,
-    );
+    )?;
     let bald_wasm_memory_types::Memory { memory, provisional } =
         bald_wasm_memory_values::assign(bald_wasm_memory_layout::layout(bald_wasm_memory_types::MemoryInputs {
             resolved: bald_wasm_memory_types::ResolvedInputs {

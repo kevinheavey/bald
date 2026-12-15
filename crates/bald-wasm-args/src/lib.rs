@@ -61,6 +61,14 @@ fn trim_allowlist(line: &str) -> &str {
     // Only single-byte ASCII padding is removed, preserving UTF-8 boundaries.
     &line[start..end]
 }
+/// Write command output (help or version text) to stdout, failing cleanly
+/// rather than panicking when stdout is closed or full.
+fn write_stdout(text: &str) -> Result<()> {
+    use std::io::Write as _;
+    let mut stdout = std::io::stdout().lock();
+    stdout.write_all(text.as_bytes()).and_then(|()| stdout.flush()).context("cannot write command output")
+}
+
 fn integer<T: std::str::FromStr>(text: &str) -> Result<T> {
     if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
         return Err(message(format!("number expected: {text}")));
@@ -523,16 +531,16 @@ fn parse_with(
     if help || version {
         bald_env::check()?;
         if help {
-            print!("{HELP}");
+            write_stdout(HELP)?;
         } else {
-            print!("{}", bald_args_gnu_defaults::lld_version::<false>());
+            write_stdout(&bald_args_gnu_defaults::lld_version::<false>())?;
         }
     } else if print_version {
         let version = bald_args_gnu_defaults::lld_version::<false>();
         if bald_wasm_options::names_stdout(&opts.module.output) {
             eprint!("{version}");
         } else {
-            print!("{version}");
+            write_stdout(&version)?;
         }
     }
     let color = match color_option.and_then(bald_args_diagnostics::color_value) {

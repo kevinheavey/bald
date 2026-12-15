@@ -47,10 +47,10 @@ pub fn load<'link>(
         let mut listing = String::from("Library search paths:\n  (cwd)\n");
         for dir in lib_dirs {
             let dir = dir.to_string_lossy();
-            let dir = if dir.is_empty() { "(cwd)" } else { &dir };
-            listing.push_str(&format!("  {dir}\n"));
+            listing.push_str(&format!("  {}\n", if dir.is_empty() { "(cwd)" } else { &dir }));
         }
-        println!("{listing}");
+        use std::io::Write as _;
+        writeln!(std::io::stdout().lock(), "{listing}").context("cannot write /print-search-paths output")?;
     }
     let mut warnings = Vec::new();
     if let Some(message) = request.side_output_conflict() {

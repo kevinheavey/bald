@@ -131,13 +131,20 @@ fn visit<'link, T: ExtractionInput<'link>>(
 }
 
 /// Trace explicit command-line demand without making it an extraction root.
-pub fn command_line<'a>(requested: &[String], forced: impl Iterator<Item = &'a [u8]>, lld: bool) {
+pub fn command_line<'a>(
+    requested: &[String],
+    forced: impl Iterator<Item = &'a [u8]>,
+    lld: bool,
+) -> std::io::Result<()> {
+    use std::io::Write;
     if !lld || requested.is_empty() {
-        return;
+        return Ok(());
     }
+    let mut stdout = std::io::stdout().lock();
     for name in forced {
         if requested.iter().any(|trace| trace.as_bytes() == name) {
-            println!("<internal>: reference to {}", String::from_utf8_lossy(name));
+            writeln!(stdout, "<internal>: reference to {}", String::from_utf8_lossy(name))?;
         }
     }
+    stdout.flush()
 }
