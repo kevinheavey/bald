@@ -434,6 +434,7 @@ pub fn finish<'link>(
         short_section_names: pe_args.short_section_names,
         dos_stub: pe_args.stub.as_deref().map(bald_pe_option_files::dos_stub).transpose()?,
         print_symbol_order: pe_args.print_symbol_order.clone(),
+        error_limit: (diagnostics.error_limit(), pe_args.lld_mingw),
         pdb_streams: pe_args
             .pdb_streams
             .iter()

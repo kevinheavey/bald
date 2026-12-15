@@ -319,6 +319,9 @@ pub struct PeOptions {
     pub pdb_streams: Vec<(String, Vec<u8>)>,
     /// lld-link's `/PRINT-SYMBOL-ORDER:file`.
     pub print_symbol_order: Option<std::path::PathBuf>,
+    /// How many undefined symbols to report (0: all), and whether the
+    /// note past the limit names MinGW's `--error-limit`, not `/errorlimit`.
+    pub error_limit: (usize, bool),
     /// Discard unreferenced COMDAT sections after duplicate selection.
     pub gc_sections: bool,
     /// Fold identical code and compatible COMDAT metadata.

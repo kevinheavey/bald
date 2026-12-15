@@ -383,6 +383,7 @@ where
         // `gnu_symbols`: a GNU-style link, which checks only what it keeps.
         (opts.force_unresolved, !opts.gnu_symbols, opts.gnu_ld, opts.mingw_symbols()),
         forced_roots,
+        opts.error_limit,
         &mut warnings,
     )?;
     if !prepared.merged.is_empty() {
