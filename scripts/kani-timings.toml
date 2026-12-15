@@ -197,8 +197,9 @@ bald-macho-thunks = 70
 bald-output-patch = 295
 bald-pauth-relr = 60
 bald-pdb-type-index = 125
-# Local Kani 0.68 with MiniSat, all 19 proofs in series.
-bald-response = 820
+# Mean of runs 49621559645, 49626612068 and 49640437227 scaled by
+# the local two-worker time ratio (348 / 644), rounded to five seconds.
+bald-response = 460
 bald-wasm-compress = 50
 bald-wasm-image-layout = 100
 
