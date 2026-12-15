@@ -39,6 +39,8 @@ fn main() {
         println!("{actual:?}");
         return;
     }
+    #[cfg(target_os = "linux")]
+    loader_invocation();
     let dir = std::env::temp_dir().join(format!("bald-nul-rsp-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let inner = dir.join("inner.rsp");
@@ -188,4 +190,42 @@ fn main() {
     assert!(!failure.status.success());
     assert!(String::from_utf8_lossy(&failure.stderr).contains("nesting exceeds"));
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The program interpreter (PT_INTERP) of an ELF64 little-endian file.
+#[cfg(target_os = "linux")]
+fn interpreter(path: &std::path::Path) -> Option<std::path::PathBuf> {
+    let data = std::fs::read(path).ok()?;
+    let word = |at: usize, len: usize| -> Option<usize> {
+        let bytes = data.get(at..at + len)?;
+        Some(bytes.iter().rev().fold(0, |value, &byte| value << 8 | usize::from(byte)))
+    };
+    let (phoff, phentsize, phnum) = (word(32, 8)?, word(54, 2)?, word(56, 2)?);
+    (0..phnum).find_map(|index| {
+        let header = phoff + index * phentsize;
+        (word(header, 4)? == 3).then_some(())?;
+        let (offset, size) = (word(header + 8, 8)?, word(header + 32, 8)?);
+        let name = data.get(offset..offset + size)?.split(|&b| b == 0).next()?;
+        Some(std::path::PathBuf::from(std::str::from_utf8(name).ok()?))
+    })
+}
+
+/// Started as `ld.so --library-path DIR PROGRAM ARGS`, the program's
+/// arguments exclude the loader's words, which /proc/self/cmdline still has.
+#[cfg(target_os = "linux")]
+fn loader_invocation() {
+    let exe = std::env::current_exe().unwrap();
+    // A static test binary has no loader to start it through.
+    let Some(loader) = interpreter(&exe) else { return };
+    let output = Command::new(loader)
+        .args(["--library-path", "/nonexistent"])
+        .arg(&exe)
+        .args(["-o", "out", "in.o"])
+        .env("BALD_RESPONSE_NUL_CHILD", "1")
+        .env_remove("LINK")
+        .env_remove("_LINK_")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), format!("{:?}", ["-o", "out", "in.o"]));
 }

@@ -117,7 +117,7 @@ impl Arguments {
         let mut arguments = Self { pe_frontend, ..Self::default() };
         #[cfg(target_os = "linux")]
         let mut unexpanded = match std::fs::read("/proc/self/cmdline") {
-            Ok(data) if !data.is_empty() => {
+            Ok(data) if !data.is_empty() && bald_native_argv::proc_cmdline_is_argv(&data) => {
                 if let Some(before) = before {
                     before(
                         data.strip_suffix(&[0])
