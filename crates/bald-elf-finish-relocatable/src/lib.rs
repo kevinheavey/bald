@@ -175,7 +175,7 @@ pub fn finish<'link>(
         storage,
         bald_output_rel::RelocatableOutput {
             alignment_padding: &alignment_padding,
-            entry: (args.common.entry.requested()).then_some((args.common.entry.as_bytes(), args.common.thumb_entry)),
+            entry: (args.common.entry.requested()).then_some((args.common.entry.as_bytes(), args.common.thumb_entry.is_some())),
             diagnostics,
             script_data: &script_data,
             output_machine: opts.target.output_machine,

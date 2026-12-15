@@ -568,6 +568,7 @@ dependencies = [
  "bald-args-script",
  "bald-args-spelling",
  "bald-args-state",
+ "bald-args-targets",
  "bald-args-threads",
  "bald-args-unresolved",
  "bald-args-values",

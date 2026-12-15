@@ -610,6 +610,14 @@ fn finish_parse<'arg>(
     rejected: Option<&mut Option<RejectedElfInputs<'arg>>>,
 ) -> Result<Args<'arg>> {
     let pe_gnu = driver.is_pe();
+    // GNU ld's ARM emulation applies --thumb-entry last, over -e and ENTRY.
+    if let Some(symbol) = state.common.args.thumb_entry.as_deref() {
+        let entry = &mut state.common.args.entry;
+        if entry.explicit() && entry.text() != symbol {
+            diagnostics.warn(format_args!("'--thumb-entry {symbol}' is overriding '-e {}'", entry.text()));
+        }
+        entry.set_explicit(symbol);
+    }
     if state.macho.ld64_syntax && state.diagnostics.args.save_temps {
         bail!("option -save-temps is not supported by bald: Mach-O LTO keeps no intermediate files");
     }

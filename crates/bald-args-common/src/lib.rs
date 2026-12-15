@@ -242,8 +242,9 @@ pub struct CommonArgs<'arg> {
     pub output_explicit: bool,
     pub version_banner: Option<String>,
     pub entry: EntryPoint,
-    /// `--thumb-entry`: the entry address has its Thumb bit set.
-    pub thumb_entry: bool,
+    /// `--thumb-entry`: the entry, which GNU ld lets override `-e` and
+    /// `ENTRY` whatever their order, with its address's Thumb bit set.
+    pub thumb_entry: Option<String>,
     pub strip_all: bool,
     pub strip_debug: bool,
     /// gold's `--strip-debug-gdb`: only the debug sections gdb reads.

@@ -8,6 +8,7 @@ fn architecture_options_are_validated_after_target_selection() {
     use std::ops::ControlFlow;
     for (option, arch) in [
         ("--fix-cortex-a8", Arch::Arm),
+        ("--thumb-entry=tf", Arch::Arm),
         ("--fix-cortex-a53-843419", Arch::Aarch64),
         ("--cmse-implib", Arch::Arm),
         ("--relax-gp", Arch::Riscv64),
@@ -20,7 +21,8 @@ fn architecture_options_are_validated_after_target_selection() {
                 par,
                 &diagnostics,
                 [option, "input.o"].into_iter(),
-                Some(OsStr::new("ld.lld")),
+                // ld.lld has no --thumb-entry.
+                Some(OsStr::new(if option.starts_with("--thumb") { "ld" } else { "ld.lld" })),
             )
         })
         .unwrap() else {
