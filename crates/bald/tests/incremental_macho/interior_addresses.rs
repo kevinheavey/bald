@@ -340,7 +340,9 @@ fn moved_functions_keep_no_jump_below_their_new_alignment() {
     let library = |align: u32| {
         compile(
             "library",
-            &format!(".text\n.p2align 4\n.globl _check\n_check: ret\n.p2align {align}\n.globl _f\n_f: ret\n.subsections_via_symbols\n"),
+            &format!(
+                ".text\n.p2align 4\n.globl _check\n_check: ret\n.p2align {align}\n.globl _f\n_f: ret\n.subsections_via_symbols\n"
+            ),
         );
     };
     let link = |fresh: bool| {
@@ -371,4 +373,49 @@ fn moved_functions_keep_no_jump_below_their_new_alignment() {
     assert!(address("out", "_f").is_multiple_of(64), "{log}");
     link(true);
     assert!(address("fresh", "_f").is_multiple_of(64));
+}
+
+#[test]
+fn new_got_entries_for_definitions_name_them_in_the_indirect_table() {
+    skip_unless!(have_tools(), "skipping: Mach-O tools unavailable");
+    let dir = tempfile::tempdir().unwrap();
+    let compile = |name: &str, source: &str| {
+        bald_test_support_incremental::compile_asm(dir.path(), "x86_64-apple-macos11", name, source);
+    };
+    compile("fixed", ".text\n.globl _helper\n_helper: ret\n.subsections_via_symbols\n");
+    let link = |fresh: bool| {
+        let output = Command::new(bald_executable())
+            .current_dir(dir.path())
+            .args(bald_test_support_incremental::SERIAL_INCREMENTAL)
+            .args(bald_test_support_incremental::dylib_args("x86_64", "11.0", "/got"))
+            .args(["-o", if fresh { "fresh" } else { "out" }, "fixed.o", "edit.o"])
+            .env("BALD_CACHE", if fresh { "0" } else { "cache" })
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8(output.stderr).unwrap()
+    };
+    // Named entries of `__got`, as otool and debuggers read them.
+    let named = |output: &str| {
+        let dump = Command::new("llvm-objdump")
+            .args(["--macho", "--indirect-symbols"])
+            .arg(dir.path().join(output))
+            .checked_as("dump the indirect symbol table");
+        let dump = String::from_utf8(dump.stdout).unwrap();
+        let got = dump.split("Indirect symbols for (__DATA_CONST,__got)").nth(1).unwrap_or_default();
+        let got = got.split("Indirect symbols for").next().unwrap();
+        (got.lines().filter(|line| line.starts_with("0x")))
+            .filter_map(|line| line.split_whitespace().nth(2).map(str::to_owned))
+            .collect::<Vec<_>>()
+    };
+    compile("edit", ".text\n.globl _edit\n_edit: ret\n.subsections_via_symbols\n");
+    link(false);
+    // A GOT load that cannot relax to a direct address: the patch adds a
+    // local GOT entry for `_helper`.
+    compile("edit", ".text\n.globl _edit\n_edit: addq _helper@GOTPCREL(%rip), %rax\nret\n.subsections_via_symbols\n");
+    let log = link(false);
+    assert!(log.contains("patch-link"), "the relink must patch: {log}");
+    link(true);
+    assert_eq!(named("fresh"), ["_helper"]);
+    assert_eq!(named("out"), named("fresh"), "{log}");
 }

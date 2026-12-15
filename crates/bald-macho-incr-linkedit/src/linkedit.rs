@@ -598,6 +598,41 @@ pub fn rebuild(
             *indirect.get_mut(entry).ok_or("a new entry lies past the indirect symbol table")? = symbol;
         }
     }
+    // New GOT entries for this image's external definitions name them too,
+    // as a full link's do; others stay INDIRECT_SYMBOL_LOCAL.
+    let named: Vec<(&[u8], u64)> = (slots.iter())
+        .filter_map(|slot| match slot {
+            NewSlots::Local(local) => match &local.source {
+                bald_macho_incr_slots::LocalSource::Name(name) if local.got.new => {
+                    Some((name.as_slice(), local.got.at))
+                }
+                bald_macho_incr_slots::LocalSource::Name(_) | bald_macho_incr_slots::LocalSource::Symbol { .. } => None,
+            },
+            NewSlots::Import(_) | NewSlots::Objc { .. } => None,
+        })
+        .collect();
+    if let (false, Some(section)) = (named.is_empty(), table_of("__got")) {
+        let wanted: FxHashMap<&[u8], u64> = named.into_iter().collect();
+        for (index, symbol) in defined.iter().enumerate() {
+            if symbol.n_type & bald_macho_types::N_EXT == 0 {
+                continue;
+            }
+            // Names the changed objects brought are still in `appended`.
+            let name = match symbol.n_strx.checked_sub(used) {
+                Some(at) => appended.get(at as usize..).and_then(|rest| {
+                    let length = rest.iter().position(|&byte| byte == 0)?;
+                    Some(rest[..length].to_vec())
+                }),
+                None => string(overlay, symbol.n_strx),
+            };
+            let Some(name) = name else { continue };
+            if let Some(&address) = wanted.get(name.as_slice()) {
+                let entry = section.reserved1 as usize + ((address - section.addr) / 8) as usize;
+                *indirect.get_mut(entry).ok_or("a new entry lies past the indirect symbol table")? =
+                    new_nlocal + index as u32;
+            }
+        }
+    }
     let indirect: Vec<u8> = indirect.iter().flat_map(|entry| entry.to_le_bytes()).collect();
     // Function starts: the changed objects' old functions out, new ones in.
     let blob = |data: bald_macho_incr_image::image::LinkeditData| {
