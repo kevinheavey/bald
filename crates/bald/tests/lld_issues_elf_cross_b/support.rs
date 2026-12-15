@@ -150,3 +150,13 @@ pub fn symbol_value(file: &Path, name: &str) -> u64 {
 pub fn disassemble(file: &Path, function: &str) -> String {
     view("llvm-objdump", &["-d", "--no-show-raw-insn", &format!("--disassemble-symbols={function}")], file)
 }
+
+/// Whether Bald finds the gold plugin it links ELF bitcode with: macOS's
+/// Homebrew LLVM ships none.
+pub fn gold_plugin() -> bool {
+    let found = bald_test_support_dynamic::elf_dynamic::clang_llvmgold_available();
+    if !found {
+        eprintln!("skipping: clang has no LLVMgold.so for ELF LTO");
+    }
+    found
+}

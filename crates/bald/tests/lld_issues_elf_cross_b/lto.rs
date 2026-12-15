@@ -1,6 +1,6 @@
 //! LTO issues on 32-bit Arm.
 
-use crate::support::{Case, stderr, symbol};
+use crate::support::{Case, gold_plugin, stderr, symbol};
 
 /// LLD #127284: a ThinLTO archive member (`__divmoddi4`) referenced only by
 /// a native archive member (`__aeabi_ldivmod`) that is itself pulled in by a
@@ -9,7 +9,7 @@ use crate::support::{Case, stderr, symbol};
 /// it properly or report it undefined.
 #[test]
 fn lld_127284_post_lto_libcall_reference_is_not_absolute_zero() {
-    let Some(c) = Case::new(&["clang", "llvm-ar", "llvm-readelf"]) else { return };
+    let Some(c) = Case::new(&["clang", "llvm-ar", "llvm-readelf"]).filter(|_| gold_plugin()) else { return };
     let target = "armv7-none-eabi";
     let lto = ["-O2", "-flto=thin"];
     let Some(main) = c.clang(target, "main.c", "volatile long long a, b, r;\nvoid _start(void) { r = a / b; }\n", &lto)
@@ -41,7 +41,7 @@ fn lld_127284_post_lto_libcall_reference_is_not_absolute_zero() {
 /// --fatal-warnings.
 #[test]
 fn lld_137219_thumb_and_armv8_2_bitcode_link_without_triple_warning() {
-    let Some(c) = Case::new(&["clang"]) else { return };
+    let Some(c) = Case::new(&["clang"]).filter(|_| gold_plugin()) else { return };
     let Some(dotprod) = c.compile(
         "clang",
         &["-flto=thin", "-target", "armv8.2-unknown-linux-android26", "-march=armv8.2-a+dotprod"],

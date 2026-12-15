@@ -39,7 +39,17 @@ pub fn clang_targets(target: &str, lto: bool) -> bool {
     if !ok {
         eprintln!("skipping: clang cannot target {target}");
     }
-    ok
+    ok && (!lto || gold_plugin())
+}
+
+/// Whether Bald finds the gold plugin it links ELF bitcode with: macOS's
+/// Homebrew LLVM ships none.
+pub fn gold_plugin() -> bool {
+    let found = bald_test_support_dynamic::elf_dynamic::clang_llvmgold_available();
+    if !found {
+        eprintln!("skipping: clang has no LLVMgold.so for ELF LTO");
+    }
+    found
 }
 
 pub fn write(t: &TestDir, name: &str, text: &str) {
