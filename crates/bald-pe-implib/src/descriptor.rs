@@ -174,9 +174,6 @@ pub(crate) fn object(machine: u16, sections: &[Section<'_>], symbols: &[Symbol<'
             strings.extend_from_slice(name);
             strings.push(0);
         }
-        if name.starts_with(b"__nm_") {
-            Le::put_at(&mut record, 8, 2u32);
-        }
         Le::put_at(&mut record, 12, section);
         record[16] = class;
         out.extend_from_slice(&record);
