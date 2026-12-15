@@ -27,11 +27,38 @@ pub struct Context<'a, 'data> {
     pub definitions: &'a NameMap<'data, Def>,
     pub local_rvas: &'a [Vec<u64>],
     pub output_sections: &'a [OutSec],
+    /// `section_starts(output_sections)`.
+    pub section_starts: &'a [u64],
     pub image_base: u64,
     pub fallback: &'a Fallback<'a>,
 }
 
+/// Where each header number's section starts, indexed by number. A merged
+/// source section keeps its own RVA (its destination's plus the merge
+/// offset) under its destination's number, so the destination is the
+/// lowest RVA that number names. Section-relative offsets (SECREL, PDB
+/// publics) count from there, as image relocations do from the canonical
+/// section.
+pub fn section_starts(output_sections: &[OutSec]) -> Vec<u64> {
+    let count = output_sections.iter().map(OutSec::number).max().map_or(0, usize::from);
+    let mut starts = vec![u64::MAX; count + 1];
+    for section in output_sections {
+        let start = &mut starts[usize::from(section.number())];
+        *start = (*start).min(section.rva);
+    }
+    starts
+}
+
 impl<'a> Context<'a, '_> {
+    /// `output`'s RVA, or for a merged source its destination's: where
+    /// offsets in the header section it is numbered as count from.
+    pub fn section_start(&self, output: &OutSec) -> u64 {
+        match output.number() {
+            0 => output.rva,
+            number => self.section_starts.get(usize::from(number)).copied().unwrap_or(output.rva).min(output.rva),
+        }
+    }
+
     /// One object's local symbol RVAs and section placements; `state` names
     /// the consumer in the error for a missing object.
     pub fn object(
@@ -117,7 +144,10 @@ pub fn relocate(
         let output = out.map(|id| &context.output_sections[id.index()]);
         let section_offset = output
             .map(|section| {
-                target.rva.checked_sub(section.rva).context("debug relocation target precedes its PE section")
+                target
+                    .rva
+                    .checked_sub(context.section_start(section))
+                    .context("debug relocation target precedes its PE section")
             })
             .transpose()?;
         match (object.header.machine, reloc.rtype) {
