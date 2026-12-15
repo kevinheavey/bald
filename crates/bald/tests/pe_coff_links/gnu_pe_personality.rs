@@ -381,6 +381,12 @@ fn gnu_out_implib_names_data_exports_for_auto_import() {
     let symbols = archive_symbols("i686", &t.path("libd.a"));
     assert!(symbols.iter().any(|symbol| symbol == "__imp__var"), "{symbols:?}");
     assert!(symbols.iter().any(|symbol| symbol == "__nm__var"), "GNU's auto-import name symbol: {symbols:?}");
+    // It names the hint/name entry itself, which GNU's direct and v1
+    // fixups use as the import's name RVA: value 0, not past the hint.
+    let table = Command::new("i686-w64-mingw32-objdump").arg("-t").arg(t.path("libd.a")).checked_output();
+    let table = String::from_utf8_lossy(&table.stdout);
+    let line = table.lines().find(|line| line.ends_with(" __nm__var")).expect("__nm__var in the symbol table");
+    assert!(line.ends_with(" 0x00000000 __nm__var"), "{line}");
 }
 
 /// GNU ld names an `--out-implib` library's descriptor and DLL-name symbols
