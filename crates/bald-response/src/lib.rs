@@ -475,13 +475,9 @@ impl Arguments {
             tokens.iter().position(|token| token == bald_native_argv::HEADER).expect("native transport header");
         tokens.remove(header);
         if !self.native_argv {
-            for index in 0..self.expanded.len() {
-                if let Some(literal) = bald_native_argv::escape_response(self.text(self.expanded[index])) {
-                    self.expanded[index] = self.push_joined(&[literal])[0];
-                }
-            }
-            let header = self.push_joined(&[bald_native_argv::HEADER])[0];
-            self.expanded.insert(0, header);
+            let mut expanded = std::mem::take(&mut self.expanded);
+            self.escape(&mut expanded);
+            self.expanded = std::iter::once(self.push_joined(&[bald_native_argv::HEADER])[0]).chain(expanded).collect();
             self.native_argv = true;
         }
         Ok((self.push_joined(&tokens), depth + 1))
