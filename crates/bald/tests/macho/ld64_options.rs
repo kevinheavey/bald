@@ -2228,6 +2228,28 @@ fn unknown_undefined_treatment_falls_back_to_error() {
     assert!(error.contains("defaulting to 'error'") && error.contains("_foo"), "{error}");
 }
 
+/// ld64.lld reports option warnings while parsing, so a link that then fails
+/// to open an input still shows them; Bald reported them only after loading
+/// the inputs and dropped them when that failed.
+#[test]
+fn option_warnings_survive_an_input_failure() {
+    let Some((t, stub, main)) = stub_object("warned.c", "int main(void) { return 0; }\n") else {
+        return;
+    };
+    let output = uncached(bald_test_support_base::bald_executable())
+        .args(["-flavor", "darwin", "-arch", "arm64", "-platform_version", "macos", "11.0", "11.0"])
+        .args(["-undefined", "bogus", "--icf=bogus", "-o"])
+        .arg(t.path("warned.out"))
+        .args([&main, &stub, &t.path("missing.o")])
+        .output()
+        .unwrap();
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{error}");
+    assert!(error.contains("unknown -undefined TREATMENT 'bogus'"), "{error}");
+    assert!(error.contains("unknown --icf=OPTION `bogus'"), "{error}");
+    assert!(error.contains("missing.o"), "{error}");
+}
+
 /// ld64 and ld64.lld look for an absolute input that is not a `.o` under
 /// each `-syslibroot` in turn and take the first that exists, as a plain
 /// input or a `-force_load` value; Bald opened the path as written ("cannot

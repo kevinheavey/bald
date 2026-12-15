@@ -100,7 +100,12 @@ pub fn validate_renames(args: &MachoArgs, diagnostics: &Diagnostics) -> Result<(
 }
 
 /// Report option warnings on full links; retained links replay their diagnostics.
+/// They come before loading inputs, as ld64.lld reports them while parsing, so
+/// a link that later fails, or that only emits LTO output, still shows them.
 pub fn warn_ignored_options(diagnostics: &Diagnostics, args: &MachoArgs, shared: bool) {
+    for warning in &args.warnings {
+        diagnostics.warn(format_args!("{warning}"));
+    }
     if args.dead_strippable_dylib && (!shared || args.bundle) {
         diagnostics.warn(format_args!("-mark_dead_strippable_dylib: ignored, only has effect with -dylib"));
     }
@@ -211,9 +216,6 @@ pub fn apply(
     missing_autolinks: &[String],
     objects: &[bald_macho_input::MachoObject<'_>],
 ) -> Result<Ld64> {
-    for warning in &args.warnings {
-        diagnostics.warn(format_args!("{warning}"));
-    }
     let executable = matches!(kind, OutputKind::Executable);
     // As lld: ld64 ignores -no_pie for arm64, which is always PIE, and a
     // dylib or bundle is position-independent whatever is asked.
