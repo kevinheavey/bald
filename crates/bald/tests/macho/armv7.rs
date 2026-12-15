@@ -280,3 +280,26 @@ fn armv7_thread_local_descriptors_hold_template_offsets() {
         assert_eq!(offsets, expected, "{name}");
     }
 }
+
+/// Position-independent armv7 code reaches a static through a scattered
+/// SECTDIFF (`movw/movt` of `counter - (Lpc + 4)`), whose target is an
+/// address, not a section ordinal. `-dead_strip` used to see no edge to
+/// `__data` and stripped it, failing the link.
+#[test]
+fn armv7_dead_strip_keeps_section_difference_targets() {
+    let Some(t) = Md::with_tools() else { return };
+    let stub = system_stub(&t, "dyld_stub_binder");
+    let input = t.compile(
+        &["clang", "-target", "armv7-apple-ios9"],
+        "counter.c",
+        "static int counter = 5;\nint main(void) { return ++counter; }\n",
+        &["-O2"],
+    );
+    let exe = t.link_to_ok(
+        "app",
+        &[&input, &stub],
+        &["-arch", "armv7", "-platform_version", "ios", "9.0", "9.0", "-dead_strip"],
+    );
+    let bytes = std::fs::read(&exe).unwrap();
+    assert_eq!(word(section(&bytes, "__data").1, 0), 5);
+}

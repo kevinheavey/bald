@@ -65,6 +65,18 @@ impl MachoObject<'_> {
                 s.n_value == address && s.is_defined_sect() && s.n_desc & bald_macho_types::N_ARM_THUMB_DEF != 0
             })
     }
+
+    /// The non-empty input section (atom) holding the in-object `address`:
+    /// what a scattered ARM relocation, which carries an address rather
+    /// than a section ordinal, refers to.
+    pub fn section_containing(&self, address: u64) -> Option<bald_macho_ids::InputSectionId> {
+        self.sections
+            .iter()
+            .position(|section| {
+                section.size > 0 && (section.addr..section.addr.saturating_add(section.size)).contains(&address)
+            })
+            .map(bald_macho_ids::InputSectionId::from_usize_unchecked)
+    }
 }
 impl MachoSection {
     pub fn extras_mut(&mut self) -> &mut SectionExtras {
