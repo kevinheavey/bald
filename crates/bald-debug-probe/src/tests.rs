@@ -150,3 +150,25 @@ fn many_sections_are_read_from_the_end() {
         assert_eq!(probe(&without), Some(false), "{target}");
     }
 }
+
+/// LTO objects: bare bitcode, and the wrapper Darwin targets use.
+#[test]
+fn bitcode_reports_its_debug_information() {
+    let dir = tempfile::tempdir().unwrap();
+    for target in ["x86_64-linux-gnu", "wasm32-unknown-unknown", "arm64-apple-macos11"] {
+        for lto in ["-flto", "-flto=thin"] {
+            let name = format!("{}{}", target.replace('-', "_"), lto.len());
+            let (Some(with), Some(lines), Some(without)) = (
+                object(dir.path(), &format!("{name}_g"), target, &[lto, "-g"]),
+                object(dir.path(), &format!("{name}_lines"), target, &[lto, "-gline-tables-only"]),
+                object(dir.path(), &name, target, &[lto, "-g0"]),
+            ) else {
+                eprintln!("skipping {target}: no clang for it");
+                continue;
+            };
+            assert_eq!(probe(&with), Some(true), "{target} {lto}");
+            assert_eq!(probe(&lines), Some(true), "{target} {lto}");
+            assert_eq!(probe(&without), Some(false), "{target} {lto}");
+        }
+    }
+}

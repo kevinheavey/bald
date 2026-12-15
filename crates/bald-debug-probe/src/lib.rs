@@ -104,7 +104,8 @@ pub fn startup_object(path: &Path) -> bool {
 }
 
 /// Whether one object's sections include debug information: `None` when it
-/// is not an ELF, Mach-O or COFF object, or its headers cannot be read.
+/// is not an ELF, Mach-O, COFF, WebAssembly or LLVM bitcode object, or its
+/// headers cannot be read.
 pub fn object_debug_info(file: &mut (impl Read + Seek)) -> Option<bool> {
     let mut head = [0u8; 64];
     let len = read_up_to(file, &mut head)?;
@@ -113,6 +114,8 @@ pub fn object_debug_info(file: &mut (impl Read + Seek)) -> Option<bool> {
         elf(file, head)
     } else if head.starts_with(b"\0asm\x01\0\0\0") {
         wasm(file)
+    } else if head.starts_with(b"BC\xC0\xDE") || head.starts_with(&0x0b17_c0de_u32.to_le_bytes()) {
+        bitcode(file)
     } else if let Some(magic) = head.get(..4) {
         match u32::from_le_bytes(magic.try_into().ok()?) {
             0xfeed_facf => macho::<true>(file, head),
@@ -378,6 +381,24 @@ impl Fields {
     }
     fn u64(self, data: &[u8], at: usize) -> Option<u64> {
         self.bytes(data, at).map(u64::from_le_bytes)
+    }
+}
+
+/// Bitcode larger than this is not searched whole: `None` unless its first
+/// part settles it.
+const BITCODE_SCAN: u64 = 16 << 20;
+
+/// An LLVM bitcode module (bare or in its wrapper) built with debug
+/// information names the `Debug Info Version` module flag, which its
+/// metadata string table holds verbatim (about a tenth of the way in).
+fn bitcode(file: &mut (impl Read + Seek)) -> Option<bool> {
+    file.seek(SeekFrom::Start(0)).ok()?;
+    let mut bytes = Vec::new();
+    file.take(BITCODE_SCAN).read_to_end(&mut bytes).ok()?;
+    if memchr::memmem::find(&bytes, b"Debug Info Version").is_some() {
+        Some(true)
+    } else {
+        (bytes.len() as u64 != BITCODE_SCAN).then_some(false)
     }
 }
 
