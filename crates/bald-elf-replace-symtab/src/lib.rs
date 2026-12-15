@@ -353,7 +353,17 @@ pub fn rewrite(
         globals.push(Symbol { name: offset, info: (binding << 4) | kind, ..Symbol::default() });
     }
     let gnu = |symbol: &Symbol| symbol.binding() == bald_elf_types::STB_GNU_UNIQUE || symbol.kind() == 10;
-    let gnu_abi = (bindings.hidden != Hidden::Local).then(|| par.iter(&locals).chain(&globals).any(gnu));
+    // A GNU link marks the image by its table's symbols. LLD's marks it by
+    // any loaded input's, kept or not: each changed object's count too, and
+    // a symbol the table has came from an input that has it.
+    let inputs = || {
+        let input = |symbol: &bald_elf_replace_elf::Symbol| {
+            symbol.binding() == bald_elf_types::STB_GNU_UNIQUE || symbol.kind() == bald_elf_types::STT_GNU_IFUNC
+        };
+        objects.iter().any(|(object, _)| object.symbols.iter().any(input))
+    };
+    let tabled = || par.iter(&locals).chain(&globals).any(gnu);
+    let gnu_abi = Some(if bindings.hidden == Hidden::Local { inputs() || tabled() } else { tabled() });
     let first = u32::try_from(locals.len() + 1).map_err(|_| "too many symbols")?;
     // Encoded on every core too: a million entries took one 10 ms.
     let width = Symbol::default().encode().len();
