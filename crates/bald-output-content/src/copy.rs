@@ -156,6 +156,7 @@ impl MergeWriter<'_> {
                     (first_chunk, end_chunk),
                     (chunks, true),
                     digest.early_partials,
+                    digest.drop_pages,
                 );
             }
         });
@@ -251,6 +252,7 @@ impl OrderedCopy<'_, '_, '_> {
             end_chunk,
             chunks,
             digest.early_partials,
+            digest.drop_pages,
         );
     }
 }
@@ -336,6 +338,12 @@ pub(super) fn run<'a>(
         // Jobs pad their own gaps, so executable sections need no separate
         // code-fill pass over bytes the jobs just wrote.
         let arch = layout.relocation.arch;
+        // A job clears the gaps on either side of its bytes: those are its
+        // piece of a chunk the gate hashes once every writer is done.
+        let piece = |job: &Job, gap: JobGap| (job.output.start() - gap.leading(), job.output.end() + gap.trailing());
+        if let Some(gate) = gate {
+            gate.register(request.plan.jobs.iter().zip(request.plan.job_gaps).map(|(job, &gap)| piece(job, gap)));
+        }
         par.iter(request.plan.spans).for_each_par(|par, span| {
             let section = &layout.relocation.outsecs[span.output_section];
             let code = (section.flags & SHF_EXECINSTR != 0)
@@ -348,6 +356,9 @@ pub(super) fn run<'a>(
                 // SAFETY: validate_jobs and validate_reused_gaps proved the
                 // source lengths and the disjoint output/gap ranges above.
                 unsafe { writer.run(par, job, Some((gap, code)), None) };
+                if let Some(gate) = gate {
+                    gate.piece_done(piece(job, gap));
+                }
             });
         });
     } else if let Some(chunk_bytes) = request.plan.ordered_chunk_bytes {
