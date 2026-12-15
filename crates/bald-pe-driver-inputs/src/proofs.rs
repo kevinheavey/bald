@@ -1,13 +1,52 @@
 // Run the driver's request selection and complete optional scan. Each input
-// supplies one decoded symbol or archive index entry. Use exact byte sets
-// instead of modeling the hash table, and leave /INCLUDEGLOB empty.
-type Result<T> = std::result::Result<T, ()>;
+// supplies one decoded symbol or archive index entry. Model library names
+// with an exact byte set and leave /INCLUDEGLOB empty.
+type Result<T> = ::std::result::Result<T, ()>;
 
 mod bald_par {
     pub struct Par;
 }
 
+// One input supplies at most one match. Keep the exact name and index,
+// and check that the production scan never needs a second key.
+mod std {
+    pub mod collections {
+        pub mod hash_map {
+            use super::super::super::rustc_hash::FxHashMap;
+
+            pub enum Entry<'a> {
+                Occupied(&'a FxHashMap<Vec<u8>, usize>),
+                Vacant(&'a mut FxHashMap<Vec<u8>, usize>),
+            }
+        }
+    }
+}
+
 mod rustc_hash {
+    use super::std::collections::hash_map::Entry;
+
+    #[derive(Default)]
+    pub struct FxHashMap<K, V>(Option<K>, Option<V>);
+
+    impl FxHashMap<Vec<u8>, usize> {
+        pub fn entry(&mut self, name: Vec<u8>) -> Entry<'_> {
+            if let Some(first) = &self.0 {
+                assert!(*first == name);
+                return Entry::Occupied(self);
+            }
+            self.0 = Some(name);
+            Entry::Vacant(self)
+        }
+
+        pub fn get(&self) -> &usize {
+            self.1.as_ref().unwrap()
+        }
+
+        pub fn insert(&mut self, index: usize) {
+            assert!(self.1.replace(index).is_none());
+        }
+    }
+
     #[derive(Default)]
     pub struct FxHashSet(Option<u8>);
     impl FxHashSet {
@@ -86,6 +125,15 @@ include!("optional.rs");
 
 #[kani::proof]
 #[kani::unwind(3)]
+fn names_only_wrapper_keeps_the_object_name() {
+    let roots: &[&[u8]] = &[b"x"];
+    let object = [0, b'x', 2, 1];
+    let names = optional_includes(&bald_par::Par, (roots, roots), &[], &[&object]).unwrap();
+    assert!(names.len() == 1 && names[0].as_slice() == b"x");
+}
+
+#[kani::proof]
+#[kani::unwind(3)]
 fn driver_roots_respect_definition_and_input_kind() {
     let (lld, archive): (bool, bool) = kani::any();
     let (name, requested, class, section): (u8, u8, u8, u8) = kani::any();
@@ -99,7 +147,7 @@ fn driver_roots_respect_definition_and_input_kind() {
     let prefix = [String::from("x")];
     // Keep the collected vector length concrete on each branch.
     let includes = |options: &[String]| {
-        driver_optional_includes(&bald_par::Par, lld, options, std::iter::once(root.as_slice()), &[], &[&input])
+        driver_optional_includes(&bald_par::Par, lld, options, ::std::iter::once(root.as_slice()), &[], &[&input])
             .unwrap()
     };
     let roots = if extra { includes(&prefix) } else { includes(&[]) };
@@ -110,8 +158,9 @@ fn driver_roots_respect_definition_and_input_kind() {
     assert!(roots.len() == usize::from(expected));
     if expected {
         assert!(roots[0].0.as_slice() == [name]);
+        assert!(roots[0].1 == !archive);
     }
-    std::mem::forget(roots);
+    ::std::mem::forget(roots);
     kani::cover!(!archive && expected && section == 1, "GNU -u keeps a plain object definition");
     kani::cover!(!archive && lld && requested_here && class == 2 && section == 1, "LLD skips the same definition");
     kani::cover!(!archive && !lld && !requested_here && class == 2 && section == 1, "other external definition");
