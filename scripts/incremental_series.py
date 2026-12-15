@@ -75,6 +75,50 @@ SERIES = {
         'check': ['check', '--isolated', '--no-cache', '--select', 'ALL', '--preview', '--exit-zero',
                   '--output-format', 'concise', 'crates/ruff_linter/resources/test/fixtures'],
     },
+    # rust-analyzer's master over 100 merges in December 2026 (dev profile,
+    # `debug = 1`, a binary of about 490 MB). The checks highlight and
+    # parse two of its own sources.
+    'rust-analyzer-2026-12': {
+        'script': 'cargo',
+        'repository': 'https://github.com/rust-lang/rust-analyzer',
+        'base': '5bb92100eca3380488166e05b1bf4c9d2600cd5f',
+        'head': '1954aeb28d461e53475d553cc1a6dd46847be8f8',
+        'commits': 100,
+        'fetch': 'master',
+        'build': ['build', '--bin', 'rust-analyzer', '-p', 'rust-analyzer'],
+        'binary': 'rust-analyzer',
+        'check': [{'args': ['highlight'], 'stdin': 'crates/syntax/src/ast/make.rs'},
+                  {'args': ['parse'], 'stdin': 'crates/hir-ty/src/infer/expr.rs'}],
+    },
+    # typst's main branch over 100 commits in December 2026 (dev profile
+    # with full debug information, a binary of about 1 GB). The check
+    # compiles scripts/series-checks/typst.typ to SVG.
+    'typst-2026-12': {
+        'script': 'cargo',
+        'repository': 'https://github.com/typst/typst',
+        'base': 'cad66a6c688635bda6f93e8619f166c7700b8fed',
+        'head': '1af45c6794f447ea298468aaf4fe651997987d3d',
+        'commits': 100,
+        'fetch': 'main',
+        'build': ['build', '--bin', 'typst', '-p', 'typst-cli'],
+        'binary': 'typst',
+        'check': [{'args': ['compile', '--format', 'svg', '-', '-'], 'stdin': '@series-checks/typst.typ'}],
+    },
+    # CMake's master over 100 merges in December 2026: a Debug (-g) build
+    # of the `cmake` binary with Clang and Ninja. The checks print the full
+    # help and run scripts/series-checks/cmake.cmake.
+    'cmake-2026-12': {
+        'script': 'cmake',
+        'repository': 'https://github.com/Kitware/CMake',
+        'base': '61a2bd8a8736861f39379bb2b3cbb7a23454a14b',
+        'head': '1223847d21bc06d60e13312dab1ad1f467b9611d',
+        'commits': 100,
+        'fetch': 'master',
+        'configure': ['-DCMAKE_BUILD_TYPE=Debug', '-DBUILD_TESTING=OFF'],
+        'target': 'cmake',
+        'binary': 'cmake',
+        'check': [['--help-full'], ['-P', '@series-checks/cmake.cmake']],
+    },
 }
 
 
