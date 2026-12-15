@@ -20,8 +20,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from kani_coverage import INCOMPLETE
-from kani import (ARRAY_CRATES, EXPLICIT_ARRAYS, KANI_VERSION, PE_PADDING_BOUNDS, ROOT, balanced_shards,
-                  harness_options, installed_version, kani_environment, mutation_groups)
+from kani import (ARRAY_CRATES, EXPLICIT_ARRAYS, KANI_VERSION, MINISAT, MINISAT_CRATES, PE_PADDING_BOUNDS, ROOT,
+                  balanced_shards, harness_options, installed_version, kani_environment, mutation_groups)
 
 
 @dataclass(frozen=True)
@@ -169,6 +169,8 @@ def verify(root, env, command, case):
         cmd.extend(PE_PADDING_BOUNDS)
     elif crate in {"bald-elf-replace-relr", "bald-output-dyn-relocs"}:
         cmd.extend(["-Z", "unstable-options", "--cbmc-args", "--object-bits", "11"])
+    elif crate in MINISAT_CRATES:
+        cmd.extend(MINISAT)
     elif crate in ARRAY_CRATES:
         cmd.extend(EXPLICIT_ARRAYS)
     elif case.harness == "directory_recovers_each_byte":
@@ -239,8 +241,8 @@ def replay_batch(root, cases):
 
 
 def parallel_batches(cases):
-    # X196 and X213 can each use over 4 GiB. Run them alone like
-    # response expansion and the trace-heavy directory and lookup proofs.
+    # Keep the largest solver jobs isolated. Even with MiniSat, X196
+    # can use 3 GiB on its own.
     exclusive = {
         "bald-response", "bald-pdb-msf", "bald-layout-dyn-gnu-order", "bald-wasm-types", "bald-args-parse-b",
     }

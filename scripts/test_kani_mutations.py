@@ -63,10 +63,10 @@ class Mutations(unittest.TestCase):
         self.assertEqual(len({(c.proof, c.harness) for c in composed}), 213)
         planner = runpy.run_path(str(Path(__file__).with_name("kani-changes.py")))
         selected = {"crates": planner["crates_with_proofs"](), "mutations": sorted(cases)}
-        jobs = planner["matrix"](selected, cases, full_review=True)["include"]
+        jobs = planner["matrix"](selected, cases)["include"]
+        self.assertEqual(len(jobs), 18)
         for kind, names in selected.items():
             groups = [job["targets"].split() for job in jobs if job["kind"] == kind]
-            self.assertEqual(len(groups), 10 if kind == "crates" else 8)
             self.assertCountEqual([name for group in groups for name in group], names)
             if kind == "mutations":
                 for group in groups:

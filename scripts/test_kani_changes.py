@@ -242,12 +242,42 @@ class Selection(unittest.TestCase):
 
     def test_fast_checks_share_a_runner_when_the_other_kind_dominates(self):
         selection = {"crates": ["dev"], "mutations": list(self.cases)}
-        with patch.dict(MUTATION_SECONDS, {"client": 150, "outside": 90, "other": 20}):
+        with patch.dict(MUTATION_SECONDS, {"client": 150, "outside": 140, "other": 130}):
             jobs = selector["matrix"](selection, self.cases)["include"]
             self.assertEqual([j["targets"] for j in jobs], ["dev", "X1", "X1.width Y2"])
             with patch.dict(CRATE_SECONDS, {"dev": 800}):
                 jobs = selector["matrix"](selection, self.cases)["include"]
             self.assertEqual([j["targets"] for j in jobs], ["dev", "X1 X1.width Y2"])
+
+    def test_mutation_estimate_includes_serial_work_and_the_slower_worker(self):
+        cases = {**self.cases, "heavy": self.case("heavy", "base", "bald-response")}
+        times = {"bald-response": 100, "client": 80, "outside": 50, "other": 20}
+        plan = selector["mutation_plan"]
+        with patch.dict(MUTATION_SECONDS, times):
+            self.assertEqual(plan(cases, 1)[0], 360)
+            self.assertEqual(plan(cases, 2), (200, [["heavy"], ["X1", "X1.width", "Y2"]]))
+
+    def test_original_packing_can_keep_both_workers_busy(self):
+        cases = {**self.cases, "A": self.case("A", "base", "bald-response"),
+                 "B": self.case("B", "base", "bald-pdb-msf")}
+        # The two exclusive groups fit on one runner. Splitting them
+        # leaves A on the same runner as the longest shared group.
+        times = {"bald-response": 30, "bald-pdb-msf": 40, "client": 10, "outside": 20, "other": 50}
+        with patch.dict(MUTATION_SECONDS, times):
+            self.assertEqual(selector["mutation_plan"](cases, 2), (140, [["Y2", "X1.width", "X1"], ["B", "A"]]))
+
+    def test_large_batches_shift_runners_toward_the_slower_kind(self):
+        cases = {str(i): self.case(str(i), "base", f"proof-{i}") for i in range(54)}
+        suites = [case.harness for case in cases.values()]
+        selection = {"crates": suites, "mutations": list(cases)}
+        for proof, replay in [(100, 10), (10, 100)]:
+            with patch.dict(CRATE_SECONDS, dict.fromkeys(suites, proof)), patch.dict(
+                MUTATION_SECONDS, dict.fromkeys(suites, replay)
+            ):
+                jobs = selector["matrix"](selection, cases)["include"]
+            self.assertEqual(len(jobs), 18)
+            slower = "crates" if proof > replay else "mutations"
+            self.assertGreater(sum(job["kind"] == slower for job in jobs), 9)
 
     def test_already_fast_shards_do_not_get_slower_to_save_a_runner(self):
         selection = {"crates": [f"test-{i}" for i in range(7)], "mutations": []}
