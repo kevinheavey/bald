@@ -10,6 +10,8 @@ use bald_par::Once;
 use rustc_hash::FxHashMap;
 use std::sync::Arc;
 type AddressRanges = Arc<Vec<Once<Vec<(u64, u64, usize)>>>>;
+/// Each object's defined symbol addresses, with whether each is Thumb code.
+type SymbolModes = Arc<Vec<Once<Vec<(u64, bool)>>>>;
 
 pub fn final_addr(out_secs: &[OutSec], placements: &MachoPlacements, objects: &[MachoObject], def: Def) -> u64 {
     match def {
@@ -44,7 +46,7 @@ pub struct SectionIndex<'a> {
     objects: &'a [MachoObject<'a>],
     ranges: AddressRanges,
     // Only ARM links need a symbol lookup for section-relative pointers.
-    thumb: Arc<Vec<Once<Vec<u64>>>>,
+    thumb: SymbolModes,
 }
 
 impl<'a> SectionIndex<'a> {
@@ -58,22 +60,28 @@ impl<'a> SectionIndex<'a> {
     }
 
     /// ARM relocations may refer to a function by input address only. Index
-    /// each defining object's Thumb symbols once, even for many call sites.
+    /// each defining object's symbols once, even for many call sites.
     pub fn is_thumb(&self, object: ObjectId, value: u64) -> bool {
-        let Some(cell) = self.thumb.get(object.index()) else {
-            return false;
-        };
-        let addresses = cell.get_or_init(|| {
-            let mut addresses: Vec<_> = self.objects[object.index()]
+        self.mode(object, value) == Some(true)
+    }
+
+    /// Whether a defined symbol at `value` is Thumb code, or `None` when no
+    /// symbol is defined there. A symbol marks Thumb with `N_ARM_THUMB_DEF`.
+    pub fn mode(&self, object: ObjectId, value: u64) -> Option<bool> {
+        let cell = self.thumb.get(object.index())?;
+        let symbols = cell.get_or_init(|| {
+            let mut symbols: Vec<_> = self.objects[object.index()]
                 .symbols
                 .iter()
-                .filter(|s| s.is_defined_sect() && s.n_desc & bald_macho_types::N_ARM_THUMB_DEF != 0)
-                .map(|s| s.n_value)
+                .filter(|s| s.is_defined_sect())
+                .map(|s| (s.n_value, s.n_desc & bald_macho_types::N_ARM_THUMB_DEF != 0))
                 .collect();
-            addresses.sort_unstable();
-            addresses
+            // Aliases at one address sort Thumb last, which the lookup takes.
+            symbols.sort_unstable();
+            symbols
         });
-        addresses.binary_search(&value).is_ok()
+        let at = symbols.partition_point(|&(address, _)| address <= value).checked_sub(1)?;
+        (symbols[at].0 == value).then_some(symbols[at].1)
     }
 
     pub fn addr_in_input_section(

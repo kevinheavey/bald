@@ -177,7 +177,10 @@ pub fn apply(
                         (target()? + addend, thumb_symbol(id))
                     }
                 } else {
-                    (local(operand)?, thumb != was_blx)
+                    // The assembler leaves a local call's opcode as written:
+                    // the mode of the function it names decides the opcode.
+                    let mode = ctx.sections.mode(object, operand as u64);
+                    (local(operand)?, mode.unwrap_or(thumb != was_blx))
                 };
                 let new_pc = branch_pc(p + bias, thumb, target_thumb);
                 let disp = dest - new_pc;
