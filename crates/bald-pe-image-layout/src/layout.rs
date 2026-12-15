@@ -339,7 +339,17 @@ pub fn append_base_relocations(
         has_raw: true,
         initialized_size: None,
     });
-    prepared.order.push(OutputSectionId::from_usize_unchecked(prepared.outsecs.len() - 1));
+    let id = OutputSectionId::from_usize_unchecked(prepared.outsecs.len() - 1);
+    // Section headers must ascend by address: an explicitly addressed
+    // `.reloc` below other sections goes between them, as GNU ld puts it,
+    // and the sections after it are renumbered.
+    match prepared.order.iter().position(|other| prepared.outsecs[other.index()].rva > rva) {
+        Some(at) if layout.explicit_reloc.is_some() => {
+            prepared.order.insert(at, id);
+            number_sections(prepared)?;
+        }
+        _ => prepared.order.push(id),
+    }
     file.resize::<0>(output_size.max(file.len()));
     let end = output_offset.checked_add(bytes.len()).context("PE relocation output range overflows usize")?;
     file.get_mut(output_offset..end).context("PE relocation output range exceeds the image")?.copy_from_slice(&bytes);
