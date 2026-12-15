@@ -25,13 +25,9 @@ pub fn report(objects: &[MachoObject], live: &LiveSections, wanted: &[String]) -
             loop {
                 let object = &objects[atom.object().index()];
                 let label = if depth == 0 { name } else { atom_name(object, atom).unwrap_or(name) };
-                text.push_str(&format!(
-                    "{:indent$}{} from {}\n",
-                    "",
-                    String::from_utf8_lossy(label),
-                    display_path(&object.name),
-                    indent = depth * 2
-                ));
+                // A format width tops out at u16::MAX; a chain can go deeper.
+                text.extend(std::iter::repeat_n(' ', depth * 2));
+                text.push_str(&format!("{} from {}\n", String::from_utf8_lossy(label), display_path(&object.name)));
                 depth += 1;
                 match live.parent(atom) {
                     Some(parent) if depth <= atoms => atom = parent,

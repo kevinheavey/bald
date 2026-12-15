@@ -81,3 +81,33 @@ fn malformed_surviving_cie_pointer_preserves_input_for_validation() {
     bald_test_support_par::par(|par| prune_eh_frame(par, &mut objects, |_| true));
     assert_eq!(objects[0].section_bytes(&objects[0].sections[0]), bytes);
 }
+
+/// A relocated field that runs past its record's end would be rewritten
+/// where a dropped record was, beyond the pruned section: such input is
+/// left as it was for later validation, never read out of bounds.
+#[test]
+fn fields_crossing_into_a_dropped_record_leave_the_section_unchanged() {
+    let mut bytes = [12u32.to_le_bytes().as_slice(), &[0; 12]].concat();
+    // Three FDEs: dropped, live, dropped. Each is 32 bytes with its CIE
+    // pointer at +4 and function field at +8.
+    for pointer in [20u32, 52, 84] {
+        bytes.extend_from_slice(&28u32.to_le_bytes());
+        bytes.extend_from_slice(&pointer.to_le_bytes());
+        bytes.extend_from_slice(&[0; 24]);
+    }
+    let relocs = vec![
+        RelocationInfo { r_address: 24, r_info: 1 | (3 << 25) },
+        RelocationInfo { r_address: 56, r_info: 2 | (3 << 25) },
+        // An 8-byte SUBTRACTOR pair 4 bytes before the live FDE's end.
+        RelocationInfo { r_address: 76, r_info: 1 | (3 << 25) | (u32::from(X86_64_RELOC_SUBTRACTOR) << 28) },
+        RelocationInfo { r_address: 76, r_info: 2 | (3 << 25) },
+        RelocationInfo { r_address: 88, r_info: 1 | (3 << 25) },
+    ];
+    let coordinates = |relocs: &[RelocationInfo]| relocs.iter().map(|r| (r.r_address, r.r_info)).collect::<Vec<_>>();
+    let expected = coordinates(&relocs);
+    let mut objects = [object(bytes.clone(), relocs, CPU_TYPE_X86_64, 3)];
+    bald_test_support_par::par(|par| prune_eh_frame(par, &mut objects, |atom| atom.section().index() == 1));
+    let section = &objects[0].sections[0];
+    assert_eq!(objects[0].section_bytes(section), bytes);
+    assert_eq!(coordinates(&section.relocs), expected);
+}

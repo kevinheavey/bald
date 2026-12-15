@@ -101,6 +101,15 @@ pub fn prune_eh_frame(
                 entries.partition_point(|&(_, end, _)| end <= address)
             })
             .collect();
+        // A field that runs past its record's end would be rewritten where
+        // the next record was: leave such a section exactly as it was.
+        let straddles = relocs.iter().zip(&reloc_entries).any(|(r, &k)| {
+            entries.get(k).is_some_and(|&(_, end, _)| r.r_address as usize + r.field_width() > end)
+        });
+        if straddles {
+            obj.sections[si].relocs = relocs;
+            return;
+        }
         let mut function_relocs = vec![None; entries.len()];
         for (index, (r, &entry)) in relocs.iter().zip(&reloc_entries).enumerate() {
             if let Some(start) = (r.r_address as usize).checked_sub(8)
