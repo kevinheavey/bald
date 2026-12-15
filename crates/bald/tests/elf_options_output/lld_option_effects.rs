@@ -280,6 +280,34 @@ fn lld_trace_symbol_reports_lazy_and_command_line_references() {
     assert!(text.contains("<internal>: reference to foo"), "-y foo:\n{text}");
 }
 
+/// LLD 23 enters a member's definitions in symbol order and extracts it at
+/// the first one already demanded, so a traced definition before that one
+/// is still reported lazy first: `-u qux -y baz` on a member defining `baz`
+/// then `qux` prints `lazy definition of baz`, then `definition of baz`.
+#[test]
+fn lld_trace_symbol_reports_lazy_definitions_before_the_extracting_one() {
+    let dir = scratch_dir();
+    assemble(&dir, "t", ".globl _start\n_start: ret\n");
+    assemble(&dir, "b", ".globl baz\nbaz: ret\n.globl qux\nqux: ret\n");
+    Command::new("ar").current_dir(&dir).args(["rc", "lib.a", "b.o"]).checked_output();
+    let out = link(&dir, &["t.o", "lib.a", "-u", "qux", "-y", "baz", "-y", "qux", "-o", "t"]);
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(
+        lines,
+        [
+            "<internal>: reference to qux",
+            "lib.a(b.o): lazy definition of baz",
+            "lib.a(b.o): definition of baz",
+            "lib.a(b.o): definition of qux",
+        ],
+        "-u qux -y baz -y qux:\n{text}"
+    );
+    let out = link(&dir, &["t.o", "lib.a", "-u", "baz", "-y", "qux", "-o", "t"]);
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert_eq!(text.lines().collect::<Vec<_>>(), ["lib.a(b.o): definition of qux"], "-u baz -y qux:\n{text}");
+}
+
 /// LLD 23 applies `--shuffle-sections` with a `SECTIONS` script
 /// too: each input-section description takes its matches in the shuffled
 /// (`-1`: reversed) order, so `.text : { *(.text._start) *(.text.f*) }`

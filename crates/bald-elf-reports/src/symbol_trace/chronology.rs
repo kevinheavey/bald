@@ -54,26 +54,29 @@ pub(super) fn visit<'link, T: ExtractionInput<'link>>(
         }
         match unit.extraction_view() {
             ExtractionView::Summary { name, syms, lazy: true, .. } => {
-                let immediate = live[index]
-                    && syms.iter().any(|symbol| {
-                        let name = symbol.name();
-                        matches!(symbol, LazySym::Def(_) | LazySym::StrongDef(_) | LazySym::Common(_))
-                            && demanded.contains(name)
-                            && !defined.contains(name)
-                    });
-                if !immediate {
-                    for symbol in syms {
-                        if matches!(symbol, LazySym::Def(_) | LazySym::StrongDef(_) | LazySym::Common(_)) {
-                            let symbol = symbol.name();
-                            if names.contains(symbol) && !defined.contains(symbol) {
-                                lazy_names.insert(symbol);
-                                output(format_args!("{name}: lazy definition of {}", String::from_utf8_lossy(symbol)));
-                            }
-                            if live[index] {
-                                waiting.entry(symbol).or_default().push(index);
-                            }
+                let lazy_def =
+                    |symbol: &LazySym<'_>| !matches!(symbol, LazySym::StrongUndef(_) | LazySym::WeakUndef(_));
+                // lld adds a member's definitions in symbol order and extracts it at the first
+                // one already demanded: the definitions before that one are still traced lazy.
+                let immediate = syms.iter().position(|symbol| {
+                    live[index]
+                        && lazy_def(symbol)
+                        && demanded.contains(symbol.name())
+                        && !defined.contains(symbol.name())
+                });
+                for symbol in &syms[..immediate.unwrap_or(syms.len())] {
+                    if lazy_def(symbol) {
+                        let symbol = symbol.name();
+                        if names.contains(symbol) && !defined.contains(symbol) {
+                            lazy_names.insert(symbol);
+                            output(format_args!("{name}: lazy definition of {}", String::from_utf8_lossy(symbol)));
+                        }
+                        if live[index] && immediate.is_none() {
+                            waiting.entry(symbol).or_default().push(index);
                         }
                     }
+                }
+                if immediate.is_none() {
                     continue;
                 }
             }
