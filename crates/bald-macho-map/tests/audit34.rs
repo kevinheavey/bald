@@ -61,4 +61,6 @@ fn commons_are_attributed_to_their_object() {
     });
     let row = map.lines().find(|line| line.ends_with(" _cv")).unwrap_or_else(|| panic!("_cv missing:\n{map}"));
     assert!(row.contains("[  1] _cv"), "{row:?}\n{map}");
+    // ld64 and LLD print `0x%08llX`: eight upper-case digits below 4 GiB.
+    assert!(row.starts_with("0x00004000\t0x"), "{row:?}\n{map}");
 }

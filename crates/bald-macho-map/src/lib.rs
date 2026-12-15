@@ -23,7 +23,8 @@ pub struct MapInputs<'a> {
     pub common_syms: &'a [CommonSymbol],
 }
 
-/// Render a link map in ld64's format: which inputs took part, where each
+/// Render a link map in ld64's format (`0x%08llX` numbers, as ld64 and
+/// ld64.lld print them): which inputs took part, where each
 /// output section landed, and the address and size of every symbol.
 ///
 /// Sizes come from the gap to the next symbol in the same output section,
@@ -75,7 +76,7 @@ pub fn render_map(inputs: &MapInputs<'_>) -> String {
         if s.extent.allocated() == 0 {
             continue;
         }
-        let _ = writeln!(m, "{:#011x}\t{:#010x}\t{}\t{}", s.addr, s.extent.allocated(), s.segname, s.sectname);
+        let _ = writeln!(m, "0x{:08X}\t0x{:08X}\t{}\t{}", s.addr, s.extent.allocated(), s.segname, s.sectname);
     }
 
     // Map records carry explicit extents: a linker-created slot and a literal
@@ -226,12 +227,12 @@ pub fn render_map(inputs: &MapInputs<'_>) -> String {
     syms.dedup();
     let _ = writeln!(m, "# Symbols:\n# Address\tSize    \tFile  Name");
     for (address, size, file, name) in syms {
-        let _ = writeln!(m, "{address:#011x}\t{size:#010x}\t[{file:3}] {name}");
+        let _ = writeln!(m, "0x{address:08X}\t0x{size:08X}\t[{file:3}] {name}");
     }
     if dead_strip {
         let _ = writeln!(m, "# Dead Stripped Symbols:\n#         Size    \tFile  Name");
         for (size, file, name) in dead {
-            let _ = writeln!(m, "<<dead>> \t{size:#010x}\t[{file:3}] {name}");
+            let _ = writeln!(m, "<<dead>> \t0x{size:08X}\t[{file:3}] {name}");
         }
     }
     m
