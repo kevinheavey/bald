@@ -1,12 +1,12 @@
 //! `--help` and `--version` fail cleanly, not with a panic, when stdout
-//! cannot be written.
+//! cannot be written. `/dev/full` is Linux-only.
+#![cfg(target_os = "linux")]
 use bald_wasm_args::parse;
 
 const CHILD: &str = "BALD_WASM_ARGS_STDOUT_CHILD";
 
 /// Runs in a child process only: fd 1 points at /dev/full while `parse`
 /// writes, and is restored so the test harness can report.
-#[cfg(target_os = "linux")]
 #[test]
 fn child_writes_to_full_stdout() {
     use std::os::fd::AsRawFd;
@@ -25,7 +25,6 @@ fn child_writes_to_full_stdout() {
     eprintln!("CHILD-REPORTED-ERROR");
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn help_and_version_report_stdout_write_errors() {
     if std::env::var_os(CHILD).is_some() || !std::path::Path::new("/dev/full").exists() {
