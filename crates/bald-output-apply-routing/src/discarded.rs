@@ -79,6 +79,11 @@ pub fn gnu_ignored(name: &[u8]) -> bool {
     bald_layout_bin_names::gnu_debugging_section(name)
         || matches!(name, b".eh_frame" | b".gcc_except_table" | b".sframe")
 }
+/// [`gnu_ignored`], or a ppc64 ELFv1 `.opd`, whose descriptors of discarded
+/// COMDAT functions GNU ld drops without complaint (`ppc64_elf_action_discarded`).
+pub fn gnu_ignored_in(obj: &ObjectFile<'_>, section: usize) -> bool {
+    gnu_ignored(obj.section_name(&obj.sections[section])) || crate::opd_tombstone(obj, section)
+}
 pub enum DiscardedRelocationAction {
     KeepAddend,
     ZeroAddend,

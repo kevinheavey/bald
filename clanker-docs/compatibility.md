@@ -1003,6 +1003,12 @@ mold's `arch-ppc64v1.cc` and GNU ld.
 - **IFUNC.** Addresses are `.igot` descriptor slots filled via
   `R_PPC64_JMP_IREL`. An IFUNC a library exports and calls is bound locally
   (GNU ld leaves it preemptible).
+- **Discarded COMDAT copies.** Each `.opd` descriptor is its own input
+  section, so a losing copy's descriptor goes with its group, also under
+  `-r`. When `.opd` cannot be split (a PC-relative data reference into it),
+  the descriptor stays, zeroed, with an `R_PPC64_NONE` relocation under
+  `-r`; GNU ld deletes it, and reports such a `-r` output's `.opd` as "not
+  a regular array of opd entries" when it links it.
 - **Not done:** pre-binutils-2.20 dot-symbol (`.foo`) calls; GNU ld's
   `.toc`/`.opd` optimizations.
 
