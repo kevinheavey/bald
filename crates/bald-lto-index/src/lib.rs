@@ -9,6 +9,7 @@ mod remote;
 pub mod skipped;
 use anyhow::{Context, Result, bail, ensure};
 use bald_error::implementation::{integer_context as int_context, io_context as io_lit};
+use bald_llvm_irsymtab::bitstream::is_thin;
 use bald_llvm_lto_types::{TaskId, temporary_path};
 use bald_lto::{InputFdPolicy, LtoPlugin};
 use bald_lto_assembly::{Artifact, IndexedBitcode, combined};
@@ -146,19 +147,18 @@ impl<'link> Plan<'link> {
         if self.compilation {
             return Ok(false);
         }
-        if self.artifact.standalone()
-            && !self.inputs.is_empty()
-            && self.options.iter().any(|option| option == "save-temps")
-        {
-            if self.wrap.is_empty()
-                && combined::emit(&self.plugin, &self.options, &self.output, self.kind, &self.inputs, resolutions)?
-            {
+        // Unlike LLVMgold's emit-llvm, lld's writes the regular module optimized.
+        let full = self.artifact == Artifact::Bitcode && self.thin_inputs()? == 0;
+        let saved = self.options.iter().any(|option| option == "save-temps");
+        if self.artifact.standalone() && !self.inputs.is_empty() && (saved || full) {
+            let fused =
+                || combined::emit(&self.plugin, &self.options, &self.output, self.kind, &self.inputs, resolutions);
+            if (self.wrap.is_empty() && fused()?) || compile::save_stages(self, resolutions, full)? {
                 if let Some(dir) = &self.staging {
                     std::fs::remove_dir(dir.path())?;
                 }
                 return Ok(true);
             }
-            compile::save_stages(self, resolutions)?;
         }
         if let Some(directory) = &self.staging {
             let prefix = directory.path().join("assembly");
@@ -223,14 +223,16 @@ impl<'link> Plan<'link> {
         Ok(true)
     }
 
+    fn thin_inputs(&self) -> Result<usize> {
+        self.inputs.iter().try_fold(0, |count, input| Ok(count + usize::from(is_thin(input.2)?)))
+    }
+
     fn indexed(&self) -> Result<IndexedBitcode> {
         if self.options.iter().any(|s| s == "save-temps") {
             return Ok(IndexedBitcode::SavedStages);
         }
-        for (_, _, bytes) in &self.inputs {
-            if !bald_llvm_irsymtab::bitstream::is_thin(bytes)? {
-                return Ok(IndexedBitcode::Module);
-            }
+        if self.thin_inputs()? < self.inputs.len() {
+            return Ok(IndexedBitcode::Module);
         }
         Ok(IndexedBitcode::Discard)
     }
@@ -255,19 +257,9 @@ impl<'link> Plan<'link> {
     }
 
     fn assembly_files(&self, prefix: &Path) -> Result<Vec<(PathBuf, PathBuf)>> {
-        let partitions = self
-            .options
-            .iter()
-            .rev()
-            .find_map(|option| option.strip_prefix("lto-partitions="))
-            .map_or(Ok(1), str::parse::<u32>)?;
+        let partitions = bald_lto_assembly::saved::partitions(&self.options)?;
         if self.artifact == Artifact::Bitcode {
-            let mut last = partitions;
-            for (_, _, bytes) in &self.inputs {
-                if bald_llvm_irsymtab::bitstream::is_thin(bytes)? {
-                    last += 1;
-                }
-            }
+            let last = partitions + u32::try_from(self.thin_inputs()?)?;
             let mut source = prefix.as_os_str().to_owned();
             if last > partitions {
                 source.push((last - 1).to_string());
@@ -288,7 +280,7 @@ impl<'link> Plan<'link> {
         }
         let mut task = partitions;
         for (_, name, bytes) in &self.inputs {
-            if bald_llvm_irsymtab::bitstream::is_thin(bytes)? {
+            if is_thin(bytes)? {
                 task_file(task, Path::new(name));
                 task += 1;
             }
@@ -298,8 +290,7 @@ impl<'link> Plan<'link> {
 }
 
 fn number(out: &mut impl Write, value: u64) -> Result<()> {
-    out.write_all(&value.to_le_bytes())?;
-    Ok(())
+    Ok(out.write_all(&value.to_le_bytes())?)
 }
 fn blob(out: &mut impl Write, bytes: &[u8]) -> Result<()> {
     number(out, bytes.len() as u64)?;

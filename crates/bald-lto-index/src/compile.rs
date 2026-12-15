@@ -1,5 +1,5 @@
 //! Keep LLVMgold's process-global shutdown out of the linker host.
-use super::{MAGIC, Plan, blob, number, strings};
+use super::{Artifact, MAGIC, Plan, blob, is_thin, number, strings};
 use anyhow::{Context, Result};
 use bald_lto::GeneratedInputs;
 use std::{ffi::c_int, io::Write, path::Path};
@@ -33,18 +33,27 @@ pub(super) fn request(
 
 /// LLVMgold treats saving stages and emitting assembly or bitcode as mutually
 /// exclusive. Run the saved-stage hooks in isolation with the same resolutions.
-/// Keep generated native objects private to the worker.
-pub(super) fn save_stages(plan: &Plan<'_>, resolutions: &[(usize, Vec<c_int>)]) -> Result<()> {
+/// Keep native objects and unasked stages private; `full` publishes LLD's output.
+pub(super) fn save_stages(plan: &Plan<'_>, resolutions: &[(usize, Vec<c_int>)], full: bool) -> Result<bool> {
+    let saved = plan.options.iter().any(|option| option == "save-temps");
     let dir = tempfile::Builder::new().prefix("bald-lto-stages-").tempdir()?;
     let path = dir.path().join("request");
+    let prefix = if saved { plan.output.clone() } else { dir.path().join("stages").display().to_string() };
     let mut options: Vec<_> = plan.options.iter().filter(|s| !super::raw_output(s)).cloned().collect();
+    options.extend((!saved).then(|| "save-temps".to_owned()));
     options.push(format!("obj-path={}", dir.path().join("native").display()));
     let mut file = std::io::BufWriter::new(std::fs::File::create(&path)?);
-    request(plan, resolutions, &plan.output, &options, &mut file)?;
+    request(plan, resolutions, &prefix, &options, &mut file)?;
     blob(&mut file, b"")?;
     file.flush()?;
     drop(file);
-    super::run_worker(&path)
+    super::run_worker(&path)?;
+    if plan.artifact == Artifact::Bitcode {
+        let modules = plan.inputs.iter().map(|(_, name, bytes)| Ok((&name[..], is_thin(bytes)?)));
+        let output = full.then_some(Path::new(&plan.output));
+        bald_lto_assembly::saved::emitted_llvm(&prefix, output, &plan.options, modules)?;
+    }
+    Ok(full)
 }
 
 pub(super) fn publish(path: &Path, generated: GeneratedInputs) -> Result<()> {

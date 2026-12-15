@@ -92,3 +92,44 @@ fn remove(path: &Path) -> Result<()> {
         Err(error) => Err(error).with_context(|| format!("removing unselected LTO output {}", path.display())),
     }
 }
+
+/// The LTO partition count LLVMgold was given (`lto-partitions=`, default 1).
+pub fn partitions(options: &[String]) -> Result<u32> {
+    let count = options.iter().rev().find_map(|option| option.strip_prefix("lto-partitions="));
+    Ok(count.map_or(Ok(1), str::parse::<u32>)?)
+}
+
+/// ld.lld's `--lto-emit-llvm` writes each task's module from LLVM's
+/// pre-codegen hook to the output and stops it there, so LLVM saves no
+/// `precodegen` stage, and an empty regular module (a link with only
+/// ThinLTO inputs) never reaches the optimizer. LLVMgold's saved stages,
+/// written under `prefix`, have both. With `output`, publish the last
+/// regular task's pre-codegen module as it; then remove what LLD does not
+/// write. `modules` names each LTO input and whether it is ThinLTO.
+pub fn emitted_llvm<'a>(
+    prefix: &str,
+    output: Option<&Path>,
+    options: &[String],
+    modules: impl Iterator<Item = Result<(&'a str, bool)>>,
+) -> Result<()> {
+    let partitions = partitions(options)?;
+    let stage = |task: u32| PathBuf::from(format!("{prefix}.{task}.5.precodegen.bc"));
+    if let Some(output) = output {
+        let last = (0..partitions).rev().map(stage).find(|path| path.is_file());
+        let last = last.context("LLVMgold saved no pre-codegen module")?;
+        super::Publication { directory: PathBuf::new(), files: vec![(last, output.to_owned())], sidecars: None }
+            .publish()?;
+    }
+    let mut stale: Vec<_> = (0..partitions).map(stage).collect();
+    let mut regular = false;
+    for module in modules {
+        match module? {
+            (name, true) => stale.push(PathBuf::from(format!("{name}.5.precodegen.bc"))),
+            (_, false) => regular = true,
+        }
+    }
+    if !regular {
+        stale.push(PathBuf::from(format!("{prefix}.0.4.opt.bc")));
+    }
+    stale.iter().try_for_each(|path| remove(path))
+}

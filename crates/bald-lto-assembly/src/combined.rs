@@ -33,7 +33,8 @@ pub fn emit(
     inputs: &[(usize, String, &[u8])],
     resolutions: &[(usize, Vec<c_int>)],
 ) -> Result<bool> {
-    let mut options = Options { save_temps: true, ..Default::default() };
+    // Without save-temps only lld's --lto-emit-llvm comes here: no stages.
+    let mut options = Options { save_temps: args.iter().any(|arg| arg == "save-temps"), ..Default::default() };
     let mut optimize = 2;
     for arg in args {
         match arg.as_str() {
@@ -98,8 +99,8 @@ pub fn emit(
             |source, bytes| std::fs::write(source, bytes),
         )?;
     }
-    super::Publication { directory: directory.path().to_owned(), files, sidecars: Some((prefix, output.to_owned())) }
-        .publish()?;
+    let sidecars = options.save_temps.then(|| (prefix, output.to_owned()));
+    super::Publication { directory: directory.path().to_owned(), files, sidecars }.publish()?;
     Ok(true)
 }
 
