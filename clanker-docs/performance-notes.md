@@ -2919,3 +2919,26 @@ workers busy, so the gap is work.
   relocations once, in its GC walk (`load_object_section_relocations`, ~38
   ms of CPU), and does layout's bookkeeping there. By function groups,
   Bald's GC and layout take ~290 ms of CPU against Wild's ~145.
+
+### The relocation scan against `bin_finish` (2026-12-15)
+
+Layout runs `scan_pre` beside `bin_finish` (`bald_join::ordered`). Timed
+with one `Instant` around each side and nothing else (per-section atomic
+counters from 12 threads had doubled the scan's time, to 7.6 ms on ruff):
+
+| link | scan | bin_finish |
+|---|---:|---:|
+| ruff | 4.1-4.5 ms | 3.2-4.3 ms |
+| rust-analyzer | 8.7-9.2 ms | 4.4-5.0 ms |
+| typst | 6.0 ms | 6.0 ms |
+| CMake | 2.9-3.4 ms | 2.8-3.1 ms |
+
+The scan is on the critical path only on rust-analyzer (about 4 ms). On
+ruff, half of the scanned relocations are `R_X86_64_GOTPCREL` against
+non-interposable globals (rust-analyzer: 54%), 31% `PC32` against locals,
+7% absolute against locals. Skipping the local PC-relative ones before any
+per-relocation work (output identical), or skipping the GOTPCREL byte
+classification (bigger `.got`, timing only), each left the scan within
+0.2 ms. Its user code runs at 0.71 instructions per cycle. A digest of the
+relocations worth scanning, filled by the GC pre-pass (a design is in the
+2026-12-15 session notes), can only remove what those two did.
