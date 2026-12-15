@@ -107,6 +107,12 @@ pub fn ordered_renames(
         if matches!(name, b".idata" | b".didat" | b".edata") && !names().contains_key(name) {
             continue;
         }
+        // GNU import libraries' `.idata$N` members, merged into `.rdata` as
+        // lld-link does, keep their contribution coordinates: a patch that
+        // changes which members a link selects declines on that dependency.
+        if name == b".idata" && target == b".rdata" {
+            continue;
+        }
         // Ordinary contributions already keep canonical output coordinates,
         // including zero storage following a transitive .data -> .rdata merge.
         if matches!((name, target), (b".rdata", b".text") | (b".data", b".rdata") | (b".bss", b".rdata")) {
