@@ -266,18 +266,6 @@ pub fn handle_z_with_warning(kw: &str, z: &mut ZOptions, lld: bool, mut ignored:
         }
         "force-bti" => z.flags.cet.force_bti = true,
         "pac-plt" => z.flags.cet.pac_plt = true,
-        // lld's strict policies; GNU ld warns that it ignores them.
-        s if lld && matches!(s.split_once('=').map_or(s, |(key, _)| key), "pauth-report" | "execute-only-report") => {
-            let (key, value) = s.split_once('=').unwrap_or((s, ""));
-            let report = match value {
-                "none" => bald_args_elf::CetReport::None,
-                "warning" => bald_args_elf::CetReport::Warning,
-                "error" => bald_args_elf::CetReport::Error,
-                _ => return Err(msg(format!("unknown -z {key}= value: {value}"))),
-            };
-            let cet = &mut z.flags.cet;
-            *if key == "pauth-report" { &mut cet.pauth_report } else { &mut cet.execute_only_report } = report;
-        }
         "zicfiss=always" if lld => z.flags.cet.zicfiss = Some(true),
         "zicfiss=never" if lld => z.flags.cet.zicfiss = Some(false),
         "zicfiss=implicit" if lld => z.flags.cet.zicfiss = None,
@@ -383,6 +371,20 @@ pub fn handle_z_with_warning(kw: &str, z: &mut ZOptions, lld: bool, mut ignored:
                 return Err(msg(format!("-z common-page-size={v:#x}: must be a power of two")));
             }
             z.flags.common_page_size = (v != 0).then_some(v);
+        }
+        // Scan for '=' only after matching the fixed keywords. Otherwise
+        // Kani unwinds the search on every remaining -z pair.
+        // lld checks these values strictly. GNU ld warns and ignores them.
+        s if lld && matches!(s.split_once('=').map_or(s, |(key, _)| key), "pauth-report" | "execute-only-report") => {
+            let (key, value) = s.split_once('=').unwrap_or((s, ""));
+            let report = match value {
+                "none" => bald_args_elf::CetReport::None,
+                "warning" => bald_args_elf::CetReport::Warning,
+                "error" => bald_args_elf::CetReport::Error,
+                _ => return Err(msg(format!("unknown -z {key}= value: {value}"))),
+            };
+            let cet = &mut z.flags.cet;
+            *if key == "pauth-report" { &mut cet.pauth_report } else { &mut cet.execute_only_report } = report;
         }
         // GNU ld and lld warn and go on; a newer compiler driver may pass
         // keywords this linker predates.
