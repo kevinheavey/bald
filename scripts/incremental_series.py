@@ -1,10 +1,11 @@
-"""Pinned commit series for the Windows incremental replays.
+"""Pinned commit series for the incremental replays.
 
 A series is a range of first-parent commits a replay builds and links one
 by one (`bench-incremental-windows.py --series` for the Debug LLVM tree,
-`bench-incremental-windows-apps.py --series` for an application). Each
-names its base and head commits and how many first-parent commits lie
-between them, so a later run replays exactly the same steps: `resolve`
+`bench-incremental-windows-apps.py --series` for an application, and
+`bench-incremental-series.py --series` for a Cargo build on Linux or
+macOS). Each names its base and head commits and how many first-parent
+commits lie between them, so a later run replays exactly the same steps: `resolve`
 fetches what a shallow checkout lacks and refuses a range that does not
 match.
 """
@@ -57,6 +58,22 @@ SERIES = {
         'head': '3f63ea4b504d50eaf3c479de68e4017d2434a160',
         'commits': 30,
         'fetch': '0.14.9',
+    },
+    # ruff's main branch over 100 first-parent commits in December 2026, a
+    # Cargo dev build of the `ruff` binary on Linux or macOS
+    # (bench-incremental-series.py). The check lints ruff's own fixtures
+    # with every rule.
+    'ruff-2026-12': {
+        'script': 'cargo',
+        'repository': 'https://github.com/astral-sh/ruff',
+        'base': '2a2d684a0a9d719c85b57705c2c3735170e4468d',
+        'head': 'd35cb70b5c9371590e9b3ceb19c5b10421ea0464',
+        'commits': 100,
+        'fetch': 'main',
+        'build': ['build', '--bin', 'ruff', '-p', 'ruff'],
+        'binary': 'ruff',
+        'check': ['check', '--isolated', '--no-cache', '--select', 'ALL', '--preview', '--exit-zero',
+                  '--output-format', 'concise', 'crates/ruff_linter/resources/test/fixtures'],
     },
 }
 

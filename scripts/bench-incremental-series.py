@@ -1,0 +1,282 @@
+#!/usr/bin/env -S uv run --managed-python --python 3.13 --script
+"""Replay a pinned commit series through a Cargo project's own build on Linux or macOS.
+
+Each step checks out the next first-parent commit and runs the series'
+`cargo build` once, with this script as Clang's `--ld-path`. Links other
+than the measured binary go to Bald with its cache off, untimed. The
+measured link runs once per arm, in an order that rotates each step, on the
+same inputs while rustc keeps them. Every arm writes its own output, so
+Bald's incremental arm relinks the output its previous link left. Its
+--stats lines say whether it patched, re-placed or linked in full, and why.
+After each step, every arm's binary runs the series' check command, and the
+arms' outputs must agree.
+
+Arms:
+
+- bald-incremental: Bald as a developer gets it (the incremental layout and
+  relink cache on by default for debug-info links)
+- bald-full: `--no-incremental --cache=0`
+- with --baseline: `baseline-*` twins of both, run by another Bald binary,
+  and paired ratios at the end (the way to compare two Bald commits)
+- rivals: Mold and Wild on Linux, Apple `ld` and `ld64.lld` on macOS, where
+  found (or named by --rival NAME=PATH)
+
+Step 0 is the full link that starts the series. Totals exclude it. The
+first relink of Bald's incremental arm also links in full, because no cache
+exists after an output's first link.
+
+Run a link-heavy step on a quiet host. Bald sizes its pool from the load
+average, which includes the compile that just ran.
+"""
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import shutil
+import statistics
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import incremental_series as series_table  # noqa: E402
+
+STATE = 'BALD_SERIES_STATE'
+
+
+def outcome(stats: str) -> str:
+    """How a Bald link ended, from its --stats lines."""
+    if re.search(r'null.link', stats, re.I):
+        return 'null'
+    if 'incremental re-place:' in stats:
+        return 're-place'
+    if 'replace-link' in stats:
+        return 'patch'
+    reasons = re.findall(r'(?:re-place (?:not tried|declined)|fast relink declined|incremental link resting)[:]? (.*)',
+                         stats)
+    return 'full: ' + ' / '.join(reasons) if reasons else 'full'
+
+
+def kind(text: str) -> str:
+    """`outcome` without its reason, numbers or detail."""
+    return text.split(':', 1)[0]
+
+
+def output_of(arguments: list[str]) -> int | None:
+    """The index of the -o operand."""
+    for index, value in enumerate(arguments[:-1]):
+        if value == '-o':
+            return index + 1
+    return None
+
+
+def as_linker(arguments: list[str]) -> int:
+    """Clang runs this as its linker during a step."""
+    state = json.loads(Path(os.environ[STATE]).read_text())
+    at = output_of(arguments)
+    output = Path(arguments[at]) if at is not None else Path()
+    binary = state['binary']
+    measured = at is not None and (output.name == binary or (output.name.startswith(binary + '-')
+                                                            and '.' not in output.name))
+    if not measured:
+        quiet = [state['arms']['bald-full']['command'][0], '--no-incremental', '--cache=0']
+        os.execv(quiet[0], quiet + arguments)
+    names = list(state['arms'])
+    shift = state['step'] % len(names)
+    order = names[shift:] + names[:shift]
+    links = {}
+    for arm in order:
+        spec = state['arms'][arm]
+        target = Path(state['outputs']) / arm / binary
+        target.parent.mkdir(parents=True, exist_ok=True)
+        command = spec['command'] + arguments[:at] + [str(target)] + arguments[at + 1:]
+        time.sleep(state['gap'])
+        started = time.perf_counter()
+        process = subprocess.run(command, capture_output=True, text=True, errors='replace')
+        seconds = time.perf_counter() - started
+        links[arm] = {'seconds': seconds, 'exit_code': process.returncode,
+                      'stats': [line for line in process.stderr.splitlines() if line.startswith('bald: ')]}
+        if process.returncode:
+            links[arm]['stderr'] = process.stderr[-4000:]
+            sys.stderr.write(f'{arm} failed ({process.returncode}):\n{process.stderr[-4000:]}\n')
+    record = {'order': order, 'links': links, 'arguments': arguments}
+    Path(state['record']).write_text(json.dumps(record), encoding='utf-8')
+    if any(link['exit_code'] for link in links.values()):
+        return 1
+    shutil.copyfile(Path(state['outputs']) / 'bald-full' / binary, output)
+    output.chmod(0o755)
+    return 0
+
+
+def rivals(requested: list[str], system: str) -> dict[str, str]:
+    found = {}
+    if system == 'Linux':
+        for name in ('mold', 'wild'):
+            if path := shutil.which(name):
+                found[name] = path
+    elif system == 'Darwin':
+        apple = subprocess.run(['xcrun', '-f', 'ld'], capture_output=True, text=True)
+        if apple.returncode == 0 and apple.stdout.strip():
+            found['apple-ld'] = apple.stdout.strip()
+        for path in (shutil.which('ld64.lld'), '/opt/homebrew/opt/lld/bin/ld64.lld', '/usr/local/opt/lld/bin/ld64.lld'):
+            if path and Path(path).is_file():
+                found['ld64.lld'] = path
+                break
+    for value in requested:
+        name, _, path = value.partition('=')
+        if not path:
+            found.pop(name, None)
+        else:
+            found[name] = str(Path(path).resolve())
+    return found
+
+
+def checked(executable: Path, check: list[str], source: Path) -> dict:
+    process = subprocess.run([str(executable), *check], cwd=source, capture_output=True, timeout=600)
+    return {'exit_code': process.returncode, 'lines': process.stdout.count(b'\n'),
+            'digest': hashlib.sha256(process.stdout).hexdigest()[:16],
+            'stderr': process.stderr[-300:].decode('utf-8', 'replace')}
+
+
+def summarize(report: dict) -> list[str]:
+    steps = [step for step in report['steps'][1:] if 'links' in step]
+    lines = [f"{len(steps)} of {len(report['steps']) - 1} steps after the first linked"]
+    for arm in report['arms']:
+        times = [step['links'][arm]['seconds'] * 1000 for step in steps if arm in step['links']]
+        if times:
+            lines.append(f'{arm:22} total {sum(times) / 1000:7.2f} s  median {statistics.median(times):7.1f} ms  '
+                         f'mean {statistics.mean(times):7.1f} ms  max {max(times):7.1f} ms')
+    for arm in report['arms']:
+        outcomes = [(step['outcomes'][arm], step['links'][arm]['seconds'] * 1000)
+                    for step in steps if arm in step.get('outcomes', {})]
+        if not outcomes or arm.endswith('-full'):
+            continue
+        for name, count in Counter(kind(text) for text, _ in outcomes).most_common():
+            median = statistics.median(ms for text, ms in outcomes if kind(text) == name)
+            lines.append(f'{arm}: {count} {name} (median {median:.1f} ms)')
+        reasons = Counter(re.sub(r'\d+', 'N', text) for text, _ in outcomes if kind(text) == 'full')
+        for reason, count in reasons.most_common(8):
+            lines.append(f'    {count:3} {reason[:220]}')
+    lines += series_table.paired(report['steps'])
+    disagreed = [step['step'] for step in report['steps'] if step.get('disagree')]
+    failed = [step['step'] for step in report['steps'] if step.get('build_exit_code')]
+    lines.append(f"outputs disagreed at steps: {disagreed or 'none'}; failed builds: {failed or 'none'}")
+    return lines
+
+
+def main() -> int:
+    if os.environ.get(STATE):
+        return as_linker(sys.argv[1:])
+    system = platform.system()
+    cargo_series = sorted(name for name, entry in series_table.SERIES.items() if entry['script'] == 'cargo')
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--series', required=True, choices=cargo_series)
+    parser.add_argument('--directory', type=Path, required=True,
+                        help="Work directory: the project's checkout, target directory, outputs and logs")
+    parser.add_argument('--source', type=Path, help='An existing checkout to use (default: DIRECTORY/source)')
+    parser.add_argument('--bald', type=Path, required=True, help='The Bald binary to measure')
+    parser.add_argument('--baseline', type=Path, help='Another Bald binary, for paired baseline-* arms')
+    parser.add_argument('--rival', action='append', default=[], metavar='NAME=PATH',
+                        help='Add or replace a rival linker; NAME= drops a detected one')
+    parser.add_argument('--no-rivals', action='store_true')
+    parser.add_argument('--limit', type=int, help='Stop after this many steps past the first')
+    parser.add_argument('--gap', type=float, default=1.0, help='Seconds to wait before each arm link')
+    parser.add_argument('--json', type=Path, help='Write the report here (default: DIRECTORY/report.json)')
+    args = parser.parse_args()
+    if system not in ('Linux', 'Darwin'):
+        parser.error('Linux and macOS only (Windows: bench-incremental-windows-apps.py)')
+    series = series_table.SERIES[args.series]
+    work = args.directory.resolve()
+    work.mkdir(parents=True, exist_ok=True)
+    source = (args.source or work / 'source').resolve()
+    if not source.exists():
+        subprocess.run(['git', 'clone', '--quiet', '--filter=blob:none', series['repository'], str(source)],
+                       check=True)
+    base, head = series_table.resolve(args.series, source, 'cargo').split('..')
+    commits = [base] + subprocess.run(['git', '-C', str(source), 'rev-list', '--first-parent', '--reverse',
+                                       f'{base}..{head}'], capture_output=True, text=True,
+                                      check=True).stdout.split()
+    if args.limit is not None:
+        commits = commits[:args.limit + 1]
+
+    bald, baseline = args.bald.resolve(), args.baseline.resolve() if args.baseline else None
+    arms = {'bald-incremental': {'command': [str(bald), '--stats']},
+            'bald-full': {'command': [str(bald), '--stats', '--no-incremental', '--cache=0']}}
+    if baseline:
+        arms['baseline-incremental'] = {'command': [str(baseline), '--stats']}
+        arms['baseline-full'] = {'command': [str(baseline), '--stats', '--no-incremental', '--cache=0']}
+    for name, path in ({} if args.no_rivals else rivals(args.rival, system)).items():
+        arms[name] = {'command': [path]}
+
+    outputs, logs = work / 'outputs', work / 'logs'
+    for directory in (outputs, logs):
+        shutil.rmtree(directory, ignore_errors=True)
+        directory.mkdir()
+    wrapper = work / 'ld-wrapper'
+    wrapper.write_text(f'#!/bin/sh\nexec "{sys.executable}" -I "{Path(__file__).resolve()}" "$@"\n')
+    wrapper.chmod(0o755)
+    flags = f'-C linker=clang -C link-arg=--ld-path={wrapper}'
+    if system == 'Linux':
+        # rustc's own rust-lld would bypass --ld-path.
+        flags += ' -C linker-features=-lld -C link-self-contained=-linker'
+    state = work / 'state.json'
+    environment = dict(os.environ, CARGO_TARGET_DIR=str(work / 'target'), CARGO_TERM_COLOR='never',
+                       RUSTFLAGS=flags, **{STATE: str(state)})
+    environment.pop('CARGO_ENCODED_RUSTFLAGS', None)
+    package = series['build'][series['build'].index('-p') + 1] if '-p' in series['build'] else series['binary']
+
+    report = {'series': args.series, 'host': platform.node(), 'system': system, 'machine': platform.machine(),
+              'started': time.strftime('%Y-%m-%dT%H:%M:%S%z'), 'bald': str(bald),
+              'baseline': str(baseline) if baseline else None,
+              'arms': {name: spec['command'] for name, spec in arms.items()}, 'steps': []}
+    target = args.json or work / 'report.json'
+    for step, commit in enumerate(commits):
+        subprocess.run(['git', '-C', str(source), 'checkout', '--quiet', '--detach', commit], check=True)
+        if step == 0:
+            # A target directory from an earlier run would not link step 0.
+            subprocess.run(['cargo', 'clean', '--quiet', '-p', package], cwd=source, env=environment, check=True)
+        record = logs / f'step-{step:04}.json'
+        state.write_text(json.dumps({'step': step, 'binary': series['binary'], 'gap': args.gap,
+                                     'outputs': str(outputs), 'record': str(record), 'arms': arms}))
+        started = time.perf_counter()
+        build = subprocess.run(['cargo', *series['build']], cwd=source, env=environment,
+                               capture_output=True, text=True, errors='replace')
+        entry = {'step': step, 'commit': commit, 'build_seconds': time.perf_counter() - started,
+                 'build_exit_code': build.returncode,
+                 'compiled': [line.split()[1] for line in build.stderr.splitlines()
+                              if line.strip().startswith('Compiling')]}
+        if build.returncode:
+            entry['build_stderr'] = build.stderr[-3000:]
+        if record.exists():
+            linked = json.loads(record.read_text())
+            entry['order'], entry['links'] = linked['order'], linked['links']
+            entry['outcomes'] = {arm: outcome('\n'.join(link['stats']))
+                                 for arm, link in linked['links'].items() if arm.startswith(('bald-', 'baseline-'))}
+            if build.returncode == 0:
+                entry['checks'] = {arm: checked(outputs / arm / series['binary'], series['check'], source)
+                                   for arm in arms}
+                entry['disagree'] = len({(c['exit_code'], c['digest']) for c in entry['checks'].values()}) > 1
+        report['steps'].append(entry)
+        target.write_text(json.dumps(report, indent=1))
+        times = ' '.join(f"{arm}={link['seconds'] * 1000:.0f}ms" for arm, link in entry.get('links', {}).items())
+        kinds = ' '.join(f'{arm}:{kind(text)}' for arm, text in entry.get('outcomes', {}).items()
+                         if not arm.endswith('-full'))
+        print(f"[{step}/{len(commits) - 1}] {commit[:10]} build {entry['build_seconds']:.1f}s "
+              f"exit {build.returncode} {times or 'no link'} {kinds}"
+              f"{' OUTPUTS DISAGREE' if entry.get('disagree') else ''}", flush=True)
+    report['summary'] = summarize(report)
+    target.write_text(json.dumps(report, indent=1))
+    print('\n'.join(report['summary']))
+    print(f'report: {target}')
+    bad = any(step.get('disagree') or step.get('build_exit_code') for step in report['steps'])
+    return 1 if bad else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

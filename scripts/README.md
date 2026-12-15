@@ -886,6 +886,33 @@ elsewhere compiles with a `-ffile-prefix-map` to it. A published corpus has
 no `edits/`: its edit loop then flips one byte of the first own object's
 string data, which mostly changes merged sections real edits leave alone.
 
+### Commit series relinks (Linux and macOS)
+
+`scripts/bench-incremental-series.py` replays a pinned commit series
+(`scripts/incremental_series.py`, entries with `'script': 'cargo'`) through
+the project's own `cargo build`, one first-parent commit per step. The
+script is Clang's `--ld-path`. Each step compiles once, and the measured
+link runs once per arm on the same inputs, in rotated order. The arms are
+Bald with its defaults, Bald with `--no-incremental --cache=0`, the
+`baseline-*` twins with `--baseline`, and the rivals found: Mold and Wild
+on Linux, Apple `ld` and `ld64.lld` on macOS. Use `--rival NAME=PATH` to
+add or replace a rival, or `NAME=` to drop one. Each Bald arm's outcome
+(patch, re-place or full, with Bald's reasons) comes from `--stats`. After
+each step, every arm's binary runs the series' check command, and the run
+fails if their outputs differ.
+
+```sh
+scripts/bench-incremental-series.py --series ruff-2026-12 --directory "$work/ruff-series" \
+  --bald target/release/bald --rival mold=/home/user/reference/mold/target/release/mold \
+  --rival wild=/home/user/reference/wild/target/release/wild
+# Two Bald commits, paired on the same inputs:
+scripts/bench-incremental-series.py --series ruff-2026-12 --directory "$work/ruff-series" \
+  --bald target/release/bald --baseline "$control/bald" --no-rivals
+```
+
+A step takes about 10 s on a 32-thread host. The report (`report.json` in
+the directory) keeps every link's time, outcome and `--stats` lines.
+
 ## Native Windows bootstrap
 
 Start from x64 Windows Server 2025 (Server Core is enough). The repository is
