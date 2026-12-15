@@ -13,6 +13,7 @@ use bald_pe_write_link::{ImageDestination, link_timed};
 use bald_pe_write_plan::{PeOptions, SUBSYSTEM_CONSOLE};
 use bstr::BString;
 use rayon::iter::ParallelIterator as _;
+use std::io::Write as _;
 const MAX_DETAILED_LOOSE_OBJECTS: usize = 4096;
 pub fn finish<'link>(
     par: &bald_par::Par,
@@ -652,7 +653,7 @@ pub fn finish<'link>(
         };
         let linked = link_timed(par, objects, (&imports, names), opts, timer, images, Some(writers))?;
         if common.stats {
-            eprintln!("bald: PDB pages faulted in ahead: {} MiB", pdb.faulted() >> 20);
+            let _ = writeln!(std::io::stderr(), "bald: PDB pages faulted in ahead: {} MiB", pdb.faulted() >> 20);
         }
         Ok(linked)
     })

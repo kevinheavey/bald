@@ -11,6 +11,7 @@ use bald_pool as pool;
 use bald_process_lifetime::LinkLifetime;
 use bald_subprocess as subprocess;
 use bald_timing::Timer;
+use std::io::Write as _;
 /// Priced inputs from which a Windows link of few inputs hands its teardown
 /// to a worker process (see the early exit in [`link`]).
 const WORKER_INPUT_BYTES: u64 = 32 << 20;
@@ -208,7 +209,7 @@ fn run(
     // --verbose: the banner first, then every open the link attempts.
     if parsed.elf.linking.verbose {
         let version = bald_args_spelling::program::cli_version(env!("CARGO_PKG_VERSION"));
-        eprintln!("bald {version}");
+        let _ = writeln!(std::io::stderr(), "bald {version}");
     }
     let record_dependencies = bald_driver_reports::protection::needed(&parsed);
     // Skip expensive command-line hashing when the cache is off.
@@ -254,13 +255,20 @@ fn run(
         parsed.elf.linking.incremental = false;
         if parsed.common.stats {
             let unit = if left == 1 { "link" } else { "links" };
-            eprintln!("bald: incremental link resting: {left} more {unit} before retrying patches");
+            let _ = writeln!(
+                std::io::stderr(),
+                "bald: incremental link resting: {left} more {unit} before retrying patches"
+            );
         }
     }
     if let Some(waited) = cache_file.as_deref().and_then(bald_teardown_marker::wait)
         && parsed.common.stats
     {
-        eprintln!("bald: waited {:.3} ms for the previous link's teardown", waited.as_secs_f64() * 1e3);
+        let _ = writeln!(
+            std::io::stderr(),
+            "bald: waited {:.3} ms for the previous link's teardown",
+            waited.as_secs_f64() * 1e3
+        );
     }
     // Fork before any threads exist: the parent returns to the build system the moment the output is
     // written; teardown happens in the child. Windows starts a worker process instead (about 4 ms), worth
@@ -746,7 +754,7 @@ fn run(
         let mut handoff = Completion::default();
         #[cfg(windows)]
         if parsed.common.stats {
-            eprintln!("bald: {}", bald_alloc_pages::large_page_stats());
+            let _ = writeln!(std::io::stderr(), "bald: {}", bald_alloc_pages::large_page_stats());
         }
         match link_result {
             Ok(()) => {

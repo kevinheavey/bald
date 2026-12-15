@@ -1,6 +1,7 @@
 use bald_args_common::{Input, InputKind};
 use bald_input_load::InputContext;
 use bald_input_storage::LinkStorage;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 #[derive(Clone, Copy)]
 pub enum FilePath<'a> {
@@ -85,7 +86,7 @@ pub fn note_remap(context: &InputContext<'_>, path: &Path, mapped: &std::borrow:
     if context.verbose()
         && let std::borrow::Cow::Owned(to) = mapped
     {
-        eprintln!("bald: remapping {} to {}", path.display(), to.display());
+        let _ = writeln!(std::io::stderr(), "bald: remapping {} to {}", path.display(), to.display());
     }
 }
 

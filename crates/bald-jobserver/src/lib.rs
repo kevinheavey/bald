@@ -9,6 +9,7 @@
 mod load;
 #[cfg(windows)]
 mod windows;
+use std::io::Write as _;
 
 /// This link's admission budget. Dropping it returns any tokens to the build
 /// and admits every worker.
@@ -198,9 +199,13 @@ impl JobSlots {
         if let Some(slots) = slots.filter(|_| stats) {
             #[cfg(windows)]
             if slots.slots.lean {
-                eprintln!("bald: jobserver: {} jobs, none free at start: ordinary pages", slots.slots.limit);
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "bald: jobserver: {} jobs, none free at start: ordinary pages",
+                    slots.slots.limit
+                );
             }
-            eprintln!("bald: jobserver: held {} tokens", slots.held());
+            let _ = writeln!(std::io::stderr(), "bald: jobserver: held {} tokens", slots.held());
         }
     }
 

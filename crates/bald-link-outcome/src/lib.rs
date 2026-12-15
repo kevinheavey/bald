@@ -4,6 +4,7 @@ use bald_error_core::ErrorKind;
 use bald_native_types::CliFailure;
 use bald_output_io::OutputTransaction;
 use bald_subprocess as subprocess;
+use std::io::Write as _;
 
 /// Write side reports and the dependency file, publish every output, then
 /// release the waiting parent. Any error leaves the generation abandoned.
@@ -75,7 +76,7 @@ pub fn complete_link(
     if args.common.stats
         && let Some(snapshot) = &snapshot
     {
-        eprintln!("bald: output retention: {}", snapshot.method());
+        let _ = writeln!(std::io::stderr(), "bald: output retention: {}", snapshot.method());
     }
     // What a link in full took, for the patch that would stand in for it
     // next time to be measured against.

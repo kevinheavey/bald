@@ -10,6 +10,7 @@ use bald_wasm_memory_policy::args::{Operand, Requests};
 use bald_wasm_options::Options;
 use bald_wasm_output_kind as output;
 use bald_wasm_unresolved::{Flag as UnresolvedFlag, Requests as UnresolvedRequests};
+use std::io::Write as _;
 use std::path::PathBuf;
 #[cold]
 fn configuration_error(
@@ -539,7 +540,7 @@ fn parse_with(
     } else if print_version {
         let version = bald_args_gnu_defaults::lld_version::<false>();
         if bald_wasm_options::names_stdout(&opts.module.output) {
-            eprint!("{version}");
+            let _ = write!(std::io::stderr(), "{version}");
         } else {
             write_stdout(&version)?;
         }

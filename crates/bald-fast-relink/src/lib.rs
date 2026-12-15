@@ -4,6 +4,7 @@ use bald_input_cache_state::CacheCommit;
 use bald_output_io::OutputTransaction;
 use bald_output_patch::patch_output_beside;
 use bald_timing::Timer;
+use std::io::Write as _;
 
 use bald_fast_relink_plan::FastVerdict;
 
@@ -62,7 +63,7 @@ pub fn complete_fast_relink_mode(
             // renamed it aside): nothing was published, so link in full.
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 if stats {
-                    eprintln!("bald: null link declined: {error}");
+                    let _ = writeln!(std::io::stderr(), "bald: null link declined: {error}");
                 }
                 None
             }
@@ -98,7 +99,7 @@ pub fn complete_fast_relink_mode(
                 }
                 Err(error) => {
                     if stats {
-                        eprintln!("bald: patch declined: {error}");
+                        let _ = writeln!(std::io::stderr(), "bald: patch declined: {error}");
                     }
                     None
                 }
@@ -112,13 +113,19 @@ pub fn complete_fast_relink_mode(
             ) {
                 bald_input_cache_state::veto_replan(cache.read());
                 if stats {
-                    eprintln!("bald: relink strategy: full rebuild; changed-input budget, cache refresh retained");
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "bald: relink strategy: full rebuild; changed-input budget, cache refresh retained"
+                    );
                 }
             } else if stats && matches!(reason, bald_fast_relink_plan::FastRelinkMiss::ResizeCountPolicy { .. }) {
-                eprintln!("bald: relink strategy: structural replan; resized-input patch budget, cached work retained");
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "bald: relink strategy: structural replan; resized-input patch budget, cached work retained"
+                );
             }
             if stats {
-                eprintln!("bald: fast relink declined: {reason}");
+                let _ = writeln!(std::io::stderr(), "bald: fast relink declined: {reason}");
             }
             None
         }

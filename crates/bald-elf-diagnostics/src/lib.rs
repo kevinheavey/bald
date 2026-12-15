@@ -15,6 +15,7 @@ use bald_layout_types::{DynInfo, LinkWarning, SymtabPlan};
 use bald_output_io::OutputTransaction;
 use bald_resolve_types::{Definition, Resolution};
 use rayon::prelude::*;
+use std::io::Write as _;
 use std::path::Path;
 /// Flush the effective script's lazy diagnostics before the ELF driver's
 /// existing cache-note collection and the runtime's fatal-warning check.
@@ -332,7 +333,7 @@ fn report_requested_symbol_uses(
     for dso in dsos {
         for name in options.trace {
             if dso.defs.contains_key(name.as_bytes()) {
-                eprintln!("bald: {}: definition of {name}", dso.name);
+                let _ = writeln!(std::io::stderr(), "bald: {}: definition of {name}", dso.name);
             }
         }
     }

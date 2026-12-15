@@ -7,6 +7,7 @@ use bald_link_lto_plugin::PluginSetup;
 use bald_lto_abi::{ClaimId, LDPK_COMMON, LDPK_DEF, LDPK_UNDEF, LDPK_WEAKDEF, LDPK_WEAKUNDEF, PluginId, PluginSym};
 use bald_lto_input_fd::module::Module;
 use rustc_hash::FxHashMap;
+use std::io::Write as _;
 type Claim = (ClaimId, Vec<PluginSym>, String);
 #[derive(Default)]
 pub struct Claims<'a>(FxHashMap<usize, Claim>, pub Vec<(&'a str, &'a [LazySym<'a>], &'a [bald_input_types::GsymMeta])>);
@@ -59,7 +60,7 @@ pub fn claim<'link>(
         }
         let data = if unit.syms.is_none() {
             if verbose {
-                eprintln!("bald: reconstructing LLVM symbol summary for {}", unit.name);
+                let _ = writeln!(std::io::stderr(), "bald: reconstructing LLVM symbol summary for {}", unit.name);
             }
             bald_llvm_irsymtab::bitstream::without_symbol_tables(unit.data)?
                 .map(|bytes| storage.retain(bytes).as_slice())

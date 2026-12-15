@@ -18,6 +18,7 @@ use bald_macho_relink_probe::cached_foreign_relink;
 use bald_output_io::{OutputMode, OutputTransaction, write_artifact, write_file};
 use bald_timing::Timer;
 use rustc_hash::FxHashSet;
+use std::io::Write as _;
 pub struct LinkRequest<'view, 'arg> {
     pub load: LoadRequest<'view, 'arg>,
     pub output_transaction: &'view OutputTransaction,
@@ -371,13 +372,13 @@ fn link_inner(
                         return Ok(());
                     }
                     Err(reason) if stats => {
-                        eprintln!("bald: fast relink declined: {reason}");
+                        let _ = writeln!(std::io::stderr(), "bald: fast relink declined: {reason}");
                     }
                     Err(_) => {}
                 }
             }
             ForeignVerdict::Full(miss) if stats => {
-                eprintln!("bald: fast relink declined: {miss}");
+                let _ = writeln!(std::io::stderr(), "bald: fast relink declined: {miss}");
             }
             _ => {}
         }
@@ -516,7 +517,8 @@ fn link_inner(
         let fits =
             bald_macho_incremental_fits::incremental_fits(&objects, target_cputype == bald_macho_types::CPU_TYPE_ARM64);
         if !fits && stats {
-            eprintln!("bald: the image is too large to keep incremental room; linked without it");
+            let _ =
+                writeln!(std::io::stderr(), "bald: the image is too large to keep incremental room; linked without it");
         }
         fits
     };

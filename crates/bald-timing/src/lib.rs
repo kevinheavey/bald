@@ -129,6 +129,12 @@ fn resource_usage() -> ResourceUsage {
     ResourceUsage { own: usage::<USAGE_SELF>(), children: usage::<USAGE_CHILDREN>() }
 }
 
+/// Write one `--stats` report line to stderr. A closed stderr (a reader
+/// that went away) loses the report, never the link: `eprintln!` panics.
+pub fn report(line: std::fmt::Arguments<'_>) {
+    let _ = std::io::Write::write_fmt(&mut std::io::stderr().lock(), format_args!("{line}\n"));
+}
+
 impl Timer {
     pub fn prints_stats(&self) -> bool {
         self.print
@@ -183,19 +189,19 @@ impl Timer {
             if self.print {
                 if child_cpu > 0.0 || child_faults > 0 {
                     let child_util = if wall > 0.0 { child_cpu / wall } else { 0.0 };
-                    eprintln!(
+                    report(format_args!(
                         "bald: {name:>8}: {:>8.3} ms  x{util:.2} cpus (child x{child_util:.2})  {faults:>6} flt (child {child_faults})  +{:>5.1}MB (total {:.3} ms)",
                         wall * 1e3,
                         (arena - self.last_arena) as f64 / 1e6,
                         total.as_secs_f64() * 1e3,
-                    );
+                    ));
                 } else {
-                    eprintln!(
+                    report(format_args!(
                         "bald: {name:>8}: {:>8.3} ms  x{util:.2} cpus  {faults:>6} flt  +{:>5.1}MB (total {:.3} ms)",
                         wall * 1e3,
                         (arena - self.last_arena) as f64 / 1e6,
                         total.as_secs_f64() * 1e3,
-                    );
+                    ));
                 }
             }
             if self.trace {

@@ -1,4 +1,5 @@
 //! A structural link refreshes planning and retains verified relocation work.
+use std::io::Write as _;
 pub fn write(
     par: &bald_par::Par,
     request: bald_output::WriteRequest<'_, '_>,
@@ -8,10 +9,10 @@ pub fn write(
     let debug_twins = &request.layout.sections.debug_twins;
     let result = bald_output::write_reusing(par, request, reuse.as_ref())?;
     if stats {
-        match debug_twins.get() {
-            Some(twins) => eprintln!("bald: debug COMDAT twin map: {} entries", twins.len()),
-            None => eprintln!("bald: debug COMDAT twin map: not needed"),
-        }
+        let _ = match debug_twins.get() {
+            Some(twins) => writeln!(std::io::stderr(), "bald: debug COMDAT twin map: {} entries", twins.len()),
+            None => writeln!(std::io::stderr(), "bald: debug COMDAT twin map: not needed"),
+        };
     }
     if let Some(reuse) = reuse {
         reuse.session.save();

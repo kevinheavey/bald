@@ -8,7 +8,7 @@ use bald_fast_relink_probe::{
 use bald_input_cache_state as input_cache;
 use bald_input_load::InputContext;
 use bald_output_io::OutputTransaction;
-use bald_timing::Timer;
+use bald_timing::{Timer, report};
 
 mod ctf;
 mod gdb;
@@ -167,7 +167,7 @@ pub fn cached<'cmd>(par: &bald_par::Par, context: &InputContext<'_>, args: &Link
     let replace = match bald_elf_replace_relink::prepare(par, context, args, &verdict, retry) {
         Ok(attempt) => Some(attempt),
         Err(Some(reason)) if args.common.stats => {
-            eprintln!("bald: incremental re-place not tried: {reason}");
+            report(format_args!("bald: incremental re-place not tried: {reason}"));
             None
         }
         Err(_) => None,
@@ -313,7 +313,7 @@ pub fn complete(
                     diagnostics.replay_warning(&warning);
                 }
                 if stats {
-                    eprintln!("bald: relink strategy: lazy data patch; cold output retained");
+                    report(format_args!("bald: relink strategy: lazy data patch; cold output retained"));
                 }
                 timer.phase("patch-link");
                 return Some(Ok(()));
@@ -321,7 +321,7 @@ pub fn complete(
             Err(error) => {
                 let _ = transaction.discard(output);
                 if stats {
-                    eprintln!("bald: lazy patch declined: {error}");
+                    report(format_args!("bald: lazy patch declined: {error}"));
                 }
                 cache.read().recover();
                 return None;
@@ -335,7 +335,7 @@ pub fn complete(
                 // What the attempt cost before the full link.
                 timer.phase("replace-declined");
                 if stats {
-                    eprintln!("bald: incremental re-place declined: {reason}");
+                    report(format_args!("bald: incremental re-place declined: {reason}"));
                 }
             }
         }
@@ -363,14 +363,14 @@ pub fn complete(
         let mut code_changed = false;
         if let Some(pending) = plan.endbr {
             if stats {
-                eprintln!("bald: incremental landing-pads: checked {} heads", pending.checked_heads());
+                report(format_args!("bald: incremental landing-pads: checked {} heads", pending.checked_heads()));
             }
             let _ = pending.record();
             code_changed = true;
         }
         if let Some(pending) = plan.errata {
             if stats {
-                eprintln!("bald: incremental errata: scanned {} bytes", pending.checked_bytes());
+                report(format_args!("bald: incremental errata: scanned {} bytes", pending.checked_bytes()));
             }
             code_changed |= pending.changed();
         }

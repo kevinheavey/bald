@@ -12,6 +12,7 @@ use bald_elf_types::{SHN_UNDEF, STB_LOCAL, STB_WEAK};
 use bald_par::ParIteratorExt;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::io::Write as _;
 pub mod gc;
 pub mod sooner;
 pub mod template;
@@ -205,7 +206,8 @@ fn uses_in_state<'s>(state: Option<&'s State>, changed: &FxHashSet<String>) -> F
 /// are the edit's own objects.
 pub fn report(changed: &[Changed<'_>], named: usize, miss: &impl std::fmt::Debug) {
     let bytes: usize = changed.iter().map(|c| c.object.elf.data.len()).sum();
-    eprintln!(
+    let _ = writeln!(
+        std::io::stderr(),
         "bald: incremental re-place: {} objects changed, {} added from unchanged inputs, {} MB, after {:?}",
         named,
         changed.len() - named,

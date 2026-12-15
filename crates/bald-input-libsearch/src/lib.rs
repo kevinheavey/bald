@@ -20,6 +20,7 @@ use bald_par::Once;
 use rustc_hash::FxHashSet;
 use std::borrow::Cow;
 use std::ffi::{OsStr, OsString};
+use std::io::Write as _;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -39,7 +40,7 @@ pub fn probe(input_context: &InputContext<'_>, path: PathBuf) -> Result<PathBuf,
 
 fn miss(input_context: &InputContext<'_>, path: PathBuf) -> Result<PathBuf, PathBuf> {
     if input_context.verbose() {
-        eprintln!("bald: attempt to open {} failed", path.display());
+        let _ = writeln!(std::io::stderr(), "bald: attempt to open {} failed", path.display());
     }
     cache::note_miss(input_context.cache_recorder(), &path);
     Err(path)
@@ -291,7 +292,8 @@ impl<'a> LibrarySearch<'a> {
         if matches_target(target, found) {
             return true;
         }
-        eprintln!("bald: skipping incompatible {} when searching for {searched}", path.display());
+        let _ =
+            writeln!(std::io::stderr(), "bald: skipping incompatible {} when searching for {searched}", path.display());
         // Replacing the archive or any external thin member can change its
         // target. Record only rejected probes; accepted inputs are loaded by
         // the ordinary path and keep their incremental fast path intact.
@@ -375,7 +377,7 @@ impl<'a> LibrarySearch<'a> {
             });
             if listing.as_ref().is_some_and(|names| !names.contains(file)) {
                 if input_context.verbose() {
-                    eprintln!("bald: attempt to open {} failed", path.display());
+                    let _ = writeln!(std::io::stderr(), "bald: attempt to open {} failed", path.display());
                 }
                 absent.push(path.clone());
                 return Err(path);

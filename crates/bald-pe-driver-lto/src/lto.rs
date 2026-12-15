@@ -10,6 +10,7 @@ use bald_llvm_lto_types::ModuleMetadata;
 use bald_pe_command_symbols::lto::Wrap;
 use bald_pe_command_symbols::summary::object as summary_object;
 use rustc_hash::FxHashMap;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 type Key = (usize, usize);
 struct Input<'a> {
@@ -314,7 +315,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
             mmap_input(par, self.context, &clang)?;
         }
         if self.context.verbose() {
-            eprintln!("bald: using libLTO {}", found.path.display());
+            let _ = writeln!(std::io::stderr(), "bald: using libLTO {}", found.path.display());
         }
         Ok(found.path)
     }

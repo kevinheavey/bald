@@ -4,6 +4,7 @@ mod inputs;
 
 use bald_wasm_replace_state::State;
 use hashbrown::HashSet;
+use std::io::Write as _;
 
 /// Re-place the codegen units rustc moved, when the proof refused for
 /// them alone; whether it did. Every `--incremental` link leaves its churn
@@ -48,7 +49,7 @@ fn report(opts: &bald_wasm_options::Options, result: Result<(), String>) -> bool
         Ok(()) => true,
         Err(why) => {
             if opts.stats {
-                eprintln!("bald: re-place declined: {why}");
+                let _ = writeln!(std::io::stderr(), "bald: re-place declined: {why}");
             }
             false
         }

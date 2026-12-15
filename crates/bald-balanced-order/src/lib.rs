@@ -9,6 +9,7 @@ use bald_layout_merge_types::OutputSection;
 use bald_layout_placement::Placement;
 use bald_resolve_types::{Definition, Resolution};
 use rustc_hash::FxHashMap;
+use std::io::Write as _;
 
 pub struct Input<'a, 'link> {
     pub files: &'a [FileRef<'link>],
@@ -149,7 +150,8 @@ pub fn order(input: Input<'_, '_>) -> Result<Vec<InputSectionId>> {
     compression_utilities(input.files, &mut nodes, &functions, &mut next_utility)?;
     compression_utilities(input.files, &mut nodes, &data, &mut next_utility)?;
     if input.options.verbose {
-        eprintln!(
+        let _ = writeln!(
+            std::io::stderr(),
             "bald: balanced section ordering: {} startup, {} function-compression, {} data-compression sections; {} utilities",
             startup.len(),
             functions.len(),

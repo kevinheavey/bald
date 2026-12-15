@@ -1,4 +1,5 @@
 use bald_macho_driver_archive::order;
+use std::io::Write as _;
 mod archive;
 pub mod settings;
 #[cfg(test)]
@@ -78,7 +79,7 @@ pub fn run_lto<'link>(
             if let Some(library) = &library
                 && input_context.verbose()
             {
-                eprintln!("bald: using libLTO {}", library.display());
+                let _ = writeln!(std::io::stderr(), "bald: using libLTO {}", library.display());
             }
             library
         }
@@ -203,7 +204,7 @@ pub fn run_lto<'link>(
             // Xcode ships no LLVM headers for a helper; use libLTO directly.
             Err(error) if explicit.is_none() && !settings.need_helper() && NativeLink::no_matching_adapter(&error) => {
                 if input_context.verbose() {
-                    eprintln!("bald: using libLTO C API without a helper: {error:#}");
+                    let _ = writeln!(std::io::stderr(), "bald: using libLTO C API without a helper: {error:#}");
                 }
                 None
             }

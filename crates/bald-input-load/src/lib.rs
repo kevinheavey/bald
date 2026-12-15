@@ -1,4 +1,5 @@
 use anyhow::Result;
+use std::io::Write as _;
 pub mod shared;
 use bald_cache_path_policy::opened::Inputs as OpenedInputs;
 use bald_elf_types::Arch;
@@ -307,7 +308,7 @@ impl<'a> InputContext<'a> {
         if let Some(diagnostics) = self.diagnostics {
             diagnostics.warn(message);
         } else {
-            eprintln!("bald: warning: {message}");
+            let _ = writeln!(std::io::stderr(), "bald: warning: {message}");
         }
     }
     pub fn library_emulation(&self) -> Option<Arch> {
@@ -576,7 +577,7 @@ fn mmap_input_meta_impl<'link, const REMAP: bool>(
             context.dependencies.record(path);
         }
         if context.verbose {
-            eprintln!("bald: attempt to open {} succeeded", path.display());
+            let _ = writeln!(std::io::stderr(), "bald: attempt to open {} succeeded", path.display());
         }
         // A snapshot or handoff note may carry a write generation (see `Read::noted`).
         let (time, recent) = hit.noted(proven);
@@ -644,7 +645,7 @@ fn remapped<'a>(context: &InputContext<'_>, path: &'a Path, position: usize) -> 
     match context.remap.as_ref().and_then(|remap| remap(path, position)) {
         Some(to) => {
             if context.verbose {
-                eprintln!("bald: remapping {} to {}", path.display(), to.display());
+                let _ = writeln!(std::io::stderr(), "bald: remapping {} to {}", path.display(), to.display());
             }
             Cow::Owned(to)
         }
@@ -738,7 +739,7 @@ fn mmap_opened_hinted<'link>(
         context.dependencies.record(path);
     }
     if context.verbose {
-        eprintln!("bald: attempt to open {} succeeded", path.display());
+        let _ = writeln!(std::io::stderr(), "bald: attempt to open {} succeeded", path.display());
     }
     #[cfg(windows)]
     if context.read_medium_windows_inputs.load(Ordering::Relaxed) {

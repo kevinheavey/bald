@@ -12,6 +12,7 @@ use bald_input_name::MetadataIdentity;
 use bald_input_storage::LinkStorage;
 use bald_wasm_incr_state::stamp::OutputStamp;
 use bald_wasm_options::Options;
+use std::io::Write as _;
 
 /// Whether this link keeps a relink cache: under `--incremental`, or when
 /// `--cache` or `BALD_CACHE` names one. Recording costs a full link several
@@ -146,14 +147,15 @@ pub fn try_fast(
 ) -> bool {
     if side_effects(opts) {
         if opts.stats {
-            eprintln!("bald: fast relink declined: the link writes side outputs");
+            let _ = writeln!(std::io::stderr(), "bald: fast relink declined: the link writes side outputs");
         }
         return false;
     }
     let map = opts.map.as_ref().map(|_| bald_relink_artifact::load(par, cache.read()));
     if matches!(map, Some(None)) {
         if opts.stats {
-            eprintln!("bald: fast relink declined: side-output contract: no valid recorded map");
+            let _ =
+                writeln!(std::io::stderr(), "bald: fast relink declined: side-output contract: no valid recorded map");
         }
         return false;
     }
@@ -222,7 +224,7 @@ pub fn try_fast(
                 }
                 Err(reason) => {
                     if opts.stats {
-                        eprintln!("bald: fast relink declined: {reason}");
+                        let _ = writeln!(std::io::stderr(), "bald: fast relink declined: {reason}");
                     }
                     if bald_wasm_replace_relink::after_decline(par, cache, opts, &changes, &current) {
                         timer.phase("replace-link");
@@ -232,10 +234,10 @@ pub fn try_fast(
             }
         }
         ForeignVerdict::Changed(_) if opts.stats => {
-            eprintln!("bald: fast relink declined: changed inputs are not patched");
+            let _ = writeln!(std::io::stderr(), "bald: fast relink declined: changed inputs are not patched");
         }
         ForeignVerdict::Full(miss) if opts.stats => {
-            eprintln!("bald: fast relink declined: {miss}");
+            let _ = writeln!(std::io::stderr(), "bald: fast relink declined: {miss}");
         }
         ForeignVerdict::Full(_) | ForeignVerdict::Changed(_) => {}
     }

@@ -21,7 +21,9 @@ Linux given target objects and SDK libraries.
 - Use `--stats` for stderr, `--time-trace[=FILE]` for timing JSON, and
   `--dependency-file=FILE` for Make dependencies. An omitted or empty
   time-trace path uses `<output>.time-trace.json`. With a streamed image,
-  choose named destinations for the reports.
+  choose named destinations for the reports. A closed stderr (a pipe whose
+  reader has gone) loses the `--stats`, `--verbose` and `-y` reports, not the
+  link.
 - `--cache=0|PATH` controls the relink cache. ThinLTO object caching uses
   the [selected driver's option](../crates/bald-wasm/LTO.md#advanced-overrides).
 

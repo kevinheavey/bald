@@ -9,6 +9,7 @@ use bald_pe_incr_files::{grow_reserve, mark_hot, patch_path, state_path, uses_pa
 use bald_pe_incremental::incremental;
 use bald_pe_relink_artifact::{Proof, Update};
 use bald_pe_relink_input::InputBytes;
+use std::io::Write as _;
 use std::path::Path;
 
 use bald_pe_driver_relink_commit::{Commit, PDB_KEPT, commit};
@@ -87,11 +88,18 @@ fn attempt(
     }
     #[cfg(unix)]
     use std::os::unix::fs::MetadataExt as _;
+    // The shared proof reports through `eprintln!`, which tests and proofs
+    // replace; here a closed stderr must not stop the link.
+    macro_rules! eprintln {
+        ($message:literal) => {
+            let _ = writeln!(std::io::stderr(), $message);
+        };
+    }
     let proof = include!("side_proof.rs");
     // Without the full link's warnings, which a relink prints again, link in full.
     let Some(warned) = cache.cache_path().and_then(bald_pe_relink_warnings::load) else {
         if stats {
-            eprintln!("bald: fast relink declined: no recorded warnings");
+            let _ = writeln!(std::io::stderr(), "bald: fast relink declined: no recorded warnings");
         }
         return None;
     };
@@ -121,7 +129,7 @@ fn attempt(
     let permission = verdict.pe_patch_permission(churned_manifest);
     if maps && matches!(verdict, FastVerdict::Full(FastRelinkMiss::CommandChanged)) {
         if stats {
-            eprintln!("bald: incremental patch skipped: a link map was requested");
+            let _ = writeln!(std::io::stderr(), "bald: incremental patch skipped: a link map was requested");
         }
         return None;
     }
@@ -148,7 +156,12 @@ fn attempt(
         }
         let first = selected.is_none();
         let spaced = match spaced {
-            Some(Err(why)) => return stats.then(|| eprintln!("bald: incremental patch skipped: {why}")).and(None),
+            Some(Err(why)) => {
+                if stats {
+                    let _ = writeln!(std::io::stderr(), "bald: incremental patch skipped: {why}");
+                }
+                return None;
+            }
             spaced => spaced.and_then(Result::ok),
         };
         match patch(par, context, cache, request, timer, &warned, (selected, permission)) {
@@ -179,7 +192,8 @@ fn attempt(
                     grow_reserve(context, section);
                 }
                 if stats {
-                    eprintln!(
+                    let _ = writeln!(
+                        std::io::stderr(),
                         "bald: incremental patch declined: {}",
                         bald_relink_reason::Decline::new(miss.kind, &miss.reason)
                     );
@@ -465,7 +479,8 @@ fn patch(
     // Proofs point into the carried bytes: only while all of them are kept.
     let carried = carried.filter(|carry| reused && carry.inputs.is_empty());
     if request.common.stats && carried.is_some() {
-        eprintln!("bald: pe-relink-carried: {} changed inputs and their proofs", changed.len());
+        let _ =
+            writeln!(std::io::stderr(), "bald: pe-relink-carried: {} changed inputs and their proofs", changed.len());
     }
     let proved = carried.map(|carry| carry.proved).unwrap_or_default();
     // Codegen-unit objects the cache has no record of: whole, as objects
@@ -637,7 +652,7 @@ fn patch(
     }
     let PatchPermission::InPlaceAllowed(permit) = permission else { return Err(replace_miss) };
     if request.common.stats {
-        eprintln!("bald: incremental patch tries in place: {}", replace_miss.reason);
+        let _ = writeln!(std::io::stderr(), "bald: incremental patch tries in place: {}", replace_miss.reason);
     }
     let both = |miss: incremental::Miss| {
         let mut changed = miss.changed;
