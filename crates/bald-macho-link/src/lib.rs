@@ -391,7 +391,9 @@ pub fn link<'link>(
     } else {
         bald_macho_thunks::BranchThunks::default()
     };
-    let mut original_extents = (arch == bald_macho_core::Arch::X86_64 && opts.header.incremental)
+    // x86_64 and arm64 GOT loads may need a slot the placed image proves.
+    let far_got = matches!(arch, bald_macho_core::Arch::X86_64 | bald_macho_core::Arch::Arm64);
+    let mut original_extents = (far_got && opts.header.incremental)
         .then(|| out_secs.iter().map(|s| s.extent).collect::<Vec<_>>());
     let layout = loop {
         let image = layout_image(LayoutRequest {
@@ -418,7 +420,7 @@ pub fn link<'link>(
             page,
             mode,
         })?;
-        if arch != bald_macho_core::Arch::X86_64
+        if !far_got
             || bald_macho_discover::far_got::extend(
                 &out_secs,
                 &placements,
