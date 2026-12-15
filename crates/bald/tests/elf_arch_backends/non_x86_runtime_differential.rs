@@ -62,3 +62,31 @@ fn arm_sections_after_veneers_keep_their_alignment() {
          .section .text.al,\"ax\",%progbits\n.p2align 6\n.globl al\n.type al,%function\n.thumb_func\nal: bx lr\n",
     );
 }
+
+/// A ppc32 range-extension thunk must leave r11 alone, as GNU ld's and lld's
+/// do (they compute the target in r12): GCC `-Os` code tail-branches to
+/// `_restgpr_N_x` with the frame in r11, and Bald's thunk overwrote it, so
+/// a far call to the helper restored registers from garbage and crashed.
+/// `far` exits with r11, which `_start` set to 42 before the long call.
+#[test]
+fn ppc32_long_branch_thunks_preserve_r11() {
+    bald_test_support_host_tools::skip_unless!(available("llvm-mc"), "skip: llvm-mc unavailable");
+    let dir = tempfile::tempdir().unwrap();
+    let obj = assemble(
+        dir.path(),
+        "powerpc-linux-gnu",
+        "far",
+        ".text\n.globl _start\n_start:\n li 11, 42\n bl far\n\
+         .section .text.pad,\"ax\",@progbits\n.space 0x2100000\n\
+         .section .text.far,\"ax\",@progbits\n.globl far\nfar:\n mr 3, 11\n li 0, 1\n sc\n",
+    );
+    for flavor in ["ld.lld", "ld.bfd"] {
+        let out = dir.path().join(format!("far-{flavor}"));
+        let result = link(dir.path(), flavor, &["-static", "-e", "_start"], &[&obj], &out);
+        assert!(result.status.success(), "{flavor}: {}", String::from_utf8_lossy(&result.stderr));
+        if available("qemu-ppc") {
+            let run = Command::new("qemu-ppc").arg(&out).output().unwrap();
+            assert_eq!(run.status.code(), Some(42), "{flavor}: {run:?}");
+        }
+    }
+}
