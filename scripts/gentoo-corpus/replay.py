@@ -22,6 +22,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -154,7 +155,15 @@ def restore(record: dict, store: Path, root: Path, root_links: list[dict] = ()) 
     # Files the linker writes besides the output, and directories a path
     # argument walks through before "..", must exist (CMake passes
     # --dependency-file=DIR/link.d; version scripts arrive as a/b/../../x.map).
-    args = record.get("args", [])
+    args = list(record.get("args", []))
+    # Paths inside response files need the same directories.
+    for rsp in record.get("response_files", []):
+        rp = root / rsp.get("real", rsp["path"] if rsp["path"].startswith("/")
+                            else os.path.join(cwd, rsp["path"])).lstrip("/")
+        try:
+            args += shlex.split(rp.read_text(errors="surrogateescape"))
+        except (OSError, ValueError):
+            pass
     for i, a in enumerate(args):
         value = a.split("=", 1)[1] if a.startswith("-") and "=" in a else a
         if a.startswith("-L") and "=" not in a:
@@ -214,6 +223,9 @@ def replay_one(args, tool: Path, prefix: list[str], rec_path: Path) -> dict:
         root = Path(tmp) / "root"
         root.mkdir()
         problems = restore(record, args.store, root, args.root_links)
+        # Every build root has a /tmp (Bald stages special outputs such as
+        # /dev/null there); captured inputs under /tmp stay visible.
+        (root / "tmp").mkdir(exist_ok=True)
         if problems:
             result["status"] = "incomplete"
             result["problems"] = problems[:10]
