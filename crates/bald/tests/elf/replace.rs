@@ -1276,6 +1276,45 @@ fn edited_archive_members_are_re_placed() {
     archive_edits(&mut t, main, |_, _| {});
 }
 
+/// A codegen unit a re-placing patch added has no record of its names in
+/// the cache, only the manifest's note. When data it points at moves, it is
+/// laid out again too, as any unchanged reader of moved data is.
+#[test]
+fn a_unit_a_patch_added_follows_data_that_moves() {
+    let Some(t) = TestDir::x86_64_quiet() else { return };
+    // One data section for each unit, which grows as a whole.
+    let build = |session: &str, units: &[(&str, &str)]| -> Vec<PathBuf> {
+        let mut inputs = Vec::new();
+        for (unit, source) in units {
+            let src = t.path(&format!("{unit}.c"));
+            std::fs::write(&src, source).unwrap();
+            let object = t.path(&format!("prog-0123456789abcdef.{unit}.{session}.rcgu.o"));
+            output_ok(Command::new("cc").args(["-O0", "-fPIE", "-c", "-o"]).arg(&object).arg(&src), "compile");
+            inputs.push(object);
+        }
+        inputs
+    };
+    let main = ("main", "void fa(void);\nvoid fc(void);\nint main(void) { fa(); fc(); return 0; }\n");
+    let a = |more: &str, fc: &str| {
+        format!(
+            "#include <stdio.h>\nlong g8 = 100;\n{more}\
+             void fa(void) {{ printf(\"g8 %ld\\n\", g8); puts(\"a\"); g8 += 1; }}\n{fc}"
+        )
+    };
+    let first = a("", "void fc(void) { puts(\"no c\"); }\n");
+    let inputs = build("aaaaaaa", &[main, ("unita", &first)]);
+    expect_route(link(&t, &inputs, false).1, "full");
+    // `fc` moves to a unit that is new, which holds g8's address.
+    let c = ("unitc", "#include <stdio.h>\nextern long g8;\nconst long *g25 = &g8;\n\
+                       void fc(void) { printf(\"g25 %ld\\n\", *g25); }\n");
+    let inputs = build("bbbbbbb", &[main, ("unita", &a("", "")), c]);
+    relink_and_compare(&t, &inputs, "replace");
+    // g8's section grows, and moves.
+    let grown = a("long more[3] = {1, 2, 3};\n", "");
+    let inputs = build("ccccccc", &[main, ("unita", &grown), c]);
+    relink_and_compare(&t, &inputs, "replace");
+}
+
 /// rustc can list its rlibs in another order. Where none of the moved ones
 /// shares a name with another, each resolves as it did and the relink is
 /// re-placed; where two add to one ordered section, as two initializers

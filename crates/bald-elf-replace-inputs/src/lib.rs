@@ -131,6 +131,14 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
             .filter(|(key, _)| noted.is_none_or(|noted| noted.contains(key)))
             .map(|(key, entry)| (key.to_owned(), entry.meta.is_empty()))
             .collect();
+        // A codegen unit a re-placing patch added has no record of its names
+        // but the manifest's note: it is read whole, as a record naming
+        // nothing would be, or what it reads of moved data stays unpatched.
+        if let Some(noted) = noted {
+            let index = &self.loaded.index;
+            let added = noted.iter().filter(|path| path.ends_with(".rcgu.o") && !changed.contains(**path));
+            paths.extend(added.filter(|path| !index.contains_key(path.as_bytes())).map(|path| ((*path).to_owned(), true)));
+        }
         paths.sort_unstable();
         paths
     }
