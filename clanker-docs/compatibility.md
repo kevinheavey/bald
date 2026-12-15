@@ -654,6 +654,15 @@ IR input that no plugin claims. Plugins are never ignored silently:
   links in full instead: the re-placer does not know the header, members,
   tail order a full link gives each DLL's members, and moving them broke the
   import directory.
+- Incremental patches may move a definition between objects they both
+  change. A name something outside the patch uses keeps its address (a jump
+  stays there for code). A name only the patch's objects use takes a new
+  address in its new object (`bald_pe_incr_adopt`). A unique (`one_only`)
+  COMDAT may hold the moved definition. Names no archive member offers skip
+  the archive selection proof. Still linked in full: moving an exported
+  name, since its `/EXPORT` directive moves too and a patch writes no export
+  tables; and moving a shared COMDAT whose kept copy stands for another
+  object's.
 - **MinGW (GNU-style) links:**
   - `--gc-sections` works with incremental layout. Fixed-layout edits can
     patch the image when they preserve symbol and relocation relationships.

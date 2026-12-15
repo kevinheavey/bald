@@ -51,22 +51,26 @@ pub fn record(
     names: &mut bald_pe_incr_names::Names<'static>,
     only_user: &(dyn Fn(&[u8], u32) -> bool + Sync),
     inert: &(dyn Fn(&[u8]) -> bool + Sync),
+    unoffered: &(dyn Fn(usize) -> bool + Sync),
 ) -> Option<Box<Order>> {
     if inputs.archives.is_empty() {
         return None;
     }
-    record_present(par, inputs, states, names, (only_user, inert))
+    record_present(par, inputs, states, names, (only_user, inert, unoffered))
 }
 /// Whether a name is an object's alone (`only_user`), or selects nothing
-/// (`inert`): its definitions are then no selection dependency.
-type Privacy<'a> = (&'a (dyn Fn(&[u8], u32) -> bool + Sync), &'a (dyn Fn(&[u8]) -> bool + Sync));
+/// (`inert`): its definitions are then no selection dependency. Nor are a
+/// name's definitions or references when no archive offers it (`unoffered`,
+/// by its place in the recorded names).
+type Privacy<'a> =
+    (&'a (dyn Fn(&[u8], u32) -> bool + Sync), &'a (dyn Fn(&[u8]) -> bool + Sync), &'a (dyn Fn(usize) -> bool + Sync));
 #[inline(never)]
 fn record_present(
     par: &bald_par::Par,
     inputs: &Inputs<'_, '_>,
     states: &[ObjectState],
     names: &mut bald_pe_incr_names::Names<'static>,
-    (only_user, inert): Privacy<'_>,
+    (only_user, inert, unoffered): Privacy<'_>,
 ) -> Option<Box<Order>> {
     if inputs.options.gc_sections
         || inputs.options.icf.enabled()
@@ -99,10 +103,12 @@ fn record_present(
     // there an import reference stays a dependency.
     let guid_order = inputs.guid_imports.is_some() && inputs.options.pdb_path.is_none();
     let recorded = &*names;
+    let unoffered = |key: u128| recorded.search(key).is_ok_and(unoffered);
     let imported = |key: u128| {
-        !guid_order
-            && inputs.importable.names.binary_search_by_key(&key, |e| e.0).is_ok()
-            && !recorded.search(key).is_ok_and(|at| matches!(recorded.at(at).1, Resolved::Defined { .. }))
+        unoffered(key)
+            || !guid_order
+                && inputs.importable.names.binary_search_by_key(&key, |e| e.0).is_ok()
+                && !recorded.search(key).is_ok_and(|at| matches!(recorded.at(at).1, Resolved::Defined { .. }))
     };
     let fact = |par: &bald_par::Par, &oi: &usize| {
         let object = &inputs.objects[oi];
@@ -115,6 +121,7 @@ fn record_present(
         let private = |name: &[u8]| {
             !inputs.options.auto_import
                 && (inert(name)
+                    || unoffered(name_key(name))
                     || recorded.search(name_key(name)).is_ok_and(|at| recorded.owner(at) == Some(oi as u32))
                         && only_user(name, oi as u32))
         };
