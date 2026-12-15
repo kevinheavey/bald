@@ -4471,11 +4471,12 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-spaced"
-version = "4.0.1"
+version = "4.0.2"
 dependencies = [
  "bald-env",
  "bald-input-cache-io",
  "bald-par",
+ "bald-pressure-stall",
  "tempfile",
 ]
 
@@ -19063,6 +19064,10 @@ dependencies = [
  "bald-elf-ppc64",
  "bald-reloc-records",
 ]
+
+[[package]]
+name = "bald-pressure-stall"
+version = "1.0.0"
 
 [[package]]
 name = "bald-priced-inputs"

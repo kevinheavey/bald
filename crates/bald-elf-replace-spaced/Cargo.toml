@@ -4,7 +4,7 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "4.0.1"
+version = "4.0.2"
 edition.workspace = true
 rust-version.workspace = true
 
@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-par.workspace = true
 bald-env.workspace = true
 bald-input-cache-io.workspace = true
+bald-pressure-stall.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

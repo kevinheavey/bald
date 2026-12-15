@@ -64,7 +64,7 @@ fn eager() -> bool {
 const RESTED: u32 = 5;
 
 mod counters;
-use counters::{RefusalBackoff, RemainingEdits, RetryPhase};
+use counters::{Outgrown, RefusalBackoff, RemainingEdits, RetryPhase};
 
 #[derive(Clone, Copy, Ord, PartialOrd, Eq, PartialEq, Default)]
 struct EditKiB(u32);
@@ -91,9 +91,9 @@ pub struct Record {
     /// lays out sooner than a link.
     template: RemainingEdits,
     /// The objects whose last edit reached more than a patch lays out
-    /// sooner than a link (each by a hash of its key), and the edits of
-    /// each still not to try.
-    outgrown: Vec<(u64, RemainingEdits)>,
+    /// sooner than a link (each by a hash of its key), grouped by that
+    /// edit, and the edits of each still not to try.
+    outgrown: Vec<Outgrown>,
 }
 
 impl Record {
@@ -120,14 +120,15 @@ impl Record {
         let backoff = RefusalBackoff::decode(refused, skip);
         let entry = |entry: &[u8; 12]| {
             let (object, left) = entry.split_at(8);
-            Some((
-                u64::from_le_bytes(object.try_into().ok()?),
-                RemainingEdits::decode(u32::from_le_bytes(left.try_into().ok()?)),
-            ))
+            Outgrown::decode(u64::from_le_bytes(object.try_into().ok()?), u32::from_le_bytes(left.try_into().ok()?))
         };
         let outgrown = bytes.as_deref().and_then(|bytes| bytes.get(24..)).unwrap_or_default();
-        let outgrown =
-            outgrown[outgrown.len().saturating_sub(32 * 12)..].as_chunks::<12>().0.iter().filter_map(entry).collect();
+        let outgrown = outgrown[outgrown.len().saturating_sub(counters::GROUP * 12)..]
+            .as_chunks::<12>()
+            .0
+            .iter()
+            .filter_map(entry)
+            .collect();
         Self {
             path,
             backoff,
@@ -144,8 +145,8 @@ impl Record {
             let (refused, skip) = self.backoff.words();
             let words = [refused, skip, self.full.0, self.lost.0, self.stopped.word(), self.template.word()];
             let mut bytes = words.map(u32::to_le_bytes).concat();
-            for (object, left) in &self.outgrown {
-                bytes.extend(object.to_le_bytes().into_iter().chain(left.word().to_le_bytes()));
+            for outgrown in &self.outgrown {
+                bytes.extend(outgrown.object.to_le_bytes().into_iter().chain(outgrown.word().to_le_bytes()));
             }
             let _ = std::fs::write(path, bytes);
         }
@@ -226,6 +227,11 @@ impl Record {
     /// too where it cost a quarter of the link in full: a small Rust
     /// program's edit that reaches too much is found so in 40 ms of a
     /// 110 ms link, every time it is edited.
+    ///
+    /// An edit of several objects is remembered as a group, as only an
+    /// edit that changes all of them again surely reaches as much: one of
+    /// ruff's that changed 15 crates had 17 edits of one crate after it
+    /// link in full (102 ms each, against patches of 14 to 30 ms).
     pub fn refused_for(mut self, took: Duration, reason: &str) {
         if waits() {
             return;
@@ -233,10 +239,10 @@ impl Record {
         let late = if self.full.0 == 0 { 2 * COSTLY } else { (2 * COSTLY).min(self.full.duration() / 4) };
         if reason.contains(REACHES) && took >= late {
             let edited = EDITED.with(|edited| edited.clone());
-            self.outgrown.retain(|(object, _)| !edited.contains(object));
-            self.outgrown.extend(edited.into_iter().map(|object| (object, RemainingEdits::FULL)));
+            self.outgrown.retain(|outgrown| !edited.contains(&outgrown.object));
+            self.outgrown.extend(Outgrown::group(&edited));
             // (The oldest go first, past a few dozen.)
-            let extra = self.outgrown.len().saturating_sub(32);
+            let extra = self.outgrown.len().saturating_sub(counters::GROUP);
             self.outgrown.drain(..extra);
             // It says nothing of the next link's edit, of another object:
             // three such in a row had the patches of two others, each half
@@ -251,8 +257,8 @@ impl Record {
         self.refused(took)
     }
 
-    /// Whether one of the objects this link's edit changes (`keys`, as the
-    /// state names them) is one whose edits are not tried, counting it.
+    /// Whether this link's edit (`keys`, as the state names them) changes
+    /// every object of a group whose edits are not tried, counting it.
     pub fn outgrew<'a>(mut self, keys: impl Iterator<Item = &'a str>) -> bool {
         let hash = |key: &str| {
             key.bytes().fold(0xcbf2_9ce4_8422_2325, |hash: u64, byte| {
@@ -260,8 +266,13 @@ impl Record {
             })
         };
         let edited: Vec<u64> = keys.map(hash).collect();
-        let waited =
-            self.outgrown.iter_mut().any(|(object, left)| left.word() != 0 && edited.contains(object) && left.tick());
+        let all = self.outgrown.clone();
+        let waited = all.iter().find(|outgrown| outgrown.covered(&all, &edited)).is_some_and(|&found| {
+            for outgrown in self.outgrown.iter_mut().filter(|outgrown| outgrown.group == found.group) {
+                outgrown.left.tick();
+            }
+            true
+        });
         EDITED.with(move |was| *was = edited);
         if waited {
             self.write();
@@ -375,7 +386,7 @@ impl Record {
         // An object that is patched after all is tried the next time too.
         let edited = EDITED.with(|edited| edited.clone());
         let known = self.outgrown.len();
-        self.outgrown.retain(|(object, _)| !edited.contains(object));
+        self.outgrown.retain(|outgrown| !edited.contains(&outgrown.object));
         if self.backoff.words().0 != 0
             || self.lost.0 != 0 && size >= self.lost
             || template
@@ -520,7 +531,7 @@ impl Attempt<'_> {
 pub fn begin() -> Instant {
     LINK.with(|link| {
         if link.is_none() {
-            STALLED.with(|stalled| *stalled = stalled_total());
+            STALLED.with(|stalled| *stalled = bald_pressure_stall::stalled_total());
         }
         link.get_or_insert_with(|| (Instant::now(), Duration::ZERO, false)).0
     })
@@ -536,25 +547,8 @@ pub fn linked(cache: Option<&Path>) {
 }
 
 /// The machine's stall total when this process's link began to look for
-/// a patch ([`stalled_total`]).
+/// a patch ([`bald_pressure_stall::stalled_total`]).
 static STALLED: Mutex<Option<Duration>> = Mutex::new(None);
-
-/// How long, in all, every task on the machine that had work waited for
-/// I/O or for memory at once: the kernel's `full` pressure stall totals.
-/// None where the kernel keeps none.
-fn stalled_total() -> Option<Duration> {
-    if !cfg!(target_os = "linux") {
-        return None;
-    }
-    let full = |path: &str| full_total(&std::fs::read_to_string(path).ok()?);
-    Some(Duration::from_micros(full("/proc/pressure/io")?.saturating_add(full("/proc/pressure/memory")?)))
-}
-
-/// The `full` line's total microseconds of a pressure stall file.
-fn full_total(text: &str) -> Option<u64> {
-    let line = text.lines().find(|line| line.starts_with("full "))?;
-    line.split(' ').find_map(|field| field.strip_prefix("total="))?.parse().ok()
-}
 
 /// `took`, less the time since the link began to look for a patch in which
 /// the whole machine waited on I/O or memory: the patch, which had work,
@@ -565,7 +559,10 @@ fn full_total(text: &str) -> Option<u64> {
 /// tried again for 31 links. (`some` pressure would count other programs'
 /// waits too, and hide a patch that is slow.)
 fn working(took: Duration) -> Duration {
-    let since = STALLED.with(|stalled| *stalled).zip(stalled_total()).map(|(began, now)| now.saturating_sub(began));
+    let since = STALLED
+        .with(|stalled| *stalled)
+        .zip(bald_pressure_stall::stalled_total())
+        .map(|(began, now)| now.saturating_sub(began));
     took.saturating_sub(since.unwrap_or_default())
 }
 
@@ -574,12 +571,7 @@ mod tests {
     use super::{COSTLY, Duration, Record};
 
     #[test]
-    fn pressure_totals_are_read_from_the_full_line() {
-        let text = "some avg10=1.87 avg60=5.70 avg300=5.63 total=15436901630\n\
-                    full avg10=1.83 avg60=5.33 avg300=5.25 total=12841488334\n";
-        assert_eq!(super::full_total(text), Some(12_841_488_334));
-        assert_eq!(super::full_total("some avg10=0.00 avg60=0.00 avg300=0.00 total=7\n"), None);
-        assert_eq!(super::full_total("full avg10=0.00 total=x\n"), None);
+    fn a_stall_never_makes_a_measured_time_longer() {
         // Wherever the kernel keeps them, the totals only grow: a stall
         // never makes a measured time longer.
         assert!(super::working(COSTLY) <= COSTLY);
@@ -639,6 +631,40 @@ mod tests {
         of().refused_for(COSTLY * 3 / 5, "the edit reaches 62 MiB of objects (36 changed, 22 more)");
         assert!(!edit("other.o"));
         assert!(edit("wide.o"));
+        // (Here, as the edit a link found is the process's.)
+        several_objects_wait_only_whole(&dir.path().join("several.bald-cache"));
+    }
+
+    /// An edit of several objects that reached too much waits only whole.
+    fn several_objects_wait_only_whole(cache: &std::path::Path) {
+        let of = || Record::at(Some(cache));
+        let edit = |keys: &[&str]| of().outgrew(keys.iter().copied());
+        let reaches = || of().refused_for(4 * COSTLY, "the edit reaches 5 MiB of objects");
+        assert!(!edit(&["crate.o", "dep.o"]));
+        reaches();
+        // An edit of one of them is tried; one of both, or more, is not.
+        assert!(!edit(&["crate.o"]));
+        assert!(!edit(&["dep.o", "other.o"]));
+        assert!(edit(&["dep.o", "crate.o"]));
+        assert!(edit(&["crate.o", "other.o", "dep.o"]));
+        // Both count each such edit: 32 in all.
+        assert_eq!((0..40).filter(|_| edit(&["crate.o", "dep.o"])).count(), 30);
+        // An edit of more objects than a record keeps is not remembered.
+        let many: Vec<String> = (0..=super::counters::GROUP).map(|at| format!("{at}.o")).collect();
+        let many: Vec<&str> = many.iter().map(String::as_str).collect();
+        assert!(!edit(&many));
+        reaches();
+        assert!(!edit(&many) && !edit(&many[..1]));
+        // A patch of one of them breaks the group.
+        assert!(!edit(&["crate.o", "dep.o"]));
+        reaches();
+        assert!(!edit(&["crate.o"]));
+        of().placed(COSTLY);
+        assert!(!edit(&["crate.o", "dep.o"]));
+        // An entry from a record without groups keeps nothing.
+        let legacy = [0u32, 0, 0, 0, 0, 0, 7, 0, 32].map(u32::to_le_bytes).concat();
+        std::fs::write(bald_input_cache_io::side_file(cache, ".elf-refused"), legacy).unwrap();
+        assert!(of().outgrown.is_empty());
     }
 
     #[test]
@@ -848,7 +874,7 @@ mod tests {
             std::fs::write(&side, words.map(u32::to_le_bytes).concat()).unwrap();
             let mut record = Record::at(Some(&cache));
             assert!(record.skips().is_none());
-            assert!(!record.outgrown[0].1.tick());
+            assert!(record.outgrown.first().is_none_or(|outgrown| outgrown.left.word() == 0));
             assert!(!record.stopped.tick());
             assert_eq!(record.stopped.word(), 1);
             assert!(!record.template_waits());
