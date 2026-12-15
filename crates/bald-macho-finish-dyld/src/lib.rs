@@ -46,6 +46,8 @@ pub struct DyldFixups<'a> {
     pub got_names: &'a [NameId],
     pub got_addr: u64,
     pub tlvp_addr: u64,
+    /// The compact-unwind personalities, whose GOT slots arm64e signs.
+    pub personalities: &'a FxHashMap<bald_macho_names::SymbolKey, bald_macho_ids::PersonalityId>,
 }
 
 pub struct DyldMode {
@@ -114,11 +116,28 @@ pub fn plan<'a>(par: &bald_par::Par, input: DyldInput<'a>) -> Result<DyldPlan<'a
                 interposable,
             },
         image: DyldImage { sections, layout, base, page },
-        fixups: DyldFixups { imports, local_got_rebases, tlvp_rebases, tlvp_imports, got_names, got_addr, tlvp_addr },
+        fixups:
+            DyldFixups {
+                imports,
+                local_got_rebases,
+                tlvp_rebases,
+                tlvp_imports,
+                got_names,
+                got_addr,
+                tlvp_addr,
+                personalities,
+            },
         mode: DyldMode { output: output_mode, arch, platform_version, no_pie },
     } = input;
     let chained = layout.chained;
     let data_segments = &layout.data_segs;
+    // libunwind authenticates a personality's slot on arm64e.
+    let signed_slots = if layout.arm64e {
+        personality_slots(personalities, imports, objects, object_names)
+    } else {
+        FxHashSet::default()
+    };
+    let slot_auth = |address: u64| signed_slots.contains(&address).then_some(bald_macho_chain_encoding::Auth::FUNCTION_SLOT);
     let dylib = output_mode.is_dylib_like();
 
     let text_segment = OutputSegmentId::from_usize_unchecked(if dylib || base == 0 { 0 } else { 1 });
@@ -189,7 +208,7 @@ pub fn plan<'a>(par: &bald_par::Par, input: DyldInput<'a>) -> Result<DyldPlan<'a
                 seg_off: address - segment_base,
                 name: names[name].to_vec(),
                 addend: 0,
-                auth: None,
+                auth: slot_auth(address),
             });
         }
         let slot_rebases = (tlvp_rebases.iter().map(|&(_, address)| address))
@@ -198,7 +217,7 @@ pub fn plan<'a>(par: &bald_par::Par, input: DyldInput<'a>) -> Result<DyldPlan<'a
             .filter(|_| !no_pie);
         for slot_address in slot_rebases {
             let (segment, segment_base) = segment_of(slot_address);
-            rebases.push(Rebase { seg: segment, seg_off: slot_address - segment_base, auth: None });
+            rebases.push(Rebase { seg: segment, seg_off: slot_address - segment_base, auth: slot_auth(slot_address) });
         }
         let mut binds = Vec::new();
         let slot_binds = (got_names.iter().enumerate())
@@ -210,7 +229,7 @@ pub fn plan<'a>(par: &bald_par::Par, input: DyldInput<'a>) -> Result<DyldPlan<'a
             binds.push(Bind {
                 seg: segment,
                 seg_off: address - segment_base,
-                auth: None,
+                auth: slot_auth(address),
                 dylib_ordinal: import_set.get(name).copied().unwrap_or(DylibOrdinal::SELF),
                 name: names[*name].to_vec(),
                 addend: 0,
@@ -471,4 +490,36 @@ fn build_chained(output: &mut [u8], input: ChainedInput<'_>) -> Result<Vec<u8>> 
         legacy_chained.then_some(base),
     )
     .map_err(anyhow::Error::msg)
+}
+
+/// The GOT slots unwind info names personalities by, which libunwind
+/// authenticates on arm64e: those of the compact-unwind personality array,
+/// and those `__eh_frame` CIEs reach through `ARM64_RELOC_POINTER_TO_GOT`.
+fn personality_slots(
+    personalities: &FxHashMap<bald_macho_names::SymbolKey, bald_macho_ids::PersonalityId>,
+    imports: &Imports,
+    objects: &[MachoObject<'_>],
+    object_names: &ObjectNames,
+) -> FxHashSet<u64> {
+    let by_name = |name: &NameId| imports.got.get(name).or_else(|| imports.local_got.get(name));
+    let mut slots: FxHashSet<u64> = (personalities.keys())
+        .filter_map(|key| match key {
+            bald_macho_names::SymbolKey::Name(name) => by_name(name),
+            bald_macho_names::SymbolKey::Local(symbol) => imports.local_got_symbol.get(symbol),
+        })
+        .copied()
+        .collect();
+    for (index, object) in objects.iter().enumerate() {
+        let object_id = bald_macho_ids::ObjectId::from_usize_unchecked(index);
+        let frames = object.sections.iter().filter(|s| s.is_section(bald_macho_types::SectionKind::EhFrame));
+        for relocation in frames.flat_map(|section| &section.relocs) {
+            if !relocation.is_extern() || relocation.r_type() != bald_macho_types::ARM64_RELOC_POINTER_TO_GOT {
+                continue;
+            }
+            let symbol = bald_macho_ids::InputSymbolId::new(object_id, bald_macho_ids::SymbolId::from_raw(relocation.symbolnum()));
+            let slot = imports.local_got_symbol.get(&symbol).or_else(|| by_name(&object_names.get(symbol)));
+            slots.extend(slot.copied());
+        }
+    }
+    slots
 }
