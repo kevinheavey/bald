@@ -45,13 +45,28 @@ pub fn append(
             section(output, 0, &p);
         }
     }
-    if !features.is_empty() && opts.keep_metadata("target_features") {
+    // A relocatable output keeps what its inputs disallow (and nothing
+    // uses), so that the final link rejects what a direct link would.
+    let disallowed: BTreeSet<&str> = match opts.relocatable() {
+        true => (objects.iter().zip(active).filter(|(_, active)| **active))
+            .flat_map(|(object, _)| &object.features)
+            .filter(|(policy, name)| {
+                *policy == crate::object::FeaturePolicy::Disallowed && !features.contains(name.as_str())
+            })
+            .map(|(_, name)| name.as_str())
+            .collect(),
+        false => BTreeSet::new(),
+    };
+    if !(features.is_empty() && disallowed.is_empty()) && opts.keep_metadata("target_features") {
         p.clear();
         name(&mut p, "target_features");
-        uint(&mut p, features.len() as u32);
-        for feature in features {
-            p.push(b'+');
-            name(&mut p, &feature);
+        uint(&mut p, (features.len() + disallowed.len()) as u32);
+        let used = features.iter().map(|name| (name.as_str(), b'+'));
+        let mut all: Vec<_> = used.chain(disallowed.iter().map(|&name| (name, b'-'))).collect();
+        all.sort_unstable();
+        for (feature, prefix) in all {
+            p.push(prefix);
+            name(&mut p, feature);
         }
         section(output, 0, &p);
     }
