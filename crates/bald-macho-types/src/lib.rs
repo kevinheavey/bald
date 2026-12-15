@@ -163,6 +163,8 @@ pub const S_4BYTE_LITERALS: u32 = 0x3;
 pub const S_8BYTE_LITERALS: u32 = 0x4;
 pub const S_LITERAL_POINTERS: u32 = 0x5;
 pub const S_NON_LAZY_SYMBOL_POINTERS: u32 = 0x6;
+/// A section of lazily bound pointers, each named by the indirect symbol table.
+pub const S_LAZY_SYMBOL_POINTERS: u32 = 0x7;
 pub const S_SYMBOL_STUBS: u32 = 0x8;
 /// Zero-fill on demand for sections over 4 GiB; no file contents, like
 /// `S_ZEROFILL`.
