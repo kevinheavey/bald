@@ -65,6 +65,20 @@ fn rename_new(from: &Path, to: &Path) -> bool {
         else {
             return false;
         };
+        // musl lacks the renameat2 wrapper. Keep the no-clobber check atomic.
+        #[cfg(target_env = "musl")]
+        // SAFETY: two NUL-terminated paths, relative to the working directory.
+        unsafe {
+            libc::syscall(
+                libc::SYS_renameat2,
+                libc::AT_FDCWD,
+                from.as_ptr(),
+                libc::AT_FDCWD,
+                to.as_ptr(),
+                libc::RENAME_NOREPLACE,
+            ) == 0
+        }
+        #[cfg(not(target_env = "musl"))]
         // SAFETY: two NUL-terminated paths, relative to the working directory.
         unsafe {
             libc::renameat2(libc::AT_FDCWD, from.as_ptr(), libc::AT_FDCWD, to.as_ptr(), libc::RENAME_NOREPLACE) == 0
@@ -296,6 +310,17 @@ mod tests {
         assert_eq!(bald_input_cache_io::stat_path(&tmp).unwrap().1, expected);
         assert!(!rollback.put_back(par));
         assert!(tmp.exists() && !app.exists());
+    }
+
+    #[test]
+    fn a_competing_destination_survives_a_failed_rename() {
+        let dir = tempfile::tempdir().unwrap();
+        let (tmp, app) = (dir.path().join("app.tmp"), dir.path().join("app"));
+        std::fs::write(&app, b"previous").unwrap();
+        std::fs::write(&tmp, b"another creator").unwrap();
+        assert!(!super::rename_new(&app, &tmp));
+        assert_eq!(std::fs::read(&tmp).unwrap(), b"another creator");
+        assert_eq!(std::fs::read(&app).unwrap(), b"previous");
     }
 
     #[test]
