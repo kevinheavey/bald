@@ -387,3 +387,28 @@ fn armv7_thread_local_pointer_slots_are_fixed_up() {
     let indirect = objdump(&["--macho", "--indirect-symbols"], &exe);
     assert!(!indirect.contains("extends past"), "{indirect}");
 }
+
+/// Each object reaches its copy of a weak hidden variable through scattered
+/// movw/movt section differences, which name the copy by input address. The
+/// losing copy must fold onto the kept one, not be left unplaced.
+#[test]
+fn scattered_references_to_losing_weak_copies_reach_the_kept_one() {
+    let Some(t) = Md::with_tools() else { return };
+    let stub = system_stub(&t, "dyld_stub_binder");
+    let weak = "__attribute__((weak, visibility(\"hidden\"))) int w = 1;\n";
+    let one = t.compile(
+        &["clang", "-target", "armv7-apple-ios9"],
+        "one.c",
+        &format!("{weak}int *get1(void) {{ return &w; }}\n"),
+        &["-O1"],
+    );
+    let two = t.compile(
+        &["clang", "-target", "armv7-apple-ios9"],
+        "two.c",
+        &format!("{weak}int *get2(void) {{ return &w; }}\nint main(void) {{ return 0; }}\n"),
+        &["-O1"],
+    );
+    let exe = t.link_to_ok("weak", &[&one, &two, &stub], &["-arch", "armv7", "-platform_version", "ios", "9.0", "9.0"]);
+    let symbols = objdump(&["--macho", "--syms"], &exe);
+    assert_eq!(symbols.lines().filter(|line| line.ends_with(" _w")).count(), 1, "{symbols}");
+}

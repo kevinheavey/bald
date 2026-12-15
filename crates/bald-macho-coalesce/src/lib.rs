@@ -308,6 +308,15 @@ pub fn weak_folds(
                         if relocation.is_extern() {
                             let symbol = relocation.symbolnum() as usize;
                             (local_weak.get(symbol) == Some(&true)).then(|| object.sym_sect[symbol].index())
+                        } else if object.cputype == bald_macho_types::CPU_TYPE_ARM
+                            && relocation.symbolnum() & bald_macho_types::ARM_NORMALIZED_SCATTERED != 0
+                        {
+                            // A scattered ARM entry names its target by input address.
+                            let address = u64::from(section.reloc_value(paired.index) as u32);
+                            object
+                                .section_containing(address)
+                                .map(|s| s.index())
+                                .filter(|&t| weak.get(t) == Some(&true))
                         } else {
                             InputSectionId::from_macho_ordinal(relocation.symbolnum())
                                 .map(|s| s.index())
