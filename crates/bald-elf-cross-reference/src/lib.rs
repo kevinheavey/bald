@@ -45,7 +45,7 @@ pub fn render(
             }
             if traced.contains(name) {
                 let what = if defines { "definition of" } else { "reference to" };
-                eprintln!("bald: {}: {what} {}", obj.name, String::from_utf8_lossy(name));
+                let _ = writeln!(std::io::stderr(), "bald: {}: {what} {}", obj.name, String::from_utf8_lossy(name));
             }
             if cref {
                 let entry = table.entry(name.to_vec()).or_default();

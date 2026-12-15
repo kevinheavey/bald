@@ -8,6 +8,7 @@ use bald_input_format::InputFormat;
 use bald_relink_cost::{Cost, ENCODED_LEN, History, work};
 use previous::{AuthoritativeOutput, PreviousOutput};
 use std::io::Read;
+use std::io::Write as _;
 use std::path::PathBuf;
 use std::time::Instant;
 /// Work beside the cache's recording (copying the output for the next
@@ -118,7 +119,8 @@ impl<'link> Strategy<'link> {
             strategy.route = Route::Cold { inputs: continuation.records };
             strategy.opened = continuation.opened;
             if args.common.stats {
-                eprintln!(
+                let _ = writeln!(
+                    std::io::stderr(),
                     "bald: relink strategy: cold execution; cache preparation deferred (measured cold continuation)"
                 );
             }
@@ -131,7 +133,10 @@ impl<'link> Strategy<'link> {
             strategy.first = true;
             strategy.first_records = args.common.inputs.len() >= 129;
             if args.common.stats {
-                eprintln!("bald: relink strategy: cold execution; cache preparation deferred ({why})");
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "bald: relink strategy: cold execution; cache preparation deferred ({why})"
+                );
             }
             return strategy;
         }
@@ -236,11 +241,13 @@ impl<'link> Strategy<'link> {
                 strategy.route = Route::Cold { inputs: current };
                 strategy.opened = opened;
                 if args.common.stats {
-                    eprintln!(
+                    let _ = writeln!(
+                        std::io::stderr(),
                         "bald: relink strategy: cold execution; cache preparation deferred (measured payback policy)"
                     );
                     let refresh = history.refresh.scale(current_work, 1 << 20);
-                    eprintln!(
+                    let _ = writeln!(
+                        std::io::stderr(),
                         "bald: relink payback: {} recent links, {} fast opportunities; estimated refresh {} wall ns, {} CPU ns; inspection {} wall ns, {} CPU ns",
                         history.samples,
                         history.outcomes.count_ones(),

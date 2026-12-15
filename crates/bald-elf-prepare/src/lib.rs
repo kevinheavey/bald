@@ -15,6 +15,7 @@ use bald_link_lto as lto;
 use bald_output_io::OutputTransaction;
 use bald_output_prepopulate::LayoutPrepopulate;
 use bald_timing::Timer;
+use std::io::Write as _;
 
 #[expect(clippy::too_many_arguments, reason = "the link's `Par` joins the inputs it already took")]
 pub fn prepare_link_expanded<'link>(
@@ -281,7 +282,10 @@ pub fn prepare_link_expanded<'link>(
                 )?;
                 if added != 0 {
                     if input_context.verbose() {
-                        eprintln!("bald: replaying LTO after reconstructed dependency metadata added {added} inputs");
+                        let _ = writeln!(
+                            std::io::stderr(),
+                            "bald: replaying LTO after reconstructed dependency metadata added {added} inputs"
+                        );
                     }
                     result.trace.discard();
                     drop(result);

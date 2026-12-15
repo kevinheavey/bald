@@ -3,6 +3,7 @@ use bald_llvm_lto_bridge::{Compiler, Select};
 use bald_llvm_lto_core::runtime::Runtime;
 use bald_llvm_lto_types::{Module, NativeSymbols};
 use bald_lto_request as request_data;
+use std::io::Write as _;
 use std::{
     borrow::Cow,
     path::{Path, PathBuf},
@@ -189,7 +190,7 @@ impl Options {
         let mut skipped = Vec::new();
         let mut skip = |path: &Path, error: anyhow::Error| {
             if self.verbose {
-                eprintln!("bald: skipping LTO helper {}: {error:#}", path.display());
+                let _ = writeln!(std::io::stderr(), "bald: skipping LTO helper {}: {error:#}", path.display());
             }
             skipped.push(format!("{}: {error:#}", path.display()));
         };

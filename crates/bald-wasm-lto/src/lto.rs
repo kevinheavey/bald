@@ -6,6 +6,7 @@ use bald_llvm_lto::Session;
 use bald_llvm_wasm_metadata::wasm_metadata::Metadata;
 use hashbrown::HashSet;
 use std::borrow::Cow;
+use std::io::Write as _;
 
 /// Like wasm-ld, `--trace` and `--trace-symbol` report a bitcode file when
 /// it joins the link, eagerly or extracted from an archive.
@@ -162,7 +163,7 @@ impl<'a> Lto<'a> {
                 )?
                 .context("LLVM bitcode requires the matching libLTO; pass --lto-library=PATH")?;
                 if opts.verbose {
-                    eprintln!("bald-wasm: using libLTO {}", library.path.display());
+                    let _ = writeln!(std::io::stderr(), "bald-wasm: using libLTO {}", library.path.display());
                 }
                 library.path
             };
@@ -176,7 +177,7 @@ impl<'a> Lto<'a> {
             let helper = if let Some(backend) = backend {
                 backend.validate(runtime)?;
                 if opts.verbose {
-                    eprintln!("bald-wasm: using LTO backend {}", backend.manifest.display());
+                    let _ = writeln!(std::io::stderr(), "bald-wasm: using LTO backend {}", backend.manifest.display());
                 }
                 backend.helper
             } else {
@@ -191,7 +192,7 @@ impl<'a> Lto<'a> {
                 })?;
                 consult(&helper);
                 if opts.verbose {
-                    eprintln!("bald-wasm: using LTO helper {}", helper.display());
+                    let _ = writeln!(std::io::stderr(), "bald-wasm: using LTO helper {}", helper.display());
                 }
                 helper
             };

@@ -14,6 +14,7 @@ use bald_macho_types as macho;
 use bald_par::ParIteratorExt;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 pub fn load<'link>(
@@ -916,7 +917,7 @@ pub fn report_copy_hashes(context: &InputContext<'_>, stats: bool) {
         .and_then(|slot| slot.get())
         .map_or(0, bald_input_copy_hash::Plans::copied_bytes);
     if bytes != 0 {
-        eprintln!("bald: input-copy-hash: {bytes} data bytes hashed alongside signing");
+        let _ = writeln!(std::io::stderr(), "bald: input-copy-hash: {bytes} data bytes hashed alongside signing");
     }
 }
 

@@ -7,6 +7,7 @@ use bald_input_load::InputContext;
 use bald_input_types::{ExpandedInputs, RawInput};
 use bald_resolve_defsym::JustSymbol;
 use bald_resolve_types as resolve;
+use std::io::Write as _;
 
 /// GNU's leading static switch also selects static executable output, unless
 /// a shared output or explicit interpreter policy selects dynamic output.
@@ -531,7 +532,7 @@ impl DependentLibraries {
                         InputKind::File(path) => path.to_string(),
                         InputKind::NativeFile(_) | InputKind::ScriptFile(_) | InputKind::Framework(_) => continue,
                     };
-                    eprintln!("bald: adding {what}, asked for through .deplibs");
+                    let _ = writeln!(std::io::stderr(), "bald: adding {what}, asked for through .deplibs");
                 }
             }
             // A library an object asked for and nobody can find is the same failure

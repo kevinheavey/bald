@@ -6,6 +6,7 @@ use bald_elf_replace_churn::commit_changes_with_state as commit;
 use bald_elf_replace_complete as complete;
 use bald_elf_replace_inputs::{Held, Seen, Shelf};
 use bald_elf_replace_population::DefaultHooks;
+use std::io::Write as _;
 mod calls {
     use bald_elf_replace_state::calls::{Session, Update};
     include!("calls.rs");
@@ -264,11 +265,11 @@ fn place(
     let state = state?;
     let remembered = if state.is_none() { bald_elf_replace_verified::load(cache_path, loaded) } else { Vec::new() };
     if attempt.stats && !remembered.is_empty() {
-        eprintln!("bald: archive member proofs: {} retained hashes", remembered.len());
+        let _ = writeln!(std::io::stderr(), "bald: archive member proofs: {} retained hashes", remembered.len());
     }
     let noted = if state.is_none() { bald_elf_replace_verified::noted(par, cache_path, loaded) } else { Vec::new() };
     if attempt.stats && !noted.is_empty() {
-        eprintln!("bald: archive member hashes: {} noted by the link", noted.len());
+        let _ = writeln!(std::io::stderr(), "bald: archive member hashes: {} noted by the link", noted.len());
     }
     let remembered: Vec<(String, u64)> = remembered.into_iter().chain(noted).collect();
     let file =
@@ -749,7 +750,10 @@ fn place(
     if attempt.stats {
         let of = |area: bald_elf_replace_spans::cursor::Area| format!("{} of {}", area.used(), area.capacity());
         let (code, constants, data, relocated) = (of(state.code), of(state.rodata), of(state.data), of(state.relro));
-        eprintln!("bald: patch segments: code {code}, read-only {constants}, data {data}, relocated {relocated} bytes");
+        let _ = writeln!(
+            std::io::stderr(),
+            "bald: patch segments: code {code}, read-only {constants}, data {data}, relocated {relocated} bytes"
+        );
     }
     if saved.is_some()
         && let Some(update) = update

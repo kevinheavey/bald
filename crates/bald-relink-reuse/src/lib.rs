@@ -3,6 +3,7 @@
 //! Only successful chunk transformations enter the sealed derived-result store.
 use bald_par::{Mutex, Once};
 use std::collections::BTreeMap;
+use std::io::Write as _;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -31,7 +32,7 @@ fn hash(bytes: &[u8]) -> [u8; 16] {
 
 fn report_line(arguments: std::fmt::Arguments<'_>) {
     let line = format!("{arguments}\n");
-    eprint!("{line}");
+    let _ = write!(std::io::stderr(), "{line}");
 }
 
 /// All derived namespaces share the running binary's identity. Like the main

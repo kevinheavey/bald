@@ -6,6 +6,7 @@ use bald_input_load::{InputContext, mmap_input};
 use bald_layout_dyn_common::needed::{Found, NeededLibraries};
 use rustc_hash::FxHashMap;
 use std::collections::VecDeque;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 #[derive(Clone, Copy)]
 enum By {
@@ -185,7 +186,7 @@ fn search<'link>(
             None => {
                 let text = String::from_utf8_lossy(name).into_owned();
                 if input_context.verbose() {
-                    eprintln!("bald: {text} needed by {}", parent.name);
+                    let _ = writeln!(std::io::stderr(), "bald: {text} needed by {}", parent.name);
                 }
                 // Search for the entry's bytes: a lossy spelling opens a decoy.
                 let native = bald_input_file_name::encode(name);
@@ -210,7 +211,7 @@ fn search<'link>(
                     Some(Hit::Loaded(index)) => Found::Loaded(index),
                     Some(Hit::New(library, compatible, path)) => {
                         if input_context.verbose() {
-                            eprintln!("bald: found {text} at {}", library.name);
+                            let _ = writeln!(std::io::stderr(), "bald: found {text} at {}", library.name);
                         }
                         let index = out.libraries.len();
                         (search.probes).insert(path.clone(), Probe::Loaded(index, compatible));

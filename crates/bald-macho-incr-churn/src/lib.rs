@@ -11,6 +11,7 @@ use bald_fast_relink_plan::{Churn, FastRelinkMiss, ForeignChanges, ForeignVerdic
 use bald_input_cache_state::CacheRead;
 use bald_macho_patch_snapshot::loading::Loading;
 use bald_macho_patch_snapshot::{FileRecord, MemberKind, MemberRecord, ObjectRecord, Snapshot};
+use std::io::Write as _;
 
 /// This link's record of its arguments, left for the next; the previous
 /// link's, which a churned relink is proved against.
@@ -40,7 +41,7 @@ pub fn churned(
         Ok(changes) => ForeignVerdict::Changed(changes),
         Err(why) => {
             if stats {
-                eprintln!("bald: codegen units changed, but cannot be patched: {why}");
+                let _ = writeln!(std::io::stderr(), "bald: codegen units changed, but cannot be patched: {why}");
             }
             verdict
         }

@@ -2,6 +2,7 @@
 
 mod allocator_startup;
 mod cache_path_names_a_foreign_file;
+mod closed_stderr_reports;
 mod dangling_symlink_output;
 mod embedded_library_api;
 mod in_process_links;

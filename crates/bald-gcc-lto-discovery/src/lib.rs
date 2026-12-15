@@ -1,6 +1,7 @@
 pub mod dynamic;
 
 use bald_llvm_locate::compatibility::Selection;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 /// Ask an installed compiler for one of its private runtime artifacts. GCC
@@ -58,7 +59,7 @@ pub fn select_llvm_plugin<'a>(
         );
     }
     if verbose {
-        eprintln!("bald: using LLVM plugin {path} from BALD_LLVM_PLUGIN");
+        let _ = writeln!(std::io::stderr(), "bald: using LLVM plugin {path} from BALD_LLVM_PLUGIN");
     }
     Ok(Some(path))
 }
@@ -122,13 +123,18 @@ pub fn default_llvm_plugin<'a>(
         && selection.accepts(Path::new(path), found_major)
     {
         if verbose {
-            eprintln!("bald: LLVM {producer} bitcode: using {path}");
+            let _ = writeln!(std::io::stderr(), "bald: LLVM {producer} bitcode: using {path}");
         }
         return Ok(found);
     }
     if let Some(newer) = selection.fallback(&["lib/LLVMgold.so"]) {
         if verbose {
-            eprintln!("bald: LLVM {producer} bitcode: using LLVM {}'s {}", newer.major, newer.path.display());
+            let _ = writeln!(
+                std::io::stderr(),
+                "bald: LLVM {producer} bitcode: using LLVM {}'s {}",
+                newer.major,
+                newer.path.display()
+            );
         }
         return Ok(Some(newer.path.display().to_string()));
     }

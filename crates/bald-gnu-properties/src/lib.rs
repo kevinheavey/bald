@@ -3,6 +3,7 @@
 mod just_symbols;
 use bald_gnu_property_metadata as metadata;
 use metadata::pauth::{self, CoreInfo};
+use std::io::Write as _;
 
 use anyhow::{Result, bail};
 use bald_par::Par;
@@ -742,7 +743,7 @@ fn report_isa_level(report: u8, file: &str, kind: u32, bits: u32) {
         })
         .collect();
     if !levels.is_empty() {
-        eprintln!("bald: {file}: x86 ISA {label}: {}", levels.join(", "));
+        let _ = writeln!(std::io::stderr(), "bald: {file}: x86 ISA {label}: {}", levels.join(", "));
     }
 }
 

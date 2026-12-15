@@ -18,6 +18,7 @@ use bald_input_cache_state as input_cache;
 use bald_input_load::InputContext;
 use bald_input_types::{ExpandedInputs, RawInput};
 use bald_native_types::{LinkExecution, LinkRuntime};
+use std::io::Write as _;
 
 use bald_output_io::OutputTransaction;
 #[cfg(test)]
@@ -296,7 +297,7 @@ fn prepopulate_full_link(
     )
     .inspect(|_| {
         if args.common.stats && output_transaction.staging().prefers_fresh_sparse() {
-            eprintln!("bald: output room: left a hole (busy machine)");
+            let _ = writeln!(std::io::stderr(), "bald: output room: left a hole (busy machine)");
         }
     })
 }

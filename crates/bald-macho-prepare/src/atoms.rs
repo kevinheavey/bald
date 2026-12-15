@@ -3,6 +3,7 @@ use bald_macho_ids::AtomId;
 use bald_macho_input::MachoObject;
 use bald_macho_names::{NameTable, ObjectNames};
 use bald_symbol_pattern::bytes::BytePattern;
+use std::io::Write as _;
 pub struct Plan {
     pub folds: Folds,
     pub live: Option<bald_macho_live_state::LiveSections>,
@@ -199,7 +200,7 @@ pub fn plan(
     if let Some(live) = &live
         && !opts.why_live.is_empty()
     {
-        eprint!("{}", bald_macho_why_live::report(objects, live, opts.why_live));
+        let _ = write!(std::io::stderr(), "{}", bald_macho_why_live::report(objects, live, opts.why_live));
     }
     if live.is_some() || !weak_folds.is_empty() {
         bald_macho_coalesce::rehome_folds(&mut folds, live.as_ref(), &weak_folds);
