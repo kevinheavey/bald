@@ -42,7 +42,10 @@ pub fn check(input: Inputs<'_>) -> Result<()> {
     for (oi, object) in input.objects.iter().enumerate() {
         for (si, section) in object.sections.iter().enumerate() {
             let atom = AtomId::from_indices_unchecked(oi, si);
-            if input.placements.get(atom).is_none() {
+            // A 32-bit `__thread_ptr` slot holds the descriptor's address.
+            if input.placements.get(atom).is_none()
+                || section.sect_type() == bald_macho_types::S_THREAD_LOCAL_VARIABLE_POINTERS
+            {
                 continue;
             }
             for relocation in &section.relocs {

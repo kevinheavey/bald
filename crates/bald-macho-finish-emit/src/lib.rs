@@ -502,8 +502,14 @@ fn emit_parts(
         assign_indirect_starts(&mut sections, synthetic.stubs, synthetic.got, synthetic.tlvp, stub_slots, got_slots)?;
         if !arch.is_64() {
             for (index, section) in sections.iter_mut().enumerate() {
-                if Some(OutputSectionId::from_usize_unchecked(index)) == synthetic.got
-                    || section.flags & bald_macho_types::SECTION_TYPE != bald_macho_types::S_NON_LAZY_SYMBOL_POINTERS
+                let id = Some(OutputSectionId::from_usize_unchecked(index));
+                if id == synthetic.got
+                    || id == synthetic.tlvp
+                    || !matches!(
+                        section.flags & bald_macho_types::SECTION_TYPE,
+                        bald_macho_types::S_NON_LAZY_SYMBOL_POINTERS
+                            | bald_macho_types::S_THREAD_LOCAL_VARIABLE_POINTERS
+                    )
                 {
                     continue;
                 }
