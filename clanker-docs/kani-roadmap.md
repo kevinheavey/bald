@@ -227,8 +227,12 @@ time estimate for the previous split of six suites or five cases per job.
 
 The scheduled run checks every suite. To repeat the full review on a
 single revision, dispatch **Kani proofs** with mutation replay enabled.
-A full review uses ten proof jobs and eight mutation jobs on the same
-revision. Proof-only sweeps keep nine jobs. In runs 49110011036 and
+For full reviews and large batches that would fill all 18 runners, the
+planner tries every split between proof and mutation jobs and minimizes
+the longest estimated job. It compares packing by total replay time
+with counting exclusive replays twice since they occupy both workers.
+Each runner's estimate adds exclusive replay time to the slower worker's
+load. Proof-only sweeps keep nine jobs. In runs 49110011036 and
 49113448224 the proofs used 250–269 runner minutes and the mutations
 245–248. With six proof jobs and twelve mutation jobs, the slowest proof
 job took 68–71 minutes while every mutation job finished in under 29 minutes.
