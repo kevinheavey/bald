@@ -599,8 +599,8 @@ It first builds the library with the toolchain its `rust-version` names,
 which must be installed, for example
 `rustup toolchain install 1.88.0 --profile minimal`. The command takes one
 workspace library crate and defaults to
-`cargo publish --dry-run --locked`; append `--publish` to upload. The first
-publication must be `1.0.0`; later versions are checked against the registry
+`cargo publish --dry-run --locked`; append `--publish` to upload. A library's
+first publication must be `1.0.0`; later versions are checked against the registry
 baseline (default, all and no features; add `--target TRIPLE` for
 platform-dependent APIs). Network failures and rate limits stop the release
 rather than skipping checks. `--allow-dirty` forwards Cargo's option.
@@ -615,9 +615,12 @@ uv run --script scripts/publish-crate.py --all --publish
 
 It takes every publishable crate in dependency order (normal, build, and
 dev-dependencies that keep a version in the published manifest) and skips
-versions already on crates.io, so it can be rerun after an interruption. Each
-crate gets the checks above; binary-only crates are accepted for their first
-release, which has no API baseline. A dry run can only check crates whose
+versions already on crates.io, so it can be rerun after an interruption.
+Keep each frontend's version on `main` in sync with its latest binary release
+on GitHub and npm. The batch uses that version for the frontend's first
+crates.io release, even if it is already past `1.0.0`. The `bald` name
+reservation at `0.0.1` does not count as a binary release.
+A dry run can only check crates whose
 dependencies are already published, and reports how many wait. With
 `--publish`, a crate that crates.io refuses for its rate limit waits, with
 the crates that depend on it, while the rest go ahead. crates.io limits new

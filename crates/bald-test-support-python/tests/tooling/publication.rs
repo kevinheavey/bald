@@ -305,6 +305,30 @@ fn batch(root: &Path, packages: &[Value], options: Value) -> Value {
 
 #[test]
 #[ignore = "requires managed Python"]
+fn first_binary_release_keeps_its_version_after_the_bald_placeholder() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut bald = package(temp.path(), "bald", "1.1.0", &[]);
+    let mut wasm = package(temp.path(), "bald-wasm", "1.0.2", &[]);
+    for binary in [&mut bald, &mut wasm] {
+        binary["targets"] = json!([{"kind": ["bin"]}]);
+    }
+    let packages = [bald, wasm];
+    let first = batch(temp.path(), &packages, json!({"registry": {"bald": [{"num": "0.0.1"}]}}));
+    assert_eq!(first["error"], Value::Null);
+    assert_eq!(
+        first["steps"],
+        json!([["bald", "msrv"], ["bald", "dry-run"], ["bald-wasm", "msrv"], ["bald-wasm", "dry-run"]])
+    );
+    assert!(messages(&first, "output").contains("bald 1.1.0"));
+    assert!(messages(&first, "output").contains("bald-wasm 1.0.2"));
+
+    let later = batch(temp.path(), &packages, json!({"registry": {"bald": [{"num": "1.0.0"}, {"num": "0.0.1"}]}}));
+    assert!(messages(&later, "error").contains("no Rust library API"));
+    assert_eq!(later["steps"], json!([]));
+}
+
+#[test]
+#[ignore = "requires managed Python"]
 fn dry_run_and_upload_obey_dependencies_and_limits() {
     let temp = tempfile::tempdir().unwrap();
     let package = |name, deps| package(temp.path(), name, "1.0.0", deps);
