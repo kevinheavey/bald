@@ -132,12 +132,12 @@ impl State {
             write_usize(&mut out, object.uses.len());
             object.uses.iter().for_each(|name| write_blob(&mut out, name.as_bytes()));
         }
-        out
+        bald_cache_codec::seal(out, 0)
     }
 
     /// `None` for anything but a complete state of this version.
     fn decode(bytes: &[u8]) -> Option<Self> {
-        let mut input = Cursor::new(bytes.strip_prefix(MAGIC.as_slice())?);
+        let mut input = Cursor::new(bald_cache_codec::unseal(bytes, 0)?.strip_prefix(MAGIC.as_slice())?);
         let output = (input.word()?, input.word()?);
         let memory = bald_wasm_room::DataExtent::restore(input.word()?, input.word()?)?;
         let replaced = input.word()? != 0;
@@ -241,9 +241,15 @@ mod tests {
         let bytes = state.encode();
         assert_eq!(&bytes[24..32], &(1u64 << 20).to_le_bytes());
         assert_eq!(&bytes[32..40], &(3u64 << 20).to_le_bytes());
-        let mut inverted = bytes.clone();
+        let mut inverted = bytes[..bytes.len() - 8].to_vec();
         inverted[24..40].rotate_left(8);
-        assert!(State::decode(&inverted).is_none());
+        assert!(State::decode(&bald_cache_codec::seal(inverted, 0)).is_none());
+        // A recorded address off by one bit is never trusted.
+        for at in 0..bytes.len() {
+            let mut flipped = bytes.clone();
+            flipped[at] ^= 4;
+            assert!(State::decode(&flipped).is_none(), "byte {at}");
+        }
         let disabled = State::default();
         assert_eq!(State::decode(&disabled.encode()), Some(disabled));
         assert_eq!(State::decode(&bytes), Some(state));

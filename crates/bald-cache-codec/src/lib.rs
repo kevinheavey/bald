@@ -12,6 +12,20 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 #[inline]
+/// `out` with a checksum of its bytes from `from` on appended: a side file
+/// a link trusts must not be read after a bit of it changed.
+pub fn seal(mut out: Vec<u8>, from: usize) -> Vec<u8> {
+    let sum = twox_hash::XxHash3_64::oneshot(out.get(from..).unwrap_or_default());
+    out.extend_from_slice(&sum.to_le_bytes());
+    out
+}
+
+/// What [`seal`] sealed, when its checksum still holds.
+pub fn unseal(bytes: &[u8], from: usize) -> Option<&[u8]> {
+    let (body, sum) = bytes.split_last_chunk::<8>()?;
+    (u64::from_le_bytes(*sum) == twox_hash::XxHash3_64::oneshot(body.get(from..)?)).then_some(body)
+}
+
 pub fn write_u64(out: &mut Vec<u8>, value: u64) {
     out.extend_from_slice(&value.to_le_bytes());
 }

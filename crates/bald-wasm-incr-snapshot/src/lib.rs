@@ -106,6 +106,8 @@ pub enum Place {
 // Version 7 records native bodies using their final CODE ordinals. Earlier
 // snapshots can point at a linker-made body and must never be patched.
 const MAGIC: &[u8; 8] = b"BWAPATCH";
+/// The magic and the output stamp, which the checksum does not cover.
+const STAMPED: usize = 48;
 const DEAD: u64 = u64::MAX;
 const FIXED: u64 = u64::MAX - 1;
 
@@ -123,6 +125,8 @@ impl Snapshot {
             }
         }
     }
+    /// The snapshot's bytes; a checksum covers all but the output stamp,
+    /// which [`follow`] rewrites in place.
     pub fn encode(&self) -> Vec<u8> {
         let mut out = MAGIC.to_vec();
         for value in self.output.words() {
@@ -179,11 +183,12 @@ impl Snapshot {
                 }
             }
         }
-        out
+        bald_cache_codec::seal(out, STAMPED)
     }
 
     /// `None` for anything but a complete snapshot of this version.
     pub fn decode(bytes: &[u8]) -> Option<Self> {
+        let bytes = bald_cache_codec::unseal(bytes, STAMPED)?;
         let mut input = Cursor::new(bytes.strip_prefix(MAGIC.as_slice())?);
         let mut words = [0u64; 5];
         for word in &mut words {

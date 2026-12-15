@@ -50,15 +50,25 @@ fn snapshots_round_trip_and_reject_truncation() {
         ],
     };
     let bytes = snapshot.encode();
-    assert_eq!(bytes, include_bytes!("fixtures/snapshot.bin"));
+    // The fixture is the snapshot without its checksum of what follows the stamp.
+    let (body, _) = bytes.split_last_chunk::<8>().unwrap();
+    assert_eq!(body, include_bytes!("fixtures/snapshot.bin"));
     let decoded = Snapshot::decode(&bytes).unwrap();
     assert!(decoded.code_offsets);
     assert_eq!(decoded.encode(), bytes);
-    let mut invalid = bytes.clone();
-    invalid[48] = 2;
-    assert!(Snapshot::decode(&invalid).is_none());
-    invalid[48] = 0;
-    assert!(!Snapshot::decode(&invalid).unwrap().code_offsets);
+    let resealed = |edit: &dyn Fn(&mut Vec<u8>)| {
+        let mut body = body.to_vec();
+        edit(&mut body);
+        bald_cache_codec::seal(body, 48)
+    };
+    assert!(Snapshot::decode(&resealed(&|b| b[48] = 2)).is_none());
+    assert!(!Snapshot::decode(&resealed(&|b| b[48] = 0)).unwrap().code_offsets);
+    // A changed bit past the stamp is caught; the stamp is checked elsewhere.
+    for at in 48..bytes.len() {
+        let mut flipped = bytes.clone();
+        flipped[at] ^= 4;
+        assert!(Snapshot::decode(&flipped).is_none(), "byte {at}");
+    }
     for cut in 0..bytes.len() {
         assert!(Snapshot::decode(&bytes[..cut]).is_none());
     }
