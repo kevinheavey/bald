@@ -34,9 +34,12 @@ def wrong_alias(work, image):
     return f"expected target {winner:#x}"
 
 
-def replay(work, driver, validator, named):
+def replay(work, driver, validator, variant):
     # Match ordered_archive(live_loser=True). Only the second history
     # gives entry.o a local FILE symbol identifying its owner.
+    named = variant == "named-entry"
+    inherited = variant == "inherited-abi"
+    emulation = None if inherited else cycle.retained_emulation(driver)
     for name, binding, value in (("weak", "weak", 7), ("strong", "global", 5)):
         marker = (f".{binding} pick\n.set pick,{name}\n"
                   f'.section .rodata.{name},"aR",@progbits\n.globl pulled_{name}\npulled_{name}: .byte {value}\n')
@@ -53,11 +56,13 @@ def replay(work, driver, validator, named):
         frozen = [f"{stage}-{s}" for s in objects]
         for src, dst in zip(objects, frozen):
             (work / dst).write_bytes((work / src).read_bytes())
-        log = cycle.verify_edit(work, driver, objects, env, stage, status, mode=None)
+        log = cycle.verify_edit(work, driver, objects, env, stage, status, mode=None, emulation=emulation)
         routes = re.findall(r"^bald:\s+(startup|null-link|patch-link|replace-link):", log, re.M)
-        fallback = stage == 2 and not named
+        fallback = (stage == 1 and inherited) or (stage == 2 and not named)
         require(routes == ["startup" if not stage or fallback else "replace-link"], log)
-        if fallback:
+        if stage == 1 and inherited:
+            require("the image's GNU ABI mark may go with its last unique symbol" in log, log)
+        elif fallback:
             require("strong would go with what a full link drops, yet a section it keeps uses it" in log, log)
 
         def validate(file, reason=None):
@@ -86,7 +91,8 @@ def replay(work, driver, validator, named):
             validate("damaged", reason)
         with history.open("a") as out:
             print(file, *frozen, file=out, sep="\t")
-    print(driver.name, work.name, "verified cold, replacement and", "replacement" if named else "fallback")
+    print(driver.name, work.name, "verified cold,", "fallback" if inherited else "replacement",
+          "and", "replacement" if named else "fallback")
 
 
 def main():
@@ -98,10 +104,13 @@ def main():
         with tempfile.TemporaryDirectory() as directory:
             driver = Path(directory) / flavor
             driver.symlink_to(args.linker.resolve(strict=True))
-            for variant in ["original", "named-entry"]:
+            variants = ["original", "named-entry"]
+            if flavor == "ld.lld":
+                variants.append("inherited-abi")
+            for variant in variants:
                 work = driver.parent / variant
                 work.mkdir()
-                replay(work, driver, args.validator.resolve(strict=True), variant == "named-entry")
+                replay(work, driver, args.validator.resolve(strict=True), variant)
 
 
 if __name__ == "__main__":
