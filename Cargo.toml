@@ -855,7 +855,7 @@ bald-output-code-fill = { path = "crates/bald-output-code-fill", version = "2.0.
 bald-output-compare = { path = "crates/bald-output-compare", version = "2.0.0" }
 bald-output-compare-policy = { path = "crates/bald-output-compare-policy", version = "1.0.0" }
 bald-output-content = { path = "crates/bald-output-content", version = "1.0.0" }
-bald-output-content-gate = { path = "crates/bald-output-content-gate", version = "2.0.0" }
+bald-output-content-gate = { path = "crates/bald-output-content-gate", version = "3.0.0" }
 bald-output-content-tables = { path = "crates/bald-output-content-tables", version = "8.0.0" }
 bald-output-content-validate = { path = "crates/bald-output-content-validate", version = "5.0.0" }
 bald-output-debug-names = { path = "crates/bald-output-debug-names", version = "2.0.0" }

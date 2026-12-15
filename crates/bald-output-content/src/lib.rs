@@ -209,7 +209,10 @@ pub fn write_content(par: &bald_par::Par, request: ContentRequest<'_, '_>, outpu
         && matches!(fill.arch, bald_elf_types::Arch::X86 | bald_elf_types::Arch::X86_64)
         && !fill.deletions.is_empty();
     let chunks = if defer_fill { None } else { early_chunks(&copy) };
-    let gate = copy.early_digest.zip(chunks.as_ref()).filter(|_| copy.plan.ordered_chunk_bytes.is_some()).map(
+    // An ordered copy, or a reused output's copy, whose jobs also clear the
+    // gaps between them, writes every byte of the chunks it owns.
+    let gated = copy.plan.ordered_chunk_bytes.is_some() || (copy.mode.reused && !copy.mode.compare_reused);
+    let gate = copy.early_digest.zip(chunks.as_ref()).filter(|_| gated).map(
         |(digest, chunks)| {
             let outsecs = copy.inputs.layout.relocation.outsecs;
             ChunkGate::new(chunks, digest, outsecs, output_view.as_mut_ptr() as usize)
