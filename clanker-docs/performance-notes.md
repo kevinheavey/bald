@@ -2774,6 +2774,44 @@ The 20 full links:
   name the proof asks about. That step then stopped at another check (a
   custom section would contain an internal gap).
 
+The archive selection refusals come from rustc moving items between
+codegen units: in each such step about 28 of `ruff_linter`'s 256 units
+are renamed. The old member is gone, and a new one defines its names.
+A patch now handles this case:
+
+- A gained member may define a name only a removed or changed object
+  defined.
+- Placement reports such names that are still used as `lost`, and the
+  patch links the gained members that define them.
+- A demand that disappeared is proved afterwards with the rooted
+  reachability proof. That proof now knows the gone and gained objects,
+  and it requires every linked member to load.
+
+Test: `incremental_patches_names_moved_to_a_new_unit` and
+`moved_units_keep_or_drop_the_members_they_demand` in
+`tests/macho/fast_relink.rs`.
+
+On ruff, the first version spent 470 ms matching 10,143 lost names
+against candidates through `Vec::contains`, and read the dylibs' exports
+once per candidate. Hash sets and one batched check brought step 49's
+refused attempt from 984 ms to 550 ms (HEAD without the change: 500 ms).
+
+Paired against HEAD without the change (`--baseline`, same session), the
+series is a wash: 6.53 s against 6.46 s (median step ratio 0.991), 76
+patches against 78.
+
+- Step 34 now patches: 52 ms against a 136 ms full link.
+- Steps 46, 47 and 87 now stop at the `-dead_strip` check (e6ddcee4ae).
+  The only user of a function was deleted, so a full link strips it.
+  Those refusals are correct.
+- Steps 49 and 90 stop at the closure's cost (58 of 333 MB of objects).
+- Steps 63, 86 and 98 stop at the custom section gap.
+- Step 62 now declines for its size (performance), not a proof. Under
+  `bald_elf_replace_spaced`, a foreseen decline followed by a refusal
+  (step 63) makes the links rest. That rest cost steps 65, 75 and 79
+  their patches, which HEAD made. The rule is tuned for Rust release
+  edits, so it is unchanged.
+
 ### ruff's full link against Wild (Ryzen 9 7950X3D, 2026-12-15)
 
 The series' full links of ruff (157 MB output) took Bald 85 ms against

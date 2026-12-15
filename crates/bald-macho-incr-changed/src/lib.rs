@@ -148,24 +148,61 @@ pub fn selected_first(
     defines: &[String],
     needed: &[String],
 ) -> Result<(), String> {
+    let needed: rustc_hash::FxHashSet<&String> = needed.iter().collect();
+    let keys: rustc_hash::FxHashMap<u64, &String> = (defines.iter().filter(|name| needed.contains(name)))
+        .map(|name| (bald_input_fingerprint::probe_hash(name.as_bytes()), name))
+        .collect();
     let unlinked = |kind: &MemberKind| matches!(kind, MemberKind::Unlinked { .. });
-    for name in defines.iter().filter(|name| needed.contains(name)) {
-        let key = bald_input_fingerprint::probe_hash(name.as_bytes());
-        let provides = |providers: &Providers| providers.as_slice().contains(&key);
-        let shadowed = snapshot.files.iter().filter(|file| file.archive).any(|file| {
-            match archives.iter().find(|(path, _)| *path == file.path) {
-                Some((_, members)) => members.iter().any(|member| {
-                    member.recorded.is_some_and(|index| unlinked(&file.members[index].kind))
-                        && provides(&member.providers)
-                }),
-                None => (file.members.iter()).any(|member| unlinked(&member.kind) && provides(&member.providers)),
-            }
-        });
-        if shadowed {
+    for file in snapshot.files.iter().filter(|file| file.archive) {
+        let providers: Vec<&Providers> = match archives.iter().find(|(path, _)| *path == file.path) {
+            Some((_, members)) => (members.iter())
+                .filter(|member| member.recorded.is_some_and(|index| unlinked(&file.members[index].kind)))
+                .map(|member| &member.providers)
+                .collect(),
+            None => file.members.iter().filter(|member| unlinked(&member.kind)).map(|m| &m.providers).collect(),
+        };
+        if let Some(name) = providers.iter().flat_map(|p| p.as_slice()).find_map(|key| keys.get(key)) {
             return Err(format!("{name} is newly needed, and a member the link left out may define it"));
         }
     }
     Ok(())
+}
+
+/// Link the `candidates` that define a `needed` name as new objects past
+/// the state's and the changed ones, once [`selected_first`] proves a full
+/// link would select them: `imports` may be dylibs', every `lost` name must
+/// be one they define (members linked in an earlier round define what they
+/// supply). Returns the needed names they define, and all they define.
+pub fn link_candidates(
+    candidates: &mut [Candidate],
+    (snapshot, archives): (&Snapshot, &mut [(String, Vec<ArchiveMember>)]),
+    (imports, lost): (&[String], &[String]),
+    changed: &mut Vec<Changed>,
+    state: &StateView<'_>,
+) -> Result<(Vec<String>, rustc_hash::FxHashSet<String>), String> {
+    let needed: rustc_hash::FxHashSet<&String> = imports.iter().chain(lost).collect();
+    let mut wanted = Vec::new();
+    let mut defines = rustc_hash::FxHashSet::default();
+    for candidate in candidates {
+        let before = wanted.len();
+        wanted.extend(candidate.defines.iter().filter(|name| needed.contains(*name)).cloned());
+        if candidate.linked.is_some() || wanted.len() == before {
+            wanted.truncate(before);
+            continue;
+        }
+        defines.extend(candidate.defines.iter().cloned());
+        let index = state.object_count() + changed.iter().filter(|o| o.index >= state.object_count()).count();
+        candidate.linked = Some(index);
+        changed.push(Changed { index, name: candidate.name.clone(), data: candidate.data });
+        archives[candidate.archive].1[candidate.member].unlinked = None;
+    }
+    if !wanted.is_empty() {
+        selected_first(snapshot, archives, &wanted, &wanted)?;
+    }
+    if let Some(name) = lost.iter().find(|name| !defines.contains(*name)) {
+        return Err(format!("{name} is no longer defined, and retained consumers require it"));
+    }
+    Ok((wanted, defines))
 }
 
 /// The objects `changes` changed. Every recorded object is found by name
@@ -302,9 +339,6 @@ pub fn changed_objects(
                 if let Some(name) = defines.iter().find(|name| state.import(name).is_some()) {
                     return Err(format!("an archive's new member defines {name}, which the image imports"));
                 }
-                if let Some(name) = defines.iter().find(|name| state.global(name).is_some()) {
-                    return Err(format!("an archive's new member defines {name}, which the image defines"));
-                }
                 let all_linked =
                     !(file.members.iter()).any(|member| matches!(member.kind, MemberKind::Unlinked { .. }));
                 candidates.push(Candidate {
@@ -407,9 +441,36 @@ pub fn changed_objects(
         }
         archives.push((file.path.clone(), now_members));
     }
+    // rustc moves items between codegen units: a gained member may define
+    // what a lost or rewritten one did, whose users placement then proves.
+    let replaced: rustc_hash::FxHashSet<usize> =
+        objects.iter().map(|o| o.index).chain(removed.iter().copied()).collect();
+    for name in candidates.iter().flat_map(|candidate| &candidate.defines) {
+        if state.global(name).is_some_and(|g| !g.definer.is_some_and(|d| replaced.contains(&d.index()))) {
+            return Err(format!("an archive's new member defines {name}, which the image defines"));
+        }
+    }
     drop(previous);
     renamed.extend(member_renames);
     Ok(Changes { objects, removed, archives, renamed, unlinked_defines, candidates })
+}
+
+/// A private-extern definition an export pattern names, which a full link
+/// warns it cannot export: a patch, which replays the cached link's
+/// warnings, would stay silent about it.
+pub fn hidden_export(
+    exported: Option<&[bald_symbol_pattern::bytes::BytePattern]>,
+    objects: &[bald_macho_input::MachoObject<'_>],
+) -> Option<String> {
+    let patterns = bald_symbol_pattern::bytes::PatternSet::new(exported?);
+    objects.iter().flat_map(|object| object.symbols.iter().map(move |symbol| (object, symbol))).find_map(
+        |(object, symbol)| {
+            let defined = symbol.is_defined_sect() || symbol.is_absolute();
+            let name = object.sym_name(symbol);
+            (!symbol.is_stab() && symbol.is_ext() && symbol.is_private_ext() && defined && patterns.matches(name))
+                .then(|| String::from_utf8_lossy(name).into_owned())
+        },
+    )
 }
 
 /// Parse changed inputs and apply the same archive visibility as a full link.

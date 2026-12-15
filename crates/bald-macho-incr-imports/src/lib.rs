@@ -388,6 +388,7 @@ pub fn unexported(
     defines: &[String],
     needed: &[String],
 ) -> Result<(), String> {
+    let needed: FxHashSet<&String> = needed.iter().collect();
     let names: FxHashSet<&[u8]> =
         (defines.iter()).filter(|name| needed.contains(name)).map(|name| name.as_bytes()).collect();
     for install in &image.dylibs {
