@@ -107,6 +107,11 @@ pub fn warn_ignored_options(diagnostics: &Diagnostics, args: &MachoArgs, shared:
     if !args.why_live.is_empty() && !args.dead_strip {
         diagnostics.warn(format_args!("-why_live has no effect without -dead_strip, ignoring"));
     }
+    // Only LC_MAIN carries a stack size; a static image starts from a
+    // thread state and keeps the default stack.
+    if args.stack_size.is_some() && args.static_executable {
+        diagnostics.warn(format_args!("-stack_size: ignored with -static, which keeps the default stack"));
+    }
 }
 
 pub fn warn_dylibs(diagnostics: &Diagnostics, args: &MachoArgs, dylibs: &[bald_macho_dylib::MachoDylib]) {
