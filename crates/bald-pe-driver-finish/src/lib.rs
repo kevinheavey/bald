@@ -309,8 +309,14 @@ pub fn finish<'link>(
             os_version: header.os_version,
             version: image_version,
             subsystem_version: header.subsystem_version,
-            // GNU ld's --disable-reloc-section leaves a DLL's relocations.
-            fixed: pe_args.fixed && (lld || !dll),
+            // GNU ld's --disable-reloc-section leaves the relocations of a
+            // DLL, or of an executable that exports anything.
+            fixed: pe_args.fixed
+                && (lld
+                    || !(dll
+                        || !explicit_exports.is_empty()
+                        || pe_args.export_all_symbols && !pe_args.exclude_all_symbols
+                        || directives::exports_any(&objects))),
             dynamic_base: if ld_lld && machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64 {
                 true
             } else {

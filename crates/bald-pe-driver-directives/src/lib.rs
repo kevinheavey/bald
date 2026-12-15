@@ -247,6 +247,12 @@ pub fn image_settings<'o, 'a: 'o>(
     Ok(settings)
 }
 
+/// Whether any object's directives export a symbol (`-export:`).
+pub fn exports_any(objects: &[bald_coff::CoffObject<'_>]) -> bool {
+    use bald_coff_directive_option::DirectiveOption;
+    objects.iter().any(|object| object.directive_arguments(DirectiveOption::Export).next().is_some())
+}
+
 /// Add `-exclude-symbols:a,b` directive names to the auto-export exclusions,
 /// as LLD does for MinGW objects.
 pub fn excluded_symbols(objects: &[bald_coff::CoffObject<'_>], symbols: &mut Vec<String>) {

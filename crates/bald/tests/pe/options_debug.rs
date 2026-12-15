@@ -772,6 +772,48 @@ fn pe_large_address_aware_can_be_disabled() {
     }
 }
 
+/// GNU ld's i386pe takes `--enable-extra-pe-debug` and i386pep only
+/// `--enable-extra-pep-debug`; each rejects the other's spelling.
+#[test]
+fn pe_extra_debug_spelling_follows_the_emulation() {
+    let Some(t) = P::with_tools() else { return };
+    let x64 = t.cc("dbg64.c", "int entry(void){return 0;}\n");
+    let i386 = t.cc_target("i686-pc-windows-msvc", "dbg32.c", "int entry(void){return 0;}\n");
+    for (emulation, entry, object, accepted, rejected) in [
+        ("i386pep", "entry", &x64, "--enable-extra-pep-debug", "--enable-extra-pe-debug"),
+        ("i386pe", "_entry", &i386, "--enable-extra-pe-debug", "--enable-extra-pep-debug"),
+    ] {
+        run(bald(entry, &t.path("debug.exe")).args(["-m", emulation, accepted]).arg(object));
+        let error = run_err(bald(entry, &t.path("rejected.exe")).args(["-m", emulation, rejected]).arg(object));
+        assert!(error.contains(&format!("unrecognized option: {rejected}")), "{error}");
+    }
+}
+
+/// GNU ld's `--disable-reloc-section` keeps the base relocations of an
+/// executable that exports anything, as it does a DLL's.
+#[test]
+fn gnu_disable_reloc_section_keeps_an_exporting_executables_relocations() {
+    let Some(t) = P::with_tools() else { return };
+    let plain = t.cc("plain.c", "int x; int *p = &x; int entry(void){return *p;}\n");
+    // A MinGW object's `-export:` directive; GNU ld ignores MSVC's `/EXPORT:`.
+    let exporting = t.cc_target(
+        "x86_64-w64-windows-gnu",
+        "exporting.c",
+        "int x; int *p = &x; __declspec(dllexport) int entry(void){return *p;}\n",
+    );
+    let stripped = |path: &Path| readobj(&["--file-headers"], path).contains("IMAGE_FILE_RELOCS_STRIPPED");
+    for (name, object, extra, keeps) in [
+        ("plain.exe", &plain, None, false),
+        ("dllexport.exe", &exporting, None, true),
+        ("export-all.exe", &plain, Some("--export-all-symbols"), true),
+    ] {
+        let exe = t.path(name);
+        run(bald("entry", &exe).args(["-m", "i386pep", "--disable-reloc-section"]).args(extra).arg(object));
+        assert_eq!(stripped(&exe), !keeps, "{name}");
+        assert_eq!(header_field(&exe, "BaseRelocationTableRVA") != "0x0", keeps, "{name}");
+    }
+}
+
 /// `--image-base` is shared with ELF's `-Ttext-segment` plumbing, but on a
 /// PE link it must reach both the optional header and absolute relocations.
 #[test]
