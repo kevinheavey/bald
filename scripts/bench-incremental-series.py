@@ -1,11 +1,12 @@
 #!/usr/bin/env -S uv run --managed-python --python 3.13 --script
-"""Replay a pinned commit series through a Cargo project's own build on Linux or macOS.
+"""Replay a pinned commit series through a Cargo or CMake build on Linux or macOS.
 
 Each step checks out the next first-parent commit and runs the series'
-`cargo build` once, with this script as Clang's `--ld-path`. Links other
-than the measured binary go to Bald with its cache off, untimed. The
-measured link runs once per arm, in an order that rotates each step, on the
-same inputs while rustc keeps them. Every arm writes its own output, so
+build once (`cargo build`, or a CMake target built with Ninja and Clang),
+with this script as Clang's `--ld-path`. Links other than the measured
+binary go to Bald with its cache off, untimed. The measured link runs once
+per arm, in an order that rotates each step, on the same inputs while the
+build keeps them. Every arm writes its own output, so
 Bald's incremental arm relinks the output its previous link left. Its
 --stats lines say whether it patched, re-placed or linked in full, and why.
 After each step, every arm's binary runs the series' check command, and the
@@ -83,7 +84,9 @@ def as_linker(arguments: list[str]) -> int:
     at = output_of(arguments)
     output = Path(arguments[at]) if at is not None else Path()
     binary = state['binary']
-    measured = at is not None and (output.name == binary or (output.name.startswith(binary + '-')
+    # rustc names a binary's output after its crate (`rust_analyzer-<hash>`).
+    crate = binary.replace('-', '_') + '-'
+    measured = at is not None and (output.name == binary or (output.name.startswith(crate)
                                                             and '.' not in output.name))
     if not measured:
         quiet = [state['arms']['bald-full']['command'][0], '--no-incremental', '--cache=0']
@@ -106,7 +109,7 @@ def as_linker(arguments: list[str]) -> int:
         if process.returncode:
             links[arm]['stderr'] = process.stderr[-4000:]
             sys.stderr.write(f'{arm} failed ({process.returncode}):\n{process.stderr[-4000:]}\n')
-    record = {'order': order, 'links': links, 'arguments': arguments}
+    record = {'order': order, 'links': links, 'arguments': arguments, 'output': os.path.abspath(output)}
     Path(state['record']).write_text(json.dumps(record), encoding='utf-8')
     if any(link['exit_code'] for link in links.values()):
         return 1
@@ -138,11 +141,29 @@ def rivals(requested: list[str], system: str) -> dict[str, str]:
     return found
 
 
-def checked(executable: Path, check: list[str], source: Path) -> dict:
-    process = subprocess.run([str(executable), *check], cwd=source, capture_output=True, timeout=600)
-    return {'exit_code': process.returncode, 'lines': process.stdout.count(b'\n'),
-            'digest': hashlib.sha256(process.stdout).hexdigest()[:16],
-            'stderr': process.stderr[-300:].decode('utf-8', 'replace')}
+def checked(executable: Path, checks: list, source: Path) -> dict:
+    """Run the series' checks: each a list of arguments, or {'args', 'stdin'}
+    where stdin names a file in the checkout. A name after `@`, as stdin or
+    an argument, is one beside this script. The digest covers every check's
+    exit code and output."""
+    digest, codes, lines, errors = hashlib.sha256(), [], 0, ''
+    for check in checks if isinstance(checks[0], (list, dict)) else [checks]:
+        args, stdin = (check['args'], check.get('stdin')) if isinstance(check, dict) else (check, None)
+        here = Path(__file__).resolve().parent
+        args = [str(here / arg[1:]) if arg.startswith('@') else arg for arg in args]
+        if stdin:
+            stdin = here / stdin[1:] if stdin.startswith('@') else source / stdin
+        try:
+            data = stdin.read_bytes() if stdin else None
+        except OSError as error:
+            codes.append(f'missing {error.filename}')
+            continue
+        process = subprocess.run([str(executable), *args], cwd=source, input=data, capture_output=True, timeout=600)
+        digest.update(process.returncode.to_bytes(4, 'little', signed=True) + process.stdout)
+        codes.append(process.returncode)
+        lines += process.stdout.count(b'\n')
+        errors += process.stderr[-300:].decode('utf-8', 'replace')
+    return {'exit_code': codes, 'lines': lines, 'digest': digest.hexdigest()[:16], 'stderr': errors[-600:]}
 
 
 def summarize(report: dict) -> list[str]:
@@ -175,11 +196,57 @@ def summarize(report: dict) -> list[str]:
     return lines
 
 
+def cargo(series: dict, source: Path, work: Path, wrapper: Path, system: str, environment: dict):
+    """A Cargo build: rustc links through Clang with the wrapper as its linker."""
+    flags = f'-C linker=clang -C link-arg=--ld-path={wrapper}'
+    if system == 'Linux':
+        # rustc's own rust-lld would bypass --ld-path.
+        flags += ' -C linker-features=-lld -C link-self-contained=-linker'
+    environment = dict(environment, CARGO_TARGET_DIR=str(work / 'target'), CARGO_TERM_COLOR='never', RUSTFLAGS=flags)
+    environment.pop('CARGO_ENCODED_RUSTFLAGS', None)
+    build = series['build']
+    package = build[build.index('-p') + 1] if '-p' in build else series['binary']
+
+    def step(index: int):
+        if index == 0:
+            # A target directory from an earlier run would not link step 0.
+            subprocess.run(['cargo', 'clean', '--quiet', '-p', package], cwd=source, env=environment, check=True)
+        process = subprocess.run(['cargo', *build], cwd=source, env=environment, capture_output=True, text=True,
+                                 errors='replace')
+        compiled = [line.split()[1] for line in process.stderr.splitlines() if line.strip().startswith('Compiling')]
+        return process, compiled
+    return step
+
+
+def cmake(series: dict, source: Path, work: Path, wrapper: Path, system: str, environment: dict):
+    """A CMake build with Ninja and Clang, the wrapper as Clang's linker:
+    configured once, then built for the series' target at each step."""
+    directory = work / 'build'
+
+    def step(index: int):
+        if index == 0:
+            shutil.rmtree(directory, ignore_errors=True)
+            configure = subprocess.run(
+                ['cmake', '-S', str(source), '-B', str(directory), '-G', 'Ninja', '-DCMAKE_C_COMPILER=clang',
+                 '-DCMAKE_CXX_COMPILER=clang++', f'-DCMAKE_EXE_LINKER_FLAGS=--ld-path={wrapper}',
+                 *series.get('configure', [])], env=environment, capture_output=True, text=True, errors='replace')
+            if configure.returncode:
+                return configure, []
+        process = subprocess.run(['cmake', '--build', str(directory), '--target', series['target']], env=environment,
+                                 capture_output=True, text=True, errors='replace')
+        compiled = [line.split()[-1] for line in process.stdout.splitlines() if ' Building ' in line]
+        return process, compiled
+    return step
+
+
+BUILDS = {'cargo': cargo, 'cmake': cmake}
+
+
 def main() -> int:
     if os.environ.get(STATE):
         return as_linker(sys.argv[1:])
     system = platform.system()
-    cargo_series = sorted(name for name, entry in series_table.SERIES.items() if entry['script'] == 'cargo')
+    cargo_series = sorted(name for name, entry in series_table.SERIES.items() if entry['script'] in BUILDS)
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--summarize', type=Path, metavar='REPORT', help="Print an earlier run's summary again")
     parser.add_argument('--series', choices=cargo_series)
@@ -210,7 +277,7 @@ def main() -> int:
     if not source.exists():
         subprocess.run(['git', 'clone', '--quiet', '--filter=blob:none', series['repository'], str(source)],
                        check=True)
-    base, head = series_table.resolve(args.series, source, 'cargo').split('..')
+    base, head = series_table.resolve(args.series, source, series['script']).split('..')
     commits = [base] + subprocess.run(['git', '-C', str(source), 'rev-list', '--first-parent', '--reverse',
                                        f'{base}..{head}'], capture_output=True, text=True,
                                       check=True).stdout.split()
@@ -233,15 +300,8 @@ def main() -> int:
     wrapper = work / 'ld-wrapper'
     wrapper.write_text(f'#!/bin/sh\nexec "{sys.executable}" -I "{Path(__file__).resolve()}" "$@"\n')
     wrapper.chmod(0o755)
-    flags = f'-C linker=clang -C link-arg=--ld-path={wrapper}'
-    if system == 'Linux':
-        # rustc's own rust-lld would bypass --ld-path.
-        flags += ' -C linker-features=-lld -C link-self-contained=-linker'
     state = work / 'state.json'
-    environment = dict(os.environ, CARGO_TARGET_DIR=str(work / 'target'), CARGO_TERM_COLOR='never',
-                       RUSTFLAGS=flags, **{STATE: str(state)})
-    environment.pop('CARGO_ENCODED_RUSTFLAGS', None)
-    package = series['build'][series['build'].index('-p') + 1] if '-p' in series['build'] else series['binary']
+    build_step = BUILDS[series['script']](series, source, work, wrapper, system, dict(os.environ, **{STATE: str(state)}))
 
     report = {'series': args.series, 'host': platform.node(), 'system': system, 'machine': platform.machine(),
               'started': time.strftime('%Y-%m-%dT%H:%M:%S%z'), 'bald': str(bald),
@@ -250,30 +310,29 @@ def main() -> int:
     target = args.json or work / 'report.json'
     for step, commit in enumerate(commits):
         subprocess.run(['git', '-C', str(source), 'checkout', '--quiet', '--detach', commit], check=True)
-        if step == 0:
-            # A target directory from an earlier run would not link step 0.
-            subprocess.run(['cargo', 'clean', '--quiet', '-p', package], cwd=source, env=environment, check=True)
         record = logs / f'step-{step:04}.json'
         state.write_text(json.dumps({'step': step, 'binary': series['binary'], 'gap': args.gap,
                                      'outputs': str(outputs), 'record': str(record), 'arms': arms}))
         started = time.perf_counter()
-        build = subprocess.run(['cargo', *series['build']], cwd=source, env=environment,
-                               capture_output=True, text=True, errors='replace')
+        build, compiled = build_step(step)
         entry = {'step': step, 'commit': commit, 'build_seconds': time.perf_counter() - started,
-                 'build_exit_code': build.returncode,
-                 'compiled': [line.split()[1] for line in build.stderr.splitlines()
-                              if line.strip().startswith('Compiling')]}
+                 'build_exit_code': build.returncode, 'compiled': compiled}
         if build.returncode:
-            entry['build_stderr'] = build.stderr[-3000:]
+            entry['build_stderr'] = (build.stdout + build.stderr)[-3000:]
         if record.exists():
             linked = json.loads(record.read_text())
             entry['order'], entry['links'] = linked['order'], linked['links']
             entry['outcomes'] = {arm: outcome('\n'.join(link['stats']))
                                  for arm, link in linked['links'].items() if arm.startswith(('bald-', 'baseline-'))}
             if build.returncode == 0:
-                entry['checks'] = {arm: checked(outputs / arm / series['binary'], series['check'], source)
-                                   for arm in arms}
-                entry['disagree'] = len({(c['exit_code'], c['digest']) for c in entry['checks'].values()}) > 1
+                # Each arm's binary runs from the build's own output path: a
+                # build-tree CMake finds its modules from there.
+                real = Path(linked['output'])
+                entry['checks'] = {}
+                for arm in [*arms, 'bald-full']:
+                    shutil.copyfile(outputs / arm / series['binary'], real)
+                    entry['checks'][arm] = checked(real, series['check'], source)
+                entry['disagree'] = len({(str(c['exit_code']), c['digest']) for c in entry['checks'].values()}) > 1
         report['steps'].append(entry)
         target.write_text(json.dumps(report, indent=1))
         times = ' '.join(f"{arm}={link['seconds'] * 1000:.0f}ms" for arm, link in entry.get('links', {}).items())

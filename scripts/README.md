@@ -889,10 +889,12 @@ string data, which mostly changes merged sections real edits leave alone.
 ### Commit series relinks (Linux and macOS)
 
 `scripts/bench-incremental-series.py` replays a pinned commit series
-(`scripts/incremental_series.py`, entries with `'script': 'cargo'`) through
-the project's own `cargo build`, one first-parent commit per step. The
-script is Clang's `--ld-path`. Each step compiles once, and the measured
-link runs once per arm on the same inputs, in rotated order. The arms are
+(`scripts/incremental_series.py`, entries with `'script': 'cargo'` or
+`'cmake'`) through the project's own build, one first-parent commit per
+step: `ruff-2026-12`, `rust-analyzer-2026-12`, `typst-2026-12` and
+`cmake-2026-12`. The script is Clang's `--ld-path`. Each step compiles
+once, and the measured link runs once per arm on the same inputs, in
+rotated order. The arms are
 Bald with its defaults, Bald with `--no-incremental --cache=0`, the
 `baseline-*` twins with `--baseline`, and the rivals found: Mold and Wild
 on Linux, Apple `ld` and `ld64.lld` on macOS. Use `--rival NAME=PATH` to
@@ -910,8 +912,15 @@ scripts/bench-incremental-series.py --series ruff-2026-12 --directory "$work/ruf
   --bald target/release/bald --baseline "$control/bald" --no-rivals
 ```
 
-A step takes about 10 s on a 32-thread host. The report (`report.json` in
-the directory) keeps every link's time, outcome and `--stats` lines.
+Series entries with `'script': 'cmake'` configure a Ninja build with Clang
+once and build the series' target at each step (`cmake-2026-12` builds
+CMake itself). Checks run each arm's binary from the build's own output
+path; a check's `stdin` or argument after `@` names a file under
+`scripts/` (`series-checks/` holds the typst and CMake check inputs).
+`--summarize REPORT` prints an earlier run's summary again.
+
+A ruff step takes about 10 s on a 32-thread host. The report (`report.json`
+in the directory) keeps every link's time, outcome and `--stats` lines.
 
 ## Native Windows bootstrap
 
