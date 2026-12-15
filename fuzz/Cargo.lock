@@ -1599,11 +1599,12 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-spaced"
-version = "4.0.1"
+version = "4.0.2"
 dependencies = [
  "bald-env",
  "bald-input-cache-io",
  "bald-par",
+ "bald-pressure-stall",
 ]
 
 [[package]]
@@ -4174,6 +4175,10 @@ dependencies = [
  "bald-par",
  "libc",
 ]
+
+[[package]]
+name = "bald-pressure-stall"
+version = "1.0.0"
 
 [[package]]
 name = "bald-process-lifetime"

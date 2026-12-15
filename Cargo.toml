@@ -598,7 +598,7 @@ bald-layout-script-loadaddr = { path = "crates/bald-layout-script-loadaddr", ver
 bald-layout-script-merge = { path = "crates/bald-layout-script-merge", version = "11.0.0" }
 bald-layout-script-order = { path = "crates/bald-layout-script-order", version = "2.0.0" }
 bald-layout-script-orphans = { path = "crates/bald-layout-script-orphans", version = "9.0.0" }
-bald-layout-script-output = { path = "crates/bald-layout-script-output", version = "4.0.0" }
+bald-layout-script-output = { path = "crates/bald-layout-script-output", version = "4.1.0" }
 bald-layout-script-pass = { path = "crates/bald-layout-script-pass", version = "1.0.0" }
 bald-layout-script-phdr = { path = "crates/bald-layout-script-phdr", version = "3.0.0" }
 bald-layout-script-phdr-expr = { path = "crates/bald-layout-script-phdr-expr", version = "8.0.0" }
@@ -962,7 +962,7 @@ bald-pe-comdat = { path = "crates/bald-pe-comdat", version = "9.0.0" }
 bald-pe-command-symbols = { path = "crates/bald-pe-command-symbols", version = "10.0.0" }
 bald-pe-common-chunks = { path = "crates/bald-pe-common-chunks", version = "3.0.0" }
 bald-pe-debug-layout = { path = "crates/bald-pe-debug-layout", version = "1.0.0" }
-bald-pe-debug-relocations = { path = "crates/bald-pe-debug-relocations", version = "2.0.0" }
+bald-pe-debug-relocations = { path = "crates/bald-pe-debug-relocations", version = "3.0.0" }
 bald-pe-definition = { path = "crates/bald-pe-definition", version = "11.0.0" }
 bald-pe-definition-dotted = { path = "crates/bald-pe-definition-dotted", version = "1.0.0" }
 bald-pe-definition-types = { path = "crates/bald-pe-definition-types", version = "11.0.0" }
@@ -1131,7 +1131,7 @@ bald-pe-symbol-events = { path = "crates/bald-pe-symbol-events", version = "1.0.
 bald-pe-unresolved = { path = "crates/bald-pe-unresolved", version = "1.0.0" }
 bald-pe-warning = { path = "crates/bald-pe-warning", version = "2.0.0" }
 bald-pe-weak = { path = "crates/bald-pe-weak", version = "5.0.0" }
-bald-pe-write-debug = { path = "crates/bald-pe-write-debug", version = "1.0.0" }
+bald-pe-write-debug = { path = "crates/bald-pe-write-debug", version = "2.0.0" }
 bald-pe-write-exports = { path = "crates/bald-pe-write-exports", version = "4.0.0" }
 bald-pe-write-headers = { path = "crates/bald-pe-write-headers", version = "4.0.0" }
 bald-pe-write-image = { path = "crates/bald-pe-write-image", version = "1.0.0" }
