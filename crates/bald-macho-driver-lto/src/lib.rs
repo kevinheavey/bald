@@ -497,25 +497,30 @@ fn select_bitcode_archive_members<'link>(
     }
     state.bitcode.extend(selected_ir);
     let mut native = Vec::new();
+    let mut why_load = request.options.why_load.then(|| std::io::stdout().lock());
     for (index, (member, &selected)) in
         std::mem::take(&mut state.archive_members).into_iter().zip(&selected[bitcode_count..]).enumerate()
     {
         if selected {
-            if request.options.why_load
+            if let Some(stdout) = &mut why_load
                 && let Some(&reason) =
                     symbols[index + bitcode_count].defined.iter().find(|name| live.references().contains(*name))
             {
-                println!(
+                use std::io::Write as _;
+                writeln!(
+                    stdout,
                     "'{}' caused load of {}",
                     bald_macho_names::diagnostic_symbol(&names[reason], request.options.demangle),
                     member.name()
-                );
+                )
+                .context("cannot write -why_load report")?;
             }
             native.push(member);
         } else {
             state.archive_members.push(member);
         }
     }
+    drop(why_load);
     state.objects.extend({
         par.into_iter(native).map(bald_macho_load_types::ArchiveMember::materialize).collect::<Result<Vec<_>>>()
     }?);

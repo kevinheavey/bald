@@ -12,6 +12,7 @@ mod memory_selection;
 mod modes;
 mod option_effects;
 mod options;
+mod stdout_failure;
 mod token_roles;
 mod unresolved_selection;
 mod worker_controls;

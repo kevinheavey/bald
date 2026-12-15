@@ -1,6 +1,6 @@
 mod map;
 pub mod weak_objects;
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use bald_address_domains::FileOffset;
 use bald_args_diagnostics::{Diagnostics, WarningDependency};
 use bald_dynamic::SharedObject;
@@ -191,7 +191,7 @@ pub fn check<'link>(
         post_layout.shared_objects.ld_lld,
         post_layout.shared_objects.wrap,
     );
-    print_memory_usage(layout.script_regions, post_layout.print_memory_usage);
+    print_memory_usage(layout.script_regions, post_layout.print_memory_usage)?;
     check_exec_stack(files, layout.stack_exec, post_layout.exec_stack, diagnostics)?;
     // The LOADs the image declares: a script's PHDRS replaces the table.
     let loads: Vec<(u32, u64)> = match layout.script_phdrs {
@@ -339,27 +339,29 @@ fn report_requested_symbol_uses(
     output
 }
 
-fn print_memory_usage(regions: &[MemoryRegionUsage], requested: bool) {
+fn print_memory_usage(regions: &[MemoryRegionUsage], requested: bool) -> Result<()> {
+    use std::io::Write as _;
     if !requested || regions.is_empty() {
-        return;
+        return Ok(());
     }
-    println!("Memory region         Used Size  Region Size  %age Used");
-    for region in regions {
-        // ld's exact columns, so a build script that greps this table does
-        // not care which linker printed it. ld has no percentage for an
-        // empty region.
-        let pct = if region.length == 0 {
-            String::new()
-        } else {
-            format!(" {:>9.2}%", region.used as f64 * 100.0 / region.length as f64)
-        };
-        println!(
-            "{:>17} {:>13} {:>12}{pct}",
-            format!("{}:", region.name),
-            human_size(region.used),
-            human_size(region.length),
-        );
-    }
+    let mut out = std::io::stdout().lock();
+    let mut write = || -> std::io::Result<()> {
+        writeln!(out, "Memory region         Used Size  Region Size  %age Used")?;
+        for region in regions {
+            // ld's exact columns, so a build script that greps this table does
+            // not care which linker printed it. ld has no percentage for an
+            // empty region.
+            let pct = if region.length == 0 {
+                String::new()
+            } else {
+                format!(" {:>9.2}%", region.used as f64 * 100.0 / region.length as f64)
+            };
+            let name = format!("{}:", region.name);
+            writeln!(out, "{name:>17} {:>13} {:>12}{pct}", human_size(region.used), human_size(region.length))?;
+        }
+        out.flush()
+    };
+    write().context("cannot write --print-memory-usage report")
 }
 
 fn human_size(bytes: u64) -> String {

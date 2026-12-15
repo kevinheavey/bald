@@ -182,13 +182,21 @@ pub fn extract_archive_members_in<'link>(
             )?
         };
         if why_load {
-            for &(member, reason) in &causes {
-                println!(
-                    "'{}' caused load of {}",
-                    diagnostic_symbol(names[reason].bytes(), demangle),
-                    members[member].name()
-                );
-            }
+            use anyhow::Context as _;
+            use std::io::Write as _;
+            let mut stdout = std::io::stdout().lock();
+            let mut write = || -> std::io::Result<()> {
+                for &(member, reason) in &causes {
+                    writeln!(
+                        stdout,
+                        "'{}' caused load of {}",
+                        diagnostic_symbol(names[reason].bytes(), demangle),
+                        members[member].name()
+                    )?;
+                }
+                stdout.flush()
+            };
+            write().context("cannot write -why_load report")?;
         }
         pulled
     };

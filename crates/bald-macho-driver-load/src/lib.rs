@@ -54,7 +54,7 @@ pub fn load<'link>(
     let flags = (request.options.objc_load, request.options.arch_errors_fatal);
     let mut loaded = load_resolved_inputs(par, input_context, &paths, target, flags, diagnostics)?;
     if request.options.why_load {
-        print_forced_loads(&request.common.inputs, &loaded);
+        print_forced_loads(&request.common.inputs, &loaded).context("cannot write -why_load report")?;
     }
     let mut duplicate_archives = Vec::new();
     if request.options.warn_duplicate_libraries {
@@ -268,7 +268,7 @@ pub fn load<'link>(
         return Err(bald_error::message(kind, error.clone()).into_anyhow());
     }
     if request.common.trace != 0 {
-        trace_loaded_inputs(&state.objects, &state.dylibs);
+        trace_loaded_inputs(&state.objects, &state.dylibs).context("cannot write -t report")?;
     }
 
     attach_copy_hashes(input_context, &mut state.objects);
@@ -489,7 +489,9 @@ enum ArchiveLoad {
 /// `-why_load` for members loaded without a symbol, before those a symbol
 /// loads, as ld64.lld reports them while reading its command line.
 #[cold]
-fn print_forced_loads(inputs: &[bald_args_common::Input<'_>], loaded: &[LoadedInput<'_>]) {
+fn print_forced_loads(inputs: &[bald_args_common::Input<'_>], loaded: &[LoadedInput<'_>]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut stdout = std::io::stdout().lock();
     for (input, loaded) in inputs.iter().zip(loaded) {
         let (objects, bitcode, whole) = match loaded {
             LoadedInput::WholeArchive(objects) => (objects, &[][..], true),
@@ -509,9 +511,10 @@ fn print_forced_loads(inputs: &[bald_args_common::Input<'_>], loaded: &[LoadedIn
         let names =
             objects.iter().map(|object| object.name.as_str()).chain(bitcode.iter().map(|(name, ..)| name.as_str()));
         for name in names {
-            println!("{reason} forced load of {name}");
+            writeln!(stdout, "{reason} forced load of {name}")?;
         }
     }
+    stdout.flush()
 }
 
 fn load_resolved_inputs<'link>(
@@ -862,19 +865,21 @@ fn archive_link_roots<'a>(
     roots
 }
 
-fn trace_loaded_inputs(objects: &[macho_input::MachoObject<'_>], dylibs: &[(PathBuf, DylibKind, bool, &[u8])]) {
+fn trace_loaded_inputs(
+    objects: &[macho_input::MachoObject<'_>],
+    dylibs: &[(PathBuf, DylibKind, bool, &[u8])],
+) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut stdout = std::io::stdout().lock();
     for object in objects {
-        use std::io::Write;
-        let mut stdout = std::io::stdout().lock();
-        let _ = stdout.write_all(&bald_input_file_name::restore(object.name.as_bytes()));
-        let _ = writeln!(stdout);
+        stdout.write_all(&bald_input_file_name::restore(object.name.as_bytes()))?;
+        writeln!(stdout)?;
     }
     for (path, _, _, _) in dylibs {
-        use std::io::Write;
-        let mut stdout = std::io::stdout().lock();
-        let _ = stdout.write_all(path.as_os_str().as_encoded_bytes());
-        let _ = writeln!(stdout);
+        stdout.write_all(path.as_os_str().as_encoded_bytes())?;
+        writeln!(stdout)?;
     }
+    stdout.flush()
 }
 
 /// Only ordinary native data copies participate; other writers keep eager hashes.
