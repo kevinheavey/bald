@@ -2009,7 +2009,8 @@ fn native_alias_edits_keep_patching() {
             let symbols = nm_with(&["-m"], &out);
             for name in ["_alias", "_chain"] {
                 let symbol = symbols.lines().find(|line| line.ends_with(&format!(" {name}"))).unwrap();
-                let hidden = private || (exported && name != "_chain");
+                // ld64 makes an alias global even of a hidden definition.
+                let hidden = exported && name != "_chain";
                 assert_eq!(symbol.contains("non-external"), hidden, "{symbol}");
                 assert_eq!(symbol.contains(" weak "), !hidden && attribute.contains("weak"), "{symbol}");
                 let export = alias_export(&exports, name);
@@ -2024,11 +2025,11 @@ fn native_alias_edits_keep_patching() {
                 assert!(patched(&stats), "{stats}");
                 let exports = exports_text(&out);
                 for name in ["_alias", "_chain"] {
-                    assert!(alias_export(&exports, name).is_none(), "{exports}");
+                    assert!(alias_export(&exports, name).is_some(), "{exports}");
                     assert!(
                         nm_with(&["-m"], &out)
                             .lines()
-                            .any(|line| line.ends_with(&format!(" {name}")) && line.contains("non-external"))
+                            .any(|line| line.ends_with(&format!(" {name}")) && !line.contains("non-external"))
                     );
                 }
             }

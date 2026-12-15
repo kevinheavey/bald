@@ -74,19 +74,7 @@ pub fn collect<'a>(par: &bald_par::Par, input: &ExportInputs<'a, '_>) -> Exports
 }
 
 fn collect_exports<'a>(par: &bald_par::Par, input: &ExportInputs<'a, '_>) -> Vec<Export<'a>> {
-    let &ExportInputs {
-        objects,
-        placements,
-        sections,
-        globals,
-        hidden_weak,
-        object_names,
-        common_symbols,
-        names,
-        aliases,
-        base,
-        ..
-    } = input;
+    let &ExportInputs { objects, globals, hidden_weak, object_names, common_symbols, names, aliases, base, .. } = input;
     use rayon::prelude::*;
     // Per object in parallel, concatenated in object order.
     let mut exports: Vec<Export<'a>> = par
@@ -130,30 +118,7 @@ fn collect_exports<'a>(par: &bald_par::Par, input: &ExportInputs<'a, '_>) -> Vec
                         return None;
                     }
                 }
-                let section_index = section.index();
-                let placement = placements.get(AtomId::from_indices_unchecked(object_index, section_index))?;
-                let input_section = &object.sections[section_index];
-                // A malformed value outside its section gets no export.
-                let address = sections[placement.out_sec.index()]
-                    .addr
-                    .checked_add(placement.offset)?
-                    .checked_add(symbol.n_value.checked_sub(input_section.addr)?)?;
-                Some(Export {
-                    name: object.sym_name(symbol),
-                    // dyld binds directly to the export, without consulting n_desc.
-                    addr: address.checked_sub(base)?
-                        | u64::from(
-                            object.cputype == bald_macho_types::CPU_TYPE_ARM
-                                && symbol.n_desc & bald_macho_types::N_ARM_THUMB_DEF != 0,
-                        ),
-                    weak: symbol.is_weak_def(),
-                    kind: if sections[placement.out_sec.index()].flags & SECTION_TYPE == S_THREAD_LOCAL_VARIABLES {
-                        bald_macho_dyld::ExportKind::ThreadLocal
-                    } else {
-                        bald_macho_dyld::ExportKind::Regular
-                    },
-                    reexport: None,
-                })
+                section_export(input, object_index, symbol_index, object.sym_name(symbol))
             })
         })
         .collect();
@@ -166,10 +131,11 @@ fn collect_exports<'a>(par: &bald_par::Par, input: &ExportInputs<'a, '_>) -> Vec
             reexport: None,
         },
     ));
-    // Aliases inherit the chosen target's kind, weakness and visibility,
-    // before export lists filter either name. Resolve chains in either order.
+    // Aliases inherit the chosen target's kind and weakness, but not its
+    // visibility: ld64 makes a command-line alias global (an export list may
+    // still hide it), even of a hidden definition. Resolve chains in either
+    // order.
     if !aliases.is_empty() {
-        let hidden = bald_macho_link_synthetics::common::hidden_aliases(common_symbols, names, aliases);
         let capacity = if aliases.len() == 1 { 2 } else { exports.len() + aliases.len() };
         let mut by_name: FxHashMap<&[u8], usize> = FxHashMap::with_capacity_and_hasher(capacity, Default::default());
         for (index, export) in exports.iter().enumerate() {
@@ -185,27 +151,47 @@ fn collect_exports<'a>(par: &bald_par::Par, input: &ExportInputs<'a, '_>) -> Vec
         loop {
             let before = exports.len();
             for (real, alias) in aliases {
-                if hidden.contains(alias.as_bytes()) || by_name.contains_key(alias.as_bytes()) {
+                if by_name.contains_key(alias.as_bytes()) {
                     continue;
                 }
                 let export = if let Some(&index) = by_name.get(real.as_bytes()) {
                     Export { name: alias.as_bytes(), ..exports[index] }
-                } else if let Some(&Def::Common { addr }) =
-                    names.find(real.as_bytes()).and_then(|name| globals.get(&name))
-                {
-                    // Synthetic header/DSO-handle definitions have no input export.
-                    let Some(addr) = addr.checked_sub(base) else {
-                        continue;
-                    };
-                    Export {
-                        name: alias.as_bytes(),
-                        addr,
-                        weak: false,
-                        kind: bald_macho_dyld::ExportKind::Regular,
-                        reexport: None,
-                    }
                 } else {
-                    continue;
+                    match names.find(real.as_bytes()).and_then(|name| globals.get(&name)) {
+                        // Synthetic header/DSO-handle definitions and hidden
+                        // commons have no input export.
+                        Some(&Def::Common { addr }) => {
+                            let Some(addr) = addr.checked_sub(base) else {
+                                continue;
+                            };
+                            Export {
+                                name: alias.as_bytes(),
+                                addr,
+                                weak: false,
+                                kind: bald_macho_dyld::ExportKind::Regular,
+                                reexport: None,
+                            }
+                        }
+                        // A hidden definition, which has no export of its own.
+                        Some(&Def::Section { obj, sect, value }) => {
+                            let object = &objects[obj.index()];
+                            let Some(symbol_index) = object.symbols.iter().enumerate().position(|(index, symbol)| {
+                                symbol.is_defined_sect()
+                                    && symbol.is_ext()
+                                    && object.sym_sect[index] == sect
+                                    && symbol.n_value == value
+                                    && object.sym_name(symbol) == real.as_bytes()
+                            }) else {
+                                continue;
+                            };
+                            let Some(export) = section_export(input, obj.index(), symbol_index, alias.as_bytes())
+                            else {
+                                continue;
+                            };
+                            export
+                        }
+                        _ => continue,
+                    }
                 };
                 by_name.insert(alias.as_bytes(), exports.len());
                 exports.push(export);
@@ -216,6 +202,40 @@ fn collect_exports<'a>(par: &bald_par::Par, input: &ExportInputs<'a, '_>) -> Vec
         }
     }
     exports
+}
+
+/// The export of a definition in a section, under `name`.
+fn section_export<'a>(
+    input: &ExportInputs<'a, '_>,
+    object_index: usize,
+    symbol_index: usize,
+    name: &'a [u8],
+) -> Option<Export<'a>> {
+    let object = &input.objects[object_index];
+    let symbol = &object.symbols[symbol_index];
+    let section_index = object.sym_sect[symbol_index].index();
+    let placement = input.placements.get(AtomId::from_indices_unchecked(object_index, section_index))?;
+    let input_section = &object.sections[section_index];
+    let output = &input.sections[placement.out_sec.index()];
+    // A malformed value outside its section gets no export.
+    let address =
+        output.addr.checked_add(placement.offset)?.checked_add(symbol.n_value.checked_sub(input_section.addr)?)?;
+    Some(Export {
+        name,
+        // dyld binds directly to the export, without consulting n_desc.
+        addr: address.checked_sub(input.base)?
+            | u64::from(
+                object.cputype == bald_macho_types::CPU_TYPE_ARM
+                    && symbol.n_desc & bald_macho_types::N_ARM_THUMB_DEF != 0,
+            ),
+        weak: symbol.is_weak_def(),
+        kind: if output.flags & SECTION_TYPE == S_THREAD_LOCAL_VARIABLES {
+            bald_macho_dyld::ExportKind::ThreadLocal
+        } else {
+            bald_macho_dyld::ExportKind::Regular
+        },
+        reexport: None,
+    })
 }
 
 fn filter_exports(exports: &mut Vec<Export<'_>>, exported: Option<&[BytePattern]>, unexported: Option<&[BytePattern]>) {
