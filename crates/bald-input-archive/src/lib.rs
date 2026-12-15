@@ -62,8 +62,17 @@ pub fn parse_archive<'link, const THIN: bool>(
     archive_path: &'link str,
     data: &'link [u8],
 ) -> Result<Vec<Member<'link>>> {
-    parse_archive_impl::<false, true>(par, context, archive_path, data, THIN, (true, None), (false, false), (None, 0))
-        .map(|archive| archive.members)
+    parse_archive_impl::<false, _>(
+        par,
+        context,
+        archive_path,
+        data,
+        THIN,
+        Collect { parallel: true },
+        (false, false),
+        (None, 0),
+    )
+    .map(|archive| archive.members)
 }
 
 /// Visit members until the detector recognizes one. This is serial so it
@@ -77,13 +86,13 @@ pub fn probe_archive<'link>(
     thin: bool,
     probe: &mut dyn FnMut(&[u8]) -> bool,
 ) -> Result<()> {
-    parse_archive_impl::<false, false>(
+    parse_archive_impl::<false, _>(
         par,
         context,
         archive_path,
         data,
         thin,
-        (false, Some(probe)),
+        probe,
         (false, false),
         (Some(source_path), 0),
     )
@@ -100,8 +109,17 @@ pub fn parse_archive_at_path<'link>(
     data: &'link [u8],
     thin: bool,
 ) -> Result<Vec<Member<'link>>> {
-    parse_archive_impl::<false, true>(par, context, name, data, thin, (true, None), (false, false), (Some(path), 0))
-        .map(|archive| archive.members)
+    parse_archive_impl::<false, _>(
+        par,
+        context,
+        name,
+        data,
+        thin,
+        Collect { parallel: true },
+        (false, false),
+        (Some(path), 0),
+    )
+    .map(|archive| archive.members)
 }
 
 /// Expand an archive opened through a native script path. The textual name
@@ -117,13 +135,13 @@ pub fn parse_archive_at_path_with_stats<'link>(
     position: usize,
     gnu_index: bool,
 ) -> Result<ExpandedArchive<'link>> {
-    parse_archive_impl::<false, true>(
+    parse_archive_impl::<false, _>(
         par,
         context,
         name,
         data,
         thin,
-        (true, None),
+        Collect { parallel: true },
         (true, gnu_index),
         (Some(path), position),
     )
@@ -138,8 +156,17 @@ pub fn parse_archive_with_unique_names<'link>(
     data: &'link [u8],
     thin: bool,
 ) -> Result<Vec<Member<'link>>> {
-    parse_archive_impl::<true, true>(par, context, archive_path, data, thin, (true, None), (false, false), (None, 0))
-        .map(|archive| archive.members)
+    parse_archive_impl::<true, _>(
+        par,
+        context,
+        archive_path,
+        data,
+        thin,
+        Collect { parallel: true },
+        (false, false),
+        (None, 0),
+    )
+    .map(|archive| archive.members)
 }
 
 /// Expand a small archive without initializing Rayon's global pool. Callers
@@ -150,8 +177,17 @@ pub fn parse_archive_with_unique_names_serial<'link>(
     archive_path: &'link str,
     data: &'link [u8],
 ) -> Result<Vec<Member<'link>>> {
-    parse_archive_impl::<true, true>(par, context, archive_path, data, false, (false, None), (false, false), (None, 0))
-        .map(|archive| archive.members)
+    parse_archive_impl::<true, _>(
+        par,
+        context,
+        archive_path,
+        data,
+        false,
+        Collect { parallel: false },
+        (false, false),
+        (None, 0),
+    )
+    .map(|archive| archive.members)
 }
 
 /// Unique member identities with the opened native archive path kept separate
@@ -164,29 +200,91 @@ pub fn parse_archive_with_unique_names_at_path<'link, const ALLOW_PARALLEL: bool
     data: &'link [u8],
     thin: bool,
 ) -> Result<Vec<Member<'link>>> {
-    parse_archive_impl::<true, true>(
+    parse_archive_impl::<true, _>(
         par,
         context,
         archive_name,
         data,
         thin,
-        (ALLOW_PARALLEL, None),
+        Collect { parallel: ALLOW_PARALLEL },
         (false, false),
         (Some(path), 0),
     )
     .map(|archive| archive.members)
 }
 
-type MemberProbe<'a> = &'a mut dyn FnMut(&[u8]) -> bool;
+// Keep probing serial and compile LTO registration out of its member walker.
+trait Expansion {
+    const REGISTER_LTO: bool;
+    fn expand<'link>(
+        self,
+        par: &bald_par::Par,
+        spans: &[(usize, usize)],
+        thin: bool,
+        bytes: usize,
+        one: impl Fn(&bald_par::Par, &(usize, usize)) -> Result<Member<'link>> + Sync + Send,
+    ) -> Result<Option<Vec<Member<'link>>>>;
+}
+
+impl Expansion for &mut (dyn FnMut(&[u8]) -> bool + '_) {
+    const REGISTER_LTO: bool = false;
+    fn expand<'link>(
+        self,
+        par: &bald_par::Par,
+        spans: &[(usize, usize)],
+        _: bool,
+        _: usize,
+        one: impl Fn(&bald_par::Par, &(usize, usize)) -> Result<Member<'link>> + Sync + Send,
+    ) -> Result<Option<Vec<Member<'link>>>> {
+        for span in spans {
+            if self(one(par, span)?.data) {
+                break;
+            }
+        }
+        Ok(None)
+    }
+}
+
+struct Collect {
+    parallel: bool,
+}
+
+impl Expansion for Collect {
+    const REGISTER_LTO: bool = true;
+    fn expand<'link>(
+        self,
+        par: &bald_par::Par,
+        spans: &[(usize, usize)],
+        thin: bool,
+        bytes: usize,
+        one: impl Fn(&bald_par::Par, &(usize, usize)) -> Result<Member<'link>> + Sync + Send,
+    ) -> Result<Option<Vec<Member<'link>>>> {
+        // Small archives are not worth a fan-out; a thin one is worth it sooner
+        // because every member costs an open and an mmap.
+        let route = if self.parallel {
+            PRODUCTION.archive_parse(thin, spans.len(), bytes, rayon::current_num_threads)
+        } else {
+            ArchiveParseRoute::Serial
+        };
+        let members: Vec<Member<'link>> = match route {
+            ArchiveParseRoute::ParallelCoarse => {
+                { bald_input_storage::par_collect_ok(par, par.iter(spans).with_min_len(8).map_par(one)) }?
+            }
+            ArchiveParseRoute::Parallel => bald_input_storage::par_collect_ok(par, par.iter(spans).map_par(one))?,
+            ArchiveParseRoute::Serial => spans.iter().map(|span| one(par, span)).collect::<Result<_>>()?,
+        };
+        Ok(Some(members))
+    }
+}
 
 #[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
-fn parse_archive_impl<'link, const UNIQUE_NAMES: bool, const LTO_IDENTIFIERS: bool>(
+fn parse_archive_impl<'link, const UNIQUE_NAMES: bool, M: Expansion>(
     par: &bald_par::Par,
     context: &InputContext<'link>,
     archive_name: &'link str,
     data: &'link [u8],
     thin: bool,
-    (allow_parallel, probe): (bool, Option<MemberProbe<'_>>),
+    mode: M,
     (joined_thin_names, gnu_index): (bool, bool),
     (source_path, position): (Option<&Path>, usize),
 ) -> Result<ExpandedArchive<'link>> {
@@ -381,7 +479,7 @@ fn parse_archive_impl<'link, const UNIQUE_NAMES: bool, const LTO_IDENTIFIERS: bo
                 context.storage().note_native_name(name, bytes, archive_bytes.len());
             }
         }
-        if LTO_IDENTIFIERS
+        if M::REGISTER_LTO
             && !UNIQUE_NAMES
             && (data.starts_with(b"BC\xc0\xde") || data.starts_with(&[0xde, 0xc0, 0x17, 0x0b]))
         {
@@ -390,29 +488,8 @@ fn parse_archive_impl<'link, const UNIQUE_NAMES: bool, const LTO_IDENTIFIERS: bo
         Ok(Member { name, data })
     };
 
-    if !LTO_IDENTIFIERS {
-        let probe = probe.expect("format detection provides a member probe");
-        for span in &spans {
-            if probe(one(par, span)?.data) {
-                break;
-            }
-        }
+    let Some(members) = mode.expand(par, &spans, thin, data.len(), one)? else {
         return Ok(ExpandedArchive { members: Vec::new(), member_bytes: 0, member_spans: Vec::new(), index: None });
-    }
-
-    // Small archives are not worth a fan-out; a thin one is worth it sooner
-    // because every member costs an open and an mmap.
-    let route = if allow_parallel {
-        PRODUCTION.archive_parse(thin, spans.len(), data.len(), rayon::current_num_threads)
-    } else {
-        ArchiveParseRoute::Serial
-    };
-    let members: Vec<Member<'link>> = match route {
-        ArchiveParseRoute::ParallelCoarse => {
-            { bald_input_storage::par_collect_ok(par, par.iter(&spans).with_min_len(8).map_par(one)) }?
-        }
-        ArchiveParseRoute::Parallel => bald_input_storage::par_collect_ok(par, par.iter(&spans).map_par(one))?,
-        ArchiveParseRoute::Serial => spans.iter().map(|span| one(par, span)).collect::<Result<_>>()?,
     };
     let member_bytes = if thin {
         members.iter().fold(0u64, |bytes, member| bytes.saturating_add(member.data.len() as u64))

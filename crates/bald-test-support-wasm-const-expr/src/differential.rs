@@ -15,7 +15,7 @@ pub fn compare(bytes: &[u8], passive: bool) {
         old.as_ref().err(),
         new.as_ref().err()
     );
-    let (Ok(mut old), Ok(mut new)) = (old, new) else {
+    let (Ok(mut old), Ok(new)) = (old, new) else {
         return;
     };
     assert_eq!(old_reader.pos, new_reader.pos, "{bytes:?}");
@@ -36,11 +36,14 @@ pub fn compare(bytes: &[u8], passive: bool) {
     if old_result.is_err() {
         return;
     }
+    let new = new_result.unwrap();
     assert_eq!(old.symbols, new.symbols, "references: {bytes:?}");
     for ty in [0x70, 0x6b] {
         let old = Element { ty, values: vec![Expression::read(&mut Reader::new(bytes), passive).unwrap()] };
         let new =
             current::Element { ty, values: vec![current::Expression::read(&mut Reader::new(bytes), passive).unwrap()] };
+        let identity = symbols.keys().map(|&key| (key, key.1)).collect();
+        let new = new.bind(&identity, 8).unwrap();
         compare_output(&old, &new, bytes);
     }
     compare_output(&Element { ty: 0x70, values: vec![old] }, &current::Element { ty: 0x70, values: vec![new] }, bytes);

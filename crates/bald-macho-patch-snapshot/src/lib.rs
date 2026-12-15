@@ -140,7 +140,7 @@ impl Snapshot {
                             .sum::<usize>()
                 })
                 .sum::<usize>();
-        let mut out = Vec::with_capacity(size);
+        let mut out = Vec::with_capacity(size + 16);
         out.extend_from_slice(MAGIC);
         out.extend_from_slice(&self.uuid);
         out.extend_from_slice(&self.generation);
@@ -206,22 +206,26 @@ impl Snapshot {
             }
         }
         debug_assert_eq!(out.len(), size);
+        // A patch trusts recorded offsets to write code: seal them.
+        out.extend_from_slice(&twox_hash::XxHash3_128::oneshot(&out).to_le_bytes());
         out
     }
 
-    /// `None` for anything but a complete snapshot of this version.
+    /// `None` for anything but a complete, intact snapshot of this version.
     pub fn decode(bytes: &[u8]) -> Option<Self> {
+        let (bytes, sum) = bytes.split_at_checked(bytes.len().checked_sub(16)?)?;
+        (twox_hash::XxHash3_128::oneshot(bytes).to_le_bytes() == sum).then_some(())?;
         let mut input = Cursor::new(bytes.strip_prefix(MAGIC.as_slice())?);
         let uuid = input.array()?;
         let generation = input.array()?;
-        let unsigned_hashes = (0..input.count(32)?).map(|_| input.array()).collect::<Option<Vec<_>>>()?;
+        let unsigned_hashes = (0..input.count::<32>()?).map(|_| input.array()).collect::<Option<Vec<_>>>()?;
         let debug_map = DebugMap {
             image: input.array()?,
-            names: (0..input.count(24)?)
+            names: (0..input.count::<24>()?)
                 .map(|_| Some(DebugName { at: input.word()?, whole: input.word()?, path: input.word()? }))
                 .collect::<Option<Vec<_>>>()?,
         };
-        let direct_files = (0..input.count(8)?)
+        let direct_files = (0..input.count::<8>()?)
             .map(|_| match input.word()? {
                 u64::MAX => Some(None),
                 index => Some(Some(usize::try_from(index).ok()?)),
@@ -243,7 +247,7 @@ impl Snapshot {
                 let kind = match input.word()? {
                     0 => {
                         let symbols = input.word()?;
-                        for _ in 0..input.count(8)? {
+                        for _ in 0..input.count::<8>()? {
                             let key = input.word()?;
                             if providers.as_slice().last().is_some_and(|&old| old >= key) {
                                 return None;
@@ -259,7 +263,7 @@ impl Snapshot {
                             let windows = input.word()?;
                             let patchable = input.word()? != 0;
                             // Atoms are most of a snapshot: decode each section's in one pass.
-                            let count = input.count(24)?;
+                            let count = input.count::<24>()?;
                             let word = |bytes: &[u8]| u64::from_le_bytes(bytes.try_into().unwrap_or_default());
                             let atoms = (input.take(count * 24)?.as_chunks::<24>().0.iter())
                                 .map(|atom| AtomRecord {
@@ -346,21 +350,18 @@ mod tests {
                 ],
             }],
         };
-        let bytes = snapshot.encode();
-        assert_eq!(bytes, include_bytes!("../tests/fixtures/snapshot.bin"));
-        let decoded = Snapshot::decode(&bytes).unwrap();
-        assert_eq!(decoded.encode(), bytes);
-        for cut in 0..bytes.len() {
-            assert!(Snapshot::decode(&bytes[..cut]).is_none());
-        }
-        let mut unsigned = snapshot;
+        assert_eq!(snapshot.encode(), include_bytes!("../tests/fixtures/snapshot.bin"));
+        let mut unsigned = Snapshot::decode(&snapshot.encode()).unwrap();
         unsigned.unsigned_hashes = vec![[3; 32], [4; 32]];
-        let bytes = unsigned.encode();
-        let decoded = Snapshot::decode(&bytes).unwrap();
-        assert_eq!(decoded.unsigned_hashes, unsigned.unsigned_hashes);
-        assert_eq!(decoded.encode(), bytes);
-        for cut in 0..bytes.len() {
-            assert!(Snapshot::decode(&bytes[..cut]).is_none());
+        for bytes in [snapshot.encode(), unsigned.encode()] {
+            assert_eq!(Snapshot::decode(&bytes).unwrap().encode(), bytes);
+            // Truncated or flipped snapshots are refused.
+            for cut in 0..bytes.len() {
+                assert!(Snapshot::decode(&bytes[..cut]).is_none());
+                let mut flipped = bytes.clone();
+                flipped[cut] ^= 1;
+                assert!(Snapshot::decode(&flipped).is_none());
+            }
         }
     }
 }

@@ -718,10 +718,10 @@ impl PassInputs<'_> {
                     .and_then(|ci| self.layout.sections.commands()[ci].output())
                     .is_some_and(|description| description.ordering_fragment))
     }
-    pub fn removed_addressed_output(&self, section: usize, output: &OutputSection) -> bool {
+    pub fn removed_addressed_output(&self, section: OutputSectionId, output: &OutputSection) -> bool {
         !self.lld
             && output.size == 0
-            && self.stripped_output(section, output)
+            && self.stripped_output(section.index(), output)
             && bald_layout_script_types::output_description(self.layout.sections, output)
                 .is_some_and(|description| description.addr.is_some() && !self.body_symbols(description))
     }

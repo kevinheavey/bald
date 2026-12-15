@@ -18,6 +18,9 @@ mod replay {
         }
     }
     impl<T> Slots<T> {
+        fn push(&mut self, _: T) {
+            unreachable!("existing groups only")
+        }
         fn insert(&mut self, _: usize, _: T) {
             unreachable!("the accepted delta belongs to an existing group")
         }
@@ -27,7 +30,10 @@ mod replay {
         aliases: Slots<(Identity, u32)>,
         groups: Slots<(u32, u32, bool)>,
     }
-    type Deltas = Slots<(u32, i32, Option<Identity>)>;
+    struct Deltas {
+        existing: Slots<(usize, u32)>,
+        fresh: Slots<(u32, u32, Identity)>,
+    }
     #[derive(Default)]
     pub(super) struct Session {
         proof: Proof,
@@ -85,8 +91,13 @@ mod replay {
         assert!(reads.get() == 1);
 
         // Rejecting the first attempt must leave the session reusable.
-        drop(Changes { owner: session, deltas: Slots([(0, 1, None); 2], 1) });
-        let deltas = Slots([(0, delta, None), (1, change, None)], 1 + usize::from(update_both));
+        drop(Changes { owner: session, deltas: Deltas { existing: Slots([(0, 1); 2], 1), fresh: Slots::default() } });
+        let updated = saved.checked_add_signed(delta).unwrap();
+        let other = if update_both { second.checked_add_signed(change).unwrap() } else { second };
+        let deltas = Deltas {
+            existing: Slots([(0, updated), (1, other)], 1 + usize::from(update_both)),
+            fresh: Slots::default(),
+        };
         Changes { owner: session, deltas }.accept().unwrap();
         let committed = finish(Some(cached), empty).unwrap().unwrap().commit();
         assert!(committed.groups.len() == count && committed.aliases.len() == count);

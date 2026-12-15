@@ -15,7 +15,7 @@ pub struct Environment<'a, 'p> {
     pub base: u64,
     pub headers: u64,
     pub prepared: &'a Prepared<'p>,
-    pub symbols: Option<&'a Symbols<'p>>,
+    pub symbols: &'a Symbols<'p>,
     pub values: &'a FxHashMap<Vec<u8>, Value>,
     /// The script, for its location symbols (GNU ld PR 32867).
     pub script: &'a bald_script_sections::Sections,
@@ -36,12 +36,11 @@ impl BaseEnv for Environment<'_, '_> {
             .get(name)
             .map(|v| v.value)
             .or_else(|| {
-                let symbols = self.symbols?;
-                symbols
+                self.symbols
                     .absolutes
                     .get(name)
                     .copied()
-                    .or_else(|| symbols.definitions.get(name).map(|d| self.base + d.rva))
+                    .or_else(|| self.symbols.definitions.get(name).map(|d| self.base + d.rva))
             })
             .or(match name {
                 b"__image_base__" | b"__ImageBase" => Some(self.base),
@@ -54,7 +53,7 @@ impl BaseEnv for Environment<'_, '_> {
         self.values
             .get(name)
             .and_then(|v| v.out)
-            .or_else(|| self.symbols?.definitions.get(name).map(|d| d.out))
+            .or_else(|| self.symbols.definitions.get(name).map(|d| d.out))
             .map(|id| SectionRef::Output(id.index() as u32))
     }
     /// A location symbol with no section reads as an address inside a

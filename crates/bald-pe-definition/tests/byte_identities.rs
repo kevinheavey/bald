@@ -9,10 +9,10 @@ fn structured_exports_preserve_delimiters_and_byte_identities() {
                 let definition = parse_module_definition("bytes.def", &text, gnu).unwrap();
                 let request = &definition.exports[0];
                 assert_eq!(request.name.as_slice(), public);
-                assert_eq!(request.target.as_slice(), target);
+                assert_eq!(request.target_name().as_slice(), target);
                 assert_eq!(request.ordinal(), Some(17));
                 assert!(request.data && request.private);
-                assert!(!request.forwarder);
+                assert!(!request.is_forwarder());
             }
         }
     }
@@ -40,7 +40,7 @@ fn gnu_unquoted_high_bytes_follow_bfd_lexical_boundaries() {
     assert_eq!(definition.exports.len(), 2);
     assert_eq!(definition.exports[0].name.as_slice(), b"a");
     assert_eq!(definition.exports[1].name.as_slice(), b"b");
-    assert_eq!(definition.exports[1].target.as_slice(), b"foo");
+    assert_eq!(definition.exports[1].target_name().as_slice(), b"foo");
     let definition = parse_module_definition("bytes.def", b"EXPORTS a\x80b=foo\n", false).unwrap();
     assert_eq!(definition.exports.len(), 1);
     assert_eq!(definition.exports[0].name.as_slice(), b"a\x80b");
@@ -52,7 +52,7 @@ fn literal_renames_and_forwarders_keep_their_structured_roles() {
         parse_module_definition("bytes.def", b"EXPORTS \"a,b\"=\"other.func\" @9 EXPORTAS \"x\xff=y\"\n", false)
             .unwrap();
     let request = &definition.exports[0];
-    assert!(request.forwarder);
+    assert!(request.is_forwarder());
     assert_eq!(request.table_name(), b"x\xff=y");
     assert_eq!(request.ordinal(), Some(9));
     let definition = parse_module_definition("bytes.def", b"EXPORTS foo == \"a,b\"\n", false).unwrap();

@@ -22,7 +22,7 @@ impl Lookup {
             // SAFETY: the tables' places cover the first `total` slots, each written once.
             unsafe { index.set_len(total) };
             par.sort_unstable(&mut index);
-            index
+            SortedIndex(index)
         });
         matching(index, hash).map(|(k, at)| (k, self.globals[k][at]))
     }

@@ -7,7 +7,7 @@ pub fn assign<'ctx, 'a>(laid_out: LaidOut<'ctx, 'a>) -> Result<Memory<'ctx, 'a>>
     let LaidOut { mut memory, init_tls, opts, objects, section_bounds, data_start, stack_bottom, heap_base } = laid_out;
     let resolved = &mut memory.resolved;
     let reserved_ctors = bald_wasm_memory_types::reserve_ctors(opts);
-    let weak_start = resolved.imports.len() as u32 + u32::from(reserved_ctors) + memory.functions.len() as u32;
+    let weak_start = resolved.imports.len() as u32 + u32::from(reserved_ctors) + memory.native.chunks().len() as u32;
     for (i, stub) in resolved.weak_functions.iter().enumerate() {
         resolved.values.insert(stub.symbol, u64::from(weak_start + i as u32));
     }
@@ -59,7 +59,7 @@ pub fn assign<'ctx, 'a>(laid_out: LaidOut<'ctx, 'a>) -> Result<Memory<'ctx, 'a>>
                     .data
                     .iter()
                     .filter(|&&(oi, di)| match section {
-                        Some(section) => objects[oi].data_names[di] == section,
+                        Some(section) => objects[oi].data_names[di] == section && !objects[oi].data[di].tls,
                         None => objects[oi].data_names[di].starts_with(".rodata"),
                     })
                     .map(|&(oi, di)| {
@@ -97,7 +97,7 @@ pub fn assign<'ctx, 'a>(laid_out: LaidOut<'ctx, 'a>) -> Result<Memory<'ctx, 'a>>
         } else {
             match s.kind {
                 0 => Some(u64::from(
-                    memory.function_ids[r.0][s.index as usize - o.imports.len()].expect("missing function index"),
+                    memory.native.ids()[r.0][s.index as usize - o.imports.len()].expect("missing function index"),
                 )),
                 1 => {
                     let chunk = (r.0, s.index as usize);

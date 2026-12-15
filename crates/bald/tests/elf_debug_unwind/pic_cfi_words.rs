@@ -23,9 +23,11 @@ fn gnu_pic_absolute_personality_words_have_loader_relocations() {
             ".text\n.globl _start\n_start:\n.cfi_startproc\n.cfi_personality 0, personality\n.cfi_lsda 0, lsda\n{instruction}\n.cfi_endproc\npersonality:\n{instruction}\n.section .gcc_except_table,\"a\"\nlsda: .byte 0\n"
         );
         let object = clang_object(&t.path("cfi.s"), &source, &[&format!("--target={target}")]);
+        // GNU mode links for the host's x86-64 emulation unless told otherwise.
+        let emulation: &[&str] = if target.starts_with("i386") { &["-m", "elf_i386"] } else { &[] };
         for mode in ["-pie", "-shared"] {
             let image = t.path("out");
-            bald_ld().args(["--no-fork", mode, "-o"]).arg(&image).arg(&object).checked_as(target);
+            bald_ld().args(emulation).args(["--no-fork", mode, "-o"]).arg(&image).arg(&object).checked_as(target);
             let records = readelf_stdout(&["-rW"], &image);
             assert!(records.matches(relocation).count() >= 2, "{target}: {records}");
             assert!(readelf_stdout(&["-dW"], &image).contains("TEXTREL"), "{target}");
@@ -50,7 +52,12 @@ fn i386_imported_personality_keeps_its_rel_addend_in_the_frame_word() {
         &["--target=i386-linux-gnu"],
     );
     let image = t.path("image");
-    bald_ld().args(["--no-fork", "-pie", "-o"]).arg(&image).arg(caller).arg(dso).checked_as("i386 PIE");
+    bald_ld()
+        .args(["--no-fork", "-m", "elf_i386", "-pie", "-o"])
+        .arg(&image)
+        .arg(caller)
+        .arg(dso)
+        .checked_as("i386 PIE");
     let relocations = readelf_stdout(&["-rW"], &image);
     let record = relocations.lines().find(|line| line.contains("R_386_32") && line.contains("personality")).unwrap();
     let address = u64::from_str_radix(record.split_whitespace().next().unwrap(), 16).unwrap();

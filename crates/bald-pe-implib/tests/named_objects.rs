@@ -36,14 +36,13 @@ fn gnu_extra_objects_keep_names_bodies_and_index_targets() {
             .collect();
         let exports = [ExportSymbol {
             name: "run".into(),
-            symbol: None,
+            target: None,
             ordinal: 1,
             explicit_ordinal: false,
             is_data: false,
             noname: false,
             private: false,
             is_constant: false,
-            forwarder: None,
             renames: None,
         }];
         let bytes = gnu_import_library(

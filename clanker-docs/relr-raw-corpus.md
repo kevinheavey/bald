@@ -16,6 +16,9 @@ Each failure changes one object in a real incremental link. The cases
 introduce an undefined strong symbol, duplicate definition, wrong ELF
 class, incompatible TLS definition and an absolute 32-bit relocation
 invalid in a PIE. A diagnostic from the intended case is required.
+The entry object types its ordinary data reference to `west` as
+`STT_OBJECT` so that both drivers reject a TLS definition. LLD permits
+an untyped reference to bind to TLS.
 
 * With Bald invoked as ld.lld, the output must remain byte-for-byte
   identical. Linux must still run that file and produce the last

@@ -40,8 +40,8 @@ pub(super) fn plan(
         let roots: Vec<&[u8]> = exports
             .requests
             .iter()
-            .filter(|r| !r.forwarder)
-            .map(|r| r.target.as_slice())
+            .filter(|r| !r.is_forwarder())
+            .map(|r| r.target_name().as_slice())
             .chain([entry.as_bytes()])
             .collect();
         bald_pe_section_placement::guard::aligned(

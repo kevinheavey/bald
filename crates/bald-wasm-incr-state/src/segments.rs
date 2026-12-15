@@ -1,7 +1,8 @@
 //! Saved runtime segment bindings; coordinates are always input-relative.
-use anyhow::{Context as _, Result, ensure};
+use anyhow::{Context as _, Result};
 use bald_wasm_compress::compress::Location;
 use bald_wasm_object::object::Object;
+use bald_wasm_segments::segments::SegmentIndex;
 use std::borrow::Cow;
 
 #[derive(Default, Debug, Clone, PartialEq, Eq)]
@@ -40,8 +41,12 @@ impl Plan {
             (kind == Kind::Element, input, b.output.0)
         })
     }
-    fn lookup(&self, element: bool, i: usize) -> Option<u32> {
-        let key = (Kind::of(element), Input(i.try_into().ok()?));
+    fn lookup(&self, index: SegmentIndex) -> Option<u32> {
+        let (kind, i) = match index {
+            SegmentIndex::Data(i) => (Kind::Data, i),
+            SegmentIndex::Element(i) => (Kind::Element, i),
+        };
+        let key = (kind, Input(i.try_into().ok()?));
         self.0.binary_search_by_key(&key, |b| b.key).ok().map(|at| self.0[at].output.0)
     }
 }
@@ -74,19 +79,9 @@ impl Plan {
         {
             return Ok((Cow::Borrowed(bytes), Location::default()));
         }
-        for (element, refs) in [(false, object.code_data_refs.get(ci)), (true, object.code_element_refs.get(ci))] {
-            for &(_, i) in refs.into_iter().flatten() {
-                ensure!(self.lookup(element, i).is_some(), "a runtime segment binding changed");
-            }
-        }
-        let lookup = |element, i| self.lookup(element, i).expect("segment binding checked");
-        bald_wasm_segments::segments::rewrite_code::<false>(
-            object,
-            ci,
-            bytes,
-            |i| lookup(false, i),
-            |i| lookup(true, i),
-        )
+        bald_wasm_segments::segments::try_rewrite_code::<false>(object, ci, bytes, |index| {
+            self.lookup(index).context("a runtime segment binding changed")
+        })
         .context("rewriting saved segment indices")
     }
 }
@@ -108,8 +103,17 @@ fn binding_domains_and_order() {
     let data = Binding::from_wire(false, 0, 17);
     let element = Binding::from_wire(true, 0, 28);
     let plan = Plan::from_sorted(vec![data, element]).unwrap();
-    assert_eq!(plan.lookup(false, 0), Some(17));
-    assert_eq!(plan.lookup(true, 0), Some(28));
+    assert_eq!(plan.lookup(SegmentIndex::Data(0)), Some(17));
+    assert_eq!(plan.lookup(SegmentIndex::Element(0)), Some(28));
     assert!(Plan::from_sorted(vec![element, data]).is_none());
     assert!(Plan::from_sorted(vec![data, data]).is_none());
+}
+
+#[test]
+fn replay_borrows_unchanged_code_and_reports_removed_bindings() {
+    let mut object = Object::default();
+    let plan = Plan::from_sorted(vec![Binding::from_wire(false, 0, 17)]).unwrap();
+    assert!(matches!(plan.rewrite(&object, 0, &[0]).unwrap().0, Cow::Borrowed(_)));
+    object.code_element_refs.push(vec![(0, 0)]);
+    assert!(plan.rewrite(&object, 0, &[0]).is_err());
 }

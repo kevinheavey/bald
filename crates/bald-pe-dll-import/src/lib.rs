@@ -163,7 +163,7 @@ pub fn import_library(data: &[u8]) -> Result<Option<DllImports>> {
             .is_some_and(|index| function < data_ranges[index].1);
         exports.push(ExportSymbol {
             name: export.to_owned(),
-            symbol: None,
+            target: None,
             // The hint, which ld keeps to 16 bits.
             ordinal: i as u16,
             explicit_ordinal: false,
@@ -171,7 +171,6 @@ pub fn import_library(data: &[u8]) -> Result<Option<DllImports>> {
             noname: false,
             private: false,
             is_constant: false,
-            forwarder: None,
             renames: None,
         });
     }
@@ -215,14 +214,13 @@ pub fn definition_imports(
         });
         let export = ExportSymbol {
             name: symbol,
-            symbol: None,
+            target: None,
             ordinal: import.ordinal().unwrap_or(0),
             explicit_ordinal: import.ordinal().is_some(),
             is_data: false,
             noname: import.ordinal().is_some(),
             private: false,
             is_constant: false,
-            forwarder: None,
             renames,
         };
         match modules.iter_mut().find(|(name, _)| name.eq_ignore_ascii_case(&import.module)) {

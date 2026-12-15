@@ -26,6 +26,10 @@ fn trace(name: &str, metadata: &Metadata<'_>, opts: &crate::Options) {
     }
 }
 
+/// Like wasm-ld, a shared memory compiles LTO code with atomics and bulk
+/// memory, whatever CPU the bitcode names.
+const SHARED_MEMORY_ATTRIBUTES: &str = "-mattr=+atomics,+bulk-memory";
+
 pub struct NativeDefinition {
     pub comdat: Option<String>,
     pub rank: u8,
@@ -168,6 +172,9 @@ impl<'a> Lto<'a> {
                 library.path
             };
             let mut args = opts.llvm_args.clone();
+            if opts.shared_memory() {
+                args.push(SHARED_MEMORY_ATTRIBUTES.to_owned());
+            }
             if let Some(level) = opts.lto_optimization {
                 args.push(format!("-O{level}"));
             }
@@ -603,6 +610,10 @@ impl<'a> Lto<'a> {
                 }
                 worker_modules.push(bald_llvm_lto_types::Module { identifier: &compiler_names[i], bytes, resolutions });
             }
+            let mut llvm_args = opts.llvm_args.clone();
+            if opts.shared_memory() {
+                llvm_args.push(SHARED_MEMORY_ATTRIBUTES.to_owned());
+            }
             bald_llvm_lto_adapter::adapter::compile_tasks(
                 self.compiled()?,
                 bald_llvm_lto_adapter::adapter::Request {
@@ -617,7 +628,7 @@ impl<'a> Lto<'a> {
                     // GOT.
                     pic: opts.pic() || opts.import_dynamic(),
                     cache: opts.lto_cache.as_deref(),
-                    llvm_args: &opts.llvm_args,
+                    llvm_args: &llvm_args,
                 },
             )?
         };

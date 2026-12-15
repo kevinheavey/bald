@@ -150,9 +150,12 @@ fn search_skips_incompatible_libraries() {
         (&main64, [&l32, &l64], "-l:libfoo.a", &["l32/libfoo.a"]),
         (&main32, [&l64, &l32], "-lfoo", &["l64/libfoo.a"]),
     ] {
+        // GNU mode links for the host's x86-64 emulation unless told otherwise.
+        let emulation: &[&str] = if main == &main32 { &["-m", "elf_i386"] } else { &[] };
         let output = bald_ld()
             .args(["--no-fork", "-o"])
             .arg(root.join("out"))
+            .args(emulation)
             .arg(main)
             .args(dirs.map(|dir| format!("-L{}", dir.display())))
             .arg(library)

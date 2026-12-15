@@ -78,6 +78,18 @@ reference linkers and known limitations.
   function (`lea f(%rip)`) gives it a canonical PLT entry, as lld does (GNU ld
   refuses it in a PIE). A direct reference to an `STT_NOTYPE` library symbol is
   refused as by lld (m68k and SH-4 keep GNU ld's behaviour).
+- An input `.eh_frame` relocation outside every CIE and FDE (in or after a
+  zero terminator) is refused in LLD mode, as LLD 23 does ("relocation is
+  not in any piece"): a terminator holds no record to relocate, and GNU ld
+  cannot parse such a section either. GNU mode reads the section up to the
+  terminator and drops the relocation, so the output table stays valid and
+  `--gc-sections` collects its target. GNU ld (2.42 to 2.47) instead warns
+  that it cannot parse the section, keeps it and its targets, and writes the
+  relocated bytes (a record length of an address, which unwinders cannot
+  walk). GCC's `gcc_cv_ld_eh_gc_sections` probe, whose whole `.eh_frame` is
+  `.long .L0`, thus answers "no" with Bald in both modes and with LLD, and
+  "yes" with GNU ld; "no" only makes GCC put every LSDA in one
+  `.gcc_except_table`.
 - `--emit-relocs` is refused with `-s`/`--strip-all` (outside `-r`), as by lld.
 - `-r` writes each output relocation section in offset order even when a
   script places input sections out of file order (GNU ld PR 29259); each
@@ -136,6 +148,17 @@ reference linkers and known limitations.
   link on every target, as in GNU ld ("TLS reference in a.o mismatches
   non-TLS definition"); lld accepts it. Merging TLS and non-TLS input sections
   into one output section is also refused.
+  Exception, as LLD: in LLD mode an untyped (STT_NOTYPE) symbol, defined
+  or undefined, is never compared with the definition. LLD reports "TLS
+  attribute mismatch" only for an STT_OBJECT/STT_FUNC symbol bound to a
+  TLS one. So GCC's untyped `extern int errno;` links against a TLS errno
+  (ncurses' configure probes this with `-static`). Its absolute and x86-64
+  PC-relative fields take the variable's offset in the TLS segment, as
+  LLD's do; a GOT load of it still differs (Bald relaxes it to the
+  template's address, LLD keeps a GOT slot holding the offset). GNU ld
+  refuses any differing type, untyped included, and GNU mode follows it.
+  With no definition, a TLS and a non-TLS reference still fail in both
+  modes (Mold #1788).
 - Text relocations: under `-z notext` a read-only pointer word naming an
   import, including a library's protected symbol, stays a symbolic text
   relocation as in lld (LLD mode everywhere; GNU mode in PIC output off
@@ -318,8 +341,8 @@ reference linkers and known limitations.
 - LLD mode without `--image-base` moves the image base (and the headers)
   just below the lowest `--section-start`/`-T<section>` address when that is
   below the default base or more than 64 KiB above it; LLD refuses the
-  first and pads the file up to the second. `-Ttext-segment` is accepted as
-  `--image-base` in LLD mode.
+  first and pads the file up to the second. `-Ttext-segment` is refused in
+  LLD mode with LLD's message, which points to `--image-base`.
 - `-n` gives one LOAD segment in both modes, as GNU ld does (LLD's separate
   R, R E and RW LOADs share pages, so the code loses execute permission).
   A `-n`/`-N` segment placed by address keeps its file offset congruent to
@@ -562,6 +585,18 @@ IR input that no plugin claims. Plugins are never ignored silently:
   `--save-temps` keeps the stages ld.lld keeps and no `precodegen` stage.
 
 ### 32-bit x86
+
+- GNU mode with no target (no `-m`, `LDEMULATION`, target-prefixed program
+  name or script `OUTPUT_FORMAT`/`OUTPUT_ARCH`) on an x86-64 host refuses an
+  i386 input as GNU ld's default elf_x86_64 emulation does ("i386
+  architecture of input file `x.o' is incompatible with i386:x86-64
+  output"); GCC's configure probes depend on it. `--no-warn-mismatch` and
+  `--noinhibit-exec` let it link, as i386 (GNU writes an x86-64 image).
+  Foreign-machine inputs (AArch64, RISC-V, ...) still name the target in
+  unprefixed GNU mode, where GNU ld rejects them as an unknown format; LLD
+  mode always infers the target from the first input.
+  A script `OUTPUT_FORMAT(elf32-i386)` without `-m` also links i386 inputs
+  (GNU ld 2.42 keeps the elf_x86_64 architecture and refuses them).
 
 - TLS: `R_386_TLS_LE`/`LE_32` are refused in a shared library, as by lld, and
   an executable's local-exec reference to a shared library's thread-local is

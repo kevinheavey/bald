@@ -287,8 +287,8 @@ mod tests {
     }
 
     fn read(out: &[u8], at: usize) -> u32 {
-        u32::from(u16::from_le_bytes([out[at], out[at + 1]])) << 16
-            | u32::from(u16::from_le_bytes([out[at + 2], out[at + 3]]))
+        let &[a, b, c, d] = out[at..].first_chunk().expect("four-byte Thumb instruction");
+        u32::from(u16::from_le_bytes([a, b])) << 16 | u32::from(u16::from_le_bytes([c, d]))
     }
 
     #[test]

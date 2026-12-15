@@ -1,5 +1,5 @@
 //! Opt-in LLVM fat objects use the embedded IR, including lazy archive members.
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use bald_input_scan::{is_bitcode, scan_member_retained};
 use bald_input_storage::LinkStorage;
 use bald_input_types::{LtoUnit, RawInput};
@@ -105,6 +105,7 @@ pub fn selected_native<'link>(
         .origin
         .with_archive_name_len(unit.archive_name_len)
         .with_rank(unit.rank)
-        .with_extraction_order(extracted);
+        .try_with_load_order(extracted as usize, extracted != 0)
+        .context("native load order exceeds 31 bits")?;
     Ok(RawInput::Object(object))
 }

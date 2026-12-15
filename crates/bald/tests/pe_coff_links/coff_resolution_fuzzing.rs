@@ -342,7 +342,7 @@ fn bitcode_comdat_definition_prevails_over_a_later_bitcode_weak_one() {
 
 /// A kernel32 import library with `ExitProcess`, as `libk32.a`.
 fn mingw_kernel32(t: &P) {
-    kernel32_import(t, &["llvm-dlltool", "-m", "i386:x86-64"], &t.path("libk32.a"));
+    kernel32_import(t, "llvm-dlltool", &["-m", "i386:x86-64"], &t.path("libk32.a"));
 }
 
 /// GNU ld loads an archive member when it searches the archive, at the

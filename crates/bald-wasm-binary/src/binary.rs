@@ -244,9 +244,6 @@ impl Pointer {
         out.push(0x0b);
     }
 }
-pub fn pointer(out: &mut Vec<u8>, n: u64, memory64: bool) {
-    Pointer::checked(n, memory64).expect("checked wasm32 address").expression(out);
-}
 pub fn blob(out: &mut Vec<u8>, bytes: &[u8]) {
     uint(out, bytes.len().try_into().expect("wasm32 output length"));
     out.extend_from_slice(bytes);

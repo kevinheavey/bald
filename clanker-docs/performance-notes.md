@@ -2826,6 +2826,32 @@ patches against 78.
   their patches, which HEAD made. The rule is tuned for Rust release
   edits, so it is unchanged.
 
+Two follow-ups (2026-12-16):
+
+- **Renamed units beside a warned input.** a7da1b7c75 refused every
+  rename proof when any cached warning named any input. ruff's cache
+  holds jemalloc's `has version 26.1.0, which is newer than target`
+  warnings, and rustc renames its codegen units each build. So every
+  relink missed the in-place `patch-plain` path (13 ms) and took the
+  churn path: 42 ms, or, without the moved-unit change, a full link.
+  The proof now refuses only when a warning names the file name of an
+  input that was renamed. Test:
+  `renamed_units_beside_a_warned_input_patch_in_place`.
+- **Shrunk exception tables.** Step 63's gap was a `__gcc_except_tab`
+  atom shrinking from 60 to 56 bytes in its old slot. A personality
+  routine finds each table through the unwind information, so the
+  placement gap check now skips that section. Making it non-exact in
+  `SectionPolicy` instead changed the full link's layout and atom keys,
+  and doubled every patch's time. Test:
+  `shrunk_exception_tables_patch_in_their_old_slot`.
+
+With both, paired against the binary from before all three changes:
+6.31 s against 6.57 s (ratio 0.961, median step ratio 1.023), 77
+patches against 76. Steps 34, 63 and 89 patch. Steps 75 and 85 lose
+theirs to the rest that follows the size declines at steps 71 and 72.
+Steps 31 and 98 now stop at "a changed object drops an entry of a
+section that keeps no room".
+
 ### ruff's full link against Wild (Ryzen 9 7950X3D, 2026-12-15)
 
 The series' full links of ruff (157 MB output) took Bald 85 ms against
@@ -3068,3 +3094,115 @@ Prefetching the relocation scan's lookups (16 relocations ahead: the
 symbol's global id and symbol entry; 8 ahead: its flags) did not speed it
 up at 4 or 16 threads (5.0-5.3 against 5.1-6.8 ms, 4.1-4.5 against 4.3-4.6):
 those reads are not what holds it.
+
+### Full links over an existing output: memory traffic and stragglers (2026-12-15)
+
+Per-thread work, not the number of workers, separates Bald from Wild on
+ruff. With one thread, Bald's front end does about 20% more work than
+Wild's (expand + extract + resolve + GC 124 ms against Wild's ~105 ms
+up to layout), layout 87 against 127 ms and the write 160 against 307 ms.
+At 12 workers the same functions retire the same instructions at half
+the IPC (`perf record -e cycles,instructions`, 1 against 12 workers):
+
+| function | IPC, 1 worker | IPC, 12 workers |
+|---|---:|---:|
+| `scan_sections` | 1.86 | 0.82 |
+| `apply_relocations_loop` | 2.49 | 1.22 |
+| reloc scan | 1.92 | 0.77 |
+| `memmove` | 0.54 | 0.20 |
+| build-ID digest | 0.32 | 0.04 |
+
+Bald runs on one CCD, whose fabric link caps its DRAM traffic. The memory
+controllers' CAS counts (`amd_uncore`, `amd_umc_*/umc_cas_cmd.{rd,wr}/`,
+64 bytes each, system-wide during one link) per ruff link:
+
+| | DRAM read | DRAM write |
+|---|---:|---:|
+| Bald | 1.85 GB | 0.60 GB |
+| Wild, pinned to the same CCD | 1.38 GB | 0.31 GB |
+
+By phase (1 ms intervals; boundaries within a millisecond): Bald's front
+end to the end of GC reads 503 MB and writes 155 MB against Wild's 272 and
+39 up to its layout; Bald's layout 488 and 188 against Wild's 345 and 67;
+the write 869 and 259 against 790 and 204. Peak anonymous memory is 262 MB
+against Wild's 102 MB (`smaps_rollup` polled during the link): the thread
+pool alone faults ~40 MB of huge pages before any input is read (each new
+thread's first mimalloc segment and bump chunk), and layout adds 110 MB,
+83 MB of it in binning with the grouped string merge (32-byte records for
+757K fragments in per-shard vectors, dedup tables, fragment tables).
+
+Landed:
+
+- Transparent huge pages stay off on x86-64 (628743b67b): peak anonymous
+  memory 193 MB, DRAM writes 0.43 GB. Over an existing output and fresh:
+  ruff 79.2/level against 81.8, rust-analyzer 179.5/193.8 against
+  184.8/198.9, typst 320.6/316.1 against 329.7/319.7, CMake 73.1/77.5
+  against 77.2/79.8; the scorecard level or faster on all rows but within
+  0.7% (18 rows; w6-nogc 1.05x, bevy-dylib 0.997x, cxx-thinlto 0.993x).
+  This reverses the 2026-12-15 entry below that ruled THP out at -1.4 ms:
+  that measured huge pages off for Bald's advice only, not mimalloc's and
+  the threads' first pages.
+- The ordered archive drain no longer waits for every member's walk
+  (7237c9520c): the pool builds them a chunk at a time beside it, and a
+  member without one yet takes the plain walk. ruff extract 9.5 against
+  10.3 ms.
+- The merged-string fragment tables are filled a piece per task
+  (26579cdc7a). Rayon splits a range by count, and ruff's heavy merge inputs
+sit together: one worker filled 360K of the 757K fragments while the other
+eleven idled for 2 ms. Ruff 82.8 against 84.0 ms over an existing output,
+87.5 against 90.1 fresh.
+
+Not kept:
+
+| Candidate | Observation |
+|---|---|
+| Parallel `needs_copy` scan after GC | The scan does not run on ruff's link (GNU mode, no copy candidates); level |
+| Rayon leaves folded in eight blocks, splitting the rest when a worker is idle | Layout level, resolve +0.5-1 ms: count-sized blocks are as coarse as count-sized leaves |
+| Bump chunks carved 256 KiB at a time (threads share huge pages) | ruff, typst, CMake level; rust-analyzer reuse +7.6 ms |
+| Output population (reused output) in 256 KiB `MADV_POPULATE_WRITE` steps | Level: lock waits total 3.8 ms of all threads' time, none over 0.1 ms |
+| Helpers prefaulting 64 MiB of bump chunks at startup | Fresh -3.5..-4 ms, over an existing output level |
+| Restoring mimalloc's huge-page advice after the pool is built | Level (pool build -0.3 ms, lost later) |
+| idle spinning off (`others_busy` false) at 12 and 16 workers | Level; 16 workers stay ~5 ms slower over an existing output |
+
+Standing after these (11 rounds, medians, ms):
+
+| link | Bald | Wild | Wild pinned |
+|---|---:|---:|---:|
+| ruff fresh / existing | 84.1 / 80.9 | 113.5 / 75.1 | 86.2 / 71.2 |
+| rust-analyzer | 195.0 / 186.3 | 276.4 / 195.9 | 223.3 / 190.4 |
+| typst | 320.7 / 333.2 | 571.1 / 414.5 | 481.5 / 428.9 |
+| CMake | 78.3 / 75.1 | 128.4 / 94.3 | 95.5 / 81.7 |
+
+### Full links over an existing output: page-table locks and the build ID (2026-12-15, later)
+
+With transparent huge pages off, workers faulting 4 KiB pages of one shared
+array spin on its page-table lock (`__pte_offset_map_lock` in
+`do_anonymous_page`): 16 ms of a ruff link's CPU, most of it the grouped
+merge dedup's 32 shards writing a 3 MB result array by fragment index.
+`UninitVec::prefault` faults such an array in first, a 2 MiB run per task
+(b54dbee66f): 5.7 ms of spinning remain, spread thin.
+
+Over an existing output the build ID's separate pass reread the whole image
+(ruff: 157 MB in 3 ms, bandwidth-bound). The chunk gate now also runs for
+the reused copy, whose jobs clear the gaps between them, and hashes each
+chunk as its last job finishes, keeping the pages (37c81f76ff): ruff 78.0
+against 79.6 ms, rust-analyzer 175.2 against 183.7, typst 323.4 against
+328.4, CMake 70.8 against 74.4. Early hashing is off for REL targets and
+memory-tagged images, whose bytes change after the copy.
+
+Not kept: discarding pages behind the digest on two workers (ruff +1.2 ms,
+rust-analyzer +6), four or eight unmap workers instead of two (level),
+rayon chunks of one for `resolve_lazy_members` (extract +0.2 ms), archive
+expansion leaves of 8 members (expand -0.2 ms, not worth a retuned policy),
+pricing through per-directory descriptors (264 directories: slower),
+parallel reused-gap planning (level: not on the critical path), 14 or 16
+workers (level or slower).
+
+Standing (13 rounds, medians, ms; fresh / existing output):
+
+| link | Bald | Wild | Wild pinned |
+|---|---:|---:|---:|
+| ruff | 83.2 / 77.1 | 113.0 / 76.0 | 85.1 / 70.0 |
+| rust-analyzer | 192.3 / 180.1 | 279.2 / 201.1 | 224.5 / 188.7 |
+| typst | 323.8 / 316.3 | 574.3 / 436.2 | 484.6 / 423.9 |
+| CMake | 77.5 / 72.9 | 128.8 / 93.1 | 96.1 / 81.3 |

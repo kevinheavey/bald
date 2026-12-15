@@ -1,11 +1,14 @@
 #![cfg(kani)]
 
+pub mod backtrace;
+
 use bald_args_build_elf::{ElfBuildStates, build_elf_args};
 use bald_args_elf::OutputKind;
 use bald_args_state::{ElfLinkState, ZOptions};
 use bald_args_values::{handle_z_with_warning, lld_ignores_z};
 
 #[kani::proof]
+#[kani::stub(<std::backtrace::Backtrace as std::fmt::Display>::fmt, backtrace::unexpected_trace)]
 #[kani::unwind(32)]
 fn a_loader_keyword_changes_only_its_requested_bits() {
     let mut z = ZOptions::default();

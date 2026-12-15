@@ -3,6 +3,7 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_error::implementation::integer_context as int_context;
 use bald_pdb_model::push32;
 use rayon::prelude::*;
+use std::num::NonZeroU32;
 
 pub const SIGNATURE: &[u8; 32] = b"Microsoft C/C++ MSF 7.00\r\n\x1aDS\0\0\0";
 pub const BLOCK_SIZES: [usize; 7] = [512, 1024, 2048, 4096, 8192, 16384, 32768];
@@ -46,10 +47,16 @@ fn select_format(sizes: &[usize]) -> Result<usize, &'static str> {
     Err("PDB exceeds supported MSF page-size or directory limits")
 }
 
+/// Check the width once before allocating page lists for a sequence of streams.
+pub fn block_width(size: usize) -> Result<NonZeroU32> {
+    u32::try_from(size).ok().and_then(NonZeroU32::new).context("invalid PDB block size")
+}
+
 /// MSF reserves two free-page-map slots in every block-size interval,
 /// including intervals whose FPM data is not needed yet.
-pub fn allocate_blocks(next: &mut u32, count: u32, block_size: usize) -> Result<Vec<u32>> {
-    allocate_to(next, count, block_size as u32)
+#[inline]
+pub fn allocate_blocks(next: &mut u32, count: u32, block_size: NonZeroU32) -> Result<Vec<u32>> {
+    allocate_to(next, count, block_size)
 }
 
 // Keep the run representation until the output list consumes it.
@@ -75,16 +82,18 @@ impl BlockList for Vec<u32> {
 }
 
 #[inline(always)]
-fn allocate_to<B: BlockList>(next: &mut u32, count: u32, block_size: u32) -> Result<B> {
-    if count > 16 && block_size >= 512 {
+fn allocate_to<B: BlockList>(next: &mut u32, count: u32, block_size: NonZeroU32) -> Result<B> {
+    if count > 16 && block_size.get() >= 512 {
         return allocate_runs(next, count, block_size).context("PDB block count overflow");
     }
     let mut blocks = B::reserve(count);
     if block_size.is_power_of_two() {
         // Supported MSF sizes are powers of two. Tiny page lists need no
         // division either, while arbitrary public-API inputs keep modulo.
-        allocate_small(next, count, &mut blocks, |page| page & (block_size - 1)).context("PDB block count overflow")?;
+        allocate_small(next, count, &mut blocks, |page| page & (block_size.get() - 1))
+            .context("PDB block count overflow")?;
     } else {
+        std::hint::cold_path();
         allocate_small(next, count, &mut blocks, |page| page % block_size).context("PDB block count overflow")?;
     }
     Ok(blocks)
@@ -105,15 +114,20 @@ fn allocate_small(next: &mut u32, count: u32, blocks: &mut impl BlockList, resid
 
 // Extend whole consecutive runs between the two reserved FPM slots. Keep
 // small allocations on their existing path, without the run-planning setup.
-#[inline(never)]
-fn allocate_runs<B: BlockList>(next: &mut u32, count: u32, block_size: u32) -> Option<B> {
+#[inline]
+fn allocate_runs<B: BlockList>(next: &mut u32, count: u32, block_size: NonZeroU32) -> Option<B> {
     let mut blocks = B::reserve(count);
     for_runs(next, count, block_size, |run| blocks.run(run))?;
     Some(blocks)
 }
 
 #[inline(always)]
-fn for_runs(next: &mut u32, count: u32, block_size: u32, mut emit: impl FnMut(std::ops::Range<u32>)) -> Option<()> {
+fn for_runs(
+    next: &mut u32,
+    count: u32,
+    block_size: NonZeroU32,
+    mut emit: impl FnMut(std::ops::Range<u32>),
+) -> Option<()> {
     let mut left = count;
     while left != 0 {
         let mut residue = *next % block_size;
@@ -122,7 +136,7 @@ fn for_runs(next: &mut u32, count: u32, block_size: u32, mut emit: impl FnMut(st
             residue = 3;
         }
         // Slot zero belongs to the preceding run; slots one and two are gaps.
-        let available = if residue == 0 { 1 } else { block_size - residue + 1 };
+        let available = if residue == 0 { 1 } else { block_size.get() - residue + 1 };
         let run = left.min(available).min(u32::MAX - *next);
         // On overflow the old page loop advances next to MAX before failing.
         // Its final unreturnable page need not be appended to this temporary.
@@ -163,6 +177,7 @@ pub fn write_msf(
         None => choose_block_size(&streams.iter().map(|stream| stream.as_ref().len()).collect::<Vec<_>>())?,
     };
     ensure!(BLOCK_SIZES.contains(&block_size), "unsupported PDB page size: {block_size}");
+    let width = block_width(block_size)?;
     let stream_count = u32::try_from(streams.len()).map_err(|e| int_context(e, "PDB stream count exceeds u32"))?;
     let stream_sizes: Vec<u32> = streams
         .iter()
@@ -177,7 +192,7 @@ pub fn write_msf(
     for stream in streams {
         let count = stream.as_ref().len().div_ceil(block_size);
         let count = u32::try_from(count).map_err(|e| int_context(e, "PDB stream block count exceeds u32"))?;
-        stream_blocks.push(allocate_blocks(&mut next_block, count, block_size)?);
+        stream_blocks.push(allocate_blocks(&mut next_block, count, width)?);
     }
 
     let stream_size_bytes = streams.len().checked_mul(4).context("PDB stream-size directory overflows usize")?;
@@ -197,7 +212,7 @@ pub fn write_msf(
     }
     let directory_count =
         u32::try_from(directory_count).map_err(|e| int_context(e, "PDB directory block count exceeds u32"))?;
-    let directory_blocks = allocate_blocks(&mut next_block, directory_count, block_size)?;
+    let directory_blocks = allocate_blocks(&mut next_block, directory_count, width)?;
     let block_count = usize::try_from(next_block).map_err(|e| int_context(e, "PDB block count exceeds usize"))?;
 
     let output_size = block_count.checked_mul(block_size).context("PDB output size overflows usize")?;
@@ -207,7 +222,7 @@ pub fn write_msf(
     writer(output_size, &mut |out: &mut [u8]| {
         ensure!(out.len() == output_size, "PDB writer returned an incorrectly sized buffer");
         out[..32].copy_from_slice(SIGNATURE);
-        Le::put_at::<u32>(out, 32, u32::try_from(block_size).expect("PDB block size fits u32"));
+        Le::put_at::<u32>(out, 32, width.get());
         Le::put_at::<u32>(out, 36, 2); // active free-block map
         Le::put_at::<u32>(out, 40, next_block);
         Le::put_at::<u32>(out, 44, encoded_directory_size);
@@ -466,12 +481,22 @@ mod tests {
     }
 
     #[test]
+    fn block_width_rejects_zero_and_truncation() {
+        assert!(block_width(0).is_err());
+        assert_eq!(block_width(1).unwrap().get(), 1);
+        assert_eq!(block_width(u32::MAX as usize).unwrap().get(), u32::MAX);
+        if usize::BITS > 32 {
+            assert!(block_width(usize::MAX).is_err());
+        }
+    }
+
+    #[test]
     fn planned_page_count_matches_reserved_slot_allocation() {
         for block_size in [4096, 8192, 16384, 32768] {
             for count in [0, 1, block_size - 4, block_size - 3, block_size - 2, block_size * 2 - 5, block_size * 2 - 4]
             {
                 let mut next = 4;
-                allocate_blocks(&mut next, count as u32, block_size).unwrap();
+                allocate_blocks(&mut next, count as u32, block_width(block_size).unwrap()).unwrap();
                 assert_eq!(next as usize, 4 + count + 2 * (count / (block_size - 2)));
             }
         }

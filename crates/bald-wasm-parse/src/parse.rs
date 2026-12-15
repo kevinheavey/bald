@@ -87,6 +87,7 @@ fn parse_inner<'a>(name: String, bytes: &'a [u8], strip_debug: bool) -> Result<O
     let mut debug_names = None;
     let mut table_symbols = 0;
     let mut o = Object { name, file: bytes, ..Default::default() };
+    let mut elements = Vec::new();
     let mut sections = Vec::new();
     let mut linking = None;
     let mut data_count = None;
@@ -134,7 +135,12 @@ fn parse_inner<'a>(name: String, bytes: &'a [u8], strip_debug: bool) -> Result<O
                         }
                         s.finish()?;
                     }
-                    x if x.starts_with("reloc.") => relocations.push(&bytes[s.pos..]),
+                    // As in LLVM, relocations apply to an earlier section.
+                    x if x.starts_with("reloc.") => {
+                        let target = Reader::new(&bytes[s.pos..]).u32()? as usize;
+                        ensure!(target + 1 < sections.len(), "invalid relocation section index: {target}");
+                        relocations.push(&bytes[s.pos..])
+                    }
                     "name" => {
                         while !s.done() {
                             let kind = s.byte()?;
@@ -344,7 +350,7 @@ fn parse_inner<'a>(name: String, bytes: &'a [u8], strip_debug: bool) -> Result<O
                         };
                         element.values.push(value);
                     }
-                    o.elements.push((flags == 1 || flags == 5).then_some(element));
+                    elements.push((flags == 1 || flags == 5).then_some(element));
                 }
                 s.finish()?;
             }
@@ -481,6 +487,10 @@ fn parse_inner<'a>(name: String, bytes: &'a [u8], strip_debug: bool) -> Result<O
                 // Every symbol needs at least kind, flags and index/name
                 // length. Never reserve from an untrusted count alone.
                 o.symbols.reserve(count.min((sub.bytes.len() - sub.pos) / 3));
+                // Two symbols named by one import are one name twice, which
+                // LLVM refuses: the output would call through either type.
+                let bases = [0, o.imports.len(), o.imports.len() + o.globals.len()];
+                let mut named = vec![false; bases[2] + o.tag_imports.len() + o.tables.len()];
                 for _ in 0..count {
                     let kind = sub.byte()?;
                     let flags = sub.u32()?;
@@ -527,7 +537,15 @@ fn parse_inner<'a>(name: String, bytes: &'a [u8], strip_debug: bool) -> Result<O
                             let name = if !undefined || flags & 0x40 != 0 {
                                 sub.name_ref()?
                             } else {
-                                imports[index as usize].name
+                                let name = imports[index as usize].name;
+                                let slot = match kind {
+                                    0 => index as usize,
+                                    2 => bases[1] + index as usize,
+                                    4 => bases[2] + index as usize,
+                                    _ => bases[2] + o.tag_imports.len() + index as usize,
+                                };
+                                ensure!(!std::mem::replace(&mut named[slot], true), "duplicate symbol name {name}");
+                                name
                             };
                             (index, name)
                         }
@@ -609,22 +627,18 @@ fn parse_inner<'a>(name: String, bytes: &'a [u8], strip_debug: bool) -> Result<O
     let data_instructions = || {
         data_count.is_some() && o.code.iter().any(|c| c.bytes.windows(2).any(|w| w[0] == 0xfc && matches!(w[1], 8 | 9)))
     };
-    if modern
-        || o.code_ref_funcs
-        || o.runtime_data_segments.contains(&true)
-        || o.elements.iter().any(Option::is_some)
-        || data_instructions()
-    {
-        let mut element_symbols = hashbrown::HashMap::new();
+    let passive = elements.iter().any(Option::is_some);
+    let mut element_symbols = hashbrown::HashMap::new();
+    if passive {
         for (si, s) in o.symbols.iter().enumerate().filter(|(_, s)| matches!(s.kind, 0 | 2)) {
             element_symbols.entry((s.kind, s.index)).or_insert(si as u32);
         }
-        for element in o.elements.iter_mut().flatten() {
-            bald_wasm_value_types::validate_value(element.ty, o.type_info.len())?;
-            for value in &mut element.values {
-                value.bind(&element_symbols, o.type_info.len())?;
-            }
-        }
+    }
+    o.elements = elements
+        .into_iter()
+        .map(|row| row.map(|element| element.bind(&element_symbols, o.type_info.len())).transpose())
+        .collect::<Result<Vec<_>>>()?;
+    if modern || o.code_ref_funcs || o.runtime_data_segments.contains(&true) || passive || data_instructions() {
         crate::code_relocs::check_code_relocations(&mut o)?;
         // Ordinary LLVM element sections can also be pointer metadata,
         // regardless of their encoding. Runtime instructions disambiguate

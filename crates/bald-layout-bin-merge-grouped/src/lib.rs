@@ -81,7 +81,7 @@ pub fn scan(par: &bald_par::Par, files: &[FileRef<'_>], merge_inputs: &[InputSec
     let Some(groups) = groups.into_iter().collect::<Option<Vec<Group>>>() else {
         return Ok(None);
     };
-    include!("publish.rs")
+    Ok(Some(include!("publish.rs")))
 }
 
 include!("scan_group.rs");
@@ -123,28 +123,76 @@ pub fn tables<'link>(
     grouped: &Grouped,
     results: &[u32],
 ) -> Vec<&'link mut [MergeFrag]> {
-    par.into_iter(0..grouped.frag_start.len() - 1)
-        .map(|input| {
-            let range = grouped.frag_start[input]..grouped.frag_start[input + 1];
-            let slots = storage.with_arena(|arena| arena.slice_uninit::<MergeFrag>(range.len()));
-            let mut in_off = 0u32;
-            for (slot, index) in slots.iter_mut().zip(range) {
-                let word = grouped.meta[index];
-                let len = word >> SHARD_BITS;
-                let result = results[index];
-                slot.write(MergeFrag {
-                    in_off,
-                    out_off: result & !DEDUP_OWNED,
-                    len,
-                    owned: result & DEDUP_OWNED != 0,
-                    shard: (word & (SHARDS as u32 - 1)) as u8,
-                });
-                in_off = in_off.wrapping_add(len);
+    let mut slots: Vec<&'link mut [std::mem::MaybeUninit<MergeFrag>]> = par
+        .into_iter(0..grouped.frag_start.len() - 1)
+        .map(|input| storage.with_arena(|arena| arena.slice_uninit::<MergeFrag>(grouped.fragments(input))))
+        .collect();
+    // Fill the tables a piece of at most `TABLE_PIECE` fragments at a time,
+    // each piece its own task. Rayon splits a range by count, and a link's
+    // heavy inputs sit together: grouped in ruff's way, one worker filled
+    // half of its 757K fragments while the other eleven idled for 2 ms.
+    let mut pieces: Vec<TablePiece<'_>> = Vec::new();
+    for (input, table) in slots.iter_mut().enumerate() {
+        let start = grouped.frag_start[input];
+        let split = table.len() > TABLE_PIECE;
+        for (k, slots) in table.chunks_mut(TABLE_PIECE).enumerate() {
+            pieces.push(TablePiece { first: start + k * TABLE_PIECE, in_off: 0, slots, split, head: k == 0 });
+        }
+    }
+    // A later piece of a split input starts past the bytes of those before it.
+    if pieces.iter().any(|piece| piece.split) {
+        let sums: Vec<u32> = par
+            .iter(&pieces)
+            .with_max_len(1)
+            .map(|piece| {
+                let words = &grouped.meta[piece.first..piece.first + if piece.split { piece.slots.len() } else { 0 }];
+                words.iter().fold(0u32, |sum, &word| sum.wrapping_add(word >> SHARD_BITS))
+            })
+            .collect();
+        let mut at = 0u32;
+        for (piece, sum) in pieces.iter_mut().zip(sums) {
+            if piece.head {
+                at = 0;
             }
-            // SAFETY: the loop wrote every slot of the table.
-            unsafe { assume_init_mut(slots) }
-        })
-        .collect()
+            piece.in_off = at;
+            at = at.wrapping_add(sum);
+        }
+    }
+    par.iter_mut(&mut pieces).with_max_len(1).for_each(|piece| {
+        let mut in_off = piece.in_off;
+        for (slot, index) in piece.slots.iter_mut().zip(piece.first..) {
+            let word = grouped.meta[index];
+            let len = word >> SHARD_BITS;
+            let result = results[index];
+            slot.write(MergeFrag {
+                in_off,
+                out_off: result & !DEDUP_OWNED,
+                len,
+                owned: result & DEDUP_OWNED != 0,
+                shard: (word & (SHARDS as u32 - 1)) as u8,
+            });
+            in_off = in_off.wrapping_add(len);
+        }
+    });
+    drop(pieces);
+    // SAFETY: the pieces cover every slot of every table, and each wrote all of its slots.
+    slots.into_iter().map(|table| unsafe { assume_init_mut(table) }).collect()
+}
+
+/// Fragments per task of a table fill.
+const TABLE_PIECE: usize = 1 << 14;
+
+/// Up to `TABLE_PIECE` consecutive slots of one input's fragment table.
+struct TablePiece<'a> {
+    /// The first slot's fragment index.
+    first: usize,
+    /// The first slot's offset in its input.
+    in_off: u32,
+    slots: &'a mut [std::mem::MaybeUninit<MergeFrag>],
+    /// Whether the input has other pieces.
+    split: bool,
+    /// Whether this is the input's first piece.
+    head: bool,
 }
 
 #[cfg(kani)]

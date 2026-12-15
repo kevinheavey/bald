@@ -26,10 +26,21 @@ fn constant(bytes: &[u8], at: &mut usize) -> Option<u64> {
         return None;
     }
     *at += 1;
-    // A signed LEB; addresses fit 32 bits.
-    let value = uleb(bytes, at)?;
-    (bytes.get(*at) == Some(&0x0b)).then(|| *at += 1)?;
-    Some(value & 0xffff_ffff)
+    // A signed LEB, whose sign bit addresses from 2 GiB up set: they are
+    // its low 32 bits.
+    let (mut value, mut shift) = (0i64, 0);
+    loop {
+        let byte = *bytes.get(*at)?;
+        *at += 1;
+        value |= i64::from(byte & 0x7f) << shift.min(63);
+        shift += 7;
+        if byte & 0x80 == 0 {
+            value |= if byte & 0x40 != 0 && shift < 64 { -1 << shift } else { 0 };
+            break;
+        }
+    }
+    (bytes.get(*at) == Some(&0x0b) && shift <= 35).then(|| *at += 1)?;
+    Some(u64::from(value as u32))
 }
 
 /// Data a patch replaces, by (address, size): the room a successor that

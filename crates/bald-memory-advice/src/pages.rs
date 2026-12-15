@@ -1,7 +1,7 @@
 /// Page ranges owned by read-only mappings, never crossing an unknown gap.
 #[cfg(target_os = "linux")]
 pub fn input_discard_chunks(mut ranges: Vec<(usize, usize)>, page: usize) -> Vec<(usize, usize)> {
-    if page.is_power_of_two() {
+    if let Some(page) = std::num::NonZeroUsize::new(page).filter(|p| p.is_power_of_two()) {
         ranges.sort_unstable_by_key(|&(start, _)| start);
         let mut merged = Vec::with_capacity(ranges.len());
         for range in ranges {
@@ -14,11 +14,11 @@ pub fn input_discard_chunks(mut ranges: Vec<(usize, usize)>, page: usize) -> Vec
 
 #[cfg(target_os = "linux")]
 #[inline(always)]
-fn merge_page_range(merged: &mut Vec<(usize, usize)>, (start, len): (usize, usize), page: usize) {
+fn merge_page_range(merged: &mut Vec<(usize, usize)>, (start, len): (usize, usize), page: std::num::NonZeroUsize) {
     if len == 0 || start % page != 0 {
         return;
     }
-    let Some(end) = len.div_ceil(page).checked_mul(page).and_then(|len| start.checked_add(len)) else {
+    let Some(end) = len.div_ceil(page.get()).checked_mul(page.get()).and_then(|len| start.checked_add(len)) else {
         return;
     };
     if let Some((base, bytes)) = merged.last_mut()

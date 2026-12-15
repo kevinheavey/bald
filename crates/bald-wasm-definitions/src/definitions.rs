@@ -8,16 +8,37 @@ use std::hash::BuildHasher;
 #[derive(Clone)]
 pub enum Definitions<'a> {
     Serial(HashMap<&'a str, Ref>),
-    Sharded { hasher: DefaultHashBuilder, tables: Vec<HashMap<&'a str, Ref>> },
+    Sharded(Shards<'a>),
     // Archive extraction already hashes every provider spelling. Keep that
     // table and attach selected definitions to its dense IDs. The slot key is
     // the first selected spelling, which can differ from an unselected provider.
     Interned { names: Names<'a>, slots: Vec<Option<(&'a str, Ref)>> },
 }
 
-// Keep shard bits separate from the table's low bucket bits and high tag bits.
-pub fn bucket(hash: u64, count: usize) -> usize {
-    ((hash >> 32) as usize) & (count - 1)
+/// The same power-of-two partition drives parallel construction and later lookups.
+#[derive(Clone, Copy)]
+pub struct ShardCount(usize);
+
+impl ShardCount {
+    pub fn new(count: usize) -> Option<Self> {
+        count.is_power_of_two().then_some(Self(count))
+    }
+
+    // Keep shard bits separate from the table's low bucket bits and high tag bits.
+    #[inline]
+    pub fn bucket(self, hash: u64) -> usize {
+        ((hash >> 32) as usize) & (self.0 - 1)
+    }
+
+    pub fn finish<'a>(self, hasher: DefaultHashBuilder, tables: Vec<HashMap<&'a str, Ref>>) -> Option<Definitions<'a>> {
+        (tables.len() == self.0).then_some(Definitions::Sharded(Shards { hasher, tables }))
+    }
+}
+
+#[derive(Clone)]
+pub struct Shards<'a> {
+    hasher: DefaultHashBuilder,
+    tables: Vec<HashMap<&'a str, Ref>>,
 }
 
 impl<'a> Default for Definitions<'a> {
@@ -41,8 +62,8 @@ impl<'a> Definitions<'a> {
         }
         match self {
             Self::Serial(table) => table.entry(key),
-            Self::Sharded { hasher, tables } => {
-                let index = bucket(hasher.hash_one(key), tables.len());
+            Self::Sharded(Shards { hasher, tables }) => {
+                let index = ShardCount(tables.len()).bucket(hasher.hash_one(key));
                 tables[index].entry(key)
             }
             Self::Interned { .. } => unreachable!(),
@@ -52,9 +73,9 @@ impl<'a> Definitions<'a> {
     pub fn get_key_value(&self, key: &str) -> Option<(&&'a str, &Ref)> {
         match self {
             Self::Serial(table) => table.get_key_value(key),
-            Self::Sharded { hasher, tables } => {
+            Self::Sharded(Shards { hasher, tables }) => {
                 let hash = hasher.hash_one(key);
-                tables[bucket(hash, tables.len())].raw_entry().from_key_hashed_nocheck(hash, key)
+                tables[ShardCount(tables.len()).bucket(hash)].raw_entry().from_key_hashed_nocheck(hash, key)
             }
             Self::Interned { names, slots } => slots.get(names.find(key)?)?.as_ref().map(|(key, value)| (key, value)),
         }
@@ -69,9 +90,9 @@ impl<'a> Definitions<'a> {
     pub fn insert(&mut self, key: &'a str, value: Ref) -> Option<Ref> {
         match self {
             Self::Serial(table) => table.insert(key, value),
-            Self::Sharded { hasher, tables } => {
+            Self::Sharded(Shards { hasher, tables }) => {
                 let hash = hasher.hash_one(key);
-                let index = bucket(hash, tables.len());
+                let index = ShardCount(tables.len()).bucket(hash);
                 match tables[index].raw_entry_mut().from_key_hashed_nocheck(hash, key) {
                     RawEntryMut::Occupied(mut entry) => Some(entry.insert(value)),
                     RawEntryMut::Vacant(entry) => {
@@ -98,9 +119,9 @@ impl<'a> Definitions<'a> {
     pub fn remove(&mut self, key: &str) -> Option<Ref> {
         match self {
             Self::Serial(table) => table.remove(key),
-            Self::Sharded { hasher, tables } => {
+            Self::Sharded(Shards { hasher, tables }) => {
                 let hash = hasher.hash_one(key);
-                let index = bucket(hash, tables.len());
+                let index = ShardCount(tables.len()).bucket(hash);
                 match tables[index].raw_entry_mut().from_key_hashed_nocheck(hash, key) {
                     RawEntryMut::Occupied(entry) => Some(entry.remove()),
                     RawEntryMut::Vacant(_) => None,
@@ -112,12 +133,12 @@ impl<'a> Definitions<'a> {
     pub fn iter(&self) -> impl Iterator<Item = (&&'a str, &Ref)> {
         let tables = match self {
             Self::Serial(table) => std::slice::from_ref(table),
-            Self::Sharded { tables, .. } => tables.as_slice(),
+            Self::Sharded(Shards { tables, .. }) => tables.as_slice(),
             Self::Interned { .. } => &[],
         };
         let slots = match self {
             Self::Interned { slots, .. } => slots.as_slice(),
-            Self::Serial(_) | Self::Sharded { .. } => &[],
+            Self::Serial(_) | Self::Sharded(_) => &[],
         };
         tables
             .iter()
@@ -136,6 +157,25 @@ impl std::ops::Index<&str> for Definitions<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sharded_geometry_is_preserved_through_updates() {
+        for count in [0, 3, 7] {
+            assert!(ShardCount::new(count).is_none());
+        }
+        for count in [1, 2, 64] {
+            let shards = ShardCount::new(count).unwrap();
+            let hasher = DefaultHashBuilder::default();
+            assert!(shards.finish(hasher, Vec::new()).is_none());
+            let mut tables = vec![HashMap::with_hasher(hasher); count];
+            tables[shards.bucket(hasher.hash_one("a"))].insert("a", (1, 2));
+            let mut defs = shards.finish(hasher, tables).unwrap();
+            assert_eq!(defs["a"], (1, 2));
+            assert_eq!(defs.insert("a", (2, 3)), Some((1, 2)));
+            *defs.entry("a").or_insert((0, 0)) = (3, 4);
+            assert_eq!(defs.remove("a"), Some((3, 4)));
+        }
+    }
 
     #[test]
     fn retained_providers_preserve_selected_keys_and_later_mutations() {

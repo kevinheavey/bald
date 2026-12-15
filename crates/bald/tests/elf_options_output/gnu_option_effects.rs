@@ -425,6 +425,7 @@ fn a34_gnuopts_19_unsupported_x86_keywords_warn_after_inferred_target_selection(
         }
     }
     assemble_for(&dir, "i386-linux-gnu", "i", ".globl _start\n_start: ret\n");
-    let warning = linked(&dir, &["-z", "lam-u48", "i.o", "-o", "out32"]);
+    // Unprefixed GNU mode takes i386 only from `-m`, here after the keyword.
+    let warning = linked(&dir, &["-z", "lam-u48", "i.o", "-m", "elf_i386", "-o", "out32"]);
     assert!(warning.contains("ignored"), "{warning}");
 }

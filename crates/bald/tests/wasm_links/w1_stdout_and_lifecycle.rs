@@ -2,7 +2,7 @@
 //! dispatchers, weak stub dependencies, MVP indirect-table objects through
 //! partial links and PIC-relative relocations, against wasm-ld.
 
-use crate::harness::{W, argv, execute_with, tool};
+use crate::harness::{BALD, W, argv, execute, execute_with, tool};
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_wasm_objects::{LINKERS, Linker};
 use serde_json::json;
@@ -72,6 +72,18 @@ fn thinlto_zero_jobs_links() {
     for mode in [&[][..], &["-flto=thin"]] {
         let obj = t.obj("zero_jobs", "int result(void){return 42;}", mode);
         t.compare_with(&[obj], &["--export=result", "--thinlto-jobs=0"], "e.result()", json!(42), "{}");
+    }
+}
+
+/// LLVM counts threads in an `int`: a job count from 2^31 up started no
+/// worker, and ThinLTO waited for ever (as wasm-ld 23 does).
+#[test]
+fn thinlto_job_counts_past_the_thread_limit_link() {
+    let Some(t) = W::new() else { return };
+    let obj = t.obj("huge_jobs", "int result(void){return 42;}", &["-flto=thin"]);
+    for jobs in ["--thinlto-jobs=2147483648", "--thinlto-jobs=4294967295"] {
+        let out = t.link(&[&obj], &["--export=result", jobs], BALD);
+        assert_eq!(execute(&out, "e.result()"), json!(42), "{jobs}");
     }
 }
 

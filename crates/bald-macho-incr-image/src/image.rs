@@ -80,7 +80,7 @@ pub struct Dysymtab {
 /// the overlay, so these bytes and the parsed target always agree.
 pub struct Header {
     bytes: Vec<u8>,
-    arch: bald_macho_core::Arch,
+    arch: bald_macho_core::Arch64,
     subtype: i32,
 }
 impl Header {
@@ -89,7 +89,7 @@ impl Header {
         if header.magic != bald_macho_types::MH_MAGIC_64 {
             return None;
         }
-        let arch = bald_macho_core::Arch::from_cputype(header.cputype)?;
+        let arch = bald_macho_core::Arch::from_cputype(header.cputype)?.as_64()?;
         Some((Self { bytes, arch, subtype: header.cpusubtype }, header))
     }
     /// The fixed 64-bit header, with optional load commands.
@@ -98,13 +98,18 @@ impl Header {
     }
     #[inline]
     pub fn arch(&self) -> bald_macho_core::Arch {
+        self.arch.arch()
+    }
+    #[inline]
+    pub fn arch64(&self) -> bald_macho_core::Arch64 {
         self.arch
     }
     pub fn target(&self) -> (bald_macho_core::Arch, i32) {
-        (self.arch, self.subtype)
+        (self.arch(), self.subtype)
     }
     pub fn arm64e(&self) -> bool {
-        self.arch == bald_macho_core::Arch::Arm64 && self.subtype & 0x00ff_ffff == bald_macho_types::CPU_SUBTYPE_ARM64E
+        self.arch == bald_macho_core::Arch64::Arm64
+            && self.subtype & 0x00ff_ffff == bald_macho_types::CPU_SUBTYPE_ARM64E
     }
 }
 impl std::ops::Deref for Header {
@@ -385,7 +390,7 @@ pub fn read_ahead(file: &std::fs::File, ranges: &[(u64, u64)]) {
 }
 
 #[test]
-fn target_preserves_capability_bits_but_masks_them_for_arm64e() {
+fn retained_target_requires_a_64_bit_cpu_and_preserves_capability_bits() {
     use bald_macho_types::{CPU_SUBTYPE_ARM64E, CPU_TYPE_ARM64, CPU_TYPE_X86_64, MH_MAGIC_64};
     let subtype = CPU_SUBTYPE_ARM64E | i32::MIN;
     for cpu in [CPU_TYPE_ARM64, CPU_TYPE_X86_64] {
@@ -400,4 +405,8 @@ fn target_preserves_capability_bits_but_masks_them_for_arm64e() {
         bytes.truncate(31);
         assert!(Header::parse(bytes).is_none());
     }
+    let mut bytes = vec![0; 32];
+    bytes[..4].copy_from_slice(&MH_MAGIC_64.to_le_bytes());
+    bytes[4..8].copy_from_slice(&bald_macho_types::CPU_TYPE_ARM.to_le_bytes());
+    assert!(Header::parse(bytes).is_none());
 }

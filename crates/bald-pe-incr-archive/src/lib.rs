@@ -419,7 +419,7 @@ mod tests {
     fn one_walk_matches_the_definitions() {
         let exports: Vec<bald_pe_write_types::ExportSymbol> = (0..40)
             .map(|i| bald_pe_write_types::ExportSymbol {
-                symbol: None,
+                target: None,
                 name: format!("function_{i}").into(),
                 ordinal: i + 1,
                 explicit_ordinal: false,
@@ -427,7 +427,6 @@ mod tests {
                 noname: false,
                 private: false,
                 is_constant: false,
-                forwarder: None,
                 renames: None,
             })
             .collect();
@@ -504,7 +503,7 @@ mod tests {
             bald_test_support_par::par(|par| super::import_candidates(par, archives, delay_load, auto_import))
         }
         let export = bald_pe_write_types::ExportSymbol {
-            symbol: None,
+            target: None,
             name: "value".into(),
             ordinal: 1,
             explicit_ordinal: false,
@@ -512,7 +511,6 @@ mod tests {
             noname: false,
             private: false,
             is_constant: false,
-            forwarder: None,
             renames: None,
         };
         // This proof covers short import records, as emitted by lld-link.

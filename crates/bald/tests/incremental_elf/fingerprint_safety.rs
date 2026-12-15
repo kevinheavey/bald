@@ -11,12 +11,10 @@ use std::process::Command;
 const FLAGS: &[&str] = &["--no-fork", "--stats", "--incremental", "--eh-frame-hdr"];
 const UNCACHED: &[(&str, &str)] = &[("BALD_CACHE", "0")];
 
-fn agrees_with_scratch(t: &TestDir, flags: &[&str], exit: Option<i32>) {
+fn agrees_with_scratch(t: &TestDir, flags: &[&str], exit: i32) {
     let (image, output) = t.link(flags);
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    if let Some(exit) = exit {
-        assert_eq!(run(&image).status.code(), Some(exit));
-    }
+    assert_eq!(run(&image).status.code(), Some(exit));
     assert!(
         std::fs::read(image).unwrap() == link_image(t, "scratch", flags, UNCACHED),
         "cached output differs from a scratch link: {}",
@@ -39,13 +37,13 @@ fn paired_high_bit_edits_inside_a_relocation_window_are_not_lost() {
             )
         };
         t.compile("a.s", &source(0u64), &[]);
-        agrees_with_scratch(&t, flags, Some(0));
+        agrees_with_scratch(&t, flags, 0);
         // The relocation at +8 protects [0,24). Two flips of word bit 63
         // cancelled in the old multiply/xor window hash, losing both edits.
         for bit in [1u64 << 63, 0, 1u64 << 63] {
             t.objects.pop();
             t.compile("a.s", &source(bit), &[]);
-            agrees_with_scratch(&t, flags, Some((bit >> 63) as i32));
+            agrees_with_scratch(&t, flags, (bit >> 63) as i32);
         }
     }
 }
@@ -65,7 +63,7 @@ fn paired_absolute_symbol_edits_relocate_other_objects() {
                 t.objects.pop();
                 t.archive("libdefs.a", &[&object], "rcs");
             }
-            agrees_with_scratch(&t, FLAGS, Some((bit >> 62) as i32));
+            agrees_with_scratch(&t, FLAGS, (bit >> 62) as i32);
         }
     }
 }
@@ -87,7 +85,7 @@ fn suffixed_eh_frame_edits_rebuild_unwind_records() {
                 .args(["--rename-section", ".eh_frame=.eh_frame.foo"])
                 .arg(object)
                 .checked_as("rename unwind section");
-            agrees_with_scratch(&t, flags, Some(0));
+            agrees_with_scratch(&t, flags, 0);
         }
     }
 }
@@ -113,7 +111,7 @@ fn changed_gnu_warning_sections_report_current_messages() {
             assert!(stderr.contains(message), "{stderr}");
             let other = if message == "old warning" { "new warning" } else { "old warning" };
             assert!(!stderr.contains(other), "{stderr}");
-            agrees_with_scratch(&t, flags, Some(0));
+            agrees_with_scratch(&t, flags, 0);
             let (_, output) = t.link(flags);
             assert_verdict(&output, Verdict::Null);
             assert!(String::from_utf8_lossy(&output.stderr).contains(message), "unchanged relink lost its GNU warning");
@@ -122,7 +120,7 @@ fn changed_gnu_warning_sections_report_current_messages() {
             let (_, output) = t.link(flags);
             assert_verdict(&output, Verdict::Patch);
             assert!(String::from_utf8_lossy(&output.stderr).contains(message));
-            agrees_with_scratch(&t, flags, Some(0));
+            agrees_with_scratch(&t, flags, 0);
         }
     }
 }
@@ -155,13 +153,13 @@ fn selecting_another_section_name_table_replans_the_output() {
         let text = names.windows(6).position(|name| name == b".text\0").unwrap();
         bytes[destination + text..destination + text + 6].copy_from_slice(b".fini\0");
         std::fs::write(&object, &bytes).unwrap();
-        agrees_with_scratch(&t, flags, Some(0));
+        agrees_with_scratch(&t, flags, 0);
         // Only the ELF header changes; all section headers and bodies remain
         // byte-identical, but .text now means .fini to the full linker.
         for index in [alternate as u16, original, alternate as u16] {
             bytes[62..64].copy_from_slice(&index.to_le_bytes());
             std::fs::write(&object, &bytes).unwrap();
-            agrees_with_scratch(&t, flags, Some(0));
+            agrees_with_scratch(&t, flags, 0);
         }
     }
 }
@@ -204,5 +202,5 @@ fn oversized_changed_inputs_keep_full_link_fallback_and_current_code() {
     }
     // A settled full read restores stamp-based null linking as before.
     std::thread::sleep(std::time::Duration::from_millis(60));
-    agrees_with_scratch(&t, &flags, Some(9));
+    agrees_with_scratch(&t, &flags, 9);
 }

@@ -23,7 +23,7 @@
         }
     });
     // SAFETY: every slot was written above.
-    symbols.hashes = unsafe { hashes.assume_init() };
+    symbols.hashes = Some(unsafe { hashes.assume_init() });
     // SAFETY: every byte of `start..next` was written above.
     unsafe { symbols.dynstr.set_len(next) };
 }

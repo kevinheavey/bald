@@ -50,9 +50,7 @@ pub struct OpenPlanRequest<'a, 'link> {
     pub merge_writes: &'a bald_layout_merge_types::MergeWritePlan<'link>,
     pub file_data_end: u64,
     pub prepared_output: Option<LayoutPrepopulate>,
-    pub ordered_chunk_bytes: Option<usize>,
-    pub streaming_write: bool,
-    pub giant_write: bool,
+    pub streaming: Option<bald_output_policy::output::StreamingWriteRoute>,
     /// `--incremental` on x86: no-op padding restarts at each `.text`
     /// slot's end, where a patch refills it from (see `write_code_fill`).
     pub slots: bool,
@@ -87,9 +85,7 @@ pub fn open_and_plan(par: &bald_par::Par, request: OpenPlanRequest<'_, '_>) -> R
         merge_writes,
         file_data_end,
         prepared_output,
-        ordered_chunk_bytes,
-        streaming_write,
-        giant_write,
+        streaming,
         slots,
     } = request;
     // A preparation whose reservation failed hands back nothing.
@@ -104,8 +100,8 @@ pub fn open_and_plan(par: &bald_par::Par, request: OpenPlanRequest<'_, '_>) -> R
         Err(error) => Err(error),
     };
     let reused = output.as_ref().is_ok_and(|output| output.reused);
-    let (mut jobs, spans) = if reused || ordered_chunk_bytes.is_some() {
-        { build_jobs::<true>(par, storage, cache, files, job_layout, streaming_write && !giant_write) }?
+    let (mut jobs, spans) = if reused || streaming.is_some() {
+        { build_jobs::<true>(par, storage, cache, files, job_layout, streaming.is_some_and(|route| !route.giant)) }?
     } else {
         (Vec::new(), Vec::new())
     };

@@ -9,7 +9,7 @@ fn chunks_cover_exactly_the_accepted_pages() {
     let ranges = [(a * PAGE, c * PAGE), (b * PAGE, (d * PAGE).saturating_sub(1))];
     let mut merged = Vec::with_capacity(2);
     for range in ranges {
-        super::merge_page_range(&mut merged, range, PAGE);
+        super::merge_page_range(&mut merged, range, std::num::NonZeroUsize::new(PAGE).unwrap());
     }
     let mut chunks = 0;
     let x = usize::from(kani::any::<u8>());

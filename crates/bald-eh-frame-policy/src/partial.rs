@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use bald_binary_read::endian::Endian;
 use bald_eh_frame_read::{Entry, Format, Record, records};
 use bald_input_types::{FileRef, InputSectionId, ObjectFile};
@@ -204,7 +204,10 @@ pub(super) fn deletions(files: &[FileRef<'_>], deletions: &mut Deletions) -> Res
                 }
             }
             ranges.truncate(kept);
-            deletions.insert(id, SectionDels::new(ranges));
+            deletions.insert(
+                id,
+                SectionDels::try_with_rebase(ranges, Vec::new()).context("invalid .eh_frame deletion ranges")?,
+            );
         }
     }
     Ok(())

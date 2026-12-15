@@ -57,22 +57,44 @@ use bald_lto_abi::plugin::{LdPluginTv, invoke_claim};
 struct Claims {
     /// Actual-use claims require output; symbol-table-only v2 probes do not.
     known_used: usize,
-    /// Per claimed handle: the symbols the plugin reported.
     syms: Vec<Vec<PluginSym>>,
     comdat_keys: Vec<Vec<(usize, Vec<u8>)>>,
-    /// Per claimed handle: file contents for get_view.
     views: Vec<*const u8>,
-    /// Per claimed handle: name / size, for get_input_file.
-    /// (LLVMgold demands that callback and re-opens the IR through it.)
+    /// LLVMgold reopens claimed IR via get_input_file.
     input_names: Vec<CString>,
     input_sizes: Vec<i64>,
     #[cfg(unix)]
     reopen: bald_lto_input_fd::Reopen,
-    /// Filled by the host before all_symbols_read: LDPR_* per (handle, sym).
-    resolutions: Vec<Vec<c_int>>,
-    /// Only the active claim may add symbols or borrow its staging descriptor.
-    claiming: Option<(usize, c_int)>,
+    phase: ClaimPhase,
     zero_sized_common: bool,
+}
+
+#[derive(Default)]
+enum ClaimPhase {
+    #[default]
+    Ready,
+    Claiming(usize, c_int),
+    Finished(Vec<Vec<c_int>>),
+}
+
+impl Claims {
+    #[cfg(unix)]
+    fn begin(&mut self, name: CString, data: &[u8], fd: c_int) -> Result<LdPluginInputFile> {
+        anyhow::ensure!(matches!(self.phase, ClaimPhase::Ready), "LTO claims already finished");
+        let filesize = i64::try_from(data.len())
+            .map_err(|_| anyhow::anyhow!("{}: LTO input is too large for the plugin ABI", name.to_string_lossy()))?;
+        let idx = self.syms.len();
+        self.syms.push(Vec::new());
+        self.comdat_keys.push(Vec::new());
+        self.views.push(data.as_ptr());
+        self.input_names.push(name);
+        self.input_sizes.push(filesize);
+        self.zero_sized_common = false;
+        // Nested callbacks can now access every column of this handle.
+        self.phase = ClaimPhase::Claiming(idx, fd);
+        let name = self.input_names[idx].as_ptr();
+        Ok(LdPluginInputFile { name, fd, offset: 0, filesize, handle: idx as *mut c_void })
+    }
 }
 
 #[derive(Default)]
@@ -215,7 +237,7 @@ unsafe extern "C" fn cb_add_symbols(handle: *mut c_void, nsyms: c_int, syms: *co
     }
     let idx = handle as usize;
     with_active_claims(|claims| {
-        if claims.claiming.map(|(active, _)| active) != Some(idx) || claims.syms.get(idx).is_none() {
+        if !matches!(claims.phase, ClaimPhase::Claiming(active, _) if active == idx) {
             return LDPS_ERR;
         }
         let mut out = Vec::with_capacity(nsyms as usize);
@@ -264,7 +286,8 @@ unsafe extern "C" fn cb_get_symbols<const V3: bool>(
     }
     let idx = handle as usize;
     with_active_claims(|claims| {
-        let Some(resolutions) = claims.resolutions.get(idx) else {
+        let ClaimPhase::Finished(rows) = &claims.phase else { return LDPS_ERR };
+        let Some(resolutions) = rows.get(idx) else {
             return LDPS_ERR;
         };
         let count = nsyms as usize;
@@ -295,10 +318,8 @@ unsafe extern "C" fn cb_set_extra_library_path(path: *const c_char) -> c_int {
     add_input(path, |added, s| added.extra_library_paths.push(native_path(s).into_owned()))
 }
 
-/// Hand the plugin a real fd + name + size for a claimed handle. LLVMgold
-/// requires this callback to be registered (it fails onload otherwise) and
-/// re-reads the IR through it during codegen, after `claim` closed the claim
-/// descriptor: a retained claim then gets one until release_input_file.
+/// LLVMgold requires this callback at load time and reopens each claimed
+/// input through it during codegen, until release_input_file.
 unsafe extern "C" fn cb_get_input_file(handle: *const c_void, file: *mut LdPluginInputFile) -> c_int {
     #[cfg(windows)]
     {
@@ -318,9 +339,11 @@ unsafe extern "C" fn cb_get_input_file(handle: *const c_void, file: *mut LdPlugi
             // SAFETY: `views[idx]` points at the `size` claimed bytes, which
             // outlive the plugin (`LtoPlugin<'link>`).
             let data = || unsafe { std::slice::from_raw_parts(claims.views[idx], size as usize) };
-            let fd = match claims.claiming {
-                Some((active, fd)) if active == idx => fd,
-                _ => claims.reopen.open(idx, data()).ok().flatten().unwrap_or(-1),
+            let fd = match claims.phase {
+                ClaimPhase::Claiming(active, fd) if active == idx => fd,
+                ClaimPhase::Claiming(..) | ClaimPhase::Ready | ClaimPhase::Finished(_) => {
+                    claims.reopen.open(idx, data()).ok().flatten().unwrap_or(-1)
+                }
             };
             // SAFETY: `fd` is the claim descriptor (live while `claim` runs the
             // hook that called back) or a reopened one; nothing borrows its seek position.
@@ -669,29 +692,12 @@ impl<'link> LtoPlugin<'link> {
     pub fn claim_module(&mut self, name: &str, module: Module<'link>, known_used: bool) -> Result<Option<usize>> {
         let original = module.bytes();
         let data = if let Some(policy) = &mut self.section_policy { policy.prepare(original)? } else { original };
-        let file_size = i64::try_from(data.len())
-            .map_err(|_| anyhow::anyhow!("{name}: LTO input is too large for the plugin ABI"))?;
         let claim = self.hooks.claim_file.ok_or_else(|| anyhow::anyhow!("LTO plugin registered no claim-file hook"))?;
         let retain = matches!(self.input_fd_policy, InputFdPolicy::RetainThroughFinish);
         let (fd, source) = module.descriptor(data, retain)?;
         let cfile_name = CString::new(bald_input_file_name::decode(name).as_ref())?;
-        let idx = self.claims.syms.len();
-        self.claims.syms.push(Vec::new());
-        self.claims.comdat_keys.push(Vec::new());
-        self.claims.views.push(data.as_ptr());
-        self.claims.claiming = Some((idx, fd.as_raw_fd()));
-        self.claims.zero_sized_common = false;
-        // Publish backing metadata before a nested get_input_file callback.
-        self.claims.input_names.push(cfile_name);
-        self.claims.input_sizes.push(file_size);
-
-        let file = LdPluginInputFile {
-            name: self.claims.input_names[idx].as_ptr(),
-            fd: fd.as_raw_fd(),
-            offset: 0,
-            filesize: file_size,
-            handle: idx as *mut c_void,
-        };
+        let file = self.claims.begin(cfile_name, data, fd.as_raw_fd())?;
+        let idx = file.handle as usize;
         let v2 = self.hooks.claim_file_v2;
         let mut claimed: c_int = 0;
         let rc = self.invoke(|| {
@@ -700,7 +706,7 @@ impl<'link> LtoPlugin<'link> {
             unsafe { invoke_claim(claim, v2, &file, &mut claimed, known_used) }
         });
         // Retire the borrowed descriptor before even error reporting can return.
-        self.claims.claiming = None;
+        self.claims.phase = ClaimPhase::Ready;
         self.check_errors()?;
         if rc != LDPS_OK {
             bail!("{name}: LTO plugin claim_file failed ({rc})");
@@ -755,6 +761,7 @@ impl<'link> LtoPlugin<'link> {
     /// Provide per-symbol resolutions and run the compilation. Returns the
     /// generated object files and any pass-through libraries.
     pub fn finish(&mut self, resolutions: Vec<(usize, Vec<c_int>)>) -> Result<GeneratedInputs> {
+        anyhow::ensure!(matches!(self.claims.phase, ClaimPhase::Ready), "LTO claims already finished");
         // Index by handle: every offered file consumed a handle, but only
         // claimed ones carry resolutions.
         let mut by_handle = vec![Vec::new(); self.claims.syms.len()];
@@ -794,7 +801,7 @@ impl<'link> LtoPlugin<'link> {
             by_handle.resize_with(self.claims.syms.len(), Vec::new);
             by_handle[handle] = std::mem::take(&mut by_handle[old]);
         }
-        self.claims.resolutions = by_handle;
+        self.claims.phase = ClaimPhase::Finished(by_handle);
         let all_read = self
             .hooks
             .all_symbols_read

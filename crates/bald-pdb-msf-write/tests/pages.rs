@@ -1,5 +1,5 @@
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_pdb_msf_write::write::{allocate_blocks, build_msf_with_block_size};
+use bald_pdb_msf_write::write::{allocate_blocks, block_width, build_msf_with_block_size};
 
 #[test]
 fn small_allocations_skip_the_two_free_page_map_slots_per_interval() {
@@ -13,7 +13,11 @@ fn small_allocations_skip_the_two_free_page_map_slots_per_interval() {
     ];
     for (block_size, start, count, expected) in cases {
         let mut next = start;
-        assert_eq!(allocate_blocks(&mut next, count, block_size).unwrap(), expected, "{block_size} {start}");
+        assert_eq!(
+            allocate_blocks(&mut next, count, block_width(block_size).unwrap()).unwrap(),
+            expected,
+            "{block_size} {start}"
+        );
         assert_eq!(next, expected.last().map_or(start, |last| last + 1));
     }
 }
@@ -37,7 +41,7 @@ fn page_runs_are_consecutive_free_pages_and_overflow_is_an_error() {
                     page += 1;
                 }
                 let mut next = start;
-                match allocate_blocks(&mut next, count, block_size as usize) {
+                match allocate_blocks(&mut next, count, block_width(block_size as usize).unwrap()) {
                     Ok(blocks) => {
                         assert!(page <= u64::from(u32::MAX), "{_context}");
                         assert!(blocks.iter().map(|&b| u64::from(b)).eq(expected), "{_context}");

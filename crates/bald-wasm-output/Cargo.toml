@@ -13,10 +13,14 @@ bald-error.workspace = true
 bald-output-stage.workspace = true
 bald-special-output.workspace = true
 bald-output-bytes.workspace = true
+bald-wasm-options.workspace = true
 bald-wasm-segments.workspace = true
 bald-wasm-incr-snapshot.workspace = true
 anyhow.workspace = true
 tempfile.workspace = true
+
+[dev-dependencies]
+bald-wasm-output-kind.workspace = true
 
 [lints]
 workspace = true

@@ -106,7 +106,7 @@ pub fn entries(obj: &FileRef, index: usize, deleted: &[(u32, u32)], code: u64) -
 /// script body shrinks. Nothing is deleted from a table holding anything
 /// but unwind inputs, whose alignment the move could break, nor where a
 /// symbol defined in the input reaches, so no symbol moves
-/// ([`Deletions::insert_tail`]). Returns how many entries it deleted.
+/// ([`Deletions::try_insert_tail`]). Returns how many entries it deleted.
 pub fn remove(
     par: &Par,
     files: &[FileRef],
@@ -149,7 +149,7 @@ fn remove_in(
             let reach = symbol_reach(obj, &sections);
             runs.into_iter().zip(sections).zip(reach).filter_map(move |((run, index), reach)| {
                 let size = obj.sections[index].sh_size;
-                if size % 8 != 0 {
+                if size % 8 != 0 || size > u64::from(u32::MAX) {
                     return None;
                 }
                 // Keep every entry a symbol reaches, so none moves.
@@ -171,8 +171,10 @@ fn remove_in(
     let mut cuts = Vec::with_capacity(tails.len());
     deletions.reserve_tails(tails.len());
     for (section, start, size) in tails {
+        if deletions.try_insert_tail(section, start, size).is_none() {
+            continue;
+        }
         removed.insert(section, u64::from(size));
-        deletions.insert_tail(section, start, size);
         cuts.push((placements[section.file().index()][section.section().index()].offset, u64::from(size)));
     }
     cuts.sort_unstable();

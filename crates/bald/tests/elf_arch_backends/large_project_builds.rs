@@ -8,17 +8,17 @@ use std::process::Command;
 use crate::support::bald_ok;
 use bald_test_support_base::cross::Cross;
 
-fn compile(dir: &Path, compiler: &[&str], name: &str, source: &str, flags: &[&str]) -> PathBuf {
+fn compile(dir: &Path, name: &str, source: &str, flags: &[&str]) -> PathBuf {
     let src = dir.join(name);
     std::fs::write(&src, source).expect("write source");
     let obj = src.with_extension("o");
-    Command::new(compiler[0])
-        .args(&compiler[1..])
+    Command::new("clang")
+        .args(["--target=armv7-linux-gnueabihf", "-O2"])
         .args(flags)
         .arg("-c")
         .arg(&src)
         .output_file(&obj)
-        .checked_as(compiler[0]);
+        .checked_as("clang");
     obj
 }
 
@@ -44,18 +44,16 @@ fn readelf(args: &[&str], file: &Path) -> String {
 fn arm_exidx_personality_import_survives_gc_sections() {
     skip_unless!(tools_available(&["clang", "readelf"]));
     let dir = &scratch_dir();
-    let clang = ["clang", "--target=armv7-linux-gnueabihf", "-O2"];
     let main = compile(
         dir,
-        &clang,
         "m.c",
         "int helper(int x);\n__attribute__((noinline)) int work(int x) { return helper(x) * 2; }\n\
          void _start(void) { work(1); for (;;) {} }\n",
         &["-funwind-tables", "-ffunction-sections"],
     );
     assert!(readelf(&["-rW"], &main).contains("R_ARM_NONE"), "clang emitted no R_ARM_NONE personality reference");
-    let pr = compile(dir, &clang, "pr.c", "void __aeabi_unwind_cpp_pr0(void) {}\n", &["-fPIC"]);
-    let helper = compile(dir, &clang, "h.c", "int helper(int x) { return x + 1; }\n", &["-fPIC"]);
+    let pr = compile(dir, "pr.c", "void __aeabi_unwind_cpp_pr0(void) {}\n", &["-fPIC"]);
+    let helper = compile(dir, "h.c", "int helper(int x) { return x + 1; }\n", &["-fPIC"]);
     let (pr, helper, main) = (pr.to_str().unwrap(), helper.to_str().unwrap(), main.to_str().unwrap());
 
     let mut failures = Vec::new();

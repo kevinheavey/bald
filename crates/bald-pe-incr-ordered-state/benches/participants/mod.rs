@@ -8,8 +8,11 @@ fn owner(id: u32, groups: u8) -> Owner {
 fn fixture(count: usize, shape: &str) -> (Groups<'static>, BTreeMap<u32, Owner>) {
     let seed: Vec<_> =
         (0..if shape == "updates" { 0 } else { count }).map(|i| owner((i * 2) as u32, 1 + (i % 3) as u8)).collect();
-    let mut groups =
-        Groups::new(Proof::record([&[], &[]], &seed.iter().map(|o| o.base().unwrap()).collect::<Vec<_>>()));
+    let mut groups = Groups::new(Proof::record(
+        [&[], &[]],
+        bald_pe_incr_ordered_state::OrderedOwners::checked(&seed.iter().map(|o| o.base().unwrap()).collect::<Vec<_>>())
+            .unwrap(),
+    ));
     for i in 0..count {
         let id = (i * 2) as u32;
         match shape {

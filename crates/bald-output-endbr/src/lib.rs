@@ -109,7 +109,7 @@ fn rewrite(
         .map(|(file, object)| {
             let mut found = Vec::new();
             let mut source = record.then(|| {
-                let (path, member) = object.origin.file_names(object.name);
+                let (path, member) = object.source().encoded_parts();
                 bald_elf_incr_endbr::Source {
                     path: path.to_owned(),
                     member: member.unwrap_or("").to_owned(),

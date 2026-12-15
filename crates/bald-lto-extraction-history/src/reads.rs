@@ -74,7 +74,7 @@ impl ReadOrder {
         live: Option<&[bool]>,
         load_ranks: Option<&[usize]>,
         pending: impl ExactSizeIterator<Item = (usize, &'link LtoUnit<'link>)>,
-    ) -> Self {
+    ) -> Option<Self> {
         let mut capture = Capture::new(inputs.len() + pending.len());
         let record = |capture: &mut Capture<'link>, range: Range<usize>| {
             for index in range {
@@ -96,12 +96,12 @@ impl ReadOrder {
         };
         let mut remaining = Remaining(0..inputs.len());
         for (gap, unit) in pending {
-            let prefix = remaining.before(gap).expect("pending input gaps must be ordered and in bounds");
+            let prefix = remaining.before(gap)?;
             record(&mut capture, prefix);
             capture.record(archive(unit.name, unit.archive_name_len, unit.rank), 0);
         }
         record(&mut capture, remaining.0);
-        capture.order
+        Some(capture.order)
     }
     fn placements(&self, mapping: Vec<Option<usize>>, extracted: impl Iterator<Item = u32>) -> Vec<usize> {
         let count = self.reads.len();
@@ -292,8 +292,10 @@ mod tests {
         let b = unit("B(b.o)", 1, 4);
         let tail = unit("tail.bc", 0, 3);
         let inputs = [RawInput::Lto(&main), RawInput::Lto(&tail)];
+        assert!(ReadOrder::capture(&inputs, None, None, [(2, &a), (1, &b)].into_iter()).is_none());
+        assert!(ReadOrder::capture(&inputs, None, None, [(3, &a)].into_iter()).is_none());
         let pending = [(1, &a), (1, &a2), (2, &b)];
-        let h = ReadOrder::capture(&inputs, Some(&[true, true]), Some(&[0, 7]), pending.into_iter());
+        let h = ReadOrder::capture(&inputs, Some(&[true, true]), Some(&[0, 7]), pending.into_iter()).unwrap();
         let archives: Vec<_> = h.reads.iter().map(|read| read.archive).collect();
         assert_eq!(archives, [0, 1, 1, 0, 2]);
         assert_eq!(h.placements((0..archives.len()).map(Some).collect(), [0, 2, 1, 0, 3].into_iter()), [1, 2, 3, 4, 5]);

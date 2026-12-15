@@ -1,6 +1,6 @@
 [package]
 name = "bald-elf-target-defaults"
-version = "15.0.0"
+version = "16.0.0"
 include.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+anyhow.workspace = true
+bald-error.workspace = true
 bald-layout-dyn-demand.workspace = true
 bald-elf-arm.workspace = true
 bald-args-elf.workspace = true

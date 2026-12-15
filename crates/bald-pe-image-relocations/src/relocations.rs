@@ -5,7 +5,7 @@ use bald_error::implementation::integer_context as int_context;
 use bald_parallel_write::SharedMut;
 use bald_pe_image_layout::symbols::{ImportAddresses, Symbols};
 use bald_pe_incr_refs::RelocationOptions;
-use bald_pe_relocation_routing::{maybe_write_range_thunk, target_section};
+use bald_pe_relocation_routing::{discarded, maybe_write_range_thunk, target_section};
 use bald_pe_resolve_target::{DiscardedLocal, RelocTargetContext, resolve_target};
 use bald_pe_write_plan::Placement;
 use bald_pe_write_prepare::Prepared;
@@ -61,12 +61,23 @@ enum Fast {
     No,
     Add32(u32),
     Add64(u64),
-    /// REL32 to REL32_5 at this target RVA.
-    Rel32(u64),
+    /// Target RVA minus field width and the REL32_n trailing bytes.
+    Rel32(i64),
     /// ADDR64 at this address, with a DIR64 base relocation.
     Address64(u64),
     /// ADDR32NB at this target RVA.
     Rva32(u64),
+}
+fn loaded_amd64(kind: u16, rva: u64, image_base: u64) -> Fast {
+    match kind {
+        bald_coff_types::IMAGE_REL_AMD64_REL32..=bald_coff_types::IMAGE_REL_AMD64_REL32_5 => match u32::try_from(rva) {
+            Ok(rva) => Fast::Rel32(i64::from(rva) - 4 - i64::from(kind - bald_coff_types::IMAGE_REL_AMD64_REL32)),
+            Err(_) => Fast::No,
+        },
+        bald_coff_types::IMAGE_REL_AMD64_ADDR64 => Fast::Address64(rva.wrapping_add(image_base)),
+        bald_coff_types::IMAGE_REL_AMD64_ADDR32NB => Fast::Rva32(rva),
+        _ => Fast::No,
+    }
 }
 struct SectionJob {
     input: InputSectionRef,
@@ -346,15 +357,7 @@ fn apply_section(
         let fast = if gnu_unresolved || opts.machine != bald_coff_types::IMAGE_FILE_MACHINE_AMD64 {
             Fast::No
         } else if !dwarf {
-            match reloc.rtype {
-                _ if target.absolute() => Fast::No,
-                bald_coff_types::IMAGE_REL_AMD64_REL32..=bald_coff_types::IMAGE_REL_AMD64_REL32_5 => {
-                    Fast::Rel32(target.rva)
-                }
-                bald_coff_types::IMAGE_REL_AMD64_ADDR64 => Fast::Address64(target.rva.wrapping_add(opts.image_base)),
-                bald_coff_types::IMAGE_REL_AMD64_ADDR32NB => Fast::Rva32(target.rva),
-                _ => Fast::No,
-            }
+            if target.absolute() { Fast::No } else { loaded_amd64(reloc.rtype, target.rva, opts.image_base) }
         } else {
             match reloc.rtype {
                 bald_coff_types::IMAGE_REL_AMD64_SECREL if !routed_absolute => {
@@ -425,22 +428,14 @@ fn apply_section(
             }
         };
         let field_at = reloc.virtual_address as usize;
-        if proof.is_none() && apply_fast(slots.fasts[at], file, field_at, reloc, site_rva, base_relocations) {
+        if proof.is_none() && apply_fast(slots.fasts[at], file, field_at, site_rva, base_relocations) {
             continue;
         }
         let step = slots.steps[at];
         let plan = match step {
             Step::Skip => continue,
             Step::Discarded { unloaded } => {
-                bald_pe_relocation_routing::discarded::field(
-                    file,
-                    reloc,
-                    opts.machine,
-                    opts.gnu,
-                    unloaded,
-                    site_rva,
-                    base_relocations,
-                )?;
+                discarded::field(file, reloc, opts.machine, opts.gnu, unloaded, site_rva, base_relocations)?;
                 continue;
             }
             Step::Apply(plan) => plan,
@@ -468,7 +463,7 @@ fn apply_section(
         if absolute_section {
             applied.absolute_sections.push(job.file.start + reloc.virtual_address as usize);
         }
-        if apply_fast(fast, file, field_at, reloc, site_rva, base_relocations) {
+        if apply_fast(fast, file, field_at, site_rva, base_relocations) {
             continue;
         }
         let symbol = &object.symbols[reloc.symbol.index()];
@@ -565,14 +560,7 @@ fn apply_section(
 /// Apply `fast` to the field at `at`, unless it is `Fast::No` or the field
 /// does not fit, which the full path then reports.
 #[inline]
-fn apply_fast(
-    fast: Fast,
-    file: &mut [u8],
-    at: usize,
-    reloc: bald_coff_types::Reloc,
-    site_rva: u64,
-    base_relocations: &mut Vec<(u64, u16)>,
-) -> bool {
+fn apply_fast(fast: Fast, file: &mut [u8], at: usize, site_rva: u64, base_relocations: &mut Vec<(u64, u16)>) -> bool {
     match fast {
         Fast::Add32(addend) => {
             if let Some(field) = file.get_mut(at..at + 4) {
@@ -588,12 +576,11 @@ fn apply_fast(
                 return true;
             }
         }
-        Fast::Rel32(target) => {
-            if (target | site_rva) <= u64::from(u32::MAX)
+        Fast::Rel32(adjusted) => {
+            if site_rva <= u64::from(u32::MAX)
                 && let Some(field) = file.get_mut(at..).and_then(<[u8]>::first_chunk_mut::<4>)
             {
-                let extra = i64::from(reloc.rtype - bald_coff_types::IMAGE_REL_AMD64_REL32);
-                let value = target as i64 - site_rva as i64 - 4 - extra + i64::from(i32::from_le_bytes(*field));
+                let value = adjusted - site_rva as i64 + i64::from(i32::from_le_bytes(*field));
                 if let Ok(value) = i32::try_from(value) {
                     *field = value.to_le_bytes();
                     return true;
@@ -843,4 +830,22 @@ fn deferred_jobs_keep_object_identity_and_the_file_range() {
     assert_ne!(jobs[0].input, jobs[1].input);
     assert_eq!(jobs[0].file.len(), 16);
     assert_eq!(jobs[0].rva, 4096);
+}
+
+#[test]
+fn fast_relative_fields_include_the_trailing_byte_count() {
+    use bald_coff_types::IMAGE_REL_AMD64_REL32 as REL32;
+    let mut base = Vec::new();
+    for extra in 0..=5 {
+        let mut field = (-2i32).to_le_bytes();
+        let fast = loaded_amd64(REL32 + extra, 0x1020, 0);
+        assert!(apply_fast(fast, &mut field, 0, 0x1000, &mut base));
+        assert_eq!(i32::from_le_bytes(field), 0x20 - 4 - 2 - i32::from(extra));
+    }
+    let mut field = [0; 4];
+    for target in [u64::from(u32::MAX), u64::from(u32::MAX) + 1] {
+        assert!(!apply_fast(loaded_amd64(REL32, target, 0), &mut field, 0, 0, &mut base));
+    }
+    assert_eq!(field, [0; 4]);
+    assert!(base.is_empty());
 }

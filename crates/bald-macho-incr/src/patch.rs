@@ -579,6 +579,7 @@ pub fn patch(
     if !run.is_empty() {
         overlay.write(run_at, &run).ok_or("a new atom lies outside the file")?;
     }
+    bald_macho_incr_clear::pad_frames(&image, &mut overlay, &state, &mini)?;
     let weak_imports = if state.has_weak_dylib_exports {
         bald_macho_incr_imports::imported_weak(
             par,

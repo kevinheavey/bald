@@ -10,7 +10,7 @@ use bald_elf_types::{
 use bald_icf_relocations::{field, preserved, size_value};
 use bald_icf_types::{CandidateId, FdeRef, IcfMode, Target, fde_identity_end, h};
 use bald_icf_unwind::{Cand, CandidateFrames, FdeIndex};
-use bald_input_types::{FileId, FileRef, InputSectionId, InputSymbolId, ObjectFile, SectionId, SymbolId};
+use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId, InputSymbolId, ObjectFile, SectionId, SymbolId};
 use bald_resolve_types::{Definition, Resolution};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
@@ -486,12 +486,12 @@ fn decode_section(tag: u64) -> InputSectionId {
 
 /// A reference to `global` (index `id`) before its addend, as a target
 /// record: kind tag and value.
-fn resolve_global(context: &RelocationContext<'_>, id: usize) -> (u64, u64) {
+fn resolve_global(context: &RelocationContext<'_>, id: GlobalId) -> (u64, u64) {
     let global = (KIND_GLOBAL << KIND_SHIFT) | READY;
     if context.binding.preemptible_definition(context.files, context.resolution, id) {
         return (global, 0);
     }
-    let Definition::Section(reference) = context.resolution.globals[id].def else {
+    let Definition::Section(reference) = context.resolution.globals[id.index()].def else {
         return (global, 0);
     };
     let object = &context.files[reference.file.index()];
@@ -516,8 +516,9 @@ fn resolve_global(context: &RelocationContext<'_>, id: usize) -> (u64, u64) {
 }
 
 #[inline(always)]
-fn global_target(context: &RelocationContext<'_>, id: usize, addend: u64) -> Target {
-    let slots = &context.globals.words()[id * 2..id * 2 + 2];
+fn global_target(context: &RelocationContext<'_>, id: GlobalId, addend: u64) -> Target {
+    let start = id.index() * 2;
+    let slots = &context.globals.words()[start..start + 2];
     let mut tag = slots[0].load(Ordering::Acquire);
     let value;
     if tag & READY != 0 {
@@ -536,21 +537,21 @@ fn global_target(context: &RelocationContext<'_>, id: usize, addend: u64) -> Tar
         KIND_CAND => Target::Cand(CandidateId::from_usize_unchecked(tag as u32 as usize), value.wrapping_add(addend)),
         KIND_MERGE => merge_target(context, decode_section(tag), value, tag & IS_SECTION_SYMBOL != 0, addend),
         KIND_SECTION => Target::Section(decode_section(tag), value.wrapping_add(addend)),
-        _ => Target::Global(id as u32, addend),
+        _ => Target::Global(id.get(), addend),
     }
 }
 
 /// The uncached resolution, for a definition whose section index does not fit
 /// a tag.
 #[cold]
-fn slow_global_target(context: &RelocationContext<'_>, id: usize, addend: u64) -> Target {
-    let Definition::Section(reference) = context.resolution.globals[id].def else {
-        return Target::Global(id as u32, addend);
+fn slow_global_target(context: &RelocationContext<'_>, id: GlobalId, addend: u64) -> Target {
+    let Definition::Section(reference) = context.resolution.globals[id.index()].def else {
+        return Target::Global(id.get(), addend);
     };
     let object = &context.files[reference.file.index()];
     let symbol = &object.symbols[reference.sym.index()];
     let Some(section) = object.sym_real_section(reference.sym.index()) else {
-        return Target::Global(id as u32, addend);
+        return Target::Global(id.get(), addend);
     };
     let target = InputSectionId::new(reference.file, section);
     if let Some(candidate) = context.candidate_ids.get(target) {
@@ -583,7 +584,7 @@ fn relocation_target(
             if matches!(
                 context.resolution.globals[id.index()].def,
                 Definition::Dynamic { .. } | Definition::WeakUndef | Definition::DeferredUndef
-            ) || context.binding.preemptible_definition(context.files, context.resolution, id.index())
+            ) || context.binding.preemptible_definition(context.files, context.resolution, id)
             {
                 return Some(Target::Global(id.get(), addend));
             }
@@ -609,7 +610,7 @@ fn relocation_target(
     }
     if symbol_index >= obj.first_global {
         let global = context.resolution.file_globals[file.index()][symbol_index - obj.first_global];
-        return Some(global_target(context, global.index(), addend));
+        return Some(global_target(context, global, addend));
     }
     let Some(section) = obj.sym_real_section(symbol_index) else {
         return Some(Target::Absolute(symbol.st_value, addend));

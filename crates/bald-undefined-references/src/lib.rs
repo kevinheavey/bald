@@ -37,7 +37,7 @@ pub fn lld_references(
     let mut text = String::new();
     for &(file, section, offset) in &locations.sites {
         let object = &files[file];
-        let (archive, member) = object.origin.file_names(object.name);
+        let (archive, member) = object.source().encoded_parts();
         let name = member.unwrap_or(archive);
         let name = name.rsplit('/').next().unwrap_or(name);
         let enclosing = object.symbols.iter().enumerate().find(|&(index, sym)| {

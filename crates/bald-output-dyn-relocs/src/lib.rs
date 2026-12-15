@@ -685,7 +685,7 @@ fn write_pie_relative<C: Capture, const INPUT_ONLY: bool>(
                 let Some(placed) = RelaRun::take(&mut offset, run.relative.len()) else {
                     return;
                 };
-                let (path, member) = object.origin.file_names(object.name);
+                let (path, member) = object.source().encoded_parts();
                 if let Some((path, member)) = origins.get(path, member.unwrap_or(""), object.data) {
                     C::publish(&mut run.cet, session, generation, path, member, placed);
                 }

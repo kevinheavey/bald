@@ -417,6 +417,50 @@ fn sleb(d: &[u8], i: &mut usize) -> Option<i64> {
     bald_binary_read::leb128::read_sleb128(d, i).ok()
 }
 
+/// The fewest bytes [`padding_cie`] can fill.
+pub const PADDING_CIE_MIN: usize = 13;
+
+/// Fill `gap` in `__eh_frame` with a CIE no FDE names, its instructions all
+/// DW_CFA_nop. Zeros would read as a terminator, ending the section for
+/// readers that walk it (debuggers, libunwind without a hint) before the
+/// frames past the gap; stale records would still claim their functions.
+/// False, changing nothing, if the gap is too small to hold one.
+pub fn padding_cie(gap: &mut [u8]) -> bool {
+    let Some(length) = gap.len().checked_sub(4).and_then(|length| u32::try_from(length).ok()) else {
+        return false;
+    };
+    if gap.len() < PADDING_CIE_MIN || length == u32::MAX {
+        return false;
+    }
+    gap.fill(0);
+    gap[..4].copy_from_slice(&length.to_le_bytes());
+    // id 0 (a CIE), version 1, no augmentation, code alignment 1, data
+    // alignment -8, return address register 16.
+    gap[8..PADDING_CIE_MIN].copy_from_slice(&[1, 0, 1, 0x78, 16]);
+    true
+}
+
+/// Pad the gap each contribution starting at `starts` (sorted offsets into
+/// `section`) leaves before the next: an incremental image gives each its
+/// slack. The gap starts where the contribution's records, walked by their
+/// lengths, end or a zero terminator stands. The last contribution's gap
+/// runs to the end of the section, where a terminator is right.
+pub fn pad_contribution_gaps(section: &mut [u8], starts: &[usize]) {
+    for pair in starts.windows(2) {
+        let (mut at, end) = (pair[0], pair[1].min(section.len()));
+        while let Some(length) = section.get(at..at + 4).map(|word| u32::from_le_bytes(word.try_into().unwrap())) {
+            let next = at.saturating_add(4).saturating_add(length as usize);
+            if length == 0 || length == u32::MAX || next > end {
+                break;
+            }
+            at = next;
+        }
+        if at < end && section[at..end].iter().all(|&byte| byte == 0) {
+            padding_cie(&mut section[at..end]);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -448,7 +492,7 @@ mod tests {
         assert!(section_size(usize::MAX, 0, 0).is_err());
     }
 
-    fn append_cie_and_fde(out: &mut Vec<u8>, section_addr: u64, function: u64) -> u32 {
+    fn append_cie_and_fde(out: &mut Vec<u8>, function_offset: i32) -> u32 {
         let cie_at = out.len();
         // CIE: version 1, zR augmentation, pc_begin encoded as pcrel+sdata4.
         let cie_body = [1, b'z', b'R', 0, 1, 0x78, 30, 1, 0x1b, 0, 0, 0];
@@ -459,9 +503,9 @@ mod tests {
         let fde_at = out.len();
         out.extend_from_slice(&12u32.to_le_bytes());
         out.extend_from_slice(&u32::try_from(fde_at + 4 - cie_at).unwrap().to_le_bytes());
-        let field_addr = section_addr + u64::try_from(fde_at).unwrap() + 8;
-        let delta = i64::try_from(function).unwrap() - i64::try_from(field_addr).unwrap();
-        out.extend_from_slice(&i32::try_from(delta).unwrap().to_le_bytes());
+        let field_offset = i32::try_from(fde_at).unwrap() + 8;
+        let delta = function_offset - field_offset;
+        out.extend_from_slice(&delta.to_le_bytes());
         out.extend_from_slice(&4u32.to_le_bytes());
         u32::try_from(fde_at).unwrap()
     }
@@ -470,10 +514,10 @@ mod tests {
     fn fde_scan_continues_after_input_terminators_and_padding() {
         let section_addr = 0x1_0000_0000;
         let mut eh = Vec::new();
-        let first = append_cie_and_fde(&mut eh, section_addr, section_addr + 0x1000);
+        let first = append_cie_and_fde(&mut eh, 0x1000);
         // One input section's terminator followed by alignment padding.
         eh.extend_from_slice(&[0; 12]);
-        let second = append_cie_and_fde(&mut eh, section_addr, section_addr + 0x2000);
+        let second = append_cie_and_fde(&mut eh, 0x2000);
         eh.extend_from_slice(&0u32.to_le_bytes());
 
         assert_eq!(

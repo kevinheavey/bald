@@ -121,8 +121,14 @@ pub const LC_BUILD_VERSION: u32 = 0x32;
 pub const VERSION_MIN_CMD_SIZE: u32 = 16;
 
 /// The LC_VERSION_MIN_* command a final image carries instead of
-/// LC_BUILD_VERSION for this (platform, minimum OS), as ld64.lld picks it.
-pub fn version_min_command(platform: u32, minos: u32) -> Option<u32> {
+/// LC_BUILD_VERSION for this (platform, minimum OS), as ld64 picks it.
+/// Every arm64 image but a pre-12 iOS or tvOS device's carries
+/// LC_BUILD_VERSION: an arm64 simulator's LC_VERSION_MIN_* would name the
+/// device platform.
+pub fn version_min_command(platform: u32, minos: u32, arm64: bool) -> Option<u32> {
+    if arm64 && !matches!(platform, 2 | 3) {
+        return None;
+    }
     let (command, first_build_version) = match platform {
         1 => (0x24, 0x000a_0e00), // LC_VERSION_MIN_MACOSX before 10.14
         2 => (0x25, 0x000c_0000), // LC_VERSION_MIN_IPHONEOS before 12
@@ -157,6 +163,8 @@ pub const S_4BYTE_LITERALS: u32 = 0x3;
 pub const S_8BYTE_LITERALS: u32 = 0x4;
 pub const S_LITERAL_POINTERS: u32 = 0x5;
 pub const S_NON_LAZY_SYMBOL_POINTERS: u32 = 0x6;
+/// A section of lazily bound pointers, each named by the indirect symbol table.
+pub const S_LAZY_SYMBOL_POINTERS: u32 = 0x7;
 pub const S_SYMBOL_STUBS: u32 = 0x8;
 /// Zero-fill on demand for sections over 4 GiB; no file contents, like
 /// `S_ZEROFILL`.
@@ -745,14 +753,17 @@ mod version_min_tests {
     /// command, up to iOS and tvOS 13 and watchOS 6.
     #[test]
     fn simulators_get_their_device_command() {
-        assert_eq!(version_min_command(7, 0x000b_0000), Some(0x25));
-        assert_eq!(version_min_command(7, 0x000c_0000), Some(0x25));
-        assert_eq!(version_min_command(7, 0x000d_0000), None);
-        assert_eq!(version_min_command(8, 0x000b_0000), Some(0x2f));
-        assert_eq!(version_min_command(8, 0x000d_0000), None);
-        assert_eq!(version_min_command(9, 0x0005_0000), Some(0x30));
-        assert_eq!(version_min_command(9, 0x0006_0000), None);
-        assert_eq!(version_min_command(2, 0x000c_0000), None);
+        assert_eq!(version_min_command(7, 0x000b_0000, false), Some(0x25));
+        assert_eq!(version_min_command(7, 0x000c_0000, false), Some(0x25));
+        assert_eq!(version_min_command(7, 0x000d_0000, false), None);
+        assert_eq!(version_min_command(8, 0x000b_0000, false), Some(0x2f));
+        assert_eq!(version_min_command(8, 0x000d_0000, false), None);
+        assert_eq!(version_min_command(9, 0x0005_0000, false), Some(0x30));
+        assert_eq!(version_min_command(9, 0x0006_0000, false), None);
+        assert_eq!(version_min_command(2, 0x000c_0000, false), None);
+        // An arm64 simulator keeps LC_BUILD_VERSION; an old arm64 device does not.
+        assert_eq!(version_min_command(7, 0x000b_0000, true), None);
+        assert_eq!(version_min_command(2, 0x000b_0000, true), Some(0x25));
     }
 }
 

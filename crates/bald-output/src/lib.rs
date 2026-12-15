@@ -8,7 +8,7 @@ use bald_input_storage::LinkStorage;
 use bald_input_types::FileRef;
 use bald_layout_merge_types::MergeWritePlan;
 use bald_layout_placement::{shdr_size, sym_size};
-use bald_layout_types::{Layout, SymtabPlan};
+use bald_layout_types::Layout;
 use bald_output_apply_eh::{EhLayout, write_eh_frame};
 use bald_output_apply_types::{Job, JobGap, JobSpan};
 use bald_output_build::DebugBlob;
@@ -205,7 +205,19 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
         .as_ref()
         .and_then(|d| d.layout.auth_relr.as_ref())
         .is_some_and(|state| state.section.is_some());
-    let early_digest_discard = hash_id && mode.streaming_write() && !image_edits.outside_code() && !auth_edits;
+    // A REL target's dynamic addends are stored into copied bytes after the
+    // copy (`RelAddends::apply`): no chunk is final when its copy is done.
+    // Nor is one that memory-tag patching rewrites after the copy.
+    let memtag = layout.dynamic.info.as_ref().is_some_and(|info| info.layout.memtag_globals.is_some());
+    let early_hashable =
+        hash_id && !image_edits.outside_code() && !auth_edits && !memtag && layout.target.arch.uses_rela();
+    let early_digest_discard = early_hashable && mode.streaming_write();
+    // A reused output's copy, whose jobs also clear the gaps between them,
+    // hashes each chunk as its last writer finishes too, while its bytes are
+    // still in cache; a separate pass reread all of ruff's 157 MB image. It
+    // keeps the pages: dropping them beside the copy contends on the file's
+    // dirty-page lock.
+    let early_digest = early_digest_discard || (early_hashable && mode.reused && !compare_reused);
     // An `--incremental` link's room after its debug sections is a hole.
     let rooms = if layout.image.incremental.enabled() {
         bald_layout_unloaded::rooms(&layout.sections.outsecs, &layout.sections.order, symtab_off)
@@ -217,7 +229,7 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
     }
     let zero_chunks = bald_output_digest::whole_chunks(&rooms, boundary_chunk);
     let early_partials: Vec<EarlyPartial> =
-        if early_digest_discard { (0..boundary_chunk).map(|_| EarlyPartial::new(None)).collect() } else { Vec::new() };
+        if early_digest { (0..boundary_chunk).map(|_| EarlyPartial::new(None)).collect() } else { Vec::new() };
 
     let content_view = bald_parallel_write::SharedMut::new(content);
     let dyn_side = |par: &bald_par::Par| -> Result<bald_output_plt::RelAddends> {
@@ -297,9 +309,10 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
                         prepared_covers_output: mode.prepared_covers_output,
                         retained_merge_bytes: mode.retained_merge_bytes,
                     },
-                    early_digest: early_digest_discard.then_some(bald_output_content_gate::EarlyDigest {
+                    early_digest: early_digest.then_some(bald_output_content_gate::EarlyDigest {
                         boundary_chunk,
                         early_partials: &early_partials,
+                        drop_pages: early_digest_discard,
                     }),
                 },
                 debug_blobs: content_plan.debug_blobs,
@@ -388,7 +401,7 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
                         prepared,
                         (cache, reuse.map(|reuse| reuse.session.as_ref())),
                     );
-                    let redo = image_edits.redigest(layout).filter(|_| early_digest_discard);
+                    let redo = image_edits.redigest(layout).filter(|_| early_digest);
                     for chunk in redo.map_or(0..0, |r| r.start / DIGEST_CHUNK..r.end.div_ceil(DIGEST_CHUNK)) {
                         if let Some(partial) = early_partials.get(chunk) {
                             partial.with(|partial| *partial = None);
@@ -421,7 +434,7 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
                     content_res = Err(error);
                 }
                 let partials = (hash_id && content_res.is_ok() && dyn_eh_res.is_ok()).then(|| {
-                    if early_digest_discard {
+                    if early_digest {
                         par.into_iter(0..boundary_chunk)
                             .map(|chunk| {
                                 early_partials[chunk].with(Option::take).unwrap_or_else(|| {
@@ -431,13 +444,16 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
                                     let start = chunk * DIGEST_CHUNK;
                                     let bytes = &content[start..start + DIGEST_CHUNK];
                                     let partial = digest_chunk_partial(chunk, bytes);
+                                    // Only a streaming write drops its pages here.
                                     #[cfg(target_os = "linux")]
-                                    unsafe {
-                                        libc::madvise(
-                                            bytes.as_ptr() as *mut libc::c_void,
-                                            bytes.len(),
-                                            libc::MADV_DONTNEED,
-                                        );
+                                    if early_digest_discard {
+                                        unsafe {
+                                            libc::madvise(
+                                                bytes.as_ptr() as *mut libc::c_void,
+                                                bytes.len(),
+                                                libc::MADV_DONTNEED,
+                                            );
+                                        }
                                     }
                                     partial
                                 })
@@ -509,15 +525,14 @@ fn write_inner(
         retained_merge_bytes,
     );
     let streaming_write = route.is_some();
-    let ordered_chunk_bytes = route.map(|route| route.ordered_chunk_bytes);
-    let giant_write = route.is_some_and(|route| route.giant);
     // `-s` drops the static symbol tables' headers too, as GNU ld and lld
     // do, unless --emit-relocs sections still link to `.symtab`.
     let symbol_tables = !strip || !layout.relocations.emit_relocs.is_empty();
     let section_names =
         bald_output_tail::section_names(&layout.sections.outsecs, &layout.sections.order, symbol_tables);
 
-    let SymtabPlan { local_chunks, global_syms, local_globals, .. } = &layout.symbols.symtab;
+    let local_chunks = &layout.symbols.symtab.local_chunks;
+    let (global_syms, local_globals) = layout.symbols.symtab.globals();
 
     // Independent startup jobs share one join: the small name-byte reduction
     // over layout's already-gathered symbols and output-file open/rename-aside.
@@ -547,9 +562,7 @@ fn write_inner(
                     && matches!(layout.target.arch, bald_elf_types::Arch::X86_64 | bald_elf_types::Arch::X86),
                 merge_writes: &layout.sections.merge_writes,
                 prepared_output,
-                ordered_chunk_bytes,
-                streaming_write,
-                giant_write,
+                streaming: route,
             },
         )
     };

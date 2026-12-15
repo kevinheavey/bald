@@ -297,6 +297,20 @@ fn write_unwind(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
     let Some(UnwindInput { section, personality_indices, base }) = input.unwind else {
         return Ok(());
     };
+    // An incremental image leaves slack after each object's frames: pad it
+    // so walking the section reaches the frames past it.
+    if let Some(section) = (input.sections.iter())
+        .find(|section| section.is_section(bald_macho_types::SectionKind::EhFrame) && !section.zerofill)
+        .filter(|section| section.parts.len() > 1)
+    {
+        let mut starts: Vec<usize> = section.parts.iter().map(|&(_, offset)| offset as usize).collect();
+        starts.sort_unstable();
+        starts.dedup();
+        let offset = section.offset as usize;
+        if let Some(bytes) = input.output.get_mut(offset..offset.saturating_add(section.extent.allocated() as usize)) {
+            bald_macho_unwind::pad_contribution_gaps(bytes, &starts);
+        }
+    }
     // pc_begin is meaningful only after relocation, so read FDEs from the
     // output __eh_frame section rather than the original objects.
     let fde_offsets: Vec<Fde> = input
@@ -318,7 +332,7 @@ fn write_unwind(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
         par,
         input.output,
         &bald_macho_unwind_write::UnwindInfoInputs {
-            arch: input.arch,
+            arch: input.arch.as_64().context("compact unwind requires a 64-bit target")?,
             unwind_sec: section,
             out_secs: input.sections,
             placements: input.placements,

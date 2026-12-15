@@ -4,31 +4,60 @@ use anyhow::{Context, Result, bail, ensure};
 use bald_input_archive::display_name as member;
 use bald_wasm_binary::binary::Reader;
 pub mod pending;
+use bald_llvm_wasm_metadata::wasm_metadata::Metadata;
 use bald_wasm_sections::Sections;
+
+enum Providers<'a> {
+    Native(Vec<&'a str>),
+    Bitcode(Metadata<'a>),
+    // The LTO input list now owns this member's metadata.
+    Selected,
+}
 
 pub struct Lazy<'a> {
     pub name: &'a str,
     pub bytes: &'a [u8],
-    pub definitions: Vec<&'a str>,
-    pub bitcode_metadata: Option<bald_llvm_wasm_metadata::wasm_metadata::Metadata<'a>>,
+    providers: Providers<'a>,
 }
 impl<'a> Lazy<'a> {
-    pub fn bitcode(
-        name: &'a str,
-        bytes: &'a [u8],
-        metadata: bald_llvm_wasm_metadata::wasm_metadata::Metadata<'a>,
-    ) -> Result<Self> {
+    pub fn bitcode(name: &'a str, bytes: &'a [u8], metadata: Metadata<'a>) -> Result<Self> {
         for (name, flags) in &metadata.symbols {
             if !matches!(flags & 0x700, 0x400 | 0x500) {
                 std::str::from_utf8(name)?;
             }
         }
-        Ok(Self { name, bytes, definitions: Vec::new(), bitcode_metadata: Some(metadata) })
+        Ok(Self { name, bytes, providers: Providers::Bitcode(metadata) })
+    }
+    pub fn native_definitions(&self) -> &[&'a str] {
+        match &self.providers {
+            Providers::Native(names) => names,
+            Providers::Bitcode(_) | Providers::Selected => &[],
+        }
+    }
+    pub fn is_native(&self) -> bool {
+        matches!(self.providers, Providers::Native(_))
+    }
+    pub fn bitcode_metadata(&self) -> Option<&Metadata<'a>> {
+        match &self.providers {
+            Providers::Bitcode(metadata) => Some(metadata),
+            Providers::Native(_) | Providers::Selected => None,
+        }
+    }
+    /// Admission consumes the validated metadata once. An unsuccessful LTO
+    /// insertion aborts this link attempt, like other input errors.
+    pub fn select_bitcode(&mut self) -> Result<Metadata<'a>> {
+        match std::mem::replace(&mut self.providers, Providers::Selected) {
+            Providers::Bitcode(metadata) => Ok(metadata),
+            other @ (Providers::Native(_) | Providers::Selected) => {
+                self.providers = other;
+                bail!("expected unselected archive bitcode")
+            }
+        }
     }
     pub fn definitions(&self) -> impl Iterator<Item = &str> {
-        self.definitions.iter().copied().chain(
-            self.bitcode_metadata
-                .iter()
+        self.native_definitions().iter().copied().chain(
+            self.bitcode_metadata()
+                .into_iter()
                 .flat_map(|m| &m.symbols)
                 .filter(|(_, flags)| !matches!(flags & 0x700, 0x400 | 0x500))
                 .map(|(name, _)| std::str::from_utf8(name).expect("validated bitcode definition")),
@@ -111,7 +140,7 @@ impl<'a> Lazy<'a> {
         }
         ensure!(found, "{}: archive member lacks linking metadata", member(name));
         ensure!(width.matches(), "memory width mismatch");
-        Ok(Self { name, bytes, definitions, bitcode_metadata: None })
+        Ok(Self { name, bytes, providers: Providers::Native(definitions) })
     }
 }
 

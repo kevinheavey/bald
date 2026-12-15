@@ -4,10 +4,6 @@ use std::path::{Path, PathBuf};
 
 const MAIN: &str = ".text\n.globl _main\n_main:ret\n";
 
-fn archive(members: &[&Path]) -> PathBuf {
-    llvm_archive(&members[0].with_extension("a"), members)
-}
-
 #[test]
 fn library_object_names_are_searched_verbatim() {
     let Some(t) = crate::support::macos11_fixture() else { return };
@@ -33,7 +29,7 @@ fn objc_does_not_force_load_metadata_only_members() {
         for section in ["__cfstring", "__objc_methname", "__objc_imageinfo"] {
             // The missing reference makes an unwanted extraction observable.
             let obj = t.asm(arch, &format!(".section __DATA,{section}\n.quad _missing\n"));
-            let archive = archive(&[&obj]);
+            let archive = llvm_archive(&obj.with_extension("a"), &[&obj]);
             for reference in [false, true] {
                 t.link_ok(arch, reference, &[&main, &archive], &["-dylib", "-ObjC"]);
             }
@@ -46,7 +42,7 @@ fn objc_does_not_force_load_metadata_only_members() {
                      .section __DATA,{section},regular,no_dead_strip\n.quad _OBJC_CLASS_$_Fixture\n"
                 ),
             );
-            let archive = archive(&[&obj]);
+            let archive = llvm_archive(&obj.with_extension("a"), &[&obj]);
             for reference in [false, true] {
                 let (image, _) = t.link_ok(arch, reference, &[&main, &archive], &["-dylib", "-ObjC"]);
                 assert!(image.has("_OBJC_CLASS_$_Fixture"), "{arch} {section} reference={reference}");
@@ -79,7 +75,7 @@ fn mixed_archives_keep_native_members_force_loaded() {
             ".text\n.globl _native,_OBJC_CLASS_$_Fixture\n_native:\n_OBJC_CLASS_$_Fixture:ret\n\
              .section __DATA,__objc_classlist,regular,no_dead_strip\n.quad _native\n",
         );
-        let archive = archive(&[&native, &bitcode]);
+        let archive = llvm_archive(&native.with_extension("a"), &[&native, &bitcode]);
         let path = archive.to_str().unwrap();
         for mode in [&["-ObjC"][..], &["-all_load"], &["-force_load", path]] {
             let inputs: &[&Path] = if mode.len() == 2 { &[&main] } else { &[&main, &archive] };

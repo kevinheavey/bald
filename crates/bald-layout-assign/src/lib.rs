@@ -716,13 +716,15 @@ pub fn assign_addresses<'link>(
     let mut values = Vec::with_capacity(per_file.len());
     let mut symbol_flags = Vec::with_capacity(per_file.len());
     let mut local_chunks: Vec<SymChunk<'link>> = Vec::with_capacity(if prep.emit_symtab { per_file.len() } else { 0 });
-    let mut local_idxs = Vec::with_capacity(if prep.emit_symtab { per_file.len() } else { 0 });
+    let mut local_idxs: Vec<&'link [u32]> = Vec::with_capacity(if prep.record_origins { per_file.len() } else { 0 });
     for file in per_file {
         values.push(file.values);
         symbol_flags.push(file.symbol_flags);
         if prep.emit_symtab {
             local_chunks.push(file.local_symbols);
-            local_idxs.push(file.local_indices);
+            if prep.record_origins {
+                local_idxs.push(file.local_indices);
+            }
         }
     }
     if options.unique_locals {
@@ -754,12 +756,16 @@ pub fn assign_addresses<'link>(
         )];
         // SAFETY: metadata teardown never reads the retained symbol names.
         local_chunks.push(unsafe { storage.retain_borrowed(boundary) }.as_slice());
-        local_idxs.push(&[]);
+        if prep.record_origins {
+            local_idxs.push(&[]);
+        }
     }
     if prep.emit_symtab && !metadata_locals.is_empty() {
         // SAFETY: names are static literals and retained records live with the link.
         local_chunks.push(unsafe { storage.retain_borrowed(metadata_locals) }.as_slice());
-        local_idxs.push(&[]);
+        if prep.record_origins {
+            local_idxs.push(&[]);
+        }
     }
     let mut global_syms = global_syms;
     if prep.emit_symtab && target.arch == bald_elf_types::Arch::Sparc64 {
@@ -779,7 +785,7 @@ pub fn assign_addresses<'link>(
             storage,
             &mut global_syms,
             &mut local_chunks[file],
-            &mut local_idxs[file],
+            local_idxs.get_mut(file).unwrap_or(&mut &[][..]),
             options.sections.emit_relocs,
         );
     }
@@ -828,9 +834,19 @@ pub fn assign_addresses<'link>(
     if let Some(section_syms) = section_syms {
         // SAFETY: metadata teardown drops owned containers without reading borrowed input.
         local_chunks.push(unsafe { storage.retain_borrowed(section_syms) }.as_slice());
-        local_idxs.push(&[]);
+        if prep.record_origins {
+            local_idxs.push(&[]);
+        }
     }
     let debug = bald_layout_debug_unwrap::tables(&file_symbol_context, &values, &symbol_flags);
+    let origins = if prep.record_origins {
+        Some(
+            bald_layout_types::SymOrigins::new(local_idxs, global_origins, local_chunks.len(), global_syms.len())
+                .context("origin counts do not match the symbol table")?,
+        )
+    } else {
+        None
+    };
     finish(FinishInputs {
         script_syms: &symbols.script_syms,
         diagnostics,
@@ -843,8 +859,7 @@ pub fn assign_addresses<'link>(
         local_chunks,
         global_syms,
         local_globals,
-        local_idxs,
-        global_origins,
+        origins,
         emit_relocs,
         debug,
         values,

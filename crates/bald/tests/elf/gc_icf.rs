@@ -998,8 +998,10 @@ fn icf_target_fields_keep_registers_and_implicit_addends() {
         let obj = t.path("fields.o");
         Command::new("clang").args(["-target", target, "-c"]).arg(src).arg("-o").arg(&obj).checked_output();
         t.objects.push(obj);
+        // GNU mode links for the host's x86-64 emulation unless told otherwise.
+        let emulation: &[&str] = if backend == "x86" { &["-m", "elf_i386"] } else { &[] };
         for threads in ["--threads=1", "--threads=4"] {
-            let image = t.link_ok(&["--icf=all", "-e", "a", threads]);
+            let image = t.link_ok(&[emulation, &["--icf=all", "-e", "a", threads]].concat());
             let addresses = sym_addrs_opt(&image, &["a", "b", "c"]);
             let clone = sole_survivor(&addresses, &[0, 2], &format!("{target}: clones not folded"));
             assert_ne!(clone, kept(&addresses, 1, target), "{target}: different register/addend folded");

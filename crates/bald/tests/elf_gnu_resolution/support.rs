@@ -480,13 +480,13 @@ impl LtoCase {
     }
 
     /// COMMON probes are optional for claim-file-v2 and retained by legacy hooks.
-    pub(crate) fn check_probe(&self, out: &str, args: &[&str], known: &[&str]) -> String {
+    pub(crate) fn check_probe(&self, out: &str, args: &[&str], known: &[&str; 2]) -> String {
         let gnu = self.link_and_run("gnu", "gcc", &format!("{out}.gnu"), args);
         assert!(known.contains(&gnu.as_str()), "GNU probe behavior changed ({out}): {gnu:?}");
         // The last is GCC's claim-file-v2 result: an archive member only
         // inspected for a COMMON contributes nothing, as without LTO. Bald
         // gives it with either hook (GNU ld PR 32083).
-        let expected = known.last().unwrap();
+        let [_, expected] = known;
         let bald = self.link_and_run("bald", "gcc", &format!("{out}.bald"), args);
         if bald == *expected { String::new() } else { format!("{out}: expected {expected:?}, bald gave {bald:?}") }
     }

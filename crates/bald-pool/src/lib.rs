@@ -633,10 +633,15 @@ pub fn direct_startup_wait(short_search: bool, workers: usize) -> StartupWait {
     }
 }
 
-impl StartupWait {
+#[derive(Clone, Copy)]
+enum GateWait {
+    Park,
+    Backoff,
+}
+
+impl GateWait {
     fn wait(self, ready: &bald_par::Once<()>) {
         match self {
-            Self::WorkerIdle => unreachable!("worker idle startup does not use a gate"),
             Self::Park => {
                 ready.wait();
             }
@@ -668,18 +673,24 @@ pub fn build_seeded(
 ) -> Result<rayon::ThreadPool, rayon::ThreadPoolBuildError> {
     let builder = bald_execution::builder(builder);
     let use_caller = use_caller && !bald_execution::embedded() && rayon::current_thread_index().is_none();
-    let startup = (use_caller && builder.get_num_threads() > 32 && !matches!(startup_wait, StartupWait::WorkerIdle))
-        .then(|| StartupGuard(std::sync::Arc::new(bald_par::Once::new())));
+    let gated = match startup_wait {
+        StartupWait::WorkerIdle => None,
+        StartupWait::Park => Some(GateWait::Park),
+        StartupWait::Backoff => Some(GateWait::Backoff),
+    };
+    let startup = gated
+        .filter(|_| use_caller && builder.get_num_threads() > 32)
+        .map(|wait| (StartupGuard(std::sync::Arc::new(bald_par::Once::new())), wait));
     let seed = seed.map(|seed| std::sync::Arc::new(bald_par::Mutex::new((builder.get_num_threads(), Some(seed)))));
     let builder = if seed.is_some() || startup.is_some() {
         let worker_seed = seed.clone();
-        let ready = startup.as_ref().map(|guard| guard.0.clone());
+        let ready = startup.as_ref().map(|(guard, wait)| (guard.0.clone(), *wait));
         builder.start_handler(move |index| {
             if let Some(seed) = &worker_seed {
                 install_seed(seed, index);
             }
-            if let Some(ready) = &ready {
-                startup_wait.wait(ready);
+            if let Some((ready, wait)) = &ready {
+                wait.wait(ready);
             }
         })
     } else {

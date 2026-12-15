@@ -158,8 +158,8 @@ fn append_symbols<'link>(
     }
     let symtab = &mut layout.symbols.symtab;
     for symbols in chunks {
-        if symtab.local_idxs.len() == symtab.local_chunks.len() && !symtab.local_idxs.is_empty() {
-            symtab.local_idxs.push(&[]);
+        if let Some(origins) = &mut symtab.origins {
+            origins.append_synthetic();
         }
         // SAFETY: metadata teardown drops owned containers without reading borrowed input.
         symtab.local_chunks.push(unsafe { storage.retain_borrowed(symbols) }.as_slice());

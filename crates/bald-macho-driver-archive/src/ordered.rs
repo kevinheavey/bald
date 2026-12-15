@@ -11,7 +11,26 @@ pub struct Inputs<'a> {
     pub forced: &'a [bool],
 }
 
-pub fn extract(input: Inputs<'_>, roots: &[usize], mut cause: impl FnMut(usize, usize)) -> Result<Vec<usize>> {
+/// Only the loaded-bit transition schedules a finish, so the private sequence
+/// contains each node once. Consume it to separate members from eager reads.
+pub struct LoadOrder {
+    nodes: Vec<usize>,
+    eager: usize,
+}
+
+impl LoadOrder {
+    pub(crate) fn take<T>(self, members: &mut [Option<T>]) -> (Vec<T>, Vec<usize>) {
+        let selected = self
+            .nodes
+            .iter()
+            .filter_map(|node| node.checked_sub(self.eager))
+            .map(|i| members[i].take().expect("first load owns the member"))
+            .collect();
+        (selected, self.nodes)
+    }
+}
+
+pub fn extract(input: Inputs<'_>, roots: &[usize], mut cause: impl FnMut(usize, usize)) -> Result<LoadOrder> {
     let mut state = IdState::new(input.definers.len())?;
     for &id in roots {
         state.reference(id)?;
@@ -76,5 +95,16 @@ pub fn extract(input: Inputs<'_>, roots: &[usize], mut cause: impl FnMut(usize, 
             }
         }
     }
-    Ok(result)
+    Ok(LoadOrder { nodes: result, eager })
+}
+
+#[test]
+fn forced_and_referenced_member_is_consumed_once_in_read_order() {
+    let objects = [(vec![], vec![0])];
+    let members = [Some(Symbols { defined: vec![0], undefined: vec![] })];
+    let input = Inputs { objects: &objects, members: &members, order: &[1, 0, 1], definers: &[0], forced: &[true] };
+    let order = extract(input, &[0], |_, _| {}).unwrap();
+    let (selected, nodes) = order.take(&mut [Some(7)]);
+    assert_eq!(selected, [7]);
+    assert_eq!(nodes, [1, 0]);
 }

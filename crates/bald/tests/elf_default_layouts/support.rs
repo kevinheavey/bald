@@ -21,10 +21,10 @@ pub(crate) fn assemble(dir: &Path, name: &str, source: &str) -> PathBuf {
     obj
 }
 
-pub(crate) fn assemble_with(t: &TestDir, tool: &[&str], name: &str, source: &str) -> PathBuf {
+pub(crate) fn assemble_with(t: &TestDir, tool: &str, flags: &[&str], name: &str, source: &str) -> PathBuf {
     let src = t.write(&format!("{name}.s"), source);
     let obj = t.path(&format!("{name}.o"));
-    Command::new(tool[0]).args(&tool[1..]).input_output(&src, &obj).checked_output();
+    Command::new(tool).args(flags).input_output(&src, &obj).checked_output();
     obj
 }
 

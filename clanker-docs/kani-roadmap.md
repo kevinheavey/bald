@@ -225,6 +225,11 @@ that share a baseline together and chooses the fewest runners within two
 minutes of the fastest estimated plan. The slowest job must also fit the
 time estimate for the previous split of six suites or five cases per job.
 
+The 175 suites without individual estimates averaged 22 and 20 seconds in
+Actions runs 49621559645 and 49626612068. The planner now budgets 20 seconds
+for each. On the full catalog the updated estimates move one of the 18
+runners to mutation replay, giving ten proof jobs and eight replay jobs.
+
 Within a shard, `--parallel` groups up to four small suites in one Kani
 invocation. Only suites in `SHARED_RUN` are eligible. Required witness
 counts still force a separate invocation. Across ten local groups from
@@ -239,17 +244,27 @@ single revision, dispatch **Kani proofs** with mutation replay enabled.
 For full reviews and large batches that would fill all 18 runners, the
 planner tries every split between proof and mutation jobs and minimizes
 the longest estimated job. It compares packing by total replay time
-with counting exclusive replays twice since they occupy both workers.
-Each runner's estimate adds exclusive replay time to the slower worker's
+with charging exclusive replays once per worker since they occupy the whole runner.
+Each runner's estimate adds exclusive replay time to the slowest worker's
 load. Proof-only sweeps keep nine jobs. In runs 49110011036 and
 49113448224 the proofs used 250–269 runner minutes and the mutations
 245–248. With six proof jobs and twelve mutation jobs, the slowest proof
 job took 68–71 minutes while every mutation job finished in under 29 minutes.
-CI uses `--parallel` to replay independent mutations in two copies of
-the same archive, each with a separate Cargo target directory. Cases
-sharing a baseline stay on one worker. Response expansion, PDB MSF,
+CI uses `--parallel` to replay independent mutations in up to three copies of
+the same archive, each with a separate Cargo target directory. Workers
+take the next harness from a shared queue, longest estimate first. Each
+worker runs all edits sharing that baseline. Response expansion, PDB MSF,
 GNU lookup, Wasm type and PE exclusion replays run alone to limit peak
 memory. Local replay remains serial unless requested.
+
+On two sets of four local CPUs, going from two to three workers reduced
+replay time for the same 14 mutations from 276 to 247 seconds and from
+362 to 286 seconds. All 14 failed at the same assertions in every run.
+Peak sampled resident memory across workers rose from 5.2 to 5.8 GiB.
+
+With three workers on four local CPUs, the shared queue reduced replay
+time from 301 to 261 seconds for X130–X150 and from 373 to 335 seconds
+for X70–X90. All 42 mutations failed at the same assertions.
 
 The Kani matrix loads Ubuntu's minimal TCMalloc for the assigned checks
 only. In paired local runs with four logical CPUs per process, the
@@ -276,11 +291,20 @@ On Linux with Kani 0.68, MiniSat without SAT preprocessing reduced
 verification time for X196 from 333 to 251 seconds and X213 from 259
 to 172 seconds. Both retained their witness counts (7 and 6), and both
 mutations still triggered the expected assertion. Peak memory fell by
-about 2 GiB per harness. The parse-b suite runs two checks at a time.
+about 2 GiB per harness.
 For parse-a, four MiniSat workers reduced two local runs from 304 and
 271 seconds to 264 and 248 seconds. All 17 assertion and witness reports
 matched. The X121 replay still caught the mutation, in 116 seconds
 including the baseline, down from 132.
+
+Seven parse-b harnesses now fail if a handler displays a backtrace,
+keeping symbol resolution out of their verification inputs. The eight
+proofs took 168 seconds on four logical CPUs with three workers, down
+from 335 before these changes. On another four CPUs, the updated
+proofs took 293 seconds with two workers and 221 with three. Peak
+sampled memory rose from 3.4 to 4.7 GiB in that comparison. All 20
+witnesses remained reachable. Making `-z now` clear the binding flag
+failed the loader keyword assertion.
 
 Keep the report-value scan after the fixed `-z` keywords. An earlier
 scan made CBMC run out of memory on `lld_z_pair_transition` in Actions
@@ -290,8 +314,41 @@ two local runs, with peak memory near 2.5 GiB.
 
 The same solver reduced the local response suite from 1,533 to 817
 seconds with identical assertion and witness counts on all 19 proofs.
-All 19 response mutations were caught. Keep those proofs serial since
-a single replay can still use 5 GiB.
+All 19 response mutations were caught. With TCMalloc and four logical
+CPUs, two workers reduced proof time from 644 to 334 seconds. A repeat
+through the CI command took 362 seconds. Assertion and witness counts
+matched for all 19 harnesses in all three runs. Peak sampled resident
+memory across verifier processes rose from 7.6 GiB to 9.3 and 9.7 GiB.
+Keep the two-worker cap and run response mutations alone.
+
+On Actions, the response suite took 522 seconds in run 49653928728
+after enabling two workers, down from 919 in run 49640437227. Of the
+response proofs, only DRV3.cli and DRV3.native produced substantially
+smaller verifier inputs when backtrace formatting was replaced by a
+panic. Replaying those two mutations with their clean baselines took
+126 seconds locally, down from 222. Both still failed at the expected
+assertions.
+
+The PE and Mach-O option proofs check parser state and diagnostics
+without displaying a backtrace. In 18 harnesses, replace the backtrace
+formatter with a panic so any attempt to use it fails verification.
+This excludes symbol resolution from the generated checks. Keep the
+original loop bounds. A blanket bound of 24 pushed the PE splitter
+experiment past 12 GiB before it was stopped.
+
+With four local CPUs and TCMalloc, all ten PE proofs finished in 438
+seconds. The original loop discovery and first six proofs alone took
+over 710 seconds. The last four picked up the change on recompilation,
+so the planner uses the first group as a conservative baseline. The
+original hosted suite took 850 seconds in run 49653928728.
+
+The ten Mach-O proofs took 362 seconds before the change and 205
+afterward. Allowing two compiler processes and three verifier workers
+reduced that to 143 seconds. A second comparison on four other CPUs
+took 144 and 106 seconds. Sampled peak memory fell from 6.5 to 3.1 GiB
+in the first comparison. All five PE and 14 Mach-O witnesses remained
+reachable. Inverting the PE NX flag and ignoring the Mach-O flat
+namespace switch each failed the corresponding state assertion.
 
 On four local CPUs, the resolver extraction, veneer, ENDBR, Wasm table
 and AArch64 memory tagging suites together took 814 seconds with the
@@ -301,10 +358,35 @@ to 2,107 seconds in total, including clean baselines. All were caught.
 Keep the five PE address proofs in separate binaries. Combining them
 saved 61 seconds out of 1,154 but raised peak RSS from 3.0 to 7.9 GiB.
 
+Using MiniSat without SAT preprocessing also reduced local times for PDB
+type indices (106 to 55 seconds), veneer bins (149 to 116) and merge
+bounds (99 to 81). All seven harnesses retained their assertion and
+cover counts. The largest sampled sum of resident memory across a suite's
+processes fell from 6.1 to 3.1 GiB. The five mutation replays fell from
+802 to 612 seconds combined and all five failed at the same assertions.
+Keep the default solver for call
+graph sorting. It finished in 101 seconds and both MiniSat trials were
+still running when stopped after 223 seconds.
+
 For the ELF loader string and native output conflict proofs, using
 explicit arrays without SAT preprocessing reduced local suite times
 from 510 to 391 seconds and 247 to 231 seconds, respectively. All
 43,872 property results matched, including 18 named witnesses.
+
+With `--parallel`, these two suites use four Kani workers after Cargo
+compiles up to two test binaries at a time. Kani's terse output omits witness
+descriptions, so the runner checks a temporary JSON report for complete
+results and all 18 required witnesses. On four local CPUs with TCMalloc,
+the suites together took 671 seconds with one worker, 442 with two and
+376 with four. All 43,884 property results matched across the three runs.
+Peak sampled resident memory for the loader suite rose from 3.6 to 5.4 GiB.
+
+On four logical CPUs, failing on backtrace formatting reduced the
+loader-string suite from 228 to 166 seconds and the native argument
+suite from 195 to 135 seconds. Compiling in pairs brought those times
+to 144 and 100 seconds. The ten harnesses retained their assertion
+counts and all 18 named witnesses. Dropping a filter and changing a
+diagnostic byte failed the corresponding assertions in separate runs.
 
 ## Verification runs
 
@@ -1055,7 +1137,7 @@ the fraction of all bugs ruled out.
 
 | ID | Tier | State | Production code | Kani evidence | Claim and completion test |
 | --- | --- | --- | --- | --- | --- |
-| MEM1 | S | Sufficient | [parallel-write::par_flatten](../crates/bald-parallel-write/src/lib.rs#L287) | [three_parts_move_each_token_to_its_serial_position](../crates/bald-parallel-write/src/proofs.rs#L7) | Check the actual split and move schedule for three parts of lengths 0–3. Each input element must move exactly once to its serial offset and every exposed slot must be written. Track ownership with distinct tokens. Check non-Copy drops in a separate Rust test. |
+| MEM1 | S | Sufficient | [parallel-write::par_flatten](../crates/bald-parallel-write/src/lib.rs#L314) | [three_parts_move_each_token_to_its_serial_position](../crates/bald-parallel-write/src/proofs.rs#L7) | Check the actual split and move schedule for three parts of lengths 0–3. Each input element must move exactly once to its serial offset and every exposed slot must be written. Track ownership with distinct tokens. Check non-Copy drops in a separate Rust test. |
 | MEM2 | S | Sufficient | [layout-assign-symbols::compact_global_records](../crates/bald-layout-assign-symbols/src/lib.rs#L59) | [optional_records_preserve_order_and_origin](../crates/bald-layout-assign-symbols/src/proofs.rs#L7) | A missing slot or mismatched origin changes a symbol. Specialize the chunk size to two. With four optional records and a permutation, prove a stable local-first partition, exact local count, unique writes and matching origin identities in both recording modes. |
 | MEM3 | S | Sufficient | [input-relocations::install](../crates/bald-input-relocations/src/lib.rs#L100) | [installed_prefix_and_replacement_preserve_section_identity](../crates/bald-input-relocations/tests/proofs/lib.rs#L13) | Track the one-based slot table and initialized prefix for three sections in arbitrary valid order. Only installed sections may read rows, including after replacing one table. Check duplicate rejection at the caller before entering the unchecked prefix conversion. |
 | MEM4 | S | Sufficient | [elf-crel::compact_rows](../crates/bald-elf-crel/src/table.rs#L84) | [accumulated_fields_maximum_and_fallback](../crates/bald-elf-crel/src/proofs.rs#L47) · [both_vectors_publish_only_complete_tables](../crates/bald-elf-crel/src/proofs.rs#L149) | Extend field arithmetic to two complete compact rows and every truncated suffix. On success each exposed slot must be initialized exactly once and agree with the full-width decoder. On fallback or error no partially filled compact view may escape. Repeat for the full vector before length publication. |
@@ -1112,7 +1194,7 @@ the fraction of all bugs ruled out.
 | PE4 | S | Sufficient | [pe-incr-reserve::reserve](../crates/bald-pe-incr-reserve/src/lib.rs#L39) | [aligned_tail_translation](../crates/bald-pe-incr-reserve/src/proofs.rs#L2) · [all_consumers_receive_one_aligned_shift](../crates/bald-pe-incr-reserve/src/proofs.rs#L75) | The shift helpers leave alias propagation open. Model one raw prefix, a virtual tail, a COMMON and an alias. Verify section extent, unchanged raw positions and consistent aligned movement at every consumer of the shift. |
 | PE5 | A | Sufficient | [pe-gnu-reach::truncated](../crates/bald-pe-gnu-reach/src/lib.rs#L70) | [relative_write_is_exact_or_unchanged](../crates/bald-pe-gnu-reach/src/proofs.rs#L3) · [disp32_wraps_before_addend_but_addr32nb_checks_both](../crates/bald-pe-gnu-reach/src/proofs.rs#L35) | Cover the distinct i386 wrap and AMD64 absolute ADDR32NB rules with independent wide arithmetic. Include an undefined weak target, a cancelling addend and sums just outside each limit. |
 | PE6 | A | Sufficient | [pe-incr-ordered-record::runs](../crates/bald-pe-incr-ordered-record/src/ordinary.rs#L7) | [maximal_consecutive_runs](../crates/bald-pe-incr-ordered-record/src/ordinary/proofs.rs#L3) · [every_ordered_cut_is_maximal](../crates/bald-pe-incr-ordered-record/src/ordinary/proofs.rs#L62) | The first run proof fixes three starts. Walk the entire fold of four ordered ranges with varying starts, owners and flags. Compare every cut with a maximal chain, including a 64 or 65 byte gap after a nested range. |
-| PE7 | A | Sufficient | [pe-write-plan::section_at_rva](../crates/bald-pe-write-plan/src/lib.rs#L814) | [earliest_numbered_section](../crates/bald-pe-write-plan/src/proofs.rs#L3) | Among three sections with arbitrary u64 geometry and ordinal, check the lowest containing base and first tie, ignoring unnumbered sections. The comparison uses widened half-open endpoints. |
+| PE7 | A | Sufficient | [pe-write-plan::section_at_rva](../crates/bald-pe-write-plan/src/lib.rs#L816) | [earliest_numbered_section](../crates/bald-pe-write-plan/src/proofs.rs#L3) | Among three sections with arbitrary u64 geometry and ordinal, check the lowest containing base and first tie, ignoring unnumbered sections. The comparison uses widened half-open endpoints. |
 | PE8 | S | Sufficient | [pe-gnu-reach::apply_relative](../crates/bald-pe-gnu-reach/src/lib.rs#L42) | [relative_write_is_exact_or_unchanged](../crates/bald-pe-gnu-reach/src/proofs.rs#L3) | In an eight-byte image, arbitrary site, target, field offset and kind. Check the exact signed value for all six GNU fast-path forms and every byte unchanged on refusal. |
 | PDB1 | S | Sufficient | [pdb-msf-write::allocate_blocks](../crates/bald-pdb-msf-write/src/write.rs#L51) | [runs_agree_with_scalar_pages](../crates/bald-pdb-msf-write/src/write/proofs.rs#L3) · [sixteen_pages_follow_free_ordinals](../crates/bald-pdb-msf-write/src/write/proofs.rs#L138) · [seventeen_pages_follow_free_ordinals](../crates/bald-pdb-msf-write/src/write/proofs.rs#L145) | Compare the actual 16 and 17 page dispatch with a widened free-page oracle at every starting u32 cursor and each supported MSF block size. Check reserved slots, returned order, next cursor and overflow. Use a symbolic page probe instead of comparing vectors. |
 | PDB2 | S | Sufficient | [pdb-msf::unaliased](../crates/bald-pdb-msf/src/msf.rs#L474) | [ownership_is_union_of_metadata_and_streams](../crates/bald-pdb-msf/tests/kani/msf.rs#L3) · [page_claims_preserve_multiplicity](../crates/bald-pdb-msf/tests/kani/msf.rs#L61) | A page union loses multiplicity. With two streams and two directory pages require rejection of repeated ownership within or across streams and metadata. Check map slots and out-of-file references against an independent multiset. |
@@ -1144,7 +1226,7 @@ the fraction of all bugs ruled out.
 | --- | --- | --- | --- | --- | --- |
 | DRV1 | S | Sufficient | [llvm-lto-policy::ordered](../crates/bald-llvm-lto-policy/src/ordered.rs#L1) | [named_and_ordered_bits_match_each_module](../crates/bald-llvm-lto-policy/src/resolution/proofs.rs#L141) · [named_gaps_require_the_complete_discarded_prefix](../crates/bald-llvm-lto-policy/src/resolution/proofs.rs#L215) · [ordered_rows_require_the_exact_module_and_symbol_counts](../crates/bald-llvm-lto-policy/src/resolution/proofs.rs#L189) | Two modules with two symbols each. Compare named and ordered resolution encodings with a per-file reference, including differing symbol orders. Reject wrong module counts, wrong ordered lengths and missing required mappings. Preserve the discarded-symbol exception. |
 | DRV2 | A | Sufficient | [driver-options-trie::lookup](../crates/bald-driver-options-trie/src/lib.rs#L25) | [lookup_matches_each_grammar_independently](../crates/bald-driver-options-trie/src/proofs.rs#L18) | Three overlapping option spellings with a short alias and a long equals form. Compare the two returned masks to a linear matcher for each participating grammar. Check exact-name priority and the longest joined prefix. |
-| DRV3 | A | Sufficient | [response::expand_cli](../crates/bald-response/src/lib.rs#L160) | [native_response_expansion_opens_the_readable_file_or_retains_the_missing_filename](../crates/bald-response/tests/native_response_ownership.rs#L420) · [outer_files_produce_exact_response_frames](../crates/bald-response/tests/native_response_ownership.rs#L598) · [empty_child_response_still_returns_a_frame](../crates/bald-response/tests/native_response_ownership.rs#L658) · [ordinary_child_response_has_two_words](../crates/bald-response/tests/native_response_ownership.rs#L632) · [cli_dispatch_supplies_the_initial_expansion_state](../crates/bald-response/tests/native_response_ownership.rs#L470) · [missing_child_response_retains_the_decoded_marker](../crates/bald-response/tests/native_response_ownership.rs#L684) · [empty_child_resumes_the_outer_tokens](../crates/bald-response/tests/native_response_ownership.rs#L743) · [outer_escaped_response_tokens](../crates/bald-response/tests/native_response_ownership.rs#L829) · [escaped_references_preserve_expansion_order](../crates/bald-response/tests/native_response_ownership.rs#L759) · [missing_escaped_marker_stays_literal](../crates/bald-response/tests/native_response_ownership.rs#L751) · [nested_response_tokens](../crates/bald-response/tests/native_response_ownership.rs#L850) · [nested_response_files_splice_tokens_in_place](../crates/bald-response/tests/native_response_ownership.rs#L735) · [missing_outer_file_preserves_the_entire_command](../crates/bald-response/tests/native_response_ownership.rs#L767) · [outer_plain_response_tokens](../crates/bald-response/tests/native_response_ownership.rs#L808) · [decoded_child_response_has_two_words](../crates/bald-response/tests/native_response_ownership.rs#L710) · [decoded_prefix_survives_child_tokens](../crates/bald-response/tests/native_response_ownership.rs#L870) · [escaped_word_stops_at_the_outer_tail](../crates/bald-response/tests/native_response_ownership.rs#L522) · [empty_child_has_no_response_tokens](../crates/bald-response/tests/native_response_ownership.rs#L890) | Check two-level expansion for five fixed Unix ld.lld commands with fixture reads. Connect CLI dispatch, file expansion, tokenization and the shared traversal using checked storage and verified transitions. Compare every output token, including escaped markers, missing files and an empty child. |
+| DRV3 | A | Sufficient | [response::expand_cli](../crates/bald-response/src/lib.rs#L160) | [native_response_expansion_opens_the_readable_file_or_retains_the_missing_filename](../crates/bald-response/tests/native_response_ownership.rs#L421) · [outer_files_produce_exact_response_frames](../crates/bald-response/tests/native_response_ownership.rs#L600) · [empty_child_response_still_returns_a_frame](../crates/bald-response/tests/native_response_ownership.rs#L660) · [ordinary_child_response_has_two_words](../crates/bald-response/tests/native_response_ownership.rs#L634) · [cli_dispatch_supplies_the_initial_expansion_state](../crates/bald-response/tests/native_response_ownership.rs#L472) · [missing_child_response_retains_the_decoded_marker](../crates/bald-response/tests/native_response_ownership.rs#L686) · [empty_child_resumes_the_outer_tokens](../crates/bald-response/tests/native_response_ownership.rs#L745) · [outer_escaped_response_tokens](../crates/bald-response/tests/native_response_ownership.rs#L831) · [escaped_references_preserve_expansion_order](../crates/bald-response/tests/native_response_ownership.rs#L761) · [missing_escaped_marker_stays_literal](../crates/bald-response/tests/native_response_ownership.rs#L753) · [nested_response_tokens](../crates/bald-response/tests/native_response_ownership.rs#L852) · [nested_response_files_splice_tokens_in_place](../crates/bald-response/tests/native_response_ownership.rs#L737) · [missing_outer_file_preserves_the_entire_command](../crates/bald-response/tests/native_response_ownership.rs#L769) · [outer_plain_response_tokens](../crates/bald-response/tests/native_response_ownership.rs#L810) · [decoded_child_response_has_two_words](../crates/bald-response/tests/native_response_ownership.rs#L712) · [decoded_prefix_survives_child_tokens](../crates/bald-response/tests/native_response_ownership.rs#L872) · [escaped_word_stops_at_the_outer_tail](../crates/bald-response/tests/native_response_ownership.rs#L524) · [empty_child_has_no_response_tokens](../crates/bald-response/tests/native_response_ownership.rs#L892) | Check two-level expansion for five fixed Unix ld.lld commands with fixture reads. Connect CLI dispatch, file expansion, tokenization and the shared traversal using checked storage and verified transitions. Compare every output token, including escaped markers, missing files and an empty child. |
 | DRV4 | A | Sufficient | [eh-frame-rewrite::locations](../crates/bald-eh-frame-rewrite/src/cfi.rs#L19) | [skip_expression](../crates/bald-eh-frame-rewrite/src/cfi/proofs.rs#L31) · [skip_leb](../crates/bald-eh-frame-rewrite/src/cfi/proofs.rs#L36) · [mixed_operands_preserve_set_location_offsets](../crates/bald-eh-frame-rewrite/src/cfi/proofs.rs#L45) | An expression or LEB skip can change which later bytes are rewritten. Compose two mixed CFI instructions and a set-location operand. Compare recorded offsets to an independent walk and reject each truncated operand. |
 | DRV5 | A | Sufficient | [eh-frame-read::next](../crates/bald-eh-frame-read/src/lib.rs#L186) | [dwarf32](../crates/bald-eh-frame-read/src/proofs.rs#L57) · [dwarf64](../crates/bald-eh-frame-read/src/proofs.rs#L62) · [mixed_formats_advance_to_the_terminator_or_fail_once](../crates/bald-eh-frame-read/src/proofs.rs#L68) | Feed one short and one extended record in sequence followed by a terminator. Check the second cursor, ID width and termination on every cut. Reject lengths that cannot be represented without wrapping. |
 | DRV6 | A | Sufficient | [bumpalloc-classes::class_of](../crates/bald-bumpalloc-classes/src/lib.rs#L17) | [least_sufficient_bucket](../crates/bald-bumpalloc-classes/src/proofs.rs#L2) | Every positive request through the magazine limit selects the least sufficient class. Reclassifying the resulting capacity preserves the class. |
@@ -1480,7 +1562,7 @@ still exercise the platform primitives.
 
 | ID | Tier | State | Production code | Kani evidence | Claim and completion test |
 | --- | --- | --- | --- | --- | --- |
-| INIT1 | S | Sufficient | [parallel-write::in_ordinal_order](../crates/bald-parallel-write/src/lib.rs#L432) | [bitmap_is_order_independent](../crates/bald-parallel-write/src/lib.rs#L358) · [three_ranks](../crates/bald-parallel-write/src/lib.rs#L372) · [marked_ordinals_publish_in_serial_order](../crates/bald-parallel-write/src/proofs.rs#L38) | Carry rank arithmetic through the actual marking and writing passes. Two parts spanning the 64-bit boundary must produce serial ordinal order with no holes. Check that duplicates and padding ordinals cannot reach publication. |
+| INIT1 | S | Sufficient | [parallel-write::in_ordinal_order](../crates/bald-parallel-write/src/lib.rs#L459) | [bitmap_is_order_independent](../crates/bald-parallel-write/src/lib.rs#L385) · [three_ranks](../crates/bald-parallel-write/src/lib.rs#L399) · [marked_ordinals_publish_in_serial_order](../crates/bald-parallel-write/src/proofs.rs#L38) | Carry rank arithmetic through the actual marking and writing passes. Two parts spanning the 64-bit boundary must produce serial ordinal order with no holes. Check that duplicates and padding ordinals cannot reach publication. |
 | INIT2 | S | Sufficient | [parallel-write::append_runs](../crates/bald-parallel-write/src/append.rs#L4) | [three_runs_extend_only_the_reserved_suffix](../crates/bald-parallel-write/src/proofs.rs#L169) | Three runs, including an empty run, and a nonempty prefix. Each copied range must lie inside reserved spare capacity and the concatenation must preserve the prefix. Force the parallel planning path with a reduced threshold. |
 | INIT3 | S | Sufficient | [bucket-sort::serial_ranges](../crates/bald-bucket-sort/src/lib.rs#L47) | [scatter_visits_every_slot_once](../crates/bald-bucket-sort/src/lib.rs#L223) · [serial_publication_requires_the_counted_histogram](../crates/bald-bucket-sort/src/proofs.rs#L25) | Exercise serial high-bit bucketing with four keys. Vary placement after counting, including mismatches that stay within the allocation. Last-bucket overfill panics before the cursor guard. No partially initialized vector may be read as sorted values. Check the final cursor guard. |
 | INIT4 | S | Sufficient | [bucket-sort::scatter](../crates/bald-bucket-sort/src/scatter.rs#L46) | [scatter_regions](../crates/bald-bucket-sort/src/lib.rs#L208) · [scatter_visits_every_slot_once](../crates/bald-bucket-sort/src/lib.rs#L223) · [published_scatter_matches_stable_bucket_ranks](../crates/bald-bucket-sort/src/proofs.rs#L139) | Carry the region and visitation lemmas through final publication for two nonempty runs and one empty run. Check that every written index stays in its assigned bucket and the exposed prefix is a permutation. |
@@ -1491,7 +1573,7 @@ still exercise the platform primitives.
 | INIT9 | S | Sufficient | [input-cache-io::read_candidate_bytes](../crates/bald-input-cache-io/src/read_candidate.rs#L2) | [only_a_complete_candidate_read_is_published](../crates/bald-input-cache-io/src/read_proofs.rs#L70) | For up to three short reads, model the syscall as initializing exactly its returned prefix. Check length changes, retryable errors, early EOF and failure. Only a complete read may return the expected byte vector. Retain OS integration tests. |
 | INIT10 | S | Sufficient | [layout-assign-symbols::collect_global_records](../crates/bald-layout-assign-symbols/src/collect.rs#L2) | [collecting_two_chunks_initializes_even_on_error](../crates/bald-layout-assign-symbols/tests/kani/collect.rs#L64) | Check an optional record for each of four globals in two chunks. Include discarded symbols and a worker reporting an error. Every slot converted to an initialized option must have been written, even on an error path. |
 | INIT11 | S | Sufficient | [layout-bin-merge-dedup::dedup_frags](../crates/bald-layout-bin-merge-dedup/src/lib.rs#L587) | [representative_results_expand_in_fragment_order](../crates/bald-layout-bin-merge-dedup/tests/kani/representatives.rs#L53) | Use two representative scans, one alias and two shards. Track writes to representative results before expansion and compare the expanded offsets to serial deduplication. Include a collision with distinct strings. |
-| INIT12 | S | Sufficient | [layout-bin-merge-grouped::scan](../crates/bald-layout-bin-merge-grouped/src/lib.rs#L64) | [empty_group_preserves_each_fragment_and_shard](../crates/bald-layout-bin-merge-grouped/src/proofs.rs#L201) | Check both scan and dedup for three groups and two shards. Each source fragment must have exactly one metadata row, then exactly one result from its assigned shard. Require a skipped or empty group to preserve the next group's base. |
+| INIT12 | S | Sufficient | [layout-bin-merge-grouped::scan](../crates/bald-layout-bin-merge-grouped/src/lib.rs#L64) | [empty_group_preserves_each_fragment_and_shard](../crates/bald-layout-bin-merge-grouped/src/proofs.rs#L205) | Check both scan and dedup for three groups and two shards. Each source fragment must have exactly one metadata row, then exactly one result from its assigned shard. Require a skipped or empty group to preserve the next group's base. |
 | INIT13 | S | Sufficient | [layout-dyn-info::build_large](../crates/bald-layout-dyn-info/src/dynsym.rs#L138) | [two_runs_publish_each_hash_and_byte_once](../crates/bald-layout-dyn-info/src/dynsym/proofs.rs#L54) · [raw_name_copy_preserves_neighbors](../crates/bald-layout-dyn-info/src/dynsym/proofs.rs#L98) | Four names including an empty and repeated string. Reduce the large-table threshold. Every hash row and appended string byte must have one writer. Compare offsets, terminators and hash identities to a serial builder. |
 | INIT14 | S | Sufficient | [layout-merge-types::build_bucket](../crates/bald-layout-merge-types/src/lib.rs#L790) | [compact_bounds_match_every_fragment_search](../crates/bald-layout-merge-types/tests/kani/bucket.rs#L121) · [wide_bounds_match_every_fragment_search](../crates/bald-layout-merge-types/tests/kani/bucket.rs#L127) | Exercise both bucket representations with scaled strides. Compare every lookup bound with a sorted list of four fragments, including an empty bucket, a long gap and the final partial bucket. Track fine and coarse initialization separately. |
 | INIT15 | S | Sufficient | [output-apply-merge::installed_mut](../crates/bald-output-apply-merge/src/cache.rs#L143) | [section_switch_replaces_the_prepared_cache](../crates/bald-output-apply-merge/src/proofs.rs#L132) | Drive the prepared, ordinary and lazy callback paths across two sections, including a repeated key, collision and return. Check lazy initialization, the installed section and release of the callback borrow. A read of the prepared cache must follow installation for that section. Check cache hits and misses against direct resolution. |

@@ -3,9 +3,10 @@ use bald_gnu_property_metadata::{
     pauth::{self, CoreInfo},
 };
 
-fn put(out: &mut [u8], at: usize, width: usize, value: u64, big: bool) {
+fn put(out: &mut [u8], value: u64, big: bool) {
+    let width = out.len();
     let bytes = if big { value.to_be_bytes() } else { value.to_le_bytes() };
-    out[at..at + width].copy_from_slice(if big { &bytes[8 - width..] } else { &bytes[..width] });
+    out.copy_from_slice(if big { &bytes[8 - width..] } else { &bytes[..width] });
 }
 fn donor(core: CoreInfo, big: bool, extended: bool) -> Vec<u8> {
     let mut attributes = vec![b'A'];
@@ -13,21 +14,21 @@ fn donor(core: CoreInfo, big: bool, extended: bool) -> Vec<u8> {
     let names = b"\0.shstrtab\0.ARM.attributes\0";
     let mut out = vec![0; 256];
     out[..7].copy_from_slice(&[0x7f, b'E', b'L', b'F', 2, if big { 2 } else { 1 }, 1]);
-    put(&mut out, 18, 2, 183, big);
-    put(&mut out, 40, 8, 64, big);
-    put(&mut out, 58, 2, 64, big);
-    put(&mut out, 60, 2, if extended { 0 } else { 3 }, big);
-    put(&mut out, 62, 2, if extended { 0xffff } else { 1 }, big);
+    put(&mut out[18..20], 183, big);
+    put(&mut out[40..48], 64, big);
+    put(&mut out[58..60], 64, big);
+    put(&mut out[60..62], if extended { 0 } else { 3 }, big);
+    put(&mut out[62..64], if extended { 0xffff } else { 1 }, big);
     if extended {
-        put(&mut out, 64 + 32, 8, 3, big);
-        put(&mut out, 64 + 40, 4, 1, big);
+        put(&mut out[96..104], 3, big);
+        put(&mut out[104..108], 1, big);
     }
     for (index, name, offset, size) in [(1, 1, 256, names.len()), (2, 11, 256 + names.len(), attributes.len())] {
         let at = 64 + index * 64;
-        put(&mut out, at, 4, name, big);
-        put(&mut out, at + 24, 8, offset as u64, big);
-        put(&mut out, at + 32, 8, size as u64, big);
-        put(&mut out, at + 48, 8, 1, big);
+        put(&mut out[at..at + 4], name, big);
+        put(&mut out[at + 24..at + 32], offset as u64, big);
+        put(&mut out[at + 32..at + 40], size as u64, big);
+        put(&mut out[at + 48..at + 56], 1, big);
     }
     out.extend(names);
     out.extend(attributes);

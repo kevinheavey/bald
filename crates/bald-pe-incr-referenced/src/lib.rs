@@ -39,7 +39,7 @@ pub fn referenced(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> (Vec<(u64, u3
         .forced_symbols
         .iter()
         .copied()
-        .chain(p.export_requests.iter().flat_map(|e| [e.name.as_slice(), e.target.as_slice()]))
+        .chain(p.export_requests.iter().flat_map(|e| [e.name.as_slice(), e.target_name().as_slice()]))
         .chain(p.directive_aliases.iter().chain(&p.weak_aliases).flat_map(|&(a, b)| [a, b]))
         .chain(p.alternate_by_source.iter().chain(&p.coff_weak_by_source).flat_map(|(&a, &b)| [a, b]))
         .chain([inputs.entry.as_bytes()]);

@@ -21,7 +21,7 @@ fn section(data: &[u8], name: &[u8]) -> usize {
     h.sections(Le, data).unwrap().section_by_name(Le, name).unwrap().1.sh_offset(Le) as usize
 }
 
-fn controls(inputs: &[&[u8]], image: &[u8]) {
+fn controls(inputs: &[&[u8]; 3], image: &[u8]) {
     let h = elf::FileHeader32::<Le>::parse(image).unwrap();
     let text = section(image, b".text");
     let data = section(image, b".data");

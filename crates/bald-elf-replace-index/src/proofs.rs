@@ -1,4 +1,4 @@
-use super::{Symbols, matching, name_hash, visit_globals};
+use super::{SortedIndex, Symbols, matching, name_hash, visit_globals};
 use bald_elf_replace_elf::{RELA_SIZE, Rela, SYMBOL_SIZE};
 
 // The ELF parser's platform-dispatched memchr is a trusted primitive.
@@ -59,6 +59,7 @@ fn sorted_hash_lookup_preserves_each_collision() {
     let query: u64 = kani::any();
     kani::assume(hashes.windows(2).all(|w| w[0] <= w[1]));
     let index = std::array::from_fn::<_, 4, _>(|i| (hashes[i], i as u32, (3 - i) as u32));
+    let index = SortedIndex(index);
     let mut matches = matching(&index, query);
     for (i, hash) in hashes.into_iter().enumerate() {
         if hash == query {
@@ -117,7 +118,7 @@ fn moved_entry_through_symbol_lookup_to_caller_bytes() {
     raw[8] = R_X86_64_PLT32 as u8;
     raw[16..].copy_from_slice(&(-4i64).to_le_bytes());
     let r = Rela::read(&raw, 0).unwrap();
-    let index = [(g.hash, 0, 0)];
+    let index = SortedIndex([(g.hash, 0, 0)]);
     let globals = [[g]];
     let mut repaired = false;
     if entry.retired.is_some() {

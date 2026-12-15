@@ -40,7 +40,11 @@ impl Proof {
         Session { proof: self, pending: bald_par::Once::new() }
     }
 }
-type Deltas = Vec<(u32, i32, Option<Identity>)>;
+struct Deltas {
+    // Positions stay stable until the fresh groups are inserted at commit.
+    existing: Vec<(usize, u32)>,
+    fresh: Vec<(u32, u32, Identity)>,
+}
 /// One immutable proof shared by all attempts, including image callbacks.
 pub struct Session {
     proof: Proof,
@@ -53,7 +57,7 @@ pub struct Changes<'a> {
 }
 impl Changes<'_> {
     pub fn first_calls(&self) -> impl Iterator<Item = Identity> {
-        self.deltas.iter().filter_map(|d| d.2)
+        self.deltas.fresh.iter().map(|d| d.2)
     }
 }
 impl Session {
@@ -76,31 +80,30 @@ impl Session {
                     *total = total.checked_add(delta).ok_or("GNU hidden-call group delta overflows")?;
                 }
                 Err(_) if delta > 0 => {
-                    fresh.push((next, delta, Some(key)));
+                    fresh.push((next, delta as u32, key));
                     next = next.checked_add(1).ok_or("too many call groups")?;
                 }
                 Err(_) => return Err("a call the link did not record to a hidden GNU PIE target goes".into()),
             }
         }
-        let groups: Vec<_> = groups.into_iter().filter(|&(_, delta)| delta != 0).collect();
+        let mut existing = Vec::with_capacity(groups.len());
         let mut turned = Vec::new();
-        for &(id, delta) in &groups {
+        for (id, delta) in groups.into_iter().filter(|&(_, delta)| delta != 0) {
             let index = self
                 .proof
                 .groups
                 .binary_search_by_key(&id, |&(id, _, _)| id)
                 .map_err(|_| "the GNU hidden-call group is missing")?;
             let (_, count, fixed) = self.proof.groups[index];
-            let next = i64::from(count) + i64::from(delta);
-            if next < 0 || next > i64::from(u32::MAX) {
-                return Err("changed calls to a hidden GNU PIE target need a full link".into());
-            }
+            let next =
+                count.checked_add_signed(delta).ok_or("changed calls to a hidden GNU PIE target need a full link")?;
+            existing.push((index, next));
             if !fixed && (count == 0) != (next == 0) {
                 let sources = self.proof.aliases.iter().filter(|&&(_, group)| group == id);
                 turned.extend(sources.map(|&(source, _)| (source, next > 0)));
             }
         }
-        let deltas = groups.into_iter().map(|(id, delta)| (id, delta, None)).chain(fresh).collect();
+        let deltas = Deltas { existing, fresh };
         Ok((Changes { owner: self, deltas }, turned))
     }
 }

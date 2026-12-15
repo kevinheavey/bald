@@ -114,3 +114,39 @@ fn local_cie_personalities_are_conditional_dependencies_not_pinned_roots() {
     assert!(graph.pinned.is_empty());
     assert_eq!(graph.personalities.iter().map(|(_, symbol)| symbol.index()).collect::<Vec<_>>(), [5, 6]);
 }
+
+#[test]
+fn pipeline_keeps_selected_file_order_across_misses() {
+    use bald_gc_pre::{GcPipeline, IndexedFiles, precompute_pipelined};
+    let bytes = object();
+    let mut changed = bytes.clone();
+    let shoff = Le::get_at::<u64>(&changed, 40) as usize;
+    let relocs = Le::get_at::<u64>(&changed, shoff + 3 * 64 + 24) as usize;
+    Le::put_at(&mut changed, relocs + 12, 6u32);
+    let storage = LinkStorage::new();
+    bald_test_support_par::par(|par| {
+        let a = bald_input_parse::parse_object(par, &storage, "a.o", &bytes).unwrap();
+        let b = bald_input_parse::parse_object(par, &storage, "b.o", &changed).unwrap();
+        let files = [&*a, &*b, &*a];
+        let cache = CacheRecorder::disabled();
+        let expected = precompute(par, &storage, cache, &files).unwrap();
+        assert_ne!(expected.fdes[0], expected.fdes[1]);
+        assert!(IndexedFiles::new(&files, &[1, 3]).is_err());
+        assert!(IndexedFiles::new(&files, &[1, 3, 4, 5]).is_err());
+        for cached in [0, 2, 5, 7] {
+            let pipeline = GcPipeline::new(6);
+            let indices = [1, 3, 5];
+            for (i, &file) in files.iter().enumerate() {
+                if cached & (1 << i) != 0 {
+                    pipeline.fill(par, &storage, cache, indices[i], file);
+                }
+            }
+            let indexed = IndexedFiles::new(&files, &indices).unwrap();
+            let actual = precompute_pipelined(par, &storage, cache, indexed, pipeline).unwrap();
+            assert_eq!(actual.fdes, expected.fdes);
+            assert_eq!(actual.referenced, expected.referenced);
+        }
+        let indexed = IndexedFiles::new(&files, &[1, 3, 6]).unwrap();
+        assert!(precompute_pipelined(par, &storage, cache, indexed, GcPipeline::new(6)).is_err());
+    });
+}

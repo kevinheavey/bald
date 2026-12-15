@@ -23,7 +23,7 @@ fn requests(count: usize, length: usize, shape: &str) -> Vec<ExportRequest> {
 fn fingerprint(plan: &ExportPlan) -> u64 {
     let mut hash = 0u64;
     for entry in &plan.requests {
-        for byte in entry.name.iter().chain(entry.target.iter()).copied() {
+        for byte in entry.name.iter().chain(entry.target_name().iter()).copied() {
             hash = hash.wrapping_mul(31).wrapping_add(u64::from(byte));
         }
         hash = hash.wrapping_mul(31).wrapping_add(u64::from(entry.ordinal));

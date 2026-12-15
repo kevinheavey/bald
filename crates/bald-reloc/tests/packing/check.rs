@@ -13,7 +13,7 @@ fn check(shift: u8, offset: u8, removed: u8, natural: u64, cap: Option<u64>, nar
     if let Some(align) = cap {
         output.script_input_policy.cap_subalign(align);
     }
-    let edits = SectionDels::new(vec![(0, u32::from(removed))]);
+    let edits = SectionDels::try_new(vec![(0, u32::from(removed))]).unwrap();
     let mapped = edits.remap(InputOffset(u64::from(offset))).get();
     let address = base + mapped;
     let arch = Arch::X86_64;
@@ -110,7 +110,7 @@ fn relative_site_partition_after_relaxation() {
     let expected_offset = if end <= offset { offset - u64::from(count) } else { offset };
     kani::assume(base <= u64::MAX - expected_offset);
     let expected_address = base + expected_offset;
-    let mapped = SectionDels::new(vec![(start, count)]).remap(InputOffset(offset)).get();
+    let mapped = SectionDels::try_new(vec![(start, count)]).unwrap().remap(InputOffset(offset)).get();
     assert!(mapped == expected_offset);
 
     let mut output = section(b".data", SHF_ALLOC, SHT_PROGBITS, 1024, 8, 0);

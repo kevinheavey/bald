@@ -587,6 +587,15 @@ fn parse_records<'link, const HEADER: bool>(
     if rest.first().is_some_and(|r| (r.r_offset as usize) < walked_end) || !rest.is_sorted_by_key(|r| r.r_offset) {
         return Ok(None);
     }
+    // LLD splits `.eh_frame` into CIEs and FDEs up to a zero terminator and
+    // rejects any relocation outside them: the terminator, or what follows
+    // it, carries no record a relocation could belong to (GCC's
+    // EH-garbage-collection probe writes `.long .L0` as the whole section).
+    // GNU ld also refuses to parse such a section; see
+    // clanker-docs/compatibility.md.
+    if !rest.is_empty() && policy.lld {
+        relocations_outside_records(rest)?;
+    }
     found.cfi |= !out.is_empty();
     if dropped_fde && out.iter().all(Rec::is_cie) {
         out.clear();
@@ -595,6 +604,18 @@ fn parse_records<'link, const HEADER: bool>(
         retain_live_cies(&mut out, &mut keys);
     }
     Ok(Some((out, keys, proof)))
+}
+
+/// The LLD-mode refusal above, kept out of `parse_records`' code.
+#[cold]
+#[inline(never)]
+fn relocations_outside_records(rest: &Relocations<'_>) -> Result<()> {
+    if rest.iter().any(|r| r.rtype() != 0) {
+        return Err(
+            bald_error::message(bald_error_core::ErrorKind::InvalidInput, "relocation is not in any piece").into()
+        );
+    }
+    Ok(())
 }
 /// Compact both CIE ordinals and key storage after GNU drops dead FDE owners.
 fn retain_live_cies(records: &mut Vec<Rec>, keys: &mut Vec<CieKey<'_>>) {

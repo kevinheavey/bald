@@ -638,18 +638,25 @@ pub struct TlsInfo {
 }
 
 pub type SymChunk<'link> = &'link [(Sym, &'link [u8])];
-
+pub type SymOrigins<'link> = bald_layout_records::RecordedOrigins<'link, InputSymbolId>;
 #[derive(Default)]
 pub struct SymtabPlan<'link> {
     pub local_chunks: Vec<SymChunk<'link>>,
-    pub global_syms: Vec<(Sym, &'link [u8])>,
-    /// How many leading `global_syms` are `STB_LOCAL` (hidden or localized
-    /// by the version script): they count toward `.symtab`'s `sh_info`.
-    pub local_globals: usize,
-    /// Patch-support origins, populated only while incremental recording is
-    /// active: input indices parallel to local chunks and global records.
-    pub local_idxs: Vec<&'link [u32]>,
-    pub global_origins: Vec<Option<InputSymbolId>>,
+    pub global_syms: bald_layout_records::GlobalSymbols<(Sym, &'link [u8])>,
+    /// Recorded for incremental output or --emit-relocs.
+    pub origins: Option<SymOrigins<'link>>,
+}
+
+impl<'link> SymtabPlan<'link> {
+    pub fn local_indices(&self, file: usize) -> &'link [u32] {
+        self.origins.as_ref().map_or(&[], |o| o.local_indices(file))
+    }
+    pub fn global_origins(&self) -> &[Option<InputSymbolId>] {
+        self.origins.as_ref().map_or(&[], |o| o.globals())
+    }
+    pub fn globals(&self) -> (&[(Sym, &'link [u8])], usize) {
+        (&self.global_syms, self.global_syms.local_count())
+    }
 }
 
 /// One output relocation section reserved by `--emit-relocs` before its
@@ -806,8 +813,6 @@ pub struct DynamicState {
     pub relro_size: u64,
     /// Building a shared library (no PT_INTERP; DT_SONAME; no DF_1_PIE).
     pub shared: bool,
-    /// DF_1_PIE should be set: a position-independent *executable*, not a lib.
-    pub is_pie_exe: bool,
     /// `--use-android-relr-tags`.
     pub android_relr_tags: bool,
     /// `-z mark-plt`.

@@ -17,7 +17,6 @@ use std::cell::Cell;
 use std::collections::BTreeSet;
 mod lld_order;
 const SPECULATION_MIN: usize = 256;
-const PLAIN: (Option<&mut DefinitionSet>, Option<&bald_resolve_extract_walks::Walks<'_>>) = (None, None);
 /// Drain state; `causes` tracks `queue` when `want_why` is set.
 pub struct DrainState<'s, 'link, 'table> {
     pub lazy: &'table LazyTable,
@@ -174,7 +173,7 @@ where
             let stop = segment_end.max(*head + 1).min(end);
             while *head < stop && !chosen.needs_restart() {
                 serial_step::<false, _, _, _>(
-                    lazy, chosen, members, rename, want_why, queue, causes, live, *head, on_extract, PLAIN,
+                    lazy, chosen, members, rename, want_why, queue, causes, live, *head, on_extract, (None, None),
                 )?;
                 *head += 1;
             }

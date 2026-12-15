@@ -3,7 +3,7 @@ use bald_aarch64_pauth::{
     R_AARCH64_AUTH_ABS64, R_AARCH64_AUTH_GLOB_DAT, R_AARCH64_AUTH_IRELATIVE, R_AARCH64_AUTH_RELATIVE, Schema,
 };
 use bald_elf_types::{STT_FUNC, STT_GNU_IFUNC};
-use bald_got_types::{GotEntry, GotTable, GotTarget};
+use bald_got_types::{AuthEntry, GotTable, GotTarget};
 use bald_input_types::{FileRef, InputSymbolId, SymbolValue};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::{Deletions, Placement};
@@ -63,7 +63,7 @@ pub fn count(got: &GotTable, resolution: &Resolution<'_>, files: &[FileRef<'_>],
     got.authenticated()
         .iter()
         .filter(|(entry, _)| {
-            let GotEntry::AuthAddr(target) = entry else {
+            let AuthEntry::Addr(target) = entry else {
                 return false;
             };
             let b = binding(*target, resolution, files, flags);
@@ -73,22 +73,10 @@ pub fn count(got: &GotTable, resolution: &Resolution<'_>, files: &[FileRef<'_>],
 }
 
 /// An authenticated GOT key's target, and whether it is a TLS descriptor.
-fn authenticated(entry: GotEntry) -> (GotTarget, bool) {
+fn authenticated(entry: AuthEntry) -> (GotTarget, bool) {
     match entry {
-        GotEntry::AuthAddr(target) => (target, false),
-        GotEntry::AuthTlsDesc(target) => (target, true),
-        GotEntry::Addr(_)
-        | GotEntry::AddrAt(..)
-        | GotEntry::TpOff(_)
-        | GotEntry::TpOffAt(..)
-        | GotEntry::NegTpOff(_)
-        | GotEntry::TlsIndex(_)
-        | GotEntry::TlsLdIndex
-        | GotEntry::TlsDesc(_)
-        | GotEntry::DtpOff(_)
-        | GotEntry::DtpOffAt(..) => {
-            unreachable!("authenticated GOT index contains an ordinary key")
-        }
+        AuthEntry::Addr(target) => (target, false),
+        AuthEntry::TlsDesc(target) => (target, true),
     }
 }
 
@@ -198,7 +186,7 @@ pub fn write_dynamic<const IFUNCS: bool>(
 ) -> Result<()> {
     let canonical = OnceCell::new();
     for &(entry, got_offset) in layout.got.authenticated() {
-        let GotEntry::AuthAddr(target) = entry else {
+        let AuthEntry::Addr(target) = entry else {
             continue;
         };
         let b = binding(target, resolution, layout.files, layout.global_flags);

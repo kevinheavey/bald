@@ -939,6 +939,57 @@ fn moved_units_keep_or_drop_the_members_they_demand() {
     }
 }
 
+/// A cached warning that names an input which kept its name still holds
+/// when rustc renames its codegen units: the rename is still patched in
+/// place, and the warning names the input as before.
+#[test]
+fn renamed_units_beside_a_warned_input_patch_in_place() {
+    let Some(p) = Project::new() else { return };
+    // Built for a newer OS than the link's 14.0: the link warns of it.
+    let newer = p.t.cc_with("newer.c", &scale(1), &["-target", "arm64-apple-macos15"]);
+    let unit = |session: &str| {
+        let object = p.t.path(&format!("a-1234abcd.11jd5sivzr8zd1erlutcj6h6o.{session}.rcgu.o"));
+        std::fs::copy(p.t.path("main.o"), &object).unwrap();
+        object
+    };
+    p.object("main.c", &format!("{MAIN}int offset(int x) {{ return x - 2; }}\n"));
+    let first = unit("131wxgi");
+    let (_, stats) = link_incremental(&p, &[&first, &newer], true);
+    assert!(stats.contains("newer.o") && !patched(&stats), "{stats}");
+    let renamed = unit("0nu6zro");
+    std::fs::remove_file(&first).unwrap();
+    let (out, stats) = link_incremental(&p, &[&renamed, &newer], true);
+    assert!(stats.contains("patch-plain") && stats.contains("newer.o"), "{stats}");
+    if can_execute_macho() {
+        assert_eq!(String::from_utf8_lossy(&run(&out).stdout), "122\n", "{stats}");
+    }
+}
+
+/// A personality routine finds each exception table through the unwind
+/// information, never by walking `__gcc_except_tab`: one that shrinks
+/// keeps its old slot, and the gap it leaves is harmless.
+#[test]
+fn shrunk_exception_tables_patch_in_their_old_slot() {
+    let Some(p) = Project::new() else { return };
+    let table = |count: usize| {
+        let values: Vec<String> = (1..=count).map(|value| value.to_string()).collect();
+        format!(
+            "__attribute__((section(\"__TEXT,__gcc_except_tab\"), used)) const int table[] = {{{}}};\n\
+             int table_sum(void) {{ int s = 0; for (unsigned i = 0; i < sizeof table / sizeof *table; i++) \
+             s += ((const volatile int *)table)[i]; return s; }}\n",
+            values.join(", ")
+        )
+    };
+    let main = p.object(
+        "main.c",
+        "int printf(const char *, ...);\nint table_sum(void);\n\
+         int main(void) { printf(\"%d\\n\", table_sum()); return 0; }\n",
+    );
+    p.expect_no_patch(&[&main, &p.object("table.c", &table(15))], true);
+    let shrunk = p.rebuild("table.c", &table(14));
+    check_incremental(&p, &[&main, &shrunk], true, "105\n", true);
+}
+
 #[test]
 fn incremental_thread_locals_patch_chained_images() {
     incremental_thread_locals_patch(true);

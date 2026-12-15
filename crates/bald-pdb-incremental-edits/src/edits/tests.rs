@@ -42,13 +42,12 @@ fn replaced_contributions_move_kept_exception_records() {
 }
 
 /// The serial merge: kept entries, then new and moved ones, stably sorted.
-fn reference(old: &[[u8; 28]], modules: &[(usize, &[Contribution])], moved: Option<(u16, &[(u32, u32)])>) -> Vec<u8> {
+fn reference(old: &[[u8; 28]], modules: &[(usize, &[Contribution])], (section, list): (u16, &[(u32, u32)])) -> Vec<u8> {
     let replaced: FxHashSet<usize> = modules.iter().map(|m| m.0).collect();
     let mut added: Vec<[u8; 28]> =
         modules.iter().flat_map(|(_, list)| list.iter().map(bald_pdb_sections::sections::contribution)).collect();
     let mut all = Vec::new();
     for e in old.iter().filter(|e| !replaced.contains(&usize::from(u16::from_le_bytes([e[16], e[17]])))) {
-        let (section, list) = moved.unwrap();
         match list.binary_search_by_key(&u32::from_le_bytes([e[4], e[5], e[6], e[7]]), |m| m.0) {
             Ok(at) if u16::from_le_bytes([e[0], e[1]]) == section => {
                 let mut e = *e;
@@ -102,7 +101,7 @@ fn parallel_contribution_merge_matches_the_serial_one() {
         let modules: [(usize, &[Contribution]); 2] = [(7, &new), (11, &[])];
         bald_test_support_par::par(|par| replace_contributions(par, &mut dbi, 64, end, &modules, &[(2, &moved[..])]))
             .unwrap();
-        let expected = reference(&old_bytes, &modules, Some((2, &moved)));
+        let expected = reference(&old_bytes, &modules, (2, &moved));
         assert_eq!(&dbi[68..dbi.len() - 4], expected.as_slice(), "{count} sorted={sorted}");
         assert!(dbi.ends_with(b"tail"));
     }

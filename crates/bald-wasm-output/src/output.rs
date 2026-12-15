@@ -6,23 +6,32 @@ use std::path::Path;
 
 pub struct Staged(tempfile::NamedTempFile);
 
-impl Staged {
-    pub fn new<'a>(
-        path: &Path,
+/// Only a final module whose consumers do not need the full buffer can stream.
+pub struct StageTarget<'a>(&'a Path);
+
+impl<'a> StageTarget<'a> {
+    pub fn for_options(opts: &'a bald_wasm_options::Options) -> Option<Self> {
+        (!opts.relocatable() && !opts.emit_relocs && !opts.print_map && opts.map.is_none() && opts.build_id.is_none())
+            .then_some(Self(&opts.module.output))
+    }
+
+    pub fn stage<'b>(
+        self,
         prefix: &[u8],
-        segments: impl Iterator<Item = (Option<u64>, &'a [u8])> + Clone,
+        segments: impl Iterator<Item = (Option<u64>, &'b [u8])> + Clone,
         memory64: bool,
-    ) -> Result<Self> {
-        let mut file = temporary_for(path)?;
+    ) -> Result<Staged> {
+        let mut file = temporary_for(self.0)?;
         let mut sparse = bald_output_bytes::SparseFileWriter::new(file.as_file_mut())?;
         let mut writer = std::io::BufWriter::with_capacity(64 * 1024, &mut sparse);
         writer.write_all(prefix)?;
         crate::segments::write_data(&mut writer, segments, memory64)?;
         writer.flush()?;
         drop(writer);
-        Ok(Self(file))
+        Ok(Staged(file))
     }
-
+}
+impl Staged {
     pub fn finish(mut self, tail: &[u8], path: &Path) -> Result<()> {
         self.0.write_all(tail)?;
         if bald_special_output::is_special(path) {
@@ -88,10 +97,26 @@ pub struct Linked {
     pub placed: Option<Vec<bald_wasm_incr_snapshot::record::Placed>>,
     /// Where the data ends in memory, for a re-placing patch.
     pub data_end: u64,
+    /// Where room after the data must stop (`Options::room_limit`).
+    pub room_limit: u64,
 }
 
 impl Linked {
     pub fn new(bytes: Vec<u8>) -> Self {
-        Self { image: Image::Full(bytes), placed: None, data_end: 0 }
+        Self { image: Image::Full(bytes), placed: None, data_end: 0, room_limit: 0 }
+    }
+}
+
+#[test]
+fn only_final_modules_can_stream() {
+    use bald_wasm_output_kind::OutputKind;
+    let mut opts = bald_wasm_options::Options::default();
+    for kind in [OutputKind::Executable, OutputKind::Pie, OutputKind::Shared] {
+        opts.module.kind = kind;
+        assert!(StageTarget::for_options(&opts).is_some());
+    }
+    for kind in [OutputKind::Relocatable, OutputKind::RelocatableShared] {
+        opts.module.kind = kind;
+        assert!(StageTarget::for_options(&opts).is_none());
     }
 }

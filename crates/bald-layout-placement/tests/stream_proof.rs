@@ -29,7 +29,7 @@ fn streaming_matches_linear() {
 #[kani::proof]
 #[kani::unwind(13)]
 fn gallop_then_resume() {
-    let table = SectionDels::new(vec![
+    let table = SectionDels::try_new(vec![
         (0, 1),
         (2, 1),
         (4, 1),
@@ -42,7 +42,8 @@ fn gallop_then_resume() {
         (18, 1),
         (20, 1),
         (22, 1),
-    ]);
+    ])
+    .unwrap();
     let mut stream = table.remapper();
     assert!(stream.remap(InputOffset(1)).get() == 0);
     let far: u64 = kani::any();

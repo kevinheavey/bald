@@ -525,7 +525,7 @@ fn prepare_recorded<'a, D: AsRef<[u8]>>(
     put(&mut snapshot, usize::from(fixed_guid));
     // A changed archive contributes its changed members, by object name, if
     // it still selects the same members.
-    let archive_count = cur.count(24).ok_or(CORRUPT)?;
+    let archive_count = cur.count::<24>().ok_or(CORRUPT)?;
     put(&mut snapshot, archive_count);
     let mut objects: BTreeMap<String, &[u8]> = BTreeMap::new();
     let mut rebuilt = Vec::new();
@@ -564,7 +564,7 @@ fn prepare_recorded<'a, D: AsRef<[u8]>>(
             objects.insert(path.clone(), data.as_ref());
         }
     }
-    let count = cur.count(80).ok_or(CORRUPT)?;
+    let count = cur.count::<80>().ok_or(CORRUPT)?;
     put(&mut snapshot, count);
     let mut guid = GuidHash::new();
     let mut writes = Vec::new();
@@ -590,7 +590,7 @@ fn prepare_recorded<'a, D: AsRef<[u8]>>(
         let mut digest = cur.array::<16>().ok_or(CORRUPT)?;
         let mut geometry = cur.array::<16>().ok_or(CORRUPT)?;
         let mut fingerprint = cur.array::<16>().ok_or(CORRUPT)?;
-        let n = cur.count(48).ok_or(CORRUPT)?;
+        let n = cur.count::<48>().ok_or(CORRUPT)?;
         let mut slots = Vec::with_capacity(n);
         for _ in 0..n {
             let section = cur.num().ok_or(CORRUPT)?;
@@ -609,7 +609,7 @@ fn prepare_recorded<'a, D: AsRef<[u8]>>(
             let crc_at = [cur.num().ok_or(CORRUPT)?, cur.num().ok_or(CORRUPT)?];
             slots.push(Slot { section, output, len, capacity, fill, windows, crc, crc_at });
         }
-        let nd = cur.count(48).ok_or(CORRUPT)?;
+        let nd = cur.count::<48>().ok_or(CORRUPT)?;
         let mut debug = Vec::with_capacity(nd);
         for _ in 0..nd {
             let range = bald_pdb_model::C13Patch {
@@ -769,7 +769,7 @@ fn prepare_recorded<'a, D: AsRef<[u8]>>(
     if image_hash != image_digest.map_or_else(|| bald_pe_incr_image::image::digest(par, image), |digest| digest()) {
         return Err("the output changed since the last link".into());
     }
-    let count = cur.count(8).ok_or(CORRUPT)?;
+    let count = cur.count::<8>().ok_or(CORRUPT)?;
     put(&mut snapshot, count);
     if !count.is_multiple_of(7) {
         return Err(CORRUPT.into());

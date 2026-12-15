@@ -179,9 +179,9 @@ impl Default for Proof<'_> {
 fn hash(bytes: &[u8]) -> [u8; 16] {
     twox_hash::XxHash3_128::oneshot(bytes).to_le_bytes()
 }
-struct OrderedOwners<'a>(&'a [Owner<NonEmptyGroups>]);
+pub struct OrderedOwners<'a>(&'a [Owner<NonEmptyGroups>]);
 impl<'a> OrderedOwners<'a> {
-    fn checked(rows: &'a [Owner<NonEmptyGroups>]) -> Option<Self> {
+    pub fn checked(rows: &'a [Owner<NonEmptyGroups>]) -> Option<Self> {
         if rows.last().is_some_and(|r| r.id == u32::MAX) || rows.windows(2).any(|w| w[0].id >= w[1].id) {
             return None;
         }
@@ -190,10 +190,7 @@ impl<'a> OrderedOwners<'a> {
 }
 
 impl Proof<'static> {
-    pub fn record(groups: [&[Row]; 2], owners: &[Owner<NonEmptyGroups>]) -> Self {
-        Self::record_ordered(groups, OrderedOwners::checked(owners).expect("sorted, unique, nonreserved PE owners"))
-    }
-    fn record_ordered(groups: [&[Row]; 2], OrderedOwners(owners): OrderedOwners<'_>) -> Self {
+    pub fn record(groups: [&[Row]; 2], OrderedOwners(owners): OrderedOwners<'_>) -> Self {
         if groups.iter().all(|rows| rows.is_empty()) && owners.is_empty() {
             return Self::default();
         }
@@ -352,7 +349,7 @@ fn encode_rows<'a>(rows: impl ExactSizeIterator<Item = &'a Row> + Clone, bytes: 
 pub fn decode_rows(bytes: &[u8], id: OrderedGroup) -> Option<Vec<Row>> {
     let mut c = Cursor::new(bytes);
     let mut rows = Vec::new();
-    for _ in 0..c.count(48)? {
+    for _ in 0..c.count::<48>()? {
         let owner = u32::from_le_bytes(c.array()?);
         let ordinal = u32::from_le_bytes(c.array()?);
         let output = u32::from_le_bytes(c.array()?);
@@ -361,7 +358,7 @@ pub fn decode_rows(bytes: &[u8], id: OrderedGroup) -> Option<Vec<Row>> {
         let len = u64::from_le_bytes(c.array()?);
         let key = c.blob()?.to_vec();
         let name = c.blob()?.to_vec();
-        let count = c.count(20)?;
+        let count = c.count::<20>()?;
         let mut definitions = Vec::with_capacity(count);
         for _ in 0..count {
             definitions.push((u128::from_le_bytes(c.array()?), u32::from_le_bytes(c.array()?)));
@@ -508,7 +505,7 @@ impl<'a> Groups<'a> {
                 *extent = Some(TableExtent::decode(c)?);
             }
         }
-        for _ in 0..c.count(21)? {
+        for _ in 0..c.count::<21>()? {
             let name = c.blob()?.to_vec();
             let extent = TableExtent::decode(c)?;
             if name.is_empty() || this.named_extents.last_key_value().is_some_and(|(old, _)| old >= &name) {
@@ -516,7 +513,7 @@ impl<'a> Groups<'a> {
             }
             this.named_extents.insert(name, extent);
         }
-        for _ in 0..c.count(40)? {
+        for _ in 0..c.count::<40>()? {
             let id = u32::from_le_bytes(c.array()?);
             let mask = c.array::<4>()?;
             let groups = ActiveGroups::from_mask(mask[0])?;

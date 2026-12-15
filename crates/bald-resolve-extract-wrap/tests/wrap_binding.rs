@@ -44,6 +44,7 @@ fn real_demand_waits_for_original_definitions_and_stops_after_extraction() {
     let reference = [LazySym::StrongUndef(b"__real_foo")];
     let provider = [LazySym::StrongDef(b"foo")];
     let files = [LazyInput(&reference), LazyInput(&provider)];
+    assert!(late_roots(&files, &[true, false], &[]).is_empty());
     let roots = late_roots(&files, &[true, false], &wrap);
     assert_eq!(roots.iter().map(|n| n.as_bytes()).collect::<Vec<_>>(), [b"foo"]);
     assert!(late_roots(&files, &[true, true], &wrap).is_empty());
@@ -129,6 +130,7 @@ fn a_satisfied_version_alias_is_not_demanded_repeatedly() {
     let files = [LazyInput(&reference), LazyInput(&provider)];
     let mut roots = RealRoots::default();
     let wrap = ["foo".to_owned()];
+    assert!(bald_test_support_par::par(|par| roots.demand(par, &files, &[true, true], &[])).is_empty());
     assert_eq!(bald_test_support_par::par(|par| roots.demand(par, &files, &[true, true], &wrap)).len(), 1);
     assert!(bald_test_support_par::par(|par| roots.demand(par, &files, &[true, true], &wrap)).is_empty());
 }

@@ -184,7 +184,7 @@ pub fn init_tls(segments: &[Segment], tls: &Tls<'_>, memory64: bool) -> Checked<
     if tls.set.is_some() {
         cooperative_fixups(&mut body, tls, memory64)?;
     } else {
-        crate::shared::emit_stores(&mut body, tls.stores, Some(tls.global), memory64);
+        crate::shared::emit_stores(&mut body, tls.stores, Some(tls.global), memory64)?;
     }
     body.push(0x0b);
     Ok(body)
@@ -205,7 +205,7 @@ fn cooperative_fixups(body: &mut Vec<u8>, tls: &Tls<'_>, memory64: bool) -> Chec
         body.extend([0x20, 0]);
         ptr(body, *offset, memory64)?;
         body.push(add);
-        value.emit(body, memory64);
+        value.emit(body, memory64)?;
         body.push(if memory64 { 0x37 } else { 0x36 }); // pointer store
         uint(body, if memory64 { 3 } else { 2 });
         uint(body, 0);
@@ -308,7 +308,7 @@ fn pointer_instructions_and_expressions_have_distinct_framing() {
         }
         instruction.push(0x0b);
         let mut expression = Vec::new();
-        bald_wasm_binary::binary::pointer(&mut expression, value, wide);
+        Pointer::checked(value, wide).unwrap().expression(&mut expression);
         assert_eq!(expression, instruction);
     }
 }

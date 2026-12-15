@@ -386,6 +386,19 @@ pub fn link<'link>(
     if opts.header.incremental && opts.header.section_renames.is_empty() && opts.header.segment_renames.is_empty() {
         bald_macho_core::add_incremental_sections(&mut out_secs);
     }
+    // armv7k objects carry compact unwind, which bald cannot yet turn into
+    // __unwind_info for 32-bit ARM: frames that only it describes do not
+    // unwind, so an exception through them terminates.
+    if arch == Arch::Arm
+        && !args.no_compact_unwind
+        && (objects.iter().flat_map(|object| &object.sections))
+            .any(|section| section.size != 0 && section.is_section(bald_macho_types::SectionKind::CompactUnwind))
+    {
+        warnings.push(String::from(
+            "32-bit ARM compact unwind is not supported: no __unwind_info is written, so exceptions cannot unwind \
+             through functions without __eh_frame entries",
+        ));
+    }
     let thunks = if arch == bald_macho_core::Arch::Arm64 {
         bald_macho_thunks::plan(par, &objects, &object_names, &mut out_secs, &mut placements)?
     } else {
@@ -393,8 +406,8 @@ pub fn link<'link>(
     };
     // x86_64 and arm64 GOT loads may need a slot the placed image proves.
     let far_got = matches!(arch, bald_macho_core::Arch::X86_64 | bald_macho_core::Arch::Arm64);
-    let mut original_extents = (far_got && opts.header.incremental)
-        .then(|| out_secs.iter().map(|s| s.extent).collect::<Vec<_>>());
+    let mut original_extents =
+        (far_got && opts.header.incremental).then(|| out_secs.iter().map(|s| s.extent).collect::<Vec<_>>());
     let layout = loop {
         let image = layout_image(LayoutRequest {
             output,

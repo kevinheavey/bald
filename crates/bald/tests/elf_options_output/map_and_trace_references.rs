@@ -131,3 +131,31 @@ fn y_traces_a_shared_library_definition() {
         assert!(stderr.contains("lib.so: definition of libfn"), "{}: {stderr}", linker.display());
     }
 }
+
+/// GNU ld judges only the final `-Map` destination, after every option has
+/// parsed: a later `-w` silences the empty-name warning, a later
+/// `--fatal-warnings` makes it fail the link, and a later name or `-M`
+/// replaces it without a warning.
+#[test]
+fn an_empty_map_name_is_judged_after_the_whole_command_line() {
+    let Some(t) = AsmLinks::ready(&["clang"], true) else { return };
+    let warning = "no file/directory name provided for map output; ignored";
+    for options in [
+        &["-Map="][..],
+        &["-Map=", "-w"],
+        &["-Map=", "--fatal-warnings"],
+        &["-Map=", "-Map=named.map"],
+        &["-Map=named.map", "-Map="],
+        &["-Map=", "-M"],
+        &["-M", "-Map="],
+    ] {
+        let mut expected = None;
+        for linker in [gnu_ld(), t.bald("ld.bfd")] {
+            let _ = std::fs::remove_file(t.path("out"));
+            let output = t.run(&linker, &[&["entry.o", "-o", "out"][..], options].concat());
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let seen = (output.status.success(), stderr.contains(warning), t.path("out").exists());
+            assert_eq!(*expected.get_or_insert(seen), seen, "{} {options:?}: {stderr}", linker.display());
+        }
+    }
+}

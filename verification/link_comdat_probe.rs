@@ -53,7 +53,7 @@ fn probe(par: &Par, storage: &LinkStorage, code: usize, reverse: bool) -> u32 {
         obj.comdat_order = &order[fi];
         obj.comdat_offsets = &offsets[fi];
         if reverse {
-            obj.origin = obj.origin.with_load_order(2 - fi as u32, false);
+            obj.origin = obj.origin.try_with_load_order(2 - fi, false).unwrap();
         }
         obj
     });

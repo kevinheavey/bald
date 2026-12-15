@@ -48,8 +48,8 @@ pub fn record(
                 prepared
                     .export_requests
                     .iter()
-                    .filter(|export| !export.forwarder)
-                    .map(|export| symbol_key(export.target.as_slice())),
+                    .filter(|export| !export.is_forwarder())
+                    .map(|export| symbol_key(export.target_name().as_slice())),
             )
             // An alternate-name declaration supplies a fallback, not demand.
             // Include, export and entry requests remain roots without sites.

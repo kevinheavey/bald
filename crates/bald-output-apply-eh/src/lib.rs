@@ -14,7 +14,7 @@ use bald_layout_placement::{MERGE_SEC, Placement};
 use bald_layout_script_types::{EhFrames, Frag, FragKind};
 use bald_layout_types::Layout;
 use bald_output_compare::scratch::clear_gap;
-use bald_output_eh_reloc::{EhReloc, RvKind, kind as eh_reloc_kind};
+use bald_output_eh_reloc::{EhReloc, Field, RvKind, kind as eh_reloc_kind};
 use bald_par::{Par, ParIteratorExt};
 use bald_reloc_records::Relocations;
 use bald_reloc_scan::GF_DYNAMIC;
@@ -277,7 +277,7 @@ fn write_run<const BE: bool, const CLEAR_GAPS: bool, const REPLAY: bool, const E
             if last_kind.0 != rtype {
                 last_kind = (rtype, eh_reloc_kind::<EXTENDED>(layout.arch, rtype, layout.lld));
             }
-            let Some(mut kind) = last_kind.1 else {
+            let Some(kind) = last_kind.1 else {
                 // Dispatch only the current record and its suffix. Earlier
                 // records and their table rows are already final; the current
                 // record is recopied from immutable input before relocation.
@@ -308,18 +308,7 @@ fn write_run<const BE: bool, const CLEAR_GAPS: bool, const REPLAY: bool, const E
                     .into());
                 }
             };
-            let converted = rewrite.is_some_and(|r| r.relative(rel))
-                && kind.absolute()
-                && kind.width() == layout.arch.word_size() as usize;
-            let unsigned = converted && rewrite.is_some_and(|r| !r.signed);
-            if converted {
-                kind = match kind.width() {
-                    8 => EhReloc::Pc64,
-                    4 if layout.arch.is_32bit() => EhReloc::PcWrap32,
-                    4 => EhReloc::Pc32,
-                    _ => EhReloc::Pc16,
-                };
-            }
+            let original_rel = rel;
             let rel = rewrite.map_or(rel, |r| r.offset(rel));
             let field = dst_off + rel;
             let si = bald_input_types::SymbolId::from_u32(rela.sym()).index();
@@ -330,7 +319,7 @@ fn write_run<const BE: bool, const CLEAR_GAPS: bool, const REPLAY: bool, const E
                 )
                 .into_anyhow());
             }
-            if EXTENDED && matches!(kind, EhReloc::GotPc32) {
+            let Field::Value(mut kind) = kind else {
                 let p = frag_addr.wrapping_add(rel as u64);
                 let symbol = bald_input_types::InputSymbolId::new(
                     frag.section.file(),
@@ -341,6 +330,18 @@ fn write_run<const BE: bool, const CLEAR_GAPS: bool, const REPLAY: bool, const E
                 let value = slot.wrapping_add_signed(rela.r_addend).wrapping_sub(p) as i64;
                 write32(out, field, signed32(value).ok_or_else(|| range_error(layout.arch, obj, &rela, si))?);
                 continue;
+            };
+            let converted = rewrite.is_some_and(|r| r.relative(original_rel))
+                && kind.absolute()
+                && kind.width() == layout.arch.word_size() as usize;
+            let unsigned = converted && rewrite.is_some_and(|r| !r.signed);
+            if converted {
+                kind = match kind.width() {
+                    8 => EhReloc::Pc64,
+                    4 if layout.arch.is_32bit() => EhReloc::PcWrap32,
+                    4 => EhReloc::Pc32,
+                    _ => EhReloc::Pc16,
+                };
             }
             let s = values[si].get(layout.symbol_flags[frag.section.file().index()][si]).ok_or_else(|| {
                 bald_error::resolution(format!("{}: undefined symbol in .eh_frame relocation", obj.name))
@@ -427,7 +428,6 @@ fn write_run<const BE: bool, const CLEAR_GAPS: bool, const REPLAY: bool, const E
                     }
                     bald_elf_byteorder::write(out, field, 2, BE, value as u64 & 0xffff);
                 }
-                EhReloc::GotPc32 => unreachable!("GOT fields are applied before symbol values"),
                 EhReloc::PcWrap32 => write32(out, field, absolute.wrapping_sub(p) as u32),
                 EhReloc::Unsigned32 => {
                     write32(out, field, checked_unsigned32(s.checked_add_signed(a).ok_or_else(relocation_error)?)?)

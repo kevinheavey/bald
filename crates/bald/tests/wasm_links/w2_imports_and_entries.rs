@@ -101,7 +101,8 @@ fn import_attributes_are_per_symbol() {
 }
 
 /// Pinned wasm-ld 23 retains the PIC function import but binds ignored
-/// calls to a trap. An explicit import policy calls the loader's function.
+/// calls to a trap, as it does warned ones. An explicit import policy calls
+/// the loader's function.
 #[test]
 fn pic_ignore_all_traps_without_an_import_policy() {
     let Some(w) = W::new() else { return };
@@ -112,6 +113,9 @@ fn pic_ignore_all_traps_without_an_import_policy() {
         (&["--unresolved-symbols=ignore-all"][..], false),
         (&["--unresolved-symbols=ignore-all", "--import-undefined"], true),
         (&["--unresolved-symbols=import-dynamic"], true),
+        // Warning of the function binds calls as ignoring it does.
+        (&["--warn-unresolved-symbols"], false),
+        (&["--warn-unresolved-symbols", "--import-undefined"], true),
     ];
     let expression = "[a,b].map(e => { try { return e.result(); } \
         catch (error) { return error instanceof WebAssembly.RuntimeError ? 'trap' : error.message; } })";
@@ -125,9 +129,11 @@ fn pic_ignore_all_traps_without_an_import_policy() {
             }
             // Address-only references use GOT.func rather than retaining an
             // unused function import for the trapping call target.
-            let out = w.link(&[&address], &[mode, "--export=result", "--unresolved-symbols=ignore-all"], linker);
-            assert_eq!(function_imports(&out), Vec::<String>::new(), "{mode} {linker:?}");
-            assert_eq!(w.shared(&out, "[a.result(),b.result()]"), json!([1, 1]), "{mode} {linker:?}");
+            for policy in ["--unresolved-symbols=ignore-all", "--warn-unresolved-symbols"] {
+                let out = w.link(&[&address], &[mode, "--export=result", policy], linker);
+                assert_eq!(function_imports(&out), Vec::<String>::new(), "{mode} {linker:?} {policy}");
+                assert_eq!(w.shared(&out, "[a.result(),b.result()]"), json!([1, 1]), "{mode} {linker:?} {policy}");
+            }
         }
     }
 }

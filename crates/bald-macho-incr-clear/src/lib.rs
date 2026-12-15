@@ -72,6 +72,84 @@ pub fn fill(
     Ok(())
 }
 
+/// Pad `__eh_frame` where a patch changed it: the freed slots of changed
+/// and removed objects' frames, and the rest of each new frames atom's
+/// slot. Zeros there would end the section for readers that walk it, and
+/// stale FDEs would still claim their old functions; the full link pads its
+/// slack the same way. Call it once every new atom is written.
+pub fn pad_frames(
+    image: &OutputImage,
+    overlay: &mut Overlay<'_, '_>,
+    state: &StateView<'_>,
+    mini: &Mini,
+) -> Result<(), String> {
+    let Some(section) = (image.sections.iter())
+        .find(|section| section.offset != 0 && bald_macho_types::SectionKind::EhFrame.is(&section.sectname))
+    else {
+        return Ok(());
+    };
+    let inside = |address: u64| (section.addr..section.addr + section.size).contains(&address);
+    let old = (mini.old.recorded().chain(&mini.removed)).flat_map(|&object| state.atoms(object));
+    let new = mini.placed.iter().map(|(_, _, atom)| *atom);
+    let mut slots: Vec<(u64, u64)> = (old.chain(new.clone()))
+        .filter(|atom| inside(atom.addr))
+        .map(|atom| (atom.addr, atom.addr + atom.slot.max(atom.size)))
+        .collect();
+    if slots.is_empty() {
+        return Ok(());
+    }
+    slots.sort_unstable();
+    let mut live: Vec<(u64, u64)> =
+        new.filter(|atom| inside(atom.addr)).map(|atom| (atom.addr, atom.addr + atom.size)).collect();
+    live.sort_unstable();
+    let mut live = live.into_iter().peekable();
+    // `after`: the new atom the gap follows, if any.
+    let mut pad = |from: u64, to: u64, after: Option<u64>| -> Result<(), String> {
+        if to <= from {
+            return Ok(());
+        }
+        let mut bytes = vec![0; usize::try_from(to - from).map_err(|_| "a frames gap is too large")?];
+        let at = image.file_offset(from).ok_or("a frames gap lies outside the file")?;
+        if !bald_macho_unwind::padding_cie(&mut bytes) {
+            // Too small for a record of its own: the atom's last record
+            // takes the gap as DW_CFA_nop instructions.
+            let start = after.and_then(|start| image.file_offset(start)).ok_or("a frames gap is too small to pad")?;
+            let atom = overlay.peek(start, (at - start) as usize).ok_or("a frames atom cannot be read")?;
+            let mut record = 0;
+            let length = loop {
+                let length = u32::from_le_bytes(atom.get(record..record + 4).ok_or("bad frames")?.try_into().unwrap());
+                match (record + 4).checked_add(length as usize) {
+                    Some(end) if end == atom.len() && length != 0 => break length,
+                    Some(end) if end < atom.len() && length != 0 => record = end,
+                    _ => return Err("a frames atom does not end on a record".into()),
+                }
+            };
+            let length = length.checked_add(bytes.len() as u32).filter(|&length| length < u32::MAX);
+            let length = length.ok_or("a frames record cannot grow")?;
+            overlay.write(start + record as u64, &length.to_le_bytes()).ok_or("a frames record cannot grow")?;
+        }
+        overlay.write(at, &bytes).ok_or_else(|| String::from("a frames gap cannot be padded"))
+    };
+    let mut at = 0;
+    while at < slots.len() {
+        // Slots do not overlap, but adjacent ones are padded as one run.
+        let (start, mut end) = slots[at];
+        at += 1;
+        while at < slots.len() && slots[at].0 <= end {
+            end = end.max(slots[at].1);
+            at += 1;
+        }
+        let (mut cursor, mut after) = (start, None);
+        while let Some(&(from, to)) = live.peek().filter(|&&(from, _)| from < end) {
+            live.next();
+            pad(cursor, from, after)?;
+            (cursor, after) = (cursor.max(to), Some(from));
+        }
+        pad(cursor, end, after)?;
+    }
+    Ok(())
+}
+
 #[inline(always)]
 fn clear_slot<F: FnMut(u64, u64) -> Option<()>>(
     atom: &bald_macho_incr_state::AtomState,

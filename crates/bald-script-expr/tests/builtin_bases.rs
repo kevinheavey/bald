@@ -25,6 +25,9 @@ impl BaseEnv for Context {
     fn symbol(&self, _: &[u8]) -> Option<u64> {
         None
     }
+    fn section_exists(&self, name: &[u8]) -> bool {
+        name != b".missing"
+    }
     fn section(&self, name: &[u8]) -> Option<(u64, u64)> {
         (name == b".data").then_some((0x20000, 8))
     }
@@ -82,5 +85,25 @@ fn lld_loadaddr_discards_condition_dot_provenance() {
         for section in [None, Some(".data")] {
             assert_eq!(eval_in(&expr, &env, section).unwrap(), (0x20000, SymbolSection::Absolute));
         }
+    }
+}
+
+#[test]
+fn missing_section_queries_keep_their_dialect_and_lazy_branch_rules() {
+    for lld in [false, true] {
+        let env = Context { lld, start: None };
+        let missing = Expr::Addr(".missing".into());
+        assert!(eval_in(&missing, &env, None).is_err());
+        let size = eval_in(&Expr::SizeOf(".missing".into()), &env, None);
+        if lld {
+            assert_eq!(size.unwrap().0, 0);
+        } else {
+            assert!(size.is_err());
+        }
+        let mut expr = Expr::Cond(Box::new(Expr::Num(0)), Box::new(missing), Box::new(Expr::Num(3)));
+        for _ in 0..64 {
+            expr = Expr::Not(Box::new(expr));
+        }
+        assert_eq!(eval_in(&expr, &env, None).unwrap().0, 3);
     }
 }

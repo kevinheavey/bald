@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 import kani
 from kani_coverage import REQUIRED, check_report, verify
+from static_elf_verification import check_named_covers
 
 
 def complete(n):
@@ -29,6 +30,23 @@ def result(n):
 
 
 class RequiredCovers(unittest.TestCase):
+    def test_parallel_export_requires_each_named_witness_and_complete_results(self):
+        summary = dict(status="completed", total_harnesses=2, executed=2, successful=2, failed=0)
+        results = [dict(harness_id=name, status="Success", checks=[
+            dict(category="cover", status="Satisfied", description=f"cover condition: {name}")
+        ]) for name in ("left", "right")]
+        report = {"verification_results": {"summary": summary, "results": results}}
+        covers = ("left", "right")
+        check_named_covers(report, 2, covers)
+        for change in ({"status": "Unsatisfiable"}, {"category": "assertion"}, {"description": "left"}):
+            with self.subTest(change=change), patch.dict(results[1]["checks"][0], change), \
+                    self.assertRaisesRegex(ValueError, "right"):
+                check_named_covers(report, 2, covers)
+        for target, change in ((summary, {"executed": 1}), (results[1], {"harness_id": "left"}),
+                               (results[1], {"status": "Failure"}), (results[1], {"checks": []})):
+            with patch.dict(target, change), self.assertRaisesRegex(ValueError, "incomplete"):
+                check_named_covers(report, 2, covers)
+
     def test_suffix_placement_keeps_array_flags_local_to_older_proofs(self):
         placement = "final_placement::final_grown_placement_preserves_both_markers"
         long_name = "proofs::long::long_name_placement"
@@ -82,10 +100,37 @@ class RequiredCovers(unittest.TestCase):
             for call in verify_loops.call_args_list:
                 self.assertEqual(call.kwargs.get("parallel", False), bool(flags))
 
+    def test_macho_parser_caps_compilation_and_verification_separately(self):
+        crate = "bald-args-parse-macho"
+        for flags in ([], ["--parallel"]):
+            with patch.object(sys, "argv", ["kani.py", *flags, crate]), \
+                    patch.object(kani, "crates_with_proofs", return_value=[crate]), \
+                    patch.object(kani, "installed_version", return_value=kani.KANI_VERSION), \
+                    patch.object(kani, "verify", return_value=0) as proof, redirect_stdout(StringIO()):
+                self.assertEqual(kani.main(), 0)
+            command, _, env, _ = proof.call_args.args
+            self.assertEqual(env["CARGO_BUILD_JOBS"], "2" if flags else "1")
+            if flags:
+                self.assertEqual(command[command.index("--jobs") + 1], "3")
+            else:
+                self.assertNotIn("--jobs", command)
+
+    def test_named_elf_checks_bound_compiler_and_verifier_workers(self):
+        for parallel in (False, True):
+            for suite in (kani.verify_loader_string_harnesses, kani.verify_output_conflict_harnesses):
+                env = {"CARGO_BUILD_JOBS": "8"}
+                with patch("static_elf_verification.verify_policy_harnesses") as verify_policy:
+                    suite(env, parallel=parallel)
+                options = verify_policy.call_args.kwargs
+                self.assertEqual(options["env"]["CARGO_BUILD_JOBS"], "2" if parallel else "1")
+                self.assertEqual(options["jobs"], 4 if parallel else None)
+                self.assertEqual(env["CARGO_BUILD_JOBS"], "8")
+
     def test_memory_heavy_proofs_and_mutations_use_the_same_solver(self):
         replay = runpy.run_path(str(Path(__file__).with_name("kani-mutations.py")))
         cases = replay["catalog"](kani.ROOT)
-        for name in ("X121", "X196", "X213", "DRV3", "ELF5", "PUB2.publish", "X19", "RES5.plan", "WAS2"):
+        for name in ("X121", "X196", "X213", "DRV3", "ELF5", "PUB2.publish", "X19", "RES5.plan", "WAS2",
+                     "INIT14.compact", "INIT27", "MEM5"):
             case = cases[name]
             crate = case.proof.parts[1]
             with patch.object(sys, "argv", ["kani.py", "--parallel", crate]), \
@@ -98,7 +143,8 @@ class RequiredCovers(unittest.TestCase):
             for command in (proof.call_args.args[0], mutation.call_args.args[0]):
                 self.assertEqual(command[command.index("--solver"):], list(kani.MINISAT))
             command = proof.call_args.args[0]
-            self.assertEqual(command[command.index("--jobs") + 1], {"DRV3": "1", "X121": "4"}.get(name, "2"))
+            workers = {"X121": "4", "X213": "3", "MEM5": "3"}
+            self.assertEqual(command[command.index("--jobs") + 1], workers.get(name, "2"))
 
     def test_every_composition_uses_its_mutation_baseline(self):
         mutations = runpy.run_path(str(Path(__file__).with_name("kani-mutations.py")))

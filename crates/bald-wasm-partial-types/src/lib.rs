@@ -35,14 +35,16 @@ pub struct TableWidth(pub bool);
 
 impl MemoryWidth {
     #[inline]
-    pub fn data_offset(self, out: &mut Vec<u8>, base: u64) {
-        bald_wasm_binary::binary::pointer(out, base, self.0);
+    pub fn data_offset(self, out: &mut Vec<u8>, base: u64) -> Result<(), std::num::TryFromIntError> {
+        bald_wasm_binary::binary::Pointer::checked(base, self.0)?.expression(out);
+        Ok(())
     }
 }
 impl TableWidth {
     #[inline]
-    pub fn element_offset(self, out: &mut Vec<u8>, base: u64) {
-        bald_wasm_binary::binary::pointer(out, base, self.0);
+    pub fn element_offset(self, out: &mut Vec<u8>, base: u64) -> Result<(), std::num::TryFromIntError> {
+        bald_wasm_binary::binary::Pointer::checked(base, self.0)?.expression(out);
+        Ok(())
     }
 }
 
@@ -76,11 +78,15 @@ pub struct Plan<'view, 'a> {
 #[test]
 fn partial_offsets_keep_separate_widths() {
     assert_eq!(size_of::<(ImportKind, Import<'_>)>(), size_of::<(u8, Import<'_>)>());
+    let mut out = Vec::new();
+    assert!(MemoryWidth(false).data_offset(&mut out, 1 << 32).is_err());
+    assert!(TableWidth(false).element_offset(&mut out, 1 << 32).is_err());
+    assert!(out.is_empty());
     for wide in [false, true] {
         let mut data = vec![];
         let mut element = vec![];
-        MemoryWidth(wide).data_offset(&mut data, 0);
-        TableWidth(!wide).element_offset(&mut element, 0);
+        MemoryWidth(wide).data_offset(&mut data, 0).unwrap();
+        TableWidth(!wide).element_offset(&mut element, 0).unwrap();
         assert_eq!((data[0], element[0]), if wide { (0x42, 0x41) } else { (0x41, 0x42) });
     }
 }

@@ -13,7 +13,7 @@ fn quoted_delimiters_are_preserved_without_changing_ordinary_requests() {
         ] {
             let def = parse_module_definition("names.def", format!("EXPORTS\n{entry}\n").as_bytes(), gnu).unwrap();
             assert_eq!(
-                (def.exports[0].name.as_slice(), def.exports[0].target.as_slice()),
+                (def.exports[0].name.as_slice(), def.exports[0].target_name().as_slice()),
                 (name.as_bytes(), target.as_bytes()),
                 "{entry} GNU={gnu}"
             );

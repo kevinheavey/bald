@@ -1,5 +1,7 @@
 #![cfg(kani)]
 
+pub mod support;
+
 use bald_args_diagnostics::Diagnostics;
 use bald_args_pe::{PeArgs, Subsystem};
 use bald_args_pe_defaults::gnu::finish;
@@ -37,6 +39,7 @@ fn component(pe: &mut PeArgs, selector: u8) {
 }
 
 #[kani::proof]
+#[kani::stub(<std::backtrace::Backtrace as std::fmt::Display>::fmt, support::unexpected_trace)]
 #[kani::stub(std::fmt::format, unexpected_format)]
 #[kani::stub(Diagnostics::warn, unexpected_warning)]
 #[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]

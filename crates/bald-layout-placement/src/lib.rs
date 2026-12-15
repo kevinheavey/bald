@@ -197,7 +197,7 @@ impl SortedRebases {
 ///
 /// ```compile_fail
 /// use bald_layout_placement::SectionDels;
-/// let mut deletions = SectionDels::new(vec![(0, 2)]);
+/// let mut deletions = SectionDels::try_new(vec![(0, 2)]).unwrap();
 /// deletions.dels.clear();
 /// ```
 #[derive(Clone, PartialEq, Eq)]
@@ -222,13 +222,9 @@ impl SectionDels {
         SectionRemapper { section: self, next: 0, removed: 0, previous: 0, rebase_next: 0 }
     }
 
-    pub fn new(dels: Vec<(u32, u32)>) -> Self {
-        Self::with_rebase(dels, Vec::new())
-    }
-
-    /// Panics on unsorted, overlapping, or overflowing deletion ranges.
-    pub fn with_rebase(dels: Vec<(u32, u32)>, rebase: Vec<(u32, RebaseKind)>) -> Self {
-        Self::try_with_rebase(dels, rebase).expect("invalid relaxation deletion ranges")
+    /// Check the ranges while computing the cumulative deletion lengths.
+    pub fn try_new(dels: Vec<(u32, u32)>) -> Option<Self> {
+        Self::try_with_sorted(dels, SortedRebases::default())
     }
 
     /// Reject invalid ranges while constructing their prefix sums in one pass.
@@ -312,7 +308,7 @@ impl SectionDels {
     ///
     /// ```compile_fail
     /// use bald_layout_placement::{InputOffset, SectionDels};
-    /// let edits = SectionDels::new(vec![(4, 4)]);
+    /// let edits = SectionDels::try_new(vec![(4, 4)]).unwrap();
     /// let mapped = edits.remap(InputOffset(12));
     /// edits.remap(mapped);
     /// ```
@@ -428,7 +424,7 @@ pub fn apply_folds(par: &bald_par::Par, placements: &mut [&mut [Placement]], fol
 pub struct Deletions {
     map: FxHashMap<InputSectionId, SectionDels>,
     /// The sections whose only deletion is a tail no symbol of theirs
-    /// reaches ([`Self::insert_tail`]), which moves no symbol.
+    /// reaches ([`Self::try_insert_tail`]), which moves no symbol.
     tails: FxHashSet<InputSectionId>,
 }
 
@@ -467,22 +463,22 @@ impl Deletions {
         self.map.insert(section, deletions);
     }
 
-    /// Delete the `size` bytes from `start` to the end of `section`, which
-    /// no symbol defined in it reaches, so every symbol keeps its value and
-    /// size: [`Self::moves_symbols`] stays false for such a plan.
-    /// Room for `additional` more [`Self::insert_tail`] sections.
+    /// Room for `additional` more [`Self::try_insert_tail`] sections.
     pub fn reserve_tails(&mut self, additional: usize) {
         self.map.reserve(additional);
         self.tails.reserve(additional);
     }
 
-    pub fn insert_tail(&mut self, section: InputSectionId, start: u32, size: u32) {
-        self.map.insert(section, SectionDels::new(vec![(start, size)]));
+    /// Record a tail deletion that no symbol reaches. Reject an overflowing
+    /// endpoint before changing either the range map or the tail set.
+    pub fn try_insert_tail(&mut self, section: InputSectionId, start: u32, size: u32) -> Option<()> {
+        self.map.insert(section, SectionDels::try_new(vec![(start, size)])?);
         self.tails.insert(section);
+        Some(())
     }
 
     /// Whether a deletion can move or resize a symbol, so symbol values
-    /// need remapping; false when every deletion is an [`Self::insert_tail`]
+    /// need remapping; false when every deletion is an [`Self::try_insert_tail`]
     /// (a link's merged `.ARM.exidx` entries), as when there are none.
     #[inline]
     pub fn moves_symbols(&self) -> bool {
@@ -756,7 +752,7 @@ pub fn candidates_cover(placements: &[Placement], candidates: Option<&[u32]>) ->
 #[test]
 fn wide_offsets_do_not_alias_edits() {
     use RebaseKind::{RiscvGp, RiscvTp};
-    let d = SectionDels::with_rebase(vec![(8, 4)], vec![(24, RiscvTp), (16, RiscvGp), (16, RiscvGp)]);
+    let d = SectionDels::try_with_rebase(vec![(8, 4)], vec![(24, RiscvTp), (16, RiscvGp), (16, RiscvGp)]).unwrap();
     assert_eq!(d.rebased(16), Some(RiscvGp));
     assert_eq!(d.rebased(24), Some(RiscvTp));
     assert!(SectionDels::try_with_rebase(vec![], vec![(8, RiscvGp), (8, RiscvTp)]).is_none());

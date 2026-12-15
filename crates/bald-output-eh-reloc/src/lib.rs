@@ -39,8 +39,31 @@ pub enum EhReloc {
     Rv(RvKind, usize),
     /// x86-64 PC-relative two-byte field.
     Pc16,
-    /// GNU x86-64 PC-relative address of a plain GOT slot.
+}
+
+/// Only value fields enter symbol resolution. GNU x86-64 GOTPCREL
+/// addresses a plain GOT slot even when no symbol value is available.
+#[derive(Clone, Copy)]
+pub enum Field {
+    Value(EhReloc),
     GotPc32,
+}
+
+const _: () = assert!(size_of::<Option<Field>>() == size_of::<Option<EhReloc>>());
+
+impl Field {
+    #[inline]
+    pub fn absolute(self) -> bool {
+        matches!(self, Self::Value(kind) if kind.absolute())
+    }
+
+    #[inline]
+    pub fn width(self) -> usize {
+        match self {
+            Self::Value(kind) => kind.width(),
+            Self::GotPc32 => 4,
+        }
+    }
 }
 
 impl EhReloc {
@@ -58,7 +81,6 @@ impl EhReloc {
         match self {
             EhReloc::Abs64 | EhReloc::Pc64 => 8,
             EhReloc::Pc32
-            | EhReloc::GotPc32
             | EhReloc::PcWrap32
             | EhReloc::Unsigned32
             | EhReloc::Abs32S
@@ -73,11 +95,11 @@ impl EhReloc {
 /// Map a target's `.eh_frame` relocation type to its effect. Returns `None` for
 /// anything that should not appear there.
 #[inline]
-pub fn kind<const EXTENDED: bool>(arch: Arch, rt: u32, lld: bool) -> Option<EhReloc> {
-    Some(match arch {
+pub fn kind<const EXTENDED: bool>(arch: Arch, rt: u32, lld: bool) -> Option<Field> {
+    Some(Field::Value(match arch {
         Arch::X86_64 => match rt {
             R_X86_64_64 => EhReloc::Abs64,
-            R_X86_64_GOTPCREL if EXTENDED && !lld => EhReloc::GotPc32,
+            R_X86_64_GOTPCREL if EXTENDED && !lld => return Some(Field::GotPc32),
             R_X86_64_PC16 if EXTENDED => EhReloc::Pc16,
             R_X86_64_PC64 => EhReloc::Pc64,
             R_X86_64_PC32 | R_X86_64_PLT32 => EhReloc::Pc32,
@@ -190,18 +212,28 @@ pub fn kind<const EXTENDED: bool>(arch: Arch, rt: u32, lld: bool) -> Option<EhRe
             bald_elf_ppc32::R_PPC_REL32 => EhReloc::PcWrap32,
             _ => return None,
         },
-    })
+    }))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
+    fn got_fields_require_the_extended_gnu_path() {
+        let got = kind::<true>(Arch::X86_64, R_X86_64_GOTPCREL, false).unwrap();
+        assert!(matches!(got, Field::GotPc32));
+        assert_eq!(got.width(), 4);
+        assert!(!got.absolute());
+        assert!(kind::<true>(Arch::X86_64, R_X86_64_GOTPCREL, true).is_none());
+        assert!(kind::<false>(Arch::X86_64, R_X86_64_GOTPCREL, false).is_none());
+    }
+
+    #[test]
     fn only_modulo_width_architectures_use_wrapping_abs32() {
-        assert!(matches!(kind::<false>(Arch::X86, R_386_32, false), Some(EhReloc::Wrap32)));
-        assert!(matches!(kind::<false>(Arch::Riscv64, R_RISCV_32, false), Some(EhReloc::Wrap32)));
-        assert!(matches!(kind::<false>(Arch::X86_64, R_X86_64_32, false), Some(EhReloc::Unsigned32)));
+        assert!(matches!(kind::<false>(Arch::X86, R_386_32, false), Some(Field::Value(EhReloc::Wrap32))));
+        assert!(matches!(kind::<false>(Arch::Riscv64, R_RISCV_32, false), Some(Field::Value(EhReloc::Wrap32))));
+        assert!(matches!(kind::<false>(Arch::X86_64, R_X86_64_32, false), Some(Field::Value(EhReloc::Unsigned32))));
         // AAELF64 checks ABS32 as -2^31 <= X < 2^32.
-        assert!(matches!(kind::<false>(Arch::Aarch64, R_AARCH64_ABS32, false), Some(EhReloc::Abs32)));
+        assert!(matches!(kind::<false>(Arch::Aarch64, R_AARCH64_ABS32, false), Some(Field::Value(EhReloc::Abs32))));
     }
 }

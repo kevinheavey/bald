@@ -55,14 +55,14 @@ pub fn build_reusing<'a>(
         alignment_and &= found.alignment_and;
         alignment_or |= found.alignment_or;
     }
-    u32::try_from(node_count).expect("too many PE ICF candidates");
+    let end_node = u32::try_from(node_count).expect("too many PE ICF candidates");
     let mut nodes = UninitVec::new(node_count);
     let writer = nodes.writer();
     let ids: Vec<Vec<CandidateId>> = (par.iter(objects).zip(&found).zip(&starts).enumerate())
         .map(|(oi, ((object, found), &Starts { node: first, mut target }))| {
             let mut ids = vec![CandidateId::ABSENT; object.sections.len()];
-            for (at, &si) in (first..).zip(&found.sections) {
-                ids[si] = CandidateId::from_index(at);
+            for ((at, id), &si) in CandidateId::range(first as u32, end_node).zip(&found.sections) {
+                ids[si] = id;
                 let end = target + object.relocs(si).len();
                 // SAFETY: each object writes only its own range of node slots,
                 // and the ranges cover every slot exactly once.

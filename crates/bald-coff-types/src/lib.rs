@@ -503,3 +503,17 @@ pub mod section_family {
         name.starts_with(b".debug$")
     }
 }
+
+/// Record layout of a PE exception directory in an incremental image.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum PdataRecord {
+    Arm64 = 8,
+    X64 = 12,
+}
+
+impl PdataRecord {
+    pub const fn width(self) -> usize {
+        self as usize
+    }
+}

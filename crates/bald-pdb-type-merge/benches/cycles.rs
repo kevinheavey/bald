@@ -21,12 +21,13 @@ fn pointer(stream: &mut Vec<u8>, target: u32) {
     record(stream, 0x1002, &[target.to_le_bytes(), 0x1000cu32.to_le_bytes()].concat());
 }
 
-/// `shared` header records (a chain, with a ring of eight at `shared / 8`
+/// 2000 shared header records (a chain, with a ring of eight at `SHARED / 8`
 /// when `cyclic`), then `own` arrays named for the object.
-fn object(object: usize, shared: u32, own: u32, cyclic: bool) -> Vec<u8> {
+fn object(object: usize, own: u32, cyclic: bool) -> Vec<u8> {
+    const SHARED: u32 = 2000;
     let mut stream = 4u32.to_le_bytes().to_vec();
-    let ring = shared / 8;
-    for i in 0..shared {
+    let ring = SHARED / 8;
+    for i in 0..SHARED {
         if cyclic && (ring..ring + 8).contains(&i) {
             let next = if i + 1 == ring + 8 { ring } else { i + 1 };
             pointer(&mut stream, FIRST + next);
@@ -40,7 +41,7 @@ fn object(object: usize, shared: u32, own: u32, cyclic: bool) -> Vec<u8> {
         }
     }
     for i in 0..own {
-        let mut array = (FIRST + i * 7 % shared).to_le_bytes().to_vec();
+        let mut array = (FIRST + i * 7 % SHARED).to_le_bytes().to_vec();
         array.extend_from_slice(&0x23u32.to_le_bytes());
         array.extend_from_slice(&8u16.to_le_bytes());
         array.extend_from_slice(format!("o{object}_{i}\0").as_bytes());
@@ -59,7 +60,7 @@ fn main() {
         "acyclic" => false,
         _ => panic!("case is cyclic or acyclic"),
     };
-    let streams: Vec<Vec<u8>> = (0..objects).map(|i| object(i, 2000, 200, cyclic)).collect();
+    let streams: Vec<Vec<u8>> = (0..objects).map(|i| object(i, 200, cyclic)).collect();
     let names: Vec<String> = (0..objects).map(|i| format!("o{i}.obj")).collect();
     let sources: Vec<_> = streams.iter().zip(&names).map(|(types, name)| TypeSource { name, types }).collect();
     let bytes: usize = streams.iter().map(Vec::len).sum();

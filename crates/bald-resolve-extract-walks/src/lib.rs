@@ -17,6 +17,7 @@ use bald_resolve_extract_chosen::{Chosen, MemberSymbols};
 use bald_resolve_extract_queue::{Cause, QueueEntry};
 use bald_resolve_lazy_table::{Definition, EntryRef, LazyTable};
 use rayon::prelude::*;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 /// A reference to check, in symbol order: an undefined name, or a common
 /// one that a strong definition may upgrade.
@@ -42,70 +43,49 @@ struct Chunk<'table> {
     plain: Vec<bool>,
 }
 
+/// The members' walks, a chunk at a time: the drain starts before they are
+/// all built, and a member whose chunk is not built yet takes the plain walk.
 pub struct Walks<'table> {
-    chunks: Vec<Chunk<'table>>,
+    chunks: Vec<bald_par::Once<Chunk<'table>>>,
 }
 
 type Member<'w, 'table> = (&'w [(EntryRef<'table>, Definition)], &'w [Reference<'table>]);
 
 impl<'table> Walks<'table> {
-    /// Split `count` members' symbols, as `members` gives them, on every core.
-    pub fn build<'a, 'link, M>(
+    /// Room for `count` members' walks, none built yet.
+    pub fn new(count: usize) -> Self {
+        Self { chunks: (0..count.div_ceil(CHUNK)).map(|_| bald_par::Once::new()).collect() }
+    }
+
+    /// Split `count` members' symbols, as `members` gives them, on every
+    /// worker that takes part, a chunk at a time in member order, until
+    /// `stop` is set.
+    pub fn fill<'a, 'link, M>(
+        &self,
         par: &bald_par::Par,
         lazy: &'table LazyTable,
         count: usize,
         members: &M,
         bound: Option<&(dyn Fn(EntryRef<'table>) -> bool + Sync)>,
-    ) -> Self
-    where
+        stop: &AtomicBool,
+    ) where
         'link: 'a,
         'table: 'a,
         M: Fn(usize) -> Option<MemberSymbols<'a, 'link, 'table>> + Sync,
     {
-        let chunks = par
-            .into_iter(0..count.div_ceil(CHUNK))
-            .map(|chunk| {
+        let next = AtomicUsize::new(0);
+        par.into_iter(0..rayon::current_num_threads()).with_max_len(1).for_each(|_| {
+            while !stop.load(Ordering::Relaxed) {
+                let chunk = next.fetch_add(1, Ordering::Relaxed);
+                let Some(cell) = self.chunks.get(chunk) else { break };
                 let members_here = chunk * CHUNK..((chunk + 1) * CHUNK).min(count);
-                let mut out = Chunk {
-                    definitions: Vec::new(),
-                    references: Vec::new(),
-                    starts: Vec::with_capacity(members_here.len() + 1),
-                    plain: Vec::with_capacity(members_here.len()),
-                    bound: Vec::new(),
-                    bound_starts: Vec::with_capacity(members_here.len() + 1),
-                };
-                for member in members_here {
-                    let start = (out.definitions.len(), out.references.len());
-                    out.starts.push((start.0 as u32, start.1 as u32));
-                    out.bound_starts.push(out.bound.len() as u32);
-                    let symbols = members(member);
-                    if let (Some(bound), Some((symbols, _, resolved))) = (bound, symbols) {
-                        for (symbol, entry) in symbols.iter().zip(resolved) {
-                            let weak = matches!(symbol, LazySym::WeakUndef(_));
-                            if let Some(entry) = entry
-                                .filter(|&entry| (weak || matches!(symbol, LazySym::StrongUndef(_))) && bound(entry))
-                            {
-                                out.bound.push((entry, weak));
-                            }
-                        }
-                    }
-                    let split = symbols.is_some_and(|symbols| split(lazy, symbols, &mut out));
-                    if !split {
-                        out.definitions.truncate(start.0);
-                        out.references.truncate(start.1);
-                    }
-                    out.plain.push(!split);
-                }
-                out.starts.push((out.definitions.len() as u32, out.references.len() as u32));
-                out.bound_starts.push(out.bound.len() as u32);
-                out
-            })
-            .collect();
-        Self { chunks }
+                let _ = cell.set(Chunk::build(lazy, members_here, members, bound));
+            }
+        });
     }
 
     fn member(&self, member: usize) -> Option<Member<'_, 'table>> {
-        let chunk = self.chunks.get(member / CHUNK)?;
+        let chunk = self.chunks.get(member / CHUNK)?.get()?;
         let at = member % CHUNK;
         if *chunk.plain.get(at)? {
             return None;
@@ -123,10 +103,68 @@ impl<'table> Walks<'table> {
     /// build's `bound` test took (weak or not): the ordered drain tracks
     /// those names' bindings, and the test spares it walking every symbol
     /// of every member for them.
-    pub fn bound_references(&self, member: usize) -> &[(EntryRef<'table>, bool)] {
-        let chunk = &self.chunks[member / CHUNK];
+    /// `None` while the member's chunk is not built: see [`bound_references_of`].
+    pub fn bound_references(&self, member: usize) -> Option<&[(EntryRef<'table>, bool)]> {
+        let chunk = self.chunks.get(member / CHUNK)?.get()?;
         let at = member % CHUNK;
-        &chunk.bound[chunk.bound_starts[at] as usize..chunk.bound_starts[at + 1] as usize]
+        Some(&chunk.bound[chunk.bound_starts[at] as usize..chunk.bound_starts[at + 1] as usize])
+    }
+}
+
+/// A member's undefined references to the names `bound` takes, in symbol
+/// order (weak or not): what [`Walks::bound_references`] lists once built.
+pub fn bound_references_of<'table>(
+    (symbols, _, resolved): MemberSymbols<'_, '_, 'table>,
+    bound: &dyn Fn(EntryRef<'table>) -> bool,
+    mut visit: impl FnMut(EntryRef<'table>, bool),
+) {
+    for (symbol, entry) in symbols.iter().zip(resolved) {
+        let weak = matches!(symbol, LazySym::WeakUndef(_));
+        if let Some(entry) = entry.filter(|&entry| (weak || matches!(symbol, LazySym::StrongUndef(_))) && bound(entry)) {
+            visit(entry, weak);
+        }
+    }
+}
+
+impl<'table> Chunk<'table> {
+    /// Split the symbols of `members_here`.
+    fn build<'a, 'link, M>(
+        lazy: &'table LazyTable,
+        members_here: std::ops::Range<usize>,
+        members: &M,
+        bound: Option<&(dyn Fn(EntryRef<'table>) -> bool + Sync)>,
+    ) -> Self
+    where
+        'link: 'a,
+        'table: 'a,
+        M: Fn(usize) -> Option<MemberSymbols<'a, 'link, 'table>> + Sync,
+    {
+        let mut out = Chunk {
+            definitions: Vec::new(),
+            references: Vec::new(),
+            starts: Vec::with_capacity(members_here.len() + 1),
+            plain: Vec::with_capacity(members_here.len()),
+            bound: Vec::new(),
+            bound_starts: Vec::with_capacity(members_here.len() + 1),
+        };
+        for member in members_here {
+            let start = (out.definitions.len(), out.references.len());
+            out.starts.push((start.0 as u32, start.1 as u32));
+            out.bound_starts.push(out.bound.len() as u32);
+            let symbols = members(member);
+            if let (Some(bound), Some(symbols)) = (bound, symbols) {
+                bound_references_of(symbols, bound, |entry, weak| out.bound.push((entry, weak)));
+            }
+            let split = symbols.is_some_and(|symbols| split(lazy, symbols, &mut out));
+            if !split {
+                out.definitions.truncate(start.0);
+                out.references.truncate(start.1);
+            }
+            out.plain.push(!split);
+        }
+        out.starts.push((out.definitions.len() as u32, out.references.len() as u32));
+        out.bound_starts.push(out.bound.len() as u32);
+        out
     }
 }
 

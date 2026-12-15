@@ -226,3 +226,31 @@ fn lld_shared_link_extracts_an_earlier_member_for_a_later_ones_reference() {
     let symbols = readelf_stdout(&["-sW"], &t.path("image"));
     assert!(symbols.contains("alloc_it"), "{symbols}");
 }
+
+/// ld.lld and mold accept `--sort-common` and leave commons in input order;
+/// gold and GNU ld sort them by descending alignment.
+#[test]
+fn only_gnu_ld_and_gold_sort_commons() {
+    let t = TestDir::new();
+    let object = x86_64(&t, "c.s", ".globl _start\n_start: ret\n.comm small,1,1\n.comm big,64,64\n");
+    let order = |program: std::path::PathBuf| {
+        let out = bald_test_support_drivers::uncached(program)
+            .args(["--no-fork", "--sort-common", "-o"])
+            .arg(t.path("image"))
+            .arg(&object)
+            .output()
+            .unwrap();
+        success(&out);
+        let symbols = readelf_stdout(&["-sW"], &t.path("image"));
+        let address = |name: &str| {
+            let line = symbols.lines().find(|line| line.ends_with(&format!(" {name}"))).unwrap();
+            u64::from_str_radix(line.split_whitespace().nth(1).unwrap(), 16).unwrap()
+        };
+        address("big") < address("small")
+    };
+    let dir = t.dir.path();
+    assert!(!order(bald_test_support_base::bald_as(dir, "ld.lld")));
+    assert!(!order(bald_test_support_base::bald_as(dir, "ld.mold")));
+    assert!(order(bald_test_support_base::bald_as(dir, "ld.gold")));
+    assert!(order(bald_test_support_base::bald_bfd_executable()));
+}

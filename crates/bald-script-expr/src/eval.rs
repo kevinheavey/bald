@@ -45,6 +45,12 @@ fn forced(base: &Base) -> bool {
 fn malformed(diagnostic: Error) -> bald_error_core::Error {
     bald_error::categorize(bald_error_core::ErrorKind::InvalidInput, diagnostic)
 }
+enum SectionQuery {
+    Addr,
+    LoadAddr,
+    SizeOf,
+    AlignOf,
+}
 struct Evaluator<'a> {
     env: &'a dyn Env,
     section: Option<&'a SectionRef>,
@@ -136,7 +142,6 @@ impl<'a> Evaluator<'a> {
         };
         Val { value, base: Base::Absolute }
     }
-    #[inline(always)]
     fn rel_from_abs(&mut self, value: u64) -> Val {
         self.from_dot = true;
         if self.lld {
@@ -295,13 +300,11 @@ impl<'a> Evaluator<'a> {
         Ok(Val { value, base })
     }
     #[inline(never)]
-    fn leaf(&mut self, e: &Expr) -> Result<Val, Error> {
+    fn section_query(&mut self, query: SectionQuery, name: &bald_script_name::Name) -> Result<Val, Error> {
         let env = self.env;
-        if let Expr::Addr(name) | Expr::LoadAddr(name) | Expr::SizeOf(name) | Expr::AlignOf(name) = e
-            && !env.section_exists(name)
-            && !(name == "NEXT_SECTION" && matches!(e, Expr::AlignOf(_) | Expr::SizeOf(_)))
-        {
-            if matches!(e, Expr::SizeOf(_)) && env.lld() && name != "NEXT_SECTION" {
+        let address = matches!(query, SectionQuery::Addr | SectionQuery::LoadAddr);
+        if !env.section_exists(name) && (address || name != "NEXT_SECTION") {
+            if matches!(query, SectionQuery::SizeOf) && env.lld() {
                 return Ok(self.number(0));
             }
             return Err(
@@ -310,76 +313,20 @@ impl<'a> Evaluator<'a> {
         }
         if self.dot_assignment
             && !self.lld
-            && let Expr::Addr(name) | Expr::LoadAddr(name) = e
+            && address
             && (!env.section_vma_processed(name) || self.section == Some(&env.section_identity(name)))
         {
             return Err("invalid assignment to location counter".into());
         }
-        Ok(match e {
-            Expr::Num(n) => self.number(*n),
-            Expr::CommandLine(expression) => {
-                let prior = (self.sane, self.command_line);
-                self.sane = true;
-                self.command_line = true;
-                let value = self.eval(expression)?;
-                (self.sane, self.command_line) = prior;
-                value
-            }
-            Expr::Dot if self.command_line => self.command_line_zero(),
-            Expr::Dot => {
-                if self.lld && self.data {
-                    return Err("unable to get location counter value".into());
-                }
-                self.rel_from_abs(env.dot())
-            }
-            Expr::Sym(name) => match env.symbol(name) {
-                Some(value) => match if self.lld {
-                    env.symbol_provenance(name)
-                } else if (self.dot_assignment || self.sane && self.section.is_none())
-                    && !self.command_line
-                    && !env.defined(name)
-                {
-                    // GNU's forward scalar keeps the value supplied by the
-                    // preceding pass, without that later definition's section.
-                    (None, SymbolOrigin::Ordinary)
-                } else {
-                    let section = env.symbol_section(name);
-                    // GNU ld PR 32867: a location symbol stays an address in a section.
-                    let location = section.is_none() && self.section.is_some() && env.symbol_from_dot(name);
-                    (section, if location { SymbolOrigin::Dot } else { SymbolOrigin::Ordinary })
-                } {
-                    (Some(section), origin) => Val {
-                        value: if origin == SymbolOrigin::Offset {
-                            if value == u64::MAX { offset_end(self.env, self.section, &section) } else { value }
-                        } else if self.lld {
-                            value
-                        } else {
-                            value.wrapping_sub(vma(self.env, &section))
-                        },
-                        base: match origin {
-                            SymbolOrigin::Ordinary => Base::Section(section),
-                            SymbolOrigin::Input => Base::Input(section),
-                            SymbolOrigin::Dot if self.future_dot(&section, value) => Base::FutureDot(section),
-                            SymbolOrigin::Dot => Base::DotSection(section),
-                            SymbolOrigin::Offset => Base::Offset(section),
-                        },
-                    },
-                    (None, SymbolOrigin::Dot) if !self.lld => Val { value, base: Base::Location },
-                    (None, _) => self.number(value),
-                },
-                None if env.defers(name) => self.plain(0),
-                None => {
-                    return Err(Error::resolution(format!("undefined symbol `{name}` in a script expression")));
-                }
-            },
-            Expr::Addr(name) => {
+        Ok(match query {
+            SectionQuery::Addr => {
                 if env.section(name).is_none() {
                     return Err(format!("ADDR({name}): no such output section (yet)").into());
                 }
                 let section = env.section_identity(name);
                 Val { value: if self.lld { vma(self.env, &section) } else { 0 }, base: Base::Section(section) }
             }
-            Expr::LoadAddr(name) => {
+            SectionQuery::LoadAddr => {
                 if self.lld || env.section_has_at(name) {
                     self.from_dot = false;
                 }
@@ -390,34 +337,54 @@ impl<'a> Evaluator<'a> {
                     base: Base::Absolute,
                 }
             }
-            Expr::Origin(name) => {
-                let origin = env
-                    .region_origin(name.as_bytes())
-                    .ok_or_else(|| format!("ORIGIN({name}): no such memory region"))?;
-                if self.lld { self.number(origin) } else { self.rel_from_abs(origin) }
-            }
-            Expr::Length(name) => self.plain(
-                env.region_length(name.as_bytes()).ok_or_else(|| format!("LENGTH({name}): no such memory region"))?,
-            ),
             // The section's final size, even inside its own body, as in GNU
             // ld; LLD gave the size so far there (LLD #107064).
-            Expr::SizeOf(name) => self.plain(env.section(name).map_or(0, |(_, size)| size)),
-            Expr::AlignOf(name) => self.plain(env.section_align(name).unwrap_or(0)),
-            Expr::SizeOfHeaders => {
-                env.note_headers_read();
-                self.plain(env.headers_size())
+            SectionQuery::SizeOf => self.plain(env.section(name).map_or(0, |(_, size)| size)),
+            SectionQuery::AlignOf => self.plain(env.section_align(name).unwrap_or(0)),
+        })
+    }
+    #[inline(never)]
+    fn symbol_value(&mut self, name: &bald_script_name::Name) -> Result<Val, Error> {
+        let env = self.env;
+        Ok(match env.symbol(name) {
+            Some(value) => match if self.lld {
+                env.symbol_provenance(name)
+            } else if (self.dot_assignment || self.sane && self.section.is_none())
+                && !self.command_line
+                && !env.defined(name)
+            {
+                // GNU's forward scalar keeps the value supplied by the
+                // preceding pass, without that later definition's section.
+                (None, SymbolOrigin::Ordinary)
+            } else {
+                let section = env.symbol_section(name);
+                // GNU ld PR 32867: a location symbol stays an address in a section.
+                let location = section.is_none() && self.section.is_some() && env.symbol_from_dot(name);
+                (section, if location { SymbolOrigin::Dot } else { SymbolOrigin::Ordinary })
+            } {
+                (Some(section), origin) => Val {
+                    value: if origin == SymbolOrigin::Offset {
+                        if value == u64::MAX { offset_end(self.env, self.section, &section) } else { value }
+                    } else if self.lld {
+                        value
+                    } else {
+                        value.wrapping_sub(vma(self.env, &section))
+                    },
+                    base: match origin {
+                        SymbolOrigin::Ordinary => Base::Section(section),
+                        SymbolOrigin::Input => Base::Input(section),
+                        SymbolOrigin::Dot if self.future_dot(&section, value) => Base::FutureDot(section),
+                        SymbolOrigin::Dot => Base::DotSection(section),
+                        SymbolOrigin::Offset => Base::Offset(section),
+                    },
+                },
+                (None, SymbolOrigin::Dot) if !self.lld => Val { value, base: Base::Location },
+                (None, _) => self.number(value),
+            },
+            None if env.defers(name) => self.plain(0),
+            None => {
+                return Err(Error::resolution(format!("undefined symbol `{name}` in a script expression")));
             }
-            Expr::Defined(name) => self.plain(env.defined(name).into()),
-            Expr::Constant(ConstantKind::MaxPageSize) => self.plain(env.max_page_size()),
-            Expr::Constant(ConstantKind::CommonPageSize) => self.plain(env.common_page_size()),
-            Expr::DataSegmentAlign(max, common) => {
-                Val { value: crate::segment_align(max, common, env)?, base: Base::Absolute }
-            }
-            Expr::DataSegmentRelroEnd(off, exp) => {
-                let (off, exp) = (eval_absolute(off, env)?, eval_absolute(exp, env)?);
-                Val { value: bald_script_env::values::relro_end(env, off, exp), base: Base::Absolute }
-            }
-            _ => unreachable!("not a leaf: {e:?}"),
         })
     }
     fn eval(&mut self, e: &Expr) -> Result<Val, Error> {
@@ -546,7 +513,50 @@ impl<'a> Evaluator<'a> {
                 }
                 if self.lld { self.number(env.dot()) } else { v }
             }
-            _ => self.leaf(e)?,
+            Expr::Num(n) => self.number(*n),
+            Expr::CommandLine(expression) => {
+                let prior = (self.sane, self.command_line);
+                self.sane = true;
+                self.command_line = true;
+                let value = self.eval(expression)?;
+                (self.sane, self.command_line) = prior;
+                value
+            }
+            Expr::Dot if self.command_line => self.command_line_zero(),
+            Expr::Dot => {
+                if self.lld && self.data {
+                    return Err("unable to get location counter value".into());
+                }
+                self.rel_from_abs(env.dot())
+            }
+            Expr::Sym(name) => return self.symbol_value(name),
+            Expr::Addr(name) => return self.section_query(SectionQuery::Addr, name),
+            Expr::LoadAddr(name) => return self.section_query(SectionQuery::LoadAddr, name),
+            Expr::SizeOf(name) => return self.section_query(SectionQuery::SizeOf, name),
+            Expr::AlignOf(name) => return self.section_query(SectionQuery::AlignOf, name),
+            Expr::Origin(name) => {
+                let origin = env
+                    .region_origin(name.as_bytes())
+                    .ok_or_else(|| format!("ORIGIN({name}): no such memory region"))?;
+                if self.lld { self.number(origin) } else { self.rel_from_abs(origin) }
+            }
+            Expr::Length(name) => self.plain(
+                env.region_length(name.as_bytes()).ok_or_else(|| format!("LENGTH({name}): no such memory region"))?,
+            ),
+            Expr::SizeOfHeaders => {
+                env.note_headers_read();
+                self.plain(env.headers_size())
+            }
+            Expr::Defined(name) => self.plain(env.defined(name).into()),
+            Expr::Constant(ConstantKind::MaxPageSize) => self.plain(env.max_page_size()),
+            Expr::Constant(ConstantKind::CommonPageSize) => self.plain(env.common_page_size()),
+            Expr::DataSegmentAlign(max, common) => {
+                Val { value: crate::segment_align(max, common, env)?, base: Base::Absolute }
+            }
+            Expr::DataSegmentRelroEnd(off, exp) => {
+                let (off, exp) = (eval_absolute(off, env)?, eval_absolute(exp, env)?);
+                Val { value: bald_script_env::values::relro_end(env, off, exp), base: Base::Absolute }
+            }
         })
     }
 }

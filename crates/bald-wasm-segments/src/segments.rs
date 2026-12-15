@@ -2,7 +2,7 @@
 //! coordinates. Omitted zero-fill ranges still participate in runtime startup.
 use anyhow::{Context, Result};
 use bald_input_archive::display_name as member;
-use bald_wasm_binary::binary::{Reader, pointer, uint};
+use bald_wasm_binary::binary::{Pointer, Reader, uint};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
@@ -109,7 +109,7 @@ fn segment_header(header: &mut Vec<u8>, address: Option<u64>, len: usize, memory
     header.clear();
     uint(header, u32::from(address.is_none()));
     if let Some(address) = address {
-        pointer(header, address, memory64);
+        Pointer::checked(address, memory64)?.expression(header);
     }
     uint(header, len.try_into()?);
     Ok(())
@@ -354,15 +354,37 @@ pub fn rewrite_code<'b, const COMPRESS: bool>(
     mut data_index: impl FnMut(usize) -> u32,
     mut element_index: impl FnMut(usize) -> u32,
 ) -> Result<(Cow<'b, [u8]>, crate::compress::Location)> {
+    try_rewrite_code::<COMPRESS>(object, ci, bytes, |index| {
+        Ok(match index {
+            SegmentIndex::Data(i) => data_index(i),
+            SegmentIndex::Element(i) => element_index(i),
+        })
+    })
+}
+
+#[derive(Clone, Copy)]
+pub enum SegmentIndex {
+    Data(usize),
+    Element(usize),
+}
+
+/// A replayed plan can lack bindings for newly referenced segments.
+pub fn try_rewrite_code<'b, const COMPRESS: bool>(
+    object: &crate::object::Object<'_>,
+    ci: usize,
+    bytes: &'b [u8],
+    mut resolve: impl FnMut(SegmentIndex) -> Result<u32>,
+) -> Result<(Cow<'b, [u8]>, crate::compress::Location)> {
     let compress = COMPRESS;
     let mut edits = vec![];
     for (refs, element) in [(object.code_data_refs.get(ci), false), (object.code_element_refs.get(ci), true)] {
         for &(offset, index) in refs.into_iter().flatten() {
-            let mut reader = Reader::new(&bytes[offset..]);
+            let index = resolve(if element { SegmentIndex::Element(index) } else { SegmentIndex::Data(index) })?;
+            let mut reader = Reader::new(bytes.get(offset..).context("invalid segment reference offset")?);
             reader.u32()?;
             let width = reader.pos;
             let mut encoded = vec![];
-            uint(&mut encoded, if element { element_index(index) } else { data_index(index) });
+            uint(&mut encoded, index);
             if encoded.len() < width {
                 *encoded.last_mut().unwrap() |= 0x80;
                 encoded.resize(width - 1, 0x80);
@@ -448,7 +470,7 @@ mod tests {
                         for &(address, bytes) in &segments {
                             uint(&mut payload, u32::from(address.is_none()));
                             if let Some(address) = address {
-                                pointer(&mut payload, address, memory64);
+                                Pointer::checked(address, memory64).unwrap().expression(&mut payload);
                             }
                             blob(&mut payload, bytes);
                         }

@@ -28,10 +28,9 @@ pub struct Node<'a> {
 pub struct CandidateId(u32);
 impl CandidateId {
     pub const ABSENT: Self = Self(u32::MAX);
-    /// The builder checks the total node count before assigning indices.
-    pub fn from_index(index: usize) -> Self {
-        debug_assert!(index < u32::MAX as usize);
-        Self(index as u32)
+    /// The exclusive end may equal ABSENT, but it is never yielded.
+    pub fn range(first: u32, end: u32) -> impl Iterator<Item = (usize, Self)> {
+        (first..end).map(|index| (index as usize, Self(index)))
     }
     pub fn get(self) -> Option<u32> {
         (self.0 != u32::MAX).then_some(self.0)
@@ -42,4 +41,13 @@ pub struct Candidates<'a> {
     pub nodes: Vec<Node<'a>>,
     pub classes: Vec<u32>,
     pub uniform_alignment: bool,
+}
+
+#[test]
+fn largest_candidate_range_excludes_absence() {
+    let mut ids = CandidateId::range(u32::MAX - 1, u32::MAX);
+    assert_eq!(ids.next().unwrap().1.get(), Some(u32::MAX - 1));
+    assert!(ids.next().is_none());
+    assert_eq!(CandidateId::ABSENT.get(), None);
+    assert_eq!(size_of::<CandidateId>(), 4);
 }

@@ -164,8 +164,12 @@ python3 scripts/kani-mutations.py --exact X171 X172 X173 X174 X175 X176 X177 X17
 ```
 
 The first command builds the theorems, checks dependencies for unexpected
-axioms and runs the portable Rust comparisons. The second includes the
-first and adds the linked images. The local runs covered the following.
+axioms and runs the portable Rust comparisons. After compiling the shared
+modules through `RelrObjects`, the script compiles the remaining RELR and
+linker modules in parallel. On four local CPUs this cut compilation from
+133 to 86 seconds. All 149 compiled modules matched byte for byte.
+The second command includes the first and adds the linked images. The
+local runs covered the following.
 
 | Check | Evidence |
 | --- | --- |

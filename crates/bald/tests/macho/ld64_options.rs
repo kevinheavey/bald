@@ -953,6 +953,40 @@ fn z_drops_the_default_search_directories() {
     assert!(stdout.contains("usr/lib/libSystem.tbd, found"), "{stdout}");
 }
 
+/// ld64.lld traces the dylib search when `RC_TRACE_DYLIB_SEARCHING` is set,
+/// to any value, as `--print-dylib-search` does. Bald ignored it.
+#[test]
+fn rc_trace_dylib_searching_prints_the_dylib_search() {
+    let Some((t, stub)) = stub_libsystem() else {
+        return;
+    };
+    let lib = t.path("lib");
+    std::fs::create_dir_all(&lib).unwrap();
+    std::fs::copy(&stub, lib.join("libSystem.tbd")).unwrap();
+    let main = t.cc("main.c", POINTERS);
+    let dir = t.path("");
+    let link = |trace: Option<&str>| {
+        let mut command = uncached(bald_test_support_base::bald_as(&dir, "ld64.lld"));
+        command.current_dir(&dir).env_remove("RC_TRACE_DYLIB_SEARCHING");
+        if let Some(value) = trace {
+            command.env("RC_TRACE_DYLIB_SEARCHING", value);
+        }
+        let output = command
+            .args(["--no-fork", "-arch", "arm64", "-platform_version", "macos", "11.0", "11.0", "-o", "a.out"])
+            .arg("-L")
+            .arg(&lib)
+            .arg("-lSystem")
+            .arg(&main)
+            .checked_as("ld64.lld");
+        String::from_utf8_lossy(&output.stdout).replace('\\', "/")
+    };
+    assert!(!link(None).contains("searched"), "{}", link(None));
+    for value in ["1", "0"] {
+        let stdout = link(Some(value));
+        assert!(stdout.contains("lib/libSystem.tbd, found"), "{value:?}: {stdout}");
+    }
+}
+
 /// `-no_data_in_code_info` drops LC_DATA_IN_CODE; `-data_in_code_info`
 /// and `-function_starts` are the defaults.
 #[test]
@@ -2226,6 +2260,28 @@ fn unknown_undefined_treatment_falls_back_to_error() {
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{error}");
     assert!(error.contains("defaulting to 'error'") && error.contains("_foo"), "{error}");
+}
+
+/// ld64.lld reports option warnings while parsing, so a link that then fails
+/// to open an input still shows them; Bald reported them only after loading
+/// the inputs and dropped them when that failed.
+#[test]
+fn option_warnings_survive_an_input_failure() {
+    let Some((t, stub, main)) = stub_object("warned.c", "int main(void) { return 0; }\n") else {
+        return;
+    };
+    let output = uncached(bald_test_support_base::bald_executable())
+        .args(["-flavor", "darwin", "-arch", "arm64", "-platform_version", "macos", "11.0", "11.0"])
+        .args(["-undefined", "bogus", "--icf=bogus", "-o"])
+        .arg(t.path("warned.out"))
+        .args([&main, &stub, &t.path("missing.o")])
+        .output()
+        .unwrap();
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{error}");
+    assert!(error.contains("unknown -undefined TREATMENT 'bogus'"), "{error}");
+    assert!(error.contains("unknown --icf=OPTION `bogus'"), "{error}");
+    assert!(error.contains("missing.o"), "{error}");
 }
 
 /// ld64 and ld64.lld look for an absolute input that is not a `.o` under

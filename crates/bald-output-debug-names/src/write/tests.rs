@@ -1,5 +1,6 @@
 use crate::{Attr, Entry, Index, Name, write};
 use bald_binary_read::endian::Endian;
+use std::num::NonZeroUsize;
 
 /// The DWARF 5 name hash: DJB over ASCII-lowercased bytes.
 fn djb(bytes: &[u8]) -> u32 {
@@ -8,9 +9,9 @@ fn djb(bytes: &[u8]) -> u32 {
 
 const STRINGS: &[u8] = b"alpha\0\0\0\0\0\0\0\0\0\0\0beta\0\0\0\0\0\0\0\0\0\0\0\0gamma\0";
 
-fn input(count: usize, shapes: usize, units: usize) -> Index<'static> {
+fn input(count: usize, shapes: NonZeroUsize, units: NonZeroUsize) -> Index<'static> {
     let mut index = Index {
-        units: (0..units).map(|i| i as u32 * 16).collect(),
+        units: (0..units.get()).map(|i| i as u32 * 16).collect(),
         augmentation: b"LLVM0700".to_vec(),
         ..Index::default()
     };
@@ -42,10 +43,12 @@ fn input(count: usize, shapes: usize, units: usize) -> Index<'static> {
 fn written_indexes_read_back_with_the_same_tables() {
     for endian in [Endian::Little, Endian::Big] {
         for units in [1, 256, 65536] {
+            let units = NonZeroUsize::new(units).unwrap();
             for (count, shapes) in [(0, 1), (1, 1), (1024, 1), (1024, 16), (1024, 1024)] {
+                let shapes = NonZeroUsize::new(shapes).unwrap();
                 let written = write::index(input(count, shapes, units), endian).unwrap();
                 let word = |at| endian.read32(&written, at).unwrap();
-                assert_eq!([word(8), word(20), word(24)], [units as u32, 4, 3]);
+                assert_eq!([word(8), word(20), word(24)], [units.get() as u32, 4, 3]);
                 assert_eq!(&written[36..44], b"LLVM0700");
                 // Merging drops names without entries. Rereading renumbers
                 // abbreviations in name order, then reaches a fixed point.

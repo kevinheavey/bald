@@ -1,8 +1,8 @@
 #![forbid(unsafe_code)]
 use anyhow::{Context, Result, bail, ensure};
 use bald_wasm_binary::Ref;
-use bald_wasm_binary::binary::{name, pointer, section, uint};
-use bald_wasm_options::SyntheticGlobal;
+use bald_wasm_binary::binary::{Pointer, name, section, uint};
+use bald_wasm_options::{RuntimeExport, SyntheticGlobal};
 use hashbrown::HashSet;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -27,7 +27,7 @@ pub struct Input<'ctx, 'a> {
     pub wrapper_ids: &'ctx hashbrown::HashMap<Ref, u32>,
     pub global_imports: &'ctx Vec<bald_wasm_object::object::Import<'a>>,
     pub want_ctors: bool,
-    pub runtime_exports: BTreeSet<String>,
+    pub runtime_exports: BTreeSet<bald_wasm_options::RuntimeExport>,
     pub synthetic_global_ids: &'ctx hashbrown::HashMap<SyntheticGlobal, u32>,
     pub tables: &'ctx bald_wasm_tables::tables::Tables<'a>,
     pub table_functions: Vec<u64>,
@@ -117,7 +117,7 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
             SyntheticGlobal::TlsAlign => (false, tls_alignment.map_or(0, |log2| 1u64 << log2)),
         };
         let mut init = Vec::new();
-        pointer(&mut init, value, memory64);
+        Pointer::checked(value, memory64)?.expression(&mut init);
         globals.push((u32::from(pointer_type) | (u32::from(mutable) << 8), init));
     }
     for &(oi, gi) in live_globals {
@@ -161,7 +161,7 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
         let value =
             if objects[r.0].symbols[r.1].kind == 0 { patcher.direct_function(r, value)?.absolute() } else { value };
         let mut init = Vec::new();
-        pointer(&mut init, value, memory64);
+        Pointer::checked(value, memory64)?.expression(&mut init);
         globals.push((
             u32::from(pointer_type)
                 | (u32::from(opts.pic() || (opts.shared_memory() && objects[r.0].symbols[r.1].flags & 0x100 != 0))
@@ -206,8 +206,9 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
                 // As in wasm-ld, TLS exports are offsets from __tls_base,
                 // with or without a per-thread TLS block.
                 let value = if s.flags & 0x100 != 0 { value.wrapping_sub(tls_base) } else { value };
-                ensure!(memory64 || u32::try_from(value).is_ok(), "export {name} address does not fit wasm32");
-                pointer(&mut init, value, memory64);
+                Pointer::checked(value, memory64)
+                    .map_err(|_| anyhow::anyhow!("export {name} address does not fit wasm32"))?
+                    .expression(&mut init);
                 globals.push((u32::from(pointer_type), init));
                 rows.push((name, 3, id));
             }
@@ -237,7 +238,7 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
         }
         let id = global_imports.len() as u32 + globals.len() as u32;
         let mut init = Vec::new();
-        pointer(&mut init, init_flag, memory64);
+        Pointer::checked(init_flag, memory64)?.expression(&mut init);
         globals.push((u32::from(pointer_type), init));
         export_rows.push((flag.into(), 3, id));
         for export in exports {
@@ -286,41 +287,46 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
             export_rows.push(("__wasm_call_ctors".into(), 0, ctors_id));
         }
     }
-    for name in runtime_exports {
-        let (kind, index) = if name == "__wasm_init_tls" {
-            (0, function_layout.tls_id.context("__wasm_init_tls is exported but not defined")?)
-        } else if name == "__indirect_function_table" {
-            // As in wasm-ld, only a module with a table can export it.
-            let Some(table) = tables.indirect else {
-                ensure!(!opts.exports.contains(&name), "symbol exported via --export not found: {name}");
-                continue;
-            };
-            if export_table {
-                continue;
+    for export in runtime_exports {
+        let name = export.name();
+        let (kind, index) = match export {
+            RuntimeExport::InitTls => {
+                (0, function_layout.tls_id.context("__wasm_init_tls is exported but not defined")?)
             }
-            (1, table)
-        } else {
-            let id = synthetic_global_ids[&SyntheticGlobal::of(&name).expect("a synthetic global's name")];
-            // Like wasm-ld, --export-all and --export-dynamic leave out the
-            // mutable globals the linker makes (the stack pointer, the
-            // shared-memory TLS base) unless the inputs allow mutable globals.
-            if globals[id as usize].0 & 0x100 != 0
-                && !features.contains("mutable-globals")
-                && !(opts.exports.iter().chain(&opts.export_if_defined)).any(|n| n == &name)
-            {
-                continue;
+            RuntimeExport::IndirectTable => {
+                // As in wasm-ld, only a module with a table can export it.
+                let Some(table) = tables.indirect else {
+                    ensure!(!opts.exports.iter().any(|n| n == name), "symbol exported via --export not found: {name}");
+                    continue;
+                };
+                if export_table {
+                    continue;
+                }
+                (1, table)
             }
-            (3, global_imports.len() as u32 + id)
+            RuntimeExport::Global(global) => {
+                let id = *synthetic_global_ids.get(&global).context("missing synthetic global export")?;
+                // Like wasm-ld, --export-all and --export-dynamic leave out the
+                // mutable globals the linker makes (the stack pointer, the
+                // shared-memory TLS base) unless the inputs allow mutable globals.
+                if globals[id as usize].0 & 0x100 != 0
+                    && !features.contains("mutable-globals")
+                    && !(opts.exports.iter().chain(&opts.export_if_defined)).any(|n| n == name)
+                {
+                    continue;
+                }
+                (3, global_imports.len() as u32 + id)
+            }
         };
         let index = if kind == 0 {
-            bald_wasm_options::SyntheticFunction::of(&name)
+            bald_wasm_options::SyntheticFunction::of(name)
                 .and_then(|function| synthetic_wrapper_ids.get(&function))
                 .copied()
                 .unwrap_or(index)
         } else {
             index
         };
-        export_rows.push((name, kind, index));
+        export_rows.push((name.into(), kind, index));
     }
     // As in wasm-ld, a mutable global crosses the module boundary only
     // with the mutable-globals feature. GOT entries are the loader's ABI.
@@ -438,7 +444,7 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
                 );
                 p.push(0x0b);
             } else {
-                pointer(p, opts.module.table_base, table64);
+                Pointer::checked(opts.module.table_base, table64)?.expression(p);
             }
             if index != 0 {
                 p.push(0);

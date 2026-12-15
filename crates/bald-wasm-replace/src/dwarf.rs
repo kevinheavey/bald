@@ -40,6 +40,10 @@ pub(crate) fn plan(
         let room = room.filter(|_| s.payload - s.start == 6).ok_or_else(|| format!("{name} has no room after it"))?;
         sections.insert(name.to_owned(), Debug { start: s.start, contents, end: s.end, room, tail: Vec::new() });
     }
+    // The replaced inputs' address tables and line programs stop naming code.
+    let stale = state.objects.iter().filter(|o| replaced.contains(o.name.as_str())).flat_map(|o| &o.customs);
+    let stale = stale.map(|c| (c.section.as_str(), c.offset, c.len));
+    writes.extend(bald_wasm_replace_retire::writes(bytes, stale, |name| sections.get(name).map(|s| s.contents))?);
     let wants_debug = placings.iter().any(|p| p.object.custom.iter().any(|c| c.name.starts_with(".debug_")));
     if sections.is_empty() && !wants_debug {
         return Ok((vec![Vec::new(); placings.len()], Vec::new()));

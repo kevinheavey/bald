@@ -10,8 +10,13 @@ const SPAN: usize = 64 << 30;
 const CHUNK: usize = 2 << 20;
 
 pub struct EarlyMap {
-    /// Taken only by `into_file`, after the views are gone.
-    file: Option<std::fs::File>,
+    // Declaration order also releases the views before closing the file
+    // when a link is abandoned without calling into_file.
+    mapping: Mapping,
+    file: std::fs::File,
+}
+
+struct Mapping {
     base: usize,
     /// Bytes of the file mapped so far, from offset 0.
     mapped: usize,
@@ -21,10 +26,6 @@ pub struct EarlyMap {
     /// Bytes the helpers faulted in, for `--stats`.
     faulted: Arc<AtomicUsize>,
 }
-
-// SAFETY: the views are this process's mappings of `file`; whichever thread
-// owns the EarlyMap is the only one to touch them once helpers are joined.
-unsafe impl Send for EarlyMap {}
 
 impl EarlyMap {
     /// Reserve address space for `file`, a fresh empty output, or give the
@@ -47,13 +48,15 @@ impl EarlyMap {
             return Err(file);
         }
         Ok(Self {
-            file: Some(file),
-            base,
-            mapped: 0,
-            views: Vec::new(),
-            stop: Arc::new(AtomicBool::new(false)),
-            helpers: Vec::new(),
-            faulted: Arc::new(AtomicUsize::new(0)),
+            file,
+            mapping: Mapping {
+                base,
+                mapped: 0,
+                views: Vec::new(),
+                stop: Arc::new(AtomicBool::new(false)),
+                helpers: Vec::new(),
+                faulted: Arc::new(AtomicUsize::new(0)),
+            },
         })
     }
 
@@ -61,15 +64,16 @@ impl EarlyMap {
     /// view boundary) and fault the new pages in on `helpers` threads.
     pub fn grow(&mut self, lower: usize, helpers: usize) -> std::io::Result<()> {
         let end = lower.min(SPAN) & !(GRANULARITY - 1);
-        if end <= self.mapped {
+        if end <= self.mapping.mapped {
             return Ok(());
         }
-        let start = self.mapped;
-        self.map(end)?;
+        let start = self.mapping.mapped;
+        self.mapping.map(&self.file, end)?;
         let range = Arc::new(AtomicUsize::new(start));
         for _ in 0..helpers {
-            let (range, stop, faulted, base) = (range.clone(), self.stop.clone(), self.faulted.clone(), self.base);
-            self.helpers.push(std::thread::spawn(move || {
+            let (range, stop, faulted, base) =
+                (range.clone(), self.mapping.stop.clone(), self.mapping.faulted.clone(), self.mapping.base);
+            self.mapping.helpers.push(std::thread::spawn(move || {
                 bald_execution::lower_thread_priority();
                 loop {
                     let from = range.fetch_add(CHUNK, Ordering::Relaxed);
@@ -95,31 +99,37 @@ impl EarlyMap {
     /// The whole file, sized `size`, once the helpers have stopped; `None`
     /// when `size` is below what is mapped (the caller writes another way).
     pub fn finish(&mut self, size: usize) -> std::io::Result<Option<&mut [u8]>> {
-        self.stop_helpers();
-        if size < self.mapped || size > SPAN {
+        self.mapping.stop_helpers();
+        if size < self.mapping.mapped || size > SPAN {
             return Ok(None);
         }
-        if size > self.mapped {
-            self.map(size)?;
+        if size > self.mapping.mapped {
+            self.mapping.map(&self.file, size)?;
         }
         // SAFETY: views cover [base, base + size) contiguously, and this
         // borrow of self keeps them mapped.
-        Ok(Some(unsafe { std::slice::from_raw_parts_mut(self.base as *mut u8, size) }))
+        Ok(Some(unsafe { std::slice::from_raw_parts_mut(self.mapping.base as *mut u8, size) }))
     }
 
     /// Bytes the helpers faulted in.
     pub fn faulted(&self) -> usize {
-        self.faulted.load(Ordering::Relaxed)
+        self.mapping.faulted.load(Ordering::Relaxed)
     }
 
     /// Unmap everything and return the file, whatever length it now has.
-    pub fn into_file(mut self) -> std::fs::File {
-        self.release();
-        self.file.take().expect("an EarlyMap holds its file until into_file")
+    pub fn into_file(self) -> std::fs::File {
+        drop(self.mapping);
+        self.file
     }
 
     /// Stop and join the helpers; `finish` does so too.
     pub fn stop_helpers(&mut self) {
+        self.mapping.stop_helpers();
+    }
+}
+
+impl Mapping {
+    fn stop_helpers(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
         if self.helpers.iter().any(|helper| !helper.is_finished()) {
             // A below-normal helper sees the stop only once it runs.
@@ -131,7 +141,7 @@ impl EarlyMap {
     }
 
     /// Extend the file to `end` and map [mapped, end) right after the views.
-    fn map(&mut self, end: usize) -> std::io::Result<()> {
+    fn map(&mut self, file: &std::fs::File, end: usize) -> std::io::Result<()> {
         use std::os::windows::io::AsRawHandle as _;
         use windows_sys::Win32::Foundation::CloseHandle;
         use windows_sys::Win32::System::Memory::{
@@ -140,7 +150,6 @@ impl EarlyMap {
         };
         use windows_sys::Win32::System::Threading::GetCurrentProcess;
         let start = self.mapped;
-        let file = self.file.as_ref().expect("an EarlyMap holds its file until into_file");
         file.set_len(end as u64)?;
         let at = self.base + start;
         let error = || Err(std::io::Error::last_os_error());
@@ -181,8 +190,10 @@ impl EarlyMap {
         self.mapped = end;
         Ok(())
     }
+}
 
-    fn release(&mut self) {
+impl Drop for Mapping {
+    fn drop(&mut self) {
         use windows_sys::Win32::System::Memory::{
             MEM_RELEASE, MEMORY_MAPPED_VIEW_ADDRESS, UnmapViewOfFile, VirtualFree,
         };
@@ -191,16 +202,9 @@ impl EarlyMap {
             // SAFETY: a view this map created.
             unsafe { UnmapViewOfFile(MEMORY_MAPPED_VIEW_ADDRESS { Value: view as *mut _ }) };
         }
-        if self.base != 0 && self.mapped < SPAN {
+        if self.mapped < SPAN {
             // SAFETY: the placeholder left after the views, which this map reserved.
             unsafe { VirtualFree((self.base + self.mapped) as *mut _, 0, MEM_RELEASE) };
         }
-        self.base = 0;
-    }
-}
-
-impl Drop for EarlyMap {
-    fn drop(&mut self) {
-        self.release();
     }
 }

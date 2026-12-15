@@ -364,7 +364,7 @@ pub fn resolve_with_synthetics<'a>(
     if collect_aliases {
         let roots = std::iter::once(options.image.entry.as_bytes())
             .chain(prepared.forced_symbols.iter().copied())
-            .chain(prepared.export_requests.iter().map(|request| request.target.as_slice()));
+            .chain(prepared.export_requests.iter().map(|request| request.target_name().as_slice()));
         for root in roots {
             if let Some((&name, _)) = prepared.alternate_by_source.get_key_value(root) {
                 symbols.alias_publics.push(name);

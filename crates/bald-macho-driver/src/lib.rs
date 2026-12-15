@@ -859,10 +859,18 @@ fn header_identity_respects_bundle_precedence() {
 /// cached link's warnings, so it declines when a changed input may add one
 /// (a newer deployment target) or a cached one names it and may no longer hold.
 #[cfg(unix)]
-fn diagnostics_change(changes: &bald_fast_relink_plan::ForeignChanges, args: &bald_args_macho::MachoArgs) -> Option<String> {
+fn diagnostics_change(
+    changes: &bald_fast_relink_plan::ForeignChanges,
+    args: &bald_args_macho::MachoArgs,
+) -> Option<String> {
     let (platform, target) = (args.platform.version.0, args.platform.version.1);
     for file in &changes.files {
-        if changes.cache.warnings.iter().any(|warning| warning.contains(&file.path) || warning.contains(&file.cache_path)) {
+        if changes
+            .cache
+            .warnings
+            .iter()
+            .any(|warning| warning.contains(&file.path) || warning.contains(&file.cache_path))
+        {
             return Some(format!("a cached warning names {}, which changed", file.path));
         }
         if bald_macho_read::is_macho(file.data)

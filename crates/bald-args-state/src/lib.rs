@@ -26,6 +26,33 @@ pub enum PrintRequest {
     OutputFormat,
     Sysroot(PathBuf),
 }
+/// Retain the spelling used by the driver and the start of its joined operand.
+/// A deferred diagnostic owns the argument only when parsing the limit failed.
+pub struct CoffLimit<T> {
+    arg: T,
+    start: usize,
+}
+impl<'a> CoffLimit<&'a str> {
+    pub fn parse(arg: &'a str) -> Option<Self> {
+        let name = arg.strip_prefix(['/', '-'])?;
+        let name = name.strip_prefix('?').unwrap_or(name);
+        let key = "errorlimit:";
+        name.get(..key.len())?
+            .eq_ignore_ascii_case(key)
+            .then_some(Self { arg, start: arg.len() - name.len() + key.len() })
+    }
+
+    pub fn into_owned(self) -> CoffLimit<Box<str>> {
+        CoffLimit { arg: self.arg.into(), start: self.start }
+    }
+}
+impl<T: AsRef<str>> CoffLimit<T> {
+    pub fn parts(&self) -> (&str, &str) {
+        let arg = self.arg.as_ref();
+        (&arg[..self.start - 1], &arg[self.start..])
+    }
+}
+
 #[derive(Default)]
 pub struct ParseState<'arg> {
     pub relink_ignored_args: bald_args_common::IgnoredArgs<'arg>,
@@ -41,7 +68,7 @@ pub struct ParseState<'arg> {
     pub pe_entry: bald_args_pe::entry::Request,
     pub pe_size_errors: pe_sizes::SizeErrors,
     pub last_wins: bald_args_last_wins::Deferred,
-    pub coff_limit_error: Option<Box<str>>,
+    pub coff_limit_error: Option<CoffLimit<Box<str>>>,
     pub optimization: OptimizationState,
     pub input_stack: Vec<SavedInputState>,
 }
@@ -192,12 +219,15 @@ pub struct CommonState<'arg> {
     pub gold: bool,
     pub generic_ppc: bool,
     pub information: bald_args_gnu_defaults::Information,
+    /// The last applied `-Map` named nothing; GNU ld warns once options settle.
+    pub empty_map_file: bool,
 }
 impl CommonState<'_> {
     /// GNU uses the last map destination; LLD gives -M precedence.
     pub fn select_map_file(&mut self, reports: &mut DiagnosticsState, value: &str) {
         if !self.mode.lld() || !reports.args.print_map {
             self.args.map_file = (!value.is_empty()).then(|| value.into());
+            self.empty_map_file = value.is_empty();
             reports.args.print_map = false;
         }
     }
@@ -559,6 +589,7 @@ impl Default for CommonState<'_> {
             gold: false,
             generic_ppc: false,
             information: Default::default(),
+            empty_map_file: false,
         }
     }
 }

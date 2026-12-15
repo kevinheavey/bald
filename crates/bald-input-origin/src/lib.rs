@@ -16,8 +16,8 @@ impl Origin {
     pub fn extraction_order(self) -> u32 {
         if self.extraction_order & 0x8000_0000 != 0 { self.load_order() } else { 0 }
     }
-    pub fn with_extraction_order(self, extraction_order: u32) -> Self {
-        self.with_load_order(extraction_order, extraction_order != 0)
+    pub fn without_load_order(self) -> Self {
+        Self { extraction_order: 0, ..self }
     }
 
     /// Exact native load rank when the extraction shape needs it.
@@ -25,10 +25,6 @@ impl Origin {
     pub fn load_order(self) -> u32 {
         self.extraction_order & 0x7fff_ffff
     }
-    pub fn with_load_order(self, order: u32, extracted: bool) -> Self {
-        self.try_with_load_order(order as usize, extracted).expect("native load order exceeds 31 bits")
-    }
-
     /// Validate before narrowing a native rank or setting the extraction bit.
     #[inline]
     pub fn try_with_load_order(self, order: usize, extracted: bool) -> Option<Self> {
@@ -76,20 +72,6 @@ impl Origin {
     pub fn with_rank(self, rank: u32) -> Self {
         Self { rank, ..self }
     }
-
-    #[inline]
-    pub fn file_names(self, name: &str) -> (&str, Option<&str>) {
-        let length = self.archive_name_len() as usize;
-        if length == 0 {
-            return (name, None);
-        }
-        let (archive, member) = name.split_at(length);
-        let member = member
-            .strip_prefix('(')
-            .and_then(|member| member.strip_suffix(')'))
-            .expect("archive source has a complete display name");
-        (archive, Some(member))
-    }
 }
 
 /// A filename and the provenance that distinguishes objects from archive members.
@@ -107,16 +89,33 @@ impl Origin {
 }
 
 impl<'a> Source<'a> {
+    /// Match the native registry's fallback for an incomplete spelling.
+    /// An archive prefix alone never identifies a member.
+    #[inline]
+    fn archive_member(self) -> Option<(&'a str, &'a str)> {
+        let length = self.origin.archive_name_len() as usize;
+        if length == 0 {
+            return None;
+        }
+        let (archive, suffix) = self.name.split_at_checked(length)?;
+        let member = suffix.strip_prefix('(')?.strip_suffix(')')?;
+        Some((archive, member))
+    }
+
     /// The encoded file (or archive) and member names: this link's keys for
     /// grouping and lookup. Decode them, or use [`Self::display_bytes`],
     /// before showing them.
+    #[inline]
     pub fn encoded_parts(self) -> (&'a str, Option<&'a str>) {
-        self.origin.file_names(self.name)
+        match self.archive_member() {
+            Some((archive, member)) => (archive, Some(member)),
+            None => (self.name, None),
+        }
     }
     /// The native archive and member bytes, split by provenance rather than
     /// by display punctuation. UTF-8 names borrow; only native ones decode.
     pub fn native_parts(self) -> (Cow<'a, [u8]>, Option<Cow<'a, [u8]>>) {
-        let (archive, member) = self.origin.file_names(self.name);
+        let (archive, member) = self.encoded_parts();
         (bald_input_file_name::decode(archive), member.map(bald_input_file_name::decode))
     }
 
@@ -171,7 +170,7 @@ impl Source<'_> {
             let (archive, member) = native.parts();
             return f(archive, if GNU { native.gnu_thin_name.as_deref().or(member) } else { member });
         }
-        let (archive, member) = self.origin.file_names(self.name);
+        let (archive, member) = self.encoded_parts();
         let member = member.map(bald_input_file_name::decode);
         f(&bald_input_file_name::decode(archive), member.as_deref())
     }
@@ -214,7 +213,7 @@ pub fn archive_member_is_excluded(name: &str, archive_name_len: u32, libs: &[Str
     if libs.is_empty() || archive_name_len == 0 {
         return false;
     }
-    let archive = &name[..archive_name_len as usize];
+    let Some(archive) = name.get(..archive_name_len as usize) else { return false };
     let base = archive.rsplit('/').next().unwrap_or(archive);
     let stem = base.strip_suffix(".a").filter(|_| !lld);
     libs.iter().any(|entry| entry == "ALL" || entry == base || stem == Some(entry.as_str()))
@@ -228,13 +227,31 @@ mod tests {
 
     #[test]
     fn load_ranks_preserve_extracted_identity() {
-        let eager = super::Origin::default().with_load_order(1, false);
-        let extracted = super::Origin::default().with_load_order(2, true);
+        let eager = super::Origin::default().try_with_load_order(1, false).unwrap();
+        let extracted = super::Origin::default().try_with_load_order(2, true).unwrap();
         assert_eq!(eager.extraction_order(), 0);
         assert_eq!(extracted.extraction_order(), 2);
         assert!(eager.loaded_before(extracted));
         assert!(!extracted.loaded_before(eager));
     }
+    #[test]
+    fn source_splits_by_encoded_byte_length() {
+        let archive = "λ(lib).a";
+        let origin = super::Origin::default().with_archive_name_len(archive.len() as u32);
+        assert_eq!(origin.source("λ(lib).a(a(b).o)").encoded_parts(), (archive, Some("a(b).o")));
+        assert_eq!(super::Origin::default().source("a(b).o").encoded_parts(), ("a(b).o", None));
+    }
+
+    #[test]
+    fn incomplete_spelling_cannot_produce_a_member_view() {
+        for (name, len) in [("λ.a(o)", 1), ("ab.o", 5), ("a.o", 1), ("a(b", 1)] {
+            let source = super::Origin::default().with_archive_name_len(len).source(name);
+            assert_eq!(source.encoded_parts(), (name, None));
+            assert_eq!(source.native_parts(), (name.as_bytes().into(), None));
+            assert!(matches!(source.display_bytes(), std::borrow::Cow::Borrowed(_)));
+        }
+    }
+
     #[test]
     fn excluded_library_matches_basename_or_its_stem() {
         let name = "dir/libfoo.a(foo.o)";

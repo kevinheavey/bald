@@ -25,10 +25,10 @@ fn bald_as(t: &P, name: &str) -> Command {
 }
 
 /// Write `source` as `name` and compile it with `compiler` (`-O1 -c`).
-fn compile(t: &P, compiler: &[&str], name: &str, source: &str) -> PathBuf {
+fn compile(t: &P, compiler: &str, flags: &[&str], name: &str, source: &str) -> PathBuf {
     let path = write_fixture(t.path(name), source);
     let object = path.with_extension("o");
-    run(Command::new(compiler[0]).args(&compiler[1..]).args(["-O1", "-c"]).input_output(&path, &object));
+    run(Command::new(compiler).args(flags).args(["-O1", "-c"]).input_output(&path, &object));
     object
 }
 
@@ -60,17 +60,18 @@ fn lld(t: &P, flavor: Flavor, reference: bool) -> Command {
 #[test]
 fn gnu_symbol_table_keeps_dot_named_compiler_symbols() {
     let Some(t) = have(&["x86_64-w64-mingw32-gcc", "llvm-nm"]).then(P::new) else { return };
-    let gcc = ["x86_64-w64-mingw32-gcc"];
+    let gcc = "x86_64-w64-mingw32-gcc";
     let user = compile(
         &t,
-        &gcc,
+        gcc,
+        &[],
         "a.c",
         "extern int dv;\n\
          __attribute__((weak)) int hook(int x) { return x + 1; }\n\
          int get(void) { return dv + hook(2); }\n\
          int start(void) { return get(); }\n",
     );
-    let data = compile(&t, &gcc, "b.c", "int dv = 4;\n");
+    let data = compile(&t, gcc, &[], "b.c", "int dv = 4;\n");
     let mut linkers: Vec<(&str, Command)> = vec![("bald", bald_as(&t, "x86_64-w64-mingw32-ld"))];
     if Path::new(GNU_LD).exists() {
         linkers.insert(0, ("gnu", Command::new(GNU_LD)));
@@ -103,7 +104,7 @@ fn lld_symbol_table_names_resolved_weak_externals() {
         ("x86_64-pc-windows-msvc", &["/entry:start", "/subsystem:console", "/nodefaultlib", "/debug:symtab"][..]),
     ] {
         let flag = format!("--target={target}");
-        let object = compile(&t, &["clang", &flag], &format!("{target}.c"), source);
+        let object = compile(&t, "clang", &[&flag], &format!("{target}.c"), source);
         let flavor = if target.ends_with("msvc") { Flavor::LldLink } else { Flavor::LdLld };
         let [reference, bald] = [true, false].map(|reference| {
             let image = t.path(&format!("{target}.{reference}.exe"));
@@ -136,7 +137,8 @@ fn lld_mingw_auto_imported_slot_keeps_the_refptr_name() {
     run(Command::new("llvm-dlltool").args(["-m", "i386:x86-64", "-d"]).arg(&def).arg("-l").arg(&implib));
     let object = compile(
         &t,
-        &["clang", "--target=x86_64-w64-mingw32"],
+        "clang",
+        &["--target=x86_64-w64-mingw32"],
         "e.c",
         "extern int dv;\nint start(void) { return dv; }\n",
     );

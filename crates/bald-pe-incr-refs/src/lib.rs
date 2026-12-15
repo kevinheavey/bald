@@ -211,7 +211,7 @@ impl CodeReferences {
         let mut c = bald_cache_codec::Cursor::new(bytes);
         let mut read = || {
             let targets =
-                (0..c.count(8)?).map(|_| Some(u64::from_le_bytes(c.array::<8>()?))).collect::<Option<Vec<_>>>()?;
+                (0..c.count::<8>()?).map(|_| Some(u64::from_le_bytes(c.array::<8>()?))).collect::<Option<Vec<_>>>()?;
             targets.is_sorted().then_some(targets)
         };
         let refs = Self { entry: read()?, retained: read()?, data_objects: read()? };

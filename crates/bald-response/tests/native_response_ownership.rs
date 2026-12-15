@@ -415,6 +415,7 @@ const MISSING: &str = "@\0--bald-internal-native-file=40ff";
 #[kani::stub(response::Arguments::expand_native_response, response::nonempty_native)]
 #[kani::stub(response::Arguments::response_options, response::discover)]
 #[kani::stub(std::fmt::format, unexpected_format)]
+#[kani::stub(<std::backtrace::Backtrace as std::fmt::Display>::fmt, unexpected_trace)]
 #[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
 #[kani::unwind(2)]
 fn native_response_expansion_opens_the_readable_file_or_retains_the_missing_filename() {
@@ -465,6 +466,7 @@ pub fn unexpected_operand(_: bald_driver_options::Driver, _: &str, _: Option<&st
 #[kani::stub(bald_env::get, unexpected_environment)]
 #[kani::stub(<anyhow::Error as std::ops::Drop>::drop, unexpected_error_drop)]
 #[kani::stub(std::fmt::format, unexpected_format)]
+#[kani::stub(<std::backtrace::Backtrace as std::fmt::Display>::fmt, unexpected_trace)]
 #[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
 #[kani::unwind(7)]
 fn cli_dispatch_supplies_the_initial_expansion_state() {
@@ -891,4 +893,10 @@ fn empty_child_has_no_response_tokens() {
     let count = response::actual_tokens(1, 2);
     assert!(count == 0);
     kani::cover!(count == 0, "empty child");
+}
+
+// Fail if the proof reaches backtrace formatting, keeping the
+// standard library's symbol resolver out of the verifier input.
+pub fn unexpected_trace(_: &std::backtrace::Backtrace, _: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    panic!("unexpected backtrace formatting")
 }

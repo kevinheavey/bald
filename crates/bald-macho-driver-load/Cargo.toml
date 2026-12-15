@@ -22,6 +22,7 @@ bald-error.workspace = true
 bald-input-load.workspace = true
 bald-input-storage.workspace = true
 bald-llvm-lto.workspace = true
+bald-llvm-irsymtab.workspace = true
 bald-macho-types.workspace = true
 bald-macho-driver-archive.workspace = true
 bald-macho-driver-dylibs.workspace = true

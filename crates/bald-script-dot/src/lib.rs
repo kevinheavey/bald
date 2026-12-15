@@ -27,15 +27,25 @@ pub fn constant(expr: &Expr) -> bool {
     }
 }
 
+/// Only the location counter can be folded into a binning step.
+#[repr(transparent)]
+pub struct DotAssignment<'a>(&'a Expr);
+
+impl<'a> DotAssignment<'a> {
+    #[inline]
+    pub fn from_assignment(assignment: &'a Assign) -> Option<Self> {
+        assignment.is_dot().then_some(Self(&assignment.expr))
+    }
+}
+
 /// Keep section sizes, symbols and counter-dependent operands for the layout pass.
 #[expect(clippy::wildcard_enum_match_arm)]
-pub fn dot_step(assignment: &Assign, env: &dyn Env) -> Option<DotStep> {
-    debug_assert!(assignment.is_dot());
-    if !env.lld() && assignment.expr.any(&|e| matches!(e, Expr::Absolute(_))) {
+pub fn dot_step(DotAssignment(expr): DotAssignment<'_>, env: &dyn Env) -> Option<DotStep> {
+    if !env.lld() && expr.any(&|e| matches!(e, Expr::Absolute(_))) {
         return None;
     }
     let value = |expr: &Expr| constant(expr).then(|| eval(expr, env).ok()).flatten();
-    match &assignment.expr {
+    match expr {
         Expr::Align(None, a) => Some(DotStep::Align(alignment(value(a)?, env.lld()).ok()?)),
         // `ALIGN(., n)` aligns the section-relative value of `.`, not the
         // address: only layout knows where the section starts.
@@ -50,27 +60,28 @@ pub fn dot_step(assignment: &Assign, env: &dyn Env) -> Option<DotStep> {
 
 #[cfg(test)]
 mod tests {
-    use super::{DotStep, Expr, dot_step};
+    use super::{DotAssignment, DotStep, Expr, dot_step};
     use bald_script_expr::{Assign, AssignId, ConstEnv};
 
-    fn step(expr: Expr) -> Option<DotStep> {
+    fn step(name: &str, expr: Expr) -> Option<DotStep> {
         let env = ConstEnv { lld: false, max_page_size: 0x1000, common_page_size: 0x1000 };
         let assignment = Assign {
             wrapped_name: None,
             id: AssignId::from_u32(0),
-            name: ".".into(),
+            name: name.into(),
             expr,
             overlay_boundary: false,
             provide: false,
             hidden: false,
         };
-        dot_step(&assignment, &env)
+        dot_step(DotAssignment::from_assignment(&assignment)?, &env)
     }
 
     #[test]
     fn align_of_dot_is_left_to_layout() {
         let n = || Box::new(Expr::Num(16));
-        assert!(matches!(step(Expr::Align(None, n())), Some(DotStep::Align(16))));
-        assert!(step(Expr::Align(Some(Box::new(Expr::Dot)), n())).is_none());
+        assert!(step("named", Expr::Align(None, n())).is_none());
+        assert!(matches!(step(".", Expr::Align(None, n())), Some(DotStep::Align(16))));
+        assert!(step(".", Expr::Align(Some(Box::new(Expr::Dot)), n())).is_none());
     }
 }

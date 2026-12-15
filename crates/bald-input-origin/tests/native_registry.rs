@@ -40,11 +40,11 @@ fn snapshots_survive_cleanup_and_old_guards_do_not_erase_replacements() {
 #[test]
 fn native_load_order_keeps_extraction_identity() {
     use bald_input_origin::Origin;
-    let regular = Origin::default().with_load_order(7, false);
+    let regular = Origin::default().try_with_load_order(7, false).unwrap();
     assert_eq!((regular.load_order(), regular.extraction_order()), (7, 0));
-    let member = Origin::default().with_load_order(8, true);
+    let member = Origin::default().try_with_load_order(8, true).unwrap();
     assert_eq!((member.load_order(), member.extraction_order()), (8, 8));
-    let whole = Origin::default().with_archive_name_len(4).with_load_order(3, false);
+    let whole = Origin::default().with_archive_name_len(4).try_with_load_order(3, false).unwrap();
     assert_eq!((whole.load_order(), whole.extraction_order()), (3, 0));
 }
 

@@ -431,9 +431,9 @@ pub(crate) fn section_names(image: &Path) -> Vec<String> {
 
 /// A kernel32 import library with `ExitProcess` at `lib`, from `dlltool`
 /// (the program and its leading arguments).
-pub(crate) fn kernel32_import(t: &P, dlltool: &[&str], lib: &Path) {
+pub(crate) fn kernel32_import(t: &P, dlltool: &str, flags: &[&str], lib: &Path) {
     write_fixture(t.path("k32.def"), "LIBRARY kernel32.dll\nEXPORTS\nExitProcess\n");
-    run(Command::new(dlltool[0]).args(&dlltool[1..]).arg("-d").arg(t.path("k32.def")).arg("-l").arg(lib));
+    run(Command::new(dlltool).args(flags).arg("-d").arg(t.path("k32.def")).arg("-l").arg(lib));
 }
 
 /// Run bald as `lld-link` in the test directory with `args`; it must

@@ -141,7 +141,7 @@ pub fn plan<'link>(
             let Some(start) = bytes.len().checked_sub(5) else {
                 return Ok(None);
             };
-            if bytes[start] != 0xe9 || start > u32::MAX as usize {
+            if bytes[start] != 0xe9 || bytes.len() > u32::MAX as usize {
                 return Ok(None);
             }
             if last_symbol.get(&id).is_some_and(|&offset| offset > start as u64)
@@ -193,7 +193,9 @@ pub fn plan<'link>(
         })
         .collect::<Result<_>>()?;
     let flips = decided.iter().flatten().filter_map(|&(id, _, flip)| Some((id, flip?))).collect();
-    let deletions = par.into_iter(decided).flatten().map(|(id, start, _)| (id, SectionDels::new(vec![(start, 5)])));
+    let deletions = par.into_iter(decided).flatten().map(|(id, start, _)| {
+        (id, SectionDels::try_new(vec![(start, 5)]).expect("jump ends at the checked section length"))
+    });
     let mut plan = Plan { deletions: Deletions::from_files(vec![deletions.collect()]), flips };
     // Folded aliases retain their representative's byte geometry even when
     // deleting a whole jump block makes several placements share one address.

@@ -73,7 +73,7 @@ fn a_content_hash_build_id_is_the_digest() {
     // An output whose build ID at `at` is the digest of the rest, as a full
     // link and a patch write it.
     let at = 4096;
-    let (bytes, id) = build_id_image(at, 251);
+    let (bytes, id) = build_id_image::<251>(at);
     let path = scratch("build-id", &bytes);
     let recorded =
         bald_test_support_par::par(|par| seal(par, identity_at(&path, COARSE), &path, Some(at as u64), None));
@@ -93,7 +93,7 @@ fn a_content_hash_build_id_is_the_digest() {
 #[test]
 fn editing_only_the_build_id_invalidates_output_reuse() {
     for at in [4096, bald_output_digest::DIGEST_CHUNK - 7] {
-        let (bytes, _) = build_id_image(at, 251);
+        let (bytes, _) = build_id_image::<251>(at);
         let path = scratch("edited-build-id", &bytes);
         let recorded =
             bald_test_support_par::par(|par| seal(par, identity_at(&path, COARSE), &path, Some(at as u64), None));
@@ -144,7 +144,7 @@ fn teardown_records_a_released_output_only_if_it_still_holds() {
 #[test]
 fn a_released_build_id_is_checked_against_the_whole_output() {
     let at = 4096;
-    let (bytes, id) = build_id_image(at, 241);
+    let (bytes, id) = build_id_image::<241>(at);
     let path = scratch("released-build-id", &bytes);
     // Twenty bytes read at release.
     let released = bald_test_support_par::par(|par| take(par, &path, Some(at as u64), None));
@@ -290,8 +290,9 @@ fn reading_the_output_proves_what_mapping_it_did() {
     }
 }
 
-fn build_id_image(at: usize, modulus: usize) -> (Vec<u8>, [u8; OUTPUT_DIGEST_LEN]) {
-    let mut bytes: Vec<u8> = (0..(3 * 4096).max(at + OUTPUT_DIGEST_LEN + 100)).map(|i| (i % modulus) as u8).collect();
+fn build_id_image<const MODULUS: usize>(at: usize) -> (Vec<u8>, [u8; OUTPUT_DIGEST_LEN]) {
+    const { assert!(MODULUS > 0) };
+    let mut bytes: Vec<u8> = (0..(3 * 4096).max(at + OUTPUT_DIGEST_LEN + 100)).map(|i| (i % MODULUS) as u8).collect();
     bytes[at..at + OUTPUT_DIGEST_LEN].fill(0);
     let id = bald_test_support_par::par(|par| bald_output_digest::build_id_digest(par, &bytes));
     bytes[at..at + OUTPUT_DIGEST_LEN].copy_from_slice(&id);

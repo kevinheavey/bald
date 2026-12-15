@@ -40,7 +40,7 @@ pub fn definition_file(dll_name: Option<&[u8]>, exports: &[ExportSymbol], intern
     for symbol in exports {
         out.push_str(if internal.is_some() { "    " } else { "  " });
         out.push_str(&symbol.name);
-        if let Some(forwarder) = &symbol.forwarder {
+        if let Some(forwarder) = symbol.forwarder() {
             out.push_str(if internal.is_some() { " = " } else { "=" });
             out.push_str(forwarder);
         } else if let Some(c_name) = internal_name(symbol, internal)
@@ -115,7 +115,7 @@ fn internal_name(symbol: &ExportSymbol, internal: Option<bool>) -> Option<&[u8]>
     let local = symbol
         .mangled_from()
         .map(|from| from.as_bytes())
-        .or_else(|| symbol.symbol.as_ref().map(|name| name.as_slice()))?;
+        .or_else(|| symbol.local_symbol().map(|name| name.as_slice()))?;
     Some(if i386 { local.strip_prefix(b"_").unwrap_or(local) } else { local })
 }
 
@@ -132,7 +132,7 @@ fn definition_capacity(dll: Option<&[u8]>, exports: &[ExportSymbol], internal: O
         add(if internal.is_some() { 7 } else { 5 }); // indentation, space-at and newline
         add(symbol.name.len());
         add(symbol.ordinal.checked_ilog10().map_or(1, |n| n as usize + 1));
-        if let Some(forwarder) = &symbol.forwarder {
+        if let Some(forwarder) = symbol.forwarder() {
             add(if internal.is_some() { 3 } else { 1 });
             add(forwarder.len());
         } else if let Some(local) = internal_name(symbol, internal)
@@ -431,7 +431,7 @@ mod tests {
 
     fn symbol(name: &str) -> ExportSymbol {
         ExportSymbol {
-            symbol: None,
+            target: None,
             name: name.to_owned().into(),
             ordinal: 1,
             explicit_ordinal: false,
@@ -439,14 +439,16 @@ mod tests {
             noname: false,
             private: false,
             is_constant: false,
-            forwarder: None,
             renames: None,
         }
     }
 
     #[test]
     fn gnu_definition_files_name_renamed_exports_internal_symbols() {
-        let export = |name: &str, local: &str| ExportSymbol { symbol: Some(local.to_owned().into()), ..symbol(name) };
+        let export = |name: &str, local: &str| ExportSymbol {
+            target: Some(bald_pe_write_types::ExportTarget::Local(local.to_owned().into())),
+            ..symbol(name)
+        };
         let exports = [export("Add", "_Add@8"), export("Fmul", "@Fmul@8"), export("plain", "_plain")];
         assert_eq!(
             String::from_utf8(definition_file(None, &exports, Some(true))).unwrap(),
@@ -472,7 +474,7 @@ mod tests {
     fn lld_link_members_import_the_listed_name() {
         let import = |name: &str, target: &str, unprefixed: bool| {
             let mut export = symbol(name);
-            export.symbol = Some(target.to_owned().into());
+            export.target = Some(bald_pe_write_types::ExportTarget::Local(target.to_owned().into()));
             if unprefixed {
                 export.renames =
                     Some(Box::new(bald_pe_write_types::ExportRenames { unprefixed, ..Default::default() }));

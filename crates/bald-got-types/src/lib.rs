@@ -61,6 +61,11 @@ pub enum GotEntry {
     AuthTlsDesc(GotTarget),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum AuthEntry {
+    Addr(GotTarget),
+    TlsDesc(GotTarget),
+}
 // Hash ordinary global slots with one word. Derived enum hashing adds a
 // discriminant write at every nested enum and grows with rare slot kinds.
 impl Hash for GotEntry {
@@ -146,7 +151,7 @@ pub struct GotTable {
         clippy::box_collection,
         reason = "ordinary GOT tables retain only a nullable pointer; authenticated links allocate the cold index"
     )]
-    authenticated: Option<Box<Vec<(GotEntry, u64)>>>,
+    authenticated: Option<Box<Vec<(AuthEntry, u64)>>>,
 }
 const _: [(); 16] = [(); std::mem::size_of::<GotEntry>()];
 const _: [(); 112] = [(); std::mem::size_of::<GotTable>()];
@@ -445,8 +450,10 @@ impl GotTable {
         };
         if inserted {
             self.entries.push((entry, self.size));
-            if matches!(entry, GotEntry::AuthAddr(_) | GotEntry::AuthTlsDesc(_)) {
-                self.authenticated.get_or_insert_with(Default::default).push((entry, self.size));
+            if let GotEntry::AuthAddr(t) = entry {
+                self.authenticated.get_or_insert_with(Default::default).push((AuthEntry::Addr(t), self.size));
+            } else if let GotEntry::AuthTlsDesc(t) = entry {
+                self.authenticated.get_or_insert_with(Default::default).push((AuthEntry::TlsDesc(t), self.size));
             }
             self.size += entry.size(self.word);
         }
@@ -519,7 +526,7 @@ impl GotTable {
             })
             .then_some((first, self.entries.len()))
     }
-    pub fn authenticated(&self) -> &[(GotEntry, u64)] {
+    pub fn authenticated(&self) -> &[(AuthEntry, u64)] {
         self.authenticated.as_deref().map_or(&[], Vec::as_slice)
     }
     /// Intern an addended PPC64 address without changing ordinary entry layout.

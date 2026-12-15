@@ -92,7 +92,7 @@ impl Roots<'_> {
     }
     #[inline(never)]
     fn read_updates_present(&mut self, c: &mut Cursor<'_>) -> Option<()> {
-        for _ in 0..c.count(16)? {
+        for _ in 0..c.count::<16>()? {
             let key = u128::from_le_bytes(c.array()?);
             if self.suppressed.last().is_some_and(|&old| old >= key)
                 || !self.for_key(key).any(|r| matches!(r.action, Action::Alias(_)))
@@ -101,7 +101,7 @@ impl Roots<'_> {
             }
             self.suppressed.insert(key);
         }
-        let count = c.count(24)?;
+        let count = c.count::<24>()?;
         if count > self.sources.slice().len() / 8 {
             return None;
         }
@@ -117,7 +117,7 @@ impl Roots<'_> {
             }
             self.boundaries.insert(key, value);
         }
-        let count = c.count(20)?;
+        let count = c.count::<20>()?;
         if count > self.private.slice().len() / 8 {
             return None;
         }

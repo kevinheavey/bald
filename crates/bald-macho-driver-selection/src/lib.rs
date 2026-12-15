@@ -4,13 +4,23 @@ use bald_archive_extract::IdState;
 use bald_archive_providers::Symbols;
 use rustc_hash::FxHashSet;
 
+/// Issued once per member by the first successful insertion into `pulled`.
+/// The handle travels down the reference stack until all dependencies finish.
+pub struct Selected(usize);
+
+impl Selected {
+    pub fn take<T>(self, members: &mut [Option<T>]) -> T {
+        members[self.0].take().expect("first load owns the member")
+    }
+}
+
 pub fn extract(
     symbol_count: usize,
     defined: impl IntoIterator<Item = usize>,
     roots: impl IntoIterator<Item = usize>,
     definers: &[usize],
     mut load: impl FnMut(usize, usize) -> Result<Symbols<usize>>,
-) -> Result<Vec<usize>> {
+) -> Result<Vec<Selected>> {
     let mut state = IdState::new(symbol_count)?;
     state.add_definitions(defined)?;
     // IDs were interned in first-definition order. A pending bit therefore
@@ -30,7 +40,7 @@ pub fn extract(
         if member != usize::MAX && pulled.insert(member) {
             let Symbols { defined, undefined } = load(member, name)?;
             state.add_definitions(defined)?;
-            stack.push((member, undefined.into_iter()));
+            stack.push((Selected(member), undefined.into_iter()));
         }
         Ok::<_, anyhow::Error>(())
     };
@@ -90,7 +100,18 @@ mod tests {
             Ok(Symbols { defined: members[member].0.clone(), undefined: members[member].1.clone() })
         })
         .unwrap();
-        assert_eq!(order, [1, 0, 2]);
+        let mut storage = [Some(0), Some(1), Some(2)];
+        assert_eq!(order.into_iter().map(|member| member.take(&mut storage)).collect::<Vec<_>>(), [1, 0, 2]);
+    }
+
+    #[test]
+    fn overlapping_roots_issue_one_handle() {
+        let order =
+            extract(2, [], [1, 0, 1], &[0, 0], |_, _| Ok(Symbols { defined: vec![0, 1], undefined: vec![] })).unwrap();
+        let mut storage = [Some(1), Some(2)];
+        let selected: Vec<_> = order.into_iter().map(|member| member.take(&mut storage)).collect();
+        assert_eq!(selected, [1]);
+        assert_eq!(storage, [None, Some(2)]);
     }
 
     #[test]

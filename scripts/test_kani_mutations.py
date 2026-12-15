@@ -8,7 +8,7 @@ import unittest
 from contextlib import redirect_stdout
 from dataclasses import replace
 from pathlib import Path
-from threading import Barrier
+from threading import Barrier, Event
 from unittest.mock import patch
 
 from kani import MUTATION_SECONDS
@@ -70,8 +70,8 @@ class Mutations(unittest.TestCase):
             self.assertCountEqual([name for group in groups for name in group], names)
             if kind == "mutations":
                 for group in groups:
-                    serial, workers = runner["parallel_batches"]([cases[name] for name in group])
-                    batches = [serial, *workers]
+                    serial, shared = runner["parallel_batches"]([cases[name] for name in group])
+                    batches = [serial, *shared]
                     self.assertCountEqual([case.name for batch in batches for case in batch], group)
                     if "X12" in group:
                         self.assertTrue(any({"PUB2.publish", "X12"} <= {c.name for c in batch} for batch in batches))
@@ -115,31 +115,58 @@ class Mutations(unittest.TestCase):
             root = Path(directory)
             source = root / self.a.source
             source.write_text("original")
-            edits = {"a": [], "b": []}
+            third = fixture("LAY3", "c")
+            edits = {"a": [], "b": [], "c": []}
             roots = {}
-            both = Barrier(2, timeout=10)
+            ready = Barrier(3, timeout=10)
 
             def verify(cmd, *, cwd, env, **kwargs):
                 harness = cmd[cmd.index("--harness") + 1]
                 self.assertEqual(roots.setdefault(harness, cwd), cwd)
                 self.assertEqual(Path(env["CARGO_TARGET_DIR"]), cwd / "target")
-                # Both workers must see the clean tree, then their own
+                # All workers must see the clean tree, then their own
                 # simultaneous edits of the same relative path.
                 if len(edits[harness]) < 2:
-                    both.wait()
+                    ready.wait()
                 value = (cwd / self.a.source).read_text()
                 edits[harness].append(value)
-                caught = value in {"LAY1", "LAY2"}
+                caught = value in {"LAY1", "LAY2", "LAY3"}
                 return subprocess.CompletedProcess(cmd, int(caught), stdout=failure if caught else success)
 
             output = io.StringIO()
             with patch.object(subprocess, "run", verify), redirect_stdout(output), self.assertRaises(SystemExit):
-                runner["run_cases"](root, [self.a, self.b, self.c], parallel=True)
-            self.assertNotEqual(roots["a"], roots["b"])
-            self.assertEqual(edits, {"a": ["original", "LAY1", "LAY2"], "b": ["original", "LAY1.other"]})
+                runner["run_cases"](root, [self.a, self.b, self.c, third], parallel=True)
+            self.assertEqual(len(set(roots.values())), 3)
+            self.assertEqual(edits, {"a": ["original", "LAY1", "LAY2"], "b": ["original", "LAY1.other"],
+                                     "c": ["original", "LAY3"]})
             self.assertEqual(source.read_text(), "original")
-            self.assertIn("Caught 2 of 3 mutations: LAY1 LAY2", output.getvalue())
+            self.assertIn("Caught 3 of 4 mutations: LAY1 LAY2 LAY3", output.getvalue())
             self.assertIn("FAIL LAY1.other survived", output.getvalue())
+
+    def test_first_free_worker_takes_the_next_whole_harness(self):
+        cases = [fixture(name, name) for name in "abcde"]
+        cases.append(fixture("e.other", "e"))
+        ready = Barrier(3, timeout=10)
+        finished = Event()
+        roots = {}
+
+        def replay(root, case, verified):
+            roots[case.name] = root
+            if case.name in "abc":
+                ready.wait()
+            if case.name in "ab":
+                self.assertTrue(finished.wait(10))
+            if case.name == "e.other":
+                finished.set()
+
+        costs = {"a": 100, "b": 90, "c": 80, "d": 40, "e": 10}
+        parallel = runner["replay_parallel"]
+        with tempfile.TemporaryDirectory() as directory, patch.dict(MUTATION_SECONDS, costs), \
+                patch.dict(parallel.__globals__, replay=replay):
+            results = parallel(Path(directory), list(reversed(cases)))
+        self.assertCountEqual(results, [case.name for case in cases])
+        self.assertEqual(len({roots[k] for k in "abc"}), 3)
+        self.assertEqual({roots[k] for k in ("d", "e", "e.other")}, {roots["c"]})
 
     def test_serial_cases_and_single_harness_need_no_second_checkout(self):
         heavy = replace(self.c, proof=Path("crates/bald-response/src/proofs.rs"))

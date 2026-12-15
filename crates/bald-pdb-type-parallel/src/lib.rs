@@ -210,10 +210,11 @@ fn fingerprint_in_order(parsed: &View<'_, '_>, order: &mut [u32], hashes: &mut [
 /// is found. A cycle's records take consecutive ranks in input order, and
 /// each one's fingerprint covers the whole cycle and its position in it, so
 /// an identical cycle groups as a unit, as the scalar merger's does.
-fn fingerprint(parsed: &View<'_, '_>, order: &mut [u32], hashes: &mut [u64]) -> Result<()> {
-    debug_assert!(order.len() == parsed.records.len() && hashes.len() == parsed.records.len());
-    if fingerprint_in_order(parsed, order, hashes)? {
-        return Ok(());
+fn fingerprint(parsed: &View<'_, '_>) -> Result<Fingerprints> {
+    let mut order = vec![0u32; parsed.records.len()].into_boxed_slice();
+    let mut hashes = vec![0u64; parsed.records.len()].into_boxed_slice();
+    if fingerprint_in_order(parsed, &mut order, &mut hashes)? {
+        return Ok(Fingerprints { order, hashes });
     }
     let mut states = vec![0u8; parsed.records.len()];
     // The postorder visits every record exactly once, filling `order`.
@@ -261,7 +262,7 @@ fn fingerprint(parsed: &View<'_, '_>, order: &mut [u32], hashes: &mut [u64]) -> 
                 continue;
             }
             let mut hash = FxHasher::default();
-            record_hash(parsed, hashes, index, &[], &mut bytes, &mut hash)?;
+            record_hash(parsed, &hashes, index, &[], &mut bytes, &mut hash)?;
             hashes[index] = finish(hash.finish(), record.space);
             emit(index);
             states[index] = 2;
@@ -299,7 +300,7 @@ fn fingerprint(parsed: &View<'_, '_>, order: &mut [u32], hashes: &mut [u64]) -> 
                 let mut whole = FxHasher::default();
                 members.len().hash(&mut whole);
                 for &member in members {
-                    record_hash(parsed, hashes, member, members, &mut bytes, &mut whole)?;
+                    record_hash(parsed, &hashes, member, members, &mut bytes, &mut whole)?;
                 }
                 let whole = whole.finish();
                 for (position, &member) in members.iter().enumerate() {
@@ -309,7 +310,7 @@ fn fingerprint(parsed: &View<'_, '_>, order: &mut [u32], hashes: &mut [u64]) -> 
                 }
             } else {
                 let mut hash = FxHasher::default();
-                record_hash(parsed, hashes, members[0], &[], &mut bytes, &mut hash)?;
+                record_hash(parsed, &hashes, members[0], &[], &mut bytes, &mut hash)?;
                 hashes[members[0]] = finish(hash.finish(), parsed.records[members[0]].space);
             }
             for &member in members {
@@ -319,7 +320,7 @@ fn fingerprint(parsed: &View<'_, '_>, order: &mut [u32], hashes: &mut [u64]) -> 
         }
     }
     ensure!(ordered == parsed.records.len(), "CodeView type postorder skipped records");
-    Ok(())
+    Ok(Fingerprints { order, hashes })
 }
 
 /// Parse a source's records in type-index order, appending their references
@@ -372,6 +373,9 @@ fn numbering(source: &Source<'_>) -> Numbering {
 struct SourceBuffers<'a> {
     records: Box<[Record<'a>]>,
     references: Box<[Reference]>,
+    fingerprints: Fingerprints,
+}
+struct Fingerprints {
     order: Box<[u32]>,
     hashes: Box<[u64]>,
 }
@@ -425,11 +429,8 @@ fn source_buffers<'a>(
     records: Box<[Record<'a>]>,
     references: Box<[Reference]>,
 ) -> Result<SourceBuffers<'a>> {
-    let mut order = vec![0u32; records.len()].into_boxed_slice();
-    let mut hashes = vec![0u64; records.len()].into_boxed_slice();
     let view = View { records: &records, references: &references, numbering: numbering(source) };
-    fingerprint(&view, &mut order, &mut hashes)?;
-    Ok(SourceBuffers { records, references, order, hashes })
+    Ok(SourceBuffers { fingerprints: fingerprint(&view)?, records, references })
 }
 
 /// Every source's buffers, in source order.
@@ -448,8 +449,8 @@ impl<'a> Buffers<'a> {
                 records: &buffers.records,
                 references: &buffers.references,
                 numbering: numbering(source),
-                order: &buffers.order,
-                hashes: &buffers.hashes,
+                order: &buffers.fingerprints.order,
+                hashes: &buffers.fingerprints.hashes,
             })
             .collect()
     }
@@ -731,10 +732,17 @@ fn grouped<const FORCE_COLLISION: bool>(
     Ok(Some(Merged { maps, types, ids, unusable: Vec::new(), servers: Vec::new() }))
 }
 
+#[derive(Clone, Copy)]
+struct ServerId(usize);
+enum Loaded {
+    Ready(Server),
+    Used(usize),
+    Failed(String),
+}
 enum ModulePlan<'a> {
     Empty,
     Embedded,
-    Server { dependency: Dependency<'a>, path: Result<PathBuf> },
+    Server { dependency: Dependency<'a>, id: Result<ServerId> },
 }
 
 pub fn merge_with_servers(
@@ -750,34 +758,35 @@ pub fn merge_with_servers(
     let mut resolutions = Resolutions::default();
     let mut plans = Vec::with_capacity(modules.len());
     let mut paths = Vec::new();
-    let mut seen = rustc_hash::FxHashSet::default();
+    let mut seen = FxHashMap::default();
     for module in modules {
         plans.push(if module.types.is_empty() {
             ModulePlan::Empty
         } else if let Some(dependency) = Dependency::parse(module.types)? {
-            let path = resolutions.resolve(&dependency, module.name, output_dir, inputs);
-            if let Ok(path) = &path
-                && seen.insert(path.clone())
-            {
-                paths.push(path.clone());
-            }
-            ModulePlan::Server { dependency, path }
+            let id = resolutions.resolve(&dependency, module.name, output_dir, inputs).map(|path| {
+                *seen.entry(path).or_insert_with_key(|path| {
+                    paths.push(path.clone());
+                    ServerId(paths.len() - 1)
+                })
+            });
+            ModulePlan::Server { dependency, id }
         } else {
             ModulePlan::Embedded
         });
     }
     // Errors are kept as messages: each module naming an unreadable server
     // reports it, as when each read it again.
-    let mut loaded: FxHashMap<PathBuf, std::result::Result<Server, String>> = par
+    drop(seen);
+    let mut loaded: Vec<_> = par
         .into_iter(paths)
         .map_par(|par, path| {
-            let server = Server::load(par, &path).map_err(|error| format!("{error:#}"));
+            let server =
+                Server::load(par, &path).map_or_else(|error| Loaded::Failed(format!("{error:#}")), Loaded::Ready);
             (path, server)
         })
         .collect();
     let mut sources = Vec::new();
     let mut module_sources = Vec::with_capacity(modules.len());
-    let mut servers: FxHashMap<PathBuf, usize> = FxHashMap::default();
     // Each source's compiler PDB, as patches recognize it again.
     let mut facts: FxHashMap<usize, Arc<ServerFacts>> = FxHashMap::default();
     let mut unusable = Vec::new();
@@ -787,24 +796,25 @@ pub fn merge_with_servers(
                 module_sources.push(None);
                 continue;
             }
-            ModulePlan::Server { dependency, path } => {
+            ModulePlan::Server { dependency, id } => {
                 let source = (|| -> Result<usize> {
-                    let path = path?;
-                    if let Some(&index) = servers.get(&path) {
-                        let Source { input: Input::Server(server), .. } = &sources[index] else { unreachable!() };
-                        dependency.validate(server.guid, server.age)?;
-                        return Ok(index);
-                    }
-                    let server = match loaded.get(&path).expect("every resolved server was read") {
-                        Ok(server) => server,
-                        Err(error) => anyhow::bail!("{error}"),
+                    let (path, state) = &mut loaded[id?.0];
+                    let server = match state {
+                        Loaded::Used(index) => {
+                            let Source { input: Input::Server(server), .. } = &sources[*index] else { unreachable!() };
+                            dependency.validate(server.guid, server.age)?;
+                            return Ok(*index);
+                        }
+                        Loaded::Ready(server) => server,
+                        Loaded::Failed(error) => anyhow::bail!("{error}"),
                     };
                     // A server a module rejects stays available to later modules.
                     dependency.validate(server.guid, server.age)?;
-                    let Some(Ok(server)) = loaded.remove(&path) else { unreachable!() };
-                    facts.insert(sources.len(), Arc::new(server.recorded_facts(&path)));
+                    facts.insert(sources.len(), Arc::new(server.recorded_facts(path)));
+                    let Loaded::Ready(server) = std::mem::replace(state, Loaded::Used(sources.len())) else {
+                        unreachable!()
+                    };
                     sources.push(Source { name: module.name, input: Input::Server(server) });
-                    servers.insert(path, sources.len() - 1);
                     Ok(sources.len() - 1)
                 })();
                 // As lld-link and link.exe (LNK4099), link it without.
@@ -825,6 +835,7 @@ pub fn merge_with_servers(
         };
         module_sources.push(Some(source));
     }
+    drop(loaded);
     phase("pe-pdb-types-servers");
     let Some(buffers) = Buffers::parse(par, &sources)? else {
         return Ok(None);

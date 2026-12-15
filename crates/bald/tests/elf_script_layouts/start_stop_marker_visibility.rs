@@ -63,17 +63,12 @@ fn linkers(t: &TestDir) -> Vec<(&'static str, PathBuf)> {
     linkers
 }
 
-fn link(t: &TestDir, linker: &Path, object: &Path, script: Option<&str>, policy: &str) -> PathBuf {
+fn link(t: &TestDir, linker: &Path, object: &Path, script: &str) -> PathBuf {
     let image = t.path("image.so");
     let mut command = Command::new(linker);
     command.env("BALD_CACHE", "0").arg("-shared").arg(object);
-    if let Some(script) = script {
-        let path = t.write("fragment.ld", script);
-        command.arg("-T").arg(path);
-    }
-    if !policy.is_empty() {
-        command.arg("-z").arg(format!("start-stop-visibility={policy}"));
-    }
+    let path = t.write("fragment.ld", script);
+    command.arg("-T").arg(path).args(["-z", "start-stop-visibility=protected"]);
     command.arg("-o").arg(&image).checked_as("link marker fixture");
     image
 }
@@ -106,9 +101,9 @@ fn provide_activation_and_object_definitions_are_preserved() {
     let defined = object(&t, "defined", true, true);
     let script = "SECTIONS { PROVIDE(__start_foo_set = .); foo_set : { KEEP(*(foo_set)) } PROVIDE(__stop_foo_set = .); } INSERT AFTER .data;\n";
     for (label, linker) in linkers(&t) {
-        let image = link(&t, &linker, &unused, Some(script), "protected");
+        let image = link(&t, &linker, &unused, script);
         assert!(symbols(&image).is_empty(), "{label}: unused PROVIDE became active");
-        let image = link(&t, &linker, &defined, Some(script), "protected");
+        let image = link(&t, &linker, &defined, script);
         let symbols = bounds(&image);
         assert_eq!(read_at_va(&image, symbols[START], 8), [17u32.to_le_bytes(), 29u32.to_le_bytes()].concat());
     }

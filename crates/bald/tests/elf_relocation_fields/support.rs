@@ -91,7 +91,9 @@ pub(crate) fn threaded_command(linker: &Path, threads: &str, flags: &[&str]) -> 
 
 pub(crate) fn link_assembly(t: &AsmLinks, target: &str, source: &str, flags: &[&str]) -> Output {
     let object = t.obj_for("input", target, &[], source);
-    t.link(&t.bald("ld.bfd"), &[&["--threads=1"], flags, &[object.as_str()]].concat())
+    // GNU mode links for the host's x86-64 emulation unless told otherwise.
+    let emulation: &[&str] = if target.starts_with("i386") { &["-m", "elf_i386"] } else { &[] };
+    t.link(&t.bald("ld.bfd"), &[&["--threads=1"], emulation, flags, &[object.as_str()]].concat())
 }
 
 pub(crate) fn assembly_image(t: &AsmLinks, target: &str, source: &str, flags: &[&str]) -> Image {

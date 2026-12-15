@@ -114,7 +114,7 @@ fn i386_gotoff_retains_its_got_base() {
     .unwrap();
     Command::new("as").args(["--32", "a.s", "-o", "a.o"]).current_dir(&case.dir).checked_output();
     for linker in ["ld", "ld.lld"] {
-        case.link(linker, &[]);
+        case.link(linker, &["-m", "elf_i386"]);
         let sections = case.readelf("-SW");
         assert!(sections.contains(".got.plt"), "{linker} lost the referenced GOT base:\n{sections}");
     }

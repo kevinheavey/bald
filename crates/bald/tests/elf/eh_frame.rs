@@ -242,8 +242,10 @@ fn empty_fdes_stay_out_of_the_search_table() {
     assert_eq!(run(&exe).status.code(), Some(0));
 }
 
-/// GNU ld ignores records after an input `.eh_frame` zero terminator
-/// without warning; only the terminator survives here.
+/// Records after an input `.eh_frame` zero terminator are ignored without
+/// warning; only the terminator survives here. GNU ld 2.42 to 2.47 cannot
+/// parse such a section: it warns and copies it whole, so its unwinders also
+/// stop at the terminator and never see the FDE after it.
 #[test]
 fn records_after_a_terminator_are_ignored_silently() {
     let Some(mut t) = TestDir::x86_64() else { return };
@@ -259,6 +261,62 @@ fn records_after_a_terminator_are_ignored_silently() {
     assert_eq!(section(&exe, ".eh_frame").1, 4);
     assert_eq!(readelf_stdout(&["-wf"], &exe).matches(" FDE ").count(), 0);
     assert_eq!(run(&exe).status.code(), Some(0));
+}
+
+/// GCC's configure probe for EH-compatible `--gc-sections`
+/// (`gcc_cv_ld_eh_gc_sections`): the whole `.eh_frame` is one relocated
+/// word, a zero terminator in the object.
+const GCC_EH_GC_PROBE: &str = "\t.section .text\n.globl _start\n\t.type _start, @function\n_start:\n\
+     \t.long foo\n\t.size _start, .-_start\n\t.section .text.foo,\"ax\",@progbits\n\t.type foo, @function\n\
+     foo:\n\t.long 0\n\t.size foo, .-foo\n\t.section .gcc_except_table.foo,\"a\",@progbits\n.L0:\n\t.long 0\n\
+     \t.section .eh_frame,\"a\",@progbits\n\t.long .L0\n";
+
+/// LLD 23 splits `.eh_frame` at the zero terminator and rejects the
+/// relocation in it: "relocation is not in any piece", with or without
+/// `--gc-sections`. So does a record after a terminator. GCC's probe then
+/// concludes "no", as it does with LLD.
+#[test]
+fn lld_mode_rejects_relocations_outside_eh_frame_records() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("conftest.s", GCC_EH_GC_PROBE);
+    for extra in [&["--gc-sections"][..], &[]] {
+        let args = [&["-flavor", "ld.lld", "--entry=_start"][..], extra].concat();
+        let (_, out) = t.link(&args);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success(), "{extra:?} linked:\n{stderr}");
+        assert!(stderr.contains(".eh_frame: relocation is not in any piece"), "{stderr}");
+        assert!(stderr.contains("error[invalid-input]"), "{stderr}");
+    }
+    // `-r` copies `.eh_frame` whole, as LLD does.
+    let (_, out) = t.link(&["-flavor", "ld.lld", "-r"]);
+    assert_success(&out);
+
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "after.s",
+        "\t.section .eh_frame,\"a\",@unwind\n\t.long 0\n\t.text\n\t.globl _start\n\
+         _start:\n\t.cfi_startproc\n\tmov $60, %eax\n\txor %edi, %edi\n\tsyscall\n\
+         \t.cfi_endproc\n",
+    );
+    let (_, out) = t.link(&["-flavor", "ld.lld"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && stderr.contains("relocation is not in any piece"), "{stderr}");
+}
+
+/// GNU mode reads the probe's `.eh_frame` as a bare terminator and drops its
+/// relocation with `.gcc_except_table.foo`: the output's `.eh_frame` is a
+/// valid, empty table. GNU ld instead fails to parse the section, keeps it
+/// and its target, and writes the word relocated (a record length of the
+/// table's address), which GCC's probe reads as "yes".
+#[test]
+fn gnu_mode_reads_a_relocated_terminator_as_an_empty_table() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("conftest.s", GCC_EH_GC_PROBE);
+    let (exe, out) = t.link(&["--entry=_start", "--gc-sections"]);
+    assert_success(&out);
+    assert_eq!(section(&exe, ".eh_frame").1, 4);
+    assert!(readelf_stdout(&["-wf"], &exe).contains("ZERO terminator"));
+    assert!(!readelf_stdout(&["-SW"], &exe).contains("gcc_except_table"));
 }
 
 /// GNU ld's own default script with its `.eh_frame` description replaced.

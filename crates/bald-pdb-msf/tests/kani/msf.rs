@@ -5,7 +5,7 @@ fn ownership_is_union_of_metadata_and_streams() {
     let dirs: [u32; 2] = kani::any();
     let streams: [u32; 3] = kani::any();
     let p = kani::any_where(|&i: &u32| i < 16);
-    let owned = super::owned_pages(16, 8, map, &dirs, streams.iter());
+    let owned = super::owned_pages(16, super::BlockSize(8), map, &dirs, streams.iter());
     assert_eq!(owned.len(), 16);
     assert_eq!(
         owned[p as usize],
@@ -40,7 +40,7 @@ fn u32_at(bytes: &Header, at: usize) -> Result<u32, ()> {
 
 struct Reader<'a> {
     bytes: &'a Header,
-    block_size: usize,
+    block_size: super::BlockSize,
     streams: [Option<(usize, [u32; 2])>; 2],
 }
 // Substitute fixed storage for the page bitmap, keeping its computed size.
@@ -62,7 +62,7 @@ fn page_claims_preserve_multiplicity() {
     let [map, d, e, a, b, c, f]: [u32; 7] = kani::any();
     let reader = Reader {
         bytes: &Header { map, directory: [d, e] },
-        block_size: 64,
+        block_size: super::BlockSize(64),
         streams: [Some((128, [a, b])), Some((128, [c, f]))],
     };
     let pages = [map, d, e, a, b, c, f];

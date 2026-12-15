@@ -53,25 +53,29 @@ impl PairedRelocation {
 /// Iterate `relocs` in file order, folding each `ARM64_RELOC_ADDEND` into
 /// the entry after it and marking SUBTRACTOR pairs.
 pub fn paired_relocations(relocs: &[RelocationInfo], cputype: i32) -> PairedRelocations<'_> {
-    let arm64 = cputype == CPU_TYPE_ARM64;
-    PairedRelocations {
-        relocs,
-        next: 0,
-        arm64,
-        arm32: cputype == CPU_TYPE_ARM,
-        subtractor: if cputype == CPU_TYPE_X86_64 { X86_64_RELOC_SUBTRACTOR } else { ARM64_RELOC_SUBTRACTOR },
-        after_subtractor: false,
-    }
+    let dialect = match cputype {
+        CPU_TYPE_ARM64 => Dialect::Arm64,
+        CPU_TYPE_ARM => Dialect::Arm,
+        CPU_TYPE_X86_64 => Dialect::X86_64,
+        _ => Dialect::Other,
+    };
+    PairedRelocations { relocs, next: 0, dialect, after_subtractor: false }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Dialect {
+    Arm64,
+    Arm,
+    X86_64,
+    // Preserve the raw reader's fallback for unrecognized CPU types.
+    Other,
 }
 
 #[derive(Clone, Debug)]
 pub struct PairedRelocations<'a> {
     relocs: &'a [RelocationInfo],
     next: usize,
-    arm64: bool,
-    /// 32-bit ARM: SECTDIFF/HALF entries lead, the PAIR after them follows.
-    arm32: bool,
-    subtractor: u8,
+    dialect: Dialect,
     after_subtractor: bool,
 }
 
@@ -89,30 +93,31 @@ impl Iterator for PairedRelocations<'_> {
 
     #[inline]
     fn next(&mut self) -> Option<PairedRelocation> {
+        let arm64 = self.dialect == Dialect::Arm64;
         let mut explicit_addend = None;
         let (index, reloc) = loop {
             let index = self.next;
             let reloc = *self.relocs.get(index)?;
             self.next = index + 1;
-            if self.arm64 && reloc.r_type() == ARM64_RELOC_ADDEND {
+            if arm64 && reloc.r_type() == ARM64_RELOC_ADDEND {
                 explicit_addend = Some(ExplicitAddend { index, value: reloc.arm64_addend() });
                 continue;
             }
             break (index, reloc);
         };
-        let first_half = if self.arm32 {
-            matches!(
+        let first_half = match self.dialect {
+            Dialect::Arm => matches!(
                 reloc.r_type(),
                 ARM_RELOC_SECTDIFF | ARM_RELOC_LOCAL_SECTDIFF | ARM_RELOC_HALF | ARM_RELOC_HALF_SECTDIFF
-            )
-        } else {
-            reloc.r_type() == self.subtractor
+            ),
+            Dialect::X86_64 => reloc.r_type() == X86_64_RELOC_SUBTRACTOR,
+            Dialect::Arm64 | Dialect::Other => reloc.r_type() == ARM64_RELOC_SUBTRACTOR,
         };
         let pairing = if std::mem::take(&mut self.after_subtractor) {
             Pairing::Minuend
         } else if first_half {
             self.after_subtractor = true;
-            Pairing::Subtrahend(minuend(self.relocs, self.next, self.arm64))
+            Pairing::Subtrahend(minuend(self.relocs, self.next, arm64))
         } else {
             Pairing::Single
         };
@@ -159,6 +164,18 @@ mod tests {
         assert_eq!(items[0].pairing, Pairing::Subtrahend(Some(relocs[1])));
         assert_eq!(items[1].pairing, Pairing::Minuend);
         assert_eq!(items[2].pairing, Pairing::Single);
+    }
+
+    #[test]
+    fn arm_marks_half_and_sectdiff_pairs_without_folding_addends() {
+        for first in [ARM_RELOC_SECTDIFF, ARM_RELOC_LOCAL_SECTDIFF, ARM_RELOC_HALF, ARM_RELOC_HALF_SECTDIFF] {
+            let relocs = [reloc(first, 1), reloc(bald_macho_types::ARM_RELOC_PAIR, 2), reloc(ARM64_RELOC_ADDEND, 3)];
+            let items: Vec<_> = paired_relocations(&relocs, CPU_TYPE_ARM).collect();
+            assert_eq!(items.len(), 3);
+            assert_eq!(items[0].pairing, Pairing::Subtrahend(Some(relocs[1])));
+            assert_eq!(items[1].pairing, Pairing::Minuend);
+            assert_eq!(items[2].pairing, Pairing::Single);
+        }
     }
 
     #[test]

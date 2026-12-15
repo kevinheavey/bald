@@ -5,7 +5,8 @@ use bald_pdb_msf::msf::Reader;
 use bald_pdb_msf_write::write::build_msf_with_block_size;
 use support::word;
 
-fn page_fields(bytes: &[u8], block: usize, size: usize) -> Vec<usize> {
+fn page_fields(bytes: &[u8], block: std::num::NonZeroUsize, size: usize) -> Vec<usize> {
+    let block = block.get();
     let map = word(bytes, 52) * block;
     (0..size.div_ceil(block))
         .map(|i| {
@@ -24,7 +25,7 @@ fn gathering_preserves_page_order_aliases_and_partial_tails() {
                 for size in [0, block - 1, block, block + 1, (4 << 20) - 1, 4 << 20, (4 << 20) + 37] {
                     let data: Vec<_> = (0..size).map(|i| (i * 73 + i / 251 + i / block) as u8).collect();
                     let original = build_msf_with_block_size(par, std::slice::from_ref(&data), block).unwrap();
-                    let fields = page_fields(&original, block, size);
+                    let fields = page_fields(&original, std::num::NonZeroUsize::new(block).unwrap(), size);
                     for shape in ["sequential", "reversed", "shuffled", "aliased"] {
                         let mut file = original.clone();
                         let mut pages: Vec<_> = fields.iter().map(|&at| word(&file, at)).collect();

@@ -31,7 +31,7 @@ fn replay_dot(previous: (&[u8], u64), next: (&[u8], u64), rosegment: bool, relro
     outputs.secs[first].size = 4;
     outputs.secs[second].size = 4;
     let mut loads = LoadTracking::new(0, true);
-    loads.record(first.index(), None, &outputs.secs[first]);
+    loads.record(first, None, &outputs.secs[first]);
     let inputs = PassInputs {
         reserved_loads: 0,
         empty_retention: Default::default(),

@@ -806,13 +806,16 @@ does not unwind the entire linker over an unbounded input.
   scheduling and allocation of the image.
 
 * [X116](../crates/bald-pe-driver-inputs/src/proofs.rs) routes one `-u` with or
-  without a preceding distinct optional request through `optional_includes` in
-  both modes, with no globs. Stand-ins supply one decoded archive or COFF entry
-  and exact sets. The optional name is `x`. The input and `-u` names are symbolic
-  single bytes. The COFF entry has an arbitrary storage class and signed
-  eight-bit section number. The proof checks
-  that GNU object roots depend on the definition and that both modes keep
-  library matches.
+  without a preceding distinct optional request through `driver_optional_includes`
+  in both modes, with no globs. Stand-ins supply one decoded archive or COFF
+  entry and an exact library name set. The match map stores one key and
+  its result index. A second distinct key fails an assertion. The optional
+  name is `x`. The input and `-u` names are symbolic single bytes.
+  The COFF entry has an arbitrary storage class and signed
+  eight-bit section number. The proof checks that GNU object roots depend
+  on the definition, that both modes keep library matches and that the
+  returned flag identifies plain objects. A separate example checks that
+  the names-only wrapper preserves a plain object's name.
 
 * [X117](../crates/bald-lto-index/tests/kani/index.rs) checks `Plan::take` and
   `Plan::indexed` on host and worker paths, including the parsed list path, the
@@ -935,7 +938,8 @@ missing GNU bloom probe.
   edit and runs `write_and_publish`. It varies staging, write, image and ledger
   publication outcomes, assumes successful discard and runs the spawned task
   eagerly. A counter distinguishes an early publication attempt from a slot that
-  remained empty.
+  remained empty. Success returns the staged revision when saved and the
+  unpublished marker when optional state could not be saved.
 
 * [X144](../crates/bald-native-argv/src/proofs.rs) classifies native option words of
   up to twelve arbitrary bytes, including UTF-8 spellings and empty input. A

@@ -66,6 +66,8 @@ fn i386_runtime_weak_gd_relaxes_to_the_selected_binding() {
                         &image,
                         &[&object, &library],
                         &[
+                            "-m",
+                            "elf_i386",
                             mode,
                             threads,
                             "--dynamic-linker=/runtime/loader",

@@ -25,7 +25,7 @@ pub fn as_needed_libraries_demanded<'link, T: ExtractionInput<'link>>(
     cache: &mut Option<DemandScan>,
 ) -> Vec<bool> {
     let mut demand = Demand::new(name_hash_keys, files, live, cache, true);
-    demand.evaluate(par, libraries, Some(cache));
+    demand.evaluate(par, libraries, cache);
     if let Some(scan) = cache {
         scan.kept = demand.known.iter().filter(|&(_, &kept)| kept).map(|(&library, _)| library).collect();
     }
@@ -51,7 +51,7 @@ pub fn first_read_libraries<'link, T: ExtractionInput<'link>>(
     cache: &mut Option<DemandScan>,
 ) -> Vec<bool> {
     let mut demand = Demand::new(keys, files, live, cache, false);
-    demand.evaluate(par, libraries, Some(cache));
+    demand.evaluate(par, libraries, cache);
     libraries.iter().map(|library| demand.known.get(library).copied().unwrap_or(false)).collect()
 }
 /// Reuse prior first-read proofs in a live input set without COMMON symbols. Publish them only on explicit queries; hidden, current and future inputs are ignored.
@@ -66,7 +66,7 @@ pub fn at_read_with_kept<'link, T: ExtractionInput<'link>>(
 ) -> bool {
     let mut demand = Demand::new(keys, files, live, cache, false);
     demand.prior_kept = (!kept.is_empty()).then_some((library, kept));
-    demand.evaluate(par, &[library], Some(cache));
+    demand.evaluate(par, &[library], cache);
     demand.known.get(&library).copied().unwrap_or(false)
 }
 /// Reconsider one conditional DSO at a specific chronological group visit.
@@ -85,7 +85,7 @@ pub fn at_group_read<'link, T: ExtractionInput<'link>>(
             demand.known.insert(index, true);
         }
     }
-    demand.evaluate(par, &[library], Some(cache));
+    demand.evaluate(par, &[library], cache);
     demand.known.get(&library).copied().unwrap_or(false)
 }
 /// Cached --as-needed names and facts; later queries scan only new live inputs.
@@ -640,7 +640,7 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
     fn kept(&self, index: usize, dso: &SharedObject<'_>) -> bool {
         !dso.as_needed || self.known.get(&index).copied().unwrap_or(false)
     }
-    fn evaluate(&mut self, par: &Par, libraries: &[usize], cache: Option<&mut Option<DemandScan>>) {
+    fn evaluate(&mut self, par: &Par, libraries: &[usize], cache: &mut Option<DemandScan>) {
         let mut asked = Vec::new();
         let mut dsos = Vec::new();
         for &library in libraries {
@@ -666,8 +666,6 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
         if asked.is_empty() {
             return;
         }
-        let mut own = None;
-        let cache = cache.unwrap_or(&mut own);
         // Queries share one index of every DSO seen so far; each filters it by
         // the DSOs it sees. It grows only when a query sees a new one.
         let previous =
@@ -904,7 +902,7 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
     fn evaluate_cached(&mut self, par: &Par, libraries: &[usize], scan: &DemandScan) {
         if !libraries.is_empty() {
             let mut cache = Some(scan.clone());
-            self.evaluate(par, libraries, Some(&mut cache));
+            self.evaluate(par, libraries, &mut cache);
         }
     }
 }

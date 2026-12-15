@@ -11,15 +11,15 @@ structure Labels where
 def modeLabels : Labels := ⟨
   [(4, " = commit_null(", .commitNull),
    (12, "::Some(move _26)", .success),
-   (20, "::None", .decline),
-   (21, "::Some(move _42)", .failure),
-   (24, " = patch_output_beside(", .patch),
-   (25, "::and_then", .publishOnOk),
-   (28, "OutputTransaction::discard(", .discard),
-   (39, " = commit_patch(", .commitPatch),
-   (45, "::Some(move _79)", .success),
-   (49, "::None", .decline),
-   (70, "::None", .decline)],
+   (22, "::None", .decline),
+   (23, "::Some(move _44)", .failure),
+   (26, " = patch_output_beside(", .patch),
+   (27, "::and_then", .publishOnOk),
+   (30, "OutputTransaction::discard(", .discard),
+   (41, " = commit_patch(", .commitPatch),
+   (47, "::Some(move _81)", .success),
+   (53, "::None", .decline),
+   (80, "::None", .decline)],
   [(0, "0", .full),
    (0, "1", .nullLink),
    (0, "2", .patchLink),
@@ -27,8 +27,8 @@ def modeLabels : Labels := ⟨
    (5, "1", .err),
    (14, "0", .other),
    (14, "otherwise", .missing),
-   (30, "0", .ok),
-   (30, "1", .err)]⟩
+   (32, "0", .ok),
+   (32, "1", .err)]⟩
 
 def publishLabels : Labels := ⟨
   [(0, "OutputTransaction::publish(", .publish),

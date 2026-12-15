@@ -32,9 +32,12 @@ fn elf32_defsym_wraps_before_symbol_emission_and_relocation() {
             &format!(".text\n.globl _start\n_start: .byte 0\n.data\n.globl pointer\npointer: {directive} bar\n"),
             &[&format!("--target={target}")],
         );
+        // GNU mode links for the host's x86-64 emulation unless told otherwise.
+        let emulation: &[&str] = if target.starts_with("i386") { &["-m", "elf_i386"] } else { &[] };
+        let flags = [emulation, &["--defsym=bar=_start+8-0x80000800", "--defsym=alias=bar"]].concat();
         for linker in [bald_bfd_executable(), reference_lld_path(Flavor::LdLld)] {
             let image = t.path("image");
-            link(&linker, &image, &[&object], &["--defsym=bar=_start+8-0x80000800", "--defsym=alias=bar"]);
+            link(&linker, &image, &[&object], &flags);
             let expected = sym_addr(&image, "_start").wrapping_add(8).wrapping_sub(0x80000800) & mask;
             assert_eq!(sym_addr(&image, "bar"), expected, "{target} {linker:?}");
             assert_eq!(sym_addr(&image, "alias"), expected, "{target} {linker:?}");

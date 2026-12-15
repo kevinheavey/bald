@@ -38,7 +38,8 @@ EXPLICIT_ARRAYS = (*MINISAT, "--arrays-uf-never")
 # On X196 and X213 this saves about 2 GiB each with the same cover counts.
 MINISAT_CRATES = {
     "bald-aarch64-memtag", "bald-args-parse-a", "bald-args-parse-b", "bald-args-values", "bald-elf-incr-endbr",
-    "bald-layout-veneer", "bald-resolve-extract-onepass", "bald-response", "bald-wasm-tables", "bald-wasm-types",
+    "bald-layout-merge-types", "bald-layout-veneer", "bald-pdb-type-index", "bald-resolve-extract-onepass",
+    "bald-response", "bald-veneer-bins", "bald-wasm-tables", "bald-wasm-types",
 }
 ARRAY_CRATES = {"bald-output-patch", "bald-pe-range-thunks", "bald-relink-lazy-layout"}
 ROOT = Path(__file__).resolve().parent.parent
@@ -92,7 +93,7 @@ SHARED_RUN = {
 
 
 def crate_groups(crates):
-    return [(CRATE_SECONDS.get(crate, 35), [crate]) for crate in crates]
+    return [(CRATE_SECONDS.get(crate, 20), [crate]) for crate in crates]
 
 
 def shard_crates(crates: list[str], index: int, count: int) -> list[str]:
@@ -346,10 +347,11 @@ def main() -> int:
             command.extend(["-Z", "loop-contracts"])
         expected = REQUIRED.get(crate, {})
         if crate == "bald-args-parse-macho":
-            # Compiling dylib_versions alone needs more than 7 GiB.
-            # Serialize test binaries before checking their harnesses in pairs.
-            jobs = ["--jobs", "2", "--output-format=terse"] if args.parallel else []
-            rc = verify([*command, *jobs], ROOT, dict(env, CARGO_BUILD_JOBS="1"), expected)
+            # Without backtrace symbolization the parser tests fit in two
+            # compiler processes, followed by three verifier workers.
+            jobs = ["--jobs", "3", "--output-format=terse"] if args.parallel else []
+            build_env = dict(env, CARGO_BUILD_JOBS="2" if args.parallel else "1")
+            rc = verify([*command, *jobs], ROOT, build_env, expected)
         elif crate in {"bald-elf-replace-relr", "bald-output-dyn-relocs"}:
             # The loop contract's shadow memory scales with the number
             # of object identifiers. CBMC checks exhaustion separately.
@@ -357,9 +359,9 @@ def main() -> int:
             rc = verify([*command, *jobs, "-Z", "unstable-options", "--cbmc-args",
                          "--object-bits", "11"], ROOT, env, expected)
         elif crate in MINISAT_CRATES:
-            # The 17 parse-a checks benefit from four workers. Keep the
-            # response frame proofs serial since each uses several GiB.
-            workers = {"bald-response": "1", "bald-args-parse-a": "4"}.get(crate, "2")
+            # Keep the response frame proofs at two workers. Each can
+            # use several GiB and response mutations still run alone.
+            workers = {"bald-args-parse-a": "4", "bald-args-parse-b": "3", "bald-pdb-type-index": "3"}.get(crate, "2")
             jobs = ["--jobs", workers, "--output-format=terse"] if args.parallel else []
             rc = verify([*command, *jobs, *MINISAT], ROOT, env, expected)
         elif crate in ARRAY_CRATES:
@@ -391,7 +393,7 @@ def main() -> int:
             try:
                 if expected:
                     raise ValueError(f"{crate} has its own named-witness checks in static_elf_verification.py")
-                bounded_checks[crate](env)
+                bounded_checks[crate](env, parallel=args.parallel)
                 rc = 0
             except (ValueError, subprocess.CalledProcessError) as error:
                 print(error, file=sys.stderr)

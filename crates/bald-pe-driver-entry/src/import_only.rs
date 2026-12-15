@@ -4,7 +4,7 @@ use bald_args_common::InputKind;
 use bald_input_load::{InputContext, mmap_input};
 use bald_pe_driver_types::LinkRequest;
 use bald_pe_write_exports::{ExportOptions, collect, plan};
-use bald_pe_write_types::{ExportSymbol, StdcallExports};
+use bald_pe_write_types::StdcallExports;
 
 pub fn run(par: &bald_par::Par, context: &InputContext<'_>, request: &LinkRequest<'_, '_>) -> Result<bool> {
     let args = request.options;
@@ -59,22 +59,7 @@ pub fn run(par: &bald_par::Par, context: &InputContext<'_>, request: &LinkReques
     let i386 = machine == bald_coff_types::IMAGE_FILE_MACHINE_I386;
     let collected = collect(&[], &[], options, i386)?;
     let assigned = plan(&[], &[], &Default::default(), options, i386, collected, true)?;
-    let exports: Vec<_> = assigned
-        .requests
-        .into_iter()
-        .map(|request| ExportSymbol {
-            name: request.name,
-            symbol: (!request.forwarder).then_some(request.target.clone()),
-            ordinal: request.ordinal,
-            explicit_ordinal: request.explicit_ordinal,
-            is_data: request.data,
-            noname: request.noname,
-            private: request.private,
-            is_constant: request.constant,
-            forwarder: request.forwarder.then_some(request.target),
-            renames: request.renames,
-        })
-        .collect();
+    let exports: Vec<_> = assigned.requests.into_iter().map(|request| request.into_symbol()).collect();
     if !args.no_implib {
         let path = args
             .out_implib

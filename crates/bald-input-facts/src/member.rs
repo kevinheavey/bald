@@ -146,6 +146,33 @@ impl<'link> LazySym<'link> {
     }
 }
 
+/// A native archive scan fills every row with its extraction kind in the
+/// hash pass. Later version and summary annotations cannot overwrite it.
+pub struct ArchiveMetadata<'link>(&'link mut [GsymMeta]);
+
+impl<'link> ArchiveMetadata<'link> {
+    #[inline]
+    pub fn scan<E>(
+        slots: &'link mut [GsymMeta],
+        mut entries: impl Iterator<Item = Result<(GsymMeta, LazyKind), E>>,
+    ) -> Result<Self, E> {
+        for slot in &mut *slots {
+            let (meta, kind) = entries.next().expect("missing archive symbol")?;
+            *slot = meta.with_kind(kind);
+        }
+        assert!(entries.next().is_none(), "surplus archive symbol");
+        Ok(Self(slots))
+    }
+
+    pub fn row(&self, index: usize) -> GsymMeta {
+        self.0[index]
+    }
+
+    pub fn add_flags(&mut self, index: usize, flags: u32) {
+        self.0[index].flags |= flags & !GsymMeta::KIND_MASK;
+    }
+}
+
 /// A member's global symbols, to build its [`LazySym`] rows only on demand:
 /// one-pass selection reads only the metadata.
 pub struct LazyRowSource<'link> {
@@ -164,6 +191,25 @@ impl<'link> LazyRowSource<'link> {
     /// Panics unless every metadata row has exactly one complete ELF64 symbol record.
     pub fn new(
         storage: &'link bald_input_storage::LinkStorage,
+        records: &'link [u8],
+        strtab: &'link [u8],
+        meta: &'link [GsymMeta],
+    ) -> Self {
+        assert!(meta.iter().all(|row| row.lazy_kind().is_some()), "missing archive kind");
+        Self::from_parts(storage, records, strtab, meta)
+    }
+
+    pub fn scanned(
+        storage: &'link LinkStorage,
+        records: &'link [u8],
+        strtab: &'link [u8],
+        meta: ArchiveMetadata<'link>,
+    ) -> Self {
+        Self::from_parts(storage, records, strtab, meta.0)
+    }
+
+    fn from_parts(
+        storage: &'link LinkStorage,
         records: &'link [u8],
         strtab: &'link [u8],
         meta: &'link [GsymMeta],
@@ -414,6 +460,12 @@ mod tests {
 
     fn strong() -> GsymMeta {
         GsymMeta { len: 1, flags: 0, h: 0, c: 0 }.with_kind(LazyKind::StrongDef)
+    }
+
+    #[test]
+    #[should_panic(expected = "missing archive kind")]
+    fn deferred_rows_reject_unclassified_metadata() {
+        LazyRowSource::new(&LinkStorage::new(), &[0; 24], b"x", &[GsymMeta { flags: 0, ..strong() }]);
     }
 
     #[test]

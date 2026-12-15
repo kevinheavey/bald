@@ -601,16 +601,14 @@ pub fn apply_script_order(
         let mut own = own_orphan.map(|&(name, _)| name);
         for c in &os.body {
             match c {
-                SecCommand::Assign(a) if a.is_dot() => match bald_script_dot::dot_step(a, &cenv) {
-                    Some(bald_script_dot::DotStep::Align(n)) => {
-                        items.push(ScriptItem::Align(n.max(1)));
+                SecCommand::Assign(a) if let Some(dot) = bald_script_dot::DotAssignment::from_assignment(a) => {
+                    match bald_script_dot::dot_step(dot, &cenv) {
+                        Some(bald_script_dot::DotStep::Align(n)) => items.push(ScriptItem::Align(n.max(1))),
+                        Some(bald_script_dot::DotStep::Advance(n)) => items.push(ScriptItem::Advance(n)),
+                        // Only layout can evaluate computed addresses.
+                        None => items.push(ScriptItem::SetDot { id: a.id }),
                     }
-                    Some(bald_script_dot::DotStep::Advance(n)) => items.push(ScriptItem::Advance(n)),
-                    // Anything else: the script computed an address, and
-                    // only layout can evaluate it (`. = untrain_thunk | (1 <<
-                    // 21)` in the kernel's `.text`).
-                    None => items.push(ScriptItem::SetDot { id: a.id }),
-                },
+                }
                 SecCommand::Assign(a) => items.push(ScriptItem::Symbol { id: a.id }),
                 SecCommand::Data(d) => items.push(ScriptItem::Data { id: d.id, size: d.size }),
                 // A body FILL takes over from the `=fill` trailer, as in GNU ld.

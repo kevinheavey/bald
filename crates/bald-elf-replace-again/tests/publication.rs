@@ -31,8 +31,12 @@ fn ledger_rename_failure_allows_a_full_link_in_the_same_transaction() {
                 write_file(par, &output, b"full", &tx, OutputMode::Executable).unwrap();
                 b"full"
             } else {
-                // Optional state does not prevent publication.
-                assert!(result.unwrap().is_none());
+                // Optional state does not prevent publication. The cache then
+                // records an identity no state has.
+                assert_eq!(
+                    result.unwrap().and_then(|saved| saved.revision),
+                    bald_elf_replace_state::UNPUBLISHED.revision
+                );
                 b"replaced"
             };
             tx.commit(par).ok().unwrap();

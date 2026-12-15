@@ -525,14 +525,19 @@ pub fn run<'link: 'options, 'options>(
             selection.index_order.as_deref().filter(|_| !options.symbols.extraction.ld_lld),
         )?;
     }
-    let reads = (!options.symbols.extraction.ld_lld).then(|| {
-        bald_lto_extraction_history::reads::ReadOrder::capture(
-            &raw,
-            selection.as_ref().map(|selection| selection.live.as_slice()),
-            selection.as_ref().and_then(|selection| selection.index_order.as_deref()),
-            pending_fat.iter().map(|pending| (pending.position, pending.unit)),
+    let reads = if options.symbols.extraction.ld_lld {
+        None
+    } else {
+        Some(
+            bald_lto_extraction_history::reads::ReadOrder::capture(
+                &raw,
+                selection.as_ref().map(|selection| selection.live.as_slice()),
+                selection.as_ref().and_then(|selection| selection.index_order.as_deref()),
+                pending_fat.iter().map(|pending| (pending.position, pending.unit)),
+            )
+            .ok_or_else(|| bald_error::implementation::missing("invalid plugin read positions"))?,
         )
-    });
+    };
     let ClaimedInputs {
         mut retained,
         claimed,

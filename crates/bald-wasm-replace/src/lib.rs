@@ -88,13 +88,8 @@ impl Resolver<'_, '_> {
                 .ok_or_else(|| format!("{} is not a function the link has", s.name));
             }
             let ci = index.checked_sub(object.imports.len()).ok_or("an import is defined")?;
-            placing
-                .bodies
-                .get(ci)
-                .copied()
-                .flatten()
-                .map(|b| b.index().function(imports))
-                .ok_or_else(|| format!("{} has no place yet", s.name))
+            let body = placing.bodies.get(ci).copied().flatten();
+            body.map(|b| b.index().function(imports)).ok_or_else(|| format!("{} has no place yet", s.name))
         };
         let address = |s: &bald_wasm_object::object::Symbol<'_>| -> Result<u64, String> {
             if s.undefined() || (s.weak() && !s.local()) {

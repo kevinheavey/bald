@@ -57,3 +57,26 @@ fn a_removed_seed_cannot_be_emitted_as_a_type_reference() {
     }
     assert!(types.records.is_empty());
 }
+
+#[test]
+fn self_cycles_reuse_indices_and_removed_seeds_are_canonical() {
+    use bald_codeview_types::merge_records_known;
+    let raw = [FIRST, FIRST + 1, FIRST + 2].map(|dependency| {
+        let mut record = vec![10, 0, 1, 0x12, 1, 0, 0, 0];
+        record.extend_from_slice(&dependency.to_le_bytes());
+        record
+    });
+    let mut refs = Vec::new();
+    let records: Vec<_> = raw.iter().map(|r| parse_record(r, &mut refs).unwrap()).collect();
+    let removed = Index { space: Space::Id, value: u32::MAX };
+    let map = merge_records_known(
+        &records,
+        &refs,
+        None,
+        &mut Table::default(),
+        &mut Table::default(),
+        &[None, None, Some(removed)],
+    )
+    .unwrap();
+    assert_eq!(map, [FIRST, FIRST, u32::MAX].map(|value| Index { space: Space::Type, value }));
+}

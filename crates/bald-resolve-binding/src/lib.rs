@@ -2,16 +2,39 @@
 //! select an object-file definition. The shard handles diagnostic policy and
 //! formatting after a collision, while retaining the original winner.
 use bald_elf_types::{STB_WEAK, STT_NOTYPE, STT_TLS};
-use bald_input_types::InputSymbolId;
+use bald_input_types::{FileId, InputSymbolId};
 use bald_resolve_shard_state::ShardGlobalId;
 use bald_resolve_shard_state::undefined::{Declaration, UndefinedTypes};
 use bald_resolve_types::{
-    Definition, Global, RANK_COMMON, RANK_STRONG, RANK_UNDEF, RANK_WEAK, TLS_PLAIN_REFERENCE, TLS_REFERENCE,
-    UniqueState,
+    Definition, Global, RANK_COMMON, RANK_STRONG, RANK_UNDEF, RANK_WEAK, StrongReference, TLS_PLAIN_REFERENCE,
+    TLS_REFERENCE, UniqueState,
 };
 
 #[cfg(kani)]
 mod binding_proofs;
+
+/// Positional evidence retained when selecting an object-file winner.
+/// Only a weak section definition has a defining input file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Displaced {
+    Demand(FileId),
+    WeakDefinition(FileId),
+    CommonDefinition,
+}
+impl Displaced {
+    #[inline]
+    pub fn previous(g: &Global<'_>) -> Option<Self> {
+        match g.rank {
+            RANK_UNDEF => match g.strong_ref() {
+                Some(StrongReference::File(file)) => Some(Self::Demand(file)),
+                _ => None,
+            },
+            RANK_WEAK => g.def.section().map(|symbol| Self::WeakDefinition(symbol.file)),
+            RANK_COMMON => Some(Self::CommonDefinition),
+            _ => None,
+        }
+    }
+}
 
 pub struct Collision {
     pub previous_unique: bool,
@@ -34,14 +57,16 @@ pub fn select(
     policy: DefinitionPolicy,
     extracted: bool,
     loaded_before: impl Fn(InputSymbolId) -> bool,
-    displaced: impl FnOnce(&Global<'_>),
+    displaced: impl FnOnce(Displaced),
 ) -> Option<Collision> {
     let lld_duplicates = policy.lld_duplicates;
     let allow_multiple_def = policy.allow_multiple_def;
     let weak = binding == STB_WEAK;
     let unique = lld_duplicates && binding == bald_elf_types::STB_GNU_UNIQUE;
     if g.rank == RANK_UNDEF {
-        displaced(g);
+        if let Some(event) = Displaced::previous(g) {
+            displaced(event);
+        }
         g.def = Definition::Section(source);
         g.unique = if unique { UniqueState::SELECTED } else { UniqueState::NONE };
         g.rank = if weak || unique { RANK_WEAK } else { RANK_STRONG };
@@ -85,7 +110,9 @@ pub fn select(
         } else {
             g.unique
         };
-        displaced(g);
+        if let Some(event) = Displaced::previous(g) {
+            displaced(event);
+        }
         g.def = Definition::Section(source);
         g.rank = rank;
         g.unique = if unique {
@@ -121,4 +148,22 @@ pub fn observe_reference(
         global.tls |= TLS_PLAIN_REFERENCE;
     }
     undefined_types.observe(lld, index.index(), global, declaration);
+}
+
+#[test]
+fn positional_history_carries_the_displaced_file() {
+    let mut winner = Global::undefined(b"x");
+    let policy = DefinitionPolicy { lld_duplicates: true, allow_multiple_def: false };
+    let weak = InputSymbolId::from_usize_unchecked(2, 1);
+    let strong = InputSymbolId::from_usize_unchecked(4, 1);
+    let mut events = Vec::new();
+    winner.set_strong_ref(Some(StrongReference::File(strong.file)));
+    for (source, binding) in [(weak, STB_WEAK), (strong, bald_elf_types::STB_GLOBAL)] {
+        assert!(select(&mut winner, source, binding, policy, false, |_| false, |e| events.push(e)).is_none());
+    }
+    assert_eq!(events, [Displaced::Demand(strong.file), Displaced::WeakDefinition(weak.file)]);
+    assert_eq!(winner.def.section(), Some(strong));
+    winner.rank = RANK_COMMON;
+    winner.def = Definition::Common { size: 8, align: 8 };
+    assert_eq!(Displaced::previous(&winner), Some(Displaced::CommonDefinition));
 }

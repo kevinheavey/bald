@@ -367,6 +367,23 @@ fn what_no_patch_moved_is_still_patched_in_place() {
     }
 }
 
+/// The input cache names the state of the image a re-placing patch wrote.
+/// Without that state, deleted or another output's, the in-place patch's
+/// records describe another image: an edit that restores an object the
+/// patch laid out again is linked in full, not patched where the records
+/// say it is.
+#[test]
+fn a_re_placed_image_whose_state_is_gone_is_not_patched_in_place() {
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let value = |body: &str| format!("int value(int x) {{ return {body}; }}\n");
+    let greet = "const char *greet(void) { return \"hello\"; }\n";
+    let inputs = [t.pie("main.c", MAIN), t.pie("value.c", &value("x * 5")), t.pie("greet.c", greet)];
+    expect_route(link(&t, &inputs, false).1, "full");
+    relink_edit(&mut t, &inputs, "value.c", &value("x * 5 + (x > 3 ? x * x : 7)"), "replace");
+    std::fs::remove_file(t.path("cache.elf-replace")).unwrap();
+    relink_edit(&mut t, &inputs, "value.c", &value("x * 5"), "full");
+}
+
 /// A link that sends a branch to a branch on to where that goes
 /// (`--branch-to-branch`, LLD's at `-O2`) has a call to a function that
 /// only jumps on call where the jump went. A patch lays out the code it is
@@ -1257,6 +1274,38 @@ fn archive_edits(t: &mut TestDir, main: PathBuf, check: impl Fn(usize, &str)) {
 fn edited_archive_members_are_re_placed() {
     let Some((mut t, main)) = replacement_main() else { return };
     archive_edits(&mut t, main, |_, _| {});
+}
+
+/// rustc can list its rlibs in another order. Where none of the moved ones
+/// shares a name with another, each resolves as it did and the relink is
+/// re-placed; where two add to one ordered section, as two initializers
+/// do, their parts change order, and the relink is linked in full.
+#[test]
+fn rlibs_that_change_order_keep_their_initializers_in_link_order() {
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    rlib_metadata(&mut t);
+    let main = |n: i32| format!("{MAIN}int unused{n}(void) {{ return {n}; }}\n");
+    let rlibs = [t.path("libfirst.rlib"), t.path("libsecond.rlib")];
+    for (ctors, verdict) in [(false, "replace"), (true, "full")] {
+        let _ = std::fs::remove_file(t.path("cache"));
+        let ctor = |word: &str| {
+            if ctors {
+                format!("#include <stdio.h>\n__attribute__((constructor)) static void init(void) {{ puts(\"{word}\"); }}\n")
+            } else {
+                String::new()
+            }
+        };
+        let first = t.pie("first.c", &format!("{}int value(int x) {{ return x * 3; }}\n", ctor("first")));
+        let second = t.pie("second.c", &format!("{}const char *greet(void) {{ return \"hi\"; }}\n", ctor("second")));
+        repack_rlib(&t, &rlibs[0], [first], "pack the first rlib");
+        repack_rlib(&t, &rlibs[1], [second], "pack the second rlib");
+        let inputs = rcgu_build(&mut t, "aaaaaaa", &[("main", &main(1))]);
+        let ordered = |a: usize, b: usize| [inputs[0].clone(), rlibs[a].clone(), rlibs[b].clone()];
+        expect_route(link(&t, &ordered(0, 1), false).1, "full");
+        let inputs = rcgu_build(&mut t, "bbbbbbb", &[("main", &main(2))]);
+        let ordered = [inputs[0].clone(), rlibs[1].clone(), rlibs[0].clone()];
+        relink_and_compare(&t, &ordered, verdict);
+    }
 }
 
 /// A binary crate's codegen units are direct inputs, renamed on every build
@@ -5554,6 +5603,44 @@ fn a_unique_inline_variable_an_earlier_object_comes_to_hold_is_the_one_kept() {
     ];
     link(&t, &inputs, false);
     compile_cxx(&t, "a.cc", "inline long shared = 7;\nextern \"C\" long fa(long x) { return shared + x; }\n");
+    relink_and_compare(&t, &inputs, "replace");
+}
+
+/// A `DW.ref.*` group is a pointer to what its name names, alike in every
+/// copy: when the object that held the kept one stops throwing, a changed
+/// object's copy serves as well as an earlier unchanged one, and the relink
+/// is re-placed.
+#[test]
+fn a_personality_pointer_its_owner_drops_moves_to_a_changed_copy() {
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let compile = |t: &TestDir, name: &str, source: &str| {
+        let src = t.path(name);
+        std::fs::write(&src, source).unwrap();
+        let object = src.with_extension("o");
+        let mut command = Command::new("c++");
+        command.args(FLAGS).args(["-fexceptions", "-c", "-o"]);
+        output_ok(command.arg(&object).arg(&src), "compile C++");
+        object
+    };
+    let catcher = |name: &str, add: i32| {
+        format!(
+            "extern \"C\" void thrower(long);\n\
+             extern \"C\" long {name}(long x) {{ try {{ thrower(x); }} catch (...) {{ return x + {add}; }} return 0; }}\n"
+        )
+    };
+    let main = "#include <stdio.h>\nlong fa(long);\nlong fb(long);\nlong fc(long);\n\
+                int main(void) { printf(\"%ld %ld %ld\\n\", fa(1), fb(1), fc(1)); return 0; }\n";
+    let inputs = vec![
+        t.pie("main.c", main),
+        compile(&t, "a.cc", &catcher("fa", 1)),
+        compile(&t, "b.cc", &catcher("fb", 2)),
+        compile(&t, "c.cc", &catcher("fc", 3)),
+        compile(&t, "thrower.cc", "extern \"C\" void thrower(long x) { if (x > 0) throw x; }\n"),
+        PathBuf::from("-lstdc++"),
+    ];
+    expect_route(link(&t, &inputs, false).1, "full");
+    compile(&t, "a.cc", "extern \"C\" long fa(long x) { return x + 1000; }\n");
+    compile(&t, "c.cc", &catcher("fc", 4));
     relink_and_compare(&t, &inputs, "replace");
 }
 

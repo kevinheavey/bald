@@ -12,7 +12,6 @@ rust-version.workspace = true
 bald-script-class-state.workspace = true
 bald-script-parse-state.workspace = true
 bald-script-parse-expr.workspace = true
-bald-script-sections.workspace = true
 
 [lints]
 workspace = true

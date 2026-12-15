@@ -154,9 +154,11 @@ pub fn diagnose_tls_mismatches(
                 }
                 continue;
             }
-            // LLD skips untyped symbols; an untyped undefined reference is
-            // still a non-TLS one, as above.
-            if lld && symbol.sym_type() == STT_NOTYPE && !symbol.is_undef() {
+            // LLD only compares typed symbols against a definition, defined
+            // or undefined alike: `extern int errno;` against a TLS errno
+            // links (ncurses' configure relies on it), whereas GNU ld
+            // refuses the untyped reference.
+            if lld && symbol.sym_type() == STT_NOTYPE {
                 continue;
             }
             // GNU knows original IR definitions before backend partitions add

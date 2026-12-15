@@ -495,22 +495,23 @@ fn export_spec(source: &str, tokens: &[(usize, Token)], at: &mut usize, gnu: boo
     } else {
         bald_pe_export_request::ExportNumbering::strict(ordinal, noname).with_context(|| format!("{source}:{line}"))?
     };
-    Ok(ExportRequest {
-        name: public.to_owned(),
-        target: target.to_owned(),
-        forwarder,
-        numbering,
-        data: attributes.contains(&"DATA"),
-        private: attributes.contains(&"PRIVATE"),
-        constant: attributes.contains(&"CONSTANT"),
-        renames: (export_as.is_some() || import_name.is_some()).then(|| {
-            Box::new(ExportRenames {
-                export_as: export_as.map(BStr::to_owned),
-                import_name: import_name.map(BStr::to_owned),
-                ..ExportRenames::default()
-            })
-        }),
-    })
+    let target = if forwarder {
+        bald_pe_write_types::ExportTarget::Forwarder(target.to_owned())
+    } else {
+        bald_pe_write_types::ExportTarget::Local(target.to_owned())
+    };
+    let mut request = ExportRequest::new(public.to_owned(), target, numbering);
+    request.data = attributes.contains(&"DATA");
+    request.private = attributes.contains(&"PRIVATE");
+    request.constant = attributes.contains(&"CONSTANT");
+    request.renames = (export_as.is_some() || import_name.is_some()).then(|| {
+        Box::new(ExportRenames {
+            export_as: export_as.map(BStr::to_owned),
+            import_name: import_name.map(BStr::to_owned),
+            ..ExportRenames::default()
+        })
+    });
+    Ok(request)
 }
 fn section_spec(source: &str, line: usize, tokens: &[Token]) -> Result<(String, DefSection)> {
     let (name, _) = tokens.first().and_then(Token::word).context("section name expected")?;

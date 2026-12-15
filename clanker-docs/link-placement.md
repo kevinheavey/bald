@@ -10,7 +10,9 @@ The input objects supply section identities, sizes and liveness.
 The [capture step](../verification/link_placement.py) saves the cache and
 the optional `cache.elf-replace` file immediately after the warm link.
 It verifies patch-blob checksums and the replacement-file checksum with
-libxxhash. The Lean reader takes both byte arrays and the invocation.
+libxxhash. For a current replacement it also checks the full 128-bit
+XXH3 identity against the cache, mapping a zero hash to one as Rust does.
+The Lean reader takes both byte arrays and the invocation.
 Regular input keys follow command order. Archive member keys combine
 the archive path with the short member name read at its GNU ar header.
 
@@ -30,7 +32,10 @@ the archive path with the short member name read at its GNU ar header.
   For `target` the public entry must equal the physical function pointer.
 
 A replacement file can outlive its full link. The reader uses its records
-only if generation and output size both match. The theorem `stale_ignored`
+only if generation and output size both match. Lean checks that the
+revision and its complement agree and that folding the revision yields
+the stored checksum, allowing for the zero hash. A missing or stale file
+is valid only for a zero revision. The theorem `stale_ignored`
 shows that any recognizable mismatched file has the same effect on the
 Lean audit as an absent file, regardless of the remaining bytes.
 
@@ -47,9 +52,10 @@ uses the cache-derived result as the proposed repair layout.
 The default run checked 843 live contributions across 107 warm images,
 including 75 replacement object records. The triples walk checked 4,435
 contributions and 448 replacement objects across 556 images. The
-negative controls change a copy destination, replacement generation,
-section address and function body independently. They pass damaged
-snapshots directly to Lean, bypassing the capture-time checksums.
+negative controls change a copy destination, revision, complement,
+replacement generation, section address and function body independently.
+They pass damaged snapshots directly to Lean. A separate control checks
+that capture rejects a different identity with the same folded checksum.
 
 Run the [history replay](link-history.md#reproduction) to reproduce the
 checks. The reader targets the Linux x86-64 fixture with the current

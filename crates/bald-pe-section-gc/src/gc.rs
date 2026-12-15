@@ -397,8 +397,8 @@ pub fn retain_reachable<'a>(
         }
     }
     for export in options.exports {
-        if !export.forwarder
-            && let Some(target) = bindings.resolve(export.target.as_bytes())
+        if !export.is_forwarder()
+            && let Some(target) = bindings.resolve(export.target_name().as_bytes())
         {
             enqueue(target, &mut live, &mut work);
         }

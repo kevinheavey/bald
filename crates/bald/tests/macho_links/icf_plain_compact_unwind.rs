@@ -45,3 +45,37 @@ fn ordinary_unwind_encodings_and_missing_records_prevent_folding() {
         }
     }
 }
+
+#[test]
+fn eh_frame_only_objects_keep_functions_with_different_frames_apart() {
+    bald_test_support_host_tools::skip_unless!(have_tools(), "skipping: Mach-O tools unavailable");
+    bald_test_support_host_tools::skip_unless!(
+        std::process::Command::new("llvm-objcopy").arg("--version").output().is_ok_and(|o| o.status.success()),
+        "skipping: llvm-objcopy unavailable"
+    );
+    // Same code, different unwind rules, kept only in `__eh_frame` as GCC
+    // emits it: folding would make one function unwind with the other's
+    // FDE (and, with LSDAs, catch the other's exceptions).
+    let t = Md::new();
+    let mut source = String::from(".text\n.subsections_via_symbols\n");
+    for (name, rule) in [("a", ""), ("b", ".cfi_undefined %rbx\n"), ("c", "")] {
+        source +=
+            &format!(".globl _{name}\n.private_extern _{name}\n_{name}:\n.cfi_startproc\n{rule}ret\n.cfi_endproc\n");
+    }
+    let with_compact = t.compile(&["clang", "-target", "x86_64-apple-macos11"], "frames.s", &source, &[]);
+    let object = t.path("frames-eh.o");
+    std::process::Command::new("llvm-objcopy")
+        .arg("--remove-section=__LD,__compact_unwind")
+        .arg(&with_compact)
+        .arg(&object)
+        .checked_as("drop __compact_unwind");
+    for mode in ["--icf=all", "--icf=safe"] {
+        let image = t.path("out.dylib");
+        bald_test_support_macho::macho::link_command()
+            .args(["-dylib", "-arch", "x86_64", mode, "--no-fork"])
+            .input_output(&object, &image)
+            .env("BALD_CACHE", "0")
+            .checked_as("link eh_frame-only functions");
+        assert_ne!(sym_addr(&image, "_a"), sym_addr(&image, "_b"), "{mode}: different frames fold");
+    }
+}

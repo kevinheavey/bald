@@ -83,7 +83,8 @@ pub fn link(
         planned_opts.lto_adapter.cache_policy.get_or_insert_with(|| bald_lto_cache_dir::POLICY.to_owned());
     }
     planned_opts.replan = bald_relink_reuse::ReuseStore::Wasm.open_proven(cache.commit().read());
-    planned_opts.report_transaction = report_files.then(|| std::sync::Arc::new(Default::default()));
+    let reports = report_files.then(bald_wasm_options::ReportBatch::default);
+    planned_opts.report_writer = reports.as_ref().map(|batch| batch.writer());
     planned_opts.thin_outputs = thin_outputs.then(|| bald_wasm_options::thin_outputs::new(cache.commit().cache_path()));
     bald_relink_artifact::forget(&context);
     let mut files = Vec::new();
@@ -91,10 +92,8 @@ pub fn link(
         bald_wasm_load::load::LoadedInputs { context: &context, opts: &planned_opts, storage: &storage, environment };
     let linked = crate::relink::note_side_inputs(par, &context, &planned_opts)
         .and_then(|()| link_impl(par, inputs, diagnostics, &mut timer, &mut files));
-    let transaction = planned_opts
-        .report_transaction
-        .take()
-        .map(|transaction| std::sync::Arc::into_inner(transaction).expect("report writers have finished"));
+    planned_opts.report_writer = None;
+    let transaction = reports.map(|batch| batch.finish()).transpose()?;
     let opts = &planned_opts;
     let dependencies = if record_dependencies { context.dependencies() } else { Vec::new() };
     if let Some(transaction) = &transaction {
@@ -125,7 +124,7 @@ pub fn link(
         {
             *bytes = reserved;
         }
-        let placed = linked.placed.take().map(|placed| (placed, linked.data_end));
+        let placed = linked.placed.take().map(|placed| (placed, (linked.data_end, linked.room_limit)));
         let digests = bald_input_cache_state::output_digests(cache.commit().read());
         bald_wasm_publish::publish(par, opts, diagnostics, linked, digests, |files| {
             report_files::check_saved_outputs(
@@ -381,6 +380,7 @@ fn link_impl<'a>(
         tls_type,
         get_tls_base_type,
         stubs,
+        constructors: &constructors,
     })?;
     let bald_wasm_gc_types::SelectionState {
         linker_names,

@@ -17,7 +17,7 @@ use bald_layout_dyn_strings::versions::Aliases;
 
 pub struct AliasTables<'a> {
     pub dynstr: &'a mut Vec<u8>,
-    pub hashes: &'a mut Vec<DynamicSymbolHash>,
+    pub hashes: Option<&'a mut Vec<DynamicSymbolHash>>,
 }
 
 #[derive(Clone, Copy)]
@@ -25,7 +25,6 @@ pub struct AliasPolicy<'a> {
     pub hash_style: HashStyle,
     pub lld: bool,
     pub allow_protected: bool,
-    pub cache_hashes: bool,
     pub retained_dsos: &'a [DsoId],
     pub dso_name_globals: &'a [Option<GlobalId>],
     /// Copies of the executable's own COMMON: they lead no alias group.
@@ -35,7 +34,7 @@ pub struct AliasPolicy<'a> {
 pub fn build_copy_aliases<'link>(
     par: &bald_par::Par,
     copies: &[CopyRelocation],
-    tables: AliasTables<'_>,
+    mut tables: AliasTables<'_>,
     dsos: &[bald_dynamic::SharedObject<'link>],
     resolution: &Resolution<'link>,
     effective: &FxHashMap<GlobalId, EffectiveDynamic>,
@@ -207,8 +206,8 @@ pub fn build_copy_aliases<'link>(
     let mut aliases = Aliases::with_capacity(pending.len());
     for (name, copy_index, sym_type, weak, size, version) in pending {
         let offset = DynStringOffset::from_usize_unchecked(tables.dynstr.len());
-        if policy.cache_hashes {
-            tables.hashes.push(dynamic_symbol_hashes(name, policy.hash_style).into());
+        if let Some(cache) = &mut tables.hashes {
+            cache.push(dynamic_symbol_hashes(name, policy.hash_style).into());
         }
         tables.dynstr.extend_from_slice(name);
         tables.dynstr.push(0);

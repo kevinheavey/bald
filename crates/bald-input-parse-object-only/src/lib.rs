@@ -79,7 +79,7 @@ pub fn native_inputs<'link>(
                 // never reads it. Only this pass's shallow copy changes order.
                 unsafe {
                     storage.retain_borrowed(bald_input_types::ObjectFile {
-                        origin: file.origin.with_load_order(0, false),
+                        origin: file.origin.without_load_order(),
                         ..(*file).clone()
                     })
                 }

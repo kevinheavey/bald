@@ -316,7 +316,7 @@ fn write_chunk(out: &mut Vec<u8>, chunk: ChunkRecord) {
 // Keep the body loop independent of the snapshot header's live vectors.
 #[inline(never)]
 fn read_code(input: &mut Cursor<'_>) -> Option<Vec<CodeRecord>> {
-    let count = input.count(40)?;
+    let count = input.count::<40>()?;
     let mut result = Vec::with_capacity(count);
     for _ in 0..count {
         let head = input.take(40)?;

@@ -6,7 +6,8 @@ fn parse(value: &[u8]) -> Parsed {
     parse_export(value, "audit")
         .map(|r| {
             let (ordinal, noname) = (r.ordinal(), r.noname());
-            (r.name.into(), r.target.into(), r.forwarder, ordinal, noname, r.data, r.private)
+            let (target, forwarder) = (r.target_name().to_vec(), r.is_forwarder());
+            (r.name.into(), target, forwarder, ordinal, noname, r.data, r.private)
         })
         .map_err(|error| format!("{error:#}"))
 }
@@ -59,7 +60,7 @@ fn empty_names_options_and_forwarder_parts_are_errors() {
 fn only_the_parser_decides_whether_dotted_targets_are_local() {
     let local = parse_export(b"lib.symbol", "test").unwrap();
     let remote = parse_export(b"public=lib.symbol", "test").unwrap();
-    assert_eq!(local.target, remote.target);
+    assert_eq!(local.target_name(), remote.target_name());
     assert_eq!(local.local_target(), Some(b"lib.symbol".as_slice()));
     assert_eq!(remote.local_target(), None);
 }

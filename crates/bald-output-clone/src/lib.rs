@@ -508,3 +508,36 @@ mod changed {
         NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     }
 }
+
+#[cfg(test)]
+mod adoption {
+    use super::fresh_executable;
+
+    #[test]
+    fn abandonment_removes_only_the_original_entry() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("work");
+        drop(fresh_executable(&path).unwrap());
+        assert!(!path.exists());
+
+        let ready = fresh_executable(&path).unwrap();
+        let moved = directory.path().join("moved");
+        std::fs::rename(&path, &moved).unwrap();
+        std::fs::write(&path, b"replacement").unwrap();
+        drop(ready);
+        assert!(moved.exists());
+        assert_eq!(std::fs::read(&path).unwrap(), b"replacement");
+    }
+
+    #[test]
+    fn adoption_keeps_the_open_file_and_its_entry() {
+        use std::io::Write as _;
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("work");
+        let mut file = fresh_executable(&path).unwrap().into_file();
+        file.write_all(b"adopted").unwrap();
+        drop(file);
+        assert_eq!(std::fs::read(&path).unwrap(), b"adopted");
+        bald_output_stage::cleanup::forget(&path);
+    }
+}

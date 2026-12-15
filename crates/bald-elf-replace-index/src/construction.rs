@@ -3,11 +3,12 @@
 struct Global {
     hash: u64,
 }
+use super::SortedIndex;
 use std::cell::OnceCell;
 
 struct Lookup {
     globals: [Vec<Global>; 3],
-    index: OnceCell<std::vec::Vec<(u64, u32, u32)>>,
+    index: OnceCell<SortedIndex<std::vec::Vec<(u64, u32, u32)>>>,
 }
 
 mod bald_par {
@@ -64,7 +65,7 @@ mod bald_par {
 
 // Stop at publication. sorted_hash_lookup_preserves_each_collision
 // separately checks the query over arbitrarily sorted hashes.
-fn matching(_: &[(u64, u32, u32)], _: u64) -> std::iter::Empty<(usize, usize)> {
+fn matching(_: &SortedIndex<std::vec::Vec<(u64, u32, u32)>>, _: u64) -> std::iter::Empty<(usize, usize)> {
     std::iter::empty()
 }
 include!("named.rs");
@@ -122,7 +123,7 @@ fn every_index_row_has_its_own_table_and_ordinal() {
     let par = bald_par::Par { hash, other, observed: std::cell::Cell::new(false) };
     let _rows = lookup.named(&par, hash);
     assert!(par.observed.get());
-    assert!(lookup.index.get().unwrap().len() == 3);
+    assert!(lookup.index.get().unwrap().0.len() == 3);
     kani::cover!(hash == other && hash == 0, "all hashes collide across a gap");
     kani::cover!(hash == u64::MAX && other == u64::from(u32::MAX), "distinct hashes despite matching low halves");
 }

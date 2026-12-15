@@ -20,5 +20,5 @@
     });
     // SAFETY: the groups' ranges cover every fragment index exactly once.
     let meta = unsafe { meta.assume_init() };
-    Ok(Some(Grouped { groups, frag_start, meta }))
+    Grouped { groups, frag_start, meta }
 }

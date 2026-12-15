@@ -14,10 +14,20 @@ export LEAN_PATH="$out"
 # before the first Lean replay, which imports the compiled modules.
 (
     cd verification
-    for module in RelrCodec RelrHistory RelrScan RelrRefinement RelrDecisions RelrOrder \
+    compile_modules() {
+        local module
+        for module in "$@"; do
+            lean -DwarningAsError=true -o "$out/$module.olean" "$module.lean"
+        done
+    }
+    compile_modules RelrCodec RelrHistory RelrScan RelrRefinement RelrDecisions RelrOrder \
         RelrConvergence RelrStore RelrMapping RelrFileHistory RelrMappedHistory RelrDirectory RelrEndToEnd \
-        RelrMixed RelrElf RelrChecked RelrComparison RelrCorpus RelrObjects \
-        RelrRaw RelrRawHistory RelrRawTrace RelrRawReuse RelrRawEpoch \
+        RelrMixed RelrElf RelrChecked RelrComparison RelrCorpus RelrObjects
+
+    # The link proofs only import the common prefix above. Join both
+    # chains before replay, including when a foreground proof fails.
+    trap 'wait' EXIT
+    compile_modules RelrRaw RelrRawHistory RelrRawTrace RelrRawReuse RelrRawEpoch \
         RelrDualCodec RelrDualDisk RelrDualHistory RelrDualLoad RelrDual RelrDualWriter \
         RelrDualCompact RelrDualScatter RelrDualInPlace RelrDualStrategy \
         RelrParsed RelrParsedHistory RelrParsedDual \
@@ -32,8 +42,9 @@ export LEAN_PATH="$out"
         RelrSourceEdit RelrSourceEditDelta RelrSourceEditOptimal \
         RelrPlannerMir RelrPlannerSpans RelrPlanner \
         RelrRevision RelrRevisionPlan RelrRevisionHistory RelrRevisionProof \
-        RelrRevisionStore RelrRevisionLoader RelrRevisionExecute RelrRevisionRollback RelrPlannerSources \
-        LinkResolve LinkResolveArchive LinkResolveCorrect LinkResolveSections LinkResolveVisibility \
+        RelrRevisionStore RelrRevisionLoader RelrRevisionExecute RelrRevisionRollback RelrPlannerSources &
+    relr=$!
+    compile_modules LinkResolve LinkResolveArchive LinkResolveCorrect LinkResolveSections LinkResolveVisibility \
         LinkResolveContract LinkResolveExamples LinkLayout LinkLayoutClosure LinkLayoutThunk \
         LinkPlan LinkHistory LinkResolveTargets LinkObjects LinkAudit LinkForward LinkCertificate \
         LinkAr LinkConfig LinkInvocation LinkInputs LinkDependencies LinkSnapshot LinkDiscovery LinkPlacement LinkUnwind \
@@ -43,9 +54,8 @@ export LEAN_PATH="$out"
         LinkDriver LinkProduction \
         LinkDispatchMir LinkDispatch LinkDispatchGraph LinkDispatchSites \
         LinkTransactionMir LinkTransaction LinkRollbackMir LinkRollback LinkPartialMir LinkPartial \
-        LinkPipeline LinkObserved LinkCacheWireMir LinkCacheWire; do
-        lean -DwarningAsError=true -o "$out/$module.olean" "$module.lean"
-    done
+        LinkPipeline LinkObserved LinkCacheWireMir LinkCacheWire
+    wait "$relr"
 ) &
 modules=$!
 # All generated inputs to the kernel must agree with the pinned compiler.

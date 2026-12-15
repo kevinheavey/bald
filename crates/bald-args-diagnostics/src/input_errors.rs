@@ -13,21 +13,28 @@ pub enum Terminal<E> {
 pub fn finish<T, E>(
     groups: impl Iterator<Item = Result<T, E>>,
     limit: usize,
-    mut report: impl FnMut(&E),
+    report: impl FnMut(&E),
 ) -> Option<Terminal<E>> {
-    let mut pending = None;
-    let mut remaining = limit;
-    for group in groups {
-        let Err(next) = group else { continue };
-        if let Some(last) = pending.replace(next) {
-            report(&last);
-            if remaining == 1 {
-                return Some(Terminal::LimitAfter(last));
-            }
-            remaining = remaining.saturating_sub(1);
+    let mut errors = groups.filter_map(Result::err);
+    Some(finish_errors(errors.next()?, errors, limit, report))
+}
+
+/// With the first failure in hand there is always a terminal diagnostic.
+pub fn finish_errors<E>(
+    mut pending: E,
+    errors: impl Iterator<Item = E>,
+    mut remaining: usize,
+    mut report: impl FnMut(&E),
+) -> Terminal<E> {
+    for next in errors {
+        report(&pending);
+        if remaining == 1 {
+            return Terminal::LimitAfter(pending);
         }
+        remaining = remaining.saturating_sub(1);
+        pending = next;
     }
-    pending.map(Terminal::Error)
+    Terminal::Error(pending)
 }
 
 /// LLD reports option value errors before reading inputs. A conflicting
@@ -58,9 +65,7 @@ pub fn finish_rejected<E>(
         donors.next().map(|(_, result)| result)
     });
     match option {
-        OptionError::BeforeInputs(error) => {
-            finish(std::iter::once(Err(error)).chain(ordered), limit, report).expect("option value error")
-        }
+        OptionError::BeforeInputs(error) => finish_errors(error, ordered.filter_map(Result::err), limit, report),
         OptionError::AfterInputs(error) => finish(ordered, limit, report).unwrap_or(Terminal::Error(error)),
     }
 }

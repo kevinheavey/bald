@@ -5,7 +5,7 @@ use bald_error::implementation::integer_context as int_context;
 use bald_macho_commands::{CommandHeader, CommandInputs, CommandLinkedit, CommandSegments, write_header_and_commands};
 use bald_macho_core::{Arch, Def, MachoPlacements, OutSec, OutputMode};
 use bald_macho_dylib::MachoDylib;
-use bald_macho_finish_dyld::DyldBlobs;
+use bald_macho_finish_dyld::{DyldBlobs, FixupBlobs};
 use bald_macho_ids::{OutputSectionId, OutputSymbolId, TlvpSlotId};
 use bald_macho_input::MachoObject;
 use bald_macho_layout::ImageLayout;
@@ -324,7 +324,6 @@ fn emit_parts(
                 data_vmaddr,
                 data_vmsize,
                 linkedit_fileoff,
-                chained,
                 install_name,
                 sizeofcmds,
                 ..
@@ -334,16 +333,11 @@ fn emit_parts(
     let IndirectTables { synthetic, stub_names, got_names, local_got_names, tlvp_names } = indirect;
     let dylib = mode.is_dylib_like();
     let base = options.commands.header.base_for(mode, arch);
-    let DyldBlobs {
-        rebase,
-        bind,
-        weak_bind,
-        binds_to_weak,
-        chained: chained_fixups,
-        function_starts,
-        import_symbols,
-        import_ordinals,
-    } = dyld;
+    let DyldBlobs { fixups, binds_to_weak, function_starts, import_symbols, import_ordinals } = dyld;
+    let (rebase, bind, weak_bind, chained_fixups, chained) = match fixups {
+        FixupBlobs::Classic { rebase, bind, weak_bind } => (rebase, bind, weak_bind, Vec::new(), false),
+        FixupBlobs::Chained(bytes) => (Vec::new(), Vec::new(), Vec::new(), bytes, true),
+    };
     let function_starts = if options.commands.header.no_function_starts { Vec::new() } else { function_starts };
     // A non-PIE executable is loaded where it was linked: nothing to rebase.
     let rebase = if options.commands.header.no_pie { Vec::new() } else { rebase };

@@ -503,29 +503,41 @@ pub fn merge_records(
 }
 
 #[derive(Clone, Copy)]
-enum MergeState {
-    Unseen,
-    Visiting,
+enum Settled {
     Removed,
     Merged(Index),
 }
-
-impl MergeState {
-    fn seeded(index: Index) -> Self {
-        if index.value == u32::MAX { Self::Removed } else { Self::Merged(index) }
-    }
-    fn done(self) -> bool {
-        matches!(self, Self::Removed | Self::Merged(_))
-    }
-    fn dependency(self) -> Result<Index> {
+impl Settled {
+    fn output(self) -> Index {
         match self {
-            Self::Merged(index) => Ok(index),
-            Self::Removed => bail!("removed CodeView type referenced"),
-            Self::Unseen | Self::Visiting => bail!("unmerged type dependency"),
+            Self::Removed => Index { space: Space::Type, value: u32::MAX },
+            Self::Merged(index) => index,
         }
     }
 }
-
+#[derive(Clone, Copy)]
+enum MergeState {
+    Unseen,
+    Visiting,
+    Done(Settled),
+}
+impl MergeState {
+    fn seeded(index: Index) -> Self {
+        Self::Done(if index.value == u32::MAX { Settled::Removed } else { Settled::Merged(index) })
+    }
+    fn settled(self) -> Result<Settled> {
+        match self {
+            Self::Done(value) => Ok(value),
+            Self::Unseen | Self::Visiting => bail!("unmerged type dependency"),
+        }
+    }
+    fn dependency(self) -> Result<Index> {
+        match self.settled()? {
+            Settled::Merged(index) => Ok(index),
+            Settled::Removed => bail!("removed CodeView type referenced"),
+        }
+    }
+}
 const _: () = assert!(size_of::<MergeState>() == size_of::<Option<Index>>());
 
 pub fn merge_records_seeded(
@@ -580,11 +592,11 @@ fn merge_from(
     // may treat as finished.
     let mut search: Option<(Components, Vec<bool>)> = None;
     for root in 0..records.len() {
-        if map[root].done() {
+        if matches!(map[root], MergeState::Done(_)) {
             continue;
         }
         if is_precompiled_end(records[root].bytes) {
-            map[root] = MergeState::Removed;
+            map[root] = MergeState::Done(Settled::Removed);
             continue;
         }
         stack.push((root, 0usize));
@@ -597,8 +609,8 @@ fn merge_from(
                 *next_ref += 1;
                 let Some(dependency) = target(records, id_start, rec, reference)? else { continue };
                 match map[dependency] {
-                    MergeState::Merged(_) => {}
-                    MergeState::Removed => bail!("removed CodeView type referenced"),
+                    MergeState::Done(Settled::Merged(_)) => {}
+                    MergeState::Done(Settled::Removed) => bail!("removed CodeView type referenced"),
                     MergeState::Visiting => {
                         cyclic = true;
                         break;
@@ -620,15 +632,13 @@ fn merge_from(
         if !cyclic {
             continue;
         }
-        // This root reaches a cycle. Every record the DFS finished is outside
-        // any cycle: a cycle through it would have been found first. So the
-        // components reachable from the root continue its postorder, as one
-        // search from the root would have; later roots return to the DFS.
-        // Every active frame is reachable from root. The component search
-        // treats Visiting as unfinished and merges all of them before returning.
+        // A cycle through any finished record would have been found already.
+        // Continue this root's postorder with a component search. All active
+        // frames are reachable from root and Visiting counts as unfinished.
         stack.clear();
-        let (state, done) =
-            search.get_or_insert_with(|| (Components::new(records.len()), map.iter().map(|s| s.done()).collect()));
+        let (state, done) = search.get_or_insert_with(|| {
+            (Components::new(records.len()), map.iter().map(|s| matches!(s, MergeState::Done(_))).collect())
+        });
         search_components(state, records, references, id_start, root, done, |members, cycle| {
             let table = if records[members[0]].space == Space::Type { &mut *tpi } else { &mut *ipi };
             if cycle {
@@ -638,15 +648,7 @@ fn merge_from(
             }
         })?;
     }
-    // Preserve the packed public map only at the serialization boundary.
-    Ok(map
-        .into_iter()
-        .map(|v| match v {
-            MergeState::Removed => Index { space: Space::Type, value: u32::MAX },
-            MergeState::Merged(index) => index,
-            MergeState::Unseen | MergeState::Visiting => unreachable!("merged all records"),
-        })
-        .collect())
+    map.into_iter().map(|state| state.settled().map(Settled::output)).collect()
 }
 
 /// Merge a record outside any cycle, whose dependencies are merged.
@@ -671,7 +673,7 @@ fn merge_one(
     pad_record(bytes);
     let length = u16::try_from(bytes.len() - 2).map_err(|e| int_context(e, "PDB type record is too large"))?;
     Le::put_at::<u16>(bytes, 0, length);
-    map[index] = MergeState::Merged(Index { space: rec.space, value: table.insert(bytes)? });
+    map[index] = MergeState::Done(Settled::Merged(Index { space: rec.space, value: table.insert(bytes)? }));
     Ok(())
 }
 
@@ -767,7 +769,7 @@ fn merge_cycle(
     }
     let first = table.insert_cycle(key, &encoded)?;
     for (position, &member) in members.iter().enumerate() {
-        map[member] = MergeState::Merged(Index { space, value: first + position as u32 });
+        map[member] = MergeState::Done(Settled::Merged(Index { space, value: first + position as u32 }));
     }
     Ok(())
 }

@@ -30,6 +30,8 @@ pub struct ImportsInputs<'ctx, 'a> {
     pub tls_type: u32,
     pub get_tls_base_type: Option<u32>,
     pub stubs: hashbrown::HashMap<String, Vec<String>>,
+    /// The constructors `__wasm_call_ctors` calls, by priority.
+    pub constructors: &'ctx [(u32, (usize, usize))],
 }
 pub struct Imports<'a> {
     /// Collected TLS synthetics, named as in wasm-ld's --print-gc-sections.
@@ -60,6 +62,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
         tls_type,
         get_tls_base_type,
         stubs,
+        constructors,
     } = input;
     let inputs = selection.objects.view();
     let objects = inputs.objects();
@@ -393,19 +396,22 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             }
             // As in wasm-ld, only an explicit import name exempts an undefined
             // function; its import module just names where the import comes
-            // from. Ignore-all calls still use stubs in PIC output, but for weak
+            // from. Ignore-all and warned calls still use stubs in PIC output, but for weak
             // functions, which the loader may provide; an explicit import
             // policy or shared provider binds calls to the import instead.
             (0, _)
                 if (weak(s) && (!opts.pic() || (s.flags & 4 != 0 && shared.is_none())))
-                    || (((opts.ignore_undefined() && shared.is_none()) || warn_unresolved)
+                    || ((((opts.ignore_undefined() || opts.warns_unresolved()) && shared.is_none())
+                        || warn_unresolved)
                         && !(opts.pic() && weak(s))
                         && !opts.unresolved.import_undefined
                         && !opts.allowed_undefined.contains(external)
                         && !stubs.contains_key(external)
                         && !explicit_name) =>
             {
+                // PIC output warns of it with the loader-supplied names.
                 warn(s, *r);
+                check_dynamic(s, *r, false);
                 if dynamic && s.flags & 4 != 0 {
                     hidden_undefined.insert(*r);
                 }
@@ -413,7 +419,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                 weak_functions.push((*r, ty, weak(s)));
                 opts.trace_weak_definition(s.name, weak(s));
                 // wasm-ld keeps an unused PIC import while calls bind to the stub.
-                if opts.pic() && opts.ignore_undefined() && called_directly().contains(r) {
+                if opts.pic() && (opts.ignore_undefined() || opts.warns_unresolved()) && called_directly().contains(r) {
                     let import = import_spelling(opts, spelling(&import_names, s.name, &o.imports[s.index as usize]));
                     import_ids.entry((import.module, import.name, ty)).or_insert_with(|| {
                         imports.push((import, ty));
@@ -884,7 +890,11 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             live_code,
             live_data,
             |r| {
+                // `__wasm_call_ctors` calls a missing weak constructor's
+                // stub, as in wasm-ld.
+                let name = objects[r.0].symbols[r.1].name;
                 (initializers && called_directly().contains(&r))
+                    || constructors.iter().any(|&(_, c)| objects[c.0].symbols[c.1].name == name)
                     || exported_functions.get_or_init(|| exports.values().copied().collect()).contains(&r)
             },
             weak_functions,

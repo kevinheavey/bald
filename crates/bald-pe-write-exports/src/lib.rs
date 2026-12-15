@@ -83,8 +83,8 @@ pub fn collect(
             for (from, target) in bald_coff::alternate_names(std::slice::from_ref(object))? {
                 if kill_at(target) == Some(from) {
                     for request in &mut requests {
-                        if !request.forwarder && request.target == from {
-                            request.target = target.into();
+                        if !request.is_forwarder() && *request.target_name() == from {
+                            request.set_local_target(target.into());
                         }
                     }
                 }
@@ -159,10 +159,10 @@ pub fn plan(
             .iter()
             .map(|request| export::Entry {
                 name: request.table_name().to_owned(),
-                target: (request.target != request.table_name()).then(|| request.target.clone()),
+                target: (*request.target_name() != request.table_name()).then(|| request.target_name().clone()),
                 ordinal: request.ordinal,
                 noname: request.noname,
-                forwarder: request.forwarder.then(|| request.target.clone()),
+                forwarder: request.is_forwarder().then(|| request.target_name().clone()),
             })
             .collect::<Vec<_>>()
     };
@@ -224,17 +224,17 @@ fn merge_requests(
             merged.insert(request.table_name().to_owned(), (request, directive));
             continue;
         };
-        if previous.target != request.target && !request.forwarder {
-            dropped.push((request.name, request.target));
+        if previous.target_name() != request.target_name() && !request.is_forwarder() {
+            dropped.push(request.into_names());
             continue;
         }
-        if request.forwarder && !previous.forwarder {
+        if request.is_forwarder() && !previous.is_forwarder() {
             // The forwarder leaves the plain export's target unused.
             *previous = request;
             *previous_directive = directive;
             continue;
         }
-        if *previous == request || previous.target != request.target {
+        if *previous == request || previous.target_name() != request.target_name() {
             continue;
         }
         if *previous_directive && !directive {
@@ -275,7 +275,7 @@ fn merge_gnu_requests(
     let prefix = directives.min(requests.len());
     requests.rotate_left(prefix);
     fn key(request: &ExportRequest) -> (&BStr, &BStr, Option<&BStr>, Option<u16>) {
-        (request.name.as_bstr(), request.target.as_bstr(), request.export_as(), request.ordinal())
+        (request.name.as_bstr(), request.target_name().as_bstr(), request.export_as(), request.ordinal())
     }
     // Collapse already-adjacent duplicates before hashing long keys.
     requests.dedup_by(|left, right| key(left) == key(right));
@@ -315,10 +315,10 @@ fn merge_gnu_requests(
 
 /// A request in `/EXPORT:` syntax, for diagnostics.
 fn spec(request: &ExportRequest) -> String {
-    let mut spec = if request.name == request.target {
+    let mut spec = if request.name == *request.target_name() {
         request.name.to_string()
     } else {
-        format!("{}={}", request.name, request.target)
+        format!("{}={}", request.name, request.target_name())
     };
     if let Some(ordinal) = request.ordinal() {
         spec.push_str(&format!(",@{ordinal}"));
@@ -448,15 +448,11 @@ fn add_all_symbols<const ELIGIBLE_COMDATS: bool>(
             if replace_directives.remove(&name) {
                 requests.remove(&name);
             }
-            requests.entry(name.clone()).or_insert_with(|| ExportRequest {
-                target,
-                name,
-                forwarder: false,
-                numbering: ExportNumbering::Auto,
-                data,
-                private: false,
-                constant: false,
-                renames: None,
+            requests.entry(name.clone()).or_insert_with(|| {
+                let mut request =
+                    ExportRequest::new(name, bald_pe_write_types::ExportTarget::Local(target), ExportNumbering::Auto);
+                request.data = data;
+                request
             });
         }
     }
@@ -513,18 +509,7 @@ fn assign_ordinals(requests: FxHashMap<BString, ExportRequest>, gnu: bool) -> Re
                     }
                 },
             };
-            Ok(AssignedExport {
-                name: request.name,
-                target: request.target,
-                forwarder: request.forwarder,
-                ordinal,
-                explicit_ordinal: request.numbering.number().is_some(),
-                noname: request.numbering.noname(),
-                data: request.data,
-                private: request.private,
-                constant: request.constant,
-                renames: request.renames,
-            })
+            Ok(request.assign(ordinal))
         })
         .collect()
 }
@@ -582,11 +567,11 @@ fn decorate_targets<const I386: bool>(
         // own spelling is defined (`_foo` is `__foo`).
         let as_written = !i386
             || if stdcall.msvc {
-                lld_decorated(request.target.as_bytes(), stdcall.mingw)
+                lld_decorated(request.target_name().as_bytes(), stdcall.mingw)
             } else {
-                request.target.starts_with(b"@")
+                request.target_name().starts_with(b"@")
             };
-        if request.forwarder || (as_written && exact.contains(request.target.as_bytes())) {
+        if request.is_forwarder() || (as_written && exact.contains(request.target_name().as_bytes())) {
             continue;
         }
         // lld-link looks a decorated name up as it is, and finds no other.
@@ -594,9 +579,9 @@ fn decorate_targets<const I386: bool>(
             continue;
         }
         let symbol = if i386 && !as_written {
-            BString::from(bstr::concat([b"_".as_slice(), request.target.as_slice()]))
+            BString::from(bstr::concat([b"_".as_slice(), request.target_name().as_slice()]))
         } else {
-            request.target.clone()
+            request.target_name().clone()
         };
         if exact.contains(symbol.as_bytes()) {
             if !stdcall.msvc
@@ -604,21 +589,21 @@ fn decorate_targets<const I386: bool>(
                 && find_mangle(&symbol, i386, true, std::iter::once(*target)).is_some()
             {
                 request.renames.get_or_insert_default().mangled_from = Some(symbol);
-                request.target = BString::from(*target);
+                request.set_local_target(BString::from(*target));
                 continue;
             }
-            request.target = symbol;
+            request.set_local_target(symbol);
             continue;
         }
         let mangled = (stdcall.msvc || stdcall.fixup)
             .then(|| find_mangle(&symbol, i386, !stdcall.msvc, defined.iter().copied()))
             .flatten();
         if let Some(mangled) = mangled {
-            request.target = BString::from(mangled);
+            request.set_local_target(BString::from(mangled));
             request.renames.get_or_insert_default().mangled_from = Some(symbol);
         } else if i386 {
             // Undefined, or a symbol only the image defines (`___ImageBase`).
-            request.target = symbol;
+            request.set_local_target(symbol);
         }
     }
     Ok(())
@@ -685,12 +670,16 @@ fn stdcall_names(requests: &mut FxHashMap<BString, ExportRequest>, stdcall: Stdc
             // GNU ld's alias is a plain export of the decorated one's target.
             (ExportNumbering::gnu(None, request.noname()), None)
         };
-        requests.entry(plain.clone()).or_insert(ExportRequest { name: plain, numbering, renames, ..request });
+        let mut alias = request;
+        alias.name = plain.clone();
+        alias.numbering = numbering;
+        alias.renames = renames;
+        requests.entry(plain).or_insert(alias);
     }
     if stdcall.kill_at {
         for request in requests.values_mut() {
-            if !request.forwarder
-                && export_rename(&request.target, stdcall).is_some()
+            if !request.is_forwarder()
+                && export_rename(request.target_name(), stdcall).is_some()
                 && (stdcall.msvc || request.renames.as_ref().is_none_or(|r| r.mangled_from.is_none()))
             {
                 request.renames.get_or_insert_default().killed = true;

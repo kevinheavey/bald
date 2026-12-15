@@ -305,6 +305,10 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
             state.pe_size_errors.finish()?;
             state.last_wins.finish()?;
             let mut args = finish_parse(diagnostics, state, selected, incremental, rejected)?;
+            // ld64.lld also traces the dylib search when this is set, to any value.
+            if args.macho.ld64_syntax && !args.macho.print_dylib_search {
+                args.macho.print_dylib_search = bald_env::get(bald_env::Var::RcTraceDylibSearching).is_some();
+            }
             args.common.version_banner = banner.take();
             if lld {
                 args.elf.dynamic.lld_binding_defaults();
@@ -473,6 +477,14 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
     bald_args_script::apply_address_overrides(state);
     if ignored_style {
         diagnostics.warn(format_args!("unrecognized --build-id style ignored"));
+    }
+    // GNU ld checks only the final map destination, after -w and --fatal-warnings.
+    if state.common.empty_map_file
+        && !state.diagnostics.args.print_map
+        && !state.common.mode.lld()
+        && !state.common.llvm_grammar
+    {
+        diagnostics.warn(format_args!("no file/directory name provided for map output; ignored"));
     }
     for value in state.elf_link.ignored_z.drain(..) {
         if state.common.args.fatal_warnings && !diagnostics.silenced() {

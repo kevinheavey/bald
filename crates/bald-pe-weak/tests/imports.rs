@@ -73,3 +73,8 @@ fn gnu_auto_import_alias_supplants_an_existing_optional_default() {
         assert_eq!(selection.local.is_empty(), gnu);
     }
 }
+
+#[test]
+fn absent_object_is_an_error() {
+    assert!(Selection::default().add_object::<true>(&[], 0, false, None).is_err());
+}

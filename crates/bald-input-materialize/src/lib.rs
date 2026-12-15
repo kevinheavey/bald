@@ -269,12 +269,7 @@ pub fn materialize_pre_indexed<'link>(
     let indexed = if objs.iter().any(|(_, work)| matches!(work, Work::Lazy(_))) {
         par_collect_ok(par, par.into_iter(objs).map_par(resolve))?
     } else {
-        objs.into_iter()
-            .map(|(i, work)| match work {
-                Work::Eager(obj) => (i, obj),
-                Work::Lazy(_) => unreachable!("lazy members use the parallel branch"),
-            })
-            .collect()
+        objs.into_iter().map(|work| resolve(par, work)).collect::<Result<Vec<_>>>()?
     };
     Ok(MaterializedInputs::new(indexed, dsos, dso_indices))
 }

@@ -191,22 +191,7 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
             if rela { "REL" } else { "RELA" },
         )));
     }
-    // A REL target keeps its addends in the relocated places, so there is
-    // nothing to leave out; mold refuses the request there too.
-    // SH writes RELA, but glibc's SH loader still reads in-place addends.
-    if args.elf.layout.content.apply_dynamic_relocs == Some(false)
-        && (!arch.uses_rela() || matches!(arch, Arch::Sh4 | Arch::Sh4Be))
-    {
-        return Err(bald_error::unsupported(format!(
-            "--no-apply-dynamic-relocs may not be used on {arch:?}: its dynamic relocations keep their addends in place"
-        )));
-    }
-    if args.elf.layout.content.apply_dynamic_relocs == Some(true) && arch == Arch::Sparc64 {
-        return Err(bald_error::unsupported(
-            "--apply-dynamic-relocs may not be used on Sparc64: its loader adds the \
-             place's contents to the relocation's addend",
-        ));
-    }
+    bald_elf_target_defaults::check_apply_dynamic_relocs(args, arch)?;
     let recover = args.elf.linking.noinhibit_exec;
     let silent = !args.elf.linking.ld_lld && args.elf.linking.z_flags.no_warn_mismatch;
     if !args.elf.linking.z_flags.no_warn_mismatch {
@@ -221,6 +206,11 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
                 }
             }
         }
+    }
+    if let Some(conflict) = bald_elf_target_defaults::gnu_default_conflict(args, arch, files, dsos)
+        && !silent
+    {
+        bald_elf_error_policy::report(recover.then_some(diagnostics), false, anyhow::anyhow!("{conflict}"))?;
     }
     if let Some(bad) = files
         .iter()

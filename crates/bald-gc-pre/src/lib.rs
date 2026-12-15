@@ -595,7 +595,7 @@ fn file_pre<'link>(
 fn assemble<'link>(
     par: &bald_par::Par,
     files: &[FileRef<'link>],
-    per_file: impl IntoIterator<Item = FilePre<'link>>,
+    per_file: Vec<FilePre<'link>>,
 ) -> Result<GcPre<'link>> {
     let mut pre = GcPre {
         per_file: Vec::with_capacity(files.len()),
@@ -607,7 +607,6 @@ fn assemble<'link>(
         personalities: Vec::new(),
         collectable: Vec::with_capacity(files.len()),
     };
-    let per_file: Vec<FilePre<'link>> = per_file.into_iter().collect();
     // Group each flat FDE stream in place (the outer vector carries the
     // file). Walking every file's records took Chrome release 14 ms on one
     // thread; groups never span files, so each file's are cut in parallel.
@@ -665,36 +664,51 @@ mod capacity_tests {
     }
 }
 
-/// Assemble the live-file GC precompute from per-loaded-file pipeline slots.
-/// A slot owns only link-lifetime slices plus small descriptor vectors, so moving a
-/// completed piece never copies relocation or edge storage.
+/// The live object rows and their slots in the original input population.
+/// Check lengths once after link preparation has finished editing the vectors.
+pub struct IndexedFiles<'a, 'link> {
+    files: &'a [FileRef<'link>],
+    indices: &'a [usize],
+}
+
+impl<'a, 'link> IndexedFiles<'a, 'link> {
+    pub fn new(files: &'a [FileRef<'link>], indices: &'a [usize]) -> Result<Self> {
+        anyhow::ensure!(files.len() == indices.len(), "GC file and input index counts differ");
+        Ok(Self { files, indices })
+    }
+}
+
+/// Only schedule missing files. The pipeline is consumed here, so its
+/// cached rows cannot change between selecting and merging the misses.
 pub fn precompute_pipelined<'link>(
     par: &bald_par::Par,
     storage: &'link LinkStorage,
     cache_session: CacheRecorder<'link>,
-    files: &[FileRef<'link>],
-    file_indices: &[usize],
+    IndexedFiles { files, indices }: IndexedFiles<'_, 'link>,
     pipeline: GcPipeline<'link>,
 ) -> Result<GcPre<'link>> {
-    debug_assert_eq!(files.len(), file_indices.len());
-    // Only selected input slots are needed. Taking directly avoids converting
-    // the entire expanded population, including unselected archive members.
-    // Each loaded file's record, read in place from its slot (no fresh
-    // copy of them all); members the pipeline skipped (below its byte
-    // threshold, or malformed) are computed here, in parallel.
-    let slot = |fi: usize| pipeline.slots[file_indices[fi]].get().and_then(Option::as_ref).copied();
-    let missing: Vec<usize> = (0..files.len()).filter(|&fi| slot(fi).is_none()).collect();
+    let mut missing = Vec::new();
+    for (&file, &input) in files.iter().zip(indices) {
+        let slot = pipeline.slots.get(input).context("GC input index outside pipeline")?;
+        if slot.get().and_then(Option::as_ref).is_none() {
+            missing.push(file);
+        }
+    }
     if missing.len() == files.len() {
         return precompute(par, storage, cache_session, files);
     }
-    let computed: Vec<FilePre<'link>> = {
-        par_collect_ok(par, par.iter(&missing).map_par(|par, &fi| file_pre(par, storage, cache_session, files[fi])))
-    }?;
-    let mut computed = missing.iter().copied().zip(computed);
-    let per_file = (0..files.len()).map(|fi| match slot(fi) {
-        Some(fp) => fp,
-        None => computed.next().filter(|&(at, _)| at == fi).map(|(_, fp)| fp).expect("computed in file order"),
-    });
+    // Indexed collection retains the same order as the missing file rows.
+    let mut computed =
+        par_collect_ok(par, par.iter(&missing).map_par(|par, &file| file_pre(par, storage, cache_session, file)))?
+            .into_iter();
+    let mut per_file = Vec::with_capacity(files.len());
+    for &input in indices {
+        per_file.push(match pipeline.slots[input].get().and_then(Option::as_ref) {
+            Some(fp) => *fp,
+            None => computed.next().context("missing GC analysis")?,
+        });
+    }
+    debug_assert!(computed.next().is_none());
     assemble(par, files, per_file)
 }
 

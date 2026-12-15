@@ -7,19 +7,21 @@ use bald_wasm_output::output::Linked;
 use bald_wasm_resolution::link::function_type_index;
 use std::borrow::Cow;
 
-fn body_ordinals(
-    functions: &[(usize, usize)],
-    imported: usize,
-    index: impl Fn((usize, usize)) -> u32,
-) -> std::collections::HashMap<(usize, usize), u32> {
-    let imported = u32::try_from(imported).expect("function import count exceeds u32");
-    // CODE excludes imports but includes every linker-made body. Native
-    // ordinals must use the finalized function indices, including interleaved
-    // signature stubs and runtime initializers, rather than input enumeration.
-    functions
-        .iter()
-        .map(|&chunk| (chunk, index(chunk).checked_sub(imported).expect("native function precedes imports")))
-        .collect()
+/// A snapshot addresses bodies by CODE ordinal, excluding imported functions.
+/// Only the constructor can turn a finalized function index into an ordinal.
+struct BodyOrdinals(std::collections::HashMap<Ref, u32>);
+impl BodyOrdinals {
+    fn new(functions: &[Ref], imported: usize, index: impl Fn(Ref) -> Option<u32>) -> Result<Self> {
+        let imported = u32::try_from(imported)?;
+        // Synthetic bodies can be interleaved with native ones.
+        let mut bodies = std::collections::HashMap::with_capacity(functions.len());
+        for &chunk in functions {
+            let id = index(chunk).context("retained function has no output index")?;
+            let ordinal = id.checked_sub(imported).context("native function precedes imports")?;
+            bodies.insert(chunk, ordinal);
+        }
+        Ok(Self(bodies))
+    }
 }
 
 pub fn image(
@@ -96,8 +98,7 @@ pub fn image(
         data_addrs,
         data_end,
         element_ids,
-        function_ids,
-        functions,
+        native,
         init_flag: _,
         memory_type,
         live_globals,
@@ -109,6 +110,8 @@ pub fn image(
         strings,
         tls: tls_layout,
     } = memory;
+    let functions = native.chunks();
+    let function_ids = native.ids();
     let (tls_base, tls_size) = tls_layout.bounds();
     let memory64 = memory_type.memory64();
     // As in wasm-ld, live TLS needs atomics and bulk-memory, with or
@@ -136,7 +139,7 @@ pub fn image(
         bald_wasm_used_types::Uses {
             function_layout,
             opts,
-            functions: &functions,
+            functions,
             live_tags: &live_tags,
             live_globals: &live_globals,
             global_imports: &mut global_imports,
@@ -203,7 +206,7 @@ pub fn image(
         // variables relative to __memory_base in debug info.
         tls_debug: (opts.multithreaded() || !opts.pic()) && data.iter().any(|&(oi, di)| objects[oi].data[di].tls),
         data_addrs: &data_addrs,
-        function_ids: &function_ids,
+        function_ids,
         defs: &defs,
         resolution_cache: &resolution_cache,
         weak_start: function_layout.weak_start,
@@ -217,7 +220,7 @@ pub fn image(
         let mut position = uint_len(function_layout.function_count) as u32;
         let mut locations =
             bald_wasm_compress::compress::locations::Locations::new(objects.iter().map(|object| object.code.len()));
-        for &(oi, ci) in &functions {
+        for &(oi, ci) in functions {
             let source = patcher.code(oi, ci);
             let chunk = source.chunk();
             ensure!(
@@ -260,7 +263,7 @@ pub fn image(
         import_order: import_order.as_deref(),
         tables: &tables,
         memory_type,
-        functions: &functions,
+        functions,
         weak_functions: &weak_functions,
         tls_type,
         void_type,
@@ -322,10 +325,9 @@ pub fn image(
         };
         let mut offset = value.wrapping_add(addend as u64);
         if symbol.kind == 1 && !symbol.undefined() && !symbol.common() && !symbol.absolute() {
-            offset = u64::try_from(i128::from(symbol.offset) + i128::from(addend))
-                .ok()
-                .and_then(|offset| strings.address((r.0, symbol.index as usize), offset))
-                .unwrap_or(offset);
+            offset = strings
+                .address((r.0, symbol.index as usize), symbol.offset)
+                .map_or(offset, |address| address.wrapping_add(addend as u64));
         }
         let offset = offset & address_limit;
         Ok(match global {
@@ -343,16 +345,22 @@ pub fn image(
     let zero_fill = !opts.emit_relocs && (init_memory_id.is_some() || zeroed);
     let mut function_offsets = bald_wasm_patch::FunctionOffsets::new();
     let names = bald_wasm_segments::segments::Names::new(opts, objects)?;
-    for &(oi, di) in &data {
-        if objects[oi].data_strings[di] && strings.pool((oi, di)).is_some() {
-            continue;
-        }
+    // Pooled strings are emitted once per pool. Resolve ordinary addresses
+    // only for direct chunks and stores that actually survive filtering.
+    let address = |oi: usize, di: usize| data_addrs[oi][di].context("missing data address");
+    let direct = data
+        .iter()
+        .copied()
+        .filter(|&(oi, di)| !objects[oi].data_strings[di] || strings.pool((oi, di)).is_none())
+        .map(|(oi, di)| address(oi, di).map(|start| (oi, di, start)));
+    for chunk in direct {
+        let (oi, di, start) = chunk?;
         let d = &objects[oi].data[di];
         let name = names.get(objects, (oi, di));
         let previous_offsets = function_offsets.len();
         pending_segments.push((
             name,
-            data_addrs[oi][di].expect("missing data address"),
+            start,
             if d.relocs.is_empty() {
                 Cow::Borrowed(d.bytes)
             } else {
@@ -435,10 +443,8 @@ pub fn image(
                         rel.width() == if memory64 { 8 } else { 4 },
                         "dynamic data relocation width does not match memory width"
                     );
-                    tls_stores.push((
-                        data_addrs[oi][di].expect("missing data address") - tls_base + rel.offset as u64,
-                        target_address(target, rel.addend)?,
-                    ));
+                    tls_stores
+                        .push((address(oi, di)? - tls_base + rel.offset as u64, target_address(target, rel.addend)?));
                 }
             }
         }
@@ -557,24 +563,21 @@ pub fn image(
                             rel.width() == if memory64 { 8 } else { 4 },
                             "dynamic data relocation width does not match memory width"
                         );
-                        stores.push((
-                            data_addrs[oi][di].expect("missing data address") + rel.offset as u64,
-                            target_address(target, rel.addend)?,
-                        ));
+                        stores.push((address(oi, di)? + rel.offset as u64, target_address(target, rel.addend)?));
                     }
                 }
             }
             if function_layout.data_relocs_id.is_some() {
                 blob(
                     &mut tail,
-                    &bald_wasm_shared::shared::apply_relocations(&[], &stores, Some(memory_base), memory64),
+                    &bald_wasm_shared::shared::apply_relocations(&[], &stores, Some(memory_base), memory64)?,
                 );
             }
             append_memory_init(&mut tail)?;
             if let Some(global_relocs_id) = function_layout.global_relocs_id {
                 blob(
                     &mut tail,
-                    &bald_wasm_shared::shared::apply_relocations(&initializers, &[], Some(memory_base), memory64),
+                    &bald_wasm_shared::shared::apply_relocations(&initializers, &[], Some(memory_base), memory64)?,
                 );
                 // As in wasm-ld, __wasm_start applies the global relocations,
                 // then initializes memory.
@@ -599,14 +602,11 @@ pub fn image(
                                 rel.width() == if memory64 { 8 } else { 4 },
                                 "dynamic data relocation width does not match memory width"
                             );
-                            stores.push((
-                                data_addrs[oi][di].expect("missing data address") + rel.offset as u64,
-                                target_address(target, rel.addend)?,
-                            ));
+                            stores.push((address(oi, di)? + rel.offset as u64, target_address(target, rel.addend)?));
                         }
                     }
                 }
-                blob(&mut tail, &bald_wasm_shared::shared::apply_relocations(&[], &stores, None, memory64));
+                blob(&mut tail, &bald_wasm_shared::shared::apply_relocations(&[], &stores, None, memory64)?);
             }
             append_memory_init(&mut tail)?;
         }
@@ -632,7 +632,7 @@ pub fn image(
             signature_prefix,
             code_offset,
             function_count: function_layout.function_count,
-            functions: &functions,
+            functions,
             code_offsets: &code_offsets,
             passive_ids: &passive_ids,
             element_ids: &element_ids,
@@ -662,14 +662,11 @@ pub fn image(
         // Stream large literal data instead of copying it into the module.
         // Code-heavy links and consumers of the complete in-memory module
         // keep the contiguous path.
-        let stream = code_offset < 256 * 1024
-            && !opts.emit_relocs
-            && !opts.print_map
-            && opts.map.is_none()
-            && opts.build_id.is_none()
-            && segments.clone().map(|(_, bytes)| bytes.len()).sum::<usize>() >= 1024 * 1024;
-        if stream {
-            staged = Some(bald_wasm_output::output::Staged::new(&opts.module.output, &output, segments, memory64)?);
+        if code_offset < 256 * 1024
+            && let Some(target) = bald_wasm_output::output::StageTarget::for_options(opts)
+            && segments.clone().map(|(_, bytes)| bytes.len()).sum::<usize>() >= 1024 * 1024
+        {
+            staged = Some(target.stage(&output, segments, memory64)?);
             output.clear();
         } else {
             bald_wasm_segments::segments::emit_data(&mut output, segments, memory64)?;
@@ -767,8 +764,8 @@ pub fn image(
             resolve: &resolve,
             symbols: &symbols,
             values: &values,
-            functions: &functions,
-            function_ids: &function_ids,
+            functions,
+            function_ids,
             globals: &live_globals,
             synthetic_globals: synthetic_global_ids.len(),
             synthetic_global_indices: &synthetic_global_indices,
@@ -793,12 +790,10 @@ pub fn image(
         .append(&mut output)?;
     }
     timer.phase("wasm-emit");
-    let placed = opts.record_patch.then(|| {
+    let placed = if opts.record_patch {
         use bald_wasm_incr_snapshot::record::{Spot, place_mapped};
         use rayon::prelude::*;
-        let bodies = body_ordinals(&functions, imports.len(), |(oi, ci)| {
-            function_ids[oi][ci].expect("retained function has no output index")
-        });
+        let BodyOrdinals(bodies) = BodyOrdinals::new(functions, imports.len(), |(oi, ci)| function_ids[oi][ci])?;
         let linked: Vec<usize> = (0..objects.len()).filter(|&oi| active[oi] && oi != synthetic_object).collect();
         let placed = |oi: usize| {
             let object = &objects[oi];
@@ -835,11 +830,13 @@ pub fn image(
             )
         };
         // Hashing every object's metadata is a pass over its bytes.
-        match archive_pool.as_deref() {
+        Some(match archive_pool.as_deref() {
             Some(pool) => par.install_in(pool, |par| par.iter(&linked).map(|&oi| placed(oi)).collect()),
             None => linked.iter().map(|&oi| placed(oi)).collect::<Vec<_>>(),
-        }
-    });
+        })
+    } else {
+        None
+    };
     let mut linked = bald_wasm_finish::finish::finish(
         par,
         bald_wasm_finish::finish::Finish {
@@ -848,8 +845,7 @@ pub fn image(
             archive_pool,
             data_end,
             features,
-            function_ids,
-            functions,
+            native,
             global_imports,
             got,
             imports,
@@ -871,12 +867,19 @@ pub fn image(
         },
     )?;
     (linked.placed, linked.data_end) = (placed, data_end);
+    linked.room_limit = opts.room_limit(memory_type.memory64());
     Ok(linked)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::body_ordinals;
+    use super::BodyOrdinals;
+
+    #[test]
+    fn snapshots_reject_missing_or_imported_indices() {
+        assert!(BodyOrdinals::new(&[(0, 1)], 4, |_| None).is_err());
+        assert!(BodyOrdinals::new(&[(0, 1)], 4, |_| Some(3)).is_err());
+    }
 
     #[test]
     fn snapshots_follow_runtime_bodies_and_interleaved_signature_stubs() {
@@ -884,9 +887,10 @@ mod tests {
         // Three imports, then ctor/TLS bodies, the native signature stub,
         // two runtime helpers, ordinary native bodies, and command wrappers.
         let indices = [5, 8, 9];
-        let bodies = body_ordinals(&functions, 3, |key| {
-            indices[functions.iter().position(|&function| function == key).unwrap()]
-        });
+        let BodyOrdinals(bodies) = BodyOrdinals::new(&functions, 3, |key| {
+            Some(indices[functions.iter().position(|&function| function == key)?])
+        })
+        .unwrap();
         assert_eq!(bodies[&(2, 4)], 2);
         assert_eq!(bodies[&(0, 1)], 5);
         assert_eq!(bodies[&(1, 0)], 6);
@@ -894,9 +898,10 @@ mod tests {
         // Imports alone do not add a CODE body; an ordinary module keeps
         // the same dense body numbering as before.
         for imports in [0, 3, 127, 128] {
-            let bodies = body_ordinals(&functions, imports, |key| {
-                imports as u32 + functions.iter().position(|&function| function == key).unwrap() as u32
-            });
+            let BodyOrdinals(bodies) = BodyOrdinals::new(&functions, imports, |key| {
+                Some(imports as u32 + functions.iter().position(|&function| function == key)? as u32)
+            })
+            .unwrap();
             assert_eq!([bodies[&(2, 4)], bodies[&(0, 1)], bodies[&(1, 0)]], [0, 1, 2]);
         }
     }

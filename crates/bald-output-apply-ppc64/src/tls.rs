@@ -1,4 +1,5 @@
 use crate::Section;
+use crate::put34;
 use anyhow::Result;
 use bald_elf_abi::Rela;
 use bald_elf_ppc64::field::{insn, read32, write_ds, write_prefixed, write16, write32};
@@ -10,7 +11,7 @@ use bald_elf_ppc64::{
     hi, lo, tls_d_form,
 };
 use bald_got_types::GotEntry;
-use bald_output_apply_util::ppc64::put34;
+use bald_input_types::SymbolId;
 use bald_reloc_records::Relocations;
 use bald_reloc_scan_ppc64::{MarkerSite, TlsForm, marker_site};
 // The argument setup may write another register and move it to r3 before the call.
@@ -25,7 +26,7 @@ pub(crate) fn general_dynamic<A: Abi>(
     s: &Section<'_, '_>,
     dst: &mut [u8],
     rela: &Rela,
-    sym: usize,
+    sym: SymbolId,
     p: i64,
     form: TlsForm,
 ) -> Result<()> {
@@ -84,7 +85,7 @@ fn gd_call<A: Abi>(
     s: &Section<'_, '_>,
     dst: &mut [u8],
     rela: &Rela,
-    sym: usize,
+    sym: SymbolId,
     form: TlsForm,
     pcrel: bool,
 ) -> Result<()> {
@@ -115,7 +116,7 @@ pub(crate) fn marker<A: Abi>(
     dst: &mut [u8],
     relas: &Relocations<'_>,
     at: usize,
-    sym: usize,
+    sym: SymbolId,
     gd: Option<TlsForm>,
 ) -> Result<()> {
     let rela = &relas.at(at);
@@ -136,7 +137,7 @@ pub(crate) fn local_dynamic<A: Abi>(
     s: &Section<'_, '_>,
     dst: &mut [u8],
     rela: &Rela,
-    sym: usize,
+    sym: SymbolId,
     p: i64,
     form: TlsForm,
 ) -> Result<()> {
@@ -173,7 +174,7 @@ pub(crate) fn initial_exec<A: Abi>(
     s: &Section<'_, '_>,
     dst: &mut [u8],
     rela: &Rela,
-    sym: usize,
+    sym: SymbolId,
     p: i64,
     form: TlsForm,
 ) -> Result<()> {
@@ -249,7 +250,7 @@ pub(crate) fn initial_exec<A: Abi>(
 }
 /// The half a GOT-relative 16-bit TLS form names, `v` being its slot's
 /// offset from the TOC pointer, after the check of the field's reach.
-fn put_half<A: Abi>(s: &Section<'_, '_>, dst: &mut [u8], rela: &Rela, sym: usize, v: i64) -> Result<()> {
+fn put_half<A: Abi>(s: &Section<'_, '_>, dst: &mut [u8], rela: &Rela, sym: SymbolId, v: i64) -> Result<()> {
     let rtype = rela.rtype();
     let half = match rtype {
         R_PPC64_GOT_TLSGD16_HA | R_PPC64_GOT_TLSLD16_HA => {

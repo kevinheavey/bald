@@ -1379,6 +1379,48 @@ fn reordered_rlibs_re_place_unless_they_define_a_name_alike() {
     assert!(String::from_utf8_lossy(&log.stderr).contains("define a name alike"));
 }
 
+/// Reordered rlibs whose initializers both run change the order they run
+/// in: such a relink runs in full.
+#[test]
+fn reordered_rlibs_with_initializers_link_in_full() {
+    let Some(mut t) = Relink::with_clang(&["--incremental"]) else { return };
+    let flags = ["-O1"];
+    let rlib = |t: &Relink, name: &str, digit: i32| -> Option<String> {
+        let source = format!(
+            "extern int order;\n__attribute__((constructor)) static void init(void) {{ order = order * 10 + {digit}; }}\n\
+             int from_{name}(int x) {{ return x + {digit}; }}\n"
+        );
+        let object = t.compile(&format!("{name}.c"), &source, &flags);
+        let archive = t.path(&format!("lib{name}.rlib"));
+        pack_archive(&archive, [&object]).then(|| archive.to_string_lossy().into_owned())
+    };
+    let (Some(a), Some(b)) = (rlib(&t, "a", 1), rlib(&t, "b", 2)) else {
+        eprintln!("skipping: llvm-ar unavailable");
+        return;
+    };
+    let run_c = |k: i32| {
+        format!(
+            "void __wasm_call_ctors(void);\nint from_a(int);\nint from_b(int);\nint order;\n\
+             __attribute__((export_name(\"run\"))) int run(void) {{ __wasm_call_ctors(); \
+             return order * 1000 + from_a({k}) + from_b({k}); }}\n"
+        )
+    };
+    let units = |t: &mut Relink, k: i32, archives: [&String; 2]| {
+        t.inputs = vec![t.compile("run.rcgu.c", &run_c(k), &flags).to_string_lossy().into_owned()];
+        t.inputs.extend(archives.iter().map(|a| (*a).clone()));
+    };
+    units(&mut t, 1, [&a, &b]);
+    assert_eq!(verdict(&t.link("out.wasm", &[])), Verdict::Full);
+    units(&mut t, 2, [&b, &a]);
+    let log = t.link("out.wasm", &[]);
+    assert_eq!(verdict(&log), Verdict::Full, "{}", String::from_utf8_lossy(&log.stderr));
+    assert!(String::from_utf8_lossy(&log.stderr).contains("add to one ordered section"));
+    assert_eq!(verdict(&t.link("scratch/out.wasm", &[])), Verdict::Full);
+    if let Some(ran) = run(&t.path("scratch/out.wasm")) {
+        assert_eq!(run(&t.path("out.wasm")).as_deref(), Some(ran.as_str()));
+    }
+}
+
 /// Every export of the module at `path` called with 5 and 3, under Node.
 fn run_exports(path: &Path) -> Option<String> {
     let script = "const m = new WebAssembly.Instance(new WebAssembly.Module(require('fs').readFileSync(process.argv[1])), {});\
@@ -2135,6 +2177,45 @@ fn re_placed_functions_of_unchanged_units_keep_their_debug_information() {
     assert_eq!(ran.len(), fresh.len(), "{log}");
 }
 
+/// The lines llvm-dwarfdump prints for `section` of the module at `path`
+/// that `keep` selects, when it is available.
+fn dwarf_lines(path: &Path, section: &str, keep: impl Fn(&str) -> bool) -> Option<Vec<String>> {
+    let out = ["llvm-dwarfdump-22", "llvm-dwarfdump"].iter().find_map(|tool| {
+        let out = Command::new(tool).arg(section).arg(path).output().ok()?;
+        out.status.success().then_some(out)
+    })?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    Some(text.lines().filter(|line| keep(line)).map(|line| line.trim().to_owned()).collect())
+}
+
+/// A replaced unit's address ranges and line programs stop naming the
+/// code now there: symbolizers found its blanked unit for a live function.
+#[test]
+fn re_places_retire_replaced_address_ranges_and_line_programs() {
+    if skip() {
+        return;
+    }
+    let main = "int f(int);\n__attribute__((export_name(\"m\"))) int m(void) { return f(10); }\n";
+    let x1 = "int g = 5;\nint f(int x) { return x * 3 + g + 1; }\n";
+    let x2 = "int g = 9;\nstatic int h(int x) { return x * x; }\nint f(int x) { return h(x) * 3 + g + 1; }\n";
+    let (t, log) =
+        re_placed(&[], &["-O1", "-g", "-gdwarf-aranges"], &[("main.rcgu.c", main, main), ("x.rcgu.c", x1, x2)]);
+    let live = |line: &str| !line.contains("0xffffffff");
+    for (section, keep) in [
+        ("--debug-aranges", &(|line: &str| line.starts_with('[') && live(line)) as &dyn Fn(&str) -> bool),
+        ("--debug-line", &|line: &str| line.contains("end_sequence") && live(line)),
+    ] {
+        let (Some(ran), Some(fresh)) =
+            (dwarf_lines(&t.path("out.wasm"), section, keep), dwarf_lines(&t.path("scratch/out.wasm"), section, keep))
+        else {
+            eprintln!("skipping: llvm-dwarfdump unavailable");
+            return;
+        };
+        assert!(!fresh.is_empty(), "{section}");
+        assert_eq!(ran, fresh, "{section}\n{log}");
+    }
+}
+
 /// A content build ID hashes the image a re-place leaves, as it would a
 /// fresh link's.
 #[test]
@@ -2460,4 +2541,74 @@ fn members_an_edit_loads_bind_as_in_full() {
     let m1 = "__attribute__((weak)) int w(int x) { return 1; }\n";
     let m2 = "int a(int x) { return 2; }\n__attribute__((weak)) int w(int x) { return 3; }\n";
     relinks_as_scratch(&[], &[("main", main1, main2)], &[&[m1, m2]]);
+}
+
+/// A shared library's file name is its dylink.0 NEEDED entry, so renaming
+/// it, bytes unchanged, links as a scratch link does rather than reusing
+/// the old name.
+#[test]
+fn renamed_shared_libraries_rename_their_needed_entries() {
+    let Some(mut t) = Relink::with_clang(&["--experimental-pic", "-pie", "--export-all"]) else { return };
+    let cflags = ["-O1", "-fPIC", "-fvisibility=default"];
+    let library = t.compile("x.c", "int xf(int x) { return x + 1; }\n", &cflags);
+    let main = t.compile("m.c", "extern int xf(int);\nint run(void) { return xf(1); }\n", &cflags);
+    let shared = |name: &str| {
+        let out = Command::new(bald_test_support_base::bald_executable())
+            .env("BALD_CACHE", "0")
+            .args(["-flavor", "wasm", "--experimental-pic", "-shared", "-o"])
+            .arg(t.path(name))
+            .arg(&library)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    };
+    shared("liba.so");
+    t.inputs = vec![main.to_string_lossy().into_owned(), t.path("liba.so").to_string_lossy().into_owned()];
+    assert_eq!(verdict(&t.link("out.wasm", &[])), Verdict::Full);
+    std::fs::rename(t.path("liba.so"), t.path("libb.so")).unwrap();
+    t.inputs[1] = t.path("libb.so").to_string_lossy().into_owned();
+    relink(&t, &[], Verdict::Full);
+}
+
+/// An archive's `.imports` stub list is found by the archive's name, so a
+/// renamed archive without one fails as a scratch link does.
+#[test]
+fn renamed_archives_lose_their_import_lists() {
+    let Some(mut t) = Relink::with_clang(&["--export=run"]) else { return };
+    let member = t.compile("l.c", "extern int hostf(int);\nint libf(int x) { return hostf(x) + 1; }\n", &["-O1"]);
+    let main = t.compile("m.c", "extern int libf(int);\nint run(void) { return libf(1); }\n", &["-O1"]);
+    let out = Command::new("llvm-ar").arg("rcs").arg(t.path("liba.a")).arg(&member).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    std::fs::write(t.path("liba.imports"), "hostf\n").unwrap();
+    t.inputs = vec![main.to_string_lossy().into_owned(), t.path("liba.a").to_string_lossy().into_owned()];
+    assert_eq!(verdict(&t.link("out.wasm", &[])), Verdict::Full);
+    std::fs::rename(t.path("liba.a"), t.path("libb.a")).unwrap();
+    t.inputs[1] = t.path("libb.a").to_string_lossy().into_owned();
+    for output in ["out.wasm", "scratch/out.wasm"] {
+        let out = t.link(output, &[]);
+        assert!(!out.status.success(), "{output} linked: {}", String::from_utf8_lossy(&out.stderr));
+    }
+}
+
+/// Data at 2 GiB and above has negative `i32.const` offsets: a re-place
+/// reads them as such, and writes the segments it appends so.
+#[test]
+fn re_places_keep_data_addresses_from_two_gib_up() {
+    let a = "extern int x;\nextern const char *msg;\nint y = 7;\n\
+             __attribute__((export_name(\"t_a\"))) int t_a(void) { return x * 100 + y + msg[0]; }\n";
+    // A new string appends a segment at 2 GiB.
+    let strings = ("int x = 5;\nconst char *msg = \"a\";\n", "int x = 5;\nconst char *msg = \"b\";\n");
+    re_places_behave_as_scratch(
+        &["--global-base=2147483648"],
+        &["-O1"],
+        &[("a.rcgu.c", a, a), ("b.rcgu.c", strings.0, strings.1)],
+    );
+    // Near 4 GiB a short offset LEB once read back as a low address, and
+    // x's new zero was never written.
+    let a = &format!("const char *msg = \"a\";\n{}", a.replace("extern const char *msg;\n", ""));
+    re_places_behave_as_scratch(
+        &["--global-base=4160749568"],
+        &["-O1"],
+        &[("a.rcgu.c", a, a), ("b.rcgu.c", "int x = 5;\n", "int x = 0;\n")],
+    );
 }
