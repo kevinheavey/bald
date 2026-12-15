@@ -60,6 +60,64 @@ fn mismatched_calls_trap_on_every_route_and_warn() {
     }
 }
 
+#[test]
+fn discarded_comdat_copies_with_another_signature_call_a_trap() {
+    // C++ does not mangle return types, so inline functions from skewed
+    // headers can share a COMDAT group yet disagree. The losing copy is a
+    // reference to the kept one: its direct calls trap, others still work.
+    let Some(t) = Scratch::new(&["clang++"], true) else { return };
+    let compile = |label: &str, source: &str| {
+        let path = t.path(&format!("{label}.cpp"));
+        std::fs::write(&path, source).unwrap();
+        let object = path.with_extension("o");
+        let status = Command::new("clang++")
+            .args(["--target=wasm32", "-O1", "-c"])
+            .arg(&path)
+            .arg("-o")
+            .arg(&object)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        object
+    };
+    let narrow = compile(
+        "narrow",
+        "inline __attribute__((noinline)) int f(int x){return x+1;} extern \"C\" int narrow(){return f(41);}",
+    );
+    let wide = compile(
+        "wide",
+        "inline __attribute__((noinline)) long long f(int x){return x+2;} extern \"C\" int wide(){return (int)f(1);}",
+    );
+    let flags = ["--no-entry", "--export=narrow", "--export=wide"];
+    let trap = |f: &str| {
+        format!("(()=>{{try{{e.{f}();return false}}catch(x){{return x instanceof WebAssembly.RuntimeError}}}})()")
+    };
+    for reverse in [false, true] {
+        let inputs = if reverse { [wide.clone(), narrow.clone()] } else { [narrow.clone(), wide.clone()] };
+        for partial in [false, true] {
+            for linker in LINKERS {
+                let context = format!("reverse {reverse}, partial {partial}, {linker:?}");
+                let mut objects = inputs.to_vec();
+                if partial {
+                    objects = vec![t.link_with(linker, &inputs, &["-r"], "combined.o")];
+                }
+                let out = t.link_with(linker, &objects, &flags, "out.wasm");
+                let expr = if reverse {
+                    format!("[{}, e.wide()]", trap("narrow"))
+                } else {
+                    format!("[e.narrow(), {}]", trap("wide"))
+                };
+                let expected = if reverse { serde_json::json!([true, 3]) } else { serde_json::json!([42, true]) };
+                assert_eq!(execute(&out, &expr, "{}"), expected, "{context}");
+                if !partial {
+                    let error = t.link_error_with(linker, &objects, &[&flags[..], &["--fatal-warnings"]].concat());
+                    assert!(error.contains("signature mismatch"), "{context}: {error}");
+                }
+            }
+        }
+    }
+}
+
 const TLS_HOST: &str = "{env:{__tls_base:new WebAssembly.Global({value:\"i32\",mutable:true},0),\
                         __wasm_set_tls_base:()=>{},__wasm_get_tls_base:()=>0}}";
 
