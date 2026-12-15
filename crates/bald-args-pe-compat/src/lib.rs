@@ -107,10 +107,23 @@ pub fn ignore_mingw_plugin_option(option: &str) -> Result<bool> {
     }
     let known = option.starts_with('-')
         || bald_args_state::is_gcc_lto_wrapper(option)
-        || matches!(option, "emit-asm" | "emit-llvm" | "disable-verify" | "save-temps" | "thinlto")
-        || ["O", "mcpu=", "jobs=", "cache-dir=", "cache-policy=", "lto-partitions=", "lto-wrapper="]
-            .iter()
-            .any(|prefix| option.starts_with(prefix));
+        || matches!(
+            option,
+            "emit-asm" | "emit-llvm" | "disable-verify" | "save-temps" | "thinlto" | "cs-profile-generate"
+        )
+        || [
+            "O",
+            "mcpu=",
+            "jobs=",
+            "cache-dir=",
+            "cache-policy=",
+            "lto-partitions=",
+            "lto-wrapper=",
+            "cs-profile-path=",
+            "dwo_dir=",
+        ]
+        .iter()
+        .any(|prefix| option.starts_with(prefix));
     if !known {
         anyhow::bail!("unknown plugin option '{option}'");
     }
@@ -214,6 +227,14 @@ pub fn mingw_lto(
             tuning.emit_llvm = true;
         } else if option == "disable-verify" {
             tuning.backend.push("-disable-llvm-verifier".into());
+        } else if option == "cs-profile-generate" {
+            // ld.lld's MinGW driver passes these, as clang emits them, as
+            // `/lto-cs-profile-generate`, `/lto-cs-profile-file:` and `/dwodir:`.
+            tuning.profiles.get_or_insert_with(Default::default).generate_cs = true;
+        } else if let Some(path) = option.strip_prefix("cs-profile-path=") {
+            tuning.profiles.get_or_insert_with(Default::default).cs_profile = Some(path.into());
+        } else if let Some(directory) = option.strip_prefix("dwo_dir=") {
+            tuning.dwo_dir = Some(directory.into());
         }
     }
     if let Some(level) = optimize {
