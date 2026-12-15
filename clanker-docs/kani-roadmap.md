@@ -252,7 +252,18 @@ On Linux with Kani 0.68, MiniSat without SAT preprocessing reduced
 verification time for X196 from 333 to 251 seconds and X213 from 259
 to 172 seconds. Both retained their witness counts (7 and 6), and both
 mutations still triggered the expected assertion. Peak memory fell by
-about 2 GiB per harness. The parser suite now runs two checks at a time.
+about 2 GiB per harness. The parse-b suite runs two checks at a time.
+For parse-a, four MiniSat workers reduced two local runs from 304 and
+271 seconds to 264 and 248 seconds. All 17 assertion and witness reports
+matched. The X121 replay still caught the mutation, in 116 seconds
+including the baseline, down from 132.
+
+Keep the report-value scan after the fixed `-z` keywords. An earlier
+scan made CBMC run out of memory on `lld_z_pair_transition` in Actions
+run 49594129141. Moving the match arm left the proof and unwind bounds
+unchanged. The five argument-value proofs took 111 and 122 seconds in
+two local runs, with peak memory near 2.5 GiB.
+
 The same solver reduced the local response suite from 1,533 to 817
 seconds with identical assertion and witness counts on all 19 proofs.
 All 19 response mutations were caught. Keep those proofs serial since

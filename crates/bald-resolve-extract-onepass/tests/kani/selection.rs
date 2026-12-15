@@ -107,7 +107,7 @@ fn scenario(check: impl FnOnce(&[ExtractionView<'_, '_>], bool, bool, bool)) {
     ];
     let meta = |c| GsymMeta { h: 0, c, len: 1, flags: 0 };
     let metadata = [meta(1), meta(2)];
-    let obj = Object { symbols: &symbols, first_global: 0, meta: &metadata };
+    let obj = Object { symbols: &symbols, first_global: 0, meta: &metadata, versioned_globals: false };
     let a = [LazySym::Def(b"x"), if dependency { LazySym::StrongUndef(b"y") } else { LazySym::WeakUndef(b"y") }];
     let b = [LazySym::Def(b"y")];
     let member = |rows, meta| ExtractionView::Summary { name: "", data: &[], syms: LazyRows(rows), meta, lazy: true };
