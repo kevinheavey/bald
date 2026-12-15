@@ -796,7 +796,7 @@ bald-macho-tbd-json-schema = { path = "crates/bald-macho-tbd-json-schema", versi
 bald-macho-tbd-policy = { path = "crates/bald-macho-tbd-policy", version = "2.0.0" }
 bald-macho-tbd-syntax = { path = "crates/bald-macho-tbd-syntax", version = "1.0.0" }
 bald-macho-thunks = { path = "crates/bald-macho-thunks", version = "1.0.0" }
-bald-macho-types = { path = "crates/bald-macho-types", version = "2.0.0" }
+bald-macho-types = { path = "crates/bald-macho-types", version = "2.1.0" }
 bald-macho-unwind = { path = "crates/bald-macho-unwind", version = "2.0.0" }
 bald-macho-unwind-graph = { path = "crates/bald-macho-unwind-graph", version = "4.0.0" }
 bald-macho-unwind-write = { path = "crates/bald-macho-unwind-write", version = "1.0.0" }
