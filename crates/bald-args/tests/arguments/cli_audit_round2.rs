@@ -146,3 +146,31 @@ fn ld64_library_and_path_spellings() {
     assert!(files(&args).contains(&"=m.o"));
     assert!(args.common.lib_dirs.iter().any(|dir| dir == Path::new("=lib")));
 }
+
+/// GNU ld fails a PIE laid out by -n or -N; lld and the automatic driver
+/// page it as usual.
+#[test]
+fn gnu_refuses_an_unpaged_pie() {
+    for argv in [&["-n", "-pie", "a.o"][..], &["-pie", "-N", "a.o"], &["--omagic", "-pie", "a.o"]] {
+        let error = parsed("ld.bfd", argv).err().map(|error| error.to_string()).unwrap_or_default();
+        assert!(error.contains("-pie and -n or -N"), "{argv:?}: {error}");
+    }
+    for (program, argv) in [
+        ("ld.bfd", &["-pie", "-n", "--no-omagic", "a.o"][..]),
+        ("ld.bfd", &["-N", "a.o"]),
+        ("ld.lld", &["-n", "-pie", "a.o"]),
+        ("bald", &["-N", "a.o"]),
+        ("bald", &["-n", "-pie", "a.o"]),
+    ] {
+        assert!(parsed(program, argv).is_ok(), "{program} {argv:?}");
+    }
+}
+
+/// gold's --start-lib and --end-lib may not nest in GNU-mode links either.
+#[test]
+fn gnu_libraries_may_not_nest() {
+    for argv in [&["--end-lib", "a.o"][..], &["--start-lib", "--start-lib", "a.o", "--end-lib", "--end-lib"]] {
+        assert!(parsed("ld.bfd", argv).is_err(), "{argv:?}");
+    }
+    assert!(parsed("ld.bfd", &["--start-group", "--start-lib", "a.o", "--end-lib", "--end-group"]).is_ok());
+}

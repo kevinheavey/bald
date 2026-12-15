@@ -105,7 +105,7 @@ impl kani::Arbitrary for InputGroups {
             grouping: if lld { Grouping::Lld } else { Grouping::Gnu { depth } },
             ordinal,
             coff_lazy,
-            lld: LldBrackets { position, first_error: prior },
+            lld: LldBrackets { position, first_error: prior, lib_open: lib, lib_error: None },
         }
     }
 }

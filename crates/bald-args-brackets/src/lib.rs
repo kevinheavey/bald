@@ -40,6 +40,11 @@ enum Error {
 pub struct LldBrackets {
     position: Position,
     first_error: Option<Error>,
+    /// Between --start-lib and --end-lib, whatever the groups.
+    lib_open: bool,
+    /// The first misnested --start-lib or --end-lib, which gold also
+    /// refuses with its groups nesting freely.
+    lib_error: Option<Error>,
 }
 
 impl LldBrackets {
@@ -57,6 +62,12 @@ impl LldBrackets {
                 StartGroup | EndGroup | StartLib | EndLib => None,
             };
         }
+        match event {
+            StartLib if self.lib_open => self.lib_error = self.lib_error.or(Some(Error::NestedLib)),
+            EndLib if !self.lib_open => self.lib_error = self.lib_error.or(Some(Error::StrayEndLib)),
+            StartLib | EndLib => self.lib_open = matches!(event, StartLib),
+            StartGroup | EndGroup => {}
+        }
         // LLD continues scanning after an error and still stamps later operands.
         self.position = match event {
             StartLib => LibraryGroup,
@@ -69,13 +80,24 @@ impl LldBrackets {
     }
 
     pub fn error(&self) -> Option<&'static str> {
-        Some(match self.first_error? {
+        self.first_error.map(Error::message)
+    }
+
+    /// A misnested --start-lib or --end-lib alone, as gold reports it.
+    pub fn lib_error(&self) -> Option<&'static str> {
+        self.lib_error.map(Error::message)
+    }
+}
+
+impl Error {
+    fn message(self) -> &'static str {
+        match self {
             Error::NestedGroup => "nested --start-group",
             Error::StrayEndGroup => "stray --end-group",
             Error::NestedLib => "nested --start-lib",
             Error::LibInGroup => "may not nest --start-lib in --start-group",
             Error::StrayEndLib => "stray --end-lib",
-        })
+        }
     }
 }
 
@@ -169,6 +191,12 @@ impl InputGroups {
 
     pub fn lld_error(&self) -> Option<&'static str> {
         self.lld.error()
+    }
+
+    /// A misnested --start-lib or --end-lib, which GNU-mode links refuse
+    /// as gold does while their groups nest freely.
+    pub fn lib_error(&self) -> Option<&'static str> {
+        self.lld.lib_error()
     }
 }
 

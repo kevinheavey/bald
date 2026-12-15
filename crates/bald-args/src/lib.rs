@@ -249,9 +249,8 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
             if let Some(request) = state.common.deferred_print.take() {
                 return Ok(ControlFlow::Break(render(request, driver)));
             }
-            if lld
-                && !pe_gnu
-                && let Some(error) = state.input.groups.lld_error()
+            if !pe_gnu
+                && let Some(error) = if lld { state.input.groups.lld_error() } else { state.input.groups.lib_error() }
             {
                 bail!("{error}");
             }
