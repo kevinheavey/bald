@@ -564,8 +564,8 @@ fn write_uuid_and_build_version(out: &mut [u8], offset: &mut usize, header: &Com
         .flatten()
         .filter(|_| !header.options.no_version_command)
     {
-        if let Some(command) =
-            bald_macho_types::version_min_command(platform, minos).filter(|_| header.options.platform_variant.is_none())
+        if let Some(command) = bald_macho_types::version_min_command(platform, minos, header.arch == Arch::Arm64)
+            .filter(|_| header.options.platform_variant.is_none())
         {
             for field in [command, bald_macho_types::VERSION_MIN_CMD_SIZE, minos, sdk] {
                 put(out, offset, &field.to_le_bytes());

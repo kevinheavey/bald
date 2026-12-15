@@ -122,3 +122,29 @@ fn device_encryption_ranges_follow_the_last_option() {
         }
     }
 }
+
+/// Every arm64 image but a pre-12 iOS or tvOS device's carries
+/// LC_BUILD_VERSION, as ld64 writes it: an arm64 simulator's
+/// LC_VERSION_MIN_* would name the device platform. arm64e before iOS 13,
+/// whose dyld predates chained fixups, is refused.
+#[test]
+fn arm64_simulators_keep_build_versions_and_old_arm64e_is_refused() {
+    let Some(t) = Ld64Pairs::with_tools() else { return };
+    t.system("[ arm64-ios-simulator, arm64-tvos-simulator, arm64-watchos-simulator, arm64e-ios ]", "dyld_stub_binder");
+    for (triple, platform, identifier, minimum) in [
+        ("arm64-apple-ios14-simulator", "ios-simulator", 7, "12.0"),
+        ("arm64-apple-tvos14-simulator", "tvos-simulator", 8, "12.0"),
+        ("arm64-apple-watchos7-simulator", "watchos-simulator", 9, "5.0"),
+    ] {
+        let object = t.compile(triple, "int simulator_symbol;", &[], "c");
+        let image = Image::read(&t.link_as(false, "arm64", [platform, minimum, "14.0"], &[&object], &["-dylib"], true));
+        let version = if identifier == 9 { 5 << 16 } else { 12 << 16 };
+        assert_eq!(build_versions(&image), [(identifier, version, 14 << 16)], "{platform}");
+        for command in [0x25, 0x2f, 0x30] {
+            assert!(image.commands(command).is_empty(), "{platform}: LC_VERSION_MIN_* {command:#x}");
+        }
+    }
+    let object = t.compile("arm64e-apple-ios14", "int device_symbol;", &[], "c");
+    t.link_as(false, "arm64e", ["ios", "12.0", "14.0"], &[&object], &["-dylib"], false);
+    t.link_as(false, "arm64e", ["ios", "14.0", "14.0"], &[&object], &["-dylib"], true);
+}
