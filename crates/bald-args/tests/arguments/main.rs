@@ -43,6 +43,7 @@ mod insert_cli_cursor;
 mod last_wins;
 mod lit_options;
 mod lld_data_section_prefix;
+mod lto_plugin_aliases;
 mod macho_joined_prefixes;
 mod macho_list_bytes;
 mod macho_size_grammar;

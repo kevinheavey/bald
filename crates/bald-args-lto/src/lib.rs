@@ -145,6 +145,18 @@ fn plugin_alias<'a>(arg: &str, argv: &mut impl Iterator<Item = &'a str>, state: 
     };
     if let Some(path) = option.strip_prefix("time-trace=") {
         state.common.time_trace.set_name(path);
+    } else if option == "save-temps" {
+        // ld.lld's --save-temps, whose temporaries are named after the inputs.
+        state.diagnostics.args.save_temps = true;
+        state.elf_link.push_plugin_option(bald_lto_control::Control::SaveTemps("all").to_string(), true);
+    } else if let Some(value) = option.strip_prefix("thinlto-prefix-replace=") {
+        // ld.lld's --thinlto-prefix-replace, whose third field is the
+        // native object prefix, not part of the index prefix.
+        let lld = format!("--thinlto-prefix-replace={value}");
+        let options = bald_lld_lto_options::plugin_options(&lld, &mut || unreachable!("a joined value"))?;
+        for option in options.into_iter().flatten() {
+            state.elf_link.push_plugin_option(option, true);
+        }
     } else {
         let option = match option {
             "emit-asm" => bald_lto_control::Control::EmitAsm.to_string(),
