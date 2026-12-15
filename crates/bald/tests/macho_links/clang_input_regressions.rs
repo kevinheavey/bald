@@ -341,6 +341,12 @@ fn sections_in_linkedit_or_pagezero_are_refused() {
     }
 }
 
+fn partial_link(inputs: &[&Path], out: &Path) {
+    let output =
+        uncached(bald_executable()).args(["-arch", "arm64", "-r", "-o"]).arg(out).args(inputs).output().unwrap();
+    assert_success(&output, "bald -r");
+}
+
 /// A lazy pointer's own relocation (`.quad helper`, the classic
 /// `dyld_stub_binding_helper`) only gives the slot's initial value: dyld binds
 /// the slot to its indirect symbol. The relocation used to win, so calls
@@ -364,6 +370,32 @@ fn lazy_pointer_slots_bind_their_indirect_symbol_over_an_initial_value() {
     );
     let binds = chained_binds(&out, "_strong");
     assert!(binds.len() == 2 && binds.iter().all(|row| row.contains(" bind 0x0 libw _strong")), "{binds:?}");
+}
+
+/// `-r` output has no indirect symbol table, so stub and pointer sections
+/// must not keep types that make a reader index one: relinking such output
+/// failed on a slot with no relocation (an absolute indirect entry).
+#[test]
+fn partial_links_leave_no_pointer_sections_without_an_indirect_table() {
+    let Some(t) = Md::with_tools() else { return };
+    let root = sdk(&t);
+    let object = assemble(
+        &t,
+        "arm64",
+        "pointers.s",
+        ".text\n.globl _main\n_main: ret\n.non_lazy_symbol_pointer\nL1:\n.indirect_symbol _strong\n.quad 0\n\
+         L2:\n.indirect_symbol _absx\n.quad 0x5555\n_absx = 0x5555\n",
+    );
+    let partial = t.path("partial.o");
+    partial_link(&[&object], &partial);
+    let out = t.path("pointers");
+    assert_success(
+        &link(&bald_executable(), "arm64", &root, &out, &["-fixup_chains", "-lw", &partial.display().to_string()]),
+        "bald",
+    );
+    assert_eq!(chained_binds(&out, "_strong").len(), 1);
+    let contents = objdump(&["--macho", "-s", "-j", "__nl_symbol_ptr"], &out);
+    assert!(contents.contains(" 00005555 00000000"), "{contents}");
 }
 
 /// A `.symbol_resolver` definition returns the function's address; its
