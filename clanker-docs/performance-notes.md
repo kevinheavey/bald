@@ -2961,3 +2961,35 @@ once buys only its idle gaps, and those are small.
   208.7 against 198.2). Spinning siblings are not why Bald loses throughput
   on SMT; Wild, which touches a third to a half of Bald's memory, gains from
   16 threads on the same CPUs.
+
+### Bald against Wild on ruff is a scaling gap, not a per-core one (2026-12-15)
+
+The ruff capture over an existing output, `bench_exec` medians:
+
+| CPUs (taskset) and threads | Bald (`--threads`) | Wild (`--threads`) |
+|---|---:|---:|
+| 4 cores, 4 threads (0-3) | 123.9 ms | 138.1 ms |
+| 4 cores, 8 threads (0-3,16-19) | 105.2 | 103.9 |
+| 8 cores, 8 threads (0-7) | 91.3 | 86.1 |
+| 8 cores, 16 threads (0-7,16-23) | 83-90 | 72.2 |
+
+Per core, Bald is faster. It gains 1.36x from 4 to 8 cores where Wild gains
+1.60x, and nothing from SMT siblings past 8 workers where Wild gains 16%.
+Cache traffic is close (`perf stat`, 8 runs: DRAM fills 13.5M against
+12.2M, L2 misses 21.1M against 19.5M, cycles 4.36G against 3.91G).
+
+By phase from 4 to 8 to 16 threads (ms): expand 14.4 / 8.7 / 6.1, extract
+14.6 / 10.9 / 10.0, resolve 14.6 / 5.0 / 4.7, layout 30.8 / 22.5 / 22.1,
+write 41.2 / 34.7 / 34.2. Inside layout (markers from its start, 4 / 8 /
+16 threads): `bin_core` with `scan_prepare` ends at 15.8 / 11.2 / 10.9,
+`bin_finish` beside the relocation scan at 21.0 / 15.8 / 15.5 (the scan
+5.1 / 4.6 / 4.3 ms, `bin_finish` under 2), `prepare_tail` 3 ms at every
+width, `assign_addresses` 5.3 / 3.6 / 3.3.
+
+The relocation scan shows how: its files' summed scan time is 19-22 ms
+on 4 threads and 40-43 ms on 16, so each relocation costs ~25 ns alone on
+a core and ~52 ns with 16 threads on 8 cores; no file takes over 0.8 ms.
+Layout's CPU time grows from ~111 ms at 4 threads to ~249 ms at 16 for
+the same wall time. The levers are per-thread throughput under SMT
+(latency-bound loops: prefetching, smaller per-relocation footprints) and
+the steps that do not shrink at all (`prepare_tail`, parts of `bin_core`).
