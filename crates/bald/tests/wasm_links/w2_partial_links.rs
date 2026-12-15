@@ -317,3 +317,29 @@ fn partial_table_offsets_survive_a_new_base_in_the_final_link() {
         }
     }
 }
+
+/// A partial link keeps the features its inputs disallow: thread-locals
+/// lowered to plain globals (no atomics) disallow shared memory, which a
+/// final link of the partial object must refuse as a direct link does.
+#[test]
+fn partial_links_keep_disallowed_features() {
+    let Some(t) = W::new() else { return };
+    let a =
+        t.compile("tls_plain.c", "_Thread_local int t = 3; int gt(void) { return t; }", &["--target=wasm32", "-O1"]);
+    let b = t.compile(
+        "tls_user.c",
+        "int gt(void); int run(void) { return gt(); }",
+        &["--target=wasm32", "-O1", "-matomics", "-mbulk-memory"],
+    );
+    let flags = ["--export=run", "--shared-memory", "--import-memory", "--max-memory=1048576"];
+    let out = t.path("shared.wasm");
+    assert!(!t.try_link(BALD, &[&a, &b], &flags, &out).ok(), "a direct link must refuse shared memory");
+    let partial = t.partial(&[&a, &b], &[], BALD);
+    let yaml = tool("obj2yaml", &[p(&partial)]).stdout;
+    assert!(yaml.contains("DISALLOWED"), "{yaml}");
+    for linker in [BALD, LLD] {
+        let result = t.try_link(linker, &[&partial], &flags, &out);
+        assert!(!result.ok(), "{linker:?} links shared memory into code that disallows it");
+        assert!(result.stderr.contains("shared-mem") || result.stderr.contains("shared memory"), "{}", result.stderr);
+    }
+}
