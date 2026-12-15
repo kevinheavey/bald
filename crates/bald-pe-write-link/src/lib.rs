@@ -532,7 +532,7 @@ where
         None if opts.image.dll && opts.gnu_dll_only => {
             bald_pe_image_entry::fallback_entry(&prepared, opts, &mut warnings)?
         }
-        None if opts.image.dll && !opts.require_entry => bald_pe_image_entry::numeric_entry(opts).unwrap_or(0),
+        None if opts.image.dll && !opts.require_entry => bald_pe_image_entry::dll_entry(opts, &mut warnings),
         // An entry `/force:unresolved` leaves undefined is address 0, as
         // lld-link writes it: the RVA of 0, wrapping in 32 bits.
         None if opts.force_unresolved && opts.entry_fallback.is_none() => {

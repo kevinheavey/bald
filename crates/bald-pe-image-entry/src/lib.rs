@@ -32,6 +32,18 @@ pub fn fallback_entry(
     Ok(rva)
 }
 
+/// GNU ld's entry for a DLL whose entry symbol is undefined: an address the
+/// option named as a number, else 0 ("not setting start address"), with a
+/// warning when `-e` named the symbol. lld's MinGW driver writes 0 silently.
+pub fn dll_entry(opts: &bald_pe_write_plan::PeOptions, warnings: &mut Vec<bald_pe_warning::Warning>) -> u64 {
+    numeric_entry(opts).unwrap_or_else(|| {
+        if opts.entry_fallback == Some(true) {
+            warnings.push(format!("cannot find entry symbol {}; not setting start address", opts.image.entry).into());
+        }
+        0
+    })
+}
+
 /// GNU ld's entry named by a number rather than a symbol (`-e 0x140001010`): that address's RVA, wrapping in 32 bits, or 0 for address 0.
 pub fn numeric_entry(opts: &bald_pe_write_plan::PeOptions) -> Option<u64> {
     opts.entry_fallback?;

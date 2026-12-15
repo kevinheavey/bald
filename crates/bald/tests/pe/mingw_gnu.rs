@@ -224,7 +224,7 @@ fn undefined_wrap_and_defsym_options_apply_to_pe() {
         assert!(!error.status.success(), "PE --defsym must reject arithmetic expressions");
         assert!(
             String::from_utf8_lossy(&error.stderr)
-                .contains("--defsym takes only numeric assignments or a unique symbol name"),
+                .contains("--defsym takes only numeric assignments or a symbol name"),
             "{error:?}"
         );
     }
@@ -1384,5 +1384,93 @@ fn lld_mingw_relinks_name_why_the_last_link_recorded_no_patch_state() {
     let log = stderr(&out);
     if !log.contains("patch-link") {
         assert!(log.contains("declined") && !log.contains("another cache generation"), "{log}");
+    }
+}
+
+/// GNU ld's x86-64 emulation (pep.em) enables stdcall fixup silently, so a
+/// `.def` export `sfun@8` resolved to `sfun` links under
+/// `--fatal-warnings`; only i386 warns. Bald warned on x86-64 too, failing
+/// the link. `--disable-stdcall-fixup` still leaves the export undefined.
+#[test]
+fn x86_64_stdcall_fixups_are_silent() {
+    let Some(t) = mingw_gnu_object("int sfun(int a, int b) { return a + b; }\nint start(void) { return 0; }\n") else {
+        return;
+    };
+    write_fixture(t.path("fx.def"), "EXPORTS\nsfun@8\n");
+    for fixup in [&[][..], &["--enable-stdcall-fixup"]] {
+        let base = ["m.o", "fx.def", "--shared", "-e", "start", "-o", "fx.dll", "--fatal-warnings"];
+        let out = mingw_gnu_link(&t, &[&base[..], fixup].concat());
+        assert_ok(&out);
+        assert!(!stderr(&out).contains("sfun"), "{fixup:?}: {}", stderr(&out));
+    }
+    let out = mingw_gnu_link(&t, &["m.o", "fx.def", "--shared", "-e", "start", "-o", "fx.dll", "--disable-stdcall-fixup"]);
+    assert!(!out.status.success(), "{}", stderr(&out));
+}
+
+/// GNU ld leaves a DLL whose explicit entry symbol is undefined without an
+/// entry point, with a warning (so `--fatal-warnings` fails it); its
+/// default entry is silent. Bald wrote entry 0 silently.
+#[test]
+fn gnu_dll_undefined_explicit_entry_warns() {
+    let Some(t) = mingw_gnu_object("__declspec(dllexport) int f(void) { return 1; }\n") else { return };
+    let out = mingw_gnu_link(&t, &["m.o", "--shared", "-e", "nosuch", "-o", "en.dll"]);
+    assert_ok(&out);
+    assert!(stderr(&out).contains("cannot find entry symbol nosuch; not setting start address"), "{}", stderr(&out));
+    assert_eq!(entry_point(&t.path("en.dll")), 0);
+    let out = mingw_gnu_link(&t, &["m.o", "--shared", "-e", "nosuch", "-o", "en.dll", "--fatal-warnings"]);
+    assert!(!out.status.success(), "{}", stderr(&out));
+    let out = mingw_gnu_link(&t, &["m.o", "--shared", "-o", "def.dll", "--fatal-warnings"]);
+    assert_ok(&out);
+    assert!(!stderr(&out).contains("entry"), "{}", stderr(&out));
+}
+
+/// pe.em reads `--enable-auto-image-base=VALUE` only when VALUE is not
+/// empty: an empty one is the bare option, keeping any earlier start. Bald
+/// started the range at 0.
+#[test]
+fn i386_empty_auto_image_base_start_is_the_bare_option() {
+    let gcc = "i686-w64-mingw32-gcc";
+    bald_test_support_host_tools::skip_unless!(available(gcc), "skipping: {gcc} not installed");
+    let t = P::new();
+    compile(&t, gcc, "m.c", "__declspec(dllexport) int f(void) { return 1; }\nint start(void) { return 0; }\n", &[]);
+    let base = |dir: &str, options: &[&str]| {
+        std::fs::create_dir_all(t.path(dir)).unwrap();
+        // The same output name in a directory of its own: the name picks
+        // the base, and each link is a fresh one.
+        let base = ["-m", "i386pe", "../m.o", "--shared", "-e", "_start", "-o", "a.dll"];
+        run(command_in(bald_executable(), t.path(dir)).args(base).args(options));
+        let bytes = std::fs::read(t.path(&format!("{dir}/a.dll"))).unwrap();
+        let pe = u32::from_le_bytes(bytes[0x3c..0x40].try_into().unwrap()) as usize;
+        u32::from_le_bytes(bytes[pe + 52..pe + 56].try_into().unwrap())
+    };
+    let bare = base("bare", &["--enable-auto-image-base"]);
+    assert_eq!(base("empty", &["--enable-auto-image-base="]), bare);
+    assert!(bare >= 0x6000_0000, "{bare:#x}");
+    let start = base("start", &["--enable-auto-image-base=0x60000000"]);
+    assert_eq!(base("restart", &["--enable-auto-image-base=0x60000000", "--enable-auto-image-base="]), start);
+    assert_ne!(start, bare);
+}
+
+/// GNU ld runs repeated `--defsym` options in order, the last assignment
+/// to a name winning, whether a number or another symbol. Bald refused a
+/// repeated name mixed with a symbol alias.
+#[test]
+fn gnu_repeated_defsyms_mix_aliases_and_numbers() {
+    bald_test_support_host_tools::skip_unless!(have("x86_64-w64-mingw32-gcc"));
+    let Some(t) = mingw_gnu_object(
+        "int g(void); extern char abs_sym[];\nint f(void) { return 2; }\n\
+         int start(void) { return g() + (int)(long long)abs_sym; }\n",
+    ) else {
+        return;
+    };
+    let cases: [&[&str]; 3] = [
+        &["--defsym=g=f", "--defsym=abs_sym=0x1234", "--defsym=abs_sym=0x99"],
+        &["--defsym=g=f", "--defsym=g=f", "--defsym=abs_sym=0x99"],
+        &["--defsym=g=0x5", "--defsym=g=f", "--defsym=abs_sym=0x99"],
+    ];
+    for defsyms in cases {
+        let out = mingw_gnu_link(&t, &[&["m.o", "-e", "start", "-o", "ds.exe"][..], defsyms].concat());
+        assert_ok(&out);
+        assert_eq!(exit_code(&t, "ds.exe"), Some(0x99 + 2), "{defsyms:?}");
     }
 }

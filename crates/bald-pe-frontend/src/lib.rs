@@ -38,21 +38,21 @@ impl NativeBackend for Backend {
         }
         let version_script = args.elf.dynamic.version_script.as_ref().filter(|_| !lld);
         let repeated;
-        let defsyms = if args.elf.script.defsyms_only
+        let (defsyms, defsym_aliases) = if args.elf.script.defsyms_only
             && let Some(sections) = &args.elf.script.script_sections
         {
             repeated = (!lld)
-                .then(|| bald_pe_command_symbols::absolute::numeric_assignments(sections))
+                .then(|| bald_pe_command_symbols::absolute::command_line_assignments(sections))
                 .flatten()
                 .ok_or_else(|| {
                     bald_error::message(
                         ErrorKind::UnsupportedFeature,
-                        "--defsym takes only numeric assignments or a unique symbol name in a PE link",
+                        "--defsym takes only numeric assignments or a symbol name in a PE link",
                     )
                 })?;
-            repeated.as_slice()
+            (repeated.values.as_slice(), repeated.aliases.as_slice())
         } else {
-            args.elf.dynamic.defsyms.as_slice()
+            (args.elf.dynamic.defsyms.as_slice(), args.elf.dynamic.defsym_aliases.as_slice())
         };
         if lld && let Some((name, _)) = defsyms.iter().find(|(_, value)| *value > u64::from(u32::MAX)) {
             return Err(bald_error::message(
@@ -93,7 +93,7 @@ impl NativeBackend for Backend {
             version_script,
             wrap: &args.elf.dynamic.wrap,
             defsyms,
-            defsym_aliases: &args.elf.dynamic.defsym_aliases,
+            defsym_aliases,
             gnu_build_id: args.elf.layout.build_id.as_ref().map(gnu_build_id),
             retain_symbols: args.elf.linking.retain_symbols.as_deref(),
             omagic: args.elf.layout.magic == bald_args_elf::Magic::OMagic,

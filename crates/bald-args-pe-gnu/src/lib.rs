@@ -270,10 +270,13 @@ pub fn header_switch(arg: &str, pe: &mut PeArgs) -> bool {
             pe.timestamp_explicit = true;
         }
         "--no-default-excludes" => pe.no_default_excludes = true,
-        // i386's start of the range, read as strtoul(VALUE, NULL, 0).
-        _ if arg.starts_with("--enable-auto-image-base=") => {
+        // i386's start of the range, read as strtoul(VALUE, NULL, 0); pe.em
+        // reads only a non-empty VALUE, so an empty one is the bare switch.
+        _ if let Some(start) = arg.strip_prefix("--enable-auto-image-base=") => {
             pe.auto_image_base = true;
-            pe.auto_image_base_start = Some(strtoul(&arg["--enable-auto-image-base=".len()..]));
+            if !start.is_empty() {
+                pe.auto_image_base_start = Some(strtoul(start));
+            }
         }
         // GNU ld's default; Bald's own writes zero, for reproducible links.
         "--insert-timestamp" => {
@@ -441,6 +444,11 @@ mod tests {
         let mut pe = PeArgs::default();
         assert!(header_switch("--enable-auto-image-base=0x60000000", &mut pe));
         assert!(pe.auto_image_base && pe.auto_image_base_start == Some(0x6000_0000));
+        assert!(header_switch("--enable-auto-image-base=", &mut pe));
+        assert!(pe.auto_image_base && pe.auto_image_base_start == Some(0x6000_0000));
+        let mut fresh = PeArgs::default();
+        assert!(header_switch("--enable-auto-image-base=", &mut fresh));
+        assert!(fresh.auto_image_base && fresh.auto_image_base_start.is_none());
         assert!(header_switch("--no-default-excludes", &mut pe));
         assert!(pe.no_default_excludes);
         assert_eq!(strtoul("010"), 8);

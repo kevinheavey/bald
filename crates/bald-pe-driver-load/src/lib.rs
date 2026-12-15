@@ -889,7 +889,8 @@ pub fn load<'link>(
         })
         .collect::<Result<Vec<_>>>()?;
     inputs::retain_optional_definitions(input_context, &mut objects, &imports, &roots)?;
-    stdcall_fixups.append_warnings(pe_args.stdcall.fixup_warnings, pe_args.lld_link, &mut warnings);
+    // pep.em fixes up silently; only i386 warns.
+    stdcall_fixups.append_warnings(pe_args.stdcall.fixup_warnings && i386, pe_args.lld_link, &mut warnings);
     bald_pe_input_policy::script(&request.script_machines, request.script_sections, &objects)?;
     timer.phase("pe-parse");
     Ok((
