@@ -211,6 +211,14 @@ fn once<'d, D: AsRef<[u8]>>(
         objects.push((index, object));
         state.objects[index].remove();
     }
+    // Re-placing GNU import members merged into another output loses their header, members, tail order.
+    let idata = |(_, o): &(usize, bald_coff::CoffObject<'_>)| {
+        (0..o.sections.len())
+            .any(|si| o.section_name_at(si).starts_with(b".idata$") && o.sections[si].size_of_raw_data != 0)
+    };
+    if state.merges.iter().any(|(name, _)| name == b".idata") && objects.iter().any(idata) {
+        return Err(Miss::proof("it would move GNU import members merged into another section".into(), Vec::new()));
+    }
     state.in_patch = objects.iter().map(|(index, _)| *index).collect();
     // Say so before pulling members for a selection the patch must work out again.
     if bald_pe_incr_selection_order::stale(par, &state, &objects, source.cache, selection_proven, needs_guid_order) {

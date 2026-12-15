@@ -100,3 +100,69 @@ fn gnu_readonly_runtime_tables_keep_native_patches_and_callback_bounds() {
         }
     }
 }
+
+/// A GNU import library supplies `.idata$N` members that lld-link merges into
+/// `.rdata`; body edits beside them still patch, and keep the import table.
+#[test]
+fn gnu_import_library_members_merged_into_rdata_keep_patches() {
+    gnu_import_library_relinks(|value| format!("int entry(void){{return imported({value});}}"), true);
+}
+
+/// A relink that would re-place those members (here, beside an ordered
+/// table that grows) links in full rather than reordering their tables.
+#[test]
+fn gnu_import_library_members_are_not_reordered_by_a_patch() {
+    gnu_import_library_relinks(
+        |value| {
+            let rows: String = (0..value % 4).map(|i| format!("A(\".fz$b\") const int row{i} = {i};")).collect();
+            format!(
+                "#pragma section(\".fz$a\", read)\n#pragma section(\".fz$b\", read)\n#pragma section(\".fz$z\", read)\n\
+                 #define A(s) __declspec(allocate(s))\nA(\".fz$a\") const int first = 0; {rows} A(\".fz$z\") const int last = 0;\n\
+                 int entry(void){{int s=0; for (const int *p=&first+1; p<&last; ++p) s+=*p; return imported(s);}}"
+            )
+        },
+        false,
+    );
+}
+
+fn gnu_import_library_relinks(code: impl Fn(u32) -> String, patches: bool) {
+    let Some(t) = P::with_tools_quiet() else { return };
+    if !bald_test_support_pe::pe::has("x86_64-w64-mingw32-dlltool") || !bald_test_support_pe::pe::has("llvm-readobj") {
+        return;
+    }
+    std::fs::write(t.path("k.def"), "LIBRARY k.dll\nEXPORTS\nimported\n").unwrap();
+    let dlltool = Command::new("x86_64-w64-mingw32-dlltool")
+        .current_dir(t.path(""))
+        .args(["-d", "k.def", "-l", "libk.a"])
+        .status()
+        .unwrap();
+    assert!(dlltool.success());
+    let imports = |image: &str| {
+        let output = Command::new("llvm-readobj").arg("--coff-imports").arg(t.path(image)).checked_output();
+        String::from_utf8(output.stdout).unwrap().lines().skip(2).collect::<Vec<_>>().join("\n")
+    };
+    for (step, value) in [3u32, 9, 6, 27].into_iter().enumerate() {
+        let object = t.cc_flags(
+            "x86_64-pc-windows-msvc",
+            "code.c",
+            &format!("__declspec(dllimport) int imported(int);\n{}", code(value)),
+            &["-O1"],
+        );
+        for fresh in [false, true] {
+            let output = Command::new(bald_executable())
+                .args(bald_test_support_incremental::SERIAL_STATS)
+                .args(crate::support::CONSOLE)
+                .arg(format!("/out:{}", t.path(if fresh { "fresh.exe" } else { "app.exe" }).display()))
+                .arg(&object)
+                .arg(t.path("libk.a"))
+                .env("BALD_CACHE", if fresh { "0".into() } else { t.path("cache").into_os_string() })
+                .checked_output();
+            let expected = if patches { "patch-link:" } else { "it would move GNU import members" };
+            if step != 0 && !fresh {
+                assert!(stderr(&output).contains(expected), "{}", stderr(&output));
+            }
+        }
+        assert_eq!(imports("app.exe"), imports("fresh.exe"));
+        assert!(imports("app.exe").contains("imported"));
+    }
+}

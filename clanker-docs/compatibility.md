@@ -623,6 +623,13 @@ IR input that no plugin claims. Plugins are never ignored silently:
 - **Imports.** Without `/OPT:REF` lld-link also makes jump thunks for
   `dllimport`-only imports; bald deliberately does not (nothing can reach
   them), so `.text` addresses differ from lld-link's.
+- GNU import libraries (mingw's `libkernel32.a`, `dlltool` output) in an
+  lld-link-style link: their `.idata$N` members merge into `.rdata`, and
+  incremental links record patch state for them. A patch that would re-place
+  those members (for instance when an ordered `$` table changes beside them)
+  links in full instead: the re-placer does not know the header, members,
+  tail order a full link gives each DLL's members, and moving them broke the
+  import directory.
 - **MinGW (GNU-style) links:**
   - `--gc-sections` works with incremental layout. Fixed-layout edits can
     patch the image when they preserve symbol and relocation relationships.
