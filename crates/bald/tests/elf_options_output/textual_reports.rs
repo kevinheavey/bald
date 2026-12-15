@@ -387,6 +387,11 @@ fn lld_memory_regions_do_not_spend_space_on_an_empty_got() {
     assert!(ccm.contains(" 104 B"), "CCM usage should be 104 B:\n{usage}");
     case.write("exact.ld", &script.replace("@SIZE@", "104"));
     case.ok("ld.lld", &["-T", "exact.ld", "-o", "b.out", "t.o"]);
+    // With no MEMORY regions both lld and GNU ld still print the header.
+    for program in ["ld.lld", "ld"] {
+        let usage = case.ok(program, &["-o", "c.out", "t.o", "--print-memory-usage"]);
+        assert_eq!(usage, "Memory region         Used Size  Region Size  %age Used\n", "{program}");
+    }
 }
 
 /// GNU ld 2.42 creates no `.got.plt` content for a static link

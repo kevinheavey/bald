@@ -341,7 +341,8 @@ fn report_requested_symbol_uses(
 
 fn print_memory_usage(regions: &[MemoryRegionUsage], requested: bool) -> Result<()> {
     use std::io::Write as _;
-    if !requested || regions.is_empty() {
+    // GNU ld and lld print the header with no MEMORY regions too.
+    if !requested {
         return Ok(());
     }
     let mut out = std::io::stdout().lock();
