@@ -512,7 +512,9 @@ fn emulation_and_unknown_flags() {
     assert!(p(&["-O2", "--nxcompat", "--no-warn-common", "--android-memtag-note", "-znoexecstack", "o.o"]).is_ok());
     // The common-symbol options are implemented, not refused.
     assert!(ok(&["--warn-common", "o.o"]).elf.diagnostics.warn_common);
-    assert_eq!(ok(&["--sort-common", "o.o"]).elf.linking.sort_common, SortCommon::Descending);
+    // GNU ld sorts commons; LLD accepts --sort-common and ignores it.
+    assert_eq!(ok_bfd(&["--sort-common", "o.o"]).elf.linking.sort_common, SortCommon::Descending);
+    assert_eq!(ok(&["--sort-common", "o.o"]).elf.linking.sort_common, SortCommon::default());
     // So are lld's backward-reference warnings, the last switch winning.
     let backrefs = |args: &[&str]| {
         let diagnostics = bald_args_diagnostics::Diagnostics::default();
