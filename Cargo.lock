@@ -3526,6 +3526,7 @@ version = "1.0.0"
 dependencies = [
  "bald-ar",
  "bald-args-common",
+ "bald-elf-types",
  "bald-fast-relink-cache",
  "bald-fast-relink-commit",
  "bald-fast-relink-plan",

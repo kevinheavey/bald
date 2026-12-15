@@ -16,6 +16,8 @@ use bald_input_name::{NoteTime, stable_input_name};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::borrow::Cow;
 
+mod order;
+
 const CACHE: &str = "the relink cache is unreadable";
 
 /// A link's argument hashes, kept beside its cache: the strict one, which
@@ -284,6 +286,7 @@ fn reordered_rlibs(old: &[&str], new: &[&str], paths: &FxHashMap<&str, &str>) ->
     let end =
         rlibs_old.len() - rlibs_old.iter().rev().zip(rlibs_new.iter().rev()).position(|(a, b)| a != b).unwrap_or(0);
     let mut defined: FxHashSet<Vec<u8>> = FxHashSet::default();
+    let mut ordered: FxHashSet<Vec<u8>> = FxHashSet::default();
     for name in &rlibs_new[start..end.max(start)] {
         let path = paths.get(*name).ok_or("a reordered rlib is not an input")?;
         let file = std::fs::File::open(path).map_err(|_| format!("{path} cannot be read"))?;
@@ -294,6 +297,12 @@ fn reordered_rlibs(old: &[&str], new: &[&str], paths: &FxHashMap<&str, &str>) ->
         for (symbol, _) in symbols {
             if own.insert(symbol) && !defined.insert(symbol.to_vec()) {
                 return Err("rlibs that changed order define a name alike".into());
+            }
+        }
+        // Their initializers and `__start_` sets would change order too.
+        for section in order::ordered_sections(&bytes).ok_or_else(|| format!("{path} cannot be read"))? {
+            if !ordered.insert(section) {
+                return Err("rlibs that changed order add to one ordered section".into());
             }
         }
     }
