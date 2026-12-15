@@ -136,6 +136,17 @@ reference linkers and known limitations.
   link on every target, as in GNU ld ("TLS reference in a.o mismatches
   non-TLS definition"); lld accepts it. Merging TLS and non-TLS input sections
   into one output section is also refused.
+  Exception, as LLD: in LLD mode an untyped (STT_NOTYPE) symbol, defined
+  or undefined, is never compared with the definition. LLD reports "TLS
+  attribute mismatch" only for an STT_OBJECT/STT_FUNC symbol bound to a
+  TLS one. So GCC's untyped `extern int errno;` links against a TLS errno
+  (ncurses' configure probes this with `-static`). Its absolute and x86-64
+  PC-relative fields take the variable's offset in the TLS segment, as
+  LLD's do; a GOT load of it still differs (Bald relaxes it to the
+  template's address, LLD keeps a GOT slot holding the offset). GNU ld
+  refuses any differing type, untyped included, and GNU mode follows it.
+  With no definition, a TLS and a non-TLS reference still fail in both
+  modes (Mold #1788).
 - Text relocations: under `-z notext` a read-only pointer word naming an
   import, including a library's protected symbol, stays a symbolic text
   relocation as in lld (LLD mode everywhere; GNU mode in PIC output off

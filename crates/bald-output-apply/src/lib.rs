@@ -550,7 +550,7 @@ fn apply_relocations_loop<
         }
         if tls_offsets
             && symbol_flags[sym_idx] & bald_input_types::symbol_flags::TLS != 0
-            && tls::absolute(layout.arch, rtype)
+            && (tls::absolute(layout.arch, rtype) || x86_64_pc_relative::<T>(rtype))
         {
             value = value.wrapping_sub(tls::tls_base(layout, true, symbol_flags[sym_idx]));
         }
@@ -827,6 +827,23 @@ fn apply_relocations_loop<
         }
     }
     Ok(discarded_location)
+}
+/// lld's PC-relative x86-64 fields (`R_PC`, and `R_PLT_PC` to a symbol with
+/// no PLT entry) also take a TLS symbol's S as its offset in the TLS
+/// segment: `movl $2, errno(%rip)` against a TLS `errno` addresses that
+/// small offset, which faults, where the template address would alias the
+/// data after `.tbss`.
+#[inline(always)]
+fn x86_64_pc_relative<T: Target>(rtype: u32) -> bool {
+    matches!(T::FAMILY, Arch::X86_64)
+        && matches!(
+            rtype,
+            bald_elf_types::R_X86_64_PC8
+                | bald_elf_types::R_X86_64_PC16
+                | bald_elf_types::R_X86_64_PC32
+                | bald_elf_types::R_X86_64_PC64
+                | bald_elf_types::R_X86_64_PLT32
+        )
 }
 /// writes the value truncated to the field, which a range check would
 /// otherwise refuse.

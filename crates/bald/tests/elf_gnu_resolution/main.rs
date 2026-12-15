@@ -54,6 +54,7 @@ mod symbol_merging_semantics;
 mod thin_archive_missing_member;
 mod undefined_self_assignment;
 mod unreduced_fuzzer_leads;
+mod untyped_tls_references;
 mod versioned_library_demand;
 mod wrap_mappings_across_providers_aliases_and_caches;
 mod wrap_of_shared_library_references;
