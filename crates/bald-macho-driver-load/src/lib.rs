@@ -920,7 +920,9 @@ pub fn report_copy_hashes(context: &InputContext<'_>, stats: bool) {
     }
 }
 
-/// Only a full image emission needs a predecessor signature view.
+/// Only a full image emission needs a predecessor signature view. The
+/// driver no longer calls this: on an M-series Mac, comparing pages with the
+/// previous output cost more than hashing them (see performance-notes.md).
 pub fn attach_signature_reuse(context: &InputContext<'_>, objects: &mut [macho_input::MachoObject<'_>]) {
     let reuse = bald_macho_sign_reuse::Reuse::open(context.cache_read()).map(std::sync::Arc::new);
     for object in objects {
