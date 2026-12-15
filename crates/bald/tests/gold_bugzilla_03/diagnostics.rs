@@ -46,15 +46,19 @@ fn pr_12220_undefined_reference_reports_line_from_zdebug_line() {
 /// Gold PR 12279: a TLS definition (`__thread int n`) used through a non-TLS
 /// reference (`extern int n`) linked silently into a program that crashed.
 /// GNU ld rejects the mismatch ("TLS definition ... mismatches non-TLS
-/// reference"), as does gold since the fix.
+/// reference"), as does gold since the fix. The `ld.gold` name links with
+/// LLD's semantics, and LLD 23 compares only typed references: GCC writes
+/// `extern int n` untyped, so it links, as configure probes for an
+/// `extern int errno` expect.
 #[test]
 fn pr_12279_tls_definition_with_non_tls_reference_is_an_error() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     f.gcc("1.c", "__thread int n;\n", &[]);
     f.gcc("2.c", "extern int n;\n\nint main(void)\n{\n  return n;\n}\n", &[]);
     for order in [["1.o", "2.o"], ["2.o", "1.o"]] {
-        let out = f.gold(&[order[0], order[1], "-o", "a.out"]);
+        let out = f.bfd(&[order[0], order[1], "-o", "a.out"]);
         let text = rejected(&out, "TLS/non-TLS mismatch");
         assert!(text.contains('n') && text.contains("TLS"), "{order:?}: {text}");
+        f.gold_ok(&[order[0], order[1], "-o", "a.out"]);
     }
 }

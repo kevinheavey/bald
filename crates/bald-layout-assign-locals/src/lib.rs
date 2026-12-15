@@ -8,7 +8,7 @@ use rustc_hash::FxHashSet;
 use bald_args_common::Temporaries;
 use bald_elf_abi::Sym;
 use bald_elf_abi::labels::assembler_local;
-use bald_elf_types::{SHN_ABS, STT_FILE, STT_FUNC, STT_GNU_IFUNC, STT_SECTION, STT_TLS, plain_binding};
+use bald_elf_types::{SHN_ABS, STT_FILE, STT_FUNC, STT_GNU_IFUNC, STT_NOTYPE, STT_SECTION, STT_TLS, plain_binding};
 use bald_input_storage::LinkStorage;
 use bald_input_types::symbol_flags::{DISCARDED, MERGE, SMALL_ADDRESS_LIMIT, TLS, WIDE_ADDRESS};
 use bald_input_types::{FileId, FileRef, InputSectionId, InputSymbolId, SectionId, SymbolId, SymbolValue};
@@ -575,7 +575,7 @@ fn build_object_symbols_inner<'a, 'link, const CURSOR: bool, const IFUNCS: bool,
         let global = &context.resolution.globals[id.index()];
         let value = context.resolution.values.get(id);
         // Nonzero ordinary globals take none of the merge/TLS/discard flags.
-        if global.value(value).is_some_and(|value| value != 0) {
+        if global.value(value).is_some_and(|value| value != 0) && !tls_definition(context, global) {
             let mut file_value = SymbolValue::ZERO;
             let mut flag = MaybeUninit::uninit();
             let record = file_local
@@ -879,10 +879,11 @@ pub fn global_slot<const WIDE: bool>(
 ) -> (SymbolValue, u8) {
     let dead = &context.resolution.gc_dead_globals;
     let swept = dead.get(global_index.index() / 64).is_some_and(|word| word & (1 << (global_index.index() % 64)) != 0);
-    let (value, discarded, import_flags) = if swept {
-        (bald_input_types::SymbolValue::ZERO, true, 0)
+    let (value, discarded, import_flags, tls) = if swept {
+        (bald_input_types::SymbolValue::ZERO, true, 0, false)
     } else {
         let global = &context.resolution.globals[global_index.index()];
+        let tls = symbol_type == STT_TLS || symbol_type == STT_NOTYPE && tls_definition(context, global);
         let value = context.resolution.values.get(global_index);
         // A surviving definition at address zero is not a discarded target.
         let discarded =
@@ -910,7 +911,7 @@ pub fn global_slot<const WIDE: bool>(
                 | bald_resolve_types::Definition::DiscardedCommon { .. } => 0,
             }
         };
-        (value, discarded, import_flags)
+        (value, discarded, import_flags, tls)
     };
     (
         value,
@@ -918,8 +919,31 @@ pub fn global_slot<const WIDE: bool>(
             | (u8::from(WIDE && value.resolved_value() >= SMALL_ADDRESS_LIMIT) * WIDE_ADDRESS)
             | import_flags
             | (u8::from(discarded) * DISCARDED)
-            | (u8::from(symbol_type == STT_TLS) * TLS),
+            | (u8::from(tls) * TLS),
     )
+}
+
+/// Whether `global` is bound to an STT_TLS definition. LLD links an untyped
+/// reference (`extern int errno;`) to one and resolves it as a typed one,
+/// to the variable's offset in the TLS segment; GNU ld refuses the link.
+/// Resolution records any TLS definition in `global.tls`, so an ordinary
+/// global costs one byte test.
+#[inline(always)]
+fn tls_definition(context: &FileSymbolContext<'_, '_, '_>, global: &bald_resolve_types::Global<'_>) -> bool {
+    use bald_resolve_types::{Definition, TLS_COMMON, TLS_REFERENCE};
+    global.tls & (TLS_REFERENCE | TLS_COMMON) != 0
+        && match global.def {
+            Definition::Section(target) => {
+                context.files[target.file.index()].symbols[target.sym.index()].sym_type() == STT_TLS
+            }
+            Definition::Common { .. } => global.tls & TLS_COMMON != 0,
+            Definition::Dynamic { .. }
+            | Definition::LinkerDefined
+            | Definition::Absolute { .. }
+            | Definition::WeakUndef
+            | Definition::DeferredUndef
+            | Definition::DiscardedCommon { .. } => false,
+        }
 }
 
 /// The zero-valued global's winning definition determines whether it was
