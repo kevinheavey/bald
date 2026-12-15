@@ -85,3 +85,25 @@ fn rewritten_report_files_leave_nothing_behind() {
         assert!(left.is_empty(), "{flags:?}: {left:?}");
     }
 }
+
+/// Code generation lowers a bitcode destructor to a `__cxa_atexit` call,
+/// after LTO would have internalized and dropped a bitcode definition of
+/// it; the definition stays (wasm-ld 23 links this).
+#[test]
+fn lto_keeps_a_bitcode_cxa_atexit_for_lowered_destructors() {
+    let Some(t) = W::new() else { return };
+    for mode in ["-flto=full", "-flto=thin"] {
+        let destructor = t.obj(
+            "atexit_user",
+            "int seen;\n__attribute__((destructor)) static void d1(void) { seen = 1; }\nint run(void) { return 42; }",
+            &["-O1", mode],
+        );
+        let atexit = t.obj(
+            "atexit_definition",
+            "int __cxa_atexit(void (*f)(void *), void *a, void *d) { return 0; }",
+            &["-O1", mode],
+        );
+        let out = t.link(&[&destructor, &atexit], &["--export=run"], BALD);
+        assert_eq!(crate::harness::execute(&out, "e.run()"), 42, "{mode}");
+    }
+}

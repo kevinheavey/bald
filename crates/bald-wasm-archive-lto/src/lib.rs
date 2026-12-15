@@ -200,11 +200,15 @@ pub fn compile(par: &bald_par::Par, round: Round<'_, '_, '_>) -> Result<Action> 
         .filter(|(i, m)| !extraction.is_selected(*i) && bald_llvm_lto::is_bitcode(m.bytes))
         .map(|(_, m)| m.name.to_owned())
         .collect::<Vec<_>>();
+    // Code generation lowers global destructors to `__cxa_atexit` calls,
+    // after LTO would have internalized a bitcode definition of it; wasm-ld
+    // 23's runtime libcalls keep it whichever libLTO links.
     let visible = roots
         .iter()
         .chain(&opts.undefined)
         .chain(&opts.export_if_defined)
         .cloned()
+        .chain(std::iter::once("__cxa_atexit".to_owned()))
         .chain(
             objects
                 .iter()
