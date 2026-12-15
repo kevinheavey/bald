@@ -214,12 +214,13 @@ fn lld_94668_empty_phdrs_segment_is_emitted() {
 
 /// LLD #64890: R_LARCH_ALIGN (type 102), which the assembler emits for
 /// alignment in relaxable code, was an "unknown relocation". It must link,
-/// with the aligned label still aligned.
+/// with the aligned label still aligned. The call before the alignment is
+/// relaxable: LLVM 23 emits no R_LARCH_ALIGN after only a `nop`.
 #[test]
 fn lld_64890_loongarch_align_relocation_links() {
     let triple = "loongarch64";
     let Some(t) = mc_targets(triple).then(TestDir::new) else { return };
-    mc(&t, triple, "a", ".text\n.globl _start\n_start:\nnop\n.p2align 4\n.globl foo\nfoo:\nret\n", &["-mattr=+relax"]);
+    mc(&t, triple, "a", ".text\n.globl _start\n_start:\ncall36 foo\n.p2align 4\n.globl foo\nfoo:\nret\n", &["-mattr=+relax"]);
     assert!(readelf(&t, &["-r"], "a.o").contains("R_LARCH_ALIGN"), "the input needs an R_LARCH_ALIGN");
     for mode in ["--relax", "--no-relax"] {
         lld_ok(&t, &[mode, "a.o", "-o", "out"]);
