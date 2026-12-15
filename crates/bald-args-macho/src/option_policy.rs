@@ -3,6 +3,8 @@
 pub fn unsupported(name: &str) -> Option<(&'static str, &'static str)> {
     Some(match name.trim_start_matches('-') {
         "interposable" => ("-interposable", "calls between an image's own globals are not routed through stubs"),
+        // ld64.lld reads -multi_module as -interposable.
+        "multi_module" => ("-multi_module", "calls between an image's own globals are not routed through stubs"),
         "objc_category_merging" => ("-objc_category_merging", "Objective-C categories are not merged"),
         "objc_relative_method_lists" => ("-objc_relative_method_lists", "method lists are not rewritten as relative"),
         "check-category-conflicts" => {
@@ -31,7 +33,6 @@ pub fn unsupported(name: &str) -> Option<(&'static str, &'static str)> {
 pub fn ignored(arg: &str) -> Option<(usize, &'static str)> {
     Some(match arg {
         "-single_module"
-        | "-multi_module"
         | "-prebind"
         | "-noprebind"
         | "-prebind_allow_overlap"

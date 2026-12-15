@@ -69,7 +69,7 @@ fn multiple_syslibroots_and_a_final_slash() {
 fn obsolete_options_warn_and_consume_operands() {
     let Some(t) = AsmLinks::ready(&["clang"], false) else { return };
     let main = arm64(&t, "main", ".text\n.globl _root\n_root: ret\n");
-    let zero = "single_module multi_module prebind noprebind prebind_allow_overlap prebind_all_twolevel_modules \
+    let zero = "single_module prebind noprebind prebind_allow_overlap prebind_all_twolevel_modules \
                 noprebind_all_twolevel_modules nofixprebinding seglinkedit noseglinkedit sectorder_detail \
                 run_init_lazily nomultidefs twolevel_namespace_hints whatsloaded no_compact_linkedit \
                 allow_heap_execute no_zero_fill_sections warn_stabs warn_commons no_order_inits no_order_data \
