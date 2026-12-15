@@ -37,9 +37,9 @@ pub fn tables<'link>(
                     let symbol_type = object.symbols[index].sym_type();
                     let slot = (file_index, object);
                     if wide {
-                        global_slot::<true>(context, slot, index, real, (symbol_type, false))
+                        global_slot::<true, true>(context, slot, index, real, (symbol_type, false))
                     } else {
-                        global_slot::<false>(context, slot, index, real, (symbol_type, false))
+                        global_slot::<false, true>(context, slot, index, real, (symbol_type, false))
                     }
                 }
                 // Nothing defines or names the real symbol: an undefined

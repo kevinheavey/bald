@@ -123,6 +123,7 @@ impl Fixture {
             linker_aliases: vec![],
             defsym_aliases: vec![],
             has_common: false,
+            mixed_tls: false,
             undefined: vec![],
             undefined_tail: 0,
             positional_history: vec![],

@@ -558,6 +558,11 @@ pub struct Resolution<'link> {
     /// dependency selection uses this to keep its uncommon positional-common
     /// scan completely off ordinary links.
     pub has_common: bool,
+    /// True when some global had both TLS and plain bindings (the TLS
+    /// mismatch scan's candidates). Layout's handling of an untyped reference
+    /// bound to a TLS definition (LLD links `extern int errno;` to libc's TLS
+    /// errno) runs only then.
+    pub mixed_tls: bool,
     /// Ascending superset of the globals still undefined after resolution,
     /// gathered per shard, so later passes need not scan every global.
     /// Globals appended from `undefined_tail` on are not in the list.
