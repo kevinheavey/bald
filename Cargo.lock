@@ -1360,6 +1360,7 @@ version = "2.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-binary-write",
+ "twox-hash",
 ]
 
 [[package]]

@@ -354,6 +354,24 @@ fn content_build_ids_follow_patches() {
     }
 }
 
+/// Whether the image is incremental, which `BALD_INCREMENTAL` can decide
+/// as well as a flag, keys the cache: a relink never keeps the other layout.
+#[test]
+fn the_incremental_layout_keys_the_cache() {
+    let Some(t) = two_objects(&[]) else { return };
+    for (first, second) in [("1", "0"), ("0", "1")] {
+        let output = format!("env{first}.wasm");
+        let link = |value| t.link_with_env(&output, &[], &[("BALD_INCREMENTAL", value)]);
+        assert_eq!(verdict(&link(first)), Verdict::Full);
+        assert_eq!(verdict(&link(second)), Verdict::Full);
+        // A scratch output of the same name, which names the module.
+        let fresh = format!("scratch/{output}");
+        assert_eq!(verdict(&t.link_with_env(&fresh, &[], &[("BALD_INCREMENTAL", second)])), Verdict::Full);
+        let read = |name: &str| std::fs::read(t.path(name)).unwrap();
+        assert!(read(&output) == read(&fresh), "BALD_INCREMENTAL={second} after {first}");
+    }
+}
+
 /// A PIC module's data sits at `__memory_base`, in one segment.
 #[test]
 fn pic_code_and_data_patch() {
