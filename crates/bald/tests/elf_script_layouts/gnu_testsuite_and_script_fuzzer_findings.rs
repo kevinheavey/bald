@@ -341,3 +341,42 @@ fn overridden_definitions_keep_forward_reads_and_original_self_values() {
         }
     }
 }
+
+/// GNU mode types every output a PHDRS NOTE header names SHT_NOTE once file
+/// offsets are placed. A NOBITS one (`.bss`, NOLOAD data) has no file bytes
+/// then, so it stays NOBITS: as a note, its bytes overlapped `.symtab` or the
+/// link failed with an internal error.
+#[test]
+fn nobits_outputs_in_a_note_header_keep_their_file_layout() {
+    let t = TestDir::new();
+    let object = assemble(
+        &t,
+        "notes",
+        ".text\n.globl _start\n_start: nop\n.section .data.x,\"aw\"\n.p2align 8\n.byte 1,2,3\n.bss\n.zero 16\n",
+    );
+    for (name, kind, input) in [(".bss", "", ".bss"), (".x", "(NOLOAD) : ALIGN(4096)", ".data.x")] {
+        let header = if kind.is_empty() { ":" } else { kind };
+        let script = t.write(
+            "note.t",
+            format!(
+                "PHDRS {{ text PT_LOAD; note PT_NOTE; }}\n\
+                 SECTIONS {{ . = 0x400000; .text : {{ *(.text) }} :text {name} {header} {{ *({input}) }} :text :note }}\n"
+            ),
+        );
+        let image = link(&t, &bald_bfd_executable(), &["-T", script.to_str().unwrap()], &[&object]);
+        assert_eq!(section(&image, name).unwrap().0, "NOBITS", "{name}");
+        let table = readelf_stdout(&["-SW"], &image);
+        let mut ranges: Vec<(usize, usize)> = table
+            .lines()
+            .filter(|line| !line.contains("[Nr]"))
+            .filter_map(|line| line.split_once(']'))
+            .map(|(_, rest)| rest.split_whitespace().collect::<Vec<_>>())
+            .filter(|fields| fields.len() > 4 && fields[1] != "NOBITS" && fields[1] != "NULL")
+            .map(|fields| {
+                (usize::from_str_radix(fields[3], 16).unwrap(), usize::from_str_radix(fields[4], 16).unwrap())
+            })
+            .collect();
+        ranges.sort_unstable();
+        assert!(ranges.windows(2).all(|pair| pair[0].0 + pair[0].1 <= pair[1].0), "{name}:\n{table}");
+    }
+}

@@ -320,6 +320,10 @@ reference linkers and known limitations.
   segments for every declaration (GNU ld before 2.46 put them in the last
   named LOAD, PR 33720), and an untagged section never inherits
   `PT_GNU_EH_FRAME`.
+- In GNU mode, a NOBITS output (`.bss`, or `NOLOAD` data) that a `PHDRS`
+  `PT_NOTE` header names stays NOBITS. Other outputs in such a header become
+  `SHT_NOTE`, as in GNU ld. GNU ld 2.44 also retypes the NOBITS output to
+  `SHT_NOTE` and gives it zero-filled file bytes.
 - A `PHDRS` segment without `FLAGS()` takes its permissions from the
   members that hold bytes; LLD also counts empty ones (an empty orphan
   `.data` makes a code segment RWE). Every personality warns, as GNU ld

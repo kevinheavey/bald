@@ -404,6 +404,8 @@ fn note_orphans(sc: &Sections, outputs: &[OutputSection], order: &[OutputSection
 }
 
 /// BFD gives every output named by a GNU script NOTE header SHT_NOTE.
+/// File offsets are placed by now, so a NOBITS output (`.bss`, NOLOAD)
+/// stays NOBITS: as SHT_NOTE its bytes would overlap what follows it.
 pub fn apply_note_types(
     sc: &Sections,
     outputs: &mut [OutputSection],
@@ -417,7 +419,9 @@ pub fn apply_note_types(
     for (declaration, group) in sc.phdrs().iter().zip(members) {
         if declaration.p_type == bald_elf_types::PT_NOTE {
             for index in group {
-                outputs[index].sh_type = bald_elf_types::SHT_NOTE;
+                if outputs[index].sh_type != bald_elf_types::SHT_NOBITS {
+                    outputs[index].sh_type = bald_elf_types::SHT_NOTE;
+                }
             }
         }
     }
