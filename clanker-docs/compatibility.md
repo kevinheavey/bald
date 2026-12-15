@@ -552,6 +552,12 @@ IR input that no plugin claims. Plugins are never ignored silently:
   `--thinlto-single-module` and `--load-pass-plugin` have no plugin
   counterpart and are refused. `--lto=full|thin` needs an LLVM 20+ gold
   plugin. `--lto-partitions` is capped at 1024.
+- `--lto-emit-llvm` writes what ld.lld writes: the module as code generation
+  would see it, optimized, from the last task (LLVMgold's own `emit-llvm`,
+  which GNU mode keeps, writes the regular module before optimization). For
+  full LTO without a matching LLVM helper Bald runs the LTO once more in a
+  worker that saves LLVM's stages and takes the pre-codegen one, so
+  `--save-temps` keeps the stages ld.lld keeps and no `precodegen` stage.
 
 ### 32-bit x86
 

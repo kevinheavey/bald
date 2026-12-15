@@ -79,6 +79,79 @@ fn save_temps_combines_with_emit_llvm_and_emit_asm() {
     assert!(dir.join("out.0.0.preopt.bc").is_file(), "--save-temps kept no stages beside --lto-emit-asm");
 }
 
+/// LLD 23's `--lto-emit-llvm` writes each task's module as code generation
+/// would see it: optimized, here with `helper_from_b` inlined into `main`
+/// and deleted. For full LTO Bald wrote LLVMgold's `emit-llvm` module, taken
+/// before optimization, and with `--save-temps` also left the
+/// `out.0.5.precodegen.bc` that LLD's hook never lets LLVM save (nor, for
+/// ThinLTO, an input's precodegen stage, or the empty regular module's
+/// `opt` stage). GNU mode keeps LLVMgold's meaning of `-plugin-opt=emit-llvm`.
+#[test]
+fn emit_llvm_writes_the_optimized_module() {
+    if !tools_available(&["clang"]) {
+        return;
+    }
+    for (mode, save) in [("full", false), ("full", true), ("thin", true)] {
+        let temporary = tempfile::tempdir().unwrap();
+        let dir = temporary.path();
+        for (stem, source) in [
+            ("main", "int helper_from_b(int);\nint main(void){return helper_from_b(3);}\n"),
+            ("b", "int helper_from_b(int x){return x*3+1;}\n"),
+        ] {
+            std::fs::write(dir.join(format!("{stem}.c")), source).unwrap();
+            command_in("clang", dir)
+                .args(["--target=x86_64-linux-gnu", "-O2", &format!("-flto={mode}"), "-c"])
+                .input_output(format!("{stem}.c"), format!("{stem}.o"))
+                .checked_as(stem);
+        }
+        let mut args = vec!["main.o", "b.o", "-e", "main", "-o", "out", "--lto-O2", "--lto-emit-llvm"];
+        if save {
+            args.push("--save-temps");
+        }
+        link(dir, &args);
+        let bytes = std::fs::read(dir.join("out")).unwrap();
+        let has = |name: &[u8]| bytes.windows(name.len()).any(|window| window == name);
+        assert!(bytes.starts_with(b"BC\xc0\xde"), "{mode}: out is not bitcode");
+        // ThinLTO's tasks all write out; the last to finish wins.
+        assert!(mode == "thin" || (has(b"main") && !has(b"helper_from_b")), "{mode} {save}: out is not optimized");
+        let mut names: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .filter(|name| name.starts_with("out.") || name.ends_with(".bc"))
+            .collect();
+        names.sort();
+        let expected: &[&str] = match (mode, save) {
+            ("full", false) => &[],
+            ("full", true) => &["out.0.0.preopt.bc", "out.0.2.internalize.bc", "out.0.4.opt.bc", "out.resolution.txt"],
+            _ => &[
+                "b.o.0.preopt.bc",
+                "b.o.1.promote.bc",
+                "b.o.2.internalize.bc",
+                "b.o.3.import.bc",
+                "b.o.4.opt.bc",
+                "main.o.0.preopt.bc",
+                "main.o.1.promote.bc",
+                "main.o.2.internalize.bc",
+                "main.o.3.import.bc",
+                "main.o.4.opt.bc",
+                "out.0.0.preopt.bc",
+                "out.0.2.internalize.bc",
+                "out.index.bc",
+                "out.index.dot",
+                "out.resolution.txt",
+            ],
+        };
+        assert_eq!(names, expected, "{mode} {save}");
+        if (mode, save) == ("full", false) {
+            command_in(bald_as(dir, "ld"), dir)
+                .args(["main.o", "b.o", "-e", "main", "-o", "gnu", "-plugin-opt=emit-llvm"])
+                .checked_output();
+            let bytes = std::fs::read(dir.join("gnu")).unwrap();
+            assert!(bytes.windows(13).any(|window| window == b"helper_from_b"), "GNU emit-llvm changed meaning");
+        }
+    }
+}
+
 /// Index-only schedules ThinLTO modules and emits LLVM only for the regular
 /// partition. Saving stages must not change which modules contribute to out.
 #[test]

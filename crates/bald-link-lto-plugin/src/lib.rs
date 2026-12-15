@@ -209,15 +209,9 @@ fn load_plugin<'link>(
         }
         options.retain(|option| !option.starts_with("thinlto-object-suffix-replace="));
     }
-    if config.lld
-        && !gcc
-        && options.iter().any(|option| option == "emit-llvm")
-        && (config.save_temps
-            || raw.iter().any(|input| {
-                matches!(input, RawInput::Lto(unit)
-            if bald_llvm_irsymtab::bitstream::is_thin(unit.data).is_ok_and(|thin| thin))
-            }))
-    {
+    // LLVMgold's emit-llvm writes the regular module before optimization;
+    // lld's writes each task's module as code generation would see it.
+    if config.lld && !gcc && options.iter().any(|option| option == "emit-llvm") {
         options.push(Control::EmitLlvm.to_string());
     }
     let output = direct_assembly_output(&mut options, raw, config.output, config.save_temps);
