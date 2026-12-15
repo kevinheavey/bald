@@ -15,10 +15,20 @@ fn elf_plugin_aliases_read_as_the_lld_options() {
     for (alias, lld) in [
         ("-plugin-opt=thinlto-prefix-replace=old/;new/;native/", "--thinlto-prefix-replace=old/;new/;native/"),
         ("-plugin-opt=save-temps", "--save-temps"),
+        ("--plugin-opt=O02", "--lto-O02"),
+        ("-plugin-opt=lto-partitions=-1", "--lto-partitions=-1"),
     ] {
         let aliased = parsed("ld.lld", &[alias, "input.o"]);
         let direct = parsed("ld.lld", &[lld, "input.o"]);
         assert_eq!(aliased.elf.linking.plugin_opts, direct.elf.linking.plugin_opts, "{alias}");
+    }
+}
+
+#[test]
+fn elf_plugin_alias_values_are_checked_as_the_lld_options() {
+    for alias in ["--plugin-opt=O9", "--plugin-opt=O", "--plugin-opt=lto-partitions=0", "-plugin-opt=lto-partitions=x"]
+    {
+        assert!(crate::support::driver("ld.lld", [alias, "input.o"]).is_err(), "{alias}");
     }
 }
 
@@ -29,4 +39,25 @@ fn mingw_takes_clangs_profile_and_split_dwarf_plugin_options() {
     let profile = mingw("-plugin-opt=cs-profile-path=x.profdata").profiles.unwrap();
     assert_eq!(profile.cs_profile, Some("x.profdata".into()));
     assert!(mingw("-plugin-opt=cs-profile-generate").profiles.unwrap().generate_cs);
+}
+
+#[test]
+fn mingw_reads_the_plugin_optimization_level_as_lld_link_does() {
+    let level = |option| parsed("ld.lld", &["-m", "i386pep", option, "input.o"]).pe.lto_tuning.backend;
+    assert_eq!(level("--plugin-opt=O02").last().map(String::as_str), Some("-O2"));
+    for option in ["--plugin-opt=O9", "--plugin-opt=O"] {
+        assert!(crate::support::driver("ld.lld", ["-m", "i386pep", option, "input.o"]).is_err(), "{option}");
+    }
+}
+
+#[test]
+fn object_suffix_replacements_need_old_and_new_as_lld_reads_them() {
+    for program in ["ld.lld", "ld64.lld"] {
+        let target: &[&str] = if program == "ld64.lld" { &["-arch", "arm64"] } else { &[] };
+        let link = |option| crate::support::driver(program, target.iter().copied().chain([option, "input.o"]));
+        for option in ["--thinlto-object-suffix-replace=a", "--thinlto-object-suffix-replace=a;"] {
+            assert!(link(option).is_err(), "{program} {option}");
+        }
+        assert!(link("--thinlto-object-suffix-replace=;b").is_ok(), "{program}");
+    }
 }

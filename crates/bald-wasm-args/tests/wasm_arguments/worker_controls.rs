@@ -40,3 +40,14 @@ fn lto_adapters_reuse_pool_width_unless_explicitly_overridden() {
         assert_eq!(opts.lto_workers(4), jobs);
     }
 }
+
+#[test]
+fn thinlto_cache_policy_is_checked_without_bitcode_as_wasm_ld_checks_it() {
+    for policy in ["--thinlto-cache-policy=bogus", "--thinlto-cache-policy=prune_interval=5x"] {
+        let error = parse(&["-o", "out.wasm", "a.o", policy], false).err().unwrap();
+        assert!(error.to_string().starts_with("--thinlto-cache-policy: invalid cache policy: "), "{error}");
+    }
+    let args = ["-o", "out.wasm", "a.o", "--thinlto-cache-policy", "prune_interval=1h::cache_size=50%"];
+    let (opts, _) = parse(&args, false).unwrap().unwrap();
+    assert_eq!(opts.lto_adapter.cache_policy.as_deref(), Some("prune_interval=1h::cache_size=50%"));
+}

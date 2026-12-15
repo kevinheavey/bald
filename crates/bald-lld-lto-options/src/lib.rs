@@ -179,6 +179,18 @@ pub fn plugin_options(arg: &str, next: &mut dyn FnMut() -> Result<String>) -> Re
     Ok(None)
 }
 
+/// ld.lld and ld64.lld refuse a `--thinlto-object-suffix-replace` with no
+/// or an empty replacement (lld's getOldNewOptions) as they read it. The
+/// MinGW driver leaves that to lld-link, which checks it later.
+pub fn check_suffix_replace(options: &[String]) -> Result<()> {
+    for value in options.iter().filter_map(|option| option.strip_prefix("thinlto-object-suffix-replace=")) {
+        if value.split_once(';').is_none_or(|(_, new)| new.is_empty()) {
+            bail!("--thinlto-object-suffix-replace= expects 'old;new' format, but got {value}");
+        }
+    }
+    Ok(())
+}
+
 /// lld checks these values as it reads the command line, with or without
 /// IR inputs to use them on; so does bald, with lld's messages. The value
 /// to pass on: a count in decimal, as lld read it, or `None` for lld's
@@ -204,8 +216,7 @@ fn check_value(lld: &str, value: String) -> Result<Option<String>> {
         {
             bail!("{lld}: invalid argument '{value}', only integer or 'auto' is supported")
         }
-        "--thinlto-cache-policy" => cache_policy::check(value.split(':').filter(|entry| !entry.is_empty()))
-            .map_err(|why| anyhow::anyhow!("{lld}: invalid cache policy: {why}"))?,
+        "--thinlto-cache-policy" => _ = cache_policy::lld_operand(&value)?,
         _ => {}
     }
     Ok(Some(value))

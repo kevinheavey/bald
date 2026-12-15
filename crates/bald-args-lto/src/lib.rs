@@ -101,6 +101,8 @@ pub fn handle<'a>(
     if let Some(options) = bald_lld_lto_options::plugin_options(arg, &mut next)? {
         if pe_gnu {
             bald_args_pe_compat::mingw_lto_linker_options(&options, &mut state.pe.lto_tuning)?;
+        } else {
+            bald_lld_lto_options::check_suffix_replace(&options)?;
         }
         // The default has no plugin spelling. Remove the setting it supersedes.
         if arg == "--no-lto-basic-block-address-map" {
@@ -157,6 +159,16 @@ fn plugin_alias<'a>(arg: &str, argv: &mut impl Iterator<Item = &'a str>, state: 
         for option in options.into_iter().flatten() {
             state.elf_link.push_plugin_option(option, true);
         }
+    } else if let Some(level) = option.strip_prefix('O') {
+        // ld.lld's --lto-O<n>, read as lld reads it (`O02` is 2), which
+        // the gold plugin's own parser would refuse.
+        let level = bald_args_spelling::numbers::llvm_unsigned(level, 10).filter(|n| *n <= 3);
+        ensure!(level.is_some(), "{arg}: LTO optimization level must be 0, 1, 2 or 3");
+        state.elf_link.push_plugin_option(format!("O{}", level.unwrap()), true);
+    } else if let Some(count) = option.strip_prefix("lto-partitions=") {
+        // ld.lld's --lto-partitions, checked and capped as that is.
+        let count = bald_lld_lto_options::lto_partitions(count)?;
+        state.elf_link.push_plugin_option(format!("lto-partitions={count}"), true);
     } else {
         let option = match option {
             "emit-asm" => bald_lto_control::Control::EmitAsm.to_string(),

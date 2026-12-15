@@ -18,6 +18,14 @@ fn llvm_integer(text: &str) -> Option<u64> {
     u64::from_str_radix(digits, radix).ok()
 }
 
+/// A `--thinlto-cache-policy` operand, checked as ld.lld and wasm-ld check it
+/// while reading the command line, with or without bitcode to cache.
+pub fn lld_operand(value: &str) -> anyhow::Result<&str> {
+    check(value.split(':').filter(|entry| !entry.is_empty()))
+        .map_err(|why| anyhow::anyhow!("--thinlto-cache-policy: invalid cache policy: {why}"))?;
+    Ok(value)
+}
+
 /// Validate entries from LLVM's `parseCachePruningPolicy`.
 /// Callers choose whether empty entries in their option spelling are ignored.
 pub fn check<'a>(entries: impl IntoIterator<Item = &'a str>) -> std::result::Result<(), String> {
