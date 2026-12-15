@@ -11,8 +11,6 @@ use bald_macho_types::SECTION_TYPE;
 
 use bald_macho_rel_rewrite::reachability::Reachability;
 
-const CU_RECORD: usize = 32;
-
 pub(super) struct LayoutPlan {
     pub out: Vec<OutSect>,
     pub place: MachoPlacements,
@@ -202,8 +200,9 @@ fn copy_contents(
                 if gone {
                     continue;
                 }
-                let start = record * CU_RECORD;
-                let Some(bytes) = bytes.get(start..start + CU_RECORD) else {
+                let size = live.record as usize;
+                let start = record * size;
+                let Some(bytes) = bytes.get(start..start + size) else {
                     continue;
                 };
                 let end = write.checked_add(bytes.len()).context("Mach-O -r carved section range exceeds usize")?;

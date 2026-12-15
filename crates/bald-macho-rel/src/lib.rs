@@ -125,6 +125,7 @@ pub fn build_reusing(
         out: &layout.out,
         out_number: &layout.out_number,
         carve: &live.carved_records,
+        carve_record: live.record,
         discard_locals,
         keep_private_externs,
     })?;

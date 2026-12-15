@@ -72,6 +72,11 @@ impl Arch {
             Arch::Arm => bald_macho_arm::IMPORT_STUB_SIZE,
         }
     }
+    /// Bytes in one `__LD,__compact_unwind` record: five fields, three of
+    /// them pointers (start, personality, LSDA).
+    pub const fn compact_unwind_record(self) -> u64 {
+        if self.is_64() { 32 } else { 20 }
+    }
     /// Whether headers and pointers are the 64-bit forms.
     pub const fn is_64(self) -> bool {
         !matches!(self, Arch::Arm)

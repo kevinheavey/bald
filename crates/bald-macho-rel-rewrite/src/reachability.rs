@@ -4,11 +4,12 @@ use bald_macho_input::MachoObject;
 use bald_macho_types::{ARM64_RELOC_ADDEND, RelocationInfo, S_ATTR_NO_DEAD_STRIP};
 use bald_ragged_table::RaggedTable;
 use rustc_hash::FxHashMap;
-const CU_RECORD: u64 = 32;
 pub struct Reachability {
     pub dropped: RaggedTable<bool>,
     pub debug_aliases: FxHashMap<AtomId, bald_macho_rel_symbols::DebugAlias>,
     pub carved_records: FxHashMap<AtomId, Vec<bool>>,
+    /// Bytes in one compact-unwind record of this architecture.
+    pub record: u64,
 }
 impl Reachability {
     pub fn kept_size(&self, objects: &[MachoObject], atom: AtomId) -> u64 {
@@ -16,7 +17,7 @@ impl Reachability {
         let section = atom.section().index();
         let input = &objects[object].sections[section];
         match self.carved_records.get(&atom) {
-            Some(removed) => input.size - removed.iter().filter(|&&gone| gone).count() as u64 * CU_RECORD,
+            Some(removed) => input.size - removed.iter().filter(|&&gone| gone).count() as u64 * self.record,
             None => input.size,
         }
     }
@@ -24,12 +25,12 @@ impl Reachability {
         let Some(removed) = self.carved_records.get(&atom) else {
             return Some(offset);
         };
-        let record = (offset / CU_RECORD) as usize;
+        let record = (offset / self.record) as usize;
         if removed.get(record) == Some(&true) {
             return None;
         }
         let before = removed[..record.min(removed.len())].iter().filter(|&&gone| gone).count() as u64;
-        Some(offset - before * CU_RECORD)
+        Some(offset - before * self.record)
     }
 }
 /// An ARM64_RELOC_ADDEND carries the next relocation's addend, not a target.
@@ -37,8 +38,9 @@ fn is_addend(arch: Arch, relocation: &RelocationInfo) -> bool {
     arch == Arch::Arm64 && relocation.r_type() == ARM64_RELOC_ADDEND
 }
 /// Whether `relocation` sits in a carved-out compact-unwind record.
-fn in_removed_record(removed: Option<&Vec<bool>>, relocation: &RelocationInfo) -> bool {
-    removed.is_some_and(|removed| removed.get((relocation.r_address as u64 / CU_RECORD) as usize) == Some(&true))
+fn in_removed_record(arch: Arch, removed: Option<&Vec<bool>>, relocation: &RelocationInfo) -> bool {
+    let record = arch.compact_unwind_record();
+    removed.is_some_and(|removed| removed.get((relocation.r_address as u64 / record) as usize) == Some(&true))
 }
 pub fn plan(
     par: &bald_par::Par,
@@ -58,7 +60,7 @@ pub fn plan(
         });
     }
     drop_unreferenced_lsdas(objects, arch, &mut dropped, &carved_records);
-    Reachability { debug_aliases, dropped, carved_records }
+    Reachability { debug_aliases, dropped, carved_records, record: arch.compact_unwind_record() }
 }
 fn initial_dropped(objects: &[MachoObject], demoted: &[InputSymbolId]) -> RaggedTable<bool> {
     // An atom is removable only when every definition on it lost the global merge. One surviving alias keeps the shared atom.
@@ -111,7 +113,7 @@ fn carve_unwind_records(
             {
                 continue;
             }
-            let mut removed = vec![false; (section.size / CU_RECORD) as usize];
+            let mut removed = vec![false; (section.size / arch.compact_unwind_record()) as usize];
             for relocation in &section.relocs {
                 if is_addend(arch, relocation) || relocation.is_extern() {
                     continue;
@@ -122,7 +124,7 @@ fn carve_unwind_records(
                 if dropped[object_index].get(target.index()) != Some(&true) {
                     continue;
                 }
-                let record = (relocation.r_address as u64 / CU_RECORD) as usize;
+                let record = (relocation.r_address as u64 / arch.compact_unwind_record()) as usize;
                 if let Some(slot) = removed.get_mut(record) {
                     *slot = true;
                 }
@@ -154,7 +156,8 @@ fn restore_referenced_atoms(
             }
             let removed = carved.get(&atom);
             for relocation in &section.relocs {
-                if is_addend(arch, relocation) || relocation.is_extern() || in_removed_record(removed, relocation) {
+                if is_addend(arch, relocation) || relocation.is_extern() || in_removed_record(arch, removed, relocation)
+                {
                     continue;
                 }
                 let Some(target) = InputSectionId::from_macho_ordinal(relocation.symbolnum()) else {
@@ -193,7 +196,7 @@ fn drop_unreferenced_lsdas(
             }
             let removed = carved.get(&atom);
             for relocation in &section.relocs {
-                if is_addend(arch, relocation) || in_removed_record(removed, relocation) {
+                if is_addend(arch, relocation) || in_removed_record(arch, removed, relocation) {
                     continue;
                 }
                 let target = if relocation.is_extern() {
