@@ -666,7 +666,9 @@ fn parse_with(
         opts.aux_hash = text
             .bytes()
             .fold(opts.aux_hash.rotate_left(5) ^ 0xff, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01B3));
-        opts.allowed_undefined.extend(text.lines().map(trim_allowlist).filter(|s| !s.is_empty()).map(str::to_owned));
+        opts.allowed_undefined.extend(
+            text.lines().map(trim_allowlist).filter(|s| !s.is_empty() && !s.starts_with('#')).map(str::to_owned),
+        );
     }
     opts.module.gc = bald_wasm_options::gc::GarbageCollection::new(validated.gc, print_gc);
     opts.module.merge_data_segments = explicit_merge_data_segments.unwrap_or(!opts.relocatable());
