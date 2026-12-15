@@ -51,12 +51,14 @@ pub fn selection(
         // if the definition's canonical entry is now a thunk to a moved body.
         // A new rustc unit's unique function moved from a unit that left,
         // where it was unique too: rustc makes only unique and ANY COMDATs,
-        // and the name was no ANY one.
+        // and the name was no ANY one. So is a name this patch moved here
+        // from an object that gave it up (`State::moved`): no ANY COMDAT,
+        // its one definition stays unique.
         if let Some(Comdat::Leader { key, selection }) = roles[si]
             && selection == bald_pe_comdat::LeaderMode::NO_DUPLICATES
             && !old.contains_key(keys[si].as_slice())
             && own.contains(&leader_key(si, key))
-            && !(born && !was_any(leader_key(si, key)))
+            && !((born || state.moved.contains_key(&leader_key(si, key))) && !was_any(leader_key(si, key)))
         {
             return Err(format!("{} changes a shared COMDAT's selection policy", object.name));
         }

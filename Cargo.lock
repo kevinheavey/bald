@@ -16637,6 +16637,7 @@ dependencies = [
  "bald-pdb-incremental-servers",
  "bald-pdb-msf",
  "bald-pe-incr-absolute",
+ "bald-pe-incr-adopt",
  "bald-pe-incr-budget",
  "bald-pe-incr-cold",
  "bald-pe-incr-directories",
@@ -16700,6 +16701,17 @@ dependencies = [
  "bald-rayon",
  "bald-relink-reason",
  "bald-relink-reuse",
+]
+
+[[package]]
+name = "bald-pe-incr-adopt"
+version = "1.0.0"
+dependencies = [
+ "bald-coff",
+ "bald-pe-incr-model",
+ "bald-pe-incr-pull",
+ "bald-pe-incr-state",
+ "rustc-hash",
 ]
 
 [[package]]

@@ -124,19 +124,24 @@ pub fn moves_member(state: &State, (earliest, linked): (usize, usize), body: &[u
 pub mod drop;
 pub mod provide;
 
+/// Plain names changed objects gave up that only the patch uses, with each
+/// object (`given_up`).
+pub type Free = Vec<(usize, Pinned)>;
+
 /// Names changed objects gave up that something else still uses, outside
 /// COMDATs (which keep their old copy): another object must define them
 /// now. Then the shared COMDATs they gave up that something else uses:
-/// each old copy stands for another object's (`provide`).
+/// each old copy stands for another object's (`provide`). Then, with each
+/// object, other plain names only the patch uses (`State::movable`).
 pub fn given_up(
     par: &bald_par::Par,
     state: &State,
     objects: &[(usize, CoffObject<'_>)],
-) -> (FxHashMap<u128, Pinned>, Vec<Pinned>) {
+) -> (FxHashMap<u128, Pinned>, Vec<Pinned>, Free) {
     use bald_par::ParIteratorExt;
     use rayon::prelude::*;
     // Each object's, in parallel, then gathered in object order.
-    let each: Vec<Vec<(bool, &Pinned)>> = par
+    let each: Vec<Vec<(bool, bool, usize, &Pinned)>> = par
         .iter(objects)
         .map_par(|par, (index, object)| {
             let Some(detail) = &state.objects[*index].detail else {
@@ -144,24 +149,29 @@ pub fn given_up(
             };
             let defined = defined_keys(par, object);
             (detail.pinned.iter())
-                .filter(|pin| !defined.contains(&pin.key) && !state.movable(pin.key))
+                .filter(|pin| !defined.contains(&pin.key))
                 .map(|pin| {
                     let slot = state.slot_of(detail, pin.rva);
-                    (slot.is_some_and(|s| bald_pe_incr_model::keys::shared(&s.key)), pin)
+                    (
+                        slot.is_some_and(|s| bald_pe_incr_model::keys::shared(&s.key)),
+                        state.movable(pin.key),
+                        *index,
+                        pin,
+                    )
                 })
                 .collect()
         })
         .collect();
-    let mut out = FxHashMap::default();
-    let mut comdats = Vec::new();
-    for (comdat, pin) in each.into_iter().flatten() {
-        if comdat {
-            comdats.push(pin.clone());
-        } else {
-            out.insert(pin.key, pin.clone());
+    let (mut out, mut comdats, mut free) = (FxHashMap::default(), Vec::new(), Vec::new());
+    for (comdat, movable, index, pin) in each.into_iter().flatten() {
+        match (comdat, movable) {
+            (false, true) => free.push((index, pin.clone())),
+            (true, true) => {}
+            (true, false) => comdats.push(pin.clone()),
+            (false, false) => _ = out.insert(pin.key, pin.clone()),
         }
     }
-    (out, comdats)
+    (out, comdats, free)
 }
 
 /// Names cold objects gave up (with each object): those the full link kept
